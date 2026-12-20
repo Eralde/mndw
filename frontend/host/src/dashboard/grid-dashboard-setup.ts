@@ -6,10 +6,10 @@ import type {PluginContextServices} from '../runtime/plugin-context.js';
 import type {LoadedPlugin, LoadedWidget, PluginRegistry} from '../runtime/plugin-registry.js';
 import {getPluginLoadListOutcome, getPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import type {PluginStylesheets} from '../runtime/plugin-stylesheets.js';
-import {tileSizeOf} from '../runtime/plugin-surfaces.js';
+import {hasTile, tileSizeOf} from '../runtime/plugin-surfaces.js';
 
 function isLoadedWidget(plugin: LoadedPlugin | undefined): plugin is LoadedWidget {
-  return plugin?.entry.type === 'widget';
+  return plugin !== undefined && hasTile(plugin.entry);
 }
 
 /** A restored tile's persisted geometry plus its parsed instance id. */
@@ -24,7 +24,7 @@ export interface RestoredTilePosition {
 /**
  * Adds a widget tile to the grid and attaches its shared tile controller's frame.
  * Returns the tile id (`widget-<instanceId>`), or `null` when the plugin is
- * unavailable, is not a widget, or GridStack produced no content element.
+ * unavailable, has no tile, or GridStack produced no content element.
  *
  * New tiles omit `x`/`y` so GridStack auto-places them; restored tiles override
  * `x`/`y`/`w`/`h`/`instance-id` while the current manifest `minW`/`minH` stay
@@ -45,9 +45,8 @@ export function addWidgetTile(
   const loadedWidget = isLoadedWidget(plugin) ? plugin : undefined;
   const loadState = getPluginLoadState(pluginName);
   const unavailableWidget = getPluginLoadListOutcome() === 'ok'
-    && (loadState === undefined || (loadState.type === 'widget' && !loadState.runnable));
-  const failedWidget = loadState?.runnable === true
-    && loadState.type === 'widget'
+    && (loadState === undefined || (hasTile(loadState) && !loadState.runnable));
+  const failedWidget = loadState !== undefined && loadState.runnable && hasTile(loadState)
     && (loadState.status === 'failed' || loadState.status === 'loading');
 
   if (loadedWidget === undefined && !failedWidget && !unavailableWidget) {

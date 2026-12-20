@@ -37,6 +37,9 @@ browser assets.
   (`ctx.setTileTitle(ctx.i18n.t('title'))`) to set its translated value on mount and when the locale changes. Do not
   draw a second widget title inside the plugin. Pages should keep their own visible `<h1>` heading; widgets start their
   own headings at `<h3>`, because the host draws the tile title as an `<h2>`.
+- A page plugin may also declare a dashboard tile with a `widget` block in its manifest. It is still one plugin with
+  one `createInstance`: the host passes `ctx.kind === 'widget'` when it mounts the tile and `ctx.kind === 'page'` when
+  it mounts the page. See [A page with a dashboard tile](/guides/manifest#a-page-with-a-dashboard-tile).
 
 The SDK reference documents the complete [`PluginContext`](/api/sdk#plugincontext) contract.
 

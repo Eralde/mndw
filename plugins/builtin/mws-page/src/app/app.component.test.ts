@@ -142,6 +142,7 @@ function render(
   pageRoute?: PageRoute,
   openNodeDrawer: ReturnType<typeof vi.fn> = vi.fn(),
   navigation?: HostNavigation,
+  openClientDrawer: ReturnType<typeof vi.fn> = vi.fn(),
 ): ReturnType<typeof TestBed.createComponent<AppComponent>> {
   TestBed.overrideProvider(MwsDataService, {useValue: data});
   TestBed.overrideProvider(MwsdStatusService, {useValue: data.statusService});
@@ -157,6 +158,7 @@ function render(
   const fixture = TestBed.createComponent(AppComponent);
 
   fixture.componentRef.setInput('openNodeDrawer', openNodeDrawer);
+  fixture.componentRef.setInput('openClientDrawer', openClientDrawer);
   fixture.detectChanges();
 
   return fixture;
@@ -384,6 +386,49 @@ describe('AppComponent', () => {
     node?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 
     expect(open).toHaveBeenCalledWith(expect.any(String), 'Узел сети', expect.any(Function));
+  });
+
+  it('opens a device drawer from the clients table by MAC', async () => {
+    const roots = fixtureRoots();
+    const root = roots[0];
+
+    if (root === undefined) {
+      throw new Error('test root not found');
+    }
+
+    roots[0] = {
+      ...root,
+      clients: [{
+        mac: '02:7d:4a:91:c3:43',
+        name: 'Phone Anna',
+        ip: '192.168.1.23',
+        uptime: 192,
+        lastSeen: 12,
+        wired: false,
+        active: true,
+      }],
+    };
+
+    const openClient = vi.fn();
+    const fixture = render(fakeData('ready', roots), undefined, undefined, undefined, openClient);
+    const table = fixture.nativeElement.querySelector<HTMLElement & {updateComplete: Promise<unknown>}>(
+      'mws-clients-table mndw-table',
+    );
+
+    if (table === null) {
+      throw new Error('client table not found');
+    }
+
+    await table.updateComplete;
+
+    const button = (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(
+      'mws-clients-table .client-name',
+    );
+
+    expect(button?.getAttribute('aria-label')).toBe('Open Phone Anna');
+    button?.click();
+
+    expect(openClient).toHaveBeenCalledWith('02:7d:4a:91:c3:43', 'Device');
   });
 
   it('shows the page title as the only h1', () => {

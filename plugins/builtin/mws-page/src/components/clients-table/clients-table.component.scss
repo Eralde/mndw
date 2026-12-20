@@ -21,6 +21,17 @@
   // The pinned cell is 300px (18.75rem at a 16px root); subtract its padding so a long name ellipsizes under auto
   // layout.
   max-width: calc(18.75rem - 2 * var(--mndw-space-2));
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.client-name:focus-visible {
+  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+  outline-offset: 0.125rem;
 }
 
 .client-cell {
@@ -66,6 +77,12 @@ mndw-table.compact {
     max-width: none;
   }
 
+  .client-name::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+  }
+
   .name-text {
     flex: 1 1 auto;
     min-width: 0;
@@ -81,6 +98,10 @@ mndw-table.compact {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+}
+
+mndw-table.compact::part(cell) {
+  position: relative;
 }
 
 .status {

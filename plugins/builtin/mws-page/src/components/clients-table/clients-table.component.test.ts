@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
-import {beforeEach, describe, expect, it} from 'vitest';
+import {beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
 import {MwsClientsTableComponent} from './clients-table.component';
 import tableStyles from './clients-table.component.scss?raw';
@@ -159,8 +159,36 @@ describe('MwsClientsTableComponent', () => {
     expect(table.layout).toBe('fixed');
     expect(table.classList.contains('compact')).toBe(true);
     expect(table.shadowRoot.querySelectorAll('th[scope="col"]')).toHaveLength(2);
-    expect(table.querySelector('.client-name')?.tagName).not.toBe('BUTTON');
-    expect(table.querySelectorAll('button, a')).toHaveLength(0);
+
+    const nameButton = table.querySelector('.client-name');
+
+    expect(nameButton?.tagName).toBe('BUTTON');
+    expect(nameButton?.getAttribute('aria-label')).toBe('Open Alpha');
+    expect(nameButton?.textContent).not.toContain('Node A');
+    expect(nameButton?.parentElement?.querySelector('.client-meta')?.textContent).toContain('Node A');
+    expect(tableScss).toMatch(/\.client-name::after\s*\{[^}]*position: absolute;[^}]*inset: 0;/s);
+  });
+
+  it.each([false, true])('opens the client drawer from compact=%s layout', async (compact) => {
+    const fixture = render(fixtureRoots());
+    const activate = vi.fn();
+
+    fixture.componentInstance.clientActivated.subscribe(activate);
+
+    fixture.componentInstance.compact.set(compact);
+    fixture.detectChanges();
+
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    const button = table.querySelector<HTMLButtonElement>('.client-name');
+
+    expect(button).not.toBeNull();
+    expect(button?.type).toBe('button');
+    expect(button?.getAttribute('aria-label')).toBe('Open Alpha');
+    button?.click();
+    expect(activate).toHaveBeenCalledWith('client-2');
   });
 
   it('shows node and IP by default, and node and MAC when search matches only the MAC', async () => {

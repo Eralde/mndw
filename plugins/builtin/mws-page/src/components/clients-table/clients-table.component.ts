@@ -7,6 +7,7 @@ import {
   computed,
   inject,
   input,
+  output,
   signal,
 } from '@angular/core';
 import {type Column, type MndwInput, type MndwSortChangeDetail, type SortState, column} from '@mndw/ui';
@@ -31,6 +32,7 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
   private compactObserver: ResizeObserver | null = null;
 
   public readonly roots = input.required<MwsNode[]>();
+  public readonly clientActivated = output<string>();
   public readonly compact = signal(false);
 
   protected readonly search = signal('');
@@ -144,6 +146,10 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
 
     this.sortKey.set(sort.columnId as SortKey);
     this.sortDir.set(sort.direction);
+  }
+
+  protected activateClient(clientMac: string): void {
+    this.clientActivated.emit(clientMac);
   }
 
   protected secondLine(row: ClientRow): string {

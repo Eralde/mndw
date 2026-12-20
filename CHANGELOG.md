@@ -17,6 +17,7 @@ A part with nothing in it is left out.
 #### Changed
 
 - The Mesh Wi-Fi system node and client tables fit a phone screen.
+- Tapping a client in the Mesh Wi-Fi system client table opens its details.
 - The device-backup page can now add a dashboard tile with the last result and next scheduled backup.
 - The ports widget reads the ports from interface data the dashboard shares with all widgets, so two port tiles
   no longer ask the router for the same data twice. A DSL port with its line up shows ADSL or VDSL where other ports
@@ -52,7 +53,10 @@ A part with nothing in it is left out.
 
 - Page manifests may include an optional `widget: {size}` block to add a dashboard tile while keeping the page. The
   tile reuses the plugin label and description and follows the same grid size rules as widget manifests.
-- The host provides `@rci-tools/interfaces` 0.2.1 as a shared dependency (`@mndw/sdk` lists it as an optional peer
+- A page's `storage.instance` now uses the id `<name>:page` instead of `<name>:1`, so a page plugin that adds a
+  dashboard tile (the manifest `widget` block) does not share data with its first tile. The host moves the data an
+  existing page saved once, on the first load after the upgrade.
+- The host provides `@rci-tools/interfaces` 0.2.2 as a shared dependency (`@mndw/sdk` lists it as an optional peer
   `^0.2.0`). `ctx.device.interfaces` gives every plugin the same read-only interface replies, read once by the host:
   the live state with per-layer details, the saved configuration (reread only when the router reports a change) and
   the device mode. `createInterfaces(ctx)` from the new entry `@mndw/sdk/interfaces` builds a collection of interface
@@ -61,6 +65,8 @@ A part with nothing in it is left out.
   a refused write rejects with `InterfaceWriteError`, which matches across SDK copies like the other SDK errors.
   `@mndw/sdk/testing` has a fake of `ctx.device.interfaces`. A plugin that imports `@mndw/sdk/interfaces` fails to load
   on a host that does not provide `@rci-tools/interfaces` (older hosts): the host's version check only warns.
+  In 0.2.2 every interface the device reports with the `Ip` trait has `isp`, so unmodelled ones such as `MwsMobile`
+  and `Wireguard` can read and write `ip.global`; `isp.global` and `isp.standby` need router mode.
 
 #### Changed
 

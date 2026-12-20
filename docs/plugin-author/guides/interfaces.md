@@ -66,6 +66,10 @@ export async function listPorts(): Promise<string[]> {
 - Check what an entity is with `instanceof` (`PortEntity`, `VlanEntity`, `SegmentEntity`, ...), and what it can do with
   `has(entity, Ipv4)`. The [package README](https://github.com/Eralde/rci-tools/tree/master/packages/interfaces)
   lists the entity classes, capabilities and fields.
+- `has(entity, Isp)` checks for ISP settings. An unmodelled `CommonEntity` has this capability when the device reports
+  the `Ip` trait; for example, `MwsMobile` and `Wireguard` can read and write `ip.global` and use `getPriority()` and
+  `isDefaultGateway()`. The `isp.global` and `isp.standby` fields require router mode, and `isp.global` also requires
+  the device's `global` key.
 - Live state (`status`, `link`, `getCurrentMac()`) comes from the live reply. Settings (`description.readConfig()`,
   `ip.address.readConfig()`) come from the **saved** configuration.
 - The host freezes the replies deeply. Do not change them.

@@ -56,9 +56,10 @@ for work you started, such as timers or request streams. Each `ctx.timers.create
 ticker use. The host destroys every
 handle on unmount, and its `tick$` completes then too.
 
-`ctx.pageRoute` exists only for page plugins. `ctx.events` and `ctx.backend` always exist; event subscriptions
-require matching manifest capabilities, and a missing backend declaration produces a client that rejects with
-`BACKEND_NOT_DECLARED`. Check the context kind before using a page route:
+`ctx.pageRoute` exists only in a page's context, and `ctx.setTileTitle` only in a tile's. `ctx.events` and
+`ctx.backend` always exist; event subscriptions require matching manifest capabilities, and a missing backend
+declaration produces a client that rejects with `BACKEND_NOT_DECLARED`. Check the context kind before using a page
+route:
 
 ```ts
 if (ctx.kind === 'page') {
@@ -84,6 +85,60 @@ receives history, and no event reaches it twice. After a reconnect the host deli
 it was disconnected to every subscription, regardless of `replay`, so an asking subscription may receive more
 than n older events, all in order. `ctx.events.resync$` emits after that catch-up finishes, or when the host could
 not recover the gap; refresh plugin state when it emits. Events are deeply frozen; do not mutate them.
+
+## One plugin, two surfaces
+
+A page plugin whose manifest has a [`widget` block](/guides/manifest#a-page-with-a-dashboard-tile) is mounted in two
+places: as a tile on the dashboard and as its page. The module exports one `createInstance`; the host calls it once
+per mounted surface, and `ctx.kind` says which one it is. Never author `kind` yourself: the host sets it.
+
+```ts
+import type {PluginContext, PluginInstance} from '@mndw/sdk';
+
+export function createInstance(container: HTMLElement, ctx: PluginContext): PluginInstance {
+  if (ctx.kind === 'widget') {
+    ctx.setTileTitle(ctx.i18n.t('tile.title'));
+    container.textContent = ctx.i18n.t('tile.summary');
+
+    const open = document.createElement('button');
+
+    open.textContent = ctx.i18n.t('tile.open');
+    open.addEventListener('click', () => {
+      ctx.navigation.navigate({kind: 'plugin-page', plugin: 'my-plugin'});
+    });
+    container.append(open);
+  } else {
+    container.textContent = ctx.i18n.t('page.title');
+  }
+
+  return {
+    unmount(): void {
+      container.replaceChildren();
+    },
+  };
+}
+```
+
+What the two surfaces share and what they keep apart:
+
+| | Tile | Page |
+| --- | --- | --- |
+| `ctx.kind` | `'widget'` | `'page'` |
+| `ctx.setTileTitle`, `onResize` | yes | no |
+| `ctx.pageRoute`, `ctx.navigation.guard` | no | yes |
+| `ctx.storage.instance` | its own data, keyed by the tile id `<name>:<n>` (the first tile is `<name>:1`) | its own data, keyed by `<name>:page` |
+| `ctx.storage.shared`, `ctx.backend` | the plugin's | the plugin's |
+
+A tile and the page never run at the same time in one browser tab, so the tile reads what it shows when it mounts and
+needs no live link to the page. To send the user to the page, call `ctx.navigation.navigate` with a `plugin-page`
+target as above.
+
+A page's `storage.instance` used `<name>:1` before the host supported page tiles. That is also the key the plugin's
+first tile uses, so the page now uses `<name>:page`. Before loading any plugin modules, the host checks for existing
+page data under `<name>:1` and moves it to `<name>:page` when no tile counter or `:page:` key exists. The loader makes
+this check after the initial list load and whenever `syncPlugins()` processes a recovered list, before modules from
+that list load. The key checks make the move happen once. A plugin that already has tiles (it was a widget before)
+keeps its tile data where it is.
 
 ## Cancellation and resource ownership
 

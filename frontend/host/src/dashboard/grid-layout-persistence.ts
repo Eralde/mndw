@@ -1,6 +1,7 @@
 /* eslint-disable id-blacklist */
 import {type WidgetSize, getWidgetSize} from './widget-size.js';
 import type {PluginLoadListOutcome, PluginLoadState} from '../runtime/plugin-load-state.svelte.js';
+import {hasTile} from '../runtime/plugin-surfaces.js';
 
 const GRID_LAYOUT_KEY = 'mndw:dashboard:grid-layout';
 const WIDGET_TILE_ID = /^widget-(.+):([1-9]\d*)$/;
@@ -163,7 +164,7 @@ function sanitizeTiles(
       continue;
     }
 
-    if (pluginState !== undefined && state?.type !== 'widget') {
+    if (pluginState !== undefined && state !== undefined && !hasTile(state)) {
       continue;
     }
 

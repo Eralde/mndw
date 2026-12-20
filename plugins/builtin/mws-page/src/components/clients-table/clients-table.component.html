@@ -26,10 +26,15 @@
   >
     <ng-template mndwCell="name" [mndwCellRows]="rows" let-row>
       <span class="client-cell">
-        <span class="client-name">
+        <button
+          class="client-name"
+          type="button"
+          [attr.aria-label]="t('clients.open', {name: row.client.name})"
+          (click)="activateClient(row.client.mac)"
+        >
           <span class="status-dot" [class.active]="row.client.active"></span>
           <span class="name-text">{{ row.client.name }}</span>
-        </span>
+        </button>
         @if (compact()) {
           <span class="client-meta">{{ secondLine(row) }}</span>
         }

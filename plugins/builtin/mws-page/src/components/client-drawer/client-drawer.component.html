@@ -1,0 +1,36 @@
+@if (details(); as current) {
+  <div class="drawer">
+    <section class="identity">
+      <div class="identity-heading">
+        <h3>{{ current.client.name }}</h3>
+        <span class="client-state" [class.disconnected]="!current.connected" role="status">
+          <span class="status-dot" [class.connected]="current.connected" aria-hidden="true"></span>
+          {{ current.connected ? t('drawer.client-connected') : t('drawer.client-disconnected') }}
+        </span>
+      </div>
+      <dl class="details">
+        <div class="detail-pair">
+          <dt>{{ t('drawer.client-mac') }}</dt><dd>{{ current.client.mac }}</dd>
+        </div>
+        <div class="detail-pair">
+          <dt>{{ t('drawer.client-ip') }}</dt><dd>{{ value(current.client.ip) }}</dd>
+        </div>
+        <div class="detail-pair">
+          <dt>{{ t('clients.node') }}</dt><dd>{{ current.node.name }}</dd>
+        </div>
+        <div class="detail-pair">
+          <dt>{{ t('drawer.client-link') }}</dt>
+          <dd>{{ current.client.wired ? t('clients.wired') : t('clients.wireless') }}</dd>
+        </div>
+        <div class="detail-pair">
+          <dt>{{ t('drawer.client-uptime') }}</dt><dd>{{ uptime(current.client.uptime) }}</dd>
+        </div>
+        <div class="detail-pair">
+          <dt>{{ t('drawer.last-seen') }}</dt><dd>{{ lastSeen(current.client.lastSeen) }}</dd>
+        </div>
+      </dl>
+    </section>
+  </div>
+} @else {
+  <p class="loading">{{ t('state.loading') }}</p>
+}

@@ -96,7 +96,7 @@
         </mndw-tab-panel>
 
         <mndw-tab-panel for="clients">
-          <mws-clients-table [roots]="data.roots()" />
+          <mws-clients-table [roots]="data.roots()" (clientActivated)="onClientSelected($event)" />
         </mndw-tab-panel>
 
         <mndw-tab-panel for="settings">

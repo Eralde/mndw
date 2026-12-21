@@ -94,7 +94,8 @@ describe('InternetWidget traffic chart', () => {
     const wifi = chartOf(harness, WIFI);
     const deviceTime = new Date(2026, 11, 20, 14, 20, 18, 391).getTime();
 
-    expect(wifi?.getAttribute('value-ticks')).toBe('3');
+    expect(wifi?.hasAttribute('frame')).toBe(true);
+    expect(wifi?.hasAttribute('value-ticks')).toBe(false);
     expect(wifi?.series.map((series) => series.id)).toEqual(['tx', 'rx']);
     expect(wifi?.series[0]?.data).toHaveLength(64);
     expect(wifi?.domain).toEqual({start: deviceTime - 192_000, end: deviceTime});

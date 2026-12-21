@@ -60,7 +60,7 @@ const valueDomain = $derived.by(() => {
 :global(.internet-widget) .connection-chart {
   display: block;
   width: 100%;
-  height: 8rem;
+  height: 10rem;
 }
 
 :global(.internet-widget) .connection-chart__problem {
@@ -69,7 +69,7 @@ const valueDomain = $derived.by(() => {
 
 @container (max-width: 22.5rem) {
   :global(.internet-widget) .connection-chart {
-    height: 6rem;
+    height: 7.5rem;
   }
 }
 </style>

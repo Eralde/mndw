@@ -85,7 +85,7 @@ afterEach(() => {
 });
 
 describe('InternetWidget traffic chart', () => {
-  it('reads the traffic, draws the projected data, and requests three value ticks', async () => {
+  it('reads traffic and frames the chart from its first projected sample', async () => {
     const harness = await mountAt();
 
     expect(harness.rci.requests).toHaveLength(1);
@@ -98,7 +98,7 @@ describe('InternetWidget traffic chart', () => {
     expect(wifi?.hasAttribute('value-ticks')).toBe(false);
     expect(wifi?.series.map((series) => series.id)).toEqual(['tx', 'rx']);
     expect(wifi?.series[0]?.data).toHaveLength(64);
-    expect(wifi?.domain).toEqual({start: deviceTime - 192_000, end: deviceTime});
+    expect(wifi?.domain).toEqual({start: deviceTime - 189_000, end: deviceTime});
     expect(Math.max(...(wifi?.series[1]?.data ?? []).map((point) => point.value))).toBe(10_912);
     expect(Math.max(...(chartOf(harness, GIGABIT)?.series[0]?.data ?? []).map((point) => point.value))).toBe(0);
     // One anchor for the read: the cable interface's newest bucket began 1.9 s before the Wi-Fi one, and its chart
@@ -170,6 +170,7 @@ describe('InternetWidget traffic chart', () => {
   it('stores the hide and the show of a chart per connection, and keeps the other flag and entries', async () => {
     const harness = await mountAt({stored: JSON.stringify({[MOBILE]: {chart: true, details: true}})});
 
+    expect(chartButton(harness, WIFI).getAttribute('variant')).toBe('raised');
     chartButton(harness, WIFI).click();
     await flush();
 

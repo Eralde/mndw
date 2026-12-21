@@ -88,13 +88,16 @@ export function toTxRxChartData(
       + (deviceTimeRrdTimestamp === null ? 0 : mostRecentT - deviceTimeRrdTimestamp) * 1000,
   );
 
+  const series = [
+    toSeries('tx', 'TX', 'accent', paddedTx, projectedDeviceTime, mostRecentT),
+    toSeries('rx', 'RX', 'success', paddedRx, projectedDeviceTime, mostRecentT),
+  ];
+  const firstPointTime = Math.min(...series.flatMap((item) => item.data.map((point) => point.time)));
+
   return {
-    series: [
-      toSeries('tx', 'TX', 'accent', paddedTx, projectedDeviceTime, mostRecentT),
-      toSeries('rx', 'RX', 'success', paddedRx, projectedDeviceTime, mostRecentT),
-    ],
+    series,
     domain: {
-      start: projectedDeviceTime.getTime() - WINDOW_SECONDS * 1000,
+      start: firstPointTime,
       end: projectedDeviceTime.getTime(),
     },
   };

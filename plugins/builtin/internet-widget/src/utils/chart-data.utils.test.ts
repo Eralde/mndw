@@ -45,15 +45,19 @@ describe('toTxRxChartData', () => {
     expect(result.series[1]?.data).toEqual([]);
   });
 
-  it('sets plugin series labels, colors, fills, and fixed window domain', () => {
+  it('sets plugin series labels, colors, fills, and starts the domain at the first padded point', () => {
     const result = toTxRxChartData([{t: 10, v: 100}], [{t: 10, v: 50}], deviceTime);
+    const firstPointTime = Math.min(...result.series.flatMap((series) => series.data.map((point) => point.time)));
 
     expect(result.series).toMatchObject([
       {id: 'tx', label: 'TX', color: 'accent', fill: true},
       {id: 'rx', label: 'RX', color: 'success', fill: true},
     ]);
+    expect(firstPointTime).toBe(
+      deviceTime.getTime() - (EXPECTED_POINTS - 1) * INTERVAL_SECONDS * 1000,
+    );
     expect(result.domain).toEqual({
-      start: deviceTime.getTime() - WINDOW_SECONDS * 1000,
+      start: firstPointTime,
       end: deviceTime.getTime(),
     });
   });
@@ -74,6 +78,10 @@ describe('toTxRxChartData', () => {
 
     expect(empty.series[0]?.data).toEqual([]);
     expect(empty.series[1]?.data).toEqual([]);
+    expect(empty.domain).toEqual({
+      start: deviceTime.getTime() - WINDOW_SECONDS * 1000,
+      end: deviceTime.getTime(),
+    });
     expect(noTime.series[0]?.data).toEqual([]);
     expect(noTime.series[1]?.data).toEqual([]);
     expect(noTime.domain).toBeUndefined();

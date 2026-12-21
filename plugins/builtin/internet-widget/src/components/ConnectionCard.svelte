@@ -150,7 +150,7 @@ function toggleDetails(): void {
     <span class="connection-card__actions">
       <mndw-button
         class="connection-card__chart-toggle"
-        variant="ghost"
+        variant="raised"
         aria-pressed={chartShown ? 'true' : 'false'}
         aria-label={translator.t('chart.toggle', {name})}
         title={translator.t('chart.toggle', {name})}
@@ -160,7 +160,7 @@ function toggleDetails(): void {
       </mndw-button>
       <mndw-button
         class="connection-card__details-toggle"
-        variant="ghost"
+        variant="raised"
         aria-pressed={detailsShown ? 'true' : 'false'}
         aria-label={translator.t('details.toggle', {name})}
         title={translator.t('details.toggle', {name})}
@@ -252,6 +252,7 @@ function toggleDetails(): void {
 :global(.internet-widget) .connection-card__actions {
   display: inline-flex;
   align-items: center;
+  gap: var(--mndw-space-1);
 }
 
 :global(.internet-widget) .connection-card__chart {
@@ -259,7 +260,7 @@ function toggleDetails(): void {
 }
 
 :global(.internet-widget) .connection-card__details {
-  margin-block-start: var(--mndw-space-2);
+  margin-block-start: var(--mndw-space-3);
 }
 
 :global(.internet-widget) .connection-card__uptime::before {

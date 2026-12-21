@@ -130,7 +130,7 @@ describe('createTrafficRead', () => {
     expect(wifiChart.series[0]?.data).toHaveLength(64);
     // The wifi interface has the newest tick of the read: it is drawn at the device time.
     expect(newest(wifiChart.series[0]?.data ?? [])).toEqual({time: deviceTime, value: 285});
-    expect(wifiChart.domain).toEqual({start: deviceTime - 192_000, end: deviceTime});
+    expect(wifiChart.domain).toEqual({start: deviceTime - 189_000, end: deviceTime});
     // The cable interface's newest bucket began 1.9 s before: its chart ends there, not at the device time.
     expect(gigabitChart.domain?.end).toBe(deviceTime - 1900);
   });

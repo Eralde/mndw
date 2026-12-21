@@ -33,7 +33,7 @@ let {name, translator, rows}: Props = $props();
 <style>
 :global(.internet-widget) .details-grid {
   display: grid;
-  grid-template-columns: minmax(min(25ch, 50%), max-content) minmax(0, 1fr);
+  grid-template-columns: fit-content(50%) minmax(0, 1fr);
   row-gap: var(--mndw-space-1);
   column-gap: var(--mndw-space-2);
   margin: 0;
@@ -44,8 +44,7 @@ let {name, translator, rows}: Props = $props();
 }
 
 :global(.internet-widget) .details-grid__label {
-  min-width: 0;
-  max-width: 50%;
+  min-width: min(25ch, 50cqi);
   font-weight: var(--mndw-weight-semibold);
   overflow-wrap: anywhere;
 }

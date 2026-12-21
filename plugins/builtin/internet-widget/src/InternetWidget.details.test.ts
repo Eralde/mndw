@@ -130,6 +130,7 @@ describe('InternetWidget details block', () => {
   it('asks nothing about counters, routes or name servers while every details block is hidden', async () => {
     const harness = await mountAt();
 
+    expect(detailsButton(harness, WIFI).getAttribute('variant')).toBe('raised');
     await tick();
     await tick();
 

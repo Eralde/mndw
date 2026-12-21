@@ -11,6 +11,7 @@ import {
   flush,
 } from './fixtures/widget-harness.js';
 import connectionCardSource from './components/ConnectionCard.svelte?raw';
+import connectionChartSource from './components/ConnectionChart.svelte?raw';
 import detailsGridSource from './components/DetailsGrid.svelte?raw';
 import internetWidgetSource from './InternetWidget.svelte?raw';
 
@@ -207,7 +208,7 @@ describe('InternetWidget', () => {
     expect(harness.target.querySelectorAll('.connection-card')).toHaveLength(0);
   });
 
-  it('uses an inline-size container query for narrow tiles', () => {
+  it('keeps card spacing and label layout responsive', () => {
     expect(internetWidgetSource).toMatch(/container-type:\s*inline-size/u);
     expect(connectionCardSource).toMatch(/@container\s*\(max-width:\s*22\.5rem\)/u);
     expect(connectionCardSource).toMatch(
@@ -217,9 +218,24 @@ describe('InternetWidget', () => {
     expect(connectionCardSource.slice(connectionCardSource.indexOf('@container'))).toMatch(
       /grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto;/u,
     );
-    expect(detailsGridSource).toMatch(
-      /grid-template-columns:\s*minmax\(min\(25ch,\s*50%\),\s*max-content\)\s+minmax\(0,\s*1fr\);/u,
+    expect(connectionCardSource).toMatch(
+      /\.connection-card__actions\s*\{[^}]*gap:\s*var\(--mndw-space-1\);/su,
     );
+    expect(connectionCardSource).toMatch(
+      /\.connection-card__details\s*\{[^}]*margin-block-start:\s*var\(--mndw-space-3\);/su,
+    );
+    expect(connectionChartSource).toMatch(/\.connection-chart\s*\{[^}]*height:\s*10rem;/su);
+    expect(connectionChartSource.slice(connectionChartSource.indexOf('@container'))).toMatch(/height:\s*7\.5rem;/u);
+    expect(detailsGridSource).toMatch(
+      /grid-template-columns:\s*fit-content\(50%\)\s+minmax\(0,\s*1fr\);/u,
+    );
+    expect(detailsGridSource).toMatch(
+      /\.details-grid__label\s*\{[^}]*min-width:\s*min\(25ch,\s*50cqi\);[^}]*overflow-wrap:\s*anywhere;/su,
+    );
+    expect(detailsGridSource.slice(detailsGridSource.indexOf('@container'))).toMatch(
+      /column-gap:\s*var\(--mndw-space-1\);/u,
+    );
+    expect(detailsGridSource.slice(detailsGridSource.indexOf('@container'))).not.toMatch(/details-grid__label/u);
   });
 
   it('reserves inline-end space for the drawn scrollbar', () => {

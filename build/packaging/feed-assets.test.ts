@@ -367,4 +367,31 @@ describe('hosted feed bootstrap assets', () => {
     expect(workflow).toContain('out/repo/install.sh');
     expect(workflow).toContain('assert');
   });
+
+  it('publishes a GitHub release from the tag changelog section after the feed', () => {
+    const workflow = fs.readFileSync(publishWorkflow, 'utf8');
+    const releaseIndex = workflow.indexOf('  github-release:');
+    const feedIndex = workflow.indexOf('  publish-feed:');
+    const releaseJob = workflow.slice(releaseIndex);
+
+    expect(releaseIndex).toBeGreaterThan(feedIndex);
+    expect(workflow).toMatch(/^permissions:\n {2}contents: read$/m);
+    expect(workflow.match(/contents: write/g)).toHaveLength(1);
+    expect(releaseJob).toMatch(/^ {4}needs: publish-feed$/m);
+    expect(releaseJob).toMatch(/^ {4}if: github\.ref_type == 'tag'$/m);
+    expect(releaseJob).toMatch(/^ {4}permissions:\n {6}contents: write$/m);
+    expect(releaseJob).not.toContain('pnpm');
+    expect(releaseJob).toContain('persist-credentials: false');
+    expect(releaseJob).toContain(
+      'node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON build/release/changelog-section.ts "$VERSION" "https://github.com/${GITHUB_REPOSITORY}/blob/${TAG}/"',
+    );
+    expect(releaseJob).toContain('if gh release view "$TAG"');
+    expect(releaseJob).toContain(
+      'gh release create "$TAG" --verify-tag --title "mndw $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md"',
+    );
+    expect(releaseJob).toContain(
+      'gh release edit "$TAG" --verify-tag --draft=false --title "mndw $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md"',
+    );
+    expect(releaseJob).toContain('GH_TOKEN: ${{ github.token }}');
+  });
 });

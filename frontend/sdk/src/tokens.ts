@@ -51,6 +51,29 @@ export const MNDW_TOKENS = {
   }
 } as const;
 
+export const MNDW_DERIVED_TOKENS = {
+  "light": {
+    "raisedButtonBorder": "#80878a",
+    "raisedButtonBottomBorder": "#80878a",
+    "raisedButtonFill": "#f3f8f9",
+    "raisedButtonHoverFill": "#f4f8f9",
+    "raisedButtonTopHighlight": "#ffffff29",
+    "raisedButtonPressedFill": "#eaeff0ea",
+    "raisedButtonPressedBorder": "#80878a",
+    "raisedButtonPressedText": "#016194"
+  },
+  "dark": {
+    "raisedButtonBorder": "#3e4245",
+    "raisedButtonBottomBorder": "#1d1e20",
+    "raisedButtonFill": "#212325",
+    "raisedButtonHoverFill": "#282a2b",
+    "raisedButtonTopHighlight": "#ffffff1a",
+    "raisedButtonPressedFill": "#0a2331",
+    "raisedButtonPressedBorder": "#246793",
+    "raisedButtonPressedText": "#aacee5"
+  }
+} as const;
+
 export const MNDW_SCALE = {
   "font": {
     "sans": "-apple-system, 'BlinkMacSystemFont', 'Segoe UI', 'Roboto', sans-serif",

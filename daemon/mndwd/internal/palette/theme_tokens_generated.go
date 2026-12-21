@@ -22,6 +22,6 @@ type ThemeTokens struct {
 	InfoBg         string `json:"infoBg"`
 	FocusRing      string `json:"focusRing"`
 	SurfaceHover   string `json:"surfaceHover"`
-	ControlHover   string `json:"controlHover"`
+	ControlHover   string `json:"controlHover,omitempty"`
 	ShadowColor    string `json:"shadowColor"`
 }

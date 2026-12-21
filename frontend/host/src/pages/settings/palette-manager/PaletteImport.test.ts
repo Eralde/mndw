@@ -6,6 +6,7 @@ import {flushSync, mount, unmount} from 'svelte';
 import PaletteImport from './PaletteImport.svelte';
 import {appState} from '../../../state/app.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import {MNDW_DERIVED_TOKENS} from '@mndw/sdk/tokens';
 
 const valid = JSON.parse(JSON.stringify(MNDW_TOKENS)) as PaletteTokenMap;
 
@@ -169,6 +170,29 @@ describe('PaletteImport', () => {
     expect(onImportStart).toHaveBeenCalledTimes(1);
     expect(onPreview).not.toHaveBeenCalled();
     expect(consoleError).toHaveBeenCalled();
+  });
+});
+
+describe('PaletteImport derived roles', () => {
+  it('ignores legacy derived roles and logs a warning before previewing', async () => {
+    const consoleWarn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const oldPalette = JSON.parse(JSON.stringify(valid)) as Record<string, Record<string, unknown>>;
+
+    oldPalette.dark.raisedFill = MNDW_DERIVED_TOKENS.dark.raisedButtonFill;
+
+    render();
+    await chooseFile(JSON.stringify(oldPalette));
+
+    await vi.waitFor(() => expect(onPreview).toHaveBeenCalledTimes(1));
+
+    const [palette] = onPreview.mock.calls[0];
+
+    expect(palette.dark).not.toHaveProperty('raisedFill');
+    expect(consoleWarn).toHaveBeenCalledWith(
+      '[mndw] Ignored derived palette tokens from imported file.',
+      ['Ignored derived palette token "dark.raisedFill".'],
+    );
+    expect(onErrors).not.toHaveBeenCalled();
   });
 });
 

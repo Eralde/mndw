@@ -1,14 +1,17 @@
-function hexToChannels(hex: string): [number, number, number] {
-  const normalized = hex.replace('#', '');
-  const value = normalized.length === 3
-    ? normalized.split('').map((channel) => channel + channel)
-      .join('')
-    : normalized;
+export function hexToChannels(hex: string): [number, number, number, number] {
+  let value = hex.slice(1);
+
+  if (value.length === 3) {
+    value = [...value].map((channel) => `${channel}${channel}`).join('');
+  }
+
+  const alpha = value.length === 8 ? parseInt(value.slice(6, 8), 16) / 255 : 1;
 
   return [
     parseInt(value.slice(0, 2), 16),
     parseInt(value.slice(2, 4), 16),
     parseInt(value.slice(4, 6), 16),
+    alpha,
   ];
 }
 

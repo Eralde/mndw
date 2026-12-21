@@ -38,13 +38,14 @@ const ARIA_OPTIONS = {
 export type MndwButtonVariant = 'primary' | 'secondary' | 'ghost' | 'danger' | 'raised';
 
 /*
- * The raised variant's pushed-in look, shared by the pressed state and the moment the pointer is down. The fill is the
- * page surface (darker than the card in both themes) with a little of the shadow color on top, the top edge gets an
- * inner shadow and the outer shadow goes. The content moves down by a hairline through the wrapper, because a
- * transform on the native button would drag its border along.
+ * The raised variant's pushed-in look, shared by the pressed state and the moment the pointer is down. Palette roles
+ * supply the theme-specific fill, border and content color; the top edge gets an inner shadow and the outer shadow
+ * goes. The content moves down by a hairline through the wrapper, because a transform on the native button would drag
+ * its border along.
  */
 const raisedPushed = css`
-  background: color-mix(in srgb, var(--mndw-shadow-color) 10%, var(--mndw-surface));
+  background: var(--mndw-raised-button-pressed-fill);
+  border-color: var(--mndw-raised-button-pressed-border);
   box-shadow: inset 0 var(--mndw-focus-w) 0.25rem var(--mndw-shadow-color);
 `;
 
@@ -196,16 +197,13 @@ export class MndwButton extends LitElement {
       background: color-mix(in srgb, var(--mndw-danger) 20%, var(--mndw-danger-bg));
     }
 
-    /*
-     * A physical button. White (the accent contrast color) is the only token that is lighter than the card in both
-     * themes, so the raised fill is a small step of it over the card: clearly visible in dark, almost none in light,
-     * where the border, the top highlight and the bottom shadow carry the raised look.
-     */
+    /* Palette roles keep raised colors theme-aware without inspecting the host's theme. */
     :host([variant='raised']) button {
-      border-color: var(--mndw-border);
-      background: color-mix(in srgb, var(--mndw-accent-contrast) 8%, var(--mndw-surface-raised));
+      border-color: var(--mndw-raised-button-border);
+      border-block-end-color: var(--mndw-raised-button-bottom-border);
+      background: var(--mndw-raised-button-fill);
       box-shadow:
-        inset 0 var(--mndw-border-w) 0 color-mix(in srgb, var(--mndw-accent-contrast) 16%, transparent),
+        inset 0 var(--mndw-border-w) 0 var(--mndw-raised-button-top-highlight),
         0 var(--mndw-border-w) 0 var(--mndw-shadow-color),
         var(--mndw-shadow-1);
       color: var(--mndw-text);
@@ -219,7 +217,7 @@ export class MndwButton extends LitElement {
     }
 
     :host([variant='raised']) button:not(:disabled):hover {
-      background: color-mix(in srgb, var(--mndw-accent-contrast) 14%, var(--mndw-surface-raised));
+      background: var(--mndw-raised-button-hover-fill);
     }
 
     /* After the hover rule at the same specificity, so a press wins while the pointer is still over the button. */
@@ -232,19 +230,32 @@ export class MndwButton extends LitElement {
       transform: translateY(var(--mndw-border-w));
     }
 
-    /* The icon sits halfway between accent and accent-hover, as in the ghost toggle: at least 3:1 on the pushed fill. */
+    /* The palette role keeps pressed icon and label readable over the pressed fill in each theme. */
     :host([variant='raised'][aria-pressed='true']) button {
       ${raisedPushed}
-      color: color-mix(in srgb, var(--mndw-accent) 50%, var(--mndw-accent-hover));
+      color: var(--mndw-raised-button-pressed-text);
     }
 
     :host([variant='raised'][aria-pressed='true']) button:not(:disabled):hover {
       ${raisedPushed}
+      color: var(--mndw-raised-button-pressed-text);
     }
 
-    /* A disabled raised button is flat; one that is pressed keeps its pushed-in look. */
-    :host([variant='raised']:not([aria-pressed='true'])) button:disabled {
+    /* Disabled raised buttons keep theme-derived borders and fill, without the elevation shadow. */
+    :host([variant='raised']) button:disabled {
+      border-color: var(--mndw-raised-button-border);
+      border-block-end-color: var(--mndw-raised-button-bottom-border);
+      background: var(--mndw-raised-button-fill);
       box-shadow: none;
+      color: var(--mndw-text);
+    }
+
+    :host([variant='raised'][aria-pressed='true']) button:disabled {
+      border-color: var(--mndw-raised-button-pressed-border);
+      border-block-end-color: var(--mndw-raised-button-pressed-border);
+      background: var(--mndw-raised-button-pressed-fill);
+      box-shadow: inset 0 var(--mndw-focus-w) 0.25rem var(--mndw-shadow-color);
+      color: var(--mndw-raised-button-pressed-text);
     }
 
     /*
@@ -259,8 +270,22 @@ export class MndwButton extends LitElement {
         border-color: ButtonText;
       }
 
+      :host([variant='raised']) button:not(:disabled):active {
+        border-color: ButtonText;
+        background: ButtonFace;
+        box-shadow: none;
+        color: ButtonText;
+      }
+
+      :host([variant='raised']) button:disabled {
+        border-color: ButtonText;
+        background: ButtonFace;
+      }
+
+      /* :not(:enabled) raises specificity above the pressed-disabled rule so Highlight wins. */
       :host([variant][aria-pressed='true']) button,
-      :host([variant][aria-pressed='true']) button:not(:disabled):hover {
+      :host([variant][aria-pressed='true']) button:not(:disabled):hover,
+      :host([variant='raised'][aria-pressed='true']) button:disabled:not(:enabled) {
         border-color: Highlight;
         background: Highlight;
         box-shadow: none;

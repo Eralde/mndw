@@ -1,11 +1,12 @@
 import {readFile, readdir} from 'node:fs/promises';
 import {describe, expect, it} from 'vitest';
-import {deriveControlHover} from '@mndw/palette-core';
-import {MNDW_TOKENS} from './tokens.js';
+import {compositeOver, deriveControlHover, deriveRaisedButtonTokens} from '@mndw/palette-core';
+import {MNDW_DERIVED_TOKENS, MNDW_TOKENS} from './tokens.js';
 import {
   PALETTE_CONTRAST_PAIRS,
   PALETTE_CSS_VARIABLES,
   type PaletteTokenMap,
+  RAISED_BUTTON_CSS_VARIABLES,
   contrastRatio,
   paletteToCss,
   validateImportedPalette,
@@ -34,6 +35,17 @@ const TOKEN_NAMES = [
   'surfaceHover',
   'controlHover',
   'shadowColor',
+] as const;
+
+const RAISED_BUTTON_TOKEN_NAMES = [
+  'raisedButtonBorder',
+  'raisedButtonBottomBorder',
+  'raisedButtonFill',
+  'raisedButtonHoverFill',
+  'raisedButtonTopHighlight',
+  'raisedButtonPressedFill',
+  'raisedButtonPressedBorder',
+  'raisedButtonPressedText',
 ] as const;
 
 /** A structurally valid, contrast-clean palette: white-on-black dark, black-on-white light. */
@@ -66,8 +78,8 @@ function validMap(): PaletteTokenMap {
 }
 
 describe('metadata', () => {
-  it('lists all 22 tokens in canonical order with kebab-case css vars', () => {
-    expect(PALETTE_CSS_VARIABLES.map((entry) => entry.token)).toEqual([...TOKEN_NAMES]);
+  it('lists base palette tokens separately from derived raised button tokens', () => {
+    expect(PALETTE_CSS_VARIABLES.map((entry) => entry.token)).toEqual(TOKEN_NAMES);
     expect(PALETTE_CSS_VARIABLES.map((entry) => entry.cssVar)).toEqual([
       '--mndw-bg',
       '--mndw-surface',
@@ -91,6 +103,18 @@ describe('metadata', () => {
       '--mndw-surface-hover',
       '--mndw-control-hover',
       '--mndw-shadow-color',
+    ]);
+    expect(RAISED_BUTTON_CSS_VARIABLES.map((entry) => entry.token)).toEqual(RAISED_BUTTON_TOKEN_NAMES);
+    expect(RAISED_BUTTON_CSS_VARIABLES.every((entry) => entry.derived === true)).toBe(true);
+    expect(RAISED_BUTTON_CSS_VARIABLES.map((entry) => entry.cssVar)).toEqual([
+      '--mndw-raised-button-border',
+      '--mndw-raised-button-bottom-border',
+      '--mndw-raised-button-fill',
+      '--mndw-raised-button-hover-fill',
+      '--mndw-raised-button-top-highlight',
+      '--mndw-raised-button-pressed-fill',
+      '--mndw-raised-button-pressed-border',
+      '--mndw-raised-button-pressed-text',
     ]);
   });
 
@@ -121,7 +145,29 @@ describe('validateImportedPalette structural rules', () => {
 
     expect(result.structuralErrors).toEqual([]);
     expect(result.contrastWarnings).toEqual([]);
+    expect(result.warnings).toEqual([]);
     expect(result.palette).not.toBeNull();
+    expect(Object.keys(result.palette?.light ?? {})).toEqual(TOKEN_NAMES);
+  });
+
+  it('ignores legacy and current derived roles with warnings', () => {
+    const map = validMap() as unknown as Record<string, Record<string, unknown>>;
+
+    map.dark.raisedFill = '#123456';
+    map.dark.raisedButtonFill = '#abcdef';
+    map.light.raisedPressedText = null;
+
+    const result = validateImportedPalette(map);
+
+    expect(result.structuralErrors).toEqual([]);
+    expect(result.palette?.dark).not.toHaveProperty('raisedFill');
+    expect(result.palette?.dark).not.toHaveProperty('raisedButtonFill');
+    expect(result.warnings).toEqual([
+      'Ignored derived palette token "dark.raisedFill".',
+      'Ignored derived palette token "dark.raisedButtonFill".',
+      'Ignored derived palette token "light.raisedPressedText".',
+    ]);
+    expect(result.palette?.dark).not.toHaveProperty('raisedButtonFill');
   });
 
   it('accepts a legacy palette without controlHover and derives it from each surface', () => {
@@ -277,6 +323,22 @@ describe('validateImportedPalette contrast warnings', () => {
 
     expect(themes).toEqual(['dark', 'dark', 'dark', 'dark', 'light', 'light']);
   });
+
+  it('computes raised roles from base colors instead of imported role values', () => {
+    const map = validMap();
+    const withOldRaisedValues = map as unknown as Record<string, Record<string, unknown>>;
+
+    withOldRaisedValues.dark.raisedPressedText = '#000000';
+
+    const result = validateImportedPalette(withOldRaisedValues);
+    const expected = deriveRaisedButtonTokens(map.dark, 'dark');
+
+    expect(result.palette?.dark).not.toHaveProperty('raisedPressedText');
+    expect(result.warnings).toContain('Ignored derived palette token "dark.raisedPressedText".');
+    expect(paletteToCss(result.palette as PaletteTokenMap)).toContain(
+      `--mndw-raised-button-pressed-text: ${expected.raisedButtonPressedText};`,
+    );
+  });
 });
 
 describe('shipped default palette', () => {
@@ -301,6 +363,19 @@ describe('shipped default palette', () => {
 
     expect(Number(ratio.toFixed(2))).toBe(expected);
   });
+
+  it.each(['dark', 'light'] as const)('keeps raised pressed colors readable in %s', (theme) => {
+    const palette = MNDW_TOKENS[theme];
+    const raised = MNDW_DERIVED_TOKENS[theme];
+    const pressedFill = compositeOver(raised.raisedButtonPressedFill, palette.surface);
+    const textContrast = contrastRatio(raised.raisedButtonPressedText, pressedFill);
+    const borderContrast = contrastRatio(raised.raisedButtonPressedBorder, palette.surface);
+
+    expect(textContrast).toBeGreaterThanOrEqual(4.5);
+    expect(borderContrast).toBeGreaterThanOrEqual(3);
+    expect(Number(textContrast.toFixed(2))).toBe(theme === 'dark' ? 9.76 : 5.77);
+    expect(Number(borderContrast.toFixed(2))).toBe(theme === 'dark' ? 3.14 : 3.23);
+  });
 });
 
 describe('paletteToCss', () => {
@@ -315,6 +390,8 @@ describe('paletteToCss', () => {
     expect(css).toContain(':root,\n:root[data-theme=\'dark\'] {\n  --mndw-bg: #010203;\n');
     expect(css).toContain(':root[data-theme=\'light\'] {\n  --mndw-bg: #f0f1f2;\n');
     expect(css.indexOf('--mndw-surface-raised')).toBeGreaterThan(css.indexOf('--mndw-surface:'));
+    expect(css).toContain('/* Derived raised-button roles */');
+    expect(css).toContain('--mndw-raised-button-fill:');
     expect(css.startsWith(':root,')).toBe(true);
   });
 

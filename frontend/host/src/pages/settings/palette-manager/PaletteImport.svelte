@@ -50,6 +50,10 @@ async function read(file: File): Promise<void> {
     return;
   }
 
+  if (validation.warnings.length > 0) {
+    console.warn('[mndw] Ignored derived palette tokens from imported file.', validation.warnings);
+  }
+
   onPreview(validation.palette, validation.contrastWarnings);
 }
 

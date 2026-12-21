@@ -42,7 +42,7 @@ describe('buildPalette', () => {
 describe('validatePalette (WCAG gate)', () => {
   it('every semantic pairing passes its target in both themes', () => {
     for (const theme of ['light', 'dark'] as const) {
-      const results = validatePalette(buildPalette(theme));
+      const results = validatePalette(buildPalette(theme), theme);
       const failures = results.filter((r) => !r.pass);
 
       expect(failures, `${theme}: ${JSON.stringify(failures)}`).toEqual([]);

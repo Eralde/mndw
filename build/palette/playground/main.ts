@@ -159,7 +159,7 @@ function render(): void {
   syncInputs(theme);
 
   const palette = buildPalette(theme, seed);
-  const results = validatePalette(palette);
+  const results = validatePalette(palette, theme);
 
   swatchesEl.innerHTML = '';
 

@@ -15,7 +15,13 @@ import {
   createManifestSchemaDocument,
   createMwsMemberSchemaDocument,
 } from '@mndw/sdk-internal';
-import {PALETTE_CONTRAST_PAIRS, PALETTE_CSS_VARIABLES, buildPalette} from '../../tooling/palette-core/src/index.js';
+import {
+  ALL_THEME_CSS_VARIABLES,
+  BASE_PALETTE_CSS_VARIABLES,
+  PALETTE_CONTRAST_PAIRS,
+  buildPalette,
+  deriveRaisedButtonTokens,
+} from '../../tooling/palette-core/src/index.js';
 import {renderCss, renderTs} from '../../build/palette/scripts/gen-tokens.js';
 import {SCALE} from '../../build/palette/src/scale.js';
 import {isMainModule} from '../lib/is-main-module.mjs';
@@ -693,10 +699,14 @@ function goIdentifier(token: string): string {
 }
 
 function renderGoThemeTokens(): string {
-  const fieldNames = PALETTE_CSS_VARIABLES.map((entry) => goIdentifier(entry.token));
+  const fieldNames = BASE_PALETTE_CSS_VARIABLES.map((entry) => goIdentifier(entry.token));
   const fieldWidth = Math.max(...fieldNames.map((name) => name.length)) + 1;
-  const fields = PALETTE_CSS_VARIABLES
-    .map((entry, index) => `\t${fieldNames[index].padEnd(fieldWidth)}string \`json:"${entry.token}"\``)
+  const fields = BASE_PALETTE_CSS_VARIABLES
+    .map((entry, index) => {
+      const optionalTag = entry.optional ? ',omitempty' : '';
+
+      return `\t${fieldNames[index].padEnd(fieldWidth)}string \`json:"${entry.token}${optionalTag}"\``;
+    })
     .join('\n');
 
   return `// GENERATED from tooling/palette-core/src/metadata.ts — do not edit by hand.
@@ -710,7 +720,7 @@ ${fields}
 
 function generateTokenBindings(options: GenerateContractsOptions): void {
   const outputRoot = resolve(options.outputRoot ?? options.repoRoot);
-  const tokenNames = PALETTE_CSS_VARIABLES.map((entry) => entry.token);
+  const tokenNames = ALL_THEME_CSS_VARIABLES.map((entry) => entry.token);
   const knownTokens = new Set(tokenNames);
 
   if (knownTokens.size !== tokenNames.length) {
@@ -724,12 +734,22 @@ function generateTokenBindings(options: GenerateContractsOptions): void {
   }
 
   const defaults = {dark: buildPalette('dark'), light: buildPalette('light')};
-  const tokenMetadata = PALETTE_CSS_VARIABLES.map((entry) => ({name: entry.token, cssVar: entry.cssVar}));
+  const derivedDefaults = {
+    dark: deriveRaisedButtonTokens(defaults.dark, 'dark'),
+    light: deriveRaisedButtonTokens(defaults.light, 'light'),
+  };
+  const tokenMetadata = ALL_THEME_CSS_VARIABLES.map((entry) => ({
+    name: entry.token,
+    cssVar: entry.cssVar,
+    ...(entry.derived ? {derived: true} : {}),
+    ...(entry.optional ? {optional: true} : {}),
+  }));
   const document = {
     schemaVersion: 1,
     tokens: tokenMetadata,
     contrastPairs: PALETTE_CONTRAST_PAIRS,
     defaults,
+    derivedDefaults,
     scale: SCALE,
   };
   const tokenPath = join(outputRoot, tokenContractPath);

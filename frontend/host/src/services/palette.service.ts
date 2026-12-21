@@ -87,6 +87,10 @@ export function createPaletteService(deps: PaletteServiceDeps): PaletteService {
         throw new Error('The device returned an invalid palette.');
       }
 
+      if (validation.warnings.length > 0) {
+        console.warn('[mndw] Ignored derived palette tokens returned by the device.', validation.warnings);
+      }
+
       next = validation.palette;
     }
 

@@ -93,6 +93,32 @@ describe('initPalette', () => {
 });
 
 describe('legacy palette compatibility', () => {
+  it('accepts daemon GET wire data without optional controlHover or derived roles', async () => {
+    const daemonResponse = JSON.stringify({
+      palette: {
+        dark: {...MNDW_TOKENS.dark, controlHover: undefined},
+        light: {...MNDW_TOKENS.light, controlHover: undefined},
+      },
+    });
+    const wire = JSON.parse(daemonResponse) as {palette: PaletteTokenMap};
+
+    expect(wire.palette.dark).not.toHaveProperty('controlHover');
+    expect(wire.palette.dark).not.toHaveProperty('raisedFill');
+    expect(wire.palette.dark).not.toHaveProperty('raisedButtonFill');
+    getPalette.mockResolvedValue(wire.palette);
+
+    await service.initPalette();
+
+    const applied = service.getApplied();
+    const css = overrideElement()?.textContent ?? '';
+
+    expect(applied?.dark.controlHover).toBe(MNDW_TOKENS.dark.controlHover);
+    expect(applied?.light.controlHover).toBe(MNDW_TOKENS.light.controlHover);
+    expect(css).toContain('--mndw-raised-button-fill: #212325;');
+    expect(css).not.toContain('undefined');
+    expect(Object.keys(applied?.dark ?? {})).toHaveLength(22);
+  });
+
   it('derives controlHover before applying CSS', async () => {
     const legacy = {
       dark: {...MNDW_TOKENS.dark},
@@ -113,6 +139,7 @@ describe('legacy palette compatibility', () => {
     expect(applied?.dark.controlHover).toBe(MNDW_TOKENS.dark.controlHover);
     expect(applied?.light.controlHover).toBe(MNDW_TOKENS.light.controlHover);
     expect(css).toContain(`--mndw-control-hover: ${MNDW_TOKENS.dark.controlHover};`);
+    expect(css).toContain('--mndw-raised-button-fill: #212325;');
     expect(css).not.toContain('undefined');
     expect(Object.keys(service.getExportable().dark)).toHaveLength(22);
   });

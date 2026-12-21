@@ -6,20 +6,25 @@
  */
 
 import {
+  BASE_PALETTE_CSS_VARIABLES,
+  type BaseTokenName,
   PALETTE_CONTRAST_PAIRS,
   PALETTE_CSS_VARIABLES,
   type PaletteContrastPair,
   type PaletteCssVariable,
   type PaletteTokenMap,
+  RAISED_BUTTON_CSS_VARIABLES,
   type ThemeName,
   type TokenName,
   contrastRatio,
   deriveControlHover,
   paletteToCss,
+  raisedButtonContrastChecks,
 } from '@mndw/palette-core';
 
 export {contrastRatio, PALETTE_CONTRAST_PAIRS, PALETTE_CSS_VARIABLES, paletteToCss};
-export type {PaletteContrastPair, PaletteCssVariable, PaletteTokenMap, ThemeName, TokenName};
+export {BASE_PALETTE_CSS_VARIABLES, RAISED_BUTTON_CSS_VARIABLES};
+export type {BaseTokenName, PaletteContrastPair, PaletteCssVariable, PaletteTokenMap, ThemeName, TokenName};
 
 export interface PaletteContrastWarning {
   theme: ThemeName;
@@ -32,17 +37,32 @@ export interface PaletteValidation {
   palette: PaletteTokenMap | null;
   structuralErrors: string[];
   contrastWarnings: PaletteContrastWarning[];
+  warnings: string[];
 }
 
 const THEMES: readonly ThemeName[] = ['dark', 'light'] as const;
 const TOKENS: readonly TokenName[] = PALETTE_CSS_VARIABLES.map((entry) => entry.token);
+const OPTIONAL_TOKENS = new Set<TokenName>(
+  BASE_PALETTE_CSS_VARIABLES.filter((entry) => entry.optional).map((entry) => entry.token),
+);
+const DERIVED_TOKENS = new Set<string>([
+  ...RAISED_BUTTON_CSS_VARIABLES.map((entry) => entry.token),
+  'raisedBorder',
+  'raisedBottomBorder',
+  'raisedFill',
+  'raisedHoverFill',
+  'raisedTopHighlight',
+  'raisedPressedFill',
+  'raisedPressedBorder',
+  'raisedPressedText',
+]);
 const HEX_PATTERN = /^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/;
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function validateTheme(input: unknown, theme: ThemeName, errors: string[]): boolean {
+function validateTheme(input: unknown, theme: ThemeName, errors: string[], warnings: string[]): boolean {
   if (!isPlainObject(input)) {
     errors.push(`"${theme}" must be an object of palette color tokens.`);
 
@@ -55,7 +75,7 @@ function validateTheme(input: unknown, theme: ThemeName, errors: string[]): bool
     const value = input[token];
 
     if (value === undefined) {
-      if (token === 'controlHover') {
+      if (OPTIONAL_TOKENS.has(token)) {
         continue;
       }
 
@@ -79,7 +99,9 @@ function validateTheme(input: unknown, theme: ThemeName, errors: string[]): bool
   }
 
   for (const key of Object.keys(input)) {
-    if (!(TOKENS as readonly string[]).includes(key)) {
+    if (DERIVED_TOKENS.has(key)) {
+      warnings.push(`Ignored derived palette token "${theme}.${key}".`);
+    } else if (!(TOKENS as readonly string[]).includes(key)) {
       errors.push(`"${theme}" has an unknown token "${key}".`);
       ok = false;
     }
@@ -104,6 +126,17 @@ function collectWarnings(map: PaletteTokenMap): PaletteContrastWarning[] {
         });
       }
     }
+
+    for (const check of raisedButtonContrastChecks(map[theme], theme)) {
+      if (check.ratio < check.min) {
+        warnings.push({
+          theme,
+          pair: check.pair,
+          ratio: Number(check.ratio.toFixed(2)),
+          min: check.min,
+        });
+      }
+    }
   }
 
   return warnings;
@@ -111,12 +144,14 @@ function collectWarnings(map: PaletteTokenMap): PaletteContrastWarning[] {
 
 export function validateImportedPalette(input: unknown): PaletteValidation {
   const structuralErrors: string[] = [];
+  const warnings: string[] = [];
 
   if (!isPlainObject(input)) {
     return {
       palette: null,
       structuralErrors: ['The file must contain a JSON object with "dark" and "light" keys.'],
       contrastWarnings: [],
+      warnings,
     };
   }
 
@@ -130,7 +165,7 @@ export function validateImportedPalette(input: unknown): PaletteValidation {
       continue;
     }
 
-    if (!validateTheme(input[theme], theme, structuralErrors)) {
+    if (!validateTheme(input[theme], theme, structuralErrors, warnings)) {
       ok = false;
     }
   }
@@ -143,7 +178,7 @@ export function validateImportedPalette(input: unknown): PaletteValidation {
   }
 
   if (!ok) {
-    return {palette: null, structuralErrors, contrastWarnings: []};
+    return {palette: null, structuralErrors, contrastWarnings: [], warnings};
   }
 
   const palette = {
@@ -153,15 +188,16 @@ export function validateImportedPalette(input: unknown): PaletteValidation {
 
   for (const theme of THEMES) {
     const source = input[theme] as Record<string, string>;
+    const basePalette = Object.fromEntries(
+      BASE_PALETTE_CSS_VARIABLES.map((entry) => [entry.token, source[entry.token]]),
+    ) as Record<BaseTokenName, string>;
 
-    for (const token of TOKENS) {
-      if (token === 'controlHover' && source[token] === undefined) {
-        palette[theme].controlHover = deriveControlHover(source.surface, source.text, theme);
-      } else {
-        palette[theme][token] = source[token];
-      }
+    if (source.controlHover === undefined) {
+      basePalette.controlHover = deriveControlHover(basePalette.surface, basePalette.text, theme);
     }
+
+    palette[theme] = basePalette;
   }
 
-  return {palette, structuralErrors: [], contrastWarnings: collectWarnings(palette)};
+  return {palette, structuralErrors: [], contrastWarnings: collectWarnings(palette), warnings};
 }

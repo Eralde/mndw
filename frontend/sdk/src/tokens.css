@@ -140,6 +140,15 @@
   --mndw-surface-hover: #1e2022;
   --mndw-control-hover: #292b2c;
   --mndw-shadow-color: #0102038c;
+  /* Derived raised-button roles */
+  --mndw-raised-button-border: #3e4245;
+  --mndw-raised-button-bottom-border: #1d1e20;
+  --mndw-raised-button-fill: #212325;
+  --mndw-raised-button-hover-fill: #282a2b;
+  --mndw-raised-button-top-highlight: #ffffff1a;
+  --mndw-raised-button-pressed-fill: #0a2331;
+  --mndw-raised-button-pressed-border: #246793;
+  --mndw-raised-button-pressed-text: #aacee5;
 }
 
 :root[data-theme='light'] {
@@ -165,4 +174,13 @@
   --mndw-surface-hover: #e8edee;
   --mndw-control-hover: #c6cbcc;
   --mndw-shadow-color: #4145462e;
+  /* Derived raised-button roles */
+  --mndw-raised-button-border: #80878a;
+  --mndw-raised-button-bottom-border: #80878a;
+  --mndw-raised-button-fill: #f3f8f9;
+  --mndw-raised-button-hover-fill: #f4f8f9;
+  --mndw-raised-button-top-highlight: #ffffff29;
+  --mndw-raised-button-pressed-fill: #eaeff0ea;
+  --mndw-raised-button-pressed-border: #80878a;
+  --mndw-raised-button-pressed-text: #016194;
 }

@@ -381,6 +381,70 @@ describe('<mndw-button> raised variant', () => {
     expect(pushedRule(':host([variant=\'raised\'][aria-pressed=\'true\']) button {')).not.toMatch(/box-shadow: [^i;]/u);
     expect(cssText).toContain(':host([variant=\'raised\'][aria-pressed=\'true\']) button:not(:disabled):hover');
   });
+
+  it('uses palette roles for raised colors in each state', () => {
+    const {cssText} = MndwButton.styles;
+
+    expect(cssText).toContain('border-color: var(--mndw-raised-button-border)');
+    expect(cssText).toContain('border-block-end-color: var(--mndw-raised-button-bottom-border)');
+    expect(cssText).toContain('background: var(--mndw-raised-button-fill)');
+    expect(cssText).toContain('background: var(--mndw-raised-button-hover-fill)');
+    expect(cssText).toContain('background: var(--mndw-raised-button-pressed-fill)');
+    expect(cssText).toContain('border-color: var(--mndw-raised-button-pressed-border)');
+    expect(cssText).toContain('color: var(--mndw-raised-button-pressed-text)');
+    expect(cssText).toContain('var(--mndw-raised-button-top-highlight)');
+  });
+});
+
+describe('<mndw-button> raised state precedence', () => {
+  it('uses normal text while held and pressed text only for the toggle state', () => {
+    const {cssText} = MndwButton.styles;
+    const ruleBody = (selector: string): string => {
+      const start = cssText.indexOf(selector);
+      const open = cssText.indexOf('{', start);
+
+      return cssText.slice(open + 1, cssText.indexOf('}', open));
+    };
+
+    expect(ruleBody(':host([variant=\'raised\']) button:not(:disabled):active'))
+      .not.toContain('color: var(--mndw-raised-button-pressed-text)');
+    expect(ruleBody(':host([variant=\'raised\'][aria-pressed=\'true\']) button'))
+      .toContain('color: var(--mndw-raised-button-pressed-text)');
+  });
+
+  it('uses derived roles while keeping forced-color disabled states on system colors', () => {
+    const {cssText} = MndwButton.styles;
+    const disabledSelector = ':host([variant=\'raised\']) button:disabled';
+    const disabledStart = cssText.indexOf(disabledSelector);
+    const disabledRuleStart = cssText.indexOf('{', disabledStart);
+    const disabledRuleEnd = cssText.indexOf('}', disabledRuleStart);
+    const disabledRule = cssText.slice(disabledRuleStart, disabledRuleEnd);
+
+    expect(disabledRule).toContain('border-color: var(--mndw-raised-button-border)');
+    expect(disabledRule).toContain('border-block-end-color: var(--mndw-raised-button-bottom-border)');
+    expect(disabledRule).toContain('background: var(--mndw-raised-button-fill)');
+    expect(cssText).toContain(
+      ':host([variant=\'raised\'][aria-pressed=\'true\']) button:disabled',
+    );
+    expect(cssText).toContain('background: ButtonFace');
+    expect(cssText).toContain('color: ButtonText');
+  });
+
+  it('lets forced system colors win for a pressed disabled raised button', () => {
+    const {cssText} = MndwButton.styles;
+
+    const forcedColors = cssText.slice(cssText.indexOf('@media (forced-colors: active)'));
+    const pressedDisabledSelector = ':host([variant=\'raised\'][aria-pressed=\'true\']) button:disabled:not(:enabled)';
+    const pressedDisabledStart = forcedColors.indexOf(pressedDisabledSelector);
+    const pressedDisabledRuleStart = forcedColors.indexOf('{', pressedDisabledStart);
+    const pressedDisabledRuleEnd = forcedColors.indexOf('}', pressedDisabledRuleStart);
+    const pressedDisabledRule = forcedColors.slice(pressedDisabledRuleStart, pressedDisabledRuleEnd);
+
+    expect(pressedDisabledStart).toBeGreaterThanOrEqual(0);
+    expect(pressedDisabledRule).toContain('background: Highlight');
+    expect(pressedDisabledRule).toContain('color: HighlightText');
+    expect(pressedDisabledRule).toContain('forced-color-adjust: none');
+  });
 });
 
 describe('<mndw-button> toggle look', () => {

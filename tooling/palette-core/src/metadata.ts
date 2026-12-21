@@ -1,6 +1,6 @@
 export type ThemeName = 'light' | 'dark';
 
-export type TokenName =
+export type BaseTokenName =
   | 'bg'
   | 'surface'
   | 'surfaceRaised'
@@ -24,14 +24,30 @@ export type TokenName =
   | 'controlHover'
   | 'shadowColor';
 
-export type PaletteTokenMap = Record<ThemeName, Record<TokenName, string>>;
+export type RaisedButtonTokenName =
+  | 'raisedButtonBorder'
+  | 'raisedButtonBottomBorder'
+  | 'raisedButtonFill'
+  | 'raisedButtonHoverFill'
+  | 'raisedButtonTopHighlight'
+  | 'raisedButtonPressedFill'
+  | 'raisedButtonPressedBorder'
+  | 'raisedButtonPressedText';
 
-export interface PaletteCssVariable {
-  token: TokenName;
+export type TokenName = BaseTokenName;
+export type ThemeTokenName = BaseTokenName | RaisedButtonTokenName;
+
+export type PaletteTokenMap = Record<ThemeName, Record<BaseTokenName, string>>;
+export type ThemeTokenValues = Record<ThemeName, Record<ThemeTokenName, string>>;
+
+export interface PaletteCssVariable<T extends ThemeTokenName = ThemeTokenName> {
+  token: T;
   cssVar: string;
+  derived?: true;
+  optional?: true;
 }
 
-export const PALETTE_CSS_VARIABLES: readonly PaletteCssVariable[] = [
+export const BASE_PALETTE_CSS_VARIABLES: readonly PaletteCssVariable<BaseTokenName>[] = [
   {token: 'bg', cssVar: '--mndw-bg'},
   {token: 'surface', cssVar: '--mndw-surface'},
   {token: 'surfaceRaised', cssVar: '--mndw-surface-raised'},
@@ -52,13 +68,31 @@ export const PALETTE_CSS_VARIABLES: readonly PaletteCssVariable[] = [
   {token: 'infoBg', cssVar: '--mndw-info-bg'},
   {token: 'focusRing', cssVar: '--mndw-focus-ring'},
   {token: 'surfaceHover', cssVar: '--mndw-surface-hover'},
-  {token: 'controlHover', cssVar: '--mndw-control-hover'},
+  {token: 'controlHover', cssVar: '--mndw-control-hover', optional: true},
   {token: 'shadowColor', cssVar: '--mndw-shadow-color'},
 ] as const;
 
+export const RAISED_BUTTON_CSS_VARIABLES: readonly PaletteCssVariable<RaisedButtonTokenName>[] = [
+  {token: 'raisedButtonBorder', cssVar: '--mndw-raised-button-border', derived: true},
+  {token: 'raisedButtonBottomBorder', cssVar: '--mndw-raised-button-bottom-border', derived: true},
+  {token: 'raisedButtonFill', cssVar: '--mndw-raised-button-fill', derived: true},
+  {token: 'raisedButtonHoverFill', cssVar: '--mndw-raised-button-hover-fill', derived: true},
+  {token: 'raisedButtonTopHighlight', cssVar: '--mndw-raised-button-top-highlight', derived: true},
+  {token: 'raisedButtonPressedFill', cssVar: '--mndw-raised-button-pressed-fill', derived: true},
+  {token: 'raisedButtonPressedBorder', cssVar: '--mndw-raised-button-pressed-border', derived: true},
+  {token: 'raisedButtonPressedText', cssVar: '--mndw-raised-button-pressed-text', derived: true},
+] as const;
+
+export const PALETTE_CSS_VARIABLES: readonly PaletteCssVariable<TokenName>[] = BASE_PALETTE_CSS_VARIABLES;
+
+export const ALL_THEME_CSS_VARIABLES: readonly PaletteCssVariable<ThemeTokenName>[] = [
+  ...BASE_PALETTE_CSS_VARIABLES,
+  ...RAISED_BUTTON_CSS_VARIABLES,
+] as const;
+
 export interface PaletteContrastPair {
-  fg: TokenName;
-  bg: TokenName;
+  fg: BaseTokenName;
+  bg: BaseTokenName;
   min: number;
 }
 

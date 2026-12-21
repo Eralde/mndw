@@ -30,6 +30,7 @@ A part with nothing in it is left out.
 
 - After an upgrade the browser could keep old dashboard and plugin files (a card kept its old look until
   a hard reload). mndwd now tags each file by its content, so a changed file is always downloaded again.
+- A custom palette saved by an older version no longer falls back to the default colours after an upgrade.
 
 ### For plugin authors
 
@@ -46,6 +47,9 @@ A part with nothing in it is left out.
 - `<mndw-button variant="raised">`: a button with a border and a shadow that looks pushed in while it is pressed
   (`aria-pressed="true"`) or held down. Use it for on/off toggles that must read as pressed; ghost stays for quiet
   toolbars.
+  In the dark theme a pressed raised button gets an accent tint and an accent border. Its colours are the new
+  `--mndw-raised-button-*` variables, derived from the palette (`MNDW_DERIVED_TOKENS` in `@mndw/sdk/tokens`); they are
+  not part of a saved or exported palette, and an imported palette that has them is loaded without them.
 
 ## 0.7.0 — 2026-12-20
 

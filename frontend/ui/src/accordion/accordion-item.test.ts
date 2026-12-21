@@ -408,7 +408,10 @@ describe('<mndw-accordion-item> styling', () => {
     );
     expect(css).toContain('background: var(--_mndw-accordion-chip-hover, var(--mndw-control-hover))');
     expect(css).toContain('.header:has(.trigger:hover) .chevron');
-    expect(css).toContain('var(--_mndw-accordion-title-font, var(--mndw-type-heading-2))');
+    expect(css).toContain('font: inherit;');
+    expect(css).toContain('font: var(--mndw-type-heading-2);');
+    expect(css).toContain('font: var(--mndw-type-body);');
+    expect(css).toContain('/* type-exception: icon */');
     expect(css).toContain('rotate(180deg)');
     expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/u);
     expect(css).toContain('transition: none');

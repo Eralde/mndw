@@ -45,7 +45,6 @@ export class MndwAccordion extends LitElement {
          inline padding is only for the bordered box, where the text must stay off the border. */
       --_mndw-control-h: var(--mndw-control-h-lg);
       --_mndw-control-padding: 0;
-      --_mndw-accordion-title-font: var(--mndw-type-heading-2);
 
       /* Read by the items: the chevron chip at rest and under the pointer. Declared here so a plain accordion
          nested in a bordered one does not inherit the bordered values. */
@@ -59,7 +58,14 @@ export class MndwAccordion extends LitElement {
 
     :host([size='sm']) {
       --_mndw-control-h: var(--mndw-control-h);
-      --_mndw-accordion-title-font: var(--mndw-type-heading-3);
+    }
+
+    ::slotted(mndw-accordion-item) {
+      font: var(--mndw-type-heading-2);
+    }
+
+    :host([size='sm']) ::slotted(mndw-accordion-item) {
+      font: var(--mndw-type-heading-3);
     }
 
     :host([bordered]) {

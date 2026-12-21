@@ -133,6 +133,9 @@ describe('<mndw-accordion> configuration', () => {
 
     expect(css).toContain('--_mndw-accordion-actions-order: 2');
     expect(css).toContain('--_mndw-accordion-chevron-order: 0');
+    expect(css).toContain('::slotted(mndw-accordion-item)');
+    expect(css).toContain('font: var(--mndw-type-heading-2);');
+    expect(css).toContain('font: var(--mndw-type-heading-3);');
     expect(css).toContain(':host([chevron=\'end\'])');
     expect(css).toContain('--_mndw-accordion-actions-order: 1');
     expect(css).toContain('--_mndw-accordion-chevron-order: 2');

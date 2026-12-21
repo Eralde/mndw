@@ -1,5 +1,5 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
-import {focusRing, hostTypography, touchTarget} from '../styles/base.js';
+import {focusRing, touchTarget} from '../styles/base.js';
 
 export const MNDW_ACCORDION_ITEM_TAG = 'mndw-accordion-item';
 export const MNDW_ACCORDION_TOGGLE_EVENT = 'mndwaccordiontoggle';
@@ -60,7 +60,7 @@ export class MndwAccordionItem extends LitElement {
 
   public static override readonly styles = css`
     :host {
-      ${hostTypography}
+      font: var(--mndw-type-heading-2);
 
       display: block;
       border-block-end: var(--mndw-border-w) solid var(--mndw-border);
@@ -102,7 +102,7 @@ export class MndwAccordionItem extends LitElement {
       border-radius: var(--mndw-radius-sm);
       background: transparent;
       color: var(--mndw-text);
-      font: var(--_mndw-accordion-title-font, var(--mndw-type-heading-2));
+      font: inherit;
       text-align: start;
       cursor: pointer;
     }
@@ -135,6 +135,7 @@ export class MndwAccordionItem extends LitElement {
       align-items: center;
       gap: var(--mndw-space-1);
       order: var(--_mndw-accordion-actions-order, 2);
+      font: var(--mndw-type-body);
     }
 
     .chevron {
@@ -147,6 +148,7 @@ export class MndwAccordionItem extends LitElement {
       border-radius: var(--mndw-radius-lg);
       background: var(--_mndw-accordion-chip, var(--mndw-surface-hover));
       color: var(--mndw-text);
+      /* type-exception: icon */
       font-size: 1.125rem;
       cursor: pointer;
       transition: transform var(--mndw-duration-fast) var(--mndw-easing);
@@ -177,6 +179,7 @@ export class MndwAccordionItem extends LitElement {
     .panel {
       padding: var(--mndw-space-2) var(--_mndw-control-padding, var(--mndw-space-3)) var(--mndw-space-3);
       color: var(--mndw-text);
+      font: var(--mndw-type-body);
     }
 
     [hidden] {

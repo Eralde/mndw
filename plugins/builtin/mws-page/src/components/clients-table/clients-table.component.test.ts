@@ -16,7 +16,7 @@ import ruCatalog from '../../../i18n/ru.json';
 const tableScss = readFileSync('src/components/clients-table/clients-table.component.scss', 'utf8');
 
 function client(mac: string, name: string, ip: string | null, uptime: number | null, wired: boolean): MwsClient {
-  return {mac, name, ip, uptime, lastSeen: null, wired, active: true};
+  return {mac, name, registered: false, ip, uptime, lastSeen: null, wired, active: true};
 }
 
 function node(id: string, name: string, clients: MwsClient[] = []): MwsNode {

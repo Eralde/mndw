@@ -56,6 +56,44 @@ h3 {
   margin: 0;
 }
 
+.settings {
+  display: grid;
+  gap: var(--mndw-space-3);
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--mndw-border);
+}
+
+h4 {
+  margin: 0;
+  font: var(--mndw-type-heading-3);
+}
+
+.settings-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+  justify-content: flex-end;
+}
+
+.settings-state,
+.settings-error,
+.settings-success {
+  margin: 0;
+}
+
+.settings-state {
+  color: var(--mndw-text-subtle);
+}
+
+.settings-error {
+  color: var(--mndw-danger);
+}
+
+.settings-success {
+  color: var(--mndw-success);
+}
+
 .detail-pair {
   display: contents;
 }

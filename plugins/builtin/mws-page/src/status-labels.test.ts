@@ -39,6 +39,7 @@ describe('getNodeStatusLabels', () => {
         clients: [{
           mac: 'client-1',
           name: 'Client',
+          registered: false,
           ip: null,
           uptime: null,
           lastSeen: null,

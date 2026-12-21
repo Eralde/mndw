@@ -14,6 +14,7 @@ A part with nothing in it is left out.
 
 ### For users
 
+- The MWS page can rename clients and give them a fixed IP address.
 - Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.

@@ -30,12 +30,12 @@ function nonEmptyString(value: unknown): string | null {
   return typeof value === 'string' && value.trim() !== '' ? value.trim() : null;
 }
 
-interface InterfaceEntry {
+export interface NodeEditInterfaceEntry {
   id: string;
   source: Record<string, unknown>;
 }
 
-function interfaceEntries(raw: unknown): InterfaceEntry[] {
+export function nodeEditInterfaceEntries(raw: unknown): NodeEditInterfaceEntry[] {
   if (Array.isArray(raw)) {
     return raw.flatMap((value) => {
       const source = record(value);
@@ -53,7 +53,7 @@ function interfaceEntries(raw: unknown): InterfaceEntry[] {
   }
 
   if (source.interface !== undefined) {
-    return interfaceEntries(source.interface);
+    return nodeEditInterfaceEntries(source.interface);
   }
 
   return Object.entries(source).flatMap(([key, value]) => {
@@ -70,14 +70,14 @@ function isSegmentInterface(source: Record<string, unknown>): boolean {
 
 export function normalizeBridgeSegments(interfaceRaw: unknown, showInterfaceRaw: unknown): NodeEditSegment[] {
   const segmentIds = new Set(
-    interfaceEntries(interfaceRaw)
+    nodeEditInterfaceEntries(interfaceRaw)
       .filter(({source}) => isSegmentInterface(source))
       .map(({id}) => id),
   );
   const seen = new Set<string>();
   const segments: NodeEditSegment[] = [];
 
-  for (const {id, source} of interfaceEntries(showInterfaceRaw)) {
+  for (const {id, source} of nodeEditInterfaceEntries(showInterfaceRaw)) {
     if (source.type !== 'Bridge' || !segmentIds.has(id) || seen.has(id)) {
       continue;
     }
@@ -143,6 +143,10 @@ function parseStaticIp(raw: unknown, mac: string): string | null {
   return typeof ip === 'string' && ip.trim() !== '' ? ip : null;
 }
 
+export function parseClientStaticIp(raw: unknown, mac: string): string | null {
+  return parseStaticIp(raw, normalizeMac(mac));
+}
+
 function parsePortRoles(raw: unknown): NodeEditPortRole[] {
   const source = record(raw);
   const entries = Array.isArray(source.port)
@@ -191,10 +195,11 @@ export function parseNodeEditState(dhcpRaw: unknown, memberRaw: unknown, mac: st
   const member = memberConfig(memberRaw, normalizedMac);
   const update = record(member.update);
   const channel = update.channel;
+  const staticIp = parseStaticIp(dhcpRaw, normalizedMac);
 
   return {
-    staticIp: parseStaticIp(dhcpRaw, normalizedMac),
-    staticIpEnabled: parseStaticIp(dhcpRaw, normalizedMac) !== null,
+    staticIp,
+    staticIpEnabled: staticIp !== null,
     updateChannel: typeof channel === 'string' && channel.trim() !== '' ? channel : null,
     portRoles: parsePortRoles(member),
   };

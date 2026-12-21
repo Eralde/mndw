@@ -30,6 +30,64 @@
         </div>
       </dl>
     </section>
+    <section class="settings" [attr.aria-label]="t('drawer.client-settings')" [attr.aria-busy]="pending() ? 'true' : null">
+      <h4>{{ t('drawer.client-settings') }}</h4>
+      @if (loadState() === 'loading') {
+        <p class="settings-state" role="status">{{ t('drawer.client-settings-loading') }}</p>
+      } @else if (loadState() === 'error') {
+        <p class="settings-error" role="alert">{{ loadError }}</p>
+        <mndw-button variant="secondary" data-action="retry-settings" (click)="retrySettings()">
+          {{ t('drawer.client-settings-retry') }}
+        </mndw-button>
+      } @else {
+        <mndw-field [label]="t('drawer.client-name-field')">
+          <mndw-input
+            data-field="name"
+            type="text"
+            [value]="nameDraft"
+            [disabled]="pending()"
+            [maxlength]="64"
+            (input)="onNameInput($event)"
+          ></mndw-input>
+          @if (nameError()) {
+            <span class="settings-error" data-field-error="name" role="alert">{{ nameError() }}</span>
+          }
+        </mndw-field>
+        <mndw-field [label]="t('drawer.client-static-ip')" [hint]="t('drawer.client-static-ip-empty')">
+          <mndw-input
+            data-field="static-ip"
+            type="text"
+            [value]="staticIpDraft"
+            [disabled]="pending()"
+            placeholder="192.168.1.100"
+            (input)="onStaticIpInput($event)"
+          ></mndw-input>
+          @if (staticIpError()) {
+            <span class="settings-error" data-field-error="static-ip" role="alert">{{ staticIpError() }}</span>
+          }
+        </mndw-field>
+        <div class="settings-actions">
+          <mndw-button
+            variant="secondary"
+            data-action="cancel-settings"
+            [disabled]="saveDisabled()"
+            (click)="cancelChanges()"
+          >{{ t('drawer.cancel') }}</mndw-button>
+          <mndw-button
+            variant="primary"
+            data-action="save-settings"
+            [disabled]="saveDisabled()"
+            (click)="saveSettings()"
+          >{{ pending() ? t('drawer.client-settings-saving') : t('drawer.client-settings-save') }}</mndw-button>
+        </div>
+        @if (saveError()) {
+          <p class="settings-error" data-save-error role="alert">{{ saveError() }}</p>
+        }
+        @if (saveSuccess()) {
+          <p class="settings-success" data-save-success role="status">{{ t('drawer.client-settings-saved') }}</p>
+        }
+      }
+    </section>
   </div>
 } @else {
   <p class="loading">{{ t('state.loading') }}</p>

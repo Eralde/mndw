@@ -401,6 +401,7 @@ describe('AppComponent', () => {
       clients: [{
         mac: '02:7d:4a:91:c3:43',
         name: 'Phone Anna',
+        registered: true,
         ip: '192.168.1.23',
         uptime: 192,
         lastSeen: 12,

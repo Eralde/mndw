@@ -155,6 +155,7 @@ function toClient(host: DeviceHostRecord): MwsClient {
   return {
     mac: host.mac,
     name: host.name,
+    registered: host.registered,
     ip: host.ip,
     uptime: host.uptime,
     lastSeen: host.lastSeen,

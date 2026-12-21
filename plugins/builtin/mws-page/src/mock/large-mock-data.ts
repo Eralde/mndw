@@ -175,6 +175,7 @@ function createHost(index: number, extenderCount: number, members: MwsMemberReco
   return {
     mac: clientMac(index),
     name: `Mock Client ${String(index + 1).padStart(2, '0')}`,
+    registered: true,
     ip: `192.168.1.${20 + index}`,
     uptime: 60 + index * 11,
     lastSeen: index % 3,

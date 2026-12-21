@@ -198,6 +198,7 @@ describe('MwsGraphComponent', () => {
     const client = {
       mac: '02:00:00:00:00:01',
       name: 'Client',
+      registered: false,
       ip: null,
       uptime: null,
       lastSeen: null,
@@ -394,6 +395,7 @@ describe('MwsGraphComponent', () => {
       clients: [{
         mac: '02:00:00:00:00:01',
         name: 'Test client',
+        registered: false,
         ip: null,
         uptime: null,
         lastSeen: null,
@@ -758,6 +760,7 @@ describe('MwsGraphComponent', () => {
       controller.clients = Array.from({length: count}, (_, index) => ({
         mac: `02:00:00:00:00:${String(index).padStart(2, '0')}`,
         name: `Client ${index + 1}`,
+        registered: false,
         ip: null,
         uptime: null,
         lastSeen: null,

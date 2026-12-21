@@ -1,7 +1,15 @@
 import {describe, expect, it} from 'vitest';
-import {normalizeBridgeSegments, parseNodeEditState} from './node-edit-state';
+import {normalizeBridgeSegments, parseClientStaticIp, parseNodeEditState} from './node-edit-state';
 
 describe('parseNodeEditState', () => {
+  it('reads the current static reservation for a client MAC', () => {
+    expect(parseClientStaticIp(
+      {host: [{mac: '02:7d:4a:91:c3:43', ip: '192.168.1.100'}]},
+      '02:7d:4a:91:c3:43',
+    )).toBe('192.168.1.100');
+    expect(parseClientStaticIp({}, '02:7d:4a:91:c3:43')).toBeNull();
+  });
+
   it('reads static IP, update channel, and native port roles for a member', () => {
     expect(parseNodeEditState(
       {host: [{mac: '02:7d:4a:91:c3:21', ip: '192.168.1.100'}]},

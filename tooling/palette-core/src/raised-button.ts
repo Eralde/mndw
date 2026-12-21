@@ -49,9 +49,8 @@ export function deriveRaisedButtonTokens(
   theme: ThemeName,
 ): Record<RaisedButtonTokenName, string> {
   const raisedBorder = theme === 'dark'
-    ? mixSrgb(palette.border, palette.surfaceRaised, 0.55)
+    ? mixSrgb(palette.border, palette.surfaceRaised, 0.75)
     : palette.border;
-  const raisedBottomBorder = theme === 'dark' ? mixSrgb(palette.border, '#000000', 0.3) : palette.border;
   const raisedFill = mixSrgb(palette.accentContrast, palette.surfaceRaised, theme === 'dark' ? 0.05 : 0.08);
   const raisedHoverFill = mixSrgb(palette.accentContrast, palette.surfaceRaised, theme === 'dark' ? 0.08 : 0.14);
   const raisedTopHighlight = withAlpha(palette.accentContrast, theme === 'dark' ? 0.1 : 0.16);
@@ -74,7 +73,7 @@ export function deriveRaisedButtonTokens(
 
   return {
     raisedButtonBorder: raisedBorder,
-    raisedButtonBottomBorder: raisedBottomBorder,
+    raisedButtonBottomBorder: raisedBorder,
     raisedButtonFill: raisedFill,
     raisedButtonHoverFill: raisedHoverFill,
     raisedButtonTopHighlight: raisedTopHighlight,

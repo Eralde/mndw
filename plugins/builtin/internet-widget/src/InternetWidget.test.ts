@@ -290,6 +290,15 @@ describe('InternetWidget', () => {
     expect(detailsGridSource.slice(detailsGridSource.indexOf('@container'))).not.toMatch(/details-grid__label/u);
   });
 
+  it('overlays the busy spinner without widening the switch column', () => {
+    expect(connectionCardSource).toMatch(
+      /\.connection-card__switch\s*\{[^}]*position:\s*relative;/su,
+    );
+    expect(connectionCardSource).toMatch(
+      /\.connection-card__spinner\s*\{[^}]*position:\s*absolute;[^}]*inset:\s*0;[^}]*margin:\s*auto;/su,
+    );
+  });
+
   it('reserves inline-end space for the drawn scrollbar', () => {
     expect(internetWidgetSource).toMatch(
       /padding-inline-end:\s*calc\(var\(--mndw-space-2\)\s*\+\s*var\(--mndw-scrollbar-gutter,\s*0px\)\);/u,

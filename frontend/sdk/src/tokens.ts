@@ -63,8 +63,8 @@ export const MNDW_DERIVED_TOKENS = {
     "raisedButtonPressedText": "#016194"
   },
   "dark": {
-    "raisedButtonBorder": "#3e4245",
-    "raisedButtonBottomBorder": "#1d1e20",
+    "raisedButtonBorder": "#4d5255",
+    "raisedButtonBottomBorder": "#4d5255",
     "raisedButtonFill": "#212325",
     "raisedButtonHoverFill": "#282a2b",
     "raisedButtonTopHighlight": "#ffffff1a",

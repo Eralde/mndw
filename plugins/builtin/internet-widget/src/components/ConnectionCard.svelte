@@ -257,9 +257,16 @@ function toggleDetails(): void {
 }
 
 :global(.internet-widget) .connection-card__switch {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: var(--mndw-space-1);
+}
+
+:global(.internet-widget) .connection-card__spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  pointer-events: none;
 }
 
 :global(.internet-widget) .connection-card__notice {

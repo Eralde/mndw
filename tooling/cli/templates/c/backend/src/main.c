@@ -9,6 +9,7 @@ typedef struct {
 
 static const mndw_header JSON_HEADER = {MNDW_STR_INIT("content-type"), MNDW_STR_INIT("application/json")};
 static const char JSON_BODY[] = "{\"message\":\"Hello from C\"}";
+static const char NOT_FOUND_BODY[] = "{\"error\":\"NOT_FOUND\",\"message\":\"not found\"}";
 
 static int same_text(mndw_str value, const char *text) {
   const size_t length = strlen(text);
@@ -33,7 +34,7 @@ static int on_event(mndw_core *core, const mndw_event *event, void *user) {
   } else if (event->kind == MNDW_EV_HTTP_REQUEST) {
     const mndw_status status = same_text(event->route, "hello")
       ? mndw_core_http_respond(core, event->id, 200, &JSON_HEADER, 1, JSON_BODY, sizeof(JSON_BODY) - 1)
-      : mndw_core_http_respond(core, event->id, 404, NULL, 0, "not found", sizeof("not found") - 1);
+      : mndw_core_http_respond(core, event->id, 404, &JSON_HEADER, 1, NOT_FOUND_BODY, sizeof(NOT_FOUND_BODY) - 1);
 
     if (status != MNDW_OK) { return fail(core, state, status, "respond to HTTP request"); }
   } else if (event->kind == MNDW_EV_SHUTDOWN) {

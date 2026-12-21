@@ -37,18 +37,32 @@ func TestReadyResponseHasExactKeys(t *testing.T) {
 }
 
 func TestHelloRejectsNonGetWith405(t *testing.T) {
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, helloResponse{})
-	})
-
 	recorder := httptest.NewRecorder()
 
-	mux.ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hello", nil))
+	newMux("p", 1).ServeHTTP(recorder, httptest.NewRequest(http.MethodPost, "/hello", nil))
 
 	if recorder.Code != http.StatusMethodNotAllowed {
 		t.Fatalf("status = %d, want 405", recorder.Code)
+	}
+}
+
+func TestUnknownRouteReturnsJSONNotFound(t *testing.T) {
+	recorder := httptest.NewRecorder()
+
+	newMux("p", 1).ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/missing", nil))
+
+	if recorder.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want 404", recorder.Code)
+	}
+
+	var decoded map[string]any
+
+	if err := json.Unmarshal(recorder.Body.Bytes(), &decoded); err != nil {
+		t.Fatal(err)
+	}
+
+	if decoded["error"] != "NOT_FOUND" || decoded["message"] != "not found" || len(decoded) != 2 {
+		t.Fatalf("error body = %#v, want NOT_FOUND with a message", decoded)
 	}
 }
 

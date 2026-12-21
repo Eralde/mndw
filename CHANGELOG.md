@@ -36,6 +36,8 @@ A part with nothing in it is left out.
   unchanged.
 - The service backend guide recommends `UPPER_SNAKE` error codes in JSON error bodies and diagnostics; the builtin MWS
   page backend now uses them for its write errors and diagnostics.
+- The Go and C backend starters of `mndw create --backend` answer an unknown route with 404
+  `{"error": "NOT_FOUND", "message": "not found"}`, in the `UPPER_SNAKE` error style.
 - The device backup example moved to [mndw-examples](https://github.com/Eralde/mndw-examples) as `device-backup`; it
   is built and released there with the other examples.
 - `<mndw-table>` warns once in the console when its pinned (`sticky`) columns take more than half of the visible

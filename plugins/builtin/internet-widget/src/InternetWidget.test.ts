@@ -1,7 +1,6 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {MndwBeforeChangeEvent} from '@mndw/ui';
 import {type InterfaceApplyResult, InterfaceWriteError, type RciQuery} from '@mndw/sdk';
-import {createTestInterfaceReplies} from '@mndw/sdk/testing';
 import {
   type Harness,
   type HarnessOptions,
@@ -192,15 +191,18 @@ describe('InternetWidget', () => {
     expect(harness.target.querySelector('mndw-status-notice')?.textContent).toContain('Showing last known state');
   });
 
-  it('shows the empty state when the collection has no connections', async () => {
-    const replies = createTestInterfaceReplies({show: {}, sc: {}, readAt: Date.now()});
+  it.each(['ap', 'extender'])('shows a calm empty state for the dev3811 fixture in %s mode', async (mode) => {
+    const replies = {...fixtureReplies(), mode};
     const harness = createHarness(replies);
 
     harness.mount();
     await flush();
 
-    expect(harness.target.querySelector('.internet-widget__empty.mndw-empty')?.textContent?.trim())
+    expect(harness.target.querySelector('.internet-widget__empty.mndw-empty[role="status"]')?.textContent?.trim())
       .toBe('No internet connections on this device');
+    expect(harness.target.querySelector('.internet-widget__loading')).toBeNull();
+    expect(harness.target.querySelector('.internet-widget__error')).toBeNull();
+    expect(harness.target.querySelector('.mndw-spinner')).toBeNull();
     expect(harness.target.querySelectorAll('.connection-card')).toHaveLength(0);
   });
 

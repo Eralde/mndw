@@ -14,6 +14,12 @@ A part with nothing in it is left out.
 
 ### For users
 
+#### Added
+
+- An Internet card for the dashboard: every internet connection in the device's priority order, with its state,
+  a switch to turn it on or off, a traffic chart and details. In access point and extender modes it shows no
+  connections.
+
 #### Changed
 
 - The Mesh Wi-Fi system node and client tables fit a phone screen.

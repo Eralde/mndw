@@ -127,7 +127,7 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
-		assertOperationCode(t, err, `write_not_permitted`)
+		assertOperationCode(t, err, `WRITE_NOT_PERMITTED`)
 	})
 	t.Run(`write permission phrase without remote code`, func(t *testing.T) {
 		source := &writeSource{target: true, err: errors.New(`write not permitted`)}
@@ -135,7 +135,7 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
-		assertOperationCode(t, err, `persistent_session_unavailable`)
+		assertOperationCode(t, err, `PERSISTENT_SESSION_UNAVAILABLE`)
 	})
 	t.Run(`write permission phrase with another remote code`, func(t *testing.T) {
 		source := &writeSource{
@@ -146,7 +146,7 @@ func TestWriteMapsTargetAndTransportFailures(t *testing.T) {
 
 		_, err := service.Write(context.Background(), validWriteRequest())
 
-		assertOperationCode(t, err, `persistent_session_unavailable`)
+		assertOperationCode(t, err, `PERSISTENT_SESSION_UNAVAILABLE`)
 	})
 	t.Run(`non-200`, func(t *testing.T) {
 		source := &writeSource{target: true, response: persistent.Response{Status: 503, Body: []byte(`busy`)}}
@@ -184,8 +184,8 @@ func TestWriteSkipsPowerRefreshOnFailure(t *testing.T) {
 		err         error
 		wantErrCode string
 	}{
-		{name: "non-200 response", status: 500, wantErrCode: "device_write_failed"},
-		{name: "transport error", err: persistent.ErrNoSession, wantErrCode: "persistent_session_unavailable"},
+		{name: "non-200 response", status: 500, wantErrCode: "DEVICE_WRITE_FAILED"},
+		{name: "transport error", err: persistent.ErrNoSession, wantErrCode: "PERSISTENT_SESSION_UNAVAILABLE"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			source := &writeSource{
@@ -219,8 +219,8 @@ func TestWriteRefreshesPowerBeforeUnwrapStatusFailure(t *testing.T) {
 	_, err := service.Write(context.Background(), validWriteRequest())
 	var operationErr *OperationError
 
-	if !errors.As(err, &operationErr) || operationErr.Code() != "device_response_invalid" {
-		t.Fatalf("Write() error = %v, want device_response_invalid", err)
+	if !errors.As(err, &operationErr) || operationErr.Code() != "DEVICE_RESPONSE_INVALID" {
+		t.Fatalf("Write() error = %v, want DEVICE_RESPONSE_INVALID", err)
 	}
 
 	if len(source.events) != 2 || source.events[0] != "send" || source.events[1] != "refresh:cid-1" {
@@ -245,7 +245,7 @@ func TestWriteMapsResponseStepCountMismatchToInvalidResponse(t *testing.T) {
 
 			_, err := service.Write(context.Background(), validWriteRequest())
 
-			assertOperationCode(t, err, `device_response_invalid`)
+			assertOperationCode(t, err, `DEVICE_RESPONSE_INVALID`)
 		})
 	}
 }

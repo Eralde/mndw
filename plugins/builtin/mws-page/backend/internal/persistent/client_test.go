@@ -529,8 +529,8 @@ func assertNoTelemetryFailure(t *testing.T, client *Client) {
 		t.Fatalf("target LastTelemetryError = %q, want nil", diagnostics.Targets[0].LastTelemetryError.Code)
 	}
 
-	if diagnostics.LastError != nil && diagnostics.LastError.Code == "telemetry-failed" {
-		t.Fatalf("diagnostics last error = %#v, want no telemetry-failed error", diagnostics.LastError)
+	if diagnostics.LastError != nil && diagnostics.LastError.Code == "TELEMETRY_FAILED" {
+		t.Fatalf("diagnostics last error = %#v, want no TELEMETRY_FAILED error", diagnostics.LastError)
 	}
 }
 
@@ -673,8 +673,8 @@ func TestRunNoticesDroppedConnectionDuringIdleWait(t *testing.T) {
 			t.Fatalf("diagnostics after peer disconnect = %#v, want disconnected with connection-error", diagnostics)
 		}
 
-		if diagnostics.LastError == nil || diagnostics.LastError.Phase != "connection" || diagnostics.LastError.Code != "socket-closed" {
-			t.Fatalf("LastError after idle peer disconnect = %#v, want connection/socket-closed", diagnostics.LastError)
+		if diagnostics.LastError == nil || diagnostics.LastError.Phase != "connection" || diagnostics.LastError.Code != "SOCKET_CLOSED" {
+			t.Fatalf("LastError after idle peer disconnect = %#v, want connection/SOCKET_CLOSED", diagnostics.LastError)
 		}
 
 		time.Sleep(time.Second)
@@ -1289,7 +1289,7 @@ func TestClientDiagnosticsReportsSocketDialFailure(t *testing.T) {
 		t.Fatalf("connection diagnostics = %#v", diagnostics)
 	}
 
-	if diagnostics.LastError == nil || diagnostics.LastError.Phase != "connection" || diagnostics.LastError.Code != "socket-unavailable" {
+	if diagnostics.LastError == nil || diagnostics.LastError.Phase != "connection" || diagnostics.LastError.Code != "SOCKET_UNAVAILABLE" {
 		t.Fatalf("last error = %#v", diagnostics.LastError)
 	}
 
@@ -1340,7 +1340,7 @@ func TestClientDiagnosticsReportsTargetProbeFailure(t *testing.T) {
 		t.Fatalf("target diagnostics = %#v", diagnostics)
 	}
 
-	if diagnostics.LastError.Identity != "cid-1" || diagnostics.LastError.Code != "target-unreachable" {
+	if diagnostics.LastError.Identity != "cid-1" || diagnostics.LastError.Code != "TARGET_UNREACHABLE" {
 		t.Fatalf("last error = %#v", diagnostics.LastError)
 	}
 }
@@ -1385,7 +1385,7 @@ func TestClientDiagnosticsReportsTelemetryFailure(t *testing.T) {
 		t.Fatalf("telemetry diagnostics = %#v", diagnostics)
 	}
 
-	if diagnostics.LastError.Identity != "cid-1" || diagnostics.LastError.Code != "telemetry-failed" {
+	if diagnostics.LastError.Identity != "cid-1" || diagnostics.LastError.Code != "TELEMETRY_FAILED" {
 		t.Fatalf("last error = %#v", diagnostics.LastError)
 	}
 

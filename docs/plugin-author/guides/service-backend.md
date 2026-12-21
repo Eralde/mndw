@@ -260,7 +260,8 @@ body: one JSON object, no trailing JSON, at most 256 KiB
 ```
 
 There are no required member names. Return bounded, non-sensitive diagnostic data, for example
-counters or current application state. The daemon calls the endpoint only while the service is
+counters or current application state. If your diagnostics report error codes, use the same
+`UPPER_SNAKE` style. The daemon calls the endpoint only while the service is
 ready, applies a two-second request bound, and rejects non-JSON, non-object, trailing, or oversized
 responses. The child response validation is in
 [`backend/diagnostics.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/diagnostics.go).
@@ -391,6 +392,10 @@ and shut down on `SIGTERM`. The
 shows JSON HTTP routes; the
 [`terminal-page` service](https://github.com/Eralde/mndw/blob/master/plugins/builtin/terminal-page/backend/internal/server/server.go)
 shows HTTP plus WebSocket proxying.
+
+For JSON error responses from your service, use a body shape such as
+`{"error": "BAD_REQUEST", "message": "..."}` and `UPPER_SNAKE` codes, for example `BAD_REQUEST` or
+`NOT_FOUND`.
 
 ### Other languages
 

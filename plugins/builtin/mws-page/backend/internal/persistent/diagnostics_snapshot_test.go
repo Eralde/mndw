@@ -59,8 +59,8 @@ func TestDiagnosticsWireSnapshot(t *testing.T) {
 	client.recordTelemetrySuccess()
 	client.RecordTelemetryPhase("cid-1", "system", 200, nil)
 	client.RecordTelemetryPhase("cid-1", "cpuRrd", 503, errors.New("parse failed"))
-	client.recordTargetTelemetryError(Target{Identity: "cid-3"}, DiagnosticError{Phase: "telemetry", Code: "telemetry-failed", Message: "telemetry polling failed"})
-	client.recordError(DiagnosticError{Phase: "connection", Code: "socket-closed", Message: "persistent session socket closed"})
+	client.recordTargetTelemetryError(Target{Identity: "cid-3"}, DiagnosticError{Phase: "telemetry", Code: "TELEMETRY_FAILED", Message: "telemetry polling failed"})
+	client.recordError(DiagnosticError{Phase: "connection", Code: "SOCKET_CLOSED", Message: "persistent session socket closed"})
 
 	stages["afterProbes"] = client.Diagnostics()
 

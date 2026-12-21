@@ -34,6 +34,8 @@ A part with nothing in it is left out.
   relied on the old box. Keyboard focus shows as a ring around the chevron chip, while the title button keeps
   focus. In `bordered` the chip is darker, so it stands out on the filled box. Input, textarea and select are
   unchanged.
+- The service backend guide recommends `UPPER_SNAKE` error codes in JSON error bodies and diagnostics; the builtin MWS
+  page backend now uses them for its write errors and diagnostics.
 - The device backup example moved to [mndw-examples](https://github.com/Eralde/mndw-examples) as `device-backup`; it
   is built and released there with the other examples.
 - `<mndw-table>` warns once in the console when its pinned (`sticky`) columns take more than half of the visible

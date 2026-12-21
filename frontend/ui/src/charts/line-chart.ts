@@ -643,7 +643,7 @@ export class MndwLineChart extends LitElement {
       .style('fill', 'none')
       .style('stroke', 'var(--mndw-border)')
       .style('stroke-width', 'var(--mndw-border-w)')
-      .style('stroke-dasharray', '1,3')
+      .style('stroke-dasharray', '6,4')
       .style('stroke-linecap', 'round')
       .style('stroke-linejoin', 'round');
   }

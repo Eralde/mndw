@@ -541,7 +541,7 @@ describe('<mndw-line-chart>', () => {
       'stroke: var(--mndw-border)',
     );
     expect(element.shadowRoot?.querySelector('[part="frame"]')?.getAttribute('style')).toContain(
-      'stroke-dasharray: 1,3',
+      'stroke-dasharray: 6,4',
     );
     expect(element.shadowRoot?.querySelector('[part="grid"]')).toBeNull();
     expect(valueAxisGroup(element)).toBeUndefined();

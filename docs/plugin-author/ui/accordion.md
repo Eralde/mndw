@@ -194,7 +194,8 @@ toggles it with the trigger or the chevron, and not when code writes `open`. The
 Enter and Space on a trigger toggle its item through the native button. ArrowDown and ArrowUp move focus between the
 enabled triggers of one accordion and wrap at the ends; Home and End jump to the first and last enabled trigger. Keys
 pressed inside the `actions` slot, the `status` slot, or the panel are left to their controls. Moving focus never opens
-an item. Repeats from a held Enter or Space are consumed, so a held key toggles once.
+an item. Repeats from a held Enter or Space are consumed, so a held key toggles once. The trigger keeps focus, and
+the focus ring is drawn around the chevron chip, because the title has no box of its own.
 
 The chevron rotates while the item is open. With `prefers-reduced-motion: reduce` it changes without animation.
 On coarse pointers, the chevron receives an invisible 44 px tap area. Its layout width and the header gap stay

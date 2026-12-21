@@ -107,9 +107,14 @@ export class MndwAccordionItem extends LitElement {
       cursor: pointer;
     }
 
+    /* The title has no box of its own, so the ring sits on the chevron chip while the title button keeps focus.
+       An outline stays visible in forced-colors mode, where the system recolors it. */
     .trigger:focus-visible {
+      outline: none;
+    }
+
+    :host(:not([disabled])) .header:has(.trigger:focus-visible) .chevron {
       ${focusRing}
-      outline-offset: calc(-1 * var(--mndw-focus-w));
     }
 
     .heading {

@@ -414,7 +414,11 @@ describe('<mndw-accordion-item> styling', () => {
     expect(css).toContain('transition: none');
     expect(css).toContain('var(--mndw-border)');
     expect(css).toContain('var(--mndw-radius-sm)');
-    expect(css).toContain('outline-offset: calc(-1 * var(--mndw-focus-w))');
+    expect(css).toMatch(/\.trigger:focus-visible\s*\{\s*outline:\s*none;\s*\}/u);
+    expect(css).toMatch(
+      /\.header:has\(\.trigger:focus-visible\) \.chevron\s*\{[^}]*outline:\s*var\(--mndw-focus-w\) solid/u,
+    );
+    expect(css).not.toContain('outline-offset: calc(-1 * var(--mndw-focus-w))');
     expect(css).toMatch(/\.heading\s*\{[^}]*order:\s*1;/u);
     expect(css).toMatch(/\[hidden\]\s*\{\s*display: none;/u);
     expect(css).not.toContain('.header:hover');

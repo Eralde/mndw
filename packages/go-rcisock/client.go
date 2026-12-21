@@ -184,19 +184,19 @@ func (c *Client) Call(ctx context.Context, frame RequestFrame) (ResponseFrame, e
 		return ResponseFrame{}, errCallContextRequired
 	}
 
-	requestContext, cancel := context.WithTimeout(ctx, c.ioTimeout)
-
-	defer cancel()
-
 	select {
 	case c.writeSem <- struct{}{}:
-	case <-requestContext.Done():
-		return ResponseFrame{}, requestContext.Err()
+	case <-ctx.Done():
+		return ResponseFrame{}, ctx.Err()
 	case <-c.done:
 		return ResponseFrame{}, ErrClosed
 	}
 
 	defer func() { <-c.writeSem }()
+
+	requestContext, cancel := context.WithTimeout(ctx, c.ioTimeout)
+
+	defer cancel()
 
 	id := c.nextID.Add(1)
 

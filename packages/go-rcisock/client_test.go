@@ -294,6 +294,130 @@ func TestCanceledWaiterDoesNotWriteOrCloseHealthyConnection(t *testing.T) {
 	}
 }
 
+func TestPerCallTimeoutStartsAfterWriteSlot(t *testing.T) {
+	const ioTimeout = 30 * time.Millisecond
+
+	server, clientConnection := net.Pipe()
+
+	defer server.Close()
+
+	client := NewClient(clientConnection, WithIOTimeout(ioTimeout))
+
+	defer client.Close()
+
+	reader := NewReader[RequestFrame](server, 64*1024)
+	helloDone := make(chan error, 1)
+
+	go func() {
+		if _, err := reader.Next(); err != nil {
+			helloDone <- err
+
+			return
+		}
+
+		helloDone <- WriteFrame(server, ResponseFrame{Hello: &ServerHello{Proto: ProtocolVersion, OK: true}})
+	}()
+
+	if err := client.Handshake(context.Background(), ClientHello{Proto: ProtocolVersion}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := <-helloDone; err != nil {
+		t.Fatal(err)
+	}
+
+	client.writeSem <- struct{}{}
+	callDone := make(chan error, 1)
+
+	go func() {
+		_, err := client.Call(context.Background(), RequestFrame{Op: "queued"})
+		callDone <- err
+	}()
+
+	select {
+	case err := <-callDone:
+		t.Fatalf("queued call returned before acquiring write slot: %v", err)
+	case <-time.After(3 * ioTimeout):
+	}
+
+	<-client.writeSem
+
+	if err := server.SetReadDeadline(time.Now().Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	request, err := reader.Next()
+	if err != nil {
+		t.Fatalf("queued request was not written after acquiring slot: %v", err)
+	}
+
+	if request.Op != "queued" {
+		t.Fatalf("request op = %q, want queued", request.Op)
+	}
+
+	id := request.ID
+
+	if err := WriteFrame(server, ResponseFrame{ID: &id, Body: []byte(`{"ok":true}`)}); err != nil {
+		t.Fatal(err)
+	}
+
+	select {
+	case err := <-callDone:
+		if err != nil {
+			t.Fatalf("call error after receiving response: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("call did not receive response after acquiring write slot")
+	}
+}
+
+func TestQueuedContextTimeoutDoesNotCloseConnection(t *testing.T) {
+	connection := &recordingConn{}
+	client := NewClient(connection, WithIOTimeout(time.Second))
+
+	markClientHandshaken(client)
+
+	client.writeSem <- struct{}{}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+
+	defer cancel()
+
+	callDone := make(chan error, 1)
+
+	go func() {
+		_, err := client.Call(ctx, RequestFrame{Op: "queued-timeout"})
+		callDone <- err
+	}()
+
+	select {
+	case err := <-callDone:
+		if !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("queued call error = %v, want context.DeadlineExceeded", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("queued call did not return after its context deadline")
+	}
+
+	if client.isClosed() || connection.closeCalls.Load() != 0 {
+		t.Fatal("queued context timeout closed the connection")
+	}
+
+	if connection.writeCalls.Load() != 0 {
+		t.Fatalf("writes = %d, want 0", connection.writeCalls.Load())
+	}
+
+	select {
+	case <-client.Done():
+		t.Fatal("Done channel closed after queued context timeout")
+	default:
+	}
+
+	<-client.writeSem
+
+	_ = client.Close()
+}
+
 func TestCallDoesNotStartDeadlineWatcherGoroutine(t *testing.T) {
 	connection := &goroutineCountingConn{
 		closed:       make(chan struct{}),

@@ -33,7 +33,7 @@ let {name, translator, rows}: Props = $props();
 <style>
 :global(.internet-widget) .details-grid {
   display: grid;
-  grid-template-columns: minmax(min-content, max-content) minmax(0, 1fr);
+  grid-template-columns: minmax(min(25ch, 50%), max-content) minmax(0, 1fr);
   row-gap: var(--mndw-space-1);
   column-gap: var(--mndw-space-2);
   margin: 0;

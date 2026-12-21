@@ -11,6 +11,7 @@ import {
   flush,
 } from './fixtures/widget-harness.js';
 import connectionCardSource from './components/ConnectionCard.svelte?raw';
+import detailsGridSource from './components/DetailsGrid.svelte?raw';
 import internetWidgetSource from './InternetWidget.svelte?raw';
 
 function cardText(card: HTMLElement, selector: string): string {
@@ -215,6 +216,15 @@ describe('InternetWidget', () => {
     expect(connectionCardSource).toMatch(/\.connection-card__identity\s*\{[^}]*grid-row:\s*1\s*\/\s*span 2;/su);
     expect(connectionCardSource.slice(connectionCardSource.indexOf('@container'))).toMatch(
       /grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto;/u,
+    );
+    expect(detailsGridSource).toMatch(
+      /grid-template-columns:\s*minmax\(min\(25ch,\s*50%\),\s*max-content\)\s+minmax\(0,\s*1fr\);/u,
+    );
+  });
+
+  it('reserves inline-end space for the drawn scrollbar', () => {
+    expect(internetWidgetSource).toMatch(
+      /padding-inline-end:\s*calc\(var\(--mndw-space-2\)\s*\+\s*var\(--mndw-scrollbar-gutter,\s*0px\)\);/u,
     );
   });
 });

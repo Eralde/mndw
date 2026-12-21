@@ -494,6 +494,7 @@ onMount(() => {
   flex-direction: column;
   gap: var(--mndw-space-2);
   padding: var(--mndw-space-2);
+  padding-inline-end: calc(var(--mndw-space-2) + var(--mndw-scrollbar-gutter, 0px));
 }
 
 .internet-widget .internet-widget__connections {
@@ -503,7 +504,7 @@ onMount(() => {
 
 .internet-widget .internet-widget__divider {
   width: 100%;
-  margin: 0;
+  margin-block: var(--mndw-space-1) var(--mndw-space-4);
   border: 0;
   border-block-start: var(--mndw-border-w) solid var(--mndw-border);
 }

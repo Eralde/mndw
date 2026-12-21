@@ -57,7 +57,8 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     disablePlugin: vi.fn().mockResolvedValue(items[0]),
     setPluginCapability: vi.fn().mockResolvedValue(items[0]),
     denyPlugin: vi.fn().mockResolvedValue(undefined),
-    deletePlugin: vi.fn().mockResolvedValue({dataKept: false}),
+    getDeletePackages: vi.fn().mockResolvedValue([]),
+    deletePlugin: vi.fn().mockResolvedValue({dataKept: false, packages: []}),
     restartPlugin: vi.fn().mockResolvedValue(undefined),
     getRuntime: vi.fn().mockResolvedValue({
       maxConcurrentExecTotal: 8,
@@ -1258,6 +1259,60 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
+    it('shows a loading line while checking package candidates', async () => {
+      const client = clientWith([plugin()]);
+      let resolvePackages: ((packages: string[]) => void) | undefined;
+
+      client.getDeletePackages.mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            resolvePackages = resolve;
+          }),
+      );
+
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-installed__delete-package-loading')?.textContent).toContain(
+          hostT('app.loading'),
+        )
+      );
+
+      if (resolvePackages === undefined) {
+        throw new Error('package candidate request did not start');
+      }
+
+      resolvePackages(['curl']);
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__delete-package-loading')).toBeNull());
+      expect(target.querySelector('.mndw-installed__delete-package-names')?.textContent).toContain('curl');
+
+      void unmount(component);
+    });
+
+    it('shows a check-failed message when package candidates cannot load', async () => {
+      const client = clientWith([plugin()]);
+
+      client.getDeletePackages.mockRejectedValue(new Error('offline'));
+
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-installed__delete-package-error')?.textContent).toContain(
+          'The device could not check which packages this plugin can remove.',
+        )
+      );
+
+      void unmount(component);
+    });
+
     it('deletes through the button of the expanded row only after the confirmation, keeping focus on it', async () => {
       const client = clientWith([plugin()]);
       const {component, target} = await mountManager(client);
@@ -1271,6 +1326,8 @@ describe('PluginManager', () => {
       flushSync();
 
       expect(client.deletePlugin.mock.calls).toHaveLength(0);
+      await vi.waitFor(() => expect(client.getDeletePackages.mock.calls).toContainEqual(['network-tools']));
+      expect(target.querySelector('.mndw-installed__delete-packages')).toBeNull();
       // Delete leaves the details while the confirmation is open: focus goes to Cancel and comes back.
       await vi.waitFor(() => expect(document.activeElement).toBe(target.querySelector('.mndw-installed__cancel')));
 
@@ -1283,14 +1340,19 @@ describe('PluginManager', () => {
       flushSync();
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
-      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', false]));
+      await vi.waitFor(() =>
+        expect(client.deletePlugin.mock.calls).toContainEqual([
+          'network-tools',
+          {deleteData: true, deletePackages: false, packages: []},
+        ])
+      );
       await vi.waitFor(() => expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull());
       expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBeNull();
 
       void unmount(component);
     });
 
-    it('deletes with the data kept only when the checkbox in the confirmation is checked', async () => {
+    it('keeps the plugin data only when the delete-data checkbox is unchecked', async () => {
       const client = clientWith([plugin()]);
       const {component, target} = await mountManager(client);
       const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
@@ -1303,23 +1365,153 @@ describe('PluginManager', () => {
       target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
       flushSync();
 
-      const keepData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__keep-data');
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__confirmation')).not.toBeNull());
+      await vi.waitFor(() => expect(client.getDeletePackages.mock.calls).toContainEqual(['network-tools']));
 
-      if (keepData === null) {
-        throw new Error('keep-data checkbox is missing');
+      const deleteData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+
+      if (deleteData === null) {
+        throw new Error('delete-data checkbox is missing');
       }
 
-      expect(keepData.checked).toBe(false);
-      keepData.click();
+      expect(deleteData.checked).toBe(true);
+      deleteData.click();
       flushSync();
-      expect(keepData.checked).toBe(true);
+      expect(deleteData.checked).toBe(false);
 
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
-      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', true]));
+      await vi.waitFor(() =>
+        expect(client.deletePlugin.mock.calls).toContainEqual([
+          'network-tools',
+          {deleteData: false, deletePackages: false, packages: []},
+        ])
+      );
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull());
       expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBe('keep');
       expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBe('keep');
+
+      void unmount(component);
+    });
+
+    it('lists safe package names by default and reports removed, refused, and failed packages', async () => {
+      const client = clientWith([plugin()]);
+
+      client.getDeletePackages.mockResolvedValue(['ca-bundle', 'shared-lib', 'broken-lib']);
+      client.deletePlugin.mockResolvedValue({
+        dataKept: false,
+        packages: [
+          {name: 'ca-bundle', status: 'removed'},
+          {name: 'shared-lib', status: 'refused'},
+          {name: 'broken-lib', status: 'failed'},
+        ],
+      });
+
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__confirmation')).not.toBeNull());
+      await vi.waitFor(() => expect(client.getDeletePackages.mock.calls).toContainEqual(['network-tools']));
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__delete-packages')).not.toBeNull());
+
+      const deleteData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+      const deletePackages = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-packages');
+
+      expect(deleteData?.checked).toBe(true);
+      expect(deletePackages?.checked).toBe(true);
+      expect(target.querySelector('.mndw-installed__delete-package-names')?.textContent)
+        .toContain('ca-bundle, shared-lib, broken-lib');
+
+      client.listPlugins.mockResolvedValue([]);
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(client.deletePlugin.mock.calls).toContainEqual([
+          'network-tools',
+          {deleteData: true, deletePackages: true, packages: ['ca-bundle', 'shared-lib', 'broken-lib']},
+        ])
+      );
+      await vi.waitFor(() => {
+        const notice = target.querySelector('.mndw-plugin-manager__notice')?.textContent ?? '';
+
+        expect(notice).toContain('Removed from the device: ca-bundle.');
+        expect(notice).toContain('Kept on the device because something still needs them: shared-lib.');
+        expect(notice).toContain('Could not remove from the device: broken-lib.');
+      });
+      expect(target.querySelector('.mndw-plugin-manager__notice')?.classList.contains('mndw-alert--warning')).toBe(
+        true,
+      );
+
+      void unmount(component);
+    });
+
+    it('styles full package removal success as success', async () => {
+      const client = clientWith([plugin()]);
+
+      client.getDeletePackages.mockResolvedValue(['curl']);
+      client.deletePlugin.mockResolvedValue({dataKept: false, packages: [{name: 'curl', status: 'removed'}]});
+
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__delete-packages')).not.toBeNull());
+
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-plugin-manager__notice')?.classList.contains('mndw-alert--success')).toBe(
+          true,
+        )
+      );
+
+      void unmount(component);
+    });
+
+    it('keeps listed packages when the delete-packages checkbox is unchecked', async () => {
+      const client = clientWith([plugin()]);
+
+      client.getDeletePackages.mockResolvedValue(['curl', 'jq']);
+
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+
+      await vi.waitFor(() => expect(client.getDeletePackages.mock.calls).toContainEqual(['network-tools']));
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__delete-packages')).not.toBeNull());
+
+      const checkbox = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-packages');
+
+      if (checkbox === null) {
+        throw new Error('delete-packages checkbox is missing');
+      }
+
+      checkbox.click();
+      flushSync();
+      client.listPlugins.mockResolvedValue([]);
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(client.deletePlugin.mock.calls).toContainEqual([
+          'network-tools',
+          {deleteData: true, deletePackages: false, packages: ['curl', 'jq']},
+        ])
+      );
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-plugin-manager__notice')?.textContent)
+          .toContain('Kept on the device: curl, jq.')
+      );
+      expect(target.querySelector('.mndw-plugin-manager__notice')?.classList.contains('mndw-alert--warning')).toBe(
+        true,
+      );
 
       void unmount(component);
     });
@@ -1328,7 +1520,7 @@ describe('PluginManager', () => {
       const client = clientWith([plugin()]);
       const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
 
-      client.deletePlugin.mockResolvedValue({dataKept: true});
+      client.deletePlugin.mockResolvedValue({dataKept: true, packages: []});
 
       const {component, target} = await mountManager(client);
 
@@ -1367,7 +1559,10 @@ describe('PluginManager', () => {
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull());
-      expect(client.deletePlugin.mock.calls).toContainEqual(['network-tools', false]);
+      expect(client.deletePlugin.mock.calls).toContainEqual([
+        'network-tools',
+        {deleteData: true, deletePackages: false, packages: []},
+      ]);
       expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull();
       expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBeNull();
 

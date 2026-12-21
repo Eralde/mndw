@@ -29,6 +29,9 @@ import type {PluginRowState} from './reconcile.js';
 interface Props {
   items: PluginListEntry[];
   confirmingName: string | null;
+  deletePackagesByName?: Record<string, string[]>;
+  deletePackagesLoadingName?: string | null;
+  deletePackagesErrorName?: string | null;
   rowStateFor: (name: string) => PluginRowState | undefined;
   capabilityVisible: boolean;
   capabilityAvailable: boolean;
@@ -41,7 +44,7 @@ interface Props {
     enabled: boolean,
   ) => void;
   onRestart?: (name: string) => void;
-  onDelete: (name: string, keepData: boolean) => void;
+  onDelete: (name: string, deleteData: boolean, deletePackages: boolean, packages: string[]) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -108,6 +111,9 @@ function sdkMajorWarningText(
 let {
   items,
   confirmingName,
+  deletePackagesByName = {},
+  deletePackagesLoadingName = null,
+  deletePackagesErrorName = null,
   rowStateFor = () => undefined,
   capabilityVisible = false,
   capabilityAvailable = false,
@@ -319,9 +325,9 @@ function changeCapability(name: string, capability: PluginCapability, enabled: b
 }
 
 /** Wrap the delete handler so the row stays under the active state filter once the operator has used it. */
-function deletePlugin(name: string, keepData: boolean): void {
+function deletePlugin(name: string, deleteData: boolean, deletePackages: boolean, packages: string[]): void {
   pin(name);
-  onDelete(name, keepData);
+  onDelete(name, deleteData, deletePackages, packages);
 }
 
 function cancelConfirm(): void {
@@ -473,6 +479,9 @@ $effect(() => {
             expanded={expanded.has(model.item.name)}
             confirming={confirmingName === model.item.name}
             highlighted={highlightName === model.item.name}
+            deletePackageNames={deletePackagesByName[model.item.name] ?? []}
+            deletePackagesLoading={deletePackagesLoadingName === model.item.name}
+            deletePackagesLoadFailed={deletePackagesErrorName === model.item.name}
             {capabilityVisible}
             {capabilityAvailable}
             onExpandedChange={(open) => setExpanded(model.item.name, open)}

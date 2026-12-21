@@ -36,6 +36,7 @@ vi.mock('../../services/mgmt-client.js', async (importOriginal) => ({
     disablePlugin: vi.fn(),
     setPluginCapability: vi.fn(),
     denyPlugin: vi.fn(),
+    getDeletePackages: vi.fn().mockResolvedValue([]),
     deletePlugin: vi.fn(),
     getTelemetry: vi.fn().mockResolvedValue({enabled: false}),
   }),

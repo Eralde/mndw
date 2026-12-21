@@ -338,26 +338,55 @@ describe('mgmt-client', () => {
     expect(url).toBe('/api/mgmt/delete');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(init?.body as string)).toEqual({name: 'x'});
-    expect(result).toEqual({dataKept: false});
+    expect(result).toEqual({dataKept: false, packages: []});
 
     // An older daemon answers {ok:true} and never removes the data.
     fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true}));
 
-    expect(await client.deletePlugin('x')).toEqual({dataKept: true});
+    expect(await client.deletePlugin('x')).toEqual({dataKept: true, packages: []});
   });
 
-  it('deletePlugin sends keepData and reports when the data stayed', async () => {
-    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, dataKept: true}));
+  it('deletePlugin sends data and package choices and decodes package results', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {
+      ok: true,
+      dataKept: true,
+      packages: [{name: 'curl', status: 'removed'}, {name: 'jq', status: 'refused'}],
+    }));
 
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
 
-    const result = await client.deletePlugin('x', true);
+    const result = await client.deletePlugin('x', {
+      deleteData: false,
+      deletePackages: true,
+      packages: ['curl', 'jq'],
+    });
 
     const [url, init] = fetchImpl.mock.calls[0];
 
     expect(url).toBe('/api/mgmt/delete');
-    expect(JSON.parse(init?.body as string)).toEqual({name: 'x', keepData: true});
-    expect(result).toEqual({dataKept: true});
+    expect(JSON.parse(init?.body as string)).toEqual({
+      name: 'x',
+      keepData: true,
+      deletePackages: true,
+      packages: ['curl', 'jq'],
+    });
+    expect(result).toEqual({
+      dataKept: true,
+      packages: [{name: 'curl', status: 'removed'}, {name: 'jq', status: 'refused'}],
+    });
+  });
+
+  it('getDeletePackages reads the daemon candidate list', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {packages: ['curl', 'jq']}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await expect(client.getDeletePackages('x/y')).resolves.toEqual(['curl', 'jq']);
+
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/delete-packages/x%2Fy');
+    expect(init?.method).toBe('GET');
   });
 
   it('deletePlugin rejects a malformed answer', async () => {
@@ -638,6 +667,13 @@ describe('mgmt-client timeouts', () => {
         (client: ReturnType<typeof createMgmtClient>) => client.deletePlugin('p'),
         {ok: true},
         'mutation',
+      ],
+      [
+        'deletePlugin with packages',
+        (client: ReturnType<typeof createMgmtClient>) =>
+          client.deletePlugin('p', {deleteData: true, deletePackages: true, packages: ['curl']}),
+        {ok: true},
+        'install',
       ],
       [
         'enablePlugin',

@@ -18,6 +18,9 @@ A part with nothing in it is left out.
 - `opkg remove mndw` deletes mndw's temporary files (rollback copies, logs, runtime folders), keeps your data and
   the feed, and prints what is left with one command that deletes the data and unused packages and one that deletes
   the feed.
+- Deleting a plugin in Settings can also delete the packages it installed: two boxes, both checked, delete its data
+  and delete its packages (listed by name; only packages nothing else on the device needs). After the delete a
+  notice says which packages were removed or kept.
 - Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.

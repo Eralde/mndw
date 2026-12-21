@@ -66,6 +66,15 @@ type PackageList struct {
 	MetadataUpdatedAt *time.Time     `json:"metadataUpdatedAt"`
 }
 
+// RemovalAssessment reports whether one requested package is installed and which installed packages depend on it.
+// It is intentionally read-only; Remove still handles a dependency added after this snapshot.
+type RemovalAssessment struct {
+	Name       string
+	Installed  bool
+	Required   bool
+	Dependents []string
+}
+
 func (e *InvalidPackageError) Error() string {
 	return "invalid package name: " + e.Name
 }
@@ -90,6 +99,8 @@ type Manager interface {
 	Install(ctx context.Context, packages []string) error
 	// Remove uninstalls the named packages.
 	Remove(ctx context.Context, packages []string) error
+	// AssessRemoval reads installed package relationships without changing the package database.
+	AssessRemoval(ctx context.Context, packages []string) ([]RemovalAssessment, error)
 	// Update refreshes the package metadata index.
 	Update(ctx context.Context) error
 	// Upgrade upgrades the named packages to their latest available version.
@@ -121,6 +132,7 @@ func NewExecWithPaths(logger *slog.Logger, paths Paths) SelfUpdateManager {
 		stateDir:   paths.StateDir,
 		pendingDir: paths.PendingDir,
 		lockPath:   paths.LockPath,
+		statusPath: paths.StatusPath,
 		gate:       make(chan struct{}, 1),
 	}
 }

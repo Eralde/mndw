@@ -321,6 +321,7 @@ func (h *pluginsAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/mgmt/enable", h.handleEnable)
 	mux.HandleFunc("POST /api/mgmt/disable", h.handleDisable)
 	mux.HandleFunc("POST /api/mgmt/delete", h.handleDelete)
+	mux.HandleFunc("GET /api/mgmt/delete-packages/{name}", h.handleDeletePackages)
 	mux.HandleFunc("POST /api/mgmt/restart", h.handleRestart)
 	mux.HandleFunc("GET /api/mgmt/runtime", h.handleRuntime)
 	mux.HandleFunc("POST /api/mgmt/capability", h.handleCapability)
@@ -589,9 +590,11 @@ func (h *pluginsAPI) entryFromWithOptions(
 // nameRequest is the shared body of approve/deny/delete. KeepData is read by delete only: the
 // operator chooses to keep the plugin's data folder instead of the default, which removes it.
 type nameRequest struct {
-	Name     string `json:"name"`
-	Update   string `json:"update,omitempty"`
-	KeepData bool   `json:"keepData,omitempty"`
+	Name           string   `json:"name"`
+	Update         string   `json:"update,omitempty"`
+	KeepData       bool     `json:"keepData,omitempty"`
+	DeletePackages bool     `json:"deletePackages,omitempty"`
+	Packages       []string `json:"packages,omitempty"`
 }
 
 // decodeName reads and lightly validates the {name} body common to the lifecycle

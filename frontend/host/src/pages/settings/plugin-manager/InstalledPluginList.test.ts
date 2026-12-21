@@ -99,7 +99,7 @@ function mountInstalledPluginList(props: Partial<{
   onDisable: (name: string) => void;
   onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
   onRestart: (name: string) => void;
-  onDelete: (name: string, keepData: boolean) => void;
+  onDelete: (name: string, deleteData: boolean, deletePackages: boolean, packages: string[]) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -323,7 +323,7 @@ describe('InstalledPluginList', () => {
     expect(cancel?.variant).toBe('secondary');
 
     target.querySelector<HTMLButtonElement>('.mndw-installed__confirm')?.click();
-    expect(onDelete).toHaveBeenCalledWith('network-tools', false);
+    expect(onDelete).toHaveBeenCalledWith('network-tools', true, true, []);
 
     target.querySelector<HTMLButtonElement>('.mndw-installed__cancel')?.click();
     expect(onCancelConfirm).toHaveBeenCalledOnce();

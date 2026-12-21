@@ -35,6 +35,7 @@ type execManager struct {
 	stateDir       string
 	pendingDir     string
 	lockPath       string
+	statusPath     string
 	// gate is a 1-slot semaphore serializing mutating operations. A plain mutex
 	// would defeat cancellation: Lock() cannot be interrupted, so a shutdown
 	// arriving while another install holds the lock would stall the caller for
@@ -62,6 +63,10 @@ func (m *execManager) defaults() {
 
 	if m.lockPath == "" {
 		m.lockPath = filepath.Join(m.stateDir, "self-update.lock")
+	}
+
+	if m.statusPath == "" {
+		m.statusPath = "/opt/lib/opkg/status"
 	}
 
 	if m.gate == nil {

@@ -1,14 +1,26 @@
 import {vi} from 'vitest';
 
-export type AxisKind = 'value' | 'time';
+export type AxisKind = 'value' | 'time' | 'frame';
 
 interface MeasuringChart {
   measureAxisLabels: (axis: AxisKind) => number[];
 }
 
-/** Axis label nodes: the value axis is the first `[part="axis"]` group, the time axis the second. */
+/** Axis label nodes: frame mode has one tagged time axis and a separate frame label. */
 export const axisTexts = (element: HTMLElement, axis: AxisKind): Element[] => {
-  const group = element.shadowRoot?.querySelectorAll('[part="axis"]')[axis === 'value' ? 0 : 1];
+  if (axis === 'frame') {
+    return [...element.shadowRoot?.querySelectorAll('[part="frame-label"] text') ?? []];
+  }
+
+  const frameTimeAxis = element.shadowRoot?.querySelector('[part="axis"][data-frame-axis="time"]');
+
+  if (axis === 'value' && frameTimeAxis !== null && frameTimeAxis !== undefined) {
+    return [];
+  }
+
+  const group = axis === 'time' && frameTimeAxis !== null && frameTimeAxis !== undefined
+    ? frameTimeAxis
+    : element.shadowRoot?.querySelectorAll('[part="axis"]')[axis === 'value' ? 0 : 1];
 
   return [...group?.querySelectorAll('text') ?? []];
 };

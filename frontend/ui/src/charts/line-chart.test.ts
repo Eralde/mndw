@@ -56,7 +56,7 @@ const tooltipIsVisible = (element: MndwLineChart): boolean => {
 };
 
 const valueAxisGroup = (element: MndwLineChart): Element | undefined => {
-  return element.shadowRoot?.querySelectorAll('[part="axis"]')[0];
+  return element.shadowRoot?.querySelector('[part="axis"]:not([data-frame-axis="time"])') ?? undefined;
 };
 
 const valueAxisLabels = (element: MndwLineChart): string[] => {
@@ -493,6 +493,131 @@ describe('<mndw-line-chart>', () => {
 
     expect(gridLineCount(element)).toBe(6);
     expect(valueAxisLabels(element)).toEqual(['v0', 'v20', 'v40', 'v60', 'v80', 'v100']);
+  });
+
+  it('keeps the existing axes and inset when frame mode is off', async () => {
+    const element = await mount();
+
+    element.valueDomain = {min: 0, max: 100};
+    element.series = [uploadSeries];
+    await element.updateComplete;
+
+    expect(element.frame).toBe(false);
+    expect(element.hasAttribute('frame')).toBe(false);
+    expect(element.shadowRoot?.querySelector('[part="frame"]')).toBeNull();
+    expect(gridLineCount(element)).toBeGreaterThan(0);
+    expect(valueAxisLabels(element).length).toBeGreaterThan(0);
+    expect(Number(chartOverlay(element).getAttribute('x'))).toBeGreaterThan(0);
+  });
+
+  it('reflects the frame property and attribute', async () => {
+    const element = await mount();
+
+    element.frame = true;
+    await element.updateComplete;
+
+    expect(element.hasAttribute('frame')).toBe(true);
+
+    element.removeAttribute('frame');
+    await element.updateComplete;
+
+    expect(element.frame).toBe(false);
+  });
+
+  it('ignores value ticks and the value axis in frame mode', async () => {
+    const element = await mount();
+
+    element.setAttribute('frame', '');
+    element.setAttribute('value-ticks', '5');
+    element.setAttribute('value-axis', '');
+    element.series = [uploadSeries];
+    await element.updateComplete;
+
+    expect(element.frame).toBe(true);
+    expect(element.valueTicks).toBe(5);
+    expect(element.valueAxis).toBe(true);
+    expect(element.shadowRoot?.querySelector('[part="frame"]')).not.toBeNull();
+    expect(element.shadowRoot?.querySelector('[part="frame"]')?.getAttribute('style')).toContain(
+      'stroke: var(--mndw-border)',
+    );
+    expect(element.shadowRoot?.querySelector('[part="frame"]')?.getAttribute('style')).toContain(
+      'stroke-dasharray: 1,3',
+    );
+    expect(element.shadowRoot?.querySelector('[part="grid"]')).toBeNull();
+    expect(valueAxisGroup(element)).toBeUndefined();
+    expect(valueAxisLabels(element)).toEqual([]);
+  });
+
+  it('formats the frame maximum on its top line and leaves a matching gap', async () => {
+    const element = await mount();
+
+    resizeContainer(element, 320, 180);
+    stubLabelLineHeight(16);
+    stubAxisWidths(element, {frame: 40, time: 40});
+    element.frame = true;
+    element.valueFormatter = (value) => `V${value}`;
+    element.axisFormatter = (value) => `A${value}`;
+    element.valueDomain = {min: 0, max: 100};
+    element.series = [uploadSeries];
+    await element.updateComplete;
+
+    const label = element.shadowRoot?.querySelector('[part="frame-label"] text');
+    const borderPath = element.shadowRoot?.querySelector('[part="frame"]')?.getAttribute('d');
+    const gap = borderPath === null || borderPath === undefined
+      ? null
+      : /M([\d.]+),([\d.]+)H([\d.]+)M([\d.]+),([\d.]+)H([\d.]+)/u.exec(borderPath);
+
+    if (label === null || label === undefined || gap === null) {
+      throw new Error('missing frame label or its split top border');
+    }
+
+    const labelX = Number(label.getAttribute('x'));
+    const gapStart = Number(gap[3]);
+    const gapEnd = Number(gap[4]);
+
+    expect(label.textContent).toBe('A100');
+    expect(label.getAttribute('y')).toBe(gap[2]);
+    expect(Number(label.getAttribute('y'))).toBeGreaterThan(0);
+    expect(label.getAttribute('dominant-baseline')).toBe('middle');
+    expect(label.getAttribute('style')).toContain('fill: var(--mndw-text-subtle)');
+    expect(Number(gap[1])).toBe(0.5);
+    expect(gapStart).toBe(labelX - 4);
+    expect(gapEnd - labelX - 4).toBe(40);
+    expect(gapEnd - gapStart).toBe(48);
+
+    element.axisFormatter = undefined;
+    element.valueDomain = undefined;
+    await element.updateComplete;
+
+    expect(element.shadowRoot?.querySelector('[part="frame-label"] text')?.textContent).toBe('V200');
+  });
+
+  it('aligns frame time labels with the edges and removes baseline ticks', async () => {
+    const element = await mount();
+
+    resizeContainer(element, 320, 180);
+    stubAxisWidths(element, {frame: 30, time: 60});
+    element.frame = true;
+    element.domain = {start: 1000, end: 2000};
+    element.timeFormatter = (time) => time === 1000 ? 'First' : 'Last';
+    element.series = [uploadSeries];
+    await element.updateComplete;
+
+    const axis = element.shadowRoot?.querySelector('[data-frame-axis="time"]');
+    const labels = renderedLabels(element, 'time');
+    const first = labels[0];
+    const last = labels[1];
+
+    if (axis === null || axis === undefined || first === undefined || last === undefined) {
+      throw new Error('missing frame time axis labels');
+    }
+
+    expect(first.getAttribute('text-anchor')).toBe('start');
+    expect(last.getAttribute('text-anchor')).toBe('end');
+    expect(textExtent(first, 60).start).toBeCloseTo(0.5);
+    expect(textExtent(last, 60).end).toBeCloseTo(319.5);
+    expect(axis.querySelector('.domain')).toBeNull();
+    expect(axis.querySelectorAll('.tick line')).toHaveLength(0);
   });
 
   it('falls back to the default tick count for invalid valueTicks', async () => {

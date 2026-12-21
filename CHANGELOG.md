@@ -35,6 +35,9 @@ A part with nothing in it is left out.
 - `<mndw-button>` shows a pressed state when the page sets `aria-pressed="true"`: a ghost button gets a light accent
   tint and an accent icon, the other variants an inner ring; forced-colors mode uses the system highlight colours. The
   button keeps no state of its own: the page flips the attribute on click (see "Toggle button" on the button page).
+- `<mndw-line-chart>` has a `frame` attribute: the chart takes the full width inside a dashed frame, without grid
+  lines or a value axis; the top of the scale is written into the top border at the left, and the first and last time
+  labels stay inside the frame. Without the attribute charts look as before.
 
 ## 0.7.0 — 2026-12-20
 

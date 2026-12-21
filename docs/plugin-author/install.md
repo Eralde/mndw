@@ -42,8 +42,14 @@ First-time installs use the `wget` command above. For an existing installation, 
 
 ## Uninstall
 
-`opkg remove mndw` keeps mndw data and settings, including uploaded plugins and session secrets. It also leaves crash
-logs, feed configuration and keys, package lists and caches, and packages used by approved user plugins.
+`opkg remove mndw` removes temporary update files, plugin sockets and leases, crash logs, `/tmp/mndwd.log*`,
+and daemon pid and device URL files. Uploaded plugins, plugin state, session secrets, feed configuration, feed key, and
+package lists remain. Removal prints existing paths, one command to remove data and package names, and a separate
+command to remove the feed.
+
+The first command includes installed `ttyd`, `wget-ssl`, and packages used by approved user plugins when no other
+installed package depends on them. Package removal scripts do not call `opkg`; opkg keeps its package lock while they
+run.
 
 The cleanup helper ships with mndw 0.4.1. On an older version, update it first:
 

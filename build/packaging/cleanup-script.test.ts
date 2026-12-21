@@ -20,6 +20,7 @@ interface FixtureOptions {
 }
 
 const sourceScript = path.join(import.meta.dirname, 'files', 'opt', 'bin', 'mndw-cleanup');
+const sourcePaths = path.join(import.meta.dirname, 'files', 'opt', 'bin', 'mndw-paths.sh');
 
 const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
   const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-cleanup-test-'));
@@ -60,10 +61,12 @@ const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
   ].join('\n');
 
   fs.mkdirSync(path.dirname(daemonPath), {recursive: true});
+  fs.mkdirSync(path.join(root, 'bin'), {recursive: true});
   fs.mkdirSync(binDir, {recursive: true});
   fs.mkdirSync(path.dirname(scriptPath), {recursive: true});
   fs.writeFileSync(daemonPath, daemon);
   fs.writeFileSync(opkgPath, opkg);
+  fs.copyFileSync(sourcePaths, path.join(root, 'bin', 'mndw-paths.sh'));
   fs.chmodSync(daemonPath, 0o755);
   fs.chmodSync(opkgPath, 0o755);
 
@@ -94,6 +97,9 @@ const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
       'var/log/mndwd.crash.log',
       'var/log/mndwd.crash.log.1',
       'var/run/mndwd.pid',
+      'var/run/mndwd-device-url',
+      'tmp/mndwd.log',
+      'tmp/mndwd.log.1',
       'etc/opkg/mndw-feed.conf',
       'var/opkg-lists/mndw',
       'var/opkg-lists/mndw.sig',
@@ -118,6 +124,7 @@ const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     MNDW_ROOT: root,
+    MNDW_TEMP_LOG_DIR: path.join(root, 'tmp'),
     MNDW_MNDWD_INIT: initPath,
     MNDWD_BIN: daemonPath,
     OPKG: opkgPath,
@@ -180,6 +187,9 @@ const expectDefaultDataRemoved = (fixture: CleanupFixture): void => {
   expect(fs.existsSync(path.join(fixture.root, 'var', 'log', 'mndwd.crash.log'))).toBe(false);
   expect(fs.existsSync(path.join(fixture.root, 'var', 'log', 'mndwd.crash.log.1'))).toBe(false);
   expect(fs.existsSync(path.join(fixture.root, 'var', 'run', 'mndwd.pid'))).toBe(false);
+  expect(fs.existsSync(path.join(fixture.root, 'var', 'run', 'mndwd-device-url'))).toBe(false);
+  expect(fs.existsSync(path.join(fixture.root, 'tmp', 'mndwd.log'))).toBe(false);
+  expect(fs.existsSync(path.join(fixture.root, 'tmp', 'mndwd.log.1'))).toBe(false);
   expect(fs.existsSync(path.join(fixture.root, 'etc', 'opkg', 'mndw-feed.conf'))).toBe(false);
   expect(fs.existsSync(path.join(fixture.root, 'var', 'opkg-lists', 'mndw'))).toBe(false);
   expect(fs.existsSync(path.join(fixture.root, 'var', 'opkg-lists', 'mndw.sig'))).toBe(false);
@@ -368,14 +378,23 @@ describe('mndw-cleanup script', () => {
     const fixture = createFixture();
 
     try {
-      for (const relativePath of ['var', 'tmp/mndw', 'etc/opkg', 'etc/mndw.conf']) {
+      for (
+        const relativePath of [
+          'var',
+          'tmp/mndw',
+          'tmp/mndwd.log',
+          'tmp/mndwd.log.1',
+          'etc/opkg',
+          'etc/mndw.conf',
+        ]
+      ) {
         fs.rmSync(path.join(fixture.root, relativePath), {recursive: true, force: true});
       }
 
       const result = runInteractive(fixture, 'n\n');
       const output = `${result.stdout ?? ''}${result.stderr ?? ''}`;
 
-      expect(result.status).toBe(0);
+      expect(result.status, output).toBe(0);
       expect(output).toMatch(/nothing to remove/i);
       expect(output).not.toContain('Remove all mndw data and settings? [y/N]');
       expect(output).toContain('Remove these packages too? [y/N]');

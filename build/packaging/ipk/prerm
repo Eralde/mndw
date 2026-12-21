@@ -7,9 +7,55 @@ fi
 
 MNDW_ROOT=${MNDW_ROOT:-/opt}
 MNDWD_INIT=${MNDW_MNDWD_INIT:-$MNDW_ROOT/etc/init.d/S70mndwd}
+MNDW_CONFIG_FILE=${MNDW_CONFIG_FILE:-$MNDW_ROOT/etc/mndw.conf}
+if [ -f "$MNDW_CONFIG_FILE" ]; then
+  . "$MNDW_CONFIG_FILE"
+fi
+: "${DATA_DIR:=$MNDW_ROOT/var/lib/mndw}"
+MNDW_STATE_DIR=${MNDW_STATE_DIR:-$MNDW_ROOT/var/mndw}
+MNDW_REMOVE_INFO_DIR=${MNDW_REMOVE_INFO_DIR:-$MNDW_STATE_DIR/remove}
+MNDW_REMOVE_PATHS_FILE=${MNDW_REMOVE_PATHS_FILE:-$MNDW_REMOVE_INFO_DIR/paths.sh}
+MNDW_PLUGIN_PACKAGE_FILE=${MNDW_PLUGIN_PACKAGE_FILE:-$MNDW_REMOVE_INFO_DIR/plugin-packages}
+MNDWD_BIN=${MNDWD_BIN:-$MNDW_ROOT/sbin/mndwd}
+MNDW_USER_PLUGINS_DIR=${MNDW_USER_PLUGINS_DIR:-$DATA_DIR/user-plugins}
+
+MNDW_PATHS_FILE=${MNDW_PATHS_FILE:-$MNDW_ROOT/bin/mndw-paths.sh}
+MNDW_PATHS_AVAILABLE=0
+if [ -r "$MNDW_PATHS_FILE" ]; then
+  . "$MNDW_PATHS_FILE"
+  MNDW_PATHS_AVAILABLE=1
+else
+  echo "[mndw] removal path list is missing: $MNDW_PATHS_FILE" >&2
+fi
 
 if [ -x "$MNDWD_INIT" ]; then
   sh "$MNDWD_INIT" stop || true
+fi
+
+if [ "$MNDW_PATHS_AVAILABLE" -eq 1 ]; then
+  if mkdir -p "$MNDW_REMOVE_INFO_DIR"; then
+    if ! cp "$MNDW_PATHS_FILE" "$MNDW_REMOVE_PATHS_FILE"; then
+      echo "[mndw] warning: could not save removal path list to $MNDW_REMOVE_PATHS_FILE" >&2
+      rm -f "$MNDW_REMOVE_PATHS_FILE"
+      MNDW_PATHS_AVAILABLE=0
+    fi
+  else
+    echo "[mndw] warning: could not create removal handoff directory $MNDW_REMOVE_INFO_DIR" >&2
+    MNDW_PATHS_AVAILABLE=0
+  fi
+fi
+
+if [ -x "$MNDWD_BIN" ]; then
+  if plugin_output=$("$MNDWD_BIN" --print-plugin-packages --data-dir "$DATA_DIR" \
+    --user-plugins-dir "$MNDW_USER_PLUGINS_DIR"); then
+    if [ "$MNDW_PATHS_AVAILABLE" -eq 1 ] && ! printf '%s\n' "$plugin_output" > "$MNDW_PLUGIN_PACKAGE_FILE"; then
+      echo "[mndw] warning: could not save plugin package list to $MNDW_PLUGIN_PACKAGE_FILE" >&2
+    fi
+  else
+    echo '[mndw] warning: mndwd could not report approved plugin packages' >&2
+  fi
+else
+  echo '[mndw] warning: mndwd is missing; plugin package candidates are unavailable' >&2
 fi
 
 exit 0

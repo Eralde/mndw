@@ -87,7 +87,19 @@ seed_installed_slot() {
     if [ "$MNDW_SLOT_SEEDED" -eq 0 ]; then
       set -- "${MNDW_OPKG_TMP:-$MNDW_ROOT/tmp}"/opkg-*/mndw_"$MNDW_VERSION"_*.ipk
       if [ "$#" -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ] && [ ! -L "${1%/*}" ]; then
-        seed_slot_from "$1" || true
+        if seed_slot_from "$1"; then
+          MNDW_SLOT_SEEDED=1
+        fi
+      fi
+    fi
+
+    # Local-file installs use /opt/tmp/mndw_<version>_<arch>.ipk, not opkg's temp directory.
+    if [ "$MNDW_SLOT_SEEDED" -eq 0 ]; then
+      set -- "$MNDW_ROOT"/tmp/mndw_"$MNDW_VERSION"_*.ipk
+      if [ "$#" -eq 1 ] && [ -f "$1" ] && [ ! -L "$1" ]; then
+        if seed_slot_from "$1"; then
+          MNDW_SLOT_SEEDED=1
+        fi
       fi
     fi
   fi

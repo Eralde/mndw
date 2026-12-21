@@ -15,6 +15,9 @@ A part with nothing in it is left out.
 ### For users
 
 - The MWS page can rename clients and give them a fixed IP address.
+- `opkg remove mndw` deletes mndw's temporary files (rollback copies, logs, runtime folders), keeps your data and
+  the feed, and prints what is left with one command that deletes the data and unused packages and one that deletes
+  the feed.
 - Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.

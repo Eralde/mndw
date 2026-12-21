@@ -15,6 +15,11 @@ const makeRoot = (): string => {
   fixtures.push(root);
   fs.mkdirSync(path.join(root, 'etc', 'init.d'), {recursive: true});
   fs.mkdirSync(path.join(root, 'share', 'www', 'mndw'), {recursive: true});
+  fs.mkdirSync(path.join(root, 'bin'), {recursive: true});
+  fs.copyFileSync(
+    path.join(repoRoot, 'build', 'packaging', 'files', 'opt', 'bin', 'mndw-paths.sh'),
+    path.join(root, 'bin', 'mndw-paths.sh'),
+  );
 
   return root;
 };
@@ -39,12 +44,38 @@ const testEnvironment = (root: string, extraEnv: NodeJS.ProcessEnv = {}): NodeJS
     PATH: `${testBin}:${process.env.PATH ?? ''}`,
     MNDW_ROOT: root,
     MNDW_CONFIG_FILE: path.join(root, 'etc', 'mndw.conf'),
+    MNDW_TEMP_LOG_DIR: path.join(root, 'tmp'),
+    MNDW_OPKG_STATUS_FILE: path.join(root, 'lib', 'opkg', 'status'),
     MNDW_USER_PLUGINS_DIR: '',
     MNDW_CHOWN_MARKER: chownMarker,
     MNDW_MNDWD_INIT: path.join(root, 'etc', 'init.d', 'S70mndwd'),
     MNDW_LIGHTTPD_INIT: path.join(root, 'etc', 'init.d', 'S80lighttpd'),
     ...extraEnv,
   };
+};
+
+const opkgProcessEnvironment = (root: string, args: string[]): NodeJS.ProcessEnv => {
+  const procRoot = path.join(root, 'mock-proc');
+  const parentRoot = path.join(procRoot, String(process.pid));
+
+  fs.mkdirSync(parentRoot, {recursive: true});
+  fs.writeFileSync(path.join(parentRoot, 'cmdline'), Buffer.from(['opkg', ...args, ''].join('\0')));
+
+  return {MNDW_PROC_ROOT: procRoot};
+};
+
+const opkgAncestorEnvironment = (root: string, args: string[]): NodeJS.ProcessEnv => {
+  const procRoot = path.join(root, 'mock-proc');
+  const callerRoot = path.join(procRoot, String(process.pid));
+  const opkgRoot = path.join(procRoot, '424242');
+
+  fs.mkdirSync(callerRoot, {recursive: true});
+  fs.mkdirSync(opkgRoot, {recursive: true});
+  fs.writeFileSync(path.join(callerRoot, 'cmdline'), Buffer.from('sh\0postrm\0'));
+  fs.writeFileSync(path.join(callerRoot, 'stat'), `${process.pid} (sh) S 424242 0\n`);
+  fs.writeFileSync(path.join(opkgRoot, 'cmdline'), Buffer.from(['opkg', ...args, ''].join('\0')));
+
+  return {MNDW_PROC_ROOT: procRoot};
 };
 
 const runScript = (
@@ -284,6 +315,42 @@ describe('upgrade phase guards', () => {
     expect(script).toContain('[ "${1:-}" != "remove" ]');
     expect(runScript('prerm', ['upgrade'], root).status).toBe(0);
     expect(fs.existsSync(marker)).toBe(false);
+  });
+
+  it('records approved user-plugin packages in prerm while mndwd still exists', () => {
+    const root = makeRoot();
+    const daemonPath = path.join(root, 'sbin', 'mndwd');
+
+    writeExecutable(daemonPath, '#!/bin/sh\nprintf "plugin-safe sample-plugin\\n"\n');
+
+    const result = runScript('prerm', ['remove'], root);
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(fs.readFileSync(path.join(root, 'var', 'mndw', 'remove', 'plugin-packages'), 'utf8'))
+      .toBe('plugin-safe sample-plugin\n');
+    expect(fs.existsSync(path.join(root, 'var', 'mndw', 'remove', 'paths.sh'))).toBe(true);
+  });
+
+  it('continues removal when prerm cannot save its path handoff', () => {
+    const missingRoot = makeRoot();
+    const missingResult = runScript('prerm', ['remove'], missingRoot, {
+      MNDW_PATHS_FILE: path.join(missingRoot, 'missing-paths.sh'),
+    });
+
+    expect(missingResult.status, `${missingResult.stdout}\n${missingResult.stderr}`).toBe(0);
+    expect(missingResult.stderr).toContain('removal path list is missing');
+
+    const blockedRoot = makeRoot();
+    const handoffBlocker = path.join(blockedRoot, 'handoff-blocker');
+
+    fs.writeFileSync(handoffBlocker, 'not a directory');
+
+    const blockedResult = runScript('prerm', ['remove'], blockedRoot, {
+      MNDW_REMOVE_INFO_DIR: handoffBlocker,
+    });
+
+    expect(blockedResult.status, `${blockedResult.stdout}\n${blockedResult.stderr}`).toBe(0);
+    expect(blockedResult.stderr).toContain('could not create removal handoff directory');
   });
 
   it('does not delete or restart anything during postrm upgrade', () => {
@@ -528,6 +595,17 @@ describe('postinst installed slot', () => {
     expect(fs.readFileSync(statePath(root, 'installed', 'mndw-0.0.4.ipk'), 'utf8')).toBe('boot');
   });
 
+  it('seeds the slot from a local IPK in the device temp directory', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const source = writeTempDownload(path.join(root, 'tmp'), '', 'mndw_0.0.4_mipsel-3.4.ipk', 'local');
+
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(statePath(root, ...SLOT), 'utf8')).toBe('local');
+    expect(fs.existsSync(source)).toBe(true);
+  });
+
   it('seeds the slot from the rollback copy after a revert', () => {
     const root = makeRoot();
     const restartMarker = writeRestartStub(root);
@@ -597,6 +675,19 @@ describe('postinst installed slot', () => {
     fs.rmSync(path.dirname(source), {recursive: true});
 
     expect(fs.readFileSync(statePath(root, ...SLOT), 'utf8')).toBe('temp');
+  });
+
+  it('prefers the opkg download over a stale local file with the same version', () => {
+    const root = makeRoot();
+    const restartMarker = writeRestartStub(root);
+    const localFile = path.join(root, 'tmp', 'mndw_0.0.4_mipsel-3.4.ipk');
+
+    fs.mkdirSync(path.dirname(localFile), {recursive: true});
+    fs.writeFileSync(localFile, 'stale local file');
+    writeTempDownload(path.join(root, 'tmp'), 'opkg-AbC123', 'mndw_0.0.4_mipsel-3.4.ipk', 'feed download');
+    assertConfigured(root, restartMarker);
+
+    expect(fs.readFileSync(statePath(root, ...SLOT), 'utf8')).toBe('feed download');
   });
 
   it('honors MNDW_OPKG_TMP', () => {
@@ -858,6 +949,103 @@ describe('postinst installed slot', () => {
 });
 
 describe('final removal', () => {
+  it('removes app files and exits successfully when prerm did not save its path handoff', () => {
+    const root = makeRoot();
+    const appFile = path.join(root, 'share', 'www', 'mndw', 'index.html');
+
+    fs.writeFileSync(appFile, 'app');
+
+    const result = runScript('postrm', ['remove'], root, {
+      MNDW_PATHS_FILE: path.join(root, 'missing-paths.sh'),
+      MNDW_REMOVE_PATHS_FILE: path.join(root, 'var', 'mndw', 'remove', 'paths.sh'),
+    });
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(fs.existsSync(appFile)).toBe(false);
+    expect(result.stderr).toContain('removal path list is missing');
+    expect(result.stderr).toContain('skipping temporary cleanup');
+    expect(result.stdout).toBe('');
+  });
+
+  it('omits empty path and command output', () => {
+    const root = makeRoot();
+    const statusFile = path.join(root, 'lib', 'opkg', 'status');
+
+    fs.mkdirSync(path.dirname(statusFile), {recursive: true});
+    fs.writeFileSync(statusFile, '');
+
+    const result = runScript('postrm', ['remove'], root, opkgProcessEnvironment(root, ['remove', 'mndw']));
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toBe('');
+  });
+
+  it('cleans temporary files but omits removal hints on force reinstall', () => {
+    const root = makeRoot();
+    const dataFile = path.join(root, 'var', 'lib', 'mndw', 'state.json');
+    const temporaryFile = path.join(root, 'var', 'mndw', 'installed', 'mndw-0.7.0.ipk');
+    const runtimeFile = path.join(root, 'tmp', 'mndw', 'plugin-runtime', 'backend.sock');
+    const logFile = path.join(root, 'tmp', 'mndwd.log');
+
+    fs.mkdirSync(path.dirname(dataFile), {recursive: true});
+    fs.mkdirSync(path.dirname(temporaryFile), {recursive: true});
+    fs.mkdirSync(path.dirname(runtimeFile), {recursive: true});
+    fs.writeFileSync(dataFile, 'keep');
+    fs.writeFileSync(temporaryFile, 'temporary');
+    fs.writeFileSync(runtimeFile, 'temporary');
+    fs.writeFileSync(logFile, 'temporary');
+
+    const result = runScript(
+      'postrm',
+      ['remove'],
+      root,
+      opkgProcessEnvironment(root, ['install', '--force-reinstall', 'mndw']),
+    );
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).not.toContain('Remaining mndw data and feed paths:');
+    expect(result.stdout).not.toContain('To remove mndw data and unused packages');
+    expect(result.stdout).not.toContain('To remove the mndw feed');
+    expect(fs.readFileSync(dataFile, 'utf8')).toBe('keep');
+    expect(fs.existsSync(temporaryFile)).toBe(false);
+    expect(fs.existsSync(runtimeFile)).toBe(false);
+    expect(fs.existsSync(logFile)).toBe(false);
+  });
+
+  it('orders package removals dependent-first with alphabetical ties', () => {
+    const root = makeRoot();
+    const statusFile = path.join(root, 'lib', 'opkg', 'status');
+
+    fs.mkdirSync(path.dirname(statusFile), {recursive: true});
+    fs.writeFileSync(
+      statusFile,
+      [
+        'Package: chain-a',
+        'Status: install user installed',
+        'Depends: chain-b',
+        '',
+        'Package: chain-b',
+        'Status: install user installed',
+        'Depends: chain-c',
+        '',
+        'Package: chain-c',
+        'Status: install user installed',
+        '',
+        'Package: chain-independent',
+        'Status: install user installed',
+        '',
+      ].join('\n'),
+    );
+
+    const result = runScript('postrm', ['remove'], root, {
+      ...opkgAncestorEnvironment(root, ['remove', 'mndw']),
+      MNDW_PACKAGE_DEPENDENCIES: 'chain-a chain-b chain-c chain-independent',
+    });
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toContain('opkg remove chain-a chain-b chain-c chain-independent');
+  });
+
   it('stops mndwd and removes app files without managing lighttpd', () => {
     const root = makeRoot();
     const daemonMarker = path.join(root, 'daemon-marker');
@@ -886,7 +1074,7 @@ describe('final removal', () => {
       '#!/bin/sh\nprintf \'%s\\n\' "$1" > "' + lighttpdMarker + '"\n',
     );
 
-    const result = runScript('postrm', ['remove'], root);
+    const result = runScript('postrm', ['remove'], root, opkgProcessEnvironment(root, ['remove', 'mndw']));
 
     expect(result.status).toBe(0);
     expect(fs.readFileSync(daemonMarker, 'utf8')).toBe('stop\n');
@@ -897,6 +1085,132 @@ describe('final removal', () => {
     expect(fs.readFileSync(keyFile, 'utf8')).toBe('secret key\n');
     expect(fs.existsSync(path.join(root, 'var', 'run', 'mndwd.pid'))).toBe(false);
     expect(fs.existsSync(path.join(root, 'share', 'www', 'mndw'))).toBe(false);
+    expect(result.stdout).toContain(
+      `rm -rf '${path.join(root, 'var', 'lib', 'mndw')}' '${path.join(root, 'var', 'lib', 'mndw-secrets')}'`,
+    );
+    expect(result.stdout).not.toContain('To remove the mndw feed');
+    expect(result.stdout).not.toContain(path.join(root, 'etc', 'opkg', 'mndw-feed.conf'));
+  });
+
+  it('removes temporary paths and includes candidates needed only by removed packages', () => {
+    const root = makeRoot();
+    const dataFile = path.join(root, 'var', 'lib', 'mndw', 'state.json');
+    const secretFile = path.join(root, 'var', 'lib', 'mndw-secrets', 'rci-session.key');
+    const statusFile = path.join(root, 'lib', 'opkg', 'status');
+    const daemonPath = path.join(root, 'sbin', 'mndwd');
+    const temporaryFiles = [
+      'var/mndw/self-update.lock',
+      'var/mndw/installed/mndw-0.0.4.ipk',
+      'tmp/mndw/plugin-runtime/backend.sock',
+      'var/log/mndwd.crash.log',
+      'var/log/mndwd.crash.log.1',
+      'tmp/mndwd.log',
+      'tmp/mndwd.log.1',
+      'var/run/mndwd.pid',
+      'var/run/mndwd-device-url',
+      'share/doc/mndw',
+    ];
+
+    fs.mkdirSync(path.dirname(dataFile), {recursive: true});
+    fs.mkdirSync(path.dirname(secretFile), {recursive: true});
+    fs.writeFileSync(dataFile, 'preserve');
+    fs.writeFileSync(secretFile, 'preserve');
+
+    const feedPaths = [
+      'etc/opkg/mndw-feed.conf',
+      'etc/opkg/keys/mndw-test-key.pub',
+      'var/opkg-lists/mndw',
+      'var/opkg-lists/mndw.sig',
+    ];
+
+    for (const relativePath of feedPaths) {
+      const file = path.join(root, relativePath);
+
+      fs.mkdirSync(path.dirname(file), {recursive: true});
+      fs.writeFileSync(file, 'preserve');
+    }
+
+    fs.mkdirSync(path.dirname(statusFile), {recursive: true});
+    fs.writeFileSync(
+      statusFile,
+      [
+        'Package: mndw',
+        'Status: install user installed',
+        'Depends: ttyd, wget-ssl',
+        '',
+        'Package: ttyd',
+        'Status: install user installed',
+        '',
+        'Package: wget-ssl',
+        'Status: install user installed',
+        'Depends: ca-bundle',
+        '',
+        'Package: ca-bundle',
+        'Status: install user installed',
+        '',
+        'Package: plugin-safe',
+        'Status: install user installed',
+        '',
+        'Package: plugin-shared',
+        'Status: install user installed',
+        '',
+        'Package: other-app',
+        'Status: install user installed',
+        'Depends: plugin-shared',
+        '',
+      ].join('\n'),
+    );
+    writeExecutable(
+      daemonPath,
+      '#!/bin/sh\nprintf "ca-bundle user-plugin\\nplugin-safe user-plugin\\nplugin-shared user-plugin\\nnot-installed user-plugin\\n"\n',
+    );
+
+    for (const relativePath of temporaryFiles) {
+      const file = path.join(root, relativePath);
+
+      if (relativePath === 'share/doc/mndw') {
+        fs.mkdirSync(file, {recursive: true});
+      } else {
+        fs.mkdirSync(path.dirname(file), {recursive: true});
+        fs.writeFileSync(file, 'temporary');
+      }
+    }
+
+    const beforeRemove = runScript('prerm', ['remove'], root);
+
+    expect(beforeRemove.status, `${beforeRemove.stdout}\n${beforeRemove.stderr}`).toBe(0);
+
+    const result = runScript('postrm', ['remove'], root, {
+      ...opkgProcessEnvironment(root, ['remove', 'mndw']),
+      MNDW_FEED_KEY_ID: 'mndw-test-key',
+    });
+    const dataCommand =
+      `rm -rf '${path.join(root, 'var', 'lib', 'mndw')}' '${path.join(root, 'var', 'lib', 'mndw-secrets')}'`
+      + ' && opkg remove plugin-safe ttyd wget-ssl ca-bundle';
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(fs.readFileSync(dataFile, 'utf8')).toBe('preserve');
+    expect(fs.readFileSync(secretFile, 'utf8')).toBe('preserve');
+    expect(fs.existsSync(path.join(root, 'var', 'mndw'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'tmp', 'mndw'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'var', 'log', 'mndwd.crash.log'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'var', 'log', 'mndwd.crash.log.1'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'tmp', 'mndwd.log'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'tmp', 'mndwd.log.1'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'var', 'run', 'mndwd.pid'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'var', 'run', 'mndwd-device-url'))).toBe(false);
+    expect(fs.existsSync(path.join(root, 'share', 'doc', 'mndw'))).toBe(false);
+    expect(result.stdout).toContain(`  ${path.join(root, 'var', 'lib', 'mndw')}`);
+    expect(result.stdout).toContain(`  ${path.join(root, 'var', 'lib', 'mndw-secrets')}`);
+    expect(result.stdout).not.toContain('plugin-shared');
+    expect(result.stdout).not.toContain('not-installed');
+    expect(result.stdout).toContain('ca-bundle');
+    expect(result.stdout).toContain(dataCommand);
+    expect(result.stdout).toContain(
+      `rm -f '${path.join(root, 'etc', 'opkg', 'mndw-feed.conf')}' '${
+        path.join(root, 'etc', 'opkg', 'keys', 'mndw-test-key.pub')
+      }' '${path.join(root, 'var', 'opkg-lists', 'mndw')}' '${path.join(root, 'var', 'opkg-lists', 'mndw.sig')}'`,
+    );
   });
 
   it('migrates legacy user plugins before removing the app root', () => {
@@ -989,7 +1303,7 @@ describe('final removal', () => {
       expect(fs.existsSync(path.dirname(cacheFile))).toBe(false);
     });
 
-    it('keeps the folder and warns while opkg.conf still names it', () => {
+    it('removes the legacy cache and warns while opkg.conf still names it', () => {
       const root = makeRoot();
       const {feedConfig, opkgConfig, cacheFile} = setup(root);
 
@@ -1003,7 +1317,7 @@ describe('final removal', () => {
       expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
       expect(fs.readFileSync(feedConfig, 'utf8')).toBe('src/gz mndw X\n');
       expect(fs.readFileSync(opkgConfig, 'utf8')).toBe(cacheLine);
-      expect(fs.readFileSync(cacheFile, 'utf8')).toBe('package');
+      expect(fs.existsSync(path.dirname(cacheFile))).toBe(false);
       expect(result.stderr).toContain(opkgConfig);
     });
 

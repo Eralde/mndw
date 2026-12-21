@@ -271,6 +271,7 @@ describe('collectStagePaths', () => {
     expect(paths.assets).toBe(path.join('opt', 'share', 'www', 'mndw', 'assets'));
     expect(paths.initScript).toBe(path.join('opt', 'etc', 'init.d', 'S70mndwd'));
     expect(paths.cleanupScript).toBe(path.join('opt', 'bin', 'mndw-cleanup'));
+    expect(paths.cleanupPathsScript).toBe(path.join('opt', 'bin', 'mndw-paths.sh'));
     expect(paths.devicePortHelper).toBe(path.join('opt', 'share', 'www', 'mndw', 'bin', 'mndw-device-port.sh'));
     expect(paths.daemonConfig).toBe(path.join('opt', 'etc', 'mndw.conf'));
     expect(paths.thirdPartyLicenses).toBe(path.join('opt', 'share', 'doc', 'mndw', 'THIRD_PARTY_LICENSES'));
@@ -380,6 +381,7 @@ describe('verifyStage', () => {
 
     stageFile('opt/etc/init.d/S70mndwd');
     stageFile('opt/bin/mndw-cleanup');
+    stageFile('opt/bin/mndw-paths.sh');
     stageFile('opt/share/www/mndw/bin/mndw-device-port.sh');
     stageFile('opt/share/www/mndw/bin/mndw-self-update.sh');
     stageFile('opt/etc/mndw.conf');
@@ -886,6 +888,40 @@ describe('buildControlTar', () => {
       fs.rmSync(outDir, {recursive: true, force: true});
     }
   });
+
+  it('substitutes the feed key id in archived postrm', async () => {
+    const tmpIpk = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-postrm-key-'));
+    const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-postrm-key-out-'));
+    const original = process.env.MNDW_FEED_KEY_ID;
+
+    process.env.MNDW_FEED_KEY_ID = 'feed.example+2026';
+
+    try {
+      writeControlFixture(tmpIpk);
+      fs.writeFileSync(
+        path.join(tmpIpk, 'postrm'),
+        [
+          'FEED_KEY_ID=__FEED_KEY_ID__',
+          'MNDW_PACKAGE_DEPENDENCIES=__MNDW_PACKAGE_DEPENDENCIES__',
+          '',
+        ].join('\n'),
+      );
+
+      const archive = await buildControlTar(tmpIpk, outDir, '0.0.4', 'mipsel-3.4', ['ttyd', 'wget-ssl']);
+      const postrm = readTarFile(archive, './postrm').toString('utf8');
+
+      expect(postrm).toBe('FEED_KEY_ID=feed.example+2026\nMNDW_PACKAGE_DEPENDENCIES=ttyd wget-ssl\n');
+    } finally {
+      if (original === undefined) {
+        delete process.env.MNDW_FEED_KEY_ID;
+      } else {
+        process.env.MNDW_FEED_KEY_ID = original;
+      }
+
+      fs.rmSync(tmpIpk, {recursive: true, force: true});
+      fs.rmSync(outDir, {recursive: true, force: true});
+    }
+  });
 });
 
 describe('buildIpk', () => {
@@ -927,6 +963,8 @@ describe('stageDeployFiles', () => {
       expect(isExecutable(fs.statSync(initPath).mode)).toBe(true);
 
       expect(fs.existsSync(path.join(stagingDir, 'opt', 'etc', 'mndw.conf'))).toBe(true);
+      expect(fs.readFileSync(path.join(stagingDir, 'opt', 'bin', 'mndw-paths.sh'), 'utf8'))
+        .toContain('MNDW_DEVICE_URL_FILE');
 
       const devicePortHelperPath = path.join(
         stagingDir,

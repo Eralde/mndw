@@ -1,0 +1,17 @@
+# Shared runtime paths used by mndw-cleanup and the package removal scripts.
+MNDW_ROOT=${MNDW_ROOT:-/opt}
+: "${DATA_DIR:=$MNDW_ROOT/var/lib/mndw}"
+MNDW_SECRETS_DIR=${MNDW_SECRETS_DIR:-$MNDW_ROOT/var/lib/mndw-secrets}
+MNDW_STATE_DIR=${MNDW_STATE_DIR:-$MNDW_ROOT/var/mndw}
+MNDW_CACHE_DIR=${MNDW_CACHE_DIR:-$MNDW_STATE_DIR}
+MNDW_PLUGIN_RUNTIME_DIR=${MNDW_PLUGIN_RUNTIME_DIR:-$MNDW_ROOT/tmp/mndw}
+MNDW_CRASH_LOG_FILE=${MNDW_CRASH_LOG_FILE:-$MNDW_ROOT/var/log/mndwd.crash.log}
+MNDW_TEMP_LOG_DIR=${MNDW_TEMP_LOG_DIR:-/tmp}
+MNDW_TEMP_LOG_FILE=${MNDW_TEMP_LOG_FILE:-$MNDW_TEMP_LOG_DIR/mndwd.log}
+MNDW_PID_FILE=${MNDW_PID_FILE:-$MNDW_ROOT/var/run/mndwd.pid}
+MNDW_DEVICE_URL_FILE=${MNDW_DEVICE_URL_FILE:-$MNDW_ROOT/var/run/mndwd-device-url}
+MNDW_FEED_CONF=${MNDW_FEED_CONF:-$MNDW_ROOT/etc/opkg/mndw-feed.conf}
+MNDW_OPKG_LISTS_DIR=${MNDW_OPKG_LISTS_DIR:-$MNDW_ROOT/var/opkg-lists}
+MNDW_KEY_DIR=${MNDW_KEY_DIR:-$MNDW_ROOT/etc/opkg/keys}
+MNDW_DOC_DIR=${MNDW_DOC_DIR:-$MNDW_ROOT/share/doc/mndw}
+MNDW_CONFIG_FILE=${MNDW_CONFIG_FILE:-$MNDW_ROOT/etc/mndw.conf}

@@ -133,6 +133,9 @@ describe('<mndw-accordion> configuration', () => {
 
     expect(css).toContain('--_mndw-accordion-actions-order: 2');
     expect(css).toContain('--_mndw-accordion-chevron-order: 0');
+    expect(css).toContain('::slotted(mndw-accordion-item)');
+    expect(css).toContain('font: var(--mndw-type-heading-2);');
+    expect(css).toContain('font: var(--mndw-type-heading-3);');
     expect(css).toContain(':host([chevron=\'end\'])');
     expect(css).toContain('--_mndw-accordion-actions-order: 1');
     expect(css).toContain('--_mndw-accordion-chevron-order: 2');
@@ -163,6 +166,12 @@ describe('<mndw-accordion> bordered', () => {
     expect(bordered).toContain('border: var(--mndw-border-w) solid var(--mndw-border);');
     expect(bordered).toContain('border-radius: var(--mndw-radius-md);');
     expect(bordered).toContain('--_mndw-control-padding: var(--mndw-space-3);');
+    expect(bordered).toContain('--_mndw-accordion-chip: var(--mndw-control-hover);');
+    expect(bordered).toContain(
+      '--_mndw-accordion-chip-hover: color-mix(in srgb, var(--mndw-control-hover) 80%, var(--mndw-text));',
+    );
+    expect(plain).toContain('--_mndw-accordion-chip: var(--mndw-surface-hover);');
+    expect(plain).toContain('--_mndw-accordion-chip-hover: var(--mndw-control-hover);');
   });
 
   it('lets a nested accordion follow its own bordered flag', async () => {

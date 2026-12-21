@@ -22,6 +22,10 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- The MWS page can rename clients and give them a fixed IP address.
+- `opkg remove mndw` deletes mndw's temporary files (rollback copies, logs, runtime folders), keeps your data and
+  the feed, and prints what is left with one command that deletes the data and unused packages and one that deletes
+  the feed.
 - Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.
@@ -37,7 +41,9 @@ A part with nothing in it is left out.
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all
   items, as before. Rows are taller and header text has no inline padding unless `bordered` is set, so check pages that
-  relied on the old box. Input, textarea and select are unchanged.
+  relied on the old box. Keyboard focus shows as a ring around the chevron chip, while the title button keeps
+  focus. In `bordered` the chip is darker, so it stands out on the filled box. Input, textarea and select are
+  unchanged.
 - `<mndw-button>` shows a pressed state when the page sets `aria-pressed="true"`: a ghost button gets a light accent
   tint and an accent icon, the other variants an inner ring; forced-colors mode uses the system highlight colours. The
   button keeps no state of its own: the page flips the attribute on click (see "Toggle button" on the button page).
@@ -50,6 +56,8 @@ A part with nothing in it is left out.
   In the dark theme a pressed raised button gets an accent tint and an accent border. Its colours are the new
   `--mndw-raised-button-*` variables, derived from the palette (`MNDW_DERIVED_TOKENS` in `@mndw/sdk/tokens`); they are
   not part of a saved or exported palette, and an imported palette that has them is loaded without them.
+- The device backup example moved to [mndw-examples](https://github.com/Eralde/mndw-examples) as `device-backup`; it
+  is built and released there with the other examples.
 
 ## 0.7.0 — 2026-12-20
 

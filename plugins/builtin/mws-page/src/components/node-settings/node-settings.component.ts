@@ -9,6 +9,7 @@ import {
 } from '../../domain/mws/port-appearance';
 import type {MwsMemberPort} from '../../api/rci.types';
 import type {MwsPortRole} from '../../api/mws-rci-write';
+import {isValidIpv4} from '../../api/ipv4';
 import {PRIMARY_SEGMENT_ID} from '../../api/node-edit-state';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
 import {type NodeEditDraft, type NodeSettingsSegment, NodeSettingsStore} from '../../services/node-settings.store';
@@ -46,13 +47,6 @@ function parseRole(value: string): MwsPortRole {
   }
 
   return {segment: value.startsWith('segment:') ? value.slice('segment:'.length) : value};
-}
-
-function isValidIpv4(value: string): boolean {
-  const octets = value.split('.');
-
-  return octets.length === 4
-    && octets.every((octet) => /^\d{1,3}$/.test(octet) && Number(octet) >= 0 && Number(octet) <= 255);
 }
 
 function hasFailedSave(result: MwsWriteResult): boolean {

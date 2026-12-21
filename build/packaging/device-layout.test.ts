@@ -152,6 +152,7 @@ const go = (file: string, pattern: RegExp, label: string): Source => {
 
 const initScript = 'build/packaging/init/S70mndwd';
 const cleanupScript = 'build/packaging/files/opt/bin/mndw-cleanup';
+const cleanupPaths = 'build/packaging/files/opt/bin/mndw-paths.sh';
 const selfUpdateHelper = 'build/packaging/files/opt/share/www/mndw/bin/mndw-self-update.sh';
 const preinst = 'build/packaging/ipk/preinst';
 const postinst = 'build/packaging/ipk/postinst';
@@ -175,7 +176,7 @@ const cases: readonly DevicePathCase[] = [
   },
   {
     name: 'data directory in cleanup',
-    shell: shell(cleanupScript, 'DATA_DIR'),
+    shell: shell(cleanupPaths, 'DATA_DIR'),
     go: goConst(daemonConfig, 'defaultDataDir'),
   },
   {
@@ -189,8 +190,8 @@ const cases: readonly DevicePathCase[] = [
     go: goConst(daemonConfig, 'defaultDataDir'),
   },
   {
-    name: 'data directory in postrm',
-    shell: shell(postrm, 'DATA_DIR'),
+    name: 'shared data directory used by postrm',
+    shell: shell(cleanupPaths, 'DATA_DIR'),
     go: goConst(daemonConfig, 'defaultDataDir'),
   },
   {
@@ -205,7 +206,7 @@ const cases: readonly DevicePathCase[] = [
   },
   {
     name: 'secrets directory in cleanup',
-    shell: shell(cleanupScript, 'MNDW_SECRETS_DIR'),
+    shell: shell(cleanupPaths, 'MNDW_SECRETS_DIR'),
     go: goConst(daemonConfig, 'defaultRCISessionKeyDir'),
   },
   {
@@ -225,7 +226,7 @@ const cases: readonly DevicePathCase[] = [
   },
   {
     name: 'crash log in cleanup',
-    shell: shell(cleanupScript, 'MNDW_CRASH_LOG_FILE'),
+    shell: shell(cleanupPaths, 'MNDW_CRASH_LOG_FILE'),
     go: goConst(daemonConfig, 'defaultDiagnosticsCrashLogFile'),
   },
   {
@@ -250,7 +251,7 @@ const cases: readonly DevicePathCase[] = [
   },
   {
     name: 'pid file in cleanup',
-    shell: shell(cleanupScript, 'MNDW_PID_FILE'),
+    shell: shell(cleanupPaths, 'MNDW_PID_FILE'),
     go: goConst(initdService, 'defaultMndwdPidfile'),
   },
   {
@@ -261,19 +262,19 @@ const cases: readonly DevicePathCase[] = [
   },
   {
     name: 'opkg lists directory',
-    shell: shell(cleanupScript, 'MNDW_OPKG_LISTS_DIR'),
+    shell: shell(cleanupPaths, 'MNDW_OPKG_LISTS_DIR'),
     go: go(opkgManager, /listsDir:\s*"([^"]*)"/, 'listsDir'),
     goNormalize: trimTrailingSlash,
   },
   {
     name: 'opkg lists fallback',
-    shell: shell(cleanupScript, 'MNDW_OPKG_LISTS_DIR'),
+    shell: shell(cleanupPaths, 'MNDW_OPKG_LISTS_DIR'),
     go: go(opkgRunner, /m\.listsDir\s*=\s*"([^"]*)"/, 'listsDir default'),
     goNormalize: trimTrailingSlash,
   },
   {
     name: 'self-update state in cleanup',
-    shell: shell(cleanupScript, 'MNDW_CACHE_DIR'),
+    shell: shell(cleanupPaths, 'MNDW_CACHE_DIR'),
     go: goConst(daemonConfig, 'defaultSelfUpdateStateDir'),
   },
   {
@@ -328,12 +329,13 @@ const cases: readonly DevicePathCase[] = [
 const rootScripts = [
   initScript,
   cleanupScript,
+  cleanupPaths,
   'build/packaging/files/opt/share/www/mndw/bin/mndw-device-port.sh',
   'build/packaging/hooks/ndm/mndw-hook-common.sh',
   'build/packaging/ipk/preinst',
   'build/packaging/ipk/postinst',
   'build/packaging/ipk/prerm',
-  'build/packaging/ipk/postrm',
+  postrm,
 ];
 
 describe('device layout', () => {

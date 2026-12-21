@@ -11,6 +11,7 @@ import {
   buildSetStaticIpQueries,
   buildSetUpdateChannelQueries,
 } from '../api/mws-rci-write';
+import {isValidIpv4} from '../api/ipv4';
 import {validateNodeName} from '../api/node-name';
 import {MWSD_BACKEND, RCI_MANAGER} from '../tokens';
 import {MwsDataService} from './mws-data.service';
@@ -31,6 +32,11 @@ export interface MwsWriteStep {
 export interface MwsWriteResult {
   readonly ok: boolean;
   readonly steps: MwsWriteStep[];
+}
+
+export interface ClientSettingsChanges {
+  name?: string | null;
+  staticIp?: string | null;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -108,6 +114,48 @@ export class MwsWriteService {
 
   public async setStaticIP(mac: string, ip?: string): Promise<MwsWriteResult> {
     return this.executeRciWrite(buildSetStaticIpQueries(mac, ip ?? null), ['set-static-ip', 'save']);
+  }
+
+  public async setClientSettings(mac: string, changes: ClientSettingsChanges): Promise<MwsWriteResult> {
+    const queries: RciQuery[] = [];
+    const stepNames: string[] = [];
+
+    if (changes.name !== undefined) {
+      let name: string | null = changes.name;
+
+      if (name !== null) {
+        const validation = validateNodeName(name);
+
+        if (validation.value === null) {
+          throw new Error(validation.error ?? 'Invalid name.');
+        }
+
+        name = validation.value;
+      }
+
+      queries.push(...buildSetNameQueries(mac, name).slice(0, -1));
+      stepNames.push('set-name');
+    }
+
+    if (changes.staticIp !== undefined) {
+      const ip = changes.staticIp?.trim() ?? '';
+
+      if (ip !== '' && !isValidIpv4(ip)) {
+        throw new Error('Invalid IPv4 address.');
+      }
+
+      queries.push(...buildSetStaticIpQueries(mac, ip === '' ? null : ip).slice(0, -1));
+      stepNames.push('set-static-ip');
+    }
+
+    if (queries.length === 0) {
+      return {ok: true, steps: []};
+    }
+
+    queries.push({path: 'system.configuration.save'});
+    stepNames.push('save');
+
+    return this.executeRciWrite(queries, stepNames);
   }
 
   public async setUpdateChannel(mac: string, channel?: string): Promise<MwsWriteResult> {

@@ -173,6 +173,7 @@ describe('buildMap — client attribution', () => {
 
     expect(roots[0].clients).toHaveLength(1);
     expect(roots[0].clients[0].name).toContain('Client A');
+    expect(roots[0].clients[0].registered).toBe(true);
   });
 
   it('attributes a client with a member cid to that member', () => {

@@ -172,6 +172,7 @@ describe('normalizeDeviceHosts', () => {
     expect(hosts).toHaveLength(1);
     expect(hosts[0].mac).toBe('02:7d:4a:91:c3:43');
     expect(hosts[0].name).toBe('Client A');
+    expect(hosts[0].registered).toBe(true);
     expect(hosts[0].wired).toBe(true);
     expect(hosts[0].mwsCid).toBeNull();
   });
@@ -179,13 +180,15 @@ describe('normalizeDeviceHosts', () => {
   it('falls back name → hostname → mac', () => {
     const hosts = normalizeDeviceHosts({
       host: [
-        {mac: 'AA:00:00:00:00:01', active: true, hostname: 'box'},
+        {mac: 'AA:00:00:00:00:01', active: true, hostname: 'box', registered: false},
         {mac: 'AA:00:00:00:00:02', active: true},
       ],
     });
 
     expect(hosts[0].name).toBe('box');
+    expect(hosts[0].registered).toBe(false);
     expect(hosts[1].name).toBe('aa:00:00:00:00:02');
+    expect(hosts[1].registered).toBe(false);
   });
 
   it('marks hosts without a top-level port as wireless', () => {

@@ -11,14 +11,47 @@ if [ -f "$MNDW_CONFIG_FILE" ]; then
   . "$MNDW_CONFIG_FILE"
 fi
 
+MNDW_STATE_DIR=${MNDW_STATE_DIR:-$MNDW_ROOT/var/mndw}
+MNDW_REMOVE_INFO_DIR=${MNDW_REMOVE_INFO_DIR:-$MNDW_STATE_DIR/remove}
+MNDW_REMOVE_PATHS_FILE=${MNDW_REMOVE_PATHS_FILE:-$MNDW_REMOVE_INFO_DIR/paths.sh}
+MNDW_PATHS_FILE=${MNDW_PATHS_FILE:-$MNDW_ROOT/bin/mndw-paths.sh}
 : "${DATA_DIR:=$MNDW_ROOT/var/lib/mndw}"
+MNDW_SECRETS_DIR=${MNDW_SECRETS_DIR:-$MNDW_ROOT/var/lib/mndw-secrets}
+MNDW_PLUGIN_RUNTIME_DIR=${MNDW_PLUGIN_RUNTIME_DIR:-$MNDW_ROOT/tmp/mndw}
+MNDW_CRASH_LOG_FILE=${MNDW_CRASH_LOG_FILE:-$MNDW_ROOT/var/log/mndwd.crash.log}
+MNDW_TEMP_LOG_DIR=${MNDW_TEMP_LOG_DIR:-/tmp}
+MNDW_TEMP_LOG_FILE=${MNDW_TEMP_LOG_FILE:-$MNDW_TEMP_LOG_DIR/mndwd.log}
+MNDW_PID_FILE=${MNDW_PID_FILE:-$MNDW_ROOT/var/run/mndwd.pid}
+MNDW_DEVICE_URL_FILE=${MNDW_DEVICE_URL_FILE:-$MNDW_ROOT/var/run/mndwd-device-url}
+MNDW_FEED_CONF=${MNDW_FEED_CONF:-$MNDW_ROOT/etc/opkg/mndw-feed.conf}
+MNDW_OPKG_LISTS_DIR=${MNDW_OPKG_LISTS_DIR:-$MNDW_ROOT/var/opkg-lists}
+MNDW_KEY_DIR=${MNDW_KEY_DIR:-$MNDW_ROOT/etc/opkg/keys}
+MNDW_DOC_DIR=${MNDW_DOC_DIR:-$MNDW_ROOT/share/doc/mndw}
+MNDW_REMOVE_PATHS_AVAILABLE=0
+if [ -r "$MNDW_REMOVE_PATHS_FILE" ]; then
+  . "$MNDW_REMOVE_PATHS_FILE"
+  MNDW_REMOVE_PATHS_AVAILABLE=1
+elif [ -r "$MNDW_PATHS_FILE" ]; then
+  . "$MNDW_PATHS_FILE"
+  MNDW_REMOVE_PATHS_AVAILABLE=1
+else
+  echo "[mndw] removal path list is missing: $MNDW_REMOVE_PATHS_FILE" >&2
+fi
+
 MNDW_USER_PLUGINS_DIR=${MNDW_USER_PLUGINS_DIR:-$DATA_DIR/user-plugins}
 MNDW_LEGACY_USER_PLUGIN_ROOT=$MNDW_ROOT/share/www/mndw/user-plugins
 APP_ROOT="$MNDW_ROOT/share/www/mndw"
 MNDWD_INIT=${MNDW_MNDWD_INIT:-$MNDW_ROOT/etc/init.d/S70mndwd}
-MNDW_STATE_DIR=${MNDW_STATE_DIR:-$MNDW_ROOT/var/mndw}
-MNDW_FEED_CONF=${MNDW_FEED_CONF:-$MNDW_ROOT/etc/opkg/mndw-feed.conf}
 MNDW_OPKG_CONF=${MNDW_OPKG_CONF:-$MNDW_ROOT/etc/opkg.conf}
+MNDW_PLUGIN_PACKAGE_FILE=${MNDW_PLUGIN_PACKAGE_FILE:-$MNDW_REMOVE_INFO_DIR/plugin-packages}
+MNDW_OPKG_STATUS_FILE=${MNDW_OPKG_STATUS_FILE:-$MNDW_ROOT/lib/opkg/status}
+MNDW_PACKAGE_DEPENDENCIES=${MNDW_PACKAGE_DEPENDENCIES:-__MNDW_PACKAGE_DEPENDENCIES__}
+UNRESOLVED_DEPENDENCIES='__MNDW_PACKAGE_'DEPENDENCIES__
+if [ "$MNDW_PACKAGE_DEPENDENCIES" = "$UNRESOLVED_DEPENDENCIES" ]; then
+  MNDW_PACKAGE_DEPENDENCIES='ttyd wget-ssl'
+fi
+FEED_KEY_ID=${MNDW_FEED_KEY_ID:-__FEED_KEY_ID__}
+UNRESOLVED_KEY_TOKEN='__FEED_'KEY_ID__
 
 migrate_legacy_user_plugins() {
   [ -d "$MNDW_LEGACY_USER_PLUGIN_ROOT" ] || return 0
@@ -89,6 +122,211 @@ drop_legacy_cache() {
   fi
 }
 
+remove_log_files() {
+  for log_file in "$1"*; do
+    [ -e "$log_file" ] || [ -L "$log_file" ] || continue
+    rm -f "$log_file"
+  done
+}
+
+shell_quote() {
+  printf "'%s'" "$(printf '%s' "$1" | sed "s/'/'\\\\''/g")"
+}
+
+called_by_opkg_remove() {
+  MNDW_PROC_ROOT=${MNDW_PROC_ROOT:-/proc}
+  MNDW_PROCESS_PID=${PPID:-}
+  MNDW_PROCESS_DEPTH=0
+
+  while [ "$MNDW_PROCESS_DEPTH" -lt 12 ]; do
+    case "$MNDW_PROCESS_PID" in
+      ''|*[!0-9]*) return 1 ;;
+    esac
+
+    MNDW_PROCESS_CMDLINE_FILE=$MNDW_PROC_ROOT/$MNDW_PROCESS_PID/cmdline
+    [ -r "$MNDW_PROCESS_CMDLINE_FILE" ] || return 1
+    MNDW_PROCESS_CMDLINE=$(tr '\000' '\n' < "$MNDW_PROCESS_CMDLINE_FILE" 2>/dev/null) || return 1
+    MNDW_PROCESS_EXECUTABLE=$(printf '%s\n' "$MNDW_PROCESS_CMDLINE" | sed -n '1p')
+    MNDW_PROCESS_NAME=${MNDW_PROCESS_EXECUTABLE##*/}
+
+    case "$MNDW_PROCESS_NAME" in
+      opkg)
+        MNDW_PROCESS_COMMAND=$(printf '%s\n' "$MNDW_PROCESS_CMDLINE" | sed -n '2p')
+        if [ "$MNDW_PROCESS_COMMAND" = 'remove' ]; then
+          return 0
+        fi
+        return 1
+        ;;
+      busybox)
+        MNDW_PROCESS_APPLET=$(printf '%s\n' "$MNDW_PROCESS_CMDLINE" | sed -n '2p')
+        if [ "$MNDW_PROCESS_APPLET" = 'opkg' ]; then
+          MNDW_PROCESS_COMMAND=$(printf '%s\n' "$MNDW_PROCESS_CMDLINE" | sed -n '3p')
+          if [ "$MNDW_PROCESS_COMMAND" = 'remove' ]; then
+            return 0
+          fi
+          return 1
+        fi
+        ;;
+    esac
+
+    MNDW_PROCESS_PID=$(awk '{ sub(/^.*\) /, ""); print $2 }' \
+      "$MNDW_PROC_ROOT/$MNDW_PROCESS_PID/stat" 2>/dev/null) || return 1
+    MNDW_PROCESS_DEPTH=$((MNDW_PROCESS_DEPTH + 1))
+  done
+
+  return 1
+}
+
+record_existing_path() {
+  record_category=$1
+  record_path=$2
+  [ -e "$record_path" ] || [ -L "$record_path" ] || return 0
+
+  if [ "$REMAINING_PATHS" -eq 0 ]; then
+    echo 'Remaining mndw data and feed paths:'
+    REMAINING_PATHS=1
+  fi
+  printf '  %s\n' "$record_path"
+  quoted_path=$(shell_quote "$record_path")
+  case "$record_category" in
+    data-dir) DATA_DIR_ARGS="${DATA_DIR_ARGS:+$DATA_DIR_ARGS }$quoted_path" ;;
+    data-file) DATA_FILE_ARGS="${DATA_FILE_ARGS:+$DATA_FILE_ARGS }$quoted_path" ;;
+    feed) FEED_PATH_ARGS="${FEED_PATH_ARGS:+$FEED_PATH_ARGS }$quoted_path" ;;
+  esac
+}
+
+removable_packages() {
+  REMOVE_PACKAGE_NAMES=$MNDW_PACKAGE_DEPENDENCIES
+  while IFS=' ' read -r candidate _; do
+    case "$candidate" in
+      ''|*[!A-Za-z0-9+_.-]*|[!A-Za-z0-9]*) continue ;;
+    esac
+    case " $REMOVE_PACKAGE_NAMES " in
+      *" $candidate "*) ;;
+      *) REMOVE_PACKAGE_NAMES="$REMOVE_PACKAGE_NAMES $candidate" ;;
+    esac
+  done <<EOF
+$plugin_packages
+EOF
+
+  if [ ! -r "$MNDW_OPKG_STATUS_FILE" ]; then
+    echo "[mndw] opkg status file is unavailable: $MNDW_OPKG_STATUS_FILE" >&2
+    REMOVE_PACKAGE_NAMES=
+    return 0
+  fi
+
+  REMOVE_PACKAGE_NAMES=$(awk -v candidates="$REMOVE_PACKAGE_NAMES" '
+    function clearDependencies(dep) {
+      for (dep in dependencies) {
+        delete dependencies[dep]
+      }
+    }
+    function readDependencies(value, count, fields, i, name) {
+      count = split(value, fields, /[,|]/)
+      for (i = 1; i <= count; i++) {
+        name = fields[i]
+        sub(/^[[:space:]]*/, "", name)
+        sub(/[[:space:](].*$/, "", name)
+        if (name ~ /^[A-Za-z0-9][A-Za-z0-9+_.-]*$/) {
+          dependencies[name] = 1
+        }
+      }
+    }
+    function finishPackage(dep) {
+      if (package_name != "" && package_status ~ /(^|[[:space:]])installed([[:space:]]|$)/) {
+        installed[package_name] = 1
+        # mndw is removed by the same printed command, so its dependencies remain eligible.
+        if (package_name != "mndw") {
+          for (dep in dependencies) {
+            package_dep[package_name SUBSEP dep] = 1
+          }
+        }
+      }
+      package_name = ""
+      package_status = ""
+      clearDependencies()
+    }
+    BEGIN {
+      count = split(candidates, names, /[[:space:]]+/)
+      for (i = 1; i <= count; i++) {
+        if (names[i] != "") {
+          candidate[names[i]] = 1
+        }
+      }
+    }
+    /^Package:/ {
+      finishPackage()
+      package_name = $2
+      next
+    }
+    /^Status:/ {
+      package_status = $0
+      next
+    }
+    /^Depends:/ || /^Pre-Depends:/ {
+      line = $0
+      sub(/^[^:]*:[[:space:]]*/, "", line)
+      readDependencies(line)
+      next
+    }
+    /^$/ { finishPackage() }
+    END {
+      finishPackage()
+      for (name in candidate) {
+        if (name != "mndw" && installed[name]) {
+          removable[name] = 1
+        }
+      }
+      do {
+        changed = 0
+        for (dependent in installed) {
+          if (!removable[dependent]) {
+            for (name in candidate) {
+              if (removable[name] && package_dep[dependent SUBSEP name]) {
+                delete removable[name]
+                changed = 1
+              }
+            }
+          }
+        }
+      } while (changed)
+      for (name in removable) {
+        if (removable[name]) {
+          remaining[name] = 1
+        }
+      }
+      while (1) {
+        best = ""
+        for (name in remaining) {
+          if (remaining[name]) {
+            blocked = 0
+            for (dependent in remaining) {
+              if (remaining[dependent] && dependent != name && package_dep[dependent SUBSEP name]) {
+                blocked = 1
+              }
+            }
+            if (!blocked && (best == "" || name < best)) {
+              best = name
+            }
+          }
+        }
+        if (best == "") {
+          for (name in remaining) {
+            if (remaining[name] && (best == "" || name < best)) {
+              best = name
+            }
+          }
+        }
+        if (best == "") {
+          break
+        }
+        print best
+        delete remaining[best]
+      }
+    }
+  ' "$MNDW_OPKG_STATUS_FILE" 2>/dev/null | tr '\n' ' ' | sed 's/[[:space:]]*$//')
+}
+
 if [ -x "$MNDWD_INIT" ]; then
   sh "$MNDWD_INIT" stop || true
 fi
@@ -107,10 +345,71 @@ fi
 drop_cache_option
 drop_legacy_cache
 
-# /opt/var/lib/mndw/ data dir, /opt/var/lib/mndw-secrets/ key dir, and the
-# /opt/var/log/mndwd.crash.log crash trace are preserved for reinstall. The
-# bounded /tmp/mndwd.log is in RAM and disappears on reboot. Key dir is
-# intentionally outside exportable daemon state and is never removed here.
-# Run /opt/bin/mndw-cleanup before package removal to delete preserved data and settings.
+plugin_packages=
+if [ -r "$MNDW_PLUGIN_PACKAGE_FILE" ]; then
+  plugin_packages=$(cat "$MNDW_PLUGIN_PACKAGE_FILE")
+fi
+
+if [ "$MNDW_REMOVE_PATHS_AVAILABLE" -eq 0 ]; then
+  echo '[mndw] skipping temporary cleanup and removal suggestions because the path list is unavailable' >&2
+  exit 0
+fi
+
+rm -rf "$MNDW_STATE_DIR" "$MNDW_PLUGIN_RUNTIME_DIR"
+remove_log_files "$MNDW_CRASH_LOG_FILE"
+remove_log_files "$MNDW_TEMP_LOG_FILE"
+rm -f "$MNDW_PID_FILE" "$MNDW_DEVICE_URL_FILE"
+rmdir "$MNDW_DOC_DIR" 2>/dev/null || true
+
+if ! called_by_opkg_remove; then
+  exit 0
+fi
+
+removable_packages
+
+REMAINING_PATHS=0
+DATA_DIR_ARGS=
+DATA_FILE_ARGS=
+FEED_PATH_ARGS=
+record_existing_path data-dir "$DATA_DIR"
+record_existing_path data-dir "$MNDW_SECRETS_DIR"
+record_existing_path data-file "$MNDW_CONFIG_FILE"
+record_existing_path feed "$MNDW_FEED_CONF"
+if [ "$FEED_KEY_ID" != "$UNRESOLVED_KEY_TOKEN" ]; then
+  case "$FEED_KEY_ID" in
+    ''|*[!A-Za-z0-9._+-]*) ;;
+    *) record_existing_path feed "$MNDW_KEY_DIR/$FEED_KEY_ID.pub" ;;
+  esac
+fi
+record_existing_path feed "$MNDW_OPKG_LISTS_DIR/mndw"
+record_existing_path feed "$MNDW_OPKG_LISTS_DIR/mndw.sig"
+
+data_command=
+if [ -n "$DATA_DIR_ARGS" ]; then
+  data_command="rm -rf $DATA_DIR_ARGS"
+fi
+if [ -n "$DATA_FILE_ARGS" ]; then
+  if [ -n "$data_command" ]; then
+    data_command="$data_command && "
+  fi
+  data_command="${data_command}rm -f $DATA_FILE_ARGS"
+fi
+if [ -n "$REMOVE_PACKAGE_NAMES" ]; then
+  if [ -n "$data_command" ]; then
+    data_command="$data_command && "
+  fi
+  data_command="${data_command}opkg remove $REMOVE_PACKAGE_NAMES"
+fi
+if [ -n "$data_command" ]; then
+  echo 'To remove mndw data and unused packages, run:'
+  printf '  %s\n' "$data_command"
+fi
+
+if [ -n "$FEED_PATH_ARGS" ]; then
+  echo 'To remove the mndw feed, run:'
+  printf '  rm -f %s\n' "$FEED_PATH_ARGS"
+elif [ "$FEED_KEY_ID" = "$UNRESOLVED_KEY_TOKEN" ]; then
+  echo "[mndw] feed key id is unresolved; remove the mndw public key from $MNDW_KEY_DIR separately" >&2
+fi
 
 exit 0

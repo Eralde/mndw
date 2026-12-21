@@ -428,6 +428,7 @@ describe('MwsNodesTableComponent', () => {
     controller.clients.push({
       mac: 'client-1',
       name: 'Laptop',
+      registered: false,
       ip: null,
       uptime: null,
       lastSeen: null,

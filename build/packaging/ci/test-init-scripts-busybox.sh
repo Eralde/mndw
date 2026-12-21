@@ -8,7 +8,9 @@ trap 'rm -rf "$fixture_root"' EXIT HUP INT TERM
 
 sh -n "$repo_root/build/packaging/init/S70mndwd"
 sh -n "$repo_root/build/packaging/files/opt/bin/mndw-cleanup"
+sh -n "$repo_root/build/packaging/files/opt/bin/mndw-paths.sh"
 sh -n "$repo_root/build/packaging/ipk/postinst"
+sh -n "$repo_root/build/packaging/ipk/prerm"
 sh -n "$repo_root/build/packaging/ipk/postrm"
 
 if MNDW_ROOT="$fixture_root/root" MNDW_CONFIG_FILE="$fixture_root/missing.conf" \

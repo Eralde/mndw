@@ -226,6 +226,7 @@ export function normalizeDeviceHosts(raw: unknown): DeviceHostRecord[] {
     return {
       mac: normalizedMac,
       name: toNonEmptyString(host.name) ?? toNonEmptyString(host.hostname) ?? normalizedMac,
+      registered: host.registered === true,
       ip: toNonEmptyString(host.ip),
       uptime: toFiniteNumber(host.uptime),
       lastSeen: toFiniteNumber(host['last-seen']),

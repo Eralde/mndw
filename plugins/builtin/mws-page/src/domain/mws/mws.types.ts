@@ -4,6 +4,7 @@ import type {AirtimeLoadHistory} from './airtime-load';
 export interface MwsClient {
   mac: string;
   name: string;
+  registered: boolean;
   ip: string | null;
   uptime: number | null;
   lastSeen: number | null;

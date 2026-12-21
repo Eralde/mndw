@@ -151,6 +151,73 @@ describe('MwsWriteService', () => {
     expect(call).not.toHaveBeenCalled();
   });
 
+  it.each([
+    {
+      label: 'name only',
+      mac: '02:7D:4A:91:C3:43',
+      changes: {name: 'Phone Home'},
+      expected: [{path: 'known.host', data: {mac: '02:7d:4a:91:c3:43', name: 'Phone Home'}}],
+    },
+    {
+      label: 'IP only',
+      mac: '02:7d:4a:91:c3:43',
+      changes: {staticIp: '192.168.1.40'},
+      expected: [{path: 'ip.dhcp.host', data: {mac: '02:7d:4a:91:c3:43', ip: '192.168.1.40'}}],
+    },
+    {
+      label: 'name and IP',
+      mac: '02:7d:4a:91:c3:43',
+      changes: {name: 'Phone Home', staticIp: '192.168.1.40'},
+      expected: [
+        {path: 'known.host', data: {mac: '02:7d:4a:91:c3:43', name: 'Phone Home'}},
+        {path: 'ip.dhcp.host', data: {mac: '02:7d:4a:91:c3:43', ip: '192.168.1.40'}},
+      ],
+    },
+    {
+      label: 'clearing the IP',
+      mac: '02:7d:4a:91:c3:43',
+      changes: {staticIp: null},
+      expected: [{path: 'ip.dhcp.host', data: {mac: '02:7d:4a:91:c3:43', no: true}}],
+    },
+    {
+      label: 'clearing the name',
+      mac: '02:7d:4a:91:c3:43',
+      changes: {name: null},
+      expected: [{path: 'known.host', data: {mac: '02:7d:4a:91:c3:43', no: true}}],
+    },
+  ])('sends exactly the $label client settings queries with one save', async ({changes, expected, mac}) => {
+    const success = {status: [{status: 'message', code: '1', ident: 'Settings', message: 'updated'}]};
+
+    queue.mockReturnValue(of([...expected.map(() => success), success]));
+
+    TestBed.configureTestingModule({providers: [
+      MwsWriteService,
+      {provide: MWSD_BACKEND, useValue: null},
+      {provide: MwsDataService, useValue: {extraFeaturesAvailability: signal<ExtraFeaturesAvailability>('active')}},
+    ]});
+
+    await TestBed.inject(MwsWriteService).setClientSettings(mac, changes);
+
+    expect(queue).toHaveBeenCalledWith([
+      ...expected,
+      {path: 'system.configuration.save'},
+    ], undefined);
+  });
+
+  it('rejects invalid client names and IPv4 syntax before dispatch', async () => {
+    TestBed.configureTestingModule({providers: [
+      MwsWriteService,
+      {provide: MWSD_BACKEND, useValue: null},
+      {provide: MwsDataService, useValue: {extraFeaturesAvailability: signal<ExtraFeaturesAvailability>('active')}},
+    ]});
+
+    const service = TestBed.inject(MwsWriteService);
+
+    await expect(service.setClientSettings('02:7d:4a:91:c3:43', {name: 'x'.repeat(65)})).rejects.toThrow();
+    await expect(service.setClientSettings('02:7d:4a:91:c3:43', {staticIp: '999.999.999.999'})).rejects.toThrow();
+    expect(queue).not.toHaveBeenCalled();
+  });
+
   it('sends port and automatic-update settings through direct RCI', async () => {
     queue.mockReturnValue(of([
       {

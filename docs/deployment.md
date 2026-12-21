@@ -128,8 +128,8 @@ Examples still maintained in this repository are packaged separately with
 `pnpm build-example-plugins`: one archive for every direct example directory
 with a manifest. Backend examples produce one target-labelled archive per
 target; no-backend examples produce one archive. The `ping-widget`,
-`device-traffic-widget`, `iperf-widget`, and `smart-page` examples live in the
-[mndw-examples repository](https://github.com/Eralde/mndw-examples); their
+`device-traffic-widget`, `iperf-widget`, `smart-page`, and `device-backup`
+examples live in the [mndw-examples repository](https://github.com/Eralde/mndw-examples); their
 archives are on its [release page](https://github.com/Eralde/mndw-examples/releases). The UI can
 reject an archive whose filename ends in a target suffix when
 `show.version.arch` identifies a different target; other filenames retain
@@ -202,12 +202,23 @@ Installation starts mndwd and reports the selected dashboard URL after
 The cleanup helper ships with mndw 0.4.1. On an older version, run
 `opkg update && opkg upgrade mndw` first.
 
-`opkg remove mndw` removes package-owned files but preserves durable mndw data
-for reinstall. That includes plugin state and uploaded plugins under
-`/opt/var/lib/mndw`, session secrets, daemon crash logs, feed configuration,
-the mndw feed key and package lists, opkg and plugin-runtime caches, and
-`/opt/etc/mndw.conf`. Installed backend packages used by approved user plugins
-also remain installed.
+`opkg remove mndw` removes package-owned files and temporary mndw state, plugin
+runtime sockets and leases, crash logs, `/tmp/mndwd.log*`, the pid and device
+URL files, and the empty documentation directory. It preserves durable plugin
+state and uploaded plugins under `/opt/var/lib/mndw`, session secrets, the feed
+configuration, feed key, and package lists. A modified `/opt/etc/mndw.conf`
+may also remain as an opkg conffile.
+
+At the end, the removal scripts list the paths that still exist and print one
+command to remove mndw data and unused packages, plus a separate command to
+remove the feed. The package's own scripts never remove packages: opkg holds
+its lock while they run. The printed list has installed `ttyd`, `wget-ssl`, and
+approved user-plugin packages only when no other installed package depends on
+them, ordered so that opkg accepts every name.
+
+An `opkg install --force-reinstall` can run `postrm remove` while replacing
+mndw. That path still cleans temporary state but does not print commands to
+delete preserved data or feed files.
 
 For full removal, run the cleanup helper before removing the package:
 

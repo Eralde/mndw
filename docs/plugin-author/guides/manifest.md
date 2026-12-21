@@ -55,7 +55,7 @@ its route and its sidebar item, and the dashboard's **Add widget** list offers t
 ```json
 {
   "manifestVersion": 1,
-  "name": "device-backup-page",
+  "name": "device-backup",
   "version": "0.1.0",
   "type": "page",
   "label": "Backup",
@@ -65,6 +65,9 @@ its route and its sidebar item, and the dashboard's **Add widget** list offers t
   "entry": "index.js"
 }
 ```
+
+The [device-backup](https://github.com/Eralde/mndw-examples/tree/master/plugins/device-backup) example in
+mndw-examples is a page with such a tile.
 
 The block follows these rules:
 

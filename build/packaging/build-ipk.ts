@@ -218,6 +218,7 @@ export function collectStagePaths(): {
     assets: path.join('opt', 'share', 'www', 'mndw', 'assets'),
     initScript: path.join('opt', 'etc', 'init.d', 'S70mndwd'),
     cleanupScript: path.join('opt', 'bin', 'mndw-cleanup'),
+    cleanupPathsScript: path.join('opt', 'bin', 'mndw-paths.sh'),
     devicePortHelper: path.join('opt', 'share', 'www', 'mndw', 'bin', 'mndw-device-port.sh'),
     selfUpdateHelper: path.join('opt', 'share', 'www', 'mndw', 'bin', 'mndw-self-update.sh'),
     daemonConfig: path.join('opt', 'etc', 'mndw.conf'),
@@ -241,6 +242,7 @@ export function verifyStage(
     [p.assets, 'assets directory'],
     [p.initScript, 'init script'],
     [p.cleanupScript, 'cleanup script'],
+    [p.cleanupPathsScript, 'cleanup path list'],
     [p.devicePortHelper, 'device port helper'],
     [p.selfUpdateHelper, 'self-update helper'],
     [p.daemonConfig, 'daemon config'],
@@ -396,6 +398,7 @@ export function stageDeployFiles(repoRoot: string, stagingDir: string): void {
 
   copyTo(path.join('init', 'S70mndwd'), path.join('opt', 'etc', 'init.d', 'S70mndwd'), 0o755);
   copyTo(path.join('files', 'opt', 'etc', 'mndw.conf'), path.join('opt', 'etc', 'mndw.conf'), 0o600);
+  copyTo(path.join('files', 'opt', 'bin', 'mndw-paths.sh'), path.join('opt', 'bin', 'mndw-paths.sh'));
 
   const cleanupTemplate = readFileSync(path.join(deployDir, 'files', 'opt', 'bin', 'mndw-cleanup'), 'utf8');
   const cleanupScript = feedKeyId === undefined
@@ -519,7 +522,15 @@ export async function buildControlTar(
       onNormalized?.(s);
     }
 
-    const content = s === 'postinst' ? substituteControl(normalized, version, arch) : normalized;
+    let content = s === 'postinst' ? substituteControl(normalized, version, arch) : normalized;
+
+    if (s === 'postrm') {
+      content = content.replaceAll('__MNDW_PACKAGE_DEPENDENCIES__', dependencies.join(' '));
+
+      if (process.env.MNDW_FEED_KEY_ID !== undefined) {
+        content = content.replaceAll('__FEED_KEY_ID__', process.env.MNDW_FEED_KEY_ID);
+      }
+    }
 
     assertControlTextHasNoCarriageReturns(s, content);
 

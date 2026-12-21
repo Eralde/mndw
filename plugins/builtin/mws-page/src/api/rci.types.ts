@@ -50,6 +50,7 @@ export interface RawDeviceHost {
   ip?: string;
   hostname?: string;
   name?: string;
+  registered?: boolean;
   'mws-backhaul'?: boolean;
   'system-mode'?: string;
   active?: boolean;
@@ -137,6 +138,7 @@ export interface MwsMemberRecord {
 export interface DeviceHostRecord {
   mac: string;
   name: string;
+  registered: boolean;
   ip: string | null;
   uptime: number | null;
   lastSeen: number | null;

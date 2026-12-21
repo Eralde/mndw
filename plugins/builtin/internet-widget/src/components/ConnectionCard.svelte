@@ -9,6 +9,7 @@ import type {ToggleNotice} from '../model/toggle.js';
 import type {NameServer} from '../rci/name-servers.js';
 import type {Route} from '../rci/routes.js';
 import type {ClockSample, InterfaceTraffic, TrafficProblem} from '../rci/traffic.js';
+import type {DetailsColumns} from '../model/settings.js';
 import ConnectionChart from './ConnectionChart.svelte';
 import DetailsGrid from './DetailsGrid.svelte';
 
@@ -29,6 +30,7 @@ interface Props {
   clock: ClockSample | null;
   onToggleChart: (connection: WanConnection, next: boolean) => void;
   detailsShown: boolean;
+  detailsColumns: DetailsColumns;
   stat: InterfaceStat | null;
   routes: readonly Route[] | null;
   nameServers: readonly NameServer[] | null;
@@ -50,6 +52,7 @@ let {
   clock,
   onToggleChart,
   detailsShown,
+  detailsColumns,
   stat,
   routes,
   nameServers,
@@ -195,6 +198,7 @@ function toggleDetails(): void {
         {name}
         {translator}
         rows={detailRows}
+        columns={detailsColumns}
       />
     </div>
   {/if}

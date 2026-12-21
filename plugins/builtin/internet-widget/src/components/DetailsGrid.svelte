@@ -1,21 +1,23 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk/svelte';
 import type {DetailValue} from '../details/types.js';
+import type {DetailsColumns} from '../model/settings.js';
 
 interface Props {
   name: string;
   translator: Translator;
   rows: readonly DetailValue[];
+  columns?: DetailsColumns;
 }
 
-let {name, translator, rows}: Props = $props();
+let {name, translator, rows, columns = 'one'}: Props = $props();
 </script>
 
 {#if rows.length === 0}
   <p class="details-grid__empty mndw-type-caption">{translator.t('details.empty')}</p>
 {:else}
   <dl
-    class="details-grid"
+    class="details-grid {columns === 'two' ? 'details-grid--two-columns' : ''}"
     aria-label={translator.t('details.label', {name})}
   >
     {#each rows as row (row.id)}
@@ -33,22 +35,34 @@ let {name, translator, rows}: Props = $props();
 <style>
 :global(.internet-widget) .details-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--mndw-space-2);
   margin: 0;
 }
 
+:global(.internet-widget) .details-grid--two-columns {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 :global(.internet-widget) .details-grid__item {
   min-width: 0;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--mndw-space-2);
 }
 
 :global(.internet-widget) .details-grid__label {
+  min-width: 0;
   color: var(--mndw-text-muted);
 }
 
 :global(.internet-widget) .details-grid__value {
+  flex: 0 1 auto;
+  min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
+  text-align: end;
 }
 
 :global(.internet-widget) .details-grid__empty {
@@ -60,16 +74,6 @@ let {name, translator, rows}: Props = $props();
   :global(.internet-widget) .details-grid {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--mndw-space-1);
-  }
-
-  :global(.internet-widget) .details-grid__item {
-    display: flex;
-    justify-content: space-between;
-    gap: var(--mndw-space-2);
-  }
-
-  :global(.internet-widget) .details-grid__value {
-    text-align: end;
   }
 }
 </style>

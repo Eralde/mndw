@@ -77,5 +77,6 @@ another `slotchange`.
 ## Read on
 
 See the [UI components overview](https://eralde.github.io/mndw/ui/),
-[Styling and UI](https://eralde.github.io/mndw/guides/styling-and-ui), and
-[Use UI components in Svelte, Vue and Angular](https://eralde.github.io/mndw/guides/ui-components).
+[Styling and UI](https://eralde.github.io/mndw/guides/styling-and-ui),
+[Use UI components in Svelte, Vue and Angular](https://eralde.github.io/mndw/guides/ui-components), and
+[Changes](https://eralde.github.io/mndw/changes).

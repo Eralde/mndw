@@ -26,6 +26,11 @@ type helloResponse struct {
 	Plugin  string `json:"plugin"`
 }
 
+type errorResponse struct {
+	Error   string `json:"error"`
+	Message string `json:"message"`
+}
+
 // Run serves the plugin backend on the daemon-injected Unix socket until ctx is
 // cancelled. It never unlinks the socket: the daemon provides a clean path and
 // owns runtime-directory cleanup.
@@ -39,14 +44,7 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
-	mux := http.NewServeMux()
-
-	mux.HandleFunc("GET /_mndw/ready", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, readyResponse{PluginID: pluginID, ProtocolVersion: protocol})
-	})
-	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, helloResponse{Message: helloMessage(time.Now()), Plugin: pluginID})
-	})
+	mux := newMux(pluginID, protocol)
 
 	server := &http.Server{Handler: mux, ReadHeaderTimeout: readHeaderTimeout}
 	serveErr := make(chan error, 1)
@@ -73,6 +71,22 @@ func Run(ctx context.Context) error {
 
 		return err
 	}
+}
+
+func newMux(pluginID string, protocol int) *http.ServeMux {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /_mndw/ready", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, readyResponse{PluginID: pluginID, ProtocolVersion: protocol})
+	})
+	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusOK, helloResponse{Message: helloMessage(time.Now()), Plugin: pluginID})
+	})
+	mux.HandleFunc("GET /", func(w http.ResponseWriter, _ *http.Request) {
+		writeJSON(w, http.StatusNotFound, errorResponse{Error: "NOT_FOUND", Message: "not found"})
+	})
+
+	return mux
 }
 
 func helloMessage(now time.Time) string {

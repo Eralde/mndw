@@ -443,6 +443,7 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 	defer h.nameLocks.unlock(name)
 
 	dataKept := false
+	packageResults := []deletePackageResult{}
 
 	err := h.runtime.ExecuteLifecycle(name, backend.OpDeleting, backend.IntentRemove,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
@@ -454,6 +455,16 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 			if apiErr := h.markRemovalPending(name); apiErr != nil {
 				return apiErr
+			}
+
+			var requestedPackages []string
+			var packagePolicy deletePackagePolicy
+			var packagePolicyErr error
+
+			if req.DeletePackages {
+				packagePolicy, _, packagePolicyErr = h.getDeletePackagePolicy(ctx, name)
+
+				requestedPackages = selectDeletePackageNames(packagePolicy.Declared, req.Packages)
 			}
 
 			if err := stillCurrent(ctx, ctrl); err != nil {
@@ -494,6 +505,10 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 				return apiErr
 			}
 
+			if req.DeletePackages {
+				packageResults = h.removeDeletePackages(ctx, name, requestedPackages, packagePolicy, packagePolicyErr)
+			}
+
 			return nil
 		})
 	if err != nil {
@@ -508,7 +523,9 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("plugin deleted", "plugin", name)
 	h.reconcileCapability(name, "plugin delete")
-	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"ok": true, "dataKept": dataKept || req.KeepData})
+	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{
+		"ok": true, "dataKept": dataKept || req.KeepData, "packages": packageResults,
+	})
 }
 
 func (h *pluginsAPI) markRemovalPending(name string) *httpx.APIError {

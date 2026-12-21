@@ -45,4 +45,4 @@ Linux kernels before 5.0, which includes every Keenetic kernel
 
 ## Read on
 
-See the [CLI reference](https://eralde.github.io/mndw/reference/cli), [plugin setup](https://eralde.github.io/mndw/guides/project-setup), and [local development guide](https://eralde.github.io/mndw/guides/local-development).
+See the [CLI reference](https://eralde.github.io/mndw/reference/cli), [plugin setup](https://eralde.github.io/mndw/guides/project-setup), [local development guide](https://eralde.github.io/mndw/guides/local-development), and [Changes](https://eralde.github.io/mndw/changes).

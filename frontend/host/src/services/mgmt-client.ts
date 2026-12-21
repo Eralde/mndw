@@ -4,6 +4,7 @@ import {
   API_TIMEOUT_MS,
   MGMT_APPROVE_URL,
   MGMT_CAPABILITY_URL,
+  MGMT_DELETE_PACKAGES_URL,
   MGMT_DELETE_URL,
   MGMT_DENY_URL,
   MGMT_DEVICE_HARDWARE_URL,
@@ -34,6 +35,19 @@ export interface UploadResult {
    */
   status: 'installed' | 'pending' | 'update';
   entry: PluginListEntry;
+}
+
+export interface PackageDeleteResult {
+  name: string;
+  status: 'removed' | 'refused' | 'failed';
+}
+
+export interface DeletePluginOptions {
+  /** Deletes the plugin's saved data unless false. */
+  deleteData?: boolean;
+  /** Removes the package names listed in `packages` when true. */
+  deletePackages?: boolean;
+  packages?: string[];
 }
 
 export interface RuntimeLimits {
@@ -71,13 +85,13 @@ export interface MgmtClient {
   disablePlugin(name: string): Promise<PluginListEntry>;
   setPluginCapability(name: string, capability: PluginCapability, enabled: boolean): Promise<PluginListEntry>;
   denyPlugin(name: string, update?: string): Promise<void>;
-  /**
-   * `keepData` asks the daemon to keep the plugin's saved data folder; by default (unset) the
-   * daemon deletes it. The result reports whether the data stayed (asked for, or a removal the
-   * daemon could not finish). An answer without `dataKept` comes from a daemon that predates the
-   * data removal and never removes it, so it counts as kept.
-   */
-  deletePlugin(name: string, keepData?: boolean): Promise<{dataKept: boolean}>;
+  /** Offers safe package names for the delete confirmation dialog. */
+  getDeletePackages(name: string): Promise<string[]>;
+  /** Removes the plugin and optionally its data and safe package dependencies. */
+  deletePlugin(
+    name: string,
+    options?: DeletePluginOptions,
+  ): Promise<{dataKept: boolean; packages: PackageDeleteResult[]}>;
   restartPlugin(name: string): Promise<void>;
   getRuntime(): Promise<RuntimeLimits>;
   getDeviceHardware(): Promise<{switchports: Switchports; usbPortCount: number}>;
@@ -111,6 +125,32 @@ function isNonNegativeInteger(value: unknown): value is number {
 
 function isAbsentOrPositiveInteger(value: unknown): value is number | undefined {
   return value === undefined || (isNonNegativeInteger(value) && value > 0);
+}
+
+function decodePackageDeleteResults(value: unknown): PackageDeleteResult[] {
+  if (value === undefined) {
+    return [];
+  }
+
+  if (!Array.isArray(value)) {
+    throw malformedApiResponse(makeMgmtError);
+  }
+
+  const results: PackageDeleteResult[] = [];
+
+  for (const item of value) {
+    if (
+      !isRecord(item)
+      || !isNonEmptyString(item.name)
+      || (item.status !== 'removed' && item.status !== 'refused' && item.status !== 'failed')
+    ) {
+      throw malformedApiResponse(makeMgmtError);
+    }
+
+    results.push({name: item.name, status: item.status});
+  }
+
+  return results;
 }
 
 function validateRuntimeLimits(value: unknown): RuntimeLimits {
@@ -243,18 +283,51 @@ export function createMgmtClient(
       await postName(MGMT_DENY_URL, name, 'mutation', update);
     },
 
-    async deletePlugin(name: string, keepData = false): Promise<{dataKept: boolean}> {
-      const body = await rest.request(MGMT_DELETE_URL, {
-        method: 'POST',
-        json: keepData ? {name, keepData} : {name},
-        signal: timeout('mutation'),
-      });
+    async getDeletePackages(name: string): Promise<string[]> {
+      const body = await rest.request(
+        `${MGMT_DELETE_PACKAGES_URL}/${encodeURIComponent(name)}`,
+        {
+          method: 'GET',
+          signal: timeout('read'),
+        },
+      );
+
+      if (!isRecord(body) || !Array.isArray(body.packages) || !body.packages.every(isNonEmptyString)) {
+        throw malformedApiResponse(makeMgmtError);
+      }
+
+      return body.packages;
+    },
+
+    async deletePlugin(
+      name: string,
+      options?: DeletePluginOptions,
+    ): Promise<{dataKept: boolean; packages: PackageDeleteResult[]}> {
+      const json: Record<string, unknown> = {name};
+
+      if (options?.deleteData === false) {
+        json.keepData = true;
+      }
+
+      if (options !== undefined) {
+        json.deletePackages = options.deletePackages === true;
+        json.packages = options.packages ?? [];
+      }
+
+      const body = await rest.request(
+        MGMT_DELETE_URL,
+        {
+          method: 'POST',
+          json,
+          signal: timeout(options?.deletePackages === true ? 'install' : 'mutation'),
+        },
+      );
 
       if (!isRecord(body) || body.ok !== true) {
         throw malformedApiResponse(makeMgmtError);
       }
 
-      return {dataKept: body.dataKept !== false};
+      return {dataKept: body.dataKept !== false, packages: decodePackageDeleteResults(body.packages)};
     },
 
     async restartPlugin(name: string): Promise<void> {

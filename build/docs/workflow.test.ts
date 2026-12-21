@@ -44,6 +44,7 @@ const requiredPaths = [
   'build/docs-e2e/**',
   'build/docs-snippet-env/**',
   'README.md',
+  'CHANGELOG.md',
   'frontend/sdk/README.md',
   'frontend/ui/README.md',
   'frontend/ui-svelte/README.md',

@@ -26,6 +26,9 @@ A part with nothing in it is left out.
 - `opkg remove mndw` deletes mndw's temporary files (rollback copies, logs, runtime folders), keeps your data and
   the feed, and prints what is left with one command that deletes the data and unused packages and one that deletes
   the feed.
+- Deleting a plugin in Settings can also delete the packages it installed: two boxes, both checked, delete its data
+  and delete its packages (listed by name; only packages nothing else on the device needs). After the delete a
+  notice says which packages were removed or kept.
 - Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.
@@ -38,6 +41,7 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- The author site has a Changelog page, and the READMEs of `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` link to it.
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all
   items, as before. Rows are taller and header text has no inline padding unless `bordered` is set, so check pages that
@@ -56,8 +60,15 @@ A part with nothing in it is left out.
   In the dark theme a pressed raised button gets an accent tint and an accent border. Its colours are the new
   `--mndw-raised-button-*` variables, derived from the palette (`MNDW_DERIVED_TOKENS` in `@mndw/sdk/tokens`); they are
   not part of a saved or exported palette, and an imported palette that has them is loaded without them.
+- The service backend guide recommends `UPPER_SNAKE` error codes in JSON error bodies and diagnostics; the builtin MWS
+  page backend now uses them for its write errors and diagnostics.
+- The Go and C backend starters of `mndw create --backend` answer an unknown route with 404
+  `{"error": "NOT_FOUND", "message": "not found"}`, in the `UPPER_SNAKE` error style.
 - The device backup example moved to [mndw-examples](https://github.com/Eralde/mndw-examples) as `device-backup`; it
   is built and released there with the other examples.
+- `<mndw-table>` warns once in the console when its pinned (`sticky`) columns take more than half of the visible
+  table, naming the table, the columns and their widths. Pinning itself does not change; see the table page for a
+  compact layout on narrow screens.
 
 ## 0.7.0 — 2026-12-20
 

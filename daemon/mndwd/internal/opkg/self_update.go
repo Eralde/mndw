@@ -42,6 +42,7 @@ type Paths struct {
 	StateDir   string
 	PendingDir string
 	LockPath   string
+	StatusPath string
 }
 
 type lease struct {

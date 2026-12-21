@@ -195,6 +195,7 @@ export function collectStagePaths(): {
   assets: string;
   initScript: string;
   cleanupScript: string;
+  cleanupPathsScript: string;
   devicePortHelper: string;
   selfUpdateHelper: string;
   daemonConfig: string;

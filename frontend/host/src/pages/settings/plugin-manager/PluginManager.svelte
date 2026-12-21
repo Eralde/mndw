@@ -13,6 +13,7 @@ import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {
   type MgmtClient,
   MgmtError,
+  type PackageDeleteResult,
   type RuntimeLimits,
   classifyMutationFailure,
   messageForError,
@@ -54,6 +55,11 @@ let loadError = $state('');
 let refreshError = $state('');
 let confirmingName = $state<string | null>(null);
 let deleteDataNotice = $state('');
+let deletePackagesNotice = $state('');
+let deletePackagesNoticeTone = $state<'success' | 'warning'>('success');
+let deletePackagesByName = $state<Record<string, string[]>>({});
+let deletePackagesLoadingName = $state<string | null>(null);
+let deletePackagesErrorName = $state<string | null>(null);
 let reloadPrompt = $state(false);
 let areaDragging = $state(false);
 let uploader: {
@@ -64,6 +70,7 @@ let uploader: {
 } | undefined = $state();
 let list: {reveal: (name: string, options?: {highlight?: boolean}) => void} | undefined = $state();
 let latestRequest = 0;
+let deletePackagesRequest = 0;
 let observedPluginListRevision = getPluginListRevision();
 const rowStates = new SvelteMap<string, PluginRowState>();
 const RECONCILE_OPTIONS = {polls: 3, intervalMs: 1000};
@@ -484,22 +491,68 @@ function keepNotice(name: string): void {
   rowStates.delete(name);
 }
 
+async function requestDeleteConfirm(name: string): Promise<void> {
+  confirmingName = name;
+  deletePackagesByName = {...deletePackagesByName, [name]: []};
+  deletePackagesErrorName = null;
+  deletePackagesLoadingName = name;
+  const request = ++deletePackagesRequest;
+
+  try {
+    const packages = await client.getDeletePackages(name);
+
+    if (request === deletePackagesRequest && confirmingName === name) {
+      deletePackagesByName = {...deletePackagesByName, [name]: packages};
+    }
+  } catch {
+    if (request === deletePackagesRequest && confirmingName === name) {
+      deletePackagesErrorName = name;
+    }
+  } finally {
+    if (request === deletePackagesRequest) {
+      deletePackagesLoadingName = null;
+    }
+  }
+}
+
+function cancelDeleteConfirm(): void {
+  deletePackagesRequest += 1;
+  confirmingName = null;
+  deletePackagesLoadingName = null;
+}
+
 // The daemon deletes the plugin even when its data folder cannot be removed; the 200 answer then
 // says the data stayed. The row is gone by then, so the warning lives at page level.
-async function remove(name: string, keepData: boolean): Promise<boolean> {
+async function remove(
+  name: string,
+  deleteData: boolean,
+  deletePackages: boolean,
+  packages: string[],
+): Promise<boolean> {
   let dataKept = false;
+  let packageResults: PackageDeleteResult[] = [];
   let browserStorageCleared = false;
   deleteDataNotice = '';
+  deletePackagesNotice = '';
+  deletePackagesNoticeTone = 'success';
   const label = plugins.find((plugin) => plugin.name === name)?.label ?? name;
   const clearStorageIfRemoved = (): void => {
-    if (!keepData && !browserStorageCleared) {
+    if (deleteData && !browserStorageCleared) {
       clearPluginStorage(name);
       browserStorageCleared = true;
     }
   };
   const succeeded = await mutate(name, {kind: 'delete'}, async () => {
-    const result = await client.deletePlugin(name, keepData);
+    const result = await client.deletePlugin(
+      name,
+      {
+        deleteData,
+        deletePackages: deletePackages && packages.length > 0,
+        packages,
+      },
+    );
     dataKept = result.dataKept;
+    packageResults = result.packages;
     clearStorageIfRemoved();
   });
 
@@ -508,8 +561,36 @@ async function remove(name: string, keepData: boolean): Promise<boolean> {
     clearStorageIfRemoved();
   }
 
-  if (succeeded && dataKept && !keepData) {
+  if (succeeded && dataKept && deleteData) {
     deleteDataNotice = hostT('settings.plugin-manager.delete-data-kept', {label});
+  }
+
+  if (succeeded && !deletePackages && packages.length > 0) {
+    deletePackagesNoticeTone = 'warning';
+    deletePackagesNotice = hostT(
+      'settings.plugin-manager.delete-packages-kept-by-choice',
+      {packages: packages.join(', ')},
+    );
+  } else if (succeeded && packageResults.length > 0) {
+    const removed = packageResults.filter((result) => result.status === 'removed').map((result) => result.name);
+    const refused = packageResults.filter((result) => result.status === 'refused').map((result) => result.name);
+    const failed = packageResults.filter((result) => result.status === 'failed').map((result) => result.name);
+    const notices: string[] = [];
+
+    if (removed.length > 0) {
+      notices.push(hostT('settings.plugin-manager.delete-packages-removed', {packages: removed.join(', ')}));
+    }
+
+    if (refused.length > 0) {
+      notices.push(hostT('settings.plugin-manager.delete-packages-kept', {packages: refused.join(', ')}));
+    }
+
+    if (failed.length > 0) {
+      notices.push(hostT('settings.plugin-manager.delete-packages-failed', {packages: failed.join(', ')}));
+    }
+
+    deletePackagesNoticeTone = refused.length > 0 || failed.length > 0 ? 'warning' : 'success';
+    deletePackagesNotice = notices.join(' ');
   }
 
   return succeeded;
@@ -624,6 +705,21 @@ onMount(() => {
         </div>
       {/if}
 
+      {#if deletePackagesNotice !== ''}
+        <div
+          class={`mndw-alert mndw-alert--${deletePackagesNoticeTone} mndw-plugin-manager__notice`}
+          role="status"
+        >
+          <span>{deletePackagesNotice}</span>
+          <mndw-button
+            variant="ghost"
+            onclick={() => (deletePackagesNotice = '')}
+          >
+            {hostT('settings.plugin-manager.dismiss')}
+          </mndw-button>
+        </div>
+      {/if}
+
       <mndw-accordion class="mndw-plugin-diagnostics">
         <mndw-accordion-item heading-level={3}>
           <span slot="title">{hostT('settings.plugin-manager.backend-status')}</span>
@@ -694,6 +790,9 @@ onMount(() => {
         bind:this={list}
         items={installed}
         {confirmingName}
+        {deletePackagesByName}
+        {deletePackagesLoadingName}
+        {deletePackagesErrorName}
         {rowStateFor}
         {capabilityVisible}
         {capabilityAvailable}
@@ -710,8 +809,8 @@ onMount(() => {
           client.setPluginCapability(name, capability, enabled))}
         onRestart={(name) => mutate(name, {kind: 'restart'}, () => client.restartPlugin(name))}
         onDelete={remove}
-        onRequestConfirm={(name) => (confirmingName = name)}
-        onCancelConfirm={() => (confirmingName = null)}
+        onRequestConfirm={requestDeleteConfirm}
+        onCancelConfirm={cancelDeleteConfirm}
         onRequestUpload={() => void uploader?.reveal()}
         onRefresh={() => void refresh()}
         onKeepNotice={keepNotice}

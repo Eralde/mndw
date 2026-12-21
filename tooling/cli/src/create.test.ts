@@ -639,6 +639,13 @@ describe('planCreate', () => {
     expect(plan.files.some((entry) => entry.path.startsWith('backend/'))).toBe(false);
   });
 
+  it('gives the Go backend a JSON NOT_FOUND example for unknown routes', () => {
+    const plan = planCreate(options({name: 'foo', backend: 'go', type: 'page'}));
+    const server = fileContents(plan, 'backend/internal/httpapi/server.go');
+
+    expect(server).toContain('errorResponse{Error: "NOT_FOUND", Message: "not found"}');
+  });
+
   const CHECK_SCRIPT =
     'mndw build-backend && mndw test-backend . --scenario check/scenario.json -- node --test check/hello.js';
   const CHECK_FILES = ['check/hello.js', 'check/scenario.json'];

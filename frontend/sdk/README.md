@@ -56,4 +56,4 @@ coordinated upgrade of all `@mndw/*` packages. See [project setup](https://erald
 
 ## Read on
 
-Start with the [plugin setup guide](https://eralde.github.io/mndw/guides/project-setup), [Hello widget tutorial](https://eralde.github.io/mndw/tutorials/hello-widget), [frontend lifecycle](https://eralde.github.io/mndw/guides/frontend-lifecycle), and [SDK API reference](https://eralde.github.io/mndw/api/sdk).
+Start with the [plugin setup guide](https://eralde.github.io/mndw/guides/project-setup), [Hello widget tutorial](https://eralde.github.io/mndw/tutorials/hello-widget), [frontend lifecycle](https://eralde.github.io/mndw/guides/frontend-lifecycle), and [SDK API reference](https://eralde.github.io/mndw/api/sdk). See [Changes](https://eralde.github.io/mndw/changes) for what changed in each release.

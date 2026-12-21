@@ -17,6 +17,7 @@ export const BUILD_VITEST_FILES: readonly string[] = [
   'build/lib/is-main-module.test.ts',
   'build/mndw-core-fixtures.test.ts',
   'build/plugin-backends.test.ts',
+  'build/release/changelog-section.test.ts',
   'build/packaging/build-ipk.test.ts',
   'build/packaging/run-busybox-tests.test.ts',
   'build/packaging/verify-ipk-eol.test.ts',

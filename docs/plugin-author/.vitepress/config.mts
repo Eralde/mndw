@@ -2,6 +2,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {defineConfig} from 'vitepress';
+import type MarkdownIt from 'markdown-it';
 import {svelte} from '@sveltejs/vite-plugin-svelte';
 
 import {mermaidFence} from './mermaid-fence.js';
@@ -13,6 +14,22 @@ const hostRoot = resolve(import.meta.dirname, '../../../frontend/host');
 const apiSidebar = existsSync(typedocSidebarPath)
   ? (JSON.parse(readFileSync(typedocSidebarPath, 'utf8')) as unknown[])
   : [];
+
+// CHANGELOG links to author pages by repository path so they work on GitHub; point them at site routes here.
+function repositoryDocLinks(markdown: MarkdownIt): void {
+  const originalLinkOpen = markdown.renderer.rules.link_open;
+
+  markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
+    const token = tokens[index];
+    const match = /^(?:\.\/)?docs\/plugin-author\/([^#]+)\.md(#.*)?$/.exec(token?.attrGet('href') ?? '');
+
+    if (match !== null) {
+      token?.attrSet('href', `/${match[1]}${match[2] ?? ''}`);
+    }
+
+    return originalLinkOpen?.(tokens, index, options, env, renderer) ?? renderer.renderToken(tokens, index, options);
+  };
+}
 
 export default defineConfig({
   title: 'mndw',
@@ -48,6 +65,7 @@ export default defineConfig({
     config: (markdown) => {
       uiDemoFence(markdown);
       mermaidFence(markdown);
+      repositoryDocLinks(markdown);
     },
   },
   vite: {
@@ -141,6 +159,7 @@ export default defineConfig({
           items: [
             {text: 'CLI commands', link: '/reference/cli'},
             {text: 'SDK API', link: '/api/'},
+            {text: 'Changelog', link: '/changes'},
           ],
         },
         {

@@ -8,6 +8,7 @@ import (
 	"errors"
 	"net"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -160,7 +161,7 @@ func (c *Client) Diagnostics() Diagnostics {
 func (c *Client) Run(ctx context.Context) {
 	if c == nil || c.config.PluginID == "" {
 		if c != nil {
-			c.recordError(DiagnosticError{Phase: "configuration", Code: "plugin-id-missing", Message: "plugin identity unavailable"})
+			c.recordError(DiagnosticError{Phase: "configuration", Code: "PLUGIN_ID_MISSING", Message: "plugin identity unavailable"})
 		}
 
 		return
@@ -191,7 +192,7 @@ func (c *Client) runConnection(ctx context.Context) error {
 	connection, err := c.dial(ctx)
 	if err != nil {
 		if ctx.Err() == nil {
-			c.recordError(DiagnosticError{Phase: "connection", Code: "socket-unavailable", Message: "persistent session socket unavailable"})
+			c.recordError(DiagnosticError{Phase: "connection", Code: "SOCKET_UNAVAILABLE", Message: "persistent session socket unavailable"})
 		}
 
 		c.recordDisconnected("dial-failed")
@@ -227,7 +228,7 @@ func (c *Client) runConnection(ctx context.Context) error {
 
 	if err := rpc.Handshake(ctx, rcisock.ClientHello{PluginID: c.config.PluginID, Proto: rcisock.ProtocolVersion}); err != nil {
 		if ctx.Err() == nil {
-			c.recordError(DiagnosticError{Phase: "handshake", Code: "handshake-failed", Message: "persistent session handshake failed"})
+			c.recordError(DiagnosticError{Phase: "handshake", Code: "HANDSHAKE_FAILED", Message: "persistent session handshake failed"})
 		}
 
 		runErr = err
@@ -293,14 +294,14 @@ func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 			frame, err := rpc.Call(pollCtx, rcisock.RequestFrame{Op: "targets"})
 			if err != nil {
 				if pollCtx.Err() == nil {
-					c.recordError(DiagnosticError{Phase: "targets", Code: "targets-request-failed", Message: "target enumeration request failed"})
+					c.recordError(DiagnosticError{Phase: "targets", Code: "TARGETS_REQUEST_FAILED", Message: "target enumeration request failed"})
 				}
 
 				return err
 			}
 
 			if err := c.updateTargets(convertTargets(frame.Targets)); err != nil {
-				c.recordError(DiagnosticError{Phase: "targets", Code: "invalid-targets", Message: "target enumeration response invalid"})
+				c.recordError(DiagnosticError{Phase: "targets", Code: "INVALID_TARGETS", Message: "target enumeration response invalid"})
 
 				return err
 			}
@@ -364,7 +365,7 @@ func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 				return pollCtx.Err()
 			case <-rpc.Done():
 				timer.Stop()
-				c.recordError(DiagnosticError{Phase: "connection", Code: "socket-closed", Message: "persistent session socket closed"})
+				c.recordError(DiagnosticError{Phase: "connection", Code: "SOCKET_CLOSED", Message: "persistent session socket closed"})
 				workers.Wait()
 
 				return rcisock.ErrClosed
@@ -418,7 +419,7 @@ func (c *Client) pollTarget(ctx context.Context, rpc *rcisock.Client, target Tar
 
 		if err != nil {
 			diagnostic := DiagnosticError{
-				Phase: "telemetry", Identity: target.Identity, Code: "telemetry-failed",
+				Phase: "telemetry", Identity: target.Identity, Code: "TELEMETRY_FAILED",
 				Message: "telemetry polling failed", At: c.now(),
 			}
 
@@ -566,7 +567,7 @@ func newDiagnosticError(
 	var remote *rcisock.RemoteError
 
 	if errors.As(err, &remote) {
-		diagnostic.Code = remote.Code
+		diagnostic.Code = upperSnake(remote.Code)
 		diagnostic.Message = remote.Code
 
 		return diagnostic
@@ -574,33 +575,37 @@ func newDiagnosticError(
 
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) {
-			diagnostic.Code = "request-timeout"
+			diagnostic.Code = "REQUEST_TIMEOUT"
 			diagnostic.Message = messages.timeoutMessage
 
 			return diagnostic
 		}
 
 		if errors.Is(err, rcisock.ErrClosed) {
-			diagnostic.Code = "socket-closed"
+			diagnostic.Code = "SOCKET_CLOSED"
 			diagnostic.Message = "persistent session socket closed"
 
 			return diagnostic
 		}
 
-		diagnostic.Code = "probe-failed"
+		diagnostic.Code = "PROBE_FAILED"
 		diagnostic.Message = messages.failureMessage
 
 		if messages.phase != "target-probe" {
-			diagnostic.Code = "request-failed"
+			diagnostic.Code = "REQUEST_FAILED"
 		}
 
 		return diagnostic
 	}
 
-	diagnostic.Code = "unexpected-status"
+	diagnostic.Code = "UNEXPECTED_STATUS"
 	diagnostic.Message = messages.statusMessage
 
 	return diagnostic
+}
+
+func upperSnake(value string) string {
+	return strings.ToUpper(strings.ReplaceAll(value, "-", "_"))
 }
 
 func (c *Client) wait(ctx context.Context, duration time.Duration) error {

@@ -39,7 +39,7 @@ func (s *Service) Write(ctx context.Context, request WriteRequest) (WriteResult,
 	writer, ok := s.source.(Writer)
 
 	if !ok {
-		return WriteResult{}, &OperationError{status: 503, code: "persistent_session_unavailable", message: "persistent RCI session unavailable", err: persistent.ErrNoSession}
+		return WriteResult{}, &OperationError{status: 503, code: "PERSISTENT_SESSION_UNAVAILABLE", message: "persistent RCI session unavailable", err: persistent.ErrNoSession}
 	}
 
 	if request.Operation != "wifi.set-power" {
@@ -77,7 +77,7 @@ func (s *Service) Write(ctx context.Context, request WriteRequest) (WriteResult,
 
 	body, expectedSteps, err := buildSetPowerRCI(params.Interface, power, persist)
 	if err != nil {
-		return WriteResult{}, &OperationError{status: 500, code: "operation_rejected", message: "could not construct write request", err: err}
+		return WriteResult{}, &OperationError{status: 500, code: "OPERATION_REJECTED", message: "could not construct write request", err: err}
 	}
 
 	response, err := writer.Send(ctx, request.NodeID, persistent.Request{Method: "POST", Path: "rci/", Body: body})
@@ -86,14 +86,14 @@ func (s *Service) Write(ctx context.Context, request WriteRequest) (WriteResult,
 	}
 
 	if response.Status != 200 {
-		return WriteResult{}, &OperationError{status: 502, code: "device_write_failed", message: fmt.Sprintf("device returned HTTP %d", response.Status)}
+		return WriteResult{}, &OperationError{status: 502, code: "DEVICE_WRITE_FAILED", message: fmt.Sprintf("device returned HTTP %d", response.Status)}
 	}
 
 	writer.RefreshPower(ctx, request.NodeID)
 
 	steps, err := persistent.UnwrapStatus(response.Body, expectedSteps)
 	if err != nil {
-		return WriteResult{}, &OperationError{status: 502, code: "device_response_invalid", message: "device returned an invalid write response", err: err}
+		return WriteResult{}, &OperationError{status: 502, code: "DEVICE_RESPONSE_INVALID", message: "device returned an invalid write response", err: err}
 	}
 
 	names := []string{"set-power"}
@@ -165,19 +165,19 @@ func buildSetPowerRCI(interfaceName string, power int, persist bool) ([]byte, in
 }
 
 func writeBadRequest(message string) error {
-	return &OperationError{status: 400, code: "operation_rejected", message: message}
+	return &OperationError{status: 400, code: "OPERATION_REJECTED", message: message}
 }
 
 func classifyWriteTransportError(err error) error {
 	if errors.Is(err, persistent.ErrNoSession) {
-		return &OperationError{status: 503, code: "persistent_session_unavailable", message: "persistent RCI session unavailable", err: err}
+		return &OperationError{status: 503, code: "PERSISTENT_SESSION_UNAVAILABLE", message: "persistent RCI session unavailable", err: err}
 	}
 
 	var remote *rcisock.RemoteError
 
 	if errors.As(err, &remote) && remote.Code == "write-not-permitted" {
-		return &OperationError{status: 403, code: "write_not_permitted", message: "persistent RCI write permission is not granted", err: err}
+		return &OperationError{status: 403, code: "WRITE_NOT_PERMITTED", message: "persistent RCI write permission is not granted", err: err}
 	}
 
-	return &OperationError{status: 503, code: "persistent_session_unavailable", message: "persistent RCI session unavailable", err: err}
+	return &OperationError{status: 503, code: "PERSISTENT_SESSION_UNAVAILABLE", message: "persistent RCI session unavailable", err: err}
 }

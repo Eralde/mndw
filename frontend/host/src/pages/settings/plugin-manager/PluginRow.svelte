@@ -16,6 +16,9 @@ interface Props {
   model: PluginRowModel;
   expanded: boolean;
   confirming: boolean;
+  deletePackageNames?: string[];
+  deletePackagesLoading?: boolean;
+  deletePackagesLoadFailed?: boolean;
   /** True for a moment after the plugin's update landed, so the operator sees which row changed. */
   highlighted?: boolean;
   capabilityVisible: boolean;
@@ -25,7 +28,7 @@ interface Props {
   onDisable: (name: string) => void;
   onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
   onRestart: (name: string) => void;
-  onDelete: (name: string, keepData: boolean) => void;
+  onDelete: (name: string, deleteData: boolean, deletePackages: boolean, packages: string[]) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -65,6 +68,9 @@ let {
   expanded,
   confirming,
   highlighted = false,
+  deletePackageNames = [],
+  deletePackagesLoading = false,
+  deletePackagesLoadFailed = false,
   capabilityVisible,
   capabilityAvailable,
   onExpandedChange,
@@ -185,8 +191,9 @@ let grantButton: Focusable | undefined = $state();
 let retryClicked = false;
 // Set by this row's Delete, Cancel or Confirm, so a confirmation opened or closed elsewhere never moves focus.
 let confirmClicked = false;
-// The data choice starts fresh on every confirmation: deleting the data is the default.
-let keepData = $state(false);
+// Both deletion choices start checked on every confirmation.
+let deleteData = $state(true);
+let deletePackages = $state(true);
 // Set by this row's Grant, so only a Grant the operator clicked moves focus.
 let grantRequested = false;
 let grantHadFocus = false;
@@ -198,7 +205,8 @@ function retry(): void {
 
 function requestDelete(): void {
   confirmClicked = true;
-  keepData = false;
+  deleteData = true;
+  deletePackages = true;
   onRequestConfirm(item.name);
 }
 
@@ -210,7 +218,7 @@ function cancelDelete(): void {
 /** A failed delete closes the confirmation but keeps the row: focus then goes back to Delete, as after Cancel. */
 function confirmDelete(): void {
   confirmClicked = true;
-  onDelete(item.name, keepData);
+  onDelete(item.name, deleteData, deletePackages, deletePackageNames);
 }
 
 /** A freshly rendered custom element becomes focusable (tabindex) only after its first update. */
@@ -526,19 +534,49 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
       <div class="mndw-installed__confirmation">
         <p>{hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}</p>
         <mndw-checkbox
-          class="mndw-installed__keep-data"
-          checked={keepData}
+          class="mndw-installed__delete-data"
+          checked={deleteData}
           disabled={model.busy}
           onchange={(event: Event) => {
             const checkbox = event.currentTarget as MndwCheckbox | null;
 
             if (checkbox !== null) {
-              keepData = checkbox.checked;
+              deleteData = checkbox.checked;
             }
           }}
         >
-          {hostT('settings.plugin-manager.keep-data')}
+          {hostT('settings.plugin-manager.delete-data')}
         </mndw-checkbox>
+        {#if deletePackagesLoading}
+          <p
+            class="mndw-installed__delete-package-loading"
+            role="status"
+          >
+            {hostT('app.loading')}
+          </p>
+        {/if}
+        {#if deletePackageNames.length > 0}
+          <mndw-checkbox
+            class="mndw-installed__delete-packages"
+            checked={deletePackages}
+            disabled={model.busy || deletePackagesLoading}
+            onchange={(event: Event) => {
+              const checkbox = event.currentTarget as MndwCheckbox | null;
+
+              if (checkbox !== null) {
+                deletePackages = checkbox.checked;
+              }
+            }}
+          >
+            {hostT('settings.plugin-manager.delete-packages')}
+            <span class="mndw-installed__delete-package-names">{deletePackageNames.join(', ')}</span>
+          </mndw-checkbox>
+        {/if}
+        {#if deletePackagesLoadFailed}
+          <p class="mndw-installed__delete-package-error">
+            {hostT('settings.plugin-manager.delete-packages-check-failed')}
+          </p>
+        {/if}
         <div class="mndw-installed__confirmation-actions">
           <mndw-button
             bind:this={cancelButton}
@@ -552,7 +590,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
           <mndw-button
             class="mndw-installed__confirm"
             variant="danger"
-            disabled={model.busy}
+            disabled={model.busy || deletePackagesLoading}
             onclick={confirmDelete}
           >
             {hostT('settings.plugin-manager.delete-plugin')}
@@ -952,5 +990,21 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   border: 1px solid var(--mndw-warning);
   border-radius: var(--mndw-radius-sm);
   font: var(--mndw-type-body);
+}
+
+.mndw-installed__delete-package-names {
+  display: block;
+  margin-block-start: var(--mndw-space-1);
+  font-family: var(--mndw-font-mono);
+  overflow-wrap: anywhere;
+}
+
+.mndw-installed__delete-package-error {
+  margin: 0;
+  color: var(--mndw-warning);
+}
+
+.mndw-installed__delete-package-loading {
+  margin: 0;
 }
 </style>

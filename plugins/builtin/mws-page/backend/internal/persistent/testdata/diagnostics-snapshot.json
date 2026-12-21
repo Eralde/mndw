@@ -27,7 +27,7 @@
     "lastTelemetryAt": "2026-11-28T12:00:05Z",
     "lastError": {
       "phase": "connection",
-      "code": "socket-closed",
+      "code": "SOCKET_CLOSED",
       "message": "persistent session socket closed",
       "at": "2026-11-28T12:00:05Z"
     },
@@ -59,7 +59,7 @@
             "lastError": {
               "phase": "telemetry:cpuRrd",
               "identity": "cid-1",
-              "code": "request-failed",
+              "code": "REQUEST_FAILED",
               "message": "telemetry request failed",
               "status": 503,
               "at": "2026-11-28T12:00:05Z"
@@ -88,7 +88,7 @@
         "lastProbeError": {
           "phase": "target-probe",
           "identity": "cid-2",
-          "code": "no-session-for-target",
+          "code": "NO_SESSION_FOR_TARGET",
           "message": "no-session-for-target",
           "at": "2026-11-28T12:00:05Z"
         },
@@ -122,13 +122,13 @@
         "lastProbeError": {
           "phase": "target-probe",
           "identity": "cid-3",
-          "code": "target-unreachable",
+          "code": "TARGET_UNREACHABLE",
           "message": "target-unreachable",
           "at": "2026-11-28T12:00:05Z"
         },
         "lastTelemetryError": {
           "phase": "telemetry",
-          "code": "telemetry-failed",
+          "code": "TELEMETRY_FAILED",
           "message": "telemetry polling failed",
           "at": "2026-11-28T12:00:05Z"
         },
@@ -161,7 +161,7 @@
         "lastProbeError": {
           "phase": "target-probe",
           "identity": "cid-4",
-          "code": "target-unreachable",
+          "code": "TARGET_UNREACHABLE",
           "message": "target-unreachable",
           "at": "2026-11-28T12:00:05Z"
         },
@@ -210,7 +210,7 @@
     "lastTelemetryAt": "2026-11-28T12:00:05Z",
     "lastError": {
       "phase": "connection",
-      "code": "socket-closed",
+      "code": "SOCKET_CLOSED",
       "message": "persistent session socket closed",
       "at": "2026-11-28T12:00:05Z"
     },
@@ -242,7 +242,7 @@
             "lastError": {
               "phase": "telemetry:cpuRrd",
               "identity": "cid-1",
-              "code": "request-failed",
+              "code": "REQUEST_FAILED",
               "message": "telemetry request failed",
               "status": 503,
               "at": "2026-11-28T12:00:05Z"
@@ -270,7 +270,7 @@
         "lastProbeError": {
           "phase": "target-probe",
           "identity": "cid-2",
-          "code": "no-session-for-target",
+          "code": "NO_SESSION_FOR_TARGET",
           "message": "no-session-for-target",
           "at": "2026-11-28T12:00:05Z"
         },
@@ -304,13 +304,13 @@
         "lastProbeError": {
           "phase": "target-probe",
           "identity": "cid-3",
-          "code": "target-unreachable",
+          "code": "TARGET_UNREACHABLE",
           "message": "target-unreachable",
           "at": "2026-11-28T12:00:05Z"
         },
         "lastTelemetryError": {
           "phase": "telemetry",
-          "code": "telemetry-failed",
+          "code": "TELEMETRY_FAILED",
           "message": "telemetry polling failed",
           "at": "2026-11-28T12:00:05Z"
         },
@@ -343,7 +343,7 @@
         "lastProbeError": {
           "phase": "target-probe",
           "identity": "cid-4",
-          "code": "target-unreachable",
+          "code": "TARGET_UNREACHABLE",
           "message": "target-unreachable",
           "at": "2026-11-28T12:00:05Z"
         },

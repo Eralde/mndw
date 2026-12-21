@@ -22,9 +22,35 @@ A part with nothing in it is left out.
 
 #### Changed
 
+- Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
+  no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
+  fields.
+
+### For plugin authors
+
+- `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
+  semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all
+  items, as before. Rows are taller and header text has no inline padding unless `bordered` is set, so check pages that
+  relied on the old box. Input, textarea and select are unchanged.
+
+## 0.7.0 — 2026-12-20
+
+### For users
+
+#### Added
+
+- A page plugin can also offer a dashboard tile. **+ Add widget** lists it, the plugin manager tags it "Page + widget",
+  and removing the tile keeps the page's own data. The device-backup page example is the first such plugin.
+
+#### Changed
+
 - The Mesh Wi-Fi system node and client tables fit a phone screen.
 - Tapping a client in the Mesh Wi-Fi system client table opens its details.
-- The device-backup page can now add a dashboard tile with the last result and next scheduled backup.
+- The extender settings in the Mesh Wi-Fi system page show a picture of each port: an Ethernet socket in its color, an
+  SFP cage or a combo port. The auto-update schedule reads "Start at 03:00 (every day)" instead of "start 3:0 (*)".
+- The device-backup page can now add a dashboard tile: the last and the next backup, a **Back up now** button and a link
+  to the copies. When you leave it with unsaved settings, it asks whether to save, leave or stay, including with browser
+  Back or Forward. Closing or reloading the tab shows the browser's prompt.
 - The ports widget reads the ports from interface data the dashboard shares with all widgets, so two port tiles
   no longer ask the router for the same data twice. A DSL port with its line up shows ADSL or VDSL where other ports
   show the duplex, and saving a port name that did not change no longer reports "Port name saved".
@@ -52,16 +78,35 @@ A part with nothing in it is left out.
 - Removing mndw with `opkg remove` now also drops the opkg download cache line that mndw before 0.5.0 added to
   `/opt/etc/opkg/mndw-feed.conf`, and the `/opt/var/mndw/opkg-cache` folder. Before, that line stayed and opkg kept
   every downloaded package there.
+- Every error mndw reports now has its own Russian text, instead of mndw's internal English message.
+- The plugin manager puts plugin names in quotes, no longer scrolls the page after a refused update, and shows the
+  backend's state in a reworked block whose Russian words agree with «плагин».
+- A combo port whose active side is unknown shows both halves at full strength instead of both dimmed.
+- Stopping a console on the terminal page has a time limit, so a console that ignores the stop no longer holds up the
+  plugin's shutdown.
+- When a plugin stops reading and the browser tab is closed, mndw now closes the plugin's connection instead of keeping
+  it open forever.
+- Signing in with a password manager works: the login fields it filled in were taken as empty, and the sign-in was not
+  sent. The login form is a little wider, so the password manager's icon fits inside the field.
+- The controller token field in Settings no longer makes a password manager offer to save or fill in a password.
 
 ### For plugin authors
 
 #### Added
 
+- Page contexts expose `ctx.navigation.guard({canLeave?, canUnload?})`: `canLeave` answers in-app leave checks,
+  `canUnload` synchronously controls the browser prompt on tab close or reload, and registration returns an
+  unregister function. `canLeave` uses `MaybeAsync<boolean>` and may answer with a value, Promise or Observable.
+  `ctx.overlay.confirm({signal})` closes when a leave check is cancelled. `@mndw/sdk/testing` adds `requestLeave()`
+  and `requestUnload()`; see [the leaving a page guide](docs/plugin-author/guides/leaving-a-page.md).
+  ([f74904d](https://github.com/Eralde/mndw/commit/f74904dd39c6d14a39d268c5780180f53e1539f2), [4e7e9f4](https://github.com/Eralde/mndw/commit/4e7e9f4016aca610617eb4637356b32a7d1e4eb5), [e8e7f3b](https://github.com/Eralde/mndw/commit/e8e7f3b6f781ca47fc0d1e4becff7bd445a1547e), [0da079b](https://github.com/Eralde/mndw/commit/0da079bbbe0cd1208fd26e4a834586d70d6f6a33), [294c964](https://github.com/Eralde/mndw/commit/294c964f183b23e0ce5600e7b5813616dd1f7a7a))
 - Page manifests may include an optional `widget: {size}` block to add a dashboard tile while keeping the page. The
   tile reuses the plugin label and description and follows the same grid size rules as widget manifests.
+  ([c7917c0](https://github.com/Eralde/mndw/commit/c7917c078d74205de7ad9c3092e8fed5d973c9b3), [2651fcc](https://github.com/Eralde/mndw/commit/2651fcc381beb4618c09cc21d0e5529cfac25cce), [1996e18](https://github.com/Eralde/mndw/commit/1996e18f697add31968ecb2ab6a1ae507c68d1e1))
 - A page's `storage.instance` now uses the id `<name>:page` instead of `<name>:1`, so a page plugin that adds a
   dashboard tile (the manifest `widget` block) does not share data with its first tile. The host moves the data an
   existing page saved once, on the first load after the upgrade.
+  ([2651fcc](https://github.com/Eralde/mndw/commit/2651fcc381beb4618c09cc21d0e5529cfac25cce))
 - The host provides `@rci-tools/interfaces` 0.2.2 as a shared dependency (`@mndw/sdk` lists it as an optional peer
   `^0.2.0`). `ctx.device.interfaces` gives every plugin the same read-only interface replies, read once by the host:
   the live state with per-layer details, the saved configuration (reread only when the router reports a change) and
@@ -73,6 +118,13 @@ A part with nothing in it is left out.
   on a host that does not provide `@rci-tools/interfaces` (older hosts): the host's version check only warns.
   In 0.2.2 every interface the device reports with the `Ip` trait has `isp`, so unmodelled ones such as `MwsMobile`
   and `Wireguard` can read and write `ip.global`; `isp.global` and `isp.standby` need router mode.
+  ([2c7486e](https://github.com/Eralde/mndw/commit/2c7486ef244b5a5906ad21f8768e8e3eedcc2433), [e960207](https://github.com/Eralde/mndw/commit/e9602076494a97031af14ec9456898507692b8e5), [e54b324](https://github.com/Eralde/mndw/commit/e54b3243d8e76c285433e8d0d1c30bd5a723a117))
+- `MaybeAsync<T>` from `@mndw/sdk`: where the host takes an answer from a plugin, it accepts a value, a Promise or an
+  Observable (its first value counts). The [ctx async guide](docs/plugin-author/guides/ctx-async.md) says which shape
+  each part of the context gives and takes.
+  ([5e4af4b](https://github.com/Eralde/mndw/commit/5e4af4b29ea2bd4d6037188c2b8a9f2952359b4c))
+- `<mndw-help>`: a round help (?) button that shows its text in a tooltip.
+  ([bfc8c80](https://github.com/Eralde/mndw/commit/bfc8c8011bc51f77ce15703ad6a4686786f90697))
 
 #### Changed
 
@@ -81,48 +133,82 @@ A part with nothing in it is left out.
   0.6.1" when installed until rebuilt. In `ctx.device.rci.query(q, {signal})`, aborting before send cancels the request,
   so the router receives no request (writes and saves included). After send, aborting only stops waiting and does not
   roll back a write.
+  ([bceb2ff](https://github.com/Eralde/mndw/commit/bceb2ff4c64d980e21040ec5443d2df82bd14cf6))
 - `@mndw/ui` loads in plain Node ESM: its locale catalogs ship as JavaScript instead of JSON imports, so a plugin
   outside the mndw repository can test components that use `@mndw/ui` with Vitest without
   `server.deps.inline: ['@mndw/ui']`.
+  ([f6bff69](https://github.com/Eralde/mndw/commit/f6bff698fcfebeab330cae7e4da27ab1ecd06a95))
 - `mndw create --backend go`, `c`, `cpp`, `lua` and `nim` work with every framework and with widgets as well as
   pages; before, they needed `--framework vanilla --type page`. A vanilla page with one of these backends now uses the
   vanilla starter: its tests are `src/l10n.test.ts` instead of `src/index.test.ts` and `src/test-helpers.ts`, and its
   Russian texts are the framework starters' ("Вызвать сервер", "Сервер недоступен"). Every starter with a backend has
   a test for a failed backend call.
+  ([41b9436](https://github.com/Eralde/mndw/commit/41b9436d41b1a98ac3883c836d5af8a777946074))
 - Starters list the same dependencies (the Go starter no longer has `tsx`; C, C++, Lua and Nim now list `rxjs` and
   `@rci-tools/core`), and starters without a backend no longer ship the backend texts in their catalogs.
+  ([41b9436](https://github.com/Eralde/mndw/commit/41b9436d41b1a98ac3883c836d5af8a777946074))
 - The `ping-widget`, `device-traffic-widget`, `iperf-widget` and `smart-page` examples moved to their own repository,
   [mndw-examples](https://github.com/Eralde/mndw-examples). Their router archives are on its
   [release page](https://github.com/Eralde/mndw-examples/releases/tag/mndw-0.6), one release per mndw minor version.
   The Lua, C++ and Nim backend guides now walk through the small test plugins in `plugins/tests` instead of
   traceroute.
+  ([ade462d](https://github.com/Eralde/mndw/commit/ade462dc6ceb0ecd04df9b04890f9537e1b57b4c), [43e425d](https://github.com/Eralde/mndw/commit/43e425d4152e617d91d3afcfd262826e55e3fd96))
 - `<mndw-table>` draws the shared thin scrollbar in its `viewport` part. The vertical gutter is now
   `padding-inline-end` set from `--mndw-scrollbar-gutter`, not `scrollbar-gutter: stable`; styles that set
   `::-webkit-scrollbar` or `scrollbar-gutter` on `::part(viewport)` no longer apply.
+  ([e2cd680](https://github.com/Eralde/mndw/commit/e2cd680cafca44a236fe48d88c7140bf0d459173))
 - `@mndw/ui`: the exported types `UiLayer` and `UiLayerOptions` changed. `UiLayer.setTitle` is now required, and
   `UiLayerOptions.restoreFocus` is removed (no overlay provider used it). No public function installs a provider, so
   plugins are not affected unless they build these objects themselves.
+  ([e2cd680](https://github.com/Eralde/mndw/commit/e2cd680cafca44a236fe48d88c7140bf0d459173))
 - `context.storage.shared` and `context.storage.instance` are cleared in the browser where the plugin is deleted,
   unless the operator keeps the plugin's data; updates keep them. A context still open in another tab stops writing
   once that tab learns of the delete.
+  ([e0e36ca](https://github.com/Eralde/mndw/commit/e0e36ca82805419a7ed572c82b6ec51b3401eed4))
 - The Go starter's tests (`mndw create --backend go`) answer the backend with `createTestBackend()` from
   `@mndw/sdk/testing` instead of hand-made partial backend fakes, and check that no call went unanswered.
+  ([0d7660d](https://github.com/Eralde/mndw/commit/0d7660df51357027a8f312230649a82603853c7d))
 - `mndw create` starters name their translation keys by meaning (`plugin.title`, `action.*`, `status.*`,
   `error.*`) and keep only `manifest.label` and `manifest.description` from mndw, without the `l10n.` wrapper.
   Every starter's tests check that no backend call went unanswered, and the CLI's own tests type-check the
   starters as generated.
+  ([018b03d](https://github.com/Eralde/mndw/commit/018b03da08dbe44ce2e00e97900def909e9569c7))
+- `<mndw-tabs>`: when the tabs do not fit, the row fades out on the side with hidden tabs and shows a ‹ or › button
+  there, and a vertical mouse wheel scrolls it sideways.
+  ([6e80b44](https://github.com/Eralde/mndw/commit/6e80b449cad337cd1b1c071c96ff282a55d0e3a1))
+- `mndw dev` decides which backend file changes trigger a rebuild by the same rules as the mndw repository: it now also
+  rebuilds a Go backend when `go.mod` changes and ignores the binary a build hook writes.
+  ([1c5a4a8](https://github.com/Eralde/mndw/commit/1c5a4a8373f7a9442b1189fecc34dd85f75534d4))
 
 #### Fixed
 
 - Every error mndw can report now has its own English and Russian text. Before, many errors showed mndw's
   internal English message, also in the Russian interface.
+  ([a72ee31](https://github.com/Eralde/mndw/commit/a72ee3134532b3b2d60ad2bed552982d1cbe0a36))
 - `<mndw-slider>` keeps a value set to its maximum at the maximum. With a fine step and a minimum far from
   zero (for example -273.15 with step 0.001) it could snap one step below.
+  ([192a1fc](https://github.com/Eralde/mndw/commit/192a1fc6fe37b88e234ac204405c9f6f9b733eed))
 - `<mndw-select>` passes the author's `aria-labelledby`, `aria-label`, `aria-describedby` and the other ARIA
   attributes of its table to its trigger, so a screen reader announces the hint and the error of a `<mndw-field>`
   around a select. An authored `aria-label` now names the select instead of its `label` property.
+  ([10ce372](https://github.com/Eralde/mndw/commit/10ce372c6a08b6eec84354ee26964391bd541d11))
 - `<mndw-field>` keeps its layout when a framework (Svelte `class=`, Vue `:class`, Angular `[class]`) replaces its
   `class` attribute.
+  ([1d48a7c](https://github.com/Eralde/mndw/commit/1d48a7c0a43c57c9517149398d49d59d2d4a91ab))
+- `<mndw-select>`: Tab and Shift+Tab from the open panel of the last or first select move focus to the next control
+  outside the panel instead of dropping it on the page body.
+  ([40e6576](https://github.com/Eralde/mndw/commit/40e6576e35a40e50a316719ffc7536da5c9e2507))
+- `<mndw-switchport>` draws both halves of a combo port at full strength when the active side is unknown.
+  ([9c78e7c](https://github.com/Eralde/mndw/commit/9c78e7c685feb8e46c3a99897b5c703734a30a23))
+- `<mndw-input>` and `<mndw-textarea>` pass on an `input` event that a password manager or another script fires on
+  the inner field without `composed`, so the page sees the filled-in value. Such host `input` events are now
+  `InputEvent`s, as are those of `<mndw-slider>`.
+  ([ef64b9d](https://github.com/Eralde/mndw/commit/ef64b9dadc59a2044a7c7f2c3eb1f3bc2c5f5987))
+- `<mndw-input>`: the inner `<input>` fills the field from border to border and keeps the 12px inset as its own padding,
+  so a password manager's icon fits inside it and a click near the edge focuses it. The inner `<input>` of
+  `<mndw-input>` and `<mndw-dropzone>` has an `id`, which removes Chrome's "form field should have an id or name"
+  warning.
+  ([1aede1a](https://github.com/Eralde/mndw/commit/1aede1a3502806e7ae6dbcfc5743f1dca595ea90), [ae17bab](https://github.com/Eralde/mndw/commit/ae17bab1ada8995d6ab205cdaa1a9a4960cade99))
 
 ## 0.6.1 — 2026-12-16
 

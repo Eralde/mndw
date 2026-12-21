@@ -1972,10 +1972,15 @@ describe('Back up now', () => {
     });
 
     await ready(page, 'copies');
+
+    const before = page.count('status');
+
     (page.q('run-now')).click();
-    await vi.waitFor(() => expect(page.count('run')).toBe(1));
+    // The status read that follows the reply: the start has finished and the page has judged the answer.
+    await vi.waitFor(() => expect(page.count('status')).toBeGreaterThan(before));
     await settled();
 
+    expect(page.count('run')).toBe(1);
     expect(page.has('run-problem')).toBe(false);
   });
 });

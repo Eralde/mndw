@@ -28,8 +28,11 @@ What it does not do:
 
 ## Dashboard tile
 
-The dashboard tile shows the last backup time and result, plus the next scheduled time when one exists. Select **Open
-backup** to visit the full page. The tile reads the same status endpoint as the page.
+The dashboard tile is 4 by 4 cells (at least 3 wide and 4 tall, so the buttons stay in view in Russian too). It shows
+the last backup time the way the page does: coloured by how the run went, with the outcome word added only when the run
+did not succeed. The next scheduled time follows when one exists. **Back up now** starts a backup with the same rules as
+the page: it is off, with the reason shown, when the page would refuse, and a line replaces it while a backup runs. **Go
+to copies** opens the page. The tile reads the same status endpoint as the page.
 
 ## What you need
 

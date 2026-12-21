@@ -214,6 +214,24 @@ describe('<mndw-textarea> events', () => {
     expect(element.value).toBe('ab');
   });
 
+  it('re-dispatches non-composed synthetic input events from the inner textarea', async () => {
+    const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
+    const seen: string[] = [];
+
+    element.addEventListener('input', (event: Event) => {
+      seen.push((event.target as MndwTextarea).value);
+    });
+
+    const control = inner(element);
+
+    control.value = 'autofilled';
+    control.dispatchEvent(new Event('input', {bubbles: true}));
+    await element.updateComplete;
+
+    expect(seen).toEqual(['autofilled']);
+    expect(element.value).toBe('autofilled');
+  });
+
   it('keeps newlines and does not commit on Enter', async () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const changes = vi.fn();

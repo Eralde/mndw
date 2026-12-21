@@ -2,7 +2,7 @@ import {describe, expect, it} from 'vitest';
 import {en, ru} from '../test-support/catalogs';
 import type {LastRun} from './api';
 import {statusOf} from '../test-support/wire';
-import {RUN_CODES, describeLastRun} from './run-text';
+import {RUN_CODES, describeLastRun, runBlocker, runTone} from './run-text';
 
 const lastOf = (name: string): LastRun => {
   const last = statusOf(name).last;
@@ -46,5 +46,32 @@ describe('the last run in words', () => {
   it('words a code it does not know in general terms', () => {
     expect(describeLastRun({...failed, code: 'something-new', message: null}, en).text).toBe('The backup failed');
     expect(describeLastRun({...failed, code: null, message: null}, en).text).toBe('The backup failed');
+  });
+});
+
+describe('the tone of the last run', () => {
+  it('is success for a confirmed copy, warning for a kept unconfirmed one and error otherwise', () => {
+    expect(runTone(succeeded)).toBe('success');
+    expect(runTone({...failed, ok: false, unconfirmed: true})).toBe('warning');
+    expect(runTone(failed)).toBe('error');
+  });
+});
+
+describe('what keeps "Back up now" off', () => {
+  const status = statusOf('status-ok');
+  const away = {diskPresent: false};
+
+  it('names the first thing missing, in the order the page lists them', () => {
+    expect(runBlocker(null, 'set', null)).toBe('no-disk');
+    expect(runBlocker({...status, settings: {...status.settings, disk: ''}}, 'not-set', away)).toBe('no-disk');
+    expect(runBlocker(status, 'not-set', away)).toBe('no-password');
+    expect(runBlocker(status, 'unsupported', away)).toBe('unsupported');
+    expect(runBlocker(status, 'set', away)).toBe('disk-away');
+  });
+
+  it('lets a run start when the key is set or not known and the disk is there or not read', () => {
+    expect(runBlocker(status, 'set', {diskPresent: true})).toBeNull();
+    expect(runBlocker(status, 'unknown', null)).toBeNull();
+    expect(runBlocker(status, null, null)).toBeNull();
   });
 });

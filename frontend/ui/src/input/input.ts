@@ -1,5 +1,5 @@
 import {LitElement, type PropertyDeclarations, type PropertyValues, type TemplateResult, css, html, nothing} from 'lit';
-import {dispatchNativeChange} from '../forms/native-events.js';
+import {dispatchNativeChange, dispatchNativeInput} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
 import {CommitTracker, TextAnnouncementController, setOrRemove, validityFlagsFrom} from '../forms/text-control.js';
 import {getMndwUiText} from '../i18n.js';
@@ -68,6 +68,7 @@ export class MndwInput extends LitElement {
       gap: var(--mndw-space-2);
       align-items: center;
       width: 100%;
+      padding-inline: 0;
       border: var(--mndw-border-w) solid var(--_mndw-field-border, var(--mndw-border));
       background: var(--mndw-surface-raised);
       color: var(--mndw-text);
@@ -82,12 +83,32 @@ export class MndwInput extends LitElement {
     }
 
     input {
-      width: 100%;
-      padding: 0;
+      box-sizing: border-box;
+      flex: 1 1 0%;
+      min-width: 0;
+      min-height: calc(var(--_mndw-control-h) - 2 * var(--mndw-border-w));
+      padding: 0 var(--_mndw-control-padding);
       border: 0;
       background: none;
       color: inherit;
       font: inherit;
+    }
+
+    [part='prefix']:not([hidden]) {
+      padding-inline-start: var(--_mndw-control-padding);
+    }
+
+    [part='prefix']:not([hidden]) + input {
+      padding-inline-start: 0;
+    }
+
+    input:has(~ :not([hidden])) {
+      padding-inline-end: 0;
+    }
+
+    [part='suffix']:not([hidden]),
+    [part='password-toggle']:has(+ [hidden]) {
+      margin-inline-end: var(--_mndw-control-padding);
     }
 
     input:focus {
@@ -229,6 +250,7 @@ export class MndwInput extends LitElement {
         <slot name="prefix" part="prefix" @slotchange=${this.onAdornmentSlotChange}></slot>
         <input
           part="input"
+          id="input"
           type=${this._effectiveType}
           @input=${this.onInnerInput}
           @focus=${this.onInnerFocus}
@@ -317,6 +339,10 @@ export class MndwInput extends LitElement {
   private readonly onInnerInput = (event: Event): void => {
     this.commits.markUserInput();
     this.value = (event.target as HTMLInputElement).value;
+
+    if (!event.composed) {
+      dispatchNativeInput(this);
+    }
   };
 
   private readonly onInnerFocus = (): void => {

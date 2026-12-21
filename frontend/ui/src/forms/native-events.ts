@@ -1,5 +1,5 @@
 export function dispatchNativeInput(host: HTMLElement): void {
-  host.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+  host.dispatchEvent(new InputEvent('input', {bubbles: true, composed: true}));
 }
 
 export function dispatchNativeChange(host: HTMLElement): void {

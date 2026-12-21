@@ -400,10 +400,15 @@ describe('<mndw-accordion-item> status slot', () => {
 });
 
 describe('<mndw-accordion-item> styling', () => {
-  it('draws the chevron from a palette token and stops its motion when asked', () => {
+  it('draws the chevron as a chip from palette tokens and stops its motion when asked', () => {
     const css = MndwAccordionItem.styles.cssText;
 
-    expect(css).toContain('var(--mndw-text-muted)');
+    expect(css).toMatch(
+      /\.chevron\s*\{[^}]*background:\s*var\(--mndw-surface-hover\);[^}]*color:\s*var\(--mndw-text\);/u,
+    );
+    expect(css).toContain('background: var(--mndw-control-hover)');
+    expect(css).toContain('.header:has(.trigger:hover) .chevron');
+    expect(css).toContain('var(--_mndw-accordion-title-font, var(--mndw-type-heading-2))');
     expect(css).toContain('rotate(180deg)');
     expect(css).toMatch(/@media\s*\(prefers-reduced-motion:\s*reduce\)/u);
     expect(css).toContain('transition: none');

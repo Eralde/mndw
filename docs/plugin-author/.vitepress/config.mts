@@ -147,6 +147,7 @@ export default defineConfig({
           text: 'Upgrading',
           collapsed: true,
           items: [
+            {text: 'Upgrading 0.6 → 0.7', link: '/guides/upgrading-to-0-7'},
             {text: 'Upgrading 0.5 → 0.6', link: '/guides/upgrading-to-0-6'},
             {text: 'Upgrading 0.4 → 0.5', link: '/guides/upgrading-to-0-5'},
             {text: 'Upgrading 0.3 → 0.4', link: '/guides/upgrading-to-0-4'},

@@ -248,6 +248,24 @@ describe('<mndw-input> events', () => {
     expect(element.value).toBe('ab');
   });
 
+  it('re-dispatches non-composed synthetic input events from the inner input', async () => {
+    const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
+    const seen: string[] = [];
+
+    element.addEventListener('input', (event) => {
+      seen.push((event.target as MndwInput).value);
+    });
+
+    const control = inner(element);
+
+    control.value = 'autofilled';
+    control.dispatchEvent(new Event('input', {bubbles: true}));
+    await element.updateComplete;
+
+    expect(seen).toEqual(['autofilled']);
+    expect(element.value).toBe('autofilled');
+  });
+
   it('commits on blur only when the value changed since focus', async () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const changes = vi.fn();
@@ -468,6 +486,7 @@ describe('<mndw-input> against ElementInternals', () => {
 
     expect(latestInternals?.values).toEqual(['']);
     expect(inner(element).hasAttribute('name')).toBe(false);
+    expect(inner(element).id).toBe('input');
 
     element.value = 'router';
     await element.updateComplete;

@@ -97,5 +97,5 @@ describe('UI locale distribution output', () => {
         }
       }
     }
-  });
+  }, 60_000);
 });

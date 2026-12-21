@@ -90,7 +90,7 @@
 .update-mark {
   flex: 0 0 auto;
   color: var(--mndw-warning);
-  font-weight: 700;
+  font-weight: var(--mndw-weight-semibold);
 }
 
 mndw-table.compact {

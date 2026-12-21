@@ -24,7 +24,7 @@ describe('tileStatus', () => {
   it('reports the confirmed result and scheduled next run', () => {
     expect(tileStatus(statusOf('status-ok'), null)).toEqual({
       kind: 'ready',
-      last: {kind: 'ok', at: '2026-12-13T03:30:14Z'},
+      last: {kind: 'ok', at: '2026-12-13T03:30:14Z', tone: 'success'},
       next: '2026-12-14T03:30:00Z',
       zone: {known: false, name: 'UTC'},
     });
@@ -34,6 +34,7 @@ describe('tileStatus', () => {
     expect(tileStatus(statusOf('status-failed'), null)?.last).toEqual({
       kind: 'failed',
       at: '2026-12-13T03:30:14Z',
+      tone: 'error',
     });
   });
 
@@ -43,7 +44,11 @@ describe('tileStatus', () => {
       body.last.unconfirmed = true;
     });
 
-    expect(tileStatus(status, null)?.last).toEqual({kind: 'unconfirmed', at: '2026-12-13T03:30:14Z'});
+    expect(tileStatus(status, null)?.last).toEqual({
+      kind: 'unconfirmed',
+      at: '2026-12-13T03:30:14Z',
+      tone: 'warning',
+    });
   });
 
   it('reports a missed slot newer than the last backup', () => {

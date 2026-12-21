@@ -1,7 +1,11 @@
 # `<mndw-accordion>`
 
 A container for collapsible blocks. Each `<mndw-accordion-item>` is a real button plus a panel, so the container only
-owns the group rules: one open item or several, the chevron side, the size, and the focus keys.
+owns the group rules: one open item or several, the chevron side, the size, the outer border, and the focus keys.
+
+By default the accordion reads as a section list: no outer box, a divider between items, a heading-sized title, and a
+chevron in its own chip. This keeps it apart from a text field, which is also a box with text in it. Add `bordered` when
+the group should sit in a box of its own.
 
 ## Examples
 
@@ -26,6 +30,24 @@ owns the group rules: one open item or several, the chevron side, the size, and 
 
 Opening an item closes the one that was open. The item that just opened wins. Only that item reports
 `mndwaccordiontoggle`; the siblings that close under it fire nothing of their own.
+
+### With an outer border
+
+`bordered` draws a 1px border with rounded corners around all items and pads the header text off the border. The rows,
+title, and chevron stay the same. A nested accordion follows its own `bordered`, not the parent's.
+
+```html demo
+<mndw-accordion bordered>
+  <mndw-accordion-item>
+    <span slot="title">Firewall</span>
+    Rules and zones.
+  </mndw-accordion-item>
+  <mndw-accordion-item>
+    <span slot="title">Routing</span>
+    Static routes and policies.
+  </mndw-accordion-item>
+</mndw-accordion>
+```
 
 ### Several open at once
 
@@ -108,15 +130,25 @@ function reveal(): void {
 
 ## Reference
 
-`<mndw-accordion>` carries `multiple`, `chevron`, and `size`.
+`<mndw-accordion>` carries `multiple`, `chevron`, `size`, and `bordered`.
+
+| Attribute | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `multiple` | boolean | off | Several items may be open at once. |
+| `chevron` | `start` \| `end` | `start` | Which side of the title the chevron sits on. |
+| `size` | `sm` \| `md` | `md` | Row height and title size of every item. |
+| `bordered` | boolean | off | Draws a border with rounded corners around all items. |
 
 - `multiple` is a boolean and is off by default: opening an item closes the others. In multiple mode every item keeps
   its own state.
 - `chevron` is `start` (default) or `end`; an unknown value is drawn as `start`. The chevron follows the title when it
   is at the end. The `actions` slot is always after the title, which puts it before the chevron at the end.
-- `size` is `sm` or `md` (default) and applies to every item in the container. It uses the kit's control heights and
-  horizontal paddings, so an accordion header lines up with a button of the same size. A `size` on a single
-  `<mndw-accordion-item>` is not supported.
+- `size` is `sm` or `md` (default) and applies to every item in the container. `md` rows are 40 px high with a 16 px
+  semibold title; `sm` rows are 32 px high with a 14 px semibold title. Both are one step taller than a button of the
+  same size, so a header never reads as a field. A `size` on a single `<mndw-accordion-item>` is not supported.
+- `bordered` is a boolean and is off by default. It adds the outer border, the corner radius, a surface background, and
+  the inline padding of the header, status, and panel. Without it these have no inline padding, so the title lines up
+  with the content around the accordion.
 
 `<mndw-accordion-item>` carries `open`, `disabled`, and `heading-level`. `open` starts `false` and may be written from
 outside to reveal the item. `disabled` leaves the item visible, closes its trigger to pointer and keyboard input, and
@@ -145,7 +177,8 @@ closed but is hidden, so it is not focusable. Measure it after the item opens.
 
 Parts: `header`, `heading` (only with `heading-level`), `trigger`, `title`, `actions`, `chevron`, `status`, and
 `panel`. `<mndw-accordion>` exposes the host only. Colors, borders, and radii come from the inherited palette tokens,
-so both themes work without extra rules.
+so both themes work without extra rules. The title font comes from the accordion's `size`; slotted content that sets its
+own font keeps it.
 
 Two `open` writes in the same tick (`a.open = true; b.open = true;`) keep the first item, because both land before
 either update reports; in single mode write one per tick when the order matters.
@@ -165,7 +198,7 @@ an item. Repeats from a held Enter or Space are consumed, so a held key toggles 
 
 The chevron rotates while the item is open. With `prefers-reduced-motion: reduce` it changes without animation.
 On coarse pointers, the chevron receives an invisible 44 px tap area. Its layout width and the header gap stay
-unchanged, so it does not move the title or actions.
+unchanged, so it does not move the title or actions. Hovering the title or the chevron tints the chevron chip.
 
 ## ARIA
 

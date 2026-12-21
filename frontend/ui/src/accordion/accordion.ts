@@ -1,5 +1,5 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} from 'lit';
-import {type MndwControlSize, controlSize, hostTypography} from '../styles/base.js';
+import {type MndwControlSize, hostTypography} from '../styles/base.js';
 import {
   ACCORDION_ITEM_STATE_EVENT,
   MNDW_ACCORDION_ITEM_TAG,
@@ -14,7 +14,10 @@ export type MndwAccordionChevron = 'start' | 'end';
 /**
  * Container for collapsible blocks. It carries no role of its own; each `<mndw-accordion-item>` is a
  * region with its own button, so the container only owns the group rules: one open item or several,
- * which side the chevron sits on, the control size, and the focus keys between enabled triggers.
+ * which side the chevron sits on, the control size, the outer border, and the focus keys between enabled triggers.
+ *
+ * By default the group reads as a section list: no outer box, dividers between items, taller rows and a
+ * heading-sized title, so it does not look like a text field. `bordered` draws a box around all items.
  *
  * Opening an item closes the others unless `multiple` is set, and the item that just opened wins. That
  * also holds when code reveals an item by writing `open`, because the items report every transition
@@ -28,6 +31,7 @@ export class MndwAccordion extends LitElement {
     multiple: {type: Boolean, reflect: true},
     chevron: {type: String, reflect: true},
     size: {type: String, reflect: true},
+    bordered: {type: Boolean, reflect: true},
   };
 
   public static override readonly styles = css`
@@ -35,18 +39,36 @@ export class MndwAccordion extends LitElement {
       ${hostTypography}
 
       display: block;
-      overflow: hidden;
-      border: var(--mndw-border-w) solid var(--mndw-border);
-      border-radius: var(--mndw-radius-md);
-      background: var(--mndw-surface);
       color: var(--mndw-text);
+
+      /* Read by the items. Rows are one step taller than a button so a header never reads as a text field; the
+         inline padding is only for the bordered box, where the text must stay off the border. */
+      --_mndw-control-h: var(--mndw-control-h-lg);
+      --_mndw-control-padding: 0;
+      --_mndw-accordion-title-font: var(--mndw-type-heading-2);
 
       /* Read by the items: actions and chevron swap places without a second render pass. */
       --_mndw-accordion-actions-order: 2;
       --_mndw-accordion-chevron-order: 0;
     }
 
-    ${controlSize}
+    :host([size='sm']) {
+      --_mndw-control-h: var(--mndw-control-h);
+      --_mndw-accordion-title-font: var(--mndw-type-heading-3);
+    }
+
+    :host([bordered]) {
+      --_mndw-control-padding: var(--mndw-space-3);
+
+      overflow: hidden;
+      border: var(--mndw-border-w) solid var(--mndw-border);
+      border-radius: var(--mndw-radius-md);
+      background: var(--mndw-surface);
+    }
+
+    :host([bordered][size='sm']) {
+      --_mndw-control-padding: var(--mndw-space-2);
+    }
 
     :host([hidden]) {
       display: none;
@@ -61,6 +83,7 @@ export class MndwAccordion extends LitElement {
   declare public multiple: boolean;
   declare public chevron: MndwAccordionChevron;
   declare public size: MndwControlSize;
+  declare public bordered: boolean;
 
   private lastOpened: MndwAccordionItem | null = null;
 
@@ -69,6 +92,7 @@ export class MndwAccordion extends LitElement {
     this.multiple = false;
     this.chevron = 'start';
     this.size = 'md';
+    this.bordered = false;
     this.addEventListener(ACCORDION_ITEM_STATE_EVENT, this.onItemState);
     this.addEventListener('keydown', this.onKeyDown);
   }

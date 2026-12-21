@@ -417,7 +417,7 @@ describe('SettingsPage', () => {
     const control = target.querySelector<HTMLElement & {checked: boolean}>('#mndw-persistent-rci-enabled');
 
     expect(control?.checked).toBe(true);
-    expect(target.querySelector('mndw-input[type="password"]')).toBeNull();
+    expect(target.querySelector('#mndw-controller-token')).toBeNull();
     expect(target.textContent).toContain('Controller and extender access');
 
     void unmount(component);
@@ -556,7 +556,7 @@ describe('SettingsPage', () => {
     await vi.waitFor(() =>
       expect(target.textContent).toContain('Firmware now requires a controller token for background router access.')
     );
-    expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull();
+    expect(target.querySelector('#mndw-controller-token')).not.toBeNull();
 
     void unmount(component);
   });
@@ -634,9 +634,9 @@ describe('SettingsPage', () => {
 
     tokenless.checked = true;
     tokenless.dispatchEvent(new Event('change', {bubbles: true}));
-    await vi.waitFor(() => expect(target.querySelector('mndw-input[type="password"]')).not.toBeNull());
+    await vi.waitFor(() => expect(target.querySelector('#mndw-controller-token')).not.toBeNull());
 
-    const tokenInput = target.querySelector<HTMLElement & {value: string}>('mndw-input[type="password"]');
+    const tokenInput = target.querySelector<HTMLElement & {value: string}>('#mndw-controller-token');
 
     if (tokenInput === null) {
       throw new Error('controller token input not rendered');
@@ -655,7 +655,7 @@ describe('SettingsPage', () => {
 
     await vi.waitFor(() => expect(saveController).toHaveBeenCalled());
     await vi.waitFor(() =>
-      expect(target.querySelector('mndw-input[type="password"]')?.getAttribute('placeholder')).toBe('Token is set')
+      expect(target.querySelector('#mndw-controller-token')?.getAttribute('placeholder')).toBe('Token is set')
     );
 
     void unmount(component);

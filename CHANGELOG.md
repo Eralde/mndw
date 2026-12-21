@@ -14,7 +14,16 @@ A part with nothing in it is left out.
 
 ### For users
 
+- Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
+  no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
+  fields.
+
 ### For plugin authors
+
+- `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
+  semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all
+  items, as before. Rows are taller and header text has no inline padding unless `bordered` is set, so check pages that
+  relied on the old box. Input, textarea and select are unchanged.
 
 ## 0.7.0 — 2026-12-20
 

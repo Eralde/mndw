@@ -601,7 +601,10 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
             </p>
           {/if}
           {#if stopDetails.stderr !== undefined}
-            <mndw-accordion class="mndw-installed__stderr">
+            <mndw-accordion
+              class="mndw-installed__stderr"
+              size="sm"
+            >
               <mndw-accordion-item heading-level={5}>
                 <span slot="title">{hostT('settings.plugin-manager.backend-recent-stderr')}</span>
                 <pre>{stopDetails.stderr.join('\n')}</pre>
@@ -869,10 +872,11 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font: var(--mndw-type-body);
 }
 
-/* With the chevron at the start (phones) the name moves right by the chevron icon and the header gap; the status moves
-   with it, so it still starts under the name. */
+/* With the chevron at the start (phones) the name moves right by the chevron chip and the header gap; the status moves
+   with it, so it still starts under the name. The chip is the 1.125rem icon plus the space-1 padding on both sides
+   (accordion-item.ts), 1.625rem in all. */
 :global(mndw-accordion[chevron='start']) .mndw-installed__status {
-  padding-inline-start: calc(1rem + var(--mndw-space-2) + var(--_dot-size) + var(--_dot-gap));
+  padding-inline-start: calc(1.625rem + var(--mndw-space-2) + var(--_dot-size) + var(--_dot-gap));
 }
 
 .mndw-installed__status--warning {

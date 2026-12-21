@@ -112,6 +112,13 @@
   max-width: 24rem;
 }
 
+/* A flex item shrinks to its content, which would cut an accordion's dividers and border to the width of its titles. */
+.ui-demo__preview > mndw-accordion {
+  box-sizing: border-box;
+  flex: 1 1 100%;
+  width: 100%;
+}
+
 .mermaid-diagram {
   margin: 1.5rem 0 2rem;
 }

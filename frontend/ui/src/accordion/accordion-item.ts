@@ -83,9 +83,10 @@ export class MndwAccordionItem extends LitElement {
       padding-inline: var(--_mndw-control-padding, var(--mndw-space-3));
     }
 
-    :host(:not([disabled])) .trigger:hover,
+    /* The row has no box to tint, so the hover shows on the chevron chip, from the title or from the chip itself. */
+    :host(:not([disabled])) .header:has(.trigger:hover) .chevron,
     :host(:not([disabled])) .chevron:hover {
-      background: var(--mndw-surface-hover);
+      background: var(--mndw-control-hover);
     }
 
     .trigger {
@@ -101,8 +102,7 @@ export class MndwAccordionItem extends LitElement {
       border-radius: var(--mndw-radius-sm);
       background: transparent;
       color: var(--mndw-text);
-      font: inherit;
-      font-weight: var(--mndw-weight-semibold);
+      font: var(--_mndw-accordion-title-font, var(--mndw-type-heading-2));
       text-align: start;
       cursor: pointer;
     }
@@ -137,8 +137,12 @@ export class MndwAccordionItem extends LitElement {
       flex: none;
       align-items: center;
       order: var(--_mndw-accordion-chevron-order, 0);
-      border-radius: var(--mndw-radius-sm);
-      color: var(--mndw-text-muted);
+      justify-content: center;
+      padding: var(--mndw-space-1);
+      border-radius: var(--mndw-radius-lg);
+      background: var(--mndw-surface-hover);
+      color: var(--mndw-text);
+      font-size: 1.125rem;
       cursor: pointer;
       transition: transform var(--mndw-duration-fast) var(--mndw-easing);
     }

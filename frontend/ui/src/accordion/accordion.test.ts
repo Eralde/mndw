@@ -91,7 +91,9 @@ describe('<mndw-accordion> configuration', () => {
     expect(element.multiple).toBe(false);
     expect(element.chevron).toBe('start');
     expect(element.size).toBe('md');
+    expect(element.bordered).toBe(false);
     expect(element.getAttribute('multiple')).toBeNull();
+    expect(element.getAttribute('bordered')).toBeNull();
     expect(element.getAttribute('chevron')).toBe('start');
     expect(element.getAttribute('size')).toBe('md');
   });
@@ -110,9 +112,9 @@ describe('<mndw-accordion> configuration', () => {
 
     const groupCss = MndwAccordion.styles.cssText;
 
+    expect(groupCss).toContain('--_mndw-control-h: var(--mndw-control-h-lg)');
     expect(groupCss).toContain(':host([size=\'sm\'])');
-    expect(groupCss).toContain('--_mndw-control-h: var(--mndw-control-h-sm)');
-    expect(groupCss).toContain('--_mndw-control-padding: var(--mndw-space-2)');
+    expect(groupCss).toContain('--_mndw-control-h: var(--mndw-control-h);');
 
     const itemCss = MndwAccordionItem.styles.cssText;
 
@@ -134,6 +136,51 @@ describe('<mndw-accordion> configuration', () => {
     expect(css).toContain(':host([chevron=\'end\'])');
     expect(css).toContain('--_mndw-accordion-actions-order: 1');
     expect(css).toContain('--_mndw-accordion-chevron-order: 2');
+  });
+});
+
+describe('<mndw-accordion> bordered', () => {
+  it('draws the outer box only with bordered, and reflects the flag', async () => {
+    const element = await mount(THREE_ITEMS.replace('<mndw-accordion>', '<mndw-accordion bordered>'));
+
+    expect(element.bordered).toBe(true);
+
+    element.bordered = false;
+    await settle(element, 2);
+
+    expect(element.hasAttribute('bordered')).toBe(false);
+
+    element.bordered = true;
+    await settle(element, 2);
+
+    expect(element.getAttribute('bordered')).toBe('');
+
+    const css = MndwAccordion.styles.cssText;
+    const plain = css.slice(css.indexOf(':host {'), css.indexOf(':host([size=\'sm\'])'));
+    const bordered = css.slice(css.indexOf(':host([bordered]) {'));
+
+    expect(plain).not.toMatch(/border\s*:/u);
+    expect(bordered).toContain('border: var(--mndw-border-w) solid var(--mndw-border);');
+    expect(bordered).toContain('border-radius: var(--mndw-radius-md);');
+    expect(bordered).toContain('--_mndw-control-padding: var(--mndw-space-3);');
+  });
+
+  it('lets a nested accordion follow its own bordered flag', async () => {
+    const element = await mount(`
+      <mndw-accordion bordered>
+        <mndw-accordion-item open>
+          <span slot="title">Outer</span>
+          <mndw-accordion id="inner">
+            <mndw-accordion-item><span slot="title">Inner</span></mndw-accordion-item>
+          </mndw-accordion>
+        </mndw-accordion-item>
+      </mndw-accordion>
+    `);
+    const inner = need(element.querySelector<MndwAccordion>('#inner'), 'inner accordion');
+
+    expect(element.bordered).toBe(true);
+    expect(inner.bordered).toBe(false);
+    expect(inner.hasAttribute('bordered')).toBe(false);
   });
 });
 

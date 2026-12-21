@@ -86,7 +86,7 @@ export class MndwAccordionItem extends LitElement {
     /* The row has no box to tint, so the hover shows on the chevron chip, from the title or from the chip itself. */
     :host(:not([disabled])) .header:has(.trigger:hover) .chevron,
     :host(:not([disabled])) .chevron:hover {
-      background: var(--mndw-control-hover);
+      background: var(--_mndw-accordion-chip-hover, var(--mndw-control-hover));
     }
 
     .trigger {
@@ -145,7 +145,7 @@ export class MndwAccordionItem extends LitElement {
       justify-content: center;
       padding: var(--mndw-space-1);
       border-radius: var(--mndw-radius-lg);
-      background: var(--mndw-surface-hover);
+      background: var(--_mndw-accordion-chip, var(--mndw-surface-hover));
       color: var(--mndw-text);
       font-size: 1.125rem;
       cursor: pointer;

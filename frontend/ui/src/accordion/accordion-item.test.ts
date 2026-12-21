@@ -404,9 +404,9 @@ describe('<mndw-accordion-item> styling', () => {
     const css = MndwAccordionItem.styles.cssText;
 
     expect(css).toMatch(
-      /\.chevron\s*\{[^}]*background:\s*var\(--mndw-surface-hover\);[^}]*color:\s*var\(--mndw-text\);/u,
+      /\.chevron\s*\{[^}]*background:\s*var\(--_mndw-accordion-chip, var\(--mndw-surface-hover\)\);[^}]*color:\s*var\(--mndw-text\);/u,
     );
-    expect(css).toContain('background: var(--mndw-control-hover)');
+    expect(css).toContain('background: var(--_mndw-accordion-chip-hover, var(--mndw-control-hover))');
     expect(css).toContain('.header:has(.trigger:hover) .chevron');
     expect(css).toContain('var(--_mndw-accordion-title-font, var(--mndw-type-heading-2))');
     expect(css).toContain('rotate(180deg)');

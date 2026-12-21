@@ -199,7 +199,8 @@ the focus ring is drawn around the chevron chip, because the title has no box of
 
 The chevron rotates while the item is open. With `prefers-reduced-motion: reduce` it changes without animation.
 On coarse pointers, the chevron receives an invisible 44 px tap area. Its layout width and the header gap stay
-unchanged, so it does not move the title or actions. Hovering the title or the chevron tints the chevron chip.
+unchanged, so it does not move the title or actions. Hovering the title or the chevron darkens the chevron chip. In a
+`bordered` accordion the chip rests on a darker fill than in the plain one, so it stays visible on the filled box.
 
 ## ARIA
 

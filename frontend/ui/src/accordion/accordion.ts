@@ -47,6 +47,11 @@ export class MndwAccordion extends LitElement {
       --_mndw-control-padding: 0;
       --_mndw-accordion-title-font: var(--mndw-type-heading-2);
 
+      /* Read by the items: the chevron chip at rest and under the pointer. Declared here so a plain accordion
+         nested in a bordered one does not inherit the bordered values. */
+      --_mndw-accordion-chip: var(--mndw-surface-hover);
+      --_mndw-accordion-chip-hover: var(--mndw-control-hover);
+
       /* Read by the items: actions and chevron swap places without a second render pass. */
       --_mndw-accordion-actions-order: 2;
       --_mndw-accordion-chevron-order: 0;
@@ -59,6 +64,11 @@ export class MndwAccordion extends LitElement {
 
     :host([bordered]) {
       --_mndw-control-padding: var(--mndw-space-3);
+
+      /* The box is filled with the surface color, which the stock chip is barely darker than in the light theme.
+         The hover step mixes toward the text color: no palette token sits beyond the control hover. */
+      --_mndw-accordion-chip: var(--mndw-control-hover);
+      --_mndw-accordion-chip-hover: color-mix(in srgb, var(--mndw-control-hover) 80%, var(--mndw-text));
 
       overflow: hidden;
       border: var(--mndw-border-w) solid var(--mndw-border);

@@ -163,6 +163,12 @@ describe('<mndw-accordion> bordered', () => {
     expect(bordered).toContain('border: var(--mndw-border-w) solid var(--mndw-border);');
     expect(bordered).toContain('border-radius: var(--mndw-radius-md);');
     expect(bordered).toContain('--_mndw-control-padding: var(--mndw-space-3);');
+    expect(bordered).toContain('--_mndw-accordion-chip: var(--mndw-control-hover);');
+    expect(bordered).toContain(
+      '--_mndw-accordion-chip-hover: color-mix(in srgb, var(--mndw-control-hover) 80%, var(--mndw-text));',
+    );
+    expect(plain).toContain('--_mndw-accordion-chip: var(--mndw-surface-hover);');
+    expect(plain).toContain('--_mndw-accordion-chip-hover: var(--mndw-control-hover);');
   });
 
   it('lets a nested accordion follow its own bordered flag', async () => {

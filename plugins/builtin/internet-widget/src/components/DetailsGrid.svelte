@@ -1,23 +1,21 @@
 <script lang="ts">
 import type {Translator} from '@mndw/sdk/svelte';
 import type {DetailValue} from '../details/types.js';
-import type {DetailsColumns} from '../model/settings.js';
 
 interface Props {
   name: string;
   translator: Translator;
   rows: readonly DetailValue[];
-  columns?: DetailsColumns;
 }
 
-let {name, translator, rows, columns = 'one'}: Props = $props();
+let {name, translator, rows}: Props = $props();
 </script>
 
 {#if rows.length === 0}
   <p class="details-grid__empty mndw-type-caption">{translator.t('details.empty')}</p>
 {:else}
   <dl
-    class="details-grid {columns === 'two' ? 'details-grid--two-columns' : ''}"
+    class="details-grid"
     aria-label={translator.t('details.label', {name})}
   >
     {#each rows as row (row.id)}
@@ -25,7 +23,7 @@ let {name, translator, rows, columns = 'one'}: Props = $props();
         class="details-grid__item"
         data-detail-id={row.id}
       >
-        <dt class="details-grid__label mndw-type-caption">{translator.t(`detail.${row.id}`)}</dt>
+        <dt class="details-grid__label mndw-type-body">{translator.t(`detail.${row.id}`)}</dt>
         <dd class="details-grid__value mndw-type-body">{row.value}</dd>
       </div>
     {/each}
@@ -35,34 +33,28 @@ let {name, translator, rows, columns = 'one'}: Props = $props();
 <style>
 :global(.internet-widget) .details-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--mndw-space-2);
+  grid-template-columns: minmax(min-content, max-content) minmax(0, 1fr);
+  row-gap: var(--mndw-space-1);
+  column-gap: var(--mndw-space-2);
   margin: 0;
 }
 
-:global(.internet-widget) .details-grid--two-columns {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 :global(.internet-widget) .details-grid__item {
-  min-width: 0;
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: var(--mndw-space-2);
+  display: contents;
 }
 
 :global(.internet-widget) .details-grid__label {
   min-width: 0;
-  color: var(--mndw-text-muted);
+  max-width: 50%;
+  font-weight: var(--mndw-weight-semibold);
+  overflow-wrap: anywhere;
 }
 
 :global(.internet-widget) .details-grid__value {
-  flex: 0 1 auto;
   min-width: 0;
   margin: 0;
   overflow-wrap: anywhere;
-  text-align: end;
+  text-align: left;
 }
 
 :global(.internet-widget) .details-grid__empty {
@@ -72,8 +64,7 @@ let {name, translator, rows, columns = 'one'}: Props = $props();
 
 @container (max-width: 22.5rem) {
   :global(.internet-widget) .details-grid {
-    grid-template-columns: minmax(0, 1fr);
-    gap: var(--mndw-space-1);
+    column-gap: var(--mndw-space-1);
   }
 }
 </style>

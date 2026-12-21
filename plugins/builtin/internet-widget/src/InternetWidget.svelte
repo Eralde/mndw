@@ -5,16 +5,11 @@ import {createInterfaces} from '@mndw/sdk/interfaces';
 import {createTranslator} from '@mndw/sdk/svelte';
 import type {InterfaceStat} from '@rci-tools/interfaces';
 import ConnectionCard from './components/ConnectionCard.svelte';
-import {openSettingsDialog} from './open-settings-dialog.js';
 import {type WanConnection, buildConnections} from './model/connections.js';
 import {
   CONNECTIONS_KEY,
   type ConnectionViews,
-  DEFAULT_SETTINGS,
   NO_VIEWS,
-  SETTINGS_KEY,
-  type WidgetSettings,
-  parseStoredSettings,
   parseStoredViews,
   viewOf,
   withChart,
@@ -62,7 +57,6 @@ let notices = $state<Readonly<Record<string, ToggleNotice>>>({});
 let now = $state(Date.now());
 let snapshotReadAt = $state(0);
 let views = $state<ConnectionViews>(NO_VIEWS);
-let settings = $state<WidgetSettings>(DEFAULT_SETTINGS);
 let viewsLoaded = $state(false);
 let trafficByName = $state<Readonly<Record<string, InterfaceTraffic>>>({});
 let problemsByName = $state<Readonly<Record<string, TrafficProblem>>>({});
@@ -72,7 +66,6 @@ let nameServers = $state<readonly NameServer[] | null>(null);
 let clock = $state<ClockSample | null>(null);
 let disposed = false;
 let viewsTouched = false;
-let settingsTouched = false;
 let clockReadAt = 0;
 // What the last started read asked for (`chart:<id>`, `details:<id>`): a block shown for another connection starts a
 // read at once.
@@ -209,17 +202,6 @@ function saveViews(next: ConnectionViews): void {
   void context.storage.instance.set(CONNECTIONS_KEY, JSON.stringify(views)).catch(() => undefined);
 }
 
-function updateSettings(next: WidgetSettings): void {
-  settingsTouched = true;
-  settings = next;
-
-  void context.storage.instance.set(SETTINGS_KEY, JSON.stringify(next)).catch(() => undefined);
-}
-
-function openSettings(): void {
-  openSettingsDialog(context, settings, $translator, updateSettings);
-}
-
 function showChart(connection: WanConnection, next: boolean): void {
   saveViews(withChart(views, connection.id, next));
 
@@ -267,16 +249,6 @@ function loadViews(): Promise<void> {
     .then(() => {
       viewsLoaded = true;
     });
-}
-
-function loadSettings(): Promise<void> {
-  return context.storage.instance.get(SETTINGS_KEY)
-    .then((text) => {
-      if (!settingsTouched) {
-        settings = parseStoredSettings(text);
-      }
-    })
-    .catch(() => undefined);
 }
 
 // A read on request (the retry button): it does not wait for the next tick.
@@ -372,8 +344,6 @@ function retryRead(): void {
 }
 
 onMount(() => {
-  void loadSettings();
-
   const collections = interfaces.collection$.subscribe(applyCollection);
   const ticker = context.timers.createTicker();
   const ticks = ticker.tick$.subscribe(() => {
@@ -421,19 +391,6 @@ onMount(() => {
 >
   <mndw-scroll-area class="internet-widget__scroll">
     <div class="internet-widget__content">
-      {#if connectionList !== null && connectionList.length > 0}
-        <div class="internet-widget__toolbar">
-          <button
-            type="button"
-            class="internet-widget__settings-button"
-            aria-label={$translator.t('settings.open')}
-            title={$translator.t('settings.open')}
-            onclick={openSettings}
-          >
-            <mndw-icon name="settings"></mndw-icon>
-          </button>
-        </div>
-      {/if}
       {#if stale}
         <mndw-status-notice
           class="internet-widget__stale"
@@ -502,7 +459,6 @@ onMount(() => {
               {clock}
               onToggleChart={showChart}
               detailsShown={detailsShown(connection.id)}
-              detailsColumns={settings.detailsColumns}
               stat={statsByName[connection.id] ?? null}
               {routes}
               {nameServers}
@@ -543,34 +499,6 @@ onMount(() => {
 .internet-widget .internet-widget__connections {
   display: flex;
   flex-direction: column;
-}
-
-.internet-widget .internet-widget__toolbar {
-  display: flex;
-  justify-content: flex-end;
-}
-
-.internet-widget .internet-widget__settings-button {
-  display: inline-flex;
-  width: 1.75rem;
-  height: 1.75rem;
-  align-items: center;
-  justify-content: center;
-  color: var(--mndw-text-muted);
-  background: none;
-  border: 0;
-  border-radius: var(--mndw-radius-sm);
-  cursor: pointer;
-}
-
-.internet-widget .internet-widget__settings-button:hover {
-  color: var(--mndw-text);
-  background: var(--mndw-surface-hover);
-}
-
-.internet-widget .internet-widget__settings-button:focus-visible {
-  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
-  outline-offset: 1px;
 }
 
 .internet-widget .internet-widget__divider {

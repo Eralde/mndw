@@ -84,38 +84,6 @@ afterEach(() => {
 });
 
 describe('InternetWidget details block', () => {
-  it('changes and saves the column setting in the open dialog without reloading existing details', async () => {
-    const harness = await mountAt({stored: {[WIFI]: NO_CHART}});
-    const grid = card(harness, WIFI).querySelector('.details-grid');
-
-    expect(grid?.classList.contains('details-grid--two-columns')).toBe(false);
-
-    harness.target.querySelector<HTMLElement>('.internet-widget__settings-button')?.click();
-
-    const layer = harness.fixture.overlay.layers[0];
-
-    if (layer === undefined) {
-      throw new Error('settings dialog not rendered');
-    }
-
-    expect(layer.options.title).toBe('Settings');
-
-    const group = layer.contentElement.querySelector<HTMLElement & {value: string}>('mndw-radio-group');
-
-    if (group === null) {
-      throw new Error('details column radio group not rendered');
-    }
-
-    expect(group.value).toBe('one');
-    group.value = 'two';
-    group.dispatchEvent(new Event('change', {bubbles: true}));
-    await flush();
-
-    expect(group.value).toBe('two');
-    expect(grid?.classList.contains('details-grid--two-columns')).toBe(true);
-    await expect(harness.context.storage.instance.get('settings')).resolves.toBe('{"detailsColumns":"two"}');
-  });
-
   it('shows the rows of each connection from the fixtures once its details are shown', async () => {
     const harness = await mountAt({stored: {[WIFI]: NO_CHART, [GIGABIT]: NO_CHART, [MOBILE]: NO_CHART}});
 

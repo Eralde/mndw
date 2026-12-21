@@ -209,6 +209,10 @@ describe('InternetWidget', () => {
   it('uses an inline-size container query for narrow tiles', () => {
     expect(internetWidgetSource).toMatch(/container-type:\s*inline-size/u);
     expect(connectionCardSource).toMatch(/@container\s*\(max-width:\s*22\.5rem\)/u);
+    expect(connectionCardSource).toMatch(
+      /grid-template-rows:\s*var\(--mndw-type-heading-3-line-height\)\s+auto;/u,
+    );
+    expect(connectionCardSource).toMatch(/\.connection-card__identity\s*\{[^}]*grid-row:\s*1\s*\/\s*span 2;/su);
     expect(connectionCardSource.slice(connectionCardSource.indexOf('@container'))).toMatch(
       /grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)\s+auto;/u,
     );

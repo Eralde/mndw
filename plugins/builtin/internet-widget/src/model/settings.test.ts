@@ -1,13 +1,9 @@
 import {describe, expect, it} from 'vitest';
 import {
   CONNECTIONS_KEY,
-  DEFAULT_SETTINGS,
   DEFAULT_VIEW,
   MAX_CONNECTION_ENTRIES,
   NO_VIEWS,
-  SETTINGS_KEY,
-  parseSettings,
-  parseStoredSettings,
   parseStoredViews,
   parseViews,
   viewOf,
@@ -90,27 +86,5 @@ describe('connection views', () => {
     expect(withChart(full, 'i0', false).i0).toEqual({chart: false, details: false});
     expect(parseViews(withChart(full, 'i0', false))).not.toEqual({});
     expect(withDetails(full, 'new', true)).toBe(full);
-  });
-});
-
-describe('widget settings', () => {
-  it('stores settings under the instance settings key', () => {
-    expect(SETTINGS_KEY).toBe('settings');
-  });
-
-  it.each<[string, unknown, {detailsColumns: 'one' | 'two'}]>([
-    ['a missing setting', {}, DEFAULT_SETTINGS],
-    ['an unknown value', {detailsColumns: 'three'}, DEFAULT_SETTINGS],
-    ['a non-object value', null, DEFAULT_SETTINGS],
-    ['one column', {detailsColumns: 'one'}, {detailsColumns: 'one'}],
-    ['two columns', {detailsColumns: 'two'}, {detailsColumns: 'two'}],
-  ])('decodes %s safely', (_label, value, expected) => {
-    expect(parseSettings(value)).toEqual(expected);
-  });
-
-  it('uses one column when stored settings are missing or invalid JSON', () => {
-    expect(parseStoredSettings(null)).toBe(DEFAULT_SETTINGS);
-    expect(parseStoredSettings('{')).toBe(DEFAULT_SETTINGS);
-    expect(parseStoredSettings('{"detailsColumns":"two"}')).toEqual({detailsColumns: 'two'});
   });
 });

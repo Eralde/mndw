@@ -1,54 +1,33 @@
 import {mount, unmount} from 'svelte';
-import {afterEach, describe, expect, it} from 'vitest';
+import {describe, expect, it} from 'vitest';
 import {createTestI18n} from '@mndw/sdk/testing';
 import messages from '../../i18n/en.json';
 import DetailsGrid from './DetailsGrid.svelte';
 
-const apps: Array<ReturnType<typeof mount>> = [];
-const targets: HTMLElement[] = [];
+describe('DetailsGrid label typography', () => {
+  it('uses the body type token and label class', async () => {
+    const target = document.createElement('div');
 
-function render(columns?: 'one' | 'two'): HTMLElement {
-  const target = document.createElement('div');
-  const translator = createTestI18n(messages);
+    document.body.append(target);
 
-  document.body.append(target);
+    const app = mount(DetailsGrid, {
+      target,
+      props: {
+        name: 'dev',
+        translator: createTestI18n(messages),
+        rows: [{id: 'network', value: 'dev'}],
+      },
+    });
 
-  const app = mount(DetailsGrid, {
-    target,
-    props: {
-      name: 'dev',
-      translator,
-      rows: [{id: 'network', value: 'dev'}],
-      ...(columns === undefined ? {} : {columns}),
-    },
-  });
+    try {
+      const label = target.querySelector('dt');
 
-  apps.push(app);
-  targets.push(target);
-
-  return target;
-}
-
-afterEach(() => {
-  while (apps.length > 0) {
-    const app = apps.pop();
-
-    if (app !== undefined) {
-      void unmount(app);
+      expect(label?.classList.contains('details-grid__label')).toBe(true);
+      expect(label?.classList.contains('mndw-type-body')).toBe(true);
+      expect(label?.classList.contains('mndw-type-caption')).toBe(false);
+    } finally {
+      await unmount(app);
+      target.remove();
     }
-  }
-
-  while (targets.length > 0) {
-    targets.pop()?.remove();
-  }
-});
-
-describe('DetailsGrid columns', () => {
-  it('renders one column by default', () => {
-    expect(render().querySelector('.details-grid')?.classList.contains('details-grid--two-columns')).toBe(false);
-  });
-
-  it('renders two columns when selected', () => {
-    expect(render('two').querySelector('.details-grid')?.classList.contains('details-grid--two-columns')).toBe(true);
   });
 });

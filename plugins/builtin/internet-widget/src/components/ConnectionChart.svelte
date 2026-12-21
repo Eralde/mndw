@@ -46,6 +46,7 @@ const valueDomain = $derived.by(() => {
 {:else}
   <mndw-line-chart
     class="connection-chart"
+    value-ticks="3"
     series={chartData.series}
     domain={chartData.domain}
     {valueFormatter}

@@ -9,7 +9,6 @@ import type {ToggleNotice} from '../model/toggle.js';
 import type {NameServer} from '../rci/name-servers.js';
 import type {Route} from '../rci/routes.js';
 import type {ClockSample, InterfaceTraffic, TrafficProblem} from '../rci/traffic.js';
-import type {DetailsColumns} from '../model/settings.js';
 import ConnectionChart from './ConnectionChart.svelte';
 import DetailsGrid from './DetailsGrid.svelte';
 
@@ -30,7 +29,6 @@ interface Props {
   clock: ClockSample | null;
   onToggleChart: (connection: WanConnection, next: boolean) => void;
   detailsShown: boolean;
-  detailsColumns: DetailsColumns;
   stat: InterfaceStat | null;
   routes: readonly Route[] | null;
   nameServers: readonly NameServer[] | null;
@@ -52,7 +50,6 @@ let {
   clock,
   onToggleChart,
   detailsShown,
-  detailsColumns,
   stat,
   routes,
   nameServers,
@@ -198,7 +195,6 @@ function toggleDetails(): void {
         {name}
         {translator}
         rows={detailRows}
-        columns={detailsColumns}
       />
     </div>
   {/if}
@@ -213,8 +209,11 @@ function toggleDetails(): void {
 :global(.internet-widget) .connection-card__heading {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto auto;
+  /* The first track matches the name line; controls stay there as the identity grows into a second track. */
+  grid-template-rows: var(--mndw-type-heading-3-line-height) auto;
   align-items: center;
-  gap: var(--mndw-space-2);
+  column-gap: var(--mndw-space-2);
+  row-gap: 0;
 }
 
 :global(.internet-widget) .connection-card__switch {
@@ -230,6 +229,8 @@ function toggleDetails(): void {
 
 :global(.internet-widget) .connection-card__identity {
   min-width: 0;
+  grid-column: 2;
+  grid-row: 1 / span 2;
 }
 
 :global(.internet-widget) .connection-card__name {
@@ -269,13 +270,18 @@ function toggleDetails(): void {
 @container (max-width: 22.5rem) {
   :global(.internet-widget) .connection-card__heading {
     grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: start;
+    grid-template-rows: var(--mndw-type-heading-3-line-height) auto auto;
+  }
+
+  :global(.internet-widget) .connection-card__identity {
+    grid-row: 1 / span 2;
   }
 
   :global(.internet-widget) .connection-card__status {
     grid-column: 2 / -1;
-    grid-row: 2;
+    grid-row: 3;
     justify-self: start;
+    margin-block-start: var(--mndw-space-2);
   }
 }
 </style>

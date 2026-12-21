@@ -25,6 +25,8 @@ A part with nothing in it is left out.
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all
   items, as before. Rows are taller and header text has no inline padding unless `bordered` is set, so check pages that
   relied on the old box. Input, textarea and select are unchanged.
+- The device backup example moved to [mndw-examples](https://github.com/Eralde/mndw-examples) as `device-backup`; it
+  is built and released there with the other examples.
 
 ## 0.7.0 — 2026-12-20
 

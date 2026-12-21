@@ -2,7 +2,7 @@
 
 Uploadable examples still maintained in this repository, in reading order
 from simplest to most involved. The `ping-widget`, `device-traffic-widget`,
-`iperf-widget`, and `smart-page` examples live in
+`iperf-widget`, `smart-page`, and `device-backup` examples live in
 [mndw-examples](https://github.com/Eralde/mndw-examples); their archives are
 on its [release page](https://github.com/Eralde/mndw-examples/releases).
 
@@ -14,6 +14,9 @@ on its [release page](https://github.com/Eralde/mndw-examples/releases).
   a Go service wrapping `iperf3`, responsive layouts, and history.
 - [smart-page](https://github.com/Eralde/mndw-examples/tree/master/plugins/smart-page): S.M.A.R.T. disk discovery;
   it needs Entware `smartmontools` on the router.
+- [device-backup](https://github.com/Eralde/mndw-examples/tree/master/plugins/device-backup): a page with a dashboard
+  tile and a Go service backend; it saves the device's full backup to a disk on a schedule and can send copies to
+  WebDAV or S3.
 
 1. [hello-widget](./hello-widget/README.md): the smallest widget. Svelte, a
    shell `exec` backend, typed `ctx.backend.call`, and `BackendError` states.
@@ -31,9 +34,6 @@ on its [release page](https://github.com/Eralde/mndw-examples/releases).
     with a Lua backend that needs no build step.
 8. [traceroute-widget-nim](./traceroute-widget-nim/): the same traceroute tile
     with a Nim backend built with Zig.
-9. [device-backup-page](./device-backup-page/README.md): a page that saves the
-    router's full backup to a disk on a schedule or on demand, keeps the newest
-    copies, and lets you download them. It has a Go service backend.
 
 ## Vue and Angular
 

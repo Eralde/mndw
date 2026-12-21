@@ -128,8 +128,8 @@ Examples still maintained in this repository are packaged separately with
 `pnpm build-example-plugins`: one archive for every direct example directory
 with a manifest. Backend examples produce one target-labelled archive per
 target; no-backend examples produce one archive. The `ping-widget`,
-`device-traffic-widget`, `iperf-widget`, and `smart-page` examples live in the
-[mndw-examples repository](https://github.com/Eralde/mndw-examples); their
+`device-traffic-widget`, `iperf-widget`, `smart-page`, and `device-backup`
+examples live in the [mndw-examples repository](https://github.com/Eralde/mndw-examples); their
 archives are on its [release page](https://github.com/Eralde/mndw-examples/releases). The UI can
 reject an archive whose filename ends in a target suffix when
 `show.version.arch` identifies a different target; other filenames retain

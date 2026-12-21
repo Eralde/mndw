@@ -122,7 +122,7 @@ the real network device for RCI/auth calls.
 Uploadable examples still maintained in this repository live under
 `plugins/examples`. Build their archives with `pnpm build-example-plugins`;
 this produces one archive for every direct example directory with a manifest.
-The `ping-widget`, `device-traffic-widget`, `iperf-widget`, and `smart-page`
+The `ping-widget`, `device-traffic-widget`, `iperf-widget`, `smart-page`, and `device-backup`
 examples live in the [mndw-examples repository](https://github.com/Eralde/mndw-examples); their archives are on its
 [release page](https://github.com/Eralde/mndw-examples/releases). Examples with
 `mndw.backendBuildScript` and `mndw.backend` produce one target-labelled archive for each of

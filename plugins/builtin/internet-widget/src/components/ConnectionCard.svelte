@@ -1,4 +1,5 @@
 <script lang="ts">
+import {untrack} from 'svelte';
 import {ENTITY_STATUS, type InterfaceStat} from '@rci-tools/interfaces';
 import type {Translator} from '@mndw/sdk/svelte';
 import type {MndwBeforeChangeEvent} from '@mndw/ui';
@@ -15,8 +16,8 @@ import DetailsGrid from './DetailsGrid.svelte';
 interface Props {
   connection: WanConnection;
   translator: Translator;
-  now: number;
-  readAt: number;
+  monotonicNow: number;
+  sampledAt: number;
   /** Every switch of the widget is disabled while one write runs. */
   switchesDisabled: boolean;
   /** This card's write is the one running. */
@@ -38,8 +39,8 @@ interface Props {
 let {
   connection,
   translator,
-  now,
-  readAt,
+  monotonicNow,
+  sampledAt,
   switchesDisabled,
   switching,
   notice,
@@ -57,6 +58,9 @@ let {
 }: Props = $props();
 
 const status = $derived(connection.root.getStatus(true));
+const connected = $derived(
+  status.status === ENTITY_STATUS.CONNECTED || status.status === ENTITY_STATUS.CONNECTED_TO_IPV6,
+);
 const tone = $derived(statusTone(status.type));
 const badgeClass = $derived(
   tone === 'success' ? 'mndw-badge--success' : tone === 'danger' ? 'mndw-badge--danger' : '',
@@ -86,15 +90,51 @@ const detailRows = $derived.by(() => {
   return buildDetails({conn: connection, stat, routes, nameServers, format: translator});
 });
 const statusText = $derived(translator.t(statusKey(status.status)));
+interface UptimeAnchor {
+  deviceSeconds: number;
+  monotonicAt: number;
+}
+
+let uptimeAnchor = $state<UptimeAnchor | null>(null);
+let wasConnected = false;
+
+$effect(() => {
+  const isConnected = connected;
+  const deviceSeconds = connection.root.getUptime();
+  const sampleTime = sampledAt;
+
+  if (!isConnected || !Number.isFinite(deviceSeconds) || !Number.isFinite(sampleTime)) {
+    wasConnected = false;
+    uptimeAnchor = null;
+
+    return;
+  }
+
+  const anchor = untrack(() => uptimeAnchor);
+
+  if (!wasConnected || anchor === null) {
+    uptimeAnchor = {deviceSeconds, monotonicAt: sampleTime};
+    wasConnected = true;
+
+    return;
+  }
+
+  const predicted = anchor.deviceSeconds + Math.max(0, Math.floor((sampleTime - anchor.monotonicAt) / 1000));
+
+  if (Math.abs(deviceSeconds - predicted) > 1) {
+    uptimeAnchor = {deviceSeconds, monotonicAt: sampleTime};
+  }
+
+  wasConnected = true;
+});
+
 const uptimeSeconds = $derived.by(() => {
-  if (
-    status.status !== ENTITY_STATUS.CONNECTED
-    && status.status !== ENTITY_STATUS.CONNECTED_TO_IPV6
-  ) {
+  if (!connected || uptimeAnchor === null) {
     return null;
   }
 
-  const seconds = connection.root.getUptime() + Math.max(0, Math.floor((now - readAt) / 1000));
+  const seconds = uptimeAnchor.deviceSeconds
+    + Math.max(0, Math.floor((monotonicNow - uptimeAnchor.monotonicAt) / 1000));
 
   return seconds > 0 ? seconds : null;
 });
@@ -266,6 +306,10 @@ function toggleDetails(): void {
 :global(.internet-widget) .connection-card__uptime::before {
   content: '·';
   padding-inline: var(--mndw-space-1);
+}
+
+:global(.internet-widget) .connection-card__uptime {
+  font-variant-numeric: tabular-nums;
 }
 
 @container (max-width: 22.5rem) {

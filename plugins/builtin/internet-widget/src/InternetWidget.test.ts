@@ -64,46 +64,92 @@ describe('InternetWidget', () => {
     expect(cards.map(badgeTone)).toEqual(['success', 'danger', 'danger']);
   });
 
-  it('uses wall time for uptime and polls the shared snapshot every three seconds', async () => {
+  it('keeps uptime on a monotonic worker clock across matching three-second replies', async () => {
     vi.useFakeTimers();
 
-    const readAt = new Date('2026-12-20T12:00:00Z').getTime();
+    const wallTime = new Date('2026-12-20T12:00:00Z').getTime();
 
-    vi.setSystemTime(readAt);
+    vi.setSystemTime(wallTime);
 
-    const harness = createHarness(fixtureReplies(readAt, {
-      GigabitEthernet1: 500,
-      MwsMobile10: 600,
-    }));
+    let deviceUptime = 1712;
+    const harness = createHarness(fixtureReplies(wallTime, {'WifiMaster0/WifiStation0': deviceUptime}));
+
+    harness.setRefreshHandler(() => {
+      const replies = fixtureReplies(Date.now(), {'WifiMaster0/WifiStation0': deviceUptime});
+
+      harness.fixture.interfaces.setReplies(replies);
+
+      return Promise.resolve(replies);
+    });
 
     harness.mount();
     await flush();
 
-    const cards = [...harness.target.querySelectorAll<HTMLElement>('.connection-card')];
+    const uptime = (): string | undefined =>
+      harness.target.querySelector('.connection-card .connection-card__uptime')?.textContent?.trim();
 
-    expect(cards[0]?.querySelector('.connection-card__uptime')?.textContent?.trim())
+    expect(uptime())
       .toBe(harness.fixture.context.i18n.formatDuration(1712, {style: 'short'}));
-    expect(cards[1]?.querySelector('.connection-card__uptime')).toBeNull();
-    expect(cards[2]?.querySelector('.connection-card__uptime')).toBeNull();
 
-    vi.setSystemTime(readAt + 1000);
+    vi.setSystemTime(wallTime + 60 * 60 * 1000);
+
+    for (const second of [1, 2, 3, 4, 5, 6]) {
+      if (second % 3 === 0) {
+        deviceUptime = 1712 + second;
+      }
+
+      vi.advanceTimersByTime(1000);
+      harness.fixture.tick(second * 1000);
+      await flush();
+
+      expect(uptime()).toBe(harness.fixture.context.i18n.formatDuration(1712 + second, {style: 'short'}));
+    }
+
+    expect(harness.refresh).toHaveBeenCalledTimes(3);
+
+    for (const call of harness.refresh.mock.calls) {
+      expect(call[0]).toEqual({maxAgeMs: 2500, signal: expect.any(AbortSignal)});
+    }
+  });
+
+  it('re-anchors uptime when a fresh reply resets the device counter', async () => {
+    vi.useFakeTimers();
+
+    let deviceUptime = 1712;
+    const harness = createHarness(fixtureReplies(0, {'WifiMaster0/WifiStation0': deviceUptime}));
+
+    harness.setRefreshHandler(() => {
+      const replies = fixtureReplies(Date.now(), {'WifiMaster0/WifiStation0': deviceUptime});
+
+      harness.fixture.interfaces.setReplies(replies);
+
+      return Promise.resolve(replies);
+    });
+
+    harness.mount();
+    await flush();
+
+    vi.advanceTimersByTime(1000);
     harness.fixture.tick(1000);
     await flush();
 
-    expect(cards[0]?.querySelector('.connection-card__uptime')?.textContent?.trim())
+    expect(harness.target.querySelector('.connection-card__uptime')?.textContent?.trim())
       .toBe(harness.fixture.context.i18n.formatDuration(1713, {style: 'short'}));
 
-    expect(harness.refresh).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(2999);
-    expect(harness.refresh).toHaveBeenCalledTimes(1);
-
-    vi.advanceTimersByTime(1);
+    deviceUptime = 4;
+    vi.advanceTimersByTime(2000);
+    harness.fixture.tick(3000);
     await flush();
 
-    expect(harness.refresh).toHaveBeenCalledTimes(2);
-    expect(harness.refresh.mock.calls[0]?.[0]).toEqual({maxAgeMs: 2500, signal: expect.any(AbortSignal)});
-    expect(harness.refresh.mock.calls[1]?.[0]).toEqual({maxAgeMs: 2500, signal: expect.any(AbortSignal)});
+    expect(harness.target.querySelector('.connection-card__uptime')?.textContent?.trim())
+      .toBe(harness.fixture.context.i18n.formatDuration(4, {style: 'short'}));
+
+    vi.advanceTimersByTime(1000);
+    harness.fixture.tick(4000);
+    await flush();
+
+    expect(harness.target.querySelector('.connection-card__uptime')?.textContent?.trim())
+      .toBe(harness.fixture.context.i18n.formatDuration(5, {style: 'short'}));
   });
 
   it('shows loading while first refresh is pending', async () => {
@@ -223,6 +269,12 @@ describe('InternetWidget', () => {
     );
     expect(connectionCardSource).toMatch(
       /\.connection-card__details\s*\{[^}]*margin-block-start:\s*var\(--mndw-space-3\);/su,
+    );
+    expect(connectionCardSource).toMatch(
+      /\.connection-card__uptime\s*\{[^}]*font-variant-numeric:\s*tabular-nums;/su,
+    );
+    expect(connectionCardSource.slice(connectionCardSource.indexOf('@container'))).not.toMatch(
+      /connection-card__uptime\s*\{/u,
     );
     expect(connectionChartSource).toMatch(/\.connection-chart\s*\{[^}]*height:\s*10rem;/su);
     expect(connectionChartSource.slice(connectionChartSource.indexOf('@container'))).toMatch(/height:\s*7\.5rem;/u);

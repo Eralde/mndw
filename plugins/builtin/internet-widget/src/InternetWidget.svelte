@@ -54,8 +54,8 @@ let stale = $state(false);
 let refreshing = $state(false);
 let pendingId = $state<string | null>(null);
 let notices = $state<Readonly<Record<string, ToggleNotice>>>({});
-let now = $state(Date.now());
-let snapshotReadAt = $state(0);
+let monotonicNow = $state(performance.now());
+let snapshotSampledAt = $state(0);
 let views = $state<ConnectionViews>(NO_VIEWS);
 let viewsLoaded = $state(false);
 let trafficByName = $state<Readonly<Record<string, InterfaceTraffic>>>({});
@@ -74,7 +74,7 @@ let loop: RefreshLoop | null = null;
 
 function applyCollection(collection: Parameters<typeof buildConnections>[0]): void {
   connectionList = buildConnections(collection);
-  snapshotReadAt = interfaces.source.replies?.readAt ?? now;
+  snapshotSampledAt = performance.now();
   firstReadFailed = false;
   stale = false;
   // Not from inside the read that delivers the collection: the host is still answering it.
@@ -346,8 +346,8 @@ function retryRead(): void {
 onMount(() => {
   const collections = interfaces.collection$.subscribe(applyCollection);
   const ticker = context.timers.createTicker();
-  const ticks = ticker.tick$.subscribe(() => {
-    now = Date.now();
+  const ticks = ticker.tick$.subscribe(({timestamp}) => {
+    monotonicNow = timestamp;
   });
   const refreshLoop = context.timers.createRefreshLoop<void>({
     intervalMs: POLL_INTERVAL_MS,
@@ -447,8 +447,8 @@ onMount(() => {
             <ConnectionCard
               {connection}
               translator={$translator}
-              now={now}
-              readAt={snapshotReadAt}
+              monotonicNow={monotonicNow}
+              sampledAt={snapshotSampledAt}
               switchesDisabled={pendingId !== null}
               switching={pendingId === connection.id}
               notice={notices[connection.id] ?? null}

@@ -1,6 +1,6 @@
 # `<mndw-button>`
 
-Buttons support four visual variants and native button types.
+Buttons support five visual variants and native button types.
 
 ## Examples
 
@@ -11,6 +11,7 @@ Buttons support four visual variants and native button types.
 <mndw-button variant="secondary">Secondary</mndw-button>
 <mndw-button variant="ghost">Ghost</mndw-button>
 <mndw-button variant="danger">Danger</mndw-button>
+<mndw-button variant="raised">Raised</mndw-button>
 ```
 
 ### Disabled
@@ -37,7 +38,8 @@ Set `aria-pressed="true"` on a button to show that a view is on, and `"false"` t
 changes the look; `"false"`, `"mixed"` and no attribute look like a plain button.
 
 The button does not keep this state: your page owns it and sets the attribute again on every click. In the demo, the
-first button starts on and the second starts off; click them to flip.
+ghost pair is on the left and the `raised` pair on the right; in each pair the first button starts on and the second
+starts off. Click them to flip.
 
 <script setup lang="ts">
 import {mount} from '../.vitepress/theme/ui-demos/button.js';
@@ -47,8 +49,10 @@ import {mount} from '../.vitepress/theme/ui-demos/button.js';
 
 <<< ../.vitepress/theme/ui-demos/button.ts
 
-Use it for a view that switches on and off in a tile toolbar. For a setting that has a label and sits in a form, use a
-switch or a checkbox instead.
+Use `raised` for on/off toggles that must read as pressed: unpressed it stands up from the surface with a border and a
+shadow, and pressed it looks pushed in, with the icon in the accent color. Use `ghost` for quiet toolbars where a tint
+is enough. Both fit a view that switches on and off in a tile toolbar. For a setting that has a label and sits in a
+form, use a switch or a checkbox instead.
 
 ### Sizes
 
@@ -61,8 +65,9 @@ switch or a checkbox instead.
 
 ## Reference
 
-`variant` accepts `primary`, `secondary`, `ghost`, or `danger`; it defaults to `secondary`. `type` accepts `button`,
-`submit`, or `reset` and defaults to `button`. `size` accepts `sm` or `md` and defaults to `md`. `disabled` disables the control. `aria-pressed="true"` draws the pressed look in every variant. The inner native button exposes
+`variant` accepts `primary`, `secondary`, `ghost`, `danger`, or `raised`; it defaults to `secondary`. `type` accepts
+`button`, `submit`, or `reset` and defaults to `button`. `size` accepts `sm` or `md` and defaults to `md`. `disabled`
+disables the control. `aria-pressed="true"` draws the pressed look in every variant. The inner native button exposes
 `part="button"`; `aria-label` names it when its slotted content is only an icon.
 
 On coarse pointers, the button part has a 44 px minimum width. Medium buttons follow the 44 px control height. Small

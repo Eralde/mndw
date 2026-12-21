@@ -31,6 +31,7 @@ export const TOKENS_REQUIRED = [
   '--mndw-scrollbar-track',
   '--mndw-shadow-1',
   '--mndw-shadow-2',
+  '--mndw-shadow-color',
   '--mndw-slider-thumb-size',
   '--mndw-slider-track-h',
   '--mndw-space-1',

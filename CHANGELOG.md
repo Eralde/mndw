@@ -38,6 +38,9 @@ A part with nothing in it is left out.
 - `<mndw-line-chart>` has a `frame` attribute: the chart takes the full width inside a dashed frame, without grid
   lines or a value axis; the top of the scale is written into the top border at the left, and the first and last time
   labels stay inside the frame. Without the attribute charts look as before.
+- `<mndw-button variant="raised">`: a button with a border and a shadow that looks pushed in while it is pressed
+  (`aria-pressed="true"`) or held down. Use it for on/off toggles that must read as pressed; ghost stays for quiet
+  toolbars.
 
 ## 0.7.0 — 2026-12-20
 

@@ -341,6 +341,48 @@ describe('<mndw-button> danger variant', () => {
   });
 });
 
+describe('<mndw-button> raised variant', () => {
+  it('accepts raised and reflects it the way the shipped variants do', async () => {
+    const element = await mount('<mndw-button variant="raised">Chart</mndw-button>', MNDW_BUTTON_TAG);
+    const variants: MndwButtonVariant[] = ['primary', 'secondary', 'ghost', 'danger', 'raised'];
+
+    expect(variants).toContain(element.variant);
+    expect(element.getAttribute('variant')).toBe('raised');
+
+    element.variant = 'secondary';
+    await element.updateComplete;
+
+    expect(element.getAttribute('variant')).toBe('secondary');
+  });
+
+  it('keeps the inner button native and the slotted content inside the content wrapper', async () => {
+    const element = await mount(
+      '<mndw-button variant="raised" aria-pressed="true"><mndw-icon name="activity"></mndw-icon></mndw-button>',
+      MNDW_BUTTON_TAG,
+    );
+    const inner = innerButton(element);
+    const slot = inner.querySelector('.content > slot');
+
+    expect(inner.localName).toBe('button');
+    expect(inner.getAttribute('aria-pressed')).toBe('true');
+    expect(slot).not.toBeNull();
+  });
+
+  it('shifts the content only while pushed in and gives the pressed look no outer shadow', () => {
+    const {cssText} = MndwButton.styles;
+    const pushedRule = (selector: string): string => {
+      const start = cssText.indexOf(selector);
+      const open = cssText.indexOf('{', start);
+
+      return cssText.slice(open + 1, cssText.indexOf('}', open));
+    };
+
+    expect(pushedRule('button:not(:disabled):active .content')).toContain('translateY(var(--mndw-border-w))');
+    expect(pushedRule(':host([variant=\'raised\'][aria-pressed=\'true\']) button {')).not.toMatch(/box-shadow: [^i;]/u);
+    expect(cssText).toContain(':host([variant=\'raised\'][aria-pressed=\'true\']) button:not(:disabled):hover');
+  });
+});
+
 describe('<mndw-button> toggle look', () => {
   // The :host() argument of every rule that mentions aria-pressed, outside the forced-colors block.
   const pressedHostArguments = (): string[] =>
@@ -353,7 +395,7 @@ describe('<mndw-button> toggle look', () => {
     return `<mndw-button variant="${variant}"${attribute}>Chart</mndw-button>`;
   };
 
-  it.each(['primary', 'secondary', 'ghost', 'danger'] as const)(
+  it.each(['primary', 'secondary', 'ghost', 'danger', 'raised'] as const)(
     'draws the pressed look for %s only while aria-pressed is "true"',
     async (variant) => {
       const argument = `[variant='${variant}'][aria-pressed='true']`;

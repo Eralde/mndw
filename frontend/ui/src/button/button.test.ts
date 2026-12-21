@@ -341,6 +341,69 @@ describe('<mndw-button> danger variant', () => {
   });
 });
 
+describe('<mndw-button> toggle look', () => {
+  // The :host() argument of every rule that mentions aria-pressed, outside the forced-colors block.
+  const pressedHostArguments = (): string[] =>
+    [...MndwButton.styles.cssText.matchAll(/:host\((\[variant='[a-z]+'\]\[aria-pressed='[a-z]+'\])\)/gu)]
+      .map((match) => match[1] ?? '');
+
+  const markup = (variant: MndwButtonVariant, pressed: string | null): string => {
+    const attribute = pressed === null ? '' : ` aria-pressed="${pressed}"`;
+
+    return `<mndw-button variant="${variant}"${attribute}>Chart</mndw-button>`;
+  };
+
+  it.each(['primary', 'secondary', 'ghost', 'danger'] as const)(
+    'draws the pressed look for %s only while aria-pressed is "true"',
+    async (variant) => {
+      const argument = `[variant='${variant}'][aria-pressed='true']`;
+
+      expect(pressedHostArguments()).toContain(argument);
+
+      const matches = async (pressed: string | null): Promise<boolean> => {
+        const element = await mount(markup(variant, pressed), MNDW_BUTTON_TAG);
+
+        return element.matches(argument);
+      };
+
+      expect(await matches('true')).toBe(true);
+      expect(await matches('false')).toBe(false);
+      expect(await matches('mixed')).toBe(false);
+      expect(await matches(null)).toBe(false);
+    },
+  );
+
+  it('follows a pressed state change on the host without re-rendering the button', async () => {
+    const element = await mount(markup('ghost', 'false'), MNDW_BUTTON_TAG);
+    const inner = innerButton(element);
+    const argument = '[variant=\'ghost\'][aria-pressed=\'true\']';
+
+    expect(element.matches(argument)).toBe(false);
+
+    element.setAttribute('aria-pressed', 'true');
+    await element.updateComplete;
+
+    expect(element.matches(argument)).toBe(true);
+    expect(innerButton(element)).toBe(inner);
+    expect(inner.getAttribute('aria-pressed')).toBe('true');
+
+    element.setAttribute('aria-pressed', 'false');
+    await element.updateComplete;
+
+    expect(element.matches(argument)).toBe(false);
+    expect(inner.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps a pressed button apart from a plain hover and stays visible in forced colors', () => {
+    const {cssText} = MndwButton.styles;
+
+    expect(cssText).toContain(':host([variant=\'ghost\'][aria-pressed=\'true\']) button:not(:disabled):hover');
+    expect(cssText).toMatch(/@media \(forced-colors: active\) \{[^@]*Highlight[^@]*HighlightText/u);
+    // Without it Chromium paints a Canvas backplate behind the label, which hides HighlightText.
+    expect(cssText).toMatch(/@media \(forced-colors: active\) \{[^@]*forced-color-adjust: none/u);
+  });
+});
+
 describe('shared typography defaults', () => {
   it('lets the host line height reach the control content', () => {
     expect(controlBase.cssText).toContain('line-height: inherit');

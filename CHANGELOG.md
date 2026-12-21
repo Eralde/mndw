@@ -32,6 +32,9 @@ A part with nothing in it is left out.
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all
   items, as before. Rows are taller and header text has no inline padding unless `bordered` is set, so check pages that
   relied on the old box. Input, textarea and select are unchanged.
+- `<mndw-button>` shows a pressed state when the page sets `aria-pressed="true"`: a ghost button gets a light accent
+  tint and an accent icon, the other variants an inner ring; forced-colors mode uses the system highlight colours. The
+  button keeps no state of its own: the page flips the attribute on click (see "Toggle button" on the button page).
 
 ## 0.7.0 — 2026-12-20
 

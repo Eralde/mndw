@@ -134,6 +134,70 @@ export class MndwButton extends LitElement {
     :host([variant='danger']) button:not(:disabled):hover {
       background: color-mix(in srgb, var(--mndw-danger) 12%, var(--mndw-danger-bg));
     }
+
+    /*
+     * A toggle button: the page owns the state and sets aria-pressed on the host. Only "true" draws; "false",
+     * "mixed" and no attribute look like a plain button. Each rule names its variant so it outranks that
+     * variant's base and hover rules, and the hover rules below keep a pressed button apart from a plain hover.
+     */
+    /*
+     * An accent tint over whatever the button sits on, not the neutral hover fill: in the light theme that grey is the
+     * same as a plain hover and only the icon would tell them apart. The icon is halfway between accent and
+     * accent-hover, which stays blue in both themes (the accent alone is 2.8:1 on the tint in dark; accent-hover
+     * alone is nearly black in light) and keeps at least 3:1 on the tint over a surface in both.
+     */
+    :host([variant='ghost'][aria-pressed='true']) button {
+      background: color-mix(in srgb, var(--mndw-accent) 14%, transparent);
+      color: color-mix(in srgb, var(--mndw-accent) 50%, var(--mndw-accent-hover));
+    }
+
+    :host([variant='ghost'][aria-pressed='true']) button:not(:disabled):hover {
+      background: color-mix(in srgb, var(--mndw-accent) 22%, transparent);
+      color: color-mix(in srgb, var(--mndw-accent) 50%, var(--mndw-accent-hover));
+    }
+
+    /* Already a solid accent fill, so a fill change would hide behind the hover fill; an inner ring survives hover. */
+    :host([variant='primary'][aria-pressed='true']) button {
+      box-shadow: inset 0 0 0 var(--mndw-focus-w) var(--mndw-accent-contrast);
+    }
+
+    :host([variant='secondary'][aria-pressed='true']) button {
+      ${surfaceHover}
+      border-color: var(--mndw-accent);
+      box-shadow: inset 0 0 0 var(--mndw-border-w) var(--mndw-accent);
+    }
+
+    :host([variant='secondary'][aria-pressed='true']) button:not(:disabled):hover {
+      ${controlHover}
+      border-color: var(--mndw-accent);
+    }
+
+    :host([variant='danger'][aria-pressed='true']) button {
+      background: color-mix(in srgb, var(--mndw-danger) 12%, var(--mndw-danger-bg));
+      box-shadow: inset 0 0 0 var(--mndw-border-w) var(--mndw-danger);
+    }
+
+    :host([variant='danger'][aria-pressed='true']) button:not(:disabled):hover {
+      background: color-mix(in srgb, var(--mndw-danger) 20%, var(--mndw-danger-bg));
+    }
+
+    /*
+     * Forced colors drop fills and shadows, so a system-color fill is what keeps the state visible. Chromium also draws
+     * a Canvas backplate behind text it adjusts, which hid a HighlightText label on the Highlight fill; opting the
+     * pressed button out of the adjustment keeps the Highlight / HighlightText pair as written. The ring shadow is
+     * not a system color and would then show, so it goes. The extra [variant] gives these selectors the specificity
+     * of the pressed rules above, and this block comes last.
+     */
+    @media (forced-colors: active) {
+      :host([variant][aria-pressed='true']) button,
+      :host([variant][aria-pressed='true']) button:not(:disabled):hover {
+        border-color: Highlight;
+        background: Highlight;
+        box-shadow: none;
+        color: HighlightText;
+        forced-color-adjust: none;
+      }
+    }
   `;
 
   declare public variant: MndwButtonVariant;

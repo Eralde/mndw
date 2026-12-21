@@ -31,6 +31,25 @@ Buttons support four visual variants and native button types.
 <mndw-button variant="ghost" aria-label="Settings"><mndw-icon name="settings"></mndw-icon></mndw-button>
 ```
 
+### Toggle button
+
+Set `aria-pressed="true"` on a button to show that a view is on, and `"false"` to show that it is off. Only `"true"`
+changes the look; `"false"`, `"mixed"` and no attribute look like a plain button.
+
+The button does not keep this state: your page owns it and sets the attribute again on every click. In the demo, the
+first button starts on and the second starts off; click them to flip.
+
+<script setup lang="ts">
+import {mount} from '../.vitepress/theme/ui-demos/button.js';
+</script>
+
+<UiScriptDemo :mount="mount" />
+
+<<< ../.vitepress/theme/ui-demos/button.ts
+
+Use it for a view that switches on and off in a tile toolbar. For a setting that has a label and sits in a form, use a
+switch or a checkbox instead.
+
 ### Sizes
 
 ```html demo
@@ -43,7 +62,7 @@ Buttons support four visual variants and native button types.
 ## Reference
 
 `variant` accepts `primary`, `secondary`, `ghost`, or `danger`; it defaults to `secondary`. `type` accepts `button`,
-`submit`, or `reset` and defaults to `button`. `size` accepts `sm` or `md` and defaults to `md`. `disabled` disables the control. The inner native button exposes
+`submit`, or `reset` and defaults to `button`. `size` accepts `sm` or `md` and defaults to `md`. `disabled` disables the control. `aria-pressed="true"` draws the pressed look in every variant. The inner native button exposes
 `part="button"`; `aria-label` names it when its slotted content is only an icon.
 
 On coarse pointers, the button part has a 44 px minimum width. Medium buttons follow the 44 px control height. Small

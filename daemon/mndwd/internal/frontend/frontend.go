@@ -23,6 +23,7 @@ type Handler struct {
 	frontendDir    string
 	userPluginsDir string
 	pluginEnabled  func(string) bool
+	etags          *etagCache
 }
 
 // New validates the document root and builds a frontend handler.
@@ -40,7 +41,11 @@ func New(frontendDir, userPluginsDir string, pluginEnabled ...func(string) bool)
 		return nil, fmt.Errorf("frontend dir %q is not a directory", frontendDir)
 	}
 
-	handler := &Handler{frontendDir: frontendDir, userPluginsDir: userPluginsDir}
+	handler := &Handler{
+		frontendDir:    frontendDir,
+		userPluginsDir: userPluginsDir,
+		etags:          newETagCache(),
+	}
 
 	if len(pluginEnabled) > 0 {
 		handler.pluginEnabled = pluginEnabled[0]
@@ -123,7 +128,11 @@ func (h *Handler) serveUserPlugin(writer http.ResponseWriter, request *http.Requ
 	defer pluginRoot.Close()
 
 	writer.Header().Set("Cache-Control", "no-cache")
-	h.serveFile(writer, request, strings.Join(segments[1:], "/"), pluginRoot)
+
+	name := strings.Join(segments[1:], "/")
+	cacheKey := filepath.Join(h.userPluginsDir, segments[0], filepath.FromSlash(name))
+
+	h.serveFile(writer, request, name, pluginRoot, cacheKey)
 }
 
 func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request) {
@@ -222,7 +231,14 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 
-	h.serveAsset(writer, request, assetName, gz, assetRoot)
+	h.serveAsset(
+		writer,
+		request,
+		assetName,
+		gz,
+		assetRoot,
+		filepath.Join(h.frontendDir, filepath.FromSlash(relative)),
+	)
 }
 
 func (h *Handler) isPluginEnabled(name string) bool {
@@ -327,7 +343,7 @@ func resolvePath(full string) (string, error) {
 	}
 }
 
-func (h *Handler) serveFile(writer http.ResponseWriter, request *http.Request, name string, root *os.Root) {
+func (h *Handler) serveFile(writer http.ResponseWriter, request *http.Request, name string, root *os.Root, cacheKey string) {
 	file, err := root.Open(filepath.FromSlash(name))
 	if err != nil {
 		http.NotFound(writer, request)
@@ -344,7 +360,14 @@ func (h *Handler) serveFile(writer http.ResponseWriter, request *http.Request, n
 		return
 	}
 
-	writer.Header().Set("ETag", etagFor(info))
+	etag, err := h.etags.forFile(cacheKey, file, info, "", false)
+	if err != nil {
+		http.Error(writer, "failed to hash static asset", http.StatusInternalServerError)
+
+		return
+	}
+
+	writer.Header().Set("ETag", etag)
 	http.ServeContent(writer, request, filepath.Base(name), info.ModTime(), file)
 }
 
@@ -359,7 +382,14 @@ func (h *Handler) serveIndex(writer http.ResponseWriter, request *http.Request) 
 	defer root.Close()
 
 	writer.Header().Set("Cache-Control", "no-store")
-	h.serveAsset(writer, request, "index.html", gzipSibling(root, "index.html"), root)
+	h.serveAsset(
+		writer,
+		request,
+		"index.html",
+		gzipSibling(root, "index.html"),
+		root,
+		filepath.Join(h.frontendDir, "index.html"),
+	)
 }
 
 // gzipSibling returns the validated path of <relative>.gz when it is a regular file, or "". The build ships
@@ -378,9 +408,15 @@ func gzipSibling(root *os.Root, relative string) string {
 // serveAsset serves full, or its precompressed sibling gz when there is one. The response varies by
 // Accept-Encoding whichever representation is chosen, so caches keep the encodings apart. Each representation
 // has its own strong ETag.
-func (h *Handler) serveAsset(writer http.ResponseWriter, request *http.Request, name, gz string, root *os.Root) {
+func (h *Handler) serveAsset(
+	writer http.ResponseWriter,
+	request *http.Request,
+	name, gz string,
+	root *os.Root,
+	cacheKey string,
+) {
 	if gz == "" {
-		h.serveFile(writer, request, name, root)
+		h.serveFile(writer, request, name, root, cacheKey)
 
 		return
 	}
@@ -388,24 +424,31 @@ func (h *Handler) serveAsset(writer http.ResponseWriter, request *http.Request, 
 	writer.Header().Add("Vary", "Accept-Encoding")
 
 	if acceptsGzip(request.Header) {
-		serveGzip(writer, request, name, gz, false, root)
+		h.serveGzip(writer, request, name, gz, false, root, cacheKey+".gz")
 
 		return
 	}
 
 	if info, err := root.Stat(filepath.FromSlash(name)); err == nil && info.Mode().IsRegular() {
-		h.serveFile(writer, request, name, root)
+		h.serveFile(writer, request, name, root, cacheKey)
 
 		return
 	}
 
-	serveGzip(writer, request, name, gz, true, root)
+	h.serveGzip(writer, request, name, gz, true, root, cacheKey+".gz")
 }
 
 // serveGzip answers from the .gz file: as is with Content-Encoding for clients that accept gzip, or
 // decompressed on the fly (decode) for the rare client that does not. name is the plain path, so the
 // Content-Type follows the real extension.
-func serveGzip(writer http.ResponseWriter, request *http.Request, name, gz string, decode bool, root *os.Root) {
+func (h *Handler) serveGzip(
+	writer http.ResponseWriter,
+	request *http.Request,
+	name, gz string,
+	decode bool,
+	root *os.Root,
+	cacheKey string,
+) {
 	file, err := root.Open(filepath.FromSlash(gz))
 	if err != nil {
 		http.NotFound(writer, request)
@@ -424,6 +467,18 @@ func serveGzip(writer http.ResponseWriter, request *http.Request, name, gz strin
 
 	var content io.ReadSeeker = file
 	var out http.ResponseWriter = writer
+	suffix := "-gz"
+
+	if decode {
+		suffix = "-id"
+	}
+
+	etag, err := h.etags.forFile(cacheKey, file, info, suffix, decode)
+	if err != nil {
+		http.Error(writer, "failed to hash static asset", http.StatusInternalServerError)
+
+		return
+	}
 
 	if decode {
 		// Every range re-inflates the file from byte 0, so a request with many ranges would cost one full
@@ -441,14 +496,11 @@ func serveGzip(writer http.ResponseWriter, request *http.Request, name, gz strin
 
 			return
 		}
-
-		writer.Header().Set("ETag", etagWith(info, "-id"))
 	} else {
 		out = gzipEncodingWriter{writer}
-
-		writer.Header().Set("ETag", etagWith(info, "-gz"))
 	}
 
+	writer.Header().Set("ETag", etag)
 	http.ServeContent(out, request, filepath.Base(name), info.ModTime(), content)
 }
 
@@ -588,14 +640,6 @@ func (g *gunzipSeeker) Seek(offset int64, whence int) (int64, error) {
 	}
 
 	return target, nil
-}
-
-func etagFor(info os.FileInfo) string {
-	return etagWith(info, "")
-}
-
-func etagWith(info os.FileInfo, suffix string) string {
-	return fmt.Sprintf("\"%x-%x%s\"", info.ModTime().UnixNano(), info.Size(), suffix)
 }
 
 func isReadMethod(method string) bool {

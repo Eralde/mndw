@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func setup(t *testing.T) (*Handler, string, string) {
@@ -383,6 +384,236 @@ func TestServesETagAndConditionalGet(t *testing.T) {
 	}
 }
 
+func TestETagsHashContentAndStayStableAcrossHandlers(t *testing.T) {
+	h, fdir, udir := setup(t)
+	assetDir := filepath.Join(fdir, "assets")
+
+	if err := os.MkdirAll(assetDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	stamp := time.Unix(1_700_000_000, 0)
+
+	for name, content := range map[string]string{"first.bin": "alpha", "second.bin": "bravo"} {
+		fullPath := filepath.Join(assetDir, name)
+
+		if err := os.WriteFile(fullPath, []byte(content), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.Chtimes(fullPath, stamp, stamp); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	firstETag := serve(h, http.MethodGet, "/assets/first.bin").Header().Get("ETag")
+	secondETag := serve(h, http.MethodGet, "/assets/second.bin").Header().Get("ETag")
+
+	if firstETag == "" || secondETag == "" || firstETag == secondETag {
+		t.Fatalf("same-size, same-mtime files with different content need different ETags: first %q second %q", firstETag, secondETag)
+	}
+
+	firstHandlerETag := serve(h, http.MethodGet, "/plugins/demo/app.js").Header().Get("ETag")
+	restarted, err := New(fdir, udir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	restartedETag := serve(restarted, http.MethodGet, "/plugins/demo/app.js").Header().Get("ETag")
+
+	if firstHandlerETag == "" || firstHandlerETag != restartedETag {
+		t.Fatalf("same content changed ETag across handlers: first %q restarted %q", firstHandlerETag, restartedETag)
+	}
+}
+
+func TestIfNoneMatchReturnsCurrentContentAfterSameSizeReplacement(t *testing.T) {
+	h, fdir, _ := setup(t)
+	assetPath := filepath.Join(fdir, "plugins", "demo", "app.js")
+	first := serve(h, http.MethodGet, "/plugins/demo/app.js")
+	oldETag := first.Header().Get("ETag")
+	oldInfo, err := os.Stat(assetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	replacementPath := filepath.Join(filepath.Dir(assetPath), "app.js.next")
+
+	if err = os.WriteFile(replacementPath, []byte("console.log(2)"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Chtimes(replacementPath, oldInfo.ModTime(), oldInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Rename(replacementPath, assetPath); err != nil {
+		t.Fatal(err)
+	}
+
+	replacement := serveWith(h, http.MethodGet, "/plugins/demo/app.js", map[string]string{"If-None-Match": oldETag})
+
+	if replacement.Code != http.StatusOK || replacement.Body.String() != "console.log(2)" {
+		t.Fatalf("old If-None-Match after replacement got %d %q, want current content", replacement.Code, replacement.Body.String())
+	}
+
+	newETag := replacement.Header().Get("ETag")
+
+	if oldETag == "" || newETag == "" || oldETag == newETag {
+		t.Fatalf("same-size replacement kept ETag: old %q new %q", oldETag, newETag)
+	}
+
+	current := serveWith(h, http.MethodGet, "/plugins/demo/app.js", map[string]string{"If-None-Match": newETag})
+
+	if current.Code != http.StatusNotModified {
+		t.Fatalf("current If-None-Match got %d, want 304", current.Code)
+	}
+
+	gzipAssetPath := filepath.Join(fdir, "assets", "bundle.js.gz")
+	replacementBody := strings.Replace(precompressedBody, "42", "43", 1)
+	oldCompressed := gzipBytes(t, precompressedBody, gzip.NoCompression)
+	newCompressed := gzipBytes(t, replacementBody, gzip.NoCompression)
+
+	if len(oldCompressed) != len(newCompressed) {
+		t.Fatalf("same-size gzip fixture has lengths %d and %d", len(oldCompressed), len(newCompressed))
+	}
+
+	if err = os.MkdirAll(filepath.Dir(gzipAssetPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.WriteFile(gzipAssetPath, oldCompressed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	gzipInfo, err := os.Stat(gzipAssetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldGzipETag := serveWith(h, http.MethodGet, "/assets/bundle.js", map[string]string{"Accept-Encoding": "gzip"}).Header().Get("ETag")
+	oldIdentityETag := serve(h, http.MethodGet, "/assets/bundle.js").Header().Get("ETag")
+
+	replacementGzipPath := filepath.Join(fdir, "assets", "bundle.js.next.gz")
+
+	if err = os.WriteFile(replacementGzipPath, newCompressed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Chtimes(replacementGzipPath, gzipInfo.ModTime(), gzipInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Rename(replacementGzipPath, gzipAssetPath); err != nil {
+		t.Fatal(err)
+	}
+
+	gzipReplacement := serveWith(h, http.MethodGet, "/assets/bundle.js", map[string]string{
+		"Accept-Encoding": "gzip",
+		"If-None-Match":   oldGzipETag,
+	})
+
+	if gzipReplacement.Code != http.StatusOK || gunzipBody(t, gzipReplacement.Body.Bytes()) != replacementBody {
+		t.Fatalf("old gzip If-None-Match after replacement got %d, want current gzip content", gzipReplacement.Code)
+	}
+
+	if newGzipETag := gzipReplacement.Header().Get("ETag"); newGzipETag == "" || newGzipETag == oldGzipETag {
+		t.Fatalf("same-size gzip replacement kept ETag: old %q new %q", oldGzipETag, newGzipETag)
+	}
+
+	identityReplacement := serveWith(h, http.MethodGet, "/assets/bundle.js", map[string]string{"If-None-Match": oldIdentityETag})
+
+	if identityReplacement.Code != http.StatusOK || identityReplacement.Body.String() != replacementBody {
+		t.Fatalf("old identity If-None-Match after gzip replacement got %d %q", identityReplacement.Code, identityReplacement.Body.String())
+	}
+
+	if newIdentityETag := identityReplacement.Header().Get("ETag"); newIdentityETag == "" || newIdentityETag == oldIdentityETag {
+		t.Fatalf("same-size gzip replacement kept identity ETag: old %q new %q", oldIdentityETag, newIdentityETag)
+	}
+}
+
+func TestETagCacheInvalidatesInPlaceWriteWithRestoredTimestamp(t *testing.T) {
+	h, fdir, _ := setup(t)
+	assetPath := filepath.Join(fdir, "plugins", "demo", "app.js")
+	first := serve(h, http.MethodGet, "/plugins/demo/app.js")
+	oldETag := first.Header().Get("ETag")
+	oldInfo, err := os.Stat(assetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, ok := fileIdentityOf(oldInfo); !ok {
+		t.Skip("filesystem does not expose ctime identity")
+	}
+
+	oldIdentity, _ := fileIdentityOf(oldInfo)
+	deadline := time.NewTimer(time.Second)
+
+	defer deadline.Stop()
+
+	poll := time.NewTicker(time.Millisecond)
+
+	defer poll.Stop()
+
+	for {
+		bumpTime := oldInfo.ModTime().Add(time.Second)
+
+		if err = os.Chtimes(assetPath, bumpTime, bumpTime); err != nil {
+			t.Fatal(err)
+		}
+
+		if err = os.Chtimes(assetPath, oldInfo.ModTime(), oldInfo.ModTime()); err != nil {
+			t.Fatal(err)
+		}
+
+		bumpedInfo, statErr := os.Stat(assetPath)
+
+		if statErr != nil {
+			t.Fatal(statErr)
+		}
+
+		bumpedIdentity, _ := fileIdentityOf(bumpedInfo)
+
+		if bumpedIdentity != oldIdentity {
+			break
+		}
+
+		select {
+		case <-deadline.C:
+			t.Fatal("filesystem did not advance ctime before deadline")
+		case <-poll.C:
+		}
+	}
+
+	if err = os.WriteFile(assetPath, []byte("console.log(2)"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	if err = os.Chtimes(assetPath, oldInfo.ModTime(), oldInfo.ModTime()); err != nil {
+		t.Fatal(err)
+	}
+
+	newInfo, err := os.Stat(assetPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	newIdentity, _ := fileIdentityOf(newInfo)
+
+	if oldIdentity == newIdentity {
+		t.Fatal("in-place write did not update ctime identity")
+	}
+
+	replacement := serveWith(h, http.MethodGet, "/plugins/demo/app.js", map[string]string{"If-None-Match": oldETag})
+
+	if replacement.Code != http.StatusOK || replacement.Body.String() != "console.log(2)" {
+		t.Fatalf("old If-None-Match after in-place write got %d %q, want current content", replacement.Code, replacement.Body.String())
+	}
+
+	if newETag := replacement.Header().Get("ETag"); newETag == "" || newETag == oldETag {
+		t.Fatalf("in-place write kept ETag: old %q new %q", oldETag, newETag)
+	}
+}
+
 func TestUserPluginResponsesAreNoCache(t *testing.T) {
 	h, _, _ := setup(t)
 	first := serve(h, http.MethodGet, "/user-plugins/myplugin/u.js")
@@ -537,24 +768,34 @@ const precompressedBody = "export const answer = 42; // precompressed asset body
 func writeGzipOnly(t *testing.T, root, rel, body string) []byte {
 	t.Helper()
 
-	var buf bytes.Buffer
-	zw := gzip.NewWriter(&buf)
-
-	if _, err := zw.Write([]byte(body)); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := zw.Close(); err != nil {
-		t.Fatal(err)
-	}
-
+	compressed := gzipBytes(t, body, gzip.DefaultCompression)
 	full := filepath.Join(root, filepath.FromSlash(rel)+".gz")
 
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := os.WriteFile(full, buf.Bytes(), 0o644); err != nil {
+	if err := os.WriteFile(full, compressed, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	return compressed
+}
+
+func gzipBytes(t *testing.T, body string, level int) []byte {
+	t.Helper()
+
+	var buf bytes.Buffer
+	zw, err := gzip.NewWriterLevel(&buf, level)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := zw.Write([]byte(body)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := zw.Close(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -677,6 +918,10 @@ func TestPrecompressedETagsPerEncoding(t *testing.T) {
 
 	if gzipETag == "" || identityETag == "" || gzipETag == identityETag {
 		t.Fatalf("ETags must exist and differ per encoding: gzip %q identity %q", gzipETag, identityETag)
+	}
+
+	if !strings.HasSuffix(gzipETag, "-gz\"") || !strings.HasSuffix(identityETag, "-id\"") {
+		t.Fatalf("encoding suffixes were lost: gzip %q identity %q", gzipETag, identityETag)
 	}
 
 	cases := []struct {

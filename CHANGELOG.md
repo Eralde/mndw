@@ -26,6 +26,11 @@ A part with nothing in it is left out.
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.
 
+#### Fixed
+
+- After an upgrade the browser could keep old dashboard and plugin files (a card kept its old look until
+  a hard reload). mndwd now tags each file by its content, so a changed file is always downloaded again.
+
 ### For plugin authors
 
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized

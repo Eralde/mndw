@@ -1,5 +1,6 @@
 import {contrastRatio} from './contrast.js';
-import {PALETTE_CONTRAST_PAIRS, type ThemeName, type TokenName} from './metadata.js';
+import {type BaseTokenName, PALETTE_CONTRAST_PAIRS, type ThemeName} from './metadata.js';
+import {raisedButtonContrastChecks} from './raised-button.js';
 import {nudgeHexForContrast, oklchOf, oklchToHex, rampBetween, shiftLightness, withAlpha} from './ramp.js';
 
 export interface Seed {
@@ -69,8 +70,8 @@ function statusDefault(name: keyof typeof STATUS_DEFAULTS, theme: ThemeName): st
   return oklchToHex(l[theme], c, h);
 }
 
-function enforceContrast(palette: Record<TokenName, string>): void {
-  const nudge = (token: TokenName, against: TokenName, min: number): void => {
+function enforceContrast(palette: Record<BaseTokenName, string>): void {
+  const nudge = (token: BaseTokenName, against: BaseTokenName, min: number): void => {
     if (contrastRatio(palette[token], palette[against]) < min) {
       palette[token] = nudgeHexForContrast(palette[token], palette[against], min);
     }
@@ -80,7 +81,7 @@ function enforceContrast(palette: Record<TokenName, string>): void {
   nudge('surfaceHover', 'text', 4.5);
   nudge('controlHover', 'text', 4.5);
 
-  const worseSurface = (token: TokenName): TokenName =>
+  const worseSurface = (token: BaseTokenName): BaseTokenName =>
     contrastRatio(palette[token], palette.surface) <= contrastRatio(palette[token], palette.surfaceRaised)
       ? 'surface'
       : 'surfaceRaised';
@@ -95,7 +96,7 @@ function enforceContrast(palette: Record<TokenName, string>): void {
   nudge('info', 'infoBg', 4.5);
 }
 
-export function buildPalette(theme: ThemeName, seed: Seed = SEED): Record<TokenName, string> {
+export function buildPalette(theme: ThemeName, seed: Seed = SEED): Record<BaseTokenName, string> {
   const neutral = rampBetween(seed.bg[theme], seed.text[theme], seed.steps);
   const bg = neutral[0];
   const surface = shiftLightness(bg, SURFACE_SHIFT[theme].surface);
@@ -127,7 +128,7 @@ export function buildPalette(theme: ThemeName, seed: Seed = SEED): Record<TokenN
   const controlHover = deriveControlHover(surface, text, theme);
   const shadowColor = withAlpha(shiftLightness(bg, SHADOW.shift[theme]), SHADOW.alpha[theme]);
 
-  const palette: Record<TokenName, string> = {
+  const palette: Record<BaseTokenName, string> = {
     bg,
     surface,
     surfaceRaised,
@@ -158,9 +159,10 @@ export function buildPalette(theme: ThemeName, seed: Seed = SEED): Record<TokenN
 }
 
 export function validatePalette(
-  palette: Record<TokenName, string>,
+  palette: Record<BaseTokenName, string>,
+  theme?: ThemeName,
 ): {pair: string; ratio: number; min: number; pass: boolean}[] {
-  return PAIRS.map((pair) => {
+  const baseChecks = PAIRS.map((pair) => {
     const ratio = contrastRatio(palette[pair.fg], palette[pair.bg]);
 
     return {
@@ -170,4 +172,16 @@ export function validatePalette(
       pass: ratio >= pair.min,
     };
   });
+
+  if (theme === undefined) {
+    return baseChecks;
+  }
+
+  const raisedButtonChecks = raisedButtonContrastChecks(palette, theme).map((check) => ({
+    ...check,
+    ratio: Math.round(check.ratio * 100) / 100,
+    pass: check.ratio >= check.min,
+  }));
+
+  return [...baseChecks, ...raisedButtonChecks];
 }

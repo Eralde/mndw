@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {contrastRatio} from './contrast.js';
 import {SEED, buildPalette, deriveControlHover, validatePalette} from './build-palette.js';
+import {deriveRaisedButtonTokens} from './raised-button.js';
 import {oklchOf} from './ramp.js';
 
 const statusPairs = [
@@ -19,8 +20,15 @@ describe('buildPalette', () => {
       accent: SEED.primary,
     });
 
-    expect(validatePalette(buildPalette('dark')).filter((result) => !result.pass)).toEqual([]);
-    expect(validatePalette(buildPalette('light')).filter((result) => !result.pass)).toEqual([]);
+    expect(validatePalette(buildPalette('dark'), 'dark').filter((result) => !result.pass)).toEqual([]);
+    expect(validatePalette(buildPalette('light'), 'light').filter((result) => !result.pass)).toEqual([]);
+  });
+
+  it('keeps base palette validation available without a theme argument', () => {
+    const checks = validatePalette(buildPalette('dark'));
+
+    expect(checks).toHaveLength(17);
+    expect(checks.every((result) => result.pass)).toBe(true);
   });
 
   it.each(['light', 'dark'] as const)('builds a readable control hover surface for %s', (theme) => {
@@ -73,5 +81,31 @@ describe('buildPalette', () => {
 
   it('keeps the default light warning background pale', () => {
     expect(oklchOf(buildPalette('light').warningBg).l).toBeGreaterThanOrEqual(0.85);
+  });
+});
+
+describe('raised button palette roles', () => {
+  it('keeps the light colors and applies the dark raised roles', () => {
+    expect(deriveRaisedButtonTokens(buildPalette('light'), 'light')).toMatchObject({
+      raisedButtonBorder: '#80878a',
+      raisedButtonBottomBorder: '#80878a',
+      raisedButtonFill: '#f3f8f9',
+      raisedButtonHoverFill: '#f4f8f9',
+      raisedButtonTopHighlight: '#ffffff29',
+      raisedButtonPressedFill: '#eaeff0ea',
+      raisedButtonPressedBorder: '#80878a',
+      raisedButtonPressedText: '#016194',
+    });
+
+    expect(deriveRaisedButtonTokens(buildPalette('dark'), 'dark')).toMatchObject({
+      raisedButtonBorder: '#4d5255',
+      raisedButtonBottomBorder: '#4d5255',
+      raisedButtonFill: '#212325',
+      raisedButtonHoverFill: '#282a2b',
+      raisedButtonTopHighlight: '#ffffff1a',
+      raisedButtonPressedFill: '#0a2331',
+      raisedButtonPressedBorder: '#246793',
+      raisedButtonPressedText: '#aacee5',
+    });
   });
 });

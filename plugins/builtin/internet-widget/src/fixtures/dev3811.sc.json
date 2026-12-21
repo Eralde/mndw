@@ -1,0 +1,33 @@
+{
+  "WifiMaster0/WifiStation0": {
+    "description": "dev",
+    "up": true,
+    "ip": {
+      "global": {
+        "order": 0,
+        "priority": 33117
+      }
+    }
+  },
+  "GigabitEthernet1": {
+    "rename": "ISP",
+    "description": "Broadband connection",
+    "up": true,
+    "ip": {
+      "global": {
+        "order": 1,
+        "priority": 700
+      }
+    }
+  },
+  "MwsMobile10": {
+    "description": "MwsMobile10",
+    "up": true,
+    "ip": {
+      "global": {
+        "order": 2,
+        "priority": 350
+      }
+    }
+  }
+}

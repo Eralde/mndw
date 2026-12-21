@@ -341,6 +341,175 @@ describe('<mndw-button> danger variant', () => {
   });
 });
 
+describe('<mndw-button> raised variant', () => {
+  it('accepts raised and reflects it the way the shipped variants do', async () => {
+    const element = await mount('<mndw-button variant="raised">Chart</mndw-button>', MNDW_BUTTON_TAG);
+    const variants: MndwButtonVariant[] = ['primary', 'secondary', 'ghost', 'danger', 'raised'];
+
+    expect(variants).toContain(element.variant);
+    expect(element.getAttribute('variant')).toBe('raised');
+
+    element.variant = 'secondary';
+    await element.updateComplete;
+
+    expect(element.getAttribute('variant')).toBe('secondary');
+  });
+
+  it('keeps the inner button native and the slotted content inside the content wrapper', async () => {
+    const element = await mount(
+      '<mndw-button variant="raised" aria-pressed="true"><mndw-icon name="activity"></mndw-icon></mndw-button>',
+      MNDW_BUTTON_TAG,
+    );
+    const inner = innerButton(element);
+    const slot = inner.querySelector('.content > slot');
+
+    expect(inner.localName).toBe('button');
+    expect(inner.getAttribute('aria-pressed')).toBe('true');
+    expect(slot).not.toBeNull();
+  });
+
+  it('shifts the content only while pushed in and gives the pressed look no outer shadow', () => {
+    const {cssText} = MndwButton.styles;
+    const pushedRule = (selector: string): string => {
+      const start = cssText.indexOf(selector);
+      const open = cssText.indexOf('{', start);
+
+      return cssText.slice(open + 1, cssText.indexOf('}', open));
+    };
+
+    expect(pushedRule('button:not(:disabled):active .content')).toContain('translateY(var(--mndw-border-w))');
+    expect(pushedRule(':host([variant=\'raised\'][aria-pressed=\'true\']) button {')).not.toMatch(/box-shadow: [^i;]/u);
+    expect(cssText).toContain(':host([variant=\'raised\'][aria-pressed=\'true\']) button:not(:disabled):hover');
+  });
+
+  it('uses palette roles for raised colors in each state', () => {
+    const {cssText} = MndwButton.styles;
+
+    expect(cssText).toContain('border-color: var(--mndw-raised-button-border)');
+    expect(cssText).toContain('border-block-end-color: var(--mndw-raised-button-bottom-border)');
+    expect(cssText).toContain('background: var(--mndw-raised-button-fill)');
+    expect(cssText).toContain('background: var(--mndw-raised-button-hover-fill)');
+    expect(cssText).toContain('background: var(--mndw-raised-button-pressed-fill)');
+    expect(cssText).toContain('border-color: var(--mndw-raised-button-pressed-border)');
+    expect(cssText).toContain('color: var(--mndw-raised-button-pressed-text)');
+    expect(cssText).toContain('var(--mndw-raised-button-top-highlight)');
+  });
+});
+
+describe('<mndw-button> raised state precedence', () => {
+  it('uses normal text while held and pressed text only for the toggle state', () => {
+    const {cssText} = MndwButton.styles;
+    const ruleBody = (selector: string): string => {
+      const start = cssText.indexOf(selector);
+      const open = cssText.indexOf('{', start);
+
+      return cssText.slice(open + 1, cssText.indexOf('}', open));
+    };
+
+    expect(ruleBody(':host([variant=\'raised\']) button:not(:disabled):active'))
+      .not.toContain('color: var(--mndw-raised-button-pressed-text)');
+    expect(ruleBody(':host([variant=\'raised\'][aria-pressed=\'true\']) button'))
+      .toContain('color: var(--mndw-raised-button-pressed-text)');
+  });
+
+  it('uses derived roles while keeping forced-color disabled states on system colors', () => {
+    const {cssText} = MndwButton.styles;
+    const disabledSelector = ':host([variant=\'raised\']) button:disabled';
+    const disabledStart = cssText.indexOf(disabledSelector);
+    const disabledRuleStart = cssText.indexOf('{', disabledStart);
+    const disabledRuleEnd = cssText.indexOf('}', disabledRuleStart);
+    const disabledRule = cssText.slice(disabledRuleStart, disabledRuleEnd);
+
+    expect(disabledRule).toContain('border-color: var(--mndw-raised-button-border)');
+    expect(disabledRule).toContain('border-block-end-color: var(--mndw-raised-button-bottom-border)');
+    expect(disabledRule).toContain('background: var(--mndw-raised-button-fill)');
+    expect(cssText).toContain(
+      ':host([variant=\'raised\'][aria-pressed=\'true\']) button:disabled',
+    );
+    expect(cssText).toContain('background: ButtonFace');
+    expect(cssText).toContain('color: ButtonText');
+  });
+
+  it('lets forced system colors win for a pressed disabled raised button', () => {
+    const {cssText} = MndwButton.styles;
+
+    const forcedColors = cssText.slice(cssText.indexOf('@media (forced-colors: active)'));
+    const pressedDisabledSelector = ':host([variant=\'raised\'][aria-pressed=\'true\']) button:disabled:not(:enabled)';
+    const pressedDisabledStart = forcedColors.indexOf(pressedDisabledSelector);
+    const pressedDisabledRuleStart = forcedColors.indexOf('{', pressedDisabledStart);
+    const pressedDisabledRuleEnd = forcedColors.indexOf('}', pressedDisabledRuleStart);
+    const pressedDisabledRule = forcedColors.slice(pressedDisabledRuleStart, pressedDisabledRuleEnd);
+
+    expect(pressedDisabledStart).toBeGreaterThanOrEqual(0);
+    expect(pressedDisabledRule).toContain('background: Highlight');
+    expect(pressedDisabledRule).toContain('color: HighlightText');
+    expect(pressedDisabledRule).toContain('forced-color-adjust: none');
+  });
+});
+
+describe('<mndw-button> toggle look', () => {
+  // The :host() argument of every rule that mentions aria-pressed, outside the forced-colors block.
+  const pressedHostArguments = (): string[] =>
+    [...MndwButton.styles.cssText.matchAll(/:host\((\[variant='[a-z]+'\]\[aria-pressed='[a-z]+'\])\)/gu)]
+      .map((match) => match[1] ?? '');
+
+  const markup = (variant: MndwButtonVariant, pressed: string | null): string => {
+    const attribute = pressed === null ? '' : ` aria-pressed="${pressed}"`;
+
+    return `<mndw-button variant="${variant}"${attribute}>Chart</mndw-button>`;
+  };
+
+  it.each(['primary', 'secondary', 'ghost', 'danger', 'raised'] as const)(
+    'draws the pressed look for %s only while aria-pressed is "true"',
+    async (variant) => {
+      const argument = `[variant='${variant}'][aria-pressed='true']`;
+
+      expect(pressedHostArguments()).toContain(argument);
+
+      const matches = async (pressed: string | null): Promise<boolean> => {
+        const element = await mount(markup(variant, pressed), MNDW_BUTTON_TAG);
+
+        return element.matches(argument);
+      };
+
+      expect(await matches('true')).toBe(true);
+      expect(await matches('false')).toBe(false);
+      expect(await matches('mixed')).toBe(false);
+      expect(await matches(null)).toBe(false);
+    },
+  );
+
+  it('follows a pressed state change on the host without re-rendering the button', async () => {
+    const element = await mount(markup('ghost', 'false'), MNDW_BUTTON_TAG);
+    const inner = innerButton(element);
+    const argument = '[variant=\'ghost\'][aria-pressed=\'true\']';
+
+    expect(element.matches(argument)).toBe(false);
+
+    element.setAttribute('aria-pressed', 'true');
+    await element.updateComplete;
+
+    expect(element.matches(argument)).toBe(true);
+    expect(innerButton(element)).toBe(inner);
+    expect(inner.getAttribute('aria-pressed')).toBe('true');
+
+    element.setAttribute('aria-pressed', 'false');
+    await element.updateComplete;
+
+    expect(element.matches(argument)).toBe(false);
+    expect(inner.getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('keeps a pressed button apart from a plain hover and stays visible in forced colors', () => {
+    const {cssText} = MndwButton.styles;
+
+    expect(cssText).toContain(':host([variant=\'ghost\'][aria-pressed=\'true\']) button:not(:disabled):hover');
+    expect(cssText).toMatch(/@media \(forced-colors: active\) \{[^@]*Highlight[^@]*HighlightText/u);
+    // Without it Chromium paints a Canvas backplate behind the label, which hides HighlightText.
+    expect(cssText).toMatch(/@media \(forced-colors: active\) \{[^@]*forced-color-adjust: none/u);
+  });
+});
+
 describe('shared typography defaults', () => {
   it('lets the host line height reach the control content', () => {
     expect(controlBase.cssText).toContain('line-height: inherit');

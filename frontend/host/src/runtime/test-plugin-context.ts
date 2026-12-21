@@ -1,5 +1,5 @@
 import type {PluginRciManager, WidgetPluginContext} from '@mndw/sdk';
-import {createTestPluginContext as createSdkTestPluginContext} from '@mndw/sdk/testing';
+import {type TestInterfacesOptions, createTestPluginContext as createSdkTestPluginContext} from '@mndw/sdk/testing';
 
 export type TestPluginContextOverrides =
   & Omit<Partial<WidgetPluginContext>, 'kind' | 'appearance' | 'storage' | 'device'>
@@ -7,7 +7,11 @@ export type TestPluginContextOverrides =
     kind?: 'widget';
     appearance?: Partial<WidgetPluginContext['appearance']>;
     storage?: Partial<WidgetPluginContext['storage']>;
-    device?: {info?: WidgetPluginContext['device']['info']; rci?: Partial<PluginRciManager>};
+    device?: {
+      info?: WidgetPluginContext['device']['info'];
+      rci?: Partial<PluginRciManager>;
+      interfaces?: TestInterfacesOptions;
+    };
   };
 
 export function createTestPluginContext(overrides: TestPluginContextOverrides = {}): WidgetPluginContext {

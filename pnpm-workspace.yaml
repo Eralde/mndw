@@ -13,7 +13,7 @@ allowBuilds:
   esbuild: true
 catalog:
   '@rci-tools/core': 0.7.0
-  '@rci-tools/interfaces': 0.2.2
+  '@rci-tools/interfaces': 0.2.3
   '@sveltejs/package': ^2.5.8
   ng-packagr: ^21.2.7
 # Our own packages (published by the owner) skip the release-age wait, every version.

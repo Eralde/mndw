@@ -57,7 +57,7 @@ export const SHARED_DEPENDENCIES: SharedDependency[] = [
   {
     specifiers: ['@rci-tools/interfaces'],
     bundle: 'rci-tools-interfaces',
-    version: '0.2.2',
+    version: '0.2.3',
     entryPoint: '@rci-tools/interfaces',
     framework: 'base',
   },

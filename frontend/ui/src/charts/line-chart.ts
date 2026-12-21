@@ -88,6 +88,10 @@ const resolveValueTicks = (value: number | undefined): number | undefined => {
   return value === undefined || !Number.isFinite(value) || value < 1 ? undefined : value;
 };
 
+const FRAME_LABEL_GAP = AXIS_LABEL_GAP;
+const FRAME_LABEL_INSET = FRAME_LABEL_GAP * 2;
+const FRAME_EDGE_INSET = 0.5;
+
 export class MndwLineChart extends LitElement {
   public static override readonly shadowRootOptions: ShadowRootInit = {mode: 'open'};
 
@@ -98,6 +102,7 @@ export class MndwLineChart extends LitElement {
     valueDomain: {attribute: false},
     valueTicks: {type: Number, attribute: 'value-ticks'},
     valueAxis: {type: Boolean, attribute: 'value-axis', reflect: true},
+    frame: {type: Boolean, reflect: true},
     emptyLabel: {type: String, attribute: 'empty-label'},
     valueLabel: {type: String, attribute: 'value-label'},
     valueFormatter: {attribute: false},
@@ -125,6 +130,7 @@ export class MndwLineChart extends LitElement {
   declare public valueDomain: MndwChartValueDomain | undefined;
   declare public valueTicks: number | undefined;
   declare public valueAxis: boolean;
+  declare public frame: boolean;
   declare public emptyLabel: string | undefined;
   declare public valueLabel: string | undefined;
   declare public valueFormatter: MndwChartValueFormatter;
@@ -155,7 +161,7 @@ export class MndwLineChart extends LitElement {
       this.applyLocale();
     },
   });
-  private readonly frame = new ChartFrameController(this, (size): void => {
+  private readonly frameController = new ChartFrameController(this, (size): void => {
     this.drawChart(size);
   });
 
@@ -167,6 +173,7 @@ export class MndwLineChart extends LitElement {
     this.domain = undefined;
     this.valueTicks = undefined;
     this.valueAxis = false;
+    this.frame = false;
     this.valueFormatter = formatNumber;
     this.axisFormatter = undefined;
     this.timeFormatter = formatClockTime;
@@ -206,6 +213,7 @@ export class MndwLineChart extends LitElement {
       || changedProperties.has('valueDomain')
       || changedProperties.has('valueTicks')
       || changedProperties.has('valueAxis')
+      || changedProperties.has('frame')
       || changedProperties.has('emptyLabel')
       || changedProperties.has('valueLabel')
       || changedProperties.has('valueFormatter')
@@ -235,13 +243,14 @@ export class MndwLineChart extends LitElement {
       || changedProperties.has('valueDomain')
       || changedProperties.has('valueTicks')
       || changedProperties.has('valueAxis')
+      || changedProperties.has('frame')
       || changedProperties.has('emptyLabel')
       || changedProperties.has('valueLabel')
       || changedProperties.has('valueFormatter')
       || changedProperties.has('axisFormatter')
       || changedProperties.has('timeFormatter')
       || changedProperties.has('tooltipFormatter')
-      || this.frame.plotElement === null
+      || this.frameController.plotElement === null
     ) {
       this.updateAccessibilityLabel();
       this.drawChart();
@@ -284,8 +293,8 @@ export class MndwLineChart extends LitElement {
       return;
     }
 
-    this.frame.observeContainer(container);
-    this.frame.disconnectPlot();
+    this.frameController.observeContainer(container);
+    this.frameController.disconnectPlot();
 
     const svgElement = container.querySelector<SVGSVGElement>('svg');
     const validSeries = this.series.filter((item) => filterFinitePoints(item.data).length > 0);
@@ -299,6 +308,7 @@ export class MndwLineChart extends LitElement {
     const width = size?.width || rect.width || 400;
     const height = size?.height || rect.height || 200;
     const isSmall = width < 400;
+    const frameMode = this.frame;
     const right = isSmall ? 40 : 60;
     const allPoints = validSeries.length > 0
       ? validSeries.flatMap((item) => filterFinitePoints(item.data))
@@ -326,8 +336,12 @@ export class MndwLineChart extends LitElement {
       .domain([lowerLimit, upperLimit])
       .range([Math.max(height - vertical.bottom, vertical.top + 1), vertical.top]);
     const valueTicks = resolveValueTicks(this.valueTicks) ?? (isSmall ? 2 : 4);
-    const valueAxis = this.fitValueAxis(svg, yScale, valueTicks, lineHeight);
-    const padding = {...vertical, right, left: valueAxis.inset};
+    const valueAxis = frameMode
+      ? {tickValues: [], inset: FRAME_EDGE_INSET}
+      : this.fitValueAxis(svg, yScale, valueTicks, lineHeight);
+    const padding = frameMode
+      ? {...vertical, right: FRAME_EDGE_INSET, left: FRAME_EDGE_INSET}
+      : {...vertical, right, left: valueAxis.inset};
     const xScale = d3.scaleTime()
       .domain([new Date(resolvedDomain.start), new Date(resolvedDomain.end)])
       .range([padding.left, Math.max(width - padding.right, padding.left + 1)]);
@@ -377,37 +391,45 @@ export class MndwLineChart extends LitElement {
         .attr('d', bandArea(band.data));
     }
 
-    svg.append('g')
-      .attr('part', 'grid')
-      .attr('transform', `translate(${padding.left}, 0)`)
-      .call(
-        d3.axisLeft(yScale)
-          .tickValues(valueAxis.tickValues)
-          .tickFormat(() => '')
-          .tickSize(-(width - padding.left - padding.right)),
-      );
+    if (frameMode) {
+      this.drawFrame(svg, width, padding.top, height - padding.bottom, upperLimit);
+    } else {
+      svg.append('g')
+        .attr('part', 'grid')
+        .attr('transform', `translate(${padding.left}, 0)`)
+        .call(
+          d3.axisLeft(yScale)
+            .tickValues(valueAxis.tickValues)
+            .tickFormat(() => '')
+            .tickSize(-(width - padding.left - padding.right)),
+        );
 
-    svg.append('g')
-      .attr('part', 'axis')
-      .attr('data-value-axis', this.valueAxis ? '' : null)
-      .attr('transform', `translate(${padding.left}, 0)`)
-      .call(this.valueAxisGenerator(yScale, valueAxis.tickValues));
+      svg.append('g')
+        .attr('part', 'axis')
+        .attr('data-value-axis', this.valueAxis ? '' : null)
+        .attr('transform', `translate(${padding.left}, 0)`)
+        .call(this.valueAxisGenerator(yScale, valueAxis.tickValues));
+    }
 
     const timeTicks = xScale.domain();
+    const timeAxis = d3.axisBottom(xScale)
+      .tickValues(timeTicks)
+      .tickFormat((value: Date | NumberValue) => {
+        const epochMs = value instanceof Date ? value.getTime() : value.valueOf();
+
+        return this.timeFormatter(epochMs);
+      });
+
+    if (frameMode) {
+      timeAxis.tickSize(0);
+    }
+
     const xAxis = svg.append('g')
       .attr('part', 'axis')
+      .attr('data-frame-axis', frameMode ? 'time' : null)
       .attr('transform', `translate(0, ${height - padding.bottom})`)
-      .call(
-        d3.axisBottom(xScale)
-          .tickValues(timeTicks)
-          .tickFormat((value: Date | NumberValue) => {
-            const epochMs = value instanceof Date ? value.getTime() : value.valueOf();
-
-            return this.timeFormatter(epochMs);
-          }),
-      );
-    // The end labels sit on the first and last tick: slide them inside the SVG (less the edge gap), then drop
-    // an overlapping one.
+      .call(timeAxis);
+    // Keep endpoint labels within the SVG and drop one when they cannot fit without overlap.
     const timeCenters = timeTicks.map((tick) => xScale(tick));
     const keptTimeLabels = fitCenteredLabels(
       timeCenters,
@@ -421,11 +443,23 @@ export class MndwLineChart extends LitElement {
 
       if (kept === undefined) {
         ticks[index]?.remove();
+      } else if (frameMode) {
+        const edge = index === 0 ? padding.left : width - padding.right;
+        const tickPosition = Math.round(timeCenters[index] ?? 0);
+        const text = ticks[index]?.querySelector('text');
+
+        text?.setAttribute('x', String(edge - tickPosition));
+        text?.setAttribute('text-anchor', index === 0 ? 'start' : 'end');
       } else {
         // Only the label slides; the tick mark stays on the domain end it labels.
         ticks[index]?.querySelector('text')?.setAttribute('x', String(kept.center - (timeCenters[index] ?? 0)));
       }
     });
+
+    if (frameMode) {
+      xAxis.select('.domain').remove();
+      xAxis.selectAll('.tick line').remove();
+    }
 
     const overlay = svg.append('rect')
       .attr('x', padding.left)
@@ -526,7 +560,7 @@ export class MndwLineChart extends LitElement {
     overlay.on('pointerleave.chart', this.touchTooltip.pointerLeave);
     overlay.on('pointercancel.chart', this.touchTooltip.pointerCancel);
 
-    this.frame.setPlot(svgElement, (): void => {
+    this.frameController.setPlot(svgElement, (): void => {
       overlay.on('.chart', null);
       this.showTooltipAtPointer = null;
       this.cursorLine = null;
@@ -578,9 +612,49 @@ export class MndwLineChart extends LitElement {
     };
   }
 
+  private drawFrame(
+    svg: d3.Selection<SVGSVGElement, unknown, null, undefined>,
+    width: number,
+    top: number,
+    bottom: number,
+    upperLimit: number,
+  ): void {
+    const left = FRAME_EDGE_INSET;
+    const right = Math.max(width - FRAME_EDGE_INSET, left + 1);
+    const labelX = left + FRAME_LABEL_INSET;
+
+    svg.append('g')
+      .attr('part', 'frame-label')
+      .append('text')
+      .attr('x', labelX)
+      .attr('y', top)
+      .attr('dominant-baseline', 'middle')
+      .style('fill', 'var(--mndw-text-subtle)')
+      .style('font', 'var(--mndw-type-micro)')
+      .text((this.axisFormatter ?? this.valueFormatter)(upperLimit));
+
+    const labelWidth = this.measureAxisLabels('frame')[0] ?? 0;
+    const gapStart = Math.max(left, labelX - FRAME_LABEL_GAP);
+    const gapEnd = Math.min(right, labelX + labelWidth + FRAME_LABEL_GAP);
+
+    svg.append('path')
+      .attr('part', 'frame')
+      .attr('d', `M${left},${top}H${gapStart}M${gapEnd},${top}H${right}V${bottom}H${left}V${top}`)
+      .style('fill', 'none')
+      .style('stroke', 'var(--mndw-border)')
+      .style('stroke-width', 'var(--mndw-border-w)')
+      .style('stroke-dasharray', '6,4')
+      .style('stroke-linecap', 'round')
+      .style('stroke-linejoin', 'round');
+  }
+
   /** Widths of the rendered labels of one axis, in render order; the only DOM measurement of the chart. */
-  protected measureAxisLabels(axis: 'value' | 'time'): number[] {
-    const group = this.renderRoot.querySelectorAll('[part="axis"]')[axis === 'value' ? 0 : 1];
+  protected measureAxisLabels(axis: 'value' | 'time' | 'frame'): number[] {
+    const group = axis === 'frame'
+      ? this.renderRoot.querySelector('[part="frame-label"]')
+      : this.frame && axis === 'time'
+      ? this.renderRoot.querySelector('[part="axis"][data-frame-axis="time"]')
+      : this.renderRoot.querySelectorAll('[part="axis"]')[axis === 'value' ? 0 : 1];
 
     return measureTextWidths([...group?.querySelectorAll('text') ?? []]);
   }

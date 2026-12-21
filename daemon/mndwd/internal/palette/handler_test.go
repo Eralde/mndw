@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 )
@@ -87,6 +88,54 @@ func TestGetOnFreshStoreReturnsNullPaletteAndNoStore(t *testing.T) {
 
 	if body.Palette != nil {
 		t.Errorf("palette = %+v, want null", body.Palette)
+	}
+}
+
+func TestGetOmitsOptionalControlHoverFromLegacyPalette(t *testing.T) {
+	path := storePath(t)
+	legacy := valid()
+	legacy.Dark.ControlHover = ""
+	legacy.Light.ControlHover = ""
+	data, err := json.Marshal(document{Version: schemaVersion, Palette: &legacy})
+	if err != nil {
+		t.Fatalf("marshal legacy palette: %v", err)
+	}
+
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatalf("write legacy palette: %v", err)
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open legacy palette: %v", err)
+	}
+
+	mux := http.NewServeMux()
+
+	NewHandler(store, paletteTestLogger()).RegisterPublic(mux)
+
+	srv := httptest.NewServer(mux)
+
+	t.Cleanup(srv.Close)
+
+	resp := do(t, srv, http.MethodGet, "")
+
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("GET status = %d, want 200", resp.StatusCode)
+	}
+
+	var body struct {
+		Palette map[string]map[string]json.RawMessage `json:"palette"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+
+	for _, theme := range []string{"dark", "light"} {
+		if _, ok := body.Palette[theme]["controlHover"]; ok {
+			t.Errorf("GET palette.%s includes optional controlHover", theme)
+		}
 	}
 }
 

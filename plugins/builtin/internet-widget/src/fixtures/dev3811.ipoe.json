@@ -1,0 +1,10 @@
+{
+  "GigabitEthernet1": {
+    "inet-port": "0",
+    "inet-vlan": "",
+    "iptv-port": "",
+    "iptv-vlan": "",
+    "voip-port": "",
+    "voip-vlan": ""
+  }
+}

@@ -14,6 +14,14 @@ A part with nothing in it is left out.
 
 ### For users
 
+#### Added
+
+- An Internet card for the dashboard: every internet connection in the device's priority order, with its state,
+  a switch to turn it on or off, a traffic chart and details. In access point and extender modes it shows no
+  connections.
+
+#### Changed
+
 - The MWS page can rename clients and give them a fixed IP address.
 - `opkg remove mndw` deletes mndw's temporary files (rollback copies, logs, runtime folders), keeps your data and
   the feed, and prints what is left with one command that deletes the data and unused packages and one that deletes
@@ -25,6 +33,12 @@ A part with nothing in it is left out.
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.
 
+#### Fixed
+
+- After an upgrade the browser could keep old dashboard and plugin files (a card kept its old look until
+  a hard reload). mndwd now tags each file by its content, so a changed file is always downloaded again.
+- A custom palette saved by an older version no longer falls back to the default colours after an upgrade.
+
 ### For plugin authors
 
 - The author site has a Changelog page, and the READMEs of `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` link to it.
@@ -34,6 +48,18 @@ A part with nothing in it is left out.
   relied on the old box. Keyboard focus shows as a ring around the chevron chip, while the title button keeps
   focus. In `bordered` the chip is darker, so it stands out on the filled box. Input, textarea and select are
   unchanged.
+- `<mndw-button>` shows a pressed state when the page sets `aria-pressed="true"`: a ghost button gets a light accent
+  tint and an accent icon, the other variants an inner ring; forced-colors mode uses the system highlight colours. The
+  button keeps no state of its own: the page flips the attribute on click (see "Toggle button" on the button page).
+- `<mndw-line-chart>` has a `frame` attribute: the chart takes the full width inside a dashed frame, without grid
+  lines or a value axis; the top of the scale is written into the top border at the left, and the first and last time
+  labels stay inside the frame. Without the attribute charts look as before.
+- `<mndw-button variant="raised">`: a button with a border and a shadow that looks pushed in while it is pressed
+  (`aria-pressed="true"`) or held down. Use it for on/off toggles that must read as pressed; ghost stays for quiet
+  toolbars.
+  In the dark theme a pressed raised button gets an accent tint and an accent border. Its colours are the new
+  `--mndw-raised-button-*` variables, derived from the palette (`MNDW_DERIVED_TOKENS` in `@mndw/sdk/tokens`); they are
+  not part of a saved or exported palette, and an imported palette that has them is loaded without them.
 - The service backend guide recommends `UPPER_SNAKE` error codes in JSON error bodies and diagnostics; the builtin MWS
   page backend now uses them for its write errors and diagnostics.
 - The Go and C backend starters of `mndw create --backend` answer an unknown route with 404

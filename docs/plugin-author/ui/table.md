@@ -107,6 +107,15 @@ limitation. `Column.nowrap: true` prevents wrapping. `layout="auto"` uses `table
 `data-mndw-layout-inactive="virtual"`. `min-width` applies to the table and can force overflow. `sticky-header` makes
 the header sticky; with pinned columns, the top-left cell sticks on both axes.
 
+The table never unpins a column because of its width. When the pinned run (including the selection, drag, and expand
+columns) is wider than half of the visible table, it prints one console warning per table instance and set of pinned
+columns, not one per resize. The warning names the table (`label`, `caption`, or `id`), each pinned column with its
+width, and the total against the visible width. It checks `px`, `rem`, and `em` widths (`rem` and `em` count as 16 px)
+and stays silent for `%`, `calc()`, and other units. On a narrow screen, choose the columns yourself: observe the width
+of the element that holds the table with a `ResizeObserver`, and below your breakpoint pass a compact column set
+without `sticky` and with narrow `width` values (for example only the name and one number column) instead of the wide
+set.
+
 The table exposes parts `toolbar`, `viewport`, `table`, `caption`, `header`, `header-cell`, `sort-indicator`,
 `row`, `cell`, `select-cell`, `select-all`, `drag-handle`, `column-menu-trigger`, `empty`, and `error`. The viewport
 also has class `mndw-table-viewport` and is the only horizontal scroll owner. Keep controls in a light-DOM sibling

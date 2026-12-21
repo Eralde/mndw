@@ -35,6 +35,9 @@ A part with nothing in it is left out.
   unchanged.
 - The device backup example moved to [mndw-examples](https://github.com/Eralde/mndw-examples) as `device-backup`; it
   is built and released there with the other examples.
+- `<mndw-table>` warns once in the console when its pinned (`sticky`) columns take more than half of the visible
+  table, naming the table, the columns and their widths. Pinning itself does not change; see the table page for a
+  compact layout on narrow screens.
 
 ## 0.7.0 — 2026-12-20
 

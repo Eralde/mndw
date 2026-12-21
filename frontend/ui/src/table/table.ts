@@ -15,6 +15,7 @@ import {
   lookupTableMeasurementTarget,
   registerTableMeasurementTarget,
 } from './table-geometry.js';
+import {describePinnedOverflow, pinnedWidthToPx} from './table-pinned-width.js';
 import {type ScrollAnchor, TableVirtualizer, type VirtualRange} from './table-virtualizer.js';
 import {
   MNDW_COLUMN_MENU_CHECK_EVENT,
@@ -401,6 +402,9 @@ export class MndwTable<Row = unknown> extends LitElement {
   private observerAttempted = false;
   private warnedInactiveReason: string | null = null;
   private warnedStickyReason: string | null = null;
+  private readonly warnedPinnedOverflows = new Set<string>();
+  private pinnedResizeObserver: ResizeObserver | null = null;
+  private pinnedObservedViewport: HTMLElement | null = null;
   private pinState: PinState = {byKey: new Map(), inactiveReason: null, inactiveColumnId: null};
   private lastViewportContentWidth: number | undefined;
   private pendingScrollTarget: {key: string; align: 'start' | 'center' | 'end' | 'nearest'} | null = null;
@@ -486,6 +490,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   public override disconnectedCallback(): void {
     this.teardownGeometry();
+    this.stopPinnedWidthWatch();
     this.closeColumnMenu();
     this.cellRegistry?.drain();
     this.cellRegistry = null;
@@ -618,6 +623,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   protected override updated(_changedProperties: Map<string | number | symbol, unknown>): void {
     this.menuLayer?.reposition();
+    this.syncPinnedWidthWatch();
 
     if (!this.isVirtualRenderingActive()) {
       this.teardownGeometry();
@@ -1526,6 +1532,74 @@ export class MndwTable<Row = unknown> extends LitElement {
         `<${MNDW_TABLE_TAG}> sticky column "${state.inactiveColumnId ?? ''}" inactive: ${state.inactiveReason}`,
       );
     }
+  }
+
+  private syncPinnedWidthWatch(): void {
+    const viewport = this.viewportElement();
+
+    if (this.pinState.byKey.size === 0 || viewport === null) {
+      this.stopPinnedWidthWatch();
+
+      return;
+    }
+
+    if (this.pinnedObservedViewport !== viewport) {
+      this.stopPinnedWidthWatch();
+      this.pinnedObservedViewport = viewport;
+      this.pinnedResizeObserver = this.geometryProvider.createResizeObserver(this.handlePinnedWidthResize);
+
+      if (this.pinnedResizeObserver !== null) {
+        registerTableMeasurementTarget(viewport, {kind: 'viewport'});
+        this.pinnedResizeObserver.observe(viewport);
+      }
+    }
+
+    this.warnPinnedOverflow();
+  }
+
+  private stopPinnedWidthWatch(): void {
+    this.pinnedResizeObserver?.disconnect();
+    this.pinnedResizeObserver = null;
+    this.pinnedObservedViewport = null;
+  }
+
+  private readonly handlePinnedWidthResize: ResizeObserverCallback = (): void => {
+    this.warnPinnedOverflow();
+  };
+
+  // Pinning itself never changes with the width (the owner ruled out silent unpinning); the warning is only for the
+  // author, once per table instance and set of pinned columns, however often the table is resized.
+  private warnPinnedOverflow(): void {
+    const viewport = this.pinnedObservedViewport;
+
+    if (viewport === null || this.pinState.byKey.size === 0) {
+      return;
+    }
+
+    const pinned: {id: string; width: string}[] = [];
+
+    for (const column of this.effectiveColumns) {
+      if (column.width !== undefined && !this.effectiveHidden.has(column.id) && this.pinState.byKey.has(column.id)) {
+        pinned.push({id: column.id, width: column.width});
+      }
+    }
+
+    const utilityCount = Object.values(MndwTable.PIN_KEYS).filter((key) => this.pinState.byKey.has(key)).length;
+    const overflow = describePinnedOverflow(
+      pinned,
+      utilityCount * (pinnedWidthToPx(MndwTable.UTILITY_COL_WIDTH) ?? 0),
+      this.geometryProvider.getViewportContentWidth(viewport),
+    );
+
+    if (overflow === null || this.warnedPinnedOverflows.has(overflow.signature)) {
+      return;
+    }
+
+    this.warnedPinnedOverflows.add(overflow.signature);
+
+    const name = this.label || this.caption || this.id;
+
+    console.warn(`<${MNDW_TABLE_TAG}>${name === '' ? '' : ` "${name}"`} ${overflow.message}`);
   }
 
   private tableStyle(): string | typeof nothing {

@@ -50,7 +50,7 @@ const fakeGrid = {
 };
 
 vi.mock('gridstack', () => ({
-  GridStack: {init: vi.fn(() => fakeGrid)},
+  GridStack: {GDRev: '12.6.0', init: vi.fn(() => fakeGrid)},
 }));
 
 vi.mock('./grid-dashboard-setup.js', () => ({

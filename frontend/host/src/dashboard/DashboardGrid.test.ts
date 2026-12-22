@@ -31,6 +31,7 @@ const fakeGrid = {
 
 vi.mock('gridstack', () => ({
   GridStack: {
+    GDRev: '12.6.0',
     init: vi.fn((options: unknown) => {
       initOptions = options;
       order.push('init');

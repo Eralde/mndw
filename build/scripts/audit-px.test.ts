@@ -151,6 +151,25 @@ describe('auditPx', () => {
     expect(auditPx({roots: [strayElsewhere]}).violations).toHaveLength(1);
   });
 
+  it('allows the dashboard resize bottom room padding only in its own file and property', async () => {
+    const room = await makeFixture(
+      'scroller.style.paddingBottom = `${room.basePaddingBottom + room.extraPaddingBottom}px`;',
+      'frontend/host/src/dashboard/resize-edge-scroll.ts',
+    );
+    const strayProperty = await makeFixture(
+      'scroller.style.paddingTop = `${room.extraPaddingBottom}px`;',
+      'frontend/host/src/dashboard/resize-edge-scroll.ts',
+    );
+    const strayFile = await makeFixture(
+      'scroller.style.paddingBottom = `${room.extraPaddingBottom}px`;',
+      'frontend/host/src/dashboard/other.ts',
+    );
+
+    expect(auditPx({roots: [room]}).violations).toEqual([]);
+    expect(auditPx({roots: [strayProperty]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [strayFile]}).violations).toHaveLength(1);
+  });
+
   it('allows breakpoint concatenation', async () => {
     const breakpointRoot = await makeFixture(
       'const query = \'(max-width: \' + MOBILE_BREAKPOINT_PX + \'px)\';',

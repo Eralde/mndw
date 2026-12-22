@@ -50,6 +50,8 @@ A part with nothing in it is left out.
   timeout, and the connection is opened again only after three timeouts in a row.
 - After an upgrade the browser could keep old dashboard and plugin files (a card kept its old look until
   a hard reload). mndwd now tags each file by its content, so a changed file is always downloaded again.
+- When you drag the edge of a card to the top or bottom of the dashboard, the dashboard now keeps scrolling
+  while you hold it there, faster nearer the edge, and the edge stays under the pointer.
 - A custom palette saved by an older version no longer falls back to the default colours after an upgrade.
 
 ### For plugin authors

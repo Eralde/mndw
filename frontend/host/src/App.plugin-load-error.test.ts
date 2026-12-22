@@ -19,7 +19,9 @@ const grid = vi.hoisted(() => ({
   getGridItems: vi.fn(() => []),
 }));
 
-vi.mock('gridstack', () => ({GridStack: {init: () => grid}}));
+vi.mock('gridstack', () => ({
+  GridStack: {GDRev: '12.6.0', init: () => grid},
+}));
 
 vi.mock('./services/init-auth.js', () => ({initAuthenticated: vi.fn()}));
 

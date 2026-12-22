@@ -116,10 +116,10 @@ func (m *execManager) acquireMutation(ctx context.Context, wait bool) (*lease, e
 		return nil, err
 	}
 
-	if err := os.MkdirAll(filepath.Dir(m.lockPath), 0o755); err != nil {
+	if mkdirErr := os.MkdirAll(filepath.Dir(m.lockPath), 0o755); mkdirErr != nil {
 		releaseGate()
 
-		return nil, err
+		return nil, mkdirErr
 	}
 
 	file, err := os.OpenFile(m.lockPath, os.O_CREATE|os.O_RDWR, 0o644)
@@ -169,7 +169,9 @@ func (m *execManager) SelfUpdateLocked() (bool, error) {
 		return false, err
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	busy, err := tryLockExclusive(file)
 	if err != nil {
@@ -208,6 +210,7 @@ func execRunInDir(ctx context.Context, dir string, args ...string) (string, int,
 	}
 
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		//nolint:errorlint // expose only the stable ErrOpkgUnavailable category
 		return "", 0, fmt.Errorf("%w: %v", ErrOpkgUnavailable, err)
 	}
 
@@ -345,7 +348,9 @@ func (m *execManager) CheckSelfUpdate(ctx context.Context) (SelfUpdateCandidate,
 		return SelfUpdateCandidate{}, err
 	}
 
-	defer lease.Abort()
+	defer func() {
+		_ = lease.Abort()
+	}()
 
 	return m.refreshCandidateLocked(ctx)
 }
@@ -368,10 +373,12 @@ func (m *execManager) downloadCandidateLocked(ctx context.Context, target string
 		return "", fmt.Errorf("create download directory: %w", err)
 	}
 
-	defer os.RemoveAll(tempDir)
+	defer func() {
+		_ = os.RemoveAll(tempDir)
+	}()
 
-	if _, exitCode, err := m.runInDir(ctx, tempDir, "opkg", "download", "mndw"); err != nil {
-		return "", fmt.Errorf("opkg download mndw: %w", err)
+	if _, exitCode, downloadErr := m.runInDir(ctx, tempDir, "opkg", "download", "mndw"); downloadErr != nil {
+		return "", fmt.Errorf("opkg download mndw: %w", downloadErr)
 	} else if exitCode != 0 {
 		return "", fmt.Errorf("opkg download mndw exited %d", exitCode)
 	}
@@ -429,10 +436,10 @@ func (m *execManager) PrepareSelfUpdate(ctx context.Context) (SelfUpdateCandidat
 		return SelfUpdateCandidate{}, nil, err
 	}
 
-	if err := m.resetPendingLocked(); err != nil {
+	if resetErr := m.resetPendingLocked(); resetErr != nil {
 		_ = lease.Abort()
 
-		return SelfUpdateCandidate{}, nil, err
+		return SelfUpdateCandidate{}, nil, resetErr
 	}
 
 	candidate, err := m.refreshCandidateLocked(ctx)

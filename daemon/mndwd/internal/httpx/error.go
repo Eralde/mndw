@@ -173,7 +173,7 @@ func NewError(status int, code, message string) *APIError {
 
 // WithDetail attaches a detail payload and returns the receiver for chaining.
 func (e *APIError) WithDetail(detail any) *APIError {
-	e.StructuredError.Detail = detail
+	e.Detail = detail
 
 	return e
 }

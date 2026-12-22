@@ -203,6 +203,7 @@ func (m *execManager) scanServices(ctx context.Context) ([]ServiceEntry, error) 
 
 	entries, err := os.ReadDir(m.initDir)
 	if err != nil {
+		//nolint:errorlint // expose service-unavailable category without leaking the directory error identity
 		return nil, fmt.Errorf("%w: %v", ErrServiceUnavailable, err)
 	}
 
@@ -576,7 +577,9 @@ func readPidFile(path string) (int, bool) {
 		return 0, false
 	}
 
-	defer f.Close()
+	defer func() {
+		_ = f.Close()
+	}()
 
 	return parsePidFile(f)
 }
@@ -601,7 +604,9 @@ func (m *execManager) readScriptMeta(path string) scriptMeta {
 		return scriptMeta{}
 	}
 
-	defer f.Close()
+	defer func() {
+		_ = f.Close()
+	}()
 
 	return parseScriptMeta(f)
 }

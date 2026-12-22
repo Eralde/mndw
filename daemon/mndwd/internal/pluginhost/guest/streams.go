@@ -793,7 +793,8 @@ func (guest *Guest) endStream(stream *guestStream, value frame.Frame, endScope b
 		}
 
 		select {
-		case <-done:
+		case writeErr := <-done:
+			_ = writeErr
 		case <-guest.writer.done:
 		}
 
@@ -823,7 +824,8 @@ func (guest *Guest) writeFinalStreamClose(stream *guestStream, value frame.Frame
 	}
 
 	select {
-	case <-done:
+	case writeErr := <-done:
+		_ = writeErr
 	case <-guest.writer.done:
 	}
 

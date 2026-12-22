@@ -172,7 +172,7 @@ func QueryDeviceTimezone(ctx context.Context, client RawQueryClient) *time.Locat
 		} `json:"show"`
 	}
 
-	if err := json.Unmarshal(values[0], &response); err != nil {
+	if decodeErr := json.Unmarshal(values[0], &response); decodeErr != nil {
 		return time.UTC
 	}
 

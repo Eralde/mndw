@@ -199,14 +199,14 @@ func run(cfg Config) (err error) {
 		logger.Info("mndwd front door", "url", fmt.Sprintf("http://<device-ip>:%d/", selection.Port), "port", selection.Port)
 	}
 
-	if err := c.start(ctx); err != nil {
-		return err
+	if startErr := c.start(ctx); startErr != nil {
+		return startErr
 	}
 
 	if c.telemetry != nil {
 		go func() {
-			if err := c.telemetry.StartWithRetry(ctx); err != nil && !errors.Is(err, context.Canceled) {
-				logger.Error("telemetry startup stopped", "error", err)
+			if startErr := c.telemetry.StartWithRetry(ctx); startErr != nil && !errors.Is(startErr, context.Canceled) {
+				logger.Error("telemetry startup stopped", "error", startErr)
 			}
 		}()
 	}

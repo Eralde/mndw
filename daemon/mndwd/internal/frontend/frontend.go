@@ -103,7 +103,7 @@ func (h *Handler) serveUserPlugin(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	if _, ok := safePluginJoin(h.userPluginsDir, segments[0], relative); !ok {
+	if !safePluginJoin(h.userPluginsDir, segments[0], relative) {
 		http.NotFound(writer, request)
 
 		return
@@ -116,7 +116,9 @@ func (h *Handler) serveUserPlugin(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	defer pluginsRoot.Close()
+	defer func() {
+		_ = pluginsRoot.Close()
+	}()
 
 	pluginRoot, err := pluginsRoot.OpenRoot(segments[0])
 	if err != nil {
@@ -125,7 +127,9 @@ func (h *Handler) serveUserPlugin(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	defer pluginRoot.Close()
+	defer func() {
+		_ = pluginRoot.Close()
+	}()
 
 	writer.Header().Set("Cache-Control", "no-cache")
 
@@ -163,7 +167,9 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 
-	defer frontendRoot.Close()
+	defer func() {
+		_ = frontendRoot.Close()
+	}()
 
 	assetRoot := frontendRoot
 	assetName := relative
@@ -178,22 +184,25 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 
 		pluginPath = filepath.ToSlash(filepath.Join("plugins", pluginName))
 
-		if _, ok := safePluginJoin(h.frontendDir, pluginPath, relative); !ok {
+		if !safePluginJoin(h.frontendDir, pluginPath, relative) {
 			http.NotFound(writer, request)
 
 			return
 		}
 
-		pluginRoot, err := frontendRoot.OpenRoot(filepath.FromSlash(pluginPath))
-		if err != nil {
+		openedPluginRoot, openErr := frontendRoot.OpenRoot(filepath.FromSlash(pluginPath))
+
+		if openErr != nil {
 			http.NotFound(writer, request)
 
 			return
 		}
 
-		defer pluginRoot.Close()
+		defer func() {
+			_ = openedPluginRoot.Close()
+		}()
 
-		assetRoot = pluginRoot
+		assetRoot = openedPluginRoot
 		assetName = strings.TrimPrefix(relative, pluginPath+"/")
 	} else if _, ok := safeJoin(h.frontendDir, relative); !ok {
 		http.NotFound(writer, request)
@@ -206,7 +215,7 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 	gz := gzipSibling(assetRoot, assetName)
 
 	if gz != "" && pluginPath != "" {
-		if _, ok := safePluginJoin(h.frontendDir, pluginPath, relative+".gz"); !ok {
+		if !safePluginJoin(h.frontendDir, pluginPath, relative+".gz") {
 			gz = ""
 		}
 	}
@@ -263,41 +272,37 @@ func builtinPluginPath(relative string) (string, bool) {
 	return segments[1], true
 }
 
-func safePluginJoin(root, pluginRootRelative, relative string) (string, bool) {
+func safePluginJoin(root, pluginRootRelative, relative string) bool {
 	// This check blocks in-root aliases to backend files; Root access confines the opened files.
 	full, ok := safeJoin(root, relative)
 
 	if !ok {
-		return "", false
+		return false
 	}
 
 	pluginRoot, err := resolvePath(filepath.Join(root, filepath.FromSlash(pluginRootRelative)))
 	if err != nil {
-		return "", false
+		return false
 	}
 
 	rootReal, err := resolvePath(root)
 	if err != nil || !withinRoot(rootReal, pluginRoot) {
-		return "", false
+		return false
 	}
 
 	resolvedFull, err := resolvePath(full)
 	if err != nil {
-		return "", false
+		return false
 	}
 
 	withinPlugin, err := filepath.Rel(pluginRoot, resolvedFull)
 	if err != nil || withinPlugin == ".." || strings.HasPrefix(withinPlugin, ".."+string(filepath.Separator)) {
-		return "", false
+		return false
 	}
 
 	firstSegment := strings.SplitN(filepath.ToSlash(withinPlugin), "/", 2)[0]
 
-	if firstSegment == "backend" {
-		return "", false
-	}
-
-	return full, true
+	return firstSegment != "backend"
 }
 
 // resolvePath resolves symlinks in the existing part of a path and appends any
@@ -351,7 +356,9 @@ func (h *Handler) serveFile(writer http.ResponseWriter, request *http.Request, n
 		return
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	info, err := file.Stat()
 	if err != nil || info.IsDir() || !info.Mode().IsRegular() {
@@ -379,7 +386,9 @@ func (h *Handler) serveIndex(writer http.ResponseWriter, request *http.Request) 
 		return
 	}
 
-	defer root.Close()
+	defer func() {
+		_ = root.Close()
+	}()
 
 	writer.Header().Set("Cache-Control", "no-store")
 	h.serveAsset(
@@ -456,7 +465,9 @@ func (h *Handler) serveGzip(
 		return
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() {
@@ -466,7 +477,7 @@ func (h *Handler) serveGzip(
 	}
 
 	var content io.ReadSeeker = file
-	var out http.ResponseWriter = writer
+	var out = writer
 	suffix := "-gz"
 
 	if decode {

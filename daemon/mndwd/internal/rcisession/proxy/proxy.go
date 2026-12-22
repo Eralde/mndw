@@ -170,7 +170,9 @@ func (p *Proxy) Do(ctx context.Context, request Request) (Response, error) {
 		return Response{}, networkFailure(ctx, "outbound request failed", err)
 	}
 
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	if response.StatusCode >= 300 && response.StatusCode < 400 {
 		return Response{}, ErrRedirectRejected

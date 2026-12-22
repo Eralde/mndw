@@ -208,7 +208,7 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 
 	var storage *services.Storage
 
-	if err := declarations.Gate(services.ServiceStorage); err == nil {
+	if gateErr := declarations.Gate(services.ServiceStorage); gateErr == nil {
 		storage, err = services.NewStorage(dataDir)
 		if err != nil {
 			return nil, err
@@ -293,7 +293,7 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 
 	release, err := limiter.AcquireDescriptors(4)
 	if err != nil {
-		built.rci.Close()
+		_ = built.rci.Close()
 
 		return nil, fmt.Errorf("reserve host descriptors: %w", err)
 	}
@@ -307,7 +307,7 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 
 // release gives back what buildHost took, once the host has stopped.
 func (built *builtHost) release() {
-	built.rci.Close()
+	_ = built.rci.Close()
 
 	if built.releaseDescriptors != nil {
 		built.releaseDescriptors()

@@ -189,7 +189,9 @@ func Fetch(ctx context.Context, client *http.Client, baseURL, path string, heade
 		return nil, err
 	}
 
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
 		return nil, fmt.Errorf("device answered HTTP %d", response.StatusCode)

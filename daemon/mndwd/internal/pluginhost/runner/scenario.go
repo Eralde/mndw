@@ -75,7 +75,9 @@ func readScenario(path string) (Scenario, error) {
 		return Scenario{}, fmt.Errorf("runner: open scenario %q: %w", path, err)
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	decoder := json.NewDecoder(file)
 

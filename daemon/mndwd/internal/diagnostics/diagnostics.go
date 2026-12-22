@@ -386,7 +386,9 @@ func readTail(path string, maxBytes int64) (string, bool, string) {
 		return "", false, boundedError("read log", err)
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	info, err := file.Stat()
 	if err != nil {
@@ -405,8 +407,8 @@ func readTail(path string, maxBytes int64) (string, bool, string) {
 		offset = 0
 	}
 
-	if _, err := file.Seek(offset, io.SeekStart); err != nil {
-		return "", false, boundedError("seek log", err)
+	if _, seekErr := file.Seek(offset, io.SeekStart); seekErr != nil {
+		return "", false, boundedError("seek log", seekErr)
 	}
 
 	data, err := io.ReadAll(io.LimitReader(file, limit))

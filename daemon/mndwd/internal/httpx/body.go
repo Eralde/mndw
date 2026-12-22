@@ -80,8 +80,6 @@ func (i *BodyIntake) Read(w http.ResponseWriter, r *http.Request, limit BodyLimi
 			if err := controller.SetReadDeadline(time.Time{}); err != nil {
 				return i.readError(w, unreadableBodyError())
 			}
-
-			deadlineArmed = false
 		}
 
 		var extra [1]byte

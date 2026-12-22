@@ -131,7 +131,9 @@ func (e *Establisher) Establish(ctx context.Context, member enumeration.Member) 
 		return EstablishResult{}, EstablishError{Kind: "transient", Epoch: epoch}
 	}
 
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	limit := e.MaxResponseBytes
 

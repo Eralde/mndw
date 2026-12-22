@@ -487,7 +487,7 @@ func (binding *Binding) startTimer(state *lua.LState, repeating bool) int {
 func (binding *Binding) timerCancel(state *lua.LState) int {
 	binding.assertHostCall(state)
 
-	handle := binding.handle(state, 1, binding.timerMetatable)
+	handle := binding.handle(state, binding.timerMetatable)
 	canceled := binding.host.CancelTimer(handle)
 
 	if canceled {
@@ -831,7 +831,7 @@ func (binding *Binding) readProcessSpec(state *lua.LState, table *lua.LTable) co
 	}
 
 	if value := table.RawGetString("max_line_bytes"); value != lua.LNil {
-		spec.MaxLineBytes = binding.integerOption(state, value, "max_line_bytes", 1, 1<<20)
+		spec.MaxLineBytes = binding.integerOption(state, value, "max_line_bytes", 1)
 	}
 
 	if value := table.RawGetString("stdout"); value != lua.LNil {
@@ -859,7 +859,9 @@ func (binding *Binding) readProcessSpec(state *lua.LState, table *lua.LTable) co
 	return spec
 }
 
-func (binding *Binding) integerOption(state *lua.LState, value lua.LValue, name string, minimum, maximum int) int {
+func (binding *Binding) integerOption(state *lua.LState, value lua.LValue, name string, minimum int) int {
+	maximum := 1 << 20
+
 	number, ok := value.(lua.LNumber)
 
 	if !ok || math.IsNaN(float64(number)) || math.IsInf(float64(number), 0) || math.Trunc(float64(number)) != float64(number) || number < lua.LNumber(minimum) || number > lua.LNumber(maximum) {
@@ -887,11 +889,11 @@ func (binding *Binding) processCapture(state *lua.LState) int {
 	capture.ProcessSpec.Timeout = 0
 
 	if value := table.RawGetString("max_stdout_bytes"); value != lua.LNil {
-		capture.MaxStdoutBytes = int64(binding.integerOption(state, value, "max_stdout_bytes", 1, 1<<20))
+		capture.MaxStdoutBytes = int64(binding.integerOption(state, value, "max_stdout_bytes", 1))
 	}
 
 	if value := table.RawGetString("max_stderr_bytes"); value != lua.LNil {
-		capture.MaxStderrBytes = int64(binding.integerOption(state, value, "max_stderr_bytes", 1, 1<<20))
+		capture.MaxStderrBytes = int64(binding.integerOption(state, value, "max_stderr_bytes", 1))
 	}
 
 	if !binding.startAsyncCall(state, current, func(ctx context.Context) (any, error) {
@@ -1152,7 +1154,7 @@ func stateTableString(state *lua.LState, table *lua.LTable, name string) string 
 
 func (binding *Binding) processRead(state *lua.LState) int {
 	current := binding.checkBlocking(state, "proc:read_line")
-	handle := binding.handle(state, 1, binding.procMetatable)
+	handle := binding.handle(state, binding.procMetatable)
 
 	if !binding.host.ReadLine(handle) {
 		state.Push(lua.LNil)
@@ -1167,7 +1169,7 @@ func (binding *Binding) processRead(state *lua.LState) int {
 
 func (binding *Binding) processWait(state *lua.LState) int {
 	current := binding.checkBlocking(state, "proc:wait")
-	handle := binding.handle(state, 1, binding.procMetatable)
+	handle := binding.handle(state, binding.procMetatable)
 
 	if !binding.host.Wait(handle) {
 		if binding.pending[handle] != nil {
@@ -1203,7 +1205,7 @@ func (binding *Binding) processKill(state *lua.LState) int {
 		return binding.pushHostError(state, err)
 	}
 
-	handle := binding.handle(state, 1, binding.procMetatable)
+	handle := binding.handle(state, binding.procMetatable)
 
 	state.Push(lua.LBool(binding.host.StopProcess(handle, 0)))
 
@@ -1217,7 +1219,7 @@ func (binding *Binding) processStop(state *lua.LState) int {
 		return binding.pushHostError(state, err)
 	}
 
-	handle := binding.handle(state, 1, binding.procMetatable)
+	handle := binding.handle(state, binding.procMetatable)
 	grace := 2 * time.Second
 
 	if state.GetTop() >= 2 && state.Get(2) != lua.LNil {
@@ -1242,7 +1244,7 @@ func (binding *Binding) processSignal(state *lua.LState) int {
 		return binding.pushHostError(state, err)
 	}
 
-	handle := binding.handle(state, 1, binding.procMetatable)
+	handle := binding.handle(state, binding.procMetatable)
 
 	switch state.CheckString(2) {
 	case "kill":
@@ -1262,7 +1264,7 @@ func (binding *Binding) processSignal(state *lua.LState) int {
 
 func (binding *Binding) socketReceive(state *lua.LState) int {
 	current := binding.checkBlocking(state, "ws:receive")
-	handle := binding.handle(state, 1, binding.wsMetatable)
+	handle := binding.handle(state, binding.wsMetatable)
 
 	if !binding.host.Receive(handle) {
 		if closed, ok := binding.closedSockets[handle]; ok {
@@ -1300,7 +1302,7 @@ func (binding *Binding) socketReceive(state *lua.LState) int {
 func (binding *Binding) socketSend(state *lua.LState) int {
 	binding.assertHostCall(state)
 
-	handle := binding.handle(state, 1, binding.wsMetatable)
+	handle := binding.handle(state, binding.wsMetatable)
 	text := state.CheckString(2)
 	kind := websocket.MessageText
 
@@ -1332,7 +1334,7 @@ func (binding *Binding) socketSend(state *lua.LState) int {
 func (binding *Binding) socketClose(state *lua.LState) int {
 	binding.assertHostCall(state)
 
-	handle := binding.handle(state, 1, binding.wsMetatable)
+	handle := binding.handle(state, binding.wsMetatable)
 	code := int(websocket.StatusNormalClosure)
 
 	if state.GetTop() >= 2 && state.Get(2) != lua.LNil {
@@ -1461,7 +1463,7 @@ func (binding *Binding) utc(state *lua.LState) int {
 func (binding *Binding) randomBytes(state *lua.LState) int {
 	binding.assertHostCall(state)
 
-	count := binding.integerOption(state, state.CheckAny(1), "byte count", 0, 1<<20)
+	count := binding.integerOption(state, state.CheckAny(1), "byte count", 0)
 	data := make([]byte, count)
 
 	if _, err := rand.Read(data); err != nil {

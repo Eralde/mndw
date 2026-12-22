@@ -31,8 +31,8 @@ func (e *Engine) transferPending(path string, offsetMs int64, recreateInvalid bo
 					return err
 				}
 
-				if err := pending.Close(); err != nil {
-					return err
+				if closeErr := pending.Close(); closeErr != nil {
+					return closeErr
 				}
 
 				return nil
@@ -49,8 +49,8 @@ func (e *Engine) transferPending(path string, offsetMs int64, recreateInvalid bo
 	}()
 
 	if !pending.HasRows() {
-		if err := pending.Close(); err != nil {
-			return err
+		if closeErr := pending.Close(); closeErr != nil {
+			return closeErr
 		}
 
 		return e.removePending(path)

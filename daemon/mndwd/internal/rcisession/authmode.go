@@ -96,7 +96,9 @@ func (d *AuthModeDetector) probe(ctx context.Context) AuthMode {
 		return AuthModeUnknown
 	}
 
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	switch response.StatusCode {
 	case http.StatusUnauthorized, http.StatusForbidden:

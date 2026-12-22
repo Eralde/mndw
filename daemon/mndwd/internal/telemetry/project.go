@@ -136,9 +136,10 @@ func buildProjected(series SeriesSnapshot, samples []Sample) ProjectedSeries {
 
 	var valueDomain *ProjectedValueDomain
 
-	if series.Unit == "percent" {
+	switch series.Unit {
+	case "percent":
 		valueDomain = &ProjectedValueDomain{Min: 0, Max: 100}
-	} else if series.Unit == "celsius" {
+	case "celsius":
 		valueDomain = temperatureValueDomain(bandSegments)
 	}
 

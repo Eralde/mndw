@@ -814,7 +814,7 @@ func (host *Host) ReadLine(handle Handle) bool {
 		return false
 	}
 
-	return process.requestRead(host)
+	return process.requestRead()
 }
 
 // ReadBytes requests one bounded stdout chunk from a bytes-mode process.
@@ -825,9 +825,9 @@ func (host *Host) ReadBytes(handle Handle) bool {
 		return false
 	}
 
-	return process.requestRead(host)
+	return process.requestRead()
 }
-func (process *managedProcess) requestRead(host *Host) bool {
+func (process *managedProcess) requestRead() bool {
 	process.readMu.Lock()
 
 	defer process.readMu.Unlock()
@@ -944,7 +944,9 @@ func (process *managedProcess) requestDiscard() {
 func (process *managedProcess) readStdout() {
 	defer close(process.stdoutDone)
 
-	defer process.stdout.Close()
+	defer func() {
+		_ = process.stdout.Close()
+	}()
 
 	discarding := process.stdoutMode == processStdoutDiscard
 	readRequested := false
@@ -1105,7 +1107,9 @@ func (process *managedProcess) drainStdout() {
 func (process *managedProcess) readStderr() {
 	defer close(process.stderrDone)
 
-	defer process.stderr.Close()
+	defer func() {
+		_ = process.stderr.Close()
+	}()
 
 	chunk := make([]byte, 4096)
 

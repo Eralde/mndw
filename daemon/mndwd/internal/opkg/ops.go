@@ -47,7 +47,9 @@ func (m *execManager) Update(ctx context.Context) error {
 		return fmt.Errorf("opkg update: %w", err)
 	}
 
-	defer lease.Abort()
+	defer func() {
+		_ = lease.Abort()
+	}()
 
 	out, exitCode, err := m.run(ctx, "opkg", "update")
 	if err != nil {

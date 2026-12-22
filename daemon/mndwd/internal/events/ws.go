@@ -214,7 +214,9 @@ func NewWebSocketHandler(bus *Bus, originCheck func(*http.Request) bool, opts ..
 			return
 		}
 
-		defer connection.Close(websocket.StatusNormalClosure, "")
+		defer func() {
+			_ = connection.Close(websocket.StatusNormalClosure, "")
+		}()
 
 		connection.SetReadLimit(WebSocketReadLimit)
 

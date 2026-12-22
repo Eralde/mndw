@@ -194,8 +194,8 @@ func resolveConfig(args []string, lookup func(string) (string, bool), out io.Wri
 		return cfg, false, errors.New("telemetry maximum unsynced duration must not exceed 15m")
 	}
 
-	if err := validatePersistentSessionConfig(cfg); err != nil {
-		return cfg, false, err
+	if validationErr := validatePersistentSessionConfig(cfg); validationErr != nil {
+		return cfg, false, validationErr
 	}
 
 	controllerURL, err := rcisession.ValidateControllerURLShape(cfg.ControllerURL)

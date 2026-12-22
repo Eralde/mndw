@@ -25,7 +25,7 @@ func printPluginPackages(cfg Config, stdout, stderr io.Writer) error {
 
 		validated, err := manifest.Validate(plugin.Manifest)
 		if err != nil {
-			fmt.Fprintf(stderr, "mndwd: warning: skipping plugin %q with unreadable manifest: %v\n", name, err)
+			_, _ = fmt.Fprintf(stderr, "mndwd: warning: skipping plugin %q with unreadable manifest: %v\n", name, err)
 
 			continue
 		}

@@ -45,7 +45,7 @@ func NewHookHandler(publisher Publisher, normalizer *Normalizer) http.Handler {
 
 		decoder.DisallowUnknownFields()
 
-		if err := decoder.Decode(&hook); err != nil {
+		if decodeErr := decoder.Decode(&hook); decodeErr != nil {
 			writer.WriteHeader(http.StatusBadRequest)
 
 			return
@@ -53,7 +53,7 @@ func NewHookHandler(publisher Publisher, normalizer *Normalizer) http.Handler {
 
 		var trailing any
 
-		if err := decoder.Decode(&trailing); err != io.EOF {
+		if trailingErr := decoder.Decode(&trailing); trailingErr != io.EOF {
 			writer.WriteHeader(http.StatusBadRequest)
 
 			return

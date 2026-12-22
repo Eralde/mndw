@@ -116,8 +116,9 @@ func (host *Host) serveWebSocket(writer http.ResponseWriter, request *http.Reque
 	host.socketMu.Unlock()
 
 	if !route.acceptHook {
-		connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{Subprotocols: websocketSubprotocols(request.Header.Get("Sec-WebSocket-Protocol"))})
-		if err != nil {
+		connection, acceptErr := websocket.Accept(writer, request, &websocket.AcceptOptions{Subprotocols: websocketSubprotocols(request.Header.Get("Sec-WebSocket-Protocol"))})
+
+		if acceptErr != nil {
 			socket.abortPending()
 			host.removeSocket(socket.handle)
 
@@ -727,13 +728,13 @@ func (socket *socketConn) discardQueuedLocked() {
 	socket.closeReason = ""
 }
 
-func (socket *socketConn) requestClose(code int, reason string, cause websocket1013Cause) bool {
+func (socket *socketConn) requestClose(code int, reason string, cause websocket1013Cause) {
 	socket.queueMu.Lock()
 
 	if socket.closed.Load() || socket.closeRequested.Load() {
 		socket.queueMu.Unlock()
 
-		return false
+		return
 	}
 
 	socket.closeRequested.Store(true)
@@ -745,8 +746,6 @@ func (socket *socketConn) requestClose(code int, reason string, cause websocket1
 	socket.enqueueCloseLocked(reason)
 
 	socket.queueMu.Unlock()
-
-	return true
 }
 
 func (socket *socketConn) enqueueCloseLocked(reason string) {
@@ -801,12 +800,6 @@ func (host *Host) completeSocketRead(handle Handle) {
 
 	if socket != nil {
 		socket.completeRead()
-	}
-}
-
-func (host *Host) closeSocket(handle Handle) {
-	if socket, ok := host.socket(handle); ok {
-		socket.closeNow()
 	}
 }
 

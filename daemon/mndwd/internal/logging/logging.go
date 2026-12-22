@@ -128,7 +128,9 @@ func (f *RotatingFile) boundExistingLog() error {
 		return fmt.Errorf("open oversized log file: %w", err)
 	}
 
-	defer input.Close()
+	defer func() {
+		_ = input.Close()
+	}()
 
 	tail := make([]byte, f.limit)
 	read, err := input.ReadAt(tail, info.Size()-f.limit)
@@ -183,10 +185,10 @@ func (f *RotatingFile) openLocked() error {
 		return fmt.Errorf("open log file: %w", err)
 	}
 
-	if err := file.Chmod(0o600); err != nil {
+	if chmodErr := file.Chmod(0o600); chmodErr != nil {
 		_ = file.Close()
 
-		return fmt.Errorf("protect log file: %w", err)
+		return fmt.Errorf("protect log file: %w", chmodErr)
 	}
 
 	info, err := file.Stat()
@@ -217,8 +219,8 @@ func (f *RotatingFile) rotateLocked() error {
 	}
 
 	if _, err := os.Stat(f.path); err == nil {
-		if err := os.Rename(f.path, f.path+".1"); err != nil {
-			return fmt.Errorf("rotate log file: %w", err)
+		if renameErr := os.Rename(f.path, f.path+".1"); renameErr != nil {
+			return fmt.Errorf("rotate log file: %w", renameErr)
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return fmt.Errorf("stat log file before rotation: %w", err)

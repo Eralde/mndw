@@ -253,8 +253,8 @@ func readSecureFile(path string, expectedSize int) ([]byte, error) {
 		return nil, fmt.Errorf("persistent RCI secret file has unsafe type or mode")
 	}
 
-	if err := validateSecureFileMetadata(info); err != nil {
-		return nil, err
+	if metadataErr := validateSecureFileMetadata(info); metadataErr != nil {
+		return nil, metadataErr
 	}
 
 	data, err := os.ReadFile(path)

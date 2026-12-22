@@ -48,8 +48,8 @@ func Open(fsys FS, path string, schema Schema, create bool) (*Ring, error) {
 			return nil, err
 		}
 
-		if err := fsys.MkdirAll(parentDir(path), 0o755); err != nil {
-			return nil, wrapIO("mkdir", err)
+		if mkdirErr := fsys.MkdirAll(parentDir(path), 0o755); mkdirErr != nil {
+			return nil, wrapIO("mkdir", mkdirErr)
 		}
 
 		file, err = fsys.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
@@ -61,10 +61,10 @@ func Open(fsys FS, path string, schema Schema, create bool) (*Ring, error) {
 			return nil, wrapIO("create", err)
 		}
 
-		if err := initializeFile(fsys, file, path, schema, false); err != nil {
+		if initializeErr := initializeFile(fsys, file, path, schema, false); initializeErr != nil {
 			_ = file.Close()
 
-			return nil, err
+			return nil, initializeErr
 		}
 
 		return newRing(file, path, schema, false, false), nil
@@ -81,6 +81,7 @@ func Open(fsys FS, path string, schema Schema, create bool) (*Ring, error) {
 		if !create {
 			_ = file.Close()
 
+			//nolint:errorlint // expose only the stable ErrInvalidHeader category
 			return nil, fmt.Errorf("%w: %v", ErrInvalidHeader, contentErr)
 		}
 

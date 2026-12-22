@@ -1010,19 +1010,19 @@ func (binding *Binding) processValue(handle core.Handle) lua.LValue {
 	return value
 }
 
-func (binding *Binding) handle(state *lua.LState, index int, metatable *lua.LTable) core.Handle {
-	value := state.CheckUserData(index)
+func (binding *Binding) handle(state *lua.LState, metatable *lua.LTable) core.Handle {
+	value := state.CheckUserData(1)
 
 	validProcessHandle := metatable == binding.procMetatable && binding.isProcessMetatable(value.Metatable)
 
 	if value.Metatable != metatable && !validProcessHandle {
-		state.ArgError(index, "expected a host handle")
+		state.ArgError(1, "expected a host handle")
 	}
 
 	handle, ok := value.Value.(uint64)
 
 	if !ok {
-		state.ArgError(index, "invalid host handle")
+		state.ArgError(1, "invalid host handle")
 	}
 
 	return core.Handle(handle)
@@ -1074,7 +1074,8 @@ func validModuleName(name string) bool {
 	for index := 0; index < len(name); index++ {
 		character := name[index]
 
-		if !(character >= 'A' && character <= 'Z' || character >= 'a' && character <= 'z' || character >= '0' && character <= '9' || character == '_') {
+		if (character < 'A' || character > 'Z') && (character < 'a' || character > 'z') &&
+			(character < '0' || character > '9') && character != '_' {
 			return false
 		}
 	}

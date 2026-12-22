@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"unicode/utf8"
@@ -131,7 +132,7 @@ func discardFrameBytes(reader io.Reader, size int64) error {
 	}
 
 	if _, err := io.CopyN(io.Discard, reader, size); err != nil {
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			return io.ErrUnexpectedEOF
 		}
 

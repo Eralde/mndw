@@ -287,7 +287,7 @@ func (binding *Binding) resumeTask(current *task, values ...lua.LValue) {
 
 	binding.activeTaskMu.Unlock()
 
-	status, err, results, panicValue := binding.resume(current, function, arguments...)
+	status, results, panicValue, err := binding.resume(current, function, arguments...)
 
 	binding.activeTaskMu.Lock()
 
@@ -316,8 +316,8 @@ func (binding *Binding) resumeTask(current *task, values ...lua.LValue) {
 			return
 		}
 
-		if err := binding.finishTask(current, results); err != nil {
-			binding.endTask(current, err, true)
+		if finishErr := binding.finishTask(current, results); finishErr != nil {
+			binding.endTask(current, finishErr, true)
 
 			return
 		}
@@ -325,6 +325,7 @@ func (binding *Binding) resumeTask(current *task, values ...lua.LValue) {
 		binding.endTask(current, nil, false)
 	case lua.ResumeError:
 		if err == nil {
+			//nolint:staticcheck // preserve Lua error text written to plugin logs
 			err = fmt.Errorf("Lua task failed")
 		}
 
@@ -334,7 +335,7 @@ func (binding *Binding) resumeTask(current *task, values ...lua.LValue) {
 	}
 }
 
-func (binding *Binding) resume(current *task, function *lua.LFunction, args ...lua.LValue) (status lua.ResumeState, err error, values []lua.LValue, panicValue any) {
+func (binding *Binding) resume(current *task, function *lua.LFunction, args ...lua.LValue) (status lua.ResumeState, values []lua.LValue, panicValue any, err error) {
 	mainTop := binding.state.GetTop()
 	recoveredPanic := false
 	binding.resuming = true
@@ -358,7 +359,7 @@ func (binding *Binding) resume(current *task, function *lua.LFunction, args ...l
 
 	status, err, values = binding.state.Resume(current.thread, function, args...)
 
-	return status, err, values, nil
+	return status, values, nil, err
 }
 
 func (binding *Binding) finishTask(current *task, values []lua.LValue) error {
@@ -430,7 +431,8 @@ func (binding *Binding) endTask(current *task, err error, failed bool) {
 
 		binding.log(binding.taskError(current, err))
 
-		if current.kind == taskHTTP {
+		switch current.kind {
+		case taskHTTP:
 			binding.host.Respond(current.request, core.Response{
 				Status: 500,
 				Headers: map[string][]string{
@@ -438,7 +440,7 @@ func (binding *Binding) endTask(current *task, err error, failed bool) {
 				},
 				Body: []byte(`{"error":"internal error"}`),
 			})
-		} else if current.kind == taskWebSocket {
+		case taskWebSocket:
 			binding.host.CloseSocket(current.socket, 1011, "internal error")
 		}
 	}

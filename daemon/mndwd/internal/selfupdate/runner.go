@@ -139,10 +139,12 @@ func (s *Service) copyHelper() error {
 		return fmt.Errorf("open packaged self-update helper: %w", err)
 	}
 
-	defer source.Close()
+	defer func() {
+		_ = source.Close()
+	}()
 
-	if err := os.MkdirAll(s.stateDir, 0o755); err != nil {
-		return fmt.Errorf("create self-update state directory: %w", err)
+	if mkdirErr := os.MkdirAll(s.stateDir, 0o755); mkdirErr != nil {
+		return fmt.Errorf("create self-update state directory: %w", mkdirErr)
 	}
 
 	data, err := io.ReadAll(source)

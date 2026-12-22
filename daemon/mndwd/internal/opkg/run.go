@@ -95,6 +95,7 @@ func execRun(ctx context.Context, args ...string) (string, int, error) {
 	}
 
 	if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
+		//nolint:errorlint // expose only the stable ErrOpkgUnavailable category
 		return "", 0, fmt.Errorf("%w: %v", ErrOpkgUnavailable, err)
 	}
 
@@ -141,7 +142,9 @@ func (m *execManager) mutateOutput(ctx context.Context, action string, packages 
 		return "", fmt.Errorf("opkg %s: %w", action, err)
 	}
 
-	defer lease.Abort()
+	defer func() {
+		_ = lease.Abort()
+	}()
 
 	commandArgs := append([]string{"opkg"}, args...)
 	commandArgs = append(commandArgs, packages...)

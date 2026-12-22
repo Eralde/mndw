@@ -245,7 +245,9 @@ func (v *Verifier) replay(ctx context.Context, cookie string) Verdict {
 		return VerdictUnknown
 	}
 
-	defer resp.Body.Close()
+	defer func() {
+		_ = resp.Body.Close()
+	}()
 
 	_, _ = io.Copy(io.Discard, resp.Body)
 

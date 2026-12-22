@@ -77,7 +77,9 @@ func (t ControllerHTTPTester) Test(ctx context.Context, token string) (Controlle
 		return ControllerUnreachable, fmt.Errorf("controller test request failed: %w", err)
 	}
 
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	_, _ = io.CopyN(io.Discard, response.Body, 512<<10)
 

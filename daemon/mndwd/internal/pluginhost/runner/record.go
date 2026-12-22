@@ -175,7 +175,9 @@ type recordedProcess struct {
 func (process *recordedProcess) tee(source *os.File, destination *os.File, stdout bool) {
 	defer process.streams.Done()
 
-	defer destination.Close()
+	defer func() {
+		_ = destination.Close()
+	}()
 
 	buffer := make([]byte, 32*1024)
 	var pending []byte

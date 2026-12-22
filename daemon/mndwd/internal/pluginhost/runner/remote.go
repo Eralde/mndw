@@ -212,8 +212,8 @@ func (remote *Remote) Start(program Program) (Process, error) {
 		return nil, err
 	}
 
-	if err := remote.acquire(); err != nil {
-		return nil, err
+	if acquireErr := remote.acquire(); acquireErr != nil {
+		return nil, acquireErr
 	}
 
 	process, err := remote.start(token, program, script)
@@ -332,7 +332,6 @@ type marker struct {
 	kind  string
 	group int
 	pid   int
-	code  int
 }
 
 func (found marker) startError(program string, path string) error {

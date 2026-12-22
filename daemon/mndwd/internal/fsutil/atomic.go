@@ -33,20 +33,20 @@ func WriteFileAtomic(path string, data []byte, perm os.FileMode) error {
 		return fmt.Errorf("write %s: write temporary file: %w", path, io.ErrShortWrite)
 	}
 
-	if err := temporary.Chmod(perm); err != nil {
-		return fmt.Errorf("write %s: chmod temporary file: %w", path, err)
+	if chmodErr := temporary.Chmod(perm); chmodErr != nil {
+		return fmt.Errorf("write %s: chmod temporary file: %w", path, chmodErr)
 	}
 
-	if err := temporary.Sync(); err != nil {
-		return fmt.Errorf("write %s: sync temporary file: %w", path, err)
+	if syncErr := temporary.Sync(); syncErr != nil {
+		return fmt.Errorf("write %s: sync temporary file: %w", path, syncErr)
 	}
 
-	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("write %s: close temporary file: %w", path, err)
+	if closeErr := temporary.Close(); closeErr != nil {
+		return fmt.Errorf("write %s: close temporary file: %w", path, closeErr)
 	}
 
-	if err := os.Rename(temporaryPath, path); err != nil {
-		return fmt.Errorf("write %s: rename temporary file: %w", path, err)
+	if renameErr := os.Rename(temporaryPath, path); renameErr != nil {
+		return fmt.Errorf("write %s: rename temporary file: %w", path, renameErr)
 	}
 
 	dir, err := os.Open(directory)

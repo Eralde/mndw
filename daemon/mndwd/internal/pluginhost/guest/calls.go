@@ -118,15 +118,16 @@ func (guest *Guest) completeOversizedAnswer(id uint64, cause oversizedAnswerCaus
 		return
 	}
 
-	if pending.op == "http.request" {
+	switch pending.op {
+	case "http.request":
 		if cause == oversizedAnswerBudget {
 			guest.host.RecordBudgetRefusedAnswer()
 		}
 
 		guest.host.Respond(pending.handle, core.Response{Status: http.StatusServiceUnavailable, Body: []byte("backend response exceeds host buffer budget\n")})
-	} else if pending.op == "diagnostics" {
+	case "diagnostics":
 		pending.diagnostics <- json.RawMessage(`{}`)
-	} else if pending.op == "ws.open" {
+	case "ws.open":
 		if cause == oversizedAnswerBudget {
 			guest.host.RecordBudgetRefusedAnswer()
 		}
@@ -385,19 +386,18 @@ func (guest *Guest) handleError(value frame.Frame) error {
 		return fmt.Errorf("guest protocol: error for unknown call %d", answer.ID)
 	}
 
-	if pending.op == "diagnostics" {
+	switch pending.op {
+	case "diagnostics":
 		pending.diagnostics <- json.RawMessage(`{}`)
 
 		return nil
-	}
-
-	if pending.op == "http.request" {
+	case "http.request":
 		if answer.Code == "busy" {
 			guest.host.Respond(pending.handle, core.Response{Status: http.StatusServiceUnavailable, Body: []byte("backend is busy")})
 		} else {
 			guest.host.Respond(pending.handle, core.Response{Status: http.StatusInternalServerError, Body: []byte("backend request failed\n")})
 		}
-	} else if pending.op == "ws.open" {
+	case "ws.open":
 		status := answer.Status
 
 		if status == 0 {
@@ -652,7 +652,8 @@ func (guest *Guest) queueServiceAnswer(id uint64, fields map[string]any, payload
 	}
 
 	select {
-	case <-done:
+	case writeErr := <-done:
+		_ = writeErr
 	case <-guest.writer.done:
 	}
 }
@@ -1034,7 +1035,9 @@ func (guest *Guest) handleProcessCapture(id uint64, fields map[string]json.RawMe
 			release()
 		} else {
 			select {
-			case <-done:
+			case writeErr := <-done:
+				_ = writeErr
+
 				release()
 			case <-guest.writer.done:
 				release()

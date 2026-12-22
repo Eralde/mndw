@@ -156,7 +156,7 @@ func (h *Handler) handleCapability(w http.ResponseWriter, r *http.Request) {
 		report["lastEnumerationErrorAt"] = cacheStatus.LastErrorAt
 	}
 
-	writeJSON(w, h.logger, http.StatusOK, report)
+	writeJSON(w, h.logger, report)
 }
 
 type ControllerCapability struct {
@@ -200,7 +200,7 @@ func (h *Handler) handleControllerTest(w http.ResponseWriter, r *http.Request) {
 
 	verdict, _ := h.service.TestController(r.Context(), h.tester, request.Token)
 
-	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": string(verdict)})
+	writeJSON(w, h.logger, map[string]string{"result": string(verdict)})
 }
 
 // handleControllerRecheck tests the stored token without receiving or returning
@@ -230,7 +230,7 @@ func (h *Handler) handleControllerRecheck(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": string(verdict)})
+	writeJSON(w, h.logger, map[string]string{"result": string(verdict)})
 }
 
 func (h *Handler) handleControllerSave(w http.ResponseWriter, r *http.Request) {
@@ -271,7 +271,7 @@ func (h *Handler) handleControllerSave(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": string(verdict)})
+	writeJSON(w, h.logger, map[string]string{"result": string(verdict)})
 }
 
 func (h *Handler) handleControllerDelete(w http.ResponseWriter, r *http.Request) {
@@ -291,7 +291,7 @@ func (h *Handler) handleControllerDelete(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": "cleared"})
+	writeJSON(w, h.logger, map[string]string{"result": "cleared"})
 }
 
 func (h *Handler) handleEnabled(w http.ResponseWriter, r *http.Request) {
@@ -344,7 +344,7 @@ func (h *Handler) handleEnabled(w http.ResponseWriter, r *http.Request) {
 		result = "enabled"
 	}
 
-	writeJSON(w, h.logger, http.StatusOK, map[string]string{"result": result})
+	writeJSON(w, h.logger, map[string]string{"result": result})
 }
 
 func (h *Handler) csrf(w http.ResponseWriter, r *http.Request) bool {
@@ -364,7 +364,9 @@ func decodeJSON(w http.ResponseWriter, logger *slog.Logger, r *http.Request, des
 		return io.EOF
 	}
 
-	defer r.Body.Close()
+	defer func() {
+		_ = r.Body.Close()
+	}()
 
 	decoder := json.NewDecoder(r.Body)
 
@@ -387,10 +389,10 @@ func decodeJSON(w http.ResponseWriter, logger *slog.Logger, r *http.Request, des
 	return nil
 }
 
-func writeJSON(w http.ResponseWriter, logger *slog.Logger, status int, body any) {
+func writeJSON(w http.ResponseWriter, logger *slog.Logger, body any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Referrer-Policy", "no-referrer")
-	httpx.WriteJSON(w, logger, status, body)
+	httpx.WriteJSON(w, logger, http.StatusOK, body)
 }
 
 func writeSessionError(w http.ResponseWriter, logger *slog.Logger, status int, code, message string) {

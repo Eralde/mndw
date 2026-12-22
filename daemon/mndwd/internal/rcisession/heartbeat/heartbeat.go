@@ -65,7 +65,9 @@ func (p Probe) Run(ctx context.Context, client *http.Client, baseURL string) Res
 		return Result{Err: err, Transient: true}
 	}
 
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	if response.StatusCode == http.StatusUnauthorized || response.StatusCode == http.StatusForbidden {
 		return Result{Status: response.StatusCode, Unauthorized: true}

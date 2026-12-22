@@ -267,6 +267,7 @@ func readRequestFrame(reader *rcisock.Reader[rcisock.RequestFrame]) (rcisock.Req
 		return rcisock.RequestFrame{}, err
 	}
 
+	//nolint:errorlint // only ErrBadRequest should be observable through errors.Is
 	return rcisock.RequestFrame{}, fmt.Errorf("%w: invalid request frame: %v", proxy.ErrBadRequest, err)
 }
 

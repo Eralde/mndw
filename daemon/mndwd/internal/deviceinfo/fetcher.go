@@ -85,14 +85,16 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, cookie string) (Snapshot, error
 		return Snapshot{}, fmt.Errorf("fetch ndmConstants: %w", err)
 	}
 
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	if response.StatusCode < http.StatusOK || response.StatusCode >= http.StatusMultipleChoices {
-		err := fmt.Errorf("device returned HTTP %d", response.StatusCode)
+		statusErr := fmt.Errorf("device returned HTTP %d", response.StatusCode)
 
-		f.logFailure("fetch ndmConstants", err)
+		f.logFailure("fetch ndmConstants", statusErr)
 
-		return Snapshot{}, err
+		return Snapshot{}, statusErr
 	}
 
 	data, overLimit, err := httpx.ReadLimited(response.Body, f.maxBytes)
@@ -103,11 +105,11 @@ func (f *HTTPFetcher) Fetch(ctx context.Context, cookie string) (Snapshot, error
 	}
 
 	if overLimit {
-		err := fmt.Errorf("ndmConstants response exceeds %d bytes", f.maxBytes)
+		limitErr := fmt.Errorf("ndmConstants response exceeds %d bytes", f.maxBytes)
 
-		f.logFailure("read ndmConstants", err)
+		f.logFailure("read ndmConstants", limitErr)
 
-		return Snapshot{}, err
+		return Snapshot{}, limitErr
 	}
 
 	snapshot, err := parseConstants(data)

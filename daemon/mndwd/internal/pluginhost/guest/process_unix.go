@@ -47,12 +47,12 @@ func startGuestProcess(path string, args []string, output io.Writer, environment
 	command.Stderr = output
 	command.WaitDelay = time.Second
 
-	if err := command.Start(); err != nil {
+	if startErr := command.Start(); startErr != nil {
 		_ = stdin.Close()
 		_ = hostFile.Close()
 		_ = guestFile.Close()
 
-		return nil, nil, err
+		return nil, nil, startErr
 	}
 
 	_ = stdin.Close()

@@ -178,7 +178,7 @@ func (c *Capability) startLocked(ctx context.Context) error {
 			return err
 		}
 
-		c.setGathering(false)
+		c.clearGathering()
 
 		return nil
 	}
@@ -239,7 +239,7 @@ func (c *Capability) startLocked(ctx context.Context) error {
 	go func() {
 		defer close(runDone)
 
-		if err := system.Run(runCtx, engine, c.config.WaitUntil); err != nil && !errors.Is(err, context.Canceled) {
+		if err := system.Run(runCtx, engine, c.config.WaitUntil); !errors.Is(err, context.Canceled) {
 			c.config.Logger.Error("telemetry ring engine stopped", "error", err)
 		}
 	}()
@@ -305,7 +305,7 @@ func (c *Capability) Close(ctx context.Context) error {
 	done := c.beginStopLocked()
 	c.closed = true
 
-	c.setGathering(false)
+	c.clearGathering()
 
 	release := c.lockRelease
 
@@ -353,7 +353,7 @@ func (c *Capability) SetEnabled(ctx context.Context, enabled bool) error {
 		c.enabled = false
 		done := c.beginStopLocked()
 
-		c.setGathering(false)
+		c.clearGathering()
 		c.mu.Unlock()
 
 		stopCtx, cancel := context.WithTimeout(ctx, disableStopTimeout)
@@ -380,7 +380,7 @@ func (c *Capability) SetEnabled(ctx context.Context, enabled bool) error {
 	if err := c.startLocked(ctx); err != nil {
 		c.enabled = false
 
-		c.setGathering(false)
+		c.clearGathering()
 		c.mu.Unlock()
 
 		return err
@@ -449,15 +449,15 @@ func (c *Capability) publishEmpty(enabled bool) {
 	c.cache.Publish(snapshot)
 }
 
-func (c *Capability) setGathering(enabled bool) {
+func (c *Capability) clearGathering() {
 	snapshot, err := c.cache.Get(context.Background(), true)
 	if err != nil || snapshot == nil {
-		c.publishEmpty(enabled)
+		c.publishEmpty(false)
 
 		return
 	}
 
-	snapshot.Gathering.Enabled = enabled
+	snapshot.Gathering.Enabled = false
 
 	c.cache.Publish(snapshot)
 }

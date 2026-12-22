@@ -258,31 +258,31 @@ func (guest *Guest) Load(host *core.Host) error {
 	guest.mu.Unlock()
 
 	go func() {
-		err := command.Wait()
+		waitErr := command.Wait()
 
 		close(guest.waitDone)
 
 		if !guest.closing.Load() {
-			if err == nil {
-				err = errors.New("guest exited unexpectedly")
+			if waitErr == nil {
+				waitErr = errors.New("guest exited unexpectedly")
 			}
 
-			guest.fail(fmt.Errorf("guest process ended: %w", err))
+			guest.fail(fmt.Errorf("guest process ended: %w", waitErr))
 		}
 	}()
 
 	guest.writer = guest.newProtocolWriter(connection)
 
-	if err := guest.writer.writeControl(guest.helloFrame()); err != nil {
+	if writeErr := guest.writer.writeControl(guest.helloFrame()); writeErr != nil {
 		guest.stopProcess()
 
-		return fmt.Errorf("send hello: %w", err)
+		return fmt.Errorf("send hello: %w", writeErr)
 	}
 
-	if err := connection.SetReadDeadline(time.Now().Add(guest.config.ReadyTimeout)); err != nil {
+	if deadlineErr := connection.SetReadDeadline(time.Now().Add(guest.config.ReadyTimeout)); deadlineErr != nil {
 		guest.stopProcess()
 
-		return fmt.Errorf("set ready deadline: %w", err)
+		return fmt.Errorf("set ready deadline: %w", deadlineErr)
 	}
 
 	ready, err := frame.DecodeFrame(guest.reader)
@@ -571,8 +571,6 @@ func (guest *Guest) DiagnosticsJSON() json.RawMessage {
 
 // Close kills and reaps the guest after the host stops.
 func (guest *Guest) Close() error {
-	var closeErr error
-
 	guest.closeOnce.Do(func() {
 		guest.closing.Store(true)
 
@@ -587,10 +585,10 @@ func (guest *Guest) Close() error {
 			guest.writer.close()
 		}
 
-		closeErr = guest.stopProcess()
+		guest.stopProcess()
 	})
 
-	return closeErr
+	return nil
 }
 
 // CancelRequests tells the guest to stop host calls whose client work was refused during shutdown.
@@ -657,7 +655,7 @@ func (guest *Guest) shutdownGuestProcess(reason core.ShutdownReason) {
 	}
 
 	if guest.command == nil || guest.command.Process == nil || guest.writer == nil {
-		_ = guest.stopProcess()
+		guest.stopProcess()
 
 		return
 	}
@@ -676,7 +674,7 @@ func (guest *Guest) shutdownGuestProcess(reason core.ShutdownReason) {
 		"deadlineMs": deadlineMS,
 		"reason":     string(reason),
 	}, nil)); err != nil {
-		_ = guest.stopProcess()
+		guest.stopProcess()
 
 		return
 	}
@@ -688,7 +686,7 @@ func (guest *Guest) shutdownGuestProcess(reason core.ShutdownReason) {
 	select {
 	case <-guest.waitDone:
 	case <-timer.C:
-		_ = guest.stopProcess()
+		guest.stopProcess()
 	}
 }
 
@@ -698,7 +696,7 @@ func (guest *Guest) beforeWrite(value frame.Frame) {
 	}
 }
 
-func (guest *Guest) stopProcess() error {
+func (guest *Guest) stopProcess() {
 	guest.closing.Store(true)
 
 	if guest.writer != nil {
@@ -710,14 +708,12 @@ func (guest *Guest) stopProcess() error {
 	}
 
 	if guest.command == nil || guest.command.Process == nil {
-		return nil
+		return
 	}
 
 	guest.Kill()
 
 	<-guest.waitDone
-
-	return nil
 }
 
 func (guest *Guest) framePayloadLimit(header map[string]json.RawMessage) int64 {

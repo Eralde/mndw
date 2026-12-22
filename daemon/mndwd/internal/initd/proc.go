@@ -94,7 +94,9 @@ func readProcValue(path string, limit int) (string, error) {
 		return "", err
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	data, err := io.ReadAll(io.LimitReader(file, int64(limit)))
 

@@ -1,3 +1,5 @@
+import {DragPreview} from './drag-preview.js';
+
 /** A rectangle in viewport coordinates, as `getBoundingClientRect()` gives it. */
 export interface Rect {
   top: number;
@@ -192,6 +194,21 @@ const entryOf = (item: HTMLElement): DragEntry | undefined => {
   };
 };
 
+/** The entry of row `id`, at the top level or in a group. */
+const findEntry = (entries: readonly DragEntry[], id: string): DragEntry | undefined => {
+  return entries.find((entry) => entry.id === id)
+    ?? entries.flatMap((entry) => entry.group?.children ?? []).find((entry) => entry.id === id);
+};
+
+/** The element a floating copy of row `id` is made from: a leaf row, or the header of a group. */
+const previewSource = (list: HTMLElement, id: string): HTMLElement | undefined => {
+  const row = [...list.querySelectorAll<HTMLElement>('li[data-row-id]')].find((item) => item.dataset.rowId === id);
+
+  return row?.classList.contains('menu-group') === true
+    ? row.querySelector<HTMLElement>('.menu-row--group') ?? undefined
+    : row;
+};
+
 /** Reads the rows of the editor's list as they are drawn now. */
 export const readDragEntries = (list: HTMLElement): DragEntry[] => {
   return [...list.children].flatMap((child): DragEntry[] => {
@@ -228,6 +245,8 @@ export interface PointerReorderOptions {
   onChange: (state: ReorderState | undefined) => void;
   /** The pointer was released over a place the row can go to. */
   onDrop: (rowId: string, target: DropTarget) => void;
+  /** True when movement animations must not run (the floating copy still follows the pointer). */
+  reducedMotion?: () => boolean;
   /** Frame scheduling, replaceable in tests. */
   requestFrame?: (callback: (time: number) => void) => number;
   cancelFrame?: (handle: number) => void;
@@ -242,6 +261,8 @@ interface ActiveDrag {
   /** False until the pointer moved far enough to tell a drag from a tap. */
   dragging: boolean;
   target: DropTarget | undefined;
+  /** The floating copy of the row, from the first move of the drag. */
+  preview: DragPreview | undefined;
   frame: number | undefined;
   previousFrameTime: number | undefined;
   fractionalScroll: number;
@@ -261,6 +282,9 @@ const MAX_FRAME_DELTA_MS = 50;
  */
 export class PointerReorder {
   private active: ActiveDrag | undefined;
+
+  /** The copy of a row that was dropped or sent back and is still moving into its place. */
+  private settling: DragPreview | undefined;
 
   private readonly requestFrame: (callback: (time: number) => void) => number;
 
@@ -285,6 +309,8 @@ export class PointerReorder {
 
     const point = {clientX: event.clientX, clientY: event.clientY};
 
+    this.settling?.remove();
+    this.settling = undefined;
     this.active = {
       rowId,
       pointerId: event.pointerId,
@@ -293,6 +319,7 @@ export class PointerReorder {
       point,
       dragging: false,
       target: undefined,
+      preview: undefined,
       frame: undefined,
       previousFrameTime: undefined,
       fractionalScroll: 0,
@@ -319,6 +346,8 @@ export class PointerReorder {
 
   public destroy(): void {
     this.finish();
+    this.settling?.remove();
+    this.settling = undefined;
   }
 
   private readonly preventDefault = (event: Event): void => {
@@ -350,8 +379,10 @@ export class PointerReorder {
       }
 
       active.dragging = true;
+      this.showPreview(active);
     }
 
+    active.preview?.move(active.point);
     this.refresh();
   };
 
@@ -375,7 +406,7 @@ export class PointerReorder {
     const rowId = active.rowId;
 
     // The state is cleared before the drop changes the list, so no row is drawn as dragged after it moved.
-    this.finish();
+    this.finish(true);
 
     if (target !== undefined) {
       this.options.onDrop(rowId, target);
@@ -401,7 +432,7 @@ export class PointerReorder {
       event.stopPropagation();
     }
 
-    this.finish();
+    this.finish(true);
   };
 
   private readonly handleHidden = (): void => {
@@ -413,6 +444,26 @@ export class PointerReorder {
   private readonly handleBlur = (): void => {
     this.finish();
   };
+
+  private showPreview(active: ActiveDrag): void {
+    const list = this.options.list();
+    const source = list === undefined ? undefined : previewSource(list, active.rowId);
+
+    if (source !== undefined) {
+      active.preview = new DragPreview({
+        source,
+        grab: active.start,
+        reducedMotion: this.options.reducedMotion,
+      });
+    }
+  }
+
+  /** The place row `id` is drawn at now (a group's header), for the copy to settle onto. */
+  private placeOf(id: string): Rect | undefined {
+    const list = this.options.list();
+
+    return list === undefined ? undefined : findEntry(readDragEntries(list), id)?.rect;
+  }
 
   /** Finds the drop place under the pointer, and scrolls if the pointer is near an edge of the scrolled area. */
   private refresh(): void {
@@ -426,8 +477,7 @@ export class PointerReorder {
     }
 
     const entries = readDragEntries(list);
-    const own = entries.find((entry) => entry.id === active.rowId)
-      ?? entries.flatMap((entry) => entry.group?.children ?? []).find((entry) => entry.id === active.rowId);
+    const own = findEntry(entries, active.rowId);
 
     // The row went away while it was dragged (the menu was replaced or undone).
     if (own === undefined) {
@@ -503,7 +553,11 @@ export class PointerReorder {
     }
   }
 
-  private finish(): void {
+  /**
+   * Ends the drag. `settle`: the floating copy moves onto the row's place (after a drop, or back to where the row was)
+   * and goes away there; otherwise it is removed at once.
+   */
+  private finish(settle = false): void {
     const active = this.active;
 
     if (active === undefined) {
@@ -530,6 +584,13 @@ export class PointerReorder {
 
     if (handle.hasPointerCapture?.(active.pointerId) === true) {
       handle.releasePointerCapture(active.pointerId);
+    }
+
+    if (settle && active.preview !== undefined) {
+      this.settling = active.preview;
+      active.preview.settle(() => this.placeOf(active.rowId));
+    } else {
+      active.preview?.remove();
     }
 
     if (active.dragging) {

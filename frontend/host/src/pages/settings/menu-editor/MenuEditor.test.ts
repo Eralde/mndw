@@ -85,7 +85,12 @@ describe('MenuEditor', () => {
       'Tools',
       'Separator',
     ]);
-    expect(target.querySelector('.menu-group__empty')?.textContent).toContain('No items');
+    expect(target.querySelector('.menu-group__empty')?.textContent).toBe(
+      'Empty group, not shown in the menu. Drag an item here, or pick this group in "Move to".',
+    );
+    // Only the group without rows is drawn as empty (muted title, dashed drop area).
+    expect([...target.querySelectorAll('.menu-group--empty')].map((group) => (group as HTMLElement).dataset.rowId))
+      .toEqual(['g-tools']);
     expect(target.querySelector('.menu-locked')?.textContent).toContain('Settings always stays at the bottom');
   });
 
@@ -309,6 +314,47 @@ describe('MenuEditor drag', () => {
     expect(target.querySelector('.menu-drop-line')).toBeNull();
     expect(announcement()).toBe('');
     expect(kit.menu.undo()).toBe(false);
+  });
+
+  it('shows a copy of the dragged row under the pointer, and takes it away when the pointer is released', () => {
+    drag('host:dashboard', 124);
+
+    const copies = document.querySelectorAll('.menu-drag-preview');
+
+    expect(copies.length).toBe(1);
+    expect(copies[0]?.textContent).toContain('Dashboard');
+    expect(copies[0]?.querySelectorAll('[data-row-id], [id]').length).toBe(0);
+    expect(target.querySelectorAll('[data-row-id="host:dashboard"]').length).toBeGreaterThan(0);
+
+    drop('host:dashboard', 124);
+    // The copy settles for a moment; with the next drag it is gone for good.
+    pointer('host:dashboard', 'pointerdown', 10);
+
+    expect(document.querySelector('.menu-drag-preview')).toBeNull();
+  });
+
+  it('leaves no copy behind when the editor is closed in the middle of a drag, or the menu changes under it', () => {
+    drag('host:dashboard', 124);
+    drop('host:dashboard', 124);
+    drag('host:dashboard', 26);
+
+    expect(document.querySelector('.menu-drag-preview')).not.toBeNull();
+
+    kit.menu.undo();
+    flushSync();
+
+    expect(document.querySelector('.menu-drag-preview')).toBeNull();
+
+    drag('host:packages', 124);
+
+    expect(document.querySelector('.menu-drag-preview')).not.toBeNull();
+
+    void unmount(instance);
+
+    expect(document.querySelector('.menu-drag-preview')).toBeNull();
+
+    // The cleanup after each test unmounts what is mounted.
+    ({instance, target} = kit.mountSettings());
   });
 
   it('takes a row out of a group onto the top level with a finger', () => {

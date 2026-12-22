@@ -266,6 +266,7 @@ function handleMoveTo(event: Event, id: string): void {
       {#if row.kind === 'group'}
         <li
           class="menu-group"
+          class:menu-group--empty={row.items.length === 0}
           class:menu-group--dragging={drag?.rowId === row.id}
           class:menu-group--target={drag?.target?.parentId === row.id}
           data-row-id={row.id}
@@ -348,6 +349,7 @@ function handleMoveTo(event: Event, id: string): void {
 
 <style>
 .menu-editor {
+  container-type: inline-size;
   position: relative;
   display: grid;
   gap: var(--mndw-space-3);
@@ -369,9 +371,10 @@ function handleMoveTo(event: Event, id: string): void {
   cursor: grabbing;
 }
 
+/* The row stays where it was, dimmed, so the list does not jump; the copy under the pointer is the row at full strength. */
 .menu-row--dragging,
 .menu-group--dragging {
-  opacity: 0.5;
+  opacity: 0.4;
 }
 
 .menu-group--target {
@@ -408,10 +411,22 @@ function handleMoveTo(event: Event, id: string): void {
   margin-inline-start: var(--mndw-space-6);
 }
 
+/* An empty group is a drop area: its note is the dashed box to drop into, and its title is muted like a separator that is not drawn (the group is not in the menu). */
 .menu-group__empty {
   margin: var(--mndw-space-2) 0 0 var(--mndw-space-6);
+  padding: var(--mndw-space-3);
+  border: var(--mndw-border-w) dashed var(--mndw-border);
+  border-radius: var(--mndw-radius-md);
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
+}
+
+.menu-group--empty .menu-row--group .menu-row__main {
+  opacity: 0.7;
+}
+
+.menu-group--target > .menu-group__empty {
+  border-color: var(--mndw-accent);
 }
 
 .menu-row {
@@ -423,6 +438,27 @@ function handleMoveTo(event: Event, id: string): void {
   border: var(--mndw-border-w) solid var(--mndw-border);
   border-radius: var(--mndw-radius-md);
   background: var(--mndw-surface);
+}
+
+/* The floating copy of the dragged row (made in `drag-preview.ts`, put on the page body, so styled globally): the row
+   lifted off the list, at the row's width, moved by `transform` only. Above the sidebar, below the overlay layers. Written
+   after `.menu-row`, whose border and background it replaces. */
+:global(.menu-drag-preview) {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 900;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform;
+}
+
+:global(.menu-drag-preview > .menu-row) {
+  border-color: var(--mndw-accent);
+  background: var(--mndw-surface-raised);
+  box-shadow: var(--mndw-shadow-2);
 }
 
 .menu-row--dim .menu-row__main {
@@ -458,17 +494,57 @@ function handleMoveTo(event: Event, id: string): void {
   font: var(--mndw-type-caption);
 }
 
+/* Every row has the same four columns, so "Move to" and the buttons line up from row to row: "Move to" (or a group's
+   "Edit", at its right edge), a slot for Delete (empty on rows that have none), Up, Down. The first column is wide
+   enough for the longer Russian placeholder ("Переместить в" needs about 7rem of text in the select). */
 .menu-row__controls {
-  display: flex;
+  --menu-row-slot: max(2.5rem, var(--mndw-target-min));
+
+  display: grid;
   flex: 0 0 auto;
-  flex-wrap: wrap;
+  grid-template-columns: 10rem repeat(3, var(--menu-row-slot));
   gap: var(--mndw-space-1);
   align-items: center;
+  justify-items: center;
   margin-inline-start: auto;
 }
 
-.menu-row__move-to {
-  min-width: 9rem;
+.menu-row__controls > .menu-row__move-to {
+  grid-column: 1;
+  justify-self: stretch;
+  min-width: 0;
+}
+
+.menu-row__controls > [data-control='edit'] {
+  grid-column: 1;
+  justify-self: end;
+}
+
+.menu-row__controls > [data-control='delete'] {
+  grid-column: 2;
+}
+
+.menu-row__controls > [data-control='up'] {
+  grid-column: 3;
+}
+
+.menu-row__controls > [data-control='down'] {
+  grid-column: 4;
+}
+
+/* Where the editor is too narrow for the four fixed columns in a nested row (indent, padding and borders included:
+   22rem and a little), every row takes the width it has instead: "Move to" gets a line of its own across the whole
+   row, and the buttons keep their slots under it, at the right. It is the same for every row, so nothing overflows
+   and the rows still agree with each other. */
+@container (max-width: 22.25rem) {
+  .menu-row__controls {
+    flex: 1 1 100%;
+    grid-template-columns: minmax(0, 1fr) repeat(3, var(--menu-row-slot));
+  }
+
+  .menu-row__controls > .menu-row__move-to {
+    grid-column: 1 / -1;
+  }
 }
 
 .menu-locked {

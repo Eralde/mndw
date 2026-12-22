@@ -449,4 +449,181 @@ describe('PointerReorder', () => {
       expect(frames.size).toBe(0);
     });
   });
+
+  describe('the floating copy of the row', () => {
+    let animationFrames: Array<() => void>;
+
+    const copy = (): HTMLElement | null => document.querySelector<HTMLElement>('.menu-drag-preview');
+    const runAnimationFrame = (): void => animationFrames.splice(0).forEach((callback) => callback());
+
+    beforeEach(() => {
+      animationFrames = [];
+      vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        animationFrames.push(() => callback(0));
+
+        return animationFrames.length;
+      });
+      vi.spyOn(window, 'cancelAnimationFrame').mockImplementation(() => {
+        animationFrames = [];
+      });
+    });
+
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it('appears with the first move, not with the press, and stays out of the list and the page\'s content', () => {
+      send('pointerdown', {clientX: 10, clientY: 200});
+
+      expect(copy()).toBeNull();
+
+      send('pointermove', {clientX: 12, clientY: 201});
+
+      expect(copy()).toBeNull();
+
+      send('pointermove', {clientX: 100, clientY: 150});
+
+      expect(copy()?.parentElement).toBe(document.body);
+      expect(copy()?.getAttribute('aria-hidden')).toBe('true');
+      expect(list.contains(copy())).toBe(false);
+      expect(document.querySelectorAll('[data-row-id="f"]').length).toBe(1);
+    });
+
+    it('keeps the grab offset: it sits where the row would be, moved with the pointer', () => {
+      send('pointerdown', {clientX: 10, clientY: 200});
+      send('pointermove', {clientX: 10, clientY: 150});
+
+      // The row's corner is at (0, 192): the pointer was 10 right and 8 below it.
+      expect(copy()?.style.transform).toBe('translate3d(0px, 142px, 0)');
+      expect(copy()?.style.width).toBe('300px');
+
+      send('pointermove', {clientX: 110, clientY: 90});
+
+      expect(copy()?.style.transform).toBe('translate3d(100px, 82px, 0)');
+    });
+
+    it('makes one copy only: a second finger pressing, moving and lifting makes none and does not end the drag', () => {
+      send('pointerdown', {clientX: 10, clientY: 200});
+      send('pointermove', {clientX: 100, clientY: 150});
+      send('pointerdown', {pointerId: 2, isPrimary: false, pointerType: 'touch', clientX: 40, clientY: 60});
+      send('pointermove', {pointerId: 2, isPrimary: false, pointerType: 'touch', clientX: 60, clientY: 80});
+      send('pointerup', {pointerId: 2, isPrimary: false, pointerType: 'touch', clientX: 60, clientY: 80});
+
+      expect(document.querySelectorAll('.menu-drag-preview').length).toBe(1);
+
+      send('pointermove', {clientX: 110, clientY: 140});
+
+      expect(copy()?.style.transform).toBe('translate3d(100px, 132px, 0)');
+    });
+
+    it.each([
+      ['pointercancel', () => send('pointercancel')],
+      ['lostpointercapture', () => send('lostpointercapture')],
+      ['the page losing focus', () => window.dispatchEvent(new Event('blur'))],
+      ['cancel()', () => reorder.cancel()],
+      ['destroy()', () => reorder.destroy()],
+    ])('is removed at once on %s', (_name, end) => {
+      send('pointerdown', {clientX: 10, clientY: 200});
+      send('pointermove', {clientX: 100, clientY: 150});
+
+      expect(copy()).not.toBeNull();
+
+      end();
+
+      expect(copy()).toBeNull();
+      expect(animationFrames).toEqual([]);
+    });
+
+    it('settles on the row\'s new place after a drop and is gone after the transition', () => {
+      send('pointerdown', {clientX: 10, clientY: 200});
+      send('pointermove', {clientX: 100, clientY: 114});
+      send('pointerup', {clientX: 100, clientY: 114});
+
+      // The drop is done; the copy waits for the page to draw it, then moves to where the row is now.
+      expect(copy()).not.toBeNull();
+
+      vi.spyOn(list.querySelector('[data-row-id="f"]') as Element, 'getBoundingClientRect').mockReturnValue(
+        {top: 100, bottom: 120, left: 24, right: 300} as DOMRect,
+      );
+      runAnimationFrame();
+
+      expect(copy()?.style.transform).toBe('translate3d(24px, 100px, 0)');
+      expect(copy()?.style.transition).toContain('transform');
+
+      vi.advanceTimersByTime(300);
+
+      expect(copy()).toBeNull();
+    });
+
+    it('goes back to the row on Escape, and is gone after the transition', () => {
+      send('pointerdown', {clientX: 10, clientY: 200});
+      send('pointermove', {clientX: 100, clientY: 114});
+      document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+
+      expect(copy()).not.toBeNull();
+
+      runAnimationFrame();
+
+      expect(copy()?.style.transform).toBe('translate3d(0px, 192px, 0)');
+
+      vi.advanceTimersByTime(300);
+
+      expect(copy()).toBeNull();
+    });
+
+    it('does not animate with reduced motion: it follows the pointer and is removed at once on release', () => {
+      reorder.destroy();
+      reorder = new PointerReorder({
+        list: () => list,
+        scroller: () => scroller,
+        onChange: () => undefined,
+        onDrop: () => undefined,
+        reducedMotion: () => true,
+      });
+      handle.addEventListener('pointerdown', (event) => reorder.start(event, 'f'));
+      send('pointerdown', {clientX: 10, clientY: 200});
+      send('pointermove', {clientX: 100, clientY: 150});
+
+      expect(copy()?.style.transform).toBe('translate3d(90px, 142px, 0)');
+
+      send('pointerup', {clientX: 100, clientY: 150});
+
+      expect(copy()).toBeNull();
+      expect(animationFrames).toEqual([]);
+    });
+
+    it('removes a copy that is still settling when the next drag starts, and when the editor is destroyed', () => {
+      send('pointerdown', {clientX: 10, clientY: 200});
+      send('pointermove', {clientX: 100, clientY: 114});
+      send('pointerup', {clientX: 100, clientY: 114});
+
+      expect(document.querySelectorAll('.menu-drag-preview').length).toBe(1);
+
+      send('pointerdown', {clientX: 10, clientY: 200});
+
+      expect(copy()).toBeNull();
+
+      send('pointermove', {clientX: 100, clientY: 114});
+      send('pointerup', {clientX: 100, clientY: 114});
+      reorder.destroy();
+
+      expect(copy()).toBeNull();
+    });
+
+    it('is made without ids, row ids, control marks or focus stops', () => {
+      const row = list.querySelector('[data-row-id="f"]') as HTMLElement;
+
+      row.id = 'row-f';
+      row.innerHTML = '<button id="b" data-control="up" data-row-id="f" tabindex="0">x</button>';
+      send('pointerdown', {clientX: 10, clientY: 200});
+      send('pointermove', {clientX: 100, clientY: 150});
+
+      const made = copy() as HTMLElement;
+
+      expect(made.hasAttribute('inert')).toBe(true);
+      expect(made.querySelectorAll('[id], [data-row-id], [data-control], [tabindex]').length).toBe(0);
+      expect(made.textContent).toBe('x');
+    });
+  });
 });

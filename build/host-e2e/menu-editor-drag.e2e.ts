@@ -15,6 +15,18 @@ const handle = (page: Page, rowId: string): Locator => {
   return page.locator(`[data-row-id="${rowId}"][data-control="handle"]`);
 };
 
+const PREVIEW = '.menu-drag-preview';
+
+const boxOf = async (locator: Locator): Promise<{x: number; y: number; width: number; height: number}> => {
+  const box = await locator.boundingBox();
+
+  if (box === null) {
+    throw new Error('The element has no box');
+  }
+
+  return box;
+};
+
 const center = async (locator: Locator): Promise<{x: number; y: number}> => {
   await locator.scrollIntoViewIfNeeded();
 
@@ -48,12 +60,37 @@ test('dragging a row by its handle with the mouse drops it into a group', async 
   const from = await center(handle(page, 'host:dashboard'));
   const to = await lowerHalf(page.locator('li.menu-row[data-row-id="plugin:backup"]'));
 
+  const rowBox = await boxOf(page.locator('li.menu-row[data-row-id="host:dashboard"]'));
+
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, {steps: 8});
 
   await expect(page.locator('.menu-drop-line')).toBeVisible();
   expect(await shape(page)).toBe(INITIAL);
+
+  // The copy of the row sits under the pointer, at the row's width, with the offset the row was grabbed at.
+  await expect(page.locator(PREVIEW)).toHaveCount(1);
+  await expect(page.locator(PREVIEW)).toHaveAttribute('aria-hidden', 'true');
+  await expect(page.locator(`${PREVIEW} [data-row-id], ${PREVIEW} [id]`)).toHaveCount(0);
+
+  const first = await boxOf(page.locator(PREVIEW));
+
+  expect(first.width).toBeCloseTo(rowBox.width, 0);
+  expect(first.x).toBeCloseTo(to.x - (from.x - rowBox.x), 0);
+  // The copy has no controls and is shorter than the row: the pointer stays on it, where the row was grabbed or at
+  // its middle.
+  expect(to.y).toBeGreaterThanOrEqual(first.y);
+  expect(to.y).toBeLessThanOrEqual(first.y + first.height);
+
+  await page.mouse.move(to.x + 7, to.y - 3);
+
+  const second = await boxOf(page.locator(PREVIEW));
+
+  expect(second.x - first.x).toBeCloseTo(7, 0);
+  expect(second.y - first.y).toBeCloseTo(-3, 0);
+  // The row stays in the list, dimmed.
+  await expect(page.locator('li.menu-row[data-row-id="host:dashboard"]')).toHaveClass(/menu-row--dragging/);
 
   await page.mouse.up();
 
@@ -62,6 +99,53 @@ test('dragging a row by its handle with the mouse drops it into a group', async 
   );
   await expect(page.locator('.menu-drop-line')).toHaveCount(0);
   await expect(handle(page, 'host:dashboard')).toBeFocused();
+  // The copy settles onto the row's new place and is gone.
+  await expect(page.locator(PREVIEW)).toHaveCount(0);
+});
+
+test('Escape sends the copy back to the row and leaves the list as it was', async ({page}) => {
+  const from = await center(handle(page, 'host:dashboard'));
+  const to = await lowerHalf(page.locator('li.menu-row[data-row-id="plugin:backup"]'));
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(to.x, to.y, {steps: 8});
+  await expect(page.locator(PREVIEW)).toHaveCount(1);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+
+  await expect(page.locator(PREVIEW)).toHaveCount(0);
+  await expect(page.locator('.menu-drop-line')).toHaveCount(0);
+  expect(await shape(page)).toBe(INITIAL);
+});
+
+test.describe('with reduced motion', () => {
+  test('the copy still follows the pointer, and is gone the moment the row is dropped', async ({page}) => {
+    await page.emulateMedia({reducedMotion: 'reduce'});
+
+    const from = await center(handle(page, 'host:dashboard'));
+    const to = await lowerHalf(page.locator('li.menu-row[data-row-id="plugin:backup"]'));
+
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, {steps: 8});
+
+    const before = await boxOf(page.locator(PREVIEW));
+
+    await page.mouse.move(to.x + 20, to.y);
+
+    const after = await boxOf(page.locator(PREVIEW));
+
+    expect(after.x - before.x).toBeCloseTo(20, 0);
+
+    await page.mouse.up();
+
+    // No settling: nothing to wait for.
+    expect(await page.locator(PREVIEW).count()).toBe(0);
+    await expect.poll(() => shape(page)).toBe(
+      'host:packages [g-net: plugin:backup host:dashboard plugin:wifi] [g-tools: ]',
+    );
+  });
 });
 
 test('Ctrl+Z in the middle of a drag ends it without a drop, and the next drag works', async ({page}) => {
@@ -108,6 +192,151 @@ test('Ctrl+Z in the middle of a drag ends it without a drop, and the next drag w
   );
 });
 
+test('a group that was just added is open, shows its drop area and takes a dragged row at once', async ({page}) => {
+  await page.getByRole('button', {name: 'Add group'}).click();
+  await page.getByLabel('Title').fill('Fresh');
+  await page.getByRole('button', {name: 'Save'}).click();
+
+  const group = page.locator('li.menu-group', {has: page.locator('.menu-row__label', {hasText: 'Fresh'})});
+  const note = group.locator('.menu-group__empty');
+
+  await expect(group).toHaveClass(/menu-group--empty/);
+  await expect(note).toBeVisible();
+  await expect(note).toHaveText(/^Empty group, not shown in the menu\./);
+  expect(await note.evaluate((element) => getComputedStyle(element).borderTopStyle)).toBe('dashed');
+  // The title is muted, like a separator that is not drawn.
+  expect(
+    await group.locator('.menu-row--group .menu-row__main').evaluate((element) => getComputedStyle(element).opacity),
+  )
+    .toBe('0.7');
+  // Focus is on its handle, as it is today, and the handle is on the screen.
+  await expect(group.locator('[data-control="handle"]')).toBeFocused();
+  await expect(group.locator('[data-control="handle"]')).toBeInViewport();
+
+  const from = await center(handle(page, 'host:dashboard'));
+  const box = await boxOf(note);
+
+  await page.mouse.move(from.x, from.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 8});
+  await expect(group).toHaveClass(/menu-group--target/);
+  await expect(page.locator('.menu-drop-line')).toBeVisible();
+  await page.mouse.up();
+
+  await expect.poll(() => shape(page)).toMatch(
+    /^host:packages \[g-net: plugin:backup plugin:wifi\] \[g-tools: \] \[g-[^:\]]+: host:dashboard\]$/u,
+  );
+  await expect(group).not.toHaveClass(/menu-group--empty/);
+});
+
+for (const width of [1280, 390]) {
+  test(`every row's controls line up at ${width} px`, async ({page}) => {
+    await page.setViewportSize({width, height: 800});
+    await page.getByRole('button', {name: 'Add separator'}).click();
+    await expect(page.locator('li.menu-row[data-row-id^="s-"]')).toHaveCount(1);
+
+    // Every row: five leaf rows (two nested), the separator among them, and the two group headers.
+    const rows = page.locator('.menu-row');
+    const count = await rows.count();
+    const columns = new Map<string, number[]>();
+
+    expect(count).toBe(7);
+
+    for (let index = 0; index < count; index += 1) {
+      const row = rows.nth(index);
+
+      for (const control of ['move-to', 'delete', 'up', 'down']) {
+        const target = row.locator(`[data-control="${control}"]`);
+
+        if (await target.count() > 0) {
+          const box = await boxOf(target);
+
+          columns.set(`${control}-left`, [...columns.get(`${control}-left`) ?? [], Math.round(box.x)]);
+          columns.set(`${control}-width`, [...columns.get(`${control}-width`) ?? [], Math.round(box.width)]);
+        }
+      }
+    }
+
+    // "Move to" has one width and one left edge on the five rows that have it; Delete (the separator and both groups),
+    // Up and Down keep their columns on all seven, and Delete sits between "Move to" and Up.
+    expect(columns.get('move-to-left')).toHaveLength(5);
+    expect(new Set(columns.get('move-to-left')).size).toBe(1);
+    expect(new Set(columns.get('move-to-width')).size).toBe(1);
+    expect(columns.get('delete-left')).toHaveLength(3);
+    expect(new Set(columns.get('delete-left')).size).toBe(1);
+    expect(columns.get('up-left')).toHaveLength(7);
+    expect(new Set(columns.get('up-left')).size).toBe(1);
+    expect(columns.get('down-left')).toHaveLength(7);
+    expect(new Set(columns.get('down-left')).size).toBe(1);
+
+    const [select] = columns.get('move-to-left') ?? [0];
+    const [selectWidth] = columns.get('move-to-width') ?? [0];
+    const [remove] = columns.get('delete-left') ?? [0];
+    const [up] = columns.get('up-left') ?? [0];
+
+    expect(remove).toBeGreaterThanOrEqual(select + selectWidth);
+    expect(up).toBeGreaterThan(remove);
+  });
+}
+
+// Nothing may overflow on a narrow phone: the list's right edge is inside the editor, every row's controls are inside
+// the row, and the page does not scroll sideways. Lining the columns up may give way here; fitting may not.
+const FIT_CASES: Array<{width: number; touch: boolean}> = [
+  {width: 320, touch: false},
+  {width: 320, touch: true},
+  {width: 360, touch: true},
+  {width: 375, touch: true},
+  {width: 390, touch: true},
+];
+
+for (const {width, touch} of FIT_CASES) {
+  test.describe(`${width} px, ${touch ? 'touch' : 'mouse'}`, () => {
+    test.use({hasTouch: touch, isMobile: touch});
+
+    test('the list and every row\'s controls fit', async ({page}) => {
+      await page.setViewportSize({width, height: 800});
+      await page.getByRole('button', {name: 'Add separator'}).click();
+      await page.getByRole('button', {name: 'Add group'}).click();
+      await page.getByLabel('Title').fill('Fresh');
+      await page.getByRole('button', {name: 'Save'}).click();
+      await expect(page.locator('li.menu-group--empty')).toHaveCount(2);
+
+      const density = await page.evaluate(() =>
+        getComputedStyle(document.documentElement).getPropertyValue('--mndw-target-min')
+      );
+
+      expect(density.trim()).toBe(touch ? '2.75rem' : '0px');
+
+      const geometry = await page.evaluate(() => {
+        const editor = document.querySelector('.menu-editor')?.getBoundingClientRect();
+        const list = document.querySelector('.menu-list')?.getBoundingClientRect();
+        const app = document.getElementById('app');
+        const outside = [...document.querySelectorAll('.menu-row')].flatMap((row) => {
+          const box = row.getBoundingClientRect();
+          const controls = row.querySelector('.menu-row__controls')?.getBoundingClientRect();
+          const label = row.querySelector('.menu-row__main')?.getBoundingClientRect();
+
+          return controls !== undefined && (controls.right > box.right + 0.5 || controls.left < box.left - 0.5
+              || label === undefined || label.right > box.right + 0.5)
+            ? [(row as HTMLElement).dataset.rowId ?? '']
+            : [];
+        });
+
+        return {
+          editorRight: editor?.right ?? 0,
+          listRight: list?.right ?? 0,
+          overflow: (app?.scrollWidth ?? 0) - (app?.clientWidth ?? 0),
+          outside,
+        };
+      });
+
+      expect(geometry.listRight).toBeLessThanOrEqual(geometry.editorRight + 0.5);
+      expect(geometry.overflow).toBe(0);
+      expect(geometry.outside).toEqual([]);
+    });
+  });
+}
+
 test.describe('with a touch screen', () => {
   test.use({hasTouch: true});
 
@@ -138,6 +367,15 @@ test.describe('with a touch screen', () => {
     }
 
     await expect(page.locator('.menu-drop-line')).toBeVisible();
+    await expect(page.locator(PREVIEW)).toHaveCount(1);
+
+    const preview = await boxOf(page.locator(PREVIEW));
+
+    // The finger is on the copy, where it grabbed the row: on its handle.
+    expect(to.y).toBeGreaterThanOrEqual(preview.y);
+    expect(to.y).toBeLessThanOrEqual(preview.y + preview.height);
+    expect(to.x).toBeGreaterThanOrEqual(preview.x);
+    expect(to.x).toBeLessThanOrEqual(preview.x + preview.width);
 
     await touch(session, 'touchEnd');
 

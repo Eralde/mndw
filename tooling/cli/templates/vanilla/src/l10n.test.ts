@@ -57,26 +57,21 @@ const pageContext = (i18n: TestI18n): PluginContext => {
 };
 
 describe('generated vanilla locale reactivity', () => {
-  it('updates the visible title without remounting', () => {
+  it('leaves the page heading to the host', () => {
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
     const instance = createInstance(root, pageContext(i18n));
-    const title = root.querySelector('h1');
     // __MNDW_BACKEND_ONLY_START__
     const button = root.querySelector('mndw-button');
     const result = root.querySelector('[data-testid="backend-result"]');
     // __MNDW_BACKEND_ONLY_END__
 
-    expect(title?.textContent).toBe(en.plugin.title);
-    expect(root.querySelector('section')?.getAttribute('aria-labelledby')).toBe(title?.id);
+    expect(root.querySelector('h1')).toBeNull();
+    expect(root.querySelector('section')?.hasAttribute('aria-labelledby')).toBe(false);
     // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toBe(en.action['call-backend']);
     expect(result?.textContent).toBe(en.status['backend-response']);
-    // __MNDW_BACKEND_ONLY_END__
     i18n.setLocale('ru', ru);
-
-    expect(title?.textContent).toBe(ru.plugin.title);
-    // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toBe(ru.action['call-backend']);
     expect(result?.textContent).toBe(ru.status['backend-response']);
     // __MNDW_BACKEND_ONLY_END__

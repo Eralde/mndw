@@ -53,7 +53,7 @@ async function stabilize(): Promise<void> {
 }
 
 describe('generated Angular locale reactivity', () => {
-  it('updates the visible title without remounting', async () => {
+  it('leaves the page heading to the host without remounting', async () => {
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
     const pageFixture = createTestPluginContext({i18n, kind: 'page'});
@@ -64,14 +64,13 @@ describe('generated Angular locale reactivity', () => {
 
     await stabilize();
 
-    const title = root.querySelector('h1');
     // __MNDW_BACKEND_ONLY_START__
     const button = root.querySelector('mndw-button');
     const result = root.querySelector('[data-testid="backend-result"]');
     // __MNDW_BACKEND_ONLY_END__
 
-    expect(title?.textContent).toBe(en.plugin.title);
-    expect(root.querySelector('section')?.getAttribute('aria-labelledby')).toBe(title?.id);
+    expect(root.querySelector('h1')).toBeNull();
+    expect(root.querySelector('section')?.hasAttribute('aria-labelledby')).toBe(false);
     // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toContain(en.action['call-backend']);
     expect(result?.textContent?.trim()).toBe(en.status['backend-response']);
@@ -79,7 +78,6 @@ describe('generated Angular locale reactivity', () => {
     i18n.setLocale('ru', ru);
     await stabilize();
 
-    expect(title?.textContent).toBe(ru.plugin.title);
     // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toContain(ru.action['call-backend']);
     expect(result?.textContent?.trim()).toBe(ru.status['backend-response']);

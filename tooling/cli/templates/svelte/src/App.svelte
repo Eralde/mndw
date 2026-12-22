@@ -1,10 +1,12 @@
 <script lang="ts">
 import type {PluginContext} from '@mndw/sdk';
+// __MNDW_BACKEND_ONLY_START__
 import {createTranslator} from '@mndw/sdk/svelte';
+// __MNDW_BACKEND_ONLY_END__
 
 let {ctx}: {ctx: PluginContext} = $props();
-const translator = $derived(createTranslator(ctx.i18n));
 // __MNDW_BACKEND_ONLY_START__
+const translator = $derived(createTranslator(ctx.i18n));
 let backendMessage = $state<string | undefined>();
 let backendError = $state(false);
 
@@ -23,13 +25,7 @@ const load = async (): Promise<void> => {
 // __MNDW_BACKEND_ONLY_END__
 </script>
 
-<section
-  class="__MNDW_NAME__"
-  aria-labelledby={ctx.kind === 'page' ? 'plugin-title' : undefined}
->
-  {#if ctx.kind === 'page'}
-    <h1 id="plugin-title">{$translator.t('plugin.title')}</h1>
-  {/if}
+<section class="__MNDW_NAME__">
   <p class="device">Device: {ctx.device.info.deviceName}</p>
   <!-- __MNDW_BACKEND_ONLY_START__ -->
   <mndw-button

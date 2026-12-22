@@ -57,21 +57,20 @@ const contextFor = (i18n: ReturnType<typeof createTestI18n>): PluginContext => {
 };
 
 describe('generated Svelte locale reactivity', () => {
-  it('updates the visible title without remounting', () => {
+  it('leaves the page heading to the host without remounting', () => {
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
     const component = mount(App, {target: root, props: {ctx: contextFor(i18n)}});
 
     flushSync();
 
-    const title = root.querySelector('h1');
     // __MNDW_BACKEND_ONLY_START__
     const button = root.querySelector('mndw-button');
     const result = root.querySelector('.result');
     // __MNDW_BACKEND_ONLY_END__
 
-    expect(title?.textContent).toBe(en.plugin.title);
-    expect(root.firstElementChild?.getAttribute('aria-labelledby')).toBe(title?.id);
+    expect(root.querySelector('h1')).toBeNull();
+    expect(root.firstElementChild?.hasAttribute('aria-labelledby')).toBe(false);
     // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toContain(en.action['call-backend']);
     expect(result?.textContent).toBe(en.status['backend-response']);
@@ -79,7 +78,6 @@ describe('generated Svelte locale reactivity', () => {
     i18n.setLocale('ru', ru);
     flushSync();
 
-    expect(title?.textContent).toBe(ru.plugin.title);
     // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toContain(ru.action['call-backend']);
     expect(result?.textContent).toBe(ru.status['backend-response']);

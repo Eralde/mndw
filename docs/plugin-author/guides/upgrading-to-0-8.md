@@ -7,8 +7,8 @@ next: false
 
 # Upgrading to 0.8
 
-Version 0.8 removes shared spinner, status-dot, empty-state, card, and toolbar styles. Use the new custom elements for
-loading, status, and empty content; define card and toolbar layout in your own CSS.
+Version 0.8 adds host-owned page frames and removes shared spinner, status-dot, empty-state, card, and toolbar styles.
+Use the new custom elements for loading, status, and empty content; define card and toolbar layout in your own CSS.
 
 Upgrade one version at a time and follow these guides in order: skipping a version may not work.
 
@@ -16,9 +16,7 @@ The breaking changes are:
 
 - [Update the package ranges](#update-package-ranges).
 - [Replace shared state styles](#replace-shared-state-styles).
-
-One change is only a deprecation: `setTileTitle` still works;
-[set the tile title with `ctx.tile`](#set-the-tile-title-with-ctx-tile) when you are ready.
+- [Use the host page title](#use-the-host-page-title).
 
 ## Update package ranges
 
@@ -66,6 +64,22 @@ element if the text must stay where it is.
 
 The elements work directly in Svelte, Vue, Angular, and plain HTML templates. For card and toolbar layout, replace
 `.mndw-card` and `.mndw-toolbar` with your own CSS.
+
+## Use the host page title
+
+The host now draws the page title in its page frame. Remove a page plugin's own top-level `<h1>` to avoid showing two
+titles. If your plugin draws its own full-page layout and header, set `"frame": false` in its page manifest; the host
+keeps a visually hidden `h1` for screen readers. The [page header guide](/guides/page-header) covers the page title,
+actions and header slots.
+
+## Update tile and page actions
+
+`TileAction.icon` is optional. Leave it out to draw a text button, or combine it with `showLabel: true` to show both
+icon and text. `danger: true` marks a destructive action. Code that reads `icon` as a string needs a fallback, for
+example `testCtx.tile.actions[0]?.icon ?? ''`.
+
+One change is only a deprecation: `setTileTitle` still works;
+[set the tile title with `ctx.tile`](#set-the-tile-title-with-ctx-tile) when you are ready.
 
 ## Set the tile title with `ctx.tile`
 

@@ -47,6 +47,9 @@ A part with nothing in it is left out.
 - The plugin list in Settings names more states of a plugin's backend: under maintenance, disabled, awaiting
   approval, blocked and incompatible. A backend that cannot run still says why, a backend that keeps failing or
   waits for a free slot says so, and a Restart button shows only where a restart can help.
+- Every page has the same title row: the page name at the left, its buttons at the right edge. The MWS badge sits
+  next to the title, and System Log has a title with Download log and Clear log at its right edge. After you open
+  another page, keyboard focus moves to its title.
 
 #### Fixed
 
@@ -67,6 +70,17 @@ A part with nothing in it is left out.
   cards and toolbars your own layout CSS. See [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
 - **Breaking:** `'denied'` is removed from the SDK's `BackendApprovalStatus`: the daemon never sent it (a
   denial removes the plugin). Drop any `'denied'` branch or comparison.
+- **Breaking:** the host now draws a page plugin's title (an `h1` from the manifest `label`) and its padding, so a
+  page that draws its own `h1` shows it twice: drop it, or set `"frame": false` in the page part of the manifest for a
+  page that fills the whole area (the host then keeps the title only for screen readers). `TileAction.icon` is
+  optional now; code that reads it back as a `string` adds `?? ''`. See
+  [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+- `context.page` gives a page its header: `setTitle` changes the title and the browser tab title, `setActions` puts
+  buttons at the right edge (the last ones go into "⋯" when they do not fit), and `useHeaderSlot` gives a container
+  right after the title or at the right edge. The `mndw create` page starters no longer draw an `h1`. See
+  [Page header](https://eralde.github.io/mndw/guides/page-header).
+- Tile and page header buttons can show text: `showLabel: true` puts the label next to the icon, and a button with
+  no `icon` shows only its label. `danger: true` draws it in red, for actions such as Clear.
 - `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` are new in `@mndw/ui`: a loading indicator that
   screen readers announce, a status marker that always has a text label, and an empty-content block with an icon,
   heading, text and an action slot. Their default labels are translated.

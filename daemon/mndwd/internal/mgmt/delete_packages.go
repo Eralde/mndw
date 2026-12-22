@@ -85,9 +85,10 @@ func (h *pluginsAPI) getDeletePackagePolicy(ctx context.Context, name string) (d
 			continue
 		}
 
-		otherManifest, err := manifest.Validate(other.Manifest)
-		if err != nil {
-			return policy, true, err
+		otherManifest, validationErr := manifest.Validate(other.Manifest)
+
+		if validationErr != nil {
+			return policy, true, validationErr
 		}
 
 		for _, packageName := range backendPackages(otherManifest) {

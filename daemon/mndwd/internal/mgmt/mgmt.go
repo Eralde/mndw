@@ -629,7 +629,9 @@ func decodeName(_ http.ResponseWriter, r *http.Request) (string, *httpx.APIError
 func decodeNameRequest(r *http.Request) (nameRequest, *httpx.APIError) {
 	var req nameRequest
 
-	defer r.Body.Close()
+	defer func() {
+		_ = r.Body.Close()
+	}()
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		return nameRequest{}, httpx.NewError(http.StatusBadRequest, httpx.CodeBadRequest, "request body must be JSON with a name field")

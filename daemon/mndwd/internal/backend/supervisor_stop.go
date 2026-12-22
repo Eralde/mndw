@@ -383,7 +383,7 @@ func (s *Supervisor) finishStopAfterExit(
 	}
 
 	// Exact Wait completed, so a deferred reap timeout no longer makes stop incomplete.
-	s.finishStop(pluginID, record, process, paths, stop, nil)
+	_ = s.finishStop(pluginID, record, process, paths, stop, nil)
 }
 
 func (s *Supervisor) finishStop(

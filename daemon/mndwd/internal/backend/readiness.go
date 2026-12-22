@@ -37,7 +37,9 @@ func ProbeReadiness(ctx context.Context, socketPath, pluginID string, protocolVe
 			return true, fmt.Errorf("readiness request: %w", err)
 		}
 
-		defer response.Body.Close()
+		defer func() {
+			_ = response.Body.Close()
+		}()
 
 		if response.StatusCode != http.StatusOK {
 			return false, fmt.Errorf("readiness status %d", response.StatusCode)

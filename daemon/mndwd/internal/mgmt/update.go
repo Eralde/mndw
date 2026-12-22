@@ -149,10 +149,12 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to create update staging directory")
 	}
 
-	defer os.RemoveAll(tempDir)
+	defer func() {
+		_ = os.RemoveAll(tempDir)
+	}()
 
-	if err := h.extractZip(archive.reader, tempDir); err != nil {
-		if errors.Is(err, syscall.ENOSPC) {
+	if extractErr := h.extractZip(archive.reader, tempDir); extractErr != nil {
+		if errors.Is(extractErr, syscall.ENOSPC) {
 			return nil, httpx.NewError(http.StatusInsufficientStorage, httpx.CodeStorageFull, "not enough storage to unpack plugin update")
 		}
 
@@ -167,7 +169,7 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 		return nil, apiErr
 	}
 
-	if err := os.Chmod(tempDir, 0o755); err != nil {
+	if chmodErr := os.Chmod(tempDir, 0o755); chmodErr != nil {
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to set staged plugin directory permissions")
 	}
 
@@ -191,8 +193,8 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to encode plugin update changes")
 	}
 
-	if err := moveDirAndSync(tempDir, stagedDir); err != nil {
-		if errors.Is(err, syscall.ENOSPC) {
+	if moveErr := moveDirAndSync(tempDir, stagedDir); moveErr != nil {
+		if errors.Is(moveErr, syscall.ENOSPC) {
 			return nil, httpx.NewError(http.StatusInsufficientStorage, httpx.CodeStorageFull, "not enough storage to stage plugin update")
 		}
 
@@ -621,6 +623,7 @@ func (h *pluginsAPI) executeUpdate(ctx context.Context, ctrl backend.LifecycleCo
 		if restoreErr != nil {
 			h.logger.Error("update rollback failed", "plugin", plan.name, "updateError", cause, "rollbackError", restoreErr)
 
+			//nolint:errorlint // keep rollback errors in text and preserve only terminal sentinel matching
 			return fmt.Errorf("%w: update failed: %v; rollback failed: %v", backend.ErrForceStopTerminal, cause, restoreErr)
 		}
 
@@ -707,8 +710,8 @@ func (h *pluginsAPI) executeUpdate(ctx context.Context, ctrl backend.LifecycleCo
 
 	if err := ctrl.StartPlugin(desired); err != nil {
 		if serviceCapacityError(err) {
-			if err := h.purgeUndeclaredGrants(plan.name, m); err != nil {
-				h.logger.Warn("failed to purge undeclared capability grants after update", "plugin", plan.name, "error", err)
+			if purgeErr := h.purgeUndeclaredGrants(plan.name, m); purgeErr != nil {
+				h.logger.Warn("failed to purge undeclared capability grants after update", "plugin", plan.name, "error", purgeErr)
 			}
 
 			return nil
@@ -760,15 +763,15 @@ func (h *pluginsAPI) rollbackUpdate(ctrl backend.LifecycleControl, plan *updateP
 
 	if _, err := os.Stat(plan.backupDir); err == nil {
 		if _, activeErr := os.Stat(plan.activeDir); activeErr == nil {
-			if err := moveDirAndSync(plan.activeDir, plan.stagedDir); err != nil {
-				return nil, fmt.Errorf("move failed version out of active directory: %w", err)
+			if moveErr := moveDirAndSync(plan.activeDir, plan.stagedDir); moveErr != nil {
+				return nil, fmt.Errorf("move failed version out of active directory: %w", moveErr)
 			}
 		} else if !errors.Is(activeErr, fs.ErrNotExist) {
 			return nil, fmt.Errorf("inspect active update directory: %w", activeErr)
 		}
 
-		if err := moveDirAndSync(plan.backupDir, plan.activeDir); err != nil {
-			return nil, fmt.Errorf("restore previous plugin directory: %w", err)
+		if moveErr := moveDirAndSync(plan.backupDir, plan.activeDir); moveErr != nil {
+			return nil, fmt.Errorf("restore previous plugin directory: %w", moveErr)
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 		return nil, fmt.Errorf("inspect previous plugin directory: %w", err)

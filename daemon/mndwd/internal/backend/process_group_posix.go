@@ -26,15 +26,6 @@ func killExecProcess(process *os.Process) error {
 	return err
 }
 
-func terminateExecGroup(pgid int) error {
-	err := syscall.Kill(-pgid, syscall.SIGTERM)
-	if errors.Is(err, syscall.ESRCH) {
-		return nil
-	}
-
-	return err
-}
-
 func killExecGroup(pgid int) error {
 	err := syscall.Kill(-pgid, syscall.SIGKILL)
 	if errors.Is(err, syscall.ESRCH) {

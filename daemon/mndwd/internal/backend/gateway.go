@@ -586,7 +586,9 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	defer upstream.CloseNow()
+	defer func() {
+		_ = upstream.CloseNow()
+	}()
 
 	acceptOptions := &websocket.AcceptOptions{}
 
@@ -600,7 +602,9 @@ func (g *Gateway) handleWebSocket(writer http.ResponseWriter, request *http.Requ
 		return
 	}
 
-	defer clientConn.CloseNow()
+	defer func() {
+		_ = clientConn.CloseNow()
+	}()
 
 	untrack, admitted := g.admitWebSocket(clientConn, plugin.Name)
 
@@ -699,7 +703,9 @@ func (g *Gateway) closeWebSocketWithBackendError(
 		return
 	}
 
-	defer connection.CloseNow()
+	defer func() {
+		_ = connection.CloseNow()
+	}()
 
 	_ = connection.Close(closeCode, apiErr.Code)
 }
@@ -863,27 +869,27 @@ func proxyWebSocketWithBrowserConn(
 			var readErr error
 
 			for readBytes < len(buffer) {
-				count, err := reader.Read(buffer[readBytes:])
+				count, chunkErr := reader.Read(buffer[readBytes:])
 				readBytes += count
 
-				if err == io.EOF {
+				if chunkErr == io.EOF {
 					messageComplete = true
 
 					break
 				}
 
-				if err != nil {
-					readErr = err
+				if chunkErr != nil {
+					readErr = chunkErr
 
 					break
 				}
 			}
 
 			if messageComplete && readBytes <= websocketProxyBufferSize {
-				if err := writeUpstream(func() error {
+				if writeErr := writeUpstream(func() error {
 					return destination.Write(proxyContext, typ, buffer[:readBytes])
-				}); err != nil {
-					results <- copyResult{source: source, destination: destination, err: err}
+				}); writeErr != nil {
+					results <- copyResult{source: source, destination: destination, err: writeErr}
 
 					return
 				}

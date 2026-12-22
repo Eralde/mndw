@@ -186,7 +186,7 @@ func (r *ExecRunner) ServeReserved(ctx context.Context, request ExecRequest, wri
 		apiErr := httpx.NewError(http.StatusBadGateway, httpx.CodeScriptFailed, "backend execution failed")
 
 		if r.cfg.Dev && len(stderr.Bytes()) > 0 {
-			apiErr.WithDetail(map[string]string{"stderr": redactStderr(stderr.Bytes())})
+			apiErr = apiErr.WithDetail(map[string]string{"stderr": redactStderr(stderr.Bytes())})
 		}
 
 		return apiErr
@@ -270,11 +270,15 @@ func terminateAndReap(command *exec.Cmd, done <-chan error, grace time.Duration)
 	defer timer.Stop()
 
 	select {
-	case <-done:
+	case waitErr := <-done:
+		_ = waitErr
+
 		return
 	case <-timer.C:
 		_ = killExecProcess(command.Process)
 
-		<-done
+		waitErr := <-done
+
+		_ = waitErr
 	}
 }

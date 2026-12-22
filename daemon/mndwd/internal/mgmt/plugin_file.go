@@ -20,14 +20,19 @@ func readPluginFile(dir, path string, maxBytes int) ([]byte, error) {
 			return nil, err
 		}
 
-		defer file.Close()
+		defer func() {
+			_ = file.Close()
+		}()
 
-		reader, err := gzip.NewReader(file)
-		if err != nil {
-			return nil, err
+		reader, gzipErr := gzip.NewReader(file)
+
+		if gzipErr != nil {
+			return nil, gzipErr
 		}
 
-		defer reader.Close()
+		defer func() {
+			_ = reader.Close()
+		}()
 
 		return io.ReadAll(io.LimitReader(reader, int64(maxBytes)+1))
 	}
@@ -36,7 +41,9 @@ func readPluginFile(dir, path string, maxBytes int) ([]byte, error) {
 		return nil, err
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	return io.ReadAll(io.LimitReader(file, int64(maxBytes)+1))
 }

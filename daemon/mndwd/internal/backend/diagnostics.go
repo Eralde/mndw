@@ -54,7 +54,9 @@ func (s *Supervisor) LiveDiagnostics(ctx context.Context, pluginID string) ([]by
 		return nil, fmt.Errorf("request failed: %w", err)
 	}
 
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	if response.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("unexpected status %d", response.StatusCode)

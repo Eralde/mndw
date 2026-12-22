@@ -30,7 +30,9 @@ func readManifestFromZip(zr *zip.Reader) ([]byte, error) {
 				return nil, err
 			}
 
-			defer rc.Close()
+			defer func() {
+				_ = rc.Close()
+			}()
 
 			return io.ReadAll(io.LimitReader(rc, maxUncompressedBytes))
 		}
@@ -52,7 +54,9 @@ func extractZip(zr *zip.Reader, dest string) error {
 		return err
 	}
 
-	defer root.Close()
+	defer func() {
+		_ = root.Close()
+	}()
 
 	if len(zr.File) > maxZipEntries {
 		return fmt.Errorf("archive has too many entries (%d > %d)", len(zr.File), maxZipEntries)
@@ -61,28 +65,32 @@ func extractZip(zr *zip.Reader, dest string) error {
 	var written int64
 
 	for _, f := range zr.File {
-		relative, err := safeArchivePath(f.Name)
-		if err != nil {
-			return err
+		relative, pathErr := safeArchivePath(f.Name)
+
+		if pathErr != nil {
+			return pathErr
 		}
 
 		if f.FileInfo().IsDir() {
-			if err := root.MkdirAll(relative, 0o755); err != nil {
-				return err
+			if mkdirErr := root.MkdirAll(relative, 0o755); mkdirErr != nil {
+				return mkdirErr
 			}
 
 			continue
 		}
 
 		if parent := filepath.Dir(relative); parent != "." {
-			if err := root.MkdirAll(parent, 0o755); err != nil {
-				return err
+			if mkdirErr := root.MkdirAll(parent, 0o755); mkdirErr != nil {
+				return mkdirErr
 			}
 		}
 
-		written, err = copyZipFile(root, f, relative, written)
-		if err != nil {
-			return err
+		var copyErr error
+
+		written, copyErr = copyZipFile(root, f, relative, written)
+
+		if copyErr != nil {
+			return copyErr
 		}
 	}
 
@@ -95,7 +103,9 @@ func copyZipFile(root *os.Root, f *zip.File, target string, written int64) (int6
 		return written, err
 	}
 
-	defer rc.Close()
+	defer func() {
+		_ = rc.Close()
+	}()
 
 	// Uploaded plugins are stored without write/exec bits. Approval applies +x
 	// only to statically validated backend commands.
@@ -104,7 +114,9 @@ func copyZipFile(root *os.Root, f *zip.File, target string, written int64) (int6
 		return written, err
 	}
 
-	defer out.Close()
+	defer func() {
+		_ = out.Close()
+	}()
 
 	remaining := maxUncompressedBytes - written
 	n, err := io.Copy(out, io.LimitReader(rc, remaining+1))
@@ -230,14 +242,18 @@ func copyTree(src, dst string) error {
 			return err
 		}
 
-		defer in.Close()
+		defer func() {
+			_ = in.Close()
+		}()
 
 		out, err := os.OpenFile(target, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, info.Mode().Perm())
 		if err != nil {
 			return err
 		}
 
-		defer out.Close()
+		defer func() {
+			_ = out.Close()
+		}()
 
 		_, err = io.Copy(out, in)
 

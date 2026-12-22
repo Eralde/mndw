@@ -112,7 +112,9 @@ func (h *selfUpdateAPI) handleSelfUpdateAction(w http.ResponseWriter, ctx contex
 func decodeSelfUpdateEmptyObject(w http.ResponseWriter, r *http.Request, logger *slog.Logger) bool {
 	var object map[string]json.RawMessage
 
-	defer r.Body.Close()
+	defer func() {
+		_ = r.Body.Close()
+	}()
 
 	decoder := json.NewDecoder(r.Body)
 

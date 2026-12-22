@@ -179,8 +179,8 @@ func (s *Supervisor) restampIncompatible(run *operationRun, spec ServiceSpec) {
 }
 
 func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
-	if err := run.ctx.Err(); err != nil {
-		return err
+	if contextErr := run.ctx.Err(); contextErr != nil {
+		return contextErr
 	}
 
 	if !s.isCurrent(run) {
@@ -202,8 +202,8 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 		return errSuperseded
 	}
 
-	if err := run.ctx.Err(); err != nil {
-		return err
+	if contextErr := run.ctx.Err(); contextErr != nil {
+		return contextErr
 	}
 
 	switch plan.action {
@@ -217,8 +217,8 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 
 		return plan.err
 	case startReplace:
-		if err := s.stopProcessWithReason(run.ctx, spec.PluginID, stopRestart, shutdownReasonForLifecycle(run.op, run.targetIntent)); err != nil {
-			return err
+		if stopErr := s.stopProcessWithReason(run.ctx, spec.PluginID, stopRestart, shutdownReasonForLifecycle(run.op, run.targetIntent)); stopErr != nil {
+			return stopErr
 		}
 
 		if !s.isCurrent(run) {
@@ -247,8 +247,8 @@ func (s *Supervisor) startService(run *operationRun, spec ServiceSpec) error {
 		return errSuperseded
 	}
 
-	if err := run.ctx.Err(); err != nil {
-		return err
+	if contextErr := run.ctx.Err(); contextErr != nil {
+		return contextErr
 	}
 
 	launch, admitted := s.beginServiceLaunch(run, record)

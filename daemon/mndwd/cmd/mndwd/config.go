@@ -97,6 +97,9 @@ func (c Config) StateFile() string { return filepath.Join(c.DataDir, "state.json
 // PaletteFile is the path to the device's optional color-palette override.
 func (c Config) PaletteFile() string { return filepath.Join(c.DataDir, "palette.json") }
 
+// MenuFile is the path to the device's optional menu layout.
+func (c Config) MenuFile() string { return filepath.Join(c.DataDir, "menu.json") }
+
 // StagingDir holds uploaded-but-unapproved plugins.
 func (c Config) StagingDir() string { return filepath.Join(c.DataDir, "staging") }
 

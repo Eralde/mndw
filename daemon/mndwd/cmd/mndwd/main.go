@@ -34,6 +34,7 @@ import (
 	"mndwd/internal/listen"
 	daemonlogging "mndwd/internal/logging"
 	"mndwd/internal/manifest"
+	"mndwd/internal/menu"
 	"mndwd/internal/mgmt"
 	"mndwd/internal/opkg"
 	"mndwd/internal/palette"
@@ -441,6 +442,11 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		return &components{}, err
 	}
 
+	menuStore, err := menu.Open(cfg.MenuFile(), logger)
+	if err != nil {
+		return &components{}, fmt.Errorf("open menu store: %w", err)
+	}
+
 	eventBus := events.NewBus()
 	normalizer := events.NewNormalizer(time.Now, nil)
 	internalPublisher := events.NewInternalPublisher(eventBus, normalizer)
@@ -555,6 +561,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	}
 
 	registerPalette(mux, mgmtMux, paletteStore, logger)
+	registerMenu(mgmtMux, menuStore, logger)
 
 	gateway := registerPlugins(mux, core, intake)
 	frontDoorErr := registerFrontDoor(mux, cfg, logger, verifier, eventSessions, reg)
@@ -750,6 +757,11 @@ func registerPalette(mux *http.ServeMux, mgmtMux *http.ServeMux, paletteStore *p
 
 	paletteHandler.RegisterPublic(mux)
 	paletteHandler.RegisterProtected(mgmtMux)
+}
+
+// registerMenu mounts the session-gated menu value routes.
+func registerMenu(mgmtMux *http.ServeMux, menuStore *menu.Store, logger *slog.Logger) {
+	menu.NewHandler(menuStore, logger).RegisterProtected(mgmtMux)
 }
 
 // registerPlugins mounts the single manifest backend gateway.

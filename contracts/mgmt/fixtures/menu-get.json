@@ -1,0 +1,40 @@
+{
+  "menu": {
+    "version": 1,
+    "items": [
+      {
+        "kind": "item",
+        "id": "host:dashboard"
+      },
+      {
+        "kind": "separator",
+        "id": "s-default"
+      },
+      {
+        "kind": "group",
+        "id": "g-network",
+        "title": "Network",
+        "icon": "network",
+        "items": [
+          {
+            "kind": "item",
+            "id": "plugin:router"
+          }
+        ]
+      },
+      {
+        "kind": "group",
+        "id": "g-tools",
+        "title": "Tools",
+        "icon": "upload:0123456789ab",
+        "items": [
+          {
+            "kind": "separator",
+            "id": "s-tools"
+          }
+        ]
+      }
+    ]
+  }
+}
+

@@ -1,7 +1,13 @@
+import {readFileSync} from 'node:fs';
+import {createInterface} from 'node:readline/promises';
+import {resolve} from 'node:path';
+
 import type {Command} from 'commander';
 
 import {CliError} from '../errors.js';
 import {getRepositoryPassphrase} from './passphrase.js';
+import {addEntryCommand} from './entry-command.js';
+import {createPublishSigner, publishRepository} from './publish.js';
 import {verifyRepository} from './verify.js';
 import {writeRepositoryKeyPair} from './keygen.js';
 
@@ -14,12 +20,162 @@ interface VerifyCommandOptions {
   readonly key?: string;
 }
 
+interface PublishCommandOptions {
+  readonly site: string;
+  readonly key: string;
+  readonly publicKey: string;
+  readonly add?: string[];
+  readonly sourceCommit?: string;
+  readonly refresh?: boolean;
+}
+
+export interface RepositoryCommandDependencies {
+  readonly input?: NodeJS.ReadableStream;
+}
+
 function errorText(error: unknown): string {
   return error instanceof Error ? error.message : 'Repository command failed';
 }
 
+function readKeyText(path: string, label: string): string {
+  try {
+    return readFileSync(path, 'utf8');
+  } catch {
+    throw new CliError(`Could not read repository ${label} file`);
+  }
+}
+
+function shellQuote(value: string): string {
+  return `'${value.replaceAll('\'', '\'\\\'\'')}'`;
+}
+
+export async function askToPublish(
+  serial: number,
+  input: NodeJS.ReadableStream = process.stdin,
+): Promise<boolean> {
+  const streamState = input as NodeJS.ReadableStream & {readonly destroyed?: boolean; readonly readableEnded?: boolean};
+
+  if (streamState.destroyed === true || streamState.readableEnded === true) {
+    return false;
+  }
+
+  const prompt = createInterface({input, output: process.stderr});
+  let endFallback: NodeJS.Immediate | undefined;
+  let onInputEnd: (() => void) | undefined;
+  let onInputError: ((error: Error) => void) | undefined;
+
+  try {
+    const answer = await new Promise<string | null>((resolveAnswer, reject) => {
+      let settled = false;
+      const finish = (value: string | null): void => {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+        resolveAnswer(value);
+      };
+
+      onInputEnd = (): void => {
+        endFallback = setImmediate(() => finish(null));
+      };
+      onInputError = (error: Error): void => {
+        if (settled) {
+          return;
+        }
+
+        settled = true;
+        reject(error);
+      };
+
+      input.once('end', onInputEnd);
+      input.once('error', onInputError);
+
+      prompt.question(`Publish serial ${serial}? [y/N] `)
+        .then((value) => finish(value), onInputError);
+    });
+
+    return answer?.trim().toLowerCase() === 'y';
+  } finally {
+    if (endFallback !== undefined) {
+      clearImmediate(endFallback);
+    }
+
+    if (onInputEnd !== undefined) {
+      input.removeListener('end', onInputEnd);
+    }
+
+    if (onInputError !== undefined) {
+      input.removeListener('error', onInputError);
+    }
+
+    prompt.close();
+  }
+}
+
+function addPublishCommand(repo: Command, dependencies: RepositoryCommandDependencies): void {
+  repo
+    .command('publish')
+    .description('verify, sign, and write a local plugin repository folder')
+    .requiredOption('--site <folder>', 'local repository site folder')
+    .requiredOption('--key <file>', 'encrypted repository secret key file')
+    .requiredOption('--public-key <file>', 'matching usign public key file')
+    .option('--add <paths...>', 'zip archive files or folders containing zip archives')
+    .option('--source-commit <sha>', 'source commit for archives supplied with --add')
+    .option('--refresh', 're-sign the same content with a new serial and new index dates')
+    .action(async (options: PublishCommandOptions) => {
+      try {
+        const signing = createPublishSigner(
+          readKeyText(options.key, 'secret key'),
+          readKeyText(options.publicKey, 'public key'),
+          () => getRepositoryPassphrase(false),
+        );
+        const result = await publishRepository({
+          site: options.site,
+          add: options.add,
+          sourceCommit: options.sourceCommit,
+          refresh: options.refresh,
+        }, {
+          publicKey: signing.publicKey,
+          sign: signing.sign,
+          confirm: async (serial: number, changeText: string, firstPublication: boolean): Promise<boolean> => {
+            if (firstPublication) {
+              process.stderr.write('Warning: this is the first publication; no signed starting index exists.\n');
+            }
+
+            process.stdout.write(`${changeText}\n`);
+
+            return askToPublish(serial, dependencies.input ?? process.stdin);
+          },
+        });
+
+        if (!result.published) {
+          process.stdout.write('Canceled; no repository files were written.\n');
+          process.exitCode = 1;
+
+          return;
+        }
+
+        const sitePath = resolve(options.site);
+
+        process.stdout.write(`Wrote repository serial ${result.serial}. Review and run:\n`);
+        process.stdout.write(`cd ${shellQuote(sitePath)}\n`);
+        process.stdout.write('git diff --stat\n');
+        process.stdout.write('git add -A\n');
+        process.stdout.write(`git commit -m ${shellQuote(`Publish plugin repository serial ${result.serial}`)}\n`);
+        process.stdout.write('git push\n');
+
+        for (const warning of result.cleanupWarnings) {
+          process.stderr.write(`Warning: ${warning}\n`);
+        }
+      } catch (error) {
+        throw new CliError(errorText(error));
+      }
+    });
+}
+
 /** Registers the initial repository commands on the main CLI program. */
-export function addRepositoryCommand(program: Command): void {
+export function addRepositoryCommand(program: Command, dependencies: RepositoryCommandDependencies = {}): void {
   const repo = program
     .command('repo')
     .description('create keys for, and verify, signed plugin repositories');
@@ -59,4 +215,7 @@ export function addRepositoryCommand(program: Command): void {
         process.stderr.write(`Warning: repository index expired at ${result.expiresAt}\n`);
       }
     });
+
+  addEntryCommand(repo);
+  addPublishCommand(repo, dependencies);
 }

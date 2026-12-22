@@ -101,6 +101,12 @@ describe('repository key passphrase input', () => {
     await expect(readHiddenPassphrase('Passphrase: ', input)).resolves.toBe('abcdEFgh');
   });
 
+  test('drops a lone ESC without swallowing the next passphrase character', async () => {
+    const input = new FakeInput(['ab\x1bcd']);
+
+    await expect(readHiddenPassphrase('Passphrase: ', input)).resolves.toBe('abcd');
+  });
+
   test('confirms terminal input and rejects a mismatch without echoing either value', async () => {
     const input = new FakeInput(['first-passphrase', 'second-passphrase']);
     const output = outputSink();

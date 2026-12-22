@@ -1,13 +1,15 @@
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {PassThrough} from 'node:stream';
 
 import {Command} from 'commander';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 
 import {run} from '../index.js';
 import {CliError} from '../errors.js';
-import {addRepositoryCommand} from './command.js';
+import {type RepositoryCommandDependencies, addRepositoryCommand} from './command.js';
+import {encryptRepositorySecretKey} from './key-file.js';
 import {signUsignMessage} from './usign.js';
 import {verifyRepository} from './verify.js';
 
@@ -24,11 +26,14 @@ function tempDirectory(): string {
   return directory;
 }
 
-async function runCommand(args: readonly string[]): Promise<void> {
+async function runCommand(
+  args: readonly string[],
+  dependencies: RepositoryCommandDependencies = {},
+): Promise<void> {
   const program = new Command();
 
   program.name('mndw');
-  addRepositoryCommand(program);
+  addRepositoryCommand(program, dependencies);
   program.exitOverride();
 
   const repo = program.commands.find((command) => command.name() === 'repo');
@@ -62,6 +67,25 @@ afterEach(() => {
   for (const directory of directories.splice(0)) {
     rmSync(directory, {force: true, recursive: true});
   }
+});
+
+describe('repository command registration', () => {
+  test('registers entry and publish with a required public key path', () => {
+    const program = new Command();
+
+    program.name('mndw');
+    addRepositoryCommand(program);
+
+    const repo = program.commands.find((command) => command.name() === 'repo');
+    const entry = repo?.commands.find((command) => command.name() === 'entry');
+    const publish = repo?.commands.find((command) => command.name() === 'publish');
+
+    expect(entry).toBeDefined();
+    expect(publish?.options.map((option) => option.long)).toContain('--public-key');
+    expect(publish?.options.find((option) => option.long === '--public-key')?.mandatory).toBe(true);
+    expect(publish?.options.find((option) => option.long === '--refresh')?.description)
+      .toBe('re-sign the same content with a new serial and new index dates');
+  });
 });
 
 describe('repository commands', () => {
@@ -131,5 +155,45 @@ describe('repository commands', () => {
 
     expect(process.exitCode).toBe(1);
     expect(stderr.mock.calls.map(([chunk]) => String(chunk)).join('')).toContain('Repository signature is invalid');
+  });
+});
+
+describe('repository publish prompt', () => {
+  test('treats EOF at publish confirmation as no, prints canceled, and writes nothing', async () => {
+    const root = tempDirectory();
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const input = new PassThrough();
+    const encryptedKey = await encryptRepositorySecretKey(TEST_SECRET, 'unused-passphrase');
+    const oldIndex = emptyIndex();
+    const oldSignature = Buffer.from(signUsignMessage(oldIndex, TEST_SECRET));
+    const keyFile = join(root, 'K1.json');
+    const publicKeyFile = join(root, 'K1.pub');
+
+    writeFileSync(
+      join(root, 'mndw-repo.json'),
+      JSON.stringify({
+        name: 'Command test repository',
+        homepage: 'https://example.org/plugins/',
+        plugins: {},
+      }),
+    );
+    writeFileSync(join(root, 'index.json'), oldIndex);
+    writeFileSync(join(root, 'index.json.sig'), oldSignature);
+    writeFileSync(keyFile, encryptedKey);
+    writeFileSync(publicKeyFile, readFileSync(TEST_PUBLIC));
+
+    input.end();
+
+    await runCommand(
+      ['repo', 'publish', '--site', root, '--key', keyFile, '--public-key', publicKeyFile, '--refresh'],
+      {input},
+    );
+
+    expect(output.mock.calls.map(([chunk]) => String(chunk)).join(''))
+      .toContain('Canceled; no repository files were written.');
+    expect(process.exitCode).toBe(1);
+    expect(readFileSync(join(root, 'index.json'))).toEqual(oldIndex);
+    expect(readFileSync(join(root, 'index.json.sig'))).toEqual(oldSignature);
+    expect(existsSync(join(root, 'index.html'))).toBe(false);
   });
 });

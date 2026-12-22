@@ -125,6 +125,11 @@ function readKeyFile(text: string): RepositoryKeyFile {
   return data as unknown as RepositoryKeyFile;
 }
 
+/** Reads the public key id stored beside the encrypted key without decrypting its secret bytes. */
+export function readRepositoryKeyId(text: string): string {
+  return readKeyFile(text).keyId;
+}
+
 export async function encryptRepositorySecretKey(secret: Uint8Array, passphrase: string): Promise<string> {
   if (passphrase.length === 0) {
     throw new Error('Passphrase must not be empty');

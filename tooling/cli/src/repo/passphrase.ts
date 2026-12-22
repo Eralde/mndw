@@ -12,9 +12,34 @@ export interface PassphraseOptions {
   readonly env?: string | undefined;
 }
 
+type EscapeSequence = 'escape' | 'csi' | 'ss3' | 'osc' | 'osc-escape';
+
+function consumeEscapeByte(sequence: EscapeSequence, byte: number): {
+  readonly sequence: EscapeSequence | undefined;
+  readonly consumed: boolean;
+} {
+  if (sequence === 'escape') {
+    if (byte === 0x5b || byte === 0x5d || byte === 0x4f) {
+      return {sequence: byte === 0x5b ? 'csi' : byte === 0x5d ? 'osc' : 'ss3', consumed: true};
+    }
+
+    return {sequence: undefined, consumed: false};
+  }
+
+  if (sequence === 'csi' || sequence === 'ss3') {
+    return {sequence: byte >= 0x40 && byte <= 0x7e ? undefined : sequence, consumed: true};
+  }
+
+  if (sequence === 'osc') {
+    return {sequence: byte === 0x07 ? undefined : byte === 0x1b ? 'osc-escape' : 'osc', consumed: true};
+  }
+
+  return {sequence: byte === 0x5c ? undefined : byte === 0x1b ? 'osc-escape' : 'osc', consumed: true};
+}
+
 async function readRawInputLine(input: HiddenPassphraseInput): Promise<string> {
   const passphrase: number[] = [];
-  let escapeSequence: 'escape' | 'csi' | 'ss3' | 'osc' | 'osc-escape' | undefined;
+  let escapeSequence: EscapeSequence | undefined;
 
   while (true) {
     const nextChunk = new Promise<Buffer | string>((resolve) => {
@@ -31,25 +56,13 @@ async function readRawInputLine(input: HiddenPassphraseInput): Promise<string> {
       }
 
       if (escapeSequence !== undefined) {
-        if (escapeSequence === 'escape') {
-          escapeSequence = byte === 0x5b ? 'csi' : byte === 0x5d ? 'osc' : byte === 0x4f ? 'ss3' : undefined;
-        } else if (escapeSequence === 'csi' || escapeSequence === 'ss3') {
-          if (byte >= 0x40 && byte <= 0x7e) {
-            escapeSequence = undefined;
-          }
-        } else if (escapeSequence === 'osc') {
-          if (byte === 0x07) {
-            escapeSequence = undefined;
-          } else if (byte === 0x1b) {
-            escapeSequence = 'osc-escape';
-          }
-        } else if (byte === 0x5c) {
-          escapeSequence = undefined;
-        } else {
-          escapeSequence = byte === 0x1b ? 'osc-escape' : 'osc';
-        }
+        const result = consumeEscapeByte(escapeSequence, byte);
 
-        continue;
+        escapeSequence = result.sequence;
+
+        if (result.consumed) {
+          continue;
+        }
       }
 
       if (byte === 0x1b) {

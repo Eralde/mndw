@@ -7,11 +7,12 @@ import {
   checkGroupTitle,
 } from '../../../layout/menu/menu-layout.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import IconPicker from './IconPicker.svelte';
 
 interface Props {
   /** The title to start from; empty for a new group. */
   title: string;
-  /** Kept as it is: the dialog does not choose icons yet, so a rename must not drop the one the group has. */
+  /** The icon to start from; `undefined` is "no icon". A reference the picker does not list is kept until another is chosen. */
   icon: string | undefined;
   close: (result: GroupInput | undefined) => void;
 }
@@ -23,8 +24,9 @@ const PROBLEM_KEYS: Record<GroupTitleProblem, string> = {
   'malformed': 'settings.menu-editor.group-title-malformed',
 };
 
-let {title: initialTitle, icon, close}: Props = $props();
+let {title: initialTitle, icon: initialIcon, close}: Props = $props();
 let title = $state(untrack(() => initialTitle));
+let icon = $state(untrack(() => initialIcon));
 // An error shows after the first try to save, then follows the text.
 let checked = $state(false);
 
@@ -82,6 +84,10 @@ function handleKeydown(event: KeyboardEvent): void {
       </mndw-input>
     </mndw-field>
   </div>
+  <IconPicker
+    value={icon}
+    onchange={(choice) => (icon = choice)}
+  />
   <div class="menu-group-dialog__actions">
     <mndw-button
       variant="secondary"

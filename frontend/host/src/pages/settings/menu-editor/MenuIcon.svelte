@@ -5,10 +5,22 @@ interface Props {
   icon: ResolvedIcon;
 }
 
-// Draws nothing yet. The group rows of the editor and the group headers of the sidebar already place it, so drawing
-// icons later changes this file only.
+// The one place that draws a menu icon: the group rows of the editor, the group headers of the sidebar and the picker
+// all come here. The icon is decoration, the title next to it is the name.
 let {icon}: Props = $props();
-
-// svelte-ignore state_referenced_locally
-void icon;
 </script>
+
+{#if icon.kind === 'curated'}
+  <mndw-icon
+    name={icon.name}
+    size="sm"
+    aria-hidden="true"
+  >
+  </mndw-icon>
+{/if}
+
+<style>
+mndw-icon {
+  flex-shrink: 0;
+}
+</style>

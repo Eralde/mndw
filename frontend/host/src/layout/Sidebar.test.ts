@@ -660,6 +660,26 @@ describe('Sidebar', () => {
       void unmount(component);
     });
 
+    it('draws the icon of a group before its title, and none for a reference the menu does not know', async () => {
+      await loadMenu(stored([
+        {kind: 'group', id: 'g-net', title: 'Network', icon: 'network', items: [{kind: 'item', id: 'plugin:wifi'}]},
+        {kind: 'group', id: 'g-old', title: 'Old', icon: 'upload:0123456789ab',
+          items: [{kind: 'item', id: 'plugin:traffic'}]},
+        {kind: 'group', id: 'g-plain', title: 'Plain', items: [{kind: 'item', id: 'host:packages'}]},
+      ]));
+
+      const {component, target} = mountSidebar();
+      const headers = [...target.querySelectorAll<HTMLButtonElement>('button.mndw-sidebar__group')];
+      const icons = headers.map((header) =>
+        header.querySelector('mndw-icon:not(.mndw-sidebar__chevron)')?.getAttribute('name')
+      );
+
+      expect(icons).toEqual(['network', undefined, undefined]);
+      expect(headers[0].firstElementChild?.getAttribute('name')).toBe('network');
+
+      void unmount(component);
+    });
+
     it('draws a separator only between two drawn rows of its container', async () => {
       await loadMenu(stored([
         {kind: 'separator', id: 's-first'},

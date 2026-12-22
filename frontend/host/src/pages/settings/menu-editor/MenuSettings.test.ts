@@ -70,6 +70,20 @@ const labels = (): string[] => {
   return [...target.querySelectorAll('.menu-row__label')].map((label) => label.textContent?.trim() ?? '');
 };
 
+// The dialog content is not attached to the document here, so the radios are not upgraded: the group says what it
+// would say after a click (GroupDialog.test.ts clicks the real radios).
+function pickIcon(value: string): void {
+  const group = dialog().querySelector<HTMLElement & {value: string}>('mndw-radio-group');
+
+  if (group === null) {
+    throw new Error('no icon picker');
+  }
+
+  group.value = value;
+  group.dispatchEvent(new Event('change', {bubbles: true}));
+  flushSync();
+}
+
 function typeTitle(title: string): void {
   const input = dialog().querySelector<Control>('mndw-input');
 
@@ -296,6 +310,35 @@ describe('MenuSettings', () => {
 
     expect(labels()).toContain('Net');
     expect(kit.menu.layout?.items.find((entry) => entry.id === 'g-net')).toMatchObject({title: 'Net', icon: 'wifi'});
+  });
+
+  it('draws the icon of a group in its row and changes it from the dialog', async () => {
+    const rowIcon = (): string | null | undefined =>
+      target.querySelector('[data-row-id="g-net"] .menu-row__main mndw-icon')?.getAttribute('name');
+
+    expect(rowIcon()).toBe('wifi');
+
+    control('g-net', 'edit')?.click();
+    flushSync();
+    pickIcon('server');
+    buttonByText(dialog(), 'Save').click();
+
+    await settle();
+    flushSync();
+
+    expect(kit.menu.layout?.items.find((entry) => entry.id === 'g-net')).toMatchObject({icon: 'server'});
+    expect(rowIcon()).toBe('server');
+
+    control('g-net', 'edit')?.click();
+    flushSync();
+    pickIcon(':none');
+    buttonByText(dialog(), 'Save').click();
+
+    await settle();
+    flushSync();
+
+    expect(kit.menu.layout?.items.find((entry) => entry.id === 'g-net')).not.toHaveProperty('icon');
+    expect(rowIcon()).toBeUndefined();
   });
 
   it('deletes a group at once and offers Undo in a toast that brings it back', async () => {

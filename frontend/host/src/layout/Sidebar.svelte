@@ -11,6 +11,7 @@ import {HOST_PATHS} from '../router/host-routes.js';
 import {type MenuNavItem, getMenuNavItems} from './menu/menu-store.svelte.js';
 import MenuIcon from '../pages/settings/menu-editor/MenuIcon.svelte';
 import {type ResolvedGroup, type ResolvedItem, defaultMenuLayout, resolveMenu} from './menu/menu-layout.js';
+import {KNOWN_MENU_ICONS} from './menu/menu-icons.js';
 
 const services = getHostServices();
 const registry = services.registry;
@@ -33,9 +34,6 @@ const handleBreakpointChange = (event: MediaQueryListEvent): void => {
   isMobile = event.matches;
 };
 
-// Icons come with the group icon slice; until then every reference resolves to "no icon".
-const NO_ICONS: ReadonlySet<string> = new Set();
-
 // Until the device has answered, the menu is unknown: only Settings is drawn. After a failed read the default is drawn.
 const rows = $derived.by(() => {
   if (menu.loadState !== 'ready' && menu.loadState !== 'failed') {
@@ -44,7 +42,7 @@ const rows = $derived.by(() => {
 
   const items = getMenuNavItems(registry);
 
-  return resolveMenu(menu.layout ?? defaultMenuLayout(items), items, NO_ICONS);
+  return resolveMenu(menu.layout ?? defaultMenuLayout(items), items, KNOWN_MENU_ICONS);
 });
 
 const currentPath = $derived.by(() => {
@@ -251,6 +249,7 @@ $effect(() => {
 }
 
 .mndw-sidebar__group-title {
+  flex: 1;
   min-width: 0;
   overflow-wrap: anywhere;
 }

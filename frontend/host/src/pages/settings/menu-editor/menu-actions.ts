@@ -12,6 +12,7 @@ import {
   resolveMenu,
   updateGroup,
 } from '../../../layout/menu/menu-layout.js';
+import {KNOWN_MENU_ICONS} from '../../../layout/menu/menu-icons.js';
 import {
   MENU_GROUP_DELETED_TOAST_KEY,
   type MenuNavItem,
@@ -28,9 +29,6 @@ import {locateRow, uniqueMenuId} from './menu-rows.js';
 
 /** How long the "group deleted" toast with Undo stays: long enough to read it and reach the button on a phone. */
 const GROUP_DELETED_TOAST_MS = 8000;
-
-// No icon is drawn yet, so every reference resolves to "no icon".
-const NO_ICONS: ReadonlySet<string> = new Set();
 
 const T = 'settings.menu-editor.';
 
@@ -66,7 +64,7 @@ export class MenuActions {
 
   /** The rows the editor lists, as the sidebar would resolve them. Reactive while read inside a derived or an effect. */
   public get rows(): ResolvedEntry<MenuNavItem>[] {
-    return resolveMenu(this.deps.menu.current, getMenuNavItems(this.deps.registry), NO_ICONS);
+    return resolveMenu(this.deps.menu.current, getMenuNavItems(this.deps.registry), KNOWN_MENU_ICONS);
   }
 
   public moveUp(id: string, control: RowControl): void {

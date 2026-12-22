@@ -87,6 +87,9 @@ A part with nothing in it is left out.
   compact layout on narrow screens.
 - `mndw zip` gives byte-identical archives for the same plugin folder on any machine and in any time zone: entries
   are sorted and every file gets the same fixed date (1980-01-01).
+- `<mndw-table>`: forward Tab reaches buttons, switches and other controls in the cells; it used to skip them and
+  jump past the table. A scrolling table with no controls in its cells is a Tab stop in Chrome, Edge and Firefox,
+  so the arrow keys scroll it (Safari does not focus such areas).
 
 ## 0.7.0 — 2026-12-20
 

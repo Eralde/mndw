@@ -415,6 +415,8 @@ export class MndwTable<Row = unknown> extends LitElement {
   private menuLayer: UiLayer | null = null;
   private cancelMenuFocusRetry: (() => void) | null = null;
   private menuTrigger: HTMLElement | null = null;
+  private parkedViewport: HTMLElement | null = null;
+  private parkedViewportBlur: (() => void) | null = null;
   // Delayed close callbacks from prior menus must not steal focus after reopening.
   private menuOpenGeneration = 0;
   private readonly menuApiCloseHadFocus = new WeakMap<UiLayer, boolean>();
@@ -489,6 +491,7 @@ export class MndwTable<Row = unknown> extends LitElement {
   }
 
   public override disconnectedCallback(): void {
+    this.clearParkedViewportFocus();
     this.teardownGeometry();
     this.stopPinnedWidthWatch();
     this.closeColumnMenu();
@@ -647,7 +650,7 @@ export class MndwTable<Row = unknown> extends LitElement {
       showEmpty
         ? html`<div part="empty">${this.emptyLabel}</div>`
         : html`
-          <div class="mndw-table-viewport" part="viewport" tabindex="-1">
+          <div class="mndw-table-viewport" part="viewport">
             <table
               part="table"
               style=${this.tableStyle()}
@@ -1427,8 +1430,42 @@ export class MndwTable<Row = unknown> extends LitElement {
     const focusedKey = resolveFocusedRowKey(this.collectFocusChain());
 
     if (focusedKey !== undefined && previousKeys.has(focusedKey) && !nextKeys.has(focusedKey)) {
-      viewport.focus();
+      // In Chromium, a permanent tabindex="-1" on the viewport makes forward Tab skip every control in the cells,
+      // so the attribute only lives while the viewport holds the focus that was moved off a removed row.
+      this.parkFocusOnViewport(viewport);
     }
+  }
+
+  private parkFocusOnViewport(viewport: HTMLElement): void {
+    this.clearParkedViewportFocus();
+    viewport.tabIndex = -1;
+
+    const onBlur = (): void => {
+      // A window blur fires blur while the viewport stays the shadow root's active element.
+      if (this.shadowRoot?.activeElement !== viewport) {
+        this.clearParkedViewportFocus();
+      }
+    };
+
+    viewport.addEventListener('blur', onBlur);
+    this.parkedViewport = viewport;
+    this.parkedViewportBlur = onBlur;
+    viewport.focus();
+
+    if (this.shadowRoot?.activeElement !== viewport) {
+      this.clearParkedViewportFocus();
+    }
+  }
+
+  private clearParkedViewportFocus(): void {
+    this.parkedViewport?.removeAttribute('tabindex');
+
+    if (this.parkedViewport !== null && this.parkedViewportBlur !== null) {
+      this.parkedViewport.removeEventListener('blur', this.parkedViewportBlur);
+    }
+
+    this.parkedViewport = null;
+    this.parkedViewportBlur = null;
   }
 
   private shouldRenderLeadingToggle(): boolean {

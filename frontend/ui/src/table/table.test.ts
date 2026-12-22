@@ -525,6 +525,124 @@ describe('MndwTable rendering and properties', () => {
     expect(table.parentElement).toBe(viewport);
   });
 
+  it('keeps the viewport out of the tabindex attribute so Tab enters the cell controls', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    await el.updateComplete;
+
+    expect(shadowQuery<HTMLElement>(el, '[part="viewport"]').hasAttribute('tabindex')).toBe(false);
+  });
+
+  async function makeVirtualControlTable(): Promise<{
+    el: MndwTable<{id: string; name: string}>;
+    provider: ReturnType<typeof createFakeTableGeometryProvider>;
+    viewport: HTMLElement;
+  }> {
+    const provider = createFakeTableGeometryProvider({
+      viewport: {width: 480, height: 100},
+      header: {width: 480, height: 20},
+      rowHeights: new Map(),
+      defaultSummaryHeight: 40,
+      defaultDetailHeight: 160,
+      scrollTop: 0,
+    });
+    const el = new MndwTable<{id: string; name: string}>(provider);
+
+    el.columns = [{
+      id: 'name',
+      label: 'Name',
+      renderer: () => ({
+        mount: (context) => {
+          const button = document.createElement('button');
+
+          button.textContent = context.row.name;
+          context.node.append(button);
+        },
+        update: () => {},
+        destroy: () => {},
+      }),
+    }];
+    el.rows = Array.from({length: 40}, (_value, index) => ({id: `row-${index}`, name: `Row ${index}`}));
+    el.rowKey = 'id';
+    el.virtual = true;
+    document.body.append(el);
+    await el.updateComplete;
+
+    for (let index = 0; index < 5; index += 1) {
+      provider.flushFrame();
+      await el.updateComplete;
+    }
+
+    return {el, provider, viewport: shadowQuery<HTMLElement>(el, '[part="viewport"]')};
+  }
+
+  async function parkFocus(
+    el: MndwTable<{id: string; name: string}>,
+    provider: ReturnType<typeof createFakeTableGeometryProvider>,
+    viewport: HTMLElement,
+  ): Promise<void> {
+    nonNull(el.querySelector('button'), 'first cell button').focus();
+    provider.setScrollTop(1200);
+    provider.deliverResize([viewport]);
+    provider.flushFrame();
+    await el.updateComplete;
+  }
+
+  it('parks focus on the viewport only while a focused row leaves the virtual window', async () => {
+    const {el, provider, viewport} = await makeVirtualControlTable();
+
+    await parkFocus(el, provider, viewport);
+
+    expect(shadowOf(el).activeElement).toBe(viewport);
+    expect(viewport.getAttribute('tabindex')).toBe('-1');
+
+    viewport.blur();
+
+    expect(viewport.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('keeps the parked attribute across window blur until focus leaves the viewport', async () => {
+    const {el, provider, viewport} = await makeVirtualControlTable();
+
+    await parkFocus(el, provider, viewport);
+    viewport.dispatchEvent(new FocusEvent('blur'));
+
+    expect(shadowOf(el).activeElement).toBe(viewport);
+    expect(viewport.getAttribute('tabindex')).toBe('-1');
+
+    viewport.dispatchEvent(new FocusEvent('blur'));
+    expect(viewport.getAttribute('tabindex')).toBe('-1');
+
+    viewport.blur();
+    expect(viewport.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('drops the parked attribute when focus does not take the viewport', async () => {
+    const {el, provider, viewport} = await makeVirtualControlTable();
+
+    vi.spyOn(viewport, 'focus').mockImplementation(() => {});
+    await parkFocus(el, provider, viewport);
+
+    expect(shadowOf(el).activeElement).not.toBe(viewport);
+    expect(viewport.hasAttribute('tabindex')).toBe(false);
+  });
+
+  it('removes the parked attribute and blur listener on disconnect', async () => {
+    const {el, provider, viewport} = await makeVirtualControlTable();
+
+    await parkFocus(el, provider, viewport);
+
+    const removeListener = vi.spyOn(viewport, 'removeEventListener');
+
+    el.remove();
+
+    expect(viewport.hasAttribute('tabindex')).toBe(false);
+    expect(removeListener).toHaveBeenCalledWith('blur', expect.any(Function));
+  });
+
   it('reflects selectable and reorderable booleans', async () => {
     const el = makeTable();
 

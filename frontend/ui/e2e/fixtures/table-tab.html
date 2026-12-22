@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Table Tab order fixture</title>
+    <style>
+      body {
+        display: grid;
+        gap: 12px;
+        padding: 24px;
+        font-family: system-ui, sans-serif;
+        color: var(--mndw-text);
+        background: var(--mndw-bg);
+      }
+
+      mndw-table {
+        width: 420px;
+      }
+
+      mndw-table::part(viewport) {
+        max-height: 160px;
+      }
+
+      /* Wider than the element so the viewport scrolls in both directions. */
+      #plain-table::part(table) {
+        width: 900px;
+      }
+    </style>
+  </head>
+  <body>
+    <button id="before">Before</button>
+    <mndw-table id="controls-table" caption="Services"></mndw-table>
+    <button id="between">Between</button>
+    <mndw-table id="plain-table" caption="Plain"></mndw-table>
+    <button id="after">After</button>
+    <script type="module" src="./table-tab.ts"></script>
+  </body>
+</html>

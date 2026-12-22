@@ -87,8 +87,9 @@ test('a cut-off package name opens its full text on focus, a name that fits has 
 });
 
 test('the focus outline of a cut-off name is not clipped by its cell', async ({page}) => {
-  // Focus by script: Tab does not enter the table's cells (see the report).
-  await page.locator('mndw-table .package-name', {hasText: LONG_NAME}).focus();
+  await tabTo(page, 'mndw-table .package-name[tabindex="0"]');
+
+  await expect(page.locator('mndw-table .package-name', {hasText: LONG_NAME})).toBeFocused();
 
   const report = await page.evaluate(() => {
     const focused = document.activeElement;

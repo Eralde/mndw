@@ -11,6 +11,7 @@ export const BUILD_VITEST_FILES: readonly string[] = [
   'build/catalog-text-style.test.ts',
   'build/ci/report-failed-packages.test.ts',
   'build/scripts/ci-test-scope.test.ts',
+  'build/scripts/eslint-cached-fix.test.ts',
   'build/dev/dev.integration.test.ts',
   'build/dev/dev.test.ts',
   'build/example-plugins.test.ts',

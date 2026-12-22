@@ -14,6 +14,7 @@ const vuePlugin = require('eslint-plugin-vue');
 const angularEslintPlugin = require('@angular-eslint/eslint-plugin');
 const noRawPluginI18n = require('./tooling/eslint/no-raw-plugin-i18n.cjs');
 const {mndwSvelteWarningFilter} = require('@mndw/sdk/svelte');
+const {readFileSync} = require('node:fs');
 
 const OFF = 'off';
 const WARN = 'warn';
@@ -359,6 +360,10 @@ module.exports = tseslint.config(
         parser: tseslint.parser,
         svelteConfig: {
           warningFilter: mndwSvelteWarningFilter,
+          // ESLint hashes the config into its cache key and cannot hash a function. The text of the module that
+          // defines the filter stands in for it: the function's own source would miss the code set it reads, which
+          // lives next to it in the module.
+          toJSON: () => ({warningFilter: readFileSync(require.resolve('@mndw/sdk/svelte'), 'utf8')}),
         },
         projectService: {},
         extraFileExtensions: ['.svelte'],

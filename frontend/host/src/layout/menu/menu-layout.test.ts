@@ -166,6 +166,9 @@ describe('checkGroupTitle', () => {
     expect(checkGroupTitle('  Net  ')).toEqual({ok: true, title: 'Net'});
     expect(checkGroupTitle('   ')).toEqual({ok: false, problem: 'empty'});
     expect(checkGroupTitle('a\u0007b')).toEqual({ok: false, problem: 'control-characters'});
+    // A lone surrogate would come back from the daemon as another text; a surrogate pair is one character.
+    expect(checkGroupTitle('Net\ud800work')).toEqual({ok: false, problem: 'malformed'});
+    expect(checkGroupTitle('Net\ud83d\ude00work')).toEqual({ok: true, title: 'Net\ud83d\ude00work'});
   });
 });
 

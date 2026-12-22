@@ -71,7 +71,7 @@ describe('not-found page', () => {
     expect(target.querySelector('.mndw-not-found__reason')?.textContent).toBe(
       'This plugin was removed or disabled.',
     );
-    expect(target.querySelector('a')?.getAttribute('href')).toBe('/');
+    expect(target.querySelector('.mndw-not-found a')?.getAttribute('href')).toBe('/');
   });
 
   it('shows no reason line without route state', async () => {

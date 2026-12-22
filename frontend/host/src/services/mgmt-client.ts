@@ -13,6 +13,7 @@ import {
   MGMT_INSTALL_MARGIN_MS,
   MGMT_INSTALL_TIMEOUT_MS,
   MGMT_LIST_URL,
+  MGMT_MENU_URL,
   MGMT_MUTATION_TIMEOUT_MS,
   MGMT_PALETTE_URL,
   MGMT_RESTART_URL,
@@ -20,6 +21,7 @@ import {
   MGMT_TELEMETRY_URL,
   MGMT_UPLOAD_URL,
 } from '../constants.js';
+import {type MenuLayoutV1, menuLayoutSchema} from '../layout/menu/menu-layout.js';
 import {decodeMgmtList, decodeMgmtListEntry} from '../runtime/mgmt-list-schema.js';
 import {decodeDeviceHardware, emptySwitchports} from '../runtime/device-info-schema.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
@@ -76,6 +78,11 @@ const makeMgmtError = (message: string, code: string, detail?: unknown, status?:
   return new MgmtError(message, code, detail, status);
 };
 
+export interface MenuWriteOptions {
+  /** Lets the request outlive the page: used when the page is being left with a write still pending. */
+  keepalive?: boolean;
+}
+
 export interface MgmtClient {
   listPlugins(): Promise<PluginListEntry[]>;
   uploadPlugin(file: File): Promise<UploadResult>;
@@ -98,6 +105,11 @@ export interface MgmtClient {
   getPalette(): Promise<PaletteTokenMap | null>;
   putPalette(palette: PaletteTokenMap): Promise<void>;
   deletePalette(): Promise<void>;
+  /** The layout stored on the device, or null when none is stored. A body the host cannot decode is an error. */
+  getMenu(): Promise<MenuLayoutV1 | null>;
+  putMenu(layout: MenuLayoutV1, options?: MenuWriteOptions): Promise<void>;
+  /** Removes the stored layout; the computed default applies again. */
+  deleteMenu(options?: MenuWriteOptions): Promise<void>;
   getTelemetry(): Promise<{enabled: boolean}>;
   setTelemetry(enabled: boolean): Promise<void>;
 }
@@ -389,6 +401,53 @@ export function createMgmtClient(
     async deletePalette(): Promise<void> {
       const response = await rest.request(MGMT_PALETTE_URL, {
         method: 'DELETE',
+        signal: timeout('mutation'),
+        response: 'raw',
+      });
+
+      await expectNoContent(response);
+    },
+
+    async getMenu(): Promise<MenuLayoutV1 | null> {
+      const body = await rest.request(MGMT_MENU_URL, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: timeout('read'),
+      });
+
+      if (!isRecord(body) || !Object.prototype.hasOwnProperty.call(body, 'menu')) {
+        throw new MgmtError('The device returned an unexpected menu response.', 'UNKNOWN');
+      }
+
+      if (body.menu === null) {
+        return null;
+      }
+
+      const layout = menuLayoutSchema.safeParse(body.menu);
+
+      if (!layout.success) {
+        throw new MgmtError('The device returned an unexpected menu response.', 'UNKNOWN');
+      }
+
+      return layout.data;
+    },
+
+    async putMenu(layout: MenuLayoutV1, options?: MenuWriteOptions): Promise<void> {
+      const response = await rest.request(MGMT_MENU_URL, {
+        method: 'PUT',
+        json: layout,
+        ...(options?.keepalive === true ? {keepalive: true} : {}),
+        signal: timeout('mutation'),
+        response: 'raw',
+      });
+
+      await expectNoContent(response);
+    },
+
+    async deleteMenu(options?: MenuWriteOptions): Promise<void> {
+      const response = await rest.request(MGMT_MENU_URL, {
+        method: 'DELETE',
+        ...(options?.keepalive === true ? {keepalive: true} : {}),
         signal: timeout('mutation'),
         response: 'raw',
       });

@@ -1,7 +1,15 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {describe, expect, it} from 'vitest';
+import {MENU_LIMITS, checkGroupTitle, menuLayoutSchema} from '../layout/menu/menu-layout.js';
 import {decodeMgmtList, decodeMgmtListEntry, mgmtWireEnumSchemas} from './mgmt-list-schema.js';
+
+interface TitleCase {
+  name: string;
+  raw: string;
+  valid: boolean;
+  problem: string;
+}
 
 const readFixture = (name: string): unknown => {
   return JSON.parse(readFileSync(resolve(process.cwd(), 'src/runtime/fixtures/mgmt', name), 'utf8')) as unknown;
@@ -70,4 +78,36 @@ describe('management wire contract', () => {
         prerequisite: 'controller-token'},
     ]);
   });
+
+  it('decodes the stored menu losslessly', () => {
+    const fixture = readFixture('menu-get.json') as {menu: unknown};
+
+    // Zod strips unknown keys, so equality proves every daemon field is modelled.
+    expect(menuLayoutSchema.parse(fixture.menu)).toEqual(fixture.menu);
+  });
+
+  it('reads an empty menu answer as no stored layout', () => {
+    expect(readFixture('menu-get-empty.json')).toEqual({menu: null});
+  });
+
+  it('pins the menu limits to the shared contract', () => {
+    expect(MENU_LIMITS).toEqual(readFixture('menu-limits.json'));
+  });
+
+  it.each(readFixture('menu-title-cases.json') as TitleCase[])(
+    'judges the title like the daemon: $name',
+    (testCase) => {
+      const check = checkGroupTitle(testCase.raw);
+
+      if (testCase.problem === 'untrimmed') {
+        // The host trims what the user types; the daemon refuses what arrives untrimmed.
+        expect(check.ok && check.title !== testCase.raw).toBe(true);
+
+        return;
+      }
+
+      expect(check.ok ? '' : check.problem).toBe(testCase.problem);
+      expect(check.ok && check.title === testCase.raw).toBe(testCase.valid);
+    },
+  );
 });

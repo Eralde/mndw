@@ -71,6 +71,9 @@ const GROUP_ID_PATTERN = /^g-[a-z0-9]{1,16}$/;
 const CURATED_ICON_PATTERN = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const UPLOAD_ICON_PATTERN = /^upload:[0-9a-f]{12}$/;
 const CONTROL_CHARACTER_PATTERN = /\p{Cc}/u;
+// A lone surrogate, which `String.prototype.isWellFormed` refuses. JSON would carry it as an escape and the daemon would
+// store U+FFFD in its place, so the title the user typed would not be the one that comes back.
+const LONE_SURROGATE_PATTERN = /\p{Cs}/u;
 
 const GENERATED_ID_LENGTH = 8;
 const HOST_ITEM_ORDER = ['host:dashboard', 'host:packages'];
@@ -102,14 +105,18 @@ export const newMenuId = (kind: 'group' | 'separator', random: () => number = Ma
   return `${kind === 'group' ? 'g' : 's'}-${suffix}`;
 };
 
-export type GroupTitleProblem = 'empty' | 'too-long' | 'control-characters';
+export type GroupTitleProblem = 'empty' | 'too-long' | 'control-characters' | 'malformed';
 
 export type GroupTitleCheck =
   | {ok: true; title: string}
   | {ok: false; problem: GroupTitleProblem};
 
-/** The rules for a group title: trimmed, 1 to 40 Unicode code points, no control characters. */
+/** The rules for a group title: well-formed, trimmed, 1 to 40 Unicode code points, no control characters. */
 export const checkGroupTitle = (raw: string): GroupTitleCheck => {
+  if (LONE_SURROGATE_PATTERN.test(raw)) {
+    return {ok: false, problem: 'malformed'};
+  }
+
   if (CONTROL_CHARACTER_PATTERN.test(raw.trim())) {
     return {ok: false, problem: 'control-characters'};
   }

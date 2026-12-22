@@ -26,7 +26,7 @@
         "kind": "group",
         "id": "g-tools",
         "title": "Tools",
-        "icon": "upload:0123456789ab",
+        "icon": "upload:409e07ee29bf",
         "items": [
           {
             "kind": "separator",

@@ -442,7 +442,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		return &components{}, err
 	}
 
-	menuStore, err := menu.Open(cfg.MenuFile(), logger)
+	menuStore, err := menu.OpenWithIcons(cfg.MenuFile(), cfg.MenuIconsFile(), logger)
 	if err != nil {
 		return &components{}, fmt.Errorf("open menu store: %w", err)
 	}
@@ -759,7 +759,7 @@ func registerPalette(mux *http.ServeMux, mgmtMux *http.ServeMux, paletteStore *p
 	paletteHandler.RegisterProtected(mgmtMux)
 }
 
-// registerMenu mounts the session-gated menu value routes.
+// registerMenu mounts the session-gated menu and icon library routes.
 func registerMenu(mgmtMux *http.ServeMux, menuStore *menu.Store, logger *slog.Logger) {
 	menu.NewHandler(menuStore, logger).RegisterProtected(mgmtMux)
 }

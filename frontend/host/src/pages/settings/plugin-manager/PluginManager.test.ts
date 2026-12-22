@@ -279,7 +279,7 @@ describe('PluginManager', () => {
     expect(diagnostics.shadowRoot?.querySelector('[part="heading"]')?.getAttribute('aria-level')).toBe('3');
     expect(diagnostics.querySelector('[slot="title"]')?.textContent).toBe('Plugin backend status');
     expect(lines).toContain(
-      'not compatible with this mndw version: needs service dns 1, this mndw does not provide it; '
+      'incompatible: needs service dns 1, this mndw does not provide it; '
         + 'needs service process 2, this mndw has 1',
     );
     expect(target.textContent).not.toContain('supported protocols:');
@@ -308,7 +308,7 @@ describe('PluginManager', () => {
         name: 'dns-helper',
         label: 'Помощник DNS',
         runtime: {
-          state: 'failed',
+          state: 'incompatible',
           restartCount: 1,
           consecutiveFailures: 1,
           compatible: false,
@@ -356,7 +356,7 @@ describe('PluginManager', () => {
         ['Сетевые инструменты', 'работает · протокол 1'],
         [
           'Помощник DNS',
-          'не совместим с этой версией mndw: нужна служба net 2, есть 1 / Последняя ошибка: не удалось запустить',
+          'несовместим: нужна служба net 2, есть 1 / Последняя ошибка: не удалось запустить',
         ],
       ]);
       expect(grid.querySelector('strong, b')).toBeNull();
@@ -378,7 +378,7 @@ describe('PluginManager', () => {
       plugin({
         name: 'net-tools',
         label: 'Сетевые инструменты',
-        runtime: {state: 'stopped', restartCount: 0, consecutiveFailures: 0},
+        runtime: {state: 'unavailable', restartCount: 0, consecutiveFailures: 0},
       }),
     ]));
 
@@ -396,7 +396,7 @@ describe('PluginManager', () => {
     const {component, target} = await mountManager(clientWith([
       plugin({
         runtime: {
-          state: 'stopped',
+          state: 'incompatible',
           restartCount: 0,
           consecutiveFailures: 0,
           compatible: false,
@@ -415,7 +415,8 @@ describe('PluginManager', () => {
     const {component, target} = await mountManager(clientWith([
       plugin({
         runtime: {
-          state: 'failed',
+          state: 'unavailable',
+          reason: 'failed',
           restartCount: 2,
           consecutiveFailures: 5,
           lastExit: 'exit status 3',
@@ -437,7 +438,7 @@ describe('PluginManager', () => {
     const {component, target} = await mountManager(clientWith([
       plugin({
         runtime: {
-          state: 'stopped',
+          state: 'incompatible',
           restartCount: 0,
           consecutiveFailures: 0,
           requiredProtocol: 9,
@@ -448,7 +449,7 @@ describe('PluginManager', () => {
     ]));
 
     expect(target.querySelector('.mndw-backend-status')?.textContent?.replace(/\s+/g, ' ')).toContain(
-      'not compatible with this mndw version: needs protocol 9, supported: 1',
+      'incompatible: needs protocol 9, supported: 1',
     );
 
     void unmount(component);
@@ -1592,7 +1593,10 @@ describe('PluginManager', () => {
     });
 
     it('restarts a running backend from the button of the expanded row', async () => {
-      const client = clientWith([plugin({runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0}})]);
+      const client = clientWith([plugin({
+        review: {kind: 'service'},
+        runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0},
+      })]);
       const {component, target} = await mountManager(client);
 
       await expandRows(target);

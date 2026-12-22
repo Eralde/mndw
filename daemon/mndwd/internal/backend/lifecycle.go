@@ -150,3 +150,8 @@ func (r *Runtime) executeLifecycleOutcome(
 func (r *Runtime) BlocksTraffic(pluginID string) bool {
 	return r.supervisor.blocksTraffic(pluginID)
 }
+
+// IsMaintenance reports whether backend traffic is currently gated for pluginID.
+func (r *Runtime) IsMaintenance(pluginID string) bool {
+	return r.supervisor.platformMaintenanceActive() || r.BlocksTraffic(pluginID)
+}

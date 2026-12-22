@@ -21,6 +21,7 @@ import {
   isBackendMaintenanceClose,
 } from './backend-errors.js';
 import {
+  type BackendApprovalStatus,
   type BackendDescriptor,
   type BackendStatus,
   backendBlockerSchema,
@@ -29,6 +30,10 @@ import {
 } from './backend-client.js';
 
 describe('backend status public types', () => {
+  it('only exposes approval states the daemon returns', () => {
+    expectTypeOf<BackendApprovalStatus>().toEqualTypeOf<'approved' | 'pending'>();
+  });
+
   it('matches the runtime schemas', () => {
     expectTypeOf<z.infer<typeof backendBlockerSchema>>().toEqualTypeOf<BackendBlocker>();
     expectTypeOf<z.infer<typeof backendStatusSchema>>().toEqualTypeOf<BackendStatus>();

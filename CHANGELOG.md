@@ -44,6 +44,9 @@ A part with nothing in it is left out.
   and a locked autostart switch says why it is locked.
 - The ports, traffic chart, clients and device information cards have their settings button in the card header
   instead of inside the card. The device information card also gets a "Fit height to content" button there.
+- The plugin list in Settings names more states of a plugin's backend: under maintenance, disabled, awaiting
+  approval, blocked and incompatible. A backend that cannot run still says why, a backend that keeps failing or
+  waits for a free slot says so, and a Restart button shows only where a restart can help.
 
 #### Fixed
 
@@ -62,6 +65,8 @@ A part with nothing in it is left out.
 - **Breaking:** the shared `.mndw-spinner`, `.mndw-status-dot`, `.mndw-empty`, `.mndw-card` and `.mndw-toolbar`
   styles are removed. Use `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` for those states, and give
   cards and toolbars your own layout CSS. See [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+- **Breaking:** `'denied'` is removed from the SDK's `BackendApprovalStatus`: the daemon never sent it (a
+  denial removes the plugin). Drop any `'denied'` branch or comparison.
 - `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` are new in `@mndw/ui`: a loading indicator that
   screen readers announce, a status marker that always has a text label, and an empty-content block with an icon,
   heading, text and an action slot. Their default labels are translated.

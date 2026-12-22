@@ -56,6 +56,7 @@ describe('management wire contract', () => {
     expect(mgmtWireEnumSchemas.source.options).toEqual(enums.source);
     expect(mgmtWireEnumSchemas.approval.options).toEqual(enums.approval);
     expect(mgmtWireEnumSchemas.runtimeState.options).toEqual(enums.runtimeState);
+    expect(mgmtWireEnumSchemas.runtimeReason.options).toEqual(enums.runtimeReason);
     expect(mgmtWireEnumSchemas.activationBlockerReason.options).toEqual(enums.activationBlockerReason);
     expect(mgmtWireEnumSchemas.activationBlockerPrerequisite.options).toEqual(enums.activationBlockerPrerequisite);
   });

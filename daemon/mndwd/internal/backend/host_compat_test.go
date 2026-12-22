@@ -57,7 +57,7 @@ func hostedSpec(pluginID string, hostServices map[string]int) ServiceSpec {
 var hostTableOne = HostTable{Services: map[string]int{"core": 1, "process": 1, "storage": 1}}
 
 func TestCoreTooNewFixtureIsIncompatible(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join("..", "manifest", "fixtures", "manifests", "valid", "backend-host-core-too-new.json"))
+	data, err := os.ReadFile(filepath.Join("..", "..", "..", "..", "contracts", "manifest", "fixtures", "valid", "backend-host-core-too-new.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -259,7 +259,7 @@ func TestStatusIsIncompatibleForLowServiceVersion(t *testing.T) {
 	for _, test := range []struct {
 		name      string
 		services  string
-		wantState string
+		wantState BackendState
 	}{
 		{name: "version too low", services: `{"process":2}`, wantState: "incompatible"},
 		{name: "unknown service", services: `{"dns":1}`, wantState: "incompatible"},

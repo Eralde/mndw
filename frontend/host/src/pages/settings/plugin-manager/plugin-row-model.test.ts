@@ -36,61 +36,106 @@ describe('deriveRowStatus', () => {
     const routerMode = [{capability: 'mws-controller', reason: 'prerequisite-unavailable',
       prerequisite: 'router-mode'}] as const;
 
-    expect(deriveRowStatus(entry({...service, runtime: runtime('failed')}), routerMode, noFailure)).toEqual({
+    expect(
+      deriveRowStatus(entry({...service, runtime: runtime('blocked')}), routerMode, noFailure),
+    ).toEqual({
       kind: 'unavailable',
       tone: 'disabled',
     });
-    expect(deriveRowStatus(entry({enabled: false, ...service}), routerMode, noFailure)).toEqual({
-      kind: 'unavailable',
-      tone: 'disabled',
-    });
+    expect(deriveRowStatus(entry({enabled: false, ...service, runtime: runtime('disabled')}), routerMode, noFailure))
+      .toEqual({
+        kind: 'unavailable',
+        tone: 'disabled',
+      });
+  });
+
+  it('shows approval status for a pending disabled plugin', () => {
+    expect(
+      deriveRowStatus(entry({approval: 'pending', enabled: false, runtime: runtime('not-approved')}), [], noFailure),
+    ).toMatchObject({kind: 'not-approved', tone: 'warning'});
   });
 
   it.each(
     [
-      ['disabled', entry({enabled: false, ...service, runtime: runtime('failed')}), 'disabled', 'disabled'],
+      [
+        'disabled',
+        entry({enabled: false, ...service, runtime: runtime('disabled')}),
+        'disabled',
+        'disabled',
+      ],
       ['a plugin without a backend', entry(), 'running', 'running'],
       ['a ready backend', entry({...service, runtime: runtime('ready')}), 'running', 'running'],
-      ['an idle exec plugin (stopped is normal)', entry({...exec, runtime: runtime('stopped')}), 'enabled', 'running'],
+      [
+        'an idle exec plugin with ready runtime status',
+        entry({...exec, runtime: runtime('ready')}),
+        'enabled',
+        'running',
+      ],
       ['a starting backend', entry({...service, runtime: runtime('starting')}), 'starting', 'warning'],
       [
         'a backend waiting for a slot',
-        entry({...service, runtime: runtime('capacity_blocked')}),
+        entry({...service, runtime: runtime('unavailable', {reason: 'capacity'})}),
         'capacity',
         'warning',
       ],
-      ['a restarting backend', entry({...service, runtime: runtime('backoff')}), 'restarting', 'warning'],
+      [
+        'a restarting backend',
+        entry({...service, runtime: runtime('unavailable', {reason: 'backoff'})}),
+        'restarting',
+        'warning',
+      ],
       [
         'an incompatible backend',
-        entry({...service, runtime: runtime('stopped', {compatible: false})}),
+        entry({...service, runtime: runtime('incompatible', {compatible: false})}),
         'incompatible',
         'warning',
       ],
-      ['a failed backend', entry({...service, runtime: runtime('failed')}), 'error', 'failed'],
-      ['a service stopped with no blockers', entry({...service, runtime: runtime('stopped')}), 'stopped', 'warning'],
+      ['a blocked backend', entry({...service, runtime: runtime('blocked')}), 'blocked', 'warning'],
+      ['a backend under maintenance', entry({...service, runtime: runtime('maintenance')}), 'maintenance', 'warning'],
+      ['a failed backend', entry({...service, runtime: runtime('unavailable', {reason: 'failed'})}), 'error', 'failed'],
+      [
+        'a service stopped with no blockers',
+        entry({...service, runtime: runtime('unavailable')}),
+        'stopped',
+        'warning',
+      ],
     ] as const,
   )('%s', (_name, item, kind, tone) => {
     expect(deriveRowStatus(item, [], noFailure)).toMatchObject({kind, tone});
   });
 
-  it('shows activation blockers as waiting whatever the runtime state says', () => {
-    for (const state of ['stopped', 'ready', 'starting', 'backoff', 'capacity_blocked'] as const) {
-      expect(deriveRowStatus(entry({...service, runtime: runtime(state)}), noGrant, noFailure)).toMatchObject({
-        kind: 'waiting',
-        tone: 'warning',
-      });
-    }
+  it('shows activation blockers as waiting over the blocked runtime state', () => {
+    expect(deriveRowStatus(entry({...service, runtime: runtime('blocked')}), noGrant, noFailure)).toMatchObject({
+      kind: 'waiting',
+      tone: 'warning',
+    });
+  });
+
+  it('shows Starting instead of maintenance during an in-flight restart', () => {
+    expect(
+      deriveRowStatus(
+        entry({...service, runtime: runtime('maintenance')}),
+        [],
+        {...noFailure, restarting: true},
+      ),
+    ).toMatchObject({kind: 'starting', tone: 'warning'});
   });
 
   it('puts an error above everything but disabled', () => {
-    const failed = entry({...service, runtime: runtime('stopped')});
+    const failed = entry({...service, runtime: runtime('unavailable')});
 
     expect(deriveRowStatus(failed, noGrant, {showLoadFailure: true, loadFailureReason: 'did not load'})).toEqual({
       kind: 'error',
       tone: 'failed',
       reason: 'did not load',
     });
-    expect(deriveRowStatus(entry({...service, runtime: runtime('failed', {lastError: ' exit 1 \n'})}), [], noFailure))
+    expect(
+      deriveRowStatus(
+        entry({...service, runtime: runtime('unavailable', {reason: 'failed', lastError: ' exit 1 \n'})}),
+        [],
+        noFailure,
+      ),
+    )
       .toEqual({kind: 'error', tone: 'failed', reason: 'exit 1'});
     expect(deriveRowStatus(entry({enabled: false}), noGrant, {showLoadFailure: true, loadFailureReason: 'x'}).kind)
       .toBe('disabled');
@@ -104,10 +149,17 @@ describe('deriveRowStatus', () => {
 describe('deriveRowStatus with a controller token problem', () => {
   const declares = {capabilities: ['persistent-rci-session:write']} as Partial<PluginListEntry>;
 
-  it.each(['ready', 'stopped', 'starting', 'backoff'] as const)(
+  it.each(
+    [
+      ['ready', runtime('ready')],
+      ['stopped', runtime('unavailable')],
+      ['starting', runtime('starting')],
+      ['backoff', runtime('unavailable', {reason: 'backoff'})],
+    ] as const,
+  )(
     'a %s service that uses persistent RCI waits on a rejected token',
-    (state) => {
-      const item = entry({...service, ...declares, runtime: runtime(state)});
+    (_name, status) => {
+      const item = entry({...service, ...declares, runtime: status});
 
       expect(deriveRowStatus(item, [], {...noFailure, tokenIssue: 'rejected'})).toEqual({
         kind: 'waiting',
@@ -117,7 +169,7 @@ describe('deriveRowStatus with a controller token problem', () => {
   );
 
   it('ranks an error above the token problem', () => {
-    const item = entry({...service, ...declares, runtime: runtime('failed')});
+    const item = entry({...service, ...declares, runtime: runtime('unavailable', {reason: 'failed'})});
 
     expect(deriveRowStatus(item, [], {...noFailure, tokenIssue: 'missing'}).kind).toBe('error');
   });
@@ -151,15 +203,15 @@ describe('deriveRowStatus with a controller token problem', () => {
 
 describe('deriveRowStatus during a restart', () => {
   it('shows Starting instead of "Backend stopped" while a restart is in flight or just finished', () => {
-    const stopped = entry({...service, runtime: runtime('stopped')});
+    const stopped = entry({...service, runtime: runtime('unavailable')});
 
     expect(deriveRowStatus(stopped, [], {...noFailure, restarting: true})).toEqual({kind: 'starting', tone: 'warning'});
     expect(deriveRowStatus(stopped, [], {...noFailure, restarting: false}).kind).toBe('stopped');
   });
 
   it('does not hide a failure or a blocker', () => {
-    const failed = entry({...service, runtime: runtime('failed')});
-    const stopped = entry({...service, runtime: runtime('stopped')});
+    const failed = entry({...service, runtime: runtime('unavailable', {reason: 'failed'})});
+    const stopped = entry({...service, runtime: runtime('unavailable')});
 
     expect(deriveRowStatus(failed, [], {...noFailure, restarting: true}).kind).toBe('error');
     expect(deriveRowStatus(stopped, noGrant, {...noFailure, restarting: true}).kind).toBe('waiting');
@@ -172,7 +224,8 @@ describe('backendStopDetails', () => {
     backendStopDetails(entry({...service, runtime: runtime(state, extra), ...over}));
 
   it('shows the error and stderr of a failed backend, but no next attempt', () => {
-    expect(details('failed', {
+    expect(details('unavailable', {
+      reason: 'failed',
       lastError: stopped.error,
       recentStderr: stopped.stderr,
       nextAttemptAt: '2026-12-07T10:00:05Z',
@@ -180,17 +233,20 @@ describe('backendStopDetails', () => {
   });
 
   it('shows the real exit status when set and omits it when empty', () => {
-    expect(details('failed', {lastExit: stopped.exit})).toEqual({exit: stopped.exit});
-    expect(details('failed', {lastExit: ` ${stopped.exit} `, lastError: stopped.error})).toEqual({
-      exit: stopped.exit,
-      error: stopped.error,
-    });
-    expect(details('failed', {lastExit: ''})).toBeUndefined();
-    expect(details('failed', {lastExit: '  '})).toBeUndefined();
+    expect(details('unavailable', {reason: 'failed', lastExit: stopped.exit})).toEqual({exit: stopped.exit});
+    expect(details('unavailable', {reason: 'failed', lastExit: ` ${stopped.exit} `, lastError: stopped.error})).toEqual(
+      {
+        exit: stopped.exit,
+        error: stopped.error,
+      },
+    );
+    expect(details('unavailable', {reason: 'failed', lastExit: ''})).toBeUndefined();
+    expect(details('unavailable', {reason: 'failed', lastExit: '  '})).toBeUndefined();
   });
 
   it('adds the next attempt in backoff only', () => {
-    const result = details('backoff', {lastError: stopped.error, nextAttemptAt: '2026-12-07T10:00:05Z'});
+    const result = details('unavailable', {reason: 'backoff', lastError: stopped.error,
+      nextAttemptAt: '2026-12-07T10:00:05Z'});
 
     expect(result?.error).toBe(stopped.error);
     expect(result?.nextAttemptAt?.toISOString()).toBe('2026-12-07T10:00:05.000Z');
@@ -202,26 +258,31 @@ describe('backendStopDetails', () => {
 
   it('shows nothing without a runtime or without any field', () => {
     expect(backendStopDetails(entry())).toBeUndefined();
-    expect(details('failed')).toBeUndefined();
+    expect(details('unavailable', {reason: 'failed'})).toBeUndefined();
   });
 
   it('leaves out empty, blank and unparsable fields', () => {
-    expect(details('failed', {lastExit: ' ', lastError: ' ', recentStderr: [], nextAttemptAt: 'soon'})).toBeUndefined();
-    expect(details('backoff', {lastExit: ' ', lastError: stopped.error, nextAttemptAt: 'soon'})).toEqual({
-      error: stopped.error,
-    });
+    expect(
+      details('unavailable', {reason: 'failed', lastExit: ' ', lastError: ' ', recentStderr: [],
+        nextAttemptAt: 'soon'}),
+    ).toBeUndefined();
+    expect(details('unavailable', {reason: 'backoff', lastExit: ' ', lastError: stopped.error, nextAttemptAt: 'soon'}))
+      .toEqual({
+        error: stopped.error,
+      });
   });
 
   it('keeps the last words of an enabled backend that stopped', () => {
-    expect(details('stopped', {recentStderr: ['x']})).toEqual({stderr: ['x']});
+    expect(details('unavailable', {recentStderr: ['x']})).toEqual({stderr: ['x']});
   });
 
   it('shows nothing for a disabled plugin: its stderr is from an ordinary earlier run', () => {
-    expect(details('stopped', {recentStderr: ['x']}, {enabled: false})).toBeUndefined();
+    expect(details('unavailable', {recentStderr: ['x']}, {enabled: false})).toBeUndefined();
   });
 
   it('does not repeat the error the status label already shows', () => {
-    const item = entry({...service, runtime: runtime('failed', {lastError: stopped.error, recentStderr: ['x']})});
+    const item = entry({...service,
+      runtime: runtime('unavailable', {reason: 'failed', lastError: stopped.error, recentStderr: ['x']})});
 
     expect(backendStopDetails(item, stopped.error)).toEqual({stderr: ['x']});
     expect(backendStopDetails(item, 'another reason')).toEqual({error: stopped.error, stderr: ['x']});

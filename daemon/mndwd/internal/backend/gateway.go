@@ -727,7 +727,7 @@ func isWebSocketUpgradeRequest(request *http.Request) bool {
 }
 
 func (g *Gateway) isMaintenance(pluginID string) bool {
-	return g.isPlatformMaintenance() || g.pluginTrafficBlocked(pluginID)
+	return g.runtime.IsMaintenance(pluginID)
 }
 
 // isPlatformMaintenance reports the coarse gate applied to every backend during

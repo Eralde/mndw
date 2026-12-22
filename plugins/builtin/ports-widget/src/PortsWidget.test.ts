@@ -735,34 +735,15 @@ it('reserves two description lines for empty, short, and long names', async () =
   }
 });
 
-it('keeps the widget header fixed at settings-button height', async () => {
+it('puts the settings button in the tile header and none in the body', async () => {
   const harness = await createHarness();
 
   try {
-    expect(harness.target.querySelector('.widget-header')).not.toBeNull();
-    expect(portsWidgetSource).toMatch(
-      /\.widget-header\s*\{[^}]*height:\s*1\.75rem[^}]*flex:\s*none/su,
-    );
-    expect(portsWidgetSource).toMatch(
-      /\.settings-button\s*\{[^}]*height:\s*1\.75rem/su,
-    );
-  } finally {
-    await harness.close();
-  }
-});
-
-// The 3x2 minimum leaves about 60px under the tile title; a settings row above the ports would take 36px of it and
-// cut the port icons (55px). The gear sits beside the grid instead, in a gutter the grid cannot grow into.
-it('puts the settings button in a side gutter instead of a row above the ports', async () => {
-  const harness = await createHarness();
-
-  try {
-    expect(portsWidgetSource).toMatch(/\.widget-header\s*\{[^}]*position:\s*absolute[^}]*inset-inline-end:\s*0/su);
-    expect(portsWidgetSource).toMatch(/\.ports\s*\{[^}]*position:\s*relative/su);
-    expect(portsWidgetSource).toMatch(/\.widget-header\s*\{[^}]*z-index:\s*3/su);
-    expect(portsWidgetSource).toMatch(
-      /\.ports\s*\{[^}]*--ports-gutter:\s*2rem;[^}]*padding-inline-end:\s*var\(--ports-gutter\)/su,
-    );
+    expect(harness.fixture.tile.actions).toMatchObject([
+      {id: 'settings', icon: 'settings', label: 'Port display settings'},
+    ]);
+    expect(harness.target.querySelector('[aria-label="Port display settings"], .widget-header, .settings-button'))
+      .toBeNull();
   } finally {
     await harness.close();
   }
@@ -770,7 +751,7 @@ it('puts the settings button in a side gutter instead of a row above the ports',
 
 it('draws the shared bar on the rows, stretched to the tile edge, and on the tooltip', async () => {
   const harness = await createHarness();
-  const stretch = String.raw`var\(--ports-gutter\) \+ var\(--mndw-tile-inset, 0px\)`;
+  const stretch = String.raw`var\(--mndw-tile-inset, 0px\)`;
   const layer = (element: Element | null | undefined): HTMLElement | null | undefined =>
     element?.shadowRoot?.querySelector<HTMLElement>('.layer');
 
@@ -784,10 +765,10 @@ it('draws the shared bar on the rows, stretched to the tile edge, and on the too
     expect(layer(port?.querySelector('.tooltip'))?.hidden).toBe(false);
     expect(port?.querySelector('.tooltip > .tooltip-content')?.textContent).toContain('RX 1.8 GB');
     expect(portsWidgetSource).toMatch(
-      new RegExp(String.raw`\.rows-scroll\s*\{[^}]*margin-inline-end: calc\(-1 \* \(${stretch}\)\);`, 'u'),
+      new RegExp(String.raw`\.rows-scroll\s*\{[^}]*margin-inline-end: calc\(-1 \* ${stretch}\);`, 'u'),
     );
     expect(portsWidgetSource).toMatch(
-      new RegExp(String.raw`\.port-grid\s*\{[^}]*padding-inline-end: calc\(${stretch}\);`, 'u'),
+      new RegExp(String.raw`\.port-grid\s*\{[^}]*padding-inline-end: ${stretch};`, 'u'),
     );
     expect(portsWidgetSource).not.toMatch(/\.ports\s*\{[^}]*overflow/su);
     expect(portsWidgetSource).not.toMatch(/\.rows-scroll\s*\{[^}]*[^-]width:\s*100%/su);
@@ -1199,7 +1180,7 @@ it('moves, removes, and adds ordered settings rows and persists each change', as
   const harness = await createHarness();
 
   try {
-    harness.target.querySelector('.settings-button')?.click();
+    harness.fixture.tile.click('settings');
 
     const settingsLayer = harness.fixture.overlay.layers[0];
 
@@ -1264,9 +1245,7 @@ it('falls back from legacy settings and restores valid ordered rows', async () =
     expect(port?.querySelector('.description')).not.toBeNull();
     expect(port?.querySelector('.duplex')).not.toBeNull();
     expect(port?.querySelector('.speed')).not.toBeNull();
-    expect(harness.target.querySelector('.settings-button')?.getAttribute('aria-label')).toBe('Port display settings');
-
-    harness.target.querySelector('.settings-button')?.click();
+    harness.fixture.tile.click('settings');
     expect(harness.fixture.overlay.layers[0]?.contentElement.querySelectorAll('.rows .row-name')).toHaveLength(3);
   } finally {
     await harness.close();
@@ -1291,7 +1270,7 @@ it('hides Add when eight valid rows are configured', async () => {
   });
 
   try {
-    harness.target.querySelector('.settings-button')?.click();
+    harness.fixture.tile.click('settings');
 
     expect(harness.fixture.overlay.layers[0]?.contentElement.querySelectorAll('.rows li')).toHaveLength(8);
     expect(harness.fixture.overlay.layers[0]?.contentElement.querySelector('mndw-select')).toBeNull();
@@ -1482,6 +1461,7 @@ it('shows the empty message without polling when the router has no port inventor
     expect(harness.target.querySelectorAll('[data-port-id]')).toHaveLength(0);
     expect(harness.batches).toHaveLength(0);
     expect(harness.fixture.interfaces.refreshCalls).toEqual([]);
+    expect(harness.fixture.tile.actions).toEqual([]);
   } finally {
     await harness.close();
   }

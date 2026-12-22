@@ -464,6 +464,18 @@ function moveFocus(
   }
 }
 
+// The inventory does not change while the widget lives, so an empty one means a tile with no header buttons.
+$effect(() => {
+  context.tile.setActions(
+    isEmpty ? [] : [{
+      id: 'settings',
+      icon: 'settings',
+      label: $translator.t('settings.open'),
+      onClick: openSettings,
+    }],
+  );
+});
+
 onMount(() => {
   if (isEmpty) {
     return;
@@ -497,18 +509,6 @@ onMount(() => {
   aria-label={$translator.t('title')}
   data-ports-widget=""
 >
-  {#if !isEmpty}
-    <div class="widget-header">
-      <button
-        type="button"
-        class="settings-button"
-        aria-label={$translator.t('settings.open')}
-        onclick={openSettings}
-      >
-        <mndw-icon name="settings"></mndw-icon>
-      </button>
-    </div>
-  {/if}
   {#if isEmpty}
     <p
       class="empty"
@@ -601,63 +601,22 @@ onMount(() => {
 /* The root does not scroll: the rows scroll inside it, and anything else that overflows goes to the tile body, which
    draws the same bar on the tile's edge. */
 .ports {
-  --ports-gutter: 2rem;
-
   position: relative;
   display: flex;
   flex-direction: column;
   gap: var(--mndw-space-2);
   height: 100%;
   min-height: 0;
-  padding-inline-end: var(--ports-gutter);
   box-sizing: border-box;
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
 }
 
-.widget-header {
-  position: absolute;
-  inset-inline-end: 0;
-  top: 0;
-
-  /* Above the port columns (0, 2 when focused) and the bar layer (2): an overflowing grid passes under the gear. */
-  z-index: 3;
-  display: flex;
-  height: 1.75rem;
-  flex: none;
-  justify-content: flex-end;
-  border-radius: var(--mndw-radius-sm);
-  background: var(--mndw-surface);
-}
-
-.settings-button {
-  display: inline-flex;
-  width: 1.75rem;
-  height: 1.75rem;
-  align-items: center;
-  justify-content: center;
-  color: var(--mndw-text-muted);
-  background: none;
-  border: 0;
-  border-radius: var(--mndw-radius-sm);
-  cursor: pointer;
-}
-
-.settings-button:hover {
-  color: var(--mndw-text);
-  background: var(--mndw-surface-hover);
-}
-
-.settings-button:focus-visible {
-  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
-  outline-offset: 1px;
-}
-
-/* The rows run through the settings gutter and the tile body's padding to the tile's edge, so the bar sits there; the
-   grid gives that width back, so the ports stay where they were. */
+/* The rows run through the tile body's padding to the tile's edge, so the bar sits there; the grid gives that width
+   back, so the ports stay where they were. */
 .rows-scroll {
   min-width: 0;
-  margin-inline-end: calc(-1 * (var(--ports-gutter) + var(--mndw-tile-inset, 0px)));
+  margin-inline-end: calc(-1 * var(--mndw-tile-inset, 0px));
   overflow: auto;
 }
 
@@ -666,7 +625,7 @@ onMount(() => {
   grid-template-columns: repeat(var(--columns), 1fr);
   gap: var(--mndw-space-3);
   width: max-content;
-  padding-inline-end: calc(var(--ports-gutter) + var(--mndw-tile-inset, 0px));
+  padding-inline-end: var(--mndw-tile-inset, 0px);
 }
 
 .physical-row {

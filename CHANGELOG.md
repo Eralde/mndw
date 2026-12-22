@@ -37,6 +37,8 @@ A part with nothing in it is left out.
 - Hints in the header, the sidebar, the package and service tables and the plugin list open on keyboard focus and on a
   tap, not only under the mouse. A package name, description or version that is cut off shows in full in its hint,
   and a locked autostart switch says why it is locked.
+- The ports, traffic chart, clients and device information cards have their settings button in the card header
+  instead of inside the card. The device information card also gets a "Fit height to content" button there.
 
 #### Fixed
 

@@ -3,7 +3,7 @@ import {DestroyRef, inject, ɵresolveComponentResources as resolveComponentResou
 import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {createTestI18n, createTestInterfaceReplies, createTestPluginContext} from '@mndw/sdk/testing';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
-import type {InterfaceReplies, PluginRciManager, PluginStorage, RciQuery} from '@mndw/sdk';
+import type {InterfaceReplies, PluginRciManager, PluginStorage, RciQuery, WidgetTile} from '@mndw/sdk';
 import {createInterfaces} from '@mndw/sdk/interfaces';
 import type {RrdResponse} from '@mndw/sdk/rrd';
 import {type Observable, Subject, type Subscription, map, of, throwError, timer} from 'rxjs';
@@ -167,6 +167,7 @@ async function createFixture(
   {
     fixture: ComponentFixture<AppComponentType>;
     openSettings: ReturnType<typeof vi.fn>;
+    tile: ReturnType<typeof createTestPluginContext>['tile'];
     setTileTitle: (title: string) => void;
     interfaces: ReturnType<typeof createTestPluginContext>['interfaces'];
   }
@@ -187,6 +188,7 @@ async function createFixture(
   const setTileTitleInput = setTileTitle;
 
   const testContext = createTestPluginContext({device: {interfaces: {replies: replies ?? undefined}}});
+  const tile: WidgetTile = {...testContext.context.tile, setTitle: setTileTitleInput};
 
   unmounts.push(() => testContext.unmount());
 
@@ -203,14 +205,15 @@ async function createFixture(
   const fixture = TestBed.createComponent(AppComponentType);
   const instance = fixture.componentInstance as unknown as {
     openSettings: () => OpenSettingsFn;
-    setTileTitle: () => (title: string) => void;
+    tile: () => WidgetTile;
   };
 
   instance.openSettings = () => openSettings;
-  instance.setTileTitle = () => setTileTitleInput;
+  instance.tile = () => tile;
   fixtures.push(fixture);
 
-  return {fixture, openSettings, setTileTitle: setTileTitleInput, interfaces: testContext.interfaces};
+  return {fixture, openSettings, tile: testContext.tile, setTileTitle: setTileTitleInput,
+    interfaces: testContext.interfaces};
 }
 
 afterEach(() => {
@@ -396,6 +399,34 @@ describe('AppComponent', () => {
     expect(queryElement<HTMLElement>(fixture.nativeElement, '.empty-state__subtitle').textContent)
       .toBe(ruCatalog.status['select-interface']);
   });
+  it('offers the settings as a tile header action in the chart view only, and none in the body', async () => {
+    const i18n = createTestI18n(enCatalog);
+    const {fixture, openSettings, tile} = await createFixture(
+      'eth1',
+      '6000',
+      vi.fn(),
+      i18n,
+    );
+
+    fixture.detectChanges();
+
+    expect(tile.actions).toEqual([]);
+
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+
+    expect(tile.actions).toMatchObject([{id: 'settings', icon: 'settings', label: enCatalog.action.settings}]);
+    expect(fixture.nativeElement.querySelector('mndw-button, button')).toBeNull();
+
+    i18n.setLocale('ru', ruCatalog);
+    fixture.detectChanges();
+
+    expect(tile.actions).toMatchObject([{id: 'settings', label: ruCatalog.action.settings}]);
+
+    tile.click('settings');
+    await vi.waitFor(() => expect(openSettings).toHaveBeenCalledTimes(1));
+  });
+
   it('passes normalized persisted refresh to settings opener', async () => {
     const {fixture, openSettings} = await createFixture('eth1', '6000');
 

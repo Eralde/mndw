@@ -3,7 +3,7 @@ import type {LoadState, PluginContext, RefreshLoop} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import {useTranslator} from '@mndw/sdk/vue';
 import type {MndwCheckbox} from '@mndw/ui';
-import {computed, onMounted, onUnmounted, ref} from 'vue';
+import {computed, onMounted, onUnmounted, ref, watchEffect} from 'vue';
 import ClientsTable from './components/ClientsTable.vue';
 import {DEFAULT_RSSI_THRESHOLDS, isValidRssiThresholds, type RssiThresholds} from './components/rssi.js';
 import {type ClientRecord, fetchClients, filterVisibleClients} from './services/clients.js';
@@ -107,6 +107,13 @@ function openSettings(): void {
     translator,
   });
 }
+
+// The translator is reactive, so the button's label follows the locale.
+watchEffect(() => {
+  if (props.ctx.kind === 'widget') {
+    props.ctx.tile.setActions([{id: 'settings', icon: 'settings', label: t('settings'), onClick: openSettings}]);
+  }
+});
 
 function retry(): void {
   refreshLoop?.stop();
@@ -256,9 +263,6 @@ onUnmounted(() => {
       >
         {{ t('show-offline') }}
       </mndw-checkbox>
-      <mndw-button variant="ghost" :aria-label="t('settings')" @click="openSettings">
-        <mndw-icon name="settings"></mndw-icon>
-      </mndw-button>
     </header>
     <div
       class="clients-widget__stale"

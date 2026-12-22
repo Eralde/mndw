@@ -57,17 +57,6 @@
                         </span>
                     </div>
                 </div>
-                <div class="chart-header__actions">
-                    <mndw-button
-                        class="gear-btn"
-                        variant="ghost"
-                        (click)="openSettingsDialog()"
-                        [title]="t('action.settings')"
-                        [attr.aria-label]="t('action.settings')"
-                    >
-                        <mndw-icon name="settings"></mndw-icon>
-                    </mndw-button>
-                </div>
             </div>
             @if (awaitingFirstTick()) {
                 <div class="loading">{{ t('status.loading-data') }}</div>

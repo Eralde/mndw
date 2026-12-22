@@ -1079,7 +1079,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
   });
   const unsubscribeLocale = bindLocale(ctx.i18n, () => {
     if (ctx.kind === 'widget') {
-      ctx.setTileTitle(ctx.i18n.t('title'));
+      ctx.tile.setTitle(ctx.i18n.t('title'));
     }
   });
 
@@ -1095,7 +1095,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
 The host owns authentication and transport. The plugin receives its RCI
 manager rather than constructing device URLs or storing credentials. The host
 draws the widget title, so `src/App.svelte` has no in-widget heading;
-`setTileTitle` in `src/index.ts` keeps it translated when locale changes.
+`ctx.tile.setTitle` in `src/index.ts` keeps it translated when locale changes.
 The component receives the whole `ctx`, the same shape `mndw create` produces,
 and reads the instance-scoped `ctx.toast` and `ctx.overlay` directly. Tests
 build the same context with `createTestPluginContext`, so no host is needed.

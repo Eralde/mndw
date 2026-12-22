@@ -10,7 +10,7 @@ shell `exec` backend and shows the greeting or an actionable backend error.
 - `ctx.backend.call('hello', {as: 'json', signal: ctx.signal})` and
   `BackendError` codes for approval, disabled, and unavailable backends.
 - `createTranslator` from `@mndw/sdk/svelte`, `bindLocale`, and
-  `ctx.setTileTitle`.
+  `ctx.tile.setTitle`.
 - The shared `mndw-button` element and `--mndw-*` design tokens.
 - A POSIX `backend/main.sh` CGI route declared as `kind: "exec"`.
 

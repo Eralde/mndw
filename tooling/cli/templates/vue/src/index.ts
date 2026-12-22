@@ -10,7 +10,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
   app.mount(container);
   const unsubscribeLocale = bindLocale(ctx.i18n, () => {
     if (ctx.kind === 'widget') {
-      ctx.setTileTitle(ctx.i18n.t('plugin.title'));
+      ctx.tile.setTitle(ctx.i18n.t('plugin.title'));
     }
   });
 

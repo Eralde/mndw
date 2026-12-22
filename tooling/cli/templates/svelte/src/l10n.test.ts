@@ -89,21 +89,19 @@ describe('generated Svelte locale reactivity', () => {
 
   it('sets a translated host title for widgets without drawing an internal heading', () => {
     const i18n = createTestI18n(en, 'en');
-    const setTileTitle = vi.fn();
     const fixture = createTestPluginContext({i18n});
-    const context = {...fixture.context, setTileTitle} as PluginContext;
     const root = document.createElement('div');
-    const instance = createInstance(root, context);
+    const instance = createInstance(root, fixture.context);
 
     flushSync();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(en.plugin.title);
+    expect(fixture.tileTitles.at(-1)).toBe(en.plugin.title);
     expect(root.querySelector('h1, h2')).toBeNull();
     expect(root.firstElementChild?.hasAttribute('aria-labelledby')).toBe(false);
     i18n.setLocale('ru', ru);
     flushSync();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(ru.plugin.title);
+    expect(fixture.tileTitles.at(-1)).toBe(ru.plugin.title);
     instance.unmount();
     fixture.unmount();
   });

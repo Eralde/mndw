@@ -57,7 +57,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
     }
 
     if (ctx.kind === 'widget') {
-      ctx.setTileTitle(ctx.i18n.t('plugin.title'));
+      ctx.tile.setTitle(ctx.i18n.t('plugin.title'));
     }
 
     deviceName.textContent = ctx.device.info.deviceName;

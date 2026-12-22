@@ -17,6 +17,9 @@ The breaking changes are:
 - [Update the package ranges](#update-package-ranges).
 - [Replace shared state styles](#replace-shared-state-styles).
 
+One change is only a deprecation: `setTileTitle` still works;
+[set the tile title with `ctx.tile`](#set-the-tile-title-with-ctx-tile) when you are ready.
+
 ## Update package ranges
 
 Change `@mndw/sdk` and `@mndw/ui` to `^0.8.0`:
@@ -63,6 +66,26 @@ element if the text must stay where it is.
 
 The elements work directly in Svelte, Vue, Angular, and plain HTML templates. For card and toolbar layout, replace
 `.mndw-card` and `.mndw-toolbar` with your own CSS.
+
+## Set the tile title with `ctx.tile`
+
+A widget's context now has `ctx.tile`, the controls for its host-drawn tile header. Set the translated title with
+`ctx.tile.setTitle(title)` instead of `ctx.setTileTitle(title)`:
+
+```ts
+import type {PluginContext} from '@mndw/sdk';
+
+export function updateTileTitle(ctx: PluginContext): void {
+  if (ctx.kind === 'widget') {
+    // Before: ctx.setTileTitle(ctx.i18n.t('title'));
+    ctx.tile.setTitle(ctx.i18n.t('title'));
+  }
+}
+```
+
+`setTileTitle` is deprecated but still works in 0.8, so a plugin that keeps calling it needs no change to run. Plugins
+made with `mndw create` from 0.8 on use `ctx.tile.setTitle`. A plugin build that must also run on mndw 0.7 has no
+`ctx.tile`; the [tile header guide](/guides/tile-header) shows how to check for it.
 
 ## What else is new
 

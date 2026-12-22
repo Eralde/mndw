@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {flushSync, mount, settled, unmount} from 'svelte';
 import {expect, it, vi} from 'vitest';
-import type {MndwEvent, PluginContext, PluginStorage} from '@mndw/sdk';
+import type {MndwEvent, PluginStorage} from '@mndw/sdk';
 import {type TestI18n, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {createInstance} from './index.js';
 import EventLogger from './EventLogger.svelte';
@@ -156,19 +156,17 @@ it('translates visible accessibility labels', async () => {
 it('updates the host widget title when the locale changes', async () => {
   const i18n = createTestI18n(messages);
   const fixture = createTestPluginContext({events: true, i18n});
-  const setTileTitle = vi.fn();
-  const context = {...fixture.context, setTileTitle} as PluginContext;
   const target = document.createElement('div');
-  const instance = createInstance(target, context);
+  const instance = createInstance(target, fixture.context);
 
   try {
     flushSync();
-    expect(setTileTitle).toHaveBeenLastCalledWith(messages.title);
+    expect(fixture.tileTitles.at(-1)).toBe(messages.title);
     expect(target.querySelector('h2')).toBeNull();
     i18n.setLocale('ru', ruMessages);
     flushSync();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(ruMessages.title);
+    expect(fixture.tileTitles.at(-1)).toBe(ruMessages.title);
   } finally {
     await instance.unmount();
     fixture.unmount();

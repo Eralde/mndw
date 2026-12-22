@@ -78,7 +78,7 @@ The block follows these rules:
   size over the grid fail validation.
 - A plugin has one `widget` block, so it offers one kind of tile. A page's top-level `size` is still discarded.
 - **Add widget** shows the plugin's `label` and `description`; the tile may set its own title after it mounts with
-  `ctx.setTileTitle()`.
+  `ctx.tile.setTitle()`.
 - A host that does not support page tiles refuses the manifest with `manifest contains unknown field "widget"`
   when you upload it and when you run `mndw validate`.
 

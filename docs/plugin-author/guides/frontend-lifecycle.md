@@ -58,10 +58,10 @@ for work you started, such as timers or request streams. Each `ctx.timers.create
 ticker use. The host destroys every
 handle on unmount, and its `tick$` completes then too.
 
-`ctx.pageRoute` exists only in a page's context, and `ctx.tile` and `ctx.setTileTitle` only in a tile's. `ctx.events` and
-`ctx.backend` always exist; event subscriptions require matching manifest capabilities, and a missing backend
-declaration produces a client that rejects with `BACKEND_NOT_DECLARED`. Check the context kind before using a page
-route:
+`ctx.pageRoute` exists only in a page's context, and `ctx.tile` and the deprecated `ctx.setTileTitle` only in a tile's.
+`ctx.events` and `ctx.backend` always exist; event subscriptions require matching manifest capabilities, and a
+missing backend declaration produces a client that rejects with `BACKEND_NOT_DECLARED`. Check the context kind before
+using a page route:
 
 ```ts
 if (ctx.kind === 'page') {
@@ -99,7 +99,7 @@ import type {PluginContext, PluginInstance} from '@mndw/sdk';
 
 export function createInstance(container: HTMLElement, ctx: PluginContext): PluginInstance {
   if (ctx.kind === 'widget') {
-    ctx.setTileTitle(ctx.i18n.t('tile.title'));
+    ctx.tile.setTitle(ctx.i18n.t('tile.title'));
     container.textContent = ctx.i18n.t('tile.summary');
 
     const open = document.createElement('button');

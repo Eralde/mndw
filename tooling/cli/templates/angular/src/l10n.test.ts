@@ -2,7 +2,6 @@
 
 // Registers the JIT compiler before the SDK imports @angular/common.
 import '@angular/compiler';
-import type {PluginContext} from '@mndw/sdk';
 // __MNDW_BACKEND_ONLY_START__
 import {
   type TestBackend,
@@ -90,24 +89,22 @@ describe('generated Angular locale reactivity', () => {
 
   it('sets a translated host title for widgets without drawing an internal heading', async () => {
     const i18n = createTestI18n(en, 'en');
-    const setTileTitle = vi.fn();
     const fixture = createTestPluginContext({i18n});
 
     fixtures.push(fixture);
 
-    const context = {...fixture.context, setTileTitle} as PluginContext;
     const root = document.createElement('div');
-    const instance = await createInstance(root, context);
+    const instance = await createInstance(root, fixture.context);
 
     await stabilize();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(en.plugin.title);
+    expect(fixture.tileTitles.at(-1)).toBe(en.plugin.title);
     expect(root.querySelector('h1, h2')).toBeNull();
     expect(root.querySelector('section')?.hasAttribute('aria-labelledby')).toBe(false);
     i18n.setLocale('ru', ru);
     await stabilize();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(ru.plugin.title);
+    expect(fixture.tileTitles.at(-1)).toBe(ru.plugin.title);
     instance.unmount();
   });
   // __MNDW_BACKEND_ONLY_START__

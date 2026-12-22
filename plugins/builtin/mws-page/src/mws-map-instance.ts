@@ -66,7 +66,7 @@ export function createMwsMapInstance(
     el.setAttribute('aria-label', title);
 
     if (ctx.kind === 'widget') {
-      ctx.setTileTitle(title);
+      ctx.tile.setTitle(title);
     }
   };
 

@@ -69,7 +69,8 @@ A part with nothing in it is left out.
   toggles, ghost for actions) with names, tooltips and `aria-pressed`, and `useHeaderSlot` gives a container the
   widget fills itself. Buttons that do not fit a narrow tile go into a "⋯" menu. `context.tile.fitHeight()` sets the
   tile's height to its content and saves it. `context.tile.setTitle` replaces `setTileTitle`, which stays as a
-  deprecated alias.
+  deprecated alias. The `mndw create` starters and the tutorials use it; see
+  [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
 - `<mndw-tooltip>` no longer adds `aria-describedby` when its text is the same as the trigger's accessible name, so a
   screen reader says "Settings, button" instead of "Settings, button, Settings". The name is read from `aria-label`,
   an `aria-labelledby` target inside the trigger or its visible text; a trigger with a `<label>` or an outside

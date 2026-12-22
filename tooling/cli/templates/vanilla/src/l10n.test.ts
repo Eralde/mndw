@@ -56,14 +56,6 @@ const pageContext = (i18n: TestI18n): PluginContext => {
   return fixture.context;
 };
 
-const widgetContext = (i18n: TestI18n, setTileTitle: (title: string) => void): PluginContext => {
-  const fixture = createTestPluginContext({i18n});
-
-  fixtures.push(fixture);
-
-  return {...fixture.context, setTileTitle};
-};
-
 describe('generated vanilla locale reactivity', () => {
   it('updates the visible title without remounting', () => {
     const i18n = createTestI18n(en, 'en');
@@ -93,16 +85,19 @@ describe('generated vanilla locale reactivity', () => {
 
   it('sets a translated host title for widgets without drawing an internal heading', () => {
     const i18n = createTestI18n(en, 'en');
-    const setTileTitle = vi.fn();
-    const root = document.createElement('div');
-    const instance = createInstance(root, widgetContext(i18n, setTileTitle));
+    const fixture = createTestPluginContext({i18n});
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(en.plugin.title);
+    fixtures.push(fixture);
+
+    const root = document.createElement('div');
+    const instance = createInstance(root, fixture.context);
+
+    expect(fixture.tileTitles.at(-1)).toBe(en.plugin.title);
     expect(root.querySelector('h1, h2')).toBeNull();
     expect(root.firstElementChild?.hasAttribute('aria-labelledby')).toBe(false);
     i18n.setLocale('ru', ru);
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(ru.plugin.title);
+    expect(fixture.tileTitles.at(-1)).toBe(ru.plugin.title);
     instance.unmount();
   });
   // __MNDW_BACKEND_ONLY_START__

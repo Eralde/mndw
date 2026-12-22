@@ -24,7 +24,6 @@ let storageGet: ReturnType<typeof vi.fn>;
 let storageSet: ReturnType<typeof vi.fn>;
 let overlayOpen: ReturnType<typeof vi.fn>;
 let warn: ReturnType<typeof vi.spyOn>;
-let setTileTitle: ReturnType<typeof vi.fn>;
 const pluginContextFixtures: TestPluginContext[] = [];
 
 function createContext(i18n = createTestI18n(enCatalog)): PluginContext {
@@ -34,7 +33,6 @@ function createContext(i18n = createTestI18n(enCatalog)): PluginContext {
 
   return {
     kind: 'widget',
-    setTileTitle,
     tile: fixtureContext.context.tile,
     device: {rci: fixtureContext.context.device.rci},
     storage: {
@@ -63,6 +61,10 @@ function mountWidget(i18n = createTestI18n(enCatalog)): void {
   document.body.append(host);
   app = createApp(App, {ctx: createContext(i18n)});
   app.mount(host);
+}
+
+function currentTileTitle(): string | undefined {
+  return pluginContextFixtures.at(-1)?.tileTitles.at(-1);
 }
 
 function clickSettings(): void {
@@ -135,7 +137,6 @@ beforeEach(() => {
     return Promise.resolve();
   });
   overlayOpen = vi.fn();
-  setTileTitle = vi.fn();
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.mocked(openSettingsDialog).mockClear();
 });
@@ -157,7 +158,7 @@ describe('initial render', () => {
 
     expect(text()).toContain('Loading clients…');
     expect(host.querySelector('.clients-widget__header > span')).toBeNull();
-    expect(setTileTitle).toHaveBeenLastCalledWith('Clients');
+    expect(currentTileTitle()).toBe('Clients');
   });
 
   it('keeps header visible while widget content scrolls', () => {
@@ -193,7 +194,7 @@ describe('locale reactivity', () => {
 
     mountWidget(i18n);
 
-    expect(setTileTitle).toHaveBeenLastCalledWith('Clients EN');
+    expect(currentTileTitle()).toBe('Clients EN');
     expect(host.querySelector('.clients-widget__header > span')).toBeNull();
     i18n.setLocale('ru', {
       'title': 'Клиенты RU',
@@ -201,7 +202,7 @@ describe('locale reactivity', () => {
     });
     await nextTick();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith('Клиенты RU');
+    expect(currentTileTitle()).toBe('Клиенты RU');
     expect(text()).toContain('Не в сети RU');
   });
 });

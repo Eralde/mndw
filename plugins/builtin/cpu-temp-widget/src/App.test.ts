@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {type App as VueApp, createApp, nextTick} from 'vue';
-import type {PluginContext, PluginTelemetry, TelemetryGathering} from '@mndw/sdk';
+import type {PluginTelemetry, TelemetryGathering} from '@mndw/sdk';
 import {type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import App from './App.vue';
 
@@ -100,7 +100,6 @@ async function flushPromises(): Promise<void> {
 function mountApp(
   overrides: {
     telemetry?: Partial<PluginTelemetry>;
-    setTileTitle?: (title: string) => void;
     i18n?: ReturnType<typeof createTestI18n>;
   } = {},
 ): TestPluginContext {
@@ -140,12 +139,7 @@ function mountApp(
 
   fixture.context.navigation.href = (): string => '/settings/general';
 
-  const context = {
-    ...fixture.context,
-    setTileTitle: overrides.setTileTitle ?? vi.fn(),
-  } as PluginContext;
-
-  app = createApp(App, {ctx: context});
+  app = createApp(App, {ctx: fixture.context});
   app.mount(host);
 
   return fixture;
@@ -612,12 +606,9 @@ describe('App', () => {
   });
 
   it('updates the host tile title after a locale switch and keeps history status in the body', async () => {
-    const setTileTitle = vi.fn();
     const i18n = createTestI18n({title: 'CPU temperature'});
-
-    mountApp({
+    const {tileTitles} = mountApp({
       i18n,
-      setTileTitle,
       telemetry: {
         fetchProjected: vi.fn().mockResolvedValue({
           ...supportedSnapshot(1000, 2000),
@@ -625,15 +616,16 @@ describe('App', () => {
         }),
       },
     });
+
     await flushPromises();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith('CPU temperature');
+    expect(tileTitles.at(-1)).toBe('CPU temperature');
     expect(host.querySelector('.app__header')).toBeNull();
     expect(host.querySelector('[data-testid="history-status"]')).not.toBeNull();
 
     i18n.setLocale('ru', {title: 'Температура CPU'});
     await nextTick();
 
-    expect(setTileTitle).toHaveBeenLastCalledWith('Температура CPU');
+    expect(tileTitles.at(-1)).toBe('Температура CPU');
   });
 });

@@ -29,6 +29,7 @@
     "move-up": "Move {label} up",
     "move-down": "Move {label} down",
     "remove-widget": "Remove {label}",
+    "more-actions": "More actions",
     "plugin-load-failed": "Plugin “{label}” failed to load",
     "retry-plugin-load": "Retry",
     "remove-failed-plugin": "Remove",

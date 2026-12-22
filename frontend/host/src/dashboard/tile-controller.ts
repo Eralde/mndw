@@ -42,6 +42,8 @@ export interface TileController {
   handle: WidgetTileHandle;
   /** Latest desktop GridStack dimensions, absent while the mobile renderer is active. */
   gridSize?: {w: number; h: number};
+  /** Desktop-only action installed by the active GridStack item. */
+  fitHeightHandler?: () => void;
   /** Mount whose successful settlement permits the initial desktop size notification. */
   readyHandle?: WidgetTileHandle;
   /** Handle already given its initial size notification. */
@@ -265,6 +267,7 @@ function buildTileFrame(
   label: string,
   onRemove: () => void,
   hostT: PluginContextServices['locale']['hostT'],
+  overlayRuntime: PluginContextServices['overlayRuntime'],
 ): {
   frame: HTMLElement;
   header: TileHeader;
@@ -279,7 +282,7 @@ function buildTileFrame(
   frame.className = 'mndw-grid-tile';
   frame.dataset.widgetId = '';
 
-  const header = createTileHeader({id, pluginName, label, onRemove, hostT});
+  const header = createTileHeader({id, pluginName, label, onRemove, hostT, overlayRuntime});
 
   const {body, mount} = buildTileBody();
 
@@ -359,7 +362,9 @@ function hydrateLoadedPlugin(
       controller.instanceId,
       undefined,
       controller.setTileTitle,
-      controller.header.createMount(),
+      controller.header.createMount((): void => {
+        controller.fitHeightHandler?.();
+      }),
       plugin,
     ),
     {
@@ -415,6 +420,7 @@ function createTileController(tile: {
     tile.label,
     () => onRemoveRequest(id),
     pluginContextServices.locale.hostT,
+    pluginContextServices.overlayRuntime,
   );
 
   frame.dataset.widgetId = id;
@@ -626,6 +632,7 @@ export function clearWidgetTileGridSize(id: string): void {
 
   if (controller !== undefined) {
     controller.gridSize = undefined;
+    controller.fitHeightHandler = undefined;
     controller.initialResizeHandle = undefined;
   }
 }
@@ -722,7 +729,9 @@ export async function remountWidgetTiles(
           controller.instanceId,
           hostInfo,
           controller.setTileTitle,
-          controller.header.createMount(),
+          controller.header.createMount((): void => {
+            controller.fitHeightHandler?.();
+          }),
           plugin,
         ),
         {

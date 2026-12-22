@@ -6,6 +6,8 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 const controllers = new Map<string, {
   id: string;
   frame: HTMLElement;
+  mount: HTMLElement;
+  fitHeightHandler?: () => void;
   handle: {getMounted: ReturnType<typeof vi.fn>};
   pluginName: string;
 }>();
@@ -132,13 +134,16 @@ function createFakeGrid(withContent = true): FakeGrid {
 function createController(pluginName: string, instance?: PluginInstance): {
   id: string;
   frame: HTMLElement;
+  mount: HTMLElement;
+  fitHeightHandler?: () => void;
   handle: {getMounted: ReturnType<typeof vi.fn>};
   pluginName: string;
 } {
   const id = `widget-${pluginName}:1`;
   const frame = document.createElement('div');
+  const mount = document.createElement('div');
   const handle = {getMounted: vi.fn(() => instance === undefined ? null : {instance})};
-  const controller = {id, frame, handle, pluginName};
+  const controller = {id, frame, mount, handle, pluginName};
 
   controllers.set(id, controller);
 
@@ -296,6 +301,7 @@ describe('grid-dashboard-setup', () => {
       minH: 2,
     });
     expect(document.querySelector('.grid-stack-item-content')?.contains(controller.frame)).toBe(true);
+    expect(controller.fitHeightHandler).toEqual(expect.any(Function));
     expect(prepareDragDrop).toHaveBeenCalledWith(expect.anything(), true);
     expect(setWidgetTileGridSize).toHaveBeenCalledWith(controller.id, {w: 6, h: 5});
   });

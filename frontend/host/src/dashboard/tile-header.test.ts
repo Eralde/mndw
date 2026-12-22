@@ -1,7 +1,10 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
-import {defineMndwUi} from '@mndw/ui';
-import {createTileHeader} from './tile-header.js';
+import {type MndwTooltip, defineMndwUi} from '@mndw/ui';
+import {createOverlayRuntime} from '../services/overlay/overlay-manager.svelte.js';
+import {createTileHeader, splitTileActions} from './tile-header.js';
+
+let resizeCallback: ResizeObserverCallback | undefined;
 
 beforeAll(() => {
   defineMndwUi();
@@ -9,18 +12,40 @@ beforeAll(() => {
 
 afterEach(() => {
   document.body.replaceChildren();
+  vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
 
-function makeHeader(): ReturnType<typeof createTileHeader> {
+function makeHeader(
+  overlayRuntime = createOverlayRuntime(),
+  hostT: (key: string) => string = (key) => key === 'dashboard.more-actions' ? 'More actions' : key,
+): ReturnType<typeof createTileHeader> {
   return createTileHeader({
     id: 'widget-demo:1',
     pluginName: 'demo',
     label: 'Demo',
     onRemove: vi.fn(),
-    hostT: (key) => key,
+    hostT,
+    overlayRuntime,
   });
 }
+
+function setOverflowGeometry(header: ReturnType<typeof createTileHeader>): void {
+  vi.spyOn(header.element, 'getBoundingClientRect').mockReturnValue({width: 128} as DOMRect);
+  vi.spyOn(header.closeButton, 'getBoundingClientRect').mockReturnValue({width: 20} as DOMRect);
+  header.element.style.setProperty('--mndw-tile-action-size', '28px');
+}
+
+describe('tile action splitting', () => {
+  it.each([
+    {name: 'everything fits', input: {count: 3, availablePx: 90, buttonPx: 28, gapPx: 2}, expected: 3},
+    {name: 'two actions move to the menu', input: {count: 3, availablePx: 60, buttonPx: 28, gapPx: 2}, expected: 1},
+    {name: 'nothing fits inline', input: {count: 3, availablePx: 28, buttonPx: 28, gapPx: 2}, expected: 0},
+    {name: 'no actions', input: {count: 0, availablePx: 28, buttonPx: 28, gapPx: 2}, expected: 0},
+  ])('$name', ({input, expected}) => {
+    expect(splitTileActions(input)).toBe(expected);
+  });
+});
 
 describe('tile header', () => {
   it('draws toggles as raised buttons and plain actions as ghost buttons', async () => {
@@ -58,15 +83,38 @@ describe('tile header', () => {
     expect(button?.disabled).toBe(true);
     expect(button?.getAttribute('aria-label')).toBe('Settings');
     expect(tooltip?.text).toBe('Settings');
+    expect(button?.hasAttribute('aria-hidden')).toBe(false);
+    expect(tooltip?.hasAttribute('aria-hidden')).toBe(false);
+  });
 
-    let ancestor: HTMLElement | null = button ?? null;
+  it('updates the more action label, tooltip, and menu when the host language changes', () => {
+    const runtime = createOverlayRuntime();
+    let moreActionsLabel = 'More actions';
+    const header = makeHeader(runtime, (key) => key === 'dashboard.more-actions' ? moreActionsLabel : key);
+    const mount = header.createMount();
 
-    while (ancestor !== null && ancestor !== header.element) {
-      expect(ancestor.hasAttribute('aria-hidden')).toBe(false);
-      ancestor = ancestor.parentElement;
-    }
+    document.body.append(header.element);
+    setOverflowGeometry(header);
+    mount.setActions([
+      {id: 'first', icon: 'settings', label: 'First', onClick: vi.fn()},
+      {id: 'second', icon: 'eye', label: 'Second', onClick: vi.fn()},
+      {id: 'third', icon: 'refresh-cw', label: 'Third', onClick: vi.fn()},
+    ]);
 
-    expect(ancestor).toBe(header.element);
+    const moreButton = header.element.querySelector<HTMLElement>('mndw-button[aria-haspopup="menu"]');
+    const tooltip = header.element.querySelector<MndwTooltip>('mndw-tooltip:last-child');
+
+    moreActionsLabel = 'Weitere Aktionen';
+    header.setManifestLabel('Demo');
+
+    expect(moreButton?.getAttribute('aria-label')).toBe('Weitere Aktionen');
+    expect(tooltip?.text).toBe('Weitere Aktionen');
+
+    moreButton?.click();
+
+    const menu = runtime.store.layers[0]?.contentElement.querySelector('[role="menu"]');
+
+    expect(menu?.getAttribute('aria-label')).toBe('Weitere Aktionen');
   });
 
   it('calls the action with its button as the anchor', () => {
@@ -82,6 +130,176 @@ describe('tile header', () => {
     button?.click();
 
     expect(onClick).toHaveBeenCalledWith({anchor: button});
+  });
+
+  it('moves overflow actions into the overlay menu and calls them with the more button as anchor', () => {
+    const runtime = createOverlayRuntime();
+    const header = makeHeader(runtime);
+    const mount = header.createMount();
+    const first = vi.fn();
+    const toggle = vi.fn();
+    const last = vi.fn();
+
+    document.body.append(header.element);
+    setOverflowGeometry(header);
+    mount.setActions([
+      {id: 'first', icon: 'settings', label: 'First', onClick: first},
+      {id: 'toggle', icon: 'eye', label: 'Details', pressed: false, onClick: toggle},
+      {id: 'last', icon: 'refresh-cw', label: 'Refresh', onClick: last},
+    ]);
+
+    const moreButton = header.element.querySelector<HTMLElement>('mndw-button[aria-haspopup="menu"]');
+
+    expect([...header.element.querySelectorAll('mndw-button')].map((button) => button.getAttribute('aria-label')))
+      .toEqual(['First', 'More actions']);
+    expect(moreButton?.getAttribute('aria-expanded')).toBe('false');
+
+    moreButton?.click();
+
+    const menuItems = runtime.store.layers[0]?.contentElement.querySelectorAll('[role^="menuitem"]');
+
+    expect(moreButton?.getAttribute('aria-expanded')).toBe('true');
+    expect(menuItems).toHaveLength(2);
+    expect(menuItems?.[0]?.getAttribute('role')).toBe('menuitemcheckbox');
+    expect(menuItems?.[0]?.getAttribute('aria-checked')).toBe('false');
+    menuItems?.[1]?.dispatchEvent(new MouseEvent('click', {bubbles: true}));
+
+    expect(last).toHaveBeenCalledWith({anchor: moreButton});
+    expect(toggle).not.toHaveBeenCalled();
+    expect(first).not.toHaveBeenCalled();
+  });
+
+  it('recomputes the inline split when the header size changes', () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resizeCallback = callback;
+        }
+
+        public observe(): void {}
+        public disconnect(): void {}
+        public unobserve(): void {}
+      },
+    );
+
+    const header = makeHeader();
+    const mount = header.createMount();
+
+    document.body.append(header.element);
+
+    let width = 128;
+
+    vi.spyOn(header.element, 'getBoundingClientRect').mockImplementation(() => ({width} as DOMRect));
+    vi.spyOn(header.closeButton, 'getBoundingClientRect').mockReturnValue({width: 20} as DOMRect);
+    header.element.style.setProperty('--mndw-tile-action-size', '28px');
+    mount.setActions([
+      {id: 'first', icon: 'settings', label: 'First', onClick: vi.fn()},
+      {id: 'second', icon: 'eye', label: 'Second', onClick: vi.fn()},
+      {id: 'third', icon: 'refresh-cw', label: 'Third', onClick: vi.fn()},
+    ]);
+
+    expect(header.element.querySelectorAll('.mndw-grid-tile__actions mndw-tooltip')).toHaveLength(2);
+
+    width = 160;
+    resizeCallback?.([], {} as ResizeObserver);
+
+    expect(header.element.querySelectorAll('.mndw-grid-tile__actions mndw-tooltip')).toHaveLength(3);
+    expect(header.element.querySelector('mndw-button[aria-haspopup="menu"]')).toBeNull();
+
+    const lastButton = header.element.querySelector<HTMLElement>('mndw-button[aria-label="Third"]');
+
+    lastButton?.focus();
+    width = 128;
+    resizeCallback?.([], {} as ResizeObserver);
+
+    expect(document.activeElement).toBe(header.element.querySelector('mndw-button[aria-haspopup="menu"]'));
+  });
+
+  it('updates an open overflow menu when the same action ids receive new values', () => {
+    const runtime = createOverlayRuntime();
+    const header = makeHeader(runtime);
+    const mount = header.createMount();
+
+    document.body.append(header.element);
+    setOverflowGeometry(header);
+    mount.setActions([
+      {id: 'first', icon: 'settings', label: 'First', onClick: vi.fn()},
+      {id: 'second', icon: 'eye', label: 'Second', onClick: vi.fn()},
+      {id: 'third', icon: 'refresh-cw', label: 'Third', onClick: vi.fn()},
+    ]);
+    header.element.querySelector<HTMLElement>('mndw-button[aria-haspopup="menu"]')?.click();
+
+    const layer = runtime.store.layers[0];
+
+    if (layer === undefined) {
+      throw new Error('Expected the tile menu overlay to open.');
+    }
+
+    document.body.append(layer.hostElement);
+    layer.contentElement.querySelector<HTMLElement>('[data-menu-item-id="third"]')?.focus();
+    mount.setActions([
+      {id: 'first', icon: 'settings', label: 'First', onClick: vi.fn()},
+      {id: 'second', icon: 'eye', label: 'Second', onClick: vi.fn()},
+      {id: 'third', icon: 'refresh-cw', label: 'Updated third', disabled: true, onClick: vi.fn()},
+    ]);
+
+    expect(runtime.store.layers[0]).toBe(layer);
+    expect(layer.contentElement.querySelector('[role="menuitem"][data-menu-item-id="third"]')?.textContent)
+      .toContain('Updated third');
+    expect(layer.contentElement.querySelector('[data-menu-item-id="third"]')?.getAttribute('aria-disabled')).toBe(
+      'true',
+    );
+    expect(document.activeElement?.getAttribute('data-menu-item-id')).toBe('third');
+  });
+
+  it('moves focus to the title when resize removes the open menu anchor', async () => {
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: ResizeObserverCallback) {
+          resizeCallback = callback;
+        }
+
+        public observe(): void {}
+        public disconnect(): void {}
+        public unobserve(): void {}
+      },
+    );
+
+    const runtime = createOverlayRuntime();
+    const header = makeHeader(runtime);
+    const mount = header.createMount();
+    let width = 128;
+
+    document.body.append(header.element);
+    vi.spyOn(header.element, 'getBoundingClientRect').mockImplementation(() => ({width} as DOMRect));
+    vi.spyOn(header.closeButton, 'getBoundingClientRect').mockReturnValue({width: 20} as DOMRect);
+    header.element.style.setProperty('--mndw-tile-action-size', '28px');
+    mount.setActions([
+      {id: 'first', icon: 'settings', label: 'First', onClick: vi.fn()},
+      {id: 'second', icon: 'eye', label: 'Second', onClick: vi.fn()},
+      {id: 'third', icon: 'refresh-cw', label: 'Third', onClick: vi.fn()},
+    ]);
+    header.element.querySelector<HTMLElement>('mndw-button[aria-haspopup="menu"]')?.click();
+
+    const layer = runtime.store.layers[0];
+
+    if (layer === undefined) {
+      throw new Error('Expected the tile menu overlay to open.');
+    }
+
+    document.body.append(layer.hostElement);
+    layer.contentElement.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+    width = 160;
+    resizeCallback?.([], {} as ResizeObserver);
+
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(runtime.store.layers).toHaveLength(0);
+    expect(header.element.querySelector('mndw-button[aria-haspopup="menu"]')).toBeNull();
+    expect(document.activeElement).toBe(header.title);
   });
 
   it('keeps same-id button elements and focus across updates, then removes them on an empty set', () => {
@@ -154,6 +372,37 @@ describe('tile header', () => {
     expect(header.element.querySelector('.mndw-grid-tile__actions')?.children).toHaveLength(0);
     expect(slot.isConnected).toBe(false);
     expect(content.parentElement).toBe(slot);
+  });
+
+  it('closes the overflow menu when its mount is cleared', async () => {
+    const runtime = createOverlayRuntime();
+    const header = makeHeader(runtime);
+    const mount = header.createMount();
+
+    document.body.append(header.element);
+    setOverflowGeometry(header);
+    mount.setActions([
+      {id: 'first', icon: 'settings', label: 'First', onClick: vi.fn()},
+      {id: 'second', icon: 'eye', label: 'Second', onClick: vi.fn()},
+      {id: 'third', icon: 'refresh-cw', label: 'Third', onClick: vi.fn()},
+    ]);
+
+    const moreButton = header.element.querySelector<HTMLElement>('mndw-button[aria-haspopup="menu"]');
+
+    moreButton?.click();
+
+    const layer = runtime.store.layers[0];
+
+    if (layer === undefined) {
+      throw new Error('Expected the tile menu overlay to open.');
+    }
+
+    mount.clear();
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(runtime.store.layers).toHaveLength(0);
+    expect(moreButton?.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('keeps stale mount calls from changing or clearing the remounted header', () => {

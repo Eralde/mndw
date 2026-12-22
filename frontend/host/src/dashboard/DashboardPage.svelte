@@ -729,6 +729,7 @@ const handleBreakpointChange = (event: MediaQueryListEvent): void => {
 
   if (event.matches) {
     for (const tile of tiles) {
+      // The fit handler belongs to GridStack, so clear it before the mobile renderer takes over.
       clearWidgetTileGridSize(tile.id);
     }
   }

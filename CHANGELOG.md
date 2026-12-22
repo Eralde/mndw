@@ -43,6 +43,11 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- `context.tile` lets a widget use its tile header: `setActions` draws icon buttons in one look (raised for
+  toggles, ghost for actions) with names, tooltips and `aria-pressed`, and `useHeaderSlot` gives a container the
+  widget fills itself. Buttons that do not fit a narrow tile go into a "⋯" menu. `context.tile.fitHeight()` sets the
+  tile's height to its content and saves it. `context.tile.setTitle` replaces `setTileTitle`, which stays as a
+  deprecated alias.
 - The author site has a Changelog page, and the READMEs of `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` link to it.
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all

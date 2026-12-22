@@ -1,5 +1,12 @@
-import type {GridStack} from 'gridstack';
-import {ensureTileController, notifyWidgetTileResized, setWidgetTileGridSize} from './tile-controller.js';
+import type {GridItemHTMLElement, GridStack} from 'gridstack';
+import {
+  type TileController,
+  ensureTileController,
+  getTileController,
+  notifyWidgetTileResized,
+  setWidgetTileGridSize,
+} from './tile-controller.js';
+import {createTileFitHandler} from './tile-fit.js';
 import {getNextInstanceId} from './widget-counter.js';
 import {getWidgetSize} from './widget-size.js';
 import type {PluginContextServices} from '../runtime/plugin-context.js';
@@ -19,6 +26,15 @@ export interface RestoredTilePosition {
   w: number;
   h: number;
   instanceId: string;
+}
+
+function installTileFitHandler(controller: TileController, grid: GridStack, item: GridItemHTMLElement): void {
+  controller.fitHeightHandler = createTileFitHandler({
+    controller,
+    grid,
+    item,
+    isControllerCurrent: () => getTileController(controller.id) === controller,
+  });
 }
 
 /**
@@ -93,6 +109,8 @@ export function addWidgetTile(
     return null;
   }
 
+  installTileFitHandler(controller, grid, gridItem);
+
   setWidgetTileGridSize(controller.id, {
     w: gridItem.gridstackNode?.w ?? position?.w ?? size.w,
     h: gridItem.gridstackNode?.h ?? position?.h ?? size.h,
@@ -100,8 +118,7 @@ export function addWidgetTile(
 
   contentEl.appendChild(controller.frame);
 
-  // GridStack init's drag during addWidget(), before the title bar DOM exists.
-  // Force re-init so the handle selector finds the now-present title bar element.
+  // Re-prepare after attaching the frame so GridStack sees its header handle.
   grid.prepareDragDrop(gridItem, true);
 
   return controller.id;

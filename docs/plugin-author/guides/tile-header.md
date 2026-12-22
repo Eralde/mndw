@@ -55,7 +55,12 @@ let showOffline = $state(false);
 
 $effect(() => {
   ctx.tile.setActions([
-    {id: 'settings', icon: 'settings', label: t('settings'), onClick: openSettings},
+    {
+      id: 'settings',
+      icon: 'settings',
+      label: t('settings'),
+      onClick: openSettings,
+    },
     {
       id: 'show-offline',
       icon: 'eye',
@@ -87,7 +92,12 @@ const showOffline = ref(false);
 
 watchEffect(() => {
   props.ctx.tile.setActions([
-    {id: 'settings', icon: 'settings', label: props.t('settings'), onClick: props.openSettings},
+    {
+      id: 'settings',
+      icon: 'settings',
+      label: props.t('settings'),
+      onClick: props.openSettings,
+    },
     {
       id: 'show-offline',
       icon: 'eye',
@@ -125,7 +135,12 @@ export class HeaderActionsComponent {
       const pressed = this.showOffline();
 
       this.tile().setActions([
-        {id: 'settings', icon: 'settings', label: this.t('settings'), onClick: () => this.openSettings()},
+        {
+          id: 'settings',
+          icon: 'settings',
+          label: this.t('settings'),
+          onClick: () => this.openSettings(),
+        },
         {
           id: 'show-offline',
           icon: 'eye',
@@ -157,7 +172,12 @@ function updateHeader(openSettings: () => void): void {
 
   const tile = ctx.tile;
   tile.setActions([
-    {id: 'settings', icon: 'settings', label: ctx.i18n.t('settings'), onClick: openSettings},
+    {
+      id: 'settings',
+      icon: 'settings',
+      label: ctx.i18n.t('settings'),
+      onClick: openSettings,
+    },
     {
       id: 'show-offline',
       icon: 'eye',

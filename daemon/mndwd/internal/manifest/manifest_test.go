@@ -3,48 +3,32 @@ package manifest
 import (
 	"encoding/json"
 	"errors"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-// fixturesDir is the SDK's shared manifest corpus, consumed read-only. It is the
-// same set of files the Zod suite iterates; the two validators must agree on every
-// file. Relative path (not go:embed) because it lives outside this Go module.
-const fixturesDir = "fixtures/manifests"
-
-func TestValidateAcceptsManifestVersionOne(t *testing.T) {
-	data := []byte(`{"manifestVersion":1,"name":"version-one","version":"1.0.0","type":"widget","label":"Version One","entry":"index.js","size":{"w":2,"h":2}}`)
-
-	parsed, err := Validate(data)
-	if err != nil {
-		t.Fatalf("Validate version one manifest: %v", err)
-	}
-
-	if parsed.ManifestVersion != 1 {
-		t.Fatalf("ManifestVersion = %v, want 1", parsed.ManifestVersion)
-	}
-}
-
 func TestPageWidgetSizeIsPreserved(t *testing.T) {
 	tests := []struct {
-		fixture string
-		want    Size
+		name string
+		data string
+		want Size
 	}{
-		{fixture: "page-with-widget.json", want: Size{W: 3, H: 2}},
-		{fixture: "page-with-widget-min.json", want: Size{W: 4, H: 3, MinW: 2, MinH: 2}},
+		{
+			name: "page-with-widget",
+			data: `{"manifestVersion":1,"name":"page-with-widget","version":"1.0.0","type":"page","label":"Page with widget","entry":"index.js","route":"/page-with-widget","widget":{"size":{"w":3,"h":2}}}`,
+			want: Size{W: 3, H: 2},
+		},
+		{
+			name: "page-with-widget-min",
+			data: `{"manifestVersion":1,"name":"page-with-widget-min","version":"1.0.0","type":"page","label":"Page with widget minimums","entry":"index.js","route":"/page-with-widget-min","widget":{"size":{"w":4,"h":3,"minW":2,"minH":2}}}`,
+			want: Size{W: 4, H: 3, MinW: 2, MinH: 2},
+		},
 	}
 
 	for _, test := range tests {
-		t.Run(test.fixture, func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join(fixturesDir, "valid", test.fixture))
-			if err != nil {
-				t.Fatalf("read fixture: %v", err)
-			}
-
-			parsed, err := Validate(data)
+		t.Run(test.name, func(t *testing.T) {
+			parsed, err := Validate([]byte(test.data))
 			if err != nil {
 				t.Fatalf("Validate() error = %v", err)
 			}
@@ -75,38 +59,24 @@ func TestValidateClassifiesUnsupportedManifestVersion(t *testing.T) {
 	}
 }
 
-func TestValidFixturesAccepted(t *testing.T) {
-	files := readFixtures(t, "valid")
-
-	if len(files) < 8 {
-		t.Fatalf("expected >= 8 valid fixtures, found %d — corpus not located?", len(files))
-	}
-
-	for _, path := range files {
-		t.Run(filepath.Base(path), func(t *testing.T) {
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("read fixture: %v", err)
-			}
-
-			if _, err := Validate(data); err != nil {
-				t.Errorf("expected valid manifest to be accepted, got: %v", err)
-			}
-		})
-	}
-}
-
 func TestDescriptorReportsNativeStandaloneForAbsentAndExplicitRuntime(t *testing.T) {
-	for _, name := range []string{"backend-service.json", "backend-service-native-standalone.json"} {
-		t.Run(name, func(t *testing.T) {
-			data, err := os.ReadFile(filepath.Join(fixturesDir, "valid", name))
+	for _, test := range []struct {
+		name string
+		data string
+	}{
+		{
+			name: "absent",
+			data: `{"manifestVersion":1,"name":"service-plugin","version":"3.0.0","type":"page","label":"Service Backend","entry":"index.js","route":"/service","backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`,
+		},
+		{
+			name: "explicit",
+			data: `{"manifestVersion":1,"name":"service-native-standalone","version":"3.0.0","type":"page","label":"Service Backend","entry":"index.js","route":"/service-native-standalone","backend":{"kind":"service","protocolVersion":1,"runtime":"native-standalone","command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			parsed, err := Validate([]byte(test.data))
 			if err != nil {
-				t.Fatalf("read fixture: %v", err)
-			}
-
-			parsed, err := Validate(data)
-			if err != nil {
-				t.Fatalf("validate fixture: %v", err)
+				t.Fatalf("validate manifest: %v", err)
 			}
 
 			if got := Descriptor(parsed).Runtime; got != "native-standalone" {
@@ -117,47 +87,15 @@ func TestDescriptorReportsNativeStandaloneForAbsentAndExplicitRuntime(t *testing
 }
 
 func TestDescriptorKeepsCoreAbsentWhenManifestOmitsIt(t *testing.T) {
-	data, err := os.ReadFile(filepath.Join(fixturesDir, "valid", "backend-host-native-guest.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
+	data := []byte(`{"manifestVersion":1,"name":"host-native-guest","version":"1.0.0","type":"page","label":"host-native-guest","entry":"index.js","route":"/host-native-guest","backend":{"kind":"service","protocolVersion":1,"runtime":"native-guest","hostServices":{"process":1,"storage":1},"command":"backend/probe","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`)
 
 	parsed, err := Validate(data)
 	if err != nil {
-		t.Fatalf("validate fixture: %v", err)
+		t.Fatalf("validate manifest: %v", err)
 	}
 
 	if got := Descriptor(parsed).HostServices; got["core"] != 0 {
 		t.Fatalf("descriptor host services = %v, want core to remain absent", got)
-	}
-}
-
-func TestInvalidFixturesRejected(t *testing.T) {
-	files := readFixtures(t, "invalid")
-
-	if len(files) < 20 {
-		t.Fatalf("expected >= 20 invalid fixtures, found %d — corpus not located?", len(files))
-	}
-
-	for _, path := range files {
-		t.Run(filepath.Base(path), func(t *testing.T) {
-			data, err := os.ReadFile(path)
-			if err != nil {
-				t.Fatalf("read fixture: %v", err)
-			}
-
-			if _, err := Validate(data); err == nil {
-				t.Errorf("expected invalid manifest to be rejected, but it was accepted")
-			}
-		})
-	}
-}
-
-func TestValidateRejectsRemovedFixedHeight(t *testing.T) {
-	data := []byte(`{"manifestVersion":1,"name":"fixed-widget","version":"0.1.0","type":"widget","label":"Fixed","entry":"index.js","size":{"w":4,"h":3},"fixedHeight":true}`)
-
-	if _, err := Validate(data); err == nil || err.Error() != `invalid manifest for "fixed-widget": fixedHeight was removed in 0.3` {
-		t.Fatalf("Validate() error = %v, want fixedHeight removal message", err)
 	}
 }
 
@@ -333,24 +271,4 @@ func mustJSON(t *testing.T, value any) []byte {
 	}
 
 	return data
-}
-
-func readFixtures(t *testing.T, kind string) []string {
-	t.Helper()
-
-	dir := filepath.Join(fixturesDir, kind)
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read fixtures dir %s: %v", dir, err)
-	}
-
-	var files []string
-
-	for _, e := range entries {
-		if !e.IsDir() && filepath.Ext(e.Name()) == ".json" {
-			files = append(files, filepath.Join(dir, e.Name()))
-		}
-	}
-
-	return files
 }

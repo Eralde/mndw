@@ -55,7 +55,6 @@ const fixtureMappings: readonly FixtureMapping[] = [
     source: 'contracts/manifest/fixtures',
     destinations: [
       'frontend/sdk/fixtures/manifests',
-      'daemon/mndwd/internal/manifest/fixtures/manifests',
       'daemon/contracts-go/fixtures/manifests',
     ],
   },

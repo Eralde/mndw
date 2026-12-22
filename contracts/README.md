@@ -10,7 +10,6 @@ frontend/sdk-internal/src/manifest-schema.ts
 
 contracts/manifest/fixtures
   → frontend/sdk/fixtures/manifests
-  → daemon/mndwd/internal/manifest/fixtures/manifests
   → daemon/contracts-go/fixtures/manifests
 
 frontend/sdk-internal/src/repository-index-schema.ts

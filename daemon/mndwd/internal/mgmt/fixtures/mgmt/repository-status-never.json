@@ -1,0 +1,9 @@
+{
+  "address": "https://mirror.example.org/plugins/",
+  "keyId": null,
+  "isDefault": false,
+  "checkedAt": null,
+  "expiresAt": null,
+  "result": "never",
+  "stale": false
+}

@@ -1,0 +1,208 @@
+{
+  "vectors": [
+    {
+      "name": "valid",
+      "signature": "valid.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "accept",
+      "usign": "OK"
+    },
+    {
+      "name": "other-comment",
+      "signature": "other-comment.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "accept",
+      "usign": "OK",
+      "note": "The comment text after the prefix is ignored, so a signature made with another tool or comment is accepted."
+    },
+    {
+      "name": "second-key",
+      "signature": "other-key.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub",
+        "other.pub"
+      ],
+      "revoked": [],
+      "result": "accept",
+      "usign": "OK (with other.pub)",
+      "note": "Two keys are configured; the key id in the signature picks the second one."
+    },
+    {
+      "name": "broken-comment",
+      "signature": "broken-comment.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "signature-file",
+      "usign": "OK",
+      "note": "Stricter than usign: the first line must start with 'untrusted comment: '."
+    },
+    {
+      "name": "no-comment",
+      "signature": "no-comment.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "signature-file",
+      "usign": "Failed to decode signature"
+    },
+    {
+      "name": "bad-base64",
+      "signature": "bad-base64.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "signature-file",
+      "usign": "Failed to decode signature"
+    },
+    {
+      "name": "short",
+      "signature": "short.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "signature-file",
+      "usign": "Failed to decode signature",
+      "note": "Payload is 73 bytes."
+    },
+    {
+      "name": "long",
+      "signature": "long.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "signature-file",
+      "usign": "Failed to decode signature",
+      "note": "Payload is 75 bytes."
+    },
+    {
+      "name": "wrong-algorithm",
+      "signature": "wrong-algorithm.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "signature-file",
+      "usign": "Failed to decode signature",
+      "note": "Payload bytes 0..1 are 'Dd', not 'Ed'. The 64 signature bytes are intact."
+    },
+    {
+      "name": "wrong-key-id",
+      "signature": "wrong-key-id.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "unknown-key-id",
+      "usign": "OK",
+      "note": "Payload bytes 2..9 changed, signature intact. usign with -p does not compare the id; the repository verifier does."
+    },
+    {
+      "name": "other-key-not-configured",
+      "signature": "other-key.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "unknown-key-id",
+      "usign": "verification failed",
+      "note": "A valid signature by a key that is not configured."
+    },
+    {
+      "name": "bad-signature",
+      "signature": "bad-signature.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "bad-signature",
+      "usign": "verification failed",
+      "note": "One byte of the 64 signature bytes changed; the only vector that fails inside Ed25519 verification."
+    },
+    {
+      "name": "message-no-newline",
+      "signature": "valid.sig",
+      "message": "message-no-newline.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "bad-signature",
+      "usign": "verification failed",
+      "note": "The signature covers raw bytes: no re-serialization, no newline fix-up."
+    },
+    {
+      "name": "message-crlf",
+      "signature": "valid.sig",
+      "message": "message-crlf.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "bad-signature",
+      "usign": "verification failed"
+    },
+    {
+      "name": "revoked-key",
+      "signature": "valid.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [
+        "7af2c35dafbd16ba"
+      ],
+      "result": "reject",
+      "reason": "revoked-key",
+      "usign": "OK",
+      "note": "A revoked key id never verifies, even when it is configured."
+    },
+    {
+      "name": "bad-public-key",
+      "signature": "valid.sig",
+      "message": "message.txt",
+      "keys": [
+        "bad-public-key.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "bad-public-key",
+      "usign": "Failed to decode public key",
+      "note": "Public key payload is 41 bytes instead of 42."
+    }
+  ]
+}

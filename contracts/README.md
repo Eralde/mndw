@@ -13,6 +13,13 @@ contracts/manifest/fixtures
   → daemon/mndwd/internal/manifest/fixtures/manifests
   → daemon/contracts-go/fixtures/manifests
 
+frontend/sdk-internal/src/repository-index-schema.ts
+  → contracts/repository/index.schema.json
+
+contracts/repository/fixtures
+  → tooling/cli/fixtures/repository
+  → daemon/mndwd/internal/pluginrepo/testdata/repository
+
 contracts/palette/fixtures
   → frontend/sdk/fixtures/palettes
   → daemon/mndwd/internal/palette/fixtures/palettes
@@ -95,6 +102,11 @@ fixtures; neither binding mounts or imports files from another module. The
 MAC address table (`contracts/mws-member/mac-addresses.json`) pins one address
 rule for the daemon and the mws-page backend: both run the same table in
 their tests.
+
+The signed repository index is owned by
+`frontend/sdk-internal/src/repository-index-schema.ts`. Its Zod authority
+generates the JSON Schema; the canonical index and real-usign signature
+fixtures are copied to the CLI and daemon test trees.
 
 Every `version` in `shared-dependencies.ts` must equal the exact version of the
 package the host bundles. `frontend/host/scripts/bundle-shared.ts` checks this

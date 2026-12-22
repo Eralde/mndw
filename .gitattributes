@@ -7,3 +7,8 @@ build/packaging/** text eol=lf
 
 # Binary test data.
 *.gz binary
+
+# Signature test data: the bytes are signed, and message-crlf.txt must keep its CRLF.
+contracts/repository/fixtures/signatures/** -text
+daemon/mndwd/internal/pluginrepo/testdata/repository/signatures/** -text
+tooling/cli/fixtures/repository/signatures/** -text

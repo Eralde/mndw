@@ -1,0 +1,9 @@
+{
+  "address": "https://plugins.example.org/",
+  "keyId": "7af2c35dafbd16ba",
+  "isDefault": true,
+  "checkedAt": "2026-12-20T10:00:00Z",
+  "expiresAt": "2027-06-18T10:00:00Z",
+  "result": "ok",
+  "stale": false
+}

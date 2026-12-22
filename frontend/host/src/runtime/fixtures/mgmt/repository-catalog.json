@@ -1,0 +1,344 @@
+{
+  "checkedAt": "2026-12-20T10:00:00Z",
+  "expiresAt": "2027-06-18T10:00:00Z",
+  "stale": false,
+  "result": "ok",
+  "plugins": [
+    {
+      "name": "sample-widget",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "1.2.3",
+      "mndw": "0.7",
+      "texts": {
+        "en": {
+          "label": "Sample widget",
+          "description": "A frontend-only widget."
+        },
+        "ru": {
+          "label": "Пример виджета",
+          "description": "Виджет без серверной части."
+        }
+      },
+      "archive": {
+        "target": "any",
+        "path": "archives/sample-widget/1.2.3/sample-widget-1.2.3-any.zip",
+        "size": 34569,
+        "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "compatibility": "ok",
+      "installState": "not-installed",
+      "installedVersion": null,
+      "updateAvailable": false
+    },
+    {
+      "name": "sample-backend",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "2.0.0",
+      "mndw": "0.7",
+      "texts": {
+        "en": {
+          "label": "Sample backend",
+          "description": "A plugin with a backend."
+        },
+        "ru": {
+          "label": "Пример серверной части",
+          "description": "Плагин с серверной частью."
+        }
+      },
+      "archive": {
+        "target": "aarch64",
+        "path": "archives/sample-backend/2.0.0/sample-backend-2.0.0-aarch64.zip",
+        "size": 2777744,
+        "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "compatibility": "ok",
+      "installState": "not-installed",
+      "installedVersion": null,
+      "updateAvailable": false
+    },
+    {
+      "name": "sample-page",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "0.2.0",
+      "mndw": "0.7",
+      "texts": {
+        "en": {
+          "label": "Sample page",
+          "description": "A page with an update."
+        },
+        "ru": {
+          "label": "Пример страницы",
+          "description": "Страница с обновлением."
+        }
+      },
+      "archive": {
+        "target": "any",
+        "path": "archives/sample-page/0.2.0/sample-page-0.2.0-any.zip",
+        "size": 20480,
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "compatibility": "ok",
+      "installState": "installed",
+      "installedVersion": "0.1.0",
+      "updateAvailable": true
+    },
+    {
+      "name": "sample-file",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "1.0.0",
+      "mndw": "0.7",
+      "texts": {
+        "en": {
+          "label": "Sample from a file",
+          "description": "Installed from a file."
+        },
+        "ru": {
+          "label": "Пример из файла",
+          "description": "Установлен из файла."
+        }
+      },
+      "archive": {
+        "target": "any",
+        "path": "archives/sample-file/1.0.0/sample-file-1.0.0-any.zip",
+        "size": 10240,
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "compatibility": "ok",
+      "installState": "installed-from-file",
+      "installedVersion": "1.0.0",
+      "updateAvailable": false
+    },
+    {
+      "name": "sample-other",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "1.1.0",
+      "mndw": "0.7",
+      "texts": {
+        "en": {
+          "label": "Sample from elsewhere",
+          "description": "Installed from another repository."
+        },
+        "ru": {
+          "label": "Пример из другого места",
+          "description": "Установлен из другого репозитория."
+        }
+      },
+      "archive": {
+        "target": "any",
+        "path": "archives/sample-other/1.1.0/sample-other-1.1.0-any.zip",
+        "size": 10240,
+        "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+      },
+      "compatibility": "ok",
+      "installState": "other-repository",
+      "installedVersion": "1.0.0",
+      "updateAvailable": false
+    },
+    {
+      "name": "sample-builtin",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "1.0.0",
+      "mndw": "0.7",
+      "texts": {
+        "en": {
+          "label": "Sample builtin",
+          "description": "Shares its name with a builtin plugin."
+        },
+        "ru": {
+          "label": "Пример встроенного",
+          "description": "Совпадает по имени со встроенным плагином."
+        }
+      },
+      "archive": {
+        "target": "any",
+        "path": "archives/sample-builtin/1.0.0/sample-builtin-1.0.0-any.zip",
+        "size": 10240,
+        "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "compatibility": "ok",
+      "installState": "builtin",
+      "installedVersion": null,
+      "updateAvailable": false
+    },
+    {
+      "name": "sample-old",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "1.0.0",
+      "mndw": "0.6",
+      "texts": {
+        "en": {
+          "label": "Sample old",
+          "description": "Built for an older mndw."
+        },
+        "ru": {
+          "label": "Пример старого",
+          "description": "Собран для более старой версии mndw."
+        }
+      },
+      "archive": {
+        "target": "any",
+        "path": "archives/sample-old/1.0.0/sample-old-1.0.0-any.zip",
+        "size": 10240,
+        "sha256": "1111111111111111111111111111111111111111111111111111111111111111"
+      },
+      "compatibility": "built-for-older-mndw",
+      "installState": "not-installed",
+      "installedVersion": null,
+      "updateAvailable": false
+    },
+    {
+      "name": "sample-new",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "3.0.0",
+      "mndw": "0.9",
+      "texts": {
+        "en": {
+          "label": "Sample new",
+          "description": "Needs a newer mndw."
+        },
+        "ru": {
+          "label": "Пример нового",
+          "description": "Требует более новую версию mndw."
+        }
+      },
+      "archive": {
+        "target": "any",
+        "path": "archives/sample-new/3.0.0/sample-new-3.0.0-any.zip",
+        "size": 10240,
+        "sha256": "2222222222222222222222222222222222222222222222222222222222222222"
+      },
+      "compatibility": "needs-newer-mndw",
+      "installState": "not-installed",
+      "installedVersion": null,
+      "updateAvailable": false
+    },
+    {
+      "name": "sample-mips-only",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "1.0.0",
+      "mndw": "0.7",
+      "texts": {
+        "en": {
+          "label": "Sample mips only",
+          "description": "Has no archive for this device."
+        },
+        "ru": {
+          "label": "Пример только для mips",
+          "description": "Нет архива для этого устройства."
+        }
+      },
+      "archive": null,
+      "compatibility": "no-archive-for-this-device",
+      "installState": "not-installed",
+      "installedVersion": null,
+      "updateAvailable": false
+    },
+    {
+      "name": "sample-lines",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "1.2.5",
+      "mndw": "0.7",
+      "texts": {
+        "en": {
+          "label": "Sample lines",
+          "description": "Offers 1.2.5; version 1.3.0 is for mndw 0.8."
+        },
+        "ru": {
+          "label": "Пример линий версий",
+          "description": "Предлагается 1.2.5; версия 1.3.0 для mndw 0.8."
+        }
+      },
+      "archive": {
+        "target": "any",
+        "path": "archives/sample-lines/1.2.5/sample-lines-1.2.5-any.zip",
+        "size": 10240,
+        "sha256": "3333333333333333333333333333333333333333333333333333333333333333"
+      },
+      "compatibility": "ok",
+      "installState": "not-installed",
+      "installedVersion": null,
+      "updateAvailable": false
+    },
+    {
+      "name": "sample-current",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "version": "1.0.0",
+      "mndw": "0.7",
+      "texts": {
+        "en": {
+          "label": "Sample current",
+          "description": "Installed and already the newest."
+        },
+        "ru": {
+          "label": "Пример актуального",
+          "description": "Установлен и уже самый новый."
+        }
+      },
+      "archive": {
+        "target": "any",
+        "path": "archives/sample-current/1.0.0/sample-current-1.0.0-any.zip",
+        "size": 10240,
+        "sha256": "4444444444444444444444444444444444444444444444444444444444444444"
+      },
+      "compatibility": "ok",
+      "installState": "installed",
+      "installedVersion": "1.0.0",
+      "updateAvailable": false
+    }
+  ]
+}

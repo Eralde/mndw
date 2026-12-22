@@ -62,6 +62,8 @@ A part with nothing in it is left out.
 - A custom palette saved by an older version no longer falls back to the default colours after an upgrade.
 - The TX/RX traffic card draws a compact full-width chart when the card is narrow, so the graph stays
   readable with Russian speed labels and gigabit rates; before, the scale labels left it almost no room.
+- On a card two columns wide, the close button stays inside the card header: the title gives way first, and
+  the header buttons go into the "⋯" menu.
 
 ### For plugin authors
 

@@ -94,7 +94,7 @@ function actionMeasurement(
     0,
     closeButton,
   ) + cssLengthPx(closeStyle.marginInlineEnd || closeStyle.marginRight, 0, closeButton);
-  const titleMinWidth = cssLengthPx(titleStyle.minWidth, 48, title);
+  const titleMinWidth = cssLengthPx(titleStyle.getPropertyValue('--mndw-tile-title-min'), 48, title);
   const gapPx = cssLengthPx(actionsStyle.gap || actionsStyle.columnGap, 2, header);
 
   return {availablePx: headerWidth - closeWidth - closeMargin - titleMinWidth, gapPx};

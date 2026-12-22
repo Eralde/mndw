@@ -499,6 +499,10 @@ h4 {
   --mndw-tile-action-size: 1.75rem;
   --mndw-header-action-size: var(--mndw-tile-action-size);
 
+  /* The title width the action split keeps before it folds buttons into "⋯". The title itself may shrink below it
+     (see `.mndw-grid-tile__title`) when even "⋯" and the close button need the room. */
+  --mndw-tile-title-min: 3rem;
+
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -516,8 +520,11 @@ h4 {
 .mndw-grid-tile__title {
   flex: 1 1 auto;
   overflow: hidden;
-  min-width: 3rem;
-  padding: 0 0.625rem;
+  min-width: 0;
+
+  /* A percentage is the header's width. The side padding fades out below 86px so a 2-column tile leaves "⋯" and the
+     close button their room; from 86px up it is the 0.625rem it always was. */
+  padding: 0 clamp(0px, calc(100% - 4.75rem), 0.625rem);
   color: var(--mndw-text-muted);
   font: var(--mndw-type-heading-3);
   text-overflow: ellipsis;

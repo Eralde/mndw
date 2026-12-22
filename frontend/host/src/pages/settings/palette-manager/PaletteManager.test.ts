@@ -144,13 +144,17 @@ afterEach(() => {
 });
 
 describe('PaletteManager', () => {
-  it('shows status and disables all controls while the initial load is pending', () => {
+  it('shows status and disables all controls while the initial load is pending', async () => {
     const pending = deferred<void>();
 
     refreshPalette.mockImplementationOnce(() => pending.promise);
     render();
 
-    expect(target.querySelector('[role="status"]')?.textContent).toContain(hostT('settings.palette.loading'));
+    const spinner = target.querySelector('mndw-spinner');
+
+    await spinner?.updateComplete;
+
+    expect(spinner?.label).toContain(hostT('settings.palette.loading'));
     expect(dropzone()?.disabled).toBe(true);
     expect(button(hostT('settings.palette.export')).disabled).toBe(true);
     expect(button(hostT('settings.palette.reset')).disabled).toBe(true);
@@ -257,7 +261,12 @@ describe('PaletteManager', () => {
 
     expect(dropzone()?.disabled).toBe(true);
     expect(input.disabled).toBe(true);
-    expect(target.querySelector('[role="status"]')?.textContent).toContain(hostT('settings.palette.reading'));
+
+    const spinner = target.querySelector('mndw-spinner');
+
+    await spinner?.updateComplete;
+    expect(spinner?.shadowRoot?.querySelector('[part="label"]')?.textContent)
+      .toContain(hostT('settings.palette.reading'));
     text.resolve(JSON.stringify(valid));
 
     await vi.waitFor(() => expect(previewOverride).toHaveBeenCalledWith(valid));

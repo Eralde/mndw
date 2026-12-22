@@ -5,8 +5,8 @@ import {describe, expect, it} from 'vitest';
 import {TOKENS_REQUIRED} from './tokens-required.js';
 
 const TOKEN_REFERENCE = /var\(\s*(--mndw-[a-z0-9-]+)([^)]*)\)/g;
-const KIT_LOCAL_PERIOD_FALLBACKS = new Map([
-  ['--mndw-spinner-period', ', 900ms'],
+const COMPONENT_LOCAL_PERIOD_FALLBACKS = new Map([
+  ['--mndw-spinner-period', {fileSuffix: '/spinner/spinner.ts', value: ', 900ms'}],
 ]);
 
 // Declared by the shared scrollbar core on the element it draws on, not by tokens.css; a caller reserves the bar's width
@@ -58,23 +58,25 @@ describe('TOKENS_REQUIRED', () => {
         locations.push(file.path);
         references.set(token, locations);
 
-        const kitLocalFallback = KIT_LOCAL_PERIOD_FALLBACKS.get(token);
+        const componentLocalFallback = COMPONENT_LOCAL_PERIOD_FALLBACKS.get(token);
         const coreFallback = CORE_VARIABLE_FALLBACKS.get(token);
 
         if (coreFallback !== undefined) {
           expect(details, `${token} fallback`).toBe(coreFallback);
-        } else if (kitLocalFallback === undefined) {
+        } else if (componentLocalFallback === undefined) {
           expect(details, `${token} in ${file.path}`).not.toContain(',');
         } else {
-          expect(file.path.endsWith('/styles/kit.css'), `${token} is local to kit.css`).toBe(true);
-          expect(details, `${token} fallback`).toBe(kitLocalFallback);
+          expect(file.path.endsWith(componentLocalFallback.fileSuffix), `${token} is local to its component`).toBe(
+            true,
+          );
+          expect(details, `${token} fallback`).toBe(componentLocalFallback.value);
         }
       }
     }
 
     const required = new Set<string>(TOKENS_REQUIRED);
     const undeclared = [...references.keys()].filter((token) =>
-      !required.has(token) && !KIT_LOCAL_PERIOD_FALLBACKS.has(token) && !CORE_VARIABLE_FALLBACKS.has(token)
+      !required.has(token) && !COMPONENT_LOCAL_PERIOD_FALLBACKS.has(token) && !CORE_VARIABLE_FALLBACKS.has(token)
     );
 
     expect(undeclared).toEqual([]);

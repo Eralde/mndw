@@ -376,7 +376,7 @@ describe('DashboardPage', () => {
     target.remove();
   });
 
-  it('shows the add-widget empty state when only a page tile is installed', () => {
+  it('shows the add-widget empty state when only a page tile is installed', async () => {
     const entry = pageWidgetEntry('backup');
     const registry = new PluginRegistry({catalog: createPluginCatalogService()});
 
@@ -385,9 +385,11 @@ describe('DashboardPage', () => {
     registry.register({entry, module: {createInstance: vi.fn()}});
 
     const {component, target} = mountPage(registry);
+    const emptyState = target.querySelector('mndw-empty-state');
 
-    expect(target.querySelector('.mndw-empty-state')?.textContent).toContain('Dashboard is empty');
-    expect(target.querySelector('.mndw-empty-state')?.textContent).not.toContain('No widgets available');
+    await emptyState?.updateComplete;
+    expect(emptyState?.shadowRoot?.textContent).toContain('Dashboard is empty');
+    expect(emptyState?.shadowRoot?.textContent).not.toContain('No widgets available');
     expect([...target.querySelectorAll('mndw-button')].some((button) => button.textContent?.includes('Add widget')))
       .toBe(true);
 
@@ -450,7 +452,7 @@ describe('DashboardPage', () => {
       expect.any(Function),
       {x: 9, y: 3, w: 2, h: 1, instanceId: 'broken:5'},
     );
-    expect(desktop.target.querySelector('.mndw-empty-state')).toBeNull();
+    expect(desktop.target.querySelector('mndw-empty-state')).toBeNull();
 
     const onRemove = vi.mocked(addWidgetTile).mock.calls[0]?.[5];
 
@@ -473,7 +475,7 @@ describe('DashboardPage', () => {
       expect.anything(),
     );
     expect(mobile.target.querySelector('.mndw-mobile-tile')).not.toBeNull();
-    expect(mobile.target.querySelector('.mndw-empty-state')).toBeNull();
+    expect(mobile.target.querySelector('mndw-empty-state')).toBeNull();
 
     void unmount(mobile.component);
     mobile.target.remove();
@@ -1262,7 +1264,7 @@ describe('DashboardPage', () => {
 
     const {component, target} = mountPage();
 
-    target.querySelector<HTMLElement>('.mndw-empty-state mndw-button')?.click();
+    target.querySelector<HTMLElement>('mndw-empty-state mndw-button')?.click();
     flushSync();
     document.body.querySelector<HTMLElement>('.mndw-floating-panel mndw-button:not(.mndw-floating-panel__close)')
       ?.click();
@@ -1293,7 +1295,7 @@ describe('DashboardPage', () => {
 
     const {component, target} = mountPage();
 
-    target.querySelector<HTMLElement>('.mndw-empty-state mndw-button')?.click();
+    target.querySelector<HTMLElement>('mndw-empty-state mndw-button')?.click();
     flushSync();
     document.body.querySelector<HTMLElement>(
       '.mndw-floating-panel mndw-button:not(.mndw-floating-panel__close)',
@@ -1373,7 +1375,7 @@ describe('DashboardPage', () => {
 
     const {component, target} = mountPage();
 
-    target.querySelector<HTMLElement>('.mndw-empty-state mndw-button')?.click();
+    target.querySelector<HTMLElement>('mndw-empty-state mndw-button')?.click();
     flushSync();
 
     const panel = document.body.querySelector<HTMLElement>('.mndw-floating-panel');
@@ -1386,31 +1388,33 @@ describe('DashboardPage', () => {
     target.remove();
   });
 
-  it('points at the banner and offers no CTA when the plugin catalog failed to load', () => {
+  it('points at the banner and offers no CTA when the plugin catalog failed to load', async () => {
     appState.pluginLoadError = 'list';
 
     const {component, target} = mountPage();
 
-    const empty = target.querySelector('.mndw-empty-state');
+    const empty = target.querySelector('mndw-empty-state');
 
+    await empty?.updateComplete;
     expect(empty?.getAttribute('role')).toBeNull();
-    expect(empty?.textContent).toContain('Widgets unavailable');
-    expect(empty?.textContent).toContain('Plugins could not be loaded — see the message above.');
-    expect(target.querySelector('.mndw-empty-state a')).toBeNull();
-    expect(target.querySelector('.mndw-empty-state mndw-button')).toBeNull();
+    expect(empty?.shadowRoot?.textContent).toContain('Widgets unavailable');
+    expect(empty?.shadowRoot?.textContent).toContain('Plugins could not be loaded — see the message above.');
+    expect(target.querySelector('mndw-empty-state a')).toBeNull();
+    expect(target.querySelector('mndw-empty-state mndw-button')).toBeNull();
 
     void unmount(component);
     target.remove();
   });
 
-  it('explains and links to the plugin manager when no installed plugins provide widgets', () => {
+  it('explains and links to the plugin manager when no installed plugins provide widgets', async () => {
     const {component, target} = mountPage();
 
-    const empty = target.querySelector('.mndw-empty-state');
+    const empty = target.querySelector('mndw-empty-state');
 
+    await empty?.updateComplete;
     expect(empty?.getAttribute('role')).toBeNull();
-    expect(empty?.textContent).toContain('No widgets available');
-    expect(empty?.textContent).toContain('No enabled plugins provide widgets.');
+    expect(empty?.shadowRoot?.textContent).toContain('No widgets available');
+    expect(empty?.shadowRoot?.textContent).toContain('No enabled plugins provide widgets.');
 
     const link = empty?.querySelector<HTMLAnchorElement>('a');
 
@@ -1436,11 +1440,11 @@ describe('DashboardPage', () => {
     await Promise.resolve();
     await Promise.resolve();
 
-    const empty = target.querySelector('.mndw-empty-state');
+    const empty = target.querySelector('mndw-empty-state');
 
     expect(empty?.getAttribute('role')).toBeNull();
-    expect(empty?.textContent).toContain('Dashboard is empty');
-    expect(empty?.textContent).toContain('Add a widget to get started.');
+    expect(empty?.shadowRoot?.textContent).toContain('Dashboard is empty');
+    expect(empty?.shadowRoot?.textContent).toContain('Add a widget to get started.');
 
     const button = empty?.querySelector('mndw-button');
 
@@ -1458,15 +1462,16 @@ describe('DashboardPage', () => {
     target.remove();
   });
 
-  it('renders the no-widget-plugins empty state in Russian', () => {
+  it('renders the no-widget-plugins empty state in Russian', async () => {
     appState.locale = 'ru';
 
     const {component, target} = mountPage();
 
-    const empty = target.querySelector('.mndw-empty-state');
+    const empty = target.querySelector('mndw-empty-state');
 
-    expect(empty?.textContent).toContain('Нет доступных виджетов');
-    expect(empty?.textContent).toContain('Ни один включённый плагин не предоставляет виджетов.');
+    await empty?.updateComplete;
+    expect(empty?.shadowRoot?.textContent).toContain('Нет доступных виджетов');
+    expect(empty?.shadowRoot?.textContent).toContain('Ни один включённый плагин не предоставляет виджетов.');
     expect(empty?.querySelector<HTMLAnchorElement>('a')?.textContent?.trim())
       .toBe('Управление плагинами');
 

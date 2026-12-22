@@ -229,7 +229,7 @@ async function reset(): Promise<void> {
   {/if}
 
   {#if paletteState === 'loading'}
-    <p role="status">{hostT('settings.palette.loading')}</p>
+    <mndw-spinner label={hostT('settings.palette.loading')}></mndw-spinner>
   {/if}
 
   {#if paletteState === 'previewing' || paletteState === 'committing'}
@@ -245,7 +245,7 @@ async function reset(): Promise<void> {
     {/if}
   {:else}
     {#if paletteState === 'importing'}
-      <p role="status">{hostT('settings.palette.reading')}</p>
+      <mndw-spinner label={hostT('settings.palette.reading')}></mndw-spinner>
     {/if}
 
     <PaletteImport

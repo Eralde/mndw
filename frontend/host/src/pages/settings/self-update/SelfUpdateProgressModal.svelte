@@ -25,15 +25,16 @@ const message = $derived.by((): string => {
 </script>
 
 <div class="mndw-self-update-progress-modal">
-  <p role="status">{message}</p>
-
   {#if progress.phase === 'unconfirmed'}
+    <p role="status">{message}</p>
     <mndw-button
       variant="secondary"
       onclick={() => close('close')}
     >
       {hostT('common.close')}
     </mndw-button>
+  {:else}
+    <mndw-spinner label={message}></mndw-spinner>
   {/if}
 </div>
 
@@ -44,10 +45,6 @@ const message = $derived.by((): string => {
   gap: var(--mndw-space-4);
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
-}
-
-p {
-  margin: 0;
 }
 
 mndw-button {

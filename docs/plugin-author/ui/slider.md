@@ -30,7 +30,7 @@ import {mount} from '../.vitepress/theme/ui-demos/slider.js';
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-slider style="width: 12rem" size="sm" value="40" aria-label="Small volume"></mndw-slider>
   <mndw-slider style="width: 12rem" size="md" value="40" aria-label="Medium volume"></mndw-slider>
 </div>

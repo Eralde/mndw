@@ -75,10 +75,10 @@ test.beforeEach(async ({page}) => {
 
 test('registers existing components and loads tokens and class styles', async ({page}) => {
   const state = await page.evaluate(() => {
-    const card = document.querySelector<HTMLElement>('[data-testid="card"]');
+    const classLayer = document.querySelector<HTMLElement>('[data-testid="class-layer"]');
 
-    if (!card) {
-      throw new Error('missing class-layer card');
+    if (!classLayer) {
+      throw new Error('missing class-layer element');
     }
 
     return {
@@ -88,10 +88,13 @@ test('registers existing components and loads tokens and class styles', async ({
         'mndw-option',
         'mndw-scroll-area',
         'mndw-select',
+        'mndw-spinner',
+        'mndw-status-dot',
+        'mndw-empty-state',
       ].every((tag) => customElements.get(tag) !== undefined),
       accent: getComputedStyle(document.documentElement).getPropertyValue('--mndw-accent')
         .trim(),
-      classStyles: getComputedStyle(card).borderRadius,
+      classStyles: getComputedStyle(classLayer).borderRadius,
     };
   });
 

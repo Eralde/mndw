@@ -30,7 +30,7 @@ read the current string from `.value`.
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-textarea style="width: 12rem" size="sm" rows="2" aria-label="Small" placeholder="Small"></mndw-textarea>
   <mndw-textarea style="width: 12rem" size="md" rows="2" aria-label="Medium" placeholder="Medium"></mndw-textarea>
 </div>

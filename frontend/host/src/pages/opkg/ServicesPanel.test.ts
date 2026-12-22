@@ -136,10 +136,10 @@ describe('ServicesPanel loading', () => {
 
     await vi.waitFor(() => expect(mockList).toHaveBeenCalledOnce());
 
-    const status = target.querySelector('[role="status"]');
+    const status = target.querySelector('mndw-spinner');
 
     expect(status).not.toBeNull();
-    expect(status?.textContent).toContain('Loading…');
+    expect(status?.label).toContain('Loading…');
     expect(target.textContent).not.toContain('No services found');
 
     if (resolveList === undefined) {
@@ -148,9 +148,12 @@ describe('ServicesPanel loading', () => {
 
     resolveList([]);
 
-    await vi.waitFor(() =>
-      expect(target.querySelector('.mndw-empty-state')?.textContent).toContain('No services found')
-    );
+    await vi.waitFor(async () => {
+      const emptyState = target.querySelector('mndw-empty-state');
+
+      await emptyState?.updateComplete;
+      expect(emptyState?.shadowRoot?.textContent).toContain('No services found');
+    });
     await unmount(app);
     target.remove();
   });
@@ -178,7 +181,7 @@ describe('ServicesPanel loading', () => {
     expect(target.querySelector('[role="alert"]')?.classList.contains('mndw-alert--danger')).toBe(true);
     target.querySelector<HTMLElement>('[role="alert"] mndw-button')?.click();
     await vi.waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(target.querySelector('.mndw-empty-state')).not.toBeNull());
+    await vi.waitFor(() => expect(target.querySelector('mndw-empty-state')).not.toBeNull());
     await unmount(app);
     target.remove();
   });

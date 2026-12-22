@@ -198,7 +198,7 @@ describe('plugin list failure alert', () => {
     retryButton(target)?.click();
 
     await vi.waitFor(() => {
-      expect(target.querySelector('.mndw-empty-state mndw-button')?.textContent)
+      expect(target.querySelector('mndw-empty-state mndw-button')?.textContent)
         .toContain('Add widget');
       expect(target.querySelector('a[href="/retry-page"]')?.textContent)
         .toContain('Retry page');
@@ -214,7 +214,7 @@ describe('plugin list failure alert', () => {
 
     await services.router.current?.navigate('/', {replace: true});
 
-    target.querySelector<HTMLElement>('.mndw-empty-state mndw-button')?.click();
+    target.querySelector<HTMLElement>('mndw-empty-state mndw-button')?.click();
 
     await vi.waitFor(() => {
       expect(target.querySelector('.mndw-floating-panel')?.textContent)

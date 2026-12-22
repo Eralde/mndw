@@ -34,7 +34,7 @@ string from `.value`.
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-input style="width: 12rem" size="sm" aria-label="Small input" placeholder="Small"></mndw-input>
   <mndw-input style="width: 12rem" size="md" aria-label="Medium input" placeholder="Medium"></mndw-input>
 </div>

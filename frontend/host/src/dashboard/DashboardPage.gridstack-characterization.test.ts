@@ -155,7 +155,7 @@ function setMobile(matches: boolean): void {
 function addWidgetByLabel(target: HTMLElement, label: string): void {
   // Empty dashboard: the CTA lives in the empty state; once tiles exist, the toolbar.
   const addButton = target.querySelector<HTMLElement>('.mndw-dashboard__toolbar mndw-button')
-    ?? target.querySelector<HTMLElement>('.mndw-empty-state mndw-button');
+    ?? target.querySelector<HTMLElement>('mndw-empty-state mndw-button');
 
   addButton?.click();
   flushSync();

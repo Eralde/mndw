@@ -15,7 +15,14 @@ const CLASS_NAME_SOURCE = /\.(mndw-[a-z0-9-]+)/gu;
 const INTERNAL_CLASSES = new Set(['mndw-field']);
 
 // Proves the tag source is populated, so the rule cannot pass with an empty element set.
-const KNOWN_ELEMENT_TAGS = ['mndw-field', 'mndw-progress', 'mndw-table'] as const;
+const KNOWN_ELEMENT_TAGS = [
+  'mndw-empty-state',
+  'mndw-field',
+  'mndw-progress',
+  'mndw-spinner',
+  'mndw-status-dot',
+  'mndw-table',
+] as const;
 
 const ruleBody = (css: string, selector: string): string => {
   return css.match(new RegExp(`${selector.replace('.', '\\.')} \\{([^}]*)\\}`, 'u'))?.[1].trim() ?? '';
@@ -86,34 +93,6 @@ const contracts = [
     markup: 'info badge modifier',
   },
   {
-    selector: '.mndw-status-dot',
-    markup: 'decorative status dot with aria-hidden and --danger|--success|--warning|--info modifiers',
-  },
-  {
-    selector: '.mndw-status-dot--danger',
-    markup: 'danger status-dot modifier',
-  },
-  {
-    selector: '.mndw-status-dot--success',
-    markup: 'success status-dot modifier',
-  },
-  {
-    selector: '.mndw-status-dot--warning',
-    markup: 'warning status-dot modifier',
-  },
-  {
-    selector: '.mndw-status-dot--info',
-    markup: 'info status-dot modifier',
-  },
-  {
-    selector: '.mndw-spinner',
-    markup: 'decorative spinner with aria-hidden; consumer-owned busy semantics',
-  },
-  {
-    selector: '.mndw-empty',
-    markup: 'empty-state container with consumer-owned heading/status semantics',
-  },
-  {
     selector: '.mndw-field',
     markup: 'internal: <mndw-field> adds this class to itself around its label/hint/error children',
   },
@@ -130,16 +109,8 @@ const contracts = [
     markup: 'internal: error <mndw-field> creates with role=alert and control aria wiring',
   },
   {
-    selector: '.mndw-card',
-    markup: 'semantic article/section/div card container with no injected role',
-  },
-  {
     selector: '.mndw-link',
     markup: 'native <a> text link with hover and :focus-visible states; consumer-owned href and navigation',
-  },
-  {
-    selector: '.mndw-toolbar',
-    markup: 'semantic toolbar container with consumer-owned role/name',
   },
   {
     selector: '.mndw-simple-table',
@@ -197,12 +168,10 @@ describe('kit.css class contract', () => {
     expect(css).toContain(selector);
   });
 
-  it('resets toolbar heading margins', async () => {
+  it('does not publish the retired spinner, status-dot, empty-state, card, or toolbar classes', async () => {
     const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
 
-    expect(css).toMatch(
-      /\.mndw-toolbar\s*>\s*:is\(\s*h1,\s*h2,\s*h3,\s*h4,\s*h5,\s*h6\s*\)\s*\{\s*margin:\s*0\s*;\s*\}/u,
-    );
+    expect(css).not.toMatch(/\.mndw-(?:spinner|status-dot|empty|card|toolbar)(?:\b|--)/u);
   });
 
   it('uses declared design tokens without raw colors or var fallbacks', async () => {
@@ -244,22 +213,6 @@ describe('kit.css class contract', () => {
     expect(switchLayout).toMatch(/gap:\s*var\(--mndw-space-2\)/u);
     expect(switchLayout).not.toMatch(/space-between/u);
     expect(switchMessages).toMatch(/flex:\s*0\s+0\s+100%/u);
-  });
-
-  it('uses a dedicated loop period and reduced-motion handling for the spinner', async () => {
-    const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
-
-    const spinner = css.match(/\.mndw-spinner\s*\{([^}]*)\}/u)?.[1] ?? '';
-
-    expect(spinner).toContain('--mndw-spinner-period');
-    expect(spinner).toMatch(/animation:\s*mndw-spin\s+var\(--mndw-spinner-period,\s*900ms\)\s+linear\s+infinite/u);
-    expect(spinner).not.toMatch(/animation:[^;]*var\(--mndw-duration-/u);
-    expect(css).not.toContain('.mndw-progress');
-
-    const reducedMotion = css.match(/@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{([\s\S]*?)\n\}/u)?.[1] ?? '';
-
-    expect(reducedMotion).toContain('.mndw-spinner');
-    expect(reducedMotion).toMatch(/animation-duration:\s*2\.4s/u);
   });
 });
 

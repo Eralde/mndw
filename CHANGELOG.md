@@ -37,6 +37,7 @@ A part with nothing in it is left out.
 - Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.
+- Loading states in Settings and on the dashboard show a spinner, and the heading of an empty dashboard is smaller.
 - Hints in the header, the sidebar, the package and service tables and the plugin list open on keyboard focus and on a
   tap, not only under the mouse. A package name, description or version that is cut off shows in full in its hint,
   and a locked autostart switch says why it is locked.
@@ -53,6 +54,12 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- **Breaking:** the shared `.mndw-spinner`, `.mndw-status-dot`, `.mndw-empty`, `.mndw-card` and `.mndw-toolbar`
+  styles are removed. Use `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` for those states, and give
+  cards and toolbars your own layout CSS. See [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+- `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` are new in `@mndw/ui`: a loading indicator that
+  screen readers announce, a status marker that always has a text label, and an empty-content block with an icon,
+  heading, text and an action slot. Their default labels are translated.
 - `context.tile` lets a widget use its tile header: `setActions` draws icon buttons in one look (raised for
   toggles, ghost for actions) with names, tooltips and `aria-pressed`, and `useHeaderSlot` gives a container the
   widget fills itself. Buttons that do not fit a narrow tile go into a "⋯" menu. `context.tile.fitHeight()` sets the

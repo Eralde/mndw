@@ -478,24 +478,19 @@ onMount(() => {
             </mndw-button>
           </div>
         {:else}
-          <p
+          <mndw-spinner
             class="internet-widget__loading"
-            role="status"
-          >
-            <span
-              class="mndw-spinner"
-              aria-hidden="true"
-            ></span>
-            {$translator.t('loading')}
-          </p>
+            label={$translator.t('loading')}
+          ></mndw-spinner>
         {/if}
       {:else if connectionList.length === 0}
-        <p
-          class="internet-widget__empty mndw-empty"
-          role="status"
-        >
-          {$translator.t('empty')}
-        </p>
+        <mndw-empty-state
+          class="internet-widget__empty"
+          compact
+          icon="activity"
+          heading={$translator.t('empty')}
+          heading-level="3"
+        ></mndw-empty-state>
       {:else}
         <div class="internet-widget__connections">
           {#each connectionList as connection, index (connection.id)}

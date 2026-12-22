@@ -53,6 +53,7 @@ another `slotchange`.
 | [`<mndw-button>`](https://eralde.github.io/mndw/ui/button) | `variant` accepts `primary`, `secondary`, `ghost`, or `danger`; `type` accepts `button`, `submit`, or `reset`. |
 | [`<mndw-checkbox>`](https://eralde.github.io/mndw/ui/checkbox) | Form-associated checkbox; fires native `input` and `change`, and a cancelable `mndwbeforechange` first. |
 | [`<mndw-dropzone>`](https://eralde.github.io/mndw/ui/dropzone) | Dashed drop target with a browse button; a drop or a pick sets `files` and fires a native `change`. On touch screens the drag hint hides and the zone shrinks. |
+| [`<mndw-empty-state>`](https://eralde.github.io/mndw/ui/empty-state) | Empty content with an optional icon, heading, explanation, and action slot. |
 | [`<mndw-field>`](https://eralde.github.io/mndw/ui/field) | Light-DOM label, hint, and error wrapper. |
 | [`<mndw-heat-strip>`](https://eralde.github.io/mndw/ui/heat-strip) | Compact utilization heat strip. |
 | [`<mndw-help>`](https://eralde.github.io/mndw/ui/help) | Small round "?" button that shows its text in a tooltip on hover and focus. |
@@ -66,6 +67,8 @@ another `slotchange`.
 | [`<mndw-select>`](https://eralde.github.io/mndw/ui/select) | Slotted `<mndw-option>` children; fires native `input` and `change`. |
 | [`<mndw-slider>`](https://eralde.github.io/mndw/ui/slider) | Numeric range with pointer drag; fires native `input` and `change`. |
 | [`<mndw-sparkline>`](https://eralde.github.io/mndw/ui/sparkline) | Compact percentage bar chart. |
+| [`<mndw-spinner>`](https://eralde.github.io/mndw/ui/spinner) | Busy indicator with a visible label and polite status announcement. |
+| [`<mndw-status-dot>`](https://eralde.github.io/mndw/ui/status-dot) | State marker with a visible, localized fallback label. |
 | [`<mndw-status-notice>`](https://eralde.github.io/mndw/ui/status-notice) | Info, warning, or error notice with message, details, and actions slots; only the message is announced. |
 | [`<mndw-switch>`](https://eralde.github.io/mndw/ui/switch) | Immediate-effect toggle; fires native `input` and `change`, and a cancelable `mndwbeforechange` first. |
 | [`<mndw-switchport>`](https://eralde.github.io/mndw/ui/switchport) | Decorative Ethernet, SFP, DSL, and combo port art; the caller owns the button. |

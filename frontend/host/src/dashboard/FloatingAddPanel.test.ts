@@ -176,12 +176,16 @@ describe('FloatingAddPanel rendering', () => {
     target.remove();
   });
 
-  it('shows the shared compact empty state when no widgets are available', () => {
+  it('shows the shared compact empty state when no widgets are available', async () => {
     vi.mocked(pluginRegistry).getWidgets.mockReturnValue([]);
 
     const {component, target} = mountPanel();
 
-    expect(target.querySelector('.mndw-empty-state--compact')?.textContent).toContain(
+    const emptyState = target.querySelector('mndw-empty-state');
+
+    await emptyState?.updateComplete;
+    expect(emptyState?.compact).toBe(true);
+    expect(emptyState?.shadowRoot?.textContent).toContain(
       'No widgets available',
     );
 

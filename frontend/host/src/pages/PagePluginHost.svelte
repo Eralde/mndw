@@ -185,12 +185,10 @@ onDestroy(() => coordinator.dispose());
       </mndw-button>
     </div>
   {:else if coordinator.status === 'loading'}
-    <div
+    <mndw-spinner
       class="mndw-page-plugin__notice mndw-page-plugin__panel"
-      role="status"
-    >
-      {hostT('page-plugin.opening', {title: mountStatusTitle})}
-    </div>
+      label={hostT('page-plugin.opening', {title: mountStatusTitle})}
+    ></mndw-spinner>
   {:else if coordinator.status === 'slow'}
     <div
       class="mndw-page-plugin__notice mndw-page-plugin__panel"

@@ -174,10 +174,10 @@ function toggleDetails(): void {
         onmndwbeforechange={beforeChange}
       ></mndw-switch>
       {#if switching}
-        <span
-          class="connection-card__spinner mndw-spinner"
+        <mndw-spinner
+          class="connection-card__spinner"
           aria-hidden="true"
-        ></span>
+        ></mndw-spinner>
       {/if}
     </span>
     <div class="connection-card__identity">
@@ -271,6 +271,10 @@ function toggleDetails(): void {
   inset: 0;
   margin: auto;
   pointer-events: none;
+}
+
+:global(.internet-widget) .connection-card__spinner::part(label) {
+  display: none;
 }
 
 :global(.internet-widget) .connection-card__notice {

@@ -34,11 +34,12 @@ uses a shared button for its backend action:
 Where an element keeps its ARIA decides which `aria-*` attributes you can set on it. Each element page has a short
 table; this section explains the two kinds.
 
-**Host.** The element has its role on the host (through `ElementInternals` and host attributes), so any `aria-*` you
-set on the host works, and an id reference such as `aria-describedby` resolves in your document as usual. The element
-rewrites the attributes it owns on every render: setting one of those yourself has no lasting effect. Used by
+**Host.** The element has its role on the host, so `aria-*` attributes you set on it work and id references such as
+`aria-describedby` resolve in your document as usual. `<mndw-spinner>` and `<mndw-status-dot>` supply their default
+role and name through `ElementInternals`; an authored `aria-label` takes precedence. Other elements may rewrite the
+ARIA attributes they own on every render, so check the element's ARIA table before setting those yourself. Used by
 `<mndw-checkbox>`, `<mndw-switch>`, `<mndw-slider>`, `<mndw-radio-group>`, `<mndw-segmented>`, `<mndw-progress>`,
-and `<mndw-tabs>` (on its tabs and panels).
+`<mndw-spinner>`, `<mndw-status-dot>`, and `<mndw-tabs>` (on its tabs and panels).
 
 **Forwarded.** The focusable control is inside the shadow root: `<mndw-button>`, `<mndw-input>`, `<mndw-textarea>`,
 `<mndw-select>` and `<mndw-dropzone>`. An id reference cannot cross the shadow boundary, so the element reads the

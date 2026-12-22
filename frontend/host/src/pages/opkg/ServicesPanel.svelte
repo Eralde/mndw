@@ -8,7 +8,6 @@ import type {ServiceEntry} from '../../services/service-client.js';
 import {confirmHost} from '../../services/overlay/host-overlay.js';
 import {getHostServices} from '../../host-services-context.js';
 import {appState} from '../../state/app.svelte.js';
-import EmptyState from '../../components/EmptyState.svelte';
 import ServiceNameCell from './ServiceNameCell.svelte';
 import ServiceStateCell from './ServiceStateCell.svelte';
 import type {ServiceRow} from './service-row.js';
@@ -361,16 +360,22 @@ onMount(() => {
       >{hostT('common.retry')}</mndw-button>
     </div>
   {:else if loading && services.length === 0}
-    <p role="status">
-      {hostT('packages.loading')}
-    </p>
+    <mndw-spinner label={hostT('packages.loading')}></mndw-spinner>
   {:else if !loading && services.length === 0}
-    <EmptyState
-      mode="compact"
-      title={hostT('services.empty')}
+    <mndw-empty-state
+      compact
+      icon="settings"
+      heading={hostT('services.empty')}
       text={hostT('services.empty-next')}
-      action={{label: hostT('services.refresh'), onActivate: () => void loadServices(), variant: 'secondary'}}
-    />
+    >
+      <mndw-button
+        slot="action"
+        variant="secondary"
+        onclick={() => void loadServices()}
+      >
+        {hostT('services.refresh')}
+      </mndw-button>
+    </mndw-empty-state>
   {:else}
     <div class="table-wrap">
       <mndw-table

@@ -28,7 +28,7 @@ The host has `role="radiogroup"` and manages slotted `<mndw-segment>` choices. A
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-segmented size="sm" label="Small range" value="day">
     <mndw-segment value="day">Day</mndw-segment>
     <mndw-segment value="week">Week</mndw-segment>

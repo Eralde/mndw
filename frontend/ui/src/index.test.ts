@@ -21,6 +21,7 @@ import {
   type MndwCheckbox,
   type MndwColumnMenu,
   type MndwDropzone,
+  type MndwEmptyState,
   MndwHeatStrip,
   type MndwHeatStripProps,
   type MndwIconName,
@@ -35,6 +36,8 @@ import {
   type MndwSelectPanel,
   MndwSparkline,
   type MndwSparklineProps,
+  type MndwSpinner,
+  type MndwStatusDot,
   MndwSwitchport,
   type MndwSwitchportColor,
   type MndwSwitchportCombo,
@@ -108,6 +111,9 @@ describe('defineMndwUi', () => {
     expectTypeOf(document.querySelector('mndw-option')).toEqualTypeOf<MndwOption | null>();
     expectTypeOf(document.querySelector('mndw-scroll-area')).toEqualTypeOf<MndwScrollArea | null>();
     expectTypeOf(document.querySelector('mndw-progress')).toEqualTypeOf<MndwProgress | null>();
+    expectTypeOf(document.querySelector('mndw-spinner')).toEqualTypeOf<MndwSpinner | null>();
+    expectTypeOf(document.querySelector('mndw-status-dot')).toEqualTypeOf<MndwStatusDot | null>();
+    expectTypeOf(document.querySelector('mndw-empty-state')).toEqualTypeOf<MndwEmptyState | null>();
     expectTypeOf(document.querySelector('mndw-radio-group')).toEqualTypeOf<MndwRadioGroup | null>();
     expectTypeOf(document.querySelector('mndw-radio')).toEqualTypeOf<MndwRadio | null>();
     expectTypeOf(document.querySelector('mndw-switchport')).toEqualTypeOf<MndwSwitchport | null>();

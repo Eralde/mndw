@@ -12,7 +12,9 @@ const VARIANTS = ['ghost', 'raised'] as const;
 export function mount(root: HTMLElement): void {
   const toolbar = document.createElement('div');
 
-  toolbar.className = 'mndw-toolbar';
+  toolbar.style.display = 'flex';
+  toolbar.style.flexWrap = 'wrap';
+  toolbar.style.gap = 'var(--mndw-space-2)';
 
   for (const variant of VARIANTS) {
     for (const view of VIEWS) {

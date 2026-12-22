@@ -27,7 +27,7 @@ it also participates in forms with `name`, `value`, `required`, and `invalid`.
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-checkbox size="sm">Small</mndw-checkbox>
   <mndw-checkbox size="md">Medium</mndw-checkbox>
 </div>

@@ -60,12 +60,9 @@ $effect(() => {
     <Router />
   {/key}
 {:else}
-  <div
+  <mndw-spinner
     class="mndw-loading"
     data-locale={appState.locale}
-    role="status"
-    aria-busy="true"
-  >
-    {hostT('app.loading')}
-  </div>
+    label={hostT('app.loading')}
+  ></mndw-spinner>
 {/if}

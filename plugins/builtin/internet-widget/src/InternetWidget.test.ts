@@ -187,7 +187,10 @@ describe('InternetWidget', () => {
     harness.mount();
     await flush();
 
-    expect(harness.target.querySelector('.internet-widget__loading')?.textContent).toContain('Loading connections…');
+    expect(
+      harness.target.querySelector('mndw-spinner.internet-widget__loading')?.shadowRoot?.querySelector('[part="label"]')
+        ?.textContent,
+    ).toContain('Loading connections…');
   });
 
   it('shows first-read error and retries into the latest collection', async () => {
@@ -273,11 +276,11 @@ describe('InternetWidget', () => {
     harness.mount();
     await flush();
 
-    expect(harness.target.querySelector('.internet-widget__empty.mndw-empty[role="status"]')?.textContent?.trim())
+    expect(harness.target.querySelector('mndw-empty-state.internet-widget__empty')?.shadowRoot?.textContent?.trim())
       .toBe('No internet connections on this device');
     expect(harness.target.querySelector('.internet-widget__loading')).toBeNull();
     expect(harness.target.querySelector('.internet-widget__error')).toBeNull();
-    expect(harness.target.querySelector('.mndw-spinner')).toBeNull();
+    expect(harness.target.querySelector('mndw-spinner')).toBeNull();
     expect(harness.target.querySelectorAll('.connection-card')).toHaveLength(0);
   });
 
@@ -531,6 +534,7 @@ describe('InternetWidget switch', () => {
     expect(switches(harness).map((element) => element.hasAttribute('disabled'))).toEqual([true, true, true]);
     expect(cards.map((card) => card.querySelector('.connection-card__spinner') !== null))
       .toEqual([false, true, false]);
+    expect(cards[1]?.querySelector('.connection-card__spinner')?.getAttribute('aria-hidden')).toBe('true');
 
     press(switches(harness)[0], false);
     await flush();

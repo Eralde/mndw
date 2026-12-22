@@ -10,13 +10,13 @@ with an element.
 ### Status card
 
 ```html demo
-<article class="mndw-card">
-  <header class="mndw-toolbar" aria-label="Device status">
+<article style="display:grid;gap:var(--mndw-space-3);padding:var(--mndw-space-4);border:var(--mndw-border-w) solid var(--mndw-border);border-radius:var(--mndw-radius-md)">
+  <header style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
     <h3 class="mndw-type-heading-3">Gateway</h3>
     <span class="mndw-badge mndw-badge--success">Online</span>
   </header>
-  <p><span class="mndw-status-dot mndw-status-dot--success" aria-hidden="true"></span> Connected to the network</p>
-  <p><span class="mndw-status-dot mndw-status-dot--warning" aria-hidden="true"></span> Update available</p>
+  <mndw-status-dot state="success" label="Connected to the network"></mndw-status-dot>
+  <mndw-status-dot state="warning" label="Update available"></mndw-status-dot>
   <mndw-progress label="Applying update"></mndw-progress>
 </article>
 ```
@@ -45,14 +45,10 @@ with an element.
 ### Empty and busy states
 
 ```html demo
-<div class="mndw-empty" role="status">
-  <strong>No connected clients</strong>
-  <span>Clients appear here after they join the network.</span>
-</div>
-<p role="status" aria-busy="true">
-  <span class="mndw-spinner" aria-hidden="true"></span>
-  Loading client details…
-</p>
+<mndw-empty-state icon="activity" heading="No connected clients" text="Clients appear here after they join the network.">
+  <mndw-button slot="action" variant="secondary">Refresh</mndw-button>
+</mndw-empty-state>
+<mndw-spinner label="Loading client details"></mndw-spinner>
 ```
 
 ### Text links
@@ -98,11 +94,11 @@ the host uses a responsive viewport, so there is no legacy tap delay to remove a
 ## Reference
 
 - `.mndw-type-heading-1`, `-heading-2`, `-heading-3`, `-body`, `-caption`, `-micro` and `-metric` set one typography role as a `font` shorthand and nothing else. `.mndw-type-mono` and `.mndw-type-numeric` change the family or the figures. Pick the element for the outline, such as `<h3>`, and the class for the look. See [Typography](/ui/typography).
-- `.mndw-card` and `.mndw-toolbar` style semantic containers. Add a role and accessible name to a toolbar only when its interaction model needs them.
 - `.mndw-alert` supports `--danger`, `--success`, `--warning`, and `--info`; its title and body use `.mndw-alert__title` and `.mndw-alert__body`. Markup owns its role and live-region behavior. For a notice with details and actions and a managed live region, use [`<mndw-status-notice>`](/ui/status-notice).
-- `.mndw-badge` and `.mndw-status-dot` support `--danger`, `--success`, `--warning`, and `--info`. Add `aria-hidden="true"` to decorative dots.
-- `<mndw-progress>` renders a bar from `value` and `max`, or an indeterminate animated bar without a finite `value`; its `role="progressbar"` and `aria-value*` live on the element. `.mndw-spinner` is decorative and adds no role.
-- `.mndw-empty` styles an empty-state container; consumer markup supplies its heading and status semantics.
+- `.mndw-badge` supports `--danger`, `--success`, `--warning`, and `--info`. For a state marker with text, use [`<mndw-status-dot>`](/ui/status-dot).
+- `<mndw-progress>` renders a bar from `value` and `max`, or an indeterminate animated bar without a finite `value`; its `role="progressbar"` and `aria-value*` live on the element. For an operation announced as loading, use [`<mndw-spinner>`](/ui/spinner).
+- [`<mndw-empty-state>`](/ui/empty-state) owns its icon, heading, optional text, and action slot. It does not create a live region.
+- No shared card or toolbar utility classes are provided; use semantic HTML and your own layout CSS.
 - `.mndw-link` styles a native `<a>` with readable text color, underline, hover, and `:focus-visible` states; the consumer owns `href` and navigation.
 - `.mndw-touch-target` adds an invisible hit area to one existing activation target. The target-size token is zero for fine pointers, so the helper adds no extra area with a mouse. Do not use it for tightly stacked controls.
 - `<mndw-field>` groups a label, control, hint, and error through its `label`, `hint`, and `error` properties. It wires `for`, `aria-describedby`, and `aria-invalid`. Use a UI control such as `<mndw-input>`; the field does not paint a native input's border or background.

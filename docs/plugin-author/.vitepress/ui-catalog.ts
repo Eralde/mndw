@@ -68,6 +68,13 @@ export const UI_COMPONENT_PAGES: readonly UiCatalogEntry[] = [
     tags: ['mndw-dropzone'],
   },
   {
+    slug: 'empty-state',
+    title: '<mndw-empty-state>',
+    sidebarTitle: '&lt;mndw-empty-state&gt;',
+    summary: 'Empty content with an icon, heading, optional explanation, and action slot.',
+    tags: ['mndw-empty-state'],
+  },
+  {
     slug: 'field',
     title: '<mndw-field>',
     sidebarTitle: '&lt;mndw-field&gt;',
@@ -157,6 +164,20 @@ export const UI_COMPONENT_PAGES: readonly UiCatalogEntry[] = [
     sidebarTitle: '&lt;mndw-sparkline&gt;',
     summary: 'Compact percentage bar chart; data is assigned through points.',
     tags: ['mndw-sparkline'],
+  },
+  {
+    slug: 'spinner',
+    title: '<mndw-spinner>',
+    sidebarTitle: '&lt;mndw-spinner&gt;',
+    summary: 'Busy indicator with a polite status announcement and a localized loading label.',
+    tags: ['mndw-spinner'],
+  },
+  {
+    slug: 'status-dot',
+    title: '<mndw-status-dot>',
+    sidebarTitle: '&lt;mndw-status-dot&gt;',
+    summary: 'Colored state marker with a visible and accessible text label.',
+    tags: ['mndw-status-dot'],
   },
   {
     slug: 'status-notice',

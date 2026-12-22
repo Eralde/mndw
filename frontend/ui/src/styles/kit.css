@@ -100,53 +100,6 @@
   color: var(--mndw-info);
 }
 
-.mndw-status-dot {
-  display: inline-block;
-  width: var(--mndw-space-2);
-  height: var(--mndw-space-2);
-  border-radius: 50%;
-  background: var(--mndw-text-muted);
-}
-
-.mndw-status-dot--danger {
-  background: var(--mndw-danger);
-}
-
-.mndw-status-dot--success {
-  background: var(--mndw-success);
-}
-
-.mndw-status-dot--warning {
-  background: var(--mndw-warning);
-}
-
-.mndw-status-dot--info {
-  background: var(--mndw-info);
-}
-
-.mndw-spinner {
-  display: inline-block;
-  box-sizing: border-box;
-  width: var(--mndw-space-4);
-  height: var(--mndw-space-4);
-  border: calc(var(--mndw-border-w) * 2) solid var(--mndw-border);
-  border-top-color: var(--mndw-accent);
-  border-radius: 50%;
-  animation: mndw-spin var(--mndw-spinner-period, 900ms) linear infinite;
-}
-
-@keyframes mndw-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .mndw-spinner {
-    animation-duration: 2.4s;
-  }
-}
-
 /* Text color + underline: --mndw-accent on --mndw-bg is below 4.5:1 in the dark theme. Hover thickens the
    underline instead of changing color, so contrast holds in both states. */
 .mndw-link {
@@ -170,15 +123,6 @@
 /* Inside a colored alert the link keeps the alert color; the underline marks it. */
 .mndw-alert .mndw-link {
   color: inherit;
-}
-
-.mndw-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: var(--mndw-space-6);
-  color: var(--mndw-text-subtle);
-  text-align: center;
 }
 
 /* Host layout uses the tag so framework class updates cannot remove it; class selectors preserve existing CSS.
@@ -221,25 +165,6 @@ mndw-field:has(> mndw-switch) > .mndw-field__error,
 
 .mndw-field__error {
   color: var(--mndw-danger);
-}
-
-.mndw-card {
-  padding: var(--mndw-space-4);
-  border: var(--mndw-border-w) solid var(--mndw-border);
-  border-radius: var(--mndw-radius-md);
-  background: var(--mndw-surface-raised);
-  box-shadow: var(--mndw-shadow-1);
-}
-
-.mndw-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--mndw-space-2);
-  align-items: center;
-}
-
-.mndw-toolbar > :is(h1, h2, h3, h4, h5, h6) {
-  margin: 0;
 }
 
 .mndw-simple-table {

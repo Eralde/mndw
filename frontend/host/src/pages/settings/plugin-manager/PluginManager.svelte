@@ -649,12 +649,10 @@ onMount(() => {
     />
 
     {#if loading}
-      <p
+      <mndw-spinner
         class="mndw-plugin-manager__loading"
-        role="status"
-      >
-        {hostT('settings.plugin-manager.loading')}
-      </p>
+        label={hostT('settings.plugin-manager.loading')}
+      ></mndw-spinner>
     {:else if loadError}
       <div
         class="mndw-alert mndw-alert--danger mndw-plugin-manager__notice"

@@ -712,7 +712,7 @@ describe('PackagesPanel controls', () => {
     expect(retry).toBeDefined();
     retry?.click();
     await vi.waitFor(() => expect(list).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(host.querySelector('.mndw-empty-state')).not.toBeNull());
+    await vi.waitFor(() => expect(host.querySelector('mndw-empty-state')).not.toBeNull());
   });
 
   it('shows an actionable empty state when no packages are installed', async () => {
@@ -720,14 +720,14 @@ describe('PackagesPanel controls', () => {
 
     renderPanel();
 
-    await vi.waitFor(() => expect(host.querySelector('.mndw-empty-state')).not.toBeNull());
+    await vi.waitFor(() => expect(host.querySelector('mndw-empty-state')).not.toBeNull());
 
-    const emptyState = host.querySelector('.mndw-empty-state');
+    const emptyState = host.querySelector('mndw-empty-state');
 
     expect(emptyState).not.toBeNull();
-    expect(emptyState?.textContent).toContain('No packages found');
+    expect(emptyState?.shadowRoot?.querySelector('[part="title"]')?.textContent).toContain('No packages found');
 
-    const refresh = host.querySelector<HTMLElement>('.mndw-empty-state mndw-button');
+    const refresh = host.querySelector<HTMLElement>('mndw-empty-state mndw-button');
 
     expect(refresh?.textContent?.trim()).toBe('Check for updates');
     refresh?.click();
@@ -754,10 +754,12 @@ describe('PackagesPanel controls', () => {
     search.dispatchEvent(new Event('input', {bubbles: true}));
     flushSync();
 
-    const emptyState = host.querySelector('.mndw-empty-state');
+    const emptyState = host.querySelector('mndw-empty-state');
 
     expect(emptyState).not.toBeNull();
-    expect(emptyState?.textContent).toContain('No packages match your filter');
+    await emptyState?.updateComplete;
+    expect(emptyState?.shadowRoot?.querySelector('[part="title"]')?.textContent)
+      .toContain('No packages match your filter');
 
     const showAll = emptyState?.querySelector<HTMLElement>('mndw-button');
 

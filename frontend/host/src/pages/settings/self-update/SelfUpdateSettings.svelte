@@ -524,20 +524,18 @@ const canRevert = $derived.by(() => {
   {/if}
 
   {#if outcome === 'checking'}
-    <p role="status">{hostT('settings.self-update-checking')}</p>
+    <mndw-spinner label={hostT('settings.self-update-checking')}></mndw-spinner>
   {:else if outcome === 'preparing'}
-    <p role="status">{hostT('settings.self-update-preparing')}</p>
+    <mndw-spinner label={hostT('settings.self-update-preparing')}></mndw-spinner>
   {:else if status?.state === 'in-progress' && outcome !== 'unconfirmed'}
-    <p role="status">
-      {
-        hostT(
-          acceptedOperation === 'revert' || status.operation === 'revert'
-            ? 'settings.self-update-reverting'
-            : 'settings.self-update-updating',
-          {version: displayedTarget},
-        )
-      }
-    </p>
+    <mndw-spinner
+      label={hostT(
+        acceptedOperation === 'revert' || status.operation === 'revert'
+          ? 'settings.self-update-reverting'
+          : 'settings.self-update-updating',
+        {version: displayedTarget},
+      )}
+    ></mndw-spinner>
   {:else if outcome === 'failure'}
     <p role="alert">{failureMessage(failureCode)}</p>
   {:else if outcome === 'unconfirmed' && progress === null}

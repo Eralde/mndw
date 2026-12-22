@@ -76,12 +76,12 @@ describe('PackageManager', () => {
     const app = mount(PackageManager, {target: host, context});
 
     flushSync();
-    await vi.waitFor(() => {
-      flushSync();
-      expect(host.textContent).toContain('No packages found');
-    });
+    await vi.waitFor(() => expect(host.querySelector('mndw-empty-state')).not.toBeNull());
 
-    expect(host.textContent).toContain('No packages found');
+    const emptyState = host.querySelector('mndw-empty-state');
+
+    await emptyState?.updateComplete;
+    expect(emptyState?.shadowRoot?.querySelector('[part="title"]')?.textContent).toContain('No packages found');
     await unmount(app);
   });
 
@@ -92,14 +92,16 @@ describe('PackageManager', () => {
 
     try {
       flushSync();
-      await vi.waitFor(() => {
-        flushSync();
-        expect(host.textContent).toContain('No packages found');
-      });
+      await vi.waitFor(() => expect(host.querySelector('mndw-empty-state')).not.toBeNull());
 
+      const emptyState = host.querySelector('mndw-empty-state');
+
+      await emptyState?.updateComplete;
+      expect(emptyState?.shadowRoot?.querySelector('[part="title"]')?.textContent).toContain('No packages found');
       await setLocale('ru');
       flushSync();
-      await vi.waitFor(() => expect(host.textContent).toContain('Пакеты не найдены'));
+      await emptyState?.updateComplete;
+      expect(emptyState?.shadowRoot?.querySelector('[part="title"]')?.textContent).toContain('Пакеты не найдены');
       expect(host.textContent).toContain('Entware');
     } finally {
       await unmount(app);
@@ -129,10 +131,12 @@ describe('PackageManager', () => {
     const app = mount(PackageManager, {target: host, context});
 
     flushSync();
-    await vi.waitFor(() => {
-      flushSync();
-      expect(host.textContent).toContain('No packages found');
-    });
+    await vi.waitFor(() => expect(host.querySelector('mndw-empty-state')).not.toBeNull());
+
+    const emptyState = host.querySelector('mndw-empty-state');
+
+    await emptyState?.updateComplete;
+    expect(emptyState?.shadowRoot?.querySelector('[part="title"]')?.textContent).toContain('No packages found');
 
     const refreshButton = [...host.querySelectorAll('mndw-button')].find((button) =>
       button.textContent?.trim() === 'Check for updates'

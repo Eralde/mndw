@@ -2,7 +2,9 @@
 prev:
   text: 'Upgrading 0.5 → 0.6'
   link: /guides/upgrading-to-0-6
-next: false
+next:
+  text: 'Upgrading 0.7 → 0.8'
+  link: /guides/upgrading-to-0-8
 ---
 
 # Upgrading to 0.7

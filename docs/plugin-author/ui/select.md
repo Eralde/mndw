@@ -45,7 +45,7 @@ string from `.value`.
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-select style="width: 12rem" size="sm" label="Small" value="lan">
     <mndw-option value="lan">LAN</mndw-option>
   </mndw-select>

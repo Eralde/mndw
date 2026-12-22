@@ -37,7 +37,7 @@ more options, the labels are longer, or the choice belongs to a form field.
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-radio-group size="sm" label="Small interval" value="5">
     <mndw-radio value="1">1 s</mndw-radio>
     <mndw-radio value="5">5 s</mndw-radio>

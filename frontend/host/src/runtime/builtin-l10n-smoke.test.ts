@@ -79,6 +79,7 @@ interface VisibleLocaleTarget {
   readonly selector: string;
   readonly key: string;
   readonly attribute?: 'aria-label';
+  readonly shadowPart?: string;
 }
 
 const VISIBLE_LOCALE_TARGETS: Record<(typeof EXPECTED_PLUGINS)[number], VisibleLocaleTarget> = {
@@ -88,7 +89,7 @@ const VISIBLE_LOCALE_TARGETS: Record<(typeof EXPECTED_PLUGINS)[number], VisibleL
   'device-info-widget': {selector: '.load-bar-chart__label', key: 'cpu'},
   'dns-lookup-widget': {selector: '.dns-lookup-widget__label', key: 'hostname-label'},
   'event-logger-widget': {selector: '[role="region"]', key: 'entries', attribute: 'aria-label'},
-  'internet-widget': {selector: '.internet-widget__empty', key: 'empty'},
+  'internet-widget': {selector: '.internet-widget__empty', key: 'empty', shadowPart: 'title'},
   'ports-widget': {selector: '[data-ports-widget]', key: 'title', attribute: 'aria-label'},
   'system-log-page': {selector: '[data-download-log]', key: 'action.download'},
   'terminal-page': {selector: 'mndw-button', key: 'action.router-cli'},
@@ -101,7 +102,15 @@ function visibleLocaleValue(root: ParentNode, target: VisibleLocaleTarget): stri
     return null;
   }
 
-  return target.attribute === undefined ? element.textContent?.trim() ?? null : element.getAttribute(target.attribute);
+  if (target.attribute !== undefined) {
+    return element.getAttribute(target.attribute);
+  }
+
+  if (target.shadowPart !== undefined) {
+    return element.shadowRoot?.querySelector(`[part="${target.shadowPart}"]`)?.textContent?.trim() ?? null;
+  }
+
+  return element.textContent?.trim() ?? null;
 }
 
 interface PackedManifest {

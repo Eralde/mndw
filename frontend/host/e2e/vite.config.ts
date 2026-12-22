@@ -38,6 +38,7 @@ export default defineConfig({
       input: [
         fileURLToPath(new URL('./leave-guard.html', import.meta.url)),
         fileURLToPath(new URL('./tile-header.html', import.meta.url)),
+        fileURLToPath(new URL('./page-frame.html', import.meta.url)),
         fileURLToPath(new URL('./builtin-tile.html', import.meta.url)),
       ],
     },

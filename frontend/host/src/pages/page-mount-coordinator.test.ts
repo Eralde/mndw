@@ -3,6 +3,7 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {LoadedPlugin} from '../runtime/plugin-registry.js';
 import type {PluginMountHandle} from '../runtime/plugin-lifecycle.js';
 import type {SandboxReloadDetail} from '../runtime/sandbox-loader.js';
+import type {PageContextHost, PageHeader} from './page-header.js';
 import {PageMountCoordinator, type PageMountRequest} from './page-mount-coordinator.svelte.js';
 
 interface FakeMount {
@@ -18,8 +19,26 @@ function plugin(name: string): LoadedPlugin {
 
 function setup(known: Record<string, LoadedPlugin>, routed = true) {
   const mounts: FakeMount[] = [];
+  const pageMounts: PageContextHost[] = [];
   const unsubscribeTheme = vi.fn();
   const host = document.createElement('div');
+  const createMount = vi.fn((_pluginName: string) => {
+    const page: PageContextHost = {
+      setTitle: vi.fn(),
+      setActions: vi.fn(),
+      useHeaderSlot: vi.fn(() => document.createElement('div')),
+      clear: vi.fn(),
+    };
+
+    pageMounts.push(page);
+
+    return page;
+  });
+  const pageHeader: PageHeader = {
+    setTheme: vi.fn(),
+    dispose: vi.fn(),
+    createMount,
+  };
   const coordinator = new PageMountCoordinator({
     getPlugin: (name) => known[name],
     getRouteDefinition: (name) => routed ? {name, route: `/${name}`} : undefined,
@@ -44,8 +63,9 @@ function setup(known: Record<string, LoadedPlugin>, routed = true) {
   });
 
   coordinator.attach(host);
+  coordinator.setPageHeader(pageHeader);
 
-  return {coordinator, host, mounts, unsubscribeTheme};
+  return {coordinator, host, mounts, pageMounts, pageHeader, createMount, unsubscribeTheme};
 }
 
 function reload(coordinator: PageMountCoordinator, next: LoadedPlugin, prior: LoadedPlugin): Promise<boolean> {
@@ -126,6 +146,26 @@ describe('PageMountCoordinator', () => {
     await vi.waitFor(() => expect(mounts).toHaveLength(3));
 
     expect(mounts[2]?.paths()).toEqual(['/clients']);
+    coordinator.dispose();
+  });
+
+  it('creates one page header mount for the live page, hot-reload candidate, and rollback', async () => {
+    const pageA = plugin('page-a');
+    const {coordinator, mounts, pageMounts, createMount} = setup({'page-a': pageA});
+
+    coordinator.setTarget('page-a', '');
+
+    const result = reload(coordinator, plugin('page-a'), pageA);
+
+    mounts[1]?.settle(false);
+    await vi.waitFor(() => expect(mounts).toHaveLength(3));
+
+    expect(pageMounts).toHaveLength(3);
+    expect(mounts.map(({request}) => request.page)).toEqual(pageMounts);
+    expect(new Set(pageMounts).size).toBe(3);
+    expect(createMount.mock.calls).toEqual([['page-a'], ['page-a'], ['page-a']]);
+    mounts[2]?.settle(true);
+    expect(await result).toBe(false);
     coordinator.dispose();
   });
 

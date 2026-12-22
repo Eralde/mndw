@@ -29,8 +29,10 @@ export interface PluginRoutesBuild {
 export type AppRouter = ReturnType<typeof createRouter> & {readonly pluginPages: PluginPageTable};
 export interface AppRouterService {
   readonly current: AppRouter | undefined;
+  readonly hasNavigatedInApp: boolean;
   create(registry: Pick<PluginRegistry, 'getPages'>): AppRouter;
   refresh(registry: Pick<PluginRegistry, 'getPages'>): void;
+  markInAppNavigation(): void;
   navigation(): PluginNavigationRouter | undefined;
   pageRouteDefinitions(registry: Pick<PluginRegistry, 'getPages'>): readonly PageRouteDefinition[];
 }
@@ -198,6 +200,7 @@ export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRout
   // Reactive so PagePluginHost re-derives its route match when a refresh swaps the table: the registry
   // changes before the table does, and a swap that keeps the URL changes nothing else the host reads.
   const pageTableCell = new SvelteMap<'current', PluginPageTable>();
+  const inAppNavigationCell = new SvelteMap<'hasNavigated', boolean>();
   let authenticatedRouteBranch: Record<string, RouteComponent> | undefined;
 
   const create = (registry: Pick<PluginRegistry, 'getPages'>): AppRouter => {
@@ -227,6 +230,7 @@ export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRout
       },
     }) as AppRouter;
 
+    inAppNavigationCell.set('hasNavigated', false);
     currentRouter = createdRouter;
     // Reads pluginPages, which reads the cell written above; untracked for the same reason as in refresh().
     untrack(() => repairMalformedPagePath(createdRouter));
@@ -280,8 +284,14 @@ export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRout
     get current(): AppRouter | undefined {
       return currentRouter;
     },
+    get hasNavigatedInApp(): boolean {
+      return inAppNavigationCell.get('hasNavigated') ?? false;
+    },
     create,
     refresh,
+    markInAppNavigation: (): void => {
+      inAppNavigationCell.set('hasNavigated', true);
+    },
     navigation: (): PluginNavigationRouter | undefined => {
       const router = currentRouter;
 

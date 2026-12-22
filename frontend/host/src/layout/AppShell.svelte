@@ -9,12 +9,36 @@ import {hostT} from '../services/host-i18n.svelte.js';
 import {getHostServices} from '../host-services-context.js';
 import {getPagePluginCandidates} from '../runtime/page-plugin-candidates.js';
 import {DEFAULT_DOCUMENT_TITLE, resolveDocumentTitle} from './document-title.js';
+import {getPageTitleOverride} from '../pages/page-title.svelte.js';
 import {appState, getAuthRunGeneration, resetToLogin} from '../state/app.svelte.js';
 
 let {children}: {children: Snippet} = $props();
 
 // Context functions may only run during component init, so capture here.
 const services = getHostServices();
+
+let previousRouter: typeof services.router.current;
+let previousPathname: string | undefined;
+
+$effect(() => {
+  const router = services.router.current;
+
+  if (router === undefined) {
+    previousRouter = undefined;
+    previousPathname = undefined;
+
+    return;
+  }
+
+  const pathname = router.route.pathname;
+
+  if (previousRouter === router && previousPathname !== undefined && previousPathname !== pathname) {
+    services.router.markInAppNavigation();
+  }
+
+  previousRouter = router;
+  previousPathname = pathname;
+});
 
 let alertElement: HTMLDivElement | undefined = $state();
 
@@ -27,6 +51,7 @@ $effect(() => {
     // Read from the registry and load states, which are reactive, so a plugin that leaves and comes back
     // while the tab stays on its path changes the title; the router's own page table is not observable.
     pluginPages: getPagePluginCandidates(services.registry),
+    pageTitleOverride: getPageTitleOverride(),
     translate: hostT,
   });
 });

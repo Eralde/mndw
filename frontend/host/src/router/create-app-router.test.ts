@@ -331,6 +331,24 @@ describe('createAppRouter', () => {
     expect(router.route.pathname).toBe('/');
   });
 
+  it('starts with no in-app navigation signal and can mark a routed transition', () => {
+    const routerService = createAppRouterService();
+
+    routerService.create({getPages: () => []});
+
+    expect(routerService.hasNavigatedInApp).toBe(false);
+
+    routerService.markInAppNavigation();
+    expect(routerService.hasNavigatedInApp).toBe(true);
+
+    const secondService = createAppRouterService();
+
+    secondService.create({getPages: () => []});
+    secondService.markInAppNavigation();
+    expect(secondService.hasNavigatedInApp).toBe(true);
+    expect(routerService.hasNavigatedInApp).toBe(true);
+  });
+
   it('keeps leave hooks after refresh and lets a removed page route pass', async () => {
     let pages = [page('draft-page', 'Draft', '/draft')];
     const injectedRegistry = {getPages: vi.fn(() => pages)};

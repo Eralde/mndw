@@ -4,6 +4,12 @@
     "description": "Internet connections of the device: status, traffic and an on/off switch."
   },
   "title": "Internet",
+  "settings.open": "Internet settings",
+  "settings.title": "Internet settings",
+  "settings.details-columns": "Details columns",
+  "settings.one": "One",
+  "settings.two": "Two",
+  "fit-height": "Fit height to content",
   "loading": "Loading connections…",
   "read-failed": "Could not read connections from device",
   "retry": "Retry",

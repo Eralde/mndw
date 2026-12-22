@@ -19,6 +19,8 @@ A part with nothing in it is left out.
 - An Internet card for the dashboard: every internet connection in the device's priority order, with its state,
   a switch to turn it on or off, a traffic chart and details. In access point and extender modes it shows no
   connections.
+  Its header has a settings button (details in one or two columns; two become one on a narrow card) and a
+  "Fit height to content" button.
 
 #### Changed
 

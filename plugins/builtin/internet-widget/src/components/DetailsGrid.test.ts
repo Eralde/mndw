@@ -16,6 +16,7 @@ describe('DetailsGrid label typography', () => {
         name: 'dev',
         translator: createTestI18n(messages),
         rows: [{id: 'network', value: 'dev'}],
+        columns: 1,
       },
     });
 

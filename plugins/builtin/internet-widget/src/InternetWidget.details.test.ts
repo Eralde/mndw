@@ -5,6 +5,7 @@ import routeDev3811 from './fixtures/route.dev3811.json';
 import statDev3811 from './fixtures/stat.dev3811.json';
 import {type Harness, cleanupHarnesses, createHarness, fixtureReplies, flush} from './fixtures/widget-harness.js';
 import rrdDev3811 from './fixtures/rrd.dev3811.json';
+import {SETTINGS_KEY} from './model/settings.js';
 
 const GIGABIT = 'GigabitEthernet1';
 const WIFI = 'WifiMaster0/WifiStation0';
@@ -22,6 +23,12 @@ function card(harness: Harness, id: string): HTMLElement {
   }
 
   return found;
+}
+
+function columnsOf(harness: Harness, id: string): string | undefined {
+  const grid = card(harness, id).querySelector<HTMLElement>('.details-grid');
+
+  return grid?.dataset.columns;
 }
 
 function detailsButton(harness: Harness, id: string): HTMLElement {
@@ -125,6 +132,39 @@ describe('InternetWidget details block', () => {
     });
     expect(card(harness, WIFI).querySelector('.details-grid__label')?.textContent?.trim()).toBe('Network');
     expect(harness.target.textContent).not.toContain('REDACTED');
+  });
+
+  it('saves the details column choice from tile settings and applies it to the details grid', async () => {
+    const harness = await mountAt({stored: {[WIFI]: NO_CHART}});
+
+    expect(columnsOf(harness, WIFI)).toBe('1');
+
+    harness.fixture.tile.click('settings');
+    await flush();
+
+    const layer = harness.fixture.overlay.layers[0];
+
+    if (layer === undefined) {
+      throw new Error('settings modal not rendered');
+    }
+
+    expect(layer.options.title).toBe('Internet settings');
+    expect(layer.contentElement.querySelector<HTMLElement & {label: string}>('mndw-radio-group')?.label)
+      .toBe('Details columns');
+    expect(layer.contentElement.querySelector('mndw-radio[value="1"]')?.textContent?.trim()).toBe('One');
+    expect(layer.contentElement.querySelector('mndw-radio[value="2"]')?.textContent?.trim()).toBe('Two');
+
+    layer.contentElement.querySelector<HTMLElement>('mndw-radio[value="2"]')?.click();
+    await flush();
+
+    expect(columnsOf(harness, WIFI)).toBe('2');
+    await expect(harness.context.storage.instance.get(SETTINGS_KEY)).resolves.toBe('{"detailsColumns":2}');
+
+    layer.contentElement.querySelector<HTMLElement>('mndw-radio[value="1"]')?.click();
+    await flush();
+
+    expect(columnsOf(harness, WIFI)).toBe('1');
+    await expect(harness.context.storage.instance.get(SETTINGS_KEY)).resolves.toBe('{"detailsColumns":1}');
   });
 
   it('asks nothing about counters, routes or name servers while every details block is hidden', async () => {

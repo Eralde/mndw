@@ -26,6 +26,7 @@ type RefreshFunction = TestPluginContext['context']['device']['interfaces']['ref
 export interface Harness {
   readonly context: PluginContext;
   readonly fixture: TestPluginContext;
+  readonly i18n: ReturnType<typeof createTestI18n>;
   readonly target: HTMLElement;
   readonly refresh: ReturnType<typeof vi.fn>;
   readonly rci: TestRci;
@@ -108,8 +109,9 @@ export function fixtureReplies(
 
 export function createHarness(initialReplies: Replies | null = null, harnessOptions: HarnessOptions = {}): Harness {
   const rci = harnessOptions.rci ?? createTrafficRci();
+  const i18n = createTestI18n(messages);
   const fixture = createTestPluginContext({
-    i18n: createTestI18n(messages),
+    i18n,
     device: {
       rci,
       ...(initialReplies === null ? {} : {
@@ -150,6 +152,7 @@ export function createHarness(initialReplies: Replies | null = null, harnessOpti
   const harness: Harness = {
     context,
     fixture,
+    i18n,
     target,
     refresh,
     rci,

@@ -6,7 +6,7 @@ import type {MndwBeforeChangeEvent} from '@mndw/ui';
 import {buildDetails} from '../details/index.js';
 import type {WanConnection} from '../model/connections.js';
 import type {DetailsColumns} from '../model/settings.js';
-import {entityTypeLabel, statusKey, statusTone} from '../model/labels.js';
+import {connectionName, entityTypeLabel, statusKey, statusTone} from '../model/labels.js';
 import type {ToggleNotice} from '../model/toggle.js';
 import type {NameServer} from '../rci/name-servers.js';
 import type {Route} from '../rci/routes.js';
@@ -68,11 +68,7 @@ const tone = $derived(statusTone(status.type));
 const badgeClass = $derived(
   tone === 'success' ? 'mndw-badge--success' : tone === 'danger' ? 'mndw-badge--danger' : '',
 );
-const name = $derived.by(() => {
-  const savedName = connection.root.description.readConfig().trim();
-
-  return savedName === '' ? entityTypeLabel(connection.root, translator.t) : savedName;
-});
+const name = $derived(connectionName(connection, translator.t));
 const type = $derived(entityTypeLabel(connection.root, translator.t));
 const enabled = $derived(connection.root.up.readConfig());
 const noticeText = $derived.by(() => {

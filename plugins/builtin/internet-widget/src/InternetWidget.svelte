@@ -7,6 +7,7 @@ import type {InterfaceStat} from '@rci-tools/interfaces';
 import ConnectionCard from './components/ConnectionCard.svelte';
 import {openSettingsDialog} from './open-settings-dialog.js';
 import {type WanConnection, buildConnections} from './model/connections.js';
+import {connectionName} from './model/labels.js';
 import {
   CONNECTIONS_KEY,
   type ConnectionViews,
@@ -39,7 +40,7 @@ import {
 
 interface Props {
   context: PluginContext;
-  /** Asked before a connection is switched; the default resolves `true` at once. */
+  /** Optional confirmation override; by default the widget uses its overlay. */
   confirmToggle?: (connection: WanConnection, next: boolean) => Promise<boolean>;
 }
 
@@ -47,7 +48,7 @@ const POLL_INTERVAL_MS = 3000;
 const POLL_MAX_AGE_MS = POLL_INTERVAL_MS - 500;
 const UPTIME_TICK_MS = 1000;
 
-let {context, confirmToggle = defaultConfirmToggle}: Props = $props();
+let {context, confirmToggle}: Props = $props();
 // svelte-ignore state_referenced_locally
 const translator = createTranslator(context.i18n);
 // svelte-ignore state_referenced_locally
@@ -388,7 +389,15 @@ async function switchConnection(connection: WanConnection, next: boolean): Promi
       // Taken from the collection of this moment, never from the one the card was rendered with.
       currentEntity: (id) => interfaces.collection?.get(id) ?? null,
       apply: (queries) => interfaces.source.apply(queries, {signal: context.signal}),
-      confirm: confirmToggle,
+      confirm: (candidate, wantedState) => {
+        if (confirmToggle !== undefined) {
+          return confirmToggle(candidate, wantedState);
+        }
+
+        const name = connectionName(candidate, (key) => $translator.t(key));
+
+        return defaultConfirmToggle(wantedState, settings, context.overlay, $translator, name);
+      },
     });
 
     if (!disposed) {

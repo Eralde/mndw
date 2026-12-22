@@ -1,7 +1,15 @@
 import {describe, expect, it, vi} from 'vitest';
-import {type InterfaceApplyResult, InterfaceWriteError, type RciQuery} from '@mndw/sdk';
+import {
+  type InterfaceApplyResult,
+  InterfaceWriteError,
+  type OverlayConfirmOptions,
+  type OverlayService,
+  type RciQuery,
+} from '@mndw/sdk';
+import type {Translator} from '@mndw/sdk/svelte';
 import {createCollection} from '../fixtures/model-fixture';
 import {type WanConnection, buildConnections} from './connections';
+import {DEFAULT_SETTINGS} from './settings';
 import {type ToggleDeps, confirmToggle, toggleConnection} from './toggle';
 
 const OFF_QUERIES: readonly RciQuery[] = [
@@ -120,10 +128,51 @@ describe('toggleConnection', () => {
 });
 
 describe('confirmToggle', () => {
-  it('resolves true at once for both directions', async () => {
-    const {connection} = isp();
+  it('asks before turning a connection off when the setting is enabled', async () => {
+    const confirm = vi.fn((_options: OverlayConfirmOptions) => Promise.resolve(false));
+    const overlay = {confirm} as unknown as OverlayService;
+    const translator = {
+      t: (key: string, values?: Record<string, unknown>) => {
+        return key === 'toggle.confirm-message' ? `${String(values?.name)} stops working.` : key;
+      },
+    } as Translator;
 
-    await expect(confirmToggle(connection, false)).resolves.toBe(true);
-    await expect(confirmToggle(connection, true)).resolves.toBe(true);
+    await expect(confirmToggle(false, DEFAULT_SETTINGS, overlay, translator, 'Broadband connection')).resolves.toBe(
+      false,
+    );
+    expect(confirm).toHaveBeenCalledWith({
+      title: 'toggle.confirm-title',
+      message: 'Broadband connection stops working.',
+      confirmLabel: 'toggle.confirm-off',
+      danger: true,
+    });
+  });
+
+  it('does not ask when turning on', async () => {
+    const confirm = vi.fn((_options: OverlayConfirmOptions) => Promise.resolve(true));
+    const overlay = {confirm} as unknown as OverlayService;
+    const translator = {t: (key: string) => key} as Translator;
+
+    await expect(confirmToggle(true, DEFAULT_SETTINGS, overlay, translator, 'Broadband connection')).resolves.toBe(
+      true,
+    );
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it('does not ask when confirmation is disabled', async () => {
+    const confirm = vi.fn((_options: OverlayConfirmOptions) => Promise.resolve(true));
+    const overlay = {confirm} as unknown as OverlayService;
+    const translator = {t: (key: string) => key} as Translator;
+
+    await expect(
+      confirmToggle(
+        false,
+        {...DEFAULT_SETTINGS, askBeforeTurningOff: false},
+        overlay,
+        translator,
+        'Broadband connection',
+      ),
+    ).resolves.toBe(true);
+    expect(confirm).not.toHaveBeenCalled();
   });
 });

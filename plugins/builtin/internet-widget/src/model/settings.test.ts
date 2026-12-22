@@ -95,14 +95,25 @@ describe('connection views', () => {
 describe('widget settings', () => {
   it('defaults to one details column, matching the existing card layout', () => {
     expect(SETTINGS_KEY).toBe('details-settings');
-    expect(DEFAULT_SETTINGS).toEqual({detailsColumns: 1});
+    expect(DEFAULT_SETTINGS).toEqual({detailsColumns: 1, askBeforeTurningOff: true});
   });
 
-  it('accepts one or two details columns and falls back for invalid values', () => {
-    expect(parseSettings({detailsColumns: 1})).toEqual({detailsColumns: 1});
-    expect(parseSettings({detailsColumns: 2})).toEqual({detailsColumns: 2});
+  it('loads settings stored before confirmation was added', () => {
+    expect(parseSettings({detailsColumns: 2})).toEqual({detailsColumns: 2, askBeforeTurningOff: true});
+  });
+
+  it('uses defaults only for settings fields with invalid values', () => {
+    expect(parseSettings({detailsColumns: 1, askBeforeTurningOff: 'false'})).toEqual({
+      detailsColumns: 1,
+      askBeforeTurningOff: true,
+    });
+    expect(parseSettings({detailsColumns: 3, askBeforeTurningOff: false})).toEqual({
+      detailsColumns: 1,
+      askBeforeTurningOff: false,
+    });
+  });
+
+  it('uses all defaults for a non-object value', () => {
     expect(parseSettings(null)).toBe(DEFAULT_SETTINGS);
-    expect(parseSettings({detailsColumns: 3})).toBe(DEFAULT_SETTINGS);
-    expect(parseSettings({detailsColumns: '2'})).toBe(DEFAULT_SETTINGS);
   });
 });

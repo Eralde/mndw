@@ -64,14 +64,24 @@ function collectFiles(dir: string): Record<string, Uint8Array> {
   return files;
 }
 
-/** Builds a ZIP of a directory's contents (root-relative paths), skipping hidden files. */
+/**
+ * Builds a ZIP of a directory's contents (root-relative paths), skipping hidden files. Entries are
+ * sorted and use a fixed timestamp from local date fields, so the same folder gives byte-identical
+ * archives in any time zone.
+ */
 export function zipDirectory(dir: string, executables: ReadonlySet<string> = new Set()): Uint8Array {
   const files: Zippable = {};
+  const entries = Object.entries(collectFiles(dir)).sort(([left], [right]) => {
+    return left < right ? -1 : left > right ? 1 : 0;
+  });
 
-  for (const [path, contents] of Object.entries(collectFiles(dir))) {
+  for (const [path, contents] of entries) {
     const perm = executables.has(path) ? 0o755 : 0o644;
 
-    files[path] = [contents, {os: 3, attrs: (0o100000 + perm) * 0x10000}];
+    files[path] = [
+      contents,
+      {mtime: new Date(1980, 0, 1), os: 3, attrs: (0o100000 + perm) * 0x10000},
+    ];
   }
 
   return zipSync(files, {level: 9});

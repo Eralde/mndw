@@ -71,6 +71,8 @@ A part with nothing in it is left out.
 - `<mndw-table>` warns once in the console when its pinned (`sticky`) columns take more than half of the visible
   table, naming the table, the columns and their widths. Pinning itself does not change; see the table page for a
   compact layout on narrow screens.
+- `mndw zip` gives byte-identical archives for the same plugin folder on any machine and in any time zone: entries
+  are sorted and every file gets the same fixed date (1980-01-01).
 
 ## 0.7.0 — 2026-12-20
 

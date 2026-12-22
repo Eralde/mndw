@@ -8,6 +8,7 @@ import {
   deleteRow,
   moveDown,
   moveTo,
+  moveToIndex,
   moveUp,
   resolveMenu,
   updateGroup,
@@ -78,6 +79,14 @@ export class MenuActions {
   /** `parentId` is the group to send the row to, `null` the top level. */
   public moveTo(id: string, parentId: string | null): void {
     this.relocate(id, 'move-to', (layout, unavailable) => moveTo(layout, id, parentId, unavailable));
+  }
+
+  /**
+   * A drop: `index` is the place in the container counted without the row, as `moveToIndex` takes it. False when the
+   * drop changed nothing (so nothing was said and focus did not move).
+   */
+  public dropAt(id: string, parentId: string | null, index: number): boolean {
+    return this.relocate(id, 'handle', (layout, unavailable) => moveToIndex(layout, id, parentId, index, unavailable));
   }
 
   public async addGroup(): Promise<void> {
@@ -226,10 +235,14 @@ export class MenuActions {
     id: string,
     control: RowControl,
     operation: Parameters<MenuStore['edit']>[0],
-  ): void {
-    if (this.change(operation, () => ({text: this.describeMove(id), rowId: id}))) {
+  ): boolean {
+    const changed = this.change(operation, () => ({text: this.describeMove(id), rowId: id}));
+
+    if (changed) {
       this.deps.focus({rowId: id, control});
     }
+
+    return changed;
   }
 
   /** One edit through the store; the note is written down against the step it made, and said unless `say` is off. */

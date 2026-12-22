@@ -4,6 +4,7 @@ import {afterEach, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 import {flushSync, unmount} from 'svelte';
 import type {MenuLayoutV1} from '../../../layout/menu/menu-layout.js';
 import {type MenuKit, createMenuKit} from './menu-editor-test-kit.js';
+import {layoutList, pointerEvent} from './pointer-reorder-test-kit.js';
 
 type Control = HTMLElement & {disabled: boolean; value: string};
 
@@ -224,5 +225,186 @@ describe('MenuEditor', () => {
 
     expect(controls.length).toBeGreaterThan(0);
     expect(controls.every((element) => element.disabled)).toBe(true);
+  });
+});
+
+// The rows, laid out as `layoutList` does: Dashboard 0-20, Entware 24-44, a separator 48-68, group Network 72-140 (its
+// header 72-92, Backup 96-116, Wi-Fi system 120-140), group Tools 144-188 (header 144-164, note 168-188), a separator
+// 192-212.
+describe('MenuEditor drag', () => {
+  const handleOf = (rowId: string): HTMLElement => {
+    const handle = control(rowId, 'handle');
+
+    if (handle === null) {
+      throw new Error(`no handle for ${rowId}`);
+    }
+
+    return handle;
+  };
+
+  const pointer = (rowId: string, type: string, clientY: number, init: PointerEventInit = {}): void => {
+    handleOf(rowId).dispatchEvent(pointerEvent(type, {clientX: 100, clientY, ...init}));
+    flushSync();
+  };
+
+  const drag = (rowId: string, clientY: number, init: PointerEventInit = {}): void => {
+    layoutList(target.querySelector<HTMLElement>('ul.menu-list') as HTMLElement);
+
+    pointer(rowId, 'pointerdown', 10, init);
+    pointer(rowId, 'pointermove', clientY, init);
+  };
+
+  const drop = (rowId: string, clientY: number, init: PointerEventInit = {}): void => {
+    pointer(rowId, 'pointerup', clientY, init);
+  };
+
+  it('drops a row between the rows of a group in one step, says where it went and keeps focus on its handle', async () => {
+    drag('host:dashboard', 124);
+    drop('host:dashboard', 124);
+
+    await settle();
+
+    expect(labels()).toEqual([
+      'Entware',
+      'Separator',
+      'Network',
+      'Backup',
+      'Dashboard',
+      'Wi-Fi system',
+      'Tools',
+      'Separator',
+    ]);
+    expect(announcement()).toBe('Dashboard moved to position 2 of 3 in group Network');
+    expect(document.activeElement).toBe(handleOf('host:dashboard'));
+    expect(kit.menu.undo()).toBe(true);
+
+    flushSync();
+
+    expect(labels()[0]).toBe('Dashboard');
+    expect(kit.menu.undo()).toBe(false);
+  });
+
+  it('changes nothing while the pointer is down, and draws the drop line and the group it would go into', () => {
+    drag('host:dashboard', 124);
+
+    expect(labels()[0]).toBe('Dashboard');
+    expect(target.querySelector('.menu-drop-line')).not.toBeNull();
+    expect(target.querySelector('[data-row-id="host:dashboard"]')?.classList.contains('menu-row--dragging')).toBe(true);
+    expect(target.querySelector('[data-row-id="g-net"]')?.classList.contains('menu-group--target')).toBe(true);
+
+    drop('host:dashboard', 124);
+    flushSync();
+
+    expect(target.querySelector('.menu-drop-line')).toBeNull();
+    expect(target.querySelector('.menu-row--dragging')).toBeNull();
+  });
+
+  it('puts the row back on Escape, with no step and nothing said', () => {
+    drag('host:dashboard', 124);
+    document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+    flushSync();
+    drop('host:dashboard', 124);
+
+    expect(labels()[0]).toBe('Dashboard');
+    expect(target.querySelector('.menu-drop-line')).toBeNull();
+    expect(announcement()).toBe('');
+    expect(kit.menu.undo()).toBe(false);
+  });
+
+  it('takes a row out of a group onto the top level with a finger', () => {
+    drag('plugin:backup', 26, {pointerType: 'touch'});
+    drop('plugin:backup', 26, {pointerType: 'touch'});
+
+    expect(labels().slice(0, 4)).toEqual(['Dashboard', 'Backup', 'Entware', 'Separator']);
+    expect(announcement()).toBe('Backup moved to position 2 of 7');
+  });
+
+  it('drops a row into an empty group', () => {
+    drag('host:dashboard', 176);
+
+    expect(target.querySelector('[data-row-id="g-tools"]')?.classList.contains('menu-group--target')).toBe(true);
+
+    drop('host:dashboard', 176);
+
+    expect(labels()).toEqual([
+      'Entware',
+      'Separator',
+      'Network',
+      'Backup',
+      'Wi-Fi system',
+      'Tools',
+      'Dashboard',
+      'Separator',
+    ]);
+    expect(target.querySelector('.menu-group__empty')).toBeNull();
+  });
+
+  it('moves a group with its rows, and never into another group', () => {
+    drag('g-net', 180);
+    drop('g-net', 180);
+
+    expect(labels()).toEqual([
+      'Dashboard',
+      'Entware',
+      'Separator',
+      'Tools',
+      'Network',
+      'Backup',
+      'Wi-Fi system',
+      'Separator',
+    ]);
+    expect(announcement()).toBe('Network moved to position 5 of 6');
+  });
+
+  it('keeps focus on the handle and makes no step when the row is dropped where it was', async () => {
+    drag('host:packages', 40);
+    drop('host:packages', 40);
+
+    await settle();
+
+    expect(labels().slice(0, 2)).toEqual(['Dashboard', 'Entware']);
+    expect(kit.menu.undo()).toBe(false);
+    expect(document.activeElement).toBe(handleOf('host:packages'));
+  });
+
+  it('ends the drag when the menu changes under it, drops nothing, and lets the next drag start', () => {
+    drag('host:dashboard', 124);
+    drop('host:dashboard', 124);
+    drag('host:dashboard', 26);
+
+    expect(target.querySelector('.menu-drop-line')).not.toBeNull();
+
+    // Ctrl+Z: the dragged row is drawn again in another list, and its old handle is gone.
+    kit.menu.undo();
+    flushSync();
+
+    expect(target.querySelector('.menu-drop-line')).toBeNull();
+    expect(target.querySelector('.menu-editor--dragging')).toBeNull();
+    expect(target.querySelector('.menu-row--dragging')).toBeNull();
+
+    drop('host:dashboard', 26);
+
+    expect(labels()[0]).toBe('Dashboard');
+
+    drag('host:packages', 124);
+
+    expect(target.querySelector('.menu-drop-line')).not.toBeNull();
+  });
+
+  it('does not start a drag when the stored menu could not be read', async () => {
+    void unmount(instance);
+    document.body.innerHTML = '';
+
+    kit = createMenuKit({stored: LAYOUT});
+    kit.mgmtClient.getMenu.mockRejectedValue(new Error('offline'));
+
+    await kit.menu.load();
+
+    ({instance, target} = kit.mountSettings());
+
+    drag('host:dashboard', 124);
+
+    expect(target.querySelector('.menu-drop-line')).toBeNull();
+    expect(target.querySelector('.menu-row--dragging')).toBeNull();
   });
 });

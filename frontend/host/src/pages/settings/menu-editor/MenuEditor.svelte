@@ -1,11 +1,12 @@
 <script lang="ts">
-import {tick} from 'svelte';
+import {onDestroy, tick, untrack} from 'svelte';
 import type {ResolvedEntry, ResolvedGroup, ResolvedGroupEntry} from '../../../layout/menu/menu-layout.js';
 import type {MenuNavItem} from '../../../layout/menu/menu-store.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import type {FocusTarget, MenuActions, RowControl} from './menu-actions.js';
 import {canMoveDown, canMoveUp, locateRow, moveTargets} from './menu-rows.js';
 import MenuIcon from './MenuIcon.svelte';
+import {PointerReorder, type ReorderState, findScrollParent} from './pointer-reorder.js';
 
 interface Props {
   actions: MenuActions;
@@ -32,8 +33,47 @@ let announcement = $state('');
 // The same sentence twice in a row is not read again, so every announcement alternates a trailing invisible mark.
 let announcementMark = false;
 let listElement: HTMLElement | undefined;
+let editorElement = $state<HTMLElement>();
+// Set from the first move of a drag until it ends; the list itself is not changed before the drop.
+let drag = $state<ReorderState>();
+
+// Where the drop line is drawn, relative to the editor: it is positioned inside it.
+const dropLine = $derived.by(() => {
+  const line = drag?.target?.line;
+  const origin = editorElement?.getBoundingClientRect();
+
+  if (line === undefined || origin === undefined) {
+    return undefined;
+  }
+
+  return {top: line.top - origin.top, left: line.left - origin.left, width: line.right - line.left};
+});
+
+const reorder = new PointerReorder({
+  list: () => listElement,
+  scroller: () => findScrollParent(listElement),
+  onChange: (state) => {
+    drag = state;
+  },
+  onDrop: (id, target) => {
+    // A drop that changed nothing moves no focus by itself.
+    if (!actions.dropAt(id, target.parentId, target.index)) {
+      void focusTarget({rowId: id, control: 'handle'});
+    }
+  },
+});
+
+onDestroy(() => reorder.destroy());
 
 const rows = $derived(actions.rows);
+
+// The rows were drawn again under the drag (Ctrl+Z, a newer menu from the device): what it was dragging may be gone or
+// somewhere else now, so the drag ends and nothing is dropped.
+$effect(() => {
+  void rows;
+
+  untrack(() => reorder.cancel());
+});
 
 /** Says something in the polite live region. */
 export function announce(text: string): void {
@@ -83,6 +123,12 @@ function handleKeydown(event: KeyboardEvent, id: string): void {
   }
 }
 
+function handlePointerDown(event: PointerEvent, id: string): void {
+  if (!readonly) {
+    reorder.start(event, id);
+  }
+}
+
 function handleMoveTo(event: Event, id: string): void {
   const select = event.currentTarget as HTMLElement & {value: string};
   const target = select.value;
@@ -106,6 +152,7 @@ function handleMoveTo(event: Event, id: string): void {
     aria-label={hostT(`${T}handle`, {label: labelOf(row)})}
     aria-keyshortcuts="ArrowUp ArrowDown"
     onkeydown={(event: KeyboardEvent) => handleKeydown(event, row.id)}
+    onpointerdown={(event: PointerEvent) => handlePointerDown(event, row.id)}
   >
     <mndw-icon name="menu"></mndw-icon>
   </mndw-button>
@@ -167,6 +214,7 @@ function handleMoveTo(event: Event, id: string): void {
   <li
     class="menu-row"
     class:menu-row--dim={row.kind === 'separator' && !row.drawn}
+    class:menu-row--dragging={drag?.rowId === row.id}
     data-row-id={row.id}
   >
     {@render handle(row)}
@@ -202,7 +250,11 @@ function handleMoveTo(event: Event, id: string): void {
   </li>
 {/snippet}
 
-<div class="menu-editor">
+<div
+  bind:this={editorElement}
+  class="menu-editor"
+  class:menu-editor--dragging={drag !== undefined}
+>
   <!-- The list is where focus goes when the row it was on is gone: it has a name, and the screen reader says it. -->
   <ul
     bind:this={listElement}
@@ -214,6 +266,8 @@ function handleMoveTo(event: Event, id: string): void {
       {#if row.kind === 'group'}
         <li
           class="menu-group"
+          class:menu-group--dragging={drag?.rowId === row.id}
+          class:menu-group--target={drag?.target?.parentId === row.id}
           data-row-id={row.id}
         >
           <div class="menu-row menu-row--group">
@@ -263,6 +317,17 @@ function handleMoveTo(event: Event, id: string): void {
     {/each}
   </ul>
 
+  {#if dropLine !== undefined}
+    <div
+      class="menu-drop-line"
+      style:top="{dropLine.top}px"
+      style:left="{dropLine.left}px"
+      style:width="{dropLine.width}px"
+      aria-hidden="true"
+    >
+    </div>
+  {/if}
+
   <p class="menu-locked">
     <mndw-icon
       name="lock"
@@ -283,8 +348,46 @@ function handleMoveTo(event: Event, id: string): void {
 
 <style>
 .menu-editor {
+  position: relative;
   display: grid;
   gap: var(--mndw-space-3);
+}
+
+.menu-editor--dragging {
+  cursor: grabbing;
+  user-select: none;
+}
+
+/* A finger on the handle drags the row; it must not scroll the page. */
+.menu-row__handle {
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.menu-editor--dragging .menu-row__handle {
+  cursor: grabbing;
+}
+
+.menu-row--dragging,
+.menu-group--dragging {
+  opacity: 0.5;
+}
+
+.menu-group--target {
+  border-radius: var(--mndw-radius-md);
+  outline: var(--mndw-border-w) dashed var(--mndw-accent);
+  outline-offset: var(--mndw-space-1);
+}
+
+.menu-drop-line {
+  position: absolute;
+  z-index: 1;
+  height: calc(var(--mndw-border-w) * 2);
+  margin-block-start: calc(var(--mndw-border-w) * -1);
+  border-radius: var(--mndw-radius-sm);
+  background: var(--mndw-accent);
+  pointer-events: none;
 }
 
 .menu-list:focus {

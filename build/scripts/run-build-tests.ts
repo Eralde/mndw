@@ -34,6 +34,8 @@ export const BUILD_VITEST_FILES: readonly string[] = [
   'build/packaging/push-ipk.test.ts',
   'build/targets.test.ts',
   'build/test-build.test.ts',
+  'tooling/eslint/call-argument-layout.test.mjs',
+  'tooling/eslint/style-rules.test.mjs',
 ];
 
 export const BUILD_NODE_FILES: readonly string[] = [

@@ -422,7 +422,17 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
         },
       });
 
-      return {kind: 'page' as const, pageRoute, navigation: pageNavigation};
+      return {
+        kind: 'page' as const,
+        pageRoute,
+        navigation: pageNavigation,
+        page: {
+          frame: true,
+          setTitle: (): void => {},
+          setActions: (): void => {},
+          useHeaderSlot: (): HTMLElement => document.createElement('div'),
+        },
+      };
     })()
     : {
       kind: 'widget' as const,

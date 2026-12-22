@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
 import {Subject, of} from 'rxjs';
-import {describe, expect, it, vi} from 'vitest';
+import {describe, expect, expectTypeOf, it, vi} from 'vitest';
+import type {PageHeaderPlacement} from '../page.js';
+import type {WidgetPluginContext} from '../context.js';
 import type {MndwEvent} from '../event-schema.js';
 import {createTestI18n} from './i18n.js';
 import {createTestPluginContext} from './plugin-context.js';
@@ -249,6 +251,9 @@ describe('createTestPluginContext', () => {
     expect(widget.tileTitles).toEqual(['Tile API title', 'Demo title']);
     expect('setTileTitle' in page.context).toBe(false);
     expect('tile' in page.context).toBe(false);
+    expect('page' in widget.context).toBe(false);
+    expect('page' in page.context).toBe(true);
+    expectTypeOf<WidgetPluginContext['page']>().toEqualTypeOf<undefined>();
   });
 
   it('records tile actions, runs enabled actions and counts fit requests', () => {
@@ -310,6 +315,94 @@ describe('createTestPluginContext', () => {
     fixture.unmount();
     expect(() => fixture.context.tile.setActions([{id: '', icon: '', label: '', onClick: () => {}}])).not.toThrow();
     expect(fixture.tile.fitHeightCalls).toBe(0);
+  });
+
+  it('records page titles and copied actions, runs enabled actions and ignores calls after unmount', () => {
+    const fixture = createTestPluginContext({kind: 'page'});
+    const onClick = vi.fn();
+    const action = {id: 'download', icon: 'download', label: 'Download', onClick};
+
+    expect(fixture.context.page.frame).toBe(true);
+    fixture.context.page.setTitle('Log details');
+    fixture.context.page.setActions([action]);
+    action.label = 'Changed';
+    fixture.page.click('download');
+
+    expect(fixture.page.titles).toEqual(['Log details']);
+    expect(fixture.page.actions[0]?.label).toBe('Download');
+    expect(onClick).toHaveBeenCalledWith({anchor: expect.any(HTMLButtonElement)});
+
+    fixture.unmount();
+    fixture.context.page.setTitle('Ignored');
+    fixture.context.page.setActions([{...action, id: 'later'}]);
+
+    expect(fixture.page.titles).toEqual(['Log details']);
+    expect(fixture.page.actions).toEqual([]);
+    expect(onClick).toHaveBeenCalledTimes(1);
+    expect(() => fixture.page.click('download')).toThrow(/missing or disabled/u);
+  });
+
+  it('attaches both page slots, returns each slot again and detaches them on unmount', () => {
+    const fixture = createTestPluginContext({kind: 'page'});
+    const end = fixture.context.page.useHeaderSlot();
+    const afterTitle = fixture.context.page.useHeaderSlot('after-title');
+
+    expect(fixture.context.page.useHeaderSlot('end')).toBe(end);
+    expect(fixture.context.page.useHeaderSlot('after-title')).toBe(afterTitle);
+    expect(end.className).toBe('mndw-page-frame__slot mndw-page-frame__slot--end');
+    expect(afterTitle.className).toBe('mndw-page-frame__slot mndw-page-frame__slot--after-title');
+    expect(fixture.page.slots).toEqual({end, afterTitle});
+    expect(end.parentElement).toBe(document.body);
+    expect(afterTitle.parentElement).toBe(document.body);
+
+    fixture.unmount();
+
+    expect(end.isConnected).toBe(false);
+    expect(afterTitle.isConnected).toBe(false);
+    expect(fixture.context.page.useHeaderSlot('end')).toBe(end);
+    expect(fixture.context.page.useHeaderSlot('after-title')).toBe(afterTitle);
+  });
+
+  it('allows the after-title slot alongside actions or the end slot', () => {
+    const actionsFixture = createTestPluginContext({kind: 'page'});
+
+    actionsFixture.context.page.setActions([]);
+    expect(actionsFixture.context.page.useHeaderSlot('after-title')).toBe(actionsFixture.page.slots.afterTitle);
+    expect(() => actionsFixture.context.page.useHeaderSlot('end')).toThrow(/after setActions\(\)/u);
+    actionsFixture.unmount();
+
+    const slotFixture = createTestPluginContext({kind: 'page'});
+
+    slotFixture.context.page.useHeaderSlot('end');
+    expect(slotFixture.context.page.useHeaderSlot('after-title')).toBe(slotFixture.page.slots.afterTitle);
+    expect(() => slotFixture.context.page.setActions([])).toThrow(/useHeaderSlot\('end'\)/u);
+    slotFixture.unmount();
+  });
+
+  it('rejects invalid page slot placements with the host message', () => {
+    const fixture = createTestPluginContext({kind: 'page'});
+    const invalidPlacement = 'middle' as unknown as PageHeaderPlacement;
+
+    expect(() => fixture.context.page.useHeaderSlot(invalidPlacement)).toThrow(
+      'page.useHeaderSlot() placement must be "end" or "after-title".',
+    );
+
+    fixture.unmount();
+
+    expect(fixture.context.page.useHeaderSlot(invalidPlacement).isConnected).toBe(false);
+  });
+
+  it('rejects page actions and slots when the page frame is disabled', () => {
+    const fixture = createTestPluginContext({kind: 'page', frame: false});
+
+    expect(fixture.context.page.frame).toBe(false);
+    expect(() => fixture.context.page.setActions([])).toThrow('Plugin "test" has no page frame ("frame": false).');
+    expect(() => fixture.context.page.useHeaderSlot()).toThrow('Plugin "test" has no page frame ("frame": false).');
+
+    fixture.unmount();
+
+    expect(() => fixture.context.page.setActions([])).not.toThrow();
+    expect(fixture.context.page.useHeaderSlot().isConnected).toBe(false);
   });
 
   it('provides manual tickers and destroys them when the fixture unmounts', () => {

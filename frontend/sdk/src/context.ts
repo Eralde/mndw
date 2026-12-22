@@ -13,6 +13,7 @@ import type {PluginTimers} from './timers.js';
 import type {PluginToasts} from './toast.js';
 import type {MaybeAsync} from './maybe-async.js';
 import type {WidgetTile} from './tile.js';
+import type {PluginPage} from './page.js';
 import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
 
 export interface PageRoute {
@@ -237,6 +238,8 @@ export interface WidgetPluginContext extends PluginContextBase {
   readonly kind: 'widget';
   /** Widgets do not receive page navigation. */
   readonly pageRoute?: never;
+  /** Widgets do not receive a page frame. */
+  readonly page?: never;
   /** @deprecated Use `tile.setTitle`; this alias stays until a breaking release. */
   readonly setTileTitle: (title: string) => void;
   /** Controls the host-owned dashboard tile header. */
@@ -250,6 +253,8 @@ export interface PagePluginContext extends PluginContextBase {
   readonly navigation: PageNavigation;
   /** Navigate within the plugin's page route. */
   readonly pageRoute: PageRoute;
+  /** Controls the host-owned page frame. */
+  readonly page: PluginPage;
   /** Page plugins do not receive a dashboard tile title setter. */
   readonly setTileTitle?: never;
   /** Page plugins do not receive a dashboard tile. */

@@ -1,6 +1,7 @@
 /** What a header action's handler receives. */
 export interface TileActionEvent {
-  /** The element to anchor a popover to: the action's button, or the tile menu button when the action is in a menu. */
+  /** The element to anchor a popover to: the action's button, or the header's ⋯ button when the action is
+   * in its menu. */
   readonly anchor: HTMLElement;
 }
 
@@ -42,36 +43,39 @@ export interface WidgetTile {
 }
 
 /** Checks the structure shared by the host and the SDK testing fixture. */
-export function assertTileActions(actions: unknown): asserts actions is readonly TileAction[] {
+export function assertTileActions(
+  actions: unknown,
+  api = 'tile.setActions()',
+): asserts actions is readonly TileAction[] {
   if (!Array.isArray(actions)) {
-    throw new TypeError('tile.setActions() requires an array.');
+    throw new TypeError(`${api} requires an array.`);
   }
 
   const ids = new Set<string>();
 
   for (const action of actions) {
     if (action === null || typeof action !== 'object') {
-      throw new TypeError('tile.setActions() entries must be objects.');
+      throw new TypeError(`${api} entries must be objects.`);
     }
 
     const candidate = action as Partial<TileAction>;
 
     if (typeof candidate.id !== 'string' || candidate.id.trim() === '') {
-      throw new TypeError('tile.setActions() entries need a non-empty id.');
+      throw new TypeError(`${api} entries need a non-empty id.`);
     }
 
     if (ids.has(candidate.id)) {
-      throw new TypeError(`tile.setActions() has duplicate id "${candidate.id}".`);
+      throw new TypeError(`${api} has duplicate id "${candidate.id}".`);
     }
 
     ids.add(candidate.id);
 
     if (typeof candidate.label !== 'string' || candidate.label.trim() === '') {
-      throw new TypeError(`tile.setActions() action "${candidate.id}" needs a non-empty label.`);
+      throw new TypeError(`${api} action "${candidate.id}" needs a non-empty label.`);
     }
 
     if (typeof candidate.onClick !== 'function') {
-      throw new TypeError(`tile.setActions() action "${candidate.id}" needs an onClick function.`);
+      throw new TypeError(`${api} action "${candidate.id}" needs an onClick function.`);
     }
   }
 }

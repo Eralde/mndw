@@ -17,4 +17,12 @@ describe('assertTileActions', () => {
   it('accepts a valid set', () => {
     expect(() => assertTileActions([action])).not.toThrow();
   });
+
+  it('uses the tile API name in its default errors', () => {
+    expect(() => assertTileActions(null)).toThrow('tile.setActions() requires an array.');
+  });
+
+  it('uses a supplied page API name in its errors', () => {
+    expect(() => assertTileActions(null, 'page.setActions()')).toThrow('page.setActions() requires an array.');
+  });
 });

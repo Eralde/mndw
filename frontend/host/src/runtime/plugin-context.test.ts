@@ -555,6 +555,23 @@ describe('createPluginContext', () => {
     expect(widgetContext.kind).toBe('widget');
   });
 
+  it('provides an inert page API until the page frame mounts', () => {
+    const handle = createPluginContext({entry: pageEntry(), instanceId: 'demo:1', hostInfo, deviceInfo,
+      pageRoute: {childPath$: of(''), navigate: vi.fn(() => Promise.resolve())}});
+
+    if (handle.context.kind !== 'page') {
+      throw new Error('expected a page context');
+    }
+
+    handle.context.page.setTitle('Demo title');
+    handle.context.page.setActions([]);
+
+    expect(handle.context.page.frame).toBe(true);
+    expect(handle.context.page.useHeaderSlot('after-title').isConnected).toBe(false);
+
+    handle.dispose();
+  });
+
   it('adds page guard registration only to page navigation and disposes its scope', () => {
     const leaveGuards = createLeaveGuardService({
       hasRoute: () => true,

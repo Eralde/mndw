@@ -7,12 +7,15 @@ import {
   type PluginToastOptions,
   type PluginToasts,
   type TelemetryGathering,
+  type TileAction,
+  type WidgetTile,
 } from '@mndw/sdk';
 import {createPluginTimers} from '@mndw/sdk/internal/timers';
 import {
   type BackendDescriptor,
   PLUGIN_RCI_MANAGER_METHODS,
   assertLeaveGuard,
+  assertTileActions,
   createBackendClient,
   createPluginRci,
 } from '@mndw/sdk-internal';
@@ -40,6 +43,13 @@ export type OverlayDispose = (reason?: 'plugin-unmount' | 'host-navigation') => 
 export interface PluginContextHandle {
   context: PluginContext;
   dispose: OverlayDispose;
+}
+
+export interface TileContextHost {
+  setActions(actions: readonly TileAction[]): void;
+  useHeaderSlot(): HTMLElement;
+  fitHeight(): void;
+  clear(): void;
 }
 
 export type PluginContextServices =
@@ -249,6 +259,7 @@ export interface CreatePluginContextOptions {
   hostInfo: HostInfo;
   deviceInfo: DeviceInfoData;
   setTileTitle?: (title: string) => void;
+  tile?: TileContextHost;
   pageRoute?: PageRoute;
   leaveGuards?: LeaveGuardService;
   catalogCell?: PluginCatalogCell;
@@ -256,7 +267,8 @@ export interface CreatePluginContextOptions {
 }
 
 export function createPluginContext(options: CreatePluginContextOptions): PluginContextHandle {
-  const {entry, kind, instanceId, deviceInfo, setTileTitle, pageRoute, leaveGuards, catalogCell, services} = options;
+  const {entry, kind, instanceId, deviceInfo, setTileTitle, tile: tileHost, pageRoute, leaveGuards, catalogCell,
+    services} = options;
   const getHostLocale = (): string => services.locale.getLocale();
   const subscribeHostLocaleValue = (callback: (locale: string) => void): () => void =>
     services.locale.subscribeLocale(callback);
@@ -328,6 +340,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     }
 
     disposed = true;
+    tileHost?.clear();
     leaveGuards?.disposeScope(leaveScope);
     abortController.abort();
     lifetime.end();
@@ -337,6 +350,58 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     pluginToasts.dispose();
     disposeOverlay(reason);
   };
+
+  const setTileTitleForContext = (title: string): void => {
+    if (!disposed) {
+      setTileTitle?.(title);
+    }
+  };
+
+  const widgetTile: WidgetTile | undefined = kind === 'widget'
+    ? (() => {
+      let mode: 'actions' | 'slot' | undefined;
+      let slot: HTMLElement | null = null;
+
+      return {
+        setTitle: setTileTitleForContext,
+        setActions: (actions): void => {
+          if (disposed) {
+            return;
+          }
+
+          assertTileActions(actions);
+
+          if (mode === 'slot') {
+            throw new Error(`Plugin "${entry.name}" cannot use tile actions after useHeaderSlot().`);
+          }
+
+          mode = 'actions';
+          tileHost?.setActions(actions.map((action) => ({...action})));
+        },
+        useHeaderSlot: (): HTMLElement => {
+          if (disposed) {
+            slot ??= document.createElement('div');
+
+            return slot;
+          }
+
+          if (mode === 'actions') {
+            throw new Error(`Plugin "${entry.name}" cannot use the tile header slot after setActions().`);
+          }
+
+          mode = 'slot';
+          slot ??= tileHost?.useHeaderSlot() ?? document.createElement('div');
+
+          return slot;
+        },
+        fitHeight: (): void => {
+          if (!disposed) {
+            tileHost?.fitHeight();
+          }
+        },
+      };
+    })()
+    : undefined;
 
   const variant = kind === 'page'
     ? (() => {
@@ -359,7 +424,11 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
 
       return {kind: 'page' as const, pageRoute, navigation: pageNavigation};
     })()
-    : {kind: 'widget' as const, setTileTitle: setTileTitle ?? (() => {})};
+    : {
+      kind: 'widget' as const,
+      setTileTitle: setTileTitleForContext,
+      tile: widgetTile as WidgetTile,
+    };
   const context = {
     signal: abortController.signal,
     navigation,

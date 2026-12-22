@@ -91,9 +91,12 @@ const EXPECTED_TYPE_EXPORTS = [
   'ThemeName',
   'Ticker',
   'TickerTick',
+  'TileAction',
+  'TileActionEvent',
   'TokenName',
   'Translator',
   'WidgetPluginContext',
+  'WidgetTile',
 ];
 
 const EXPECTED_RUNTIME_EXPORTS = [

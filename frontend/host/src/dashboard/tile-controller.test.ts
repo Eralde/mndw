@@ -17,17 +17,40 @@ vi.mock('../runtime/plugin-context.js', () => ({
     instanceId: string;
     kind: 'page' | 'widget';
     setTileTitle?: (title: string) => void;
-  }) => ({
-    context: {instanceId: options.instanceId, kind: options.kind, setTileTitle: options.setTileTitle},
-    dispose: vi.fn(),
-  })),
+    tile?: {
+      setActions: (actions: readonly TileAction[]) => void;
+      useHeaderSlot: () => HTMLElement;
+      fitHeight: () => void;
+      clear: () => void;
+    };
+  }) => {
+    const setTitle = (title: string): void => options.setTileTitle?.(title);
+    const tile = options.kind === 'widget'
+      ? {
+        setTitle,
+        setActions: (actions: readonly TileAction[]): void => options.tile?.setActions(actions),
+        useHeaderSlot: (): HTMLElement => options.tile?.useHeaderSlot() ?? document.createElement('div'),
+        fitHeight: (): void => options.tile?.fitHeight(),
+      }
+      : undefined;
+
+    return {
+      context: {
+        instanceId: options.instanceId,
+        kind: options.kind,
+        setTileTitle: tile?.setTitle,
+        tile,
+      },
+      dispose: vi.fn(),
+    };
+  }),
 }));
 
 vi.mock('./widget-mount.js', () => ({mountWidgetTile}));
 vi.mock('../runtime/plugin-loader.js', () => ({retryPluginLoad, syncPlugins: vi.fn().mockResolvedValue(false)}));
 vi.mock('../runtime/sandbox-loader.js', () => ({retrySandboxPlugin}));
 
-import type {PluginContext, PluginInstance} from '@mndw/sdk';
+import type {PluginContext, PluginInstance, TileAction} from '@mndw/sdk';
 import {type LoadedPlugin, type PluginRegistry} from '../runtime/plugin-registry.js';
 import {createHostServices} from '../host-services.js';
 import type {PageListEntry, WidgetListEntry} from '../runtime/plugin-types.js';
@@ -621,7 +644,8 @@ describe('tile controller', () => {
 
     expect(controller?.id).toBe('widget-backup:1');
     expect(capturedContext?.kind).toBe('widget');
-    expect(capturedContext?.setTileTitle).toBe(controller?.setTileTitle);
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- alias identity is the contract under test
+    expect(capturedContext?.setTileTitle).toBe(capturedContext?.tile?.setTitle);
     expect(mountWidgetTile).toHaveBeenCalledOnce();
   });
 
@@ -990,12 +1014,65 @@ describe('tile controller', () => {
     });
 
     const controller = ensureTileController(pluginContextServices, pluginRegistry, 'traffic', 'traffic:1', vi.fn());
-    const setTileTitle = (capturedContext as {context: {setTileTitle: (title: string) => void}}).context.setTileTitle;
+    const context = (capturedContext as {
+      context: {
+        setTileTitle: (title: string) => void;
+        tile: {setTitle: (title: string) => void};
+      };
+    }).context;
 
-    expect(setTileTitle).toBe(controller?.setTileTitle);
+    expect(context.setTileTitle).toBe(context.tile.setTitle);
 
-    setTileTitle('eth0');
+    context.setTileTitle('eth0');
     expect(controller?.frame.querySelector('.mndw-grid-tile__title')?.textContent).toBe('eth0');
+  });
+
+  it('passes a fresh tile header context through the shared remount factory', async () => {
+    const plugin = widgetPlugin('traffic', (_container, context) => ({
+      unmount: vi.fn(),
+      context,
+    } as unknown as PluginInstance));
+
+    vi.mocked(pluginRegistry).get.mockReturnValue(plugin);
+
+    const id = addGridWidget('traffic');
+    const controller = getTileController(id);
+
+    if (controller === undefined) {
+      throw new Error('tile controller was not registered');
+    }
+
+    const firstContext = mountWidgetTile.mock.calls[0]?.[2] as {
+      context: {
+        tile: {setActions(actions: readonly {id: string; icon: string; label: string; onClick: () => void}[]): void};
+      };
+    };
+
+    firstContext.context.tile.setActions([
+      {id: 'settings', icon: 'settings', label: 'Settings', onClick: vi.fn()},
+    ]);
+
+    expect(controller.header.element.querySelectorAll('mndw-button')).toHaveLength(1);
+
+    await remountWidgetTiles(pluginContextServices, pluginRegistry, 'traffic', plugin, plugin);
+
+    const secondContext = mountWidgetTile.mock.calls[1]?.[2] as {
+      context: {
+        tile: {setActions(actions: readonly {id: string; icon: string; label: string; onClick: () => void}[]): void};
+      };
+    };
+
+    expect(secondContext.context.tile).toBeDefined();
+    expect(controller.header.element.querySelectorAll('mndw-button')).toHaveLength(0);
+
+    secondContext.context.tile.setActions([
+      {id: 'refresh', icon: 'refresh-cw', label: 'Refresh', onClick: vi.fn()},
+    ]);
+
+    expect(
+      [...controller.header.element.querySelectorAll('mndw-button')].map((button) => button.getAttribute('aria-label')),
+    )
+      .toEqual(['Refresh']);
   });
 
   it('close control routes to onRemoveRequest with the tile id', () => {

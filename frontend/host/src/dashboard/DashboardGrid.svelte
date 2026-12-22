@@ -72,7 +72,10 @@ onMount(() => {
       float: false,
       cellHeight: 60,
       margin: 10,
-      draggable: {handle: '.mndw-grid-tile__title'},
+      draggable: {
+        handle: '.mndw-grid-tile__header',
+        cancel: '.mndw-grid-tile__actions, .mndw-grid-tile__slot',
+      },
       resizable: {handles: 'se'},
     },
     container,

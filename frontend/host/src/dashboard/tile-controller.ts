@@ -1,6 +1,6 @@
 import {type AttachedScrollbar, type MndwButton, attachScrollbar} from '@mndw/ui';
-import {FALLBACK_DEVICE_INFO, FALLBACK_HOST_INFO} from '../constants.js';
-import {type PluginContextServices, createPluginContext} from '../runtime/plugin-context.js';
+import {FALLBACK_HOST_INFO} from '../constants.js';
+import type {PluginContextServices} from '../runtime/plugin-context.js';
 import type {OverlayTeardownReason} from '../runtime/plugin-lifecycle.js';
 import {type LoadedPlugin, type LoadedWidget, type PluginRegistry} from '../runtime/plugin-registry.js';
 import {hasTile} from '../runtime/plugin-surfaces.js';
@@ -14,6 +14,7 @@ import {
   getPluginManifestPresentation,
 } from '../services/plugin-catalog.service.js';
 import {appState} from '../state/app.svelte.js';
+import {type TileHeader, createTileHeader} from './tile-header.js';
 import {createWidgetContext} from './widget-context.js';
 import {type WidgetTileHandle, mountWidgetTile} from './widget-mount.js';
 
@@ -28,6 +29,7 @@ export interface TileController {
   pluginName: string;
   instanceId: string;
   frame: HTMLElement;
+  header: TileHeader;
   /** The tile's scroller. It draws the shared scrollbar in its own shadow root, so no plugin ever mounts here. */
   body: HTMLElement;
   /**
@@ -258,11 +260,14 @@ function buildTileBody(): {body: HTMLElement; mount: HTMLElement} {
 
 /** Builds the host-owned tile frame and returns the frame root, the scrolling body and the plugin container. */
 function buildTileFrame(
+  id: string,
+  pluginName: string,
   label: string,
   onRemove: () => void,
   hostT: PluginContextServices['locale']['hostT'],
 ): {
   frame: HTMLElement;
+  header: TileHeader;
   body: HTMLElement;
   mount: HTMLElement;
   setTileTitle: (title: string) => void;
@@ -274,60 +279,21 @@ function buildTileFrame(
   frame.className = 'mndw-grid-tile';
   frame.dataset.widgetId = '';
 
-  const title = document.createElement('h2');
-
-  title.className = 'mndw-grid-tile__title mndw-type-heading-3';
-  title.textContent = label;
-
-  const removeBtn = document.createElement('button');
-
-  removeBtn.type = 'button';
-  removeBtn.className = 'mndw-grid-tile__close';
-
-  const removeIcon = document.createElement('mndw-icon');
-
-  removeIcon.setAttribute('name', 'x');
-  removeBtn.append(removeIcon);
-  removeBtn.setAttribute('aria-label', hostT('dashboard.remove-widget', {label}));
-  removeBtn.onclick = (event) => {
-    event.stopPropagation();
-    onRemove();
-  };
+  const header = createTileHeader({id, pluginName, label, onRemove, hostT});
 
   const {body, mount} = buildTileBody();
 
-  let manifestLabel = label;
-  let currentTitle = label;
+  frame.append(header.element, body);
 
-  const setManifestLabel = (nextLabel: string): void => {
-    const usesManifestLabel = currentTitle === manifestLabel;
-
-    manifestLabel = nextLabel;
-    title.setAttribute('data-manifest-label', nextLabel);
-    removeBtn.setAttribute('aria-label', hostT('dashboard.remove-widget', {label: nextLabel}));
-
-    if (usesManifestLabel) {
-      currentTitle = nextLabel;
-      title.textContent = nextLabel;
-    }
+  return {
+    frame,
+    header,
+    body,
+    mount,
+    setTileTitle: (title): void => header.setTitle(title),
+    getTileTitle: (): string => header.getTitle(),
+    setManifestLabel: (nextLabel): void => header.setManifestLabel(nextLabel),
   };
-
-  title.setAttribute('data-manifest-label', manifestLabel);
-
-  const setTileTitle = (tileTitle: string): void => {
-    const fallback = manifestLabel;
-    const effectiveTitle = tileTitle || fallback;
-
-    currentTitle = effectiveTitle;
-    title.textContent = effectiveTitle;
-    removeBtn.setAttribute('aria-label', hostT('dashboard.remove-widget', {label: fallback}));
-  };
-
-  const getTileTitle = (): string => currentTitle;
-
-  frame.append(title, removeBtn, body);
-
-  return {frame, body, mount, setTileTitle, getTileTitle, setManifestLabel};
 }
 
 function updateControllerManifestLabel(
@@ -393,6 +359,8 @@ function hydrateLoadedPlugin(
       controller.instanceId,
       undefined,
       controller.setTileTitle,
+      controller.header.createMount(),
+      plugin,
     ),
     {
       errorText: pluginContextServices.locale.hostT('dashboard.widget-error'),
@@ -441,7 +409,9 @@ function createTileController(tile: {
   pluginStylesheets?: PluginStylesheets;
 }): TileController {
   const {id, pluginContextServices, onRemoveRequest} = tile;
-  const {frame, body, mount, setTileTitle, getTileTitle, setManifestLabel} = buildTileFrame(
+  const {frame, header, body, mount, setTileTitle, getTileTitle, setManifestLabel} = buildTileFrame(
+    id,
+    tile.pluginName,
     tile.label,
     () => onRemoveRequest(id),
     pluginContextServices.locale.hostT,
@@ -449,12 +419,14 @@ function createTileController(tile: {
 
   frame.dataset.widgetId = id;
   mount.dataset.theme = pluginContextServices.theme.getTheme();
+  header.setTheme(pluginContextServices.theme.getTheme());
 
   return {
     id,
     pluginName: tile.pluginName,
     instanceId: tile.instanceId,
     frame,
+    header,
     body,
     mount,
     // The body is the tile's only scroller and stays attached across breakpoint switches: on mobile it is
@@ -462,6 +434,7 @@ function createTileController(tile: {
     detachScrollbar: attachScrollbar(body, {overscroll: 'contain'}),
     themeUnsubscribe: pluginContextServices.theme.subscribeTheme((theme) => {
       mount.dataset.theme = theme;
+      header.setTheme(theme);
     }),
     catalogUnsubscribe: () => {},
     localeUnsubscribe: () => {},
@@ -738,21 +711,20 @@ export async function remountWidgetTiles(
       controller.setTileTitle('');
 
       const hostInfo = appState.hostInfo ?? FALLBACK_HOST_INFO;
-      const deviceInfo = appState.deviceInfo ?? FALLBACK_DEVICE_INFO;
 
       controller.handle = mountWidgetTile(
         controller.mount,
         plugin,
-        createPluginContext({
-          entry: plugin.entry,
-          kind: 'widget',
-          instanceId: controller.instanceId,
+        createWidgetContext(
+          pluginContextServices,
+          _registry,
+          controller.pluginName,
+          controller.instanceId,
           hostInfo,
-          deviceInfo,
-          setTileTitle: controller.setTileTitle,
-          catalogCell: plugin.catalog,
-          services: pluginContextServices,
-        }),
+          controller.setTileTitle,
+          controller.header.createMount(),
+          plugin,
+        ),
         {
           errorText: pluginContextServices.locale.hostT('dashboard.widget-error'),
           pluginStylesheets: pluginStylesheets ?? controller.pluginStylesheets,

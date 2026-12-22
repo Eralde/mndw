@@ -21,6 +21,7 @@ import {type PluginRciManager, type PluginRciManagerMethod, createPluginRci} fro
 import type {PluginTelemetry} from '../telemetry-client.js';
 import type {PluginToastOptions, PluginToastShortcutOptions, PluginToasts} from '../toast.js';
 import type {PluginStorage} from '../storage.js';
+import {type TileAction, type WidgetTile, assertTileActions} from '../tile.js';
 import type {Ticker, TickerTick} from '../ticker.js';
 import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
@@ -72,6 +73,16 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly navigationCalls: HostTarget[];
   /** Titles passed to the default widget `setTileTitle` recorder. */
   readonly tileTitles: string[];
+  readonly tile: {
+    /** Latest action set, copied from the plugin's input. */
+    readonly actions: readonly TileAction[];
+    /** Header slot after first use, attached to `document.body` until `unmount()`. */
+    readonly slot: HTMLElement | null;
+    /** Number of `fitHeight()` calls made before `unmount()`. */
+    readonly fitHeightCalls: number;
+    /** Runs an enabled action with a button anchor. Throws when its id is missing or disabled. */
+    click(id: string): void;
+  };
   /** Toast calls and returned-handle dismissals in invocation order. */
   readonly toastCalls: TestPluginToastCall[];
   /** The fake behind `context.device.interfaces`: set the replies it serves and read the calls the plugin made. */
@@ -287,12 +298,64 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   const injectedTickers = new Set<Ticker>();
   const navigationCalls: HostTarget[] = [];
   const tileTitles: string[] = [];
+  let tileActions: readonly TileAction[] = [];
+  let tileSlot: HTMLElement | null = null;
+  let tileMode: 'actions' | 'slot' | undefined;
+  let fitHeightCalls = 0;
   const toastCalls: TestPluginToastCall[] = [];
   const overlay = createTestOverlay(options.overlay);
   const abortController = new AbortController();
   const leaveGuards: LeaveGuard[] = [];
   let pendingLeave: AbortController | undefined;
   let unmounted = false;
+  const setTileTitle = (title: string): void => {
+    if (!unmounted) {
+      tileTitles.push(title);
+    }
+  };
+  const tile: WidgetTile = {
+    setTitle: setTileTitle,
+    setActions: (actions): void => {
+      if (unmounted) {
+        return;
+      }
+
+      assertTileActions(actions);
+
+      if (tileMode === 'slot') {
+        throw new Error('Plugin "test" cannot use tile actions after useHeaderSlot().');
+      }
+
+      tileMode = 'actions';
+      tileActions = actions.map((action) => ({...action}));
+    },
+    useHeaderSlot: (): HTMLElement => {
+      if (unmounted) {
+        tileSlot ??= document.createElement('div');
+
+        return tileSlot;
+      }
+
+      if (tileMode === 'actions') {
+        throw new Error('Plugin "test" cannot use the tile header slot after setActions().');
+      }
+
+      tileMode = 'slot';
+
+      if (tileSlot === null) {
+        tileSlot = document.createElement('div');
+        tileSlot.className = 'mndw-grid-tile__slot';
+        document.body.append(tileSlot);
+      }
+
+      return tileSlot;
+    },
+    fitHeight: (): void => {
+      if (!unmounted) {
+        fitHeightCalls += 1;
+      }
+    },
+  };
   const createTicker = (): Ticker => {
     const subject = new Subject<TickerTick>();
     let running = false;
@@ -446,9 +509,8 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   } else {
     context = Object.assign(base, {
       kind: 'widget' as const,
-      setTileTitle: (title: string): void => {
-        tileTitles.push(title);
-      },
+      setTileTitle,
+      tile,
     }) as unknown as WidgetPluginContext;
   }
 
@@ -456,6 +518,26 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     context: Object.freeze(context),
     navigationCalls,
     tileTitles,
+    tile: {
+      get actions(): readonly TileAction[] {
+        return tileActions;
+      },
+      get slot(): HTMLElement | null {
+        return tileSlot;
+      },
+      get fitHeightCalls(): number {
+        return fitHeightCalls;
+      },
+      click: (id: string): void => {
+        const action = tileActions.find((item) => item.id === id);
+
+        if (action === undefined || action.disabled === true) {
+          throw new Error(`Tile action "${id}" is missing or disabled.`);
+        }
+
+        action.onClick({anchor: document.createElement('button')});
+      },
+    },
     toastCalls,
     interfaces: interfaces.fake,
     overlay,
@@ -505,6 +587,8 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       }
 
       unmounted = true;
+      tileActions = [];
+      tileSlot?.remove();
       abortController.abort();
       pendingLeave?.abort();
       leaveGuards.length = 0;

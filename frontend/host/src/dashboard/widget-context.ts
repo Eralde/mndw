@@ -1,6 +1,11 @@
 import {FALLBACK_DEVICE_INFO, FALLBACK_HOST_INFO} from '../constants.js';
-import {type PluginContextHandle, type PluginContextServices, createPluginContext} from '../runtime/plugin-context.js';
-import type {PluginRegistry} from '../runtime/plugin-registry.js';
+import {
+  type PluginContextHandle,
+  type PluginContextServices,
+  type TileContextHost,
+  createPluginContext,
+} from '../runtime/plugin-context.js';
+import {type LoadedPlugin, type PluginRegistry} from '../runtime/plugin-registry.js';
 import {appState} from '../state/app.svelte.js';
 import type {HostInfo} from '../runtime/device-info-context.js';
 
@@ -17,10 +22,12 @@ export function createWidgetContext(
   instanceId: string,
   hostInfo?: HostInfo,
   setTileTitle?: (title: string) => void,
+  tile?: TileContextHost,
+  pluginOverride?: LoadedPlugin,
 ): PluginContextHandle {
   const effectiveHostInfo = hostInfo ?? appState.hostInfo ?? FALLBACK_HOST_INFO;
   const effectiveDeviceInfo = appState.deviceInfo ?? FALLBACK_DEVICE_INFO;
-  const plugin = registry.get(pluginName);
+  const plugin = pluginOverride ?? registry.get(pluginName);
 
   if (!plugin) {
     throw new Error(`No loaded plugin "${pluginName}"`);
@@ -33,6 +40,7 @@ export function createWidgetContext(
     hostInfo: effectiveHostInfo,
     deviceInfo: effectiveDeviceInfo,
     setTileTitle,
+    ...(tile === undefined ? {} : {tile}),
     catalogCell: plugin.catalog,
     services: pluginContextServices,
   });

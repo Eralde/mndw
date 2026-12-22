@@ -120,11 +120,14 @@ describe('DashboardGrid', () => {
     target.remove();
   });
 
-  it('restricts tile dragging to the title bar handle', () => {
+  it('uses the tile header as the drag handle and cancels plugin controls', () => {
     const {component, target} = mountGrid();
 
     expect(initOptions).toEqual(expect.objectContaining({
-      draggable: {handle: '.mndw-grid-tile__title'},
+      draggable: {
+        handle: '.mndw-grid-tile__header',
+        cancel: '.mndw-grid-tile__actions, .mndw-grid-tile__slot',
+      },
     }));
 
     void unmount(component);

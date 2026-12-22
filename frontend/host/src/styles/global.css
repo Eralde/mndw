@@ -499,21 +499,69 @@ h4 {
   }
 }
 
-.mndw-grid-tile__title {
-  flex-shrink: 0;
-  overflow: hidden;
-  padding: 0.375rem 1.75rem 0.375rem 0.625rem;
+.mndw-grid-tile__header {
+  --mndw-tile-action-size: 1.75rem;
+
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  height: 2rem;
+  min-height: 2rem;
   border-bottom: 1px solid var(--mndw-border);
-  color: var(--mndw-text-muted);
-  font: var(--mndw-type-heading-3);
-  text-overflow: ellipsis;
-  white-space: nowrap;
   cursor: grab;
   user-select: none;
 }
 
-.mndw-grid-tile__title:active {
+.mndw-grid-tile__header:active {
   cursor: grabbing;
+}
+
+.mndw-grid-tile__title {
+  flex: 1 1 auto;
+  overflow: hidden;
+  min-width: 3rem;
+  padding: 0 0.625rem;
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-heading-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mndw-grid-tile__actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.125rem;
+  align-items: center;
+}
+
+.mndw-grid-tile__actions[hidden] {
+  display: none;
+}
+
+.mndw-grid-tile__actions mndw-tooltip {
+  display: contents;
+}
+
+.mndw-grid-tile__actions mndw-button {
+  flex: 0 0 var(--mndw-tile-action-size);
+  width: var(--mndw-tile-action-size);
+  height: var(--mndw-tile-action-size);
+}
+
+.mndw-grid-tile__actions mndw-button::part(button) {
+  width: 100%;
+  min-width: 0;
+  height: 100%;
+  padding: 0;
+}
+
+.mndw-grid-tile__slot {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  overflow: hidden;
+  min-width: 0;
+  height: 100%;
 }
 
 /* `--mndw-tile-inset` is the body's padding, public to widgets: one that scrolls an inner element stretches it by this
@@ -553,10 +601,10 @@ h4 {
 }
 
 .mndw-grid-tile__close {
-  position: absolute;
-  top: 0.25rem;
-  right: 0.25rem;
+  position: relative;
   z-index: 2;
+  flex: 0 0 auto;
+  margin-inline: var(--mndw-space-1);
   width: 1.25rem;
   height: 1.25rem;
   padding: 0;
@@ -590,12 +638,25 @@ h4 {
   opacity: 1;
 }
 
+.mndw-mobile-dashboard .mndw-grid-tile__header {
+  --mndw-tile-action-size: 2.75rem;
+
+  height: 2.75rem;
+  min-height: 2.75rem;
+}
+
 .mndw-mobile-dashboard .mndw-grid-tile__title {
-  padding-block: 1rem;
-  padding-right: 3rem;
+  padding-block: 0;
 }
 
 @media (pointer: coarse) {
+  .mndw-grid-tile__header {
+    --mndw-tile-action-size: 2.75rem;
+
+    height: 2.75rem;
+    min-height: 2.75rem;
+  }
+
   .mndw-grid-tile__close,
   .mndw-mobile-dashboard .mndw-grid-tile__close {
     width: 2.75rem;
@@ -604,13 +665,13 @@ h4 {
     opacity: 1;
   }
 
-  /* The 44px close target sits in the top-right corner; a title row shorter than
-     the target lets it cover the first control of the widget body (ports gear).
-     Padding plus the heading-3 line (1.25rem) must reach the target's bottom edge. */
   .mndw-grid-tile__title {
-    padding-block: 1rem;
-    padding-right: 3rem;
+    padding-block: 0;
   }
+}
+
+.mndw-mobile-tile .mndw-grid-tile__header {
+  cursor: default;
 }
 
 /* Removing a tile reflows the grid; keep the next tile's remove button inert until the

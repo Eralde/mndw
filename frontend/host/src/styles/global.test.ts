@@ -67,18 +67,20 @@ it('removes first-heading margin inside settings tab panels', async () => {
   );
 });
 
-it('gives the tile close button a visible 44px target on touch and mobile layouts', async () => {
+it('gives tile header controls visible 44px targets on touch and mobile layouts', async () => {
   const source = await readFile(globalCss, 'utf8');
 
   expect(source).toMatch(
-    /@media \(pointer: coarse\) \{\s*\.mndw-grid-tile__close,\s*\.mndw-mobile-dashboard \.mndw-grid-tile__close \{[\s\S]*?width: 2\.75rem;[\s\S]*?height: 2\.75rem;[\s\S]*?opacity: 1;/u,
+    /@media \(pointer: coarse\) \{[\s\S]*?\.mndw-grid-tile__close,\s*\.mndw-mobile-dashboard \.mndw-grid-tile__close \{[\s\S]*?width: 2\.75rem;[\s\S]*?height: 2\.75rem;[\s\S]*?opacity: 1;/u,
   );
   expect(source).toMatch(
     /\.mndw-mobile-dashboard \.mndw-grid-tile__close \{[\s\S]*?width: 2\.75rem;[\s\S]*?height: 2\.75rem;[\s\S]*?opacity: 1;/u,
   );
-  expect(source).toMatch(/\.mndw-mobile-dashboard \.mndw-grid-tile__title \{[\s\S]*?padding-right: 3rem;/u);
   expect(source).toMatch(
-    /@media \(pointer: coarse\) \{[\s\S]*?\.mndw-grid-tile__title \{[\s\S]*?padding-right: 3rem;/u,
+    /\.mndw-mobile-dashboard \.mndw-grid-tile__header \{[\s\S]*?--mndw-tile-action-size: 2\.75rem;[\s\S]*?min-height: 2\.75rem;/u,
+  );
+  expect(source).toMatch(
+    /@media \(pointer: coarse\) \{[\s\S]*?\.mndw-grid-tile__header \{[\s\S]*?--mndw-tile-action-size: 2\.75rem;[\s\S]*?min-height: 2\.75rem;/u,
   );
 });
 
@@ -100,9 +102,10 @@ it('paints the new tile highlight above content while keeping the close button a
   expect(highlightRule).toContain('animation: mndw-newly-added-highlight 1.6s ease-out;');
   expect(reducedMotionRule).toContain('box-shadow: inset 0 0 0 2px var(--mndw-accent);');
   expect(reducedMotionRule).toContain('animation: none;');
-  expect(source).toMatch(
-    /\.mndw-grid-tile__close\s*\{[^}]*position: absolute;[^}]*top: 0\.25rem;[^}]*right: 0\.25rem;[^}]*z-index: 2;/u,
-  );
+  expect(source).toMatch(/\.mndw-grid-tile__header\s*\{[^}]*display: flex;[^}]*min-height: 2rem;/u);
+  expect(source).toMatch(/\.mndw-grid-tile__close\s*\{[^}]*position: relative;[^}]*z-index: 2;[^}]*flex: 0 0 auto;/u);
+  expect(source).toMatch(/\.mndw-grid-tile__close\s*\{[^}]*margin-inline: var\(--mndw-space-1\);/u);
+  expect(source).not.toMatch(/\.mndw-grid-tile__close\s*\{[^}]*position: absolute;/u);
 });
 
 it('keeps add-widget columns aligned and focus outlines inside the scroll area', async () => {
@@ -136,9 +139,8 @@ it('insets the plugin navigation separator like sidebar links', async () => {
   expect(source).not.toContain('.mndw-sidebar__section-label');
 });
 
-it('keeps the tile title row at least as tall as the 44px close target so the target never covers the body', async () => {
+it('sizes tile header controls to 44px on mobile and coarse pointers', async () => {
   const source = await readFile(globalCss, 'utf8');
-  const tokens = await readFile(resolve(dirname(globalCss), '../../../sdk/src/tokens.css'), 'utf8');
   const rem = (declarations: string, property: string): number => {
     const value = declarations.match(new RegExp(`(?:^|[\\s;{])${property}:\\s*([\\d.]+)rem`, 'u'))?.[1];
 
@@ -153,27 +155,19 @@ it('keeps the tile title row at least as tall as the 44px close target so the ta
 
     return source.slice(start, source.indexOf('}', start));
   };
-  const titleLine = Number(tokens.match(/--mndw-type-heading-3:[^;]*\/([\d.]+)rem/u)?.[1]);
-  // The block that holds the tile close rule; the header has a coarse block of its own.
+  // The close rule is grouped under coarse pointers; the header has a coarse block of its own.
   const coarse = source.lastIndexOf(
     '@media (pointer: coarse) {',
     source.indexOf('.mndw-grid-tile__close,\n  .mndw-mobile-dashboard .mndw-grid-tile__close'),
   );
-  const targets = [
-    {close: ruleBody('.mndw-mobile-dashboard .mndw-grid-tile__close'),
-      title: ruleBody('.mndw-mobile-dashboard .mndw-grid-tile__title')},
-    {close: ruleBody('.mndw-grid-tile__close,\n  .mndw-mobile-dashboard .mndw-grid-tile__close', coarse),
-      title: ruleBody('.mndw-grid-tile__title', coarse)},
+  const closeRules = [
+    ruleBody('.mndw-mobile-dashboard .mndw-grid-tile__close'),
+    ruleBody('.mndw-grid-tile__close,\n  .mndw-mobile-dashboard .mndw-grid-tile__close', coarse),
   ];
-  // The close button sits `top` below the tile's top edge, inside the title row.
-  const closeTop = rem(ruleBody('.mndw-grid-tile__close'), 'top');
 
-  expect(titleLine).toBeGreaterThan(0);
-
-  for (const {close, title} of targets) {
-    const closeBottom = closeTop + rem(close, 'height');
-
-    expect(2 * rem(title, 'padding-block') + titleLine).toBeGreaterThanOrEqual(closeBottom);
+  for (const close of closeRules) {
+    expect(rem(close, 'width')).toBe(2.75);
+    expect(rem(close, 'height')).toBe(2.75);
   }
 });
 

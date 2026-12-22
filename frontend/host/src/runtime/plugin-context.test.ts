@@ -6,6 +6,7 @@ import {
   type PaletteTokenMap,
   type TelemetryClient,
   type TelemetryGathering,
+  type TileAction,
 } from '@mndw/sdk';
 import {PLUGIN_RCI_MANAGER_METHODS} from '@mndw/sdk-internal';
 import {EMPTY, of} from 'rxjs';
@@ -357,7 +358,16 @@ describe('createPluginContext', () => {
     const {context: ctx} = createPluginContext({entry: widgetEntry(), instanceId: 'demo:1', hostInfo, deviceInfo,
       setTileTitle});
 
-    expect(ctx.setTileTitle).toBe(setTileTitle);
+    if (ctx.kind !== 'widget') {
+      throw new Error('expected a widget context');
+    }
+
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- alias identity is the contract under test
+    expect(ctx.setTileTitle).toBe(ctx.tile?.setTitle);
+
+    ctx.setTileTitle('router');
+
+    expect(setTileTitle).toHaveBeenCalledWith('router');
   });
 
   it('provides a widget title setter even when the host callback is omitted', () => {
@@ -365,6 +375,139 @@ describe('createPluginContext', () => {
 
     expect(ctx.kind).toBe('widget');
     expect(typeof ctx.setTileTitle).toBe('function');
+  });
+
+  it('enforces one tile header mode, including an empty action set', () => {
+    const makeTileHost = (): NonNullable<CreatePluginContextOptions['tile']> => ({
+      setActions: vi.fn(),
+      useHeaderSlot: vi.fn(() => document.createElement('div')),
+      fitHeight: vi.fn(),
+      clear: vi.fn(),
+    });
+    const actionsHost = makeTileHost();
+    const actionsHandle = createPluginContext({
+      entry: widgetEntry(),
+      instanceId: 'demo:actions',
+      hostInfo,
+      deviceInfo,
+      tile: actionsHost,
+    });
+    const actionsContext = actionsHandle.context;
+
+    if (actionsContext.kind !== 'widget') {
+      throw new Error('expected a widget context');
+    }
+
+    actionsContext.tile.setActions([]);
+
+    expect(() => actionsContext.tile.useHeaderSlot()).toThrow('Plugin "demo"');
+
+    const slotHost = makeTileHost();
+    const slotHandle = createPluginContext({
+      entry: widgetEntry(),
+      instanceId: 'demo:slot',
+      hostInfo,
+      deviceInfo,
+      tile: slotHost,
+    });
+    const slotContext = slotHandle.context;
+
+    if (slotContext.kind !== 'widget') {
+      throw new Error('expected a widget context');
+    }
+
+    slotContext.tile.useHeaderSlot();
+
+    expect(() => slotContext.tile.setActions([])).toThrow('Plugin "demo"');
+
+    actionsHandle.dispose();
+    slotHandle.dispose();
+  });
+
+  it('clears tile content once and ignores tile calls after disposal', () => {
+    const setTitle = vi.fn();
+    const setActions = vi.fn<NonNullable<CreatePluginContextOptions['tile']>['setActions']>();
+    const useHeaderSlot = vi.fn(() => document.createElement('div'));
+    const fitHeight = vi.fn();
+    const clear = vi.fn();
+    const tileHost: NonNullable<CreatePluginContextOptions['tile']> = {
+      setActions,
+      useHeaderSlot,
+      fitHeight,
+      clear,
+    };
+    const handle = createPluginContext({
+      entry: widgetEntry(),
+      instanceId: 'demo:lifetime',
+      hostInfo,
+      deviceInfo,
+      setTileTitle: setTitle,
+      tile: tileHost,
+    });
+    const context = handle.context;
+
+    if (context.kind !== 'widget') {
+      throw new Error('expected a widget context');
+    }
+
+    const {tile} = context;
+    const action: TileAction = {id: 'settings', icon: 'settings', label: 'Settings', onClick: vi.fn()};
+
+    tile.setTitle('before');
+    tile.setActions([action]);
+    tile.fitHeight();
+    handle.dispose();
+    handle.dispose();
+    tile.setActions([action]);
+    tile.fitHeight();
+    tile.setTitle('after');
+    context.setTileTitle('legacy after');
+
+    const detachedSlot = tile.useHeaderSlot();
+
+    expect(setActions).toHaveBeenCalledOnce();
+    expect(fitHeight).toHaveBeenCalledOnce();
+    expect(useHeaderSlot).not.toHaveBeenCalled();
+    expect(clear).toHaveBeenCalledOnce();
+    expect(setTitle).toHaveBeenCalledOnce();
+    expect(setTitle).toHaveBeenCalledWith('before');
+    expect(detachedSlot.isConnected).toBe(false);
+  });
+
+  it('copies action objects before passing them to the host', () => {
+    const setActions = vi.fn<NonNullable<CreatePluginContextOptions['tile']>['setActions']>();
+    const tileHost: NonNullable<CreatePluginContextOptions['tile']> = {
+      setActions,
+      useHeaderSlot: vi.fn(() => document.createElement('div')),
+      fitHeight: vi.fn(),
+      clear: vi.fn(),
+    };
+    const handle = createPluginContext({
+      entry: widgetEntry(),
+      instanceId: 'demo:copy',
+      hostInfo,
+      deviceInfo,
+      tile: tileHost,
+    });
+    const context = handle.context;
+
+    if (context.kind !== 'widget') {
+      throw new Error('expected a widget context');
+    }
+
+    const action = {id: 'settings', icon: 'settings', label: 'Original', onClick: vi.fn()};
+    const actions = [action];
+
+    context.tile.setActions(actions);
+    action.label = 'Changed';
+
+    const received = setActions.mock.calls[0]?.[0];
+
+    expect(received).not.toBe(actions);
+    expect(received[0]).not.toBe(action);
+    expect(received[0]?.label).toBe('Original');
+
+    handle.dispose();
   });
 
   it('creates a page plugin tile context when the caller selects widget kind', () => {
@@ -380,7 +523,8 @@ describe('createPluginContext', () => {
     });
 
     expect(ctx.kind).toBe('widget');
-    expect(ctx.setTileTitle).toBe(setTileTitle);
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- alias identity is the contract under test
+    expect(ctx.setTileTitle).toBe(ctx.tile?.setTitle);
     expect(ctx.pageRoute).toBeUndefined();
   });
 

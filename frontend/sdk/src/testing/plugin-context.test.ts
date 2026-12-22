@@ -243,10 +243,73 @@ describe('createTestPluginContext', () => {
     const widget = createTestPluginContext();
     const page = createTestPluginContext({kind: 'page'});
 
+    widget.context.tile.setTitle('Tile API title');
     widget.context.setTileTitle('Demo title');
 
-    expect(widget.tileTitles).toEqual(['Demo title']);
+    expect(widget.tileTitles).toEqual(['Tile API title', 'Demo title']);
     expect('setTileTitle' in page.context).toBe(false);
+    expect('tile' in page.context).toBe(false);
+  });
+
+  it('records tile actions, runs enabled actions and counts fit requests', () => {
+    const fixture = createTestPluginContext();
+    const onClick = vi.fn();
+
+    fixture.context.tile.setActions([
+      {id: 'settings', icon: 'settings', label: 'Settings', onClick},
+      {id: 'disabled', icon: 'x', label: 'Disabled', disabled: true, onClick},
+    ]);
+    fixture.context.tile.fitHeight();
+
+    fixture.tile.click('settings');
+
+    expect(fixture.tile.actions.map(({id}) => id)).toEqual(['settings', 'disabled']);
+    expect(onClick).toHaveBeenCalledWith({anchor: expect.any(HTMLButtonElement)});
+    expect(fixture.tile.fitHeightCalls).toBe(1);
+    expect(() => fixture.tile.click('disabled')).toThrow(/missing or disabled/u);
+    expect(() => fixture.tile.click('missing')).toThrow(/missing or disabled/u);
+
+    fixture.unmount();
+
+    expect(fixture.tile.actions).toEqual([]);
+  });
+
+  it('copies action objects when recording the tile header set', () => {
+    const fixture = createTestPluginContext();
+    const action = {id: 'settings', icon: 'settings', label: 'Settings', onClick: vi.fn()};
+
+    fixture.context.tile.setActions([action]);
+    action.label = 'Changed';
+
+    expect(fixture.tile.actions[0]?.label).toBe('Settings');
+
+    fixture.unmount();
+  });
+
+  it('uses the tile slot or actions for one mount and removes its slot on unmount', () => {
+    const fixture = createTestPluginContext();
+    const slot = fixture.context.tile.useHeaderSlot();
+
+    expect(slot).toBe(fixture.context.tile.useHeaderSlot());
+    expect(slot.parentElement).toBe(document.body);
+    expect(() => fixture.context.tile.setActions([])).toThrow(/useHeaderSlot/u);
+
+    fixture.unmount();
+
+    expect(slot.isConnected).toBe(false);
+    expect(fixture.context.tile.useHeaderSlot()).toBe(slot);
+  });
+
+  it('keeps setActions mode after an empty set and ignores calls after unmount', () => {
+    const fixture = createTestPluginContext();
+
+    fixture.context.tile.setActions([]);
+
+    expect(() => fixture.context.tile.useHeaderSlot()).toThrow(/setActions/u);
+
+    fixture.unmount();
+    expect(() => fixture.context.tile.setActions([{id: '', icon: '', label: '', onClick: () => {}}])).not.toThrow();
+    expect(fixture.tile.fitHeightCalls).toBe(0);
   });
 
   it('provides manual tickers and destroys them when the fixture unmounts', () => {

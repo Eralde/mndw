@@ -753,6 +753,10 @@
           "type": "string",
           "pattern": "^\\/[^/?#*]+$"
         },
+        "frame": {
+          "description": "Whether the host renders a frame around the page.",
+          "type": "boolean"
+        },
         "widget": {
           "type": "object",
           "properties": {

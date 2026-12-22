@@ -65,7 +65,7 @@ const goldenEtaHostedManifest = `{"manifestVersion":1,"name":"eta-hosted","versi
 
 // eta-blocked is a service backend whose persistent-RCI write activation is unmet: it carries
 // both blocker shapes, with and without a prerequisite.
-const goldenEtaBlockedManifest = `{"manifestVersion":1,"name":"eta-blocked","version":"1.1.0","type":"page","label":"Eta","entry":"index.js","route":"/eta","widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
+const goldenEtaBlockedManifest = `{"manifestVersion":1,"name":"eta-blocked","version":"1.1.0","type":"page","label":"Eta","entry":"index.js","route":"/eta","frame":false,"widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
 
 func seedGoldenPlugin(t *testing.T, store *state.Store, name string, approval state.Approval, enabled bool, manifestJSON string, installedAt time.Time) {
 	t.Helper()

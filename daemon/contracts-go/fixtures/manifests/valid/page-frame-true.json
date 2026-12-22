@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "page-frame-true",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "Page frame true",
+  "entry": "index.js",
+  "route": "/page-frame-true",
+  "frame": true
+}

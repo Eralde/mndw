@@ -468,6 +468,8 @@ const pageManifestSchema = z.object({
   ...baseFields,
   type: z.literal('page'),
   route: pageRouteSchema,
+  frame: z.boolean().optional()
+    .describe('Whether the host renders a frame around the page.'),
   widget: pageWidgetSchema,
 }, {error: strictObjectError('manifest')}).strict()
   .superRefine(requireServiceBackendForDeviceConditions);

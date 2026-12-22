@@ -108,6 +108,7 @@ type Manifest struct {
 	Description     string
 	Entry           string
 	Capabilities    []string
+	Frame           bool
 	Size            Size
 	Route           string
 	Widget          *WidgetBlock
@@ -149,7 +150,7 @@ const gridColumns = 12
 var (
 	manifestFields = map[string]struct{}{
 		"$schema": {}, "manifestVersion": {}, "name": {}, "version": {}, "type": {}, "label": {},
-		"description": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "size": {}, "route": {}, "widget": {},
+		"description": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "size": {}, "route": {}, "widget": {}, "frame": {},
 	}
 	sizeFields        = map[string]struct{}{"w": {}, "h": {}, "minW": {}, "minH": {}}
 	widgetBlockFields = map[string]struct{}{"size": {}}
@@ -228,6 +229,10 @@ func validateManifestFields(fields map[string]json.RawMessage) error {
 	var manifestType Type
 
 	if err := json.Unmarshal(fields["type"], &manifestType); err == nil && manifestType == TypeWidget {
+		if _, exists := fields["frame"]; exists {
+			return fmt.Errorf("manifest contains unknown field %q", "frame")
+		}
+
 		if _, exists := fields["widget"]; exists {
 			return fmt.Errorf("manifest contains unknown field %q", "widget")
 		}
@@ -242,6 +247,10 @@ func validateManifestFields(fields map[string]json.RawMessage) error {
 	}
 
 	if manifestType == TypePage {
+		if err := validatePageFrame(fields); err != nil {
+			return err
+		}
+
 		if err := validatePageWidgetFields(fields); err != nil {
 			return err
 		}
@@ -250,13 +259,29 @@ func validateManifestFields(fields map[string]json.RawMessage) error {
 	return nil
 }
 
+func validatePageFrame(fields map[string]json.RawMessage) error {
+	frameData, exists := fields["frame"]
+
+	if !exists {
+		return nil
+	}
+
+	if received := jsonValueType(frameData); received != "boolean" {
+		return fmt.Errorf("Invalid input: expected boolean, received %s", received)
+	}
+
+	return nil
+}
+
 func validatePageWidgetFields(fields map[string]json.RawMessage) error {
 	widgetData, exists := fields["widget"]
+
 	if !exists {
 		return nil
 	}
 
 	var widgetFields map[string]json.RawMessage
+
 	if err := json.Unmarshal(widgetData, &widgetFields); err != nil || widgetFields == nil {
 		return fmt.Errorf("Invalid input: expected object, received %s", jsonValueType(widgetData))
 	}
@@ -266,11 +291,13 @@ func validatePageWidgetFields(fields map[string]json.RawMessage) error {
 	}
 
 	sizeData, exists := widgetFields["size"]
+
 	if !exists {
 		return fmt.Errorf("Invalid input: expected object, received undefined")
 	}
 
 	var sizeFieldsValue map[string]json.RawMessage
+
 	if err := json.Unmarshal(sizeData, &sizeFieldsValue); err != nil || sizeFieldsValue == nil {
 		return fmt.Errorf("Invalid input: expected object, received %s", jsonValueType(sizeData))
 	}
@@ -284,6 +311,7 @@ func validatePageWidgetFields(fields map[string]json.RawMessage) error {
 
 func jsonValueType(data json.RawMessage) string {
 	var value any
+
 	if err := json.Unmarshal(data, &value); err != nil {
 		return "unknown"
 	}
@@ -299,6 +327,8 @@ func jsonValueType(data json.RawMessage) string {
 		return "string"
 	case []any:
 		return "array"
+	case map[string]any:
+		return "object"
 	default:
 		return "unknown"
 	}
@@ -371,6 +401,11 @@ func validatedManifest(m wire.Manifest) *Manifest {
 		Label:           *m.Label,
 		Entry:           *m.Entry,
 		Capabilities:    m.Capabilities,
+		Frame:           true,
+	}
+
+	if m.Frame != nil {
+		manifest.Frame = *m.Frame
 	}
 
 	if m.Description != nil {

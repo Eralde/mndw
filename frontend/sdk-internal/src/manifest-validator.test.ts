@@ -26,6 +26,8 @@ const testPageWidgetFixtures = (): void => {
     ['page-widget-missing-size.json', 'widget.size', 'Invalid input: expected object, received undefined'],
     ['page-widget-unknown-field.json', 'widget.extra', 'widget contains unknown field "extra"'],
     ['page-widget-size-over-grid.json', 'widget.size.w', 'gridColumns must be at most 12'],
+    ['widget-with-frame.json', 'frame', 'manifest contains unknown field "frame"'],
+    ['page-frame-not-boolean.json', 'frame', 'Invalid input: expected boolean, received string'],
   ])('rejects invalid/%s with its exact issue', (name, path, message) => {
     let failure: unknown;
 

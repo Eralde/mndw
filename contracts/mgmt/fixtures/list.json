@@ -303,6 +303,7 @@
         "persistent-rci-session:write"
       ],
       "route": "/eta",
+      "frame": false,
       "widget": {
         "size": {
           "w": 3,

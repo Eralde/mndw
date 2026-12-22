@@ -133,7 +133,7 @@ const baseFields = {
 };
 
 const widgetFields = {...baseFields, type: z.literal('widget'), size: sizeSchema};
-const pageFields = {...baseFields, type: z.literal('page'), route: z.string(),
+const pageFields = {...baseFields, type: z.literal('page'), route: z.string(), frame: z.boolean().optional(),
   widget: z.object({size: sizeSchema}).optional()};
 
 /**

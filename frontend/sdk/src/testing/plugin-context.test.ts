@@ -279,6 +279,18 @@ describe('createTestPluginContext', () => {
     expect(fixture.tile.actions).toEqual([]);
   });
 
+  it('accepts a text-only tile action and rejects a hidden label without an icon', () => {
+    const fixture = createTestPluginContext();
+
+    fixture.context.tile.setActions([{id: 'text', label: 'Text', danger: true, onClick: vi.fn()}]);
+
+    expect(fixture.tile.actions[0]?.icon).toBeUndefined();
+    expect(() => fixture.context.tile.setActions([{id: 'x', label: 'X', showLabel: false, onClick: vi.fn()}]))
+      .toThrow(/needs an icon or a visible label/u);
+
+    fixture.unmount();
+  });
+
   it('copies action objects when recording the tile header set', () => {
     const fixture = createTestPluginContext();
     const action = {id: 'settings', icon: 'settings', label: 'Settings', onClick: vi.fn()};

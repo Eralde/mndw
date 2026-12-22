@@ -1,5 +1,10 @@
 import type {TileAction} from '@mndw/sdk';
-import {type HeaderActions, createHeaderActions, splitHeaderActions} from '../header-actions/header-actions.js';
+import {
+  type HeaderActions,
+  type HeaderActionsMeasurement,
+  createHeaderActions,
+  splitHeaderActions,
+} from '../header-actions/header-actions.js';
 import {type OverlayRuntime, createPluginOverlayService} from '../services/overlay/overlay-manager.svelte.js';
 
 export interface TileHeaderMount {
@@ -31,7 +36,20 @@ interface TileHeaderOptions {
 
 let mountSequence = 0;
 
-export const splitTileActions = splitHeaderActions;
+export function splitTileActions(options: {
+  count: number;
+  availablePx: number;
+  buttonPx: number;
+  gapPx: number;
+}): number {
+  const {count, buttonPx, ...rest} = options;
+
+  return splitHeaderActions({
+    widths: Array.from({length: Math.max(0, Math.floor(count))}, () => buttonPx),
+    morePx: buttonPx,
+    ...rest,
+  });
+}
 
 function cssLengthPx(value: string, fallback: number, element: Element): number {
   const numeric = Number.parseFloat(value);
@@ -55,18 +73,17 @@ function cssLengthPx(value: string, fallback: number, element: Element): number 
   return numeric;
 }
 
-function actionMeasurement(header: HTMLElement, title: HTMLElement, closeButton: HTMLElement): {
-  availablePx: number;
-  buttonPx: number;
-  gapPx: number;
-} | null {
+function actionMeasurement(
+  header: HTMLElement,
+  title: HTMLElement,
+  closeButton: HTMLElement,
+): HeaderActionsMeasurement | null {
   const headerWidth = header.getBoundingClientRect().width;
 
   if (headerWidth <= 0) {
     return null;
   }
 
-  const headerStyle = getComputedStyle(header);
   const titleStyle = getComputedStyle(title);
   const closeStyle = getComputedStyle(closeButton);
   const actionsStyle = getComputedStyle(header.querySelector('.mndw-grid-tile__actions') ?? header);
@@ -78,10 +95,9 @@ function actionMeasurement(header: HTMLElement, title: HTMLElement, closeButton:
     closeButton,
   ) + cssLengthPx(closeStyle.marginInlineEnd || closeStyle.marginRight, 0, closeButton);
   const titleMinWidth = cssLengthPx(titleStyle.minWidth, 48, title);
-  const buttonPx = cssLengthPx(headerStyle.getPropertyValue('--mndw-tile-action-size'), 28, header);
   const gapPx = cssLengthPx(actionsStyle.gap || actionsStyle.columnGap, 2, header);
 
-  return {availablePx: headerWidth - closeWidth - closeMargin - titleMinWidth, buttonPx, gapPx};
+  return {availablePx: headerWidth - closeWidth - closeMargin - titleMinWidth, gapPx};
 }
 
 export function createTileHeader(options: TileHeaderOptions): TileHeader {
@@ -100,7 +116,7 @@ export function createTileHeader(options: TileHeaderOptions): TileHeader {
 
   const actionsElement = document.createElement('div');
 
-  actionsElement.className = 'mndw-grid-tile__actions';
+  actionsElement.className = 'mndw-grid-tile__actions mndw-header-actions';
   actionsElement.setAttribute('role', 'group');
   actionsElement.setAttribute('aria-labelledby', title.id);
   actionsElement.hidden = true;

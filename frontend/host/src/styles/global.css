@@ -501,6 +501,7 @@ h4 {
 
 .mndw-grid-tile__header {
   --mndw-tile-action-size: 1.75rem;
+  --mndw-header-action-size: var(--mndw-tile-action-size);
 
   display: flex;
   flex: 0 0 auto;
@@ -534,25 +535,45 @@ h4 {
   align-items: center;
 }
 
-.mndw-grid-tile__actions[hidden] {
+/* The buttons both headers draw. A header sets `--mndw-header-action-size` on itself. */
+.mndw-header-actions[hidden] {
   display: none;
 }
 
-.mndw-grid-tile__actions mndw-tooltip {
+.mndw-header-actions mndw-tooltip {
   display: contents;
 }
 
-.mndw-grid-tile__actions mndw-button {
-  flex: 0 0 var(--mndw-tile-action-size);
-  width: var(--mndw-tile-action-size);
-  height: var(--mndw-tile-action-size);
+.mndw-header-actions mndw-button {
+  flex: 0 0 var(--mndw-header-action-size);
+  width: var(--mndw-header-action-size);
+  height: var(--mndw-header-action-size);
 }
 
-.mndw-grid-tile__actions mndw-button::part(button) {
+.mndw-header-actions mndw-button::part(button) {
   width: 100%;
   min-width: 0;
   height: 100%;
   padding: 0;
+}
+
+.mndw-header-actions mndw-button[data-label-visible] {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+
+.mndw-header-actions mndw-button[data-label-visible]::part(button) {
+  padding-inline: var(--mndw-space-2);
+}
+
+.mndw-header-actions mndw-button[data-tone='danger']::part(button) {
+  color: var(--mndw-danger);
+}
+
+/* The neutral hover fill drops the danger text below 4.5:1; the danger tint keeps it above. */
+.mndw-header-actions mndw-button[data-tone='danger']:not([disabled]):hover::part(button) {
+  background: var(--mndw-danger-bg);
 }
 
 .mndw-grid-tile-menu {
@@ -602,6 +623,15 @@ h4 {
 .mndw-grid-tile-menu__item[aria-disabled='true'] {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+/* After the item's own `color: inherit` and hover rules, which have the same specificity. */
+.mndw-grid-tile-menu__item--danger {
+  color: var(--mndw-danger);
+}
+
+.mndw-grid-tile-menu__item--danger:hover {
+  background: var(--mndw-danger-bg);
 }
 
 .mndw-grid-tile-menu__icon,

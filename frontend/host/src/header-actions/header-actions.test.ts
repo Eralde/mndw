@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
-import {type MndwTooltip, defineMndwUi} from '@mndw/ui';
+import {type MndwButton, type MndwTooltip, defineMndwUi} from '@mndw/ui';
 import {createOverlayRuntime, createPluginOverlayService} from '../services/overlay/overlay-manager.svelte.js';
 import {type HeaderActionsMeasurement, createHeaderActions, splitHeaderActions} from './header-actions.js';
 
@@ -13,6 +13,21 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
+
+// Every button is `size` wide, except the ones named in `wide`.
+function stubButtonWidths(size: number, wide: Record<string, number> = {}): void {
+  const original = Reflect.get(Element.prototype, 'getBoundingClientRect') as (this: Element) => DOMRect;
+
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function(this: Element): DOMRect {
+    if (this.localName !== 'mndw-button') {
+      return original.call(this);
+    }
+
+    const name = this.getAttribute('aria-label') ?? this.textContent ?? '';
+
+    return {width: wide[name] ?? size} as DOMRect;
+  });
+}
 
 function setup(measurement: HeaderActionsMeasurement | null = null, moreLabel = (): string => 'More actions') {
   const runtime = createOverlayRuntime();
@@ -46,19 +61,25 @@ const THREE_ACTIONS = [
 
 describe('header action splitting', () => {
   it.each([
-    {name: 'everything fits', input: {count: 3, availablePx: 90, buttonPx: 28, gapPx: 2}, expected: 3},
-    {name: 'the more button takes the last slot', input: {count: 3, availablePx: 60, buttonPx: 28, gapPx: 2},
-      expected: 1},
-    {name: 'nothing fits inline', input: {count: 3, availablePx: 28, buttonPx: 28, gapPx: 2}, expected: 0},
-    {name: 'no actions', input: {count: 0, availablePx: 28, buttonPx: 28, gapPx: 2}, expected: 0},
+    {name: 'everything fits', input: {widths: [28, 28, 28], availablePx: 90}, expected: 3},
+    {name: 'the more button takes the last slot', input: {widths: [28, 28, 28], availablePx: 60}, expected: 1},
+    {name: 'nothing fits inline', input: {widths: [28, 28, 28], availablePx: 28}, expected: 0},
+    {name: 'no actions', input: {widths: [], availablePx: 28}, expected: 0},
+    {name: 'a wide text button leaves first', input: {widths: [28, 28, 90], availablePx: 100}, expected: 2},
+    {name: 'a wide text button first takes the room of two', input: {widths: [90, 28, 28], availablePx: 100},
+      expected: 0},
+    {name: 'the more button is counted', input: {widths: [28, 30], availablePx: 58}, expected: 1},
+    {name: 'the more button is not needed when all fit', input: {widths: [28, 28], availablePx: 58}, expected: 2},
   ])('$name', ({input, expected}) => {
-    expect(splitHeaderActions(input)).toBe(expected);
+    expect(splitHeaderActions({...input, morePx: 28, gapPx: 2})).toBe(expected);
   });
 });
 
 describe('header actions', () => {
   it('keeps focus on a retained action that stays inline', () => {
-    const {actionsElement, actions} = setup({availablePx: 60, buttonPx: 28, gapPx: 2});
+    stubButtonWidths(28);
+
+    const {actionsElement, actions} = setup({availablePx: 60, gapPx: 2});
 
     actions.setActions(THREE_ACTIONS);
     actionsElement.querySelector<HTMLElement>('mndw-button')?.focus();
@@ -68,8 +89,11 @@ describe('header actions', () => {
   });
 
   it('moves focus to the more button when the focused action is pushed into the menu', () => {
+    stubButtonWidths(28);
+
     const [first, second, third] = THREE_ACTIONS;
-    const {actionsElement, actions} = setup({availablePx: 60, buttonPx: 28, gapPx: 2});
+
+    const {actionsElement, actions} = setup({availablePx: 60, gapPx: 2});
 
     actions.setActions(THREE_ACTIONS);
     actionsElement.querySelector<HTMLElement>('mndw-button')?.focus();
@@ -89,7 +113,9 @@ describe('header actions', () => {
   });
 
   it('removes the buttons and closes the open menu on clear', async () => {
-    const {runtime, actionsElement, actions} = setup({availablePx: 60, buttonPx: 28, gapPx: 2});
+    stubButtonWidths(28);
+
+    const {runtime, actionsElement, actions} = setup({availablePx: 60, gapPx: 2});
 
     actions.setActions(THREE_ACTIONS);
     actionsElement.querySelector<HTMLElement>('mndw-button[aria-haspopup="menu"]')?.click();
@@ -128,8 +154,10 @@ describe('header actions', () => {
   });
 
   it('re-reads the more label on refresh', () => {
+    stubButtonWidths(28);
+
     let label = 'More actions';
-    const {actionsElement, actions} = setup({availablePx: 60, buttonPx: 28, gapPx: 2}, () => label);
+    const {actionsElement, actions} = setup({availablePx: 60, gapPx: 2}, () => label);
 
     actions.setActions(THREE_ACTIONS);
 
@@ -178,5 +206,197 @@ describe('header actions', () => {
     actions.clear();
 
     expect(disconnect).toHaveBeenCalled();
+  });
+
+  it('moves a wide text button into the menu before the icons and measures it again on a new set', () => {
+    stubButtonWidths(28, {'Download log': 100});
+
+    const {actionsElement, actions} = setup({availablePx: 140, gapPx: 2});
+    const text = {id: 'download', label: 'Download log', showLabel: true, onClick: vi.fn()};
+    const icons = THREE_ACTIONS.slice(0, 2);
+    const inlineLabels = (): (string | null)[] =>
+      [...actionsElement.querySelectorAll('mndw-button')].map((button) => button.getAttribute('aria-label'));
+
+    actions.setActions([...icons, text]);
+
+    expect(inlineLabels()).toEqual(['First', 'Second', 'More actions']);
+
+    actions.setActions([...icons, {...text, label: 'Download'}]);
+
+    expect(inlineLabels()).toEqual(['First', 'Second', null]);
+  });
+
+  it('reuses the widths on a resize and measures again when the pointer type changes', () => {
+    stubButtonWidths(28);
+
+    let resize = (): void => {};
+    let pointerChange: unknown = (): void => {};
+    const measurement = {availablePx: 200, gapPx: 2};
+
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(callback: () => void) {
+          resize = callback;
+        }
+
+        public observe(): void {}
+        public disconnect(): void {}
+      },
+    );
+    vi.stubGlobal('matchMedia', (): object => ({
+      addEventListener: (_type: string, listener: unknown): void => {
+        pointerChange = listener;
+      },
+      removeEventListener: (): void => {},
+    }));
+
+    const {actionsElement, actions} = setup(measurement);
+    const widthOf = vi.spyOn(Element.prototype, 'getBoundingClientRect');
+
+    actions.setActions(THREE_ACTIONS);
+    widthOf.mockClear();
+    measurement.availablePx = 60;
+    resize();
+
+    expect(actionsElement.querySelectorAll('mndw-button')).toHaveLength(2);
+    expect(widthOf).not.toHaveBeenCalled();
+
+    (pointerChange as () => void)();
+
+    expect(widthOf).toHaveBeenCalled();
+  });
+
+  it('keeps every button inline when the buttons have no width', () => {
+    const {actionsElement, actions} = setup({availablePx: 10, gapPx: 2});
+
+    actions.setActions(THREE_ACTIONS);
+
+    expect(actionsElement.querySelectorAll('mndw-button')).toHaveLength(3);
+    expect(actionsElement.querySelector('mndw-button[aria-haspopup="menu"]')).toBeNull();
+  });
+
+  it('draws a visible label as the name, without aria-label or tooltip, and keeps focus when it changes', () => {
+    const {actionsElement, actions} = setup();
+    const action = {id: 'log', icon: 'download', label: 'Download log', onClick: vi.fn()};
+
+    actions.setActions([action]);
+
+    const button = actionsElement.querySelector<HTMLElement>('mndw-button');
+    const tooltip = actionsElement.querySelector<MndwTooltip>('mndw-tooltip');
+
+    expect(button?.getAttribute('aria-label')).toBe('Download log');
+    expect(tooltip?.text).toBe('Download log');
+    expect(button?.querySelector('.mndw-header-action__label')).toBeNull();
+
+    button?.focus();
+    actions.setActions([{...action, showLabel: true}]);
+
+    expect(actionsElement.querySelector('mndw-button')).toBe(button);
+    expect(document.activeElement).toBe(button);
+    expect(button?.hasAttribute('aria-label')).toBe(false);
+    expect(tooltip?.text).toBe('');
+    expect(button?.querySelector('.mndw-header-action__label')?.textContent).toBe('Download log');
+    expect(button?.querySelector('mndw-icon')?.getAttribute('name')).toBe('download');
+
+    actions.setActions([{id: 'log', label: 'Download log', onClick: vi.fn()}]);
+
+    expect(button?.querySelector('mndw-icon')).toBeNull();
+    expect(button?.querySelector('.mndw-header-action__label')?.textContent).toBe('Download log');
+  });
+
+  it('marks a danger action in the button and in its menu item', () => {
+    stubButtonWidths(28);
+
+    const {runtime, actionsElement, actions} = setup({availablePx: 60, gapPx: 2});
+
+    actions.setActions([
+      {id: 'keep', icon: 'eye', label: 'Keep', onClick: vi.fn()},
+      {id: 'clear', label: 'Clear', danger: true, onClick: vi.fn()},
+      {id: 'drop', icon: 'x', label: 'Drop', danger: true, onClick: vi.fn()},
+    ]);
+
+    expect(actionsElement.querySelector('mndw-button[data-tone="danger"]')).toBeNull();
+
+    actionsElement.querySelector<HTMLElement>('mndw-button[aria-haspopup="menu"]')?.click();
+
+    const layer = runtime.store.layers[0];
+    const items = layer?.contentElement.querySelectorAll('.mndw-grid-tile-menu__item--danger');
+
+    expect(items).toHaveLength(2);
+    expect(layer?.contentElement.querySelector('[data-menu-item-id="clear"] mndw-icon')?.getAttribute('name'))
+      .toBeNull();
+  });
+
+  it('splits a new set once its buttons have rendered and have a width', async () => {
+    const original = Reflect.get(Element.prototype, 'getBoundingClientRect') as (this: Element) => DOMRect;
+
+    vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function(this: Element): DOMRect {
+      return this.localName === 'mndw-button'
+        ? {width: (this as MndwButton).hasUpdated ? 28 : 0} as DOMRect
+        : original.call(this);
+    });
+
+    const {actionsElement, actions} = setup({availablePx: 60, gapPx: 2});
+
+    actions.setActions(THREE_ACTIONS);
+
+    expect(actionsElement.querySelectorAll('mndw-button')).toHaveLength(3);
+
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(actionsElement.querySelectorAll('mndw-button')).toHaveLength(2);
+    expect(actionsElement.querySelector('mndw-button[aria-haspopup="menu"]')).not.toBeNull();
+  });
+
+  it('keeps the buttons inline and stops trying when they never get a width', async () => {
+    const {actionsElement, actions} = setup({availablePx: 10, gapPx: 2});
+
+    actions.setActions(THREE_ACTIONS);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(actionsElement.querySelectorAll('mndw-button')).toHaveLength(3);
+  });
+
+  it('removes the pointer listener when the set is emptied and on clear', () => {
+    const removeEventListener = vi.fn();
+
+    vi.stubGlobal('matchMedia', (): object => ({addEventListener: vi.fn(), removeEventListener}));
+
+    const {actions} = setup();
+
+    actions.setActions(THREE_ACTIONS);
+    actions.setActions([]);
+
+    expect(removeEventListener).toHaveBeenCalledTimes(1);
+
+    actions.setActions(THREE_ACTIONS);
+    actions.clear();
+
+    expect(removeEventListener).toHaveBeenCalledTimes(2);
+  });
+
+  it('marks an inline danger button', () => {
+    const {actionsElement, actions} = setup();
+
+    actions.setActions([{id: 'clear', label: 'Clear', danger: true, onClick: vi.fn()}]);
+
+    expect(actionsElement.querySelector('mndw-button')?.getAttribute('data-tone')).toBe('danger');
+  });
+
+  it('does not reinsert the icon or the label when nothing moved', () => {
+    const {actionsElement, actions} = setup();
+    const action = {id: 'log', icon: 'download', label: 'Download log', showLabel: true, onClick: vi.fn()};
+
+    actions.setActions([action]);
+
+    const button = actionsElement.querySelector('mndw-button');
+    const icon = button?.querySelector('mndw-icon');
+    const prepend = vi.spyOn(Element.prototype, 'prepend');
+
+    actions.setActions([{...action, disabled: true}]);
+
+    expect(prepend).not.toHaveBeenCalled();
+    expect(button?.querySelector('mndw-icon')).toBe(icon);
   });
 });

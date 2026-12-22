@@ -3,8 +3,8 @@ import type {OverlayService, TileAction} from '@mndw/sdk';
 import {type TileMenuItem, createTileMenu} from '../dashboard/tile-menu.js';
 
 export interface HeaderActionsMeasurement {
+  /** The header's free width for the group: the "⋯" button and the inline buttons share it. */
   readonly availablePx: number;
-  readonly buttonPx: number;
   readonly gapPx: number;
 }
 
@@ -40,40 +40,48 @@ interface ActionButton {
   readonly tooltip: MndwTooltip;
   readonly button: MndwButton;
   readonly icon: HTMLElement;
+  readonly text: HTMLElement;
   action: TileAction;
+  /** Measured after the last `setActions`; 0 until the header could be measured. */
+  widthPx: number;
 }
 
 const warnedIcons = new Set<string>();
 const ICON_NAMES: ReadonlySet<string> = new Set(MNDW_ICON_NAMES);
 
+/**
+ * How many leading buttons stay inline. When not all fit, the "⋯" button and one more gap must fit too, so the last
+ * buttons go into the menu first. With equal widths this is the answer for one shared button size.
+ */
 export function splitHeaderActions(options: {
-  count: number;
+  widths: readonly number[];
   availablePx: number;
-  buttonPx: number;
+  morePx: number;
   gapPx: number;
 }): number {
-  const {count, availablePx, buttonPx, gapPx} = options;
-  const actionCount = Math.max(0, Math.floor(count));
+  const {widths, availablePx, morePx, gapPx} = options;
 
-  if (actionCount === 0) {
+  if (widths.length === 0) {
     return 0;
   }
 
-  const fullWidth = actionCount * buttonPx + Math.max(0, actionCount - 1) * gapPx;
+  const sum = (count: number): number => widths.slice(0, count).reduce((total, width) => total + width, 0);
 
-  if (fullWidth <= availablePx) {
-    return actionCount;
+  if (sum(widths.length) + (widths.length - 1) * gapPx <= availablePx) {
+    return widths.length;
   }
 
-  for (let inlineCount = actionCount - 1; inlineCount >= 0; inlineCount -= 1) {
-    const widthWithMore = (inlineCount + 1) * buttonPx + inlineCount * gapPx;
-
-    if (widthWithMore <= availablePx) {
+  for (let inlineCount = widths.length - 1; inlineCount >= 0; inlineCount -= 1) {
+    if (sum(inlineCount) + inlineCount * gapPx + morePx <= availablePx) {
       return inlineCount;
     }
   }
 
   return 0;
+}
+
+function resolveIconName(icon: string): string {
+  return ICON_NAMES.has(icon) ? icon : 'circle-question-mark';
 }
 
 function invokeAction(
@@ -97,30 +105,61 @@ function setActionButton(
   action: TileAction,
   options: Pick<HeaderActionsOptions, 'describeUnknownIcon'>,
 ): void {
-  const {button, icon, tooltip} = actionButton;
-  const iconName = ICON_NAMES.has(action.icon) ? action.icon : 'circle-question-mark';
+  const {button, icon, text, tooltip} = actionButton;
+  const showLabel = action.showLabel ?? action.icon === undefined;
 
-  if (iconName !== action.icon) {
-    const warning = options.describeUnknownIcon(action.icon);
+  if (action.icon === undefined) {
+    icon.remove();
+  } else {
+    const iconName = resolveIconName(action.icon);
 
-    if (!warnedIcons.has(warning)) {
-      warnedIcons.add(warning);
-      console.warn(`[mndw] ${warning}.`);
+    if (iconName !== action.icon) {
+      const warning = options.describeUnknownIcon(action.icon);
+
+      if (!warnedIcons.has(warning)) {
+        warnedIcons.add(warning);
+        console.warn(`[mndw] ${warning}.`);
+      }
+    }
+
+    icon.setAttribute('name', iconName);
+
+    if (button.firstElementChild !== icon) {
+      button.prepend(icon);
     }
   }
 
   button.variant = action.pressed === undefined ? 'ghost' : 'raised';
   button.size = 'sm';
   button.disabled = action.disabled ?? false;
-  button.setAttribute('aria-label', action.label);
   button.toggleAttribute('aria-pressed', action.pressed !== undefined);
+  button.toggleAttribute('data-label-visible', showLabel);
+
+  if (action.danger === true) {
+    button.setAttribute('data-tone', 'danger');
+  } else {
+    button.removeAttribute('data-tone');
+  }
 
   if (action.pressed !== undefined) {
     button.setAttribute('aria-pressed', String(action.pressed));
   }
 
-  icon.setAttribute('name', iconName);
-  tooltip.text = action.label;
+  // A visible label is the button's name; an aria-label or a tooltip would only repeat it.
+  if (showLabel) {
+    text.textContent = action.label;
+
+    if (button.lastElementChild !== text) {
+      button.append(text);
+    }
+    button.removeAttribute('aria-label');
+    tooltip.text = '';
+  } else {
+    text.remove();
+    button.setAttribute('aria-label', action.label);
+    tooltip.text = action.label;
+  }
+
   actionButton.action = action;
 }
 
@@ -132,14 +171,16 @@ function createActionButton(
 
   const button = document.createElement('mndw-button');
   const icon = document.createElement('mndw-icon');
-  const actionButton: ActionButton = {tooltip, button, icon, action};
+  const text = document.createElement('span');
+  const actionButton: ActionButton = {tooltip, button, icon, text, action, widthPx: 0};
+
+  text.className = 'mndw-header-action__label';
 
   button.type = 'button';
   button.onclick = (event): void => {
     event.stopPropagation();
     invokeAction(actionButton.action, button, options.describe);
   };
-  button.append(icon);
   tooltip.append(button);
   setActionButton(actionButton, action, options);
 
@@ -158,7 +199,7 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
   const moreIcon = document.createElement('mndw-icon');
 
   moreButton.type = 'button';
-  moreButton.className = 'mndw-grid-tile__more';
+  moreButton.className = 'mndw-header-actions__more';
   moreButton.variant = 'ghost';
   moreButton.size = 'sm';
   moreButton.setAttribute('aria-label', moreLabel());
@@ -182,12 +223,37 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
   const resizeObserver = typeof ResizeObserver === 'undefined'
     ? null
     : new ResizeObserver((): void => resizeHandler());
+  // A coarse pointer makes the icon buttons larger, which no `setActions` call announces.
+  const coarsePointer = typeof window.matchMedia === 'function' ? window.matchMedia('(pointer: coarse)') : null;
+  let morePx = 0;
+  let widthsStale = true;
+  let watching = false;
+  let remeasureQueued = false;
+  const onPointerChange = (): void => {
+    widthsStale = true;
+    resizeHandler();
+  };
+
+  const watch = (on: boolean): void => {
+    if (on === watching) {
+      return;
+    }
+
+    watching = on;
+
+    if (on) {
+      coarsePointer?.addEventListener('change', onPointerChange);
+    } else {
+      coarsePointer?.removeEventListener('change', onPointerChange);
+    }
+  };
 
   const getMenuItems = (): TileMenuItem[] =>
-    overflowActions.map(({action, icon}) => ({
+    overflowActions.map(({action}) => ({
       id: action.id,
-      icon: icon.getAttribute('name') ?? 'circle-question-mark',
+      ...(action.icon === undefined ? {} : {icon: resolveIconName(action.icon)}),
       label: action.label,
+      ...(action.danger === true ? {danger: true} : {}),
       ...(action.pressed === undefined ? {} : {checked: action.pressed}),
       ...(action.disabled === undefined ? {} : {disabled: action.disabled}),
     }));
@@ -200,15 +266,76 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
     }
   };
 
+  // Puts every button and the "⋯" button into the group so each has a box, then reads their widths. False when one has
+  // no width (a hidden or detached header), so the caller keeps everything inline and tries again later.
+  const measureWidths = (): boolean => {
+    actionsElement.hidden = false;
+
+    for (const {tooltip} of buttons.values()) {
+      if (tooltip.parentElement !== actionsElement) {
+        actionsElement.append(tooltip);
+      }
+    }
+
+    if (moreTooltip.parentElement !== actionsElement) {
+      actionsElement.append(moreTooltip);
+    }
+
+    for (const actionButton of buttons.values()) {
+      actionButton.widthPx = actionButton.button.getBoundingClientRect().width;
+    }
+
+    morePx = moreButton.getBoundingClientRect().width;
+
+    return morePx > 0 && [...buttons.values()].every(({widthPx}) => widthPx > 0);
+  };
+
+  // A button created in this pass has no box until its elements render, which is a microtask later. Measuring again
+  // then still happens before paint. Once per `setActions`, so a header that is really hidden can't loop.
+  const remeasureAfterRender = (): void => {
+    if (remeasureQueued) {
+      return;
+    }
+
+    remeasureQueued = true;
+
+    const pending = [
+      moreTooltip,
+      moreButton,
+      ...[...buttons.values()].flatMap(({tooltip, button}) => [tooltip, button]),
+    ]
+      .map((element) => element.updateComplete);
+
+    void Promise.all(pending).then((): void => {
+      if (active) {
+        resizeHandler();
+      }
+    });
+  };
+
   const renderActions = (): number => {
     if (!active) {
       return 0;
     }
 
     const measurement = measure();
-    const inlineCount = measurement === null
+
+    if (measurement !== null && widthsStale) {
+      if (measureWidths()) {
+        widthsStale = false;
+      } else {
+        remeasureAfterRender();
+      }
+    }
+
+    const inlineCount = measurement === null || widthsStale
       ? buttons.size
-      : splitHeaderActions({count: buttons.size, ...measurement});
+      : splitHeaderActions({
+        widths: [...buttons.values()].map(({widthPx}) => widthPx),
+        availablePx: measurement.availablePx,
+        morePx,
+        gapPx: measurement.gapPx,
+      });
     const nextOverflow = [...buttons.values()].slice(inlineCount);
     const overflowChanged = nextOverflow.map(({action}) => action.id).join('\u0000')
       !== overflowActions.map(({action}) => action.id).join('\u0000');
@@ -310,6 +437,10 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
         buttons.set(actionId, actionButton);
       }
 
+      widthsStale = true;
+      remeasureQueued = false;
+      watch(nextButtons.size > 0);
+
       if (nextButtons.size === 0) {
         resizeObserver?.disconnect();
       } else {
@@ -355,6 +486,7 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
 
       active = false;
       menu.close();
+      watch(false);
       resizeObserver?.disconnect();
       resizeHandler = (): void => {};
       moreButton.onclick = null;

@@ -9,10 +9,20 @@ export interface TileActionEvent {
 export interface TileAction {
   /** Unique in the set. A button keeps its element and focus across `setActions` calls with the same id. */
   readonly id: string;
-  /** A `<mndw-icon>` name. An unknown name draws a fallback icon and logs one warning. */
-  readonly icon: string;
-  /** The accessible name and tooltip; the plugin translates it. The tile menu shows it as the item's text. */
+  /** A `<mndw-icon>` name. Optional when the label shows. An unknown name draws a fallback icon and logs one warning. */
+  readonly icon?: string;
+  /**
+   * The accessible name; the tooltip when the label is hidden; the plugin translates it. The header menu shows it as
+   * the item's text.
+   */
   readonly label: string;
+  /**
+   * True: the button shows the label as text, after the icon when there is one. Not given: true without an icon,
+   * false with one. False without an icon throws.
+   */
+  readonly showLabel?: boolean;
+  /** True: a destructive action, drawn in the danger color, in the menu too. Not with `pressed`. */
+  readonly danger?: boolean;
   /** Given: a toggle (raised look, `aria-pressed`). Not given: a plain action (ghost look). */
   readonly pressed?: boolean;
   readonly disabled?: boolean;
@@ -76,6 +86,20 @@ export function assertTileActions(
 
     if (typeof candidate.onClick !== 'function') {
       throw new TypeError(`${api} action "${candidate.id}" needs an onClick function.`);
+    }
+
+    for (const field of ['showLabel', 'danger'] as const) {
+      if (candidate[field] !== undefined && typeof candidate[field] !== 'boolean') {
+        throw new TypeError(`${api} action "${candidate.id}" ${field} must be a boolean.`);
+      }
+    }
+
+    if (candidate.showLabel === false && candidate.icon === undefined) {
+      throw new TypeError(`${api} action "${candidate.id}" needs an icon or a visible label.`);
+    }
+
+    if (candidate.danger === true && candidate.pressed !== undefined) {
+      throw new TypeError(`${api} action "${candidate.id}" can't be both danger and a toggle.`);
     }
   }
 }

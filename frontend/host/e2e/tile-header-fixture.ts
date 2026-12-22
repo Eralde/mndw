@@ -22,6 +22,7 @@ interface TileHeaderFixture {
   geometry: () => FixtureGeometry;
   savedHeight: () => number | null;
   setContentHeight: (height: number) => void;
+  setActions: (labels: string[]) => void;
 }
 
 declare global {
@@ -127,6 +128,17 @@ headerMount.setActions([
     label: 'Third action',
     onClick: (): void => {},
   },
+  {
+    id: 'text',
+    label: 'Download log',
+    onClick: (): void => {},
+  },
+  {
+    id: 'clear',
+    label: 'Clear log',
+    danger: true,
+    onClick: (): void => {},
+  },
 ]);
 
 grid.on('change', () => {
@@ -159,5 +171,8 @@ window.tileHeaderFixture = {
   },
   setContentHeight: (height): void => {
     content.style.height = `${height}px`;
+  },
+  setActions: (labels): void => {
+    headerMount.setActions(labels.map((label) => ({id: label, icon: 'settings', label, onClick: (): void => {}})));
   },
 };

@@ -1542,6 +1542,23 @@ func TestUploadNonZip(t *testing.T) {
 	assertCode(t, resp, "INVALID_ZIP")
 }
 
+func TestUploadRejectsManifestPathCollision(t *testing.T) {
+	srv, _ := newTestServer(t)
+	response := upload(t, srv, makeZipEntries(t,
+		zipTestEntry{name: "manifest.json", content: noBackendManifest},
+		zipTestEntry{name: "./manifest.json", content: `{"manifestVersion":1}`},
+		zipTestEntry{name: "index.js", content: "x"},
+	))
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", response.StatusCode)
+	}
+
+	assertCode(t, response, "INVALID_ZIP")
+}
+
 func TestUploadMissingManifest(t *testing.T) {
 	srv, _ := newTestServer(t)
 	resp := upload(t, srv, makeZip(t, map[string]string{"index.js": "x"}))

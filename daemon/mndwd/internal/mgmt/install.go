@@ -64,6 +64,12 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 		return
 	}
 
+	if archiveErr := validateArchivePaths(zr); archiveErr != nil {
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidZip, "upload is not a valid zip archive"))
+
+		return
+	}
+
 	manifestBytes, readErr := readManifestFromZip(zr)
 
 	if readErr != nil {

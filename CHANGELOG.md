@@ -64,6 +64,8 @@ A part with nothing in it is left out.
   readable with Russian speed labels and gigabit rates; before, the scale labels left it almost no room.
 - On a card two columns wide, the close button stays inside the card header: the title gives way first, and
   the header buttons go into the "⋯" menu.
+- Uploading or updating a plugin refuses an archive in which two files end up with the same path (for example
+  `manifest.json` and `./manifest.json`), so the plugin you approve is the one that gets installed.
 
 ### For plugin authors
 

@@ -189,6 +189,69 @@ func stageServiceUpdate(t *testing.T, handler *Handler, version string, protocol
 	return plan, data
 }
 
+func TestParseUpdateArchiveRejectsDuplicateCleanPaths(t *testing.T) {
+	data := makeZipEntries(t,
+		zipTestEntry{name: "manifest.json", content: serviceUpdateManifest(t, "2.0.0", 1, nil, nil)},
+		zipTestEntry{name: "index.js", content: "first"},
+		zipTestEntry{name: "index.js", content: "second"},
+	)
+
+	_, apiErr := parseUpdateArchive(data)
+	if apiErr == nil || apiErr.Code != httpx.CodeInvalidZip {
+		t.Fatalf("parseUpdateArchive error = %v, want %s", apiErr, httpx.CodeInvalidZip)
+	}
+}
+
+func TestUploadRejectsAmbiguousUpdateAndAcceptsNormalArchives(t *testing.T) {
+	srv, store, _, _ := newLifecycleHarness(t, passthroughRuntime{}, nil)
+
+	installResponse := upload(t, srv, makeZip(t, map[string]string{
+		"manifest.json": noBackendManifest,
+		"index.js":      "first",
+	}))
+	installResponse.Body.Close()
+
+	if installResponse.StatusCode != http.StatusCreated {
+		t.Fatalf("install status = %d, want 201", installResponse.StatusCode)
+	}
+
+	maliciousUpdate := strings.Replace(noBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
+	failedUpdate := upload(t, srv, makeZipEntries(t,
+		zipTestEntry{name: "manifest.json", content: maliciousUpdate},
+		zipTestEntry{name: "index.js", content: "first"},
+		zipTestEntry{name: "index.js", content: "second"},
+	))
+
+	if failedUpdate.StatusCode != http.StatusBadRequest {
+		failedUpdate.Body.Close()
+		t.Fatalf("ambiguous update status = %d, want 400", failedUpdate.StatusCode)
+	}
+
+	assertCode(t, failedUpdate, httpx.CodeInvalidZip)
+	failedUpdate.Body.Close()
+
+	unchanged, exists := store.Get("hello")
+	if !exists || unchanged.Version != "1.0.0" || unchanged.PendingUpdate != nil {
+		t.Fatalf("plugin after ambiguous update = %+v, exists=%t", unchanged, exists)
+	}
+
+	validUpdate := strings.Replace(noBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
+	updateResponse := upload(t, srv, makeZip(t, map[string]string{
+		"manifest.json": validUpdate,
+		"index.js":      "second",
+	}))
+	updateResponse.Body.Close()
+
+	if updateResponse.StatusCode != http.StatusAccepted {
+		t.Fatalf("update status = %d, want 202", updateResponse.StatusCode)
+	}
+
+	updated, exists := store.Get("hello")
+	if !exists || updated.PendingUpdate == nil || updated.PendingUpdate.Version != "2.0.0" {
+		t.Fatalf("plugin after normal update = %+v, exists=%t", updated, exists)
+	}
+}
+
 func TestApprovedUpdateMovesPluginOriginWithTheArchiveSource(t *testing.T) {
 	tests := []struct {
 		name          string

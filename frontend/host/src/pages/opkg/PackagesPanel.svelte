@@ -28,7 +28,6 @@ import type {PackageCellRow, PackageRowAction} from './package-actions-renderer.
 import {packageDetailRenderer} from './package-detail-renderer.svelte.js';
 import type {PackageDetailCache, PackageDetailState} from './PackageDetailCell.svelte';
 import {compareVersions} from './compare-versions.js';
-import EmptyState from '../../components/EmptyState.svelte';
 import {observeCompactPanelWidth} from './panel-width.js';
 
 interface Props {
@@ -715,17 +714,15 @@ onMount(() => {
       </div>
     {/if}
     {#if listLoading && packages.length === 0}
-      <div
-        class="msg-cell"
-        role="status"
-      >
-        {hostT('packages.loading')}
+      <div class="msg-cell">
+        <mndw-spinner label={hostT('packages.loading')}></mndw-spinner>
       </div>
     {:else if !(loadError && packages.length === 0)}
       {#if filtered.length === 0}
-        <EmptyState
-          mode="compact"
-          title={hostT(
+        <mndw-empty-state
+          compact
+          icon={packages.length === 0 ? 'app-window' : 'search'}
+          heading={hostT(
             packages.length === 0 ? 'packages.empty' : 'packages.no-match',
           )}
           text={hostT(
@@ -733,10 +730,25 @@ onMount(() => {
               ? 'packages.empty-next'
               : 'packages.no-match-next',
           )}
-          action={packages.length === 0
-          ? {label: hostT('packages.refresh'), onActivate: () => void fetchPackages(), variant: 'secondary'}
-          : {label: hostT('packages.show-all'), onActivate: showAllPackages, variant: 'secondary'}}
-        />
+        >
+          {#if packages.length === 0}
+            <mndw-button
+              slot="action"
+              variant="secondary"
+              onclick={() => void fetchPackages()}
+            >
+              {hostT('packages.refresh')}
+            </mndw-button>
+          {:else}
+            <mndw-button
+              slot="action"
+              variant="secondary"
+              onclick={showAllPackages}
+            >
+              {hostT('packages.show-all')}
+            </mndw-button>
+          {/if}
+        </mndw-empty-state>
       {:else}
         <mndw-table
           bind:this={tableElement}

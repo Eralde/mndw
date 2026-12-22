@@ -42,6 +42,7 @@ import Sidebar from './Sidebar.svelte';
 import Header from './Header.svelte';
 import {SIDEBAR_TOGGLE_ID} from './ids.js';
 import {createHostServicesContext} from '../host-services-context.js';
+import {hintOf, isHiddenFromAssistiveTech} from '../testing/tooltip-hint.js';
 import {createTestLocaleController} from '../testing/test-locale.js';
 import type {MenuLayoutV1, MenuState} from './menu/menu-layout.js';
 
@@ -184,7 +185,8 @@ describe('Sidebar', () => {
       expect(separator).not.toBeNull();
       expect(separator?.tagName).toBe('HR');
       expect(separator?.textContent).toBe('');
-      expect(separator?.nextElementSibling?.getAttribute('href')).toBe('/alpha-status');
+      // Each plugin link sits in its own tooltip, which only shows a hint for a failed page.
+      expect(separator?.nextElementSibling?.querySelector('a')?.getAttribute('href')).toBe('/alpha-status');
 
       void unmount(component);
     });
@@ -239,7 +241,9 @@ describe('Sidebar', () => {
 
       expect(link).not.toBeNull();
       expect(link?.textContent ?? '').toContain('Failed page');
-      expect(warning?.getAttribute('title')).toBe('Page failed to load');
+      expect(warning?.getAttribute('title')).toBeNull();
+      expect(hintOf(link)).toBe('Page failed to load');
+      expect(isHiddenFromAssistiveTech(link)).toBe(false);
       expect(link?.querySelector('.mndw-visually-hidden')?.textContent).toBe('Page failed to load');
 
       getPages.mockReturnValue([failedPage]);

@@ -19,6 +19,8 @@ A part with nothing in it is left out.
 - An Internet card for the dashboard: every internet connection in the device's priority order, with its state,
   a switch to turn it on or off, a traffic chart and details. In access point and extender modes it shows no
   connections.
+  Its header has a settings button (details in one or two columns; two become one on a narrow card) and a
+  "Fit height to content" button.
 
 #### Changed
 
@@ -26,12 +28,21 @@ A part with nothing in it is left out.
 - `opkg remove mndw` deletes mndw's temporary files (rollback copies, logs, runtime folders), keeps your data and
   the feed, and prints what is left with one command that deletes the data and unused packages and one that deletes
   the feed.
+- The mndw package installs `ca-bundle` (root certificates for HTTPS) by itself. The removal command printed
+  after `opkg remove mndw` never offers it, since other tools may need it.
+- After `opkg remove mndw`, the printed command no longer lists `ttyd` or `wget-ssl` if you installed them yourself.
 - Deleting a plugin in Settings can also delete the packages it installed: two boxes, both checked, delete its data
   and delete its packages (listed by name; only packages nothing else on the device needs). After the delete a
   notice says which packages were removed or kept.
 - Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.
+- Loading states in Settings and on the dashboard show a spinner, and the heading of an empty dashboard is smaller.
+- Hints in the header, the sidebar, the package and service tables and the plugin list open on keyboard focus and on a
+  tap, not only under the mouse. A package name, description or version that is cut off shows in full in its hint,
+  and a locked autostart switch says why it is locked.
+- The ports, traffic chart, clients and device information cards have their settings button in the card header
+  instead of inside the card. The device information card also gets a "Fit height to content" button there.
 
 #### Fixed
 
@@ -39,10 +50,28 @@ A part with nothing in it is left out.
   timeout, and the connection is opened again only after three timeouts in a row.
 - After an upgrade the browser could keep old dashboard and plugin files (a card kept its old look until
   a hard reload). mndwd now tags each file by its content, so a changed file is always downloaded again.
+- When you drag the edge of a card to the top or bottom of the dashboard, the dashboard now keeps scrolling
+  while you hold it there, faster nearer the edge, and the edge stays under the pointer.
 - A custom palette saved by an older version no longer falls back to the default colours after an upgrade.
 
 ### For plugin authors
 
+- **Breaking:** the shared `.mndw-spinner`, `.mndw-status-dot`, `.mndw-empty`, `.mndw-card` and `.mndw-toolbar`
+  styles are removed. Use `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` for those states, and give
+  cards and toolbars your own layout CSS. See [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+- `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` are new in `@mndw/ui`: a loading indicator that
+  screen readers announce, a status marker that always has a text label, and an empty-content block with an icon,
+  heading, text and an action slot. Their default labels are translated.
+- `context.tile` lets a widget use its tile header: `setActions` draws icon buttons in one look (raised for
+  toggles, ghost for actions) with names, tooltips and `aria-pressed`, and `useHeaderSlot` gives a container the
+  widget fills itself. Buttons that do not fit a narrow tile go into a "⋯" menu. `context.tile.fitHeight()` sets the
+  tile's height to its content and saves it. `context.tile.setTitle` replaces `setTileTitle`, which stays as a
+  deprecated alias.
+- `<mndw-tooltip>` no longer adds `aria-describedby` when its text is the same as the trigger's accessible name, so a
+  screen reader says "Settings, button" instead of "Settings, button, Settings". The name is read from `aria-label`,
+  an `aria-labelledby` target inside the trigger or its visible text; a trigger with a `<label>` or an outside
+  `aria-labelledby` target is still described, and one whose label text is hidden by CSS needs an `aria-label`. The
+  tooltip page now says never to put `aria-hidden` on the tooltip: it hides the wrapped control too.
 - The author site has a Changelog page, and the READMEs of `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` link to it.
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all
@@ -71,6 +100,11 @@ A part with nothing in it is left out.
 - `<mndw-table>` warns once in the console when its pinned (`sticky`) columns take more than half of the visible
   table, naming the table, the columns and their widths. Pinning itself does not change; see the table page for a
   compact layout on narrow screens.
+- `mndw zip` gives byte-identical archives for the same plugin folder on any machine and in any time zone: entries
+  are sorted and every file gets the same fixed date (1980-01-01).
+- `<mndw-table>`: forward Tab reaches buttons, switches and other controls in the cells; it used to skip them and
+  jump past the table. A scrolling table with no controls in its cells is a Tab stop in Chrome, Edge and Firefox,
+  so the arrow keys scroll it (Safari does not focus such areas).
 
 ## 0.7.0 — 2026-12-20
 

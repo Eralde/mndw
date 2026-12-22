@@ -171,9 +171,11 @@ describe('GeneralSettings telemetry section', () => {
       '#mndw-background-router-access',
     );
     const telemetrySection = target.querySelector<HTMLElement>('#mndw-telemetry');
+    const loading = routerAccessSection?.querySelector('mndw-spinner');
 
     expect(routerAccessSection).not.toBeNull();
-    expect(routerAccessSection?.textContent).toContain('Loading background router access…');
+    await loading?.updateComplete;
+    expect(loading?.label).toContain('Loading background router access…');
     expect(telemetrySection).not.toBeNull();
 
     resolveCapability(disabledCapability);

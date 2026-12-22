@@ -115,6 +115,20 @@ async function computedStyle(locator: Locator, property: string): Promise<string
   return locator.evaluate((element, cssProperty) => getComputedStyle(element).getPropertyValue(cssProperty), property);
 }
 
+async function accessibleRole(page: Page, selector: string): Promise<string> {
+  const session = await page.context().newCDPSession(page);
+
+  try {
+    const {root} = await session.send('DOM.getDocument', {depth: -1, pierce: true});
+    const {nodeId} = await session.send('DOM.querySelector', {nodeId: root.nodeId, selector});
+    const {nodes} = await session.send('Accessibility.getPartialAXTree', {nodeId, fetchRelatives: false});
+
+    return String(nodes[0]?.role.value ?? '');
+  } finally {
+    await session.detach();
+  }
+}
+
 function colorChannels(color: string): [number, number, number] {
   const hex = /^#([\da-f]{6})$/iu.exec(color.trim());
 
@@ -488,7 +502,14 @@ test('button page renders live elements and keeps sidebar/footer titles as text'
 
   const buttons = page.locator('.ui-demo__preview mndw-button');
 
-  await expect(buttons).toHaveCount(9);
+  await expect.poll(() => buttons.count()).toBeGreaterThanOrEqual(9);
+  await expect(page.locator('.ui-demo__preview mndw-button:not([size="sm"]):not([size="md"])')).toHaveCount(0);
+
+  const variants = await buttons.evaluateAll((elements) => {
+    return Array.from(new Set(elements.map((element) => element.getAttribute('variant'))));
+  });
+
+  expect(variants).toEqual(expect.arrayContaining(['primary', 'secondary', 'ghost', 'danger', 'raised']));
 
   for (const button of await buttons.all()) {
     const bounds = await button.boundingBox();
@@ -560,17 +581,20 @@ test('slider formatter property survives SPA navigation and full load', async ({
   await expect(page.locator('.ui-demo__preview mndw-icon use').first()).toHaveAttribute('href', /.+/u);
 });
 
-test('CSS classes previews use kit table and toolbar styles', async ({page}) => {
+test('CSS classes preview uses the kit table and shared status elements', async ({page}) => {
   await page.setViewportSize({width: 1280, height: 900});
   await page.goto('ui/css-classes');
 
   const table = page.locator('.ui-demo__preview table.mndw-simple-table').first();
   const cell = table.locator('td').first();
-  const heading = page.locator('.ui-demo__preview .mndw-toolbar h3').first();
+  const statusDot = page.locator('.ui-demo__preview mndw-status-dot').first();
+  const emptyTitle = page.locator('.ui-demo__preview mndw-empty-state [part="title"]').first();
 
   await expect.poll(() => table.evaluate((element) => getComputedStyle(element).display)).toBe('table');
   await expect.poll(() => cell.evaluate((element) => getComputedStyle(element).borderLeftWidth)).toBe('0px');
-  await expect.poll(() => heading.evaluate((element) => getComputedStyle(element).marginTop)).toBe('0px');
+  await expect(statusDot).toHaveAttribute('state', 'success');
+  await expect.poll(() => accessibleRole(page, '.ui-demo__preview mndw-status-dot')).toBe('image');
+  await expect(emptyTitle).toHaveText('No connected clients');
 });
 
 test('theme toggle changes in both directions without a reload', async ({page}) => {
@@ -609,9 +633,10 @@ test('UI catalog navigation keeps the SPA alive and renders line chart data', as
     .click();
   await expect(page).toHaveURL(/\/mndw\/ui\/line-chart(?:\.html)?$/u);
   await expect.poll(() =>
-    page.locator('.ui-demo__preview mndw-line-chart').evaluate((chart) => {
-      return chart.shadowRoot?.querySelector('svg path')?.getAttribute('d') ?? '';
-    })
+    page.locator('.ui-demo__preview mndw-line-chart').first()
+      .evaluate((chart) => {
+        return chart.shadowRoot?.querySelector('svg path')?.getAttribute('d') ?? '';
+      })
   ).not.toBe('');
   await expect.poll(() =>
     page.evaluate(() => {
@@ -848,15 +873,20 @@ test('tooltip supports focus, hover, and Escape dismissal', async ({page}) => {
   await page.goto('ui/tooltip');
   await assertPreviews(page, 'ui/tooltip');
 
+  const describedTooltip = page.locator('.ui-demo__preview mndw-tooltip').nth(0);
+  const describedTrigger = describedTooltip.locator('mndw-button');
+  const describedTooltipId = await describedTooltip.getAttribute('id');
   const tooltip = page.locator('.ui-demo__preview mndw-tooltip').nth(1);
   const trigger = tooltip.locator('mndw-button');
   const button = trigger.locator('button');
-  const tooltipId = await tooltip.getAttribute('id');
+
+  await expect(describedTooltip).toHaveAttribute('text', 'Restarts the device immediately');
+  await expect(describedTrigger).toHaveAttribute('aria-describedby', describedTooltipId ?? '');
+  await expect(tooltip).toHaveAttribute('text', 'Refresh status');
+  await expect(trigger).not.toHaveAttribute('aria-describedby');
 
   await button.focus();
   await expect(tooltip).toHaveAttribute('open', '');
-  await expect(tooltip).toHaveAttribute('text', 'Refresh status');
-  await expect(trigger).toHaveAttribute('aria-describedby', tooltipId ?? '');
   await page.keyboard.press('Escape');
   await expect(tooltip).not.toHaveAttribute('open', '');
   await expect(button).toBeFocused();

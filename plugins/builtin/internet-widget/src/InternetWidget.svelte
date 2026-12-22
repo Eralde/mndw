@@ -5,11 +5,16 @@ import {createInterfaces} from '@mndw/sdk/interfaces';
 import {createTranslator} from '@mndw/sdk/svelte';
 import type {InterfaceStat} from '@rci-tools/interfaces';
 import ConnectionCard from './components/ConnectionCard.svelte';
+import {openSettingsDialog} from './open-settings-dialog.js';
 import {type WanConnection, buildConnections} from './model/connections.js';
 import {
   CONNECTIONS_KEY,
   type ConnectionViews,
+  DEFAULT_SETTINGS,
   NO_VIEWS,
+  SETTINGS_KEY,
+  type WidgetSettings,
+  parseSettings,
   parseStoredViews,
   viewOf,
   withChart,
@@ -58,6 +63,7 @@ let monotonicNow = $state(performance.now());
 let snapshotSampledAt = $state(0);
 let views = $state<ConnectionViews>(NO_VIEWS);
 let viewsLoaded = $state(false);
+let settings = $state<WidgetSettings>(DEFAULT_SETTINGS);
 let trafficByName = $state<Readonly<Record<string, InterfaceTraffic>>>({});
 let problemsByName = $state<Readonly<Record<string, TrafficProblem>>>({});
 let statsByName = $state<Readonly<Record<string, InterfaceStat>>>({});
@@ -66,6 +72,8 @@ let nameServers = $state<readonly NameServer[] | null>(null);
 let clock = $state<ClockSample | null>(null);
 let disposed = false;
 let viewsTouched = false;
+let settingsTouched = false;
+let settingsReady: Promise<void> = Promise.resolve();
 let clockReadAt = 0;
 // What the last started read asked for (`chart:<id>`, `details:<id>`): a block shown for another connection starts a
 // read at once.
@@ -201,6 +209,58 @@ function saveViews(next: ConnectionViews): void {
 
   void context.storage.instance.set(CONNECTIONS_KEY, JSON.stringify(views)).catch(() => undefined);
 }
+
+function updateSettings(next: WidgetSettings): void {
+  settingsTouched = true;
+  settings = next;
+
+  void context.storage.instance.set(SETTINGS_KEY, JSON.stringify(next)).catch(() => undefined);
+}
+
+function loadSettings(): Promise<void> {
+  return context.storage.instance.get(SETTINGS_KEY)
+    .then((text) => {
+      if (!settingsTouched && text !== null) {
+        try {
+          settings = parseSettings(JSON.parse(text) as unknown);
+        } catch {
+          settings = DEFAULT_SETTINGS;
+        }
+      }
+    })
+    .catch(() => undefined);
+}
+
+function openSettings(): void {
+  void settingsReady.then(() => {
+    if (!disposed) {
+      openSettingsDialog(context, settings, $translator, updateSettings);
+    }
+  });
+}
+
+$effect(() => {
+  const currentTranslator = $translator;
+
+  if (context.kind === 'widget') {
+    const tile = context.tile;
+
+    tile.setActions([
+      {
+        id: 'settings',
+        icon: 'settings',
+        label: currentTranslator.t('settings.open'),
+        onClick: openSettings,
+      },
+      {
+        id: 'fit-height',
+        icon: 'unfold-vertical',
+        label: currentTranslator.t('fit-height'),
+        onClick: () => tile.fitHeight(),
+      },
+    ]);
+  }
+});
 
 function showChart(connection: WanConnection, next: boolean): void {
   saveViews(withChart(views, connection.id, next));
@@ -344,6 +404,7 @@ function retryRead(): void {
 }
 
 onMount(() => {
+  settingsReady = loadSettings();
   const collections = interfaces.collection$.subscribe(applyCollection);
   const ticker = context.timers.createTicker();
   const ticks = ticker.tick$.subscribe(({timestamp}) => {
@@ -417,24 +478,19 @@ onMount(() => {
             </mndw-button>
           </div>
         {:else}
-          <p
+          <mndw-spinner
             class="internet-widget__loading"
-            role="status"
-          >
-            <span
-              class="mndw-spinner"
-              aria-hidden="true"
-            ></span>
-            {$translator.t('loading')}
-          </p>
+            label={$translator.t('loading')}
+          ></mndw-spinner>
         {/if}
       {:else if connectionList.length === 0}
-        <p
-          class="internet-widget__empty mndw-empty"
-          role="status"
-        >
-          {$translator.t('empty')}
-        </p>
+        <mndw-empty-state
+          class="internet-widget__empty"
+          compact
+          icon="activity"
+          heading={$translator.t('empty')}
+          heading-level="3"
+        ></mndw-empty-state>
       {:else}
         <div class="internet-widget__connections">
           {#each connectionList as connection, index (connection.id)}
@@ -454,6 +510,7 @@ onMount(() => {
               notice={notices[connection.id] ?? null}
               onToggle={switchConnection}
               chartShown={chartShown(connection.id)}
+              detailsColumns={settings.detailsColumns}
               traffic={trafficByName[connection.id] ?? null}
               trafficProblem={problemsByName[connection.id] ?? null}
               {clock}

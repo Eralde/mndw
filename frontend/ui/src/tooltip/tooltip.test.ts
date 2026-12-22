@@ -233,6 +233,25 @@ describe('<mndw-tooltip> trigger ownership', () => {
     expect(incoming.getAttribute('aria-describedby')).toBe(element.id);
   });
 
+  it('stops watching a replaced trigger', async () => {
+    const element = await mount('<mndw-tooltip text="Restarts now"><button>Restart</button></mndw-tooltip>');
+    const outgoing = trigger(element);
+    const incoming = document.createElement('button');
+
+    incoming.textContent = 'Reboot';
+    outgoing.replaceWith(incoming);
+    await settle(element, 2);
+
+    const updates = vi.spyOn(element, 'requestUpdate');
+
+    outgoing.setAttribute('aria-label', 'Restart');
+    await new Promise((resolve) => {
+      setTimeout(resolve, 0);
+    });
+
+    expect(updates).not.toHaveBeenCalled();
+  });
+
   it('releases its token on disconnect', async () => {
     const element = await mount(`
       <mndw-tooltip text="Restarts now">
@@ -245,6 +264,108 @@ describe('<mndw-tooltip> trigger ownership', () => {
     await settle(element, 2);
 
     expect((button.getAttribute('aria-describedby') ?? '').split(/\s+/u)).toEqual(['hint']);
+  });
+});
+
+describe('<mndw-tooltip> trigger name equal to the text', () => {
+  it.each([
+    ['aria-label', '<button aria-label="Settings"><i></i></button>'],
+    ['text content', '<button> Settings\n </button>'],
+    ['text of a descendant with its own aria-label', '<button><span aria-label="Settings">x</span></button>'],
+    ['aria-labelledby', '<button aria-labelledby="tip-name">x<span id="tip-name" hidden>Settings</span></button>'],
+    ['aria-label over different content', '<button aria-label="Settings">Cog</button>'],
+  ])('leaves out the description when the name comes from %s', async (_source, markup) => {
+    const element = await mount(`<mndw-tooltip text="Settings">${markup}</mndw-tooltip>`);
+
+    expect(trigger(element).hasAttribute('aria-describedby')).toBe(false);
+    expect(element.getAttribute('role')).toBe('tooltip');
+  });
+
+  it.each([
+    ['aria-label', '<button aria-label="Settings">Settings</button>', 'Open the settings page'],
+    ['text content', '<button>Settings</button>', 'Open the settings page'],
+    ['aria-label over the same content', '<button aria-label="Cog">Settings</button>', 'Settings'],
+    ['aria-hidden content', '<button><span aria-hidden="true">Settings</span></button>', 'Settings'],
+    ['display-none content', '<button><span style="display: none">Settings</span></button>', 'Settings'],
+    ['visibility-hidden content', '<button><span style="visibility: hidden">Settings</span></button>', 'Settings'],
+    ['a textarea value', '<textarea>Settings</textarea>', 'Settings'],
+  ])('still describes a trigger whose %s differs from the text', async (_source, markup, text) => {
+    const element = await mount(`<mndw-tooltip text="${text}">${markup}</mndw-tooltip>`);
+    const target = element.querySelector('button, textarea');
+
+    expect(target?.getAttribute('aria-describedby')).toBe(element.id);
+  });
+
+  it.each([
+    [
+      'outside the trigger',
+      '<span id="outside-name">Settings</span><mndw-tooltip text="Settings"><button aria-labelledby="outside-name">x</button></mndw-tooltip>',
+    ],
+    [
+      'missing',
+      '<mndw-tooltip text="Settings"><button aria-labelledby="missing-name">Settings</button></mndw-tooltip>',
+    ],
+  ])('still describes a trigger whose aria-labelledby target is %s', async (_case, html) => {
+    const element = await mount(html);
+
+    expect(trigger(element).getAttribute('aria-describedby')).toBe(element.id);
+  });
+
+  it('still describes a trigger named by a label', async () => {
+    const associated = await mount(
+      '<label for="delete">Delete account</label><mndw-tooltip text="Delete"><button id="delete">Delete</button></mndw-tooltip>',
+    );
+
+    expect(trigger(associated).getAttribute('aria-describedby')).toBe(associated.id);
+
+    const wrapping = await mount(
+      '<label>Delete account <mndw-tooltip text="Delete"><button>Delete</button></mndw-tooltip></label>',
+    );
+
+    expect(trigger(wrapping).getAttribute('aria-describedby')).toBe(wrapping.id);
+  });
+
+  it('still describes a custom-element trigger named by a label in its root', async () => {
+    const element = await mount(
+      '<label for="cog">Delete account</label><mndw-tooltip text="Delete"><span id="cog" role="button">Delete</span></mndw-tooltip>',
+    );
+
+    expect(element.querySelector('#cog')?.getAttribute('aria-describedby')).toBe(element.id);
+  });
+
+  it('keeps consumer tokens when it leaves its own out', async () => {
+    const element = await mount(`
+      <mndw-tooltip text="Settings">
+        <button aria-label="Settings" aria-describedby="hint">Cog</button>
+      </mndw-tooltip>
+    `);
+
+    expect(describedBy(element)).toEqual(['hint']);
+  });
+
+  it('follows the name and the text as they change', async () => {
+    const element = await mount(
+      '<mndw-tooltip text="Settings"><button aria-label="Settings">x</button></mndw-tooltip>',
+    );
+
+    expect(trigger(element).hasAttribute('aria-describedby')).toBe(false);
+
+    trigger(element).setAttribute('aria-label', 'Preferences');
+    await settle(element, 2);
+
+    expect(describedBy(element)).toEqual([element.id]);
+
+    trigger(element).textContent = 'Preferences';
+    trigger(element).removeAttribute('aria-label');
+    element.text = 'Preferences';
+    await settle(element, 2);
+
+    expect(trigger(element).hasAttribute('aria-describedby')).toBe(false);
+
+    trigger(element).textContent = 'Options';
+    await settle(element, 2);
+
+    expect(describedBy(element)).toEqual([element.id]);
   });
 });
 

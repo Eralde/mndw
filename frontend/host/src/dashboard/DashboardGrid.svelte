@@ -5,6 +5,12 @@ import 'gridstack/dist/gridstack.min.css';
 import {scrollbar} from '@mndw/ui-svelte';
 import {onMount} from 'svelte';
 import {type PersistedGridTile, projectPersistedTile} from './grid-layout-persistence.js';
+import {
+  DASHBOARD_CELL_HEIGHT,
+  beginResizeEdgeScroll,
+  installResizeEdgeScroll,
+  stopResizeEdgeScroll,
+} from './resize-edge-scroll.js';
 
 interface Props {
   onGridReady: (grid: GridStackType) => void;
@@ -65,12 +71,18 @@ function updateResizeIndicator(el: GridItemHTMLElement): void {
 }
 
 onMount(() => {
+  const scroller = container.closest<HTMLElement>('.mndw-grid-scroll');
+
+  if (scroller === null) {
+    throw new Error('Dashboard grid resize scroller is missing');
+  }
+
   const grid = GridStack.init(
     {
       column: BASE_COLUMN_COUNT,
       animate: true,
       float: false,
-      cellHeight: 60,
+      cellHeight: DASHBOARD_CELL_HEIGHT,
       margin: 10,
       draggable: {
         handle: '.mndw-grid-tile__header',
@@ -80,6 +92,7 @@ onMount(() => {
     },
     container,
   );
+  const disposeResizeEdgeScroll = installResizeEdgeScroll(scroller, DASHBOARD_CELL_HEIGHT);
 
   // Register every listener before signalling readiness so restoration performed in
   // onGridReady can't race a change/remove event that has no handler yet.
@@ -112,6 +125,7 @@ onMount(() => {
   grid.on('change', emitLayout);
 
   grid.on('resizestart', (_event: Event, el: GridItemHTMLElement) => {
+    beginResizeEdgeScroll(el);
     updateResizeIndicator(el);
   });
 
@@ -120,6 +134,7 @@ onMount(() => {
   });
 
   grid.on('resizestop', (_event: Event, el: GridItemHTMLElement) => {
+    stopResizeEdgeScroll(el);
     clearResizeIndicator(el);
 
     const node = el.gridstackNode;
@@ -137,6 +152,7 @@ onMount(() => {
   onGridReady(grid);
 
   return () => {
+    disposeResizeEdgeScroll();
     grid.off('removed');
     grid.off('added');
     grid.off('change');

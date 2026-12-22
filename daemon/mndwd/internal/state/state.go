@@ -36,8 +36,7 @@ const (
 	ApprovalApproved Approval = "approved"
 )
 
-// Source of a plugin. Registry is reserved for a future signature-verified
-// install path; it is intentionally not inferred from manifest contents.
+// Source identifies whether a plugin came from the builtin package, an upload, or a verified repository.
 type Source string
 
 const (
@@ -45,6 +44,13 @@ const (
 	SourceRegistry Source = "registry"
 	SourceUpload   Source = "upload"
 )
+
+// PluginOrigin records the signed repository identity and archive digest for a repository install.
+type PluginOrigin struct {
+	KeyID    string `json:"keyId"`
+	AuthorID string `json:"authorId"`
+	SHA256   string `json:"sha256"`
+}
 
 // Plugin is one plugin's durable record. Manifest holds the exact validated
 // manifest bytes so descriptors can be rebuilt without re-reading the plugin dir;
@@ -63,6 +69,7 @@ type Plugin struct {
 	InstalledVersion string          `json:"installedVersion,omitempty"`
 	ActiveVersion    string          `json:"activeVersion,omitempty"`
 	ActiveVersionDir string          `json:"activeVersionDir,omitempty"`
+	Origin           *PluginOrigin   `json:"origin,omitempty"`
 	PendingUpdate    *PendingUpdate  `json:"pendingUpdate,omitempty"`
 }
 
@@ -76,6 +83,7 @@ type PendingUpdate struct {
 	Size       int64           `json:"size"`
 	Changes    json.RawMessage `json:"changes,omitempty"`
 	Phase      string          `json:"phase"`
+	Origin     *PluginOrigin   `json:"origin,omitempty"`
 }
 
 const (
@@ -164,6 +172,8 @@ func ReadOnly(path string) (*State, error) {
 		return nil, fmt.Errorf("decode state: %w", err)
 	}
 
+	dropInvalidPluginOrigins(&st, slog.Default())
+
 	if !validState(&st) {
 		return nil, fmt.Errorf("decode state: unsupported or invalid state")
 	}
@@ -198,6 +208,8 @@ func load(path string, logger *slog.Logger) (*State, error) {
 
 		return emptyState(), nil
 	}
+
+	dropInvalidPluginOrigins(&st, logger)
 
 	if !validState(&st) {
 		// A structurally valid but unsupported state is just as unsafe to
@@ -251,6 +263,19 @@ func validState(st *State) bool {
 	return true
 }
 
+func dropInvalidPluginOrigins(st *State, logger *slog.Logger) {
+	for name, plugin := range st.Plugins {
+		if plugin == nil || plugin.Origin == nil || (plugin.Source == SourceRegistry && validOrigin(plugin.Origin)) {
+			continue
+		}
+
+		plugin.Source = SourceRegistry
+		plugin.Origin = nil
+
+		logger.Warn("invalid plugin origin dropped from state", "plugin", name)
+	}
+}
+
 func validApproval(a Approval) bool {
 	return a == ApprovalPending || a == ApprovalApproved
 }
@@ -266,8 +291,16 @@ func validatePlugin(name string, p *Plugin) error {
 		return err
 	}
 
+	if p.Origin != nil && (p.Source != SourceRegistry || !validOrigin(p.Origin)) {
+		return fmt.Errorf("plugin %q: origin requires a registry source and valid origin", name)
+	}
+
 	if p.PendingUpdate != nil && (p.Source == SourceBuiltin || p.Approval != ApprovalApproved) {
 		return fmt.Errorf("plugin %q: pending update requires an approved user plugin", name)
+	}
+
+	if p.PendingUpdate != nil && p.PendingUpdate.Origin != nil && !validOrigin(p.PendingUpdate.Origin) {
+		return fmt.Errorf("plugin %q: pending update has an invalid origin", name)
 	}
 
 	if p.PendingUpdate != nil && p.PendingUpdate.Phase != PendingUpdatePhaseStaged && p.PendingUpdate.Phase != PendingUpdatePhaseApplying {
@@ -297,6 +330,40 @@ func validatePluginBase(name string, p *Plugin) error {
 	return nil
 }
 
+func validOrigin(origin *PluginOrigin) bool {
+	if origin == nil || !validLowerHex(origin.KeyID, 16) || !validAuthorID(origin.AuthorID) {
+		return false
+	}
+
+	return validLowerHex(origin.SHA256, 64)
+}
+
+func validAuthorID(value string) bool {
+	for position, char := range value {
+		if char >= 'a' && char <= 'z' || char >= '0' && char <= '9' || position > 0 && char == '-' {
+			continue
+		}
+
+		return false
+	}
+
+	return value != ""
+}
+
+func validLowerHex(value string, length int) bool {
+	if len(value) != length {
+		return false
+	}
+
+	for _, char := range value {
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') {
+			return false
+		}
+	}
+
+	return true
+}
+
 func dropInvalidPendingUpdates(st *State, logger *slog.Logger) {
 	for name, plugin := range st.Plugins {
 		if plugin.PendingUpdate == nil {
@@ -304,7 +371,8 @@ func dropInvalidPendingUpdates(st *State, logger *slog.Logger) {
 		}
 
 		if plugin.Source != SourceBuiltin && plugin.Approval == ApprovalApproved &&
-			(plugin.PendingUpdate.Phase == PendingUpdatePhaseStaged || plugin.PendingUpdate.Phase == PendingUpdatePhaseApplying) {
+			(plugin.PendingUpdate.Phase == PendingUpdatePhaseStaged || plugin.PendingUpdate.Phase == PendingUpdatePhaseApplying) &&
+			(plugin.PendingUpdate.Origin == nil || validOrigin(plugin.PendingUpdate.Origin)) {
 			continue
 		}
 
@@ -517,6 +585,7 @@ func clone(st *State) *State {
 
 func clonePlugin(p *Plugin) *Plugin {
 	cp := *p
+	cp.Origin = cloneOrigin(p.Origin)
 
 	if p.Manifest != nil {
 		cp.Manifest = append(json.RawMessage(nil), p.Manifest...)
@@ -526,8 +595,19 @@ func clonePlugin(p *Plugin) *Plugin {
 		pending := *p.PendingUpdate
 		pending.Manifest = append(json.RawMessage(nil), p.PendingUpdate.Manifest...)
 		pending.Changes = append(json.RawMessage(nil), p.PendingUpdate.Changes...)
+		pending.Origin = cloneOrigin(p.PendingUpdate.Origin)
 		cp.PendingUpdate = &pending
 	}
 
 	return &cp
+}
+
+func cloneOrigin(origin *PluginOrigin) *PluginOrigin {
+	if origin == nil {
+		return nil
+	}
+
+	cloned := *origin
+
+	return &cloned
 }

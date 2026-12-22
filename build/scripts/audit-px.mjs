@@ -276,6 +276,10 @@ const isRuntimeGeometry = (file, declaration, line, occurrence) => {
   if (hasSuffix(file, 'frontend/ui/src/textarea/textarea.ts')) {
     return /style\.height/u.test(line);
   }
+  // The dashboard resize room is the scroller's computed padding plus a measured distance in CSS pixels.
+  if (hasSuffix(file, 'frontend/host/src/dashboard/resize-edge-scroll.ts')) {
+    return /style\.paddingBottom\b/u.test(line);
+  }
   // The bar core writes runtime lengths: `px()` formats the thumb sizes and transforms, the layer's `--_mndw-sb-*`
   // properties and the host-size it reads back. Nothing else in the file may use a literal or template px.
   if (hasSuffix(file, 'frontend/ui/src/scroll-area/scrollbar-core.ts')) {

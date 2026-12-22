@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {type MndwAccordionItem, type MndwDropzone, defineMndwUi} from '@mndw/ui';
+import {type MndwAccordionItem, type MndwDropzone, type MndwSpinner, defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {type ComponentProps, flushSync, mount, unmount} from 'svelte';
 
@@ -391,8 +391,7 @@ describe('PluginUpload', () => {
     await drop(target, new File(['second'], 'second.zip', {type: 'application/zip'}));
 
     expect(uploadFile).toHaveBeenCalledOnce();
-    expect(target.querySelector('.mndw-upload__status')?.textContent).toBe('Uploading plugin…');
-    expect(target.querySelector('.mndw-upload__status')?.getAttribute('role')).toBe('status');
+    expect(target.querySelector<MndwSpinner>('mndw-spinner.mndw-upload__status')?.label).toBe('Uploading plugin…');
 
     void unmount(component);
   });
@@ -799,7 +798,9 @@ describe('PluginUpload', () => {
       await uploadUi(target);
 
       expect((await uploadUi(target)).item.open).toBe(true);
-      expect(target.querySelector('.mndw-upload__status')?.textContent).toContain('Uploading plugin');
+      expect(target.querySelector<MndwSpinner>('mndw-spinner.mndw-upload__status')?.label).toContain(
+        'Uploading plugin',
+      );
       expect(instance.isBusy()).toBe(true);
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
 

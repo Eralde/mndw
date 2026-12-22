@@ -10,6 +10,7 @@ import type {ClientRecord} from './services/clients.js';
 import {openSettingsDialog} from './services/open-settings-dialog.js';
 import App from './App.vue';
 import enCatalog from '../i18n/en.json';
+import ruCatalog from '../i18n/ru.json';
 
 vi.mock('./services/open-settings-dialog.js', () => ({
   openSettingsDialog: vi.fn(),
@@ -34,6 +35,7 @@ function createContext(i18n = createTestI18n(enCatalog)): PluginContext {
   return {
     kind: 'widget',
     setTileTitle,
+    tile: fixtureContext.context.tile,
     device: {rci: fixtureContext.context.device.rci},
     storage: {
       instance: {
@@ -61,6 +63,10 @@ function mountWidget(i18n = createTestI18n(enCatalog)): void {
   document.body.append(host);
   app = createApp(App, {ctx: createContext(i18n)});
   app.mount(host);
+}
+
+function clickSettings(): void {
+  pluginContextFixtures.at(-1)?.tile.click('settings');
 }
 
 function text(): string {
@@ -496,7 +502,7 @@ describe('storage', () => {
     mountWidget();
     await flush();
 
-    host.querySelector<HTMLElement>('header mndw-button')?.click();
+    clickSettings();
     await flush();
 
     expect(vi.mocked(openSettingsDialog).mock.calls[0][1].rssiThresholds).toEqual({good: -60, fair: -70});
@@ -513,7 +519,7 @@ describe('storage', () => {
     mountWidget();
     await flush();
 
-    host.querySelector<HTMLElement>('header mndw-button')?.click();
+    clickSettings();
     await flush();
 
     expect(vi.mocked(openSettingsDialog).mock.calls[0][1].rssiThresholds).toEqual({good: -65, fair: -75});
@@ -545,10 +551,25 @@ describe('storage', () => {
 
 describe('settings', () => {
   it('opens the dialog with current state and wires the callbacks', async () => {
-    mountWidget();
+    const i18n = createTestI18n(enCatalog);
+
+    mountWidget(i18n);
     await flush();
 
-    host.querySelector<HTMLElement>('header mndw-button')?.click();
+    expect(pluginContextFixtures.at(-1)?.tile.actions).toMatchObject([
+      {id: 'settings', icon: 'settings', label: 'Client settings'},
+    ]);
+    expect(host.querySelector('header mndw-button')).toBeNull();
+    expect(host.querySelector('header mndw-checkbox')).not.toBeNull();
+
+    i18n.setLocale('ru', ruCatalog);
+    await nextTick();
+
+    expect(pluginContextFixtures.at(-1)?.tile.actions).toMatchObject([
+      {id: 'settings', label: ruCatalog.settings},
+    ]);
+
+    clickSettings();
     await flush();
 
     expect(openSettingsDialog).toHaveBeenCalledTimes(1);
@@ -570,7 +591,7 @@ describe('settings', () => {
     mountWidget();
     await flush();
 
-    host.querySelector<HTMLElement>('header mndw-button')?.click();
+    clickSettings();
     await flush();
 
     const options = vi.mocked(openSettingsDialog).mock.calls[0][1];
@@ -588,7 +609,7 @@ describe('settings', () => {
 
     const initialCalls = queue.mock.calls.length;
 
-    host.querySelector<HTMLElement>('header mndw-button')?.click();
+    clickSettings();
     await flush();
 
     const options = vi.mocked(openSettingsDialog).mock.calls[0][1];
@@ -615,7 +636,7 @@ describe('settings', () => {
 
     expect(host.querySelector('.connection-cell__rssi--good')).not.toBeNull();
 
-    host.querySelector<HTMLElement>('header mndw-button')?.click();
+    clickSettings();
     await flush();
 
     vi.mocked(openSettingsDialog).mock.calls[0][1].onRssiThresholdsChange({good: -40, fair: -45});

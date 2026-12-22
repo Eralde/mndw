@@ -148,6 +148,16 @@ function createContext(
   return widgetContext;
 }
 
+function tileFixture(ctx: PluginContext): TestPluginContext {
+  const found = pluginContextFixtures.find((candidate) => candidate.context.tile === ctx.tile);
+
+  if (found === undefined) {
+    throw new Error('no test fixture for this context');
+  }
+
+  return found;
+}
+
 function unmountPluginContextFixtures(): void {
   for (const fixture of pluginContextFixtures) {
     fixture.unmount();
@@ -301,14 +311,38 @@ describe('App', () => {
 
     expect(host.querySelector('.app__header > span')).toBeNull();
     expect(host.querySelector('.app__header .range-scroll')).not.toBeNull();
-    expect(host.querySelector('.app__header .app__settings')).not.toBeNull();
-    expect(host.querySelector('.app__header mndw-button')?.getAttribute('aria-label')).toBe(enCatalog.settings);
+    expect(host.querySelector('.app__header mndw-button')).toBeNull();
+    expect(tileFixture(ctx).tile.actions.map((action) => action.label)).toEqual([
+      enCatalog.settings,
+      enCatalog['fit-height'],
+    ]);
     expect(setTileTitle).toHaveBeenLastCalledWith(enCatalog.title);
     i18n.setLocale('ru', ruCatalog);
     await nextTick();
 
-    expect(host.querySelector('.app__header mndw-button')?.getAttribute('aria-label')).toBe(ruCatalog.settings);
+    expect(tileFixture(ctx).tile.actions.map((action) => action.label)).toEqual([
+      ruCatalog.settings,
+      ruCatalog['fit-height'],
+    ]);
     expect(setTileTitle).toHaveBeenLastCalledWith(ruCatalog.title);
+    app.unmount();
+  });
+
+  it('opens the settings dialog and fits the tile height from the header actions', async () => {
+    const ctx = createContext(successfulResponse);
+    const {app} = mountWidgetContext(ctx);
+
+    await flushPromises();
+    tileFixture(ctx).tile.click('settings');
+
+    expect(tileFixture(ctx).overlay.layers).toHaveLength(1);
+    expect(tileFixture(ctx).tile.fitHeightCalls).toBe(0);
+
+    tileFixture(ctx).tile.click('fit-height');
+
+    expect(tileFixture(ctx).tile.fitHeightCalls).toBe(1);
+    expect(tileFixture(ctx).tile.actions.find((action) => action.id === 'fit-height')?.icon).toBe('unfold-vertical');
+
     app.unmount();
   });
 
@@ -316,13 +350,14 @@ describe('App', () => {
     ['loading', () => new Observable<unknown>(() => {})],
     ['error', () => throwError(() => new Error('failed'))],
   ])('keeps the header controls visible and disables the range while %s', async (_state, queue) => {
-    const {app, host} = mountWidgetContext(createContext(queue));
+    const ctx = createContext(queue);
+    const {app, host} = mountWidgetContext(ctx);
 
     await flushPromises();
 
     expect(host.querySelector('.app__header .range-scroll')).not.toBeNull();
     expect(host.querySelector('mndw-segmented')?.hasAttribute('disabled')).toBe(true);
-    expect(host.querySelector('.app__header mndw-button')?.getAttribute('aria-label')).toBe(enCatalog.settings);
+    expect(tileFixture(ctx).tile.actions.map((action) => action.id)).toEqual(['settings', 'fit-height']);
     expect(host.querySelector(_state === 'loading' ? '.app__loading' : '[role="alert"]')).not.toBeNull();
 
     app.unmount();
@@ -366,7 +401,6 @@ describe('App', () => {
     await flushPromises();
 
     const rangeScroll = document.querySelector<HTMLElement>('.range-scroll');
-    const settings = document.querySelector<HTMLElement>('.app__settings');
     const identity = document.querySelector<HTMLElement>('.app__identity');
     const identityGrid = identity?.querySelector<HTMLElement>('.app__grid');
     const identityLabels = identity?.querySelectorAll('.app__label, .copy-field__label');
@@ -376,7 +410,6 @@ describe('App', () => {
     expect(rangeScroll === null ? '' : getComputedStyle(rangeScroll).minWidth).toBe('0');
     expect(rangeScroll === null ? '' : getComputedStyle(rangeScroll).overflowX).toBe('auto');
     expect(rangeScroll?.shadowRoot?.querySelector<HTMLElement>('.layer')?.hidden).toBe(false);
-    expect(settings === null ? '' : getComputedStyle(settings).flexShrink).toBe('0');
     expect(identity?.querySelectorAll('.app__grid')).toHaveLength(1);
     expect(identityLabels).toHaveLength(8);
     expect([...identityLabels ?? []].every((label) => label.closest('.app__grid') === identityGrid)).toBe(true);

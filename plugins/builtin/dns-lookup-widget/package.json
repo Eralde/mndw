@@ -15,7 +15,6 @@
   },
   "scripts": {
     "build-backend": "mndw build-backend",
-    "pretest": "pnpm run build-backend",
     "test": "vitest run"
   },
   "devDependencies": {

@@ -14,6 +14,7 @@ import {
   createEventSchemaDocument,
   createManifestSchemaDocument,
   createMwsMemberSchemaDocument,
+  createRepositoryIndexSchemaDocument,
 } from '@mndw/sdk-internal';
 import {
   ALL_THEME_CSS_VARIABLES,
@@ -98,12 +99,18 @@ const fixtureMappings: readonly FixtureMapping[] = [
     source: 'contracts/mgmt/fixtures',
     destinations: ['daemon/mndwd/internal/mgmt/fixtures/mgmt', 'frontend/host/src/runtime/fixtures/mgmt'],
   },
+  {
+    source: 'contracts/repository/fixtures',
+    destinations: ['tooling/cli/fixtures/repository', 'daemon/mndwd/internal/pluginrepo/testdata/repository'],
+  },
 ];
 
 const manifestSchemaPaths = [
   'contracts/manifest/manifest.schema.json',
   'frontend/sdk/manifest.schema.json',
 ] as const;
+
+const repositoryIndexSchemaPath = 'contracts/repository/index.schema.json';
 
 const mwsMemberSchemaPath = 'contracts/mws-member/mws-member.schema.json';
 const rciSessionStatusCategoriesPath = 'contracts/rci-session/status-categories.json';
@@ -325,6 +332,15 @@ export function generateManifestSchema(options: GenerateContractsOptions): void 
     mkdirSync(dirname(outputPath), {recursive: true});
     writeFileSync(outputPath, contents);
   }
+}
+
+export function generateRepositoryIndexSchema(options: GenerateContractsOptions): void {
+  const outputRoot = resolve(options.outputRoot ?? options.repoRoot);
+  const outputPath = join(outputRoot, repositoryIndexSchemaPath);
+  const document = createRepositoryIndexSchemaDocument();
+
+  mkdirSync(dirname(outputPath), {recursive: true});
+  writeFileSync(outputPath, `${JSON.stringify(document, null, 2)}\n`);
 }
 
 type JsonSchema = Record<string, unknown>;
@@ -771,6 +787,7 @@ export function generateContracts(options: GenerateContractsOptions): void {
   const outputRoot = resolve(options.outputRoot ?? repoRoot);
 
   generateManifestSchema({repoRoot, outputRoot});
+  generateRepositoryIndexSchema({repoRoot, outputRoot});
   generateEventContracts({repoRoot, outputRoot});
   generateDaemonErrorCodeContracts({repoRoot, outputRoot});
   generateGoCapabilities({repoRoot, outputRoot});

@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {readFileSync} from 'node:fs';
 import {resolve as resolvePath} from 'node:path';
-import {type MndwAccordionItem, defineMndwUi} from '@mndw/ui';
+import {type MndwAccordionItem, type MndwSpinner, defineMndwUi} from '@mndw/ui';
 import {type Mocked, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
@@ -1021,7 +1021,7 @@ describe('PluginManager', () => {
       expect(item.open).toBe(true);
       expect(item.shadowRoot?.querySelector('[part="trigger"]')?.getAttribute('aria-expanded')).toBe('true');
       expect(target.querySelector('mndw-dropzone')).not.toBeNull();
-      expect(target.querySelector('.mndw-installed .mndw-empty-state')).not.toBeNull();
+      expect(target.querySelector('.mndw-installed mndw-empty-state')).not.toBeNull();
 
       void unmount(component);
     });
@@ -1058,7 +1058,7 @@ describe('PluginManager', () => {
 
       expect(item.open).toBe(false);
 
-      target.querySelector<HTMLElement>('.mndw-empty-state mndw-button')?.click();
+      target.querySelector<HTMLElement>('mndw-empty-state mndw-button')?.click();
 
       await vi.waitFor(() => expect(item.open).toBe(true));
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
@@ -1280,7 +1280,7 @@ describe('PluginManager', () => {
       flushSync();
 
       await vi.waitFor(() =>
-        expect(target.querySelector('.mndw-installed__delete-package-loading')?.textContent).toContain(
+        expect(target.querySelector<MndwSpinner>('.mndw-installed__delete-package-loading')?.label).toContain(
           hostT('app.loading'),
         )
       );
@@ -1814,7 +1814,11 @@ describe('PluginManager', () => {
 
       expect(uploadItem(target).open).toBe(true);
       expect(target.querySelector('mndw-dropzone')).not.toBeNull();
-      expect(target.querySelector('.mndw-upload__status')?.textContent).toContain('Uploading plugin');
+
+      const uploadStatus = target.querySelector<MndwSpinner>('mndw-spinner.mndw-upload__status');
+
+      await uploadStatus?.updateComplete;
+      expect(uploadStatus?.label).toContain('Uploading plugin');
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBe('closed');
 
       upload.resolve({status: 'installed', entry: plugin()});

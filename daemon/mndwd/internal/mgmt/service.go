@@ -97,7 +97,9 @@ func (h *serviceAPI) handleServiceSetEnabled(w http.ResponseWriter, r *http.Requ
 
 	var req serviceEnableRequest
 
-	defer r.Body.Close()
+	defer func() {
+		_ = r.Body.Close()
+	}()
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		h.writeServiceError(w, &initd.InvalidServiceError{Name: ""})
@@ -128,7 +130,9 @@ func (h *serviceAPI) handleServiceAction(w http.ResponseWriter, r *http.Request,
 
 	var req serviceRequest
 
-	defer r.Body.Close()
+	defer func() {
+		_ = r.Body.Close()
+	}()
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		h.writeServiceError(w, &initd.InvalidServiceError{Name: ""})

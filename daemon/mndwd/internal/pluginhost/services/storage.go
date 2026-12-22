@@ -52,7 +52,9 @@ func (s *Storage) Get(name string) ([]byte, error) {
 		return nil, err
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	data, err := io.ReadAll(io.LimitReader(file, MaxDocumentBytes+1))
 	if err != nil {
@@ -79,8 +81,8 @@ func (s *Storage) Put(name string, data []byte) error {
 		return newError(CodeLimit, fmt.Sprintf("document %q is larger than %d bytes", name, MaxDocumentBytes))
 	}
 
-	if err := os.MkdirAll(s.dir, 0o700); err != nil {
-		return mapFileError(err, name)
+	if mkdirErr := os.MkdirAll(s.dir, 0o700); mkdirErr != nil {
+		return mapFileError(mkdirErr, name)
 	}
 
 	temp, err := os.CreateTemp(s.dir, tempPrefix+"*"+tempSuffix)

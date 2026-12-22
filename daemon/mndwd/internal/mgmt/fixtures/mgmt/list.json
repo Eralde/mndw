@@ -15,10 +15,15 @@
         }
       },
       "entry": "index.js",
-      "source": "upload",
+      "source": "registry",
       "approval": "approved",
       "enabled": true,
       "installedAt": "2026-09-01T09:30:00Z",
+      "origin": {
+        "keyId": "0123456789abcdef",
+        "authorId": "a-7k2m9x",
+        "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
       "route": "/alpha",
       "i18n": {
         "defaultLocale": "en",

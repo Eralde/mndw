@@ -13,8 +13,6 @@ func terminateExecProcess(process *os.Process) error { return process.Signal(os.
 
 func killExecProcess(process *os.Process) error { return process.Kill() }
 
-func terminateExecGroup(_ int) error { return nil }
-
 func killExecGroup(_ int) error { return nil }
 
 func processGroupAlive(_ int) bool { return false }

@@ -442,12 +442,10 @@ function onUploadToggle(event: Event): void {
   </mndw-accordion>
 
   {#if status === 'uploading'}
-    <p
+    <mndw-spinner
       class="mndw-upload__status"
-      role="status"
-    >
-      {hostT('settings.plugin-manager.uploading')}
-    </p>
+      label={hostT('settings.plugin-manager.uploading')}
+    ></mndw-spinner>
   {:else if status === 'busy'}
     <p
       class="mndw-upload__status"

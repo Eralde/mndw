@@ -4,6 +4,7 @@ import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, beforeEach, describe, expect, it} from 'vitest';
 import type {ServiceEntry} from '../../services/service-client.js';
 import {appState} from '../../state/app.svelte.js';
+import {hintOf, isHiddenFromAssistiveTech} from '../../testing/tooltip-hint.js';
 import type {ServiceRow} from './service-row.js';
 import ServiceActionsCell from './ServiceActionsCell.svelte';
 import ServiceAutostartCell from './ServiceAutostartCell.svelte';
@@ -121,6 +122,35 @@ describe('ServiceAutostartCell', () => {
     await unmount(app);
   });
 
+  it('puts the reason a switch is locked on a focusable wrapper, since a disabled switch takes no focus', async () => {
+    const row: ServiceRow = {service: entry({autostartPinned: true}), busy: false, rowError: false, compact: false};
+    const app = mount(ServiceAutostartCell, {target: host, props: {row, onToggle: () => {}}});
+
+    flushSync();
+
+    const control = host.querySelector('mndw-switch');
+
+    expect(hintOf(control)).toBe('Autostart is fixed by ENABLED= in the script');
+    expect(control?.parentElement?.getAttribute('tabindex')).toBe('0');
+    expect(control?.hasAttribute('title')).toBe(false);
+    expect(isHiddenFromAssistiveTech(control)).toBe(false);
+    await unmount(app);
+  });
+
+  it('hints what an unlocked switch does and adds no tab stop', async () => {
+    const row: ServiceRow = {service: entry({enabledAtBoot: true}), busy: false, rowError: false, compact: false};
+    const app = mount(ServiceAutostartCell, {target: host, props: {row, onToggle: () => {}}});
+
+    flushSync();
+
+    const control = host.querySelector('mndw-switch');
+
+    expect(hintOf(control)).toBe(control?.getAttribute('aria-label'));
+    expect(control?.parentElement?.hasAttribute('tabindex')).toBe(false);
+    expect(isHiddenFromAssistiveTech(control)).toBe(false);
+    await unmount(app);
+  });
+
   it('disables the switch when the row is busy, protected, or pinned', async () => {
     const row: ServiceRow = {service: entry({protected: true}), busy: false, rowError: false, compact: false};
     const app = mount(ServiceAutostartCell, {target: host, props: {row, onToggle: () => {}}});
@@ -174,7 +204,7 @@ describe('ServiceActionsCell', () => {
     expect(host.querySelectorAll('mndw-button')).toHaveLength(0);
     expect(label?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Protected');
     expect(label?.querySelector('.mndw-visually-hidden')?.textContent?.trim()).toBe('Protected service');
-    expect(label?.getAttribute('title')).toBe('Protected service');
+    expect(label?.hasAttribute('title')).toBe(false);
     expect(label?.getAttribute('aria-label')).toBeNull();
     await unmount(app);
   });

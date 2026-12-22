@@ -1,6 +1,5 @@
 <script lang="ts">
 import {scrollbar} from '@mndw/ui-svelte';
-import EmptyState from '../components/EmptyState.svelte';
 import {appState} from '../state/app.svelte.js';
 import {hostT} from '../services/host-i18n.svelte.js';
 import {getHostServices} from '../host-services-context.js';
@@ -45,11 +44,12 @@ function getWidgetAccessibleName(label: string, description: string | undefined)
   {@attach scrollbar({overscroll: 'contain'})}
 >
   {#if availableWidgets.length === 0}
-    <EmptyState
-      mode="compact"
-      title={hostT('dashboard.no-widgets')}
+    <mndw-empty-state
+      compact
+      icon="layout-dashboard"
+      heading={hostT('dashboard.no-widgets')}
       text={hostT('dashboard.empty-no-plugins')}
-    />
+    ></mndw-empty-state>
   {:else}
     {#each availableWidgets as item (item.widget.entry.name)}
       {@const widget = item.widget}

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import {computed, onMounted, onUnmounted, provide, ref} from 'vue';
+import {computed, onMounted, onUnmounted, provide, ref, watchEffect} from 'vue';
 import {historyStatus} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import type {LoadState, PluginContext, ProjectedSeries, ProjectedSnapshot, RefreshLoop} from '@mndw/sdk';
@@ -413,6 +413,20 @@ const openSettings = (): void => {
   openSettingsDialog(props.ctx, sectionVisibility.value, setSectionVisibility, translator);
 };
 
+// The translator is reactive, so the buttons' labels follow the locale.
+watchEffect(() => {
+  if (props.ctx.kind !== 'widget') {
+    return;
+  }
+
+  const {tile} = props.ctx;
+
+  tile.setActions([
+    {id: 'settings', icon: 'settings', label: t('settings'), onClick: openSettings},
+    {id: 'fit-height', icon: 'unfold-vertical', label: t('fit-height'), onClick: () => tile.fitHeight()},
+  ]);
+});
+
 onMounted(() => {
   mounted = true;
   gatheringSubscription = props.ctx.telemetry.gathering$.subscribe(({enabled}) => {
@@ -478,9 +492,6 @@ onUnmounted(() => {
           </mndw-segment>
         </mndw-segmented>
       </div>
-      <mndw-button class="app__settings" size="sm" variant="ghost" :aria-label="t('settings')" @click="openSettings">
-        <mndw-icon name="settings"></mndw-icon>
-      </mndw-button>
     </header>
     <mndw-scroll-area class="app__scroll">
       <div class="app__body">
@@ -568,10 +579,6 @@ onUnmounted(() => {
   margin-bottom: 0.75rem;
 }
 
-.app__settings {
-  flex: 0 0 auto;
-}
-
 /* The scroll area, not the tile body, owns the overflow: its thumb stays visible where the OS hides scrollbars, so a
    clipped tail never looks like the end of the widget. The header above it stays put. The scroll area runs through
    the root's and the tile body's padding to the tile's edge, so its bar sits there; the body gives that width back,
@@ -645,7 +652,7 @@ onUnmounted(() => {
 }
 
 /* The drawn bar overlays the segments when the range overflows, so the strip reserves its height below them. The
-   negative margin keeps the header's height and the centering against the gear; the bar sits in the header's margin. */
+   negative margin keeps the header's height; the bar sits in the header's margin. */
 .range-scroll {
   flex: 1 1 0;
   min-width: 0;

@@ -164,7 +164,9 @@ func readEntryHeader(zr *zip.Reader, name string) ([]byte, bool) {
 		return nil, false
 	}
 
-	defer rc.Close()
+	defer func() {
+		_ = rc.Close()
+	}()
 
 	// Never ask for more than the entry holds, so any read error means corrupt data, not a short file.
 	header := make([]byte, min(uint64(elfHeaderLen), entry.UncompressedSize64))

@@ -1,9 +1,12 @@
 import {describe, expect, it} from 'vitest';
 import {
   CONNECTIONS_KEY,
+  DEFAULT_SETTINGS,
   DEFAULT_VIEW,
   MAX_CONNECTION_ENTRIES,
   NO_VIEWS,
+  SETTINGS_KEY,
+  parseSettings,
   parseStoredViews,
   parseViews,
   viewOf,
@@ -86,5 +89,20 @@ describe('connection views', () => {
     expect(withChart(full, 'i0', false).i0).toEqual({chart: false, details: false});
     expect(parseViews(withChart(full, 'i0', false))).not.toEqual({});
     expect(withDetails(full, 'new', true)).toBe(full);
+  });
+});
+
+describe('widget settings', () => {
+  it('defaults to one details column, matching the existing card layout', () => {
+    expect(SETTINGS_KEY).toBe('details-settings');
+    expect(DEFAULT_SETTINGS).toEqual({detailsColumns: 1});
+  });
+
+  it('accepts one or two details columns and falls back for invalid values', () => {
+    expect(parseSettings({detailsColumns: 1})).toEqual({detailsColumns: 1});
+    expect(parseSettings({detailsColumns: 2})).toEqual({detailsColumns: 2});
+    expect(parseSettings(null)).toBe(DEFAULT_SETTINGS);
+    expect(parseSettings({detailsColumns: 3})).toBe(DEFAULT_SETTINGS);
+    expect(parseSettings({detailsColumns: '2'})).toBe(DEFAULT_SETTINGS);
   });
 });

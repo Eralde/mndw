@@ -79,7 +79,9 @@ func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedC
 		return ValidatedCommand{}, fmt.Errorf("inspect plugin directory: %w", err)
 	}
 
-	defer commandRoot.Close()
+	defer func() {
+		_ = commandRoot.Close()
+	}()
 
 	relPath := filepath.FromSlash(relative)
 	current := "."
@@ -87,9 +89,10 @@ func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedC
 	// exec takes a path, not a Root, so reject symlinks; the returned path is what exec runs.
 	for _, segment := range strings.Split(relPath, string(filepath.Separator)) {
 		current = filepath.Join(current, segment)
-		info, err := commandRoot.Lstat(current)
-		if err != nil {
-			return ValidatedCommand{}, fmt.Errorf("inspect command path: %w", err)
+		info, lstatErr := commandRoot.Lstat(current)
+
+		if lstatErr != nil {
+			return ValidatedCommand{}, fmt.Errorf("inspect command path: %w", lstatErr)
 		}
 
 		if info.Mode()&os.ModeSymlink != 0 {
@@ -119,7 +122,9 @@ func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedC
 		return ValidatedCommand{}, fmt.Errorf("open command: %w", err)
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	if err := validateShebang(file, relative); err != nil {
 		return ValidatedCommand{}, err

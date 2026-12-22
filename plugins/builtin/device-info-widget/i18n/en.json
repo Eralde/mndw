@@ -23,6 +23,7 @@
   "copy-failed": "Copy failed — the text is selected, press Ctrl+C / ⌘C.",
   "no-data": "No data",
   "settings": "Settings",
+  "fit-height": "Fit height to content",
   "sections": "Sections",
   "identity": "Device details",
   "history-range": "History range",

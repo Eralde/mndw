@@ -528,6 +528,54 @@ describe('tile controller', () => {
     expect(onResize).toHaveBeenNthCalledWith(2, {w: 6, h: 4});
   });
 
+  it('keeps remounted contexts bound to the controller current tile fit handler', async () => {
+    let firstTile: PluginContext['tile'];
+    let remountedTile: PluginContext['tile'];
+    const prior = widgetPlugin('traffic', (_container, context) => {
+      firstTile = context.tile;
+
+      return noop();
+    });
+    const next = widgetPlugin('traffic', (_container, context) => {
+      remountedTile = context.tile;
+
+      return noop();
+    });
+
+    vi.mocked(pluginRegistry).get.mockReturnValue(prior);
+
+    const id = addGridWidget('traffic');
+    const controller = getTileController(id);
+
+    if (controller === undefined) {
+      throw new Error('tile controller was not registered');
+    }
+
+    const fitHeight = vi.fn();
+
+    controller.fitHeightHandler = fitHeight;
+    firstTile?.fitHeight();
+
+    expect(fitHeight).toHaveBeenCalledOnce();
+
+    clearWidgetTileGridSize(id);
+    firstTile?.fitHeight();
+
+    expect(fitHeight).toHaveBeenCalledOnce();
+
+    await remountWidgetTiles(pluginContextServices, pluginRegistry, 'traffic', next, prior);
+    remountedTile?.fitHeight();
+
+    expect(fitHeight).toHaveBeenCalledOnce();
+
+    vi.mocked(pluginRegistry).get.mockReturnValue(next);
+    addGridWidget('traffic');
+    controller.fitHeightHandler = fitHeight;
+    remountedTile?.fitHeight();
+
+    expect(fitHeight).toHaveBeenCalledTimes(2);
+  });
+
   // Plugin contract: the tile body draws the scrollbar in its own shadow root, so the widget's container must be a
   // plain host-made child where the widget can still attach a shadow root and render `slot`-attributed children.
   it('mounts a widget that attaches a shadow root to its container inside a body that draws the bar', () => {

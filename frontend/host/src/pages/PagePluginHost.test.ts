@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
+import {type MndwSpinner, defineMndwUi} from '@mndw/ui';
 
 vi.mock('../runtime/plugin-loader.js', () => ({
   retryPluginLoad: vi.fn(),
@@ -160,6 +161,7 @@ async function setup(): Promise<{component: ReturnType<typeof mount>; target: HT
 
 describe('PagePluginHost', () => {
   beforeEach(async () => {
+    defineMndwUi();
     appState.hostInfo = null;
     replacePluginLoadStates([]);
     vi.mocked(retryPluginLoad).mockReset();
@@ -301,7 +303,7 @@ describe('PagePluginHost', () => {
     flushSync();
 
     expect(retryPluginLoad).toHaveBeenCalledWith('page-a');
-    expect(target.querySelector('mndw-button')?.hasAttribute('disabled')).toBe(true);
+    expect(target.querySelector('mndw-button')?.disabled).toBe(true);
     expect(target.querySelector('mndw-button')?.getAttribute('aria-busy')).toBe('true');
 
     vi.mocked(pluginRegistry).getPages.mockReturnValue([pageA, pageB]);
@@ -602,10 +604,11 @@ describe('PagePluginHost', () => {
       await vi.advanceTimersByTimeAsync(PAGE_PLUGIN_LOADING_DELAY_MS);
       flushSync();
 
-      const loading = target.querySelector('.mndw-page-plugin__notice');
+      const loading = target.querySelector<MndwSpinner>('mndw-spinner.mndw-page-plugin__notice');
 
-      expect(loading?.getAttribute('role')).toBe('status');
-      expect(loading?.textContent).toBe(hostT('page-plugin.opening', {title: 'page-a'}));
+      await loading?.updateComplete;
+
+      expect(loading?.label).toBe(hostT('page-plugin.opening', {title: 'page-a'}));
       expect(target.querySelector('.mndw-page-plugin')?.getAttribute('aria-busy')).toBe('true');
 
       pending.resolve({unmount: vi.fn()});
@@ -893,7 +896,11 @@ describe('PagePluginHost', () => {
 
       await vi.advanceTimersByTimeAsync(PAGE_PLUGIN_LOADING_DELAY_MS);
       flushSync();
-      expect(target.querySelector('.mndw-page-plugin__notice')?.getAttribute('role')).toBe('status');
+
+      const loading = target.querySelector<MndwSpinner>('mndw-spinner.mndw-page-plugin__notice');
+
+      await loading?.updateComplete;
+      expect(loading?.label).toContain(hostT('page-plugin.opening', {title: 'page-a'}));
       expect(target.querySelector('.mndw-page-plugin')?.getAttribute('aria-busy')).toBe('true');
 
       await vi.advanceTimersByTimeAsync(PAGE_PLUGIN_SLOW_TIMEOUT_MS);
@@ -937,15 +944,19 @@ describe('PagePluginHost', () => {
         await vi.advanceTimersByTimeAsync(PAGE_PLUGIN_LOADING_DELAY_MS);
         flushSync();
 
-        const notice = target.querySelector('.mndw-page-plugin__notice');
+        const notice = target.querySelector<MndwSpinner>('mndw-spinner.mndw-page-plugin__notice');
 
-        expect(notice?.textContent).toBe(hostT('page-plugin.opening', {title: 'Sidebar Label'}));
-        expect(notice?.textContent).not.toContain('Catalog Title');
+        await notice?.updateComplete;
+
+        expect(notice?.shadowRoot?.querySelector('[part="label"]')?.textContent)
+          .toBe(hostT('page-plugin.opening', {title: 'Sidebar Label'}));
+        expect(notice?.shadowRoot?.textContent).not.toContain('Catalog Title');
 
         appState.locale = 'ru';
         flushSync();
+        await notice?.updateComplete;
 
-        expect(target.querySelector('.mndw-page-plugin__notice')?.textContent).toBe(
+        expect(notice?.shadowRoot?.querySelector('[part="label"]')?.textContent).toBe(
           hostT('page-plugin.opening', {title: 'Sidebar Label'}),
         );
       } finally {

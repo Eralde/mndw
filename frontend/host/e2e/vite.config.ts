@@ -31,7 +31,10 @@ export default defineConfig({
   },
   build: {
     rollupOptions: {
-      input: fileURLToPath(new URL('./leave-guard.html', import.meta.url)),
+      input: [
+        fileURLToPath(new URL('./leave-guard.html', import.meta.url)),
+        fileURLToPath(new URL('./tile-header.html', import.meta.url)),
+      ],
     },
   },
 });

@@ -1,4 +1,14 @@
 {
+  "spinner": {
+    "loading": "Loading…"
+  },
+  "status-dot": {
+    "neutral": "Inactive",
+    "success": "OK",
+    "warning": "Warning",
+    "danger": "Error",
+    "info": "Info"
+  },
   "select": {
     "placeholder": "Select…",
     "validation": {

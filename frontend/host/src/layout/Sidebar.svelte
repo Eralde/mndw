@@ -131,24 +131,26 @@ $effect(() => {
 {/if}
 
 {#snippet itemLink(row: ResolvedItem<MenuNavItem>)}
-  <a
-    href={row.item.route}
-    class="mndw-sidebar__link"
-    class:active={isActive(row.item.route)}
-    aria-current={isActive(row.item.route) ? 'page' : undefined}
-    onclick={closeOnMobile}
-  >
-    {row.item.label}
-    {#if row.item.failed}
-      <mndw-icon
-        class="mndw-sidebar__warning"
-        name="circle-alert"
-        title={hostT('nav.page-load-failed')}
-        aria-hidden="true"
-      ></mndw-icon>
-      <span class="mndw-visually-hidden">{hostT('nav.page-load-failed')}</span>
-    {/if}
-  </a>
+  <!-- The link is the trigger, not the icon: only the link takes keyboard focus. -->
+  <mndw-tooltip text={row.item.failed ? hostT('nav.page-load-failed') : ''}>
+    <a
+      href={row.item.route}
+      class="mndw-sidebar__link"
+      class:active={isActive(row.item.route)}
+      aria-current={isActive(row.item.route) ? 'page' : undefined}
+      onclick={closeOnMobile}
+    >
+      {row.item.label}
+      {#if row.item.failed}
+        <mndw-icon
+          class="mndw-sidebar__warning"
+          name="circle-alert"
+          aria-hidden="true"
+        ></mndw-icon>
+        <span class="mndw-visually-hidden">{hostT('nav.page-load-failed')}</span>
+      {/if}
+    </a>
+  </mndw-tooltip>
 {/snippet}
 
 <nav

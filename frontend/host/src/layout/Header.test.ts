@@ -25,6 +25,7 @@ import {appState} from '../state/app.svelte.js';
 import {createHostServices} from '../host-services.js';
 import {createHostServicesContext} from '../host-services-context.js';
 import {addGroup} from './menu/menu-layout.js';
+import {hintOf, isHiddenFromAssistiveTech} from '../testing/tooltip-hint.js';
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
 
@@ -382,7 +383,7 @@ describe('Header locale controls', () => {
       for (let index = 0; index < 4; index += 1) {
         states.push({
           icon: await iconName(toggle),
-          title: toggle?.getAttribute('title'),
+          title: hintOf(toggle),
         });
         toggle?.click();
         flushSync();
@@ -442,11 +443,11 @@ describe('Header locale controls', () => {
 
     try {
       flushSync();
-      expect(toggle?.getAttribute('title')).toBe('Switch to dark theme');
+      expect(hintOf(toggle)).toBe('Switch to dark theme');
 
       scheme.setDark(true);
       flushSync();
-      expect(toggle?.getAttribute('title')).toBe('Switch to light theme');
+      expect(hintOf(toggle)).toBe('Switch to light theme');
       expect(await iconName(toggle)).toBe('sun');
     } finally {
       await unmount(component);
@@ -475,7 +476,7 @@ describe('Header locale controls', () => {
       for (const preference of ['dark', 'light', 'system'] as const) {
         services.theme.setThemePreference(preference);
         flushSync();
-        states.push([toggle?.getAttribute('aria-label') ?? '', toggle?.getAttribute('title') ?? '']);
+        states.push([toggle?.getAttribute('aria-label') ?? '', hintOf(toggle) ?? '']);
       }
 
       expect(states).toEqual([
@@ -486,6 +487,27 @@ describe('Header locale controls', () => {
     } finally {
       await unmount(component);
       localStorage.clear();
+    }
+  });
+
+  it('keeps the theme and logout buttons in the accessibility tree next to their hints', async () => {
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(createHostServices())});
+
+    try {
+      flushSync();
+
+      for (const selector of ['.mndw-header__theme-toggle', '.mndw-header__logout']) {
+        const control = target.querySelector(selector);
+
+        expect(control).not.toBeNull();
+        expect(isHiddenFromAssistiveTech(control)).toBe(false);
+      }
+    } finally {
+      await unmount(component);
     }
   });
 
@@ -521,12 +543,12 @@ describe('Header logout', () => {
     try {
       flushSync();
       expect(logoutButton?.getAttribute('aria-label')).toBe('Log out');
-      expect(logoutButton?.getAttribute('title')).toBe('');
+      expect(hintOf(logoutButton)).toBe('');
 
       viewport.setMobile(true);
       flushSync();
       expect(logoutButton?.getAttribute('aria-label')).toBe('Log out');
-      expect(logoutButton?.getAttribute('title')).toBe('Log out');
+      expect(hintOf(logoutButton)).toBe('Log out');
     } finally {
       void unmount(component);
     }

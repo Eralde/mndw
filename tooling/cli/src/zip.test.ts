@@ -133,6 +133,35 @@ function findCentralDirectoryEntry(archive: Uint8Array, name: string): DataView 
   throw new Error(`ZIP central directory entry not found: ${name}`);
 }
 
+function centralDirectoryNames(archive: Uint8Array): string[] {
+  const archiveView = new DataView(archive.buffer, archive.byteOffset, archive.byteLength);
+  let endOffset = archive.byteLength - 22;
+
+  while (endOffset >= 0 && archiveView.getUint32(endOffset, true) !== 0x06054b50) {
+    endOffset--;
+  }
+
+  if (endOffset < 0) {
+    throw new Error('ZIP end of central directory record not found');
+  }
+
+  const entryCount = archiveView.getUint16(endOffset + 10, true);
+  const decoder = new TextDecoder();
+  const names: string[] = [];
+  let offset = archiveView.getUint32(endOffset + 16, true);
+
+  for (let index = 0; index < entryCount; index++) {
+    const nameLength = archiveView.getUint16(offset + 28, true);
+    const extraLength = archiveView.getUint16(offset + 30, true);
+    const commentLength = archiveView.getUint16(offset + 32, true);
+
+    names.push(decoder.decode(archive.subarray(offset + 46, offset + 46 + nameLength)));
+    offset += 46 + nameLength + extraLength + commentLength;
+  }
+
+  return names;
+}
+
 describe('zipDirectory', () => {
   let dir: string;
 
@@ -169,6 +198,86 @@ describe('zipDirectory', () => {
 
     expect(Math.floor(entry.getUint16(4, true) / 0x100)).toBe(3);
     expect(entry.getUint16(40, true) % 0o1000).toBe(0o644);
+  });
+
+  it('keeps declared executables executable', () => {
+    mkdirSync(join(dir, 'backend'), {recursive: true});
+    writeFileSync(join(dir, 'backend', 'main.sh'), '#!/bin/sh\n');
+    writeFileSync(join(dir, 'index.js'), 'export {};');
+
+    const archive = zipDirectory(dir, new Set(['backend/main.sh']));
+
+    expect(findCentralDirectoryEntry(archive, 'backend/main.sh').getUint16(40, true) % 0o1000).toBe(0o755);
+    expect(findCentralDirectoryEntry(archive, 'index.js').getUint16(40, true) % 0o1000).toBe(0o644);
+  });
+
+  it('writes every entry with the fixed 1980-01-01 local timestamp', () => {
+    writeFileSync(join(dir, 'manifest.json'), '{}');
+    writeFileSync(join(dir, 'index.js'), 'export {};');
+
+    const archive = zipDirectory(dir);
+
+    for (const name of ['manifest.json', 'index.js']) {
+      const entry = findCentralDirectoryEntry(archive, name);
+
+      expect(entry.getUint16(12, true)).toBe(0);
+      expect(entry.getUint16(14, true)).toBe(0x0021);
+    }
+  });
+});
+
+describe('zipDirectory reproducibility', () => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'mndw-zip-repro-'));
+  });
+
+  afterEach(() => {
+    rmSync(dir, {recursive: true, force: true});
+  });
+
+  it('produces byte-identical archives for the same folder', () => {
+    writeFileSync(join(dir, 'manifest.json'), '{"name":"sample"}');
+    writeFileSync(join(dir, 'index.js'), 'export {};');
+    mkdirSync(join(dir, 'nested'), {recursive: true});
+    writeFileSync(join(dir, 'nested', 'data.txt'), 'payload');
+
+    expect(Buffer.from(zipDirectory(dir))).toEqual(Buffer.from(zipDirectory(dir)));
+  });
+
+  it('produces byte-identical archives in UTC and Asia/Tokyo', () => {
+    writeFileSync(join(dir, 'manifest.json'), '{"name":"sample"}');
+    writeFileSync(join(dir, 'index.js'), 'export {};');
+
+    const previousTz = process.env.TZ;
+
+    try {
+      process.env.TZ = 'UTC';
+
+      const utcArchive = Buffer.from(zipDirectory(dir));
+
+      process.env.TZ = 'Asia/Tokyo';
+
+      const tokyoArchive = Buffer.from(zipDirectory(dir));
+
+      expect(tokyoArchive).toEqual(utcArchive);
+    } finally {
+      if (previousTz === undefined) {
+        delete process.env.TZ;
+      } else {
+        process.env.TZ = previousTz;
+      }
+    }
+  });
+
+  it('sorts entries regardless of file creation order', () => {
+    writeFileSync(join(dir, 'zeta.txt'), 'z');
+    writeFileSync(join(dir, 'alpha.txt'), 'a');
+    mkdirSync(join(dir, 'nested'), {recursive: true});
+    writeFileSync(join(dir, 'nested', 'middle.txt'), 'm');
+
+    expect(centralDirectoryNames(zipDirectory(dir))).toEqual(['alpha.txt', 'nested/middle.txt', 'zeta.txt']);
   });
 });
 

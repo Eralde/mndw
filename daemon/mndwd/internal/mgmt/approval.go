@@ -41,7 +41,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				return apiErr
 			}
 
-			if err := moveDir(stagingPath, installPath); err != nil {
+			if moveErr := moveDir(stagingPath, installPath); moveErr != nil {
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to install plugin")
 			}
 
@@ -51,21 +51,21 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				return apiErr
 			}
 
-			if err := ctrl.StartPlugin(desired); err != nil {
+			if startErr := ctrl.StartPlugin(desired); startErr != nil {
 				h.rollbackInstall(name, installPath, stagingPath)
 
-				return err
+				return startErr
 			}
 
-			if err := stillCurrent(ctx, ctrl); err != nil {
+			if currentErr := stillCurrent(ctx, ctrl); currentErr != nil {
 				_ = ctrl.StopService()
 
 				h.rollbackInstall(name, installPath, stagingPath)
 
-				return err
+				return currentErr
 			}
 
-			if err := h.store.Mutate(func(st *state.State) error {
+			if mutateErr := h.store.Mutate(func(st *state.State) error {
 				rec, exists := st.Plugins[name]
 
 				if !exists {
@@ -81,7 +81,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				st.AppendAudit("approve", name, "backend approved and activated")
 
 				return nil
-			}); err != nil {
+			}); mutateErr != nil {
 				_ = ctrl.StopService()
 
 				h.rollbackInstall(name, installPath, stagingPath)

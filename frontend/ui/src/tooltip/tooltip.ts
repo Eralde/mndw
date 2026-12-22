@@ -1,12 +1,15 @@
 import {LitElement, type PropertyDeclarations, type TemplateResult, css, html, nothing} from 'lit';
 import {type TooltipPlacement, computeTooltipCoords} from '../position/position.js';
 import {hostTypography} from '../styles/base.js';
+import {accessibleNameOf, normalizeName} from './accessible-name.js';
 
 export const MNDW_TOOLTIP_TAG = 'mndw-tooltip';
 
 export type MndwTooltipPlacement = TooltipPlacement;
 
 const DESCRIBED_BY = 'aria-describedby';
+// What can change the trigger's accessible name, so the description is re-decided when it does.
+const NAME_ATTRIBUTES = [DESCRIBED_BY, 'aria-label', 'aria-labelledby', 'aria-hidden', 'hidden'];
 const TOKEN_SEPARATOR = /\s+/u;
 const DEFAULT_DELAY = 500;
 // Long enough for slow, deliberate pointer movement (2px per frame) to cross the 8px gap between
@@ -23,7 +26,8 @@ function tokensOf(element: Element): string[] {
  * Describes its first slotted element. The host — not the bubble — carries `role="tooltip"` and the
  * id, because an `aria-describedby` token cannot cross a shadow boundary to reach the bubble; the
  * trigger therefore sits inside the described subtree, which is why its own name is announced first
- * and this text second.
+ * and this text second. When the text equals the trigger's name the trigger is not described at all,
+ * so a reader does not say it twice; the bubble still shows.
  *
  * The trigger and the bubble form one hover region: leaving the trigger toward the bubble does not
  * close it, leaving both starts the `hideDelay` countdown, and re-entering either cancels it. The
@@ -202,9 +206,18 @@ export class MndwTooltip extends LitElement {
     if (trigger !== this.trigger) {
       this.releaseTrigger();
       this.trigger = trigger;
+      // A MutationObserver cannot drop one target, so reset it to watch only this host and the new trigger.
+      this.observer.disconnect();
+      this.observer.observe(this, {attributes: true, attributeFilter: ['id'], childList: true});
 
       if (trigger) {
-        this.observer.observe(trigger, {attributes: true, attributeFilter: [DESCRIBED_BY]});
+        this.observer.observe(trigger, {
+          attributes: true,
+          attributeFilter: NAME_ATTRIBUTES,
+          characterData: true,
+          childList: true,
+          subtree: true,
+        });
         trigger.addEventListener('pointerenter', this.onTriggerEnter);
         trigger.addEventListener('focusin', this.onShowIntent);
         trigger.addEventListener('pointerleave', this.onTriggerLeave);
@@ -216,7 +229,7 @@ export class MndwTooltip extends LitElement {
       return;
     }
 
-    const wanted = this.text ? this.id : null;
+    const wanted = this.text && !this.repeatsName(trigger) ? this.id : null;
 
     if (wanted === null) {
       this.writeTokens(trigger, tokensOf(trigger).filter((token) => token !== this.ownedToken));
@@ -230,6 +243,16 @@ export class MndwTooltip extends LitElement {
 
     this.writeTokens(trigger, [...kept, wanted]);
     this.ownedToken = wanted;
+  }
+
+  /**
+   * A description equal to the name is read twice ("Settings, button, Settings"), so it is left out. The
+   * comparison only ever skips on an exact match with a name computed from the DOM; see `accessibleNameOf`.
+   */
+  private repeatsName(trigger: Element): boolean {
+    const name = accessibleNameOf(trigger);
+
+    return name !== '' && name === normalizeName(this.text);
   }
 
   /**

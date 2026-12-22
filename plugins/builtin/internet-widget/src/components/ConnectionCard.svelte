@@ -5,6 +5,7 @@ import type {Translator} from '@mndw/sdk/svelte';
 import type {MndwBeforeChangeEvent} from '@mndw/ui';
 import {buildDetails} from '../details/index.js';
 import type {WanConnection} from '../model/connections.js';
+import type {DetailsColumns} from '../model/settings.js';
 import {entityTypeLabel, statusKey, statusTone} from '../model/labels.js';
 import type {ToggleNotice} from '../model/toggle.js';
 import type {NameServer} from '../rci/name-servers.js';
@@ -30,6 +31,7 @@ interface Props {
   clock: ClockSample | null;
   onToggleChart: (connection: WanConnection, next: boolean) => void;
   detailsShown: boolean;
+  detailsColumns: DetailsColumns;
   stat: InterfaceStat | null;
   routes: readonly Route[] | null;
   nameServers: readonly NameServer[] | null;
@@ -51,6 +53,7 @@ let {
   clock,
   onToggleChart,
   detailsShown,
+  detailsColumns,
   stat,
   routes,
   nameServers,
@@ -171,10 +174,10 @@ function toggleDetails(): void {
         onmndwbeforechange={beforeChange}
       ></mndw-switch>
       {#if switching}
-        <span
-          class="connection-card__spinner mndw-spinner"
+        <mndw-spinner
+          class="connection-card__spinner"
           aria-hidden="true"
-        ></span>
+        ></mndw-spinner>
       {/if}
     </span>
     <div class="connection-card__identity">
@@ -235,6 +238,7 @@ function toggleDetails(): void {
         {name}
         {translator}
         rows={detailRows}
+        columns={detailsColumns}
       />
     </div>
   {/if}
@@ -267,6 +271,10 @@ function toggleDetails(): void {
   inset: 0;
   margin: auto;
   pointer-events: none;
+}
+
+:global(.internet-widget) .connection-card__spinner::part(label) {
+  display: none;
 }
 
 :global(.internet-widget) .connection-card__notice {

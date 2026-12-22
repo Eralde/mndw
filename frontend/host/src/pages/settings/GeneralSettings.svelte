@@ -640,7 +640,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
     <h2>{hostT('settings.persistent-rci-title')}</h2>
     <p>{hostT('settings.persistent-rci-description')}</p>
     {#if persistentLoading}
-      <p role="status">{hostT('settings.persistent-loading')}</p>
+      <mndw-spinner label={hostT('settings.persistent-loading')}></mndw-spinner>
     {:else}
       {#if persistentAuth === 'unknown'}
         <div

@@ -13,7 +13,6 @@ import {hostT} from '../../../services/host-i18n.svelte.js';
 import {mobileMediaQuery} from '../../../layout/breakpoint.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
-import EmptyState from '../../../components/EmptyState.svelte';
 import PluginRow from './PluginRow.svelte';
 import {
   type PluginFilterRow,
@@ -408,16 +407,21 @@ $effect(() => {
   </h3>
 
   {#if items.length === 0}
-    <EmptyState
-      mode="compact"
-      headingLevel={4}
-      title={hostT('settings.plugin-manager.no-installed')}
+    <mndw-empty-state
+      compact
+      heading-level={4}
+      icon="app-window"
+      heading={hostT('settings.plugin-manager.no-installed')}
       text={hostT('settings.plugin-manager.no-installed-next')}
-      action={{
-        label: hostT('settings.upload-plugin-zip'),
-        onActivate: () => onRequestUpload?.(),
-      }}
-    />
+    >
+      <mndw-button
+        slot="action"
+        variant="primary"
+        onclick={() => onRequestUpload?.()}
+      >
+        {hostT('settings.upload-plugin-zip')}
+      </mndw-button>
+    </mndw-empty-state>
   {:else}
     <div class="mndw-installed__toolbar">
       <mndw-input

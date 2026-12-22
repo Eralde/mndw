@@ -830,6 +830,63 @@ func TestMutateRejectsUnknownSource(t *testing.T) {
 	assertRejectedNotPersisted(t, store, path, "svc")
 }
 
+func TestPluginOriginRequiresRegistrySourceAndValidIds(t *testing.T) {
+	validOrigin := &PluginOrigin{
+		KeyID:    strings.Repeat("a", 16),
+		AuthorID: "a-7k2m9x",
+		SHA256:   strings.Repeat("b", 64),
+	}
+	tests := []struct {
+		name    string
+		source  Source
+		origin  *PluginOrigin
+		pending *PendingUpdate
+		valid   bool
+	}{
+		{name: "repository origin", source: SourceRegistry, origin: validOrigin, valid: true},
+		{name: "origin on upload", source: SourceUpload, origin: validOrigin},
+		{name: "registry without origin", source: SourceRegistry, valid: true},
+		{name: "malformed key id", source: SourceRegistry, origin: &PluginOrigin{KeyID: "bad", AuthorID: validOrigin.AuthorID, SHA256: validOrigin.SHA256}},
+		{name: "empty author id", source: SourceRegistry, origin: &PluginOrigin{KeyID: validOrigin.KeyID, SHA256: validOrigin.SHA256}},
+		{name: "malformed author id", source: SourceRegistry, origin: &PluginOrigin{KeyID: validOrigin.KeyID, AuthorID: "author/../team", SHA256: validOrigin.SHA256}},
+		{name: "malformed archive digest", source: SourceRegistry, origin: &PluginOrigin{KeyID: validOrigin.KeyID, AuthorID: validOrigin.AuthorID, SHA256: "bad"}},
+		{
+			name: "malformed pending origin", source: SourceUpload,
+			pending: &PendingUpdate{Phase: PendingUpdatePhaseStaged,
+				Origin: &PluginOrigin{KeyID: "bad", AuthorID: validOrigin.AuthorID, SHA256: validOrigin.SHA256}},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			store, path := newStore(t)
+
+			err := store.Mutate(func(st *State) error {
+				st.Plugins["svc"] = &Plugin{
+					Name: "svc", Source: test.source, Approval: ApprovalApproved, Enabled: true,
+					Manifest: json.RawMessage(`{"name":"svc"}`), Origin: test.origin, PendingUpdate: test.pending,
+				}
+
+				return nil
+			})
+
+			if test.valid {
+				if err != nil {
+					t.Fatalf("Mutate rejected valid origin: %v", err)
+				}
+
+				return
+			}
+
+			if err == nil {
+				t.Fatal("Mutate accepted invalid origin state")
+			}
+
+			assertRejectedNotPersisted(t, store, path, "svc")
+		})
+	}
+}
+
 func TestLoadBacksUpStateWithUnknownSource(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	bad := `{"version":1,"plugins":{"svc":{"name":"svc","source":"marketplace","approval":"approved","enabled":true,"manifest":{"name":"svc"}}},"audit":[]}`
@@ -848,6 +905,94 @@ func TestLoadBacksUpStateWithUnknownSource(t *testing.T) {
 	}
 
 	oneStateBackup(t, path)
+}
+
+func TestLoadDropsInvalidPluginOriginAndKeepsRegistryRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	bad := `{"version":1,"plugins":{"svc":{"name":"svc","source":"registry","approval":"approved","enabled":true,"manifest":{"name":"svc"},"origin":{"keyId":"bad","authorId":"a-7k2m9x","sha256":"` + strings.Repeat("a", 64) + `"}}},"audit":[]}`
+
+	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	store, err := Open(path, logger)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	record, exists := store.Get("svc")
+
+	if !exists || record.Source != SourceRegistry || record.Origin != nil {
+		t.Fatalf("loaded record = %+v, exists=%t; want registry with no origin", record, exists)
+	}
+
+	if !strings.Contains(logs.String(), "invalid plugin origin dropped from state") {
+		t.Fatalf("state load log = %q, want origin drop message", logs.String())
+	}
+
+	if backups := stateBackupPaths(t, path); len(backups) != 0 {
+		t.Fatalf("state backups = %#v, want none", backups)
+	}
+}
+
+func TestLoadDropsPendingUpdateWithInvalidOriginAndKeepsPlugin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	bad := `{"version":1,"plugins":{"svc":{"name":"svc","source":"registry","approval":"approved","enabled":true,"manifest":{"name":"svc"},"pendingUpdate":{"digest":"` + strings.Repeat("b", 64) + `","version":"2.0.0","manifest":{"name":"svc","version":"2.0.0"},"uploadedAt":"2026-12-22T00:00:00Z","size":32,"phase":"staged","origin":{"keyId":"bad","authorId":"a-7k2m9x","sha256":"` + strings.Repeat("a", 64) + `"}}}},"audit":[]}`
+
+	if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {
+		t.Fatalf("seed: %v", err)
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+
+	record, exists := store.Get("svc")
+
+	if !exists || record.Source != SourceRegistry || record.PendingUpdate != nil {
+		t.Fatalf("loaded record = %+v, exists=%t; want record kept and pending update dropped", record, exists)
+	}
+}
+
+func TestPluginOriginRoundTripsThroughState(t *testing.T) {
+	store, path := newStore(t)
+	want := &PluginOrigin{KeyID: "0123456789abcdef", AuthorID: "a-7k2m9x", SHA256: strings.Repeat("a", 64)}
+
+	if err := store.Mutate(func(st *State) error {
+		st.Plugins["svc"] = &Plugin{
+			Name: "svc", Source: SourceRegistry, Approval: ApprovalApproved, Enabled: true,
+			Manifest: json.RawMessage(`{"name":"svc"}`), Origin: want,
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("store origin: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read state: %v", err)
+	}
+
+	for _, field := range []string{`"keyId"`, `"authorId"`, `"sha256"`} {
+		if !bytes.Contains(data, []byte(field)) {
+			t.Errorf("persisted state missing field %s: %s", field, data)
+		}
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+
+	record, exists := reopened.Get("svc")
+
+	if !exists || record.Origin == nil || *record.Origin != *want {
+		t.Fatalf("reopened origin = %+v, exists=%t; want %+v", record, exists, want)
+	}
 }
 
 func TestLoadBacksUpStateWithUnknownApproval(t *testing.T) {
@@ -998,17 +1143,19 @@ func TestPendingUpdateLoadDropsOutOfPlaceFieldAndKeepsRecords(t *testing.T) {
 
 func TestPendingUpdateCloneIsDeep(t *testing.T) {
 	store, _ := newStore(t)
+	origin := &PluginOrigin{KeyID: strings.Repeat("a", 16), AuthorID: "a-7k2m9x", SHA256: strings.Repeat("b", 64)}
 	pending := &PendingUpdate{
 		Digest:   "abcdef0123456789",
 		Manifest: json.RawMessage(`{"name":"next"}`),
 		Changes:  json.RawMessage(`{"needsApproval":true}`),
 		Phase:    PendingUpdatePhaseStaged,
+		Origin:   origin,
 	}
 
 	if err := store.Mutate(func(st *State) error {
 		st.Plugins["svc"] = &Plugin{
-			Name: "svc", Source: SourceUpload, Approval: ApprovalApproved, Enabled: true,
-			Manifest: json.RawMessage(`{"name":"svc"}`), PendingUpdate: pending,
+			Name: "svc", Source: SourceRegistry, Approval: ApprovalApproved, Enabled: true,
+			Manifest: json.RawMessage(`{"name":"svc"}`), Origin: origin, PendingUpdate: pending,
 		}
 
 		return nil
@@ -1020,6 +1167,8 @@ func TestPendingUpdateCloneIsDeep(t *testing.T) {
 	copy.PendingUpdate.Manifest[2] = 'X'
 	copy.PendingUpdate.Changes[2] = 'X'
 	copy.PendingUpdate.Phase = PendingUpdatePhaseApplying
+	copy.PendingUpdate.Origin.KeyID = strings.Repeat("c", 16)
+	copy.Origin.KeyID = strings.Repeat("d", 16)
 
 	snapshot := store.Snapshot()
 	snapshot.Plugins["svc"].PendingUpdate.Manifest[3] = 'Y'
@@ -1028,7 +1177,8 @@ func TestPendingUpdateCloneIsDeep(t *testing.T) {
 
 	if string(stored.PendingUpdate.Manifest) != `{"name":"next"}` ||
 		string(stored.PendingUpdate.Changes) != `{"needsApproval":true}` ||
-		stored.PendingUpdate.Phase != PendingUpdatePhaseStaged {
+		stored.PendingUpdate.Phase != PendingUpdatePhaseStaged || stored.PendingUpdate.Origin.KeyID != origin.KeyID ||
+		stored.Origin.KeyID != origin.KeyID {
 		t.Fatalf("stored pending update aliased a returned clone: %+v", stored.PendingUpdate)
 	}
 }

@@ -267,15 +267,15 @@ func (h *pluginsAPI) restoreInterruptedUpdate(name string, record *state.Plugin)
 
 	if _, err := os.Stat(backupDir); err == nil {
 		if _, activeErr := os.Stat(activeDir); activeErr == nil {
-			if err := removeDirAndSync(activeDir); err != nil {
-				return fmt.Errorf("remove failed active update directory %q: %w", activeDir, err)
+			if removeErr := removeDirAndSync(activeDir); removeErr != nil {
+				return fmt.Errorf("remove failed active update directory %q: %w", activeDir, removeErr)
 			}
 		} else if !errors.Is(activeErr, fs.ErrNotExist) {
 			return fmt.Errorf("inspect active update directory %q: %w", activeDir, activeErr)
 		}
 
-		if err := moveDirAndSync(backupDir, activeDir); err != nil {
-			return fmt.Errorf("restore previous directory from %q: %w", backupDir, err)
+		if moveErr := moveDirAndSync(backupDir, activeDir); moveErr != nil {
+			return fmt.Errorf("restore previous directory from %q: %w", backupDir, moveErr)
 		}
 	} else if !errors.Is(err, fs.ErrNotExist) && !errors.Is(err, syscall.ENOTDIR) {
 		return fmt.Errorf("inspect previous directory %q: %w", backupDir, err)

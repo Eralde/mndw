@@ -10,6 +10,11 @@ import type {HostLock} from './plugin-lock.js';
 import {z} from 'zod';
 
 const sourceSchema = z.enum(['builtin', 'registry', 'upload']);
+const originSchema = z.object({
+  keyId: z.string().regex(/^[0-9a-f]{16}$/),
+  authorId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/),
+});
 const approvalSchema = z.enum(['pending', 'approved']);
 const runtimeStateSchema = z.enum(['stopped', 'capacity_blocked', 'starting', 'ready', 'backoff', 'failed']);
 const activationBlockerReasonSchema = z.enum(['not-granted', 'prerequisite-unavailable']);
@@ -106,6 +111,7 @@ const baseFields = {
   description: z.string().optional(),
   entry: z.string(),
   source: sourceSchema,
+  origin: originSchema.optional(),
   approval: approvalSchema,
   enabled: z.boolean(),
   capabilities: z.array(pluginCapabilitySchema).optional(),
@@ -147,7 +153,9 @@ const updateChangesSchema = z.object({
  * The staged manifest projected like a list entry, without the running version's runtime, grants and blockers.
  * It never carries a `pendingUpdate` of its own.
  */
-const stagedEntrySchema = z.discriminatedUnion('type', [z.object(widgetFields), z.object(pageFields)]);
+const stagedEntrySchema = z.discriminatedUnion('type', [z.object(widgetFields), z.object(pageFields)]).refine(
+  (entry) => entry.origin === undefined || entry.source === 'registry',
+);
 
 const pendingUpdateSchema = z.object({
   /** The identity of the staged archive: approve and deny must send it back. */
@@ -168,7 +176,9 @@ const pendingUpdateField = {pendingUpdate: pendingUpdateSchema.optional()};
 const widgetListEntrySchema = z.object({...widgetFields, ...pendingUpdateField});
 const pageListEntrySchema = z.object({...pageFields, ...pendingUpdateField});
 
-export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEntrySchema, pageListEntrySchema]);
+export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEntrySchema, pageListEntrySchema]).refine(
+  (entry) => entry.origin === undefined || entry.source === 'registry',
+);
 
 export const mgmtListSchema = z.object({plugins: z.array(pluginListEntrySchema)});
 

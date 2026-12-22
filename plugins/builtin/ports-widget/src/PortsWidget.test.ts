@@ -15,6 +15,7 @@ import messages from '../i18n/en.json';
 import ruMessages from '../i18n/ru.json';
 import manifest from '../manifest.json';
 import countersReply from './fixtures/counters.json';
+import deviceListCapture from './fixtures/show-device-list.sanitized.json';
 import interfacesFixture from './fixtures/interfaces.KN-4310.json';
 import switchportsFixture from './fixtures/switchports.json';
 import portColumnSource from './components/PortColumn.svelte?raw';
@@ -32,6 +33,11 @@ interface RciState {
   counters: Record<string, RciReply>;
   capabilities: Record<string, RciReply>;
   hotspot: RciReply;
+  /** The reply to the `show device-list` probe: the firmware has no such command unless a test says so. */
+  probe: RciReply;
+  /** Fails every request that carries the probe; the other requests keep answering. */
+  probeFails: boolean;
+  deviceList: RciReply;
   fail: boolean;
 }
 
@@ -112,6 +118,9 @@ function defaultState(switchports: Switchports): RciState {
     counters: counterMap,
     capabilities: capabilityMap,
     hotspot: {host: []},
+    probe: {found: false},
+    probeFails: false,
+    deviceList: {host: []},
     fail: false,
   };
 }
@@ -173,6 +182,10 @@ function replyFor(query: RciQuery, state: RciState): unknown {
       return state.capabilities[name] ?? {};
     case 'show.ip.hotspot':
       return state.hotspot;
+    case 'probe':
+      return state.probe;
+    case 'show.device-list':
+      return state.deviceList;
     default:
       return {};
   }
@@ -235,11 +248,14 @@ async function createHarness(options: HarnessOptions = {}) {
 
     batches.push(list);
 
-    if (state.fail) {
+    if (state.fail || (state.probeFails && list.some((query) => query.path === 'probe'))) {
       return failingObservable();
     }
 
-    return observableOf(list.map((query) => replyFor(query, state)));
+    const replies = list.map((query) => replyFor(query, state));
+
+    // Like the real queue: one query answers with its reply, a batch with the list of replies.
+    return observableOf(Array.isArray(request) ? replies : replies[0]);
   });
   const i18n = createTestI18n(messages);
   let setReplies: (replies: InterfaceReplies) => void = () => undefined;
@@ -719,34 +735,15 @@ it('reserves two description lines for empty, short, and long names', async () =
   }
 });
 
-it('keeps the widget header fixed at settings-button height', async () => {
+it('puts the settings button in the tile header and none in the body', async () => {
   const harness = await createHarness();
 
   try {
-    expect(harness.target.querySelector('.widget-header')).not.toBeNull();
-    expect(portsWidgetSource).toMatch(
-      /\.widget-header\s*\{[^}]*height:\s*1\.75rem[^}]*flex:\s*none/su,
-    );
-    expect(portsWidgetSource).toMatch(
-      /\.settings-button\s*\{[^}]*height:\s*1\.75rem/su,
-    );
-  } finally {
-    await harness.close();
-  }
-});
-
-// The 3x2 minimum leaves about 60px under the tile title; a settings row above the ports would take 36px of it and
-// cut the port icons (55px). The gear sits beside the grid instead, in a gutter the grid cannot grow into.
-it('puts the settings button in a side gutter instead of a row above the ports', async () => {
-  const harness = await createHarness();
-
-  try {
-    expect(portsWidgetSource).toMatch(/\.widget-header\s*\{[^}]*position:\s*absolute[^}]*inset-inline-end:\s*0/su);
-    expect(portsWidgetSource).toMatch(/\.ports\s*\{[^}]*position:\s*relative/su);
-    expect(portsWidgetSource).toMatch(/\.widget-header\s*\{[^}]*z-index:\s*3/su);
-    expect(portsWidgetSource).toMatch(
-      /\.ports\s*\{[^}]*--ports-gutter:\s*2rem;[^}]*padding-inline-end:\s*var\(--ports-gutter\)/su,
-    );
+    expect(harness.fixture.tile.actions).toMatchObject([
+      {id: 'settings', icon: 'settings', label: 'Port display settings'},
+    ]);
+    expect(harness.target.querySelector('[aria-label="Port display settings"], .widget-header, .settings-button'))
+      .toBeNull();
   } finally {
     await harness.close();
   }
@@ -754,7 +751,7 @@ it('puts the settings button in a side gutter instead of a row above the ports',
 
 it('draws the shared bar on the rows, stretched to the tile edge, and on the tooltip', async () => {
   const harness = await createHarness();
-  const stretch = String.raw`var\(--ports-gutter\) \+ var\(--mndw-tile-inset, 0px\)`;
+  const stretch = String.raw`var\(--mndw-tile-inset, 0px\)`;
   const layer = (element: Element | null | undefined): HTMLElement | null | undefined =>
     element?.shadowRoot?.querySelector<HTMLElement>('.layer');
 
@@ -768,10 +765,10 @@ it('draws the shared bar on the rows, stretched to the tile edge, and on the too
     expect(layer(port?.querySelector('.tooltip'))?.hidden).toBe(false);
     expect(port?.querySelector('.tooltip > .tooltip-content')?.textContent).toContain('RX 1.8 GB');
     expect(portsWidgetSource).toMatch(
-      new RegExp(String.raw`\.rows-scroll\s*\{[^}]*margin-inline-end: calc\(-1 \* \(${stretch}\)\);`, 'u'),
+      new RegExp(String.raw`\.rows-scroll\s*\{[^}]*margin-inline-end: calc\(-1 \* ${stretch}\);`, 'u'),
     );
     expect(portsWidgetSource).toMatch(
-      new RegExp(String.raw`\.port-grid\s*\{[^}]*padding-inline-end: calc\(${stretch}\);`, 'u'),
+      new RegExp(String.raw`\.port-grid\s*\{[^}]*padding-inline-end: ${stretch};`, 'u'),
     );
     expect(portsWidgetSource).not.toMatch(/\.ports\s*\{[^}]*overflow/su);
     expect(portsWidgetSource).not.toMatch(/\.rows-scroll\s*\{[^}]*[^-]width:\s*100%/su);
@@ -923,6 +920,78 @@ it('positions the fixed port tooltip on row scroll and window resize', async () 
     expect(tooltip.style.left).toBe('177px');
     expect(tooltip.style.top).toBe('262px');
     expect(portColumnSource).toMatch(/\.tooltip\s*\{[^}]*position:\s*fixed/su);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('lists the devices from show device-list when the probe finds it, and probes once', async () => {
+  const state = defaultState(inventory());
+
+  patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
+  state.probe = {found: true, permitted: true, read_only: true};
+  state.deviceList = deviceListCapture[0]?.show['device-list'] as RciReply;
+  state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
+
+  const harness = await createHarness({state});
+
+  try {
+    const trigger = harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .port-trigger');
+
+    trigger?.focus();
+    await flush();
+
+    const tooltip = harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .tooltip');
+
+    expect(tooltip?.textContent).toContain('Device 2');
+    expect(tooltip?.textContent).not.toContain('From the hotspot');
+    expect(harness.batches.flat().some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+
+    harness.fixture.tick();
+    await flush();
+    expect(harness.batches.at(-1)?.at(-1)?.path).toBe('show.device-list');
+    expect(harness.batches.flat().filter((query) => query.path === 'probe')).toHaveLength(1);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('keeps the hotspot when the firmware lacks show device-list', async () => {
+  const state = defaultState(inventory());
+
+  patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
+  state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
+  state.deviceList = {host: [{active: true, port: '2', name: 'From the list'}]};
+
+  const harness = await createHarness({state});
+
+  try {
+    harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .port-trigger')?.focus();
+    await flush();
+
+    const tooltip = harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .tooltip');
+
+    expect(tooltip?.textContent).toContain('From the hotspot');
+    expect(harness.batches.flat().some((query) => query.path === 'show.device-list')).toBe(false);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('falls back to the hotspot when the probe fails', async () => {
+  const state = defaultState(inventory());
+
+  patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
+  state.probeFails = true;
+  state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
+
+  const harness = await createHarness({state});
+
+  try {
+    harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .port-trigger')?.focus();
+    await flush();
+
+    expect(harness.target.querySelector('[data-port-id="LAN2"] .tooltip')?.textContent).toContain('From the hotspot');
   } finally {
     await harness.close();
   }
@@ -1111,7 +1180,7 @@ it('moves, removes, and adds ordered settings rows and persists each change', as
   const harness = await createHarness();
 
   try {
-    harness.target.querySelector('.settings-button')?.click();
+    harness.fixture.tile.click('settings');
 
     const settingsLayer = harness.fixture.overlay.layers[0];
 
@@ -1176,9 +1245,7 @@ it('falls back from legacy settings and restores valid ordered rows', async () =
     expect(port?.querySelector('.description')).not.toBeNull();
     expect(port?.querySelector('.duplex')).not.toBeNull();
     expect(port?.querySelector('.speed')).not.toBeNull();
-    expect(harness.target.querySelector('.settings-button')?.getAttribute('aria-label')).toBe('Port display settings');
-
-    harness.target.querySelector('.settings-button')?.click();
+    harness.fixture.tile.click('settings');
     expect(harness.fixture.overlay.layers[0]?.contentElement.querySelectorAll('.rows .row-name')).toHaveLength(3);
   } finally {
     await harness.close();
@@ -1203,7 +1270,7 @@ it('hides Add when eight valid rows are configured', async () => {
   });
 
   try {
-    harness.target.querySelector('.settings-button')?.click();
+    harness.fixture.tile.click('settings');
 
     expect(harness.fixture.overlay.layers[0]?.contentElement.querySelectorAll('.rows li')).toHaveLength(8);
     expect(harness.fixture.overlay.layers[0]?.contentElement.querySelector('mndw-select')).toBeNull();
@@ -1394,6 +1461,7 @@ it('shows the empty message without polling when the router has no port inventor
     expect(harness.target.querySelectorAll('[data-port-id]')).toHaveLength(0);
     expect(harness.batches).toHaveLength(0);
     expect(harness.fixture.interfaces.refreshCalls).toEqual([]);
+    expect(harness.fixture.tile.actions).toEqual([]);
   } finally {
     await harness.close();
   }
@@ -1437,19 +1505,20 @@ it('reads counters and the open tooltip hotspot in one request per tick, and cap
 
     trigger?.focus();
     await flush();
-    expect(harness.batches[3]).toEqual([{path: 'show.ip.hotspot'}]);
+    expect(harness.batches[3]).toEqual([{path: 'probe', data: 'show device-list'}]);
+    expect(harness.batches[4]).toEqual([{path: 'show.ip.hotspot'}]);
 
     harness.fixture.tick();
     await flush();
-    expect(harness.batches[4]).toHaveLength(7);
-    expect(harness.batches[4].at(-1)?.path).toBe('show.ip.hotspot');
+    expect(harness.batches[5]).toHaveLength(7);
+    expect(harness.batches[5].at(-1)?.path).toBe('show.ip.hotspot');
 
     trigger?.blur();
     await flush();
     harness.fixture.tick();
     await flush();
-    expect(harness.batches[5]).toHaveLength(6);
-    expect(harness.batches[5].some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+    expect(harness.batches[6]).toHaveLength(6);
+    expect(harness.batches[6].some((query) => query.path === 'show.ip.hotspot')).toBe(false);
   } finally {
     await harness.close();
   }

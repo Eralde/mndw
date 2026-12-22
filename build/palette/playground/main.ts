@@ -121,16 +121,16 @@ function gallery(prefix: string): string {
         <span class="mndw-badge mndw-badge--success">Connected</span>
         <span class="mndw-badge mndw-badge--warning">Degraded</span>
         <span class="mndw-badge mndw-badge--info">Scanning</span>
-        <span class="mndw-status-dot mndw-status-dot--success" aria-hidden="true"></span>
-        <span class="mndw-status-dot mndw-status-dot--danger" aria-hidden="true"></span>
-        <span class="mndw-spinner" aria-hidden="true"></span>
+        <mndw-status-dot state="success" label="Connected"></mndw-status-dot>
+        <mndw-status-dot state="danger" label="Backend failed"></mndw-status-dot>
+        <mndw-spinner label="Loading client details"></mndw-spinner>
       </div>
       <mndw-progress></mndw-progress>
-      <div class="mndw-toolbar">
+      <div style="display:flex;align-items:center;gap:var(--mndw-space-2)">
         <span class="mndw-badge mndw-badge--info">3 selected</span>
         <mndw-button variant="secondary">Update</mndw-button>
       </div>
-      <div class="mndw-card">
+      <div style="padding:var(--mndw-space-4);border:var(--mndw-border-w) solid var(--mndw-border);border-radius:var(--mndw-radius-md)">
         <table class="mndw-simple-table mndw-simple-table--sticky-head">
           <caption>Connected clients</caption>
           <thead>
@@ -142,7 +142,7 @@ function gallery(prefix: string): string {
           </tbody>
         </table>
       </div>
-      <div class="mndw-empty">No plugins installed yet.</div>
+      <mndw-empty-state icon="app-window" heading="No plugins installed yet."></mndw-empty-state>
     </div>`;
 }
 

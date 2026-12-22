@@ -21,7 +21,7 @@ export function createInstance(el: HTMLElement, ctx: PluginContext): Promise<Plu
         'openSettings',
         (args: SettingsDialogArgs) => openSettingsDialog(ctx, appRef, args),
       );
-      component.setInput('setTileTitle', ctx.kind === 'widget' ? ctx.setTileTitle : undefined);
+      component.setInput('tile', ctx.kind === 'widget' ? ctx.tile : undefined);
     },
     onUnmount: () => ctx.overlay.closeAll(),
   });

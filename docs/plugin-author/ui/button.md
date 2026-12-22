@@ -57,7 +57,7 @@ form, use a switch or a checkbox instead.
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-button size="sm">Small</mndw-button>
   <mndw-button size="md">Medium</mndw-button>
 </div>

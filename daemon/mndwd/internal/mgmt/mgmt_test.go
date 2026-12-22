@@ -4,6 +4,8 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +22,7 @@ import (
 	"time"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
 	"mndwd/internal/opkg"
 	"mndwd/internal/registry"
@@ -34,6 +37,30 @@ func (emptyPluginSource) ListBuiltins() ([]*registry.Plugin, error) {
 
 func (emptyPluginSource) Resolve(string) (*registry.Plugin, bool) {
 	return nil, false
+}
+
+type callbackPluginSource struct {
+	onList func()
+}
+
+func (s callbackPluginSource) ListBuiltins() ([]*registry.Plugin, error) {
+	if s.onList != nil {
+		s.onList()
+	}
+
+	return nil, nil
+}
+
+func (callbackPluginSource) Resolve(string) (*registry.Plugin, bool) {
+	return nil, false
+}
+
+func testPluginOriginForArchive(data []byte) *state.PluginOrigin {
+	digest := sha256.Sum256(data)
+
+	return &state.PluginOrigin{
+		KeyID: "0123456789abcdef", AuthorID: "a-7k2m9x", SHA256: hex.EncodeToString(digest[:]),
+	}
 }
 
 type passthroughRuntime struct{}
@@ -1115,6 +1142,165 @@ func TestDeleteStalePluginRecordAfterFilesDisappear(t *testing.T) {
 
 	if entries := listPlugins(t, srv, "/api/mgmt/list"); len(entries) != 0 {
 		t.Fatalf("stale deleted plugin should not remain in list")
+	}
+}
+
+func TestRegistryInstallCarriesOriginForInstalledAndPendingPlugins(t *testing.T) {
+	keyID := "0123456789abcdef"
+	tests := []struct {
+		name   string
+		files  map[string]string
+		status int
+	}{
+		{
+			name:   "installed",
+			files:  map[string]string{"manifest.json": noBackendManifest, "index.js": "x"},
+			status: http.StatusCreated,
+		},
+		{
+			name: "pending approval",
+			files: map[string]string{
+				"manifest.json":  serviceBackendManifest,
+				"index.js":       "x",
+				"backend/run.sh": "#!/bin/sh\nexit 0\n",
+			},
+			status: http.StatusAccepted,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			srv, store, handler, _ := newLifecycleHarness(t, passthroughRuntime{}, nil)
+			response := httptest.NewRecorder()
+			archive := makeZip(t, test.files)
+			origin := testPluginOriginForArchive(archive)
+
+			handler.plugins.install(response, archive, installOrigin{source: state.SourceRegistry, origin: origin})
+
+			if response.Code != test.status {
+				t.Fatalf("install status = %d, want %d: %s", response.Code, test.status, response.Body.String())
+			}
+
+			var entry ListEntry
+
+			if err := json.NewDecoder(response.Body).Decode(&entry); err != nil {
+				t.Fatalf("decode install entry: %v", err)
+			}
+
+			if entry.Source != state.SourceRegistry || !reflect.DeepEqual(entry.Origin, origin) {
+				t.Fatalf("install entry provenance = %q %+v, want registry %+v", entry.Source, entry.Origin, origin)
+			}
+
+			record, exists := store.Get(entry.Name)
+
+			if !exists || record.Source != state.SourceRegistry || !reflect.DeepEqual(record.Origin, origin) {
+				t.Fatalf("stored provenance = %+v, exists=%t", record, exists)
+			}
+
+			if test.status == http.StatusAccepted {
+				approved := postName(t, srv, "/api/mgmt/approve", entry.Name)
+
+				defer func() { _ = approved.Body.Close() }()
+
+				var approvedEntry ListEntry
+
+				if approved.StatusCode != http.StatusOK {
+					t.Fatalf("approve status = %d, want 200", approved.StatusCode)
+				}
+
+				if err := json.NewDecoder(approved.Body).Decode(&approvedEntry); err != nil {
+					t.Fatalf("decode approved entry: %v", err)
+				}
+
+				if approvedEntry.Source != state.SourceRegistry || !reflect.DeepEqual(approvedEntry.Origin, origin) {
+					t.Fatalf("approved entry provenance = %q %+v, want registry %+v", approvedEntry.Source, approvedEntry.Origin, origin)
+				}
+			}
+
+			audit := store.Snapshot().Audit
+
+			if len(audit) == 0 || !strings.Contains(audit[0].Detail, keyID) {
+				t.Fatalf("install audit = %+v, want origin key id %q", audit, keyID)
+			}
+		})
+	}
+}
+
+func TestBuildListUsesOriginFromSnapshot(t *testing.T) {
+	_, store, handler, _ := newLifecycleHarness(t, passthroughRuntime{}, nil)
+	snapshotOrigin := &state.PluginOrigin{KeyID: strings.Repeat("a", 16), AuthorID: "snapshot", SHA256: strings.Repeat("b", 64)}
+	laterOrigin := &state.PluginOrigin{KeyID: strings.Repeat("c", 16), AuthorID: "later", SHA256: strings.Repeat("d", 64)}
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["hello"] = &state.Plugin{
+			Name: "hello", Source: state.SourceRegistry, Approval: state.ApprovalApproved, Enabled: true,
+			Manifest: json.RawMessage(noBackendManifest), Origin: snapshotOrigin,
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed registry plugin: %v", err)
+	}
+
+	handler.plugins.pluginSource = callbackPluginSource{onList: func() {
+		if err := store.Mutate(func(st *state.State) error {
+			st.Plugins["hello"].Origin = laterOrigin
+
+			return nil
+		}); err != nil {
+			t.Errorf("change origin during list: %v", err)
+		}
+	}}
+
+	entries, apiErr := handler.plugins.buildList()
+
+	if apiErr != nil {
+		t.Fatalf("build list: %v", apiErr)
+	}
+
+	entry, exists := findEntry(entries, "hello")
+
+	if !exists || !reflect.DeepEqual(entry.Origin, snapshotOrigin) {
+		t.Fatalf("list origin = %+v, exists=%t, want snapshot origin %+v", entry.Origin, exists, snapshotOrigin)
+	}
+}
+
+func TestInstallRejectsInvalidProvenanceBeforeReadingArchive(t *testing.T) {
+	badArchive := []byte("not a zip")
+	validArchive := makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "x"})
+	wrongDigestOrigin := testPluginOriginForArchive(validArchive)
+	wrongDigestOrigin.SHA256 = strings.Repeat("0", 64)
+	tests := []struct {
+		name   string
+		data   []byte
+		origin installOrigin
+	}{
+		{name: "registry without origin", data: badArchive, origin: installOrigin{source: state.SourceRegistry}},
+		{name: "upload with origin", data: badArchive, origin: installOrigin{source: state.SourceUpload, origin: testPluginOriginForArchive(badArchive)}},
+		{name: "registry digest mismatch", data: validArchive, origin: installOrigin{source: state.SourceRegistry, origin: wrongDigestOrigin}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			_, store, handler, cfg := newLifecycleHarness(t, passthroughRuntime{}, nil)
+			response := httptest.NewRecorder()
+
+			handler.plugins.install(response, test.data, test.origin)
+
+			if response.Code != http.StatusInternalServerError {
+				t.Fatalf("install status = %d, want 500: %s", response.Code, response.Body.String())
+			}
+
+			assertCode(t, response.Result(), httpx.CodeInternal)
+
+			if _, exists := store.Get("hello"); exists {
+				t.Fatal("invalid provenance wrote plugin state")
+			}
+
+			if _, err := os.Stat(filepath.Join(cfg.UserPluginsDir, "hello")); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("invalid provenance extracted plugin files: %v", err)
+			}
+		})
 	}
 }
 

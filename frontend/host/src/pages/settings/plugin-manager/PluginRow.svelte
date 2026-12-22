@@ -153,6 +153,15 @@ const statusLabel = $derived.by(() => {
       return hostT('settings.plugin-manager.status-stopped');
   }
 });
+const statusDotState = $derived(
+  model.status === 'running'
+    ? 'success'
+    : model.status === 'warning'
+    ? 'warning'
+    : model.status === 'failed'
+    ? 'danger'
+    : 'neutral',
+);
 
 function capabilityGranted(capability: PluginCapability): boolean {
   return item.capabilityGrants?.[capability] ?? false;
@@ -340,8 +349,8 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 }
 </script>
 
-<!-- The trigger is a button, so the title slot holds text only; the status line with its Grant and settings link
-     sits in the always-visible slot. The dot repeats that line in color, so it is hidden from screen readers. -->
+<!-- The trigger is a button, so the title slot holds the plugin identity only; the status line with its Grant and
+     settings link sits in the always-visible slot. The status line carries the status text for all users. -->
 <mndw-accordion-item
   bind:this={rowElement}
   class="mndw-installed__item"
@@ -356,22 +365,17 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
     slot="title"
     class="mndw-installed__lead"
   >
-    <span
+    <mndw-status-dot
       class="mndw-installed__dot"
-      class:mndw-installed__dot--running={model.status === 'running'}
-      class:mndw-installed__dot--warning={model.status === 'warning'}
-      class:mndw-installed__dot--failed={model.status === 'failed'}
       aria-hidden="true"
-      title={statusLabel}
-    ></span>
+      state={statusDotState}
+      label={statusLabel}
+    ></mndw-status-dot>
 
     <span class="mndw-installed__main">
       <span class="mndw-installed__title">
         <strong class="mndw-installed__identity">{model.label}</strong>
-        <span
-          class="mndw-installed__version"
-          title={`${hostT('settings.plugin-manager.version')}: ${item.version}`}
-        >v{item.version}</span>
+        <span class="mndw-installed__version">v{item.version}</span>
       </span>
 
       <span class="mndw-installed__tags">
@@ -424,20 +428,24 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
     </span>
   </span>
 
-  <mndw-switch
+  <!-- A locked switch gets no hint: the status line below already says why, and a disabled switch takes no focus. -->
+  <mndw-tooltip
     slot="actions"
-    class="mndw-installed__toggle"
-    checked={item.enabled}
-    disabled={model.busy || enableLocked}
-    aria-label={model.label}
-    title={enableLocked
-    ? statusLabel
+    text={enableLocked
+    ? ''
     : item.enabled
     ? hostT('settings.plugin-manager.disable')
     : hostT('settings.plugin-manager.enable')}
-    onmndwbeforechange={onToggle}
   >
-  </mndw-switch>
+    <mndw-switch
+      class="mndw-installed__toggle"
+      checked={item.enabled}
+      disabled={model.busy || enableLocked}
+      aria-label={model.label}
+      onmndwbeforechange={onToggle}
+    >
+    </mndw-switch>
+  </mndw-tooltip>
 
   <div
     slot="status"
@@ -548,12 +556,10 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
           {hostT('settings.plugin-manager.delete-data')}
         </mndw-checkbox>
         {#if deletePackagesLoading}
-          <p
+          <mndw-spinner
             class="mndw-installed__delete-package-loading"
-            role="status"
-          >
-            {hostT('app.loading')}
-          </p>
+            label={hostT('app.loading')}
+          ></mndw-spinner>
         {/if}
         {#if deletePackageNames.length > 0}
           <mndw-checkbox
@@ -763,20 +769,15 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   width: var(--_dot-size);
   height: var(--_dot-size);
   margin-block-start: calc((var(--mndw-type-body-line-height) - var(--_dot-size)) / 2);
-  border-radius: 50%;
-  background: var(--mndw-text-subtle);
 }
 
-.mndw-installed__dot--running {
-  background: var(--mndw-success);
+.mndw-installed__dot::part(dot) {
+  width: var(--_dot-size);
+  height: var(--_dot-size);
 }
 
-.mndw-installed__dot--warning {
-  background: var(--mndw-warning);
-}
-
-.mndw-installed__dot--failed {
-  background: var(--mndw-danger);
+.mndw-installed__dot::part(label) {
+  display: none;
 }
 
 .mndw-installed__main {

@@ -92,7 +92,9 @@ func ReadServiceLease(path string) (ServiceLease, error) {
 		return ServiceLease{}, err
 	}
 
-	defer file.Close()
+	defer func() {
+		_ = file.Close()
+	}()
 
 	var lease ServiceLease
 

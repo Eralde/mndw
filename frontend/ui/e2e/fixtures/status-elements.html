@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Status elements</title>
+  </head>
+  <body>
+    <mndw-spinner></mndw-spinner>
+    <mndw-status-dot state="warning" label="Backend is retrying"></mndw-status-dot>
+    <mndw-accordion>
+      <mndw-accordion-item>
+        <span slot="title">
+          <mndw-status-dot aria-hidden="true" state="success" label="Running"></mndw-status-dot>
+          <span>Network Tools v1.0.0</span>
+        </span>
+        <span slot="status">Running</span>
+      </mndw-accordion-item>
+    </mndw-accordion>
+    <script type="module" src="./status-elements.ts"></script>
+  </body>
+</html>

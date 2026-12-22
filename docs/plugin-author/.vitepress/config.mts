@@ -120,6 +120,7 @@ export default defineConfig({
           collapsed: false,
           items: [
             {text: 'Frontend lifecycle', link: '/guides/frontend-lifecycle'},
+            {text: 'Tile header and fit height', link: '/guides/tile-header'},
             {text: 'Asking before leaving a page', link: '/guides/leaving-a-page'},
             {text: 'Styling and UI', link: '/guides/styling-and-ui'},
             {text: 'RCI API', link: '/guides/rci-api'},
@@ -166,6 +167,7 @@ export default defineConfig({
           text: 'Upgrading',
           collapsed: true,
           items: [
+            {text: 'Upgrading 0.7 → 0.8', link: '/guides/upgrading-to-0-8'},
             {text: 'Upgrading 0.6 → 0.7', link: '/guides/upgrading-to-0-7'},
             {text: 'Upgrading 0.5 → 0.6', link: '/guides/upgrading-to-0-6'},
             {text: 'Upgrading 0.4 → 0.5', link: '/guides/upgrading-to-0-5'},

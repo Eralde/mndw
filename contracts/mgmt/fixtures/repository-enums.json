@@ -1,0 +1,41 @@
+{
+  "results": [
+    "never",
+    "ok",
+    "not-configured",
+    "unreachable",
+    "tls-roots-missing",
+    "clock-not-set",
+    "bad-signature",
+    "invalid",
+    "unsupported-format",
+    "older-than-seen"
+  ],
+  "compatibility": [
+    "ok",
+    "built-for-older-mndw",
+    "needs-newer-mndw",
+    "no-archive-for-this-device"
+  ],
+  "archiveTargets": [
+    "aarch64",
+    "mips",
+    "mipsel",
+    "any"
+  ],
+  "errorCodes": [
+    "REPOSITORY_NOT_CONFIGURED",
+    "REPOSITORY_UNAVAILABLE",
+    "REPOSITORY_VERSION_NOT_FOUND",
+    "REPOSITORY_INCOMPATIBLE",
+    "REPOSITORY_DOWNLOAD_FAILED",
+    "REPOSITORY_ARCHIVE_MISMATCH"
+  ],
+  "installStates": [
+    "not-installed",
+    "installed",
+    "installed-from-file",
+    "other-repository",
+    "builtin"
+  ]
+}

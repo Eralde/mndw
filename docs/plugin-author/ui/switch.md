@@ -22,7 +22,7 @@ Read `.checked` for its current state. A caller that must ask first can cancel t
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-switch size="sm">Small</mndw-switch>
   <mndw-switch size="md">Medium</mndw-switch>
 </div>

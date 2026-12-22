@@ -1,0 +1,24 @@
+{
+  "formatVersion": 1,
+  "repository": {
+    "name": "mndw plugins",
+    "homepage": "https://plugins.example.org/",
+    "archiveBase": "https://cdn.example.org/plugins/"
+  },
+  "serial": 42,
+  "generatedAt": "2026-12-20T10:00:00Z",
+  "expiresAt": "2027-06-18T10:00:00Z",
+  "revokedKeys": [],
+  "plugins": [
+    {
+      "name": "sample-widget",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "versions": []
+    }
+  ]
+}

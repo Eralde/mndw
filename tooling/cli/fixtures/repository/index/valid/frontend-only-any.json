@@ -1,0 +1,49 @@
+{
+  "formatVersion": 1,
+  "repository": {
+    "name": "mndw plugins",
+    "homepage": "https://plugins.example.org/"
+  },
+  "serial": 1,
+  "generatedAt": "2026-12-20T10:00:00Z",
+  "expiresAt": "2027-06-18T10:00:00Z",
+  "revokedKeys": [],
+  "plugins": [
+    {
+      "name": "sample-page",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "mndw": "0.7",
+          "publishedAt": "2026-12-20T10:00:00Z",
+          "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+          "manifest": {
+            "name": "sample-page",
+            "version": "0.1.0"
+          },
+          "texts": {
+            "en": {"label": "Sample page"},
+            "ru": {"label": "Пример страницы"}
+          },
+          "archives": {
+            "any": {
+              "path": "archives/sample-page/0.1.0/sample-page-0.1.0-any.zip",
+              "size": 1024,
+              "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+            }
+          },
+          "yanked": {
+            "reason": "Example withdrawal reason.",
+            "security": false
+          }
+        }
+      ]
+    }
+  ]
+}

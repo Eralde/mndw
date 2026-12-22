@@ -8,7 +8,7 @@ under the port. The host is `aria-hidden="true"`; wrap it in your own button and
 ### Ethernet
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-switchport label="0" color="blue" link port-role="inet"></mndw-switchport>
   <mndw-switchport label="1" color="gray" link></mndw-switchport>
   <mndw-switchport label="2" color="orange"></mndw-switchport>
@@ -18,7 +18,7 @@ under the port. The host is `aria-hidden="true"`; wrap it in your own button and
 ### SFP and DSL
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-switchport type="sfp" label="SFP" link></mndw-switchport>
   <mndw-switchport type="dsl" label="5"></mndw-switchport>
 </div>
@@ -27,7 +27,7 @@ under the port. The host is `aria-hidden="true"`; wrap it in your own button and
 ### Combo
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-switchport combo="ethernet-sfp" active="ethernet" color="blue" label="0" link></mndw-switchport>
   <mndw-switchport combo="ethernet-sfp" active="sfp" color="blue" label="0" link></mndw-switchport>
   <mndw-switchport combo="sfp-ethernet" color="gray" label="5"></mndw-switchport>
@@ -37,7 +37,7 @@ under the port. The host is `aria-hidden="true"`; wrap it in your own button and
 ### Mounted upside down
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-switchport reversed color="blue" label="0" link></mndw-switchport>
   <mndw-switchport reversed color="gray" label="1"></mndw-switchport>
   <mndw-switchport reversed selected color="gray" label="4" link></mndw-switchport>

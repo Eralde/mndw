@@ -84,6 +84,19 @@ it('gives tile header controls visible 44px targets on touch and mobile layouts'
   );
 });
 
+it('keeps tile overflow menu items readable, keyboard-visible, and touch-sized', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const menuRule = source.match(/\.mndw-grid-tile-menu\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const itemRule = source.match(/\.mndw-grid-tile-menu__item\s*\{([^}]*)\}/u)?.[1] ?? '';
+  const focusRule = source.match(/\.mndw-grid-tile-menu__item:focus-visible\s*\{([^}]*)\}/u)?.[1] ?? '';
+
+  expect(menuRule).toContain('overflow: auto;');
+  expect(menuRule).toContain('background: var(--mndw-surface-raised);');
+  expect(itemRule).toContain('min-height: var(--mndw-target-min);');
+  expect(itemRule).toContain('text-align: start;');
+  expect(focusRule).toContain('outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);');
+});
+
 it('paints the new tile highlight above content while keeping the close button above it', async () => {
   const source = await readFile(globalCss, 'utf8');
   const highlightRule = source.match(/\.mndw-grid-tile--newly-added::after\s*\{([^}]*)\}/u)?.[1] ?? '';

@@ -142,6 +142,24 @@ describe('decodeMgmtList', () => {
   });
 });
 
+describe('plugin origin', () => {
+  it('decodes a repository origin and rejects malformed origin fields', () => {
+    const origin = {keyId: '0123456789abcdef', authorId: 'a-7k2m9x', sha256: 'a'.repeat(64)};
+
+    expect(decodeMgmtListEntry({...widgetEntry, source: 'registry', origin}).origin).toEqual(origin);
+    expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('origin');
+    expect(decodeMgmtListEntry({...widgetEntry, source: 'registry'})).not.toHaveProperty('origin');
+    expect(() => decodeMgmtListEntry({...widgetEntry, origin})).toThrow();
+    expect(() => decodeMgmtListEntry({...widgetEntry, source: 'registry', origin: {...origin, keyId: 'bad'}}))
+      .toThrow();
+    expect(() =>
+      decodeMgmtListEntry({...widgetEntry, source: 'registry', origin: {...origin, authorId: 'author/../team'}})
+    ).toThrow();
+    expect(() => decodeMgmtListEntry({...widgetEntry, source: 'registry', origin: {...origin, sha256: 'bad'}}))
+      .toThrow();
+  });
+});
+
 describe('decodeMgmtListEntry', () => {
   it('decodes a single list-shaped mutation response', () => {
     expect(decodeMgmtListEntry(widgetEntry)).toMatchObject({name: 'demo', type: 'widget'});
@@ -187,6 +205,20 @@ describe('pendingUpdate', () => {
     expect(decoded.pendingUpdate?.changes.removedCapabilities).toBeUndefined();
     expect(decoded.pendingUpdate?.entry.version).toBe('1.1.0');
     expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('pendingUpdate');
+  });
+
+  it('decodes staged repository origin only with registry source', () => {
+    const origin = {keyId: '0123456789abcdef', authorId: 'a-7k2m9x', sha256: 'a'.repeat(64)};
+    const registryEntry = {...stagedUpdate.entry, source: 'registry', origin};
+    const pendingUpdate = {...stagedUpdate, entry: registryEntry};
+
+    expect(decodeMgmtListEntry({...widgetEntry, pendingUpdate}).pendingUpdate?.entry.origin).toEqual(origin);
+    expect(() =>
+      decodeMgmtListEntry({...widgetEntry, pendingUpdate: {
+        ...pendingUpdate,
+        entry: {...registryEntry, source: 'upload'},
+      }})
+    ).toThrow();
   });
 
   it.each([

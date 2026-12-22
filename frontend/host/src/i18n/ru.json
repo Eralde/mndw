@@ -29,6 +29,7 @@
     "move-up": "Переместить {label} выше",
     "move-down": "Переместить {label} ниже",
     "remove-widget": "Удалить {label}",
+    "more-actions": "Ещё действия",
     "plugin-load-failed": "Не удалось загрузить плагин «{label}»",
     "retry-plugin-load": "Повторить",
     "remove-failed-plugin": "Удалить",

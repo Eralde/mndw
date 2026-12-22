@@ -98,7 +98,9 @@ func proxyServiceHTTP(
 		return errServiceProxyHeaderTimeout
 	}
 
-	defer response.Body.Close()
+	defer func() {
+		_ = response.Body.Close()
+	}()
 
 	idleTimer := time.AfterFunc(idleTimeout, func() {
 		cancel(errServiceProxyIdleTimeout)

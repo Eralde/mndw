@@ -99,7 +99,9 @@ func (h *pluginsAPI) readCatalogFile(file *zip.File) (map[string]json.RawMessage
 		return nil, err
 	}
 
-	defer rc.Close()
+	defer func() {
+		_ = rc.Close()
+	}()
 
 	contents, err := io.ReadAll(io.LimitReader(rc, limit+1))
 	if err != nil {

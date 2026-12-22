@@ -8,6 +8,7 @@ import {MNDW_SPARKLINE_TAG, MndwSparkline} from './charts/sparkline.js';
 import {MNDW_BUTTON_TAG, MndwButton} from './button/button.js';
 import {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox/checkbox.js';
 import {MNDW_DROPZONE_TAG, MndwDropzone} from './dropzone/dropzone.js';
+import {MNDW_EMPTY_STATE_TAG, MndwEmptyState} from './empty-state/empty-state.js';
 import {MNDW_FIELD_TAG, MndwField} from './field/field.js';
 import {MNDW_HELP_TAG, MndwHelp} from './help/help.js';
 import {MNDW_ICON_TAG, MndwIcon} from './icon/icon.js';
@@ -26,6 +27,8 @@ import {MNDW_SEGMENT_TAG, MndwSegment} from './segmented/segment.js';
 import {MNDW_SEGMENTED_TAG, MndwSegmented} from './segmented/segmented.js';
 import {MNDW_SLIDER_TAG, MndwSlider} from './slider/slider.js';
 import {MNDW_STATUS_NOTICE_TAG, MndwStatusNotice} from './status-notice/status-notice.js';
+import {MNDW_SPINNER_TAG, MndwSpinner} from './spinner/spinner.js';
+import {MNDW_STATUS_DOT_TAG, MndwStatusDot} from './status-dot/status-dot.js';
 import {MNDW_SWITCH_TAG, MndwSwitch} from './switch/switch.js';
 import {MNDW_SWITCHPORT_TAG, MndwSwitchport} from './switchport/switchport.js';
 import {MNDW_TAB_PANEL_TAG, MndwTabPanel} from './tabs/tab-panel.js';
@@ -44,6 +47,8 @@ export type {MndwAccordionChevron} from './accordion/accordion.js';
 export {MNDW_BUTTON_TAG, MndwButton} from './button/button.js';
 export type {MndwButtonVariant} from './button/button.js';
 export type {MndwControlSize} from './styles/base.js';
+export {MNDW_EMPTY_STATE_TAG, MndwEmptyState} from './empty-state/empty-state.js';
+export type {MndwEmptyStateProps} from './empty-state/empty-state.js';
 export {MNDW_BAR_CHART_TAG, MndwBarChart} from './charts/bar-chart.js';
 export {MNDW_LINE_CHART_TAG, MndwLineChart} from './charts/line-chart.js';
 export {MNDW_SPARKLINE_TAG, MndwSparkline} from './charts/sparkline.js';
@@ -90,6 +95,8 @@ export {MNDW_SELECT_PANEL_TAG, MndwSelectPanel} from './select/select-panel.js';
 export {MNDW_SELECT_CLOSE_EVENT, MNDW_SELECT_OPEN_EVENT, MNDW_SELECT_TAG, MndwSelect} from './select/select.js';
 export {MNDW_OPTION_CHANGE_EVENT} from './select/option.js';
 export {MNDW_PROGRESS_TAG, MndwProgress} from './progress/progress.js';
+export {MNDW_SPINNER_TAG, MndwSpinner} from './spinner/spinner.js';
+export type {MndwSpinnerProps} from './spinner/spinner.js';
 export {MNDW_RADIO_GROUP_TAG, MndwRadioGroup} from './radio/radio-group.js';
 export {MNDW_RADIO_CHANGE_EVENT, MNDW_RADIO_TAG, MndwRadio} from './radio/radio.js';
 export {MNDW_SCROLL_AREA_TAG, MndwScrollArea} from './scroll-area/scroll-area.js';
@@ -101,6 +108,8 @@ export {MNDW_SEGMENTED_TAG, MndwSegmented} from './segmented/segmented.js';
 export {MNDW_SLIDER_TAG, MndwSlider} from './slider/slider.js';
 export {MNDW_STATUS_NOTICE_TAG, MndwStatusNotice} from './status-notice/status-notice.js';
 export type {MndwStatusNoticeTone} from './status-notice/status-notice.js';
+export {MNDW_STATUS_DOT_TAG, MndwStatusDot} from './status-dot/status-dot.js';
+export type {MndwStatusDotProps, MndwStatusDotState} from './status-dot/status-dot.js';
 export {MNDW_SWITCH_TAG, MndwSwitch} from './switch/switch.js';
 export {MNDW_SWITCHPORT_TAG, MndwSwitchport} from './switchport/switchport.js';
 export type {
@@ -200,6 +209,7 @@ const REGISTRY: [string, CustomElementConstructor][] = [
   [MNDW_BUTTON_TAG, MndwButton],
   [MNDW_CHECKBOX_TAG, MndwCheckbox],
   [MNDW_DROPZONE_TAG, MndwDropzone],
+  [MNDW_EMPTY_STATE_TAG, MndwEmptyState],
   [MNDW_FIELD_TAG, MndwField],
   [MNDW_HELP_TAG, MndwHelp],
   [MNDW_ICON_TAG, MndwIcon],
@@ -218,6 +228,8 @@ const REGISTRY: [string, CustomElementConstructor][] = [
   [MNDW_SLIDER_TAG, MndwSlider],
   [MNDW_SPARKLINE_TAG, MndwSparkline],
   [MNDW_STATUS_NOTICE_TAG, MndwStatusNotice],
+  [MNDW_SPINNER_TAG, MndwSpinner],
+  [MNDW_STATUS_DOT_TAG, MndwStatusDot],
   [MNDW_SWITCH_TAG, MndwSwitch],
   [MNDW_SWITCHPORT_TAG, MndwSwitchport],
   [MNDW_TAB_PANEL_TAG, MndwTabPanel],

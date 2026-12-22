@@ -555,6 +555,67 @@ h4 {
   padding: 0;
 }
 
+.mndw-grid-tile-menu {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mndw-space-1);
+  overflow: auto;
+  min-width: 11rem;
+  max-width: min(20rem, calc(100vw - 2rem));
+  max-height: min(60vh, 24rem);
+  padding: var(--mndw-space-2);
+  border: 1px solid var(--mndw-border);
+  border-radius: var(--mndw-radius-md);
+  background: var(--mndw-surface-raised);
+  box-shadow: var(--mndw-shadow-2);
+  color: var(--mndw-text);
+  font: var(--mndw-type-body);
+}
+
+.mndw-grid-tile-menu__item {
+  box-sizing: border-box;
+  display: flex;
+  gap: var(--mndw-space-2);
+  align-items: center;
+  width: 100%;
+  min-height: var(--mndw-target-min);
+  padding: var(--mndw-space-2);
+  border: 0;
+  border-radius: var(--mndw-radius-sm);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.mndw-grid-tile-menu__item:hover {
+  background: var(--mndw-surface-hover);
+}
+
+.mndw-grid-tile-menu__item:focus-visible {
+  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+  outline-offset: 0.0625rem;
+}
+
+.mndw-grid-tile-menu__item[aria-disabled='true'] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mndw-grid-tile-menu__icon,
+.mndw-grid-tile-menu__checked {
+  flex: 0 0 1.125rem;
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.mndw-grid-tile-menu__label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .mndw-grid-tile__slot {
   display: flex;
   flex: 0 1 auto;
@@ -755,37 +816,15 @@ h4 {
   padding: 0.375rem 0.75rem;
 }
 
-/* Shared dashboard empty state overlays the mounted grid to preserve restoration. */
-.mndw-empty-state {
+/* Dashboard empty content overlays the mounted grid to preserve restoration. */
+.mndw-dashboard-empty-state {
   position: absolute;
   inset: 0;
   z-index: 1;
   display: flex;
-  flex-direction: column;
-  gap: 0.625rem;
   justify-content: center;
   align-items: center;
-  padding: 1.5rem;
   background: var(--mndw-bg);
-  text-align: center;
-}
-
-.mndw-empty-state__title {
-  margin: 0;
-  color: var(--mndw-text);
-  font: var(--mndw-type-heading-2);
-}
-
-.mndw-empty-state__text {
-  margin: 0;
-  color: var(--mndw-text-subtle);
-}
-
-.mndw-empty-state--compact {
-  position: static;
-  display: flex;
-  gap: 0.5rem;
-  padding: 1rem 0;
 }
 
 .mndw-floating-panel {

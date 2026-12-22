@@ -64,6 +64,33 @@ describe('InternetWidget', () => {
     expect(cards.map(badgeTone)).toEqual(['success', 'danger', 'danger']);
   });
 
+  it('registers settings and fit-height tile actions with translated names', async () => {
+    const harness = createHarness(fixtureReplies());
+
+    harness.mount();
+    await flush();
+
+    expect(harness.fixture.tile.actions.map(({id, icon, label}) => ({id, icon, label}))).toEqual([
+      {id: 'settings', icon: 'settings', label: 'Internet settings'},
+      {id: 'fit-height', icon: 'unfold-vertical', label: 'Fit height to content'},
+    ]);
+
+    harness.i18n.setLocale('ru', {
+      'settings.open': 'Настройки интернета',
+      'fit-height': 'Высота по содержимому',
+    });
+    await flush();
+
+    expect(harness.fixture.tile.actions.map(({label}) => label)).toEqual([
+      'Настройки интернета',
+      'Высота по содержимому',
+    ]);
+
+    harness.fixture.tile.click('fit-height');
+
+    expect(harness.fixture.tile.fitHeightCalls).toBe(1);
+  });
+
   it('keeps uptime on a monotonic worker clock across matching three-second replies', async () => {
     vi.useFakeTimers();
 
@@ -160,7 +187,10 @@ describe('InternetWidget', () => {
     harness.mount();
     await flush();
 
-    expect(harness.target.querySelector('.internet-widget__loading')?.textContent).toContain('Loading connections…');
+    expect(
+      harness.target.querySelector('mndw-spinner.internet-widget__loading')?.shadowRoot?.querySelector('[part="label"]')
+        ?.textContent,
+    ).toContain('Loading connections…');
   });
 
   it('shows first-read error and retries into the latest collection', async () => {
@@ -246,11 +276,11 @@ describe('InternetWidget', () => {
     harness.mount();
     await flush();
 
-    expect(harness.target.querySelector('.internet-widget__empty.mndw-empty[role="status"]')?.textContent?.trim())
+    expect(harness.target.querySelector('mndw-empty-state.internet-widget__empty')?.shadowRoot?.textContent?.trim())
       .toBe('No internet connections on this device');
     expect(harness.target.querySelector('.internet-widget__loading')).toBeNull();
     expect(harness.target.querySelector('.internet-widget__error')).toBeNull();
-    expect(harness.target.querySelector('.mndw-spinner')).toBeNull();
+    expect(harness.target.querySelector('mndw-spinner')).toBeNull();
     expect(harness.target.querySelectorAll('.connection-card')).toHaveLength(0);
   });
 
@@ -279,15 +309,25 @@ describe('InternetWidget', () => {
     expect(connectionChartSource).toMatch(/\.connection-chart\s*\{[^}]*height:\s*10rem;/su);
     expect(connectionChartSource.slice(connectionChartSource.indexOf('@container'))).toMatch(/height:\s*7\.5rem;/u);
     expect(detailsGridSource).toMatch(
-      /grid-template-columns:\s*fit-content\(50%\)\s+minmax\(0,\s*1fr\);/u,
+      /\.details-grid\s*\{[^}]*grid-template-columns:\s*fit-content\(50%\)\s+minmax\(0,\s*1fr\);/su,
     );
+    expect(detailsGridSource).toMatch(/\.details-grid__item\s*\{[^}]*display:\s*contents;/su);
     expect(detailsGridSource).toMatch(
       /\.details-grid__label\s*\{[^}]*min-width:\s*min\(25ch,\s*50cqi\);[^}]*overflow-wrap:\s*anywhere;/su,
+    );
+    expect(detailsGridSource).toMatch(/class:details-grid--two-columns=\{columns === 2\}/u);
+    expect(detailsGridSource).toMatch(
+      /\.details-grid--two-columns\s*\{[^}]*grid-template-columns:\s*repeat\(2,\s*fit-content\(25%\)\s+minmax\(0,\s*1fr\)\);/su,
     );
     expect(detailsGridSource.slice(detailsGridSource.indexOf('@container'))).toMatch(
       /column-gap:\s*var\(--mndw-space-1\);/u,
     );
-    expect(detailsGridSource.slice(detailsGridSource.indexOf('@container'))).not.toMatch(/details-grid__label/u);
+    expect(detailsGridSource.slice(detailsGridSource.indexOf('@container'))).toMatch(
+      /\.details-grid--two-columns\s*\{[^}]*grid-template-columns:\s*fit-content\(50%\)\s+minmax\(0,\s*1fr\);/su,
+    );
+    expect(detailsGridSource.slice(detailsGridSource.indexOf('@container'))).toMatch(
+      /\.details-grid--two-columns\s+\.details-grid__label\s*\{[^}]*min-width:\s*min\(25ch,\s*50cqi\);/su,
+    );
   });
 
   it('overlays the busy spinner without widening the switch column', () => {
@@ -494,6 +534,7 @@ describe('InternetWidget switch', () => {
     expect(switches(harness).map((element) => element.hasAttribute('disabled'))).toEqual([true, true, true]);
     expect(cards.map((card) => card.querySelector('.connection-card__spinner') !== null))
       .toEqual([false, true, false]);
+    expect(cards[1]?.querySelector('.connection-card__spinner')?.getAttribute('aria-hidden')).toBe('true');
 
     press(switches(harness)[0], false);
     await flush();

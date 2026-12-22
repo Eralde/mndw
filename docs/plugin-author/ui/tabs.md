@@ -33,7 +33,7 @@ The container owns an internal tab list, active value, and the child elements' A
 ### Sizes
 
 ```html demo
-<div class="mndw-toolbar">
+<div style="display:flex;flex-wrap:wrap;gap:var(--mndw-space-2);align-items:center">
   <mndw-tabs size="sm" value="sm-week">
     <mndw-tab id="sm-day">Day</mndw-tab>
     <mndw-tab id="sm-week">Week</mndw-tab>

@@ -77,10 +77,30 @@ component adds its id to the trigger's `aria-describedby`, preserves consumer to
 when disconnected or when the text, trigger, or id changes. It rewires if a consumer updates `aria-describedby`,
 including when a consumer rewrites that attribute while the tooltip is connected.
 
+When the tooltip text is the same as the trigger's accessible name (an icon button whose `aria-label` and tooltip are
+both "Settings"), the trigger gets no `aria-describedby` from the tooltip, so a screen reader says the name once. The
+bubble still shows. The match is exact (case included) after trimming and collapsing whitespace, against a name read
+from the DOM in this order: `aria-labelledby` (only when every id resolves inside the trigger), `aria-label`, then the
+trigger's visible text content (without `aria-hidden`, `hidden` or CSS-hidden parts; a descendant's `aria-label`
+stands for that descendant). The skip assumes the name comes from `aria-label`, an `aria-labelledby` target inside the
+trigger, or visible content. A trigger with a `<label>` (`<label for>`, a wrapping label, or a `label[for]` in a
+custom element's root) or an `aria-labelledby` target outside the trigger is still described. A trigger whose label
+text is hidden by CSS needs an `aria-label` (it needs one anyway to have a name); the check leaves out hidden text
+when it runs, but a stylesheet or media-query change does not rerun it. Other name sources (`title`, `alt`, an input's
+`value`, a name set inside another element's shadow root) are not read. The check reruns when the tooltip's `text`,
+the trigger's `aria-label`, `aria-labelledby`, `aria-hidden`, `hidden` or content change.
+
 The closed bubble is invisible, takes no pointer events, and remains in the accessibility tree so its text can
 describe the trigger; setting `display: none` or `hidden` would break that relationship. Positioning uses the same
 shared coordinate logic as select: it centers on the requested side, flips when clipped, clamps into the viewport,
 and reports the settled side through `data-placement`.
+
+## Never put `aria-hidden` on the tooltip
+
+The trigger is a child of `<mndw-tooltip>`, so `aria-hidden="true"` on the tooltip hides the wrapped control from
+assistive technology too: the control disappears from the accessibility tree and from keyboard navigation in screen
+readers. To avoid a hint that repeats the control's name, do nothing: the tooltip already skips the description in that
+case. To hide a decorative icon, put `aria-hidden` on the icon itself.
 
 ## ARIA
 
@@ -90,4 +110,4 @@ ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-
 | --- | --- |
 | `role="tooltip"` | Owned: set while `text` is non-empty. |
 | `id` | Yours if you set one; otherwise generated once and kept. |
-| `aria-describedby` on the trigger | The tooltip adds its id to the token list and keeps yours. |
+| `aria-describedby` on the trigger | The tooltip adds its id to the token list and keeps yours. It adds nothing when its text equals the trigger's accessible name. |

@@ -1,0 +1,70 @@
+---
+prev:
+  text: 'Upgrading 0.6 → 0.7'
+  link: /guides/upgrading-to-0-7
+next: false
+---
+
+# Upgrading to 0.8
+
+Version 0.8 removes shared spinner, status-dot, empty-state, card, and toolbar styles. Use the new custom elements for
+loading, status, and empty content; define card and toolbar layout in your own CSS.
+
+Upgrade one version at a time and follow these guides in order: skipping a version may not work.
+
+The breaking changes are:
+
+- [Update the package ranges](#update-package-ranges).
+- [Replace shared state styles](#replace-shared-state-styles).
+
+## Update package ranges
+
+Change `@mndw/sdk` and `@mndw/ui` to `^0.8.0`:
+
+```json
+{
+  "dependencies": {
+    "@mndw/sdk": "^0.7.0",
+    "@mndw/ui": "^0.7.0"
+  }
+}
+```
+
+```json
+{
+  "dependencies": {
+    "@mndw/sdk": "^0.8.0",
+    "@mndw/ui": "^0.8.0"
+  }
+}
+```
+
+Then reinstall and rebuild. The package versioning guide explains how 0.x package ranges work.
+
+## Replace shared state styles
+
+Replace `.mndw-spinner`, `.mndw-status-dot`, and `.mndw-empty` with `<mndw-spinner>`, `<mndw-status-dot>`, and
+`<mndw-empty-state>`. These elements render their visible labels and provide their own accessible roles. The empty
+state's heading is set with `heading`, not `title`: `title` would also show a browser tooltip.
+
+```html
+<mndw-spinner label="Loading packages"></mndw-spinner>
+<mndw-status-dot state="success" label="Connected"></mndw-status-dot>
+<mndw-empty-state icon="layout-dashboard" heading="No widgets yet" text="Add a plugin to get started.">
+  <mndw-button slot="action">Browse plugins</mndw-button>
+</mndw-empty-state>
+```
+
+`<mndw-spinner>` announces itself: remove your own `role="status"` wrapper and text around the old spinner, or it is
+read twice.
+
+`<mndw-status-dot>` shows its label: remove the text you placed next to the old dot, or put `aria-hidden="true"` on the
+element if the text must stay where it is.
+
+The elements work directly in Svelte, Vue, Angular, and plain HTML templates. For card and toolbar layout, replace
+`.mndw-card` and `.mndw-toolbar` with your own CSS.
+
+## What else is new
+
+`<mndw-empty-state>` supports optional icons, heading levels 2–4, compact spacing, optional text, and an action slot.
+`<mndw-spinner>` and `<mndw-status-dot>` use localized default labels when their labels are omitted.

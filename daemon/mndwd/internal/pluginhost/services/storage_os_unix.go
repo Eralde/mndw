@@ -15,7 +15,9 @@ func syncDirectory(dir string) error {
 		return err
 	}
 
-	defer handle.Close()
+	defer func() {
+		_ = handle.Close()
+	}()
 
 	return handle.Sync()
 }

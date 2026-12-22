@@ -1022,17 +1022,21 @@ describe('final removal', () => {
       [
         'Package: chain-a',
         'Status: install user installed',
+        'Auto-Installed: yes',
         'Depends: chain-b',
         '',
         'Package: chain-b',
         'Status: install user installed',
+        'Auto-Installed: yes',
         'Depends: chain-c',
         '',
         'Package: chain-c',
         'Status: install user installed',
+        'Auto-Installed: yes',
         '',
         'Package: chain-independent',
         'Status: install user installed',
+        'Auto-Installed: yes',
         '',
       ].join('\n'),
     );
@@ -1092,7 +1096,7 @@ describe('final removal', () => {
     expect(result.stdout).not.toContain(path.join(root, 'etc', 'opkg', 'mndw-feed.conf'));
   });
 
-  it('removes temporary paths and includes candidates needed only by removed packages', () => {
+  it('offers auto-installed base dependencies and plugin packages that have no dependents', () => {
     const root = makeRoot();
     const dataFile = path.join(root, 'var', 'lib', 'mndw', 'state.json');
     const secretFile = path.join(root, 'var', 'lib', 'mndw-secrets', 'rci-session.key');
@@ -1136,14 +1140,14 @@ describe('final removal', () => {
       [
         'Package: mndw',
         'Status: install user installed',
-        'Depends: ttyd, wget-ssl',
+        'Depends: ca-bundle, ttyd, wget-ssl',
         '',
         'Package: ttyd',
         'Status: install user installed',
+        'Auto-Installed: yes',
         '',
         'Package: wget-ssl',
         'Status: install user installed',
-        'Depends: ca-bundle',
         '',
         'Package: ca-bundle',
         'Status: install user installed',
@@ -1162,7 +1166,7 @@ describe('final removal', () => {
     );
     writeExecutable(
       daemonPath,
-      '#!/bin/sh\nprintf "ca-bundle user-plugin\\nplugin-safe user-plugin\\nplugin-shared user-plugin\\nnot-installed user-plugin\\n"\n',
+      '#!/bin/sh\nprintf "plugin-safe user-plugin\\nplugin-shared user-plugin\\nnot-installed user-plugin\\n"\n',
     );
 
     for (const relativePath of temporaryFiles) {
@@ -1186,7 +1190,7 @@ describe('final removal', () => {
     });
     const dataCommand =
       `rm -rf '${path.join(root, 'var', 'lib', 'mndw')}' '${path.join(root, 'var', 'lib', 'mndw-secrets')}'`
-      + ' && opkg remove plugin-safe ttyd wget-ssl ca-bundle';
+      + ' && opkg remove plugin-safe ttyd';
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(fs.readFileSync(dataFile, 'utf8')).toBe('preserve');
@@ -1204,13 +1208,56 @@ describe('final removal', () => {
     expect(result.stdout).toContain(`  ${path.join(root, 'var', 'lib', 'mndw-secrets')}`);
     expect(result.stdout).not.toContain('plugin-shared');
     expect(result.stdout).not.toContain('not-installed');
-    expect(result.stdout).toContain('ca-bundle');
+    expect(result.stdout).not.toContain('ca-bundle');
+    expect(result.stdout).not.toContain('wget-ssl');
     expect(result.stdout).toContain(dataCommand);
     expect(result.stdout).toContain(
       `rm -f '${path.join(root, 'etc', 'opkg', 'mndw-feed.conf')}' '${
         path.join(root, 'etc', 'opkg', 'keys', 'mndw-test-key.pub')
       }' '${path.join(root, 'var', 'opkg-lists', 'mndw')}' '${path.join(root, 'var', 'opkg-lists', 'mndw.sig')}'`,
     );
+  });
+
+  it.each([
+    {title: 'user-installed', flag: [], dependent: [], offered: false},
+    {title: 'marked Auto-Installed: no', flag: ['Auto-Installed: no'], dependent: [], offered: false},
+    {title: 'auto-installed', flag: ['Auto-Installed: yes'], dependent: [], offered: true},
+    {
+      title: 'auto-installed with another dependent',
+      flag: ['Auto-Installed: yes'],
+      dependent: ['', 'Package: other-app', 'Status: install user installed', 'Depends: wget-ssl'],
+      offered: false,
+    },
+  ])('decides a base package that a plugin also lists by its install flag: $title', ({flag, dependent, offered}) => {
+    const root = makeRoot();
+    const statusFile = path.join(root, 'lib', 'opkg', 'status');
+
+    fs.mkdirSync(path.dirname(statusFile), {recursive: true});
+    fs.writeFileSync(
+      statusFile,
+      [
+        'Package: wget-ssl',
+        'Status: install user installed',
+        ...flag,
+        ...dependent,
+        '',
+      ].join('\n'),
+    );
+    writeExecutable(path.join(root, 'sbin', 'mndwd'), '#!/bin/sh\nprintf "wget-ssl user-plugin\\n"\n');
+
+    const beforeRemove = runScript('prerm', ['remove'], root);
+
+    expect(beforeRemove.status, `${beforeRemove.stdout}\n${beforeRemove.stderr}`).toBe(0);
+
+    const result = runScript('postrm', ['remove'], root, opkgProcessEnvironment(root, ['remove', 'mndw']));
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+
+    if (offered) {
+      expect(result.stdout).toContain('opkg remove wget-ssl');
+    } else {
+      expect(result.stdout).not.toContain('wget-ssl');
+    }
   });
 
   it('migrates legacy user plugins before removing the app root', () => {

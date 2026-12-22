@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import {defineMndwUi} from '@mndw/ui';
+import {type MndwSpinner, defineMndwUi} from '@mndw/ui';
 import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MndwPlugin} from '@mndw/sdk';
@@ -216,17 +216,18 @@ describe('App login overlays', () => {
 });
 
 describe('App loading state', () => {
-  it('announces busy status while the authenticated shell is initializing', () => {
+  it('renders the loading status without marking the status itself busy', async () => {
     appState.authenticated = true;
     appState.ready = false;
     render();
 
-    const loading = target.querySelector('.mndw-loading');
+    const loading = target.querySelector<MndwSpinner>('mndw-spinner.mndw-loading');
 
     expect(loading).not.toBeNull();
-    expect(loading?.getAttribute('role')).toBe('status');
-    expect(loading?.getAttribute('aria-busy')).toBe('true');
-    expect(loading?.textContent?.trim()).toBe('Loading…');
+    await loading?.updateComplete;
+    expect(loading?.hasAttribute('role')).toBe(false);
+    expect(loading?.hasAttribute('aria-busy')).toBe(false);
+    expect(loading?.shadowRoot?.querySelector('[part="label"]')?.textContent?.trim()).toBe('Loading…');
   });
 });
 

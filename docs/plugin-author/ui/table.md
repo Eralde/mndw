@@ -88,6 +88,11 @@ grow to 44 px only when selection, expansion, or a drag handle is present; plain
 `data-mndw-density="touch"` to force larger table controls on fine pointers, or `"compact"` to opt out on coarse
 pointers.
 
+Tab walks through the controls in the cells in row order, after the column menu trigger. In Chromium the
+scrolling area of the table is not a Tab stop of its own. A table with no focusable control in its cells that
+scrolls becomes a Tab stop so the arrow keys can scroll it, in the browsers that make scrollable areas
+keyboard-focusable (Chrome and Edge from 130, Firefox); Safari does not make a control-less scroller focusable.
+
 Column visibility is controlled when `hiddenColumns` is defined, including when set to an empty array. Listen for
 `mndwcolumnvisibilitychange` and write its `hidden` list back to `hiddenColumns`. When `hiddenColumns` is `undefined`,
 the built-in menu owns visibility state and emits the same event as a notification. The menu opens portaled

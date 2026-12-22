@@ -3,7 +3,6 @@ import type {OverlaySession} from '@mndw/sdk';
 import type {GridStack as GridStackType} from 'gridstack';
 import {onDestroy, onMount, tick} from 'svelte';
 import {mobileMediaQuery} from '../layout/breakpoint.js';
-import EmptyState from '../components/EmptyState.svelte';
 import DashboardGrid from './DashboardGrid.svelte';
 import FloatingAddPanel from './FloatingAddPanel.svelte';
 import MobileDashboard from './MobileDashboard.svelte';
@@ -729,6 +728,7 @@ const handleBreakpointChange = (event: MediaQueryListEvent): void => {
 
   if (event.matches) {
     for (const tile of tiles) {
+      // The fit handler belongs to GridStack, so clear it before the mobile renderer takes over.
       clearWidgetTileGridSize(tile.id);
     }
   }
@@ -950,22 +950,42 @@ onDestroy(() => {
   {#if appState.pluginLoadError !== null}
     <!-- Regular region, not an alert: the AppShell banner (role="alert") above is the
          assertive announcement; this block only explains what the banner means. -->
-    <EmptyState
-      title={hostT('dashboard.empty-error-title')}
+    <mndw-empty-state
+      class="mndw-dashboard-empty-state"
+      icon="circle-alert"
+      heading={hostT('dashboard.empty-error-title')}
       text={hostT('dashboard.empty-error-text')}
-    />
+    ></mndw-empty-state>
   {:else if registry.getWidgets().length === 0 && visibleTiles.length === 0}
-    <EmptyState
-      title={hostT('dashboard.no-widgets')}
+    <mndw-empty-state
+      class="mndw-dashboard-empty-state"
+      icon="layout-dashboard"
+      heading={hostT('dashboard.no-widgets')}
       text={hostT('dashboard.empty-no-plugins')}
-      action={{label: hostT('dashboard.empty-install-plugins'), href: HOST_PATHS.settingsTab.plugins}}
-    />
+    >
+      <a
+        slot="action"
+        class="mndw-link"
+        href={HOST_PATHS.settingsTab.plugins}
+      >
+        {hostT('dashboard.empty-install-plugins')}
+      </a>
+    </mndw-empty-state>
   {:else if visibleTiles.length === 0}
-    <EmptyState
-      title={hostT('dashboard.empty-title')}
+    <mndw-empty-state
+      class="mndw-dashboard-empty-state"
+      icon="plus"
+      heading={hostT('dashboard.empty-title')}
       text={hostT('dashboard.empty-add-widget')}
-      action={{label: hostT('dashboard.add-widget'), onActivate: openAddWidgetModal}}
-    />
+    >
+      <mndw-button
+        slot="action"
+        variant="primary"
+        onclick={openAddWidgetModal}
+      >
+        {hostT('dashboard.add-widget')}
+      </mndw-button>
+    </mndw-empty-state>
   {/if}
 
   {#if isMobile}

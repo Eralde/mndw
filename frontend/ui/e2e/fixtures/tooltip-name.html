@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Tooltip name fixture</title>
+    <style>
+      body {
+        display: flex;
+        gap: 24px;
+        padding: 80px 24px;
+      }
+    </style>
+  </head>
+  <body>
+    <mndw-tooltip id="same-label" text="Settings">
+      <mndw-button variant="ghost" aria-label="Settings"><mndw-icon name="settings"></mndw-icon></mndw-button>
+    </mndw-tooltip>
+    <mndw-tooltip id="other-label" text="Open the settings page">
+      <mndw-button variant="ghost" aria-label="Preferences"><mndw-icon name="settings"></mndw-icon></mndw-button>
+    </mndw-tooltip>
+    <mndw-tooltip id="same-text" text="Restart">
+      <button>Restart</button>
+    </mndw-tooltip>
+    <mndw-tooltip id="other-text" text="Restarts the device immediately">
+      <button>Restart device</button>
+    </mndw-tooltip>
+    <mndw-tooltip id="same-descendant-label" text="Layout">
+      <button><span aria-label="Layout">x</span></button>
+    </mndw-tooltip>
+    <mndw-tooltip id="same-labelledby" text="Network">
+      <button aria-labelledby="tip-name-network"><span id="tip-name-network">Network</span></button>
+    </mndw-tooltip>
+    <script type="module" src="./tooltip-name.ts"></script>
+  </body>
+</html>

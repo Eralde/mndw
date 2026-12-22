@@ -6,6 +6,7 @@ import type {ServiceEntry} from '../../services/service-client.js';
 import type {ServiceRow} from './service-row.js';
 import {createHostServices} from '../../host-services.js';
 import {createHostServicesContext} from '../../host-services-context.js';
+import {hintOf} from '../../testing/tooltip-hint.js';
 import {TestResizeObserver} from './test-resize-observer.js';
 
 const mockList = vi.fn<() => Promise<ServiceEntry[]>>();
@@ -135,10 +136,10 @@ describe('ServicesPanel loading', () => {
 
     await vi.waitFor(() => expect(mockList).toHaveBeenCalledOnce());
 
-    const status = target.querySelector('[role="status"]');
+    const status = target.querySelector('mndw-spinner');
 
     expect(status).not.toBeNull();
-    expect(status?.textContent).toContain('Loading…');
+    expect(status?.label).toContain('Loading…');
     expect(target.textContent).not.toContain('No services found');
 
     if (resolveList === undefined) {
@@ -147,9 +148,12 @@ describe('ServicesPanel loading', () => {
 
     resolveList([]);
 
-    await vi.waitFor(() =>
-      expect(target.querySelector('.mndw-empty-state')?.textContent).toContain('No services found')
-    );
+    await vi.waitFor(async () => {
+      const emptyState = target.querySelector('mndw-empty-state');
+
+      await emptyState?.updateComplete;
+      expect(emptyState?.shadowRoot?.textContent).toContain('No services found');
+    });
     await unmount(app);
     target.remove();
   });
@@ -177,7 +181,7 @@ describe('ServicesPanel loading', () => {
     expect(target.querySelector('[role="alert"]')?.classList.contains('mndw-alert--danger')).toBe(true);
     target.querySelector<HTMLElement>('[role="alert"] mndw-button')?.click();
     await vi.waitFor(() => expect(mockList).toHaveBeenCalledTimes(2));
-    await vi.waitFor(() => expect(target.querySelector('.mndw-empty-state')).not.toBeNull());
+    await vi.waitFor(() => expect(target.querySelector('mndw-empty-state')).not.toBeNull());
     await unmount(app);
     target.remove();
   });
@@ -383,7 +387,7 @@ describe('ServicesPanel pinned controls', () => {
     const autostartSwitch = rendererCell(target, 2).querySelector<HTMLElement & {disabled: boolean}>('mndw-switch');
 
     expect(autostartSwitch?.disabled).toBe(true);
-    expect(autostartSwitch?.getAttribute('title')).toBe('Autostart is fixed by ENABLED= in the script');
+    expect(hintOf(autostartSwitch)).toBe('Autostart is fixed by ENABLED= in the script');
     await unmount(app);
     target.remove();
   });
@@ -408,10 +412,7 @@ describe('ServicesPanel pinned controls', () => {
         true,
       )
     );
-    expect(
-      rendererCell(target, 2).querySelector('mndw-switch')
-        ?.getAttribute('title'),
-    ).toBe(
+    expect(hintOf(rendererCell(target, 2).querySelector('mndw-switch'))).toBe(
       'Autostart is fixed by ENABLED= in the script',
     );
     await unmount(app);

@@ -203,6 +203,18 @@ func TestWireGoldenFixtures(t *testing.T) {
 	seedGoldenPlugin(t, store, "eta-hosted", state.ApprovalApproved, true, goldenEtaHostedManifest, installedAt)
 	seedGoldenPlugin(t, store, "eta-blocked", state.ApprovalApproved, true, goldenEtaBlockedManifest, installedAt)
 
+	if err := store.Mutate(func(st *state.State) error {
+		plugin := st.Plugins["alpha-page"]
+		plugin.Source = state.SourceRegistry
+		plugin.Origin = &state.PluginOrigin{
+			KeyID: "0123456789abcdef", AuthorID: "a-7k2m9x", SHA256: strings.Repeat("c", 64),
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed repository origin: %v", err)
+	}
+
 	updateDigest := strings.Repeat("a", 64)
 	alphaUpdateDigest := strings.Repeat("b", 64)
 

@@ -120,7 +120,11 @@ it('uses accepted apply target and terminal status version', async () => {
   target.querySelectorAll('mndw-button')[1]?.dispatchEvent(new Event('click', {bubbles: true}));
   await vi.waitFor(() => expect(activeServices.overlayRuntime.store.layers).toHaveLength(1));
   activeServices.overlayRuntime.store.layers[0]?.contentElement.querySelectorAll('mndw-button')[1]?.click();
-  await vi.waitFor(() => expect(target.textContent).toContain('Preparing update…'));
+  await vi.waitFor(() => {
+    const spinner = target.querySelector('mndw-spinner');
+
+    expect(spinner?.label).toContain('Preparing update…');
+  });
   resolveApply?.({operation: 'update', targetVersion: '0.0.5'});
   await vi.advanceTimersByTimeAsync(10);
   await vi.advanceTimersByTimeAsync(10);
@@ -165,10 +169,11 @@ it('requires confirmation before applying an update and opens a blocking progres
   await vi.waitFor(() => expect(activeServices.overlayRuntime.store.layers).toHaveLength(1));
 
   const [progress] = activeServices.overlayRuntime.store.layers;
+  const progressSpinner = progress?.contentElement.querySelector('mndw-spinner');
 
   expect(progress?.closeOnEscape).toBe(false);
   expect(progress?.shell?.showCloseButton).toBe(false);
-  expect(progress?.contentElement.textContent).toContain('Preparing update…');
+  expect(progressSpinner?.label).toContain('Preparing update…');
 
   resolveApply?.({operation: 'update', targetVersion: '0.0.4'});
   void unmount(component);
@@ -212,21 +217,33 @@ it('makes the progress modal closable when completion cannot be confirmed', asyn
   activeServices.overlayRuntime.store.layers[0]?.contentElement.querySelectorAll('mndw-button')[1]?.click();
 
   await vi.waitFor(() => expect(apply).toHaveBeenCalledOnce());
+
+  const progressSpinner = activeServices.overlayRuntime.store.layers[0]?.contentElement.querySelector('mndw-spinner');
+
   await vi.waitFor(() =>
-    expect(activeServices.overlayRuntime.store.layers[0]?.contentElement.textContent).toContain(
-      'Updating to 0.0.4…',
+    expect(
+      progressSpinner?.label,
     )
+      .toContain(
+        'Updating to 0.0.4…',
+      )
   );
   await vi.advanceTimersByTimeAsync(10);
-  await vi.waitFor(() =>
-    expect(activeServices.overlayRuntime.store.layers[0]?.contentElement.textContent).toContain(
+  await vi.waitFor(() => {
+    const content = activeServices.overlayRuntime.store.layers[0]?.contentElement;
+
+    expect(content?.querySelector('mndw-spinner')).toBeNull();
+    expect(content?.querySelector('p[role="status"]')?.textContent).toContain(
       'Unable to confirm self-update completion.',
-    )
-  );
+    );
+  });
 
   const [progress] = activeServices.overlayRuntime.store.layers;
 
-  expect(progress?.contentElement.querySelector('[role="status"]')).not.toBeNull();
+  expect(progress?.contentElement.querySelector('mndw-spinner')).toBeNull();
+  expect(progress?.contentElement.querySelector('p[role="status"]')?.textContent).toContain(
+    'Unable to confirm self-update completion.',
+  );
   expect(progress?.contentElement.querySelector('[role="alert"]')).toBeNull();
   expect(progress?.closeOnEscape).toBe(false);
   expect(progress?.shell?.showCloseButton).toBe(false);

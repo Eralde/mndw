@@ -57,8 +57,44 @@ const listFiles = (root: string, current = ''): string[] => {
   return files;
 };
 
+const repositoryFixtureDestinations = [
+  'tooling/cli/fixtures/repository',
+  'daemon/mndwd/internal/pluginrepo/testdata/repository',
+] as const;
+
+const repositoryManagementFixtureNames = [
+  'repository-status.json',
+  'repository-status-never.json',
+  'repository-status-stale.json',
+  'repository-catalog.json',
+  'repository-catalog-empty.json',
+  'repository-enums.json',
+] as const;
+
+const repositoryFixtureGeneratedPaths = listFiles(join(repoRoot, 'contracts/repository/fixtures'))
+  .flatMap((file) =>
+    repositoryFixtureDestinations.map((directory) => {
+      return {
+        outputPath: join(directory, file),
+        sourcePath: join('contracts/repository/fixtures', file),
+      };
+    })
+  );
+
+const repositoryManagementFixtureGeneratedPaths = repositoryManagementFixtureNames.flatMap((filename) => [
+  {
+    outputPath: join('daemon/mndwd/internal/mgmt/fixtures/mgmt', filename),
+    sourcePath: join('contracts/mgmt/fixtures', filename),
+  },
+  {
+    outputPath: join('frontend/host/src/runtime/fixtures/mgmt', filename),
+    sourcePath: join('contracts/mgmt/fixtures', filename),
+  },
+]);
+
 const generatedPaths = [
   'contracts/manifest/manifest.schema.json',
+  'contracts/repository/index.schema.json',
   'contracts/protocol/shared-deps.json',
   'contracts/protocol/error-codes.json',
   ...Object.keys(createProtocolDocuments()).map((file) => join('contracts/protocol', file)),
@@ -112,7 +148,8 @@ const generatedPaths = [
     outputPath: 'tooling/cli/src/host-services.generated.json',
     sourcePath: 'contracts/hostproto/host-services.json',
   },
-);
+)
+  .concat(repositoryFixtureGeneratedPaths, repositoryManagementFixtureGeneratedPaths);
 
 const testUnsupportedGoSchemas = (): void => {
   const goType = getGoType();

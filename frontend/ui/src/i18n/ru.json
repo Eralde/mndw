@@ -1,4 +1,14 @@
 {
+  "spinner": {
+    "loading": "Загрузка…"
+  },
+  "status-dot": {
+    "neutral": "Неактивно",
+    "success": "ОК",
+    "warning": "Предупреждение",
+    "danger": "Ошибка",
+    "info": "Информация"
+  },
   "select": {
     "placeholder": "Выберите…",
     "validation": {

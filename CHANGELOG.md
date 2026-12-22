@@ -30,6 +30,7 @@ A part with nothing in it is left out.
   the feed.
 - The mndw package installs `ca-bundle` (root certificates for HTTPS) by itself. The removal command printed
   after `opkg remove mndw` never offers it, since other tools may need it.
+- After `opkg remove mndw`, the printed command no longer lists `ttyd` or `wget-ssl` if you installed them yourself.
 - Deleting a plugin in Settings can also delete the packages it installed: two boxes, both checked, delete its data
   and delete its packages (listed by name; only packages nothing else on the device needs). After the delete a
   notice says which packages were removed or kept.

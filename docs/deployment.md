@@ -212,9 +212,12 @@ may also remain as an opkg conffile.
 At the end, the removal scripts list the paths that still exist and print one
 command to remove mndw data and unused packages, plus a separate command to
 remove the feed. The package's own scripts never remove packages: opkg holds
-its lock while they run. The printed list has installed `ttyd`, `wget-ssl`, and
-approved user-plugin packages only when no other installed package depends on
-them, ordered so that opkg accepts every name.
+its lock while they run. The command lists `ttyd` and `wget-ssl` only if opkg
+installed them as dependencies (`Auto-Installed: yes` in `/opt/lib/opkg/status`),
+and the packages of approved user plugins. In both cases a package is listed only
+when it is installed and no other installed package depends on it; the names are
+ordered so that opkg accepts every one. `ca-bundle` is never listed: other
+programs use it for HTTPS without declaring it as a dependency.
 
 An `opkg install --force-reinstall` can run `postrm remove` while replacing
 mndw. That path still cleans temporary state but does not print commands to

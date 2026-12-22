@@ -47,9 +47,11 @@ and daemon pid and device URL files. Uploaded plugins, plugin state, session sec
 package lists remain. Removal prints existing paths, one command to remove data and package names, and a separate
 command to remove the feed.
 
-The first command includes installed `ttyd`, `wget-ssl`, and packages used by approved user plugins when no other
-installed package depends on them. Package removal scripts do not call `opkg`; opkg keeps its package lock while they
-run.
+The first command lists `ttyd` and `wget-ssl` only if opkg installed them as dependencies (`Auto-Installed: yes` in
+`/opt/lib/opkg/status`), and the packages of approved user plugins. In both cases a package is listed only when it is
+installed and no other installed package depends on it. `ca-bundle` is never listed: other programs use it for HTTPS
+without declaring it as a dependency. Package removal scripts do not call `opkg`; opkg keeps its package lock while
+they run.
 
 The cleanup helper ships with mndw 0.4.1. On an older version, update it first:
 

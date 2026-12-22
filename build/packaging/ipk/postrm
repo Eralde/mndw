@@ -196,14 +196,14 @@ record_existing_path() {
 }
 
 removable_packages() {
-  REMOVE_PACKAGE_NAMES=$MNDW_PACKAGE_DEPENDENCIES
+  PLUGIN_PACKAGE_NAMES=
   while IFS=' ' read -r candidate _; do
     case "$candidate" in
       ''|*[!A-Za-z0-9+_.-]*|[!A-Za-z0-9]*) continue ;;
     esac
-    case " $REMOVE_PACKAGE_NAMES " in
+    case " $PLUGIN_PACKAGE_NAMES " in
       *" $candidate "*) ;;
-      *) REMOVE_PACKAGE_NAMES="$REMOVE_PACKAGE_NAMES $candidate" ;;
+      *) PLUGIN_PACKAGE_NAMES="$PLUGIN_PACKAGE_NAMES $candidate" ;;
     esac
   done <<EOF
 $plugin_packages
@@ -215,7 +215,9 @@ EOF
     return 0
   fi
 
-  REMOVE_PACKAGE_NAMES=$(awk -v candidates="$REMOVE_PACKAGE_NAMES" '
+  REMOVE_PACKAGE_NAMES=$(awk \
+    -v base_candidates="$MNDW_PACKAGE_DEPENDENCIES" \
+    -v plugin_candidates="$PLUGIN_PACKAGE_NAMES" '
     function clearDependencies(dep) {
       for (dep in dependencies) {
         delete dependencies[dep]
@@ -235,6 +237,7 @@ EOF
     function finishPackage(dep) {
       if (package_name != "" && package_status ~ /(^|[[:space:]])installed([[:space:]]|$)/) {
         installed[package_name] = 1
+        auto_installed[package_name] = package_auto_installed
         # mndw is removed by the same printed command, so its dependencies remain eligible.
         if (package_name != "mndw") {
           for (dep in dependencies) {
@@ -244,13 +247,20 @@ EOF
       }
       package_name = ""
       package_status = ""
+      package_auto_installed = ""
       clearDependencies()
     }
     BEGIN {
-      count = split(candidates, names, /[[:space:]]+/)
+      count = split(base_candidates, names, /[[:space:]]+/)
       for (i = 1; i <= count; i++) {
         if (names[i] != "") {
-          candidate[names[i]] = 1
+          base_candidate[names[i]] = 1
+        }
+      }
+      count = split(plugin_candidates, names, /[[:space:]]+/)
+      for (i = 1; i <= count; i++) {
+        if (names[i] != "") {
+          plugin_candidate[names[i]] = 1
         }
       }
     }
@@ -263,6 +273,10 @@ EOF
       package_status = $0
       next
     }
+    /^Auto-Installed:/ {
+      package_auto_installed = $2
+      next
+    }
     /^Depends:/ || /^Pre-Depends:/ {
       line = $0
       sub(/^[^:]*:[[:space:]]*/, "", line)
@@ -272,7 +286,16 @@ EOF
     /^$/ { finishPackage() }
     END {
       finishPackage()
-      for (name in candidate) {
+      for (name in base_candidate) {
+        if (name != "mndw" && installed[name] && auto_installed[name] == "yes") {
+          removable[name] = 1
+        }
+      }
+      for (name in plugin_candidate) {
+        # A base package that a plugin also lists is decided by the base rule.
+        if (name in base_candidate) {
+          continue
+        }
         if (name != "mndw" && installed[name]) {
           removable[name] = 1
         }
@@ -280,9 +303,9 @@ EOF
       do {
         changed = 0
         for (dependent in installed) {
-          if (!removable[dependent]) {
-            for (name in candidate) {
-              if (removable[name] && package_dep[dependent SUBSEP name]) {
+          if (!(dependent in removable)) {
+            for (name in removable) {
+              if ((name in removable) && package_dep[dependent SUBSEP name]) {
                 delete removable[name]
                 changed = 1
               }

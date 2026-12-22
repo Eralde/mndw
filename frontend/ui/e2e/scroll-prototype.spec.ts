@@ -231,7 +231,10 @@ test('the sticky layer stays pinned through the full range on both axes without 
   const fractions = [0, 0.25, 0.5, 0.75, 1];
 
   try {
-    const control = await metrics(page, await mount(page, 'none', {style: BOTH, html: BIG}));
+    const control = await metrics(
+      page,
+      await mount(page, 'none', {style: `${BOTH} scrollbar-width: none;`, html: BIG}),
+    );
 
     for (const entry of ENTRIES) {
       const id = await mount(page, entry, {style: BOTH, html: BIG});
@@ -597,7 +600,7 @@ test('the layer adds no gap in a flex column and takes no grid cell (a finding f
     for (const item of cases) {
       // The element forces display: block !important, so its control is a plain block, whatever the page asks for.
       const controlStyle = entry === 'element'
-        ? item.controlStyle.replace(/display: [a-z]+;/, 'display: block;')
+        ? `${item.controlStyle.replace(/display: [a-z]+;/, 'display: block;')} scrollbar-width: none;`
         : item.controlStyle;
       const control = await mount(page, 'none', {style: controlStyle, html: item.html});
       const host = await mount(page, entry, {style: item.style, html: item.html});
@@ -630,7 +633,7 @@ test('the layer adds no gap in a flex column and takes no grid cell (a finding f
       const wrapStyle = item.style.replace(/(inline-size|block-size|overflow-y)[^;]*;\s*/g, '');
       const html = `<div class="wrap" style="${wrapStyle}">${item.html}</div>`;
       const host = await mount(page, entry, {style: BOTH, html});
-      const control = await mount(page, 'none', {style: BOTH, html});
+      const control = await mount(page, 'none', {style: `${BOTH} scrollbar-width: none;`, html});
 
       await settle(page);
       expect(await positions(host, '.wrap'), `${entry}, ${item.name} on a wrapper: positions equal the control`)

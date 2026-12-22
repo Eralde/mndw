@@ -35,6 +35,11 @@ async function selection(page: Page): Promise<string> {
   return page.evaluate(() => window.getSelection()?.toString() ?? '');
 }
 
+function expectSelectedTooltipPrefix(selected: string, tooltipText: string | null): void {
+  expect(selected.length).toBeGreaterThan(10);
+  expect(tooltipText?.startsWith(selected)).toBe(true);
+}
+
 test.beforeEach(async ({page}) => {
   await page.goto(FIXTURE);
   await page.waitForSelector('html[data-ready="true"]');
@@ -77,8 +82,7 @@ test('stays open across the gap to the bubble and lets its text be selected', as
 
   const selected = await selection(page);
 
-  expect(selected.length).toBeGreaterThan(0);
-  expect(selected).toContain('immediately');
+  expectSelectedTooltipPrefix(selected, await tooltip.getAttribute('text'));
 
   // Releasing inside the bubble keeps the tooltip open, selection included.
   await expect(tooltip).toHaveAttribute('open', '');
@@ -136,8 +140,7 @@ test('stays open for selection when the trigger has focus: click the trigger, th
 
   const selected = await selection(page);
 
-  expect(selected.length).toBeGreaterThan(0);
-  expect(selected).toContain('immediately');
+  expectSelectedTooltipPrefix(selected, await tooltip.getAttribute('text'));
 });
 
 test('stays open across a slowly crossed gap with the default hide delay', async ({page}) => {

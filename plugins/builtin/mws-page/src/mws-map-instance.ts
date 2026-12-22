@@ -1,10 +1,11 @@
 import 'zone.js';
 import '@angular/compiler';
-import type {Type} from '@angular/core';
+import {type Type, createComponent} from '@angular/core';
 import type {PluginContext, PluginInstance} from '@mndw/sdk';
 import {createAngularPluginInstance, provideTranslator} from '@mndw/sdk/angular';
 import {MwsApiService} from './api/mws-api.service';
 import {AppComponent} from './app/app.component';
+import {ExtraFeaturesBadgeComponent} from './app/extra-features-badge.component';
 import {LiveMapClientDetailsSource} from './client-details-source';
 import {LiveMapNodeDetailsSource} from './node-details-source';
 import {openClientDrawer} from './open-client-drawer';
@@ -48,6 +49,7 @@ export function createMwsMapInstance(
   let columns: NodeTableColumnsStore | null = null;
   let rssiThresholds: RssiThresholdsStore | null = null;
   let loadThresholds: LoadThresholdsStore | null = null;
+  let badgeHostElement: HTMLElement | null = null;
   const themeSubscription = ctx.appearance.theme$.subscribe((theme) => {
     el.dataset.mndwTheme = theme;
   });
@@ -104,6 +106,19 @@ export function createMwsMapInstance(
       const detailsSource = new LiveMapNodeDetailsSource(dataService.snapshots$);
       const clientDetailsSource = new LiveMapClientDetailsSource(dataService.snapshots$);
 
+      if (ctx.kind === 'page') {
+        const hostElement = ctx.page.useHeaderSlot('after-title');
+
+        badgeHostElement = hostElement;
+
+        const badge = createComponent(ExtraFeaturesBadgeComponent, {
+          hostElement,
+          environmentInjector: injector,
+        });
+
+        appRef.attachView(badge.hostView);
+      }
+
       positions = injector.get(NodePositionStore);
       columns = injector.get(NodeTableColumnsStore);
       rssiThresholds = injector.get(RssiThresholdsStore);
@@ -118,6 +133,8 @@ export function createMwsMapInstance(
       });
     },
     onUnmount: () => {
+      badgeHostElement?.replaceChildren();
+      badgeHostElement = null;
       themeSubscription.unsubscribe();
       localeSubscription.unsubscribe();
       ctx.overlay.closeAll();

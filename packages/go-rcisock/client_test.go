@@ -2,6 +2,7 @@ package rcisock
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -635,8 +636,8 @@ func TestPendingDeliveryRaceDoesNotBlockReadLoop(t *testing.T) {
 		t.Fatal("canceled call did not return")
 	}
 
-	if !client.isClosed() {
-		t.Fatal("client remained open after in-flight cancellation")
+	if client.isClosed() {
+		t.Fatal("client closed after in-flight cancellation")
 	}
 
 	client.Close()
@@ -906,20 +907,108 @@ func TestDoneClosesWhenPeerDisconnects(t *testing.T) {
 	}
 }
 
-func TestPerCallTimeoutClosesConnection(t *testing.T) {
-	client, server := startHandshakeOnlyClient(t, 20*time.Millisecond)
+func TestPerCallTimeoutLeavesConnectionOpenAndDropsLateResponse(t *testing.T) {
+	server, clientConnection := net.Pipe()
+	firstRequest := make(chan RequestFrame, 1)
+	releaseLateResponse := make(chan struct{})
+	serverDone := make(chan error, 1)
+
+	go func() {
+		defer server.Close()
+
+		reader := NewReader[RequestFrame](server, 64*1024)
+
+		if _, err := reader.Next(); err != nil {
+			serverDone <- err
+
+			return
+		}
+
+		if err := WriteFrame(server, ResponseFrame{Hello: &ServerHello{Proto: ProtocolVersion, OK: true}}); err != nil {
+			serverDone <- err
+
+			return
+		}
+
+		request, err := reader.Next()
+		if err != nil {
+			serverDone <- err
+
+			return
+		}
+
+		firstRequest <- request
+
+		<-releaseLateResponse
+
+		lateID := request.ID
+
+		if err := WriteFrame(server, ResponseFrame{ID: &lateID, Body: json.RawMessage(`"late"`)}); err != nil {
+			serverDone <- err
+
+			return
+		}
+
+		nextRequest, err := reader.Next()
+		if err != nil {
+			serverDone <- err
+
+			return
+		}
+
+		nextID := nextRequest.ID
+		serverDone <- WriteFrame(server, ResponseFrame{ID: &nextID, Body: json.RawMessage(`"next"`)})
+	}()
+
+	client := NewClient(clientConnection, WithIOTimeout(20*time.Millisecond))
+
+	defer client.Close()
 
 	defer server.Close()
 
-	defer client.Close()
+	if err := client.Handshake(context.Background(), ClientHello{Proto: ProtocolVersion}); err != nil {
+		t.Fatal(err)
+	}
 
 	_, err := client.Call(context.Background(), RequestFrame{Op: "timeout"})
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("call error = %v, want context.DeadlineExceeded", err)
 	}
 
-	if !client.isClosed() {
-		t.Fatal("client remained open after per-call timeout")
+	if client.isClosed() {
+		t.Fatal("client closed after per-call timeout")
+	}
+
+	select {
+	case <-client.Done():
+		t.Fatal("Done channel closed after per-call timeout")
+	default:
+	}
+
+	select {
+	case <-firstRequest:
+	case <-time.After(time.Second):
+		t.Fatal("server did not receive the timed-out request")
+	}
+
+	close(releaseLateResponse)
+
+	response, err := client.Call(context.Background(), RequestFrame{Op: "next"})
+	if err != nil {
+		t.Fatalf("next call error = %v", err)
+	}
+
+	if string(response.Body) != `"next"` {
+		t.Fatalf("next response body = %s, want next; late response may have been misrouted", response.Body)
+	}
+
+	select {
+	case err := <-serverDone:
+		if err != nil {
+			t.Fatalf("server error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("server did not finish the next call")
 	}
 }
 

@@ -239,8 +239,7 @@ func (r *RCI) call(ctx context.Context, frame rcisock.RequestFrame, timeout time
 		return rcisock.ResponseFrame{}, remoteError(remote)
 	}
 
-	// The call was the only one on the wire. The client closes itself when its own call times out or is
-	// canceled, or when a write fails; either way this connection is done, and the next call opens another.
+	// Retire the shared connection after any non-remote call error, including reply timeouts and write failures.
 	r.drop(connection)
 
 	if callCtx.Err() != nil {

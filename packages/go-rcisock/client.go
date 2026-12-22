@@ -178,7 +178,9 @@ func (c *Client) Handshake(ctx context.Context, hello ClientHello) error {
 	return nil
 }
 
-// Call sends one request using a non-nil operation context.
+// Call sends one request using a non-nil operation context. After a complete write, a reply timeout or ended context
+// returns the context error and keeps the client open. A write or read failure closes the client; consumers own hang
+// detection and reconnect policy.
 func (c *Client) Call(ctx context.Context, frame RequestFrame) (ResponseFrame, error) {
 	if ctx == nil {
 		return ResponseFrame{}, errCallContextRequired
@@ -272,8 +274,6 @@ func (c *Client) Call(ctx context.Context, frame RequestFrame) (ResponseFrame, e
 		return frame, nil
 	case <-requestContext.Done():
 		c.removePending(id)
-
-		_ = c.Close()
 
 		if err := ctx.Err(); err != nil {
 			return ResponseFrame{}, err

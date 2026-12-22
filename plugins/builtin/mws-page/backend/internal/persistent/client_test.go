@@ -1189,23 +1189,33 @@ func TestClientReconnectsAfterServerRestart(t *testing.T) {
 	}
 }
 
-func TestClientBoundsStalledTelemetryRequest(t *testing.T) {
+func TestClientKeepsConnectionAfterOneTargetTimeout(t *testing.T) {
 	telemetryFinished := make(chan error, 1)
-	release := make(chan struct{})
-	var releaseOnce sync.Once
-	releaseConnection := func() {
-		releaseOnce.Do(func() { close(release) })
-	}
-
-	defer releaseConnection()
-
-	client := New(Config{
+	controlledCalls := make(chan controlledCall, 8)
+	var client *Client
+	var telemetryOnce sync.Once
+	client = New(Config{
 		PluginID:     "mws-page",
-		PollInterval: time.Hour,
+		PollInterval: 10 * time.Millisecond,
 		IOTimeout:    20 * time.Millisecond,
 		RetryDelay:   5 * time.Millisecond,
 		TelemetryPoll: func(ctx context.Context, target Target, requester Requester) error {
+			if target.Identity != "cid-1" {
+				return nil
+			}
+
+			shouldTimeout := false
+
+			telemetryOnce.Do(func() { shouldTimeout = true })
+
+			if !shouldTimeout {
+				return nil
+			}
+
 			_, err := requester.Do(ctx, Request{Method: "POST", Path: "rci/", Body: []byte(`{"query":"cpu"}`)})
+
+			client.RecordTelemetryPhase(target.Identity, "system", 0, err)
+
 			telemetryFinished <- err
 
 			return err
@@ -1213,18 +1223,9 @@ func TestClientBoundsStalledTelemetryRequest(t *testing.T) {
 		Dial: func(context.Context) (net.Conn, error) {
 			clientConn, serverConn := net.Pipe()
 
-			go serveTestConnection(t, serverConn, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
-				if frame.Op == "targets" {
-					return rcisock.ResponseFrame{ID: responseID(frame), Targets: []rcisock.Target{{Identity: "cid-1", Name: "Extender", MAC: "aa:bb:cc:dd:ee:ff"}}}
-				}
-
-				if frame.Method == "GET" && frame.Path == "rci/show/version" {
-					return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
-				}
-
-				<-release
-
-				return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+			startControlledTestConnection(t, serverConn, controlledCalls, []Target{
+				{Identity: "cid-1", Name: "Router", MAC: "aa:bb:cc:dd:ee:01"},
+				{Identity: "cid-2", Name: "Extender", MAC: "aa:bb:cc:dd:ee:02"},
 			})
 
 			return clientConn, nil
@@ -1237,16 +1238,233 @@ func TestClientBoundsStalledTelemetryRequest(t *testing.T) {
 
 	go client.Run(ctx)
 
+	probe := nextControlledCall(t, controlledCalls)
+
+	if probe.frame.Target != "cid-1" || probe.frame.Path != "rci/show/version" {
+		t.Fatalf("first request = %#v, want cid-1 probe", probe.frame)
+	}
+
+	probe.reply(200)
+
+	telemetry := nextControlledCall(t, controlledCalls)
+
+	if telemetry.frame.Target != "cid-1" || telemetry.frame.Method != "POST" {
+		t.Fatalf("stalled request = %#v, want cid-1 telemetry", telemetry.frame)
+	}
+
 	select {
 	case err := <-telemetryFinished:
 		if !errors.Is(err, context.DeadlineExceeded) {
 			t.Fatalf("telemetry error = %v, want deadline exceeded", err)
 		}
-	case <-time.After(500 * time.Millisecond):
+	case <-time.After(time.Second):
 		t.Fatal("stalled telemetry request was not bounded")
 	}
 
-	waitFor(t, func() bool { return client.Diagnostics().ConnectionAttempts >= 2 })
+	telemetry.reply(200)
+
+	for {
+		call := nextControlledCall(t, controlledCalls)
+
+		if call.frame.Method == "POST" && call.frame.Path == "rci/" {
+			call.replyWithBody(200, interfacePowerResponse())
+		} else {
+			call.reply(200)
+		}
+
+		if call.frame.Target == "cid-2" && call.frame.Path == "rci/show/version" {
+			break
+		}
+	}
+
+	waitFor(t, func() bool {
+		diagnostics := client.Diagnostics()
+		other, ok := targetDiagnostics(diagnostics, "cid-2")
+
+		return diagnostics.ConnectionAttempts == 1 && diagnostics.Connected && ok && other.Live
+	})
+
+	first, ok := targetDiagnostics(client.Diagnostics(), "cid-1")
+
+	if !ok || first.Telemetry.System.LastError == nil || first.Telemetry.System.LastError.Code != "REQUEST_TIMEOUT" {
+		t.Fatalf("timed-out telemetry diagnostic = %#v, want REQUEST_TIMEOUT", first.Telemetry.System.LastError)
+	}
+}
+
+func TestClientReconnectsAfterThreeConsecutiveTimeouts(t *testing.T) {
+	dialAttempts := 0
+	firstConnectionCalls := make(chan controlledCall, 8)
+	client := New(Config{
+		PluginID:     "mws-page",
+		PollInterval: time.Millisecond,
+		RetryDelay:   30 * time.Millisecond,
+		IOTimeout:    20 * time.Millisecond,
+		Dial: func(context.Context) (net.Conn, error) {
+			dialAttempts++
+			clientConn, serverConn := net.Pipe()
+
+			if dialAttempts == 1 {
+				startControlledTestConnection(t, serverConn, firstConnectionCalls, testRCITargets())
+			} else {
+				go serveTestConnection(t, serverConn, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+					if frame.Op == "targets" {
+						return testTargetResponse(frame)
+					}
+
+					return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+				})
+			}
+
+			return clientConn, nil
+		},
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	go client.Run(ctx)
+
+	for misses := 1; misses <= maxConsecutiveCallTimeouts; misses++ {
+		call := nextControlledCall(t, firstConnectionCalls)
+
+		if call.frame.Method != "GET" || call.frame.Path != "rci/show/version" {
+			t.Fatalf("timed-out request = %#v, want probe", call.frame)
+		}
+
+		waitForProbeTimeouts(t, client, "cid-1", misses)
+		call.reply(200)
+
+		if misses < maxConsecutiveCallTimeouts && client.Diagnostics().ConnectionAttempts != 1 {
+			t.Fatalf("connection attempts after timeout %d = %d, want 1", misses, client.Diagnostics().ConnectionAttempts)
+		}
+	}
+
+	waitFor(t, func() bool {
+		diagnostics := client.Diagnostics()
+
+		return diagnostics.ConnectionAttempts >= 2 && diagnostics.ReconnectCount >= 1 && diagnostics.Connected
+	})
+
+	waitFor(t, func() bool {
+		target, ok := targetDiagnostics(client.Diagnostics(), "cid-1")
+
+		return ok && target.Live
+	})
+}
+
+func TestClientIgnoresLateOldRPCResultForTimeoutStreak(t *testing.T) {
+	client := New(Config{PluginID: "mws-page"})
+	oldConnection, oldPeer := net.Pipe()
+	newConnection, newPeer := net.Pipe()
+	oldRPC := rcisock.NewClient(oldConnection)
+	newRPC := rcisock.NewClient(newConnection)
+
+	defer oldPeer.Close()
+
+	defer newPeer.Close()
+
+	defer oldRPC.Close()
+
+	defer newRPC.Close()
+
+	client.dispatch.setRPC(oldRPC)
+	client.dispatch.setRPC(newRPC)
+	client.dispatch.observeCallResult(newRPC, context.DeadlineExceeded)
+	client.dispatch.observeCallResult(newRPC, context.DeadlineExceeded)
+
+	select {
+	case <-newRPC.Done():
+		t.Fatal("new RPC closed before third timeout")
+	default:
+	}
+
+	_ = oldRPC.Close()
+
+	client.dispatch.observeCallResult(oldRPC, rcisock.ErrClosed)
+	client.dispatch.observeCallResult(newRPC, context.DeadlineExceeded)
+
+	select {
+	case <-newRPC.Done():
+	case <-time.After(time.Second):
+		t.Fatal("new RPC stayed open after its third timeout")
+	}
+}
+
+func TestClientSuccessfulReplyResetsTimeoutStreak(t *testing.T) {
+	dialAttempts := 0
+	firstConnectionCalls := make(chan controlledCall, 8)
+	client := New(Config{
+		PluginID:     "mws-page",
+		PollInterval: time.Millisecond,
+		RetryDelay:   30 * time.Millisecond,
+		IOTimeout:    20 * time.Millisecond,
+		Dial: func(context.Context) (net.Conn, error) {
+			dialAttempts++
+			clientConn, serverConn := net.Pipe()
+
+			if dialAttempts == 1 {
+				startControlledTestConnection(t, serverConn, firstConnectionCalls, testRCITargets())
+			} else {
+				go serveTestConnection(t, serverConn, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+					if frame.Op == "targets" {
+						return testTargetResponse(frame)
+					}
+
+					return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+				})
+			}
+
+			return clientConn, nil
+		},
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	go client.Run(ctx)
+
+	firstTimeout := nextControlledCall(t, firstConnectionCalls)
+
+	waitForProbeTimeouts(t, client, "cid-1", 1)
+	firstTimeout.reply(200)
+
+	success := nextControlledCall(t, firstConnectionCalls)
+
+	success.reply(200)
+
+	powerRead := nextControlledCall(t, firstConnectionCalls)
+
+	powerRead.replyWithBody(200, interfacePowerResponse())
+
+	waitFor(t, func() bool {
+		target, ok := targetDiagnostics(client.Diagnostics(), "cid-1")
+
+		return ok && target.Live && target.Misses == 0 && target.LastProbeError == nil
+	})
+
+	for misses := 1; misses <= 2; misses++ {
+		call := nextControlledCall(t, firstConnectionCalls)
+
+		waitForProbeTimeouts(t, client, "cid-1", misses)
+		call.reply(200)
+
+		if client.Diagnostics().ConnectionAttempts != 1 {
+			t.Fatalf("connection attempts after post-success timeout %d = %d, want 1", misses, client.Diagnostics().ConnectionAttempts)
+		}
+	}
+
+	thirdTimeout := nextControlledCall(t, firstConnectionCalls)
+
+	waitForProbeTimeouts(t, client, "cid-1", 3)
+	thirdTimeout.reply(200)
+
+	waitFor(t, func() bool {
+		diagnostics := client.Diagnostics()
+
+		return diagnostics.ConnectionAttempts >= 2 && diagnostics.ReconnectCount >= 1 && diagnostics.Connected
+	})
 }
 
 func TestClientTreatsUnavailableSocketAsEmpty(t *testing.T) {
@@ -1880,6 +2098,114 @@ func assertInterfacePowerRequest(t *testing.T, body []byte) {
 			t.Fatalf("query %d interface = %#v, want name %s", index, sc["interface"], name)
 		}
 	}
+}
+
+type controlledCall struct {
+	frame    rcisock.RequestFrame
+	response chan rcisock.ResponseFrame
+}
+
+func (call controlledCall) reply(status int) {
+	call.replyWithBody(status, json.RawMessage(`{}`))
+}
+
+func (call controlledCall) replyWithBody(status int, body json.RawMessage) {
+	call.response <- rcisock.ResponseFrame{
+		ID: responseID(call.frame), Status: status, Body: body,
+	}
+}
+
+func startControlledTestConnection(
+	t *testing.T,
+	connection net.Conn,
+	calls chan<- controlledCall,
+	targets []Target,
+) {
+	t.Helper()
+
+	stop := make(chan struct{})
+	var stopOnce sync.Once
+
+	t.Cleanup(func() {
+		stopOnce.Do(func() { close(stop) })
+
+		_ = connection.Close()
+	})
+
+	go serveTestConnection(t, connection, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+		if frame.Op == "targets" {
+			converted := make([]rcisock.Target, len(targets))
+
+			for index, target := range targets {
+				converted[index] = rcisock.Target{Identity: target.Identity, Name: target.Name, MAC: target.MAC}
+			}
+
+			return rcisock.ResponseFrame{ID: responseID(frame), Targets: converted}
+		}
+
+		call := controlledCall{frame: frame, response: make(chan rcisock.ResponseFrame, 1)}
+
+		select {
+		case calls <- call:
+		case <-stop:
+			return rcisock.ResponseFrame{}
+		}
+
+		select {
+		case response := <-call.response:
+			return response
+		case <-stop:
+			return rcisock.ResponseFrame{}
+		}
+	})
+}
+
+func testRCITargets() []Target {
+	return []Target{{Identity: "cid-1", Name: "Router", MAC: "aa:bb:cc:dd:ee:01"}}
+}
+
+func testTargetResponse(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+	targets := testRCITargets()
+	converted := make([]rcisock.Target, len(targets))
+
+	for index, target := range targets {
+		converted[index] = rcisock.Target{Identity: target.Identity, Name: target.Name, MAC: target.MAC}
+	}
+
+	return rcisock.ResponseFrame{ID: responseID(frame), Targets: converted}
+}
+
+func nextControlledCall(t *testing.T, calls <-chan controlledCall) controlledCall {
+	t.Helper()
+
+	select {
+	case call := <-calls:
+		return call
+	case <-time.After(time.Second):
+		t.Fatal("server did not receive the next request")
+
+		return controlledCall{}
+	}
+}
+
+func waitForProbeTimeouts(t *testing.T, client *Client, identity string, misses int) {
+	t.Helper()
+
+	waitFor(t, func() bool {
+		target, ok := targetDiagnostics(client.Diagnostics(), identity)
+
+		return ok && target.Misses >= misses && target.LastProbeError != nil && target.LastProbeError.Code == "REQUEST_TIMEOUT"
+	})
+}
+
+func targetDiagnostics(diagnostics Diagnostics, identity string) (TargetDiagnostics, bool) {
+	for _, target := range diagnostics.Targets {
+		if target.Identity == identity {
+			return target, true
+		}
+	}
+
+	return TargetDiagnostics{}, false
 }
 
 func serveTestConnection(t *testing.T, connection net.Conn, respond func(rcisock.RequestFrame) rcisock.ResponseFrame) {

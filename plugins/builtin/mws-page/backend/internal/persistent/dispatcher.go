@@ -9,11 +9,13 @@ import (
 )
 
 type dispatcher struct {
-	mu        sync.Mutex
-	rpc       *rcisock.Client
-	inflight  chan struct{}
-	store     *targetStore
-	ioTimeout time.Duration
+	mu           sync.Mutex
+	rpcSlot      chan struct{}
+	rpc          *rcisock.Client
+	inflight     chan struct{}
+	store        *targetStore
+	ioTimeout    time.Duration
+	onCallResult func(*rcisock.Client, error)
 }
 
 type sendRequester struct {
@@ -28,6 +30,7 @@ func (requester sendRequester) Do(ctx context.Context, request Request) (Respons
 func newDispatcher(maxInflight int, store *targetStore, ioTimeout time.Duration) *dispatcher {
 	return &dispatcher{
 		inflight:  make(chan struct{}, maxInflight),
+		rpcSlot:   make(chan struct{}, 1),
 		store:     store,
 		ioTimeout: ioTimeout,
 	}
@@ -70,7 +73,7 @@ func (p *dispatcher) callRPC(ctx context.Context, rpc *rcisock.Client, nodeID st
 
 	defer p.store.releaseLock(nodeID, targetLock)
 
-	frame, err := rpc.Call(ctx, rcisock.RequestFrame{
+	frame, err := p.callFrame(ctx, rpc, rcisock.RequestFrame{
 		Target: nodeID, Method: request.Method, Path: request.Path, Body: request.Body,
 	})
 	if err != nil {
@@ -78,6 +81,34 @@ func (p *dispatcher) callRPC(ctx context.Context, rpc *rcisock.Client, nodeID st
 	}
 
 	return Response{Status: frame.Status, Body: append([]byte(nil), frame.Body...)}, nil
+}
+
+func (p *dispatcher) callFrame(ctx context.Context, rpc *rcisock.Client, request rcisock.RequestFrame) (rcisock.ResponseFrame, error) {
+	if err := acquire(ctx, p.rpcSlot); err != nil {
+		return rcisock.ResponseFrame{}, err
+	}
+
+	defer release(p.rpcSlot)
+
+	if err := ctx.Err(); err != nil {
+		return rcisock.ResponseFrame{}, err
+	}
+
+	response, err := rpc.Call(ctx, request)
+
+	p.observeCallResult(rpc, err)
+
+	return response, err
+}
+
+func (p *dispatcher) observeCallResult(rpc *rcisock.Client, err error) {
+	p.mu.Lock()
+
+	defer p.mu.Unlock()
+
+	if p.rpc == rpc && p.onCallResult != nil {
+		p.onCallResult(rpc, err)
+	}
 }
 
 func (p *dispatcher) setRPC(rpc *rcisock.Client) {

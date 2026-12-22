@@ -17,6 +17,7 @@ import (
 
 const maxRecentTargetDiagnostics = 64
 const defaultSessionRetention = 3 * time.Minute
+const maxConsecutiveCallTimeouts = 3
 
 var ErrNoSession = errors.New("persistent RCI session unavailable")
 
@@ -70,8 +71,11 @@ type Client struct {
 	now    Clock
 	pace   Pace
 
-	store    *targetStore
-	dispatch *dispatcher
+	store               *targetStore
+	dispatch            *dispatcher
+	callResultMu        sync.Mutex
+	callResultRPC       *rcisock.Client
+	consecutiveTimeouts int
 }
 
 type sessionState struct {
@@ -130,6 +134,7 @@ func New(config Config) *Client {
 		SessionRetention:     config.SessionRetention.String(),
 	})
 	client.dispatch = newDispatcher(config.MaxInflight, client.store, config.IOTimeout)
+	client.dispatch.onCallResult = client.recordCallResult
 
 	return client
 }
@@ -291,7 +296,7 @@ func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 		}
 
 		if rr.atRoundStart() {
-			frame, err := rpc.Call(pollCtx, rcisock.RequestFrame{Op: "targets"})
+			frame, err := c.dispatch.callFrame(pollCtx, rpc, rcisock.RequestFrame{Op: "targets"})
 			if err != nil {
 				if pollCtx.Err() == nil {
 					c.recordError(DiagnosticError{Phase: "targets", Code: "TARGETS_REQUEST_FAILED", Message: "target enumeration request failed"})
@@ -471,7 +476,32 @@ func isConnectionFailure(err error) bool {
 		return false
 	}
 
-	return errors.Is(err, context.DeadlineExceeded) || errors.Is(err, rcisock.ErrClosed)
+	return errors.Is(err, rcisock.ErrClosed)
+}
+
+func (c *Client) recordCallResult(rpc *rcisock.Client, err error) {
+	c.callResultMu.Lock()
+
+	if c.callResultRPC != rpc {
+		c.callResultRPC = rpc
+		c.consecutiveTimeouts = 0
+	}
+
+	var remote *rcisock.RemoteError
+
+	if err == nil || errors.As(err, &remote) {
+		c.consecutiveTimeouts = 0
+	} else if errors.Is(err, context.DeadlineExceeded) {
+		c.consecutiveTimeouts++
+	}
+
+	closeConnection := c.consecutiveTimeouts >= maxConsecutiveCallTimeouts
+
+	c.callResultMu.Unlock()
+
+	if closeConnection {
+		_ = rpc.Close()
+	}
 }
 
 func (c *Client) applyResult(target Target, response rcisock.ResponseFrame, err error) {

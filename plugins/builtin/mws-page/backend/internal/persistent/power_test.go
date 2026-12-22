@@ -120,7 +120,7 @@ func TestPollInterfacePowerIgnoresOwnFailures(t *testing.T) {
 	}{
 		{name: "no session", requestErr: fmt.Errorf("wrapped: %w", ErrNoSession), wantAvailable: true},
 		{name: "closed connection", requestErr: rcisock.ErrClosed, wantAvailable: true},
-		{name: "deadline exceeded", requestErr: context.DeadlineExceeded, wantAvailable: true},
+		{name: "deadline exceeded", requestErr: context.DeadlineExceeded, wantAvailable: false},
 		{name: "canceled context", cancelContext: true, wantAvailable: true},
 		{name: "other failure", requestErr: errors.New("invalid power response"), wantAvailable: false},
 	} {

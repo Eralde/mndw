@@ -35,6 +35,8 @@ A part with nothing in it is left out.
 
 #### Fixed
 
+- On the MWS page one slow answer from a node no longer marks every node unavailable: only that node shows a
+  timeout, and the connection is opened again only after three timeouts in a row.
 - After an upgrade the browser could keep old dashboard and plugin files (a card kept its old look until
   a hard reload). mndwd now tags each file by its content, so a changed file is always downloaded again.
 - A custom palette saved by an older version no longer falls back to the default colours after an upgrade.

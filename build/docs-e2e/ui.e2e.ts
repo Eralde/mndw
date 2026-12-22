@@ -488,7 +488,14 @@ test('button page renders live elements and keeps sidebar/footer titles as text'
 
   const buttons = page.locator('.ui-demo__preview mndw-button');
 
-  await expect(buttons).toHaveCount(9);
+  await expect.poll(() => buttons.count()).toBeGreaterThanOrEqual(9);
+  await expect(page.locator('.ui-demo__preview mndw-button:not([size="sm"]):not([size="md"])')).toHaveCount(0);
+
+  const variants = await buttons.evaluateAll((elements) => {
+    return Array.from(new Set(elements.map((element) => element.getAttribute('variant'))));
+  });
+
+  expect(variants).toEqual(expect.arrayContaining(['primary', 'secondary', 'ghost', 'danger', 'raised']));
 
   for (const button of await buttons.all()) {
     const bounds = await button.boundingBox();
@@ -609,9 +616,10 @@ test('UI catalog navigation keeps the SPA alive and renders line chart data', as
     .click();
   await expect(page).toHaveURL(/\/mndw\/ui\/line-chart(?:\.html)?$/u);
   await expect.poll(() =>
-    page.locator('.ui-demo__preview mndw-line-chart').evaluate((chart) => {
-      return chart.shadowRoot?.querySelector('svg path')?.getAttribute('d') ?? '';
-    })
+    page.locator('.ui-demo__preview mndw-line-chart').first()
+      .evaluate((chart) => {
+        return chart.shadowRoot?.querySelector('svg path')?.getAttribute('d') ?? '';
+      })
   ).not.toBe('');
   await expect.poll(() =>
     page.evaluate(() => {

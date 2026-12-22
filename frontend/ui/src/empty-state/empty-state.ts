@@ -54,7 +54,6 @@ export class MndwEmptyState extends LitElement {
 
     mndw-icon {
       color: var(--mndw-text-muted);
-      font-size: 1.5rem;
     }
 
     h2,
@@ -103,7 +102,7 @@ export class MndwEmptyState extends LitElement {
 
   protected override render(): TemplateResult {
     const heading = this.renderHeading();
-    const icon = this.icon ? html`<mndw-icon name=${this.icon} aria-hidden="true"></mndw-icon>` : nothing;
+    const icon = this.icon ? html`<mndw-icon name=${this.icon} size="lg" aria-hidden="true"></mndw-icon>` : nothing;
     const text = (this.text ?? '').trim() === '' ? nothing : html`<p part="text">${this.text}</p>`;
 
     return html`

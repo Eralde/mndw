@@ -133,7 +133,7 @@ async function beginResize(page: Page, edge: ResizeEdge, startGap: number, point
   const pointer = await page.evaluate(({edge: selectedEdge, startGap: selectedGap}) => {
     const scroller = document.querySelector<HTMLElement>('#resize-scroll-scroller');
     const targetEl = document.querySelector<HTMLElement>('#grid .grid-stack-item[gs-id="resize-scroll-target"]');
-    const handleEl = targetEl?.querySelector<HTMLElement>('.ui-resizable-se');
+    const handleEl = targetEl?.querySelector<HTMLElement>('.ui-resizable-se') ?? null;
 
     if (scroller === null || targetEl === null || handleEl === null) {
       throw new Error('Tile resize pointer elements are missing');
@@ -185,7 +185,7 @@ async function recordFrames(
   return page.evaluate(async ({pointerX: fixedPointerX, pointerY: fixedPointerY, frameCount: count}) => {
     const scroller = document.querySelector<HTMLElement>('#resize-scroll-scroller');
     const target = document.querySelector<HTMLElement>('#grid .grid-stack-item[gs-id="resize-scroll-target"]');
-    const handle = target?.querySelector<HTMLElement>('.ui-resizable-se');
+    const handle = target?.querySelector<HTMLElement>('.ui-resizable-se') ?? null;
 
     if (scroller === null || target === null || handle === null) {
       throw new Error('Tile resize measurement elements are missing');

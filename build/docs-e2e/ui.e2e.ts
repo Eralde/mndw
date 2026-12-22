@@ -123,7 +123,7 @@ async function accessibleRole(page: Page, selector: string): Promise<string> {
     const {nodeId} = await session.send('DOM.querySelector', {nodeId: root.nodeId, selector});
     const {nodes} = await session.send('Accessibility.getPartialAXTree', {nodeId, fetchRelatives: false});
 
-    return String(nodes[0]?.role.value ?? '');
+    return String(nodes[0]?.role?.value ?? '');
   } finally {
     await session.detach();
   }

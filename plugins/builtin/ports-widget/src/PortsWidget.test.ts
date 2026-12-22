@@ -15,6 +15,7 @@ import messages from '../i18n/en.json';
 import ruMessages from '../i18n/ru.json';
 import manifest from '../manifest.json';
 import countersReply from './fixtures/counters.json';
+import deviceListCapture from './fixtures/show-device-list.sanitized.json';
 import interfacesFixture from './fixtures/interfaces.KN-4310.json';
 import switchportsFixture from './fixtures/switchports.json';
 import portColumnSource from './components/PortColumn.svelte?raw';
@@ -32,6 +33,11 @@ interface RciState {
   counters: Record<string, RciReply>;
   capabilities: Record<string, RciReply>;
   hotspot: RciReply;
+  /** The reply to the `show device-list` probe: the firmware has no such command unless a test says so. */
+  probe: RciReply;
+  /** Fails every request that carries the probe; the other requests keep answering. */
+  probeFails: boolean;
+  deviceList: RciReply;
   fail: boolean;
 }
 
@@ -112,6 +118,9 @@ function defaultState(switchports: Switchports): RciState {
     counters: counterMap,
     capabilities: capabilityMap,
     hotspot: {host: []},
+    probe: {found: false},
+    probeFails: false,
+    deviceList: {host: []},
     fail: false,
   };
 }
@@ -173,6 +182,10 @@ function replyFor(query: RciQuery, state: RciState): unknown {
       return state.capabilities[name] ?? {};
     case 'show.ip.hotspot':
       return state.hotspot;
+    case 'probe':
+      return state.probe;
+    case 'show.device-list':
+      return state.deviceList;
     default:
       return {};
   }
@@ -235,11 +248,14 @@ async function createHarness(options: HarnessOptions = {}) {
 
     batches.push(list);
 
-    if (state.fail) {
+    if (state.fail || (state.probeFails && list.some((query) => query.path === 'probe'))) {
       return failingObservable();
     }
 
-    return observableOf(list.map((query) => replyFor(query, state)));
+    const replies = list.map((query) => replyFor(query, state));
+
+    // Like the real queue: one query answers with its reply, a batch with the list of replies.
+    return observableOf(Array.isArray(request) ? replies : replies[0]);
   });
   const i18n = createTestI18n(messages);
   let setReplies: (replies: InterfaceReplies) => void = () => undefined;
@@ -928,6 +944,78 @@ it('positions the fixed port tooltip on row scroll and window resize', async () 
   }
 });
 
+it('lists the devices from show device-list when the probe finds it, and probes once', async () => {
+  const state = defaultState(inventory());
+
+  patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
+  state.probe = {found: true, permitted: true, read_only: true};
+  state.deviceList = deviceListCapture[0]?.show['device-list'] as RciReply;
+  state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
+
+  const harness = await createHarness({state});
+
+  try {
+    const trigger = harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .port-trigger');
+
+    trigger?.focus();
+    await flush();
+
+    const tooltip = harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .tooltip');
+
+    expect(tooltip?.textContent).toContain('Device 2');
+    expect(tooltip?.textContent).not.toContain('From the hotspot');
+    expect(harness.batches.flat().some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+
+    harness.fixture.tick();
+    await flush();
+    expect(harness.batches.at(-1)?.at(-1)?.path).toBe('show.device-list');
+    expect(harness.batches.flat().filter((query) => query.path === 'probe')).toHaveLength(1);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('keeps the hotspot when the firmware lacks show device-list', async () => {
+  const state = defaultState(inventory());
+
+  patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
+  state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
+  state.deviceList = {host: [{active: true, port: '2', name: 'From the list'}]};
+
+  const harness = await createHarness({state});
+
+  try {
+    harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .port-trigger')?.focus();
+    await flush();
+
+    const tooltip = harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .tooltip');
+
+    expect(tooltip?.textContent).toContain('From the hotspot');
+    expect(harness.batches.flat().some((query) => query.path === 'show.device-list')).toBe(false);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('falls back to the hotspot when the probe fails', async () => {
+  const state = defaultState(inventory());
+
+  patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
+  state.probeFails = true;
+  state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
+
+  const harness = await createHarness({state});
+
+  try {
+    harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .port-trigger')?.focus();
+    await flush();
+
+    expect(harness.target.querySelector('[data-port-id="LAN2"] .tooltip')?.textContent).toContain('From the hotspot');
+  } finally {
+    await harness.close();
+  }
+});
+
 it('does not open a tooltip or hotspot request for a down port', async () => {
   const harness = await createHarness();
 
@@ -1437,19 +1525,20 @@ it('reads counters and the open tooltip hotspot in one request per tick, and cap
 
     trigger?.focus();
     await flush();
-    expect(harness.batches[3]).toEqual([{path: 'show.ip.hotspot'}]);
+    expect(harness.batches[3]).toEqual([{path: 'probe', data: 'show device-list'}]);
+    expect(harness.batches[4]).toEqual([{path: 'show.ip.hotspot'}]);
 
     harness.fixture.tick();
     await flush();
-    expect(harness.batches[4]).toHaveLength(7);
-    expect(harness.batches[4].at(-1)?.path).toBe('show.ip.hotspot');
+    expect(harness.batches[5]).toHaveLength(7);
+    expect(harness.batches[5].at(-1)?.path).toBe('show.ip.hotspot');
 
     trigger?.blur();
     await flush();
     harness.fixture.tick();
     await flush();
-    expect(harness.batches[5]).toHaveLength(6);
-    expect(harness.batches[5].some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+    expect(harness.batches[6]).toHaveLength(6);
+    expect(harness.batches[6].some((query) => query.path === 'show.ip.hotspot')).toBe(false);
   } finally {
     await harness.close();
   }

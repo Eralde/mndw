@@ -22,7 +22,8 @@ import {type Rates, computeRates} from './model/rates.js';
 import {buildRows} from './model/rows.js';
 import {DEFAULT_SETTINGS, type WidgetSettings, parseSettings} from './model/settings.js';
 import {type LinkInfo, linkFromEntity} from './model/link.js';
-import {hotspotQuery, parseHotspotDevices} from './rci/hotspot.js';
+import {connectedDevicesQuery} from './rci/connected-devices.js';
+import {parseHotspotDevices} from './rci/hotspot.js';
 
 let {context}: {context: PluginContext} = $props();
 
@@ -255,7 +256,8 @@ function closeTooltip(): void {
 function fetchHotspot(portId: string): void {
   const requestId = ++hotspotRequest;
 
-  void context.device.rci.query([hotspotQuery()])
+  void connectedDevicesQuery(context.device.rci)
+    .then((query) => context.device.rci.query([query]))
     .then((replies) => {
       if (
         !disposed && tooltipPortId === portId && hotspotRequest === requestId
@@ -299,11 +301,18 @@ async function poll(): Promise<void> {
     const statBatch = inventory.hasPortStats
       ? readBatch(interfaceStat, queryablePorts.map((port) => ({name: port.interfaceId})))
       : null;
-    const requests: RciQuery[] = [...(statBatch?.queries ?? [])];
-    const hotspotIndex = tooltipPortId === null ? null : requests.length;
+    // The probe answer is kept for the session, so only the first read with a tooltip open waits for it.
+    const devicesQuery = tooltipPortId === null ? null : await connectedDevicesQuery(context.device.rci);
 
-    if (hotspotIndex !== null) {
-      requests.push(hotspotQuery());
+    if (disposed) {
+      return;
+    }
+
+    const requests: RciQuery[] = [...(statBatch?.queries ?? [])];
+    const hotspotIndex = devicesQuery === null ? null : requests.length;
+
+    if (devicesQuery !== null) {
+      requests.push(devicesQuery);
     }
 
     // Both start in this step, so the host sends them in one request. The link state arrives through the

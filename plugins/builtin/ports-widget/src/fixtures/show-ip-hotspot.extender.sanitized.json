@@ -1,0 +1,194 @@
+[
+  {
+    "show": {
+      "ip": {
+        "hotspot": {
+          "host": [
+            {
+              "mac": "aa:bb:cc:00:00:01",
+              "via": "aa:bb:cc:00:00:01",
+              "ip": "192.0.2.10",
+              "ip6": [
+                "2001:db8::2"
+              ],
+              "hostname": "host-2",
+              "name": "Device 2",
+              "mws-backhaul": false,
+              "interface": {
+                "id": "Bridge0",
+                "name": "Home",
+                "description": "Home network"
+              },
+              "dhcp": {
+                "expires": 86400
+              },
+              "registered": true,
+              "access": "permit",
+              "schedule": "",
+              "policy": "",
+              "priority": 6,
+              "active": true,
+              "rxbytes": 1000,
+              "txbytes": 500,
+              "link": "up",
+              "auto-negotiation": true,
+              "speed": 1000,
+              "duplex": true,
+              "port": "2",
+              "uptime": 3600,
+              "first-seen": 3600,
+              "last-seen": 10,
+              "traffic-shape": {
+                "rx": 0,
+                "tx": 0,
+                "mode": "mac",
+                "schedule": ""
+              }
+            },
+            {
+              "mac": "aa:bb:cc:00:00:03",
+              "via": "aa:bb:cc:00:00:03",
+              "ip": "192.0.2.11",
+              "ip6": [
+                "2001:db8::4"
+              ],
+              "hostname": "host-4",
+              "name": "Device 4",
+              "mws-backhaul": false,
+              "system-mode": "extender",
+              "interface": {
+                "id": "Bridge0",
+                "name": "Home",
+                "description": "Home network"
+              },
+              "dhcp": {
+                "expires": 86400
+              },
+              "registered": true,
+              "access": "permit",
+              "schedule": "",
+              "policy": "",
+              "priority": 6,
+              "active": true,
+              "rxbytes": 2000,
+              "txbytes": 1000,
+              "link": "down",
+              "uptime": 3600,
+              "first-seen": 3600,
+              "last-seen": 10,
+              "http-port": 80,
+              "http-host": "192.0.2.12",
+              "region": "EU",
+              "description": "Device 4",
+              "firmware": "5.01.A.0.0-0",
+              "traffic-shape": {
+                "rx": 0,
+                "tx": 0,
+                "mode": "mac",
+                "schedule": ""
+              }
+            },
+            {
+              "mac": "aa:bb:cc:00:00:05",
+              "via": "aa:bb:cc:00:00:05",
+              "ip": "192.0.2.13",
+              "ip6": [
+                "2001:db8::6"
+              ],
+              "hostname": "host-6",
+              "name": "Device 6",
+              "mws-backhaul": false,
+              "system-mode": "extender",
+              "interface": {
+                "id": "Bridge0",
+                "name": "Home",
+                "description": "Home network"
+              },
+              "dhcp": {
+                "expires": 86400
+              },
+              "registered": true,
+              "access": "permit",
+              "schedule": "",
+              "policy": "",
+              "priority": 6,
+              "active": true,
+              "rxbytes": 3000,
+              "txbytes": 1500,
+              "mws": {
+                "cid": "00000000-0000-4000-8000-000000000006",
+                "port": "0",
+                "speed": 1000,
+                "duplex": true
+              },
+              "uptime": 3600,
+              "first-seen": 3600,
+              "last-seen": 10,
+              "http-port": 80,
+              "http-host": "192.0.2.14",
+              "region": "EU",
+              "description": "Device 6",
+              "firmware": "5.01.A.0.0-0",
+              "traffic-shape": {
+                "rx": 0,
+                "tx": 0,
+                "mode": "mac",
+                "schedule": ""
+              }
+            },
+            {
+              "mac": "aa:bb:cc:00:00:07",
+              "via": "aa:bb:cc:00:00:07",
+              "ip": "0.0.0.0",
+              "ip6": [],
+              "hostname": "host-8",
+              "name": "Device 8",
+              "mws-backhaul": false,
+              "registered": true,
+              "access": "permit",
+              "schedule": "",
+              "policy": "",
+              "priority": 6,
+              "active": false,
+              "rxbytes": 0,
+              "txbytes": 0,
+              "link": "down",
+              "uptime": 0,
+              "traffic-shape": {
+                "rx": 0,
+                "tx": 0,
+                "mode": "mac",
+                "schedule": ""
+              }
+            },
+            {
+              "mac": "aa:bb:cc:00:00:09",
+              "via": "aa:bb:cc:00:00:09",
+              "ip": "0.0.0.0",
+              "ip6": [],
+              "hostname": "host-10",
+              "name": "Device 10",
+              "mws-backhaul": false,
+              "registered": true,
+              "access": "permit",
+              "schedule": "",
+              "policy": "",
+              "priority": 6,
+              "active": false,
+              "rxbytes": 0,
+              "txbytes": 0,
+              "link": "down",
+              "uptime": 0,
+              "traffic-shape": {
+                "rx": 0,
+                "tx": 0,
+                "mode": "mac",
+                "schedule": ""
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+]

@@ -91,14 +91,14 @@ function handleCapabilityStateChange(state: CapabilityState): void {
         {controllerSupport}
       />
     </mndw-tab-panel>
-    <mndw-tab-panel for="self-update">
-      <SelfUpdateSettings />
-    </mndw-tab-panel>
     <mndw-tab-panel for="menu">
       <!-- Mounted only while the tab is open: it re-reads the menu when it appears and owns the undo keys. -->
       {#if activeTab === 'menu'}
         <MenuSettings />
       {/if}
+    </mndw-tab-panel>
+    <mndw-tab-panel for="self-update">
+      <SelfUpdateSettings />
     </mndw-tab-panel>
   </mndw-tabs>
 </div>

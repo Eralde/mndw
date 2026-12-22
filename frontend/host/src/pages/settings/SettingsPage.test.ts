@@ -191,15 +191,15 @@ describe('SettingsPage', () => {
       'general',
       'diagnostics',
       'plugins',
-      'self-update',
       'menu',
+      'self-update',
     ]);
     expect([...target.querySelectorAll('mndw-tab-panel')].map((panel) => panel.getAttribute('for'))).toEqual([
       'general',
       'diagnostics',
       'plugins',
-      'self-update',
       'menu',
+      'self-update',
     ]);
     expect(target.querySelector('mndw-tab#diagnostics')?.getAttribute('aria-selected')).toBe('false');
     expect(target.querySelector('mndw-tab#plugins')?.getAttribute('aria-selected')).toBe('false');

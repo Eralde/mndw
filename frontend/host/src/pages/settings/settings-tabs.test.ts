@@ -11,8 +11,8 @@ describe('settings tab registry', () => {
       'general',
       'diagnostics',
       'plugins',
-      'self-update',
       'menu',
+      'self-update',
     ]);
   });
 });

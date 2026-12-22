@@ -22,6 +22,7 @@ import type {PluginTelemetry} from '../telemetry-client.js';
 import type {PluginToastOptions, PluginToastShortcutOptions, PluginToasts} from '../toast.js';
 import type {PluginStorage} from '../storage.js';
 import {type TileAction, type WidgetTile, assertTileActions} from '../tile.js';
+import {type PageAction, type PageHeaderPlacement, type PluginPage} from '../page.js';
 import type {Ticker, TickerTick} from '../ticker.js';
 import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
@@ -30,6 +31,8 @@ import {type TestOverlay, type TestOverlayOptions, createTestOverlay} from './ov
 
 export interface TestPluginContextOptions {
   kind?: 'widget' | 'page';
+  /** Page kind only: the manifest's `frame` value. Defaults to true; ignored for widgets. */
+  frame?: boolean;
   appearance?: {
     theme?: MndwThemeName;
     palette?: PaletteTokenMap;
@@ -80,6 +83,16 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
     readonly slot: HTMLElement | null;
     /** Number of `fitHeight()` calls made before `unmount()`. */
     readonly fitHeightCalls: number;
+    /** Runs an enabled action with a button anchor. Throws when its id is missing or disabled. */
+    click(id: string): void;
+  };
+  readonly page: {
+    /** Titles passed to `page.setTitle` before `unmount()`. */
+    readonly titles: string[];
+    /** Latest action set, copied from the plugin's input. */
+    readonly actions: readonly PageAction[];
+    /** Header slots after first use, attached to `document.body` until `unmount()`. */
+    readonly slots: {readonly end: HTMLElement | null; readonly afterTitle: HTMLElement | null};
     /** Runs an enabled action with a button anchor. Throws when its id is missing or disabled. */
     click(id: string): void;
   };
@@ -298,9 +311,13 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   const injectedTickers = new Set<Ticker>();
   const navigationCalls: HostTarget[] = [];
   const tileTitles: string[] = [];
+  const pageTitles: string[] = [];
   let tileActions: readonly TileAction[] = [];
   let tileSlot: HTMLElement | null = null;
   let tileMode: 'actions' | 'slot' | undefined;
+  let pageActions: readonly PageAction[] = [];
+  const pageSlots: {end: HTMLElement | null; afterTitle: HTMLElement | null} = {end: null, afterTitle: null};
+  let pageMode: 'actions' | 'slot' | undefined;
   let fitHeightCalls = 0;
   const toastCalls: TestPluginToastCall[] = [];
   const overlay = createTestOverlay(options.overlay);
@@ -354,6 +371,74 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       if (!unmounted) {
         fitHeightCalls += 1;
       }
+    },
+  };
+  const pageFrame = options.frame ?? true;
+  const getPageSlot = (placement: PageHeaderPlacement): HTMLElement => {
+    const key = placement === 'after-title' ? 'afterTitle' : 'end';
+    let slot = pageSlots[key];
+
+    if (slot === null) {
+      slot = document.createElement('div');
+      slot.className = `mndw-page-frame__slot mndw-page-frame__slot--${placement}`;
+      pageSlots[key] = slot;
+    }
+
+    return slot;
+  };
+  const page: PluginPage = {
+    frame: pageFrame,
+    setTitle: (title): void => {
+      if (!unmounted) {
+        pageTitles.push(title);
+      }
+    },
+    setActions: (actions): void => {
+      if (unmounted) {
+        return;
+      }
+
+      if (!pageFrame) {
+        throw new Error('Plugin "test" has no page frame ("frame": false).');
+      }
+
+      assertTileActions(actions, 'page.setActions()');
+
+      if (pageMode === 'slot') {
+        throw new Error('Plugin "test" cannot use page actions after useHeaderSlot(\'end\').');
+      }
+
+      pageMode = 'actions';
+      pageActions = actions.map((action) => ({...action}));
+    },
+    useHeaderSlot: (placement = 'end'): HTMLElement => {
+      if (unmounted) {
+        return getPageSlot(placement === 'after-title' ? 'after-title' : 'end');
+      }
+
+      if (placement !== 'end' && placement !== 'after-title') {
+        throw new Error('page.useHeaderSlot() placement must be "end" or "after-title".');
+      }
+
+      if (!pageFrame) {
+        throw new Error('Plugin "test" has no page frame ("frame": false).');
+      }
+
+      if (placement === 'end' && pageMode === 'actions') {
+        throw new Error('Plugin "test" cannot use the page end slot after setActions().');
+      }
+
+      const slot = getPageSlot(placement);
+
+      if (placement === 'end') {
+        pageMode = 'slot';
+      }
+
+      if (!slot.isConnected) {
+        document.body.append(slot);
+      }
+
+      return slot;
     },
   };
   const createTicker = (): Ticker => {
@@ -505,6 +590,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       kind: 'page' as const,
       navigation: pageNavigation,
       pageRoute: {...route, childPath$: route.childPath$.pipe(takeUntil(ended.asObservable()))},
+      page,
     }) as unknown as PagePluginContext;
   } else {
     context = Object.assign(base, {
@@ -533,6 +619,31 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
 
         if (action === undefined || action.disabled === true) {
           throw new Error(`Tile action "${id}" is missing or disabled.`);
+        }
+
+        action.onClick({anchor: document.createElement('button')});
+      },
+    },
+    page: {
+      get titles(): string[] {
+        return pageTitles;
+      },
+      get actions(): readonly PageAction[] {
+        return pageActions;
+      },
+      slots: {
+        get end(): HTMLElement | null {
+          return pageSlots.end;
+        },
+        get afterTitle(): HTMLElement | null {
+          return pageSlots.afterTitle;
+        },
+      },
+      click: (id): void => {
+        const action = pageActions.find((item) => item.id === id);
+
+        if (action === undefined || action.disabled === true) {
+          throw new Error(`Page action "${id}" is missing or disabled.`);
         }
 
         action.onClick({anchor: document.createElement('button')});
@@ -589,6 +700,9 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       unmounted = true;
       tileActions = [];
       tileSlot?.remove();
+      pageActions = [];
+      pageSlots.end?.remove();
+      pageSlots.afterTitle?.remove();
       abortController.abort();
       pendingLeave?.abort();
       leaveGuards.length = 0;

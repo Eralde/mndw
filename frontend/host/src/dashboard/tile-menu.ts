@@ -2,8 +2,11 @@ import type {OverlayLayer, OverlayService} from '@mndw/sdk';
 
 export interface TileMenuItem {
   readonly id: string;
-  readonly icon: string;
+  /** A text-only item has none and keeps the empty icon column, so the labels line up. */
+  readonly icon?: string;
   readonly label: string;
+  /** Draws the label in the danger color. */
+  readonly danger?: boolean;
   readonly checked?: boolean;
   readonly disabled?: boolean;
 }
@@ -65,8 +68,16 @@ export function createTileMenu(
       }
 
       icon.className = 'mndw-grid-tile-menu__icon';
-      icon.setAttribute('name', item.icon);
       icon.setAttribute('aria-hidden', 'true');
+
+      if (item.icon !== undefined) {
+        icon.setAttribute('name', item.icon);
+      }
+
+      if (item.danger === true) {
+        button.classList.add('mndw-grid-tile-menu__item--danger');
+      }
+
       text.className = 'mndw-grid-tile-menu__label';
       text.textContent = item.label;
       indicator.className = 'mndw-grid-tile-menu__checked';

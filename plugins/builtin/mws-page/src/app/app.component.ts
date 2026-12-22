@@ -21,7 +21,6 @@ import type {MwsNode} from '../domain/mws/mws.types';
 import {NodePositionStore} from '../services/node-position.store';
 import {ExtraFeaturesBannerStore} from '../services/extra-features-banner.store';
 import {MwsDataService} from '../services/mws-data.service';
-import {type ExtraFeaturesPopoverController, openExtraFeaturesPopover} from './extra-features-popover';
 import {HOST_NAVIGATION, MWS_MOCK_OPTIONS, MWS_PAGE_ROUTE, OVERLAY, TRANSLATOR} from '../tokens';
 
 interface MapSummary {
@@ -79,11 +78,17 @@ export class AppComponent implements OnDestroy, OnInit {
   private readonly pageRoute = inject(MWS_PAGE_ROUTE, {optional: true});
   private readonly overlay = inject(OVERLAY);
   private readonly bannerStore = inject(ExtraFeaturesBannerStore);
+  protected readonly hasPageStatus = computed<boolean>(() =>
+    this.mockOptions.mode === 'large'
+    || this.showExtraFeaturesSetup()
+    || this.data.extraFeaturesPresentation() === 'taking-longer'
+    || (this.data.extraFeaturesAvailability() === 'limited' && this.data.extraFeaturesPresentation() === 'limited')
+    || this.data.pollError()
+  );
   protected readonly positions = inject(NodePositionStore);
   protected readonly selectedTab = signal<'map' | 'nodes' | 'clients' | 'settings' | 'transition-log'>('map');
   protected readonly editMode = signal(false);
   protected readonly selectedNodeId = signal<string | null>(null);
-  protected readonly popoverOpen = signal(false);
   protected readonly summary = computed<MapSummary>(() => {
     const result: MapSummary = {total: 0, offline: 0, clients: 0, updates: 0};
 
@@ -108,7 +113,6 @@ export class AppComponent implements OnDestroy, OnInit {
     return null;
   });
   private pageRouteSubscription?: Subscription;
-  private popoverController: ExtraFeaturesPopoverController | null = null;
 
   public constructor() {
     effect(() => {
@@ -117,12 +121,6 @@ export class AppComponent implements OnDestroy, OnInit {
       if (id !== null && findNodeById(this.data.roots(), id) === null) {
         this.selectedNodeId.set(null);
       }
-    });
-    effect(() => {
-      const availability = this.data.extraFeaturesAvailability();
-      const setupReasons = this.data.extraFeaturesSetupReasons();
-
-      this.popoverController?.update(availability, setupReasons);
     });
   }
 
@@ -156,36 +154,6 @@ export class AppComponent implements OnDestroy, OnInit {
 
   public ngOnDestroy(): void {
     this.pageRouteSubscription?.unsubscribe();
-    this.popoverController?.close();
-    this.popoverController = null;
-  }
-
-  protected extraFeaturesTone(): 'neutral' | 'info' | 'success' | 'warning' {
-    const state = this.data.extraFeaturesPresentation();
-
-    return state === 'active'
-      ? 'success'
-      : state === 'incompatible' || state === 'taking-longer'
-      ? 'warning'
-      : state === 'checking' || state === 'starting'
-      ? 'info'
-      : 'neutral';
-  }
-
-  protected extraFeaturesBadgeText(): string {
-    return this.t(`extra-features.badge.${this.data.extraFeaturesPresentation()}`);
-  }
-
-  protected extraFeaturesIcon(): string {
-    const state = this.data.extraFeaturesPresentation();
-
-    return state === 'active'
-      ? '✓'
-      : state === 'incompatible' || state === 'taking-longer'
-      ? '!'
-      : state === 'checking' || state === 'starting'
-      ? '…'
-      : 'i';
   }
 
   protected showExtraFeaturesSetup(): boolean {
@@ -211,38 +179,6 @@ export class AppComponent implements OnDestroy, OnInit {
 
   private containsExtender(node: MwsNode): boolean {
     return !node.isController || node.children.some((link) => this.containsExtender(link.node));
-  }
-
-  protected openExtraFeatures(event: Event): void {
-    const anchor = event.currentTarget;
-
-    if (!(anchor instanceof HTMLElement)) {
-      return;
-    }
-
-    if (this.popoverController !== null) {
-      this.popoverController.close();
-
-      return;
-    }
-
-    const controller = openExtraFeaturesPopover(
-      this.overlay,
-      anchor,
-      this.data.extraFeaturesAvailability(),
-      (key, values) => this.t(key, values),
-      this.navigation,
-      this.data.extraFeaturesSetupReasons(),
-    );
-
-    this.popoverController = controller;
-    this.popoverOpen.set(true);
-    void controller.closed.then(() => {
-      if (this.popoverController === controller) {
-        this.popoverController = null;
-        this.popoverOpen.set(false);
-      }
-    });
   }
 
   protected hostSettingsHref(): string | undefined {

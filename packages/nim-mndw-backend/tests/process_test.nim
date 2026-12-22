@@ -127,21 +127,6 @@ suite "backend processes":
       check received.get == chunk
     check credits.sids == @[process.sid]
 
-  test "process line above its configured limit is dropped and counted":
-    let calls = CallLog()
-    let registered = StreamLog()
-    let credits = CreditLog()
-    let service = newProcessService(fakeCall(calls), registerStream(registered), newScope(%"plugin"),
-      consumedAction = consumedAction(credits))
-    let process = waitFor service.start(ProcessSpec(path: "probe", maxLineBytes: 3))
-    let stream = registered.streams[0]
-    waitFor stream.receiveData(CoreDataOutput, "long")
-    stream.receiveClosed(%*{"dropped": 0, "reason": "exit", "sid": process.sid, "t": "close"}, "")
-    let exit = waitFor process.wait()
-
-    check exit.dropped == 1
-    check credits.sids == @[process.sid]
-
   test "queued process output survives close without adding local dropped lines":
     let calls = CallLog()
     let registered = StreamLog()

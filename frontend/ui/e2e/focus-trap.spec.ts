@@ -40,7 +40,7 @@ test('Tab cycles through native, custom-element, shadow, and slotted controls wi
   const forward = await tabCycle(page, 'Tab');
 
   expect(forward.some((id) => OUTSIDE.includes(id))).toBe(false);
-  expect(forward).toContain('outer-input');
+  expect(forward).toContain('input');
   expect(forward).toContain('outer-last');
 
   const order = ['shadow-before', 'slotted', 'shadow-after'].map((id) => forward.indexOf(id));

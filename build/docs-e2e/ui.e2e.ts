@@ -123,7 +123,7 @@ async function accessibleRole(page: Page, selector: string): Promise<string> {
     const {nodeId} = await session.send('DOM.querySelector', {nodeId: root.nodeId, selector});
     const {nodes} = await session.send('Accessibility.getPartialAXTree', {nodeId, fetchRelatives: false});
 
-    return String(nodes[0]?.role.value ?? '');
+    return String(nodes[0]?.role?.value ?? '');
   } finally {
     await session.detach();
   }
@@ -881,7 +881,7 @@ test('tooltip supports focus, hover, and Escape dismissal', async ({page}) => {
   const button = trigger.locator('button');
 
   await expect(describedTooltip).toHaveAttribute('text', 'Restarts the device immediately');
-  await expect(describedTrigger).toHaveAttribute('aria-describedby', describedTooltipId ?? '');
+  await expect(describedTrigger).toHaveAttribute('aria-describedby', `${describedTooltipId}-description`);
   await expect(tooltip).toHaveAttribute('text', 'Refresh status');
   await expect(trigger).not.toHaveAttribute('aria-describedby');
 

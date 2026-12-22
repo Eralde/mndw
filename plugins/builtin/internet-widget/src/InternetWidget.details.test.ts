@@ -149,22 +149,45 @@ describe('InternetWidget details block', () => {
     }
 
     expect(layer.options.title).toBe('Internet settings');
-    expect(layer.contentElement.querySelector<HTMLElement & {label: string}>('mndw-radio-group')?.label)
-      .toBe('Details columns');
-    expect(layer.contentElement.querySelector('mndw-radio[value="1"]')?.textContent?.trim()).toBe('One');
-    expect(layer.contentElement.querySelector('mndw-radio[value="2"]')?.textContent?.trim()).toBe('Two');
+
+    const detailsField = layer.contentElement.querySelector('mndw-field');
+    const detailsLabel = detailsField?.querySelector('label');
+    const radioGroup = detailsField?.querySelector('mndw-radio-group');
+    const askBeforeTurningOff = layer.contentElement.querySelector<HTMLElement & {checked: boolean}>(
+      'mndw-checkbox',
+    );
+
+    expect(detailsLabel?.firstChild?.textContent?.trim()).toBe('Connection details');
+    expect(detailsLabel?.hidden).toBe(false);
+    expect(detailsLabel?.htmlFor).toBe(radioGroup?.id);
+    expect(layer.contentElement.querySelector('mndw-radio[value="1"]')?.textContent?.trim()).toBe('In one column');
+    expect(layer.contentElement.querySelector('mndw-radio[value="2"]')?.textContent?.trim()).toBe('In two columns');
+    expect(askBeforeTurningOff?.checked).toBe(true);
+    expect(askBeforeTurningOff?.textContent?.trim()).toBe('Ask before turning a connection off');
 
     layer.contentElement.querySelector<HTMLElement>('mndw-radio[value="2"]')?.click();
     await flush();
 
     expect(columnsOf(harness, WIFI)).toBe('2');
-    await expect(harness.context.storage.instance.get(SETTINGS_KEY)).resolves.toBe('{"detailsColumns":2}');
+    await expect(harness.context.storage.instance.get(SETTINGS_KEY)).resolves.toBe(
+      '{"detailsColumns":2,"askBeforeTurningOff":true}',
+    );
+
+    askBeforeTurningOff?.click();
+    await flush();
+
+    expect(askBeforeTurningOff?.checked).toBe(false);
+    await expect(harness.context.storage.instance.get(SETTINGS_KEY)).resolves.toBe(
+      '{"detailsColumns":2,"askBeforeTurningOff":false}',
+    );
 
     layer.contentElement.querySelector<HTMLElement>('mndw-radio[value="1"]')?.click();
     await flush();
 
     expect(columnsOf(harness, WIFI)).toBe('1');
-    await expect(harness.context.storage.instance.get(SETTINGS_KEY)).resolves.toBe('{"detailsColumns":1}');
+    await expect(harness.context.storage.instance.get(SETTINGS_KEY)).resolves.toBe(
+      '{"detailsColumns":1,"askBeforeTurningOff":false}',
+    );
   });
 
   it('asks nothing about counters, routes or name servers while every details block is hidden', async () => {

@@ -84,6 +84,22 @@ describe('tile menu', () => {
     expect(disabled?.disabled).toBe(false);
   });
 
+  it('draws a text-only item without an icon name and marks a danger item', () => {
+    const {menu, runtime} = makeMenu();
+
+    menu.open([
+      {id: 'plain', label: 'Plain'},
+      {id: 'clear', icon: 'x', label: 'Clear', danger: true},
+    ], vi.fn());
+
+    const content = runtime.store.layers[0]?.contentElement;
+    const [plain, clear] = content?.querySelectorAll('button') ?? [];
+
+    expect(plain?.querySelector('mndw-icon')?.hasAttribute('name')).toBe(false);
+    expect(plain?.classList.contains('mndw-grid-tile-menu__item--danger')).toBe(false);
+    expect(clear?.classList.contains('mndw-grid-tile-menu__item--danger')).toBe(true);
+  });
+
   it('wraps arrow navigation and supports Home, End, Enter, and Space', () => {
     const {menu, runtime} = makeMenu();
     const onSelect = vi.fn();

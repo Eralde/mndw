@@ -60,6 +60,7 @@ type Manifest struct {
 	Description     *string      `json:"description,omitempty"`
 	Entry           *string      `json:"entry"`
 	Capabilities    []string     `json:"capabilities,omitempty"`
+	Frame           *bool        `json:"frame,omitempty"`
 	Size            *Size        `json:"size,omitempty"`
 	Route           *string      `json:"route,omitempty"`
 	Widget          *WidgetBlock `json:"widget,omitempty"`

@@ -13,6 +13,8 @@ import nodesTableTemplate from './components/nodes-table/nodes-table.component.h
 import graphStyles from './components/mws-graph/mws-graph.component.scss?raw';
 import appStyles from './app/app.component.scss?raw';
 import appTemplate from './app/app.component.html?raw';
+import badgeStyles from './app/extra-features-badge.component.scss?raw';
+import badgeTemplate from './app/extra-features-badge.component.html?raw';
 import {createInstance} from './index';
 import {fakeBackend} from './test-support/fake-backend';
 import {FakePluginStorage} from './test-support/plugin-storage.fake';
@@ -25,6 +27,7 @@ function fakeContext(backend: BackendClient | null = null): {
   closeAll: ReturnType<typeof vi.fn>;
   setTheme: (theme: 'light' | 'dark') => void;
   queue: ReturnType<typeof vi.fn>;
+  page: ReturnType<typeof createTestPluginContext>['page'];
 } {
   const closeAll = vi.fn();
   const queue = vi.fn(() => of({}));
@@ -58,6 +61,7 @@ function fakeContext(backend: BackendClient | null = null): {
     closeAll,
     setTheme: (theme): void => fixture.setTheme(theme),
     queue,
+    page: fixture.page,
   };
 }
 
@@ -71,6 +75,14 @@ describe('createInstance', () => {
 
       if (url.endsWith('app.component.scss')) {
         return Promise.resolve(appStyles);
+      }
+
+      if (url.endsWith('extra-features-badge.component.html')) {
+        return Promise.resolve(badgeTemplate);
+      }
+
+      if (url.endsWith('extra-features-badge.component.scss')) {
+        return Promise.resolve(badgeStyles);
       }
 
       if (url.endsWith('mws-graph.component.scss')) {
@@ -115,17 +127,21 @@ describe('createInstance', () => {
   });
 
   it('resolves after Angular bootstrap and leaves the mount empty after unmount', async () => {
-    const {ctx, closeAll} = fakeContext();
+    const {ctx, closeAll, page} = fakeContext();
     const el = document.createElement('div');
     const mounting = createInstance(el, ctx);
 
     expect(typeof mounting.then).toBe('function');
 
     const instance = await mounting;
+    const afterTitleSlot = page.slots.afterTitle;
+
+    expect(afterTitleSlot?.querySelector('.extra-features-badge')).not.toBeNull();
 
     instance.unmount();
 
     expect(el.childNodes.length).toBe(0);
+    expect(afterTitleSlot?.querySelector('.extra-features-badge')).toBeNull();
     expect(closeAll).toHaveBeenCalledOnce();
     expect(ctx.appearance.theme).toBe('light');
   });

@@ -2,6 +2,8 @@ import {
   type BackendClient,
   type DeviceInfoData,
   type LeaveGuard,
+  type PageAction,
+  type PageHeaderPlacement,
   type PageRoute,
   type PluginContext,
   type PluginToastOptions,
@@ -49,6 +51,13 @@ export interface TileContextHost {
   setActions(actions: readonly TileAction[]): void;
   useHeaderSlot(): HTMLElement;
   fitHeight(): void;
+  clear(): void;
+}
+
+export interface PageContextHost {
+  setTitle(title: string): void;
+  setActions(actions: readonly PageAction[]): void;
+  useHeaderSlot(placement: PageHeaderPlacement): HTMLElement;
   clear(): void;
 }
 
@@ -260,6 +269,7 @@ export interface CreatePluginContextOptions {
   deviceInfo: DeviceInfoData;
   setTileTitle?: (title: string) => void;
   tile?: TileContextHost;
+  page?: PageContextHost;
   pageRoute?: PageRoute;
   leaveGuards?: LeaveGuardService;
   catalogCell?: PluginCatalogCell;
@@ -267,8 +277,8 @@ export interface CreatePluginContextOptions {
 }
 
 export function createPluginContext(options: CreatePluginContextOptions): PluginContextHandle {
-  const {entry, kind, instanceId, deviceInfo, setTileTitle, tile: tileHost, pageRoute, leaveGuards, catalogCell,
-    services} = options;
+  const {entry, kind, instanceId, deviceInfo, setTileTitle, tile: tileHost, page: pageHost, pageRoute, leaveGuards,
+    catalogCell, services} = options;
   const getHostLocale = (): string => services.locale.getLocale();
   const subscribeHostLocaleValue = (callback: (locale: string) => void): () => void =>
     services.locale.subscribeLocale(callback);
@@ -341,6 +351,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
 
     disposed = true;
     tileHost?.clear();
+    pageHost?.clear();
     leaveGuards?.disposeScope(leaveScope);
     abortController.abort();
     lifetime.end();
@@ -422,7 +433,80 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
         },
       });
 
-      return {kind: 'page' as const, pageRoute, navigation: pageNavigation};
+      const frame = entry.type === 'page' && entry.frame !== false;
+      let endMode: 'actions' | 'slot' | undefined;
+      const slots = new Map<PageHeaderPlacement, HTMLElement>();
+
+      return {
+        kind: 'page' as const,
+        pageRoute,
+        navigation: pageNavigation,
+        page: {
+          frame,
+          setTitle: (title: string): void => {
+            if (!disposed) {
+              pageHost?.setTitle(title);
+            }
+          },
+          setActions: (actions: readonly PageAction[]): void => {
+            if (disposed) {
+              return;
+            }
+
+            if (!frame) {
+              throw new Error(`Plugin "${entry.name}" has no page frame ("frame": false).`);
+            }
+
+            assertTileActions(actions, 'page.setActions()');
+
+            if (endMode === 'slot') {
+              throw new Error(`Plugin "${entry.name}" cannot use page actions after useHeaderSlot('end').`);
+            }
+
+            endMode = 'actions';
+            pageHost?.setActions(actions.map((action) => ({...action})));
+          },
+          useHeaderSlot: (placement?: PageHeaderPlacement): HTMLElement => {
+            const resolvedPlacement = placement ?? 'end';
+
+            if (disposed) {
+              let slot = slots.get(resolvedPlacement);
+
+              if (slot === undefined) {
+                slot = document.createElement('div');
+                slots.set(resolvedPlacement, slot);
+              }
+
+              return slot;
+            }
+
+            if (placement !== undefined && placement !== 'end' && placement !== 'after-title') {
+              throw new Error('page.useHeaderSlot() placement must be "end" or "after-title".');
+            }
+
+            if (!frame) {
+              throw new Error(`Plugin "${entry.name}" has no page frame ("frame": false).`);
+            }
+
+            if (resolvedPlacement === 'end' && endMode === 'actions') {
+              throw new Error(`Plugin "${entry.name}" cannot use the page end slot after setActions().`);
+            }
+
+            if (resolvedPlacement === 'end') {
+              endMode = 'slot';
+            }
+
+            let slot = slots.get(resolvedPlacement);
+
+            if (slot === undefined) {
+              slot = pageHost?.useHeaderSlot(resolvedPlacement) ?? document.createElement('div');
+              slots.set(resolvedPlacement, slot);
+            }
+
+            return slot;
+          },
+        },
+      };
     })()
     : {
       kind: 'widget' as const,

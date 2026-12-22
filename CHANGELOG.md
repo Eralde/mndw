@@ -19,8 +19,9 @@ A part with nothing in it is left out.
 - An Internet card for the dashboard: every internet connection in the device's priority order, with its state,
   a switch to turn it on or off, a traffic chart and details. In access point and extender modes it shows no
   connections.
-  Its header has a settings button (details in one or two columns; two become one on a narrow card) and a
-  "Fit height to content" button.
+  Its header has a settings button and a "Fit height to content" button. The settings choose the connection
+  details in one or two columns (two become one on a narrow card) and whether the card asks before a connection
+  is turned off (on by default).
 
 #### Changed
 
@@ -43,6 +44,12 @@ A part with nothing in it is left out.
   and a locked autostart switch says why it is locked.
 - The ports, traffic chart, clients and device information cards have their settings button in the card header
   instead of inside the card. The device information card also gets a "Fit height to content" button there.
+- The plugin list in Settings names more states of a plugin's backend: under maintenance, disabled, awaiting
+  approval, blocked and incompatible. A backend that cannot run still says why, a backend that keeps failing or
+  waits for a free slot says so, and a Restart button shows only where a restart can help.
+- Every page has the same title row: the page name at the left, its buttons at the right edge. The MWS badge sits
+  next to the title, and System Log has a title with Download log and Clear log at its right edge. After you open
+  another page, keyboard focus moves to its title.
 
 #### Fixed
 
@@ -53,12 +60,31 @@ A part with nothing in it is left out.
 - When you drag the edge of a card to the top or bottom of the dashboard, the dashboard now keeps scrolling
   while you hold it there, faster nearer the edge, and the edge stays under the pointer.
 - A custom palette saved by an older version no longer falls back to the default colours after an upgrade.
+- The TX/RX traffic card draws a compact full-width chart when the card is narrow, so the graph stays
+  readable with Russian speed labels and gigabit rates; before, the scale labels left it almost no room.
+- On a card two columns wide, the close button stays inside the card header: the title gives way first, and
+  the header buttons go into the "⋯" menu.
+- Uploading or updating a plugin refuses an archive in which two files end up with the same path (for example
+  `manifest.json` and `./manifest.json`), so the plugin you approve is the one that gets installed.
 
 ### For plugin authors
 
 - **Breaking:** the shared `.mndw-spinner`, `.mndw-status-dot`, `.mndw-empty`, `.mndw-card` and `.mndw-toolbar`
   styles are removed. Use `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` for those states, and give
   cards and toolbars your own layout CSS. See [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+- **Breaking:** `'denied'` is removed from the SDK's `BackendApprovalStatus`: the daemon never sent it (a
+  denial removes the plugin). Drop any `'denied'` branch or comparison.
+- **Breaking:** the host now draws a page plugin's title (an `h1` from the manifest `label`) and its padding, so a
+  page that draws its own `h1` shows it twice: drop it, or set `"frame": false` in the page part of the manifest for a
+  page that fills the whole area (the host then keeps the title only for screen readers). `TileAction.icon` is
+  optional now; code that reads it back as a `string` adds `?? ''`. See
+  [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+- `context.page` gives a page its header: `setTitle` changes the title and the browser tab title, `setActions` puts
+  buttons at the right edge (the last ones go into "⋯" when they do not fit), and `useHeaderSlot` gives a container
+  right after the title or at the right edge. The `mndw create` page starters no longer draw an `h1`. See
+  [Page header](https://eralde.github.io/mndw/guides/page-header).
+- Tile and page header buttons can show text: `showLabel: true` puts the label next to the icon, and a button with
+  no `icon` shows only its label. `danger: true` draws it in red, for actions such as Clear.
 - `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` are new in `@mndw/ui`: a loading indicator that
   screen readers announce, a status marker that always has a text label, and an empty-content block with an icon,
   heading, text and an action slot. Their default labels are translated.
@@ -66,12 +92,20 @@ A part with nothing in it is left out.
   toggles, ghost for actions) with names, tooltips and `aria-pressed`, and `useHeaderSlot` gives a container the
   widget fills itself. Buttons that do not fit a narrow tile go into a "⋯" menu. `context.tile.fitHeight()` sets the
   tile's height to its content and saves it. `context.tile.setTitle` replaces `setTileTitle`, which stays as a
-  deprecated alias.
+  deprecated alias. The `mndw create` starters and the tutorials use it; see
+  [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
 - `<mndw-tooltip>` no longer adds `aria-describedby` when its text is the same as the trigger's accessible name, so a
   screen reader says "Settings, button" instead of "Settings, button, Settings". The name is read from `aria-label`,
   an `aria-labelledby` target inside the trigger or its visible text; a trigger with a `<label>` or an outside
   `aria-labelledby` target is still described, and one whose label text is hidden by CSS needs an `aria-label`. The
   tooltip page now says never to put `aria-hidden` on the tooltip: it hides the wrapped control too.
+- `<mndw-tooltip>` and `<mndw-help>`: when the text differs from the trigger's name, a screen reader reads only the
+  text as the description ("Help, button, Explains the field"), no longer the trigger's name first. The trigger's
+  `aria-describedby` now points at `<tooltip id>-description`, a hidden child the tooltip keeps; leave it alone.
+- `<mndw-tooltip>` no longer has `role="tooltip"` itself: the role is on the hidden description child that
+  the trigger's `aria-describedby` points at, and the bubble is `aria-hidden`, so a screen reader no longer reads it
+  again in browse mode or adds it to the name of a link or label around the tooltip. Code that found the tooltip by
+  `[role="tooltip"]` on `<mndw-tooltip>` must select the element itself.
 - The author site has a Changelog page, and the READMEs of `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` link to it.
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all

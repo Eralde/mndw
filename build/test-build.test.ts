@@ -41,7 +41,7 @@ function discoverBuildTests(relativeDirectory = ''): string[] {
 describe('build test runner inventory', () => {
   it('lists every eligible build test exactly once', () => {
     const discovered = discoverBuildTests().sort();
-    const listed = [...BUILD_VITEST_FILES, ...BUILD_NODE_FILES];
+    const listed = [...BUILD_VITEST_FILES, ...BUILD_NODE_FILES].filter((file) => file.startsWith('build/'));
 
     expect(new Set(listed).size).toBe(listed.length);
     expect(listed.sort()).toEqual(discovered);

@@ -1,53 +1,41 @@
 <div class="mws-page">
-  <header class="page-header">
-    <div class="title-row">
-      <h1>{{ t('title') }}</h1>
-      <button
-        type="button"
-        class="extra-features-badge"
-        [class.extra-features-badge--neutral]="extraFeaturesTone() === 'neutral'"
-        [class.extra-features-badge--info]="extraFeaturesTone() === 'info'"
-        [class.extra-features-badge--success]="extraFeaturesTone() === 'success'"
-        [class.extra-features-badge--warning]="extraFeaturesTone() === 'warning'"
-        [attr.aria-expanded]="popoverOpen()"
-        [attr.aria-label]="extraFeaturesBadgeText()"
-        (click)="openExtraFeatures($event)"
-      ><span class="extra-features-icon" aria-hidden="true">{{ extraFeaturesIcon() }}</span>{{ extraFeaturesBadgeText() }}</button>
-    </div>
-    @if (mockOptions.mode === 'large') {
-      <span class="mock-badge">{{ t('summary.mock-data', {extenders: mockOptions.extenders, clients: mockOptions.clients}) }}</span>
-    }
-    @if (showExtraFeaturesSetup()) {
-      <div class="extra-features-status-slot extra-features-setup" role="status">
-        <div>
-          <strong>{{ t('extra-features.setup.title') }}</strong>
-          <span>{{ extraFeaturesSetupBody() }}</span>
-          @if (hostSettingsHref(); as settingsHref) {
-            <a class="mndw-link" [href]="settingsHref" (click)="navigateToHostSettings($event)">{{ t('extra-features.setup.action') }}</a>
-          }
+  @if (hasPageStatus()) {
+    <div class="page-status">
+      @if (mockOptions.mode === 'large') {
+        <span class="mock-badge">{{ t('summary.mock-data', {extenders: mockOptions.extenders, clients: mockOptions.clients}) }}</span>
+      }
+      @if (showExtraFeaturesSetup()) {
+        <div class="extra-features-status-slot extra-features-setup" role="status">
+          <div>
+            <strong>{{ t('extra-features.setup.title') }}</strong>
+            <span>{{ extraFeaturesSetupBody() }}</span>
+            @if (hostSettingsHref(); as settingsHref) {
+              <a class="mndw-link" [href]="settingsHref" (click)="navigateToHostSettings($event)">{{ t('extra-features.setup.action') }}</a>
+            }
+          </div>
+          <button
+            type="button"
+            class="extra-features-dismiss"
+            data-action="dismiss-extra-features"
+            [attr.aria-label]="t('extra-features.setup.dismiss')"
+            (click)="dismissExtraFeaturesBanner()"
+          ><mndw-icon name="x"></mndw-icon></button>
         </div>
-        <button
-          type="button"
-          class="extra-features-dismiss"
-          data-action="dismiss-extra-features"
-          [attr.aria-label]="t('extra-features.setup.dismiss')"
-          (click)="dismissExtraFeaturesBanner()"
-        ><mndw-icon name="x"></mndw-icon></button>
-      </div>
-    } @else if (data.extraFeaturesPresentation() === 'taking-longer') {
-      <div class="extra-features-status-slot extra-features-taking-longer" role="status">
-        <span>{{ t('extra-features.taking-longer') }}</span>
-        <mndw-button variant="secondary" (click)="retry()">{{ t('action.retry') }}</mndw-button>
-      </div>
-    } @else if (data.extraFeaturesAvailability() === 'limited' && data.extraFeaturesPresentation() === 'limited') {
-      <div class="extra-features-status-slot extra-features-limited" role="status">
-        {{ t('extra-features.limited') }}
-      </div>
-    }
-    @if (data.pollError()) {
-      <span class="banner" role="alert">{{ t('state.update-failed') }}</span>
-    }
-  </header>
+      } @else if (data.extraFeaturesPresentation() === 'taking-longer') {
+        <div class="extra-features-status-slot extra-features-taking-longer" role="status">
+          <span>{{ t('extra-features.taking-longer') }}</span>
+          <mndw-button variant="secondary" (click)="retry()">{{ t('action.retry') }}</mndw-button>
+        </div>
+      } @else if (data.extraFeaturesAvailability() === 'limited' && data.extraFeaturesPresentation() === 'limited') {
+        <div class="extra-features-status-slot extra-features-limited" role="status">
+          {{ t('extra-features.limited') }}
+        </div>
+      }
+      @if (data.pollError()) {
+        <span class="banner" role="alert">{{ t('state.update-failed') }}</span>
+      }
+    </div>
+  }
 
   @switch (data.phase()) {
     @case ('loading') {

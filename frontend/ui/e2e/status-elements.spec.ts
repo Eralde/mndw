@@ -36,8 +36,8 @@ async function accessibilityNode(
     const axNode = nodes[0];
 
     return {
-      role: String(axNode?.role.value ?? ''),
-      name: String(axNode?.name.value ?? ''),
+      role: String(axNode?.role?.value ?? ''),
+      name: String(axNode?.name?.value ?? ''),
     };
   } finally {
     await session.detach();

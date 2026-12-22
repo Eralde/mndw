@@ -33,8 +33,8 @@ browser assets.
 - `telemetry` fetches projected data; `events` always exists, while subscriptions require matching manifest event capabilities.
 - `overlay` presents modals and drawers, `toast` shows brief plugin-labeled notifications, and
   `timers.createTicker()` creates a host-managed ticker.
-- `pageRoute` provides navigation within page plugins. The host draws each widget's tile title; use `setTileTitle`
-  (`ctx.setTileTitle(ctx.i18n.t('title'))`) to set its translated value on mount and when the locale changes. Do not
+- `pageRoute` provides navigation within page plugins. The host draws each widget's tile title; use `tile.setTitle`
+  (`ctx.tile.setTitle(ctx.i18n.t('title'))`) to set its translated value on mount and when the locale changes. Do not
   draw a second widget title inside the plugin. Pages should keep their own visible `<h1>` heading; widgets start their
   own headings at `<h3>`, because the host draws the tile title as an `<h2>`.
 - A page plugin may also declare a dashboard tile with a `widget` block in its manifest. It is still one plugin with

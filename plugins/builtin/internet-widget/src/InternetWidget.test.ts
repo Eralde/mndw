@@ -1,6 +1,7 @@
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {MndwBeforeChangeEvent} from '@mndw/ui';
 import {type InterfaceApplyResult, InterfaceWriteError, type RciQuery} from '@mndw/sdk';
+import {SETTINGS_KEY} from './model/settings.js';
 import {
   type Harness,
   type HarnessOptions,
@@ -376,7 +377,10 @@ function writeFailure(message: string): InterfaceWriteError {
 }
 
 async function mountWith(options: HarnessOptions): Promise<Harness> {
-  const harness = createHarness(fixtureReplies(), options);
+  const harness = createHarness(fixtureReplies(), {
+    ...options,
+    confirmToggle: options.confirmToggle ?? (() => Promise.resolve(true)),
+  });
 
   harness.mount();
   await flush();
@@ -437,6 +441,88 @@ describe('InternetWidget switch', () => {
     expect(apply).toHaveBeenCalledWith(ISP_ON);
     expect(harness.fixture.overlay.confirms).toHaveLength(0);
     expect(harness.fixture.overlay.layers).toHaveLength(0);
+  });
+
+  it('asks before turning a connection off by default and sends nothing when declined', async () => {
+    const apply = vi.fn((_queries: readonly RciQuery[]) =>
+      Promise.resolve<InterfaceApplyResult>({kind: 'unchanged', replies: null})
+    );
+    const harness = createHarness(fixtureReplies(), {apply});
+
+    harness.mount();
+    await flush();
+    press(switches(harness)[1], false);
+    await flush();
+
+    const confirmation = harness.fixture.overlay.confirms[0];
+
+    if (confirmation === undefined) {
+      throw new Error('turn-off confirmation was not opened');
+    }
+
+    const ispCard = harness.target.querySelectorAll<HTMLElement>('.connection-card')[1];
+
+    if (ispCard === undefined) {
+      throw new Error('the fixture has no ISP card');
+    }
+
+    const name = cardText(ispCard, '.connection-card__name');
+
+    expect(confirmation.options).toEqual({
+      title: 'Turn the connection off?',
+      message: `${name} stops working. If it is the only internet connection, the device is left without internet.`,
+      confirmLabel: 'Turn off',
+      danger: true,
+    });
+    expect(apply).not.toHaveBeenCalled();
+
+    confirmation.answer(false);
+    await flush();
+
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('turns the connection off once when confirmation is accepted', async () => {
+    const apply = vi.fn((_queries: readonly RciQuery[]) =>
+      Promise.resolve<InterfaceApplyResult>({kind: 'unchanged', replies: null})
+    );
+    const harness = createHarness(fixtureReplies(), {apply});
+
+    harness.mount();
+    await flush();
+    press(switches(harness)[1], false);
+    await flush();
+
+    const confirmation = harness.fixture.overlay.confirms[0];
+
+    if (confirmation === undefined) {
+      throw new Error('turn-off confirmation was not opened');
+    }
+
+    confirmation.answer(true);
+    await flush();
+
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply).toHaveBeenCalledWith(ISP_OFF);
+  });
+
+  it('turns a connection off at once when confirmation is disabled in settings', async () => {
+    const apply = vi.fn((_queries: readonly RciQuery[]) =>
+      Promise.resolve<InterfaceApplyResult>({kind: 'unchanged', replies: null})
+    );
+    const harness = createHarness(fixtureReplies(), {apply});
+
+    await harness.context.storage.instance.set(
+      SETTINGS_KEY,
+      JSON.stringify({detailsColumns: 1, askBeforeTurningOff: false}),
+    );
+    harness.mount();
+    await flush();
+    press(switches(harness)[1], false);
+    await flush();
+
+    expect(harness.fixture.overlay.confirms).toHaveLength(0);
+    expect(apply).toHaveBeenCalledWith(ISP_OFF);
   });
 
   it('asks the confirmation step with the connection and the wanted state, and sends nothing when declined', async () => {

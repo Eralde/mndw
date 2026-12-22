@@ -1,9 +1,9 @@
 <script lang="ts">
-import {onMount, tick} from 'svelte';
+import {onDestroy, onMount, tick} from 'svelte';
 import type {Readable} from 'svelte/store';
 import {SvelteSet} from 'svelte/reactivity';
 import {firstValueFrom} from 'rxjs';
-import type {OverlayService, PluginI18n, PluginTimers, Translator} from '@mndw/sdk';
+import type {OverlayService, PluginI18n, PluginPage, PluginTimers, Translator} from '@mndw/sdk';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {scrollbar} from '@mndw/ui-svelte';
 import {ALL_LOG_LEVELS, type FilterState, filterRecords} from './log-filters';
@@ -21,9 +21,10 @@ interface Props {
   overlay: OverlayService;
   i18n: PluginI18n;
   timers: PluginTimers;
+  page?: PluginPage;
 }
 
-let {api, overlay: _overlay, i18n, timers}: Props = $props();
+let {api, overlay: _overlay, i18n, timers, page}: Props = $props();
 // svelte-ignore state_referenced_locally
 const translator: Readable<Translator> = createTranslator(i18n);
 
@@ -46,6 +47,30 @@ let shouldStickToBottom = $state(true);
 let reconciler: ReturnType<typeof createLogReconciler> | undefined;
 let connection: ReturnType<typeof createLogConnectionController> | undefined;
 const filteredRecords = $derived(filterRecords(records, filterState));
+
+$effect(() => {
+  page?.setActions([
+    {
+      id: 'download',
+      icon: 'download',
+      label: t('action.download'),
+      showLabel: true,
+      onClick: downloadAll,
+    },
+    {
+      id: 'clear',
+      icon: 'trash',
+      label: t('action.clear'),
+      showLabel: true,
+      danger: true,
+      onClick: () => {
+        void requestClear();
+      },
+    },
+  ]);
+});
+
+onDestroy(() => page?.setActions([]));
 
 function updateStickiness(): void {
   if (logViewport) {
@@ -177,41 +202,27 @@ onMount(() => {
         {translator}
         onChange={(next) => filterState = next}
       />
-      <div class="system-log-page__actions">
-        <div class="system-log-page__actions-row">
-          <mndw-button
-            data-download-log
-            variant="secondary"
-            onclick={downloadAll}
-          >
-            {t('action.download')}
-          </mndw-button>
-          <mndw-button
-            data-clear-log
-            variant="danger"
-            onclick={requestClear}
-          >
-            {t('action.clear')}
-          </mndw-button>
+      {#if downloadError || clearError}
+        <div class="system-log-page__actions">
+          {#if downloadError}
+            <p
+              class="system-log-page__action-error"
+              role="alert"
+            >
+              {downloadError}
+            </p>
+          {/if}
+          {#if clearError}
+            <p
+              class="system-log-page__action-error"
+              data-clear-error
+              role="alert"
+            >
+              {t('error.clear', {message: clearError})}
+            </p>
+          {/if}
         </div>
-        {#if downloadError}
-          <p
-            class="system-log-page__action-error"
-            role="alert"
-          >
-            {downloadError}
-          </p>
-        {/if}
-        {#if clearError}
-          <p
-            class="system-log-page__action-error"
-            data-clear-error
-            role="alert"
-          >
-            {t('error.clear', {message: clearError})}
-          </p>
-        {/if}
-      </div>
+      {/if}
     </div>
     <div
       class="system-log-page__connection"
@@ -313,7 +324,7 @@ onMount(() => {
   position: sticky;
   top: 0;
   z-index: 1;
-  padding: var(--mndw-space-2) var(--mndw-space-4);
+  padding: var(--mndw-space-2) 0;
   border-bottom: 1px solid var(--mndw-border);
   background: var(--mndw-bg);
 }
@@ -364,19 +375,10 @@ p {
   flex: 0 0 auto;
 }
 
-.system-log-page__actions-row {
-  display: flex;
-  gap: var(--mndw-space-2);
-  flex-wrap: wrap;
-  justify-content: flex-end;
-}
-
-.system-log-page__actions-row mndw-button,
 .system-log-page__connection mndw-button {
   font: var(--mndw-type-caption);
 }
 
-.system-log-page__actions-row mndw-button::part(button),
 .system-log-page__connection mndw-button::part(button) {
   min-height: 1.75rem;
   padding: var(--mndw-space-1) var(--mndw-space-2);
@@ -397,7 +399,7 @@ p {
   flex: 1 1 0%;
   min-height: 0;
   overflow: auto;
-  padding: var(--mndw-space-3) var(--mndw-space-5) var(--mndw-space-5);
+  padding: var(--mndw-space-3) 0 var(--mndw-space-5);
   font-family: var(--mndw-font-mono);
 }
 
@@ -418,10 +420,6 @@ p {
     width: 100%;
     justify-content: flex-start;
     align-items: flex-start;
-  }
-
-  .system-log-page__actions-row {
-    justify-content: flex-start;
   }
 
   .system-log-page__action-error {

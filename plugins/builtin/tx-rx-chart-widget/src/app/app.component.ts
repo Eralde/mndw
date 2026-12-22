@@ -2,6 +2,7 @@ import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
   DestroyRef,
+  ElementRef,
   type OnDestroy,
   type OnInit,
   computed,
@@ -33,6 +34,10 @@ const REQUEST_TIMEOUT_FLOOR_MS = 10000;
 const INTERFACE_LIST_MAX_AGE_MS = 60_000;
 // Opening the settings and looking for a vanished interface want a current list, but not a device read per click.
 const INTERFACE_RECHECK_MAX_AGE_MS = 10_000;
+// The widest Russian speed label plus tick and gap takes up to 85 px left of the plot and the right margin 40 px,
+// leaving the 80 px floor at about 205 px chart width in Chromium; keep a reserve for wider platform fonts and
+// frame narrower charts to use their full width instead.
+const FRAMED_CHART_MAX_WIDTH_PX = 220;
 
 type PollResult<T> = {ok: true; data: T} | {ok: false; error: unknown};
 
@@ -52,6 +57,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly storage = inject(PLUGIN_STORAGE);
   private readonly interfaces = inject(PLUGIN_INTERFACES);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   protected readonly translator = inject(TRANSLATOR);
 
   protected readonly interfaceList = signal<NetworkInterface[]>([]);
@@ -75,6 +81,7 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly loadingInterfaces = signal(true);
   protected readonly refresh = signal(DEFAULT_REFRESH_MS);
   protected readonly awaitingFirstTick = signal(false);
+  protected readonly framedChart = signal(false);
 
   protected readonly chartData = computed(() => {
     return toTxRxChartData(
@@ -99,6 +106,7 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private pollingSub: Subscription | null = null;
   private deviceTimeSub: Subscription | null = null;
+  private widthObserver: ResizeObserver | null = null;
   private pollingGeneration = 0;
   private readonly lifetime = new AbortController();
   private recheckingInterface = false;
@@ -136,10 +144,16 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   public ngOnInit(): Promise<void> {
+    this.observeChartWidth();
+
     return this.loadInterfaces();
   }
 
   public ngOnDestroy(): void {
+    this.widthObserver?.disconnect();
+
+    this.widthObserver = null;
+
     this.stopPolling();
     this.lifetime.abort();
   }
@@ -316,6 +330,29 @@ export class AppComponent implements OnInit, OnDestroy {
         this.deviceTimeError.set('');
         this.setDeviceTime(result.data);
       });
+  }
+
+  private observeChartWidth(): void {
+    const host = this.host.nativeElement;
+    const update = (width: number): void => {
+      if (width > 0) {
+        this.framedChart.set(width < FRAMED_CHART_MAX_WIDTH_PX);
+      }
+    };
+
+    update(host.getBoundingClientRect().width);
+
+    if (typeof ResizeObserver === 'undefined') {
+      return;
+    }
+
+    this.widthObserver?.disconnect();
+
+    this.widthObserver = new ResizeObserver((entries) => {
+      update(entries[0]?.contentRect.width ?? 0);
+    });
+
+    this.widthObserver.observe(host);
   }
 
   private async loadInterfaces(): Promise<void> {

@@ -1,0 +1,49 @@
+:host {
+  display: inline-flex;
+  min-width: 0;
+}
+
+.extra-features-badge {
+  display: inline-flex;
+  gap: var(--mndw-space-2);
+  align-items: center;
+  padding: 0.25rem 0.625rem;
+  border: 1px solid currentcolor;
+  border-radius: 62.4375rem;
+  color: var(--mndw-text-muted);
+  font: inherit;
+  cursor: pointer;
+
+  &:focus-visible {
+    outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+    outline-offset: 0.125rem;
+  }
+}
+
+.extra-features-badge--neutral {
+  border-color: var(--mndw-text-subtle);
+  background: var(--mndw-surface-raised);
+  color: var(--mndw-text-muted);
+}
+
+.extra-features-badge--info {
+  border-color: var(--mndw-info);
+  background: var(--mndw-info-bg);
+  color: var(--mndw-info);
+}
+
+.extra-features-badge--success {
+  border-color: var(--mndw-success);
+  background: var(--mndw-success-bg);
+  color: var(--mndw-success);
+}
+
+.extra-features-badge--warning {
+  border-color: var(--mndw-warning);
+  background: var(--mndw-warning-bg);
+  color: var(--mndw-warning);
+}
+
+.extra-features-icon {
+  font-weight: var(--mndw-weight-semibold);
+}

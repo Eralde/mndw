@@ -3,6 +3,7 @@ import type {PageRouteDefinition} from '../router/create-app-router.js';
 import {PageRouteController, type PageRouteControllerDeps} from '../router/page-route-controller.js';
 import type {PluginMountHandle} from '../runtime/plugin-lifecycle.js';
 import type {LoadedPlugin} from '../runtime/plugin-registry.js';
+import type {PageContextHost, PageHeader} from './page-header.js';
 import type {SandboxReloadDetail} from '../runtime/sandbox-loader.js';
 import type {ThemeService} from '../services/theme.service.js';
 
@@ -23,6 +24,7 @@ export interface PageMountRequest {
   plugin: LoadedPlugin;
   child: HTMLElement;
   controller: PageRouteController;
+  page: PageContextHost;
 }
 
 export interface PageMountCoordinatorDeps {
@@ -58,6 +60,7 @@ export class PageMountCoordinator {
   private childPath = '';
   private generation = 0;
   private active: ActiveMount | null = null;
+  private pageHeader: PageHeader | undefined;
   private loadingTimer: ReturnType<typeof setTimeout> | undefined;
   private slowTimer: ReturnType<typeof setTimeout> | undefined;
   private statusState = $state<MountStatus>('none');
@@ -77,6 +80,15 @@ export class PageMountCoordinator {
   /** Sets the DOM node children mount into. A target set while detached does not mount. */
   public attach(node: HTMLElement): void {
     this.host = node;
+  }
+
+  public setPageHeader(pageHeader: PageHeader): void {
+    this.pageHeader = pageHeader;
+    pageHeader.setTheme(this.deps.theme.getTheme());
+
+    if (this.active === null) {
+      this.mountCurrent();
+    }
   }
 
   public detach(): void {
@@ -160,6 +172,8 @@ export class PageMountCoordinator {
 
   public dispose(): void {
     this.disposeActive();
+    this.pageHeader?.dispose();
+    this.pageHeader = undefined;
   }
 
   private clearTimers(): void {
@@ -229,7 +243,9 @@ export class PageMountCoordinator {
 
     const plugin = this.deps.getPlugin(this.currentName);
 
-    if (this.host === undefined || plugin === undefined || plugin.entry.type !== 'page') {
+    if (
+      this.host === undefined || plugin === undefined || plugin.entry.type !== 'page' || this.pageHeader === undefined
+    ) {
       return;
     }
 
@@ -262,6 +278,7 @@ export class PageMountCoordinator {
     child.dataset.theme = this.deps.theme.getTheme();
     const unsubscribeTheme = this.deps.theme.subscribeTheme((theme) => {
       child.dataset.theme = theme;
+      this.pageHeader?.setTheme(theme);
     });
     host.appendChild(child);
 
@@ -297,7 +314,17 @@ export class PageMountCoordinator {
 
     this.active = record;
 
-    const mount = this.deps.mount({plugin, child, controller});
+    const pageHeader = this.pageHeader;
+
+    if (pageHeader === undefined) {
+      unsubscribeTheme();
+      child.remove();
+
+      return Promise.resolve(false);
+    }
+
+    const page = pageHeader.createMount(plugin.entry.name);
+    const mount = this.deps.mount({plugin, child, controller, page});
 
     record.mount = mount;
 

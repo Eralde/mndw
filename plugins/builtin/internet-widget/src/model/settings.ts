@@ -10,26 +10,30 @@ export type DetailsColumns = 1 | 2;
 
 export interface WidgetSettings {
   readonly detailsColumns: DetailsColumns;
+  readonly askBeforeTurningOff: boolean;
 }
 
 export const CONNECTIONS_KEY = 'connections';
 export const SETTINGS_KEY = 'details-settings';
 export const MAX_CONNECTION_ENTRIES = 32;
 
-export const DEFAULT_SETTINGS: WidgetSettings = {detailsColumns: 1};
+export const DEFAULT_SETTINGS: WidgetSettings = {detailsColumns: 1, askBeforeTurningOff: true};
 
 export function parseSettings(value: unknown): WidgetSettings {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) {
     return DEFAULT_SETTINGS;
   }
 
-  const detailsColumns = (value as Record<string, unknown>).detailsColumns;
+  const stored = value as Record<string, unknown>;
+  const detailsColumns = stored.detailsColumns;
+  const askBeforeTurningOff = stored.askBeforeTurningOff;
 
-  if (detailsColumns !== 1 && detailsColumns !== 2) {
-    return DEFAULT_SETTINGS;
-  }
-
-  return {detailsColumns};
+  return {
+    detailsColumns: detailsColumns === 1 || detailsColumns === 2 ? detailsColumns : DEFAULT_SETTINGS.detailsColumns,
+    askBeforeTurningOff: typeof askBeforeTurningOff === 'boolean'
+      ? askBeforeTurningOff
+      : DEFAULT_SETTINGS.askBeforeTurningOff,
+  };
 }
 
 /** A connection without an entry: chart shown, details hidden. */

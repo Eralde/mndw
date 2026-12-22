@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -367,6 +368,7 @@ func TestRestartUsesLifecycleStopThenStart(t *testing.T) {
 	runtime.calls = nil
 	runtime.events = nil
 	runtime.startDirs = nil
+	runtime.status = backend.RuntimeStatus{State: backend.StateBackoff}
 
 	resp := postName(t, srv, "/api/mgmt/restart", "svc")
 
@@ -374,6 +376,25 @@ func TestRestartUsesLifecycleStopThenStart(t *testing.T) {
 
 	if resp.StatusCode != 200 {
 		t.Fatalf("restart status = %d, want 200", resp.StatusCode)
+	}
+	var restartResponse struct {
+		Name    string                    `json:"name"`
+		Runtime backend.RuntimeStatusView `json:"runtime"`
+	}
+
+	if err := json.NewDecoder(resp.Body).Decode(&restartResponse); err != nil {
+		t.Fatalf("decode restart response: %v", err)
+	}
+
+	if restartResponse.Name != "svc" || restartResponse.Runtime.State != backend.BackendStateUnavailable ||
+		restartResponse.Runtime.Reason != backend.BackendStateReasonBackoff {
+		t.Fatalf("restart runtime = %+v, want unavailable with backoff reason", restartResponse.Runtime)
+	}
+
+	listEntry, found := findEntry(listPlugins(t, srv, "/api/mgmt/list"), "svc")
+
+	if !found || listEntry.Runtime == nil || !reflect.DeepEqual(restartResponse.Runtime, *listEntry.Runtime) {
+		t.Fatalf("restart runtime = %+v, list runtime = %+v (found=%t)", restartResponse.Runtime, listEntry.Runtime, found)
 	}
 
 	assertLifecycleCall(t, runtime, backend.OpRestarting, backend.IntentRun)

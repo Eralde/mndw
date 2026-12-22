@@ -56,8 +56,7 @@ const goldenDeltaRCIManifest = `{"manifestVersion":1,"name":"delta-rci","version
 
 const goldenGammaExecManifest = `{"manifestVersion":1,"name":"gamma-exec","version":"3.0.0","type":"widget","label":"Gamma","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"exec","packages":["curl"],"routes":[{"id":"run","transport":"http","method":"GET","path":"run","command":"backend/run.sh"}]}}`
 
-// epsilon-backoff is the maximal runtime entry: every optional RuntimeStatus field is set,
-// and compatible is false.
+// epsilon-backoff is the maximal runtime entry: every optional RuntimeStatus field is set.
 const goldenEpsilonBackoffManifest = `{"manifestVersion":1,"name":"epsilon-backoff","version":"0.9.0","type":"widget","label":"Epsilon","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
 
 // eta-hosted is a Lua plugin whose host services this mndwd lacks: the incompatible entry with its missing names.
@@ -65,7 +64,7 @@ const goldenEtaHostedManifest = `{"manifestVersion":1,"name":"eta-hosted","versi
 
 // eta-blocked is a service backend whose persistent-RCI write activation is unmet: it carries
 // both blocker shapes, with and without a prerequisite.
-const goldenEtaBlockedManifest = `{"manifestVersion":1,"name":"eta-blocked","version":"1.1.0","type":"page","label":"Eta","entry":"index.js","route":"/eta","widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
+const goldenEtaBlockedManifest = `{"manifestVersion":1,"name":"eta-blocked","version":"1.1.0","type":"page","label":"Eta","entry":"index.js","route":"/eta","frame":false,"widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
 
 func seedGoldenPlugin(t *testing.T, store *state.Store, name string, approval state.Approval, enabled bool, manifestJSON string, installedAt time.Time) {
 	t.Helper()
@@ -175,8 +174,8 @@ func TestWireGoldenFixtures(t *testing.T) {
 			LastError:           `readiness request: Get "http://mndw/_mndw/ready": dial unix /opt/tmp/mndw/plugin-runtime/epsilon-backoff/backend.sock: connect: no such file or directory`,
 			RecentStderr:        []string{"unsupported protocol 1", "exiting"},
 			RequiredProtocol:    1,
-			Compatible:          &incompatible,
-			SupportedProtocols:  []int{2},
+			Compatible:          &compatible,
+			SupportedProtocols:  []int{1},
 		},
 		"eta-hosted": {
 			State:              backend.StateStopped,
@@ -567,6 +566,7 @@ func TestWireEnumsMatchContract(t *testing.T) {
 		Source                        []string `json:"source"`
 		Approval                      []string `json:"approval"`
 		RuntimeState                  []string `json:"runtimeState"`
+		RuntimeReason                 []string `json:"runtimeReason"`
 		ActivationBlockerReason       []string `json:"activationBlockerReason"`
 		ActivationBlockerPrerequisite []string `json:"activationBlockerPrerequisite"`
 		ErrorCodes                    []string `json:"errorCodes"`
@@ -582,7 +582,8 @@ func TestWireEnumsMatchContract(t *testing.T) {
 	}{
 		{filepath.Join("..", "state"), "Source", enums.Source},
 		{filepath.Join("..", "state"), "Approval", enums.Approval},
-		{filepath.Join("..", "backend"), "ServiceState", enums.RuntimeState},
+		{filepath.Join("..", "backend"), "BackendState", enums.RuntimeState},
+		{filepath.Join("..", "backend"), "BackendStateReason", enums.RuntimeReason},
 		{filepath.Join("..", "backend"), "BlockerReason", enums.ActivationBlockerReason},
 		{filepath.Join("..", "backend"), "BlockerPrerequisite", enums.ActivationBlockerPrerequisite},
 	} {

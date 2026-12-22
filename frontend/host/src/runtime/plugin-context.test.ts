@@ -555,6 +555,159 @@ describe('createPluginContext', () => {
     expect(widgetContext.kind).toBe('widget');
   });
 
+  it('forwards page titles, copied actions, and memoized slots to the mounted frame', () => {
+    const pageHost = {
+      setTitle: vi.fn(),
+      setActions: vi.fn(),
+      useHeaderSlot: vi.fn(() => document.createElement('div')),
+      clear: vi.fn(),
+    };
+    const handle = createPluginContext({entry: pageEntry(), instanceId: 'demo:1', hostInfo, deviceInfo, page: pageHost,
+      pageRoute: {childPath$: of(''), navigate: vi.fn(() => Promise.resolve())}});
+
+    if (handle.context.kind !== 'page') {
+      throw new Error('expected a page context');
+    }
+
+    const page = handle.context.page;
+
+    if (page === undefined) {
+      throw new Error('expected page API');
+    }
+
+    page.setTitle('Demo title');
+
+    const action = {id: 'refresh', icon: 'refresh-cw', label: 'Refresh', onClick: vi.fn()};
+    const actions = [action];
+
+    page.setActions(actions);
+
+    action.label = 'Changed';
+
+    const afterTitleSlot = page.useHeaderSlot('after-title');
+
+    expect(page.frame).toBe(true);
+    expect(page.useHeaderSlot('after-title')).toBe(afterTitleSlot);
+    expect(pageHost.setTitle).toHaveBeenCalledWith('Demo title');
+    expect(pageHost.setActions).toHaveBeenCalledOnce();
+
+    const received = pageHost.setActions.mock.calls[0]?.[0] as readonly typeof actions[number][] | undefined;
+
+    expect(received).not.toBe(actions);
+    expect(received?.[0]).not.toBe(action);
+    expect(received?.[0]?.label).toBe('Refresh');
+    expect(pageHost.useHeaderSlot).toHaveBeenCalledOnce();
+
+    expect(() => page.useHeaderSlot()).toThrow('cannot use the page end slot after setActions()');
+
+    handle.dispose();
+    expect(pageHost.clear).toHaveBeenCalledOnce();
+  });
+
+  it('allows the after-title slot with the end slot and rejects actions after the end slot', () => {
+    const pageHost = {
+      setTitle: vi.fn(),
+      setActions: vi.fn(),
+      useHeaderSlot: vi.fn((placement: string) => {
+        const slot = document.createElement('div');
+
+        slot.dataset.placement = placement;
+
+        return slot;
+      }),
+      clear: vi.fn(),
+    };
+    const handle = createPluginContext({entry: pageEntry(), instanceId: 'demo:1', hostInfo, deviceInfo, page: pageHost,
+      pageRoute: {childPath$: of(''), navigate: vi.fn(() => Promise.resolve())}});
+
+    if (handle.context.kind !== 'page') {
+      throw new Error('expected a page context');
+    }
+
+    const page = handle.context.page;
+
+    if (page === undefined) {
+      throw new Error('expected page API');
+    }
+
+    const endSlot = page.useHeaderSlot();
+
+    expect(page.useHeaderSlot('end')).toBe(endSlot);
+    page.useHeaderSlot('after-title');
+    expect(() => page.setActions([])).toThrow('cannot use page actions after useHeaderSlot(\'end\')');
+
+    handle.dispose();
+  });
+
+  it('validates header placement and rejects page actions and slots when the frame is disabled', () => {
+    const pageHost = {
+      setTitle: vi.fn(),
+      setActions: vi.fn(),
+      useHeaderSlot: vi.fn(() => document.createElement('div')),
+      clear: vi.fn(),
+    };
+    const handle = createPluginContext({entry: {...pageEntry(), frame: false}, instanceId: 'demo:1', hostInfo,
+      deviceInfo, page: pageHost, pageRoute: {childPath$: of(''), navigate: vi.fn(() => Promise.resolve())}});
+
+    if (handle.context.kind !== 'page') {
+      throw new Error('expected a page context');
+    }
+
+    const page = handle.context.page;
+
+    if (page === undefined) {
+      throw new Error('expected page API');
+    }
+
+    expect(page.frame).toBe(false);
+    expect(() => page.useHeaderSlot('invalid' as never)).toThrow(
+      'page.useHeaderSlot() placement must be "end" or "after-title".',
+    );
+    expect(() => page.setActions([])).toThrow('has no page frame ("frame": false)');
+    expect(() => page.setActions(null as never)).toThrow('has no page frame ("frame": false)');
+    expect(() => page.useHeaderSlot()).toThrow('has no page frame ("frame": false)');
+    expect(pageHost.setActions).not.toHaveBeenCalled();
+    expect(pageHost.useHeaderSlot).not.toHaveBeenCalled();
+
+    handle.dispose();
+  });
+
+  it('checks disposal before placement and action validation, then clears the page host', () => {
+    const pageHost = {
+      setTitle: vi.fn(),
+      setActions: vi.fn(),
+      useHeaderSlot: vi.fn(() => document.createElement('div')),
+      clear: vi.fn(),
+    };
+    const handle = createPluginContext({entry: pageEntry(), instanceId: 'demo:1', hostInfo, deviceInfo, page: pageHost,
+      pageRoute: {childPath$: of(''), navigate: vi.fn(() => Promise.resolve())}});
+
+    if (handle.context.kind !== 'page') {
+      throw new Error('expected a page context');
+    }
+
+    const page = handle.context.page;
+
+    if (page === undefined) {
+      throw new Error('expected page API');
+    }
+
+    handle.dispose();
+    page.setTitle('Ignored');
+    page.setActions(null as never);
+
+    const staleSlot = page.useHeaderSlot('after-title');
+    const staleEndSlot = page.useHeaderSlot();
+
+    expect(staleSlot.isConnected).toBe(false);
+    expect(page.useHeaderSlot('after-title')).toBe(staleSlot);
+    expect(page.useHeaderSlot('end')).toBe(staleEndSlot);
+    expect(pageHost.setTitle).not.toHaveBeenCalled();
+    expect(pageHost.setActions).not.toHaveBeenCalled();
+    expect(pageHost.useHeaderSlot).not.toHaveBeenCalled();
+    expect(pageHost.clear).toHaveBeenCalledOnce();
+  });
+
   it('adds page guard registration only to page navigation and disposes its scope', () => {
     const leaveGuards = createLeaveGuardService({
       hasRoute: () => true,

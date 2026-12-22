@@ -122,7 +122,7 @@ export function createProtocolDocuments(repoRoot?: string): ProtocolDocumentMap 
         required: ['routes', 'approval', 'enabled'],
         route: {transport: 'http|websocket', method: 'GET|HEAD|POST|PUT|PATCH|DELETE?', path: 'string',
           protocols: 'string[]?'},
-        approval: ['approved', 'pending', 'denied'],
+        approval: ['approved', 'pending'],
       },
       errorEnvelope: {
         required: ['error'],

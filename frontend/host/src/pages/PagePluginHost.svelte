@@ -1,5 +1,6 @@
 <script lang="ts">
-import {onDestroy} from 'svelte';
+import {onDestroy, tick} from 'svelte';
+import PageFrame, {type PageFrameHeaderParts} from '../layout/PageFrame.svelte';
 import {FALLBACK_DEVICE_INFO, FALLBACK_HOST_INFO} from '../constants.js';
 import {createPluginContext} from '../runtime/plugin-context.js';
 import type {HostInfo} from '../runtime/device-info-context.js';
@@ -13,6 +14,12 @@ import {retryPluginLoad} from '../runtime/plugin-loader.js';
 import {getHostServices} from '../host-services-context.js';
 import {hostT} from '../services/host-i18n.svelte.js';
 import {PageMountCoordinator} from './page-mount-coordinator.svelte.js';
+import {type PageHeader, createPageHeader} from './page-header.js';
+import {getPageTitleOverride} from './page-title.svelte.js';
+
+interface PageFrameInstance {
+  focusTitle(): void;
+}
 
 const services = getHostServices();
 const registry = services.registry;
@@ -31,6 +38,9 @@ const pluginContextServices = {
   toast: services.toast,
   navigation: services.router.navigation,
 };
+let pageHeader: PageHeader | undefined;
+let pageFrame: PageFrameInstance | undefined;
+let previousPluginName: string | null | undefined;
 const coordinator = new PageMountCoordinator({
   getPlugin: (name) => registry.get(name),
   getRouteDefinition: (name) => services.router.pageRouteDefinitions(registry).find((route) => route.name === name),
@@ -41,7 +51,7 @@ const coordinator = new PageMountCoordinator({
   },
   getLocation: () => ({search: globalThis.location.search, hash: globalThis.location.hash}),
   theme: services.theme,
-  mount: ({plugin, child, controller}) => {
+  mount: ({plugin, child, controller, page}) => {
     const hostInfo: HostInfo = appState.hostInfo ?? FALLBACK_HOST_INFO;
     const deviceInfo = appState.deviceInfo ?? FALLBACK_DEVICE_INFO;
     const contextHandle = createPluginContext({
@@ -52,6 +62,7 @@ const coordinator = new PageMountCoordinator({
       deviceInfo,
       pageRoute: controller.pageRoute,
       leaveGuards: services.leaveGuards,
+      page,
       catalogCell: plugin.catalog,
       services: pluginContextServices,
     });
@@ -110,6 +121,20 @@ const pluginLoadTitle = $derived.by(() => {
       appState.locale,
     ).label;
 });
+const pageTitle = $derived.by(() => {
+  const override = getPageTitleOverride();
+
+  return override?.pluginName === pluginName ? override.title : pluginLoadTitle;
+});
+const pageFrameEnabled = $derived.by(() => {
+  if (pluginName === null) {
+    return true;
+  }
+
+  const entry = registry.get(pluginName)?.entry;
+
+  return entry?.type !== 'page' || entry.frame !== false;
+});
 
 /**
  * Title shown by status panels. Resolve it from the same current catalog as navigation.
@@ -142,11 +167,50 @@ async function retryFailedPlugin(): Promise<void> {
   }
 }
 
+function capturePageHeader(parts: PageFrameHeaderParts): void {
+  if (pageHeader !== undefined) {
+    return;
+  }
+
+  pageHeader = createPageHeader({
+    header: parts.header,
+    title: parts.title,
+    afterTitle: parts.afterTitle,
+    end: parts.end,
+    hostT,
+    overlayRuntime: services.overlayRuntime,
+  });
+  coordinator.setPageHeader(pageHeader);
+}
+
+function focusIsInsideOverlay(): boolean {
+  return Boolean(document.activeElement?.closest('.mndw-overlay-layer'));
+}
+
 function handleSandboxReload(event: Event): void {
   coordinator.handleSandboxReload((event as CustomEvent<SandboxReloadDetail>).detail);
 }
 
 $effect(() => {
+  const nextPluginName = pluginName;
+
+  const shouldFocus = nextPluginName !== null
+    && (
+      (previousPluginName !== undefined && previousPluginName !== nextPluginName)
+      || (previousPluginName === undefined && services.router.hasNavigatedInApp)
+    )
+    && !focusIsInsideOverlay();
+
+  if (shouldFocus) {
+    void tick().then(() => {
+      if (pluginName === nextPluginName && !focusIsInsideOverlay()) {
+        pageFrame?.focusTitle();
+      }
+    });
+  }
+
+  previousPluginName = nextPluginName;
+
   // Track route + load state; the coordinator remounts only when the effective target changes.
   coordinator.setTarget(mountTarget, routeMatch?.name === mountTarget ? routeMatch.childPath : '');
 });
@@ -168,7 +232,12 @@ $effect(() => {
 onDestroy(() => coordinator.dispose());
 </script>
 
-<div class="mndw-page-plugin-wrap">
+<PageFrame
+  bind:this={pageFrame}
+  title={pageTitle}
+  frame={pageFrameEnabled}
+  onHeader={capturePageHeader}
+>
   {#if pluginLoadFailed || pluginLoadRetrying}
     <div
       class="mndw-page-plugin__notice mndw-page-plugin__panel"
@@ -223,7 +292,7 @@ onDestroy(() => coordinator.dispose());
     use:bindHost
   >
   </div>
-</div>
+</PageFrame>
 
 <style>
 .mndw-page-plugin__panel {

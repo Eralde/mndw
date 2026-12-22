@@ -179,7 +179,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
   const app = mount(App, {target: container, props: {ctx}});
   const unsubscribeLocale = bindLocale(ctx.i18n, () => {
     if (ctx.kind === 'widget') {
-      ctx.setTileTitle(ctx.i18n.t('title'));
+      ctx.tile.setTitle(ctx.i18n.t('title'));
     }
   });
 
@@ -195,7 +195,7 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
 The host calls `createInstance` with a container and `PluginContext`. Pass the
 whole context to the root component, as `mndw create` does: the component reads
 `ctx.backend`, `ctx.i18n`, and `ctx.signal` where it needs them. The host draws the widget title;
-`setTileTitle` updates it on mount and locale changes. `unmount()` removes the locale listener and delegates to Svelte
+`ctx.tile.setTitle` updates it on mount and locale changes. `unmount()` removes the locale listener and delegates to Svelte
 so component cleanup runs too.
 
 ## 6. Build the greeting component

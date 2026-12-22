@@ -78,18 +78,48 @@ The block follows these rules:
   size over the grid fail validation.
 - A plugin has one `widget` block, so it offers one kind of tile. A page's top-level `size` is still discarded.
 - **Add widget** shows the plugin's `label` and `description`; the tile may set its own title after it mounts with
-  `ctx.setTileTitle()`.
+  `ctx.tile.setTitle()`.
 - A host that does not support page tiles refuses the manifest with `manifest contains unknown field "widget"`
   when you upload it and when you run `mndw validate`.
 
 The plugin still exports one `createInstance`. The host calls it with `ctx.kind === 'widget'` for a tile and with
-`ctx.kind === 'page'` for the page, so branch on `ctx.kind` (see the [frontend lifecycle guide](/guides/frontend-lifecycle#one-plugin-two-surfaces)).
+`ctx.kind === 'page'` for the page. Branch on `ctx.kind`; see the
+[frontend lifecycle guide](/guides/frontend-lifecycle#one-plugin-two-surfaces).
 The tile and the page share the plugin's backend and `storage.shared`; they keep separate `storage.instance` data.
 
 A widget plugin that gets a page changes `type` to `page`, adds `route`, and moves `size` under `widget`. Tiles
 users already placed stay on their dashboards. Adding or removing the `widget` block of an installed plugin goes through
 the normal update review, and `mndw dev` asks for a restart instead of reloading when the block appears or disappears;
 changing only its `size` reloads as usual.
+
+## Page frame
+
+A page normally has a host-owned frame: its header uses the localized manifest label as the page title, and the plugin
+renders in the body below it. The optional `frame` field defaults to `true`:
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "custom-layout-page",
+  "version": "0.1.0",
+  "type": "page",
+  "label": "Custom layout",
+  "route": "/custom-layout",
+  "frame": false,
+  "entry": "index.js"
+}
+```
+
+With `"frame": false`, the host hides the visible header but keeps its `h1` available to screen readers. Use this when
+your plugin draws its own full-page layout. The host still owns page focus and document title.
+`context.page.setActions()` and `context.page.useHeaderSlot()` require the visible frame and throw when it is disabled.
+See the [page header guide](/guides/page-header).
+
+The `frame` field follows these rules:
+
+- Only a `page` manifest may set `frame`. On a `type: "widget"` manifest, validation fails with
+  `manifest contains unknown field "frame"`.
+- mndw 0.7 and older refuse a manifest with `frame` as an unknown field. Use `frame` with mndw 0.8 or newer.
 
 ## Capabilities and trust
 
@@ -227,4 +257,6 @@ npx mndw validate hello-widget
 
 The CLI validates the manifest, source entry, and locale catalogs; `--strict` makes catalog parity
 warnings fatal. Continue with the [validation and packaging guide](/guides/validation-and-packaging)
-or compare the real [Hello widget manifest](https://github.com/Eralde/mndw/blob/master/plugins/examples/hello-widget/manifest.json).
+or compare the real [Hello widget manifest][hello-manifest].
+
+[hello-manifest]: https://github.com/Eralde/mndw/blob/master/plugins/examples/hello-widget/manifest.json

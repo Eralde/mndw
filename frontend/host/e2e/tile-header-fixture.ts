@@ -3,6 +3,7 @@ import '@mndw/sdk/tokens.css';
 import '@mndw/ui/styles.css';
 import 'gridstack/dist/gridstack.min.css';
 import {defineMndwUi} from '@mndw/ui';
+import iconSpriteUrl from '@mndw/ui/icons.svg?url&no-inline';
 import {GridStack} from 'gridstack';
 import {mount as mountSvelte} from 'svelte';
 import OverlayHost from '../src/components/overlay/OverlayHost.svelte';
@@ -22,6 +23,7 @@ interface TileHeaderFixture {
   geometry: () => FixtureGeometry;
   savedHeight: () => number | null;
   setContentHeight: (height: number) => void;
+  setActions: (labels: string[]) => void;
 }
 
 declare global {
@@ -30,7 +32,7 @@ declare global {
   }
 }
 
-defineMndwUi();
+defineMndwUi({iconSpriteUrl});
 
 const overlayRuntime = createOverlayRuntime();
 const overlayTarget = document.createElement('div');
@@ -127,6 +129,17 @@ headerMount.setActions([
     label: 'Third action',
     onClick: (): void => {},
   },
+  {
+    id: 'text',
+    label: 'Download log',
+    onClick: (): void => {},
+  },
+  {
+    id: 'clear',
+    label: 'Clear log',
+    danger: true,
+    onClick: (): void => {},
+  },
 ]);
 
 grid.on('change', () => {
@@ -159,5 +172,8 @@ window.tileHeaderFixture = {
   },
   setContentHeight: (height): void => {
     content.style.height = `${height}px`;
+  },
+  setActions: (labels): void => {
+    headerMount.setActions(labels.map((label) => ({id: label, icon: 'settings', label, onClick: (): void => {}})));
   },
 };

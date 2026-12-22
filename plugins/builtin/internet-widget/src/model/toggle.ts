@@ -1,6 +1,13 @@
-import {type InterfaceApplyResult, InterfaceWriteError, type RciQuery} from '@mndw/sdk';
+import {
+  type InterfaceApplyResult,
+  InterfaceWriteError,
+  type OverlayService,
+  type RciQuery,
+  type Translator,
+} from '@mndw/sdk';
 import type {InterfaceEntityType} from '@rci-tools/interfaces';
 import type {WanConnection} from './connections';
+import type {WidgetSettings} from './settings';
 import {TOGGLE_TARGET} from './toggle-target';
 
 /** What the card does after a switch attempt. */
@@ -34,9 +41,24 @@ export interface ToggleDeps {
   confirm(connection: WanConnection, next: boolean): Promise<boolean>;
 }
 
-/** Asked before a connection is switched. Resolves `true` at once until a dialog is wanted. */
-export const confirmToggle = (_connection: WanConnection, _next: boolean): Promise<boolean> => {
-  return Promise.resolve(true);
+/** Confirms a request to turn a connection off when the instance setting asks for it. */
+export const confirmToggle = (
+  next: boolean,
+  settings: WidgetSettings,
+  overlay: OverlayService,
+  translator: Translator,
+  name: string,
+): Promise<boolean> => {
+  if (next || !settings.askBeforeTurningOff) {
+    return Promise.resolve(true);
+  }
+
+  return overlay.confirm({
+    title: translator.t('toggle.confirm-title'),
+    message: translator.t('toggle.confirm-message', {name}),
+    confirmLabel: translator.t('toggle.confirm-off'),
+    danger: true,
+  });
 };
 
 // The device's own text for a refused write, if it gave any.

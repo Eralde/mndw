@@ -9,6 +9,7 @@ import {
   WIFI_BAND,
   WifiStationEntity,
 } from '@rci-tools/interfaces';
+import type {WanConnection} from './connections';
 
 export const KNOWN_TYPE_PARTS: readonly string[] = [
   'MwsMobile',
@@ -35,6 +36,12 @@ export const entityTypeLabel = (entity: InterfaceEntityType, translate: (key: st
   }
 
   return typeLabel(entity.getTypeInfo().parts, translate);
+};
+
+export const connectionName = (connection: WanConnection, translate: (key: string) => string): string => {
+  const savedName = connection.root.description.readConfig().trim();
+
+  return savedName === '' ? entityTypeLabel(connection.root, translate) : savedName;
 };
 
 export type StatusBadgeTone = 'success' | 'danger' | 'neutral';

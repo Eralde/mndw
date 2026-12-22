@@ -357,10 +357,6 @@ h4 {
   max-width: 37.5rem;
 }
 
-.mndw-settings h1 {
-  margin-bottom: 1rem;
-}
-
 .mndw-settings h2 {
   margin: 1.5rem 0 0.5rem;
   color: var(--mndw-text-muted);
@@ -501,6 +497,11 @@ h4 {
 
 .mndw-grid-tile__header {
   --mndw-tile-action-size: 1.75rem;
+  --mndw-header-action-size: var(--mndw-tile-action-size);
+
+  /* The title width the action split keeps before it folds buttons into "⋯". The title itself may shrink below it
+     (see `.mndw-grid-tile__title`) when even "⋯" and the close button need the room. */
+  --mndw-tile-title-min: 3rem;
 
   display: flex;
   flex: 0 0 auto;
@@ -519,8 +520,11 @@ h4 {
 .mndw-grid-tile__title {
   flex: 1 1 auto;
   overflow: hidden;
-  min-width: 3rem;
-  padding: 0 0.625rem;
+  min-width: 0;
+
+  /* A percentage is the header's width. The side padding fades out below 86px so a 2-column tile leaves "⋯" and the
+     close button their room; from 86px up it is the 0.625rem it always was. */
+  padding: 0 clamp(0px, calc(100% - 4.75rem), 0.625rem);
   color: var(--mndw-text-muted);
   font: var(--mndw-type-heading-3);
   text-overflow: ellipsis;
@@ -534,25 +538,45 @@ h4 {
   align-items: center;
 }
 
-.mndw-grid-tile__actions[hidden] {
+/* The buttons both headers draw. A header sets `--mndw-header-action-size` on itself. */
+.mndw-header-actions[hidden] {
   display: none;
 }
 
-.mndw-grid-tile__actions mndw-tooltip {
+.mndw-header-actions mndw-tooltip {
   display: contents;
 }
 
-.mndw-grid-tile__actions mndw-button {
-  flex: 0 0 var(--mndw-tile-action-size);
-  width: var(--mndw-tile-action-size);
-  height: var(--mndw-tile-action-size);
+.mndw-header-actions mndw-button {
+  flex: 0 0 var(--mndw-header-action-size);
+  width: var(--mndw-header-action-size);
+  height: var(--mndw-header-action-size);
 }
 
-.mndw-grid-tile__actions mndw-button::part(button) {
+.mndw-header-actions mndw-button::part(button) {
   width: 100%;
   min-width: 0;
   height: 100%;
   padding: 0;
+}
+
+.mndw-header-actions mndw-button[data-label-visible] {
+  flex: 0 0 auto;
+  width: auto;
+  white-space: nowrap;
+}
+
+.mndw-header-actions mndw-button[data-label-visible]::part(button) {
+  padding-inline: var(--mndw-space-2);
+}
+
+.mndw-header-actions mndw-button[data-tone='danger']::part(button) {
+  color: var(--mndw-danger);
+}
+
+/* The neutral hover fill drops the danger text below 4.5:1; the danger tint keeps it above. */
+.mndw-header-actions mndw-button[data-tone='danger']:not([disabled]):hover::part(button) {
+  background: var(--mndw-danger-bg);
 }
 
 .mndw-grid-tile-menu {
@@ -602,6 +626,15 @@ h4 {
 .mndw-grid-tile-menu__item[aria-disabled='true'] {
   opacity: 0.55;
   cursor: not-allowed;
+}
+
+/* After the item's own `color: inherit` and hover rules, which have the same specificity. */
+.mndw-grid-tile-menu__item--danger {
+  color: var(--mndw-danger);
+}
+
+.mndw-grid-tile-menu__item--danger:hover {
+  background: var(--mndw-danger-bg);
 }
 
 .mndw-grid-tile-menu__icon,
@@ -935,13 +968,103 @@ h4 {
 
 /* === Page Plugin === */
 
-.mndw-page-plugin,
-.mndw-page-plugin__mount {
+.mndw-page-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.mndw-page-frame__header {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--mndw-space-2);
+  align-items: center;
+  margin-bottom: var(--mndw-space-4);
+}
+
+.mndw-page-frame__lead {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.mndw-page-frame__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mndw-page-frame__title:focus {
+  outline: none;
+}
+
+.mndw-page-frame__title:focus-visible {
+  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+  outline-offset: 0.125rem;
+}
+
+.mndw-page-frame__after-title,
+.mndw-page-frame__end {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.mndw-page-frame__end {
+  margin-inline-start: auto;
+}
+
+.mndw-page-frame__end:has(> .mndw-page-frame__actions) {
+  flex-shrink: 0;
+}
+
+.mndw-page-frame__after-title:empty,
+.mndw-page-frame__end:empty {
+  display: none;
+}
+
+.mndw-page-frame__actions {
+  --mndw-page-action-size: 1.75rem;
+  --mndw-header-action-size: var(--mndw-page-action-size);
+
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.125rem;
+  align-items: center;
+}
+
+.mndw-page-frame__slot {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  overflow: visible;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mndw-page-frame__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.mndw-page-frame--bare .mndw-page-frame__body {
   height: 100%;
 }
 
-.mndw-page-plugin-wrap {
-  position: relative;
+@media (pointer: coarse) {
+  .mndw-page-frame__actions {
+    --mndw-page-action-size: 2.75rem;
+  }
+}
+
+.mndw-page-plugin,
+.mndw-page-plugin__mount {
   height: 100%;
 }
 

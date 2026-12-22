@@ -72,10 +72,16 @@ between the trigger and the bubble crossable at very slow pointer speeds: the ga
 2px per frame, and the remaining budget absorbs angled paths across the gap, sub-frame movement, and pointer
 jitter, while still closing promptly once the pointer has really left the region.
 
-The host carries `role="tooltip"` and the id so the description can be referenced across the shadow boundary. The
-component adds its id to the trigger's `aria-describedby`, preserves consumer tokens, and removes only its own token
-when disconnected or when the text, trigger, or id changes. It rewires if a consumer updates `aria-describedby`,
-including when a consumer rewrites that attribute while the tooltip is connected.
+The host has no role and carries the id. A reference cannot cross into the bubble's shadow root, and the host
+cannot be the target because the trigger sits inside it, so the component keeps a hidden `<span role="tooltip">` child
+of the host (`slot="mndw-tooltip-description"`, id `<host id>-description`) holding exactly the `text`, and adds that id
+to the trigger's `aria-describedby`. A screen reader reads the text alone, not the trigger's name followed by the text. The
+span is never drawn and is not the trigger, so `<mndw-tooltip>` still takes the first element of its default slot;
+it is created while `text` is non-empty, recreated if a framework replaces the host's children, and removed when
+`text` empties or the tooltip is disconnected. Leave it alone. The
+component preserves consumer tokens, and removes only its own token when disconnected or when the text, trigger, or
+id changes. It rewires if a consumer updates `aria-describedby`, including when a consumer rewrites that attribute
+while the tooltip is connected.
 
 When the tooltip text is the same as the trigger's accessible name (an icon button whose `aria-label` and tooltip are
 both "Settings"), the trigger gets no `aria-describedby` from the tooltip, so a screen reader says the name once. The
@@ -90,8 +96,11 @@ when it runs, but a stylesheet or media-query change does not rerun it. Other na
 `value`, a name set inside another element's shadow root) are not read. The check reruns when the tooltip's `text`,
 the trigger's `aria-label`, `aria-labelledby`, `aria-hidden`, `hidden` or content change.
 
-The closed bubble is invisible, takes no pointer events, and remains in the accessibility tree so its text can
-describe the trigger; setting `display: none` or `hidden` would break that relationship. Positioning uses the same
+The closed bubble is invisible, takes no pointer events, and stays rendered, because it is measured when it opens;
+setting `display: none` or `hidden` on it would break the placement. The bubble is `aria-hidden="true"` whether it is
+open or closed: the description span is what a screen reader reads, so the bubble would only repeat it in browse mode,
+and its text would join the name of an ancestor that takes its name from content (a link or a `<label>` around the
+tooltip). Positioning uses the same
 shared coordinate logic as select: it centers on the requested side, flips when clipped, clamps into the viewport,
 and reports the settled side through `data-placement`.
 
@@ -104,10 +113,13 @@ case. To hide a decorative icon, put `aria-hidden` on the icon itself.
 
 ## ARIA
 
-ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
+The role sits on the description span, not on the host: the host wraps an interactive trigger, and a `tooltip` that
+contains a button is not what the ARIA tooltip pattern describes. See
+[ARIA on UI elements](/guides/ui-components#aria-on-ui-elements).
 
 | Attribute | Behavior |
 | --- | --- |
-| `role="tooltip"` | Owned: set while `text` is non-empty. |
+| `role="tooltip"` | On the description span, which exists while `text` is non-empty. The host has no role. |
+| `aria-hidden="true"` | On the bubble, always. Do not set it on the tooltip itself, see [Never put `aria-hidden` on the tooltip](#never-put-aria-hidden-on-the-tooltip). |
 | `id` | Yours if you set one; otherwise generated once and kept. |
-| `aria-describedby` on the trigger | The tooltip adds its id to the token list and keeps yours. It adds nothing when its text equals the trigger's accessible name. |
+| `aria-describedby` on the trigger | The tooltip adds the id of its description span to the token list and keeps yours. It adds nothing when its text equals the trigger's accessible name. |

@@ -41,14 +41,14 @@ function ring(page: Page, itemId: string): Promise<Ring> {
   return page.evaluate((id) => {
     const accordion = document.querySelector('#accordion');
     const item = document.querySelector(`#${id}`);
-    const trigger = item?.shadowRoot?.querySelector('[part="trigger"]');
+    const chevron = item?.shadowRoot?.querySelector('[part="chevron"]');
 
-    if (!(accordion instanceof HTMLElement) || !(trigger instanceof HTMLElement)) {
+    if (!(accordion instanceof HTMLElement) || !(chevron instanceof HTMLElement)) {
       throw new Error(`missing accordion fixture nodes for #${id}`);
     }
 
-    const style = getComputedStyle(trigger);
-    const rect = trigger.getBoundingClientRect();
+    const style = getComputedStyle(chevron);
+    const rect = chevron.getBoundingClientRect();
     const box = accordion.getBoundingClientRect();
     const accordionStyle = getComputedStyle(accordion);
 
@@ -68,7 +68,7 @@ test.beforeEach(async ({page}) => {
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
 });
 
-test('keeps the inset focus ring inside the first and last item edges', async ({page}) => {
+test('keeps the focus ring inside the first and last item edges', async ({page}) => {
   await page.keyboard.press('Tab');
 
   expect(await focused(page)).toMatchObject({item: 'first', part: 'trigger'});
@@ -77,7 +77,7 @@ test('keeps the inset focus ring inside the first and last item edges', async ({
   const firstRingTop = first.top - (first.width + first.offset);
 
   expect(first.width).toBeGreaterThan(0);
-  expect(first.offset).toBe(-first.width);
+  expect(first.offset).toBe(1);
   expect(firstRingTop).toBeGreaterThanOrEqual(first.contentTop);
 
   await page.keyboard.press('Tab');
@@ -88,7 +88,7 @@ test('keeps the inset focus ring inside the first and last item edges', async ({
   const lastRingBottom = last.bottom + (last.width + last.offset);
 
   expect(last.width).toBeGreaterThan(0);
-  expect(last.offset).toBe(-last.width);
+  expect(last.offset).toBe(1);
   expect(lastRingBottom).toBeLessThanOrEqual(last.contentBottom);
 });
 

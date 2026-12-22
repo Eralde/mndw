@@ -12,6 +12,7 @@ interface TileHeaderFixture {
   geometry: () => FixtureGeometry;
   savedHeight: () => number | null;
   setContentHeight: (height: number) => void;
+  setActions: (labels: string[]) => void;
 }
 
 declare global {
@@ -99,4 +100,50 @@ test('keeps one header action inline and moves the rest into the overflow menu',
 
   await expect(page.getByRole('menuitem', {name: 'Second action'})).toBeVisible();
   await expect(page.getByRole('menuitem', {name: 'Third action'})).toBeVisible();
+});
+
+test('draws a text action as its own name on a wide tile and lists it in the menu on a narrow one', async ({page}) => {
+  const action = page.getByRole('button', {name: 'Download log'});
+
+  await expect(action).toBeVisible();
+  await expect(page.locator('mndw-button', {hasText: 'Download log'})).not.toHaveAttribute('aria-label', /.+/u);
+
+  await page.setViewportSize({width: 350, height: 800});
+  await page.reload();
+
+  await expect(page.getByRole('button', {name: 'Download log'})).toHaveCount(0);
+  await page.getByRole('button', {name: 'More actions'}).click();
+
+  await expect(page.getByRole('menuitem', {name: 'Download log'})).toBeVisible();
+});
+
+test('splits a new action set on a mounted narrow tile without a resize', async ({page}) => {
+  await page.setViewportSize({width: 350, height: 800});
+  await page.reload();
+  await page.evaluate(() => window.tileHeaderFixture.setActions(['Alpha', 'Beta', 'Gamma']));
+
+  await expect(page.getByRole('button', {name: 'Alpha'})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Beta'})).toHaveCount(0);
+  await expect(page.getByRole('button', {name: 'More actions'})).toBeVisible();
+});
+
+test('draws a danger menu item in the danger color', async ({page}) => {
+  await page.setViewportSize({width: 350, height: 800});
+  await page.reload();
+  await page.getByRole('button', {name: 'More actions'}).click();
+
+  const colors = await page.getByRole('menuitem', {name: 'Clear log'}).evaluate((item) => {
+    const probe = document.createElement('span');
+
+    probe.style.color = 'var(--mndw-danger)';
+    document.body.append(probe);
+
+    const danger = getComputedStyle(probe).color;
+
+    probe.remove();
+
+    return {item: getComputedStyle(item).color, danger};
+  });
+
+  expect(colors.item).toBe(colors.danger);
 });

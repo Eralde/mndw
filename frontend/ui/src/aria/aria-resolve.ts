@@ -77,9 +77,10 @@ export function accessibleTextFrom(node: Node): string {
 /**
  * Like {@link accessibleTextFrom}, but over the flattened tree: an element with an open shadow root contributes that
  * root, with each slot replaced by what is assigned to it (or its fallback content). The browser reads a description
- * the same way, so `<mndw-tooltip>`'s bubble text counts when the tooltip is the target. `exclude` is the element
- * that carries the reference: it contributes nothing, otherwise a button described by its own tooltip would be
- * described by its own text. `onShadowRoot` lets the caller watch every shadow root the text came from.
+ * the same way, so the text of `<mndw-tooltip>`'s description child counts (its `aria-hidden` bubble does not).
+ * `exclude` is the element that carries the reference: it contributes nothing, otherwise a button described by its
+ * own tooltip would be described by its own text. `onShadowRoot` lets the caller watch every shadow root the text came
+ * from.
  */
 export function flattenedTextFrom(
   node: Node,

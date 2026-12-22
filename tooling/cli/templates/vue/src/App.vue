@@ -1,11 +1,15 @@
 <script setup lang="ts">
+// __MNDW_BACKEND_ONLY_START__
 import {ref} from 'vue';
+// __MNDW_BACKEND_ONLY_END__
 import type {PluginContext} from '@mndw/sdk';
+// __MNDW_BACKEND_ONLY_START__
 import {useTranslator} from '@mndw/sdk/vue';
+// __MNDW_BACKEND_ONLY_END__
 
 const {ctx} = defineProps<{ctx: PluginContext}>();
-const translator = useTranslator(ctx.i18n);
 // __MNDW_BACKEND_ONLY_START__
+const translator = useTranslator(ctx.i18n);
 const backendMessage = ref<string | undefined>();
 const backendError = ref(false);
 
@@ -23,8 +27,7 @@ const load = async (): Promise<void> => {
 </script>
 
 <template>
-  <section class="__MNDW_NAME__" :aria-labelledby="ctx.kind === 'page' ? 'plugin-title' : undefined">
-    <h1 v-if="ctx.kind === 'page'" id="plugin-title">{{ translator.t('plugin.title') }}</h1>
+  <section class="__MNDW_NAME__">
     <p class="device">Device: {{ ctx.device.info.deviceName }}</p>
     <!-- __MNDW_BACKEND_ONLY_START__ -->
     <mndw-button variant="primary" type="button" @click="void load()">

@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "page-frame-not-boolean",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "Page frame not boolean",
+  "entry": "index.js",
+  "route": "/page-frame-not-boolean",
+  "frame": "false"
+}

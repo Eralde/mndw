@@ -100,7 +100,6 @@ function createContext(
   projected: ProjectedSnapshot = projectedTelemetrySnapshot(),
   tickerFactory?: PluginContext['timers']['createTicker'],
   gathering$?: Observable<TelemetryGathering>,
-  setTileTitle?: PluginContext['setTileTitle'],
 ): WidgetTestContext {
   const fixture = createTestPluginContext({
     i18n,
@@ -136,7 +135,6 @@ function createContext(
       ...fixture.context.telemetry,
       fetchProjected: vi.fn().mockResolvedValue(projected),
     }},
-    ...(setTileTitle === undefined ? {} : {setTileTitle: {enumerable: true, value: setTileTitle}}),
   });
 
   const widgetContext = Object.freeze(context) as unknown as WidgetTestContext;
@@ -298,15 +296,7 @@ describe('App', () => {
 
   it('keeps settings access without drawing the widget title', async () => {
     const i18n = createTestI18n(enCatalog);
-    const setTileTitle = vi.fn();
-    const ctx = createContext(
-      () => new Observable<unknown>(() => {}),
-      i18n,
-      undefined,
-      undefined,
-      undefined,
-      setTileTitle,
-    );
+    const ctx = createContext(() => new Observable<unknown>(() => {}), i18n);
     const {app, host} = mountWidgetContext(ctx);
 
     expect(host.querySelector('.app__header > span')).toBeNull();
@@ -316,7 +306,7 @@ describe('App', () => {
       enCatalog.settings,
       enCatalog['fit-height'],
     ]);
-    expect(setTileTitle).toHaveBeenLastCalledWith(enCatalog.title);
+    expect(tileFixture(ctx).tileTitles.at(-1)).toBe(enCatalog.title);
     i18n.setLocale('ru', ruCatalog);
     await nextTick();
 
@@ -324,7 +314,7 @@ describe('App', () => {
       ruCatalog.settings,
       ruCatalog['fit-height'],
     ]);
-    expect(setTileTitle).toHaveBeenLastCalledWith(ruCatalog.title);
+    expect(tileFixture(ctx).tileTitles.at(-1)).toBe(ruCatalog.title);
     app.unmount();
   });
 

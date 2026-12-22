@@ -286,12 +286,12 @@ describe('PackageManager services heading', () => {
     try {
       await vi.waitFor(() => expect(target.querySelector('.header-row')).not.toBeNull());
 
-      const heading = target.querySelector('h1');
+      const heading = target.querySelector('.mndw-page-frame__header h1');
       const toolbar = target.querySelector('.header-row');
 
       expect(target.querySelectorAll('h1')).toHaveLength(1);
       expect(heading?.textContent).toBe('Entware');
-      expect(heading?.nextElementSibling?.tagName.toLowerCase()).toBe('mndw-tabs');
+      expect(target.querySelector('.mndw-page-frame__body .package-manager > mndw-tabs')).not.toBeNull();
       expect(toolbar?.querySelector('h1')).toBeNull();
       expect(toolbar?.querySelector('p')?.textContent).toBe('Inspect and control device init services.');
       expect(toolbar?.querySelector('mndw-button')?.textContent?.trim()).toBe('Refresh states');

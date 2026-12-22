@@ -36,6 +36,7 @@ export type {
 } from './context.js';
 export type {DeviceInfo, DeviceInfoData, DeviceUsb, Switchport, Switchports} from './context.js';
 export type {TileAction, TileActionEvent, WidgetTile} from './tile.js';
+export type {PageAction, PageActionEvent, PageHeaderPlacement, PluginPage} from './page.js';
 export type {PluginI18n} from './i18n.js';
 export type {Translator} from './translator.js';
 export type {PluginStorage} from './storage.js';

@@ -70,7 +70,9 @@ func (h *pluginsAPI) handleRestart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"name": name, "runtime": h.runtime.Status(name)})
+	blocked := h.activationGates != nil && len(h.activationGates.EvaluateManifest(plugin.Name, plugin.Manifest)) > 0
+	runtime := h.projectRuntimeStatus(plugin.Manifest, plugin.Approval, plugin.Enabled, h.runtime.Status(name), blocked)
+	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"name": name, "runtime": runtime})
 }
 
 func serviceCapacityError(err error) bool {

@@ -43,6 +43,54 @@ func readManifestFromZip(zr *zip.Reader) ([]byte, error) {
 
 var errNoManifest = errors.New("manifest.json not found at archive root")
 
+// validateArchivePaths rejects ambiguous archive layouts before any entry is read or extracted.
+func validateArchivePaths(zr *zip.Reader) error {
+	paths := make(map[string]string, len(zr.File))
+	files := make(map[string]struct{}, len(zr.File))
+	allPaths := make([]string, 0, len(zr.File))
+
+	for _, f := range zr.File {
+		relative, err := safeArchivePath(f.Name)
+		if err != nil {
+			return err
+		}
+		isDir := f.FileInfo().IsDir()
+
+		if previous, exists := paths[relative]; exists {
+			return fmt.Errorf("archive entries %q and %q clean to the same path %q", previous, f.Name, relative)
+		}
+
+		if relative == manifestFileName && (f.Name != manifestFileName || isDir) {
+			return fmt.Errorf("manifest entry must be a regular file named exactly %q: %q", manifestFileName, f.Name)
+		}
+
+		if isDir != strings.HasSuffix(f.Name, "/") {
+			return fmt.Errorf("archive entry directory flag does not match trailing slash: %q", f.Name)
+		}
+
+		paths[relative] = f.Name
+		allPaths = append(allPaths, relative)
+
+		if !isDir {
+			files[relative] = struct{}{}
+		}
+	}
+
+	for _, path := range allPaths {
+		for parent := filepath.Dir(path); parent != path; parent = filepath.Dir(parent) {
+			if _, isFile := files[parent]; isFile {
+				return fmt.Errorf("archive file %q is also a parent directory", parent)
+			}
+
+			if parent == "." {
+				break
+			}
+		}
+	}
+
+	return nil
+}
+
 // extractZip writes entries through a Root opened for dest and rejects entries that escape that root.
 func extractZip(zr *zip.Reader, dest string) error {
 	if err := os.MkdirAll(dest, 0o755); err != nil {

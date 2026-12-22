@@ -42,7 +42,7 @@ import {persistentRciCapabilitySchema} from './capability-schema.js';
  * live, passive, bound-plugin query and is not a readiness probe.
  */
 
-export type BackendApprovalStatus = 'approved' | 'pending' | 'denied';
+export type BackendApprovalStatus = 'approved' | 'pending';
 
 const isRecord = (value: unknown): value is Record<string, unknown> => {
   return value !== null && typeof value === 'object' && !Array.isArray(value);

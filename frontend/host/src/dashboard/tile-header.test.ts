@@ -30,10 +30,19 @@ function makeHeader(
   });
 }
 
+// Action buttons have no box in happy-dom; the header measures each one, so give them the size CSS gives them.
+function stubButtonWidth(width: number): void {
+  const original = Reflect.get(Element.prototype, 'getBoundingClientRect') as (this: Element) => DOMRect;
+
+  vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function(this: Element): DOMRect {
+    return this.localName === 'mndw-button' ? {width} as DOMRect : original.call(this);
+  });
+}
+
 function setOverflowGeometry(header: ReturnType<typeof createTileHeader>): void {
   vi.spyOn(header.element, 'getBoundingClientRect').mockReturnValue({width: 128} as DOMRect);
   vi.spyOn(header.closeButton, 'getBoundingClientRect').mockReturnValue({width: 20} as DOMRect);
-  header.element.style.setProperty('--mndw-tile-action-size', '28px');
+  stubButtonWidth(28);
 }
 
 describe('tile action splitting', () => {
@@ -41,6 +50,11 @@ describe('tile action splitting', () => {
     {name: 'everything fits', input: {count: 3, availablePx: 90, buttonPx: 28, gapPx: 2}, expected: 3},
     {name: 'two actions move to the menu', input: {count: 3, availablePx: 60, buttonPx: 28, gapPx: 2}, expected: 1},
     {name: 'nothing fits inline', input: {count: 3, availablePx: 28, buttonPx: 28, gapPx: 2}, expected: 0},
+    {
+      name: 'a 2-column tile has less than the close button and title floor: only the "⋯" button is left',
+      input: {count: 2, availablePx: -19, buttonPx: 28, gapPx: 2},
+      expected: 0,
+    },
     {name: 'no actions', input: {count: 0, availablePx: 28, buttonPx: 28, gapPx: 2}, expected: 0},
   ])('$name', ({input, expected}) => {
     expect(splitTileActions(input)).toBe(expected);
@@ -194,7 +208,7 @@ describe('tile header', () => {
 
     vi.spyOn(header.element, 'getBoundingClientRect').mockImplementation(() => ({width} as DOMRect));
     vi.spyOn(header.closeButton, 'getBoundingClientRect').mockReturnValue({width: 20} as DOMRect);
-    header.element.style.setProperty('--mndw-tile-action-size', '28px');
+    stubButtonWidth(28);
     mount.setActions([
       {id: 'first', icon: 'settings', label: 'First', onClick: vi.fn()},
       {id: 'second', icon: 'eye', label: 'Second', onClick: vi.fn()},
@@ -216,6 +230,26 @@ describe('tile header', () => {
     resizeCallback?.([], {} as ResizeObserver);
 
     expect(document.activeElement).toBe(header.element.querySelector('mndw-button[aria-haspopup="menu"]'));
+  });
+
+  it('keeps the title floor from the header custom property when it splits the actions', () => {
+    const header = makeHeader();
+    const mount = header.createMount();
+
+    document.body.append(header.element);
+    // happy-dom does not inherit custom properties; the browser reads the header's value through the title.
+    header.title.style.setProperty('--mndw-tile-title-min', '80px');
+    vi.spyOn(header.element, 'getBoundingClientRect').mockReturnValue({width: 150} as DOMRect);
+    vi.spyOn(header.closeButton, 'getBoundingClientRect').mockReturnValue({width: 20} as DOMRect);
+    stubButtonWidth(28);
+    mount.setActions([
+      {id: 'first', icon: 'settings', label: 'First', onClick: vi.fn()},
+      {id: 'second', icon: 'eye', label: 'Second', onClick: vi.fn()},
+    ]);
+
+    // 150 - 20 - 80 = 50: the two buttons (58) do not fit, "⋯" and one button (58) do not either.
+    expect(header.element.querySelectorAll('.mndw-grid-tile__actions mndw-tooltip')).toHaveLength(1);
+    expect(header.element.querySelector('mndw-button[aria-haspopup="menu"]')).not.toBeNull();
   });
 
   it('updates an open overflow menu when the same action ids receive new values', () => {
@@ -277,7 +311,7 @@ describe('tile header', () => {
     document.body.append(header.element);
     vi.spyOn(header.element, 'getBoundingClientRect').mockImplementation(() => ({width} as DOMRect));
     vi.spyOn(header.closeButton, 'getBoundingClientRect').mockReturnValue({width: 20} as DOMRect);
-    header.element.style.setProperty('--mndw-tile-action-size', '28px');
+    stubButtonWidth(28);
     mount.setActions([
       {id: 'first', icon: 'settings', label: 'First', onClick: vi.fn()},
       {id: 'second', icon: 'eye', label: 'Second', onClick: vi.fn()},

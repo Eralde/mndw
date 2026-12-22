@@ -2,7 +2,7 @@
   "manifest": {"label": "System Log", "description": "Browse, filter, and download the router's system log."},
   "title": "System log",
   "action": {
-    "download": "Download",
+    "download": "Download log",
     "clear": "Clear log",
     "reconnect": "Reconnect"
   },

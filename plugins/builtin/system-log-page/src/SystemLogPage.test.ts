@@ -3,7 +3,7 @@ import {NEVER, Observable, Subject, of, throwError} from 'rxjs';
 import {flushSync, mount, settled, unmount} from 'svelte';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {OverlayConfirmOptions, PluginI18n, RciBackgroundProcess, Ticker, TickerTick} from '@mndw/sdk';
-import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import {type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import enCatalog from '../i18n/en.json';
 import type {SystemLogApi, SystemLogStream} from './system-log-api';
 import type {NormalizedLogRecord} from './log-types';
@@ -122,8 +122,9 @@ function mountLogPage(
   target: HTMLElement,
   api: SystemLogApi,
   options: {confirm?: (options: OverlayConfirmOptions) => Promise<boolean>; i18n?: PluginI18n} = {},
-): ReturnType<typeof mount> {
+): {app: ReturnType<typeof mount>; page: TestPluginContext['page']} {
   const fixture = createTestPluginContext({
+    kind: 'page',
     timers: {createTicker: createIntervalTicker},
     overlay: {confirm: options.confirm ?? (() => Promise.resolve(false))},
   });
@@ -131,15 +132,18 @@ function mountLogPage(
   pluginContexts.push(fixture);
   document.body.appendChild(target);
 
-  return mount(SystemLogPage, {
+  const app = mount(SystemLogPage, {
     target,
     props: {
       api,
       overlay: fixture.context.overlay,
       i18n: options.i18n ?? createTestI18n(enCatalog),
       timers: fixture.context.timers,
+      page: fixture.context.page,
     },
   });
+
+  return {app, page: fixture.page};
 }
 
 function unmountPluginContexts(): void {
@@ -203,16 +207,16 @@ describe('SystemLogPage lifecycle', () => {
       clearLog: () => of({}),
     };
     const changing = changingI18n();
-    const app = mountLogPage(host, api, {i18n: changing.i18n});
+    const {app, page} = mountLogPage(host, api, {i18n: changing.i18n});
 
     flushSync();
-    expect(host.querySelector('[data-download-log]')?.textContent).toContain('Download');
+    expect(page.actions[0]?.label).toBe('Download log');
     expect(host.querySelector('[data-connection-status]')?.textContent).toContain('Connected');
 
     changing.setLocale('ru');
     flushSync();
 
-    expect(host.querySelector('[data-download-log]')?.textContent).toContain('Скачать журнал');
+    expect(page.actions[0]?.label).toBe('Скачать журнал');
     expect(host.querySelector('[data-connection-status]')?.textContent).toContain('Подключено');
     expect(host.querySelector('[data-filter-panel]')?.textContent).toContain('Фильтры');
     void unmount(app);
@@ -232,20 +236,22 @@ describe('SystemLogPage lifecycle', () => {
       clearLog: () => of({}),
     };
 
-    const app = mountLogPage(host, api);
+    const {app, page} = mountLogPage(host, api);
 
     flushSync();
     expect(snapshotCounters.subscriptions).toBe(1);
     expect(streamCounters.subscriptions).toBe(1);
     expect(host.querySelector('[data-system-log-page]')).not.toBeNull();
 
-    const header = host.querySelector('.system-log-page__header');
-
-    expect(header?.querySelector('[data-filter-panel]')).not.toBeNull();
-    expect(header?.querySelector('[data-download-log]')).not.toBeNull();
-    expect(header?.querySelector('[data-clear-log]')).not.toBeNull();
+    expect(host.querySelector('.system-log-page__header [data-filter-panel]')).not.toBeNull();
     expect(host.querySelector('.system-log-page > [data-filter-panel]')).toBeNull();
-    expect(host.querySelector('[data-download-log]')?.textContent).toContain('Download');
+    expect(page.actions.map((action) => action.label)).toEqual(['Download log', 'Clear log']);
+    expect(page.actions[0]?.showLabel).toBe(true);
+    expect(page.actions[1]?.showLabel).toBe(true);
+    expect(page.actions[0]?.danger).toBeUndefined();
+    expect(page.actions[1]?.danger).toBe(true);
+    expect(host.querySelector('[data-download-log]')).toBeNull();
+    expect(host.querySelector('[data-clear-log]')).toBeNull();
     expect(host.textContent).not.toMatch(/refresh/i);
 
     await unmount(app);
@@ -253,6 +259,7 @@ describe('SystemLogPage lifecycle', () => {
     expect(snapshotCounters.unsubscriptions).toBe(1);
     expect(streamCounters.unsubscriptions).toBe(1);
     expect(streamSetup.abort).toHaveBeenCalledTimes(1);
+    expect(page.actions).toEqual([]);
   });
 
   it('renders loaded and filtered counts and only autoscrolls when near bottom', async () => {
@@ -267,7 +274,7 @@ describe('SystemLogPage lifecycle', () => {
       startLogStream: () => ({process: streamProcess, data$: stream$.asObservable()}),
       clearLog: () => of({}),
     };
-    const app = mountLogPage(host, api);
+    const {app, page} = mountLogPage(host, api);
 
     flushSync();
 
@@ -310,8 +317,7 @@ describe('SystemLogPage lifecycle', () => {
     await vi.waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(2));
     expect(scrollTo).toHaveBeenCalledTimes(2);
 
-    expect(host.querySelector('[data-download-log]')).not.toBeNull();
-    expect(host.querySelector('[data-clear-log]')).not.toBeNull();
+    expect(page.actions.map((action) => action.id)).toEqual(['download', 'clear']);
     expect(host.textContent).not.toMatch(/refresh/i);
 
     await unmount(app);
@@ -331,10 +337,10 @@ describe('SystemLogPage lifecycle', () => {
       clearLog,
     };
     const confirm = vi.fn(() => Promise.resolve(true));
-    const app = mountLogPage(host, api, {confirm});
+    const {app, page} = mountLogPage(host, api, {confirm});
 
     await settled();
-    host.querySelector<HTMLElement>('[data-clear-log]')?.click();
+    page.click('clear');
     await vi.waitFor(() => expect(clearLog).toHaveBeenCalledTimes(1));
     expect(confirm).toHaveBeenCalledWith({
       title: 'Clear system log',
@@ -364,10 +370,10 @@ describe('SystemLogPage lifecycle', () => {
       startLogStream: () => ({process: streamProcess, data$: NEVER}),
       clearLog,
     };
-    const app = mountLogPage(host, api, {confirm: () => Promise.resolve(false)});
+    const {app, page} = mountLogPage(host, api, {confirm: () => Promise.resolve(false)});
 
     await settled();
-    host.querySelector<HTMLElement>('[data-clear-log]')?.click();
+    page.click('clear');
     await settled();
     expect(clearLog).not.toHaveBeenCalled();
     expect(host.textContent).toContain('preserve me');
@@ -376,10 +382,10 @@ describe('SystemLogPage lifecycle', () => {
     host = document.createElement('div');
     document.body.appendChild(host);
 
-    const failedApp = mountLogPage(host, api, {confirm: () => Promise.resolve(true)});
+    const {app: failedApp, page: failedPage} = mountLogPage(host, api, {confirm: () => Promise.resolve(true)});
 
     await settled();
-    host.querySelector<HTMLElement>('[data-clear-log]')?.click();
+    failedPage.click('clear');
     await vi.waitFor(() => expect(host.textContent).toMatch(/clear failed/i));
     expect(host.textContent).toContain('preserve me');
     expect(host.querySelector('[data-clear-error]')?.textContent).toMatch(/clear failed/i);
@@ -398,12 +404,12 @@ describe('SystemLogPage lifecycle', () => {
       startLogStream: () => ({process: process().value, data$: NEVER}),
       clearLog,
     };
-    const app = mountLogPage(host, api, {confirm: () => Promise.resolve(true)});
+    const {app, page} = mountLogPage(host, api, {confirm: () => Promise.resolve(true)});
 
     await settled();
-    host.querySelector<HTMLElement>('[data-clear-log]')?.click();
+    page.click('clear');
     await vi.waitFor(() => expect(host.querySelector('[data-clear-error]')).not.toBeNull());
-    host.querySelector<HTMLElement>('[data-clear-log]')?.click();
+    page.click('clear');
     await vi.waitFor(() => expect(clearLog).toHaveBeenCalledTimes(2));
 
     expect(host.querySelector('[data-clear-error]')).toBeNull();
@@ -431,7 +437,7 @@ describe('SystemLogPage stream reconnection', () => {
 
     host = document.createElement('div');
 
-    const app = mountLogPage(host, setup.api);
+    const {app} = mountLogPage(host, setup.api);
 
     flushSync();
     setup.sessions[0]?.data.next([record(1), record(2)]);
@@ -460,7 +466,7 @@ describe('SystemLogPage stream reconnection', () => {
 
     host = document.createElement('div');
 
-    const app = mountLogPage(host, setup.api);
+    const {app} = mountLogPage(host, setup.api);
 
     flushSync();
     setup.sessions[0]?.data.error(new Error('stream closed'));

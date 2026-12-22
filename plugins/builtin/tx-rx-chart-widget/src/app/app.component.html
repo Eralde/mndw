@@ -62,6 +62,7 @@
                 <div class="loading">{{ t('status.loading-data') }}</div>
             } @else {
                 <mndw-line-chart
+                    [frame]="framedChart()"
                     [series]="chartData().series"
                     [domain]="chartData().domain"
                     [valueFormatter]="valueFormatter()"

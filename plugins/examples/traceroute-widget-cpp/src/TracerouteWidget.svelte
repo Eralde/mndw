@@ -52,7 +52,7 @@ const statusText = $derived.by(() => {
 
 // Keep tile metadata synchronized with locale changes.
 $effect(() => {
-  context.setTileTitle($translator.t('title'));
+  context.tile.setTitle($translator.t('title'));
 });
 
 function handleMessage(message: ServerMessage): void {

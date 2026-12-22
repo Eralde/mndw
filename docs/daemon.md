@@ -93,13 +93,13 @@ resolution; unknown and backendless names return `404` only after
 authentication. The specific route is separate from generic plugin path
 canonicalization, so an ordinary manifest route named `status` remains valid.
 
-Projection precedence is `not-approved`, `disabled`, `maintenance`; approval
-precedes the enabled flag, so a persisted pending backend reports `not-approved`
-even though upload also stores it as disabled. Exec then returns `ready`; service
-backends continue through static protocol `incompatible`, structured activation
-`blocked`, and supervisor runtime projection. Activation blockers apply only to
-services because activation gates control service scheduling; exec request
-admission has no equivalent gate.
+Projection precedence is `not-approved`, `disabled`, `blocked`, `maintenance`;
+approval precedes the enabled flag, so a persisted pending backend reports
+`not-approved` even though upload also stores it as disabled. Activation blockers
+apply only to services because activation gates control service scheduling; exec
+request admission has no equivalent gate. Exec then returns `ready`; service
+backends continue through static protocol `incompatible` and supervisor runtime
+projection.
 
 Service `starting` and `backoff` map to `starting`, with a future
 `NextAttemptAt` rounded up to whole seconds. Missing, equal, or expired

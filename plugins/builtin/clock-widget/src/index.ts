@@ -40,7 +40,7 @@ export function createInstance(el: HTMLElement, ctx: PluginContext): PluginInsta
 
   const render = (): void => {
     if (ctx.kind === 'widget') {
-      ctx.setTileTitle(i18n.t('title'));
+      ctx.tile.setTitle(i18n.t('title'));
     }
 
     if (timeEl) {

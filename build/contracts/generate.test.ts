@@ -22,7 +22,6 @@ const repoRoot = resolve(import.meta.dirname, '../..');
 
 const generatedDirectories = [
   'frontend/sdk/fixtures/manifests',
-  'daemon/mndwd/internal/manifest/fixtures/manifests',
   'daemon/contracts-go/fixtures/manifests',
   'tooling/cli/fixtures/i18n-packages',
   'daemon/mndwd/internal/mgmt/fixtures/i18n-packages',

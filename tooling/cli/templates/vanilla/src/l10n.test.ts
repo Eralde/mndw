@@ -56,35 +56,22 @@ const pageContext = (i18n: TestI18n): PluginContext => {
   return fixture.context;
 };
 
-const widgetContext = (i18n: TestI18n, setTileTitle: (title: string) => void): PluginContext => {
-  const fixture = createTestPluginContext({i18n});
-
-  fixtures.push(fixture);
-
-  return {...fixture.context, setTileTitle};
-};
-
 describe('generated vanilla locale reactivity', () => {
-  it('updates the visible title without remounting', () => {
+  it('leaves the page heading to the host', () => {
     const i18n = createTestI18n(en, 'en');
     const root = document.createElement('div');
     const instance = createInstance(root, pageContext(i18n));
-    const title = root.querySelector('h1');
     // __MNDW_BACKEND_ONLY_START__
     const button = root.querySelector('mndw-button');
     const result = root.querySelector('[data-testid="backend-result"]');
     // __MNDW_BACKEND_ONLY_END__
 
-    expect(title?.textContent).toBe(en.plugin.title);
-    expect(root.querySelector('section')?.getAttribute('aria-labelledby')).toBe(title?.id);
+    expect(root.querySelector('h1')).toBeNull();
+    expect(root.querySelector('section')?.hasAttribute('aria-labelledby')).toBe(false);
     // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toBe(en.action['call-backend']);
     expect(result?.textContent).toBe(en.status['backend-response']);
-    // __MNDW_BACKEND_ONLY_END__
     i18n.setLocale('ru', ru);
-
-    expect(title?.textContent).toBe(ru.plugin.title);
-    // __MNDW_BACKEND_ONLY_START__
     expect(button?.textContent).toBe(ru.action['call-backend']);
     expect(result?.textContent).toBe(ru.status['backend-response']);
     // __MNDW_BACKEND_ONLY_END__
@@ -93,16 +80,19 @@ describe('generated vanilla locale reactivity', () => {
 
   it('sets a translated host title for widgets without drawing an internal heading', () => {
     const i18n = createTestI18n(en, 'en');
-    const setTileTitle = vi.fn();
-    const root = document.createElement('div');
-    const instance = createInstance(root, widgetContext(i18n, setTileTitle));
+    const fixture = createTestPluginContext({i18n});
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(en.plugin.title);
+    fixtures.push(fixture);
+
+    const root = document.createElement('div');
+    const instance = createInstance(root, fixture.context);
+
+    expect(fixture.tileTitles.at(-1)).toBe(en.plugin.title);
     expect(root.querySelector('h1, h2')).toBeNull();
     expect(root.firstElementChild?.hasAttribute('aria-labelledby')).toBe(false);
     i18n.setLocale('ru', ru);
 
-    expect(setTileTitle).toHaveBeenLastCalledWith(ru.plugin.title);
+    expect(fixture.tileTitles.at(-1)).toBe(ru.plugin.title);
     instance.unmount();
   });
   // __MNDW_BACKEND_ONLY_START__

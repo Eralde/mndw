@@ -7,8 +7,8 @@ next: false
 
 # Upgrading to 0.8
 
-Version 0.8 removes shared spinner, status-dot, empty-state, card, and toolbar styles. Use the new custom elements for
-loading, status, and empty content; define card and toolbar layout in your own CSS.
+Version 0.8 adds host-owned page frames and removes shared spinner, status-dot, empty-state, card, and toolbar styles.
+Use the new custom elements for loading, status, and empty content; define card and toolbar layout in your own CSS.
 
 Upgrade one version at a time and follow these guides in order: skipping a version may not work.
 
@@ -16,6 +16,7 @@ The breaking changes are:
 
 - [Update the package ranges](#update-package-ranges).
 - [Replace shared state styles](#replace-shared-state-styles).
+- [Use the host page title](#use-the-host-page-title).
 
 ## Update package ranges
 
@@ -63,6 +64,42 @@ element if the text must stay where it is.
 
 The elements work directly in Svelte, Vue, Angular, and plain HTML templates. For card and toolbar layout, replace
 `.mndw-card` and `.mndw-toolbar` with your own CSS.
+
+## Use the host page title
+
+The host now draws the page title in its page frame. Remove a page plugin's own top-level `<h1>` to avoid showing two
+titles. If your plugin draws its own full-page layout and header, set `"frame": false` in its page manifest; the host
+keeps a visually hidden `h1` for screen readers. The [page header guide](/guides/page-header) covers the page title,
+actions and header slots.
+
+## Update tile and page actions
+
+`TileAction.icon` is optional. Leave it out to draw a text button, or combine it with `showLabel: true` to show both
+icon and text. `danger: true` marks a destructive action. Code that reads `icon` as a string needs a fallback, for
+example `testCtx.tile.actions[0]?.icon ?? ''`.
+
+One change is only a deprecation: `setTileTitle` still works;
+[set the tile title with `ctx.tile`](#set-the-tile-title-with-ctx-tile) when you are ready.
+
+## Set the tile title with `ctx.tile`
+
+A widget's context now has `ctx.tile`, the controls for its host-drawn tile header. Set the translated title with
+`ctx.tile.setTitle(title)` instead of `ctx.setTileTitle(title)`:
+
+```ts
+import type {PluginContext} from '@mndw/sdk';
+
+export function updateTileTitle(ctx: PluginContext): void {
+  if (ctx.kind === 'widget') {
+    // Before: ctx.setTileTitle(ctx.i18n.t('title'));
+    ctx.tile.setTitle(ctx.i18n.t('title'));
+  }
+}
+```
+
+`setTileTitle` is deprecated but still works in 0.8, so a plugin that keeps calling it needs no change to run. Plugins
+made with `mndw create` from 0.8 on use `ctx.tile.setTitle`. A plugin build that must also run on mndw 0.7 has no
+`ctx.tile`; the [tile header guide](/guides/tile-header) shows how to check for it.
 
 ## What else is new
 

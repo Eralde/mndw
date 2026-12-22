@@ -16,6 +16,9 @@ export type PluginStatusKind =
   | 'enabled'
   | 'starting'
   | 'waiting'
+  | 'maintenance'
+  | 'blocked'
+  | 'not-approved'
   | 'capacity'
   | 'restarting'
   | 'incompatible'
@@ -28,6 +31,28 @@ export interface PluginStatus {
   tone: PluginRowStatus;
   /** The cause shown after "Error:"; absent when the daemon gave none. */
   reason?: string;
+}
+
+type BackendRuntime = NonNullable<PluginListEntry['runtime']>;
+
+function unavailableStatus(
+  item: PluginListEntry,
+  reason: BackendRuntime['reason'],
+  restarting: boolean,
+): PluginStatus {
+  if (reason === 'capacity') {
+    return {kind: 'capacity', tone: 'warning'};
+  }
+
+  if (reason === 'backoff') {
+    return {kind: 'restarting', tone: 'warning'};
+  }
+
+  if (item.review?.kind === 'service') {
+    return restarting ? {kind: 'starting', tone: 'warning'} : {kind: 'stopped', tone: 'warning'};
+  }
+
+  return {kind: 'enabled', tone: 'running'};
 }
 
 /** Why the controller token cannot serve a persistent-RCI plugin right now. */
@@ -64,24 +89,30 @@ export function deriveRowStatus(
   context: {
     showLoadFailure: boolean;
     loadFailureReason: string | undefined;
-    /** A restart of this plugin is in flight or has just finished: `stopped` is then part of it. */
+    /** A restart of this plugin is in flight or has just finished: unavailable is then part of it. */
     restarting?: boolean;
     tokenIssue?: ControllerTokenIssue | undefined;
   },
 ): PluginStatus {
+  const runtime = item.runtime;
+
   // The device cannot run it (mode, firmware, or not read yet): nothing the operator does in mndw changes that, so it
   // is neither a warning nor "needs attention", whatever the switch or the runtime says.
   if (blockers.some(isDeviceConditionBlocker)) {
     return {kind: 'unavailable', tone: 'disabled'};
   }
 
+  if (runtime?.state === 'not-approved') {
+    return {kind: 'not-approved', tone: 'warning'};
+  }
+
   if (!item.enabled) {
     return {kind: 'disabled', tone: 'disabled'};
   }
 
-  const runtime = item.runtime;
-
-  if (context.showLoadFailure || runtime?.state === 'failed') {
+  if (
+    context.showLoadFailure || (runtime?.state === 'unavailable' && runtime.reason === 'failed')
+  ) {
     const reason = (context.showLoadFailure ? context.loadFailureReason : runtime?.lastError)?.trim();
 
     return reason ? {kind: 'error', tone: 'failed', reason} : {kind: 'error', tone: 'failed'};
@@ -95,22 +126,27 @@ export function deriveRowStatus(
     return {kind: 'running', tone: 'running'};
   }
 
-  if (runtime.compatible === false) {
-    return {kind: 'incompatible', tone: 'warning'};
-  }
-
   switch (runtime.state) {
-    case 'capacity_blocked':
-      return {kind: 'capacity', tone: 'warning'};
-    case 'backoff':
-      return {kind: 'restarting', tone: 'warning'};
+    case 'ready':
+      return item.review?.kind === 'exec'
+        ? {kind: 'enabled', tone: 'running'}
+        : {kind: 'running', tone: 'running'};
+    case 'unavailable':
+      return unavailableStatus(item, runtime.reason, context.restarting === true);
     case 'starting':
       return {kind: 'starting', tone: 'warning'};
-    case 'stopped':
-      // An exec plugin has no long-lived process, so stopped is its normal state. A restart passes through it.
-      return item.review?.kind === 'service'
-        ? context.restarting === true ? {kind: 'starting', tone: 'warning'} : {kind: 'stopped', tone: 'warning'}
-        : {kind: 'enabled', tone: 'running'};
+    case 'maintenance':
+      if (context.restarting === true) {
+        return {kind: 'starting', tone: 'warning'};
+      }
+
+      return {kind: 'maintenance', tone: 'warning'};
+    case 'blocked':
+      return {kind: 'blocked', tone: 'warning'};
+    case 'disabled':
+      return {kind: 'disabled', tone: 'disabled'};
+    case 'incompatible':
+      return {kind: 'incompatible', tone: 'warning'};
     default:
       return {kind: 'running', tone: 'running'};
   }
@@ -120,7 +156,7 @@ export function deriveRowStatus(
 export interface BackendStopDetails {
   exit?: string;
   error?: string;
-  /** Only in `backoff`: when the supervisor starts the backend again. */
+  /** Only with the `backoff` reason: when the supervisor starts the backend again. */
   nextAttemptAt?: Date;
   /** Already redacted by the daemon. */
   stderr?: string[];
@@ -153,7 +189,7 @@ export function backendStopDetails(item: PluginListEntry, shownError?: string): 
     details.error = error;
   }
 
-  if (runtime.state === 'backoff' && runtime.nextAttemptAt !== undefined) {
+  if (runtime.reason === 'backoff' && runtime.nextAttemptAt !== undefined) {
     const next = new Date(runtime.nextAttemptAt);
 
     if (!Number.isNaN(next.getTime())) {

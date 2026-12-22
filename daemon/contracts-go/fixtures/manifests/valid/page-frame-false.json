@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "page-frame-false",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "Page frame false",
+  "entry": "index.js",
+  "route": "/page-frame-false",
+  "frame": false
+}

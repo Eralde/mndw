@@ -33,6 +33,14 @@ function bubble(element: MndwTooltip): HTMLElement | null {
   return element.shadowRoot?.querySelector<HTMLElement>('[part="tooltip"]') ?? null;
 }
 
+function description(element: MndwTooltip): HTMLElement | null {
+  return element.querySelector<HTMLElement>(':scope > [slot="mndw-tooltip-description"]');
+}
+
+function descriptionId(element: MndwTooltip): string {
+  return description(element)?.id ?? '';
+}
+
 function describedBy(element: MndwTooltip): string[] {
   return (trigger(element).getAttribute('aria-describedby') ?? '').split(/\s+/u).filter((token) => token !== '');
 }
@@ -93,20 +101,23 @@ describe('<mndw-tooltip> semantics', () => {
     expect(supplied.id).toBe('mine');
   });
 
-  it('carries the tooltip role only while text is non-empty', async () => {
+  it('puts the tooltip role on the description child, never on the host, while text is non-empty', async () => {
     const element = await mount('<mndw-tooltip><button>Restart</button></mndw-tooltip>');
 
     expect(element.hasAttribute('role')).toBe(false);
+    expect(description(element)).toBeNull();
 
     element.text = 'Restarts now';
     await settle(element, 2);
 
-    expect(element.getAttribute('role')).toBe('tooltip');
+    expect(element.hasAttribute('role')).toBe(false);
+    expect(description(element)?.getAttribute('role')).toBe('tooltip');
 
     element.text = '';
     await settle(element, 2);
 
     expect(element.hasAttribute('role')).toBe(false);
+    expect(description(element)).toBeNull();
   });
 
   it('renders nothing for empty text and the bubble for non-empty text', async () => {
@@ -118,6 +129,7 @@ describe('<mndw-tooltip> semantics', () => {
     await settle(element, 2);
 
     expect(bubble(element)?.textContent?.trim()).toBe('Restarts now');
+    expect(bubble(element)?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('reflects placement, delay, and hide delay as configuration', async () => {
@@ -148,7 +160,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
   it('describes the first assigned element', async () => {
     const element = await mount('<mndw-tooltip text="Restarts now"><button>Restart</button></mndw-tooltip>');
 
-    expect(describedBy(element)).toEqual([element.id]);
+    expect(describedBy(element)).toEqual([descriptionId(element)]);
   });
 
   it('warns once about extra assigned elements and ignores them', async () => {
@@ -160,7 +172,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
       </mndw-tooltip>
     `);
 
-    expect(describedBy(element)).toEqual([element.id]);
+    expect(describedBy(element)).toEqual([descriptionId(element)]);
     expect(element.querySelector('#extra')?.hasAttribute('aria-describedby')).toBe(false);
     expect(warn).toHaveBeenCalledTimes(1);
 
@@ -177,7 +189,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
       </mndw-tooltip>
     `);
 
-    expect(describedBy(element)).toEqual(['hint', 'other', element.id]);
+    expect(describedBy(element)).toEqual(['hint', 'other', descriptionId(element)]);
   });
 
   it('removes only its own token when text empties', async () => {
@@ -208,7 +220,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
     element.id = 'renamed';
     await settle(element, 2);
 
-    expect(describedBy(element)).toEqual(['renamed']);
+    expect(describedBy(element)).toEqual(['renamed-description']);
   });
 
   it('rewires when a consumer rewrites the trigger description', async () => {
@@ -217,7 +229,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
     trigger(element).setAttribute('aria-describedby', 'consumer');
     await settle(element, 2);
 
-    expect(describedBy(element)).toEqual(['consumer', element.id]);
+    expect(describedBy(element)).toEqual(['consumer', descriptionId(element)]);
   });
 
   it('cleans the outgoing trigger when it is replaced', async () => {
@@ -230,7 +242,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
     await settle(element, 2);
 
     expect(outgoing.hasAttribute('aria-describedby')).toBe(false);
-    expect(incoming.getAttribute('aria-describedby')).toBe(element.id);
+    expect(incoming.getAttribute('aria-describedby')).toBe(descriptionId(element));
   });
 
   it('stops watching a replaced trigger', async () => {
@@ -278,7 +290,6 @@ describe('<mndw-tooltip> trigger name equal to the text', () => {
     const element = await mount(`<mndw-tooltip text="Settings">${markup}</mndw-tooltip>`);
 
     expect(trigger(element).hasAttribute('aria-describedby')).toBe(false);
-    expect(element.getAttribute('role')).toBe('tooltip');
   });
 
   it.each([
@@ -293,7 +304,7 @@ describe('<mndw-tooltip> trigger name equal to the text', () => {
     const element = await mount(`<mndw-tooltip text="${text}">${markup}</mndw-tooltip>`);
     const target = element.querySelector('button, textarea');
 
-    expect(target?.getAttribute('aria-describedby')).toBe(element.id);
+    expect(target?.getAttribute('aria-describedby')).toBe(descriptionId(element));
   });
 
   it.each([
@@ -308,7 +319,7 @@ describe('<mndw-tooltip> trigger name equal to the text', () => {
   ])('still describes a trigger whose aria-labelledby target is %s', async (_case, html) => {
     const element = await mount(html);
 
-    expect(trigger(element).getAttribute('aria-describedby')).toBe(element.id);
+    expect(trigger(element).getAttribute('aria-describedby')).toBe(descriptionId(element));
   });
 
   it('still describes a trigger named by a label', async () => {
@@ -316,13 +327,13 @@ describe('<mndw-tooltip> trigger name equal to the text', () => {
       '<label for="delete">Delete account</label><mndw-tooltip text="Delete"><button id="delete">Delete</button></mndw-tooltip>',
     );
 
-    expect(trigger(associated).getAttribute('aria-describedby')).toBe(associated.id);
+    expect(trigger(associated).getAttribute('aria-describedby')).toBe(descriptionId(associated));
 
     const wrapping = await mount(
       '<label>Delete account <mndw-tooltip text="Delete"><button>Delete</button></mndw-tooltip></label>',
     );
 
-    expect(trigger(wrapping).getAttribute('aria-describedby')).toBe(wrapping.id);
+    expect(trigger(wrapping).getAttribute('aria-describedby')).toBe(descriptionId(wrapping));
   });
 
   it('still describes a custom-element trigger named by a label in its root', async () => {
@@ -330,7 +341,7 @@ describe('<mndw-tooltip> trigger name equal to the text', () => {
       '<label for="cog">Delete account</label><mndw-tooltip text="Delete"><span id="cog" role="button">Delete</span></mndw-tooltip>',
     );
 
-    expect(element.querySelector('#cog')?.getAttribute('aria-describedby')).toBe(element.id);
+    expect(element.querySelector('#cog')?.getAttribute('aria-describedby')).toBe(descriptionId(element));
   });
 
   it('keeps consumer tokens when it leaves its own out', async () => {
@@ -353,7 +364,7 @@ describe('<mndw-tooltip> trigger name equal to the text', () => {
     trigger(element).setAttribute('aria-label', 'Preferences');
     await settle(element, 2);
 
-    expect(describedBy(element)).toEqual([element.id]);
+    expect(describedBy(element)).toEqual([descriptionId(element)]);
 
     trigger(element).textContent = 'Preferences';
     trigger(element).removeAttribute('aria-label');
@@ -365,7 +376,7 @@ describe('<mndw-tooltip> trigger name equal to the text', () => {
     trigger(element).textContent = 'Options';
     await settle(element, 2);
 
-    expect(describedBy(element)).toEqual([element.id]);
+    expect(describedBy(element)).toEqual([descriptionId(element)]);
   });
 });
 
@@ -759,6 +770,55 @@ describe('<mndw-tooltip> visibility', () => {
   });
 });
 
+describe('<mndw-tooltip> description child', () => {
+  it('holds only the text, outside the default slot, and follows the text', async () => {
+    const element = await mount('<mndw-tooltip text="Restarts now"><button>Restart</button></mndw-tooltip>');
+    const slot = element.shadowRoot?.querySelector('slot');
+
+    expect(description(element)?.textContent).toBe('Restarts now');
+    expect(slot?.assignedElements()).toEqual([trigger(element)]);
+    expect(describedBy(element)).toEqual([description(element)?.id]);
+    expect(describedBy(element)).not.toContain(element.id);
+
+    element.text = 'Reboots now';
+    await settle(element, 2);
+
+    expect(description(element)?.textContent).toBe('Reboots now');
+
+    element.text = '';
+    await settle(element, 2);
+
+    expect(description(element)).toBeNull();
+  });
+
+  it('is recreated when a framework wipes the children, and not duplicated by a copy', async () => {
+    const element = await mount('<mndw-tooltip text="Restarts now"><button>Restart</button></mndw-tooltip>');
+    const incoming = document.createElement('button');
+
+    incoming.textContent = 'Reboot';
+    element.replaceChildren(incoming);
+    await settle(element, 2);
+
+    expect(element.querySelectorAll('[slot="mndw-tooltip-description"]')).toHaveLength(1);
+    expect(incoming.getAttribute('aria-describedby')).toBe(descriptionId(element));
+
+    const copy = element.cloneNode(true) as MndwTooltip;
+
+    document.body.append(copy);
+    await settle(copy, 2);
+
+    expect(copy.querySelectorAll('[slot="mndw-tooltip-description"]')).toHaveLength(1);
+  });
+
+  it('leaves the host when it is disconnected', async () => {
+    const element = await mount('<mndw-tooltip text="Restarts now"><button>Restart</button></mndw-tooltip>');
+
+    element.remove();
+
+    expect(description(element)).toBeNull();
+  });
+});
+
 describe('<mndw-tooltip> re-parenting', () => {
   it('restores the trigger description and listeners', async () => {
     const element = await mountOpenable('<mndw-tooltip text="Restarts now"><button>Restart</button></mndw-tooltip>');
@@ -767,7 +827,7 @@ describe('<mndw-tooltip> re-parenting', () => {
     reparentElement(element);
     await element.updateComplete;
 
-    expect(describedBy(element)).toEqual([element.id]);
+    expect(describedBy(element)).toEqual([descriptionId(element)]);
 
     button.dispatchEvent(new Event('pointerenter', {bubbles: true, composed: true}));
     await vi.advanceTimersByTimeAsync(element.delay);

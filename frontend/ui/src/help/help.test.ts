@@ -42,7 +42,7 @@ describe('<mndw-help>', () => {
 
     expect(button.getAttribute('aria-label')).toBe('About the schedule');
     expect(tooltip.text).toBe('Runs at night.');
-    expect(button.getAttribute('aria-describedby')).toBe(tooltip.id);
+    expect(button.getAttribute('aria-describedby')).toBe(`${tooltip.id}-description`);
     expect(`${inner?.getAttribute('aria-label')} ${inner?.getAttribute('aria-description') ?? ''}`).toContain(
       'Runs at night.',
     );

@@ -357,10 +357,6 @@ h4 {
   max-width: 37.5rem;
 }
 
-.mndw-settings h1 {
-  margin-bottom: 1rem;
-}
-
 .mndw-settings h2 {
   margin: 1.5rem 0 0.5rem;
   color: var(--mndw-text-muted);

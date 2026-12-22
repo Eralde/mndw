@@ -388,7 +388,8 @@ describe('SettingsPage', () => {
 
     const headings = [...target.querySelectorAll('h2')].map((heading) => heading.textContent?.trim());
 
-    expect(target.querySelector('h1')?.textContent).toBe('Settings');
+    expect(target.querySelectorAll('h1')).toHaveLength(1);
+    expect(target.querySelector('.mndw-page-frame__header h1')?.textContent).toBe('Settings');
     expect(headings.slice(0, 3)).toEqual(['Interface', 'Palette', 'Device']);
     expect(target.querySelector('.mndw-palette-manager')).not.toBeNull();
     expect(target.querySelector('.mndw-plugin-manager')).not.toBeNull();

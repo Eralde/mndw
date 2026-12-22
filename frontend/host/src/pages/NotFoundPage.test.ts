@@ -49,7 +49,9 @@ describe('not-found page', () => {
 
     const page = target.querySelector('.mndw-not-found');
 
-    expect(page?.querySelector('h2')?.textContent).toBe('Page not found');
+    expect(page?.querySelector('h2')).toBeNull();
+    expect(target.querySelectorAll('h1')).toHaveLength(1);
+    expect(target.querySelector('.mndw-page-frame__header h1')?.textContent).toBe('Page not found');
     expect(page?.textContent).toContain('Nothing is served at /no-such-page.');
     expect(page?.querySelector('a')?.getAttribute('href')).toBe('/');
     expect(page?.querySelector('a')?.textContent).toBe('Go to the dashboard');

@@ -102,7 +102,9 @@ describe('PackageManager', () => {
       flushSync();
       await emptyState?.updateComplete;
       expect(emptyState?.shadowRoot?.querySelector('[part="title"]')?.textContent).toContain('Пакеты не найдены');
-      expect(host.textContent).toContain('Entware');
+      expect(host.querySelectorAll('h1')).toHaveLength(1);
+      expect(host.querySelector('.mndw-page-frame__header h1')?.textContent).toBe('Entware');
+      expect(host.querySelector('.package-manager h1')).toBeNull();
     } finally {
       await unmount(app);
       await setLocale('en');

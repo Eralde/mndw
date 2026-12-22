@@ -1,5 +1,6 @@
 <script lang="ts">
 import {getHostServices} from '../host-services-context.js';
+import PageFrame from '../layout/PageFrame.svelte';
 import {HOST_PATHS} from '../router/host-routes.js';
 import {readNotFoundReason} from '../router/not-found-state.js';
 import {hostT} from '../services/host-i18n.svelte.js';
@@ -27,20 +28,21 @@ const reason = $derived.by(() => {
 });
 </script>
 
-<section
-  class="mndw-not-found"
-  data-locale={appState.locale}
->
-  <h2 class="mndw-not-found__title">{hostT('not-found.title')}</h2>
-  <p class="mndw-not-found__text">{hostT('not-found.text', {path: pathname})}</p>
-  {#if reason !== undefined}
-    <p class="mndw-not-found__reason">{reason}</p>
-  {/if}
-  <a
-    class="mndw-link"
-    href={HOST_PATHS.dashboard}
-  >{hostT('not-found.back')}</a>
-</section>
+<PageFrame title={hostT('not-found.title')}>
+  <section
+    class="mndw-not-found"
+    data-locale={appState.locale}
+  >
+    <p class="mndw-not-found__text">{hostT('not-found.text', {path: pathname})}</p>
+    {#if reason !== undefined}
+      <p class="mndw-not-found__reason">{reason}</p>
+    {/if}
+    <a
+      class="mndw-link"
+      href={HOST_PATHS.dashboard}
+    >{hostT('not-found.back')}</a>
+  </section>
+</PageFrame>
 
 <style>
 .mndw-not-found {
@@ -50,12 +52,6 @@ const reason = $derived.by(() => {
   align-items: center;
   padding: 3rem 1.5rem;
   text-align: center;
-}
-
-.mndw-not-found__title {
-  margin: 0;
-  color: var(--mndw-text);
-  font: var(--mndw-type-heading-2);
 }
 
 .mndw-not-found__text,

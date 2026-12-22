@@ -1,4 +1,6 @@
 import {svelte} from '@sveltejs/vite-plugin-svelte';
+import vue from '@vitejs/plugin-vue';
+import {angularSandboxPlugin} from '@mndw/angular-compiler/vite';
 import {fileURLToPath} from 'node:url';
 import {defineConfig} from 'vite';
 
@@ -6,6 +8,8 @@ export default defineConfig({
   root: fileURLToPath(new URL('.', import.meta.url)),
   plugins: [
     svelte(),
+    vue(),
+    angularSandboxPlugin(fileURLToPath(new URL('../../../plugins/builtin/tx-rx-chart-widget', import.meta.url))),
     {
       name: 'leave-guard-fixture-history-fallback',
       configureServer(server) {
@@ -34,6 +38,7 @@ export default defineConfig({
       input: [
         fileURLToPath(new URL('./leave-guard.html', import.meta.url)),
         fileURLToPath(new URL('./tile-header.html', import.meta.url)),
+        fileURLToPath(new URL('./builtin-tile.html', import.meta.url)),
       ],
     },
   },

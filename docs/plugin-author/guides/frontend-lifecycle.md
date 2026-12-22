@@ -4,7 +4,9 @@ The host calls `createInstance(container, ctx)` once for each mounted plugin ins
 `PluginInstance` or a promise for one. Return an object with `unmount()` so framework roots, DOM listeners, and work
 the plugin started can be released; `unmount()` may also return a promise. Widgets may implement
 `onResize({w, h})`; the desktop dashboard calls it once after mount with the tile's size in grid units, then on every
-resize. The mobile layout does not call it. Pages do not receive widget resize calls.
+resize. The mobile layout does not call it. Pages do not receive widget resize calls. Widgets can also add actions to
+the tile header or render their own content in a header slot. `ctx.tile.fitHeight()` asks the desktop grid to fit a
+widget to its content once. See [Tile header and fit height](tile-header.md).
 
 ```ts
 import type {PluginContext, PluginInstance} from '@mndw/sdk';
@@ -56,7 +58,7 @@ for work you started, such as timers or request streams. Each `ctx.timers.create
 ticker use. The host destroys every
 handle on unmount, and its `tick$` completes then too.
 
-`ctx.pageRoute` exists only in a page's context, and `ctx.setTileTitle` only in a tile's. `ctx.events` and
+`ctx.pageRoute` exists only in a page's context, and `ctx.tile` and `ctx.setTileTitle` only in a tile's. `ctx.events` and
 `ctx.backend` always exist; event subscriptions require matching manifest capabilities, and a missing backend
 declaration produces a client that rejects with `BACKEND_NOT_DECLARED`. Check the context kind before using a page
 route:
@@ -124,7 +126,7 @@ What the two surfaces share and what they keep apart:
 | | Tile | Page |
 | --- | --- | --- |
 | `ctx.kind` | `'widget'` | `'page'` |
-| `ctx.setTileTitle`, `onResize` | yes | no |
+| `ctx.tile`, `ctx.setTileTitle`, `onResize` | yes | no |
 | `ctx.pageRoute`, `ctx.navigation.guard` | no | yes |
 | `ctx.storage.instance` | its own data, keyed by the tile id `<name>:<n>` (the first tile is `<name>:1`) | its own data, keyed by `<name>:page` |
 | `ctx.storage.shared`, `ctx.backend` | the plugin's | the plugin's |
@@ -372,7 +374,9 @@ needs the result. The
 [device-traffic example](https://github.com/Eralde/mndw-examples/blob/master/plugins/device-traffic-widget/src/open-settings-dialog.ts)
 closes its Svelte dialog with `layer.close`; the built-in
 [device-info widget](https://github.com/Eralde/mndw/blob/master/plugins/builtin/device-info-widget/src/services/open-settings-dialog.ts)
-mounts a Vue component the same way. Angular keeps `mountComponentInOverlay`, described under
+mounts a Vue component the same way, opened from its
+[tile header action](https://github.com/Eralde/mndw/blob/master/plugins/builtin/device-info-widget/src/App.vue). Angular
+keeps `mountComponentInOverlay`, described under
 [Angular lifecycle helpers and overlays](#angular-lifecycle-helpers-and-overlays).
 
 ### Initial focus in dialogs and drawers

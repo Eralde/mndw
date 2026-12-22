@@ -120,6 +120,7 @@ export default defineConfig({
           collapsed: false,
           items: [
             {text: 'Frontend lifecycle', link: '/guides/frontend-lifecycle'},
+            {text: 'Tile header and fit height', link: '/guides/tile-header'},
             {text: 'Asking before leaving a page', link: '/guides/leaving-a-page'},
             {text: 'Styling and UI', link: '/guides/styling-and-ui'},
             {text: 'RCI API', link: '/guides/rci-api'},

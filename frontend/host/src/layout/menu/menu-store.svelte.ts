@@ -6,20 +6,32 @@ import type {PluginRegistry} from '../../runtime/plugin-registry.js';
 import {getPluginListSnapshot} from '../../runtime/plugin-load-state.svelte.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {onResetToLogin} from '../../state/app.svelte.js';
-import type {MgmtClient} from '../../services/mgmt-client.js';
+import type {MenuIconUploadResult, MgmtClient} from '../../services/mgmt-client.js';
+import {HostApiError} from '../../services/rest.js';
 import type {ToastStore} from '../../services/toast/toast.svelte.js';
 import {MenuHistory} from './menu-history.js';
 import {
+  type IconNameProblem,
+  type UploadedMenuIcon,
+  iconMaskImage,
+  iconNameFromFile,
+  uploadIconRef,
+} from './menu-icon-library.js';
+import {KNOWN_MENU_ICONS} from './menu-icons.js';
+import {
+  MENU_LIMITS,
   type MenuAvailableItem,
   type MenuLayoutV1,
   type MenuState,
   defaultMenuLayout,
+  dropIconRef,
   hiddenIds,
   layoutsEqual,
   normalizeMenuLayout,
   pruneDeleted,
   reconcileMenuLayout,
 } from './menu-layout.js';
+import {type SvgIconRefusal, checkSvgIcon} from './svg-icon-check.js';
 
 /** Key of the toast that offers "Undo" after a group was deleted. Any other change of the menu dismisses it. */
 export const MENU_GROUP_DELETED_TOAST_KEY = 'menu-group-deleted';
@@ -62,8 +74,24 @@ export type MenuLoadState = 'idle' | 'loading' | 'ready' | 'failed';
 /** `saving` runs from the first edit until the device answers. `failed` keeps the edits until a write succeeds. */
 export type MenuSaveState = 'idle' | 'saving' | 'saved' | 'failed';
 
+/**
+ * Why an upload did not happen. `refused` is the host's own check of the file (`reason` undefined: the file could not
+ * be read or checked at all); `rejected` is the device refusing it, with the device's message; `unreachable` is a request
+ * that got no answer at all (network failure, timeout).
+ */
+export type IconUploadProblem =
+  | {kind: IconNameProblem | 'full'}
+  | {kind: 'refused'; reason: SvgIconRefusal | undefined}
+  | {kind: 'rejected'; message: string}
+  | {kind: 'unreachable'};
+
+export type IconUploadResult = {ok: true; icon: UploadedMenuIcon} | {ok: false; problem: IconUploadProblem};
+
 export interface MenuStoreDeps {
-  mgmtClient: Pick<MgmtClient, 'getMenu' | 'putMenu' | 'deleteMenu'>;
+  mgmtClient: Pick<
+    MgmtClient,
+    'getMenu' | 'putMenu' | 'deleteMenu' | 'getMenuIcons' | 'uploadMenuIcon' | 'deleteMenuIcon'
+  >;
   getAvailable: () => readonly MenuAvailableItem[];
   /** Ids of every installed plugin (`plugin:<name>`), or `undefined` while the plugin list has not loaded. */
   getInstalledIds?: () => ReadonlySet<string> | undefined;
@@ -78,6 +106,15 @@ export const installedPluginIds = (): ReadonlySet<string> | undefined => {
   return snapshot === null ? undefined : new SvelteSet(snapshot.map((entry) => `plugin:${entry.name}`));
 };
 
+/** The host check of an icon file; a check that throws refuses the file, it never lets it through. */
+const checkIconFile = (bytes: Uint8Array): {accepted: true} | {accepted: false; reason: SvgIconRefusal | undefined} => {
+  try {
+    return checkSvgIcon(bytes);
+  } catch {
+    return {accepted: false, reason: undefined};
+  }
+};
+
 /**
  * The sidebar menu: the layout stored on the device, the edits made to it and the browser-only open/closed state of
  * the groups. Every edit shows at once and is written to the device as one PUT after the edits stop; the whole menu
@@ -90,6 +127,15 @@ export class MenuStore {
   private collapsedIds = $state<string[]>([]);
   // The history is not reactive itself: this counter makes `canUndo` and `canRedo` follow it.
   private historyRevision = $state(0);
+  private iconsValue = $state<UploadedMenuIcon[]>([]);
+  private iconsStateValue = $state<MenuLoadState>('idle');
+  private readonly knownIconsValue = $derived.by(() => {
+    return new SvelteSet([...KNOWN_MENU_ICONS, ...this.iconsValue.map((icon) => uploadIconRef(icon.id))]);
+  });
+  /** Mask images by icon id, made once for each state of the library: at most 16 small files. */
+  private readonly masks = $derived.by(() => {
+    return new SvelteMap(this.iconsValue.map((icon) => [icon.id, iconMaskImage(icon.svg)]));
+  });
 
   private readonly history = new MenuHistory(null);
   /**
@@ -106,6 +152,9 @@ export class MenuStore {
   private savedTimer: ReturnType<typeof setTimeout> | undefined;
   private inFlight: Promise<void> | undefined;
   private loading: Promise<void> | undefined;
+  private iconsLoading: Promise<void> | undefined;
+  /** Changes with every change this page makes to the library: a list read before it is out of date. */
+  private iconsRevision = 0;
   private removeListeners: (() => void) | undefined;
 
   constructor(private readonly deps: MenuStoreDeps) {
@@ -128,6 +177,25 @@ export class MenuStore {
 
   public get saveState(): MenuSaveState {
     return this.saveStateValue;
+  }
+
+  /** The uploaded icons, in upload order. */
+  public get icons(): readonly UploadedMenuIcon[] {
+    return this.iconsValue;
+  }
+
+  public get iconsState(): MenuLoadState {
+    return this.iconsStateValue;
+  }
+
+  /** Every icon reference a group can draw now: the curated names and `upload:<id>` of each icon in the library. */
+  public get knownIcons(): ReadonlySet<string> {
+    return this.knownIconsValue;
+  }
+
+  /** The CSS mask image of an uploaded icon, or `undefined` when the library does not hold it. */
+  public iconMask(id: string): string | undefined {
+    return this.masks.get(id);
   }
 
   public get canUndo(): boolean {
@@ -165,14 +233,140 @@ export class MenuStore {
   public start(): Promise<void> {
     this.listen();
 
-    return this.loadStateValue === 'ready' ? this.reload() : this.load();
+    const menu = this.loadStateValue === 'ready' ? this.reload() : this.load();
+
+    return Promise.all([menu, this.loadIcons()]).then(() => undefined);
   }
 
-  /** Reads the stored menu. After a failure it is the "try again". Edits are refused until it has succeeded. */
+  /**
+   * Reads the stored menu. After a failure it is the "try again", for the icon library too. Edits are refused until
+   * it has succeeded.
+   */
   public load(): Promise<void> {
+    if (this.iconsStateValue === 'failed') {
+      void this.loadIcons();
+    }
+
     this.loading ??= this.readStored();
 
     return this.loading;
+  }
+
+  /** Reads the icon library. A failed read after a good one keeps the icons the page has. */
+  public loadIcons(): Promise<void> {
+    this.iconsLoading ??= this.trackIcons(this.readIcons());
+
+    return this.iconsLoading;
+  }
+
+  /**
+   * Checks a picked file and adds it to the device library. Not a menu edit: it is not in the history. The same bytes
+   * uploaded again give back the icon stored before.
+   */
+  public async uploadIcon(file: File): Promise<IconUploadResult> {
+    const named = iconNameFromFile(file);
+
+    if (!named.ok) {
+      return {ok: false, problem: {kind: named.problem}};
+    }
+
+    if (this.iconsValue.length >= MENU_LIMITS.maxIcons) {
+      return {ok: false, problem: {kind: 'full'}};
+    }
+
+    // Too large to be an icon: not worth reading.
+    if (file.size > MENU_LIMITS.maxIconBytes) {
+      return {ok: false, problem: {kind: 'refused', reason: 'too-large'}};
+    }
+
+    const {session} = this;
+    let bytes: Uint8Array;
+
+    try {
+      bytes = new Uint8Array(await file.arrayBuffer());
+    } catch {
+      return {ok: false, problem: {kind: 'refused', reason: undefined}};
+    }
+
+    const check = checkIconFile(bytes);
+
+    if (!check.accepted) {
+      return {ok: false, problem: {kind: 'refused', reason: check.reason}};
+    }
+
+    // The check passed, so the bytes are UTF-8; a leading BOM is kept, so the device stores exactly the file.
+    const svg = new TextDecoder('utf-8', {fatal: true, ignoreBOM: true}).decode(bytes);
+    let uploaded: MenuIconUploadResult;
+
+    try {
+      uploaded = await this.deps.mgmtClient.uploadMenuIcon(named.name, svg);
+    } catch (error) {
+      if (session === this.session) {
+        this.resync();
+      }
+
+      // fetch throws a TypeError when the request fails and a DOMException when it times out: no answer came back.
+      if (error instanceof TypeError || error instanceof DOMException) {
+        return {ok: false, problem: {kind: 'unreachable'}};
+      }
+
+      return {ok: false, problem: {kind: 'rejected', message: error instanceof Error ? error.message : String(error)}};
+    }
+
+    if (session === this.session && !this.iconsValue.some((icon) => icon.id === uploaded.icon.id)) {
+      this.iconsValue = [...this.iconsValue, uploaded.icon];
+      this.iconsRevision += 1;
+
+      // The device had the icon and this page did not: another browser changed the library.
+      if (!uploaded.created) {
+        this.resync();
+      }
+    }
+
+    return {ok: true, icon: uploaded.icon};
+  }
+
+  /**
+   * Removes an icon from the device library. The device clears it from every group of the stored menu, and this page
+   * does the same to its menu without a history step: older history states draw that group with no icon. True when
+   * the icon is gone, also when another browser had deleted it already.
+   */
+  public async deleteIcon(id: string): Promise<boolean> {
+    const {session} = this;
+    let alreadyGone = false;
+
+    try {
+      await this.deps.mgmtClient.deleteMenuIcon(id);
+    } catch (error) {
+      if (session !== this.session) {
+        return false;
+      }
+
+      if (!(error instanceof HostApiError && error.status === 404)) {
+        this.resync();
+
+        return false;
+      }
+
+      alreadyGone = true;
+    }
+
+    if (session !== this.session) {
+      return false;
+    }
+
+    this.iconsValue = this.iconsValue.filter((icon) => icon.id !== id);
+    this.iconsRevision += 1;
+
+    if (this.layoutValue !== null) {
+      this.layoutValue = dropIconRef(this.layoutValue, uploadIconRef(id));
+    }
+
+    if (alreadyGone) {
+      this.resync();
+    }
+
+    return true;
   }
 
   /**
@@ -180,6 +374,8 @@ export class MenuStore {
    * wins over the device; a different value from the device replaces the local one and the history with it.
    */
   public async reload(): Promise<void> {
+    void this.loadIcons();
+
     if (this.loadStateValue !== 'ready') {
       return this.load();
     }
@@ -298,6 +494,10 @@ export class MenuStore {
     this.saveStateValue = 'idle';
     this.revision = 0;
     this.savedRevision = 0;
+    this.iconsLoading = undefined;
+    this.iconsValue = [];
+    this.iconsStateValue = 'idle';
+    this.iconsRevision = 0;
   }
 
   /** The current menu with the plugins that came or went since: what an edit starts from. */
@@ -334,6 +534,75 @@ export class MenuStore {
         this.loadStateValue = 'failed';
       },
     );
+  }
+
+  private async readIcons(): Promise<void> {
+    const {session, iconsRevision} = this;
+
+    if (this.iconsStateValue !== 'ready') {
+      this.iconsStateValue = 'loading';
+    }
+
+    let icons: UploadedMenuIcon[] | undefined;
+
+    try {
+      icons = await this.deps.mgmtClient.getMenuIcons();
+    } catch {
+      icons = undefined;
+    }
+
+    if (session !== this.session) {
+      return;
+    }
+
+    if (icons === undefined) {
+      if (this.iconsStateValue !== 'ready') {
+        this.iconsStateValue = 'failed';
+      }
+
+      return;
+    }
+
+    // An upload or a delete made while the request ran is newer than the answer.
+    if (iconsRevision === this.iconsRevision) {
+      this.iconsValue = icons;
+    }
+
+    this.iconsStateValue = 'ready';
+  }
+
+  /**
+   * After an icon action that failed or surprised: the library and the menu on the device may differ from this page's,
+   * and a menu write is answered 204 even when the device dropped a reference from it, so both are read again.
+   */
+  private resync(): void {
+    this.rereadIcons();
+    // `reload` joins that read of the library and reads the menu.
+    void this.reload();
+  }
+
+  /**
+   * Reads the library once more after the read in flight, if any: that read started before the action, so its
+   * answer is out of date (and ignored when the action changed the library).
+   */
+  private rereadIcons(): void {
+    const {session} = this;
+    const behind = this.iconsLoading ?? Promise.resolve();
+
+    this.iconsLoading = this.trackIcons(behind.then(() => {
+      return session === this.session ? this.readIcons() : undefined;
+    }));
+  }
+
+  /** Keeps `run` as the library read in flight until it ends; later callers of `loadIcons` join it. */
+  private trackIcons(run: Promise<void>): Promise<void> {
+    const tracked: Promise<void> = run.finally(() => {
+      if (this.iconsLoading === tracked) {
+        this.iconsLoading = undefined;
+      }
+    });
+
+    return tracked;
   }
 
   /** Takes a value the device holds as the menu, and forgets the history that led somewhere else. */

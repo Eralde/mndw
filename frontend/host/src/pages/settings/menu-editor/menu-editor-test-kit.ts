@@ -1,10 +1,12 @@
 import {flushSync, mount} from 'svelte';
 import {vi} from 'vitest';
 import {createHostServicesContext} from '../../../host-services-context.js';
+import type {UploadedMenuIcon} from '../../../layout/menu/menu-icon-library.js';
 import type {MenuState} from '../../../layout/menu/menu-layout.js';
 import {MenuStore, getMenuNavItems} from '../../../layout/menu/menu-store.svelte.js';
 import type {LoadedPage, PluginRegistry} from '../../../runtime/plugin-registry.js';
 import type {PageListEntry} from '../../../runtime/plugin-types.js';
+import type {MenuIconUploadResult} from '../../../services/mgmt-client.js';
 import MenuSettings from './MenuSettings.svelte';
 import {ToastStore} from '../../../services/toast/toast.svelte.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
@@ -14,6 +16,8 @@ export interface MenuKitOptions {
   stored?: MenuState;
   /** Page plugins as `[name, label]`. */
   pages?: ReadonlyArray<readonly [string, string]>;
+  /** The icon library on the device. */
+  icons?: UploadedMenuIcon[];
 }
 
 const pageOf = (name: string, label: string): LoadedPage => {
@@ -43,6 +47,9 @@ export const createMenuKit = (options: MenuKitOptions = {}) => {
     getMenu: vi.fn<() => Promise<MenuState>>().mockResolvedValue(options.stored ?? null),
     putMenu: vi.fn().mockResolvedValue(undefined),
     deleteMenu: vi.fn().mockResolvedValue(undefined),
+    getMenuIcons: vi.fn<() => Promise<UploadedMenuIcon[]>>().mockResolvedValue(options.icons ?? []),
+    uploadMenuIcon: vi.fn<(name: string, svg: string) => Promise<MenuIconUploadResult>>(),
+    deleteMenuIcon: vi.fn<(id: string) => Promise<void>>().mockResolvedValue(undefined),
   };
   const menu = new MenuStore({
     mgmtClient,
@@ -52,6 +59,8 @@ export const createMenuKit = (options: MenuKitOptions = {}) => {
 
   return {
     services: {...services, menu, registry, toast},
+    /** The host services as a component context, for mounting a part of the editor on its own. */
+    context: () => createHostServicesContext({...services, menu, registry, toast}),
     menu,
     toast,
     mgmtClient,
@@ -74,3 +83,24 @@ export const createMenuKit = (options: MenuKitOptions = {}) => {
 };
 
 export type MenuKit = ReturnType<typeof createMenuKit>;
+
+/** Picks a file in the upload button under `root`, as the file dialog would, and waits until the upload is over. */
+export const pickIconFile = async (root: ParentNode, file: File): Promise<void> => {
+  const input = root.querySelector<HTMLInputElement>('.icon-upload input[type="file"]');
+
+  if (input === null) {
+    throw new Error('no upload button');
+  }
+
+  Object.defineProperty(input, 'files', {configurable: true, value: [file]});
+  input.dispatchEvent(new Event('change', {bubbles: true}));
+  flushSync();
+
+  await vi.waitFor(() => {
+    flushSync();
+
+    if (root.querySelector('.icon-upload mndw-spinner') !== null) {
+      throw new Error('still uploading');
+    }
+  });
+};

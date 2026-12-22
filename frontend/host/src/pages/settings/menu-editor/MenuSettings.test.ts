@@ -3,8 +3,10 @@ import {defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, unmount} from 'svelte';
 import {MENU_LIMITS, type MenuLayoutV1} from '../../../layout/menu/menu-layout.js';
+import type {UploadedMenuIcon} from '../../../layout/menu/menu-icon-library.js';
 import {MENU_GROUP_DELETED_TOAST_KEY} from '../../../layout/menu/menu-store.svelte.js';
-import {type MenuKit, createMenuKit} from './menu-editor-test-kit.js';
+import {HostApiError} from '../../../services/rest.js';
+import {type MenuKit, createMenuKit, pickIconFile} from './menu-editor-test-kit.js';
 
 type Control = HTMLElement & {disabled: boolean; value: string};
 
@@ -21,10 +23,11 @@ let kit: MenuKit;
 let target: HTMLElement;
 let instance: ReturnType<MenuKit['mountSettings']>['instance'];
 
-async function open(stored: MenuLayoutV1 | null = LAYOUT): Promise<void> {
-  kit = createMenuKit({stored, pages: [['backup', 'Backup']]});
+async function open(stored: MenuLayoutV1 | null = LAYOUT, icons: UploadedMenuIcon[] = []): Promise<void> {
+  kit = createMenuKit({stored, pages: [['backup', 'Backup']], icons});
 
   await kit.menu.load();
+  await kit.menu.loadIcons();
 
   ({instance, target} = kit.mountSettings());
 }
@@ -525,5 +528,225 @@ describe('MenuSettings', () => {
       expect(pressKey('z', {ctrlKey: true}).defaultPrevented).toBe(false);
       expect(labels().slice(0, 2)).toEqual(['Entware', 'Dashboard']);
     });
+  });
+});
+
+describe('MenuSettings icon library', () => {
+  const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0"/></svg>';
+  const ROUTER: UploadedMenuIcon = {id: '409e07ee29bf', name: 'router', svg: SVG};
+  const NAS: UploadedMenuIcon = {id: '0123456789ab', name: '<b>nas</b>', svg: SVG};
+  const WITH_UPLOAD: MenuLayoutV1 = {
+    version: 1,
+    items: [
+      {kind: 'item', id: 'host:dashboard'},
+      {kind: 'group', id: 'g-net', title: 'Network', icon: 'upload:409e07ee29bf', items: []},
+      {kind: 'group', id: 'g-nas', title: 'Storage', icon: 'upload:409e07ee29bf', items: []},
+    ],
+  };
+
+  const library = (): HTMLElement => target.querySelector('.icon-library') as HTMLElement;
+  const names = (): string[] =>
+    [...library().querySelectorAll('.icon-library__name')].map((name) => name.textContent ?? '');
+  const uploadError = (): string =>
+    library().querySelector('.icon-upload mndw-status-notice')?.textContent?.trim() ?? '';
+  const svgFile = (content: string, name = 'router.svg'): File => new File([content], name, {type: 'image/svg+xml'});
+
+  const reopen = async (stored: MenuLayoutV1 | null, icons: UploadedMenuIcon[]): Promise<void> => {
+    void unmount(instance);
+    document.body.innerHTML = '';
+
+    await open(stored, icons);
+  };
+
+  it('lists the icons by name as text and draws each as a mask, never as markup', async () => {
+    await reopen(WITH_UPLOAD, [ROUTER, NAS]);
+
+    expect(library().querySelector('h3')?.textContent).toBe('Your icons (2 of 16)');
+    expect(names()).toEqual(['router', '<b>nas</b>']);
+    expect(library().querySelector('b')).toBeNull();
+    expect(target.querySelector('svg')).toBeNull();
+
+    const mask = library().querySelector<HTMLElement>('.menu-icon')?.style.getPropertyValue('mask-image') ?? '';
+
+    expect(mask).toContain('data:image/svg+xml;base64,');
+    // The group rows draw the same icon.
+    expect(target.querySelector('[data-row-id="g-net"] .menu-icon')).not.toBeNull();
+  });
+
+  it('shows an empty library with what a file may be', () => {
+    const empty = library().querySelector<HTMLElement & {heading: string; text: string}>('mndw-empty-state');
+
+    expect(empty?.heading).toBe('No icons yet.');
+    expect(empty?.text).toBe('SVG, up to 8 KB. Drawn in the menu text color.');
+  });
+
+  it('adds an uploaded icon to the list', async () => {
+    kit.mgmtClient.uploadMenuIcon.mockResolvedValue({icon: ROUTER, created: true});
+
+    await pickIconFile(library(), svgFile(SVG));
+
+    expect(kit.mgmtClient.uploadMenuIcon).toHaveBeenCalledWith('router', SVG);
+    expect(names()).toEqual(['router']);
+    expect(uploadError()).toBe('');
+  });
+
+  it.each([
+    [
+      'the host check',
+      svgFile('<svg xmlns="http://www.w3.org/2000/svg"/>'),
+      false,
+      'The icon has no viewBox attribute, so it cannot be scaled.',
+    ],
+    [
+      'the host check, a generic reason',
+      svgFile('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script/></svg>'),
+      false,
+      'The file has parts an icon cannot use. Save it as plain SVG (for example, run it through SVGO) and try again.',
+    ],
+    [
+      'the name rule',
+      svgFile(SVG, `${'n'.repeat(65)}.svg`),
+      false,
+      'The file name is too long for an icon name: up to 64 characters. Rename the file and try again.',
+    ],
+    ['the file type', new File([SVG], 'router.png', {type: 'image/png'}), false, 'Choose an SVG file.'],
+    ['the device', svgFile(SVG), true, 'The device did not accept the icon: not-xml: bad'],
+  ])('says why %s refused a file', async (_by, file, asksDevice, message) => {
+    kit.mgmtClient.uploadMenuIcon.mockRejectedValue(new HostApiError('not-xml: bad', 'BAD_REQUEST', undefined, 400));
+
+    await pickIconFile(library(), file);
+
+    expect(uploadError()).toBe(message);
+    expect(kit.mgmtClient.uploadMenuIcon).toHaveBeenCalledTimes(asksDevice ? 1 : 0);
+    expect(names()).toEqual([]);
+  });
+
+  it.each([
+    ['a failed request', new TypeError('Failed to fetch')],
+    ['a timeout', new DOMException('The operation timed out.', 'TimeoutError')],
+  ])('says the device could not be reached after %s, not that it refused the icon', async (_by, error) => {
+    kit.mgmtClient.uploadMenuIcon.mockRejectedValue(error);
+
+    await pickIconFile(library(), svgFile(SVG));
+
+    expect(uploadError()).toBe('Could not reach the device. Check the connection and try again.');
+    expect(names()).toEqual([]);
+  });
+
+  it('disables the upload of a full library and says why', async () => {
+    const icons = Array.from({length: 16}, (_, index) => ({...ROUTER, id: index.toString(16).padStart(12, '0')}));
+
+    await reopen(LAYOUT, icons);
+
+    const upload = buttonByText(library(), 'Upload icon');
+    const note = upload.getAttribute('aria-describedby');
+
+    expect(upload.disabled).toBe(true);
+    expect(note).not.toBeNull();
+    expect(target.querySelector(`[id="${note ?? ''}"]`)?.textContent?.trim()).toBe(
+      'The library is full: delete an icon first.',
+    );
+  });
+
+  it('asks first, naming the groups that lose the icon, then deletes it and draws them without one', async () => {
+    await reopen(WITH_UPLOAD, [ROUTER, NAS]);
+
+    const deleteButton = (): Control => library().querySelector('[data-icon-delete="409e07ee29bf"]') as Control;
+
+    expect(deleteButton().getAttribute('aria-label')).toBe('Delete icon router');
+
+    deleteButton().click();
+    flushSync();
+
+    const layer = kit.services.overlayRuntime.store.layers.find((candidate) => candidate.state !== 'closed');
+
+    expect(layer?.shell?.title).toBe('Delete the icon “router”?');
+    expect(layer?.shell?.description).toBe('Groups that use it will have no icon: Network, Storage.');
+
+    buttonByText(dialog(), 'Cancel').click();
+    await settle();
+
+    expect(kit.mgmtClient.deleteMenuIcon).not.toHaveBeenCalled();
+
+    deleteButton().click();
+    flushSync();
+    buttonByText(dialog(), 'Delete').click();
+    await settle();
+    flushSync();
+
+    expect(kit.mgmtClient.deleteMenuIcon).toHaveBeenCalledWith('409e07ee29bf');
+    expect(names()).toEqual(['<b>nas</b>']);
+    expect(target.querySelector('[data-row-id="g-net"] .menu-icon')).toBeNull();
+    expect(kit.menu.layout?.items[1]).toEqual({kind: 'group', id: 'g-net', title: 'Network', items: []});
+    // The button that was pressed is gone: focus goes to the delete button now in its place.
+    expect(document.activeElement).toBe(library().querySelector('[data-icon-delete="0123456789ab"]'));
+  });
+
+  it('offers no delete until the menu is read, since it cannot tell which groups use the icon', async () => {
+    void unmount(instance);
+    document.body.innerHTML = '';
+    kit = createMenuKit({stored: WITH_UPLOAD, icons: [ROUTER]});
+    kit.mgmtClient.getMenu.mockRejectedValue(new Error('offline'));
+    await kit.menu.load();
+    await kit.menu.loadIcons();
+    ({instance, target} = kit.mountSettings());
+    await settle();
+    flushSync();
+
+    const deleteButton = (): Control => library().querySelector('[data-icon-delete]') as Control;
+
+    expect(kit.menu.loadState).toBe('failed');
+    expect(deleteButton().disabled).toBe(true);
+    expect(buttonByText(library(), 'Upload icon').disabled).toBe(false);
+
+    kit.mgmtClient.getMenu.mockResolvedValue(WITH_UPLOAD);
+    buttonByText(target, 'Retry').click();
+    await settle();
+    flushSync();
+
+    expect(deleteButton().disabled).toBe(false);
+  });
+
+  it('says when no group uses the icon, and when the device could not delete it', async () => {
+    await reopen(LAYOUT, [ROUTER]);
+
+    kit.mgmtClient.deleteMenuIcon.mockRejectedValue(new HostApiError('fail', 'INTERNAL', undefined, 500));
+    (library().querySelector('[data-icon-delete]') as HTMLElement).click();
+    flushSync();
+
+    expect(kit.services.overlayRuntime.store.layers.at(-1)?.shell?.description).toBe('No group uses it.');
+
+    buttonByText(dialog(), 'Delete').click();
+    await settle();
+    flushSync();
+
+    expect(names()).toEqual(['router']);
+    expect(library().querySelector(':scope > mndw-status-notice')?.textContent?.trim()).toBe(
+      'Could not delete the icon on the device.',
+    );
+  });
+
+  it('says the library could not be read while the menu was, and offers to read it again', async () => {
+    void unmount(instance);
+    document.body.innerHTML = '';
+    kit = createMenuKit({stored: LAYOUT});
+    kit.mgmtClient.getMenuIcons.mockRejectedValue(new Error('offline'));
+    await kit.menu.load();
+    await kit.menu.loadIcons();
+    ({instance, target} = kit.mountSettings());
+    await settle();
+    flushSync();
+
+    expect(library().querySelector('mndw-status-notice')?.textContent).toContain(
+      'Could not load your icons from the device.',
+    );
+    expect(target.textContent).not.toContain('Could not load the menu from the device.');
+
+    kit.mgmtClient.getMenuIcons.mockResolvedValue([ROUTER]);
+    buttonByText(library(), 'Retry').click();
+    await settle();
+    flushSync();
+
+    expect(names()).toEqual(['router']);
   });
 });

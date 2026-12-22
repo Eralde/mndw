@@ -680,6 +680,37 @@ describe('Sidebar', () => {
       void unmount(component);
     });
 
+    it('draws an uploaded icon from the library as a mask of its bytes, never as markup', async () => {
+      await loadMenu(stored([
+        {
+          kind: 'group',
+          id: 'g-net',
+          title: 'Network',
+          icon: 'upload:0123456789ab',
+          items: [{kind: 'item', id: 'plugin:wifi'}],
+        },
+      ]));
+      vi.spyOn(services.mgmtClient, 'getMenuIcons').mockResolvedValueOnce([
+        {
+          id: '0123456789ab',
+          name: 'router',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0"/></svg>',
+        },
+      ]);
+      await services.menu.loadIcons();
+
+      const {component, target} = mountSidebar();
+      const mask = target.querySelector<HTMLElement>('button.mndw-sidebar__group > span.menu-icon');
+
+      expect(mask?.getAttribute('aria-hidden')).toBe('true');
+      expect(mask?.style.getPropertyValue('mask-image')).toMatch(
+        /^url\("data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+"\)$/u,
+      );
+      expect(target.querySelector('svg')).toBeNull();
+
+      void unmount(component);
+    });
+
     it('draws a separator only between two drawn rows of its container', async () => {
       await loadMenu(stored([
         {kind: 'separator', id: 's-first'},

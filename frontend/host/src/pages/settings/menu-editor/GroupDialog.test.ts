@@ -3,8 +3,10 @@ import {defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 import titleCases from '../../../runtime/fixtures/mgmt/menu-title-cases.json';
+import type {UploadedMenuIcon} from '../../../layout/menu/menu-icon-library.js';
 import {CURATED_MENU_ICONS} from '../../../layout/menu/menu-icons.js';
 import GroupDialog from './GroupDialog.svelte';
+import {type MenuKit, createMenuKit, pickIconFile} from './menu-editor-test-kit.js';
 
 interface TitleCase {
   name: string;
@@ -30,7 +32,10 @@ const CASES: TitleCase[] = [
   {name: 'a lone surrogate', raw: 'Net\uD800work', valid: false, problem: 'malformed'},
 ];
 
+const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0"/></svg>';
+
 let component: ReturnType<typeof mount> | undefined;
+let kit: MenuKit | undefined;
 
 function open(props: {title?: string; icon?: string} = {}) {
   const close = vi.fn();
@@ -38,7 +43,12 @@ function open(props: {title?: string; icon?: string} = {}) {
 
   document.body.appendChild(target);
 
-  component = mount(GroupDialog, {target, props: {title: props.title ?? '', icon: props.icon, close}});
+  kit ??= createMenuKit();
+  component = mount(GroupDialog, {
+    target,
+    props: {title: props.title ?? '', icon: props.icon, close},
+    context: kit.context(),
+  });
   flushSync();
 
   const input = target.querySelector<Field>('mndw-input');
@@ -55,7 +65,14 @@ function open(props: {title?: string; icon?: string} = {}) {
     throw new Error('the dialog has no icon picker');
   }
 
-  return {close, input, field, picker, save: buttons[1], cancel: buttons[0]};
+  return {close, input, field, picker, target, save: buttons.at(-1), cancel: buttons.at(-2)};
+}
+
+/** The editor's menu store with this library loaded on the device and on the page. */
+async function withLibrary(icons: UploadedMenuIcon[]): Promise<void> {
+  kit = createMenuKit({icons});
+
+  await kit.menu.loadIcons();
 }
 
 beforeAll(() => {
@@ -68,6 +85,7 @@ afterEach(() => {
   }
 
   component = undefined;
+  kit = undefined;
 
   document.body.innerHTML = '';
 });
@@ -174,5 +192,85 @@ describe('GroupDialog', () => {
         expect(close).toHaveBeenCalledWith({title: 'Network', icon});
       },
     );
+
+    describe('with uploaded icons', () => {
+      const ROUTER: UploadedMenuIcon = {id: '409e07ee29bf', name: 'router', svg: SVG};
+      const NAS: UploadedMenuIcon = {id: '0123456789ab', name: '<b>nas</b>', svg: SVG};
+
+      it('lists them by name between "No icon" and the set, the name as text', async () => {
+        await withLibrary([ROUTER, NAS]);
+
+        const {picker} = open({title: 'Network'});
+
+        await picker.updateComplete;
+
+        const radios = [...picker.querySelectorAll('mndw-radio')];
+
+        expect(radios.slice(0, 4).map((radio) => radio.getAttribute('value'))).toEqual([
+          ':none',
+          'upload:409e07ee29bf',
+          'upload:0123456789ab',
+          CURATED_MENU_ICONS[0],
+        ]);
+        expect(radios[2].textContent?.trim()).toBe('<b>nas</b>');
+        expect(radios[2].querySelector('b')).toBeNull();
+        expect(radios[2].querySelector('.menu-icon')).not.toBeNull();
+        expect([...picker.querySelectorAll('.icon-picker__heading')].map((heading) => heading.textContent)).toEqual([
+          'Your icons',
+          'Icon set',
+        ]);
+      });
+
+      it('moves through the uploaded icons and on into the set with the arrow keys', async () => {
+        await withLibrary([ROUTER]);
+
+        const {close, picker, save} = open({title: 'Network'});
+
+        await picker.updateComplete;
+
+        const press = async (key: string): Promise<void> => {
+          picker.querySelector('mndw-radio[aria-checked="true"]')?.dispatchEvent(
+            new KeyboardEvent('keydown', {key, bubbles: true, cancelable: true}),
+          );
+          flushSync();
+          await picker.updateComplete;
+        };
+
+        await press('ArrowDown');
+        save?.click();
+
+        expect(close).toHaveBeenLastCalledWith({title: 'Network', icon: 'upload:409e07ee29bf'});
+
+        await press('ArrowDown');
+        save?.click();
+
+        expect(close).toHaveBeenLastCalledWith({title: 'Network', icon: CURATED_MENU_ICONS[0]});
+
+        await press('ArrowUp');
+        await press('ArrowUp');
+        save?.click();
+
+        expect(close).toHaveBeenLastCalledWith({title: 'Network', icon: undefined});
+      });
+
+      it('selects the icon "Upload…" added, and saves it with the group', async () => {
+        await withLibrary([]);
+
+        kit?.mgmtClient.uploadMenuIcon.mockResolvedValue({icon: ROUTER, created: true});
+
+        const {close, target, save} = open({title: 'Network'});
+
+        await pickIconFile(target, new File([SVG], 'router.svg', {type: 'image/svg+xml'}));
+
+        expect(kit?.mgmtClient.uploadMenuIcon).toHaveBeenCalledWith('router', SVG);
+        expect(target.querySelector('mndw-radio[aria-checked="true"]')?.getAttribute('value')).toBe(
+          'upload:409e07ee29bf',
+        );
+
+        save?.click();
+
+        expect(close).toHaveBeenCalledWith({title: 'Network', icon: 'upload:409e07ee29bf'});
+      });
+    });
   });
 });

@@ -13,6 +13,7 @@ import {
   MGMT_INSTALL_MARGIN_MS,
   MGMT_INSTALL_TIMEOUT_MS,
   MGMT_LIST_URL,
+  MGMT_MENU_ICONS_URL,
   MGMT_MENU_URL,
   MGMT_MUTATION_TIMEOUT_MS,
   MGMT_PALETTE_URL,
@@ -22,6 +23,7 @@ import {
   MGMT_UPLOAD_URL,
 } from '../constants.js';
 import {type MenuLayoutV1, menuLayoutSchema} from '../layout/menu/menu-layout.js';
+import {type UploadedMenuIcon, menuIconCreatedSchema, menuIconListSchema} from '../layout/menu/menu-icon-library.js';
 import {decodeMgmtList, decodeMgmtListEntry} from '../runtime/mgmt-list-schema.js';
 import {decodeDeviceHardware, emptySwitchports} from '../runtime/device-info-schema.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
@@ -83,6 +85,12 @@ export interface MenuWriteOptions {
   keepalive?: boolean;
 }
 
+export interface MenuIconUploadResult {
+  icon: UploadedMenuIcon;
+  /** False when the library held the same bytes already: the answer is the icon stored before. */
+  created: boolean;
+}
+
 export interface MgmtClient {
   listPlugins(): Promise<PluginListEntry[]>;
   uploadPlugin(file: File): Promise<UploadResult>;
@@ -110,6 +118,11 @@ export interface MgmtClient {
   putMenu(layout: MenuLayoutV1, options?: MenuWriteOptions): Promise<void>;
   /** Removes the stored layout; the computed default applies again. */
   deleteMenu(options?: MenuWriteOptions): Promise<void>;
+  /** The icon library in upload order. A body the host cannot decode is an error. */
+  getMenuIcons(): Promise<UploadedMenuIcon[]>;
+  uploadMenuIcon(name: string, svg: string): Promise<MenuIconUploadResult>;
+  /** Removes the icon; the device also clears it from every group of the stored menu. */
+  deleteMenuIcon(id: string): Promise<void>;
   getTelemetry(): Promise<{enabled: boolean}>;
   setTelemetry(enabled: boolean): Promise<void>;
 }
@@ -448,6 +461,52 @@ export function createMgmtClient(
       const response = await rest.request(MGMT_MENU_URL, {
         method: 'DELETE',
         ...(options?.keepalive === true ? {keepalive: true} : {}),
+        signal: timeout('mutation'),
+        response: 'raw',
+      });
+
+      await expectNoContent(response);
+    },
+
+    async getMenuIcons(): Promise<UploadedMenuIcon[]> {
+      const body = await rest.request(MGMT_MENU_ICONS_URL, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: timeout('read'),
+      });
+      const decoded = menuIconListSchema.safeParse(body);
+
+      if (!decoded.success) {
+        throw new MgmtError('The device returned an unexpected icon list.', 'UNKNOWN');
+      }
+
+      return decoded.data.icons;
+    },
+
+    async uploadMenuIcon(name: string, svg: string): Promise<MenuIconUploadResult> {
+      const response = await rest.request(MGMT_MENU_ICONS_URL, {
+        method: 'POST',
+        json: {name, svg},
+        signal: timeout('mutation'),
+        response: 'raw',
+      });
+
+      if (response.status !== 200 && response.status !== 201) {
+        throw new MgmtError('The device returned an unexpected response.', 'UNKNOWN');
+      }
+
+      const decoded = menuIconCreatedSchema.safeParse(await rest.parseJson(response));
+
+      if (!decoded.success) {
+        throw new MgmtError('The device returned an unexpected icon.', 'UNKNOWN');
+      }
+
+      return {icon: decoded.data.icon, created: response.status === 201};
+    },
+
+    async deleteMenuIcon(id: string): Promise<void> {
+      const response = await rest.request(`${MGMT_MENU_ICONS_URL}/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
         signal: timeout('mutation'),
         response: 'raw',
       });

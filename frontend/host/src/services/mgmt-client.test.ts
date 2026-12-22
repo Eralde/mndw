@@ -3,6 +3,8 @@ import {type Mock, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PaletteTokenMap} from '@mndw/sdk';
 import type {PluginCapability} from '@mndw/sdk-internal';
 import type {MenuLayoutV1} from '../layout/menu/menu-layout.js';
+import iconCreated from '../runtime/fixtures/mgmt/menu-icon-created.json';
+import iconList from '../runtime/fixtures/mgmt/menu-icons.json';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
 import {withPendingUpdate} from '../testing/plugin-update.js';
 import {CSRF_HEADERS} from './csrf.js';
@@ -742,6 +744,74 @@ describe('mgmt-client menu', () => {
     expect(fetchImpl.mock.calls[0][0]).toBe('/api/mgmt/menu');
     expect(fetchImpl.mock.calls[0][1]?.method).toBe('DELETE');
     await expect(client.deleteMenu()).rejects.toMatchObject({code: 'UNKNOWN'});
+  });
+});
+
+// The icon goldens are the daemon's own answers. Its JSON escapes < and > as \u003c and \u003e, so the tests compare
+// decoded values, never the text.
+describe('mgmt-client menu icons', () => {
+  it('getMenuIcons GETs the icon list without caching and decodes the golden answer losslessly', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, iconList));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    expect(await client.getMenuIcons()).toEqual(iconList.icons);
+    expect(fetchImpl).toHaveBeenCalledWith(
+      '/api/mgmt/menu/icons',
+      expect.objectContaining({method: 'GET', cache: 'no-store', signal: expect.any(AbortSignal)}),
+    );
+  });
+
+  it.each([
+    {},
+    {icons: null},
+    {icons: [{id: 'XYZ', name: 'router', svg: '<svg/>'}]},
+    {icons: [{...iconCreated.icon, extra: true}]},
+  ])('rejects the icon list %j with MgmtError', async (body) => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, body));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await expect(client.getMenuIcons()).rejects.toBeInstanceOf(MgmtError);
+  });
+
+  it.each([[201, true], [200, false]])(
+    'uploadMenuIcon POSTs name and SVG with the CSRF header; %d means created: %s',
+    async (status, created) => {
+      fetchImpl.mockResolvedValue(jsonResponse(status, iconCreated));
+
+      const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+      expect(await client.uploadMenuIcon('router', '<svg/>')).toEqual({icon: iconCreated.icon, created});
+
+      const [url, init] = fetchImpl.mock.calls[0];
+
+      expect(url).toBe('/api/mgmt/menu/icons');
+      expect(init?.method).toBe('POST');
+      expect(JSON.parse(init?.body as string)).toEqual({name: 'router', svg: '<svg/>'});
+      expect(init?.headers).toMatchObject({'Content-Type': 'application/json', ...CSRF_HEADERS});
+    },
+  );
+
+  it('uploadMenuIcon rejects a refusal with the device message', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(400, {error: {code: 'BAD_REQUEST', message: 'not-xml: bad'}}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await expect(client.uploadMenuIcon('router', '<svg')).rejects.toMatchObject({status: 400, message: 'not-xml: bad'});
+  });
+
+  it('deleteMenuIcon sends DELETE to the icon and accepts only 204', async () => {
+    fetchImpl.mockResolvedValueOnce(new Response(null, {status: 204}));
+    fetchImpl.mockResolvedValueOnce(new Response(null, {status: 200}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await client.deleteMenuIcon('409e07ee29bf');
+
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/mgmt/menu/icons/409e07ee29bf');
+    expect(fetchImpl.mock.calls[0][1]?.method).toBe('DELETE');
+    await expect(client.deleteMenuIcon('409e07ee29bf')).rejects.toMatchObject({code: 'UNKNOWN'});
   });
 });
 

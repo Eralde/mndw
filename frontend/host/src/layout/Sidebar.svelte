@@ -11,7 +11,6 @@ import {HOST_PATHS} from '../router/host-routes.js';
 import {type MenuNavItem, getMenuNavItems} from './menu/menu-store.svelte.js';
 import MenuIcon from '../pages/settings/menu-editor/MenuIcon.svelte';
 import {type ResolvedGroup, type ResolvedItem, defaultMenuLayout, resolveMenu} from './menu/menu-layout.js';
-import {KNOWN_MENU_ICONS} from './menu/menu-icons.js';
 
 const services = getHostServices();
 const registry = services.registry;
@@ -42,7 +41,7 @@ const rows = $derived.by(() => {
 
   const items = getMenuNavItems(registry);
 
-  return resolveMenu(menu.layout ?? defaultMenuLayout(items), items, KNOWN_MENU_ICONS);
+  return resolveMenu(menu.layout ?? defaultMenuLayout(items), items, menu.knownIcons);
 });
 
 const currentPath = $derived.by(() => {

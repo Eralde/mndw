@@ -1,5 +1,9 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import iconList from '../../runtime/fixtures/mgmt/menu-icons.json';
+import type {MenuIconUploadResult} from '../../services/mgmt-client.js';
+import {HostApiError} from '../../services/rest.js';
+import type {UploadedMenuIcon} from './menu-icon-library.js';
 import {
   type MenuAvailableItem,
   type MenuLayoutV1,
@@ -51,6 +55,9 @@ interface Fixture {
   getMenu: ReturnType<typeof vi.fn<() => Promise<MenuState>>>;
   putMenu: ReturnType<typeof vi.fn<(layout: MenuLayoutV1, options?: {keepalive?: boolean}) => Promise<void>>>;
   deleteMenu: ReturnType<typeof vi.fn<(options?: {keepalive?: boolean}) => Promise<void>>>;
+  getMenuIcons: ReturnType<typeof vi.fn<() => Promise<UploadedMenuIcon[]>>>;
+  uploadMenuIcon: ReturnType<typeof vi.fn<(name: string, svg: string) => Promise<MenuIconUploadResult>>>;
+  deleteMenuIcon: ReturnType<typeof vi.fn<(id: string) => Promise<void>>>;
   dismissKey: ReturnType<typeof vi.fn<(key: string) => void>>;
   storage: Map<string, string>;
   available: {items: MenuAvailableItem[]};
@@ -63,12 +70,15 @@ const setup = async (stored: MenuState = STORED, over: Partial<MenuStoreDeps> = 
     Promise.resolve()
   );
   const deleteMenu = vi.fn<(options?: {keepalive?: boolean}) => Promise<void>>(() => Promise.resolve());
+  const getMenuIcons = vi.fn<() => Promise<UploadedMenuIcon[]>>(() => Promise.resolve([]));
+  const uploadMenuIcon = vi.fn<(name: string, svg: string) => Promise<MenuIconUploadResult>>();
+  const deleteMenuIcon = vi.fn<(id: string) => Promise<void>>(() => Promise.resolve());
   const dismissKey = vi.fn<(key: string) => void>();
   const storage = new Map<string, string>();
   const available = {items: [...ALL]};
   const installed: Fixture['installed'] = {ids: undefined};
   const store = new MenuStore({
-    mgmtClient: {getMenu, putMenu, deleteMenu},
+    mgmtClient: {getMenu, putMenu, deleteMenu, getMenuIcons, uploadMenuIcon, deleteMenuIcon},
     getAvailable: () => available.items,
     getInstalledIds: () => installed.ids,
     toast: {dismissKey},
@@ -81,7 +91,19 @@ const setup = async (stored: MenuState = STORED, over: Partial<MenuStoreDeps> = 
 
   await store.load();
 
-  return {store, getMenu, putMenu, deleteMenu, dismissKey, storage, available, installed};
+  return {
+    store,
+    getMenu,
+    putMenu,
+    deleteMenu,
+    getMenuIcons,
+    uploadMenuIcon,
+    deleteMenuIcon,
+    dismissKey,
+    storage,
+    available,
+    installed,
+  };
 };
 
 describe('MenuStore', () => {
@@ -693,5 +715,287 @@ describe('MenuStore', () => {
 
       expect(store.isCollapsed('g-new')).toBe(false);
     });
+  });
+});
+
+// The daemon's own answer: the library with one icon.
+const ROUTER = iconList.icons[0];
+const ROUTER_REF = `upload:${ROUTER.id}`;
+const GOOD_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0"/></svg>';
+
+const WITH_ICON: MenuLayoutV1 = {
+  version: 1,
+  items: [
+    {kind: 'item', id: 'host:dashboard'},
+    {kind: 'group', id: 'g-net', title: 'Network', icon: ROUTER_REF, items: [{kind: 'item', id: 'plugin:alpha'}]},
+  ],
+};
+
+const svgFile = (content: string | Uint8Array<ArrayBuffer>, name = 'router.svg'): File => {
+  return new File([content], name, {type: 'image/svg+xml'});
+};
+
+const iconOf = (id: string, name = id): UploadedMenuIcon => ({id, name, svg: GOOD_SVG});
+
+const checkThrows = vi.hoisted(() => ({value: false}));
+
+vi.mock('./svg-icon-check.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./svg-icon-check.js')>();
+
+  return {
+    ...actual,
+    checkSvgIcon: (bytes: Uint8Array) => {
+      if (checkThrows.value) {
+        throw new Error('the checker broke');
+      }
+
+      return actual.checkSvgIcon(bytes);
+    },
+  };
+});
+
+describe('MenuStore icon library', () => {
+  const withLibrary = async (stored: MenuState, icons: UploadedMenuIcon[]): Promise<Fixture> => {
+    const fixture = await setup(stored);
+
+    fixture.getMenuIcons.mockResolvedValue(icons);
+    await fixture.store.loadIcons();
+
+    return fixture;
+  };
+
+  afterEach(() => {
+    checkThrows.value = false;
+    vi.useRealTimers();
+  });
+
+  it('reads the library with the menu, knows its references and draws each icon from its bytes', async () => {
+    const {store, getMenuIcons} = await setup(WITH_ICON);
+
+    getMenuIcons.mockResolvedValue([ROUTER]);
+    await store.start();
+
+    expect(store.iconsState).toBe('ready');
+    expect(store.icons).toEqual([ROUTER]);
+    expect(store.knownIcons.has(ROUTER_REF)).toBe(true);
+    expect(store.knownIcons.has('wifi')).toBe(true);
+    expect(store.iconMask(ROUTER.id)).toBe(
+      `url("data:image/svg+xml;base64,${btoa(ROUTER.svg)}")`,
+    );
+    expect(store.iconMask('000000000000')).toBeUndefined();
+  });
+
+  it('marks a failed library read, and the menu\'s "try again" reads it again', async () => {
+    const {store, getMenu, getMenuIcons} = await setup();
+
+    store.clear();
+    getMenu.mockRejectedValueOnce(new Error('offline'));
+    getMenuIcons.mockRejectedValueOnce(new Error('offline'));
+    await store.start();
+
+    expect(store.iconsState).toBe('failed');
+
+    getMenuIcons.mockResolvedValue([ROUTER]);
+    await store.load();
+
+    expect(store.iconsState).toBe('ready');
+    expect(store.icons).toEqual([ROUTER]);
+  });
+
+  it('uploads a checked file under its name and keeps it in the library, outside the history', async () => {
+    const {store, uploadMenuIcon} = await withLibrary(STORED, []);
+
+    uploadMenuIcon.mockResolvedValue({icon: ROUTER, created: true});
+
+    expect(await store.uploadIcon(svgFile(GOOD_SVG))).toEqual({ok: true, icon: ROUTER});
+    expect(uploadMenuIcon).toHaveBeenCalledWith('router', GOOD_SVG);
+    expect(store.icons).toEqual([ROUTER]);
+    expect(store.canUndo).toBe(false);
+  });
+
+  it('sends a leading BOM as it is, so the device stores exactly the file', async () => {
+    const {store, uploadMenuIcon} = await withLibrary(STORED, []);
+    const bytes = new Uint8Array([0xef, 0xbb, 0xbf, ...new TextEncoder().encode(GOOD_SVG)]);
+
+    uploadMenuIcon.mockResolvedValue({icon: ROUTER, created: true});
+    await store.uploadIcon(svgFile(bytes));
+
+    expect(uploadMenuIcon).toHaveBeenCalledWith('router', `\ufeff${GOOD_SVG}`);
+  });
+
+  it.each<[string, File, unknown]>([
+    ['the name rule', svgFile(GOOD_SVG, '\u202e.svg'), {kind: 'name-invalid'}],
+    ['the host check', svgFile('<svg xmlns="http://www.w3.org/2000/svg"/>'), {kind: 'refused', reason: 'no-viewbox'}],
+    ['the size limit', svgFile(GOOD_SVG.padEnd(8193, ' ')), {kind: 'refused', reason: 'too-large'}],
+  ])('refuses a file by %s without asking the device', async (_rule, file, problem) => {
+    const {store, uploadMenuIcon} = await withLibrary(STORED, []);
+
+    expect(await store.uploadIcon(file)).toEqual({ok: false, problem});
+    expect(uploadMenuIcon).not.toHaveBeenCalled();
+  });
+
+  it('refuses a file when the check itself throws', async () => {
+    const {store, uploadMenuIcon} = await withLibrary(STORED, []);
+
+    checkThrows.value = true;
+
+    expect(await store.uploadIcon(svgFile(GOOD_SVG))).toEqual({
+      ok: false,
+      problem: {kind: 'refused', reason: undefined},
+    });
+    expect(uploadMenuIcon).not.toHaveBeenCalled();
+  });
+
+  it('refuses an upload into a full library without asking the device', async () => {
+    const icons = Array.from({length: 16}, (_, index) => iconOf(index.toString(16).padStart(12, '0')));
+    const {store, uploadMenuIcon} = await withLibrary(STORED, icons);
+
+    expect(await store.uploadIcon(svgFile(GOOD_SVG))).toEqual({ok: false, problem: {kind: 'full'}});
+    expect(uploadMenuIcon).not.toHaveBeenCalled();
+  });
+
+  it('gives the device\'s refusal and reads the library and the menu again', async () => {
+    const {store, uploadMenuIcon, getMenu, getMenuIcons} = await withLibrary(STORED, []);
+
+    uploadMenuIcon.mockRejectedValue(new HostApiError('not-xml: bad', 'BAD_REQUEST', undefined, 400));
+    getMenu.mockClear();
+    getMenuIcons.mockClear();
+
+    expect(await store.uploadIcon(svgFile(GOOD_SVG))).toEqual({
+      ok: false,
+      problem: {kind: 'rejected', message: 'not-xml: bad'},
+    });
+    expect(getMenuIcons).toHaveBeenCalledTimes(1);
+    expect(getMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['a failed request', new TypeError('Failed to fetch')],
+    ['a timeout', new DOMException('The operation timed out.', 'TimeoutError')],
+  ])('says the device could not be reached after %s and reads the library again', async (_by, error) => {
+    const {store, uploadMenuIcon, getMenuIcons} = await withLibrary(STORED, []);
+
+    uploadMenuIcon.mockRejectedValue(error);
+    getMenuIcons.mockClear();
+
+    expect(await store.uploadIcon(svgFile(GOOD_SVG))).toEqual({ok: false, problem: {kind: 'unreachable'}});
+    expect(getMenuIcons).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps one entry when the same file is uploaded again', async () => {
+    const {store, uploadMenuIcon} = await withLibrary(STORED, [ROUTER]);
+
+    uploadMenuIcon.mockResolvedValue({icon: ROUTER, created: false});
+
+    expect(await store.uploadIcon(svgFile(GOOD_SVG))).toEqual({ok: true, icon: ROUTER});
+    expect(store.icons).toEqual([ROUTER]);
+  });
+
+  it('reads the library and the menu again after an upload the device had and the page did not, behind a read in flight', async () => {
+    const {store, getMenu, getMenuIcons, uploadMenuIcon} = await withLibrary(STORED, []);
+    const other = iconOf('0123456789ab', 'nas');
+    let answerOld!: (icons: UploadedMenuIcon[]) => void;
+
+    getMenu.mockClear();
+    getMenuIcons.mockClear();
+    getMenuIcons.mockReturnValueOnce(
+      new Promise((resolve) => {
+        answerOld = resolve;
+      }),
+    );
+
+    const oldRead = store.loadIcons();
+
+    // Another browser uploaded this file and one more.
+    getMenuIcons.mockResolvedValue([ROUTER, other]);
+    uploadMenuIcon.mockResolvedValue({icon: ROUTER, created: false});
+    await store.uploadIcon(svgFile(GOOD_SVG));
+    answerOld([]);
+    await oldRead;
+    // The read queued behind the old one runs now; nothing here asks for one.
+    await new Promise((resolve) => setTimeout(resolve));
+
+    expect(getMenuIcons).toHaveBeenCalledTimes(2);
+    expect(getMenu).toHaveBeenCalledTimes(1);
+    expect(store.icons).toEqual([ROUTER, other]);
+  });
+
+  it('ignores a library read that an upload overtook', async () => {
+    const {store, getMenuIcons, uploadMenuIcon} = await withLibrary(STORED, []);
+    let answer!: (icons: UploadedMenuIcon[]) => void;
+
+    getMenuIcons.mockReturnValue(
+      new Promise((resolve) => {
+        answer = resolve;
+      }),
+    );
+
+    const reading = store.loadIcons();
+
+    uploadMenuIcon.mockResolvedValue({icon: ROUTER, created: true});
+    await store.uploadIcon(svgFile(GOOD_SVG));
+    answer([]);
+    await reading;
+
+    expect(store.icons).toEqual([ROUTER]);
+  });
+
+  it('deletes an icon and drops it from the menu without a history step or a write', async () => {
+    vi.useFakeTimers();
+
+    const {store, deleteMenuIcon, putMenu} = await withLibrary(WITH_ICON, [ROUTER]);
+
+    expect(await store.deleteIcon(ROUTER.id)).toBe(true);
+    expect(deleteMenuIcon).toHaveBeenCalledWith(ROUTER.id);
+    expect(store.icons).toEqual([]);
+    expect(store.layout?.items[1]).toEqual({
+      kind: 'group',
+      id: 'g-net',
+      title: 'Network',
+      items: [{kind: 'item', id: 'plugin:alpha'}],
+    });
+    expect(store.canUndo).toBe(false);
+    expect(store.saveState).toBe('idle');
+
+    await vi.advanceTimersByTimeAsync(MENU_SAVE_DELAY_MS);
+
+    expect(putMenu).not.toHaveBeenCalled();
+  });
+
+  it('takes an icon another browser deleted as gone, and reads the library and the menu again', async () => {
+    const {store, deleteMenuIcon, getMenu, getMenuIcons} = await withLibrary(WITH_ICON, [ROUTER]);
+
+    deleteMenuIcon.mockRejectedValue(new HostApiError('Icon not found.', 'NOT_FOUND', undefined, 404));
+    getMenu.mockClear();
+    getMenuIcons.mockClear();
+
+    expect(await store.deleteIcon(ROUTER.id)).toBe(true);
+    expect(store.icons).toEqual([]);
+    expect(getMenuIcons).toHaveBeenCalledTimes(1);
+    expect(getMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the icon when the device fails to delete it, and reads the library and the menu again', async () => {
+    const {store, deleteMenuIcon, getMenu, getMenuIcons} = await withLibrary(WITH_ICON, [ROUTER]);
+
+    deleteMenuIcon.mockRejectedValue(new HostApiError('Could not delete the icon.', 'INTERNAL', undefined, 500));
+    getMenu.mockClear();
+    getMenuIcons.mockClear();
+
+    expect(await store.deleteIcon(ROUTER.id)).toBe(false);
+    expect(store.icons).toEqual([ROUTER]);
+    expect(store.layout).toEqual(WITH_ICON);
+    expect(getMenuIcons).toHaveBeenCalledTimes(1);
+    expect(getMenu).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets the library at logout', async () => {
+    const {store} = await withLibrary(WITH_ICON, [ROUTER]);
+
+    store.clear();
+
+    expect(store.icons).toEqual([]);
+    expect(store.iconsState).toBe('idle');
+    expect(store.knownIcons.has(ROUTER_REF)).toBe(false);
   });
 });

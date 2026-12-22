@@ -1,9 +1,12 @@
 import '@mndw/sdk/tokens.css';
 import '@mndw/ui/styles.css';
 import {defineMndwUi} from '@mndw/ui';
+import iconSpriteUrl from '@mndw/ui/icons.svg?url&no-inline';
 import {mount as mountSvelte} from 'svelte';
+import OverlayHost from '../src/components/overlay/OverlayHost.svelte';
 import type {HostServices} from '../src/host-services.js';
 import {createHostServicesContext} from '../src/host-services-context.js';
+import type {UploadedMenuIcon} from '../src/layout/menu/menu-icon-library.js';
 import type {MenuLayoutV1, MenuState} from '../src/layout/menu/menu-layout.js';
 import {MenuStore, getMenuNavItems} from '../src/layout/menu/menu-store.svelte.js';
 import MenuSettings from '../src/pages/settings/menu-editor/MenuSettings.svelte';
@@ -33,6 +36,7 @@ const STORED: MenuLayoutV1 = {
       kind: 'group',
       id: 'g-net',
       title: 'Network',
+      icon: 'upload:409e07ee29bf',
       items: [{kind: 'item', id: 'plugin:backup'}, {kind: 'item', id: 'plugin:wifi'}],
     },
     {kind: 'group', id: 'g-tools', title: 'Tools', items: []},
@@ -56,7 +60,25 @@ const pageOf = (name: string, label: string): LoadedPage => {
   return {entry, module: {createInstance: () => undefined}} as unknown as LoadedPage;
 };
 
-defineMndwUi();
+// The device library: a router and a storage box, drawn with strokes and fills as icon files usually are.
+const ICONS: UploadedMenuIcon[] = [
+  {
+    id: '409e07ee29bf',
+    name: 'router',
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#000" stroke-width="2">'
+      + '<rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 13V6M17 13V6M7 16.5h.01M11 16.5h.01"/></svg>',
+  },
+  {
+    id: '0123456789ab',
+    name: 'nas',
+    svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">'
+      + '<rect x="4" y="3" width="16" height="8" rx="1.5"/><rect x="4" y="13" width="16" height="8" rx="1.5"/></svg>',
+  },
+];
+
+defineMndwUi({iconSpriteUrl});
+
+document.documentElement.dataset.theme = new URLSearchParams(location.search).get('theme') ?? 'light';
 
 const pages = [pageOf('backup', 'Backup'), pageOf('wifi', 'Wi-Fi system')];
 const registry = {getPages: () => pages} as unknown as PluginRegistry;
@@ -65,6 +87,9 @@ const menu = new MenuStore({
     getMenu: () => Promise.resolve<MenuState>(STORED),
     putMenu: () => Promise.resolve(),
     deleteMenu: () => Promise.resolve(),
+    getMenuIcons: () => Promise.resolve(ICONS),
+    uploadMenuIcon: () => Promise.reject(new Error('This page does not upload.')),
+    deleteMenuIcon: () => Promise.resolve(),
   },
   getAvailable: () => getMenuNavItems(registry),
 });
@@ -91,6 +116,7 @@ await menu.load();
 const app = document.getElementById('app') as HTMLElement;
 
 mountSvelte(MenuSettings, {target: app, context: createHostServicesContext(services)});
+mountSvelte(OverlayHost, {target: document.body, props: {runtime: overlayRuntime}});
 
 // The settings page is taller than the window, so a finger that scrolls it instead of dragging shows.
 const spacer = document.createElement('div');

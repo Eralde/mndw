@@ -13,7 +13,6 @@ import {
   resolveMenu,
   updateGroup,
 } from '../../../layout/menu/menu-layout.js';
-import {KNOWN_MENU_ICONS} from '../../../layout/menu/menu-icons.js';
 import {
   MENU_GROUP_DELETED_TOAST_KEY,
   type MenuNavItem,
@@ -50,6 +49,8 @@ export interface MenuActionsDeps {
   announce: (text: string) => void;
   /** Puts focus on a control of a row once the list is drawn; `undefined` is the list itself (the row is gone). */
   focus: (target: FocusTarget | undefined) => void;
+  /** The host services for the group dialog: its icon picker draws and uploads icons of the library. */
+  context: Map<unknown, unknown>;
 }
 
 /**
@@ -65,7 +66,7 @@ export class MenuActions {
 
   /** The rows the editor lists, as the sidebar would resolve them. Reactive while read inside a derived or an effect. */
   public get rows(): ResolvedEntry<MenuNavItem>[] {
-    return resolveMenu(this.deps.menu.current, getMenuNavItems(this.deps.registry), KNOWN_MENU_ICONS);
+    return resolveMenu(this.deps.menu.current, getMenuNavItems(this.deps.registry), this.deps.menu.knownIcons);
   }
 
   public moveUp(id: string, control: RowControl): void {
@@ -305,6 +306,7 @@ export class MenuActions {
     }>(this.deps.overlay, GroupDialog, {
       title: hostT(id === undefined ? `${T}group-dialog-new` : `${T}group-dialog-edit`),
       props: {title: initial?.title ?? '', icon: initial?.icon},
+      context: this.deps.context,
     });
     const event = await session.closed;
 

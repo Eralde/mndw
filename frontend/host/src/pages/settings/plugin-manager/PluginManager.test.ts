@@ -80,6 +80,9 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     getMenu: vi.fn().mockResolvedValue(null),
     putMenu: vi.fn().mockResolvedValue(undefined),
     deleteMenu: vi.fn().mockResolvedValue(undefined),
+    getMenuIcons: vi.fn().mockResolvedValue([]),
+    uploadMenuIcon: vi.fn(),
+    deleteMenuIcon: vi.fn().mockResolvedValue(undefined),
     getTelemetry: vi.fn().mockResolvedValue({enabled: false}),
     setTelemetry: vi.fn().mockResolvedValue(undefined),
   } as Mocked<MgmtClient>;

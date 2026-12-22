@@ -1,7 +1,10 @@
 <script lang="ts">
 import type {MndwRadioGroup} from '@mndw/ui';
+import {getHostServices} from '../../../host-services-context.js';
+import {uploadIconRef} from '../../../layout/menu/menu-icon-library.js';
 import {CURATED_MENU_ICONS} from '../../../layout/menu/menu-icons.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import IconUploadButton from './IconUploadButton.svelte';
 import MenuIcon from './MenuIcon.svelte';
 
 interface Props {
@@ -16,6 +19,7 @@ const NO_ICON = ':none';
 
 let {value, onchange}: Props = $props();
 
+const menu = getHostServices().menu;
 const label = $derived(hostT('settings.menu-editor.group-icon'));
 
 function handleChange(event: Event): void {
@@ -38,7 +42,23 @@ function handleChange(event: Event): void {
       onchange={handleChange}
     >
       <mndw-radio value={NO_ICON}>{hostT('settings.menu-editor.group-icon-none')}</mndw-radio>
-      <!-- The icons the user uploaded go here, between "No icon" and the set. -->
+      <!-- The headings only split the list for the eye: a radio group holds radios, and each icon's name says what it is. -->
+      {#if menu.icons.length > 0}
+        <span
+          class="icon-picker__heading"
+          aria-hidden="true"
+        >{hostT('settings.menu-editor.icons-group-heading')}</span>
+        {#each menu.icons as icon (icon.id)}
+          <mndw-radio value={uploadIconRef(icon.id)}>
+            <MenuIcon icon={{kind: 'upload', id: icon.id}} />
+            {icon.name}
+          </mndw-radio>
+        {/each}
+        <span
+          class="icon-picker__heading"
+          aria-hidden="true"
+        >{hostT('settings.menu-editor.icons-set-heading')}</span>
+      {/if}
       {#each CURATED_MENU_ICONS as name (name)}
         <mndw-radio value={name}>
           <MenuIcon icon={{kind: 'curated', name}} />
@@ -47,6 +67,10 @@ function handleChange(event: Event): void {
       {/each}
     </mndw-radio-group>
   </div>
+  <IconUploadButton
+    label={hostT('settings.menu-editor.icons-upload-short')}
+    onuploaded={(icon) => onchange(uploadIconRef(icon.id))}
+  />
 </div>
 
 <style>
@@ -59,6 +83,14 @@ function handleChange(event: Event): void {
   color: var(--mndw-text);
   font: var(--mndw-type-body);
   font-weight: var(--mndw-weight-semibold);
+}
+
+/* A heading spans the whole row of the grid it sits in. */
+.icon-picker__heading {
+  grid-column: 1 / -1;
+  margin-top: var(--mndw-space-1);
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
 }
 
 /* The set is long: it scrolls inside the dialog instead of pushing the buttons off a short screen. */

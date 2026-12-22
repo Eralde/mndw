@@ -1,8 +1,9 @@
 <script lang="ts">
 import {onMount} from 'svelte';
 import {MENU_LIMITS} from '../../../layout/menu/menu-layout.js';
-import {getHostServices} from '../../../host-services-context.js';
+import {createHostServicesContext, getHostServices} from '../../../host-services-context.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import IconLibrary from './IconLibrary.svelte';
 import {MenuActions} from './menu-actions.js';
 import MenuEditor from './MenuEditor.svelte';
 import {menuCounts} from './menu-rows.js';
@@ -23,6 +24,7 @@ const actions = new MenuActions({
   toast: services.toast,
   announce: (text) => editor?.announce(text),
   focus: (target) => void editor?.focusTarget(target),
+  context: createHostServicesContext(services),
 });
 
 const loading = $derived(menu.loadState === 'idle' || menu.loadState === 'loading');
@@ -159,6 +161,8 @@ function handleKeydown(event: KeyboardEvent): void {
       {actions}
       readonly={loadFailed}
     />
+
+    <IconLibrary />
   {/if}
 </section>
 

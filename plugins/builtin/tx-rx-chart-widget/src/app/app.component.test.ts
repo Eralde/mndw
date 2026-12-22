@@ -515,6 +515,52 @@ describe('AppComponent', () => {
     expect(chart.getAttribute('aria-label')).toBe('Interface traffic for WAN');
   });
 
+  it('uses the framed chart only when the tile is too narrow for the value axis', async () => {
+    const observers: Array<{callback: ResizeObserverCallback; targets: Element[]}> = [];
+
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        private readonly observer: {callback: ResizeObserverCallback; targets: Element[]};
+
+        public constructor(callback: ResizeObserverCallback) {
+          this.observer = {callback, targets: []};
+
+          observers.push(this.observer);
+        }
+
+        public observe(target: Element): void {
+          this.observer.targets.push(target);
+        }
+
+        public disconnect(): void {}
+      },
+    );
+
+    const {fixture} = await createFixture('eth1', '3000');
+
+    await fixture.componentInstance.ngOnInit();
+    await flushFirstPoll(fixture);
+
+    const chart = queryElement<HTMLElement & {frame: boolean}>(fixture.nativeElement, 'mndw-line-chart');
+    const hostObserver = observers.find((observer) => observer.targets.includes(fixture.nativeElement));
+    const resize = (width: number): void => {
+      hostObserver?.callback(
+        [{target: fixture.nativeElement, contentRect: {width}} as ResizeObserverEntry],
+        {} as ResizeObserver,
+      );
+      fixture.detectChanges();
+    };
+
+    expect(chart.frame).toBe(false);
+
+    resize(200);
+    expect(chart.frame).toBe(true);
+
+    resize(300);
+    expect(chart.frame).toBe(false);
+  });
+
   it('advances chart timestamps when newer RRD data arrives', async () => {
     vi.useFakeTimers();
 

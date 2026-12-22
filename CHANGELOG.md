@@ -54,6 +54,8 @@ A part with nothing in it is left out.
 - When you drag the edge of a card to the top or bottom of the dashboard, the dashboard now keeps scrolling
   while you hold it there, faster nearer the edge, and the edge stays under the pointer.
 - A custom palette saved by an older version no longer falls back to the default colours after an upgrade.
+- The TX/RX traffic card draws a compact full-width chart when the card is narrow, so the graph stays
+  readable with Russian speed labels and gigabit rates; before, the scale labels left it almost no room.
 
 ### For plugin authors
 

@@ -145,3 +145,49 @@ jobs:
 
       - name: Check host
         run: pnpm --filter @mndw/host check
+
+  host-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 2
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Cache Playwright Chromium
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-chromium-${{ hashFiles('pnpm-lock.yaml') }}
+
+      - name: Install Playwright Chromium
+        run: pnpm exec playwright install --with-deps chromium
+
+      - name: Test host browser suites
+        run: pnpm exec playwright test --config build/host-e2e/playwright.config.ts --workers=1
+
+      - name: Upload host browser test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: host-test-results
+          path: build/host-e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7

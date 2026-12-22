@@ -190,7 +190,7 @@ describe('mndw opkg dependencies', () => {
   it('collects base and builtin package dependencies in sorted unique order', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
 
-    expect(collectPackageDependencies(repoRoot)).toEqual(['ttyd', 'wget-ssl']);
+    expect(collectPackageDependencies(repoRoot)).toEqual(['ca-bundle', 'ttyd', 'wget-ssl']);
   });
 
   it('keeps the base dependency in control and feed when no builtin declares packages', () => {
@@ -211,9 +211,9 @@ describe('mndw opkg dependencies', () => {
         sha256: 'abc',
       }], dependencies);
 
-      expect(dependencies).toEqual(['wget-ssl']);
-      expect(control.match(/^Depends:.*$/m)?.[0]).toBe('Depends: wget-ssl');
-      expect(feed.match(/^Depends:.*$/m)?.[0]).toBe('Depends: wget-ssl');
+      expect(dependencies).toEqual(['ca-bundle', 'wget-ssl']);
+      expect(control.match(/^Depends:.*$/m)?.[0]).toBe('Depends: ca-bundle, wget-ssl');
+      expect(feed.match(/^Depends:.*$/m)?.[0]).toBe('Depends: ca-bundle, wget-ssl');
     } finally {
       fs.rmSync(repoRoot, {recursive: true, force: true});
     }
@@ -530,7 +530,7 @@ describe('generateFeed', () => {
       sha256: 'abc',
     }], collectPackageDependencies(repoRoot));
 
-    expect(packages.match(/^Depends:.*$/m)?.[0]).toBe('Depends: ttyd, wget-ssl');
+    expect(packages.match(/^Depends:.*$/m)?.[0]).toBe('Depends: ca-bundle, ttyd, wget-ssl');
   });
 
   it('generates Packages with correct stanza for one arch', () => {
@@ -755,7 +755,7 @@ describe('buildControlTar', () => {
       );
       const control = readTarFile(tarPath, './control').toString('utf8');
 
-      expect(control.match(/^Depends:.*$/m)?.[0]).toBe('Depends: ttyd, wget-ssl');
+      expect(control.match(/^Depends:.*$/m)?.[0]).toBe('Depends: ca-bundle, ttyd, wget-ssl');
     } finally {
       fs.rmSync(outDir, {recursive: true, force: true});
     }
@@ -889,7 +889,7 @@ describe('buildControlTar', () => {
     }
   });
 
-  it('substitutes the feed key id in archived postrm', async () => {
+  it('substitutes the feed key id in archived postrm and omits packages kept on removal', async () => {
     const tmpIpk = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-postrm-key-'));
     const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-ipk-postrm-key-out-'));
     const original = process.env.MNDW_FEED_KEY_ID;
@@ -907,7 +907,13 @@ describe('buildControlTar', () => {
         ].join('\n'),
       );
 
-      const archive = await buildControlTar(tmpIpk, outDir, '0.0.4', 'mipsel-3.4', ['ttyd', 'wget-ssl']);
+      const archive = await buildControlTar(
+        tmpIpk,
+        outDir,
+        '0.0.4',
+        'mipsel-3.4',
+        ['ca-bundle', 'ttyd', 'wget-ssl'],
+      );
       const postrm = readTarFile(archive, './postrm').toString('utf8');
 
       expect(postrm).toBe('FEED_KEY_ID=feed.example+2026\nMNDW_PACKAGE_DEPENDENCIES=ttyd wget-ssl\n');

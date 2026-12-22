@@ -149,7 +149,10 @@ function stagedBuiltinPluginNames(repoRoot: string): string[] {
     .sort();
 }
 
-const BASE_PACKAGE_DEPENDENCIES = ['wget-ssl'] as const;
+const BASE_PACKAGE_DEPENDENCIES = ['ca-bundle', 'wget-ssl'] as const;
+
+// Users install ca-bundle on their own; removing it can break HTTPS in other tools.
+const NON_REMOVABLE_PACKAGE_DEPENDENCIES = new Set(['ca-bundle']);
 
 export function collectPackageDependencies(
   repoRoot: string,
@@ -526,7 +529,11 @@ export async function buildControlTar(
     let content = s === 'postinst' ? substituteControl(normalized, version, arch) : normalized;
 
     if (s === 'postrm') {
-      content = content.replaceAll('__MNDW_PACKAGE_DEPENDENCIES__', dependencies.join(' '));
+      const removalCandidates = dependencies.filter((dependency) =>
+        !NON_REMOVABLE_PACKAGE_DEPENDENCIES.has(dependency)
+      );
+
+      content = content.replaceAll('__MNDW_PACKAGE_DEPENDENCIES__', removalCandidates.join(' '));
 
       if (process.env.MNDW_FEED_KEY_ID !== undefined) {
         content = content.replaceAll('__FEED_KEY_ID__', process.env.MNDW_FEED_KEY_ID);

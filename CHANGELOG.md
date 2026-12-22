@@ -26,6 +26,8 @@ A part with nothing in it is left out.
 - `opkg remove mndw` deletes mndw's temporary files (rollback copies, logs, runtime folders), keeps your data and
   the feed, and prints what is left with one command that deletes the data and unused packages and one that deletes
   the feed.
+- The mndw package installs `ca-bundle` (root certificates for HTTPS) by itself. The removal command printed
+  after `opkg remove mndw` never offers it, since other tools may need it.
 - Deleting a plugin in Settings can also delete the packages it installed: two boxes, both checked, delete its data
   and delete its packages (listed by name; only packages nothing else on the device needs). After the delete a
   notice says which packages were removed or kept.

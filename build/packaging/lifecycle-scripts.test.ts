@@ -1092,7 +1092,7 @@ describe('final removal', () => {
     expect(result.stdout).not.toContain(path.join(root, 'etc', 'opkg', 'mndw-feed.conf'));
   });
 
-  it('removes temporary paths and includes candidates needed only by removed packages', () => {
+  it('removes temporary paths and only offers installed removable packages except ca-bundle', () => {
     const root = makeRoot();
     const dataFile = path.join(root, 'var', 'lib', 'mndw', 'state.json');
     const secretFile = path.join(root, 'var', 'lib', 'mndw-secrets', 'rci-session.key');
@@ -1136,14 +1136,13 @@ describe('final removal', () => {
       [
         'Package: mndw',
         'Status: install user installed',
-        'Depends: ttyd, wget-ssl',
+        'Depends: ca-bundle, ttyd, wget-ssl',
         '',
         'Package: ttyd',
         'Status: install user installed',
         '',
         'Package: wget-ssl',
         'Status: install user installed',
-        'Depends: ca-bundle',
         '',
         'Package: ca-bundle',
         'Status: install user installed',
@@ -1162,7 +1161,7 @@ describe('final removal', () => {
     );
     writeExecutable(
       daemonPath,
-      '#!/bin/sh\nprintf "ca-bundle user-plugin\\nplugin-safe user-plugin\\nplugin-shared user-plugin\\nnot-installed user-plugin\\n"\n',
+      '#!/bin/sh\nprintf "plugin-safe user-plugin\\nplugin-shared user-plugin\\nnot-installed user-plugin\\n"\n',
     );
 
     for (const relativePath of temporaryFiles) {
@@ -1186,7 +1185,7 @@ describe('final removal', () => {
     });
     const dataCommand =
       `rm -rf '${path.join(root, 'var', 'lib', 'mndw')}' '${path.join(root, 'var', 'lib', 'mndw-secrets')}'`
-      + ' && opkg remove plugin-safe ttyd wget-ssl ca-bundle';
+      + ' && opkg remove plugin-safe ttyd wget-ssl';
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(fs.readFileSync(dataFile, 'utf8')).toBe('preserve');
@@ -1204,7 +1203,7 @@ describe('final removal', () => {
     expect(result.stdout).toContain(`  ${path.join(root, 'var', 'lib', 'mndw-secrets')}`);
     expect(result.stdout).not.toContain('plugin-shared');
     expect(result.stdout).not.toContain('not-installed');
-    expect(result.stdout).toContain('ca-bundle');
+    expect(result.stdout).not.toContain('ca-bundle');
     expect(result.stdout).toContain(dataCommand);
     expect(result.stdout).toContain(
       `rm -f '${path.join(root, 'etc', 'opkg', 'mndw-feed.conf')}' '${

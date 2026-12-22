@@ -38,6 +38,7 @@ import (
 	"mndwd/internal/opkg"
 	"mndwd/internal/palette"
 	"mndwd/internal/pluginhost/services"
+	"mndwd/internal/pluginrepo"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
@@ -337,6 +338,7 @@ type mgmtServices struct {
 	telemetrySession     mgmt.TelemetrySession
 	deviceFacts          mgmt.DeviceFactsLearner
 	events               *events.InternalPublisher
+	repository           mgmt.RepositoryService
 }
 
 type accessAssembly struct {
@@ -434,6 +436,24 @@ var hostExecutable = os.Executable
 // even with a startup error, so the caller decides whether to unwind them.
 func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store, verifier *authz.Verifier, logger *slog.Logger, lifetime context.Context) (*components, error) {
 	cfg = cfg.withDefaults()
+
+	repositoryKeys, err := parseRepositoryKeyList(cfg.RepositoryKeys)
+	if err != nil {
+		return &components{}, fmt.Errorf("repository keys: %w", err)
+	}
+	activeRepository := pluginrepo.Repo{URL: cfg.RepositoryURL, Keys: repositoryKeys}
+	if configured := store.Snapshot().Settings.Repository; configured != nil {
+		activeRepository = pluginrepo.Repo{URL: configured.URL, Keys: []string{configured.PublicKey}}
+	}
+	var repository mgmt.RepositoryService
+	openedRepository, err := pluginrepo.New(pluginrepo.Config{
+		Dir: filepath.Join(cfg.DataDir, "repository"), RootsFile: cfg.RepositoryCAFile, ActiveRepo: activeRepository,
+	})
+	if err != nil {
+		logger.Warn("plugin repository store unavailable", "error", err)
+	} else {
+		repository = openedRepository
+	}
 
 	// First, before anything is built that would need a cleanup.
 	hostExecutablePath, err := resolveHostExecutable(hostExecutable)
@@ -547,6 +567,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		telemetrySession:     adaptTelemetrySession(access.session.service),
 		deviceFacts:          sessionDeviceFacts(access.session.service),
 		events:               internalPublisher,
+		repository:           repository,
 	})
 	deviceFetcher, deviceInfoErr := deviceinfo.NewHTTPFetcher(cfg.DeviceURL, logger, deviceinfo.FetcherOptions{})
 
@@ -691,6 +712,7 @@ func rejectWebSocketBody(logger *slog.Logger, next http.Handler) http.Handler {
 // registerMgmt mounts the session-gated management surface and returns its mux so
 // other session-gated routes (e.g. protected palette) can share the gate.
 func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake, services mgmtServices) (*http.ServeMux, func()) {
+	repositoryKeys, _ := parseRepositoryKeyList(core.cfg.RepositoryKeys)
 	mgmtHandler := mgmt.New(mgmt.Config{
 		StagingDir:                        core.cfg.StagingDir(),
 		UserPluginsDir:                    core.cfg.UserPluginsDir,
@@ -709,6 +731,9 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		TelemetrySession:                  services.telemetrySession,
 		DeviceFacts:                       services.deviceFacts,
 		EventPublisher:                    services.events,
+		RepositoryService:                 services.repository,
+		DefaultRepository:                 pluginrepo.Repo{URL: core.cfg.RepositoryURL, Keys: repositoryKeys},
+		DaemonVersion:                     version,
 	})
 
 	mgmtMux := http.NewServeMux()

@@ -246,6 +246,55 @@ func TestBuildComponentsRegistersClosersInConstructionOrder(t *testing.T) {
 	}
 }
 
+func TestBuildComponentsContinuesWhenRepositoryStoreIsUnavailable(t *testing.T) {
+	device := newFrontDoorIPv4Server(http.NotFoundHandler())
+	t.Cleanup(device.Close)
+
+	fixture := newCleanupFixture(t, device.URL)
+	keyPath := filepath.Join("..", "..", "internal", "pluginrepo", "testdata", "repository", "signatures", "test.pub")
+	key, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatalf("read repository key: %v", err)
+	}
+	fixture.cfg.RepositoryURL = "https://plugins.example.org/"
+	fixture.cfg.RepositoryKeys = string(key)
+	repositoryPath := filepath.Join(fixture.cfg.DataDir, "repository")
+	if err := os.WriteFile(repositoryPath, []byte("not a directory"), 0o600); err != nil {
+		t.Fatalf("make repository path unusable: %v", err)
+	}
+
+	c, err := buildComponents(fixture.cfg, fixture.store, fixture.paletteStore, fixture.verifier, fixture.logger, context.Background())
+	if err != nil {
+		if c != nil {
+			_ = c.Close(context.Background())
+		}
+		t.Fatalf("buildComponents with unavailable repository store: %v", err)
+	}
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
+	if c.handler == nil {
+		t.Fatal("buildComponents returned no handler")
+	}
+	server := newFrontDoorIPv4Server(c.handler)
+	t.Cleanup(server.Close)
+	response, err := http.Get(server.URL + "/api/mgmt/repository")
+	if err != nil {
+		t.Fatalf("GET repository status through built handler: %v", err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("GET repository status = %d", response.StatusCode)
+	}
+	var status struct {
+		Result string `json:"result"`
+	}
+	if err := json.NewDecoder(response.Body).Decode(&status); err != nil {
+		t.Fatalf("decode repository status: %v", err)
+	}
+	if status.Result != "invalid" {
+		t.Fatalf("repository result = %q, want invalid", status.Result)
+	}
+}
+
 // A startup failure before any subsystem is built must be returned as an error, not a panic: assemble unwinds what
 // buildComponents hands back, so the early failure must still return non-nil components.
 func TestAssembleReturnsTheHostExecutableErrorInsteadOfPanicking(t *testing.T) {

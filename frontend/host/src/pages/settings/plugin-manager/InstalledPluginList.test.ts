@@ -375,7 +375,7 @@ describe('InstalledPluginList', () => {
 
     await expandRows(target);
 
-    expect(target.querySelector('.mndw-installed__builtin')?.textContent).toContain('Built-in');
+    expect(target.querySelector('.mndw-installed__source')?.textContent).toContain('Built-in');
     expect(hintOf(target.querySelector('.mndw-installed__toggle'))).toBe('Disable');
     expect(target.querySelector('.mndw-installed__delete')).toBeNull();
 
@@ -577,14 +577,14 @@ describe('InstalledPluginList', () => {
     }
   });
 
-  it('shows a source badge for built-in and uploaded plugins', async () => {
+  it('shows a source badge for built-in, uploaded and repository plugins', async () => {
     await setLocale('en');
 
     const builtin = mountInstalledPluginList({
       items: [plugin({source: 'builtin'})],
     });
 
-    expect(builtin.target.querySelectorAll('.mndw-installed__builtin')).toHaveLength(1);
+    expect(builtin.target.querySelectorAll('.mndw-installed__source')).toHaveLength(1);
     expect(builtin.target.textContent).not.toContain('Source:');
     void unmount(builtin.component);
 
@@ -592,9 +592,16 @@ describe('InstalledPluginList', () => {
       items: [plugin({source: 'upload'})],
     });
 
-    expect(uploaded.target.querySelector('.mndw-installed__builtin')?.textContent).toContain('Uploaded');
+    expect(uploaded.target.querySelector('.mndw-installed__source')?.textContent).toContain('Uploaded');
     expect(uploaded.target.textContent).not.toContain('Source:');
-    await unmount(uploaded.component);
+    void unmount(uploaded.component);
+
+    const fromRepository = mountInstalledPluginList({
+      items: [plugin({source: 'registry'})],
+    });
+
+    expect(fromRepository.target.querySelector('.mndw-installed__source')?.textContent).toContain('From repository');
+    await unmount(fromRepository.component);
     await setLocale('en');
   });
 
@@ -860,7 +867,7 @@ describe('InstalledPluginList', () => {
       expect(title?.querySelector('.mndw-installed__version')?.textContent?.trim()).toBe('v1.0.0');
       expect(title?.querySelector('.mndw-installed__version')?.hasAttribute('title')).toBe(false);
       expect(title?.querySelector('.mndw-installed__type')?.textContent).toContain('Widget');
-      expect(title?.querySelector('.mndw-installed__builtin')?.textContent).toContain('Uploaded');
+      expect(title?.querySelector('.mndw-installed__source')?.textContent).toContain('Uploaded');
       expect(title?.textContent).not.toContain('Running');
       expect(row?.querySelector('[slot="status"] .mndw-installed__status')?.textContent).toContain('Running');
       expect(row?.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle')?.checked).toBe(true);

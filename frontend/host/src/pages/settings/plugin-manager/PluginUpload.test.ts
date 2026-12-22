@@ -980,6 +980,60 @@ describe('PluginUpload', () => {
   });
 });
 
+describe('PluginUpload install from outside', () => {
+  interface Outcome {
+    error?: string;
+  }
+
+  interface Instance {
+    install: (start: () => Promise<UploadResult>) => Promise<Outcome>;
+  }
+
+  it('runs a caller\'s install through the same flow, tells when it is busy and refuses a second one', async () => {
+    const running = deferred<UploadResult>();
+    const start = vi.fn().mockReturnValue(running.promise);
+    const onBusyChange = vi.fn();
+    const onInstalled = vi.fn();
+    const {component, target} = mountUpload({onBusyChange, onInstalled});
+    const instance = component as unknown as Instance;
+
+    const first = instance.install(start);
+
+    flushSync();
+    await instance.install(start);
+
+    expect(start).toHaveBeenCalledOnce();
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    // The caller shows the progress at its own row, so the upload area stays quiet.
+    expect(target.querySelector('mndw-spinner.mndw-upload__status')).toBeNull();
+
+    running.resolve({status: 'installed', entry});
+    await expect(first).resolves.toEqual({});
+    flushSync();
+
+    expect(onInstalled).toHaveBeenCalledOnce();
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+
+    void unmount(component);
+  });
+
+  it('hands the failure back to the caller and shows nothing in the upload area', async () => {
+    const onBusyChange = vi.fn();
+    const {component, target} = mountUpload({onBusyChange});
+    const instance = component as unknown as Instance;
+
+    const outcome = await instance.install(() => Promise.reject(new Error('The download broke.')));
+
+    flushSync();
+
+    expect(outcome).toEqual({error: 'The download broke.'});
+    expect(target.querySelector('.mndw-alert')).toBeNull();
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+
+    void unmount(component);
+  });
+});
+
 describe('PluginUpload layout', () => {
   // jsdom computes no layout, so the rules are checked in the stylesheet text.
   it('keeps both grids to one shrinkable column and wraps long status and error text', () => {

@@ -27,6 +27,18 @@ import {getDaemonLimits, rememberDaemonLimits} from './daemon-limits.js';
 import type {UserFacingDaemonErrorCode} from './daemon-error-code.generated.js';
 import {isNonEmptyString, isRecord} from './json.js';
 import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
+import {
+  type RepositoryCatalog,
+  type RepositoryStatus,
+  decodeRepositoryCatalog,
+  decodeRepositoryStatus,
+} from './repository-schema.js';
+
+const MGMT_REPOSITORY_REFRESH_URL = '/api/mgmt/repository/refresh';
+const MGMT_REPOSITORY_CATALOG_URL = '/api/mgmt/repository/catalog';
+const MGMT_REPOSITORY_INSTALL_URL = '/api/mgmt/repository/install';
+/** The daemon gives a refresh 20 seconds; the host waits longer so the daemon's answer, even a failure, arrives first. */
+const MGMT_REPOSITORY_REFRESH_TIMEOUT_MS = 30_000;
 
 export interface UploadResult {
   /**
@@ -79,6 +91,12 @@ const makeMgmtError = (message: string, code: string, detail?: unknown, status?:
 export interface MgmtClient {
   listPlugins(): Promise<PluginListEntry[]>;
   uploadPlugin(file: File): Promise<UploadResult>;
+  /** Fetches and verifies the repository index now. The daemon answers 200 with the outcome in `result`. */
+  refreshRepository(): Promise<RepositoryStatus>;
+  /** The stored verified catalog resolved for this device; it never fetches. */
+  getRepositoryCatalog(): Promise<RepositoryCatalog>;
+  /** Installs the offered version of a catalog plugin; the answer is the same as an upload's. */
+  installFromRepository(name: string, version: string): Promise<UploadResult>;
   /** `update` is the digest of the staged update being decided; it is required for an installed plugin's update. */
   approvePlugin(name: string, update?: string): Promise<PluginListEntry>;
   enablePlugin(name: string): Promise<PluginListEntry>;
@@ -102,7 +120,7 @@ export interface MgmtClient {
   setTelemetry(enabled: boolean): Promise<void>;
 }
 
-export type MgmtTimeoutKind = 'read' | 'mutation' | 'install';
+export type MgmtTimeoutKind = 'read' | 'mutation' | 'install' | 'repository-refresh';
 export type MutationOutcome = 'ok' | 'ambiguous' | 'rejected-maintenance' | 'error';
 
 function timeoutMs(kind: MgmtTimeoutKind): number {
@@ -111,6 +129,8 @@ function timeoutMs(kind: MgmtTimeoutKind): number {
       return API_TIMEOUT_MS;
     case 'mutation':
       return MGMT_MUTATION_TIMEOUT_MS;
+    case 'repository-refresh':
+      return MGMT_REPOSITORY_REFRESH_TIMEOUT_MS;
     case 'install': {
       const known = getDaemonLimits();
 
@@ -222,6 +242,28 @@ export function createMgmtClient(
     throw new MgmtError('The device returned an unexpected response.', 'UNKNOWN');
   }
 
+  async function decodeInstallResponse(response: Response): Promise<UploadResult> {
+    if (response.status === 201 || response.status === 202) {
+      const entry = decodeMgmtListEntry(await rest.parseJson(response));
+
+      if (response.status === 201) {
+        return {status: 'installed', entry};
+      }
+
+      return {status: entry.pendingUpdate === undefined ? 'pending' : 'update', entry};
+    }
+
+    throw await rest.errorFromResponse(response);
+  }
+
+  function decodeWire<T>(decode: (body: unknown) => T, body: unknown): T {
+    try {
+      return decode(body);
+    } catch {
+      throw malformedApiResponse(makeMgmtError);
+    }
+  }
+
   async function postName(url: string, name: string, kind: MgmtTimeoutKind, update?: string): Promise<Response> {
     return await rest.request(url, {
       method: 'POST',
@@ -245,24 +287,49 @@ export function createMgmtClient(
     async uploadPlugin(file: File): Promise<UploadResult> {
       // Deliberately unbounded: a 10 MiB plugin over a slow link legitimately outlives
       // API_TIMEOUT_MS, and aborting a partial upload would be a regression.
-      const response = await rest.request(MGMT_UPLOAD_URL, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/zip'},
-        body: file,
-        response: 'raw',
-      });
+      const response = await rest.request(
+        MGMT_UPLOAD_URL,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/zip'},
+          body: file,
+          response: 'raw',
+        },
+      );
 
-      if (response.status === 201 || response.status === 202) {
-        const entry = decodeMgmtListEntry(await rest.parseJson(response));
+      return await decodeInstallResponse(response);
+    },
 
-        if (response.status === 201) {
-          return {status: 'installed', entry};
-        }
+    async refreshRepository(): Promise<RepositoryStatus> {
+      const body = await rest.request(
+        MGMT_REPOSITORY_REFRESH_URL,
+        {
+          method: 'POST',
+          signal: timeout('repository-refresh'),
+        },
+      );
 
-        return {status: entry.pendingUpdate === undefined ? 'pending' : 'update', entry};
-      }
+      return decodeWire(decodeRepositoryStatus, body);
+    },
 
-      throw await rest.errorFromResponse(response);
+    async getRepositoryCatalog(): Promise<RepositoryCatalog> {
+      const body = await rest.request(MGMT_REPOSITORY_CATALOG_URL, {method: 'GET', signal: timeout('read')});
+
+      return decodeWire(decodeRepositoryCatalog, body);
+    },
+
+    async installFromRepository(name: string, version: string): Promise<UploadResult> {
+      // Unbounded like an upload: the daemon downloads up to 10 MiB and bounds the request itself.
+      const response = await rest.request(
+        MGMT_REPOSITORY_INSTALL_URL,
+        {
+          method: 'POST',
+          json: {name, version},
+          response: 'raw',
+        },
+      );
+
+      return await decodeInstallResponse(response);
     },
 
     approvePlugin: (name, update) => mutateEntry(MGMT_APPROVE_URL, name, update),
@@ -457,6 +524,12 @@ export const MESSAGE_KEYS: Record<UserFacingDaemonErrorCode, string> = {
   RCI_FIRMWARE_UNSUPPORTED: 'errors.rci-firmware-unsupported',
   RCI_SOCKET_START_FAILED: 'errors.rci-socket-start-failed',
   RCI_TOKEN_INVALID: 'errors.rci-token-invalid',
+  REPOSITORY_ARCHIVE_MISMATCH: 'errors.repository-archive-mismatch',
+  REPOSITORY_DOWNLOAD_FAILED: 'errors.repository-download-failed',
+  REPOSITORY_INCOMPATIBLE: 'errors.repository-incompatible',
+  REPOSITORY_NOT_CONFIGURED: 'errors.repository-not-configured',
+  REPOSITORY_UNAVAILABLE: 'errors.repository-unavailable',
+  REPOSITORY_VERSION_NOT_FOUND: 'errors.repository-version-not-found',
   REQUEST_TIMEOUT: 'errors.request-timeout',
   ROUTE_NOT_FOUND: 'errors.route-not-found',
   SCRIPT_FAILED: 'errors.script-failed',

@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import {readFileSync} from 'node:fs';
+import {resolve as resolvePath} from 'node:path';
 import {type Mock, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PaletteTokenMap} from '@mndw/sdk';
 import type {PluginCapability} from '@mndw/sdk-internal';
@@ -783,5 +785,85 @@ describe('mgmt-client plugin update', () => {
     const error = new MgmtError('no space', 'STORAGE_FULL', undefined, 507);
 
     expect(friendlyMessage(error)).toBe('There is not enough free space on the device to unpack the plugin.');
+  });
+});
+
+describe('mgmt-client repository', () => {
+  const readFixture = (name: string): unknown =>
+    JSON.parse(readFileSync(resolvePath(process.cwd(), 'src/runtime/fixtures/mgmt', name), 'utf8')) as unknown;
+  const newClient = (makeSignal?: (kind: MgmtTimeoutKind) => AbortSignal): ReturnType<typeof createMgmtClient> =>
+    createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch, makeSignal);
+
+  it('refreshes with a body-less POST on its own longer timeout tier and decodes the status', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status.json')));
+
+    const kinds: MgmtTimeoutKind[] = [];
+    const status = await newClient((kind) => {
+      kinds.push(kind);
+
+      return new AbortController().signal;
+    }).refreshRepository();
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/repository/refresh');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBeUndefined();
+    expect(kinds).toEqual(['repository-refresh']);
+    expect(status.result).toBe('ok');
+  });
+
+  it('reads the stored catalog with a GET and refuses a body it cannot decode', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-catalog-empty.json')));
+
+    await expect(newClient().getRepositoryCatalog()).resolves.toMatchObject({result: 'never', plugins: []});
+    expect(fetchImpl).toHaveBeenCalledWith('/api/mgmt/repository/catalog', expect.objectContaining({method: 'GET'}));
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, {plugins: 'none'}));
+
+    await expect(newClient().getRepositoryCatalog()).rejects.toMatchObject({code: 'UNKNOWN'});
+
+    fetchImpl.mockResolvedValue(
+      jsonResponse(200, {...readFixture('repository-catalog-empty.json') as object, checkedAt: 'soon'}),
+    );
+
+    await expect(newClient().getRepositoryCatalog()).rejects.toMatchObject({code: 'UNKNOWN'});
+  });
+
+  it.each(
+    [
+      [201, entry('fresh'), 'installed'],
+      [202, entry('fresh', {approval: 'pending', enabled: false}), 'pending'],
+      [202, withPendingUpdate(entry('fresh')), 'update'],
+    ] as const,
+  )('installs with a JSON POST and answers like an upload does: %s is %s', async (status, body, expected) => {
+    fetchImpl.mockResolvedValue(jsonResponse(status, body));
+
+    const makeSignal = vi.fn<(kind: MgmtTimeoutKind) => AbortSignal>();
+    const result = await newClient(makeSignal).installFromRepository('fresh', '1.2.3');
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/repository/install');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({name: 'fresh', version: '1.2.3'});
+    expect(makeSignal).not.toHaveBeenCalled();
+    expect(result.status).toBe(expected);
+  });
+
+  it.each([
+    ['REPOSITORY_NOT_CONFIGURED', 'No plugin repository is set up on this device.'],
+    ['REPOSITORY_UNAVAILABLE', 'The device has no verified plugin catalog yet. Check the catalog again.'],
+    ['REPOSITORY_VERSION_NOT_FOUND', 'This plugin version is no longer offered. Check the catalog again.'],
+    ['REPOSITORY_INCOMPATIBLE', 'This plugin cannot be installed on this device.'],
+    ['REPOSITORY_DOWNLOAD_FAILED', 'The plugin could not be downloaded. Check the connection and try again.'],
+    [
+      'REPOSITORY_ARCHIVE_MISMATCH',
+      'The downloaded plugin does not match the signed catalog, so it was not installed.',
+    ],
+  ])('shows a plain message for the install error %s', async (code, message) => {
+    fetchImpl.mockResolvedValue(jsonResponse(502, {error: {code, message: 'daemon wording'}}));
+
+    await expect(newClient().installFromRepository('fresh', '1.2.3')).rejects.toSatisfy(
+      (error: unknown) => friendlyMessage(error) === message,
+    );
   });
 });

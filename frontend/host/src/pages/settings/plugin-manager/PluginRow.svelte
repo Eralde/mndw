@@ -36,6 +36,12 @@ interface Props {
   onRetry: (name: string) => void;
 }
 
+const SOURCE_TAG_KEYS: Record<PluginListEntry['source'], string> = {
+  builtin: 'settings.plugin-manager.builtin',
+  registry: 'settings.plugin-manager.from-repository',
+  upload: 'settings.plugin-manager.uploaded',
+};
+
 function capabilityLabel(capability: PluginCapability): string {
   return capability.endsWith(':write')
     ? hostT('settings.plugin-manager.persistent-rci-write')
@@ -391,17 +397,9 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
             )
           }
         </span>
-        {#if item.source === 'builtin' || item.source === 'upload'}
-          <span class="mndw-installed__tag mndw-installed__builtin">
-            {
-              hostT(
-                item.source === 'builtin'
-                  ? 'settings.plugin-manager.builtin'
-                  : 'settings.plugin-manager.uploaded',
-              )
-            }
-          </span>
-        {/if}
+        <span class="mndw-installed__tag mndw-installed__source">
+          {hostT(SOURCE_TAG_KEYS[item.source])}
+        </span>
         {#if model.showLoadFailure}
           <span
             class="mndw-installed__tag mndw-installed__deps-badge mndw-installed__deps-badge--failed mndw-installed__load-failed-badge"
@@ -836,8 +834,10 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font-size: 0.875em; /* type-exception: icon */
 }
 
-.mndw-installed__builtin {
-  color: var(--mndw-accent);
+.mndw-installed__source {
+  border-color: transparent;
+  background: var(--mndw-info-bg);
+  color: var(--mndw-info);
   font-weight: var(--mndw-weight-semibold);
 }
 

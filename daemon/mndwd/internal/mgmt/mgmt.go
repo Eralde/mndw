@@ -27,6 +27,7 @@ import (
 	"mndwd/internal/initd"
 	"mndwd/internal/manifest"
 	"mndwd/internal/opkg"
+	"mndwd/internal/pluginrepo"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
@@ -111,6 +112,10 @@ type Config struct {
 	TelemetryController  TelemetryController
 	TelemetrySession     TelemetrySession
 	EventPublisher       ManagementEventPublisher
+	RepositoryService    RepositoryService
+	DefaultRepository    pluginrepo.Repo
+	DaemonVersion        string
+	RepositoryTarget     string
 }
 
 // Handler serves the management API over a shared state store.
@@ -149,6 +154,12 @@ type pluginsAPI struct {
 	removalWatchdog      time.Duration
 	names                *nameCache
 	nameLocks            *pluginNameLocks
+	repository           RepositoryService
+	repositoryDefault    pluginrepo.Repo
+	daemonVersion        string
+	repositoryTarget     string
+	repositoryMu         sync.Mutex
+	repositoryGeneration uint64
 }
 
 type pluginNameLocks struct {
@@ -253,9 +264,19 @@ func New(cfg Config) *Handler {
 	if platform.GOARCH == "" {
 		platform.GOARCH = runtime.GOARCH
 	}
+	if cfg.DaemonVersion == "" {
+		cfg.DaemonVersion = "dev"
+	}
+	if cfg.RepositoryTarget == "" {
+		cfg.RepositoryTarget = repositoryTargetForGOARCH(platform.GOARCH)
+	}
 
 	logger := cfg.Logger
 	publisher := managementPublisher{publisher: cfg.EventPublisher, logger: logger}
+	repositoryService := cfg.RepositoryService
+	if service, ok := repositoryService.(*pluginrepo.Service); ok && service == nil {
+		repositoryService = nil
+	}
 
 	handler := &Handler{
 		plugins: &pluginsAPI{
@@ -279,6 +300,10 @@ func New(cfg Config) *Handler {
 			removalWatchdog:      30 * time.Second,
 			names:                newNameCache(),
 			nameLocks:            &pluginNameLocks{held: make(map[string]struct{})},
+			repository:           repositoryService,
+			repositoryDefault:    cfg.DefaultRepository,
+			daemonVersion:        cfg.DaemonVersion,
+			repositoryTarget:     cfg.RepositoryTarget,
 		},
 		telemetry: &telemetryAPI{
 			store:      cfg.Store,
@@ -315,6 +340,11 @@ func (h *Handler) Register(mux *http.ServeMux) {
 
 func (h *pluginsAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/mgmt/upload", h.handleUpload)
+	mux.HandleFunc("GET /api/mgmt/repository", h.handleRepositoryStatus)
+	mux.HandleFunc("POST /api/mgmt/repository/settings", h.handleRepositorySettings)
+	mux.HandleFunc("POST /api/mgmt/repository/refresh", h.handleRepositoryRefresh)
+	mux.HandleFunc("GET /api/mgmt/repository/catalog", h.handleRepositoryCatalog)
+	mux.HandleFunc("POST /api/mgmt/repository/install", h.handleRepositoryInstall)
 	mux.HandleFunc("GET /api/mgmt/list", h.handleList)
 	mux.HandleFunc("POST /api/mgmt/approve", h.handleApprove)
 	mux.HandleFunc("POST /api/mgmt/deny", h.handleDeny)

@@ -165,6 +165,9 @@ the offered version is the first that exists in this order, taking the highest S
 A version whose manifest this device's validator refuses counts as a higher level, so it never takes steps 1 or 2
 from a version the device can read. A device whose version is `dev` treats every level as step 1. A row has:
 
+Versions without an archive for this device sort after all three level steps, so an installable offer takes precedence
+over a newer version that this device cannot install.
+
 | Field | Meaning |
 | --- | --- |
 | `name`, `author`, `source`, `license`, `version`, `mndw`, `texts` | From the index, for the offered version. |
@@ -188,9 +191,10 @@ fetch it. That works while the last refresh failed, and while the index is past 
 copy exists. It downloads the archive (at most the declared size and 10 MiB; the daemon gives up after 120 seconds;
 the host sets no deadline), checks size and SHA-256, checks that the archive's `manifest.json` has the requested name
 and version and equals the index's manifest, then passes the archive through the existing install pipeline with origin
-`registry`. A plugin installed from a file, or a lower installed version, goes through the update staging path as
-with upload. HTTP 201 means installed without approval pending; HTTP 202 means a new backend or an update awaits
-approval. Both bodies are the management list entry.
+`registry`. A plugin installed from a file (`installed-from-file`), another repository (`other-repository`), or at a
+lower installed version goes through the update staging path as with upload. HTTP 201 means installed without
+approval pending; HTTP 202 means a new backend or an update awaits approval. Both bodies are the management list
+entry.
 
 | Code | HTTP | Meaning |
 | --- | --- | --- |

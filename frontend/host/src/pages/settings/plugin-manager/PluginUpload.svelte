@@ -33,6 +33,8 @@ interface Props {
   onDismiss: () => void;
   /** Called with the plugin's name once an upload (or its approval) succeeded. */
   onUploaded?: (name: string) => void;
+  /** Told when an upload or install starts and when it ends, so a neighbor that starts installs can wait. */
+  onBusyChange?: (busy: boolean) => void;
   backendTarget?: string;
   openApproval?: (
     entry: PluginListEntry,
@@ -47,6 +49,7 @@ let {
   onDeny,
   onDismiss,
   onUploaded = () => {},
+  onBusyChange = () => {},
   backendTarget,
   openApproval: providedOpenApproval,
 }: Props = $props();
@@ -75,6 +78,8 @@ function pluginLabel(entry: PluginListEntry): string {
 }
 
 let status = $state<UploadStatus>('idle');
+// An install started from outside shows its own progress and errors where the person clicked; this area stays quiet.
+let callerOwnsStatus = $state(false);
 // Expanded by default, whatever the number of installed plugins; only an explicit collapse changes that.
 let rememberedOpen = readPluginUploadOpen();
 let open = $state(rememberedOpen);
@@ -84,6 +89,10 @@ let error = $state('');
 let installedEntry = $state<PluginListEntry | null>(null);
 let approvalController: AbortController | undefined;
 let destroyed = false;
+
+$effect(() => {
+  onBusyChange(status === 'uploading' || status === 'busy');
+});
 
 onDestroy(() => {
   destroyed = true;
@@ -263,6 +272,70 @@ async function resolvePending(
   }
 }
 
+/** What an install started from outside reports back: the error text when it failed, nothing otherwise. */
+interface InstallOutcome {
+  error?: string;
+}
+
+function fail(message: string): InstallOutcome {
+  if (callerOwnsStatus) {
+    status = 'idle';
+
+    return {error: message};
+  }
+
+  showError(message);
+
+  return {};
+}
+
+/** Runs an install that answers like an upload and carries it through the approval dialog. */
+async function runInstall(start: () => Promise<UploadResult>, fromCaller: boolean): Promise<InstallOutcome> {
+  if (status === 'uploading' || status === 'busy') {
+    return {};
+  }
+
+  error = '';
+  callerOwnsStatus = fromCaller;
+  status = 'uploading';
+
+  let result: UploadResult;
+
+  try {
+    result = await start();
+  } catch (caught) {
+    return destroyed ? {} : fail(formatError(caught));
+  }
+
+  if (destroyed) {
+    return {};
+  }
+
+  if (result.status === 'installed') {
+    markInstalled(result.entry);
+
+    return {};
+  }
+
+  status = 'busy';
+
+  let approval: ApprovalOutcome;
+
+  try {
+    approval = await requestApproval(result.entry);
+  } catch (caught) {
+    return destroyed ? {} : fail(formatError(caught));
+  }
+
+  if (destroyed || approval.aborted) {
+    return {};
+  }
+
+  await resolvePending(result.entry, approval.decision);
+
+  return {};
+}
+
 async function upload(file: File): Promise<void> {
   if (status === 'uploading' || status === 'busy') {
     return;
@@ -276,54 +349,15 @@ async function upload(file: File): Promise<void> {
     return;
   }
 
-  error = '';
-  status = 'uploading';
+  await runInstall(() => uploadFile(file), false);
+}
 
-  let result: UploadResult;
-
-  try {
-    result = await uploadFile(file);
-  } catch (caught) {
-    if (destroyed) {
-      return;
-    }
-
-    showError(formatError(caught));
-
-    return;
-  }
-
-  if (destroyed) {
-    return;
-  }
-
-  if (result.status === 'installed') {
-    markInstalled(result.entry);
-
-    return;
-  }
-
-  status = 'busy';
-
-  let approval: ApprovalOutcome;
-
-  try {
-    approval = await requestApproval(result.entry);
-  } catch (caught) {
-    if (destroyed) {
-      return;
-    }
-
-    showError(formatError(caught));
-
-    return;
-  }
-
-  if (destroyed || approval.aborted) {
-    return;
-  }
-
-  await resolvePending(result.entry, approval.decision);
+/**
+ * Installs from outside the dropzone, such as the catalog, with the same approval flow as an upload. The caller shows
+ * the progress and the error that comes back.
+ */
+export function install(start: () => Promise<UploadResult>): Promise<InstallOutcome> {
+  return runInstall(start, true);
 }
 
 function onFiles(event: Event): void {
@@ -442,10 +476,12 @@ function onUploadToggle(event: Event): void {
   </mndw-accordion>
 
   {#if status === 'uploading'}
-    <mndw-spinner
-      class="mndw-upload__status"
-      label={hostT('settings.plugin-manager.uploading')}
-    ></mndw-spinner>
+    {#if !callerOwnsStatus}
+      <mndw-spinner
+        class="mndw-upload__status"
+        label={hostT('settings.plugin-manager.uploading')}
+      ></mndw-spinner>
+    {/if}
   {:else if status === 'busy'}
     <p
       class="mndw-upload__status"

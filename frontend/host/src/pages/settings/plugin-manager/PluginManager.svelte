@@ -15,10 +15,12 @@ import {
   MgmtError,
   type PackageDeleteResult,
   type RuntimeLimits,
+  type UploadResult,
   classifyMutationFailure,
   messageForError,
 } from '../../../services/mgmt-client.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
+import CatalogBlock from './CatalogBlock.svelte';
 import {decisionArgs} from './decision-args.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import PendingApprovals from './PendingApprovals.svelte';
@@ -67,7 +69,10 @@ let uploader: {
   isBusy: () => boolean;
   isOpen: () => boolean;
   reveal: () => Promise<void>;
+  install: (start: () => Promise<UploadResult>) => Promise<{error?: string}>;
 } | undefined = $state();
+let catalog: {reload: () => Promise<void>} | undefined = $state();
+let uploadBusy = $state(false);
 let list: {reveal: (name: string, options?: {highlight?: boolean}) => void} | undefined = $state();
 let latestRequest = 0;
 let deletePackagesRequest = 0;
@@ -232,6 +237,8 @@ async function refresh(): Promise<boolean> {
       refreshError = '';
       loading = false;
       clearSatisfiedNotices(listed);
+      // Installing, updating or deleting changes what the catalog row offers; this reads the stored copy only.
+      void catalog?.reload();
       const sync = syncPlugins(listed);
       services.router.refresh(services.registry);
       reloadRequired = await sync;
@@ -406,6 +413,10 @@ async function approve(name: string, update?: string): Promise<boolean> {
 
 function deny(name: string, update?: string): Promise<boolean> {
   return mutate(name, {kind: 'deny', update}, () => client.denyPlugin(...decisionArgs(name, update)));
+}
+
+async function installFromCatalog(name: string, version: string): Promise<{error?: string}> {
+  return await uploader?.install(() => client.installFromRepository(name, version)) ?? {};
 }
 
 function onInstalled(): void {
@@ -646,6 +657,14 @@ onMount(() => {
       onApprove={approve}
       onDeny={deny}
       onDismiss={dismissed}
+      onBusyChange={(busy) => (uploadBusy = busy)}
+    />
+
+    <CatalogBlock
+      bind:this={catalog}
+      {client}
+      busy={uploadBusy}
+      onInstall={installFromCatalog}
     />
 
     {#if loading}

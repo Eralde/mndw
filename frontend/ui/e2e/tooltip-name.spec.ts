@@ -28,20 +28,21 @@ test.beforeEach(async ({page}) => {
 });
 
 test('a tooltip equal to the control name adds no description, a different one describes the control', async ({page}) => {
-  // The description of a tooltip subtree starts with its trigger's own name, then the tooltip text.
+  // The description is the tooltip text alone, never the trigger's own name in front of it.
   await expect.poll(() => buttons(page)).toEqual([
+    {name: 'Help', description: 'Explains the field'},
     {name: 'Layout', description: ''},
     {name: 'Network', description: ''},
-    {name: 'Preferences', description: 'Preferences Open the settings page'},
+    {name: 'Preferences', description: 'Open the settings page'},
     {name: 'Restart', description: ''},
-    {name: 'Restart device', description: 'Restart device Restarts the device immediately'},
+    {name: 'Restart device', description: 'Restarts the device immediately'},
     {name: 'Settings', description: ''},
   ]);
 });
 
 test('the wrapped controls stay in the accessibility tree and keep their tooltip role', async ({page}) => {
-  await expect(page.getByRole('button')).toHaveCount(6);
-  await expect(page.getByRole('tooltip')).toHaveCount(6);
+  await expect(page.getByRole('button')).toHaveCount(7);
+  await expect(page.getByRole('tooltip')).toHaveCount(7);
 });
 
 test('the description follows a change of the name', async ({page}) => {
@@ -49,9 +50,38 @@ test('the description follows a change of the name', async ({page}) => {
 
   await control.evaluate((element) => element.setAttribute('aria-label', 'Preferences'));
 
-  await expect.poll(() => buttons(page)).toContainEqual({name: 'Preferences', description: 'Preferences Settings'});
+  await expect.poll(() => buttons(page)).toContainEqual({name: 'Preferences', description: 'Settings'});
 
   await control.evaluate((element) => element.setAttribute('aria-label', 'Settings'));
 
   await expect.poll(() => buttons(page)).toContainEqual({name: 'Settings', description: ''});
+});
+
+test('the description stays the text alone when the trigger is rendered again', async ({page}) => {
+  const tooltip = page.locator('#other-text');
+
+  // A framework re-render: the trigger is swapped for a new node, then every child of the host is replaced.
+  await tooltip.evaluate((element) => {
+    const swapped = document.createElement('button');
+
+    swapped.textContent = 'Restart now';
+    element.querySelector('button')?.replaceWith(swapped);
+  });
+
+  await expect.poll(() => buttons(page)).toContainEqual({
+    name: 'Restart now',
+    description: 'Restarts the device immediately',
+  });
+
+  await tooltip.evaluate((element) => {
+    const replaced = document.createElement('button');
+
+    replaced.textContent = 'Reboot';
+    element.replaceChildren(replaced);
+  });
+
+  await expect.poll(() => buttons(page)).toContainEqual({
+    name: 'Reboot',
+    description: 'Restarts the device immediately',
+  });
 });

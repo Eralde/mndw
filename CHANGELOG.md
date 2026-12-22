@@ -72,6 +72,9 @@ A part with nothing in it is left out.
   an `aria-labelledby` target inside the trigger or its visible text; a trigger with a `<label>` or an outside
   `aria-labelledby` target is still described, and one whose label text is hidden by CSS needs an `aria-label`. The
   tooltip page now says never to put `aria-hidden` on the tooltip: it hides the wrapped control too.
+- `<mndw-tooltip>` and `<mndw-help>`: when the text differs from the trigger's name, a screen reader reads only the
+  text as the description ("Help, button, Explains the field"), no longer the trigger's name first. The trigger's
+  `aria-describedby` now points at `<tooltip id>-description`, a hidden child the tooltip keeps; leave it alone.
 - The author site has a Changelog page, and the READMEs of `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` link to it.
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all

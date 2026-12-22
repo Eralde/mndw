@@ -8,6 +8,9 @@ export const MNDW_TOOLTIP_TAG = 'mndw-tooltip';
 export type MndwTooltipPlacement = TooltipPlacement;
 
 const DESCRIBED_BY = 'aria-describedby';
+// The description child goes to a named slot inside a `hidden` box: it is never drawn, yet it stays in the flat tree.
+// An unassigned child is not, and Chromium reads no description from it.
+const DESCRIPTION_SLOT = 'mndw-tooltip-description';
 // What can change the trigger's accessible name, so the description is re-decided when it does.
 const NAME_ATTRIBUTES = [DESCRIBED_BY, 'aria-label', 'aria-labelledby', 'aria-hidden', 'hidden'];
 const TOKEN_SEPARATOR = /\s+/u;
@@ -23,11 +26,15 @@ function tokensOf(element: Element): string[] {
 }
 
 /**
- * Describes its first slotted element. The host — not the bubble — carries `role="tooltip"` and the
- * id, because an `aria-describedby` token cannot cross a shadow boundary to reach the bubble; the
- * trigger therefore sits inside the described subtree, which is why its own name is announced first
- * and this text second. When the text equals the trigger's name the trigger is not described at all,
- * so a reader does not say it twice; the bubble still shows.
+ * Describes its first slotted element. An `aria-describedby` token cannot cross a shadow boundary to
+ * reach the bubble, and the host cannot be the target because the trigger sits inside it (the
+ * description would start with the trigger's own name). So the text is mirrored into a hidden
+ * light-DOM child of the host, outside the default slot, and the trigger points at that child. It is
+ * a child, not an `aria-description` on the trigger, because that attribute is outside ARIA 1.2, is
+ * ignored once the trigger has an `aria-describedby` of its own, and would overwrite the consumer's
+ * own; an id reference sits beside the consumer's tokens. The child is kept in step with `text` and
+ * recreated when a framework wipes the host's children. When the text equals the trigger's name the
+ * trigger is not described at all, so a reader does not say it twice; the bubble still shows.
  *
  * The trigger and the bubble form one hover region: leaving the trigger toward the bubble does not
  * close it, leaving both starts the `hideDelay` countdown, and re-entering either cancels it. The
@@ -53,10 +60,9 @@ export class MndwTooltip extends LitElement {
     }
 
     /*
-     * Closed means invisible, never removed: the description is resolved from this text, so
-     * \`display: none\` or \`hidden\` would leave the trigger describing nothing. The closed state
-     * also takes no pointer events, so it never blocks the page beneath it; only the open state
-     * below turns interactivity back on.
+     * Closed means invisible, never removed: the bubble is measured and positioned on show, which
+     * \`display: none\` would zero out. The closed state also takes no pointer events, so it never
+     * blocks the page beneath it; only the open state below turns interactivity back on.
      */
     [part='tooltip'] {
       position: fixed;
@@ -143,6 +149,7 @@ export class MndwTooltip extends LitElement {
     document.removeEventListener('pointercancel', this.onPointerUp);
     this.observer.disconnect();
     this.releaseTrigger();
+    this.removeDescription();
     this.selecting = false;
     this.pointerOverTrigger = false;
     this.pointerOverBubble = false;
@@ -152,6 +159,7 @@ export class MndwTooltip extends LitElement {
   protected override render(): TemplateResult {
     return html`
       <slot></slot>
+      <div hidden><slot name=${DESCRIPTION_SLOT}></slot></div>
       ${this.text ? html`<div part="tooltip" role="none">${this.text}</div>` : nothing}
     `;
   }
@@ -180,12 +188,60 @@ export class MndwTooltip extends LitElement {
     }
 
     this.toggleAttribute('open', this.visible);
+    this.syncDescription();
     this.wireTrigger();
     this.wireBubble();
   }
 
   private bubble(): HTMLElement | null {
     return this.renderRoot.querySelector('[part="tooltip"]');
+  }
+
+  private descriptionId(): string {
+    return `${this.id}-description`;
+  }
+
+  /**
+   * Keeps one hidden child holding exactly the text. A copy made by `cloneNode` or left by a
+   * framework is adopted rather than duplicated.
+   */
+  private syncDescription(): void {
+    if (!this.text) {
+      this.removeDescription();
+
+      return;
+    }
+
+    const [first, ...extras] = this.descriptionChildren();
+
+    for (const extra of extras) {
+      extra.remove();
+    }
+
+    const node = (first as HTMLElement | undefined) ?? document.createElement('span');
+
+    node.setAttribute('slot', DESCRIPTION_SLOT);
+    node.id = this.descriptionId();
+
+    if (node.textContent !== this.text) {
+      node.textContent = this.text;
+    }
+
+    if (node.parentNode !== this) {
+      this.append(node);
+      // Our own insertion is not news: answering it would schedule one more cycle per mount.
+      this.observer.takeRecords();
+    }
+  }
+
+  private descriptionChildren(): Element[] {
+    return [...this.children].filter((child) => child.getAttribute('slot') === DESCRIPTION_SLOT);
+  }
+
+  private removeDescription(): void {
+    for (const child of this.descriptionChildren()) {
+      child.remove();
+    }
   }
 
   private assignedTrigger(): Element | null {
@@ -229,7 +285,7 @@ export class MndwTooltip extends LitElement {
       return;
     }
 
-    const wanted = this.text && !this.repeatsName(trigger) ? this.id : null;
+    const wanted = this.text && !this.repeatsName(trigger) ? this.descriptionId() : null;
 
     if (wanted === null) {
       this.writeTokens(trigger, tokensOf(trigger).filter((token) => token !== this.ownedToken));

@@ -881,7 +881,7 @@ test('tooltip supports focus, hover, and Escape dismissal', async ({page}) => {
   const button = trigger.locator('button');
 
   await expect(describedTooltip).toHaveAttribute('text', 'Restarts the device immediately');
-  await expect(describedTrigger).toHaveAttribute('aria-describedby', describedTooltipId ?? '');
+  await expect(describedTrigger).toHaveAttribute('aria-describedby', `${describedTooltipId}-description`);
   await expect(tooltip).toHaveAttribute('text', 'Refresh status');
   await expect(trigger).not.toHaveAttribute('aria-describedby');
 

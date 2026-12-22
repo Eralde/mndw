@@ -420,7 +420,7 @@ describe('a tooltip as the target describes its trigger by its own text', () => 
       throw new Error('missing button');
     }
 
-    await vi.waitFor(() => expect(button.getAttribute('aria-describedby')).toBe(tooltip.id));
+    await vi.waitFor(() => expect(button.getAttribute('aria-describedby')).toBe(`${tooltip.id}-description`));
     await vi.waitFor(() =>
       expect(inner(button, 'button').getAttribute('aria-description')).toBe('Restarts the device immediately')
     );

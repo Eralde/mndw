@@ -101,20 +101,23 @@ describe('<mndw-tooltip> semantics', () => {
     expect(supplied.id).toBe('mine');
   });
 
-  it('carries the tooltip role only while text is non-empty', async () => {
+  it('puts the tooltip role on the description child, never on the host, while text is non-empty', async () => {
     const element = await mount('<mndw-tooltip><button>Restart</button></mndw-tooltip>');
 
     expect(element.hasAttribute('role')).toBe(false);
+    expect(description(element)).toBeNull();
 
     element.text = 'Restarts now';
     await settle(element, 2);
 
-    expect(element.getAttribute('role')).toBe('tooltip');
+    expect(element.hasAttribute('role')).toBe(false);
+    expect(description(element)?.getAttribute('role')).toBe('tooltip');
 
     element.text = '';
     await settle(element, 2);
 
     expect(element.hasAttribute('role')).toBe(false);
+    expect(description(element)).toBeNull();
   });
 
   it('renders nothing for empty text and the bubble for non-empty text', async () => {
@@ -126,6 +129,7 @@ describe('<mndw-tooltip> semantics', () => {
     await settle(element, 2);
 
     expect(bubble(element)?.textContent?.trim()).toBe('Restarts now');
+    expect(bubble(element)?.getAttribute('aria-hidden')).toBe('true');
   });
 
   it('reflects placement, delay, and hide delay as configuration', async () => {
@@ -286,7 +290,6 @@ describe('<mndw-tooltip> trigger name equal to the text', () => {
     const element = await mount(`<mndw-tooltip text="Settings">${markup}</mndw-tooltip>`);
 
     expect(trigger(element).hasAttribute('aria-describedby')).toBe(false);
-    expect(element.getAttribute('role')).toBe('tooltip');
   });
 
   it.each([

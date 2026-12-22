@@ -79,6 +79,10 @@ A part with nothing in it is left out.
 - `<mndw-tooltip>` and `<mndw-help>`: when the text differs from the trigger's name, a screen reader reads only the
   text as the description ("Help, button, Explains the field"), no longer the trigger's name first. The trigger's
   `aria-describedby` now points at `<tooltip id>-description`, a hidden child the tooltip keeps; leave it alone.
+- `<mndw-tooltip>` no longer has `role="tooltip"` itself: the role is on the hidden description child that
+  the trigger's `aria-describedby` points at, and the bubble is `aria-hidden`, so a screen reader no longer reads it
+  again in browse mode or adds it to the name of a link or label around the tooltip. Code that found the tooltip by
+  `[role="tooltip"]` on `<mndw-tooltip>` must select the element itself.
 - The author site has a Changelog page, and the READMEs of `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` link to it.
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all

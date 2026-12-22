@@ -33,8 +33,10 @@ function tokensOf(element: Element): string[] {
  * a child, not an `aria-description` on the trigger, because that attribute is outside ARIA 1.2, is
  * ignored once the trigger has an `aria-describedby` of its own, and would overwrite the consumer's
  * own; an id reference sits beside the consumer's tokens. The child is kept in step with `text` and
- * recreated when a framework wipes the host's children. When the text equals the trigger's name the
- * trigger is not described at all, so a reader does not say it twice; the bubble still shows.
+ * recreated when a framework wipes the host's children. The child carries `role="tooltip"`; the bubble is
+ * `aria-hidden`, so it is neither read in browse mode nor joined into an ancestor's name. When the text
+ * equals the trigger's name the trigger is not described at all, so a reader does not say it twice; the
+ * bubble still shows.
  *
  * The trigger and the bubble form one hover region: leaving the trigger toward the bubble does not
  * close it, leaving both starts the `hideDelay` countdown, and re-entering either cancels it. The
@@ -160,7 +162,7 @@ export class MndwTooltip extends LitElement {
     return html`
       <slot></slot>
       <div hidden><slot name=${DESCRIPTION_SLOT}></slot></div>
-      ${this.text ? html`<div part="tooltip" role="none">${this.text}</div>` : nothing}
+      ${this.text ? html`<div part="tooltip" aria-hidden="true">${this.text}</div>` : nothing}
     `;
   }
 
@@ -179,12 +181,6 @@ export class MndwTooltip extends LitElement {
   protected override updated(): void {
     if (!this.isConnected) {
       return;
-    }
-
-    if (this.text) {
-      this.setAttribute('role', 'tooltip');
-    } else {
-      this.removeAttribute('role');
     }
 
     this.toggleAttribute('open', this.visible);
@@ -220,6 +216,9 @@ export class MndwTooltip extends LitElement {
 
     const node = (first as HTMLElement | undefined) ?? document.createElement('span');
 
+    // The role sits on the element the trigger points at, as the ARIA tooltip pattern has it; on the host it would
+    // make a tooltip that contains the interactive trigger.
+    node.setAttribute('role', 'tooltip');
     node.setAttribute('slot', DESCRIPTION_SLOT);
     node.id = this.descriptionId();
 

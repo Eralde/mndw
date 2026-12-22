@@ -1501,7 +1501,8 @@ test('owns only its own token in a tooltip trigger description', async ({page}) 
   const trigger = page.locator('#restart-trigger');
   const tooltip = page.locator('#restart-tip');
 
-  await expect(tooltip).toHaveAttribute('role', 'tooltip');
+  await expect(tooltip).not.toHaveAttribute('role', /.*/);
+  await expect(page.locator('#restart-tip-description')).toHaveAttribute('role', 'tooltip');
   await expect(trigger).toHaveAttribute('aria-describedby', 'restart-hint restart-tip-description');
   await expect(trigger).toHaveAccessibleDescription(/Restarts the device immediately/);
   await expect(trigger).toHaveAccessibleDescription(/Consumer description/);
@@ -1511,7 +1512,7 @@ test('owns only its own token in a tooltip trigger description', async ({page}) 
   });
 
   await expect(trigger).toHaveAttribute('aria-describedby', 'restart-hint');
-  await expect(tooltip).not.toHaveAttribute('role', /.*/);
+  await expect(page.locator('#restart-tip-description')).toHaveCount(0);
   await expect(trigger).toHaveAccessibleDescription(/Consumer description/);
   await expect(trigger).not.toHaveAccessibleDescription(/Restarts the device immediately/);
 });

@@ -1,4 +1,4 @@
-import {SvelteSet} from 'svelte/reactivity';
+import {SvelteMap, SvelteSet} from 'svelte/reactivity';
 import {STORAGE_PREFIX} from '../../constants.js';
 import {HOST_PATHS} from '../../router/host-routes.js';
 import {getPagePluginCandidates} from '../../runtime/page-plugin-candidates.js';
@@ -92,6 +92,11 @@ export class MenuStore {
   private historyRevision = $state(0);
 
   private readonly history = new MenuHistory(null);
+  /**
+   * What the editor said about each step of the history, keyed by the states on both sides of the step. It lives here
+   * because it is only true for this history: `adopt` and `clear` empty it together with the history.
+   */
+  public readonly stepNotes = new SvelteMap<string, {text: string; rowId: string | undefined}>();
   /** Changes with every new value of the menu; `savedRevision` is the one the device is known to hold. */
   private revision = 0;
   private savedRevision = 0;
@@ -286,6 +291,7 @@ export class MenuStore {
     this.inFlight = undefined;
     this.loading = undefined;
     this.history.reset(null);
+    this.stepNotes.clear();
     this.historyRevision += 1;
     this.layoutValue = null;
     this.loadStateValue = 'idle';
@@ -333,6 +339,7 @@ export class MenuStore {
   /** Takes a value the device holds as the menu, and forgets the history that led somewhere else. */
   private adopt(stored: MenuState): void {
     this.history.reset(stored);
+    this.stepNotes.clear();
     this.historyRevision += 1;
     this.layoutValue = stored;
     this.revision += 1;

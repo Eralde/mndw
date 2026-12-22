@@ -467,6 +467,21 @@ describe('MenuStore', () => {
       expect(putMenu).toHaveBeenCalledTimes(1);
     });
 
+    it('forgets the notes on the history together with it, when the device holds another menu', async () => {
+      const {store, getMenu} = await setup();
+
+      store.edit((layout) => moveDown(layout, 'host:dashboard'));
+      store.stepNotes.set('step', {text: 'moved', rowId: undefined});
+
+      await vi.advanceTimersByTimeAsync(MENU_SAVE_DELAY_MS);
+
+      getMenu.mockResolvedValue(OTHER);
+
+      await store.reload();
+
+      expect(store.stepNotes.size).toBe(0);
+    });
+
     it('keeps the history when the device holds the same menu', async () => {
       const {store, getMenu} = await setup();
 
@@ -550,6 +565,15 @@ describe('MenuStore', () => {
   });
 
   describe('logout', () => {
+    it('forgets the notes on the history', async () => {
+      const {store} = await setup();
+
+      store.stepNotes.set('step', {text: 'moved', rowId: undefined});
+      store.clear();
+
+      expect(store.stepNotes.size).toBe(0);
+    });
+
     it('forgets the menu, the history and the timers, and ignores the answers still on their way', async () => {
       const {store, getMenu, putMenu} = await setup();
       const firstWrite = deferred();

@@ -9,6 +9,7 @@ import {hostT} from '../services/host-i18n.svelte.js';
 import {getHostServices} from '../host-services-context.js';
 import {HOST_PATHS} from '../router/host-routes.js';
 import {type MenuNavItem, getMenuNavItems} from './menu/menu-store.svelte.js';
+import MenuIcon from '../pages/settings/menu-editor/MenuIcon.svelte';
 import {type ResolvedGroup, type ResolvedItem, defaultMenuLayout, resolveMenu} from './menu/menu-layout.js';
 
 const services = getHostServices();
@@ -181,6 +182,7 @@ $effect(() => {
           aria-controls="{SIDEBAR_ID}-items-{row.id}"
           onclick={() => menu.setCollapsed(row.id, open)}
         >
+          <MenuIcon icon={row.icon} />
           <span class="mndw-sidebar__group-title">{row.title}</span>
           <mndw-icon
             class="mndw-sidebar__chevron"

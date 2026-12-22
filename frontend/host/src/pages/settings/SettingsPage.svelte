@@ -4,6 +4,7 @@ import {onMount} from 'svelte';
 import DiagnosticsSettings from './DiagnosticsSettings.svelte';
 import GeneralSettings from './GeneralSettings.svelte';
 import PluginSettings from './PluginSettings.svelte';
+import MenuSettings from './menu-editor/MenuSettings.svelte';
 import SelfUpdateSettings from './self-update/SelfUpdateSettings.svelte';
 import {getHostServices} from '../../host-services-context.js';
 import {HOST_PATHS} from '../../router/host-routes.js';
@@ -92,6 +93,12 @@ function handleCapabilityStateChange(state: CapabilityState): void {
     </mndw-tab-panel>
     <mndw-tab-panel for="self-update">
       <SelfUpdateSettings />
+    </mndw-tab-panel>
+    <mndw-tab-panel for="menu">
+      <!-- Mounted only while the tab is open: it re-reads the menu when it appears and owns the undo keys. -->
+      {#if activeTab === 'menu'}
+        <MenuSettings />
+      {/if}
     </mndw-tab-panel>
   </mndw-tabs>
 </div>

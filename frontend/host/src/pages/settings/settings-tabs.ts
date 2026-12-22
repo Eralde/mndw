@@ -25,4 +25,5 @@ export const SETTINGS_TAB_DEFS = [
     labelKey: 'settings.self-update-tab',
     icon: 'refresh',
   },
+  {id: 'menu', route: HOST_PATHS.settingsTab.menu, labelKey: 'settings.menu-tab', icon: 'menu'},
 ] as const satisfies readonly SettingsTab[];

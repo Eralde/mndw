@@ -1039,7 +1039,7 @@ h4 {
   display: flex;
   flex: 0 1 auto;
   align-items: center;
-  overflow: hidden;
+  overflow: visible;
   min-width: 0;
   max-width: 100%;
 }

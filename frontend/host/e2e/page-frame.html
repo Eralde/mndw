@@ -63,6 +63,7 @@
       }
 
       .page-frame-fixture__badge {
+        appearance: none;
         display: inline-flex;
         align-items: center;
         min-height: 1.75rem;
@@ -73,6 +74,12 @@
         color: var(--mndw-text-muted);
         font: var(--mndw-type-caption);
         white-space: nowrap;
+        cursor: pointer;
+      }
+
+      .page-frame-fixture__badge:focus-visible {
+        outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+        outline-offset: 0.125rem;
       }
 
       .page-frame-fixture__content {

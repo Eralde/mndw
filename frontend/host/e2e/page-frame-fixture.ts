@@ -140,8 +140,9 @@ async function configurePage(nextPage: FixturePage, focus = true): Promise<void>
     pageContext = createMount(`fixture-${nextPage}`);
 
     if (nextPage === 'frame') {
-      const badge = document.createElement('span');
+      const badge = document.createElement('button');
 
+      badge.type = 'button';
       badge.className = 'page-frame-fixture__badge';
       badge.textContent = 'Status: ready';
       pageContext.useHeaderSlot('after-title').append(badge);

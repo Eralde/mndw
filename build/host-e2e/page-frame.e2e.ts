@@ -102,6 +102,23 @@ test('wraps the badge under the title and moves the last actions into the overfl
   await page.screenshot({path: testInfo.outputPath('page-frame-narrow-light.png'), fullPage: true});
 });
 
+test('keeps the after-title slot focus ring visible without clipping', async ({page}) => {
+  const badge = page.getByRole('button', {name: 'Status: ready'});
+  const slot = page.locator('.mndw-page-frame__slot--after-title');
+
+  await badge.focus();
+  await expect(badge).toBeFocused();
+  await expect(badge).toHaveCSS('outline-style', 'solid');
+
+  const slotAllowsFocusRing = await slot.evaluate((element) => {
+    const slotStyle = getComputedStyle(element);
+
+    return slotStyle.overflowX === 'visible' && slotStyle.overflowY === 'visible';
+  });
+
+  expect(slotAllowsFocusRing).toBe(true);
+});
+
 test('removes plugin header content for loading and errors and supports a bare page', async ({page}) => {
   await page.getByRole('link', {name: 'Frame fixture'}).click();
   await expect(page.getByText('Status: ready')).toBeVisible();

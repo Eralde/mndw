@@ -32,6 +32,9 @@ A part with nothing in it is left out.
 - Collapsible lists in Settings (installed plugins, upload, diagnostics, controller extenders) look like section lists:
   no outer box, a divider between rows, larger titles, and a round chevron button. They no longer look like text
   fields.
+- Hints in the header, the sidebar, the package and service tables and the plugin list open on keyboard focus and on a
+  tap, not only under the mouse. A package name, description or version that is cut off shows in full in its hint,
+  and a locked autostart switch says why it is locked.
 
 #### Fixed
 

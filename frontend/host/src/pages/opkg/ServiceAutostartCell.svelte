@@ -15,14 +15,35 @@ const ariaLabel = $derived.by(() =>
     : hostT('services.enable-at-boot')
 );
 
-const title = $derived.by(() => {
+// Why the switch cannot be used. A disabled control takes no focus, so that reason sits on a focusable wrapper.
+const lockReason = $derived.by(() => {
   if (row.service.protected) {
     return hostT('services.protected');
   }
   if (row.service.autostartPinned) {
     return hostT('services.autostart-pinned');
   }
-  return ariaLabel;
+
+  return undefined;
+});
+
+// A form-associated switch that becomes disabled loses focus in the browser. When the row gets locked under the
+// keyboard (a toggle answered with a conflict), the wrapper that carries the reason takes the focus over, so the user
+// stays on this cell and hears why.
+let wrapper: HTMLSpanElement | undefined = $state();
+let focusMovesToWrapper = false;
+
+$effect.pre(() => {
+  if (lockReason !== undefined) {
+    focusMovesToWrapper = wrapper?.contains(document.activeElement) === true && wrapper.tabIndex < 0;
+  }
+});
+
+$effect(() => {
+  if (lockReason !== undefined && focusMovesToWrapper) {
+    focusMovesToWrapper = false;
+    wrapper?.focus();
+  }
 });
 
 const onChange = (event: Event): void => {
@@ -32,10 +53,24 @@ const onChange = (event: Event): void => {
 };
 </script>
 
-<mndw-switch
-  checked={row.service.enabledAtBoot}
-  {disabled}
-  aria-label={ariaLabel}
-  {title}
-  onchange={onChange}
-></mndw-switch>
+<!-- One wrapper in both states, so a row that becomes pinned after a toggle keeps the switch node.
+     Only the tab stop changes: a locked switch takes no focus, so the wrapper carries the reason. -->
+<mndw-tooltip text={lockReason ?? ariaLabel}>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <span
+    bind:this={wrapper}
+    class="lock-reason"
+    tabindex={lockReason === undefined ? undefined : 0}
+  >
+    <mndw-switch
+      checked={row.service.enabledAtBoot}
+      {disabled}
+      aria-label={ariaLabel}
+      onchange={onChange}
+    ></mndw-switch>
+  </span>
+</mndw-tooltip>
+
+<style>
+.lock-reason { display: inline-flex; }
+</style>

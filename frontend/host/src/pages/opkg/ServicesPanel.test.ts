@@ -6,6 +6,7 @@ import type {ServiceEntry} from '../../services/service-client.js';
 import type {ServiceRow} from './service-row.js';
 import {createHostServices} from '../../host-services.js';
 import {createHostServicesContext} from '../../host-services-context.js';
+import {hintOf} from '../../testing/tooltip-hint.js';
 import {TestResizeObserver} from './test-resize-observer.js';
 
 const mockList = vi.fn<() => Promise<ServiceEntry[]>>();
@@ -383,7 +384,7 @@ describe('ServicesPanel pinned controls', () => {
     const autostartSwitch = rendererCell(target, 2).querySelector<HTMLElement & {disabled: boolean}>('mndw-switch');
 
     expect(autostartSwitch?.disabled).toBe(true);
-    expect(autostartSwitch?.getAttribute('title')).toBe('Autostart is fixed by ENABLED= in the script');
+    expect(hintOf(autostartSwitch)).toBe('Autostart is fixed by ENABLED= in the script');
     await unmount(app);
     target.remove();
   });
@@ -408,10 +409,7 @@ describe('ServicesPanel pinned controls', () => {
         true,
       )
     );
-    expect(
-      rendererCell(target, 2).querySelector('mndw-switch')
-        ?.getAttribute('title'),
-    ).toBe(
+    expect(hintOf(rendererCell(target, 2).querySelector('mndw-switch'))).toBe(
       'Autostart is fixed by ENABLED= in the script',
     );
     await unmount(app);

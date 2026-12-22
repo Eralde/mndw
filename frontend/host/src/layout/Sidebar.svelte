@@ -142,24 +142,26 @@ $effect(() => {
     {#if pagePlugins.length > 0}
       <hr class="mndw-sidebar__separator" />
       {#each pagePlugins as plugin (plugin.name)}
-        <a
-          href={plugin.route}
-          class="mndw-sidebar__link"
-          class:active={isActive(plugin.route)}
-          aria-current={isActive(plugin.route) ? 'page' : undefined}
-          onclick={closeOnMobile}
-        >
-          {plugin.label}
-          {#if plugin.failed}
-            <mndw-icon
-              class="mndw-sidebar__warning"
-              name="circle-alert"
-              title={hostT('nav.page-load-failed')}
-              aria-hidden="true"
-            ></mndw-icon>
-            <span class="mndw-visually-hidden">{hostT('nav.page-load-failed')}</span>
-          {/if}
-        </a>
+        <!-- The link is the trigger, not the icon: only the link takes keyboard focus. -->
+        <mndw-tooltip text={plugin.failed ? hostT('nav.page-load-failed') : ''}>
+          <a
+            href={plugin.route}
+            class="mndw-sidebar__link"
+            class:active={isActive(plugin.route)}
+            aria-current={isActive(plugin.route) ? 'page' : undefined}
+            onclick={closeOnMobile}
+          >
+            {plugin.label}
+            {#if plugin.failed}
+              <mndw-icon
+                class="mndw-sidebar__warning"
+                name="circle-alert"
+                aria-hidden="true"
+              ></mndw-icon>
+              <span class="mndw-visually-hidden">{hostT('nav.page-load-failed')}</span>
+            {/if}
+          </a>
+        </mndw-tooltip>
       {/each}
     {/if}
 

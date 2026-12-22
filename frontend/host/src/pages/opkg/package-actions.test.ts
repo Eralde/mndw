@@ -60,7 +60,7 @@ describe('protected package actions', () => {
     expect(host.querySelector('mndw-button')).toBeNull();
     expect(label?.querySelector('[aria-hidden="true"]')?.textContent?.trim()).toBe('Protected');
     expect(label?.querySelector('.mndw-visually-hidden')?.textContent?.trim()).toBe('Protected package');
-    expect(label?.getAttribute('title')).toBe('Protected package');
+    expect(label?.hasAttribute('title')).toBe(false);
     expect(label?.getAttribute('aria-label')).toBeNull();
     renderer.destroy();
   });

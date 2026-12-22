@@ -54,6 +54,32 @@ describe('serviceAutostartRenderer', () => {
   });
 });
 
+describe('serviceAutostartRenderer row changes', () => {
+  it('keeps the same switch node and moves focus to the wrapper when a focused row becomes pinned', () => {
+    const renderer = serviceAutostartRenderer(() => {})();
+    const open: ServiceRow = {service: entry(), busy: false, rowError: false, compact: false};
+    const pinned: ServiceRow = {...open, service: entry({autostartPinned: true})};
+
+    renderer.mount({node: host, row: open, value: undefined, colId: 'autostart'});
+    flushSync();
+
+    const control = host.querySelector<HTMLElement>('mndw-switch');
+
+    expect(control?.parentElement?.hasAttribute('tabindex')).toBe(false);
+    control?.focus();
+    expect(document.activeElement).toBe(control);
+
+    renderer.update({node: host, row: pinned, value: undefined, colId: 'autostart'});
+    flushSync();
+
+    expect(host.querySelector('mndw-switch')).toBe(control);
+    expect(control?.parentElement?.getAttribute('tabindex')).toBe('0');
+    // The browser drops focus from a switch that becomes disabled, so the wrapper that carries the reason takes it.
+    expect(document.activeElement).toBe(control?.parentElement);
+    renderer.destroy();
+  });
+});
+
 describe('serviceActionsRenderer', () => {
   it('forwards (action, name) through the closed-over callback', () => {
     const runs: Array<{action: string; name: string}> = [];

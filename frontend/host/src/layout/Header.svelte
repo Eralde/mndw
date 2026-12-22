@@ -110,25 +110,28 @@ async function handleLogout(): Promise<void> {
       <mndw-option value="en">{isMobile ? 'EN' : hostT('settings.language.english')}</mndw-option>
       <mndw-option value="ru">{isMobile ? 'RU' : hostT('settings.language.russian')}</mndw-option>
     </mndw-select>
-    <mndw-button
-      variant="ghost"
-      class="mndw-header__theme-toggle"
-      title={nextThemeTitle}
-      aria-label={hostT('nav.color-theme-state', {theme: hostT(`settings.theme.${themePreference}`)})}
-      data-theme-preference={themePreference}
-      onclick={services.theme.cycleThemePreference}
-    >
-      <mndw-icon name={toggleIcon}></mndw-icon>
-    </mndw-button>
-    <mndw-button
-      variant="ghost"
-      class="mndw-header__logout"
-      aria-label={hostT('nav.logout')}
-      title={isMobile ? hostT('nav.logout') : ''}
-      onclick={handleLogout}
-    >
-      <mndw-icon name="log-out"></mndw-icon>
-      <span class="mndw-header__logout-label">{hostT('nav.logout')}</span>
-    </mndw-button>
+    <mndw-tooltip text={nextThemeTitle}>
+      <mndw-button
+        variant="ghost"
+        class="mndw-header__theme-toggle"
+        aria-label={hostT('nav.color-theme-state', {theme: hostT(`settings.theme.${themePreference}`)})}
+        data-theme-preference={themePreference}
+        onclick={services.theme.cycleThemePreference}
+      >
+        <mndw-icon name={toggleIcon}></mndw-icon>
+      </mndw-button>
+    </mndw-tooltip>
+    <!-- Only the icon shows on mobile; the label is visible on wider screens, so the hint is empty there. -->
+    <mndw-tooltip text={isMobile ? hostT('nav.logout') : ''}>
+      <mndw-button
+        variant="ghost"
+        class="mndw-header__logout"
+        aria-label={hostT('nav.logout')}
+        onclick={handleLogout}
+      >
+        <mndw-icon name="log-out"></mndw-icon>
+        <span class="mndw-header__logout-label">{hostT('nav.logout')}</span>
+      </mndw-button>
+    </mndw-tooltip>
   </div>
 </header>

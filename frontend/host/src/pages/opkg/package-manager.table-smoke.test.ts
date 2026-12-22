@@ -49,7 +49,7 @@ describe('PackageNameCell through svelteCell', () => {
     const span = node.querySelector('span.package-name');
 
     expect(span?.textContent).toBe('update');
-    expect(span?.getAttribute('title')).toBe('update');
+    expect(span?.hasAttribute('title')).toBe(false);
     expect(span?.className).toContain('svelte-');
 
     renderer.destroy();

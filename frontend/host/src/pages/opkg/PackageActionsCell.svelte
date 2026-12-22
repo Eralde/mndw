@@ -51,7 +51,6 @@ const progressLabel = $derived.by(() => {
 {:else if action === 'remove' && isProtected}<span
     class="action-label protected-label"
     class:compact-action={row.compact}
-    title={hostT('packages.protected')}
   ><span aria-hidden="true">{hostT('packages.protected-label')}</span><span class="mndw-visually-hidden">{
       hostT('packages.protected')
     }</span></span>

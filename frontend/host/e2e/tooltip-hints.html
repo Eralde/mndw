@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tooltip hints browser fixture</title>
+    <style>
+      .fixture-block {
+        padding: 1rem;
+      }
+
+      .plain-cell {
+        width: 9rem;
+        margin-bottom: 0.5rem;
+      }
+
+      #packages {
+        width: 14rem;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="header"></div>
+    <main>
+      <section class="fixture-block">
+        <h2>Services</h2>
+        <div id="locked" aria-label="Locked service"></div>
+        <div id="pinnable" aria-label="Pinnable service"></div>
+      </section>
+      <section class="fixture-block">
+        <h2>Packages</h2>
+        <div id="plain-long" class="plain-cell"></div>
+        <div id="plain-short" class="plain-cell"></div>
+        <div id="packages"></div>
+      </section>
+    </main>
+    <script type="module" src="/tooltip-hints-fixture.ts"></script>
+  </body>
+</html>

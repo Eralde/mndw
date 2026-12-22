@@ -1,6 +1,7 @@
 <script lang="ts">
 import {hostT} from '../../services/host-i18n.svelte.js';
 import type {PackageCellRow} from './package-actions-renderer.svelte.js';
+import {watchTruncation} from './truncation.js';
 
 type Props = {row: PackageCellRow; value: string; colId: string};
 
@@ -13,26 +14,41 @@ const statusLabel = $derived.by(() =>
     ? hostT('packages.update-available')
     : hostT('packages.available')
 );
-const compactMetaTitle = $derived(
+const compactMeta = $derived(
   `${row.version}${row.newVersion === undefined ? '' : ` → ${row.newVersion}`} · ${statusLabel}`,
 );
+// Each line shows its full text in a hint only while it is cut off; a wrapped description never is.
+let nameTruncated = $state(false);
+let descriptionTruncated = $state(false);
+let metaTruncated = $state(false);
 </script>
 
-<span
-  class="package-name"
-  title={value}
->{value}</span>
-{#if row.description !== ''}<span
-    class="package-description"
-    class:wrap={row.compact}
-    title={row.description}
-  >{row.description}</span>{/if}
-{#if row.compact}<span
-    class="package-compact-meta"
-    title={compactMetaTitle}
-  ><span>{row.version}</span>{#if row.newVersion}<span class="version-change">&nbsp;→ {row.newVersion}</span>{/if}<span
-      aria-hidden="true"
-    >&nbsp;·&nbsp;</span><span>{statusLabel}</span></span>{/if}
+<mndw-tooltip text={nameTruncated ? value : ''}>
+  <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+  <span
+    class="package-name"
+    tabindex={nameTruncated ? 0 : undefined}
+    {@attach watchTruncation((truncated) => nameTruncated = truncated)}
+  >{value}</span></mndw-tooltip>
+{#if row.description !== ''}<mndw-tooltip text={descriptionTruncated ? row.description : ''}>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <span
+      class="package-description"
+      class:wrap={row.compact}
+      tabindex={descriptionTruncated ? 0 : undefined}
+      {@attach watchTruncation((truncated) => descriptionTruncated = truncated)}
+    >{row.description}</span></mndw-tooltip>{/if}
+{#if row.compact}<mndw-tooltip text={metaTruncated ? compactMeta : ''}>
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <span
+      class="package-compact-meta"
+      tabindex={metaTruncated ? 0 : undefined}
+      {@attach watchTruncation((truncated) => metaTruncated = truncated)}
+    ><span>{row.version}</span>{#if row.newVersion}<span class="version-change">&nbsp;→ {
+            row.newVersion
+          }</span>{/if}<span aria-hidden="true">&nbsp;·&nbsp;</span><span>{
+        statusLabel
+      }</span></span></mndw-tooltip>{/if}
 
 <style>
 .package-name {

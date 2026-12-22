@@ -362,16 +362,12 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
       class:mndw-installed__dot--warning={model.status === 'warning'}
       class:mndw-installed__dot--failed={model.status === 'failed'}
       aria-hidden="true"
-      title={statusLabel}
     ></span>
 
     <span class="mndw-installed__main">
       <span class="mndw-installed__title">
         <strong class="mndw-installed__identity">{model.label}</strong>
-        <span
-          class="mndw-installed__version"
-          title={`${hostT('settings.plugin-manager.version')}: ${item.version}`}
-        >v{item.version}</span>
+        <span class="mndw-installed__version">v{item.version}</span>
       </span>
 
       <span class="mndw-installed__tags">
@@ -424,20 +420,24 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
     </span>
   </span>
 
-  <mndw-switch
+  <!-- A locked switch gets no hint: the status line below already says why, and a disabled switch takes no focus. -->
+  <mndw-tooltip
     slot="actions"
-    class="mndw-installed__toggle"
-    checked={item.enabled}
-    disabled={model.busy || enableLocked}
-    aria-label={model.label}
-    title={enableLocked
-    ? statusLabel
+    text={enableLocked
+    ? ''
     : item.enabled
     ? hostT('settings.plugin-manager.disable')
     : hostT('settings.plugin-manager.enable')}
-    onmndwbeforechange={onToggle}
   >
-  </mndw-switch>
+    <mndw-switch
+      class="mndw-installed__toggle"
+      checked={item.enabled}
+      disabled={model.busy || enableLocked}
+      aria-label={model.label}
+      onmndwbeforechange={onToggle}
+    >
+    </mndw-switch>
+  </mndw-tooltip>
 
   <div
     slot="status"

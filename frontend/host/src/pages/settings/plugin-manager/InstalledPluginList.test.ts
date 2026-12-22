@@ -25,6 +25,7 @@ import {type PluginCatalogCell, createPluginCatalogService} from '../../../servi
 import InstalledPluginList from './InstalledPluginList.svelte';
 import type {PluginRowState} from './reconcile.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
+import {hintOf, isHiddenFromAssistiveTech} from '../../../testing/tooltip-hint.js';
 
 const {setLocale} = createTestLocaleController();
 
@@ -249,15 +250,11 @@ describe('InstalledPluginList', () => {
     const {component, target} = mountInstalledPluginList();
 
     try {
-      const version = (): string | null | undefined =>
-        target.querySelector('.mndw-installed__version')?.getAttribute('title');
-      const toggle = (): string | null | undefined =>
-        target.querySelector('.mndw-installed__toggle')?.getAttribute('title');
+      const toggle = (): string | null | undefined => hintOf(target.querySelector('.mndw-installed__toggle'));
 
       await expandRows(target);
 
       expect(target.textContent).toContain('Installed plugins');
-      expect(version()).toBe('Version: 1.0.0');
       expect(toggle()).toBe('Disable');
       expect(target.querySelector('.mndw-installed__delete')?.textContent).toContain('Delete');
 
@@ -265,7 +262,6 @@ describe('InstalledPluginList', () => {
       flushSync();
 
       expect(target.textContent).toContain('Установленные плагины');
-      expect(version()).toBe('Версия: 1.0.0');
       expect(toggle()).toBe('Отключить');
       expect(target.querySelector('.mndw-installed__delete')?.textContent).toContain('Удалить');
     } finally {
@@ -363,7 +359,7 @@ describe('InstalledPluginList', () => {
     await expandRows(target);
 
     expect(target.querySelector('.mndw-installed__builtin')?.textContent).toContain('Built-in');
-    expect(target.querySelector('.mndw-installed__toggle')?.getAttribute('title')).toBe('Disable');
+    expect(hintOf(target.querySelector('.mndw-installed__toggle'))).toBe('Disable');
     expect(target.querySelector('.mndw-installed__delete')).toBeNull();
 
     target.querySelector<HTMLElement>('.mndw-installed__toggle')?.click();
@@ -838,10 +834,11 @@ describe('InstalledPluginList', () => {
       const title = row?.querySelector('[slot="title"]');
 
       expect(row?.localName).toBe('mndw-accordion-item');
-      expect(title?.querySelector('.mndw-installed__dot--running')?.getAttribute('title')).toBe('Running');
+      expect(title?.querySelector('.mndw-installed__dot--running')?.hasAttribute('title')).toBe(false);
       expect(title?.querySelector('.mndw-installed__dot')?.getAttribute('aria-hidden')).toBe('true');
       expect(title?.querySelector('.mndw-installed__identity')?.textContent?.trim()).toBe('Network Tools');
       expect(title?.querySelector('.mndw-installed__version')?.textContent?.trim()).toBe('v1.0.0');
+      expect(title?.querySelector('.mndw-installed__version')?.hasAttribute('title')).toBe(false);
       expect(title?.querySelector('.mndw-installed__type')?.textContent).toContain('Widget');
       expect(title?.querySelector('.mndw-installed__builtin')?.textContent).toContain('Uploaded');
       expect(row?.querySelector('[slot="status"] .mndw-installed__status')?.textContent).toContain('Running');
@@ -864,7 +861,9 @@ describe('InstalledPluginList', () => {
         const actions = Array.from(rowFor(target, name)?.querySelectorAll(':scope > [slot="actions"]') ?? []);
 
         expect(actions).toHaveLength(1);
-        expect(actions[0]?.classList.contains('mndw-installed__toggle')).toBe(true);
+        expect(actions[0]?.localName).toBe('mndw-tooltip');
+        expect(actions[0]?.querySelector(':scope > .mndw-installed__toggle')).not.toBeNull();
+        expect(isHiddenFromAssistiveTech(actions[0]?.querySelector('.mndw-installed__toggle'))).toBe(false);
       }
 
       void unmount(component);
@@ -878,16 +877,10 @@ describe('InstalledPluginList', () => {
 
       const {component, target} = mountInstalledPluginList({items: [failing, plugin({name: 'off', enabled: false})]});
 
-      expect(
-        rowFor(target, 'broken')?.querySelector('.mndw-installed__dot--failed')
-          ?.getAttribute('title'),
-      )
-        .toBe('Error: The plugin file did not load or contains an error');
-      expect(
-        rowFor(target, 'off')?.querySelector('.mndw-installed__dot')
-          ?.getAttribute('title'),
-      )
-        .toBe('Disabled');
+      expect(rowFor(target, 'broken')?.querySelector('.mndw-installed__dot--failed')).not.toBeNull();
+      expect(rowFor(target, 'broken')?.querySelector('.mndw-installed__status')?.textContent)
+        .toContain('Error: The plugin file did not load or contains an error');
+      expect(rowFor(target, 'off')?.querySelector('.mndw-installed__status')?.textContent).toContain('Disabled');
       expect(rowFor(target, 'off')?.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle')?.checked)
         .toBe(false);
 
@@ -2199,7 +2192,6 @@ describe('InstalledPluginList', () => {
       const dot = dotOf(target, 'svc');
 
       expect(statusOf(target, 'svc')).toBe(label);
-      expect(dot?.getAttribute('title')).toBe(label);
       expect(dot?.classList.contains(`mndw-installed__dot--${tone}`) ?? false).toBe(tone !== 'disabled');
       expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__runtime')).toBeNull();
       expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__details')).toBeNull();
@@ -2336,9 +2328,6 @@ describe('InstalledPluginList', () => {
         'Waiting: Persistent RCI write permission; controller token unavailable',
       );
       expect(status?.querySelector('a')?.getAttribute('href')).toBe('/settings/general');
-      expect(row?.querySelector('.mndw-installed__dot')?.getAttribute('title')).toBe(
-        'Waiting: Persistent RCI write permission; controller token unavailable',
-      );
       expect(row?.querySelector('.mndw-installed__dot--warning')).not.toBeNull();
       expect(row?.querySelector('.mndw-installed__dot--running')).toBeNull();
       expect(row?.querySelector('.mndw-installed__runtime')).toBeNull();
@@ -2380,7 +2369,9 @@ describe('InstalledPluginList', () => {
       // Turning it off stays possible; turning it on is refused by the daemon, so the switch is locked.
       expect(switchOf('mws')?.disabled).toBe(false);
       expect(switchOf('mws-off')?.disabled).toBe(true);
-      expect(switchOf('mws-off')?.getAttribute('title')).toBe('Not available: this device is not in router mode');
+      // The status line already says why, and a disabled switch takes no focus, so there is no hint.
+      expect(hintOf(switchOf('mws-off'))).toBe('');
+      expect(hintOf(switchOf('mws'))).not.toBe('');
 
       void unmount(component);
     });

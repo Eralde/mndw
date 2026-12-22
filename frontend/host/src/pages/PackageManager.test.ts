@@ -178,7 +178,7 @@ describe('PackageManager', () => {
     const nameCell = host.querySelector('.package-name');
 
     expect(nameCell?.textContent).toBe('installed');
-    expect(nameCell?.getAttribute('title')).toBe('installed');
+    expect(nameCell?.hasAttribute('title')).toBe(false);
     expect(host.querySelector('.badge-installed')?.textContent).toBe('Installed');
     expect(host.querySelector('.badge-update_available')?.textContent).toBe('Update available');
     expect(host.querySelector('.badge-available')?.textContent).toBe('Available');

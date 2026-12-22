@@ -856,15 +856,20 @@ test('tooltip supports focus, hover, and Escape dismissal', async ({page}) => {
   await page.goto('ui/tooltip');
   await assertPreviews(page, 'ui/tooltip');
 
+  const describedTooltip = page.locator('.ui-demo__preview mndw-tooltip').nth(0);
+  const describedTrigger = describedTooltip.locator('mndw-button');
+  const describedTooltipId = await describedTooltip.getAttribute('id');
   const tooltip = page.locator('.ui-demo__preview mndw-tooltip').nth(1);
   const trigger = tooltip.locator('mndw-button');
   const button = trigger.locator('button');
-  const tooltipId = await tooltip.getAttribute('id');
+
+  await expect(describedTooltip).toHaveAttribute('text', 'Restarts the device immediately');
+  await expect(describedTrigger).toHaveAttribute('aria-describedby', describedTooltipId ?? '');
+  await expect(tooltip).toHaveAttribute('text', 'Refresh status');
+  await expect(trigger).not.toHaveAttribute('aria-describedby');
 
   await button.focus();
   await expect(tooltip).toHaveAttribute('open', '');
-  await expect(tooltip).toHaveAttribute('text', 'Refresh status');
-  await expect(trigger).toHaveAttribute('aria-describedby', tooltipId ?? '');
   await page.keyboard.press('Escape');
   await expect(tooltip).not.toHaveAttribute('open', '');
   await expect(button).toBeFocused();

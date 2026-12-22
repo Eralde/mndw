@@ -83,6 +83,8 @@ describe('tile header', () => {
     expect(button?.disabled).toBe(true);
     expect(button?.getAttribute('aria-label')).toBe('Settings');
     expect(tooltip?.text).toBe('Settings');
+    // The tooltip says what the name says, so it leaves the button undescribed instead of reading it twice.
+    expect(button?.hasAttribute('aria-describedby')).toBe(false);
     expect(button?.hasAttribute('aria-hidden')).toBe(false);
     expect(tooltip?.hasAttribute('aria-hidden')).toBe(false);
   });

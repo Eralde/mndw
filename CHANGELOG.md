@@ -58,6 +58,11 @@ A part with nothing in it is left out.
   widget fills itself. Buttons that do not fit a narrow tile go into a "⋯" menu. `context.tile.fitHeight()` sets the
   tile's height to its content and saves it. `context.tile.setTitle` replaces `setTileTitle`, which stays as a
   deprecated alias.
+- `<mndw-tooltip>` no longer adds `aria-describedby` when its text is the same as the trigger's accessible name, so a
+  screen reader says "Settings, button" instead of "Settings, button, Settings". The name is read from `aria-label`,
+  an `aria-labelledby` target inside the trigger or its visible text; a trigger with a `<label>` or an outside
+  `aria-labelledby` target is still described, and one whose label text is hidden by CSS needs an `aria-label`. The
+  tooltip page now says never to put `aria-hidden` on the tooltip: it hides the wrapped control too.
 - The author site has a Changelog page, and the READMEs of `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` link to it.
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all

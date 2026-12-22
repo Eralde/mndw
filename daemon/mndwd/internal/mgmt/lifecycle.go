@@ -92,12 +92,15 @@ func (h *pluginsAPI) handleApprove(w http.ResponseWriter, r *http.Request) {
 	h.logger.Info("plugin approved", "plugin", name)
 
 	installedAt := time.Time{}
+	source := state.SourceUpload
 
 	if p, exists := h.store.Get(name); exists {
 		installedAt = p.InstalledAt
+		source = p.Source
 	}
 
-	httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(m, state.SourceUpload, state.ApprovalApproved, true, filepath.Join(h.userPluginsDir, name), installedAt))
+	httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(m, source, state.ApprovalApproved, true,
+		filepath.Join(h.userPluginsDir, name), installedAt))
 }
 
 // installDeps installs a plugin's declared opkg packages. No-op when none declared.

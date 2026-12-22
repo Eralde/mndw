@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -231,6 +232,48 @@ func TestUpdateRecoverySkipsRemovalPendingPluginCleanup(t *testing.T) {
 
 	if !store.HasCapabilityGrant("svc", "persistent-rci-session:write") {
 		t.Fatal("recovery purged grants for a removal-pending plugin")
+	}
+}
+
+func TestUpdateRecoveryKeepsTheInstalledOriginUntilTheUpdateIsCommitted(t *testing.T) {
+	handler, store, cfg := newUpdateRecoveryHandler(t)
+	installedOrigin := &state.PluginOrigin{
+		KeyID: "0123456789abcdef", AuthorID: "a-installed", SHA256: strings.Repeat("a", 64),
+	}
+	pendingOrigin := &state.PluginOrigin{
+		KeyID: "fedcba9876543210", AuthorID: "a-pending", SHA256: strings.Repeat("b", 64),
+	}
+	pending := &state.PendingUpdate{
+		Digest:  "abcdef0123456789abcdef0123456789abcdef0123456789abcdef0123456789",
+		Version: "2.0.0", Manifest: json.RawMessage(recoveryManifest("svc", "2.0.0")),
+		Phase: state.PendingUpdatePhaseApplying, Origin: pendingOrigin,
+	}
+
+	seedRecoveryPlugin(t, store, cfg, "svc", "1.0.0", pending, false)
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"].Source = state.SourceRegistry
+		st.Plugins["svc"].Origin = installedOrigin
+
+		return nil
+	}); err != nil {
+		t.Fatalf("set installed origin: %v", err)
+	}
+
+	activeDir := filepath.Join(cfg.UserPluginsDir, "svc")
+	backupDir := filepath.Join(cfg.UserPluginsDir, "svc.previous-1.0.0")
+	stagedDir := filepath.Join(cfg.StagingDir, updateStageName("svc", pending.Digest))
+
+	writeRecoveryFile(t, activeDir, "new")
+	writeRecoveryFile(t, backupDir, "old")
+	writeRecoveryFile(t, stagedDir, "staged")
+
+	handler.RecoverPendingUpdates()
+
+	record, _ := store.Get("svc")
+
+	if record.PendingUpdate != nil || record.Source != state.SourceRegistry || !reflect.DeepEqual(record.Origin, installedOrigin) {
+		t.Fatalf("record after interrupted update recovery = %+v", record)
 	}
 }
 

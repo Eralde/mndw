@@ -180,13 +180,224 @@ func stageServiceUpdate(t *testing.T, handler *Handler, version string, protocol
 	t.Helper()
 
 	data := serviceUpdateArchive(t, serviceUpdateManifest(t, version, protocol, packages, capabilities), entry)
-	plan, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, data))
+	plan, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, data), installOrigin{source: state.SourceUpload})
 
 	if apiErr != nil {
 		t.Fatalf("stage service update: %v", apiErr)
 	}
 
 	return plan, data
+}
+
+func TestApprovedUpdateMovesPluginOriginWithTheArchiveSource(t *testing.T) {
+	tests := []struct {
+		name          string
+		initialSource state.Source
+		updateSource  state.Source
+		wantSource    state.Source
+	}{
+		{
+			name: "file to repository", initialSource: state.SourceUpload, updateSource: state.SourceRegistry,
+			wantSource: state.SourceRegistry,
+		},
+		{
+			name: "repository to file", initialSource: state.SourceRegistry, updateSource: state.SourceUpload,
+			wantSource: state.SourceUpload,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			startedSources := []state.Source{}
+			runtime := &lifecycleTestRuntime{startHook: func(plugin *registry.Plugin) {
+				startedSources = append(startedSources, plugin.Source)
+			}}
+			srv, store, handler, _ := newLifecycleHarness(t, runtime, nil)
+			runtime.store = store
+			initialArchive := makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "old"})
+
+			if test.initialSource == state.SourceRegistry {
+				initialOrigin := testPluginOriginForArchive(initialArchive)
+				initialResponse := httptest.NewRecorder()
+
+				handler.plugins.install(initialResponse, initialArchive,
+					installOrigin{source: state.SourceRegistry, origin: initialOrigin})
+
+				if initialResponse.Code != http.StatusCreated {
+					t.Fatalf("initial registry install status = %d, want 201", initialResponse.Code)
+				}
+			} else {
+				initialResponse := upload(t, srv, initialArchive)
+
+				_ = initialResponse.Body.Close()
+			}
+
+			updateManifest := strings.Replace(noBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
+			updateArchive := makeZip(t, map[string]string{"manifest.json": updateManifest, "index.js": "new"})
+			updateOrigin := testPluginOriginForArchive(updateArchive)
+			updateStatus := 0
+			updateBody := ""
+
+			if test.updateSource == state.SourceRegistry {
+				updateResponse := httptest.NewRecorder()
+
+				handler.plugins.install(updateResponse, updateArchive,
+					installOrigin{source: state.SourceRegistry, origin: updateOrigin})
+
+				updateStatus = updateResponse.Code
+				updateBody = updateResponse.Body.String()
+			} else {
+				response := upload(t, srv, updateArchive)
+				updateStatus = response.StatusCode
+
+				_ = response.Body.Close()
+			}
+
+			if updateStatus != http.StatusAccepted {
+				t.Fatalf("update stage status = %d, want 202: %s", updateStatus, updateBody)
+			}
+
+			stagedEntries := listPlugins(t, srv, "/api/mgmt/list")
+			staged, exists := findEntry(stagedEntries, "hello")
+
+			if !exists || staged.PendingUpdate == nil {
+				t.Fatalf("staged update entry = %+v, exists=%t", staged, exists)
+			}
+
+			stagedSource := state.SourceUpload
+
+			if test.updateSource == state.SourceRegistry {
+				stagedSource = state.SourceRegistry
+			}
+
+			wantOrigin := (*state.PluginOrigin)(nil)
+
+			if stagedSource == state.SourceRegistry {
+				wantOrigin = updateOrigin
+			}
+
+			if staged.PendingUpdate.Entry.Source != stagedSource || !reflect.DeepEqual(staged.PendingUpdate.Entry.Origin, wantOrigin) {
+				t.Fatalf("pending update provenance = %q %+v, want %q %+v", staged.PendingUpdate.Entry.Source,
+					staged.PendingUpdate.Entry.Origin, stagedSource, wantOrigin)
+			}
+
+			response := postNameWithUpdate(t, srv, "/api/mgmt/approve", "hello", staged.PendingUpdate.Digest)
+
+			defer func() { _ = response.Body.Close() }()
+
+			var applied ListEntry
+
+			if response.StatusCode != http.StatusOK || json.NewDecoder(response.Body).Decode(&applied) != nil {
+				t.Fatalf("update approve status = %d, want 200 with entry", response.StatusCode)
+			}
+
+			record, _ := store.Get("hello")
+
+			if record.Source != test.wantSource || !reflect.DeepEqual(record.Origin, wantOrigin) || applied.Source != test.wantSource ||
+				!reflect.DeepEqual(applied.Origin, wantOrigin) {
+				t.Fatalf("applied provenance = record %q %+v, entry %q %+v; want %q %+v", record.Source, record.Origin,
+					applied.Source, applied.Origin, test.wantSource, wantOrigin)
+			}
+
+			if len(startedSources) == 0 || startedSources[len(startedSources)-1] != test.wantSource {
+				t.Fatalf("started plugin source = %v, want committed source %q", startedSources, test.wantSource)
+			}
+		})
+	}
+}
+
+func TestRestagingSameDigestReplacesPendingOriginInBothDirections(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		firstSource  state.Source
+		secondSource state.Source
+		wantSource   state.Source
+	}{
+		{name: "upload to registry", firstSource: state.SourceUpload, secondSource: state.SourceRegistry, wantSource: state.SourceRegistry},
+		{name: "registry to upload", firstSource: state.SourceRegistry, secondSource: state.SourceUpload, wantSource: state.SourceUpload},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			srv, store, handler, _ := newLifecycleHarness(t, passthroughRuntime{}, nil)
+			initialArchive := makeZip(t, map[string]string{"manifest.json": noBackendManifest, "index.js": "old"})
+			initialResponse := httptest.NewRecorder()
+
+			handler.plugins.install(initialResponse, initialArchive, installOrigin{source: state.SourceUpload})
+
+			if initialResponse.Code != http.StatusCreated {
+				t.Fatalf("initial upload status = %d, want 201", initialResponse.Code)
+			}
+
+			updateManifest := strings.Replace(noBackendManifest, `"1.0.0"`, `"2.0.0"`, 1)
+			updateArchive := makeZip(t, map[string]string{"manifest.json": updateManifest, "index.js": "new"})
+			origin := testPluginOriginForArchive(updateArchive)
+			installSameArchive := func(source state.Source) *http.Response {
+				if source == state.SourceUpload {
+					return upload(t, srv, updateArchive)
+				}
+
+				response := httptest.NewRecorder()
+
+				handler.plugins.install(response, updateArchive, installOrigin{source: state.SourceRegistry, origin: origin})
+
+				return response.Result()
+			}
+
+			firstResponse := installSameArchive(test.firstSource)
+
+			defer func() { _ = firstResponse.Body.Close() }()
+
+			if firstResponse.StatusCode != http.StatusAccepted {
+				t.Fatalf("first stage status = %d, want 202", firstResponse.StatusCode)
+			}
+
+			secondResponse := installSameArchive(test.secondSource)
+
+			defer func() { _ = secondResponse.Body.Close() }()
+
+			if secondResponse.StatusCode != http.StatusAccepted {
+				t.Fatalf("restage status = %d, want 202", secondResponse.StatusCode)
+			}
+
+			var entry ListEntry
+
+			if err := json.NewDecoder(secondResponse.Body).Decode(&entry); err != nil {
+				t.Fatalf("decode restaged entry: %v", err)
+			}
+
+			wantOrigin := (*state.PluginOrigin)(nil)
+
+			if test.wantSource == state.SourceRegistry {
+				wantOrigin = origin
+			}
+
+			if entry.PendingUpdate == nil || entry.PendingUpdate.Entry.Source != test.wantSource ||
+				!reflect.DeepEqual(entry.PendingUpdate.Entry.Origin, wantOrigin) {
+				t.Fatalf("restaged entry provenance = %+v, want source %q and origin %+v", entry.PendingUpdate, test.wantSource, wantOrigin)
+			}
+
+			record, exists := store.Get("hello")
+
+			if !exists || record.PendingUpdate == nil || !reflect.DeepEqual(record.PendingUpdate.Origin, wantOrigin) {
+				t.Fatalf("stored pending provenance = %+v, exists=%t, want origin %+v", record, exists, wantOrigin)
+			}
+
+			audit := store.Snapshot().Audit
+
+			if len(audit) == 0 || audit[len(audit)-1].Action != "update-origin" {
+				t.Fatalf("restage audit = %+v, want update-origin", audit)
+			}
+
+			expectedDetail := "origin cleared by upload"
+
+			if test.wantSource == state.SourceRegistry {
+				expectedDetail = "origin set by repository " + origin.KeyID
+			}
+
+			if !strings.Contains(audit[len(audit)-1].Detail, expectedDetail) {
+				t.Fatalf("restage audit detail = %q, want %q", audit[len(audit)-1].Detail, expectedDetail)
+			}
+		})
+	}
 }
 
 func TestUpdatePreflightRunsBeforeStopAndKeepsPendingUpdate(t *testing.T) {
@@ -1244,7 +1455,7 @@ func TestStagingRepairsApplyingUpdateBeforeReplacingIt(t *testing.T) {
 	}
 
 	newData := serviceUpdateArchive(t, serviceUpdateManifest(t, "3.0.0", 1, nil, nil), "third")
-	newPlan, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, newData))
+	newPlan, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, newData), installOrigin{source: state.SourceUpload})
 
 	if apiErr != nil {
 		t.Fatalf("stage update after repairing prior journal: %v", apiErr)
@@ -1296,7 +1507,7 @@ func TestStagingRefusesToReplaceUnrecoverableApplyingUpdate(t *testing.T) {
 	}
 
 	newData := serviceUpdateArchive(t, serviceUpdateManifest(t, "3.0.0", 1, nil, nil), "third")
-	_, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, newData))
+	_, apiErr := handler.plugins.stageUpdate(parseServiceUpdate(t, newData), installOrigin{source: state.SourceUpload})
 
 	if apiErr == nil || apiErr.Status != http.StatusConflict || !strings.Contains(apiErr.Message, "update recovery failed") {
 		t.Fatalf("stage error = %v, want 409 saying update recovery failed", apiErr)

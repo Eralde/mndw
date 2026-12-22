@@ -68,7 +68,7 @@ func parseUpdateArchive(data []byte) (updateArchive, *httpx.APIError) {
 	return updateArchive{data: data, reader: zr, manifest: m, manifestJSON: manifestBytes}, nil
 }
 
-func (h *pluginsAPI) stageUpdate(archive updateArchive) (*updatePlan, *httpx.APIError) {
+func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*updatePlan, *httpx.APIError) {
 	name := archive.manifest.Name
 	previous, exists := h.store.Get(name)
 
@@ -105,6 +105,29 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive) (*updatePlan, *httpx.API
 	if previous.PendingUpdate != nil && previous.PendingUpdate.Digest == digest &&
 		previous.PendingUpdate.Phase == state.PendingUpdatePhaseStaged {
 		if _, err := os.Stat(stagedDir); err == nil {
+			if !samePluginOrigin(previous.PendingUpdate.Origin, origin.origin) {
+				if err := h.store.Mutate(func(st *state.State) error {
+					record := st.Plugins[name]
+
+					if record == nil || record.PendingUpdate == nil || record.PendingUpdate.Digest != digest ||
+						record.PendingUpdate.Phase != state.PendingUpdatePhaseStaged {
+						return errUpdateRecordChanged
+					}
+
+					record.PendingUpdate.Origin = clonePluginOrigin(origin.origin)
+
+					st.AppendAudit("update-origin", name, updateOriginChangeAuditDetail(digest, origin))
+
+					return nil
+				}); err != nil {
+					if errors.Is(err, errUpdateRecordChanged) {
+						return nil, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "plugin changed while update origin was recorded")
+					}
+
+					return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record update origin")
+				}
+			}
+
 			return h.buildUpdatePlan(name, digest)
 		}
 	}
@@ -180,6 +203,7 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive) (*updatePlan, *httpx.API
 		Digest: digest, Version: archive.manifest.Version,
 		Manifest:   append(json.RawMessage(nil), archive.manifestJSON...),
 		UploadedAt: time.Now().UTC(), Size: size, Changes: changesJSON, Phase: state.PendingUpdatePhaseStaged,
+		Origin: clonePluginOrigin(origin.origin),
 	}
 	previousPendingDigest := ""
 
@@ -207,7 +231,7 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive) (*updatePlan, *httpx.API
 
 		record.PendingUpdate = pending
 
-		st.AppendAudit("update-staged", name, "digest="+digest)
+		st.AppendAudit("update-staged", name, updateOriginAuditDetail(digest, origin))
 
 		return nil
 	})
@@ -230,6 +254,30 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive) (*updatePlan, *httpx.API
 	}
 
 	return h.buildUpdatePlan(name, digest)
+}
+
+func samePluginOrigin(left, right *state.PluginOrigin) bool {
+	if left == nil || right == nil {
+		return left == nil && right == nil
+	}
+
+	return *left == *right
+}
+
+func updateOriginAuditDetail(digest string, origin installOrigin) string {
+	if origin.origin == nil {
+		return "digest=" + digest
+	}
+
+	return "digest=" + digest + " from repository " + origin.origin.KeyID
+}
+
+func updateOriginChangeAuditDetail(digest string, origin installOrigin) string {
+	if origin.origin == nil {
+		return "digest=" + digest + " origin cleared by upload"
+	}
+
+	return "digest=" + digest + " origin set by repository " + origin.origin.KeyID
 }
 
 var errUpdateRecordChanged = errors.New("plugin changed while update was staged")
@@ -290,6 +338,7 @@ func (h *pluginsAPI) buildUpdatePlan(name, digest string) (*updatePlan, *httpx.A
 	pendingCopy := *pending
 	pendingCopy.Manifest = append(json.RawMessage(nil), pending.Manifest...)
 	pendingCopy.Changes = append(json.RawMessage(nil), pending.Changes...)
+	pendingCopy.Origin = clonePluginOrigin(pending.Origin)
 
 	return &updatePlan{
 		name: name, digest: digest, previous: prior, pending: &pendingCopy, manifest: updatedManifest,
@@ -301,11 +350,13 @@ func (h *pluginsAPI) buildUpdatePlan(name, digest string) (*updatePlan, *httpx.A
 func clonePluginRecord(plugin *state.Plugin) *state.Plugin {
 	copy := *plugin
 	copy.Manifest = append(json.RawMessage(nil), plugin.Manifest...)
+	copy.Origin = clonePluginOrigin(plugin.Origin)
 
 	if plugin.PendingUpdate != nil {
 		pending := *plugin.PendingUpdate
 		pending.Manifest = append(json.RawMessage(nil), plugin.PendingUpdate.Manifest...)
 		pending.Changes = append(json.RawMessage(nil), plugin.PendingUpdate.Changes...)
+		pending.Origin = clonePluginOrigin(plugin.PendingUpdate.Origin)
 		copy.PendingUpdate = &pending
 	}
 
@@ -617,9 +668,22 @@ func (h *pluginsAPI) executeUpdate(ctx context.Context, ctrl backend.LifecycleCo
 		record.ActiveVersionDir = plan.activeDir
 		record.InstalledAt = time.Now().UTC()
 		record.RemovalPending = false
+		record.Source = state.SourceUpload
+		record.Origin = clonePluginOrigin(plan.pending.Origin)
+
+		if record.Origin != nil {
+			record.Source = state.SourceRegistry
+		}
+
 		record.PendingUpdate = nil
 
-		st.AppendAudit("update", plan.name, "plugin version activated")
+		updateDetail := "plugin version activated"
+
+		if record.Origin != nil {
+			updateDetail += " from repository " + record.Origin.KeyID
+		}
+
+		st.AppendAudit("update", plan.name, updateDetail)
 
 		if pendingChanges(plan.pending).NeedsApproval {
 			st.AppendAudit("approve-update", plan.name, "operator approved staged backend changes")
@@ -630,8 +694,14 @@ func (h *pluginsAPI) executeUpdate(ctx context.Context, ctrl backend.LifecycleCo
 		return fail(httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record update"))
 	}
 
+	committedSource := state.SourceUpload
+
+	if plan.pending.Origin != nil {
+		committedSource = state.SourceRegistry
+	}
+
 	desired := &registry.Plugin{
-		Name: plan.name, Dir: plan.activeDir, Manifest: m, Source: previous.Source,
+		Name: plan.name, Dir: plan.activeDir, Manifest: m, Source: committedSource,
 		Approval: state.ApprovalApproved, Enabled: previous.Enabled,
 	}
 

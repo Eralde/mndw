@@ -210,6 +210,14 @@ export class MndwTable<Row = unknown> extends LitElement {
       border-bottom: 1px solid var(--mndw-border);
     }
 
+    /*
+     * The closing line under the last row. A host that draws its own border around the viewport sets
+     * --mndw-table-last-row-border to 0, or the two lines sit side by side and read as one thick, misaligned line.
+     */
+    tbody [part='row']:last-child [part~='cell'] {
+      border-bottom: var(--mndw-table-last-row-border, 1px solid var(--mndw-border));
+    }
+
     [part~='select-cell'] {
       width: 2.5rem;
       padding-inline: var(--mndw-space-1);

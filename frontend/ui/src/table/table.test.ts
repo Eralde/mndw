@@ -2243,6 +2243,14 @@ describe('MndwTable icon migration', () => {
     expect(activeHeader?.querySelector('[part="sort-indicator"]')).toBeNull();
   });
 
+  it('lets the host replace the last row\'s bottom border through a custom property', () => {
+    const styleText = String(MndwTable.styles);
+
+    expect(styleText).toMatch(
+      /tbody \[part='row'\]:last-child \[part~='cell'\]\s*\{[^}]*border-bottom:\s*var\(--mndw-table-last-row-border,\s*1px solid var\(--mndw-border\)\)/u,
+    );
+  });
+
   it('renders the settings icon on the column-menu trigger', async () => {
     const el = makeTable();
 

@@ -20,7 +20,7 @@ const goodText = ref(String(props.rssiThresholds.good));
 const fairText = ref(String(props.rssiThresholds.fair));
 
 const COLUMNS: readonly {key: string; label: string}[] = [
-  {key: 'ip', label: 'column.ip'},
+  {key: 'address', label: 'column.address'},
   {key: 'connection', label: 'column.connection'},
   {key: 'uptime', label: 'column.uptime'},
   {key: 'lastSeen', label: 'column.last-seen'},

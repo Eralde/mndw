@@ -8,10 +8,11 @@ import ClientsTable from './components/ClientsTable.vue';
 import {DEFAULT_RSSI_THRESHOLDS, isValidRssiThresholds, type RssiThresholds} from './components/rssi.js';
 import {type ClientRecord, fetchClients, filterVisibleClients} from './services/clients.js';
 import {openSettingsDialog} from './services/open-settings-dialog.js';
+import {WakeError, wakeClient} from './services/wake.js';
 
 const props = defineProps<{ctx: PluginContext}>();
 
-const COLUMN_KEYS = ['ip', 'connection', 'uptime', 'lastSeen'] as const;
+const COLUMN_KEYS = ['address', 'connection', 'uptime', 'lastSeen'] as const;
 const KEY_COLUMNS = 'column-visibility';
 const KEY_OFFLINE = 'show-offline';
 const KEY_INTERVAL = 'refresh-interval';
@@ -25,6 +26,7 @@ const lastSuccessAt = ref<number | null>(null);
 const refreshFailed = ref(false);
 const showOffline = ref(false);
 const refreshIntervalSeconds = ref(DEFAULT_INTERVAL_SECONDS);
+const wakeSending = ref<string[]>([]);
 const rssiThresholds = ref<RssiThresholds>({...DEFAULT_RSSI_THRESHOLDS});
 const columnVisibility = ref<Record<string, boolean>>(
   Object.fromEntries(COLUMN_KEYS.map((key) => [key, key !== 'lastSeen'])),
@@ -39,6 +41,8 @@ const unsubscribeLocale = bindLocale(props.ctx.i18n, () => {
 });
 
 let refreshLoop: RefreshLoop | null = null;
+const wakeAbort = new AbortController();
+const WAKE_SENT_TOAST_MS = 4000;
 
 const allClients = computed<ClientRecord[]>(() => {
   const state = loadState.value;
@@ -115,9 +119,53 @@ watchEffect(() => {
   }
 });
 
+function wakeFailureText(name: string, caught: unknown): string {
+  const reason = caught instanceof WakeError ? caught.reason : null;
+
+  return reason === null ? t('wake.error', {name}) : t('wake.error-reason', {name, reason});
+}
+
+async function wake(client: ClientRecord): Promise<void> {
+  if (wakeSending.value.includes(client.mac)) {
+    return;
+  }
+
+  wakeSending.value = [...wakeSending.value, client.mac];
+
+  try {
+    await wakeClient(props.ctx.device.rci, client.mac, wakeAbort.signal);
+
+    props.ctx.toast.success(t('wake.sent', {name: client.displayName}), {
+      key: `wake-${client.mac}`,
+      duration: WAKE_SENT_TOAST_MS,
+    });
+  } catch (caught: unknown) {
+    if (wakeAbort.signal.aborted) {
+      return;
+    }
+
+    console.warn('[clients-widget] wake failed', caught);
+    props.ctx.toast.error(wakeFailureText(client.displayName, caught), {key: `wake-${client.mac}`});
+  } finally {
+    wakeSending.value = wakeSending.value.filter((mac) => mac !== client.mac);
+  }
+}
+
 function retry(): void {
   refreshLoop?.stop();
   refreshLoop?.start();
+}
+
+// Tiles saved before the Address column was renamed store its visibility under `ip`. A value already stored under
+// the new id wins. The next save writes only the new id.
+function migrateStoredColumns(stored: Record<string, unknown>): Record<string, unknown> {
+  if (!('ip' in stored)) {
+    return stored;
+  }
+
+  const {ip, ...rest} = stored;
+
+  return {address: ip, ...rest};
 }
 
 function applyStoredColumns(raw: string): void {
@@ -137,10 +185,11 @@ function applyStoredColumns(raw: string): void {
     return;
   }
 
+  const stored = migrateStoredColumns(parsed as Record<string, unknown>);
   const merged = {...columnVisibility.value};
 
   for (const key of COLUMN_KEYS) {
-    const value = (parsed as Record<string, unknown>)[key];
+    const value = stored[key];
 
     if (typeof value === 'boolean') {
       merged[key] = value;
@@ -216,7 +265,7 @@ onMounted(() => {
         loadState.value = {status: 'loading'};
       }
 
-      return fetchClients(props.ctx.device.rci, signal);
+      return fetchClients(props.ctx.device.rci, signal, props.ctx.device.info.hasComponent('mws'));
     },
     intervalMs: refreshIntervalSeconds.value * 1000,
     onSuccess: (clients) => {
@@ -249,6 +298,7 @@ onMounted(() => {
 
 onUnmounted(() => {
   unsubscribeLocale();
+  wakeAbort.abort();
   refreshLoop = null;
 });
 </script>
@@ -281,6 +331,8 @@ onUnmounted(() => {
       :rssi-thresholds="rssiThresholds"
       :show-offline="showOffline"
       :translator="translator"
+      :wake-sending="wakeSending"
+      @wake="wake"
     />
   </div>
 </template>

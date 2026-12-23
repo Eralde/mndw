@@ -2,10 +2,19 @@ import {type Column, column} from '@mndw/ui';
 import {vueCell} from '@mndw/ui-vue';
 import type {Translator} from '@mndw/sdk';
 import type {ClientRecord} from '../services/clients.js';
+import AddressCell from './AddressCell.vue';
 import ClientNameCell from './ClientNameCell.vue';
 import ConnectionCell from './ConnectionCell.vue';
 import TitledTextCell from './TitledTextCell.vue';
-import {type ClientNameView, type ConnectionView, DASH, type LinkStatusView, type TitledText} from './cell-views.js';
+import {
+  type AddressView,
+  type ClientNameView,
+  type ConnectionView,
+  DASH,
+  type LinkStatusView,
+  type TitledText,
+  type WakeActionView,
+} from './cell-views.js';
 import {type RssiQuality, type RssiThresholds, rssiQuality} from './rssi.js';
 
 function speedText(translator: Translator, mbps: number): string {
@@ -34,8 +43,34 @@ function linkView(translator: Translator, row: ClientRecord): LinkStatusView {
   return {tone: 'unavailable', label: translator.t('link.unavailable')};
 }
 
-function nameView(translator: Translator, row: ClientRecord): ClientNameView {
-  return {displayName: row.displayName, link: linkView(translator, row)};
+export interface WakeHandlers {
+  /** Answers for one MAC; reads reactive state, and is called from the cell, not while columns are built. */
+  isSending: (mac: string) => boolean;
+  onWake: (client: ClientRecord) => void;
+}
+
+function wakeView(translator: Translator, row: ClientRecord, wake: WakeHandlers): WakeActionView {
+  return {
+    label: translator.t('wake.label'),
+    ariaLabel: translator.t('wake.aria', {name: row.displayName}),
+    isSending: () => wake.isSending(row.mac),
+    onWake: () => wake.onWake(row),
+  };
+}
+
+function nameView(translator: Translator, row: ClientRecord, wake: WakeHandlers | undefined): ClientNameView {
+  const view: ClientNameView = {displayName: row.displayName, link: linkView(translator, row)};
+
+  if (wake !== undefined && !row.active) {
+    view.wake = wakeView(translator, row, wake);
+  }
+
+  return view;
+}
+
+/** An offline row's IP is the last one the device list remembers, so it is not shown as current. */
+function addressView(row: ClientRecord): AddressView {
+  return {primary: row.active ? row.ip ?? DASH : DASH, mac: row.mac};
 }
 
 const RSSI_LEVEL_KEYS: Record<Exclude<RssiQuality, 'unknown'>, string> = {
@@ -93,22 +128,26 @@ function durationView(
     };
 }
 
-export function buildColumns(translator: Translator, thresholds: RssiThresholds): Column<ClientRecord>[] {
+export function buildColumns(
+  translator: Translator,
+  thresholds: RssiThresholds,
+  wake?: WakeHandlers,
+): Column<ClientRecord>[] {
   return [
     column<ClientRecord>()({
       id: 'name',
       label: translator.t('column.name'),
-      accessor: (row) => nameView(translator, row),
+      accessor: (row) => nameView(translator, row, wake),
       sticky: 'start',
       width: '12rem',
       hideable: false,
       renderer: vueCell<ClientRecord, ClientNameView>()(ClientNameCell),
     }),
     column<ClientRecord>()({
-      id: 'ip',
-      label: translator.t('column.ip'),
-      accessor: (row) => row.ip ?? DASH,
-      kind: 'text',
+      id: 'address',
+      label: translator.t('column.address'),
+      accessor: addressView,
+      renderer: vueCell<ClientRecord, AddressView>()(AddressCell),
       hideable: true,
     }),
     column<ClientRecord>()({

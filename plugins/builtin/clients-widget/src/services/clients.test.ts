@@ -1,9 +1,16 @@
 import type {RciQuery} from '@mndw/sdk';
 import {createTestPluginContext} from '@mndw/sdk/testing';
 import {describe, expect, it, vi} from 'vitest';
-import {of, throwError} from 'rxjs';
+import {type Observable, of, throwError} from 'rxjs';
 import fixture from '../fixtures/show-device-list.json' with {type: 'json'};
-import {type ClientRecord, ClientsParseError, fetchClients, filterVisibleClients, normalizeClients} from './clients.js';
+import {
+  type ClientRecord,
+  ClientsParseError,
+  fetchClients,
+  filterVisibleClients,
+  normalizeClients,
+  normalizeMemberMacs,
+} from './clients.js';
 
 function rawHost(over: Record<string, unknown> = {}): Record<string, unknown> {
   return {mac: '02:7d:4a:91:c3:43', name: 'Client A', active: true, ...over};
@@ -263,5 +270,102 @@ describe('fetchClients', () => {
     }).context.device.rci;
 
     await expect(fetchClients(rci)).rejects.toThrow(ClientsParseError);
+  });
+});
+
+describe('normalizeMemberMacs', () => {
+  it.each([
+    ['an empty object (no members)', {}],
+    ['a command error reply', {status: [{status: 'error', code: '7405570', ident: 'Core::Command'}]}],
+    ['null', null],
+    ['a string', 'nope'],
+  ])('yields no macs for %s', (_label, raw) => {
+    expect(normalizeMemberMacs(raw).size).toBe(0);
+  });
+
+  it('normalizes the case and the separator, and skips members without a valid mac', () => {
+    const macs = normalizeMemberMacs([
+      {mac: '02:AA:BB:CC:DD:01', cid: 'cid-1'},
+      {mac: '02-aa-bb-cc-dd-02', cid: 'cid-2'},
+      {mac: 'not-a-mac', cid: 'cid-3'},
+      {cid: 'cid-4'},
+      'junk',
+    ]);
+
+    expect([...macs].sort()).toEqual(['02:aa:bb:cc:dd:01', '02:aa:bb:cc:dd:02']);
+  });
+});
+
+describe('fetchClients — mws members', () => {
+  const MEMBER_HOST = {mac: '02:aa:bb:cc:dd:01', name: 'Mesh Node', active: true};
+  const CLIENT_HOST = {mac: '02:aa:bb:cc:dd:09', name: 'Plain Client', active: true};
+
+  function setup(member: (() => Observable<unknown>) | unknown) {
+    const queue = vi.fn((query: RciQuery): Observable<unknown> => {
+      if (query.path === 'show.mws.member') {
+        return typeof member === 'function' ? (member as () => Observable<unknown>)() : of(member);
+      }
+
+      return of({host: [MEMBER_HOST, CLIENT_HOST]});
+    });
+    const rci = createTestPluginContext({device: {rci: {queue: queue as never}}}).context.device.rci;
+    const memberQueries = (): number => queue.mock.calls.filter(([query]) => query.path === 'show.mws.member').length;
+
+    return {rci, memberQueries};
+  }
+
+  it('drops a host whose mac is a member mac in another case', async () => {
+    const {rci, memberQueries} = setup([{mac: '02:AA:BB:CC:DD:01', cid: 'cid-1'}]);
+
+    expect(names(await fetchClients(rci, undefined, true))).toEqual(['Plain Client']);
+    expect(memberQueries()).toBe(1);
+  });
+
+  it('drops a host whose device-list mac is upper case when the member mac is lower case', async () => {
+    const queue = vi.fn((query: RciQuery): Observable<unknown> =>
+      of(
+        query.path === 'show.mws.member'
+          ? [{mac: '02:aa:bb:cc:dd:01', cid: 'cid-1'}]
+          : {host: [{...MEMBER_HOST, mac: '02:AA:BB:CC:DD:01'}, CLIENT_HOST]},
+      )
+    );
+    const rci = createTestPluginContext({device: {rci: {queue: queue as never}}}).context.device.rci;
+
+    expect(names(await fetchClients(rci, undefined, true))).toEqual(['Plain Client']);
+  });
+
+  it('does not send the member query without the component', async () => {
+    const {rci, memberQueries} = setup([{mac: '02:aa:bb:cc:dd:01', cid: 'cid-1'}]);
+
+    expect(names(await fetchClients(rci))).toEqual(['Mesh Node', 'Plain Client']);
+    expect(memberQueries()).toBe(0);
+  });
+
+  it('keeps today\'s list when the member read fails', async () => {
+    const {rci} = setup(() => throwError(() => new Error('no such command')));
+
+    expect(names(await fetchClients(rci, undefined, true))).toEqual(['Mesh Node', 'Plain Client']);
+  });
+
+  it('drops nothing for an empty member reply', async () => {
+    const {rci} = setup({});
+
+    expect(names(await fetchClients(rci, undefined, true))).toEqual(['Mesh Node', 'Plain Client']);
+  });
+
+  it('keeps the system-mode filter next to the member filter', async () => {
+    const queue = vi.fn((query: RciQuery): Observable<unknown> =>
+      of(
+        query.path === 'show.mws.member'
+          ? [{mac: '02:aa:bb:cc:dd:01', cid: 'cid-1'}]
+          : {
+            host: [MEMBER_HOST, {...CLIENT_HOST, 'system-mode': 'extender'}, {...CLIENT_HOST, mac: '02:aa:bb:cc:dd:0a',
+              name: 'Kept'}],
+          },
+      )
+    );
+    const rci = createTestPluginContext({device: {rci: {queue: queue as never}}}).context.device.rci;
+
+    expect(names(await fetchClients(rci, undefined, true))).toEqual(['Kept']);
   });
 });

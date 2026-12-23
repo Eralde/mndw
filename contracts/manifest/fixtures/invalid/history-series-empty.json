@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 1,
+  "name": "history-series-empty",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-series-empty",
+  "entry": "index.js",
+  "route": "/history-series-empty",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": []
+  }
+}

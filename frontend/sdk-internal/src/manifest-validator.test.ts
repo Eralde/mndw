@@ -126,8 +126,70 @@ describe('manifest fixture corpus', () => {
     ['backend-route-limit-fraction.json', 'backend.routes.0.maxMessageBytes: Invalid input: expected int'],
     ['capability-mws-controller-no-backend.json', 'capability "mws-controller" requires a service backend'],
     ['capability-mws-controller-exec-backend.json', 'capability "mws-controller" requires a service backend'],
+    ['history-no-backend.json', 'history requires a service backend'],
+    ['history-exec-backend.json', 'history requires a service backend'],
+    ['history-null.json', 'history: Invalid input: expected object, received null'],
+    ['history-unknown-field.json', 'history contains unknown field "retention"'],
+    ['history-series-empty.json', 'history.series must contain at least one series'],
+    ['history-series-over-cap.json', 'history.series may contain at most 16 series'],
+    ['history-series-duplicate-id.json', 'history.series contains duplicate id'],
+    ['history-series-kind-unknown.json', 'history.series.0.kind: Invalid discriminator value'],
+    ['history-series-id-uppercase.json', 'history.series.0.id: must start with a lowercase letter'],
+    ['history-series-id-too-long.json', 'history.series.0.id: must start with a lowercase letter'],
+    ['history-step-unknown.json', 'history.series.0.step: Invalid option'],
+    ['history-fields-empty.json', 'a series must declare at least one field'],
+    ['history-fields-over-cap.json', 'a series may declare at most 8 fields'],
+    ['history-field-duplicate-name.json', 'history series contains duplicate field name'],
+    ['history-field-name-hyphen.json', 'history.series.0.fields.0.name: must start with a lowercase letter'],
+    ['history-field-unknown-field.json', 'history field contains unknown field "scale"'],
+    ['history-unit-too-long.json', 'unit must contain between 1 and 16 Unicode code points'],
+    ['history-unit-17-emoji.json', 'unit must contain between 1 and 16 Unicode code points'],
+    ['history-max-keys-over-ceiling.json', 'history.series.0.maxKeys: Too big: expected number to be <=1024'],
+    ['history-max-keys-fraction.json', 'history.series.0.maxKeys: Invalid input: expected int'],
+    ['history-max-keys-without-keyed.json', 'maxKeys requires keyed: true'],
+    ['history-max-keys-keyed-false.json', 'maxKeys requires keyed: true'],
+    ['history-event-types-empty.json', 'an event series must declare at least one type'],
+    ['history-event-types-over-cap.json', 'an event series may declare at most 32 types'],
+    ['history-event-type-duplicate.json', 'history series contains duplicate event type'],
+    ['history-event-with-step.json', 'history series contains unknown field "step"'],
+    ['history-event-keyed.json', 'history series contains unknown field "keyed"'],
+    ['history-gauge-with-types.json', 'history series contains unknown field "types"'],
   ])('rejects invalid/%s for its own reason', (name, message) => {
     expect(() => validateManifest(loadFixture('invalid', name))).toThrow(message);
+  });
+
+  it.each([
+    ['history-service.json', 'native-standalone'],
+    ['history-embedded-lua.json', 'embedded-lua'],
+    ['history-native-guest.json', 'native-guest'],
+  ])('keeps the history block of valid/%s on every service runtime', (name, runtime) => {
+    const manifest = validateManifest(loadFixture('valid', name));
+
+    expect(manifest.backend).toMatchObject({kind: 'service'});
+    expect((manifest.backend as {runtime?: string}).runtime ?? 'native-standalone').toBe(runtime);
+    expect(manifest.history?.series.length).toBeGreaterThan(0);
+  });
+
+  it('keeps the declared series with their kinds, keys and fields', () => {
+    const manifest = validateManifest(loadFixture('valid', 'history-service.json'));
+
+    expect(manifest.history?.series).toEqual([
+      {
+        id: 'wan',
+        kind: 'gauge',
+        step: '1m',
+        fields: [{name: 'up', unit: 'ratio'}, {name: 'rtt', unit: 'ms'}],
+      },
+      {id: 'outages', kind: 'event', types: ['down', 'up']},
+      {
+        id: 'traffic',
+        kind: 'counter',
+        step: '5m',
+        keyed: true,
+        maxKeys: 256,
+        fields: [{name: 'rx', unit: 'bytes'}, {name: 'tx', unit: 'bytes'}],
+      },
+    ]);
   });
 
   it('reports the repeated exec name in the validation error', () => {

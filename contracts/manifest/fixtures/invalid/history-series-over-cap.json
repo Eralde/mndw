@@ -1,0 +1,213 @@
+{
+  "manifestVersion": 1,
+  "name": "history-series-over-cap",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-series-over-cap",
+  "entry": "index.js",
+  "route": "/history-series-over-cap",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "s0",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s1",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s2",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s3",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s4",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s5",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s6",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s7",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s8",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s9",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s10",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s11",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s12",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s13",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s14",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s15",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "s16",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      }
+    ]
+  }
+}

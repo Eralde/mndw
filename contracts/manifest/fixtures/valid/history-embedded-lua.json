@@ -1,0 +1,49 @@
+{
+  "manifestVersion": 1,
+  "name": "history-embedded-lua",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-embedded-lua",
+  "entry": "index.js",
+  "route": "/history-embedded-lua",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "embedded-lua",
+    "hostServices": {
+      "process": 1
+    },
+    "command": "backend/history.lua",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "outages",
+        "kind": "event",
+        "types": [
+          "down",
+          "up"
+        ]
+      }
+    ]
+  }
+}

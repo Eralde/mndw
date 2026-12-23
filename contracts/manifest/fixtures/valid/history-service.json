@@ -1,0 +1,66 @@
+{
+  "manifestVersion": 1,
+  "name": "history-service",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-service",
+  "entry": "index.js",
+  "route": "/history-service",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "up",
+            "unit": "ratio"
+          },
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      },
+      {
+        "id": "outages",
+        "kind": "event",
+        "types": [
+          "down",
+          "up"
+        ]
+      },
+      {
+        "id": "traffic",
+        "kind": "counter",
+        "step": "5m",
+        "keyed": true,
+        "maxKeys": 256,
+        "fields": [
+          {
+            "name": "rx",
+            "unit": "bytes"
+          },
+          {
+            "name": "tx",
+            "unit": "bytes"
+          }
+        ]
+      }
+    ]
+  }
+}

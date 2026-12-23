@@ -1,0 +1,24 @@
+{
+  "manifestVersion": 1,
+  "name": "history-no-backend",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-no-backend",
+  "entry": "index.js",
+  "route": "/history-no-backend",
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      }
+    ]
+  }
+}

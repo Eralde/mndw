@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 1,
+  "name": "history-minimal",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-minimal",
+  "entry": "index.js",
+  "route": "/history-minimal",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "s",
+        "kind": "gauge",
+        "step": "5m",
+        "fields": [
+          {
+            "name": "v"
+          }
+        ]
+      }
+    ]
+  }
+}

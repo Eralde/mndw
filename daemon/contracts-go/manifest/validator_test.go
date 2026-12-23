@@ -688,3 +688,103 @@ func TestValidateKeepsRouteLimits(t *testing.T) {
 		t.Errorf("canonical JSON lost the limits: %s", canonical)
 	}
 }
+
+func TestHistoryFixturesFailForTheirOwnReason(t *testing.T) {
+	tests := []struct {
+		fixture string
+		want    string
+	}{
+		{fixture: "history-no-backend.json", want: "history requires a service backend"},
+		{fixture: "history-exec-backend.json", want: "history requires a service backend"},
+		{fixture: "history-null.json", want: "history must be an object"},
+		{fixture: "history-unknown-field.json", want: `history contains unknown field "retention"`},
+		{fixture: "history-series-empty.json", want: "history.series must contain at least one series"},
+		{fixture: "history-series-over-cap.json", want: "history.series may contain at most 16 series"},
+		{fixture: "history-series-duplicate-id.json", want: "history.series contains duplicate id"},
+		{fixture: "history-series-kind-unknown.json", want: "history.series[].kind must be"},
+		{fixture: "history-series-id-uppercase.json", want: "history.series[].id must start with a lowercase letter"},
+		{fixture: "history-series-id-too-long.json", want: "history.series[].id must start with a lowercase letter"},
+		{fixture: "history-step-unknown.json", want: "history.series[].step must be '1m' or '5m'"},
+		{fixture: "history-fields-empty.json", want: "a series must declare at least one field"},
+		{fixture: "history-fields-over-cap.json", want: "a series may declare at most 8 fields"},
+		{fixture: "history-field-duplicate-name.json", want: "history series contains duplicate field name"},
+		{fixture: "history-field-name-hyphen.json", want: "history.series[].fields[].name must start with a lowercase letter"},
+		{fixture: "history-field-unknown-field.json", want: `history.series[].fields[] contains unknown field "scale"`},
+		{fixture: "history-unit-too-long.json", want: "unit must contain between 1 and 16 Unicode code points"},
+		{fixture: "history-unit-17-emoji.json", want: "unit must contain between 1 and 16 Unicode code points"},
+		{fixture: "history-max-keys-over-ceiling.json", want: "maxKeys must be an integer from 1 to 1024"},
+		{fixture: "history-max-keys-fraction.json", want: "maxKeys must be an integer from 1 to 1024"},
+		{fixture: "history-max-keys-without-keyed.json", want: "maxKeys requires keyed: true"},
+		{fixture: "history-max-keys-keyed-false.json", want: "maxKeys requires keyed: true"},
+		{fixture: "history-event-types-empty.json", want: "an event series must declare at least one type"},
+		{fixture: "history-event-types-over-cap.json", want: "an event series may declare at most 32 types"},
+		{fixture: "history-event-type-duplicate.json", want: "history series contains duplicate event type"},
+		{fixture: "history-event-with-step.json", want: `history.series[] contains unknown field "step"`},
+		{fixture: "history-event-keyed.json", want: `history.series[] contains unknown field "keyed"`},
+		{fixture: "history-gauge-with-types.json", want: `history.series[] contains unknown field "types"`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.fixture, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "invalid", test.fixture))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+
+			if _, err := Validate(data); err == nil || !strings.Contains(err.Error(), test.want) {
+				t.Fatalf("Validate() error = %v, want it to contain %q", err, test.want)
+			}
+		})
+	}
+}
+
+func TestValidateKeepsHistory(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "valid", "history-service.json"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+
+	validated, canonical, err := ValidateCanonical(data)
+	if err != nil {
+		t.Fatalf("ValidateCanonical() error = %v", err)
+	}
+
+	got := validated.History.Series
+
+	if len(got) != 3 {
+		t.Fatalf("history series = %d, want 3", len(got))
+	}
+
+	if wan := got[0]; wan.ID != "wan" || wan.Kind != HistoryKindGauge || wan.Step != "1m" || wan.Keyed || wan.MaxKeys != 0 ||
+		len(wan.Fields) != 2 || wan.Fields[1] != (HistoryField{Name: "rtt", Unit: "ms"}) {
+		t.Errorf("wan series = %+v", wan)
+	}
+
+	if outages := got[1]; outages.Kind != HistoryKindEvent || len(outages.Types) != 2 || outages.Types[1] != "up" {
+		t.Errorf("outages series = %+v", outages)
+	}
+
+	if traffic := got[2]; traffic.Kind != HistoryKindCounter || traffic.Step != "5m" || !traffic.Keyed || traffic.MaxKeys != 256 {
+		t.Errorf("traffic series = %+v", traffic)
+	}
+
+	if !strings.Contains(string(canonical), `"history":{"series":[`) || !strings.Contains(string(canonical), `"maxKeys":256`) {
+		t.Errorf("canonical JSON lost the history block: %s", canonical)
+	}
+}
+
+func TestValidateAppliesTheDefaultMaxKeysToKeyedSeries(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "valid", "history-keyed-gauge.json"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+
+	validated, err := Validate(data)
+	if err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+
+	if series := validated.History.Series[0]; !series.Keyed || series.MaxKeys != DefaultHistoryMaxKeys {
+		t.Errorf("keyed series = %+v, want keyed with maxKeys %d", series, DefaultHistoryMaxKeys)
+	}
+}

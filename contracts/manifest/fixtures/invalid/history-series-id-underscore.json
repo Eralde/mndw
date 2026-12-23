@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 1,
+  "name": "history-series-id-underscore",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-series-id-underscore",
+  "entry": "index.js",
+  "route": "/history-series-id-underscore",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "wan_rtt",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      }
+    ]
+  }
+}

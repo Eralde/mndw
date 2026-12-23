@@ -1,0 +1,42 @@
+{
+  "manifestVersion": 1,
+  "name": "history-max-keys-without-keyed",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-max-keys-without-keyed",
+  "entry": "index.js",
+  "route": "/history-max-keys-without-keyed",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "traffic",
+        "kind": "counter",
+        "step": "5m",
+        "fields": [
+          {
+            "name": "rx",
+            "unit": "bytes"
+          },
+          {
+            "name": "tx",
+            "unit": "bytes"
+          }
+        ],
+        "maxKeys": 64
+      }
+    ]
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "manifestVersion": 1,
+  "name": "history-keyed-not-boolean",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-keyed-not-boolean",
+  "entry": "index.js",
+  "route": "/history-keyed-not-boolean",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "traffic",
+        "kind": "counter",
+        "step": "5m",
+        "fields": [
+          {
+            "name": "rx",
+            "unit": "bytes"
+          },
+          {
+            "name": "tx",
+            "unit": "bytes"
+          }
+        ],
+        "keyed": "yes"
+      }
+    ]
+  }
+}

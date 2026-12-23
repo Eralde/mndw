@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 1,
+  "name": "history-series-id-too-long",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-series-id-too-long",
+  "entry": "index.js",
+  "route": "/history-series-id-too-long",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 1,
+  "name": "history-series-id-uppercase",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-series-id-uppercase",
+  "entry": "index.js",
+  "route": "/history-series-id-uppercase",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "Wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      }
+    ]
+  }
+}

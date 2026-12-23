@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 1,
+  "name": "history-step-unknown",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-step-unknown",
+  "entry": "index.js",
+  "route": "/history-step-unknown",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "10m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -51,6 +51,27 @@ type I18n struct {
 	Locales       map[string]string `json:"locales"`
 }
 
+type HistoryField struct {
+	Name *string `json:"name"`
+	Unit *string `json:"unit,omitempty"`
+}
+
+// HistorySeries is one entry of the manifest history block. Gauge and counter series use step, fields, keyed and
+// maxKeys; an event series uses types. Pointers keep an absent field apart from a present zero.
+type HistorySeries struct {
+	ID      *string        `json:"id"`
+	Kind    *string        `json:"kind"`
+	Step    *string        `json:"step,omitempty"`
+	Keyed   *bool          `json:"keyed,omitempty"`
+	MaxKeys *float64       `json:"maxKeys,omitempty"`
+	Fields  []HistoryField `json:"fields,omitempty"`
+	Types   []string       `json:"types,omitempty"`
+}
+
+type History struct {
+	Series []HistorySeries `json:"series"`
+}
+
 type Manifest struct {
 	ManifestVersion *int         `json:"manifestVersion"`
 	Name            *string      `json:"name"`
@@ -66,4 +87,5 @@ type Manifest struct {
 	Widget          *WidgetBlock `json:"widget,omitempty"`
 	Backend         *Backend     `json:"backend,omitempty"`
 	I18n            *I18n        `json:"i18n,omitempty"`
+	History         *History     `json:"history,omitempty"`
 }

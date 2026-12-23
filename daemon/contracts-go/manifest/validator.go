@@ -114,6 +114,7 @@ type Manifest struct {
 	Widget          *WidgetBlock
 	Backend         Backend
 	I18n            I18n
+	History         History
 }
 
 type ValidationError struct {
@@ -150,7 +151,7 @@ const gridColumns = 12
 var (
 	manifestFields = map[string]struct{}{
 		"$schema": {}, "manifestVersion": {}, "name": {}, "version": {}, "type": {}, "label": {},
-		"description": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "size": {}, "route": {}, "widget": {}, "frame": {},
+		"description": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "history": {}, "size": {}, "route": {}, "widget": {}, "frame": {},
 	}
 	sizeFields        = map[string]struct{}{"w": {}, "h": {}, "minW": {}, "minH": {}}
 	widgetBlockFields = map[string]struct{}{"size": {}}
@@ -473,6 +474,10 @@ func validatedManifest(m wire.Manifest) *Manifest {
 		}
 	}
 
+	if m.History != nil {
+		manifest.History = validatedHistory(m.History)
+	}
+
 	if m.I18n != nil {
 		manifest.I18n = I18n{DefaultLocale: *m.I18n.DefaultLocale, Locales: m.I18n.Locales}
 	}
@@ -604,6 +609,22 @@ func validate(m *wire.Manifest, data []byte) error {
 	if m.Backend != nil {
 		if err := validateBackend(m.Backend, fail); err != nil {
 			return err
+		}
+	}
+
+	if err := validateHistoryShape(data, fail); err != nil {
+		return err
+	}
+
+	if m.History != nil {
+		if err := validateHistory(m.History, fail); err != nil {
+			return err
+		}
+
+		// Only a service backend runs for long enough to record: an exec backend lives for one request. Every
+		// service runtime may declare history.
+		if m.Backend == nil || m.Backend.Kind == nil || *m.Backend.Kind != wire.BackendKindService {
+			return fail("history requires a service backend")
 		}
 	}
 

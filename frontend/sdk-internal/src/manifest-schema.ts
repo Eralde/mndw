@@ -10,7 +10,9 @@ import type {$ZodErrorMap} from 'zod/v4/core';
 import {isReservedPageRoute} from './page-routes.js';
 import {isDeviceConditionCapability, pluginCapabilitySchema} from './sdk-source.js';
 
-const strictObjectError = (scope: 'manifest' | 'size' | 'widget'): $ZodErrorMap => (issue) => {
+type StrictObjectScope = 'manifest' | 'size' | 'widget' | 'history' | 'history series' | 'history field';
+
+const strictObjectError = (scope: StrictObjectScope): $ZodErrorMap => (issue) => {
   if (issue.code !== 'unrecognized_keys') {
     return undefined;
   }
@@ -351,6 +353,132 @@ const serviceBackendSchema = z.object({
 
 const backendSchema = z.discriminatedUnion('kind', [execBackendSchema, serviceBackendSchema]);
 
+const HISTORY_KIND_GAUGE = 'gauge';
+const HISTORY_KIND_COUNTER = 'counter';
+const HISTORY_KIND_EVENT = 'event';
+
+/** Values history.series[].kind accepts. */
+export const HISTORY_SERIES_KINDS = [HISTORY_KIND_GAUGE, HISTORY_KIND_COUNTER, HISTORY_KIND_EVENT] as const;
+
+/** Values history.series[].step accepts: the base bucket of a gauge or counter series. */
+export const HISTORY_STEPS = ['1m', '5m'] as const;
+
+// Limits of the daemon's history store, in v1. The daemon's manifest validator holds the same numbers.
+const MAX_HISTORY_SERIES = 16;
+const MAX_HISTORY_FIELDS = 8;
+const MAX_HISTORY_EVENT_TYPES = 32;
+const MAX_HISTORY_KEYS = 1024;
+const MAX_HISTORY_UNIT_LENGTH = 16;
+
+const historyIdSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, {
+  message: 'must start with a lowercase letter and contain only lowercase letters, digits and hyphens (up to 32)',
+});
+
+const historyFieldNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, {
+  message: 'must start with a lowercase letter and contain only lowercase letters, digits and underscores (up to 32)',
+});
+
+const historyFieldSchema = z.object({
+  name: historyFieldNameSchema.describe('Field name, for example "rx". Unique within the series.'),
+  unit: z.string()
+    .refine((value) => {
+      const codePointCount = Array.from(value).length;
+
+      return codePointCount >= 1 && codePointCount <= MAX_HISTORY_UNIT_LENGTH;
+    }, {message: `unit must contain between 1 and ${MAX_HISTORY_UNIT_LENGTH} Unicode code points`})
+    .meta({minLength: 1, maxLength: MAX_HISTORY_UNIT_LENGTH})
+    .optional()
+    .describe('Free-text unit label, for example "ms" or "bytes".'),
+}, {error: strictObjectError('history field')}).strict();
+
+const historyFieldsSchema = z.array(historyFieldSchema)
+  .min(1, {message: 'a series must declare at least one field'})
+  .max(MAX_HISTORY_FIELDS, {message: `a series may declare at most ${MAX_HISTORY_FIELDS} fields`})
+  .superRefine((fields, ctx) => {
+    const names = fields.map((field) => field.name);
+
+    if (new Set(names).size !== names.length) {
+      ctx.addIssue({code: 'custom', message: 'history series contains duplicate field name'});
+    }
+  });
+
+const historyKeyFields = {
+  keyed: z.boolean().optional()
+    .describe('Whether the series keeps one row per key, for example per client MAC.'),
+  maxKeys: z.number().int()
+    .min(1)
+    .max(MAX_HISTORY_KEYS)
+    .optional()
+    .describe(`Most keys the series keeps at once. Absent means 64. At most ${MAX_HISTORY_KEYS}. Needs "keyed".`),
+};
+
+const requireKeyedForMaxKeys = (
+  series: {keyed?: boolean | undefined; maxKeys?: number | undefined},
+  ctx: z.RefinementCtx,
+): void => {
+  if (series.maxKeys !== undefined && series.keyed !== true) {
+    ctx.addIssue({code: 'custom', message: 'maxKeys requires keyed: true', path: ['maxKeys']});
+  }
+};
+
+const historySampledFields = {
+  id: historyIdSchema.describe('Series id, unique within the plugin.'),
+  step: z.enum(HISTORY_STEPS).describe('Base bucket of the series: samples inside one step become one bucket.'),
+  fields: historyFieldsSchema,
+  ...historyKeyFields,
+};
+
+const historyGaugeSeriesSchema = z.object({
+  kind: z.literal(HISTORY_KIND_GAUGE).describe(
+    'The plugin writes the current value; buckets keep avg, min, max, last and count.',
+  ),
+  ...historySampledFields,
+}, {error: strictObjectError('history series')}).strict()
+  .superRefine(requireKeyedForMaxKeys);
+
+const historyCounterSeriesSchema = z.object({
+  kind: z.literal(HISTORY_KIND_COUNTER).describe(
+    'The plugin writes a cumulative value; buckets keep the sum of deltas.',
+  ),
+  ...historySampledFields,
+}, {error: strictObjectError('history series')}).strict()
+  .superRefine(requireKeyedForMaxKeys);
+
+const historyEventSeriesSchema = z.object({
+  kind: z.literal(HISTORY_KIND_EVENT).describe('The plugin writes single records; they are kept as they are.'),
+  id: historyIdSchema.describe('Series id, unique within the plugin.'),
+  types: z.array(historyIdSchema)
+    .min(1, {message: 'an event series must declare at least one type'})
+    .max(MAX_HISTORY_EVENT_TYPES, {
+      message: `an event series may declare at most ${MAX_HISTORY_EVENT_TYPES} types`,
+    })
+    .superRefine((types, ctx) => {
+      if (new Set(types).size !== types.length) {
+        ctx.addIssue({code: 'custom', message: 'history series contains duplicate event type'});
+      }
+    })
+    .describe('Event types the plugin may write.'),
+}, {error: strictObjectError('history series')}).strict();
+
+const historySeriesSchema = z.discriminatedUnion('kind', [
+  historyGaugeSeriesSchema,
+  historyCounterSeriesSchema,
+  historyEventSeriesSchema,
+]);
+
+const historySchema = z.object({
+  series: z.array(historySeriesSchema)
+    .min(1, {message: 'history.series must contain at least one series'})
+    .max(MAX_HISTORY_SERIES, {message: `history.series may contain at most ${MAX_HISTORY_SERIES} series`})
+    .superRefine((series, ctx) => {
+      const ids = series.map((entry) => entry.id);
+
+      if (new Set(ids).size !== ids.length) {
+        ctx.addIssue({code: 'custom', message: 'history.series contains duplicate id'});
+      }
+    }),
+}, {error: strictObjectError('history')}).strict();
+
 const gridColumns = z.number()
   .int({message: 'gridColumns must be an integer'})
   .min(1, {message: 'gridColumns must be at least 1'})
@@ -463,6 +591,8 @@ const baseFields = {
   capabilities: capabilitiesSchema.optional(),
   i18n: i18nSchema.optional(),
   backend: backendSchema.optional(),
+  history: historySchema.optional()
+    .describe('Series of long history the plugin backend records on the device. Needs a service backend.'),
 };
 
 // A device condition gates only a service backend: mndwd evaluates activation gates for service backends, and the host
@@ -482,6 +612,17 @@ const requireServiceBackendForDeviceConditions = (
   }
 };
 
+// Only a service backend runs for long enough to record: an exec backend lives for one request. Every service
+// runtime may declare history, the hosted ones through a host service.
+const requireServiceBackendForHistory = (
+  manifest: {history?: unknown; backend?: {kind: string} | undefined},
+  ctx: z.RefinementCtx,
+): void => {
+  if (manifest.history !== undefined && manifest.backend?.kind !== 'service') {
+    ctx.addIssue({code: 'custom', message: 'history requires a service backend', path: ['history']});
+  }
+};
+
 const widgetManifestSchema = z.object(
   {
     ...baseFields,
@@ -490,7 +631,8 @@ const widgetManifestSchema = z.object(
   },
   {error: strictObjectError('manifest')},
 ).strict()
-  .superRefine(requireServiceBackendForDeviceConditions);
+  .superRefine(requireServiceBackendForDeviceConditions)
+  .superRefine(requireServiceBackendForHistory);
 
 const pageWidgetSchema = z.object(
   {
@@ -511,7 +653,8 @@ const pageManifestSchema = z.object(
   },
   {error: strictObjectError('manifest')},
 ).strict()
-  .superRefine(requireServiceBackendForDeviceConditions);
+  .superRefine(requireServiceBackendForDeviceConditions)
+  .superRefine(requireServiceBackendForHistory);
 
 export const pluginManifestSchema = z.discriminatedUnion('type', [widgetManifestSchema, pageManifestSchema]);
 
@@ -524,6 +667,8 @@ export type PluginExecRouteOutput = z.infer<typeof execRouteSchema>;
 export type PluginExecBackendOutput = z.infer<typeof execBackendSchema>;
 export type PluginServiceBackendOutput = z.infer<typeof serviceBackendSchema>;
 export type PluginBackendOutput = z.infer<typeof backendSchema>;
+export type PluginHistoryOutput = z.infer<typeof historySchema>;
+export type PluginHistorySeriesOutput = z.infer<typeof historySeriesSchema>;
 export type WidgetSizeOutput = z.infer<typeof sizeSchema>;
 export type PluginManifestInput = z.input<typeof pluginManifestSchema>;
 

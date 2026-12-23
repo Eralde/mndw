@@ -39,7 +39,7 @@ describe('repository keygen', () => {
     try {
       expect(statSync(keyFile).mode.toString(8).slice(-3)).toBe('600');
       expect(result.keyId).toBe(parseUsignPublicKey(publicText).id);
-      expect(result.deviceSetting).toBe(`https://example.org/repo#ed25519:${result.publicKey}`);
+      expect(result.deviceSetting).toBe(`https://example.org/repo/#ed25519:${result.publicKey}`);
       expect(keyText).not.toContain(passphrase);
       expect(verifyUsignSignature(message, signUsignMessage(message, secret), [publicText]))
         .toBe(result.keyId);

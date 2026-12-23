@@ -191,6 +191,17 @@ describe('repository verify', () => {
     await verifyUrlRepository(root);
   });
 
+  test('reads the device line that keygen prints: an address ending with / and the unencoded key', async () => {
+    const root = tempDirectory();
+    const base = await startRepositoryServer(root);
+    const key = parseUsignPublicKey(testPublic).payload.toString('base64');
+
+    writeRepository(root, indexBytes());
+
+    // `writeRepositoryKeyPair` builds its line as `<address>#ed25519:<key base64>`, with no percent-encoding.
+    await expect(verifyRepository(`${base}#ed25519:${key}`)).resolves.toMatchObject({keyId: testKeyId});
+  });
+
   test('does not interpret a public-key URL fragment as a local path', async () => {
     const root = tempDirectory();
     const index = indexBytes();

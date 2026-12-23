@@ -103,7 +103,7 @@ describe('repository commands', () => {
     const printed = output.mock.calls.map(([chunk]) => String(chunk)).join('');
 
     expect(printed).toContain('Key ID: ');
-    expect(printed).toContain('Device setting: https://example.org/repo#ed25519:');
+    expect(printed).toContain('Device setting: https://example.org/repo/#ed25519:');
     expect(printed).not.toContain(passphrase);
     expect(readFileSync(publicKeyFile, 'utf8')).toContain('untrusted comment: mndw repository public key');
   });

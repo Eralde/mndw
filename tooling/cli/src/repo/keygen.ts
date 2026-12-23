@@ -79,7 +79,7 @@ export async function writeRepositoryKeyPair(passphrase: string, options: Keygen
       keyFile: keyPath,
       publicKeyFile: publicPath,
       publicKey: pair.publicKey.toString('base64'),
-      deviceSetting: `https://example.org/repo#ed25519:${pair.publicKey.toString('base64')}`,
+      deviceSetting: `https://example.org/repo/#ed25519:${pair.publicKey.toString('base64')}`,
     };
   } finally {
     pair.secretKey.fill(0);

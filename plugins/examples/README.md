@@ -46,7 +46,7 @@ The built-in plugins are larger, production examples:
 
 - Vue: [clients-widget](../builtin/clients-widget/) (client table),
   [device-info-widget](../builtin/device-info-widget/) (telemetry and charts),
-  and [cpu-temp-widget](../builtin/cpu-temp-widget/) (temperature ranges).
+  and [temperature-widget](../builtin/temperature-widget/) (temperature ranges).
 - Angular: [tx-rx-chart-widget](../builtin/tx-rx-chart-widget/) (RRD chart) and
   [mws-page](../builtin/mws-page/) (persistent service, RCI, and telemetry).
 

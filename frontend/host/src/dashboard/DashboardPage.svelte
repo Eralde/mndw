@@ -39,6 +39,7 @@ import {createHostServicesContext, getHostServices} from '../host-services-conte
 import {HOST_PATHS} from '../router/host-routes.js';
 import {
   getPluginListRevision,
+  getPluginListSnapshot,
   getPluginLoadListOutcome,
   getPluginLoadState,
   getPluginLoadStates,
@@ -123,9 +124,12 @@ let pendingPersist: {tiles: PersistedGridTile[]; mobileOrder: string[]} | null =
 // Load once, synchronously, before either renderer mounts (children mount before
 // the parent's onMount, so handleGridReady needs `tiles` populated already).
 {
+  const listOutcome = getPluginLoadListOutcome();
+  const entries = listOutcome === 'ok' ? getPluginListSnapshot() ?? [] : [];
   const layout = loadDashboardLayout(resolveWidgetSize, {
-    listOutcome: getPluginLoadListOutcome(),
+    listOutcome,
     getPlugin: getPluginLoadState,
+    entries,
   });
 
   if (layout !== null) {

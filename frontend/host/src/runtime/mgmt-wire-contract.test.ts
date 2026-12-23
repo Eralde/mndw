@@ -37,6 +37,13 @@ describe('management wire contract', () => {
     });
   });
 
+  it('decodes renamed plugin identities from the management list', () => {
+    const fixture = readFixture('list.json') as {plugins: unknown[]};
+    const temperature = decodeMgmtList(fixture).find((entry) => entry.name === 'temperature-widget');
+
+    expect(temperature?.renamedFrom).toEqual(['cpu-temp-widget']);
+  });
+
   it('decodes the capability mutation response losslessly', () => {
     const fixture = readFixture('capability-entry.json');
 

@@ -1,6 +1,6 @@
 {
-  "name": "@mndw/cpu-temp-widget",
-  "version": "0.1.5",
+  "name": "@mndw/temperature-widget",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {

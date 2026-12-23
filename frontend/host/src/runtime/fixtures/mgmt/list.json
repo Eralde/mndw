@@ -439,6 +439,26 @@
       }
     },
     {
+      "name": "temperature-widget",
+      "type": "widget",
+      "version": "0.1.0",
+      "label": "temperature-widget",
+      "entry": "index.js",
+      "source": "builtin",
+      "approval": "approved",
+      "enabled": true,
+      "renamedFrom": [
+        "cpu-temp-widget"
+      ],
+      "size": {
+        "w": 4,
+        "h": 3
+      },
+      "backend": {
+        "routes": {}
+      }
+    },
+    {
       "name": "zeta-builtin",
       "type": "widget",
       "version": "0.1.0",

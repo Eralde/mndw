@@ -175,7 +175,7 @@ const startLoop = (range: ProjectRange): void => {
       requestInFlight.value = false;
     },
     onError: (err: unknown) => {
-      console.error('[cpu-temp-widget] fetch failed', err);
+      console.error('[temperature-widget] fetch failed', err);
       refreshAttemptAt.value = Date.now();
       loading.value = false;
       error.value = true;
@@ -227,7 +227,7 @@ const onHiddenChange = (hidden: SeriesId[]): void => {
   hiddenChanged = true;
   hiddenSeries.value = hidden;
   void props.ctx.storage.instance.set(HIDDEN_SERIES_KEY, JSON.stringify(hidden)).catch((caught: unknown) => {
-    console.warn('[cpu-temp-widget] could not persist', HIDDEN_SERIES_KEY, caught);
+    console.warn('[temperature-widget] could not persist', HIDDEN_SERIES_KEY, caught);
   });
 };
 
@@ -258,7 +258,7 @@ onMounted(() => {
       hiddenSeries.value = parseHiddenSeries(raw);
     }
   }).catch((caught: unknown) => {
-    console.warn('[cpu-temp-widget] could not read', HIDDEN_SERIES_KEY, caught);
+    console.warn('[temperature-widget] could not read', HIDDEN_SERIES_KEY, caught);
   });
 
   let started = false;

@@ -405,6 +405,26 @@ func TestListEntryInstalledAt(t *testing.T) {
 	}
 }
 
+func TestListEntryAdvertisesRenamedFromOnlyForBuiltins(t *testing.T) {
+	m, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"temperature-widget","version":"0.2.0","type":"widget","label":"Temperature","entry":"index.js","size":{"w":6,"h":4}}`))
+	if err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+
+	api := &pluginsAPI{}
+	builtinEntry := api.entryFromWithOptions(m, state.SourceBuiltin, nil, state.ApprovalApproved, true, "", time.Time{}, m.Name, false)
+
+	if !reflect.DeepEqual(builtinEntry.RenamedFrom, []string{"cpu-temp-widget"}) {
+		t.Fatalf("builtin renamedFrom = %v, want old builtin name", builtinEntry.RenamedFrom)
+	}
+
+	uploadEntry := api.entryFromWithOptions(m, state.SourceUpload, nil, state.ApprovalApproved, true, "", time.Time{}, m.Name, false)
+
+	if len(uploadEntry.RenamedFrom) != 0 {
+		t.Fatalf("upload renamedFrom = %v, want omitted", uploadEntry.RenamedFrom)
+	}
+}
+
 type capabilityTestController struct {
 	available bool
 	changeErr error
@@ -1467,6 +1487,20 @@ func TestBuiltinUploadConflicts(t *testing.T) {
 
 	if resp.StatusCode != http.StatusConflict {
 		t.Fatalf("builtin upload status = %d, want 409", resp.StatusCode)
+	}
+
+	assertCode(t, resp, "CONFLICT")
+}
+
+func TestRenamedBuiltinNameUploadConflicts(t *testing.T) {
+	srv, _ := newTestServer(t)
+	manifestJSON := `{"manifestVersion":1,"name":"cpu-temp-widget","version":"1.0.0","type":"page","label":"Old plugin","entry":"index.js","route":"/old-plugin"}`
+	resp := upload(t, srv, makeZip(t, map[string]string{"manifest.json": manifestJSON, "index.js": "x"}))
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("renamed builtin upload status = %d, want 409", resp.StatusCode)
 	}
 
 	assertCode(t, resp, "CONFLICT")

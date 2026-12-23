@@ -264,6 +264,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 	writeCatalog(t, alphaDir, "ru", `{"manifest.label":"Альфа"}`)
 
 	writeBuiltinFixture(t, cfg, "zeta-builtin")
+	writeBuiltinFixture(t, cfg, "temperature-widget")
 
 	if err := store.SetCapabilityGrant("delta-rci", "persistent-rci-session:read", true); err != nil {
 		t.Fatalf("grant: %v", err)

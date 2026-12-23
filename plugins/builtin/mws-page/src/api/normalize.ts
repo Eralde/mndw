@@ -152,6 +152,51 @@ function normalizeSandboxes(raw: RawMwsMember['fw-update-sandboxes']): FwUpdateS
     .map((entry) => ({version: entry.version, name: entry.name}));
 }
 
+const RCI_WALK_MAX_DEPTH = 8;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function walkRciErrors(value: unknown, key: string, depth: number, found: string[]): void {
+  if (depth > RCI_WALK_MAX_DEPTH || typeof value !== 'object' || value === null) {
+    return;
+  }
+
+  if (isRecord(value) && value.status === 'error') {
+    found.push(toNonEmptyString(value.message) ?? key);
+
+    return;
+  }
+
+  for (const [childKey, child] of Object.entries(value)) {
+    walkRciErrors(child, childKey, depth + 1, found);
+  }
+}
+
+/**
+ * Collects the message of every object under a member's `rci` that has `status: "error"`, in answer order, text
+ * unchanged (device language). The numeric `rci.errors` counter alone raises nothing. An error object without a
+ * message contributes its key.
+ */
+export function collectRciErrors(rci: unknown): string[] {
+  const found: string[] = [];
+
+  walkRciErrors(rci, 'rci', 0, found);
+
+  return found;
+}
+
+function normalizeCapabilities(raw: RawMwsMember['capabilities']): Readonly<Record<string, boolean>> {
+  if (!isRecord(raw)) {
+    return {};
+  }
+
+  const entries = Object.entries(raw).filter((entry): entry is [string, boolean] => typeof entry[1] === 'boolean');
+
+  return Object.fromEntries(entries);
+}
+
 export function normalizeMembers(raw: unknown): MwsMemberRecord[] {
   if (typeof raw === 'object' && raw !== null && !Array.isArray(raw) && Object.keys(raw).length === 0) {
     return [];
@@ -172,6 +217,8 @@ export function normalizeMembers(raw: unknown): MwsMemberRecord[] {
     if (cid === null || mac === null) {
       continue;
     }
+
+    const capabilities = normalizeCapabilities(entry.capabilities);
 
     members.push({
       cid,
@@ -195,6 +242,10 @@ export function normalizeMembers(raw: unknown): MwsMemberRecord[] {
           .map((band) => typeof band === 'string' ? band : toNonEmptyString(band.index))
           .filter((band): band is string => band !== null)
         : [],
+      deviceErrors: collectRciErrors(entry.rci),
+      deleted: entry.deleted === true,
+      capabilities,
+      hasModem: capabilities['embedded-modem'] === true,
     });
   }
 

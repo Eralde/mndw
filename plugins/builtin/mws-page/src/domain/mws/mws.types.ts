@@ -89,6 +89,10 @@ export interface MwsNode {
   fwUpdateAvailable: boolean;
   fwUpdateSandboxes: FwUpdateSandbox[];
   wirelessBands: string[];
+  deviceErrors: string[];
+  deleted: boolean;
+  capabilities: Readonly<Record<string, boolean>>;
+  hasModem: boolean;
   wifiPower?: {
     readonly power2g: MwsRadioPower;
     readonly power5g: MwsRadioPower;

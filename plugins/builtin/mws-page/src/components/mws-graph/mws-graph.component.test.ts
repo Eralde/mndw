@@ -1449,6 +1449,10 @@ describe('MwsGraphComponent', () => {
       clients: [],
       dualBand: false,
       wirelessBands: [],
+      deviceErrors: [],
+      deleted: false,
+      capabilities: {},
+      hasModem: false,
       parent: {type: 'wireless', node: wireless},
     };
 
@@ -1487,6 +1491,10 @@ describe('MwsGraphComponent', () => {
       clients: [],
       dualBand: false,
       wirelessBands: [],
+      deviceErrors: [],
+      deleted: false,
+      capabilities: {},
+      hasModem: false,
       parent: {type: 'wireless', node: wireless},
     };
 

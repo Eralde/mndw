@@ -39,6 +39,10 @@ function node(name: string, clients: MwsClient[] = [], children: MwsNode[] = [])
     fwUpdateAvailable: false,
     fwUpdateSandboxes: [],
     wirelessBands: [],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
   };
 }
 

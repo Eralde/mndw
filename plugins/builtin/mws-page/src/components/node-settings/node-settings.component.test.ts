@@ -43,6 +43,10 @@ const node = (): MwsNode => ({
   fwUpdateAvailable: false,
   fwUpdateSandboxes: [{version: '5.3', name: 'stable'}],
   wirelessBands: ['2.4'],
+  deviceErrors: [],
+  deleted: false,
+  capabilities: {},
+  hasModem: false,
 });
 
 const initialState: NodeEditState = {

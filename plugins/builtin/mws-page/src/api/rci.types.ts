@@ -30,7 +30,9 @@ export interface RawMwsMember {
   model?: string;
   'known-host'?: string;
   ip?: string;
-  capabilities?: {'dual-band'?: unknown} | null;
+  capabilities?: Record<string, unknown> | null;
+  deleted?: unknown;
+  rci?: unknown;
   fw?: string;
   'fw-available'?: string;
   system?: {cpuload?: number; memory?: string; uptime?: string};
@@ -133,6 +135,14 @@ export interface MwsMemberRecord {
   fwUpdateAvailable: boolean;
   fwUpdateSandboxes: FwUpdateSandbox[];
   wirelessBands: string[];
+  /** Messages of the device's own `rci` error statuses, as the device wrote them. Empty when none. */
+  deviceErrors: string[];
+  /** The controller is removing this member (`show mws member[].deleted`). */
+  deleted: boolean;
+  /** Boolean entries of `capabilities` only; a missing key means "unknown". */
+  capabilities: Readonly<Record<string, boolean>>;
+  /** `capabilities['embedded-modem'] === true`. */
+  hasModem: boolean;
 }
 
 export interface DeviceHostRecord {
@@ -157,4 +167,25 @@ export interface BridgeInterfaceRecord {
 export interface ShowVersionRecord {
   model: string | null;
   firmware: string | null;
+}
+
+/**
+ * One mesh Wi-Fi network from `show sc mws wlan`, reduced to the fields the page may keep. The raw answer carries
+ * the Wi-Fi password and the FT key in clear text; neither value nor field name is part of this record.
+ */
+export interface MwsWlanNetwork {
+  /** Map key of the network in the answer. */
+  id: string;
+  ssid: string | null;
+  enabled: boolean;
+  /** Band indexes the network uses ("0" = 2.4 GHz, "1" = 5 GHz). */
+  bands: string[];
+  /** Segment (interface) the network is bound to. */
+  segment: string | null;
+  /** Configured encryption string, empty when the answer has none. */
+  encryption: string;
+  /** True when a non-empty password is configured. The password itself is never copied. */
+  hasPsk: boolean;
+  saeExtKey: boolean;
+  gcmp256: boolean;
 }

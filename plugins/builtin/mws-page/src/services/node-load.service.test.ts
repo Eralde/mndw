@@ -49,6 +49,10 @@ function node(id: string, overrides: Partial<MwsNode> = {}): MwsNode {
     fwUpdateAvailable: false,
     fwUpdateSandboxes: [],
     wirelessBands: [],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
     ...overrides,
   };
 }

@@ -3,6 +3,7 @@ import {loadFixture} from '../fixtures/load';
 import type {RawDeviceHost, RawMwsMember} from './rci.types';
 import {
   MwsApiParseError,
+  collectRciErrors,
   normalizeBridge,
   normalizeControllerDescription,
   normalizeDeviceHosts,
@@ -254,5 +255,110 @@ describe('normalizeControllerDescription', () => {
   it('returns null for an empty or unrelated response', () => {
     expect(normalizeControllerDescription({data: ' '})).toBeNull();
     expect(normalizeControllerDescription({status: [{status: 'ok'}]})).toBeNull();
+  });
+});
+
+describe('collectRciErrors', () => {
+  it('collects the message of every error status, in answer order, at any depth', () => {
+    expect(
+      collectRciErrors({
+        errors: 3,
+        a: {status: 'error', message: 'first'},
+        b: {inner: {status: 'error', message: 'second'}, ok: {status: 'message', message: 'fine'}},
+        c: [{status: 'error', message: 'third'}],
+      }),
+    ).toEqual(['first', 'second', 'third']);
+  });
+
+  it('keeps the device text unchanged', () => {
+    expect(collectRciErrors({a: {status: 'error', message: '  Не удалось: "x"!  '}})).toEqual([
+      '  Не удалось: "x"!  ',
+    ]);
+  });
+
+  it('does not count the errors counter alone', () => {
+    expect(collectRciErrors({errors: 5})).toEqual([]);
+  });
+
+  it('ignores warnings, messages and non-object values', () => {
+    expect(collectRciErrors({a: {status: 'warning', message: 'w'}, b: 'error', c: null, d: 4})).toEqual([]);
+  });
+
+  it('names an error that has no message by its key and does not look inside it', () => {
+    expect(collectRciErrors({wifi: {status: 'error', nested: {status: 'error', message: 'inner'}}})).toEqual(['wifi']);
+  });
+
+  it('answers nothing for an absent or odd rci', () => {
+    expect(collectRciErrors(undefined)).toEqual([]);
+    expect(collectRciErrors(null)).toEqual([]);
+    expect(collectRciErrors('error')).toEqual([]);
+  });
+
+  it('stops at a depth limit instead of walking forever', () => {
+    let deep: Record<string, unknown> = {status: 'error', message: 'deep'};
+
+    for (let level = 0; level < 20; level += 1) {
+      deep = {next: deep};
+    }
+
+    expect(collectRciErrors(deep)).toEqual([]);
+  });
+});
+
+describe('normalizeMembers: alert fields', () => {
+  const members = normalizeMembers(loadFixture('show-mws-member-alerts.json'));
+  const byMac = (mac: string) => members.find((member) => member.mac === mac);
+
+  it('reads device errors from the rci walk, not from the counter', () => {
+    expect(byMac('02:7d:4a:91:c3:31')?.deviceErrors).toEqual([
+      'Update check failed: server is unreachable.',
+      'Не удалось запустить точку доступа.',
+    ]);
+    expect(byMac('02:7d:4a:91:c3:32')?.deviceErrors).toEqual([]);
+    expect(byMac('02:7d:4a:91:c3:34')?.deviceErrors).toEqual([]);
+  });
+
+  it('keeps boolean capabilities only', () => {
+    const capabilities = byMac('02:7d:4a:91:c3:31')?.capabilities;
+
+    expect(capabilities).toEqual({
+      'dual-band': true,
+      'wpa3': false,
+      'owe': false,
+      'wpa-eap': false,
+      'sae-ext-key': false,
+      'gcmp256': false,
+      'embedded-modem': false,
+    });
+    expect(capabilities).not.toHaveProperty('security-level');
+  });
+
+  it('keeps an absent capability absent (unknown)', () => {
+    expect(byMac('02:7d:4a:91:c3:34')?.capabilities).toEqual({'dual-band': false});
+  });
+
+  it('reads the modem flag from capabilities', () => {
+    expect(byMac('02:7d:4a:91:c3:32')?.hasModem).toBe(true);
+    expect(byMac('02:7d:4a:91:c3:31')?.hasModem).toBe(false);
+    expect(byMac('02:7d:4a:91:c3:34')?.hasModem).toBe(false);
+  });
+
+  it('reads deleted only when true', () => {
+    expect(byMac('02:7d:4a:91:c3:34')?.deleted).toBe(true);
+    expect(byMac('02:7d:4a:91:c3:31')?.deleted).toBe(false);
+  });
+
+  it('gives the older fixtures no errors, no deletion, no modem', () => {
+    for (const member of normalizeMembers(memberFixture)) {
+      expect(member.deviceErrors).toEqual([]);
+      expect(member.deleted).toBe(false);
+      expect(member.hasModem).toBe(false);
+    }
+  });
+
+  it('survives a non-object capabilities value', () => {
+    const [member] = normalizeMembers([{cid: 'c', mac: '02:7d:4a:91:c3:40', capabilities: ['wpa3']}]);
+
+    expect(member.capabilities).toEqual({});
   });
 });

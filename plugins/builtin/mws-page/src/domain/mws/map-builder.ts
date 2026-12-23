@@ -35,6 +35,10 @@ export function buildMap(
     fwUpdateAvailable: false,
     fwUpdateSandboxes: [],
     wirelessBands: [],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
     liveTelemetry: controllerTelemetry?.telemetry,
   };
 
@@ -148,6 +152,10 @@ function toMemberNode(record: MwsMemberRecord): MwsNode {
     fwUpdateAvailable: record.fwUpdateAvailable,
     fwUpdateSandboxes: record.fwUpdateSandboxes,
     wirelessBands: record.wirelessBands,
+    deviceErrors: record.deviceErrors,
+    deleted: record.deleted,
+    capabilities: record.capabilities,
+    hasModem: record.hasModem,
   };
 }
 

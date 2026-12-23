@@ -57,6 +57,10 @@ function makeDetails(connected: boolean, clientOverrides: Partial<MwsClient> = {
     fwUpdateAvailable: false,
     fwUpdateSandboxes: [],
     wirelessBands: [],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
   };
 
   return {client, node, connected};

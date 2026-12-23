@@ -1,0 +1,10 @@
+{
+  "Bridge0": {"description": "Home", "security-level": "private"},
+  "Bridge1": {"description": "Guest", "security-level": "protected"},
+  "Bridge2": {
+    "description": "Office",
+    "security-level": "private",
+    "wpa-eap": {"radius": {"server": "192.0.2.10", "secret": "fake-secret-value-0006"}}
+  },
+  "Bridge3": {"description": "Open", "wpa-eap": {}}
+}

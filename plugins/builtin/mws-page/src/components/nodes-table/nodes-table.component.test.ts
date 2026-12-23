@@ -52,6 +52,10 @@ function node(id: string, name: string, children: MwsNode[] = []): MwsNode {
     fwUpdateAvailable: false,
     fwUpdateSandboxes: [],
     wirelessBands: [],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
   };
 }
 

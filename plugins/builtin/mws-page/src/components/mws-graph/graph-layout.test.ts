@@ -53,6 +53,10 @@ function makeNode(id: string): MwsNode {
     fwUpdateAvailable: false,
     fwUpdateSandboxes: [],
     wirelessBands: [],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
   };
 }
 

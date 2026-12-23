@@ -320,6 +320,10 @@ describe('MwsdStatusService', () => {
       fwUpdateAvailable: false,
       fwUpdateSandboxes: [],
       wirelessBands: [],
+      deviceErrors: [],
+      deleted: false,
+      capabilities: {},
+      hasModem: false,
     };
 
     service.resetForStart();

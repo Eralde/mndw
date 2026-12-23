@@ -164,6 +164,10 @@ function createMember(index: number): MwsMemberRecord {
     fwUpdateAvailable: !offline && index % 4 === 0,
     fwUpdateSandboxes: [],
     wirelessBands: isWireless ? ['2.4', '5'] : ['2.4'],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
   };
 }
 

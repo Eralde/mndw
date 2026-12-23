@@ -170,6 +170,30 @@ describe('auditPx', () => {
     expect(auditPx({roots: [strayFile]}).violations).toHaveLength(1);
   });
 
+  it('allows the drag preview\'s measured width (a template value, not a literal) only in its own file and property', async () => {
+    const width = await makeFixture(
+      'this.element.style.width = `${rect.width}px`;',
+      'frontend/host/src/pages/settings/menu-editor/drag-preview.ts',
+    );
+    const strayProperty = await makeFixture(
+      'this.element.style.paddingTop = `${rect.height}px`;',
+      'frontend/host/src/pages/settings/menu-editor/drag-preview.ts',
+    );
+    const strayFile = await makeFixture(
+      'this.element.style.width = `${rect.width}px`;',
+      'frontend/host/src/pages/settings/menu-editor/other.ts',
+    );
+    const literal = await makeFixture(
+      'this.element.style.width = \'240px\';',
+      'frontend/host/src/pages/settings/menu-editor/drag-preview.ts',
+    );
+
+    expect(auditPx({roots: [width]}).violations).toEqual([]);
+    expect(auditPx({roots: [literal]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [strayProperty]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [strayFile]}).violations).toHaveLength(1);
+  });
+
   it('allows breakpoint concatenation', async () => {
     const breakpointRoot = await makeFixture(
       'const query = \'(max-width: \' + MOBILE_BREAKPOINT_PX + \'px)\';',

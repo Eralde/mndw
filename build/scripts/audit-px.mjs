@@ -301,6 +301,11 @@ const isRuntimeGeometry = (file, declaration, line, occurrence) => {
     return /(?:top|left).*\$\{|\$\{.*(?:top|left)/u.test(declaration);
   }
 
+  // The floating copy of a dragged menu row gets the measured width of the row it copies.
+  if (hasSuffix(file, 'frontend/host/src/pages/settings/menu-editor/drag-preview.ts')) {
+    return occurrence.startsWith('${') && /\.style\.width\s*=/u.test(line);
+  }
+
   if (hasSuffix(file, 'frontend/host/src/layout/breakpoint.ts')) {
     return line.includes('MOBILE_BREAKPOINT_PX') || line.includes("'px'") || line.includes('"px"');
   }

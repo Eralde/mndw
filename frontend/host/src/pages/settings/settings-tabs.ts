@@ -19,6 +19,7 @@ export const SETTINGS_TAB_DEFS = [
     icon: 'diagnostics',
   },
   {id: 'plugins', route: HOST_PATHS.settingsTab.plugins, labelKey: 'settings.plugins-tab', icon: 'plugins'},
+  {id: 'menu', route: HOST_PATHS.settingsTab.menu, labelKey: 'settings.menu-tab', icon: 'menu'},
   {
     id: 'self-update',
     route: HOST_PATHS.settingsTab['self-update'],

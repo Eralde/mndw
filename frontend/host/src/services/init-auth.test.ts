@@ -20,7 +20,7 @@ import {type LoaderDeps, loadPlugins} from '../runtime/plugin-loader.js';
 import {loadSandboxPlugin} from '../runtime/sandbox-loader.js';
 import {sandboxVirtualImports, setupSandboxHmr} from '../runtime/sandbox-virtual.js';
 import {sandboxUrlImports, setupSandboxUrlHmr} from '../runtime/sandbox-url.js';
-import {appState} from '../state/app.svelte.js';
+import {appState, resetToLogin} from '../state/app.svelte.js';
 import {fetchDeviceInfo, fetchHostInfo} from './host-info.service.js';
 import {initAuthenticated} from './init-auth.js';
 import {createHostServices} from '../host-services.js';
@@ -77,6 +77,20 @@ describe('initAuthenticated', () => {
     expect(loadSandboxPlugin).not.toHaveBeenCalled();
     expect(setupSandboxHmr).not.toHaveBeenCalled();
     expect(services.router.current).toBeDefined();
+  });
+
+  it('asks the device for the menu without waiting for the answer, and forgets it at logout', async () => {
+    const services = testHostServices();
+    const getMenu = vi.spyOn(services.mgmtClient, 'getMenu').mockReturnValue(new Promise(() => {}));
+
+    await initAuthenticated(services);
+
+    expect(getMenu).toHaveBeenCalledTimes(1);
+    expect(services.menu.loadState).toBe('loading');
+
+    resetToLogin(services.toast);
+
+    expect(services.menu.loadState).toBe('idle');
   });
 
   it('loads and routes through the injected host service graph', async () => {

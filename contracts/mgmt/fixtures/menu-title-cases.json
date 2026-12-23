@@ -1,0 +1,74 @@
+[
+  {
+    "name": "already trimmed",
+    "raw": "Network",
+    "valid": true,
+    "problem": ""
+  },
+  {
+    "name": "ordinary whitespace at edges is untrimmed",
+    "raw": " Network ",
+    "valid": false,
+    "problem": "untrimmed"
+  },
+  {
+    "name": "FEFF at edges follows JavaScript trim and is untrimmed",
+    "raw": "\uFEFFNetwork\uFEFF",
+    "valid": false,
+    "problem": "untrimmed"
+  },
+  {
+    "name": "NBSP at edges follows JavaScript trim and is untrimmed",
+    "raw": "\u00A0Network\u00A0",
+    "valid": false,
+    "problem": "untrimmed"
+  },
+  {
+    "name": "ideographic spaces at edges follow JavaScript trim and are untrimmed",
+    "raw": "\u3000Network\u3000",
+    "valid": false,
+    "problem": "untrimmed"
+  },
+  {
+    "name": "line separator at edges follows JavaScript trim and is untrimmed",
+    "raw": "\u2028Network\u2028",
+    "valid": false,
+    "problem": "untrimmed"
+  },
+  {
+    "name": "FEFF inside a title is not edge whitespace",
+    "raw": "Net\uFEFFwork",
+    "valid": true,
+    "problem": ""
+  },
+  {
+    "name": "empty title",
+    "raw": "",
+    "valid": false,
+    "problem": "empty"
+  },
+  {
+    "name": "forty Unicode code points",
+    "raw": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "valid": true,
+    "problem": ""
+  },
+  {
+    "name": "forty one Unicode code points",
+    "raw": "😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀😀",
+    "valid": false,
+    "problem": "too-long"
+  },
+  {
+    "name": "internal control character",
+    "raw": "Net\nwork",
+    "valid": false,
+    "problem": "control-characters"
+  },
+  {
+    "name": "trailing U+0085 is a control character, not trim whitespace",
+    "raw": "Network\u0085",
+    "valid": false,
+    "problem": "control-characters"
+  }
+]

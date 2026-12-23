@@ -100,5 +100,10 @@ func run(ctx context.Context, args []string, getenv func(string) string, stderr 
 		code = 1
 	}
 
+	if err := mwsd.FlushHistory(); err != nil {
+		_, _ = fmt.Fprintf(stderr, "parent history flush: %v\n", err)
+		code = 1
+	}
+
 	return code
 }

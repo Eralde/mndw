@@ -49,6 +49,7 @@ func (server *Server) handler() http.Handler {
 	mux.HandleFunc("GET /_mndw/ready", server.ready)
 	mux.HandleFunc("GET /_mndw/diagnostics", server.diagnostics)
 	mux.HandleFunc("GET /nodes", server.nodes)
+	mux.HandleFunc("GET /history", server.history)
 	mux.HandleFunc("POST /write", server.write)
 
 	return mux
@@ -67,6 +68,11 @@ func (server *Server) ready(writer http.ResponseWriter, _ *http.Request) {
 func (server *Server) nodes(writer http.ResponseWriter, request *http.Request) {
 	data, err := server.service.Nodes(request.Context())
 
+	server.writeResult(writer, data, err)
+}
+
+func (server *Server) history(writer http.ResponseWriter, request *http.Request) {
+	data, err := server.service.History(request.Context())
 	server.writeResult(writer, data, err)
 }
 

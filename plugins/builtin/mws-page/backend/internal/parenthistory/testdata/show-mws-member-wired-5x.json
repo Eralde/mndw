@@ -1,0 +1,18 @@
+{
+  "member": [
+    {
+      "mac": "aa:bb:cc:dd:ee:ff",
+      "backhaul": {
+        "bridge": "Bridge0",
+        "root": "50:ff:20:00:00:00",
+        "cost": 1,
+        "speed": "1000",
+        "port-label": "0",
+        "uptime": "86400"
+      }
+    },
+    {
+      "mac": "02:7d:4a:91:c3:21"
+    }
+  ]
+}

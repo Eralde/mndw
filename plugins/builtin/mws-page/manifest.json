@@ -15,6 +15,7 @@
     "command": "backend/mwsd",
     "routes": [
       {"id": "nodes", "transport": "http", "method": "GET", "path": "nodes"},
+      {"id": "history", "transport": "http", "method": "GET", "path": "history"},
       {"id": "write", "transport": "http", "method": "POST", "path": "write"}
     ]
   }

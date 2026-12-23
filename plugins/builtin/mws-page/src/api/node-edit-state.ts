@@ -13,11 +13,21 @@ export interface NodeEditPortRole {
   role: MwsPortRole;
 }
 
+export interface NodeEditNetworkBands {
+  wlan: string;
+  disabledBands: string[];
+}
+
 export interface NodeEditState {
   staticIpEnabled: boolean;
   staticIp: string | null;
   updateChannel: string | null;
   portRoles: NodeEditPortRole[];
+}
+
+export interface NodeEditStateWithNetworks extends NodeEditState {
+  /** Only networks with at least one band switched off on this extender; no entry means every band is on. */
+  networkBands: NodeEditNetworkBands[];
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -190,7 +200,78 @@ function parsePortRoles(raw: unknown): NodeEditPortRole[] {
     .sort((left, right) => left.port - right.port);
 }
 
-export function parseNodeEditState(dhcpRaw: unknown, memberRaw: unknown, mac: string): NodeEditState {
+function bandIndex(value: unknown): string | null {
+  if (typeof value === 'number' && Number.isInteger(value) && value >= 0) {
+    return String(value);
+  }
+
+  return typeof value === 'string' && /^\d+$/.test(value.trim()) ? value.trim() : null;
+}
+
+function listOf(value: unknown): unknown[] {
+  if (Array.isArray(value)) {
+    return value;
+  }
+
+  return value === undefined || value === null ? [] : [value];
+}
+
+function networkEntries(raw: unknown): {wlan: string; source: Record<string, unknown>}[] {
+  if (Array.isArray(raw)) {
+    return raw.flatMap((entry) => {
+      const source = record(entry);
+      const wlan = nonEmptyString(source.wlan);
+
+      return wlan === null ? [] : [{wlan, source}];
+    });
+  }
+
+  const source = record(raw);
+  const direct = nonEmptyString(source.wlan);
+
+  if (direct !== null) {
+    return [{wlan: direct, source}];
+  }
+
+  return Object.entries(source).flatMap(([key, value]) => {
+    const entry = record(value);
+    const wlan = nonEmptyString(entry.wlan) ?? nonEmptyString(key);
+
+    return wlan === null ? [] : [{wlan, source: entry}];
+  });
+}
+
+/**
+ * Per-network disabled bands of one member, from `show sc mws member[].wlan[]`.
+ *
+ * Native-code shape, not yet confirmed on a device: `wlan: [{wlan: '<id>', 'disable-band': [{band: '0'}]}]`.
+ * Also accepted: `wlan` as a map keyed by network id, and bare band values in `disable-band`.
+ * This is the only place that reads it. Entries without any disabled band are dropped (all bands on).
+ */
+export function parseNetworkBands(member: Record<string, unknown>): NodeEditNetworkBands[] {
+  const byWlan = new Map<string, Set<string>>();
+
+  for (const {wlan, source} of networkEntries(member.wlan)) {
+    for (const disabled of listOf(source['disable-band'])) {
+      const band = bandIndex(disabled) ?? bandIndex(record(disabled).band);
+
+      if (band === null) {
+        continue;
+      }
+
+      const bands = byWlan.get(wlan) ?? new Set<string>();
+
+      bands.add(band);
+      byWlan.set(wlan, bands);
+    }
+  }
+
+  return [...byWlan].map(([wlan, bands]) => {
+    return {wlan, disabledBands: [...bands].sort((left, right) => Number(left) - Number(right))};
+  });
+}
+
+export function parseNodeEditState(dhcpRaw: unknown, memberRaw: unknown, mac: string): NodeEditStateWithNetworks {
   const normalizedMac = normalizeMac(mac);
   const member = memberConfig(memberRaw, normalizedMac);
   const update = record(member.update);
@@ -202,5 +283,6 @@ export function parseNodeEditState(dhcpRaw: unknown, memberRaw: unknown, mac: st
     staticIpEnabled: staticIp !== null,
     updateChannel: typeof channel === 'string' && channel.trim() !== '' ? channel : null,
     portRoles: parsePortRoles(member),
+    networkBands: parseNetworkBands(member),
   };
 }

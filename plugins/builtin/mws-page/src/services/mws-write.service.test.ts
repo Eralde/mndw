@@ -273,4 +273,102 @@ describe('MwsWriteService', () => {
       {path: 'system.configuration.save'},
     ], undefined);
   });
+
+  describe('setNetworkBands', () => {
+    const mac = '50:FF:20:B5:8E:09';
+    const message = (code: string, text: string): unknown => {
+      return {status: [{status: 'message', code, ident: 'Mws::Controller::Manager', message: text}]};
+    };
+    const provide = (): void => {
+      TestBed.configureTestingModule({providers: [
+        MwsWriteService,
+        {provide: MWSD_BACKEND, useValue: null},
+        {provide: MwsDataService, useValue: {extraFeaturesAvailability: signal<ExtraFeaturesAvailability>('active')}},
+      ]});
+    };
+
+    it('sends clear, one disable per band and save, and reads the device message codes as success', async () => {
+      queue.mockReturnValue(of([
+        message('5440588', '"50:ff:20:b5:8e:09": WLAN "DEFAULT__" configuration is reset to defaults.'),
+        message('5440488', '"50:ff:20:b5:8e:09": WLAN "DEFAULT__" band "0" is disabled.'),
+        message('8912996', 'saving'),
+      ]));
+      provide();
+
+      const result = await TestBed.inject(MwsWriteService).setNetworkBands(mac, 'DEFAULT__', [], ['0'], ['0', '1']);
+
+      expect(queue).toHaveBeenCalledWith([
+        {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', no: true}},
+        {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', band: '0'}},
+        {path: 'system.configuration.save'},
+      ], undefined);
+      expect(result.ok).toBe(true);
+      expect(result.steps.map((step) => step.step)).toEqual(['clear-network-bands', 'disable-band-0', 'save']);
+      expect(result.steps.map((step) => step.status[0]?.code)).toEqual(['5440588', '5440488', '8912996']);
+    });
+
+    it('sends only clear and save when every band is switched back on', async () => {
+      queue.mockReturnValue(of([message('5440588', 'reset'), message('8912996', 'saving')]));
+      provide();
+
+      const result = await TestBed.inject(MwsWriteService).setNetworkBands(mac, 'Guest', ['0', '1'], [], ['0', '1']);
+
+      expect(result.steps.map((step) => step.step)).toEqual(['clear-network-bands', 'save']);
+    });
+
+    it('names the steps after the sorted band list and still switches a network on with a stale previous band', async () => {
+      queue.mockReturnValue(of([
+        message('5440588', 'reset'),
+        message('5440488', 'band 0'),
+        message('5440488', 'band 1'),
+        message('8912996', 'saving'),
+      ]));
+      provide();
+
+      const service = TestBed.inject(MwsWriteService);
+      const result = await service.setNetworkBands(mac, 'Guest', [], ['1', '0'], ['0', '1']);
+
+      expect(result.steps.map((step) => step.step))
+        .toEqual(['clear-network-bands', 'disable-band-0', 'disable-band-1', 'save']);
+
+      queue.mockReturnValue(of([message('5440588', 'reset'), message('8912996', 'saving')]));
+
+      const back = await service.setNetworkBands(mac, 'Guest', ['3'], [], ['0', '1']);
+
+      expect(back.ok).toBe(true);
+      expect(back.steps.map((step) => step.step)).toEqual(['clear-network-bands', 'save']);
+    });
+
+    it('skips the device when the disabled set did not change', async () => {
+      provide();
+
+      await expect(TestBed.inject(MwsWriteService).setNetworkBands(mac, 'Guest', ['1'], ['1'], ['0', '1']))
+        .resolves.toEqual({ok: true, steps: []});
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('rejects an invalid network or band before dispatch', async () => {
+      provide();
+
+      const service = TestBed.inject(MwsWriteService);
+
+      await expect(service.setNetworkBands(mac, 'bad id', [], ['0'], ['0'])).rejects.toThrow('invalid wlan');
+      await expect(service.setNetworkBands(mac, 'Guest', [], ['5'], ['0'])).rejects.toThrow('invalid band');
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('marks the failed step and keeps the others when one band command fails', async () => {
+      queue.mockReturnValue(of([
+        message('5440588', 'reset'),
+        {status: [{status: 'error', code: '1', ident: 'Mws', message: 'band rejected'}]},
+        message('8912996', 'saving'),
+      ]));
+      provide();
+
+      const result = await TestBed.inject(MwsWriteService).setNetworkBands(mac, 'Guest', [], ['0'], ['0', '1']);
+
+      expect(result.ok).toBe(false);
+      expect(result.steps.map((step) => step.ok)).toEqual([true, false, true]);
+    });
+  });
 });

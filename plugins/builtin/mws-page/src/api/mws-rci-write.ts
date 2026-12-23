@@ -125,3 +125,57 @@ export function buildSetAutoUpdateScheduleQueries(schedule: string | null): RciQ
     data: schedule === null || schedule.trim() === '' ? {schedule: {no: true}} : {schedule: schedule.trim()},
   });
 }
+
+const WLAN_ID_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
+
+export function sortedBands(bands: readonly string[]): string[] {
+  return [...new Set(bands)].sort((left, right) => Number(left) - Number(right));
+}
+
+/**
+ * Writes the set of bands one network is switched off on for one extender.
+ *
+ * Native order: clear the network's list (`no: true`), then one `disable-band` per band switched off, then save.
+ * `previousDisabledBands` is only compared, not validated: a stale band must not block switching a network back on.
+ * Equal to `disabledBands` gives no queries. An empty `disabledBands` only clears the list.
+ * Every band must be one of the member's `memberBands` indexes.
+ */
+export function buildSetNetworkBandsQueries(
+  mac: string,
+  wlan: string,
+  previousDisabledBands: readonly string[],
+  disabledBands: readonly string[],
+  memberBands: readonly string[],
+): RciQuery[] {
+  const member = normalizedMember(mac);
+
+  if (typeof wlan !== 'string' || !WLAN_ID_PATTERN.test(wlan)) {
+    throw new Error('invalid wlan');
+  }
+
+  const known = new Set(memberBands);
+
+  for (const band of disabledBands) {
+    if (typeof band !== 'string' || !known.has(band)) {
+      throw new Error('invalid band');
+    }
+  }
+
+  const previous = sortedBands(previousDisabledBands);
+  const next = sortedBands(disabledBands);
+
+  if (previous.length === next.length && previous.every((band, index) => band === next[index])) {
+    return [];
+  }
+
+  const disableBand = (data: Record<string, unknown>): RciQuery => ({
+    path: 'mws.member.wlan.disable-band',
+    data: {member, wlan, ...data},
+  });
+
+  return [
+    disableBand({no: true}),
+    ...next.map((band) => disableBand({band})),
+    SAVE_QUERY,
+  ];
+}

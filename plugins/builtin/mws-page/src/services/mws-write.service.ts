@@ -7,9 +7,11 @@ import {
   buildSetAutoUpdateScheduleQueries,
   buildSetBackhaulQueries,
   buildSetNameQueries,
+  buildSetNetworkBandsQueries,
   buildSetPortRoleQueries,
   buildSetStaticIpQueries,
   buildSetUpdateChannelQueries,
+  sortedBands,
 } from '../api/mws-rci-write';
 import {isValidIpv4} from '../api/ipv4';
 import {validateNodeName} from '../api/node-name';
@@ -177,6 +179,28 @@ export class MwsWriteService {
     const stepNames = queries.map((query, index) =>
       index === queries.length - 1 ? 'save' : this.portStepName(query, index)
     );
+
+    return this.executeRciWrite(queries, stepNames);
+  }
+
+  public async setNetworkBands(
+    mac: string,
+    wlan: string,
+    previousDisabledBands: readonly string[],
+    disabledBands: readonly string[],
+    memberBands: readonly string[],
+  ): Promise<MwsWriteResult> {
+    const queries = buildSetNetworkBandsQueries(mac, wlan, previousDisabledBands, disabledBands, memberBands);
+
+    if (queries.length === 0) {
+      return {ok: true, steps: []};
+    }
+
+    const stepNames = [
+      'clear-network-bands',
+      ...sortedBands(disabledBands).map((band) => `disable-band-${band}`),
+      'save',
+    ];
 
     return this.executeRciWrite(queries, stepNames);
   }

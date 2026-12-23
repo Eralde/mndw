@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {
   buildSetNameQueries,
+  buildSetNetworkBandsQueries,
   buildSetPortRoleQueries,
   buildSetStaticIpQueries,
   buildSetUpdateChannelQueries,
@@ -68,5 +69,63 @@ describe('mws RCI write builders', () => {
     expect(() => buildSetPortRoleQueries('02:7d:4a:91:c3:21', '0', 'invalid')).toThrow('invalid port role');
     expect(() => buildSetPortRoleQueries('02:7d:4a:91:c3:21', 'x', 'primary')).toThrow('invalid port');
     expect(() => buildSetPortRoleQueries('02:7d:4a:91:c3:21', '0', {segment: ''})).toThrow('invalid port role');
+  });
+});
+
+describe('buildSetNetworkBandsQueries', () => {
+  const mac = '50:FF:20:B5:8E:09';
+  const bands = ['0', '1'];
+
+  it('clears the list, disables each band, then saves, in the confirmed body shape', () => {
+    expect(buildSetNetworkBandsQueries(mac, 'DEFAULT__', [], ['0'], bands)).toEqual([
+      {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', no: true}},
+      {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', band: '0'}},
+      {path: 'system.configuration.save'},
+    ]);
+    expect(buildSetNetworkBandsQueries(mac, 'DEFAULT__', [], ['1', '0', '1'], bands)).toEqual([
+      {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', no: true}},
+      {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', band: '0'}},
+      {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', band: '1'}},
+      {path: 'system.configuration.save'},
+    ]);
+  });
+
+  it('turns every band back on with only the clear query and the save', () => {
+    expect(buildSetNetworkBandsQueries(mac, 'DEFAULT__', ['0'], [], bands)).toEqual([
+      {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', no: true}},
+      {path: 'system.configuration.save'},
+    ]);
+  });
+
+  it('allows switching off all bands of a network', () => {
+    const queries = buildSetNetworkBandsQueries(mac, 'Guest', [], ['0', '1'], bands);
+
+    expect(queries.slice(0, -1).map((query) => query.data))
+      .toEqual([
+        {member: '50:ff:20:b5:8e:09', wlan: 'Guest', no: true},
+        {member: '50:ff:20:b5:8e:09', wlan: 'Guest', band: '0'},
+        {member: '50:ff:20:b5:8e:09', wlan: 'Guest', band: '1'},
+      ]);
+  });
+
+  it('returns no queries when the disabled set is unchanged, whatever the order', () => {
+    expect(buildSetNetworkBandsQueries(mac, 'Guest', ['1', '0'], ['0', '1'], bands)).toEqual([]);
+    expect(buildSetNetworkBandsQueries(mac, 'Guest', [], [], bands)).toEqual([]);
+  });
+
+  it('does not validate the previous bands, so a stale band does not block switching a network back on', () => {
+    expect(buildSetNetworkBandsQueries(mac, 'Guest', ['3'], [], bands)).toEqual([
+      {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'Guest', no: true}},
+      {path: 'system.configuration.save'},
+    ]);
+  });
+
+  it('rejects a bad MAC, a bad wlan id and a band the member does not have', () => {
+    expect(() => buildSetNetworkBandsQueries('bad', 'Guest', [], ['0'], bands)).toThrow('invalid MAC');
+    expect(() => buildSetNetworkBandsQueries(mac, '', [], ['0'], bands)).toThrow('invalid wlan');
+    expect(() => buildSetNetworkBandsQueries(mac, 'Guest net', [], ['0'], bands)).toThrow('invalid wlan');
+    expect(() => buildSetNetworkBandsQueries(mac, 'a'.repeat(33), [], ['0'], bands)).toThrow('invalid wlan');
+    expect(() => buildSetNetworkBandsQueries(mac, 'Guest', [], ['2'], bands)).toThrow('invalid band');
+    expect(() => buildSetNetworkBandsQueries(mac, 'Guest', [], ['0'], ['1'])).toThrow('invalid band');
   });
 });

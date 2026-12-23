@@ -26,3 +26,30 @@ func TestTransferUsesFloorOffsetMapping(t *testing.T) {
 
 	requireValues(t, readRing(t, fsys, filepath.Join(testDir, "system.ring"), ring.SystemSchema(ring.KindHistory)), wantSlot, []float32{2, 4, 6})
 }
+
+func TestRemovePendingRemovesStaleWidenedFile(t *testing.T) {
+	fsys := ringtest.NewMemFS()
+	path := pendingPath(testBootA)
+	schema := ring.SystemSchema(ring.KindPending)
+
+	for _, candidatePath := range []string{path, path + ".widen"} {
+		stored, err := ring.Open(fsys, candidatePath, schema, true)
+		if err != nil {
+			t.Fatalf("Open(%q): %v", candidatePath, err)
+		}
+
+		if err := stored.Close(); err != nil {
+			t.Fatalf("Close(%q): %v", candidatePath, err)
+		}
+	}
+
+	engine := &Engine{cfg: Config{Dir: testDir, FS: fsys}}
+
+	if err := engine.removePending(path); err != nil {
+		t.Fatalf("removePending: %v", err)
+	}
+
+	if fsys.Exists(path) || fsys.Exists(path+".widen") {
+		t.Fatal("pending ring or stale widened file remains after removePending")
+	}
+}

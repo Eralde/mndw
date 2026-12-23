@@ -88,6 +88,20 @@ func (s Schema) Equal(other Schema) bool {
 	return true
 }
 
+func isStrictSchemaPrefix(prefix, requested Schema) bool {
+	if prefix.Kind != requested.Kind || prefix.StepMs != requested.StepMs || prefix.Capacity != requested.Capacity || len(prefix.Values) >= len(requested.Values) {
+		return false
+	}
+
+	for index, value := range prefix.Values {
+		if value != requested.Values[index] {
+			return false
+		}
+	}
+
+	return true
+}
+
 // EncodeHeader encodes a schema into its fixed-size little-endian header.
 func EncodeHeader(schema Schema) ([]byte, error) {
 	if err := validateSchema(schema); err != nil {

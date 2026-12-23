@@ -38,6 +38,10 @@ func Open(fsys FS, path string, schema Schema, create bool) (*Ring, error) {
 		return nil, err
 	}
 
+	if err := removeStaleWiden(fsys, path); err != nil {
+		return nil, err
+	}
+
 	file, err := fsys.OpenFile(path, os.O_RDWR, 0o600)
 	if err != nil {
 		if !errors.Is(err, fs.ErrNotExist) {
@@ -70,11 +74,33 @@ func Open(fsys FS, path string, schema Schema, create bool) (*Ring, error) {
 		return newRing(file, path, schema, false, false), nil
 	}
 
-	contentErr, err := validateOpenHeader(file, schema)
+	storedSchema, contentErr, err := readOpenSchema(file)
 	if err != nil {
 		_ = file.Close()
 
 		return nil, err
+	}
+
+	if contentErr == nil && isStrictSchemaPrefix(storedSchema, schema) {
+		widenedFile, widenErr := widenFile(fsys, file, path, storedSchema, schema)
+
+		if widenErr != nil {
+			return nil, widenErr
+		}
+
+		widened := newRing(widenedFile, path, schema, false, false)
+
+		if err := widened.loadRows(); err != nil {
+			_ = widened.Close()
+
+			return nil, err
+		}
+
+		return widened, nil
+	}
+
+	if contentErr == nil && !storedSchema.Equal(schema) {
+		contentErr = fmt.Errorf("%w: schema mismatch", ErrInvalidHeader)
 	}
 
 	if contentErr != nil {
@@ -128,14 +154,14 @@ func OpenReadOnly(fsys FS, path string, schema Schema) (*Ring, error) {
 		return empty, wrapIO("open", err)
 	}
 
-	contentErr, err := validateOpenHeader(file, schema)
+	storedSchema, contentErr, err := readOpenSchema(file)
 	if err != nil {
 		_ = file.Close()
 
 		return empty, err
 	}
 
-	if contentErr != nil {
+	if contentErr != nil || (!storedSchema.Equal(schema) && !isStrictSchemaPrefix(storedSchema, schema)) {
 		_ = file.Close()
 
 		return empty, nil
@@ -143,7 +169,7 @@ func OpenReadOnly(fsys FS, path string, schema Schema) (*Ring, error) {
 
 	stored := newRing(file, path, schema, true, false)
 
-	if err := stored.loadRows(); err != nil {
+	if err := stored.loadRowsFrom(storedSchema); err != nil {
 		_ = file.Close()
 
 		return empty, err
@@ -155,7 +181,7 @@ func OpenReadOnly(fsys FS, path string, schema Schema) (*Ring, error) {
 	return stored, nil
 }
 
-// Recreated reports whether Open replaced a file with an invalid header or schema.
+// Recreated reports whether Open discarded invalid data or an incompatible schema and initialized an empty replacement.
 func (r *Ring) Recreated() bool {
 	return r.recreated
 }
@@ -352,31 +378,31 @@ func initializeFile(fsys FS, file File, path string, schema Schema, recreate boo
 	return nil
 }
 
-func validateOpenHeader(file File, schema Schema) (error, error) {
+func readOpenSchema(file File) (Schema, error, error) {
 	header := make([]byte, HeaderSize)
 	n, err := file.ReadAt(header, 0)
 	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, wrapIO("read header", err)
+		return Schema{}, nil, wrapIO("read header", err)
 	}
 
 	if n != len(header) {
-		return ErrInvalidHeader, nil
+		return Schema{}, ErrInvalidHeader, nil
 	}
 
 	decoded, err := DecodeHeader(header)
 	if err != nil {
-		return err, nil
+		return Schema{}, err, nil
 	}
 
-	if !decoded.Equal(schema) {
-		return fmt.Errorf("%w: schema mismatch", ErrInvalidHeader), nil
-	}
-
-	return nil, nil
+	return decoded, nil, nil
 }
 
 func (r *Ring) loadRows() error {
-	rowSize := r.schema.RowSize()
+	return r.loadRowsFrom(r.schema)
+}
+
+func (r *Ring) loadRowsFrom(storedSchema Schema) error {
+	rowSize := storedSchema.RowSize()
 
 	for index := uint32(0); index < r.schema.Capacity; index++ {
 		row := make([]byte, rowSize)
@@ -402,10 +428,14 @@ func (r *Ring) loadRows() error {
 			continue
 		}
 
-		values, ok := DecodeRow(r.schema, row, slot)
+		values, ok := DecodeRow(storedSchema, row, slot)
 
 		if !ok {
 			continue
+		}
+
+		for len(values) < len(r.schema.Values) {
+			values = append(values, float32(math.NaN()))
 		}
 
 		r.rows[index] = values
@@ -414,6 +444,141 @@ func (r *Ring) loadRows() error {
 	}
 
 	return nil
+}
+
+func removeStaleWiden(fsys FS, path string) error {
+	if err := fsys.Remove(path + ".widen"); err != nil {
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+
+		return wrapIO("remove stale widened file", err)
+	}
+
+	if err := fsys.SyncDir(parentDir(path)); err != nil {
+		return wrapIO("sync directory after removing stale widened file", err)
+	}
+
+	return nil
+}
+
+func widenFile(fsys FS, original File, path string, storedSchema, requested Schema) (File, error) {
+	tempPath := path + ".widen"
+	temp, err := fsys.OpenFile(tempPath, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		_ = original.Close()
+
+		return nil, wrapIO("create widened file", err)
+	}
+
+	tempOpen := true
+	originalOpen := true
+	renamed := false
+
+	defer func() {
+		if originalOpen {
+			_ = original.Close()
+		}
+	}()
+
+	defer func() {
+		if tempOpen {
+			_ = temp.Close()
+		}
+
+		if !renamed {
+			_ = fsys.Remove(tempPath)
+			_ = fsys.SyncDir(parentDir(path))
+		}
+	}()
+
+	if err := temp.Truncate(requested.FileSize()); err != nil {
+		return nil, wrapIO("truncate widened file", err)
+	}
+
+	header, err := EncodeHeader(requested)
+	if err != nil {
+		return nil, err
+	}
+
+	written, err := temp.WriteAt(header, 0)
+	if err != nil {
+		return nil, wrapIO("write widened header", err)
+	}
+
+	if written != len(header) {
+		return nil, wrapIO("write widened header", io.ErrShortWrite)
+	}
+
+	stored := newRing(original, path, storedSchema, true, false)
+
+	if err := stored.loadRows(); err != nil {
+		return nil, err
+	}
+
+	var writeErr error
+
+	stored.EachRow(func(slot int64, values []float32) {
+		if writeErr != nil {
+			return
+		}
+
+		widenedRow := EncodeRow(requested, slot, values)
+		index := uint32(slot) % requested.Capacity
+		widenedOffset := int64(HeaderSize) + int64(index)*int64(requested.RowSize())
+		written, err := temp.WriteAt(widenedRow, widenedOffset)
+
+		if err != nil {
+			writeErr = wrapIO("write widened row", err)
+
+			return
+		}
+
+		if written != len(widenedRow) {
+			writeErr = wrapIO("write widened row", io.ErrShortWrite)
+		}
+	})
+
+	if writeErr != nil {
+		return nil, writeErr
+	}
+
+	if err := temp.Sync(); err != nil {
+		return nil, wrapIO("sync widened file", err)
+	}
+
+	if err := temp.Close(); err != nil {
+		tempOpen = false
+
+		return nil, wrapIO("close widened file", err)
+	}
+
+	tempOpen = false
+
+	if err := original.Close(); err != nil {
+		originalOpen = false
+
+		return nil, wrapIO("close original file before widening", err)
+	}
+
+	originalOpen = false
+
+	if err := fsys.Rename(tempPath, path); err != nil {
+		return nil, wrapIO("replace ring with widened file", err)
+	}
+
+	renamed = true
+
+	if err := fsys.SyncDir(parentDir(path)); err != nil {
+		return nil, wrapIO("sync directory after widening", err)
+	}
+
+	widened, err := fsys.OpenFile(path, os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, wrapIO("open widened file", err)
+	}
+
+	return widened, nil
 }
 
 func wrapIO(operation string, err error) error {

@@ -1,6 +1,7 @@
 package ring_test
 
 import (
+	"bytes"
 	"errors"
 	"io/fs"
 	"math"
@@ -119,6 +120,13 @@ func TestOpenRecreatesOnInvalidHeader(t *testing.T) {
 
 			createRingForTest(t, fsys, path, other)
 		}},
+		{name: "non-prefix value mismatch", create: func(t *testing.T, fsys *ringtest.MemFS, path string) {
+			other := schema
+			other.Values = append([]ring.ValueSpec(nil), schema.Values...)
+			other.Values[0].Name = "load"
+
+			createRingForTest(t, fsys, path, other)
+		}},
 	}
 
 	for _, test := range tests {
@@ -148,6 +156,311 @@ func TestOpenRecreatesOnInvalidHeader(t *testing.T) {
 				t.Fatalf("recreated header = %#v, %v; want %#v", got, err, schema)
 			}
 		})
+	}
+}
+
+func TestOpenWidensHistoryAndPreservesEveryValidRow(t *testing.T) {
+	fsys := ringtest.NewMemFS()
+	path := "rrd/ring/system.ring"
+	oldSchema := ring.SystemSchema(ring.KindHistory)
+	newSchema := widenedSystemSchema(ring.KindHistory)
+	original, err := ring.Open(fsys, path, oldSchema, true)
+	if err != nil {
+		t.Fatalf("Open old schema: %v", err)
+	}
+
+	want := map[int64][]float32{
+		1:      {1, 2, 3},
+		200:    {4, 5, 6},
+		14_402: {7, 8, 9},
+	}
+
+	for slot, values := range want {
+		if err := original.Write(slot, values); err != nil {
+			t.Fatalf("Write(%d): %v", slot, err)
+		}
+	}
+
+	if err := original.Sync(); err != nil {
+		t.Fatalf("Sync old schema: %v", err)
+	}
+
+	if err := original.Close(); err != nil {
+		t.Fatalf("Close old schema: %v", err)
+	}
+
+	corruptOffset := int64(ring.HeaderSize) + int64(200%int64(oldSchema.Capacity))*int64(oldSchema.RowSize()) + 4
+
+	corruptFileForTest(t, fsys, path, corruptOffset, 0xff)
+
+	var operations []string
+
+	fsys.OnOp(func(op, name string) { operations = append(operations, op+":"+name) })
+
+	widened, err := ring.Open(fsys, path, newSchema, true)
+	if err != nil {
+		t.Fatalf("Open widened schema: %v", err)
+	}
+
+	defer func() { _ = widened.Close() }()
+
+	if widened.Recreated() {
+		t.Fatal("widened ring reports Recreated() = true")
+	}
+
+	validWant := map[int64][]float32{
+		1:      want[1],
+		14_402: want[14_402],
+	}
+	seen := make(map[int64]bool)
+
+	widened.EachRow(func(slot int64, got []float32) {
+		seen[slot] = true
+		wantValues, ok := validWant[slot]
+
+		if !ok || len(got) != 5 || !equalFloats(got[:3], wantValues) || !math.IsNaN(float64(got[3])) || !math.IsNaN(float64(got[4])) {
+			t.Errorf("row %d = %v; want old values and two unknown values", slot, got)
+		}
+	})
+
+	if len(seen) != len(validWant) {
+		t.Fatalf("widened row slots = %v, want %d valid rows", seen, len(validWant))
+	}
+
+	for slot := range validWant {
+		if !seen[slot] {
+			t.Errorf("valid row at slot %d was lost", slot)
+		}
+	}
+
+	if _, ok := widened.Values(200); ok {
+		t.Fatal("corrupt row at slot 200 survived widening")
+	}
+
+	syncIndex := operationIndex(operations, "sync:"+path+".widen")
+	renameIndex := operationIndex(operations, "rename:"+path+".widen")
+	lastSyncDirIndex := -1
+
+	for index, operation := range operations {
+		if operation == "syncdir:rrd/ring" {
+			lastSyncDirIndex = index
+		}
+
+		if index < renameIndex && (operation == "writeat:"+path || operation == "truncate:"+path) {
+			t.Errorf("original ring was modified before rename: %q", operation)
+		}
+	}
+
+	if syncIndex < 0 || renameIndex < 0 || lastSyncDirIndex < 0 || syncIndex >= renameIndex || renameIndex >= lastSyncDirIndex {
+		t.Fatalf("widening operations must sync .widen, rename, then sync directory: %v", operations)
+	}
+
+	if err := widened.Close(); err != nil {
+		t.Fatalf("Close widened ring: %v", err)
+	}
+
+	fsys.Crash()
+
+	if got, wantSize := len(fsys.Bytes(path)), int(newSchema.FileSize()); got != wantSize {
+		t.Fatalf("file size after crash = %d, want widened size %d", got, wantSize)
+	}
+
+	reopened, err := ring.Open(fsys, path, newSchema, false)
+	if err != nil {
+		t.Fatalf("Open after crash: %v", err)
+	}
+
+	defer func() { _ = reopened.Close() }()
+
+	for slot, values := range validWant {
+		assertPaddedValues(t, reopened, slot, values)
+	}
+
+	if _, ok := reopened.Values(200); ok {
+		t.Fatal("corrupt row at slot 200 survived crash reopen")
+	}
+}
+
+func TestOpenWidensPendingRingWithoutCreate(t *testing.T) {
+	fsys := ringtest.NewMemFS()
+	path := "rrd/ring/pending/boot.ring"
+	oldSchema := ring.SystemSchema(ring.KindPending)
+	newSchema := widenedSystemSchema(ring.KindPending)
+	original, err := ring.Open(fsys, path, oldSchema, true)
+	if err != nil {
+		t.Fatalf("Open old schema: %v", err)
+	}
+
+	if err := original.Write(23, []float32{10, 20, 30}); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+
+	if err := original.Close(); err != nil {
+		t.Fatalf("Close old schema: %v", err)
+	}
+
+	widened, err := ring.Open(fsys, path, newSchema, false)
+	if err != nil {
+		t.Fatalf("Open pending ring without create: %v", err)
+	}
+
+	defer func() { _ = widened.Close() }()
+
+	assertPaddedValues(t, widened, 23, []float32{10, 20, 30})
+}
+
+func TestOpenWidenWriteFailureRemovesPartialFile(t *testing.T) {
+	fsys := ringtest.NewMemFS()
+	path := "rrd/ring/system.ring"
+	oldSchema := ring.SystemSchema(ring.KindHistory)
+	newSchema := widenedSystemSchema(ring.KindHistory)
+	original, err := ring.Open(fsys, path, oldSchema, true)
+	if err != nil {
+		t.Fatalf("Open old schema: %v", err)
+	}
+
+	if err := original.Write(31, []float32{11, 22, 33}); err != nil {
+		t.Fatalf("Write original: %v", err)
+	}
+
+	if err := original.Close(); err != nil {
+		t.Fatalf("Close original: %v", err)
+	}
+
+	originalBytes := fsys.Bytes(path)
+
+	fsys.FailNext("writeat", path+".widen", syscall.ENOSPC)
+
+	if _, err := ring.Open(fsys, path, newSchema, true); !errors.Is(err, ring.ErrIO) {
+		t.Fatalf("Open after staged write ENOSPC = %v, want ErrIO", err)
+	}
+
+	if fsys.Exists(path + ".widen") {
+		t.Fatal("partial widened file remains after write failure")
+	}
+
+	if got := fsys.Bytes(path); !bytes.Equal(got, originalBytes) {
+		t.Fatal("original ring changed after staged write failure")
+	}
+}
+
+func TestOpenRemovesStalePartialWidenAfterCrash(t *testing.T) {
+	fsys := ringtest.NewMemFS()
+	path := "rrd/ring/system.ring"
+	oldSchema := ring.SystemSchema(ring.KindHistory)
+	newSchema := widenedSystemSchema(ring.KindHistory)
+	original, err := ring.Open(fsys, path, oldSchema, true)
+	if err != nil {
+		t.Fatalf("Open old schema: %v", err)
+	}
+
+	if err := original.Write(31, []float32{11, 22, 33}); err != nil {
+		t.Fatalf("Write original: %v", err)
+	}
+
+	if err := original.Sync(); err != nil {
+		t.Fatalf("Sync original: %v", err)
+	}
+
+	if err := original.Close(); err != nil {
+		t.Fatalf("Close original: %v", err)
+	}
+
+	if err := fsys.SyncDir("rrd"); err != nil {
+		t.Fatalf("sync ring parent directory: %v", err)
+	}
+
+	if err := fsys.SyncDir("."); err != nil {
+		t.Fatalf("sync root directory: %v", err)
+	}
+
+	originalBytes := fsys.Bytes(path)
+	partial, err := fsys.OpenFile(path+".widen", os.O_CREATE|os.O_EXCL|os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatalf("create partial widened file: %v", err)
+	}
+
+	if _, err := partial.WriteAt([]byte("MNDWRING partial"), 0); err != nil {
+		t.Fatalf("write partial widened file: %v", err)
+	}
+
+	if err := partial.Sync(); err != nil {
+		t.Fatalf("sync partial widened file: %v", err)
+	}
+
+	if err := partial.Close(); err != nil {
+		t.Fatalf("close partial widened file: %v", err)
+	}
+
+	if err := fsys.SyncDir("rrd/ring"); err != nil {
+		t.Fatalf("sync partial file name for crash setup: %v", err)
+	}
+
+	fsys.Crash()
+
+	if !fsys.Exists(path + ".widen") {
+		t.Fatal("crash setup lost the partial widened file")
+	}
+
+	fsys.FailNext("open", path, syscall.EIO)
+
+	if _, err := ring.Open(fsys, path, newSchema, true); !errors.Is(err, ring.ErrIO) {
+		t.Fatalf("Open after crash cleanup error = %v, want ErrIO", err)
+	}
+
+	if fsys.Exists(path + ".widen") {
+		t.Fatal("stale widened file remains after cleanup")
+	}
+
+	if got := fsys.Bytes(path); !bytes.Equal(got, originalBytes) {
+		t.Fatal("original ring changed while recovering an interrupted upgrade")
+	}
+
+	fsys.Crash()
+
+	if fsys.Exists(path + ".widen") {
+		t.Fatal("stale widened file removal was not durable")
+	}
+
+	widened, err := ring.Open(fsys, path, newSchema, true)
+	if err != nil {
+		t.Fatalf("Open after stale-file cleanup: %v", err)
+	}
+
+	defer func() { _ = widened.Close() }()
+
+	assertPaddedValues(t, widened, 31, []float32{11, 22, 33})
+}
+
+func TestOpenReadOnlyPadsPrefixRowsWithoutChangingFile(t *testing.T) {
+	fsys := ringtest.NewMemFS()
+	path := "rrd/ring/system.ring"
+	oldSchema := ring.SystemSchema(ring.KindHistory)
+	stored, err := ring.Open(fsys, path, oldSchema, true)
+	if err != nil {
+		t.Fatalf("Open old schema: %v", err)
+	}
+
+	if err := stored.Write(45, []float32{13, 24, 35}); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+
+	if err := stored.Close(); err != nil {
+		t.Fatalf("Close old schema: %v", err)
+	}
+
+	before := fsys.Bytes(path)
+	readOnly, err := ring.OpenReadOnly(fsys, path, widenedSystemSchema(ring.KindHistory))
+	if err != nil {
+		t.Fatalf("OpenReadOnly: %v", err)
+	}
+
+	defer func() { _ = readOnly.Close() }()
+
+	assertPaddedValues(t, readOnly, 45, []float32{13, 24, 35})
+
+	if got := fsys.Bytes(path); !bytes.Equal(got, before) {
+		t.Fatal("read-only prefix open changed file bytes")
 	}
 }
 
@@ -351,7 +664,19 @@ func TestOpenReadOnlyNeverWrites(t *testing.T) {
 			other := schema
 			other.Capacity++
 
-			createRingForTest(t, fsys, path, other)
+			createRingWithRowForTest(t, fsys, path, other, []float32{1, 2, 3})
+		}},
+		{name: "renamed value", setup: func(t *testing.T, fsys *ringtest.MemFS, path string) {
+			other := schema
+			other.Values = append([]ring.ValueSpec(nil), schema.Values...)
+			other.Values[0].Name = "load"
+
+			createRingWithRowForTest(t, fsys, path, other, []float32{1, 2, 3})
+		}},
+		{name: "longer stored values", setup: func(t *testing.T, fsys *ringtest.MemFS, path string) {
+			other := widenedSystemSchema(ring.KindHistory)
+
+			createRingWithRowForTest(t, fsys, path, other, []float32{1, 2, 3, 4, 5})
 		}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -413,6 +738,47 @@ func createRingForTest(t *testing.T, fsys *ringtest.MemFS, path string, schema r
 
 	if err := stored.Close(); err != nil {
 		t.Fatalf("close created ring: %v", err)
+	}
+}
+
+func createRingWithRowForTest(t *testing.T, fsys *ringtest.MemFS, path string, schema ring.Schema, values []float32) {
+	t.Helper()
+
+	stored, err := ring.Open(fsys, path, schema, true)
+	if err != nil {
+		t.Fatalf("create ring with row: %v", err)
+	}
+
+	if err := stored.Write(7, values); err != nil {
+		t.Fatalf("write ring row: %v", err)
+	}
+
+	if err := stored.Sync(); err != nil {
+		t.Fatalf("sync ring row: %v", err)
+	}
+
+	if err := stored.Close(); err != nil {
+		t.Fatalf("close ring with row: %v", err)
+	}
+}
+
+func widenedSystemSchema(kind ring.Kind) ring.Schema {
+	schema := ring.SystemSchema(kind)
+	schema.Values = append(schema.Values,
+		ring.ValueSpec{Name: "wifi24", Unit: "millicelsius"},
+		ring.ValueSpec{Name: "wifi5", Unit: "millicelsius"},
+	)
+
+	return schema
+}
+
+func assertPaddedValues(t *testing.T, stored *ring.Ring, slot int64, want []float32) {
+	t.Helper()
+
+	got, ok := stored.Values(slot)
+
+	if !ok || len(got) != len(want)+2 || !equalFloats(got[:len(want)], want) || !math.IsNaN(float64(got[len(want)])) || !math.IsNaN(float64(got[len(want)+1])) {
+		t.Fatalf("Values(%d) = %v, %v; want %v and two unknown values", slot, got, ok, want)
 	}
 }
 

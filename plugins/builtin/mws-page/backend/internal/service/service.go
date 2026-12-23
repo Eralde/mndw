@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	rci "mndw.local/rci"
@@ -23,6 +24,9 @@ type Service struct {
 	source    Source
 	clock     persistent.Clock
 	history   *parenthistory.History
+	rebootMu  sync.Mutex
+	rebooting map[string]struct{}
+	rebootAt  map[string]time.Time
 }
 
 // Option adjusts a Service at construction.
@@ -81,14 +85,17 @@ func New(cfg config.Config, options ...Option) *Service {
 	for _, option := range options {
 		option(service)
 	}
+
 	if service.history == nil {
 		history, err := parenthistory.Open(os.Getenv("MNDW_PLUGIN_DATA_DIR"))
 		if err != nil {
 			_, _ = fmt.Fprintf(os.Stderr, "parent history: %v\n", err)
 		}
+
 		if history == nil {
 			history = parenthistory.New()
 		}
+
 		service.history = history
 	}
 
@@ -112,9 +119,11 @@ func New(cfg config.Config, options ...Option) *Service {
 func (s *Service) Run(ctx context.Context) {
 	serviceContext, cancelService := context.WithCancel(ctx)
 	pollDone := make(chan struct{})
+
 	if s.source != nil {
 		go func() {
 			defer close(pollDone)
+
 			s.pollHistoryLoop(serviceContext)
 		}()
 	} else {
@@ -123,10 +132,13 @@ func (s *Service) Run(ctx context.Context) {
 
 	flushContext, cancelFlush := context.WithCancel(ctx)
 	flushDone := make(chan struct{})
+
 	go func() {
 		defer close(flushDone)
+
 		runHistoryFlushLoop(flushContext, time.Minute, 5*time.Minute, func() error {
 			_, err := s.history.FlushIfDue(s.clock().UTC())
+
 			return err
 		}, func(err error) {
 			_, _ = fmt.Fprintf(os.Stderr, "parent history flush: %v\n", err)
@@ -136,14 +148,18 @@ func (s *Service) Run(ctx context.Context) {
 	if s.source != nil {
 		s.source.Run(serviceContext)
 	}
+
 	cancelService()
+
 	// An in-flight dispatcher read uses a cancellation-independent context; its response checks serviceContext before Observe.
 	select {
 	case <-pollDone:
 	case <-time.After(100 * time.Millisecond):
 	}
+
 	cancelFlush()
 	<-flushDone
+
 	if err := s.history.Flush(s.clock().UTC()); err != nil {
 		_, _ = fmt.Fprintf(os.Stderr, "parent history flush: %v\n", err)
 	}
@@ -152,11 +168,14 @@ func (s *Service) Run(ctx context.Context) {
 func runHistoryFlushLoop(ctx context.Context, interval, retry time.Duration, flush func() error, report func(error)) {
 	wait := interval
 	failureReported := false
+
 	for {
 		timer := time.NewTimer(wait)
+
 		select {
 		case <-ctx.Done():
 			timer.Stop()
+
 			return
 		case <-timer.C:
 		}
@@ -164,11 +183,15 @@ func runHistoryFlushLoop(ctx context.Context, interval, retry time.Duration, flu
 		if err := flush(); err != nil {
 			if !failureReported {
 				report(err)
+
 				failureReported = true
 			}
+
 			wait = retry
+
 			continue
 		}
+
 		failureReported = false
 		wait = interval
 	}

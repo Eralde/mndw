@@ -67,10 +67,18 @@ onDestroy(() => reorder.destroy());
 
 const rows = $derived(actions.rows);
 
-// The rows were drawn again under the drag (Ctrl+Z, a newer menu from the device): what it was dragging may be gone or
-// somewhere else now, so the drag ends and nothing is dropped.
+// Which row is where: ids and nesting only. `rows` is worked out again for reasons that move no row (the icon library
+// is read again, the language changes, a plugin page loads), and a drag must survive those.
+const structure = $derived.by(() => {
+  return rows.map((row) => {
+    return row.kind === 'group' ? `${row.id}[${row.items.map((child) => child.id).join(',')}]` : row.id;
+  }).join(';');
+});
+
+// A row moved under the drag (Ctrl+Z, a newer menu from the device): what it was dragging may be gone or somewhere
+// else now, so the drag ends and nothing is dropped.
 $effect(() => {
-  void rows;
+  void structure;
 
   untrack(() => reorder.cancel());
 });
@@ -404,6 +412,14 @@ function handleMoveTo(event: Event, id: string): void {
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+/* The settings page gives every `li` a padding and a bottom border (`.mndw-settings li`, global.css); a plain row
+   replaces both with its own, a group has no frame of its own, so it must not keep them: they added a gap above and
+   below the group and a second line under its last row. */
+.menu-group {
+  padding: 0;
+  border: 0;
 }
 
 .menu-children {

@@ -1,6 +1,9 @@
 // @vitest-environment happy-dom
 import {defineMndwUi} from '@mndw/ui';
 import {afterEach, beforeAll, beforeEach, describe, expect, it} from 'vitest';
+import {readFileSync} from 'node:fs';
+import {dirname, resolve as resolvePath} from 'node:path';
+import {fileURLToPath} from 'node:url';
 import {flushSync, unmount} from 'svelte';
 import type {MenuLayoutV1} from '../../../layout/menu/menu-layout.js';
 import {type MenuKit, createMenuKit} from './menu-editor-test-kit.js';
@@ -236,6 +239,17 @@ describe('MenuEditor', () => {
 // The rows, laid out as `layoutList` does: Dashboard 0-20, Entware 24-44, a separator 48-68, group Network 72-140 (its
 // header 72-92, Backup 96-116, Wi-Fi system 120-140), group Tools 144-188 (header 144-164, note 168-188), a separator
 // 192-212.
+describe('MenuEditor spacing', () => {
+  // The component's styles are not applied in this environment, so the rule is read from the file.
+  it('takes the settings page\'s list item padding and border off a group, so the gap above it is the one between rows', () => {
+    const source = readFileSync(resolvePath(dirname(fileURLToPath(import.meta.url)), 'MenuEditor.svelte'), 'utf8');
+    const rule = /^\.menu-group \{([^}]*)\}/mu.exec(source)?.[1] ?? '';
+
+    expect(rule).toMatch(/padding:\s*0;/u);
+    expect(rule).toMatch(/border:\s*0;/u);
+  });
+});
+
 describe('MenuEditor drag', () => {
   const handleOf = (rowId: string): HTMLElement => {
     const handle = control(rowId, 'handle');
@@ -396,6 +410,37 @@ describe('MenuEditor drag', () => {
     drop('host:dashboard', 176, {clientX: 20});
 
     expect(labels().slice(-3)).toEqual(['Tools', 'Dashboard', 'Separator']);
+  });
+
+  // The dashed box of the empty group Tools is 24 to 300 across and 168 to 188 down.
+  it.each([
+    ['at its center', 162, 178],
+    ['near its left edge', 26, 178],
+    ['near its right edge', 298, 186],
+    ['near its top edge', 100, 169],
+  ])('drops a row on the empty group\'s dashed box, %s', (_name, clientX, clientY) => {
+    drag('host:dashboard', clientY, {clientX});
+
+    expect(target.querySelector('[data-row-id="g-tools"]')?.classList.contains('menu-group--target')).toBe(true);
+
+    drop('host:dashboard', clientY, {clientX});
+
+    expect(labels().slice(-3)).toEqual(['Tools', 'Dashboard', 'Separator']);
+    expect(target.querySelector('.menu-group__empty')).toBeNull();
+  });
+
+  it('keeps the drag when the rows are only worked out again (the icon library is read again)', async () => {
+    drag('host:dashboard', 124);
+
+    await kit.menu.loadIcons();
+    flushSync();
+
+    expect(target.querySelector('.menu-drop-line')).not.toBeNull();
+    expect(document.querySelector('.menu-drag-preview')).not.toBeNull();
+
+    drop('host:dashboard', 124);
+
+    expect(labels().slice(2, 6)).toEqual(['Network', 'Backup', 'Dashboard', 'Wi-Fi system']);
   });
 
   it('drops a row over the rows of a group from the handle\'s x, and takes one out of the group from there', () => {

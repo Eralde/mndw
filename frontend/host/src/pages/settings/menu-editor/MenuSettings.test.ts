@@ -7,6 +7,7 @@ import type {UploadedMenuIcon} from '../../../layout/menu/menu-icon-library.js';
 import {MENU_GROUP_DELETED_TOAST_KEY} from '../../../layout/menu/menu-store.svelte.js';
 import {HostApiError} from '../../../services/rest.js';
 import {type MenuKit, createMenuKit, pickIconFile} from './menu-editor-test-kit.js';
+import {layoutList, pointerEvent} from './pointer-reorder-test-kit.js';
 
 type Control = HTMLElement & {disabled: boolean; value: string};
 
@@ -443,6 +444,62 @@ describe('MenuSettings', () => {
     // The button that opened the dialog is disabled now, so focus must not fall back to the page.
     expect(document.activeElement).toBe(list());
   });
+
+  it.each([
+    ['one row up', 1],
+    ['several rows up', 3],
+  ])(
+    'drags the group made after a reset %s, with the pointer coming from its handle, also when the page works out its rows again meanwhile',
+    async (_name, rowsUp) => {
+      buttonByText(target, 'Reset to default').click();
+      flushSync();
+      buttonByText(dialog(), 'Reset to default').click();
+
+      await settle();
+      flushSync();
+
+      buttonByText(target, 'Add group').click();
+      flushSync();
+      typeTitle('Cloud');
+      buttonByText(dialog(), 'Save').click();
+
+      await settle();
+      // The write to the device is over too.
+      await kit.menu.flush();
+      flushSync();
+
+      const id = kit.menu.layout?.items.find((entry) => entry.kind === 'group')?.id ?? '';
+      const handle = control(id, 'handle') as HTMLElement;
+      const rows = [...layoutList(list() as HTMLElement).values()];
+      const before = labels();
+      const own = rows.at(-1) as DOMRect;
+      // Up by `rowsUp` rows: the pointer ends in the upper half of that row.
+      const goal = (rows.at(-1 - rowsUp) as DOMRect).top + 2;
+      const move = (clientY: number): void => {
+        handle.dispatchEvent(pointerEvent('pointermove', {clientX: 20, clientY}));
+        flushSync();
+      };
+
+      handle.dispatchEvent(pointerEvent('pointerdown', {clientX: 20, clientY: own.top + 10}));
+      flushSync();
+
+      // A real mouse sends many moves.
+      for (let step = 1; step <= 6; step += 1) {
+        move(own.top + 10 + (goal - own.top - 10) * step / 6);
+      }
+
+      // The icon library is read again (a return to the tab, a retry): the rows are the same, the drag goes on.
+      await kit.menu.loadIcons();
+      flushSync();
+
+      expect(target.querySelector('.menu-drop-line')).not.toBeNull();
+
+      handle.dispatchEvent(pointerEvent('pointerup', {clientX: 20, clientY: goal}));
+      flushSync();
+
+      expect(labels().indexOf('Cloud')).toBe(before.indexOf('Cloud') - rowsUp);
+    },
+  );
 
   it('puts focus on the list and announces the reset before the device has answered, and undoes it meanwhile', async () => {
     let answer: () => void = () => {};

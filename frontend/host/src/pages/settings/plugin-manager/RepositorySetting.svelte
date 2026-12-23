@@ -6,7 +6,7 @@ import {getHostServices} from '../../../host-services-context.js';
 import {type MgmtClient, MgmtError, messageForError} from '../../../services/mgmt-client.js';
 import type {RepositoryStatus} from '../../../services/repository-schema.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
-import {parseKeyInput} from './repository-key-input.js';
+import {isValidPublicKey, parseKeyInput} from './repository-key-input.js';
 
 interface Props {
   client: Pick<MgmtClient, 'getRepository' | 'setRepositorySettings'>;
@@ -131,15 +131,16 @@ async function save(): Promise<void> {
   const trimmedAddress = address.trim();
 
   clearErrors();
-  // Both are required. The daemon would say so too; this saves the wait.
+  // The daemon would say so too; this saves the wait.
   addressError = trimmedAddress === '' ? hostT(`${KEY}.address-invalid`) : '';
-  keyError = key === '' ? hostT(`${KEY}.key-invalid`) : '';
+  keyError = key !== '' && !isValidPublicKey(key) ? hostT(`${KEY}.key-invalid`) : '';
 
   if (addressError !== '' || keyError !== '') {
     return;
   }
 
-  await send({address: trimmedAddress, publicKey: key});
+  // An empty key means the compiled default keys; the request then has no publicKey field.
+  await send(key === '' ? {address: trimmedAddress} : {address: trimmedAddress, publicKey: key});
 }
 
 function onSubmit(event: Event): void {
@@ -213,7 +214,6 @@ onMount(() => {
         label={hostT(`${KEY}.key-label`)}
         hint={hostT(`${KEY}.key-hint`)}
         error={keyError}
-        required
       >
         <mndw-textarea
           class="mndw-repository-setting__key-input"

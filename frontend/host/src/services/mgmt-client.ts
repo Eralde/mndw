@@ -46,8 +46,8 @@ export const MGMT_REPOSITORY_REFRESH_TIMEOUT_MS = MGMT_REPOSITORY_DAEMON_REFRESH
 /** Saving the setting waits for a running refresh to end (the daemon forgets the old catalog), so it waits as long. */
 export const MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS = MGMT_REPOSITORY_REFRESH_TIMEOUT_MS;
 
-/** What the repository setting form sends: an address with its public key, or the compiled default. */
-export type RepositorySettingsRequest = {address: string; publicKey: string} | {useDefault: true};
+/** What the repository setting form sends: an address with an optional public key, or the compiled default. */
+export type RepositorySettingsRequest = {address: string; publicKey?: string} | {useDefault: true};
 
 export interface UploadResult {
   /**
@@ -103,8 +103,8 @@ export interface MgmtClient {
   /** The repository setting and the result of the last check; it never fetches. */
   getRepository(): Promise<RepositoryStatus>;
   /**
-   * Sets the address and public key, or returns to the default. A `BAD_REQUEST` error's `detail` names the field:
-   * `address`, `publicKey` or `useDefault`.
+   * Sets the address and optional public key, or returns to the default. A `BAD_REQUEST` error's `detail` names the
+   * field: `address`, `publicKey` or `useDefault`.
    */
   setRepositorySettings(settings: RepositorySettingsRequest): Promise<RepositoryStatus>;
   /** Fetches and verifies the repository index now. The daemon answers 200 with the outcome in `result`. */
@@ -325,11 +325,17 @@ export function createMgmtClient(
     },
 
     async setRepositorySettings(settings: RepositorySettingsRequest): Promise<RepositoryStatus> {
+      const json = 'useDefault' in settings
+        ? {useDefault: true}
+        : {
+          address: settings.address,
+          ...(settings.publicKey === undefined ? {} : {publicKey: settings.publicKey}),
+        };
       const body = await rest.request(
         MGMT_REPOSITORY_SETTINGS_URL,
         {
           method: 'POST',
-          json: settings,
+          json,
           signal: timeout('repository-settings'),
         },
       );

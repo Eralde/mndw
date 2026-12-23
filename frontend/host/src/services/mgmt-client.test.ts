@@ -858,6 +858,20 @@ describe('mgmt-client repository', () => {
     expect(status.result).toBe('never');
   });
 
+  it('sends an address alone without a publicKey field', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status-never.json')));
+
+    await newClient().setRepositorySettings({address: 'https://mirror.example.org/plugins/'});
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+
+    expect(url).toBe('/api/mgmt/repository/settings');
+    expect(init?.method).toBe('POST');
+    expect(body).toEqual({address: 'https://mirror.example.org/plugins/'});
+    expect(body).not.toHaveProperty('publicKey');
+  });
+
   it('sends only useDefault to go back to the default, and keeps the field named by a BAD_REQUEST', async () => {
     fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status.json')));
 

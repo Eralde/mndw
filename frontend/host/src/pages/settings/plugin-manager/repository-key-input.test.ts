@@ -1,8 +1,25 @@
 import {describe, expect, it} from 'vitest';
 
-import {parseKeyInput} from './repository-key-input.js';
+import {isValidPublicKey, parseKeyInput} from './repository-key-input.js';
 
 const KEY = 'RWR68sNdr70Wum0IZKhveb+62dcLXhqS2YTb5mLIG+/R+KFH7IZaatPf';
+const SIGNATURE_LINE = Buffer.concat([Buffer.from('Ed'), Buffer.alloc(72)]).toString('base64');
+const WRONG_PREFIX_LINE = Buffer.alloc(42).toString('base64');
+const PADDED_LINE = Buffer.concat([Buffer.from('Ed'), Buffer.alloc(39)]).toString('base64');
+
+describe('isValidPublicKey', () => {
+  it.each(
+    [
+      ['a valid key line', KEY, true],
+      ['the index.json.sig line (valid base64, 74 bytes)', SIGNATURE_LINE, false],
+      ['a 56-character base64 line whose payload does not start with Ed', WRONG_PREFIX_LINE, false],
+      ['a padded line', PADDED_LINE, false],
+      ['a non-base64 line', 'not-a-public-key', false],
+    ] as const,
+  )('%s', (_label, key, expected) => {
+    expect(isValidPublicKey(key)).toBe(expected);
+  });
+});
 
 describe('parseKeyInput', () => {
   it('takes the key line as it is, without the spaces around it', () => {

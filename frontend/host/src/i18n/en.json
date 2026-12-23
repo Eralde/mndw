@@ -392,7 +392,7 @@
           "address-hint": "An http or https address that ends with /.",
           "address-invalid": "This address is not valid.",
           "key-label": "Public key",
-          "key-hint": "Paste the key line, the whole .pub file, or the device line from mndw repo keygen.",
+          "key-hint": "Optional. Leave it empty for a mirror of the main repository: its key is used. Otherwise paste the key line, the whole .pub file, or the device line from mndw repo keygen.",
           "key-invalid": "This is not a valid public key.",
           "save": "Save",
           "saving": "Saving…",

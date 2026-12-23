@@ -16,10 +16,25 @@ function decoded(value: string): string {
   }
 }
 
+/** A usign public key is base64 of 42 bytes that start with `Ed`. */
+export function isValidPublicKey(key: string): boolean {
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(key) || key.length % 4 !== 0) {
+    return false;
+  }
+
+  try {
+    const payload = atob(key);
+
+    return payload.length === 42 && payload.startsWith('Ed');
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The public key (and, for a device line, the address) the setting sends, from what the user pasted: the key line, the
  * text of the usign `.pub` file (a comment line, then the key line), or the device line from `mndw repo keygen`.
- * Anything else goes on unchanged for the daemon to refuse, which names the field.
+ * Anything else goes on unchanged; `isValidPublicKey` lets the form refuse a bad key at the field before sending.
  */
 export function parseKeyInput(text: string): KeyInput {
   const lines = text

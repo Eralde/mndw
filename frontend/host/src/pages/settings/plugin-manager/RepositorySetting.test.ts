@@ -5,12 +5,14 @@ import {defineMndwUi} from '@mndw/ui';
 import {type Mock, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
+import enCatalog from '../../../i18n/en.json';
+import ruCatalog from '../../../i18n/ru.json';
 import {MgmtError} from '../../../services/mgmt-client.js';
 import {type RepositoryStatus, decodeRepositoryStatus} from '../../../services/repository-schema.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import RepositorySetting from './RepositorySetting.svelte';
 
-const {context} = createTestLocaleController();
+const {context, setLocale} = createTestLocaleController();
 const readStatus = (name: string): RepositoryStatus => {
   return decodeRepositoryStatus(
     JSON.parse(readFileSync(resolve(process.cwd(), 'src/runtime/fixtures/mgmt', name), 'utf8')),
@@ -20,7 +22,7 @@ const defaultStatus = readStatus('repository-status.json');
 const customStatus: RepositoryStatus = {...readStatus('repository-status-never.json')};
 const KEY = 'RWR68sNdr70Wum0IZKhveb+62dcLXhqS2YTb5mLIG+/R+KFH7IZaatPf';
 
-type Settings = {address: string; publicKey: string} | {useDefault: true};
+type Settings = {address: string; publicKey?: string} | {useDefault: true};
 
 interface Mounted {
   component: ReturnType<typeof mount>;
@@ -68,6 +70,10 @@ const fieldErrors = (target: HTMLElement): string[] => {
   return [...target.querySelectorAll<HTMLElement & {error: string}>('mndw-field')].map((field) => field.error);
 };
 
+const fieldHints = (target: HTMLElement): string[] => {
+  return [...target.querySelectorAll<HTMLElement & {hint: string}>('mndw-field')].map((field) => field.hint);
+};
+
 const click = (target: HTMLElement, selector: string): void => {
   control(target, selector).click();
   flushSync();
@@ -92,6 +98,18 @@ describe('RepositorySetting', () => {
       'https://plugins.example.org/',
     );
     expect(control<HTMLElement & {value: string}>(target, '.mndw-repository-setting__key-input').value).toBe('');
+
+    void unmount(component);
+  });
+
+  it('shows an address-only setting with an empty key field and no errors', async () => {
+    const {component, target} = await mountSetting(readStatus('repository-status-never.json'));
+
+    expect(control<HTMLElement & {value: string}>(target, '.mndw-repository-setting__address-input').value).toBe(
+      'https://mirror.example.org/plugins/',
+    );
+    expect(control<HTMLElement & {value: string}>(target, '.mndw-repository-setting__key-input').value).toBe('');
+    expect(fieldErrors(target)).toEqual(['', '']);
 
     void unmount(component);
   });
@@ -247,18 +265,60 @@ describe('RepositorySetting', () => {
     void unmount(component);
   });
 
-  it('asks for a missing key at its field without sending anything', async () => {
+  it('saves an address alone when the key field is empty, without a publicKey field', async () => {
+    const {component, target, setRepositorySettings, onSaved} = await mountSetting();
+
+    click(target, '.mndw-repository-setting__save');
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+
+    const request = setRepositorySettings.mock.calls[0]?.[0];
+
+    expect(request).toEqual({address: 'https://mirror.example.org/plugins/'});
+    expect(request).not.toHaveProperty('publicKey');
+    expect(fieldErrors(target)).toEqual(['', '']);
+    expect(target.querySelector('.mndw-repository-setting__saved')?.textContent).toContain('Repository saved.');
+
+    void unmount(component);
+  });
+
+  it('refuses a bad non-empty key at its field without sending anything', async () => {
     const {component, target, setRepositorySettings} = await mountSetting();
 
+    type(target, '.mndw-repository-setting__key-input', 'not-a-public-key');
     click(target, '.mndw-repository-setting__save');
 
     expect(setRepositorySettings).not.toHaveBeenCalled();
-    expect(fieldErrors(target)).toEqual([
-      '',
-      'This is not a valid public key.',
-    ]);
+    expect(fieldErrors(target)).toEqual(['', 'This is not a valid public key.']);
 
     void unmount(component);
+  });
+
+  it('shows the new key hint in English and Russian', async () => {
+    const enHint =
+      'Optional. Leave it empty for a mirror of the main repository: its key is used. Otherwise paste the key line, the whole .pub file, or the device line from mndw repo keygen.';
+    const ruHint =
+      'Необязательно. Для зеркала основного репозитория оставьте поле пустым: будет использован его ключ. Иначе вставьте строку ключа, весь файл .pub или строку для устройства из mndw repo keygen.';
+
+    expect(enCatalog.settings['plugin-manager'].catalog.setting['key-hint']).toBe(enHint);
+    expect(ruCatalog.settings['plugin-manager'].catalog.setting['key-hint']).toBe(ruHint);
+
+    try {
+      await setLocale('en');
+
+      const en = await mountSetting();
+
+      expect(fieldHints(en.target)[1]).toBe(enHint);
+      void unmount(en.component);
+
+      await setLocale('ru');
+
+      const ru = await mountSetting();
+
+      expect(fieldHints(ru.target)[1]).toBe(ruHint);
+      void unmount(ru.component);
+    } finally {
+      await setLocale('en');
+    }
   });
 
   it('offers Retry when the setting cannot be read', async () => {

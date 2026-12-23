@@ -19,6 +19,7 @@ import {NodeTableColumnsStore} from './services/node-table-columns.store';
 import {NodeLoadService} from './services/node-load.service';
 import {RssiThresholdsStore} from './services/rssi-thresholds.store';
 import {LoadThresholdsStore} from './services/load-thresholds.store';
+import {WlanConfigStore} from './services/wlan-config.store';
 import {
   DEVICE_INFO,
   HOST_NAVIGATION,
@@ -37,6 +38,7 @@ import {
 
 export interface MwsInstanceOptions {
   readonly dataService?: Type<MwsDataService>;
+  readonly wlanConfigStore?: Type<WlanConfigStore>;
   readonly mockOptions?: MwsMockOptions;
 }
 
@@ -99,6 +101,9 @@ export function createMwsMapInstance(
       NodeTableColumnsStore,
       RssiThresholdsStore,
       LoadThresholdsStore,
+      options.wlanConfigStore === undefined
+        ? WlanConfigStore
+        : {provide: WlanConfigStore, useClass: options.wlanConfigStore},
       NodeLoadService,
     ],
     configure: ({appRef, injector, component}) => {

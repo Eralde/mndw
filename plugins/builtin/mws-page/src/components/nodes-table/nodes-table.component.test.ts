@@ -132,7 +132,7 @@ describe('MwsNodesTableComponent', () => {
     }).compileComponents();
   });
 
-  it('renders the seven columns and controller badge in the shared table', async () => {
+  it('renders the eight columns and controller badge in the shared table', async () => {
     const fixture = render(roots());
     const table = tableOf(fixture);
     const controls = fixture.nativeElement.querySelector('.mndw-table-controls');
@@ -143,6 +143,7 @@ describe('MwsNodesTableComponent', () => {
 
     expect(table.columns.map(({id}) => id)).toEqual([
       'name',
+      'alert',
       'clients',
       'uptime',
       'ip',
@@ -150,7 +151,7 @@ describe('MwsNodesTableComponent', () => {
       'connection',
       'firmware',
     ]);
-    expect(headers).toHaveLength(7);
+    expect(headers).toHaveLength(8);
     expect(table.querySelector('.node-name')?.textContent).toContain('Node A');
     expect(table.querySelector('.node-name')?.textContent).toContain('Controller');
     expect(table.shadowRoot.querySelector('caption')).toBeNull();
@@ -263,7 +264,7 @@ describe('MwsNodesTableComponent', () => {
   });
 
   it('preserves the stored column choice while compact mode is active', async () => {
-    const storedChoice = JSON.stringify({version: 1, columns: ['via', 'firmware']});
+    const storedChoice = JSON.stringify({version: 2, columns: ['via', 'firmware']});
     const storage = new FakePluginStorage({values: {[NODE_TABLE_COLUMNS_KEY]: storedChoice}});
     const fixture = render(roots(), storage);
     const store = fixture.debugElement.injector.get(NodeTableColumnsStore);
@@ -410,6 +411,7 @@ describe('MwsNodesTableComponent', () => {
     const options = [...(menu?.shadowRoot.querySelectorAll<HTMLButtonElement>('[role="menuitemcheckbox"]') ?? [])];
 
     expect(options.map((option) => option.dataset.columnId)).toEqual([
+      'alert',
       'clients',
       'uptime',
       'ip',

@@ -284,8 +284,28 @@ describe('collectRciErrors', () => {
     expect(collectRciErrors({a: {status: 'warning', message: 'w'}, b: 'error', c: null, d: 4})).toEqual([]);
   });
 
-  it('names an error that has no message by its key and does not look inside it', () => {
-    expect(collectRciErrors({wifi: {status: 'error', nested: {status: 'error', message: 'inner'}}})).toEqual(['wifi']);
+  it('gives an empty text, not its key, to an error that has no message, and does not look inside it', () => {
+    expect(collectRciErrors({wifi: {status: 'error', nested: {status: 'error', message: 'inner'}}})).toEqual(['']);
+  });
+
+  it.each([
+    ['an empty message', {status: 'error', message: ''}],
+    ['a blank message', {status: 'error', message: '   '}],
+    ['a message that is not text', {status: 'error', message: 42}],
+  ])('gives an empty text for %s', (_name, error) => {
+    expect(collectRciErrors({radio: error})).toEqual(['']);
+  });
+
+  it('keeps the other errors of the same answer in order around an empty one', () => {
+    expect(
+      collectRciErrors({a: {status: 'error', message: 'first'}, b: {status: 'error'},
+        c: {status: 'error', message: 'last'}}),
+    )
+      .toEqual(['first', '', 'last']);
+  });
+
+  it('counts an rci that is itself an error without a message', () => {
+    expect(collectRciErrors({status: 'error'})).toEqual(['']);
   });
 
   it('answers nothing for an absent or odd rci', () => {

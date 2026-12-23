@@ -8,6 +8,7 @@ import {
   ɵresolveComponentResources as resolveComponentResources,
 } from '@angular/core';
 import {TestBed} from '@angular/core/testing';
+import {By} from '@angular/platform-browser';
 import type {HostNavigation, PageRoute} from '@mndw/sdk';
 import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
@@ -27,12 +28,14 @@ import {
   type MwsViewPhase,
 } from '../services/mws-data.service';
 import {MwsdStatusService} from '../services/mwsd-status.service';
+import type {WlanSecurity} from '../domain/mws/node-alerts';
 import {FakePluginStorage} from '../test-support/plugin-storage.fake';
 import {HOST} from '../test-support/mws-data-test-support';
 import {NodeTableColumnsStore} from '../services/node-table-columns.store';
 import {RssiThresholdsStore} from '../services/rssi-thresholds.store';
 import {LoadThresholdsStore} from '../services/load-thresholds.store';
 import {NodeLoadService} from '../services/node-load.service';
+import {WlanConfigStore} from '../services/wlan-config.store';
 import {MwsWriteService} from '../services/mws-write.service';
 import {
   DEVICE_INFO,
@@ -58,6 +61,7 @@ import transitionLogTabStyles from '../components/transition-log-tab/transition-
 import transitionLogTabTemplate from '../components/transition-log-tab/transition-log-tab.component.html?raw';
 import appStyles from './app.component.scss?raw';
 import appTemplate from './app.component.html?raw';
+import {MwsNodesTableComponent} from '../components/nodes-table/nodes-table.component';
 import {AppComponent} from './app.component';
 import enCatalog from '../../i18n/en.json';
 import ruCatalog from '../../i18n/ru.json';
@@ -257,6 +261,7 @@ describe('AppComponent', () => {
         NodeTableColumnsStore,
         RssiThresholdsStore,
         LoadThresholdsStore,
+        {provide: WlanConfigStore, useValue: {security: signal(null), state: signal('ready'), start: vi.fn()}},
         {
           provide: NodeLoadService,
           useValue: {
@@ -329,6 +334,99 @@ describe('AppComponent', () => {
 
     expect(data.start).toHaveBeenCalledOnce();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Loading');
+  });
+
+  describe('alerts', () => {
+    const wlanStore = (): {
+      security: WritableSignal<WlanSecurity | null>;
+      state: Signal<string>;
+      start: ReturnType<typeof vi.fn>;
+    } => ({
+      security: signal<WlanSecurity | null>(null),
+      state: signal('ready'),
+      start: vi.fn(),
+    });
+    const alertIcons = (fixture: {nativeElement: HTMLElement}): number =>
+      fixture.nativeElement.querySelectorAll('mws-map-graph svg.node-icon[data-icon="circle-alert"]').length;
+
+    it('starts the Wi-Fi network store with the page', () => {
+      const store = wlanStore();
+
+      TestBed.overrideProvider(WlanConfigStore, {useValue: store});
+      render(fakeData('ready', fixtureRoots()));
+
+      expect(store.start).toHaveBeenCalledOnce();
+    });
+
+    it('draws the alerts of the nodes on the map', () => {
+      const roots = fixtureRoots();
+      const extender = roots[0]?.children[0]?.node;
+
+      if (extender === undefined) {
+        throw new Error('fixture roots missing an extender');
+      }
+
+      extender.deviceErrors = ['boom'];
+
+      const fixture = render(fakeData('ready', roots));
+
+      expect(alertIcons(fixture)).toBe(1);
+    });
+
+    it('gives the same alerts to the nodes table', () => {
+      const roots = fixtureRoots();
+      const extender = roots[0]?.children[0]?.node;
+
+      if (extender === undefined) {
+        throw new Error('fixture roots missing an extender');
+      }
+
+      extender.deviceErrors = ['boom'];
+
+      const fixture = render(fakeData('ready', roots));
+      const table = fixture.debugElement.query(By.directive(MwsNodesTableComponent));
+      const given = (table.componentInstance as MwsNodesTableComponent).alerts();
+
+      expect([...given.keys()]).toEqual([extender.id]);
+      expect(given.get(extender.id)?.map((alert) => alert.kind)).toEqual(['device-error']);
+    });
+
+    it('works out the Wi-Fi security alerts once the store has the networks', () => {
+      const roots = fixtureRoots();
+      const extender = roots[0]?.children[0]?.node;
+
+      if (extender === undefined) {
+        throw new Error('fixture roots missing an extender');
+      }
+
+      extender.capabilities = {wpa3: false};
+
+      const store = wlanStore();
+
+      TestBed.overrideProvider(WlanConfigStore, {useValue: store});
+
+      const fixture = render(fakeData('ready', roots));
+
+      expect(alertIcons(fixture)).toBe(0);
+
+      store.security.set({
+        networks: [{
+          id: 'DEFAULT__',
+          ssid: 'Home',
+          enabled: true,
+          bands: ['0'],
+          segment: 'Bridge0',
+          encryption: 'wpa3',
+          hasPsk: true,
+          saeExtKey: false,
+          gcmp256: false,
+        }],
+        radiusSegments: new Set(),
+      });
+      fixture.detectChanges();
+
+      expect(alertIcons(fixture)).toBe(1);
+    });
   });
 
   it('shows the retry button in the error state and wires it to retry()', () => {

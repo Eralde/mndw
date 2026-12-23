@@ -38,6 +38,9 @@
         @if (!compact() && row.node.isController) {
           <span class="role-badge">{{ t('nodes.controller') }}</span>
         }
+        @if (!compact() && row.node.hasModem) {
+          <span class="role-badge internet-badge" [attr.title]="t('nodes.internet-hint')">{{ t('nodes.internet') }}</span>
+        }
       </button>
       @if (compact()) {
         <span class="node-meta">
@@ -45,6 +48,20 @@
           @if (row.node.fwUpdateAvailable) {
             <span class="update-mark" role="img" [attr.aria-label]="t('nodes.update-available')">↑</span>
           }
+          @if (row.alerts.length > 0) {
+            <span class="alert-mark" role="img" [attr.aria-label]="t('nodes.alerts-mark')">⚠</span>
+          }
+          @if (row.node.hasModem) {
+            <span class="role-badge internet-badge" [attr.title]="t('nodes.internet-hint')">{{ t('nodes.internet') }}</span>
+          }
+        </span>
+      }
+    </ng-template>
+    <ng-template mndwCell="alert" [mndwCellRows]="rows" let-row>
+      @if (row.alerts.length > 0) {
+        <span class="alert-cell" data-testid="alert-cell">
+          <mndw-icon class="alert-icon" name="circle-alert" aria-hidden="true"></mndw-icon>
+          <span class="alert-text">{{ alertText(row.alerts) }}</span>
         </span>
       }
     </ng-template>

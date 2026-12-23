@@ -277,6 +277,10 @@ describe('computeNodeAlerts: device errors and removal', () => {
     ]);
   });
 
+  it('still raises a device-error for an error without a message, carrying the empty text', () => {
+    expect(computeNodeAlerts(node({deviceErrors: ['']}), null)).toEqual([{kind: 'device-error', message: ''}]);
+  });
+
   it('raises nothing for a member without error messages', () => {
     expect(kinds(node(), security([]))).toEqual([]);
   });

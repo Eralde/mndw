@@ -14,6 +14,7 @@ import {type ExtraFeaturesAvailability, MwsDataService} from '../../services/mws
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {NodeLoadService} from '../../services/node-load.service';
 import {MwsWriteService} from '../../services/mws-write.service';
+import {WlanConfigStore} from '../../services/wlan-config.store';
 import {MWS_RENAME_API, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import drawerTemplate from './node-drawer.component.html?raw';
 import {NodeDrawerComponent} from './node-drawer.component';
@@ -157,6 +158,7 @@ describe('NodeDrawerComponent', () => {
           10_000, extraFeaturesAvailability: availability}},
         {provide: NodeLoadService, useValue: {forNode}},
         {provide: LoadThresholdsStore, useValue: {settings: loadSettings.asReadonly()}},
+        {provide: WlanConfigStore, useValue: {security: signal(null), state: signal('ready'), refresh: vi.fn()}},
         {provide: MwsWriteService, useValue: {setPower, setName}},
         {provide: RCI_MANAGER, useValue: pluginContext.context.device.rci},
         {provide: TRANSLATOR, useValue: testI18n},

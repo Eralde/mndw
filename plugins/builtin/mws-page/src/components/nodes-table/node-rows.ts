@@ -1,20 +1,25 @@
 import type {MwsNode} from '../../domain/mws/mws.types';
+import type {NodeAlertsById} from '../../domain/mws/node-alerts-map';
+import type {NodeAlert} from '../../domain/mws/node-alerts';
 
 export interface NodeRow {
   id: string;
   node: MwsNode;
+  alerts: readonly NodeAlert[];
 }
 
-export type NodeSortKey = 'name' | 'clients' | 'uptime' | 'ip' | 'via' | 'firmware';
+export type NodeSortKey = 'name' | 'alert' | 'clients' | 'uptime' | 'ip' | 'via' | 'firmware';
 export type NodeSortDir = 'asc' | 'desc';
 
 type Ipv4 = readonly [number, number, number, number];
 
-export function buildNodeRows(roots: MwsNode[]): NodeRow[] {
+const NO_ALERTS: readonly NodeAlert[] = [];
+
+export function buildNodeRows(roots: MwsNode[], alerts: NodeAlertsById = new Map()): NodeRow[] {
   const rows: NodeRow[] = [];
 
   const visit = (node: MwsNode): void => {
-    rows.push({id: node.id, node});
+    rows.push({id: node.id, node, alerts: alerts.get(node.id) ?? NO_ALERTS});
 
     for (const child of node.children) {
       visit(child.node);
@@ -122,6 +127,10 @@ export function compareIpStrings(left: string, right: string): number {
 function sortValue(row: NodeRow, key: NodeSortKey): string | number | Ipv4 | null {
   if (key === 'name') {
     return row.node.name;
+  }
+
+  if (key === 'alert') {
+    return row.alerts.length;
   }
 
   if (key === 'clients') {

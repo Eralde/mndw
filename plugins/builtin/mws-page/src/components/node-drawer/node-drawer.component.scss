@@ -90,6 +90,12 @@
     font: var(--mndw-type-caption);
   }
 
+  .internet-badge {
+    border-color: var(--mndw-border);
+    color: var(--mndw-text-subtle);
+    white-space: nowrap;
+  }
+
   .rename-editor {
     display: flex;
     flex-direction: column;
@@ -104,6 +110,51 @@
   .rename-error {
     margin: 0;
     color: var(--mndw-danger);
+  }
+
+  .alerts {
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--mndw-warning);
+    border-radius: var(--mndw-radius-md);
+
+    h4 {
+      margin: 0 0 0.25rem;
+    }
+
+    .alert-list {
+      display: flex;
+      flex-direction: column;
+      gap: 0.25rem;
+      margin: 0;
+      padding: 0;
+      list-style: none;
+    }
+
+    .alert-item {
+      display: flex;
+      gap: 0.5rem;
+      align-items: flex-start;
+      min-width: 0;
+    }
+
+    .alert-icon {
+      flex: 0 0 auto;
+      margin-block-start: 0.125rem;
+      color: var(--mndw-warning);
+      font-size: 0.875rem; /* type-exception: icon */
+      line-height: 1;
+    }
+
+    .alert-text {
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+
+    .alerts-note {
+      margin: 0.5rem 0 0;
+      color: var(--mndw-text-subtle);
+      font: var(--mndw-type-caption);
+    }
   }
 
   // Two lists side by side from 480px: each one is a grid of its own, so its labels form a column as wide as its longest

@@ -158,31 +158,31 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function walkRciErrors(value: unknown, key: string, depth: number, found: string[]): void {
+function walkRciErrors(value: unknown, depth: number, found: string[]): void {
   if (depth > RCI_WALK_MAX_DEPTH || typeof value !== 'object' || value === null) {
     return;
   }
 
   if (isRecord(value) && value.status === 'error') {
-    found.push(toNonEmptyString(value.message) ?? key);
+    found.push(toNonEmptyString(value.message) ?? '');
 
     return;
   }
 
-  for (const [childKey, child] of Object.entries(value)) {
-    walkRciErrors(child, childKey, depth + 1, found);
+  for (const child of Object.values(value)) {
+    walkRciErrors(child, depth + 1, found);
   }
 }
 
 /**
  * Collects the message of every object under a member's `rci` that has `status: "error"`, in answer order, text
  * unchanged (device language). The numeric `rci.errors` counter alone raises nothing. An error object without a
- * message contributes its key.
+ * message contributes `''`, which the UI shows as a generic text.
  */
 export function collectRciErrors(rci: unknown): string[] {
   const found: string[] = [];
 
-  walkRciErrors(rci, 'rci', 0, found);
+  walkRciErrors(rci, 0, found);
 
   return found;
 }

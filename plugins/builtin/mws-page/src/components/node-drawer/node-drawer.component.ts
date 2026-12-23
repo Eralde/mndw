@@ -4,6 +4,7 @@ import {
   Component,
   ElementRef,
   type OnDestroy,
+  computed,
   effect,
   inject,
   input,
@@ -15,10 +16,13 @@ import {MndwScrollbarDirective} from '@mndw/ui-angular';
 import {normalizeBridgeSegments, parseNodeEditState} from '../../api/node-edit-state';
 import {type BandLoadResult, type LoadSettings, isAboveThreshold} from '../../domain/mws/airtime-load';
 import type {MwsNode, MwsRadioPower, MwsUtilSeries} from '../../domain/mws/mws.types';
+import {alertDetailText} from '../../domain/mws/node-alert-text';
+import {type NodeAlert, computeNodeAlerts} from '../../domain/mws/node-alerts';
 import {formatCpuLoad, formatMemory, formatRssi, formatUptime} from '../../format';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {MwsDataService} from '../../services/mws-data.service';
 import {NodeLoadService} from '../../services/node-load.service';
+import {WlanConfigStore} from '../../services/wlan-config.store';
 import {backhaulRadio} from '../mws-graph/link-quality';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
 import {NodeSettingsStore} from '../../services/node-settings.store';
@@ -119,6 +123,7 @@ export class NodeDrawerComponent implements OnDestroy {
   private readonly loadThresholds = inject(LoadThresholdsStore);
   private readonly write = inject(MwsWriteService);
   private readonly rci = inject<PluginRciManager>(RCI_MANAGER);
+  private readonly wlanConfig = inject(WlanConfigStore);
   protected readonly settingsStore = inject(NodeSettingsStore);
   private readonly nodeSettings = viewChild(NodeSettingsComponent);
 
@@ -139,6 +144,13 @@ export class NodeDrawerComponent implements OnDestroy {
 
   public readonly node = input<MwsNode | null>(null);
   public readonly renamed = output<string>();
+  protected readonly alerts = computed<readonly NodeAlert[]>(() => {
+    const node = this.node();
+
+    return node === null ? [] : computeNodeAlerts(node, this.wlanConfig.security());
+  });
+  /** The Wi-Fi security alerts could not be worked out because the networks could not be read. */
+  protected readonly securityUnknown = computed(() => this.wlanConfig.state() === 'unknown');
   private observedNode: MwsNode | null | undefined;
   private renamedName: string | null = null;
 
@@ -409,6 +421,15 @@ export class NodeDrawerComponent implements OnDestroy {
         this.completeRename(name);
       })
       .catch((error: unknown) => this.failRename(error));
+  }
+
+  protected alertText(alert: NodeAlert): string {
+    return alertDetailText(alert, (key, values) => this.t(key, values));
+  }
+
+  /** An extender's settings were saved: the controller's Wi-Fi networks may have changed with them. */
+  protected onSettingsSaved(): void {
+    this.wlanConfig.refresh();
   }
 
   protected retrySettings(): void {

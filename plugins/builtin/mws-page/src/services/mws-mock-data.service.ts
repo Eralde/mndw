@@ -1,4 +1,5 @@
 import {Injectable, inject} from '@angular/core';
+import {applyAlertMockNodes} from '../mock/alert-mock-data';
 import {createLargeMockSnapshot} from '../mock/large-mock-data';
 import {applyLoadMockNodes} from '../mock/load-mock-data';
 import {MWS_MOCK_OPTIONS} from '../tokens';
@@ -17,7 +18,7 @@ export class MwsMockDataService extends MwsDataService {
       snapshot.members,
       snapshot.hosts,
       snapshot.bridge,
-      applyLoadMockNodes,
+      (roots) => applyAlertMockNodes(applyLoadMockNodes(roots)),
     );
   }
 }

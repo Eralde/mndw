@@ -18,9 +18,11 @@ import {SettingsTabComponent} from '../components/settings-tab/settings-tab.comp
 import {TransitionLogTabComponent} from '../components/transition-log-tab/transition-log-tab.component';
 import {findNodeById, hasUpdate} from '../domain/mws/map-builder';
 import type {MwsNode} from '../domain/mws/mws.types';
+import {alertsByNode} from '../domain/mws/node-alerts-map';
 import {NodePositionStore} from '../services/node-position.store';
 import {ExtraFeaturesBannerStore} from '../services/extra-features-banner.store';
 import {MwsDataService} from '../services/mws-data.service';
+import {WlanConfigStore} from '../services/wlan-config.store';
 import {HOST_NAVIGATION, MWS_MOCK_OPTIONS, MWS_PAGE_ROUTE, OVERLAY, TRANSLATOR} from '../tokens';
 
 interface MapSummary {
@@ -78,6 +80,8 @@ export class AppComponent implements OnDestroy, OnInit {
   private readonly pageRoute = inject(MWS_PAGE_ROUTE, {optional: true});
   private readonly overlay = inject(OVERLAY);
   private readonly bannerStore = inject(ExtraFeaturesBannerStore);
+  private readonly wlanConfig = inject(WlanConfigStore);
+  protected readonly alerts = computed(() => alertsByNode(this.data.roots(), this.wlanConfig.security()));
   protected readonly hasPageStatus = computed<boolean>(() =>
     this.mockOptions.mode === 'large'
     || this.showExtraFeaturesSetup()
@@ -126,6 +130,7 @@ export class AppComponent implements OnDestroy, OnInit {
 
   public ngOnInit(): void {
     this.data.start();
+    this.wlanConfig.start();
     void this.bannerStore.load();
     void this.positions.load();
 

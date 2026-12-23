@@ -16,6 +16,7 @@ import {
 import * as d3 from 'd3';
 import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
 import type {MwsNode} from '../../domain/mws/mws.types';
+import type {NodeAlertsById} from '../../domain/mws/node-alerts-map';
 import {findNodeById, hasUpdate} from '../../domain/mws/map-builder';
 import type {PositionsLoadOutcome} from '../../services/node-position.store';
 import type {ExtraFeaturesAvailability} from '../../services/mwsd-status.service';
@@ -227,6 +228,8 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   public readonly roots = input.required<MwsNode[]>();
 
+  public readonly alerts = input<NodeAlertsById>(new Map());
+
   public readonly nodePositions = input<ReadonlyMap<string, Position>>(new Map());
 
   public readonly positionsLoadOutcome = input<PositionsLoadOutcome>('pending');
@@ -283,6 +286,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   private readonly inputEffect = effect(() => {
     this.roots();
+    this.alerts();
     this.nodePositions();
     this.positionsLoadOutcome();
     this.extraFeaturesAvailability();
@@ -1320,12 +1324,17 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       this.hasTelemetryMarker(node) ? labels.telemetry : '',
       this.hasRemoteControlMarker(node) ? labels.remoteControl : '',
       hasUpdate(node) ? this.t('nodes.update-available') : '',
+      this.hasAlerts(node) ? this.t('nodes.alerts-mark') : '',
       labels.clients,
       loadText,
       load?.highlighted === true ? this.t('graph.load-high') : '',
     ];
 
     return parts.filter((part) => part !== '').join(', ');
+  }
+
+  private hasAlerts(node: MwsNode): boolean {
+    return (this.alerts().get(node.id)?.length ?? 0) > 0;
   }
 
   private hasTelemetryMarker(node: MwsNode): boolean {
@@ -1348,6 +1357,14 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         name: 'circle-arrow-up',
         label: this.t('nodes.update-available'),
         color: 'var(--mndw-info)',
+      });
+    }
+
+    if (this.hasAlerts(node)) {
+      icons.push({
+        name: 'circle-alert',
+        label: this.t('nodes.alerts-mark'),
+        color: 'var(--mndw-warning)',
       });
     }
 

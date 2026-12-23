@@ -63,6 +63,7 @@
             #graph
             class="graph"
             [roots]="data.roots()"
+            [alerts]="alerts()"
             [nodePositions]="positions.positions()"
             [positionsLoadOutcome]="positions.loadOutcome()"
             [extraFeaturesAvailability]="data.extraFeaturesAvailability()"
@@ -79,6 +80,7 @@
         <mndw-tab-panel for="nodes">
           <mws-nodes-table
             [roots]="data.roots()"
+            [alerts]="alerts()"
             (nodeActivated)="onNodeSelected($event)"
           />
         </mndw-tab-panel>

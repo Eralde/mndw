@@ -68,6 +68,8 @@ export class NodeSettingsComponent {
   public readonly node = input<MwsNode | null>(null);
   public readonly retryRequested = output<void>();
   public readonly reconcileRequested = output<void>();
+  /** At least one field was written to the device. */
+  public readonly saved = output<void>();
   protected readonly pictureColumn = computed<PortPictureColumn>(() => portPictureColumn(this.node()?.ports ?? []));
 
   protected saving = false;
@@ -316,6 +318,10 @@ export class NodeSettingsComponent {
 
     this.saving = false;
     this.saveSuccess = !failed && !this.hasFieldErrors();
+
+    if (results.some((result) => result.status === 'fulfilled' && result.value.ok)) {
+      this.saved.emit();
+    }
 
     if (reconciliationFields.length > 0) {
       this.store.beginReconciliation(reconciliationFields);

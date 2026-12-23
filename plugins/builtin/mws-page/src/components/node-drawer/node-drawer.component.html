@@ -50,6 +50,9 @@
           @if (n.isController) {
             <span class="role-badge">{{ t('drawer.controller') }}</span>
           }
+          @if (n.hasModem) {
+            <span class="role-badge internet-badge" [attr.title]="t('nodes.internet-hint')">{{ t('nodes.internet') }}</span>
+          }
           @if (canOpenWebPanel(n)) {
             <button
               type="button"
@@ -104,6 +107,23 @@
         </dl>
       </div>
     </section>
+
+    @if (alerts().length > 0) {
+      <section class="alerts" data-testid="alerts" aria-labelledby="alerts-title">
+        <h4 id="alerts-title">{{ t('alerts.title') }}</h4>
+        <ul class="alert-list">
+          @for (alert of alerts(); track $index) {
+            <li class="alert-item">
+              <mndw-icon class="alert-icon" name="circle-alert" aria-hidden="true"></mndw-icon>
+              <span class="alert-text">{{ alertText(alert) }}</span>
+            </li>
+          }
+        </ul>
+        @if (securityUnknown()) {
+          <p class="alerts-note" data-testid="alerts-unknown">{{ t('alerts.security-unknown') }}</p>
+        }
+      </section>
+    }
 
     <div class="drawer-scroll" mndwScrollbar>
       <mndw-tabs [value]="selectedTab" (mndwtabchange)="onTabChanged($event)">
@@ -170,6 +190,7 @@
             <mws-node-settings
               [node]="n"
               (retryRequested)="retrySettings()"
+              (saved)="onSettingsSaved()"
               (reconcileRequested)="reconcileSettings()"
             />
             <section class="wifi-power">

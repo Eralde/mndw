@@ -93,6 +93,31 @@
   font-weight: var(--mndw-weight-semibold);
 }
 
+.alert-mark {
+  flex: 0 0 auto;
+  color: var(--mndw-warning);
+  font-weight: var(--mndw-weight-semibold);
+  font-variant-emoji: text;
+}
+
+.internet-badge {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+
+.alert-cell {
+  display: inline-flex;
+  gap: var(--mndw-space-1);
+  align-items: center;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.alert-icon {
+  flex: 0 0 auto;
+  color: var(--mndw-warning);
+}
+
 mndw-table.compact {
   .node-name {
     width: 100%;

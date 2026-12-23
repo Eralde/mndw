@@ -196,7 +196,31 @@
     "controller": "Controller",
     "online": "Online",
     "offline": "Offline",
-    "open": "Open {name}"
+    "open": "Open {name}",
+    "internet": "Internet",
+    "internet-hint": "This node provides a mobile broadband Internet connection for the Wi-Fi System",
+    "alerts-mark": "Has alerts"
+  },
+  "alerts": {
+    "title": "Alerts",
+    "more": "+{count}",
+    "short": {
+      "device-error": "Device error",
+      "no-wpa3": "No WPA3 support",
+      "no-owe": "No OWE support",
+      "no-wpa-eap": "No WPA Enterprise support",
+      "no-sae-ext-key": "No SAE-EXT support",
+      "no-gcmp256": "No AES-GCM-256 support",
+      "deleting": "Being removed"
+    },
+    "device-error-generic": "The device reported an error.",
+    "no-wpa3": "Controller uses WPA3 network protection, which this extender does not support.",
+    "no-owe": "Controller uses OWE network protection, which this extender does not support.",
+    "no-wpa-eap": "Controller uses WPA Enterprise network protection, which this extender does not support.",
+    "no-sae-ext-key": "Controller uses SAE Extended Key (WPA3 SAE-EXT) network protection, which this extender does not support.",
+    "no-gcmp256": "Controller uses AES-GCM-256 for network protection, which this extender does not support.",
+    "deleting": "Being removed from the Wi-Fi System",
+    "security-unknown": "Could not check Wi-Fi security support."
   },
   "drawer": {
     "title": "Mesh node",

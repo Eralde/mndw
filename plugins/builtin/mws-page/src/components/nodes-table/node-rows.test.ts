@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
+import type {NodeAlert} from '../../domain/mws/node-alerts';
 import {buildNodeRows, filterNodeRows, reconcileNodeRows, sortNodeRows} from './node-rows';
 
 function node(
@@ -60,6 +61,14 @@ describe('node row construction and filtering', () => {
     ]);
   });
 
+  it('gives every row the alerts of its node, and an empty list to a node without any', () => {
+    const alert: NodeAlert = {kind: 'no-wpa3', message: null};
+    const rows = buildNodeRows([node('a', 'A', {children: [node('b', 'B')]})], new Map([['b', [alert]]]));
+
+    expect(rows.map((row) => row.alerts)).toEqual([[], [alert]]);
+    expect(buildNodeRows([node('a', 'A')]).map((row) => row.alerts)).toEqual([[]]);
+  });
+
   it('filters by node name only and treats whitespace as no filter', () => {
     const rows = buildNodeRows([
       node('alpha', 'Alpha', {ip: '10.0.0.1'}),
@@ -69,6 +78,23 @@ describe('node row construction and filtering', () => {
     expect(filterNodeRows(rows, 'ALP').map((row) => row.id)).toEqual(['alpha']);
     expect(filterNodeRows(rows, '10.0.0.2')).toEqual([]);
     expect(filterNodeRows(rows, '   ')).toEqual(rows);
+  });
+});
+
+describe('node row sorting by alerts', () => {
+  const alert = (kind: NodeAlert['kind']): NodeAlert => ({kind, message: null});
+  const rows = (): ReturnType<typeof buildNodeRows> =>
+    buildNodeRows(
+      [node('none', 'None'), node('two', 'Two'), node('one', 'One'), node('also-none', 'Also none')],
+      new Map([
+        ['two', [alert('no-owe'), alert('deleting')]],
+        ['one', [alert('no-wpa3')]],
+      ]),
+    );
+
+  it('orders by the number of alerts and keeps source order among equals', () => {
+    expect(sortNodeRows(rows(), 'alert', 'asc').map((row) => row.id)).toEqual(['none', 'also-none', 'one', 'two']);
+    expect(sortNodeRows(rows(), 'alert', 'desc').map((row) => row.id)).toEqual(['two', 'one', 'none', 'also-none']);
   });
 });
 

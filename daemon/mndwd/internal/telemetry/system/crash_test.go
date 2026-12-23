@@ -15,7 +15,7 @@ func TestCrashAtAcceptanceBoundaries(t *testing.T) {
 	baselineFS := crashFixture(t)
 	baselineSource := &fakeNTP{bodies: [][]byte{invalidNTPBody(), validNTPBody()}}
 	baselineEngine, baselineClock, _ := startEngine(t, baselineFS, testBootA, 0, baselineSource, func(context.Context) []float32 {
-		return []float32{8, 9, 10}
+		return sampleValues(8, 9, 10)
 	})
 	startOps := len(baselineFS.Operations())
 
@@ -49,7 +49,7 @@ func TestCrashAtAcceptanceBoundaries(t *testing.T) {
 			fsys := crashFixture(t)
 			source := &fakeNTP{bodies: [][]byte{invalidNTPBody(), validNTPBody()}}
 			engine, clock, _ := startEngine(t, fsys, testBootA, 0, source, func(context.Context) []float32 {
-				return []float32{8, 9, 10}
+				return sampleValues(8, 9, 10)
 			})
 			opCount := 0
 			crashedKind := ""
@@ -108,7 +108,7 @@ func TestCrashAtAcceptanceBoundaries(t *testing.T) {
 		fsys := crashFixture(t)
 		source := &fakeNTP{bodies: [][]byte{invalidNTPBody(), validNTPBody()}}
 		engine, clock, _ := startEngine(t, fsys, testBootA, 0, source, func(context.Context) []float32 {
-			return []float32{8, 9, 10}
+			return sampleValues(8, 9, 10)
 		})
 
 		clock.set(testReading(370_000))

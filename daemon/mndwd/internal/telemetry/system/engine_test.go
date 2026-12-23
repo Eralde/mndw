@@ -19,7 +19,7 @@ func TestUnanchoredTicksWriteBootSlotsToPending(t *testing.T) {
 	collect := func(context.Context) []float32 {
 		collected++
 
-		return []float32{float32(collected), 40, 42000}
+		return sampleValues(float32(collected), 40, 42000)
 	}
 	engine, clock, views := startEngine(t, fsys, testBootA, 0, source, collect)
 
@@ -118,7 +118,7 @@ func TestAcceptanceWritesStateThenTransfers(t *testing.T) {
 
 	source := &fakeNTP{bodies: [][]byte{invalidNTPBody(), validNTPBody()}}
 	engine, clock, _ := startEngine(t, fsys, testBootA, 0, source, func(context.Context) []float32 {
-		return []float32{12.5, 37.75, 42000}
+		return sampleValues(12.5, 37.75, 42000)
 	})
 
 	t.Cleanup(func() { _ = engine.Stop(context.Background()) })
@@ -177,7 +177,7 @@ func TestAnchoredTickGrid(t *testing.T) {
 
 	start := (offset/180_000)*180_000 + 100_000
 	engine, clock, _ := startEngine(t, fsys, testBootA, start, &fakeNTP{bodies: [][]byte{invalidNTPBody()}}, func(context.Context) []float32 {
-		return []float32{20, 40, 42500}
+		return sampleValues(20, 40, 42500)
 	})
 
 	t.Cleanup(func() { _ = engine.Stop(context.Background()) })
@@ -206,7 +206,7 @@ func TestStateWriteFailureDefersAcceptance(t *testing.T) {
 
 	source := &fakeNTP{bodies: [][]byte{invalidNTPBody(), validNTPBody(), validNTPBody()}}
 	engine, clock, views := startEngine(t, fsys, testBootA, 0, source, func(context.Context) []float32 {
-		return []float32{3, 4, 5}
+		return sampleValues(3, 4, 5)
 	})
 
 	t.Cleanup(func() { _ = engine.Stop(context.Background()) })
@@ -552,7 +552,7 @@ func TestStartReusesCurrentBootPending(t *testing.T) {
 	seedRing(t, fsys, pendingPath(testBootA), ring.SystemSchema(ring.KindPending), map[int64][]float32{10: {1, 2, 3}})
 
 	engine, clock, _ := startEngine(t, fsys, testBootA, 0, &fakeNTP{bodies: [][]byte{invalidNTPBody()}}, func(context.Context) []float32 {
-		return []float32{4, 5, 6}
+		return sampleValues(4, 5, 6)
 	})
 
 	t.Cleanup(func() { _ = engine.Stop(context.Background()) })
@@ -572,7 +572,7 @@ func TestGridSwitchOverwritesOrSkipsOneSlot(t *testing.T) {
 	fsys := ringtest.NewMemFS()
 	source := &fakeNTP{bodies: [][]byte{invalidNTPBody(), validNTPBody(), invalidNTPBody()}}
 	engine, clock, _ := startEngine(t, fsys, testBootA, 0, source, func(context.Context) []float32 {
-		return []float32{1, 2, 3}
+		return sampleValues(1, 2, 3)
 	})
 
 	t.Cleanup(func() { _ = engine.Stop(context.Background()) })

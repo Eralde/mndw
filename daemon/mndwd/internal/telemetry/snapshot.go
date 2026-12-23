@@ -334,7 +334,8 @@ func emptySnapshot(enabled bool) *Snapshot {
 	for _, item := range []struct {
 		key, label, unit string
 		supported        bool
-	}{{"cpu", "CPU", "percent", true}, {"ram", "RAM", "percent", true}, {"temp", "cpu-thermal", "celsius", false}} {
+	}{{"cpu", "CPU", "percent", true}, {"ram", "RAM", "percent", true}, {"temp", "cpu-thermal", "celsius", false},
+		{"temp_wifi24", "wifi-2.4ghz", "celsius", false}, {"temp_wifi5", "wifi-5ghz", "celsius", false}} {
 		snapshot.Keys[item.key] = SeriesSnapshot{
 			Label:     item.label,
 			Supported: item.supported,

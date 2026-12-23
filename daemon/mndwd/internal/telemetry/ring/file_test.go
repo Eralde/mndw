@@ -65,9 +65,9 @@ func TestOpenLoadsValidRows(t *testing.T) {
 	}
 
 	want := map[int64][]float32{
-		3: {1, 2, 3},
-		5: {4, 5, 6},
-		7: {7, 8, 9},
+		3: {1, 2, 3, float32(math.NaN()), float32(math.NaN())},
+		5: {4, 5, 6, float32(math.NaN()), float32(math.NaN())},
+		7: {7, 8, 9, float32(math.NaN()), float32(math.NaN())},
 	}
 
 	for slot, values := range want {
@@ -162,7 +162,7 @@ func TestOpenRecreatesOnInvalidHeader(t *testing.T) {
 func TestOpenWidensHistoryAndPreservesEveryValidRow(t *testing.T) {
 	fsys := ringtest.NewMemFS()
 	path := "rrd/ring/system.ring"
-	oldSchema := ring.SystemSchema(ring.KindHistory)
+	oldSchema := legacySystemSchema(ring.KindHistory)
 	newSchema := widenedSystemSchema(ring.KindHistory)
 	original, err := ring.Open(fsys, path, oldSchema, true)
 	if err != nil {
@@ -284,7 +284,7 @@ func TestOpenWidensHistoryAndPreservesEveryValidRow(t *testing.T) {
 func TestOpenWidensPendingRingWithoutCreate(t *testing.T) {
 	fsys := ringtest.NewMemFS()
 	path := "rrd/ring/pending/boot.ring"
-	oldSchema := ring.SystemSchema(ring.KindPending)
+	oldSchema := legacySystemSchema(ring.KindPending)
 	newSchema := widenedSystemSchema(ring.KindPending)
 	original, err := ring.Open(fsys, path, oldSchema, true)
 	if err != nil {
@@ -312,7 +312,7 @@ func TestOpenWidensPendingRingWithoutCreate(t *testing.T) {
 func TestOpenWidenWriteFailureRemovesPartialFile(t *testing.T) {
 	fsys := ringtest.NewMemFS()
 	path := "rrd/ring/system.ring"
-	oldSchema := ring.SystemSchema(ring.KindHistory)
+	oldSchema := legacySystemSchema(ring.KindHistory)
 	newSchema := widenedSystemSchema(ring.KindHistory)
 	original, err := ring.Open(fsys, path, oldSchema, true)
 	if err != nil {
@@ -347,7 +347,7 @@ func TestOpenWidenWriteFailureRemovesPartialFile(t *testing.T) {
 func TestOpenRemovesStalePartialWidenAfterCrash(t *testing.T) {
 	fsys := ringtest.NewMemFS()
 	path := "rrd/ring/system.ring"
-	oldSchema := ring.SystemSchema(ring.KindHistory)
+	oldSchema := legacySystemSchema(ring.KindHistory)
 	newSchema := widenedSystemSchema(ring.KindHistory)
 	original, err := ring.Open(fsys, path, oldSchema, true)
 	if err != nil {
@@ -435,7 +435,7 @@ func TestOpenRemovesStalePartialWidenAfterCrash(t *testing.T) {
 func TestOpenReadOnlyPadsPrefixRowsWithoutChangingFile(t *testing.T) {
 	fsys := ringtest.NewMemFS()
 	path := "rrd/ring/system.ring"
-	oldSchema := ring.SystemSchema(ring.KindHistory)
+	oldSchema := legacySystemSchema(ring.KindHistory)
 	stored, err := ring.Open(fsys, path, oldSchema, true)
 	if err != nil {
 		t.Fatalf("Open old schema: %v", err)
@@ -559,7 +559,7 @@ func TestWriteFailureKeepsMemoryUnchanged(t *testing.T) {
 
 	defer func() { _ = stored.Close() }()
 
-	want := []float32{1, 2, 3}
+	want := []float32{1, 2, 3, float32(math.NaN()), float32(math.NaN())}
 
 	if err := stored.Write(8, want); err != nil {
 		t.Fatalf("initial Write: %v", err)
@@ -601,13 +601,14 @@ func TestWindowDenseWithNaN(t *testing.T) {
 		t.Fatalf("Window length = %d, want 4", len(window))
 	}
 
-	if !equalFloats(window[0], []float32{1, 2, 3}) || !equalFloats(window[2], []float32{4, 5, 6}) {
+	if !equalFloats(window[0], []float32{1, 2, 3, float32(math.NaN()), float32(math.NaN())}) ||
+		!equalFloats(window[2], []float32{4, 5, 6, float32(math.NaN()), float32(math.NaN())}) {
 		t.Fatalf("populated rows = %v and %v", window[0], window[2])
 	}
 
 	for _, index := range []int{1, 3} {
-		if len(window[index]) != 3 {
-			t.Fatalf("Window[%d] length = %d, want 3", index, len(window[index]))
+		if len(window[index]) != 5 {
+			t.Fatalf("Window[%d] length = %d, want 5", index, len(window[index]))
 		}
 
 		for _, value := range window[index] {
@@ -674,7 +675,7 @@ func TestOpenReadOnlyNeverWrites(t *testing.T) {
 			createRingWithRowForTest(t, fsys, path, other, []float32{1, 2, 3})
 		}},
 		{name: "longer stored values", setup: func(t *testing.T, fsys *ringtest.MemFS, path string) {
-			other := widenedSystemSchema(ring.KindHistory)
+			other := extendedSystemSchema(ring.KindHistory)
 
 			createRingWithRowForTest(t, fsys, path, other, []float32{1, 2, 3, 4, 5})
 		}},
@@ -762,12 +763,32 @@ func createRingWithRowForTest(t *testing.T, fsys *ringtest.MemFS, path string, s
 	}
 }
 
+func legacySystemSchema(kind ring.Kind) ring.Schema {
+	return ring.Schema{
+		Kind:     kind,
+		StepMs:   180_000,
+		Capacity: 14_400,
+		Values: []ring.ValueSpec{
+			{Name: "cpu", Unit: "percent"},
+			{Name: "ram", Unit: "percent"},
+			{Name: "temp", Unit: "millicelsius"},
+		},
+	}
+}
+
 func widenedSystemSchema(kind ring.Kind) ring.Schema {
-	schema := ring.SystemSchema(kind)
+	schema := legacySystemSchema(kind)
 	schema.Values = append(schema.Values,
 		ring.ValueSpec{Name: "wifi24", Unit: "millicelsius"},
 		ring.ValueSpec{Name: "wifi5", Unit: "millicelsius"},
 	)
+
+	return schema
+}
+
+func extendedSystemSchema(kind ring.Kind) ring.Schema {
+	schema := ring.SystemSchema(kind)
+	schema.Values = append(schema.Values, ring.ValueSpec{Name: "fan", Unit: "rpm"})
 
 	return schema
 }
@@ -815,6 +836,10 @@ func equalFloats(left, right []float32) bool {
 	}
 
 	for index := range left {
+		if math.IsNaN(float64(left[index])) && math.IsNaN(float64(right[index])) {
+			continue
+		}
+
 		if left[index] != right[index] {
 			return false
 		}

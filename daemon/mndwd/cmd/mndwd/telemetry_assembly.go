@@ -66,6 +66,7 @@ func assembleTelemetryWith(
 		RRDDir:             core.cfg.RRDDir,
 		LoadSampler:        telemetry.NewLoadSampler(client),
 		TemperatureSampler: telemetry.NewThermalSampler(osThermalReader{}, "/sys/class/thermal"),
+		RadioSampler:       telemetry.NewRadioSampler(client),
 		NTP:                telemetry.NewRCINTPSource(client),
 		MaxUnsynced:        core.cfg.TelemetryMaxUnsynced,
 		DesiredEnabled:     func() bool { return core.store.Snapshot().Settings.BackgroundTelemetry },

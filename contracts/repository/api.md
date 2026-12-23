@@ -101,7 +101,7 @@ read it yet. A device whose version is `dev` treats every level as compatible; t
 
 All routes require the existing management session. POST routes also require the existing CSRF protection. JSON
 errors use the standard `{ "error": { "code", "message", "detail?" } }` envelope. The host applies its default 5 s
-timeout to `GET` routes and to settings; the longer limits are noted per route.
+timeout to `GET` routes; the longer limits are noted per route.
 
 ### Status object
 
@@ -139,6 +139,8 @@ Return to the compiled default:
 `useDefault` with `address` or `publicKey` is `BAD_REQUEST`, and so are an address that breaks the address rule and a
 key that breaks the key rule; `detail` names the field. Success answers 200 with the status object. After a switch
 the result is `never`, the catalog is empty, and the per-key serials are kept.
+A switch first waits for a running refresh to end (the daemon's deadline is 20 seconds), so the host allows 30,
+as for refresh.
 
 ### `POST /api/mgmt/repository/refresh`
 

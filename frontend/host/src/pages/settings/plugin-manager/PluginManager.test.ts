@@ -62,6 +62,8 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     listPlugins: vi.fn().mockResolvedValue(items),
     uploadPlugin: vi.fn(),
     refreshRepository: vi.fn().mockResolvedValue(repositoryStatus),
+    getRepository: vi.fn().mockResolvedValue(repositoryStatus),
+    setRepositorySettings: vi.fn().mockResolvedValue(repositoryStatus),
     getRepositoryCatalog: vi.fn().mockResolvedValue(emptyCatalog),
     installFromRepository: vi.fn(),
     approvePlugin: vi.fn().mockResolvedValue(items[0]),
@@ -2155,7 +2157,7 @@ describe('PluginManager', () => {
       await vi.waitFor(() => expect(target.querySelector('.mndw-catalog__row')).not.toBeNull());
 
       expect(target.querySelector('.mndw-catalog .mndw-alert--warning')?.textContent).toContain(
-        'could not be updated',
+        'cannot reach the repository',
       );
 
       void unmount(component);

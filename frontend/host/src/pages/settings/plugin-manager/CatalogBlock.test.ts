@@ -5,7 +5,12 @@ import {type MndwInput, defineMndwUi} from '@mndw/ui';
 import {type Mock, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
-import {type RepositoryCatalog, decodeRepositoryCatalog} from '../../../services/repository-schema.js';
+import {
+  type RepositoryCatalog,
+  type RepositoryStatus,
+  decodeRepositoryCatalog,
+  decodeRepositoryStatus,
+} from '../../../services/repository-schema.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import CatalogBlock from './CatalogBlock.svelte';
 
@@ -14,31 +19,44 @@ const golden = decodeRepositoryCatalog(
   JSON.parse(readFileSync(resolve(process.cwd(), 'src/runtime/fixtures/mgmt/repository-catalog.json'), 'utf8')),
 );
 
+const status = decodeRepositoryStatus(
+  JSON.parse(readFileSync(resolve(process.cwd(), 'src/runtime/fixtures/mgmt/repository-status.json'), 'utf8')),
+);
+
 interface Mounted {
   component: ReturnType<typeof mount> & {reload: () => Promise<void>};
   target: HTMLElement;
   getRepositoryCatalog: Mock<() => Promise<RepositoryCatalog>>;
   refreshRepository: Mock<() => Promise<unknown>>;
+  setRepositorySettings: Mock<(settings: unknown) => Promise<RepositoryStatus>>;
   onInstall: Mock<(name: string, version: string) => Promise<{error?: string}>>;
 }
 
 async function mountBlock(
   names: string[],
-  props: {busy?: boolean; result?: RepositoryCatalog['result']} = {},
+  props: Partial<Pick<RepositoryCatalog, 'result' | 'stale' | 'expiresAt'>> & {busy?: boolean} = {},
 ): Promise<Mounted> {
   const catalog: RepositoryCatalog = {
     ...golden,
     result: props.result ?? 'ok',
+    stale: props.stale ?? false,
+    expiresAt: props.expiresAt === undefined ? golden.expiresAt : props.expiresAt,
     plugins: golden.plugins.filter((row) => names.includes(row.name)),
   };
   const getRepositoryCatalog = vi.fn(() => Promise.resolve(catalog));
   const refreshRepository = vi.fn(() => Promise.resolve({}));
+  const setRepositorySettings = vi.fn((_settings: unknown) => Promise.resolve(status));
   const onInstall = vi.fn((_name: string, _version: string) => Promise.resolve({}));
   const target = document.createElement('div');
 
   document.body.appendChild(target);
 
-  const client = {getRepositoryCatalog, refreshRepository} as never;
+  const client = {
+    getRepositoryCatalog,
+    refreshRepository,
+    getRepository: vi.fn(() => Promise.resolve(status)),
+    setRepositorySettings,
+  } as never;
   const component = mount(
     CatalogBlock,
     {
@@ -48,10 +66,33 @@ async function mountBlock(
     },
   ) as Mounted['component'];
 
-  await vi.waitFor(() => expect(target.querySelector('.mndw-catalog__row, .mndw-catalog__empty')).not.toBeNull());
+  await vi.waitFor(() =>
+    expect(target.querySelector('.mndw-catalog__row, .mndw-catalog__empty, [data-state]')).not.toBeNull()
+  );
   await vi.waitFor(() => expect(target.querySelector('.mndw-catalog__check')?.hasAttribute('disabled')).toBe(false));
 
-  return {component, target, getRepositoryCatalog, refreshRepository, onInstall};
+  return {component, target, getRepositoryCatalog, refreshRepository, setRepositorySettings, onInstall};
+}
+
+const settle = (): Promise<void> => new Promise((resolveSettle) => setTimeout(resolveSettle, 50));
+
+const listedNames = (target: HTMLElement): string[] => {
+  return [...target.querySelectorAll<HTMLElement>('.mndw-catalog__row')].map((row) => row.dataset.name ?? '');
+};
+
+async function fillKeyAndSave(target: HTMLElement): Promise<void> {
+  await vi.waitFor(() => expect(target.querySelector('.mndw-repository-setting__key-input')).not.toBeNull());
+
+  const key = target.querySelector<HTMLElement & {value: string}>('.mndw-repository-setting__key-input');
+
+  if (key !== null) {
+    key.value = 'RWR68sNdr70Wum0IZKhveb+62dcLXhqS2YTb5mLIG+/R+KFH7IZaatPf';
+
+    key.dispatchEvent(new Event('input', {bubbles: true}));
+  }
+
+  flushSync();
+  target.querySelector<HTMLElement>('.mndw-repository-setting__save')?.click();
 }
 
 const button = (target: HTMLElement, name: string): HTMLElement & {disabled: boolean} => {
@@ -155,16 +196,184 @@ describe('CatalogBlock', () => {
 
   it.each(
     [
-      ['unreachable', true],
-      ['bad-signature', true],
-      ['ok', false],
-      ['never', false],
-      ['not-configured', false],
+      ['never', 'The catalog has not been checked yet.'],
+      ['not-configured', 'No plugin repository is set up on this device. Set one below.'],
+      [
+        'unreachable',
+        'The device cannot reach the repository. Check the device\'s internet connection and the repository address.',
+      ],
+      ['tls-roots-missing', 'Install the ca-bundle package.'],
+      ['clock-not-set', 'The device clock is not set yet, so the catalog cannot be checked.'],
+      ['bad-signature', 'The catalog signature does not match the repository key. The catalog was not used.'],
+      ['invalid', 'The repository\'s catalog is damaged or not in the expected form. It was not used.'],
+      ['unsupported-format', 'The catalog is in a newer format. Update mndw.'],
+      ['older-than-seen', 'The repository offered an older catalog than this device has seen before.'],
     ] as const,
-  )('shows the "could not be updated" warning for the result %s: %s', async (result, shown) => {
-    const {component, target} = await mountBlock(['sample-widget'], {result});
+  )('says what the check found for the result %s, in plain words', async (result, words) => {
+    const {component, target} = await mountBlock(['sample-widget'], {result, expiresAt: null});
+    const notice = target.querySelector('.mndw-catalog [data-state]');
 
-    expect(target.querySelector('.mndw-catalog .mndw-alert--warning') !== null).toBe(shown);
+    expect(notice?.getAttribute('data-state')).toBe(result);
+    expect(notice?.textContent).toContain(words);
+    expect(target.querySelector('.mndw-catalog')?.textContent?.toLowerCase()).not.toContain('router');
+    // No verified copy is stored, so there is no list to show.
+    expect(target.querySelector('.mndw-catalog__row')).toBeNull();
+    expect(target.querySelector('.mndw-catalog__empty')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('keeps the setting closed, and asks the daemon for nothing about it, until it is opened', async () => {
+    const {component, target} = await mountBlock(['sample-widget']);
+
+    expect(target.querySelector('.mndw-catalog__setting')?.hasAttribute('open')).toBe(false);
+    expect(target.querySelector('.mndw-repository-setting')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('says nothing about a good check, and shows the list', async () => {
+    const {component, target} = await mountBlock(['sample-widget']);
+
+    expect(target.querySelector('.mndw-catalog [data-state]')).toBeNull();
+    expect(target.querySelector('.mndw-catalog__copy')).toBeNull();
+    expect(target.querySelector('.mndw-catalog__row')).not.toBeNull();
+
+    void unmount(component);
+  });
+
+  it('shows the catalog with the date of the stored copy when the device is offline', async () => {
+    const {component, target} = await mountBlock(['sample-widget'], {result: 'unreachable'});
+
+    expect(target.querySelector('.mndw-catalog [data-state="unreachable"]')?.classList).toContain(
+      'mndw-alert--warning',
+    );
+    expect(target.querySelector('.mndw-catalog__row')).not.toBeNull();
+    expect(target.querySelector('.mndw-catalog__copy')?.textContent).toContain(
+      'Showing the last verified catalog, valid until Jun 18, 2027.',
+    );
+
+    void unmount(component);
+  });
+
+  it.each(['unreachable', 'ok'] as const)(
+    'shows the date of a stale stored copy with the warning look, after a %s check, and keeps its list',
+    async (result) => {
+      const {component, target} = await mountBlock(['sample-widget'], {result, stale: true});
+      const line = target.querySelector('.mndw-catalog [data-copy]');
+
+      expect(line?.textContent).toContain('The stored catalog is out of date. It was valid until Jun 18, 2027.');
+      expect(line?.classList).toContain('mndw-alert--warning');
+      expect(target.querySelector('.mndw-catalog__row')).not.toBeNull();
+
+      void unmount(component);
+    },
+  );
+
+  it('checks once and reads the catalog once after the setting is saved, even while a check runs', async () => {
+    // With no repository set the setting is open, so the form is there to use.
+    const {component, target, refreshRepository, getRepositoryCatalog, setRepositorySettings} = await mountBlock(
+      ['sample-widget'],
+      {result: 'not-configured'},
+    );
+    let finishFirst: (value: unknown) => void = () => undefined;
+
+    // The new repository's catalog: a different plugin than the old one's.
+    getRepositoryCatalog.mockResolvedValue({
+      ...golden,
+      result: 'ok',
+      plugins: golden.plugins.filter((row) => row.name === 'sample-backend'),
+    });
+    // A check that is still running when the save finishes must not make the new check a no-op.
+    refreshRepository.mockReturnValueOnce(new Promise((resolveCheck) => (finishFirst = resolveCheck)));
+    target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+    flushSync();
+    await vi.waitFor(() => expect(refreshRepository).toHaveBeenCalledTimes(2));
+
+    refreshRepository.mockClear();
+    getRepositoryCatalog.mockClear();
+
+    await fillKeyAndSave(target);
+    await vi.waitFor(() => expect(setRepositorySettings).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(getRepositoryCatalog).toHaveBeenCalledOnce());
+    await settle();
+
+    // Once means once: not skipped because a check ran, and not repeated.
+    expect(refreshRepository).toHaveBeenCalledOnce();
+    expect(getRepositoryCatalog).toHaveBeenCalledOnce();
+    expect(listedNames(target)).toEqual(['sample-backend']);
+
+    // The old check ends later; it reads the stored catalog once more and the list stays the new one's.
+    finishFirst({});
+    await vi.waitFor(() => expect(getRepositoryCatalog).toHaveBeenCalledTimes(2));
+    await settle();
+
+    expect(refreshRepository).toHaveBeenCalledOnce();
+    expect(listedNames(target)).toEqual(['sample-backend']);
+
+    void unmount(component);
+  });
+
+  it('still checks and reads the catalog once when the setting is closed while it saves', async () => {
+    const {component, target, refreshRepository, getRepositoryCatalog, setRepositorySettings} = await mountBlock(
+      ['sample-widget'],
+      {result: 'not-configured'},
+    );
+    let finishSave: (value: RepositoryStatus) => void = () => undefined;
+
+    setRepositorySettings.mockReturnValue(new Promise((resolveSave) => (finishSave = resolveSave)));
+    refreshRepository.mockClear();
+    getRepositoryCatalog.mockClear();
+
+    await fillKeyAndSave(target);
+    await vi.waitFor(() => expect(setRepositorySettings).toHaveBeenCalledOnce());
+
+    const details = target.querySelector<HTMLDetailsElement>('.mndw-catalog__setting');
+
+    if (details !== null) {
+      details.open = false;
+
+      details.dispatchEvent(new Event('toggle'));
+    }
+
+    flushSync();
+    await vi.waitFor(() => expect(target.querySelector('.mndw-repository-setting')).toBeNull());
+
+    finishSave(status);
+    await vi.waitFor(() => expect(refreshRepository).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(getRepositoryCatalog).toHaveBeenCalledOnce());
+    await settle();
+
+    expect(refreshRepository).toHaveBeenCalledOnce();
+    expect(getRepositoryCatalog).toHaveBeenCalledOnce();
+
+    void unmount(component);
+  });
+
+  it('opens the setting by itself once when no repository is set, and keeps it closed after the user closes it', async () => {
+    const {component, target, getRepositoryCatalog} = await mountBlock(['sample-widget'], {result: 'not-configured'});
+    const details = (): HTMLDetailsElement | null => target.querySelector('.mndw-catalog__setting');
+
+    expect(details()?.hasAttribute('open')).toBe(true);
+
+    const input = details();
+
+    if (input !== null) {
+      input.open = false;
+
+      input.dispatchEvent(new Event('toggle'));
+    }
+
+    flushSync();
+    await vi.waitFor(() => expect(target.querySelector('.mndw-repository-setting')).toBeNull());
+
+    // The next read of the same result does not open it again.
+    await component.reload();
+    await settle();
+
+    expect(getRepositoryCatalog).toHaveBeenCalled();
+    expect(details()?.hasAttribute('open')).toBe(false);
+    expect(target.querySelector('.mndw-repository-setting')).toBeNull();
 
     void unmount(component);
   });

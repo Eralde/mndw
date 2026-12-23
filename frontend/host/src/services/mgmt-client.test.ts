@@ -10,6 +10,9 @@ import {translateHostMessage} from './locale.service.svelte.js';
 import {forgetDaemonLimits, getDaemonLimits, rememberDaemonLimits} from './daemon-limits.js';
 import {getUploadLimitLabel} from './upload-limit.js';
 import {
+  MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS,
+  MGMT_REPOSITORY_REFRESH_TIMEOUT_MS,
+  MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS,
   MgmtError,
   type MgmtTimeoutKind,
   classifyMutationFailure,
@@ -810,6 +813,64 @@ describe('mgmt-client repository', () => {
     expect(init?.body).toBeUndefined();
     expect(kinds).toEqual(['repository-refresh']);
     expect(status.result).toBe('ok');
+  });
+
+  it('reads the setting and the last result with a GET that never fetches', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status-stale.json')));
+
+    const kinds: MgmtTimeoutKind[] = [];
+    const status = await newClient((kind) => {
+      kinds.push(kind);
+
+      return new AbortController().signal;
+    }).getRepository();
+
+    expect(fetchImpl).toHaveBeenCalledWith('/api/mgmt/repository', expect.objectContaining({method: 'GET'}));
+    expect(kinds).toEqual(['read']);
+    expect(status).toMatchObject({stale: true, result: 'unreachable'});
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, {address: 5}));
+
+    await expect(newClient().getRepository()).rejects.toMatchObject({code: 'UNKNOWN'});
+  });
+
+  it('waits for the daemon at least as long as a refresh can run when it saves the setting', async () => {
+    expect(MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS).toBeGreaterThanOrEqual(MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS);
+    expect(MGMT_REPOSITORY_REFRESH_TIMEOUT_MS).toBeGreaterThan(MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS);
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status-never.json')));
+
+    const kinds: MgmtTimeoutKind[] = [];
+    const status = await newClient((kind) => {
+      kinds.push(kind);
+
+      return new AbortController().signal;
+    }).setRepositorySettings({address: 'https://mirror.example.org/plugins/', publicKey: 'RWR68sNd'});
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/repository/settings');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({
+      address: 'https://mirror.example.org/plugins/',
+      publicKey: 'RWR68sNd',
+    });
+    expect(kinds).toEqual(['repository-settings']);
+    expect(status.result).toBe('never');
+  });
+
+  it('sends only useDefault to go back to the default, and keeps the field named by a BAD_REQUEST', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status.json')));
+
+    await newClient().setRepositorySettings({useDefault: true});
+
+    expect(JSON.parse(fetchImpl.mock.calls[0][1]?.body as string)).toEqual({useDefault: true});
+
+    fetchImpl.mockResolvedValue(jsonResponse(400, {error: {code: 'BAD_REQUEST', message: 'bad', detail: 'publicKey'}}));
+
+    await expect(newClient().setRepositorySettings({address: 'x', publicKey: 'y'})).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      detail: 'publicKey',
+    });
   });
 
   it('reads the stored catalog with a GET and refuses a body it cannot decode', async () => {

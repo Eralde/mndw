@@ -34,11 +34,20 @@ import {
   decodeRepositoryStatus,
 } from './repository-schema.js';
 
+const MGMT_REPOSITORY_URL = '/api/mgmt/repository';
+const MGMT_REPOSITORY_SETTINGS_URL = '/api/mgmt/repository/settings';
 const MGMT_REPOSITORY_REFRESH_URL = '/api/mgmt/repository/refresh';
 const MGMT_REPOSITORY_CATALOG_URL = '/api/mgmt/repository/catalog';
 const MGMT_REPOSITORY_INSTALL_URL = '/api/mgmt/repository/install';
-/** The daemon gives a refresh 20 seconds; the host waits longer so the daemon's answer, even a failure, arrives first. */
-const MGMT_REPOSITORY_REFRESH_TIMEOUT_MS = 30_000;
+/** How long the daemon lets one repository refresh run. */
+export const MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS = 20_000;
+/** The host waits longer than the daemon so the daemon's answer, even a failure, arrives first. */
+export const MGMT_REPOSITORY_REFRESH_TIMEOUT_MS = MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS + 10_000;
+/** Saving the setting waits for a running refresh to end (the daemon forgets the old catalog), so it waits as long. */
+export const MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS = MGMT_REPOSITORY_REFRESH_TIMEOUT_MS;
+
+/** What the repository setting form sends: an address with its public key, or the compiled default. */
+export type RepositorySettingsRequest = {address: string; publicKey: string} | {useDefault: true};
 
 export interface UploadResult {
   /**
@@ -91,6 +100,13 @@ const makeMgmtError = (message: string, code: string, detail?: unknown, status?:
 export interface MgmtClient {
   listPlugins(): Promise<PluginListEntry[]>;
   uploadPlugin(file: File): Promise<UploadResult>;
+  /** The repository setting and the result of the last check; it never fetches. */
+  getRepository(): Promise<RepositoryStatus>;
+  /**
+   * Sets the address and public key, or returns to the default. A `BAD_REQUEST` error's `detail` names the field:
+   * `address`, `publicKey` or `useDefault`.
+   */
+  setRepositorySettings(settings: RepositorySettingsRequest): Promise<RepositoryStatus>;
   /** Fetches and verifies the repository index now. The daemon answers 200 with the outcome in `result`. */
   refreshRepository(): Promise<RepositoryStatus>;
   /** The stored verified catalog resolved for this device; it never fetches. */
@@ -120,7 +136,7 @@ export interface MgmtClient {
   setTelemetry(enabled: boolean): Promise<void>;
 }
 
-export type MgmtTimeoutKind = 'read' | 'mutation' | 'install' | 'repository-refresh';
+export type MgmtTimeoutKind = 'read' | 'mutation' | 'install' | 'repository-refresh' | 'repository-settings';
 export type MutationOutcome = 'ok' | 'ambiguous' | 'rejected-maintenance' | 'error';
 
 function timeoutMs(kind: MgmtTimeoutKind): number {
@@ -131,6 +147,8 @@ function timeoutMs(kind: MgmtTimeoutKind): number {
       return MGMT_MUTATION_TIMEOUT_MS;
     case 'repository-refresh':
       return MGMT_REPOSITORY_REFRESH_TIMEOUT_MS;
+    case 'repository-settings':
+      return MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS;
     case 'install': {
       const known = getDaemonLimits();
 
@@ -298,6 +316,25 @@ export function createMgmtClient(
       );
 
       return await decodeInstallResponse(response);
+    },
+
+    async getRepository(): Promise<RepositoryStatus> {
+      const body = await rest.request(MGMT_REPOSITORY_URL, {method: 'GET', signal: timeout('read')});
+
+      return decodeWire(decodeRepositoryStatus, body);
+    },
+
+    async setRepositorySettings(settings: RepositorySettingsRequest): Promise<RepositoryStatus> {
+      const body = await rest.request(
+        MGMT_REPOSITORY_SETTINGS_URL,
+        {
+          method: 'POST',
+          json: settings,
+          signal: timeout('repository-settings'),
+        },
+      );
+
+      return decodeWire(decodeRepositoryStatus, body);
     },
 
     async refreshRepository(): Promise<RepositoryStatus> {

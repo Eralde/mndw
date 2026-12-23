@@ -8,9 +8,14 @@ import type {RepositoryCatalog} from '../../../services/repository-schema.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {type CatalogMessage, type CatalogRowModel, catalogRows} from './catalog-model.js';
 import {formatSize} from './format-size.js';
+import RepositorySetting from './RepositorySetting.svelte';
+import {repositoryStateView} from './repository-status-view.js';
 
 interface Props {
-  client: Pick<MgmtClient, 'getRepositoryCatalog' | 'refreshRepository'>;
+  client: Pick<
+    MgmtClient,
+    'getRepositoryCatalog' | 'refreshRepository' | 'getRepository' | 'setRepositorySettings'
+  >;
   /** True while an upload or another install runs: only one install goes at a time. */
   busy: boolean;
   /** Resolves when the whole install is over, including the approval dialog; `error` is why it failed. */
@@ -31,6 +36,8 @@ let installingName = $state<string | null>(null);
 // Why the last install of a row failed, shown under that row until its next install.
 let rowErrors = $state<Record<string, string>>({});
 let latestLoad = 0;
+let latestCheck = 0;
+let settingOpen = $state(false);
 let destroyed = false;
 
 onDestroy(() => {
@@ -40,9 +47,18 @@ onDestroy(() => {
 const rows = $derived.by(() => {
   return catalog === null ? [] : catalogRows(catalog.plugins, services.locale.getLocale(), query);
 });
-// A refresh that failed keeps the last verified copy, so the list stays. A device with no repository is not a failure.
-const refreshFailed = $derived.by(() => {
-  return catalog !== null && !['ok', 'never', 'not-configured'].includes(catalog.result);
+// With no repository set the setting opens by itself, once: it is the one thing to do. Closing it keeps it closed.
+let settingAutoOpened = false;
+
+$effect(() => {
+  if (catalog?.result === 'not-configured' && !settingAutoOpened) {
+    settingAutoOpened = true;
+    settingOpen = true;
+  }
+});
+// A refresh that failed keeps the last verified copy, so the list stays; the header says what the check found.
+const stateView = $derived.by(() => {
+  return catalog === null ? undefined : repositoryStateView(catalog);
 });
 const checkedAtText = $derived.by(() => {
   const checkedAt = catalog?.checkedAt;
@@ -59,6 +75,10 @@ const checkedAtText = $derived.by(() => {
 
 function formatError(error: unknown): string {
   return messageForError(error, hostT, () => getUploadLimitLabel(hostT));
+}
+
+function formatCopyDate(date: string): string {
+  return services.locale.hostFormatDate(new Date(date), {dateStyle: 'medium'});
 }
 
 function text(message: CatalogMessage): string {
@@ -87,10 +107,13 @@ export async function reload(): Promise<void> {
   }
 }
 
-async function checkNow(): Promise<void> {
-  if (checking) {
+/** `force` starts a check even while another runs: a saved setting must be checked, not skipped. */
+async function checkNow(force = false): Promise<void> {
+  if (checking && !force) {
     return;
   }
+
+  const run = ++latestCheck;
 
   checking = true;
   checkError = '';
@@ -98,7 +121,7 @@ async function checkNow(): Promise<void> {
   try {
     await client.refreshRepository();
   } catch (caught) {
-    if (!destroyed) {
+    if (!destroyed && run === latestCheck) {
       checkError = formatError(caught);
     }
   }
@@ -107,9 +130,16 @@ async function checkNow(): Promise<void> {
     return;
   }
 
-  checking = false;
+  if (run === latestCheck) {
+    checking = false;
+  }
 
   await reload();
+}
+
+/** A saved setting empties the old catalog; one check and one read bring the new repository's. */
+function onSettingSaved(): void {
+  void checkNow(true);
 }
 
 async function install(row: CatalogRowModel): Promise<void> {
@@ -176,13 +206,35 @@ onMount(() => {
     >
       {hostT('settings.plugin-manager.catalog.check-failed', {error: checkError})}
     </div>
-  {:else if refreshFailed}
+  {/if}
+
+  {#if stateView?.notice !== undefined}
     <div
-      class="mndw-alert mndw-alert--warning mndw-catalog__notice"
+      class={`mndw-alert mndw-alert--${stateView.notice.tone} mndw-catalog__notice`}
       role="status"
+      data-state={catalog?.result}
     >
-      {hostT('settings.plugin-manager.catalog.not-updated')}
+      {hostT(stateView.notice.key)}
     </div>
+  {/if}
+  {#if stateView?.copy !== undefined}
+    {@const copyText = hostT(stateView.copy.key, {date: formatCopyDate(stateView.copy.date)})}
+    {#if stateView.copy.tone === 'warning'}
+      <div
+        class="mndw-alert mndw-alert--warning mndw-catalog__notice"
+        role="status"
+        data-copy={stateView.copy.key}
+      >
+        {copyText}
+      </div>
+    {:else}
+      <p
+        class="mndw-catalog__copy"
+        data-copy={stateView.copy.key}
+      >
+        {copyText}
+      </p>
+    {/if}
   {/if}
 
   {#if loading}
@@ -200,6 +252,8 @@ onMount(() => {
         {hostT('settings.plugin-manager.retry')}
       </mndw-button>
     </div>
+  {:else if stateView !== undefined && !stateView.showCatalog}
+    <!-- Nothing to list: the notice above says why. -->
   {:else if catalog !== null && catalog.plugins.length === 0}
     <p class="mndw-catalog__empty">{hostT('settings.plugin-manager.catalog.empty')}</p>
   {:else if catalog !== null}
@@ -313,6 +367,21 @@ onMount(() => {
       </ul>
     {/if}
   {/if}
+
+  <details
+    class="mndw-catalog__setting"
+    open={settingOpen}
+    ontoggle={(event: Event) => (settingOpen = (event.currentTarget as HTMLDetailsElement).open)}
+  >
+    <summary>{hostT('settings.plugin-manager.catalog.setting.title')}</summary>
+    <!-- Mounted only while open: a closed setting asks the daemon for nothing. -->
+    {#if settingOpen}
+      <RepositorySetting
+        {client}
+        onSaved={onSettingSaved}
+      />
+    {/if}
+  </details>
 </section>
 
 <style>
@@ -339,6 +408,7 @@ onMount(() => {
 }
 
 .mndw-catalog__checked,
+.mndw-catalog__copy,
 .mndw-catalog__empty {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
@@ -437,6 +507,18 @@ onMount(() => {
 
 .mndw-catalog__note--warning {
   color: var(--mndw-warning);
+}
+
+.mndw-catalog__setting {
+  padding-top: var(--mndw-space-2);
+  border-top: 1px solid var(--mndw-border);
+}
+
+.mndw-catalog__setting > summary {
+  margin-bottom: var(--mndw-space-3);
+  cursor: pointer;
+  font: var(--mndw-type-body);
+  font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-catalog__installed {

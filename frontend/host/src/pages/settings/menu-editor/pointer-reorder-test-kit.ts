@@ -33,6 +33,8 @@ export const layoutList = (list: HTMLElement, top = 0): Map<string, DOMRect> => 
   const rows = new Map<string, DOMRect>();
   let cursor = top;
 
+  list.style.rowGap = `${GAP}px`;
+
   const placeRow = (item: Element, left: number): void => {
     place(item, cursor, cursor + ROW_HEIGHT, left);
     rows.set((item as HTMLElement).dataset.rowId ?? '', item.getBoundingClientRect());

@@ -42,6 +42,9 @@ const buildList = (): HTMLElement => {
   return list;
 };
 
+// The rows are 4 apart (the test kit's layout).
+const ROW_GAP = 4;
+
 const leaf = (id: string) => ({id, isGroup: false});
 
 afterEach(() => {
@@ -56,7 +59,7 @@ describe('resolveDrop', () => {
   });
 
   const drop = (dragged: {id: string; isGroup: boolean}, clientX: number, clientY: number): DropTarget | undefined => {
-    return resolveDrop({clientX, clientY}, readDragEntries(list), dragged);
+    return resolveDrop({clientX, clientY}, readDragEntries(list), dragged, ROW_GAP);
   };
 
   it.each([
@@ -121,8 +124,40 @@ describe('resolveDrop', () => {
 
   it('draws the line between the rows it falls between, and at the rows\' own left edge', () => {
     expect(drop(leaf('f'), 100, 26)?.line).toEqual({top: 22, left: 0, right: 300});
-    expect(drop(leaf('f'), 100, 300)?.line).toEqual({top: 212, left: 0, right: 300});
     expect(drop(leaf('f'), 100, 100)?.line).toEqual({top: 94, left: 24, right: 300});
+  });
+
+  it.each([
+    ['the end of the group g, at its rows\' left edge', leaf('f'), 100, 114, {top: 118, left: 24, right: 300}],
+    ['the place after the group g, at the list\'s left edge', leaf('d'), 5, 80, {top: 118, left: 0, right: 300}],
+    ['the end of the list, under its last row', leaf('b'), 100, 300, {top: 214, left: 0, right: 300}],
+  ])(
+    'draws %s half a gap (2) below the block, not on its bottom border (116, 212)',
+    (_name, dragged, clientX, clientY, line) => {
+      expect(drop(dragged, clientX, clientY)?.line).toEqual(line);
+    },
+  );
+
+  it('draws the end of the last group of the list and the place after it apart, clear of its last row', () => {
+    document.body.innerHTML = '';
+
+    const last = document.createElement('ul');
+
+    last.innerHTML = `
+      <li class="menu-row" data-row-id="x"></li>
+      <li class="menu-group" data-row-id="y">
+        <div class="menu-row menu-row--group"></div>
+        <ul class="menu-children"><li class="menu-row" data-row-id="z"></li></ul>
+      </li>
+    `;
+    document.body.append(last);
+    layoutList(last);
+
+    // x 0-20, y 24-68: header 24-44, z 48-68, the group ends at 68.
+    expect(resolveDrop({clientX: 100, clientY: 66}, readDragEntries(last), leaf('x'), ROW_GAP)?.line)
+      .toEqual({top: 70, left: 24, right: 300});
+    expect(resolveDrop({clientX: 5, clientY: 60}, readDragEntries(last), leaf('z'), ROW_GAP)?.line)
+      .toEqual({top: 70, left: 0, right: 300});
   });
 
   it.each([

@@ -48,8 +48,12 @@ const middle = (rect: Rect): number => (rect.top + rect.bottom) / 2;
 
 const blockOf = (entry: DragEntry): Rect => entry.group?.block ?? entry.rect;
 
-/** The line between row `slot - 1` and row `slot` of a list that is `entries` long; the list is not empty. */
-const lineAt = (entries: readonly DragEntry[], slot: number): DropLine => {
+/**
+ * The line between row `slot - 1` and row `slot` of a list that is `entries` long; the list is not empty. Under the last
+ * row there is no next row to take the middle against, so the line goes half a `gap` below it: in the middle of the
+ * space the list leaves under its rows, not on the last row's bottom border.
+ */
+const lineAt = (entries: readonly DragEntry[], slot: number, gap: number): DropLine => {
   const before = entries[slot - 1];
   const after = entries[slot];
   const first = entries[0];
@@ -58,7 +62,7 @@ const lineAt = (entries: readonly DragEntry[], slot: number): DropLine => {
   if (before !== undefined && after !== undefined) {
     top = (blockOf(before).bottom + blockOf(after).top) / 2;
   } else if (before !== undefined) {
-    top = blockOf(before).bottom;
+    top = blockOf(before).bottom + gap / 2;
   }
 
   return {top, left: first.rect.left, right: first.rect.right};
@@ -83,9 +87,10 @@ const inContainer = (
   entries: readonly DragEntry[],
   slot: number,
   draggedId: string,
+  gap: number,
 ): DropTarget => {
   // An empty container has no row to draw the line against; the caller sets it.
-  const line = entries.length === 0 ? {top: 0, left: 0, right: 0} : lineAt(entries, slot);
+  const line = entries.length === 0 ? {top: 0, left: 0, right: 0} : lineAt(entries, slot, gap);
 
   return {parentId, index: withoutDragged(entries, slot, draggedId), line};
 };
@@ -94,12 +99,15 @@ const inContainer = (
  * Where a row dropped at `point` would go. Items and separators go anywhere; a group only to the top level. Over a
  * group, from its header's lower half down, a row goes into the group at the place the pointer is at; a row that is
  * in that group and is to the left of the group's rows (below the header) goes right after the group, which is how a
- * row leaves a group at its end.
+ * row leaves a group at its end. `gap` is the space the lists leave between their rows (px): the line after the last row
+ * of a group, and the one after the group, are drawn half of it below the group's bottom edge, the first at the rows'
+ * left edge and the second at the list's, so the two are told apart by their indent.
  */
 export const resolveDrop = (
   point: Point,
   entries: readonly DragEntry[],
   dragged: {id: string; isGroup: boolean},
+  gap = 0,
 ): DropTarget | undefined => {
   if (entries.length === 0) {
     return undefined;
@@ -120,7 +128,7 @@ export const resolveDrop = (
 
       if (point.clientY <= entry.rect.bottom || !inside || point.clientX >= group.childrenLeft) {
         const slot = slotAt(group.children, point.clientY);
-        const target = inContainer(entry.id, group.children, slot, dragged.id);
+        const target = inContainer(entry.id, group.children, slot, dragged.id, gap);
 
         // The first place of a group is in the gap under its header, clear of the header's bottom border (and of the
         // first row's top border, or the note's dashed one).
@@ -135,11 +143,11 @@ export const resolveDrop = (
         return target;
       }
 
-      return inContainer(null, entries, position + 1, dragged.id);
+      return inContainer(null, entries, position + 1, dragged.id, gap);
     }
   }
 
-  return inContainer(null, entries, slotAt(entries, point.clientY), dragged.id);
+  return inContainer(null, entries, slotAt(entries, point.clientY), dragged.id, gap);
 };
 
 const MIN_SCROLL_PER_SECOND = 45;
@@ -232,6 +240,13 @@ export const readDragEntries = (list: HTMLElement): DragEntry[] => {
 
     return entry === undefined ? [] : [entry];
   });
+};
+
+/** The space between the rows of the editor's list (px); the lists of a group's rows use the same one. */
+const readRowGap = (list: HTMLElement): number => {
+  const gap = Number.parseFloat(getComputedStyle(list).rowGap);
+
+  return Number.isFinite(gap) ? gap : 0;
 };
 
 /** The nearest ancestor that scrolls vertically: the page area the list lives in. */
@@ -502,7 +517,12 @@ export class PointerReorder {
       return;
     }
 
-    active.target = resolveDrop(active.point, entries, {id: active.rowId, isGroup: own.group !== undefined});
+    active.target = resolveDrop(
+      active.point,
+      entries,
+      {id: active.rowId, isGroup: own.group !== undefined},
+      readRowGap(list),
+    );
     this.options.onChange({rowId: active.rowId, target: active.target});
     this.scheduleScroll(active);
   }

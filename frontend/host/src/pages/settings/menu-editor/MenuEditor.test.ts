@@ -429,6 +429,19 @@ describe('MenuEditor drag', () => {
     expect(target.querySelector('.menu-group__empty')).toBeNull();
   });
 
+  // Network ends at 140 and Tools starts at 144: both lines are in the middle of that gap, not on the last row's
+  // border, and they differ by the indent of the group's rows.
+  it.each([
+    ['the end of the group, at its rows\' left edge', 'host:dashboard', 100, 136, '24px'],
+    ['the place right after the group, at the list\'s left edge', 'plugin:backup', 5, 130, '0px'],
+  ])('draws %s', (_name, rowId, clientX, clientY, left) => {
+    drag(rowId, clientY, {clientX});
+
+    const line = target.querySelector<HTMLElement>('.menu-drop-line');
+
+    expect([line?.style.top, line?.style.left]).toEqual(['142px', left]);
+  });
+
   it('keeps the drag when the rows are only worked out again (the icon library is read again)', async () => {
     drag('host:dashboard', 124);
 

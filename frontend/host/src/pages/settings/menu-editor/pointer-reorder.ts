@@ -14,6 +14,8 @@ export interface DragGroupGeometry {
   children: DragEntry[];
   /** Where the rows of the group start. A pointer to the left of it, below the header, means "next to the group". */
   childrenLeft: number;
+  /** The top of the first row of the group, or of its "no items" note. */
+  childrenTop: number;
 }
 
 /** One row of the list as it is drawn: the row itself, and for a group also what is inside it. */
@@ -90,8 +92,9 @@ const inContainer = (
 
 /**
  * Where a row dropped at `point` would go. Items and separators go anywhere; a group only to the top level. Over a
- * group, from its header's lower half down, a row goes into the group at the place the pointer is at; to the left of
- * the group's rows (below the header) it goes right after the group, which is how a row leaves a group at its end.
+ * group, from its header's lower half down, a row goes into the group at the place the pointer is at; a row that is
+ * in that group and is to the left of the group's rows (below the header) goes right after the group, which is how a
+ * row leaves a group at its end.
  */
 export const resolveDrop = (
   point: Point,
@@ -110,12 +113,23 @@ export const resolveDrop = (
         continue;
       }
 
-      if (point.clientY <= entry.rect.bottom || point.clientX >= group.childrenLeft) {
-        const target = inContainer(entry.id, group.children, slotAt(group.children, point.clientY), dragged.id);
+      // Left of the group's rows, below its header, means "right after the group": the way a row leaves the group it is
+      // in. A row from outside has no group to leave, and its handle is to the left of where the rows start, so for it
+      // the whole group, empty or not, is the place to drop into.
+      const inside = group.children.some((child) => child.id === dragged.id);
 
-        // An empty group has no row to draw the line against: it goes under the header, at the rows' left edge.
-        if (group.children.length === 0) {
-          target.line = {top: entry.rect.bottom, left: group.childrenLeft, right: entry.rect.right};
+      if (point.clientY <= entry.rect.bottom || !inside || point.clientX >= group.childrenLeft) {
+        const slot = slotAt(group.children, point.clientY);
+        const target = inContainer(entry.id, group.children, slot, dragged.id);
+
+        // The first place of a group is in the gap under its header, clear of the header's bottom border (and of the
+        // first row's top border, or the note's dashed one).
+        if (slot === 0) {
+          target.line = {
+            top: (entry.rect.bottom + group.childrenTop) / 2,
+            left: group.childrenLeft,
+            right: group.children[0]?.rect.right ?? entry.rect.right,
+          };
         }
 
         return target;
@@ -182,6 +196,7 @@ const entryOf = (item: HTMLElement): DragEntry | undefined => {
     return entry === undefined ? [] : [entry];
   });
   const block = rectOf(item);
+  const firstRow = rectOf(childList ?? emptyNote ?? item);
 
   return {
     id,
@@ -189,7 +204,8 @@ const entryOf = (item: HTMLElement): DragEntry | undefined => {
     group: {
       block,
       children,
-      childrenLeft: rectOf(childList ?? emptyNote ?? item).left,
+      childrenLeft: firstRow.left,
+      childrenTop: firstRow.top,
     },
   };
 };

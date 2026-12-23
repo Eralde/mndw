@@ -80,8 +80,23 @@ describe('resolveDrop', () => {
     expect(drop(leaf('f'), 100, clientY)).toMatchObject(expected);
   });
 
-  it('puts an item right after a group when the pointer is left of the group\'s rows, below its header', () => {
-    expect(drop(leaf('f'), 5, 80)).toMatchObject({parentId: null, index: 3});
+  it('puts a row of the group right after it when the pointer is left of the group\'s rows, below its header', () => {
+    // It is how a row leaves a group at its end.
+    expect(drop(leaf('d'), 5, 80)).toMatchObject({parentId: null, index: 3});
+    expect(drop(leaf('c'), 5, 110)).toMatchObject({parentId: null, index: 3});
+  });
+
+  it('puts a row from outside into a group over its rows wherever the pointer is, left of the rows too', () => {
+    // A row dragged straight down from its handle is left of where the rows of the group start (24).
+    expect(drop(leaf('f'), 5, 76)).toMatchObject({parentId: 'g', index: 0});
+    expect(drop(leaf('f'), 5, 100)).toMatchObject({parentId: 'g', index: 1});
+    expect(drop(leaf('a'), 5, 114)).toMatchObject({parentId: 'g', index: 2});
+  });
+
+  it('puts an item into an empty group wherever the pointer is across it, left of the note too', () => {
+    // A row dragged straight down from its handle is left of where the rows of a group start (24).
+    expect(drop(leaf('f'), 5, 176)).toMatchObject({parentId: 'h', index: 0});
+    expect(drop(leaf('a'), 5, 186)).toMatchObject({parentId: 'h', index: 0});
   });
 
   it('counts the index without the dragged row: the same place is the row\'s own index', () => {
@@ -108,9 +123,20 @@ describe('resolveDrop', () => {
     expect(drop(leaf('f'), 100, 26)?.line).toEqual({top: 22, left: 0, right: 300});
     expect(drop(leaf('f'), 100, 300)?.line).toEqual({top: 212, left: 0, right: 300});
     expect(drop(leaf('f'), 100, 100)?.line).toEqual({top: 94, left: 24, right: 300});
-    // An empty group has no row to draw against: the line is under its header, at the left edge of its rows.
-    expect(drop(leaf('f'), 100, 176)?.line).toEqual({top: 164, left: 24, right: 300});
   });
+
+  it.each([
+    ['an empty group', 176, 166],
+    ['a group with rows', 62, 70],
+  ])(
+    'draws the first place of %s in the gap under its header, clear of the header\'s bottom border',
+    (_name, y, top) => {
+      // The headers end at 164 and 68; the first row (or the note) starts 4 below.
+      const line = drop(leaf('f'), 100, y)?.line;
+
+      expect(line).toEqual({top, left: 24, right: 300});
+    },
+  );
 
   it('has no place to drop on an empty list', () => {
     expect(resolveDrop({clientX: 0, clientY: 0}, [], leaf('a'))).toBeUndefined();

@@ -385,6 +385,45 @@ describe('MenuEditor drag', () => {
     expect(target.querySelector('.menu-group__empty')).toBeNull();
   });
 
+  it('drops a row into an empty group when the pointer is where its handle is, left of the dashed box', () => {
+    // A row is dragged straight down from its handle, which is to the left of where a group's rows start.
+    drag('host:dashboard', 176, {clientX: 20});
+
+    expect(target.querySelector('[data-row-id="g-tools"]')?.classList.contains('menu-group--target')).toBe(true);
+    // The line is in the gap between the header (ends at 164) and the dashed box (starts at 168), not on the border.
+    expect(target.querySelector<HTMLElement>('.menu-drop-line')?.style.top).toBe('166px');
+
+    drop('host:dashboard', 176, {clientX: 20});
+
+    expect(labels().slice(-3)).toEqual(['Tools', 'Dashboard', 'Separator']);
+  });
+
+  it('drops a row over the rows of a group from the handle\'s x, and takes one out of the group from there', () => {
+    drag('host:dashboard', 124, {clientX: 20});
+    drop('host:dashboard', 124, {clientX: 20});
+
+    expect(labels().slice(2, 6)).toEqual(['Network', 'Backup', 'Dashboard', 'Wi-Fi system']);
+
+    // A row of the group, left of the group's rows and below its header: right after the group.
+    drag('plugin:backup', 130, {clientX: 20});
+    drop('plugin:backup', 130, {clientX: 20});
+
+    expect(labels().slice(2, 6)).toEqual(['Network', 'Dashboard', 'Wi-Fi system', 'Backup']);
+  });
+
+  it.each([
+    ['up to the top', 2, ['Tools', 'Dashboard']],
+    ['down to the end', 210, ['Separator', 'Tools']],
+  ])('moves an empty group like any other row, %s', (_name, clientY, expected) => {
+    drag('g-tools', clientY);
+    drop('g-tools', clientY);
+
+    const names = labels();
+
+    expect(clientY < 100 ? names.slice(0, 2) : names.slice(-2)).toEqual(expected);
+    expect(announcement()).toContain('Tools moved');
+  });
+
   it('moves a group with its rows, and never into another group', () => {
     drag('g-net', 180);
     drop('g-net', 180);

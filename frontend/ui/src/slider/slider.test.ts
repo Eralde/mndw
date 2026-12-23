@@ -212,6 +212,19 @@ describe('<mndw-slider> size', () => {
   });
 });
 
+describe('<mndw-slider> track fill', () => {
+  it('fills the empty track with the border color, not from a surface token', () => {
+    const {cssText} = MndwSlider.styles;
+    const track = /\[part='track'\] \{[^}]*\}/.exec(cssText)?.[0] ?? '';
+
+    expect(track).toContain('background: var(--mndw-border);');
+    expect(track).not.toMatch(/background: var\(--mndw-surface/);
+    expect(cssText).toContain('background: color-mix(in srgb, var(--mndw-border) 80%, var(--mndw-text))');
+    // The invalid ring still comes from the shared field border variable.
+    expect(track).toContain('var(--_mndw-field-border, transparent)');
+  });
+});
+
 describe('<mndw-slider> value normalization', () => {
   it('clamps a value outside the range', async () => {
     const element = await mount('<mndw-slider min="10" max="20" value="99"></mndw-slider>', MNDW_SLIDER_TAG);

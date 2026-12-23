@@ -59,6 +59,8 @@ func SystemSchema(kind Kind) Schema {
 			{Name: "cpu", Unit: "percent"},
 			{Name: "ram", Unit: "percent"},
 			{Name: "temp", Unit: "millicelsius"},
+			{Name: "wifi24", Unit: "millicelsius"},
+			{Name: "wifi5", Unit: "millicelsius"},
 		},
 	}
 }

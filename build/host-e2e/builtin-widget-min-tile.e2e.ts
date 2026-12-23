@@ -60,12 +60,12 @@ interface HostHeaderMeasurement {
 const widgets = [
   'clients-widget',
   'clock-widget',
-  'cpu-temp-widget',
   'device-info-widget',
   'dns-lookup-widget',
   'event-logger-widget',
   'internet-widget',
   'ports-widget',
+  'temperature-widget',
   'tx-rx-chart-widget',
 ] as const;
 
@@ -80,7 +80,7 @@ const NO_FINDINGS: FindingSignature = {
 };
 
 const expectedFailures = new Map<string, ExpectedFailure>([
-  ['cpu-temp-widget', {
+  ['temperature-widget', {
     reason: 'History range control extends beyond minimum tile body',
     signature: {
       ...NO_FINDINGS,

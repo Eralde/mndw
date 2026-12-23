@@ -110,7 +110,7 @@ func TestPendingOverflowKeepsNewestRows(t *testing.T) {
 	cfg := testConfig(fsys, clock, source, &viewRecorder{}, func(context.Context) []float32 {
 		collectCalls++
 
-		return []float32{float32(collectCalls), float32(collectCalls + 1), float32(collectCalls + 2)}
+		return sampleValues(float32(collectCalls), float32(collectCalls+1), float32(collectCalls+2))
 	})
 	cfg.Logger = slog.New(slog.NewTextHandler(&logBuffer, nil))
 	engine := NewEngine(cfg)

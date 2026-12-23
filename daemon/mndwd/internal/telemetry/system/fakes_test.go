@@ -146,6 +146,12 @@ func testReading(bootMs int64) timekeeper.Reading {
 	}
 }
 
+func sampleValues(cpu, ram, temp float32) []float32 {
+	unknown := float32(math.NaN())
+
+	return []float32{cpu, ram, temp, unknown, unknown}
+}
+
 func validNTPBody() []byte {
 	return []byte(`{"elapsed":0,"server":"pool.ntp.org","accurate":true,"synchronized":true,"ndsstime":false,"usertime":false}`)
 }
@@ -263,8 +269,8 @@ func requireValues(t *testing.T, stored *ring.Ring, slot int64, want []float32) 
 		t.Fatalf("Values(%d) missing, want %v", slot, want)
 	}
 
-	if len(got) != len(want) {
-		t.Fatalf("Values(%d) length = %d, want %d", slot, len(got), len(want))
+	if len(got) < len(want) {
+		t.Fatalf("Values(%d) length = %d, want at least %d", slot, len(got), len(want))
 	}
 
 	for index := range want {
@@ -278,6 +284,12 @@ func requireValues(t *testing.T, stored *ring.Ring, slot int64, want []float32) 
 
 		if got[index] != want[index] {
 			t.Errorf("Values(%d)[%d] = %v, want %v", slot, index, got[index], want[index])
+		}
+	}
+
+	for index := len(want); index < len(got); index++ {
+		if !math.IsNaN(float64(got[index])) {
+			t.Errorf("Values(%d)[%d] = %v, want unknown added value", slot, index, got[index])
 		}
 	}
 }

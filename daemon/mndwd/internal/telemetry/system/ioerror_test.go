@@ -26,7 +26,7 @@ func TestWriteErrorDropsTicksAndDegradesStatus(t *testing.T) {
 	cfg := testConfig(fsys, clock, source, views, func(context.Context) []float32 {
 		collectCalls++
 
-		return []float32{1, 2, 3}
+		return sampleValues(1, 2, 3)
 	})
 	engine := NewEngine(cfg)
 

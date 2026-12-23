@@ -1,10 +1,9 @@
 /* eslint-disable id-blacklist */
 import {type WidgetSize, getWidgetSize} from './widget-size.js';
+import {GRID_LAYOUT_KEY, isDashboardLayout, parseWidgetTileId} from './dashboard-layout-identity.js';
+import {type RenamedPluginListEntry, migrateRenamedPlugins} from './plugin-rename-migration.js';
 import type {PluginLoadListOutcome, PluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import {hasTile} from '../runtime/plugin-surfaces.js';
-
-const GRID_LAYOUT_KEY = 'mndw:dashboard:grid-layout';
-const WIDGET_TILE_ID = /^widget-(.+):([1-9]\d*)$/;
 
 export interface PersistedGridTile {
   id: string;
@@ -19,21 +18,7 @@ export interface DashboardLayout {
   mobileOrder: string[];
 }
 
-export function parseWidgetTileId(tileId: string): {pluginName: string; counter: number} | null {
-  const match = WIDGET_TILE_ID.exec(tileId);
-
-  if (match === null) {
-    return null;
-  }
-
-  const counter = Number(match[2]);
-
-  if (!Number.isSafeInteger(counter) || counter < 1) {
-    return null;
-  }
-
-  return {pluginName: match[1], counter};
-}
+export {parseWidgetTileId};
 
 function isPersistedTile(value: unknown): value is PersistedGridTile {
   if (typeof value !== 'object' || value === null) {
@@ -207,12 +192,6 @@ function preserveStoredTiles(rawTiles: unknown[]): PersistedGridTile[] {
   return tiles;
 }
 
-function isDashboardLayout(value: unknown): value is {tiles: unknown[]; mobileOrder?: unknown} {
-  return typeof value === 'object' && value !== null
-    && !('version' in value)
-    && Array.isArray((value as {tiles?: unknown}).tiles);
-}
-
 export function saveDashboardLayout(layout: DashboardLayout): boolean {
   const persisted: DashboardLayout = {
     tiles: layout.tiles.map(({id, x, y, w, h}) => ({id, x, y, w, h})),
@@ -235,8 +214,17 @@ export function loadDashboardLayout(
   pluginState?: {
     listOutcome: PluginLoadListOutcome;
     getPlugin: (pluginName: string) => PluginLoadState | undefined;
+    entries?: readonly RenamedPluginListEntry[];
   },
 ): DashboardLayout | null {
+  if (pluginState?.listOutcome === 'ok' && pluginState.entries !== undefined) {
+    try {
+      migrateRenamedPlugins(pluginState.entries, globalThis.localStorage);
+    } catch (error) {
+      console.error('[mndw] Failed to access renamed plugin storage:', error);
+    }
+  }
+
   let raw: string | null;
 
   try {

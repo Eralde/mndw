@@ -31,7 +31,7 @@ type Clock interface {
 // NTPSource retrieves the raw show.ntp.status response.
 type NTPSource func(ctx context.Context) ([]byte, error)
 
-// Collector returns cpu, ram, and temperature samples; unknown values are NaN.
+// Collector returns CPU and RAM plus CPU, 2.4 GHz, and 5 GHz temperature samples; unknown values are NaN.
 type Collector func(ctx context.Context) []float32
 
 // View is the immutable telemetry state published after an engine event.
@@ -93,6 +93,7 @@ type Engine struct {
 	pendingOverflowLogged   bool
 	ntpErrorStreak          bool
 	lastNTPDecline          string
+	lastStorageOpenError    string
 }
 
 // NewEngine constructs an engine without touching storage.
@@ -140,6 +141,7 @@ func (e *Engine) Start(ctx context.Context) error {
 	e.started = true
 
 	if err := e.openAndStartup(); err != nil {
+		e.logStorageOpenFailure(err)
 		e.markStorageDown()
 		e.setNextTick(reading.BootMs)
 
@@ -220,6 +222,7 @@ func (e *Engine) Handle(ctx context.Context, kind EventKind) error {
 		}
 
 		if err := e.reopen(); err != nil {
+			e.logStorageOpenFailure(err)
 			e.markStorageDown()
 			e.setNextTick(reading.BootMs)
 			e.publish()
@@ -282,14 +285,20 @@ func (e *Engine) Handle(ctx context.Context, kind EventKind) error {
 		return fmt.Errorf("telemetry system: unknown event kind %d", kind)
 	}
 
-	values := []float32{float32(math.NaN()), float32(math.NaN()), float32(math.NaN())}
+	valueCount := len(ring.SystemSchema(ring.KindHistory).Values)
+	unknown := float32(math.NaN())
+	values := make([]float32, valueCount)
+
+	for index := range values {
+		values[index] = unknown
+	}
 
 	if e.cfg.Collect != nil {
 		values = e.cfg.Collect(ctx)
 	}
 
-	if len(values) != 3 {
-		return fmt.Errorf("telemetry system: collector returned %d values, want 3", len(values))
+	if len(values) != valueCount {
+		return fmt.Errorf("telemetry system: collector returned %d values, want %d", len(values), valueCount)
 	}
 
 	for index, value := range values {
@@ -391,7 +400,6 @@ func (e *Engine) openAndStartup() error {
 	}
 
 	e.history = history
-	e.storageDown = false
 	e.currentPending = nil
 	e.currentPendingPathKnown = false
 	e.replayPending = false
@@ -400,7 +408,14 @@ func (e *Engine) openAndStartup() error {
 	e.pendingDirty = false
 	e.syncDueBootMs = 0
 
-	return e.startupProcedure()
+	if err := e.startupProcedure(); err != nil {
+		return err
+	}
+
+	e.storageDown = false
+	e.lastStorageOpenError = ""
+
+	return nil
 }
 
 func (e *Engine) startupProcedure() error {
@@ -609,6 +624,16 @@ func (e *Engine) markStorageDown() {
 	if e.history != nil {
 		_ = e.history.Close()
 	}
+}
+
+func (e *Engine) logStorageOpenFailure(err error) {
+	if err == nil || err.Error() == e.lastStorageOpenError {
+		return
+	}
+
+	e.cfg.Logger.Error("telemetry storage open failed", "error", err)
+
+	e.lastStorageOpenError = err.Error()
 }
 
 func (e *Engine) markDirty(history bool, bootMs int64) {

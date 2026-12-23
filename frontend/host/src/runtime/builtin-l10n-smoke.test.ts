@@ -76,16 +76,16 @@ const PACKED_GLOB = '../../../../plugins/builtin/dist';
 const EXPECTED_PLUGINS = [
   'clients-widget',
   'clock-widget',
-  'cpu-temp-widget',
   'device-info-widget',
   'dns-lookup-widget',
   'event-logger-widget',
   'internet-widget',
   'ports-widget',
   'system-log-page',
+  'temperature-widget',
   'terminal-page',
 ] as const;
-const VUE_PLUGINS = new Set(['clients-widget', 'cpu-temp-widget', 'device-info-widget']);
+const VUE_PLUGINS = new Set(['clients-widget', 'device-info-widget', 'temperature-widget']);
 
 interface VisibleLocaleTarget {
   readonly selector: string;
@@ -99,13 +99,13 @@ interface VisibleLocaleTarget {
 const VISIBLE_LOCALE_TARGETS: Record<(typeof EXPECTED_PLUGINS)[number], VisibleLocaleTarget> = {
   'clients-widget': {selector: '.clients-widget__toggle', key: 'show-offline'},
   'clock-widget': {selector: '[data-mndw-clock]', key: 'title', attribute: 'aria-label'},
-  'cpu-temp-widget': {selector: 'mndw-segment', key: 'range-1h'},
   'device-info-widget': {selector: '.load-bar-chart__label', key: 'cpu'},
   'dns-lookup-widget': {selector: '.dns-lookup-widget__label', key: 'hostname-label'},
   'event-logger-widget': {selector: '[role="region"]', key: 'entries', attribute: 'aria-label'},
   'internet-widget': {selector: '.internet-widget__empty', key: 'empty', shadowPart: 'title'},
   'ports-widget': {selector: '[data-ports-widget]', key: 'title', attribute: 'aria-label'},
   'system-log-page': {selector: '[data-system-log-page]', key: 'action.download', pageActionId: 'download'},
+  'temperature-widget': {selector: 'mndw-segment', key: 'range-1h'},
   'terminal-page': {selector: 'mndw-button', key: 'action.router-cli'},
 };
 

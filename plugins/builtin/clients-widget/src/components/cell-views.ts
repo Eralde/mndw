@@ -7,14 +7,33 @@ export interface TitledText {
   title?: string;
 }
 
+export interface AddressView {
+  /** The IP, or the dash for an offline row and for a row without an IP. */
+  primary: string;
+  mac: string;
+}
+
 export interface LinkStatusView {
   tone: 'up' | 'down' | 'unavailable';
   label: string;
 }
 
+export interface WakeActionView {
+  label: string;
+  ariaLabel: string;
+  /**
+   * Read inside the cell, so that a request starting or finishing redraws this button only. The column
+   * definitions must not depend on it: a new columns array makes the table rebuild all of its rows.
+   */
+  isSending: () => boolean;
+  onWake: () => void;
+}
+
 export interface ClientNameView {
   displayName: string;
   link: LinkStatusView;
+  /** Present on offline rows only. */
+  wake?: WakeActionView;
 }
 
 export interface WirelessConnectionView {

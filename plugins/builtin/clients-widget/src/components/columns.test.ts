@@ -1,14 +1,16 @@
 // @vitest-environment happy-dom
-import {describe, expect, it} from 'vitest';
+import {describe, expect, it, vi} from 'vitest';
 import {createTestI18n} from '@mndw/sdk/testing';
 import type {ClientRecord, WirelessConnectionInfo} from '../services/clients.js';
 import type {ClientNameView, ConnectionView, TitledText} from './cell-views.js';
-import {buildColumns} from './columns.js';
+import {type WakeHandlers, buildColumns} from './columns.js';
 import {DEFAULT_RSSI_THRESHOLDS} from './rssi.js';
 
 const translator = createTestI18n({
+  'wake.label': 'Wake',
+  'wake.aria': 'Wake {name}',
   'column.name': 'Name',
-  'column.ip': 'IP address',
+  'column.address': 'IP address',
   'column.connection': 'Connection',
   'column.uptime': 'Uptime',
   'column.last-seen': 'Last seen',
@@ -53,16 +55,16 @@ function accessorOf(id: string): (row: ClientRecord) => unknown {
 describe('buildColumns', () => {
   it('produces the expected column ids in order', () => {
     expect(buildColumns(translator, DEFAULT_RSSI_THRESHOLDS).map((column) => column.id))
-      .toEqual(['name', 'ip', 'connection', 'uptime', 'lastSeen']);
+      .toEqual(['name', 'address', 'connection', 'uptime', 'lastSeen']);
   });
 
-  it('marks only ip/connection/uptime/lastSeen hideable; name explicitly not', () => {
+  it('marks only address/connection/uptime/lastSeen hideable; name explicitly not', () => {
     const byId = new Map(
       buildColumns(translator, DEFAULT_RSSI_THRESHOLDS).map((column) => [column.id, column.hideable]),
     );
 
     expect(byId.get('name')).toBe(false);
-    expect([byId.get('ip'), byId.get('connection'), byId.get('uptime'), byId.get('lastSeen')])
+    expect([byId.get('address'), byId.get('connection'), byId.get('uptime'), byId.get('lastSeen')])
       .toEqual([true, true, true, true]);
   });
 
@@ -84,9 +86,54 @@ describe('buildColumns', () => {
       .toEqual({displayName: 'Alpha', link: {tone: 'unavailable', label: 'Unavailable'}} satisfies ClientNameView);
   });
 
-  it('ip accessor falls back to a dash', () => {
-    expect(accessorOf('ip')(client({ip: null}))).toBe('—');
-    expect(accessorOf('ip')(client({ip: '10.0.0.1'}))).toBe('10.0.0.1');
+  describe('wake action', () => {
+    function nameWith(row: ClientRecord, wake?: WakeHandlers): ClientNameView {
+      const col = buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, wake).find((candidate) => candidate.id === 'name');
+
+      return (col?.accessor as (row: ClientRecord) => ClientNameView)(row);
+    }
+
+    it('is offered on offline rows only', () => {
+      const wake: WakeHandlers = {isSending: () => false, onWake: () => {}};
+
+      expect(nameWith(client({active: true}), wake).wake).toBeUndefined();
+      expect(nameWith(client({active: false, link: null}), wake).wake)
+        .toMatchObject({label: 'Wake', ariaLabel: 'Wake Alpha'});
+    });
+
+    it('is not offered when the table has no wake handlers', () => {
+      expect(nameWith(client({active: false}), undefined).wake).toBeUndefined();
+    });
+
+    it('answers the sending state for its own row when asked, not when the column is built', () => {
+      const sending = new Set<string>();
+      const wake: WakeHandlers = {isSending: (mac) => sending.has(mac), onWake: () => {}};
+      const view = nameWith(client({active: false}), wake).wake;
+
+      expect(view?.isSending()).toBe(false);
+
+      sending.add('02:00:00:00:00:01');
+
+      expect(view?.isSending()).toBe(true);
+      expect(nameWith(client({active: false, mac: '02:00:00:00:00:02'}), wake).wake?.isSending()).toBe(false);
+    });
+
+    it('hands the row to the handler when the action runs', () => {
+      const onWake = vi.fn();
+      const row = client({active: false});
+
+      nameWith(row, {isSending: () => false, onWake}).wake?.onWake();
+
+      expect(onWake).toHaveBeenCalledWith(row);
+    });
+  });
+
+  it.each([
+    ['an online row shows its IP', {ip: '10.0.0.1'}, '10.0.0.1'],
+    ['an online row without an IP shows a dash', {ip: null}, '—'],
+    ['an offline row shows a dash even with an old IP', {ip: '10.0.0.1', active: false}, '—'],
+  ])('address accessor: %s, with the MAC under it', (_label, overrides, primary) => {
+    expect(accessorOf('address')(client(overrides))).toEqual({primary, mac: '02:00:00:00:00:01'});
   });
 
   it('connection accessor keeps wireless rows identifiable with RSSI, transmit rate, and level', () => {

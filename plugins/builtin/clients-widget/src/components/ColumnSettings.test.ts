@@ -29,7 +29,7 @@ function mountSettings(rssiThresholds: RssiThresholds = DEFAULT_RSSI_THRESHOLDS,
   onRefreshIntervalChange = vi.fn();
   onRssiThresholdsChange = vi.fn();
   app = createApp(ColumnSettings, {
-    visibility: {ip: true, connection: false, uptime: true, lastSeen: true},
+    visibility: {address: true, connection: false, uptime: true, lastSeen: true},
     refreshIntervalSeconds: 3,
     rssiThresholds,
     onChange,
@@ -43,7 +43,7 @@ function mountSettings(rssiThresholds: RssiThresholds = DEFAULT_RSSI_THRESHOLDS,
       'rssi-thresholds.fair': 'Fair signal threshold (dBm)',
       'rssi-thresholds.invalid': 'Enter a whole number from {min} to {max} dBm',
       'rssi-thresholds.order': 'Must be above the fair threshold',
-      'column.ip': 'IP address',
+      'column.address': 'IP address',
       'column.connection': 'Connection',
       'column.uptime': 'Uptime',
       'column.last-seen': 'Last seen',
@@ -96,7 +96,7 @@ describe('ColumnSettings shared controls', () => {
     checkbox.checked = false;
     checkbox.dispatchEvent(new Event('change', {bubbles: true}));
 
-    expect(onChange).toHaveBeenCalledWith('ip', false);
+    expect(onChange).toHaveBeenCalledWith('address', false);
   });
 
   it('keeps a column checkbox visibly toggled after its change callback', async () => {
@@ -113,7 +113,7 @@ describe('ColumnSettings shared controls', () => {
     await checkbox.updateComplete;
 
     expect(checkbox.getAttribute('aria-checked')).toBe('false');
-    expect(onChange).toHaveBeenCalledWith('ip', false);
+    expect(onChange).toHaveBeenCalledWith('address', false);
   });
 
   it('forwards slider values from the native input event', () => {

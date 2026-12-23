@@ -252,6 +252,30 @@ func TestListBuiltinsProjectsPersistedEnabledState(t *testing.T) {
 	}
 }
 
+func TestListBuiltinsIgnoresRenamedOldDirectory(t *testing.T) {
+	reg, _, _, builtinDir := newRegistry(t)
+
+	writeRegistryBuiltin(t, builtinDir, "cpu-temp-widget", registryVersionManifest("cpu-temp-widget", "0.1.5"))
+	writeRegistryBuiltin(t, builtinDir, "temperature-widget", registryVersionManifest("temperature-widget", "0.2.0"))
+
+	plugins, err := reg.ListBuiltins()
+	if err != nil {
+		t.Fatalf("ListBuiltins: %v", err)
+	}
+
+	if len(plugins) != 1 || plugins[0].Name != "temperature-widget" {
+		t.Fatalf("builtins = %+v, want only temperature-widget", plugins)
+	}
+
+	if _, ok := reg.Resolve("cpu-temp-widget"); ok {
+		t.Fatal("resolved stale renamed builtin directory")
+	}
+
+	if _, ok := reg.Resolve("temperature-widget"); !ok {
+		t.Fatal("did not resolve current renamed builtin")
+	}
+}
+
 func TestResolveUnknown(t *testing.T) {
 	reg, _, _, _ := newRegistry(t)
 

@@ -123,6 +123,23 @@ func TestTelemetryHTTPGoldenResponses(t *testing.T) {
 		t.Fatalf("temperature response has %d fine samples; last=%+v", len(tempSamples), tempSamples[len(tempSamples)-1])
 	}
 
+	wifi24 := raw.Keys["temp_wifi24"]
+	wifi24Samples := wifi24.Tiers["fine"].Samples
+
+	if len(wifi24Samples) != 480 {
+		t.Fatalf("Wi-Fi 2.4 GHz fine samples = %d, want 480", len(wifi24Samples))
+	}
+
+	lastWifi24 := wifi24Samples[len(wifi24Samples)-1]
+
+	if !wifi24.Supported || lastWifi24.Mean == nil || *lastWifi24.Mean != 48 {
+		t.Fatalf("Wi-Fi 2.4 GHz response = supported %t, last fine sample %+v; want supported with 48 Celsius", wifi24.Supported, lastWifi24)
+	}
+
+	if raw.Keys["temp_wifi5"].Supported {
+		t.Fatal("Wi-Fi 5 GHz reported supported without a seeded value")
+	}
+
 }
 
 func assertTelemetryHTTPGolden(t *testing.T, mux *http.ServeMux, name, path string) []byte {
@@ -201,10 +218,7 @@ func seedGoldenRing(t *testing.T, fsys ring.FS, now time.Time) {
 	}
 
 	latest := fineEnd.Add(-3 * time.Minute)
-
-	if latest.After(coarseEnd.Add(-3 * time.Minute)) {
-		rows[latest.UnixMilli()/int64(ring.SystemSchema(ring.KindHistory).StepMs)] = []float32{20, 40, 42_000}
-	}
+	rows[latest.UnixMilli()/int64(ring.SystemSchema(ring.KindHistory).StepMs)] = []float32{20, 40, 42_000, 48_000}
 
 	seedRingForCapability(t, fsys, filepath.Join("golden", "ring", "system.ring"), ring.SystemSchema(ring.KindHistory), rows)
 }

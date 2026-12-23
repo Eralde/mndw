@@ -24,9 +24,6 @@ import * as clientsWidget from '../../../plugins/builtin/clients-widget/src/inde
 import clockManifest from '../../../plugins/builtin/clock-widget/manifest.json';
 import clockCatalog from '../../../plugins/builtin/clock-widget/i18n/en.json';
 import * as clockWidget from '../../../plugins/builtin/clock-widget/src/index.js';
-import cpuManifest from '../../../plugins/builtin/cpu-temp-widget/manifest.json';
-import cpuCatalog from '../../../plugins/builtin/cpu-temp-widget/i18n/en.json';
-import * as cpuWidget from '../../../plugins/builtin/cpu-temp-widget/src/index.js';
 import deviceInfoManifest from '../../../plugins/builtin/device-info-widget/manifest.json';
 import deviceInfoCatalog from '../../../plugins/builtin/device-info-widget/i18n/en.json';
 import * as deviceInfoWidget from '../../../plugins/builtin/device-info-widget/src/index.js';
@@ -42,6 +39,9 @@ import * as internetWidget from '../../../plugins/builtin/internet-widget/src/in
 import portsManifest from '../../../plugins/builtin/ports-widget/manifest.json';
 import portsCatalog from '../../../plugins/builtin/ports-widget/i18n/en.json';
 import * as portsWidget from '../../../plugins/builtin/ports-widget/src/index.js';
+import temperatureManifest from '../../../plugins/builtin/temperature-widget/manifest.json';
+import temperatureCatalog from '../../../plugins/builtin/temperature-widget/i18n/en.json';
+import * as temperatureWidget from '../../../plugins/builtin/temperature-widget/src/index.js';
 import txRxManifest from '../../../plugins/builtin/tx-rx-chart-widget/manifest.json';
 import txRxCatalog from '../../../plugins/builtin/tx-rx-chart-widget/i18n/en.json';
 import txRxCatalogRu from '../../../plugins/builtin/tx-rx-chart-widget/i18n/ru.json';
@@ -90,7 +90,6 @@ const widgets: BuiltinWidget[] = [
     module: clientsWidget},
   {name: clockManifest.name, label: clockManifest.label, size: clockManifest.size, catalog: clockCatalog,
     module: clockWidget},
-  {name: cpuManifest.name, label: cpuManifest.label, size: cpuManifest.size, catalog: cpuCatalog, module: cpuWidget},
   {
     name: deviceInfoManifest.name,
     label: deviceInfoManifest.label,
@@ -115,6 +114,13 @@ const widgets: BuiltinWidget[] = [
   },
   {name: portsManifest.name, label: portsManifest.label, size: portsManifest.size, catalog: portsCatalog,
     module: portsWidget},
+  {
+    name: temperatureManifest.name,
+    label: temperatureManifest.label,
+    size: temperatureManifest.size,
+    catalog: temperatureCatalog,
+    module: temperatureWidget,
+  },
   {name: txRxManifest.name, label: txRxManifest.label, size: txRxManifest.size, catalog: txRxCatalog,
     module: txRxWidget},
 ];

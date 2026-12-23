@@ -27,6 +27,7 @@ import (
 	"mndwd/internal/initd"
 	"mndwd/internal/manifest"
 	"mndwd/internal/opkg"
+	"mndwd/internal/pluginrename"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
@@ -368,6 +369,7 @@ type ListEntry struct {
 	Origin           *state.PluginOrigin         `json:"origin,omitempty"`
 	Capabilities     []string                    `json:"capabilities,omitempty"`
 	CapabilityGrants map[string]bool             `json:"capabilityGrants,omitempty"`
+	RenamedFrom      []string                    `json:"renamedFrom,omitempty"`
 	Size             *manifest.Size              `json:"size,omitempty"`
 	Route            string                      `json:"route,omitempty"`
 	Frame            *bool                       `json:"frame,omitempty"`
@@ -542,6 +544,10 @@ func (h *pluginsAPI) entryFromWithOptions(
 		Backend:     manifest.Descriptor(m),
 		Review:      manifest.Review(m),
 		Lock:        readPluginLock(dir),
+	}
+
+	if source == state.SourceBuiltin {
+		e.RenamedFrom = pluginrename.OldNames(m.Name)
 	}
 
 	if m.Type == manifest.TypeWidget {

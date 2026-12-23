@@ -114,11 +114,11 @@ type Settings struct {
 	Repository          *RepositorySettings `json:"repository,omitempty"`
 }
 
-// RepositorySettings overrides the compiled repository address and public key. An absent value uses the daemon's
-// compiled default, so a later release can change the default without rewriting state.json.
+// RepositorySettings overrides the compiled repository address and optionally its public key. An empty key uses the
+// daemon's compiled default keys.
 type RepositorySettings struct {
 	URL       string `json:"url"`
-	PublicKey string `json:"publicKey"`
+	PublicKey string `json:"publicKey,omitempty"`
 }
 
 // Store is the concurrency-safe, atomically-persisted owner of a State.

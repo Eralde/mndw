@@ -124,7 +124,16 @@ Returns the status object without fetching.
 
 ### `POST /api/mgmt/repository/settings`
 
-Set an address and a public key; both are required:
+Set an address. `publicKey` is optional; when absent, the device trusts the compiled default keys. A supplied key must
+be a parseable usign public key:
+
+If the device has no compiled or configured default repository key, an address-only request is refused with `BAD_REQUEST` and `detail: "publicKey"`.
+
+```json
+{"address":"https://mirror.example.org/plugins/"}
+```
+
+To use a different key:
 
 ```json
 {"address":"https://mirror.example.org/plugins/","publicKey":"RWR68sNdr70Wum0IZKhveb+62dcLXhqS2YTb5mLIG+/R+KFH7IZaatPf"}

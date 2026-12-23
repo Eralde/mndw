@@ -441,10 +441,10 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	if err != nil {
 		return &components{}, fmt.Errorf("repository keys: %w", err)
 	}
-	activeRepository := pluginrepo.Repo{URL: cfg.RepositoryURL, Keys: repositoryKeys}
-	if configured := store.Snapshot().Settings.Repository; configured != nil {
-		activeRepository = pluginrepo.Repo{URL: configured.URL, Keys: []string{configured.PublicKey}}
-	}
+
+	activeRepository, _ := mgmt.ResolveRepository(store.Snapshot().Settings.Repository,
+		pluginrepo.Repo{URL: cfg.RepositoryURL, Keys: repositoryKeys})
+
 	var repository mgmt.RepositoryService
 	openedRepository, err := pluginrepo.New(pluginrepo.Config{
 		Dir: filepath.Join(cfg.DataDir, "repository"), RootsFile: cfg.RepositoryCAFile, ActiveRepo: activeRepository,

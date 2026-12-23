@@ -71,6 +71,75 @@
       }
     </mndw-field>
 
+    @if (store.networksState() !== 'idle') {
+      <fieldset class="networks" data-networks>
+        <legend>{{ t('edit-dialog.wifi-networks') }}</legend>
+        @if (store.networksState() === 'loading') {
+          <p class="state" role="status">{{ t('edit-dialog.loading') }}</p>
+        } @else if (store.networksState() === 'error') {
+          <p class="error" data-networks-error role="alert">{{ t('edit-dialog.networks-error') }}</p>
+          <button
+            type="button"
+            data-action="retry-networks"
+            [disabled]="saving || store.reconciliation() !== 'idle'"
+            (click)="retryNetworks()"
+          >
+            {{ t('edit-dialog.retry') }}
+          </button>
+        } @else if (networks().length === 0) {
+          <p class="state" data-networks-empty>{{ t('edit-dialog.no-networks') }}</p>
+        } @else {
+          @if (bands().length === 0) {
+            <p class="state" data-networks-no-bands>{{ t('edit-dialog.no-bands') }}</p>
+          }
+          @for (network of networks(); track network.id; let position = $index) {
+            <div
+              class="network"
+              role="group"
+              [attr.aria-labelledby]="'network-name-' + position"
+              [attr.data-network]="network.id"
+            >
+              <div class="network-head">
+                <span class="network-name" [id]="'network-name-' + position">{{ network.name }}</span>
+                <span class="network-chip" [attr.data-status]="network.status">{{ t(networkStatusKey(network)) }}</span>
+              </div>
+              @if (bands().length > 0) {
+                <div class="network-bands">
+                  @for (band of bands(); track band) {
+                    <mndw-checkbox
+                      [attr.data-network-band]="network.id + ':' + band"
+                      [checked]="bandOn(network, band)"
+                      [disabled]="!networkEditable(network) || saving || store.reconciliation() !== 'idle'"
+                      (change)="onBandChange(network, band, $event)"
+                    >
+                      {{ bandLabel(band) }}
+                    </mndw-checkbox>
+                  }
+                </div>
+              }
+              @if (networkSilent(network)) {
+                <p class="network-note" data-network-note>{{ t('edit-dialog.network-not-broadcast') }}</p>
+              }
+              @if (fieldError(networkField(network)); as error) {
+                <span class="error" [attr.data-field-error]="networkField(network)" role="alert">{{ error }}</span>
+                @if (networkRetryable(network)) {
+                  <button
+                    type="button"
+                    data-action="retry-field"
+                    [attr.data-field]="networkField(network)"
+                    [disabled]="saving"
+                    (click)="retryField(networkField(network))"
+                  >
+                    {{ t('edit-dialog.retry') }}
+                  </button>
+                }
+              }
+            </div>
+          }
+        }
+      </fieldset>
+    }
+
     @if (node()?.ports?.length) {
       <fieldset [attr.data-picture-column]="pictureColumn()">
         <legend>{{ t('edit-dialog.port-assignments') }}</legend>
@@ -121,7 +190,7 @@
         {{ t('edit-dialog.retry') }}
       </button>
     }
-    @if (saveSuccess) {
+    @if (saveSuccess && store.reconciliation() === 'idle') {
       <p data-save-success role="status">{{ t('edit-dialog.save-success') }}</p>
     }
     @if (!saveSuccess && hasFieldErrors()) {

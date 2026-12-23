@@ -7,7 +7,7 @@ import type {MwsNode} from '../../domain/mws/mws.types';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
 import {normalizeMembers} from '../../api/normalize';
 import {loadFixture} from '../../fixtures/load';
-import {type NodeEditState, NodeSettingsStore} from '../../services/node-settings.store';
+import {type NodeEditState, type NodeSettingsNetworks, NodeSettingsStore} from '../../services/node-settings.store';
 import {TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
@@ -64,6 +64,7 @@ describe('NodeSettingsComponent', () => {
   let setStaticIP: ReturnType<typeof vi.fn>;
   let setUpdateChannel: ReturnType<typeof vi.fn>;
   let setPortRole: ReturnType<typeof vi.fn>;
+  let setNetworkBands: ReturnType<typeof vi.fn>;
   let testI18n: ReturnType<typeof createTestI18n>;
 
   beforeEach(async () => {
@@ -72,6 +73,7 @@ describe('NodeSettingsComponent', () => {
     setStaticIP = vi.fn(() => Promise.resolve(okResult()));
     setUpdateChannel = vi.fn(() => Promise.resolve(okResult()));
     setPortRole = vi.fn(() => Promise.resolve(okResult()));
+    setNetworkBands = vi.fn(() => Promise.resolve(okResult()));
     testI18n = createTestI18n(enCatalog);
     await resolveComponentResources((url: string) => {
       if (url.endsWith('node-settings.component.html')) {
@@ -88,7 +90,7 @@ describe('NodeSettingsComponent', () => {
       imports: [NodeSettingsComponent],
       providers: [
         NodeSettingsStore,
-        {provide: MwsWriteService, useValue: {setName, setStaticIP, setUpdateChannel, setPortRole}},
+        {provide: MwsWriteService, useValue: {setName, setStaticIP, setUpdateChannel, setPortRole, setNetworkBands}},
         {provide: TRANSLATOR, useValue: testI18n},
       ],
     }).compileComponents();
@@ -283,6 +285,382 @@ describe('NodeSettingsComponent', () => {
     expect(reconcileRequested).toHaveBeenCalledOnce();
     expect(TestBed.inject(NodeSettingsStore).reconciliation()).toBe('loading');
     expect(fixture.componentInstance.saveDisabled()).toBe(true);
+  });
+
+  describe('Wi-Fi networks', () => {
+    const MAC = '02:7d:4a:91:c3:21';
+    const networks: NodeSettingsNetworks = {
+      state: 'ready',
+      networks: [
+        {id: 'DEFAULT__', name: 'Home', status: 'active'},
+        {id: 'Guest__', name: 'Guest', status: 'off'},
+        {id: 'Office__', name: 'Office', status: 'schedule'},
+      ],
+    };
+    const extender = (overrides: Partial<MwsNode> = {}): MwsNode => ({
+      ...node(),
+      wirelessBands: ['0', '1'],
+      ...overrides,
+    });
+
+    function renderNetworks(
+      options: {
+        networks?: NodeSettingsNetworks;
+        networkBands?: {wlan: string; disabledBands: string[]}[];
+        target?: MwsNode;
+      } = {},
+    ): ReturnType<typeof TestBed.createComponent<NodeSettingsComponent>> {
+      TestBed.inject(NodeSettingsStore).initialize(
+        node().name,
+        {...initialState, networkBands: options.networkBands ?? []},
+        [{id: 'Bridge0', label: 'LAN'}],
+        options.networks ?? networks,
+      );
+
+      const fixture = TestBed.createComponent(NodeSettingsComponent);
+
+      fixture.componentRef.setInput('node', options.target ?? extender());
+      fixture.detectChanges();
+
+      return fixture;
+    }
+
+    const rows = (fixture: ReturnType<typeof renderNetworks>): HTMLElement[] => [
+      ...fixture.nativeElement.querySelectorAll('[data-network]'),
+    ];
+    const band = (
+      fixture: ReturnType<typeof renderNetworks>,
+      wlan: string,
+      index: string,
+    ): HTMLElement & {checked: boolean; disabled: boolean} =>
+      fixture.nativeElement.querySelector(`[data-network-band="${wlan}:${index}"]`);
+
+    function toggle(fixture: ReturnType<typeof renderNetworks>, wlan: string, index: string): void {
+      const checkbox = band(fixture, wlan, index);
+
+      checkbox.checked = !checkbox.checked;
+      checkbox.dispatchEvent(new Event('change', {bubbles: true}));
+      fixture.detectChanges();
+    }
+
+    async function save(fixture: ReturnType<typeof renderNetworks>): Promise<void> {
+      fixture.componentInstance.saveChanges();
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+    }
+
+    it('puts the networks between the channel and the ports, with a chip and one box per band', () => {
+      const fixture = renderNetworks({
+        networkBands: [{wlan: 'DEFAULT__', disabledBands: ['0']}],
+        target: extender({ports: node().ports}),
+      });
+      const legends = [...fixture.nativeElement.querySelectorAll('fieldset legend')].map((legend) =>
+        (legend as HTMLElement).textContent?.trim()
+      );
+
+      expect(legends).toEqual(['Wi-Fi networks', 'Port assignments']);
+      expect(rows(fixture).map((row) => row.querySelector('.network-name')?.textContent?.trim()))
+        .toEqual(['Home', 'Guest', 'Office']);
+      expect(rows(fixture).map((row) => row.querySelector('.network-chip')?.textContent?.trim()))
+        .toEqual(['Active', 'Off', 'Off by schedule']);
+      expect(rows(fixture).map((row) => row.querySelectorAll('mndw-checkbox').length)).toEqual([2, 2, 2]);
+      expect(band(fixture, 'DEFAULT__', '0').checked).toBe(false);
+      expect(band(fixture, 'DEFAULT__', '1').checked).toBe(true);
+      expect(band(fixture, 'DEFAULT__', '0').textContent).toContain('2.4 GHz');
+      expect(band(fixture, 'DEFAULT__', '1').textContent).toContain('5 GHz');
+      expect(fixture.nativeElement.querySelector('[data-network-note]')).toBeNull();
+    });
+
+    it('shows one box per network for a single-band extender', () => {
+      const fixture = renderNetworks({target: extender({wirelessBands: ['0']})});
+
+      expect(rows(fixture).map((row) => row.querySelectorAll('mndw-checkbox').length)).toEqual([1, 1, 1]);
+      expect(band(fixture, 'DEFAULT__', '1')).toBeNull();
+    });
+
+    it('names the empty state and the missing band list, and leaves the networks read only without bands', () => {
+      expect(
+        renderNetworks({networks: {state: 'ready', networks: []}}).nativeElement
+          .querySelector('[data-networks-empty]')?.textContent,
+      ).toContain('No Wi-Fi networks configured');
+
+      const noBands = renderNetworks({target: extender({wirelessBands: []})});
+
+      expect(noBands.nativeElement.querySelector('[data-networks-no-bands]')?.textContent)
+        .toContain('Could not get the list of supported bands');
+      expect(rows(noBands)).toHaveLength(3);
+      expect(noBands.nativeElement.querySelectorAll('[data-network-band]')).toHaveLength(0);
+    });
+
+    it('shows the load error with Retry and keeps the other fields editable', () => {
+      const fixture = renderNetworks({networks: {state: 'error', networks: []}});
+      const retryRequested = vi.fn();
+
+      fixture.componentInstance.retryNetworksRequested.subscribe(retryRequested);
+      fixture.nativeElement.querySelector<HTMLButtonElement>('[data-action="retry-networks"]')?.click();
+
+      expect(fixture.nativeElement.querySelector('[data-networks-error]')?.textContent)
+        .toContain('Could not load Wi-Fi networks.');
+      expect(retryRequested).toHaveBeenCalledOnce();
+      expect(
+        (fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement & {disabled: boolean})
+          .disabled,
+      ).toBe(false);
+    });
+
+    it('says the extender will not broadcast a network whose boxes are all off, and drops the note on a switch back', () => {
+      const fixture = renderNetworks({networkBands: [{wlan: 'Guest__', disabledBands: ['0', '1']}]});
+      const note = (): Element | null => rows(fixture)[1]?.querySelector('[data-network-note]') ?? null;
+
+      expect(note()?.textContent).toContain('This extender will not broadcast this network.');
+      expect(rows(fixture)[0]?.querySelector('[data-network-note]')).toBeNull();
+
+      toggle(fixture, 'Guest__', '1');
+
+      expect(note()).toBeNull();
+
+      toggle(fixture, 'DEFAULT__', '0');
+      toggle(fixture, 'DEFAULT__', '1');
+
+      expect(rows(fixture)[0]?.querySelector('[data-network-note]')).not.toBeNull();
+    });
+
+    it('sends only the networks whose bands changed', async () => {
+      const fixture = renderNetworks({networkBands: [{wlan: 'Guest__', disabledBands: ['1']}]});
+
+      toggle(fixture, 'DEFAULT__', '0');
+      toggle(fixture, 'Office__', '1');
+      toggle(fixture, 'Office__', '1');
+      await save(fixture);
+
+      expect(setNetworkBands).toHaveBeenCalledOnce();
+      expect(setNetworkBands).toHaveBeenCalledWith(MAC, 'DEFAULT__', [], ['0'], ['0', '1']);
+      expect(setName).not.toHaveBeenCalled();
+    });
+
+    it('lets an offline extender be edited', async () => {
+      const fixture = renderNetworks({target: extender({isOnline: false})});
+
+      expect(band(fixture, 'DEFAULT__', '0').disabled).toBe(false);
+
+      toggle(fixture, 'DEFAULT__', '0');
+      await save(fixture);
+
+      expect(setNetworkBands).toHaveBeenCalledOnce();
+    });
+
+    it('shows a network whose id the write refuses read only, and never sends it', async () => {
+      const fixture = renderNetworks({
+        networks: {state: 'ready', networks: [{id: 'Guest net', name: 'Guest net', status: 'active'}]},
+      });
+      const store = TestBed.inject(NodeSettingsStore);
+
+      expect(band(fixture, 'Guest net', '0').disabled).toBe(true);
+
+      store.setNetworkBand('Guest net', '0', false);
+      store.setName('Renamed');
+      fixture.detectChanges();
+      await save(fixture);
+
+      expect(setNetworkBands).not.toHaveBeenCalled();
+      expect(setName).toHaveBeenCalledOnce();
+      expect(fixture.nativeElement.querySelector('[data-field-error]')).toBeNull();
+    });
+
+    it('does not send a band the extender does not report', async () => {
+      const fixture = renderNetworks({
+        target: extender({wirelessBands: ['0']}),
+        networkBands: [{wlan: 'DEFAULT__', disabledBands: ['1']}],
+      });
+
+      toggle(fixture, 'DEFAULT__', '0');
+      await save(fixture);
+
+      expect(setNetworkBands).toHaveBeenCalledWith(MAC, 'DEFAULT__', ['1'], ['0'], ['0']);
+      expect(TestBed.inject(NodeSettingsStore).networkDisabledBands('DEFAULT__')).toEqual(['0']);
+    });
+
+    it('reports a partly applied network, asks for the re-read and tells the page the config changed', async () => {
+      const saved = vi.fn();
+      const reconcileRequested = vi.fn();
+
+      setNetworkBands.mockResolvedValue({
+        ok: false,
+        steps: [
+          {step: 'clear-network-bands', ok: true, status: []},
+          {
+            step: 'disable-band-0',
+            ok: false,
+            status: [{status: 'error', code: '1', ident: 'Known', message: 'Band rejected'}],
+          },
+          {step: 'save', ok: true, status: []},
+        ],
+      });
+
+      const fixture = renderNetworks();
+
+      fixture.componentInstance.saved.subscribe(saved);
+      fixture.componentInstance.reconcileRequested.subscribe(reconcileRequested);
+      toggle(fixture, 'DEFAULT__', '0');
+      await save(fixture);
+
+      expect(fixture.nativeElement.querySelector('[data-field-error="network-DEFAULT__"]')?.textContent)
+        .toContain('Band rejected');
+      expect(fixture.nativeElement.textContent).toContain('Some settings could not be saved.');
+      expect(saved).toHaveBeenCalledOnce();
+      expect(reconcileRequested).toHaveBeenCalledOnce();
+      expect(TestBed.inject(NodeSettingsStore).reconciliation()).toBe('loading');
+    });
+
+    it('asks for the re-read after a clean save too, and only then shows "Settings saved."', async () => {
+      const reconcileRequested = vi.fn();
+      const fixture = renderNetworks();
+
+      fixture.componentInstance.reconcileRequested.subscribe(reconcileRequested);
+      toggle(fixture, 'DEFAULT__', '0');
+      await save(fixture);
+
+      expect(reconcileRequested).toHaveBeenCalledOnce();
+      expect(fixture.nativeElement.querySelector('[data-save-success]')).toBeNull();
+
+      TestBed.inject(NodeSettingsStore).endReconciliation();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('[data-save-success]')).not.toBeNull();
+    });
+
+    it('offers no Retry once the re-read has won, and sends the request again when a box is switched', async () => {
+      setNetworkBands.mockResolvedValueOnce({
+        ok: false,
+        steps: [
+          {step: 'clear-network-bands', ok: true, status: []},
+          {
+            step: 'disable-band-0',
+            ok: false,
+            status: [{status: 'error', code: '1', ident: 'Known', message: 'Band rejected'}],
+          },
+          {step: 'save', ok: true, status: []},
+        ],
+      });
+
+      const fixture = renderNetworks();
+      const store = TestBed.inject(NodeSettingsStore);
+
+      toggle(fixture, 'DEFAULT__', '0');
+      await save(fixture);
+
+      // Until the re-read comes, the draft still holds the request, so Retry can resend it.
+      expect(fixture.nativeElement.querySelector('[data-action="retry-field"]')).not.toBeNull();
+
+      // The drawer's re-read (and its retry) holds every band on: it differs from the request.
+      store.reconcile(node().name, {...initialState, networkBands: []}, []);
+      store.retryReconciliation();
+      store.reconcile(node().name, {...initialState, networkBands: []}, []);
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector('[data-field-error="network-DEFAULT__"]')?.textContent)
+        .toContain('Band rejected');
+      expect(fixture.nativeElement.querySelector('[data-action="retry-field"]')).toBeNull();
+      expect(band(fixture, 'DEFAULT__', '0').checked).toBe(true);
+
+      setNetworkBands.mockClear();
+      toggle(fixture, 'DEFAULT__', '0');
+      await save(fixture);
+
+      expect(setNetworkBands).toHaveBeenCalledOnce();
+      expect(setNetworkBands).toHaveBeenCalledWith(MAC, 'DEFAULT__', [], ['0'], ['0', '1']);
+    });
+
+    it('names the network, not its field key, when the device gives no message', async () => {
+      setNetworkBands.mockResolvedValueOnce({
+        ok: false,
+        steps: [{step: 'clear-network-bands', ok: false, status: []}],
+      });
+
+      const fixture = renderNetworks();
+
+      toggle(fixture, 'DEFAULT__', '0');
+      await save(fixture);
+
+      const text = fixture.nativeElement.querySelector('[data-field-error="network-DEFAULT__"]')?.textContent;
+
+      expect(text).toContain('Home');
+      expect(text).not.toContain('network-DEFAULT__');
+    });
+
+    it('labels each group by a name element that exists, whatever the network id looks like', () => {
+      const fixture = renderNetworks({
+        networks: {
+          state: 'ready',
+          networks: [
+            {id: 'Smart home', name: 'Smart home', status: 'active'},
+            {id: 'DEFAULT__', name: 'Home', status: 'active'},
+          ],
+        },
+      });
+
+      const labels = rows(fixture).map((row) => {
+        const target = row.getAttribute('aria-labelledby') ?? '';
+
+        return [target.includes(' '), fixture.nativeElement.querySelector(`[id="${target}"]`)?.textContent?.trim()];
+      });
+
+      expect(labels).toEqual([[false, 'Smart home'], [false, 'Home']]);
+    });
+
+    it('disables the networks Retry while a save runs', async () => {
+      let finish: (result: MwsWriteResult) => void = () => undefined;
+
+      setName.mockReturnValueOnce(
+        new Promise<MwsWriteResult>((resolve) => {
+          finish = resolve;
+        }),
+      );
+
+      const fixture = renderNetworks({networks: {state: 'error', networks: []}});
+      const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement & {value: string};
+
+      name.value = 'Renamed';
+      name.dispatchEvent(new Event('input', {bubbles: true}));
+      fixture.detectChanges();
+      fixture.componentInstance.saveChanges();
+      fixture.detectChanges();
+
+      expect(fixture.nativeElement.querySelector<HTMLButtonElement>('[data-action="retry-networks"]')?.disabled)
+        .toBe(true);
+
+      finish(okResult());
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    it('retries one network on its own', async () => {
+      setNetworkBands.mockResolvedValueOnce({
+        ok: false,
+        steps: [{step: 'clear-network-bands', ok: false,
+          status: [{status: 'error', code: '1', ident: 'K', message: 'No'}]}],
+      });
+
+      const fixture = renderNetworks();
+
+      toggle(fixture, 'DEFAULT__', '0');
+      toggle(fixture, 'Guest__', '1');
+      await save(fixture);
+
+      expect(setNetworkBands).toHaveBeenCalledTimes(2);
+
+      setNetworkBands.mockClear();
+      // The other network was written, so the drawer re-reads; Retry works once that is over.
+      TestBed.inject(NodeSettingsStore).endReconciliation();
+      fixture.detectChanges();
+      fixture.nativeElement.querySelector<HTMLButtonElement>('[data-action="retry-field"]')?.click();
+      await Promise.resolve();
+      await Promise.resolve();
+
+      expect(setNetworkBands).toHaveBeenCalledOnce();
+      expect(setNetworkBands.mock.calls[0]?.[1]).toBe('DEFAULT__');
+    });
   });
 
   describe('port pictures', () => {

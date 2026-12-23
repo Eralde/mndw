@@ -128,6 +128,11 @@ export function buildSetAutoUpdateScheduleQueries(schedule: string | null): RciQ
 
 const WLAN_ID_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
 
+/** Whether `wlan` is an id the band write accepts; the settings show any other network read only. */
+export function isWritableWlanId(wlan: string): boolean {
+  return typeof wlan === 'string' && WLAN_ID_PATTERN.test(wlan);
+}
+
 export function sortedBands(bands: readonly string[]): string[] {
   return [...new Set(bands)].sort((left, right) => Number(left) - Number(right));
 }
@@ -149,7 +154,7 @@ export function buildSetNetworkBandsQueries(
 ): RciQuery[] {
   const member = normalizedMember(mac);
 
-  if (typeof wlan !== 'string' || !WLAN_ID_PATTERN.test(wlan)) {
+  if (!isWritableWlanId(wlan)) {
     throw new Error('invalid wlan');
   }
 

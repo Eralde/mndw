@@ -146,6 +146,26 @@ describe('NodeSettingsComponent saved output', () => {
     expect(saved).toHaveBeenCalledOnce();
   });
 
+  it('tells it when the command applied but the flash save failed', async () => {
+    const saved = vi.fn();
+
+    setName.mockResolvedValue({
+      ok: false,
+      steps: [
+        {step: 'set-name', ok: true, status: []},
+        {step: 'save', ok: false, status: [{status: 'error', code: '1', ident: 'Save', message: 'Commit rejected'}]},
+      ],
+    });
+
+    const fixture = render();
+
+    fixture.componentInstance.saved.subscribe(saved);
+    type(fixture, 'name', 'Renamed', 'input');
+    await save(fixture);
+
+    expect(saved).toHaveBeenCalledOnce();
+  });
+
   it('stays quiet when every save failed', async () => {
     const saved = vi.fn();
 

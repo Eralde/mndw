@@ -8,18 +8,34 @@ import {
   portPictureColumn,
 } from '../../domain/mws/port-appearance';
 import type {MwsMemberPort} from '../../api/rci.types';
-import type {MwsPortRole} from '../../api/mws-rci-write';
+import {type MwsPortRole, isWritableWlanId} from '../../api/mws-rci-write';
 import {isValidIpv4} from '../../api/ipv4';
 import {PRIMARY_SEGMENT_ID} from '../../api/node-edit-state';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
-import {type NodeEditDraft, type NodeSettingsSegment, NodeSettingsStore} from '../../services/node-settings.store';
+import {
+  type NodeEditDraft,
+  type NodeSettingsNetwork,
+  type NodeSettingsSegment,
+  NodeSettingsStore,
+  networkField,
+} from '../../services/node-settings.store';
 import {TRANSLATOR} from '../../tokens';
+import {settingsBands} from './settings-networks';
 
 interface SaveTask {
   field: string;
+  /** What a message without device text calls the field; defaults to the field key. */
+  label?: string;
   run: () => Promise<MwsWriteResult>;
   commit: () => void;
+  /** The re-read is wanted whenever the commands changed the running config, not only after a failed flash save. */
+  alwaysReconcile?: boolean;
 }
+
+const BAND_LABEL_KEYS: Record<string, 'edit-dialog.band-24' | 'edit-dialog.band-5'> = {
+  0: 'edit-dialog.band-24',
+  1: 'edit-dialog.band-5',
+};
 
 function roleEquals(left: MwsPortRole | undefined, right: MwsPortRole | undefined): boolean {
   if (left === right) {
@@ -53,6 +69,11 @@ function hasFailedSave(result: MwsWriteResult): boolean {
   return result.steps.some((step) => step.step === 'save' && !step.ok);
 }
 
+/** Some command of the write took effect in the running config, even when the flash save or a later command failed. */
+function changedRunningConfig(result: MwsWriteResult): boolean {
+  return result.ok || result.steps.some((step) => step.step !== 'save' && step.ok);
+}
+
 @Component({
   selector: 'mws-node-settings',
   standalone: true,
@@ -67,8 +88,9 @@ export class NodeSettingsComponent {
 
   public readonly node = input<MwsNode | null>(null);
   public readonly retryRequested = output<void>();
+  public readonly retryNetworksRequested = output<void>();
   public readonly reconcileRequested = output<void>();
-  /** At least one field was written to the device. */
+  /** At least one field changed the device's running config (the flash save may still have failed). */
   public readonly saved = output<void>();
   protected readonly pictureColumn = computed<PortPictureColumn>(() => portPictureColumn(this.node()?.ports ?? []));
 
@@ -104,6 +126,58 @@ export class NodeSettingsComponent {
 
   protected picture(port: MwsMemberPort): PortPicture {
     return parsePortAppearance(port.appearance);
+  }
+
+  protected networks(): NodeSettingsNetwork[] {
+    return this.store.networks();
+  }
+
+  /** Bands with a checkbox. None: the extender reports no band list, and the networks are read only. */
+  protected bands(): string[] {
+    return settingsBands(this.node()?.wirelessBands ?? []);
+  }
+
+  protected bandLabel(band: string): string {
+    const key = BAND_LABEL_KEYS[band];
+
+    return key === undefined ? band : this.t(key);
+  }
+
+  protected networkField(network: NodeSettingsNetwork): string {
+    return networkField(network.id);
+  }
+
+  /**
+   * Retry resends the draft, so it only makes sense while the draft still differs from the device. After a partial
+   * write the re-read can win and leave nothing to send: the error stays, and switching a box asks again.
+   */
+  protected networkRetryable(network: NodeSettingsNetwork): boolean {
+    return this.store.fieldDirty(networkField(network.id));
+  }
+
+  protected networkEditable(network: NodeSettingsNetwork): boolean {
+    return isWritableWlanId(network.id) && this.bands().length > 0;
+  }
+
+  protected bandOn(network: NodeSettingsNetwork, band: string): boolean {
+    return !this.store.networkDisabledBands(network.id).includes(band);
+  }
+
+  /** Every band is off, in the draft: the extender will not broadcast this network at all. */
+  protected networkSilent(network: NodeSettingsNetwork): boolean {
+    const bands = this.bands();
+
+    return bands.length > 0 && bands.every((band) => !this.bandOn(network, band));
+  }
+
+  protected networkStatusKey(
+    network: NodeSettingsNetwork,
+  ): 'edit-dialog.network-active' | 'edit-dialog.network-off' | 'edit-dialog.network-off-schedule' {
+    return network.status === 'active'
+      ? 'edit-dialog.network-active'
+      : network.status === 'off'
+      ? 'edit-dialog.network-off'
+      : 'edit-dialog.network-off-schedule';
   }
 
   protected portRole(port: number): string {
@@ -167,8 +241,17 @@ export class NodeSettingsComponent {
     this.clearStatus(`port-${port}`);
   }
 
+  protected onBandChange(network: NodeSettingsNetwork, band: string, event: Event): void {
+    this.store.setNetworkBand(network.id, band, (event.currentTarget as MndwCheckbox).checked);
+    this.clearStatus(networkField(network.id));
+  }
+
   protected retry(): void {
     this.retryRequested.emit();
+  }
+
+  protected retryNetworks(): void {
+    this.retryNetworksRequested.emit();
   }
 
   protected retryField(field: string): void {
@@ -277,6 +360,40 @@ export class NodeSettingsComponent {
       }
     }
 
+    const bands = this.bands();
+
+    for (const network of this.store.networks()) {
+      const field = networkField(network.id);
+
+      if (
+        (onlyField !== undefined && onlyField !== field)
+        || bands.length === 0
+        || !isWritableWlanId(network.id)
+        || !this.store.fieldDirty(field)
+      ) {
+        continue;
+      }
+
+      // A band the extender does not report cannot be sent. It is dropped from the draft too, so the re-read is
+      // compared with what was sent.
+      for (const band of this.store.networkDisabledBands(network.id)) {
+        if (!bands.includes(band)) {
+          this.store.setNetworkBand(network.id, band, true);
+        }
+      }
+
+      const previous = this.store.networkDisabledBands(network.id, true);
+      const next = this.store.networkDisabledBands(network.id);
+
+      tasks.push({
+        field,
+        label: network.name,
+        run: () => this.write.setNetworkBands(node.mac, network.id, previous, next, bands),
+        commit: () => this.store.commit(field),
+        alwaysReconcile: true,
+      });
+    }
+
     if (tasks.length === 0) {
       return;
     }
@@ -297,21 +414,22 @@ export class NodeSettingsComponent {
 
       if (result.status === 'fulfilled' && result.value.ok) {
         task.commit();
+      } else {
+        failed = true;
 
-        return;
+        const message = result.status === 'fulfilled'
+          ? this.writeError(result.value, task.label ?? task.field)
+          : result.reason instanceof Error
+          ? result.reason.message
+          : this.t('edit-dialog.save-partial');
+
+        this.store.fail(task.field, message);
       }
 
-      failed = true;
-
-      const message = result.status === 'fulfilled'
-        ? this.writeError(result.value, task.field)
-        : result.reason instanceof Error
-        ? result.reason.message
-        : this.t('edit-dialog.save-partial');
-
-      this.store.fail(task.field, message);
-
-      if (result.status === 'fulfilled' && hasFailedSave(result.value)) {
+      if (
+        result.status === 'fulfilled'
+        && (task.alwaysReconcile === true ? changedRunningConfig(result.value) : hasFailedSave(result.value))
+      ) {
         reconciliationFields.push(task.field);
       }
     });
@@ -319,7 +437,7 @@ export class NodeSettingsComponent {
     this.saving = false;
     this.saveSuccess = !failed && !this.hasFieldErrors();
 
-    if (results.some((result) => result.status === 'fulfilled' && result.value.ok)) {
+    if (results.some((result) => result.status === 'fulfilled' && changedRunningConfig(result.value))) {
       this.saved.emit();
     }
 

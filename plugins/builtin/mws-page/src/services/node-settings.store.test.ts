@@ -88,4 +88,97 @@ describe('NodeSettingsStore', () => {
     expect(store.fieldState('name')).toEqual({saving: false, error: null, success: true});
     expect(store.fieldState('update-channel')).toEqual({saving: false, error: 'Save failed', success: false});
   });
+
+  describe('network bands', () => {
+    const withBands = (networkBands: {wlan: string; disabledBands: string[]}[]): NodeEditState => ({
+      ...initialState,
+      networkBands,
+    });
+
+    it('starts without Wi-Fi networks and takes them from initialize', async () => {
+      const {NodeSettingsStore} = await import('./node-settings.store');
+      const store = new NodeSettingsStore();
+      const networks = [{id: 'DEFAULT__', name: 'Home', status: 'active' as const}];
+
+      store.initialize('My Extender', initialState, []);
+
+      expect(store.networksState()).toBe('idle');
+
+      store.initialize('My Extender', initialState, [], {state: 'ready', networks});
+
+      expect(store.networksState()).toBe('ready');
+      expect(store.networks()).toEqual(networks);
+    });
+
+    it('marks only the network whose bands differ from the baseline as dirty, and a switch back as clean', async () => {
+      const {NodeSettingsStore} = await import('./node-settings.store');
+      const store = new NodeSettingsStore();
+
+      store.initialize('My Extender', withBands([{wlan: 'Guest__', disabledBands: ['1']}]), []);
+      store.setNetworkBand('DEFAULT__', '1', false);
+
+      expect(store.networkDisabledBands('DEFAULT__')).toEqual(['1']);
+      expect(store.networkDisabledBands('DEFAULT__', true)).toEqual([]);
+      expect(store.fieldDirty('network-DEFAULT__')).toBe(true);
+      expect(store.fieldDirty('network-Guest__')).toBe(false);
+      expect(store.hasChanges()).toBe(true);
+
+      store.setNetworkBand('DEFAULT__', '1', true);
+
+      expect(store.fieldDirty('network-DEFAULT__')).toBe(false);
+      expect(store.hasChanges()).toBe(false);
+    });
+
+    it('commits one network without touching another', async () => {
+      const {NodeSettingsStore} = await import('./node-settings.store');
+      const store = new NodeSettingsStore();
+
+      store.initialize('My Extender', withBands([]), []);
+      store.setNetworkBand('DEFAULT__', '0', false);
+      store.setNetworkBand('Guest__', '1', false);
+      store.commit('network-DEFAULT__');
+
+      expect(store.networkDisabledBands('DEFAULT__', true)).toEqual(['0']);
+      expect(store.networkDisabledBands('Guest__', true)).toEqual([]);
+      expect(store.fieldDirty('network-Guest__')).toBe(true);
+    });
+
+    it('takes the re-read state for a network even when it differs from the request', async () => {
+      const {NodeSettingsStore} = await import('./node-settings.store');
+      const store = new NodeSettingsStore();
+
+      store.initialize('My Extender', withBands([{wlan: 'DEFAULT__', disabledBands: ['1']}]), []);
+      store.setNetworkBand('DEFAULT__', '1', true);
+      store.setNetworkBand('DEFAULT__', '0', false);
+      store.fail('network-DEFAULT__', 'Rejected');
+      store.beginReconciliation(['network-DEFAULT__']);
+      // The clear failed and the band-off command applied: every band is off.
+      store.reconcile('My Extender', withBands([{wlan: 'DEFAULT__', disabledBands: ['0', '1']}]), []);
+
+      expect(store.networkDisabledBands('DEFAULT__', true)).toEqual(['0', '1']);
+      expect(store.networkDisabledBands('DEFAULT__')).toEqual(['0', '1']);
+      expect(store.fieldState('network-DEFAULT__')).toEqual({saving: false, error: 'Rejected', success: false});
+      expect(store.reconciliation()).toBe('error');
+    });
+
+    it('confirms a written network from the re-read and reports a mismatch without changing anything', async () => {
+      const {NodeSettingsStore} = await import('./node-settings.store');
+      const store = new NodeSettingsStore();
+
+      store.initialize('My Extender', withBands([]), []);
+      store.setNetworkBand('DEFAULT__', '0', false);
+      store.commit('network-DEFAULT__');
+      store.beginReconciliation(['network-DEFAULT__']);
+
+      expect(store.confirms('My Extender', withBands([]))).toBe(false);
+      expect(store.confirms('My Extender', withBands([{wlan: 'DEFAULT__', disabledBands: ['0']}]))).toBe(true);
+      expect(store.reconciliation()).toBe('loading');
+
+      store.reconcile('My Extender', withBands([]), []);
+
+      expect(store.reconciliation()).toBe('error');
+      expect(store.fieldState('network-DEFAULT__').success).toBe(false);
+      expect(store.networkDisabledBands('DEFAULT__', true)).toEqual([]);
+    });
+  });
 });

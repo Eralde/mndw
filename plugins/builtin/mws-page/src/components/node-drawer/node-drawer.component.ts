@@ -25,6 +25,7 @@ import {NodeLoadService} from '../../services/node-load.service';
 import {WlanConfigStore} from '../../services/wlan-config.store';
 import {backhaulRadio} from '../mws-graph/link-quality';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
+import {buildSettingsNetworks} from '../node-settings/settings-networks';
 import {NodeSettingsStore} from '../../services/node-settings.store';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
 import {MWS_RENAME_API, type MwsRenameApi, RCI_MANAGER, TRANSLATOR} from '../../tokens';
@@ -57,6 +58,8 @@ interface PowerControlState {
 
 const UNAVAILABLE_POWER: MwsRadioPower = {value: null, available: false};
 const POWER_FALLBACK = 100;
+/** The re-read after a save waits this long before it looks again, when `show sc` does not yet hold what was sent. */
+export const RECONCILE_RETRY_DELAY_MS = 2000;
 
 function responseRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -241,6 +244,7 @@ export class NodeDrawerComponent implements OnDestroy {
     generation: number,
     signal: AbortSignal,
     reconciliation: boolean,
+    retried = false,
   ): Promise<void> {
     try {
       const responses = await this.rci.query([
@@ -248,6 +252,8 @@ export class NodeDrawerComponent implements OnDestroy {
         {path: 'show.sc.mws.member'},
         {path: 'show.sc.interface'},
         {path: 'show.interface'},
+        {path: 'show.sc.mws.wlan'},
+        {path: 'show.mws.wlan'},
       ], {signal});
 
       if (!this.isCurrentSettings(node, generation, signal)) {
@@ -291,11 +297,24 @@ export class NodeDrawerComponent implements OnDestroy {
 
       const state = parseNodeEditState(dhcp, member, node.mac);
       const segments = normalizeBridgeSegments(interfaceConfig, showInterfaces);
+      // The Wi-Fi networks are read in the same batch, but a refused read must not fail the other fields.
+      const networks = buildSettingsNetworks(responses[4], responses[5]);
+
+      if (reconciliation && !retried && !this.settingsStore.confirms(node.name, state)) {
+        // `show sc` may lag behind the running config: look once more before reporting a mismatch.
+        await this.pause(RECONCILE_RETRY_DELAY_MS, signal);
+
+        if (!this.isCurrentSettings(node, generation, signal)) {
+          return;
+        }
+
+        return this.loadSettings(node, generation, signal, true, true);
+      }
 
       if (reconciliation) {
-        this.settingsStore.reconcile(node.name, state, segments);
+        this.settingsStore.reconcile(node.name, state, segments, networks);
       } else {
-        this.settingsStore.initialize(node.name, state, segments);
+        this.settingsStore.initialize(node.name, state, segments, networks);
 
         if (this.editing) {
           this.settingsStore.setName(this.draft);
@@ -316,6 +335,65 @@ export class NodeDrawerComponent implements OnDestroy {
         this.settingsStore.failLoad(message);
       }
     }
+  }
+
+  protected retryNetworks(): void {
+    const node = this.node();
+
+    if (node === null || node.isController || this.settingsStore.reconciliation() !== 'idle') {
+      return;
+    }
+
+    this.cancelSettingsLoad();
+    this.settingsStore.beginNetworksLoad();
+
+    const controller = new AbortController();
+    const generation = this.settingsGeneration;
+
+    this.settingsAbortController = controller;
+    void this.loadNetworks(node, generation, controller.signal);
+  }
+
+  /** Reads only the Wi-Fi networks again: the other fields, and what the user typed in them, stay as they are. */
+  private async loadNetworks(node: MwsNode, generation: number, signal: AbortSignal): Promise<void> {
+    try {
+      const responses = await this.rci.query([
+        {path: 'show.sc.mws.wlan'},
+        {path: 'show.mws.wlan'},
+      ], {signal});
+
+      if (!this.isCurrentSettings(node, generation, signal)) {
+        return;
+      }
+
+      const answers: unknown[] = Array.isArray(responses) ? responses : [];
+
+      this.settingsStore.setNetworks(buildSettingsNetworks(answers[0], answers[1]));
+
+      this.settingsAbortController = null;
+    } catch {
+      if (this.isCurrentSettings(node, generation, signal)) {
+        this.settingsStore.setNetworks({state: 'error', networks: []});
+      }
+    }
+  }
+
+  private pause(milliseconds: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const finish = (): void => {
+        if (timer !== null) {
+          clearTimeout(timer);
+        }
+
+        signal.removeEventListener('abort', finish);
+        resolve();
+      };
+
+      timer = setTimeout(finish, milliseconds);
+
+      signal.addEventListener('abort', finish);
+    });
   }
 
   private isCurrentSettings(node: MwsNode, generation: number, signal: AbortSignal): boolean {

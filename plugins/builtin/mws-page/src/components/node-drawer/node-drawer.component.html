@@ -190,6 +190,7 @@
             <mws-node-settings
               [node]="n"
               (retryRequested)="retrySettings()"
+              (retryNetworksRequested)="retryNetworks()"
               (saved)="onSettingsSaved()"
               (reconcileRequested)="reconcileSettings()"
             />

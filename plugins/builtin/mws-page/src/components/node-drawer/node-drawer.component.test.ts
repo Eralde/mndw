@@ -17,7 +17,7 @@ import {MwsWriteService} from '../../services/mws-write.service';
 import {WlanConfigStore} from '../../services/wlan-config.store';
 import {MWS_RENAME_API, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import drawerTemplate from './node-drawer.component.html?raw';
-import {NodeDrawerComponent} from './node-drawer.component';
+import {NodeDrawerComponent, RECONCILE_RETRY_DELAY_MS} from './node-drawer.component';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
 
@@ -124,6 +124,8 @@ describe('NodeDrawerComponent', () => {
         {},
         {Bridge0: {iseg: {}}},
         {Bridge0: {id: 'Bridge0', type: 'Bridge', description: 'Home network'}},
+        {},
+        {},
       ])
     );
     availability = signal<ExtraFeaturesAvailability>('active');
@@ -390,7 +392,187 @@ describe('NodeDrawerComponent', () => {
       {path: 'show.sc.mws.member'},
       {path: 'show.sc.interface'},
       {path: 'show.interface'},
+      {path: 'show.sc.mws.wlan'},
+      {path: 'show.mws.wlan'},
     ], {});
+  });
+
+  describe('Wi-Fi networks', () => {
+    const MAC = '02:7d:4a:91:c3:21';
+    const networksAnswer = {
+      DEFAULT__: {ssid: {name: 'Home'}, enable: true, band: ['0', '1'], wpa: {psk: 'fake-psk-value-0001'}},
+      Guest__: {ssid: {name: 'Guest'}, enable: false, band: ['1']},
+    };
+
+    function settingsAnswer(options: {member?: unknown; networks?: unknown; schedule?: unknown} = {}): unknown[] {
+      return [
+        {},
+        options.member ?? [{member: MAC}],
+        {Bridge0: {iseg: {}}},
+        {Bridge0: {id: 'Bridge0', type: 'Bridge', description: 'Home network'}},
+        options.networks ?? networksAnswer,
+        options.schedule ?? {},
+      ];
+    }
+
+    function dualBand(): MwsNode | null {
+      const node = findNodeById(roots(), MAC);
+
+      return node === null ? null : {...node, wirelessBands: ['0', '1']};
+    }
+
+    async function flush(fixture: {detectChanges: () => void}): Promise<void> {
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+    }
+
+    afterEach(() => vi.useRealTimers());
+
+    it('lists the networks of the controller in the extender settings', async () => {
+      settingsQueue.mockReturnValueOnce(of(settingsAnswer({schedule: {DEFAULT__: {'disabled-by-schedule': true}}})));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+
+      const chips = [...fixture.nativeElement.querySelectorAll('[data-network] .network-chip')]
+        .map((chip) => (chip as HTMLElement).textContent?.trim());
+
+      expect(chips).toEqual(['Off by schedule', 'Off']);
+      expect(fixture.nativeElement.querySelectorAll('[data-network-band]')).toHaveLength(4);
+      expect(fixture.nativeElement.textContent).not.toContain('fake-psk-value-0001');
+    });
+
+    it('keeps the other fields editable when only the networks read fails, and rereads just the networks', async () => {
+      const refused = {status: [{status: 'error', code: '1', ident: 'Core::Command', message: 'no such command'}]};
+
+      settingsQueue
+        .mockReturnValueOnce(of(settingsAnswer({networks: refused})))
+        .mockReturnValueOnce(of([networksAnswer, {}]));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+
+      expect(fixture.nativeElement.querySelector('[data-action="retry-settings"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-field="name"]')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-networks-error]')).not.toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('no such command');
+
+      fixture.componentInstance.settingsStore.setName('Typed name');
+      fixture.nativeElement.querySelector<HTMLElement>('[data-action="retry-networks"]')?.click();
+      await flush(fixture);
+
+      expect(settingsQueue).toHaveBeenLastCalledWith([{path: 'show.sc.mws.wlan'}, {path: 'show.mws.wlan'}], {});
+      expect(fixture.nativeElement.querySelectorAll('[data-network]')).toHaveLength(2);
+      expect(fixture.componentInstance.settingsStore.draft()?.name).toBe('Typed name');
+    });
+
+    async function saveBandOff(
+      fixture: ReturnType<typeof TestBed.createComponent<NodeDrawerComponent>>,
+    ): Promise<void> {
+      const store = fixture.componentInstance.settingsStore;
+
+      store.setNetworkBand('DEFAULT__', '0', false);
+      store.beginReconciliation(['network-DEFAULT__']);
+      (fixture.componentInstance as unknown as {reconcileSettings(): void}).reconcileSettings();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    it('looks once more after 2 s when the re-read does not hold what was sent, then accepts the match', async () => {
+      const bandOff = {'wlan': 'DEFAULT__', 'disable-band': [{band: '0'}]};
+      const held = [{member: MAC, wlan: [bandOff]}];
+
+      settingsQueue
+        .mockReturnValueOnce(of(settingsAnswer()))
+        .mockReturnValueOnce(of(settingsAnswer()))
+        .mockReturnValueOnce(of(settingsAnswer({member: held})));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+      vi.useFakeTimers();
+      await saveBandOff(fixture);
+
+      expect(settingsQueue).toHaveBeenCalledTimes(2);
+      expect(fixture.componentInstance.settingsStore.reconciliation()).toBe('loading');
+
+      await vi.advanceTimersByTimeAsync(RECONCILE_RETRY_DELAY_MS);
+
+      expect(settingsQueue).toHaveBeenCalledTimes(3);
+      expect(fixture.componentInstance.settingsStore.reconciliation()).toBe('idle');
+      expect(fixture.componentInstance.settingsStore.networkDisabledBands('DEFAULT__', true)).toEqual(['0']);
+    });
+
+    it('does not look again or write to the store when the drawer closes during the 2 s wait', async () => {
+      settingsQueue.mockReturnValue(of(settingsAnswer()));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+      vi.useFakeTimers();
+      await saveBandOff(fixture);
+
+      const store = fixture.componentInstance.settingsStore;
+
+      fixture.destroy();
+      await vi.advanceTimersByTimeAsync(RECONCILE_RETRY_DELAY_MS * 3);
+
+      expect(settingsQueue).toHaveBeenCalledTimes(2);
+      expect(store.reconciliation()).toBe('loading');
+    });
+
+    it('does not look again or write to the store when another node is opened during the 2 s wait', async () => {
+      settingsQueue.mockReturnValue(of(settingsAnswer()));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+      const other = findNodeById(roots(), '02:7d:4a:91:c3:32');
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+      vi.useFakeTimers();
+      await saveBandOff(fixture);
+      fixture.componentRef.setInput('node', other);
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(RECONCILE_RETRY_DELAY_MS * 3);
+
+      const store = fixture.componentInstance.settingsStore;
+
+      // Two reads of the first node, one initial read of the second, and no retry of the first node's re-read.
+      expect(settingsQueue).toHaveBeenCalledTimes(3);
+      expect(store.reconciliation()).toBe('idle');
+      expect(store.draft()?.name).toBe(other?.name);
+      expect(store.networkDisabledBands('DEFAULT__')).toEqual([]);
+    });
+
+    it('reports a mismatch after the single retry and shows the re-read state', async () => {
+      settingsQueue.mockReturnValue(of(settingsAnswer()));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+      vi.useFakeTimers();
+      await saveBandOff(fixture);
+      await vi.advanceTimersByTimeAsync(RECONCILE_RETRY_DELAY_MS * 3);
+
+      const store = fixture.componentInstance.settingsStore;
+
+      expect(settingsQueue).toHaveBeenCalledTimes(3);
+      expect(store.reconciliation()).toBe('error');
+      expect(store.networkDisabledBands('DEFAULT__')).toEqual([]);
+    });
   });
 
   it('shows settings actions in the drawer footer only after a form change', async () => {

@@ -163,7 +163,7 @@ function createMember(index: number): MwsMemberRecord {
     ports: portsFor(index),
     fwUpdateAvailable: !offline && index % 4 === 0,
     fwUpdateSandboxes: [],
-    wirelessBands: isWireless ? ['2.4', '5'] : ['2.4'],
+    wirelessBands: isWireless ? ['0', '1'] : ['0'],
     deviceErrors: [],
     deleted: false,
     capabilities: {},

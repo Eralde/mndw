@@ -5,6 +5,7 @@ import {
   buildSetPortRoleQueries,
   buildSetStaticIpQueries,
   buildSetUpdateChannelQueries,
+  isWritableWlanId,
 } from './mws-rci-write';
 
 describe('mws RCI write builders', () => {
@@ -69,6 +70,15 @@ describe('mws RCI write builders', () => {
     expect(() => buildSetPortRoleQueries('02:7d:4a:91:c3:21', '0', 'invalid')).toThrow('invalid port role');
     expect(() => buildSetPortRoleQueries('02:7d:4a:91:c3:21', 'x', 'primary')).toThrow('invalid port');
     expect(() => buildSetPortRoleQueries('02:7d:4a:91:c3:21', '0', {segment: ''})).toThrow('invalid port role');
+  });
+});
+
+describe('isWritableWlanId', () => {
+  it('accepts the ids the band write accepts', () => {
+    expect(isWritableWlanId('DEFAULT__')).toBe(true);
+    expect(isWritableWlanId('Guest net')).toBe(false);
+    expect(isWritableWlanId('a'.repeat(33))).toBe(false);
+    expect(isWritableWlanId('')).toBe(false);
   });
 });
 

@@ -1,12 +1,26 @@
 <script setup lang="ts">
-import {computed, onMounted, onUnmounted, provide, ref} from 'vue';
-import type {PluginContext, ProjectedSeries, ProjectedSnapshot, ProjectRange, RefreshLoop} from '@mndw/sdk';
+import {computed, onMounted, onUnmounted, provide, ref, watchEffect} from 'vue';
+import type {PluginContext, ProjectedSnapshot, ProjectRange, RefreshLoop} from '@mndw/sdk';
 import {historyStatus} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import {useTranslator} from '@mndw/sdk/vue';
 import type {MndwSegmented} from '@mndw/ui';
 import {vMndwScrollbar} from '@mndw/ui-vue';
+import TemperatureLegend from './components/TemperatureLegend.vue';
 import TelemetryNote from './components/TelemetryNote.vue';
+import {openSettingsDialog} from './services/open-settings-dialog.js';
+import {
+  chartBands,
+  formatLegendValue,
+  isOutdated,
+  lastKnownValue,
+  parseHiddenSeries,
+  pointsSpan,
+  type SeriesId,
+  shownSeries,
+  supportedSeries,
+  unionValueDomain,
+} from './series.js';
 
 const props = defineProps<{ctx: PluginContext}>();
 provide('mndw:plugin-i18n', props.ctx.i18n);
@@ -25,6 +39,10 @@ const RANGES: readonly {key: ProjectRange; label: string}[] = [
   {key: '7d', label: 'range-7d'},
   {key: '30d', label: 'range-30d'},
 ];
+
+const HIDDEN_SERIES_KEY = 'hidden-series';
+// One slot of the daemon's history grid: the legend shows the newest value, so data cannot change faster.
+const REFRESH_INTERVAL_MS = 3 * 60_000;
 
 const selectedRange = ref<ProjectRange>('1d');
 const snapshot = ref<ProjectedSnapshot | null>(null);
@@ -60,36 +78,42 @@ const lastSuccessTime = computed(() => {
     ? timeOptions
     : {...timeOptions, year: 'numeric', month: 'short', day: 'numeric'});
 });
-const temp = computed<ProjectedSeries | null>(() => snapshot.value?.keys.temp ?? null);
+const supported = computed(() => supportedSeries(snapshot.value));
+const hiddenSeries = ref<SeriesId[]>([]);
+const shown = computed(() => shownSeries(supported.value, hiddenSeries.value));
 const gatheringEnabled = computed(() => {
   return gatheringFromStream.value ?? activeSnapshot.value?.gathering.enabled ?? true;
 });
 const sessionConfigured = computed(() => {
   return activeSnapshot.value?.sessionConfigured ?? snapshot.value?.sessionConfigured ?? true;
 });
-const hasData = computed(() => (temp.value?.segments.length ?? 0) > 0);
+const hasData = computed(() => shown.value.some(({data}) => data.segments.length > 0));
 const sessionRequired = computed(() => {
   return (selectedRange.value === '7d' || selectedRange.value === '30d') && activeSnapshot.value != null && !activeSnapshot.value.sessionConfigured;
 });
 
-const timeDomain = computed(() => {
-  const points = temp.value?.points;
+const timeDomain = computed(() => pointsSpan(shown.value));
+const valueDomain = computed(() => unionValueDomain(shown.value));
+const bands = computed(() => chartBands(shown.value));
+const chartSeries = computed(() => {
+  return shown.value.map((item) => ({
+    id: item.id,
+    label: t(item.labelKey),
+    data: item.data.points,
+    segments: item.data.segments,
+    color: item.color,
+  }));
+});
+const legendItems = computed(() => {
+  const clock = snapshot.value?.clock;
 
-  if (!points || points.length === 0) {
-    return undefined;
-  }
-
-  const start = points[0]?.time;
-  const end = points[points.length - 1]?.time;
-
-  if (
-    start === undefined || end === undefined
-    || !Number.isFinite(start) || !Number.isFinite(end) || start >= end
-  ) {
-    return undefined;
-  }
-
-  return {start, end};
+  return shown.value.map((item) => ({
+    id: item.id,
+    label: t(item.labelKey),
+    color: item.color,
+    value: formatLegendValue(lastKnownValue(item.data)),
+    outdated: isOutdated(item.data, clock),
+  }));
 });
 
 const valueFormatter = (value: number): string => `${value.toFixed(1)}°C`;
@@ -111,10 +135,9 @@ const timeFormatter = computed(() => {
 });
 
 const lastPointTime = computed(() => {
-  const points = temp.value?.points;
-  const lastPoint = points?.[points.length - 1];
+  const end = timeDomain.value?.end;
 
-  return lastPoint === undefined ? null : timeFormatter.value(lastPoint.time);
+  return end === undefined ? null : timeFormatter.value(end);
 });
 const showTelemetryNote = computed(() => sessionRequired.value || !gatheringEnabled.value);
 
@@ -141,7 +164,7 @@ const startLoop = (range: ProjectRange): void => {
 
       return props.ctx.telemetry.fetchProjected(range, {signal});
     },
-    intervalMs: 15 * 60_000,
+    intervalMs: REFRESH_INTERVAL_MS,
     onSuccess: (result: ProjectedSnapshot) => {
       snapshot.value = result;
       loadedRange.value = range;
@@ -198,7 +221,46 @@ const onRangeChange = (event: Event): void => {
   }
 };
 
+let hiddenChanged = false;
+
+const onHiddenChange = (hidden: SeriesId[]): void => {
+  hiddenChanged = true;
+  hiddenSeries.value = hidden;
+  void props.ctx.storage.instance.set(HIDDEN_SERIES_KEY, JSON.stringify(hidden)).catch((caught: unknown) => {
+    console.warn('[cpu-temp-widget] could not persist', HIDDEN_SERIES_KEY, caught);
+  });
+};
+
+const openSettings = (): void => {
+  openSettingsDialog(props.ctx, {
+    supported: supported.value.map((item) => item.id),
+    hidden: hiddenSeries.value,
+    onHiddenChange,
+    translator,
+  });
+};
+
+// With a single series the dialog would hold one disabled box and offer nothing.
+const canChoose = computed(() => supported.value.length >= 2);
+
+// The translator is reactive, so the action label follows the locale.
+watchEffect(() => {
+  if (props.ctx.kind === 'widget') {
+    props.ctx.tile.setActions(
+      canChoose.value ? [{id: 'settings', icon: 'settings', label: t('settings'), onClick: openSettings}] : [],
+    );
+  }
+});
+
 onMounted(() => {
+  void props.ctx.storage.instance.get(HIDDEN_SERIES_KEY).then((raw) => {
+    if (!hiddenChanged) {
+      hiddenSeries.value = parseHiddenSeries(raw);
+    }
+  }).catch((caught: unknown) => {
+    console.warn('[cpu-temp-widget] could not read', HIDDEN_SERIES_KEY, caught);
+  });
+
   let started = false;
   gatheringSubscription = props.ctx.telemetry.gathering$.subscribe((state) => {
     gatheringFromStream.value = state.enabled;
@@ -249,7 +311,7 @@ onUnmounted(() => {
       {{ historyStatusLabel }}
     </span>
     <template v-if="!sessionRequired">
-      <div v-if="loading && !error && (temp === null || !temp.supported)" class="app__message" role="status">
+      <div v-if="loading && !error && supported.length === 0" class="app__message" role="status">
         {{ t('loading') }}
       </div>
       <div v-else-if="error && !activeSnapshot" class="app__error mndw-alert mndw-alert--danger" role="alert">
@@ -263,24 +325,25 @@ onUnmounted(() => {
           @click="retry"
         >{{ t('stale.retry') }}</mndw-button>
       </div>
-      <div v-else-if="!loading && temp && !temp.supported" class="app__message" role="status">
+      <div v-else-if="!loading && snapshot !== null && supported.length === 0" class="app__message" role="status">
         {{ t('unsupported') }}
       </div>
-      <template v-else-if="temp">
+      <template v-else-if="shown.length > 0">
         <div class="chart-wrapper" :class="{'chart-wrapper--loading': loading}" :aria-busy="loading">
           <span v-if="loading" class="app__sr-only" role="status">{{ t('loading') }}</span>
           <span v-if="!hasData" class="app__message">{{ t('empty') }}</span>
           <mndw-line-chart
-            :series.prop="[{id: 'mean', label: t('title'), data: temp.points, segments: temp.segments, color: 'accent'}]"
-            :bands.prop="temp.bands"
+            :series.prop="chartSeries"
+            :bands.prop="bands"
             :domain.prop="timeDomain"
-            :valueDomain.prop="temp.valueDomain"
+            :valueDomain.prop="valueDomain"
             :value-label="t('title')"
             :valueFormatter.prop="valueFormatter"
             :timeFormatter.prop="timeFormatter"
             :empty-label="t('empty')"
             :aria-label="t('title')"
           />
+          <TemperatureLegend :items="legendItems" />
         </div>
       </template>
     </template>

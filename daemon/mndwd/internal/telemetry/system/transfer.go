@@ -100,6 +100,10 @@ func (e *Engine) transferPending(path string, offsetMs int64, recreateInvalid bo
 }
 
 func (e *Engine) removePending(path string) error {
+	if err := e.cfg.FS.Remove(path + ".widen"); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return fmt.Errorf("%w: remove widened pending file: %w", ring.ErrIO, err)
+	}
+
 	if err := e.cfg.FS.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("%w: remove pending file: %w", ring.ErrIO, err)
 	}

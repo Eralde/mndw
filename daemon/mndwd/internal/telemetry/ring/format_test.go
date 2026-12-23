@@ -104,6 +104,40 @@ func TestSchemaEqualDetectsEachField(t *testing.T) {
 	}
 }
 
+func TestStrictSchemaPrefixRequiresMatchingGridAndValues(t *testing.T) {
+	base := SystemSchema(KindHistory)
+	widened := cloneTestSchema(base)
+	widened.Values = append(widened.Values, ValueSpec{Name: "wifi24", Unit: "millicelsius"})
+
+	if !isStrictSchemaPrefix(base, widened) {
+		t.Fatal("original schema should be a strict prefix of widened schema")
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*Schema)
+	}{
+		{name: "same value count", mutate: func(schema *Schema) { schema.Values = schema.Values[:len(base.Values)] }},
+		{name: "kind", mutate: func(schema *Schema) { schema.Kind = KindPending }},
+		{name: "step", mutate: func(schema *Schema) { schema.StepMs++ }},
+		{name: "capacity", mutate: func(schema *Schema) { schema.Capacity++ }},
+		{name: "existing value", mutate: func(schema *Schema) { schema.Values[0].Name = "load" }},
+		{name: "existing unit", mutate: func(schema *Schema) { schema.Values[2].Unit = "celsius" }},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			other := cloneTestSchema(widened)
+
+			test.mutate(&other)
+
+			if isStrictSchemaPrefix(base, other) {
+				t.Fatal("mismatched schema accepted as a strict prefix")
+			}
+		})
+	}
+}
+
 func TestRowRoundTrip(t *testing.T) {
 	schema := SystemSchema(KindHistory)
 	slot := int64(9_999_999)

@@ -126,6 +126,10 @@ The table exposes parts `toolbar`, `viewport`, `table`, `caption`, `header`, `he
 also has class `mndw-table-viewport` and is the only horizontal scroll owner. Keep controls in a light-DOM sibling
 region named `mndw-table-controls`; the class and part are stable hooks for host and framework consumers.
 
+Every row, the last one included, has a bottom border. When you draw your own border around the viewport
+(`mndw-table::part(viewport) { border: ... }`), set `--mndw-table-last-row-border: 0` on the table so the last row's
+line does not sit next to the viewport's and read as a double line.
+
 Rich cells use a `CellRenderer` with `mount`, `update`, and `destroy`, supplied through `column.renderer`. Renderers
 mount into parked light-DOM nodes so plugin cell styles apply. The `@mndw/ui-svelte`, `@mndw/ui-vue`, and
 `@mndw/ui-angular` adapters render on mount/update and unmount on destroy. Host startup registers `@mndw/ui` before

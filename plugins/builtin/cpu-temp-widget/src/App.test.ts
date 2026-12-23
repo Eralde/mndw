@@ -3,9 +3,12 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {type App as VueApp, createApp, nextTick} from 'vue';
-import type {PluginTelemetry, TelemetryGathering} from '@mndw/sdk';
+import type {PluginStorage, PluginTelemetry, TelemetryGathering} from '@mndw/sdk';
 import {type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import App from './App.vue';
+
+// One slot of the daemon's history grid.
+const REFRESH_MS = 3 * 60_000;
 
 const appSource = readFileSync(join(import.meta.dirname, 'App.vue'), 'utf8');
 
@@ -80,6 +83,53 @@ function createGatheringStream(): {
   };
 }
 
+type Sample = readonly [time: number, value: number | null];
+
+const projectedSeries = (samples: readonly Sample[], options: {supported?: boolean; band?: boolean} = {}) => {
+  const points = samples.map(([time, value]) => ({time, value: value ?? Number.NaN}));
+  const known = points.filter((point) => Number.isFinite(point.value));
+
+  return {
+    supported: options.supported ?? true,
+    unit: 'celsius' as const,
+    points,
+    segments: known.length === 0 ? [] : [{data: known}],
+    bands: options.band === true
+      ? [{id: 'range-0', data: [{time: 1000, min: 1, max: 2}], color: 'accent' as const}]
+      : [],
+    valueDomain: {min: Math.min(...known.map((point) => point.value), 0), max: 60},
+  };
+};
+
+const CURRENT_CLOCK = {state: 'anchored', historyEndMs: 2000, historyCurrent: true, replayPending: false} as const;
+
+const radioSnapshot = (
+  keys: Record<string, ReturnType<typeof projectedSeries>>,
+  clock: object | undefined = CURRENT_CLOCK,
+) => ({keys, clock, gathering: {enabled: true}, sessionConfigured: true});
+
+const allSeries = {
+  temp: projectedSeries([[1000, 50], [2000, 52.4]], {band: true}),
+  temp_wifi24: projectedSeries([[1000, 40], [2000, 41.6]]),
+  temp_wifi5: projectedSeries([[1000, 44], [2000, null]]),
+};
+
+const chartOf = (): HTMLElement & {series: {id: string; label: string; color: string}[]; bands: unknown[]} => {
+  const chart = host.querySelector('mndw-line-chart');
+
+  if (chart === null) {
+    throw new Error('line chart was not rendered');
+  }
+
+  return chart as never;
+};
+
+const legendTexts = (): string[] => {
+  return [...host.querySelectorAll('.legend__item')].map((item) =>
+    item.textContent?.replace(/\s+/gu, ' ').trim() ?? ''
+  );
+};
+
 afterEach(() => {
   app?.unmount();
   app = null;
@@ -97,9 +147,23 @@ async function flushPromises(): Promise<void> {
   await nextTick();
 }
 
+async function openSettings(testContext: TestPluginContext): Promise<HTMLElement> {
+  testContext.tile.actions[0]?.onClick?.();
+  await flushPromises();
+
+  const layer = testContext.overlay.openLayers[0];
+
+  if (layer === undefined) {
+    throw new Error('settings dialog was not opened');
+  }
+
+  return layer.contentElement;
+}
+
 function mountApp(
   overrides: {
     telemetry?: Partial<PluginTelemetry>;
+    storage?: {instance: PluginStorage};
     i18n?: ReturnType<typeof createTestI18n>;
   } = {},
 ): TestPluginContext {
@@ -110,7 +174,13 @@ function mountApp(
 
   fixture = createTestPluginContext({
     i18n: overrides.i18n ?? createTestI18n({
-      'title': 'CPU temperature',
+      'title': 'Temperature',
+      'series.cpu': 'CPU',
+      'series.wifi24': 'Wi-Fi 2.4 GHz',
+      'series.wifi5': 'Wi-Fi 5 GHz',
+      'legend.outdated': 'outdated',
+      'settings': 'Temperature settings',
+      'settings.series': 'Show on chart',
       'loading': 'Loading…',
       'empty': 'Gathering data…',
       'error': 'Error',
@@ -135,6 +205,7 @@ function mountApp(
       fetchProjected: vi.fn().mockResolvedValue(supportedSnapshot(1000, 2000)),
       ...overrides.telemetry,
     },
+    storage: overrides.storage,
   });
 
   fixture.context.navigation.href = (): string => '/settings/general';
@@ -164,7 +235,7 @@ describe('App', () => {
     mountApp({telemetry: {fetchProjected}});
     await flushPromises();
 
-    vi.advanceTimersByTime(15 * 60_000);
+    vi.advanceTimersByTime(REFRESH_MS);
     await flushPromises();
 
     const notice = host.querySelector<HTMLElement>('.app__stale');
@@ -194,7 +265,7 @@ describe('App', () => {
     expect(host.querySelector('.app__stale')).toBeNull();
     expect(host.querySelector('mndw-line-chart')).not.toBeNull();
 
-    vi.advanceTimersByTime(15 * 60_000 - 1);
+    vi.advanceTimersByTime(REFRESH_MS - 1);
     await flushPromises();
     expect(fetchProjected).toHaveBeenCalledTimes(4);
 
@@ -248,14 +319,14 @@ describe('App', () => {
     mountApp({telemetry: {fetchProjected}});
     await flushPromises();
 
-    vi.advanceTimersByTime(15 * 60_000);
+    vi.advanceTimersByTime(REFRESH_MS);
     await flushPromises();
 
     expect(host.querySelector('.app__stale')?.textContent).toContain('23:40');
     expect(host.querySelector('.app__stale')?.textContent).not.toContain('2025');
 
     vi.setSystemTime(new Date(2025, 10, 16, 0, 5));
-    vi.advanceTimersByTime(15 * 60_000);
+    vi.advanceTimersByTime(REFRESH_MS);
     await flushPromises();
 
     const notice = host.querySelector('.app__stale');
@@ -281,7 +352,7 @@ describe('App', () => {
     mountApp({telemetry: {fetchProjected}});
     await flushPromises();
 
-    vi.advanceTimersByTime(15 * 60_000);
+    vi.advanceTimersByTime(REFRESH_MS);
     await flushPromises();
 
     host.querySelector<HTMLElement>('.app__stale mndw-button')?.click();
@@ -324,7 +395,7 @@ describe('App', () => {
     mountApp({telemetry: {fetchProjected}});
     await flushPromises();
 
-    vi.advanceTimersByTime(15 * 60_000);
+    vi.advanceTimersByTime(REFRESH_MS);
     await flushPromises();
 
     host.querySelector<HTMLElement>('.app__stale mndw-button')?.click();
@@ -606,7 +677,7 @@ describe('App', () => {
   });
 
   it('updates the host tile title after a locale switch and keeps history status in the body', async () => {
-    const i18n = createTestI18n({title: 'CPU temperature'});
+    const i18n = createTestI18n({title: 'Temperature'});
     const {tileTitles} = mountApp({
       i18n,
       telemetry: {
@@ -619,13 +690,202 @@ describe('App', () => {
 
     await flushPromises();
 
-    expect(tileTitles.at(-1)).toBe('CPU temperature');
+    expect(tileTitles.at(-1)).toBe('Temperature');
     expect(host.querySelector('.app__header')).toBeNull();
     expect(host.querySelector('[data-testid="history-status"]')).not.toBeNull();
 
-    i18n.setLocale('ru', {title: 'Температура CPU'});
+    i18n.setLocale('ru', {title: 'Температура'});
     await nextTick();
 
-    expect(tileTitles.at(-1)).toBe('Температура CPU');
+    expect(tileTitles.at(-1)).toBe('Температура');
+  });
+
+  it('draws one line per supported series with its color and a legend of whole-degree values', async () => {
+    mountApp({telemetry: {fetchProjected: vi.fn().mockResolvedValue(radioSnapshot(allSeries))}});
+    await flushPromises();
+
+    expect(chartOf().series.map(({id, label, color}) => ({id, label, color}))).toEqual([
+      {id: 'cpu', label: 'CPU', color: 'accent'},
+      {id: 'wifi24', label: 'Wi-Fi 2.4 GHz', color: 'success'},
+      {id: 'wifi5', label: 'Wi-Fi 5 GHz', color: 'warning'},
+    ]);
+    expect(legendTexts()).toEqual(['CPU 52°C', 'Wi-Fi 2.4 GHz 42°C', 'Wi-Fi 5 GHz 44°C outdated']);
+  });
+
+  it('keeps the CPU-only tile when the daemon publishes no radio keys', async () => {
+    const testContext = mountApp({
+      telemetry: {fetchProjected: vi.fn().mockResolvedValue(radioSnapshot({temp: allSeries.temp}))},
+    });
+
+    await flushPromises();
+
+    expect(chartOf().series.map(({id}) => id)).toEqual(['cpu']);
+    expect(legendTexts()).toEqual(['CPU 52°C']);
+    expect(testContext.tile.actions).toEqual([]);
+  });
+
+  it('draws the min/max band only for a single line, in that line\'s color', async () => {
+    const fetchProjected = vi.fn().mockResolvedValue(radioSnapshot(allSeries));
+    const testContext = mountApp({telemetry: {fetchProjected}});
+
+    await flushPromises();
+    expect(chartOf().bands).toEqual([]);
+
+    const dialog = await openSettings(testContext);
+
+    for (const box of dialog.querySelectorAll<HTMLElement & {checked: boolean}>('mndw-checkbox')) {
+      if (box.textContent?.includes('Wi-Fi')) {
+        box.checked = false;
+        box.dispatchEvent(new Event('change'));
+        await flushPromises();
+      }
+    }
+
+    expect(chartOf().series.map(({id}) => id)).toEqual(['cpu']);
+    expect(chartOf().bands).toEqual([{id: 'range-0', data: [{time: 1000, min: 1, max: 2}], color: 'accent'}]);
+  });
+
+  it('marks only a series whose newest known point is older than the newest slot, and only when history is current', async () => {
+    const fetchProjected = vi.fn()
+      .mockResolvedValueOnce(radioSnapshot(allSeries))
+      .mockResolvedValueOnce(radioSnapshot(allSeries, {...CURRENT_CLOCK, historyCurrent: false}))
+      .mockResolvedValueOnce(radioSnapshot({
+        ...allSeries,
+        temp_wifi5: projectedSeries([[1000, null], [2000, null]]),
+      }));
+
+    vi.useFakeTimers();
+    mountApp({telemetry: {fetchProjected}});
+    await flushPromises();
+    expect(legendTexts()[2]).toBe('Wi-Fi 5 GHz 44°C outdated');
+    expect(legendTexts().filter((text) => text.includes('outdated'))).toHaveLength(1);
+
+    vi.advanceTimersByTime(REFRESH_MS);
+    await flushPromises();
+    expect(legendTexts()).toEqual(['CPU 52°C', 'Wi-Fi 2.4 GHz 42°C', 'Wi-Fi 5 GHz 44°C']);
+
+    vi.advanceTimersByTime(REFRESH_MS);
+    await flushPromises();
+    expect(legendTexts()[2]).toBe('Wi-Fi 5 GHz — outdated');
+  });
+
+  it('shows the unsupported message only when no series is supported', async () => {
+    const unsupported = projectedSeries([], {supported: false});
+    const fetchProjected = vi.fn()
+      .mockResolvedValueOnce(radioSnapshot({temp: unsupported, temp_wifi24: allSeries.temp_wifi24}))
+      .mockResolvedValueOnce(radioSnapshot({temp: unsupported, temp_wifi24: unsupported}));
+
+    vi.useFakeTimers();
+    mountApp({telemetry: {fetchProjected}});
+    await flushPromises();
+
+    expect(chartOf().series.map(({id}) => id)).toEqual(['wifi24']);
+    expect(host.querySelector('.app__message[role="status"]')).toBeNull();
+
+    vi.advanceTimersByTime(REFRESH_MS);
+    await flushPromises();
+
+    expect(host.querySelector('mndw-line-chart')).toBeNull();
+    expect(host.querySelector('.app__message[role="status"]')?.textContent).toContain('Unsupported');
+  });
+
+  it('unions the value domains of the shown lines', async () => {
+    mountApp({
+      telemetry: {
+        fetchProjected: vi.fn().mockResolvedValue(radioSnapshot({
+          temp: allSeries.temp,
+          temp_wifi5: {...allSeries.temp_wifi5, valueDomain: {min: 30, max: 80}},
+        })),
+      },
+    });
+    await flushPromises();
+
+    expect((chartOf() as unknown as {valueDomain: unknown}).valueDomain).toEqual({min: 0, max: 80});
+  });
+
+  it('offers only supported series in settings, saves the hidden set and keeps the last one checked', async () => {
+    const testContext = mountApp({
+      telemetry: {
+        fetchProjected: vi.fn().mockResolvedValue(
+          radioSnapshot({temp: allSeries.temp, temp_wifi5: allSeries.temp_wifi5}),
+        ),
+      },
+    });
+
+    await flushPromises();
+
+    const dialog = await openSettings(testContext);
+    const boxes = [...dialog.querySelectorAll<HTMLElement & {checked: boolean; disabled: boolean}>('mndw-checkbox')];
+
+    expect(dialog.querySelector('legend')?.textContent).toBe('Show on chart');
+    expect(boxes.map((box) => box.textContent?.trim())).toEqual(['CPU', 'Wi-Fi 5 GHz']);
+
+    const [cpuBox] = boxes;
+
+    if (cpuBox === undefined) {
+      throw new Error('CPU checkbox was not rendered');
+    }
+
+    cpuBox.checked = false;
+    cpuBox.dispatchEvent(new Event('change'));
+    await flushPromises();
+
+    expect(await testContext.context.storage.instance.get('hidden-series')).toBe('["cpu"]');
+    expect(chartOf().series.map(({id}) => id)).toEqual(['wifi5']);
+    expect(boxes.map((box) => box.disabled)).toEqual([false, true]);
+  });
+
+  it('restores the hidden set from instance storage', async () => {
+    const stored = new Map([['hidden-series', '["cpu","bogus"]']]);
+
+    mountApp({
+      telemetry: {fetchProjected: vi.fn().mockResolvedValue(radioSnapshot(allSeries))},
+      storage: {
+        instance: {
+          get: (key: string) => Promise.resolve(stored.get(key) ?? null),
+          set: () => Promise.resolve(),
+          delete: () => Promise.resolve(),
+          keys: () => Promise.resolve([...stored.keys()]),
+        },
+      },
+    });
+    await flushPromises();
+
+    expect(chartOf().series.map(({id}) => id)).toEqual(['wifi24', 'wifi5']);
+  });
+
+  it('keeps a choice made before the stored hidden set arrives', async () => {
+    let resolveStored: ((raw: string | null) => void) | undefined;
+    const stored = new Promise<string | null>((resolve) => {
+      resolveStored = resolve;
+    });
+    const testContext = mountApp({
+      telemetry: {fetchProjected: vi.fn().mockResolvedValue(radioSnapshot(allSeries))},
+      storage: {
+        instance: {
+          get: () => stored,
+          set: () => Promise.resolve(),
+          delete: () => Promise.resolve(),
+          keys: () => Promise.resolve([]),
+        },
+      },
+    });
+
+    await flushPromises();
+
+    const dialog = await openSettings(testContext);
+    const wifiBox = [...dialog.querySelectorAll<HTMLElement & {checked: boolean}>('mndw-checkbox')]
+      .find((box) => box.textContent?.includes('2.4'));
+
+    if (wifiBox === undefined) {
+      throw new Error('2.4 GHz checkbox was not rendered');
+    }
+
+    wifiBox.checked = false;
+    wifiBox.dispatchEvent(new Event('change'));
+    resolveStored?.('["cpu"]');
+    await flushPromises();
+
+    expect(chartOf().series.map(({id}) => id)).toEqual(['cpu', 'wifi5']);
   });
 });

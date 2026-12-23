@@ -10,7 +10,6 @@ import {
   focusRing,
   hostTypography,
   invalidField,
-  surfaceHover,
   touchTarget,
 } from '../styles/base.js';
 
@@ -99,12 +98,15 @@ export class MndwSlider extends LitElement {
       height: var(--_mndw-slider-track-h, var(--mndw-slider-track-h));
       flex: 1 1 auto;
       border-radius: var(--_mndw-slider-track-h, var(--mndw-slider-track-h));
-      background: var(--mndw-surface);
+      /* The border color keeps about 3:1 against surface, surface-raised and surface-hover in both themes (the
+         non-text contrast minimum); the plain surface color matched a settings card, and a translucent mix of the
+         border was too faint (about 1.5:1). */
+      background: var(--mndw-border);
       box-shadow: 0 0 0 var(--mndw-border-w) var(--_mndw-field-border, transparent);
     }
 
     :host(:not([disabled]):not([aria-disabled='true']):not([invalid]):not([aria-invalid='true'])) [part='track']:hover {
-      ${surfaceHover}
+      background: color-mix(in srgb, var(--mndw-border) 80%, var(--mndw-text));
     }
 
     [part='fill'] {

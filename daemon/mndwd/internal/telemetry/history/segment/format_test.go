@@ -287,7 +287,7 @@ func TestDecodeHeaderRejectsCorruption(t *testing.T) {
 	}{
 		{name: "magic", mutate: func(header []byte) { header[0] ^= 0xff }},
 		{name: "crc", mutate: func(header []byte) { header[len(header)-4] ^= 0xff }},
-		{name: "version", mutate: func(header []byte) { binary.LittleEndian.PutUint16(header[8:10], 2) }},
+		{name: "version", mutate: func(header []byte) { binary.LittleEndian.PutUint16(header[8:10], 0) }},
 	}
 
 	for _, test := range tests {

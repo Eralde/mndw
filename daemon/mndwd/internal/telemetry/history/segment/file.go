@@ -121,6 +121,7 @@ func Create(path string, header Header) (*Segment, error) {
 }
 
 // Open opens a segment, repairing torn tails and moving invalid headers aside.
+// Headers written by a newer version are preserved and returned as errors.
 func Open(path string) (*Segment, error) {
 	return open(path, false)
 }
@@ -200,7 +201,13 @@ func readHeader(reader io.ReaderAt, fileSize int64) (Header, int64, error) {
 		return invalid("bad magic")
 	}
 
-	if binary.LittleEndian.Uint16(prefix[8:10]) != formatVersion {
+	version := binary.LittleEndian.Uint16(prefix[8:10])
+
+	if version > formatVersion {
+		return Header{}, 0, fmt.Errorf("%w: %d", ErrNewerVersion, version)
+	}
+
+	if version != formatVersion {
 		return invalid("unsupported version")
 	}
 

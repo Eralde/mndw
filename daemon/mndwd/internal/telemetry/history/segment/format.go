@@ -25,6 +25,8 @@ const (
 var (
 	// ErrInvalidHeader reports an invalid or unsupported segment header.
 	ErrInvalidHeader = errors.New("history segment: invalid header")
+	// ErrNewerVersion reports a segment written by a format version this binary does not understand.
+	ErrNewerVersion = errors.New("history segment: newer format version")
 	// ErrInvalidBlock reports an invalid segment block or record.
 	ErrInvalidBlock = errors.New("history segment: invalid block")
 	// ErrDamaged reports that a segment header was moved to its .damaged path.
@@ -257,7 +259,13 @@ func DecodeHeader(encoded []byte) (Header, error) {
 		return invalid("bad magic")
 	}
 
-	if binary.LittleEndian.Uint16(encoded[8:10]) != formatVersion {
+	version := binary.LittleEndian.Uint16(encoded[8:10])
+
+	if version > formatVersion {
+		return Header{}, fmt.Errorf("%w: %d", ErrNewerVersion, version)
+	}
+
+	if version != formatVersion {
 		return invalid("unsupported version")
 	}
 

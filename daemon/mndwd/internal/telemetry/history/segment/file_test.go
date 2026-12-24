@@ -269,6 +269,50 @@ func TestBadHeaderMovesFileToDamagedPath(t *testing.T) {
 	}
 }
 
+func TestNewerFormatVersionIsPreserved(t *testing.T) {
+	headerBytes, err := EncodeHeader(gaugeHeader())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	headerBytes[8] = byte(formatVersion + 1)
+	headerBytes[9] = 0
+	path := filepath.Join(t.TempDir(), "history.seg")
+
+	if err := os.WriteFile(path, headerBytes, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := Open(path); !errors.Is(err, ErrNewerVersion) || errors.Is(err, ErrInvalidHeader) {
+		t.Fatalf("Open() error = %v, want distinct ErrNewerVersion", err)
+	}
+
+	if _, err := OpenReadOnly(path); !errors.Is(err, ErrNewerVersion) {
+		t.Fatalf("OpenReadOnly() error = %v, want ErrNewerVersion", err)
+	}
+
+	if _, err := DecodeHeader(headerBytes); !errors.Is(err, ErrNewerVersion) {
+		t.Fatalf("DecodeHeader() error = %v, want ErrNewerVersion", err)
+	}
+
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("newer-version file was moved: %v", err)
+	}
+
+	if _, err := os.Stat(path + ".damaged"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("damaged aside was created: %v", err)
+	}
+
+	after, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(after, headerBytes) {
+		t.Fatal("newer-version file changed during open")
+	}
+}
+
 func TestSecondBadHeaderUsesAnotherDamagedPath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.seg")
 	badHeader, err := EncodeHeader(gaugeHeader())

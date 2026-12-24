@@ -23,6 +23,8 @@ function stylesText(styles: unknown): string {
   return String(styles);
 }
 
+// A `token` is the text the hover rule body must contain: a design token, or for the slider track the one color-mix of
+// two tokens that moves the border color toward the text color.
 const hoverRules = [
   {element: 'primary button', part: 'button', styles: MndwButton.styles,
     selector: ':host([variant=\'primary\']) button:not(:disabled):hover', token: '--mndw-accent-hover', guarded: true},
@@ -79,7 +81,7 @@ const hoverRules = [
   {element: 'slider track', part: 'track', styles: MndwSlider.styles,
     selector:
       ':host(:not([disabled]):not([aria-disabled=\'true\']):not([invalid]):not([aria-invalid=\'true\'])) [part=\'track\']:hover',
-    token: '--mndw-surface-hover', guarded: true},
+    token: 'color-mix(in srgb, var(--mndw-border) 80%, var(--mndw-text))', guarded: true},
   {element: 'slider thumb', part: 'thumb', styles: MndwSlider.styles,
     selector:
       ':host(:not([disabled]):not([aria-disabled=\'true\']):not([invalid]):not([aria-invalid=\'true\'])) [part=\'thumb\']:hover',

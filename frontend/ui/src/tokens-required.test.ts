@@ -5,8 +5,12 @@ import {describe, expect, it} from 'vitest';
 import {TOKENS_REQUIRED} from './tokens-required.js';
 
 const TOKEN_REFERENCE = /var\(\s*(--mndw-[a-z0-9-]+)([^)]*)\)/g;
-const COMPONENT_LOCAL_PERIOD_FALLBACKS = new Map([
+// Optional per-component overrides that a caller may set and that have no design token behind them. The fallback is
+// the component's own default and stays in that component's file. A value is what TOKEN_REFERENCE captures: up to the
+// first closing parenthesis, so a nested var() is cut before its own.
+const COMPONENT_LOCAL_FALLBACKS = new Map([
   ['--mndw-spinner-period', {fileSuffix: '/spinner/spinner.ts', value: ', 900ms'}],
+  ['--mndw-table-last-row-border', {fileSuffix: '/table/table.ts', value: ', 1px solid var(--mndw-border'}],
 ]);
 
 // Declared by the shared scrollbar core on the element it draws on, not by tokens.css; a caller reserves the bar's width
@@ -58,7 +62,7 @@ describe('TOKENS_REQUIRED', () => {
         locations.push(file.path);
         references.set(token, locations);
 
-        const componentLocalFallback = COMPONENT_LOCAL_PERIOD_FALLBACKS.get(token);
+        const componentLocalFallback = COMPONENT_LOCAL_FALLBACKS.get(token);
         const coreFallback = CORE_VARIABLE_FALLBACKS.get(token);
 
         if (coreFallback !== undefined) {
@@ -76,7 +80,7 @@ describe('TOKENS_REQUIRED', () => {
 
     const required = new Set<string>(TOKENS_REQUIRED);
     const undeclared = [...references.keys()].filter((token) =>
-      !required.has(token) && !COMPONENT_LOCAL_PERIOD_FALLBACKS.has(token) && !CORE_VARIABLE_FALLBACKS.has(token)
+      !required.has(token) && !COMPONENT_LOCAL_FALLBACKS.has(token) && !CORE_VARIABLE_FALLBACKS.has(token)
     );
 
     expect(undeclared).toEqual([]);

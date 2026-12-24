@@ -1274,6 +1274,60 @@ describe('controller settling cleanup', () => {
   });
 });
 
+describe('disabled before a scroll frame', () => {
+  it('cancels the drag when the getter turns true before a scroll frame runs', () => {
+    const scroller = document.createElement('div');
+    const list = makeList();
+    const frames = new Map<number, FrameRequestCallback>();
+    const onMove = vi.fn();
+    let nextFrame = 0;
+    let disabled = false;
+    const row = list.querySelector<HTMLElement>('[data-mndw-reorder-id="c"]');
+
+    scroller.style.overflowY = 'auto';
+    dimensions(scroller, 1000, 300);
+    scroller.append(list);
+    document.body.append(scroller);
+    scroller.scrollTop = 100;
+    vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({top: 0, bottom: 300} as DOMRect);
+
+    const controller = attachReorder(list, {
+      onMove,
+      get disabled() {
+        return disabled;
+      },
+      reducedMotion: () => true,
+    });
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      nextFrame += 1;
+      frames.set(nextFrame, callback);
+
+      return nextFrame;
+    });
+
+    row?.querySelector('[data-mndw-reorder-handle]')
+      ?.dispatchEvent(reorderPointerEvent('pointerdown', {clientX: 10, clientY: 200}));
+    document.dispatchEvent(reorderPointerEvent('pointermove', {clientX: 100, clientY: 295}));
+
+    const [frameId, scheduled] = [...frames.entries()][0] ?? [];
+
+    if (frameId !== undefined) {
+      frames.delete(frameId);
+    }
+
+    disabled = true;
+    scheduled?.(0);
+
+    expect(scroller.scrollTop).toBe(100);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+    expect(document.querySelector('.mndw-reorder-layer')).toBeNull();
+    expect(frames.size).toBe(0);
+    controller.detach();
+  });
+});
+
 describe('edge scrolling and geometry refresh', () => {
   it('edge scrolls a real scroller and reads the drop place again after a frame', () => {
     const scroller = document.createElement('div');
@@ -1591,6 +1645,138 @@ describe('attachment options', () => {
 
     expect(list.hasAttribute('data-mndw-reorder-active')).toBe(true);
     current.detach();
+  });
+});
+
+describe('disabled during a pointer drag', () => {
+  it.each(['pointermove', 'pointerup'])('cancels a pointer drag on %s when the getter turns true', async (end) => {
+    const list = makeList();
+    const onMove = vi.fn();
+    let disabled = false;
+    const controller = attachReorder(list, {
+      onMove,
+      get disabled() {
+        return disabled;
+      },
+    });
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+
+      return 1;
+    });
+    pointerDown(list);
+    pointerMove();
+
+    expect(list.hasAttribute('data-mndw-reorder-active')).toBe(true);
+
+    disabled = true;
+
+    if (end === 'pointermove') {
+      pointerMove();
+    } else {
+      pointerUp();
+    }
+
+    await flushMicrotasks();
+
+    expect(onMove).not.toHaveBeenCalled();
+    expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+    expect(document.querySelector<HTMLElement>('.mndw-reorder-line')?.hidden).toBe(true);
+    controller.detach();
+  });
+});
+
+describe('disabled during a keyboard move', () => {
+  it('cancels a keyboard move on a handle click (Space/Enter) when the getter turns true', () => {
+    const list = makeButtonList();
+    const messages: string[] = [];
+    const onMove = vi.fn();
+    let disabled = false;
+    const controller = attachReorder(list, {
+      onMove,
+      get disabled() {
+        return disabled;
+      },
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    });
+    const handle = requireHandle(list, 'b');
+
+    activate(handle);
+    pressKey(handle, 'ArrowDown');
+
+    disabled = true;
+
+    activate(handle);
+
+    expect(onMove).not.toHaveBeenCalled();
+    expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+    expect(messages.at(-1)).toBe('canceled:B not moved');
+    expect(document.activeElement).toBe(handle);
+    expect(document.querySelector('.mndw-reorder-layer')).toBeNull();
+    controller.detach();
+  });
+
+  it('cancels a keyboard move on ArrowDown when the getter turns true', () => {
+    const list = makeButtonList();
+    const messages: string[] = [];
+    const onMove = vi.fn();
+    let disabled = false;
+    const controller = attachReorder(list, {
+      onMove,
+      get disabled() {
+        return disabled;
+      },
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    });
+    const handle = requireHandle(list, 'b');
+
+    activate(handle);
+
+    disabled = true;
+
+    const event = pressKey(handle, 'ArrowDown');
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(onMove).not.toHaveBeenCalled();
+    expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+    expect(messages.at(-1)).toBe('canceled:B not moved');
+    expect(document.activeElement).toBe(handle);
+    expect(document.querySelector('.mndw-reorder-layer')).toBeNull();
+    controller.detach();
+  });
+});
+
+describe('disabled keyboard Escape', () => {
+  it('prevents Escape from reaching the page when the getter turns true', () => {
+    const list = makeButtonList();
+    const messages: string[] = [];
+    let disabled = false;
+    const controller = attachReorder(list, {
+      onMove: () => undefined,
+      get disabled() {
+        return disabled;
+      },
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    });
+    const handle = requireHandle(list, 'b');
+    const bubbleKeydown = vi.fn();
+
+    list.addEventListener('keydown', bubbleKeydown);
+    activate(handle);
+
+    disabled = true;
+
+    const escape = pressKey(handle, 'Escape');
+
+    list.removeEventListener('keydown', bubbleKeydown);
+
+    expect(escape.defaultPrevented).toBe(true);
+    expect(bubbleKeydown).not.toHaveBeenCalled();
+    expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+    expect(messages.at(-1)).toBe('canceled:B not moved');
+    expect(document.activeElement).toBe(handle);
+    controller.detach();
   });
 });
 

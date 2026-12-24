@@ -438,6 +438,13 @@ export class ReorderController {
   }
 
   private readonly handleClick = (event: MouseEvent): void => {
+    if (this.keyboardSession !== undefined && this.options.disabled === true) {
+      event.preventDefault();
+      this.finishKeyboard(true, true);
+
+      return;
+    }
+
     const path = event.composedPath();
     const moveButton = path.find((target): target is HTMLElement => {
       return target instanceof HTMLElement && target.hasAttribute('data-mndw-reorder-move');
@@ -617,6 +624,19 @@ export class ReorderController {
     const session = this.keyboardSession;
 
     if (session === undefined) {
+      return;
+    }
+
+    if (this.options.disabled === true) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+      } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'Home' || event.key === 'End') {
+        event.preventDefault();
+      }
+
+      this.finishKeyboard(true, true);
+
       return;
     }
 
@@ -985,6 +1005,12 @@ export class ReorderController {
       return;
     }
 
+    if (this.options.disabled === true) {
+      this.finish(true);
+
+      return;
+    }
+
     if (event.pointerType === 'mouse' && event.buttons === 0) {
       this.finish(false);
 
@@ -1029,6 +1055,12 @@ export class ReorderController {
     const session = this.session;
 
     if (session?.pointerId !== event.pointerId) {
+      return;
+    }
+
+    if (this.options.disabled === true) {
+      this.finish(true);
+
       return;
     }
 
@@ -1232,6 +1264,12 @@ export class ReorderController {
     }
 
     session.frame = undefined;
+
+    if (this.options.disabled === true) {
+      this.finish(true);
+
+      return;
+    }
 
     const speed = this.scrollSpeed(session);
 

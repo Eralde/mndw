@@ -1,6 +1,6 @@
 const COMMENT_PREFIX = 'untrusted comment:';
-// `mndw repo keygen` prints the device line as `<address>#ed25519:<key>`.
-const DEVICE_LINE = /^([^\s#]+)#ed25519:(\S+)$/;
+// `mndw repo keygen` prints `#ed25519:<key>` by default, or `<address>#ed25519:<key>` with `--url`.
+const DEVICE_LINE = /^(?:([^\s#]+))?#ed25519:(\S+)$/;
 
 export interface KeyInput {
   publicKey: string;
@@ -33,8 +33,9 @@ export function isValidPublicKey(key: string): boolean {
 
 /**
  * The public key (and, for a device line, the address) the setting sends, from what the user pasted: the key line, the
- * text of the usign `.pub` file (a comment line, then the key line), or the device line from `mndw repo keygen`.
- * Anything else goes on unchanged; `isValidPublicKey` lets the form refuse a bad key at the field before sending.
+ * text of the usign `.pub` file (a comment line, then the key line), the key part `#ed25519:<key>`, or the device line
+ * from `mndw repo keygen`. Anything else goes on unchanged; `isValidPublicKey` lets the form refuse a bad key at the
+ * field before sending.
  */
 export function parseKeyInput(text: string): KeyInput {
   const lines = text

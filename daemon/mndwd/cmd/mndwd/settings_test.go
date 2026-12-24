@@ -11,6 +11,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"mndwd/internal/pluginrepo"
 )
 
 func TestSettingsHaveNoDuplicateNamesOrVariables(t *testing.T) {
@@ -43,8 +45,16 @@ func TestRepositorySettingsDefaultsAndKeyListParsing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve defaults: %v", err)
 	}
-	if cfg.RepositoryURL != "" || cfg.RepositoryKeys != "" || cfg.RepositoryCAFile != defaultRepositoryCAFile {
-		t.Fatalf("repository defaults = url %q keys %q roots %q", cfg.RepositoryURL, cfg.RepositoryKeys, cfg.RepositoryCAFile)
+
+	wantKeys := strings.Join(pluginrepo.DefaultKeys, ",")
+
+	if cfg.RepositoryURL != pluginrepo.DefaultURL || cfg.RepositoryKeys != wantKeys {
+		t.Fatalf("repository defaults = url %q keys %q, want %q %q",
+			cfg.RepositoryURL, cfg.RepositoryKeys, pluginrepo.DefaultURL, wantKeys)
+	}
+
+	if cfg.RepositoryCAFile != defaultRepositoryCAFile {
+		t.Fatalf("repository CA file = %q, want %q", cfg.RepositoryCAFile, defaultRepositoryCAFile)
 	}
 
 	keyPath := filepath.Join("..", "..", "internal", "pluginrepo", "testdata", "repository", "signatures", "test.pub")
@@ -52,11 +62,13 @@ func TestRepositorySettingsDefaultsAndKeyListParsing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read first test key: %v", err)
 	}
+
 	otherPath := filepath.Join("..", "..", "internal", "pluginrepo", "testdata", "repository", "signatures", "other.pub")
 	secondBytes, err := os.ReadFile(otherPath)
 	if err != nil {
 		t.Fatalf("read second test key: %v", err)
 	}
+
 	first, second := strings.TrimSpace(string(firstBytes)), strings.TrimSpace(string(secondBytes))
 	lookup := environment(
 		"MNDW_REPOSITORY_URL", "http://127.0.0.1:8080/plugins/",
@@ -67,10 +79,12 @@ func TestRepositorySettingsDefaultsAndKeyListParsing(t *testing.T) {
 	if err != nil {
 		t.Fatalf("resolve repository variables: %v", err)
 	}
+
 	keys, err := parseRepositoryKeyList(cfg.RepositoryKeys)
 	if err != nil || len(keys) != 2 || keys[0] != first || keys[1] != second {
 		t.Fatalf("repository key list = %#v, %v", keys, err)
 	}
+
 	if cfg.RepositoryURL != "http://127.0.0.1:8080/plugins/" || cfg.RepositoryCAFile != "/tmp/repository-roots.pem" {
 		t.Fatalf("repository settings = url %q roots %q", cfg.RepositoryURL, cfg.RepositoryCAFile)
 	}

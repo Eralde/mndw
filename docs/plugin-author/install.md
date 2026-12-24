@@ -79,7 +79,7 @@ with a backend must be approved before it can run; a plugin without a backend in
 
 The plugin manager reads plugins from a signed plugin catalog. The compiled default repository is
 `https://mndw-plugins.eralde.dev/`; its address and public keys ship in the mndw release, so devices use it by
-default and need no repository setup. <!-- default address set in slice F -->
+default and need no repository setup.
 
 Open **Settings → Plugins**. The **Plugin manager** section contains the upload box and the **Plugin catalog**
 block. Opening the manager reads the stored catalog and checks the repository once; **Check now** checks it again.

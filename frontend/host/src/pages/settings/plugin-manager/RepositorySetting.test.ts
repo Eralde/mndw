@@ -187,6 +187,20 @@ describe('RepositorySetting', () => {
     void unmount(component);
   });
 
+  it('takes the key part from keygen alone and keeps the address field', async () => {
+    const {component, target, setRepositorySettings, onSaved} = await mountSetting();
+
+    type(target, '.mndw-repository-setting__address-input', 'https://typed.example.org/');
+    type(target, '.mndw-repository-setting__key-input', `#ed25519:${KEY}\n`);
+    click(target, '.mndw-repository-setting__save');
+    await vi.waitFor(() => expect(onSaved).toHaveBeenCalledOnce());
+
+    expect(setRepositorySettings).toHaveBeenCalledExactlyOnceWith({address: 'https://typed.example.org/',
+      publicKey: KEY});
+
+    void unmount(component);
+  });
+
   it('tells the caller about a save that ends after the form is gone, and touches nothing of the gone form', async () => {
     const {component, target, setRepositorySettings, onSaved} = await mountSetting();
     let finish: (status: RepositoryStatus) => void = () => undefined;

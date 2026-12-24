@@ -39,7 +39,8 @@ describe('repository keygen', () => {
     try {
       expect(statSync(keyFile).mode.toString(8).slice(-3)).toBe('600');
       expect(result.keyId).toBe(parseUsignPublicKey(publicText).id);
-      expect(result.deviceSetting).toBe(`https://example.org/repo/#ed25519:${result.publicKey}`);
+      expect(result.keyPart).toBe(`#ed25519:${result.publicKey}`);
+      expect(result.deviceSetting).toBeUndefined();
       expect(keyText).not.toContain(passphrase);
       expect(verifyUsignSignature(message, signUsignMessage(message, secret), [publicText]))
         .toBe(result.keyId);
@@ -77,5 +78,44 @@ describe('repository keygen', () => {
       .rejects.toThrow('Could not write key files (EEXIST); existing files are never overwritten');
     expect(existsSync(keyFile)).toBe(false);
     expect(readFileSync(publicKeyFile)).toEqual(originalPublicKey);
+  });
+});
+
+describe('repository keygen URL', () => {
+  test('builds a ready device setting for a repository URL', async () => {
+    const directory = tempDirectory();
+    const keyFile = join(directory, 'K1.json');
+    const publicKeyFile = join(directory, 'K1.pub');
+    const result = await writeRepositoryKeyPair('keygen-test-passphrase', {
+      keyFile,
+      publicKeyFile,
+      url: 'https://example.org/plugins/',
+    });
+
+    expect(result.keyPart).toBe(`#ed25519:${result.publicKey}`);
+    expect(result.deviceSetting).toBe(`https://example.org/plugins/#ed25519:${result.publicKey}`);
+  });
+
+  test.each([
+    'ftp://example.org/plugins/',
+    'https://example.org/plugins',
+    'https://user:secret@example.org/plugins/',
+    'https://example.org/plugins/?token=1',
+    'https://example.org/plugins/#fragment',
+    'http:example.org/plugins/',
+    'https://@example.org/',
+    'https://:@example.org/',
+    'https://example.org\\path/',
+    'https:///example.org/',
+    'https://example.org/%zz/',
+  ])('refuses invalid repository URL %s', async (url) => {
+    const directory = tempDirectory();
+    const keyFile = join(directory, 'K1.json');
+    const publicKeyFile = join(directory, 'K1.pub');
+
+    await expect(writeRepositoryKeyPair('keygen-test-passphrase', {keyFile, publicKeyFile, url}))
+      .rejects.toThrow('Repository URL must be an http or https address ending in /');
+    expect(existsSync(keyFile)).toBe(false);
+    expect(existsSync(publicKeyFile)).toBe(false);
   });
 });

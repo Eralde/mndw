@@ -4,9 +4,12 @@ import {resolve} from 'node:path';
 import {encryptRepositorySecretKey} from './key-file.js';
 import {createUsignKeyPair, publicKeyFile} from './usign.js';
 
+const INVALID_REPOSITORY_URL = 'Repository URL must be an http or https address ending in /';
+
 export interface KeygenOptions {
   readonly keyFile?: string;
   readonly publicKeyFile?: string;
+  readonly url?: string;
 }
 
 export interface KeygenResult {
@@ -14,7 +17,38 @@ export interface KeygenResult {
   readonly keyFile: string;
   readonly publicKeyFile: string;
   readonly publicKey: string;
-  readonly deviceSetting: string;
+  readonly keyPart: string;
+  readonly deviceSetting: string | undefined;
+}
+
+export function validateRepositoryUrl(value: string): string {
+  let parsed: URL;
+
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error(INVALID_REPOSITORY_URL);
+  }
+
+  const validScheme = value.startsWith('http://') || value.startsWith('https://');
+
+  if (
+    !validScheme
+    || parsed.host === ''
+    || parsed.username !== ''
+    || parsed.password !== ''
+    || parsed.search !== ''
+    || parsed.hash !== ''
+    || !value.endsWith('/')
+    || /[?#]/.test(value)
+    || /%(?![0-9A-Fa-f]{2})/.test(value)
+    || parsed.href !== value
+    || value.trim() !== value
+  ) {
+    throw new Error(INVALID_REPOSITORY_URL);
+  }
+
+  return value;
 }
 
 function writeKeyFiles(keyPath: string, keyText: string, publicPath: string, publicText: string): void {
@@ -59,6 +93,7 @@ function writeKeyFiles(keyPath: string, keyText: string, publicPath: string, pub
 }
 
 export async function writeRepositoryKeyPair(passphrase: string, options: KeygenOptions = {}): Promise<KeygenResult> {
+  const repositoryUrl = options.url === undefined ? undefined : validateRepositoryUrl(options.url);
   const keyPath = resolve(options.keyFile ?? 'mndw-repo-key.json');
   const publicPath = resolve(options.publicKeyFile ?? 'mndw-repo.pub');
 
@@ -74,12 +109,15 @@ export async function writeRepositoryKeyPair(passphrase: string, options: Keygen
 
     writeKeyFiles(keyPath, keyText, publicPath, publicText);
 
+    const keyPart = `#ed25519:${pair.publicKey.toString('base64')}`;
+
     return {
       keyId: pair.keyId,
       keyFile: keyPath,
       publicKeyFile: publicPath,
       publicKey: pair.publicKey.toString('base64'),
-      deviceSetting: `https://example.org/repo/#ed25519:${pair.publicKey.toString('base64')}`,
+      keyPart,
+      deviceSetting: repositoryUrl === undefined ? undefined : `${repositoryUrl}${keyPart}`,
     };
   } finally {
     pair.secretKey.fill(0);

@@ -2,7 +2,7 @@
 
 This runbook covers the signed static plugin repository served at `https://mndw-plugins.eralde.dev/`.
 It is for the maintainer who holds the signing keys. `mndw` ships with that address and its public keys compiled
-in, so devices use it by default; users normally never need this page. <!-- default address set in slice F -->
+in, so devices use it by default; users normally never need this page.
 
 A repository is a folder of static files: `index.json`, `index.json.sig`, archives under
 `archives/<name>/<version>/<name>-<version>-<target>.zip`, and generated HTML pages. Devices read only those files.
@@ -84,18 +84,17 @@ Store the keys like this:
   passphrase, plus one offline copy. Use it for `mndw repo publish`. Never put `K1.json` or its passphrase in the
   site folder, Git, chat, issue trackers or documentation.
 - **K2** is the spare key. Keep `K2.json` offline in two separate places; routine publication does not need it.
-- Both `.pub` files are public. Send both `.pub` files and the `Key ID` values printed by `mndw repo keygen` to the
-  release maintainer so `daemon/mndwd/internal/pluginrepo/defaults.go` can carry them in `DefaultKeys`, with
-  `DefaultURL` set to `https://mndw-plugins.eralde.dev/` once those defaults are filled, so devices use that
-  compiled address by default. <!-- default address set in slice F --> Until that release ships, devices have no
-  compiled default repository.
+- Both `.pub` files are public. The release carries the address `https://mndw-plugins.eralde.dev/` and both public
+  keys in `daemon/mndwd/internal/pluginrepo/defaults.go`, so devices use the repository by default.
 - Never publish a secret key, even encrypted. The key id is 16 lowercase hex characters;
   `usign -F -p ~/mndw-keys/K1.pub` prints the same value.
 
-`mndw repo keygen` prints a `Device setting:` line of the form `<address>#ed25519:<base64 public key>` with the
-example address `https://example.org/repo/`. The address in that line wins over the **Repository address** field
-in the dashboard, so edit it before setting a custom repository, or paste only the `.pub` contents or key line and
-enter the address separately.
+`mndw repo keygen` prints a `Key part: #ed25519:<base64 public key>` line, or a ready
+`Device setting: <address>#ed25519:<base64 public key>` line when given `--url <address>`. The official keys are
+compiled into mndw, so this output is for a staging or other repository; the address must be an `http` or `https`
+base address ending in `/`. Append the key part after the repository's own address to form the device setting, or
+paste only the `.pub` contents or key line into the **Public key** field and enter the address separately. The
+address in a device line wins over the **Repository address** field in the dashboard.
 
 ## What the device checks
 
@@ -193,7 +192,7 @@ Prerequisites:
 1. The release with plugin repository support is published: `@mndw/cli` has the `mndw repo` commands, the IPK
    carries the daemon routes and `ca-bundle` dependency, and the release has the compiled default address and K1/K2
    public keys (`daemon/mndwd/internal/pluginrepo/defaults.go`). The compiled default address is
-   `https://mndw-plugins.eralde.dev/`, so devices use it by default. <!-- default address set in slice F -->
+   `https://mndw-plugins.eralde.dev/`, so devices use it by default.
 2. The site repository `Eralde/mndw-plugins`, `CNAME`/DNS and HTTPS setup are in place (see [Site](#site)); the
    site is a local clone of that repository.
 3. Both key pairs exist and the public keys are compiled into the release; `K1.json` and `K1.pub` are available on
@@ -311,11 +310,10 @@ publishing and wait for a rotation-capable CLI change.
 
 ## Device check
 
-Before relying on the first publication (and after the compiled defaults land), check one device of each
-architecture (`aarch64`, `mips`, `mipsel`) with the release IPK; confirm `ca-bundle` is installed with the package.
-Serve a staging repository from a development machine on the LAN over `http://`, signed with a test key from
-`npx mndw repo keygen`, and set it through **Settings → Plugins → Repository** with its address (trailing `/`) and
-public key. Then check:
+Before relying on the first publication, check one device of each architecture (`aarch64`, `mips`, `mipsel`) with the
+release IPK; confirm `ca-bundle` is installed with the package. Serve a staging repository from a development machine
+on the LAN over `http://`, signed with a test key from `npx mndw repo keygen --url http://<dev-host>:<port>/`,
+and set it through **Settings → Plugins → Repository** with the printed device line. Then check:
 
 1. The catalog loads; reopening the plugin manager checks again and can be served a `304`.
 2. Installing `device-traffic-widget` (frontend-only, `any`) answers 201 and reveals the row with **From

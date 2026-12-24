@@ -39,6 +39,11 @@ describe('parseKeyInput', () => {
     });
   });
 
+  it('takes the key part that keygen prints alone, without an address', () => {
+    expect(parseKeyInput(`#ed25519:${KEY}\n`)).toEqual({publicKey: KEY, address: undefined});
+    expect(parseKeyInput(`#ed25519:${encodeURIComponent(KEY)}`).publicKey).toBe(KEY);
+  });
+
   it('reads a percent-encoded key in the device line, and keeps one it cannot decode', () => {
     expect(parseKeyInput(`https://example.org/repo/#ed25519:${encodeURIComponent(KEY)}`).publicKey).toBe(KEY);
     expect(parseKeyInput('https://example.org/repo/#ed25519:%E0%A4%A').publicKey).toBe('%E0%A4%A');

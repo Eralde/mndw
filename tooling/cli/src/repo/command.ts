@@ -9,11 +9,12 @@ import {getRepositoryPassphrase} from './passphrase.js';
 import {addEntryCommand} from './entry-command.js';
 import {createPublishSigner, publishRepository} from './publish.js';
 import {verifyRepository} from './verify.js';
-import {writeRepositoryKeyPair} from './keygen.js';
+import {validateRepositoryUrl, writeRepositoryKeyPair} from './keygen.js';
 
 interface KeygenCommandOptions {
   readonly keyFile: string;
   readonly publicKeyFile: string;
+  readonly url?: string;
 }
 
 interface VerifyCommandOptions {
@@ -185,15 +186,28 @@ export function addRepositoryCommand(program: Command, dependencies: RepositoryC
     .description('create a passphrase-protected usign key and its public key file')
     .option('--key-file <path>', 'encrypted secret key file', 'mndw-repo-key.json')
     .option('--public-key-file <path>', 'plain usign public key file', 'mndw-repo.pub')
+    .option('--url <address>', 'repository address for a ready device setting line')
     .action(async (options: KeygenCommandOptions) => {
       try {
+        if (options.url !== undefined) {
+          validateRepositoryUrl(options.url);
+        }
+
         const passphrase = await getRepositoryPassphrase(true);
         const result = await writeRepositoryKeyPair(passphrase, options);
 
         process.stdout.write(`Encrypted key: ${result.keyFile}\n`);
         process.stdout.write(`Public key: ${result.publicKeyFile}\n`);
         process.stdout.write(`Key ID: ${result.keyId}\n`);
-        process.stdout.write(`Device setting: ${result.deviceSetting}\n`);
+
+        if (result.deviceSetting === undefined) {
+          process.stdout.write(`Key part: ${result.keyPart}\n`);
+          process.stdout.write(
+            'Append this key part after the repository\'s own address to form the device setting.\n',
+          );
+        } else {
+          process.stdout.write(`Device setting: ${result.deviceSetting}\n`);
+        }
       } catch (error) {
         throw new CliError(errorText(error));
       }

@@ -697,6 +697,8 @@ func TestWithDefaultsKeepsExplicitValues(t *testing.T) {
 		RCISessionStateDir:         "/state",
 		RCISessionKeyDir:           "/keys",
 		ControllerURL:              "http://192.0.2.1",
+		RepositoryURL:              "https://plugins.example.org/",
+		RepositoryKeys:             "RWR68sNdr70Wum0IZKhveb+62dcLXhqS2YTb5mLIG+/R+KFH7IZaatPf",
 		RepositoryCAFile:           "/custom/roots.pem",
 		TelemetryMaxUnsynced:       4 * time.Minute,
 		RCIProxyOperationTimeout:   3 * time.Second,

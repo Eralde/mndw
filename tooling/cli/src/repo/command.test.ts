@@ -103,7 +103,9 @@ describe('repository commands', () => {
     const printed = output.mock.calls.map(([chunk]) => String(chunk)).join('');
 
     expect(printed).toContain('Key ID: ');
-    expect(printed).toContain('Device setting: https://example.org/repo/#ed25519:');
+    expect(printed).toContain('Key part: #ed25519:');
+    expect(printed).toContain('Append this key part after the repository\'s own address to form the device setting.');
+    expect(printed).not.toContain('mndw-plugins.eralde.dev');
     expect(printed).not.toContain(passphrase);
     expect(readFileSync(publicKeyFile, 'utf8')).toContain('untrusted comment: mndw repository public key');
   });
@@ -195,5 +197,54 @@ describe('repository publish prompt', () => {
     expect(readFileSync(join(root, 'index.json'))).toEqual(oldIndex);
     expect(readFileSync(join(root, 'index.json.sig'))).toEqual(oldSignature);
     expect(existsSync(join(root, 'index.html'))).toBe(false);
+  });
+});
+
+describe('repository keygen command with --url', () => {
+  test('rejects an invalid --url before reading the passphrase', async () => {
+    const directory = tempDirectory();
+    const keyFile = join(directory, 'K1.json');
+    const publicKeyFile = join(directory, 'K1.pub');
+
+    vi.stubEnv('MNDW_REPO_PASSPHRASE', '');
+
+    await expect(runCommand([
+      'repo',
+      'keygen',
+      '--key-file',
+      keyFile,
+      '--public-key-file',
+      publicKeyFile,
+      '--url',
+      'ftp://example.org/plugins/',
+    ])).rejects.toThrow('Repository URL must be an http or https address ending in /');
+    expect(existsSync(keyFile)).toBe(false);
+    expect(existsSync(publicKeyFile)).toBe(false);
+  });
+
+  test('keygen prints a ready device setting with --url', async () => {
+    const directory = tempDirectory();
+    const keyFile = join(directory, 'K1.json');
+    const publicKeyFile = join(directory, 'K1.pub');
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+
+    vi.stubEnv('MNDW_REPO_PASSPHRASE', 'command-test-passphrase');
+
+    await runCommand([
+      'repo',
+      'keygen',
+      '--key-file',
+      keyFile,
+      '--public-key-file',
+      publicKeyFile,
+      '--url',
+      'http://127.0.0.1:8080/plugins/',
+    ]);
+
+    const printed = output.mock.calls.map(([chunk]) => String(chunk)).join('');
+
+    expect(printed).toContain('Device setting: http://127.0.0.1:8080/plugins/#ed25519:');
+    expect(printed).not.toContain('Key part:');
+    expect(printed).not.toContain('mndw-plugins.eralde.dev');
   });
 });

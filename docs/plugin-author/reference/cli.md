@@ -209,7 +209,7 @@ maintainer runbook.
 ### `mndw repo keygen`
 
 ```text
-npx mndw repo keygen [--key-file <path>] [--public-key-file <path>]
+npx mndw repo keygen [--key-file <path>] [--public-key-file <path>] [--url <address>]
 ```
 
 Creates an Ed25519 usign key pair: an encrypted secret key file and a plain usign `.pub` file. Existing files are
@@ -219,6 +219,7 @@ never overwritten.
 | --- | --- | --- |
 | `--key-file <path>` | `mndw-repo-key.json` | Encrypted secret key output, mode `0600`. |
 | `--public-key-file <path>` | `mndw-repo.pub` | Plain usign public key output, mode `0644`. |
+| `--url <address>` | none | Repository address for a ready `Device setting:` line (http or https, ending in `/`). |
 
 On a terminal the command prompts for a passphrase twice without echoing it. `MNDW_REPO_PASSPHRASE` supplies the
 passphrase without a prompt for scripts and tests; an empty value is refused. The passphrase is not stored; a wrong
@@ -226,10 +227,12 @@ passphrase or an altered key file fails with `Unable to decrypt repository key f
 integrity`.
 
 It prints `Encrypted key: <path>`, `Public key: <path>`, `Key ID: <16 hex>` (the usign fingerprint, the same value
-as `usign -F`) and a `Device setting:` line of the form `<address>#ed25519:<base64 public key>`. The printed address
-is the example `https://example.org/repo/`; edit the address before `#` when it is not your repository, or paste
-the `.pub` file or key line into the **Public key** field and enter the address separately, because the address in a
-device line overrides the **Repository address** field.
+as `usign -F`) and `Key part: #ed25519:<base64 public key>`. Append that key part after the repository's own address
+to form a device setting `<address>#ed25519:<base64 public key>`, or paste the `.pub` file or key line into the
+**Public key** field and enter the address separately, because the address in a device line overrides the
+**Repository address** field. With `--url <address>`, it prints the ready `Device setting: <address>#ed25519:<base64
+public key>` line instead. The address must be an `http` or `https` base address ending in `/`. The official keys are
+compiled into mndw, so keygen output is for a staging or other repository.
 
 ### `mndw repo entry`
 

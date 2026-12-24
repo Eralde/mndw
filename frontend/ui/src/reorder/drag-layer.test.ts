@@ -283,6 +283,10 @@ describe('DragLayer styles', () => {
     expect(style?.textContent).toMatch(/\.mndw-reorder-layer\s*\{[^}]*color:\s*inherit;/u);
     expect(style?.textContent).toContain(':where([data-mndw-reorder-root] [data-mndw-reorder-handle])');
     expect(style?.textContent).toContain(':where([data-mndw-reorder-root] [data-mndw-reorder-dragging])');
+    // The pointer stays captured by the handle, so its own cursor decides what is shown during the drag.
+    expect(style?.textContent).toMatch(
+      /\[data-mndw-reorder-active\] \[data-mndw-reorder-dragging\] \[data-mndw-reorder-handle\]\)\s*\{[^}]*cursor:\s*grabbing;/u,
+    );
     expect(style?.textContent).toContain(':where([data-mndw-reorder-root] [data-mndw-reorder-target])');
     layer.remove();
   });

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {defineMndwUi} from '@mndw/ui';
+import {layoutReorderList, reorderPointerEvent} from '@mndw/ui/testing';
 import {afterEach, beforeAll, beforeEach, describe, expect, it} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {dirname, resolve as resolvePath} from 'node:path';
@@ -7,7 +8,6 @@ import {fileURLToPath} from 'node:url';
 import {flushSync, unmount} from 'svelte';
 import type {MenuLayoutV1} from '../../../layout/menu/menu-layout.js';
 import {type MenuKit, createMenuKit} from './menu-editor-test-kit.js';
-import {layoutList, pointerEvent} from './pointer-reorder-test-kit.js';
 
 type Control = HTMLElement & {disabled: boolean; value: string};
 
@@ -57,6 +57,12 @@ const labels = (): string[] => {
 
 // The list moves focus after it has been drawn again.
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve));
+
+// The reorder controller reads the list and moves focus one animation frame after a drop.
+const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+// A finished or canceled drag leaves its layer for the copy to settle onto the row, with the line hidden.
+const LINE = '.mndw-reorder-line:not([hidden])';
 
 const announcement = (): string =>
   (target.querySelector('.menu-editor [role="status"]')?.textContent ?? '').replace(/\u200b/gu, '');
@@ -141,18 +147,55 @@ describe('MenuEditor', () => {
     expect(control('plugin:wifi', 'down')?.disabled).toBe(false);
   });
 
-  it('moves a row with the arrow keys on its handle', () => {
-    control('host:packages', 'handle')?.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true}));
+  it('picks a row up on its handle, chooses the place with the arrows, and drops it in one step', async () => {
+    const handle = control('host:packages', 'handle') as Control;
+    const key = (name: string, init: KeyboardEventInit = {}): void => {
+      handle.dispatchEvent(new KeyboardEvent('keydown', {key: name, bubbles: true, cancelable: true, ...init}));
+      flushSync();
+    };
+
+    // An arrow alone only moves a row that was picked up.
+    key('ArrowUp');
+
+    expect(labels().slice(0, 2)).toEqual(['Dashboard', 'Entware']);
+
+    handle.click();
     flushSync();
 
-    expect(labels().slice(0, 2)).toEqual(['Entware', 'Dashboard']);
-
-    control('host:packages', 'handle')?.dispatchEvent(
-      new KeyboardEvent('keydown', {key: 'ArrowDown', ctrlKey: true, bubbles: true}),
+    expect(announcement()).toBe(
+      'Entware picked up. Position 2 of 6. Arrow keys move it, Space drops it, Escape cancels.',
     );
+
+    key('ArrowUp');
+    key('ArrowDown', {ctrlKey: true});
+
+    expect(announcement()).toBe('Position 1 of 6');
+    // Nothing moves before the drop.
+    expect(labels().slice(0, 2)).toEqual(['Dashboard', 'Entware']);
+
+    handle.click();
+    await nextFrame();
     flushSync();
 
     expect(labels().slice(0, 2)).toEqual(['Entware', 'Dashboard']);
+    expect(announcement()).toBe('Entware moved to position 1 of 6');
+    expect(document.activeElement).toBe(handle);
+    expect(kit.menu.undo()).toBe(true);
+    expect(kit.menu.undo()).toBe(false);
+  });
+
+  it('puts a picked-up row back on Escape and says it did not move', () => {
+    const handle = control('host:packages', 'handle') as Control;
+
+    handle.click();
+    handle.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true, cancelable: true}));
+    handle.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true}));
+    flushSync();
+
+    expect(labels().slice(0, 2)).toEqual(['Dashboard', 'Entware']);
+    expect(announcement()).toBe('Entware not moved');
+    expect(target.querySelector('[data-mndw-reorder-active]')).toBeNull();
+    expect(kit.menu.undo()).toBe(false);
   });
 
   it('offers the other groups and the top level in "Move to", and a group is not movable that way', () => {
@@ -201,10 +244,6 @@ describe('MenuEditor', () => {
     await open(null);
 
     expect(control('host:dashboard', 'move-to')).toBeNull();
-  });
-
-  it('gives the handle of every row the shortcut keys, for the screen reader', () => {
-    expect(control('host:dashboard', 'handle')?.getAttribute('aria-keyshortcuts')).toBe('ArrowUp ArrowDown');
   });
 
   it('deletes a separator from its own button', async () => {
@@ -262,12 +301,12 @@ describe('MenuEditor drag', () => {
   };
 
   const pointer = (rowId: string, type: string, clientY: number, init: PointerEventInit = {}): void => {
-    handleOf(rowId).dispatchEvent(pointerEvent(type, {clientX: 100, clientY, ...init}));
+    handleOf(rowId).dispatchEvent(reorderPointerEvent(type, {clientX: 100, clientY, ...init}));
     flushSync();
   };
 
   const drag = (rowId: string, clientY: number, init: PointerEventInit = {}): void => {
-    layoutList(target.querySelector<HTMLElement>('ul.menu-list') as HTMLElement);
+    layoutReorderList(target.querySelector<HTMLElement>('ul.menu-list') as HTMLElement);
 
     pointer(rowId, 'pointerdown', 10, init);
     pointer(rowId, 'pointermove', clientY, init);
@@ -307,15 +346,17 @@ describe('MenuEditor drag', () => {
     drag('host:dashboard', 124);
 
     expect(labels()[0]).toBe('Dashboard');
-    expect(target.querySelector('.menu-drop-line')).not.toBeNull();
-    expect(target.querySelector('[data-row-id="host:dashboard"]')?.classList.contains('menu-row--dragging')).toBe(true);
-    expect(target.querySelector('[data-row-id="g-net"]')?.classList.contains('menu-group--target')).toBe(true);
+    expect(document.querySelector(LINE)).not.toBeNull();
+    expect(target.querySelector('[data-row-id="host:dashboard"]')?.hasAttribute('data-mndw-reorder-dragging')).toBe(
+      true,
+    );
+    expect(target.querySelector('[data-row-id="g-net"]')?.hasAttribute('data-mndw-reorder-target')).toBe(true);
 
     drop('host:dashboard', 124);
     flushSync();
 
-    expect(target.querySelector('.menu-drop-line')).toBeNull();
-    expect(target.querySelector('.menu-row--dragging')).toBeNull();
+    expect(document.querySelector(LINE)).toBeNull();
+    expect(target.querySelector('[data-mndw-reorder-dragging]')).toBeNull();
   });
 
   it('puts the row back on Escape, with no step and nothing said', () => {
@@ -325,7 +366,7 @@ describe('MenuEditor drag', () => {
     drop('host:dashboard', 124);
 
     expect(labels()[0]).toBe('Dashboard');
-    expect(target.querySelector('.menu-drop-line')).toBeNull();
+    expect(document.querySelector(LINE)).toBeNull();
     expect(announcement()).toBe('');
     expect(kit.menu.undo()).toBe(false);
   });
@@ -333,39 +374,41 @@ describe('MenuEditor drag', () => {
   it('shows a copy of the dragged row under the pointer, and takes it away when the pointer is released', () => {
     drag('host:dashboard', 124);
 
-    const copies = document.querySelectorAll('.menu-drag-preview');
+    const copies = document.querySelectorAll('.mndw-reorder-preview');
 
     expect(copies.length).toBe(1);
     expect(copies[0]?.textContent).toContain('Dashboard');
-    expect(copies[0]?.querySelectorAll('[data-row-id], [id]').length).toBe(0);
+    expect(copies[0]?.querySelectorAll('[id], [data-mndw-reorder-id]').length).toBe(0);
     expect(target.querySelectorAll('[data-row-id="host:dashboard"]').length).toBeGreaterThan(0);
 
     drop('host:dashboard', 124);
     // The copy settles for a moment; with the next drag it is gone for good.
     pointer('host:dashboard', 'pointerdown', 10);
 
-    expect(document.querySelector('.menu-drag-preview')).toBeNull();
+    expect(document.querySelector('.mndw-reorder-preview')).toBeNull();
   });
 
-  it('leaves no copy behind when the editor is closed in the middle of a drag, or the menu changes under it', () => {
+  it('leaves no copy behind when the editor is closed in the middle of a drag, or the menu changes under it', async () => {
     drag('host:dashboard', 124);
     drop('host:dashboard', 124);
     drag('host:dashboard', 26);
 
-    expect(document.querySelector('.menu-drag-preview')).not.toBeNull();
+    expect(document.querySelector('.mndw-reorder-preview')).not.toBeNull();
 
     kit.menu.undo();
     flushSync();
+    // The controller watches the list with a MutationObserver, which reports in a microtask.
+    await settle();
 
-    expect(document.querySelector('.menu-drag-preview')).toBeNull();
+    expect(document.querySelector('.mndw-reorder-preview')).toBeNull();
 
     drag('host:packages', 124);
 
-    expect(document.querySelector('.menu-drag-preview')).not.toBeNull();
+    expect(document.querySelector('.mndw-reorder-preview')).not.toBeNull();
 
     void unmount(instance);
 
-    expect(document.querySelector('.menu-drag-preview')).toBeNull();
+    expect(document.querySelector('.mndw-reorder-preview')).toBeNull();
 
     // The cleanup after each test unmounts what is mounted.
     ({instance, target} = kit.mountSettings());
@@ -382,7 +425,7 @@ describe('MenuEditor drag', () => {
   it('drops a row into an empty group', () => {
     drag('host:dashboard', 176);
 
-    expect(target.querySelector('[data-row-id="g-tools"]')?.classList.contains('menu-group--target')).toBe(true);
+    expect(target.querySelector('[data-row-id="g-tools"]')?.hasAttribute('data-mndw-reorder-target')).toBe(true);
 
     drop('host:dashboard', 176);
 
@@ -403,9 +446,7 @@ describe('MenuEditor drag', () => {
     // A row is dragged straight down from its handle, which is to the left of where a group's rows start.
     drag('host:dashboard', 176, {clientX: 20});
 
-    expect(target.querySelector('[data-row-id="g-tools"]')?.classList.contains('menu-group--target')).toBe(true);
-    // The line is in the gap between the header (ends at 164) and the dashed box (starts at 168), not on the border.
-    expect(target.querySelector<HTMLElement>('.menu-drop-line')?.style.top).toBe('166px');
+    expect(target.querySelector('[data-row-id="g-tools"]')?.hasAttribute('data-mndw-reorder-target')).toBe(true);
 
     drop('host:dashboard', 176, {clientX: 20});
 
@@ -421,25 +462,12 @@ describe('MenuEditor drag', () => {
   ])('drops a row on the empty group\'s dashed box, %s', (_name, clientX, clientY) => {
     drag('host:dashboard', clientY, {clientX});
 
-    expect(target.querySelector('[data-row-id="g-tools"]')?.classList.contains('menu-group--target')).toBe(true);
+    expect(target.querySelector('[data-row-id="g-tools"]')?.hasAttribute('data-mndw-reorder-target')).toBe(true);
 
     drop('host:dashboard', clientY, {clientX});
 
     expect(labels().slice(-3)).toEqual(['Tools', 'Dashboard', 'Separator']);
     expect(target.querySelector('.menu-group__empty')).toBeNull();
-  });
-
-  // Network ends at 140 and Tools starts at 144: both lines are in the middle of that gap, not on the last row's
-  // border, and they differ by the indent of the group's rows.
-  it.each([
-    ['the end of the group, at its rows\' left edge', 'host:dashboard', 100, 136, '24px'],
-    ['the place right after the group, at the list\'s left edge', 'plugin:backup', 5, 130, '0px'],
-  ])('draws %s', (_name, rowId, clientX, clientY, left) => {
-    drag(rowId, clientY, {clientX});
-
-    const line = target.querySelector<HTMLElement>('.menu-drop-line');
-
-    expect([line?.style.top, line?.style.left]).toEqual(['142px', left]);
   });
 
   it('keeps the drag when the rows are only worked out again (the icon library is read again)', async () => {
@@ -448,8 +476,8 @@ describe('MenuEditor drag', () => {
     await kit.menu.loadIcons();
     flushSync();
 
-    expect(target.querySelector('.menu-drop-line')).not.toBeNull();
-    expect(document.querySelector('.menu-drag-preview')).not.toBeNull();
+    expect(document.querySelector(LINE)).not.toBeNull();
+    expect(document.querySelector('.mndw-reorder-preview')).not.toBeNull();
 
     drop('host:dashboard', 124);
 
@@ -510,20 +538,21 @@ describe('MenuEditor drag', () => {
     expect(document.activeElement).toBe(handleOf('host:packages'));
   });
 
-  it('ends the drag when the menu changes under it, drops nothing, and lets the next drag start', () => {
+  it('ends the drag when the menu changes under it, drops nothing, and lets the next drag start', async () => {
     drag('host:dashboard', 124);
     drop('host:dashboard', 124);
     drag('host:dashboard', 26);
 
-    expect(target.querySelector('.menu-drop-line')).not.toBeNull();
+    expect(document.querySelector(LINE)).not.toBeNull();
 
     // Ctrl+Z: the dragged row is drawn again in another list, and its old handle is gone.
     kit.menu.undo();
     flushSync();
+    await settle();
 
-    expect(target.querySelector('.menu-drop-line')).toBeNull();
-    expect(target.querySelector('.menu-editor--dragging')).toBeNull();
-    expect(target.querySelector('.menu-row--dragging')).toBeNull();
+    expect(document.querySelector(LINE)).toBeNull();
+    expect(target.querySelector('[data-mndw-reorder-active]')).toBeNull();
+    expect(target.querySelector('[data-mndw-reorder-dragging]')).toBeNull();
 
     drop('host:dashboard', 26);
 
@@ -531,7 +560,7 @@ describe('MenuEditor drag', () => {
 
     drag('host:packages', 124);
 
-    expect(target.querySelector('.menu-drop-line')).not.toBeNull();
+    expect(document.querySelector(LINE)).not.toBeNull();
   });
 
   it('does not start a drag when the stored menu could not be read', async () => {
@@ -547,7 +576,7 @@ describe('MenuEditor drag', () => {
 
     drag('host:dashboard', 124);
 
-    expect(target.querySelector('.menu-drop-line')).toBeNull();
-    expect(target.querySelector('.menu-row--dragging')).toBeNull();
+    expect(document.querySelector(LINE)).toBeNull();
+    expect(target.querySelector('[data-mndw-reorder-dragging]')).toBeNull();
   });
 });

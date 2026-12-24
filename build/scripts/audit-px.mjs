@@ -301,9 +301,14 @@ const isRuntimeGeometry = (file, declaration, line, occurrence) => {
     return /(?:top|left).*\$\{|\$\{.*(?:top|left)/u.test(declaration);
   }
 
-  // The floating copy of a dragged menu row gets the measured width of the row it copies.
-  if (hasSuffix(file, 'frontend/host/src/pages/settings/menu-editor/drag-preview.ts')) {
-    return occurrence.startsWith('${') && /\.style\.width\s*=/u.test(line);
+  // The reorder copy takes the measured width of the row it copies, and the drop line the measured width of its place.
+  if (hasSuffix(file, 'frontend/ui/src/reorder/drag-layer.ts')) {
+    return occurrence.startsWith('${') && /\.style\.width\s*(?:\|\|)?=/u.test(line);
+  }
+
+  // The test layout helper spaces the fake rows by the gap its caller passes as a number.
+  if (hasSuffix(file, 'frontend/ui/src/testing/reorder.ts')) {
+    return occurrence === '${gap}px' && /\.style\.rowGap\s*=/u.test(line);
   }
 
   if (hasSuffix(file, 'frontend/host/src/layout/breakpoint.ts')) {

@@ -11,11 +11,18 @@ const INITIAL = 'host:dashboard host:packages [g-net: plugin:backup plugin:wifi]
 
 const shape = (page: Page): Promise<string> => page.evaluate(() => window.menuEditorFixture.shape());
 
-const handle = (page: Page, rowId: string): Locator => {
-  return page.locator(`[data-row-id="${rowId}"][data-control="handle"]`);
+// The floating copy of a row keeps the editor's own attributes, so a row is looked for in the list only.
+const listRow = (page: Page, rowId: string): Locator => {
+  return page.locator(`.menu-list li.menu-row[data-row-id="${rowId}"]`);
 };
 
-const PREVIEW = '.menu-drag-preview';
+const handle = (page: Page, rowId: string): Locator => {
+  return page.locator(`.menu-list [data-row-id="${rowId}"][data-control="handle"]`);
+};
+
+const PREVIEW = '.mndw-reorder-preview';
+// The line and the copy stay in their layer while the copy settles onto the row, the line hidden.
+const LINE = '.mndw-reorder-line';
 
 const boxOf = async (locator: Locator): Promise<{x: number; y: number; width: number; height: number}> => {
   const box = await locator.boundingBox();
@@ -58,21 +65,21 @@ test.beforeEach(async ({page}) => {
 
 test('dragging a row by its handle with the mouse drops it into a group', async ({page}) => {
   const from = await center(handle(page, 'host:dashboard'));
-  const to = await lowerHalf(page.locator('li.menu-row[data-row-id="plugin:backup"]'));
+  const to = await lowerHalf(listRow(page, 'plugin:backup'));
 
-  const rowBox = await boxOf(page.locator('li.menu-row[data-row-id="host:dashboard"]'));
+  const rowBox = await boxOf(listRow(page, 'host:dashboard'));
 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(to.x, to.y, {steps: 8});
 
-  await expect(page.locator('.menu-drop-line')).toBeVisible();
+  await expect(page.locator(LINE)).toBeVisible();
   expect(await shape(page)).toBe(INITIAL);
 
   // The copy of the row sits under the pointer, at the row's width, with the offset the row was grabbed at.
   await expect(page.locator(PREVIEW)).toHaveCount(1);
   await expect(page.locator(PREVIEW)).toHaveAttribute('aria-hidden', 'true');
-  await expect(page.locator(`${PREVIEW} [data-row-id], ${PREVIEW} [id]`)).toHaveCount(0);
+  await expect(page.locator(`${PREVIEW} [id]`)).toHaveCount(0);
 
   const first = await boxOf(page.locator(PREVIEW));
 
@@ -90,22 +97,38 @@ test('dragging a row by its handle with the mouse drops it into a group', async 
   expect(second.x - first.x).toBeCloseTo(7, 0);
   expect(second.y - first.y).toBeCloseTo(-3, 0);
   // The row stays in the list, dimmed.
-  await expect(page.locator('li.menu-row[data-row-id="host:dashboard"]')).toHaveClass(/menu-row--dragging/);
+  await expect(listRow(page, 'host:dashboard')).toHaveAttribute('data-mndw-reorder-dragging', '');
 
   await page.mouse.up();
 
   await expect.poll(() => shape(page)).toBe(
     'host:packages [g-net: plugin:backup host:dashboard plugin:wifi] [g-tools: ]',
   );
-  await expect(page.locator('.menu-drop-line')).toHaveCount(0);
+  await expect(page.locator(LINE)).toBeHidden();
   await expect(handle(page, 'host:dashboard')).toBeFocused();
   // The copy settles onto the row's new place and is gone.
   await expect(page.locator(PREVIEW)).toHaveCount(0);
 });
 
+test('a row is picked up on its handle with Space, moved with an arrow and dropped with Space', async ({page}) => {
+  await handle(page, 'host:packages').focus();
+  await page.keyboard.press('Space');
+  await page.keyboard.press('ArrowUp');
+
+  // Nothing moves before the drop.
+  expect(await shape(page)).toBe(INITIAL);
+
+  await page.keyboard.press('Space');
+
+  await expect.poll(() => shape(page)).toBe(
+    'host:packages host:dashboard [g-net: plugin:backup plugin:wifi] [g-tools: ]',
+  );
+  await expect(handle(page, 'host:packages')).toBeFocused();
+});
+
 test('Escape sends the copy back to the row and leaves the list as it was', async ({page}) => {
   const from = await center(handle(page, 'host:dashboard'));
-  const to = await lowerHalf(page.locator('li.menu-row[data-row-id="plugin:backup"]'));
+  const to = await lowerHalf(listRow(page, 'plugin:backup'));
 
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
@@ -115,16 +138,16 @@ test('Escape sends the copy back to the row and leaves the list as it was', asyn
   await page.mouse.up();
 
   await expect(page.locator(PREVIEW)).toHaveCount(0);
-  await expect(page.locator('.menu-drop-line')).toHaveCount(0);
+  await expect(page.locator(LINE)).toBeHidden();
   expect(await shape(page)).toBe(INITIAL);
 });
 
 test.describe('with reduced motion', () => {
-  test('the copy still follows the pointer, and is gone the moment the row is dropped', async ({page}) => {
+  test('the copy still follows the pointer, and does not settle once the row is dropped', async ({page}) => {
     await page.emulateMedia({reducedMotion: 'reduce'});
 
     const from = await center(handle(page, 'host:dashboard'));
-    const to = await lowerHalf(page.locator('li.menu-row[data-row-id="plugin:backup"]'));
+    const to = await lowerHalf(listRow(page, 'plugin:backup'));
 
     await page.mouse.move(from.x, from.y);
     await page.mouse.down();
@@ -140,8 +163,8 @@ test.describe('with reduced motion', () => {
 
     await page.mouse.up();
 
-    // No settling: nothing to wait for.
-    expect(await page.locator(PREVIEW).count()).toBe(0);
+    // No settling: the copy is removed as soon as the list has been drawn again, one frame after the drop.
+    await expect(page.locator(PREVIEW)).toHaveCount(0);
     await expect.poll(() => shape(page)).toBe(
       'host:packages [g-net: plugin:backup host:dashboard plugin:wifi] [g-tools: ]',
     );
@@ -149,7 +172,7 @@ test.describe('with reduced motion', () => {
 });
 
 test('Ctrl+Z in the middle of a drag ends it without a drop, and the next drag works', async ({page}) => {
-  const backup = page.locator('li.menu-row[data-row-id="plugin:backup"]');
+  const backup = listRow(page, 'plugin:backup');
   const dashboard = await center(handle(page, 'host:dashboard'));
   const intoGroup = await lowerHalf(backup);
 
@@ -168,14 +191,14 @@ test('Ctrl+Z in the middle of a drag ends it without a drop, and the next drag w
   await page.mouse.move(inGroup.x, inGroup.y);
   await page.mouse.down();
   await page.mouse.move(top.x, top.y, {steps: 8});
-  await expect(page.locator('.menu-drop-line')).toBeVisible();
+  await expect(page.locator(LINE)).toBeVisible();
   await page.keyboard.press('Control+z');
   await expect.poll(() => shape(page)).toBe(INITIAL);
   await page.mouse.up();
 
-  await expect(page.locator('.menu-drop-line')).toHaveCount(0);
-  await expect(page.locator('.menu-editor--dragging')).toHaveCount(0);
-  await expect(page.locator('.menu-row--dragging')).toHaveCount(0);
+  await expect(page.locator(LINE)).toBeHidden();
+  await expect(page.locator('[data-mndw-reorder-active]')).toHaveCount(0);
+  await expect(page.locator('[data-mndw-reorder-dragging]')).toHaveCount(0);
   expect(await shape(page)).toBe(INITIAL);
 
   const entware = await center(handle(page, 'host:packages'));
@@ -184,7 +207,7 @@ test('Ctrl+Z in the middle of a drag ends it without a drop, and the next drag w
   await page.mouse.move(entware.x, entware.y);
   await page.mouse.down();
   await page.mouse.move(target.x, target.y, {steps: 8});
-  await expect(page.locator('.menu-drop-line')).toBeVisible();
+  await expect(page.locator(LINE)).toBeVisible();
   await page.mouse.up();
 
   await expect.poll(() => shape(page)).toBe(
@@ -219,8 +242,8 @@ test('a group that was just added is open, shows its drop area and takes a dragg
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 8});
-  await expect(group).toHaveClass(/menu-group--target/);
-  await expect(page.locator('.menu-drop-line')).toBeVisible();
+  await expect(group).toHaveAttribute('data-mndw-reorder-target', '');
+  await expect(page.locator(LINE)).toBeVisible();
   await page.mouse.up();
 
   await expect.poll(() => shape(page)).toMatch(
@@ -354,7 +377,7 @@ test.describe('with a touch screen', () => {
   test('dragging a row by its handle with a finger drops it into a group, and the page does not scroll', async ({page}) => {
     const session = await page.context().newCDPSession(page);
     const from = await center(handle(page, 'host:packages'));
-    const to = await lowerHalf(page.locator('li.menu-row[data-row-id="plugin:wifi"]'));
+    const to = await lowerHalf(listRow(page, 'plugin:wifi'));
     const scrolled = await page.evaluate(() => document.getElementById('app')?.scrollTop ?? 0);
 
     await touch(session, 'touchStart', from);
@@ -366,7 +389,7 @@ test.describe('with a touch screen', () => {
       });
     }
 
-    await expect(page.locator('.menu-drop-line')).toBeVisible();
+    await expect(page.locator(LINE)).toBeVisible();
     await expect(page.locator(PREVIEW)).toHaveCount(1);
 
     const preview = await boxOf(page.locator(PREVIEW));

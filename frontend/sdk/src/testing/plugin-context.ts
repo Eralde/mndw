@@ -35,6 +35,7 @@ import type {Ticker, TickerTick} from '../ticker.js';
 import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
 import {type TestInterfaces, type TestInterfacesOptions, createTestInterfaces} from './interfaces.js';
+import {type TestPolicies, type TestPoliciesOptions, createTestPolicies} from './policies.js';
 import {type TestOverlay, type TestOverlayOptions, createTestOverlay} from './overlay.js';
 
 /** A tile size the fixture accepts; what is not given keeps its current value. */
@@ -105,6 +106,8 @@ export interface TestPluginContextOptions {
     rci?: Partial<Pick<PluginRciManager, PluginRciManagerMethod>>;
     /** Replies and `apply()` answer for `device.interfaces`; see {@link TestInterfacesOptions}. */
     interfaces?: TestInterfacesOptions;
+    /** Test source for `device.domain.policies`. Use `false` to model a host without `device.domain`. */
+    domain?: false | {policies?: TestPoliciesOptions};
   };
   timers?: {
     createTicker?: () => Ticker;
@@ -161,6 +164,8 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly toastCalls: TestPluginToastCall[];
   /** The fake behind `context.device.interfaces`: set the replies it serves and read the calls the plugin made. */
   readonly interfaces: TestInterfaces;
+  /** The fake behind `context.device.domain.policies`, when the fixture includes that service. */
+  readonly policies: TestPolicies | undefined;
   /** The `context.overlay` service: layers are mounted into the test DOM; list, close or cancel them from here. */
   readonly overlay: TestOverlay;
   /**
@@ -558,10 +563,17 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     shared: options.storage?.shared ?? createStorage(),
   }));
   const interfaces = createTestInterfaces(options.device?.interfaces, abortController.signal, ended);
+  const domainOption = options.device?.domain;
+  const policies = domainOption === false || (domainOption !== undefined && domainOption.policies === undefined)
+    ? undefined
+    : createTestPolicies(domainOption?.policies, abortController.signal, ended);
   const device = Object.freeze(Object.assign(Object.create(null) as PluginContext['device'], {
     info: options.device?.info ?? createDeviceInfo(),
     rci: createRciManager(options.device?.rci),
     interfaces: interfaces.source,
+    ...(domainOption === false
+      ? {}
+      : {domain: Object.freeze(policies === undefined ? {} : {policies: policies.source})}),
   }));
   const appearance = Object.create(null) as PluginContext['appearance'];
 
@@ -723,6 +735,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     },
     toastCalls,
     interfaces: interfaces.fake,
+    policies,
     overlay,
     requestLeave: async (): Promise<boolean> => {
       pendingLeave?.abort();

@@ -1,0 +1,157 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Reorder fixture</title>
+    <style>
+      body {
+        display: grid;
+        gap: 20px;
+        margin: 0;
+        padding: 24px;
+        color: var(--mndw-text);
+        background: var(--mndw-bg);
+        font: 14px/1.4 system-ui, sans-serif;
+      }
+
+      section {
+        display: grid;
+        gap: 8px;
+        align-content: start;
+      }
+
+      h2 {
+        margin: 0;
+        font-size: 16px;
+      }
+
+      ul[data-fixture-list] {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-sizing: border-box;
+        width: 440px;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      [data-mndw-reorder-id] {
+        box-sizing: border-box;
+        min-height: 48px;
+        border: 1px solid var(--mndw-border);
+        border-radius: 6px;
+        background: var(--mndw-surface);
+      }
+
+      #group-list > [data-mndw-reorder-id="group-main"] {
+        /* Remove bottom border so the group-end and after-group places share the same vertical coordinate. */
+        border-bottom: 0;
+      }
+
+      .reorder-header,
+      .reorder-row-content {
+        display: flex;
+        min-height: 46px;
+        align-items: center;
+        gap: 8px;
+        padding: 6px 10px;
+      }
+
+      .reorder-label {
+        flex: 1;
+      }
+
+      [data-mndw-reorder-handle],
+      [data-mndw-reorder-move] {
+        min-width: 34px;
+        min-height: 32px;
+      }
+
+      .reorder-controls {
+        display: flex;
+        gap: 4px;
+      }
+
+      ul[data-mndw-reorder-container] {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        box-sizing: border-box;
+        min-height: 42px;
+        margin: 0 10px 0 28px;
+        padding: 6px 6px 0;
+        list-style: none;
+        background: color-mix(in srgb, var(--mndw-bg) 65%, transparent);
+      }
+
+      #scroll-box {
+        box-sizing: border-box;
+        width: 300px;
+        height: 190px;
+        padding-left: 12px;
+        overflow: auto;
+        outline: 1px solid var(--mndw-border);
+      }
+
+      #scroll-list {
+        width: 480px;
+      }
+
+      #shadow-host {
+        display: block;
+      }
+
+      #rtl-list {
+        direction: rtl;
+      }
+
+      #stacking-cover {
+        position: fixed;
+        z-index: 1000;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        background: rgb(16 8 32 / 55%);
+        color: white;
+        pointer-events: none;
+      }
+
+      #stacking-cover[hidden] {
+        display: none;
+      }
+
+      #page-filler {
+        height: 420px;
+      }
+    </style>
+  </head>
+  <body>
+    <section aria-label="Flat list">
+      <h2>Flat list</h2>
+      <ul id="flat-list" data-fixture-list="flat" aria-label="Flat items" tabindex="-1"></ul>
+    </section>
+    <section aria-label="Grouped list">
+      <h2>Grouped list</h2>
+      <ul id="group-list" data-fixture-list="groups" aria-label="Grouped items" tabindex="-1"></ul>
+    </section>
+    <section aria-label="Scrollable list">
+      <h2>Scrollable list</h2>
+      <div id="scroll-box">
+        <ul id="scroll-list" data-fixture-list="scroll" aria-label="Scrollable items" tabindex="-1"></ul>
+      </div>
+    </section>
+    <section aria-label="Shadow list">
+      <h2>Shadow list</h2>
+      <div id="shadow-host"></div>
+    </section>
+    <section aria-label="Right to left list">
+      <h2>Right to left list</h2>
+      <ul id="rtl-list" data-fixture-list="rtl" aria-label="Right to left items" tabindex="-1"></ul>
+    </section>
+    <div id="stacking-cover" hidden>z-index 1000 cover</div>
+    <div id="page-filler" aria-hidden="true"></div>
+    <script type="module" src="./reorder.ts"></script>
+  </body>
+</html>

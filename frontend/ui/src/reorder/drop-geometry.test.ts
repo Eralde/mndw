@@ -90,6 +90,64 @@ describe('resolveDrop', () => {
   });
 });
 
+describe('keyboard own-place geometry', () => {
+  it('draws the own place at the pointer drop line under the moved row', () => {
+    const list = makeList(
+      '<li data-mndw-reorder-id="a"></li><li data-mndw-reorder-id="b"></li><li data-mndw-reorder-id="c"></li>',
+    );
+    const entries = readReorderEntries(list);
+    const row = entries.find((entry) => entry.id === 'b');
+
+    if (row === undefined) {
+      throw new Error('Missing row b.');
+    }
+
+    const ownPlace = reorderPlaces(entries, 'b', 4).find((place) => {
+      return place.parentId === null && place.index === 1;
+    });
+    const pointerPlace = resolveDrop(
+      {clientX: row.rect.left + (row.rect.right - row.rect.left) / 2, clientY: row.rect.bottom},
+      entries,
+      leaf('b'),
+      4,
+    );
+
+    expect(pointerPlace).toEqual({parentId: null, index: 1, line: {top: 46, left: 0, right: 300}});
+    expect(ownPlace).toEqual(pointerPlace);
+  });
+});
+
+describe('nested keyboard own-place geometry', () => {
+  it('draws a nested own place at the pointer drop line under the moved row', () => {
+    const list = makeList(
+      '<li data-mndw-reorder-id="g"><div data-mndw-reorder-header></div>'
+        + '<ul data-mndw-reorder-container><li data-mndw-reorder-id="a"></li>'
+        + '<li data-mndw-reorder-id="b"></li></ul></li>',
+    );
+    const entries = readReorderEntries(list);
+    const group = entries.find((entry) => entry.id === 'g')?.group;
+    const row = group?.children.find((entry) => entry.id === 'b');
+
+    if (group === undefined || row === undefined) {
+      throw new Error('Missing group g or row b.');
+    }
+
+    const ownPlace = reorderPlaces(entries, 'b', 4).find((place) => {
+      return place.parentId === 'g' && place.index === 1;
+    });
+    const pointerPlace = resolveDrop(
+      {clientX: group.childrenLeft + 1, clientY: row.rect.bottom},
+      entries,
+      leaf('b'),
+      4,
+    );
+
+    expect(pointerPlace?.parentId).toBe('g');
+    expect(pointerPlace?.index).toBe(1);
+    expect(ownPlace).toEqual(pointerPlace);
+  });
+});
+
 describe('keyboard reorder places', () => {
   it('lists top-level and grouped insertions once in document order', () => {
     const list = makeList(

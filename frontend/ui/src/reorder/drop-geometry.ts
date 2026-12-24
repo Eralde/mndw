@@ -321,5 +321,32 @@ export const reorderPlaces = (entries: readonly DragEntry[], id: string, gap = 0
 
   addPlace(null, remaining, remaining.length, gap);
 
+  const from = reorderPosition(entries, id);
+  const ownPlace = from === undefined
+    ? undefined
+    : places.find((place) => place.parentId === from.parentId && place.index === from.index);
+
+  if (from !== undefined && ownPlace !== undefined) {
+    const parentGroup = from.parentId === null
+      ? undefined
+      : entries.find((entry) => entry.id === from.parentId)?.group;
+    const clientX = parentGroup === undefined
+      ? dragged.rect.left + (dragged.rect.right - dragged.rect.left) / 2
+      : parentGroup.rtl
+      ? parentGroup.childrenRight - 1
+      : parentGroup.childrenLeft + 1;
+    const pointerPlace = resolveDrop(
+      {clientX, clientY: dragged.rect.bottom},
+      entries,
+      {id, isGroup: dragged.group !== undefined},
+      gap,
+    );
+
+    // At pickup, show the same gap under the row as a pointer drop at its lower edge.
+    if (pointerPlace?.parentId === ownPlace.parentId && pointerPlace.index === ownPlace.index) {
+      ownPlace.line = pointerPlace.line;
+    }
+  }
+
   return places;
 };

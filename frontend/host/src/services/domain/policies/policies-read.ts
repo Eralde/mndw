@@ -10,6 +10,7 @@ import type {
   SegmentPolicyBinding,
 } from '@mndw/sdk';
 import {deepFreeze} from '../../../runtime/device-info-context.js';
+import {isRecord} from './policies-utils.js';
 
 export const POLICY_READ_QUERIES: readonly RciQuery[] = Object.freeze([
   {path: 'show.sc.ip.policy'},
@@ -45,10 +46,6 @@ export class PolicyReadError extends Error {
     this.index = index;
   }
 }
-
-const isRecord = (value: unknown): value is RecordValue => {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-};
 
 function hasOnlyKeys(value: RecordValue, allowed: readonly string[]): boolean {
   return Object.keys(value).every((key) => allowed.includes(key));

@@ -315,9 +315,10 @@ describe('policy domain public surface', () => {
   });
 
   it('brands policy write errors', () => {
-    const error = new PolicyWriteError('INVALID', 'Invalid policy change.');
+    const error = new PolicyWriteError('REFUSED', 'Policy write failed.', {created: {1: 'Policy1'}});
 
     expect(error).toBeInstanceOf(PolicyWriteError);
-    expect(error).toMatchObject({name: 'PolicyWriteError', code: 'INVALID'});
+    expect(error).toMatchObject({name: 'PolicyWriteError', code: 'REFUSED', created: {1: 'Policy1'}});
+    expect(Object.isFrozen(error.created)).toBe(true);
   });
 });

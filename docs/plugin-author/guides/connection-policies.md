@@ -127,7 +127,7 @@ codes without a field refer to the whole change or policy list.
 | `LABEL_TOO_LONG` | `label` | Trimmed label exceeds the limit. |
 | `LABEL_TAKEN` | `label` | Another policy uses the same label, ignoring case. |
 | `TOO_MANY_POLICIES` | — | Change would exceed policy limit. |
-| `UNKNOWN_POLICY` | `exists` or `choice` | Policy id is missing from this snapshot. |
+| `UNKNOWN_POLICY` | `exists` or `choice` | Policy id is missing from this snapshot or was deleted by an earlier change in this list. |
 | `UNKNOWN_MEMBER` | `members` | Interface is absent from the known connection inventory. |
 | `DUPLICATE_MEMBER` | `members` | Change names an interface more than once. |
 | `CONFORM_NOT_ALLOWED` | `choice` | Segment cannot use the `conform` choice. |
@@ -143,10 +143,13 @@ codes without a field refer to the whole change or policy list.
 | `written` | The host saved and read again. `created` maps create change indexes to device ids; `unconfirmed` lists fields the read did not show. |
 | `written-not-reread` | The write and save succeeded, but the next read failed. Keep the saved result visible and offer `refresh()`. |
 
-Device and transport failures reject with the branded `PolicyWriteError`. Handle its `code`, `issues`, `failures`,
-`snapshot`, and `unconfirmed` fields. `INVALID` and `UNSUPPORTED` mean nothing was sent. `REFUSED` may be partly
-applied. `NOT_SAVED` means writes took effect but the device did not save them; `save()` retries only the save.
-`NO_ANSWER` means state is unknown, so read again before offering another write.
+When `apply()` must read first because no snapshot exists or the last write could not be read back, and that read fails,
+it rejects with an error named `PolicyReadError`; no write was sent for this call. Device and transport failures after
+writes begin reject with the branded `PolicyWriteError`. Handle its `code`,
+`issues`, `failures`, `created`, `snapshot`, and `unconfirmed` fields. `INVALID` and `UNSUPPORTED` mean nothing was
+sent. `REFUSED` may be partly applied. `NOT_SAVED` means writes took effect but the device did not save them;
+`save()` retries only the save. `created` contains ids for create queries the device accepted before a later write or
+save failed. `NO_ANSWER` means state is unknown, so read again before offering another write.
 
 ```ts
 import {PolicyWriteError, type PolicyChange, type PluginContext, type PluginPolicies} from '@mndw/sdk';
@@ -155,14 +158,19 @@ export async function applyPolicies(
   ctx: PluginContext,
   policies: PluginPolicies,
   changes: readonly PolicyChange[],
-  showPolicyWriteError: (code: string, issues: readonly unknown[], failures: readonly unknown[]) => void,
+  showPolicyWriteError: (
+    code: string,
+    issues: readonly unknown[],
+    failures: readonly unknown[],
+    created: Readonly<Record<number, string>>,
+  ) => void,
   showUnexpectedError: () => void,
 ): Promise<void> {
   try {
     await policies.apply(changes, {signal: ctx.signal});
   } catch (error) {
     if (error instanceof PolicyWriteError) {
-      showPolicyWriteError(error.code, error.issues, error.failures);
+      showPolicyWriteError(error.code, error.issues, error.failures, error.created);
     } else {
       showUnexpectedError();
     }

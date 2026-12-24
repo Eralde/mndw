@@ -148,6 +148,8 @@ export class PolicyWriteError extends Error {
   public readonly issues: readonly PolicyIssue[];
   /** Device failures by change index, or the save step. */
   public readonly failures: readonly {readonly change: number | 'save'; readonly message: string}[];
+  /** Ids for create queries the device accepted before a later write or save failed. */
+  public readonly created: Readonly<Record<number, string>>;
   /** The re-read snapshot, or the previous snapshot when re-reading failed. */
   public readonly snapshot: PolicySnapshot | null;
   /** Changes the re-read did not confirm. */
@@ -159,6 +161,7 @@ export class PolicyWriteError extends Error {
     details: {
       readonly issues?: readonly PolicyIssue[];
       readonly failures?: readonly {readonly change: number | 'save'; readonly message: string}[];
+      readonly created?: Readonly<Record<number, string>>;
       readonly snapshot?: PolicySnapshot | null;
       readonly unconfirmed?: readonly PolicyUnconfirmed[];
     } = {},
@@ -170,6 +173,7 @@ export class PolicyWriteError extends Error {
     this.code = code;
     this.issues = Object.freeze([...(details.issues ?? [])]);
     this.failures = Object.freeze(details.failures?.map((failure) => Object.freeze({...failure})) ?? []);
+    this.created = Object.freeze({...details.created});
     this.snapshot = details.snapshot ?? null;
     this.unconfirmed = Object.freeze(
       details.unconfirmed?.map((value) =>

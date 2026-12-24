@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {type InterfaceReplies, PolicyWriteError} from '@mndw/sdk';
+import type {InterfaceReplies} from '@mndw/sdk';
 import {BehaviorSubject, Observable, Subject} from 'rxjs';
 import type {InterfaceConfigKey, InterfacesService} from '../../interfaces/interfaces.service.js';
 import {
@@ -8,7 +8,9 @@ import {
   type Harness,
   LAST_CHANGE,
   POLL_MS,
+  SAVE,
   SC,
+  WRITE_OK,
   disposers,
   read,
   settle,
@@ -327,17 +329,72 @@ describe('policy read and write errors', () => {
     expect(service.snapshot).toBeNull();
   });
 
-  it('leaves writes unsupported until the write slice', async () => {
+  it('executes a policy write with one trailing save, then re-reads the snapshot', async () => {
     const harness = setup();
+
+    setPolicyReplies(harness);
+    harness.device.set('ip.policy', WRITE_OK);
+    harness.device.set(SAVE, WRITE_OK);
+    harness.device.onPost('ip.policy', () => harness.device.set(POLICY_PATH, {}));
+
     const service = createPoliciesService({rci: harness.rci, interfaces: harness.service});
-
-    await expect(service.apply([])).resolves.toEqual({kind: 'unchanged', snapshot: null});
-
+    const execute = vi.spyOn(harness.rci, 'execute');
     const applying = service.apply([{kind: 'delete', id: 'Policy0'}]);
 
-    await expect(applying).rejects.toBeInstanceOf(PolicyWriteError);
-    await expect(applying).rejects.toMatchObject({code: 'UNSUPPORTED'});
-    await expect(service.save()).rejects.toMatchObject({code: 'UNSUPPORTED'});
+    await settle();
+
+    await expect(applying).resolves.toMatchObject({kind: 'written', unconfirmed: []});
+
+    const writePost = harness.device.posts.find((post) => post.paths.includes('ip.policy'));
+
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(writePost?.paths).toEqual(['ip.policy', SAVE]);
+    expect(service.snapshot?.policies).toEqual([]);
+  });
+});
+
+describe('policy coordinator refresh state', () => {
+  it('uses an explicit successful refresh to clear stale state after a failed post-write read', async () => {
+    const harness = setup();
+
+    setPolicyReplies(harness);
+    harness.device.set('ip.policy', WRITE_OK);
+    harness.device.set(SAVE, WRITE_OK);
+    harness.device.onPost('ip.policy', () => harness.device.set(POLICY_PATH, {}));
+
+    const service = createPoliciesService({rci: harness.rci, interfaces: harness.service});
+    const initial = service.refresh();
+
+    await settle();
+    await initial;
+
+    const releaseWrite = harness.device.holdNext({snapshot: true});
+    const deleting = service.apply([{kind: 'delete', id: 'Policy0'}]);
+
+    await settle();
+    harness.device.failNext(new Error('post-write read failed'));
+    releaseWrite();
+    await settle();
+    await expect(deleting).resolves.toMatchObject({kind: 'written-not-reread'});
+
+    const explicitRefresh = service.refresh();
+
+    await settle();
+    await explicitRefresh;
+
+    const readCount = harness.device.postsWith(POLICY_PATH);
+    const creating = service.apply([{
+      kind: 'create',
+      label: 'After refresh',
+      multipath: false,
+      auto: false,
+      members: [{interface: 'GigabitEthernet1', included: false}],
+    }]);
+
+    await settle();
+    await expect(creating).resolves.toMatchObject({kind: 'written'});
+
+    expect(harness.device.postsWith(POLICY_PATH)).toBe(readCount + 1);
   });
 });
 

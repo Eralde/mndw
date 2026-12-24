@@ -5,43 +5,21 @@ import {
   type PolicyApplyResult,
   type PolicyChange,
   type PolicySnapshot,
-  PolicyWriteError,
 } from '@mndw/sdk';
 import {Observable, Subject, Subscription} from 'rxjs';
 import {getAuthRunSignal} from '../../../state/app.svelte.js';
 import {deepFreeze} from '../../../runtime/device-info-context.js';
 import type {InterfaceConfigKey, InterfacesService} from '../../interfaces/interfaces.service.js';
+import {createPoliciesApply} from './policies-apply.js';
 import {POLICY_READ_QUERIES, PolicyReadError, connectionsFrom, parsePolicySnapshot} from './policies-read.js';
+import {abortError, withSignal} from './policies-utils.js';
 
 const noop = (): void => undefined;
-
-const abortError = (): DOMException => new DOMException('The operation was aborted.', 'AbortError');
 
 function sameKey(left: InterfaceConfigKey | null, right: InterfaceConfigKey | null): boolean {
   return left === null || right === null
     ? left === right
     : left.checksum === right.checksum && left.date === right.date;
-}
-
-function withSignal<T>(promise: Promise<T>, signal: AbortSignal | undefined): Promise<T> {
-  if (signal === undefined) {
-    return promise;
-  }
-
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = (): void => reject(abortError());
-
-    if (signal.aborted) {
-      onAbort();
-
-      return;
-    }
-
-    signal.addEventListener('abort', onAbort, {once: true});
-    promise
-      .then(resolve, reject)
-      .finally(() => signal.removeEventListener('abort', onAbort));
-  });
 }
 
 export interface PoliciesServiceDeps {
@@ -57,6 +35,7 @@ export class PoliciesService {
   private readonly interfaces: InterfacesService;
   private readonly getSessionSignal: () => AbortSignal;
   private readonly now: () => number;
+  private readonly applyCoordinator: ReturnType<typeof createPoliciesApply>;
   private readonly changes = new Subject<PolicySnapshot>();
 
   private current: PolicySnapshot | null = null;
@@ -77,6 +56,11 @@ export class PoliciesService {
     this.interfaces = deps.interfaces;
     this.getSessionSignal = deps.getSessionSignal ?? getAuthRunSignal;
     this.now = deps.now ?? Date.now;
+    this.applyCoordinator = createPoliciesApply({
+      getSnapshot: () => this.current,
+      refresh: (session, afterWrite) => this.refreshForWrite(session, afterWrite),
+      execute: (queries, session) => this.executeWrites(session, queries),
+    });
     this.snapshot$ = new Observable<PolicySnapshot>((subscriber) => {
       this.bindSession();
 
@@ -123,7 +107,6 @@ export class PoliciesService {
     return withSignal(read, options.signal);
   }
 
-  /** M2 exposes the read side only. M3 adds write query construction and execution. */
   public apply(
     changes: readonly PolicyChange[],
     options: PolicyApplyOptions = {},
@@ -132,19 +115,7 @@ export class PoliciesService {
       return Promise.reject(abortError());
     }
 
-    if (changes.length === 0) {
-      return Promise.resolve({kind: 'unchanged', snapshot: this.current});
-    }
-
-    return Promise.reject(
-      new PolicyWriteError(
-        'UNSUPPORTED',
-        'Policy writes are not supported by this host version.',
-        {
-          snapshot: this.current,
-        },
-      ),
-    );
+    return this.applyCoordinator.apply(changes, this.bindSession(), options.signal);
   }
 
   public save(options: PolicyApplyOptions = {}): Promise<void> {
@@ -152,15 +123,69 @@ export class PoliciesService {
       return Promise.reject(abortError());
     }
 
-    return Promise.reject(
-      new PolicyWriteError(
-        'UNSUPPORTED',
-        'Policy writes are not supported by this host version.',
-        {
-          snapshot: this.current,
-        },
-      ),
-    );
+    return this.applyCoordinator.save(this.bindSession(), options.signal);
+  }
+
+  private async refreshForWrite(session: AbortSignal, afterWrite: boolean): Promise<PolicySnapshot> {
+    if (session.aborted || this.currentSession !== session) {
+      throw abortError();
+    }
+
+    if (afterWrite) {
+      while (this.inFlight !== null) {
+        const previous = this.inFlight;
+
+        try {
+          await previous;
+        } catch {
+          // A failed read cannot stand in for the post-write snapshot.
+        }
+      }
+    }
+
+    if (session.aborted || this.currentSession !== session) {
+      throw abortError();
+    }
+
+    return this.inFlight === null ? this.startRead(session) : this.inFlight;
+  }
+
+  private executeWrites(session: AbortSignal, queries: readonly RciQuery[]): Promise<readonly unknown[]> {
+    return new Promise((resolve, reject) => {
+      if (session.aborted || this.currentSession !== session) {
+        reject(abortError());
+
+        return;
+      }
+
+      const subscription = new Subscription();
+      let answered = false;
+      const cancel = (): void => {
+        subscription.unsubscribe();
+        reject(abortError());
+      };
+
+      session.addEventListener('abort', cancel, {once: true});
+      subscription.add(() => session.removeEventListener('abort', cancel));
+      subscription.add(
+        this.rci.execute<Record<string, unknown>, readonly RciQuery[]>(queries).subscribe({
+          next: (value) => {
+            answered = true;
+            resolve(value);
+            subscription.unsubscribe();
+          },
+          error: (error: unknown) => {
+            reject(error instanceof Error ? error : new Error('Policy write failed.', {cause: error}));
+            subscription.unsubscribe();
+          },
+          complete: () => {
+            if (!answered) {
+              reject(new Error('Policy write returned no result.'));
+            }
+          },
+        }),
+      );
+    });
   }
 
   private bindSession(): AbortSignal {
@@ -212,6 +237,7 @@ export class PoliciesService {
     );
 
     this.readConfigKey = configKey;
+    this.applyCoordinator.snapshotRefreshed();
     this.publish(snapshot);
 
     return snapshot;

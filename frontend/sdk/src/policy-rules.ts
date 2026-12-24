@@ -3,6 +3,7 @@ import type {
   PolicyChange,
   PolicyChoice,
   PolicyIssue,
+  PolicyMember,
   PolicySnapshot,
   SegmentPolicyBinding,
 } from './policy-source.js';
@@ -100,6 +101,23 @@ const normalizedLabel = (label: unknown): string => {
 const policyIds = (snapshot: PolicySnapshot): ReadonlySet<string> | null => {
   return snapshot.policies === null ? null : new Set(snapshot.policies.map((policy) => policy.id));
 };
+
+function membersAfter(
+  requested: readonly PolicyMember[],
+  previous: readonly PolicyMember[],
+  connections: readonly string[] | null,
+): readonly PolicyMember[] {
+  const included = requested.filter((member) => member.included);
+  const includedIds = new Set(included.map((member) => member.interface));
+  const ids = [
+    ...(connections ?? []),
+    ...previous.map((member) => member.interface),
+    ...requested.map((member) => member.interface),
+  ];
+  const excludedIds = [...new Set(ids)].filter((id) => !includedIds.has(id));
+
+  return [...included, ...excludedIds.map((id) => ({interface: id, included: false}))];
+}
 
 function labelChangesFor(
   changes: readonly PolicyChange[],
@@ -270,8 +288,10 @@ function validateChange(
 export function validate(changes: readonly PolicyChange[], snapshot: PolicySnapshot): readonly PolicyIssue[] {
   const issues: PolicyIssue[] = [];
   const knownChanges: PolicyChange[] = [];
-  const ids = policyIds(snapshot);
+  const initialIds = policyIds(snapshot);
+  const ids = initialIds === null ? null : new Set(initialIds);
   const knownMembers = snapshot.connections === null ? null : new Set(snapshot.connections);
+  let policies = snapshot.policies;
 
   for (let index = 0; index < changes.length; index += 1) {
     const change: unknown = changes[index];
@@ -285,11 +305,32 @@ export function validate(changes: readonly PolicyChange[], snapshot: PolicySnaps
     const knownChange = change as unknown as PolicyChange;
 
     knownChanges.push(knownChange);
-    issues.push(...validateChange(knownChange, index, ids, knownMembers, snapshot.policies));
+    issues.push(...validateChange(knownChange, index, ids, knownMembers, policies));
+
+    if (knownChange.kind === 'delete' && ids?.has(knownChange.id) === true) {
+      ids.delete(knownChange.id);
+      policies = policies?.filter((policy) => policy.id !== knownChange.id) ?? null;
+    } else if (knownChange.kind === 'update' && policies !== null) {
+      policies = policies.map((policy) => {
+        if (policy.id !== knownChange.id) {
+          return policy;
+        }
+
+        return {
+          ...policy,
+          ...(knownChange.label === undefined ? {} : {label: knownChange.label}),
+          ...(knownChange.multipath === undefined ? {} : {multipath: knownChange.multipath}),
+          ...(knownChange.auto === undefined ? {} : {auto: knownChange.auto}),
+          ...(knownChange.members === undefined
+            ? {}
+            : {members: membersAfter(knownChange.members, policy.members, snapshot.connections)}),
+        };
+      });
+    }
   }
 
   issues.push(...labelChangesFor(knownChanges, snapshot.policies));
-  issues.push(...policyCountIssues(knownChanges, snapshot.policies, ids));
+  issues.push(...policyCountIssues(knownChanges, snapshot.policies, initialIds));
 
   return Object.freeze(issues.map((issue) => Object.freeze(issue)));
 }

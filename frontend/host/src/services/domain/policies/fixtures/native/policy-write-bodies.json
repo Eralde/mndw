@@ -1,0 +1,167 @@
+{
+  "create-alone": [
+    {
+      "ip": {
+        "policy": {
+          "name": "Policy0",
+          "multipath": false,
+          "description": "Test A"
+        }
+      }
+    }
+  ],
+  "create-with-members": [
+    {
+      "ip": {
+        "policy": {
+          "name": "Policy5",
+          "multipath": true,
+          "description": "D5 Raw"
+        }
+      }
+    },
+    {
+      "ip": {
+        "policy": [
+          {
+            "name": "Policy5",
+            "permit": [
+              {"interface": "GigabitEthernet1", "no": false},
+              {"interface": "WifiMaster0/WifiStation0", "no": true},
+              {"auto": true}
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "rename": [
+    {
+      "ip": {
+        "policy": {
+          "name": "Policy0",
+          "multipath": false,
+          "description": "Test A2"
+        }
+      }
+    }
+  ],
+  "members": [
+    {
+      "ip": {
+        "policy": [
+          {
+            "name": "Policy0",
+            "permit": [
+              {"interface": "GigabitEthernet1", "no": false},
+              {"interface": "WifiMaster0/WifiStation0", "no": false},
+              {"interface": "MwsMobile10", "no": true},
+              {"auto": true}
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "delete": [
+    {
+      "ip": {
+        "policy": {
+          "name": "Policy1",
+          "no": true
+        }
+      }
+    }
+  ],
+  "host-custom": [
+    {
+      "ip": {
+        "hotspot": {
+          "host": {
+            "mac": "aa:bb:cc:dd:ee:01",
+            "permit": true,
+            "policy": "Policy0"
+          }
+        }
+      }
+    }
+  ],
+  "host-default": [
+    {
+      "ip": {
+        "hotspot": {
+          "host": {
+            "mac": "aa:bb:cc:dd:ee:01",
+            "permit": true,
+            "conform": false,
+            "policy": {"no": true}
+          }
+        }
+      }
+    }
+  ],
+  "host-deny": [
+    {
+      "ip": {
+        "hotspot": {
+          "host": {
+            "mac": "aa:bb:cc:dd:ee:01",
+            "deny": true,
+            "policy": {"no": true},
+            "conform": false
+          }
+        }
+      }
+    }
+  ],
+  "host-conform": [
+    {
+      "ip": {
+        "hotspot": {
+          "host": {
+            "mac": "aa:bb:cc:dd:ee:01",
+            "conform": true,
+            "permit": true,
+            "policy": {"no": true}
+          }
+        }
+      }
+    }
+  ],
+  "segment-custom": [
+    {
+      "ip": {
+        "hotspot": {
+          "policy": {
+            "interface": "Bridge1",
+            "policy": "Policy0"
+          }
+        }
+      }
+    }
+  ],
+  "segment-default": [
+    {
+      "ip": {
+        "hotspot": {
+          "policy": {
+            "interface": "Bridge1",
+            "access": "permit"
+          }
+        }
+      }
+    }
+  ],
+  "segment-deny": [
+    {
+      "ip": {
+        "hotspot": {
+          "policy": {
+            "interface": "Bridge1",
+            "access": "deny"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -163,6 +163,24 @@ describe('policy validation allowances', () => {
     expect(validate([{kind: 'update', id: 'Policy0', members: [{interface: 'wan9', included: true}]}], snapshot))
       .toEqual([]);
   });
+
+  it('validates later changes against the policy state left by earlier changes', () => {
+    expect(validate([
+      {kind: 'delete', id: 'Policy0'},
+      {kind: 'update', id: 'Policy0', label: 'Renamed'},
+    ], makeSnapshot())).toContainEqual({change: 1, code: 'UNKNOWN_POLICY', field: 'exists'});
+  });
+
+  it('keeps stored members available across sequential updates', () => {
+    const snapshot = makeSnapshot({
+      policies: [{...POLICY, members: [{interface: 'wan9', included: true}]}],
+    });
+
+    expect(validate([
+      {kind: 'update', id: 'Policy0', members: [{interface: 'wan0', included: true}]},
+      {kind: 'update', id: 'Policy0', members: [{interface: 'wan9', included: true}]},
+    ], snapshot)).toEqual([]);
+  });
 });
 
 describe('policy lookups', () => {

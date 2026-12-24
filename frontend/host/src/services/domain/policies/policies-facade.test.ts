@@ -1,7 +1,8 @@
+import {getEventListeners} from 'node:events';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PolicySnapshot} from '@mndw/sdk';
 import {createPluginLifetime} from '../../../runtime/plugin-lifetime.js';
-import {type Harness, disposers, settle, setup} from '../../interfaces/interfaces-test-harness.js';
+import {type Harness, SAVE, WRITE_OK, disposers, settle, setup} from '../../interfaces/interfaces-test-harness.js';
 import {DEFAULT_POLICY_REPLY, HOST_REPLY, POLICY_REPLY, SEGMENT_REPLY} from './fixtures/policy-replies.js';
 import {createPoliciesFacade} from './policies-facade.js';
 import {createPoliciesService} from './policies.service.js';
@@ -80,5 +81,87 @@ describe('the policies facade of a plugin context', () => {
     await expect(facade.refresh()).rejects.toMatchObject({name: 'AbortError'});
     await expect(facade.apply([{kind: 'delete', id: 'Policy0'}])).rejects.toMatchObject({name: 'AbortError'});
     await expect(facade.save()).rejects.toMatchObject({name: 'AbortError'});
+  });
+
+  it('drops a queued apply when its plugin context ends', async () => {
+    const harness = setup();
+
+    setPolicyReplies(harness);
+    harness.device.set('ip.hotspot.host', WRITE_OK);
+    harness.device.set(SAVE, WRITE_OK);
+
+    const service = createPoliciesService({rci: harness.rci, interfaces: harness.service});
+    const initial = service.refresh();
+
+    await settle();
+    await initial;
+
+    const firstLifetime = createPluginLifetime();
+    const firstController = new AbortController();
+    const firstFacade = createPoliciesFacade(service, firstLifetime, firstController.signal);
+    const secondLifetime = createPluginLifetime();
+    const secondController = new AbortController();
+    const secondFacade = createPoliciesFacade(service, secondLifetime, secondController.signal);
+    const releaseFirst = harness.device.holdNext({snapshot: true});
+    const firstApplying = firstFacade.apply([
+      {kind: 'bind-host', mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'deny'}},
+    ]);
+    const secondApplying = secondFacade.apply([
+      {kind: 'bind-host', mac: 'aa:bb:cc:dd:ee:02', choice: {kind: 'deny'}},
+    ]);
+
+    secondController.abort();
+    secondLifetime.end();
+
+    await expect(secondApplying).rejects.toMatchObject({name: 'AbortError'});
+
+    releaseFirst();
+    await settle();
+    await expect(firstApplying).resolves.toMatchObject({kind: 'written'});
+
+    expect(harness.device.posts.filter((post) => post.paths.includes('ip.hotspot.host'))).toHaveLength(1);
+
+    firstController.abort();
+    firstLifetime.end();
+  });
+});
+
+describe('policy facade signal cleanup', () => {
+  it('removes signal listeners after refresh, apply, and save settle', async () => {
+    const harness = setup();
+
+    setPolicyReplies(harness);
+    harness.device.set(SAVE, WRITE_OK);
+
+    const service = createPoliciesService({rci: harness.rci, interfaces: harness.service});
+    const lifetime = createPluginLifetime();
+    const contextController = new AbortController();
+    const optionController = new AbortController();
+    const facade = createPoliciesFacade(service, lifetime, contextController.signal);
+    const contextListenerCount = getEventListeners(contextController.signal, 'abort').length;
+    const optionListenerCount = getEventListeners(optionController.signal, 'abort').length;
+    const calls = [
+      ...Array.from({length: 3}, () => facade.refresh({signal: contextController.signal})),
+      ...Array.from({length: 3}, () => facade.apply([], {signal: contextController.signal})),
+      ...Array.from({length: 3}, () => facade.save({signal: contextController.signal})),
+      ...Array.from({length: 3}, () => facade.refresh({signal: optionController.signal})),
+      ...Array.from({length: 3}, () => facade.apply([], {signal: optionController.signal})),
+      ...Array.from({length: 3}, () => facade.save({signal: optionController.signal})),
+    ];
+
+    await settle();
+    await Promise.all(calls);
+
+    expect(getEventListeners(contextController.signal, 'abort')).toHaveLength(contextListenerCount);
+    expect(getEventListeners(optionController.signal, 'abort')).toHaveLength(optionListenerCount);
+
+    const alreadyAborted = new AbortController();
+
+    alreadyAborted.abort();
+    await expect(facade.refresh({signal: alreadyAborted.signal})).rejects.toMatchObject({name: 'AbortError'});
+    expect(getEventListeners(contextController.signal, 'abort')).toHaveLength(contextListenerCount);
+
+    contextController.abort();
+    lifetime.end();
   });
 });

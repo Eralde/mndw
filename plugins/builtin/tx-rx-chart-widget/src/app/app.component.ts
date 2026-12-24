@@ -2,7 +2,7 @@ import {
   CUSTOM_ELEMENTS_SCHEMA,
   Component,
   DestroyRef,
-  ElementRef,
+  Injector,
   type OnDestroy,
   type OnInit,
   computed,
@@ -12,6 +12,7 @@ import {
   signal,
 } from '@angular/core';
 import type {WidgetTile} from '@mndw/sdk';
+import {createTileSizeSignal} from '@mndw/sdk/angular';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {CommonModule} from '@angular/common';
 import {type Observable, Subscription, catchError, exhaustMap, map, of, timeout, timer} from 'rxjs';
@@ -46,6 +47,7 @@ type PollResult<T> = {ok: true; data: T} | {ok: false; error: unknown};
   standalone: true,
   templateUrl: './app.component.html',
   styleUrls: ['./app.component.scss'],
+  host: {'[class.mobile-layout]': 'mobileLayout()'},
   imports: [CommonModule],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
@@ -57,7 +59,7 @@ export class AppComponent implements OnInit, OnDestroy {
   private readonly storage = inject(PLUGIN_STORAGE);
   private readonly interfaces = inject(PLUGIN_INTERFACES);
   private readonly destroyRef = inject(DestroyRef);
-  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private readonly injector = inject(Injector);
   protected readonly translator = inject(TRANSLATOR);
 
   protected readonly interfaceList = signal<NetworkInterface[]>([]);
@@ -82,6 +84,7 @@ export class AppComponent implements OnInit, OnDestroy {
   protected readonly refresh = signal(DEFAULT_REFRESH_MS);
   protected readonly awaitingFirstTick = signal(false);
   protected readonly framedChart = signal(false);
+  protected readonly mobileLayout = signal(false);
 
   protected readonly chartData = computed(() => {
     return toTxRxChartData(
@@ -106,8 +109,8 @@ export class AppComponent implements OnInit, OnDestroy {
 
   private pollingSub: Subscription | null = null;
   private deviceTimeSub: Subscription | null = null;
-  private widthObserver: ResizeObserver | null = null;
   private pollingGeneration = 0;
+  private tileSizeEffectInitialized = false;
   private readonly lifetime = new AbortController();
   private recheckingInterface = false;
   private lastRecheckAt = Number.NEGATIVE_INFINITY;
@@ -144,16 +147,12 @@ export class AppComponent implements OnInit, OnDestroy {
   }
 
   public ngOnInit(): Promise<void> {
-    this.observeChartWidth();
+    this.observeTileSize();
 
     return this.loadInterfaces();
   }
 
   public ngOnDestroy(): void {
-    this.widthObserver?.disconnect();
-
-    this.widthObserver = null;
-
     this.stopPolling();
     this.lifetime.abort();
   }
@@ -332,27 +331,21 @@ export class AppComponent implements OnInit, OnDestroy {
       });
   }
 
-  private observeChartWidth(): void {
-    const host = this.host.nativeElement;
-    const update = (width: number): void => {
-      if (width > 0) {
-        this.framedChart.set(width < FRAMED_CHART_MAX_WIDTH_PX);
-      }
-    };
-
-    update(host.getBoundingClientRect().width);
-
-    if (typeof ResizeObserver === 'undefined') {
+  private observeTileSize(): void {
+    if (this.tileSizeEffectInitialized) {
       return;
     }
 
-    this.widthObserver?.disconnect();
+    this.tileSizeEffectInitialized = true;
 
-    this.widthObserver = new ResizeObserver((entries) => {
-      update(entries[0]?.contentRect.width ?? 0);
-    });
+    const tileSize = createTileSizeSignal(this.tile(), this.destroyRef);
 
-    this.widthObserver.observe(host);
+    effect(() => {
+      const size = tileSize();
+
+      this.framedChart.set(size.width < FRAMED_CHART_MAX_WIDTH_PX);
+      this.mobileLayout.set(size.layout === 'mobile');
+    }, {injector: this.injector});
   }
 
   private async loadInterfaces(): Promise<void> {

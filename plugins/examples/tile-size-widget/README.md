@@ -28,7 +28,7 @@ pnpm --filter @mndw/example-tile-size-widget test
 ```
 
 Add the widget from "Add widget" on the dashboard, then drag the tile's corner: the view changes at 22.5rem and
-37.5rem, and the note disappears below 12.5rem of height. Narrow the browser below 720px to see the mobile layout.
+37.5rem, and the note disappears below 12.5rem of height. Use a mobile-width browser to see the mobile layout.
 Validate it with
 `pnpm --filter @mndw/cli exec mndw validate ../../plugins/examples/tile-size-widget`.
 

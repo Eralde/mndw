@@ -174,7 +174,9 @@
     "wired": "проводное",
     "wireless": "беспроводное",
     "wired-short": "Кабель",
-    "wireless-short": "Wi-Fi"
+    "wireless-short": "Wi-Fi",
+    "pinned": "Только выбранные узлы",
+    "pinned-nodes": "Только на узлах: {nodes}"
   },
   "nodes": {
     "search": "Фильтр узлов",

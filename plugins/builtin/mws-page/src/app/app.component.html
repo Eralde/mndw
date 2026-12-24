@@ -87,7 +87,11 @@
         </mndw-tab-panel>
 
         <mndw-tab-panel for="clients">
-          <mws-clients-table [roots]="data.roots()" (clientActivated)="onClientSelected($event)" />
+          <mws-clients-table
+            [roots]="data.roots()"
+            [active]="selectedTab() === 'clients'"
+            (clientActivated)="onClientSelected($event)"
+          />
         </mndw-tab-panel>
 
         <mndw-tab-panel for="settings">

@@ -13,6 +13,7 @@ import {openNodeDrawer} from './open-node-drawer';
 import {MwsDataService} from './services/mws-data.service';
 import {MwsdStatusService} from './services/mwsd-status.service';
 import {MwsWriteService} from './services/mws-write.service';
+import {ClientZonesStore} from './services/client-zones.store';
 import {ExtraFeaturesBannerStore} from './services/extra-features-banner.store';
 import {NodePositionStore} from './services/node-position.store';
 import {NodeTableColumnsStore} from './services/node-table-columns.store';
@@ -40,6 +41,7 @@ import {
 export interface MwsInstanceOptions {
   readonly dataService?: Type<MwsDataService>;
   readonly wlanConfigStore?: Type<WlanConfigStore>;
+  readonly clientZonesStore?: Type<ClientZonesStore>;
   readonly mockOptions?: MwsMockOptions;
 }
 
@@ -105,6 +107,9 @@ export function createMwsMapInstance(
       options.wlanConfigStore === undefined
         ? WlanConfigStore
         : {provide: WlanConfigStore, useClass: options.wlanConfigStore},
+      options.clientZonesStore === undefined
+        ? ClientZonesStore
+        : {provide: ClientZonesStore, useClass: options.clientZonesStore},
       NodeLoadService,
       ParentHistoryService,
     ],

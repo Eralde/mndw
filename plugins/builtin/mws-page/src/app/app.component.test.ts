@@ -38,6 +38,7 @@ import {LoadThresholdsStore} from '../services/load-thresholds.store';
 import {NodeLoadService} from '../services/node-load.service';
 import {ParentHistoryService} from '../services/parent-history.service';
 import {WlanConfigStore} from '../services/wlan-config.store';
+import {ClientZonesStore} from '../services/client-zones.store';
 import {MwsWriteService} from '../services/mws-write.service';
 import {
   DEVICE_INFO,
@@ -96,6 +97,8 @@ type WritableStatusServiceDouble =
 
 let testI18n = createTestI18n(enCatalog);
 let testPluginContext = createTestPluginContext();
+const refreshClientZones = vi.fn();
+
 const confirmationContexts: ReturnType<typeof createTestPluginContext>[] = [];
 
 function presetConfirm(confirmed: boolean): {
@@ -265,6 +268,10 @@ describe('AppComponent', () => {
         RssiThresholdsStore,
         LoadThresholdsStore,
         {provide: WlanConfigStore, useValue: {security: signal(null), state: signal('ready'), start: vi.fn()}},
+        {
+          provide: ClientZonesStore,
+          useValue: {zones: signal({entries: new Map(), controllerCid: null}), refresh: refreshClientZones},
+        },
         {
           provide: NodeLoadService,
           useValue: {
@@ -760,6 +767,20 @@ describe('AppComponent', () => {
     fixture.detectChanges();
 
     expect(tabs.value).toBe('clients');
+  });
+
+  it('reads the client zones only while the Clients tab is shown', () => {
+    refreshClientZones.mockClear();
+
+    const fixture = render(fakeData('ready', fixtureRoots()));
+    const tabs = fixture.nativeElement.querySelector('mndw-tabs') as HTMLElement;
+
+    expect(refreshClientZones).not.toHaveBeenCalled();
+
+    tabs.dispatchEvent(new CustomEvent('mndwtabchange', {detail: {value: 'clients'}}));
+    fixture.detectChanges();
+
+    expect(refreshClientZones).toHaveBeenCalledTimes(1);
   });
 
   it('unsubscribes from page child paths during teardown', () => {

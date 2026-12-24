@@ -30,6 +30,49 @@ export function buildClientRows(roots: MwsNode[]): ClientRow[] {
   return rows;
 }
 
+/** Node names by cid. The controller's cid is not on its node, so the caller passes it in. */
+export function nodeNamesByCid(roots: MwsNode[], controllerCid: string | null): Map<string, string> {
+  const names = new Map<string, string>();
+
+  const visit = (node: MwsNode): void => {
+    const cid = node.isController ? controllerCid : node.cid;
+
+    if (!node.deleted && cid !== null && cid !== '') {
+      names.set(cid, node.name);
+    }
+
+    for (const child of node.children) {
+      visit(child.node);
+    }
+  };
+
+  for (const root of roots) {
+    visit(root);
+  }
+
+  return names;
+}
+
+/**
+ * The names of the nodes a client is limited to, in the stored order. Null when any cid has no node (a removed
+ * node, or a controller that did not answer): a partial list would read as the whole list.
+ */
+export function zoneNodeNames(cids: readonly string[], namesByCid: ReadonlyMap<string, string>): string[] | null {
+  const names: string[] = [];
+
+  for (const cid of cids) {
+    const name = namesByCid.get(cid);
+
+    if (name === undefined) {
+      return null;
+    }
+
+    names.push(name);
+  }
+
+  return names;
+}
+
 export function filterRows(rows: ClientRow[], query: string): ClientRow[] {
   const normalizedQuery = query.trim().toLowerCase();
 

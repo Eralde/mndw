@@ -66,13 +66,13 @@ export function extenderMac(index: number): string {
   return `02:7d:4a:91:c4:${(0x20 + index).toString(16).padStart(2, '0')}`;
 }
 
-function clientMac(index: number): string {
+export function clientMac(index: number): string {
   const suffix = (0x1000 + index).toString(16).padStart(4, '0');
 
   return `02:7d:4a:92:${suffix.slice(0, 2)}:${suffix.slice(2)}`;
 }
 
-function cid(index: number): string {
+export function cid(index: number): string {
   return `00000000-0000-4000-8000-${(index + 1).toString().padStart(12, '0')}`;
 }
 

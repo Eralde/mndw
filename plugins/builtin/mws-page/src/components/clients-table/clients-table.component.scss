@@ -57,6 +57,21 @@
   }
 }
 
+// The node name of a client limited to chosen nodes. The color alone would not tell it apart, so it also gets the
+// dotted underline that marks text with a tooltip.
+.limited-node {
+  border-radius: var(--mndw-radius-sm);
+  color: var(--mndw-info);
+  text-decoration: underline dotted;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.2em;
+}
+
+.limited-node:focus-visible {
+  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+  outline-offset: 0.125rem;
+}
+
 .link-badge {
   display: inline-block;
   padding: 0.125rem 0.375rem;
@@ -98,6 +113,19 @@ mndw-table.compact {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+}
+
+mndw-table.compact .limited-node {
+  // Above the row-wide click target of the name button, so the tooltip can open on hover. An inline-block is as tall
+  // as the line, which makes the tap target the full text line and not just the glyph box.
+  position: relative;
+  display: inline-block;
+  vertical-align: top;
+}
+
+// `.client-meta` clips its overflow, so the focus ring sits inside the name instead of around it.
+mndw-table.compact .limited-node:focus-visible {
+  outline-offset: calc(-1 * var(--mndw-focus-w));
 }
 
 mndw-table.compact::part(cell) {

@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
-import {buildClientRows, filterRows, sortRows} from './clients-rows';
+import {buildClientRows, filterRows, nodeNamesByCid, sortRows, zoneNodeNames} from './clients-rows';
 
 function client(
   mac: string,
@@ -150,5 +150,24 @@ describe('client row sorting', () => {
     ]);
 
     expect(sortRows(equalRows, 'name', 'asc')).toEqual(equalRows);
+  });
+});
+
+describe('zone node names', () => {
+  const controller = {...node('ctl', 'Controller', [], [{...node('ext', 'Extender'), cid: 'cid-ext'}]),
+    isController: true};
+  const removed = {...node('gone', 'Gone'), cid: 'cid-gone', deleted: true};
+
+  it('names the controller by the cid it was given, and skips removed nodes', () => {
+    const names = nodeNamesByCid([controller, removed], 'cid-ctl');
+
+    expect([...names.entries()]).toEqual([['cid-ctl', 'Controller'], ['cid-ext', 'Extender']]);
+  });
+
+  it('lists the names in the stored order, or nothing when one cid has no node', () => {
+    const names = nodeNamesByCid([controller], 'cid-ctl');
+
+    expect(zoneNodeNames(['cid-ext', 'cid-ctl'], names)).toEqual(['Extender', 'Controller']);
+    expect(zoneNodeNames(['cid-ext', 'cid-gone'], names)).toBeNull();
   });
 });

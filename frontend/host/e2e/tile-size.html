@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Tile size browser fixture</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+      }
+
+      #stage {
+        width: 900px;
+        height: 700px;
+        padding: 100px 0 0 100px;
+        box-sizing: border-box;
+      }
+
+      /* Each probe reports the width class the container query selects. The bands mirror the cut-offs in rem. */
+      .probe {
+        --probe: wide;
+      }
+
+      @container mndw-tile (width < 37.5rem) {
+        .probe {
+          --probe: medium;
+        }
+      }
+
+      @container mndw-tile (width < 22.5rem) {
+        .probe {
+          --probe: narrow;
+        }
+      }
+
+      .overhang {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 500px;
+        height: 20px;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="stage"></div>
+    <script type="module" src="/tile-size-fixture.ts"></script>
+  </body>
+</html>

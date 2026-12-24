@@ -5,8 +5,15 @@ import 'gridstack/dist/gridstack.min.css';
 import {defineMndwUi} from '@mndw/ui';
 import {GridStack} from 'gridstack';
 import {mount as mountSvelte} from 'svelte';
-import {of} from 'rxjs';
-import type {PluginContext, PluginInstance, RciQuery, TileAction, WidgetPluginContext} from '@mndw/sdk';
+import {Observable, of} from 'rxjs';
+import type {
+  PluginContext,
+  PluginInstance,
+  RciQuery,
+  TileAction,
+  TileSize as WidgetTileSize,
+  WidgetPluginContext,
+} from '@mndw/sdk';
 import {
   type TestCatalog,
   type TestPluginContext,
@@ -16,6 +23,7 @@ import {
 } from '@mndw/sdk/testing';
 import OverlayHost from '../src/components/overlay/OverlayHost.svelte';
 import {createTileHeader} from '../src/dashboard/tile-header.js';
+import {createTileSizeSource} from '../src/dashboard/tile-size.js';
 import {createOverlayRuntime} from '../src/services/overlay/overlay-manager.svelte.js';
 import '../src/styles/global.css';
 import clientsManifest from '../../../plugins/builtin/clients-widget/manifest.json';
@@ -335,6 +343,10 @@ async function mountWidget(): Promise<void> {
   }
 
   const catalog = widget.name === 'tx-rx-chart-widget' && locale === 'ru' ? txRxCatalogRu : widget.catalog;
+  const sizeSource = createTileSizeSource({mount, layout: layout === 'mobile' ? 'mobile' : 'grid'});
+
+  sizeSource.update({grid: layout === 'mobile' ? null : size});
+
   const fixture = await createContext(widget.name, catalog, locale, highTraffic);
   const context = Object.create(fixture.context) as PluginContext;
 
@@ -349,10 +361,14 @@ async function mountWidget(): Promise<void> {
         },
         useHeaderSlot: (): HTMLElement => headerMount.useHeaderSlot(),
         fitHeight: (): void => headerMount.fitHeight(),
-        get size() {
-          return fixture.context.tile.size;
+        get size(): WidgetTileSize {
+          return sizeSource.getSize();
         },
-        size$: fixture.context.tile.size$,
+        size$: new Observable<WidgetTileSize>((subscriber) => {
+          subscriber.next(sizeSource.getSize());
+
+          return sizeSource.subscribe((next) => subscriber.next(next));
+        }),
       },
     },
   });

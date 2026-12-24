@@ -204,6 +204,117 @@ describe('MwsWriteService', () => {
     ], undefined);
   });
 
+  describe('client Wi-Fi limits', () => {
+    const mac = '02:7D:4A:91:C3:43';
+    const A = '11111111-aaaa-4bbb-8ccc-00000000000a';
+    const B = '11111111-aaaa-4bbb-8ccc-00000000000b';
+    const C = '11111111-aaaa-4bbb-8ccc-00000000000c';
+    const success = {status: [{status: 'message', code: '1', ident: 'Settings', message: 'updated'}]};
+
+    function createService(): MwsWriteService {
+      TestBed.configureTestingModule({providers: [
+        MwsWriteService,
+        {provide: MWSD_BACKEND, useValue: null},
+        {provide: MwsDataService, useValue: {extraFeaturesAvailability: signal<ExtraFeaturesAvailability>('active')}},
+      ]});
+
+      return TestBed.inject(MwsWriteService);
+    }
+
+    it('puts name, IP, zone and band writes in one batch before one save, with a step name for each', async () => {
+      queue.mockReturnValue(of(Array.from({length: 7}, () => success)));
+
+      const result = await createService().setClientSettings(mac, {
+        name: 'Phone',
+        staticIp: '192.168.1.40',
+        zone: {stored: [A], chosen: [B, C], nodes: [A, B, C]},
+        bands: [
+          {segment: 'Bridge0', previous: 'both', next: '0'},
+          {segment: 'Bridge1', previous: '1', next: '1'},
+        ],
+      });
+
+      expect(queue.mock.calls[0]?.[0]).toEqual([
+        {path: 'known.host', data: {mac: '02:7d:4a:91:c3:43', name: 'Phone'}},
+        {path: 'ip.dhcp.host', data: {mac: '02:7d:4a:91:c3:43', ip: '192.168.1.40'}},
+        {path: 'mws.zone', data: {cid: B, mac: '02:7d:4a:91:c3:43'}},
+        {path: 'mws.zone', data: {cid: C, mac: '02:7d:4a:91:c3:43'}},
+        {path: 'mws.zone', data: {cid: A, mac: '02:7d:4a:91:c3:43', no: true}},
+        {path: 'interface', data: {name: 'Bridge0', mac: {band: {mac: '02:7d:4a:91:c3:43', band: '0'}}}},
+        {path: 'system.configuration.save'},
+      ]);
+      expect(result.steps.map((step) => step.step)).toEqual([
+        'set-name',
+        'set-static-ip',
+        `zone-add-${B}`,
+        `zone-add-${C}`,
+        `zone-delete-${A}`,
+        'band-Bridge0',
+        'save',
+      ]);
+      expect(result.ok).toBe(true);
+    });
+
+    it('sends nothing when the limits equal what is stored', async () => {
+      const result = await createService().setClientSettings(mac, {
+        registered: true,
+        zone: {stored: [A, B], chosen: [B, A], nodes: [A, B, C]},
+        bands: [{segment: 'Bridge0', previous: 'both', next: 'both'}],
+      });
+
+      expect(result).toEqual({ok: true, steps: []});
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('names the failed zone step and keeps the other steps', async () => {
+      queue.mockReturnValue(of([
+        {status: [{status: 'error', code: '1', ident: 'Mws', message: 'no such zone'}]},
+        success,
+        success,
+      ]));
+
+      const result = await createService().setClientSettings(mac, {
+        registered: true,
+        zone: {stored: [A, B], chosen: [A], nodes: [A, B, C]},
+      });
+
+      expect(result.ok).toBe(false);
+      expect(result.steps.map((step) => [step.step, step.ok])).toEqual([[`zone-delete-${B}`, false], ['save', true]]);
+    });
+
+    it.each([
+      {label: 'a client with no name', changes: {registered: false}},
+      {label: 'a client whose name this save clears', changes: {name: null, registered: true}},
+      {label: 'an unknown registration state', changes: {}},
+    ])('refuses Wi-Fi limits for $label before sending', async ({changes}) => {
+      const service = createService();
+
+      await expect(service.setClientSettings(mac, {...changes, zone: {stored: [], chosen: [A], nodes: [A, B]}}))
+        .rejects.toThrow('registered');
+      await expect(service.setClientSettings(mac, {
+        ...changes,
+        bands: [{segment: 'Bridge0', previous: 'both', next: '0'}],
+      })).rejects.toThrow('registered');
+      expect(queue).not.toHaveBeenCalled();
+    });
+
+    it('accepts limits together with a first name, and rejects an empty node choice before sending', async () => {
+      queue.mockReturnValue(of([success, success, success]));
+
+      const service = createService();
+
+      await service.setClientSettings(mac, {name: 'Phone', zone: {stored: [], chosen: [A], nodes: [A, B]}});
+
+      expect(queue.mock.calls[0]?.[0]).toHaveLength(3);
+
+      queue.mockClear();
+
+      await expect(service.setClientSettings(mac, {registered: true, zone: {stored: [A], chosen: [], nodes: [A, B]}}))
+        .rejects.toThrow('choose at least one node');
+      expect(queue).not.toHaveBeenCalled();
+    });
+  });
+
   it('rejects invalid client names and IPv4 syntax before dispatch', async () => {
     TestBed.configureTestingModule({providers: [
       MwsWriteService,

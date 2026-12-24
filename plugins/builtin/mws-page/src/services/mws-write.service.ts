@@ -1,11 +1,14 @@
 import {Injectable, inject} from '@angular/core';
 import {type BackendClient, type PluginRciManager, type RciQuery, RciResponseHelper} from '@mndw/sdk';
+import type {ClientBandChoice, WritableClientBandChoice} from '../api/client-wifi-limits';
 import {
   type MwsPortRole,
   buildSetAutoApShutdownQueries,
   buildSetAutoUpdateQueries,
   buildSetAutoUpdateScheduleQueries,
   buildSetBackhaulQueries,
+  buildSetClientBandQueries,
+  buildSetClientZoneQueries,
   buildSetNameQueries,
   buildSetNetworkBandsQueries,
   buildSetPortRoleQueries,
@@ -36,9 +39,32 @@ export interface MwsWriteResult {
   readonly steps: MwsWriteStep[];
 }
 
+export interface ClientZoneChange {
+  /** The client's stored zone entries (cids). Empty means every node. */
+  stored: readonly string[];
+  /** The nodes the client may use from now on. Never empty. */
+  chosen: readonly string[];
+  /** Every node of the Wi-Fi System. */
+  nodes: readonly string[];
+}
+
+export interface ClientBandChange {
+  segment: string;
+  previous: ClientBandChoice;
+  next: WritableClientBandChoice;
+}
+
+/**
+ * `zone` and `bands` are the client's Wi-Fi limits. They are only for registered clients (the native UI offers
+ * them to no one else), so a save that carries them needs `registered: true`, or a `name` that is not empty.
+ */
 export interface ClientSettingsChanges {
   name?: string | null;
   staticIp?: string | null;
+  /** Whether the client has a name now; used only when `name` is not part of the save. */
+  registered?: boolean;
+  zone?: ClientZoneChange;
+  bands?: readonly ClientBandChange[];
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -148,6 +174,30 @@ export class MwsWriteService {
 
       queries.push(...buildSetStaticIpQueries(mac, ip === '' ? null : ip).slice(0, -1));
       stepNames.push('set-static-ip');
+    }
+
+    const hasLimits = changes.zone !== undefined || (changes.bands?.length ?? 0) > 0;
+
+    if (hasLimits && !this.isRegisteredAfterSave(changes)) {
+      throw new Error('Wi-Fi limits are only for registered clients.');
+    }
+
+    if (changes.zone !== undefined) {
+      const {stored, chosen, nodes} = changes.zone;
+
+      for (const query of buildSetClientZoneQueries(mac, stored, chosen, nodes).slice(0, -1)) {
+        const {cid, no} = query.data as {cid: string; no?: boolean};
+
+        queries.push(query);
+        stepNames.push(`zone-${no === true ? 'delete' : 'add'}-${cid}`);
+      }
+    }
+
+    for (const band of changes.bands ?? []) {
+      for (const query of buildSetClientBandQueries(mac, band.segment, band.previous, band.next).slice(0, -1)) {
+        queries.push(query);
+        stepNames.push(`band-${band.segment}`);
+      }
     }
 
     if (queries.length === 0) {
@@ -260,6 +310,14 @@ export class MwsWriteService {
     });
 
     return {ok: steps.every((step) => step.ok), steps};
+  }
+
+  private isRegisteredAfterSave(changes: ClientSettingsChanges): boolean {
+    if (changes.name !== undefined) {
+      return (changes.name?.trim() ?? '') !== '';
+    }
+
+    return changes.registered === true;
   }
 
   private portStepName(query: RciQuery, index: number): string {

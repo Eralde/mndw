@@ -1,5 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import {
+  buildSetClientBandQueries,
+  buildSetClientZoneQueries,
   buildSetNameQueries,
   buildSetNetworkBandsQueries,
   buildSetPortRoleQueries,
@@ -137,5 +139,166 @@ describe('buildSetNetworkBandsQueries', () => {
     expect(() => buildSetNetworkBandsQueries(mac, 'a'.repeat(33), [], ['0'], bands)).toThrow('invalid wlan');
     expect(() => buildSetNetworkBandsQueries(mac, 'Guest', [], ['2'], bands)).toThrow('invalid band');
     expect(() => buildSetNetworkBandsQueries(mac, 'Guest', [], ['0'], ['1'])).toThrow('invalid band');
+  });
+});
+
+describe('client zone writes', () => {
+  const client = '02:7D:4A:91:C3:43';
+  const other = '02:7d:4a:91:c3:44';
+  const A = '11111111-aaaa-4bbb-8ccc-00000000000a';
+  const B = '11111111-aaaa-4bbb-8ccc-00000000000b';
+  const C = '11111111-aaaa-4bbb-8ccc-00000000000c';
+  const STALE = '11111111-aaaa-4bbb-8ccc-0000000000ff';
+
+  interface ZoneWrite {
+    cid: string;
+    mac: string;
+    no?: boolean;
+  }
+
+  // Native `configureAllowedMwsNodes`: one entry per node, deleting the ones that are not chosen; every node chosen
+  // deletes all of them.
+  function nativeWrites(nodes: string[], chosen: string[], mac: string): ZoneWrite[] {
+    if (chosen.length === nodes.length) {
+      return nodes.map((cid) => ({cid, mac, no: true}));
+    }
+
+    return nodes.map((cid) => ({cid, mac, no: !chosen.includes(cid)}));
+  }
+
+  // What the device does with a zone write: an add stores the entry once, a delete removes it.
+  function applyWrites(stored: ZoneWrite[], writes: ZoneWrite[]): ZoneWrite[] {
+    return writes.reduce((entries, write) => {
+      const rest = entries.filter((entry) => !(entry.cid === write.cid && entry.mac === write.mac));
+
+      return write.no === true ? rest : [...rest, {cid: write.cid, mac: write.mac}];
+    }, stored);
+  }
+
+  // Native `getMwsNodesAllowedForHost`: the cids stored for the MAC, or every node when there are none.
+  function nativeAllowed(mac: string, nodes: string[], zone: ZoneWrite[]): string[] {
+    const own = zone.filter((entry) => entry.mac === mac).map((entry) => entry.cid);
+
+    return own.length === 0 ? nodes : own;
+  }
+
+  function builtWrites(stored: string[], chosen: string[], nodes: string[]): ZoneWrite[] {
+    return buildSetClientZoneQueries(client, stored, chosen, nodes)
+      .filter((query) => query.path === 'mws.zone')
+      .map((query) => query.data as ZoneWrite);
+  }
+
+  const lowerClient = client.toLowerCase();
+  const cases = [
+    {label: 'no entries, one node', stored: [], chosen: [A], nodes: [A, B, C]},
+    {label: 'no entries, two nodes', stored: [], chosen: [A, B], nodes: [A, B, C]},
+    {label: 'no entries, every node', stored: [], chosen: [A, B, C], nodes: [A, B, C]},
+    {label: 'one entry, every node', stored: [A], chosen: [A, B, C], nodes: [A, B, C]},
+    {label: 'two entries, one of them', stored: [A, B], chosen: [B], nodes: [A, B, C]},
+    {label: 'one entry, two others', stored: [A], chosen: [B, C], nodes: [A, B, C]},
+    {label: 'every node stored and chosen', stored: [A, B, C], chosen: [C, B, A], nodes: [A, B, C]},
+    {label: 'every node stored, one chosen', stored: [A, B, C], chosen: [C], nodes: [A, B, C]},
+    {label: 'same entries', stored: [A, B], chosen: [B, A], nodes: [A, B, C]},
+    {label: 'two nodes only', stored: [B], chosen: [A], nodes: [A, B]},
+  ];
+
+  it.each(cases)('leaves the client allowed on what the native UI would allow: $label', (row) => {
+    const rest: ZoneWrite[] = [{cid: A, mac: other}];
+    const stored = [...row.stored.map((cid) => ({cid, mac: lowerClient})), ...rest];
+    const ours = applyWrites(stored, builtWrites(row.stored, row.chosen, row.nodes));
+    const native = applyWrites(stored, nativeWrites(row.nodes, row.chosen, lowerClient));
+
+    expect(new Set(nativeAllowed(lowerClient, row.nodes, ours))).toEqual(
+      new Set(nativeAllowed(lowerClient, row.nodes, native)),
+    );
+    expect(ours.filter((entry) => entry.mac === other)).toEqual(rest);
+  });
+
+  it('never adds a stored entry and never deletes one that is not stored', () => {
+    for (const row of cases) {
+      const writes = builtWrites(row.stored, row.chosen, row.nodes);
+
+      expect(writes.filter((write) => write.no !== true).every((write) => !row.stored.includes(write.cid))).toBe(true);
+      expect(writes.filter((write) => write.no === true).every((write) => row.stored.includes(write.cid))).toBe(true);
+    }
+  });
+
+  it('sends the confirmed add and delete bodies, adds first, with one save', () => {
+    expect(buildSetClientZoneQueries(client, [A], [B, C], [A, B, C])).toEqual([
+      {path: 'mws.zone', data: {cid: B, mac: lowerClient}},
+      {path: 'mws.zone', data: {cid: C, mac: lowerClient}},
+      {path: 'mws.zone', data: {cid: A, mac: lowerClient, no: true}},
+      {path: 'system.configuration.save'},
+    ]);
+  });
+
+  it('deletes every stored entry when every node is chosen, and nothing when none is stored', () => {
+    expect(builtWrites([A, B], [A, B, C], [A, B, C])).toEqual([
+      {cid: A, mac: lowerClient, no: true},
+      {cid: B, mac: lowerClient, no: true},
+    ]);
+    expect(buildSetClientZoneQueries(client, [], [A, B, C], [A, B, C])).toEqual([]);
+  });
+
+  it('clears an entry for a node that is gone, whatever the choice', () => {
+    expect(builtWrites([A, STALE], [A], [A, B, C])).toEqual([{cid: STALE, mac: lowerClient, no: true}]);
+    expect(builtWrites([STALE], [A, B, C], [A, B, C])).toEqual([{cid: STALE, mac: lowerClient, no: true}]);
+    expect(builtWrites([STALE], [B], [A, B, C])).toEqual([
+      {cid: B, mac: lowerClient},
+      {cid: STALE, mac: lowerClient, no: true},
+    ]);
+  });
+
+  it('returns no queries when the choice equals the stored entries, whatever the order or case', () => {
+    expect(buildSetClientZoneQueries(client, [A, B], [B, A], [A, B, C])).toEqual([]);
+    expect(buildSetClientZoneQueries(client, [A.toUpperCase()], [A], [A, B, C])).toEqual([]);
+  });
+
+  it('throws on an empty choice, a bad MAC, a bad cid and a chosen cid that is not a node', () => {
+    expect(() => buildSetClientZoneQueries(client, [A], [], [A, B])).toThrow('choose at least one node');
+    expect(() => buildSetClientZoneQueries('bad', [], [A], [A, B])).toThrow('invalid MAC');
+    expect(() => buildSetClientZoneQueries(client, [], ['not-a-cid'], [A, B])).toThrow('invalid cid');
+    expect(() => buildSetClientZoneQueries(client, ['x'], [A], [A, B])).toThrow('invalid cid');
+    expect(() => buildSetClientZoneQueries(client, [], [A], ['x'])).toThrow('invalid cid');
+    expect(() => buildSetClientZoneQueries(client, [], [C], [A, B])).toThrow('unknown node');
+  });
+});
+
+describe('client band writes', () => {
+  const client = '02:7D:4A:91:C3:43';
+
+  it('builds the native makeMacBandChangingQuery bodies', () => {
+    expect(buildSetClientBandQueries(client, 'Bridge0', 'both', '0')).toEqual([
+      {path: 'interface', data: {name: 'Bridge0', mac: {band: {mac: '02:7d:4a:91:c3:43', band: '0'}}}},
+      {path: 'system.configuration.save'},
+    ]);
+    expect(buildSetClientBandQueries(client, 'Bridge0', 'both', '1')[0]).toEqual({
+      path: 'interface',
+      data: {name: 'Bridge0', mac: {band: {mac: '02:7d:4a:91:c3:43', band: '1'}}},
+    });
+    expect(buildSetClientBandQueries(client, 'Bridge0', '0', 'both')[0]).toEqual({
+      path: 'interface',
+      data: {name: 'Bridge0', mac: {band: {mac: '02:7d:4a:91:c3:43', no: true}}},
+    });
+  });
+
+  it('switches from one band to the other with one query', () => {
+    expect(buildSetClientBandQueries(client, 'Bridge0', '0', '1')).toHaveLength(2);
+  });
+
+  it('returns no queries when the choice is unchanged', () => {
+    expect(buildSetClientBandQueries(client, 'Bridge0', 'both', 'both')).toEqual([]);
+    expect(buildSetClientBandQueries(client, 'Bridge0', '1', '1')).toEqual([]);
+  });
+
+  it('rejects a bad MAC, a bad segment, an unknown band and a change of a 6 GHz restriction', () => {
+    expect(() => buildSetClientBandQueries('bad', 'Bridge0', 'both', '0')).toThrow('invalid MAC');
+    expect(() => buildSetClientBandQueries(client, '', 'both', '0')).toThrow('invalid segment');
+    expect(() => buildSetClientBandQueries(client, 'Bridge 0', 'both', '0')).toThrow('invalid segment');
+    expect(() => buildSetClientBandQueries(client, 'a'.repeat(33), 'both', '0')).toThrow('invalid segment');
+    expect(() => buildSetClientBandQueries(client, 'Bridge0', 'both', '2' as never)).toThrow('invalid band');
+    expect(() => buildSetClientBandQueries(client, 'Bridge0', 'both', 'other' as never)).toThrow('invalid band');
+    expect(() => buildSetClientBandQueries(client, 'Bridge0', 'other', 'both')).toThrow('band cannot be changed');
+    expect(() => buildSetClientBandQueries(client, 'Bridge0', 'other', '0')).toThrow('band cannot be changed');
   });
 });

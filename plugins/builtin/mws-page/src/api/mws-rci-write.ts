@@ -1,4 +1,5 @@
 import type {RciQuery} from '@mndw/sdk';
+import {BAND_2_4, BAND_5, type ClientBandChoice, type WritableClientBandChoice} from './client-wifi-limits';
 import {normalizeMac} from './normalize';
 
 export type MwsPortRole = 'disabled' | 'primary' | {segment: string};
@@ -183,4 +184,102 @@ export function buildSetNetworkBandsQueries(
     ...next.map((band) => disableBand({band})),
     SAVE_QUERY,
   ];
+}
+
+const CID_PATTERN = /^[0-9a-f-]{36}$/i;
+const SEGMENT_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
+
+function assertCid(cid: string): void {
+  if (typeof cid !== 'string' || !CID_PATTERN.test(cid)) {
+    throw new Error('invalid cid');
+  }
+}
+
+/**
+ * Writes the nodes a client may connect to, as a difference from what is stored.
+ *
+ * `storedCids` are the client's zone entries; none means the client may use every node. Choosing every node deletes
+ * all stored entries, stale ones included. Otherwise each chosen cid that is not stored is added first, then each
+ * stored cid that is not chosen is deleted, so the client never has an empty zone in between. The native UI sends one
+ * query that lists every node; this sends one plain query per change, so each gets its own result and the device is
+ * never asked to delete an entry that is not there. An empty choice throws: the device has no "no node" state, and
+ * with no entries it would mean "all nodes". A chosen cid that is not in `nodeCids` throws.
+ */
+export function buildSetClientZoneQueries(
+  mac: string,
+  storedCids: readonly string[],
+  chosenCids: readonly string[],
+  nodeCids: readonly string[],
+): RciQuery[] {
+  const client = normalizedMember(mac);
+
+  [...storedCids, ...chosenCids, ...nodeCids].forEach(assertCid);
+
+  if (chosenCids.length === 0) {
+    throw new Error('choose at least one node');
+  }
+
+  const lower = (cids: readonly string[]): Set<string> => new Set(cids.map((cid) => cid.toLowerCase()));
+  const nodes = lower(nodeCids);
+  const chosen = lower(chosenCids);
+  const stored = lower(storedCids);
+
+  if (![...chosen].every((cid) => nodes.has(cid))) {
+    throw new Error('unknown node');
+  }
+
+  const zone = (cid: string, extra: Record<string, unknown>): RciQuery => ({
+    path: 'mws.zone',
+    data: {cid, mac: client, ...extra},
+  });
+  const unique = (
+    cids: readonly string[],
+  ): string[] => [...new Map(cids.map((cid) => [cid.toLowerCase(), cid])).values()];
+  const everyNode = [...nodes].every((cid) => chosen.has(cid));
+  const deletes = unique(storedCids)
+    .filter((cid) => everyNode || !chosen.has(cid.toLowerCase()))
+    .map((cid) => zone(cid, {no: true}));
+  const adds = everyNode
+    ? []
+    : unique(chosenCids)
+      .filter((cid) => !stored.has(cid.toLowerCase()))
+      .map((cid) => zone(cid, {}));
+  const queries = [...adds, ...deletes];
+
+  return queries.length === 0 ? [] : [...queries, SAVE_QUERY];
+}
+
+/**
+ * Writes the band a client may use in one segment (native `makeMacBandChangingQuery`): `'0'` is 2.4 GHz only, `'1'`
+ * is 5 GHz only, `'both'` removes the entry. Going from one band to the other is one set, which replaces the entry.
+ * A client restricted to a band this page cannot write (`previous` is `'other'`, 6 GHz) throws: the page shows that
+ * restriction read only, and a write would silently replace it.
+ */
+export function buildSetClientBandQueries(
+  mac: string,
+  segment: string,
+  previous: ClientBandChoice,
+  next: WritableClientBandChoice,
+): RciQuery[] {
+  const client = normalizedMember(mac);
+
+  if (typeof segment !== 'string' || !SEGMENT_PATTERN.test(segment)) {
+    throw new Error('invalid segment');
+  }
+
+  if (next !== 'both' && next !== BAND_2_4 && next !== BAND_5) {
+    throw new Error('invalid band');
+  }
+
+  if (previous === 'other') {
+    throw new Error('band cannot be changed');
+  }
+
+  if (previous === next) {
+    return [];
+  }
+
+  const band = next === 'both' ? {mac: client, no: true} : {mac: client, band: next};
+
+  return saved({path: 'interface', data: {name: segment, mac: {band}}});
 }

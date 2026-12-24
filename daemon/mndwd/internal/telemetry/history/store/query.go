@@ -139,7 +139,16 @@ func (s *storeState) query(pluginID, seriesID string, options QueryOptions) (Que
 	options.StepMs = stepMs
 	merged := make(map[readRowKey]*ReadRow)
 	baseTier, _ := (agg.Spec{Kind: series.kind, StepMs: series.stepMs}).BaseTier()
-	pendingUpper := series.pendingUpper[tier]
+	upperFallback := make(map[agg.Tier][]diskRow)
+
+	if tier != baseTier {
+		upperFallback, err = s.catchUpSeries(series, s.cfg.BootNowMs()+s.offsetMs, true)
+		if err != nil {
+			s.markDown(s.cfg.BootNowMs())
+
+			return QueryResult{}, ErrUnavailable
+		}
+	}
 
 	merge := func(row ReadRow) error {
 		mergeReadRow(merged, row, series.kind)
@@ -153,10 +162,6 @@ func (s *storeState) query(pluginID, seriesID string, options QueryOptions) (Que
 
 	err = s.walkTierRange(series, tier, options.FromMs, options.ToMs, func(stored diskRow) error {
 		if !keySelected(options.Keys, stored.key) {
-			return nil
-		}
-
-		if _, pending := pendingUpper[agg.BucketStart(stored.timeMs, tier.StepMs())]; pending {
 			return nil
 		}
 
@@ -178,15 +183,17 @@ func (s *storeState) query(pluginID, seriesID string, options QueryOptions) (Que
 		if err := s.mergePendingTier(series, baseTier, options.FromMs, options.ToMs, stepMs, fieldIndexes, merge); err != nil {
 			return QueryResult{}, err
 		}
-	} else if s.anchored {
-		if err := s.mergePendingUpperBuckets(series, baseTier, tier, options, fieldIndexes, merge); err != nil {
-			if errors.Is(err, ErrRangeTooLarge) {
-				return QueryResult{}, err
+	} else {
+		for _, stored := range upperFallback[tier] {
+			if stored.timeMs < options.FromMs || stored.timeMs >= options.ToMs || !keySelected(options.Keys, stored.key) {
+				continue
 			}
 
-			s.markDown(s.cfg.BootNowMs())
+			bucketTime := agg.BucketStart(stored.timeMs, stepMs)
 
-			return QueryResult{}, ErrUnavailable
+			if err := merge(rowFromSegment(series, stored.row, bucketTime, stored.key, fieldIndexes)); err != nil {
+				return QueryResult{}, err
+			}
 		}
 	}
 
@@ -223,44 +230,6 @@ func (s *storeState) mergePendingTier(series *seriesState, tier agg.Tier, fromMs
 					return err
 				}
 			}
-		}
-	}
-
-	return nil
-}
-
-func (s *storeState) mergePendingUpperBuckets(series *seriesState, baseTier, targetTier agg.Tier, options QueryOptions, fieldIndexes []int, merge func(ReadRow) error) error {
-	starts := make([]int64, 0, len(series.pendingUpper[targetTier]))
-
-	for start := range series.pendingUpper[targetTier] {
-		if start >= options.ToMs || start+targetTier.StepMs() <= options.FromMs {
-			continue
-		}
-
-		starts = append(starts, start)
-	}
-
-	sort.Slice(starts, func(left, right int) bool { return starts[left] < starts[right] })
-
-	for _, start := range starts {
-		fromMs := max(start, options.FromMs)
-		toMs := min(start+targetTier.StepMs(), options.ToMs)
-		add := func(stored diskRow) error {
-			if stored.timeMs < fromMs || stored.timeMs >= toMs || !keySelected(options.Keys, stored.key) {
-				return nil
-			}
-
-			outputTime := agg.BucketStart(stored.timeMs, options.StepMs)
-
-			return merge(rowFromSegment(series, stored.row, outputTime, stored.key, fieldIndexes))
-		}
-
-		if err := s.walkTierRange(series, baseTier, fromMs, toMs, add); err != nil {
-			return err
-		}
-
-		if err := s.mergePendingTier(series, baseTier, fromMs, toMs, options.StepMs, fieldIndexes, merge); err != nil {
-			return err
 		}
 	}
 
@@ -489,7 +458,7 @@ func (s *storeState) queryEvents(series *seriesState, options QueryOptions, resu
 	heap.Init(&newest)
 
 	for _, path := range paths {
-		if !strings.HasPrefix(path, directory) || strings.Contains(path, string(os.PathSeparator)+"pending-events"+string(os.PathSeparator)) {
+		if !strings.HasPrefix(path, directory) {
 			continue
 		}
 
@@ -498,7 +467,7 @@ func (s *storeState) queryEvents(series *seriesState, options QueryOptions, resu
 			continue
 		}
 
-		handle, err := s.cfg.segments.OpenReadOnly(path)
+		handle, err := s.cfg.segments.Open(path)
 		if err != nil {
 			if skipSegmentReadError(err) {
 				continue

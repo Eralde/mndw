@@ -33,6 +33,7 @@ type seriesState struct {
 	gaugeBoot            *agg.GaugeBuffer
 	counterBoot          *agg.CounterBuffer
 	buckets              map[agg.Tier]map[int64]*bucketPair
+	upperWatermarks      map[agg.Tier]int64
 	pendingUpper         map[agg.Tier]map[int64]struct{}
 }
 
@@ -50,6 +51,7 @@ func newSeriesState(declaration SeriesDeclaration, cellBudget int) (*seriesState
 		changedBaselineTimes: make(map[string]int64),
 		lastCounterSeen:      make(map[string]int64),
 		buckets:              make(map[agg.Tier]map[int64]*bucketPair),
+		upperWatermarks:      make(map[agg.Tier]int64),
 		pendingUpper:         make(map[agg.Tier]map[int64]struct{}),
 	}
 
@@ -114,6 +116,10 @@ func newSeriesState(declaration SeriesDeclaration, cellBudget int) (*seriesState
 	return state, nil
 }
 
+func (s *seriesState) resetUpperWatermarks() {
+	clear(s.upperWatermarks)
+}
+
 func (s *seriesState) sampleValues(sample Sample) ([]float64, []uint64, error) {
 	if s.kind == agg.KindGauge {
 		if len(sample.Counters) != 0 || len(sample.Values) != len(s.fields) {
@@ -171,8 +177,6 @@ func (s *seriesState) addAnchored(nowMs int64, key string, gauges []float64, cou
 	baseStart := agg.BucketStart(nowMs, baseTier.StepMs())
 	pair := s.bucket(baseTier, baseStart)
 
-	s.markUpperBuckets(nowMs, baseTier)
-
 	if s.kind == agg.KindGauge {
 		pair.gaugePending.AddSample(key, gauges)
 
@@ -188,13 +192,7 @@ func (s *seriesState) addAnchored(nowMs int64, key string, gauges []float64, cou
 }
 
 func (s *seriesState) tiers() []agg.Tier {
-	base, _ := (agg.Spec{Kind: s.kind, StepMs: s.stepMs}).BaseTier()
-
-	if base == agg.Tier0 {
-		return []agg.Tier{agg.Tier0, agg.Tier1, agg.Tier2}
-	}
-
-	return []agg.Tier{agg.Tier1, agg.Tier2}
+	return (agg.Spec{Kind: s.kind, StepMs: s.stepMs}).Tiers()
 }
 
 func (s *seriesState) bucket(tier agg.Tier, start int64) *bucketPair {
@@ -232,7 +230,6 @@ func (s *seriesState) anchor(offsetMs int64) {
 			copyBucket.StartMs = start
 
 			target.gaugePending.Merge(copyBucket)
-			s.markUpperBuckets(start, baseTier)
 		}
 
 		return
@@ -248,7 +245,6 @@ func (s *seriesState) anchor(offsetMs int64) {
 		copyBucket.StartMs = start
 
 		target.counterDelta.Merge(copyBucket)
-		s.markUpperBuckets(start, baseTier)
 
 		for key := range bucket.Keys {
 			if start > baseStarts[key] {
@@ -265,22 +261,6 @@ func (s *seriesState) anchor(offsetMs int64) {
 		} else {
 			s.changedBaselineTimes[key] = s.lastCounterSeen[key] + offsetMs
 		}
-	}
-}
-
-func (s *seriesState) markUpperBuckets(timeMs int64, baseTier agg.Tier) {
-	for _, tier := range s.tiers() {
-		if tier <= baseTier {
-			continue
-		}
-
-		start := agg.BucketStart(timeMs, tier.StepMs())
-
-		if s.pendingUpper[tier] == nil {
-			s.pendingUpper[tier] = make(map[int64]struct{})
-		}
-
-		s.pendingUpper[tier][start] = struct{}{}
 	}
 }
 

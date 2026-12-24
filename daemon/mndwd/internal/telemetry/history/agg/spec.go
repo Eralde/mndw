@@ -64,18 +64,67 @@ const (
 	Tier2
 )
 
+// TierDefinition contains the storage and aggregation facts for one tier.
+type TierDefinition struct {
+	Tier            Tier
+	StepMs          int64
+	SegmentSpanMs   int64
+	RetentionMs     int64
+	Directory       string
+	FilenamePattern string
+	UpperTier       Tier
+	HasUpperTier    bool
+}
+
+var tierDefinitions = [...]TierDefinition{
+	{
+		Tier:            Tier0,
+		StepMs:          Step1m,
+		SegmentSpanMs:   6 * 60 * 60 * 1000,
+		RetentionMs:     2 * 24 * 60 * 60 * 1000,
+		Directory:       "t0",
+		FilenamePattern: "20060102T15",
+		UpperTier:       Tier1,
+		HasUpperTier:    true,
+	},
+	{
+		Tier:            Tier1,
+		StepMs:          Step5m,
+		SegmentSpanMs:   24 * 60 * 60 * 1000,
+		RetentionMs:     35 * 24 * 60 * 60 * 1000,
+		Directory:       "t1",
+		FilenamePattern: "20060102",
+		UpperTier:       Tier2,
+		HasUpperTier:    true,
+	},
+	{
+		Tier:            Tier2,
+		StepMs:          Step1h,
+		SegmentSpanMs:   7 * 24 * 60 * 60 * 1000,
+		RetentionMs:     100 * 24 * 60 * 60 * 1000,
+		Directory:       "t2",
+		FilenamePattern: "iso-week",
+	},
+}
+
+// TierInfo returns the fixed properties for a tier.
+func TierInfo(t Tier) (TierDefinition, bool) {
+	if int(t) >= len(tierDefinitions) {
+		return TierDefinition{}, false
+	}
+
+	return tierDefinitions[t], true
+}
+
 // StepMs returns the tier's bucket width in milliseconds.
 func (t Tier) StepMs() int64 {
-	switch t {
-	case Tier0:
-		return Step1m
-	case Tier1:
-		return Step5m
-	case Tier2:
-		return Step1h
-	default:
+	info, ok := TierInfo(t)
+
+	if !ok {
 		return 0
 	}
+
+	return info.StepMs
 }
 
 // Spec describes the aggregation layout of one series.
@@ -159,10 +208,17 @@ func (s Spec) Tiers() []Tier {
 		return nil
 	}
 
-	tiers := make([]Tier, 0, int(Tier2-base)+1)
+	tiers := make([]Tier, 0, len(tierDefinitions)-int(base))
 
-	for tier := base; tier <= Tier2; tier++ {
+	for tier := base; ; {
 		tiers = append(tiers, tier)
+		info, ok := TierInfo(tier)
+
+		if !ok || !info.HasUpperTier {
+			break
+		}
+
+		tier = info.UpperTier
 	}
 
 	return tiers

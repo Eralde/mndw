@@ -3,7 +3,6 @@ package store
 import (
 	"errors"
 	"fmt"
-	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -26,11 +25,15 @@ func skipSegmentReadError(err error) bool {
 		errors.Is(err, segment.ErrDamaged) || errors.Is(err, segment.ErrNewerVersion)
 }
 
-func (s *storeState) repairUpperBuckets(nowMs int64) error {
-	return s.repairUpperBucketsFor(nowMs, nil)
+func (s *storeState) catchUpUpperBuckets(nowMs int64) error {
+	return s.catchUpUpperBucketsFor(nowMs, nil)
 }
 
-func (s *storeState) repairUpperBucketsFor(nowMs int64, only map[*seriesState]struct{}) error {
+func (s *storeState) catchUpUpperBucketsFor(nowMs int64, only map[*seriesState]struct{}) error {
+	if !s.anchored {
+		return nil
+	}
+
 	for _, series := range s.series {
 		if only != nil {
 			if _, ok := only[series]; !ok {
@@ -42,29 +45,7 @@ func (s *storeState) repairUpperBucketsFor(nowMs int64, only map[*seriesState]st
 			continue
 		}
 
-		tiers := series.tiers()
-
-		for index := 1; index < len(tiers); index++ {
-			sourceTier := tiers[index-1]
-			targetTier := tiers[index]
-			repairFromMs := agg.BucketStart(nowMs-tierRetention(sourceTier).Milliseconds(), targetTier.StepMs())
-			newestUpperMs, found, err := s.newestClosedUpperBucket(series, targetTier, repairFromMs, nowMs)
-			if err != nil {
-				return err
-			}
-
-			if found && newestUpperMs+targetTier.StepMs() > repairFromMs {
-				repairFromMs = newestUpperMs + targetTier.StepMs()
-			}
-
-			if repairFromMs < nowMs {
-				if err := s.repairUpperRange(series, sourceTier, targetTier, repairFromMs, nowMs); err != nil {
-					return err
-				}
-			}
-		}
-
-		if err := s.markOpenUpperBuckets(series, nowMs); err != nil {
+		if _, err := s.catchUpSeries(series, nowMs, false); err != nil {
 			return err
 		}
 	}
@@ -72,7 +53,343 @@ func (s *storeState) repairUpperBucketsFor(nowMs int64, only map[*seriesState]st
 	return nil
 }
 
-func (s *storeState) newestClosedUpperBucket(series *seriesState, tier agg.Tier, fromMs, nowMs int64) (int64, bool, error) {
+func (s *storeState) resetUpperWatermarks() {
+	for _, series := range s.series {
+		series.resetUpperWatermarks()
+	}
+}
+
+func (s *storeState) catchUpSeries(series *seriesState, nowMs int64, includeOpen bool) (map[agg.Tier][]diskRow, error) {
+	fallback := make(map[agg.Tier][]diskRow)
+
+	if !s.anchored {
+		return fallback, nil
+	}
+
+	virtual := make(map[agg.Tier]map[int64]*bucketPair)
+	provenance := make(map[agg.Tier]map[int64]bool)
+	setVirtual := func(tier agg.Tier, start int64, pair *bucketPair, fromRAM bool) {
+		if virtual[tier] == nil {
+			virtual[tier] = make(map[int64]*bucketPair)
+			provenance[tier] = make(map[int64]bool)
+		}
+
+		virtual[tier][start] = pair
+		provenance[tier][start] = fromRAM
+	}
+
+	tiers := series.tiers()
+
+	for index := 1; index < len(tiers); index++ {
+		sourceTier, targetTier := tiers[index-1], tiers[index]
+		retentionFrom := agg.BucketStart(nowMs-tierRetention(sourceTier).Milliseconds(), targetTier.StepMs())
+		watermark, err := s.loadUpperWatermark(series, targetTier, retentionFrom, nowMs)
+		if err != nil {
+			return nil, err
+		}
+
+		pending := series.pendingUpper[targetTier]
+
+		if pending == nil {
+			pending = make(map[int64]struct{})
+			series.pendingUpper[targetTier] = pending
+		}
+
+		for start := range pending {
+			if start < retentionFrom {
+				delete(pending, start)
+			}
+		}
+
+		fromMs := max(retentionFrom, watermark+targetTier.StepMs())
+		scanTo := agg.BucketStart(nowMs, targetTier.StepMs())
+
+		if includeOpen {
+			scanTo = nowMs + 1
+		}
+
+		if fromMs < scanTo {
+			firstFileStart := segmentStart(targetTier, fromMs)
+			lastFileStart := segmentStart(targetTier, scanTo-1)
+
+			for fileStart := firstFileStart; fileStart <= lastFileStart; fileStart += segmentSpanMs(targetTier) {
+				rangeFrom := max(fromMs, fileStart)
+				rangeTo := min(scanTo, fileStart+segmentSpanMs(targetTier))
+				buckets := make(map[int64]*bucketPair)
+				sourceRows := make(map[int64][]diskRow)
+
+				if provenance[targetTier] == nil {
+					provenance[targetTier] = make(map[int64]bool)
+				}
+
+				for start, pair := range series.buckets[sourceTier] {
+					if start >= rangeFrom && start < rangeTo && hasPairRows(series, pair) {
+						provenance[targetTier][agg.BucketStart(start, targetTier.StepMs())] = true
+					}
+				}
+
+				for start, pair := range virtual[sourceTier] {
+					if start >= rangeFrom && start < rangeTo && provenance[sourceTier][start] && hasPairRows(series, pair) {
+						provenance[targetTier][agg.BucketStart(start, targetTier.StepMs())] = true
+					}
+				}
+
+				collect := func(stored diskRow, fromRAM bool) {
+					if stored.timeMs < rangeFrom || stored.timeMs >= rangeTo {
+						return
+					}
+
+					start := agg.BucketStart(stored.timeMs, targetTier.StepMs())
+					pair := buckets[start]
+
+					if pair == nil {
+						pair = newBucketPair(start)
+						buckets[start] = pair
+					}
+
+					mergeStoredRow(series, pair, stored)
+
+					if fromRAM {
+						provenance[targetTier][start] = true
+					}
+
+					if fromRAM || start+targetTier.StepMs() > nowMs || provenance[targetTier][start] {
+						sourceRows[start] = append(sourceRows[start], stored)
+					}
+				}
+
+				if err := s.walkTierRange(series, sourceTier, rangeFrom, rangeTo, func(stored diskRow) error {
+					collect(stored, false)
+
+					return nil
+				}); err != nil {
+					return nil, fmt.Errorf("history store: catch up tier %s from %s: %w", tierName(targetTier), tierName(sourceTier), err)
+				}
+
+				for start, pair := range series.buckets[sourceTier] {
+					if start < rangeFrom || start >= rangeTo {
+						continue
+					}
+
+					for _, key := range pairKeys(series, pair) {
+						collect(diskRow{timeMs: start, key: key, row: segmentRow(series, pair, key)}, true)
+					}
+				}
+
+				for start, pair := range virtual[sourceTier] {
+					if start < rangeFrom || start >= rangeTo {
+						continue
+					}
+
+					for _, key := range pairKeys(series, pair) {
+						collect(diskRow{timeMs: start, key: key, row: segmentRow(series, pair, key)}, provenance[sourceTier][start])
+					}
+				}
+
+				starts := make([]int64, 0, len(buckets))
+
+				for start := range buckets {
+					starts = append(starts, start)
+				}
+
+				sort.Slice(starts, func(left, right int) bool { return starts[left] < starts[right] })
+
+				batch := &segmentBatch{series: series, tier: targetTier, segmentStartMs: fileStart}
+				startsToWrite := make([]int64, 0, len(starts))
+
+				for _, start := range starts {
+					pair := buckets[start]
+					keys := pairKeys(series, pair)
+
+					if len(keys) == 0 {
+						continue
+					}
+
+					if start+targetTier.StepMs() > nowMs || provenance[targetTier][start] {
+						setVirtual(targetTier, start, pair, provenance[targetTier][start])
+
+						if includeOpen {
+							fallback[targetTier] = append(fallback[targetTier], sourceRows[start]...)
+						}
+
+						continue
+					}
+
+					startsToWrite = append(startsToWrite, start)
+
+					for _, key := range keys {
+						batch.buckets = append(batch.buckets, bucketWrite{series: series, tier: targetTier, start: start, key: key, value: pair})
+					}
+				}
+
+				if len(batch.buckets) == 0 {
+					continue
+				}
+
+				path, _ := s.segmentPath(series, targetTier, fileStart)
+				err := s.appendSampleBatch(path, batch)
+				if errors.Is(err, segment.ErrNewerVersion) {
+					for _, start := range startsToWrite {
+						pending[start] = struct{}{}
+
+						setVirtual(targetTier, start, buckets[start], false)
+					}
+				} else if err != nil {
+					return nil, fmt.Errorf("history store: append caught-up tier %s: %w", tierName(targetTier), err)
+				} else {
+					for _, start := range startsToWrite {
+						delete(pending, start)
+					}
+
+					newestWritten := startsToWrite[len(startsToWrite)-1]
+
+					if newestWritten > watermark {
+						watermark = newestWritten
+						series.upperWatermarks[targetTier] = watermark
+					}
+				}
+			}
+		}
+
+		pendingRows, err := s.upperSourceRowsForStarts(series, sourceTier, targetTier, pending, virtual[sourceTier])
+		if err != nil {
+			return nil, err
+		}
+
+		for start, rows := range pendingRows {
+			pair := newBucketPair(start)
+
+			for _, row := range rows {
+				mergeStoredRow(series, pair, row)
+			}
+
+			if len(pairKeys(series, pair)) == 0 {
+				delete(pending, start)
+
+				continue
+			}
+
+			setVirtual(targetTier, start, pair, provenance[targetTier][start])
+
+			if includeOpen {
+				fallback[targetTier] = append(fallback[targetTier], rows...)
+			}
+		}
+	}
+
+	return fallback, nil
+}
+func (s *storeState) loadUpperWatermark(
+	series *seriesState,
+	tier agg.Tier,
+	retentionFrom, nowMs int64,
+) (int64, error) {
+	watermark, loaded := series.upperWatermarks[tier]
+
+	if loaded {
+		return watermark, nil
+	}
+
+	newest, found, err := s.newestUpperBucket(series, tier, retentionFrom, nowMs)
+	if err != nil {
+		return 0, err
+	}
+
+	watermark = retentionFrom - tier.StepMs()
+
+	if found {
+		watermark = newest
+	}
+
+	series.upperWatermarks[tier] = watermark
+
+	return watermark, nil
+}
+
+func (s *storeState) upperSourceRowsForStarts(
+	series *seriesState,
+	sourceTier, targetTier agg.Tier,
+	starts map[int64]struct{},
+	virtual map[int64]*bucketPair,
+) (map[int64][]diskRow, error) {
+	rows := make(map[int64][]diskRow, len(starts))
+
+	if len(starts) == 0 {
+		return rows, nil
+	}
+
+	fromMs := int64(0)
+	toMs := int64(0)
+	found := false
+
+	for start := range starts {
+		if !found || start < fromMs {
+			fromMs = start
+		}
+
+		if end := start + targetTier.StepMs(); !found || end > toMs {
+			toMs = end
+		}
+
+		found = true
+	}
+
+	collect := func(stored diskRow) error {
+		start := agg.BucketStart(stored.timeMs, targetTier.StepMs())
+
+		if _, ok := starts[start]; ok {
+			rows[start] = append(rows[start], stored)
+		}
+
+		return nil
+	}
+
+	if err := s.walkTierRange(series, sourceTier, fromMs, toMs, collect); err != nil {
+		return nil, err
+	}
+
+	for _, source := range []map[int64]*bucketPair{series.buckets[sourceTier], virtual} {
+		for start, pair := range source {
+			if start < fromMs || start >= toMs {
+				continue
+			}
+
+			targetStart := agg.BucketStart(start, targetTier.StepMs())
+
+			if _, ok := starts[targetStart]; !ok {
+				continue
+			}
+
+			for _, key := range pairKeys(series, pair) {
+				rows[targetStart] = append(rows[targetStart], diskRow{timeMs: start, key: key, row: segmentRow(series, pair, key)})
+			}
+		}
+	}
+
+	return rows, nil
+}
+
+func hasPairRows(series *seriesState, pair *bucketPair) bool {
+	if series.kind == agg.KindGauge {
+		for _, values := range pair.gaugePending.Keys {
+			if len(values) > 0 {
+				return true
+			}
+		}
+
+		return false
+	}
+
+	for _, value := range pair.counterDelta.Keys {
+		if len(value.Sums) > 0 {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (s *storeState) newestUpperBucket(series *seriesState, tier agg.Tier, fromMs, nowMs int64) (int64, bool, error) {
 	paths, err := s.tierPaths(series, tier)
 	if err != nil {
 		return 0, false, err
@@ -86,7 +403,7 @@ func (s *storeState) newestClosedUpperBucket(series *seriesState, tier agg.Tier,
 			continue
 		}
 
-		handle, err := s.cfg.segments.OpenReadOnly(path)
+		handle, err := s.cfg.segments.Open(path)
 		if err != nil {
 			if skipSegmentReadError(err) {
 				continue
@@ -141,133 +458,42 @@ func (s *storeState) newestClosedUpperBucket(series *seriesState, tier agg.Tier,
 	return 0, false, nil
 }
 
-func (s *storeState) repairUpperRange(series *seriesState, sourceTier, targetTier agg.Tier, fromMs, toMs int64) error {
-	var currentSegmentPath string
-	var batch *segmentBatch
-	buckets := make(map[int64]*bucketPair)
-	flush := func() error {
-		if batch == nil {
-			return nil
-		}
-
-		starts := make([]int64, 0, len(buckets))
-
-		for start := range buckets {
-			starts = append(starts, start)
-		}
-
-		sort.Slice(starts, func(left, right int) bool { return starts[left] < starts[right] })
-
-		for _, start := range starts {
-			pair := buckets[start]
-
-			for _, key := range pairKeys(series, pair) {
-				batch.buckets = append(batch.buckets, bucketWrite{series: series, tier: targetTier, start: start, key: key, value: pair})
-			}
-		}
-
-		if len(batch.buckets) == 0 {
-			return nil
-		}
-
-		if err := s.appendSampleBatch(currentSegmentPath, batch); errors.Is(err, segment.ErrNewerVersion) {
-			if series.pendingUpper[targetTier] == nil {
-				series.pendingUpper[targetTier] = make(map[int64]struct{})
-			}
-
-			for start := range buckets {
-				series.pendingUpper[targetTier][start] = struct{}{}
-			}
-
-			return nil
-		} else if err != nil {
-			return fmt.Errorf("history store: repair tier %s: %w", tierName(targetTier), err)
-		}
-
-		return nil
-	}
-
-	err := s.walkTierRange(series, sourceTier, fromMs, toMs, func(stored diskRow) error {
-		start := agg.BucketStart(stored.timeMs, targetTier.StepMs())
-
-		if start+targetTier.StepMs() > toMs {
-			return nil
-		}
-
-		if _, pending := series.pendingUpper[targetTier][start]; pending {
-			return nil
-		}
-
-		path, segmentStartMs := s.segmentPath(series, targetTier, start)
-
-		if batch != nil && path != currentSegmentPath {
-			if err := flush(); err != nil {
-				return err
-			}
-
-			batch = nil
-			buckets = make(map[int64]*bucketPair)
-		}
-
-		if batch == nil {
-			currentSegmentPath = path
-			batch = &segmentBatch{series: series, tier: targetTier, segmentStartMs: segmentStartMs}
-		}
-
-		pair := buckets[start]
-
-		if pair == nil {
-			pair = &bucketPair{gaugePending: agg.NewGaugeBucket(start), counterDelta: agg.NewCounterBucket(start)}
-			buckets[start] = pair
-		}
-
-		mergeStoredRow(series, pair, stored)
-
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("history store: scan tier %s for repair: %w", tierName(sourceTier), err)
-	}
-
-	if err := flush(); err != nil {
-		return err
-	}
-
-	return nil
+func newBucketPair(start int64) *bucketPair {
+	return &bucketPair{gaugePending: agg.NewGaugeBucket(start), counterDelta: agg.NewCounterBucket(start)}
 }
 
-func (s *storeState) markOpenUpperBuckets(series *seriesState, nowMs int64) error {
-	tiers := series.tiers()
+func segmentRow(series *seriesState, pair *bucketPair, key string) segment.Row {
+	if series.kind == agg.KindGauge {
+		fields := pair.gaugePending.Keys[key]
+		values := make([]segment.GaugeValue, len(fields))
 
-	for index := 1; index < len(tiers); index++ {
-		sourceTier := tiers[index-1]
-		targetTier := tiers[index]
-		start := agg.BucketStart(nowMs, targetTier.StepMs())
-		rows, err := s.readTierRange(series, sourceTier, start, start+targetTier.StepMs())
-		if err != nil {
-			return err
-		}
+		for index, value := range fields {
+			count := value.Count
 
-		hasPendingSource := false
+			if count > mathMaxUint16 {
+				count = mathMaxUint16
+			}
 
-		for pendingStart := range series.pendingUpper[sourceTier] {
-			if pendingStart < start+targetTier.StepMs() && pendingStart+sourceTier.StepMs() > start {
-				hasPendingSource = true
-
-				break
+			values[index] = segment.GaugeValue{
+				Average: float32(value.Avg()),
+				Minimum: float32(value.Min),
+				Maximum: float32(value.Max),
+				Last:    float32(value.Last),
+				Count:   uint16(count),
 			}
 		}
 
-		if len(rows) > 0 || hasPendingSource {
-			if series.pendingUpper[targetTier] == nil {
-				series.pendingUpper[targetTier] = make(map[int64]struct{})
-			}
-
-			series.pendingUpper[targetTier][start] = struct{}{}
-		}
+		return segment.Row{Gauge: values}
 	}
 
-	return nil
+	value := pair.counterDelta.Keys[key]
+	count := value.Count
+
+	if count > mathMaxUint16 {
+		count = mathMaxUint16
+	}
+
+	return segment.Row{Count: uint16(count), Reset: value.Reset, CounterSums: append([]uint64(nil), value.Sums...)}
 }
 
 func mergeStoredRow(series *seriesState, pair *bucketPair, stored diskRow) {
@@ -337,7 +563,7 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 				continue
 			}
 
-			handle, err := s.cfg.segments.OpenReadOnly(path)
+			handle, err := s.cfg.segments.Open(path)
 			if err != nil {
 				if skipSegmentReadError(err) {
 					continue
@@ -462,7 +688,7 @@ func (s *storeState) walkTierRange(series *seriesState, tier agg.Tier, fromMs, t
 			continue
 		}
 
-		handle, err := s.cfg.segments.OpenReadOnly(path)
+		handle, err := s.cfg.segments.Open(path)
 		if err != nil {
 			if skipSegmentReadError(err) {
 				continue
@@ -526,42 +752,38 @@ func (s *storeState) walkTierRange(series *seriesState, tier agg.Tier, fromMs, t
 }
 
 func (s *storeState) tierPaths(series *seriesState, tier agg.Tier) ([]string, error) {
-	paths, err := s.allSegmentPaths()
+	directory := s.segmentDirectory(series, tier)
+	entries, err := os.ReadDir(directory)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+
 	if err != nil {
 		return nil, err
 	}
 
-	directory := s.segmentDirectory(series, tier) + string(os.PathSeparator)
-	filtered := make([]string, 0)
+	paths := make([]string, 0, len(entries))
 
-	for _, path := range paths {
-		if strings.HasPrefix(path, directory) && strings.HasSuffix(path, ".seg") {
-			filtered = append(filtered, path)
+	for _, entry := range entries {
+		if !entry.IsDir() && strings.HasSuffix(entry.Name(), ".seg") {
+			paths = append(paths, filepath.Join(directory, entry.Name()))
 		}
 	}
 
-	return filtered, nil
+	sort.Strings(paths)
+
+	return paths, nil
 }
 
 func segmentStartFromName(tier agg.Tier, name string) (int64, error) {
 	name = strings.TrimSuffix(name, ".seg")
+	info, ok := agg.TierInfo(tier)
 
-	switch tier {
-	case agg.Tier0:
-		stamp, err := time.ParseInLocation("20060102T15", name, time.UTC)
-		if err != nil {
-			return 0, err
-		}
+	if !ok {
+		return 0, errors.New("history store: invalid tier")
+	}
 
-		return stamp.UnixMilli(), nil
-	case agg.Tier1:
-		stamp, err := time.ParseInLocation("20060102", name, time.UTC)
-		if err != nil {
-			return 0, err
-		}
-
-		return stamp.UnixMilli(), nil
-	case agg.Tier2:
+	if info.FilenamePattern == "iso-week" {
 		if len(name) != 6 {
 			return 0, errors.New("history store: invalid weekly segment name")
 		}
@@ -575,9 +797,14 @@ func segmentStartFromName(tier agg.Tier, name string) (int64, error) {
 		stamp := isoWeekStart(year, week)
 
 		return stamp.UnixMilli(), nil
-	default:
-		return 0, errors.New("history store: invalid tier")
 	}
+
+	stamp, err := time.ParseInLocation(info.FilenamePattern, name, time.UTC)
+	if err != nil {
+		return 0, err
+	}
+
+	return stamp.UnixMilli(), nil
 }
 
 func isoWeekStart(year, week int) time.Time {
@@ -589,177 +816,6 @@ func isoWeekStart(year, week int) time.Time {
 	}
 
 	return jan4.AddDate(0, 0, -(weekday-1)+(week-1)*7)
-}
-
-func (s *storeState) movePendingEvents() error {
-	paths := make([]string, 0)
-	err := filepath.WalkDir(s.dir, func(path string, entry fs.DirEntry, walkErr error) error {
-		if walkErr != nil {
-			return walkErr
-		}
-
-		if entry.IsDir() || !strings.HasSuffix(path, ".seg") || !strings.Contains(path, string(os.PathSeparator)+"pending-events"+string(os.PathSeparator)) {
-			return nil
-		}
-
-		paths = append(paths, path)
-
-		return nil
-	})
-	if err != nil {
-		return fmt.Errorf("history store: list pending events: %w", err)
-	}
-
-	removeAfter := make([]string, 0)
-	existingByPath := make(map[string]map[eventFingerprint]int)
-
-	for _, path := range paths {
-		relative, err := filepath.Rel(s.dir, path)
-		if err != nil {
-			return err
-		}
-
-		parts := strings.Split(relative, string(os.PathSeparator))
-
-		if len(parts) != 4 {
-			continue
-		}
-
-		series := s.series[seriesKey(parts[0], parts[1])]
-
-		if series == nil || series.kind != agg.KindEvent {
-			if err := os.Remove(path); err != nil {
-				return err
-			}
-
-			delete(s.eventCounts, path)
-
-			continue
-		}
-
-		bootName := strings.TrimSuffix(parts[3], ".seg")
-		handle, err := s.cfg.segments.OpenReadOnly(path)
-		if err != nil {
-			if skipSegmentReadError(err) {
-				continue
-			}
-
-			return err
-		}
-
-		if bootName != s.bootID {
-			count := uint64(0)
-			err = handle.ForEachBlock(func(_ int64, block segment.Block) error {
-				count += uint64(len(block.Rows))
-
-				return nil
-			})
-			closeErr := handle.Close()
-
-			if err != nil {
-				return err
-			}
-
-			if closeErr != nil {
-				return closeErr
-			}
-
-			s.addDropped(parts[0], func(dropped *DroppedCounts) { dropped.Unplaced += count })
-
-			removeAfter = append(removeAfter, path)
-
-			continue
-		}
-
-		events := make([]queuedEvent, 0)
-		err = handle.ForEachBlock(func(_ int64, block segment.Block) error {
-			for _, row := range block.Rows {
-				if row.Event == nil {
-					continue
-				}
-
-				key := ""
-
-				if row.KeyIndex != 0 {
-					var ok bool
-					key, ok = handle.Key(row.KeyIndex)
-
-					if !ok {
-						continue
-					}
-				}
-
-				event := queuedEvent{series: series, bootTime: row.Event.TimeMS, typeIndex: row.Event.Type, key: key}
-
-				if row.Event.HasValue {
-					value := row.Event.Value
-					event.value = &value
-				}
-
-				events = append(events, event)
-			}
-
-			return nil
-		})
-		closeErr := handle.Close()
-
-		if err != nil {
-			return err
-		}
-
-		if closeErr != nil {
-			return closeErr
-		}
-
-		for _, event := range events {
-			timeMs := event.bootTime + s.offsetMs
-			targetPath, _ := s.eventPath(series, timeMs)
-			fingerprints := existingByPath[targetPath]
-
-			if fingerprints == nil {
-				fingerprints, err = s.eventFingerprints(targetPath)
-				if err != nil {
-					return err
-				}
-
-				existingByPath[targetPath] = fingerprints
-			}
-
-			fingerprint := fingerprintFor(event, timeMs)
-
-			if fingerprints[fingerprint] > 0 {
-				fingerprints[fingerprint]--
-
-				continue
-			}
-
-			event.id = s.nextEventID
-			s.nextEventID++
-			s.pendingEvents = append(s.pendingEvents, event)
-		}
-
-		removeAfter = append(removeAfter, path)
-	}
-
-	if len(s.pendingEvents) > 0 {
-		if err := s.flushEvents(); err != nil {
-			return err
-		}
-	}
-
-	for _, path := range removeAfter {
-		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-			return err
-		}
-
-		delete(s.eventCounts, path)
-
-		if err := syncDirectory(filepath.Dir(path)); err != nil {
-			return err
-		}
-	}
-
-	return nil
 }
 
 type eventFingerprint struct {
@@ -783,7 +839,7 @@ func fingerprintFor(event queuedEvent, timeMs int64) eventFingerprint {
 
 func (s *storeState) eventFingerprints(path string) (map[eventFingerprint]int, error) {
 	fingerprints := make(map[eventFingerprint]int)
-	handle, err := s.cfg.segments.OpenReadOnly(path)
+	handle, err := s.cfg.segments.Open(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return fingerprints, nil
 	}
@@ -842,6 +898,39 @@ func (s *storeState) eventFingerprints(path string) (map[eventFingerprint]int, e
 	return fingerprints, nil
 }
 
+func (s *storeState) countEventRows(path string) (uint64, error) {
+	handle, err := s.cfg.segments.Open(path)
+	if err != nil {
+		if skipSegmentReadError(err) {
+			return 0, nil
+		}
+
+		return 0, err
+	}
+
+	var count uint64
+	err = handle.ForEachBlock(func(_ int64, block segment.Block) error {
+		for _, row := range block.Rows {
+			if row.Event != nil {
+				count++
+			}
+		}
+
+		return nil
+	})
+	closeErr := handle.Close()
+
+	if err != nil {
+		return 0, err
+	}
+
+	if closeErr != nil {
+		return 0, closeErr
+	}
+
+	return count, nil
+}
+
 func (s *storeState) retryQueuedEvents() error {
 	if !s.anchored || len(s.pendingEvents) == 0 {
 		return nil
@@ -894,7 +983,7 @@ func (s *storeState) rebuildEventCounts() error {
 		return err
 	}
 
-	for _, path := range paths {
+	for _, path := range newestSegmentPaths(paths) {
 		relative, err := filepath.Rel(s.dir, path)
 		if err != nil {
 			return err
@@ -902,11 +991,11 @@ func (s *storeState) rebuildEventCounts() error {
 
 		parts := strings.Split(relative, string(os.PathSeparator))
 
-		if len(parts) < 4 || (parts[2] != "ev" && parts[2] != "pending-events") {
+		if len(parts) < 4 || parts[2] != "ev" {
 			continue
 		}
 
-		handle, err := s.cfg.segments.OpenReadOnly(path)
+		handle, err := s.cfg.segments.Open(path)
 		if err != nil {
 			if skipSegmentReadError(err) {
 				continue

@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -90,7 +89,6 @@ type storeState struct {
 	dropped          DroppedCounts
 	pluginDropped    map[string]DroppedCounts
 	eventCounts      map[string]uint64
-	bootID           string
 	lastSampleFlush  int64
 	retryAtBootMs    int64
 	pendingEvents    []queuedEvent
@@ -462,7 +460,6 @@ func newStoreState(cfg Config, prepared map[string]*seriesState) (*storeState, e
 		eventCounts:     make(map[string]uint64),
 		lastSampleFlush: cfg.BootNowMs(),
 		limitBytes:      cfg.LimitBytes,
-		bootID:          hex.EncodeToString(cfg.BootID[:]),
 	}
 
 	if cfg.ClockOffsetMs != nil {
@@ -512,7 +509,7 @@ func (s *storeState) advance() {
 		s.retryAtBootMs = now + s.cfg.RetryInterval.Milliseconds()
 	}
 
-	if len(s.pendingEvents) > 0 && now >= s.eventFlushDueMs {
+	if s.anchored && len(s.pendingEvents) > 0 && now >= s.eventFlushDueMs {
 		if err := s.flushEvents(); err != nil {
 			s.markDown(now)
 
@@ -774,7 +771,7 @@ func (s *storeState) queuedEventPath(event queuedEvent) string {
 		return path
 	}
 
-	return filepath.Join(s.pendingEventDirectory(event.series), s.bootID+".seg")
+	return "unanchored"
 }
 
 func (s *storeState) setClockAnchor(anchored bool, offsetMs int64) error {
@@ -809,13 +806,7 @@ func (s *storeState) setClockAnchor(anchored bool, offsetMs int64) error {
 		}
 	}
 
-	if err := s.repairUpperBuckets(s.cfg.BootNowMs() + offsetMs); err != nil {
-		s.markDown(s.cfg.BootNowMs())
-
-		return ErrUnavailable
-	}
-
-	if err := s.movePendingEvents(); err != nil {
+	if err := s.flushSamples(); err != nil {
 		s.markDown(s.cfg.BootNowMs())
 
 		return ErrUnavailable
@@ -829,12 +820,6 @@ func (s *storeState) setClockAnchor(anchored bool, offsetMs int64) error {
 
 			return ErrUnavailable
 		}
-	}
-
-	if err := s.flushSamples(); err != nil {
-		s.markDown(s.cfg.BootNowMs())
-
-		return ErrUnavailable
 	}
 
 	nowUtc := int64(0)
@@ -1077,7 +1062,7 @@ func (s *storeState) setSeries(declarations []SeriesDeclaration) error {
 			return ErrUnavailable
 		}
 
-		if err := s.repairUpperBucketsFor(s.cfg.BootNowMs()+s.offsetMs, restoreSeries); err != nil {
+		if err := s.catchUpUpperBucketsFor(s.cfg.BootNowMs()+s.offsetMs, restoreSeries); err != nil {
 			s.markDown(s.cfg.BootNowMs())
 
 			return ErrUnavailable
@@ -1212,6 +1197,8 @@ func (s *storeState) markDown(now int64) {
 		s.dropBufferedSamples()
 	}
 
+	s.resetUpperWatermarks()
+
 	s.down = true
 	s.retryAtBootMs = now + s.cfg.RetryInterval.Milliseconds()
 	_ = s.closeFiles()
@@ -1250,7 +1237,6 @@ func (s *storeState) dropBufferedSamples() {
 		}
 
 		series.buckets = make(map[agg.Tier]map[int64]*bucketPair)
-		series.pendingUpper = make(map[agg.Tier]map[int64]struct{})
 		series.changedBaselines = make(map[string][]uint64)
 		series.changedBaselineTimes = make(map[string]int64)
 	}

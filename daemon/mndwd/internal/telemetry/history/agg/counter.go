@@ -11,6 +11,7 @@ func NewCounterTracker() *CounterTracker {
 }
 
 // Apply computes deltas from the previous cumulative sample for key.
+// After a device boot, the first sample for each key stores a fresh baseline and adds zero.
 // The first sample for a key, or a new field, stores a baseline and adds zero.
 // A decrease is a reset: the delta is the new value and the reset flag is set.
 func (t *CounterTracker) Apply(key string, values []uint64) CounterDelta {

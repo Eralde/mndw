@@ -69,22 +69,17 @@ func (s *storeState) enforceLimit(nowMs int64) error {
 		return err
 	}
 
-	if !s.anchored && nowMs <= 0 {
-		for _, candidate := range candidates {
-			if candidate.damaged {
-				continue
-			}
+	if !s.anchored {
+		s.full = false
+		s.usedBytes = used
 
-			if endMs := candidateEndMs(candidate); endMs > nowMs {
-				nowMs = endMs
-			}
-		}
+		return nil
 	}
 
 	kept := candidates[:0]
 
 	for _, candidate := range candidates {
-		if s.anchored && s.expired(candidate, nowMs) {
+		if s.expired(candidate, nowMs) {
 			if err := s.deleteCandidate(candidate); err != nil {
 				return err
 			}
@@ -229,18 +224,11 @@ func parseCandidate(root, path string, size int64) (fileCandidate, bool) {
 		parts[len(parts)-1] = lowerName
 	}
 
-	switch parts[2] {
-	case "t0":
-		candidate.tier = agg.Tier0
-	case "t1":
-		candidate.tier = agg.Tier1
-	case "t2":
-		candidate.tier = agg.Tier2
-	case "ev":
+	if tier, ok := tierFromDirectory(parts[2]); ok {
+		candidate.tier = tier
+	} else if parts[2] == "ev" {
 		candidate.events = true
-	case "pending-events":
-		return fileCandidate{}, false
-	default:
+	} else {
 		return fileCandidate{}, false
 	}
 
@@ -281,16 +269,13 @@ func (s *storeState) expired(candidate fileCandidate, nowMs int64) bool {
 }
 
 func tierRetention(tier agg.Tier) time.Duration {
-	switch tier {
-	case agg.Tier0:
-		return 2 * 24 * time.Hour
-	case agg.Tier1:
-		return 35 * 24 * time.Hour
-	case agg.Tier2:
-		return 100 * 24 * time.Hour
-	default:
+	info, ok := agg.TierInfo(tier)
+
+	if !ok {
 		return 0
 	}
+
+	return time.Duration(info.RetentionMs) * time.Millisecond
 }
 
 func candidateEndMs(candidate fileCandidate) int64 {
@@ -417,6 +402,12 @@ func (s *storeState) deleteCandidate(candidate fileCandidate) error {
 
 	delete(s.eventCounts, candidate.path)
 
+	if !candidate.events {
+		if series := s.series[seriesKey(candidate.pluginID, candidate.seriesID)]; series != nil {
+			series.resetUpperWatermarks()
+		}
+	}
+
 	return nil
 }
 
@@ -440,6 +431,15 @@ func (s *storeState) trimEventCounts(candidates []fileCandidate, nowMs int64) ([
 		count := uint64(0)
 
 		for _, candidate := range files {
+			if _, counted := s.eventCounts[candidate.path]; !counted {
+				fileCount, err := s.countEventRows(candidate.path)
+				if err != nil {
+					return nil, deletedBytes, fmt.Errorf("history store: count events in %s: %w", candidate.path, err)
+				}
+
+				s.eventCounts[candidate.path] = fileCount
+			}
+
 			count += s.eventCounts[candidate.path]
 		}
 

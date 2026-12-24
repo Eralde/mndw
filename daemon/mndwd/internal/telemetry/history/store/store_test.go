@@ -213,21 +213,17 @@ func TestClockAnchorMovesBufferedSamplesAndPendingEvents(t *testing.T) {
 	clock.Set(bootMs + 9_000)
 
 	if _, err := store.Status(context.Background()); err != nil {
-		t.Fatalf("Status() event flush error = %v", err)
+		t.Fatalf("Status() event queue error = %v", err)
 	}
 
-	pending := filepath.Join(config.Dir, "history", "probe", "outages", "pending-events", "0102030405060708090a0b0c0d0e0f10.seg")
+	pendingDirectory := filepath.Join(config.Dir, "history", "probe", "outages", "pending-events")
 
-	if _, err := os.Stat(pending); err != nil {
-		t.Fatalf("pending event segment missing: %v", err)
+	if _, err := os.Stat(pendingDirectory); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pre-anchor event queue created pending-event files: %v", err)
 	}
 
 	if err := store.SetClockAnchor(context.Background(), true, offsetMs); err != nil {
 		t.Fatalf("SetClockAnchor() error = %v", err)
-	}
-
-	if _, err := os.Stat(pending); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("pending event segment remains after anchor: %v", err)
 	}
 
 	sampleStart := agg.BucketStart(bootMs+offsetMs, agg.Step1m)
@@ -248,6 +244,138 @@ func TestClockAnchorMovesBufferedSamplesAndPendingEvents(t *testing.T) {
 
 	if len(events.Events) != 1 || events.Events[0].TimeMs != eventTime {
 		t.Fatalf("anchored events = %+v, want event time %d", events.Events, eventTime)
+	}
+}
+
+func TestOpenDeletesLegacyPendingEventFilesWithoutReading(t *testing.T) {
+	clock := &fakeBootClock{}
+
+	clock.Set(100_000)
+
+	config := testConfig(t, clock, nil, eventDeclaration("probe"))
+	factory := &faultFactory{inner: osSegmentFactory{}, failOpenMatch: "pending-events"}
+
+	factory.failOpenOnce.Store(true)
+
+	config.segments = factory
+
+	legacyPath := filepath.Join(config.Dir, "history", "probe", "outages", "pending-events", "old-boot.seg")
+
+	if err := os.MkdirAll(filepath.Dir(legacyPath), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(legacyPath, []byte("not a segment"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	store := openTestStore(t, config)
+	status, err := store.Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status() error = %v", err)
+	}
+
+	if status.Dropped.Unplaced != 1 {
+		t.Fatalf("Dropped.Unplaced = %d, want one deleted legacy file", status.Dropped.Unplaced)
+	}
+
+	if !factory.failOpenOnce.Load() {
+		t.Fatal("Open read a legacy pending-event file")
+	}
+
+	if _, err := os.Stat(legacyPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy pending-event file remains: %v", err)
+	}
+
+	if _, err := os.Stat(filepath.Dir(legacyPath)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("empty pending-event directory remains: %v", err)
+	}
+}
+
+func TestPreAnchorEventsShareStoreWideBudget(t *testing.T) {
+	const bootMs int64 = 100_000
+	clock := &fakeBootClock{}
+
+	clock.Set(bootMs)
+
+	config := testConfig(t, clock, nil, eventDeclaration("probe"), eventDeclaration("other"))
+	store := openTestStore(t, config)
+
+	firstSeriesEvents := make([]Event, MaxEventsPerSeries-1)
+
+	for index := range firstSeriesEvents {
+		firstSeriesEvents[index] = Event{Type: "down"}
+	}
+
+	if err := store.EnqueueEvents(context.Background(), "probe", "outages", firstSeriesEvents); err != nil {
+		t.Fatalf("EnqueueEvents(probe) error = %v", err)
+	}
+
+	if err := store.EnqueueEvents(context.Background(), "other", "outages", []Event{{Type: "down"}, {Type: "up"}}); err != nil {
+		t.Fatalf("EnqueueEvents(other) error = %v", err)
+	}
+
+	status, err := store.Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status() error = %v", err)
+	}
+
+	if status.Dropped.Events != 1 {
+		t.Fatalf("Dropped.Events = %d, want one event refused by the shared budget", status.Dropped.Events)
+	}
+
+	value, err := store.call(context.Background(), func(state *storeState) (any, error) {
+		queuedBySeries := make(map[string]int)
+
+		for _, event := range state.pendingEvents {
+			key := seriesKey(event.series.pluginID, event.series.id)
+			queuedBySeries[key]++
+		}
+
+		return queuedBySeries, nil
+	})
+	if err != nil {
+		t.Fatalf("pending event count error = %v", err)
+	}
+
+	queuedBySeries, ok := value.(map[string]int)
+
+	if !ok {
+		t.Fatalf("pending event counts type = %T, want map[string]int", value)
+	}
+
+	if queuedBySeries[seriesKey("probe", "outages")] != MaxEventsPerSeries-1 || queuedBySeries[seriesKey("other", "outages")] != 1 {
+		t.Fatalf("pending events by series = %v, want %d + 1 from shared budget", queuedBySeries, MaxEventsPerSeries-1)
+	}
+}
+
+func TestProbeRevPreAnchorFreeSpacePressure(t *testing.T) {
+	clock := &fakeBootClock{}
+
+	clock.Set(100_000)
+
+	config := testConfig(t, clock, nil, gaugeDeclaration("probe"))
+	old := seedGaugeSegment(t, config.Dir, "probe", "health", agg.Tier1, time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli())
+	config.StatFreeBytes = func(string) (uint64, error) {
+		if _, err := os.Stat(old); err == nil {
+			return 1 << 20, nil
+		}
+
+		return 1 << 30, nil
+	}
+	store := openTestStore(t, config)
+
+	if err := enqueueSamples(store, "probe", "health", []Sample{{Values: map[string]float64{"up": 1, "rtt": 1}}}); err != nil {
+		t.Fatalf("pre-anchor sample under free-space pressure error = %v", err)
+	}
+
+	status, err := store.Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status() error = %v", err)
+	}
+
+	if status.Full || status.Dropped.Samples != 0 {
+		t.Fatalf("pre-anchor pressure status = full %v, dropped %+v", status.Full, status.Dropped)
 	}
 }
 
@@ -307,7 +435,7 @@ func TestQueryRejectsOverCapBeforeReadingSegments(t *testing.T) {
 
 	seedKeyedGaugeSegment(t, config.Dir, "probe", "health", nowMs, "client-000")
 
-	openedBefore := factory.readOnlyOpenCount.Load()
+	openedBefore := factory.openCount.Load()
 
 	keys := make([]string, 10)
 
@@ -325,199 +453,8 @@ func TestQueryRejectsOverCapBeforeReadingSegments(t *testing.T) {
 		t.Fatalf("Query() error = %v, want ErrRangeTooLarge", err)
 	}
 
-	if openedAfter := factory.readOnlyOpenCount.Load(); openedAfter != openedBefore {
+	if openedAfter := factory.openCount.Load(); openedAfter != openedBefore {
 		t.Fatalf("query opened %d segments before rejecting over-cap range", openedAfter-openedBefore)
-	}
-}
-
-func TestPendingEventMoveIsIdempotentAfterReopen(t *testing.T) {
-	const bootMs int64 = 120_000
-	const offsetMs int64 = 1_800_000_000_000
-	acceptedOffset := offsetMs
-	clock := &fakeBootClock{}
-
-	clock.Set(bootMs)
-
-	config := testConfig(t, clock, nil, eventDeclaration("probe"))
-	store := openTestStore(t, config)
-
-	if err := store.EnqueueEvents(context.Background(), "probe", "outages", []Event{{Type: "down", Key: "wan"}}); err != nil {
-		t.Fatalf("EnqueueEvents() error = %v", err)
-	}
-
-	clock.Set(bootMs + eventFlushEvery.Milliseconds())
-
-	if _, err := store.Status(context.Background()); err != nil {
-		t.Fatalf("pending event flush error = %v", err)
-	}
-
-	if err := store.SetClockAnchor(context.Background(), true, offsetMs); err != nil {
-		t.Fatalf("SetClockAnchor() error = %v", err)
-	}
-
-	if err := store.Close(context.Background()); err != nil {
-		t.Fatalf("Close() error = %v", err)
-	}
-
-	seedPendingEventSegment(t, config.Dir, "probe", "outages", config.BootID, bootMs, "wan")
-
-	config.ClockOffsetMs = &acceptedOffset
-	store = openTestStore(t, config)
-	result, err := store.Query(context.Background(), "probe", "outages", QueryOptions{
-		FromMs: offsetMs + bootMs,
-		ToMs:   offsetMs + bootMs + 20_000,
-	})
-	if err != nil {
-		t.Fatalf("Query() after replay error = %v", err)
-	}
-
-	if len(result.Events) != 1 || result.Events[0].Key != "wan" {
-		t.Fatalf("events after replay = %+v, want one outage", result.Events)
-	}
-}
-
-func TestEarlierBootPendingEventsAreCountedAtAnchor(t *testing.T) {
-	clock := &fakeBootClock{}
-
-	clock.Set(200_000)
-
-	config := testConfig(t, clock, nil, eventDeclaration("probe"))
-	previousBoot := [16]byte{16, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1}
-	pending := seedPendingEventSegment(t, config.Dir, "probe", "outages", previousBoot, 190_000, "wan")
-	store := openTestStore(t, config)
-
-	if err := store.SetClockAnchor(context.Background(), true, 1_800_000_000_000); err != nil {
-		t.Fatalf("SetClockAnchor() error = %v", err)
-	}
-
-	status, err := store.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status() error = %v", err)
-	}
-
-	if status.Dropped.Unplaced != 1 {
-		t.Fatalf("Dropped.Unplaced = %d, want one event", status.Dropped.Unplaced)
-	}
-
-	if _, err := os.Stat(pending); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("earlier-boot pending file remains: %v", err)
-	}
-}
-
-func TestPendingEventMoveRetriesAfterReadFailure(t *testing.T) {
-	const bootMs int64 = 120_000
-	const offsetMs int64 = 1_800_000_000_000
-	clock := &fakeBootClock{}
-
-	clock.Set(bootMs)
-
-	config := testConfig(t, clock, nil, eventDeclaration("probe"))
-	factory := &faultFactory{inner: osSegmentFactory{}, failReadMatch: "pending-events"}
-
-	factory.failReadOnce.Store(true)
-
-	config.segments = factory
-	config.RetryInterval = time.Second
-	store := openTestStore(t, config)
-
-	if err := store.EnqueueEvents(context.Background(), "probe", "outages", []Event{{Type: "down", Key: "wan"}}); err != nil {
-		t.Fatalf("EnqueueEvents() error = %v", err)
-	}
-
-	clock.Set(bootMs + eventFlushEvery.Milliseconds())
-
-	if _, err := store.Status(context.Background()); err != nil {
-		t.Fatalf("pending event flush error = %v", err)
-	}
-
-	if err := store.SetClockAnchor(context.Background(), true, offsetMs); !errors.Is(err, ErrUnavailable) {
-		t.Fatalf("SetClockAnchor() error = %v, want ErrUnavailable", err)
-	}
-
-	status, err := store.Status(context.Background())
-	if err != nil || !status.Down {
-		t.Fatalf("Status() after failed move = %+v, %v, want down", status, err)
-	}
-
-	clock.Set(clock.Now() + time.Second.Milliseconds())
-
-	status, err = store.Status(context.Background())
-	if err != nil || status.Down {
-		t.Fatalf("Status() after retry = %+v, %v, want recovered", status, err)
-	}
-
-	result, err := store.Query(context.Background(), "probe", "outages", QueryOptions{
-		FromMs: offsetMs + bootMs,
-		ToMs:   offsetMs + bootMs + 20_000,
-	})
-	if err != nil || len(result.Events) != 1 {
-		t.Fatalf("events after retry = %+v, %v, want one outage", result.Events, err)
-	}
-}
-
-func TestPendingEventsSurvivePreAnchorFreeSpacePressure(t *testing.T) {
-	clock := &fakeBootClock{}
-
-	clock.Set(100_000)
-
-	free := atomic.Uint64{}
-
-	free.Store(1 << 30)
-
-	config := testConfig(t, clock, nil, eventDeclaration("probe"))
-	config.StatFreeBytes = func(string) (uint64, error) { return free.Load(), nil }
-	store := openTestStore(t, config)
-
-	if err := store.EnqueueEvents(context.Background(), "probe", "outages", []Event{{Type: "down", Key: "wan"}}); err != nil {
-		t.Fatalf("EnqueueEvents() error = %v", err)
-	}
-
-	clock.Set(100_000 + eventFlushEvery.Milliseconds())
-
-	if _, err := store.Status(context.Background()); err != nil {
-		t.Fatalf("pending event flush error = %v", err)
-	}
-
-	pending := filepath.Join(config.Dir, "history", "probe", "outages", "pending-events", "0102030405060708090a0b0c0d0e0f10.seg")
-
-	if _, err := os.Stat(pending); err != nil {
-		t.Fatalf("pending file missing before pressure: %v", err)
-	}
-
-	oldSegment := seedGaugeSegment(t, config.Dir, "quiet", "health", agg.Tier1, time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli())
-
-	free.Store(1 << 20)
-
-	if err := store.SetLimit(context.Background(), MinLimitBytes); err != nil {
-		t.Fatalf("SetLimit() under free-space pressure error = %v", err)
-	}
-
-	if _, err := os.Stat(pending); err != nil {
-		t.Fatalf("pending file was removed by pressure: %v", err)
-	}
-
-	if _, err := os.Stat(oldSegment); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("closed segment was not evicted before anchor: %v", err)
-	}
-
-	free.Store(1 << 30)
-
-	anchorOffset := time.Date(2027, time.January, 15, 0, 0, 0, 0, time.UTC).UnixMilli() - clock.Now()
-
-	if err := store.SetClockAnchor(context.Background(), true, anchorOffset); err != nil {
-		t.Fatalf("SetClockAnchor() after pressure error = %v", err)
-	}
-
-	if _, err := os.Stat(pending); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("pending file remains after anchor: %v", err)
-	}
-
-	events, err := store.Query(context.Background(), "probe", "outages", QueryOptions{
-		FromMs: time.Date(2027, time.January, 14, 23, 59, 0, 0, time.UTC).UnixMilli(),
-		ToMs:   time.Date(2027, time.January, 15, 0, 1, 0, 0, time.UTC).UnixMilli(),
-	})
-	if err != nil || len(events.Events) != 1 || events.Events[0].Key != "wan" {
-		t.Fatalf("events after pressure and anchor = %+v, %v, want retained pending event", events.Events, err)
 	}
 }
 
@@ -686,6 +623,100 @@ func TestDamagedHeaderMovesAsideAndStaysCounted(t *testing.T) {
 
 	if _, err := os.Stat(path + ".damaged"); err != nil {
 		t.Fatalf("damaged segment missing: %v", err)
+	}
+}
+
+func TestUpperWatermarkResetsAfterRetention(t *testing.T) {
+	clock := &fakeBootClock{}
+
+	clock.Set(time.Date(2027, time.January, 5, 12, 0, 0, 0, time.UTC).UnixMilli())
+
+	offset := int64(0)
+	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
+	store := openTestStore(t, config)
+
+	retainedPath := filepath.Join(config.Dir, "history", "probe", "health", "t1", "20270104.seg")
+
+	writeSizedFile(t, retainedPath, 1)
+
+	value, err := store.call(context.Background(), func(state *storeState) (any, error) {
+		series := state.series[seriesKey("probe", "health")]
+		series.upperWatermarks[agg.Tier2] = 1
+		candidate := fileCandidate{path: retainedPath, pluginID: "probe", seriesID: "health", tier: agg.Tier1}
+
+		if err := state.deleteCandidate(candidate); err != nil {
+			return nil, err
+		}
+
+		_, loaded := series.upperWatermarks[agg.Tier2]
+
+		return loaded, nil
+	})
+	if err != nil {
+		t.Fatalf("delete retained segment error = %v", err)
+	}
+
+	if initialized, ok := value.(bool); !ok || initialized {
+		t.Fatalf("watermark after retention = %v, want reset", value)
+	}
+}
+
+func TestCatchUpKeepsRAMFallbackAfterDamagedSourceRead(t *testing.T) {
+	nowMs := time.Date(2027, time.January, 5, 12, 5, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(nowMs)
+
+	offset := int64(0)
+	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	store := openTestStore(t, config)
+	sourceStart := agg.BucketStart(nowMs-10*time.Minute.Milliseconds(), agg.Step5m)
+
+	type result struct {
+		fallback  map[agg.Tier][]diskRow
+		watermark int64
+	}
+
+	value, err := store.call(context.Background(), func(state *storeState) (any, error) {
+		series := state.series[seriesKey("probe", "traffic")]
+		pair := newBucketPair(sourceStart)
+		pair.counterDelta.Keys = make(map[string]agg.CounterValue)
+		pair.counterDelta.Keys[""] = agg.CounterValue{Sums: []uint64{20, 40}, Count: 1}
+		series.buckets[agg.Tier1] = map[int64]*bucketPair{sourceStart: pair}
+		series.upperWatermarks[agg.Tier2] = agg.BucketStart(nowMs, agg.Step1h) - 2*agg.Step1h
+
+		damagedPath, _ := state.segmentPath(series, agg.Tier1, sourceStart)
+
+		if err := os.MkdirAll(filepath.Dir(damagedPath), 0o755); err != nil {
+			return nil, err
+		}
+
+		if err := os.WriteFile(damagedPath, []byte("damaged header"), 0o600); err != nil {
+			return nil, err
+		}
+
+		fallback, err := state.catchUpSeries(series, nowMs, true)
+
+		return result{fallback: fallback, watermark: series.upperWatermarks[agg.Tier2]}, err
+	})
+	if err != nil {
+		t.Fatalf("catch up after damaged source error = %v", err)
+	}
+
+	got, ok := value.(result)
+
+	if !ok {
+		t.Fatalf("catch up result type = %T", value)
+	}
+
+	if len(got.fallback[agg.Tier2]) != 1 || got.fallback[agg.Tier2][0].row.CounterSums[0] != 20 {
+		t.Fatalf("T2 fallback = %+v, want RAM counter row with sum 20", got.fallback[agg.Tier2])
+	}
+
+	wantThrough := agg.BucketStart(nowMs, agg.Step1h) - 2*agg.Step1h
+
+	if got.watermark != wantThrough {
+		t.Fatalf("T2 watermark after damaged source read = %+v, want through %d", got.watermark, wantThrough)
 	}
 }
 
@@ -1186,6 +1217,10 @@ func (f *countingTierFactory) Create(path string, header segment.Header) (segmen
 }
 
 func (f *countingTierFactory) Open(path string) (segmentHandle, error) {
+	if filepath.Base(filepath.Dir(path)) == "t1" {
+		f.tierOneReads.Add(1)
+	}
+
 	return f.inner.Open(path)
 }
 
@@ -1233,14 +1268,14 @@ func (h failAppendHandle) Append(block segment.Block) error {
 }
 
 type faultFactory struct {
-	inner             segmentFactory
-	failAppendMatch   string
-	failAppendOnce    atomic.Bool
-	failSyncMatch     string
-	failSyncOnce      atomic.Bool
-	failReadMatch     string
-	failReadOnce      atomic.Bool
-	readOnlyOpenCount atomic.Int64
+	inner           segmentFactory
+	failAppendMatch string
+	failAppendOnce  atomic.Bool
+	failSyncMatch   string
+	failSyncOnce    atomic.Bool
+	failOpenMatch   string
+	failOpenOnce    atomic.Bool
+	openCount       atomic.Int64
 }
 
 func (f *faultFactory) Create(path string, header segment.Header) (segmentHandle, error) {
@@ -1253,6 +1288,12 @@ func (f *faultFactory) Create(path string, header segment.Header) (segmentHandle
 }
 
 func (f *faultFactory) Open(path string) (segmentHandle, error) {
+	f.openCount.Add(1)
+
+	if f.failOpenMatch != "" && strings.Contains(path, f.failOpenMatch) && f.failOpenOnce.CompareAndSwap(true, false) {
+		return nil, syscall.EIO
+	}
+
 	handle, err := f.inner.Open(path)
 	if err != nil {
 		return nil, err
@@ -1262,11 +1303,7 @@ func (f *faultFactory) Open(path string) (segmentHandle, error) {
 }
 
 func (f *faultFactory) OpenReadOnly(path string) (segmentHandle, error) {
-	f.readOnlyOpenCount.Add(1)
-
-	if f.failReadMatch != "" && strings.Contains(path, f.failReadMatch) && f.failReadOnce.CompareAndSwap(true, false) {
-		return nil, syscall.EIO
-	}
+	f.openCount.Add(1)
 
 	return f.inner.OpenReadOnly(path)
 }
@@ -2017,6 +2054,236 @@ func TestQueryBuildsClosedUpperBucketBeforeNextFlush(t *testing.T) {
 		if gotBase, gotUpper := sumCounterField(baseResult.Rows, 0), sumCounterField(result.Rows, 0); gotUpper != gotBase || gotBase != 60 {
 			t.Fatalf("counter totals at step %d = base %d, upper %d, want both exact 60", step, gotBase, gotUpper)
 		}
+	}
+}
+
+func TestUpperQueryDoesNotPersistRAMRowsAcrossCrash(t *testing.T) {
+	assertUpperCatchUpCrashSafe(t, func(t *testing.T, store *Store, _ Config, baseMs int64) {
+		result, err := store.Query(context.Background(), "probe", "traffic", QueryOptions{
+			FromMs: baseMs,
+			ToMs:   baseMs + 62*time.Minute.Milliseconds(),
+			StepMs: agg.Step1h,
+		})
+		if err != nil {
+			t.Fatalf("hourly Query() error = %v", err)
+		}
+
+		if got := sumCounterField(result.Rows, 0); got != 60 {
+			t.Fatalf("hourly counter total before crash = %d, want 60", got)
+		}
+	})
+}
+
+func TestSetSeriesDoesNotPersistRAMRowsAcrossCrash(t *testing.T) {
+	assertUpperCatchUpCrashSafe(t, func(t *testing.T, store *Store, config Config, _ int64) {
+		declarations := append(append([]SeriesDeclaration(nil), config.Series...), gaugeDeclaration("other"))
+
+		if err := store.SetSeries(context.Background(), declarations); err != nil {
+			t.Fatalf("SetSeries() error = %v", err)
+		}
+	})
+}
+
+func TestSetSeriesCatchesUpOnlyRestoredSeries(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 5, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs + 5*time.Minute.Milliseconds())
+
+	offset := int64(0)
+	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	factory := &faultFactory{inner: osSegmentFactory{}}
+	config.segments = factory
+	store := openTestStore(t, config)
+
+	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 100, "tx": 200}}}); err != nil {
+		t.Fatalf("initial sample error = %v", err)
+	}
+
+	clock.Set(baseMs + 15*time.Minute.Milliseconds())
+
+	if _, err := store.Status(context.Background()); err != nil {
+		t.Fatalf("base-tier flush error = %v", err)
+	}
+
+	if _, err := store.call(context.Background(), func(state *storeState) (any, error) {
+		state.lastSampleFlush = baseMs + 65*time.Minute.Milliseconds()
+
+		return nil, nil
+	}); err != nil {
+		t.Fatalf("defer sample flush error = %v", err)
+	}
+
+	clock.Set(baseMs + 65*time.Minute.Milliseconds())
+
+	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 120, "tx": 240}}}); err != nil {
+		t.Fatalf("unflushed sample error = %v", err)
+	}
+
+	openedBefore := factory.openCount.Load()
+	declarations := append(append([]SeriesDeclaration(nil), config.Series...), gaugeDeclaration("other"))
+
+	if err := store.SetSeries(context.Background(), declarations); err != nil {
+		t.Fatalf("SetSeries() error = %v", err)
+	}
+
+	if openedAfter := factory.openCount.Load(); openedAfter != openedBefore {
+		t.Fatalf("SetSeries opened %d segments for an unchanged series", openedAfter-openedBefore)
+	}
+}
+
+func TestProbeRevBlockedWeekThenNextWeek(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 10, 22, 0, 0, 0, time.UTC).UnixMilli()
+	nextWeek := time.Date(2027, time.January, 11, 0, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs + 5*time.Minute.Milliseconds())
+
+	offset := int64(0)
+	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	weekStart := segmentStart(agg.Tier2, baseMs)
+	path, _ := (&storeState{dir: filepath.Join(config.Dir, "history")}).segmentPath(
+		&seriesState{pluginID: "probe", id: "traffic"}, agg.Tier2, weekStart,
+	)
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := segment.Create(path, segment.Header{
+		Kind: segment.KindCounter, StepSeconds: 3600, SegmentStartMS: weekStart, PluginID: "probe", SeriesID: "traffic",
+		Fields: []segment.Field{{Name: "rx", Unit: "bytes"}, {Name: "tx", Unit: "bytes"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	markNewerSegmentVersion(t, path)
+	touchFile(t, path, baseMs)
+
+	store := openTestStore(t, config)
+	value := uint64(100)
+
+	for step := 0; step < 24; step++ {
+		clock.Set(baseMs + int64(5+step*15)*time.Minute.Milliseconds())
+
+		value += 10
+
+		if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": value, "tx": value * 2}}}); err != nil {
+			t.Fatalf("sample %d error = %v", step, err)
+		}
+	}
+
+	clock.Set(baseMs + 400*time.Minute.Milliseconds())
+
+	if _, err := store.Status(context.Background()); err != nil {
+		t.Fatalf("Status() error = %v", err)
+	}
+
+	base, upper := counterTierTotals(t, store, "traffic", nextWeek, nextWeek+4*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
+
+	if base != 160 || upper != 160 {
+		t.Fatalf("next week 00:00-04:00 totals = T1 %d, T2 %d, want both 160", base, upper)
+	}
+}
+
+func TestProbeRevSyncCatchUpRetry(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 5, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs + 5*time.Minute.Milliseconds())
+
+	offset := int64(0)
+	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config.RetryInterval = time.Second
+	factory := &faultFactory{inner: osSegmentFactory{}, failSyncMatch: "/t2/"}
+	config.segments = factory
+	store := openTestStore(t, config)
+
+	for minute, value := range []uint64{100, 120, 140, 160} {
+		clock.Set(baseMs + int64(5+minute*15)*time.Minute.Milliseconds())
+
+		if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": value, "tx": value * 2}}}); err != nil {
+			t.Fatalf("sample %d error = %v", minute, err)
+		}
+	}
+
+	factory.failSyncOnce.Store(true)
+	clock.Set(baseMs + 66*time.Minute.Milliseconds())
+
+	status, _ := store.Status(context.Background())
+
+	if !status.Down {
+		t.Fatal("store did not enter recovery after T2 Sync failure")
+	}
+
+	clock.Set(baseMs + 67*time.Minute.Milliseconds())
+
+	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 170, "tx": 340}}}); err != nil {
+		t.Fatalf("post-recovery sample error = %v", err)
+	}
+
+	clock.Set(baseMs + 125*time.Minute.Milliseconds())
+
+	if err := store.Close(context.Background()); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	store = openTestStore(t, config)
+	base, upper := counterTierTotals(t, store, "traffic", baseMs, baseMs+2*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
+
+	if base != 70 || upper != 70 {
+		t.Fatalf("counter totals after catch-up retry = T1 %d, T2 %d, want both 70", base, upper)
+	}
+}
+
+func assertUpperCatchUpCrashSafe(t *testing.T, trigger func(*testing.T, *Store, Config, int64)) {
+	t.Helper()
+
+	baseMs := time.Date(2027, time.January, 5, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs + 5*time.Minute.Milliseconds())
+
+	offset := int64(0)
+	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	store := openTestStore(t, config)
+
+	for minute, value := range []uint64{100, 120, 140, 160} {
+		clock.Set(baseMs + int64(5+minute*15)*time.Minute.Milliseconds())
+
+		if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": value, "tx": value * 2}}}); err != nil {
+			t.Fatalf("sample %d error = %v", minute, err)
+		}
+	}
+
+	clock.Set(baseMs + 62*time.Minute.Milliseconds())
+	trigger(t, store, config, baseMs)
+	simulateCrashWithoutFlush(t, store)
+
+	clock.Set(baseMs + 63*time.Minute.Milliseconds())
+
+	store = openTestStore(t, config)
+
+	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 170, "tx": 340}}}); err != nil {
+		t.Fatalf("post-crash sample error = %v", err)
+	}
+
+	clock.Set(baseMs + 125*time.Minute.Milliseconds())
+
+	if err := store.Close(context.Background()); err != nil {
+		t.Fatalf("Close() after crash recovery error = %v", err)
+	}
+
+	store = openTestStore(t, config)
+	baseTotal, upperTotal := counterTierTotals(t, store, "traffic", baseMs, baseMs+2*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
+
+	if baseTotal != 70 || upperTotal != 70 {
+		t.Fatalf("counter totals after crash = T1 %d, T2 %d, want both 70", baseTotal, upperTotal)
 	}
 }
 
@@ -3168,48 +3435,6 @@ func seedEventSegment(t *testing.T, root, pluginID, seriesID string, timeMs int6
 	t.Helper()
 
 	return seedEventSegmentRows(t, root, pluginID, seriesID, timeMs, 1)
-}
-
-func seedPendingEventSegment(t *testing.T, root, pluginID, seriesID string, bootID [16]byte, timeMs int64, key string) string {
-	t.Helper()
-
-	path := filepath.Join(root, "history", pluginID, seriesID, "pending-events", fmt.Sprintf("%x.seg", bootID))
-
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-
-	file, err := segment.Create(path, segment.Header{
-		Kind:       segment.KindEvent,
-		PluginID:   pluginID,
-		SeriesID:   seriesID,
-		EventTypes: []string{"down", "up"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	row := segment.Row{Event: &segment.Event{TimeMS: timeMs, Type: 0}}
-	block := segment.Block{Rows: []segment.Row{row}}
-
-	if key != "" {
-		block.Keys = []segment.DictionaryEntry{{Index: 1, Key: key}}
-		block.Rows[0].KeyIndex = 1
-	}
-
-	if err := file.Append(block); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := file.Sync(); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := file.Close(); err != nil {
-		t.Fatal(err)
-	}
-
-	return path
 }
 
 func seedEventSegmentRows(t testing.TB, root, pluginID, seriesID string, timeMs int64, count int) string {

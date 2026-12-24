@@ -48,12 +48,16 @@ func (s *storeState) recover() error {
 		return fmt.Errorf("history store: remove stale temporary files: %w", err)
 	}
 
+	if err := s.discardLegacyPendingEvents(); err != nil {
+		return err
+	}
+
 	paths, err := s.allSegmentPaths()
 	if err != nil {
 		return err
 	}
 
-	for _, path := range paths {
+	for _, path := range newestSegmentPaths(paths) {
 		handle, openErr := s.cfg.segments.Open(path)
 
 		if skipSegmentReadError(openErr) {
@@ -78,15 +82,7 @@ func (s *storeState) recover() error {
 			return err
 		}
 
-		if err := s.repairUpperBuckets(s.cfg.BootNowMs() + s.offsetMs); err != nil {
-			return err
-		}
-
-		if err := s.retryQueuedEvents(); err != nil {
-			return err
-		}
-
-		if err := s.movePendingEvents(); err != nil {
+		if err := s.catchUpUpperBuckets(s.cfg.BootNowMs() + s.offsetMs); err != nil {
 			return err
 		}
 
@@ -124,6 +120,101 @@ func (s *storeState) allSegmentPaths() ([]string, error) {
 	return paths, nil
 }
 
+func newestSegmentPaths(paths []string) []string {
+	newest := make(map[string]string)
+
+	for _, path := range paths {
+		directory := filepath.Dir(path)
+		current, ok := newest[directory]
+
+		if !ok || filepath.Base(path) > filepath.Base(current) {
+			newest[directory] = path
+		}
+	}
+
+	result := make([]string, 0, len(newest))
+
+	for _, path := range newest {
+		result = append(result, path)
+	}
+
+	sort.Strings(result)
+
+	return result
+}
+
+func (s *storeState) discardLegacyPendingEvents() error {
+	pendingDirectories := make(map[string]struct{})
+	err := filepath.WalkDir(s.dir, func(path string, entry fs.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		if entry.IsDir() {
+			relative, err := filepath.Rel(s.dir, path)
+			if err != nil {
+				return err
+			}
+
+			parts := strings.Split(relative, string(os.PathSeparator))
+
+			if len(parts) >= 3 && parts[2] == "pending-events" {
+				pendingDirectories[path] = struct{}{}
+			}
+
+			return nil
+		}
+
+		relative, err := filepath.Rel(s.dir, path)
+		if err != nil {
+			return err
+		}
+
+		parts := strings.Split(relative, string(os.PathSeparator))
+
+		if len(parts) < 4 || parts[2] != "pending-events" {
+			return nil
+		}
+
+		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+
+		s.addDropped(parts[0], func(dropped *DroppedCounts) { dropped.Unplaced++ })
+
+		return syncDirectory(filepath.Dir(path))
+	})
+	if err != nil {
+		return err
+	}
+
+	directories := make([]string, 0, len(pendingDirectories))
+
+	for path := range pendingDirectories {
+		directories = append(directories, path)
+	}
+
+	sort.Slice(directories, func(left, right int) bool {
+		return len(directories[left]) > len(directories[right])
+	})
+
+	for _, path := range directories {
+		if err := os.Remove(path); err != nil {
+			if errors.Is(err, os.ErrNotExist) || errors.Is(err, unix.ENOTEMPTY) || errors.Is(err, unix.EEXIST) {
+				continue
+			}
+
+			return fmt.Errorf("history store: remove empty pending-event directory %s: %w", path, err)
+		}
+
+		if err := syncDirectory(filepath.Dir(path)); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
 func (s *storeState) segmentDirectory(series *seriesState, tier agg.Tier) string {
 	return filepath.Join(s.dir, series.pluginID, series.id, tierName(tier))
 }
@@ -132,39 +223,34 @@ func (s *storeState) eventDirectory(series *seriesState) string {
 	return filepath.Join(s.dir, series.pluginID, series.id, "ev")
 }
 
-func (s *storeState) pendingEventDirectory(series *seriesState) string {
-	return filepath.Join(s.dir, series.pluginID, series.id, "pending-events")
-}
-
 func (s *storeState) segmentPath(series *seriesState, tier agg.Tier, timeMs int64) (string, int64) {
 	start := segmentStart(tier, timeMs)
 	stamp := time.UnixMilli(start).UTC()
 	name := ""
+	info, ok := agg.TierInfo(tier)
 
-	switch tier {
-	case agg.Tier0:
-		name = stamp.Format("20060102T15") + ".seg"
-	case agg.Tier1:
-		name = stamp.Format("20060102") + ".seg"
-	case agg.Tier2:
+	if !ok {
+		return filepath.Join(s.segmentDirectory(series, tier), "unknown.seg"), start
+	}
+
+	if info.FilenamePattern == "iso-week" {
 		year, week := stamp.ISOWeek()
 		name = fmt.Sprintf("%04d%02d.seg", year, week)
+	} else {
+		name = stamp.Format(info.FilenamePattern) + ".seg"
 	}
 
 	return filepath.Join(s.segmentDirectory(series, tier), name), start
 }
 
 func segmentStart(tier agg.Tier, timeMs int64) int64 {
-	const sixHoursMs int64 = 6 * 60 * 60 * 1000
-	const dayMs int64 = 24 * 60 * 60 * 1000
-	const weekMs int64 = 7 * dayMs
+	info, ok := agg.TierInfo(tier)
 
-	switch tier {
-	case agg.Tier0:
-		return agg.BucketStart(timeMs, sixHoursMs)
-	case agg.Tier1:
-		return agg.BucketStart(timeMs, dayMs)
-	case agg.Tier2:
+	if !ok {
+		return 0
+	}
+
+	if info.FilenamePattern == "iso-week" {
 		stamp := time.UnixMilli(timeMs).UTC()
 		midnight := time.Date(stamp.Year(), stamp.Month(), stamp.Day(), 0, 0, 0, 0, time.UTC)
 		weekday := int(midnight.Weekday())
@@ -174,21 +260,38 @@ func segmentStart(tier agg.Tier, timeMs int64) int64 {
 		}
 
 		return midnight.AddDate(0, 0, 1-weekday).UnixMilli()
-	default:
-		return agg.BucketStart(timeMs, weekMs)
 	}
+
+	return agg.BucketStart(timeMs, info.SegmentSpanMs)
 }
 
 func tierName(tier agg.Tier) string {
-	switch tier {
-	case agg.Tier0:
-		return "t0"
-	case agg.Tier1:
-		return "t1"
-	case agg.Tier2:
-		return "t2"
-	default:
+	info, ok := agg.TierInfo(tier)
+
+	if !ok {
 		return "unknown"
+	}
+
+	return info.Directory
+}
+
+func tierFromDirectory(name string) (agg.Tier, bool) {
+	for tier := agg.Tier0; ; {
+		info, ok := agg.TierInfo(tier)
+
+		if !ok {
+			return 0, false
+		}
+
+		if info.Directory == name {
+			return tier, true
+		}
+
+		if !info.HasUpperTier {
+			return 0, false
+		}
+
+		tier = info.UpperTier
 	}
 }
 
@@ -394,7 +497,7 @@ func (s *storeState) appendSamples() error {
 		}
 	}
 
-	return s.appendClosedUpperBuckets(s.cfg.BootNowMs() + s.offsetMs)
+	return s.catchUpUpperBuckets(s.cfg.BootNowMs() + s.offsetMs)
 }
 
 func (s *storeState) dropNewerVersionSampleBatch(batch *segmentBatch) {
@@ -424,109 +527,6 @@ func (s *storeState) dropNewerVersionSampleBatch(batch *segmentBatch) {
 		delete(batch.series.changedBaselines, key)
 		delete(batch.series.changedBaselineTimes, key)
 	}
-}
-
-func (s *storeState) appendClosedUpperBuckets(nowMs int64) error {
-	for _, series := range s.series {
-		if series.kind == agg.KindEvent {
-			continue
-		}
-
-		tiers := series.tiers()
-
-		for _, targetTier := range tiers[1:] {
-			sourceTier := targetTier - 1
-			starts := make([]int64, 0, len(series.pendingUpper[targetTier]))
-
-			for start := range series.pendingUpper[targetTier] {
-				if start+targetTier.StepMs() <= nowMs {
-					starts = append(starts, start)
-				}
-			}
-
-			if len(starts) == 0 {
-				continue
-			}
-
-			sort.Slice(starts, func(left, right int) bool { return starts[left] < starts[right] })
-
-			allowed := make(map[int64]struct{}, len(starts))
-
-			for _, start := range starts {
-				allowed[start] = struct{}{}
-			}
-
-			buckets := make(map[int64]*bucketPair, len(starts))
-			fromMs := starts[0]
-			toMs := starts[len(starts)-1] + targetTier.StepMs()
-			err := s.walkTierRange(series, sourceTier, fromMs, toMs, func(stored diskRow) error {
-				start := agg.BucketStart(stored.timeMs, targetTier.StepMs())
-
-				if _, ok := allowed[start]; !ok {
-					return nil
-				}
-
-				pair := buckets[start]
-
-				if pair == nil {
-					pair = &bucketPair{gaugePending: agg.NewGaugeBucket(start), counterDelta: agg.NewCounterBucket(start)}
-					buckets[start] = pair
-				}
-
-				mergeStoredRow(series, pair, stored)
-
-				return nil
-			})
-			if err != nil {
-				return fmt.Errorf("history store: read tier %s for derivation: %w", tierName(sourceTier), err)
-			}
-
-			batches := make(map[string]*segmentBatch)
-			blockedStarts := make(map[int64]struct{})
-
-			for _, start := range starts {
-				pair := buckets[start]
-
-				if pair == nil {
-					continue
-				}
-
-				path, segmentStartMs := s.segmentPath(series, targetTier, start)
-				batch := batches[path]
-
-				if batch == nil {
-					batch = &segmentBatch{series: series, tier: targetTier, segmentStartMs: segmentStartMs}
-					batches[path] = batch
-				}
-
-				for _, key := range pairKeys(series, pair) {
-					batch.buckets = append(batch.buckets, bucketWrite{series: series, tier: targetTier, start: start, key: key, value: pair})
-				}
-			}
-
-			for _, path := range sortedBatchPaths(batches) {
-				if err := s.appendSampleBatch(path, batches[path]); err != nil {
-					if errors.Is(err, segment.ErrNewerVersion) {
-						for _, row := range batches[path].buckets {
-							blockedStarts[row.start] = struct{}{}
-						}
-
-						continue
-					}
-
-					return fmt.Errorf("history store: append derived tier %s: %w", tierName(targetTier), err)
-				}
-			}
-
-			for _, start := range starts {
-				if _, blocked := blockedStarts[start]; !blocked {
-					delete(series.pendingUpper[targetTier], start)
-				}
-			}
-		}
-	}
-
-	return nil
 }
 
 func (s *storeState) appendSampleBatch(path string, batch *segmentBatch) error {
@@ -736,16 +736,13 @@ func rowSeconds(tier agg.Tier, segmentStartMs, bucketStartMs int64) (uint32, err
 const mathMaxUint16 = uint64(1<<16 - 1)
 
 func segmentSpanMs(tier agg.Tier) int64 {
-	switch tier {
-	case agg.Tier0:
-		return 6 * 60 * 60 * 1000
-	case agg.Tier1:
-		return 24 * 60 * 60 * 1000
-	case agg.Tier2:
-		return 7 * 24 * 60 * 60 * 1000
-	default:
+	info, ok := agg.TierInfo(tier)
+
+	if !ok {
 		return 0
 	}
+
+	return info.SegmentSpanMs
 }
 
 func (s *storeState) flushSamples() error {
@@ -775,23 +772,18 @@ func (s *storeState) closeEndedWriters(nowMs int64) error {
 
 		parts := strings.Split(relative, string(os.PathSeparator))
 
-		if len(parts) < 4 || parts[2] == "pending-events" {
+		if len(parts) < 4 {
 			continue
 		}
 
 		endMs := int64(0)
 
-		switch parts[2] {
-		case "t0":
-			endMs = handle.Header().SegmentStartMS + segmentSpanMs(agg.Tier0)
-		case "t1":
-			endMs = handle.Header().SegmentStartMS + segmentSpanMs(agg.Tier1)
-		case "t2":
-			endMs = handle.Header().SegmentStartMS + segmentSpanMs(agg.Tier2)
-		case "ev":
+		if tier, ok := tierFromDirectory(parts[2]); ok {
+			endMs = handle.Header().SegmentStartMS + segmentSpanMs(tier)
+		} else if parts[2] == "ev" {
 			stamp := time.UnixMilli(handle.Header().SegmentStartMS).UTC()
 			endMs = time.Date(stamp.Year(), stamp.Month()+1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
-		default:
+		} else {
 			continue
 		}
 
@@ -822,7 +814,7 @@ func (s *storeState) pruneClosedBuckets(nowMs int64) {
 }
 
 func (s *storeState) flushEvents() error {
-	if len(s.pendingEvents) == 0 {
+	if !s.anchored || len(s.pendingEvents) == 0 {
 		return nil
 	}
 
@@ -842,11 +834,7 @@ func (s *storeState) flushEvents() error {
 		}
 
 		queuedCounts[path]++
-		start := int64(0)
-
-		if s.anchored {
-			_, start = s.eventPath(event.series, event.bootTime+s.offsetMs)
-		}
+		_, start := s.eventPath(event.series, event.bootTime+s.offsetMs)
 
 		batch := batches[path]
 
@@ -880,13 +868,7 @@ func (s *storeState) flushEvents() error {
 
 	for _, path := range paths {
 		batch := batches[path]
-		var header segment.Header
-
-		if s.anchored {
-			header = batch.series.header(0, batch.segmentStartMs)
-		} else {
-			header = batch.series.header(0, 0)
-		}
+		header := batch.series.header(0, batch.segmentStartMs)
 
 		handle, err := s.writer(path, header)
 		if err != nil {
@@ -934,11 +916,7 @@ func (s *storeState) flushEvents() error {
 				}
 			}
 
-			timeMs := event.bootTime
-
-			if s.anchored {
-				timeMs += s.offsetMs
-			}
+			timeMs := event.bootTime + s.offsetMs
 
 			rowEvent := &segment.Event{TimeMS: timeMs, Type: event.typeIndex}
 
@@ -1077,6 +1055,12 @@ func (s *storeState) reopen() error {
 }
 
 func (s *storeState) recoverFilesOnly() error {
+	s.resetUpperWatermarks()
+
+	if err := s.discardLegacyPendingEvents(); err != nil {
+		return err
+	}
+
 	if err := s.closeFiles(); err != nil {
 		return err
 	}
@@ -1086,7 +1070,7 @@ func (s *storeState) recoverFilesOnly() error {
 		return err
 	}
 
-	for _, path := range paths {
+	for _, path := range newestSegmentPaths(paths) {
 		handle, openErr := s.cfg.segments.Open(path)
 
 		if skipSegmentReadError(openErr) {
@@ -1111,7 +1095,7 @@ func (s *storeState) recoverFilesOnly() error {
 			return err
 		}
 
-		if err := s.repairUpperBuckets(s.cfg.BootNowMs() + s.offsetMs); err != nil {
+		if err := s.catchUpUpperBuckets(s.cfg.BootNowMs() + s.offsetMs); err != nil {
 			return err
 		}
 
@@ -1119,9 +1103,6 @@ func (s *storeState) recoverFilesOnly() error {
 			return err
 		}
 
-		if err := s.movePendingEvents(); err != nil {
-			return err
-		}
 	}
 
 	return nil

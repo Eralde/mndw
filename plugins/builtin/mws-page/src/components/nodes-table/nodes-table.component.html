@@ -61,7 +61,12 @@
       @if (row.alerts.length > 0) {
         <span class="alert-cell" data-testid="alert-cell">
           <mndw-icon class="alert-icon" name="circle-alert" aria-hidden="true"></mndw-icon>
-          <span class="alert-text">{{ alertText(row.alerts) }}</span>
+          <span class="alert-text">{{ alertText(row) }}</span>
+        </span>
+      } @else if (row.hints.length > 0) {
+        <span class="alert-cell" data-testid="hint-cell" [attr.title]="hintFullText(row.hints)">
+          <mndw-icon class="hint-icon" name="info" aria-hidden="true"></mndw-icon>
+          <span class="alert-text">{{ hintCellText(row) }}</span>
         </span>
       }
     </ng-template>

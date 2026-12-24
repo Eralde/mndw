@@ -1,0 +1,68 @@
+<section class="node-history" data-section="node-history" [attr.aria-labelledby]="headingId">
+  <h4 [id]="headingId" tabindex="-1">{{ t('history.title') }}</h4>
+
+  @if (view(); as current) {
+    @if (current.kind === 'needs-extra') {
+      <p class="history-message" role="status" data-state="needs-extra">
+        {{ t('history.needs-extra') }}
+        @if (settingsHref(); as href) {
+          <a class="mndw-link" [href]="href" (click)="openSettings($event)">{{ t('extra-features.popover.view-settings') }}</a>
+        }
+      </p>
+    } @else if (current.kind === 'starting') {
+      <p class="history-message" role="status" data-state="starting">{{ t('history.starting') }}</p>
+    } @else if (current.kind === 'failed') {
+      <div class="history-failure" data-state="failed">
+        <p class="history-error" role="alert">{{ t('history.load-failed') }}</p>
+        <mndw-button variant="secondary" type="button" data-action="retry-history" (click)="retry()">{{ t('action.retry') }}</mndw-button>
+      </div>
+    } @else if (current.kind === 'ready') {
+      <div data-state="ready">
+        @if (current.current; as parent) {
+          <p class="history-current" data-testid="history-current">{{ parent.text }}</p>
+        }
+        @if (current.hints.length > 0) {
+          <div class="hint-box" data-testid="history-hint">
+            <mndw-icon class="hint-icon" name="info" aria-hidden="true"></mndw-icon>
+            <div class="hint-body">
+              <p class="hint-label">{{ t('history.hint-label') }}</p>
+              <ul class="hint-list">
+                @for (hint of current.hints; track $index) {
+                  <li>{{ hint }}</li>
+                }
+              </ul>
+              <p class="hint-note">{{ t('history.hint-note') }}</p>
+            </div>
+          </div>
+        }
+        @if (current.rows.length === 0) {
+          <p class="history-message" data-testid="history-empty">{{ t('history.no-changes', {date: current.sinceDate}) }}</p>
+        } @else {
+          <ol class="event-list" data-testid="history-events">
+            @for (row of current.rows; track row.key; let index = $index) {
+              <li class="event-item" tabindex="-1" [attr.data-event-index]="index">
+                <time class="event-time" [attr.datetime]="row.iso">{{ row.time }}</time>
+                <span class="event-text">{{ row.text }}</span>
+                @if (row.detail; as detail) {
+                  <span class="event-detail">{{ detail }}</span>
+                }
+              </li>
+            }
+          </ol>
+          @if (current.hasMore) {
+            <mndw-button variant="ghost" type="button" data-action="show-all-history" (click)="showAll()">{{ t('history.show-all') }}</mndw-button>
+          } @else {
+            <p class="history-since" data-testid="history-since">{{ t('history.since', {date: current.sinceDate}) }}</p>
+          }
+        }
+      </div>
+    }
+  }
+
+  @if (staleFailure()) {
+    <div class="history-failure" data-state="stale">
+      <p class="history-error" role="alert">{{ t('history.load-failed') }}</p>
+      <mndw-button variant="secondary" type="button" data-action="retry-history" (click)="retry()">{{ t('action.retry') }}</mndw-button>
+    </div>
+  }
+</section>

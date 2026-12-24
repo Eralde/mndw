@@ -1,6 +1,7 @@
 import {describe, expect, it} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import type {NodeAlert} from '../../domain/mws/node-alerts';
+import type {ParentHint} from '../../domain/mws/parent-hints';
 import {buildNodeRows, filterNodeRows, reconcileNodeRows, sortNodeRows} from './node-rows';
 
 function node(
@@ -69,6 +70,17 @@ describe('node row construction and filtering', () => {
     expect(buildNodeRows([node('a', 'A')]).map((row) => row.alerts)).toEqual([[]]);
   });
 
+  it('gives every row the hints of its node by MAC, and an empty list to a node without any', () => {
+    const hint: ParentHint = {kind: 'flapping', count: 3};
+    const rows = buildNodeRows(
+      [node('a', 'A', {children: [node('b', 'B')]})],
+      new Map(),
+      new Map([['b', [hint]]]),
+    );
+
+    expect(rows.map((row) => row.hints)).toEqual([[], [hint]]);
+  });
+
   it('filters by node name only and treats whitespace as no filter', () => {
     const rows = buildNodeRows([
       node('alpha', 'Alpha', {ip: '10.0.0.1'}),
@@ -91,6 +103,17 @@ describe('node row sorting by alerts', () => {
         ['one', [alert('no-wpa3')]],
       ]),
     );
+
+  it('counts hints with the alerts', () => {
+    const hint: ParentHint = {kind: 'flapping', count: 3};
+    const withHints = buildNodeRows(
+      [node('plain', 'Plain'), node('hinted', 'Hinted'), node('alerted', 'Alerted')],
+      new Map([['alerted', [alert('no-owe'), alert('deleting')]]]),
+      new Map([['hinted', [hint]]]),
+    );
+
+    expect(sortNodeRows(withHints, 'alert', 'desc').map((row) => row.id)).toEqual(['alerted', 'hinted', 'plain']);
+  });
 
   it('orders by the number of alerts and keeps source order among equals', () => {
     expect(sortNodeRows(rows(), 'alert', 'asc').map((row) => row.id)).toEqual(['none', 'also-none', 'one', 'two']);

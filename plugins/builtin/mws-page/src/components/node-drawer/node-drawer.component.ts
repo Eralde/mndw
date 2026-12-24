@@ -26,10 +26,11 @@ import {WlanConfigStore} from '../../services/wlan-config.store';
 import {backhaulRadio} from '../mws-graph/link-quality';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
 import {NodeActionsComponent} from './node-actions.component';
+import {NodeHistoryComponent} from './node-history.component';
 import {buildSettingsNetworks} from '../node-settings/settings-networks';
 import {NodeSettingsStore} from '../../services/node-settings.store';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
-import {MWS_RENAME_API, type MwsRenameApi, RCI_MANAGER, TRANSLATOR} from '../../tokens';
+import {MWS_MOCK_OPTIONS, MWS_RENAME_API, type MwsRenameApi, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import {type NodeNameValidationErrorCode, validateNodeName} from '../../api/node-name';
 import {type NodeStatusLabels, getNodeStatusLabels, getPowerDisabledHint} from '../../status-labels';
 
@@ -114,7 +115,7 @@ const NODE_NAME_ERROR_KEYS: Record<NodeNameValidationErrorCode, Exclude<ErrorTra
   standalone: true,
   templateUrl: './node-drawer.component.html',
   styleUrls: ['./node-drawer.component.scss'],
-  imports: [MndwScrollbarDirective, NodeActionsComponent, NodeSettingsComponent],
+  imports: [MndwScrollbarDirective, NodeActionsComponent, NodeHistoryComponent, NodeSettingsComponent],
   providers: [NodeSettingsStore],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
@@ -128,6 +129,8 @@ export class NodeDrawerComponent implements OnDestroy {
   private readonly write = inject(MwsWriteService);
   private readonly rci = inject<PluginRciManager>(RCI_MANAGER);
   private readonly wlanConfig = inject(WlanConfigStore);
+  /** Mock extenders have no recorded history, so the drawer leaves the section out (and reads nothing). */
+  protected readonly showHistory = inject(MWS_MOCK_OPTIONS).mode === 'live';
   protected readonly settingsStore = inject(NodeSettingsStore);
   private readonly nodeSettings = viewChild(NodeSettingsComponent);
 

@@ -75,6 +75,11 @@ describe('alert texts', () => {
       );
     });
 
+    it('counts the other entries the cell stands for in the +N', () => {
+      expect(alertCellText([alert('no-owe')], english, 2)).toBe('No OWE support +2');
+      expect(alertCellText([alert('no-wpa3'), alert('deleting')], english, 1)).toBe('No WPA3 support +2');
+    });
+
     it('never shows a device message, only the short text of its kind', () => {
       expect(alertCellText([alert('device-error', 'raw text')], english)).toBe('Device error');
     });

@@ -183,6 +183,9 @@
               }
             </p>
           }
+          @if (!n.isController && showHistory) {
+            <mws-node-history [node]="n" />
+          }
         </mndw-tab-panel>
 
         @if (!n.isController) {

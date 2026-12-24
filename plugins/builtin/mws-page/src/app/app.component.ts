@@ -19,9 +19,11 @@ import {TransitionLogTabComponent} from '../components/transition-log-tab/transi
 import {findNodeById, hasUpdate} from '../domain/mws/map-builder';
 import type {MwsNode} from '../domain/mws/mws.types';
 import {alertsByNode} from '../domain/mws/node-alerts-map';
+import {computeParentHints} from '../domain/mws/parent-hints';
 import {NodePositionStore} from '../services/node-position.store';
 import {ExtraFeaturesBannerStore} from '../services/extra-features-banner.store';
 import {MwsDataService} from '../services/mws-data.service';
+import {ParentHistoryService} from '../services/parent-history.service';
 import {WlanConfigStore} from '../services/wlan-config.store';
 import {HOST_NAVIGATION, MWS_MOCK_OPTIONS, MWS_PAGE_ROUTE, OVERLAY, TRANSLATOR} from '../tokens';
 
@@ -81,7 +83,13 @@ export class AppComponent implements OnDestroy, OnInit {
   private readonly overlay = inject(OVERLAY);
   private readonly bannerStore = inject(ExtraFeaturesBannerStore);
   private readonly wlanConfig = inject(WlanConfigStore);
+  private readonly parentHistory = inject(ParentHistoryService);
+  private releaseHistory: (() => void) | null = null;
   protected readonly alerts = computed(() => alertsByNode(this.data.roots(), this.wlanConfig.security()));
+  /** Connection hints for the Nodes table; the history is read once a minute while the page is visible. */
+  protected readonly hints = computed(() => {
+    return computeParentHints(this.data.roots(), this.parentHistory.history(), Math.floor(Date.now() / 1000));
+  });
   protected readonly hasPageStatus = computed<boolean>(() =>
     this.mockOptions.mode === 'large'
     || this.showExtraFeaturesSetup()
@@ -131,6 +139,12 @@ export class AppComponent implements OnDestroy, OnInit {
   public ngOnInit(): void {
     this.data.start();
     this.wlanConfig.start();
+
+    // Mock data has no real extenders, so there is no history to read.
+    if (this.mockOptions.mode === 'live') {
+      this.releaseHistory = this.parentHistory.watch('table');
+    }
+
     void this.bannerStore.load();
     void this.positions.load();
 
@@ -159,6 +173,8 @@ export class AppComponent implements OnDestroy, OnInit {
 
   public ngOnDestroy(): void {
     this.pageRouteSubscription?.unsubscribe();
+    this.releaseHistory?.();
+    this.releaseHistory = null;
   }
 
   protected showExtraFeaturesSetup(): boolean {

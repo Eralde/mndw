@@ -12,8 +12,8 @@ export function readyStatus(): BackendStatus {
 }
 
 /**
- * Test backend with the two routes mws-page declares (`nodes`, `write`), both answered by `call`. A request for any
- * other id, including `status()` without a `status` argument, rejects with `TestUnexpectedRequestError`; the service
+ * Test backend with the routes mws-page reads and writes through (`nodes`, `write`, `history`), all answered by
+ * `call`. A request for any other id, including `status()` without a `status` argument, rejects with `TestUnexpectedRequestError`; the service
  * under test may swallow that rejection, so describe `status` whenever a poll can reach it. Make it inside the test
  * or a `beforeEach`; a fake made in `beforeAll` or a `describe` body is checked only after the first test.
  */
@@ -22,7 +22,7 @@ export function fakeBackend(call: FakeBackendCall, status?: FakeBackendStatus): 
     return call(request.id, request.options);
   };
   const backend = createTestBackend(
-    {nodes: answer, write: answer},
+    {nodes: answer, write: answer, history: answer},
     status === undefined ? {} : {status: (request) => status(request.options)},
   );
 

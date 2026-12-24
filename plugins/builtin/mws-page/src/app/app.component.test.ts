@@ -16,6 +16,7 @@ import {BehaviorSubject, type Observable, Subject, of} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {normalizeMembers} from '../api/normalize';
 import {MwsApiService} from '../api/mws-api.service';
+import type {ParentHistory} from '../api/parent-history-api';
 import {buildMap} from '../domain/mws/map-builder';
 import type {MwsNode} from '../domain/mws/mws.types';
 import {loadFixture} from '../fixtures/load';
@@ -35,6 +36,7 @@ import {NodeTableColumnsStore} from '../services/node-table-columns.store';
 import {RssiThresholdsStore} from '../services/rssi-thresholds.store';
 import {LoadThresholdsStore} from '../services/load-thresholds.store';
 import {NodeLoadService} from '../services/node-load.service';
+import {ParentHistoryService} from '../services/parent-history.service';
 import {WlanConfigStore} from '../services/wlan-config.store';
 import {MwsWriteService} from '../services/mws-write.service';
 import {
@@ -253,6 +255,7 @@ describe('AppComponent', () => {
         {provide: MWSD_BACKEND, useValue: null},
         {provide: PLUGIN_TIMERS, useValue: testPluginContext.context.timers},
         ExtraFeaturesBannerStore,
+        ParentHistoryService,
         {provide: PLUGIN_STORAGE, useValue: new FakePluginStorage()},
         {provide: SHARED_PLUGIN_STORAGE, useValue: new FakePluginStorage()},
         {provide: OVERLAY, useValue: {open: vi.fn(), closeAll: vi.fn()}},
@@ -334,6 +337,90 @@ describe('AppComponent', () => {
 
     expect(data.start).toHaveBeenCalledOnce();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain('Loading');
+  });
+
+  describe('connection hints', () => {
+    const historyService = (
+      history: ParentHistory | null,
+    ): {
+      history: WritableSignal<ParentHistory | null>;
+      watch: ReturnType<typeof vi.fn>;
+      release: ReturnType<typeof vi.fn>;
+    } => {
+      const release = vi.fn();
+
+      return {history: signal(history), watch: vi.fn(() => release), release};
+    };
+    const extenderOf = (roots: MwsNode[]): MwsNode => {
+      const extender = roots[0]?.children[0]?.node;
+
+      if (extender === undefined) {
+        throw new Error('fixture roots missing an extender');
+      }
+
+      return extender;
+    };
+    const flappingHistory = (extender: MwsNode): ParentHistory => {
+      const now = Math.floor(Date.now() / 1000);
+      const link = {type: 'wireless' as const, rssi: -60, txrate: null, speed: null, cost: null};
+
+      return {
+        state: 'ok',
+        since: now - 86_400,
+        events: [10, 20, 30].map((minutes) => ({
+          t: now - minutes * 60,
+          mac: extender.mac,
+          kind: 'parent' as const,
+          from: null,
+          to: '02:7d:4a:91:c3:10',
+          link,
+          late: false,
+        })),
+        nodes: new Map([[extender.mac, {
+          parent: '02:7d:4a:91:c3:10',
+          linkType: 'wireless' as const,
+          since: now - 3600,
+          recent: {rssiMedian: -60, txrateMedian: null, samples: 10},
+          parents: [],
+        }]]),
+      };
+    };
+
+    it('reads the history for the table while the page is open and stops when it closes', () => {
+      const service = historyService(null);
+
+      TestBed.overrideProvider(ParentHistoryService, {useValue: service});
+
+      const fixture = render(fakeData('ready', fixtureRoots()));
+
+      expect(service.watch).toHaveBeenCalledExactlyOnceWith('table');
+      expect(service.release).not.toHaveBeenCalled();
+
+      fixture.destroy();
+
+      expect(service.release).toHaveBeenCalledOnce();
+    });
+
+    it('gives the nodes table the hints worked out from the history', () => {
+      const roots = fixtureRoots();
+      const extender = extenderOf(roots);
+
+      TestBed.overrideProvider(ParentHistoryService, {useValue: historyService(flappingHistory(extender))});
+
+      const fixture = render(fakeData('ready', roots));
+      const table = fixture.debugElement.query(By.directive(MwsNodesTableComponent));
+      const given = (table.componentInstance as MwsNodesTableComponent).hints();
+
+      expect([...given.keys()]).toEqual([extender.mac]);
+      expect(given.get(extender.mac)?.map((hint) => hint.kind)).toEqual(['flapping']);
+    });
+
+    it('gives no hints without a history', () => {
+      const fixture = render(fakeData('ready', fixtureRoots()));
+      const table = fixture.debugElement.query(By.directive(MwsNodesTableComponent));
+
+      expect((table.componentInstance as MwsNodesTableComponent).hints().size).toBe(0);
+    });
   });
 
   describe('alerts', () => {

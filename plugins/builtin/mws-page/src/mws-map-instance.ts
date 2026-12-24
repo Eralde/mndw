@@ -17,6 +17,7 @@ import {ExtraFeaturesBannerStore} from './services/extra-features-banner.store';
 import {NodePositionStore} from './services/node-position.store';
 import {NodeTableColumnsStore} from './services/node-table-columns.store';
 import {NodeLoadService} from './services/node-load.service';
+import {ParentHistoryService} from './services/parent-history.service';
 import {RssiThresholdsStore} from './services/rssi-thresholds.store';
 import {LoadThresholdsStore} from './services/load-thresholds.store';
 import {WlanConfigStore} from './services/wlan-config.store';
@@ -105,6 +106,7 @@ export function createMwsMapInstance(
         ? WlanConfigStore
         : {provide: WlanConfigStore, useClass: options.wlanConfigStore},
       NodeLoadService,
+      ParentHistoryService,
     ],
     configure: ({appRef, injector, component}) => {
       const dataService = injector.get(MwsDataService);

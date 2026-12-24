@@ -12,6 +12,7 @@ import {buildMap, findNodeById} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import type {WlanSecurity} from '../../domain/mws/node-alerts';
 import {loadFixture} from '../../fixtures/load';
+import {idleNodeHistoryProviders} from '../../test-support/node-history-test-support';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {MwsDataService} from '../../services/mws-data.service';
 import {MwsWriteService} from '../../services/mws-write.service';
@@ -108,8 +109,14 @@ describe('NodeDrawerComponent alerts', () => {
         {provide: MWS_RENAME_API, useValue: {renameNode: vi.fn(), getAuthUrl: vi.fn()}},
         {
           provide: MwsDataService,
-          useValue: {refreshNow: vi.fn(), freshnessNow: () => 10_000, extraFeaturesAvailability: signal('active')},
+          useValue: {
+            refreshNow: vi.fn(),
+            freshnessNow: () => 10_000,
+            extraFeaturesAvailability: signal('active'),
+            roots: signal([]),
+          },
         },
+        ...idleNodeHistoryProviders(),
         {provide: NodeLoadService, useValue: {forNode: vi.fn()}},
         {
           provide: LoadThresholdsStore,

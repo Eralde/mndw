@@ -7,6 +7,7 @@ import {beforeEach, describe, expect, it} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import type {NodeAlert} from '../../domain/mws/node-alerts';
 import type {NodeAlertsById} from '../../domain/mws/node-alerts-map';
+import type {ParentHint} from '../../domain/mws/parent-hints';
 import {NODE_TABLE_COLUMNS_KEY, NodeTableColumnsStore} from '../../services/node-table-columns.store';
 import {FakePluginStorage} from '../../test-support/plugin-storage.fake';
 import {SHARED_PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
@@ -14,6 +15,7 @@ import enCatalog from '../../../i18n/en.json';
 import tableTemplate from './nodes-table.component.html?raw';
 import tableStyles from './nodes-table.component.scss?raw';
 import {MwsNodesTableComponent} from './nodes-table.component';
+import type {NodeHintsByMac} from './node-rows';
 
 const tableScss = readFileSync('src/components/nodes-table/nodes-table.component.scss', 'utf8');
 
@@ -62,7 +64,7 @@ type Fixture = ReturnType<typeof TestBed.createComponent<MwsNodesTableComponent>
 function render(
   roots: MwsNode[],
   alerts: NodeAlertsById,
-  options: {storage?: FakePluginStorage; compact?: boolean} = {},
+  options: {storage?: FakePluginStorage; compact?: boolean; hints?: NodeHintsByMac} = {},
 ): Fixture {
   if (options.storage !== undefined) {
     TestBed.overrideProvider(SHARED_PLUGIN_STORAGE, {useValue: options.storage});
@@ -72,6 +74,7 @@ function render(
 
   fixture.componentRef.setInput('roots', roots);
   fixture.componentRef.setInput('alerts', alerts);
+  fixture.componentRef.setInput('hints', options.hints ?? new Map());
   fixture.componentInstance.compact.set(options.compact === true);
   fixture.detectChanges();
 
@@ -300,5 +303,89 @@ describe('MwsNodesTableComponent alerts', () => {
   it('draws the mark and the cell icon in the warning colour', () => {
     expect(tableScss).toMatch(/\.alert-mark\s*\{[^}]*color: var\(--mndw-warning\);/s);
     expect(tableScss).toMatch(/\.alert-icon\s*\{[^}]*color: var\(--mndw-warning\);/s);
+  });
+
+  describe('connection hints', () => {
+    const flapping: ParentHint = {kind: 'flapping', count: 4};
+    const weaker: ParentHint = {
+      kind: 'weaker-than-before',
+      basis: 'rssi',
+      before: {mac: 'ext-b', rssi: -55, txrate: null},
+      now: {mac: 'ctl', rssi: -78, txrate: null},
+    };
+    const hints = (): NodeHintsByMac =>
+      new Map<string, readonly ParentHint[]>([
+        ['ext-a', [weaker]],
+        ['ext-b', [flapping, weaker]],
+        ['ext-c', [flapping]],
+      ]);
+
+    it('shows a short hint in the Alert column with the info icon, not the warning one', async () => {
+      const table = await settle(render(forest(), new Map(), {hints: hints()}));
+      const cell = table.querySelector('[data-testid="hint-cell"]');
+
+      expect(alertCellText(table, 'ext-c')).toBe('Changes its connection often');
+      expect(cell?.querySelector('mndw-icon')?.getAttribute('name')).toBe('info');
+      expect(cell?.querySelector('mndw-icon')?.classList.contains('hint-icon')).toBe(true);
+      expect(cell?.querySelector('.alert-icon')).toBeNull();
+      expect(table.querySelector('[data-testid="alert-cell"]')).toBeNull();
+    });
+
+    it('says "weaker link" for a weaker-connection hint, adds +N for more hints, and keeps names out of the cell', async () => {
+      const table = await settle(render(forest(), new Map(), {hints: hints()}));
+
+      expect(alertCellText(table, 'ext-a')).toBe('Weaker link than before');
+      expect(alertCellText(table, 'ext-b')).toBe('Changes its connection often +1');
+      expect(table.textContent).not.toContain('Extender B it had');
+    });
+
+    it('keeps the full hints in the cell title, one per line', async () => {
+      const table = await settle(render(forest(), new Map(), {hints: hints()}));
+      const titleOf = (name: string): string | null | undefined => {
+        return [...table.querySelectorAll('[data-testid="hint-cell"]')]
+          .find((cell) => cell.textContent?.includes(name))
+          ?.getAttribute('title');
+      };
+
+      expect(titleOf('Weaker link than before')).toBe(
+        'May have picked a weaker connection: via Extender B it had −55 dBm, now −78 dBm via Controller.',
+      );
+      expect(titleOf('Changes its connection often +1')).toBe(
+        'Changed its connection 4 times in the last hour.\n'
+          + 'May have picked a weaker connection: via Extender B it had −55 dBm, now −78 dBm via Controller.',
+      );
+    });
+
+    it('lets an alert keep the cell and counts the hint in the +N', async () => {
+      const table = await settle(render(forest(), alerts(), {hints: hints()}));
+
+      expect(alertCellText(table, 'ext-a')).toBe('No WPA3 support +1');
+      expect(alertCellText(table, 'ext-b')).toBe('Device error +4');
+      expect(table.querySelector('[data-testid="alert-cell"] .alert-icon')).not.toBeNull();
+    });
+
+    it('leaves a node without a hint empty, and sorts hints in with the alerts', async () => {
+      const fixture = render(forest(), new Map(), {hints: hints()});
+      const table = await settle(fixture);
+
+      expect(alertCellText(table, 'ctl')).toBe('');
+
+      table.shadowRoot.querySelector<HTMLButtonElement>('button[data-sort-column="alert"]')?.click();
+      fixture.detectChanges();
+      await settle(fixture);
+
+      expect(rowKeys(table)).toEqual(['ctl', 'ext-a', 'ext-c', 'ext-b']);
+    });
+
+    it('adds nothing to the compact layout, which has no Alert column', async () => {
+      const table = await settle(render(forest(), new Map(), {compact: true, hints: hints()}));
+
+      expect(table.querySelector('.alert-mark')).toBeNull();
+      expect(table.querySelector('[data-testid="hint-cell"]')).toBeNull();
+    });
+
+    it('draws the hint icon in the info color', () => {
+      expect(tableScss).toMatch(/\.hint-icon\s*\{[^}]*color: var\(--mndw-info\);/s);
+    });
   });
 });

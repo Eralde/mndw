@@ -1,11 +1,14 @@
 import type {MwsNode} from '../../domain/mws/mws.types';
 import type {NodeAlertsById} from '../../domain/mws/node-alerts-map';
 import type {NodeAlert} from '../../domain/mws/node-alerts';
+import type {ParentHint} from '../../domain/mws/parent-hints';
 
 export interface NodeRow {
   id: string;
   node: MwsNode;
   alerts: readonly NodeAlert[];
+  /** Connection hints (information, not faults); they sit after the alerts in the Alert column. */
+  hints: readonly ParentHint[];
 }
 
 export type NodeSortKey = 'name' | 'alert' | 'clients' | 'uptime' | 'ip' | 'via' | 'firmware';
@@ -14,12 +17,20 @@ export type NodeSortDir = 'asc' | 'desc';
 type Ipv4 = readonly [number, number, number, number];
 
 const NO_ALERTS: readonly NodeAlert[] = [];
+const NO_HINTS: readonly ParentHint[] = [];
 
-export function buildNodeRows(roots: MwsNode[], alerts: NodeAlertsById = new Map()): NodeRow[] {
+/** Hints by node MAC. A node that is not in the map has none. */
+export type NodeHintsByMac = ReadonlyMap<string, readonly ParentHint[]>;
+
+export function buildNodeRows(
+  roots: MwsNode[],
+  alerts: NodeAlertsById = new Map(),
+  hints: NodeHintsByMac = new Map(),
+): NodeRow[] {
   const rows: NodeRow[] = [];
 
   const visit = (node: MwsNode): void => {
-    rows.push({id: node.id, node, alerts: alerts.get(node.id) ?? NO_ALERTS});
+    rows.push({id: node.id, node, alerts: alerts.get(node.id) ?? NO_ALERTS, hints: hints.get(node.mac) ?? NO_HINTS});
 
     for (const child of node.children) {
       visit(child.node);
@@ -130,7 +141,7 @@ function sortValue(row: NodeRow, key: NodeSortKey): string | number | Ipv4 | nul
   }
 
   if (key === 'alert') {
-    return row.alerts.length;
+    return row.alerts.length + row.hints.length;
   }
 
   if (key === 'clients') {

@@ -11,12 +11,13 @@ import type {LoadSettings, NodeLoadResult} from '../../domain/mws/airtime-load';
 import {buildMap, findNodeById} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import {loadFixture} from '../../fixtures/load';
+import {idleNodeHistoryProviders} from '../../test-support/node-history-test-support';
 import {type ExtraFeaturesAvailability, MwsDataService} from '../../services/mws-data.service';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {NodeLoadService} from '../../services/node-load.service';
 import {MwsWriteService} from '../../services/mws-write.service';
 import {WlanConfigStore} from '../../services/wlan-config.store';
-import {MWS_RENAME_API, OVERLAY, RCI_MANAGER, TRANSLATOR} from '../../tokens';
+import {MWS_MOCK_OPTIONS, MWS_RENAME_API, OVERLAY, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import drawerTemplate from './node-drawer.component.html?raw';
 import {NodeActionsComponent} from './node-actions.component';
 import {NodeDrawerComponent, RECONCILE_RETRY_DELAY_MS} from './node-drawer.component';
@@ -159,7 +160,8 @@ describe('NodeDrawerComponent', () => {
       providers: [
         {provide: MWS_RENAME_API, useValue: {renameNode, getAuthUrl}},
         {provide: MwsDataService, useValue: {refreshNow, freshnessNow: () =>
-          10_000, extraFeaturesAvailability: availability}},
+          10_000, extraFeaturesAvailability: availability, roots: signal([])}},
+        ...idleNodeHistoryProviders(),
         {provide: NodeLoadService, useValue: {forNode}},
         {provide: LoadThresholdsStore, useValue: {settings: loadSettings.asReadonly()}},
         {provide: WlanConfigStore, useValue: {security: signal(null), state: signal('ready'), refresh: vi.fn()}},
@@ -301,6 +303,32 @@ describe('NodeDrawerComponent', () => {
     fixture.detectChanges();
 
     expect(fixture.nativeElement.querySelector('mws-node-actions')).toBeNull();
+  });
+
+  it('shows the connection history in the Status tab of an extender, never of the controller', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('mndw-tab-panel[for="status"] mws-node-history h4')?.textContent)
+      .toBe('Connection history');
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), CONTROLLER.mac));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('mws-node-history')).toBeNull();
+  });
+
+  it('leaves the connection history out in mock mode, where no extender has any', () => {
+    TestBed.overrideProvider(MWS_MOCK_OPTIONS, {useValue: {mode: 'large', extenders: 3, clients: 7}});
+
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('mws-node-history')).toBeNull();
   });
 
   it('closes itself when the extender was removed', () => {

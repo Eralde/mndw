@@ -423,6 +423,28 @@
     "extenders": "Extenders connected through it will lose connection too, and may reconnect through another node: {names}",
     "none": "No clients are connected to it now."
   },
+  "history": {
+    "title": "Connection history",
+    "current": "Connected via {node} since {time}",
+    "event-parent": "Connected via {node}",
+    "event-offline": "Went offline",
+    "event-online": "Back online via {node}",
+    "event-reconnect": "Reconnected to {node}",
+    "cable": "cable",
+    "show-all": "Show all",
+    "since": "Recorded since {date}",
+    "no-changes": "No changes since {date}.",
+    "starting": "Collecting connection history…",
+    "needs-extra": "Connection history needs extra features.",
+    "load-failed": "Could not load connection history.",
+    "hint-label": "Hint",
+    "hint-weaker": "May have picked a weaker connection: via {before} it had {beforeRssi} dBm, now {nowRssi} dBm via {now}.",
+    "hint-weaker-rate": "May have picked a slower connection: via {before} it had {beforeRate} Mbit/s, now {nowRate} Mbit/s via {now}.",
+    "hint-flapping": "Changed its connection {count} times in the last hour.",
+    "short-weaker": "Weaker link than before",
+    "short-flapping": "Changes its connection often",
+    "hint-note": "The extender picks its connection by itself; this is a guess from past readings."
+  },
   "error": {
     "invalid-name": "Invalid name.",
     "name-empty": "Name cannot be empty.",

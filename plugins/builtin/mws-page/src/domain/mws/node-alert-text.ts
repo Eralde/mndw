@@ -19,8 +19,11 @@ export const alertDetailText = (alert: NodeAlert, t: Translate): string => {
   return message === '' ? t('alerts.device-error-generic') : message;
 };
 
-/** The table cell: the first alert's short text, and `+N` when there are more. */
-export const alertCellText = (alerts: readonly NodeAlert[], t: Translate): string => {
+/**
+ * The table cell: the first alert's short text, and `+N` when there are more. `otherEntries` counts what else the cell
+ * stands for (the connection hints), so they show in the `+N` too.
+ */
+export const alertCellText = (alerts: readonly NodeAlert[], t: Translate, otherEntries = 0): string => {
   const first = alerts[0];
 
   if (first === undefined) {
@@ -29,5 +32,7 @@ export const alertCellText = (alerts: readonly NodeAlert[], t: Translate): strin
 
   const text = t(alertShortKey(first.kind));
 
-  return alerts.length === 1 ? text : `${text} ${t('alerts.more', {count: alerts.length - 1})}`;
+  const more = alerts.length - 1 + otherEntries;
+
+  return more === 0 ? text : `${text} ${t('alerts.more', {count: more})}`;
 };

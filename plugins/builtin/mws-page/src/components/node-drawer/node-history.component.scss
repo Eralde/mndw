@@ -1,0 +1,124 @@
+:host {
+  display: block;
+  color: var(--mndw-text);
+  font-family: var(--mndw-font-sans);
+}
+
+.node-history {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  // The utilization block above ends without a margin of its own.
+  margin-top: 1.5rem;
+
+  h4,
+  p {
+    margin: 0;
+  }
+
+  [data-state='ready'] {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    align-items: flex-start;
+  }
+
+  .hint-box,
+  .event-list {
+    align-self: stretch;
+  }
+
+  .history-current {
+    color: var(--mndw-text);
+  }
+
+  .history-message,
+  .history-since {
+    color: var(--mndw-text-subtle);
+  }
+
+  .history-failure {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .history-error {
+    color: var(--mndw-danger);
+  }
+
+  // The info style (not the warning one of the Alerts section): the hint is a guess, not a fault.
+  .hint-box {
+    display: flex;
+    gap: 0.5rem;
+    align-items: flex-start;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--mndw-info);
+    border-radius: var(--mndw-radius-md);
+    background: var(--mndw-info-bg);
+  }
+
+  .hint-icon {
+    flex: 0 0 auto;
+    margin-block-start: 0.125rem;
+    color: var(--mndw-info);
+    font-size: 0.875rem; /* type-exception: icon */
+    line-height: 1;
+  }
+
+  .hint-body {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .hint-label {
+    font-weight: var(--mndw-weight-semibold);
+  }
+
+  .hint-list {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .hint-note {
+    margin-top: 0.25rem;
+    color: var(--mndw-text-subtle);
+    font: var(--mndw-type-caption);
+  }
+
+  .event-list {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .event-item {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+    min-width: 0;
+
+    &:focus-visible {
+      outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+      outline-offset: 0.125rem;
+    }
+  }
+
+  .event-time,
+  .event-detail {
+    color: var(--mndw-text-subtle);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .event-text {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

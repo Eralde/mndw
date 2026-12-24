@@ -350,6 +350,122 @@ describe('the last-change poller', () => {
   });
 });
 
+describe('the configuration key stream', () => {
+  it('emits a checksum-only change and keeps the existing poller alive only while subscribed', async () => {
+    const {service, device} = setup();
+    const initial = await read(service);
+    const keys: Array<{readonly checksum: string; readonly date: string}> = [];
+    const subscription = service.configKey$.subscribe((key) => keys.push(key));
+
+    expect(keys).toEqual([{checksum: 'c1', date: 'd1'}]);
+
+    const repliesSubscription = service.replies$.subscribe();
+
+    repliesSubscription.unsubscribe();
+
+    await settle(POLL_MS * 2 + 1);
+
+    const pollsBeforeChange = pollsOf(device);
+
+    expect(pollsBeforeChange).toBeGreaterThan(0);
+    expect(keys).toHaveLength(1);
+
+    device.set(LAST_CHANGE, {date: 'd2', checksum: 'c2'});
+    await settle(POLL_MS * 2 + BATCH_MS * 4);
+
+    expect(keys).toEqual([
+      {checksum: 'c1', date: 'd1'},
+      {checksum: 'c2', date: 'd2'},
+    ]);
+    expect(service.replies).toBe(initial);
+
+    subscription.unsubscribe();
+
+    const stoppedAt = pollsOf(device);
+
+    await settle(POLL_MS * 3);
+
+    expect(pollsOf(device)).toBe(stoppedAt);
+  });
+});
+
+describe('joining config-key subscribers', () => {
+  it('gives a joining subscriber the key already detected while its config read is in flight', async () => {
+    const {service, device} = setup();
+
+    await read(service);
+
+    const firstKeys: Array<{readonly checksum: string; readonly date: string}> = [];
+    const firstSubscription = service.configKey$.subscribe((key) => firstKeys.push(key));
+    let holdConfigRead = false;
+    const configReadGate: {release: (() => void) | null} = {release: null};
+
+    device.onPost(SC, () => {
+      if (holdConfigRead) {
+        holdConfigRead = false;
+        configReadGate.release = device.holdNext({snapshot: true});
+      }
+    });
+    holdConfigRead = true;
+    device.set(LAST_CHANGE, {date: 'd2', checksum: 'c2'});
+
+    await settle(POLL_MS * 2 + BATCH_MS * 4);
+
+    expect(configReadGate.release).not.toBeNull();
+
+    const joiningKeys: Array<{readonly checksum: string; readonly date: string}> = [];
+    const joiningSubscription = service.configKey$.subscribe((key) => joiningKeys.push(key));
+
+    expect(joiningKeys).toEqual([{checksum: 'c2', date: 'd2'}]);
+
+    const release = configReadGate.release;
+
+    if (release === null) {
+      throw new Error('Expected the config read to be held.');
+    }
+
+    release();
+    await settle(BATCH_MS * 4);
+
+    expect(joiningKeys).toEqual([{checksum: 'c2', date: 'd2'}]);
+    expect(firstKeys).toEqual([
+      {checksum: 'c1', date: 'd1'},
+      {checksum: 'c2', date: 'd2'},
+    ]);
+
+    joiningSubscription.unsubscribe();
+    firstSubscription.unsubscribe();
+  });
+});
+
+describe('stale config-key polling', () => {
+  it('keeps polling a stale cache while config-key subscribers still need changes', async () => {
+    const {service, device} = setup();
+
+    await read(service);
+
+    const subscription = service.configKey$.subscribe();
+
+    device.failNext(new Error('temporary transport failure'));
+    await settle(POLL_MS * 2);
+
+    const pollsAfterFailure = pollsOf(device);
+
+    await settle(POLL_MS * 2);
+
+    expect(pollsAfterFailure).toBeGreaterThan(0);
+    expect(pollsOf(device)).toBeGreaterThan(pollsAfterFailure);
+
+    subscription.unsubscribe();
+
+    const stoppedAt = pollsOf(device);
+
+    await settle(POLL_MS * 2);
+
+    expect(pollsOf(device)).toBe(stoppedAt);
+  });
+});
+
 describe('the last-change poll cadence', () => {
   it('polls on every tick even when each reply takes a while', async () => {
     const {service, device, listen} = setup();

@@ -1188,11 +1188,12 @@ describe('createPluginContext security boundaries', () => {
     expect(a.device.interfaces).not.toBe(b.device.interfaces);
   });
 
-  it('exposes the device members info, rci and interfaces, and nothing else', () => {
+  it('exposes the device members info, rci, interfaces and domain', () => {
     const {context: ctx} = createPluginContext({entry: widgetEntry(), instanceId: 'demo:1', hostInfo, deviceInfo});
 
-    expect(Object.keys(ctx.device).sort()).toEqual(['info', 'interfaces', 'rci']);
+    expect(Object.keys(ctx.device).sort()).toEqual(['domain', 'info', 'interfaces', 'rci']);
     expect(ctx.device.interfaces.replies).toBeNull();
+    expect(ctx.device.domain.policies.snapshot).toBeNull();
   });
 });
 
@@ -1216,6 +1217,34 @@ describe('createPluginContext device.interfaces', () => {
     expect(lateComplete).toHaveBeenCalledOnce();
     await expect(interfaces.refresh()).rejects.toMatchObject({name: 'AbortError'});
     await expect(interfaces.apply([{path: 'interface'}])).rejects.toMatchObject({name: 'AbortError'});
+  });
+});
+
+describe('createPluginContext device.domain.policies', () => {
+  it('ends the policy facade with the context and rejects later calls', async () => {
+    const handle = createPluginContext({entry: widgetEntry(), instanceId: 'policies:1', hostInfo, deviceInfo});
+    const {policies} = handle.context.device.domain;
+    const complete = vi.fn();
+
+    expect(Object.isFrozen(handle.context.device.domain)).toBe(true);
+    expect(Object.getPrototypeOf(handle.context.device.domain)).toBeNull();
+    expect(Object.isFrozen(policies)).toBe(true);
+    expect(Object.getPrototypeOf(policies)).toBeNull();
+    policies.snapshot$.subscribe({complete});
+    expect(complete).not.toHaveBeenCalled();
+
+    handle.dispose('plugin-unmount');
+
+    expect(complete).toHaveBeenCalledOnce();
+
+    const lateComplete = vi.fn();
+
+    policies.snapshot$.subscribe({complete: lateComplete});
+
+    expect(lateComplete).toHaveBeenCalledOnce();
+    await expect(policies.refresh()).rejects.toMatchObject({name: 'AbortError'});
+    await expect(policies.apply([{kind: 'delete', id: 'Policy0'}])).rejects.toMatchObject({name: 'AbortError'});
+    await expect(policies.save()).rejects.toMatchObject({name: 'AbortError'});
   });
 });
 

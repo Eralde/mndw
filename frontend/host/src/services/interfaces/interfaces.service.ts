@@ -34,13 +34,13 @@ interface Slot {
 }
 
 /** What `show last-change` says about the saved configuration. */
-interface ChangeKey {
+export interface InterfaceConfigKey {
   readonly checksum: string;
   readonly date: string;
 }
 
 interface ParsedLastChange {
-  readonly key: ChangeKey | null;
+  readonly key: InterfaceConfigKey | null;
   /** The reply carried an error status. A read treats it as "no checksum"; the poller treats it as a failed poll. */
   readonly failed: boolean;
 }
@@ -57,7 +57,7 @@ interface ConfigPart {
   readonly mode: string;
   readonly configReadAt: number;
   /** The key read in the same task; null when the device has no checksum. */
-  readonly key: ChangeKey | null;
+  readonly key: InterfaceConfigKey | null;
 }
 
 interface Session {
@@ -102,7 +102,7 @@ function isRecord(value: unknown): value is Reply {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function sameKey(left: ChangeKey, right: ChangeKey | null): boolean {
+function sameKey(left: InterfaceConfigKey, right: InterfaceConfigKey | null): boolean {
   return right !== null && left.checksum === right.checksum && left.date === right.date;
 }
 
@@ -121,7 +121,7 @@ function parseLastChange(reply: Reply | undefined): ParsedLastChange {
     return {key: null, failed: false};
   }
 
-  return {key: {checksum, date: typeof date === 'string' ? date : ''}, failed: false};
+  return {key: Object.freeze({checksum, date: typeof date === 'string' ? date : ''}), failed: false};
 }
 
 // Core hands every caller of a merged query the same reply object, and a plugin may have asked for it too: the host
@@ -206,20 +206,25 @@ export class InterfacesService {
   private readonly now: () => number;
   private readonly pollMs: number;
   private readonly changes = new Subject<InterfaceReplies>();
+  private readonly configKeys = new Subject<InterfaceConfigKey>();
   private readonly inFlight: InFlight = {full: null, live: null, config: null};
 
   private session: Session | null = null;
   private current: InterfaceReplies | null = null;
   /** The key read with the cached configuration. Separate from `current`: equal content keeps the visible object. */
-  private cacheKey: ChangeKey | null = null;
+  private cacheKey: InterfaceConfigKey | null = null;
+  private lastEmittedKey: InterfaceConfigKey | null = null;
   private stale = false;
   private cacheOff = false;
   private lastChangeAt: number | null = null;
   private subscribers = 0;
+  private configKeySubscribers = 0;
   private pollSubscription: Subscription | null = null;
 
   /** Emits the current set to a new subscriber, then every newer one. The poller runs while anyone subscribes. */
   public readonly replies$: Observable<InterfaceReplies>;
+  /** Emits the current checksum/date key and each new key without changing the visible interface replies. */
+  public readonly configKey$: Observable<InterfaceConfigKey>;
 
   constructor(deps: InterfacesServiceDeps) {
     this.rci = deps.rci;
@@ -227,6 +232,32 @@ export class InterfacesService {
     this.getSessionSignal = deps.getSessionSignal ?? getAuthRunSignal;
     this.now = deps.now ?? Date.now;
     this.pollMs = deps.lastChangePollMs ?? LAST_CHANGE_POLL_MS;
+    this.configKey$ = new Observable<InterfaceConfigKey>((subscriber) => {
+      this.bindSession();
+
+      this.configKeySubscribers += 1;
+
+      const currentKey = this.lastEmittedKey ?? this.cacheKey;
+      const inner = this.configKeys.subscribe(subscriber);
+
+      if (currentKey !== null) {
+        subscriber.next(currentKey);
+      }
+
+      this.syncPoller();
+
+      return () => {
+        inner.unsubscribe();
+
+        this.configKeySubscribers -= 1;
+
+        if (this.subscribers + this.configKeySubscribers === 0) {
+          this.stale = true;
+        }
+
+        this.syncPoller();
+      };
+    });
     this.replies$ = new Observable<InterfaceReplies>((subscriber) => {
       this.bindSession();
 
@@ -245,11 +276,11 @@ export class InterfacesService {
 
         this.subscribers -= 1;
 
-        if (this.subscribers === 0) {
+        if (this.subscribers + this.configKeySubscribers === 0) {
           this.stale = true;
-
-          this.syncPoller();
         }
+
+        this.syncPoller();
       };
     });
   }
@@ -257,6 +288,11 @@ export class InterfacesService {
   /** The object `replies$` emitted last, or null before the first read. */
   public get replies(): InterfaceReplies | null {
     return this.current;
+  }
+
+  /** The saved-configuration checksum/date key last read by this cache, or null without a usable checksum. */
+  public get configKey(): InterfaceConfigKey | null {
+    return this.cacheKey;
   }
 
   public refresh(options: InterfaceRefreshOptions = {}): Promise<InterfaceReplies> {
@@ -338,6 +374,7 @@ export class InterfacesService {
     this.session = null;
     this.current = null;
     this.cacheKey = null;
+    this.lastEmittedKey = null;
     this.stale = false;
     this.cacheOff = false;
     this.lastChangeAt = null;
@@ -475,6 +512,7 @@ export class InterfacesService {
       this.markCacheOff();
     } else if (!this.cacheOff) {
       this.cacheKey = config.key;
+      this.emitConfigKey(config.key);
     }
 
     this.stale = false;
@@ -574,6 +612,8 @@ export class InterfacesService {
       return this.commit(session, live, null);
     }
 
+    this.emitConfigKey(key);
+
     if (this.inFlight.full !== null) {
       return this.inFlight.full;
     }
@@ -639,6 +679,7 @@ export class InterfacesService {
         this.markCacheOff();
       } else if (!this.cacheOff) {
         this.cacheKey = config.key;
+        this.emitConfigKey(config.key);
       }
     }
 
@@ -676,8 +717,17 @@ export class InterfacesService {
     return frozen;
   }
 
+  private emitConfigKey(key: InterfaceConfigKey): void {
+    if (sameKey(key, this.lastEmittedKey)) {
+      return;
+    }
+
+    this.lastEmittedKey = key;
+    this.configKeys.next(key);
+  }
+
   private syncPoller(): void {
-    const wanted = this.subscribers > 0 && this.session !== null && !this.cacheOff;
+    const wanted = this.subscribers + this.configKeySubscribers > 0 && this.session !== null && !this.cacheOff;
 
     if (wanted && this.pollSubscription === null) {
       this.pollSubscription = timer(0, this.pollMs)
@@ -697,7 +747,10 @@ export class InterfacesService {
     const session = this.session;
     const recent = this.lastChangeAt !== null && this.now() - this.lastChangeAt < this.pollMs;
 
-    if (session === null || this.current === null || this.stale || this.cacheOff || recent) {
+    if (
+      session === null || this.current === null || (this.stale && this.configKeySubscribers === 0) || this.cacheOff
+      || recent
+    ) {
       return EMPTY;
     }
 
@@ -733,6 +786,8 @@ export class InterfacesService {
     if (sameKey(key, this.cacheKey) || this.inFlight.full !== null) {
       return;
     }
+
+    this.emitConfigKey(key);
 
     // A failed config read marks the cache stale itself; the poller has no caller to report it to.
     this.configRead(session)

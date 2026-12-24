@@ -6,7 +6,6 @@ import {
   type PageHeaderPlacement,
   type PageRoute,
   type PluginContext,
-  type PluginPolicies,
   type PluginToastOptions,
   type PluginToasts,
   type TelemetryGathering,
@@ -23,7 +22,7 @@ import {
   createBackendClient,
   createPluginRci,
 } from '@mndw/sdk-internal';
-import {NEVER, concat, filter, of, takeUntil} from 'rxjs';
+import {filter} from 'rxjs';
 import {PLUGIN_STORAGE_PREFIX} from '../constants.js';
 import {
   type PluginCatalogCell,
@@ -40,7 +39,7 @@ import {createServiceFacade} from './service-facade.js';
 import {type HostInfo, createDeviceInfoContext} from './device-info-context.js';
 import {createPluginLifetime, hostValue$} from './plugin-lifetime.js';
 import {createInterfacesFacade} from '../services/interfaces/interfaces-facade.js';
-import {POLICY_LIMITS, effectiveFor, usersOf, validate} from '@mndw/sdk/internal/policy-rules';
+import {createPoliciesFacade} from '../services/domain/policies/policies-facade.js';
 import {type PluginNavigationRouter, createPluginNavigation} from './plugin-navigation.js';
 
 export type OverlayDispose = (reason?: 'plugin-unmount' | 'host-navigation') => void;
@@ -88,6 +87,7 @@ export type PluginContextServices =
     | 'eventStream'
     | 'rci'
     | 'interfaces'
+    | 'policies'
     | 'sessionExpiry'
     | 'theme'
     | 'tickerPool'
@@ -272,45 +272,6 @@ function backendClientFor(entry: PluginListEntry, onUnauthorized: () => void): B
   return createBackendClient(entry.name, descriptor, {onUnauthorized});
 }
 
-function createUnavailablePolicies(lifetime: ReturnType<typeof createPluginLifetime>): PluginPolicies {
-  const reject = (): Promise<never> => Promise.reject(new Error('device.domain.policies is not available yet'));
-  const snapshot = Object.freeze({
-    policies: null,
-    connections: null,
-    hosts: null,
-    segments: null,
-    defaultPolicy: null,
-    issues: Object.freeze(
-      [
-        {section: 'policies', path: 'show sc ip policy', index: 0},
-        {section: 'hosts', path: 'show sc ip hotspot host', index: 0},
-        {section: 'segments', path: 'show sc ip hotspot policy', index: 0},
-        {section: 'default-policy', path: 'show sc ip hotspot default-policy', index: 0},
-      ] as const,
-    ),
-    writable: false,
-    readAt: 0,
-    configChecksum: null,
-  });
-
-  const unavailable: PluginPolicies = {
-    snapshot,
-    snapshot$: concat(of(snapshot), NEVER).pipe(takeUntil(lifetime.ended$)),
-    refresh: (_options?: Parameters<PluginPolicies['refresh']>[0]): Promise<never> => reject(),
-    apply: (
-      _changes: Parameters<PluginPolicies['apply']>[0],
-      _options?: Parameters<PluginPolicies['apply']>[1],
-    ): Promise<never> => reject(),
-    save: (_options?: Parameters<PluginPolicies['save']>[0]): Promise<never> => reject(),
-    validate,
-    usersOf,
-    effectiveFor,
-    limits: POLICY_LIMITS,
-  };
-
-  return Object.freeze(unavailable);
-}
-
 /**
  * Builds the {@link PluginContext} handed to a plugin's `createInstance`.
  * The typed backend client is derived from the daemon list entry's descriptor,
@@ -356,6 +317,14 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
 
   const lifetime = createPluginLifetime();
   const abortController = new AbortController();
+  const deviceDomain = Object.create(null) as PluginContext['device']['domain'];
+
+  Object.defineProperty(deviceDomain, 'policies', {
+    enumerable: true,
+    value: createPoliciesFacade(services.policies, lifetime, abortController.signal),
+  });
+  Object.freeze(deviceDomain);
+
   const theme$ = hostValue$(
     () => services.theme.getTheme(),
     (listener) => services.theme.subscribeTheme(listener),
@@ -609,7 +578,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
         info: createDeviceInfoContext(deviceInfo),
         rci: createPluginRci(createServiceFacade(services.rci.driver, PLUGIN_RCI_MANAGER_METHODS)),
         interfaces: createInterfacesFacade(services.interfaces, lifetime, abortController.signal),
-        domain: Object.freeze({policies: createUnavailablePolicies(lifetime)}),
+        domain: deviceDomain,
       },
     )),
     i18n: createPluginI18n(catalogCell, getHostLocale, subscribeHostLocaleValue, lifetime),

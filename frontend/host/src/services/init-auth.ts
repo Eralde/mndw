@@ -112,6 +112,7 @@ export async function initAuthenticated(
           eventStream: services.eventStream,
           rci: services.rci,
           interfaces: services.interfaces,
+          policies: services.policies,
           sessionExpiry: services.sessionExpiry,
           theme: services.theme,
           tickerPool: services.tickerPool,

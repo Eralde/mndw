@@ -1,0 +1,61 @@
+import type {PluginPolicies, PolicyApplyOptions, PolicyApplyResult, PolicySnapshot} from '@mndw/sdk';
+import {POLICY_LIMITS, effectiveFor, usersOf, validate} from '@mndw/sdk/internal/policy-rules';
+import {takeUntil} from 'rxjs';
+import type {PluginLifetime} from '../../../runtime/plugin-lifetime.js';
+import type {PoliciesService} from './policies.service.js';
+
+const abortError = (): DOMException => new DOMException('The operation was aborted.', 'AbortError');
+
+/** `device.domain.policies` of one plugin context, forwarding to the shared host cache while that context lives. */
+export function createPoliciesFacade(
+  service: PoliciesService,
+  lifetime: PluginLifetime,
+  signal: AbortSignal,
+): PluginPolicies {
+  const isEnded = (): boolean => lifetime.ended || signal.aborted;
+  let lastSnapshot: PolicySnapshot | null = null;
+
+  lifetime.ended$.subscribe(() => {
+    lastSnapshot = service.snapshot;
+  });
+
+  const facade = Object.create(null) as PluginPolicies;
+
+  Object.defineProperties(facade, {
+    snapshot: {
+      enumerable: true,
+      get: (): PolicySnapshot | null => lifetime.ended ? lastSnapshot : service.snapshot,
+    },
+    snapshot$: {
+      enumerable: true,
+      value: service.snapshot$.pipe(takeUntil(lifetime.ended$)),
+    },
+    refresh: {
+      enumerable: true,
+      value: (options?: Parameters<PluginPolicies['refresh']>[0]): Promise<PolicySnapshot> => {
+        return isEnded() ? Promise.reject(abortError()) : service.refresh(options);
+      },
+    },
+    apply: {
+      enumerable: true,
+      value: (
+        changes: Parameters<PluginPolicies['apply']>[0],
+        options?: PolicyApplyOptions,
+      ): Promise<PolicyApplyResult> => {
+        return isEnded() ? Promise.reject(abortError()) : service.apply(changes, options);
+      },
+    },
+    save: {
+      enumerable: true,
+      value: (options?: PolicyApplyOptions): Promise<void> => {
+        return isEnded() ? Promise.reject(abortError()) : service.save(options);
+      },
+    },
+    validate: {enumerable: true, value: validate},
+    usersOf: {enumerable: true, value: usersOf},
+    effectiveFor: {enumerable: true, value: effectiveFor},
+    limits: {enumerable: true, value: POLICY_LIMITS},
+  });
+
+  return Object.freeze(facade);
+}

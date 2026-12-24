@@ -3,8 +3,7 @@ import {computed, onMounted, onUnmounted, provide, ref, watchEffect} from 'vue';
 import type {PluginContext, ProjectedSnapshot, ProjectRange, RefreshLoop} from '@mndw/sdk';
 import {historyStatus} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
-import {useTranslator} from '@mndw/sdk/vue';
-import type {MndwSegmented} from '@mndw/ui';
+import {useTileSize, useTranslator} from '@mndw/sdk/vue';
 import {vMndwScrollbar} from '@mndw/ui-vue';
 import TemperatureLegend from './components/TemperatureLegend.vue';
 import TelemetryNote from './components/TelemetryNote.vue';
@@ -40,9 +39,27 @@ const RANGES: readonly {key: ProjectRange; label: string}[] = [
   {key: '30d', label: 'range-30d'},
 ];
 
+// The five-segment strip is about 13.2rem wide in English and Russian, and the widget pads 1rem on each side. Below
+// this tile width the strip would run past the tile, so the range becomes a select. The margin keeps a rounding
+// step from flipping the control at the edge.
+const RANGE_STRIP_MIN_WIDTH_REM = 15.5;
+const DEFAULT_ROOT_FONT_PX = 16;
 const HIDDEN_SERIES_KEY = 'hidden-series';
 // One slot of the daemon's history grid: the legend shows the newest value, so data cannot change faster.
 const REFRESH_INTERVAL_MS = 3 * 60_000;
+
+const tileSize = props.ctx.kind === 'widget' ? useTileSize(props.ctx) : null;
+const rangeAsSelect = computed(() => {
+  const width = tileSize?.value.width;
+
+  if (width === undefined) {
+    return false;
+  }
+
+  const rootFontPx = Number.parseFloat(getComputedStyle(document.documentElement).fontSize);
+
+  return width < RANGE_STRIP_MIN_WIDTH_REM * (Number.isFinite(rootFontPx) ? rootFontPx : DEFAULT_ROOT_FONT_PX);
+});
 
 const selectedRange = ref<ProjectRange>('1d');
 const snapshot = ref<ProjectedSnapshot | null>(null);
@@ -213,7 +230,7 @@ const setRange = (range: ProjectRange): void => {
 };
 
 const onRangeChange = (event: Event): void => {
-  const requestedRange = (event.currentTarget as MndwSegmented).value;
+  const requestedRange = (event.currentTarget as HTMLElement & {value: string}).value;
   const range = RANGES.find((option) => option.key === requestedRange)?.key;
 
   if (range !== undefined) {
@@ -282,7 +299,17 @@ onUnmounted(() => {
 
 <template>
   <div class="app">
-    <div v-mndw-scrollbar class="range-scroll">
+    <mndw-select
+      v-if="rangeAsSelect"
+      class="range-select"
+      size="sm"
+      :label="t('history-range')"
+      :value.prop="selectedRange"
+      @change="onRangeChange"
+    >
+      <mndw-option v-for="range in RANGES" :key="range.key" :value="range.key">{{ t(range.label) }}</mndw-option>
+    </mndw-select>
+    <div v-else v-mndw-scrollbar class="range-scroll">
       <mndw-segmented size="sm" :label="t('history-range')" :value.prop="selectedRange" @change="onRangeChange">
         <mndw-segment v-for="range in RANGES" :key="range.key" :value="range.key">
           {{ t(range.label) }}
@@ -395,6 +422,12 @@ onUnmounted(() => {
   overflow-x: auto;
   margin-block-end: calc(0.5rem - var(--mndw-scrollbar-gutter, 0px));
   padding-block-end: calc(0.25rem + var(--mndw-scrollbar-gutter, 0px));
+}
+
+.range-select {
+  flex: none;
+  min-width: 0;
+  margin-block-end: 0.5rem;
 }
 
 .chart-wrapper {

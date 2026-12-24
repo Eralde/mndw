@@ -537,6 +537,80 @@ describe('App', () => {
     expect(fetchProjected).toHaveBeenCalledWith('7d', expect.any(Object));
   });
 
+  it('swaps the range strip for a select when the tile is too narrow for it, and back', async () => {
+    const tile = mountApp();
+
+    await flushPromises();
+
+    expect(host.querySelector('mndw-segmented')).not.toBeNull();
+    expect(host.querySelector('mndw-select')).toBeNull();
+
+    tile.setTileSize({width: 240});
+    await nextTick();
+
+    const select = host.querySelector<HTMLElement & {label: string; value: string}>('mndw-select');
+
+    expect(host.querySelector('mndw-segmented')).toBeNull();
+    expect(select?.label).toBe('History range');
+    expect(select?.value).toBe('1d');
+    expect([...host.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim())).toEqual([
+      '1H',
+      '3H',
+      '1D',
+      '7D',
+      '30D',
+    ]);
+
+    tile.setTileSize({width: 400});
+    await nextTick();
+
+    expect(host.querySelector('mndw-select')).toBeNull();
+    expect(host.querySelector('mndw-segmented')).not.toBeNull();
+  });
+
+  it('keeps the strip in the mobile layout when the list is wide enough and uses the select when it is not', async () => {
+    const tile = mountApp();
+
+    await flushPromises();
+
+    tile.setTileSize({layout: 'mobile', width: 336});
+    await nextTick();
+
+    expect(host.querySelector('mndw-segmented')).not.toBeNull();
+
+    tile.setTileSize({width: 230});
+    await nextTick();
+
+    expect(host.querySelector('mndw-select')).not.toBeNull();
+  });
+
+  it('changes the range from the select like from a segment, with one fetch', async () => {
+    const fetchProjected = vi.fn().mockResolvedValue(supportedSnapshot(1000, 2000));
+    const tile = mountApp({telemetry: {fetchProjected}});
+
+    await flushPromises();
+    tile.setTileSize({width: 240});
+    await nextTick();
+
+    const select = host.querySelector<HTMLElement & {value: string}>('mndw-select');
+
+    if (select === null) {
+      throw new Error('range select was not rendered');
+    }
+
+    select.value = '7d';
+    select.dispatchEvent(new Event('change', {bubbles: true}));
+    await flushPromises();
+
+    expect(fetchProjected).toHaveBeenCalledTimes(2);
+    expect(fetchProjected).toHaveBeenLastCalledWith('7d', expect.any(Object));
+
+    tile.setTileSize({width: 480});
+    await nextTick();
+
+    expect(host.querySelector('mndw-segment[value="7d"]')?.getAttribute('aria-checked')).toBe('true');
+  });
+
   it('keeps the previous chart mounted and marks it busy while the new range loads', async () => {
     let resolveSecond: ((value: unknown) => void) | undefined;
     const fetchProjected = vi.fn()

@@ -84,7 +84,6 @@ const expectedFailures = new Map<string, ExpectedFailure>([
     reason: 'History range control extends beyond minimum tile body',
     signature: {
       ...NO_FINDINGS,
-      verticalOverflow: true,
       clippedControls: ['History range:x'],
     },
   }],

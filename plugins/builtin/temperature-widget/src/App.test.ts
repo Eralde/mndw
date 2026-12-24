@@ -462,12 +462,39 @@ describe('App', () => {
       /\.range-scroll\s*\{[^}]*padding-block-end: calc\(0\.25rem \+ var\(--mndw-scrollbar-gutter, 0px\)\);/su,
     );
     expect(appSource).toMatch(
-      /\.range-scroll\s*\{[^}]*margin-block-end: calc\(0\.75rem - var\(--mndw-scrollbar-gutter, 0px\)\);/su,
+      /\.range-scroll\s*\{[^}]*margin-block-end: calc\(0\.5rem - var\(--mndw-scrollbar-gutter, 0px\)\);/su,
     );
     expect(getComputedStyle(chartWrapper).display).toBe('flex');
     expect(getComputedStyle(chartWrapper).flexGrow).toBe('1');
     expect(getComputedStyle(chartWrapper).minHeight).toBe('0');
     expect(getComputedStyle(chart).height).toBe('100%');
+  });
+
+  it('gives the chart the height range strip and legend leave, so the legend never overlaps it', async () => {
+    mountApp({telemetry: {fetchProjected: vi.fn().mockResolvedValue(radioSnapshot(allSeries))}});
+    await flushPromises();
+
+    const wrapper = host.querySelector<HTMLElement>('.chart-wrapper');
+    const box = host.querySelector<HTMLElement>('.chart-box');
+    const legend = host.querySelector<HTMLElement>('.legend');
+
+    if (wrapper === null || box === null || legend === null) {
+      throw new Error('chart layout was not rendered');
+    }
+
+    // The chart lives in a box that flexes and shrinks; the legend is its sibling and never shrinks.
+    expect([...wrapper.children].filter((child) => !child.matches('.app__sr-only')).map((child) => child.className))
+      .toEqual(['chart-box', 'legend']);
+    expect(box.contains(chartOf())).toBe(true);
+    expect(box.contains(legend)).toBe(false);
+    expect(getComputedStyle(box).flexShrink).toBe('1');
+    expect(getComputedStyle(box).position).toBe('relative');
+    expect(getComputedStyle(chartOf()).position).toBe('absolute');
+    expect(getComputedStyle(legend).flexShrink).toBe('0');
+    // The chart's frame has its own 7.5rem floor, which would run over the legend in a short tile.
+    expect(appSource).toMatch(
+      /mndw-line-chart::part\(container\),\s*mndw-line-chart::part\(empty\)\s*\{[^}]*min-height: 0;/su,
+    );
   });
 
   it('marks the default range selected and follows later range changes', async () => {
@@ -767,6 +794,24 @@ describe('App', () => {
     vi.advanceTimersByTime(REFRESH_MS);
     await flushPromises();
     expect(legendTexts()[2]).toBe('Wi-Fi 5 GHz — outdated');
+  });
+
+  it('keeps the CPU line and names each radio without a sample yet, as after a fresh install', async () => {
+    const noSamples = projectedSeries([[1000, null], [2000, null]]);
+
+    mountApp({
+      telemetry: {
+        fetchProjected: vi.fn().mockResolvedValue(
+          radioSnapshot({temp: allSeries.temp, temp_wifi24: noSamples, temp_wifi5: noSamples}),
+        ),
+      },
+    });
+    await flushPromises();
+
+    expect(chartOf().series.map(({id}) => id)).toEqual(['cpu', 'wifi24', 'wifi5']);
+    expect(legendTexts()).toEqual(['CPU 52°C', 'Wi-Fi 2.4 GHz — outdated', 'Wi-Fi 5 GHz — outdated']);
+    expect(host.querySelector('.app__message')).toBeNull();
+    expect(chartOf().domain).toEqual({start: 1000, end: 2000});
   });
 
   it('shows the unsupported message only when no series is supported', async () => {

@@ -329,20 +329,22 @@ onUnmounted(() => {
         {{ t('unsupported') }}
       </div>
       <template v-else-if="shown.length > 0">
-        <div class="chart-wrapper" :class="{'chart-wrapper--loading': loading}" :aria-busy="loading">
+        <div class="chart-wrapper" :aria-busy="loading">
           <span v-if="loading" class="app__sr-only" role="status">{{ t('loading') }}</span>
           <span v-if="!hasData" class="app__message">{{ t('empty') }}</span>
-          <mndw-line-chart
-            :series.prop="chartSeries"
-            :bands.prop="bands"
-            :domain.prop="timeDomain"
-            :valueDomain.prop="valueDomain"
-            :value-label="t('title')"
-            :valueFormatter.prop="valueFormatter"
-            :timeFormatter.prop="timeFormatter"
-            :empty-label="t('empty')"
-            :aria-label="t('title')"
-          />
+          <div class="chart-box" :class="{'chart-box--loading': loading}">
+            <mndw-line-chart
+              :series.prop="chartSeries"
+              :bands.prop="bands"
+              :domain.prop="timeDomain"
+              :valueDomain.prop="valueDomain"
+              :value-label="t('title')"
+              :valueFormatter.prop="valueFormatter"
+              :timeFormatter.prop="timeFormatter"
+              :empty-label="t('empty')"
+              :aria-label="t('title')"
+            />
+          </div>
           <TemperatureLegend :items="legendItems" />
         </div>
       </template>
@@ -357,7 +359,7 @@ onUnmounted(() => {
   height: 100%;
   min-height: 0;
   box-sizing: border-box;
-  padding: 1rem;
+  padding: 0.5rem 1rem;
   color: var(--mndw-text);
   font: var(--mndw-type-body);
 }
@@ -391,7 +393,7 @@ onUnmounted(() => {
   flex: none;
   min-width: 0;
   overflow-x: auto;
-  margin-block-end: calc(0.75rem - var(--mndw-scrollbar-gutter, 0px));
+  margin-block-end: calc(0.5rem - var(--mndw-scrollbar-gutter, 0px));
   padding-block-end: calc(0.25rem + var(--mndw-scrollbar-gutter, 0px));
 }
 
@@ -403,15 +405,26 @@ onUnmounted(() => {
   min-height: 0;
 }
 
+/* The chart takes what range strip and legend leave: its box is the flexible part, and the chart is laid over it, so
+   the chart's own height can never push the legend out of the tile. The basis is the height a tile of auto height
+   (the mobile list) gets; a fixed-height tile shrinks the box down to the floor. */
+.chart-box {
+  position: relative;
+  flex: 1 1 7.5rem;
+  min-width: 0;
+  min-height: 4rem;
+}
+
 mndw-line-chart {
+  position: absolute;
+  inset: 0;
   display: block;
-  flex: 1 1 auto;
   width: 100%;
   height: 100%;
   min-height: 0;
 }
 
-.chart-wrapper--loading mndw-line-chart {
+.chart-box--loading > mndw-line-chart {
   opacity: 0.55;
 }
 
@@ -425,5 +438,11 @@ mndw-line-chart {
   clip: rect(0, 0, 0, 0);
   white-space: nowrap;
   border: 0;
+}
+
+/* The chart's frame asks for 7.5rem by itself, which in a short tile would run over the legend. */
+mndw-line-chart::part(container),
+mndw-line-chart::part(empty) {
+  min-height: 0;
 }
 </style>

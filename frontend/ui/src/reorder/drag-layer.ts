@@ -64,11 +64,11 @@ export class DragLayer {
 
   private readonly line: HTMLElement;
 
-  private readonly preview: HTMLElement;
+  private readonly preview: HTMLElement | undefined;
 
   private readonly cleanupPreview: () => void;
 
-  private readonly offset: Point;
+  private readonly offset: Point | undefined;
 
   private readonly reducedMotion: () => boolean;
 
@@ -78,20 +78,26 @@ export class DragLayer {
 
   private removed = false;
 
-  constructor(list: HTMLElement, row: HTMLElement, start: Point, options: ReorderOptions) {
+  constructor(list: HTMLElement, row: HTMLElement, start: Point, options: ReorderOptions, showPreview = true) {
     const rootNode = list.getRootNode();
     const container = options.previewContainer?.()
       ?? (rootNode instanceof ShadowRoot ? rootNode : document.body);
-    const source = [...row.querySelectorAll<HTMLElement>('[data-mndw-reorder-header]')]
-      .find((header) => header.closest('[data-mndw-reorder-id]') === row) ?? row;
-    const sourceRect = rectOf(source);
-    const result = options.preview === undefined
+    const source = showPreview
+      ? [...row.querySelectorAll<HTMLElement>('[data-mndw-reorder-header]')]
+        .find((header) => header.closest('[data-mndw-reorder-id]') === row) ?? row
+      : undefined;
+    const sourceRect = source === undefined ? undefined : rectOf(source);
+    const result = source === undefined || sourceRect === undefined
+      ? undefined
+      : options.preview === undefined
       ? {element: copyOf(source), remove: () => undefined}
       : asPreviewResult(options.preview(row));
 
-    this.preview = result.element;
-    this.cleanupPreview = result.remove;
-    this.offset = {clientX: start.clientX - sourceRect.left, clientY: start.clientY - sourceRect.top};
+    this.preview = result?.element;
+    this.cleanupPreview = result?.remove ?? (() => undefined);
+    this.offset = sourceRect === undefined
+      ? undefined
+      : {clientX: start.clientX - sourceRect.left, clientY: start.clientY - sourceRect.top};
     this.reducedMotion = options.reducedMotion ?? prefersReducedMotion;
     this.root = document.createElement('div');
     this.root.className = 'mndw-reorder-layer';
@@ -101,12 +107,17 @@ export class DragLayer {
     this.line = document.createElement('div');
     this.line.className = 'mndw-reorder-line';
     this.line.hidden = true;
-    this.preview.classList.add(PREVIEW_CLASS);
-    this.preview.setAttribute('aria-hidden', 'true');
-    this.preview.setAttribute('inert', '');
-    this.preview.style.width ||= `${sourceRect.width ?? sourceRect.right - sourceRect.left}px`;
-    this.preview.style.transition = 'none';
-    this.root.append(this.line, this.preview);
+    this.root.append(this.line);
+
+    if (this.preview !== undefined && sourceRect !== undefined) {
+      this.preview.classList.add(PREVIEW_CLASS);
+      this.preview.setAttribute('aria-hidden', 'true');
+      this.preview.setAttribute('inert', '');
+      this.preview.style.width ||= `${sourceRect.width ?? sourceRect.right - sourceRect.left}px`;
+      this.preview.style.transition = 'none';
+      this.root.append(this.preview);
+    }
+
     container.append(this.root);
 
     try {
@@ -115,17 +126,19 @@ export class DragLayer {
       // The fixed layer remains usable in browsers without the Popover API.
     }
 
-    const previewHeight = this.preview.getBoundingClientRect().height;
+    const previewHeight = this.preview?.getBoundingClientRect().height ?? 0;
 
-    if (previewHeight > 0 && this.offset.clientY > previewHeight) {
+    if (previewHeight > 0 && this.offset !== undefined && this.offset.clientY > previewHeight) {
       this.offset.clientY = previewHeight / 2;
     }
 
-    this.move(start);
+    if (showPreview) {
+      this.move(start);
+    }
   }
 
   public move(point: Point): void {
-    if (this.removed) {
+    if (this.removed || this.preview === undefined || this.offset === undefined) {
       return;
     }
 
@@ -161,7 +174,7 @@ export class DragLayer {
       return;
     }
 
-    if (this.reducedMotion()) {
+    if (this.preview === undefined || this.reducedMotion()) {
       this.remove();
 
       return;
@@ -187,7 +200,7 @@ export class DragLayer {
       return;
     }
 
-    if (this.reducedMotion()) {
+    if (this.preview === undefined || this.reducedMotion()) {
       this.remove();
 
       return;

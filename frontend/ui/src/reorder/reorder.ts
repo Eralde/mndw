@@ -8,14 +8,25 @@ import {
   readReorderEntries,
   reorderEntriesFor,
   reorderGap,
+  reorderPlaces,
   reorderPosition,
   resolveDrop,
 } from './drop-geometry.js';
 import {ensureReorderStyles} from './reorder-styles.js';
-import type {AttachedReorder, Point, Rect, ReorderLabelValues, ReorderMove, ReorderOptions} from './reorder-types.js';
+import type {
+  AttachedReorder,
+  Point,
+  Rect,
+  ReorderAnnouncementKind,
+  ReorderLabelValues,
+  ReorderMove,
+  ReorderOptions,
+  ReorderPosition,
+} from './reorder-types.js';
 
 export type {
   AttachedReorder,
+  ReorderAnnouncementKind,
   ReorderLabels,
   ReorderLabelValues,
   ReorderMove,
@@ -40,6 +51,19 @@ interface PointerSession {
   structure: string;
   observer: MutationObserver | undefined;
 }
+
+interface KeyboardSession {
+  rowId: string;
+  handle: HTMLElement;
+  from: {parentId: string | null; index: number};
+  target: DropTarget;
+  places: DropTarget[];
+  structure: string;
+  layer: DragLayer;
+  observer: MutationObserver;
+}
+
+type MoveDirection = 'up' | 'down';
 
 const DRAG_THRESHOLD = 4;
 const MAX_FRAME_DELTA_MS = 50;
@@ -91,9 +115,15 @@ const format = (
 
 const textLabels = (options: ReorderOptions): Required<NonNullable<ReorderOptions['labels']>> => {
   return {
+    pickedUp: options.labels?.pickedUp ?? ((values) => format(getMndwUiText('reorder.pickedUp'), values)),
+    help: options.labels?.help ?? (() => getMndwUiText('reorder.help')),
+    position: options.labels?.position ?? ((values) => format(getMndwUiText('reorder.position'), values)),
+    positionInGroup: options.labels?.positionInGroup
+      ?? ((values) => format(getMndwUiText('reorder.positionInGroup'), values)),
     moved: options.labels?.moved ?? ((values) => format(getMndwUiText('reorder.moved'), values)),
     movedInGroup: options.labels?.movedInGroup
       ?? ((values) => format(getMndwUiText('reorder.movedInGroup'), values)),
+    canceled: options.labels?.canceled ?? ((values) => format(getMndwUiText('reorder.canceled'), values)),
     itemFallback: options.labels?.itemFallback ?? ((index) => format(getMndwUiText('reorder.itemFallback'), {index})),
   };
 };
@@ -103,6 +133,7 @@ const positionValues = (
   id: string,
   position: {parentId: string | null; index: number},
   options: ReorderOptions,
+  afterMove = false,
 ): ReorderLabelValues => {
   const labels = textLabels(options);
   const siblings = reorderEntriesFor(entries, position.parentId);
@@ -113,23 +144,20 @@ const positionValues = (
     : entries.find((entry) => entry.id === position.parentId)?.element.dataset.mndwReorderLabel
       ?? labels.itemFallback((entries.findIndex((entry) => entry.id === position.parentId)) + 1);
 
-  return {label, pos: position.index + 1, total: siblings.length, group};
+  const total = afterMove ? siblings.filter((entry) => entry.id !== id).length + 1 : siblings.length;
+
+  return {label, pos: position.index + 1, total, group};
 };
 
-const announceMove = (
-  entries: readonly DragEntry[],
-  id: string,
-  position: {parentId: string | null; index: number},
+const announceText = (
+  text: string,
+  kind: ReorderAnnouncementKind,
   options: ReorderOptions,
   region: HTMLElement | undefined,
   toggle: {value: boolean},
 ): void => {
-  const values = positionValues(entries, id, position, options);
-  const labels = textLabels(options);
-  const text = position.parentId === null ? labels.moved(values) : labels.movedInGroup(values);
-
   if (options.announce !== undefined) {
-    options.announce(text, 'moved');
+    options.announce(text, kind);
 
     return;
   }
@@ -140,14 +168,67 @@ const announceMove = (
   }
 };
 
-const findHandle = (list: HTMLElement, id: string): HTMLElement | undefined => {
-  const row = [...list.querySelectorAll<HTMLElement>('[data-mndw-reorder-id]')]
+const announceReorder = (
+  entries: readonly DragEntry[],
+  id: string,
+  kind: ReorderAnnouncementKind,
+  options: ReorderOptions,
+  region: HTMLElement | undefined,
+  toggle: {value: boolean},
+  position?: ReorderPosition,
+): void => {
+  if (kind === 'canceled' && findReorderEntry(entries, id) === undefined) {
+    return;
+  }
+
+  const currentPosition = position ?? reorderPosition(entries, id) ?? {parentId: null, index: 0};
+  const values = positionValues(entries, id, currentPosition, options, kind === 'position');
+  const labels = textLabels(options);
+  let text: string;
+
+  if (kind === 'picked-up') {
+    const place = currentPosition.parentId === null ? labels.position(values) : labels.positionInGroup(values);
+
+    text = `${labels.pickedUp(values)} ${place}. ${labels.help()}`;
+  } else if (kind === 'position') {
+    text = currentPosition.parentId === null ? labels.position(values) : labels.positionInGroup(values);
+  } else if (kind === 'moved') {
+    text = currentPosition.parentId === null ? labels.moved(values) : labels.movedInGroup(values);
+  } else {
+    text = labels.canceled(values);
+  }
+
+  announceText(text, kind, options, region, toggle);
+};
+
+const findRow = (list: HTMLElement, id: string): HTMLElement | undefined => {
+  return [...list.querySelectorAll<HTMLElement>('[data-mndw-reorder-id]')]
     .find((candidate) => candidate.dataset.mndwReorderId === id);
+};
+
+const findHandle = (list: HTMLElement, id: string): HTMLElement | undefined => {
+  const row = findRow(list, id);
 
   return row === undefined
     ? undefined
     : [...row.querySelectorAll<HTMLElement>('[data-mndw-reorder-handle]')]
       .find((handle) => handle.closest('[data-mndw-reorder-id]') === row);
+};
+
+const findMoveButton = (list: HTMLElement, id: string, direction: MoveDirection): HTMLElement | undefined => {
+  const row = findRow(list, id);
+
+  return row === undefined
+    ? undefined
+    : [...row.querySelectorAll<HTMLElement>('[data-mndw-reorder-move]')]
+      .find((button) => {
+        return button.closest('[data-mndw-reorder-id]') === row && button.dataset.mndwReorderMove === direction;
+      });
+};
+
+const isDisabled = (element: HTMLElement): boolean => {
+  return element.hasAttribute('disabled') || element.getAttribute('aria-disabled') === 'true'
+    || element.matches(':disabled');
 };
 
 const moveBeforeId = (entries: readonly DragEntry[], id: string, target: DropTarget): string | null => {
@@ -163,6 +244,7 @@ export const completeReorderMove = async (
   region?: HTMLElement,
   toggle = {value: false},
   onComplete?: (place: Rect | undefined) => void,
+  focusDirection?: MoveDirection,
 ): Promise<void> => {
   let accepted: boolean | void;
   let moveError: unknown;
@@ -182,19 +264,29 @@ export const completeReorderMove = async (
   const current = reorderPosition(entries, move.id);
   const place = findReorderEntry(entries, move.id)?.rect;
   const handle = findHandle(list, move.id);
+  const focusCandidates: MoveDirection[] = focusDirection === undefined
+    ? []
+    : [focusDirection, focusDirection === 'up' ? 'down' : 'up'];
+  const moveButton = focusCandidates
+    .map((direction) => findMoveButton(list, move.id, direction))
+    .find((button) => button !== undefined && !isDisabled(button));
 
-  if (handle !== undefined) {
+  if (moveButton !== undefined) {
+    moveButton.focus();
+  } else if (handle !== undefined) {
     handle.focus();
   } else {
     list.focus();
   }
 
-  if (
-    accepted !== false
+  const moved = accepted !== false
     && current !== undefined
-    && (current.parentId !== move.from.parentId || current.index !== move.from.index)
-  ) {
-    announceMove(entries, move.id, current, options, region, toggle);
+    && (current.parentId !== move.from.parentId || current.index !== move.from.index);
+
+  if (moved && current !== undefined) {
+    announceReorder(entries, move.id, 'moved', options, region, toggle, current);
+  } else if (move.via !== 'pointer') {
+    announceReorder(entries, move.id, 'canceled', options, region, toggle);
   }
 
   onComplete?.(place);
@@ -261,6 +353,8 @@ export class ReorderController {
 
   private session: PointerSession | undefined;
 
+  private keyboardSession: KeyboardSession | undefined;
+
   private settling: DragLayer | undefined;
 
   private region: HTMLElement | undefined;
@@ -278,6 +372,7 @@ export class ReorderController {
     list.setAttribute('data-mndw-reorder-root', '');
     this.region = options.announce === undefined ? createRegion(list) : undefined;
     list.addEventListener('pointerdown', this.handlePointerDown);
+    list.addEventListener('click', this.handleClick);
   }
 
   public update(options: ReorderOptions): void {
@@ -299,6 +394,7 @@ export class ReorderController {
 
   public cancel(): void {
     this.finish(false);
+    this.finishKeyboard(true);
   }
 
   public moveForTesting(id: string, to: {parentId: string | null; index: number}): Promise<void> {
@@ -335,20 +431,486 @@ export class ReorderController {
     this.settling?.remove();
     this.settling = undefined;
     this.list.removeEventListener('pointerdown', this.handlePointerDown);
+    this.list.removeEventListener('click', this.handleClick);
     this.list.removeAttribute('data-mndw-reorder-root');
     this.region?.remove();
     ATTACHED.delete(this.list);
   }
 
-  private readonly handlePointerDown = (event: PointerEvent): void => {
-    if (this.session !== undefined || this.options.disabled === true || !event.isPrimary || event.button !== 0) {
+  private readonly handleClick = (event: MouseEvent): void => {
+    const path = event.composedPath();
+    const moveButton = path.find((target): target is HTMLElement => {
+      return target instanceof HTMLElement && target.hasAttribute('data-mndw-reorder-move');
+    });
+
+    if (moveButton !== undefined) {
+      this.finishKeyboard(true);
+      this.handleMoveButton(event, moveButton);
+
       return;
     }
 
+    if (
+      event.detail !== 0
+      || event.ctrlKey
+      || event.altKey
+      || event.metaKey
+      || this.options.disabled === true
+      || this.session !== undefined
+    ) {
+      return;
+    }
+
+    const handle = path.find((target): target is HTMLElement => {
+      return target instanceof HTMLElement && target.hasAttribute('data-mndw-reorder-handle');
+    });
+
+    if (handle === undefined || !this.list.contains(handle) || isDisabled(handle)) {
+      return;
+    }
+
+    const row = handle.closest<HTMLElement>('[data-mndw-reorder-id]');
+
+    if (row === null || handle.closest('[data-mndw-reorder-root]') !== this.list) {
+      return;
+    }
+
+    event.preventDefault();
+
+    if (this.keyboardSession?.handle === handle) {
+      this.dropKeyboard();
+
+      return;
+    }
+
+    this.finishKeyboard(true);
+    this.startKeyboard(handle, row);
+  };
+
+  private handleMoveButton(event: MouseEvent, button: HTMLElement): void {
+    const direction = button.dataset.mndwReorderMove;
+    const row = button.closest<HTMLElement>('[data-mndw-reorder-id]');
+
+    if (
+      (direction !== 'up' && direction !== 'down')
+      || row === null
+      || button.closest('[data-mndw-reorder-root]') !== this.list
+      || !this.list.contains(button)
+      || this.options.disabled === true
+      || this.session !== undefined
+      || isDisabled(button)
+    ) {
+      return;
+    }
+
+    const id = row.dataset.mndwReorderId;
+    const entries = readReorderEntries(this.list);
+    const from = id === undefined ? undefined : reorderPosition(entries, id);
+
+    if (id === undefined || from === undefined) {
+      return;
+    }
+
+    const places = this.placesFor(entries, id);
+    const currentIndex = places.findIndex((place) => this.samePlace(place, from));
+    const target = places[currentIndex + (direction === 'up' ? -1 : 1)];
+
+    if (target === undefined) {
+      return;
+    }
+
+    event.preventDefault();
+
+    const move: ReorderMove = {
+      id,
+      from,
+      to: {parentId: target.parentId, index: target.index},
+      beforeId: moveBeforeId(entries, id, target),
+      via: 'button',
+    };
+
+    void completeReorderMove(this.list, this.options, move, this.region, this.toggle, undefined, direction);
+  }
+
+  private startKeyboard(handle: HTMLElement, row: HTMLElement): void {
+    const id = row.dataset.mndwReorderId;
+    const entries = readReorderEntries(this.list);
+    const from = id === undefined ? undefined : reorderPosition(entries, id);
+    const places = id === undefined ? [] : this.placesFor(entries, id);
+    const index = from === undefined ? -1 : places.findIndex((place) => this.samePlace(place, from));
+    const target = places[index];
+
+    if (id === undefined || from === undefined || target === undefined) {
+      return;
+    }
+
+    this.settling?.remove();
+    this.settling = undefined;
+    this.list.setAttribute('data-mndw-reorder-active', '');
+    row.setAttribute('data-mndw-reorder-dragging', '');
+
+    for (const related of getRelatedRows(this.list, id)) {
+      related.setAttribute('data-mndw-reorder-dragging', '');
+    }
+
+    const layer = new DragLayer(this.list, row, {clientX: 0, clientY: 0}, this.options, false);
+    const session: KeyboardSession = {
+      rowId: id,
+      handle,
+      from,
+      target,
+      places,
+      structure: rowStructure(this.list),
+      layer,
+      observer: new MutationObserver(() => this.checkKeyboardStructure(session)),
+    };
+
+    this.keyboardSession = session;
+    session.observer.observe(this.list, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-mndw-reorder-id'],
+    });
+    session.observer.observe(document.documentElement, {subtree: true, childList: true});
+    document.addEventListener('keydown', this.handleKeyboardKeyDown, true);
+    document.addEventListener('focusin', this.handleFocusIn, true);
+    document.addEventListener('focusout', this.handleFocusOut, true);
+    document.addEventListener('visibilitychange', this.handleVisibility);
+    window.addEventListener('blur', this.handleKeyboardBlur);
+    layer.setLine(target.line, this.getLineBounds());
+    announceReorder(entries, id, 'picked-up', this.options, this.region, this.toggle, target);
+  }
+
+  private dropKeyboard(): void {
+    const session = this.keyboardSession;
+
+    if (session === undefined) {
+      return;
+    }
+
+    const entries = readReorderEntries(this.list);
+    const from = reorderPosition(entries, session.rowId);
+    const move: ReorderMove | undefined = from === undefined ? undefined : {
+      id: session.rowId,
+      from,
+      to: {parentId: session.target.parentId, index: session.target.index},
+      beforeId: moveBeforeId(entries, session.rowId, session.target),
+      via: 'keyboard',
+    };
+    const changed = move !== undefined
+      && (move.from.parentId !== move.to.parentId || move.from.index !== move.to.index);
+
+    this.finishKeyboard(false);
+
+    if (!changed || move === undefined) {
+      announceReorder(entries, session.rowId, 'canceled', this.options, this.region, this.toggle);
+      findHandle(this.list, session.rowId)?.focus();
+
+      return;
+    }
+
+    void completeReorderMove(this.list, this.options, move, this.region, this.toggle);
+  }
+
+  private readonly handleKeyboardKeyDown = (event: KeyboardEvent): void => {
+    const session = this.keyboardSession;
+
+    if (session === undefined) {
+      return;
+    }
+
+    if (!this.list.isConnected) {
+      this.finishKeyboard(true);
+
+      return;
+    }
+
+    if (event.ctrlKey || event.altKey || event.metaKey) {
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.finishKeyboard(true, true);
+
+      return;
+    }
+
+    if (event.key === 'Tab') {
+      this.finishKeyboard(true);
+
+      return;
+    }
+
+    let target: DropTarget | undefined;
+
+    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      target = this.stepKeyboard(session, event.key === 'ArrowUp' ? -1 : 1);
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      target = this.edgeKeyboard(session, event.key === 'Home' ? 'first' : 'last');
+    }
+
+    if (target !== undefined) {
+      this.selectKeyboardTarget(session, target);
+    }
+  };
+
+  private readonly handleFocusIn = (event: FocusEvent): void => {
+    const session = this.keyboardSession;
+
+    if (session !== undefined && !event.composedPath().includes(session.handle)) {
+      const handle = event.composedPath().find((target): target is HTMLElement => {
+        return target instanceof HTMLElement && target.hasAttribute('data-mndw-reorder-handle');
+      });
+      const row = handle?.closest<HTMLElement>('[data-mndw-reorder-id]');
+
+      if (handle !== undefined && row?.dataset.mndwReorderId === session.rowId) {
+        session.handle = handle;
+      } else {
+        this.finishKeyboard(true);
+      }
+    }
+  };
+
+  private readonly handleFocusOut = (event: FocusEvent): void => {
+    const session = this.keyboardSession;
+
+    if (session === undefined || !event.composedPath().includes(session.handle)) {
+      return;
+    }
+
+    queueMicrotask(() => {
+      if (this.keyboardSession !== session) {
+        return;
+      }
+
+      const active = this.activeElementForList();
+      const handle = active instanceof HTMLElement && active.hasAttribute('data-mndw-reorder-handle')
+        ? active
+        : undefined;
+      const row = handle?.closest<HTMLElement>('[data-mndw-reorder-id]');
+
+      if (handle !== undefined && row?.dataset.mndwReorderId === session.rowId) {
+        session.handle = handle;
+      } else {
+        this.finishKeyboard(true);
+      }
+    });
+  };
+
+  private activeElementForList(): Element | null {
+    const root = this.list.getRootNode();
+
+    return root instanceof ShadowRoot ? root.activeElement : document.activeElement;
+  }
+
+  private readonly handleKeyboardBlur = (): void => {
+    this.finishKeyboard(true);
+  };
+
+  private stepKeyboard(session: KeyboardSession, direction: -1 | 1): DropTarget | undefined {
+    const current = session.places.findIndex((place) => this.samePlace(place, session.target));
+    let next = current + direction;
+    let candidate = session.places[next];
+
+    while (candidate !== undefined && this.samePlace(candidate, session.from)) {
+      next += direction;
+      candidate = session.places[next];
+    }
+
+    return candidate;
+  }
+
+  private edgeKeyboard(session: KeyboardSession, edge: 'first' | 'last'): DropTarget | undefined {
+    const places = edge === 'first' ? session.places : [...session.places].reverse();
+
+    return places.find((place) => !this.samePlace(place, session.from));
+  }
+
+  private samePlace(
+    first: {parentId: string | null; index: number},
+    second: {parentId: string | null; index: number},
+  ): boolean {
+    return first.parentId === second.parentId && first.index === second.index;
+  }
+
+  private placesFor(entries: readonly DragEntry[], id: string): DropTarget[] {
+    return reorderPlaces(entries, id, reorderGap(this.list, entries));
+  }
+
+  private selectKeyboardTarget(session: KeyboardSession, target: DropTarget): void {
+    if (this.keyboardSession !== session) {
+      return;
+    }
+
+    session.target = target;
+
+    const entries = readReorderEntries(this.list);
+
+    this.updateKeyboardMarkers(session, entries);
+    session.layer.setLine(target.line, this.getLineBounds());
+
+    if (this.scrollLineIntoView(target.line.top)) {
+      this.refreshKeyboardSession(session);
+    }
+
+    announceReorder(entries, session.rowId, 'position', this.options, this.region, this.toggle, target);
+  }
+
+  private updateKeyboardMarkers(session: KeyboardSession, entries: readonly DragEntry[]): void {
+    for (const row of [...getRows(this.list), ...getRelatedRows(this.list, session.rowId)]) {
+      row.removeAttribute('data-mndw-reorder-target');
+    }
+
+    const row = findReorderEntry(entries, session.rowId)?.element;
+
+    row?.setAttribute('data-mndw-reorder-dragging', '');
+
+    for (const related of getRelatedRows(this.list, session.rowId)) {
+      related.setAttribute('data-mndw-reorder-dragging', '');
+    }
+
+    if (session.target.parentId !== null) {
+      entries.find((entry) => entry.id === session.target.parentId)?.element
+        .setAttribute('data-mndw-reorder-target', '');
+    }
+  }
+
+  private scrollLineIntoView(top: number): boolean {
+    const bounds = this.getLineBounds();
+    const delta = top < bounds.top ? top - bounds.top : top > bounds.bottom ? top - bounds.bottom : 0;
+
+    if (delta === 0) {
+      return false;
+    }
+
+    const scroller = this.getScroller();
+
+    if (scroller === undefined) {
+      const pageScroller = document.scrollingElement ?? document.documentElement;
+
+      pageScroller.scrollTop += delta;
+    } else {
+      scroller.scrollTop += delta;
+    }
+
+    return true;
+  }
+
+  private checkKeyboardStructure(session: KeyboardSession): void {
+    if (this.keyboardSession !== session) {
+      return;
+    }
+
+    if (!this.list.isConnected || rowStructure(this.list) !== session.structure) {
+      this.finishKeyboard(true, this.shouldRestoreFocus());
+
+      return;
+    }
+
+    const handle = findHandle(this.list, session.rowId);
+
+    if (handle === undefined) {
+      this.finishKeyboard(true, this.shouldRestoreFocus());
+
+      return;
+    }
+
+    if (handle !== session.handle) {
+      session.handle = handle;
+      handle.focus();
+    }
+
+    const entries = readReorderEntries(this.list);
+
+    if (this.refreshKeyboardSession(session, entries) === undefined) {
+      this.finishKeyboard(true, this.shouldRestoreFocus());
+
+      return;
+    }
+  }
+
+  private refreshKeyboardSession(
+    session: KeyboardSession,
+    entries: readonly DragEntry[] = readReorderEntries(this.list),
+  ): DropTarget | undefined {
+    if (this.keyboardSession !== session) {
+      return undefined;
+    }
+
+    const places = this.placesFor(entries, session.rowId);
+    const target = places.find((place) => this.samePlace(place, session.target));
+
+    if (target === undefined) {
+      return undefined;
+    }
+
+    session.places = places;
+    session.target = target;
+    this.updateKeyboardMarkers(session, entries);
+    session.layer.setLine(target.line, this.getLineBounds());
+
+    return target;
+  }
+
+  private shouldRestoreFocus(): boolean {
+    const active = this.activeElementForList();
+
+    return active === null || active === document.body || !active.isConnected;
+  }
+
+  private finishKeyboard(announce: boolean, restoreFocus = false): void {
+    const session = this.keyboardSession;
+
+    if (session === undefined) {
+      return;
+    }
+
+    this.keyboardSession = undefined;
+    session.observer.disconnect();
+    document.removeEventListener('keydown', this.handleKeyboardKeyDown, true);
+    document.removeEventListener('focusin', this.handleFocusIn, true);
+    document.removeEventListener('focusout', this.handleFocusOut, true);
+    document.removeEventListener('visibilitychange', this.handleVisibility);
+    window.removeEventListener('blur', this.handleKeyboardBlur);
+
+    for (const row of [...getRows(this.list), ...getRelatedRows(this.list, session.rowId)]) {
+      row.removeAttribute('data-mndw-reorder-dragging');
+      row.removeAttribute('data-mndw-reorder-target');
+    }
+
+    if (this.session === undefined) {
+      this.list.removeAttribute('data-mndw-reorder-active');
+    }
+
+    session.layer.remove();
+
+    if (announce) {
+      announceReorder(readReorderEntries(this.list), session.rowId, 'canceled', this.options, this.region, this.toggle);
+    }
+
+    if (restoreFocus && this.list.isConnected) {
+      (findHandle(this.list, session.rowId) ?? this.list).focus();
+    }
+  }
+
+  private readonly handlePointerDown = (event: PointerEvent): void => {
     const path = event.composedPath();
     const handle = path.find((target): target is HTMLElement => {
       return target instanceof HTMLElement && target.hasAttribute('data-mndw-reorder-handle');
     });
+
+    if (this.keyboardSession !== undefined && handle !== undefined) {
+      this.finishKeyboard(true);
+    }
+
+    if (this.session !== undefined || this.options.disabled === true || !event.isPrimary || event.button !== 0) {
+      return;
+    }
 
     if (
       handle === undefined
@@ -563,6 +1125,7 @@ export class ReorderController {
   private readonly handleVisibility = (): void => {
     if (document.hidden) {
       this.finish(false);
+      this.finishKeyboard(true);
     }
   };
 
@@ -620,7 +1183,7 @@ export class ReorderController {
     session.target = resolveDrop(session.point, entries, {id: session.rowId, isGroup: own.group !== undefined}, gap);
     this.updateMarkers(session, entries);
 
-    const bounds = this.options.lineBounds?.() ?? this.defaultBounds();
+    const bounds = this.getLineBounds();
 
     session.layer?.setLine(session.target?.line, bounds);
     this.scheduleScroll(session);
@@ -645,6 +1208,10 @@ export class ReorderController {
     }
 
     return {top: 0, bottom: window.innerHeight, left: 0, right: window.innerWidth};
+  }
+
+  private getLineBounds(): Rect {
+    return this.options.lineBounds?.() ?? this.defaultBounds();
   }
 
   private scrollSpeed(session: PointerSession): number {

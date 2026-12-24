@@ -122,6 +122,22 @@ describe('DragLayer copy', () => {
   });
 });
 
+describe('DragLayer keyboard line', () => {
+  it('creates a line without a floating copy', () => {
+    const list = document.createElement('ul');
+    const source = row();
+    const layer = new DragLayer(list, source, {clientX: 30, clientY: 60}, {onMove: () => undefined}, false);
+    const line = document.querySelector<HTMLElement>('.mndw-reorder-line');
+
+    layer.setLine({top: 60, left: 20, right: 220}, {top: 0, bottom: 100, left: 0, right: 300});
+
+    expect(document.querySelector('.mndw-reorder-preview')).toBeNull();
+    expect(line?.hidden).toBe(false);
+    expect(line?.style.top).toBe('60px');
+    layer.remove();
+  });
+});
+
 describe('DragLayer preview content', () => {
   it('keeps the pointer on a short preview instead of using the original grab offset', () => {
     const list = document.createElement('ul');

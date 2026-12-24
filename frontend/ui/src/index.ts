@@ -105,6 +105,7 @@ export type {AttachedScrollbar, ScrollbarOptions, ScrollbarOverscroll} from './s
 export {attachReorder} from './reorder/reorder.js';
 export type {
   AttachedReorder,
+  ReorderAnnouncementKind,
   ReorderLabels,
   ReorderLabelValues,
   ReorderMove,

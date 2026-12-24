@@ -17,6 +17,48 @@ const makeList = (): HTMLElement => {
   return list;
 };
 
+const makeButtonList = (): HTMLElement => {
+  const list = document.createElement('ul');
+
+  list.innerHTML = ['a', 'b', 'c'].map((id) => {
+    return `<li data-mndw-reorder-id="${id}" data-mndw-reorder-label="${id.toUpperCase()}">`
+      + `<button type="button" data-mndw-reorder-handle>${id}</button>`
+      + '<button type="button" data-mndw-reorder-move="up">Up</button>'
+      + '<button type="button" data-mndw-reorder-move="down">Down</button></li>';
+  }).join('');
+  document.body.append(list);
+  layoutReorderList(list);
+
+  return list;
+};
+
+const activate = (element: HTMLElement): void => {
+  element.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 0}));
+};
+
+const pressKey = (element: HTMLElement, key: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+  const event = new KeyboardEvent('keydown', {bubbles: true, cancelable: true, key, ...init});
+
+  element.dispatchEvent(event);
+
+  return event;
+};
+
+const applyMove = (list: HTMLElement, move: ReorderMove): void => {
+  const row = list.querySelector<HTMLElement>(`[data-mndw-reorder-id="${move.id}"]`);
+  const container = move.to.parentId === null
+    ? list
+    : list.querySelector<HTMLElement>(`[data-mndw-reorder-id="${move.to.parentId}"] [data-mndw-reorder-container]`);
+  const before = move.beforeId === null
+    ? null
+    : list.querySelector<HTMLElement>(`[data-mndw-reorder-id="${move.beforeId}"]`);
+
+  if (row !== null && container !== null) {
+    container.insertBefore(row, before);
+    layoutReorderList(list);
+  }
+};
+
 const dimensions = (element: HTMLElement, scrollHeight: number, clientHeight: number): void => {
   Object.defineProperties(element, {
     scrollHeight: {configurable: true, value: scrollHeight},
@@ -26,6 +68,16 @@ const dimensions = (element: HTMLElement, scrollHeight: number, clientHeight: nu
 
 const findHandle = (list: HTMLElement, id = 'c'): HTMLElement | null => {
   return list.querySelector<HTMLElement>(`[data-mndw-reorder-id="${id}"] [data-mndw-reorder-handle]`);
+};
+
+const requireHandle = (list: HTMLElement, id: string): HTMLElement => {
+  const handle = findHandle(list, id);
+
+  if (handle === null) {
+    throw new Error(`Missing reorder handle for ${id}.`);
+  }
+
+  return handle;
 };
 
 const pointerDown = (list: HTMLElement, id = 'c', init: PointerEventInit = {}): void => {
@@ -123,6 +175,478 @@ describe('pointer drop', () => {
       .toBe('translate3d(0px, 0px, 0)');
     expect(requestFrame).toHaveBeenCalled();
 
+    controller.detach();
+  });
+});
+
+it('announces keyboard pickup and positions, skips the current place, and cancels on Escape', () => {
+  const list = makeButtonList();
+  const messages: string[] = [];
+  const onMove = vi.fn();
+  const controller = attachReorder(list, {
+    onMove,
+    announce: (text, kind) => messages.push(`${kind}:${text}`),
+  });
+  const handle = requireHandle(list, 'b');
+
+  handle.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));
+
+  expect(messages).toEqual([]);
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+
+  activate(handle);
+
+  expect(messages).toEqual([
+    'picked-up:B picked up. Position 2 of 3. Arrow keys move it, Space drops it, Escape cancels.',
+  ]);
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(true);
+  expect(list.querySelector('[data-mndw-reorder-id="b"]')?.hasAttribute('data-mndw-reorder-dragging')).toBe(true);
+  expect(document.querySelector('.mndw-reorder-preview')).toBeNull();
+
+  const arrow = pressKey(handle, 'ArrowDown');
+
+  expect(arrow.defaultPrevented).toBe(true);
+  expect(messages.at(-1)).toBe('position:Position 3 of 3');
+  pressKey(handle, 'ArrowUp');
+  expect(messages.at(-1)).toBe('position:Position 1 of 3');
+  pressKey(handle, 'Home');
+  expect(messages.at(-1)).toBe('position:Position 1 of 3');
+  pressKey(handle, 'End');
+  expect(messages.at(-1)).toBe('position:Position 3 of 3');
+
+  const firstHandle = requireHandle(list, 'a');
+
+  pressKey(handle, 'Escape');
+  activate(firstHandle);
+  pressKey(firstHandle, 'Home');
+  expect(messages.at(-1)).toBe('position:Position 2 of 3');
+
+  const parentKeydown = vi.fn();
+
+  list.parentElement?.addEventListener('keydown', parentKeydown);
+
+  const escape = pressKey(firstHandle, 'Escape');
+
+  expect(escape.defaultPrevented).toBe(true);
+  expect(parentKeydown).not.toHaveBeenCalled();
+  expect(onMove).not.toHaveBeenCalled();
+  expect(messages.at(-1)).toBe('canceled:A not moved');
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+  expect(list.querySelector('[data-mndw-reorder-dragging]')).toBeNull();
+  expect(document.querySelector('.mndw-reorder-layer')).toBeNull();
+  list.parentElement?.removeEventListener('keydown', parentKeydown);
+  controller.detach();
+});
+
+it('moves keyboard reorder into a group once and announces the applied position', async () => {
+  const list = document.createElement('ul');
+
+  list.innerHTML = '<li data-mndw-reorder-id="a" data-mndw-reorder-label="A">'
+    + '<button data-mndw-reorder-handle>A</button></li>'
+    + '<li data-mndw-reorder-id="g" data-mndw-reorder-label="Group">'
+    + '<div data-mndw-reorder-header>Group</div><ul data-mndw-reorder-container>'
+    + '<li data-mndw-reorder-id="b" data-mndw-reorder-label="B">'
+    + '<button data-mndw-reorder-handle>B</button></li></ul></li>';
+  document.body.append(list);
+  layoutReorderList(list);
+
+  const moves: ReorderMove[] = [];
+  const messages: string[] = [];
+  const controller = attachReorder(list, {
+    onMove: (move) => {
+      moves.push(move);
+      applyMove(list, move);
+    },
+    announce: (text, kind) => messages.push(`${kind}:${text}`),
+  });
+
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    callback(0);
+
+    return 1;
+  });
+
+  const handle = requireHandle(list, 'a');
+
+  activate(handle);
+  pressKey(handle, 'ArrowDown');
+
+  expect(messages.at(-1)).toBe('position:Position 1 of 2 in group Group');
+
+  activate(handle);
+  await flushMicrotasks();
+
+  expect(moves).toEqual([{
+    id: 'a',
+    from: {parentId: null, index: 0},
+    to: {parentId: 'g', index: 0},
+    beforeId: 'b',
+    via: 'keyboard',
+  }]);
+  expect(list.querySelector('[data-mndw-reorder-id="g"] > [data-mndw-reorder-container]')?.firstElementChild)
+    .toBe(list.querySelector('[data-mndw-reorder-id="a"]'));
+  expect(messages.at(-1)).toBe('moved:A moved to position 1 of 2 in group Group');
+  expect(document.activeElement).toBe(findHandle(list, 'a'));
+  controller.detach();
+});
+
+it('keeps the selected drop line inside its scroll container', () => {
+  const scroller = document.createElement('div');
+  const list = document.createElement('ul');
+
+  scroller.style.overflowY = 'auto';
+  dimensions(scroller, 1000, 100);
+  vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({
+    top: 0,
+    bottom: 100,
+    left: 0,
+    right: 300,
+    width: 300,
+    height: 100,
+  } as DOMRect);
+  list.innerHTML = ['a', 'b', 'c'].map((id) => {
+    return `<li data-mndw-reorder-id="${id}"><button data-mndw-reorder-handle>${id}</button></li>`;
+  }).join('');
+  scroller.append(list);
+  document.body.append(scroller);
+  layoutReorderList(list, {top: 200});
+
+  for (const row of list.querySelectorAll<HTMLElement>('[data-mndw-reorder-id]')) {
+    const initial = row.getBoundingClientRect();
+
+    Object.defineProperty(row, 'getBoundingClientRect', {
+      configurable: true,
+      value: () => ({...initial, top: initial.top - scroller.scrollTop, bottom: initial.bottom - scroller.scrollTop}),
+    });
+  }
+
+  const controller = attachReorder(list, {onMove: () => undefined});
+  const handle = requireHandle(list, 'b');
+
+  activate(handle);
+  pressKey(handle, 'ArrowUp');
+
+  expect(scroller.scrollTop).toBe(100);
+  expect(document.querySelector<HTMLElement>('.mndw-reorder-line')?.style.top).toBe('100px');
+  controller.cancel();
+  controller.detach();
+});
+
+it('leaves modified arrows alone and cancels keyboard reorder when Tab leaves the handle', () => {
+  const list = makeButtonList();
+  const messages: string[] = [];
+  const controller = attachReorder(list, {
+    onMove: () => undefined,
+    announce: (text, kind) => messages.push(`${kind}:${text}`),
+  });
+  const handle = requireHandle(list, 'b');
+
+  activate(handle);
+
+  const modified = pressKey(handle, 'ArrowDown', {ctrlKey: true});
+
+  expect(modified.defaultPrevented).toBe(false);
+  expect(messages).toHaveLength(1);
+
+  const tab = pressKey(handle, 'Tab');
+
+  expect(tab.defaultPrevented).toBe(false);
+  expect(messages.at(-1)).toBe('canceled:B not moved');
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+  controller.detach();
+});
+
+it('restores focus when the handle is re-rendered and cancels when disabled', async () => {
+  const list = makeButtonList();
+  const messages: string[] = [];
+  const controller = attachReorder(list, {
+    onMove: () => undefined,
+    announce: (text, kind) => messages.push(`${kind}:${text}`),
+  });
+  const handle = requireHandle(list, 'b');
+  const replacement = document.createElement('button');
+
+  replacement.dataset.mndwReorderHandle = '';
+  replacement.textContent = 'B';
+  activate(handle);
+  handle.replaceWith(replacement);
+  await Promise.resolve();
+
+  expect(document.activeElement).toBe(replacement);
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(true);
+
+  controller.update({onMove: () => undefined, disabled: true, announce: (text, kind) =>
+    messages.push(`${kind}:${text}`)});
+
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+  expect(messages.at(-1)).toBe('canceled:B not moved');
+  controller.detach();
+});
+
+it('ends keyboard pickup when handle.blur leaves focus on body', async () => {
+  const list = makeButtonList();
+  const controller = attachReorder(list, {onMove: () => undefined});
+  const handle = requireHandle(list, 'b');
+
+  handle.focus();
+  activate(handle);
+  handle.blur();
+  await Promise.resolve();
+
+  expect(document.activeElement).toBe(document.body);
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+
+  const arrow = pressKey(document.body, 'ArrowDown');
+
+  expect(arrow.defaultPrevented).toBe(false);
+  controller.detach();
+});
+
+it('restores focus to the moved row after a structure cancel when focus was lost', async () => {
+  const list = makeButtonList();
+  const controller = attachReorder(list, {onMove: () => undefined});
+  const handle = requireHandle(list, 'b');
+
+  handle.focus();
+  activate(handle);
+  list.innerHTML = ['b', 'a', 'c'].map((id) => {
+    return `<li data-mndw-reorder-id="${id}"><button data-mndw-reorder-handle>${id}</button></li>`;
+  }).join('');
+  layoutReorderList(list);
+  await Promise.resolve();
+
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+  expect(document.activeElement).toBe(requireHandle(list, 'b'));
+  controller.detach();
+});
+
+it('cancels keyboard mode when the window blurs or the list is removed', async () => {
+  const list = makeButtonList();
+  const messages: string[] = [];
+  const controller = attachReorder(list, {
+    onMove: () => undefined,
+    announce: (text, kind) => messages.push(`${kind}:${text}`),
+  });
+  const handle = requireHandle(list, 'b');
+
+  activate(handle);
+  window.dispatchEvent(new Event('blur'));
+
+  expect(messages.at(-1)).toBe('canceled:B not moved');
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+
+  activate(handle);
+  list.remove();
+  await Promise.resolve();
+
+  expect(messages.at(-1)).toBe('canceled:B not moved');
+  expect(document.querySelector('.mndw-reorder-layer')).toBeNull();
+  controller.detach();
+});
+
+it('cancels keyboard mode on the next key when the list is removed from a shadow root', () => {
+  const host = document.createElement('div');
+  const root = host.attachShadow({mode: 'open'});
+  const list = document.createElement('ul');
+  const messages: string[] = [];
+
+  list.innerHTML = ['a', 'b', 'c'].map((id) => {
+    return `<li data-mndw-reorder-id="${id}" data-mndw-reorder-label="${id.toUpperCase()}">`
+      + `<button type="button" data-mndw-reorder-handle>${id}</button></li>`;
+  }).join('');
+  root.append(list);
+  document.body.append(host);
+  layoutReorderList(list);
+
+  const controller = attachReorder(list, {
+    onMove: () => undefined,
+    announce: (text, kind) => messages.push(`${kind}:${text}`),
+  });
+  const handle = requireHandle(list, 'b');
+
+  activate(handle);
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(true);
+
+  list.remove();
+
+  const arrow = new KeyboardEvent('keydown', {bubbles: true, cancelable: true, composed: true, key: 'ArrowDown'});
+
+  document.body.dispatchEvent(arrow);
+
+  expect(arrow.defaultPrevented).toBe(false);
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+  expect(root.querySelector('.mndw-reorder-layer')).toBeNull();
+  expect(messages.at(-1)).toBe('canceled:B not moved');
+  controller.detach();
+});
+
+it('announces an unchanged keyboard drop and cancels on focus or structure changes', async () => {
+  const list = makeButtonList();
+  const messages: string[] = [];
+  const onMove = vi.fn();
+  const controller = attachReorder(list, {
+    onMove,
+    announce: (text, kind) => messages.push(`${kind}:${text}`),
+  });
+  const handle = requireHandle(list, 'b');
+
+  activate(handle);
+  activate(handle);
+
+  expect(onMove).not.toHaveBeenCalled();
+  expect(messages.at(-1)).toBe('canceled:B not moved');
+
+  activate(handle);
+
+  const outside = document.createElement('button');
+
+  document.body.append(outside);
+  outside.focus();
+
+  expect(messages.at(-1)).toBe('canceled:B not moved');
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+
+  activate(handle);
+  list.append(document.createElement('li'));
+
+  const added = list.lastElementChild;
+
+  added?.setAttribute('data-mndw-reorder-id', 'new');
+  await Promise.resolve();
+
+  expect(onMove).not.toHaveBeenCalled();
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(false);
+  expect(document.querySelector('.mndw-reorder-layer')).toBeNull();
+  controller.detach();
+});
+
+it('cancels keyboard pickup before a pointer press starts a pointer drag', () => {
+  const list = makeButtonList();
+  const messages: string[] = [];
+  const controller = attachReorder(list, {
+    onMove: () => undefined,
+    announce: (text, kind) => messages.push(`${kind}:${text}`),
+  });
+  const handle = requireHandle(list, 'c');
+
+  activate(handle);
+  pointerDown(list);
+  pointerMove();
+
+  expect(messages.at(-1)).toBe('canceled:C not moved');
+  expect(list.hasAttribute('data-mndw-reorder-active')).toBe(true);
+  expect(document.querySelector('.mndw-reorder-preview')).not.toBeNull();
+  controller.cancel();
+  controller.detach();
+});
+
+describe('move buttons', () => {
+  it('moves one place and focuses the other button when the activated one becomes disabled', async () => {
+    const list = makeButtonList();
+    const moves: ReorderMove[] = [];
+    const controller = attachReorder(list, {
+      onMove: (move) => {
+        moves.push(move);
+        applyMove(list, move);
+
+        const row = list.querySelector<HTMLElement>(`[data-mndw-reorder-id="${move.id}"]`);
+
+        if (row !== null) {
+          row.querySelector<HTMLButtonElement>('[data-mndw-reorder-move="up"]')?.toggleAttribute(
+            'disabled',
+            row.previousElementSibling === null,
+          );
+          row.querySelector<HTMLButtonElement>('[data-mndw-reorder-move="down"]')?.toggleAttribute(
+            'disabled',
+            row.nextElementSibling === null,
+          );
+        }
+      },
+    });
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+
+      return 1;
+    });
+
+    const up = list.querySelector<HTMLElement>('[data-mndw-reorder-id="b"] [data-mndw-reorder-move="up"]');
+
+    up?.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));
+    await flushMicrotasks();
+
+    expect(moves).toMatchObject([{id: 'b', from: {index: 1}, to: {index: 0}, beforeId: 'a', via: 'button'}]);
+    expect(list.firstElementChild?.getAttribute('data-mndw-reorder-id')).toBe('b');
+    expect(document.activeElement)
+      .toBe(list.querySelector('[data-mndw-reorder-id="b"] [data-mndw-reorder-move="down"]'));
+    expect(document.querySelector('[role="status"]')?.textContent).toContain('B moved to position 1 of 3');
+    controller.detach();
+  });
+
+  it('keeps focus on the activated button when it remains enabled', async () => {
+    const list = makeButtonList();
+    const controller = attachReorder(list, {
+      onMove: (move) => applyMove(list, move),
+    });
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+
+      return 1;
+    });
+
+    const down = list.querySelector<HTMLElement>('[data-mndw-reorder-id="a"] [data-mndw-reorder-move="down"]');
+
+    down?.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));
+    await flushMicrotasks();
+
+    expect(list.querySelector('[data-mndw-reorder-id="a"]')?.nextElementSibling?.getAttribute('data-mndw-reorder-id'))
+      .toBe('c');
+    expect(document.activeElement).toBe(down);
+    controller.detach();
+  });
+});
+
+describe('group move buttons', () => {
+  it('lets a grouped row leave its group with the previous-place button', async () => {
+    const list = document.createElement('ul');
+
+    list.innerHTML = '<li data-mndw-reorder-id="g" data-mndw-reorder-label="Group">'
+      + '<div data-mndw-reorder-header>Group</div><ul data-mndw-reorder-container>'
+      + '<li data-mndw-reorder-id="a" data-mndw-reorder-label="A">'
+      + '<button data-mndw-reorder-handle>A</button>'
+      + '<button data-mndw-reorder-move="up">Up</button>'
+      + '<button data-mndw-reorder-move="down">Down</button></li></ul></li>'
+      + '<li data-mndw-reorder-id="z"></li>';
+    document.body.append(list);
+    layoutReorderList(list);
+
+    const moves: ReorderMove[] = [];
+    const controller = attachReorder(list, {
+      onMove: (move) => {
+        moves.push(move);
+        applyMove(list, move);
+      },
+    });
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+
+      return 1;
+    });
+
+    list.querySelector<HTMLElement>('[data-mndw-reorder-id="a"] [data-mndw-reorder-move="up"]')
+      ?.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));
+    await flushMicrotasks();
+
+    expect(moves).toMatchObject([{
+      id: 'a',
+      from: {parentId: 'g', index: 0},
+      to: {parentId: null, index: 0},
+      beforeId: 'g',
+      via: 'button',
+    }]);
+    expect(list.firstElementChild?.getAttribute('data-mndw-reorder-id')).toBe('a');
     controller.detach();
   });
 });

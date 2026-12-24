@@ -57,8 +57,13 @@
     }
   },
   "reorder": {
+    "pickedUp": "{label} picked up.",
+    "help": "Arrow keys move it, Space drops it, Escape cancels.",
+    "position": "Position {pos} of {total}",
+    "positionInGroup": "Position {pos} of {total} in group {group}",
     "moved": "{label} moved to position {pos} of {total}",
     "movedInGroup": "{label} moved to position {pos} of {total} in group {group}",
+    "canceled": "{label} not moved",
     "itemFallback": "Item {index}"
   },
   "table": {

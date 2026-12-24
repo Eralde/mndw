@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {afterEach, describe, expect, it} from 'vitest';
 import {layoutReorderList} from '../testing/reorder.js';
-import {readReorderEntries, resolveDrop} from './drop-geometry.js';
+import {readReorderEntries, reorderPlaces, resolveDrop} from './drop-geometry.js';
 
 const makeList = (markup: string, top = 0): HTMLElement => {
   const list = document.createElement('ul');
@@ -87,6 +87,56 @@ describe('resolveDrop', () => {
     const target = resolveDrop({clientX: 5, clientY: 40}, readReorderEntries(list), leaf('a'), 4);
 
     expect(target).toMatchObject({parentId: null, index: 1, line: {top: 46, left: 0, right: 300}});
+  });
+});
+
+describe('keyboard reorder places', () => {
+  it('lists top-level and grouped insertions once in document order', () => {
+    const list = makeList(
+      '<li data-mndw-reorder-id="a"></li>'
+        + '<li data-mndw-reorder-id="g"><div data-mndw-reorder-header></div>'
+        + '<ul data-mndw-reorder-container><li data-mndw-reorder-id="b"></li>'
+        + '<li data-mndw-reorder-id="c"></li></ul></li>'
+        + '<li data-mndw-reorder-id="z"></li>',
+    );
+    const places = reorderPlaces(readReorderEntries(list), 'a', 4);
+
+    expect(places.map(({parentId, index}) => [parentId, index])).toEqual([
+      [null, 0],
+      ['g', 0],
+      ['g', 1],
+      ['g', 2],
+      [null, 1],
+      [null, 2],
+    ]);
+    expect(places[1]?.line).toEqual({top: 46, left: 24, right: 300});
+  });
+
+  it('gives an empty group one destination and removes the dragged row from its source slots', () => {
+    const list = makeList(
+      '<li data-mndw-reorder-id="g"><div data-mndw-reorder-header></div>'
+        + '<div data-mndw-reorder-container></div></li>'
+        + '<li data-mndw-reorder-id="a"></li>',
+    );
+    const places = reorderPlaces(readReorderEntries(list), 'a', 4);
+
+    expect(places.filter((place) => place.parentId === 'g')).toHaveLength(1);
+    expect(places.map(({parentId, index}) => [parentId, index])).toEqual([
+      [null, 0],
+      ['g', 0],
+      [null, 1],
+    ]);
+  });
+
+  it('does not give a group row destinations inside another group', () => {
+    const list = makeList(
+      '<li data-mndw-reorder-id="g"><div data-mndw-reorder-header></div>'
+        + '<ul data-mndw-reorder-container><li data-mndw-reorder-id="a"></li></ul></li>'
+        + '<li data-mndw-reorder-id="h"><div data-mndw-reorder-header></div>'
+        + '<ul data-mndw-reorder-container><li data-mndw-reorder-id="b"></li></ul></li>',
+    );
+
+    expect(reorderPlaces(readReorderEntries(list), 'g', 4).every((place) => place.parentId === null)).toBe(true);
   });
 });
 

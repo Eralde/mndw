@@ -256,3 +256,70 @@ export const reorderPosition = (
 export const reorderEntriesFor = (entries: readonly DragEntry[], parentId: string | null): readonly DragEntry[] => {
   return parentId === null ? entries : entries.find((entry) => entry.id === parentId)?.group?.children ?? [];
 };
+
+const withoutEntry = (entries: readonly DragEntry[], id: string): DragEntry[] => {
+  return entries.flatMap((entry) => {
+    if (entry.id === id) {
+      return [];
+    }
+
+    if (entry.group === undefined) {
+      return [entry];
+    }
+
+    return [{...entry, group: {...entry.group, children: withoutEntry(entry.group.children, id)}}];
+  });
+};
+
+const groupStartLine = (group: DragGroupGeometry): DropLine => {
+  return {
+    top: (group.header.bottom + group.childrenTop) / 2,
+    left: group.rtl ? group.header.left : group.childrenLeft,
+    right: group.rtl ? group.childrenRight : group.children[0]?.rect.right ?? group.header.right,
+  };
+};
+
+export const reorderPlaces = (entries: readonly DragEntry[], id: string, gap = 0): DropTarget[] => {
+  const dragged = findReorderEntry(entries, id);
+
+  if (dragged === undefined) {
+    return [];
+  }
+
+  const remaining = withoutEntry(entries, id);
+  const places: DropTarget[] = [];
+  const emptyTopLine = {top: blockOf(dragged).top, left: dragged.rect.left, right: dragged.rect.right};
+  const addPlace = (
+    parentId: string | null,
+    siblings: readonly DragEntry[],
+    index: number,
+    rowGap: number,
+    group?: DragGroupGeometry,
+  ): void => {
+    const line = group !== undefined && index === 0
+      ? groupStartLine(group)
+      : parentId === null && siblings.length === 0
+      ? emptyTopLine
+      : lineAt(siblings, index, rowGap);
+
+    places.push({
+      parentId,
+      index,
+      line,
+    });
+  };
+
+  for (const [index, entry] of remaining.entries()) {
+    addPlace(null, remaining, index, gap);
+
+    if (dragged.group === undefined && entry.group !== undefined) {
+      for (let childIndex = 0; childIndex <= entry.group.children.length; childIndex += 1) {
+        addPlace(entry.id, entry.group.children, childIndex, entry.group.gap, entry.group);
+      }
+    }
+  }
+
+  addPlace(null, remaining, remaining.length, gap);
+
+  return places;
+};

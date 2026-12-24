@@ -25,6 +25,8 @@ export interface ReorderMove {
   via: 'pointer' | 'keyboard' | 'button';
 }
 
+export type ReorderAnnouncementKind = 'picked-up' | 'position' | 'moved' | 'canceled';
+
 export interface ReorderLabelValues {
   label: string;
   pos: number;
@@ -33,8 +35,13 @@ export interface ReorderLabelValues {
 }
 
 export interface ReorderLabels {
+  pickedUp: (values: ReorderLabelValues) => string;
+  help: () => string;
+  position: (values: ReorderLabelValues) => string;
+  positionInGroup: (values: ReorderLabelValues) => string;
   moved: (values: ReorderLabelValues) => string;
   movedInGroup: (values: ReorderLabelValues) => string;
+  canceled: (values: ReorderLabelValues) => string;
   itemFallback: (index: number) => string;
 }
 
@@ -48,7 +55,7 @@ export type ReorderPreview = HTMLElement | ReorderPreviewResult;
 export interface ReorderOptions {
   onMove: (move: ReorderMove) => boolean | void | Promise<boolean | void>;
   labels?: Partial<ReorderLabels>;
-  announce?: (text: string, kind: 'moved') => void;
+  announce?: (text: string, kind: ReorderAnnouncementKind) => void;
   scroller?: () => HTMLElement | undefined;
   preview?: (row: HTMLElement) => ReorderPreview;
   previewContainer?: () => Element | undefined;

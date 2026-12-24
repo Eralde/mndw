@@ -168,6 +168,7 @@ const EXPECTED_PUBLIC_EXPORTS = [
   'PinState',
   'PositionSize',
   'RowKey',
+  'ReorderAnnouncementKind',
   'ReorderLabels',
   'ReorderLabelValues',
   'ReorderMove',

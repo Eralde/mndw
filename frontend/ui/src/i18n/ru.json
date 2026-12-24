@@ -57,8 +57,13 @@
     }
   },
   "reorder": {
+    "pickedUp": "{label}: перемещение начато.",
+    "help": "Стрелки перемещают, пробел подтверждает, Escape отменяет.",
+    "position": "Позиция {pos} из {total}",
+    "positionInGroup": "Позиция {pos} из {total} в группе {group}",
     "moved": "{label}: позиция {pos} из {total}",
     "movedInGroup": "{label}: позиция {pos} из {total} в группе {group}",
+    "canceled": "{label}: положение не изменено",
     "itemFallback": "Элемент {index}"
   },
   "table": {

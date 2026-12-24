@@ -286,8 +286,8 @@ describe('InternetWidget', () => {
   });
 
   it('keeps card spacing and label layout responsive', () => {
-    expect(internetWidgetSource).toMatch(/container-type:\s*inline-size/u);
-    expect(connectionCardSource).toMatch(/@container\s*\(max-width:\s*22\.5rem\)/u);
+    expect(internetWidgetSource).not.toMatch(/container-type:/u);
+    expect(connectionCardSource).toMatch(/@container\s+mndw-tile\s*\(max-width:\s*22\.5rem\)/u);
     expect(connectionCardSource).toMatch(
       /grid-template-rows:\s*var\(--mndw-type-heading-3-line-height\)\s+auto;/u,
     );

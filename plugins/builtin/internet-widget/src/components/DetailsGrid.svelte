@@ -73,7 +73,7 @@ let {name, translator, rows, columns}: Props = $props();
   color: var(--mndw-text-muted);
 }
 
-@container (max-width: 22.5rem) {
+@container mndw-tile (max-width: 22.5rem) {
   :global(.internet-widget) .details-grid {
     column-gap: var(--mndw-space-1);
   }

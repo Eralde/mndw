@@ -122,6 +122,25 @@ describe('DragLayer copy', () => {
   });
 });
 
+describe('DragLayer copy attributes', () => {
+  it('keeps names on custom elements and removes names from copied form controls', () => {
+    const list = document.createElement('ul');
+    const source = row();
+
+    source.innerHTML = '<button data-mndw-reorder-handle><mndw-icon name="menu"></mndw-icon></button>'
+      + '<input type="radio" name="device-choice">';
+    list.append(source);
+
+    const layer = new DragLayer(list, source, {clientX: 30, clientY: 60}, {onMove: () => undefined});
+    const preview = document.querySelector<HTMLElement>('.mndw-reorder-preview');
+
+    expect(preview?.querySelector('mndw-icon')?.getAttribute('name')).toBe('menu');
+    expect(preview?.querySelector('input[type="radio"]')?.hasAttribute('name')).toBe(false);
+
+    layer.remove();
+  });
+});
+
 describe('DragLayer keyboard line', () => {
   it('creates a line without a floating copy', () => {
     const list = document.createElement('ul');

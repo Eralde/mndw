@@ -74,7 +74,9 @@
     "sortBy": "Sort by {column}",
     "columnMenu": "Column menu",
     "rowFallback": "Row {index}",
-    "reordered": "{rowName} moved to position {pos} of {total}",
+    "reorderRow": "Reorder {rowName}",
+    "moveRowUp": "Move {rowName} up",
+    "moveRowDown": "Move {rowName} down",
     "invalidData": "Table data is invalid"
   }
 }

@@ -74,7 +74,9 @@
     "sortBy": "Сортировать по {column}",
     "columnMenu": "Меню столбцов",
     "rowFallback": "Строка {index}",
-    "reordered": "{rowName} перемещена на позицию {pos} из {total}",
+    "reorderRow": "Изменить положение: {rowName}",
+    "moveRowUp": "Переместить {rowName} выше",
+    "moveRowDown": "Переместить {rowName} ниже",
     "invalidData": "Данные таблицы недействительны"
   }
 }

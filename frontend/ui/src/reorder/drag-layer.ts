@@ -19,6 +19,20 @@ const rectOf = (element: Element): Rect => {
   return {top, bottom, left, right, width, height};
 };
 
+export const stripCopyAttributes = (element: HTMLElement): void => {
+  for (const attribute of [...element.attributes]) {
+    if (
+      attribute.name === 'id'
+      || attribute.name === 'tabindex'
+      || attribute.name === 'for'
+      || (attribute.name === 'name' && element.matches('input, select, textarea, button'))
+      || attribute.name.startsWith('data-mndw-reorder-')
+    ) {
+      element.removeAttribute(attribute.name);
+    }
+  }
+};
+
 const copyOf = (source: HTMLElement): HTMLElement => {
   const row = source.cloneNode(true) as HTMLElement;
   const copy = source.localName === 'li' ? document.createElement('ul') : row;
@@ -26,17 +40,7 @@ const copyOf = (source: HTMLElement): HTMLElement => {
   row.querySelectorAll('[data-mndw-reorder-skip]').forEach((element) => element.remove());
 
   for (const element of [row, ...row.querySelectorAll<HTMLElement>('*')]) {
-    for (const attribute of [...element.attributes]) {
-      if (
-        attribute.name === 'id'
-        || attribute.name === 'tabindex'
-        || attribute.name === 'name'
-        || attribute.name === 'for'
-        || attribute.name.startsWith('data-mndw-reorder-')
-      ) {
-        element.removeAttribute(attribute.name);
-      }
-    }
+    stripCopyAttributes(element);
   }
 
   row.removeAttribute('data-mndw-reorder-dragging');

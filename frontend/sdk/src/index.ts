@@ -35,7 +35,17 @@ export type {
   WidgetPluginContext,
 } from './context.js';
 export type {DeviceInfo, DeviceInfoData, DeviceUsb, Switchport, Switchports} from './context.js';
-export type {TileAction, TileActionEvent, WidgetTile} from './tile.js';
+export {classifyTileSize, TILE_SIZE_BREAKPOINTS_REM} from './tile.js';
+export type {
+  TileAction,
+  TileActionEvent,
+  TileGridSize,
+  TileHeightClass,
+  TileLayout,
+  TileSize,
+  TileWidthClass,
+  WidgetTile,
+} from './tile.js';
 export type {PageAction, PageActionEvent, PageHeaderPlacement, PluginPage} from './page.js';
 export type {PluginI18n} from './i18n.js';
 export type {Translator} from './translator.js';

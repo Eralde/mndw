@@ -1,3 +1,5 @@
+import type {Observable} from 'rxjs';
+
 /** What a header action's handler receives. */
 export interface TileActionEvent {
   /** The element to anchor a popover to: the action's button, or the header's ⋯ button when the action is
@@ -30,6 +32,81 @@ export interface TileAction {
   readonly onClick: (event: TileActionEvent) => void;
 }
 
+/** `'grid'`: the desktop dashboard. `'mobile'`: the one-column layout below the 720px breakpoint. */
+export type TileLayout = 'grid' | 'mobile';
+
+/** Width class of the plugin container, from {@link TILE_SIZE_BREAKPOINTS_REM}. */
+export type TileWidthClass = 'narrow' | 'medium' | 'wide';
+
+/** Height class of the plugin container, from {@link TILE_SIZE_BREAKPOINTS_REM}; `'auto'` in the mobile layout. */
+export type TileHeightClass = 'short' | 'medium' | 'tall' | 'auto';
+
+/** The tile's size in grid units, the numbers `onResize` gets. */
+export interface TileGridSize {
+  readonly w: number;
+  readonly h: number;
+}
+
+/** The size of the plugin container the host mounted the widget into. */
+export interface TileSize {
+  readonly layout: TileLayout;
+  /** Content-box width of the plugin container, CSS px, rounded. */
+  readonly width: number;
+  /**
+   * Content-box height of the plugin container, CSS px, rounded; null in the mobile layout, where the tile grows
+   * with its content.
+   */
+  readonly height: number | null;
+  readonly widthClass: TileWidthClass;
+  /** `'auto'` in the mobile layout. */
+  readonly heightClass: TileHeightClass;
+  /** Size in grid units in the desktop grid; null in the mobile layout. */
+  readonly grid: TileGridSize | null;
+}
+
+/**
+ * The cut-offs of the size classes, in rem so they follow the user's font size the way CSS lengths do. Each key names
+ * the class that starts at its value, inclusive: width is `medium` from `width.medium` and `wide` from `width.wide`,
+ * `narrow` below the first; height is `medium` from `height.medium` and `tall` from `height.tall`, `short` below the
+ * first. They map one to one to `@container mndw-tile (width >= 22.5rem)`.
+ */
+export const TILE_SIZE_BREAKPOINTS_REM = Object.freeze({
+  width: Object.freeze({medium: 22.5, wide: 37.5}),
+  height: Object.freeze({medium: 12.5, tall: 25}),
+});
+
+/**
+ * Picks the width and height classes for a measured size. `rootFontPx` is the root element's computed font size, the
+ * unit the rem cut-offs resolve against; it matches what an `@container` query in `rem` uses. A null height is the
+ * mobile layout and gives `'auto'`.
+ */
+export function classifyTileSize(
+  measured: {readonly width: number; readonly height: number | null},
+  rootFontPx = 16,
+): Pick<TileSize, 'widthClass' | 'heightClass'> {
+  const {width, height} = TILE_SIZE_BREAKPOINTS_REM;
+  let widthClass: TileWidthClass = 'medium';
+  let heightClass: TileHeightClass = 'auto';
+
+  if (measured.width < width.medium * rootFontPx) {
+    widthClass = 'narrow';
+  } else if (measured.width >= width.wide * rootFontPx) {
+    widthClass = 'wide';
+  }
+
+  if (measured.height !== null) {
+    heightClass = 'medium';
+
+    if (measured.height < height.medium * rootFontPx) {
+      heightClass = 'short';
+    } else if (measured.height >= height.tall * rootFontPx) {
+      heightClass = 'tall';
+    }
+  }
+
+  return {widthClass, heightClass};
+}
+
 /** The dashboard tile around a widget. */
 export interface WidgetTile {
   /** Sets the tile title. An empty title restores the plugin label. Calls after the context ends do nothing. */
@@ -50,6 +127,13 @@ export interface WidgetTile {
    * has no upper limit, and does nothing after the context ends.
    */
   fitHeight(): void;
+  /**
+   * Current size of the plugin container. It is measured before `createInstance` runs and follows changes while the
+   * plugin is mounted; after the context ends it keeps the last value.
+   */
+  readonly size: TileSize;
+  /** Emits the current size on subscribe, then on every change; completes when the plugin unmounts. */
+  readonly size$: Observable<TileSize>;
 }
 
 /** Checks the structure shared by the host and the SDK testing fixture. */

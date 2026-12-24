@@ -59,6 +59,15 @@ it('sets page text and headings in typography roles', async () => {
   expect(rule('\\.mndw-grid-tile__title')).not.toContain('font-size');
 });
 
+it('makes the plugin container an inline-size container named mndw-tile', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const rule = source.match(/\n\.mndw-grid-tile__mount\s*\{([^}]*)\}/u)?.[1] ?? '';
+
+  // Size containment would collapse the mount where fit-height and the mobile tile measure it at `height: auto`.
+  expect(rule).toContain('container: mndw-tile / inline-size;');
+  expect(rule).not.toMatch(/container-type:\s*(?:size|normal)/u);
+});
+
 it('removes first-heading margin inside settings tab panels', async () => {
   const source = await readFile(globalCss, 'utf8');
 

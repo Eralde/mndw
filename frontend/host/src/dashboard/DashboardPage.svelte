@@ -19,7 +19,6 @@ import {
 import {
   clearWidgetTileGridSize,
   destroyAllTiles,
-  ensureTileController,
   getTileController,
   refreshPluginLoadPlaceholders,
   removeTileController,
@@ -557,28 +556,17 @@ function addMobileWidget(pluginName: string): string | null {
     return null;
   }
 
-  const instanceId = getNextInstanceId(pluginName);
-  const controller = ensureTileController(
-    pluginContextServices,
-    registry,
-    pluginName,
-    instanceId,
-    requestRemoveTile,
-    services.pluginStylesheets,
-  );
-
-  if (controller === null) {
-    return null;
-  }
+  // The mobile shell creates the controller when it adopts the tile, so the plugin mounts into an attached frame.
+  const id = `widget-${getNextInstanceId(pluginName)}`;
 
   // No GridStack on mobile to auto-place: compute desktop geometry below the
   // current layout so the tile appears at the end on the next desktop visit.
-  tiles = [...tiles, {id: controller.id, ...placeTileBelowLayout(tiles, size)}];
-  mobileOrder = [...mobileOrder, controller.id];
+  tiles = [...tiles, {id, ...placeTileBelowLayout(tiles, size)}];
+  mobileOrder = [...mobileOrder, id];
 
   persistNow();
 
-  return controller.id;
+  return id;
 }
 
 function handleAddWidget(pluginName: string): string | null {

@@ -97,6 +97,11 @@ const EXPECTED_TYPE_EXPORTS = [
   'TickerTick',
   'TileAction',
   'TileActionEvent',
+  'TileGridSize',
+  'TileHeightClass',
+  'TileLayout',
+  'TileSize',
+  'TileWidthClass',
   'TokenName',
   'Translator',
   'WidgetPluginContext',
@@ -129,7 +134,9 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'RciResponseHelper',
   'PageRouteError',
   'SDK_VERSION',
+  'TILE_SIZE_BREAKPOINTS_REM',
   'TelemetryError',
+  'classifyTileSize',
   'historyStatus',
   'isBackendMaintenanceClose',
   'isKnownTelemetryUnit',
@@ -235,6 +242,16 @@ describe('SDK public surface', () => {
     const runtime = await import('./index.js');
 
     expect(Object.keys(runtime).sort()).toEqual([...EXPECTED_RUNTIME_EXPORTS].sort());
+  });
+
+  it('exports tile size helpers from their framework subpaths', () => {
+    expect(exportsOf(programOf(fileURLToPath(new URL('./svelte/index.ts', import.meta.url))))).toContain(
+      'createTileSize',
+    );
+    expect(exportsOf(programOf(fileURLToPath(new URL('./vue/index.ts', import.meta.url))))).toContain('useTileSize');
+    expect(exportsOf(programOf(fileURLToPath(new URL('./angular/index.ts', import.meta.url))))).toContain(
+      'createTileSizeSignal',
+    );
   });
 
   it('exposes the typography roles in MNDW_SCALE', () => {

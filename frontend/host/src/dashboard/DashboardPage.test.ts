@@ -70,6 +70,8 @@ vi.mock('./tile-controller.js', () => ({
     _pluginName: string,
     instanceId: string,
     onRemoveRequest: (tileId: string) => void,
+    _pluginStylesheets?: unknown,
+    placement?: {attach: (frame: HTMLElement) => void},
   ) => {
     const id = `widget-${instanceId}`;
     let frame = mobileFrames.get(id);
@@ -80,6 +82,7 @@ vi.mock('./tile-controller.js', () => ({
     }
 
     removeCallbacks.set(id, onRemoveRequest);
+    placement?.attach(frame);
 
     return {id, frame};
   }),
@@ -473,6 +476,7 @@ describe('DashboardPage', () => {
       'broken:5',
       expect.any(Function),
       expect.anything(),
+      {layout: 'mobile', attach: expect.any(Function)},
     );
     expect(mobile.target.querySelector('.mndw-mobile-tile')).not.toBeNull();
     expect(mobile.target.querySelector('mndw-empty-state')).toBeNull();
@@ -634,6 +638,7 @@ describe('DashboardPage', () => {
         'clock:1',
         expect.any(Function),
         expect.anything(),
+        {layout: 'mobile', attach: expect.any(Function)},
       );
     } else {
       expect(addWidgetTile).toHaveBeenCalledTimes(3);
@@ -1636,6 +1641,7 @@ describe('DashboardPage', () => {
       'clock:1',
       expect.any(Function),
       expect.anything(),
+      {layout: 'mobile', attach: expect.any(Function)},
     );
     expect(toast.toasts).toHaveLength(0);
     expect(localStorage.getItem('mndw:plugin:clock:instance:clock:1:settings')).toBe('saved');

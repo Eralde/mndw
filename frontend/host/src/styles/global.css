@@ -669,8 +669,12 @@ h4 {
   padding: var(--mndw-tile-inset);
 }
 
-/* The widget's container inside the scrolling body: a widget root with `height: 100%` fills the body. */
+/* The widget's container inside the scrolling body: a widget root with `height: 100%` fills the body.
+   It is the named width container `mndw-tile` that plugins query (`@container mndw-tile (width < 22.5rem)`).
+   Inline-size only: fit-height and the mobile tile measure it at `height: auto`, which size containment would
+   collapse. The host mirrors the size classes in `data-mndw-tile-layout|width|height` on this element. */
 .mndw-grid-tile__mount {
+  container: mndw-tile / inline-size;
   height: 100%;
 }
 

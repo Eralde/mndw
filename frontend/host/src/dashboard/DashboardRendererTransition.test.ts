@@ -42,7 +42,15 @@ vi.mock('../runtime/plugin-registry.js', async (importOriginal) => ({
 vi.mock('./widget-mount.js', () => ({mountWidgetTile}));
 
 vi.mock('./tile-controller.js', () => ({
-  ensureTileController: vi.fn((_services: unknown, _registry: unknown, _pluginName: string, instanceId: string) => {
+  ensureTileController: vi.fn((
+    _services: unknown,
+    _registry: unknown,
+    _pluginName: string,
+    instanceId: string,
+    _onRemoveRequest: unknown,
+    _pluginStylesheets: unknown,
+    placement?: {attach: (frame: HTMLElement) => void},
+  ) => {
     const id = `widget-${instanceId}`;
     let controller = controllers.get(id);
 
@@ -58,7 +66,10 @@ vi.mock('./tile-controller.js', () => ({
       frame.appendChild(body);
       controller = {id, frame, body, mount: container};
       controllers.set(id, controller);
+      placement?.attach(frame);
       mountWidgetTile(container, {}, {});
+    } else {
+      placement?.attach(controller.frame);
     }
 
     return controller;

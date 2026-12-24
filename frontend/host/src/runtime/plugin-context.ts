@@ -10,6 +10,7 @@ import {
   type PluginToasts,
   type TelemetryGathering,
   type TileAction,
+  type TileSize,
   type WidgetTile,
 } from '@mndw/sdk';
 import {createPluginTimers} from '@mndw/sdk/internal/timers';
@@ -47,10 +48,24 @@ export interface PluginContextHandle {
   dispose: OverlayDispose;
 }
 
+/** The size a widget context reports when the host gave it no tile to measure. */
+const UNMEASURED_TILE_SIZE: TileSize = Object.freeze({
+  layout: 'grid',
+  width: 0,
+  height: 0,
+  widthClass: 'narrow',
+  heightClass: 'short',
+  grid: null,
+});
+
 export interface TileContextHost {
   setActions(actions: readonly TileAction[]): void;
   useHeaderSlot(): HTMLElement;
   fitHeight(): void;
+  /** The tile's current size; the host keeps it up to date while the tile exists. */
+  getSize(): TileSize;
+  /** Calls the listener with each later size change; returns the unsubscribe. */
+  subscribeSize(listener: (size: TileSize) => void): () => void;
   clear(): void;
 }
 
@@ -335,6 +350,8 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
   const leaveScope = Symbol(`leave:${entry.name}:${instanceId}`);
   const events = eventStream.createFacade(eventFacadeId, entry.name, entry.capabilities ?? [], lifetime);
   let disposed = false;
+  let endedSize: TileSize | undefined;
+  const readTileSize = (): TileSize => tileHost?.getSize() ?? UNMEASURED_TILE_SIZE;
   const pluginToasts = createPluginToastFacade(
     services.toast,
     entry,
@@ -350,6 +367,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     }
 
     disposed = true;
+    endedSize = readTileSize();
     tileHost?.clear();
     pageHost?.clear();
     leaveGuards?.disposeScope(leaveScope);
@@ -374,6 +392,14 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
       let slot: HTMLElement | null = null;
 
       return {
+        get size(): TileSize {
+          return endedSize ?? readTileSize();
+        },
+        size$: hostValue$(
+          readTileSize,
+          (listener) => tileHost?.subscribeSize(listener) ?? ((): void => {}),
+          lifetime,
+        ),
         setTitle: setTileTitleForContext,
         setActions: (actions): void => {
           if (disposed) {

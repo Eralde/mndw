@@ -7,6 +7,7 @@ import {
   type TelemetryClient,
   type TelemetryGathering,
   type TileAction,
+  type TileSize,
 } from '@mndw/sdk';
 import {PLUGIN_RCI_MANAGER_METHODS} from '@mndw/sdk-internal';
 import {EMPTY, of} from 'rxjs';
@@ -177,6 +178,41 @@ function pageEntry(): PageListEntry {
     ...widgetEntry(),
     type: 'page',
     route: '/demo',
+  };
+}
+
+const measuredSize = (width: number): TileSize => ({
+  layout: 'grid',
+  width,
+  height: 240,
+  widthClass: width < 360 ? 'narrow' : 'medium',
+  heightClass: 'medium',
+  grid: {w: 4, h: 4},
+});
+
+/** The size half of a tile host: a current value and a way to publish a new one. */
+function createSizeHost(initial: TileSize): {
+  getSize: () => TileSize;
+  subscribeSize: (listener: (size: TileSize) => void) => () => void;
+  publish: (size: TileSize) => void;
+} {
+  let current = initial;
+  const listeners = new Set<(size: TileSize) => void>();
+
+  return {
+    getSize: () => current,
+    subscribeSize: (listener) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+    publish: (size) => {
+      current = size;
+
+      for (const listener of listeners) {
+        listener(size);
+      }
+    },
   };
 }
 
@@ -383,6 +419,7 @@ describe('createPluginContext', () => {
       useHeaderSlot: vi.fn(() => document.createElement('div')),
       fitHeight: vi.fn(),
       clear: vi.fn(),
+      ...createSizeHost(measuredSize(480)),
     });
     const actionsHost = makeTileHost();
     const actionsHandle = createPluginContext({
@@ -435,6 +472,7 @@ describe('createPluginContext', () => {
       useHeaderSlot,
       fitHeight,
       clear,
+      ...createSizeHost(measuredSize(480)),
     };
     const handle = createPluginContext({
       entry: widgetEntry(),
@@ -474,6 +512,47 @@ describe('createPluginContext', () => {
     expect(detachedSlot.isConnected).toBe(false);
   });
 
+  it('gives a widget the tile size, follows changes, and freezes it when the context ends', () => {
+    const sizeHost = createSizeHost(measuredSize(480));
+    const handle = createPluginContext({
+      entry: widgetEntry(),
+      instanceId: 'demo:size',
+      hostInfo,
+      deviceInfo,
+      tile: {
+        setActions: vi.fn(),
+        useHeaderSlot: vi.fn(() => document.createElement('div')),
+        fitHeight: vi.fn(),
+        clear: vi.fn(),
+        ...sizeHost,
+      },
+    });
+    const context = handle.context;
+
+    if (context.kind !== 'widget') {
+      throw new Error('expected a widget context');
+    }
+
+    const seen: number[] = [];
+    const complete = vi.fn();
+
+    context.tile.size$.subscribe({next: (size) => seen.push(size.width), complete});
+
+    expect(context.tile.size.width).toBe(480);
+
+    sizeHost.publish(measuredSize(300));
+
+    expect(context.tile.size.widthClass).toBe('narrow');
+    expect(seen).toEqual([480, 300]);
+
+    handle.dispose();
+    sizeHost.publish(measuredSize(900));
+
+    expect(complete).toHaveBeenCalledOnce();
+    expect(seen).toEqual([480, 300]);
+    expect(context.tile.size.width).toBe(300);
+  });
+
   it('copies action objects before passing them to the host', () => {
     const setActions = vi.fn<NonNullable<CreatePluginContextOptions['tile']>['setActions']>();
     const tileHost: NonNullable<CreatePluginContextOptions['tile']> = {
@@ -481,6 +560,7 @@ describe('createPluginContext', () => {
       useHeaderSlot: vi.fn(() => document.createElement('div')),
       fitHeight: vi.fn(),
       clear: vi.fn(),
+      ...createSizeHost(measuredSize(480)),
     };
     const handle = createPluginContext({
       entry: widgetEntry(),

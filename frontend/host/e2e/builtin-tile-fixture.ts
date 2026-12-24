@@ -349,6 +349,10 @@ async function mountWidget(): Promise<void> {
         },
         useHeaderSlot: (): HTMLElement => headerMount.useHeaderSlot(),
         fitHeight: (): void => headerMount.fitHeight(),
+        get size() {
+          return fixture.context.tile.size;
+        },
+        size$: fixture.context.tile.size$,
       },
     },
   });

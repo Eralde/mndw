@@ -102,6 +102,17 @@ export {MNDW_RADIO_CHANGE_EVENT, MNDW_RADIO_TAG, MndwRadio} from './radio/radio.
 export {MNDW_SCROLL_AREA_TAG, MndwScrollArea} from './scroll-area/scroll-area.js';
 export {attachScrollbar} from './scroll-area/attach-scrollbar.js';
 export type {AttachedScrollbar, ScrollbarOptions, ScrollbarOverscroll} from './scroll-area/attach-scrollbar.js';
+export {attachReorder} from './reorder/reorder.js';
+export type {
+  AttachedReorder,
+  ReorderLabels,
+  ReorderLabelValues,
+  ReorderMove,
+  ReorderOptions,
+  ReorderPosition,
+  ReorderPreview,
+  ReorderPreviewResult,
+} from './reorder/reorder.js';
 export {ScrollbarController} from './scroll-area/scrollbar-controller.js';
 export {MNDW_SEGMENT_CHANGE_EVENT, MNDW_SEGMENT_TAG, MndwSegment} from './segmented/segment.js';
 export {MNDW_SEGMENTED_TAG, MndwSegmented} from './segmented/segmented.js';

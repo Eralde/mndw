@@ -56,6 +56,11 @@
       "stepMismatch": "Значение должно быть кратно {step}."
     }
   },
+  "reorder": {
+    "moved": "{label}: позиция {pos} из {total}",
+    "movedInGroup": "{label}: позиция {pos} из {total} в группе {group}",
+    "itemFallback": "Элемент {index}"
+  },
   "table": {
     "selectRow": "Выбрать {rowName}",
     "expandRow": "Развернуть {rowName}",

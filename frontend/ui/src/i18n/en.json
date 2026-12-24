@@ -56,6 +56,11 @@
       "stepMismatch": "Value must be a multiple of {step}."
     }
   },
+  "reorder": {
+    "moved": "{label} moved to position {pos} of {total}",
+    "movedInGroup": "{label} moved to position {pos} of {total} in group {group}",
+    "itemFallback": "Item {index}"
+  },
   "table": {
     "selectRow": "Select {rowName}",
     "expandRow": "Expand {rowName}",

@@ -27,8 +27,12 @@ export function openNodeDrawer(
           const subscription = source.open(nodeId, layer.signal).subscribe((node) => {
             ref.setInput('node', node);
           });
+          const removal = ref.instance.closeRequested.subscribe(() => layer.close(undefined, 'action'));
 
-          return () => subscription.unsubscribe();
+          return () => {
+            subscription.unsubscribe();
+            removal.unsubscribe();
+          };
         },
       });
     },

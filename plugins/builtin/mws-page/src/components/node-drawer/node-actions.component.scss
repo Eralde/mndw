@@ -1,0 +1,56 @@
+:host {
+  display: block;
+  color: var(--mndw-text);
+  font-family: var(--mndw-font-sans);
+}
+
+.node-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+
+  // The Wi-Fi power block above ends without a margin of its own.
+  margin-top: 1.5rem;
+
+  h4 {
+    margin: 0;
+  }
+
+  p {
+    margin: 0;
+  }
+
+  // An empty status region must not add a gap of its own, so the reboot button, its region and its notices share one
+  // group; the notices carry their own top margin.
+  .action-group {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .action-group .action-notice {
+    margin-top: 0.5rem;
+  }
+
+  .action-row {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    align-items: center;
+  }
+
+  .action-hint {
+    color: var(--mndw-text-subtle);
+  }
+
+  .action-notice {
+    color: var(--mndw-text);
+
+    &.warning {
+      color: var(--mndw-warning);
+    }
+
+    &.error {
+      color: var(--mndw-danger);
+    }
+  }
+}

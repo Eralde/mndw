@@ -25,6 +25,7 @@ import {NodeLoadService} from '../../services/node-load.service';
 import {WlanConfigStore} from '../../services/wlan-config.store';
 import {backhaulRadio} from '../mws-graph/link-quality';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
+import {NodeActionsComponent} from './node-actions.component';
 import {buildSettingsNetworks} from '../node-settings/settings-networks';
 import {NodeSettingsStore} from '../../services/node-settings.store';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
@@ -113,7 +114,7 @@ const NODE_NAME_ERROR_KEYS: Record<NodeNameValidationErrorCode, Exclude<ErrorTra
   standalone: true,
   templateUrl: './node-drawer.component.html',
   styleUrls: ['./node-drawer.component.scss'],
-  imports: [MndwScrollbarDirective, NodeSettingsComponent],
+  imports: [MndwScrollbarDirective, NodeActionsComponent, NodeSettingsComponent],
   providers: [NodeSettingsStore],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
@@ -147,6 +148,8 @@ export class NodeDrawerComponent implements OnDestroy {
 
   public readonly node = input<MwsNode | null>(null);
   public readonly renamed = output<string>();
+  /** The extender was removed, so there is nothing left to show: the host closes the drawer. */
+  public readonly closeRequested = output<void>();
   protected readonly alerts = computed<readonly NodeAlert[]>(() => {
     const node = this.node();
 
@@ -520,6 +523,19 @@ export class NodeDrawerComponent implements OnDestroy {
 
   protected settingsSaveDisabled(): boolean {
     return this.nodeSettings()?.saveDisabled() ?? true;
+  }
+
+  /** A settings save or re-read is running; the actions wait for it. */
+  protected actionsBusy(): boolean {
+    return this.settingsSaving() || this.settingsStore.reconciliation() !== 'idle';
+  }
+
+  protected hasFixedIp(): boolean {
+    return this.settingsStore.baseline()?.staticIpEnabled === true;
+  }
+
+  protected onNodeRemoved(): void {
+    this.closeRequested.emit();
   }
 
   protected settingsSaving(): boolean {

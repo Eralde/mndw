@@ -17,7 +17,7 @@ import {MwsDataService} from '../../services/mws-data.service';
 import {MwsWriteService} from '../../services/mws-write.service';
 import {NodeLoadService} from '../../services/node-load.service';
 import {type WlanConfigState, WlanConfigStore} from '../../services/wlan-config.store';
-import {MWS_RENAME_API, RCI_MANAGER, TRANSLATOR} from '../../tokens';
+import {MWS_RENAME_API, OVERLAY, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
 import drawerTemplate from './node-drawer.component.html?raw';
 import {NodeDrawerComponent} from './node-drawer.component';
@@ -118,6 +118,7 @@ describe('NodeDrawerComponent alerts', () => {
         {provide: MwsWriteService, useValue: {setPower: vi.fn(), setName: vi.fn()}},
         {provide: WlanConfigStore, useValue: {security: securitySignal, state: stateSignal, refresh}},
         {provide: RCI_MANAGER, useValue: pluginContext.context.device.rci},
+        {provide: OVERLAY, useValue: {confirm: vi.fn(), open: vi.fn()}},
         {provide: TRANSLATOR, useValue: testI18n},
       ],
     }).compileComponents();

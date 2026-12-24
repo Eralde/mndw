@@ -1,0 +1,51 @@
+/* The host overlay mounts this form into its own shell body, outside the map
+   root, so the form carries the plugin class itself. */
+.mws-page.node-remove-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mndw-space-3);
+  min-width: min(24rem, 100%);
+  color: var(--mndw-text);
+  font-family: var(--mndw-font-sans);
+
+  p {
+    margin: 0;
+  }
+
+  .remove-warning {
+    color: var(--mndw-warning);
+  }
+
+  .remove-impact {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mndw-space-2);
+
+    ul {
+      margin: 0;
+      padding-inline-start: var(--mndw-space-5);
+    }
+  }
+
+  .remove-related {
+    display: flex;
+    flex-direction: column;
+    gap: var(--mndw-space-2);
+    margin: 0;
+    padding: var(--mndw-space-3);
+    border: var(--mndw-border-w) solid var(--mndw-border);
+    border-radius: var(--mndw-radius-md);
+
+    legend {
+      padding-inline: var(--mndw-space-1);
+      color: var(--mndw-text-subtle);
+      font: var(--mndw-type-caption);
+    }
+  }
+
+  .remove-actions {
+    display: flex;
+    gap: var(--mndw-space-2);
+    justify-content: flex-end;
+  }
+}

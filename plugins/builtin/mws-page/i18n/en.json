@@ -393,6 +393,36 @@
     "no-match": "No events of the selected types",
     "stream-failed": "Transition log stream failed."
   },
+  "node-actions": {
+    "title": "Actions",
+    "reboot": "Reboot",
+    "reboot-title": "Reboot {name}?",
+    "reboot-message": "{name} will restart and be offline for a few minutes.",
+    "rebooting": "Rebooting…",
+    "reboot-started": "Reboot started. The extender will be back in a few minutes.",
+    "reboot-unconfirmed": "The extender did not confirm the reboot. It may be restarting; check its status in a minute.",
+    "reboot-busy": "A reboot was started less than a minute ago.",
+    "reboot-failed": "Could not reboot the extender.",
+    "reboot-needs-extra": "Reboot needs extra features.",
+    "offline": "The extender is offline.",
+    "remove": "Remove from Wi-Fi System",
+    "remove-title": "Remove {name}?",
+    "remove-message": "{name} ({model}) will leave the Wi-Fi System and its settings will return to factory defaults. To add it back, open the Wi-Fi System page in the device's web interface.",
+    "remove-offline": "The extender is offline now. It may need a manual factory reset before it can be added again.",
+    "remove-unpin": "Clients allowed to connect only to this node: {count}. They will be allowed on all nodes again.",
+    "related": "Related actions",
+    "forget-name": "Remove extender registration",
+    "release-ip": "Release extender IP address",
+    "remove-confirm": "Remove",
+    "removing": "Removing…",
+    "remove-failed": "Could not remove the extender."
+  },
+  "node-impact": {
+    "clients": "Clients that will lose connection: {count}",
+    "more": "and {count} more",
+    "extenders": "Extenders connected through it will lose connection too, and may reconnect through another node: {names}",
+    "none": "No clients are connected to it now."
+  },
   "error": {
     "invalid-name": "Invalid name.",
     "name-empty": "Name cannot be empty.",

@@ -228,6 +228,12 @@
                 <p class="power-error" role="alert">{{ errorMessage }}</p>
               }
             </section>
+            <mws-node-actions
+              [node]="n"
+              [busy]="actionsBusy()"
+              [hasFixedIp]="hasFixedIp()"
+              (removed)="onNodeRemoved()"
+            />
           </mndw-tab-panel>
         }
 

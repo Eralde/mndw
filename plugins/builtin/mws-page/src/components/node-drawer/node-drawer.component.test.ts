@@ -2,6 +2,7 @@ import '@angular/compiler';
 import {readFileSync} from 'node:fs';
 import {type WritableSignal, signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
+import {By} from '@angular/platform-browser';
 import {type TestI18n, type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -15,8 +16,9 @@ import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {NodeLoadService} from '../../services/node-load.service';
 import {MwsWriteService} from '../../services/mws-write.service';
 import {WlanConfigStore} from '../../services/wlan-config.store';
-import {MWS_RENAME_API, RCI_MANAGER, TRANSLATOR} from '../../tokens';
+import {MWS_RENAME_API, OVERLAY, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import drawerTemplate from './node-drawer.component.html?raw';
+import {NodeActionsComponent} from './node-actions.component';
 import {NodeDrawerComponent, RECONCILE_RETRY_DELAY_MS} from './node-drawer.component';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
@@ -163,6 +165,7 @@ describe('NodeDrawerComponent', () => {
         {provide: WlanConfigStore, useValue: {security: signal(null), state: signal('ready'), refresh: vi.fn()}},
         {provide: MwsWriteService, useValue: {setPower, setName}},
         {provide: RCI_MANAGER, useValue: pluginContext.context.device.rci},
+        {provide: OVERLAY, useValue: {confirm: vi.fn(), open: vi.fn()}},
         {provide: TRANSLATOR, useValue: testI18n},
       ],
     }).compileComponents();
@@ -281,6 +284,35 @@ describe('NodeDrawerComponent', () => {
     expect(open).toHaveBeenCalledWith('about:blank', '_blank');
     expect((popup as unknown as {location: {href: string}}).location.href).toBe('https://example.test/auth');
     open.mockRestore();
+  });
+
+  it('shows the node actions in the Settings tab of an extender, never of the controller', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+
+    const section = fixture.nativeElement.querySelector('mndw-tab-panel[for="settings"] mws-node-actions');
+
+    expect(section?.querySelector('[data-action="reboot"]')).not.toBeNull();
+    expect(section?.querySelector('[data-action="remove"]')).not.toBeNull();
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), CONTROLLER.mac));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('mws-node-actions')).toBeNull();
+  });
+
+  it('closes itself when the extender was removed', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const closeRequested = vi.fn();
+
+    fixture.componentInstance.closeRequested.subscribe(closeRequested);
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+    fixture.debugElement.query(By.directive(NodeActionsComponent)).componentInstance.removed.emit();
+
+    expect(closeRequested).toHaveBeenCalledOnce();
   });
 
   it('skips auth-url when the popup is blocked', async () => {

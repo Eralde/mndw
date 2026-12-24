@@ -1,0 +1,78 @@
+:host {
+  display: block;
+}
+
+.client-limits {
+  display: grid;
+  gap: var(--mndw-space-4);
+  padding-top: var(--mndw-space-3);
+  border-top: 1px solid var(--mndw-border);
+}
+
+.client-limit-group {
+  display: grid;
+  gap: var(--mndw-space-2);
+}
+
+h5 {
+  margin: 0;
+  font: var(--mndw-type-heading-3);
+}
+
+.client-limits-hint,
+.client-limits-note {
+  margin: 0;
+  color: var(--mndw-text-subtle);
+}
+
+.client-limit-nodes {
+  display: grid;
+  gap: var(--mndw-space-2);
+}
+
+.client-limit-nodes mndw-checkbox {
+  align-items: flex-start;
+}
+
+.client-limit-chip {
+  display: inline-block;
+  margin-left: var(--mndw-space-2);
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-caption);
+}
+
+.client-limits-link {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--mndw-accent);
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+
+  &:disabled {
+    color: var(--mndw-text-subtle);
+    cursor: default;
+  }
+}
+
+.client-limit-bands {
+  display: grid;
+  gap: var(--mndw-space-2);
+}
+
+.client-limit-bands mndw-field,
+.client-limit-bands mndw-select {
+  width: 100%;
+}
+
+.settings-error {
+  margin: 0;
+  color: var(--mndw-danger);
+}
+
+.settings-state {
+  margin: 0;
+  color: var(--mndw-text-subtle);
+}

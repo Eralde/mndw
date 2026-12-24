@@ -69,6 +69,11 @@ h4 {
   font: var(--mndw-type-heading-3);
 }
 
+.client-limits-note {
+  margin: 0;
+  color: var(--mndw-text-subtle);
+}
+
 .settings-actions {
   display: flex;
   flex-wrap: wrap;

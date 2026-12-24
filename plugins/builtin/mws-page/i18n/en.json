@@ -319,6 +319,28 @@
     "client-uptime": "Uptime",
     "gone": "This node is offline / no longer reported by the controller."
   },
+  "client-limits": {
+    "nodes": "Wi-Fi System nodes open for connection",
+    "nodes-hint": "By default, clients are able to roam between all the Wi-Fi System's nodes. When needed, you can specify selected nodes, thus restricting the roaming zone for that client.",
+    "allow-all": "Allow all nodes",
+    "node-offline": "offline",
+    "node-current": "connected now",
+    "none-selected": "Choose at least one node.",
+    "stale": "Also allowed on a node that is no longer in the Wi-Fi System; it will be cleared on save.",
+    "bands": "Wi-Fi bands open for connection",
+    "band-both": "Both bands",
+    "band-only": "{band} only",
+    "band-other": "Other",
+    "band-hint": "A device that does not support the chosen band will not connect.",
+    "segment": "Segment {name}",
+    "wired": "Applies when the client connects over Wi-Fi.",
+    "unregistered": "Give the client a name to set Wi-Fi limits.",
+    "load-failed": "Could not load the Wi-Fi limits.",
+    "leaves-current": "The client will disconnect from {node} and reconnect to one of the chosen nodes.",
+    "confirm-title": "Save the Wi-Fi limits?",
+    "confirm": "Save anyway",
+    "zone-clear-failed": "Could not clear a stale node limit. The client may end up allowed nowhere."
+  },
   "edit-dialog": {
     "title": "Edit extender",
     "loading": "Loading current settings…",

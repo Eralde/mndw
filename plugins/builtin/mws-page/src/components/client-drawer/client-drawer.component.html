@@ -66,11 +66,20 @@
             <span class="settings-error" data-field-error="static-ip" role="alert">{{ staticIpError() }}</span>
           }
         </mndw-field>
+        @if (showUnregisteredLine()) {
+          <p class="client-limits-note" data-client-limits="unregistered">{{ t('client-limits.unregistered') }}</p>
+        } @else if (showLimitsSection()) {
+          <mws-client-limits
+            [details]="current"
+            [pending]="pending()"
+            (retryRequested)="retryClientLimits()"
+          ></mws-client-limits>
+        }
         <div class="settings-actions">
           <mndw-button
             variant="secondary"
             data-action="cancel-settings"
-            [disabled]="saveDisabled()"
+            [disabled]="cancelDisabled()"
             (click)="cancelChanges()"
           >{{ t('drawer.cancel') }}</mndw-button>
           <mndw-button
@@ -85,6 +94,9 @@
         }
         @if (saveSuccess()) {
           <p class="settings-success" data-save-success role="status">{{ t('drawer.client-settings-saved') }}</p>
+        }
+        @if (saveWarning()) {
+          <p class="settings-error" data-save-warning role="alert">{{ saveWarning() }}</p>
         }
       }
     </section>

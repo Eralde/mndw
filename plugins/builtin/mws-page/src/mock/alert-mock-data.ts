@@ -48,7 +48,7 @@ export function createMockWlanSecurity(): WlanSecurity {
       id: 'Secure__',
       ssid: 'Home Secure',
       enabled: true,
-      bands: ['1'],
+      bands: ['0', '1'],
       segment: 'Bridge1',
       encryption: 'wpa3',
       hasPsk: true,

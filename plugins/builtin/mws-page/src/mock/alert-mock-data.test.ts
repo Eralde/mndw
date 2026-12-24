@@ -1,4 +1,5 @@
 import {describe, expect, it} from 'vitest';
+import {dualBandSegments} from '../api/client-wifi-limits';
 import {alertsByNode} from '../domain/mws/node-alerts-map';
 import {createLargeMockSnapshot, extenderMac} from './large-mock-data';
 import {applyAlertMockNodes, createMockWlanSecurity} from './alert-mock-data';
@@ -59,5 +60,6 @@ describe('alert mock data', () => {
     expect(security.networks.some((network) => network.enabled && network.encryption === 'wpa3')).toBe(true);
     expect(security.networks.some((network) => network.encryption === 'owe')).toBe(false);
     expect(security.radiusSegments.size).toBe(0);
+    expect(dualBandSegments(security.networks)).toEqual(['Bridge0', 'Bridge1']);
   });
 });

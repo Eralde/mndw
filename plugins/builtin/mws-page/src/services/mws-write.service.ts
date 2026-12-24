@@ -1,8 +1,10 @@
 import {Injectable, inject} from '@angular/core';
-import {type BackendClient, type PluginRciManager, type RciQuery, RciResponseHelper} from '@mndw/sdk';
+import {type BackendClient, BackendError, type PluginRciManager, type RciQuery, RciResponseHelper} from '@mndw/sdk';
 import type {ClientBandChoice, WritableClientBandChoice} from '../api/client-wifi-limits';
 import {
   type MwsPortRole,
+  type RemoveExtenderOptions,
+  buildRemoveExtenderQueries,
   buildSetAutoApShutdownQueries,
   buildSetAutoUpdateQueries,
   buildSetAutoUpdateScheduleQueries,
@@ -18,6 +20,7 @@ import {
 } from '../api/mws-rci-write';
 import {isValidIpv4} from '../api/ipv4';
 import {validateNodeName} from '../api/node-name';
+import type {MwsNode} from '../domain/mws/mws.types';
 import {MWSD_BACKEND, RCI_MANAGER} from '../tokens';
 import {MwsDataService} from './mws-data.service';
 
@@ -66,6 +69,25 @@ export interface ClientSettingsChanges {
   zone?: ClientZoneChange;
   bands?: readonly ClientBandChange[];
 }
+
+/**
+ * What a reboot request came to. `started` and `rejected` are answers of the extender (`ok` true or false); the rest
+ * are the typed refusals and failures of `mwsd`:
+ * - `in-progress`: 409, a reboot of this node was accepted less than a minute ago, nothing was sent;
+ * - `unconfirmed`: 502 `DEVICE_UNCONFIRMED` (the request left but the answer did not come back) or
+ *   `DEVICE_RESPONSE_INVALID` (the answer could not be read); the extender may be restarting either way;
+ * - `session-unavailable`: 503, `mwsd` has no live session to the extender, nothing was sent;
+ * - `not-permitted`: 403, the page has no write grant, nothing was sent;
+ * - `failed`: any other refusal or device failure, with the message `mwsd` gave when it gave one.
+ */
+export type MwsRebootResult =
+  | {kind: 'started'; result: MwsWriteResult}
+  | {kind: 'rejected'; result: MwsWriteResult}
+  | {kind: 'in-progress'}
+  | {kind: 'unconfirmed'}
+  | {kind: 'session-unavailable'}
+  | {kind: 'not-permitted'}
+  | {kind: 'failed'; message: string | null};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -118,6 +140,51 @@ function normalizeRciStatus(response: unknown): MwsWriteStatus[] | null {
       message: typeof entry.message === 'string' ? entry.message : '',
     };
   });
+}
+
+/** The `{error, message}` body `mwsd` sends with a refused write; `null` when the body is something else. */
+function readWriteError(error: BackendError): {code: string | null; message: string | null} {
+  let body: unknown = null;
+
+  try {
+    body = typeof error.details === 'string' ? JSON.parse(error.details) : null;
+  } catch {
+    body = null;
+  }
+
+  const record = isRecord(body) ? body : {};
+
+  return {
+    code: typeof record.error === 'string' ? record.error : null,
+    message: typeof record.message === 'string' && record.message !== '' ? record.message : null,
+  };
+}
+
+function mapRebootError(error: BackendError): MwsRebootResult | null {
+  if (error.code !== 'HTTP_ERROR') {
+    return null;
+  }
+
+  const {code, message} = readWriteError(error);
+
+  if (code === 'REBOOT_IN_PROGRESS' || (code === null && error.status === 409)) {
+    return {kind: 'in-progress'};
+  }
+
+  // `mwsd` starts its reboot guard for both: the request left, so the extender may be restarting.
+  if (code === 'DEVICE_UNCONFIRMED' || code === 'DEVICE_RESPONSE_INVALID') {
+    return {kind: 'unconfirmed'};
+  }
+
+  if (code === 'PERSISTENT_SESSION_UNAVAILABLE' || (code === null && error.status === 503)) {
+    return {kind: 'session-unavailable'};
+  }
+
+  if (code === 'WRITE_NOT_PERMITTED' || (code === null && error.status === 403)) {
+    return {kind: 'not-permitted'};
+  }
+
+  return {kind: 'failed', message};
 }
 
 @Injectable()
@@ -295,6 +362,66 @@ export class MwsWriteService {
     });
   }
 
+  /**
+   * Removes an extender from the Wi-Fi System in one batch: the member, the optional name and IP clean-ups, then the
+   * save. Throws before anything is sent when the node is the controller, is already being removed or has no MAC.
+   */
+  public async removeExtender(
+    node: Pick<MwsNode, 'isController' | 'deleted' | 'mac'>,
+    options: RemoveExtenderOptions = {},
+  ): Promise<MwsWriteResult> {
+    if (node.isController) {
+      throw new Error('the controller cannot be removed');
+    }
+
+    if (node.deleted) {
+      throw new Error('the extender is already being removed');
+    }
+
+    if (typeof node.mac !== 'string' || node.mac.trim() === '') {
+      throw new Error('the extender has no MAC address');
+    }
+
+    const queries = buildRemoveExtenderQueries(node.mac, options);
+    const stepNames = queries.map((query) => this.removeStepName(query));
+
+    return this.executeRciWrite(queries, stepNames);
+  }
+
+  /**
+   * Restarts an extender through `mwsd`, which sends `system reboot` to the extender itself. Throws before sending when
+   * extra features are off or there is no backend. `mwsd` refuses the controller too. A refusal or a failure of `mwsd`
+   * comes back as a typed result; an error that is not an HTTP answer of the backend is thrown.
+   */
+  public async rebootNode(nodeId: string): Promise<MwsRebootResult> {
+    if (this.data.extraFeaturesAvailability() !== 'active') {
+      throw new Error('mws-page extra features are unavailable');
+    }
+
+    if (this.backend === null) {
+      throw new Error('mws-page write backend is unavailable');
+    }
+
+    let result: MwsWriteResult;
+
+    try {
+      result = await this.backend.call<MwsWriteResult>('write', {
+        as: 'json',
+        body: {operation: 'system.reboot', nodeId},
+      });
+    } catch (error) {
+      const mapped = error instanceof BackendError ? mapRebootError(error) : null;
+
+      if (mapped === null) {
+        throw error;
+      }
+
+      return mapped;
+    }
+
+    return result.ok ? {kind: 'started', result} : {kind: 'rejected', result};
+  }
+
   private async executeRciWrite(queries: RciQuery[], stepNames: string[]): Promise<MwsWriteResult> {
     const response = await this.rci.query(queries);
     const responses = Array.isArray(response) ? response : [response];
@@ -310,6 +437,19 @@ export class MwsWriteService {
     });
 
     return {ok: steps.every((step) => step.ok), steps};
+  }
+
+  private removeStepName(query: RciQuery): string {
+    switch (query.path) {
+      case 'mws.member':
+        return 'remove-member';
+      case 'known.host':
+        return 'forget-name';
+      case 'ip.dhcp.host':
+        return 'release-ip';
+      default:
+        return 'save';
+    }
   }
 
   private isRegisteredAfterSave(changes: ClientSettingsChanges): boolean {

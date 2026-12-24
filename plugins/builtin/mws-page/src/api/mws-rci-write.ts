@@ -283,3 +283,40 @@ export function buildSetClientBandQueries(
 
   return saved({path: 'interface', data: {name: segment, mac: {band}}});
 }
+
+export interface RemoveExtenderOptions {
+  /** Also forget the extender's registered name (native "Remove extender registration"). */
+  forgetName?: boolean;
+  /** Also release the extender's fixed IP address. Has no effect without `hasFixedIp`. */
+  releaseIp?: boolean;
+  /**
+   * Whether the extender has a fixed IP address. The IP delete is sent only when it does: the device's answer to
+   * deleting an entry that is not there is unknown, and an error would fail a removal that already went through.
+   */
+  hasFixedIp?: boolean;
+}
+
+/**
+ * Removes an extender from the Wi-Fi System (native `removeSelectedNodes`, then its "Related actions").
+ *
+ * The member goes first. The firmware removes the zone entries of the clients pinned to the extender by itself, so no
+ * `mws zone` deletes are sent. The fixed IP is released when the extender has one and the caller asks for it or forgets
+ * the name (the native dialog forces the release with the registration, and sends it only for a node with a fixed IP).
+ * The native code names the member by its id; this names it by its MAC, as every other `mws member` write does.
+ */
+export function buildRemoveExtenderQueries(mac: string, options: RemoveExtenderOptions = {}): RciQuery[] {
+  const member = normalizedMember(mac);
+  const forgetName = options.forgetName === true;
+  const releaseIp = options.hasFixedIp === true && (options.releaseIp === true || forgetName);
+  const queries: RciQuery[] = [{path: 'mws.member', data: {member, no: true}}];
+
+  if (forgetName) {
+    queries.push({path: 'known.host', data: {mac: member, no: true}});
+  }
+
+  if (releaseIp) {
+    queries.push({path: 'ip.dhcp.host', data: {mac: member, no: true}});
+  }
+
+  return [...queries, SAVE_QUERY];
+}

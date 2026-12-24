@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import {
+  buildRemoveExtenderQueries,
   buildSetClientBandQueries,
   buildSetClientZoneQueries,
   buildSetNameQueries,
@@ -300,5 +301,40 @@ describe('client band writes', () => {
     expect(() => buildSetClientBandQueries(client, 'Bridge0', 'both', 'other' as never)).toThrow('invalid band');
     expect(() => buildSetClientBandQueries(client, 'Bridge0', 'other', 'both')).toThrow('band cannot be changed');
     expect(() => buildSetClientBandQueries(client, 'Bridge0', 'other', '0')).toThrow('band cannot be changed');
+  });
+});
+
+describe('remove extender writes', () => {
+  const mac = '50:FF:20:B5:8E:09';
+  const member = {path: 'mws.member', data: {member: '50:ff:20:b5:8e:09', no: true}};
+  const forgetName = {path: 'known.host', data: {mac: '50:ff:20:b5:8e:09', no: true}};
+  const releaseIp = {path: 'ip.dhcp.host', data: {mac: '50:ff:20:b5:8e:09', no: true}};
+  const save = {path: 'system.configuration.save'};
+
+  it('sends only the member removal and the save by default, with no zone deletes', () => {
+    expect(buildRemoveExtenderQueries(mac)).toEqual([member, save]);
+    expect(buildRemoveExtenderQueries(mac, {forgetName: false, releaseIp: false})).toEqual([member, save]);
+  });
+
+  it('adds the IP release, then the save, when only the IP is released', () => {
+    expect(buildRemoveExtenderQueries(mac, {releaseIp: true, hasFixedIp: true})).toEqual([member, releaseIp, save]);
+  });
+
+  it('forgets the name, then releases the IP, because forgetting the name forces the release', () => {
+    expect(buildRemoveExtenderQueries(mac, {forgetName: true, hasFixedIp: true}))
+      .toEqual([member, forgetName, releaseIp, save]);
+    expect(buildRemoveExtenderQueries(mac, {forgetName: true, releaseIp: true, hasFixedIp: true}))
+      .toEqual([member, forgetName, releaseIp, save]);
+  });
+
+  it('never deletes an IP entry unless the extender has a fixed IP', () => {
+    expect(buildRemoveExtenderQueries(mac, {forgetName: true, hasFixedIp: false})).toEqual([member, forgetName, save]);
+    expect(buildRemoveExtenderQueries(mac, {forgetName: true})).toEqual([member, forgetName, save]);
+    expect(buildRemoveExtenderQueries(mac, {releaseIp: true, hasFixedIp: false})).toEqual([member, save]);
+    expect(buildRemoveExtenderQueries(mac, {releaseIp: true})).toEqual([member, save]);
+  });
+
+  it('rejects a bad MAC', () => {
+    expect(() => buildRemoveExtenderQueries('not-a-mac')).toThrow();
   });
 });

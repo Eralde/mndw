@@ -5,6 +5,7 @@ import type {PluginRciManager} from '@mndw/sdk';
 import {type TestPluginContext, createTestPluginContext} from '@mndw/sdk/testing';
 import {of} from 'rxjs';
 import {MWSD_BACKEND, RCI_MANAGER} from '../tokens';
+import type {MwsNode} from '../domain/mws/mws.types';
 import {fakeBackend} from '../test-support/fake-backend';
 import {type ExtraFeaturesAvailability, MwsDataService} from './mws-data.service';
 import {type MwsWriteResult, MwsWriteService} from './mws-write.service';
@@ -480,6 +481,162 @@ describe('MwsWriteService', () => {
 
       expect(result.ok).toBe(false);
       expect(result.steps.map((step) => step.ok)).toEqual([true, false, true]);
+    });
+  });
+
+  describe('removeExtender', () => {
+    const extender = {isController: false, deleted: false, mac: '50:ff:20:b5:8e:09'} satisfies Pick<
+      MwsNode,
+      'isController' | 'deleted' | 'mac'
+    >;
+    const message = (code: string, text: string): unknown => {
+      return {status: [{status: 'message', code, ident: 'Mws', message: text}]};
+    };
+    const provide = (): void => {
+      TestBed.configureTestingModule({providers: [
+        MwsWriteService,
+        {provide: MWSD_BACKEND, useValue: null},
+        {provide: MwsDataService, useValue: {extraFeaturesAvailability: signal<ExtraFeaturesAvailability>('active')}},
+      ]});
+    };
+
+    it('sends the member removal and the save in one batch and names the steps', async () => {
+      queue.mockReturnValue(of([message('1', 'removed'), message('2', 'saving')]));
+      provide();
+
+      const result = await TestBed.inject(MwsWriteService).removeExtender(extender);
+
+      expect(queue).toHaveBeenCalledWith([
+        {path: 'mws.member', data: {member: '50:ff:20:b5:8e:09', no: true}},
+        {path: 'system.configuration.save'},
+      ], undefined);
+      expect(result.ok).toBe(true);
+      expect(result.steps.map((step) => step.step)).toEqual(['remove-member', 'save']);
+    });
+
+    it('names the clean-up steps and keeps a failed one visible', async () => {
+      queue.mockReturnValue(of([
+        message('1', 'removed'),
+        {status: [{status: 'error', code: '3', ident: 'KnownHosts', message: 'no such host'}]},
+        message('4', 'released'),
+        message('2', 'saving'),
+      ]));
+      provide();
+
+      const result = await TestBed.inject(MwsWriteService).removeExtender(extender, {forgetName: true,
+        hasFixedIp: true});
+
+      expect(result.steps.map((step) => step.step)).toEqual(['remove-member', 'forget-name', 'release-ip', 'save']);
+      expect(result.steps.map((step) => step.ok)).toEqual([true, false, true, true]);
+      expect(result.ok).toBe(false);
+    });
+
+    it('refuses the controller, a node being removed and a node with no MAC before sending', async () => {
+      provide();
+
+      const service = TestBed.inject(MwsWriteService);
+
+      await expect(service.removeExtender({...extender, isController: true})).rejects.toThrow('controller');
+      await expect(service.removeExtender({...extender, deleted: true})).rejects.toThrow('already being removed');
+      await expect(service.removeExtender({...extender, mac: ''})).rejects.toThrow('no MAC');
+      expect(queue).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('rebootNode', () => {
+    const refuse = (status: number, body: unknown): Response => {
+      return new Response(typeof body === 'string' ? body : JSON.stringify(body), {status});
+    };
+    const provide = (
+      reply: Response | object,
+      availability: ExtraFeaturesAvailability = 'active',
+    ): ReturnType<typeof vi.fn> => {
+      const call = vi.fn().mockResolvedValue(reply);
+
+      TestBed.configureTestingModule({providers: [
+        MwsWriteService,
+        {provide: MWSD_BACKEND, useValue: fakeBackend(call)},
+        {provide: MwsDataService, useValue: {extraFeaturesAvailability: signal(availability)}},
+      ]});
+
+      return call;
+    };
+
+    it('posts the system.reboot operation for the node, without params', async () => {
+      const call = provide({ok: true, steps: [{step: 'reboot', ok: true, status: []}]});
+
+      const result = await TestBed.inject(MwsWriteService).rebootNode('cid-1');
+
+      expect(call).toHaveBeenCalledWith('write', {as: 'json', body: {operation: 'system.reboot', nodeId: 'cid-1'}});
+      expect(result).toEqual({kind: 'started', result: {ok: true, steps: [{step: 'reboot', ok: true, status: []}]}});
+    });
+
+    it('reports an error status of the extender as a rejected reboot', async () => {
+      provide({ok: false, steps: [{step: 'reboot', ok: false, status: []}]});
+
+      const result = await TestBed.inject(MwsWriteService).rebootNode('cid-1');
+
+      expect(result.kind).toBe('rejected');
+    });
+
+    it.each([
+      {status: 409, error: 'REBOOT_IN_PROGRESS', expected: {kind: 'in-progress'}},
+      {status: 502, error: 'DEVICE_UNCONFIRMED', expected: {kind: 'unconfirmed'}},
+      {status: 502, error: 'DEVICE_RESPONSE_INVALID', expected: {kind: 'unconfirmed'}},
+      {status: 503, error: 'PERSISTENT_SESSION_UNAVAILABLE', expected: {kind: 'session-unavailable'}},
+      {status: 403, error: 'WRITE_NOT_PERMITTED', expected: {kind: 'not-permitted'}},
+      {status: 502, error: 'DEVICE_WRITE_FAILED', expected: {kind: 'failed', message: 'device returned HTTP 500'}},
+      {status: 400, error: 'OPERATION_REJECTED', expected: {kind: 'failed', message: 'device returned HTTP 500'}},
+    ])('maps $status $error to a typed result', async ({status, error, expected}) => {
+      provide(refuse(status, {error, message: 'device returned HTTP 500'}));
+
+      await expect(TestBed.inject(MwsWriteService).rebootNode('cid-1')).resolves.toEqual(expected);
+    });
+
+    it('maps a refusal whose body is not the mwsd envelope by its status alone', async () => {
+      provide(refuse(409, 'busy'));
+
+      await expect(TestBed.inject(MwsWriteService).rebootNode('cid-1')).resolves.toEqual({kind: 'in-progress'});
+    });
+
+    it('has no message when a failure body carries none', async () => {
+      provide(refuse(500, 'oops'));
+
+      await expect(TestBed.inject(MwsWriteService).rebootNode('cid-1')).resolves.toEqual({
+        kind: 'failed',
+        message: null,
+      });
+    });
+
+    it('throws an error that is not an HTTP answer of the backend', async () => {
+      const call = vi.fn().mockRejectedValue(new TypeError('network down'));
+
+      TestBed.configureTestingModule({providers: [
+        MwsWriteService,
+        {provide: MWSD_BACKEND, useValue: fakeBackend(call)},
+        {provide: MwsDataService, useValue: {extraFeaturesAvailability: signal<ExtraFeaturesAvailability>('active')}},
+      ]});
+
+      await expect(TestBed.inject(MwsWriteService).rebootNode('cid-1')).rejects.toThrow('network down');
+    });
+
+    it('refuses before sending when extra features are off or there is no backend', async () => {
+      const call = provide({ok: true, steps: []}, 'limited');
+
+      await expect(TestBed.inject(MwsWriteService).rebootNode('cid-1'))
+        .rejects.toThrow('mws-page extra features are unavailable');
+      expect(call).not.toHaveBeenCalled();
+    });
+
+    it('refuses when there is no write backend', async () => {
+      TestBed.configureTestingModule({providers: [
+        MwsWriteService,
+        {provide: MWSD_BACKEND, useValue: null},
+        {provide: MwsDataService, useValue: {extraFeaturesAvailability: signal<ExtraFeaturesAvailability>('active')}},
+      ]});
+
+      await expect(TestBed.inject(MwsWriteService).rebootNode('cid-1'))
+        .rejects.toThrow('mws-page write backend is unavailable');
     });
   });
 });

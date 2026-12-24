@@ -113,6 +113,7 @@ type Settings struct {
 	BackgroundTelemetry bool                `json:"backgroundTelemetry"`
 	PersistentRCI       *bool               `json:"persistentRci,omitempty"`
 	Repository          *RepositorySettings `json:"repository,omitempty"`
+	HistoryLimitBytes   int64               `json:"historyLimitBytes,omitempty"`
 }
 
 // RepositorySettings overrides the compiled repository address and optionally its public key. An empty key uses the

@@ -51,7 +51,15 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				return apiErr
 			}
 
+			if err := h.configureHistory(ctx, name, m, true); err != nil {
+				h.rollbackInstall(name, installPath, stagingPath)
+
+				return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendUnavailable, "history is unavailable")
+			}
+
 			if startErr := ctrl.StartPlugin(desired); startErr != nil {
+				_ = h.configureHistory(context.Background(), name, nil, false)
+
 				h.rollbackInstall(name, installPath, stagingPath)
 
 				return startErr
@@ -59,6 +67,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 
 			if currentErr := stillCurrent(ctx, ctrl); currentErr != nil {
 				_ = ctrl.StopService()
+				_ = h.configureHistory(context.Background(), name, nil, false)
 
 				h.rollbackInstall(name, installPath, stagingPath)
 
@@ -83,6 +92,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				return nil
 			}); mutateErr != nil {
 				_ = ctrl.StopService()
+				_ = h.configureHistory(context.Background(), name, nil, false)
 
 				h.rollbackInstall(name, installPath, stagingPath)
 

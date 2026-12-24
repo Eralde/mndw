@@ -2770,6 +2770,52 @@ func TestDeletePluginRemovesFilesAndQueuedEvents(t *testing.T) {
 	}
 }
 
+func TestDeleteSeriesRemovesOnlySelectedSeriesData(t *testing.T) {
+	clock := &fakeBootClock{}
+
+	clock.Set(100_000)
+
+	offset := int64(0)
+	probe := gaugeDeclaration("probe")
+	other := gaugeDeclaration("other")
+	config := testConfig(t, clock, &offset, probe, other)
+	store := openTestStore(t, config)
+
+	t.Cleanup(func() {
+		_ = store.Close(context.Background())
+	})
+
+	if err := enqueueSamples(store, "probe", "health", []Sample{{Values: map[string]float64{"up": 1, "rtt": 10}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := enqueueSamples(store, "other", "health", []Sample{{Values: map[string]float64{"up": 1, "rtt": 20}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	clock.Set(100_000 + 15*time.Minute.Milliseconds())
+
+	if _, err := store.Status(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := store.DeleteSeries(context.Background(), "probe", "health"); err != nil {
+		t.Fatalf("DeleteSeries() error = %v", err)
+	}
+
+	if _, err := store.Query(context.Background(), "probe", "health", QueryOptions{FromMs: 100_000, ToMs: 100_000 + 60_000}); !errors.Is(err, ErrUnknownSeries) {
+		t.Fatalf("query deleted series error = %v, want ErrUnknownSeries", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(config.Dir, "history", "probe", "health")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("deleted series directory stat error = %v, want not-exist", err)
+	}
+
+	if _, err := store.Query(context.Background(), "other", "health", QueryOptions{FromMs: 100_000, ToMs: 100_000 + 60_000}); err != nil {
+		t.Fatalf("query unrelated series error = %v", err)
+	}
+}
+
 func TestPluginStatusReportsRetainedUndeclaredDirectory(t *testing.T) {
 	clock := &fakeBootClock{}
 

@@ -1,0 +1,18 @@
+{
+  "enabled": true,
+  "anchored": true,
+  "mainArea": {
+    "usedBytes": 0,
+    "limitBytes": 16777216
+  },
+  "usb": {
+    "state": "not-configured"
+  },
+  "dropped": {
+    "samples": 0,
+    "keys": 0,
+    "events": 0,
+    "unplaced": 0
+  }
+}
+

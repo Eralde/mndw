@@ -230,6 +230,13 @@ func prepareSeries(declarations []SeriesDeclaration) (map[string]*seriesState, e
 	return series, nil
 }
 
+// ValidateSeries reports whether a single declaration can be opened by the history store.
+func ValidateSeries(declaration SeriesDeclaration) error {
+	_, err := prepareSeries([]SeriesDeclaration{declaration})
+
+	return err
+}
+
 func (s *Store) run(cfg Config, prepared map[string]*seriesState, ready chan<- error) {
 	defer close(s.done)
 
@@ -424,6 +431,15 @@ func (s *Store) SetSeries(ctx context.Context, declarations []SeriesDeclaration)
 func (s *Store) DeletePlugin(ctx context.Context, pluginID string) error {
 	_, err := s.call(ctx, func(state *storeState) (any, error) {
 		return nil, state.deletePlugin(pluginID)
+	})
+
+	return err
+}
+
+// DeleteSeries closes its writers, drops buffered events, and removes all data for one series.
+func (s *Store) DeleteSeries(ctx context.Context, pluginID, seriesID string) error {
+	_, err := s.call(ctx, func(state *storeState) (any, error) {
+		return nil, state.deleteSeries(pluginID, seriesID)
 	})
 
 	return err
@@ -1143,6 +1159,68 @@ func (s *storeState) deletePlugin(pluginID string) error {
 	}
 
 	delete(s.pluginDropped, pluginID)
+
+	return nil
+}
+
+func (s *storeState) deleteSeries(pluginID, seriesID string) error {
+	if !pathSafe(pluginID) || !pathSafe(seriesID) {
+		return ErrUnknownSeries
+	}
+
+	if err := s.closeWritersForSeries(pluginID, seriesID); err != nil {
+		s.markDown(s.cfg.BootNowMs())
+
+		return ErrUnavailable
+	}
+
+	key := seriesKey(pluginID, seriesID)
+
+	if series := s.series[key]; series != nil {
+		delete(s.series, key)
+	}
+
+	queued := s.pendingEvents[:0]
+
+	for _, event := range s.pendingEvents {
+		if event.series.pluginID == pluginID && event.series.id == seriesID {
+			s.addDropped(pluginID, func(dropped *DroppedCounts) { dropped.Events++ })
+
+			continue
+		}
+
+		queued = append(queued, event)
+	}
+
+	s.pendingEvents = queued
+
+	directory := filepath.Join(s.dir, pluginID, seriesID)
+
+	if err := os.RemoveAll(directory); err != nil {
+		s.markDown(s.cfg.BootNowMs())
+
+		return ErrUnavailable
+	}
+
+	if _, err := os.Stat(filepath.Dir(directory)); err == nil {
+		if err := syncDirectory(filepath.Dir(directory)); err != nil {
+			s.markDown(s.cfg.BootNowMs())
+
+			return ErrUnavailable
+		}
+	} else if !errors.Is(err, os.ErrNotExist) {
+		s.markDown(s.cfg.BootNowMs())
+
+		return ErrUnavailable
+	}
+
+	prefix := directory + string(os.PathSeparator)
+
+	for path := range s.eventCounts {
+		if strings.HasPrefix(path, prefix) {
+			delete(s.eventCounts, path)
+		}
+	}
 
 	return nil
 }

@@ -16,7 +16,7 @@ import (
 
 const HeaderErrorMarker = "X-Mndw-Error"
 
-// Stable machine-readable error codes (SCREAMING_SNAKE). Clients map these to typed
+// Stable machine-readable error codes. Clients map these to typed
 // errors / UI copy; the human-readable message is advisory only. Grow this list as
 // handlers are added — never repurpose an existing code.
 // Every code needs a doc comment; then run `pnpm generate-contracts` and add a host
@@ -79,6 +79,12 @@ const (
 	CodeBackendOutputTooLarge = "BACKEND_OUTPUT_TOO_LARGE"
 	// CodeBackendUnavailable reports that a backend is not available to serve requests.
 	CodeBackendUnavailable = "BACKEND_UNAVAILABLE"
+	// CodeHistoryDisabled reports that plugin history is disabled for writes.
+	CodeHistoryDisabled = "history_disabled"
+	// CodeHistoryUnavailable reports that the history store cannot serve a request.
+	CodeHistoryUnavailable = "history_unavailable"
+	// CodeHistoryFull reports that the plugin history store cannot accept more data.
+	CodeHistoryFull = "history_full"
 	// CodeBackendStarting reports that a backend has not finished starting.
 	CodeBackendStarting = "BACKEND_STARTING"
 	// CodeBackendMaintenance reports that a backend is temporarily stopped for maintenance.

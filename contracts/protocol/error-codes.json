@@ -132,6 +132,21 @@
       "userFacing": true
     },
     {
+      "code": "history_disabled",
+      "description": "reports that plugin history is disabled for writes.",
+      "userFacing": false
+    },
+    {
+      "code": "history_unavailable",
+      "description": "reports that the history store cannot serve a request.",
+      "userFacing": false
+    },
+    {
+      "code": "history_full",
+      "description": "reports that the plugin history store cannot accept more data.",
+      "userFacing": false
+    },
+    {
       "code": "BACKEND_STARTING",
       "description": "reports that a backend has not finished starting.",
       "userFacing": true

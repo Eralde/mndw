@@ -9,6 +9,7 @@ import (
 	"mndwd/internal/mgmt"
 	"mndwd/internal/rcisession"
 	"mndwd/internal/telemetry"
+	"mndwd/internal/telemetry/system"
 )
 
 type telemetrySessionAdapter struct {
@@ -43,15 +44,12 @@ type telemetryAssembly struct {
 	err        error
 }
 
-func assembleTelemetry(core daemonCore, accessMux *http.ServeMux, session rciSessionAssembly) telemetryAssembly {
-	return assembleTelemetryWith(core, accessMux, session, telemetry.NewCapability)
-}
-
-func assembleTelemetryWith(
+func assembleTelemetry(
 	core daemonCore,
 	accessMux *http.ServeMux,
 	session rciSessionAssembly,
 	newCapability func(telemetry.CapabilityConfig) (*telemetry.Capability, error),
+	onView system.Publisher,
 ) telemetryAssembly {
 	if session.service == nil {
 		return telemetryAssembly{}
@@ -73,6 +71,7 @@ func assembleTelemetryWith(
 		SessionConfigured:  session.service.SessionPresent,
 		Lifetime:           session.lifetime,
 		Logger:             core.logger,
+		OnView:             onView,
 	})
 	if err != nil {
 		core.logger.Warn("telemetry unavailable", "error", err)

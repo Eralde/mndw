@@ -14,6 +14,7 @@ type RuntimePaths struct {
 	BackendSocket      string
 	ShutdownReasonFile string
 	RCISessionSocket   string
+	HistorySocket      string
 	ServiceLease       string
 }
 
@@ -42,6 +43,7 @@ func NewRuntimePaths(root, pluginID string) (RuntimePaths, error) {
 		BackendSocket:      filepath.Join(pluginDir, "backend.sock"),
 		ShutdownReasonFile: filepath.Join(pluginDir, ".mndw-shutdown-reason"),
 		RCISessionSocket:   filepath.Join(pluginDir, "rci-session.sock"),
+		HistorySocket:      filepath.Join(pluginDir, "history.sock"),
 		ServiceLease:       filepath.Join(pluginDir, "service.lease"),
 	}, nil
 }

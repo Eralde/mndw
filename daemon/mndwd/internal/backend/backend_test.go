@@ -71,6 +71,10 @@ func TestRuntimePathsAreDeterministicAndPrivate(t *testing.T) {
 		t.Fatalf("RCISessionSocket = %q", paths.RCISessionSocket)
 	}
 
+	if paths.HistorySocket != filepath.Join(paths.PluginDir, "history.sock") {
+		t.Fatalf("HistorySocket = %q", paths.HistorySocket)
+	}
+
 	if paths.ServiceLease != filepath.Join(paths.PluginDir, "service.lease") {
 		t.Fatalf("ServiceLease = %q", paths.ServiceLease)
 	}
@@ -183,6 +187,7 @@ func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 		ShutdownReasonFile: "/runtime/demo/.mndw-shutdown-reason",
 		ProtocolVersion:    1,
 		RCISessionSocket:   "/runtime/demo/rci-session.sock",
+		HistorySocket:      "/runtime/demo/history.sock",
 		Service:            true,
 	})
 	joined := strings.Join(env, "\n")
@@ -197,6 +202,7 @@ func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 		services.ShutdownReasonFileEnv + "=/runtime/demo/.mndw-shutdown-reason",
 		"MNDW_BACKEND_PROTOCOL=1",
 		"MNDW_RCI_SESSION_SOCKET=/runtime/demo/rci-session.sock",
+		"MNDW_HISTORY_SOCKET=/runtime/demo/history.sock",
 	} {
 		if !strings.Contains(joined, expected) {
 			t.Errorf("environment missing %q: %s", expected, joined)

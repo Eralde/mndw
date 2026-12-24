@@ -44,6 +44,7 @@ import (
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
 	"mndwd/internal/telemetry"
+	historyapi "mndwd/internal/telemetry/history/api"
 )
 
 // version is stamped at build time via -ldflags "-X main.version=<v>" and
@@ -340,11 +341,13 @@ type mgmtServices struct {
 	deviceFacts          mgmt.DeviceFactsLearner
 	events               *events.InternalPublisher
 	repository           mgmt.RepositoryService
+	history              *historyapi.Service
 }
 
 type accessAssembly struct {
 	session   rciSessionAssembly
 	telemetry telemetryAssembly
+	history   historyAssembly
 }
 
 // assemble builds the fully-wired daemon. When startup fails it unwinds
@@ -558,6 +561,9 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 		return nil
 	})
+	cleanup.push("history", func(context.Context) error {
+		return access.history.Close()
+	})
 	cleanup.push("telemetry", func(ctx context.Context) error {
 		closeTelemetry(access.telemetry.capability, logger, ctx, daemonBackendShutdownTimeout(cfg))
 
@@ -574,6 +580,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		deviceFacts:          sessionDeviceFacts(access.session.service),
 		events:               internalPublisher,
 		repository:           repository,
+		history:              access.history.service,
 	})
 	deviceFetcher, deviceInfoErr := deviceinfo.NewHTTPFetcher(cfg.DeviceURL, logger, deviceinfo.FetcherOptions{})
 
@@ -736,6 +743,7 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		SelfUpdate:                        services.selfUpdate,
 		TelemetryController:               services.telemetryController,
 		TelemetrySession:                  services.telemetrySession,
+		History:                           services.history,
 		DeviceFacts:                       services.deviceFacts,
 		EventPublisher:                    services.events,
 		RepositoryService:                 services.repository,
@@ -763,7 +771,8 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 	}).Register(accessMux)
 
 	session := assembleRCISession(core, accessMux, reconcileBackends(core))
-	telemetry := assembleTelemetry(core, accessMux, session)
+	history := assembleHistory(core, accessMux)
+	telemetry := assembleTelemetry(core, accessMux, session, telemetry.NewCapability, history.publishView)
 
 	// Keep the route mounted in dev so the host exercises the same consent contract;
 	// the verifier still bypasses only session validation when core.cfg.Dev is true.
@@ -773,7 +782,7 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 
 	mux.Handle("/api/mndw/", core.verifier.Middleware(intake.Middleware(core.logger, accessLimit, accessMux)))
 
-	return accessAssembly{session: session, telemetry: telemetry}
+	return accessAssembly{session: session, telemetry: telemetry, history: history}
 }
 
 // registerPalette mounts the public palette route and its session-gated counterpart.

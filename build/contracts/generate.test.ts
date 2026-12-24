@@ -37,6 +37,8 @@ const generatedDirectories = [
   'daemon/mndwd/internal/events/fixtures',
   'daemon/mndwd/internal/mgmt/fixtures/mgmt',
   'frontend/host/src/runtime/fixtures/mgmt',
+  'daemon/mndwd/internal/telemetry/history/api/fixtures',
+  'frontend/sdk/fixtures/history',
 ] as const;
 
 const listFiles = (root: string, current = ''): string[] => {
@@ -178,6 +180,16 @@ const run = (): void => {
   generateContracts({repoRoot, outputRoot});
 
   assert.equal(existsSync(legacyGeneratedPath), false, 'legacy generated capability file must be removed');
+
+  const errorCodeContract = JSON.parse(
+    readFileSync(join(outputRoot, 'contracts/protocol/error-codes.json'), 'utf8'),
+  ) as {errorCodes: Array<{code: string; userFacing: boolean}>};
+
+  for (const code of ['TOO_MANY_REQUESTS', 'history_disabled', 'history_unavailable', 'history_full']) {
+    const errorCode = errorCodeContract.errorCodes.find((entry) => entry.code === code);
+
+    assert.equal(errorCode?.userFacing, false, `socket-only ${code} errors must not be user-facing`);
+  }
 
   for (const {outputPath, sourcePath} of generatedPaths) {
     const expected = readFileSync(join(repoRoot, sourcePath));

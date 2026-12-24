@@ -19,6 +19,7 @@ type ServiceSpec struct {
 	Args             []string
 	ProtocolVersion  int
 	RCISessionSocket string
+	HistorySocket    string
 	Builtin          bool
 	Enabled          bool
 	RemovalPending   bool
@@ -51,6 +52,7 @@ func (s ServiceSpec) Equal(other ServiceSpec) bool {
 		slices.Equal(s.Args, other.Args) &&
 		s.ProtocolVersion == other.ProtocolVersion &&
 		s.RCISessionSocket == other.RCISessionSocket &&
+		s.HistorySocket == other.HistorySocket &&
 		s.Builtin == other.Builtin &&
 		s.Enabled == other.Enabled &&
 		s.RemovalPending == other.RemovalPending &&

@@ -129,6 +129,12 @@ func (h *telemetryAPI) transition(enabled bool, detail string) *httpx.APIError {
 		return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "could not save telemetry setting")
 	}
 
+	if h.history != nil {
+		if err := h.history.SetBackgroundEnabled(enabled); err != nil {
+			h.logger.Warn("history socket reconciliation failed", "error", err)
+		}
+	}
+
 	h.events.publish("telemetry.gathering_changed", func(publisher ManagementEventPublisher) error {
 		return publisher.PublishTelemetryGatheringChanged(contractEvents.TelemetryGatheringChangedPayload{Enabled: enabled})
 	})

@@ -193,16 +193,34 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 	}
 	err := h.runtime.ExecuteLifecycle(name, backend.OpStarting, backend.IntentRun,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
+			if err := h.configureHistory(ctx, name, plugin.Manifest, true); err != nil {
+				return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendUnavailable, "history is unavailable")
+			}
+
 			if err := ctrl.StartPlugin(desired); err != nil {
+				if h.history != nil {
+					_ = h.history.SetPluginEnabled(name, false)
+				}
+
 				return err
 			}
 
 			if err := stillCurrent(ctx, ctrl); err != nil {
+				_ = ctrl.StopService()
+
+				if h.history != nil {
+					_ = h.history.SetPluginEnabled(name, false)
+				}
+
 				return err
 			}
 
 			if apiErr := h.setEnabled(name, true, "enable", "plugin enabled by operator", plugin); apiErr != nil {
 				_ = ctrl.StopService()
+
+				if h.history != nil {
+					_ = h.history.SetPluginEnabled(name, false)
+				}
 
 				return apiErr
 			}
@@ -250,6 +268,12 @@ func (h *pluginsAPI) handleDisable(w http.ResponseWriter, r *http.Request) {
 			persistErr := h.setEnabled(name, false, "disable", "plugin disabled by operator", plugin)
 
 			if persistErr == nil {
+				if h.history != nil {
+					if historyErr := h.history.SetPluginEnabled(name, false); historyErr != nil {
+						h.logger.Warn("history socket could not be disabled", "plugin", name, "error", historyErr)
+					}
+				}
+
 				h.reconcileCapability(name, "plugin disable")
 			}
 
@@ -501,6 +525,14 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 					dataKept = true
 
 					h.logger.Warn("failed to remove plugin data folder", "plugin", name, "error", err)
+				}
+			}
+
+			deleteHistory := req.DeleteHistory == nil || *req.DeleteHistory
+
+			if h.history != nil {
+				if err := h.history.RemovePlugin(ctx, name, deleteHistory); err != nil {
+					return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendUnavailable, "history is unavailable")
 				}
 			}
 

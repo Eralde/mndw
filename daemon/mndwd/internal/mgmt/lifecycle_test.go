@@ -2,6 +2,7 @@ package mgmt
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -21,6 +22,8 @@ import (
 	"mndwd/internal/manifest"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
+	historyapi "mndwd/internal/telemetry/history/api"
+	historystore "mndwd/internal/telemetry/history/store"
 )
 
 func TestStateForBuiltinStoresCanonicalManifestBytes(t *testing.T) {
@@ -172,6 +175,148 @@ func TestDisablePersistsDisabledWhenStopFails(t *testing.T) {
 
 	if !ok || record.Enabled {
 		t.Fatalf("record after failed stop = %+v, exists=%t", record, ok)
+	}
+}
+
+func TestHistoryDataLifecycleDeleteAndDisable(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		operation  string
+		deleteBody string
+		wantExists bool
+	}{
+		{name: "disable keeps history", operation: "/api/mgmt/disable", wantExists: true},
+		{name: "default delete removes history", operation: "/api/mgmt/delete", wantExists: false},
+		{name: "delete can keep history", operation: "/api/mgmt/delete", deleteBody: `{"name":"svc","deleteHistory":false}`, wantExists: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			var history *historyapi.Service
+			var historyStoreDir string
+			srv, _, _, _ := newLifecycleHarnessWith(t, passthroughRuntime{}, nil, func(cfg *Config) {
+				root := t.TempDir()
+				history = historyapi.NewService(filepath.Join(root, "runtime"), true, discardLogger())
+				historyStoreDir = filepath.Join(root, "history")
+				dataStore, err := historystore.Open(historystore.Config{
+					Dir: historyStoreDir, BootID: [16]byte{1},
+					BootNowMs: func() int64 { return 600_000 }, LimitBytes: historystore.DefaultLimitBytes,
+				})
+				if err != nil {
+					t.Fatalf("open history store: %v", err)
+				}
+
+				if err := history.SetStore(context.Background(), dataStore); err != nil {
+					t.Fatalf("set history store: %v", err)
+				}
+
+				if err := history.SetClockAnchor(context.Background(), true, 1_800_000_000_000); err != nil {
+					t.Fatalf("set history clock: %v", err)
+				}
+
+				cfg.History = history
+
+				t.Cleanup(func() { _ = history.Close() })
+			})
+
+			manifestJSON := strings.Replace(serviceBackendManifest, `"backend": {`, `"history":{"series":[{"id":"wan","kind":"gauge","step":"1m","fields":[{"name":"up","unit":"ratio"}]}]},"backend": {`, 1)
+			installed := upload(t, srv, makeZip(t, map[string]string{
+				"manifest.json": manifestJSON, "index.js": "x", "backend/run.sh": "#!/bin/sh\n",
+			}))
+
+			installed.Body.Close()
+
+			if installed.StatusCode != http.StatusAccepted {
+				t.Fatalf("upload status = %d, want 202", installed.StatusCode)
+			}
+
+			approved := postName(t, srv, "/api/mgmt/approve", "svc")
+
+			approved.Body.Close()
+
+			if approved.StatusCode != http.StatusOK {
+				t.Fatalf("approve status = %d, want 200", approved.StatusCode)
+			}
+
+			if _, err := history.Store().EnqueueSamples(context.Background(), "svc", "wan", []historystore.Sample{{Values: map[string]float64{"up": 1}}}); err != nil {
+				t.Fatalf("enqueue history: %v", err)
+			}
+
+			reopenLifecycleHistoryStore(t, history, historyStoreDir)
+
+			seriesDirectory := filepath.Join(historyStoreDir, "history", "svc", "wan")
+
+			if _, err := os.Stat(seriesDirectory); err != nil {
+				t.Fatalf("history series directory before lifecycle operation: %v", err)
+			}
+
+			var response *http.Response
+
+			if test.deleteBody != "" {
+				var err error
+				response, err = http.Post(srv.URL+test.operation, "application/json", strings.NewReader(test.deleteBody))
+				if err != nil {
+					t.Fatalf("POST %s: %v", test.operation, err)
+				}
+			} else {
+				response = postName(t, srv, test.operation, "svc")
+			}
+
+			response.Body.Close()
+
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("lifecycle status = %d, want 200", response.StatusCode)
+			}
+
+			result, err := history.Store().Query(context.Background(), "svc", "wan", historystore.QueryOptions{
+				FromMs: 1_800_000_600_000, ToMs: 1_800_000_660_000, StepMs: 60_000,
+			})
+			if test.wantExists && (err != nil || len(result.Rows) != 1) {
+				t.Fatalf("history after lifecycle operation = %d rows, %v; want preserved data", len(result.Rows), err)
+			}
+
+			if !test.wantExists && !errors.Is(err, historystore.ErrUnknownSeries) {
+				t.Fatalf("history after default delete error = %v, want ErrUnknownSeries", err)
+			}
+
+			if test.wantExists {
+				if _, err := os.Stat(seriesDirectory); err != nil {
+					t.Fatalf("history series directory after lifecycle operation: %v", err)
+				}
+			} else if _, err := os.Stat(seriesDirectory); !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("history series directory after default delete error = %v, want removed directory", err)
+			}
+		})
+	}
+}
+
+func reopenLifecycleHistoryStore(t *testing.T, history *historyapi.Service, dir string) {
+	t.Helper()
+
+	closer, ok := history.Store().(interface{ Close(context.Context) error })
+
+	if !ok {
+		t.Fatal("history store does not support close")
+	}
+
+	if err := closer.Close(context.Background()); err != nil {
+		t.Fatalf("flush history store before lifecycle operation: %v", err)
+	}
+
+	dataStore, err := historystore.Open(historystore.Config{
+		Dir: dir, BootID: [16]byte{1}, BootNowMs: func() int64 { return 600_000 },
+		LimitBytes: historystore.DefaultLimitBytes, Series: history.Declarations(),
+	})
+	if err != nil {
+		t.Fatalf("reopen history store before lifecycle operation: %v", err)
+	}
+
+	if err := history.SetStore(context.Background(), dataStore); err != nil {
+		_ = dataStore.Close(context.Background())
+
+		t.Fatalf("attach reopened history store: %v", err)
+	}
+
+	if err := history.SetClockAnchor(context.Background(), true, 1_800_000_000_000); err != nil {
+		t.Fatalf("re-anchor reopened history store: %v", err)
 	}
 }
 
@@ -377,6 +522,7 @@ func TestRestartUsesLifecycleStopThenStart(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("restart status = %d, want 200", resp.StatusCode)
 	}
+
 	var restartResponse struct {
 		Name    string                    `json:"name"`
 		Runtime backend.RuntimeStatusView `json:"runtime"`

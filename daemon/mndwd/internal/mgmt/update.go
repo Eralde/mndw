@@ -712,6 +712,10 @@ func (h *pluginsAPI) executeUpdate(ctx context.Context, ctrl backend.LifecycleCo
 		Approval: state.ApprovalApproved, Enabled: previous.Enabled,
 	}
 
+	if err := h.configureHistory(ctx, plan.name, m, previous.Enabled); err != nil {
+		return fail(err)
+	}
+
 	if err := ctrl.StartPlugin(desired); err != nil {
 		if serviceCapacityError(err) {
 			if purgeErr := h.purgeUndeclaredGrants(plan.name, m); purgeErr != nil {
@@ -809,6 +813,10 @@ func (h *pluginsAPI) rollbackUpdate(ctrl backend.LifecycleControl, plan *updateP
 		return nil
 	}); err != nil {
 		return nil, fmt.Errorf("restore previous plugin state: %w", err)
+	}
+
+	if err := h.configureHistory(context.Background(), plan.name, previousManifest, previous.Enabled); err != nil {
+		return nil, fmt.Errorf("restore previous plugin history: %w", err)
 	}
 
 	if previousManifest.Backend.Kind == manifest.BackendKindNone || !previous.Enabled {

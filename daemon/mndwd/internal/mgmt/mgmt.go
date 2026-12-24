@@ -32,6 +32,7 @@ import (
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
+	historyapi "mndwd/internal/telemetry/history/api"
 )
 
 // opkgTimeout bounds an opkg operation (install can pull over a slow link). Operations
@@ -118,6 +119,7 @@ type Config struct {
 	DefaultRepository    pluginrepo.Repo
 	DaemonVersion        string
 	RepositoryTarget     string
+	History              *historyapi.Service
 }
 
 // Handler serves the management API over a shared state store.
@@ -127,6 +129,7 @@ type Handler struct {
 	opkg       *opkgAPI
 	selfUpdate *selfUpdateAPI
 	service    *serviceAPI
+	history    *historyAPI
 }
 
 // DeviceFactsLearner reads the device facts the activation gates depend on (device mode, firmware components) while
@@ -146,6 +149,7 @@ type pluginsAPI struct {
 	pluginSource         PluginSource
 	runtime              PluginRuntime
 	capabilityController PersistentRCICapabilityController
+	history              *historyapi.Service
 	activationGates      *backend.ActivationGateRegistry
 	deviceFacts          DeviceFactsLearner
 	logger               *slog.Logger
@@ -193,6 +197,7 @@ func (l *pluginNameLocks) unlock(name string) {
 
 type telemetryAPI struct {
 	store      StateStore
+	history    *historyapi.Service
 	logger     *slog.Logger
 	controller TelemetryController
 	session    TelemetrySession
@@ -292,6 +297,7 @@ func New(cfg Config) *Handler {
 			pluginSource:         cfg.PluginSource,
 			runtime:              cfg.Runtime,
 			capabilityController: cfg.PersistentRCICapabilityController,
+			history:              cfg.History,
 			activationGates:      cfg.ActivationGates,
 			deviceFacts:          cfg.DeviceFacts,
 			logger:               logger,
@@ -309,6 +315,7 @@ func New(cfg Config) *Handler {
 		},
 		telemetry: &telemetryAPI{
 			store:      cfg.Store,
+			history:    cfg.History,
 			logger:     logger,
 			controller: cfg.TelemetryController,
 			session:    cfg.TelemetrySession,
@@ -325,6 +332,10 @@ func New(cfg Config) *Handler {
 		},
 	}
 
+	if cfg.History != nil {
+		handler.history = &historyAPI{store: cfg.Store, history: cfg.History, logger: logger}
+	}
+
 	handler.telemetry.watchSessionLoss(cfg.ServiceActionRoot)
 
 	return handler
@@ -338,6 +349,10 @@ func (h *Handler) Register(mux *http.ServeMux) {
 	h.opkg.register(mux)
 	h.selfUpdate.register(mux)
 	h.service.register(mux)
+
+	if h.history != nil {
+		h.history.register(mux)
+	}
 }
 
 func (h *pluginsAPI) register(mux *http.ServeMux) {
@@ -693,6 +708,7 @@ type nameRequest struct {
 	Name           string   `json:"name"`
 	Update         string   `json:"update,omitempty"`
 	KeepData       bool     `json:"keepData,omitempty"`
+	DeleteHistory  *bool    `json:"deleteHistory,omitempty"`
 	DeletePackages bool     `json:"deletePackages,omitempty"`
 	Packages       []string `json:"packages,omitempty"`
 }

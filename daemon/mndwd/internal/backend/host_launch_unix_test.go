@@ -434,6 +434,28 @@ func TestServiceSpecLeavesHostFieldsEmptyForPlainService(t *testing.T) {
 	}
 }
 
+func TestServiceSpecProvidesHistorySocketOnlyForDeclaredHistory(t *testing.T) {
+	parsed, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"svc","version":"1.0.0","type":"page","label":"Svc","entry":"index.js","route":"/svc","history":{"series":[{"id":"wan","kind":"gauge","step":"1m","fields":[{"name":"up","unit":"ratio"}]}]},"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: "/runtime"})
+	spec, ok := runtime.serviceSpec(&registry.Plugin{Name: "svc", Dir: "/plugins/svc", Manifest: parsed})
+
+	if !ok || spec.HistorySocket != filepath.Join("/runtime", "svc", "history.sock") {
+		t.Fatalf("service spec history socket = %q, ok=%t", spec.HistorySocket, ok)
+	}
+
+	plain, ok := serviceSpec(&registry.Plugin{Name: "svc", Dir: "/plugins/svc", Manifest: &manifest.Manifest{
+		Backend: manifest.Backend{Kind: manifest.BackendKindService, Command: "backend/server"},
+	}}, nil)
+
+	if !ok || historySocket("/runtime", &registry.Plugin{Name: "svc", Manifest: &manifest.Manifest{}}) != "" || plain.HistorySocket != "" {
+		t.Fatalf("plain service spec includes history socket: %+v, ok=%t", plain, ok)
+	}
+}
+
 func TestServiceSpecTreatsExplicitNativeStandaloneLikeAbsentRuntime(t *testing.T) {
 	parsed, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"svc","version":"1.0.0","type":"page","label":"Svc","entry":"index.js","route":"/svc","backend":{"kind":"service","protocolVersion":1,"runtime":"native-standalone","command":"backend/server","routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}}`))
 	if err != nil {

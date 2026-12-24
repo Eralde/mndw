@@ -248,6 +248,7 @@ func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths) Envir
 		ShutdownReasonFile: paths.ShutdownReasonFile,
 		ProtocolVersion:    spec.ProtocolVersion,
 		RCISessionSocket:   spec.RCISessionSocket,
+		HistorySocket:      spec.HistorySocket,
 		Service:            true,
 		HostDeclarations:   declarations,
 		HostMemoryLimit:    s.cfg.HostMemoryLimit,
@@ -268,6 +269,7 @@ func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths 
 		ShutdownReasonFile: paths.ShutdownReasonFile,
 		ProtocolVersion:    spec.ProtocolVersion,
 		RCISessionSocket:   spec.RCISessionSocket,
+		HistorySocket:      spec.HistorySocket,
 		Service:            true,
 	}
 

@@ -21,6 +21,7 @@ type EnvironmentSpec struct {
 	ShutdownReasonFile string
 	ProtocolVersion    int
 	RCISessionSocket   string
+	HistorySocket      string
 	Service            bool
 	// HostDeclarations is the JSON the host reads as its declarations. Empty for a process that is not a host.
 	HostDeclarations string
@@ -53,6 +54,10 @@ func BuildChildEnvironment(spec EnvironmentSpec) []string {
 
 		if spec.RCISessionSocket != "" {
 			env = append(env, "MNDW_RCI_SESSION_SOCKET="+spec.RCISessionSocket)
+		}
+
+		if spec.HistorySocket != "" {
+			env = append(env, "MNDW_HISTORY_SOCKET="+spec.HistorySocket)
 		}
 	}
 

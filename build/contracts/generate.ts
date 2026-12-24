@@ -99,6 +99,10 @@ const fixtureMappings: readonly FixtureMapping[] = [
     destinations: ['daemon/mndwd/internal/mgmt/fixtures/mgmt', 'frontend/host/src/runtime/fixtures/mgmt'],
   },
   {
+    source: 'contracts/history/fixtures',
+    destinations: ['daemon/mndwd/internal/telemetry/history/api/fixtures', 'frontend/sdk/fixtures/history'],
+  },
+  {
     source: 'contracts/repository/fixtures',
     destinations: ['tooling/cli/fixtures/repository', 'daemon/mndwd/internal/pluginrepo/testdata/repository'],
   },
@@ -126,6 +130,12 @@ const daemonErrorCodeSourcePath = 'daemon/mndwd/internal/httpx/error.go';
 const daemonErrorCodeContractPath = 'contracts/protocol/error-codes.json';
 const generatedSdkErrorCodesPath = 'frontend/sdk/src/daemon-error-code.generated.ts';
 const generatedHostErrorCodesPath = 'frontend/host/src/services/daemon-error-code.generated.ts';
+const daemonErrorCodesNotUserFacing = new Set([
+  'TOO_MANY_REQUESTS',
+  'history_disabled',
+  'history_unavailable',
+  'history_full',
+]);
 const backendWebSocketCloseCodesPath = 'contracts/protocol/backend-websocket-close-codes.json';
 const hostServicesPath = 'contracts/hostproto/host-services.json';
 const cliHostServicesPath = 'tooling/cli/src/host-services.generated.json';
@@ -191,7 +201,7 @@ function parseDaemonErrorCodeConstants(source: string): Array<{name: string; cod
       continue;
     }
 
-    const match = trimmed.match(/^(Code[A-Za-z0-9_]+)\s*=\s*"([A-Z][A-Z0-9_]*)"$/);
+    const match = trimmed.match(/^(Code[A-Za-z0-9_]+)\s*=\s*"([A-Za-z][A-Za-z0-9_]*)"$/);
 
     if (match === null) {
       if (/^Code[A-Za-z0-9_]+\s*=/.test(trimmed)) {
@@ -280,7 +290,8 @@ function generateDaemonErrorCodeContracts(options: GenerateContractsOptions): vo
       return {
         code: entry.code,
         description: entry.description,
-        userFacing: daemonSources.some((daemonSource) => codeNamePattern.test(daemonSource)),
+        userFacing: !daemonErrorCodesNotUserFacing.has(entry.code)
+          && daemonSources.some((daemonSource) => codeNamePattern.test(daemonSource)),
       };
     }),
   };

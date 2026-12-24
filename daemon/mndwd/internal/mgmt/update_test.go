@@ -20,6 +20,8 @@ import (
 	"mndwd/internal/opkg"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
+	historyapi "mndwd/internal/telemetry/history/api"
+	historystore "mndwd/internal/telemetry/history/store"
 )
 
 type updatePreflightRuntime struct {
@@ -781,6 +783,80 @@ func TestApproveAppliesStagedUpdateAndPublishesApprovalConditionally(t *testing.
 			t.Fatalf("disabled update record = %+v", record)
 		}
 	})
+}
+
+func TestUpdateLayoutChangeAppliesNewHistoryDeclarations(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	historyRoot := t.TempDir()
+	history := historyapi.NewService(filepath.Join(historyRoot, "runtime"), true, discardLogger())
+	dataStore, err := historystore.Open(historystore.Config{
+		Dir: filepath.Join(historyRoot, "history"), BootID: [16]byte{1},
+		BootNowMs: func() int64 { return 600_000 }, LimitBytes: historystore.DefaultLimitBytes,
+	})
+	if err != nil {
+		t.Fatalf("open history store: %v", err)
+	}
+
+	if err := history.SetStore(context.Background(), dataStore); err != nil {
+		t.Fatalf("set history store: %v", err)
+	}
+
+	if err := history.SetClockAnchor(context.Background(), true, 1_800_000_000_000); err != nil {
+		t.Fatalf("set history clock: %v", err)
+	}
+
+	t.Cleanup(func() { _ = history.Close() })
+
+	srv, _, _, _ := newLifecycleHarnessWith(t, runtime, nil, func(config *Config) { config.History = history })
+	series := `[{"id":"wan","kind":"gauge","step":"1m","fields":[{"name":"up","unit":"ratio"}]},{"id":"lan","kind":"gauge","step":"1m","fields":[{"name":"up","unit":"ratio"}]}]`
+	oldManifest := strings.Replace(serviceBackendManifest, `"backend": {`, `"history":{"series":`+series+`},"backend": {`, 1)
+	installed := upload(t, srv, makeZip(t, map[string]string{
+		"manifest.json": oldManifest, "index.js": "old", "backend/run.sh": "#!/bin/sh\n",
+	}))
+
+	installed.Body.Close()
+
+	if installed.StatusCode != http.StatusAccepted {
+		t.Fatalf("initial upload status = %d, want 202", installed.StatusCode)
+	}
+
+	approved := postName(t, srv, "/api/mgmt/approve", "svc")
+
+	approved.Body.Close()
+
+	if approved.StatusCode != http.StatusOK {
+		t.Fatalf("initial approve status = %d, want 200", approved.StatusCode)
+	}
+
+	for _, seriesID := range []string{"wan", "lan"} {
+		if _, err := history.Store().EnqueueSamples(context.Background(), "svc", seriesID, []historystore.Sample{{Values: map[string]float64{"up": 1}}}); err != nil {
+			t.Fatalf("enqueue %s history: %v", seriesID, err)
+		}
+	}
+
+	updatedSeries := strings.Replace(series, `"step":"1m"`, `"step":"5m"`, 1)
+	updatedManifest := strings.Replace(serviceBackendManifest, `"backend": {`, `"history":{"series":`+updatedSeries+`},"backend": {`, 1)
+	updatedManifest = strings.Replace(updatedManifest, `"1.0.0"`, `"2.0.0"`, 1)
+	staged := uploadStagedUpdate(t, srv, updatedManifest, "new")
+	response := postNameWithUpdate(t, srv, "/api/mgmt/approve", "svc", staged.PendingUpdate.Digest)
+
+	response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("update approve status = %d, want 200", response.StatusCode)
+	}
+
+	declarations := make(map[string]string)
+
+	for _, declaration := range history.Declarations() {
+		if declaration.PluginID == "svc" {
+			declarations[declaration.Series.ID] = declaration.Series.Step
+		}
+	}
+
+	if declarations["wan"] != "5m" || declarations["lan"] != "1m" {
+		t.Fatalf("history declarations after layout update = wan:%q lan:%q; want wan:5m lan:1m", declarations["wan"], declarations["lan"])
+	}
 }
 
 func TestApproveAndDenyRequireMatchingUpdateDigest(t *testing.T) {

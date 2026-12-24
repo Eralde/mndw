@@ -81,3 +81,43 @@ describe('findUnscopedCssSelectors', () => {
     expect(findUnscopedCssSelectors('.sample-widget { --payload: { color: red; }; }', 'sample-widget')).toEqual([]);
   });
 });
+
+describe('findUnscopedCssSelectors host tile attributes', () => {
+  it('accepts host tile attributes ahead of a selector under the plugin root', () => {
+    const css = [
+      '[data-mndw-tile-height=\'short\'] .sample-widget .note { display: none }',
+      '[data-mndw-tile-width="narrow"] .sample-widget { padding: 0 }',
+      '[data-mndw-tile-layout=mobile] .sample-widget > .row { flex-wrap: wrap }',
+      '[data-mndw-tile-height][data-mndw-tile-width=wide] .sample-widget:hover { color: red }',
+    ].join('\n');
+
+    expect(findUnscopedCssSelectors(css, 'sample-widget')).toEqual([]);
+  });
+
+  it('reports a host tile attribute whose tail is outside the plugin root', () => {
+    expect(findUnscopedCssSelectors(
+      '[data-mndw-tile-height=\'short\'] p { color: red } [data-mndw-tile-width=narrow] > .sample-widget { color: red }',
+      'sample-widget',
+    )).toEqual(['[data-mndw-tile-height=\'short\'] p', '[data-mndw-tile-width=narrow] > .sample-widget']);
+  });
+
+  it('reports a host tile attribute value that holds an escaped quote', () => {
+    const selectors = [
+      '[data-mndw-tile-width="a\\"] .sample-widget "] p',
+      '[data-mndw-tile-width=\'a\\\'] .sample-widget \'] p',
+      '[data-mndw-tile-width="a\\"] .sample-widget["x"] "] p',
+    ];
+
+    expect(
+      findUnscopedCssSelectors(selectors.map((selector) => `${selector} { color: red }`).join('\n'), 'sample-widget'),
+    )
+      .toEqual(selectors);
+  });
+
+  it('reports other data-mndw attributes ahead of the plugin root', () => {
+    expect(findUnscopedCssSelectors(
+      '[data-mndw-theme=dark] .sample-widget { color: red } [data-mndw-tile-size=narrow] .sample-widget { color: red }',
+      'sample-widget',
+    )).toEqual(['[data-mndw-theme=dark] .sample-widget', '[data-mndw-tile-size=narrow] .sample-widget']);
+  });
+});

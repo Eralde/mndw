@@ -121,6 +121,7 @@ export default defineConfig({
           items: [
             {text: 'Frontend lifecycle', link: '/guides/frontend-lifecycle'},
             {text: 'Tile header and fit height', link: '/guides/tile-header'},
+            {text: 'Tile size', link: '/guides/tile-size'},
             {text: 'Page header', link: '/guides/page-header'},
             {text: 'Asking before leaving a page', link: '/guides/leaving-a-page'},
             {text: 'Styling and UI', link: '/guides/styling-and-ui'},

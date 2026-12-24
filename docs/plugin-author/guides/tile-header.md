@@ -350,7 +350,7 @@ if (ctx.kind === 'widget') {
 The host measures the widget mount after laying it out at its content height, then adds the tile header and other frame
 space and rounds up to whole grid rows. The result never goes below the manifest's minimum height (`minH`). The fit
 runs once on the next frame; later content changes do not resize the tile automatically. A changed height is saved like
-a manual resize, and the widget receives `onResize` with its new size.
+a manual resize, and the widget's `ctx.tile.size` and `onResize` report its new size. See [Tile size](/guides/tile-size).
 
 `fitHeight()` works in the desktop grid. Mobile tiles already use their content height, so the call does nothing there.
 There is no maximum height; a tile can extend below the viewport and the dashboard scrolls. Avoid a fit button for a

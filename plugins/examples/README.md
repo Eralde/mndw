@@ -34,6 +34,9 @@ on its [release page](https://github.com/Eralde/mndw-examples/releases).
     with a Lua backend that needs no build step.
 8. [traceroute-widget-nim](./traceroute-widget-nim/): the same traceroute tile
     with a Nim backend built with Zig.
+9. [tile-size-widget](./tile-size-widget/README.md): a widget that shows more or
+   less as its tile grows or shrinks. `ctx.tile.size`, the `mndw-tile`
+   container query and the `data-mndw-tile-*` attributes.
 
 ## Vue and Angular
 

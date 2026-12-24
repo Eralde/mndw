@@ -9,8 +9,8 @@ The [`manifest.json`](/guides/manifest) identifies the plugin, selects `widget` 
 requested capabilities, and declares any backend commands. Capabilities do not sandbox plugin code; see the
 [manifest trust guidance](/guides/manifest#capabilities-and-trust). The frontend entry exports
 `createInstance(container, ctx)`. The host calls it with a DOM container and `PluginContext`; it returns a
-`PluginInstance` with `unmount()` and optional `onResize()` for widgets. The desktop dashboard calls it once after
-mount with the tile's size in grid units, then on every resize; the mobile layout does not call it. See the
+`PluginInstance` with `unmount()`. A widget reads its tile's size from `ctx.tile.size`, which works in the desktop grid
+and in the mobile layout; see the [tile size guide](/guides/tile-size). The older `onResize()` is deprecated. See the
 [frontend lifecycle guide](/guides/frontend-lifecycle).
 
 A backend is optional. The [backend guide](/guides/backends) compares the kinds and runtimes. A backend exposes

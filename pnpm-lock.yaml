@@ -1061,6 +1061,24 @@ importers:
         specifier: ^3.2.7
         version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(sass@1.102.0)(supports-color@10.2.2)(tsx@4.23.1)(yaml@2.9.0)
 
+  plugins/examples/tile-size-widget:
+    devDependencies:
+      '@mndw/sdk':
+        specifier: workspace:*
+        version: link:../../../frontend/sdk
+      '@mndw/ui':
+        specifier: workspace:*
+        version: link:../../../frontend/ui
+      '@types/node':
+        specifier: 22.19.15
+        version: 22.19.15
+      happy-dom:
+        specifier: 20.11.1
+        version: 20.11.1
+      vitest:
+        specifier: ^3.2.7
+        version: 3.2.7(@types/node@22.19.15)(happy-dom@20.11.1)(jiti@2.7.0)(less@4.9.1(supports-color@10.2.2))(lightningcss@1.33.0)(sass@1.102.0)(supports-color@10.2.2)(tsx@4.23.1)(yaml@2.9.0)
+
   plugins/examples/traceroute-widget:
     devDependencies:
       '@mndw/cli':

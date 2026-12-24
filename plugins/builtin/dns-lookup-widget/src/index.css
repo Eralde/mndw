@@ -59,6 +59,10 @@
   flex: 0 0 auto;
 }
 
+.dns-lookup-widget .dns-lookup-widget__btn-icon {
+  display: none;
+}
+
 .dns-lookup-widget .dns-lookup-widget__idle {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
@@ -150,4 +154,48 @@
   .dns-lookup-widget .dns-lookup-widget__btn::part(button) {
     width: 100%;
   }
+}
+
+/* A short tile keeps one row: the input and a search icon. The label, the hint and the idle line leave the screen but
+   stay in the tree, so the label still names the input, the hint still describes it and the button keeps its name.
+   The tile attribute in front makes these rules win over the 240px stacked layout above. */
+[data-mndw-tile-height='short'] .dns-lookup-widget {
+  --dns-lookup-inset: var(--mndw-space-2);
+
+  position: relative;
+}
+
+/* A block field, not a flex column: a hidden child of a flex container sits at the container's start, so the label and
+   the hint would share one spot; in a block each keeps its own place around the row. */
+[data-mndw-tile-height='short'] .dns-lookup-widget .dns-lookup-widget__field {
+  display: block;
+}
+
+[data-mndw-tile-height='short'] .dns-lookup-widget .dns-lookup-widget__label,
+[data-mndw-tile-height='short'] .dns-lookup-widget .dns-lookup-widget__hint,
+[data-mndw-tile-height='short'] .dns-lookup-widget .dns-lookup-widget__idle,
+[data-mndw-tile-height='short'] .dns-lookup-widget .dns-lookup-widget__btn-label {
+  position: absolute;
+  overflow: hidden;
+  clip-path: inset(50%);
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  border: 0;
+  white-space: nowrap;
+}
+
+[data-mndw-tile-height='short'] .dns-lookup-widget .dns-lookup-widget__btn-icon {
+  display: inline-block;
+}
+
+[data-mndw-tile-height='short'] .dns-lookup-widget .dns-lookup-widget__control-row {
+  flex-direction: row;
+  align-items: center;
+}
+
+[data-mndw-tile-height='short'] .dns-lookup-widget .dns-lookup-widget__btn,
+[data-mndw-tile-height='short'] .dns-lookup-widget .dns-lookup-widget__btn::part(button) {
+  width: auto;
 }

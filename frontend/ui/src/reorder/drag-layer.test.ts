@@ -287,6 +287,11 @@ describe('DragLayer styles', () => {
     expect(style?.textContent).toMatch(
       /\[data-mndw-reorder-active\] \[data-mndw-reorder-dragging\] \[data-mndw-reorder-handle\]\)\s*\{[^}]*cursor:\s*grabbing;/u,
     );
+    // A `mndw-button` handle draws its own pointer cursor on the inner button, so the inner part is named too, and the
+    // dragging rule comes after the resting one.
+    expect(style?.textContent).toMatch(
+      /\[data-mndw-reorder-handle\]\)::part\(button\)\s*\{[^}]*cursor:\s*grab;[\s\S]*\[data-mndw-reorder-dragging\] \[data-mndw-reorder-handle\]\)::part\(button\)\s*\{[^}]*cursor:\s*grabbing;/u,
+    );
     expect(style?.textContent).toContain(':where([data-mndw-reorder-root] [data-mndw-reorder-target])');
     layer.remove();
   });

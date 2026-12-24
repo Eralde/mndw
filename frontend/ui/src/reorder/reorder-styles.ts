@@ -6,7 +6,13 @@ const STYLE_TEXT = `
   touch-action: none;
   user-select: none;
 }
+:where([data-mndw-reorder-root] [data-mndw-reorder-handle])::part(button) {
+  cursor: grab;
+}
 :where([data-mndw-reorder-root][data-mndw-reorder-active] [data-mndw-reorder-dragging] [data-mndw-reorder-handle]) {
+  cursor: grabbing;
+}
+:where([data-mndw-reorder-root][data-mndw-reorder-active] [data-mndw-reorder-dragging] [data-mndw-reorder-handle])::part(button) {
   cursor: grabbing;
 }
 :where([data-mndw-reorder-root][data-mndw-reorder-active]) {

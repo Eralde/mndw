@@ -287,9 +287,12 @@ it('sizes the host controls from the shared touch target token', async () => {
   }
 
   expect(cssRuleBody(source, '.mndw-sidebar__link')).toContain(`min-height: ${token};`);
-  expect(cssRuleBody(source, '.mndw-order-card__handle')).toContain(`min-height: ${token};`);
-  expect(cssRuleBody(source, '.mndw-order-card__moves mndw-button')).toContain(`min-width: ${token};`);
-  expect(cssRuleBody(source, '.mndw-order-card__moves mndw-button')).toContain(`min-height: ${token};`);
+  expect(cssRuleBody(source, '.mndw-order-card__handle,\n.mndw-order-card__moves mndw-button')).toContain(
+    `min-width: ${token};`,
+  );
+  expect(cssRuleBody(source, '.mndw-order-card__handle,\n.mndw-order-card__moves mndw-button')).toContain(
+    `min-height: ${token};`,
+  );
   expect(toast).toMatch(/\.mndw-toast__dismiss\s*\{[^}]*min-width: var\(--mndw-target-min\);/u);
   expect(dialog).toMatch(/\.mndw-overlay-dialog__close\s*\{[^}]*min-height: var\(--mndw-target-min\);/u);
   // The token is a bare `0` with a mouse, which `max()` and `calc()` reject: the whole declaration would be dropped.

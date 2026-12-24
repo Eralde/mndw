@@ -28,6 +28,7 @@
     "no-widgets": "Нет доступных виджетов",
     "move-up": "Переместить {label} выше",
     "move-down": "Переместить {label} ниже",
+    "reorder-handle": "Изменить положение: {label}",
     "remove-widget": "Удалить {label}",
     "more-actions": "Ещё действия",
     "plugin-load-failed": "Не удалось загрузить плагин «{label}»",

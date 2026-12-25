@@ -280,6 +280,36 @@
       "code": "RCI_SOCKET_START_FAILED",
       "description": "reports that the router access socket could not be started.",
       "userFacing": true
+    },
+    {
+      "code": "REPOSITORY_NOT_CONFIGURED",
+      "description": "reports that no repository address and public key are configured.",
+      "userFacing": true
+    },
+    {
+      "code": "REPOSITORY_UNAVAILABLE",
+      "description": "reports that no verified repository index is stored.",
+      "userFacing": true
+    },
+    {
+      "code": "REPOSITORY_VERSION_NOT_FOUND",
+      "description": "reports that a requested plugin version is not the current offer.",
+      "userFacing": true
+    },
+    {
+      "code": "REPOSITORY_INCOMPATIBLE",
+      "description": "reports that a repository version cannot run on this device.",
+      "userFacing": true
+    },
+    {
+      "code": "REPOSITORY_DOWNLOAD_FAILED",
+      "description": "reports that a repository archive could not be downloaded.",
+      "userFacing": true
+    },
+    {
+      "code": "REPOSITORY_ARCHIVE_MISMATCH",
+      "description": "reports that a downloaded archive differs from the signed index.",
+      "userFacing": true
     }
   ]
 }

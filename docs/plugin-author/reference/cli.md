@@ -12,6 +12,7 @@ Install `@mndw/cli` in your plugins project as described in [project setup](/gui
 | `pack` | `npx mndw pack <plugin-dir>` builds the frontend and stages runtime files in `dist/`. | [Validation and packaging](/guides/validation-and-packaging) |
 | `zip` | `npx mndw zip <plugin-dir> [--target <target>]` creates an upload archive; a Go backend needs `--target mipsel\|mips\|aarch64\|all`. | [Validation and packaging](/guides/validation-and-packaging) |
 | `build-backend` | `npx mndw build-backend [<plugin-dir>]` builds the plugin's backend (Go, Nim, C or C++). | [`mndw build-backend`](#mndw-build-backend) |
+| `repo` | `npx mndw repo keygen\|entry\|verify\|publish` creates repository keys, builds an entry, verifies a repository and publishes a signed site folder. | [Publishing a repository](https://github.com/Eralde/mndw/blob/master/docs/plugin-repository-publishing.md) |
 
 Every `--backend` works with every `--framework` and both `--type` values: the frontend comes from the framework's
 starter, and the backend files and manifest entry from the backend. Without `--backend`, the starter has no backend
@@ -197,3 +198,121 @@ The plugin's own `backend/` paths run locally; bare program names match the scen
 
 When running `mndwd backend host --test` by hand, keep its stdin open so the host stays alive; for example, pipe
 from `tail -f /dev/null`. `mndw test-backend` holds that pipe for you.
+
+## `mndw repo`
+
+The repository commands create keys for and work with a signed static plugin repository. They use the usign Ed25519
+key and signature format; the daemon verifies the same files. See
+[publishing a repository](https://github.com/Eralde/mndw/blob/master/docs/plugin-repository-publishing.md) for the
+maintainer runbook.
+
+### `mndw repo keygen`
+
+```text
+npx mndw repo keygen [--key-file <path>] [--public-key-file <path>] [--url <address>]
+```
+
+Creates an Ed25519 usign key pair: an encrypted secret key file and a plain usign `.pub` file. Existing files are
+never overwritten.
+
+| Option | Default | Meaning |
+| --- | --- | --- |
+| `--key-file <path>` | `mndw-repo-key.json` | Encrypted secret key output, mode `0600`. |
+| `--public-key-file <path>` | `mndw-repo.pub` | Plain usign public key output, mode `0644`. |
+| `--url <address>` | none | Repository address for a ready `Device setting:` line (http or https, ending in `/`). |
+
+On a terminal the command prompts for a passphrase twice without echoing it. `MNDW_REPO_PASSPHRASE` supplies the
+passphrase without a prompt for scripts and tests; an empty value is refused. The passphrase is not stored; a wrong
+passphrase or an altered key file fails with `Unable to decrypt repository key file; check passphrase or file
+integrity`.
+
+It prints `Encrypted key: <path>`, `Public key: <path>`, `Key ID: <16 hex>` (the usign fingerprint, the same value
+as `usign -F`) and `Key part: #ed25519:<base64 public key>`. Append that key part after the repository's own address
+to form a device setting `<address>#ed25519:<base64 public key>`, or paste the `.pub` file or key line into the
+**Public key** field and enter the address separately, because the address in a device line overrides the
+**Repository address** field. With `--url <address>`, it prints the ready `Device setting: <address>#ed25519:<base64
+public key>` line instead. The address must be an `http` or `https` base address ending in `/`. The official keys are
+compiled into mndw, so keygen output is for a staging or other repository.
+
+### `mndw repo entry`
+
+```text
+npx mndw repo entry <archives...>
+```
+
+Prints the repository index JSON entry for one plugin version built from one or more `mndw zip` archives. All
+archives must contain the same plugin name, version, `mndw.lock.json` SDK level, manifest and catalog texts. It:
+
+- validates `manifest.json` with the manifest schema, reads the `mndw` level from `mndw.lock.json`'s `sdkVersion`,
+  and reads `mndw-artifact.json`; every backend file in it must exist with its SHA-256 and the ELF target matching;
+- reads `texts` for `en` and `ru` from the declared locale catalogs;
+- reads the archive target from `mndw-artifact.json` (`backend.target`, when present); backend programs must match
+  that target (ELF for `aarch64`, `mips` or `mipsel`) or be shebang/embedded-Lua scripts; an archive without a
+  compiled backend target gives `any`;
+- folds several frontend-only archives into one `any` record only when their unpacked entries are identical;
+- refuses duplicate targets, mixing `any` with a named target, archives over 10 MiB, zip64 archives, duplicate or
+  unsafe entry paths (absolute paths, `..`, backslashes), more than 2000 entries, and more than 64 MiB of unpacked
+  content.
+
+The output has `version`, `mndw`, `manifest`, `texts` and `archives` records with repository path
+`archives/<name>/<version>/<name>-<version>-<target>.zip`, size and SHA-256. `mndw repo publish` adds
+`publishedAt` and `sourceCommit` for the site.
+
+### `mndw repo verify`
+
+```text
+npx mndw repo verify <folder-or-address> [--key <public-key-or-file>]
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--key <public-key-or-file>` | A `.pub` file path, the base64 key line, or `ed25519:<base64>`. Required for a local folder. For an `http`/`https` address the key may instead be in the URL fragment `#ed25519:<base64>`; do not pass both. |
+
+Checks `index.json` and `index.json.sig` (signature, format and schema, revoked signing key), then every archive
+listed in the index (presence, size and SHA-256) in the folder or at the index's archive base/repository address.
+On success it prints one line: `Verified <name>: key <keyId>, <plugins> plugins, <versions> versions, <archives> archives`.
+An expired index prints `Warning: repository index expired at <time>` to standard error and still exits 0. It
+exits 1 on failure: bad signature, unknown or revoked key, invalid or unsupported index, oversized file, missing
+archive, or archive size/SHA-256 mismatch. Remote checks allow only HTTP and HTTPS, follow at most 5 redirects,
+refuse an `https` to `http` downgrade, time out after 20 seconds per request, and read at most 1 MiB of index,
+4 KiB of signature and 10 MiB of each archive.
+
+### `mndw repo publish`
+
+```text
+npx mndw repo publish --site <folder> --key <file> --public-key <file> [--add <paths...> --source-commit <sha> | --refresh]
+```
+
+| Option | Required | Meaning |
+| --- | --- | --- |
+| `--site <folder>` | yes | Local site clone; must exist and contain `mndw-repo.json`. |
+| `--key <file>` | yes | Encrypted repository secret key file from `mndw repo keygen`. |
+| `--public-key <file>` | yes | Matching usign public key file; its key id must match the key file and it verifies the published and new index. |
+| `--add <paths...>` | one of `--add` / `--refresh` | `.zip` archive files or folders scanned recursively for `.zip` files; symlinks are refused. Cannot be combined with `--refresh`. |
+| `--source-commit <sha>` | with `--add` | Lowercase 40- or 64-digit hex commit SHA stored on each added version. |
+| `--refresh` | one of `--add` / `--refresh` | Re-sign the published content with a new serial and renewed dates; needs a published index and no `--add`. |
+
+`mndw-repo.json` supplies the repository metadata and plugin ownership: `name`, `homepage` (a clean `http` or
+`https` URL), optional `keepPerLevel` (positive integer, default `1`, the number of newest versions kept per plugin
+for each `mndw` level), and `plugins` keyed by plugin name. Each plugin value has `author` (`{id, name}`; id matches
+`^[a-z0-9][a-z0-9-]*$`), `source` (a clean `https` URL) and `license`. Every added plugin needs an entry.
+
+With a published `index.json`/`index.json.sig`, the command verifies the signature with `--public-key` and reads
+the index; a first publication with neither file prints `Warning: this is the first publication; no signed starting
+index exists.` It refuses a folder with only one of the two files, an index written by a newer mndw (unknown
+fields), a bad signature or a revoked signing key. With `--add` it builds entries from the archives using the same
+checks as `mndw repo entry`, refuses duplicate versions, a version not higher than the latest published version of
+its `mndw` level, a changed published version or manifest, and a changed `author.id`, and prunes versions beyond
+`keepPerLevel` together with their archives.
+
+It prints the change list, then asks `Publish serial <N>? [y/N]`; only `y` (case-insensitive) continues. Any other
+answer prints `Canceled; no repository files were written.` and exits 1. It then asks for the key passphrase
+unless `MNDW_REPO_PASSPHRASE` is set, signs `index.json` with `serial` = published serial + 1, `generatedAt` = now,
+`expiresAt` = now + 180 days, and the published `revokedKeys` unchanged, and verifies the new signature. It writes
+the archives, public pages (`index.html`, `plugins/<name>/index.html`, `authors/<id>/index.html`, and Russian
+copies under `ru/`), `index.json.sig` and `index.json`, each through a temporary file and a rename with the index
+last, removes pruned archives, and restores the previous files if a write fails. It prints the `git diff --stat`,
+`git add -A`, `git commit -m ...` and `git push` commands and the site path; it never commits or pushes by itself.
+`--refresh` applies the current `mndw-repo.json` metadata and `keepPerLevel` pruning, keeps the retained plugins,
+versions and archives and each retained version's `publishedAt`, increments the serial, and sets new `generatedAt`
+and `expiresAt` dates.

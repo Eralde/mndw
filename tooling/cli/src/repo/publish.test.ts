@@ -1,0 +1,501 @@
+import {existsSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
+import {afterAll, afterEach, describe, expect, test, vi} from 'vitest';
+
+import {encryptRepositorySecretKey} from './key-file.js';
+import {createPublishSigner, publishRepository, validateNextIndex} from './publish.js';
+import {zipFiles} from './test-helpers.js';
+import {createUsignKeyPair, parseUsignPublicKey, publicKeyFile, signUsignMessage} from './usign.js';
+import {verifyRepository} from './verify.js';
+
+const TEST_KEY = createUsignKeyPair();
+const TEST_PUBLIC = publicKeyFile(TEST_KEY.publicKey);
+const SOURCE_COMMIT = '0123456789abcdef0123456789abcdef01234567';
+const PASSPHRASE = 'generated-test-passphrase';
+const directories: string[] = [];
+
+function tempDirectory(): string {
+  const directory = mkdtempSync(join(tmpdir(), 'mndw-repo-publish-'));
+
+  directories.push(directory);
+
+  return directory;
+}
+
+function writeSiteConfig(
+  root: string,
+  options: {readonly keepPerLevel?: number; readonly authorId?: string} = {},
+): void {
+  writeFileSync(
+    join(root, 'mndw-repo.json'),
+    JSON.stringify({
+      name: 'Test plugins',
+      homepage: 'https://example.org/plugins/',
+      keepPerLevel: options.keepPerLevel ?? 1,
+      plugins: {
+        'sample-widget': {
+          author: {id: options.authorId ?? 'a-test', name: 'Test author'},
+          source: 'https://example.org/source',
+          license: 'MIT',
+        },
+      },
+    }),
+  );
+}
+
+function archiveBytes(version: string, label = 'Sample'): Buffer {
+  const manifest = {
+    manifestVersion: 1,
+    name: 'sample-widget',
+    version,
+    type: 'widget',
+    label,
+    description: 'Sample plugin',
+    entry: 'index.js',
+    i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+    size: {w: 4, h: 4},
+  };
+  const catalog = (localeLabel: string): string => JSON.stringify({manifest: {label: localeLabel}});
+
+  return Buffer.from(zipFiles({
+    'manifest.json': JSON.stringify(manifest),
+    'mndw.lock.json': JSON.stringify({
+      lockVersion: 1,
+      plugin: {name: 'sample-widget', version},
+      framework: 'svelte',
+      sdkVersion: '0.7.0',
+      sharedDependencies: {},
+    }),
+    'mndw-artifact.json': JSON.stringify({
+      schemaVersion: 1,
+      plugin: 'sample-widget',
+      entry: 'index.js',
+      staticBackends: [],
+    }),
+    'index.js': 'export {};',
+    'i18n/en.json': catalog(label),
+    'i18n/ru.json': catalog('Пример'),
+  }));
+}
+
+function writeArchive(root: string, version: string, label = 'Sample'): string {
+  const archivePath = join(root, `sample-widget-${version}-any.zip`);
+
+  writeFileSync(archivePath, archiveBytes(version, label));
+
+  return archivePath;
+}
+
+const NOW = new Date('2026-12-20T10:00:00.000Z');
+
+function dependencies(options: {
+  readonly confirm?: boolean;
+  readonly now?: Date;
+  readonly sign?: (bytes: Uint8Array) => string;
+  readonly rename?: (source: string, target: string) => void;
+} = {}) {
+  return {
+    publicKey: TEST_PUBLIC,
+    confirm: (): Promise<boolean> => Promise.resolve(options.confirm ?? true),
+    sign: (bytes: Uint8Array): Promise<string> =>
+      Promise.resolve((options.sign ?? ((value) => signUsignMessage(value, TEST_KEY.secretKey)))(bytes)),
+    now: () => options.now ?? NOW,
+    ...(options.rename === undefined ? {} : {rename: options.rename}),
+  };
+}
+
+async function publishVersion(root: string, version: string, options: Parameters<typeof dependencies>[0] = {}) {
+  const archive = writeArchive(root, version);
+
+  return publishRepository({site: root, add: [archive], sourceCommit: SOURCE_COMMIT}, dependencies(options));
+}
+
+async function firstPublication(root: string): Promise<void> {
+  writeSiteConfig(root);
+  await publishVersion(root, '1.0.0');
+}
+
+afterEach(() => {
+  for (const directory of directories.splice(0)) {
+    rmSync(directory, {force: true, recursive: true});
+  }
+});
+
+afterAll(() => {
+  TEST_KEY.secretKey.fill(0);
+});
+
+describe('repository publish', () => {
+  test('writes and verifies a first publication from local archive bytes', async () => {
+    const root = tempDirectory();
+
+    writeSiteConfig(root);
+
+    const result = await publishRepository({
+      site: root,
+      add: [writeArchive(root, '1.0.0')],
+      sourceCommit: SOURCE_COMMIT,
+    }, dependencies());
+
+    expect(result).toMatchObject({published: true, firstPublication: true, serial: 1});
+    await expect(verifyRepository(root, TEST_PUBLIC)).resolves.toMatchObject({
+      repositoryName: 'Test plugins',
+      pluginCount: 1,
+      versionCount: 1,
+      archiveCount: 1,
+    });
+    expect(readFileSync(join(root, 'index.json'), 'utf8')).toContain('"serial": 1');
+    expect(existsSync(join(root, 'plugins', 'sample-widget', 'index.html'))).toBe(true);
+  });
+
+  test('answering no writes nothing and does not request the signing key', async () => {
+    const root = tempDirectory();
+
+    writeSiteConfig(root);
+
+    const archive = writeArchive(root, '1.0.0');
+    let signed = false;
+    const result = await publishRepository(
+      {site: root, add: [archive], sourceCommit: SOURCE_COMMIT},
+      dependencies({
+        confirm: false,
+        sign: () => {
+          signed = true;
+
+          return '';
+        },
+      }),
+    );
+
+    expect(result.published).toBe(false);
+    expect(signed).toBe(false);
+    expect(existsSync(join(root, 'index.json'))).toBe(false);
+    expect(existsSync(join(root, 'index.json.sig'))).toBe(false);
+    expect(existsSync(join(root, 'archives', 'sample-widget', '1.0.0', 'sample-widget-1.0.0-any.zip'))).toBe(false);
+  });
+});
+
+describe('repository publish validation', () => {
+  test('refuses a version that would be pruned in the same first publication before confirmation', async () => {
+    const root = tempDirectory();
+    const archives = [writeArchive(root, '1.0.0'), writeArchive(root, '1.1.0')];
+    const confirm = vi.fn(() => Promise.resolve(true));
+    const sign = vi.fn(() => Promise.resolve('must not sign'));
+
+    writeSiteConfig(root);
+
+    await expect(publishRepository({site: root, add: archives, sourceCommit: SOURCE_COMMIT}, {
+      ...dependencies(),
+      confirm,
+      sign,
+    })).rejects.toThrow('sample-widget 1.0.0 would be pruned immediately');
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(sign).not.toHaveBeenCalled();
+    expect(existsSync(join(root, 'index.json'))).toBe(false);
+    expect(existsSync(join(root, 'index.json.sig'))).toBe(false);
+    expect(existsSync(join(root, 'archives'))).toBe(false);
+  });
+
+  test('rejects a wrong generated signature before writing new archives', async () => {
+    const root = tempDirectory();
+    const otherKey = createUsignKeyPair();
+
+    writeSiteConfig(root);
+
+    try {
+      await expect(publishRepository({
+        site: root,
+        add: [writeArchive(root, '1.0.0')],
+        sourceCommit: SOURCE_COMMIT,
+      }, dependencies({sign: (bytes) => signUsignMessage(bytes, otherKey.secretKey)})))
+        .rejects.toThrow('Could not verify generated repository signature');
+
+      expect(existsSync(join(root, 'archives'))).toBe(false);
+      expect(existsSync(join(root, 'index.json'))).toBe(false);
+      expect(existsSync(join(root, 'index.json.sig'))).toBe(false);
+    } finally {
+      otherKey.secretKey.fill(0);
+    }
+  });
+
+  test('prints the first generated schema issue with its path', () => {
+    expect(() =>
+      validateNextIndex({
+        formatVersion: 1,
+        repository: {name: 'Test plugins', homepage: 'https://example.org/plugins/'},
+        serial: 0,
+        generatedAt: '2026-12-20T10:00:00Z',
+        expiresAt: '2027-06-18T10:00:00Z',
+        revokedKeys: [],
+        plugins: [],
+      })
+    ).toThrow('Generated repository index did not pass schema validation at serial:');
+  });
+});
+
+describe('repository publish history', () => {
+  test('refuses duplicate and non-higher releases before asking to publish', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    await expect(publishVersion(root, '1.0.0')).rejects.toThrow('already published');
+    await expect(publishVersion(root, '0.9.0')).rejects.toThrow('not higher');
+  });
+
+  test('refuses a changed author id before asking to publish', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    const before = readFileSync(join(root, 'index.json'));
+
+    writeSiteConfig(root, {authorId: 'a-other'});
+
+    const archive = writeArchive(root, '1.1.0');
+
+    await expect(publishRepository({site: root, add: [archive], sourceCommit: SOURCE_COMMIT}, dependencies()))
+      .rejects.toThrow('author id');
+    expect(readFileSync(join(root, 'index.json'))).toEqual(before);
+  });
+});
+
+describe('repository publish write failures', () => {
+  test('a failed index rename restores the old index and signature pair', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    const oldIndex = readFileSync(join(root, 'index.json'));
+    const oldSignature = readFileSync(join(root, 'index.json.sig'));
+    let fail = true;
+    const archive = writeArchive(root, '1.1.0');
+    const rename = (source: string, target: string): void => {
+      if (fail && target === join(root, 'index.json')) {
+        fail = false;
+        throw new Error('injected rename failure');
+      }
+
+      renameSync(source, target);
+    };
+
+    await expect(publishRepository({site: root, add: [archive], sourceCommit: SOURCE_COMMIT}, dependencies({rename})))
+      .rejects.toThrow('Could not write repository file index.json');
+    expect(readFileSync(join(root, 'index.json'))).toEqual(oldIndex);
+    expect(readFileSync(join(root, 'index.json.sig'))).toEqual(oldSignature);
+  });
+});
+
+describe('repository publish staging failures', () => {
+  test('a failed page write removes only this run archive and keeps the old pair', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    const oldIndex = readFileSync(join(root, 'index.json'));
+    const oldSignature = readFileSync(join(root, 'index.json.sig'));
+    const archive = writeArchive(root, '1.1.0');
+    const newPublishedArchive = join(root, 'archives', 'sample-widget', '1.1.0', 'sample-widget-1.1.0-any.zip');
+    const rename = (source: string, target: string): void => {
+      if (target === join(root, 'index.html')) {
+        throw new Error('injected page rename failure');
+      }
+
+      renameSync(source, target);
+    };
+
+    await expect(publishRepository({site: root, add: [archive], sourceCommit: SOURCE_COMMIT}, dependencies({rename})))
+      .rejects.toThrow('old index and signature kept');
+    expect(readFileSync(join(root, 'index.json'))).toEqual(oldIndex);
+    expect(readFileSync(join(root, 'index.json.sig'))).toEqual(oldSignature);
+    expect(existsSync(newPublishedArchive)).toBe(false);
+  });
+
+  test('a failed first publication leaves no pair and removes this run archive', async () => {
+    const root = tempDirectory();
+
+    writeSiteConfig(root);
+
+    const archive = writeArchive(root, '1.0.0');
+    const publishedArchive = join(root, 'archives', 'sample-widget', '1.0.0', 'sample-widget-1.0.0-any.zip');
+    const rename = (source: string, target: string): void => {
+      if (target === join(root, 'index.html')) {
+        throw new Error('injected page rename failure');
+      }
+
+      renameSync(source, target);
+    };
+
+    await expect(publishRepository({site: root, add: [archive], sourceCommit: SOURCE_COMMIT}, dependencies({rename})))
+      .rejects.toThrow('no index/signature pair was published');
+    expect(existsSync(join(root, 'index.json'))).toBe(false);
+    expect(existsSync(join(root, 'index.json.sig'))).toBe(false);
+    expect(existsSync(publishedArchive)).toBe(false);
+  });
+});
+
+describe('repository publish refresh and pruning', () => {
+  test('refresh keeps plugins and versions, increments serial, and renews dates', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    const old = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {
+      serial: number;
+      generatedAt: string;
+      expiresAt: string;
+      plugins: Array<{versions: Array<{publishedAt: string}>}>;
+    };
+    const result = await publishRepository(
+      {site: root, refresh: true},
+      dependencies({
+        now: new Date('2027-01-01T10:00:00.000Z'),
+      }),
+    );
+    const refreshed = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as typeof old;
+
+    expect(result.serial).toBe(old.serial + 1);
+    expect(refreshed.plugins).toHaveLength(1);
+    expect(refreshed.plugins[0]?.versions).toHaveLength(1);
+    expect(refreshed.generatedAt).not.toBe(old.generatedAt);
+    expect(refreshed.expiresAt).not.toBe(old.expiresAt);
+    expect(refreshed.plugins[0]?.versions[0]?.publishedAt).toBe(old.plugins[0]?.versions[0]?.publishedAt);
+    await expect(verifyRepository(root, TEST_PUBLIC)).resolves.toMatchObject({versionCount: 1, archiveCount: 1});
+  });
+
+  test('pruning removes old entries and archives while publishing the new version', async () => {
+    const root = tempDirectory();
+
+    writeSiteConfig(root);
+    await publishVersion(root, '1.0.0');
+
+    const oldArchive = join(root, 'archives', 'sample-widget', '1.0.0', 'sample-widget-1.0.0-any.zip');
+    const result = await publishVersion(root, '1.1.0');
+    const index = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {
+      plugins: Array<{versions: Array<{version: string}>}>;
+    };
+
+    expect(result.changeText).toContain('+ sample-widget 1.1.0');
+    expect(result.changeText).toContain('- sample-widget 1.0.0 pruned');
+    expect(index.plugins[0]?.versions.map((version) => version.version)).toEqual(['1.1.0']);
+    expect(existsSync(oldArchive)).toBe(false);
+    await expect(verifyRepository(root, TEST_PUBLIC)).resolves.toMatchObject({versionCount: 1, archiveCount: 1});
+  });
+
+  test('validates new archives from the local folder even when archiveBase points elsewhere', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    const index = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {
+      repository: Record<string, unknown> & {name: string; homepage: string};
+    } & Record<string, unknown>;
+
+    index.repository = {...index.repository, archiveBase: 'https://example.org/cdn/'};
+
+    const indexBytes = Buffer.from(`${JSON.stringify(index, null, 2)}\n`);
+
+    writeFileSync(join(root, 'index.json'), indexBytes);
+    writeFileSync(join(root, 'index.json.sig'), signUsignMessage(indexBytes, TEST_KEY.secretKey));
+
+    const result = await publishVersion(root, '1.1.0');
+
+    expect(result.published).toBe(true);
+    expect(readFileSync(join(root, 'index.json'), 'utf8')).toContain('https://example.org/cdn/');
+  });
+});
+
+describe('published index compatibility', () => {
+  test('refuses unknown fields anywhere in a published index before confirmation', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    const index = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as Record<string, unknown>;
+    const plugins = index.plugins as Array<Record<string, unknown>>;
+    const plugin = plugins[0];
+    const versions = plugin?.versions as Array<Record<string, unknown>>;
+    const version = versions[0];
+    const archives = version?.archives as Record<string, Record<string, unknown>>;
+
+    index.futureRootField = 'preserve me';
+
+    if (plugin !== undefined) {
+      plugin.futurePluginField = 'preserve me';
+    }
+
+    if (version !== undefined) {
+      version.futureVersionField = 'preserve me';
+    }
+
+    if (archives.any !== undefined) {
+      archives.any.futureArchiveField = 'preserve me';
+    }
+
+    const indexBytes = Buffer.from(`${JSON.stringify(index, null, 2)}\n`);
+
+    writeFileSync(join(root, 'index.json'), indexBytes);
+    writeFileSync(join(root, 'index.json.sig'), signUsignMessage(indexBytes, TEST_KEY.secretKey));
+
+    let prompted = false;
+    const deps = dependencies();
+
+    await expect(publishRepository({site: root, refresh: true}, {
+      ...deps,
+      confirm: () => {
+        prompted = true;
+
+        return Promise.resolve(true);
+      },
+    })).rejects.toThrow('written by a newer mndw; update the CLI');
+
+    expect(prompted).toBe(false);
+    expect(readFileSync(join(root, 'index.json'))).toEqual(indexBytes);
+  });
+});
+
+describe('repository publish key matching', () => {
+  test('refuses a public key id mismatch before decrypting the secret key', async () => {
+    const secretPair = createUsignKeyPair();
+    const otherPair = createUsignKeyPair();
+
+    try {
+      const encrypted = await encryptRepositorySecretKey(secretPair.secretKey, PASSPHRASE);
+
+      expect(() =>
+        createPublishSigner(encrypted, publicKeyFile(otherPair.publicKey), () => {
+          return Promise.reject(new Error('passphrase callback must not run'));
+        })
+      ).toThrow('Repository public key does not match secret key file');
+    } finally {
+      secretPair.secretKey.fill(0);
+      otherPair.secretKey.fill(0);
+    }
+  });
+
+  test('refuses a decrypted secret whose public bytes differ from the selected public key', async () => {
+    const secretPair = createUsignKeyPair();
+    const otherPair = createUsignKeyPair();
+
+    try {
+      const encrypted = await encryptRepositorySecretKey(secretPair.secretKey, PASSPHRASE);
+      const actualPublic = parseUsignPublicKey(publicKeyFile(secretPair.publicKey));
+      const otherPublic = parseUsignPublicKey(publicKeyFile(otherPair.publicKey));
+      const mismatchedPublic = Buffer.concat([
+        Buffer.from('Ed', 'ascii'),
+        actualPublic.payload.subarray(2, 10),
+        otherPublic.payload.subarray(10),
+      ]);
+      const signer = createPublishSigner(encrypted, publicKeyFile(mismatchedPublic), () => Promise.resolve(PASSPHRASE));
+
+      await expect(signer.sign(Buffer.from('{}')))
+        .rejects.toThrow('Repository public key does not match secret key file');
+    } finally {
+      secretPair.secretKey.fill(0);
+      otherPair.secretKey.fill(0);
+    }
+  });
+});

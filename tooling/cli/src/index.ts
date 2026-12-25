@@ -17,6 +17,7 @@ import {resolvePluginDir} from './paths.js';
 import {runBuildBackendCommand} from './backend-build-run.js';
 import {runTestBackend} from './test-backend.js';
 import {zipPluginTargets} from './zip.js';
+import {addRepositoryCommand} from './repo/command.js';
 
 interface CreateCommandOptions {
   readonly type?: string;
@@ -265,6 +266,8 @@ export function createProgram(): Command {
         args: hasPluginDir ? command.args.slice(1) : command.args,
       });
     });
+
+  addRepositoryCommand(program);
 
   return program;
 }

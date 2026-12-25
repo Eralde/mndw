@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import {readFileSync} from 'node:fs';
+import {resolve as resolvePath} from 'node:path';
 import {type Mock, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {PaletteTokenMap} from '@mndw/sdk';
 import type {PluginCapability} from '@mndw/sdk-internal';
@@ -12,6 +14,9 @@ import {translateHostMessage} from './locale.service.svelte.js';
 import {forgetDaemonLimits, getDaemonLimits, rememberDaemonLimits} from './daemon-limits.js';
 import {getUploadLimitLabel} from './upload-limit.js';
 import {
+  MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS,
+  MGMT_REPOSITORY_REFRESH_TIMEOUT_MS,
+  MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS,
   MgmtError,
   type MgmtTimeoutKind,
   classifyMutationFailure,
@@ -945,5 +950,157 @@ describe('mgmt-client plugin update', () => {
     const error = new MgmtError('no space', 'STORAGE_FULL', undefined, 507);
 
     expect(friendlyMessage(error)).toBe('There is not enough free space on the device to unpack the plugin.');
+  });
+});
+
+describe('mgmt-client repository', () => {
+  const readFixture = (name: string): unknown =>
+    JSON.parse(readFileSync(resolvePath(process.cwd(), 'src/runtime/fixtures/mgmt', name), 'utf8')) as unknown;
+  const newClient = (makeSignal?: (kind: MgmtTimeoutKind) => AbortSignal): ReturnType<typeof createMgmtClient> =>
+    createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch, makeSignal);
+
+  it('refreshes with a body-less POST on its own longer timeout tier and decodes the status', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status.json')));
+
+    const kinds: MgmtTimeoutKind[] = [];
+    const status = await newClient((kind) => {
+      kinds.push(kind);
+
+      return new AbortController().signal;
+    }).refreshRepository();
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/repository/refresh');
+    expect(init?.method).toBe('POST');
+    expect(init?.body).toBeUndefined();
+    expect(kinds).toEqual(['repository-refresh']);
+    expect(status.result).toBe('ok');
+  });
+
+  it('reads the setting and the last result with a GET that never fetches', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status-stale.json')));
+
+    const kinds: MgmtTimeoutKind[] = [];
+    const status = await newClient((kind) => {
+      kinds.push(kind);
+
+      return new AbortController().signal;
+    }).getRepository();
+
+    expect(fetchImpl).toHaveBeenCalledWith('/api/mgmt/repository', expect.objectContaining({method: 'GET'}));
+    expect(kinds).toEqual(['read']);
+    expect(status).toMatchObject({stale: true, result: 'unreachable'});
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, {address: 5}));
+
+    await expect(newClient().getRepository()).rejects.toMatchObject({code: 'UNKNOWN'});
+  });
+
+  it('waits for the daemon at least as long as a refresh can run when it saves the setting', async () => {
+    expect(MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS).toBeGreaterThanOrEqual(MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS);
+    expect(MGMT_REPOSITORY_REFRESH_TIMEOUT_MS).toBeGreaterThan(MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS);
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status-never.json')));
+
+    const kinds: MgmtTimeoutKind[] = [];
+    const status = await newClient((kind) => {
+      kinds.push(kind);
+
+      return new AbortController().signal;
+    }).setRepositorySettings({address: 'https://mirror.example.org/plugins/', publicKey: 'RWR68sNd'});
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/repository/settings');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({
+      address: 'https://mirror.example.org/plugins/',
+      publicKey: 'RWR68sNd',
+    });
+    expect(kinds).toEqual(['repository-settings']);
+    expect(status.result).toBe('never');
+  });
+
+  it('sends an address alone without a publicKey field', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status-never.json')));
+
+    await newClient().setRepositorySettings({address: 'https://mirror.example.org/plugins/'});
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    const body = JSON.parse(init?.body as string) as Record<string, unknown>;
+
+    expect(url).toBe('/api/mgmt/repository/settings');
+    expect(init?.method).toBe('POST');
+    expect(body).toEqual({address: 'https://mirror.example.org/plugins/'});
+    expect(body).not.toHaveProperty('publicKey');
+  });
+
+  it('sends only useDefault to go back to the default, and keeps the field named by a BAD_REQUEST', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-status.json')));
+
+    await newClient().setRepositorySettings({useDefault: true});
+
+    expect(JSON.parse(fetchImpl.mock.calls[0][1]?.body as string)).toEqual({useDefault: true});
+
+    fetchImpl.mockResolvedValue(jsonResponse(400, {error: {code: 'BAD_REQUEST', message: 'bad', detail: 'publicKey'}}));
+
+    await expect(newClient().setRepositorySettings({address: 'x', publicKey: 'y'})).rejects.toMatchObject({
+      code: 'BAD_REQUEST',
+      detail: 'publicKey',
+    });
+  });
+
+  it('reads the stored catalog with a GET and refuses a body it cannot decode', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, readFixture('repository-catalog-empty.json')));
+
+    await expect(newClient().getRepositoryCatalog()).resolves.toMatchObject({result: 'never', plugins: []});
+    expect(fetchImpl).toHaveBeenCalledWith('/api/mgmt/repository/catalog', expect.objectContaining({method: 'GET'}));
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, {plugins: 'none'}));
+
+    await expect(newClient().getRepositoryCatalog()).rejects.toMatchObject({code: 'UNKNOWN'});
+
+    fetchImpl.mockResolvedValue(
+      jsonResponse(200, {...readFixture('repository-catalog-empty.json') as object, checkedAt: 'soon'}),
+    );
+
+    await expect(newClient().getRepositoryCatalog()).rejects.toMatchObject({code: 'UNKNOWN'});
+  });
+
+  it.each(
+    [
+      [201, entry('fresh'), 'installed'],
+      [202, entry('fresh', {approval: 'pending', enabled: false}), 'pending'],
+      [202, withPendingUpdate(entry('fresh')), 'update'],
+    ] as const,
+  )('installs with a JSON POST and answers like an upload does: %s is %s', async (status, body, expected) => {
+    fetchImpl.mockResolvedValue(jsonResponse(status, body));
+
+    const makeSignal = vi.fn<(kind: MgmtTimeoutKind) => AbortSignal>();
+    const result = await newClient(makeSignal).installFromRepository('fresh', '1.2.3');
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/repository/install');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(init?.body as string)).toEqual({name: 'fresh', version: '1.2.3'});
+    expect(makeSignal).not.toHaveBeenCalled();
+    expect(result.status).toBe(expected);
+  });
+
+  it.each([
+    ['REPOSITORY_NOT_CONFIGURED', 'No plugin repository is set up on this device.'],
+    ['REPOSITORY_UNAVAILABLE', 'The device has no verified plugin catalog yet. Check the catalog again.'],
+    ['REPOSITORY_VERSION_NOT_FOUND', 'This plugin version is no longer offered. Check the catalog again.'],
+    ['REPOSITORY_INCOMPATIBLE', 'This plugin cannot be installed on this device.'],
+    ['REPOSITORY_DOWNLOAD_FAILED', 'The plugin could not be downloaded. Check the connection and try again.'],
+    [
+      'REPOSITORY_ARCHIVE_MISMATCH',
+      'The downloaded plugin does not match the signed catalog, so it was not installed.',
+    ],
+  ])('shows a plain message for the install error %s', async (code, message) => {
+    fetchImpl.mockResolvedValue(jsonResponse(502, {error: {code, message: 'daemon wording'}}));
+
+    await expect(newClient().installFromRepository('fresh', '1.2.3')).rejects.toSatisfy(
+      (error: unknown) => friendlyMessage(error) === message,
+    );
   });
 });

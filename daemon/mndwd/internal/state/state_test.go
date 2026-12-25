@@ -1315,3 +1315,60 @@ func TestPendingUpdateCloneIsDeep(t *testing.T) {
 		t.Fatalf("stored pending update aliased a returned clone: %+v", stored.PendingUpdate)
 	}
 }
+
+func TestRepositorySettingsPersistInState(t *testing.T) {
+	store, path := newStore(t)
+	want := &RepositorySettings{URL: "https://mirror.example.org/plugins/", PublicKey: "test-key"}
+
+	if err := store.Mutate(func(st *State) error {
+		st.Settings.Repository = want
+
+		return nil
+	}); err != nil {
+		t.Fatalf("save repository settings: %v", err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen state: %v", err)
+	}
+
+	got := reopened.Snapshot().Settings.Repository
+
+	if got == nil || *got != *want {
+		t.Fatalf("repository settings = %+v, want %+v", got, want)
+	}
+}
+
+func TestAddressOnlyRepositorySettingsPersistWithoutPublicKey(t *testing.T) {
+	store, path := newStore(t)
+	want := &RepositorySettings{URL: "https://mirror.example.org/plugins/"}
+
+	if err := store.Mutate(func(st *State) error {
+		st.Settings.Repository = want
+
+		return nil
+	}); err != nil {
+		t.Fatalf("save address-only repository settings: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read state: %v", err)
+	}
+
+	if bytes.Contains(data, []byte(`"publicKey"`)) {
+		t.Fatalf("address-only state unexpectedly has publicKey: %s", data)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen state: %v", err)
+	}
+
+	got := reopened.Snapshot().Settings.Repository
+
+	if got == nil || *got != *want {
+		t.Fatalf("repository settings = %+v, want %+v", got, want)
+	}
+}

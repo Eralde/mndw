@@ -462,6 +462,21 @@ func TestParseRejectsMalformedControllerURL(t *testing.T) {
 	}
 }
 
+func TestParseRejectsMalformedRepositoryURL(t *testing.T) {
+	for _, value := range []string{
+		"http://user:password@example.org/plugins/",
+		"https://example.org/plugins/?token=secret",
+		"https://example.org/plugins/#fragment",
+		"https://example.org/plugins",
+		"ftp://example.org/plugins/",
+	} {
+		_, _, err := parseFlags([]string{"--repository-url", value})
+		if err == nil || !strings.Contains(err.Error(), "--repository-url") {
+			t.Fatalf("repository URL %q error = %v, want config-time --repository-url rejection", value, err)
+		}
+	}
+}
+
 func TestParseDevDefaultsPersistentSessionKeyDirectoryOutsideDataDir(t *testing.T) {
 	cfg, _, err := parseFlags([]string{"--dev", "--data-dir", "/tmp/mndw-dev-data"})
 	if err != nil {
@@ -682,6 +697,9 @@ func TestWithDefaultsKeepsExplicitValues(t *testing.T) {
 		RCISessionStateDir:         "/state",
 		RCISessionKeyDir:           "/keys",
 		ControllerURL:              "http://192.0.2.1",
+		RepositoryURL:              "https://plugins.example.org/",
+		RepositoryKeys:             "RWR68sNdr70Wum0IZKhveb+62dcLXhqS2YTb5mLIG+/R+KFH7IZaatPf",
+		RepositoryCAFile:           "/custom/roots.pem",
 		TelemetryMaxUnsynced:       4 * time.Minute,
 		RCIProxyOperationTimeout:   3 * time.Second,
 		ExecTimeout:                9 * time.Second,

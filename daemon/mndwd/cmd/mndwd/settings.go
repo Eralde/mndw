@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/pluginrepo"
 	"mndwd/internal/rcisession"
 )
 
@@ -66,6 +67,9 @@ func settings(cfg *Config, showVersion *bool) []setting {
 		set(&cfg.UserPluginsDir, "user-plugins-dir", "", "directory of approved user plugins; defaults to user-plugins under --data-dir"),
 		set(&cfg.DeviceURL, "device-url", "http://127.0.0.1:80", "network device base URL for session auth and device proxying"),
 		set(&cfg.ControllerURL, "controller-url", rcisession.DefaultControllerURL, "controller base URL for persistent RCI requests; --dev only", hostDeviceEnv),
+		set(&cfg.RepositoryURL, "repository-url", pluginrepo.DefaultURL, "plugin repository base address"),
+		set(&cfg.RepositoryKeys, "repository-keys", strings.Join(pluginrepo.DefaultKeys, ","), "comma-separated usign public-key payloads"),
+		set(&cfg.RepositoryCAFile, "repository-ca-file", defaultRepositoryCAFile, "TLS roots for an HTTPS plugin repository"),
 		set(&cfg.LogFile, "log-file", "", "write logs to a bounded rotating file instead of stdout"),
 		set(&cfg.DiagnosticsLogFile, "diagnostics-log-file", "", "read-only log path for diagnostics; defaults to --log-file or "+defaultDiagnosticsLogFile),
 		set(&cfg.DiagnosticsCrashLogFile, "diagnostics-crash-log-file", defaultDiagnosticsCrashLogFile, "read-only stdout/stderr crash log path for diagnostics"),

@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/pluginrepo"
 	"mndwd/internal/rcisession"
 	"mndwd/internal/telemetry/system"
 )
@@ -26,6 +28,7 @@ const (
 	defaultRRDDir                   = "/opt/var/lib/mndw/rrd"
 	defaultDiagnosticsLogFile       = "/tmp/mndwd.log"
 	defaultRCISessionKeyDir         = "/opt/var/lib/mndw-secrets"
+	defaultRepositoryCAFile         = "/opt/etc/ssl/certs/ca-certificates.crt"
 	defaultSelfUpdateStateDir       = "/opt/var/mndw"
 	defaultSelfUpdateHelper         = "/opt/share/www/mndw/bin/mndw-self-update.sh"
 	defaultRCIProxyOperationTimeout = 60 * time.Second
@@ -58,6 +61,9 @@ type Config struct {
 	UserPluginsDir     string
 	DeviceURL          string
 	ControllerURL      string
+	RepositoryURL      string
+	RepositoryKeys     string
+	RepositoryCAFile   string
 	// DiagnosticsLogFile is a read-only path that diagnostics tails. mndwd's
 	// logger continues writing the RAM log at LogFile unless overridden.
 	LogFile                 string
@@ -141,6 +147,9 @@ func (c Config) withDefaults() Config {
 	fill(&c.PluginRuntimeRoot, table.PluginRuntimeRoot)
 	fill(&c.RRDDir, table.RRDDir)
 	fill(&c.ControllerURL, table.ControllerURL)
+	fill(&c.RepositoryURL, table.RepositoryURL)
+	fill(&c.RepositoryKeys, table.RepositoryKeys)
+	fill(&c.RepositoryCAFile, table.RepositoryCAFile)
 
 	fill(&c.TelemetryMaxUnsynced, system.DefaultSyncEvery)
 	fill(&c.ExecTimeout, backend.DefaultExecTimeout)
@@ -181,6 +190,9 @@ func resolveConfig(args []string, lookup func(string) (string, bool), out io.Wri
 	if showVersion {
 		return cfg, true, nil
 	}
+	if _, keyErr := parseRepositoryKeyList(cfg.RepositoryKeys); keyErr != nil {
+		return cfg, false, fmt.Errorf("--repository-keys: %w", keyErr)
+	}
 
 	// Production always talks to the loopback controller. It ignores MNDW_HOST_DEVICE, the name the dev server
 	// uses, and refuses every other way of naming a controller.
@@ -195,6 +207,13 @@ func resolveConfig(args []string, lookup func(string) (string, bool), out io.Wri
 	}
 
 	cfg = cfg.withDefaults()
+	if !validRepositoryConfigURL(cfg.RepositoryURL) {
+		repositoryURLSource := from["repository-url"]
+		if repositoryURLSource == "" {
+			repositoryURLSource = "--repository-url"
+		}
+		return cfg, false, fmt.Errorf("%s must be an http or https base address ending in / without userinfo, query, or fragment", repositoryURLSource)
+	}
 
 	if cfg.TelemetryMaxUnsynced > 15*time.Minute {
 		return cfg, false, errors.New("telemetry maximum unsynced duration must not exceed 15m")
@@ -240,6 +259,51 @@ func isLoopbackControllerURL(raw string) bool {
 	}
 
 	return parsed.Scheme == "http" && rcisession.IsLoopbackHost(parsed.Hostname())
+}
+
+func validRepositoryConfigURL(raw string) bool {
+	if raw == "" {
+		return true
+	}
+
+	parsed, err := url.Parse(raw)
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.Opaque != "" {
+		return false
+	}
+	if parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return false
+	}
+
+	return strings.HasSuffix(raw, "/") && !strings.ContainsAny(raw, "?#")
+}
+
+func parseRepositoryKeyList(raw string) ([]string, error) {
+	if strings.TrimSpace(raw) == "" {
+		return nil, nil
+	}
+
+	parts := strings.Split(raw, ",")
+	keys := make([]string, 0, len(parts))
+	seen := make(map[string]struct{}, len(parts))
+
+	for _, part := range parts {
+		key := strings.TrimSpace(part)
+		if key == "" {
+			return nil, errors.New("key list contains an empty item")
+		}
+
+		keyID, err := pluginrepo.PublicKeyID(key)
+		if err != nil {
+			return nil, errors.New("key list contains an invalid usign public key")
+		}
+		if _, exists := seen[keyID]; exists {
+			return nil, errors.New("key list contains a duplicate key id")
+		}
+		seen[keyID] = struct{}{}
+		keys = append(keys, key)
+	}
+
+	return keys, nil
 }
 
 func validatePersistentSessionConfig(cfg Config) error {

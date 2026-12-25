@@ -110,8 +110,16 @@ type State struct {
 }
 
 type Settings struct {
-	BackgroundTelemetry bool  `json:"backgroundTelemetry"`
-	PersistentRCI       *bool `json:"persistentRci,omitempty"`
+	BackgroundTelemetry bool                `json:"backgroundTelemetry"`
+	PersistentRCI       *bool               `json:"persistentRci,omitempty"`
+	Repository          *RepositorySettings `json:"repository,omitempty"`
+}
+
+// RepositorySettings overrides the compiled repository address and optionally its public key. An empty key uses the
+// daemon's compiled default keys.
+type RepositorySettings struct {
+	URL       string `json:"url"`
+	PublicKey string `json:"publicKey,omitempty"`
 }
 
 // Store is the concurrency-safe, atomically-persisted owner of a State.

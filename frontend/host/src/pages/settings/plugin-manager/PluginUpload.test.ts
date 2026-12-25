@@ -597,9 +597,14 @@ describe('PluginUpload', () => {
       expect(panel.hasAttribute('hidden')).toBe(false);
       expect(item.querySelector('[slot="title"]')?.textContent).toContain('Upload plugin');
       expect(item.querySelector('[slot="title"] mndw-icon')?.getAttribute('name')).toBe('upload');
-      expect(item.querySelector('[role="note"]')).toBeNull();
-      expect(target.textContent).not.toContain('Plugins run with full access.');
-      expect(item.querySelector('mndw-dropzone')).not.toBeNull();
+      expect(item.querySelectorAll('.mndw-plugin-risk-warning')).toHaveLength(1);
+      expect(item.querySelector('.mndw-plugin-risk-warning')?.textContent).toContain('Plugins run with full access.');
+
+      const warning = item.querySelector('.mndw-plugin-risk-warning');
+      const zone = item.querySelector('mndw-dropzone');
+
+      expect(zone).not.toBeNull();
+      expect(warning?.compareDocumentPosition(zone as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       expect(target.querySelector('mndw-dropzone')?.id).toBe('mndw-plugin-upload');
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
 
@@ -711,7 +716,7 @@ describe('PluginUpload', () => {
       void unmount(second.component);
     });
 
-    it('expands the panel in place with the dropzone and no risk warning', async () => {
+    it('expands the panel in place with the full-access warning above the dropzone', async () => {
       const {component, target} = mountUpload();
 
       await toggleUpload(target);
@@ -722,9 +727,14 @@ describe('PluginUpload', () => {
       expect(item.open).toBe(true);
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
       expect(trigger.getAttribute('aria-controls')).toBe(panel.id);
-      expect(item.querySelector('[role="note"]')).toBeNull();
-      expect(target.textContent).not.toContain('Plugins run with full access.');
-      expect(item.querySelector('mndw-dropzone')).not.toBeNull();
+      expect(item.querySelectorAll('.mndw-plugin-risk-warning')).toHaveLength(1);
+      expect(item.querySelector('.mndw-plugin-risk-warning')?.textContent).toContain('Plugins run with full access.');
+
+      const warning = item.querySelector('.mndw-plugin-risk-warning');
+      const zone = item.querySelector('mndw-dropzone');
+
+      expect(zone).not.toBeNull();
+      expect(warning?.compareDocumentPosition(zone as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
 
       void unmount(component);
     });
@@ -977,6 +987,60 @@ describe('PluginUpload', () => {
 
       void unmount(component);
     });
+  });
+});
+
+describe('PluginUpload install from outside', () => {
+  interface Outcome {
+    error?: string;
+  }
+
+  interface Instance {
+    install: (start: () => Promise<UploadResult>) => Promise<Outcome>;
+  }
+
+  it('runs a caller\'s install through the same flow, tells when it is busy and refuses a second one', async () => {
+    const running = deferred<UploadResult>();
+    const start = vi.fn().mockReturnValue(running.promise);
+    const onBusyChange = vi.fn();
+    const onInstalled = vi.fn();
+    const {component, target} = mountUpload({onBusyChange, onInstalled});
+    const instance = component as unknown as Instance;
+
+    const first = instance.install(start);
+
+    flushSync();
+    await instance.install(start);
+
+    expect(start).toHaveBeenCalledOnce();
+    expect(onBusyChange).toHaveBeenLastCalledWith(true);
+    // The caller shows the progress at its own row, so the upload area stays quiet.
+    expect(target.querySelector('mndw-spinner.mndw-upload__status')).toBeNull();
+
+    running.resolve({status: 'installed', entry});
+    await expect(first).resolves.toEqual({});
+    flushSync();
+
+    expect(onInstalled).toHaveBeenCalledOnce();
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+
+    void unmount(component);
+  });
+
+  it('hands the failure back to the caller and shows nothing in the upload area', async () => {
+    const onBusyChange = vi.fn();
+    const {component, target} = mountUpload({onBusyChange});
+    const instance = component as unknown as Instance;
+
+    const outcome = await instance.install(() => Promise.reject(new Error('The download broke.')));
+
+    flushSync();
+
+    expect(outcome).toEqual({error: 'The download broke.'});
+    expect(target.querySelector('.mndw-alert:not(.mndw-plugin-risk-warning)')).toBeNull();
+    expect(onBusyChange).toHaveBeenLastCalledWith(false);
+
+    void unmount(component);
   });
 });
 

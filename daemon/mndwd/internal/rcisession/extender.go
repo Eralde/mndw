@@ -15,5 +15,7 @@ func (s *Service) Unauthorized(identity string, generation uint64) {
 		return
 	}
 
-	manager.Unauthorized(identity, generation)
+	if manager.Unauthorized(identity, generation) {
+		s.notifySessionLost()
+	}
 }

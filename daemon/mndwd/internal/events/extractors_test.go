@@ -133,51 +133,108 @@ func TestExtractFirmwareAvailable(t *testing.T) {
 	}
 }
 
-func TestExtractWiFiClientJoin(t *testing.T) {
-	record := testParsed("hostapd", `Associated: AA:BB:CC:DD:EE:FF (2.4GHz, SSID "Home", ra0)`)
-	result := extractWiFiClient(record)
+func wifiMonitorLine(iface, tail string) string {
+	return `Network::Interface::Mtk::WifiMonitor: "` + iface + `": STA(aa:bb:cc:dd:ee:ff) ` + tail
+}
 
-	if result == nil {
-		t.Fatal("expected match")
+func TestExtractWiFiClient(t *testing.T) {
+	cases := []struct {
+		name  string
+		line  string
+		topic contractEvents.Topic
+		iface string
+		band  string
+	}{
+		{
+			name:  "join with FT caps",
+			line:  wifiMonitorLine("WifiMaster1/AccessPoint0", "had associated (has FT caps)."),
+			topic: contractEvents.TopicWifiClientJoin,
+			iface: "WifiMaster1/AccessPoint0",
+			band:  "5GHz",
+		},
+		{
+			name:  "join without a tail",
+			line:  wifiMonitorLine("WifiMaster1/AccessPoint0", "had associated"),
+			topic: contractEvents.TopicWifiClientJoin,
+			iface: "WifiMaster1/AccessPoint0",
+			band:  "5GHz",
+		},
+		{
+			name:  "leave by STA",
+			line:  wifiMonitorLine("WifiMaster1/AccessPoint0", "had disassociated by STA (reason: STA is leaving or has left BSS)."),
+			topic: contractEvents.TopicWifiClientLeave,
+			iface: "WifiMaster1/AccessPoint0",
+			band:  "5GHz",
+		},
+		{
+			name:  "join on the 2.4 GHz radio",
+			line:  wifiMonitorLine("WifiMaster0/AccessPoint0", "had associated (has FT caps)."),
+			topic: contractEvents.TopicWifiClientJoin,
+			iface: "WifiMaster0/AccessPoint0",
+			band:  "2.4GHz",
+		},
+		{
+			name:  "leave on an unknown radio has no band",
+			line:  wifiMonitorLine("WifiMaster2/AccessPoint0", "had disassociated by AP (reason: x)."),
+			topic: contractEvents.TopicWifiClientLeave,
+			iface: "WifiMaster2/AccessPoint0",
+		},
+		{
+			name:  "other driver family and upper-case MAC",
+			line:  `Network::Interface::Rtk::WifiMonitor: "WifiMaster0/AccessPoint1": STA(AA:BB:CC:DD:EE:FF) had associated.`,
+			topic: contractEvents.TopicWifiClientJoin,
+			iface: "WifiMaster0/AccessPoint1",
+			band:  "2.4GHz",
+		},
 	}
 
-	if result.Topic != contractEvents.TopicWifiClientJoin {
-		t.Fatalf("topic = %s", result.Topic)
-	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			result := extractWiFiClient(testParsed("ndm", tc.line))
 
-	payload := extractedPayload[contractEvents.WifiClientJoinPayload](t, result)
+			if result == nil {
+				t.Fatal("expected match")
+			}
 
-	if payload.MAC != "AA:BB:CC:DD:EE:FF" || payload.Band != "2.4GHz" || payload.SSID != "Home" || payload.Iface != "ra0" {
-		t.Fatalf("payload = %#v", payload)
+			if result.Topic != tc.topic {
+				t.Fatalf("topic = %s, want %s", result.Topic, tc.topic)
+			}
+
+			var mac, iface string
+			var band *string
+
+			switch payload := result.Payload.(type) {
+			case contractEvents.WifiClientJoinPayload:
+				mac, iface, band = payload.MAC, payload.Iface, payload.Band
+			case contractEvents.WifiClientLeavePayload:
+				mac, iface, band = payload.MAC, payload.Iface, payload.Band
+			default:
+				t.Fatalf("payload type = %T", result.Payload)
+			}
+
+			if mac != "aa:bb:cc:dd:ee:ff" || iface != tc.iface {
+				t.Fatalf("mac = %q, iface = %q", mac, iface)
+			}
+
+			if tc.band == "" && band != nil || tc.band != "" && (band == nil || *band != tc.band) {
+				t.Fatalf("band = %v, want %q", band, tc.band)
+			}
+		})
 	}
 }
 
-func TestExtractWiFiClientLeave(t *testing.T) {
-	record := testParsed("kernel", `Disassociated: AA:BB:CC:DD:EE:FF (5GHz, SSID "Home", ra1)`)
-	result := extractWiFiClient(record)
-
-	if result == nil {
-		t.Fatal("expected match")
-	}
-
-	if result.Topic != contractEvents.TopicWifiClientLeave {
-		t.Fatalf("topic = %s", result.Topic)
-	}
-
-	payload := extractedPayload[contractEvents.WifiClientLeavePayload](t, result)
-
-	if payload.MAC != "AA:BB:CC:DD:EE:FF" || payload.Band != "5GHz" {
-		t.Fatalf("payload = %#v", payload)
-	}
-}
-
-func TestExtractWiFiClientMatchesAnyIdent(t *testing.T) {
-	for _, ident := range []string{"hostapd", "kernel", "ndm"} {
-		record := testParsed(ident, `Associated: AA:BB:CC:DD:EE:FF (5GHz, SSID "Net", wlan0)`)
-
-		if extractWiFiClient(record) == nil {
-			t.Fatalf("ident %q should match", ident)
+func TestExtractWiFiClientIgnoresOtherMonitorLines(t *testing.T) {
+	for _, tail := range []string{
+		"SAE key exchange done, PWE method: H2E.",
+		"set key done in WPA3/WPA3PSK.",
+	} {
+		if extractWiFiClient(testParsed("ndm", wifiMonitorLine("WifiMaster1/AccessPoint0", tail))) != nil {
+			t.Fatalf("matched %q", tail)
 		}
+	}
+
+	if extractWiFiClient(testParsed("kernel", wifiMonitorLine("WifiMaster1/AccessPoint0", "had associated."))) != nil {
+		t.Fatal("matched a line from another ident")
 	}
 }
 
@@ -237,17 +294,17 @@ func TestDefaultExtractorsNormalizePayloads(t *testing.T) {
 		},
 		{
 			name:     "wifi",
-			record:   testParsed("hostapd", `Associated: 00:11:22:33:44:55 (5ghz, SSID "mndw", WifiMaster0)`),
+			record:   testParsed("ndm", wifiMonitorLine("WifiMaster1/AccessPoint0", "had associated (has FT caps).")),
 			topic:    contractEvents.TopicWifiClientJoin,
 			fixture:  "wifi-client-join.json",
-			required: []string{"mac", "band", "ssid", "iface"},
+			required: []string{"mac", "iface", "band"},
 		},
 		{
 			name:     "wifi-leave",
-			record:   testParsed("kernel", `Disassociated: 00:11:22:33:44:55 (5ghz, SSID "mndw", WifiMaster0)`),
+			record:   testParsed("ndm", wifiMonitorLine("WifiMaster1/AccessPoint0", "had disassociated by STA (reason: STA is leaving or has left BSS).")),
 			topic:    contractEvents.TopicWifiClientLeave,
 			fixture:  "wifi-client-leave.json",
-			required: []string{"mac", "band", "ssid", "iface"},
+			required: []string{"mac", "iface", "band"},
 		},
 	}
 

@@ -79,23 +79,23 @@ function repeatedWanEvent(id: string, ts: number): MndwEvent {
   return {id, ts, topic: 'wan.disconnected', source: 'hook', payload: {interface: 'ppp0'}};
 }
 
-function wifiJoinEvent(id: string, ts = 2, ssid = 'HomeNet'): MndwEvent {
+function wifiJoinEvent(id: string, ts = 2): MndwEvent {
   return {
     id,
     ts,
     topic: 'wifi.client_join',
     source: 'log',
-    payload: {mac: 'AA:BB:CC:DD:EE:FF', band: '5GHz', ssid, iface: 'wlan0'},
+    payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/AccessPoint0', band: '5GHz'},
   };
 }
 
-function wifiLeaveEvent(id: string, ts = 3, ssid = 'HomeNet'): MndwEvent {
+function wifiLeaveEvent(id: string, ts = 3): MndwEvent {
   return {
     id,
     ts,
     topic: 'wifi.client_leave',
     source: 'log',
-    payload: {mac: 'AA:BB:CC:DD:EE:FF', band: '5GHz', ssid, iface: 'wlan0'},
+    payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/AccessPoint0', band: '5GHz'},
   };
 }
 

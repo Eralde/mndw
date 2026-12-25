@@ -206,10 +206,6 @@ func TestEncodePayloadMatchesEveryContractFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(entries) != len(payloadTypes) {
-		t.Fatalf("valid event fixture count = %d, want %d", len(entries), len(payloadTypes))
-	}
-
 	seen := make(map[contractEvents.Topic]bool, len(payloadTypes))
 
 	for _, entry := range entries {

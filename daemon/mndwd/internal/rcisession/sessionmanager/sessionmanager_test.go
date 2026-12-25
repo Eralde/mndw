@@ -226,6 +226,227 @@ func TestManagerDropsEstablishmentResultAfterMemberIsRecreated(t *testing.T) {
 	}
 }
 
+func TestManagerUnauthorizedReportsOnlyCurrentLiveGeneration(t *testing.T) {
+	manager := New(Options{})
+
+	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.1", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+
+	generation := establishTestMember(t, manager)
+
+	if manager.Unauthorized("node", generation+1) {
+		t.Fatal("Unauthorized() retired a stale generation")
+	}
+
+	if got := manager.Snapshot().Member("node").State; got != StateLive {
+		t.Fatalf("state after stale unauthorized = %q, want %q", got, StateLive)
+	}
+
+	if !manager.Unauthorized("node", generation) {
+		t.Fatal("Unauthorized() did not report retiring the live generation")
+	}
+
+	if manager.Unauthorized("node", generation) {
+		t.Fatal("Unauthorized() reported retiring an already dead generation")
+	}
+}
+
+func TestManagerReconnectWindowTracksSessionLossAndClears(t *testing.T) {
+	now := time.Unix(100, 0)
+	manager := New(Options{Now: func() time.Time { return now }})
+
+	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.1", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+	establishTestMember(t, manager)
+	manager.Discard("node")
+
+	const window = 5 * time.Minute
+
+	if !manager.ReconnectDue(window) {
+		t.Fatal("live session discard did not open reconnect window")
+	}
+
+	now = now.Add(window)
+
+	if manager.ReconnectDue(window) {
+		t.Fatal("reconnect remained due at the window boundary")
+	}
+
+	establishTestMember(t, manager)
+
+	if manager.ReconnectDue(window) {
+		t.Fatal("successful establishment did not clear reconnect window")
+	}
+
+	generation, err := manager.Resolve("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !manager.Unauthorized("node", generation.Generation) {
+		t.Fatal("Unauthorized() did not retire the live generation")
+	}
+
+	if !manager.ReconnectDue(window) {
+		t.Fatal("retired live generation did not open reconnect window")
+	}
+
+	manager.DiscardAll()
+
+	if manager.ReconnectDue(window) {
+		t.Fatal("DiscardAll() did not clear reconnect window")
+	}
+}
+
+func TestManagerExpectRestartHoldsOnlineMemberThenOpensWindow(t *testing.T) {
+	now := time.Unix(200, 0)
+	manager := New(Options{Now: func() time.Time { return now }})
+
+	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.1", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+
+	generation := establishTestMember(t, manager)
+
+	if manager.ExpectRestart("node", generation+1) {
+		t.Fatal("ExpectRestart() retired a stale generation")
+	}
+
+	if !manager.ExpectRestart("node", generation) {
+		t.Fatal("ExpectRestart() did not retire the live generation")
+	}
+
+	if got := manager.Snapshot().Member("node"); got.State != StateDead || got.LastError != "" {
+		t.Fatalf("state after expected restart = %#v, want dead without an error", got)
+	}
+
+	if manager.ReconnectDue(5 * time.Minute) {
+		t.Fatal("expected restart opened reconnect window before the hold ended")
+	}
+
+	if _, _, ok := manager.BeginEstablishment("node", manager.Epoch()); ok {
+		t.Fatal("online member began establishment during restart hold")
+	}
+
+	now = now.Add(89 * time.Second)
+
+	if _, _, ok := manager.BeginEstablishment("node", manager.Epoch()); ok {
+		t.Fatal("online member began establishment before 90 s hold ended")
+	}
+
+	now = now.Add(time.Second)
+
+	if !manager.ReconnectDue(5 * time.Minute) {
+		t.Fatal("restart hold expiry did not open reconnect window")
+	}
+
+	if _, _, ok := manager.BeginEstablishment("node", manager.Epoch()); !ok {
+		t.Fatal("member could not begin establishment after restart hold")
+	}
+
+	now = now.Add(5 * time.Minute)
+
+	if manager.ReconnectDue(5 * time.Minute) {
+		t.Fatal("reconnect window did not expire five minutes after the hold")
+	}
+}
+
+func TestManagerOfflineEnumerationEndsRestartHold(t *testing.T) {
+	now := time.Unix(300, 0)
+	manager := New(Options{Now: func() time.Time { return now }})
+
+	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.1", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+
+	generation := establishTestMember(t, manager)
+
+	if !manager.ExpectRestart("node", generation) {
+		t.Fatal("ExpectRestart() did not retire the live generation")
+	}
+
+	now = now.Add(10 * time.Second)
+
+	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+
+	if !manager.ReconnectDue(5 * time.Minute) {
+		t.Fatal("offline enumeration did not start reconnect window")
+	}
+
+	if _, _, ok := manager.BeginEstablishment("node", manager.Epoch()); ok {
+		t.Fatal("offline member began establishment")
+	}
+
+	now = now.Add(time.Second)
+
+	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.2", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+
+	if _, _, ok := manager.BeginEstablishment("node", manager.Epoch()); !ok {
+		t.Fatal("member did not become establishable after it returned online")
+	}
+}
+
+func TestManagerDiscardAllClearsRestartHold(t *testing.T) {
+	manager := New(Options{})
+
+	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.1", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+
+	generation := establishTestMember(t, manager)
+
+	if !manager.ExpectRestart("node", generation) {
+		t.Fatal("ExpectRestart() did not retire the live generation")
+	}
+
+	manager.DiscardAll()
+	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.1", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+
+	if _, _, ok := manager.BeginEstablishment("node", manager.Epoch()); !ok {
+		t.Fatal("DiscardAll() did not clear restart hold")
+	}
+}
+
+func TestManagerReconnectDuePrunesExpiredRestartWindow(t *testing.T) {
+	origin := time.Unix(400, 0)
+	now := origin
+	manager := New(Options{Now: func() time.Time { return now }})
+
+	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.1", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+
+	generation := establishTestMember(t, manager)
+
+	manager.ExpectRestart("node", generation)
+
+	now = origin.Add(90 * time.Second)
+
+	if !manager.ReconnectDue(5 * time.Minute) {
+		t.Fatal("restart hold expiry did not open reconnect window")
+	}
+
+	now = now.Add(5 * time.Minute)
+
+	if manager.ReconnectDue(5 * time.Minute) {
+		t.Fatal("expired restart window remained due")
+	}
+
+	now = origin.Add(time.Minute)
+
+	if _, _, ok := manager.BeginEstablishment("node", manager.Epoch()); !ok {
+		t.Fatal("expired restart markers still blocked establishment")
+	}
+}
+
+func establishTestMember(t *testing.T, manager *Manager) uint64 {
+	t.Helper()
+
+	identity := "node"
+
+	_, generation, ok := manager.BeginEstablishment(identity, manager.Epoch())
+
+	if !ok {
+		t.Fatalf("BeginEstablishment(%q) did not start", identity)
+	}
+
+	if !manager.CommitEstablishment(identity, generation, Candidate{BaseURL: "https://node.keenetic.io", Jar: mustJar(t), Client: &http.Client{}}) {
+		t.Fatalf("CommitEstablishment(%q) did not commit", identity)
+	}
+
+	return generation
+}
+
 func mustJar(t *testing.T) http.CookieJar {
 	t.Helper()
 

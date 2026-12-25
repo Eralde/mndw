@@ -28,8 +28,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 
 	sort.Strings(files)
 
-	if len(files) != 27 {
-		t.Fatalf("valid event fixture count = %d, want 27", len(files))
+	if len(files) != 29 {
+		t.Fatalf("valid event fixture count = %d, want 29", len(files))
 	}
 
 	seenTopics := make(map[Topic]bool, len(files))
@@ -105,6 +105,17 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 
 			_, validAddress := payload["address"]
 			valid = valid && validAddress
+		}
+
+		if entry.Name() == "wifi-client-ssid.json" {
+			var payload map[string]any
+
+			if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+
+			_, hasSSID := payload["ssid"]
+			valid = valid && !hasSSID
 		}
 
 		if entry.Name() == "bad-topic.json" {

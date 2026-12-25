@@ -74,9 +74,8 @@ export const eventSchema = z.union([
     'log',
     stringPayload({
       mac: nonEmptyString,
-      band: nonEmptyString,
-      ssid: nonEmptyString,
       iface: nonEmptyString,
+      band: nonEmptyString.optional(),
     }),
   ),
   eventBranch(
@@ -84,9 +83,8 @@ export const eventSchema = z.union([
     'log',
     stringPayload({
       mac: nonEmptyString,
-      band: nonEmptyString,
-      ssid: nonEmptyString,
       iface: nonEmptyString,
+      band: nonEmptyString.optional(),
     }),
   ),
   eventBranch(

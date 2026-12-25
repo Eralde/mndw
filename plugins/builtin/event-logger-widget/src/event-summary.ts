@@ -1,5 +1,25 @@
 import type {MndwEvent, Translator} from '@mndw/sdk';
 
+const WIFI_BAND_KEYS: Readonly<Record<string, string>> = {
+  '2.4GHz': 'summary.wifi.band_2_4',
+  '5GHz': 'summary.wifi.band_5',
+};
+
+function summarizeWifiClient(
+  key: string,
+  payload: {mac: string; band?: string | undefined},
+  translator: Translator,
+): string {
+  if (payload.band === undefined) {
+    return translator.t(`${key}_no_band`, {mac: payload.mac});
+  }
+
+  const bandKey = WIFI_BAND_KEYS[payload.band];
+  const band = bandKey === undefined ? payload.band : translator.t(bandKey);
+
+  return translator.t(key, {band, mac: payload.mac});
+}
+
 /**
  * Builds the one-line, translated description shown in a row summary.
  *
@@ -34,17 +54,9 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
         : translator.t('summary.net.dns_changed', {resolvers});
     }
     case 'wifi.client_join':
-      return translator.t('summary.wifi.client_join', {
-        band: event.payload.band,
-        mac: event.payload.mac,
-        ssid: event.payload.ssid,
-      });
+      return summarizeWifiClient('summary.wifi.client_join', event.payload, translator);
     case 'wifi.client_leave':
-      return translator.t('summary.wifi.client_leave', {
-        band: event.payload.band,
-        mac: event.payload.mac,
-        ssid: event.payload.ssid,
-      });
+      return summarizeWifiClient('summary.wifi.client_leave', event.payload, translator);
     case 'firewall.rebuilt':
       return translator.t('summary.firewall.rebuilt', {
         table: event.payload.table,

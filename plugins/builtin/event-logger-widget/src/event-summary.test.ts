@@ -55,18 +55,36 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string}> = [
       ...BASE,
       topic: 'wifi.client_join',
       source: 'log',
-      payload: {mac: 'AA:BB:CC:DD:EE:FF', band: '5GHz', ssid: 'HomeNet', iface: 'wlan0'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/AccessPoint0', band: '5GHz'},
     },
-    en: 'Wi-Fi client joined: AA:BB:CC:DD:EE:FF (HomeNet, 5GHz)',
+    en: 'Wi-Fi client joined: aa:bb:cc:dd:ee:ff (5 GHz)',
   },
   {
     event: {
       ...BASE,
       topic: 'wifi.client_leave',
       source: 'log',
-      payload: {mac: 'AA:BB:CC:DD:EE:FF', band: '5GHz', ssid: 'HomeNet', iface: 'wlan0'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/AccessPoint0', band: '5GHz'},
     },
-    en: 'Wi-Fi client left: AA:BB:CC:DD:EE:FF (HomeNet, 5GHz)',
+    en: 'Wi-Fi client left: aa:bb:cc:dd:ee:ff (5 GHz)',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_join',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/AccessPoint0'},
+    },
+    en: 'Wi-Fi client joined: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_leave',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/AccessPoint0'},
+    },
+    en: 'Wi-Fi client left: aa:bb:cc:dd:ee:ff',
   },
   {
     event: {...BASE, topic: 'firewall.rebuilt', source: 'hook', payload: {table_type: 'nat', table: 'prerouting'}},
@@ -215,6 +233,26 @@ describe('summarizeEvent', () => {
     expect(summarizeEvent(failedLogin, ruI18n)).toBe('Ошибка входа: admin с 192.168.1.20');
     expect(summarizeEvent(synced, enI18n)).toBe('Clock synchronized (offset 12 ms)');
     expect(summarizeEvent(synced, ruI18n)).toBe('Часы синхронизированы (смещение 12 мс)');
+  });
+
+  it('shows the band in the host language and omits it when the payload has none', () => {
+    const payload = {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster0/AccessPoint0'};
+    const join24: MndwEvent = {...BASE, topic: 'wifi.client_join', source: 'log',
+      payload: {...payload, band: '2.4GHz'}};
+    const leave24: MndwEvent = {...BASE, topic: 'wifi.client_leave', source: 'log',
+      payload: {...payload, band: '2.4GHz'}};
+    const join5: MndwEvent = {...BASE, topic: 'wifi.client_join', source: 'log', payload: {...payload, band: '5GHz'}};
+    const joinNoBand: MndwEvent = {...BASE, topic: 'wifi.client_join', source: 'log', payload};
+    const leaveNoBand: MndwEvent = {...BASE, topic: 'wifi.client_leave', source: 'log', payload};
+    const ruI18n = createTestI18n(ruMessages, 'ru');
+
+    expect(summarizeEvent(join24, enI18n)).toBe('Wi-Fi client joined: aa:bb:cc:dd:ee:ff (2.4 GHz)');
+    expect(summarizeEvent(leave24, enI18n)).toBe('Wi-Fi client left: aa:bb:cc:dd:ee:ff (2.4 GHz)');
+    expect(summarizeEvent(join24, ruI18n)).toBe('Wi-Fi клиент подключён: aa:bb:cc:dd:ee:ff (2,4 ГГц)');
+    expect(summarizeEvent(leave24, ruI18n)).toBe('Wi-Fi клиент отключён: aa:bb:cc:dd:ee:ff (2,4 ГГц)');
+    expect(summarizeEvent(join5, ruI18n)).toBe('Wi-Fi клиент подключён: aa:bb:cc:dd:ee:ff (5 ГГц)');
+    expect(summarizeEvent(joinNoBand, ruI18n)).toBe('Wi-Fi клиент подключён: aa:bb:cc:dd:ee:ff');
+    expect(summarizeEvent(leaveNoBand, ruI18n)).toBe('Wi-Fi клиент отключён: aa:bb:cc:dd:ee:ff');
   });
 
   it('formats low-storage sizes in decimal steps with localized units', () => {

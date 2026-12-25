@@ -119,32 +119,52 @@ func extractFirmwareAvailable(record ParsedLogRecord) *ExtractedEvent {
 	}
 }
 
-var wifiAssocPattern = regexp.MustCompile(
-	`(?i)(Associated|Disassociated): ([0-9A-Fa-f:]{17}) \(([^,]+), SSID "([^"]+)", (\S+)\)`,
+// The driver family name sits between "Interface" and "WifiMonitor" (Mtk on the KN-3811), so it is not matched by name.
+// Key-exchange and set-key lines of the same monitor do not contain "had (dis)associated" and stay unmatched.
+var wifiStationPattern = regexp.MustCompile(
+	`Network::Interface::\w+::WifiMonitor: "([^"]+)": STA\(([0-9A-Fa-f:]{17})\) had (associated|disassociated)\b`,
 )
 
 func extractWiFiClient(record ParsedLogRecord) *ExtractedEvent {
-	m := wifiAssocPattern.FindStringSubmatch(record.Message)
+	if !strings.EqualFold(record.Ident, "ndm") {
+		return nil
+	}
+
+	m := wifiStationPattern.FindStringSubmatch(record.Message)
 
 	if m == nil {
 		return nil
 	}
 
-	topic := contractEvents.TopicWifiClientJoin
+	iface := m[1]
+	mac := strings.ToLower(m[2])
+	band := wifiBand(iface)
 
-	if strings.EqualFold(m[1], "Disassociated") {
-		topic = contractEvents.TopicWifiClientLeave
-	}
-
-	payload := contractEvents.WifiClientJoinPayload{MAC: m[2], Band: m[3], SSID: m[4], Iface: m[5]}
-	var typedPayload any = payload
-
-	if topic == contractEvents.TopicWifiClientLeave {
-		typedPayload = contractEvents.WifiClientLeavePayload{MAC: m[2], Band: m[3], SSID: m[4], Iface: m[5]}
+	if m[3] == "disassociated" {
+		return &ExtractedEvent{
+			Topic:   contractEvents.TopicWifiClientLeave,
+			Payload: contractEvents.WifiClientLeavePayload{MAC: mac, Iface: iface, Band: band},
+		}
 	}
 
 	return &ExtractedEvent{
-		Topic:   topic,
-		Payload: typedPayload,
+		Topic:   contractEvents.TopicWifiClientJoin,
+		Payload: contractEvents.WifiClientJoinPayload{MAC: mac, Iface: iface, Band: band},
 	}
+}
+
+// wifiBand maps the radio of a WifiMasterN/... interface to a band; an unknown radio yields no band instead of a guess.
+func wifiBand(iface string) *string {
+	var band string
+
+	switch {
+	case strings.HasPrefix(iface, "WifiMaster0/"):
+		band = "2.4GHz"
+	case strings.HasPrefix(iface, "WifiMaster1/"):
+		band = "5GHz"
+	default:
+		return nil
+	}
+
+	return &band
 }

@@ -1,0 +1,1 @@
+{"id":"01J5KZ00000000000000000005","ts":1725552000123,"topic":"wifi.client_join","source":"log","payload":{"mac":"aa:bb:cc:dd:ee:ff","iface":"WifiMaster1/AccessPoint0","band":"5GHz","ssid":"mndw"}}

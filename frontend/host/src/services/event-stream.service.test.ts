@@ -14,7 +14,7 @@ const event = (id: string, topic: string) => ({
   payload: topic === 'plugin.started'
     ? {name: 'demo'}
     : topic === 'wifi.client_join'
-    ? {mac: '00:11:22:33:44:55', band: '5g', ssid: 'ssid', iface: 'wlan0'}
+    ? {mac: '00:11:22:33:44:55', iface: 'WifiMaster1/AccessPoint0', band: '5GHz'}
     : {resolvers: ['1.1.1.1']},
 });
 

@@ -83,17 +83,15 @@ type NetDnsChangedPayload struct {
 }
 
 type WifiClientJoinPayload struct {
-	MAC   string `json:"mac"`
-	Band  string `json:"band"`
-	SSID  string `json:"ssid"`
-	Iface string `json:"iface"`
+	MAC   string  `json:"mac"`
+	Iface string  `json:"iface"`
+	Band  *string `json:"band,omitempty"`
 }
 
 type WifiClientLeavePayload struct {
-	MAC   string `json:"mac"`
-	Band  string `json:"band"`
-	SSID  string `json:"ssid"`
-	Iface string `json:"iface"`
+	MAC   string  `json:"mac"`
+	Iface string  `json:"iface"`
+	Band  *string `json:"band,omitempty"`
 }
 
 type FirewallRebuiltPayload struct {

@@ -1,0 +1,1 @@
+{"id":"01J5KZ00000000000000000006","ts":1725552000123,"topic":"wifi.client_leave","source":"log","payload":{"mac":"aa:bb:cc:dd:ee:ff","iface":"WifiMaster2/AccessPoint0"}}

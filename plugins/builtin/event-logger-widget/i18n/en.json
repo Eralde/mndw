@@ -30,8 +30,12 @@
       "dns_changed_empty": "DNS resolvers changed"
     },
     "wifi": {
-      "client_join": "Wi-Fi client joined: {mac} ({ssid}, {band})",
-      "client_leave": "Wi-Fi client left: {mac} ({ssid}, {band})"
+      "client_join": "Wi-Fi client joined: {mac} ({band})",
+      "client_join_no_band": "Wi-Fi client joined: {mac}",
+      "client_leave": "Wi-Fi client left: {mac} ({band})",
+      "client_leave_no_band": "Wi-Fi client left: {mac}",
+      "band_2_4": "2.4 GHz",
+      "band_5": "5 GHz"
     },
     "firewall": {"rebuilt": "Firewall rebuilt: {table_type} {table}"},
     "usb": {

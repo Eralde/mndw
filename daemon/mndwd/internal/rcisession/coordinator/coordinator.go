@@ -263,17 +263,15 @@ func (c *Coordinator) startEstablishments(parent context.Context, members []enum
 			return
 		}
 
-		establishContext, epoch, ok := c.manager.BeginEstablishment(member.Identity, tickEpoch)
+		establishContext, generation, ok := c.manager.BeginEstablishment(member.Identity, tickEpoch)
 
 		if !ok {
 			continue
 		}
 
-		generation := c.manager.Snapshot().Member(member.Identity).Generation
-
 		c.establishmentWG.Add(1)
 
-		go func(member enumeration.Member, establishContext context.Context, epoch, generation uint64) {
+		go func(member enumeration.Member, establishContext context.Context, generation uint64) {
 			defer c.establishmentWG.Done()
 
 			select {
@@ -292,7 +290,7 @@ func (c *Coordinator) startEstablishments(parent context.Context, members []enum
 			cancel()
 
 			if err == nil {
-				c.manager.CommitEstablishment(member.Identity, epoch, generation, sessionmanager.Candidate{BaseURL: result.BaseURL, Jar: result.Jar, Client: result.Client})
+				c.manager.CommitEstablishment(member.Identity, generation, sessionmanager.Candidate{BaseURL: result.BaseURL, Jar: result.Jar, Client: result.Client})
 
 				return
 			}
@@ -309,8 +307,8 @@ func (c *Coordinator) startEstablishments(parent context.Context, members []enum
 				return
 			}
 
-			c.manager.FailEstablishment(member.Identity, epoch, establishmentCategory(err), false)
-		}(member, establishContext, epoch, generation)
+			c.manager.FailEstablishment(member.Identity, generation, establishmentCategory(err), false)
+		}(member, establishContext, generation)
 	}
 }
 

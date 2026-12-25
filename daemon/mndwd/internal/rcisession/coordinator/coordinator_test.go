@@ -95,7 +95,7 @@ func TestReconcileSocketsClosesWhenTokenlessDisabled(t *testing.T) {
 
 	manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.1", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
 
-	ctx, epoch, ok := manager.BeginEstablishment("node", manager.Epoch())
+	ctx, generation, ok := manager.BeginEstablishment("node", manager.Epoch())
 
 	if !ok {
 		t.Fatal("BeginEstablishment() did not start")
@@ -107,9 +107,7 @@ func TestReconcileSocketsClosesWhenTokenlessDisabled(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	generation := manager.Snapshot().Member("node").Generation
-
-	if !manager.CommitEstablishment("node", epoch, generation, sessionmanager.Candidate{BaseURL: "https://node.keenetic.io", Jar: jar, Client: &http.Client{}}) {
+	if !manager.CommitEstablishment("node", generation, sessionmanager.Candidate{BaseURL: "https://node.keenetic.io", Jar: jar, Client: &http.Client{}}) {
 		t.Fatal("CommitEstablishment() did not commit")
 	}
 

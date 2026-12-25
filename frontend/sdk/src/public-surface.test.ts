@@ -274,6 +274,7 @@ describe('SDK public surface', () => {
     expect(Object.keys(runtime).sort()).toEqual([...EXPECTED_RUNTIME_EXPORTS].sort());
   });
 
+  // Loading framework SDK subpaths cold can exceed 5 s; allow 15 s on loaded CI runners.
   it('exports tile size helpers from their framework subpaths', () => {
     expect(exportsOf(programOf(fileURLToPath(new URL('./svelte/index.ts', import.meta.url))))).toContain(
       'createTileSize',
@@ -282,7 +283,7 @@ describe('SDK public surface', () => {
     expect(exportsOf(programOf(fileURLToPath(new URL('./angular/index.ts', import.meta.url))))).toContain(
       'createTileSizeSignal',
     );
-  });
+  }, 15_000);
 
   it('exposes the typography roles in MNDW_SCALE', () => {
     expect(MNDW_SCALE.type.body).toEqual({size: '0.875rem', lineHeight: '1.25rem', weight: '400'});

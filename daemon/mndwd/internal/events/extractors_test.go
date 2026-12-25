@@ -180,6 +180,20 @@ func TestExtractWiFiClient(t *testing.T) {
 			iface: "WifiMaster2/AccessPoint0",
 		},
 		{
+			name:  "extender join over the backhaul",
+			line:  wifiMonitorLine("WifiMaster1/Backhaul0", "had associated."),
+			topic: contractEvents.TopicWifiExtenderJoin,
+			iface: "WifiMaster1/Backhaul0",
+			band:  "5GHz",
+		},
+		{
+			name:  "extender leave over the backhaul on the 2.4 GHz radio",
+			line:  wifiMonitorLine("WifiMaster0/Backhaul0", "had disassociated by AP (reason: x)."),
+			topic: contractEvents.TopicWifiExtenderLeave,
+			iface: "WifiMaster0/Backhaul0",
+			band:  "2.4GHz",
+		},
+		{
 			name:  "other driver family and upper-case MAC",
 			line:  `Network::Interface::Rtk::WifiMonitor: "WifiMaster0/AccessPoint1": STA(AA:BB:CC:DD:EE:FF) had associated.`,
 			topic: contractEvents.TopicWifiClientJoin,
@@ -207,6 +221,10 @@ func TestExtractWiFiClient(t *testing.T) {
 			case contractEvents.WifiClientJoinPayload:
 				mac, iface, band = payload.MAC, payload.Iface, payload.Band
 			case contractEvents.WifiClientLeavePayload:
+				mac, iface, band = payload.MAC, payload.Iface, payload.Band
+			case contractEvents.WifiExtenderJoinPayload:
+				mac, iface, band = payload.MAC, payload.Iface, payload.Band
+			case contractEvents.WifiExtenderLeavePayload:
 				mac, iface, band = payload.MAC, payload.Iface, payload.Band
 			default:
 				t.Fatalf("payload type = %T", result.Payload)
@@ -304,6 +322,20 @@ func TestDefaultExtractorsNormalizePayloads(t *testing.T) {
 			record:   testParsed("ndm", wifiMonitorLine("WifiMaster1/AccessPoint0", "had disassociated by STA (reason: STA is leaving or has left BSS).")),
 			topic:    contractEvents.TopicWifiClientLeave,
 			fixture:  "wifi-client-leave.json",
+			required: []string{"mac", "iface", "band"},
+		},
+		{
+			name:     "wifi-extender-join",
+			record:   testParsed("ndm", wifiMonitorLine("WifiMaster1/Backhaul0", "had associated.")),
+			topic:    contractEvents.TopicWifiExtenderJoin,
+			fixture:  "wifi-extender-join.json",
+			required: []string{"mac", "iface", "band"},
+		},
+		{
+			name:     "wifi-extender-leave",
+			record:   testParsed("ndm", wifiMonitorLine("WifiMaster1/Backhaul0", "had disassociated by AP (reason: x).")),
+			topic:    contractEvents.TopicWifiExtenderLeave,
+			fixture:  "wifi-extender-leave.json",
 			required: []string{"mac", "iface", "band"},
 		},
 	}

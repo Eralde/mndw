@@ -16,6 +16,8 @@ const CATEGORY_BY_TOPIC: Readonly<Record<EventTopic, EventCategory>> = {
   'net.dns_changed': 'internet',
   'wifi.client_join': 'wifi',
   'wifi.client_leave': 'wifi',
+  'wifi.extender_join': 'wifi',
+  'wifi.extender_leave': 'wifi',
   'firewall.rebuilt': 'router',
   'usb.attached': 'storage',
   'usb.detached': 'storage',

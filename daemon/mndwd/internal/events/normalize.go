@@ -118,6 +118,10 @@ func encodePayload(topic contractEvents.Topic, payload any) ([]byte, error) {
 		return encodeTypedPayload[contractEvents.WifiClientJoinPayload](topic, payload)
 	case contractEvents.TopicWifiClientLeave:
 		return encodeTypedPayload[contractEvents.WifiClientLeavePayload](topic, payload)
+	case contractEvents.TopicWifiExtenderJoin:
+		return encodeTypedPayload[contractEvents.WifiExtenderJoinPayload](topic, payload)
+	case contractEvents.TopicWifiExtenderLeave:
+		return encodeTypedPayload[contractEvents.WifiExtenderLeavePayload](topic, payload)
 	case contractEvents.TopicFirewallRebuilt:
 		return encodeTypedPayload[contractEvents.FirewallRebuiltPayload](topic, payload)
 	case contractEvents.TopicUSBAttached:

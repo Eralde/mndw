@@ -26,7 +26,7 @@ const eventBranch = <TTopic extends string, TPayload extends z.ZodTypeAny>(
   }).strict();
 };
 
-const stringPayload = (shape: Record<string, z.ZodTypeAny>) => {
+const stringPayload = <T extends z.ZodRawShape>(shape: T) => {
   return z.object(shape).strict();
 };
 
@@ -80,6 +80,24 @@ export const eventSchema = z.union([
   ),
   eventBranch(
     'wifi.client_leave',
+    'log',
+    stringPayload({
+      mac: nonEmptyString,
+      iface: nonEmptyString,
+      band: nonEmptyString.optional(),
+    }),
+  ),
+  eventBranch(
+    'wifi.extender_join',
+    'log',
+    stringPayload({
+      mac: nonEmptyString,
+      iface: nonEmptyString,
+      band: nonEmptyString.optional(),
+    }),
+  ),
+  eventBranch(
+    'wifi.extender_leave',
     'log',
     stringPayload({
       mac: nonEmptyString,

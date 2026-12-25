@@ -9,6 +9,8 @@ const EXPECTED_CATEGORIES = {
   'net.dns_changed': 'internet',
   'wifi.client_join': 'wifi',
   'wifi.client_leave': 'wifi',
+  'wifi.extender_join': 'wifi',
+  'wifi.extender_leave': 'wifi',
   'usb.attached': 'storage',
   'usb.detached': 'storage',
   'fs.mounted': 'storage',

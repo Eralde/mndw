@@ -68,6 +68,20 @@ func serve(h *Handler, method, target string) *httptest.ResponseRecorder {
 	return rec
 }
 
+func assertStaticHeaders(t *testing.T, rec *httptest.ResponseRecorder, wantContentType string) {
+	t.Helper()
+
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Errorf("X-Content-Type-Options = %q, want nosniff", got)
+	}
+
+	if wantContentType != "" {
+		if got := rec.Header().Get("Content-Type"); got != wantContentType {
+			t.Errorf("Content-Type = %q, want %q", got, wantContentType)
+		}
+	}
+}
+
 func TestServesExistingFile(t *testing.T) {
 	h, _, _ := setup(t)
 	rec := serve(h, http.MethodGet, "/plugins/demo/app.js")
@@ -102,6 +116,104 @@ func TestIndexHTMLNoStore(t *testing.T) {
 	if rec.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("index Cache-Control = %q, want no-store", rec.Header().Get("Cache-Control"))
 	}
+}
+
+func TestStaticResponsesSetNosniffAndCorrectContentType(t *testing.T) {
+	h, fdir, _ := setup(t)
+
+	assets := []struct {
+		name        string
+		contentType string
+	}{
+		{name: "assets/host.js", contentType: "text/javascript; charset=utf-8"},
+		{name: "assets/module.mjs", contentType: "text/javascript; charset=utf-8"},
+		{name: "assets/site.css", contentType: "text/css; charset=utf-8"},
+		{name: "assets/config.json", contentType: "application/json"},
+		{name: "assets/icon.svg", contentType: "image/svg+xml"},
+		{name: "assets/module.wasm", contentType: "application/wasm"},
+		{name: "assets/font.woff2", contentType: "font/woff2"},
+		{name: "assets/document.html", contentType: "text/html; charset=utf-8"},
+	}
+
+	for _, asset := range assets {
+		full := filepath.Join(fdir, filepath.FromSlash(asset.name))
+
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := os.WriteFile(full, []byte("asset body"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		rec := serve(h, http.MethodGet, "/"+asset.name)
+
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s status = %d, want 200", asset.name, rec.Code)
+		}
+
+		assertStaticHeaders(t, rec, asset.contentType)
+	}
+
+	for _, route := range []struct {
+		path        string
+		contentType string
+	}{
+		{path: "/", contentType: "text/html; charset=utf-8"},
+		{path: "/plugins/demo/app.js", contentType: "text/javascript; charset=utf-8"},
+		{path: "/user-plugins/myplugin/u.js", contentType: "text/javascript; charset=utf-8"},
+	} {
+		rec := serve(h, http.MethodGet, route.path)
+
+		if rec.Code != http.StatusOK {
+			t.Errorf("%s status = %d, want 200", route.path, rec.Code)
+		}
+
+		assertStaticHeaders(t, rec, route.contentType)
+	}
+
+	writeGzipOnly(t, fdir, "assets/only.json", `{"ok":true}`)
+
+	for _, test := range []struct {
+		acceptEncoding  string
+		contentEncoding string
+	}{
+		{acceptEncoding: "", contentEncoding: ""},
+		{acceptEncoding: "gzip", contentEncoding: "gzip"},
+	} {
+		rec := serveWith(h, http.MethodGet, "/assets/only.json", map[string]string{"Accept-Encoding": test.acceptEncoding})
+
+		if rec.Code != http.StatusOK {
+			t.Errorf("Accept-Encoding %q status = %d, want 200", test.acceptEncoding, rec.Code)
+		}
+
+		if got := rec.Header().Get("Content-Encoding"); got != test.contentEncoding {
+			t.Errorf("Accept-Encoding %q Content-Encoding = %q, want %q", test.acceptEncoding, got, test.contentEncoding)
+		}
+
+		assertStaticHeaders(t, rec, "application/json")
+	}
+
+	first := serve(h, http.MethodGet, "/assets/host.js")
+	conditional := serveWith(h, http.MethodGet, "/assets/host.js", map[string]string{"If-None-Match": first.Header().Get("ETag")})
+
+	if conditional.Code != http.StatusNotModified {
+		t.Errorf("conditional status = %d, want 304", conditional.Code)
+	}
+
+	assertStaticHeaders(t, conditional, "")
+
+	rangeResponse := serveWith(h, http.MethodGet, "/assets/host.js", map[string]string{"Range": "bytes=0-2"})
+
+	if rangeResponse.Code != http.StatusPartialContent {
+		t.Errorf("range status = %d, want 206", rangeResponse.Code)
+	}
+
+	assertStaticHeaders(t, rangeResponse, "text/javascript; charset=utf-8")
+
+	missing := serve(h, http.MethodGet, "/assets/missing.js")
+
+	assertStaticHeaders(t, missing, "")
 }
 
 func TestUserPluginsAlias(t *testing.T) {

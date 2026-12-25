@@ -55,6 +55,41 @@ func Classify(method, path string, body []byte) Access {
 	return classifyBody(body)
 }
 
+// HasSystemReboot reports whether a valid object or command array contains a system.reboot command.
+func HasSystemReboot(body []byte) bool {
+	var value any
+
+	if err := json.Unmarshal(body, &value); err != nil {
+		return false
+	}
+
+	commands, ok := value.([]any)
+
+	if !ok {
+		commands = []any{value}
+	}
+
+	for _, command := range commands {
+		object, ok := command.(map[string]any)
+
+		if !ok {
+			continue
+		}
+
+		system, ok := object["system"].(map[string]any)
+
+		if !ok {
+			continue
+		}
+
+		if _, ok := system["reboot"]; ok {
+			return true
+		}
+	}
+
+	return false
+}
+
 func classifyBody(body []byte) Access {
 	var value any
 

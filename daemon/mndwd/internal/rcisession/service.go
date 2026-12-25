@@ -19,6 +19,7 @@ import (
 	"mndwd/internal/rcisession/model"
 	"mndwd/internal/rcisession/proxy"
 	"mndwd/internal/rcisession/sessionmanager"
+	"mndwd/internal/target"
 )
 
 const DefaultMaxResponseBytes = model.MaxResponseBytes
@@ -79,6 +80,7 @@ type Service struct {
 	now              func() time.Time
 	proxy            *proxy.Proxy
 	onMutation       []*mutationObserver
+	onSessionLost    []*mutationObserver
 	mu               sync.RWMutex
 	controllerMu     sync.Mutex
 	controllerURL    string
@@ -95,6 +97,12 @@ type Service struct {
 
 type mutationObserver struct {
 	callback func()
+}
+
+type destinationCaptureKey struct{}
+
+type destinationCapture struct {
+	destination proxy.Destination
 }
 
 func NewService(cfg ServiceConfig) (*Service, error) {
@@ -389,6 +397,42 @@ func (s *Service) SubscribeMutations(observer func()) func() {
 	}
 }
 
+// SubscribeSessionLost invokes observers when a live extender session is retired. Observers must not block.
+func (s *Service) SubscribeSessionLost(observer func()) func() {
+	if observer == nil {
+		return func() {}
+	}
+
+	subscriber := &mutationObserver{callback: observer}
+
+	s.mu.Lock()
+
+	s.onSessionLost = append(s.onSessionLost, subscriber)
+
+	s.mu.Unlock()
+
+	var once sync.Once
+
+	return func() {
+		once.Do(func() {
+			s.mu.Lock()
+
+			for index, current := range s.onSessionLost {
+				if current == subscriber {
+					copy(s.onSessionLost[index:], s.onSessionLost[index+1:])
+
+					s.onSessionLost[len(s.onSessionLost)-1] = nil
+					s.onSessionLost = s.onSessionLost[:len(s.onSessionLost)-1]
+
+					break
+				}
+			}
+
+			s.mu.Unlock()
+		})
+	}
+}
+
 func (s *Service) invokeMutationObserver(observer *mutationObserver) {
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -397,6 +441,26 @@ func (s *Service) invokeMutationObserver(observer *mutationObserver) {
 	}()
 
 	observer.callback()
+}
+
+func (s *Service) notifySessionLost() {
+	s.mu.RLock()
+
+	observers := append([]*mutationObserver(nil), s.onSessionLost...)
+
+	s.mu.RUnlock()
+
+	for _, observer := range observers {
+		func() {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					s.logger.Error("persistent RCI session lost observer panicked", "error", recovered)
+				}
+			}()
+
+			observer.callback()
+		}()
+	}
 }
 
 func (s *Service) Capability() (model.StoreState, model.Document) {
@@ -418,7 +482,13 @@ func (s *Service) Resolve(ctx context.Context, identity string) (proxy.Destinati
 		manager := s.SessionManager()
 
 		if manager != nil && manager.HasMember(identity) {
-			return manager.Resolve(identity)
+			destination, err := manager.Resolve(identity)
+
+			if capture, ok := ctx.Value(destinationCaptureKey{}).(*destinationCapture); ok {
+				capture.destination = destination
+			}
+
+			return destination, err
 		}
 
 		return proxy.Destination{}, proxy.ErrNoSession
@@ -449,7 +519,28 @@ func (s *Service) Resolve(ctx context.Context, identity string) (proxy.Destinati
 }
 
 func (s *Service) Do(ctx context.Context, request proxy.Request) (proxy.Response, error) {
-	return s.proxy.Do(ctx, request)
+	var capture *destinationCapture
+
+	if request.Target != "controller" && target.Classify(request.Method, request.Path, request.Body) == target.AccessWrite && target.HasSystemReboot(request.Body) {
+		capture = &destinationCapture{}
+		ctx = context.WithValue(ctx, destinationCaptureKey{}, capture)
+	}
+
+	response, err := s.proxy.Do(ctx, request)
+
+	if err != nil {
+		return response, err
+	}
+
+	if capture != nil && response.Status >= http.StatusOK && response.Status < http.StatusMultipleChoices {
+		manager := s.SessionManager()
+
+		if manager != nil {
+			manager.ExpectRestart(request.Target, capture.destination.Generation)
+		}
+	}
+
+	return response, nil
 }
 
 // ControllerOnlyAllowed reports whether controller-only commands may be sent: the device runs in router mode and its

@@ -3,13 +3,17 @@ package coordinator
 import (
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -19,7 +23,10 @@ import (
 	"mndwd/internal/mgmt"
 	"mndwd/internal/rcisession"
 	"mndwd/internal/rcisession/enumeration"
+	"mndwd/internal/rcisession/establisher"
+	"mndwd/internal/rcisession/heartbeat"
 	"mndwd/internal/rcisession/model"
+	"mndwd/internal/rcisession/proxy"
 	"mndwd/internal/rcisession/sessionmanager"
 	"mndwd/internal/rcisession/socket"
 	"mndwd/internal/registry"
@@ -175,6 +182,455 @@ func TestTickDetectsUnknownAuthModeOutsideLock(t *testing.T) {
 	if _, err := os.Stat(paths.RCISessionSocket); err != nil {
 		t.Fatalf("socket after unknown mode detection = %v", err)
 	}
+}
+
+func TestExtenderUnauthorizedPokesImmediateReestablishment(t *testing.T) {
+	server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method == http.MethodPost {
+			writer.WriteHeader(http.StatusOK)
+
+			_, _ = io.WriteString(writer, "[]")
+
+			return
+		}
+
+		writer.WriteHeader(http.StatusUnauthorized)
+	}))
+
+	defer server.Close()
+
+	enumerator := &reconnectTestEnumerator{members: []enumeration.Member{reconnectTestMember("node", "192.0.2.1")}}
+	establisher := &reconnectTestEstablisher{baseURL: server.URL, client: server.Client()}
+	_, service := newReconnectCoordinator(t, time.Hour, enumerator, establisher)
+
+	waitForReconnectState(t, service, sessionmanager.StateLive, "initial session did not become live")
+
+	initialCalls := establisher.calls.Load()
+	initialInvalidations := enumerator.invalidations.Load()
+	destination, err := service.Resolve(context.Background(), "node")
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	service.Unauthorized("node", destination.Generation+1)
+
+	if got := enumerator.invalidations.Load(); got != initialInvalidations {
+		t.Fatalf("stale unauthorized invalidations = %d, want unchanged at %d", got, initialInvalidations)
+	}
+
+	_, err = service.Do(context.Background(), proxy.Request{Target: "node", Method: http.MethodGet, Path: "rci/show/version"})
+
+	if !errors.Is(err, proxy.ErrSessionInvalid) {
+		t.Fatalf("extender 401 error = %v, want ErrSessionInvalid", err)
+	}
+
+	waitForReconnectState(t, service, sessionmanager.StateLive, "session did not recover after extender 401")
+
+	if got := establisher.calls.Load(); got < initialCalls+1 {
+		t.Fatalf("establishment calls after extender 401 = %d, want at least %d", got, initialCalls+1)
+	}
+
+}
+
+func TestReconnectPassSeesOfflineMemberReturnWithoutHeartbeats(t *testing.T) {
+	var heartbeatRequests atomic.Int32
+	client := &http.Client{Transport: testCoordinatorRoundTripper(func(*http.Request) (*http.Response, error) {
+		heartbeatRequests.Add(1)
+
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("[]"))}, nil
+	})}
+	enumerator := &reconnectTestEnumerator{members: []enumeration.Member{
+		reconnectTestMember("node", "192.0.2.1"),
+		reconnectTestMember("peer", "192.0.2.2"),
+	}}
+	establisher := &reconnectTestEstablisher{baseURL: "https://node.keenetic.io", client: client}
+	assembly, service := newReconnectCoordinator(t, 20*time.Millisecond, enumerator, establisher)
+
+	waitForMemberState(t, service, "node", sessionmanager.StateLive, "initial node session did not become live")
+	waitForMemberState(t, service, "peer", sessionmanager.StateLive, "peer session did not become live")
+	waitForCoordinatorIdle(t, assembly)
+
+	heartbeatBaseline := heartbeatRequests.Load()
+
+	enumerator.SetMembers([]enumeration.Member{
+		reconnectTestMember("node", ""),
+		reconnectTestMember("peer", "192.0.2.2"),
+	})
+	assembly.Poke()
+	waitForMemberState(t, service, "node", sessionmanager.StateOffline, "offline enumeration did not retire the live session")
+	waitForHeartbeatCount(t, &heartbeatRequests, heartbeatBaseline+1)
+	waitForCoordinatorIdle(t, assembly)
+
+	heartbeatBaseline = heartbeatRequests.Load()
+	listCount := enumerator.lists.Load()
+	establishmentBaseline := establisher.calls.Load()
+
+	waitForListCount(t, enumerator, listCount+3)
+	waitForMemberState(t, service, "peer", sessionmanager.StateLive, "peer session did not stay live through reconnect passes")
+
+	if got := heartbeatRequests.Load(); got != heartbeatBaseline {
+		t.Fatalf("heartbeat requests during reconnect passes = %d, want unchanged at %d", got, heartbeatBaseline)
+	}
+
+	if got := establisher.calls.Load(); got != establishmentBaseline {
+		t.Fatalf("establishment calls while node was offline = %d, want unchanged at %d", got, establishmentBaseline)
+	}
+
+	enumerator.SetMembers([]enumeration.Member{
+		reconnectTestMember("node", "192.0.2.3"),
+		reconnectTestMember("peer", "192.0.2.2"),
+	})
+	waitForMemberState(t, service, "node", sessionmanager.StateLive, "reconnect pass did not establish the returned member")
+	waitForMemberState(t, service, "peer", sessionmanager.StateLive, "peer session was not retained")
+
+	if got := establisher.calls.Load(); got < establishmentBaseline+1 {
+		t.Fatalf("establishment calls after member returned = %d, want at least %d", got, establishmentBaseline+1)
+	}
+}
+
+func TestCanceledTickHeartbeatDoesNotCountStrike(t *testing.T) {
+	started := make(chan struct{})
+	client := &http.Client{Transport: testCoordinatorRoundTripper(func(request *http.Request) (*http.Response, error) {
+		close(started)
+		<-request.Context().Done()
+
+		return nil, request.Context().Err()
+	})}
+	manager := sessionmanager.New(sessionmanager.Options{})
+
+	manager.ApplyEnumeration([]enumeration.Member{reconnectTestMember("node", "192.0.2.1")})
+
+	jar, err := cookiejar.New(nil)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, generation, ok := manager.BeginEstablishment("node", manager.Epoch())
+
+	if !ok {
+		t.Fatal("BeginEstablishment() did not start")
+	}
+
+	if !manager.CommitEstablishment("node", generation, sessionmanager.Candidate{BaseURL: "https://node.keenetic.io", Jar: jar, Client: client}) {
+		t.Fatal("CommitEstablishment() did not commit")
+	}
+
+	tickContext, cancel := context.WithCancel(context.Background())
+
+	assembly := &Coordinator{manager: manager}
+	assembly.heartbeat = heartbeat.Probe{Timeout: time.Second}
+	done := make(chan struct{})
+
+	go func() {
+		assembly.heartbeatSessions(tickContext)
+		close(done)
+	}()
+
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("heartbeat request did not start")
+	}
+
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("heartbeat pass did not stop after tick cancellation")
+	}
+
+	if targets := manager.LiveHeartbeatTargets(); len(targets) != 1 {
+		t.Fatalf("heartbeat targets after canceled tick = %d, want reservation released", len(targets))
+	}
+
+	manager.CommitHeartbeat("node", generation, heartbeat.Result{Err: errors.New("probe failed"), Transient: true})
+
+	if got := manager.Snapshot().Member("node").State; got != sessionmanager.StateLive {
+		t.Fatalf("state after one real transient heartbeat = %q, want %q", got, sessionmanager.StateLive)
+	}
+}
+
+func TestCanceledTickReleasesUnclaimedHeartbeatReservations(t *testing.T) {
+	started := make(chan struct{}, heartbeatWorkers)
+	canceled := make(chan struct{}, heartbeatWorkers)
+	release := make(chan struct{})
+	var releaseOnce sync.Once
+	releaseWorkers := func() {
+		releaseOnce.Do(func() {
+			close(release)
+		})
+	}
+
+	defer releaseWorkers()
+
+	client := &http.Client{Transport: testCoordinatorRoundTripper(func(request *http.Request) (*http.Response, error) {
+		started <- struct{}{}
+
+		<-request.Context().Done()
+
+		canceled <- struct{}{}
+
+		<-release
+
+		return nil, request.Context().Err()
+	})}
+	manager := sessionmanager.New(sessionmanager.Options{})
+	members := make([]enumeration.Member, heartbeatWorkers+1)
+
+	for index := range members {
+		identity := fmt.Sprintf("node-%02d", index)
+		members[index] = reconnectTestMember(identity, fmt.Sprintf("192.0.2.%d", index+1))
+	}
+
+	manager.ApplyEnumeration(members)
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, member := range members {
+		_, generation, ok := manager.BeginEstablishment(member.Identity, manager.Epoch())
+
+		if !ok {
+			t.Fatalf("BeginEstablishment(%q) did not start", member.Identity)
+		}
+
+		if !manager.CommitEstablishment(member.Identity, generation, sessionmanager.Candidate{
+			BaseURL: "https://node.keenetic.io",
+			Jar:     jar,
+			Client:  client,
+		}) {
+			t.Fatalf("CommitEstablishment(%q) did not commit", member.Identity)
+		}
+	}
+
+	tickContext, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	assembly := &Coordinator{manager: manager, heartbeat: heartbeat.Probe{Timeout: time.Second}}
+	done := make(chan struct{})
+
+	go func() {
+		assembly.heartbeatSessions(tickContext)
+		close(done)
+	}()
+
+	for index := 0; index < heartbeatWorkers; index++ {
+		select {
+		case <-started:
+		case <-time.After(time.Second):
+			cancel()
+			t.Fatal("heartbeat workers did not reach blocked probes")
+		}
+	}
+
+	cancel()
+
+	for index := 0; index < heartbeatWorkers; index++ {
+		select {
+		case <-canceled:
+		case <-time.After(time.Second):
+			t.Fatal("blocked heartbeat probes did not observe tick cancellation")
+		}
+	}
+
+	releaseWorkers()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("heartbeat pass did not stop after tick cancellation")
+	}
+
+	if targets := manager.LiveHeartbeatTargets(); len(targets) != len(members) {
+		t.Fatalf("heartbeat targets after canceled tick = %d, want all %d reservations released", len(targets), len(members))
+	}
+}
+
+func newReconnectCoordinator(t *testing.T, reconnectInterval time.Duration, enumerator *reconnectTestEnumerator, fakeEstablisher *reconnectTestEstablisher) (*Coordinator, *rcisession.Service) {
+	t.Helper()
+
+	service := newCoordinatorService(t, rcisession.ServiceConfig{
+		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
+		Enumerator: enumerator,
+	})
+	assembly := New(Config{
+		Service:           service,
+		HeartbeatInterval: time.Hour,
+		ReconnectInterval: reconnectInterval,
+		ReconnectWindow:   time.Second,
+		Logger:            coordinatorTestLogger(),
+	})
+	assembly.establisher = fakeEstablisher
+
+	assembly.Start()
+	t.Cleanup(assembly.Close)
+
+	return assembly, service
+}
+
+func waitForReconnectState(t *testing.T, service *rcisession.Service, want sessionmanager.State, failure string) {
+	waitForMemberState(t, service, "node", want, failure)
+}
+
+func waitForMemberState(t *testing.T, service *rcisession.Service, identity string, want sessionmanager.State, failure string) {
+	t.Helper()
+
+	deadline := time.NewTimer(time.Second)
+	ticker := time.NewTicker(time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	for {
+		if got := service.SessionManager().Snapshot().Member(identity).State; got == want {
+			return
+		}
+
+		select {
+		case <-deadline.C:
+			t.Fatal(failure)
+		case <-ticker.C:
+		}
+	}
+}
+
+func waitForCoordinatorIdle(t *testing.T, assembly *Coordinator) {
+	t.Helper()
+
+	deadline := time.NewTimer(time.Second)
+	ticker := time.NewTicker(time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	for {
+		assembly.mu.Lock()
+
+		idle := assembly.activeCancel == nil
+
+		assembly.mu.Unlock()
+
+		if idle {
+			return
+		}
+
+		select {
+		case <-deadline.C:
+			t.Fatal("coordinator tick did not finish")
+		case <-ticker.C:
+		}
+	}
+}
+
+func waitForHeartbeatCount(t *testing.T, count *atomic.Int32, want int32) {
+	t.Helper()
+
+	deadline := time.NewTimer(time.Second)
+	ticker := time.NewTicker(time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	for count.Load() < want {
+		select {
+		case <-deadline.C:
+			t.Fatalf("heartbeat count = %d, want at least %d", count.Load(), want)
+		case <-ticker.C:
+		}
+	}
+}
+
+func waitForListCount(t *testing.T, enumerator *reconnectTestEnumerator, want int32) {
+	t.Helper()
+
+	deadline := time.NewTimer(time.Second)
+	ticker := time.NewTicker(time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	for enumerator.lists.Load() < want {
+		select {
+		case <-deadline.C:
+			t.Fatalf("enumeration list count = %d, want at least %d", enumerator.lists.Load(), want)
+		case <-ticker.C:
+		}
+	}
+}
+
+type reconnectTestEnumerator struct {
+	mu            sync.RWMutex
+	members       []enumeration.Member
+	lists         atomic.Int32
+	invalidations atomic.Int32
+}
+
+func (e *reconnectTestEnumerator) List(ctx context.Context) ([]enumeration.Member, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	e.lists.Add(1)
+	e.mu.RLock()
+
+	defer e.mu.RUnlock()
+
+	return append([]enumeration.Member(nil), e.members...), nil
+}
+
+func (e *reconnectTestEnumerator) Invalidate() { e.invalidations.Add(1) }
+
+func (e *reconnectTestEnumerator) Status() enumeration.CacheStatus { return enumeration.CacheStatus{} }
+
+func (e *reconnectTestEnumerator) SetMembers(members []enumeration.Member) {
+	e.mu.Lock()
+
+	e.members = append([]enumeration.Member(nil), members...)
+
+	e.mu.Unlock()
+}
+
+type reconnectTestEstablisher struct {
+	baseURL string
+	client  *http.Client
+	calls   atomic.Int32
+}
+
+func (e *reconnectTestEstablisher) Establish(ctx context.Context, _ enumeration.Member) (establisher.EstablishResult, error) {
+	if err := ctx.Err(); err != nil {
+		return establisher.EstablishResult{}, err
+	}
+
+	e.calls.Add(1)
+
+	jar, err := cookiejar.New(nil)
+
+	if err != nil {
+		return establisher.EstablishResult{}, err
+	}
+
+	return establisher.EstablishResult{BaseURL: e.baseURL, Jar: jar, Client: e.client}, nil
+}
+
+func reconnectTestMember(identity string, ip string) enumeration.Member {
+	return enumeration.Member{Identity: identity, IP: ip, FQDN: identity + ".keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}
+}
+
+type testCoordinatorRoundTripper func(*http.Request) (*http.Response, error)
+
+func (f testCoordinatorRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return f(request)
 }
 
 type coordinatorAuthModeSource struct {
@@ -768,6 +1224,14 @@ func TestNewDefaultsHeartbeatInterval(t *testing.T) {
 
 	if got := coordinator.heartbeatEvery; got != DefaultHeartbeatInterval {
 		t.Fatalf("heartbeatEvery = %s, want %s", got, DefaultHeartbeatInterval)
+	}
+
+	if got := coordinator.reconnectEvery; got != DefaultReconnectInterval {
+		t.Fatalf("reconnectEvery = %s, want %s", got, DefaultReconnectInterval)
+	}
+
+	if got := coordinator.reconnectWindow; got != DefaultReconnectWindow {
+		t.Fatalf("reconnectWindow = %s, want %s", got, DefaultReconnectWindow)
 	}
 
 	coordinator.Close()

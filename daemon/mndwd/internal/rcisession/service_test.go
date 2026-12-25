@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"strings"
 	"sync"
@@ -985,6 +986,80 @@ func TestNewServiceWithoutHTTPClientUsesDefaults(t *testing.T) {
 	}
 }
 
+func TestServiceDoUsesSuccessfulSystemRebootWriteToRetireExtender(t *testing.T) {
+	tests := []struct {
+		name   string
+		status int
+		body   string
+		retire bool
+	}{
+		{name: "object command", status: http.StatusOK, body: `{"system":{"reboot":{}}}`, retire: true},
+		{name: "array command", status: http.StatusNoContent, body: `[{"system":{"reboot":{}}}]`, retire: true},
+		{name: "other write", status: http.StatusOK, body: `{"system":{"led":{"set":true}}}`},
+		{name: "failed reboot", status: http.StatusServiceUnavailable, body: `{"system":{"reboot":{}}}`},
+		{name: "malformed reboot", status: http.StatusOK, body: `{"system":{"reboot":{}}} trailing`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+				writer.WriteHeader(test.status)
+			}))
+
+			defer server.Close()
+
+			manager := sessionmanager.New(sessionmanager.Options{})
+
+			manager.ApplyEnumeration([]enumeration.Member{{Identity: "node", IP: "192.0.2.1", FQDN: "node.keenetic.io", FQDNCertificateValid: true, AuthTokenCapable: true}})
+
+			_, generation, ok := manager.BeginEstablishment("node", manager.Epoch())
+
+			if !ok {
+				t.Fatal("BeginEstablishment() did not start")
+			}
+
+			if !manager.CommitEstablishment("node", generation, sessionmanager.Candidate{BaseURL: server.URL, Jar: mustServiceJar(t), Client: server.Client()}) {
+				t.Fatal("CommitEstablishment() did not commit")
+			}
+
+			service := newTestService(t, ServiceConfig{Store: &testServiceStore{}, Manager: manager})
+			sessionLostNotified := false
+
+			service.SubscribeSessionLost(func() { sessionLostNotified = true })
+
+			response, err := service.Do(context.Background(), proxy.Request{
+				Target:     "node",
+				Method:     http.MethodPost,
+				Path:       "rci/",
+				Body:       []byte(test.body),
+				AllowWrite: true,
+			})
+
+			if err != nil || response.Status != test.status {
+				t.Fatalf("Do() = %#v, %v; want status %d", response, err, test.status)
+			}
+
+			wantState := sessionmanager.StateLive
+
+			if test.retire {
+				wantState = sessionmanager.StateDead
+			}
+
+			if got := manager.Snapshot().Member("node").State; got != wantState {
+				t.Fatalf("session state = %q, want %q", got, wantState)
+			}
+
+			if sessionLostNotified {
+				t.Fatal("reboot write notified a session-lost observer")
+			}
+
+			if got := manager.ReconnectDue(time.Minute); got {
+				t.Fatal("reboot write opened reconnect window before restart hold ended")
+			}
+		})
+	}
+}
+
 func TestNewServiceEnumeratorBoundToService(t *testing.T) {
 	store := &testServiceStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}}
 	var request *http.Request
@@ -1002,4 +1077,15 @@ func TestNewServiceEnumeratorBoundToService(t *testing.T) {
 	if request == nil || request.URL.String() != "http://192.0.2.1:80/rci/" || request.Header.Get("X-Ndma-Tkn") != "controller" {
 		t.Fatalf("enumeration request = %#v", request)
 	}
+}
+
+func mustServiceJar(t *testing.T) http.CookieJar {
+	t.Helper()
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return jar
 }

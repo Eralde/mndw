@@ -26,6 +26,12 @@ import (
 // DefaultHeartbeatInterval applies when Config.HeartbeatInterval is zero.
 const DefaultHeartbeatInterval = 60 * time.Second
 
+// DefaultReconnectInterval applies when Config.ReconnectInterval is zero.
+const DefaultReconnectInterval = 10 * time.Second
+
+// DefaultReconnectWindow applies when Config.ReconnectWindow is zero.
+const DefaultReconnectWindow = 5 * time.Minute
+
 const (
 	listDeadline     = 20 * time.Second
 	establishTimeout = 15 * time.Second
@@ -44,9 +50,15 @@ type Config struct {
 	Heartbeat         heartbeat.Probe
 	Reconciler        *rcisessionsocket.Reconciler
 	HeartbeatInterval time.Duration
+	ReconnectInterval time.Duration
+	ReconnectWindow   time.Duration
 	Logger            *slog.Logger
 	Parent            context.Context
 	ActivationPoke    func()
+}
+
+type sessionEstablisher interface {
+	Establish(context.Context, enumeration.Member) (establisher.EstablishResult, error)
 }
 
 // Coordinator owns the persistent-RCI socket bindings and their reconciliation
@@ -57,9 +69,10 @@ type Coordinator struct {
 	runtimeRoot         string
 	service             *rcisession.Service
 	unsubscribeMutation func()
+	unsubscribeLost     func()
 	enumerator          rcisession.Enumerator
 	manager             *sessionmanager.Manager
-	establisher         establisher.Establisher
+	establisher         sessionEstablisher
 	heartbeat           heartbeat.Probe
 	lifetime            context.Context
 	cancel              context.CancelFunc
@@ -68,6 +81,8 @@ type Coordinator struct {
 	activeCancel        context.CancelFunc
 	establishSem        chan struct{}
 	heartbeatEvery      time.Duration
+	reconnectEvery      time.Duration
+	reconnectWindow     time.Duration
 	reconciler          *rcisessionsocket.Reconciler
 	logger              *slog.Logger
 	activation          atomic.Pointer[activationSnapshot]
@@ -82,6 +97,18 @@ func New(cfg Config) *Coordinator {
 
 	if interval <= 0 {
 		interval = DefaultHeartbeatInterval
+	}
+
+	reconnectInterval := cfg.ReconnectInterval
+
+	if reconnectInterval <= 0 {
+		reconnectInterval = DefaultReconnectInterval
+	}
+
+	reconnectWindow := cfg.ReconnectWindow
+
+	if reconnectWindow <= 0 {
+		reconnectWindow = DefaultReconnectWindow
 	}
 
 	parent := cfg.Parent
@@ -105,26 +132,29 @@ func New(cfg Config) *Coordinator {
 	}
 
 	coordinator := &Coordinator{
-		registry:       cfg.Registry,
-		store:          cfg.Store,
-		runtimeRoot:    cfg.RuntimeRoot,
-		service:        cfg.Service,
-		enumerator:     enumerator,
-		manager:        manager,
-		establisher:    cfg.Establisher,
-		heartbeat:      cfg.Heartbeat,
-		lifetime:       lifetime,
-		cancel:         cancel,
-		poke:           make(chan struct{}, 1),
-		establishSem:   make(chan struct{}, establishWorkers),
-		heartbeatEvery: interval,
-		reconciler:     cfg.Reconciler,
-		logger:         cfg.Logger,
-		activationPoke: cfg.ActivationPoke,
+		registry:        cfg.Registry,
+		store:           cfg.Store,
+		runtimeRoot:     cfg.RuntimeRoot,
+		service:         cfg.Service,
+		enumerator:      enumerator,
+		manager:         manager,
+		establisher:     &cfg.Establisher,
+		heartbeat:       cfg.Heartbeat,
+		lifetime:        lifetime,
+		cancel:          cancel,
+		poke:            make(chan struct{}, 1),
+		establishSem:    make(chan struct{}, establishWorkers),
+		heartbeatEvery:  interval,
+		reconnectEvery:  reconnectInterval,
+		reconnectWindow: reconnectWindow,
+		reconciler:      cfg.Reconciler,
+		logger:          cfg.Logger,
+		activationPoke:  cfg.ActivationPoke,
 	}
 
 	if cfg.Service != nil {
 		coordinator.unsubscribeMutation = cfg.Service.SubscribeMutations(coordinator.onServiceMutation)
+		coordinator.unsubscribeLost = cfg.Service.SubscribeSessionLost(coordinator.Poke)
 	}
 
 	return coordinator
@@ -160,6 +190,10 @@ func (c *Coordinator) loop() {
 
 	defer ticker.Stop()
 
+	reconnectTimer := time.NewTimer(c.reconnectEvery)
+
+	defer reconnectTimer.Stop()
+
 	for {
 		select {
 		case <-c.lifetime.Done():
@@ -168,6 +202,9 @@ func (c *Coordinator) loop() {
 			c.tick()
 		case <-c.poke:
 			c.tick()
+		case <-reconnectTimer.C:
+			c.reconnectTick()
+			reconnectTimer.Reset(c.reconnectEvery)
 		}
 	}
 }
@@ -214,6 +251,24 @@ func (c *Coordinator) tick() {
 }
 
 func (c *Coordinator) reconcileSessions(ctx context.Context) {
+	c.reconcileMembers(ctx)
+	c.heartbeatSessions(ctx)
+}
+
+func (c *Coordinator) reconnectTick() {
+	if c.manager == nil || c.enumerator == nil || !c.manager.ReconnectDue(c.reconnectWindow) {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(c.lifetime)
+
+	defer cancel()
+
+	c.enumerator.Invalidate()
+	c.reconcileMembers(ctx)
+}
+
+func (c *Coordinator) reconcileMembers(ctx context.Context) {
 	controller := c.service.CaptureController()
 
 	if controller.Active {
@@ -240,6 +295,9 @@ func (c *Coordinator) reconcileSessions(ctx context.Context) {
 		}
 	}
 
+}
+
+func (c *Coordinator) heartbeatSessions(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
@@ -247,12 +305,26 @@ func (c *Coordinator) reconcileSessions(ctx context.Context) {
 	targets := c.manager.LiveHeartbeatTargets()
 
 	heartbeat.RunBounded(ctx, targets, heartbeatWorkers, c.heartbeat, func(target heartbeat.Target, result heartbeat.Result) {
-		c.manager.CommitHeartbeat(target.Identity, target.Generation, result)
-
-		if result.Unauthorized {
-			c.Poke()
-		}
+		c.commitHeartbeatResult(ctx, target, result)
 	})
+
+	for _, target := range targets {
+		c.manager.CancelHeartbeat(target.Identity, target.Generation)
+	}
+}
+
+func (c *Coordinator) commitHeartbeatResult(ctx context.Context, target heartbeat.Target, result heartbeat.Result) {
+	if ctx.Err() != nil {
+		c.manager.CancelHeartbeat(target.Identity, target.Generation)
+
+		return
+	}
+
+	c.manager.CommitHeartbeat(target.Identity, target.Generation, result)
+
+	if result.Unauthorized {
+		c.Poke()
+	}
 }
 
 func (c *Coordinator) startEstablishments(parent context.Context, members []enumeration.Member) {
@@ -334,6 +406,10 @@ func establishmentCategory(err error) status.Category {
 func (c *Coordinator) Close() {
 	if c.unsubscribeMutation != nil {
 		c.unsubscribeMutation()
+	}
+
+	if c.unsubscribeLost != nil {
+		c.unsubscribeLost()
 	}
 
 	if c.cancel != nil {

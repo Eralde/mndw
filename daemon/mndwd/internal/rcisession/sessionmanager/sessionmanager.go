@@ -27,6 +27,8 @@ const (
 	StateDead         State = "dead"
 )
 
+const restartHold = 90 * time.Second
+
 type MemberStatus struct {
 	Identity         string
 	Name             string
@@ -88,14 +90,16 @@ func (s Snapshot) Member(identity string) SnapshotMember {
 }
 
 type Manager struct {
-	mu          sync.Mutex
-	members     map[string]MemberStatus
-	sessions    map[string]*session
-	now         func() time.Time
-	jitter      func(time.Duration) time.Duration
-	baseContext context.Context
-	epoch       uint64
-	nextHandle  uint64
+	mu             sync.Mutex
+	members        map[string]MemberStatus
+	sessions       map[string]*session
+	lostAt         map[string]time.Time
+	restartPending map[string]time.Time
+	now            func() time.Time
+	jitter         func(time.Duration) time.Duration
+	baseContext    context.Context
+	epoch          uint64
+	nextHandle     uint64
 }
 
 func New(config Options) *Manager {
@@ -113,11 +117,13 @@ func New(config Options) *Manager {
 	}
 
 	return &Manager{
-		members:     make(map[string]MemberStatus),
-		sessions:    make(map[string]*session),
-		now:         config.Now,
-		jitter:      config.Jitter,
-		baseContext: config.Context,
+		members:        make(map[string]MemberStatus),
+		sessions:       make(map[string]*session),
+		lostAt:         make(map[string]time.Time),
+		restartPending: make(map[string]time.Time),
+		now:            config.Now,
+		jitter:         config.Jitter,
+		baseContext:    config.Context,
 	}
 }
 
@@ -125,6 +131,10 @@ func (m *Manager) ApplyEnumeration(values []enumeration.Member) {
 	m.mu.Lock()
 
 	defer m.mu.Unlock()
+
+	now := m.now()
+
+	m.expireRestartPendingLocked(now)
 
 	next := make(map[string]MemberStatus, len(values))
 	discarded := false
@@ -154,6 +164,14 @@ func (m *Manager) ApplyEnumeration(values []enumeration.Member) {
 		}
 	}
 
+	for identity := range m.restartPending {
+		member, exists := next[identity]
+
+		if !exists || !member.Online {
+			m.finishRestartPendingLocked(identity, now)
+		}
+	}
+
 	for identity := range m.members {
 		if _, exists := next[identity]; !exists {
 			if m.sessions[identity] != nil {
@@ -177,7 +195,13 @@ func (m *Manager) BeginEstablishment(identity string, tickEpoch uint64) (context
 
 	defer m.mu.Unlock()
 
+	m.expireRestartPendingLocked(m.now())
+
 	if tickEpoch != m.epoch {
+		return nil, 0, false
+	}
+
+	if _, pending := m.restartPending[identity]; pending {
 		return nil, 0, false
 	}
 
@@ -227,6 +251,9 @@ func (m *Manager) CommitEstablishment(identity string, generation uint64, candid
 	current.lastError = ""
 	current.backoffUntil = nil
 	current.consecutiveErrors = 0
+
+	delete(m.lostAt, identity)
+	delete(m.restartPending, identity)
 
 	if current.establishCancel != nil {
 		current.establishCancel()
@@ -295,6 +322,22 @@ func (m *Manager) LiveHeartbeatTargets() []heartbeat.Target {
 	return targets
 }
 
+func (m *Manager) CancelHeartbeat(identity string, generation uint64) {
+	m.mu.Lock()
+
+	defer m.mu.Unlock()
+
+	current := m.sessions[identity]
+
+	if current == nil || current.state != StateLive || current.generation != generation || current.heartbeatCancel == nil {
+		return
+	}
+
+	current.heartbeatCancel()
+
+	current.heartbeatCancel = nil
+}
+
 func (m *Manager) CommitHeartbeat(identity string, generation uint64, result heartbeat.Result) {
 	m.mu.Lock()
 
@@ -313,7 +356,7 @@ func (m *Manager) CommitHeartbeat(identity string, generation uint64, result hea
 	}
 
 	if result.Unauthorized {
-		m.markDeadLocked(current, status.Unauthorized, true)
+		m.markDeadLocked(identity, current, status.Unauthorized, true, true)
 
 		return
 	}
@@ -323,7 +366,7 @@ func (m *Manager) CommitHeartbeat(identity string, generation uint64, result hea
 		current.consecutiveErrors++
 
 		if current.consecutiveErrors >= 2 {
-			m.markDeadLocked(current, status.Transient, false)
+			m.markDeadLocked(identity, current, status.Transient, false, true)
 		}
 
 		return
@@ -370,7 +413,7 @@ func (m *Manager) HasMember(identity string) bool {
 	return ok
 }
 
-func (m *Manager) Unauthorized(identity string, generation uint64) {
+func (m *Manager) Unauthorized(identity string, generation uint64) bool {
 	m.mu.Lock()
 
 	defer m.mu.Unlock()
@@ -378,10 +421,59 @@ func (m *Manager) Unauthorized(identity string, generation uint64) {
 	current := m.sessions[identity]
 
 	if current == nil || current.state != StateLive || current.generation != generation {
-		return
+		return false
 	}
 
-	m.markDeadLocked(current, status.Unauthorized, true)
+	m.markDeadLocked(identity, current, status.Unauthorized, true, true)
+
+	return true
+}
+
+func (m *Manager) ExpectRestart(identity string, generation uint64) bool {
+	m.mu.Lock()
+
+	defer m.mu.Unlock()
+
+	current := m.sessions[identity]
+
+	if current == nil || current.state != StateLive || current.generation != generation {
+		return false
+	}
+
+	m.markDeadLocked(identity, current, "", true, false)
+	delete(m.lostAt, identity)
+
+	m.restartPending[identity] = m.now().Add(restartHold)
+
+	return true
+}
+
+func (m *Manager) ReconnectDue(window time.Duration) bool {
+	if window <= 0 {
+		return false
+	}
+
+	m.mu.Lock()
+
+	defer m.mu.Unlock()
+
+	now := m.now()
+
+	m.expireRestartPendingLocked(now)
+
+	due := false
+
+	for identity, lostAt := range m.lostAt {
+		if !now.Before(lostAt.Add(window)) {
+			delete(m.lostAt, identity)
+
+			continue
+		}
+
+		due = true
+	}
+
+	return due
 }
 
 func (m *Manager) Discard(identity string) {
@@ -404,6 +496,8 @@ func (m *Manager) DiscardAll() {
 	}
 
 	m.sessions = make(map[string]*session)
+	m.lostAt = make(map[string]time.Time)
+	m.restartPending = make(map[string]time.Time)
 	m.epoch++
 }
 
@@ -477,12 +571,24 @@ func (m *Manager) discardSessionLocked(identity string) {
 		current.heartbeatCancel()
 	}
 
+	if current.state == StateLive {
+		m.lostAt[identity] = m.now()
+	}
+
 	delete(m.sessions, identity)
 }
 
-func (m *Manager) markDeadLocked(current *session, category status.Category, immediate bool) {
+func (m *Manager) markDeadLocked(identity string, current *session, category status.Category, immediate bool, recordLoss bool) {
+	if recordLoss {
+		m.lostAt[identity] = m.now()
+	}
+
 	current.state = StateDead
-	current.lastError = safeCategory(category)
+
+	if category != "" {
+		current.lastError = safeCategory(category)
+	}
+
 	current.jar = nil
 	current.client = nil
 	current.consecutiveErrors++
@@ -500,6 +606,24 @@ func (m *Manager) markDeadLocked(current *session, category status.Category, imm
 	}
 
 	current.generation = m.nextGenerationLocked()
+}
+
+func (m *Manager) expireRestartPendingLocked(now time.Time) {
+	for identity, until := range m.restartPending {
+		if !now.Before(until) {
+			m.finishRestartPendingLocked(identity, until)
+		}
+	}
+}
+
+func (m *Manager) finishRestartPendingLocked(identity string, lostAt time.Time) {
+	if _, pending := m.restartPending[identity]; !pending {
+		return
+	}
+
+	delete(m.restartPending, identity)
+
+	m.lostAt[identity] = lostAt
 }
 
 func (m *Manager) backoffLocked(strikes int) *time.Time {

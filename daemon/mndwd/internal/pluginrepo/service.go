@@ -375,7 +375,7 @@ func (s *Service) Download(ctx context.Context, repo Repo, name, versionText, ta
 
 	client, result, err := s.client(parsed.String(), s.cfg.ArchiveTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrDownloadFailed, err)
+		return nil, fmt.Errorf("%w: %w", ErrDownloadFailed, err)
 	}
 
 	if result != "" {
@@ -862,18 +862,4 @@ func usableETag(etag string) string {
 	}
 
 	return etag
-}
-
-func cloneStatus(status Status) Status {
-	if status.CheckedAt != nil {
-		value := *status.CheckedAt
-		status.CheckedAt = &value
-	}
-
-	if status.ExpiresAt != nil {
-		value := *status.ExpiresAt
-		status.ExpiresAt = &value
-	}
-
-	return status
 }

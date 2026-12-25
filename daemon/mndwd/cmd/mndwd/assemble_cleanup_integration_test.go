@@ -248,6 +248,7 @@ func TestBuildComponentsRegistersClosersInConstructionOrder(t *testing.T) {
 
 func TestBuildComponentsContinuesWhenRepositoryStoreIsUnavailable(t *testing.T) {
 	device := newFrontDoorIPv4Server(http.NotFoundHandler())
+
 	t.Cleanup(device.Close)
 
 	fixture := newCleanupFixture(t, device.URL)
@@ -256,10 +257,12 @@ func TestBuildComponentsContinuesWhenRepositoryStoreIsUnavailable(t *testing.T) 
 	if err != nil {
 		t.Fatalf("read repository key: %v", err)
 	}
+
 	fixture.cfg.RepositoryURL = "https://plugins.example.org/"
 	fixture.cfg.RepositoryKeys = string(key)
 	repositoryPath := filepath.Join(fixture.cfg.DataDir, "repository")
-	if err := os.WriteFile(repositoryPath, []byte("not a directory"), 0o600); err != nil {
+
+	if err = os.WriteFile(repositoryPath, []byte("not a directory"), 0o600); err != nil {
 		t.Fatalf("make repository path unusable: %v", err)
 	}
 
@@ -268,28 +271,43 @@ func TestBuildComponentsContinuesWhenRepositoryStoreIsUnavailable(t *testing.T) 
 		if c != nil {
 			_ = c.Close(context.Background())
 		}
+
 		t.Fatalf("buildComponents with unavailable repository store: %v", err)
 	}
+
 	t.Cleanup(func() { _ = c.Close(context.Background()) })
+
 	if c.handler == nil {
 		t.Fatal("buildComponents returned no handler")
 	}
+
 	server := newFrontDoorIPv4Server(c.handler)
+
 	t.Cleanup(server.Close)
+
 	response, err := http.Get(server.URL + "/api/mgmt/repository")
 	if err != nil {
 		t.Fatalf("GET repository status through built handler: %v", err)
 	}
-	defer response.Body.Close()
+
+	defer func() {
+		if closeErr := response.Body.Close(); closeErr != nil {
+			t.Errorf("close repository status body: %v", closeErr)
+		}
+	}()
+
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("GET repository status = %d", response.StatusCode)
 	}
+
 	var status struct {
 		Result string `json:"result"`
 	}
+
 	if err := json.NewDecoder(response.Body).Decode(&status); err != nil {
 		t.Fatalf("decode repository status: %v", err)
 	}
+
 	if status.Result != "invalid" {
 		t.Fatalf("repository result = %q, want invalid", status.Result)
 	}

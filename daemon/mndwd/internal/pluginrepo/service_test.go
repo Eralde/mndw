@@ -1472,7 +1472,7 @@ func TestDownloadUsesArchiveBaseAndVerifiesArchive(t *testing.T) {
 	wrongRepo := repo
 	wrongRepo.URL = "http://example.org/"
 
-	if _, err := service.Download(context.Background(), wrongRepo, version.Name, version.Version, "aarch64"); !errors.Is(err, ErrDownloadFailed) {
+	if _, err = service.Download(context.Background(), wrongRepo, version.Name, version.Version, "aarch64"); !errors.Is(err, ErrDownloadFailed) {
 		t.Fatalf("Download() with a different repository = %v, want failure", err)
 	}
 

@@ -224,6 +224,14 @@ func postRepositoryJSON(t *testing.T, server *httptest.Server, path string, body
 	return response
 }
 
+func closeResponseBody(t *testing.T, body io.Closer) {
+	t.Helper()
+
+	if err := body.Close(); err != nil {
+		t.Errorf("close response body: %v", err)
+	}
+}
+
 func repositoryManifest(name, version string, backend bool) string {
 	manifest := fmt.Sprintf(`{"manifestVersion":1,"name":%q,"version":%q,"type":"widget","label":"%s","entry":"index.js","size":{"w":4,"h":3}`, name, version, name)
 
@@ -324,7 +332,7 @@ func TestRepositoryWireTimesAreWholeSecondUTC(t *testing.T) {
 				t.Fatalf("GET %s: %v", path, err)
 			}
 
-			defer response.Body.Close()
+			defer closeResponseBody(t, response.Body)
 
 			if response.StatusCode != http.StatusOK {
 				t.Fatalf("GET %s status = %d", path, response.StatusCode)
@@ -376,7 +384,7 @@ func TestRepositoryCatalogHandlesNonSemverInstalledVersion(t *testing.T) {
 		t.Fatalf("GET repository catalog: %v", err)
 	}
 
-	defer response.Body.Close()
+	defer closeResponseBody(t, response.Body)
 
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("catalog status = %d", response.StatusCode)
@@ -571,7 +579,7 @@ func TestUnavailableRepositoryStoreHasStableInvalidStatus(t *testing.T) {
 			t.Fatalf("GET %s: %v", path, err)
 		}
 
-		defer response.Body.Close()
+		defer closeResponseBody(t, response.Body)
 
 		if response.StatusCode != http.StatusOK {
 			t.Fatalf("GET %s status = %d", path, response.StatusCode)
@@ -592,7 +600,7 @@ func TestUnavailableRepositoryStoreHasStableInvalidStatus(t *testing.T) {
 
 	refresh := postRepositoryJSON(t, server, "/api/mgmt/repository/refresh", nil)
 
-	defer refresh.Body.Close()
+	defer closeResponseBody(t, refresh.Body)
 
 	if refresh.StatusCode != http.StatusOK {
 		t.Fatalf("refresh status = %d, want 200", refresh.StatusCode)
@@ -610,7 +618,7 @@ func TestUnavailableRepositoryStoreHasStableInvalidStatus(t *testing.T) {
 
 	install := postRepositoryJSON(t, server, "/api/mgmt/repository/install", map[string]string{"name": "plug", "version": "1.0.0"})
 
-	defer install.Body.Close()
+	defer closeResponseBody(t, install.Body)
 
 	var envelope struct {
 		Error struct {
@@ -647,16 +655,16 @@ func TestTypedNilRepositoryServiceReturnsInvalidWithoutLockLeak(t *testing.T) {
 		}
 
 		if response.StatusCode != http.StatusOK {
-			response.Body.Close()
+			closeResponseBody(t, response.Body)
 			t.Fatalf("GET %s status = %d", path, response.StatusCode)
 		}
 
 		if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
-			response.Body.Close()
+			closeResponseBody(t, response.Body)
 			t.Fatalf("decode %s: %v", path, err)
 		}
 
-		response.Body.Close()
+		closeResponseBody(t, response.Body)
 
 		if body.Result != pluginrepo.ResultInvalid {
 			t.Fatalf("GET %s result = %q, want invalid", path, body.Result)
@@ -682,7 +690,7 @@ func TestRepositoryInstallRefusesBuiltinBeforeDownload(t *testing.T) {
 
 	response := postRepositoryJSON(t, server, "/api/mgmt/repository/install", map[string]string{"name": "plug", "version": "1.0.0"})
 
-	defer response.Body.Close()
+	defer closeResponseBody(t, response.Body)
 
 	var envelope struct {
 		Error struct {
@@ -750,7 +758,7 @@ func TestRepositoryInstallErrorsMapToSixCodes(t *testing.T) {
 
 			response := postRepositoryJSON(t, server, "/api/mgmt/repository/install", map[string]string{"name": "plug", "version": version})
 
-			defer response.Body.Close()
+			defer closeResponseBody(t, response.Body)
 
 			var envelope struct {
 				Error struct {
@@ -797,7 +805,7 @@ func TestRepositoryInstallReturnsUploadStatusesAndOrigin(t *testing.T) {
 
 			response := postRepositoryJSON(t, server, "/api/mgmt/repository/install", map[string]string{"name": "plug", "version": "1.0.0"})
 
-			defer response.Body.Close()
+			defer closeResponseBody(t, response.Body)
 
 			if response.StatusCode != test.status {
 				t.Fatalf("install status = %d, want %d", response.StatusCode, test.status)
@@ -849,12 +857,12 @@ func TestRepositoryInstallAbortsWhenSettingsChangeDuringDownload(t *testing.T) {
 		})
 		settingsStatus = response.StatusCode
 
-		response.Body.Close()
+		closeResponseBody(t, response.Body)
 	}
 
 	response := postRepositoryJSON(t, server, "/api/mgmt/repository/install", map[string]string{"name": "plug", "version": "1.0.0"})
 
-	defer response.Body.Close()
+	defer closeResponseBody(t, response.Body)
 
 	var envelope struct {
 		Error struct {
@@ -923,7 +931,7 @@ func TestOtherRepositoryInstallStagesReplacementAndKeepsActiveData(t *testing.T)
 
 	response := postRepositoryJSON(t, server, "/api/mgmt/repository/install", map[string]string{"name": "hello", "version": "2.0.0"})
 
-	defer response.Body.Close()
+	defer closeResponseBody(t, response.Body)
 
 	if response.StatusCode != http.StatusAccepted {
 		t.Fatalf("replacement status = %d, want 202: %s", response.StatusCode, readResponseBody(t, response))
@@ -996,7 +1004,7 @@ func TestInstalledFromFileRepositoryInstallStagesReplacement(t *testing.T) {
 
 	response := postRepositoryJSON(t, server, "/api/mgmt/repository/install", map[string]string{"name": "hello", "version": "2.0.0"})
 
-	defer response.Body.Close()
+	defer closeResponseBody(t, response.Body)
 
 	if response.StatusCode != http.StatusAccepted {
 		t.Fatalf("file replacement status = %d, want 202: %s", response.StatusCode, readResponseBody(t, response))
@@ -1041,12 +1049,12 @@ func TestRepositorySettingsForgetBeforeFirstRefreshAfterSwitch(t *testing.T) {
 	})
 
 	if response.StatusCode != http.StatusOK {
-		defer response.Body.Close()
+		defer closeResponseBody(t, response.Body)
 
 		t.Fatalf("settings status = %d: %s", response.StatusCode, readResponseBody(t, response))
 	}
 
-	response.Body.Close()
+	closeResponseBody(t, response.Body)
 
 	if service.index != nil || service.status.Result != pluginrepo.ResultNever {
 		t.Fatalf("Forget did not clear catalog: index=%v status=%+v", service.index, service.status)
@@ -1059,7 +1067,7 @@ func TestRepositorySettingsForgetBeforeFirstRefreshAfterSwitch(t *testing.T) {
 	service.status = pluginrepo.Status{Result: pluginrepo.ResultUnreachable}
 	refresh := postRepositoryJSON(t, server, "/api/mgmt/repository/refresh", nil)
 
-	defer refresh.Body.Close()
+	defer closeResponseBody(t, refresh.Body)
 
 	if refresh.StatusCode != http.StatusOK {
 		t.Fatalf("refresh status = %d", refresh.StatusCode)
@@ -1164,17 +1172,17 @@ func TestStaleRepositoryRefreshDoesNotForgetNewerCatalog(t *testing.T) {
 	settingsResponse := postRepositoryJSON(t, server, "/api/mgmt/repository/settings", map[string]string{"address": repoB.URL})
 
 	if settingsResponse.StatusCode != http.StatusOK {
-		defer settingsResponse.Body.Close()
+		defer closeResponseBody(t, settingsResponse.Body)
 
 		t.Fatalf("settings switch status = %d, want 200: %s", settingsResponse.StatusCode, readResponseBody(t, settingsResponse))
 	}
 
-	settingsResponse.Body.Close()
+	closeResponseBody(t, settingsResponse.Body)
 
 	newRefresh := postRepositoryJSON(t, server, "/api/mgmt/repository/refresh", nil)
 
 	if newRefresh.StatusCode != http.StatusOK {
-		defer newRefresh.Body.Close()
+		defer closeResponseBody(t, newRefresh.Body)
 
 		t.Fatalf("repository B refresh status = %d: %s", newRefresh.StatusCode, readResponseBody(t, newRefresh))
 	}
@@ -1182,11 +1190,11 @@ func TestStaleRepositoryRefreshDoesNotForgetNewerCatalog(t *testing.T) {
 	var newStatus repositoryStatusResponse
 
 	if err := json.NewDecoder(newRefresh.Body).Decode(&newStatus); err != nil {
-		newRefresh.Body.Close()
+		closeResponseBody(t, newRefresh.Body)
 		t.Fatalf("decode repository B status: %v", err)
 	}
 
-	newRefresh.Body.Close()
+	closeResponseBody(t, newRefresh.Body)
 
 	if newStatus.Address == nil || *newStatus.Address != repoB.URL || newStatus.Result != pluginrepo.ResultOK {
 		t.Fatalf("repository B status = %+v, want successful mirror refresh", newStatus)
@@ -1302,12 +1310,12 @@ func TestRepositoryRefreshDiscardsResultWhenSettingsSwitchDuringGap(t *testing.T
 	})
 
 	if settingsResponse.StatusCode != http.StatusOK {
-		defer settingsResponse.Body.Close()
+		defer closeResponseBody(t, settingsResponse.Body)
 
 		t.Fatalf("settings switch status = %d, want 200: %s", settingsResponse.StatusCode, readResponseBody(t, settingsResponse))
 	}
 
-	settingsResponse.Body.Close()
+	closeResponseBody(t, settingsResponse.Body)
 
 	releaseRefresh()
 
@@ -1362,7 +1370,7 @@ func TestRepositorySettingsAnswersSavedValueWhenForgetFails(t *testing.T) {
 		"address": "https://mirror.example.org/plugins/", "publicKey": customKey,
 	})
 
-	defer response.Body.Close()
+	defer closeResponseBody(t, response.Body)
 
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("settings status = %d, want saved settings with 200", response.StatusCode)
@@ -1399,7 +1407,7 @@ func TestAddressOnlyRepositoryKeepsDefaultKeysForInstallState(t *testing.T) {
 		"address": "https://mirror.example.org/plugins/",
 	})
 
-	defer response.Body.Close()
+	defer closeResponseBody(t, response.Body)
 
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("address-only settings status = %d: %s", response.StatusCode, readResponseBody(t, response))
@@ -1495,7 +1503,7 @@ func TestAddressOnlyRepositoryRequiresDefaultKey(t *testing.T) {
 		"address": "https://mirror.example.org/plugins/",
 	})
 
-	defer response.Body.Close()
+	defer closeResponseBody(t, response.Body)
 
 	var envelope struct {
 		Error struct {
@@ -1537,7 +1545,7 @@ func TestRepositorySettingsValidationAndDefaultClear(t *testing.T) {
 
 			response := postRepositoryJSON(t, server, "/api/mgmt/repository/settings", test.body)
 
-			defer response.Body.Close()
+			defer closeResponseBody(t, response.Body)
 
 			if response.StatusCode != http.StatusBadRequest {
 				t.Fatalf("settings status = %d, want 400", response.StatusCode)
@@ -1574,7 +1582,7 @@ func TestRepositorySettingsValidationAndDefaultClear(t *testing.T) {
 
 	response := postRepositoryJSON(t, server, "/api/mgmt/repository/settings", map[string]bool{"useDefault": true})
 
-	defer response.Body.Close()
+	defer closeResponseBody(t, response.Body)
 
 	if response.StatusCode != http.StatusOK || store.Snapshot().Settings.Repository != nil || len(service.calls) != 1 || service.calls[0] != "forget" {
 		t.Fatalf("default clear status=%d settings=%+v calls=%v", response.StatusCode, store.Snapshot().Settings.Repository, service.calls)
@@ -1600,7 +1608,7 @@ func TestRepositoryPostRoutesRequireCSRF(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		response.Body.Close()
+		closeResponseBody(t, response.Body)
 
 		if response.StatusCode != http.StatusForbidden {
 			t.Errorf("POST %s status = %d, want 403", path, response.StatusCode)

@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -17,6 +18,7 @@ func TestCheckArchiveMatchesManifestByParsedJSON(t *testing.T) {
 		Version:  "1.2.3",
 		Manifest: []byte(`{ "entry":"index.js", "label":"Sample", "type":"widget", "version":"1.2.3", "name":"sample-widget", "manifestVersion":1 }`),
 	}
+
 	if err := CheckArchive(archive, expected, "sample-widget", "1.2.3"); err != nil {
 		t.Fatalf("reordered manifest properties failed: %v", err)
 	}
@@ -38,7 +40,7 @@ func TestCheckArchiveRejectsIdentityAndManifestMismatches(t *testing.T) {
 
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if err := CheckArchive(makeZipArchive(t, test.manifest), test.identity, test.wantName, test.wantVer); err != ErrArchiveMismatch {
+			if err := CheckArchive(makeZipArchive(t, test.manifest), test.identity, test.wantName, test.wantVer); !errors.Is(err, ErrArchiveMismatch) {
 				t.Fatalf("CheckArchive() error = %v, want mismatch", err)
 			}
 		})
@@ -48,13 +50,14 @@ func TestCheckArchiveRejectsIdentityAndManifestMismatches(t *testing.T) {
 func TestCheckArchiveRejectsEveryManifestAliasAndDuplicate(t *testing.T) {
 	manifest := `{"manifestVersion":1,"name":"sample-widget","version":"1.2.3"}`
 	expected := Version{Name: "sample-widget", Version: "1.2.3", Manifest: []byte(manifest)}
+
 	for _, names := range [][]string{
 		{"manifest.json", "manifest.json"},
 		{"./manifest.json"},
 		{"a/../manifest.json"},
 	} {
 		t.Run(strings.Join(names, "+"), func(t *testing.T) {
-			if err := CheckArchive(makeZipArchiveNames(t, names, manifest), expected, expected.Name, expected.Version); err != ErrArchiveMismatch {
+			if err := CheckArchive(makeZipArchiveNames(t, names, manifest), expected, expected.Name, expected.Version); !errors.Is(err, ErrArchiveMismatch) {
 				t.Fatalf("CheckArchive() error = %v, want mismatch", err)
 			}
 		})
@@ -66,6 +69,7 @@ func TestEqualJSONPreservesIntegerPrecision(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
 	if equal {
 		t.Fatal("different integers above JavaScript's safe range compared equal")
 	}
@@ -96,7 +100,8 @@ func TestEqualJSONComparesNumberValues(t *testing.T) {
 func TestCheckArchiveIdentityUsesExactManifestKeys(t *testing.T) {
 	manifest := `{"Name":"sample-widget","VERSION":"1.2.3"}`
 	version := Version{Name: "sample-widget", Version: "1.2.3", Manifest: []byte(manifest)}
-	if err := CheckArchive(makeZipArchive(t, manifest), version, "sample-widget", "1.2.3"); err != ErrArchiveMismatch {
+
+	if err := CheckArchive(makeZipArchive(t, manifest), version, "sample-widget", "1.2.3"); !errors.Is(err, ErrArchiveMismatch) {
 		t.Fatalf("case-folded archive identity error = %v, want mismatch", err)
 	}
 }
@@ -105,16 +110,21 @@ func TestVerifyArchiveBytesChecksDeclaredSizeAndDigest(t *testing.T) {
 	data := []byte("archive bytes")
 	sum := sha256.Sum256(data)
 	archive := Archive{Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
+
 	if err := verifyArchiveBytes(data, archive); err != nil {
 		t.Fatalf("valid archive bytes failed: %v", err)
 	}
+
 	archive.Size++
-	if err := verifyArchiveBytes(data, archive); err != ErrArchiveMismatch {
+
+	if err := verifyArchiveBytes(data, archive); !errors.Is(err, ErrArchiveMismatch) {
 		t.Fatalf("wrong size error = %v, want mismatch", err)
 	}
+
 	archive.Size = int64(len(data))
 	archive.SHA256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
-	if err := verifyArchiveBytes(data, archive); err != ErrArchiveMismatch {
+
+	if err := verifyArchiveBytes(data, archive); !errors.Is(err, ErrArchiveMismatch) {
 		t.Fatalf("wrong digest error = %v, want mismatch", err)
 	}
 }
@@ -128,15 +138,18 @@ func makeZipArchiveNames(t *testing.T, names []string, manifest string) []byte {
 
 	var buffer bytes.Buffer
 	writer := zip.NewWriter(&buffer)
+
 	for _, name := range names {
 		file, err := writer.Create(name)
 		if err != nil {
 			t.Fatal(err)
 		}
+
 		if _, err := file.Write([]byte(manifest)); err != nil {
 			t.Fatal(err)
 		}
 	}
+
 	if err := writer.Close(); err != nil {
 		t.Fatal(err)
 	}

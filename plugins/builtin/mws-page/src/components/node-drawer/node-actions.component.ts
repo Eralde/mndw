@@ -13,6 +13,7 @@ import {
   untracked,
 } from '@angular/core';
 import {BackendError, type OverlayService} from '@mndw/sdk';
+import {REBOOT_WAIT_LIMIT_MS} from '../../domain/mws/connection-state';
 import {computeNodeImpact} from '../../domain/mws/node-impact';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {openNodeRemoveDialog} from '../../open-node-remove-dialog';
@@ -20,9 +21,6 @@ import {MwsDataService} from '../../services/mws-data.service';
 import {type MwsRebootResult, type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
 import {OVERLAY, TRANSLATOR} from '../../tokens';
 import {impactSentences, impactText} from './node-impact-text';
-
-/** A reboot that the 3 s poll has not seen finish ends here: the extender may be back before the poll noticed. */
-export const REBOOT_WAIT_LIMIT_MS = 5 * 60 * 1000;
 
 type RebootPhase = 'idle' | 'confirming' | 'sending' | 'waiting';
 type RemovePhase = 'idle' | 'choosing' | 'removing';
@@ -379,7 +377,10 @@ export class NodeActionsComponent implements OnDestroy {
     this.notice.set(notice);
   }
 
-  /** A reboot ends when the poll has seen the extender go offline and come back, or after `REBOOT_WAIT_LIMIT_MS`. */
+  /**
+   * The reboot button stays disabled until the poll has seen the extender go offline and come back, or for
+   * `REBOOT_WAIT_LIMIT_MS`. What the map and the labels say about the reboot comes from `mwsd` instead.
+   */
   private observeNode(node: MwsNode): void {
     if (this.observedMac !== node.mac) {
       this.observedMac = node.mac;

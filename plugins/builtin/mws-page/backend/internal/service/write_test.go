@@ -13,22 +13,23 @@ import (
 )
 
 type writeSource struct {
-	mu       sync.Mutex
-	target   bool
-	response persistent.Response
-	err      error
-	requests []persistent.Request
-	nodeIDs  []string
-	events   []string
-	entered  chan struct{}
-	release  chan struct{}
+	mu          sync.Mutex
+	target      bool
+	diagnostics persistent.Diagnostics
+	response    persistent.Response
+	err         error
+	requests    []persistent.Request
+	nodeIDs     []string
+	events      []string
+	entered     chan struct{}
+	release     chan struct{}
 }
 
 func (source *writeSource) Run(context.Context) {}
 
 func (source *writeSource) Snapshot() []persistent.Session { return nil }
 
-func (source *writeSource) Diagnostics() persistent.Diagnostics { return persistent.Diagnostics{} }
+func (source *writeSource) Diagnostics() persistent.Diagnostics { return source.diagnostics }
 
 func (source *writeSource) HasTarget(string) bool { return source.target }
 

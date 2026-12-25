@@ -71,8 +71,10 @@ export function nodeClass(node: MwsNode, selection: GraphSelectionState, loadHig
     loadHigh ? 'load-high' : '',
     node.isOnline ? '' : 'offline',
     node.mwsdStatus === undefined || node.isController ? '' : `mwsd-${node.mwsdStatus.state}`,
-    node.persistentSession === undefined || node.isController
+    node.isController || (node.persistentSession === undefined && node.connectionState === undefined)
       ? ''
+      : node.connectionState !== undefined
+      ? 'persistent-reconnecting'
       : node.persistentSession
       ? 'persistent-live'
       : 'persistent-failing',

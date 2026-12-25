@@ -7,6 +7,7 @@ import {
   retainPersistentSessionsForNodes,
 } from './mwsd-status';
 import {normalizeMac} from './normalize';
+import {REBOOT_WAIT_LIMIT_MS, RECONNECT_LABEL_MS} from '../domain/mws/connection-state';
 import type {MwsNode} from '../domain/mws/mws.types';
 
 const MAC = 'aa:bb:cc:dd:ee:ff';
@@ -251,6 +252,88 @@ describe('mwsd status', () => {
     expect(reconciled.sessions.get(MAC)).toMatchObject({live: false});
     expect(mergePersistentSessions([node(MAC)], reconciled, Date.now())[0]?.mwsdStatus?.state).toBe('offline');
     expect(retainPersistentSessionsForNodes([], reconciled).sessions.has(MAC)).toBe(false);
+  });
+
+  it('reads the accepted reboots by MAC from their age and skips malformed entries', () => {
+    const now = Date.parse('2026-08-12T10:00:00Z');
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T10:00:00Z',
+        persistentAvailable: true,
+        persistentSessions: [],
+        reboots: [
+          {mac: MAC.toUpperCase(), acceptedAt: '2026-08-12T09:59:00Z', ageMs: 61_000},
+          {mac: 'aa:bb:cc:dd:ee:02', acceptedAt: '2026-08-12T09:59:00Z'},
+          {mac: 'aa:bb:cc:dd:ee:03', acceptedAt: '2026-08-12T09:59:00Z', ageMs: -1},
+          {acceptedAt: '2026-08-12T09:59:00Z', ageMs: 5},
+        ],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+      now,
+    );
+
+    expect([...snapshot.reboots]).toEqual([[MAC, now - 61_000]]);
+  });
+
+  it('marks a node rebooting from mwsd until its session is live again, and ends at the wait limit', () => {
+    const start = Date.parse('2026-08-12T10:00:00Z');
+    const stateAt = (sessions: unknown[], elapsed: number, isOnline = true, acceptedAt = '2026-08-12T10:00:00Z') => {
+      const now = start + elapsed;
+      const snapshot = parsePersistentSessionsResponse(
+        {
+          lastRefreshAt: '2026-08-12T10:00:00Z',
+          persistentAvailable: true,
+          persistentSessions: sessions,
+          reboots: [{mac: MAC, acceptedAt, ageMs: elapsed}],
+        },
+        newPersistentSessionSnapshot(true, new Map()),
+        now,
+      );
+
+      return mergePersistentSessions([{...node(MAC), isOnline}], snapshot, now)[0]?.connectionState;
+    };
+    const live = [{mac: MAC, live: true}];
+    const notLive = [{mac: MAC, live: false}];
+
+    expect(stateAt(live, 5_000)).toBe('rebooting');
+    expect(stateAt(notLive, 90_000)).toBe('rebooting');
+    expect(stateAt(live, 90_000)).toBeUndefined();
+
+    // The session entry is gone while the extender reboots; the reboot list alone keeps the state.
+    expect(stateAt([], 90_000)).toBe('rebooting');
+    expect(stateAt([], REBOOT_WAIT_LIMIT_MS - 1, false)).toBe('rebooting');
+    expect(stateAt(notLive, REBOOT_WAIT_LIMIT_MS, false)).toBeUndefined();
+
+    // The device's own clock (`acceptedAt`) is not used: a clock that is hours off changes nothing.
+    expect(stateAt(live, 5_000, true, '2020-01-01T00:00:00Z')).toBe('rebooting');
+    expect(stateAt(live, 90_000, true, '2040-01-01T00:00:00Z')).toBeUndefined();
+  });
+
+  it('marks an online node without a session reconnecting for 3 minutes from the first sighting', () => {
+    const start = Date.parse('2026-08-12T10:00:00Z');
+    const since = new Map<string, number>();
+    const offline = parsePersistentSessionsResponse({
+      lastRefreshAt: '2026-08-12T10:00:00Z',
+      persistentAvailable: true,
+      persistentSessions: [{mac: MAC, live: false}],
+    }, newPersistentSessionSnapshot(true, new Map()));
+    const live = parsePersistentSessionsResponse({
+      lastRefreshAt: '2026-08-12T10:00:00Z',
+      persistentAvailable: true,
+      persistentSessions: [{mac: MAC, live: true}],
+    }, offline);
+    const stateAt = (snapshot: typeof offline, at: number, online = true) =>
+      mergePersistentSessions([{...node(MAC), isOnline: online}], snapshot, at, since)[0]?.connectionState;
+
+    expect(stateAt(offline, start)).toBe('reconnecting');
+    expect(stateAt(offline, start + RECONNECT_LABEL_MS - 1)).toBe('reconnecting');
+    expect(stateAt(offline, start + RECONNECT_LABEL_MS)).toBeUndefined();
+
+    // The 3 minutes restart only after the node had a live session or was offline in between.
+    expect(stateAt(live, start + RECONNECT_LABEL_MS + 1000)).toBeUndefined();
+    expect(stateAt(offline, start + RECONNECT_LABEL_MS + 2000)).toBe('reconnecting');
+    expect(stateAt(offline, start + RECONNECT_LABEL_MS + 3000, false)).toBeUndefined();
+    expect(stateAt(offline, start + 2 * RECONNECT_LABEL_MS)).toBe('reconnecting');
   });
 
   it('returns null for malformed envelopes', () => {

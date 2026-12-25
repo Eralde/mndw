@@ -4,12 +4,13 @@ import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {BackendError, type OverlayOpenOptions} from '@mndw/sdk';
 import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {REBOOT_WAIT_LIMIT_MS} from '../../domain/mws/connection-state';
 import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
 import {type ExtraFeaturesAvailability, MwsDataService} from '../../services/mws-data.service';
 import {type MwsRebootResult, type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
 import {OVERLAY, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
-import {NodeActionsComponent, REBOOT_WAIT_LIMIT_MS} from './node-actions.component';
+import {NodeActionsComponent} from './node-actions.component';
 
 const client = (name: string): MwsClient => ({
   mac: `aa:00:00:00:00:${name.length.toString(16).padStart(2, '0')}`,
@@ -252,7 +253,7 @@ describe('NodeActionsComponent', () => {
       expect(button(fixture, 'reboot').textContent?.trim()).toBe('Rebooting…');
       expect(button(fixture, 'reboot').disabled).toBe(true);
       expect(text(fixture, '[data-notice="reboot"]')).toBe(
-        'Reboot started. The extender will be back in a few minutes.',
+        'Reboot started. The extender will be back in a few minutes; remote control returns by itself.',
       );
 
       fixture.componentRef.setInput('node', makeNode());

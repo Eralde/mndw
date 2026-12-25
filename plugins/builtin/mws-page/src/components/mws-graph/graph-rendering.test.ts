@@ -88,6 +88,16 @@ describe('graph rendering helpers', () => {
     expect(pathSelectionClass({source: {node: root}, target: {node: child}}, selection)).toBe('on-path');
   });
 
+  it('uses a class without warning styling while a node reboots or connects', () => {
+    const selection = {selected: null, path: new Set<string>(), reachedController: false};
+    const classes = (overrides: Partial<MwsNode>) => nodeClass({...node('child'), ...overrides}, selection);
+
+    expect(classes({persistentSession: false})).toContain('persistent-failing');
+    expect(classes({persistentSession: false, connectionState: 'reconnecting'})).toContain('persistent-reconnecting');
+    expect(classes({persistentSession: true, connectionState: 'rebooting'})).toContain('persistent-reconnecting');
+    expect(classes({persistentSession: false, connectionState: 'rebooting'})).not.toContain('persistent-failing');
+  });
+
   it('adds the busy class only when load highlighting asks for it', () => {
     const selection = {selected: null, path: new Set<string>(), reachedController: false};
 

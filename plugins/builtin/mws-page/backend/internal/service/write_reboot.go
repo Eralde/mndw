@@ -14,6 +14,10 @@ import (
 
 const rebootGuardWindow = time.Minute
 
+// rebootStateWindow is how long an accepted reboot is reported to the page. The page treats the node as rebooting
+// for at most this long.
+const rebootStateWindow = 5 * time.Minute
+
 func (s *Service) writeReboot(ctx context.Context, writer Writer, request WriteRequest) (WriteResult, error) {
 	if request.NodeID == "controller" || !validNodeID(request.NodeID) {
 		return WriteResult{}, writeBadRequest("invalid node id")
@@ -133,6 +137,37 @@ func (s *Service) acceptReboot(nodeID string) {
 	}
 
 	s.rebootAt[nodeID] = s.clock()
+}
+
+// recentReboots lists the accepted reboots younger than rebootStateWindow for the nodes that are still targets. The
+// target record keeps its MAC when the node's session is gone. The 60 second guard in beginReboot reads the same
+// record.
+func (s *Service) recentReboots(targets []persistent.TargetDiagnostics, now time.Time) []Reboot {
+	s.rebootMu.Lock()
+
+	defer s.rebootMu.Unlock()
+
+	reboots := []Reboot{}
+
+	for _, target := range targets {
+		if !target.Present || target.MAC == "" {
+			continue
+		}
+
+		acceptedAt, ok := s.rebootAt[target.Identity]
+
+		if !ok || now.Sub(acceptedAt) >= rebootStateWindow {
+			continue
+		}
+
+		reboots = append(reboots, Reboot{
+			Mac:        target.MAC,
+			AcceptedAt: acceptedAt.UTC(),
+			AgeMs:      now.Sub(acceptedAt).Milliseconds(),
+		})
+	}
+
+	return reboots
 }
 
 func (s *Service) finishReboot(nodeID string) {

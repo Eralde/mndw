@@ -861,7 +861,7 @@ export class NodeDrawerComponent implements OnDestroy {
     const state = this.powerState[interfaceName];
 
     return this.data.extraFeaturesAvailability() !== 'active'
-      || !power.available || state.pending || node.persistentSession !== true;
+      || !power.available || state.pending || node.persistentSession !== true || node.connectionState === 'rebooting';
   }
 
   protected powerDisabledHint(node: MwsNode, interfaceName: MwsWifiInterface): string | null {
@@ -886,7 +886,8 @@ export class NodeDrawerComponent implements OnDestroy {
 
     if (
       this.data.extraFeaturesAvailability() !== 'active'
-      || node.isController || cid === null || node.persistentSession !== true || !power.available || state.pending
+      || node.isController || cid === null || node.persistentSession !== true || node.connectionState === 'rebooting'
+      || !power.available || state.pending
     ) {
       return;
     }

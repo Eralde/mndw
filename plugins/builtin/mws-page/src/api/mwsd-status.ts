@@ -1,4 +1,5 @@
 import {normalizeMac} from './normalize';
+import {type ConnectionStateInput, deriveConnectionState} from '../domain/mws/connection-state';
 import type {AirtimeLoadHistory, BandLoadHistory, LoadPoint} from '../domain/mws/airtime-load';
 import type {MwsLiveTelemetry, MwsNode, MwsRadioPower, MwsUtilSeries} from '../domain/mws/mws.types';
 
@@ -27,6 +28,8 @@ export interface PersistentSessionSnapshot {
   readonly sessionCount: number;
   readonly countsKnown: boolean;
   readonly sessions: ReadonlyMap<string, PersistentSessionState>;
+  /** MAC to the time `mwsd` accepted the node's last reboot. It lists a reboot for the reboot window only. */
+  readonly reboots: ReadonlyMap<string, number>;
 }
 
 export function newPersistentSessionSnapshot(
@@ -35,13 +38,15 @@ export function newPersistentSessionSnapshot(
   targetCount = 0,
   sessionCount = 0,
   countsKnown = true,
+  reboots: ReadonlyMap<string, number> = new Map(),
 ): PersistentSessionSnapshot {
-  return {available, targetCount, sessionCount, countsKnown, sessions};
+  return {available, targetCount, sessionCount, countsKnown, sessions, reboots};
 }
 
 export function parsePersistentSessionsResponse(
   value: unknown,
   previous: PersistentSessionSnapshot,
+  now = Date.now(),
 ): PersistentSessionSnapshot | null {
   const envelope = asRecord(value);
   const response = asRecord(envelope?.data) ?? envelope;
@@ -98,7 +103,14 @@ export function parsePersistentSessionsResponse(
     }
   }
 
-  return newPersistentSessionSnapshot(true, sessions, targetCount ?? 0, sessionCount ?? 0, countsKnown);
+  return newPersistentSessionSnapshot(
+    true,
+    sessions,
+    targetCount ?? 0,
+    sessionCount ?? 0,
+    countsKnown,
+    parseReboots(response.reboots, now),
+  );
 }
 
 export function retainPersistentSessionsForNodes(
@@ -122,21 +134,58 @@ export function retainPersistentSessionsForNodes(
     snapshot.targetCount,
     snapshot.sessionCount,
     snapshot.countsKnown,
+    snapshot.reboots,
   );
 }
 
+/**
+ * `sessionlessSince` is the page's memory of when it first saw each node online without a session (MAC to epoch ms).
+ * This call updates it, so pass the same map on every call.
+ */
 export function mergePersistentSessions(
   roots: MwsNode[],
   snapshot: PersistentSessionSnapshot,
   now: number,
+  sessionlessSince = new Map<string, number>(),
 ): MwsNode[] {
-  return roots.map((root) => mergePersistentNode(root, snapshot, now).node);
+  trackSessionlessNodes(roots, snapshot, now, sessionlessSince);
+
+  return roots.map((root) => mergePersistentNode(root, snapshot, now, sessionlessSince).node);
+}
+
+function trackSessionlessNodes(
+  roots: MwsNode[],
+  snapshot: PersistentSessionSnapshot,
+  now: number,
+  sessionlessSince: Map<string, number>,
+): void {
+  const current = new Set<string>();
+  const visit = (node: MwsNode): void => {
+    if (!node.isController && node.isOnline && snapshot.available && snapshot.sessions.get(node.mac)?.live === false) {
+      current.add(node.mac);
+
+      if (!sessionlessSince.has(node.mac)) {
+        sessionlessSince.set(node.mac, now);
+      }
+    }
+
+    node.children.forEach((link) => visit(link.node));
+  };
+
+  roots.forEach(visit);
+
+  for (const mac of [...sessionlessSince.keys()]) {
+    if (!current.has(mac)) {
+      sessionlessSince.delete(mac);
+    }
+  }
 }
 
 function mergePersistentNode(
   node: MwsNode,
   snapshot: PersistentSessionSnapshot,
   now: number,
+  sessionlessSince: ReadonlyMap<string, number>,
 ): {node: MwsNode; changed: boolean} {
   const session = node.isController || !snapshot.available ? undefined : snapshot.sessions.get(node.mac);
   const unavailable = !node.isController && !snapshot.available;
@@ -146,12 +195,24 @@ function mergePersistentNode(
     : session === undefined
     ? undefined
     : {state: deriveSessionState(session.live, session.lastTelemetryAt, now), lastTelemetryAt: session.lastTelemetryAt};
+  const connectionInput: ConnectionStateInput = {
+    isController: node.isController,
+    isOnline: node.isOnline,
+    sessionLive: session?.live,
+    extraFeaturesActive: snapshot.available,
+    rebootAcceptedAt: snapshot.reboots.get(node.mac) ?? null,
+    sessionlessSince: sessionlessSince.get(node.mac) ?? null,
+  };
+  const connectionState = deriveConnectionState(connectionInput, now);
   const wifiPower = session === undefined ? undefined : {power2g: session.power2g, power5g: session.power5g};
   // The controller has no persistent session; its live telemetry is set at build
   // time from direct RCI calls, so preserve it here instead of clearing it.
   const liveTelemetry = node.isController ? node.liveTelemetry : session?.telemetry ?? undefined;
-  const children = node.children.map((link) => ({link, result: mergePersistentNode(link.node, snapshot, now)}));
+  const children = node.children.map((link) => ({link,
+    result: mergePersistentNode(link.node, snapshot, now, sessionlessSince)})
+  );
   const changed = node.persistentSession !== persistentSession
+    || node.connectionState !== connectionState
     || !sameStatus(node.mwsdStatus, mwsdStatus)
     || !sameWifiPower(node.wifiPower, wifiPower)
     || !sameLiveTelemetry(node.liveTelemetry, liveTelemetry)
@@ -161,7 +222,8 @@ function mergePersistentNode(
     return {node, changed: false};
   }
 
-  const next: MwsNode = {...node, persistentSession, mwsdStatus, wifiPower, liveTelemetry, parent: null, children: []};
+  const next: MwsNode = {...node, persistentSession, connectionState, mwsdStatus, wifiPower, liveTelemetry,
+    parent: null, children: []};
 
   for (const {link, result} of children) {
     next.children.push({type: link.type, node: reparent(result.node, next, link.type)});
@@ -184,6 +246,31 @@ function deriveSessionState(live: boolean, lastTelemetryAt: number | null, now: 
 
 function isTelemetryStale(lastTelemetryAt: number, now: number): boolean {
   return now - lastTelemetryAt >= MWSD_STATUS_STALE_AFTER_MS;
+}
+
+/**
+ * The accept time is the parse time minus `ageMs`, which `mwsd` measures on its own clock. The `acceptedAt` field is
+ * the router's wall clock, which may differ from the browser's, so it is not used.
+ */
+function parseReboots(value: unknown, now: number): ReadonlyMap<string, number> {
+  const reboots = new Map<string, number>();
+
+  for (const raw of Array.isArray(value) ? value : []) {
+    const entry = asRecord(raw);
+    const ageMs = entry?.ageMs;
+
+    if (typeof entry?.mac !== 'string' || typeof ageMs !== 'number' || !Number.isFinite(ageMs) || ageMs < 0) {
+      continue;
+    }
+
+    try {
+      reboots.set(normalizeMac(entry.mac), now - ageMs);
+    } catch {
+      continue;
+    }
+  }
+
+  return reboots;
 }
 
 function parseTimestamp(value: unknown): number | null {

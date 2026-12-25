@@ -217,11 +217,13 @@ func (s *Service) Nodes(_ context.Context) (any, error) {
 
 	targetCount := 0
 	sessionCount := 0
+	reboots := []Reboot{}
 
 	if s.source != nil {
 		diagnostics := s.source.Diagnostics()
 		targetCount = diagnostics.TargetCount
 		sessionCount = diagnostics.SessionCount
+		reboots = s.recentReboots(diagnostics.Targets, s.clock())
 	}
 
 	return NodesResponse{
@@ -230,6 +232,7 @@ func (s *Service) Nodes(_ context.Context) (any, error) {
 		TargetCount:   targetCount,
 		SessionCount:  sessionCount,
 		Sessions:      s.sessionsSnapshot(),
+		Reboots:       reboots,
 	}, nil
 }
 

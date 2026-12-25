@@ -1,5 +1,6 @@
 import type {FwUpdateSandbox, MwsMemberPort} from '../../api/rci.types';
 import type {AirtimeLoadHistory} from './airtime-load';
+import type {NodeConnectionState} from './connection-state';
 
 export interface MwsClient {
   mac: string;
@@ -99,6 +100,8 @@ export interface MwsNode {
   };
   mwsdStatus?: MwsdNodeStatus;
   persistentSession?: boolean;
+  /** Why remote control is not live, when the page knows: `mwsd` accepted a reboot, or the session is connecting. */
+  connectionState?: NodeConnectionState;
   liveTelemetry?: MwsLiveTelemetry;
 }
 

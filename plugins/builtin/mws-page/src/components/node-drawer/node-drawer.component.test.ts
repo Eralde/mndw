@@ -1190,6 +1190,32 @@ describe('NodeDrawerComponent', () => {
       .toBe('TX power update is pending.');
   });
 
+  it('says why TX power waits while the extender reboots or connects, and locks the slider during a reboot', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    if (node === null) {
+      throw new Error('expected extender fixture node');
+    }
+
+    const hint = (): string => (slider(fixture, 'WifiMaster0').parentElement as HTMLElement & {hint: string}).hint;
+
+    fixture.componentRef.setInput(
+      'node',
+      {...withPower(node, true, {value: 75, available: true}), connectionState: 'rebooting'},
+    );
+    fixture.detectChanges();
+    expect(hint()).toBe('The extender is rebooting. Controls come back by themselves when it starts.');
+    expect(slider(fixture, 'WifiMaster0').disabled).toBe(true);
+
+    fixture.componentRef.setInput(
+      'node',
+      {...withPower(node, false, {value: 75, available: true}), connectionState: 'reconnecting'},
+    );
+    fixture.detectChanges();
+    expect(hint()).toBe('Connecting to the extender… Controls will be available in a moment.');
+  });
+
   it('uses extra-features hint and disables live controls before node-specific reasons', () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
     const node = findNodeById(roots(), '02:7d:4a:91:c3:21');

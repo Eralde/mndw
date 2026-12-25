@@ -72,6 +72,7 @@ export class MwsdStatusService {
   private startingSince: number | null = null;
   private consecutiveLimitedPolls = 0;
   private lastPersistentSessions: PersistentSessionSnapshot = newPersistentSessionSnapshot(false, new Map());
+  private readonly sessionlessSince = new Map<string, number>();
 
   public constructor() {
     this.destroyRef.onDestroy(() => this.stop());
@@ -103,6 +104,7 @@ export class MwsdStatusService {
     this.statusSub?.unsubscribe();
     this.statusSub = null;
     this.lastPersistentSessions = newPersistentSessionSnapshot(false, new Map());
+    this.sessionlessSince.clear();
     this.startingSince = null;
     this.consecutiveLimitedPolls = 0;
   }
@@ -146,7 +148,7 @@ export class MwsdStatusService {
   }
 
   public mergeInto(roots: MwsNode[], now: number): MwsNode[] {
-    return mergePersistentSessions(roots, this.lastPersistentSessions, now);
+    return mergePersistentSessions(roots, this.lastPersistentSessions, now, this.sessionlessSince);
   }
 
   private fetchMwsdStatus(backend: BackendClient): Observable<MwsdPollOutcome> {
@@ -179,6 +181,12 @@ export class MwsdStatusService {
     snapshot: PersistentSessionSnapshot,
   ): Observable<MwsdPollOutcome> {
     if (!snapshot.available || !snapshot.countsKnown || snapshot.targetCount === 0 || snapshot.sessionCount > 0) {
+      return of({kind: 'snapshot', snapshot});
+    }
+
+    // A reboot in progress, or sessions the page saw before, explain why no session is visible now: the extenders are
+    // away or reconnecting, which is not a setup problem. Only a mesh that never had a session gets the setup message.
+    if (snapshot.reboots.size > 0 || snapshot.sessions.size > 0) {
       return of({kind: 'snapshot', snapshot});
     }
 

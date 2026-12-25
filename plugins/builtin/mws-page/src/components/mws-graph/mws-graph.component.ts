@@ -1340,13 +1340,23 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
   private hasTelemetryMarker(node: MwsNode): boolean {
     const state = node.mwsdStatus?.state;
 
+    // A node that is rebooting or connecting has no telemetry for that reason, and its own marker says so.
     return this.extraFeaturesAvailability() === 'active' && !node.isController && node.isOnline
-      && (state === 'stale' || state === 'offline');
+      && node.connectionState === undefined && (state === 'stale' || state === 'offline');
   }
 
   private hasRemoteControlMarker(node: MwsNode): boolean {
-    return this.extraFeaturesAvailability() === 'active' && !node.isController && node.isOnline
-      && node.persistentSession === false;
+    if (node.isController) {
+      return false;
+    }
+
+    // A state is only derived while extra features are active (mock mode sets it directly, with them off), and a
+    // rebooting extender is usually offline for the controller, so the marker needs no further check.
+    if (node.connectionState !== undefined) {
+      return true;
+    }
+
+    return this.extraFeaturesAvailability() === 'active' && node.isOnline && node.persistentSession === false;
   }
 
   private nodeIcons(node: MwsNode): NodeIcon[] {
@@ -1381,11 +1391,11 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     if (this.hasRemoteControlMarker(node)) {
       const labels = getNodeStatusLabels(node, (key, values) => this.t(key, values));
 
-      icons.push({
-        name: 'unlink',
-        label: labels.remoteControl,
-        color: 'var(--mndw-warning)',
-      });
+      icons.push(
+        node.connectionState === undefined
+          ? {name: 'unlink', label: labels.remoteControl, color: 'var(--mndw-warning)'}
+          : {name: 'refresh-cw', label: labels.remoteControl, color: 'var(--mndw-info)'},
+      );
     }
 
     return icons;

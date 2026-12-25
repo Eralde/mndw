@@ -11,7 +11,7 @@ export interface NodeStatusLabels {
 
 export function getNodeStatusLabels(node: MwsNode, t: TranslatorFn): NodeStatusLabels {
   return {
-    online: t(node.isOnline ? 'status.online' : 'status.offline'),
+    online: onlineLabel(node, t),
     telemetry: telemetryLabel(node, t),
     remoteControl: remoteControlLabel(node, t),
     clients: t('status.clients', {count: node.clients.length}),
@@ -29,6 +29,10 @@ export function getPowerDisabledHint(
     return t('status.power-disabled-extra-features');
   }
 
+  if (node.connectionState !== undefined) {
+    return t(`status.power-disabled-${node.connectionState}`);
+  }
+
   if (node.persistentSession !== true) {
     return t('status.power-disabled-session');
   }
@@ -44,6 +48,14 @@ export function getPowerDisabledHint(
   return null;
 }
 
+function onlineLabel(node: MwsNode, t: TranslatorFn): string {
+  if (node.connectionState === 'rebooting') {
+    return t('status.rebooting');
+  }
+
+  return t(node.isOnline ? 'status.online' : 'status.offline');
+}
+
 function telemetryLabel(node: MwsNode, t: TranslatorFn): string {
   if (node.isController) {
     return t('status.no-telemetry');
@@ -57,6 +69,10 @@ function telemetryLabel(node: MwsNode, t: TranslatorFn): string {
 }
 
 function remoteControlLabel(node: MwsNode, t: TranslatorFn): string {
+  if (node.connectionState !== undefined) {
+    return t(`status.remote-control-${node.connectionState}`);
+  }
+
   if (node.persistentSession === true) {
     return t('status.remote-control-connected');
   }

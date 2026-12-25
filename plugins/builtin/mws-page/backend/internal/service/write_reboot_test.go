@@ -2,7 +2,9 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"io"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -173,6 +175,89 @@ func TestWriteRebootGuardUsesAcceptedTimeAt59And60Seconds(t *testing.T) {
 
 	if len(requests) != 2 {
 		t.Fatalf("writes at 60 seconds = %d, want 2", len(requests))
+	}
+}
+
+func TestNodesReportsAcceptedRebootsWithoutSessionEntries(t *testing.T) {
+	clock := &rebootTestClock{now: time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC)}
+	source := successfulRebootSource()
+
+	// The rebooting node has no session entry: its session was evicted after the reboot.
+	source.diagnostics.Targets = []persistent.TargetDiagnostics{
+		{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01", Present: true},
+		{Identity: "cid-2", MAC: "aa:bb:cc:dd:ee:02", Present: true},
+	}
+
+	service := New(config.Config{}, WithSource(source), WithClock(clock.Now))
+
+	assertReboots(t, service, nil)
+
+	acceptedAt := clock.Now()
+
+	if _, err := service.Write(context.Background(), rebootWriteRequest(nil)); err != nil {
+		t.Fatal(err)
+	}
+
+	clock.Advance(rebootStateWindow - time.Second)
+
+	want := []Reboot{{
+		Mac:        "aa:bb:cc:dd:ee:01",
+		AcceptedAt: acceptedAt,
+		AgeMs:      (rebootStateWindow - time.Second).Milliseconds(),
+	}}
+
+	assertReboots(t, service, want)
+
+	response, err := service.Nodes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	encoded, err := json.Marshal(response)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !strings.Contains(string(encoded), `"reboots":[{"mac":"aa:bb:cc:dd:ee:01","acceptedAt":"2026-01-01T00:00:00Z","ageMs":299000}]`) {
+		t.Fatalf("nodes body = %s", encoded)
+	}
+
+	if strings.Contains(string(encoded), "rebootAcceptedAt") {
+		t.Fatalf("nodes body keeps the per-session field: %s", encoded)
+	}
+
+	source.diagnostics.Targets = source.diagnostics.Targets[1:]
+	assertReboots(t, service, nil)
+
+	source.diagnostics.Targets = append([]persistent.TargetDiagnostics{
+		{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01", Present: true},
+	}, source.diagnostics.Targets...)
+
+	assertReboots(t, service, want)
+
+	clock.Advance(time.Second)
+	assertReboots(t, service, nil)
+}
+
+func assertReboots(t *testing.T, service *Service, want []Reboot) {
+	t.Helper()
+
+	response, err := service.Nodes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got := response.(NodesResponse).Reboots
+
+	if got == nil || len(got) != len(want) {
+		t.Fatalf("Reboots = %#v, want %#v", got, want)
+	}
+
+	for index := range want {
+		if got[index].Mac != want[index].Mac || !got[index].AcceptedAt.Equal(want[index].AcceptedAt) ||
+			got[index].AgeMs != want[index].AgeMs {
+			t.Fatalf("Reboots[%d] = %#v, want %#v", index, got[index], want[index])
+		}
 	}
 }
 

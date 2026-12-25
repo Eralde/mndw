@@ -34,6 +34,10 @@
       "client_join_no_band": "Wi-Fi client joined: {mac}",
       "client_leave": "Wi-Fi client left: {mac} ({band})",
       "client_leave_no_band": "Wi-Fi client left: {mac}",
+      "extender_join": "Extender joined over Wi-Fi: {mac} ({band})",
+      "extender_join_no_band": "Extender joined over Wi-Fi: {mac}",
+      "extender_leave": "Extender left Wi-Fi: {mac} ({band})",
+      "extender_leave_no_band": "Extender left Wi-Fi: {mac}",
       "band_2_4": "2.4 GHz",
       "band_5": "5 GHz"
     },

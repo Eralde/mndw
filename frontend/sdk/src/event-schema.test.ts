@@ -47,6 +47,8 @@ describe('event contract', () => {
       validEvent('wifi.client_join', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/AccessPoint0',
         band: '5GHz'}),
       validEvent('wifi.client_leave', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/AccessPoint0'}),
+      validEvent('wifi.extender_join', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/Backhaul0', band: '5GHz'}),
+      validEvent('wifi.extender_leave', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/Backhaul0'}),
       validEvent('firewall.rebuilt', 'hook', {table_type: 'filter', table: 'inet'}),
       validEvent('usb.attached', 'hook', {device: '/dev/sda1', model: 'Disk', vendor: 'ACME', port: 'usb1'}),
       validEvent('usb.detached', 'hook', {device: '/dev/sda1', port: 'usb1'}),
@@ -69,7 +71,7 @@ describe('event contract', () => {
       validEvent('telemetry.gathering_changed', 'internal', {enabled: false}),
     ];
 
-    expect(events).toHaveLength(27);
+    expect(events).toHaveLength(29);
 
     for (const event of events) {
       expect(eventSchema.parse(event)).toEqual(event);

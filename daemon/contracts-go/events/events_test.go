@@ -28,8 +28,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 
 	sort.Strings(files)
 
-	if len(files) != 29 {
-		t.Fatalf("valid event fixture count = %d, want 29", len(files))
+	if len(files) != 33 {
+		t.Fatalf("valid event fixture count = %d, want 33", len(files))
 	}
 
 	seenTopics := make(map[Topic]bool, len(files))
@@ -54,8 +54,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 		seenTopics[event.Topic] = true
 	}
 
-	if len(seenTopics) != 27 {
-		t.Fatalf("fixture topics = %d, want 27", len(seenTopics))
+	if len(seenTopics) != 29 {
+		t.Fatalf("fixture topics = %d, want 29", len(seenTopics))
 	}
 }
 

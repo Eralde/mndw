@@ -34,6 +34,10 @@
       "client_join_no_band": "Wi-Fi клиент подключён: {mac}",
       "client_leave": "Wi-Fi клиент отключён: {mac} ({band})",
       "client_leave_no_band": "Wi-Fi клиент отключён: {mac}",
+      "extender_join": "Ретранслятор подключился по Wi-Fi: {mac} ({band})",
+      "extender_join_no_band": "Ретранслятор подключился по Wi-Fi: {mac}",
+      "extender_leave": "Ретранслятор отключился от Wi-Fi: {mac} ({band})",
+      "extender_leave_no_band": "Ретранслятор отключился от Wi-Fi: {mac}",
       "band_2_4": "2,4 ГГц",
       "band_5": "5 ГГц"
     },

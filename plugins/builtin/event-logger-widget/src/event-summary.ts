@@ -57,6 +57,10 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
       return summarizeWifiClient('summary.wifi.client_join', event.payload, translator);
     case 'wifi.client_leave':
       return summarizeWifiClient('summary.wifi.client_leave', event.payload, translator);
+    case 'wifi.extender_join':
+      return summarizeWifiClient('summary.wifi.extender_join', event.payload, translator);
+    case 'wifi.extender_leave':
+      return summarizeWifiClient('summary.wifi.extender_leave', event.payload, translator);
     case 'firewall.rebuilt':
       return translator.t('summary.firewall.rebuilt', {
         table: event.payload.table,

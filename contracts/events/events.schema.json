@@ -418,6 +418,110 @@
         },
         "topic": {
           "type": "string",
+          "const": "wifi.extender_join"
+        },
+        "source": {
+          "type": "string",
+          "const": "log"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "iface": {
+              "type": "string",
+              "minLength": 1
+            },
+            "band": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "mac",
+            "iface"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "wifi.extender_leave"
+        },
+        "source": {
+          "type": "string",
+          "const": "log"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "iface": {
+              "type": "string",
+              "minLength": 1
+            },
+            "band": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "mac",
+            "iface"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
           "const": "firewall.rebuilt"
         },
         "source": {

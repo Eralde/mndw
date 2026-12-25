@@ -140,6 +140,20 @@ func extractWiFiClient(record ParsedLogRecord) *ExtractedEvent {
 	mac := strings.ToLower(m[2])
 	band := wifiBand(iface)
 
+	if isBackhaulIface(iface) {
+		if m[3] == "disassociated" {
+			return &ExtractedEvent{
+				Topic:   contractEvents.TopicWifiExtenderLeave,
+				Payload: contractEvents.WifiExtenderLeavePayload{MAC: mac, Iface: iface, Band: band},
+			}
+		}
+
+		return &ExtractedEvent{
+			Topic:   contractEvents.TopicWifiExtenderJoin,
+			Payload: contractEvents.WifiExtenderJoinPayload{MAC: mac, Iface: iface, Band: band},
+		}
+	}
+
 	if m[3] == "disassociated" {
 		return &ExtractedEvent{
 			Topic:   contractEvents.TopicWifiClientLeave,
@@ -151,6 +165,13 @@ func extractWiFiClient(record ParsedLogRecord) *ExtractedEvent {
 		Topic:   contractEvents.TopicWifiClientJoin,
 		Payload: contractEvents.WifiClientJoinPayload{MAC: mac, Iface: iface, Band: band},
 	}
+}
+
+// isBackhaulIface tells the mesh link of an extender (WifiMaster1/Backhaul0) from an access point serving clients.
+func isBackhaulIface(iface string) bool {
+	_, port, found := strings.Cut(iface, "/")
+
+	return found && strings.HasPrefix(port, "Backhaul")
 }
 
 // wifiBand maps the radio of a WifiMasterN/... interface to a band; an unknown radio yields no band instead of a guess.

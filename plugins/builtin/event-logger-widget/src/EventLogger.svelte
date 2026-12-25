@@ -303,11 +303,12 @@ details, .marker {
 
 /* The time and the text are separate columns so a long text wraps under itself, never under the time. The first
    column holds the open/closed cue: a grid summary loses the browser's own triangle. The time column has one fixed
-   width, right-aligned, so the text starts at the same x in every row. */
+   width, right-aligned, so the text starts at the same x in every row. The rule between them is the time's own right
+   border, so it is one line tall in every row and never reaches the details below the summary. */
 summary, .marker {
   display: grid;
-  grid-template-columns: 1ch 11ch minmax(0, 1fr);
-  column-gap: var(--mndw-space-2);
+  grid-template-columns: 1ch 13ch minmax(0, 1fr);
+  column-gap: var(--mndw-space-3);
   align-items: baseline;
 }
 
@@ -366,11 +367,14 @@ pre {
 
 time {
   justify-self: end;
+  padding-right: var(--mndw-space-2);
+  border-right: var(--mndw-border-w) solid var(--mndw-border);
+  color: var(--mndw-text-subtle);
   white-space: nowrap;
   font-variant-numeric: tabular-nums;
 }
 
-time, .marker {
+.marker {
   color: var(--mndw-text-muted);
 }
 </style>

@@ -18,6 +18,17 @@ import (
 
 var pluginNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+var staticContentTypes = map[string]string{
+	".css":   "text/css; charset=utf-8",
+	".html":  "text/html; charset=utf-8",
+	".js":    "text/javascript; charset=utf-8",
+	".json":  "application/json",
+	".mjs":   "text/javascript; charset=utf-8",
+	".svg":   "image/svg+xml",
+	".wasm":  "application/wasm",
+	".woff2": "font/woff2",
+}
+
 // Handler serves static assets and the SPA fallback.
 type Handler struct {
 	frontendDir    string
@@ -63,8 +74,21 @@ func (h *Handler) Register(mux *http.ServeMux, userPluginGate ...func(http.Handl
 		userPluginHandler = userPluginGate[0](userPluginHandler)
 	}
 
-	mux.Handle("/user-plugins/", userPluginHandler)
-	mux.HandleFunc("/", h.serveStatic)
+	mux.Handle("/user-plugins/", withStaticSecurityHeaders(userPluginHandler))
+	mux.Handle("/", withStaticSecurityHeaders(http.HandlerFunc(h.serveStatic)))
+}
+
+func withStaticSecurityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		writer.Header().Set("X-Content-Type-Options", "nosniff")
+		next.ServeHTTP(writer, request)
+	})
+}
+
+func setStaticContentType(writer http.ResponseWriter, name string) {
+	if contentType, ok := staticContentTypes[strings.ToLower(filepath.Ext(name))]; ok {
+		writer.Header().Set("Content-Type", contentType)
+	}
 }
 
 func (h *Handler) serveUserPlugin(writer http.ResponseWriter, request *http.Request) {
@@ -375,6 +399,8 @@ func (h *Handler) serveFile(writer http.ResponseWriter, request *http.Request, n
 	}
 
 	writer.Header().Set("ETag", etag)
+
+	setStaticContentType(writer, name)
 	http.ServeContent(writer, request, filepath.Base(name), info.ModTime(), file)
 }
 
@@ -512,6 +538,8 @@ func (h *Handler) serveGzip(
 	}
 
 	writer.Header().Set("ETag", etag)
+
+	setStaticContentType(writer, name)
 	http.ServeContent(out, request, filepath.Base(name), info.ModTime(), content)
 }
 

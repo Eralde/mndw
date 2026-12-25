@@ -171,42 +171,44 @@ func (m *Manager) ApplyEnumeration(values []enumeration.Member) {
 	}
 }
 
+// BeginEstablishment returns the generation used to reject results from a discarded member session.
 func (m *Manager) BeginEstablishment(identity string, tickEpoch uint64) (context.Context, uint64, bool) {
 	m.mu.Lock()
 
 	defer m.mu.Unlock()
 
 	if tickEpoch != m.epoch {
-		return nil, m.epoch, false
+		return nil, 0, false
 	}
 
 	member, exists := m.members[identity]
 
 	if !exists || !member.Eligible || !member.Online {
-		return nil, m.epoch, false
+		return nil, 0, false
 	}
 
 	if current := m.sessions[identity]; current != nil {
 		if current.state == StateEstablishing || current.state == StateLive {
-			return nil, m.epoch, false
+			return nil, 0, false
 		}
 
 		if current.backoffUntil != nil && m.now().Before(*current.backoffUntil) {
-			return nil, m.epoch, false
+			return nil, 0, false
 		}
 	}
 
 	ctx, cancel := context.WithCancel(m.baseContext)
+	generation := m.nextGenerationLocked()
 	m.sessions[identity] = &session{
 		state:           StateEstablishing,
-		generation:      m.nextGenerationLocked(),
+		generation:      generation,
 		establishCancel: cancel,
 	}
 
-	return ctx, m.epoch, true
+	return ctx, generation, true
 }
 
-func (m *Manager) CommitEstablishment(identity string, epoch uint64, generation uint64, candidate Candidate) bool {
+func (m *Manager) CommitEstablishment(identity string, generation uint64, candidate Candidate) bool {
 	m.mu.Lock()
 
 	defer m.mu.Unlock()
@@ -214,7 +216,7 @@ func (m *Manager) CommitEstablishment(identity string, epoch uint64, generation 
 	current := m.sessions[identity]
 	member, memberOK := m.members[identity]
 
-	if epoch != m.epoch || current == nil || current.state != StateEstablishing || current.generation != generation || !memberOK || !member.Eligible || !member.Online || candidate.Client == nil || candidate.Jar == nil || !strings.HasPrefix(candidate.BaseURL, "https://") {
+	if current == nil || current.state != StateEstablishing || current.generation != generation || !memberOK || !member.Eligible || !member.Online || candidate.Client == nil || candidate.Jar == nil || !strings.HasPrefix(candidate.BaseURL, "https://") {
 		return false
 	}
 
@@ -235,18 +237,14 @@ func (m *Manager) CommitEstablishment(identity string, epoch uint64, generation 
 	return true
 }
 
-func (m *Manager) FailEstablishment(identity string, epoch uint64, category status.Category, immediate bool) {
+func (m *Manager) FailEstablishment(identity string, generation uint64, category status.Category, immediate bool) {
 	m.mu.Lock()
 
 	defer m.mu.Unlock()
 
-	if epoch != m.epoch {
-		return
-	}
-
 	current := m.sessions[identity]
 
-	if current == nil || current.state != StateEstablishing {
+	if current == nil || current.state != StateEstablishing || current.generation != generation {
 		return
 	}
 

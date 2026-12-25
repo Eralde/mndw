@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {defineMndwUi} from '@mndw/ui';
+import {layoutReorderList, reorderPointerEvent} from '@mndw/ui/testing';
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, unmount} from 'svelte';
 import {MENU_LIMITS, type MenuLayoutV1} from '../../../layout/menu/menu-layout.js';
@@ -7,7 +8,6 @@ import type {UploadedMenuIcon} from '../../../layout/menu/menu-icon-library.js';
 import {MENU_GROUP_DELETED_TOAST_KEY} from '../../../layout/menu/menu-store.svelte.js';
 import {HostApiError} from '../../../services/rest.js';
 import {type MenuKit, createMenuKit, pickIconFile} from './menu-editor-test-kit.js';
-import {layoutList, pointerEvent} from './pointer-reorder-test-kit.js';
 
 type Control = HTMLElement & {disabled: boolean; value: string};
 
@@ -470,17 +470,17 @@ describe('MenuSettings', () => {
 
       const id = kit.menu.layout?.items.find((entry) => entry.kind === 'group')?.id ?? '';
       const handle = control(id, 'handle') as HTMLElement;
-      const rows = [...layoutList(list() as HTMLElement).values()];
+      const rows = [...layoutReorderList(list() as HTMLElement).values()];
       const before = labels();
       const own = rows.at(-1) as DOMRect;
       // Up by `rowsUp` rows: the pointer ends in the upper half of that row.
       const goal = (rows.at(-1 - rowsUp) as DOMRect).top + 2;
       const move = (clientY: number): void => {
-        handle.dispatchEvent(pointerEvent('pointermove', {clientX: 20, clientY}));
+        handle.dispatchEvent(reorderPointerEvent('pointermove', {clientX: 20, clientY}));
         flushSync();
       };
 
-      handle.dispatchEvent(pointerEvent('pointerdown', {clientX: 20, clientY: own.top + 10}));
+      handle.dispatchEvent(reorderPointerEvent('pointerdown', {clientX: 20, clientY: own.top + 10}));
       flushSync();
 
       // A real mouse sends many moves.
@@ -492,9 +492,9 @@ describe('MenuSettings', () => {
       await kit.menu.loadIcons();
       flushSync();
 
-      expect(target.querySelector('.menu-drop-line')).not.toBeNull();
+      expect(document.querySelector('.mndw-reorder-line:not([hidden])')).not.toBeNull();
 
-      handle.dispatchEvent(pointerEvent('pointerup', {clientX: 20, clientY: goal}));
+      handle.dispatchEvent(reorderPointerEvent('pointerup', {clientX: 20, clientY: goal}));
       flushSync();
 
       expect(labels().indexOf('Cloud')).toBe(before.indexOf('Cloud') - rowsUp);

@@ -29,6 +29,29 @@ uses a shared button for its backend action:
 </mndw-button>
 ```
 
+## Reordering lists
+
+`attachReorder(list, options)` from `@mndw/ui` adds pointer drag, keyboard pick-up, move buttons, live
+announcements, and focus handling to a list you render. The framework packages wrap it:
+
+**Svelte.** `@mndw/ui-svelte` exports the `reorder` attachment. Put `{@attach reorder(options)}` on the list and keep
+one stable options object with getters for reactive state; an object literal that reads reactive state re-runs the
+attachment and ends an active move. When `disabled` turns on during a move, a pointer drag is canceled at its next
+move or release (its copy returns to the row and the line hides), and a keyboard move at its next key press or click
+(it announces canceled and returns focus to the handle); nothing drops. Key rows by a stable id so a row is not
+re-created during a drag. See [Reorder a list](/ui/reorder#svelte).
+
+**Vue.** `@mndw/ui-vue` exports the `v-mndw-reorder` directive (`vMndwReorder`). Bind it with
+`v-mndw-reorder="options"`; in `<script setup>` the import name registers it automatically, and elsewhere register it
+with `app.directive('mndw-reorder', vMndwReorder)`. It attaches on mount, updates options without re-attaching, and
+detaches on unmount; any re-render while the bound options read `disabled: true` cancels an active move. Key rows by
+a stable id. See [Reorder a list](/ui/reorder#vue).
+
+**Angular.** `@mndw/ui-angular` exports the standalone `MndwReorderDirective`. Bind it with
+`[mndwReorder]="options"`; it attaches after the view is ready outside Angular's zone, updates on input changes,
+detaches on destroy, and runs `onMove` and `announce` inside the zone. A new input value with `disabled: true` cancels
+an active move. Track rows by a stable id. See [Reorder a list](/ui/reorder#angular).
+
 ## ARIA on UI elements
 
 Where an element keeps its ARIA decides which `aria-*` attributes you can set on it. Each element page has a short

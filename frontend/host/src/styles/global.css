@@ -925,22 +925,11 @@ h4 {
   background: var(--mndw-surface);
 }
 
-.mndw-order-card--dragging {
-  border-color: var(--mndw-accent);
-}
-
-.mndw-order-card__handle {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-width: var(--mndw-target-min);
-  min-height: var(--mndw-target-min);
-  color: var(--mndw-text-subtle);
-  cursor: grab;
-  user-select: none;
-
-  /* Required for pointer-based drag on touch: stop the browser panning instead. */
-  touch-action: none;
+/* The floating copy of a card is made by the reorder controller and put on the page body: it brings the accent outline
+   and the raised surface, so the card's own border and surface give way to them. */
+ul.mndw-reorder-preview > .mndw-order-card {
+  border-color: transparent;
+  background: transparent;
 }
 
 .mndw-order-card__label {
@@ -956,6 +945,7 @@ h4 {
   gap: 0.25rem;
 }
 
+.mndw-order-card__handle,
 .mndw-order-card__moves mndw-button {
   display: inline-block;
   width: 1.75rem;
@@ -964,6 +954,7 @@ h4 {
   min-height: var(--mndw-target-min);
 }
 
+.mndw-order-card__handle::part(button),
 .mndw-order-card__moves mndw-button::part(button) {
   width: 100%;
   height: 100%;

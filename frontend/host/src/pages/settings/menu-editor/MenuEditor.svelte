@@ -1,12 +1,13 @@
 <script lang="ts">
-import {onDestroy, tick, untrack} from 'svelte';
+import {type ReorderAnnouncementKind, type ReorderMove} from '@mndw/ui';
+import {reorder} from '@mndw/ui-svelte';
+import {tick} from 'svelte';
 import type {ResolvedEntry, ResolvedGroup, ResolvedGroupEntry} from '../../../layout/menu/menu-layout.js';
 import type {MenuNavItem} from '../../../layout/menu/menu-store.svelte.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import type {FocusTarget, MenuActions, RowControl} from './menu-actions.js';
 import {canMoveDown, canMoveUp, locateRow, moveTargets} from './menu-rows.js';
 import MenuIcon from './MenuIcon.svelte';
-import {PointerReorder, type ReorderState, findScrollParent} from './pointer-reorder.js';
 
 interface Props {
   actions: MenuActions;
@@ -33,55 +34,23 @@ let announcement = $state('');
 // The same sentence twice in a row is not read again, so every announcement alternates a trailing invisible mark.
 let announcementMark = false;
 let listElement: HTMLElement | undefined;
-let editorElement = $state<HTMLElement>();
-// Set from the first move of a drag until it ends; the list itself is not changed before the drop.
-let drag = $state<ReorderState>();
-
-// Where the drop line is drawn, relative to the editor: it is positioned inside it.
-const dropLine = $derived.by(() => {
-  const line = drag?.target?.line;
-  const origin = editorElement?.getBoundingClientRect();
-
-  if (line === undefined || origin === undefined) {
-    return undefined;
-  }
-
-  return {top: line.top - origin.top, left: line.left - origin.left, width: line.right - line.left};
-});
-
-const reorder = new PointerReorder({
-  list: () => listElement,
-  scroller: () => findScrollParent(listElement),
-  onChange: (state) => {
-    drag = state;
-  },
-  onDrop: (id, target) => {
-    // A drop that changed nothing moves no focus by itself.
-    if (!actions.dropAt(id, target.parentId, target.index)) {
-      void focusTarget({rowId: id, control: 'handle'});
-    }
-  },
-});
-
-onDestroy(() => reorder.destroy());
 
 const rows = $derived(actions.rows);
 
-// Which row is where: ids and nesting only. `rows` is worked out again for reasons that move no row (the icon library
-// is read again, the language changes, a plugin page loads), and a drag must survive those.
-const structure = $derived.by(() => {
-  return rows.map((row) => {
-    return row.kind === 'group' ? `${row.id}[${row.items.map((child) => child.id).join(',')}]` : row.id;
-  }).join(';');
-});
-
-// A row moved under the drag (Ctrl+Z, a newer menu from the device): what it was dragging may be gone or somewhere
-// else now, so the drag ends and nothing is dropped.
-$effect(() => {
-  void structure;
-
-  untrack(() => reorder.cancel());
-});
+// One object for the life of the list: the controller reads it when a move starts and ends, so a getter follows
+// `readonly` without Svelte attaching the list again (which would end a drag in progress).
+const reorderOptions = {
+  onMove: (move: ReorderMove): boolean => actions.dropAt(move.id, move.to.parentId, move.to.index),
+  // `MenuActions` says its own "moved" sentence, which it also keeps for "Undone: …".
+  announce: (text: string, kind: ReorderAnnouncementKind): void => {
+    if (kind !== 'moved') {
+      announce(text);
+    }
+  },
+  get disabled(): boolean {
+    return readonly;
+  },
+};
 
 /** Says something in the polite live region. */
 export function announce(text: string): void {
@@ -117,26 +86,6 @@ function labelOf(row: Row): string {
   }
 }
 
-function handleKeydown(event: KeyboardEvent, id: string): void {
-  if (readonly || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) {
-    return;
-  }
-
-  if (event.key === 'ArrowUp') {
-    event.preventDefault();
-    actions.moveUp(id, 'handle');
-  } else if (event.key === 'ArrowDown') {
-    event.preventDefault();
-    actions.moveDown(id, 'handle');
-  }
-}
-
-function handlePointerDown(event: PointerEvent, id: string): void {
-  if (!readonly) {
-    reorder.start(event, id);
-  }
-}
-
 function handleMoveTo(event: Event, id: string): void {
   const select = event.currentTarget as HTMLElement & {value: string};
   const target = select.value;
@@ -157,10 +106,8 @@ function handleMoveTo(event: Event, id: string): void {
     data-control="handle"
     data-row-id={row.id}
     disabled={readonly}
+    data-mndw-reorder-handle
     aria-label={hostT(`${T}handle`, {label: labelOf(row)})}
-    aria-keyshortcuts="ArrowUp ArrowDown"
-    onkeydown={(event: KeyboardEvent) => handleKeydown(event, row.id)}
-    onpointerdown={(event: PointerEvent) => handlePointerDown(event, row.id)}
   >
     <mndw-icon name="menu"></mndw-icon>
   </mndw-button>
@@ -215,15 +162,21 @@ function handleMoveTo(event: Event, id: string): void {
 
 <!-- The one place that draws "this group has no items", so a shared empty-state element replaces it in one line. -->
 {#snippet emptyGroup()}
-  <p class="menu-group__empty">{hostT(`${T}group-empty`)}</p>
+  <p
+    class="menu-group__empty"
+    data-mndw-reorder-container
+  >
+    {hostT(`${T}group-empty`)}
+  </p>
 {/snippet}
 
 {#snippet leaf(row: Leaf, parent: Group | null, index: number, count: number)}
   <li
     class="menu-row"
     class:menu-row--dim={row.kind === 'separator' && !row.drawn}
-    class:menu-row--dragging={drag?.rowId === row.id}
     data-row-id={row.id}
+    data-mndw-reorder-id={row.id}
+    data-mndw-reorder-label={labelOf(row)}
   >
     {@render handle(row)}
     <div class="menu-row__main">
@@ -239,7 +192,10 @@ function handleMoveTo(event: Event, id: string): void {
         {/if}
       {/if}
     </div>
-    <div class="menu-row__controls">
+    <div
+      class="menu-row__controls"
+      data-mndw-reorder-skip
+    >
       {@render moveToSelect(row, parent, index, count)}
       {#if row.kind === 'separator'}
         <mndw-button
@@ -258,35 +214,38 @@ function handleMoveTo(event: Event, id: string): void {
   </li>
 {/snippet}
 
-<div
-  bind:this={editorElement}
-  class="menu-editor"
-  class:menu-editor--dragging={drag !== undefined}
->
+<div class="menu-editor">
   <!-- The list is where focus goes when the row it was on is gone: it has a name, and the screen reader says it. -->
   <ul
     bind:this={listElement}
     class="menu-list"
     tabindex="-1"
     aria-label={hostT(`${T}list-label`)}
+    {@attach reorder(reorderOptions)}
   >
     {#each rows as row, index (row.id)}
       {#if row.kind === 'group'}
         <li
           class="menu-group"
           class:menu-group--empty={row.items.length === 0}
-          class:menu-group--dragging={drag?.rowId === row.id}
-          class:menu-group--target={drag?.target?.parentId === row.id}
           data-row-id={row.id}
+          data-mndw-reorder-id={row.id}
+          data-mndw-reorder-label={row.title}
         >
-          <div class="menu-row menu-row--group">
+          <div
+            class="menu-row menu-row--group"
+            data-mndw-reorder-header
+          >
             {@render handle(row)}
             <div class="menu-row__main">
               <MenuIcon icon={row.icon} />
               <span class="menu-row__label">{row.title}</span>
               <span class="menu-row__badge">{hostT(`${T}group-badge`)}</span>
             </div>
-            <div class="menu-row__controls">
+            <div
+              class="menu-row__controls"
+              data-mndw-reorder-skip
+            >
               <mndw-button
                 variant="ghost"
                 data-control="edit"
@@ -313,7 +272,10 @@ function handleMoveTo(event: Event, id: string): void {
           {#if row.items.length === 0}
             {@render emptyGroup()}
           {:else}
-            <ul class="menu-children">
+            <ul
+              class="menu-children"
+              data-mndw-reorder-container
+            >
               {#each row.items as child, childIndex (child.id)}
                 {@render leaf(child, row, childIndex, row.items.length)}
               {/each}
@@ -325,17 +287,6 @@ function handleMoveTo(event: Event, id: string): void {
       {/if}
     {/each}
   </ul>
-
-  {#if dropLine !== undefined}
-    <div
-      class="menu-drop-line"
-      style:top="{dropLine.top}px"
-      style:left="{dropLine.left}px"
-      style:width="{dropLine.width}px"
-      aria-hidden="true"
-    >
-    </div>
-  {/if}
 
   <p class="menu-locked">
     <mndw-icon
@@ -363,42 +314,8 @@ function handleMoveTo(event: Event, id: string): void {
   gap: var(--mndw-space-3);
 }
 
-.menu-editor--dragging {
-  cursor: grabbing;
-  user-select: none;
-}
-
-/* A finger on the handle drags the row; it must not scroll the page. */
-.menu-row__handle {
-  cursor: grab;
-  touch-action: none;
-  user-select: none;
-}
-
-.menu-editor--dragging .menu-row__handle {
-  cursor: grabbing;
-}
-
-/* The row stays where it was, dimmed, so the list does not jump; the copy under the pointer is the row at full strength. */
-.menu-row--dragging,
-.menu-group--dragging {
-  opacity: 0.4;
-}
-
-.menu-group--target {
-  border-radius: var(--mndw-radius-md);
-  outline: var(--mndw-border-w) dashed var(--mndw-accent);
-  outline-offset: var(--mndw-space-1);
-}
-
-.menu-drop-line {
-  position: absolute;
-  z-index: 1;
-  height: calc(var(--mndw-border-w) * 2);
-  margin-block-start: calc(var(--mndw-border-w) * -1);
-  border-radius: var(--mndw-radius-sm);
-  background: var(--mndw-accent);
-  pointer-events: none;
+.menu-group:global([data-mndw-reorder-target]) > .menu-group__empty {
+  border-color: var(--mndw-accent);
 }
 
 .menu-list:focus {
@@ -441,10 +358,6 @@ function handleMoveTo(event: Event, id: string): void {
   opacity: 0.7;
 }
 
-.menu-group--target > .menu-group__empty {
-  border-color: var(--mndw-accent);
-}
-
 .menu-row {
   display: flex;
   flex-wrap: wrap;
@@ -456,25 +369,17 @@ function handleMoveTo(event: Event, id: string): void {
   background: var(--mndw-surface);
 }
 
-/* The floating copy of the dragged row (made in `drag-preview.ts`, put on the page body, so styled globally): the row
-   lifted off the list, at the row's width, moved by `transform` only. Above the sidebar, below the overlay layers. Written
-   after `.menu-row`, whose border and background it replaces. */
-:global(.menu-drag-preview) {
-  position: fixed;
-  inset: 0 auto auto 0;
-  z-index: 900;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  pointer-events: none;
-  user-select: none;
-  will-change: transform;
+/* The floating copy of the dragged row is made by the reorder controller: it gives the copy the accent outline, the shadow
+   and the raised surface, so the row's own border and surface give way to them. A group's copy is its header row alone;
+   a leaf's copy is a `ul` around its `li`, and the element type keeps that rule above `.menu-row` whatever the file order. */
+.menu-row:global(.mndw-reorder-preview) {
+  border-color: transparent;
+  background: var(--mndw-surface-raised);
 }
 
-:global(.menu-drag-preview > .menu-row) {
-  border-color: var(--mndw-accent);
-  background: var(--mndw-surface-raised);
-  box-shadow: var(--mndw-shadow-2);
+:global(ul.mndw-reorder-preview > .menu-row) {
+  border-color: transparent;
+  background: transparent;
 }
 
 .menu-row--dim .menu-row__main {

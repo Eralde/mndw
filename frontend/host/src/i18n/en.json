@@ -28,6 +28,7 @@
     "no-widgets": "No widgets available",
     "move-up": "Move {label} up",
     "move-down": "Move {label} down",
+    "reorder-handle": "Reorder {label}",
     "remove-widget": "Remove {label}",
     "more-actions": "More actions",
     "plugin-load-failed": "Plugin “{label}” failed to load",

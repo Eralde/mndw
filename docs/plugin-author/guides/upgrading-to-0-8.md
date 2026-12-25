@@ -17,6 +17,7 @@ The breaking changes are:
 - [Update the package ranges](#update-package-ranges).
 - [Replace shared state styles](#replace-shared-state-styles).
 - [Use the host page title](#use-the-host-page-title).
+- [Update table row reordering](#update-table-row-reordering).
 
 ## Update package ranges
 
@@ -125,6 +126,16 @@ export function followGridSize(ctx: PluginContext, container: HTMLElement): void
 
 A plugin build that must also run on mndw 0.7 has no `ctx.tile`, so it keeps `onResize` there. The
 [tile header guide](/guides/tile-header) shows the `'tile' in ctx` check.
+
+## Update table row reordering
+
+For `<mndw-table reorderable>`, an arrow key on the handle no longer moves a row immediately. Focus the handle and
+press Space or Enter to pick the row up, use the arrows to choose a place, then press Space or Enter to drop it.
+Escape cancels. Pointer dragging uses the same `mndwrowreorder` event. Keep writing the requested order back to
+`table.rows` in the event handler. Set `reorder-buttons` to show Move up and Move down buttons for users who prefer
+single-action controls. The handle's accessible name changed from `Select {rowName}` (the checkbox's name) to
+`Reorder {rowName}`. The Russian moved announcement also changed from `{rowName} перемещена на позицию {pos} из
+{total}` to `{label}: позиция {pos} из {total}`.
 
 ## What else is new
 

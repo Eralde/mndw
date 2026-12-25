@@ -1555,7 +1555,9 @@ describe('PluginManager', () => {
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
       await vi.waitFor(() =>
-        expect(target.querySelector('.mndw-alert--warning')?.textContent).toContain('not all of its saved data')
+        expect(target.querySelector('.mndw-alert--warning:not(.mndw-plugin-risk-warning)')?.textContent).toContain(
+          'not all of its saved data',
+        )
       );
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull());
       expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull();
@@ -2095,7 +2097,7 @@ describe('PluginManager', () => {
         )
       );
 
-      expect(target.querySelector('.mndw-upload .mndw-alert')).toBeNull();
+      expect(target.querySelector('.mndw-upload .mndw-alert:not(.mndw-plugin-risk-warning)')).toBeNull();
       expect(target.querySelector('[data-name="sample-backend"] [role="alert"]')).toBeNull();
       expect(installButton(target, 'sample-widget').disabled).toBe(false);
 

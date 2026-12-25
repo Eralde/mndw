@@ -8,6 +8,7 @@ import type {RepositoryCatalog} from '../../../services/repository-schema.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {type CatalogMessage, type CatalogRowModel, catalogRows} from './catalog-model.js';
 import {formatSize} from './format-size.js';
+import PluginRiskWarning from './PluginRiskWarning.svelte';
 import RepositorySetting from './RepositorySetting.svelte';
 import {repositoryStateView} from './repository-status-view.js';
 
@@ -257,6 +258,8 @@ onMount(() => {
   {:else if catalog !== null && catalog.plugins.length === 0}
     <p class="mndw-catalog__empty">{hostT('settings.plugin-manager.catalog.empty')}</p>
   {:else if catalog !== null}
+    <PluginRiskWarning />
+
     <mndw-input
       class="mndw-catalog__search"
       type="search"

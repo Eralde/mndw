@@ -8,6 +8,7 @@ import {getUploadLimitBytes, getUploadLimitLabel} from '../../../services/upload
 import {getHostServices} from '../../../host-services-context.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
+import PluginRiskWarning from './PluginRiskWarning.svelte';
 import {openApprovalModal} from './approval-modal.js';
 import {decisionArgs} from './decision-args.js';
 import {readPluginUploadOpen, writePluginUploadOpen} from './plugin-upload-state.js';
@@ -461,6 +462,7 @@ function onUploadToggle(event: Event): void {
       </span>
 
       <div class="mndw-upload__panel">
+        <PluginRiskWarning />
         <mndw-dropzone
           id="mndw-plugin-upload"
           bind:this={dropzone}

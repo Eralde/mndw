@@ -123,6 +123,20 @@ describe('CatalogBlock', () => {
     target.remove();
   });
 
+  it('shows the full-access warning once, above the list and its install buttons', async () => {
+    const {component, target} = await mountBlock(['sample-widget', 'sample-backend']);
+    const warnings = target.querySelectorAll('.mndw-plugin-risk-warning');
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]?.textContent).toContain('Plugins run with full access.');
+    expect(target.querySelector('.mndw-catalog__row .mndw-plugin-risk-warning')).toBeNull();
+    expect(
+      warnings[0]?.compareDocumentPosition(target.querySelector('.mndw-catalog__list') as Node),
+    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+
+    void unmount(component);
+  });
+
   it('turns every install button off while another upload or install runs', async () => {
     const {component} = await mountBlock(['sample-widget', 'sample-backend'], {busy: true});
 

@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -116,9 +117,9 @@ func TestPageFrameInvalidFixturesFailForTheirOwnReason(t *testing.T) {
 			}
 
 			_, err := Validate(data)
-			validationErr, ok := err.(*ValidationError)
+			var validationErr *ValidationError
 
-			if !ok || validationErr.Reason != test.reason {
+			if !errors.As(err, &validationErr) || validationErr.Reason != test.reason {
 				t.Fatalf("Validate() error = %v, want reason %q", err, test.reason)
 			}
 		})
@@ -217,9 +218,9 @@ func TestPageWidgetFixturesFailForTheirOwnReason(t *testing.T) {
 			}
 
 			_, err = Validate(data)
-			validationErr, ok := err.(*ValidationError)
+			var validationErr *ValidationError
 
-			if !ok || validationErr.Reason != test.reason {
+			if !errors.As(err, &validationErr) || validationErr.Reason != test.reason {
 				t.Fatalf("Validate() error = %v, want reason %q", err, test.reason)
 			}
 		})
@@ -232,8 +233,8 @@ func TestWidgetBlockIsAllowedOnlyOnPages(t *testing.T) {
 		t.Fatalf("read page fixture: %v", err)
 	}
 
-	if _, err := Validate(pageData); err != nil {
-		t.Fatalf("Validate(page widget block) error = %v", err)
+	if _, validateErr := Validate(pageData); validateErr != nil {
+		t.Fatalf("Validate(page widget block) error = %v", validateErr)
 	}
 
 	widgetData, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "invalid", "widget-with-widget-block.json"))
@@ -242,9 +243,9 @@ func TestWidgetBlockIsAllowedOnlyOnPages(t *testing.T) {
 	}
 
 	_, err = Validate(widgetData)
-	validationErr, ok := err.(*ValidationError)
+	var validationErr *ValidationError
 
-	if !ok || validationErr.Reason != `manifest contains unknown field "widget"` {
+	if !errors.As(err, &validationErr) || validationErr.Reason != `manifest contains unknown field "widget"` {
 		t.Fatalf("Validate(widget with widget block) error = %v, want unknown field reason", err)
 	}
 }

@@ -267,7 +267,7 @@ func validatePageFrame(fields map[string]json.RawMessage) error {
 	}
 
 	if received := jsonValueType(frameData); received != "boolean" {
-		return fmt.Errorf("Invalid input: expected boolean, received %s", received)
+		return fmt.Errorf("Invalid input: expected boolean, received %s", received) //nolint:staticcheck // ST1005: the text must equal Zod's issue message (same corpus as the TS validator)
 	}
 
 	return nil
@@ -283,7 +283,7 @@ func validatePageWidgetFields(fields map[string]json.RawMessage) error {
 	var widgetFields map[string]json.RawMessage
 
 	if err := json.Unmarshal(widgetData, &widgetFields); err != nil || widgetFields == nil {
-		return fmt.Errorf("Invalid input: expected object, received %s", jsonValueType(widgetData))
+		return fmt.Errorf("Invalid input: expected object, received %s", jsonValueType(widgetData)) //nolint:staticcheck // ST1005: the text must equal Zod's issue message (same corpus as the TS validator)
 	}
 
 	if key, found := firstUnknownKey(widgetFields, widgetBlockFields); found {
@@ -293,13 +293,13 @@ func validatePageWidgetFields(fields map[string]json.RawMessage) error {
 	sizeData, exists := widgetFields["size"]
 
 	if !exists {
-		return fmt.Errorf("Invalid input: expected object, received undefined")
+		return fmt.Errorf("Invalid input: expected object, received undefined") //nolint:staticcheck // ST1005: the text must equal Zod's issue message (same corpus as the TS validator)
 	}
 
 	var sizeFieldsValue map[string]json.RawMessage
 
 	if err := json.Unmarshal(sizeData, &sizeFieldsValue); err != nil || sizeFieldsValue == nil {
-		return fmt.Errorf("Invalid input: expected object, received %s", jsonValueType(sizeData))
+		return fmt.Errorf("Invalid input: expected object, received %s", jsonValueType(sizeData)) //nolint:staticcheck // ST1005: the text must equal Zod's issue message (same corpus as the TS validator)
 	}
 
 	if key, found := firstUnknownKey(sizeFieldsValue, sizeFields); found {

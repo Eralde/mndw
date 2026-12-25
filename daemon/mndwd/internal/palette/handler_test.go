@@ -101,8 +101,8 @@ func TestGetOmitsOptionalControlHoverFromLegacyPalette(t *testing.T) {
 		t.Fatalf("marshal legacy palette: %v", err)
 	}
 
-	if err := os.WriteFile(path, data, 0o600); err != nil {
-		t.Fatalf("write legacy palette: %v", err)
+	if writeErr := os.WriteFile(path, data, 0o600); writeErr != nil {
+		t.Fatalf("write legacy palette: %v", writeErr)
 	}
 
 	store, err := Open(path)

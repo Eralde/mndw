@@ -271,27 +271,27 @@ func TestReadOnlyPublishMarksRadioHistorySupported(t *testing.T) {
 		fineSlot:   {unknown, unknown, unknown, unknown, 51_000},
 		coarseSlot: {unknown, unknown, unknown, 44_000, unknown},
 	} {
-		if err := stored.Write(slot, values); err != nil {
-			t.Fatalf("Write(%d): %v", slot, err)
+		if writeErr := stored.Write(slot, values); writeErr != nil {
+			t.Fatalf("Write(%d): %v", slot, writeErr)
 		}
 	}
 
-	if err := stored.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr := stored.Close(); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 
 	cache := NewSnapshotCache(nil, nil)
 	clock := &snapshotClock{reading: timekeeper.Reading{WallMs: nowMs}}
 
-	if err := system.PublishReadOnly(system.Config{
+	if publishErr := system.PublishReadOnly(system.Config{
 		Dir:   "snapshot",
 		FS:    fsys,
 		Clock: clock,
 		Publish: func(view system.View) {
 			cache.PublishView(view)
 		},
-	}); err != nil {
-		t.Fatalf("PublishReadOnly(): %v", err)
+	}); publishErr != nil {
+		t.Fatalf("PublishReadOnly(): %v", publishErr)
 	}
 
 	snapshot, err := cache.Get(context.Background(), true)

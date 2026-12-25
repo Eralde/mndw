@@ -15,6 +15,14 @@ import (
 	"mndw.local/rcisock"
 )
 
+func closeTestConnection(t *testing.T, connection interface{ Close() error }) {
+	t.Helper()
+
+	if err := connection.Close(); err != nil {
+		t.Errorf("close test connection: %v", err)
+	}
+}
+
 func TestClientSendReturnsRawResponseAndRejectsUnknownTarget(t *testing.T) {
 	client := New(Config{PluginID: "mws-page"})
 
@@ -1244,7 +1252,7 @@ func TestClientKeepsConnectionAfterOneTargetTimeout(t *testing.T) {
 		t.Fatalf("first request = %#v, want cid-1 probe", probe.frame)
 	}
 
-	probe.reply(200)
+	probe.reply()
 
 	telemetry := nextControlledCall(t, controlledCalls)
 
@@ -1261,15 +1269,15 @@ func TestClientKeepsConnectionAfterOneTargetTimeout(t *testing.T) {
 		t.Fatal("stalled telemetry request was not bounded")
 	}
 
-	telemetry.reply(200)
+	telemetry.reply()
 
 	for {
 		call := nextControlledCall(t, controlledCalls)
 
 		if call.frame.Method == "POST" && call.frame.Path == "rci/" {
-			call.replyWithBody(200, interfacePowerResponse())
+			call.replyWithBody(interfacePowerResponse())
 		} else {
-			call.reply(200)
+			call.reply()
 		}
 
 		if call.frame.Target == "cid-2" && call.frame.Path == "rci/show/version" {
@@ -1332,8 +1340,8 @@ func TestClientReconnectsAfterThreeConsecutiveTimeouts(t *testing.T) {
 			t.Fatalf("timed-out request = %#v, want probe", call.frame)
 		}
 
-		waitForProbeTimeouts(t, client, "cid-1", misses)
-		call.reply(200)
+		waitForProbeTimeouts(t, client, misses)
+		call.reply()
 
 		if misses < maxConsecutiveCallTimeouts && client.Diagnostics().ConnectionAttempts != 1 {
 			t.Fatalf("connection attempts after timeout %d = %d, want 1", misses, client.Diagnostics().ConnectionAttempts)
@@ -1360,13 +1368,13 @@ func TestClientIgnoresLateOldRPCResultForTimeoutStreak(t *testing.T) {
 	oldRPC := rcisock.NewClient(oldConnection)
 	newRPC := rcisock.NewClient(newConnection)
 
-	defer oldPeer.Close()
+	defer closeTestConnection(t, oldPeer)
 
-	defer newPeer.Close()
+	defer closeTestConnection(t, newPeer)
 
-	defer oldRPC.Close()
+	defer closeTestConnection(t, oldRPC)
 
-	defer newRPC.Close()
+	defer closeTestConnection(t, newRPC)
 
 	client.dispatch.setRPC(oldRPC)
 	client.dispatch.setRPC(newRPC)
@@ -1427,16 +1435,16 @@ func TestClientSuccessfulReplyResetsTimeoutStreak(t *testing.T) {
 
 	firstTimeout := nextControlledCall(t, firstConnectionCalls)
 
-	waitForProbeTimeouts(t, client, "cid-1", 1)
-	firstTimeout.reply(200)
+	waitForProbeTimeouts(t, client, 1)
+	firstTimeout.reply()
 
 	success := nextControlledCall(t, firstConnectionCalls)
 
-	success.reply(200)
+	success.reply()
 
 	powerRead := nextControlledCall(t, firstConnectionCalls)
 
-	powerRead.replyWithBody(200, interfacePowerResponse())
+	powerRead.replyWithBody(interfacePowerResponse())
 
 	waitFor(t, func() bool {
 		target, ok := targetDiagnostics(client.Diagnostics(), "cid-1")
@@ -1447,8 +1455,8 @@ func TestClientSuccessfulReplyResetsTimeoutStreak(t *testing.T) {
 	for misses := 1; misses <= 2; misses++ {
 		call := nextControlledCall(t, firstConnectionCalls)
 
-		waitForProbeTimeouts(t, client, "cid-1", misses)
-		call.reply(200)
+		waitForProbeTimeouts(t, client, misses)
+		call.reply()
 
 		if client.Diagnostics().ConnectionAttempts != 1 {
 			t.Fatalf("connection attempts after post-success timeout %d = %d, want 1", misses, client.Diagnostics().ConnectionAttempts)
@@ -1457,8 +1465,8 @@ func TestClientSuccessfulReplyResetsTimeoutStreak(t *testing.T) {
 
 	thirdTimeout := nextControlledCall(t, firstConnectionCalls)
 
-	waitForProbeTimeouts(t, client, "cid-1", 3)
-	thirdTimeout.reply(200)
+	waitForProbeTimeouts(t, client, 3)
+	thirdTimeout.reply()
 
 	waitFor(t, func() bool {
 		diagnostics := client.Diagnostics()
@@ -2105,13 +2113,13 @@ type controlledCall struct {
 	response chan rcisock.ResponseFrame
 }
 
-func (call controlledCall) reply(status int) {
-	call.replyWithBody(status, json.RawMessage(`{}`))
+func (call controlledCall) reply() {
+	call.replyWithBody(json.RawMessage(`{}`))
 }
 
-func (call controlledCall) replyWithBody(status int, body json.RawMessage) {
+func (call controlledCall) replyWithBody(body json.RawMessage) {
 	call.response <- rcisock.ResponseFrame{
-		ID: responseID(call.frame), Status: status, Body: body,
+		ID: responseID(call.frame), Status: 200, Body: body,
 	}
 }
 
@@ -2188,11 +2196,11 @@ func nextControlledCall(t *testing.T, calls <-chan controlledCall) controlledCal
 	}
 }
 
-func waitForProbeTimeouts(t *testing.T, client *Client, identity string, misses int) {
+func waitForProbeTimeouts(t *testing.T, client *Client, misses int) {
 	t.Helper()
 
 	waitFor(t, func() bool {
-		target, ok := targetDiagnostics(client.Diagnostics(), identity)
+		target, ok := targetDiagnostics(client.Diagnostics(), "cid-1")
 
 		return ok && target.Misses >= misses && target.LastProbeError != nil && target.LastProbeError.Code == "REQUEST_TIMEOUT"
 	})

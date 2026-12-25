@@ -345,9 +345,10 @@ exponential retry; repeated failures reach `failed`.
 
 Disable, delete, update, maintenance, and daemon shutdown stop the supervised process group. Once
 exact `Wait` confirms exit, the daemon removes any remaining socket and its lease. When the service
-context is canceled, the shared Go `go-httpsocket` package stops accepting requests and waits up to
-10 seconds for in-flight handlers; it then closes remaining connections. The child should handle
-`SIGTERM` and persist only intentional application state. Before sending `SIGTERM`, `mndwd` writes the stop reason to
+context is canceled, the generated Go starter stops accepting HTTP requests and waits up to 500 ms
+for in-flight handlers to finish. After `SIGTERM`, the daemon gives the service 15 seconds to exit
+before sending `SIGKILL`. The child should handle `SIGTERM` and persist only intentional application state.
+Before sending `SIGTERM`, `mndwd` writes the stop reason to
 the path in `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. Read that file from the signal handler to distinguish `remove`,
 `disable`, `restart`, `upgrade`, `stop` and `reconcile`; the daemon removes it after the process exits. The path is
 provided in the service environment. The daemon shutdown stop phase can last

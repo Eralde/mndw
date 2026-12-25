@@ -69,7 +69,7 @@ func TestRuntimeReportsBackendTargetFromUploadPlatform(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			defer resp.Body.Close()
+			defer closeTestBody(t, resp.Body)
 
 			var body map[string]any
 

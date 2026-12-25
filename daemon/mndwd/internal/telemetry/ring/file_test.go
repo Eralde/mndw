@@ -176,17 +176,17 @@ func TestOpenWidensHistoryAndPreservesEveryValidRow(t *testing.T) {
 	}
 
 	for slot, values := range want {
-		if err := original.Write(slot, values); err != nil {
-			t.Fatalf("Write(%d): %v", slot, err)
+		if writeErr := original.Write(slot, values); writeErr != nil {
+			t.Fatalf("Write(%d): %v", slot, writeErr)
 		}
 	}
 
-	if err := original.Sync(); err != nil {
-		t.Fatalf("Sync old schema: %v", err)
+	if syncErr := original.Sync(); syncErr != nil {
+		t.Fatalf("Sync old schema: %v", syncErr)
 	}
 
-	if err := original.Close(); err != nil {
-		t.Fatalf("Close old schema: %v", err)
+	if closeErr := original.Close(); closeErr != nil {
+		t.Fatalf("Close old schema: %v", closeErr)
 	}
 
 	corruptOffset := int64(ring.HeaderSize) + int64(200%int64(oldSchema.Capacity))*int64(oldSchema.RowSize()) + 4
@@ -255,8 +255,8 @@ func TestOpenWidensHistoryAndPreservesEveryValidRow(t *testing.T) {
 		t.Fatalf("widening operations must sync .widen, rename, then sync directory: %v", operations)
 	}
 
-	if err := widened.Close(); err != nil {
-		t.Fatalf("Close widened ring: %v", err)
+	if closeErr := widened.Close(); closeErr != nil {
+		t.Fatalf("Close widened ring: %v", closeErr)
 	}
 
 	fsys.Crash()
@@ -291,12 +291,12 @@ func TestOpenWidensPendingRingWithoutCreate(t *testing.T) {
 		t.Fatalf("Open old schema: %v", err)
 	}
 
-	if err := original.Write(23, []float32{10, 20, 30}); err != nil {
-		t.Fatalf("Write: %v", err)
+	if writeErr := original.Write(23, []float32{10, 20, 30}); writeErr != nil {
+		t.Fatalf("Write: %v", writeErr)
 	}
 
-	if err := original.Close(); err != nil {
-		t.Fatalf("Close old schema: %v", err)
+	if closeErr := original.Close(); closeErr != nil {
+		t.Fatalf("Close old schema: %v", closeErr)
 	}
 
 	widened, err := ring.Open(fsys, path, newSchema, false)
@@ -319,12 +319,12 @@ func TestOpenWidenWriteFailureRemovesPartialFile(t *testing.T) {
 		t.Fatalf("Open old schema: %v", err)
 	}
 
-	if err := original.Write(31, []float32{11, 22, 33}); err != nil {
-		t.Fatalf("Write original: %v", err)
+	if writeErr := original.Write(31, []float32{11, 22, 33}); writeErr != nil {
+		t.Fatalf("Write original: %v", writeErr)
 	}
 
-	if err := original.Close(); err != nil {
-		t.Fatalf("Close original: %v", err)
+	if closeErr := original.Close(); closeErr != nil {
+		t.Fatalf("Close original: %v", closeErr)
 	}
 
 	originalBytes := fsys.Bytes(path)
@@ -354,24 +354,24 @@ func TestOpenRemovesStalePartialWidenAfterCrash(t *testing.T) {
 		t.Fatalf("Open old schema: %v", err)
 	}
 
-	if err := original.Write(31, []float32{11, 22, 33}); err != nil {
-		t.Fatalf("Write original: %v", err)
+	if writeErr := original.Write(31, []float32{11, 22, 33}); writeErr != nil {
+		t.Fatalf("Write original: %v", writeErr)
 	}
 
-	if err := original.Sync(); err != nil {
-		t.Fatalf("Sync original: %v", err)
+	if syncErr := original.Sync(); syncErr != nil {
+		t.Fatalf("Sync original: %v", syncErr)
 	}
 
-	if err := original.Close(); err != nil {
-		t.Fatalf("Close original: %v", err)
+	if closeErr := original.Close(); closeErr != nil {
+		t.Fatalf("Close original: %v", closeErr)
 	}
 
-	if err := fsys.SyncDir("rrd"); err != nil {
-		t.Fatalf("sync ring parent directory: %v", err)
+	if syncErr := fsys.SyncDir("rrd"); syncErr != nil {
+		t.Fatalf("sync ring parent directory: %v", syncErr)
 	}
 
-	if err := fsys.SyncDir("."); err != nil {
-		t.Fatalf("sync root directory: %v", err)
+	if syncErr := fsys.SyncDir("."); syncErr != nil {
+		t.Fatalf("sync root directory: %v", syncErr)
 	}
 
 	originalBytes := fsys.Bytes(path)
@@ -380,20 +380,20 @@ func TestOpenRemovesStalePartialWidenAfterCrash(t *testing.T) {
 		t.Fatalf("create partial widened file: %v", err)
 	}
 
-	if _, err := partial.WriteAt([]byte("MNDWRING partial"), 0); err != nil {
-		t.Fatalf("write partial widened file: %v", err)
+	if _, writeErr := partial.WriteAt([]byte("MNDWRING partial"), 0); writeErr != nil {
+		t.Fatalf("write partial widened file: %v", writeErr)
 	}
 
-	if err := partial.Sync(); err != nil {
-		t.Fatalf("sync partial widened file: %v", err)
+	if syncErr := partial.Sync(); syncErr != nil {
+		t.Fatalf("sync partial widened file: %v", syncErr)
 	}
 
-	if err := partial.Close(); err != nil {
-		t.Fatalf("close partial widened file: %v", err)
+	if closeErr := partial.Close(); closeErr != nil {
+		t.Fatalf("close partial widened file: %v", closeErr)
 	}
 
-	if err := fsys.SyncDir("rrd/ring"); err != nil {
-		t.Fatalf("sync partial file name for crash setup: %v", err)
+	if syncErr := fsys.SyncDir("rrd/ring"); syncErr != nil {
+		t.Fatalf("sync partial file name for crash setup: %v", syncErr)
 	}
 
 	fsys.Crash()
@@ -404,8 +404,8 @@ func TestOpenRemovesStalePartialWidenAfterCrash(t *testing.T) {
 
 	fsys.FailNext("open", path, syscall.EIO)
 
-	if _, err := ring.Open(fsys, path, newSchema, true); !errors.Is(err, ring.ErrIO) {
-		t.Fatalf("Open after crash cleanup error = %v, want ErrIO", err)
+	if _, openErr := ring.Open(fsys, path, newSchema, true); !errors.Is(openErr, ring.ErrIO) {
+		t.Fatalf("Open after crash cleanup error = %v, want ErrIO", openErr)
 	}
 
 	if fsys.Exists(path + ".widen") {
@@ -441,12 +441,12 @@ func TestOpenReadOnlyPadsPrefixRowsWithoutChangingFile(t *testing.T) {
 		t.Fatalf("Open old schema: %v", err)
 	}
 
-	if err := stored.Write(45, []float32{13, 24, 35}); err != nil {
-		t.Fatalf("Write: %v", err)
+	if writeErr := stored.Write(45, []float32{13, 24, 35}); writeErr != nil {
+		t.Fatalf("Write: %v", writeErr)
 	}
 
-	if err := stored.Close(); err != nil {
-		t.Fatalf("Close old schema: %v", err)
+	if closeErr := stored.Close(); closeErr != nil {
+		t.Fatalf("Close old schema: %v", closeErr)
 	}
 
 	before := fsys.Bytes(path)

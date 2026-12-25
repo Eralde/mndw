@@ -197,6 +197,7 @@ func TestParseUpdateArchiveRejectsDuplicateCleanPaths(t *testing.T) {
 	)
 
 	_, apiErr := parseUpdateArchive(data)
+
 	if apiErr == nil || apiErr.Code != httpx.CodeInvalidZip {
 		t.Fatalf("parseUpdateArchive error = %v, want %s", apiErr, httpx.CodeInvalidZip)
 	}
@@ -209,7 +210,8 @@ func TestUploadRejectsAmbiguousUpdateAndAcceptsNormalArchives(t *testing.T) {
 		"manifest.json": noBackendManifest,
 		"index.js":      "first",
 	}))
-	installResponse.Body.Close()
+
+	closeTestBody(t, installResponse.Body)
 
 	if installResponse.StatusCode != http.StatusCreated {
 		t.Fatalf("install status = %d, want 201", installResponse.StatusCode)
@@ -223,14 +225,15 @@ func TestUploadRejectsAmbiguousUpdateAndAcceptsNormalArchives(t *testing.T) {
 	))
 
 	if failedUpdate.StatusCode != http.StatusBadRequest {
-		failedUpdate.Body.Close()
+		closeTestBody(t, failedUpdate.Body)
 		t.Fatalf("ambiguous update status = %d, want 400", failedUpdate.StatusCode)
 	}
 
 	assertCode(t, failedUpdate, httpx.CodeInvalidZip)
-	failedUpdate.Body.Close()
+	closeTestBody(t, failedUpdate.Body)
 
 	unchanged, exists := store.Get("hello")
+
 	if !exists || unchanged.Version != "1.0.0" || unchanged.PendingUpdate != nil {
 		t.Fatalf("plugin after ambiguous update = %+v, exists=%t", unchanged, exists)
 	}
@@ -240,13 +243,15 @@ func TestUploadRejectsAmbiguousUpdateAndAcceptsNormalArchives(t *testing.T) {
 		"manifest.json": validUpdate,
 		"index.js":      "second",
 	}))
-	updateResponse.Body.Close()
+
+	closeTestBody(t, updateResponse.Body)
 
 	if updateResponse.StatusCode != http.StatusAccepted {
 		t.Fatalf("update status = %d, want 202", updateResponse.StatusCode)
 	}
 
 	updated, exists := store.Get("hello")
+
 	if !exists || updated.PendingUpdate == nil || updated.PendingUpdate.Version != "2.0.0" {
 		t.Fatalf("plugin after normal update = %+v, exists=%t", updated, exists)
 	}

@@ -218,14 +218,16 @@ onMount(() => {
                 timeStyle: 'medium',
               })
             }</time>
-            <span class="summary">{summarizeEvent(event, $translator)}</span>
-            {#if group.count > 1}
-              <span
-                class="count"
-                aria-hidden="true"
-              >×{group.count}</span>
-              <span class="sr-only">{$translator.t('repeated', {count: group.count})}</span>
-            {/if}
+            <span class="summary">
+              {summarizeEvent(event, $translator)}
+              {#if group.count > 1}
+                <span
+                  class="count"
+                  aria-hidden="true"
+                >×{group.count}</span>
+                <span class="sr-only">{$translator.t('repeated', {count: group.count})}</span>
+              {/if}
+            </span>
           </summary>
           <p class="meta">{event.topic} · {event.source}</p>
           <pre>{JSON.stringify(event, null, 2)}</pre>
@@ -237,7 +239,7 @@ onMount(() => {
               timeStyle: 'medium',
             })
           }</time>
-          {$translator.t(group.row.marker ?? '')}
+          <span class="summary">{$translator.t(group.row.marker ?? '')}</span>
         </p>
       {/if}
     {:else}
@@ -299,9 +301,40 @@ details, .marker {
   border-bottom: 1px solid var(--mndw-border);
 }
 
+/* The time and the text are separate columns so a long text wraps under itself, never under the time. The first
+   column holds the open/closed cue: a grid summary loses the browser's own triangle. The time column has one fixed
+   width, right-aligned, so the text starts at the same x in every row. */
+summary, .marker {
+  display: grid;
+  grid-template-columns: 1ch 11ch minmax(0, 1fr);
+  column-gap: var(--mndw-space-2);
+  align-items: baseline;
+}
+
 summary {
-  overflow-wrap: anywhere;
+  list-style: none;
   cursor: pointer;
+}
+
+summary::-webkit-details-marker {
+  display: none;
+}
+
+summary::before {
+  content: '▸';
+  color: var(--mndw-text-muted);
+}
+
+details[open] > summary::before {
+  content: '▾';
+}
+
+.marker::before {
+  content: '';
+}
+
+.summary {
+  overflow-wrap: anywhere;
 }
 
 .count {
@@ -329,6 +362,12 @@ summary {
 pre {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+time {
+  justify-self: end;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 time, .marker {

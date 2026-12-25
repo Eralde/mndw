@@ -324,10 +324,10 @@ func TestManagerExpectRestartHoldsOnlineMemberThenOpensWindow(t *testing.T) {
 		t.Fatal("online member began establishment during restart hold")
 	}
 
-	now = now.Add(89 * time.Second)
+	now = now.Add(29 * time.Second)
 
 	if _, _, ok := manager.BeginEstablishment("node", manager.Epoch()); ok {
-		t.Fatal("online member began establishment before 90 s hold ended")
+		t.Fatal("online member began establishment before 30 s hold ended")
 	}
 
 	now = now.Add(time.Second)
@@ -410,7 +410,7 @@ func TestManagerReconnectDuePrunesExpiredRestartWindow(t *testing.T) {
 
 	manager.ExpectRestart("node", generation)
 
-	now = origin.Add(90 * time.Second)
+	now = origin.Add(30 * time.Second)
 
 	if !manager.ReconnectDue(5 * time.Minute) {
 		t.Fatal("restart hold expiry did not open reconnect window")

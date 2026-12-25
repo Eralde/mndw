@@ -27,7 +27,9 @@ const (
 	StateDead         State = "dead"
 )
 
-const restartHold = 90 * time.Second
+// The short hold skips the extender's brief post-command HTTP window and lets
+// regular reconnect passes resume soon after the extender comes back.
+const restartHold = 30 * time.Second
 
 type MemberStatus struct {
 	Identity         string

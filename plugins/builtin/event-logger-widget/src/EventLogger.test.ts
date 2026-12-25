@@ -336,6 +336,35 @@ it('bounds capture oldest first, freezes while paused, clears locally, filters a
   }
 }, 15_000);
 
+it('keeps the time and the text in separate elements, time first', async () => {
+  const harness = mountLogger();
+
+  try {
+    flushSync();
+    harness.emit(wanEvent('wan'));
+    harness.resync();
+
+    const rows = [
+      harness.target.querySelector('details > summary'),
+      harness.target.querySelector('.marker'),
+    ];
+
+    expect(rows.every((row) => row !== null)).toBe(true);
+
+    for (const row of rows) {
+      const time = row?.querySelector('time');
+      const text = row?.querySelector('.summary');
+
+      expect(time?.nextElementSibling).toBe(text);
+      expect(time?.contains(text ?? null)).toBe(false);
+      expect(text?.textContent?.trim()).not.toBe('');
+      expect(text?.textContent).not.toContain(time?.textContent ?? '');
+    }
+  } finally {
+    await harness.close();
+  }
+});
+
 it('shows only the chosen category and keeps markers in every category', async () => {
   const harness = mountLogger();
 

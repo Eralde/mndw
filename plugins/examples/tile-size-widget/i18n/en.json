@@ -1,0 +1,17 @@
+{
+  "manifest": {
+    "label": "Tile Size",
+    "description": "Show a stat, a list or a list with a chart, depending on how big the tile is."
+  },
+  "title": "Tile size",
+  "layout": "Layout",
+  "width": "Width",
+  "height": "Height",
+  "grid": "Grid units",
+  "width-class": "Width class",
+  "height-class": "Height class",
+  "by-content": "by content",
+  "none": "none",
+  "note": "Drag the tile's corner to change its size. Widths below 22.5rem show a stat, wider tiles a list, and from 37.5rem a chart too.",
+  "chart": "Tile width against the width classes"
+}

@@ -100,4 +100,20 @@ describe('app state mobile default', () => {
 
     toast.clear();
   });
+
+  it('tells the reset listeners on every reset to login until they are removed', async () => {
+    const {onResetToLogin, resetToLogin} = await loadAppState(false);
+    const listener = vi.fn();
+    const remove = onResetToLogin(listener);
+
+    resetToLogin(new ToastStore());
+    resetToLogin(new ToastStore());
+
+    expect(listener).toHaveBeenCalledTimes(2);
+
+    remove();
+    resetToLogin(new ToastStore());
+
+    expect(listener).toHaveBeenCalledTimes(2);
+  });
 });

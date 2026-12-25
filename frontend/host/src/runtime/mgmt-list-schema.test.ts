@@ -32,6 +32,13 @@ describe('decodeMgmtList', () => {
     expect(withoutTime).not.toHaveProperty('installedAt');
   });
 
+  it('decodes optional names that a plugin replaces', () => {
+    const entry = decodeMgmtListEntry({...widgetEntry, name: 'temperature-widget', renamedFrom: ['cpu-temp-widget']});
+
+    expect(entry.renamedFrom).toEqual(['cpu-temp-widget']);
+    expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('renamedFrom');
+  });
+
   it('preserves optional description and ignores retired icon wire data', () => {
     const entry = decodeMgmtListEntry({...widgetEntry, description: 'Shows device status.', icon: 'chart'});
 

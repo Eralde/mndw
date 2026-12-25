@@ -6,9 +6,13 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+
+	"mndwd/internal/pluginrepo"
 )
 
 func TestSettingsHaveNoDuplicateNamesOrVariables(t *testing.T) {
@@ -28,9 +32,66 @@ func TestSettingsHaveNoDuplicateNamesOrVariables(t *testing.T) {
 	for _, old := range []string{
 		"MNDW_USER_PLUGINS_DIR", "MNDW_PLUGIN_RUNTIME_ROOT", "MNDW_HOST_DEVICE",
 		"MNDWD_MAX_CONCURRENT_EXEC_TOTAL", "MNDWD_MAX_CONCURRENT_EXEC_PER_PLUGIN", "MNDWD_MAX_SUPERVISED_SERVICES",
+		"MNDW_REPOSITORY_URL", "MNDW_REPOSITORY_KEYS", "MNDW_REPOSITORY_CA_FILE",
 	} {
 		if !seen[old] {
 			t.Errorf("no setting reads %s", old)
+		}
+	}
+}
+
+func TestRepositorySettingsDefaultsAndKeyListParsing(t *testing.T) {
+	cfg, _, err := resolveConfig([]string{"--data-dir", filepath.Join(t.TempDir(), "state")}, environment(), io.Discard)
+	if err != nil {
+		t.Fatalf("resolve defaults: %v", err)
+	}
+
+	wantKeys := strings.Join(pluginrepo.DefaultKeys, ",")
+
+	if cfg.RepositoryURL != pluginrepo.DefaultURL || cfg.RepositoryKeys != wantKeys {
+		t.Fatalf("repository defaults = url %q keys %q, want %q %q",
+			cfg.RepositoryURL, cfg.RepositoryKeys, pluginrepo.DefaultURL, wantKeys)
+	}
+
+	if cfg.RepositoryCAFile != defaultRepositoryCAFile {
+		t.Fatalf("repository CA file = %q, want %q", cfg.RepositoryCAFile, defaultRepositoryCAFile)
+	}
+
+	keyPath := filepath.Join("..", "..", "internal", "pluginrepo", "testdata", "repository", "signatures", "test.pub")
+	firstBytes, err := os.ReadFile(keyPath)
+	if err != nil {
+		t.Fatalf("read first test key: %v", err)
+	}
+
+	otherPath := filepath.Join("..", "..", "internal", "pluginrepo", "testdata", "repository", "signatures", "other.pub")
+	secondBytes, err := os.ReadFile(otherPath)
+	if err != nil {
+		t.Fatalf("read second test key: %v", err)
+	}
+
+	first, second := strings.TrimSpace(string(firstBytes)), strings.TrimSpace(string(secondBytes))
+	lookup := environment(
+		"MNDW_REPOSITORY_URL", "http://127.0.0.1:8080/plugins/",
+		"MNDW_REPOSITORY_KEYS", first+","+second,
+		"MNDW_REPOSITORY_CA_FILE", "/tmp/repository-roots.pem",
+	)
+	cfg, _, err = resolveConfig(nil, lookup, io.Discard)
+	if err != nil {
+		t.Fatalf("resolve repository variables: %v", err)
+	}
+
+	keys, err := parseRepositoryKeyList(cfg.RepositoryKeys)
+	if err != nil || len(keys) != 2 || keys[0] != first || keys[1] != second {
+		t.Fatalf("repository key list = %#v, %v", keys, err)
+	}
+
+	if cfg.RepositoryURL != "http://127.0.0.1:8080/plugins/" || cfg.RepositoryCAFile != "/tmp/repository-roots.pem" {
+		t.Fatalf("repository settings = url %q roots %q", cfg.RepositoryURL, cfg.RepositoryCAFile)
+	}
+
+	for _, raw := range []string{first + ",", first + ",," + second, "invalid"} {
+		if _, err := parseRepositoryKeyList(raw); err == nil {
+			t.Errorf("parseRepositoryKeyList(%q) succeeded", raw)
 		}
 	}
 }

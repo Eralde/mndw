@@ -131,6 +131,7 @@ const baseFields = {
   enabled: z.boolean(),
   capabilities: z.array(pluginCapabilitySchema).optional(),
   capabilityGrants: grantCapabilitySchema.optional(),
+  renamedFrom: z.array(z.string()).optional(),
   backend: backendDescriptorSchema,
   review: approvalReviewSchema.optional(),
   i18n: i18nSchema.optional(),

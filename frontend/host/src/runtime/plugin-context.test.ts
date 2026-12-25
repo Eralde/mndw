@@ -7,6 +7,7 @@ import {
   type TelemetryClient,
   type TelemetryGathering,
   type TileAction,
+  type TileSize,
 } from '@mndw/sdk';
 import {PLUGIN_RCI_MANAGER_METHODS} from '@mndw/sdk-internal';
 import {EMPTY, of} from 'rxjs';
@@ -177,6 +178,41 @@ function pageEntry(): PageListEntry {
     ...widgetEntry(),
     type: 'page',
     route: '/demo',
+  };
+}
+
+const measuredSize = (width: number): TileSize => ({
+  layout: 'grid',
+  width,
+  height: 240,
+  widthClass: width < 360 ? 'narrow' : 'medium',
+  heightClass: 'medium',
+  grid: {w: 4, h: 4},
+});
+
+/** The size half of a tile host: a current value and a way to publish a new one. */
+function createSizeHost(initial: TileSize): {
+  getSize: () => TileSize;
+  subscribeSize: (listener: (size: TileSize) => void) => () => void;
+  publish: (size: TileSize) => void;
+} {
+  let current = initial;
+  const listeners = new Set<(size: TileSize) => void>();
+
+  return {
+    getSize: () => current,
+    subscribeSize: (listener) => {
+      listeners.add(listener);
+
+      return () => listeners.delete(listener);
+    },
+    publish: (size) => {
+      current = size;
+
+      for (const listener of listeners) {
+        listener(size);
+      }
+    },
   };
 }
 
@@ -383,6 +419,7 @@ describe('createPluginContext', () => {
       useHeaderSlot: vi.fn(() => document.createElement('div')),
       fitHeight: vi.fn(),
       clear: vi.fn(),
+      ...createSizeHost(measuredSize(480)),
     });
     const actionsHost = makeTileHost();
     const actionsHandle = createPluginContext({
@@ -435,6 +472,7 @@ describe('createPluginContext', () => {
       useHeaderSlot,
       fitHeight,
       clear,
+      ...createSizeHost(measuredSize(480)),
     };
     const handle = createPluginContext({
       entry: widgetEntry(),
@@ -474,6 +512,47 @@ describe('createPluginContext', () => {
     expect(detachedSlot.isConnected).toBe(false);
   });
 
+  it('gives a widget the tile size, follows changes, and freezes it when the context ends', () => {
+    const sizeHost = createSizeHost(measuredSize(480));
+    const handle = createPluginContext({
+      entry: widgetEntry(),
+      instanceId: 'demo:size',
+      hostInfo,
+      deviceInfo,
+      tile: {
+        setActions: vi.fn(),
+        useHeaderSlot: vi.fn(() => document.createElement('div')),
+        fitHeight: vi.fn(),
+        clear: vi.fn(),
+        ...sizeHost,
+      },
+    });
+    const context = handle.context;
+
+    if (context.kind !== 'widget') {
+      throw new Error('expected a widget context');
+    }
+
+    const seen: number[] = [];
+    const complete = vi.fn();
+
+    context.tile.size$.subscribe({next: (size) => seen.push(size.width), complete});
+
+    expect(context.tile.size.width).toBe(480);
+
+    sizeHost.publish(measuredSize(300));
+
+    expect(context.tile.size.widthClass).toBe('narrow');
+    expect(seen).toEqual([480, 300]);
+
+    handle.dispose();
+    sizeHost.publish(measuredSize(900));
+
+    expect(complete).toHaveBeenCalledOnce();
+    expect(seen).toEqual([480, 300]);
+    expect(context.tile.size.width).toBe(300);
+  });
+
   it('copies action objects before passing them to the host', () => {
     const setActions = vi.fn<NonNullable<CreatePluginContextOptions['tile']>['setActions']>();
     const tileHost: NonNullable<CreatePluginContextOptions['tile']> = {
@@ -481,6 +560,7 @@ describe('createPluginContext', () => {
       useHeaderSlot: vi.fn(() => document.createElement('div')),
       fitHeight: vi.fn(),
       clear: vi.fn(),
+      ...createSizeHost(measuredSize(480)),
     };
     const handle = createPluginContext({
       entry: widgetEntry(),
@@ -1108,11 +1188,12 @@ describe('createPluginContext security boundaries', () => {
     expect(a.device.interfaces).not.toBe(b.device.interfaces);
   });
 
-  it('exposes the device members info, rci and interfaces, and nothing else', () => {
+  it('exposes the device members info, rci, interfaces and domain', () => {
     const {context: ctx} = createPluginContext({entry: widgetEntry(), instanceId: 'demo:1', hostInfo, deviceInfo});
 
-    expect(Object.keys(ctx.device).sort()).toEqual(['info', 'interfaces', 'rci']);
+    expect(Object.keys(ctx.device).sort()).toEqual(['domain', 'info', 'interfaces', 'rci']);
     expect(ctx.device.interfaces.replies).toBeNull();
+    expect(ctx.device.domain.policies.snapshot).toBeNull();
   });
 });
 
@@ -1136,6 +1217,34 @@ describe('createPluginContext device.interfaces', () => {
     expect(lateComplete).toHaveBeenCalledOnce();
     await expect(interfaces.refresh()).rejects.toMatchObject({name: 'AbortError'});
     await expect(interfaces.apply([{path: 'interface'}])).rejects.toMatchObject({name: 'AbortError'});
+  });
+});
+
+describe('createPluginContext device.domain.policies', () => {
+  it('ends the policy facade with the context and rejects later calls', async () => {
+    const handle = createPluginContext({entry: widgetEntry(), instanceId: 'policies:1', hostInfo, deviceInfo});
+    const {policies} = handle.context.device.domain;
+    const complete = vi.fn();
+
+    expect(Object.isFrozen(handle.context.device.domain)).toBe(true);
+    expect(Object.getPrototypeOf(handle.context.device.domain)).toBeNull();
+    expect(Object.isFrozen(policies)).toBe(true);
+    expect(Object.getPrototypeOf(policies)).toBeNull();
+    policies.snapshot$.subscribe({complete});
+    expect(complete).not.toHaveBeenCalled();
+
+    handle.dispose('plugin-unmount');
+
+    expect(complete).toHaveBeenCalledOnce();
+
+    const lateComplete = vi.fn();
+
+    policies.snapshot$.subscribe({complete: lateComplete});
+
+    expect(lateComplete).toHaveBeenCalledOnce();
+    await expect(policies.refresh()).rejects.toMatchObject({name: 'AbortError'});
+    await expect(policies.apply([{kind: 'delete', id: 'Policy0'}])).rejects.toMatchObject({name: 'AbortError'});
+    await expect(policies.save()).rejects.toMatchObject({name: 'AbortError'});
   });
 });
 

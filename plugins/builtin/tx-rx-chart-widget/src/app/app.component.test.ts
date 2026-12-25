@@ -168,6 +168,7 @@ async function createFixture(
     fixture: ComponentFixture<AppComponentType>;
     openSettings: ReturnType<typeof vi.fn>;
     tile: ReturnType<typeof createTestPluginContext>['tile'];
+    setTileSize: ReturnType<typeof createTestPluginContext>['setTileSize'];
     setTileTitle: (title: string) => void;
     interfaces: ReturnType<typeof createTestPluginContext>['interfaces'];
   }
@@ -212,8 +213,8 @@ async function createFixture(
   instance.tile = () => tile;
   fixtures.push(fixture);
 
-  return {fixture, openSettings, tile: testContext.tile, setTileTitle: setTileTitleInput,
-    interfaces: testContext.interfaces};
+  return {fixture, openSettings, tile: testContext.tile, setTileSize: (size) => testContext.setTileSize(size),
+    setTileTitle: setTileTitleInput, interfaces: testContext.interfaces};
 }
 
 afterEach(() => {
@@ -516,49 +517,41 @@ describe('AppComponent', () => {
   });
 
   it('uses the framed chart only when the tile is too narrow for the value axis', async () => {
-    const observers: Array<{callback: ResizeObserverCallback; targets: Element[]}> = [];
-
-    vi.stubGlobal(
-      'ResizeObserver',
-      class {
-        private readonly observer: {callback: ResizeObserverCallback; targets: Element[]};
-
-        public constructor(callback: ResizeObserverCallback) {
-          this.observer = {callback, targets: []};
-
-          observers.push(this.observer);
-        }
-
-        public observe(target: Element): void {
-          this.observer.targets.push(target);
-        }
-
-        public disconnect(): void {}
-      },
-    );
-
-    const {fixture} = await createFixture('eth1', '3000');
+    const {fixture, setTileSize} = await createFixture('eth1', '3000');
 
     await fixture.componentInstance.ngOnInit();
     await flushFirstPoll(fixture);
 
     const chart = queryElement<HTMLElement & {frame: boolean}>(fixture.nativeElement, 'mndw-line-chart');
-    const hostObserver = observers.find((observer) => observer.targets.includes(fixture.nativeElement));
-    const resize = (width: number): void => {
-      hostObserver?.callback(
-        [{target: fixture.nativeElement, contentRect: {width}} as ResizeObserverEntry],
-        {} as ResizeObserver,
-      );
-      fixture.detectChanges();
-    };
 
     expect(chart.frame).toBe(false);
 
-    resize(200);
+    setTileSize({width: 200});
+    fixture.detectChanges();
     expect(chart.frame).toBe(true);
 
-    resize(300);
+    setTileSize({width: 300});
+    fixture.detectChanges();
     expect(chart.frame).toBe(false);
+  });
+
+  it('sets the mobile chart minimum height from the tile layout', async () => {
+    const {fixture, setTileSize} = await createFixture(null, null);
+
+    await fixture.componentInstance.ngOnInit();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.classList.contains('mobile-layout')).toBe(false);
+
+    setTileSize({layout: 'mobile'});
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.classList.contains('mobile-layout')).toBe(true);
+
+    setTileSize({layout: 'grid'});
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.classList.contains('mobile-layout')).toBe(false);
   });
 
   it('advances chart timestamps when newer RRD data arrives', async () => {

@@ -12,9 +12,12 @@ const httpUrlSchema = z.url()
 
 // A directory address: it ends with a slash so that appending a relative path cannot swallow its last segment,
 // and it has no user info, query or fragment, so string joining and URL resolution give the same result.
-const archiveBaseSchema = httpUrlSchema.regex(/^https?:\/\/[^/?#@\s]+\/(?:[^?#\s]*\/)?$/, {
-  message: 'must end with a slash and carry no user info, query or fragment',
-});
+const archiveBaseSchema = z.url().regex(
+  /^https?:\/\/[^/?#@\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+\/(?:[^?#\t\n\v\f\r \u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]*\/)?$/,
+  {
+    message: 'must end with a slash and carry no user info, query or fragment',
+  },
+);
 
 // One time form so that every reader agrees: UTC, whole seconds, a literal Z. The round trip rejects dates such as
 // February 30 that a regex cannot see.

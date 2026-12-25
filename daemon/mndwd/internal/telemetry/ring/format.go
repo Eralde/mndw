@@ -59,6 +59,8 @@ func SystemSchema(kind Kind) Schema {
 			{Name: "cpu", Unit: "percent"},
 			{Name: "ram", Unit: "percent"},
 			{Name: "temp", Unit: "millicelsius"},
+			{Name: "wifi24", Unit: "millicelsius"},
+			{Name: "wifi5", Unit: "millicelsius"},
 		},
 	}
 }
@@ -81,6 +83,20 @@ func (s Schema) Equal(other Schema) bool {
 
 	for index, value := range s.Values {
 		if value != other.Values[index] {
+			return false
+		}
+	}
+
+	return true
+}
+
+func isStrictSchemaPrefix(prefix, requested Schema) bool {
+	if prefix.Kind != requested.Kind || prefix.StepMs != requested.StepMs || prefix.Capacity != requested.Capacity || len(prefix.Values) >= len(requested.Values) {
+		return false
+	}
+
+	for index, value := range prefix.Values {
+		if value != requested.Values[index] {
 			return false
 		}
 	}

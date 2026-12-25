@@ -10,6 +10,7 @@ import {
   type PluginToasts,
   type TelemetryGathering,
   type TileAction,
+  type TileSize,
   type WidgetTile,
 } from '@mndw/sdk';
 import {createPluginTimers} from '@mndw/sdk/internal/timers';
@@ -38,6 +39,7 @@ import {createServiceFacade} from './service-facade.js';
 import {type HostInfo, createDeviceInfoContext} from './device-info-context.js';
 import {createPluginLifetime, hostValue$} from './plugin-lifetime.js';
 import {createInterfacesFacade} from '../services/interfaces/interfaces-facade.js';
+import {createPoliciesFacade} from '../services/domain/policies/policies-facade.js';
 import {type PluginNavigationRouter, createPluginNavigation} from './plugin-navigation.js';
 
 export type OverlayDispose = (reason?: 'plugin-unmount' | 'host-navigation') => void;
@@ -47,10 +49,24 @@ export interface PluginContextHandle {
   dispose: OverlayDispose;
 }
 
+/** The size a widget context reports when the host gave it no tile to measure. */
+const UNMEASURED_TILE_SIZE: TileSize = Object.freeze({
+  layout: 'grid',
+  width: 0,
+  height: 0,
+  widthClass: 'narrow',
+  heightClass: 'short',
+  grid: null,
+});
+
 export interface TileContextHost {
   setActions(actions: readonly TileAction[]): void;
   useHeaderSlot(): HTMLElement;
   fitHeight(): void;
+  /** The tile's current size; the host keeps it up to date while the tile exists. */
+  getSize(): TileSize;
+  /** Calls the listener with each later size change; returns the unsubscribe. */
+  subscribeSize(listener: (size: TileSize) => void): () => void;
   clear(): void;
 }
 
@@ -71,6 +87,7 @@ export type PluginContextServices =
     | 'eventStream'
     | 'rci'
     | 'interfaces'
+    | 'policies'
     | 'sessionExpiry'
     | 'theme'
     | 'tickerPool'
@@ -300,6 +317,14 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
 
   const lifetime = createPluginLifetime();
   const abortController = new AbortController();
+  const deviceDomain = Object.create(null) as PluginContext['device']['domain'];
+
+  Object.defineProperty(deviceDomain, 'policies', {
+    enumerable: true,
+    value: createPoliciesFacade(services.policies, lifetime, abortController.signal),
+  });
+  Object.freeze(deviceDomain);
+
   const theme$ = hostValue$(
     () => services.theme.getTheme(),
     (listener) => services.theme.subscribeTheme(listener),
@@ -335,6 +360,8 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
   const leaveScope = Symbol(`leave:${entry.name}:${instanceId}`);
   const events = eventStream.createFacade(eventFacadeId, entry.name, entry.capabilities ?? [], lifetime);
   let disposed = false;
+  let endedSize: TileSize | undefined;
+  const readTileSize = (): TileSize => tileHost?.getSize() ?? UNMEASURED_TILE_SIZE;
   const pluginToasts = createPluginToastFacade(
     services.toast,
     entry,
@@ -350,6 +377,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     }
 
     disposed = true;
+    endedSize = readTileSize();
     tileHost?.clear();
     pageHost?.clear();
     leaveGuards?.disposeScope(leaveScope);
@@ -374,6 +402,14 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
       let slot: HTMLElement | null = null;
 
       return {
+        get size(): TileSize {
+          return endedSize ?? readTileSize();
+        },
+        size$: hostValue$(
+          readTileSize,
+          (listener) => tileHost?.subscribeSize(listener) ?? ((): void => {}),
+          lifetime,
+        ),
         setTitle: setTileTitleForContext,
         setActions: (actions): void => {
           if (disposed) {
@@ -536,11 +572,13 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
         info: PluginContext['device']['info'];
         rci: PluginContext['device']['rci'];
         interfaces: PluginContext['device']['interfaces'];
+        domain: PluginContext['device']['domain'];
       },
       {
         info: createDeviceInfoContext(deviceInfo),
         rci: createPluginRci(createServiceFacade(services.rci.driver, PLUGIN_RCI_MANAGER_METHODS)),
         interfaces: createInterfacesFacade(services.interfaces, lifetime, abortController.signal),
+        domain: deviceDomain,
       },
     )),
     i18n: createPluginI18n(catalogCell, getHostLocale, subscribeHostLocaleValue, lifetime),

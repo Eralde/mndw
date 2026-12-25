@@ -4,13 +4,15 @@ import {isAbsolute, relative, resolve, sep} from 'node:path';
 import {parse} from '@formatjs/icu-messageformat-parser';
 import type {PluginManifestOutput} from '@mndw/sdk-internal';
 
-import {CliError} from './errors.js';
+import {CliError, errorMessage} from './errors.js';
 
 export interface CatalogValidationOptions {
   readonly strict: boolean;
 }
 
-type Catalog = Record<string, string>;
+export type FlatCatalog = Record<string, string>;
+
+type Catalog = FlatCatalog;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -37,6 +39,53 @@ function resolveCatalogPath(
   return catalogPath;
 }
 
+function flattenCatalogInto(
+  value: Record<string, unknown>,
+  prefix: string,
+  catalog: FlatCatalog,
+  onInvalid: (reason: string) => never,
+): void {
+  for (const [key, message] of Object.entries(value)) {
+    const fullKey = prefix === '' ? key : `${prefix}.${key}`;
+
+    if (typeof message === 'string') {
+      try {
+        parse(message);
+      } catch (error) {
+        onInvalid(`invalid ICU message for key ${fullKey}: ${errorMessage(error)}`);
+      }
+
+      if (catalog[fullKey] !== undefined) {
+        onInvalid(`duplicate key ${fullKey}`);
+      }
+
+      catalog[fullKey] = message;
+
+      continue;
+    }
+
+    if (isRecord(message)) {
+      flattenCatalogInto(message, fullKey, catalog, onInvalid);
+
+      continue;
+    }
+
+    onInvalid(`value for key ${fullKey} must be a string or object`);
+  }
+}
+
+/** Flattens nested catalog objects to dot-separated keys, validating ICU messages and duplicates. */
+export function flattenCatalog(
+  value: Record<string, unknown>,
+  onInvalid: (reason: string) => never,
+): FlatCatalog {
+  const catalog: FlatCatalog = {};
+
+  flattenCatalogInto(value, '', catalog, onInvalid);
+
+  return catalog;
+}
+
 function readCatalog(
   pluginDir: string,
   manifest: PluginManifestOutput,
@@ -49,9 +98,7 @@ function readCatalog(
   try {
     source = readFileSync(catalogPath, 'utf8');
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-
-    invalidCatalog(manifest, locale, declaredPath, `file cannot be read: ${detail}`);
+    invalidCatalog(manifest, locale, declaredPath, `file cannot be read: ${errorMessage(error)}`);
   }
 
   let value: unknown;
@@ -59,59 +106,16 @@ function readCatalog(
   try {
     value = JSON.parse(source);
   } catch (error) {
-    const detail = error instanceof Error ? error.message : String(error);
-
-    invalidCatalog(manifest, locale, declaredPath, `invalid JSON: ${detail}`);
+    invalidCatalog(manifest, locale, declaredPath, `invalid JSON: ${errorMessage(error)}`);
   }
 
   if (!isRecord(value)) {
     invalidCatalog(manifest, locale, declaredPath, 'catalog must be a non-null JSON object');
   }
 
-  const catalog: Catalog = {};
-
-  flattenCatalog(value, manifest, locale, declaredPath, '', catalog);
-
-  return catalog;
-}
-
-function flattenCatalog(
-  value: Record<string, unknown>,
-  manifest: PluginManifestOutput,
-  locale: string,
-  declaredPath: string,
-  prefix: string,
-  catalog: Catalog,
-): void {
-  for (const [key, message] of Object.entries(value)) {
-    const fullKey = prefix === '' ? key : `${prefix}.${key}`;
-
-    if (typeof message === 'string') {
-      try {
-        parse(message);
-      } catch (error) {
-        const detail = error instanceof Error ? error.message : String(error);
-
-        invalidCatalog(manifest, locale, declaredPath, `invalid ICU message for key ${fullKey}: ${detail}`);
-      }
-
-      if (catalog[fullKey] !== undefined) {
-        invalidCatalog(manifest, locale, declaredPath, `duplicate key ${fullKey}`);
-      }
-
-      catalog[fullKey] = message;
-
-      continue;
-    }
-
-    if (isRecord(message)) {
-      flattenCatalog(message, manifest, locale, declaredPath, fullKey, catalog);
-
-      continue;
-    }
-
-    invalidCatalog(manifest, locale, declaredPath, `value for key ${fullKey} must be a string or object`);
-  }
+  return flattenCatalog(value, (reason) => {
+    return invalidCatalog(manifest, locale, declaredPath, reason);
+  });
 }
 
 function parityWarnings(

@@ -59,6 +59,15 @@ it('sets page text and headings in typography roles', async () => {
   expect(rule('\\.mndw-grid-tile__title')).not.toContain('font-size');
 });
 
+it('makes the plugin container an inline-size container named mndw-tile', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const rule = source.match(/\n\.mndw-grid-tile__mount\s*\{([^}]*)\}/u)?.[1] ?? '';
+
+  // Size containment would collapse the mount where fit-height and the mobile tile measure it at `height: auto`.
+  expect(rule).toContain('container: mndw-tile / inline-size;');
+  expect(rule).not.toMatch(/container-type:\s*(?:size|normal)/u);
+});
+
 it('removes first-heading margin inside settings tab panels', async () => {
   const source = await readFile(globalCss, 'utf8');
 
@@ -278,9 +287,12 @@ it('sizes the host controls from the shared touch target token', async () => {
   }
 
   expect(cssRuleBody(source, '.mndw-sidebar__link')).toContain(`min-height: ${token};`);
-  expect(cssRuleBody(source, '.mndw-order-card__handle')).toContain(`min-height: ${token};`);
-  expect(cssRuleBody(source, '.mndw-order-card__moves mndw-button')).toContain(`min-width: ${token};`);
-  expect(cssRuleBody(source, '.mndw-order-card__moves mndw-button')).toContain(`min-height: ${token};`);
+  expect(cssRuleBody(source, '.mndw-order-card__handle,\n.mndw-order-card__moves mndw-button')).toContain(
+    `min-width: ${token};`,
+  );
+  expect(cssRuleBody(source, '.mndw-order-card__handle,\n.mndw-order-card__moves mndw-button')).toContain(
+    `min-height: ${token};`,
+  );
   expect(toast).toMatch(/\.mndw-toast__dismiss\s*\{[^}]*min-width: var\(--mndw-target-min\);/u);
   expect(dialog).toMatch(/\.mndw-overlay-dialog__close\s*\{[^}]*min-height: var\(--mndw-target-min\);/u);
   // The token is a bare `0` with a mouse, which `max()` and `calc()` reject: the whole declaration would be dropped.

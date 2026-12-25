@@ -20,6 +20,7 @@ const pluginContextServices = {
   eventStream: services.eventStream,
   rci: services.rci,
   interfaces: services.interfaces,
+  policies: services.policies,
   sessionExpiry: services.sessionExpiry,
   theme: services.theme,
   tickerPool: services.tickerPool,
@@ -30,6 +31,7 @@ const pluginContextServices = {
 
 /**
  * Svelte action: adopts the shared tile controller's frame into this flow shell.
+ * The controller attaches the frame before it mounts a new plugin, so the plugin measures a connected container.
  * appendChild reparents the live DOM node from wherever it was (a destroyed desktop
  * grid item, a previous mobile mount) without remounting the plugin. No detach on
  * destroy — the controller keeps owning the frame; the next shell adopts it.
@@ -50,15 +52,12 @@ function adoptTile(node: HTMLElement, tileId: string): void {
     `${parsed.pluginName}:${parsed.counter}`,
     onRemoveRequest,
     services.pluginStylesheets,
+    {layout: 'mobile', attach: (frame) => node.appendChild(frame)},
   );
 
   if (controller === null) {
     node.remove();
-
-    return;
   }
-
-  node.appendChild(controller.frame);
 }
 </script>
 

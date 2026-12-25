@@ -1,0 +1,84 @@
+.tile-size-widget {
+  display: grid;
+  gap: var(--mndw-space-3);
+  color: var(--mndw-text);
+  font-family: var(--mndw-font-sans);
+}
+
+.tile-size-widget .stat {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--mndw-space-2);
+}
+
+.tile-size-widget .value {
+  font: var(--mndw-type-metric);
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-size-widget .caption,
+.tile-size-widget .note,
+.tile-size-widget .list dt {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+.tile-size-widget .list {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: var(--mndw-space-1) var(--mndw-space-3);
+  margin: 0;
+}
+
+.tile-size-widget .list dd {
+  margin: 0;
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+
+.tile-size-widget .chart {
+  position: relative;
+  height: var(--mndw-space-3);
+  border-radius: var(--mndw-radius-sm);
+  background: var(--mndw-surface-hover);
+}
+
+.tile-size-widget .fill {
+  height: 100%;
+  border-radius: inherit;
+  background: var(--mndw-accent);
+}
+
+.tile-size-widget .mark {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: var(--mndw-border-w);
+  background: var(--mndw-text);
+}
+
+.tile-size-widget .note {
+  margin: 0;
+}
+
+/* The host makes the plugin container a width container named `mndw-tile`, so a plain container query works with
+   any cut-off. This one stacks each row's value under its name below 30rem. */
+@container mndw-tile (width < 30rem) {
+  .tile-size-widget .list {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+
+  .tile-size-widget .list dd {
+    margin-bottom: var(--mndw-space-1);
+    text-align: start;
+  }
+}
+
+/* The host sets `data-mndw-tile-height` on the plugin container, which is above `.tile-size-widget`. A container
+   query cannot see the height, so an attribute selector hides the note on a short tile. `mndw validate` accepts the
+   `data-mndw-tile-*` attributes ahead of the plugin root class. */
+[data-mndw-tile-height='short'] .tile-size-widget .note {
+  display: none;
+}

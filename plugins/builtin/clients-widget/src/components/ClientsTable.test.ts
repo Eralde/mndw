@@ -14,7 +14,7 @@ let app: VueApp | null = null;
 
 const translator = createTestI18n({
   'column.name': 'Name',
-  'column.ip': 'IP address',
+  'column.address': 'IP address',
   'column.connection': 'Connection',
   'column.uptime': 'Uptime',
   'column.last-seen': 'Last seen',
@@ -49,7 +49,7 @@ function mount(props: Record<string, unknown> = {}): void {
   document.body.append(host);
   app = createApp(ClientsTable, {
     clients: [client()],
-    columnVisibility: {ip: true, connection: true, uptime: true, lastSeen: true},
+    columnVisibility: {address: true, connection: true, uptime: true, lastSeen: true},
     error: null,
     loading: false,
     rssiThresholds: DEFAULT_RSSI_THRESHOLDS,
@@ -112,7 +112,7 @@ describe('ClientsTable', () => {
 
     expect(el).not.toBeNull();
     expect(el?.columns.map((column) => column.id))
-      .toEqual(['name', 'ip', 'connection', 'uptime', 'lastSeen']);
+      .toEqual(['name', 'address', 'connection', 'uptime', 'lastSeen']);
     expect(el?.rows).toHaveLength(1);
     expect(el?.rowKey).toBe('mac');
     expect(el?.columnMenu).toBe(false);
@@ -127,7 +127,8 @@ describe('ClientsTable', () => {
     await el?.updateComplete;
 
     expect(el?.getAttribute('layout')).toBe('auto');
-    expect(el?.getAttribute('min-width')).toBe('36rem');
+    // The floor of 36rem keeps the columns readable; on a wider tile the table grows to fill it.
+    expect(el?.getAttribute('min-width')).toBe('max(36rem, 100%)');
     expect(el?.hasAttribute('sticky-header')).toBe(true);
   });
 
@@ -149,15 +150,20 @@ describe('ClientsTable', () => {
       expect(tableRule).not.toMatch(/(?<!max-)height:\s*100%/);
     });
 
+    it('drops the last row border that would double the viewport border', () => {
+      expect(rule('.clients-table')).toMatch(/--mndw-table-last-row-border:\s*0/);
+      expect(rule('.clients-table::part(viewport)')).toMatch(/border:\s*1px solid/);
+    });
+
     it('does not stretch the scrolling viewport to the tile height', () => {
       expect(rule('.clients-table::part(viewport)')).not.toMatch(/(?<!max-|min-)height:\s*100%/);
     });
   });
 
   it('derives hiddenColumns from columnVisibility', async () => {
-    mount({columnVisibility: {ip: false, connection: true, uptime: false, lastSeen: true}});
+    mount({columnVisibility: {address: false, connection: true, uptime: false, lastSeen: true}});
     await nextTick();
 
-    expect([...(table()?.hiddenColumns ?? [])].sort()).toEqual(['ip', 'uptime']);
+    expect([...(table()?.hiddenColumns ?? [])].sort()).toEqual(['address', 'uptime']);
   });
 });

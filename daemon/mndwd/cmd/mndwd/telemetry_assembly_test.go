@@ -104,6 +104,10 @@ func TestAssembleTelemetryUsesCapability(t *testing.T) {
 			t.Error("NTP source is nil")
 		}
 
+		if config.RadioSampler == nil {
+			t.Error("radio sampler is nil")
+		}
+
 		config.Clock = assemblyTestClock{}
 		config.FS = ringtest.NewMemFS()
 		config.DesiredEnabled = func() bool { return true }

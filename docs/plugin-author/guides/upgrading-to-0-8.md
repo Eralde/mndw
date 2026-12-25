@@ -17,6 +17,7 @@ The breaking changes are:
 - [Update the package ranges](#update-package-ranges).
 - [Replace shared state styles](#replace-shared-state-styles).
 - [Use the host page title](#use-the-host-page-title).
+- [Update table row reordering](#update-table-row-reordering).
 
 ## Update package ranges
 
@@ -100,6 +101,41 @@ export function updateTileTitle(ctx: PluginContext): void {
 `setTileTitle` is deprecated but still works in 0.8, so a plugin that keeps calling it needs no change to run. Plugins
 made with `mndw create` from 0.8 on use `ctx.tile.setTitle`. A plugin build that must also run on mndw 0.7 has no
 `ctx.tile`; the [tile header guide](/guides/tile-header) shows how to check for it.
+
+## Read the tile size with `ctx.tile.size`
+
+A widget can now read the size of its tile in pixels, in the desktop grid and in the mobile layout, from
+`ctx.tile.size` and `ctx.tile.size$`, and style it with the `mndw-tile` container. The [tile size guide](/guides/tile-size)
+has the classes, the cut-offs and the examples.
+
+`PluginInstance.onResize` is deprecated. It keeps working in 0.8 with the same timing, and the next breaking release
+removes it. Replace it with `ctx.tile.size$`, whose `grid` field carries the same numbers:
+
+```ts
+import type {PluginContext} from '@mndw/sdk';
+
+export function followGridSize(ctx: PluginContext, container: HTMLElement): void {
+  if (ctx.kind === 'widget') {
+    // Before: onResize({w, h}) { container.dataset.size = `${w}x${h}`; }
+    ctx.tile.size$.subscribe(({grid}) => {
+      container.dataset.size = grid === null ? 'mobile' : `${grid.w}x${grid.h}`;
+    });
+  }
+}
+```
+
+A plugin build that must also run on mndw 0.7 has no `ctx.tile`, so it keeps `onResize` there. The
+[tile header guide](/guides/tile-header) shows the `'tile' in ctx` check.
+
+## Update table row reordering
+
+For `<mndw-table reorderable>`, an arrow key on the handle no longer moves a row immediately. Focus the handle and
+press Space or Enter to pick the row up, use the arrows to choose a place, then press Space or Enter to drop it.
+Escape cancels. Pointer dragging uses the same `mndwrowreorder` event. Keep writing the requested order back to
+`table.rows` in the event handler. Set `reorder-buttons` to show Move up and Move down buttons for users who prefer
+single-action controls. The handle's accessible name changed from `Select {rowName}` (the checkbox's name) to
+`Reorder {rowName}`. The Russian moved announcement also changed from `{rowName} перемещена на позицию {pos} из
+{total}` to `{label}: позиция {pos} из {total}`.
 
 ## What else is new
 

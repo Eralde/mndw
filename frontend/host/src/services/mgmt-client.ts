@@ -13,6 +13,8 @@ import {
   MGMT_INSTALL_MARGIN_MS,
   MGMT_INSTALL_TIMEOUT_MS,
   MGMT_LIST_URL,
+  MGMT_MENU_ICONS_URL,
+  MGMT_MENU_URL,
   MGMT_MUTATION_TIMEOUT_MS,
   MGMT_PALETTE_URL,
   MGMT_RESTART_URL,
@@ -20,6 +22,8 @@ import {
   MGMT_TELEMETRY_URL,
   MGMT_UPLOAD_URL,
 } from '../constants.js';
+import {type MenuLayoutV1, menuLayoutSchema} from '../layout/menu/menu-layout.js';
+import {type UploadedMenuIcon, menuIconCreatedSchema, menuIconListSchema} from '../layout/menu/menu-icon-library.js';
 import {decodeMgmtList, decodeMgmtListEntry} from '../runtime/mgmt-list-schema.js';
 import {decodeDeviceHardware, emptySwitchports} from '../runtime/device-info-schema.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
@@ -27,6 +31,27 @@ import {getDaemonLimits, rememberDaemonLimits} from './daemon-limits.js';
 import type {UserFacingDaemonErrorCode} from './daemon-error-code.generated.js';
 import {isNonEmptyString, isRecord} from './json.js';
 import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
+import {
+  type RepositoryCatalog,
+  type RepositoryStatus,
+  decodeRepositoryCatalog,
+  decodeRepositoryStatus,
+} from './repository-schema.js';
+
+const MGMT_REPOSITORY_URL = '/api/mgmt/repository';
+const MGMT_REPOSITORY_SETTINGS_URL = '/api/mgmt/repository/settings';
+const MGMT_REPOSITORY_REFRESH_URL = '/api/mgmt/repository/refresh';
+const MGMT_REPOSITORY_CATALOG_URL = '/api/mgmt/repository/catalog';
+const MGMT_REPOSITORY_INSTALL_URL = '/api/mgmt/repository/install';
+/** How long the daemon lets one repository refresh run. */
+export const MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS = 20_000;
+/** The host waits longer than the daemon so the daemon's answer, even a failure, arrives first. */
+export const MGMT_REPOSITORY_REFRESH_TIMEOUT_MS = MGMT_REPOSITORY_DAEMON_REFRESH_DEADLINE_MS + 10_000;
+/** Saving the setting waits for a running refresh to end (the daemon forgets the old catalog), so it waits as long. */
+export const MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS = MGMT_REPOSITORY_REFRESH_TIMEOUT_MS;
+
+/** What the repository setting form sends: an address with an optional public key, or the compiled default. */
+export type RepositorySettingsRequest = {address: string; publicKey?: string} | {useDefault: true};
 
 export interface UploadResult {
   /**
@@ -76,9 +101,33 @@ const makeMgmtError = (message: string, code: string, detail?: unknown, status?:
   return new MgmtError(message, code, detail, status);
 };
 
+export interface MenuWriteOptions {
+  /** Lets the request outlive the page: used when the page is being left with a write still pending. */
+  keepalive?: boolean;
+}
+
+export interface MenuIconUploadResult {
+  icon: UploadedMenuIcon;
+  /** False when the library held the same bytes already: the answer is the icon stored before. */
+  created: boolean;
+}
+
 export interface MgmtClient {
   listPlugins(): Promise<PluginListEntry[]>;
   uploadPlugin(file: File): Promise<UploadResult>;
+  /** The repository setting and the result of the last check; it never fetches. */
+  getRepository(): Promise<RepositoryStatus>;
+  /**
+   * Sets the address and optional public key, or returns to the default. A `BAD_REQUEST` error's `detail` names the
+   * field: `address`, `publicKey` or `useDefault`.
+   */
+  setRepositorySettings(settings: RepositorySettingsRequest): Promise<RepositoryStatus>;
+  /** Fetches and verifies the repository index now. The daemon answers 200 with the outcome in `result`. */
+  refreshRepository(): Promise<RepositoryStatus>;
+  /** The stored verified catalog resolved for this device; it never fetches. */
+  getRepositoryCatalog(): Promise<RepositoryCatalog>;
+  /** Installs the offered version of a catalog plugin; the answer is the same as an upload's. */
+  installFromRepository(name: string, version: string): Promise<UploadResult>;
   /** `update` is the digest of the staged update being decided; it is required for an installed plugin's update. */
   approvePlugin(name: string, update?: string): Promise<PluginListEntry>;
   enablePlugin(name: string): Promise<PluginListEntry>;
@@ -98,11 +147,21 @@ export interface MgmtClient {
   getPalette(): Promise<PaletteTokenMap | null>;
   putPalette(palette: PaletteTokenMap): Promise<void>;
   deletePalette(): Promise<void>;
+  /** The layout stored on the device, or null when none is stored. A body the host cannot decode is an error. */
+  getMenu(): Promise<MenuLayoutV1 | null>;
+  putMenu(layout: MenuLayoutV1, options?: MenuWriteOptions): Promise<void>;
+  /** Removes the stored layout; the computed default applies again. */
+  deleteMenu(options?: MenuWriteOptions): Promise<void>;
+  /** The icon library in upload order. A body the host cannot decode is an error. */
+  getMenuIcons(): Promise<UploadedMenuIcon[]>;
+  uploadMenuIcon(name: string, svg: string): Promise<MenuIconUploadResult>;
+  /** Removes the icon; the device also clears it from every group of the stored menu. */
+  deleteMenuIcon(id: string): Promise<void>;
   getTelemetry(): Promise<{enabled: boolean}>;
   setTelemetry(enabled: boolean): Promise<void>;
 }
 
-export type MgmtTimeoutKind = 'read' | 'mutation' | 'install';
+export type MgmtTimeoutKind = 'read' | 'mutation' | 'install' | 'repository-refresh' | 'repository-settings';
 export type MutationOutcome = 'ok' | 'ambiguous' | 'rejected-maintenance' | 'error';
 
 function timeoutMs(kind: MgmtTimeoutKind): number {
@@ -111,6 +170,10 @@ function timeoutMs(kind: MgmtTimeoutKind): number {
       return API_TIMEOUT_MS;
     case 'mutation':
       return MGMT_MUTATION_TIMEOUT_MS;
+    case 'repository-refresh':
+      return MGMT_REPOSITORY_REFRESH_TIMEOUT_MS;
+    case 'repository-settings':
+      return MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS;
     case 'install': {
       const known = getDaemonLimits();
 
@@ -222,6 +285,28 @@ export function createMgmtClient(
     throw new MgmtError('The device returned an unexpected response.', 'UNKNOWN');
   }
 
+  async function decodeInstallResponse(response: Response): Promise<UploadResult> {
+    if (response.status === 201 || response.status === 202) {
+      const entry = decodeMgmtListEntry(await rest.parseJson(response));
+
+      if (response.status === 201) {
+        return {status: 'installed', entry};
+      }
+
+      return {status: entry.pendingUpdate === undefined ? 'pending' : 'update', entry};
+    }
+
+    throw await rest.errorFromResponse(response);
+  }
+
+  function decodeWire<T>(decode: (body: unknown) => T, body: unknown): T {
+    try {
+      return decode(body);
+    } catch {
+      throw malformedApiResponse(makeMgmtError);
+    }
+  }
+
   async function postName(url: string, name: string, kind: MgmtTimeoutKind, update?: string): Promise<Response> {
     return await rest.request(url, {
       method: 'POST',
@@ -245,24 +330,74 @@ export function createMgmtClient(
     async uploadPlugin(file: File): Promise<UploadResult> {
       // Deliberately unbounded: a 10 MiB plugin over a slow link legitimately outlives
       // API_TIMEOUT_MS, and aborting a partial upload would be a regression.
-      const response = await rest.request(MGMT_UPLOAD_URL, {
-        method: 'POST',
-        headers: {'Content-Type': 'application/zip'},
-        body: file,
-        response: 'raw',
-      });
+      const response = await rest.request(
+        MGMT_UPLOAD_URL,
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/zip'},
+          body: file,
+          response: 'raw',
+        },
+      );
 
-      if (response.status === 201 || response.status === 202) {
-        const entry = decodeMgmtListEntry(await rest.parseJson(response));
+      return await decodeInstallResponse(response);
+    },
 
-        if (response.status === 201) {
-          return {status: 'installed', entry};
-        }
+    async getRepository(): Promise<RepositoryStatus> {
+      const body = await rest.request(MGMT_REPOSITORY_URL, {method: 'GET', signal: timeout('read')});
 
-        return {status: entry.pendingUpdate === undefined ? 'pending' : 'update', entry};
-      }
+      return decodeWire(decodeRepositoryStatus, body);
+    },
 
-      throw await rest.errorFromResponse(response);
+    async setRepositorySettings(settings: RepositorySettingsRequest): Promise<RepositoryStatus> {
+      const json = 'useDefault' in settings
+        ? {useDefault: true}
+        : {
+          address: settings.address,
+          ...(settings.publicKey === undefined ? {} : {publicKey: settings.publicKey}),
+        };
+      const body = await rest.request(
+        MGMT_REPOSITORY_SETTINGS_URL,
+        {
+          method: 'POST',
+          json,
+          signal: timeout('repository-settings'),
+        },
+      );
+
+      return decodeWire(decodeRepositoryStatus, body);
+    },
+
+    async refreshRepository(): Promise<RepositoryStatus> {
+      const body = await rest.request(
+        MGMT_REPOSITORY_REFRESH_URL,
+        {
+          method: 'POST',
+          signal: timeout('repository-refresh'),
+        },
+      );
+
+      return decodeWire(decodeRepositoryStatus, body);
+    },
+
+    async getRepositoryCatalog(): Promise<RepositoryCatalog> {
+      const body = await rest.request(MGMT_REPOSITORY_CATALOG_URL, {method: 'GET', signal: timeout('read')});
+
+      return decodeWire(decodeRepositoryCatalog, body);
+    },
+
+    async installFromRepository(name: string, version: string): Promise<UploadResult> {
+      // Unbounded like an upload: the daemon downloads up to 10 MiB and bounds the request itself.
+      const response = await rest.request(
+        MGMT_REPOSITORY_INSTALL_URL,
+        {
+          method: 'POST',
+          json: {name, version},
+          response: 'raw',
+        },
+      );
+
+      return await decodeInstallResponse(response);
     },
 
     approvePlugin: (name, update) => mutateEntry(MGMT_APPROVE_URL, name, update),
@@ -396,6 +531,99 @@ export function createMgmtClient(
       await expectNoContent(response);
     },
 
+    async getMenu(): Promise<MenuLayoutV1 | null> {
+      const body = await rest.request(MGMT_MENU_URL, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: timeout('read'),
+      });
+
+      if (!isRecord(body) || !Object.prototype.hasOwnProperty.call(body, 'menu')) {
+        throw new MgmtError('The device returned an unexpected menu response.', 'UNKNOWN');
+      }
+
+      if (body.menu === null) {
+        return null;
+      }
+
+      const layout = menuLayoutSchema.safeParse(body.menu);
+
+      if (!layout.success) {
+        throw new MgmtError('The device returned an unexpected menu response.', 'UNKNOWN');
+      }
+
+      return layout.data;
+    },
+
+    async putMenu(layout: MenuLayoutV1, options?: MenuWriteOptions): Promise<void> {
+      const response = await rest.request(MGMT_MENU_URL, {
+        method: 'PUT',
+        json: layout,
+        ...(options?.keepalive === true ? {keepalive: true} : {}),
+        signal: timeout('mutation'),
+        response: 'raw',
+      });
+
+      await expectNoContent(response);
+    },
+
+    async deleteMenu(options?: MenuWriteOptions): Promise<void> {
+      const response = await rest.request(MGMT_MENU_URL, {
+        method: 'DELETE',
+        ...(options?.keepalive === true ? {keepalive: true} : {}),
+        signal: timeout('mutation'),
+        response: 'raw',
+      });
+
+      await expectNoContent(response);
+    },
+
+    async getMenuIcons(): Promise<UploadedMenuIcon[]> {
+      const body = await rest.request(MGMT_MENU_ICONS_URL, {
+        method: 'GET',
+        cache: 'no-store',
+        signal: timeout('read'),
+      });
+      const decoded = menuIconListSchema.safeParse(body);
+
+      if (!decoded.success) {
+        throw new MgmtError('The device returned an unexpected icon list.', 'UNKNOWN');
+      }
+
+      return decoded.data.icons;
+    },
+
+    async uploadMenuIcon(name: string, svg: string): Promise<MenuIconUploadResult> {
+      const response = await rest.request(MGMT_MENU_ICONS_URL, {
+        method: 'POST',
+        json: {name, svg},
+        signal: timeout('mutation'),
+        response: 'raw',
+      });
+
+      if (response.status !== 200 && response.status !== 201) {
+        throw new MgmtError('The device returned an unexpected response.', 'UNKNOWN');
+      }
+
+      const decoded = menuIconCreatedSchema.safeParse(await rest.parseJson(response));
+
+      if (!decoded.success) {
+        throw new MgmtError('The device returned an unexpected icon.', 'UNKNOWN');
+      }
+
+      return {icon: decoded.data.icon, created: response.status === 201};
+    },
+
+    async deleteMenuIcon(id: string): Promise<void> {
+      const response = await rest.request(`${MGMT_MENU_ICONS_URL}/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+        signal: timeout('mutation'),
+        response: 'raw',
+      });
+
+      await expectNoContent(response);
+    },
+
     async getTelemetry(): Promise<{enabled: boolean}> {
       const body = await rest.request(MGMT_TELEMETRY_URL, {method: 'GET', signal: timeout('read')});
 
@@ -457,6 +685,12 @@ export const MESSAGE_KEYS: Record<UserFacingDaemonErrorCode, string> = {
   RCI_FIRMWARE_UNSUPPORTED: 'errors.rci-firmware-unsupported',
   RCI_SOCKET_START_FAILED: 'errors.rci-socket-start-failed',
   RCI_TOKEN_INVALID: 'errors.rci-token-invalid',
+  REPOSITORY_ARCHIVE_MISMATCH: 'errors.repository-archive-mismatch',
+  REPOSITORY_DOWNLOAD_FAILED: 'errors.repository-download-failed',
+  REPOSITORY_INCOMPATIBLE: 'errors.repository-incompatible',
+  REPOSITORY_NOT_CONFIGURED: 'errors.repository-not-configured',
+  REPOSITORY_UNAVAILABLE: 'errors.repository-unavailable',
+  REPOSITORY_VERSION_NOT_FOUND: 'errors.repository-version-not-found',
   REQUEST_TIMEOUT: 'errors.request-timeout',
   ROUTE_NOT_FOUND: 'errors.route-not-found',
   SCRIPT_FAILED: 'errors.script-failed',

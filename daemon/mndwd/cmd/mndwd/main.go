@@ -34,10 +34,12 @@ import (
 	"mndwd/internal/listen"
 	daemonlogging "mndwd/internal/logging"
 	"mndwd/internal/manifest"
+	"mndwd/internal/menu"
 	"mndwd/internal/mgmt"
 	"mndwd/internal/opkg"
 	"mndwd/internal/palette"
 	"mndwd/internal/pluginhost/services"
+	"mndwd/internal/pluginrepo"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
@@ -337,6 +339,7 @@ type mgmtServices struct {
 	telemetrySession     mgmt.TelemetrySession
 	deviceFacts          mgmt.DeviceFactsLearner
 	events               *events.InternalPublisher
+	repository           mgmt.RepositoryService
 }
 
 type accessAssembly struct {
@@ -435,10 +438,33 @@ var hostExecutable = os.Executable
 func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store, verifier *authz.Verifier, logger *slog.Logger, lifetime context.Context) (*components, error) {
 	cfg = cfg.withDefaults()
 
+	repositoryKeys, err := parseRepositoryKeyList(cfg.RepositoryKeys)
+	if err != nil {
+		return &components{}, fmt.Errorf("repository keys: %w", err)
+	}
+
+	activeRepository, _ := mgmt.ResolveRepository(store.Snapshot().Settings.Repository,
+		pluginrepo.Repo{URL: cfg.RepositoryURL, Keys: repositoryKeys})
+
+	var repository mgmt.RepositoryService
+	openedRepository, err := pluginrepo.New(pluginrepo.Config{
+		Dir: filepath.Join(cfg.DataDir, "repository"), RootsFile: cfg.RepositoryCAFile, ActiveRepo: activeRepository,
+	})
+	if err != nil {
+		logger.Warn("plugin repository store unavailable", "error", err)
+	} else {
+		repository = openedRepository
+	}
+
 	// First, before anything is built that would need a cleanup.
 	hostExecutablePath, err := resolveHostExecutable(hostExecutable)
 	if err != nil {
 		return &components{}, err
+	}
+
+	menuStore, err := menu.OpenWithIcons(cfg.MenuFile(), cfg.MenuIconsFile(), logger)
+	if err != nil {
+		return &components{}, fmt.Errorf("open menu store: %w", err)
 	}
 
 	eventBus := events.NewBus()
@@ -547,6 +573,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		telemetrySession:     adaptTelemetrySession(access.session.service),
 		deviceFacts:          sessionDeviceFacts(access.session.service),
 		events:               internalPublisher,
+		repository:           repository,
 	})
 	deviceFetcher, deviceInfoErr := deviceinfo.NewHTTPFetcher(cfg.DeviceURL, logger, deviceinfo.FetcherOptions{})
 
@@ -555,6 +582,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	}
 
 	registerPalette(mux, mgmtMux, paletteStore, logger)
+	registerMenu(mgmtMux, menuStore, logger)
 
 	gateway := registerPlugins(mux, core, intake)
 	frontDoorErr := registerFrontDoor(mux, cfg, logger, verifier, eventSessions, reg)
@@ -691,6 +719,7 @@ func rejectWebSocketBody(logger *slog.Logger, next http.Handler) http.Handler {
 // registerMgmt mounts the session-gated management surface and returns its mux so
 // other session-gated routes (e.g. protected palette) can share the gate.
 func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake, services mgmtServices) (*http.ServeMux, func()) {
+	repositoryKeys, _ := parseRepositoryKeyList(core.cfg.RepositoryKeys)
 	mgmtHandler := mgmt.New(mgmt.Config{
 		StagingDir:                        core.cfg.StagingDir(),
 		UserPluginsDir:                    core.cfg.UserPluginsDir,
@@ -709,6 +738,9 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		TelemetrySession:                  services.telemetrySession,
 		DeviceFacts:                       services.deviceFacts,
 		EventPublisher:                    services.events,
+		RepositoryService:                 services.repository,
+		DefaultRepository:                 pluginrepo.Repo{URL: core.cfg.RepositoryURL, Keys: repositoryKeys},
+		DaemonVersion:                     version,
 	})
 
 	mgmtMux := http.NewServeMux()
@@ -750,6 +782,11 @@ func registerPalette(mux *http.ServeMux, mgmtMux *http.ServeMux, paletteStore *p
 
 	paletteHandler.RegisterPublic(mux)
 	paletteHandler.RegisterProtected(mgmtMux)
+}
+
+// registerMenu mounts the session-gated menu and icon library routes.
+func registerMenu(mgmtMux *http.ServeMux, menuStore *menu.Store, logger *slog.Logger) {
+	menu.NewHandler(menuStore, logger).RegisterProtected(mgmtMux)
 }
 
 // registerPlugins mounts the single manifest backend gateway.

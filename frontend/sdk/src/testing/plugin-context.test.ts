@@ -3,6 +3,7 @@ import {Subject, of} from 'rxjs';
 import {describe, expect, expectTypeOf, it, vi} from 'vitest';
 import type {PageHeaderPlacement} from '../page.js';
 import type {WidgetPluginContext} from '../context.js';
+import type {TileSize} from '../tile.js';
 import type {MndwEvent} from '../event-schema.js';
 import {createTestI18n} from './i18n.js';
 import {createTestPluginContext} from './plugin-context.js';
@@ -594,5 +595,107 @@ describe('createTestPluginContext', () => {
     expect(signal?.aborted).toBe(true);
     await expect(pending).resolves.toBe(false);
     expect(fixture.requestUnload()).toBe(true);
+  });
+});
+
+describe('createTestPluginContext tile size', () => {
+  it('starts at 480×240 in the desktop grid and emits the current size on subscribe', () => {
+    const fixture = createTestPluginContext();
+    const seen: TileSize[] = [];
+
+    fixture.context.tile.size$.subscribe((size) => seen.push(size));
+
+    expect(fixture.context.tile.size).toEqual({
+      layout: 'grid',
+      width: 480,
+      height: 240,
+      widthClass: 'medium',
+      heightClass: 'medium',
+      grid: {w: 4, h: 4},
+    });
+    expect(seen).toEqual([fixture.context.tile.size]);
+  });
+
+  it('takes an initial size and derives its classes', () => {
+    const fixture = createTestPluginContext({tile: {size: {width: 300, height: 150, grid: {w: 3, h: 2}}}});
+
+    expect(fixture.context.tile.size).toMatchObject({
+      width: 300,
+      height: 150,
+      widthClass: 'narrow',
+      heightClass: 'short',
+      grid: {w: 3, h: 2},
+    });
+  });
+
+  it('derives the classes in setTileSize and emits once per real change', () => {
+    const fixture = createTestPluginContext();
+    const seen: TileSize[] = [];
+
+    fixture.context.tile.size$.subscribe((size) => seen.push(size));
+    fixture.setTileSize({width: 700});
+    fixture.setTileSize({width: 700});
+    fixture.setTileSize({height: 420});
+
+    expect(seen.map(({widthClass, heightClass}) => [widthClass, heightClass])).toEqual([
+      ['medium', 'medium'],
+      ['wide', 'medium'],
+      ['wide', 'tall'],
+    ]);
+    expect(fixture.context.tile.size).toBe(seen[2]);
+  });
+
+  it('has no height and no grid in the mobile layout and restores them going back', () => {
+    const fixture = createTestPluginContext();
+
+    fixture.setTileSize({layout: 'mobile', width: 340, height: 500});
+
+    expect(fixture.context.tile.size).toEqual({
+      layout: 'mobile',
+      width: 340,
+      height: null,
+      widthClass: 'narrow',
+      heightClass: 'auto',
+      grid: null,
+    });
+
+    fixture.setTileSize({layout: 'grid'});
+
+    expect(fixture.context.tile.size).toMatchObject({layout: 'grid', height: 240, heightClass: 'medium'});
+    expect(fixture.context.tile.size.grid).toEqual({w: 4, h: 4});
+  });
+
+  it('keeps an explicit null grid in the grid layout', () => {
+    const fixture = createTestPluginContext({tile: {size: {grid: null}}});
+
+    fixture.setTileSize({width: 300});
+
+    expect(fixture.context.tile.size).toMatchObject({layout: 'grid', width: 300, grid: null});
+  });
+
+  it('rejects a width or height that is not a finite length', () => {
+    const fixture = createTestPluginContext();
+
+    expect(() => fixture.setTileSize({width: Number.NaN})).toThrow(TypeError);
+    expect(() => fixture.setTileSize({height: -1})).toThrow(TypeError);
+  });
+
+  it('completes size$ on unmount and freezes the size', () => {
+    const fixture = createTestPluginContext();
+    const complete = vi.fn();
+    const last = fixture.context.tile.size;
+
+    fixture.context.tile.size$.subscribe({complete});
+    fixture.unmount();
+    fixture.setTileSize({width: 900});
+
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(fixture.context.tile.size).toBe(last);
+  });
+
+  it('is a widget-only fixture feature', () => {
+    const page = createTestPluginContext({kind: 'page'});
+
+    expect(() => page.setTileSize({width: 300})).toThrow(/widget fixture/u);
   });
 });

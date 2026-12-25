@@ -33,6 +33,13 @@ export const UI_STYLE_PAGES: readonly UiCatalogEntry[] = [
 // A-Z by the first tag, so a reader finds an element by its name.
 export const UI_COMPONENT_PAGES: readonly UiCatalogEntry[] = [
   {
+    slug: 'reorder',
+    title: 'Reorder a list',
+    sidebarTitle: 'Reorder a list',
+    summary: 'Pointer drag, keyboard pick-up, move buttons, and announcements for a list you render.',
+    tags: ['attachReorder'],
+  },
+  {
     slug: 'accordion',
     title: '<mndw-accordion>',
     sidebarTitle: '&lt;mndw-accordion&gt;',

@@ -78,6 +78,139 @@ func TestOpenCreatesEmptyStateFile(t *testing.T) {
 	}
 }
 
+func TestOpenMigratesRenamedBuiltinAndCapabilityGrantsOnce(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	original := `{"version":1,"plugins":{"cpu-temp-widget":{"name":"cpu-temp-widget","source":"builtin","approval":"approved","enabled":false,"version":"0.1.5","label":"Old label","manifest":{"manifestVersion":1,"name":"cpu-temp-widget","version":"0.1.5","type":"widget","label":"Old label"}}},"capabilityGrants":{"cpu-temp-widget":{"persistent-rci-session:read":true,"persistent-rci-session:write":false},"temperature-widget":{"persistent-rci-session:read":false}},"audit":[]}`
+
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatalf("seed state: %v", err)
+	}
+
+	firstOpen, err := Open(path)
+	if err != nil {
+		t.Fatalf("first Open: %v", err)
+	}
+
+	snapshot := firstOpen.Snapshot()
+
+	if _, exists := snapshot.Plugins["cpu-temp-widget"]; exists {
+		t.Fatal("old builtin record remains after migration")
+	}
+
+	plugin := snapshot.Plugins["temperature-widget"]
+
+	if plugin == nil || plugin.Name != "temperature-widget" || plugin.Enabled ||
+		plugin.Version != "0.1.5" || plugin.Label != "Old label" {
+		t.Fatalf("renamed builtin = %+v, want identity moved and other metadata retained", plugin)
+	}
+
+	var refreshedManifest struct {
+		Name    string `json:"name"`
+		Version string `json:"version"`
+		Label   string `json:"label"`
+	}
+
+	if decodeErr := json.Unmarshal(plugin.Manifest, &refreshedManifest); decodeErr != nil {
+		t.Fatalf("decode refreshed builtin manifest: %v", decodeErr)
+	}
+
+	if refreshedManifest.Name != "temperature-widget" || refreshedManifest.Version != "0.1.5" ||
+		refreshedManifest.Label != "Old label" {
+		t.Fatalf("refreshed manifest = %+v, want name-only update", refreshedManifest)
+	}
+
+	grants := snapshot.CapabilityGrants["temperature-widget"]
+	readGrant, hasReadGrant := grants["persistent-rci-session:read"]
+	writeGrant, hasWriteGrant := grants["persistent-rci-session:write"]
+
+	if !hasReadGrant || readGrant || !hasWriteGrant || writeGrant {
+		t.Fatalf("merged grants = %#v, want destination read=false and old write=false present", grants)
+	}
+
+	if _, exists := snapshot.CapabilityGrants["cpu-temp-widget"]; exists {
+		t.Fatal("old capability grant map remains after migration")
+	}
+
+	afterFirstOpen, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read migrated state: %v", err)
+	}
+
+	secondOpen, err := Open(path)
+	if err != nil {
+		t.Fatalf("second Open: %v", err)
+	}
+
+	afterSecondOpen, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read state after second Open: %v", err)
+	}
+
+	if !bytes.Equal(afterSecondOpen, afterFirstOpen) {
+		t.Fatalf("second Open changed state:\nfirst:  %s\nsecond: %s", afterFirstOpen, afterSecondOpen)
+	}
+
+	if got := secondOpen.Snapshot().Plugins["temperature-widget"]; got == nil || got.Enabled {
+		t.Fatalf("second-open plugin = %+v, want same disabled record", got)
+	}
+}
+
+func TestOpenDoesNotMoveGrantsForRenamedUserPlugin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	original := `{"version":1,"plugins":{"cpu-temp-widget":{"name":"cpu-temp-widget","source":"upload","approval":"approved","enabled":true,"manifest":{"manifestVersion":1,"name":"cpu-temp-widget"}}},"capabilityGrants":{"cpu-temp-widget":{"persistent-rci-session:read":true}},"audit":[]}`
+
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatalf("seed state: %v", err)
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	snapshot := store.Snapshot()
+
+	if plugin := snapshot.Plugins["cpu-temp-widget"]; plugin == nil || plugin.Source != SourceUpload {
+		t.Fatalf("old-name user plugin = %+v, want record preserved", plugin)
+	}
+
+	if _, exists := snapshot.CapabilityGrants["temperature-widget"]; exists {
+		t.Fatalf("user plugin grants moved to new builtin name: %#v", snapshot.CapabilityGrants["temperature-widget"])
+	}
+
+	if !snapshot.CapabilityGrants["cpu-temp-widget"]["persistent-rci-session:read"] {
+		t.Fatal("old-name user plugin grant was not kept")
+	}
+}
+
+func TestOpenKeepsNewBuiltinRecordWhenBothRenameNamesExist(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	original := `{"version":1,"plugins":{"cpu-temp-widget":{"name":"cpu-temp-widget","source":"builtin","approval":"approved","enabled":false,"manifest":{"manifestVersion":1,"name":"cpu-temp-widget"}},"temperature-widget":{"name":"temperature-widget","source":"builtin","approval":"approved","enabled":true,"manifest":{"manifestVersion":1,"name":"temperature-widget"}}},"capabilityGrants":{"cpu-temp-widget":{"persistent-rci-session:read":true},"temperature-widget":{"persistent-rci-session:read":false}},"audit":[]}`
+
+	if err := os.WriteFile(path, []byte(original), 0o600); err != nil {
+		t.Fatalf("seed state: %v", err)
+	}
+
+	store, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+
+	snapshot := store.Snapshot()
+
+	if _, exists := snapshot.Plugins["cpu-temp-widget"]; exists {
+		t.Fatal("old builtin record remains after migration")
+	}
+
+	if plugin := snapshot.Plugins["temperature-widget"]; plugin == nil || !plugin.Enabled {
+		t.Fatalf("new builtin record = %+v, want existing enabled record to win", plugin)
+	}
+
+	if snapshot.CapabilityGrants["temperature-widget"]["persistent-rci-session:read"] {
+		t.Fatal("old grant overwrote an existing new-name grant")
+	}
+}
+
 func TestReadOnlyLoadsStateWithoutChangingFilesystem(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "state.json")
 	data := []byte(`{"version":1,"plugins":{},"audit":[]}`)
@@ -1180,5 +1313,62 @@ func TestPendingUpdateCloneIsDeep(t *testing.T) {
 		stored.PendingUpdate.Phase != PendingUpdatePhaseStaged || stored.PendingUpdate.Origin.KeyID != origin.KeyID ||
 		stored.Origin.KeyID != origin.KeyID {
 		t.Fatalf("stored pending update aliased a returned clone: %+v", stored.PendingUpdate)
+	}
+}
+
+func TestRepositorySettingsPersistInState(t *testing.T) {
+	store, path := newStore(t)
+	want := &RepositorySettings{URL: "https://mirror.example.org/plugins/", PublicKey: "test-key"}
+
+	if err := store.Mutate(func(st *State) error {
+		st.Settings.Repository = want
+
+		return nil
+	}); err != nil {
+		t.Fatalf("save repository settings: %v", err)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen state: %v", err)
+	}
+
+	got := reopened.Snapshot().Settings.Repository
+
+	if got == nil || *got != *want {
+		t.Fatalf("repository settings = %+v, want %+v", got, want)
+	}
+}
+
+func TestAddressOnlyRepositorySettingsPersistWithoutPublicKey(t *testing.T) {
+	store, path := newStore(t)
+	want := &RepositorySettings{URL: "https://mirror.example.org/plugins/"}
+
+	if err := store.Mutate(func(st *State) error {
+		st.Settings.Repository = want
+
+		return nil
+	}); err != nil {
+		t.Fatalf("save address-only repository settings: %v", err)
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read state: %v", err)
+	}
+
+	if bytes.Contains(data, []byte(`"publicKey"`)) {
+		t.Fatalf("address-only state unexpectedly has publicKey: %s", data)
+	}
+
+	reopened, err := Open(path)
+	if err != nil {
+		t.Fatalf("reopen state: %v", err)
+	}
+
+	got := reopened.Snapshot().Settings.Repository
+
+	if got == nil || *got != *want {
+		t.Fatalf("repository settings = %+v, want %+v", got, want)
 	}
 }

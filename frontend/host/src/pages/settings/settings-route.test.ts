@@ -7,6 +7,7 @@ describe('settings routes', () => {
     ['/settings/diagnostics', 'diagnostics'],
     ['/settings/plugins', 'plugins'],
     ['/settings/self-update', 'self-update'],
+    ['/settings/menu', 'menu'],
     ['/settings/general/', 'general'],
   ])('maps %s to %s', (pathname, expected) => {
     expect(settingsTabFromPath(pathname)).toBe(expected);
@@ -19,7 +20,7 @@ describe('settings routes', () => {
     },
   );
 
-  it.each(['general', 'diagnostics', 'plugins', 'self-update'] as const)('builds path for %s', (tab) => {
+  it.each(['general', 'diagnostics', 'plugins', 'self-update', 'menu'] as const)('builds path for %s', (tab) => {
     expect(settingsPath(tab)).toBe(`/settings/${tab}`);
   });
 });

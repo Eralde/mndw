@@ -8,6 +8,7 @@ inside their owning runtime.
 | `/api/**` | `mndwd` | Vite proxy to `mndwd` | Management, diagnostics, palette, and plugin HTTP dispatch |
 | `/api/plugins/<name>/**` | `mndwd` dispatch | `mndwd` through Vite proxy | Approved/enabled plugin backend endpoints |
 | `/api/mgmt/**` | `mndwd` | `mndwd` through Vite proxy | Upload, approval, lifecycle, opkg, and management reads |
+| `/api/mgmt/repository`, `/api/mgmt/repository/**` | `mndwd` | `mndwd` through Vite proxy | Repository status, settings, refresh, catalog, and install |
 | `/api/mndw/**` | `mndwd` | `mndwd` through Vite proxy | Device access and persistent RCI-session APIs |
 | `/ws/**` | `mndwd` | Vite proxy to `mndwd` | WebSocket plugin backend proxy |
 | `/plugins/<name>/**` | `mndwd` static frontend | Vite plugin static middleware | Builtin plugin assets |

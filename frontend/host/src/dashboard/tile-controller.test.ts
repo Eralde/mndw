@@ -21,12 +21,16 @@ vi.mock('../runtime/plugin-context.js', () => ({
       setActions: (actions: readonly TileAction[]) => void;
       useHeaderSlot: () => HTMLElement;
       fitHeight: () => void;
+      getSize: () => unknown;
       clear: () => void;
     };
   }) => {
     const setTitle = (title: string): void => options.setTileTitle?.(title);
     const tile = options.kind === 'widget'
       ? {
+        get size(): unknown {
+          return options.tile?.getSize();
+        },
         setTitle,
         setActions: (actions: readonly TileAction[]): void => options.tile?.setActions(actions),
         useHeaderSlot: (): HTMLElement => options.tile?.useHeaderSlot() ?? document.createElement('div'),
@@ -59,6 +63,7 @@ import {
   setPluginLoadListOutcome,
   setPluginLoadState,
 } from '../runtime/plugin-load-state.svelte.js';
+import {TestResizeObserver} from '../pages/opkg/test-resize-observer.js';
 import {addWidgetTile, resizeWidgetTile} from './grid-dashboard-setup.js';
 import {
   clearWidgetTileGridSize,
@@ -152,6 +157,7 @@ function addGridWidget(pluginName: string, size = {w: 4, h: 2}, instanceId = `${
 
   content.className = 'grid-stack-item-content';
   gridItem.appendChild(content);
+  document.body.append(gridItem);
   Object.assign(gridItem, {gridstackNode: {id: `widget-${instanceId}`, ...size}});
 
   const grid = {
@@ -265,6 +271,7 @@ describe('tile controller', () => {
     replacePluginLoadStates([]);
     setPluginLoadListOutcome('pending');
     vi.clearAllMocks();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
     document.body.innerHTML = '';
   });
@@ -1230,5 +1237,125 @@ describe('tile controller', () => {
 
     expect(rollback).toBe(false);
     expect(controller?.body.textContent).toBe('restored');
+  });
+
+  describe('tile size', () => {
+    /** A connected container measures 400×300, a detached one 0×0, as in a browser. */
+    function measureConnectedAs(size: {width: number; height: number}): void {
+      vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+        return (this.isConnected ? size : {width: 0, height: 0}) as DOMRect;
+      });
+    }
+
+    function recordingWidget(name: string, seen: unknown[]): LoadedPlugin {
+      return widgetPlugin(name, (container, context) => {
+        const tile = (context as {tile: {size: unknown}}).tile;
+
+        seen.push({connected: container.isConnected, size: tile.size, widthAttr: container.dataset.mndwTileWidth});
+
+        return noop();
+      });
+    }
+
+    it('lets createInstance see a connected container with its measured size on desktop', () => {
+      const seen: unknown[] = [];
+
+      measureConnectedAs({width: 400, height: 300});
+      vi.mocked(pluginRegistry).get.mockReturnValue(recordingWidget('clock', seen));
+      addGridWidget('clock');
+
+      expect(seen).toEqual([
+        {
+          connected: true,
+          size: {
+            layout: 'grid',
+            width: 400,
+            height: 300,
+            widthClass: 'medium',
+            heightClass: 'medium',
+            grid: {w: 4, h: 2},
+          },
+          widthAttr: 'medium',
+        },
+      ]);
+    });
+
+    it('lets createInstance see a connected container with no height and no grid on mobile', () => {
+      const seen: unknown[] = [];
+      const shell = document.createElement('div');
+
+      document.body.append(shell);
+      measureConnectedAs({width: 340, height: 900});
+      vi.mocked(pluginRegistry).get.mockReturnValue(recordingWidget('clock', seen));
+      ensureTileController(pluginContextServices, pluginRegistry, 'clock', 'clock:1', vi.fn(), undefined, {
+        layout: 'mobile',
+        attach: (frame) => shell.append(frame),
+      });
+
+      expect(seen).toEqual([
+        {
+          connected: true,
+          size: {
+            layout: 'mobile',
+            width: 340,
+            height: null,
+            widthClass: 'narrow',
+            heightClass: 'auto',
+            grid: null,
+          },
+          widthAttr: 'narrow',
+        },
+      ]);
+    });
+
+    it('follows grid resizes and drops the grid size when the mobile renderer takes over', () => {
+      measureConnectedAs({width: 400, height: 300});
+      vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('clock', noop));
+
+      const id = addGridWidget('clock');
+      const controller = getTileController(id);
+
+      resizeWidgetTile(id, {w: 6, h: 3});
+
+      expect(controller?.sizeSource.getSize().grid).toEqual({w: 6, h: 3});
+
+      clearWidgetTileGridSize(id);
+
+      expect(controller?.sizeSource.getSize().grid).toBeNull();
+    });
+
+    it('gives a hot-reloaded instance the current size of the container', async () => {
+      const seen: unknown[] = [];
+
+      measureConnectedAs({width: 400, height: 300});
+      vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('clock', noop));
+      addGridWidget('clock');
+      measureConnectedAs({width: 300, height: 300});
+
+      await remountWidgetTiles(
+        pluginContextServices,
+        pluginRegistry,
+        'clock',
+        recordingWidget('clock', seen),
+        widgetPlugin('clock', noop),
+      );
+
+      expect(seen).toMatchObject([{size: {width: 300, widthClass: 'narrow'}, widthAttr: 'narrow'}]);
+    });
+
+    it('stops observing the container when the tile is removed', () => {
+      TestResizeObserver.reset();
+      vi.stubGlobal('ResizeObserver', TestResizeObserver);
+      vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('clock', noop));
+
+      const controller = getTileController(addGridWidget('clock'));
+
+      expect(controller).toBeDefined();
+      expect(TestResizeObserver.observing(controller?.mount as HTMLElement)).toBeDefined();
+
+      removeTileController('widget-clock:1');
+
+      expect(() => TestResizeObserver.observing(controller?.mount as HTMLElement)).toThrow();
+    });
   });
 });

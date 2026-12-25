@@ -1,6 +1,8 @@
 // @vitest-environment happy-dom
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
 import {vueCell} from '@mndw/ui-vue';
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import type {ClientRecord} from '../services/clients.js';
 import type {ClientNameView} from './cell-views.js';
 import ClientNameCell from './ClientNameCell.vue';
@@ -93,5 +95,86 @@ describe('ClientNameCell through vueCell', () => {
 
     renderer.destroy();
     expect(node.textContent).toBe('');
+  });
+
+  describe('wake action', () => {
+    function mountCell(wake: ClientNameView['wake']): HTMLElement {
+      const node = document.createElement('div');
+
+      document.body.appendChild(node);
+      parkedNodes.push(node);
+
+      vueCell<ClientRecord, ClientNameView>()(ClientNameCell)().mount({
+        node,
+        row: record({active: false, link: null}),
+        value: {displayName: 'Alpha', link: {tone: 'unavailable', label: 'Unavailable'}, wake},
+        colId: 'name',
+      });
+
+      return node;
+    }
+
+    it('draws no button on a row without the action', () => {
+      expect(mountCell(undefined).querySelector('mndw-button')).toBeNull();
+    });
+
+    it('labels the button for the client and runs the action on click', () => {
+      const onWake = vi.fn();
+      const button = mountCell({label: 'Wake', ariaLabel: 'Wake Alpha', isSending: () => false, onWake})
+        .querySelector<HTMLElement>('mndw-button');
+
+      expect(button?.textContent?.trim()).toBe('Wake');
+      expect(button?.getAttribute('aria-label')).toBe('Wake Alpha');
+      // A defined button takes these as properties, an undefined one as attributes.
+      expect(button?.getAttribute('variant') ?? (button as unknown as {variant: string}).variant).toBe('secondary');
+      expect(button?.getAttribute('size') ?? (button as unknown as {size: string}).size).toBe('sm');
+
+      button?.click();
+
+      expect(onWake).toHaveBeenCalledTimes(1);
+    });
+
+    it('keeps the button focusable but ignores clicks while sending', () => {
+      const onWake = vi.fn();
+      const button = mountCell({label: 'Wake', ariaLabel: 'Wake Alpha', isSending: () => true, onWake})
+        .querySelector<HTMLElement>('mndw-button');
+
+      button?.click();
+
+      expect(button?.hasAttribute('disabled')).toBe(false);
+      expect(button?.getAttribute('aria-busy')).toBe('true');
+      expect(button?.getAttribute('aria-disabled')).toBe('true');
+      expect(onWake).not.toHaveBeenCalled();
+    });
+
+    it('keeps the label while sending, so the button does not change size', () => {
+      const button = mountCell({label: 'Wake', ariaLabel: 'Wake Alpha', isSending: () => true, onWake: vi.fn()})
+        .querySelector<HTMLElement>('mndw-button');
+
+      expect(button?.textContent?.trim()).toBe('Wake');
+    });
+
+    it('puts the button under the name and keeps the full name in the title', () => {
+      const node = mountCell({label: 'Wake', ariaLabel: 'Wake Alpha', isSending: () => false, onWake: vi.fn()});
+      const body = node.querySelector('.client-name-cell__body');
+
+      expect(body?.children[0]?.classList.contains('client-name')).toBe(true);
+      expect(body?.children[0]?.getAttribute('title')).toBe('Alpha');
+      expect(body?.children[1]?.tagName.toLowerCase()).toBe('mndw-button');
+    });
+
+    // happy-dom has no layout, so the rules that keep a long name inside its cell are read from the stylesheet.
+    it('ends a long name with an ellipsis at the edge of its own cell', () => {
+      const source = readFileSync(join(import.meta.dirname, 'ClientNameCell.vue'), 'utf8');
+      const rule = (selector: string): string =>
+        new RegExp(`(?:^|\\n)${selector.replace(/\./g, '\\.')}\\s*\\{([^}]*)\\}`).exec(source)?.[1] ?? '';
+
+      expect(rule('.client-name')).toMatch(/overflow:\s*hidden/);
+      expect(rule('.client-name')).toMatch(/text-overflow:\s*ellipsis/);
+      expect(rule('.client-name')).toMatch(/white-space:\s*nowrap/);
+      expect(rule('.client-name')).toMatch(/align-self:\s*stretch/);
+      expect(rule('.client-name')).not.toMatch(/(?<!min-)width/);
+      expect(rule('.client-name-cell__body')).toMatch(/min-width:\s*0/);
+    });
   });
 });

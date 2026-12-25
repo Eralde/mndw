@@ -1,6 +1,7 @@
 import type {OverlayService} from '@mndw/sdk';
 import {type MgmtClient, createMgmtClient} from './services/mgmt-client.js';
 import {type PaletteService, createPaletteService} from './services/palette.service.js';
+import {type MenuStore, createMenuStore} from './layout/menu/menu-store.svelte.js';
 import {type PluginCatalogService, createPluginCatalogService} from './services/plugin-catalog.service.js';
 import {type LocaleService, createLocaleService} from './services/locale.service.svelte.js';
 import {type OpkgClient, createOpkgClient} from './services/opkg-client.js';
@@ -13,6 +14,7 @@ import {
 } from './services/persistent-rci-session.service.js';
 import {type RciService, createRciService} from './services/rci.service.js';
 import {type InterfacesService, createInterfacesService} from './services/interfaces/interfaces.service.js';
+import {type PoliciesService, createPoliciesService} from './services/domain/policies/policies.service.js';
 import {type TelemetryService, createTelemetryService} from './services/telemetry.service.js';
 import {
   type EventStreamService,
@@ -58,6 +60,7 @@ export interface HostServices {
   mgmtClient: MgmtClient;
   sessionExpiry: SessionExpiry;
   palette: PaletteService;
+  menu: MenuStore;
   catalog: PluginCatalogService;
   locale: LocaleService;
   registry: PluginRegistry;
@@ -69,6 +72,7 @@ export interface HostServices {
   persistentRci: PersistentRciSessionService;
   rci: RciService;
   interfaces: InterfacesService;
+  policies: PoliciesService;
   telemetry: TelemetryService;
   telemetryGathering: TelemetryGatheringService;
   eventStream: EventStreamService;
@@ -141,7 +145,11 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   const {router, leaveGuards} = createRouterWithLeaveGuards(hostOverlay);
 
   const toast = new ToastStore();
+  const menu = createMenuStore({mgmtClient, registry, toast, storage: env.storage});
   const rci = createRciService();
+  const interfaces = createInterfacesService({rci: rci.driver});
+  const policies = createPoliciesService({rci: rci.driver, interfaces});
+
   const runtimeEvents = createHostRuntimeEventsService({
     eventStream,
     listPlugins: () => mgmtClient.listPlugins(),
@@ -168,7 +176,8 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     // Reading the capability can teach the daemon the device facts, which decide whether the MWS page may load.
     persistentRci: createPersistentRciSessionService(sessionExpiry.guard, () => runtimeEvents.refreshPlugins()),
     rci,
-    interfaces: createInterfacesService({rci: rci.driver}),
+    interfaces,
+    policies,
     telemetry: createTelemetryService(fetchImpl),
     telemetryGathering: createTelemetryGatheringService({
       getTelemetry: () => mgmtClient.getTelemetry(),
@@ -177,6 +186,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     eventStream,
     liveUpdates: eventStream,
     runtimeEvents,
+    menu,
     theme: createThemeService({storage: env.storage, document: env.document}),
     tickerPool: createTickerPool(),
     pluginStylesheets: new PluginStylesheets(),

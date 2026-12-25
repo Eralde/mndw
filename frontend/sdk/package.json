@@ -55,6 +55,10 @@
       "types": "./src/interfaces/index.ts",
       "default": "./src/interfaces/index.ts"
     },
+    "./internal/policy-rules": {
+      "types": "./src/policy-rules.ts",
+      "default": "./src/policy-rules.ts"
+    },
     "./internal/timers": {
       "types": "./src/timers.ts",
       "default": "./src/timers.ts"

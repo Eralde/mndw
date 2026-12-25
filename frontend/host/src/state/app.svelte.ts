@@ -1,4 +1,5 @@
 import type {DeviceInfoData, MndwThemeName} from '@mndw/sdk';
+import {SvelteSet} from 'svelte/reactivity';
 import type {HostInfo} from '../runtime/device-info-context.js';
 import {mobileMediaQuery} from '../layout/breakpoint.js';
 import type {ToastStore} from '../services/toast/toast.svelte.js';
@@ -92,9 +93,25 @@ export function toggleSidebar(): void {
   }
 }
 
+const resetListeners = new SvelteSet<() => void>();
+
+/** Runs `listener` on every reset to login, so session state kept outside `appState` can be forgotten. */
+export function onResetToLogin(listener: () => void): () => void {
+  resetListeners.add(listener);
+
+  return () => {
+    resetListeners.delete(listener);
+  };
+}
+
 /** Resets app to login and invalidates the prior session's authenticated work. */
 export function resetToLogin(toast: Pick<ToastStore, 'setMuted'>): void {
   toast.setMuted(true);
+
+  for (const listener of resetListeners) {
+    listener();
+  }
+
   authRunGeneration += 1;
   authRunController.abort();
   authRunController = new AbortController();

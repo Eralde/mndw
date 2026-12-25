@@ -14,6 +14,14 @@ import (
 	"time"
 )
 
+func closeTestConnection(t *testing.T, connection interface{ Close() error }) {
+	t.Helper()
+
+	if err := connection.Close(); err != nil {
+		t.Errorf("close test connection: %v", err)
+	}
+}
+
 func TestOptionNormalizationUsesResolvedIOTimeout(t *testing.T) {
 	client := NewClient(&recordingConn{}, WithIOTimeout(30*time.Second))
 
@@ -300,11 +308,11 @@ func TestPerCallTimeoutStartsAfterWriteSlot(t *testing.T) {
 
 	server, clientConnection := net.Pipe()
 
-	defer server.Close()
+	defer closeTestConnection(t, server)
 
 	client := NewClient(clientConnection, WithIOTimeout(ioTimeout))
 
-	defer client.Close()
+	defer closeTestConnection(t, client)
 
 	reader := NewReader[RequestFrame](server, 64*1024)
 	helloDone := make(chan error, 1)
@@ -914,7 +922,7 @@ func TestPerCallTimeoutLeavesConnectionOpenAndDropsLateResponse(t *testing.T) {
 	serverDone := make(chan error, 1)
 
 	go func() {
-		defer server.Close()
+		defer closeTestConnection(t, server)
 
 		reader := NewReader[RequestFrame](server, 64*1024)
 
@@ -943,8 +951,8 @@ func TestPerCallTimeoutLeavesConnectionOpenAndDropsLateResponse(t *testing.T) {
 
 		lateID := request.ID
 
-		if err := WriteFrame(server, ResponseFrame{ID: &lateID, Body: json.RawMessage(`"late"`)}); err != nil {
-			serverDone <- err
+		if writeErr := WriteFrame(server, ResponseFrame{ID: &lateID, Body: json.RawMessage(`"late"`)}); writeErr != nil {
+			serverDone <- writeErr
 
 			return
 		}
@@ -962,9 +970,9 @@ func TestPerCallTimeoutLeavesConnectionOpenAndDropsLateResponse(t *testing.T) {
 
 	client := NewClient(clientConnection, WithIOTimeout(20*time.Millisecond))
 
-	defer client.Close()
+	defer closeTestConnection(t, client)
 
-	defer server.Close()
+	defer closeTestConnection(t, server)
 
 	if err := client.Handshake(context.Background(), ClientHello{Proto: ProtocolVersion}); err != nil {
 		t.Fatal(err)

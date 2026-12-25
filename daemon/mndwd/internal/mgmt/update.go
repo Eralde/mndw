@@ -49,7 +49,7 @@ func parseUpdateArchive(data []byte) (updateArchive, *httpx.APIError) {
 		return updateArchive{}, httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidZip, "update is not a valid zip archive")
 	}
 
-	if err := validateArchivePaths(zr); err != nil {
+	if validationErr := validateArchivePaths(zr); validationErr != nil {
 		return updateArchive{}, httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidZip, "update is not a valid zip archive")
 	}
 

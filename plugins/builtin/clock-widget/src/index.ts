@@ -19,10 +19,10 @@ export function createInstance(el: HTMLElement, ctx: PluginContext): PluginInsta
     color: var(--mndw-text-subtle);
   `;
 
-  // 13cqw keeps a 12-character time (7.2 em in mono) inside the tile width; the clamp reaches 28px at a width of
-  // about 215px. The height is not a term: a 2-row tile body is taller than the 28px × 1.15 line.
+  // The caption-size floor fits the 12-character time at the minimum tile; 13cqw scales it up, and the clamp reaches
+  // 28px at a width of about 215px. The height is not a term: a 2-row tile body is taller than the 28px × 1.15 line.
   // type-exception: adaptive-metric
-  const timeStyle = `font-size: clamp(var(--mndw-type-body-size), 13cqw, var(--mndw-type-metric-size));
+  const timeStyle = `font-size: clamp(var(--mndw-type-caption-size), 13cqw, var(--mndw-type-metric-size));
     font-weight: var(--mndw-type-metric-weight);
     line-height: 1.15;
     font-family: var(--mndw-font-mono, sans-serif);

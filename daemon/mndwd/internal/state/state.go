@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"mndwd/internal/fsutil"
+	"mndwd/internal/pluginrename"
 )
 
 // schemaVersion is the first released state format. Older pre-alpha state is
@@ -109,8 +110,16 @@ type State struct {
 }
 
 type Settings struct {
-	BackgroundTelemetry bool  `json:"backgroundTelemetry"`
-	PersistentRCI       *bool `json:"persistentRci,omitempty"`
+	BackgroundTelemetry bool                `json:"backgroundTelemetry"`
+	PersistentRCI       *bool               `json:"persistentRci,omitempty"`
+	Repository          *RepositorySettings `json:"repository,omitempty"`
+}
+
+// RepositorySettings overrides the compiled repository address and optionally its public key. An empty key uses the
+// daemon's compiled default keys.
+type RepositorySettings struct {
+	URL       string `json:"url"`
+	PublicKey string `json:"publicKey,omitempty"`
 }
 
 // Store is the concurrency-safe, atomically-persisted owner of a State.
@@ -140,6 +149,8 @@ func Open(path string, loggers ...*slog.Logger) (*Store, error) {
 		return nil, err
 	}
 
+	migrateRenamedBuiltins(st)
+
 	store := &Store{path: path, state: st}
 
 	// Persist immediately so a fresh install lands a valid file on disk.
@@ -148,6 +159,68 @@ func Open(path string, loggers ...*slog.Logger) (*Store, error) {
 	}
 
 	return store, nil
+}
+
+func migrateRenamedBuiltins(st *State) {
+	for _, rename := range pluginrename.All() {
+		plugin, hasOldPlugin := st.Plugins[rename.From]
+
+		if hasOldPlugin && plugin.Source != SourceBuiltin {
+			continue
+		}
+
+		if hasOldPlugin {
+			if _, targetExists := st.Plugins[rename.To]; !targetExists {
+				plugin.Name = rename.To
+				plugin.Manifest = refreshBuiltinManifestName(plugin.Manifest, rename.To)
+				st.Plugins[rename.To] = plugin
+			}
+
+			delete(st.Plugins, rename.From)
+		}
+
+		oldGrants, hasOldGrants := st.CapabilityGrants[rename.From]
+
+		if !hasOldGrants {
+			continue
+		}
+
+		newGrants := st.CapabilityGrants[rename.To]
+
+		if newGrants == nil {
+			st.CapabilityGrants[rename.To] = oldGrants
+		} else {
+			for capability, enabled := range oldGrants {
+				if _, exists := newGrants[capability]; !exists {
+					newGrants[capability] = enabled
+				}
+			}
+		}
+
+		delete(st.CapabilityGrants, rename.From)
+	}
+}
+
+func refreshBuiltinManifestName(raw json.RawMessage, newName string) json.RawMessage {
+	var storedManifest map[string]json.RawMessage
+
+	if err := json.Unmarshal(raw, &storedManifest); err != nil || storedManifest == nil {
+		return raw
+	}
+
+	encodedName, err := json.Marshal(newName)
+	if err != nil {
+		return raw
+	}
+
+	storedManifest["name"] = encodedName
+
+	refreshed, err := json.Marshal(storedManifest)
+	if err != nil {
+		return raw
+	}
+
+	return refreshed
 }
 
 // ReadOnly loads a state snapshot without creating directories, recovering

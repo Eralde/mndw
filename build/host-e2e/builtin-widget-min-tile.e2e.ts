@@ -60,12 +60,12 @@ interface HostHeaderMeasurement {
 const widgets = [
   'clients-widget',
   'clock-widget',
-  'cpu-temp-widget',
   'device-info-widget',
   'dns-lookup-widget',
   'event-logger-widget',
   'internet-widget',
   'ports-widget',
+  'temperature-widget',
   'tx-rx-chart-widget',
 ] as const;
 
@@ -80,34 +80,12 @@ const NO_FINDINGS: FindingSignature = {
 };
 
 const expectedFailures = new Map<string, ExpectedFailure>([
-  ['cpu-temp-widget', {
-    reason: 'History range control extends beyond minimum tile body',
-    signature: {
-      ...NO_FINDINGS,
-      verticalOverflow: true,
-      clippedControls: ['History range:x'],
-    },
-  }],
   ['device-info-widget', {
     reason: 'History range and copy controls extend beyond minimum tile body',
     signature: {
       ...NO_FINDINGS,
       clippedControls: ['Copy CID:y', 'Copy HW ID:y', 'History range:x'],
       textOverlaps: ['0%|RAM'],
-    },
-  }],
-  ['dns-lookup-widget', {
-    reason: 'Lookup button extends below minimum tile body',
-    signature: {...NO_FINDINGS, clippedControls: ['Lookup:y']},
-  }],
-  ['event-logger-widget', {
-    reason: 'Download log overflows body and overlaps empty state',
-    signature: {
-      ...NO_FINDINGS,
-      horizontalOverflow: true,
-      verticalOverflow: true,
-      clippedControls: ['Download log:xy'],
-      textOverlaps: ['Download log|No matching events'],
     },
   }],
   ['ports-widget', {

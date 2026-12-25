@@ -142,6 +142,19 @@ const (
 	CodeControllerSessionUnavailable = "CONTROLLER_SESSION_UNAVAILABLE"
 	// CodeRCISocketStartFailed reports that the router access socket could not be started.
 	CodeRCISocketStartFailed = "RCI_SOCKET_START_FAILED"
+
+	// CodeRepositoryNotConfigured reports that no repository address and public key are configured.
+	CodeRepositoryNotConfigured = "REPOSITORY_NOT_CONFIGURED"
+	// CodeRepositoryUnavailable reports that no verified repository index is stored.
+	CodeRepositoryUnavailable = "REPOSITORY_UNAVAILABLE"
+	// CodeRepositoryVersionNotFound reports that a requested plugin version is not the current offer.
+	CodeRepositoryVersionNotFound = "REPOSITORY_VERSION_NOT_FOUND"
+	// CodeRepositoryIncompatible reports that a repository version cannot run on this device.
+	CodeRepositoryIncompatible = "REPOSITORY_INCOMPATIBLE"
+	// CodeRepositoryDownloadFailed reports that a repository archive could not be downloaded.
+	CodeRepositoryDownloadFailed = "REPOSITORY_DOWNLOAD_FAILED"
+	// CodeRepositoryArchiveMismatch reports that a downloaded archive differs from the signed index.
+	CodeRepositoryArchiveMismatch = "REPOSITORY_ARCHIVE_MISMATCH"
 )
 
 // APIError is the single shape of every non-2xx response body written by the

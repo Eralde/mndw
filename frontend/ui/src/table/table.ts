@@ -4,6 +4,7 @@ import {getMndwUiText} from '../i18n.js';
 import {composedContains, deepActiveElement, focusWithinWithRetry, tabbableElements} from '../focus.js';
 import {LocaleController} from '../locale-controller.js';
 import {type UiLayer, getOverlayProvider} from '../overlay.js';
+import {type AttachedReorder, attachReorder} from '../reorder/reorder.js';
 import {ScrollbarController} from '../scroll-area/scrollbar-controller.js';
 import {focusRing, hostTypography, surfaceHover, touchTarget} from '../styles/base.js';
 import {CellRegistry} from './table-cells.js';
@@ -62,6 +63,7 @@ import {
   type SortState,
   type Violation,
 } from './table-types.js';
+import {createTableReorderOptions} from './table-reorder.js';
 
 export const MNDW_TABLE_TAG = 'mndw-table';
 
@@ -83,7 +85,10 @@ function defaultLabels(): MndwTableLabels {
     sortBy: (columnLabel) => formatTemplate(getMndwUiText('table.sortBy'), {column: columnLabel}),
     columnMenu: getMndwUiText('table.columnMenu'),
     rowFallback: (index1Based) => formatTemplate(getMndwUiText('table.rowFallback'), {index: index1Based}),
-    reordered: (rowName, pos, total) => formatTemplate(getMndwUiText('table.reordered'), {rowName, pos, total}),
+    reorderRow: (rowName) => formatTemplate(getMndwUiText('table.reorderRow'), {rowName}),
+    moveRowUp: (rowName) => formatTemplate(getMndwUiText('table.moveRowUp'), {rowName}),
+    moveRowDown: (rowName) => formatTemplate(getMndwUiText('table.moveRowDown'), {rowName}),
+    reordered: (rowName, pos, total) => formatTemplate(getMndwUiText('reorder.moved'), {label: rowName, pos, total}),
     invalidData: getMndwUiText('table.invalidData'),
     expandRow: (rowName) => formatTemplate(getMndwUiText('table.expandRow'), {rowName}),
     collapseRow: (rowName) => formatTemplate(getMndwUiText('table.collapseRow'), {rowName}),
@@ -101,6 +106,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     selectable: {type: Boolean, reflect: true},
     selected: {type: Array, attribute: false},
     reorderable: {type: Boolean, reflect: true},
+    reorderButtons: {type: Boolean, attribute: 'reorder-buttons', reflect: true},
     expandable: {type: Boolean, attribute: false},
     expandOn: {type: String, attribute: 'expand-on'},
     toggleCell: {type: String, attribute: 'toggle-cell'},
@@ -210,6 +216,14 @@ export class MndwTable<Row = unknown> extends LitElement {
       border-bottom: 1px solid var(--mndw-border);
     }
 
+    /*
+     * The closing line under the last row. A host that draws its own border around the viewport sets
+     * --mndw-table-last-row-border to 0, or the two lines sit side by side and read as one thick, misaligned line.
+     */
+    tbody [part='row']:last-child [part~='cell'] {
+      border-bottom: var(--mndw-table-last-row-border, 1px solid var(--mndw-border));
+    }
+
     [part~='select-cell'] {
       width: 2.5rem;
       padding-inline: var(--mndw-space-1);
@@ -297,8 +311,29 @@ export class MndwTable<Row = unknown> extends LitElement {
       color: var(--mndw-text);
     }
 
-    [part='drag-handle'] {
-      cursor: grab;
+    [part='reorder-controls'] {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    [part='drag-handle'],
+    [part='reorder-move'] {
+      display: inline-flex;
+      box-sizing: border-box;
+      width: 2.5rem;
+      min-height: 2.5rem;
+      align-items: center;
+      justify-content: center;
+      border: 0;
+      padding: var(--mndw-space-1);
+      background: none;
+      color: inherit;
+      font: inherit;
+    }
+
+    [part='reorder-move'] {
+      cursor: pointer;
     }
 
     [part='error'] {
@@ -357,6 +392,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     .sort-button:focus-visible,
     [part='drag-handle']:focus-visible,
+    [part='reorder-move']:focus-visible,
     [part='column-menu-trigger']:focus-visible {
       ${focusRing}
     }
@@ -371,6 +407,7 @@ export class MndwTable<Row = unknown> extends LitElement {
   declare public selectable: boolean;
   declare public selected: string[];
   declare public reorderable: boolean;
+  declare public reorderButtons: boolean;
   declare public expandable: boolean;
   declare public expandOn: 'toggle' | 'row';
   declare public toggleCell: 'leading' | 'trailing';
@@ -420,6 +457,8 @@ export class MndwTable<Row = unknown> extends LitElement {
   // Delayed close callbacks from prior menus must not steal focus after reopening.
   private menuOpenGeneration = 0;
   private readonly menuApiCloseHadFocus = new WeakMap<UiLayer, boolean>();
+  private reorderAttachment: AttachedReorder | null = null;
+  private reorderRoot: HTMLElement | null = null;
 
   private effectiveColumns: Column<Row>[] = [];
   private displayRows: Row[] = [];
@@ -433,9 +472,6 @@ export class MndwTable<Row = unknown> extends LitElement {
   private virtualRange: VirtualRange | null = null;
   private violations: Violation[] = [];
   private lastViolationSignature = '';
-  private optimisticOrder: Row[] | null = null;
-  private dragKey: string | null = null;
-  private announceText = '';
 
   private static readonly WIDTH_EPSILON = 1;
   private static readonly UTILITY_COL_WIDTH = '2.5rem';
@@ -457,6 +493,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     this.selectable = false;
     this.selected = [];
     this.reorderable = false;
+    this.reorderButtons = false;
     this.expandable = false;
     this.expandOn = 'toggle';
     this.toggleCell = 'leading';
@@ -491,6 +528,7 @@ export class MndwTable<Row = unknown> extends LitElement {
   }
 
   public override disconnectedCallback(): void {
+    this.detachReorder();
     this.clearParkedViewportFocus();
     this.teardownGeometry();
     this.stopPinnedWidthWatch();
@@ -545,9 +583,7 @@ export class MndwTable<Row = unknown> extends LitElement {
       this.effectiveColumns.filter((column) => !this.effectiveHidden.has(column.id)).map((column) => column.id),
     );
 
-    if (this.optimisticOrder !== null) {
-      this.displayRows = this.optimisticOrder;
-    } else if (this.sortMode === 'client' && this.effectiveSortState !== null) {
+    if (this.sortMode === 'client' && this.effectiveSortState !== null) {
       this.displayRows = sortRows(validRows, this.effectiveColumns, this.effectiveSortState, this.locale());
     } else {
       this.displayRows = validRows;
@@ -627,6 +663,7 @@ export class MndwTable<Row = unknown> extends LitElement {
   protected override updated(_changedProperties: Map<string | number | symbol, unknown>): void {
     this.menuLayer?.reposition();
     this.syncPinnedWidthWatch();
+    this.syncReorderAttachment();
 
     if (!this.isVirtualRenderingActive()) {
       this.teardownGeometry();
@@ -636,6 +673,54 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     this.syncGeometryTargets();
     this.scheduleGeometryFrame();
+  }
+
+  private syncReorderAttachment(): void {
+    const root = this.shadowRoot?.querySelector<HTMLElement>('tbody') ?? null;
+    const viewport = this.viewportElement();
+
+    if (!this.canReorderRows || root === null || viewport === null) {
+      this.detachReorder();
+
+      return;
+    }
+
+    if (this.reorderRoot !== root) {
+      this.detachReorder();
+      this.reorderRoot = root;
+      this.reorderAttachment = attachReorder(root, this.tableReorderOptions(viewport));
+
+      return;
+    }
+
+    this.reorderAttachment?.update(this.tableReorderOptions(viewport));
+  }
+
+  private detachReorder(): void {
+    this.reorderAttachment?.detach();
+    this.reorderAttachment = null;
+    this.reorderRoot = null;
+  }
+
+  private tableReorderOptions(viewport: HTMLElement): ReturnType<typeof createTableReorderOptions> {
+    return createTableReorderOptions({
+      table: this,
+      list: () => this.reorderRoot,
+      viewport: () => viewport,
+      header: () => this.headerElement(),
+      stickyHeader: () => this.stickyHeader,
+      labels: () => this.resolveLabels(),
+      onMove: (move) => {
+        this.dispatchEvent(
+          new CustomEvent<MndwRowReorderDetail>(MNDW_ROW_REORDER_EVENT, {
+            ...EVENT_OPTIONS,
+            detail: {key: move.id, beforeKey: move.beforeId},
+          }),
+        );
+
+        return this.updateComplete;
+      },
+    });
   }
 
   protected override render(): unknown {
@@ -673,7 +758,6 @@ export class MndwTable<Row = unknown> extends LitElement {
             </table>
           </div>`
     }
-      <div part="live-region" aria-live="polite">${this.announceText}</div>
     `;
   }
 
@@ -727,7 +811,7 @@ export class MndwTable<Row = unknown> extends LitElement {
         : nothing
     }
           ${
-      this.reorderable && this.effectiveSortState === null
+      this.canReorderRows
         ? html`<th
             part="header-cell"
             scope="col"
@@ -803,6 +887,8 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     return html`
       <tr part="row" data-row-key=${key} data-row-controls=${rowControls}
+        data-mndw-reorder-id=${this.canReorderRows ? key : nothing}
+        data-mndw-reorder-label=${this.canReorderRows ? this.rowName(row, index) : nothing}
         aria-rowindex=${this.virtual ? this.logicalRowIndex(key, false) : nothing}>
         ${
       this.shouldRenderLeadingToggle()
@@ -828,19 +914,8 @@ export class MndwTable<Row = unknown> extends LitElement {
         : nothing
     }
         ${
-      this.reorderable && this.effectiveSortState === null
-        ? html`<td
-            part="cell"
-            class=${classAttr(this.pinClasses(MndwTable.PIN_KEYS.drag))}
-            style=${this.utilityPinStyle(MndwTable.PIN_KEYS.drag)}
-          >
-            <button
-              part="drag-handle"
-              type="button"
-              data-row-key=${key}
-              aria-label=${labels.selectRow(this.rowName(row, index))}
-            >⠿</button>
-          </td>`
+      this.canReorderRows
+        ? this.renderReorderCell(row, index, key, labels)
         : nothing
     }
         ${
@@ -860,6 +935,7 @@ export class MndwTable<Row = unknown> extends LitElement {
         ? html`<tr
           part="detail-row"
           data-row-key=${key}
+          data-mndw-reorder-with=${this.canReorderRows ? key : nothing}
           aria-rowindex=${this.virtual ? this.logicalRowIndex(key, true) : nothing}
         ><td part="detail-cell" colspan=${this.columnSpan()}>${
           detailSlot !== undefined
@@ -868,6 +944,48 @@ export class MndwTable<Row = unknown> extends LitElement {
         }</td></tr>`
         : nothing
     }
+    `;
+  }
+
+  private renderReorderCell(row: Row, index: number, key: string, labels: MndwTableLabels): unknown {
+    const name = this.rowName(row, index);
+
+    return html`
+      <td
+        part="cell"
+        class=${classAttr(this.pinClasses(MndwTable.PIN_KEYS.drag))}
+        style=${this.utilityPinStyle(MndwTable.PIN_KEYS.drag)}
+      >
+        <div part="reorder-controls">
+          <button
+            part="drag-handle"
+            type="button"
+            data-row-key=${key}
+            data-mndw-reorder-handle
+            aria-label=${labels.reorderRow(name)}
+          ><mndw-icon name="menu"></mndw-icon></button>
+          ${
+      this.reorderButtons
+        ? html`
+              <button
+                part="reorder-move"
+                type="button"
+                data-mndw-reorder-move="up"
+                aria-label=${labels.moveRowUp(name)}
+                ?disabled=${index === 0}
+              ><mndw-icon name="arrow-up"></mndw-icon></button>
+              <button
+                part="reorder-move"
+                type="button"
+                data-mndw-reorder-move="down"
+                aria-label=${labels.moveRowDown(name)}
+                ?disabled=${index === this.displayRows.length - 1}
+              ><mndw-icon name="arrow-down"></mndw-icon></button>
+            `
+        : nothing
+    }
+        </div>
+      </td>
     `;
   }
 
@@ -891,7 +1009,7 @@ export class MndwTable<Row = unknown> extends LitElement {
   }
 
   private hasRowControls(): boolean {
-    return this.selectable || this.expandable || (this.reorderable && this.effectiveSortState === null);
+    return this.selectable || this.expandable || this.canReorderRows;
   }
 
   private renderCell(column: Column<Row>, row: Row): unknown {
@@ -1387,6 +1505,10 @@ export class MndwTable<Row = unknown> extends LitElement {
     return this.shadowRoot?.querySelector<HTMLElement>('[part="viewport"]') ?? null;
   }
 
+  private get canReorderRows(): boolean {
+    return this.reorderable && this.effectiveSortState === null;
+  }
+
   private headerElement(): HTMLElement | null {
     return this.shadowRoot?.querySelector<HTMLElement>('[part="header-row"]') ?? null;
   }
@@ -1491,7 +1613,7 @@ export class MndwTable<Row = unknown> extends LitElement {
       keys.push(MndwTable.PIN_KEYS.select);
     }
 
-    if (this.reorderable && this.effectiveSortState === null) {
+    if (this.canReorderRows) {
       keys.push(MndwTable.PIN_KEYS.drag);
     }
 
@@ -1531,7 +1653,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     if (pinnedData.length > 0) {
       const slots: {key: string; width: string}[] = [
-        ...this.leadingUtilityKeys().map((key) => ({key, width: MndwTable.UTILITY_COL_WIDTH})),
+        ...this.leadingUtilityKeys().map((key) => ({key, width: this.utilityWidth(key)})),
         ...pinnedData.map((column) => ({key: column.id, width: column.width})),
       ];
       const widthsSoFar: string[] = [];
@@ -1621,10 +1743,12 @@ export class MndwTable<Row = unknown> extends LitElement {
       }
     }
 
-    const utilityCount = Object.values(MndwTable.PIN_KEYS).filter((key) => this.pinState.byKey.has(key)).length;
+    const utilityWidth = Object.values(MndwTable.PIN_KEYS)
+      .filter((key) => this.pinState.byKey.has(key))
+      .reduce((total, key) => total + (pinnedWidthToPx(this.utilityWidth(key)) ?? 0), 0);
     const overflow = describePinnedOverflow(
       pinned,
-      utilityCount * (pinnedWidthToPx(MndwTable.UTILITY_COL_WIDTH) ?? 0),
+      utilityWidth,
       this.geometryProvider.getViewportContentWidth(viewport),
     );
 
@@ -1675,12 +1799,11 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   private utilityPinStyle(key: string): string | typeof nothing {
     const pin = this.pinState.byKey.get(key);
+    const width = this.utilityWidth(key);
 
     if (pin === undefined) {
-      return nothing;
+      return `width: ${width}; min-width: ${width}; max-width: ${width}; box-sizing: border-box;`;
     }
-
-    const width = MndwTable.UTILITY_COL_WIDTH;
 
     return `width: ${width}; min-width: ${width}; max-width: ${width}; box-sizing: border-box; inset-inline-start: ${pin.insetInlineStart};`;
   }
@@ -1690,8 +1813,12 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     return (this.expandable ? 1 : 0)
       + (this.selectable ? 1 : 0)
-      + (this.reorderable && this.effectiveSortState === null ? 1 : 0)
+      + (this.canReorderRows ? 1 : 0)
       + visibleData;
+  }
+
+  private utilityWidth(key: string): string {
+    return key === MndwTable.PIN_KEYS.drag && this.reorderButtons ? '7.5rem' : MndwTable.UTILITY_COL_WIDTH;
   }
 
   private alignClassList(column: Column<Row>): string[] {
@@ -1900,17 +2027,6 @@ export class MndwTable<Row = unknown> extends LitElement {
 
       return;
     }
-
-    const handle = (event.composedPath()[0] ?? null) as HTMLElement | null;
-
-    if (handle?.getAttribute('part') !== 'drag-handle') {
-      return;
-    }
-
-    if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
-      event.preventDefault();
-      this.keyboardReorder(handle.getAttribute('data-row-key') ?? '', event.key === 'ArrowUp' ? -1 : 1);
-    }
   };
 
   private activateSort(columnId: string): void {
@@ -1926,47 +2042,6 @@ export class MndwTable<Row = unknown> extends LitElement {
       new CustomEvent<MndwSortChangeDetail>(MNDW_SORT_CHANGE_EVENT, {
         ...EVENT_OPTIONS,
         detail: {sort: next},
-      }),
-    );
-  }
-
-  private keyboardReorder(key: string, direction: -1 | 1): void {
-    const index = this.displayRows.findIndex((row) => resolveRowKey(this.rowKey, row) === key);
-
-    if (index === -1) {
-      return;
-    }
-
-    const targetIndex = index + direction;
-
-    if (targetIndex < 0 || targetIndex >= this.displayRows.length) {
-      return;
-    }
-
-    const beforeIndex = direction === -1 ? targetIndex : targetIndex + 1;
-    const beforeKey = beforeIndex < this.displayRows.length
-      ? resolveRowKey(this.rowKey, this.displayRows[beforeIndex])
-      : null;
-
-    this.emitReorder(key, beforeKey);
-  }
-
-  private emitReorder(key: string, beforeKey: string | null): void {
-    const labels = this.resolveLabels();
-    const row = this.displayRows.find((candidate) => resolveRowKey(this.rowKey, candidate) === key);
-
-    this.announceText = row === undefined
-      ? ''
-      : labels.reordered(
-        this.rowName(row, this.displayRows.indexOf(row)),
-        this.displayRows.indexOf(row) + 1,
-        this.displayRows.length,
-      );
-
-    this.dispatchEvent(
-      new CustomEvent<MndwRowReorderDetail>(MNDW_ROW_REORDER_EVENT, {
-        ...EVENT_OPTIONS,
-        detail: {key, beforeKey},
       }),
     );
   }

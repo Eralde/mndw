@@ -168,7 +168,16 @@ describe('createProgram', () => {
       'pack',
       'zip',
       'build-backend',
+      'repo',
     ]);
+  });
+
+  test('lists repository keygen and verify in repo help', async () => {
+    const execution = execute(['repo', '--help']);
+
+    await expect(execution.run).rejects.toMatchObject({code: 'commander.helpDisplayed', exitCode: 0});
+    expect(execution.result.stdout).toContain('keygen');
+    expect(execution.result.stdout).toContain('verify [options] <folder-or-address>');
   });
 
   describe('test-backend', () => {

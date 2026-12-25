@@ -1,0 +1,392 @@
+[
+  {
+    "file": "invalid/anchor-element.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/animate-element.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/cdata-in-desc.svg",
+    "accepted": false,
+    "reason": "unsafe-markup"
+  },
+  {
+    "file": "invalid/class-attribute.svg",
+    "accepted": false,
+    "reason": "attribute-not-allowed"
+  },
+  {
+    "file": "invalid/clip-path-chain.svg",
+    "accepted": false,
+    "reason": "nested-reference"
+  },
+  {
+    "file": "invalid/comment-markup.svg",
+    "accepted": false,
+    "reason": "unsafe-markup"
+  },
+  {
+    "file": "invalid/css-escape-url.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/data-value.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/doctype-entity.svg",
+    "accepted": false,
+    "reason": "doctype"
+  },
+  {
+    "file": "invalid/double-bom.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/entity-backslash.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/entity-javascript.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/event-onload.svg",
+    "accepted": false,
+    "reason": "event-attribute"
+  },
+  {
+    "file": "invalid/event-uppercase.svg",
+    "accepted": false,
+    "reason": "event-attribute"
+  },
+  {
+    "file": "invalid/expression-value.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/foreign-attribute.svg",
+    "accepted": false,
+    "reason": "foreign-attribute"
+  },
+  {
+    "file": "invalid/foreign-object-element.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/function-kelvin-sign.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/href-external.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/image-element.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/image-set.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/import-value.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/invalid-viewbox.svg",
+    "accepted": false,
+    "reason": "no-viewbox"
+  },
+  {
+    "file": "invalid/javascript-value.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/malformed-xml-declaration.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/malformed-xml.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/mask-chain.svg",
+    "accepted": false,
+    "reason": "nested-reference"
+  },
+  {
+    "file": "invalid/missing-attribute-space.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/multiple-roots.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/namespace-empty-prefix.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/namespace-prefix-xml.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/namespace-prefix-xmlns.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/no-viewbox.svg",
+    "accepted": false,
+    "reason": "no-viewbox"
+  },
+  {
+    "file": "invalid/not-svg-element.svg",
+    "accepted": false,
+    "reason": "not-svg"
+  },
+  {
+    "file": "invalid/not-svg-namespace.svg",
+    "accepted": false,
+    "reason": "not-svg"
+  },
+  {
+    "file": "invalid/not-utf8.svg",
+    "accepted": false,
+    "reason": "not-utf8"
+  },
+  {
+    "file": "invalid/prefixed-script.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/processing-instruction.svg",
+    "accepted": false,
+    "reason": "processing-instruction"
+  },
+  {
+    "file": "invalid/rebound-namespace.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/script-element.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/set-element.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/style-attribute.svg",
+    "accepted": false,
+    "reason": "attribute-not-allowed"
+  },
+  {
+    "file": "invalid/style-element.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/symbol-element.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/text-after-root.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/text-before-root.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/title-child-element.svg",
+    "accepted": false,
+    "reason": "unsafe-markup"
+  },
+  {
+    "file": "invalid/too-deep.svg",
+    "accepted": false,
+    "reason": "too-deep"
+  },
+  {
+    "file": "invalid/too-large.svg",
+    "accepted": false,
+    "reason": "too-large"
+  },
+  {
+    "file": "invalid/too-many-elements.svg",
+    "accepted": false,
+    "reason": "too-many-elements"
+  },
+  {
+    "file": "invalid/unknown-attribute.svg",
+    "accepted": false,
+    "reason": "attribute-not-allowed"
+  },
+  {
+    "file": "invalid/url-external.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/use-element.svg",
+    "accepted": false,
+    "reason": "element-not-allowed"
+  },
+  {
+    "file": "invalid/utf16-bytes.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/utf16-declaration.svg",
+    "accepted": false,
+    "reason": "not-xml"
+  },
+  {
+    "file": "invalid/viewbox-hex.svg",
+    "accepted": false,
+    "reason": "no-viewbox"
+  },
+  {
+    "file": "invalid/viewbox-nbsp.svg",
+    "accepted": false,
+    "reason": "no-viewbox"
+  },
+  {
+    "file": "invalid/viewbox-negative-size.svg",
+    "accepted": false,
+    "reason": "no-viewbox"
+  },
+  {
+    "file": "invalid/viewbox-trailing-dot.svg",
+    "accepted": false,
+    "reason": "no-viewbox"
+  },
+  {
+    "file": "invalid/viewbox-zero-size.svg",
+    "accepted": false,
+    "reason": "no-viewbox"
+  },
+  {
+    "file": "invalid/xlink-href-external.svg",
+    "accepted": false,
+    "reason": "external-reference"
+  },
+  {
+    "file": "invalid/xml-base.svg",
+    "accepted": false,
+    "reason": "attribute-not-allowed"
+  },
+  {
+    "file": "invalid/xml-stylesheet.svg",
+    "accepted": false,
+    "reason": "processing-instruction"
+  },
+  {
+    "file": "valid/bom.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/crlf.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/href-entity-hash.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/legacy-attributes.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/local-references.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/max-depth.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/max-elements.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/max-size.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/minimal.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/prefixed-root.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/single-quotes.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/title-text.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/viewbox-commas-negative.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/xml-declaration.svg",
+    "accepted": true,
+    "reason": ""
+  },
+  {
+    "file": "valid/xml-space.svg",
+    "accepted": true,
+    "reason": ""
+  }
+]

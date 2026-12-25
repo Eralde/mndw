@@ -162,7 +162,25 @@ table.addEventListener('mndwcolumnvisibilitychange', (event) => {
   table.hiddenColumns = (event as CustomEvent<MndwColumnVisibilityChangeDetail>).detail.hidden;
 });
 table.addEventListener('mndwrowreorder', (event) => {
-  window.__fixtureReorderIntents.push((event as CustomEvent<MndwRowReorderDetail>).detail);
+  const {key, beforeKey} = (event as CustomEvent<MndwRowReorderDetail>).detail;
+  const next = [...table.rows];
+  const fromIndex = next.findIndex((row) => row.id === key);
+
+  if (fromIndex === -1) {
+    return;
+  }
+
+  const [moved] = next.splice(fromIndex, 1);
+
+  if (moved === undefined) {
+    return;
+  }
+
+  const beforeIndex = beforeKey === null ? next.length : next.findIndex((row) => row.id === beforeKey);
+
+  window.__fixtureReorderIntents.push({key, beforeKey});
+  next.splice(beforeIndex === -1 ? next.length : beforeIndex, 0, moved);
+  table.rows = next;
 });
 
 table.columns = fixtureColumns;

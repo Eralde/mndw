@@ -71,7 +71,7 @@ only where the text differs. Set `line-height` together with any `font-size` you
 
 Disabled features, unsupported devices, and empty data are neutral statuses. For an SDK `LoadState` with
 `status: 'unsupported'`, `reason` explains why the capability or data is unavailable; show that explanation with
-`role="status"` and muted text, not as a failed request. The cpu-temp-widget follows this pattern for unsupported
+`role="status"` and muted text, not as a failed request. The temperature-widget follows this pattern for unsupported
 temperature data and uses `TelemetryNote.vue` for disabled telemetry and missing session setup. Reserve
 `role="alert"` and red styling for failures the user can act on, and provide a Retry action when retrying can resolve
 the failure.

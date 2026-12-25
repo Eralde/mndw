@@ -100,6 +100,19 @@
       "note": "Payload is 75 bytes."
     },
     {
+      "name": "raw-binary",
+      "signature": "raw-binary.sig",
+      "message": "message.txt",
+      "keys": [
+        "test.pub"
+      ],
+      "revoked": [],
+      "result": "reject",
+      "reason": "signature-file",
+      "usign": "Failed to decode signature",
+      "note": "The file is exactly 74 raw payload bytes without the required usign text framing."
+    },
+    {
       "name": "wrong-algorithm",
       "signature": "wrong-algorithm.sig",
       "message": "message.txt",

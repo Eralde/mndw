@@ -35,6 +35,7 @@ vi.mock('../runtime/plugin-registry.js', async (importOriginal) => ({
 
 import {type LoadedPage, PluginRegistry} from '../runtime/plugin-registry.js';
 import type {PageListEntry} from '../runtime/plugin-types.js';
+import {createPluginCatalogService} from '../services/plugin-catalog.service.js';
 import {replacePluginLoadStates, setPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
 import {appState} from '../state/app.svelte.js';
 import Sidebar from './Sidebar.svelte';
@@ -43,6 +44,7 @@ import {SIDEBAR_TOGGLE_ID} from './ids.js';
 import {createHostServicesContext} from '../host-services-context.js';
 import {hintOf, isHiddenFromAssistiveTech} from '../testing/tooltip-hint.js';
 import {createTestLocaleController} from '../testing/test-locale.js';
+import type {MenuLayoutV1, MenuState} from './menu/menu-layout.js';
 
 const getPages = vi.fn<() => LoadedPage[]>(() => []);
 const pluginRegistry = {getPages} as unknown as PluginRegistry;
@@ -67,14 +69,25 @@ function page(name: string, label: string, route: string): LoadedPage {
   return {entry, module: {createInstance: vi.fn()}};
 }
 
-function mountSidebar(): {component: ReturnType<typeof mount>; target: HTMLElement} {
+// The sidebar draws only Settings until the device has answered, so a test first decides what the device holds.
+async function loadMenu(stored: MenuState = null): Promise<void> {
+  vi.spyOn(services.mgmtClient, 'getMenu').mockResolvedValue(stored);
+
+  services.menu.clear();
+
+  await services.menu.load();
+}
+
+function mountSidebar(
+  registry: PluginRegistry = pluginRegistry,
+): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
 
   document.body.appendChild(target);
 
   const component = mount(Sidebar, {
     target,
-    context: createHostServicesContext({...services, registry: pluginRegistry}),
+    context: createHostServicesContext({...services, registry}),
   });
 
   flushSync();
@@ -103,7 +116,9 @@ function activeHrefs(target: HTMLElement): string[] {
 }
 
 describe('Sidebar', () => {
-  beforeEach(() => {
+  beforeEach(async () => {
+    await loadMenu();
+
     mobileState.matches = false;
     mobileState.listeners.clear();
     mobileState.addEventListener.mockClear();
@@ -117,6 +132,8 @@ describe('Sidebar', () => {
   afterEach(() => {
     document.body.innerHTML = '';
     window.history.replaceState(null, '', '/');
+    window.localStorage.clear();
+    services.menu.clear();
     vi.clearAllMocks();
     appState.mobileSidebarOpen = false;
     appState.desktopSidebarCollapsed = false;
@@ -574,6 +591,245 @@ describe('Sidebar', () => {
       expect(appState.desktopSidebarCollapsed).toBe(false);
       expect(target.querySelector('.mndw-sidebar')?.classList.contains('collapsed')).toBe(false);
       expect(target.querySelector('.mndw-sidebar')?.classList.contains('mobile-collapsed')).toBe(false);
+
+      void unmount(component);
+    });
+  });
+
+  describe('menu from the device', () => {
+    const stored = (items: MenuLayoutV1['items']): MenuLayoutV1 => ({version: 1, items});
+
+    beforeEach(() => {
+      getPages.mockReturnValue([
+        page('traffic', 'Traffic', '/traffic'),
+        page('wifi', 'Wi-Fi', '/wifi'),
+      ]);
+    });
+
+    it('draws only Settings until the device has answered', () => {
+      services.menu.clear();
+
+      const {component, target} = mountSidebar();
+
+      expect(links(target)).toEqual([{text: 'Settings', href: '/settings'}]);
+
+      void unmount(component);
+    });
+
+    it('draws the default menu when the stored one cannot be read', async () => {
+      vi.spyOn(services.mgmtClient, 'getMenu').mockRejectedValue(new Error('offline'));
+      services.menu.clear();
+
+      await services.menu.load();
+
+      const {component, target} = mountSidebar();
+
+      expect(links(target).map(({href}) => href)).toEqual(['/', '/packages', '/traffic', '/wifi', '/settings']);
+
+      void unmount(component);
+    });
+
+    it('draws groups, separators and items in the stored order', async () => {
+      await loadMenu(stored([
+        {kind: 'item', id: 'plugin:wifi'},
+        {kind: 'separator', id: 's-one'},
+        {
+          kind: 'group',
+          id: 'g-net',
+          title: 'Network',
+          items: [{kind: 'item', id: 'host:dashboard'}, {kind: 'separator', id: 's-in'}, {kind: 'item',
+            id: 'plugin:traffic'}],
+        },
+      ]));
+
+      const {component, target} = mountSidebar();
+      const header = target.querySelector<HTMLButtonElement>('button.mndw-sidebar__group');
+      const panel = target.querySelector<HTMLElement>('[role="group"]');
+
+      expect(links(target).map(({href}) => href)).toEqual(['/wifi', '/', '/traffic', '/packages', '/settings']);
+      expect(target.querySelectorAll('hr.mndw-sidebar__separator')).toHaveLength(2);
+      expect(header?.textContent?.trim()).toBe('Network');
+      expect(header?.getAttribute('aria-expanded')).toBe('true');
+      expect(header?.getAttribute('aria-controls')).toBe(panel?.id);
+      expect(panel?.getAttribute('aria-labelledby')).toBe(header?.id);
+      expect([...panel?.querySelectorAll('a') ?? []].map((link) => link.getAttribute('href'))).toEqual([
+        '/',
+        '/traffic',
+      ]);
+
+      void unmount(component);
+    });
+
+    it('draws the icon of a group before its title, and none for a reference the menu does not know', async () => {
+      await loadMenu(stored([
+        {kind: 'group', id: 'g-net', title: 'Network', icon: 'network', items: [{kind: 'item', id: 'plugin:wifi'}]},
+        {kind: 'group', id: 'g-old', title: 'Old', icon: 'upload:0123456789ab',
+          items: [{kind: 'item', id: 'plugin:traffic'}]},
+        {kind: 'group', id: 'g-plain', title: 'Plain', items: [{kind: 'item', id: 'host:packages'}]},
+      ]));
+
+      const {component, target} = mountSidebar();
+      const headers = [...target.querySelectorAll<HTMLButtonElement>('button.mndw-sidebar__group')];
+      const icons = headers.map((header) =>
+        header.querySelector('mndw-icon:not(.mndw-sidebar__chevron)')?.getAttribute('name')
+      );
+
+      expect(icons).toEqual(['network', undefined, undefined]);
+      expect(headers[0].firstElementChild?.getAttribute('name')).toBe('network');
+
+      void unmount(component);
+    });
+
+    it('draws an uploaded icon from the library as a mask of its bytes, never as markup', async () => {
+      await loadMenu(stored([
+        {
+          kind: 'group',
+          id: 'g-net',
+          title: 'Network',
+          icon: 'upload:0123456789ab',
+          items: [{kind: 'item', id: 'plugin:wifi'}],
+        },
+      ]));
+      vi.spyOn(services.mgmtClient, 'getMenuIcons').mockResolvedValueOnce([
+        {
+          id: '0123456789ab',
+          name: 'router',
+          svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M0 0"/></svg>',
+        },
+      ]);
+      await services.menu.loadIcons();
+
+      const {component, target} = mountSidebar();
+      const mask = target.querySelector<HTMLElement>('button.mndw-sidebar__group > span.menu-icon');
+
+      expect(mask?.getAttribute('aria-hidden')).toBe('true');
+      expect(mask?.style.getPropertyValue('mask-image')).toMatch(
+        /^url\("data:image\/svg\+xml;base64,[A-Za-z0-9+/=]+"\)$/u,
+      );
+      expect(target.querySelector('svg')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('draws a separator only between two drawn rows of its container', async () => {
+      await loadMenu(stored([
+        {kind: 'separator', id: 's-first'},
+        {kind: 'item', id: 'host:dashboard'},
+        {kind: 'item', id: 'host:packages'},
+        {kind: 'item', id: 'plugin:wifi'},
+        {kind: 'separator', id: 's-a'},
+        {kind: 'separator', id: 's-b'},
+        {kind: 'group', id: 'g-gone', title: 'Gone', items: [{kind: 'item', id: 'plugin:removed'}]},
+        {kind: 'item', id: 'plugin:traffic'},
+        {kind: 'separator', id: 's-last'},
+      ]));
+
+      const {component, target} = mountSidebar();
+
+      expect(target.querySelectorAll('hr.mndw-sidebar__separator')).toHaveLength(1);
+      expect(target.querySelector('button.mndw-sidebar__group')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('closes and opens a group, and keeps the state of this browser', async () => {
+      await loadMenu(stored([
+        {kind: 'group', id: 'g-net', title: 'Network', items: [{kind: 'item', id: 'plugin:wifi'}]},
+      ]));
+
+      const {component, target} = mountSidebar();
+      const header = target.querySelector<HTMLButtonElement>('button.mndw-sidebar__group');
+      const panel = target.querySelector<HTMLElement>('[role="group"]');
+
+      header?.click();
+      flushSync();
+
+      expect(header?.getAttribute('aria-expanded')).toBe('false');
+      expect(panel?.hidden).toBe(true);
+      expect(window.localStorage.getItem('mndw:menu:collapsed')).toBe('["g-net"]');
+
+      header?.click();
+      flushSync();
+
+      expect(header?.getAttribute('aria-expanded')).toBe('true');
+      expect(panel?.hidden).toBe(false);
+      expect(window.localStorage.getItem('mndw:menu:collapsed')).toBe('[]');
+
+      void unmount(component);
+    });
+
+    it('does not close the mobile drawer when a group header is clicked', async () => {
+      mobileState.matches = true;
+      appState.mobileSidebarOpen = true;
+
+      await loadMenu(stored([
+        {kind: 'group', id: 'g-net', title: 'Network', items: [{kind: 'item', id: 'plugin:wifi'}]},
+      ]));
+
+      const {component, target} = mountSidebar();
+
+      target.querySelector<HTMLButtonElement>('button.mndw-sidebar__group')?.click();
+      flushSync();
+
+      expect(appState.mobileSidebarOpen).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('shows a closed group that holds the current page as the active one', async () => {
+      window.history.replaceState(null, '', '/wifi');
+
+      await loadMenu(stored([
+        {kind: 'group', id: 'g-net', title: 'Network', items: [{kind: 'item', id: 'plugin:wifi'}]},
+      ]));
+
+      const {component, target} = mountSidebar();
+      const header = target.querySelector<HTMLButtonElement>('button.mndw-sidebar__group');
+
+      expect(header?.classList.contains('active')).toBe(false);
+
+      header?.click();
+      flushSync();
+
+      expect(header?.getAttribute('aria-expanded')).toBe('false');
+      expect(header?.classList.contains('active')).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('opens a stored closed group when the page inside it is the current one', async () => {
+      window.localStorage.setItem('mndw:menu:collapsed', '["g-net"]');
+      window.history.replaceState(null, '', '/wifi');
+
+      await loadMenu(stored([
+        {kind: 'group', id: 'g-net', title: 'Network', items: [{kind: 'item', id: 'plugin:wifi'}]},
+      ]));
+
+      const {component, target} = mountSidebar();
+
+      expect(target.querySelector('button.mndw-sidebar__group')?.getAttribute('aria-expanded')).toBe('true');
+
+      void unmount(component);
+    });
+
+    it('opens a closed group when its current page arrives after the menu', async () => {
+      const registry = new PluginRegistry({catalog: createPluginCatalogService()});
+
+      window.history.replaceState(null, '', '/wifi');
+
+      await loadMenu(stored([
+        {kind: 'group', id: 'g-net', title: 'Network', items: [{kind: 'item', id: 'plugin:wifi'}]},
+      ]));
+      services.menu.setCollapsed('g-net', true);
+
+      const {component, target} = mountSidebar(registry);
+
+      expect(target.querySelector('button.mndw-sidebar__group')).toBeNull();
+
+      registry.register(page('wifi', 'Wi-Fi', '/wifi'));
+      flushSync();
+
+      expect(target.querySelector('button.mndw-sidebar__group')?.getAttribute('aria-expanded')).toBe('true');
 
       void unmount(component);
     });

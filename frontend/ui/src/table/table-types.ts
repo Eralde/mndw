@@ -59,6 +59,9 @@ export interface MndwTableLabels {
   sortBy: (columnLabel: string) => string;
   columnMenu: string;
   rowFallback: (index1Based: number) => string;
+  reorderRow: (rowName: string) => string;
+  moveRowUp: (rowName: string) => string;
+  moveRowDown: (rowName: string) => string;
   reordered: (rowName: string, pos: number, total: number) => string;
   invalidData: string;
   expandRow: (rowName: string) => string;
@@ -75,6 +78,7 @@ export interface MndwTableProps<Row> {
   selectable?: boolean;
   selected?: string[];
   reorderable?: boolean;
+  reorderButtons?: boolean;
   sort?: SortState | null;
   sortMode?: 'client' | 'manual';
   hiddenColumns?: string[];

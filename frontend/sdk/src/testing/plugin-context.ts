@@ -21,13 +21,73 @@ import {type PluginRciManager, type PluginRciManagerMethod, createPluginRci} fro
 import type {PluginTelemetry} from '../telemetry-client.js';
 import type {PluginToastOptions, PluginToastShortcutOptions, PluginToasts} from '../toast.js';
 import type {PluginStorage} from '../storage.js';
-import {type TileAction, type WidgetTile, assertTileActions} from '../tile.js';
+import {
+  type TileAction,
+  type TileGridSize,
+  type TileLayout,
+  type TileSize,
+  type WidgetTile,
+  assertTileActions,
+  classifyTileSize,
+} from '../tile.js';
 import {type PageAction, type PageHeaderPlacement, type PluginPage} from '../page.js';
 import type {Ticker, TickerTick} from '../ticker.js';
 import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
 import {type TestInterfaces, type TestInterfacesOptions, createTestInterfaces} from './interfaces.js';
+import {type TestPolicies, type TestPoliciesOptions, createTestPolicies} from './policies.js';
 import {type TestOverlay, type TestOverlayOptions, createTestOverlay} from './overlay.js';
+
+/** A tile size the fixture accepts; what is not given keeps its current value. */
+export interface TestTileSize {
+  /** Defaults to `'grid'`. */
+  layout?: TileLayout;
+  /** Content-box width in CSS px. Defaults to 480. */
+  width?: number;
+  /** Content-box height in CSS px; ignored in the mobile layout. Defaults to 240. */
+  height?: number;
+  /** Size in grid units; ignored in the mobile layout. Defaults to 4×4. */
+  grid?: TileGridSize | null;
+}
+
+// jsdom and happy-dom report no root font size, so the fixture classifies at the browser default.
+const TEST_ROOT_FONT_PX = 16;
+const DEFAULT_TILE_WIDTH = 480;
+const DEFAULT_TILE_HEIGHT = 240;
+const DEFAULT_TILE_GRID: TileGridSize = {w: 4, h: 4};
+
+function assertTileMeasure(name: string, value: number | undefined): void {
+  if (value !== undefined && (!Number.isFinite(value) || value < 0)) {
+    throw new TypeError(`Tile size ${name} must be a finite number of at least 0.`);
+  }
+}
+
+function buildTileSize(next: TestTileSize, current: TileSize | undefined): TileSize {
+  assertTileMeasure('width', next.width);
+  assertTileMeasure('height', next.height);
+
+  const layout = next.layout ?? current?.layout ?? 'grid';
+  const width = Math.round(next.width ?? current?.width ?? DEFAULT_TILE_WIDTH);
+  const mobile = layout === 'mobile';
+  const height = mobile ? null : Math.round(next.height ?? current?.height ?? DEFAULT_TILE_HEIGHT);
+  // An explicit null stays null; the default comes back only when there is no desktop size to keep.
+  const keptGrid = current === undefined || current.layout === 'mobile' ? DEFAULT_TILE_GRID : current.grid;
+  const gridInput = next.grid === undefined ? keptGrid : next.grid;
+  const grid = mobile || gridInput === null ? null : Object.freeze({w: gridInput.w, h: gridInput.h});
+
+  return Object.freeze({
+    layout,
+    width,
+    height,
+    ...classifyTileSize({width, height}, TEST_ROOT_FONT_PX),
+    grid,
+  });
+}
+
+function sameTileSize(a: TileSize, b: TileSize): boolean {
+  return a.layout === b.layout && a.width === b.width && a.height === b.height && a.grid?.w === b.grid?.w
+    && a.grid?.h === b.grid?.h;
+}
 
 export interface TestPluginContextOptions {
   kind?: 'widget' | 'page';
@@ -46,6 +106,8 @@ export interface TestPluginContextOptions {
     rci?: Partial<Pick<PluginRciManager, PluginRciManagerMethod>>;
     /** Replies and `apply()` answer for `device.interfaces`; see {@link TestInterfacesOptions}. */
     interfaces?: TestInterfacesOptions;
+    /** Test source for `device.domain.policies`. Use `false` to model a host without `device.domain`. */
+    domain?: false | {policies?: TestPoliciesOptions};
   };
   timers?: {
     createTicker?: () => Ticker;
@@ -58,6 +120,8 @@ export interface TestPluginContextOptions {
   pageRoute?: PageRoute;
   instanceId?: string;
   events?: boolean;
+  /** Widget kind only: the initial `context.tile.size`. Defaults to a 480×240 px tile in the desktop grid. */
+  tile?: {size?: TestTileSize};
 }
 
 export type TestPluginToastCall =
@@ -100,6 +164,8 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly toastCalls: TestPluginToastCall[];
   /** The fake behind `context.device.interfaces`: set the replies it serves and read the calls the plugin made. */
   readonly interfaces: TestInterfaces;
+  /** The fake behind `context.device.domain.policies`, when the fixture includes that service. */
+  readonly policies: TestPolicies | undefined;
   /** The `context.overlay` service: layers are mounted into the test DOM; list, close or cancel them from here. */
   readonly overlay: TestOverlay;
   /**
@@ -115,6 +181,12 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   setTheme(theme: MndwThemeName): void;
   setLocale(locale: string): void;
   setPalette(palette: PaletteTokenMap): void;
+  /**
+   * Widget fixtures only: changes `context.tile.size`. The classes follow the pixels at a 16px root font, as the host
+   * classifies them, and `size$` emits once when the result differs from the current size. The mobile layout has no
+   * height and no grid. Throws for a page fixture. Does nothing after `unmount()`.
+   */
+  setTileSize(size: TestTileSize): void;
   /** Emits a tick from each default fixture ticker; defaults to the current time. */
   tick(timestamp?: number): void;
   emitEvent(event: MndwEvent): void;
@@ -330,7 +402,12 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       tileTitles.push(title);
     }
   };
+  const tileSize = new BehaviorSubject(buildTileSize(options.tile?.size ?? {}, undefined));
   const tile: WidgetTile = {
+    get size(): TileSize {
+      return tileSize.value;
+    },
+    size$: tileSize.asObservable().pipe(takeUntil(ended.asObservable())),
     setTitle: setTileTitle,
     setActions: (actions): void => {
       if (unmounted) {
@@ -486,10 +563,17 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     shared: options.storage?.shared ?? createStorage(),
   }));
   const interfaces = createTestInterfaces(options.device?.interfaces, abortController.signal, ended);
+  const domainOption = options.device?.domain;
+  const policies = domainOption === false || (domainOption !== undefined && domainOption.policies === undefined)
+    ? undefined
+    : createTestPolicies(domainOption?.policies, abortController.signal, ended);
   const device = Object.freeze(Object.assign(Object.create(null) as PluginContext['device'], {
     info: options.device?.info ?? createDeviceInfo(),
     rci: createRciManager(options.device?.rci),
     interfaces: interfaces.source,
+    ...(domainOption === false
+      ? {}
+      : {domain: Object.freeze(policies === undefined ? {} : {policies: policies.source})}),
   }));
   const appearance = Object.create(null) as PluginContext['appearance'];
 
@@ -651,6 +735,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     },
     toastCalls,
     interfaces: interfaces.fake,
+    policies,
     overlay,
     requestLeave: async (): Promise<boolean> => {
       pendingLeave?.abort();
@@ -682,6 +767,21 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       }
     },
     setPalette: (next): void => palette.next(next),
+    setTileSize: (next): void => {
+      if (options.kind === 'page') {
+        throw new Error('setTileSize() needs a widget fixture; a page has no tile.');
+      }
+
+      if (unmounted) {
+        return;
+      }
+
+      const size = buildTileSize(next, tileSize.value);
+
+      if (!sameTileSize(size, tileSize.value)) {
+        tileSize.next(size);
+      }
+    },
     tick: (timestamp = Date.now()): void => {
       for (const ticker of tickers) {
         ticker.tick(timestamp);

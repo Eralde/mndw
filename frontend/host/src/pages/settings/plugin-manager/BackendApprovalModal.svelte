@@ -4,6 +4,7 @@ import {hostT} from '../../../services/host-i18n.svelte.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import {appState} from '../../../state/app.svelte.js';
 import CapabilityReview from './CapabilityReview.svelte';
+import PluginRiskWarning from './PluginRiskWarning.svelte';
 import UpdateChanges from './UpdateChanges.svelte';
 import {compareVersions} from './version-compare.js';
 
@@ -69,14 +70,7 @@ let declaration = $derived.by(() => {
   {/if}
 
   {#if update === undefined || update.needsApproval}
-    <div
-      class="mndw-alert mndw-alert--warning mndw-plugin-risk-warning"
-      role="note"
-    >
-      <p>{hostT('settings.plugin-risk-warning-intro')}</p>
-      <p>{hostT('settings.plugin-risk-warning-page')}</p>
-      <p>{hostT('settings.plugin-risk-warning-trust')}</p>
-    </div>
+    <PluginRiskWarning />
   {/if}
 
   {#if update !== undefined && update.needsApproval}
@@ -138,14 +132,6 @@ let declaration = $derived.by(() => {
 
 .mndw-approval__downgrade {
   margin: 0;
-}
-
-.mndw-plugin-risk-warning > p {
-  margin: 0;
-}
-
-.mndw-plugin-risk-warning > p + p {
-  margin-top: var(--mndw-space-2);
 }
 
 .mndw-approval__actions {

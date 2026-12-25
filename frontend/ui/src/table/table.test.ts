@@ -643,7 +643,7 @@ describe('MndwTable rendering and properties', () => {
     expect(removeListener).toHaveBeenCalledWith('blur', expect.any(Function));
   });
 
-  it('reflects selectable and reorderable booleans', async () => {
+  it('reflects selectable, reorderable, and reorder-buttons booleans', async () => {
     const el = makeTable();
 
     el.columns = makeColumns();
@@ -651,12 +651,15 @@ describe('MndwTable rendering and properties', () => {
     el.rowKey = 'id';
     el.selectable = true;
     el.reorderable = true;
+    el.reorderButtons = true;
     await el.updateComplete;
 
     expect(el.hasAttribute('selectable')).toBe(true);
     expect(el.hasAttribute('reorderable')).toBe(true);
+    expect(el.hasAttribute('reorder-buttons')).toBe(true);
     expect(shadowOf(el).querySelector('[part="select-all"]')).not.toBeNull();
     expect(shadowOf(el).querySelector('[part="drag-handle"]')).not.toBeNull();
+    expect(shadowOf(el).querySelectorAll('[part="reorder-move"]')).toHaveLength(rows.length * 2);
   });
 
   it('re-renders localized aria labels when the locale changes', async () => {
@@ -666,16 +669,27 @@ describe('MndwTable rendering and properties', () => {
     element.rows = rows;
     element.rowKey = 'id';
     element.selectable = true;
+    element.reorderable = true;
+    element.reorderButtons = true;
     await element.updateComplete;
 
     const selectAll = shadowQuery<HTMLElement>(element, '[part="select-all"]');
+    const handle = shadowQuery<HTMLElement>(element, '[part="drag-handle"]');
+    const moveUp = shadowQuery<HTMLElement>(element, '[data-mndw-reorder-move="up"]');
+    const moveDown = shadowQuery<HTMLElement>(element, '[data-mndw-reorder-move="down"]');
 
     expect(selectAll.getAttribute('aria-label')).toBe('Select all');
+    expect(handle.getAttribute('aria-label')).toBe('Reorder Row 1');
+    expect(moveUp.getAttribute('aria-label')).toBe('Move Row 1 up');
+    expect(moveDown.getAttribute('aria-label')).toBe('Move Row 1 down');
 
     setMndwUiLocale('ru');
     await element.updateComplete;
 
     expect(selectAll.getAttribute('aria-label')).toBe('Выбрать все');
+    expect(handle.getAttribute('aria-label')).toBe('Изменить положение: Строка 1');
+    expect(moveUp.getAttribute('aria-label')).toBe('Переместить Строка 1 выше');
+    expect(moveDown.getAttribute('aria-label')).toBe('Переместить Строка 1 ниже');
   });
 
   it('does not re-render after disconnect when the locale changes', async () => {
@@ -1287,13 +1301,24 @@ describe('MndwTable interaction and events', () => {
     expect(seen.mock.calls[0][0]).toMatchObject({target: input});
   });
 
-  it('emits mndwrowreorder for keyboard move', async () => {
+  it('uses pick-up mode for keyboard reorder and announces the controlled position', async () => {
     const el = makeTable();
+
+    vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+      callback(0);
+
+      return 1;
+    });
 
     el.columns = makeColumns();
     el.rows = rows;
     el.rowKey = 'id';
+    el.rowLabel = (row) => row.name;
     el.reorderable = true;
+
+    const reorderedLabel = vi.fn((rowName: string, pos: number, total: number) => `${rowName}: ${pos}/${total}`);
+
+    el.labels = {reordered: reorderedLabel};
     await el.updateComplete;
 
     const reorderListener = vi.fn();
@@ -1302,14 +1327,59 @@ describe('MndwTable interaction and events', () => {
 
     const handle = shadowQuery<HTMLButtonElement>(el, 'button[part="drag-handle"][data-row-key="b"]');
 
+    expect(handle.getAttribute('aria-label')).toBe('Reorder apple');
+
     handle.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true, composed: true}));
-    await el.updateComplete;
+    expect(reorderListener).not.toHaveBeenCalled();
+
+    let writeBackComplete: Promise<unknown> | undefined;
+    const writeBack = (event: Event): void => {
+      const detail = (event as CustomEvent<MndwRowReorderDetail>).detail;
+
+      if (detail.beforeKey === 'a') {
+        el.rows = [rows[1], rows[0], rows[2]];
+        writeBackComplete = el.updateComplete;
+      }
+    };
+
+    el.addEventListener('mndwrowreorder', writeBack);
+    handle.click();
+    handle.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowUp', bubbles: true, composed: true}));
+    handle.click();
+    await writeBackComplete;
+    await Promise.resolve();
+    await Promise.resolve();
 
     expect(reorderListener).toHaveBeenCalledTimes(1);
     expect((reorderListener.mock.calls[0][0] as CustomEvent<MndwRowReorderDetail>).detail).toEqual({
       key: 'b',
       beforeKey: 'a',
     });
+    expect(shadowQuery<HTMLElement>(el, '[part="row"]').getAttribute('data-row-key')).toBe('b');
+    expect(reorderedLabel).toHaveBeenCalledWith('apple', 1, 3);
+    expect(shadowQuery<HTMLElement>(el, '[role="status"]').textContent).toContain('apple: 1/3');
+  });
+
+  it('adds named move buttons and sizes their utility column', async () => {
+    const el = makeTable();
+
+    el.columns = makeColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    el.rowLabel = (row) => row.name;
+    el.reorderable = true;
+    el.reorderButtons = true;
+    await el.updateComplete;
+
+    const firstUp = shadowQuery<HTMLButtonElement>(el, '[data-row-key="a"] [data-mndw-reorder-move="up"]');
+    const lastDown = shadowQuery<HTMLButtonElement>(el, '[data-row-key="c"] [data-mndw-reorder-move="down"]');
+    const firstCell = shadowQuery<HTMLElement>(el, '[data-row-key="a"] td[part~="cell"]');
+
+    expect(firstUp.getAttribute('aria-label')).toBe('Move cherry up');
+    expect(firstUp.disabled).toBe(true);
+    expect(lastDown.getAttribute('aria-label')).toBe('Move Banana down');
+    expect(lastDown.disabled).toBe(true);
+    expect(firstCell.getAttribute('style')).toContain('width: 7.5rem');
   });
 
   it('emits mndwrowexpand on chevron click without mutating state', async () => {
@@ -2241,6 +2311,14 @@ describe('MndwTable icon migration', () => {
     expect(indicator?.querySelector('mndw-icon')?.getAttribute('name')).toBe('arrow-up-down');
     expect(shadowOf(el).querySelector('button[data-sort-column="active"]')).toBeNull();
     expect(activeHeader?.querySelector('[part="sort-indicator"]')).toBeNull();
+  });
+
+  it('lets the host replace the last row\'s bottom border through a custom property', () => {
+    const styleText = String(MndwTable.styles);
+
+    expect(styleText).toMatch(
+      /tbody \[part='row'\]:last-child \[part~='cell'\]\s*\{[^}]*border-bottom:\s*var\(--mndw-table-last-row-border,\s*1px solid var\(--mndw-border\)\)/u,
+    );
   });
 
   it('renders the settings icon on the column-menu trigger', async () => {

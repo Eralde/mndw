@@ -11,6 +11,7 @@ import {applyPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte
 import {FALLBACK_DEVICE_INFO, PLUGIN_STORAGE_PREFIX} from '../../../constants.js';
 import {type MgmtClient, MgmtError, type RuntimeLimits, type UploadResult} from '../../../services/mgmt-client.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import {decodeRepositoryCatalog, decodeRepositoryStatus} from '../../../services/repository-schema.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import {UPDATE_DIGEST, withPendingUpdate} from '../../../testing/plugin-update.js';
 import {syncPlugins} from '../../../runtime/plugin-loader.js';
@@ -32,6 +33,10 @@ const pluginRegistry = services.registry;
 
 const emptyBackend = {routes: {}};
 
+function readFixture(name: string): unknown {
+  return JSON.parse(readFileSync(resolvePath(process.cwd(), 'src/runtime/fixtures/mgmt', name), 'utf8')) as unknown;
+}
+
 function plugin(overrides: Partial<PluginListEntry> = {}): PluginListEntry {
   return {
     type: 'widget',
@@ -48,10 +53,19 @@ function plugin(overrides: Partial<PluginListEntry> = {}): PluginListEntry {
   } as PluginListEntry;
 }
 
+const emptyCatalog = decodeRepositoryCatalog(readFixture('repository-catalog-empty.json'));
+const repositoryStatus = decodeRepositoryStatus(readFixture('repository-status.json'));
+const catalogFixture = decodeRepositoryCatalog(readFixture('repository-catalog.json'));
+
 function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
   return {
     listPlugins: vi.fn().mockResolvedValue(items),
     uploadPlugin: vi.fn(),
+    refreshRepository: vi.fn().mockResolvedValue(repositoryStatus),
+    getRepository: vi.fn().mockResolvedValue(repositoryStatus),
+    setRepositorySettings: vi.fn().mockResolvedValue(repositoryStatus),
+    getRepositoryCatalog: vi.fn().mockResolvedValue(emptyCatalog),
+    installFromRepository: vi.fn(),
     approvePlugin: vi.fn().mockResolvedValue(items[0]),
     enablePlugin: vi.fn().mockResolvedValue(items[0]),
     disablePlugin: vi.fn().mockResolvedValue(items[0]),
@@ -77,6 +91,12 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     getPalette: vi.fn().mockResolvedValue(null),
     putPalette: vi.fn().mockResolvedValue(undefined),
     deletePalette: vi.fn().mockResolvedValue(undefined),
+    getMenu: vi.fn().mockResolvedValue(null),
+    putMenu: vi.fn().mockResolvedValue(undefined),
+    deleteMenu: vi.fn().mockResolvedValue(undefined),
+    getMenuIcons: vi.fn().mockResolvedValue([]),
+    uploadMenuIcon: vi.fn(),
+    deleteMenuIcon: vi.fn().mockResolvedValue(undefined),
     getTelemetry: vi.fn().mockResolvedValue({enabled: false}),
     setTelemetry: vi.fn().mockResolvedValue(undefined),
   } as Mocked<MgmtClient>;
@@ -1535,7 +1555,9 @@ describe('PluginManager', () => {
       target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
       await vi.waitFor(() =>
-        expect(target.querySelector('.mndw-alert--warning')?.textContent).toContain('not all of its saved data')
+        expect(target.querySelector('.mndw-alert--warning:not(.mndw-plugin-risk-warning)')?.textContent).toContain(
+          'not all of its saved data',
+        )
       );
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull());
       expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull();
@@ -1900,6 +1922,257 @@ describe('PluginManager', () => {
         scrolled.mockRestore();
         void unmount(component);
       }
+    });
+  });
+
+  describe('plugin catalog', () => {
+    const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+    let overlayHost: ReturnType<typeof mount> | undefined;
+    let overlayRoot: HTMLElement | undefined;
+
+    beforeEach(() => {
+      const root = document.createElement('div');
+
+      document.body.appendChild(root);
+
+      overlayRoot = root;
+      overlayHost = mount(OverlayHost, {target: root, props: {runtime: services.overlayRuntime}});
+    });
+
+    afterEach(async () => {
+      if (overlayHost !== undefined) {
+        await unmount(overlayHost);
+      }
+
+      overlayRoot?.remove();
+
+      overlayHost = undefined;
+      overlayRoot = undefined;
+    });
+
+    function catalogOf(...names: string[]): typeof catalogFixture {
+      return {...catalogFixture, plugins: catalogFixture.plugins.filter((row) => names.includes(row.name))};
+    }
+
+    function installButton(target: HTMLElement, name: string): HTMLElement & {disabled: boolean} {
+      const button = target.querySelector<HTMLElement & {disabled: boolean}>(
+        `.mndw-catalog [data-name="${name}"] .mndw-catalog__install`,
+      );
+
+      if (button === null) {
+        throw new Error(`no install button for ${name}`);
+      }
+
+      return button;
+    }
+
+    async function mountWithCatalog(
+      client: Mocked<MgmtClient>,
+      names: string[],
+    ): Promise<{component: ReturnType<typeof mount>; target: HTMLElement}> {
+      client.getRepositoryCatalog.mockResolvedValue(catalogOf(...names));
+
+      const mounted = await mountManager(client);
+
+      await vi.waitFor(() => expect(mounted.target.querySelector('.mndw-catalog__row')).not.toBeNull());
+
+      return mounted;
+    }
+
+    it('checks the repository once when the manager opens and again on "Check now"', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountWithCatalog(client, ['sample-widget']);
+
+      await vi.waitFor(() => expect(client.refreshRepository.mock.calls).toHaveLength(1));
+
+      client.getRepositoryCatalog.mockClear();
+      target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+      await vi.waitFor(() => expect(client.refreshRepository.mock.calls).toHaveLength(2));
+      await vi.waitFor(() => expect(client.getRepositoryCatalog.mock.calls).toHaveLength(1));
+
+      void unmount(component);
+    });
+
+    it('installs the offered version and reveals the new row after a 201', async () => {
+      const client = clientWith([plugin()]);
+      const fresh = plugin({name: 'sample-widget', label: 'Sample widget'});
+
+      client.installFromRepository.mockResolvedValue({status: 'installed', entry: fresh});
+
+      const {component, target} = await mountWithCatalog(client, ['sample-widget']);
+
+      client.listPlugins.mockResolvedValue([plugin(), fresh]);
+      client.getRepositoryCatalog.mockClear();
+      installButton(target, 'sample-widget').click();
+
+      await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toEqual([['sample-widget', '1.2.3']]));
+      await vi.waitFor(() => expect(toast.toasts[0]?.message).toContain('Installed'));
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="sample-widget"]')).not.toBeNull());
+      expect(target.querySelector<MndwAccordionItem>('[data-plugin="sample-widget"]')?.open).toBe(true);
+      // The row's state changed, so the stored catalog is read again; reading it asks the repository nothing.
+      await vi.waitFor(() => expect(client.getRepositoryCatalog.mock.calls.length).toBeGreaterThan(0));
+
+      expect(client.refreshRepository.mock.calls).toHaveLength(1);
+
+      void unmount(component);
+    });
+
+    it('opens the approval dialog for a 202 exactly as an upload does', async () => {
+      const client = clientWith([plugin()]);
+      const staged = withPendingUpdate(plugin({name: 'sample-page', label: 'Sample page'}));
+
+      client.installFromRepository.mockResolvedValue({status: 'update', entry: staged});
+
+      const {component, target} = await mountWithCatalog(client, ['sample-page']);
+
+      installButton(target, 'sample-page').click();
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval__deny')).not.toBeNull());
+      // The focus trap takes the dialog a frame after it opens.
+      await nextFrame();
+      await nextFrame();
+      document.querySelector<HTMLElement>('.mndw-approval__deny')?.click();
+
+      await vi.waitFor(() => expect(client.denyPlugin.mock.calls).toContainEqual(['sample-page', UPDATE_DIGEST]));
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).toBeNull());
+
+      void unmount(component);
+    });
+
+    it('offers to replace a plugin from another repository and opens the same review dialog as an update', async () => {
+      const client = clientWith([plugin()]);
+      const staged = withPendingUpdate(plugin({name: 'sample-other', label: 'Sample other'}));
+
+      client.installFromRepository.mockResolvedValue({status: 'update', entry: staged});
+
+      const {component, target} = await mountWithCatalog(client, ['sample-other']);
+      const button = installButton(target, 'sample-other');
+      const row = target.querySelector('.mndw-catalog [data-name="sample-other"]');
+
+      expect(button.disabled).toBe(false);
+      expect(button.textContent).toContain('Replace with this repository\'s version');
+      expect(row?.textContent).toContain(
+        'Installed from another repository. This version replaces it after you review the changes.',
+      );
+
+      button.click();
+
+      await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toEqual([['sample-other', '1.1.0']]));
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval__deny')).not.toBeNull());
+      // The focus trap takes the dialog a frame after it opens.
+      await nextFrame();
+      await nextFrame();
+      document.querySelector<HTMLElement>('.mndw-approval__deny')?.click();
+
+      await vi.waitFor(() => expect(client.denyPlugin.mock.calls).toContainEqual(['sample-other', UPDATE_DIGEST]));
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).toBeNull());
+
+      void unmount(component);
+    });
+
+    it('keeps the plain install wording for a plugin from this repository', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountWithCatalog(client, ['sample-page']);
+
+      expect(installButton(target, 'sample-page').textContent).toContain('Install 0.2.0');
+      expect(target.querySelector('.mndw-catalog [data-name="sample-page"]')?.textContent).not.toContain(
+        'another repository',
+      );
+
+      void unmount(component);
+    });
+
+    it('shows why an install failed under the clicked row, not in the upload area', async () => {
+      const client = clientWith([plugin()]);
+
+      client.installFromRepository.mockRejectedValueOnce(
+        new MgmtError('daemon wording', 'REPOSITORY_ARCHIVE_MISMATCH'),
+      );
+
+      const {component, target} = await mountWithCatalog(client, ['sample-widget', 'sample-backend']);
+
+      installButton(target, 'sample-widget').click();
+      await vi.waitFor(() =>
+        expect(target.querySelector('[data-name="sample-widget"] [role="alert"]')?.textContent).toContain(
+          'does not match the signed catalog',
+        )
+      );
+
+      expect(target.querySelector('.mndw-upload .mndw-alert:not(.mndw-plugin-risk-warning)')).toBeNull();
+      expect(target.querySelector('[data-name="sample-backend"] [role="alert"]')).toBeNull();
+      expect(installButton(target, 'sample-widget').disabled).toBe(false);
+
+      client.installFromRepository.mockReturnValue(new Promise(() => undefined));
+      installButton(target, 'sample-widget').click();
+      await vi.waitFor(() => expect(target.querySelector('[data-name="sample-widget"] [role="alert"]')).toBeNull());
+
+      void unmount(component);
+    });
+
+    it('shows progress at the clicked row and keeps that button focusable, so focus comes back after the dialog', async () => {
+      const client = clientWith([plugin()]);
+
+      client.installFromRepository.mockResolvedValue({
+        status: 'update',
+        entry: withPendingUpdate(plugin({name: 'sample-page', label: 'Sample page'})),
+      });
+
+      const {component, target} = await mountWithCatalog(client, ['sample-page', 'sample-backend']);
+      const button = installButton(target, 'sample-page');
+
+      button.focus();
+      button.click();
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval__deny')).not.toBeNull());
+
+      expect(button.disabled).toBe(false);
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      expect(installButton(target, 'sample-backend').disabled).toBe(true);
+      expect(target.querySelector('[data-name="sample-page"] mndw-spinner')).not.toBeNull();
+      expect(target.querySelector('[data-name="sample-backend"] mndw-spinner')).toBeNull();
+
+      // The focus trap takes the dialog a frame after it opens.
+      await nextFrame();
+      await nextFrame();
+      document.querySelector<HTMLElement>('.mndw-approval__deny')?.click();
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).toBeNull());
+      await vi.waitFor(() => expect(document.activeElement).toBe(button));
+
+      void unmount(component);
+    });
+
+    it('lets one install run at a time', async () => {
+      const client = clientWith([plugin()]);
+      const running = deferred<UploadResult>();
+
+      client.installFromRepository.mockReturnValue(running.promise);
+
+      const {component, target} = await mountWithCatalog(client, ['sample-widget', 'sample-backend']);
+
+      installButton(target, 'sample-widget').click();
+      await vi.waitFor(() => expect(installButton(target, 'sample-backend').disabled).toBe(true));
+
+      installButton(target, 'sample-backend').click();
+      expect(client.installFromRepository.mock.calls).toHaveLength(1);
+
+      running.resolve({status: 'installed', entry: plugin({name: 'sample-widget'})});
+      await vi.waitFor(() => expect(installButton(target, 'sample-backend').disabled).toBe(false));
+
+      void unmount(component);
+    });
+
+    it('keeps the saved catalog and says so when the check did not finish', async () => {
+      const client = clientWith([plugin()]);
+
+      client.getRepositoryCatalog.mockResolvedValue({...catalogOf('sample-widget'), result: 'unreachable'});
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(target.querySelector('.mndw-catalog__row')).not.toBeNull());
+
+      expect(target.querySelector('.mndw-catalog .mndw-alert--warning')?.textContent).toContain(
+        'cannot reach the repository',
+      );
+
+      void unmount(component);
     });
   });
 });

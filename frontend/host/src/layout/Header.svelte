@@ -9,6 +9,7 @@ import {SIDEBAR_ID, SIDEBAR_TOGGLE_ID} from './ids.js';
 
 const services = getHostServices();
 const mobileQuery = mobileMediaQuery();
+const MENU_LOGOUT_FLUSH_TIMEOUT_MS = 2000;
 let isMobile = $state(mobileQuery.matches);
 let themePreference = $state(services.theme.getThemePreference());
 let nextThemePreference = $state(services.theme.getNextThemePreference());
@@ -56,10 +57,29 @@ function handleLocaleChange(event: Event): void {
   void services.locale.setLocale((event.currentTarget as MndwSelect).value).catch(() => {});
 }
 
+async function flushMenuBeforeLogout(): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+
+  try {
+    await Promise.race([
+      services.menu.flush(),
+      new Promise<void>((resolve) => {
+        timeout = setTimeout(resolve, MENU_LOGOUT_FLUSH_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timeout !== undefined) {
+      clearTimeout(timeout);
+    }
+  }
+}
+
 async function handleLogout(): Promise<void> {
   if (!await services.leaveGuards.requestLogout()) {
     return;
   }
+
+  await flushMenuBeforeLogout();
 
   try {
     await new Promise<void>((resolve) => {

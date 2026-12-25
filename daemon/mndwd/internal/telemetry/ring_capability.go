@@ -26,6 +26,7 @@ type CapabilityConfig struct {
 	RRDDir             string
 	LoadSampler        Sampler
 	TemperatureSampler Sampler
+	RadioSampler       Sampler
 	NTP                system.NTPSource
 	Clock              system.Clock
 	FS                 ring.FS
@@ -217,7 +218,7 @@ func (c *Capability) startLocked(ctx context.Context) error {
 		FS:        c.config.FS,
 		Clock:     c.config.Clock,
 		NTP:       c.config.NTP,
-		Collect:   NewCollector(c.config.LoadSampler, c.config.TemperatureSampler),
+		Collect:   NewCollector(c.config.LoadSampler, c.config.TemperatureSampler, c.config.RadioSampler),
 		Publish:   c.cache.PublishView,
 		Keeper:    timekeeper.DefaultConfig(),
 		SyncEvery: c.config.MaxUnsynced,

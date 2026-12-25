@@ -29,7 +29,10 @@ export class MndwProgress extends LitElement {
       overflow: hidden;
       height: var(--mndw-space-1);
       border-radius: var(--mndw-radius-sm);
-      background: var(--mndw-surface-raised);
+      /* The border color keeps about 3:1 against surface, surface-raised and surface-hover in both themes (the
+         non-text contrast minimum); surface-raised is almost the tile surface, so it left the empty part of the
+         bar invisible, and a translucent mix of the border was too faint (about 1.5:1). */
+      background: var(--mndw-border);
     }
 
     [part='bar'] {

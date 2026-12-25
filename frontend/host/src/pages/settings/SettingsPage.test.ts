@@ -11,6 +11,7 @@ const {
   setEnabled,
   selfUpdateStatus,
   setThemePreference,
+  getMenu,
 } = vi.hoisted(() => ({
   downloadDiagnostics: vi.fn(),
   clearController: vi.fn().mockResolvedValue(undefined),
@@ -24,6 +25,7 @@ const {
   setEnabled: vi.fn().mockResolvedValue(undefined),
   selfUpdateStatus: vi.fn().mockResolvedValue({state: 'idle', version: 'dev'}),
   setThemePreference: vi.fn(),
+  getMenu: vi.fn().mockResolvedValue(null),
 }));
 
 vi.mock('../../services/mgmt-client.js', async (importOriginal) => ({
@@ -39,6 +41,7 @@ vi.mock('../../services/mgmt-client.js', async (importOriginal) => ({
     getDeletePackages: vi.fn().mockResolvedValue([]),
     deletePlugin: vi.fn(),
     getTelemetry: vi.fn().mockResolvedValue({enabled: false}),
+    getMenu,
   }),
 }));
 vi.mock('../../services/theme.service.js', async (importOriginal) => {
@@ -165,6 +168,7 @@ describe('SettingsPage', () => {
     clearController.mockReset().mockResolvedValue(undefined);
     setEnabled.mockReset().mockResolvedValue(undefined);
     downloadDiagnostics.mockReset();
+    getMenu.mockClear();
     selfUpdateStatus.mockReset().mockResolvedValue({state: 'idle', version: 'dev'});
     globalThis.history.replaceState({}, '', '/settings/general');
   });
@@ -187,12 +191,14 @@ describe('SettingsPage', () => {
       'general',
       'diagnostics',
       'plugins',
+      'menu',
       'self-update',
     ]);
     expect([...target.querySelectorAll('mndw-tab-panel')].map((panel) => panel.getAttribute('for'))).toEqual([
       'general',
       'diagnostics',
       'plugins',
+      'menu',
       'self-update',
     ]);
     expect(target.querySelector('mndw-tab#diagnostics')?.getAttribute('aria-selected')).toBe('false');
@@ -256,6 +262,28 @@ describe('SettingsPage', () => {
         .toBe('true')
     );
     expect(target.querySelector('mndw-tab#general')?.getAttribute('aria-selected')).toBe('false');
+
+    void unmount(component);
+  });
+
+  it('mounts the menu editor only while its tab is open, and reads the menu when it opens', async () => {
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(SettingsPage, {target});
+
+    expect(target.querySelector('.menu-settings')).toBeNull();
+    expect(getMenu).not.toHaveBeenCalled();
+
+    await activeServices.router.current?.navigate('/settings/menu');
+
+    await vi.waitFor(() => expect(target.querySelector('.menu-settings')).not.toBeNull());
+    expect(getMenu).toHaveBeenCalled();
+
+    await activeServices.router.current?.navigate('/settings/general');
+
+    await vi.waitFor(() => expect(target.querySelector('.menu-settings')).toBeNull());
 
     void unmount(component);
   });

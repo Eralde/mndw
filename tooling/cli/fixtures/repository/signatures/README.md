@@ -15,6 +15,7 @@ the expected result, and for a rejection the reason a verifier gives. The rules 
 | `message.txt` | The signed bytes (one line with a final `\n`). |
 | `valid.sig`, `other-key.sig` | Made with `usign -S`: `valid.sig` by `test.sec`, `other-key.sig` by `other.sec`. |
 | the other `.sig` files, `message-*.txt`, `bad-public-key.pub` | Derived from the files above by changing one thing. `usign` did not write them. |
+| `raw-binary.sig` | The 74-byte payload from `valid.sig`, without the required text framing. |
 
 ## What each defect is
 
@@ -23,6 +24,7 @@ the expected result, and for a rejection the reason a verifier gives. The rules 
 - `no-comment.sig`: the base64 line alone. Rejected.
 - `bad-base64.sig`: one character outside the base64 alphabet. Rejected.
 - `short.sig`, `long.sig`: payload of 73 and 75 bytes instead of 74. Rejected.
+- `raw-binary.sig`: the 74-byte payload without an `untrusted comment:` line. Rejected.
 - `wrong-algorithm.sig`: payload bytes 0..1 are `Dd`, not `Ed`. The 64 signature bytes are intact. Rejected.
 - `wrong-key-id.sig`: payload bytes 2..9 changed (one bit), signature intact. Rejected as an unknown key id. `usign -V -p`
   accepts it, because it does not compare the id; the repository verifier must.

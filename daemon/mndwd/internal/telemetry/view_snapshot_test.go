@@ -190,6 +190,120 @@ func TestViewSnapshotFloat32Values(t *testing.T) {
 	}
 }
 
+func TestRadioSupportUsesKnownValuesInFineOrCoarseWindow(t *testing.T) {
+	stepMs := int64(ring.SystemSchema(ring.KindHistory).StepMs)
+	cutoffMs := scenarioNowMs - ringDelay.Milliseconds()
+	fineEndSlot := floorToStep(cutoffMs, stepMs) / stepMs
+	coarseEndSlot := floorToStep(cutoffMs, time.Hour.Milliseconds()) / stepMs
+	unknown := float32(math.NaN())
+
+	tests := []struct {
+		name       string
+		rows       map[int64][]float32
+		wifi24Want bool
+		wifi5Want  bool
+	}{
+		{
+			name: "fine history",
+			rows: map[int64][]float32{
+				fineEndSlot - 1: {unknown, unknown, unknown, 44_000, unknown},
+			},
+			wifi24Want: true,
+		},
+		{
+			name: "coarse history",
+			rows: map[int64][]float32{
+				coarseEndSlot - 25*time.Hour.Milliseconds()/stepMs: {unknown, unknown, unknown, unknown, 51_000},
+			},
+			wifi5Want: true,
+		},
+		{name: "no known radio values", rows: map[int64][]float32{}},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			view := system.View{
+				NowMs: scenarioNowMs,
+				Window: func(startSlot int64, count int) [][]float32 {
+					rows := make([][]float32, count)
+
+					for index := range rows {
+						values, ok := test.rows[startSlot+int64(index)]
+
+						if !ok {
+							values = []float32{unknown, unknown, unknown, unknown, unknown}
+						}
+
+						rows[index] = values
+					}
+
+					return rows
+				},
+			}
+			snapshot := buildViewSnapshot(view, nil)
+
+			if got := snapshot.Keys["temp_wifi24"].Supported; got != test.wifi24Want {
+				t.Errorf("temp_wifi24 supported = %t, want %t", got, test.wifi24Want)
+			}
+
+			if got := snapshot.Keys["temp_wifi5"].Supported; got != test.wifi5Want {
+				t.Errorf("temp_wifi5 supported = %t, want %t", got, test.wifi5Want)
+			}
+		})
+	}
+}
+
+func TestReadOnlyPublishMarksRadioHistorySupported(t *testing.T) {
+	fsys := ringtest.NewMemFS()
+	path := filepath.Join("snapshot", "system.ring")
+	stored, err := ring.Open(fsys, path, ring.SystemSchema(ring.KindHistory), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	nowMs := scenarioNowMs
+	stepMs := int64(ring.SystemSchema(ring.KindHistory).StepMs)
+	fineSlot := floorToStep(nowMs-ringDelay.Milliseconds(), stepMs)/stepMs - 1
+	coarseSlot := floorToStep(nowMs-ringDelay.Milliseconds(), time.Hour.Milliseconds())/stepMs - 25*time.Hour.Milliseconds()/stepMs
+	unknown := float32(math.NaN())
+
+	for slot, values := range map[int64][]float32{
+		fineSlot:   {unknown, unknown, unknown, unknown, 51_000},
+		coarseSlot: {unknown, unknown, unknown, 44_000, unknown},
+	} {
+		if writeErr := stored.Write(slot, values); writeErr != nil {
+			t.Fatalf("Write(%d): %v", slot, writeErr)
+		}
+	}
+
+	if closeErr := stored.Close(); closeErr != nil {
+		t.Fatal(closeErr)
+	}
+
+	cache := NewSnapshotCache(nil, nil)
+	clock := &snapshotClock{reading: timekeeper.Reading{WallMs: nowMs}}
+
+	if publishErr := system.PublishReadOnly(system.Config{
+		Dir:   "snapshot",
+		FS:    fsys,
+		Clock: clock,
+		Publish: func(view system.View) {
+			cache.PublishView(view)
+		},
+	}); publishErr != nil {
+		t.Fatalf("PublishReadOnly(): %v", publishErr)
+	}
+
+	snapshot, err := cache.Get(context.Background(), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !snapshot.Keys["temp_wifi24"].Supported || !snapshot.Keys["temp_wifi5"].Supported {
+		t.Fatalf("radio support from read-only history = (%t, %t), want both true", snapshot.Keys["temp_wifi24"].Supported, snapshot.Keys["temp_wifi5"].Supported)
+	}
+}
+
 func ringSnapshotBuilder(t *testing.T, sc snapshotScenario) *Snapshot {
 	t.Helper()
 

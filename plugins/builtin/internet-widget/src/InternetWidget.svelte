@@ -539,7 +539,6 @@ onMount(() => {
 
 <style>
 .internet-widget {
-  container-type: inline-size;
   display: flex;
   width: 100%;
   height: 100%;

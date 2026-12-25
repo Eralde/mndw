@@ -24,6 +24,7 @@ const ERROR_CLASS_NAMES = [
   'BackendUnknownId',
   'InterfaceWriteError',
   'PageRouteError',
+  'PolicyWriteError',
   'TelemetryError',
 ];
 

@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "name": "tile-size-widget",
+  "version": "0.1.0",
+  "type": "widget",
+  "label": "Tile Size",
+  "description": "Show a stat, a list or a list with a chart, depending on how big the tile is.",
+  "entry": "index.js",
+  "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json"}},
+  "size": {"w": 4, "h": 4, "minW": 2, "minH": 2}
+}

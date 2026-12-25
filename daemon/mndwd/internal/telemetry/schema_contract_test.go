@@ -12,9 +12,11 @@ func TestEmptySnapshotMatchesSeriesContract(t *testing.T) {
 		unit      string
 		supported bool
 	}{
-		"cpu":  {label: "CPU", unit: "percent", supported: true},
-		"ram":  {label: "RAM", unit: "percent", supported: true},
-		"temp": {label: "cpu-thermal", unit: "celsius", supported: false},
+		"cpu":         {label: "CPU", unit: "percent", supported: true},
+		"ram":         {label: "RAM", unit: "percent", supported: true},
+		"temp":        {label: "cpu-thermal", unit: "celsius", supported: false},
+		"temp_wifi24": {label: "wifi-2.4ghz", unit: "celsius", supported: false},
+		"temp_wifi5":  {label: "wifi-5ghz", unit: "celsius", supported: false},
 	}
 
 	if len(snapshot.Keys) != len(want) {

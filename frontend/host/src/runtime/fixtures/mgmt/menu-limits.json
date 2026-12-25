@@ -1,0 +1,11 @@
+{
+  "maxGroups": 32,
+  "maxEntries": 128,
+  "maxIdLength": 128,
+  "maxTitleLength": 40,
+  "maxIconRefLength": 40,
+  "maxIcons": 16,
+  "maxIconBytes": 8192,
+  "maxIconNameLength": 64,
+  "maxBodyBytes": 32768
+}

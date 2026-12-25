@@ -110,8 +110,8 @@ func TestOpenMigratesRenamedBuiltinAndCapabilityGrantsOnce(t *testing.T) {
 		Label   string `json:"label"`
 	}
 
-	if err := json.Unmarshal(plugin.Manifest, &refreshedManifest); err != nil {
-		t.Fatalf("decode refreshed builtin manifest: %v", err)
+	if decodeErr := json.Unmarshal(plugin.Manifest, &refreshedManifest); decodeErr != nil {
+		t.Fatalf("decode refreshed builtin manifest: %v", decodeErr)
 	}
 
 	if refreshedManifest.Name != "temperature-widget" || refreshedManifest.Version != "0.1.5" ||

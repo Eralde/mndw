@@ -492,8 +492,8 @@ func widenFile(fsys FS, original File, path string, storedSchema, requested Sche
 		}
 	}()
 
-	if err := temp.Truncate(requested.FileSize()); err != nil {
-		return nil, wrapIO("truncate widened file", err)
+	if truncateErr := temp.Truncate(requested.FileSize()); truncateErr != nil {
+		return nil, wrapIO("truncate widened file", truncateErr)
 	}
 
 	header, err := EncodeHeader(requested)
@@ -512,8 +512,8 @@ func widenFile(fsys FS, original File, path string, storedSchema, requested Sche
 
 	stored := newRing(original, path, storedSchema, true, false)
 
-	if err := stored.loadRows(); err != nil {
-		return nil, err
+	if loadErr := stored.loadRows(); loadErr != nil {
+		return nil, loadErr
 	}
 
 	var writeErr error
@@ -526,10 +526,10 @@ func widenFile(fsys FS, original File, path string, storedSchema, requested Sche
 		widenedRow := EncodeRow(requested, slot, values)
 		index := uint32(slot) % requested.Capacity
 		widenedOffset := int64(HeaderSize) + int64(index)*int64(requested.RowSize())
-		written, err := temp.WriteAt(widenedRow, widenedOffset)
+		written, rowErr := temp.WriteAt(widenedRow, widenedOffset)
 
-		if err != nil {
-			writeErr = wrapIO("write widened row", err)
+		if rowErr != nil {
+			writeErr = wrapIO("write widened row", rowErr)
 
 			return
 		}
@@ -543,34 +543,34 @@ func widenFile(fsys FS, original File, path string, storedSchema, requested Sche
 		return nil, writeErr
 	}
 
-	if err := temp.Sync(); err != nil {
-		return nil, wrapIO("sync widened file", err)
+	if syncErr := temp.Sync(); syncErr != nil {
+		return nil, wrapIO("sync widened file", syncErr)
 	}
 
-	if err := temp.Close(); err != nil {
+	if closeErr := temp.Close(); closeErr != nil {
 		tempOpen = false
 
-		return nil, wrapIO("close widened file", err)
+		return nil, wrapIO("close widened file", closeErr)
 	}
 
 	tempOpen = false
 
-	if err := original.Close(); err != nil {
+	if closeErr := original.Close(); closeErr != nil {
 		originalOpen = false
 
-		return nil, wrapIO("close original file before widening", err)
+		return nil, wrapIO("close original file before widening", closeErr)
 	}
 
 	originalOpen = false
 
-	if err := fsys.Rename(tempPath, path); err != nil {
-		return nil, wrapIO("replace ring with widened file", err)
+	if renameErr := fsys.Rename(tempPath, path); renameErr != nil {
+		return nil, wrapIO("replace ring with widened file", renameErr)
 	}
 
 	renamed = true
 
-	if err := fsys.SyncDir(parentDir(path)); err != nil {
-		return nil, wrapIO("sync directory after widening", err)
+	if syncErr := fsys.SyncDir(parentDir(path)); syncErr != nil {
+		return nil, wrapIO("sync directory after widening", syncErr)
 	}
 
 	widened, err := fsys.OpenFile(path, os.O_RDWR, 0o600)

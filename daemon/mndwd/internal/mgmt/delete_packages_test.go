@@ -26,6 +26,14 @@ type recordingDeleteManager struct {
 	assessmentOverride map[string]opkg.RemovalAssessment
 }
 
+func closeTestBody(t *testing.T, body interface{ Close() error }) {
+	t.Helper()
+
+	if err := body.Close(); err != nil {
+		t.Errorf("close response body: %v", err)
+	}
+}
+
 func (m *recordingDeleteManager) AssessRemoval(
 	ctx context.Context,
 	packages []string,
@@ -76,7 +84,7 @@ func uploadAndApprovePackagePlugin(t *testing.T, srv *httptest.Server, name stri
 		"backend/run.sh": "#!/bin/sh\n",
 	}))
 
-	response.Body.Close()
+	closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusAccepted {
 		t.Fatalf("upload status = %d, want %d", response.StatusCode, http.StatusAccepted)
@@ -84,7 +92,7 @@ func uploadAndApprovePackagePlugin(t *testing.T, srv *httptest.Server, name stri
 
 	approved := postName(t, srv, "/api/mgmt/approve", name)
 
-	approved.Body.Close()
+	closeTestBody(t, approved.Body)
 
 	if approved.StatusCode != http.StatusOK {
 		t.Fatalf("approve status = %d, want %d", approved.StatusCode, http.StatusOK)
@@ -99,7 +107,7 @@ func getDeletePackages(t *testing.T, srv *httptest.Server, name string) []string
 		t.Fatalf("GET delete packages: %v", err)
 	}
 
-	defer response.Body.Close()
+	defer closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("GET delete packages status = %d, want %d", response.StatusCode, http.StatusOK)
@@ -132,20 +140,20 @@ func deletePluginWithBody(t *testing.T, srv *httptest.Server, body map[string]an
 	return decodeDeleteAnswer(t, response, http.StatusOK)
 }
 
-func newDeletePackageHarness(t *testing.T, manager *recordingDeleteManager) (*httptest.Server, *Handler, *state.Store, Config) {
+func newDeletePackageHarness(t *testing.T, manager *recordingDeleteManager) (*httptest.Server, *state.Store, Config) {
 	t.Helper()
 
-	srv, store, handler, cfg := newLifecycleHarnessWith(t, &lifecycleTestRuntime{}, nil, func(cfg *Config) {
+	srv, store, _, cfg := newLifecycleHarnessWith(t, &lifecycleTestRuntime{}, nil, func(cfg *Config) {
 		cfg.OpkgManager = manager
 	})
 	manager.pluginDir = filepath.Join(cfg.UserPluginsDir, "svc")
 
-	return srv, handler, store, cfg
+	return srv, store, cfg
 }
 
 func TestDeletePackageCandidatesExcludeOtherApprovedPluginClaims(t *testing.T) {
 	manager := &recordingDeleteManager{Manager: opkg.NewStub(discardLogger())}
-	srv, _, _, _ := newDeletePackageHarness(t, manager)
+	srv, _, _ := newDeletePackageHarness(t, manager)
 
 	uploadAndApprovePackagePlugin(t, srv, "svc", []string{"curl", "jq"})
 	uploadAndApprovePackagePlugin(t, srv, "other", []string{"curl"})
@@ -166,7 +174,7 @@ func TestDeleteRemovesPackagesAfterPluginFilesAndReportsRefusedPackage(t *testin
 			return nil
 		},
 	}
-	srv, _, store, _ := newDeletePackageHarness(t, manager)
+	srv, store, _ := newDeletePackageHarness(t, manager)
 
 	uploadAndApprovePackagePlugin(t, srv, "svc", []string{"curl", "jq"})
 
@@ -214,7 +222,7 @@ func TestDeleteRemovesPluginPackagesDependentsFirst(t *testing.T) {
 			"libcurl": {Name: "libcurl", Installed: true, Required: true, Dependents: []string{"curl"}},
 		},
 	}
-	srv, _, _, _ := newDeletePackageHarness(t, manager)
+	srv, _, _ := newDeletePackageHarness(t, manager)
 
 	uploadAndApprovePackagePlugin(t, srv, "svc", []string{"libcurl", "curl"})
 
@@ -253,14 +261,14 @@ func TestDeleteRemovesPluginPackagesDependentsFirst(t *testing.T) {
 
 func TestGetDeletePackagesReturnsNotFoundForUnknownAndEmptyForBuiltinOrUnapproved(t *testing.T) {
 	manager := &recordingDeleteManager{Manager: opkg.NewStub(discardLogger())}
-	srv, _, _, cfg := newDeletePackageHarness(t, manager)
+	srv, _, cfg := newDeletePackageHarness(t, manager)
 
 	response, err := http.Get(srv.URL + "/api/mgmt/delete-packages/unknown")
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	response.Body.Close()
+	closeTestBody(t, response.Body)
 
 	if response.StatusCode != http.StatusNotFound {
 		t.Fatalf("unknown delete package status = %d, want 404", response.StatusCode)
@@ -270,7 +278,7 @@ func TestGetDeletePackagesReturnsNotFoundForUnknownAndEmptyForBuiltinOrUnapprove
 
 	builtinDisabled := postName(t, srv, "/api/mgmt/disable", "builtin")
 
-	builtinDisabled.Body.Close()
+	closeTestBody(t, builtinDisabled.Body)
 
 	if builtinDisabled.StatusCode != http.StatusOK {
 		t.Fatalf("builtin disable status = %d, want 200", builtinDisabled.StatusCode)
@@ -287,11 +295,11 @@ func TestGetDeletePackagesReturnsNotFoundForUnknownAndEmptyForBuiltinOrUnapprove
 	}))
 
 	if pending.StatusCode != http.StatusAccepted {
-		pending.Body.Close()
+		closeTestBody(t, pending.Body)
 		t.Fatalf("unapproved plugin upload status = %d, want 202", pending.StatusCode)
 	}
 
-	pending.Body.Close()
+	closeTestBody(t, pending.Body)
 
 	if got := getDeletePackages(t, srv, "svc"); len(got) != 0 {
 		t.Fatalf("unapproved delete package candidates = %v, want empty", got)
@@ -303,7 +311,7 @@ func TestDeletePackageBusyFailureDoesNotUndoPluginDelete(t *testing.T) {
 		Manager:     opkg.NewStub(discardLogger()),
 		removeError: func(string) error { return opkg.ErrBusy },
 	}
-	srv, _, store, _ := newDeletePackageHarness(t, manager)
+	srv, store, _ := newDeletePackageHarness(t, manager)
 
 	uploadAndApprovePackagePlugin(t, srv, "svc", []string{"curl", "jq"})
 
@@ -339,7 +347,7 @@ func TestDeletePackageBusyFailureDoesNotUndoPluginDelete(t *testing.T) {
 
 func TestDeleteWithoutDeletePackagesFlagKeepsLegacyBehavior(t *testing.T) {
 	manager := &recordingDeleteManager{Manager: opkg.NewStub(discardLogger())}
-	srv, _, store, _ := newDeletePackageHarness(t, manager)
+	srv, store, _ := newDeletePackageHarness(t, manager)
 
 	uploadAndApprovePackagePlugin(t, srv, "svc", []string{"curl"})
 

@@ -93,6 +93,7 @@ Depends: base-dep
 
 Package: base-dep
 Status: install user installed
+Auto-Installed: yes
 
 Package: plugin-a
 Status: install user installed

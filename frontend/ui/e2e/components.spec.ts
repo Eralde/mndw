@@ -1736,27 +1736,195 @@ test.describe('mndw-table', () => {
     await expect.poll(async () => selectAllState(locator)).toEqual({checked: false, indeterminate: false});
   });
 
-  test('emits row reorder intent and resets order optimistically without a consumer write-back', async ({page}) => {
+  test('reorders a row with a real pointer drag and controlled write-back', async ({page}) => {
     const locator = page.locator('#table-fixture');
 
     await clickSortButton(locator, 'name');
     await clickSortButton(locator, 'name');
     await expect.poll(async () => sortedColumn(locator)).toBe('');
 
-    const handles = locator.locator('button[part="drag-handle"]');
-    const handle = handles.first();
+    const handle = locator.locator('tr[part="row"][data-row-key="dev-1"] button[part="drag-handle"]');
+    const target = locator.locator('tr[part="row"][data-row-key="dev-3"]');
+    const handleBox = await handle.boundingBox();
+    const targetBox = await target.boundingBox();
 
-    await handle.focus();
-    await page.keyboard.press('ArrowDown');
+    if (handleBox === null || targetBox === null) {
+      throw new Error('table reorder geometry unavailable');
+    }
+
+    await page.mouse.move(handleBox.x + handleBox.width / 2, handleBox.y + handleBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(handleBox.x + handleBox.width / 2 + 8, handleBox.y + handleBox.height / 2 + 8);
+    await page.mouse.move(targetBox.x + targetBox.width / 2, targetBox.y + 2, {steps: 6});
+    await page.mouse.up();
 
     await expect.poll(async () => reorderIntents(page)).toEqual([{key: 'dev-1', beforeKey: 'dev-3'}]);
     await expect.poll(async () => tableRowTexts(locator)).toEqual([
-      expect.stringContaining('Alpha'),
       expect.stringContaining('Beta'),
+      expect.stringContaining('Alpha'),
       expect.stringContaining('Gamma'),
       expect.stringContaining('Delta'),
       expect.stringContaining('Epsilon'),
     ]);
+  });
+
+  test('keeps expanded row details together and clips drag geometry to the viewport', async ({page}) => {
+    const locator = page.locator('#table-fixture');
+
+    await clickSortButton(locator, 'name');
+    await clickSortButton(locator, 'name');
+    await locator.evaluate(async (element) => {
+      const table = element as HTMLElement & {
+        columns: Array<{sticky?: 'start'; width?: string; [key: string]: unknown}>;
+        expandable: boolean;
+        expanded: string[];
+        expandedRenderer:
+          | (() => {
+            mount: (context: {node: HTMLElement}) => void;
+            update: (context: {node: HTMLElement}) => void;
+            destroy: () => void;
+          })
+          | undefined;
+        stickyHeader: boolean;
+        updateComplete: Promise<unknown>;
+      };
+
+      table.columns = table.columns.map((column, index) => {
+        return index === 0 ? {...column, sticky: 'start', width: '200px'} : column;
+      });
+      table.expandable = true;
+      table.expanded = ['dev-1'];
+      table.expandedRenderer = () => ({
+        mount: ({node}) => {
+          node.textContent = 'Expanded device details';
+        },
+        update: ({node}) => {
+          node.textContent = 'Expanded device details';
+        },
+        destroy: () => {},
+      });
+      table.stickyHeader = true;
+      await table.updateComplete;
+    });
+
+    const viewport = locator.locator('[part="viewport"]');
+    const detail = locator.locator('[part="detail-row"][data-row-key="dev-1"]');
+    const probeHandle = locator.locator('tr[part="row"][data-row-key="dev-3"] button[part="drag-handle"]');
+
+    await viewport.evaluate((element) => {
+      element.scrollLeft = 220;
+      element.dispatchEvent(new Event('scroll'));
+    });
+
+    const viewportBox = await viewport.boundingBox();
+    const detailBox = await detail.boundingBox();
+    const probeBox = await probeHandle.boundingBox();
+
+    if (viewportBox === null || detailBox === null || probeBox === null) {
+      throw new Error('expanded row reorder geometry unavailable');
+    }
+
+    await expect.poll(async () => probeHandle.evaluate((element) => getComputedStyle(element).cursor)).toBe('grab');
+
+    await page.mouse.move(probeBox.x + probeBox.width / 2, probeBox.y + probeBox.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(probeBox.x + probeBox.width / 2, probeBox.y + probeBox.height / 2 + 16);
+
+    const preview = locator.locator('.mndw-reorder-preview');
+
+    await expect(preview).toBeVisible();
+    await expect.poll(async () => preview.evaluate((element) => element.getBoundingClientRect().left))
+      .toBeCloseTo(viewportBox.x, 0);
+
+    const sourceHandleCellLeft = await probeHandle.evaluate((element) => {
+      return element.closest('td')?.getBoundingClientRect().left ?? null;
+    });
+    const copyHandleCellLeft = await preview.locator('button[part="drag-handle"]').evaluate((element) => {
+      return element.closest('td')?.getBoundingClientRect().left ?? null;
+    });
+
+    if (sourceHandleCellLeft === null || copyHandleCellLeft === null) {
+      throw new Error('copied reorder handle geometry unavailable');
+    }
+
+    expect(copyHandleCellLeft).toBeCloseTo(sourceHandleCellLeft, 0);
+
+    await page.mouse.move(detailBox.x + 20, detailBox.y + detailBox.height / 2, {steps: 6});
+
+    const detailLine = await locator.evaluate((element) => {
+      const shadow = element.shadowRoot;
+      const dragLine = shadow?.querySelector<HTMLElement>('.mndw-reorder-line');
+      const expanded = shadow?.querySelector<HTMLElement>('[part="detail-row"][data-row-key="dev-1"]');
+
+      if (dragLine === null || dragLine === undefined || expanded === null || expanded === undefined) {
+        throw new Error('expanded row drop line missing');
+      }
+
+      return {lineTop: Number.parseFloat(dragLine.style.top), detailBottom: expanded.getBoundingClientRect().bottom};
+    });
+
+    expect(detailLine.lineTop).toBeGreaterThanOrEqual(detailLine.detailBottom - 1);
+    expect(detailLine.lineTop).toBeLessThanOrEqual(detailLine.detailBottom + 1);
+
+    const geometry = await locator.evaluate((element) => {
+      const shadow = element.shadowRoot;
+      const viewportElement = shadow?.querySelector<HTMLElement>('[part="viewport"]');
+      const dragLine = shadow?.querySelector<HTMLElement>('.mndw-reorder-line');
+      const detailRow = shadow?.querySelector<HTMLElement>('[part="detail-row"][data-row-key="dev-1"]');
+
+      if (
+        viewportElement === null || viewportElement === undefined || dragLine === null || dragLine === undefined
+        || detailRow === null || detailRow === undefined
+      ) {
+        throw new Error('table reorder line geometry unavailable');
+      }
+
+      return {
+        lineTop: Number.parseFloat(dragLine.style.top),
+        lineLeft: Number.parseFloat(dragLine.style.left),
+        lineRight: Number.parseFloat(dragLine.style.left) + Number.parseFloat(dragLine.style.width),
+        viewportLeft: viewportElement.getBoundingClientRect().left,
+        viewportRight: viewportElement.getBoundingClientRect().right,
+        detailBottom: detailRow.getBoundingClientRect().bottom,
+      };
+    });
+
+    expect(geometry.lineLeft).toBeGreaterThanOrEqual(geometry.viewportLeft);
+    expect(geometry.lineRight).toBeLessThanOrEqual(geometry.viewportRight);
+    expect(geometry.lineTop).toBeGreaterThanOrEqual(geometry.detailBottom);
+
+    await page.mouse.up();
+    await expect.poll(async () => reorderIntents(page)).toEqual([{key: 'dev-3', beforeKey: 'dev-2'}]);
+
+    const expandedOrder = await locator.evaluate((element) => {
+      const rows = [...(element.shadowRoot?.querySelectorAll<HTMLTableRowElement>('tbody tr[data-row-key]') ?? [])];
+
+      return rows.map((row) => `${row.getAttribute('part')}:${row.getAttribute('data-row-key')}`);
+    });
+
+    const summaryIndex = expandedOrder.indexOf('row:dev-1');
+
+    expect(expandedOrder[summaryIndex + 1]).toBe('detail-row:dev-1');
+  });
+
+  test('uses pick-up mode instead of moving a row on an arrow key alone', async ({page}) => {
+    const locator = page.locator('#table-fixture');
+
+    await clickSortButton(locator, 'name');
+    await clickSortButton(locator, 'name');
+    await expect.poll(async () => sortedColumn(locator)).toBe('');
+
+    const handle = locator.locator('button[part="drag-handle"]').first();
+
+    await handle.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect.poll(async () => reorderIntents(page)).toEqual([]);
+
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowDown');
+    await page.keyboard.press('Space');
+
+    await expect.poll(async () => reorderIntents(page)).toEqual([{key: 'dev-1', beforeKey: 'dev-3'}]);
   });
 
   test('column menu focuses, toggles, and closes via keyboard', async ({page}) => {

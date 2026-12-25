@@ -3,6 +3,7 @@ import '@mndw/sdk/tokens.css';
 import '@mndw/ui/styles.css';
 import 'gridstack/dist/gridstack.min.css';
 import {defineMndwUi} from '@mndw/ui';
+import iconSpriteUrl from '@mndw/ui/icons.svg?url&no-inline';
 import {GridStack} from 'gridstack';
 import {mount as mountSvelte} from 'svelte';
 import OverlayHost from '../src/components/overlay/OverlayHost.svelte';
@@ -31,7 +32,7 @@ declare global {
   }
 }
 
-defineMndwUi();
+defineMndwUi({iconSpriteUrl});
 
 const overlayRuntime = createOverlayRuntime();
 const overlayTarget = document.createElement('div');

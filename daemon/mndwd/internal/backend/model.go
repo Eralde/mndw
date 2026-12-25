@@ -54,6 +54,29 @@ const (
 	StateFailed          ServiceState = "failed"
 )
 
+// BackendState is the shared public vocabulary for backend status and the management list.
+type BackendState string
+
+const (
+	BackendStateReady        BackendState = "ready"
+	BackendStateStarting     BackendState = "starting"
+	BackendStateUnavailable  BackendState = "unavailable"
+	BackendStateMaintenance  BackendState = "maintenance"
+	BackendStateDisabled     BackendState = "disabled"
+	BackendStateNotApproved  BackendState = "not-approved"
+	BackendStateBlocked      BackendState = "blocked"
+	BackendStateIncompatible BackendState = "incompatible"
+)
+
+// BackendStateReason refines unavailable in the management list without changing the public status response.
+type BackendStateReason string
+
+const (
+	BackendStateReasonBackoff  BackendStateReason = "backoff"
+	BackendStateReasonFailed   BackendStateReason = "failed"
+	BackendStateReasonCapacity BackendStateReason = "capacity"
+)
+
 type Limits struct {
 	MaxConcurrentExecTotal     int
 	MaxConcurrentExecPerPlugin int
@@ -75,4 +98,54 @@ type RuntimeStatus struct {
 	// Missing names what a hosted plugin needs that this mndwd's host lacks: the reason it is incompatible when the
 	// protocol is not.
 	Missing []MissingService `json:"missing,omitempty"`
+}
+
+// RuntimeStatusView is the management-list projection of supervisor state.
+type RuntimeStatusView struct {
+	State               BackendState       `json:"state"`
+	Reason              BackendStateReason `json:"reason,omitempty"`
+	StartedAt           *time.Time         `json:"startedAt,omitempty"`
+	ConsecutiveFailures int                `json:"consecutiveFailures"`
+	RestartCount        int                `json:"restartCount"`
+	NextAttemptAt       *time.Time         `json:"nextAttemptAt,omitempty"`
+	LastExit            string             `json:"lastExit,omitempty"`
+	LastError           string             `json:"lastError,omitempty"`
+	RecentStderr        []string           `json:"recentStderr,omitempty"`
+	RequiredProtocol    int                `json:"requiredProtocol,omitempty"`
+	Compatible          *bool              `json:"compatible,omitempty"`
+	SupportedProtocols  []int              `json:"supportedProtocols,omitempty"`
+	Missing             []MissingService   `json:"missing,omitempty"`
+}
+
+// ProjectRuntimeStatus maps supervisor states into the shared backend status vocabulary.
+func ProjectRuntimeStatus(status RuntimeStatus) RuntimeStatusView {
+	view := RuntimeStatusView{
+		State:               BackendStateUnavailable,
+		StartedAt:           status.StartedAt,
+		ConsecutiveFailures: status.ConsecutiveFailures,
+		RestartCount:        status.RestartCount,
+		NextAttemptAt:       status.NextAttemptAt,
+		LastExit:            status.LastExit,
+		LastError:           status.LastError,
+		RecentStderr:        status.RecentStderr,
+		RequiredProtocol:    status.RequiredProtocol,
+		Compatible:          status.Compatible,
+		SupportedProtocols:  status.SupportedProtocols,
+		Missing:             status.Missing,
+	}
+
+	switch status.State {
+	case StateReady:
+		view.State = BackendStateReady
+	case StateStarting:
+		view.State = BackendStateStarting
+	case StateBackoff:
+		view.Reason = BackendStateReasonBackoff
+	case StateFailed:
+		view.Reason = BackendStateReasonFailed
+	case StateCapacityBlocked:
+		view.Reason = BackendStateReasonCapacity
+	}
+
+	return view
 }

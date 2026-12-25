@@ -20,3 +20,5 @@ export function resetUiTestState(): void {
 }
 
 export {defineComponents, mount, press, reparentElement, settle} from './harness.js';
+export {layoutReorderList, moveReorderRow, reorderPointerEvent} from './reorder.js';
+export type {ReorderLayoutOptions} from './reorder.js';

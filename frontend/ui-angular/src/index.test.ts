@@ -8,5 +8,6 @@ describe('@mndw/ui-angular', () => {
     expect(Object.keys(entrypoint)).not.toContain('MndwCheckedValueAccessor');
     expect(Object.keys(entrypoint)).not.toContain('MndwGroupValueAccessor');
     expect(Object.keys(entrypoint)).not.toContain('MndwSelectValueAccessor');
+    expect(Object.keys(entrypoint)).toContain('MndwReorderDirective');
   });
 });

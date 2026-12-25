@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {defineMndwUi} from '@mndw/ui';
-import type {BackendClient, MndwPlugin, PluginContext} from '@mndw/sdk';
+import type {BackendClient, MndwPlugin, PageAction, PluginContext} from '@mndw/sdk';
 import type {BackendRouteDescriptor, PluginManifestI18n} from '@mndw/sdk-internal';
 import type {HostInfo} from './device-info-context.js';
 import {type PluginCatalog, parseCatalog} from '@mndw/sdk-internal/catalog';
@@ -21,6 +21,7 @@ import type {PageListEntry, PluginListEntry, WidgetListEntry} from './plugin-typ
 import {createHostServicesContext} from '../host-services-context.js';
 
 const pageContexts = vi.hoisted(() => new Map<string, PluginContext>());
+const pageActions = vi.hoisted(() => new Map<string, readonly PageAction[]>());
 const pluginRegistry = createTestPluginRegistry();
 
 vi.mock('./plugin-context.js', async (importOriginal) => {
@@ -44,7 +45,18 @@ vi.mock('./plugin-context.js', async (importOriginal) => {
       }
 
       const variant = entry.type === 'page'
-        ? {kind: 'page' as const, pageRoute}
+        ? {
+          kind: 'page' as const,
+          pageRoute,
+          page: {
+            frame: true,
+            setTitle: (): void => {},
+            setActions: (actions: readonly PageAction[]): void => {
+              pageActions.set(entry.name, actions);
+            },
+            useHeaderSlot: (): HTMLElement => document.createElement('div'),
+          },
+        }
         : {kind: 'widget' as const, setTileTitle};
 
       const context = Object.freeze({
@@ -64,38 +76,44 @@ const PACKED_GLOB = '../../../../plugins/builtin/dist';
 const EXPECTED_PLUGINS = [
   'clients-widget',
   'clock-widget',
-  'cpu-temp-widget',
   'device-info-widget',
   'dns-lookup-widget',
   'event-logger-widget',
   'internet-widget',
   'ports-widget',
   'system-log-page',
+  'temperature-widget',
   'terminal-page',
 ] as const;
-const VUE_PLUGINS = new Set(['clients-widget', 'cpu-temp-widget', 'device-info-widget']);
+const VUE_PLUGINS = new Set(['clients-widget', 'device-info-widget', 'temperature-widget']);
 
 interface VisibleLocaleTarget {
   readonly selector: string;
   readonly key: string;
   readonly attribute?: 'aria-label';
   readonly shadowPart?: string;
+  /** The label of this page action, as the plugin passes it to `page.setActions`; the plugin draws no DOM for it. */
+  readonly pageActionId?: string;
 }
 
 const VISIBLE_LOCALE_TARGETS: Record<(typeof EXPECTED_PLUGINS)[number], VisibleLocaleTarget> = {
   'clients-widget': {selector: '.clients-widget__toggle', key: 'show-offline'},
   'clock-widget': {selector: '[data-mndw-clock]', key: 'title', attribute: 'aria-label'},
-  'cpu-temp-widget': {selector: 'mndw-segment', key: 'range-1h'},
   'device-info-widget': {selector: '.load-bar-chart__label', key: 'cpu'},
   'dns-lookup-widget': {selector: '.dns-lookup-widget__label', key: 'hostname-label'},
   'event-logger-widget': {selector: '[role="region"]', key: 'entries', attribute: 'aria-label'},
   'internet-widget': {selector: '.internet-widget__empty', key: 'empty', shadowPart: 'title'},
   'ports-widget': {selector: '[data-ports-widget]', key: 'title', attribute: 'aria-label'},
-  'system-log-page': {selector: '[data-download-log]', key: 'action.download'},
+  'system-log-page': {selector: '[data-system-log-page]', key: 'action.download', pageActionId: 'download'},
+  'temperature-widget': {selector: 'mndw-segment', key: 'range-1h'},
   'terminal-page': {selector: 'mndw-button', key: 'action.router-cli'},
 };
 
-function visibleLocaleValue(root: ParentNode, target: VisibleLocaleTarget): string | null {
+function visibleLocaleValue(root: ParentNode, target: VisibleLocaleTarget, name: string): string | null {
+  if (target.pageActionId !== undefined) {
+    return pageActions.get(name)?.find((action) => action.id === target.pageActionId)?.label ?? null;
+  }
+
   const element = root.querySelector<HTMLElement>(target.selector);
 
   if (element === null) {
@@ -326,6 +344,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   pluginRegistry.clear();
   pageContexts.clear();
+  pageActions.clear();
   appState.hostInfo = null;
   appState.deviceInfo = null;
   document.body.innerHTML = '';
@@ -390,11 +409,11 @@ smoke('packed built-in l10n smoke', () => {
       const target = container.querySelector<HTMLElement>(localeTarget.selector);
 
       expect(target).not.toBeNull();
-      expect(visibleLocaleValue(container, localeTarget)).toContain(enValue);
+      expect(visibleLocaleValue(container, localeTarget, name)).toContain(enValue);
       testI18n.setLocale('ru', ru);
       await flushPlugin(name);
       expect(container.querySelector(localeTarget.selector)).toBe(target);
-      expect(visibleLocaleValue(container, localeTarget)).toContain(ruValue);
+      expect(visibleLocaleValue(container, localeTarget, name)).toContain(ruValue);
 
       handle.dispose();
       expect(container.childElementCount).toBe(0);
@@ -427,11 +446,11 @@ smoke('packed built-in l10n smoke', () => {
     const localeElement = target.querySelector<HTMLElement>(localeTarget.selector);
 
     expect(localeElement).not.toBeNull();
-    expect(visibleLocaleValue(target, localeTarget)).toContain(enValue);
+    expect(visibleLocaleValue(target, localeTarget, name)).toContain(enValue);
     testI18n.setLocale('ru', ru);
     await flushPlugin(name);
     expect(target.querySelector(localeTarget.selector)).toBe(localeElement);
-    expect(visibleLocaleValue(target, localeTarget)).toContain(ruValue);
+    expect(visibleLocaleValue(target, localeTarget, name)).toContain(ruValue);
 
     void unmount(component);
     await router.navigate('/');

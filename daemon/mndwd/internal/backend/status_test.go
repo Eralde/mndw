@@ -16,6 +16,33 @@ import (
 	"mndwd/internal/state"
 )
 
+func TestProjectRuntimeStatusUsesBackendStateVocabulary(t *testing.T) {
+	tests := []struct {
+		name       string
+		service    ServiceState
+		wantState  BackendState
+		wantReason BackendStateReason
+	}{
+		{name: "ready", service: StateReady, wantState: BackendStateReady},
+		{name: "starting", service: StateStarting, wantState: BackendStateStarting},
+		{name: "stopped", service: StateStopped, wantState: BackendStateUnavailable},
+		{name: "backoff", service: StateBackoff, wantState: BackendStateUnavailable, wantReason: BackendStateReasonBackoff},
+		{name: "failed", service: StateFailed, wantState: BackendStateUnavailable, wantReason: BackendStateReasonFailed},
+		{name: "capacity blocked", service: StateCapacityBlocked, wantState: BackendStateUnavailable, wantReason: BackendStateReasonCapacity},
+		{name: "unknown", service: "unknown", wantState: BackendStateUnavailable},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			got := ProjectRuntimeStatus(RuntimeStatus{State: test.service})
+
+			if got.State != test.wantState || got.Reason != test.wantReason {
+				t.Fatalf("projection = (%q, %q), want (%q, %q)", got.State, got.Reason, test.wantState, test.wantReason)
+			}
+		})
+	}
+}
+
 func TestProjectBackendStatusMapsLifecycleAndRuntimeStates(t *testing.T) {
 	now := time.Date(2026, time.August, 14, 12, 0, 0, 0, time.UTC)
 	runtime := newStatusTestRuntime(now)
@@ -29,7 +56,7 @@ func TestProjectBackendStatusMapsLifecycleAndRuntimeStates(t *testing.T) {
 		plugin      *registry.Plugin
 		status      RuntimeStatus
 		maintenance bool
-		wantState   string
+		wantState   BackendState
 		wantRetry   *int
 	}{
 		{name: "exec ready", plugin: exec, wantState: "ready"},
@@ -79,7 +106,7 @@ func TestProjectBackendStatusUsesLifecyclePrecedenceAndStaticCompatibility(t *te
 		name        string
 		plugin      *registry.Plugin
 		maintenance bool
-		wantState   string
+		wantState   BackendState
 	}{
 		{name: "disabled before maintenance", plugin: disabled, maintenance: true, wantState: "disabled"},
 		{name: "not approved before maintenance", plugin: notApproved, maintenance: true, wantState: "not-approved"},
@@ -130,7 +157,7 @@ func TestProjectBackendStatusApprovalPrecedesEnabled(t *testing.T) {
 		plugin      *registry.Plugin
 		status      RuntimeStatus
 		maintenance bool
-		wantState   string
+		wantState   BackendState
 	}{
 		{name: "no plugin", wantState: "unavailable"},
 		{name: "no backend", plugin: backendless, wantState: "unavailable"},

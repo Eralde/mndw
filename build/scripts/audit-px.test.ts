@@ -170,6 +170,47 @@ describe('auditPx', () => {
     expect(auditPx({roots: [strayFile]}).violations).toHaveLength(1);
   });
 
+  it('allows the reorder layer\'s measured widths (template values, not literals) only in its own file and property', async () => {
+    const preview = await makeFixture(
+      'this.preview.style.width ||= `${sourceRect.width}px`;',
+      'frontend/ui/src/reorder/drag-layer.ts',
+    );
+    const line = await makeFixture(
+      'this.line.style.width = `${right - left}px`;',
+      'frontend/ui/src/reorder/drag-layer.ts',
+    );
+    const strayProperty = await makeFixture(
+      'this.line.style.paddingTop = `${right - left}px`;',
+      'frontend/ui/src/reorder/drag-layer.ts',
+    );
+    const strayFile = await makeFixture(
+      'this.line.style.width = `${right - left}px`;',
+      'frontend/ui/src/reorder/other.ts',
+    );
+    const literal = await makeFixture(
+      'this.line.style.width = \'240px\';',
+      'frontend/ui/src/reorder/drag-layer.ts',
+    );
+
+    expect(auditPx({roots: [preview]}).violations).toEqual([]);
+    expect(auditPx({roots: [line]}).violations).toEqual([]);
+    expect(auditPx({roots: [literal]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [strayProperty]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [strayFile]}).violations).toHaveLength(1);
+  });
+
+  it('allows the reorder test helper\'s row gap (a number argument) only in its own file and property', async () => {
+    const gap = await makeFixture('list.style.rowGap = `${gap}px`;', 'frontend/ui/src/testing/reorder.ts');
+    const strayValue = await makeFixture('list.style.rowGap = `${other}px`;', 'frontend/ui/src/testing/reorder.ts');
+    const strayProperty = await makeFixture('list.style.width = `${gap}px`;', 'frontend/ui/src/testing/reorder.ts');
+    const strayFile = await makeFixture('list.style.rowGap = `${gap}px`;', 'frontend/ui/src/testing/other.ts');
+
+    expect(auditPx({roots: [gap]}).violations).toEqual([]);
+    expect(auditPx({roots: [strayValue]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [strayProperty]}).violations).toHaveLength(1);
+    expect(auditPx({roots: [strayFile]}).violations).toHaveLength(1);
+  });
+
   it('allows breakpoint concatenation', async () => {
     const breakpointRoot = await makeFixture(
       'const query = \'(max-width: \' + MOBILE_BREAKPOINT_PX + \'px)\';',

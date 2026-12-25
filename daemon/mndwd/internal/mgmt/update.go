@@ -49,6 +49,10 @@ func parseUpdateArchive(data []byte) (updateArchive, *httpx.APIError) {
 		return updateArchive{}, httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidZip, "update is not a valid zip archive")
 	}
 
+	if err := validateArchivePaths(zr); err != nil {
+		return updateArchive{}, httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidZip, "update is not a valid zip archive")
+	}
+
 	manifestBytes, err := readManifestFromZip(zr)
 	if err != nil {
 		return updateArchive{}, httpx.NewError(http.StatusBadRequest, httpx.CodeManifestMissing, "manifest.json not found at archive root")

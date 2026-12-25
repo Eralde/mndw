@@ -83,6 +83,11 @@ describe('createInstance', () => {
     expect(button.variant).toBe('primary');
     expect(input.getAttribute('aria-describedby')).toBe('dns-lookup-widget__test-id__hostname-hint');
 
+    // A short tile hides the label with CSS only; the button's name is its own text, next to a search icon.
+    expect(button.textContent).toBe('Lookup');
+    expect(button.querySelector('mndw-icon')?.getAttribute('name')).toBe('search');
+    expect(button.querySelector('.dns-lookup-widget__btn-label')?.textContent).toBe('Lookup');
+
     instance.unmount();
     expect(container.children.length).toBe(0);
   });

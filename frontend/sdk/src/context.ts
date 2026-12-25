@@ -12,6 +12,7 @@ import type {PluginEventFacade} from './event-schema.js';
 import type {PluginTimers} from './timers.js';
 import type {PluginToasts} from './toast.js';
 import type {MaybeAsync} from './maybe-async.js';
+import type {PluginDomain} from './policy-source.js';
 import type {WidgetTile} from './tile.js';
 import type {PluginPage} from './page.js';
 import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
@@ -203,6 +204,8 @@ interface PluginContextBase {
      * typed entities from it with `createInterfaces` from `@mndw/sdk/interfaces`.
      */
     readonly interfaces: PluginInterfaceSource;
+    /** Typed models of device settings, built by the host on RCI. */
+    readonly domain: PluginDomain;
   };
   /** Translation API bound to the plugin's current locale. */
   readonly i18n: PluginI18n;

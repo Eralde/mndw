@@ -19,7 +19,6 @@ import {
 import {
   clearWidgetTileGridSize,
   destroyAllTiles,
-  ensureTileController,
   getTileController,
   refreshPluginLoadPlaceholders,
   removeTileController,
@@ -39,6 +38,7 @@ import {createHostServicesContext, getHostServices} from '../host-services-conte
 import {HOST_PATHS} from '../router/host-routes.js';
 import {
   getPluginListRevision,
+  getPluginListSnapshot,
   getPluginLoadListOutcome,
   getPluginLoadState,
   getPluginLoadStates,
@@ -61,6 +61,7 @@ const pluginContextServices = {
   eventStream: services.eventStream,
   rci: services.rci,
   interfaces: services.interfaces,
+  policies: services.policies,
   sessionExpiry: services.sessionExpiry,
   theme: services.theme,
   tickerPool: services.tickerPool,
@@ -123,9 +124,12 @@ let pendingPersist: {tiles: PersistedGridTile[]; mobileOrder: string[]} | null =
 // Load once, synchronously, before either renderer mounts (children mount before
 // the parent's onMount, so handleGridReady needs `tiles` populated already).
 {
+  const listOutcome = getPluginLoadListOutcome();
+  const entries = listOutcome === 'ok' ? getPluginListSnapshot() ?? [] : [];
   const layout = loadDashboardLayout(resolveWidgetSize, {
-    listOutcome: getPluginLoadListOutcome(),
+    listOutcome,
     getPlugin: getPluginLoadState,
+    entries,
   });
 
   if (layout !== null) {
@@ -553,28 +557,17 @@ function addMobileWidget(pluginName: string): string | null {
     return null;
   }
 
-  const instanceId = getNextInstanceId(pluginName);
-  const controller = ensureTileController(
-    pluginContextServices,
-    registry,
-    pluginName,
-    instanceId,
-    requestRemoveTile,
-    services.pluginStylesheets,
-  );
-
-  if (controller === null) {
-    return null;
-  }
+  // The mobile shell creates the controller when it adopts the tile, so the plugin mounts into an attached frame.
+  const id = `widget-${getNextInstanceId(pluginName)}`;
 
   // No GridStack on mobile to auto-place: compute desktop geometry below the
   // current layout so the tile appears at the end on the next desktop visit.
-  tiles = [...tiles, {id: controller.id, ...placeTileBelowLayout(tiles, size)}];
-  mobileOrder = [...mobileOrder, controller.id];
+  tiles = [...tiles, {id, ...placeTileBelowLayout(tiles, size)}];
+  mobileOrder = [...mobileOrder, id];
 
   persistNow();
 
-  return controller.id;
+  return id;
 }
 
 function handleAddWidget(pluginName: string): string | null {

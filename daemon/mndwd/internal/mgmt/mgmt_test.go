@@ -88,6 +88,8 @@ func (passthroughRuntime) ExecuteLifecycle(
 
 func (passthroughRuntime) BlocksTraffic(string) bool { return false }
 
+func (passthroughRuntime) IsMaintenance(string) bool { return false }
+
 func (passthroughRuntime) Status(string) backend.RuntimeStatus { return backend.RuntimeStatus{} }
 
 func (passthroughRuntime) Limits() backend.RuntimeLimitsSnapshot {
@@ -101,6 +103,131 @@ func (passthroughRuntime) MissingHost(map[string]int) []backend.MissingService {
 func (passthroughRuntime) PluginDataDir(string) (string, bool) { return "", false }
 
 func (passthroughRuntime) WaitExecIdle(context.Context, string) bool { return true }
+
+type runtimeProjectionFixture struct {
+	passthroughRuntime
+	maintenance       bool
+	supportedProtocol bool
+	missingHost       []backend.MissingService
+}
+
+func (r runtimeProjectionFixture) IsMaintenance(string) bool { return r.maintenance }
+
+func (r runtimeProjectionFixture) SupportsProtocol(int) bool { return r.supportedProtocol }
+
+func (r runtimeProjectionFixture) MissingHost(map[string]int) []backend.MissingService {
+	return r.missingHost
+}
+
+func TestProjectRuntimeStatusUsesCanonicalLifecycleStates(t *testing.T) {
+	service := &manifest.Manifest{Backend: manifest.Backend{Kind: manifest.BackendKindService, ProtocolVersion: 1}}
+	exec := &manifest.Manifest{Backend: manifest.Backend{Kind: manifest.BackendKindExec}}
+	blockedStatus := backend.RuntimeStatus{State: backend.StateBackoff}
+	incompatible := false
+
+	tests := []struct {
+		name       string
+		manifest   *manifest.Manifest
+		approval   state.Approval
+		enabled    bool
+		blocked    bool
+		runtime    runtimeProjectionFixture
+		status     backend.RuntimeStatus
+		wantState  backend.BackendState
+		wantReason backend.BackendStateReason
+	}{
+		{
+			name:      "not approved precedes runtime",
+			manifest:  service,
+			approval:  state.ApprovalPending,
+			enabled:   true,
+			status:    blockedStatus,
+			wantState: backend.BackendStateNotApproved,
+		},
+		{
+			name:      "disabled precedes runtime",
+			manifest:  service,
+			approval:  state.ApprovalApproved,
+			enabled:   false,
+			status:    blockedStatus,
+			wantState: backend.BackendStateDisabled,
+		},
+		{
+			name:      "blocked precedes maintenance",
+			manifest:  service,
+			approval:  state.ApprovalApproved,
+			enabled:   true,
+			blocked:   true,
+			runtime:   runtimeProjectionFixture{maintenance: true, supportedProtocol: true},
+			wantState: backend.BackendStateBlocked,
+		},
+		{
+			name:      "maintenance",
+			manifest:  service,
+			approval:  state.ApprovalApproved,
+			enabled:   true,
+			runtime:   runtimeProjectionFixture{maintenance: true, supportedProtocol: true},
+			wantState: backend.BackendStateMaintenance,
+		},
+		{
+			name:      "exec is ready",
+			manifest:  exec,
+			approval:  state.ApprovalApproved,
+			enabled:   true,
+			status:    backend.RuntimeStatus{State: backend.StateStopped},
+			wantState: backend.BackendStateReady,
+		},
+		{
+			name:      "unsupported service protocol is incompatible",
+			manifest:  service,
+			approval:  state.ApprovalApproved,
+			enabled:   true,
+			runtime:   runtimeProjectionFixture{},
+			wantState: backend.BackendStateIncompatible,
+		},
+		{
+			name:     "missing host service is incompatible",
+			manifest: service,
+			approval: state.ApprovalApproved,
+			enabled:  true,
+			runtime: runtimeProjectionFixture{
+				supportedProtocol: true,
+				missingHost:       []backend.MissingService{{Name: "dns", Required: 1}},
+			},
+			wantState: backend.BackendStateIncompatible,
+		},
+		{
+			name:      "runtime compatibility is incompatible",
+			manifest:  service,
+			approval:  state.ApprovalApproved,
+			enabled:   true,
+			runtime:   runtimeProjectionFixture{supportedProtocol: true},
+			status:    backend.RuntimeStatus{State: backend.StateStopped, Compatible: &incompatible},
+			wantState: backend.BackendStateIncompatible,
+		},
+		{
+			name:       "unavailable retains supervisor reason",
+			manifest:   service,
+			approval:   state.ApprovalApproved,
+			enabled:    true,
+			runtime:    runtimeProjectionFixture{supportedProtocol: true},
+			status:     backend.RuntimeStatus{State: backend.StateBackoff},
+			wantState:  backend.BackendStateUnavailable,
+			wantReason: backend.BackendStateReasonBackoff,
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			api := &pluginsAPI{runtime: test.runtime}
+			got := api.projectRuntimeStatus(test.manifest, test.approval, test.enabled, test.status, test.blocked)
+
+			if got.State != test.wantState || got.Reason != test.wantReason {
+				t.Fatalf("projection = (%q, %q), want (%q, %q)", got.State, got.Reason, test.wantState, test.wantReason)
+			}
+		})
+	}
+}
 
 func TestNewPanicsWithoutRuntime(t *testing.T) {
 	defer func() {
@@ -278,6 +405,26 @@ func TestListEntryInstalledAt(t *testing.T) {
 	}
 }
 
+func TestListEntryAdvertisesRenamedFromOnlyForBuiltins(t *testing.T) {
+	m, err := manifest.Validate([]byte(`{"manifestVersion":1,"name":"temperature-widget","version":"0.2.0","type":"widget","label":"Temperature","entry":"index.js","size":{"w":6,"h":4}}`))
+	if err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+
+	api := &pluginsAPI{}
+	builtinEntry := api.entryFromWithOptions(m, state.SourceBuiltin, nil, state.ApprovalApproved, true, "", time.Time{}, m.Name, false)
+
+	if !reflect.DeepEqual(builtinEntry.RenamedFrom, []string{"cpu-temp-widget"}) {
+		t.Fatalf("builtin renamedFrom = %v, want old builtin name", builtinEntry.RenamedFrom)
+	}
+
+	uploadEntry := api.entryFromWithOptions(m, state.SourceUpload, nil, state.ApprovalApproved, true, "", time.Time{}, m.Name, false)
+
+	if len(uploadEntry.RenamedFrom) != 0 {
+		t.Fatalf("upload renamedFrom = %v, want omitted", uploadEntry.RenamedFrom)
+	}
+}
+
 type capabilityTestController struct {
 	available bool
 	changeErr error
@@ -293,6 +440,7 @@ func (capabilitySocketStartFailure) PersistentRCISocketStartFailed() bool { retu
 
 type lifecycleTestRuntime struct {
 	store         *state.Store
+	status        backend.RuntimeStatus
 	events        []string
 	calls         []lifecycleTestCall
 	startErr      error
@@ -395,9 +543,11 @@ func (r *lifecycleTestRuntime) ExecuteLifecycle(
 	return err
 }
 
-func (r *lifecycleTestRuntime) Status(string) backend.RuntimeStatus { return backend.RuntimeStatus{} }
+func (r *lifecycleTestRuntime) Status(string) backend.RuntimeStatus { return r.status }
 
 func (r *lifecycleTestRuntime) BlocksTraffic(string) bool { return r.blocked }
+
+func (r *lifecycleTestRuntime) IsMaintenance(string) bool { return r.blocked }
 
 func (r *lifecycleTestRuntime) Limits() backend.RuntimeLimitsSnapshot {
 	return backend.RuntimeLimitsSnapshot{}
@@ -1342,6 +1492,20 @@ func TestBuiltinUploadConflicts(t *testing.T) {
 	assertCode(t, resp, "CONFLICT")
 }
 
+func TestRenamedBuiltinNameUploadConflicts(t *testing.T) {
+	srv, _ := newTestServer(t)
+	manifestJSON := `{"manifestVersion":1,"name":"cpu-temp-widget","version":"1.0.0","type":"page","label":"Old plugin","entry":"index.js","route":"/old-plugin"}`
+	resp := upload(t, srv, makeZip(t, map[string]string{"manifest.json": manifestJSON, "index.js": "x"}))
+
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusConflict {
+		t.Fatalf("renamed builtin upload status = %d, want 409", resp.StatusCode)
+	}
+
+	assertCode(t, resp, "CONFLICT")
+}
+
 func TestListProjectsStagedUpdateForApprovedPlugin(t *testing.T) {
 	runtime := &lifecycleTestRuntime{}
 	srv, store, _, _ := newLifecycleHarness(t, runtime, nil)
@@ -1410,6 +1574,23 @@ func TestUploadNonZip(t *testing.T) {
 	}
 
 	assertCode(t, resp, "INVALID_ZIP")
+}
+
+func TestUploadRejectsManifestPathCollision(t *testing.T) {
+	srv, _ := newTestServer(t)
+	response := upload(t, srv, makeZipEntries(t,
+		zipTestEntry{name: "manifest.json", content: noBackendManifest},
+		zipTestEntry{name: "./manifest.json", content: `{"manifestVersion":1}`},
+		zipTestEntry{name: "index.js", content: "x"},
+	))
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", response.StatusCode)
+	}
+
+	assertCode(t, response, "INVALID_ZIP")
 }
 
 func TestUploadMissingManifest(t *testing.T) {

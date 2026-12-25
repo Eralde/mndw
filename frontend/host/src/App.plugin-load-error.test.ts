@@ -34,6 +34,9 @@ async function render(withRouter = false, env: HostEnv = {}): Promise<void> {
   target = document.createElement('div');
   document.body.appendChild(target);
   services = createHostServices(env);
+  // Initialization is mocked here, so the menu the sidebar waits for is read the way initialization would.
+  vi.spyOn(services.mgmtClient, 'getMenu').mockResolvedValue(null);
+  await services.menu.load();
   await services.locale.setLocale(appState.locale);
   defineMndwUi({overlay: services.overlay, initialLocale: services.locale.getLocale()});
 

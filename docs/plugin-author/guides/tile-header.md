@@ -29,18 +29,44 @@ for the header, so it cannot arrange plugin buttons and plugin-owned markup toge
 
 ## Add header actions
 
-Each action needs a stable `id`, an icon name, a translated `label`, and an `onClick` handler. A label is the button's
-accessible name, tooltip and menu text. Set `pressed` for a toggle; leave it out for a normal action. Set `disabled: true`
-to disable a button. `onClick` receives `{anchor}`: the action's button, or the `⋯` menu button when the action is in the
-menu. Pass `anchor` to a popover when the action opens one. A later `setActions()` call replaces the whole list. Keep ids
-for actions that remain so the host can keep their button and keyboard focus.
+Each action needs a stable `id`, a translated `label`, and an `onClick` handler. `icon` is optional. Without an icon,
+the label is shown as a text button. With an icon, the label is hidden by default. Set `showLabel: true` to show the
+label after the icon, or `showLabel: false` to keep the button icon-only. A visible label is the button's accessible
+name; a hidden label supplies its accessible name, tooltip and menu text. Setting `showLabel: false` without an icon
+throws.
+
+Set `danger: true` for a destructive action. The host uses the danger color both inline and in the `⋯` menu. A danger
+action cannot also be a toggle. Set `pressed` for a toggle; leave it out for a normal action. Set `disabled: true` to
+disable a button. `onClick` receives `{anchor}`: the action's button, or the `⋯` menu button when the action is in the
+menu. Pass `anchor` to a popover when the action opens one. A later `setActions()` call replaces the whole list. Keep
+IDs stable for actions that remain so the host can keep their button and keyboard focus.
+
+```ts
+import type {TileAction} from '@mndw/sdk';
+
+const actions: readonly TileAction[] = [
+  {
+    id: 'refresh',
+    icon: 'refresh-cw',
+    label: 'Refresh',
+    showLabel: true,
+    onClick: (): void => {},
+  },
+  {
+    id: 'delete',
+    label: 'Delete',
+    danger: true,
+    onClick: (): void => {},
+  },
+];
+```
 
 Examples below show a settings action and a toggle. Update the action list when the toggle changes.
 
 ### Svelte
 
-Use a reactive effect to publish the current toggle state. The [ports widget](https://github.com/Eralde/mndw/blob/master/plugins/builtin/ports-widget/src/PortsWidget.svelte)
-shows a Svelte settings action.
+Use a reactive effect to publish the current toggle state. The [ports widget][ports-example] shows a Svelte settings
+action.
 
 ```svelte
 <script lang="ts">
@@ -75,8 +101,8 @@ $effect(() => {
 
 ### Vue
 
-`watchEffect` republishes the list when the reactive toggle changes. The [clients widget](https://github.com/Eralde/mndw/blob/master/plugins/builtin/clients-widget/src/App.vue)
-uses this pattern for its settings action.
+`watchEffect` republishes the list when the reactive toggle changes. The [clients widget][clients-example] uses this
+pattern for its settings action.
 
 ```vue
 <script setup lang="ts">
@@ -112,8 +138,8 @@ watchEffect(() => {
 
 ### Angular
 
-Create the effect in the Angular component's constructor, which has an injection context. The [tx-rx chart](https://github.com/Eralde/mndw/blob/master/plugins/builtin/tx-rx-chart-widget/src/app/app.component.ts)
-uses a single `tile` input and sets it with `componentRef.setInput` in its plugin entry.
+Create the effect in the Angular component's constructor, which has an injection context. The
+[tx-rx chart][chart-example] uses a single `tile` input and sets it with `componentRef.setInput` in its plugin entry.
 
 ```ts
 import {type ComponentRef, Component, effect, input, signal} from '@angular/core';
@@ -171,6 +197,7 @@ function updateHeader(openSettings: () => void): void {
   }
 
   const tile = ctx.tile;
+
   tile.setActions([
     {
       id: 'settings',
@@ -185,6 +212,7 @@ function updateHeader(openSettings: () => void): void {
       pressed: showOffline,
       onClick: () => {
         showOffline = !showOffline;
+
         updateHeader(openSettings);
       },
     },
@@ -194,9 +222,10 @@ function updateHeader(openSettings: () => void): void {
 
 ### Narrow tiles
 
-The host keeps the first actions inline and moves the remaining ones into the `⋯` “More actions” menu. A slot does not
-get that menu. Its content can shrink and clip, so keep slot content short and watch its width with `ResizeObserver`
-if the component needs a compact layout.
+The host keeps the first actions inline and moves the remaining ones, starting from the last, into the `⋯` “More
+actions” menu. Text buttons use more width, so they can cause actions to move into the menu sooner. A slot does not get
+that menu. Its content can shrink and clip, so keep slot content short and watch its width with `ResizeObserver` if the
+component needs a compact layout.
 
 ## Render in the header slot
 
@@ -262,6 +291,7 @@ export function mountHeader(
     environmentInjector: injector,
     hostElement: ctx.tile.useHeaderSlot(),
   });
+
   app.attachView(header.hostView);
 
   return () => {
@@ -282,6 +312,7 @@ export function mountHeader(ctx: WidgetPluginContext): PluginInstance {
   const slot = ctx.tile.useHeaderSlot();
   const status = document.createElement('span');
   status.textContent = 'Connected';
+
   slot.append(status);
 
   return {
@@ -304,6 +335,7 @@ Call `fitHeight()` from an action or another user control:
 ```ts
 if (ctx.kind === 'widget') {
   const tile = ctx.tile;
+
   tile.setActions([
     {
       id: 'fit-height',
@@ -318,15 +350,13 @@ if (ctx.kind === 'widget') {
 The host measures the widget mount after laying it out at its content height, then adds the tile header and other frame
 space and rounds up to whole grid rows. The result never goes below the manifest's minimum height (`minH`). The fit
 runs once on the next frame; later content changes do not resize the tile automatically. A changed height is saved like
-a manual resize, and the widget receives `onResize` with its new size.
+a manual resize, and the widget's `ctx.tile.size` and `onResize` report its new size. See [Tile size](/guides/tile-size).
 
 `fitHeight()` works in the desktop grid. Mobile tiles already use their content height, so the call does nothing there.
 There is no maximum height; a tile can extend below the viewport and the dashboard scrolls. Avoid a fit button for a
 chart or table that fills the tile or owns a scroll area. Its size follows the tile, so it has no content height of its
-own. A fit may leave the tile as it is, or stretch it to the whole list. The
-[Internet widget](https://github.com/Eralde/mndw/blob/master/plugins/builtin/internet-widget/src/InternetWidget.svelte)
-has settings and fit actions; the [device-info widget](https://github.com/Eralde/mndw/blob/master/plugins/builtin/device-info-widget/src/App.vue)
-also offers fit height for its content.
+own. A fit may leave the tile as it is, or stretch it to the whole list. The [Internet widget][internet-example] has
+settings and fit actions; the [device-info widget][device-info-example] also offers fit height for its content.
 
 ## Test tile behavior
 
@@ -338,6 +368,7 @@ import {createTestPluginContext} from '@mndw/sdk/testing';
 
 const fixture = createTestPluginContext();
 let opened = false;
+
 fixture.context.tile.setActions([
   {id: 'settings', icon: 'settings', label: 'Settings', onClick: () => { opened = true; }},
 ]);
@@ -358,6 +389,7 @@ import {createTestPluginContext} from '@mndw/sdk/testing';
 
 const fixture = createTestPluginContext();
 const slot = fixture.context.tile.useHeaderSlot();
+
 slot.append(document.createElement('span'));
 fixture.unmount();
 
@@ -365,3 +397,9 @@ if (fixture.tile.slot !== slot || slot.isConnected) {
   throw new Error('The fixture did not remove the header slot.');
 }
 ```
+
+[ports-example]: https://github.com/Eralde/mndw/blob/master/plugins/builtin/ports-widget/src/PortsWidget.svelte
+[clients-example]: https://github.com/Eralde/mndw/blob/master/plugins/builtin/clients-widget/src/App.vue
+[chart-example]: https://github.com/Eralde/mndw/blob/master/plugins/builtin/tx-rx-chart-widget/src/app/app.component.ts
+[internet-example]: https://github.com/Eralde/mndw/blob/master/plugins/builtin/internet-widget/src/InternetWidget.svelte
+[device-info-example]: https://github.com/Eralde/mndw/blob/master/plugins/builtin/device-info-widget/src/App.vue

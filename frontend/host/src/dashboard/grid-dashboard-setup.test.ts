@@ -43,6 +43,7 @@ import {
 } from '../runtime/plugin-load-state.svelte.js';
 import {getNextInstanceId} from './widget-counter.js';
 import {type RestoredTilePosition, addWidgetTile, resizeWidgetTile} from './grid-dashboard-setup.js';
+import type {TilePlacement} from './tile-controller.js';
 
 const hostServices = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
 const pluginRegistry = {get: vi.fn()} as unknown as PluginRegistry;
@@ -150,6 +151,15 @@ function createController(pluginName: string, instance?: PluginInstance): {
   return controller;
 }
 
+/** What the real controller does with a placement: attach its frame before the plugin would mount. */
+function ensureAttaching(controller: ReturnType<typeof createController>): void {
+  ensureTileController.mockImplementation((...args: unknown[]) => {
+    (args[6] as TilePlacement | undefined)?.attach(controller.frame);
+
+    return controller;
+  });
+}
+
 describe('grid-dashboard-setup', () => {
   beforeEach(() => {
     controllers.clear();
@@ -161,9 +171,23 @@ describe('grid-dashboard-setup', () => {
     ensureTileController.mockReset();
     setWidgetTileGridSize.mockReset();
     notifyWidgetTileResized.mockReset();
-    ensureTileController.mockImplementation((_services: unknown, _registry: unknown, pluginName: string) => {
-      return controllers.get(`widget-${pluginName}:1`) ?? createController(pluginName);
-    });
+    ensureTileController.mockImplementation(
+      (
+        _services: unknown,
+        _registry: unknown,
+        pluginName: string,
+        _id: string,
+        _remove: unknown,
+        _css: unknown,
+        placement?: TilePlacement,
+      ) => {
+        const controller = controllers.get(`widget-${pluginName}:1`) ?? createController(pluginName);
+
+        placement?.attach(controller.frame);
+
+        return controller;
+      },
+    );
     getTileController.mockReset();
     getTileController.mockImplementation((id: string) => controllers.get(id));
   });
@@ -212,7 +236,7 @@ describe('grid-dashboard-setup', () => {
     const {grid, added} = createFakeGrid();
     const controller = createController('backup');
 
-    ensureTileController.mockReturnValue(controller);
+    ensureAttaching(controller);
 
     expect(addWidgetTile(
       pluginContextServices,
@@ -238,6 +262,7 @@ describe('grid-dashboard-setup', () => {
       'backup:1',
       expect.any(Function),
       hostServices.pluginStylesheets,
+      {layout: 'grid', grid: {w: 3, h: 2}, attach: expect.any(Function)},
     );
   });
 
@@ -252,7 +277,7 @@ describe('grid-dashboard-setup', () => {
     const {grid, added} = createFakeGrid();
     const controller = createController('backup');
 
-    ensureTileController.mockReturnValue(controller);
+    ensureAttaching(controller);
 
     expect(addWidgetTile(
       pluginContextServices,
@@ -272,7 +297,7 @@ describe('grid-dashboard-setup', () => {
     const {grid, added, prepareDragDrop} = createFakeGrid();
     const controller = createController('traffic');
 
-    ensureTileController.mockReturnValue(controller);
+    ensureAttaching(controller);
 
     const id = addWidgetTile(
       pluginContextServices,
@@ -286,7 +311,7 @@ describe('grid-dashboard-setup', () => {
         y: 2,
         w: 6,
         h: 5,
-        instanceId: 'traffic:9',
+        instanceId: 'traffic:1',
       },
     );
 
@@ -314,7 +339,7 @@ describe('grid-dashboard-setup', () => {
     const {grid, added} = createFakeGrid();
     const controller = createController('traffic');
 
-    ensureTileController.mockReturnValue(controller);
+    ensureAttaching(controller);
 
     const id = addWidgetTile(
       pluginContextServices,
@@ -328,7 +353,7 @@ describe('grid-dashboard-setup', () => {
         y: 5,
         w: 2,
         h: 1,
-        instanceId: 'traffic:9',
+        instanceId: 'traffic:1',
       },
     );
 
@@ -341,7 +366,7 @@ describe('grid-dashboard-setup', () => {
 
     const {grid, added} = createFakeGrid();
 
-    ensureTileController.mockReturnValue(createController('traffic'));
+    ensureAttaching(createController('traffic'));
 
     expect(addWidgetTile(
       pluginContextServices,
@@ -368,7 +393,7 @@ describe('grid-dashboard-setup', () => {
 
     const {grid, removeWidget} = createFakeGrid(false);
 
-    ensureTileController.mockReturnValue(createController('traffic'));
+    ensureAttaching(createController('traffic'));
 
     expect(addWidgetTile(
       pluginContextServices,
@@ -378,7 +403,25 @@ describe('grid-dashboard-setup', () => {
       'traffic',
       vi.fn(),
     )).toBeNull();
-    expect(removeWidget).toHaveBeenCalledWith(expect.anything(), true);
+    expect(removeWidget).toHaveBeenCalledWith(expect.anything(), true, false);
+    expect(ensureTileController).not.toHaveBeenCalled();
+  });
+
+  it('rolls back the grid item without a removal event when no controller is made', () => {
+    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('traffic'));
+    ensureTileController.mockReturnValue(null);
+
+    const {grid, removeWidget} = createFakeGrid();
+
+    expect(addWidgetTile(
+      pluginContextServices,
+      hostServices.pluginStylesheets,
+      pluginRegistry,
+      grid,
+      'traffic',
+      vi.fn(),
+    )).toBeNull();
+    expect(removeWidget).toHaveBeenCalledWith(expect.anything(), true, false);
   });
 
   it('reuses an existing controller when restoring a tile', () => {
@@ -387,7 +430,7 @@ describe('grid-dashboard-setup', () => {
     const {grid} = createFakeGrid();
     const controller = createController('traffic');
 
-    ensureTileController.mockReturnValue(controller);
+    ensureAttaching(controller);
 
     const position: RestoredTilePosition = {x: 1, y: 2, w: 4, h: 3, instanceId: 'traffic:1'};
 

@@ -18,6 +18,7 @@ import (
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
+	"mndwd/internal/pluginrename"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
 )
@@ -59,6 +60,12 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 	zr, zipErr := zip.NewReader(bytes.NewReader(data), int64(len(data)))
 
 	if zipErr != nil {
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidZip, "upload is not a valid zip archive"))
+
+		return
+	}
+
+	if archiveErr := validateArchivePaths(zr); archiveErr != nil {
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusBadRequest, httpx.CodeInvalidZip, "upload is not a valid zip archive"))
 
 		return
@@ -110,6 +117,12 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 
 	defer h.nameLocks.unlock(name)
 
+	if apiErr := h.ensureNameFree(name); apiErr != nil {
+		httpx.WriteError(w, h.logger, apiErr)
+
+		return
+	}
+
 	previous, hadPrevious := h.store.Get(name)
 
 	if hadPrevious && previous.Source != state.SourceBuiltin && previous.Approval == state.ApprovalApproved && !previous.RemovalPending {
@@ -137,12 +150,6 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal,
 			"updated plugin is missing from the management list"))
-
-		return
-	}
-
-	if apiErr := h.ensureNameFree(name); apiErr != nil {
-		httpx.WriteError(w, h.logger, apiErr)
 
 		return
 	}
@@ -300,12 +307,16 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 	httpx.WriteJSON(w, h.logger, status, h.entryFrom(m, origin.source, approval, enabled, pluginDir, installedAt))
 }
 
-// ensureNameFree rejects first-install records that still await approval and names that shadow a builtin. An
-// approved user plugin is handled by the update staging path before this check.
+// ensureNameFree rejects reserved historical names, pending first-install records, and names that shadow a builtin.
+// Approved user plugins can pass this check and continue through the update staging path.
 func (h *pluginsAPI) ensureNameFree(name string) *httpx.APIError {
 	if record, exists := h.store.Get(name); exists && !record.RemovalPending &&
 		(record.Source == state.SourceBuiltin || record.Approval != state.ApprovalApproved) {
 		return httpx.NewError(http.StatusConflict, httpx.CodeConflict, "a plugin named "+name+" already exists; deny or delete it first")
+	}
+
+	if pluginrename.IsOldName(name) {
+		return httpx.NewError(http.StatusConflict, httpx.CodeConflict, "a builtin plugin named "+name+" exists")
 	}
 
 	if h.isBuiltin(name) {

@@ -15,6 +15,15 @@ function bar(element: MndwProgress): HTMLElement {
   return found;
 }
 
+describe('<mndw-progress> track fill', () => {
+  it('fills the empty track with the border color, not from a surface token', () => {
+    const track = /\[part='track'\] \{[^}]*\}/.exec(MndwProgress.styles.cssText)?.[0] ?? '';
+
+    expect(track).toContain('background: var(--mndw-border);');
+    expect(track).not.toMatch(/background: var\(--mndw-surface/);
+  });
+});
+
 describe('<mndw-progress> bar geometry', () => {
   it('clamps the value into the range', async () => {
     const element = await mount('<mndw-progress value="150" max="100"></mndw-progress>', MNDW_PROGRESS_TAG);

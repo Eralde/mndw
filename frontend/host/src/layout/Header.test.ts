@@ -24,6 +24,7 @@ import {SIDEBAR_ID, SIDEBAR_TOGGLE_ID} from './ids.js';
 import {appState} from '../state/app.svelte.js';
 import {createHostServices} from '../host-services.js';
 import {createHostServicesContext} from '../host-services-context.js';
+import {addGroup} from './menu/menu-layout.js';
 import {hintOf, isHiddenFromAssistiveTech} from '../testing/tooltip-hint.js';
 
 const originalMatchMedia = Object.getOwnPropertyDescriptor(window, 'matchMedia');
@@ -133,6 +134,7 @@ afterEach(() => {
 
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 describe('Header locale controls', () => {
@@ -556,6 +558,7 @@ describe('Header logout', () => {
     const target = document.createElement('div');
     const services = createHostServices();
     const requestLogout = vi.spyOn(services.leaveGuards, 'requestLogout').mockResolvedValue(true);
+    const menuFlush = vi.spyOn(services.menu, 'flush');
 
     document.body.appendChild(target);
 
@@ -568,6 +571,7 @@ describe('Header logout', () => {
     await vi.waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
 
     expect(requestLogout).toHaveBeenCalledTimes(1);
+    expect(menuFlush).toHaveBeenCalledTimes(1);
     expect(events).toEqual(['logout-start']);
     void unmount(component);
   });
@@ -590,6 +594,73 @@ describe('Header logout', () => {
       expect(logout).not.toHaveBeenCalled();
       expect(events).toEqual([]);
     } finally {
+      await unmount(component);
+    }
+  });
+});
+
+describe('Header menu flush on logout', () => {
+  it('saves a pending menu edit before logging out', async () => {
+    const target = document.createElement('div');
+    const services = createHostServices();
+    const requestLogout = vi.spyOn(services.leaveGuards, 'requestLogout').mockResolvedValue(true);
+    const putMenu = vi.spyOn(services.mgmtClient, 'putMenu').mockImplementation(() => {
+      events.push('menu-put');
+
+      return Promise.resolve();
+    });
+
+    vi.spyOn(services.mgmtClient, 'getMenu').mockResolvedValue(null);
+    await services.menu.load();
+    expect(services.menu.edit((layout) => addGroup(layout, 'g-logout', {title: 'Network'}))).toBe(true);
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+
+    target.querySelector('.mndw-header__logout')?.dispatchEvent(new Event('click', {bubbles: true}));
+    await vi.waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+
+    expect(requestLogout).toHaveBeenCalledTimes(1);
+    expect(putMenu).toHaveBeenCalledTimes(1);
+    expect(events).toEqual(['menu-put', 'logout-start']);
+    services.menu.clear();
+    void unmount(component);
+  });
+});
+
+describe('Header menu flush timeout', () => {
+  it('does not wait beyond the cap when the device is unreachable', async () => {
+    vi.useFakeTimers();
+
+    const target = document.createElement('div');
+    const services = createHostServices();
+    const requestLogout = vi.spyOn(services.leaveGuards, 'requestLogout').mockResolvedValue(true);
+    const putMenu = vi.spyOn(services.mgmtClient, 'putMenu').mockImplementation(() => new Promise(() => {}));
+
+    vi.spyOn(services.mgmtClient, 'getMenu').mockResolvedValue(null);
+    await services.menu.load();
+    services.menu.edit((layout) => addGroup(layout, 'g-offline', {title: 'Network'}));
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+
+    try {
+      target.querySelector('.mndw-header__logout')?.dispatchEvent(new Event('click', {bubbles: true}));
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(requestLogout).toHaveBeenCalledTimes(1);
+      expect(putMenu).toHaveBeenCalledTimes(1);
+      expect(logout).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(logout).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(logout).toHaveBeenCalledTimes(1);
+      expect(events).toEqual(['logout-start']);
+    } finally {
+      services.menu.clear();
       await unmount(component);
     }
   });

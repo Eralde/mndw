@@ -1,9 +1,9 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import type {PluginContext, RciQuery} from '@mndw/sdk';
+import type {DeviceInfo, PluginContext, RciQuery} from '@mndw/sdk';
 import type {MndwTable} from '@mndw/ui';
 import {type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
-import {Observable, of, throwError} from 'rxjs';
+import {Observable, Subject, of, throwError} from 'rxjs';
 import {type App as VueApp, createApp, nextTick} from 'vue';
 import fixture from './fixtures/show-device-list.json' with {type: 'json'};
 import type {ClientRecord} from './services/clients.js';
@@ -19,6 +19,7 @@ vi.mock('./services/open-settings-dialog.js', () => ({
 let host: HTMLElement;
 let app: VueApp | null = null;
 let queue: ReturnType<typeof vi.fn>;
+let deviceComponents: string[] = [];
 let store: Map<string, string>;
 let storageGet: ReturnType<typeof vi.fn>;
 let storageSet: ReturnType<typeof vi.fn>;
@@ -26,15 +27,29 @@ let overlayOpen: ReturnType<typeof vi.fn>;
 let warn: ReturnType<typeof vi.spyOn>;
 const pluginContextFixtures: TestPluginContext[] = [];
 
+/** Device info with the real `DeviceInfo` shape, whose `hasComponent` answers for `deviceComponents`. */
+function createDeviceInfo(): DeviceInfo {
+  const base = createTestPluginContext().context.device.info;
+
+  return {
+    ...base,
+    components: deviceComponents,
+    hasComponent: (name: string): boolean => deviceComponents.includes(name),
+  };
+}
+
 function createContext(i18n = createTestI18n(enCatalog)): PluginContext {
-  const fixtureContext = createTestPluginContext({i18n, device: {rci: {queue: queue as never}}});
+  const fixtureContext = createTestPluginContext({
+    i18n,
+    device: {info: createDeviceInfo(), rci: {queue: queue as never}},
+  });
 
   pluginContextFixtures.push(fixtureContext);
 
   return {
     kind: 'widget',
     tile: fixtureContext.context.tile,
-    device: {rci: fixtureContext.context.device.rci},
+    device: fixtureContext.context.device,
     storage: {
       instance: {
         get: storageGet,
@@ -47,6 +62,7 @@ function createContext(i18n = createTestI18n(enCatalog)): PluginContext {
     overlay: {open: overlayOpen, createLayer: vi.fn(), closeAll: vi.fn()},
     i18n,
     timers: fixtureContext.context.timers,
+    toast: fixtureContext.context.toast,
   } as unknown as PluginContext;
 }
 
@@ -129,6 +145,7 @@ function setOffline(value: boolean): void {
 beforeEach(() => {
   vi.useFakeTimers();
   queue = vi.fn((_query: RciQuery): Observable<unknown> => of(fixture));
+  deviceComponents = [];
   store = new Map();
   storageGet = vi.fn((key: string) => Promise.resolve(store.get(key) ?? null));
   storageSet = vi.fn((key: string, value: string) => {
@@ -390,6 +407,27 @@ describe('empty states', () => {
   });
 });
 
+describe('mws members', () => {
+  it('leaves a mesh member out of the list on a device with the mws component', async () => {
+    deviceComponents = ['mws'];
+    queue = vi.fn((query: RciQuery): Observable<unknown> =>
+      of(
+        query.path === 'show.mws.member'
+          ? [{mac: '02:7D:4A:91:C3:43', cid: 'cid-1'}]
+          : {
+            host: [{mac: '02:7d:4a:91:c3:43', name: 'Mesh Node', active: true}, {mac: '02:7d:4a:91:c3:44',
+              name: 'Plain Client', active: true}],
+          },
+      )
+    );
+    mountWidget();
+    await flush();
+
+    expect(text()).toContain('Plain Client');
+    expect(text()).not.toContain('Mesh Node');
+  });
+});
+
 describe('cell formatting', () => {
   it('renders uptime as a duration and last-seen as elapsed time', async () => {
     store.set('column-visibility', JSON.stringify({lastSeen: true}));
@@ -425,14 +463,14 @@ describe('storage', () => {
     mountWidget();
     await flush();
 
-    expect(headers()).toEqual(['Name', 'IP address', 'Connection', 'Uptime']);
+    expect(headers()).toEqual(['Name', 'Address', 'Connection', 'Uptime']);
     expect(offlineToggle().checked).toBe(false);
   });
 
   it('restores the stored column, offline, and interval keys', async () => {
     store.set(
       'column-visibility',
-      JSON.stringify({ip: false, connection: true, uptime: true, lastSeen: true}),
+      JSON.stringify({address: false, connection: true, uptime: true, lastSeen: true}),
     );
     store.set('show-offline', 'true');
     store.set('refresh-interval', '5');
@@ -440,7 +478,7 @@ describe('storage', () => {
     mountWidget();
     await flush();
 
-    expect(headers()).not.toContain('IP address');
+    expect(headers()).not.toContain('Address');
     expect(headers()).toContain('Last seen');
     expect(offlineToggle().checked).toBe(true);
 
@@ -493,7 +531,7 @@ describe('storage', () => {
     await flush();
 
     expect(warn).toHaveBeenCalled();
-    expect(headers()).toContain('IP address');
+    expect(headers()).toContain('Address');
     expect(offlineToggle().checked).toBe(false);
   });
 
@@ -533,8 +571,49 @@ describe('storage', () => {
     await flush();
 
     expect(headers()).not.toContain('Connection');
-    expect(headers()).toContain('IP address');
+    expect(headers()).toContain('Address');
     expect(headers()).not.toContain('Last seen');
+  });
+
+  it('reads the Address visibility stored under its old id `ip`', async () => {
+    store.set('column-visibility', JSON.stringify({ip: false, connection: false, uptime: true, lastSeen: true}));
+    mountWidget();
+    await flush();
+
+    expect(headers()).toEqual(['Name', 'Uptime', 'Last seen']);
+  });
+
+  it('keeps Address visible when the old `ip` entry says so', async () => {
+    store.set('column-visibility', JSON.stringify({ip: true, connection: false}));
+    mountWidget();
+    await flush();
+
+    expect(headers()).toEqual(['Name', 'Address', 'Uptime']);
+  });
+
+  it('prefers a stored `address` over a leftover `ip`', async () => {
+    store.set('column-visibility', JSON.stringify({ip: false, address: true}));
+    mountWidget();
+    await flush();
+
+    expect(headers()).toContain('Address');
+  });
+
+  it('writes the new id, and no `ip`, on the next save of a migrated tile', async () => {
+    store.set('column-visibility', JSON.stringify({ip: false, connection: true, uptime: true, lastSeen: true}));
+    mountWidget();
+    await flush();
+    clickSettings();
+    await flush();
+    vi.mocked(openSettingsDialog).mock.calls.at(-1)?.[1].onColumnChange('uptime', false);
+    await flush();
+
+    expect(JSON.parse(store.get('column-visibility') ?? '{}')).toEqual({
+      address: false,
+      connection: true,
+      uptime: false,
+      lastSeen: true,
+    });
   });
 
   it('stays usable when a write rejects, without showing a table error', async () => {
@@ -569,6 +648,7 @@ describe('settings', () => {
     expect(pluginContextFixtures.at(-1)?.tile.actions).toMatchObject([
       {id: 'settings', label: ruCatalog.settings},
     ]);
+    expect(headers()).toContain('Адрес');
 
     clickSettings();
     await flush();
@@ -577,7 +657,7 @@ describe('settings', () => {
 
     const options = vi.mocked(openSettingsDialog).mock.calls[0][1];
 
-    expect(options.visibility).toMatchObject({ip: true, connection: true});
+    expect(options.visibility).toMatchObject({address: true, connection: true});
     expect(options.visibility.lastSeen).toBe(false);
     expect(options.refreshIntervalSeconds).toBe(3);
     expect(options.rssiThresholds).toEqual({good: -65, fair: -75});
@@ -647,5 +727,117 @@ describe('settings', () => {
     expect(host.querySelector('.connection-cell__rssi--good')).toBeNull();
     expect(queue).toHaveBeenCalledTimes(initialCalls);
     expect(storageSet).toHaveBeenCalledWith('rssi-thresholds', '{"good":-40,"fair":-45}');
+  });
+});
+
+describe('wake on LAN', () => {
+  const OFFLINE_MAC = '02:7d:4a:91:c3:54';
+  const wakeQuery = {path: 'ip.hotspot.wake', data: {mac: OFFLINE_MAC}};
+
+  function wakeCalls(): unknown[] {
+    return queue.mock.calls.map(([query]) => query).filter((query) => query.path === 'ip.hotspot.wake');
+  }
+
+  function wakeButtons(): HTMLElement[] {
+    return [...host.querySelectorAll<HTMLElement>('.client-name-cell mndw-button')];
+  }
+
+  function toasts(): unknown[] {
+    return pluginContextFixtures.at(-1)?.toastCalls ?? [];
+  }
+
+  async function showOfflineClients(): Promise<void> {
+    mountWidget();
+    await flush();
+    setOffline(true);
+    await flush();
+  }
+
+  function answerWakeWith(reply: Observable<unknown>): void {
+    queue = vi.fn((query: RciQuery): Observable<unknown> => query.path === 'ip.hotspot.wake' ? reply : of(fixture));
+  }
+
+  it('offers the action on offline rows only', async () => {
+    await showOfflineClients();
+
+    expect(rowNames()).toEqual(['Client A', 'Former Client A', 'Former Mesh Extender B']);
+    expect(wakeButtons().map((button) => button.getAttribute('aria-label')))
+      .toEqual(['Wake Former Client A', 'Wake Former Mesh Extender B']);
+  });
+
+  it('sends the wake command for the row alone and reports it as sent', async () => {
+    answerWakeWith(of({status: [{status: 'message', code: '0', message: 'ok'}]}));
+    await showOfflineClients();
+
+    wakeButtons()[0].click();
+    await flush();
+
+    expect(wakeCalls()).toEqual([wakeQuery]);
+    expect(toasts()).toEqual([
+      expect.objectContaining({
+        type: 'success',
+        message: 'Wake-up packet sent to Former Client A',
+        options: {key: `wake-${OFFLINE_MAC}`, duration: 4000},
+      }),
+    ]);
+    expect(wakeButtons()[0].textContent?.trim()).toBe('WoL');
+  });
+
+  it('shows the sending state and sends once while the request is pending', async () => {
+    const pending = new Subject<unknown>();
+
+    answerWakeWith(pending);
+    await showOfflineClients();
+
+    // A new columns array makes the table rebuild every row, which the owner saw as a jerk.
+    const columns = (host.querySelector('mndw-table') as unknown as {columns: unknown}).columns;
+
+    wakeButtons()[0].click();
+    await flush();
+    wakeButtons()[0].click();
+    await flush();
+
+    expect((host.querySelector('mndw-table') as unknown as {columns: unknown}).columns).toBe(columns);
+
+    expect(wakeButtons()[0].textContent?.trim()).toBe('WoL');
+    expect(wakeButtons()[0].getAttribute('aria-busy')).toBe('true');
+    expect(wakeButtons()[1].textContent?.trim()).toBe('WoL');
+    expect(wakeCalls()).toHaveLength(1);
+    expect(toasts()).toEqual([]);
+
+    pending.next({status: [{status: 'message', message: 'ok'}]});
+    pending.complete();
+    await flush();
+
+    expect(wakeButtons()[0].textContent?.trim()).toBe('WoL');
+    expect((host.querySelector('mndw-table') as unknown as {columns: unknown}).columns).toBe(columns);
+  });
+
+  it('reports the device\'s error text and lets the user try again', async () => {
+    answerWakeWith(of({status: [{status: 'error', code: '7', message: 'host not found'}]}));
+    await showOfflineClients();
+
+    wakeButtons()[0].click();
+    await flush();
+
+    expect(toasts()).toEqual([
+      expect.objectContaining({
+        type: 'error',
+        message: 'Could not send the wake-up packet to Former Client A: host not found',
+      }),
+    ]);
+    expect(wakeButtons()[0].textContent?.trim()).toBe('WoL');
+  });
+
+  it('uses a generic error text when the failure carries none', async () => {
+    answerWakeWith(throwError(() => new Error('')));
+    await showOfflineClients();
+
+    wakeButtons()[0].click();
+    await flush();
+
+    expect(toasts()).toEqual([
+      expect.objectContaining({type: 'error', message: 'Could not send the wake-up packet to Former Client A'}),
+    ]);
   });
 });

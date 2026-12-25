@@ -67,7 +67,7 @@ const valueDomain = $derived.by(() => {
   display: block;
 }
 
-@container (max-width: 22.5rem) {
+@container mndw-tile (max-width: 22.5rem) {
   :global(.internet-widget) .connection-chart {
     height: 7.5rem;
   }

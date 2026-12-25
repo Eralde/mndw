@@ -123,9 +123,9 @@ function backendLines(item: PluginListEntry): string[] {
       );
     }
 
-    lines.push([hostT('settings.plugin-manager.incompatible'), details.join('; ')].filter(Boolean).join(': '));
+    lines.push([backendStatusStateLabel('incompatible'), details.join('; ')].filter(Boolean).join(': '));
   } else {
-    const status = [backendStatusStateLabel(runtime.state)];
+    const status = [backendStatusStateLabel(runtime.state, runtime.reason)];
 
     if (runtime.requiredProtocol !== undefined) {
       status.push(hostT('settings.plugin-manager.protocol', {version: runtime.requiredProtocol}));

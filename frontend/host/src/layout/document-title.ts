@@ -9,6 +9,8 @@ export interface DocumentTitleInput {
   readonly pathname: string;
   /** The page plugins as the sidebar lists them: name, label and route. */
   readonly pluginPages: ReadonlyArray<PageRouteDefinition & {readonly label: string}>;
+  /** A page title set by the current page plugin context. */
+  readonly pageTitleOverride?: {readonly pluginName: string; readonly title: string} | null;
   readonly translate: (key: string) => string;
 }
 
@@ -41,6 +43,10 @@ function pageNameOf(input: DocumentTitleInput): string | undefined {
   const plugin = resolvePageRoute(path, input.pluginPages);
 
   if (plugin !== null) {
+    if (input.pageTitleOverride?.pluginName === plugin.name) {
+      return input.pageTitleOverride.title;
+    }
+
     return input.pluginPages.find((page) => page.name === plugin.name)?.label ?? plugin.name;
   }
 

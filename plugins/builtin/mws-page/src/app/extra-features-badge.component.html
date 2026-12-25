@@ -1,0 +1,11 @@
+<button
+  type="button"
+  class="extra-features-badge"
+  [class.extra-features-badge--neutral]="extraFeaturesTone() === 'neutral'"
+  [class.extra-features-badge--info]="extraFeaturesTone() === 'info'"
+  [class.extra-features-badge--success]="extraFeaturesTone() === 'success'"
+  [class.extra-features-badge--warning]="extraFeaturesTone() === 'warning'"
+  [attr.aria-expanded]="popoverOpen()"
+  [attr.aria-label]="extraFeaturesBadgeText()"
+  (click)="openExtraFeatures($event)"
+><span class="extra-features-icon" aria-hidden="true">{{ extraFeaturesIcon() }}</span>{{ extraFeaturesBadgeText() }}</button>

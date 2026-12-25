@@ -140,6 +140,16 @@ const isPluginScoped = (selector: string, pluginName: string): boolean => {
   return combinator !== '+' && combinator !== '~';
 };
 
+// The host sets these on the plugin container, an ancestor of the plugin root, the way it sets `data-theme` on `:root`.
+const HOST_TILE_ATTRIBUTES =
+  /^(?:\[data-mndw-tile-(?:width|height|layout)(?:=(?:"[^"\\]*"|'[^'\\]*'|[^\]\s"'\\]+))?\])+\s+/;
+
+const isHostTileScoped = (selector: string, pluginName: string): boolean => {
+  const match = HOST_TILE_ATTRIBUTES.exec(selector);
+
+  return match !== null && isPluginScoped(selector.slice(match[0].length), pluginName);
+};
+
 /** Finds style selectors outside plugin scope, while ignoring declarations and keyframe steps. */
 export function findUnscopedCssSelectors(
   css: string,
@@ -155,7 +165,10 @@ export function findUnscopedCssSelectors(
     }
 
     for (const selector of rule.selectors) {
-      if (!ignored.has(selector) && !isRootTokenSelector(selector) && !isPluginScoped(selector, pluginName)) {
+      if (
+        !ignored.has(selector) && !isRootTokenSelector(selector)
+        && !isPluginScoped(selector, pluginName) && !isHostTileScoped(selector, pluginName)
+      ) {
         violations.push(selector);
       }
     }

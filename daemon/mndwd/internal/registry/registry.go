@@ -16,6 +16,7 @@ import (
 
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
+	"mndwd/internal/pluginrename"
 	"mndwd/internal/state"
 )
 
@@ -205,7 +206,7 @@ func (r *Registry) resetUsers(revision uint64) {
 // changes the inode. An upgrade restarts the daemon and empties the cache, which
 // covers a same-inode rewrite within one ctime tick.
 func (r *Registry) resolveBuiltin(name string, enabled bool) (*Plugin, bool) {
-	if !singlePathElement(name) {
+	if !singlePathElement(name) || pluginrename.IsOldName(name) {
 		return nil, false
 	}
 
@@ -360,6 +361,11 @@ func (r *Registry) ListBuiltins() ([]*Plugin, error) {
 
 	for _, entry := range entries {
 		name := entry.Name()
+
+		if pluginrename.IsOldName(name) {
+			continue
+		}
+
 		pluginDir := filepath.Join(r.builtinDir, name)
 		info, statErr := os.Stat(pluginDir)
 

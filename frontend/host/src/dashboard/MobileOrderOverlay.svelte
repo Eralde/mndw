@@ -1,4 +1,6 @@
 <script lang="ts">
+import type {ReorderMove} from '@mndw/ui';
+import {reorder} from '@mndw/ui-svelte';
 import {untrack} from 'svelte';
 import {hostT} from '../services/host-i18n.svelte.js';
 
@@ -17,8 +19,6 @@ let {cards, onCommit, close}: Props = $props();
 let draft = $state<OrderCard[]>(
   untrack(() => cards.map((card) => ({...card}))),
 );
-let dragIndex: number | null = $state(null);
-let cardRefs: HTMLElement[] = $state([]);
 
 function commit(): void {
   onCommit(draft.map((card) => card.id));
@@ -41,61 +41,43 @@ function move(index: number, delta: number): void {
   }
 }
 
-function handlePointerDown(event: PointerEvent, index: number): void {
-  dragIndex = index;
-  (event.currentTarget as HTMLElement).setPointerCapture?.(event.pointerId);
-}
+// One object for the list's life: the controller reads it when a move starts and ends.
+const reorderOptions = {
+  // `to.index` counts the cards without the moved one, which is the index `splice` takes after the card is out.
+  onMove: (proposed: ReorderMove): boolean => {
+    move(proposed.from.index, proposed.to.index - proposed.from.index);
 
-function handlePointerMove(event: PointerEvent): void {
-  const from = dragIndex;
-
-  if (from === null) {
-    return;
-  }
-
-  for (let index = 0; index < draft.length; index += 1) {
-    if (index === from) {
-      continue;
-    }
-
-    const rect = cardRefs[index]?.getBoundingClientRect();
-
-    if (
-      rect !== undefined && event.clientY >= rect.top
-      && event.clientY <= rect.bottom
-    ) {
-      move(from, index - from);
-      dragIndex = index;
-
-      return;
-    }
-  }
-}
-
-function handlePointerUp(): void {
-  dragIndex = null;
-}
+    return true;
+  },
+};
 </script>
 
 <div class="mndw-order-overlay">
-  <ul class="mndw-order-overlay__list">
+  <ul
+    class="mndw-order-overlay__list"
+    tabindex="-1"
+    aria-label={hostT('dashboard.arrange-widgets')}
+    {@attach reorder(reorderOptions)}
+  >
     {#each draft as card, index (card.id)}
       <li
         class="mndw-order-card"
-        class:mndw-order-card--dragging={dragIndex === index}
-        bind:this={cardRefs[index]}
+        data-mndw-reorder-id={card.id}
+        data-mndw-reorder-label={card.label}
       >
-        <span
+        <mndw-button
           class="mndw-order-card__handle"
-          onpointerdown={(event) => handlePointerDown(event, index)}
-          onpointermove={handlePointerMove}
-          onpointerup={handlePointerUp}
-          aria-hidden="true"
+          variant="ghost"
+          data-mndw-reorder-handle
+          aria-label={hostT('dashboard.reorder-handle', {label: card.label})}
         >
           <mndw-icon name="menu"></mndw-icon>
-        </span>
+        </mndw-button>
         <span class="mndw-order-card__label">{card.label}</span>
-        <span class="mndw-order-card__moves">
+        <span
+          class="mndw-order-card__moves"
+          data-mndw-reorder-skip
+        >
           <mndw-button
             variant="ghost"
             onclick={() => move(index, -1)}

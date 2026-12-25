@@ -19,7 +19,7 @@ type backendStatusBlocker struct {
 
 type backendStatusResponse struct {
 	Kind               string                 `json:"kind"`
-	State              string                 `json:"state"`
+	State              BackendState           `json:"state"`
 	RetryAfterSeconds  *int                   `json:"retryAfterSeconds"`
 	Blockers           []backendStatusBlocker `json:"blockers,omitempty"`
 	RequiredProtocol   *int                   `json:"requiredProtocol,omitempty"`
@@ -40,7 +40,7 @@ func (g *Gateway) projectBackendStatus(plugin *registry.Plugin, now time.Time) b
 	response := backendStatusResponse{RetryAfterSeconds: nil}
 
 	if plugin == nil || plugin.Manifest == nil || plugin.Manifest.Backend.Kind == manifest.BackendKindNone {
-		response.State = "unavailable"
+		response.State = BackendStateUnavailable
 
 		return response
 	}
@@ -53,13 +53,13 @@ func (g *Gateway) projectBackendStatus(plugin *registry.Plugin, now time.Time) b
 	// pending with enabled=false, so checking enabled first would report the
 	// normal pending state as "disabled" and make "not-approved" unreachable.
 	if plugin.Approval != state.ApprovalApproved {
-		response.State = "not-approved"
+		response.State = BackendStateNotApproved
 
 		return response
 	}
 
 	if !plugin.Enabled {
-		response.State = "disabled"
+		response.State = BackendStateDisabled
 
 		return response
 	}
@@ -69,7 +69,7 @@ func (g *Gateway) projectBackendStatus(plugin *registry.Plugin, now time.Time) b
 	// render the missing prerequisite rather than a generic "under maintenance".
 	if g.activationGates != nil && plugin.Manifest.Backend.Kind == manifest.BackendKindService {
 		if blockers := g.activationGates.Evaluate(plugin.Name, plugin.Manifest.Capabilities); len(blockers) > 0 {
-			response.State = "blocked"
+			response.State = BackendStateBlocked
 			response.Blockers = make([]backendStatusBlocker, 0, len(blockers))
 
 			for _, blocker := range blockers {
@@ -85,20 +85,20 @@ func (g *Gateway) projectBackendStatus(plugin *registry.Plugin, now time.Time) b
 	}
 
 	if g.isMaintenance(plugin.Name) {
-		response.State = "maintenance"
+		response.State = BackendStateMaintenance
 		response.RetryAfterSeconds = intPointer(2)
 
 		return response
 	}
 
 	if plugin.Manifest.Backend.Kind == manifest.BackendKindExec {
-		response.State = "ready"
+		response.State = BackendStateReady
 
 		return response
 	}
 
 	if plugin.Manifest.Backend.Kind != manifest.BackendKindService {
-		response.State = "unavailable"
+		response.State = BackendStateUnavailable
 
 		return response
 	}
@@ -108,7 +108,7 @@ func (g *Gateway) projectBackendStatus(plugin *registry.Plugin, now time.Time) b
 	supportedProtocols := g.runtime.SupportedProtocols()
 
 	if _, incompatible := g.incompatibility(plugin.Manifest.Backend); incompatible {
-		response.State = "incompatible"
+		response.State = BackendStateIncompatible
 		response.RequiredProtocol = intPointer(requiredProtocol)
 		response.SupportedProtocols = &supportedProtocols
 
@@ -119,16 +119,16 @@ func (g *Gateway) projectBackendStatus(plugin *registry.Plugin, now time.Time) b
 
 	switch status.State {
 	case StateReady:
-		response.State = "ready"
+		response.State = BackendStateReady
 	case StateStarting, StateBackoff:
-		response.State = "starting"
+		response.State = BackendStateStarting
 		response.RetryAfterSeconds = retryAfterSeconds(now, status.NextAttemptAt)
 	case StateCapacityBlocked:
-		response.State = "starting"
+		response.State = BackendStateStarting
 	case StateStopped, StateFailed:
-		response.State = "unavailable"
+		response.State = BackendStateUnavailable
 	default:
-		response.State = "unavailable"
+		response.State = BackendStateUnavailable
 	}
 
 	return response

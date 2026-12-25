@@ -70,19 +70,6 @@ export function addWidgetTile(
   }
 
   const instanceId = position?.instanceId ?? getNextInstanceId(pluginName);
-  const controller = ensureTileController(
-    pluginContextServices,
-    registry,
-    pluginName,
-    instanceId,
-    onRemoveRequest,
-    pluginStylesheets,
-  );
-
-  if (controller === null) {
-    return null;
-  }
-
   const loadedWidgetSize = loadedWidget === undefined ? undefined : tileSizeOf(loadedWidget.entry);
   const size = loadedWidgetSize !== undefined
     ? getWidgetSize(loadedWidgetSize)
@@ -90,7 +77,7 @@ export function addWidgetTile(
     ? getWidgetSize(loadState?.size ?? {w: 4, h: 3})
     : {w: position.w, h: position.h};
   const gridItem = grid.addWidget({
-    id: controller.id,
+    id: `widget-${instanceId}`,
     x: position?.x,
     y: position?.y,
     w: position?.w ?? size.w,
@@ -101,22 +88,42 @@ export function addWidgetTile(
   const contentEl = gridItem.querySelector<HTMLElement>('.grid-stack-item-content');
 
   if (contentEl === null) {
-    // GridStack gave us a tile without its content surface: roll it back. The grid's
-    // `removed` event routes to the page's removal handler, which disposes the
-    // controller too.
-    grid.removeWidget(gridItem, true);
+    // GridStack gave us a tile without its content surface: roll it back. No `removed` event: the page's removal
+    // handler would show a "widget removed" toast with Undo for a tile that never appeared.
+    grid.removeWidget(gridItem, true, false);
+
+    return null;
+  }
+
+  const gridSize = {
+    w: gridItem.gridstackNode?.w ?? position?.w ?? size.w,
+    h: gridItem.gridstackNode?.h ?? position?.h ?? size.h,
+  };
+  // The grid item exists before the plugin mounts: the controller attaches its frame here first, so `createInstance`
+  // finds a connected container with its real size.
+  const controller = ensureTileController(
+    pluginContextServices,
+    registry,
+    pluginName,
+    instanceId,
+    onRemoveRequest,
+    pluginStylesheets,
+    {
+      layout: 'grid',
+      grid: gridSize,
+      attach: (frame) => contentEl.appendChild(frame),
+    },
+  );
+
+  if (controller === null) {
+    grid.removeWidget(gridItem, true, false);
 
     return null;
   }
 
   installTileFitHandler(controller, grid, gridItem);
 
-  setWidgetTileGridSize(controller.id, {
-    w: gridItem.gridstackNode?.w ?? position?.w ?? size.w,
-    h: gridItem.gridstackNode?.h ?? position?.h ?? size.h,
-  });
-
-  contentEl.appendChild(controller.frame);
+  setWidgetTileGridSize(controller.id, gridSize);
 
   // Re-prepare after attaching the frame so GridStack sees its header handle.
   grid.prepareDragDrop(gridItem, true);

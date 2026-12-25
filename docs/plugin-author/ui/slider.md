@@ -43,7 +43,8 @@ to `min`), `valueFormatter(value)`, and shared `name`, `disabled`, `required`, a
 `md` and defaults to `md`; `sm` shortens the row and shrinks the track and thumb together. `valueFormatter` is a
 property-only callback. Parts are `track`, `fill`, `thumb`, and `output`. `min`, `max`, and `step` reflect; `value` does
 not and its attribute remains the form-reset default. On coarse pointers, the thumb keeps its visual size and receives
-an invisible 44 px hit area.
+an invisible 44 px hit area. The empty track is `--mndw-border`, which keeps about 3:1 contrast on a plain, raised, or
+hovered surface in both themes; on hover it shifts toward `--mndw-text` and stays above 3:1.
 
 `value` is numeric end to end. Writes clamp into range and snap to the step grid measured from `min`. `input` fires
 on each pointer move or keystroke that changes the value. `change` commits once on pointer up/cancel when the value

@@ -44,6 +44,9 @@ export async function initAuthenticated(
   const loadSandboxPluginFn = deps.loadSandboxPlugin ?? loadSandboxPlugin;
   const createRouterFn = deps.createRouter ?? ((registry) => services.router.create(registry));
 
+  // Not awaited: the sidebar draws Settings only until the device answers, and a failure shows in the Menu tab.
+  void services.menu.start();
+
   try {
     try {
       const hostInfo = await fetchHostInfo(services.theme, services.locale);
@@ -109,6 +112,7 @@ export async function initAuthenticated(
           eventStream: services.eventStream,
           rci: services.rci,
           interfaces: services.interfaces,
+          policies: services.policies,
           sessionExpiry: services.sessionExpiry,
           theme: services.theme,
           tickerPool: services.tickerPool,

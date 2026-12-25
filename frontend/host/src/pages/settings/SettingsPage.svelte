@@ -1,9 +1,11 @@
 <script lang="ts">
 import type {MndwTabChangeDetail} from '@mndw/ui';
 import {onMount} from 'svelte';
+import PageFrame from '../../layout/PageFrame.svelte';
 import DiagnosticsSettings from './DiagnosticsSettings.svelte';
 import GeneralSettings from './GeneralSettings.svelte';
 import PluginSettings from './PluginSettings.svelte';
+import MenuSettings from './menu-editor/MenuSettings.svelte';
 import SelfUpdateSettings from './self-update/SelfUpdateSettings.svelte';
 import {getHostServices} from '../../host-services-context.js';
 import {HOST_PATHS} from '../../router/host-routes.js';
@@ -59,42 +61,48 @@ function handleCapabilityStateChange(state: CapabilityState): void {
 }
 </script>
 
-<div
-  class="mndw-settings"
-  data-locale={appState.locale}
->
-  <h1>{hostT('settings.title')}</h1>
-
-  <mndw-tabs
-    value={activeTab}
-    onmndwtabchange={handleTabChange}
+<PageFrame title={hostT('settings.title')}>
+  <div
+    class="mndw-settings"
+    data-locale={appState.locale}
   >
-    {#each SETTINGS_TAB_DEFS as tab (tab.id)}
-      <mndw-tab
-        id={tab.id}
-        data-icon={tab.icon}
-      >
-        {hostT(tab.labelKey)}
-      </mndw-tab>
-    {/each}
-    <mndw-tab-panel for="general">
-      <GeneralSettings onCapabilityStateChange={handleCapabilityStateChange} />
-    </mndw-tab-panel>
-    <mndw-tab-panel for="diagnostics">
-      <DiagnosticsSettings />
-    </mndw-tab-panel>
-    <mndw-tab-panel for="plugins">
-      <PluginSettings
-        {capabilityVisible}
-        {capabilityAvailable}
-        {controllerSupport}
-      />
-    </mndw-tab-panel>
-    <mndw-tab-panel for="self-update">
-      <SelfUpdateSettings />
-    </mndw-tab-panel>
-  </mndw-tabs>
-</div>
+    <mndw-tabs
+      value={activeTab}
+      onmndwtabchange={handleTabChange}
+    >
+      {#each SETTINGS_TAB_DEFS as tab (tab.id)}
+        <mndw-tab
+          id={tab.id}
+          data-icon={tab.icon}
+        >
+          {hostT(tab.labelKey)}
+        </mndw-tab>
+      {/each}
+      <mndw-tab-panel for="general">
+        <GeneralSettings onCapabilityStateChange={handleCapabilityStateChange} />
+      </mndw-tab-panel>
+      <mndw-tab-panel for="diagnostics">
+        <DiagnosticsSettings />
+      </mndw-tab-panel>
+      <mndw-tab-panel for="plugins">
+        <PluginSettings
+          {capabilityVisible}
+          {capabilityAvailable}
+          {controllerSupport}
+        />
+      </mndw-tab-panel>
+      <mndw-tab-panel for="menu">
+        <!-- Mounted only while the tab is open: it re-reads the menu when it appears and owns the undo keys. -->
+        {#if activeTab === 'menu'}
+          <MenuSettings />
+        {/if}
+      </mndw-tab-panel>
+      <mndw-tab-panel for="self-update">
+        <SelfUpdateSettings />
+      </mndw-tab-panel>
+    </mndw-tabs>
+  </div>
+</PageFrame>
 
 <style>
 /* The tab panel's own side padding and the content inset add up to more than a phone can spare. The dashboard reads

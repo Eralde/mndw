@@ -323,7 +323,7 @@ function toggleDetails(): void {
   font-variant-numeric: tabular-nums;
 }
 
-@container (max-width: 22.5rem) {
+@container mndw-tile (max-width: 22.5rem) {
   :global(.internet-widget) .connection-card__heading {
     grid-template-columns: auto minmax(0, 1fr) auto;
     grid-template-rows: var(--mndw-type-heading-3-line-height) auto auto;

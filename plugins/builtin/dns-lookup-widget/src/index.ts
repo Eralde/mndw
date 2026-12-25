@@ -60,7 +60,18 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
   lookupBtn.type = 'submit';
   lookupBtn.variant = 'primary';
   lookupBtn.className = `${WIDGET_CLASS}__btn`;
-  lookupBtn.textContent = i18n.t('lookup');
+
+  // A short tile swaps the label for the icon; the label stays in the button as its accessible name.
+  const lookupIcon = document.createElement('mndw-icon');
+
+  lookupIcon.className = `${WIDGET_CLASS}__btn-icon`;
+  lookupIcon.setAttribute('name', 'search');
+
+  const lookupLabel = document.createElement('span');
+
+  lookupLabel.className = `${WIDGET_CLASS}__btn-label`;
+  lookupLabel.textContent = i18n.t('lookup');
+  lookupBtn.append(lookupIcon, lookupLabel);
 
   controlRow.append(hostnameInput, lookupBtn);
   field.append(fieldLabel, controlRow, hostnameHint);
@@ -84,7 +95,7 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
     fieldLabel.textContent = i18n.t('hostname-label');
     hostnameInput.placeholder = i18n.t('hostname');
     hostnameHint.textContent = i18n.t('hostname-hint');
-    lookupBtn.textContent = i18n.t('lookup');
+    lookupLabel.textContent = i18n.t('lookup');
     render(resultEl, currentView, i18n);
   };
 

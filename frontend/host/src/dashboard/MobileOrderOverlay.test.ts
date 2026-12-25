@@ -2,6 +2,7 @@
 /* eslint id-blacklist: 0 */
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {defineMndwUi} from '@mndw/ui';
+import {layoutReorderList, reorderPointerEvent} from '@mndw/ui/testing';
 import {flushSync, mount, unmount} from 'svelte';
 import MobileOrderOverlay from './MobileOrderOverlay.svelte';
 
@@ -29,6 +30,8 @@ function mountOverlay(cards = CARDS) {
 
   return {component, target, onCommit, close};
 }
+
+const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve));
 
 const cardLabels = (target: HTMLElement): string[] =>
   [...target.querySelectorAll('.mndw-order-card__label')].map((el) => el.textContent ?? '');
@@ -95,30 +98,65 @@ describe('MobileOrderOverlay', () => {
 
     void unmount(component);
   });
+});
 
-  it('pointer drag on the handle reorders across card midpoints', () => {
+describe('MobileOrderOverlay handles', () => {
+  it('names each handle after its card', () => {
     const {component, target} = mountOverlay();
-    const handle = target.querySelectorAll<HTMLElement>('.mndw-order-card__handle')[0];
-    const cards = target.querySelectorAll<HTMLElement>('.mndw-order-card');
+    const handles = target.querySelectorAll('[data-mndw-reorder-handle]');
 
-    vi.spyOn(cards[1], 'getBoundingClientRect').mockReturnValue({
-      top: 40,
-      bottom: 60,
-      left: 0,
-      right: 100,
-      width: 100,
-      height: 20,
-      x: 0,
-      y: 40,
-      toJSON: () => ({}),
-    } as DOMRect);
+    expect([...handles].map((handle) => handle.getAttribute('aria-label'))).toEqual([
+      'Reorder Clock',
+      'Reorder TX/RX Traffic 1',
+      'Reorder TX/RX Traffic 2',
+    ]);
 
-    const PointerEventConstructor = globalThis.PointerEvent ?? MouseEvent;
+    void unmount(component);
+  });
 
-    handle?.dispatchEvent(new PointerEventConstructor('pointerdown', {bubbles: true}));
-    handle?.dispatchEvent(new PointerEventConstructor('pointermove', {bubbles: true, clientY: 50}));
-    handle?.dispatchEvent(new PointerEventConstructor('pointerup', {bubbles: true}));
+  it('dragging a handle reorders the draft only on release, and Save commits the new order', async () => {
+    const {component, target, onCommit} = mountOverlay();
+    const list = target.querySelector<HTMLElement>('.mndw-order-overlay__list') as HTMLElement;
+    const handle = target.querySelector<HTMLElement>('[data-mndw-reorder-handle]') as HTMLElement;
+    const pointer = (type: string, clientY: number): void => {
+      handle.dispatchEvent(reorderPointerEvent(type, {clientX: 100, clientY}));
+    };
+
+    layoutReorderList(list);
+    // The cards are 20 high, 4 apart: the second spans 24-44, so 40 is below its middle: the drop goes after it.
+    pointer('pointerdown', 10);
+    pointer('pointermove', 40);
     flushSync();
+
+    expect(cardLabels(target)).toEqual(['Clock', 'TX/RX Traffic 1', 'TX/RX Traffic 2']);
+
+    pointer('pointerup', 40);
+    await settle();
+
+    expect(cardLabels(target)).toEqual(['TX/RX Traffic 1', 'Clock', 'TX/RX Traffic 2']);
+    expect(onCommit).not.toHaveBeenCalled();
+
+    [...target.querySelectorAll('mndw-button')].find((button) => button.textContent?.trim() === 'Save')?.click();
+    flushSync();
+
+    expect(onCommit).toHaveBeenCalledWith(['widget-traffic:1', 'widget-clock:1', 'widget-traffic:2']);
+
+    void unmount(component);
+  });
+
+  it('picks a card up on the handle with the keyboard, moves it with the arrows and drops it with Space', async () => {
+    const {component, target} = mountOverlay();
+    const list = target.querySelector<HTMLElement>('.mndw-order-overlay__list') as HTMLElement;
+    const handle = target.querySelector<HTMLElement>('[data-mndw-reorder-handle]') as HTMLElement;
+    const click = (): void => {
+      handle.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 0}));
+    };
+
+    layoutReorderList(list);
+    click();
+    handle.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowDown', bubbles: true, cancelable: true}));
+    click();
+    await settle();
 
     expect(cardLabels(target)).toEqual(['TX/RX Traffic 1', 'Clock', 'TX/RX Traffic 2']);
 

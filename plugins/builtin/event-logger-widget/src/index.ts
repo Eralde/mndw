@@ -4,14 +4,16 @@ import {bindLocale} from '@mndw/sdk/bind-locale';
 import EventLogger from './EventLogger.svelte';
 
 export function createInstance(container: HTMLElement, context: PluginContext): PluginInstance {
+  if (context.kind !== 'widget') {
+    throw new TypeError('Event logger requires a widget context.');
+  }
+
   const app = mount(EventLogger, {
     target: container,
-    props: {events: context.events, i18n: context.i18n, storage: context.storage.instance},
+    props: {events: context.events, i18n: context.i18n, storage: context.storage.instance, tile: context.tile},
   });
   const unsubscribeLocale = bindLocale(context.i18n, () => {
-    if (context.kind === 'widget') {
-      context.tile.setTitle(context.i18n.t('title'));
-    }
+    context.tile.setTitle(context.i18n.t('title'));
   });
 
   return {

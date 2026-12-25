@@ -2,18 +2,26 @@
 import {onMount, tick} from 'svelte';
 import type {MndwInput, MndwSelect} from '@mndw/ui';
 import {scrollbar} from '@mndw/ui-svelte';
-import type {PluginContext, PluginI18n, PluginStorage} from '@mndw/sdk';
-import {createTranslator} from '@mndw/sdk/svelte';
+import type {PluginContext, PluginI18n, PluginStorage, WidgetTile} from '@mndw/sdk';
+import {createTileSize, createTranslator} from '@mndw/sdk/svelte';
 import {EVENT_CATEGORIES, type EventCategory, isEventCategory, matchesCategory} from './categories.js';
 import {summarizeEvent} from './event-summary.js';
 import {type EventRow, groupRows} from './rows.js';
 import {isAtBottom} from './scroll.js';
 
 // @dprint-ignore
-let {events, i18n, storage}: {events: PluginContext['events']; i18n: PluginI18n; storage: PluginStorage} = $props();
+let {events, i18n, storage, tile}: {
+  events: PluginContext['events'];
+  i18n: PluginI18n;
+  storage: PluginStorage;
+  tile: WidgetTile;
+} = $props();
 
 // svelte-ignore state_referenced_locally
 const translator = createTranslator(i18n);
+// svelte-ignore state_referenced_locally
+const tileSize = createTileSize(tile);
+const compact = $derived($tileSize.widthClass === 'narrow' || $tileSize.heightClass === 'short');
 
 const CATEGORY_STORAGE_KEY = 'category';
 
@@ -89,6 +97,11 @@ function toggle(): void {
   }
 }
 
+function clear(): void {
+  rows = [];
+  scrollToBottomAfterUpdate();
+}
+
 function download(): void {
   const exportedRows = visible.map((row) => row.event ?? {marker: row.marker, ts: row.ts});
 
@@ -106,6 +119,18 @@ function download(): void {
   anchor.click();
   URL.revokeObjectURL(url);
 }
+
+$effect(() => {
+  if (compact) {
+    tile.setActions([
+      {id: 'pause', label: $translator.t(paused ? 'resume' : 'pause'), onClick: toggle},
+      {id: 'clear', icon: 'trash', label: $translator.t('clear'), onClick: clear},
+      {id: 'download', icon: 'download', label: $translator.t('download'), onClick: download},
+    ]);
+  } else {
+    tile.setActions([]);
+  }
+});
 
 onMount(() => {
   let active = true;
@@ -164,20 +189,17 @@ onMount(() => {
       }}
     >
     </mndw-input>
-    <div class="actions">
-      <mndw-button onclick={toggle}>
-        {$translator.t(paused ? 'resume' : 'pause')}
-      </mndw-button>
-      <mndw-button
-        onclick={() => {
-          rows = [];
-          scrollToBottomAfterUpdate();
-        }}
-      >{$translator.t('clear')}</mndw-button>
-      <mndw-button onclick={download}>
-        {$translator.t('download')}
-      </mndw-button>
-    </div>
+    {#if !compact}
+      <div class="actions">
+        <mndw-button onclick={toggle}>
+          {$translator.t(paused ? 'resume' : 'pause')}
+        </mndw-button>
+        <mndw-button onclick={clear}>{$translator.t('clear')}</mndw-button>
+        <mndw-button onclick={download}>
+          {$translator.t('download')}
+        </mndw-button>
+      </div>
+    {/if}
   </header>
   <div
     class="entries"
@@ -241,12 +263,10 @@ header {
   gap: var(--mndw-space-2);
 }
 
-/* At a narrow tile the buttons are 63 + 86 + 102 px; with the default 8 px gap they took two rows at a 279 px tile
-   and left the list 10 px. The smaller gap and filter basis keep the controls on two rows. */
 .actions {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--mndw-space-1);
+  gap: var(--mndw-space-2);
 }
 
 .category {
@@ -255,6 +275,7 @@ header {
 }
 
 mndw-input {
+  /* Keeps the category select and filter on one row inside a narrow tile. */
   flex: 1 1 6rem;
   min-width: 0;
 }

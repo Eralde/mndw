@@ -2,20 +2,22 @@ import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {flushSync, mount, settled, unmount} from 'svelte';
 import {expect, it, vi} from 'vitest';
-import type {MndwEvent, PluginStorage} from '@mndw/sdk';
-import {type TestI18n, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
+import type {MndwEvent, PluginStorage, TileAction} from '@mndw/sdk';
+import {type TestI18n, type TestTileSize, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {createInstance} from './index.js';
 import EventLogger from './EventLogger.svelte';
 import messages from '../i18n/en.json';
 import ruMessages from '../i18n/ru.json';
-import manifest from '../manifest.json';
 
 interface LoggerHarness {
   app: ReturnType<typeof mount>;
+  actions(): readonly TileAction[];
+  clickAction(id: string): void;
   close(): Promise<void>;
   emit(event: MndwEvent): void;
   i18n: TestI18n;
   resync(): void;
+  setTileSize(size: TestTileSize): void;
   target: HTMLElement;
 }
 
@@ -28,11 +30,17 @@ function mountLogger(storage?: PluginStorage): LoggerHarness {
 
   const app = mount(EventLogger, {
     target,
-    props: {events: fixture.context.events, i18n, storage: storage ?? fixture.context.storage.instance},
+    props: {events: fixture.context.events, i18n, storage: storage ?? fixture.context.storage.instance,
+      tile: fixture.context.tile},
   });
 
   return {
     app,
+    actions: () => fixture.tile.actions,
+    clickAction: (id) => {
+      fixture.tile.click(id);
+      flushSync();
+    },
     i18n,
     target,
     emit: (event) => {
@@ -41,6 +49,10 @@ function mountLogger(storage?: PluginStorage): LoggerHarness {
     },
     resync: () => {
       fixture.resync();
+      flushSync();
+    },
+    setTileSize: (size) => {
+      fixture.setTileSize(size);
       flushSync();
     },
     async close() {
@@ -129,7 +141,8 @@ it('translates visible accessibility labels', async () => {
   const i18n = createTestI18n(messages);
   const app = mount(EventLogger, {
     target,
-    props: {events: fixture.context.events, i18n, storage: fixture.context.storage.instance},
+    props: {events: fixture.context.events, i18n, storage: fixture.context.storage.instance,
+      tile: fixture.context.tile},
   });
 
   try {
@@ -179,7 +192,12 @@ it('keeps filter separate from a wrapping toolbar actions group', async () => {
   const target = document.createElement('div');
   const app = mount(EventLogger, {
     target,
-    props: {events: fixture.context.events, i18n: createTestI18n(messages), storage: fixture.context.storage.instance},
+    props: {
+      events: fixture.context.events,
+      i18n: createTestI18n(messages),
+      storage: fixture.context.storage.instance,
+      tile: fixture.context.tile,
+    },
   });
 
   try {
@@ -207,7 +225,12 @@ it('asks the event stream for retained history explicitly', async () => {
   const target = document.createElement('div');
   const app = mount(EventLogger, {
     target,
-    props: {events: fixture.context.events, i18n: createTestI18n(messages), storage: fixture.context.storage.instance},
+    props: {
+      events: fixture.context.events,
+      i18n: createTestI18n(messages),
+      storage: fixture.context.storage.instance,
+      tile: fixture.context.tile,
+    },
   });
 
   try {
@@ -229,7 +252,12 @@ it('bounds capture oldest first, freezes while paused, clears locally, filters a
 
   const app = mount(EventLogger, {
     target,
-    props: {events: fixture.context.events, i18n: createTestI18n(messages), storage: fixture.context.storage.instance},
+    props: {
+      events: fixture.context.events,
+      i18n: createTestI18n(messages),
+      storage: fixture.context.storage.instance,
+      tile: fixture.context.tile,
+    },
   });
   const emitWithoutFlush = (id: string): void => {
     fixture.emitEvent({
@@ -561,20 +589,79 @@ it('draws the shared bar on the entries and stretches them to the tile edge', as
   }
 });
 
-it('keeps the controls to two rows at a narrow tile so the entries keep height', () => {
-  const source = readFileSync(join(import.meta.dirname, 'EventLogger.svelte'), 'utf8');
-  const rule = (selector: string): string =>
-    new RegExp(String.raw`\n${selector}\s*\{([^}]*)\}`).exec(source)?.[1] ?? '';
+it('moves controls into tile actions when narrow or short, then restores body controls at medium size', async () => {
+  const harness = mountLogger();
 
-  // The category and filter share the first row and the three buttons the second at a 279 px tile; otherwise the
-  // header wraps into four rows and leaves the list 10 px.
-  expect(rule('mndw-input')).toContain('flex: 1 1 6rem;');
-  expect(rule('\\.actions')).toContain('gap: var(--mndw-space-1);');
+  try {
+    flushSync();
+    harness.setTileSize({width: 350});
+
+    expect(harness.actions().map(({id}) => id)).toEqual(['pause', 'clear', 'download']);
+    expect(harness.actions().map(({icon}) => icon)).toEqual([undefined, 'trash', 'download']);
+    expect(harness.target.querySelectorAll('.actions mndw-button')).toHaveLength(0);
+    expect(harness.target.querySelector('mndw-select')).not.toBeNull();
+    expect(harness.target.querySelector('mndw-input')).not.toBeNull();
+    expect(harness.target.querySelector('.entries')).not.toBeNull();
+
+    harness.setTileSize({width: 480, height: 180});
+
+    expect(harness.actions()).toHaveLength(3);
+    expect(harness.target.querySelectorAll('.actions mndw-button')).toHaveLength(0);
+
+    harness.setTileSize({width: 480, height: 240});
+
+    expect(harness.actions()).toEqual([]);
+    expect(harness.target.querySelectorAll('.actions mndw-button')).toHaveLength(3);
+  } finally {
+    await harness.close();
+  }
 });
 
-it('needs four rows for the compact controls', () => {
-  // The compact header is about 144 px; a 3-row tile leaves the body about 110 px, so the list would have no height.
-  expect(manifest.size.minH).toBe(4);
+it('runs pause, clear, and download from tile actions and updates the pause label', async () => {
+  const harness = mountLogger();
+  const captured: {blob: Blob | null} = {blob: null};
+  const createObjectURL = vi.spyOn(URL, 'createObjectURL').mockImplementation((value: Blob | MediaSource) => {
+    if (value instanceof Blob) {
+      captured.blob = value;
+    }
+
+    return 'blob:header-events';
+  });
+  const revokeObjectURL = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => undefined);
+  const anchorClick = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+
+  try {
+    harness.setTileSize({width: 350});
+    harness.emit(wanEvent('before-pause'));
+    harness.clickAction('pause');
+
+    expect(harness.actions()[0]?.label).toBe(messages.resume);
+
+    harness.emit(wanEvent('ignored-while-paused'));
+
+    expect(harness.target.querySelectorAll('details')).toHaveLength(1);
+    harness.clickAction('pause');
+
+    expect(harness.actions()[0]?.label).toBe(messages.pause);
+
+    harness.clickAction('clear');
+
+    expect(harness.target.querySelectorAll('details')).toHaveLength(0);
+    harness.emit(wanEvent('downloaded'));
+    harness.clickAction('download');
+
+    expect(anchorClick).toHaveBeenCalledOnce();
+    expect(createObjectURL).toHaveBeenCalledOnce();
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:header-events');
+
+    const blob = captured.blob;
+
+    expect(blob).not.toBeNull();
+    expect(blob === null ? '' : await blob.text()).toContain('downloaded');
+  } finally {
+    vi.restoreAllMocks();
+    await harness.close();
+  }
 });
 
 it('matches the text filter against the localized summary', async () => {

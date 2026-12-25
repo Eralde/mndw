@@ -27,6 +27,7 @@ import (
 	"mndwd/internal/initd"
 	"mndwd/internal/manifest"
 	"mndwd/internal/opkg"
+	"mndwd/internal/pluginrename"
 	"mndwd/internal/pluginrepo"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
@@ -61,6 +62,7 @@ type ManagementEventPublisher interface {
 type PluginRuntime interface {
 	ExecuteLifecycle(string, backend.Operation, backend.Intent, func(context.Context, backend.LifecycleControl) error) error
 	BlocksTraffic(string) bool
+	IsMaintenance(string) bool
 	Status(string) backend.RuntimeStatus
 	Limits() backend.RuntimeLimitsSnapshot
 	SupportsProtocol(int) bool
@@ -397,6 +399,7 @@ type ListEntry struct {
 	Origin           *state.PluginOrigin         `json:"origin,omitempty"`
 	Capabilities     []string                    `json:"capabilities,omitempty"`
 	CapabilityGrants map[string]bool             `json:"capabilityGrants,omitempty"`
+	RenamedFrom      []string                    `json:"renamedFrom,omitempty"`
 	Size             *manifest.Size              `json:"size,omitempty"`
 	Route            string                      `json:"route,omitempty"`
 	Frame            *bool                       `json:"frame,omitempty"`
@@ -404,7 +407,7 @@ type ListEntry struct {
 	I18n             *manifest.I18n              `json:"i18n,omitempty"`
 	Backend          *manifest.BackendDescriptor `json:"backend"`
 	Review           *manifest.ApprovalReview    `json:"review,omitempty"`
-	Runtime          *backend.RuntimeStatus      `json:"runtime,omitempty"`
+	Runtime          *backend.RuntimeStatusView  `json:"runtime,omitempty"`
 	PendingUpdate    *pendingUpdateView          `json:"pendingUpdate,omitempty"`
 	// ActivationBlockers lists the unmet activation prerequisites of an approved service backend, whatever its runtime
 	// state: all of them while it is enabled, only the device conditions (router-mode, mws-component, device-mode)
@@ -573,6 +576,10 @@ func (h *pluginsAPI) entryFromWithOptions(
 		Lock:        readPluginLock(dir),
 	}
 
+	if source == state.SourceBuiltin {
+		e.RenamedFrom = pluginrename.OldNames(m.Name)
+	}
+
 	if m.Type == manifest.TypeWidget {
 		size := m.Size
 		e.Size = &size
@@ -617,27 +624,67 @@ func (h *pluginsAPI) entryFromWithOptions(
 		}
 	}
 
-	if installedState && m.Backend.Kind != manifest.BackendKindNone {
-		status := h.runtime.Status(e.Name)
-		e.Runtime = &status
-	}
-
 	if installedState && approval == state.ApprovalApproved {
-		for _, blocker := range h.activationGates.EvaluateManifest(e.Name, m) {
-			// A disabled entry carries only what the device sets, so its row can say why it cannot be enabled.
-			if !enabled && !blocker.DeviceCondition() {
-				continue
-			}
+		if h.activationGates != nil {
+			for _, blocker := range h.activationGates.EvaluateManifest(e.Name, m) {
+				// A disabled entry carries only what the device sets, so its row can say why it cannot be enabled.
+				if !enabled && !blocker.DeviceCondition() {
+					continue
+				}
 
-			e.ActivationBlockers = append(e.ActivationBlockers, ActivationBlocker{
-				Capability:   blocker.Capability,
-				Reason:       blocker.Reason,
-				Prerequisite: blocker.Prerequisite,
-			})
+				e.ActivationBlockers = append(e.ActivationBlockers, ActivationBlocker{
+					Capability:   blocker.Capability,
+					Reason:       blocker.Reason,
+					Prerequisite: blocker.Prerequisite,
+				})
+			}
 		}
 	}
 
+	if installedState && m.Backend.Kind != manifest.BackendKindNone {
+		status := h.runtime.Status(e.Name)
+		view := h.projectRuntimeStatus(m, approval, enabled, status, len(e.ActivationBlockers) > 0)
+		e.Runtime = &view
+	}
+
 	return e
+}
+
+func (h *pluginsAPI) projectRuntimeStatus(
+	m *manifest.Manifest,
+	approval state.Approval,
+	enabled bool,
+	status backend.RuntimeStatus,
+	blocked bool,
+) backend.RuntimeStatusView {
+	view := backend.ProjectRuntimeStatus(status)
+
+	switch {
+	case approval != state.ApprovalApproved:
+		view.State = backend.BackendStateNotApproved
+	case !enabled:
+		view.State = backend.BackendStateDisabled
+	case blocked:
+		view.State = backend.BackendStateBlocked
+	case h.runtime.IsMaintenance(m.Name):
+		view.State = backend.BackendStateMaintenance
+	case m.Backend.Kind == manifest.BackendKindExec:
+		view.State = backend.BackendStateReady
+	case m.Backend.Kind != manifest.BackendKindService:
+		view.State = backend.BackendStateUnavailable
+	case status.Compatible != nil && !*status.Compatible:
+		view.State = backend.BackendStateIncompatible
+	case m.Backend.ProtocolVersion <= 0 || !h.runtime.SupportsProtocol(m.Backend.ProtocolVersion):
+		view.State = backend.BackendStateIncompatible
+	case len(h.runtime.MissingHost(m.Backend.HostServices)) > 0:
+		view.State = backend.BackendStateIncompatible
+	}
+
+	if view.State != backend.BackendStateUnavailable {
+		view.Reason = ""
+	}
+
+	return view
 }
 
 // nameRequest is the shared body of approve/deny/delete. KeepData is read by delete only: the

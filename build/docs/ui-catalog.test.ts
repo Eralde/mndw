@@ -11,6 +11,8 @@ import {
 } from '../../docs/plugin-author/.vitepress/ui-catalog.js';
 
 const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
+// Catalog entries are mostly custom elements; non-element APIs use their exported function name as the tag.
+const NON_ELEMENT_CATALOG_TAGS = new Set(['attachReorder']);
 
 function sourceFiles(directory: string): string[] {
   return readdirSync(directory, {withFileTypes: true}).flatMap((entry) => {
@@ -41,13 +43,26 @@ describe('UI component catalog', () => {
     }
 
     const documentedTags = UI_CATALOG.flatMap((entry) => entry.tags);
+    const documentedElementTags = documentedTags.filter((tag) => !NON_ELEMENT_CATALOG_TAGS.has(tag));
 
     for (const tag of registeredTags) {
-      expect(documentedTags.filter((candidate) => candidate === tag), tag).toHaveLength(1);
+      expect(documentedElementTags.filter((candidate) => candidate === tag), tag).toHaveLength(1);
     }
 
-    for (const tag of documentedTags) {
+    for (const tag of documentedElementTags) {
       expect(registeredTags.has(tag), tag).toBe(true);
+    }
+
+    for (const tag of NON_ELEMENT_CATALOG_TAGS) {
+      expect(documentedTags.filter((candidate) => candidate === tag), tag).toHaveLength(1);
+    }
+  });
+
+  it('names non-element catalog tags that the package exports', () => {
+    const index = readFileSync(resolve(repoRoot, 'frontend/ui/src/index.ts'), 'utf8');
+
+    for (const tag of NON_ELEMENT_CATALOG_TAGS) {
+      expect(index, tag).toMatch(new RegExp(`export\\s*\\{[^}]*\\b${escapeRegExp(tag)}\\b[^}]*\\}`, 'u'));
     }
   });
 
@@ -66,7 +81,9 @@ describe('UI component catalog', () => {
       expect(page, entry.slug).toMatch(/```html demo|<UiScriptDemo/);
 
       for (const tag of entry.tags) {
-        if (tag !== 'mndw-select-panel') {
+        if (NON_ELEMENT_CATALOG_TAGS.has(tag)) {
+          expect(page, `${entry.slug} should mention ${tag}`).toContain(tag);
+        } else if (tag !== 'mndw-select-panel') {
           expect(page, `${entry.slug} should contain an opening ${tag} element`)
             .toMatch(new RegExp(`<${escapeRegExp(tag)}(?:\\s|>)`, 'u'));
         }
@@ -100,6 +117,7 @@ describe('UI component sidebar catalog', () => {
 
     expect(tags).toEqual([...tags].sort());
     expect(UI_COMPONENT_PAGES.map((entry) => entry.slug)).toEqual([
+      'reorder',
       'accordion',
       'bar-chart',
       'button',

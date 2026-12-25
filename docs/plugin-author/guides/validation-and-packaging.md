@@ -54,7 +54,10 @@ the CSS check cannot see them. A build that cannot run fails validation with the
 problem instead of passing without a style check.
 
 Validation checks the built selectors and warns when one is not scoped beneath the plugin root class, such as
-`.status-widget`. Warnings do not make validation fail. Selectors for
+`.status-widget`. Warnings do not make validation fail. The check accepts the host's
+`data-mndw-tile-width`, `data-mndw-tile-height` and `data-mndw-tile-layout` attributes in front of a selector that
+starts with your root class, such as `[data-mndw-tile-height='short'] .status-widget .note`; see
+[tile size](/guides/tile-size#follow-the-size-with-css). Selectors for
 third-party CSS can be allowlisted in `package.json`:
 
 ```json

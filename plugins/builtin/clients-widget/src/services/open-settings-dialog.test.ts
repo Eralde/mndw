@@ -44,7 +44,7 @@ function createContext(): {ctx: PluginContext; opened: Opened[]} {
   };
 }
 
-const visibility = {ip: true, connection: false, uptime: true, lastSeen: true};
+const visibility = {address: true, connection: false, uptime: true, lastSeen: true};
 const rssiThresholds: RssiThresholds = {good: -60, fair: -70};
 
 function dialogOptions(overrides: Partial<SettingsDialogOptions> = {}): SettingsDialogOptions {
@@ -58,7 +58,7 @@ function dialogOptions(overrides: Partial<SettingsDialogOptions> = {}): Settings
     translator: useTranslator(
       createTestI18n({'settings': 'Client settings', 'columns': 'Columns', 'refresh-interval': 'Refresh interval',
         'rssi-thresholds.label': 'RSSI thresholds', 'rssi-thresholds.good': 'Good signal threshold (dBm)',
-        'rssi-thresholds.fair': 'Fair signal threshold (dBm)', 'column.ip': 'IP address',
+        'rssi-thresholds.fair': 'Fair signal threshold (dBm)', 'column.address': 'IP address',
         'column.connection': 'Connection', 'column.uptime': 'Uptime', 'column.last-seen': 'Last seen'}),
     ),
     ...overrides,

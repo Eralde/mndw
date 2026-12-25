@@ -1,4 +1,4 @@
-export type SettingsTabId = 'general' | 'diagnostics' | 'plugins' | 'self-update';
+export type SettingsTabId = 'general' | 'diagnostics' | 'plugins' | 'self-update' | 'menu';
 
 export const HOST_PATHS = {
   dashboard: '/',
@@ -11,6 +11,7 @@ export const HOST_PATHS = {
     'diagnostics': '/settings/diagnostics',
     'plugins': '/settings/plugins',
     'self-update': '/settings/self-update',
+    'menu': '/settings/menu',
   },
 } as const;
 

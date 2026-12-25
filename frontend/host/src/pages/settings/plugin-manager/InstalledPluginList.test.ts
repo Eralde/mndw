@@ -37,6 +37,17 @@ const {setLocale} = createTestLocaleController();
 
 const emptyBackend = {routes: {}};
 
+type RuntimeView = NonNullable<PluginListEntry['runtime']>;
+
+function runtimeStatusForTest(state: RuntimeView['state'], extra: Partial<RuntimeView> = {}): RuntimeView {
+  return {
+    state,
+    restartCount: 0,
+    consecutiveFailures: 0,
+    ...extra,
+  };
+}
+
 function plugin(over: Partial<PluginListEntry> = {}): PluginListEntry {
   return {
     type: 'widget',
@@ -805,7 +816,7 @@ describe('InstalledPluginList', () => {
     await setLocale('ru');
 
     const {component, target} = mountInstalledPluginList({
-      items: [plugin({runtime: {state: 'stopped', restartCount: 0, consecutiveFailures: 0}})],
+      items: [plugin({runtime: {state: 'unavailable', restartCount: 0, consecutiveFailures: 0}})],
     });
 
     try {
@@ -824,7 +835,7 @@ describe('InstalledPluginList', () => {
     const {component, target} = mountInstalledPluginList({
       items: [plugin({
         runtime: {
-          state: 'stopped',
+          state: 'incompatible',
           restartCount: 0,
           consecutiveFailures: 0,
           requiredProtocol: 2,
@@ -837,7 +848,7 @@ describe('InstalledPluginList', () => {
 
     await expandRows(target);
 
-    expect(target.textContent).toContain('Stopped');
+    expect(target.textContent).toContain('Incompatible');
     expect(target.textContent).not.toContain('Protocol 2');
     expect(target.textContent).not.toContain('incompatible');
     expect(target.textContent).not.toContain('Supported service protocols: 1');
@@ -1054,25 +1065,43 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('shows the restart action only for a running backend of a non-builtin plugin', async () => {
-      const onRestart = vi.fn();
-      const running = mountInstalledPluginList({
-        items: [plugin({runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0}})],
-        onRestart,
+    it.each(['ready', 'starting', 'unavailable'] as const)(
+      'shows the restart action for a service backend in %s state',
+      async (state) => {
+        const onRestart = vi.fn();
+        const running = mountInstalledPluginList({
+          items: [plugin({review: {kind: 'service'}, runtime: {state, restartCount: 0, consecutiveFailures: 0}})],
+          onRestart,
+        });
+
+        await expandRows(running.target);
+        running.target.querySelector<HTMLElement>('.mndw-installed__restart')?.click();
+        expect(onRestart).toHaveBeenCalledWith('network-tools');
+        void unmount(running.component);
+      },
+    );
+
+    it.each(['blocked', 'maintenance', 'incompatible'] as const)(
+      'does not show the restart action for a service backend in %s state',
+      async (state) => {
+        const {component, target} = mountInstalledPluginList({
+          items: [plugin({review: {kind: 'service'}, runtime: {state, restartCount: 0, consecutiveFailures: 0}})],
+        });
+
+        await expandRows(target);
+        expect(target.querySelector('.mndw-installed__restart')).toBeNull();
+        void unmount(component);
+      },
+    );
+
+    it('does not show the restart action for an exec backend', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({review: {kind: 'exec'}, runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0}})],
       });
 
-      await expandRows(running.target);
-      running.target.querySelector<HTMLElement>('.mndw-installed__restart')?.click();
-      expect(onRestart).toHaveBeenCalledWith('network-tools');
-      void unmount(running.component);
-
-      const stopped = mountInstalledPluginList({
-        items: [plugin({runtime: {state: 'stopped', restartCount: 0, consecutiveFailures: 0}})],
-      });
-
-      await expandRows(stopped.target);
-      expect(stopped.target.querySelector('.mndw-installed__restart')).toBeNull();
-      void unmount(stopped.component);
+      await expandRows(target);
+      expect(target.querySelector('.mndw-installed__restart')).toBeNull();
+      void unmount(component);
     });
 
     it('keeps the confirmation visible in a collapsed row and drops the Delete button while confirming', async () => {
@@ -1446,6 +1475,8 @@ describe('InstalledPluginList', () => {
           [
             'network-tools',
             plugin({
+              review: {kind: 'service'},
+              runtime: runtimeStatusForTest('blocked'),
               capabilities: [GRANT],
               capabilityGrants: {[GRANT]: false},
               activationBlockers: [{capability: GRANT, reason: 'not-granted'}],
@@ -1602,12 +1633,15 @@ describe('InstalledPluginList', () => {
 
   describe('a row the operator acted on keeps its place', () => {
     const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
-    const runtimeOf = (state: string): PluginListEntry['runtime'] =>
-      ({state, restartCount: 0, consecutiveFailures: 0}) as PluginListEntry['runtime'];
+    const runtimeOf = (state: RuntimeView['state'], extra: Partial<RuntimeView> = {}): RuntimeView =>
+      runtimeStatusForTest(state, extra);
     const broken = (over: Partial<PluginListEntry> = {}): PluginListEntry =>
-      plugin({name: 'zeta', label: 'Zeta', ...service, runtime: runtimeOf('failed'), ...over} as Partial<
-        PluginListEntry
-      >);
+      plugin(
+        {name: 'zeta', label: 'Zeta', ...service, runtime: runtimeOf('unavailable', {reason: 'failed'}),
+          ...over} as Partial<
+            PluginListEntry
+          >,
+      );
     const calm = (): PluginListEntry[] => [
       plugin({name: 'alpha', label: 'Alpha'}),
       plugin({name: 'bravo', label: 'Bravo'}),
@@ -1857,6 +1891,8 @@ describe('InstalledPluginList', () => {
       const blocked = plugin({
         name: 'zeta',
         label: 'Zeta',
+        review: {kind: 'service'},
+        runtime: runtimeStatusForTest('blocked'),
         capabilities: ['persistent-rci-session:write'],
         activationBlockers: [{capability: 'persistent-rci-session:write', reason: 'not-granted'}],
       } as Partial<PluginListEntry>);
@@ -1917,12 +1953,15 @@ describe('InstalledPluginList', () => {
 
   describe('a row the operator acted on stays under the state filter', () => {
     const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
-    const runtimeOf = (state: string): PluginListEntry['runtime'] =>
-      ({state, restartCount: 0, consecutiveFailures: 0}) as PluginListEntry['runtime'];
+    const runtimeOf = (state: RuntimeView['state'], extra: Partial<RuntimeView> = {}): RuntimeView =>
+      runtimeStatusForTest(state, extra);
     const broken = (over: Partial<PluginListEntry> = {}): PluginListEntry =>
-      plugin({name: 'zeta', label: 'Zeta', ...service, runtime: runtimeOf('failed'), ...over} as Partial<
-        PluginListEntry
-      >);
+      plugin(
+        {name: 'zeta', label: 'Zeta', ...service, runtime: runtimeOf('unavailable', {reason: 'failed'}),
+          ...over} as Partial<
+            PluginListEntry
+          >,
+      );
     const calm = (): PluginListEntry[] => [
       plugin({name: 'alpha', label: 'Alpha'}),
       plugin({name: 'bravo', label: 'Bravo', enabled: false}),
@@ -2156,8 +2195,8 @@ describe('InstalledPluginList', () => {
   });
 
   describe('status label beside the dot', () => {
-    const runtimeOf = (state: string, extra: Record<string, unknown> = {}) =>
-      ({state, restartCount: 0, consecutiveFailures: 0, ...extra}) as PluginListEntry['runtime'];
+    const runtimeOf = (state: RuntimeView['state'], extra: Partial<RuntimeView> = {}): RuntimeView =>
+      runtimeStatusForTest(state, extra);
     const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
     const exec = {review: {kind: 'exec'}} as Partial<PluginListEntry>;
     const statusOf = (target: HTMLElement, name: string): string =>
@@ -2167,41 +2206,52 @@ describe('InstalledPluginList', () => {
     it.each(
       [
         ['disabled', {enabled: false}, 'Disabled', 'disabled', 0],
+        ['disabled runtime state', {...service, runtime: runtimeOf('disabled')}, 'Disabled', 'disabled', 0],
+        ['under maintenance', {...service, runtime: runtimeOf('maintenance')}, 'Under maintenance', 'warning', 1],
+        ['not approved', {...service, runtime: runtimeOf('not-approved')}, 'Awaiting approval', 'warning', 1],
+        ['blocked', {...service, runtime: runtimeOf('blocked')}, 'Blocked', 'warning', 1],
+        ['incompatible state', {...service, runtime: runtimeOf('incompatible')}, 'Incompatible', 'warning', 1],
         ['no backend', {}, 'Running', 'running', 0],
         ['ready', {...service, runtime: runtimeOf('ready')}, 'Running', 'running', 0],
-        ['idle exec', {...exec, runtime: runtimeOf('stopped')}, 'Enabled', 'running', 0],
+        ['idle exec', {...exec, runtime: runtimeOf('ready')}, 'Enabled', 'running', 0],
         ['starting', {...service, runtime: runtimeOf('starting')}, 'Starting…', 'warning', 1],
         [
           'capacity_blocked',
-          {...service, runtime: runtimeOf('capacity_blocked')},
+          {...service, runtime: runtimeOf('unavailable', {reason: 'capacity'})},
           'Waiting for a free slot',
           'warning',
           1,
         ],
-        ['backoff', {...service, runtime: runtimeOf('backoff')}, 'Restarting after a failure', 'warning', 1],
         [
-          'incompatible',
-          {...service, runtime: runtimeOf('stopped', {compatible: false})},
-          'Incompatible backend',
+          'backoff',
+          {...service, runtime: runtimeOf('unavailable', {reason: 'backoff'})},
+          'Restarting after a failure',
           'warning',
           1,
         ],
-        ['failed', {...service, runtime: runtimeOf('failed')}, 'Failed', 'failed', 1],
+        [
+          'incompatible',
+          {...service, runtime: runtimeOf('incompatible', {compatible: false})},
+          'Incompatible',
+          'warning',
+          1,
+        ],
+        ['failed', {...service, runtime: runtimeOf('unavailable', {reason: 'failed'})}, 'Failed', 'failed', 1],
         [
           'failed with a reason',
-          {...service, runtime: runtimeOf('failed', {lastError: 'exit status 1'})},
+          {...service, runtime: runtimeOf('unavailable', {reason: 'failed', lastError: 'exit status 1'})},
           'Error: exit status 1',
           'failed',
           1,
         ],
         [
           'failed with a last exit',
-          {...service, runtime: runtimeOf('failed', {lastExit: 'exit status 1'})},
+          {...service, runtime: runtimeOf('unavailable', {reason: 'failed', lastExit: 'exit status 1'})},
           'Failed',
           'failed',
           1,
         ],
-        ['stopped service', {...service, runtime: runtimeOf('stopped')}, 'Backend stopped', 'warning', 1],
+        ['stopped service', {...service, runtime: runtimeOf('unavailable')}, 'Backend stopped', 'warning', 1],
       ] as const,
     )('%s: one label beside the dot, the dot tone and the attention flag agree', (
       _name,
@@ -2256,7 +2306,7 @@ describe('InstalledPluginList', () => {
 
     it('does not flag the backend of a disabled plugin and shows the backend line once when expanded', async () => {
       const off = mountInstalledPluginList({
-        items: [plugin({...service, enabled: false, runtime: runtimeOf('failed')} as Partial<PluginListEntry>)],
+        items: [plugin({...service, enabled: false, runtime: runtimeOf('disabled')} as Partial<PluginListEntry>)],
       });
 
       expect(statusOf(off.target, 'network-tools')).toBe('Disabled');
@@ -2264,7 +2314,9 @@ describe('InstalledPluginList', () => {
       void unmount(off.component);
 
       const on = mountInstalledPluginList({
-        items: [plugin({...service, runtime: runtimeOf('backoff')} as Partial<PluginListEntry>)],
+        items: [
+          plugin({...service, runtime: runtimeOf('unavailable', {reason: 'backoff'})} as Partial<PluginListEntry>),
+        ],
       });
 
       await expandRows(on.target);
@@ -2279,7 +2331,7 @@ describe('InstalledPluginList', () => {
 
       for (const state of ['working', 'reconciling', 'outcome-unknown'] as const) {
         const {component, target} = mountInstalledPluginList({
-          items: [plugin({name: 'svc', ...service, runtime: runtimeOf('stopped')} as Partial<PluginListEntry>)],
+          items: [plugin({name: 'svc', ...service, runtime: runtimeOf('maintenance')} as Partial<PluginListEntry>)],
           rowStateFor: restart(state),
         });
 
@@ -2288,7 +2340,7 @@ describe('InstalledPluginList', () => {
       }
 
       const other = mountInstalledPluginList({
-        items: [plugin({name: 'svc', ...service, runtime: runtimeOf('stopped')} as Partial<PluginListEntry>)],
+        items: [plugin({name: 'svc', ...service, runtime: runtimeOf('unavailable')} as Partial<PluginListEntry>)],
         rowStateFor: () => ({state: 'working', message: '', operation: {kind: 'disable'}}),
       });
 
@@ -2301,7 +2353,10 @@ describe('InstalledPluginList', () => {
         items: [
           plugin({name: 'zulu', label: 'Zulu', ...service, runtime: runtimeOf('starting')} as Partial<PluginListEntry>),
           plugin({name: 'alpha', label: 'Alpha'}),
-          plugin({name: 'broken', label: 'Mid', ...service, runtime: runtimeOf('backoff')} as Partial<PluginListEntry>),
+          plugin(
+            {name: 'broken', label: 'Mid', ...service,
+              runtime: runtimeOf('unavailable', {reason: 'backoff'})} as Partial<PluginListEntry>,
+          ),
         ],
       });
 
@@ -2318,10 +2373,13 @@ describe('InstalledPluginList', () => {
         items: [
           plugin({name: 'a', label: 'A', enabled: false}),
           plugin({name: 'b', label: 'B', ...service, runtime: runtimeOf('starting')} as Partial<PluginListEntry>),
-          plugin({name: 'c', label: 'C', ...service, runtime: runtimeOf('stopped')} as Partial<PluginListEntry>),
-          plugin({name: 'd', label: 'D', ...service, runtime: runtimeOf('failed', {lastError: 'exit 1'})} as Partial<
-            PluginListEntry
-          >),
+          plugin({name: 'c', label: 'C', ...service, runtime: runtimeOf('unavailable')} as Partial<PluginListEntry>),
+          plugin(
+            {name: 'd', label: 'D', ...service,
+              runtime: runtimeOf('unavailable', {reason: 'failed', lastError: 'exit 1'})} as Partial<
+                PluginListEntry
+              >,
+          ),
         ],
       });
 
@@ -2338,8 +2396,8 @@ describe('InstalledPluginList', () => {
   });
 
   describe('blocked backend on the row', () => {
-    const runtimeOf = (state: string) =>
-      ({state, restartCount: 0, consecutiveFailures: 0}) as PluginListEntry['runtime'];
+    const runtimeOf = (state: RuntimeView['state'], extra: Partial<RuntimeView> = {}): RuntimeView =>
+      runtimeStatusForTest(state, extra);
     const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
     const notGranted = {capability: 'persistent-rci-session:write', reason: 'not-granted'} as const;
     const noToken = {
@@ -2352,7 +2410,7 @@ describe('InstalledPluginList', () => {
     it('shows the reasons in the label, with a warning dot and a place in Needs attention', () => {
       const {component, target} = mountInstalledPluginList({
         items: [
-          plugin({name: 'mws', label: 'MWS', ...service, runtime: runtimeOf('stopped'),
+          plugin({name: 'mws', label: 'MWS', ...service, runtime: runtimeOf('blocked'),
             activationBlockers: [notGranted, noToken]}),
           plugin({name: 'calm', label: 'Aaa'}),
         ],
@@ -2383,10 +2441,11 @@ describe('InstalledPluginList', () => {
       const noComponent = {...routerMode, prerequisite: 'mws-component'} as const;
       const {component, target} = mountInstalledPluginList({
         items: [
-          plugin({name: 'mws', label: 'MWS', ...service, runtime: runtimeOf('stopped'),
+          plugin({name: 'mws', label: 'MWS', ...service, runtime: runtimeOf('blocked'),
             activationBlockers: [routerMode, noComponent, notGranted]}),
-          plugin({name: 'mws-off', label: 'MWS off', ...service, enabled: false, activationBlockers: [routerMode]}),
-          plugin({name: 'unknown', label: 'Unknown', ...service, enabled: false,
+          plugin({name: 'mws-off', label: 'MWS off', ...service, enabled: false, runtime: runtimeOf('disabled'),
+            activationBlockers: [routerMode]}),
+          plugin({name: 'unknown', label: 'Unknown', ...service, enabled: false, runtime: runtimeOf('disabled'),
             activationBlockers: [{...routerMode, prerequisite: 'device-mode'}]}),
         ],
       });
@@ -2413,11 +2472,11 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('reports a blocker whatever the runtime state says, even a ready backend, without a link for a grant', () => {
+    it('reports a blocker as waiting without a link for a grant', () => {
       const {component, target} = mountInstalledPluginList({
         capabilityVisible: true,
         capabilityAvailable: true,
-        items: [plugin({...service, runtime: runtimeOf('ready'), activationBlockers: [notGranted]})],
+        items: [plugin({...service, runtime: runtimeOf('blocked'), activationBlockers: [notGranted]})],
       });
 
       expect(target.querySelector('.mndw-installed__status')?.textContent).toContain(
@@ -2432,7 +2491,11 @@ describe('InstalledPluginList', () => {
 
     it('names the read permission for a read blocker', () => {
       const {component, target} = mountInstalledPluginList({
-        items: [plugin({activationBlockers: [{capability: 'persistent-rci-session:read', reason: 'not-granted'}]})],
+        items: [plugin({
+          ...service,
+          runtime: runtimeOf('blocked'),
+          activationBlockers: [{capability: 'persistent-rci-session:read', reason: 'not-granted'}],
+        })],
       });
 
       expect(target.querySelector('.mndw-installed__status')?.textContent).toContain(
@@ -2448,7 +2511,7 @@ describe('InstalledPluginList', () => {
         capabilityVisible: true,
         capabilityAvailable: true,
         onCapabilityChange,
-        items: [plugin({...service, ...declares, runtime: runtimeOf('stopped'), activationBlockers: [notGranted]})],
+        items: [plugin({...service, ...declares, runtime: runtimeOf('blocked'), activationBlockers: [notGranted]})],
       });
       const grant = target.querySelector<HTMLElement>('.mndw-installed__grant');
 
@@ -2466,7 +2529,7 @@ describe('InstalledPluginList', () => {
     it('offers no Grant button when the capability switches are hidden or nothing waits on a grant', () => {
       const hidden = mountInstalledPluginList({
         capabilityVisible: false,
-        items: [plugin({...service, ...declares, activationBlockers: [notGranted]})],
+        items: [plugin({...service, ...declares, runtime: runtimeOf('blocked'), activationBlockers: [notGranted]})],
       });
 
       expect(hidden.target.querySelector('.mndw-installed__grant')).toBeNull();
@@ -2474,7 +2537,7 @@ describe('InstalledPluginList', () => {
 
       const token = mountInstalledPluginList({
         capabilityVisible: true,
-        items: [plugin({...service, ...declares, activationBlockers: [noToken]})],
+        items: [plugin({...service, ...declares, runtime: runtimeOf('blocked'), activationBlockers: [noToken]})],
       });
 
       expect(token.target.querySelector('.mndw-installed__grant')).toBeNull();
@@ -2485,7 +2548,7 @@ describe('InstalledPluginList', () => {
     describe('a controller token the daemon cannot use', () => {
       const props = {capabilityVisible: true, capabilityAvailable: false} as const;
       const item = (extra: Partial<PluginListEntry> = {}): PluginListEntry =>
-        plugin({...service, ...declares, runtime: runtimeOf('ready'), activationBlockers: [notGranted], ...extra});
+        plugin({...service, ...declares, runtime: runtimeOf('blocked'), activationBlockers: [notGranted], ...extra});
 
       it('offers no Grant, only the Settings link, when the grant switch cannot be turned on', () => {
         const {component, target} = mountInstalledPluginList({...props, items: [item()]});
@@ -2516,7 +2579,7 @@ describe('InstalledPluginList', () => {
         const {component, target} = mountInstalledPluginList({
           ...props,
           controllerSupport: 'invalid',
-          items: [item({activationBlockers: undefined})],
+          items: [item({runtime: runtimeOf('ready'), activationBlockers: undefined})],
         });
 
         expect(target.querySelector('.mndw-installed__status')?.textContent?.replace(/\s+/g, ' ').trim()).toContain(
@@ -2532,7 +2595,7 @@ describe('InstalledPluginList', () => {
         const {component, target} = mountInstalledPluginList({
           ...props,
           controllerSupport: support,
-          items: [item({activationBlockers: [notGranted, noToken]})],
+          items: [item({runtime: runtimeOf('blocked'), activationBlockers: [notGranted, noToken]})],
         });
         const text = target.querySelector('.mndw-installed__status')?.textContent?.replace(/\s+/g, ' ') ?? '';
 
@@ -2548,7 +2611,7 @@ describe('InstalledPluginList', () => {
           capabilityVisible: true,
           capabilityAvailable: support === 'supported',
           controllerSupport: support,
-          items: [item({activationBlockers: undefined})],
+          items: [item({runtime: runtimeOf('ready'), activationBlockers: undefined})],
         });
 
         expect(target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Running');
@@ -2592,14 +2655,16 @@ describe('InstalledPluginList', () => {
 
     it('keeps a failed backend red and shows nothing for a disabled plugin or an empty list', () => {
       const failed = mountInstalledPluginList({
-        items: [plugin({...service, runtime: runtimeOf('failed'), activationBlockers: [notGranted]})],
+        items: [plugin({...service, runtime: runtimeOf('unavailable', {reason: 'failed'}), activationBlockers: []})],
       });
 
       expect(statusDotOf(failed.target, 'network-tools')?.state).toBe('danger');
       expect(failed.target.querySelector('.mndw-installed__status')?.textContent).toContain('Failed');
       void unmount(failed.component);
 
-      const off = mountInstalledPluginList({items: [plugin({enabled: false, activationBlockers: [notGranted]})]});
+      const off = mountInstalledPluginList({
+        items: [plugin({...service, enabled: false, runtime: runtimeOf('disabled'), activationBlockers: [notGranted]})],
+      });
 
       expect(off.target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Disabled');
       expect(filterCounts(off.target).attention).toBe('0');
@@ -2621,7 +2686,7 @@ describe('InstalledPluginList', () => {
         capabilityVisible: true,
         capabilityAvailable: true,
         items: [
-          plugin({...service, ...declares, runtime: runtimeOf('stopped'), activationBlockers: [notGranted, noToken]}),
+          plugin({...service, ...declares, runtime: runtimeOf('blocked'), activationBlockers: [notGranted, noToken]}),
         ],
       });
 
@@ -2678,8 +2743,8 @@ describe('InstalledPluginList', () => {
 
   describe('one order for every row', () => {
     const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
-    const runtimeOf = (state: string): PluginListEntry['runtime'] =>
-      ({state, restartCount: 0, consecutiveFailures: 0}) as PluginListEntry['runtime'];
+    const runtimeOf = (state: RuntimeView['state'], extra: Partial<RuntimeView> = {}): RuntimeView =>
+      runtimeStatusForTest(state, extra);
     const names = (target: HTMLElement): string[] => shownLabels(target).map((label) => label.split(/\s/)[0] ?? '');
 
     function mountEntries(
@@ -2722,7 +2787,7 @@ describe('InstalledPluginList', () => {
         name: 'bravo',
         label: 'Bravo',
         ...service,
-        runtime: runtimeOf('failed'),
+        runtime: runtimeOf('unavailable', {reason: 'failed'}),
       } as Partial<PluginListEntry>);
       const {component, target, entries} = mountEntries([
         plugin({name: 'alpha', label: 'Alpha'}),
@@ -2977,7 +3042,7 @@ describe('InstalledPluginList', () => {
   describe('why the backend stopped', () => {
     const failed = (extra: Partial<NonNullable<PluginListEntry['runtime']>> = {}): Partial<PluginListEntry> => ({
       review: {kind: 'service'},
-      runtime: {state: 'failed', restartCount: 2, consecutiveFailures: 3, ...extra},
+      runtime: {state: 'unavailable', reason: 'failed', restartCount: 2, consecutiveFailures: 3, ...extra},
     } as Partial<PluginListEntry>);
 
     const details = (target: HTMLElement): MndwAccordionItem | null =>
@@ -3036,7 +3101,8 @@ describe('InstalledPluginList', () => {
           plugin({
             review: {kind: 'service'},
             runtime: {
-              state: 'backoff',
+              state: 'unavailable',
+              reason: 'backoff',
               restartCount: 1,
               consecutiveFailures: 1,
               lastExit: 'exit status 2',

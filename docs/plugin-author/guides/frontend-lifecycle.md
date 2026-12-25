@@ -2,11 +2,13 @@
 
 The host calls `createInstance(container, ctx)` once for each mounted plugin instance. It may return a
 `PluginInstance` or a promise for one. Return an object with `unmount()` so framework roots, DOM listeners, and work
-the plugin started can be released; `unmount()` may also return a promise. Widgets may implement
-`onResize({w, h})`; the desktop dashboard calls it once after mount with the tile's size in grid units, then on every
-resize. The mobile layout does not call it. Pages do not receive widget resize calls. Widgets can also add actions to
-the tile header or render their own content in a header slot. `ctx.tile.fitHeight()` asks the desktop grid to fit a
-widget to its content once. See [Tile header and fit height](tile-header.md).
+the plugin started can be released; `unmount()` may also return a promise. Widgets read the size of their tile from
+`ctx.tile.size` and `ctx.tile.size$`, in pixels, in the desktop grid and in the mobile layout; see
+[Tile size](tile-size.md). `onResize({w, h})` is deprecated in 0.8: the desktop dashboard still calls it once after
+mount with the tile's size in grid units, then on every resize, and the mobile layout does not call it. Pages do not
+receive widget resize calls. Widgets can also add actions to the tile header or render their own content in a header
+slot. `ctx.tile.fitHeight()` asks the desktop grid to fit a widget to its content once. See
+[Tile header and fit height](tile-header.md).
 
 ```ts
 import type {PluginContext, PluginInstance} from '@mndw/sdk';
@@ -25,10 +27,13 @@ export function createInstance(container: HTMLElement, ctx: PluginContext): Plug
     container.dataset.lastTick = String(timestamp);
   });
 
+  if (ctx.kind === 'widget') {
+    ctx.tile.size$.subscribe(({widthClass}) => {
+      container.dataset.size = widthClass;
+    });
+  }
+
   return {
-    onResize({w, h}): void {
-      container.dataset.size = `${w}x${h}`;
-    },
     unmount(): void {
       container.replaceChildren();
     },
@@ -126,7 +131,7 @@ What the two surfaces share and what they keep apart:
 | | Tile | Page |
 | --- | --- | --- |
 | `ctx.kind` | `'widget'` | `'page'` |
-| `ctx.tile`, `ctx.setTileTitle`, `onResize` | yes | no |
+| `ctx.tile` (title, actions, `size`), `ctx.setTileTitle`, `onResize` (deprecated) | yes | no |
 | `ctx.pageRoute`, `ctx.navigation.guard` | no | yes |
 | `ctx.storage.instance` | its own data, keyed by the tile id `<name>:<n>` (the first tile is `<name>:1`) | its own data, keyed by `<name>:page` |
 | `ctx.storage.shared`, `ctx.backend` | the plugin's | the plugin's |

@@ -187,6 +187,21 @@ describe('planCreate', () => {
     rmSync(outDir, {recursive: true, force: true});
   });
 
+  it.each(
+    [
+      {framework: 'svelte', source: 'src/App.svelte'},
+      {framework: 'vue', source: 'src/App.vue'},
+      {framework: 'angular', source: 'src/app.component.ts'},
+      {framework: 'vanilla', source: 'src/index.ts'},
+    ] as const,
+  )('leaves the page heading to the host for $framework', ({framework, source}) => {
+    const plan = planCreate(options({name: 'status-page', type: 'page', framework}));
+    const contents = fileContents(plan, source);
+
+    expect(contents).not.toMatch(/<h1\b|createElement\('h1'\)/);
+    expect(contents).not.toContain('aria-labelledby');
+  });
+
   it('renders a vanilla widget importing @mndw/sdk with host tokens and no placeholders left', () => {
     const plan = planCreate(options({name: 'my-widget', framework: 'vanilla', type: 'widget'}));
 
@@ -349,7 +364,6 @@ describe('planCreate', () => {
     const plan = planCreate(options({name: 'minimal-plugin', framework, backend, type: 'widget'}));
     const source = fileContents(plan, path);
 
-    expect(source).toContain('plugin.title');
     expect(source).toMatch(/backend\.call<\{message: string\}>\('hello',\s*\{\s*as: 'json',?\s*\}\)/);
     expect(source).toContain('mndw-button');
     expect(source).not.toContain('mndw-table');

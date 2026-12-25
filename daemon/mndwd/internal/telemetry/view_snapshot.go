@@ -38,12 +38,20 @@ func buildViewSnapshot(view system.View, supported map[uint16]bool) *Snapshot {
 		{key: "cpu", value: 0, step: 3 * time.Minute, scale: 1, label: "CPU", unit: "percent"},
 		{key: "ram", value: 1, step: 3 * time.Minute, scale: 1, label: "RAM", unit: "percent"},
 		{key: "temp", value: 2, step: 3 * time.Minute, scale: 1000, label: "cpu-thermal", unit: "celsius"},
+		{key: "temp_wifi24", value: 3, step: 3 * time.Minute, scale: 1000, label: "wifi-2.4ghz", unit: "celsius"},
+		{key: "temp_wifi5", value: 4, step: 3 * time.Minute, scale: 1000, label: "wifi-5ghz", unit: "celsius"},
 	} {
 		series := snapshot.Keys[item.key]
 		series.Label = item.label
 		series.Unit = item.unit
 		series.Tiers["fine"] = fineTierSnapshot(fineRows, item.value, item.step, item.scale)
 		series.Tiers["coarse"] = coarseTierSnapshot(coarseRows, item.value, item.step, item.scale)
+
+		if (item.key == "temp_wifi24" || item.key == "temp_wifi5") &&
+			(rowsHaveKnownValue(fineRows, item.value) || rowsHaveKnownValue(coarseRows, item.value)) {
+			series.Supported = true
+		}
+
 		snapshot.Keys[item.key] = series
 	}
 
@@ -54,6 +62,17 @@ func buildViewSnapshot(view system.View, supported map[uint16]bool) *Snapshot {
 	applySupportedSeries(snapshot, supported)
 
 	return snapshot
+}
+
+func rowsHaveKnownValue(rows []Row, valueIndex int) bool {
+	for _, row := range rows {
+		if valueIndex < len(row.Values) && row.Values[valueIndex].Known &&
+			!math.IsNaN(row.Values[valueIndex].V) && !math.IsInf(row.Values[valueIndex].V, 0) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func floorToStep(value, step int64) int64 {
@@ -72,6 +91,7 @@ func floorToStep(value, step int64) int64 {
 
 func viewRows(window func(startSlot int64, count int) [][]float32, startSlot int64, count int, stepMs int64) []Row {
 	rows := make([]Row, count)
+	valueCount := len(ring.SystemSchema(ring.KindHistory).Values)
 	var values [][]float32
 
 	if window != nil {
@@ -81,7 +101,7 @@ func viewRows(window func(startSlot int64, count int) [][]float32, startSlot int
 	for index := range rows {
 		row := Row{
 			Slot:   time.UnixMilli((startSlot + int64(index)) * stepMs).UTC(),
-			Values: make([]Value, 3),
+			Values: make([]Value, valueCount),
 		}
 
 		if index < len(values) {

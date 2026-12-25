@@ -8,7 +8,7 @@ import {
   ɵresolveComponentResources as resolveComponentResources,
 } from '@angular/core';
 import {TestBed} from '@angular/core/testing';
-import type {HostNavigation, OverlayCloseEvent, OverlayLayer, OverlayService, PageRoute} from '@mndw/sdk';
+import type {HostNavigation, PageRoute} from '@mndw/sdk';
 import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {BehaviorSubject, type Observable, Subject, of} from 'rxjs';
@@ -432,10 +432,12 @@ describe('AppComponent', () => {
     expect(openClient).toHaveBeenCalledWith('02:7d:4a:91:c3:43', 'Device');
   });
 
-  it('shows the page title as the only h1', () => {
+  it('leaves the page title to the host frame', () => {
     const element = render(fakeData('ready', fixtureRoots())).nativeElement as HTMLElement;
 
-    expect(Array.from(element.querySelectorAll('h1')).map((heading) => heading.textContent)).toEqual(['MWS']);
+    expect(element.querySelector('header')).toBeNull();
+    expect(element.querySelector('h1')).toBeNull();
+    expect(element.querySelector('.page-status')).toBeNull();
   });
 
   it('renders Map, Nodes, and Clients tabs when ready', () => {
@@ -600,29 +602,6 @@ describe('AppComponent', () => {
     expect((fixture.nativeElement as HTMLElement).querySelector('[role="alert"]')).not.toBeNull();
   });
 
-  it.each(
-    [
-      ['checking', 'Checking extra features…', 'extra-features-badge--info'],
-      ['active', 'Extra features active', 'extra-features-badge--success'],
-      ['starting', 'Extra features starting…', 'extra-features-badge--info'],
-      ['unavailable', 'Extra features unavailable', 'extra-features-badge--neutral'],
-      ['limited', 'Extra features temporarily unavailable', 'extra-features-badge--neutral'],
-      ['blocked', 'Extra features need access', 'extra-features-badge--neutral'],
-      ['incompatible', 'Extra features need an update', 'extra-features-badge--warning'],
-    ] as const,
-  )('renders %s badge text and semantic tone', (state, text, tone) => {
-    const data = fakeData('ready', fixtureRoots());
-
-    data.statusService.extraFeaturesPresentation.set(state);
-
-    const fixture = render(data);
-    const badge = fixture.nativeElement.querySelector<HTMLButtonElement>('.extra-features-badge');
-
-    expect(badge?.textContent).toContain(text);
-    expect(badge?.classList.contains(tone)).toBe(true);
-    expect(badge?.getAttribute('aria-expanded')).toBe('false');
-  });
-
   it('offers retry when starting takes longer than expected', () => {
     const data = fakeData('ready', fixtureRoots());
 
@@ -755,67 +734,6 @@ describe('AppComponent', () => {
     const fixture = render(data);
 
     expect(fixture.nativeElement.querySelector('.extra-features-limited')).toBeNull();
-  });
-
-  it('opens against the badge, updates from immediate truth, and closes on dismissal or destroy', async () => {
-    let resolveClosed: (event: OverlayCloseEvent) => void = () => undefined;
-    const closed = new Promise<OverlayCloseEvent>((resolve) => {
-      resolveClosed = resolve;
-    });
-    const contentElement = document.createElement('div');
-    const layer = {
-      hostElement: document.createElement('div'),
-      contentElement,
-      isOpen: true,
-      state: 'open',
-      signal: new AbortController().signal,
-      closed,
-      close: vi.fn(),
-      setCleanup: vi.fn(),
-      markReady: vi.fn(),
-      update: vi.fn(),
-      onClose: vi.fn(() => () => undefined),
-    } as unknown as OverlayLayer;
-    const secondClose = vi.fn();
-    const secondLayer = {
-      ...layer,
-      closed: new Promise<OverlayCloseEvent>(() => undefined),
-      close: secondClose,
-    } as unknown as OverlayLayer;
-    let layerNumber = 0;
-    const overlay = {
-      createLayer: vi.fn(() => {
-        layerNumber += 1;
-
-        return layerNumber === 1 ? layer : secondLayer;
-      }),
-      open: vi.fn(),
-      closeAll: vi.fn(),
-    };
-
-    TestBed.overrideProvider(OVERLAY, {useValue: overlay as unknown as OverlayService});
-
-    const data = fakeData('ready', fixtureRoots());
-    const fixture = render(data);
-    const badge = fixture.nativeElement.querySelector<HTMLButtonElement>('.extra-features-badge');
-
-    badge?.click();
-    fixture.detectChanges();
-    expect(overlay.createLayer).toHaveBeenCalledWith(expect.objectContaining({anchor: {element: badge}}));
-    expect(badge?.getAttribute('aria-expanded')).toBe('true');
-
-    data.statusService.extraFeaturesAvailability.set('limited');
-    fixture.detectChanges();
-    expect(contentElement.textContent).toContain('Features are temporarily unreachable');
-
-    resolveClosed({reason: 'escape'});
-    await Promise.resolve();
-    fixture.detectChanges();
-    expect(badge?.getAttribute('aria-expanded')).toBe('false');
-
-    badge?.click();
-    fixture.destroy();
-    expect(secondClose).toHaveBeenCalledOnce();
   });
 
   it('labels large mock mode with its generated size', () => {

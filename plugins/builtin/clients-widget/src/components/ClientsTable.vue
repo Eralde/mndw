@@ -13,13 +13,22 @@ interface Props {
   rssiThresholds: RssiThresholds;
   showOffline: boolean;
   translator: Translator;
+  /** MACs with a wake-up request in flight. */
+  wakeSending?: readonly string[];
 }
 
-const HIDEABLE_COLUMNS = ['ip', 'connection', 'uptime', 'lastSeen'] as const;
+const HIDEABLE_COLUMNS = ['address', 'connection', 'uptime', 'lastSeen'] as const;
 
 const props = defineProps<Props>();
+const emit = defineEmits<{wake: [client: ClientRecord]}>();
 
-const columns = computed(() => buildColumns(props.translator, props.rssiThresholds));
+const columns = computed(() =>
+  buildColumns(props.translator, props.rssiThresholds, {
+    // The getter reads the prop when the cell renders. Reading it here would make every press rebuild the columns.
+    isSending: (mac) => props.wakeSending?.includes(mac) ?? false,
+    onWake: (client) => emit('wake', client),
+  })
+);
 const hiddenColumns = computed(() =>
   HIDEABLE_COLUMNS.filter((key) => props.columnVisibility[key] === false)
 );
@@ -42,7 +51,7 @@ const emptyMessage = computed(() =>
     v-else
     class="clients-table"
     layout="auto"
-    min-width="36rem"
+    min-width="max(36rem, 100%)"
     sticky-header
     :columns.prop="columns"
     :rows.prop="clients"
@@ -77,6 +86,8 @@ const emptyMessage = computed(() =>
   max-height: 100%;
   min-width: 0;
   min-height: 0;
+  /* The viewport has its own border below, so the last row's line would sit next to it and read as a double line. */
+  --mndw-table-last-row-border: 0;
 }
 
 .clients-table::part(viewport) {

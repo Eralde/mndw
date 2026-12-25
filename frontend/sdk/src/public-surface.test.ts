@@ -2,7 +2,14 @@ import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 import {describe, expect, it} from 'vitest';
-import {MNDW_SCALE, type OverlayOpenOptions} from './index.js';
+import {
+  MNDW_SCALE,
+  type OverlayOpenOptions,
+  type PluginContext,
+  type PluginPolicies,
+  PolicyWriteError,
+  domainService,
+} from './index.js';
 
 const EXPECTED_TYPE_EXPORTS = [
   'BackendApprovalStatus',
@@ -18,6 +25,7 @@ const EXPECTED_TYPE_EXPORTS = [
   'DeviceInfo',
   'DeviceInfoData',
   'DeviceUsb',
+  'ConnectionPolicy',
   'EventSelectOptions',
   'EventSource',
   'EventTopic',
@@ -57,13 +65,28 @@ const EXPECTED_TYPE_EXPORTS = [
   'PageRoute',
   'PageRouteErrorCode',
   'PaletteTokenMap',
+  'PolicyApplyOptions',
+  'PolicyApplyResult',
+  'PolicyChange',
+  'PolicyChangeField',
+  'PolicyChoice',
+  'PolicyIssue',
+  'PolicyIssueCode',
+  'PolicyMember',
+  'PolicyReadIssue',
+  'PolicySection',
+  'PolicySnapshot',
+  'PolicyUnconfirmed',
+  'PolicyWriteErrorCode',
   'PersistentRciCapability',
   'PluginContext',
+  'PluginDomain',
   'PluginEventFacade',
   'PluginI18n',
   'PluginInstance',
   'PluginInterfaceSource',
   'PluginPage',
+  'PluginPolicies',
   'PluginTelemetry',
   'PluginRciManager',
   'PluginResizeSize',
@@ -85,6 +108,8 @@ const EXPECTED_TYPE_EXPORTS = [
   'RefreshLoopOptions',
   'RciBackgroundProcess',
   'RciQuery',
+  'SegmentPolicyBinding',
+  'HostPolicyBinding',
   'Switchport',
   'Switchports',
   'TelemetryClient',
@@ -97,6 +122,11 @@ const EXPECTED_TYPE_EXPORTS = [
   'TickerTick',
   'TileAction',
   'TileActionEvent',
+  'TileGridSize',
+  'TileHeightClass',
+  'TileLayout',
+  'TileSize',
+  'TileWidthClass',
   'TokenName',
   'Translator',
   'WidgetPluginContext',
@@ -128,8 +158,12 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'KNOWN_TELEMETRY_UNITS',
   'RciResponseHelper',
   'PageRouteError',
+  'PolicyWriteError',
   'SDK_VERSION',
+  'TILE_SIZE_BREAKPOINTS_REM',
   'TelemetryError',
+  'classifyTileSize',
+  'domainService',
   'historyStatus',
   'isBackendMaintenanceClose',
   'isKnownTelemetryUnit',
@@ -142,6 +176,7 @@ const EXPECTED_SUBPATHS = [
   './bind-locale',
   './interfaces',
   './manifest.schema.json',
+  './internal/policy-rules',
   './internal/timers',
   './rrd',
   './svelte',
@@ -152,7 +187,9 @@ const EXPECTED_SUBPATHS = [
   './vue',
 ];
 
-const EXPECTED_PUBLISHED_SUBPATHS = EXPECTED_SUBPATHS.filter((subpath) => subpath !== './internal/timers');
+const EXPECTED_PUBLISHED_SUBPATHS = EXPECTED_SUBPATHS.filter((subpath) =>
+  subpath !== './internal/policy-rules' && subpath !== './internal/timers'
+);
 
 const programOf = (entry: string): ts.Program => {
   return ts.createProgram([entry], {
@@ -237,6 +274,17 @@ describe('SDK public surface', () => {
     expect(Object.keys(runtime).sort()).toEqual([...EXPECTED_RUNTIME_EXPORTS].sort());
   });
 
+  // Loading framework SDK subpaths cold can exceed 5 s; allow 15 s on loaded CI runners.
+  it('exports tile size helpers from their framework subpaths', () => {
+    expect(exportsOf(programOf(fileURLToPath(new URL('./svelte/index.ts', import.meta.url))))).toContain(
+      'createTileSize',
+    );
+    expect(exportsOf(programOf(fileURLToPath(new URL('./vue/index.ts', import.meta.url))))).toContain('useTileSize');
+    expect(exportsOf(programOf(fileURLToPath(new URL('./angular/index.ts', import.meta.url))))).toContain(
+      'createTileSizeSignal',
+    );
+  }, 15_000);
+
   it('exposes the typography roles in MNDW_SCALE', () => {
     expect(MNDW_SCALE.type.body).toEqual({size: '0.875rem', lineHeight: '1.25rem', weight: '400'});
     expect(MNDW_SCALE).not.toHaveProperty('text');
@@ -253,5 +301,25 @@ describe('SDK public surface', () => {
     expect(Object.keys(packageJson.exports).sort()).toEqual([...EXPECTED_SUBPATHS].sort());
     expect(Object.keys(packageJson.publishConfig.exports).sort()).toEqual([...EXPECTED_PUBLISHED_SUBPATHS].sort());
     expect(packageJson.publishConfig.exports).not.toHaveProperty('./internal/timers');
+  });
+});
+
+describe('policy domain public surface', () => {
+  it('returns a device domain service only when the running host provides it', () => {
+    const service = {} as PluginPolicies;
+
+    expect(domainService({device: {}} as unknown as PluginContext, 'policies')).toBeUndefined();
+    expect(domainService({device: {domain: {}}} as unknown as PluginContext, 'policies')).toBeUndefined();
+    expect(domainService({device: {domain: {policies: service}}} as unknown as PluginContext, 'policies')).toBe(
+      service,
+    );
+  });
+
+  it('brands policy write errors', () => {
+    const error = new PolicyWriteError('REFUSED', 'Policy write failed.', {created: {1: 'Policy1'}});
+
+    expect(error).toBeInstanceOf(PolicyWriteError);
+    expect(error).toMatchObject({name: 'PolicyWriteError', code: 'REFUSED', created: {1: 'Policy1'}});
+    expect(Object.isFrozen(error.created)).toBe(true);
   });
 });

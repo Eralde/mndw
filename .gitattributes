@@ -8,6 +8,11 @@ build/packaging/** text eol=lf
 # Binary test data.
 *.gz binary
 
+# Menu icon checker examples: the bytes are the test (CRLF, BOM, UTF-16, invalid UTF-8 must stay as they are).
+contracts/mgmt/fixtures/menu-svg/** -text
+daemon/mndwd/internal/mgmt/fixtures/mgmt/menu-svg/** -text
+frontend/host/src/runtime/fixtures/mgmt/menu-svg/** -text
+
 # Signature test data: the bytes are signed, and message-crlf.txt must keep its CRLF.
 contracts/repository/fixtures/signatures/** -text
 daemon/mndwd/internal/pluginrepo/testdata/repository/signatures/** -text

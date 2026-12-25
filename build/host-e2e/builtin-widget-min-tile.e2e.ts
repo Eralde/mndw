@@ -49,18 +49,23 @@ interface HostHeaderWindow extends Window {
 }
 
 interface HostHeaderMeasurement {
+  /** How far the close button runs past the header's right edge, or its left edge. */
   overflowX: number;
+  /** How far the actions group reaches into the close button, which would cover a button. */
+  actionsOverlapX: number;
+  /** The "⋯" button is there: the folded actions stay reachable. */
+  moreVisible: boolean;
 }
 
 const widgets = [
   'clients-widget',
   'clock-widget',
-  'cpu-temp-widget',
   'device-info-widget',
   'dns-lookup-widget',
   'event-logger-widget',
   'internet-widget',
   'ports-widget',
+  'temperature-widget',
   'tx-rx-chart-widget',
 ] as const;
 
@@ -75,34 +80,12 @@ const NO_FINDINGS: FindingSignature = {
 };
 
 const expectedFailures = new Map<string, ExpectedFailure>([
-  ['cpu-temp-widget', {
-    reason: 'History range control extends beyond minimum tile body',
-    signature: {
-      ...NO_FINDINGS,
-      verticalOverflow: true,
-      clippedControls: ['History range:x'],
-    },
-  }],
   ['device-info-widget', {
     reason: 'History range and copy controls extend beyond minimum tile body',
     signature: {
       ...NO_FINDINGS,
       clippedControls: ['Copy CID:y', 'Copy HW ID:y', 'History range:x'],
       textOverlaps: ['0%|RAM'],
-    },
-  }],
-  ['dns-lookup-widget', {
-    reason: 'Lookup button extends below minimum tile body',
-    signature: {...NO_FINDINGS, clippedControls: ['Lookup:y']},
-  }],
-  ['event-logger-widget', {
-    reason: 'Download log overflows body and overlaps empty state',
-    signature: {
-      ...NO_FINDINGS,
-      horizontalOverflow: true,
-      verticalOverflow: true,
-      clippedControls: ['Download log:xy'],
-      textOverlaps: ['Download log|No matching events'],
     },
   }],
   ['ports-widget', {
@@ -198,8 +181,16 @@ async function measureHostHeader(page: Page): Promise<HostHeaderMeasurement> {
 
     const headerRect = header.getBoundingClientRect();
     const closeRect = closeButton.getBoundingClientRect();
+    const actions = header.querySelector<HTMLElement>('.mndw-grid-tile__actions');
+    const more = header.querySelector<HTMLElement>('.mndw-header-actions__more');
+    const actionsRect = actions?.getBoundingClientRect();
+    const moreRect = more?.getBoundingClientRect();
 
-    return {overflowX: Math.max(0, closeRect.right - headerRect.right)};
+    return {
+      overflowX: Math.max(0, closeRect.right - headerRect.right, headerRect.left - closeRect.left),
+      actionsOverlapX: actionsRect === undefined ? 0 : Math.max(0, actionsRect.right - closeRect.left),
+      moreVisible: moreRect !== undefined && moreRect.width > 0 && moreRect.right <= closeRect.left + 0.5,
+    };
   });
 }
 
@@ -408,23 +399,16 @@ for (const name of widgets) {
   }
 }
 
-test('reports the close button overflow in a 2-column host tile header', async ({page}) => {
+test('keeps the close button inside a 2-column host tile header', async ({page}) => {
   await loadHostHeader(page);
 
   const result = await measureHostHeader(page);
 
   console.log(`[builtin-tile host-header] ${JSON.stringify(result)}`);
 
-  if (result.overflowX <= 1) {
-    test.fail(true, 'Close button extends beyond a 2-column tile header');
-
-    return;
-  }
-
-  expect(result.overflowX, JSON.stringify(result)).toBeGreaterThan(1);
-  test.fail(true, 'Close button extends beyond a 2-column tile header');
-
-  expect(result.overflowX).toBe(0);
+  expect(result.overflowX, JSON.stringify(result)).toBe(0);
+  expect(result.actionsOverlapX, JSON.stringify(result)).toBeLessThanOrEqual(0.5);
+  expect(result.moreVisible, JSON.stringify(result)).toBe(true);
 });
 
 test('renders TX/RX traffic at English gigabit rates on desktop', async ({page}) => {

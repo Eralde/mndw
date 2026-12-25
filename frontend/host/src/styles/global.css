@@ -357,10 +357,6 @@ h4 {
   max-width: 37.5rem;
 }
 
-.mndw-settings h1 {
-  margin-bottom: 1rem;
-}
-
 .mndw-settings h2 {
   margin: 1.5rem 0 0.5rem;
   color: var(--mndw-text-muted);
@@ -503,6 +499,10 @@ h4 {
   --mndw-tile-action-size: 1.75rem;
   --mndw-header-action-size: var(--mndw-tile-action-size);
 
+  /* The title width the action split keeps before it folds buttons into "⋯". The title itself may shrink below it
+     (see `.mndw-grid-tile__title`) when even "⋯" and the close button need the room. */
+  --mndw-tile-title-min: 3rem;
+
   display: flex;
   flex: 0 0 auto;
   align-items: center;
@@ -520,8 +520,11 @@ h4 {
 .mndw-grid-tile__title {
   flex: 1 1 auto;
   overflow: hidden;
-  min-width: 3rem;
-  padding: 0 0.625rem;
+  min-width: 0;
+
+  /* A percentage is the header's width. The side padding fades out below 86px so a 2-column tile leaves "⋯" and the
+     close button their room; from 86px up it is the 0.625rem it always was. */
+  padding: 0 clamp(0px, calc(100% - 4.75rem), 0.625rem);
   color: var(--mndw-text-muted);
   font: var(--mndw-type-heading-3);
   text-overflow: ellipsis;
@@ -666,8 +669,12 @@ h4 {
   padding: var(--mndw-tile-inset);
 }
 
-/* The widget's container inside the scrolling body: a widget root with `height: 100%` fills the body. */
+/* The widget's container inside the scrolling body: a widget root with `height: 100%` fills the body.
+   It is the named width container `mndw-tile` that plugins query (`@container mndw-tile (width < 22.5rem)`).
+   Inline-size only: fit-height and the mobile tile measure it at `height: auto`, which size containment would
+   collapse. The host mirrors the size classes in `data-mndw-tile-layout|width|height` on this element. */
 .mndw-grid-tile__mount {
+  container: mndw-tile / inline-size;
   height: 100%;
 }
 
@@ -918,22 +925,11 @@ h4 {
   background: var(--mndw-surface);
 }
 
-.mndw-order-card--dragging {
-  border-color: var(--mndw-accent);
-}
-
-.mndw-order-card__handle {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  min-width: var(--mndw-target-min);
-  min-height: var(--mndw-target-min);
-  color: var(--mndw-text-subtle);
-  cursor: grab;
-  user-select: none;
-
-  /* Required for pointer-based drag on touch: stop the browser panning instead. */
-  touch-action: none;
+/* The floating copy of a card is made by the reorder controller and put on the page body: it brings the accent outline
+   and the raised surface, so the card's own border and surface give way to them. */
+ul.mndw-reorder-preview > .mndw-order-card {
+  border-color: transparent;
+  background: transparent;
 }
 
 .mndw-order-card__label {
@@ -949,6 +945,7 @@ h4 {
   gap: 0.25rem;
 }
 
+.mndw-order-card__handle,
 .mndw-order-card__moves mndw-button {
   display: inline-block;
   width: 1.75rem;
@@ -957,6 +954,7 @@ h4 {
   min-height: var(--mndw-target-min);
 }
 
+.mndw-order-card__handle::part(button),
 .mndw-order-card__moves mndw-button::part(button) {
   width: 100%;
   height: 100%;
@@ -965,13 +963,103 @@ h4 {
 
 /* === Page Plugin === */
 
-.mndw-page-plugin,
-.mndw-page-plugin__mount {
+.mndw-page-frame {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.mndw-page-frame__header {
+  display: flex;
+  flex: 0 0 auto;
+  gap: var(--mndw-space-2);
+  align-items: center;
+  margin-bottom: var(--mndw-space-4);
+}
+
+.mndw-page-frame__lead {
+  display: flex;
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+  align-items: center;
+  min-width: 0;
+}
+
+.mndw-page-frame__title {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mndw-page-frame__title:focus {
+  outline: none;
+}
+
+.mndw-page-frame__title:focus-visible {
+  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+  outline-offset: 0.125rem;
+}
+
+.mndw-page-frame__after-title,
+.mndw-page-frame__end {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  min-width: 0;
+}
+
+.mndw-page-frame__end {
+  margin-inline-start: auto;
+}
+
+.mndw-page-frame__end:has(> .mndw-page-frame__actions) {
+  flex-shrink: 0;
+}
+
+.mndw-page-frame__after-title:empty,
+.mndw-page-frame__end:empty {
+  display: none;
+}
+
+.mndw-page-frame__actions {
+  --mndw-page-action-size: 1.75rem;
+  --mndw-header-action-size: var(--mndw-page-action-size);
+
+  display: flex;
+  flex: 0 0 auto;
+  gap: 0.125rem;
+  align-items: center;
+}
+
+.mndw-page-frame__slot {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  overflow: visible;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.mndw-page-frame__body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+.mndw-page-frame--bare .mndw-page-frame__body {
   height: 100%;
 }
 
-.mndw-page-plugin-wrap {
-  position: relative;
+@media (pointer: coarse) {
+  .mndw-page-frame__actions {
+    --mndw-page-action-size: 2.75rem;
+  }
+}
+
+.mndw-page-plugin,
+.mndw-page-plugin__mount {
   height: 100%;
 }
 

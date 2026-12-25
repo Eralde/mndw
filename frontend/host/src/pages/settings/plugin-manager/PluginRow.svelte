@@ -111,7 +111,10 @@ const nextAttemptTime = $derived.by(() => {
   }).format(at);
 });
 const canManage = $derived(item.source !== 'builtin');
-const canRestart = $derived(canManage && item.runtime !== undefined && item.runtime.state !== 'stopped');
+const canRestart = $derived(
+  canManage && item.review?.kind === 'service'
+    && (item.runtime?.state === 'ready' || item.runtime?.state === 'starting' || item.runtime?.state === 'unavailable'),
+);
 
 // The host's own view of the token (rejected / missing) replaces the daemon's generic "unavailable", so it is said once.
 const waitingFor = $derived.by(() => {
@@ -134,7 +137,9 @@ const unavailableFor = $derived(
 const statusLabel = $derived.by(() => {
   switch (model.statusKind) {
     case 'disabled':
-      return hostT('settings.plugin-manager.status-disabled');
+      return item.runtime?.state === 'disabled'
+        ? runtimeStateLabel('disabled')
+        : hostT('settings.plugin-manager.status-disabled');
     case 'unavailable':
       return hostT('settings.plugin-manager.status-unavailable', {reasons: unavailableFor});
     case 'running':
@@ -145,12 +150,18 @@ const statusLabel = $derived.by(() => {
       return hostT('settings.plugin-manager.status-starting');
     case 'waiting':
       return hostT('settings.plugin-manager.waiting-for', {reasons: waitingFor});
+    case 'maintenance':
+      return runtimeStateLabel('maintenance');
+    case 'blocked':
+      return runtimeStateLabel('blocked');
+    case 'not-approved':
+      return runtimeStateLabel('not-approved');
     case 'capacity':
-      return runtimeStateLabel('capacity_blocked');
+      return runtimeStateLabel('unavailable', 'capacity');
     case 'restarting':
-      return runtimeStateLabel('backoff');
+      return runtimeStateLabel('unavailable', 'backoff');
     case 'incompatible':
-      return hostT('settings.plugin-manager.status-incompatible');
+      return runtimeStateLabel('incompatible');
     case 'error':
       return model.statusReason === undefined
         ? hostT('settings.plugin-manager.status-failed')
@@ -621,7 +632,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
       {#if item.runtime}
         <p class="mndw-installed__runtime">
-          {hostT('settings.plugin-manager.backend')}: {runtimeStateLabel(item.runtime.state)}
+          {hostT('settings.plugin-manager.backend')}: {runtimeStateLabel(item.runtime.state, item.runtime.reason)}
         </p>
       {/if}
 

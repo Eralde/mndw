@@ -1,6 +1,7 @@
+import type {TileLayout} from '@mndw/sdk-internal';
 import {type AttachedScrollbar, type MndwButton, attachScrollbar} from '@mndw/ui';
 import {FALLBACK_HOST_INFO} from '../constants.js';
-import type {PluginContextServices} from '../runtime/plugin-context.js';
+import type {PluginContextServices, TileContextHost} from '../runtime/plugin-context.js';
 import type {OverlayTeardownReason} from '../runtime/plugin-lifecycle.js';
 import {type LoadedPlugin, type LoadedWidget, type PluginRegistry} from '../runtime/plugin-registry.js';
 import {hasTile} from '../runtime/plugin-surfaces.js';
@@ -15,6 +16,7 @@ import {
 } from '../services/plugin-catalog.service.js';
 import {appState} from '../state/app.svelte.js';
 import {type TileHeader, createTileHeader} from './tile-header.js';
+import {type TileSizeSource, createTileSizeSource} from './tile-size.js';
 import {createWidgetContext} from './widget-context.js';
 import {type WidgetTileHandle, mountWidgetTile} from './widget-mount.js';
 
@@ -40,6 +42,11 @@ export interface TileController {
   /** Stops the body's drawn scrollbar; called when the tile is destroyed. */
   detachScrollbar: AttachedScrollbar;
   handle: WidgetTileHandle;
+  /**
+   * The plugin container's size, published to each plugin context and mirrored in the container's
+   * `data-mndw-tile-*` attributes. It belongs to the controller because the container outlives every plugin mount.
+   */
+  sizeSource: TileSizeSource;
   /** Latest desktop GridStack dimensions, absent while the mobile renderer is active. */
   gridSize?: {w: number; h: number};
   /** Desktop-only action installed by the active GridStack item. */
@@ -65,7 +72,47 @@ export interface TileController {
   pluginStylesheets?: PluginStylesheets;
 }
 
+/**
+ * Where a renderer puts a tile. `ensureTileController` attaches the frame before the plugin's `createInstance` runs,
+ * so the plugin measures a connected container.
+ */
+export interface TilePlacement {
+  layout: TileLayout;
+  /** The tile's size in grid units; desktop only. */
+  grid?: {w: number; h: number};
+  attach(frame: HTMLElement): void;
+}
+
 const controllers = new Map<string, TileController>();
+
+/** Gives a plugin context the header controls plus a view of the tile's size. */
+function createTileHost(controller: TileController): TileContextHost {
+  const mount = controller.header.createMount((): void => {
+    controller.fitHeightHandler?.();
+  });
+
+  // The container may have changed size while no plugin was mounted (a hot reload): measure before the new instance.
+  controller.sizeSource.refresh();
+
+  return {
+    ...mount,
+    getSize: () => controller.sizeSource.getSize(),
+    subscribeSize: (listener) => controller.sizeSource.subscribe(listener),
+  };
+}
+
+function applyPlacement(controller: TileController, placement: TilePlacement): void {
+  placement.attach(controller.frame);
+
+  if (placement.layout === 'grid' && placement.grid !== undefined) {
+    controller.gridSize = placement.grid;
+  }
+
+  controller.sizeSource.update({
+    layout: placement.layout,
+    grid: placement.layout === 'grid' ? placement.grid ?? null : null,
+  });
+}
 
 function isLoadedWidget(plugin: LoadedPlugin | undefined): plugin is LoadedWidget {
   return plugin !== undefined && hasTile(plugin.entry);
@@ -362,9 +409,7 @@ function hydrateLoadedPlugin(
       controller.instanceId,
       undefined,
       controller.setTileTitle,
-      controller.header.createMount((): void => {
-        controller.fitHeightHandler?.();
-      }),
+      createTileHost(controller),
       plugin,
     ),
     {
@@ -412,6 +457,7 @@ function createTileController(tile: {
   pluginContextServices: PluginContextServices;
   onRemoveRequest: (tileId: string) => void;
   pluginStylesheets?: PluginStylesheets;
+  layout: TileLayout;
 }): TileController {
   const {id, pluginContextServices, onRemoveRequest} = tile;
   const {frame, header, body, mount, setTileTitle, getTileTitle, setManifestLabel} = buildTileFrame(
@@ -438,6 +484,7 @@ function createTileController(tile: {
     // The body is the tile's only scroller and stays attached across breakpoint switches: on mobile it is
     // `overflow: visible`, so it draws no bar there. `contain` keeps a wheel at the tile's end from scrolling the grid.
     detachScrollbar: attachScrollbar(body, {overscroll: 'contain'}),
+    sizeSource: createTileSizeSource({mount, layout: tile.layout}),
     themeUnsubscribe: pluginContextServices.theme.subscribeTheme((theme) => {
       mount.dataset.theme = theme;
       header.setTheme(theme);
@@ -470,11 +517,16 @@ export function ensureTileController(
   instanceId: string,
   onRemoveRequest: (tileId: string) => void,
   pluginStylesheets?: PluginStylesheets,
+  placement?: TilePlacement,
 ): TileController | null {
   const id = `widget-${instanceId}`;
   const existing = controllers.get(id);
 
   if (existing !== undefined) {
+    if (placement !== undefined) {
+      applyPlacement(existing, placement);
+    }
+
     return existing;
   }
 
@@ -506,6 +558,7 @@ export function ensureTileController(
     pluginContextServices,
     onRemoveRequest,
     pluginStylesheets,
+    layout: placement?.layout ?? 'grid',
   });
 
   controller.pluginLoadPlaceholder = loadedWidget === undefined && !unavailableWidget;
@@ -522,6 +575,10 @@ export function ensureTileController(
 
   if (loadedWidget !== undefined) {
     updateControllerManifestLabel(controller, loadedWidget, loadedWidget.catalog);
+  }
+
+  if (placement !== undefined) {
+    applyPlacement(controller, placement);
   }
 
   if (controller.pluginUnavailablePlaceholder) {
@@ -620,6 +677,7 @@ export function setWidgetTileGridSize(id: string, size: {w: number; h: number}):
   }
 
   controller.gridSize = size;
+  controller.sizeSource.update({grid: size});
 
   if (controller.readyHandle === controller.handle) {
     notifyInitialResize(controller, controller.handle);
@@ -634,6 +692,7 @@ export function clearWidgetTileGridSize(id: string): void {
     controller.gridSize = undefined;
     controller.fitHeightHandler = undefined;
     controller.initialResizeHandle = undefined;
+    controller.sizeSource.update({grid: null});
   }
 }
 
@@ -648,6 +707,7 @@ export function notifyWidgetTileResized(id: string, size: {w: number; h: number}
   const initialAlreadySent = controller.initialResizeHandle === controller.handle;
 
   controller.gridSize = size;
+  controller.sizeSource.update({grid: size});
 
   if (controller.readyHandle !== controller.handle) {
     return;
@@ -686,6 +746,7 @@ export function removeTileController(
     clearStorage: options.clearStorage ?? true,
     closeReason: 'plugin-unmount',
   });
+  controller.sizeSource.destroy();
 }
 
 /**
@@ -729,9 +790,7 @@ export async function remountWidgetTiles(
           controller.instanceId,
           hostInfo,
           controller.setTileTitle,
-          controller.header.createMount((): void => {
-            controller.fitHeightHandler?.();
-          }),
+          createTileHost(controller),
           plugin,
         ),
         {
@@ -778,6 +837,7 @@ export function destroyAllTiles(closeReason: OverlayTeardownReason = 'plugin-unm
       controller.catalogUnsubscribe();
       controller.localeUnsubscribe();
       controller.detachScrollbar();
+      controller.sizeSource.destroy();
     }
   }
 

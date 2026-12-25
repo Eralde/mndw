@@ -14,8 +14,7 @@
     },
     "approval": [
       "approved",
-      "pending",
-      "denied"
+      "pending"
     ]
   },
   "errorEnvelope": {

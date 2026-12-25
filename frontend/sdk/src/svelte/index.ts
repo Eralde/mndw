@@ -1,6 +1,7 @@
 /** @module @mndw/sdk/svelte */
 import {type Readable, readable} from 'svelte/store';
 import type {PluginI18n} from '../i18n.js';
+import type {TileSize, WidgetTile} from '../tile.js';
 import type {Translator} from '../translator.js';
 
 const snapshot = (i18n: PluginI18n): Translator => {
@@ -17,6 +18,25 @@ const snapshot = (i18n: PluginI18n): Translator => {
     direction: 'ltr',
   };
 };
+
+export function createTileSize(tile: WidgetTile): Readable<TileSize> {
+  return readable(tile.size, (set) => {
+    set(tile.size);
+
+    let isInitialSize = true;
+    const subscription = tile.size$.subscribe((size) => {
+      if (isInitialSize) {
+        isInitialSize = false;
+
+        return;
+      }
+
+      set(size);
+    });
+
+    return () => subscription.unsubscribe();
+  });
+}
 
 export function createTranslator(i18n: PluginI18n): Readable<Translator> {
   return readable(snapshot(i18n), (set) => {

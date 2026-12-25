@@ -3,12 +3,12 @@ import {createFakeTableGeometryProvider} from '@mndw/ui/test-geometry';
 import {describe, expect, it} from 'vitest';
 import TestDetailCell from './fixtures/TestDetailCell.svelte';
 import TestCell from './fixtures/TestCell.svelte';
-import './index.js';
+import {reorder} from './index.js';
 import {svelteCell} from './svelte-cell.svelte.js';
 
 describe('@mndw/ui-svelte', () => {
   it('resolves its public entrypoint', () => {
-    expect(true).toBe(true);
+    expect(typeof reorder).toBe('function');
   });
 
   it('mounts a row-valued svelteCell as the detail renderer', async () => {

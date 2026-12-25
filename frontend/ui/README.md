@@ -15,8 +15,10 @@ Framework-agnostic custom elements for mndw plugins and host pages.
 
 Besides the elements and their types, the entry point publishes `formatSpeed` (English labels only; plugins use the
 translator's `formatSpeed` for the interface language), `getSpeedUpperLimit`, `mndwIconHref`,
-`subscribeMndwIconSprite`, and `computeTooltipCoords`. See the [icon guide](https://eralde.github.io/mndw/ui/icon)
-and the [tooltip guide](https://eralde.github.io/mndw/ui/tooltip).
+`subscribeMndwIconSprite`, `computeTooltipCoords`, and `attachReorder`. `attachReorder` adds pointer drag, keyboard
+pick-up, move buttons, live announcements, and focus handling to a list you render. See the
+[icon guide](https://eralde.github.io/mndw/ui/icon), the [tooltip guide](https://eralde.github.io/mndw/ui/tooltip),
+and the [reorder guide](https://eralde.github.io/mndw/ui/reorder).
 
 ## Part of mndw
 

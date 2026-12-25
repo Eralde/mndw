@@ -3,6 +3,7 @@
   "name": "terminal-page",
   "version": "0.1.0",
   "type": "page",
+  "frame": false,
   "route": "/terminal",
   "label": "Terminal",
   "description": "Open a router shell or Entware terminal session.",

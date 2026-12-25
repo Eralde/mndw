@@ -171,6 +171,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Generate icons
+        run: pnpm --filter @mndw/ui generate-icons
+
       - name: Cache Playwright Chromium
         uses: actions/cache@v4
         with:

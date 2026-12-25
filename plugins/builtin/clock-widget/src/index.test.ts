@@ -45,7 +45,7 @@ describe('createInstance', () => {
     const time = host.querySelector<HTMLTimeElement>('[data-mndw-clock]');
 
     expect(time?.parentElement?.getAttribute('style')).toContain('container-type: inline-size');
-    expect(time?.getAttribute('style')).toContain('font-size: clamp(var(--mndw-type-body-size), 13cqw,');
+    expect(time?.getAttribute('style')).toContain('font-size: clamp(var(--mndw-type-caption-size), 13cqw,');
     expect(time?.getAttribute('style')).toContain('var(--mndw-type-metric-size))');
     instance.unmount();
     fixture.unmount();

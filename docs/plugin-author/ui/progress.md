@@ -38,7 +38,7 @@ Moving between the modes updates the same internals.
 
 The bar is sized from `value / max`, with a short width transition that is disabled under `prefers-reduced-motion`; the
 indeterminate slide slows down there instead of stopping. Parts are `track` and `bar`. Styling uses `--mndw-accent`
-for the bar, `--mndw-surface-raised` for the track, `--mndw-radius-sm`, and `--mndw-space-1` for the height.
+for the bar, `--mndw-border` for the track, `--mndw-radius-sm`, and `--mndw-space-1` for the height.
 
 ## ARIA
 

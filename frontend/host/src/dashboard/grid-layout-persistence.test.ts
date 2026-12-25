@@ -22,7 +22,21 @@ const widgetSize = (pluginName: string) => {
     return {w: 2, h: 1};
   }
 
+  if (pluginName === 'temperature-widget') {
+    return {w: 6, h: 4, minW: 4, minH: 4};
+  }
+
   return undefined;
+};
+
+const renamedPluginEntries = [{name: 'temperature-widget', renamedFrom: ['cpu-temp-widget']}];
+
+const loadWithRenamedPlugin = (listOutcome: 'pending' | 'ok' | 'failed' = 'ok') => {
+  return loadDashboardLayout(widgetSize, {
+    listOutcome,
+    getPlugin: () => undefined,
+    entries: renamedPluginEntries,
+  });
 };
 
 describe('grid layout persistence', () => {
@@ -96,6 +110,177 @@ describe('dashboard layout', () => {
 
     expect(loadDashboardLayout(widgetSize)?.mobileOrder)
       .toEqual(['widget-weather:1', 'widget-clock:1']);
+  });
+
+  it('migrates the old layout and plugin storage, keeps old keys, and writes its marker last', () => {
+    const oldInstanceKey = 'mndw:plugin:cpu-temp-widget:instance:cpu-temp-widget:1:hidden-series';
+    const oldSharedKey = 'mndw:plugin:cpu-temp-widget:shared:display-mode';
+    const setItem = vi.spyOn(localStorage, 'setItem');
+
+    localStorage.setItem(
+      GRID_LAYOUT_KEY,
+      JSON.stringify({
+        tiles: [{id: 'widget-cpu-temp-widget:1', x: 2, y: 3, w: 6, h: 4}],
+        mobileOrder: ['widget-cpu-temp-widget:1'],
+      }),
+    );
+    localStorage.setItem(oldInstanceKey, '["cpu","wifi24"]');
+    localStorage.setItem(oldSharedKey, 'compact');
+    localStorage.setItem('mndw:plugin:cpu-temp-widget:counter', '1');
+    setItem.mockClear();
+
+    const layout = loadWithRenamedPlugin();
+
+    expect(layout).toEqual({
+      tiles: [{id: 'widget-temperature-widget:1', x: 2, y: 3, w: 6, h: 4}],
+      mobileOrder: ['widget-temperature-widget:1'],
+    });
+    expect(localStorage.getItem('mndw:plugin:temperature-widget:instance:temperature-widget:1:hidden-series'))
+      .toBe('["cpu","wifi24"]');
+    expect(localStorage.getItem('mndw:plugin:temperature-widget:shared:display-mode')).toBe('compact');
+    expect(localStorage.getItem('mndw:plugin:temperature-widget:counter')).toBe('1');
+    expect(localStorage.getItem(oldInstanceKey)).toBe('["cpu","wifi24"]');
+    expect(localStorage.getItem(oldSharedKey)).toBe('compact');
+    expect(setItem.mock.calls.at(-1)?.[0])
+      .toBe('mndw:migration:plugin-rename:cpu-temp-widget:temperature-widget');
+  });
+
+  it('does not change storage on a second rename migration run', () => {
+    localStorage.setItem(
+      GRID_LAYOUT_KEY,
+      JSON.stringify({
+        tiles: [{id: 'widget-cpu-temp-widget:1', x: 0, y: 0, w: 6, h: 4}],
+        mobileOrder: ['widget-cpu-temp-widget:1'],
+      }),
+    );
+
+    loadWithRenamedPlugin();
+
+    const snapshot = Array.from({length: localStorage.length}, (_, index) => {
+      const key = localStorage.key(index) ?? '';
+
+      return [key, localStorage.getItem(key)];
+    }).sort(([left], [right]) => String(left).localeCompare(String(right)));
+    const setItem = vi.spyOn(localStorage, 'setItem');
+
+    loadWithRenamedPlugin();
+
+    const after = Array.from({length: localStorage.length}, (_, index) => {
+      const key = localStorage.key(index) ?? '';
+
+      return [key, localStorage.getItem(key)];
+    }).sort(([left], [right]) => String(left).localeCompare(String(right)));
+
+    expect(after).toEqual(snapshot);
+    expect(setItem).not.toHaveBeenCalled();
+  });
+
+  it('keeps new-name tiles and moves colliding old instances to a fresh counter', () => {
+    localStorage.setItem(
+      GRID_LAYOUT_KEY,
+      JSON.stringify({
+        tiles: [
+          {id: 'widget-cpu-temp-widget:1', x: 0, y: 0, w: 6, h: 4},
+          {id: 'widget-temperature-widget:1', x: 6, y: 0, w: 6, h: 4},
+        ],
+        mobileOrder: ['widget-temperature-widget:1', 'widget-cpu-temp-widget:1'],
+      }),
+    );
+    localStorage.setItem('mndw:plugin:cpu-temp-widget:instance:cpu-temp-widget:1:hidden-series', '["cpu"]');
+    localStorage.setItem('mndw:plugin:temperature-widget:instance:temperature-widget:1:hidden-series', '["wifi5"]');
+    localStorage.setItem('mndw:plugin:cpu-temp-widget:shared:display-mode', 'old');
+    localStorage.setItem('mndw:plugin:temperature-widget:shared:display-mode', 'new');
+
+    const layout = loadWithRenamedPlugin();
+
+    expect(layout).toEqual({
+      tiles: [
+        {id: 'widget-temperature-widget:2', x: 0, y: 0, w: 6, h: 4},
+        {id: 'widget-temperature-widget:1', x: 6, y: 0, w: 6, h: 4},
+      ],
+      mobileOrder: ['widget-temperature-widget:1', 'widget-temperature-widget:2'],
+    });
+    expect(localStorage.getItem('mndw:plugin:temperature-widget:instance:temperature-widget:2:hidden-series'))
+      .toBe('["cpu"]');
+    expect(localStorage.getItem('mndw:plugin:temperature-widget:instance:temperature-widget:1:hidden-series'))
+      .toBe('["wifi5"]');
+    expect(localStorage.getItem('mndw:plugin:temperature-widget:shared:display-mode')).toBe('new');
+    expect(localStorage.getItem('mndw:plugin:temperature-widget:counter')).toBe('2');
+  });
+
+  it('keeps migrated mobile order when it differs from desktop order', () => {
+    localStorage.setItem(
+      GRID_LAYOUT_KEY,
+      JSON.stringify({
+        tiles: [
+          {id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1},
+          {id: 'widget-cpu-temp-widget:1', x: 0, y: 4, w: 6, h: 4},
+        ],
+        mobileOrder: ['widget-cpu-temp-widget:1', 'widget-clock:1'],
+      }),
+    );
+
+    const layout = loadWithRenamedPlugin();
+    const stored = JSON.parse(localStorage.getItem(GRID_LAYOUT_KEY) ?? '{}') as {mobileOrder?: unknown};
+
+    expect(layout?.tiles.map((tile) => tile.id)).toEqual(['widget-clock:1', 'widget-temperature-widget:1']);
+    expect(layout?.mobileOrder).toEqual(['widget-temperature-widget:1', 'widget-clock:1']);
+    expect(stored.mobileOrder).toEqual(['widget-temperature-widget:1', 'widget-clock:1']);
+  });
+
+  it('loads the old layout without a marker when a storage write fails mid-migration', () => {
+    const oldInstanceKey = 'mndw:plugin:cpu-temp-widget:instance:cpu-temp-widget:1:hidden-series';
+    const newInstanceKey = 'mndw:plugin:temperature-widget:instance:temperature-widget:1:hidden-series';
+    const newCounterKey = 'mndw:plugin:temperature-widget:counter';
+    const markerKey = 'mndw:migration:plugin-rename:cpu-temp-widget:temperature-widget';
+
+    localStorage.setItem(
+      GRID_LAYOUT_KEY,
+      JSON.stringify({
+        tiles: [{id: 'widget-cpu-temp-widget:1', x: 1, y: 2, w: 6, h: 4}],
+        mobileOrder: ['widget-cpu-temp-widget:1'],
+      }),
+    );
+    localStorage.setItem(oldInstanceKey, '["cpu"]');
+
+    const originalSetItem = localStorage.setItem.bind(localStorage);
+    const setItem = vi.spyOn(localStorage, 'setItem').mockImplementation((key, value) => {
+      if (key === newCounterKey) {
+        throw new DOMException('storage quota exceeded', 'QuotaExceededError');
+      }
+
+      originalSetItem(key, value);
+    });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const firstLayout = loadWithRenamedPlugin();
+
+    expect(firstLayout?.tiles).toEqual([{id: 'widget-cpu-temp-widget:1', x: 1, y: 2, w: 6, h: 4}]);
+    expect(localStorage.getItem(newInstanceKey)).toBe('["cpu"]');
+    expect(localStorage.getItem(markerKey)).toBeNull();
+
+    setItem.mockRestore();
+    consoleError.mockRestore();
+
+    const retryLayout = loadWithRenamedPlugin();
+
+    expect(retryLayout?.tiles).toEqual([{id: 'widget-temperature-widget:1', x: 1, y: 2, w: 6, h: 4}]);
+    expect(retryLayout?.tiles.some((tile) => tile.id === 'widget-temperature-widget:2')).toBe(false);
+    expect(localStorage.getItem(markerKey)).toBe('done');
+  });
+
+  it('waits for a successful plugin list before migrating or writing a marker', () => {
+    const original = JSON.stringify({
+      tiles: [{id: 'widget-cpu-temp-widget:1', x: 0, y: 0, w: 6, h: 4}],
+      mobileOrder: ['widget-cpu-temp-widget:1'],
+    });
+
+    localStorage.setItem(GRID_LAYOUT_KEY, original);
+
+    loadWithRenamedPlugin('failed');
+
+    expect(localStorage.getItem(GRID_LAYOUT_KEY)).toBe(original);
+    expect(localStorage.getItem('mndw:migration:plugin-rename:cpu-temp-widget:temperature-widget')).toBeNull();
   });
 
   it('reconciles mobileOrder: drops stale, duplicate, and non-string ids, appends missing', () => {

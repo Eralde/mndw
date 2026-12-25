@@ -7,7 +7,7 @@
   "refresh-interval": "Refresh interval",
   "column": {
     "name": "Name",
-    "ip": "IP address",
+    "address": "Address",
     "connection": "Connection",
     "uptime": "Uptime",
     "last-seen": "Last seen"
@@ -41,5 +41,12 @@
     "online": "Online",
     "offline": "Offline",
     "unavailable": "Unavailable"
+  },
+  "wake": {
+    "label": "WoL",
+    "aria": "Wake {name}",
+    "sent": "Wake-up packet sent to {name}",
+    "error": "Could not send the wake-up packet to {name}",
+    "error-reason": "Could not send the wake-up packet to {name}: {reason}"
   }
 }

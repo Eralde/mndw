@@ -32,6 +32,13 @@ describe('decodeMgmtList', () => {
     expect(withoutTime).not.toHaveProperty('installedAt');
   });
 
+  it('decodes optional names that a plugin replaces', () => {
+    const entry = decodeMgmtListEntry({...widgetEntry, name: 'temperature-widget', renamedFrom: ['cpu-temp-widget']});
+
+    expect(entry.renamedFrom).toEqual(['cpu-temp-widget']);
+    expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('renamedFrom');
+  });
+
   it('preserves optional description and ignores retired icon wire data', () => {
     const entry = decodeMgmtListEntry({...widgetEntry, description: 'Shows device status.', icon: 'chart'});
 
@@ -91,7 +98,8 @@ describe('decodeMgmtList', () => {
       capabilityGrants: {'persistent-rci-session:read': true},
       catalogBaseUrl: '/catalogs/demo',
       runtime: {
-        state: 'ready',
+        state: 'unavailable',
+        reason: 'backoff',
         restartCount: 0,
         consecutiveFailures: 0,
         startedAt: '2026-08-15T10:00:00Z',
@@ -101,6 +109,31 @@ describe('decodeMgmtList', () => {
     expect(entries[0]?.capabilityGrants).toEqual({'persistent-rci-session:read': true});
     expect(entries[0]?.catalogBaseUrl).toBe('/catalogs/demo');
     expect(entries[0]?.runtime?.startedAt).toBe('2026-08-15T10:00:00Z');
+    expect(entries[0]?.runtime).toMatchObject({state: 'unavailable', reason: 'backoff'});
+  });
+
+  it('rejects a reason outside the unavailable reasons', () => {
+    expect(() =>
+      decodeMgmtListEntry({
+        ...widgetEntry,
+        runtime: {state: 'unavailable', reason: 'stopped', restartCount: 0, consecutiveFailures: 0},
+      })
+    ).toThrow();
+    expect(() =>
+      decodeMgmtListEntry({
+        ...widgetEntry,
+        runtime: {state: 'ready', reason: 'backoff', restartCount: 0, consecutiveFailures: 0},
+      })
+    ).toThrow();
+  });
+
+  it('rejects a supervisor state that is outside the shared backend vocabulary', () => {
+    expect(() =>
+      decodeMgmtListEntry({
+        ...widgetEntry,
+        runtime: {state: 'backoff', restartCount: 0, consecutiveFailures: 0},
+      })
+    ).toThrow();
   });
 
   it('accepts every SDK persistent RCI capability grant', () => {

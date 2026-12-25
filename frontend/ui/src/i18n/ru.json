@@ -56,6 +56,16 @@
       "stepMismatch": "Значение должно быть кратно {step}."
     }
   },
+  "reorder": {
+    "pickedUp": "{label}: перемещение начато.",
+    "help": "Стрелки перемещают, пробел подтверждает, Escape отменяет.",
+    "position": "Позиция {pos} из {total}",
+    "positionInGroup": "Позиция {pos} из {total} в группе {group}",
+    "moved": "{label}: позиция {pos} из {total}",
+    "movedInGroup": "{label}: позиция {pos} из {total} в группе {group}",
+    "canceled": "{label}: положение не изменено",
+    "itemFallback": "Элемент {index}"
+  },
   "table": {
     "selectRow": "Выбрать {rowName}",
     "expandRow": "Развернуть {rowName}",
@@ -64,7 +74,9 @@
     "sortBy": "Сортировать по {column}",
     "columnMenu": "Меню столбцов",
     "rowFallback": "Строка {index}",
-    "reordered": "{rowName} перемещена на позицию {pos} из {total}",
+    "reorderRow": "Изменить положение: {rowName}",
+    "moveRowUp": "Переместить {rowName} выше",
+    "moveRowDown": "Переместить {rowName} ниже",
     "invalidData": "Данные таблицы недействительны"
   }
 }

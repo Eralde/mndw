@@ -71,8 +71,9 @@ Assign `columns`, `rows`, and `rowKey` as properties. Build columns with the cur
 column defines its `id`, `label`, `accessor`, and optional `sortable`, `kind`, alignment, `width`, `sticky`, and
 `nowrap`. Built-in kinds are `text`, `number`, `badge`, and non-interactive `boolean`. Replace `rows` with a new array
 reference when data changes. Complex values (`columns`, `rows`, `rowKey`, `selected`, `sort`, `hiddenColumns`,
-`rowLabel`, and `labels`) are property-only. String and enum attributes are `row-key` (string form only),
-`sort-mode`, `empty-label`, `caption`, `column-menu-panel-class`, `layout`, `min-width`, and `sticky-header`.
+`rowLabel`, and `labels`) are property-only. Boolean attributes include `reorderable` and `reorder-buttons`.
+String and enum attributes are `row-key` (string form only), `sort-mode`, `empty-label`, `caption`,
+`column-menu-panel-class`, `layout`, `min-width`, and `sticky-header`.
 
 Use `caption` for a visible table caption. When a table has no visible caption, set `label` to give its inner
 `<table>` an accessible name. If both are set, the caption names the table and `label` is omitted.
@@ -82,11 +83,16 @@ duplicate keys and duplicate column ids drop offending rows or columns, show the
 and emit `mndwerror` once per changed set of violations. Sorting and selection are controlled: render `sort` and
 `selected`, listen for `mndwsortchange` and `mndwselectionchange`, then write the event values back. The table also
 emits `mndwrowreorder`, `mndwcolumnvisibilitychange`, and `mndwerror`; these events bubble and cross shadow
-boundaries. Selection includes checkboxes and select-all. Row reordering supports drag and keyboard interaction. On
-coarse pointers, sortable header buttons fill their cells and the header row grows to `--mndw-target-min`. Data rows
-grow to 44 px only when selection, expansion, or a drag handle is present; plain tables keep their density. Set
-`data-mndw-density="touch"` to force larger table controls on fine pointers, or `"compact"` to opt out on coarse
-pointers.
+boundaries. Selection includes checkboxes and select-all. Row reordering is controlled: listen for
+`mndwrowreorder` and write the requested order to `rows`. Drag with the handle, or focus it and press Space or Enter
+to pick the row up; arrow keys choose a place, Space or Enter drops it, and Escape cancels. An arrow key by itself no
+longer moves a row. One event fires per completed move; dropping the row in its current place emits no event. An
+expanded row moves together with its detail row. The drag copy shows DOM-backed cell content; content drawn from a
+cell property, such as a sparkline, is empty in the copy while the real row stays dimmed. Set `reorder-buttons` to add
+labeled Move up and Move down buttons beside each handle. On coarse pointers, sortable header buttons fill their cells
+and the header row grows to `--mndw-target-min`. Data rows grow to 44 px only when selection, expansion, or a drag
+handle is present; plain tables keep their density. Set `data-mndw-density="touch"` to force larger table controls
+on fine pointers, or `"compact"` to opt out on coarse pointers.
 
 Tab walks through the controls in the cells in row order, after the column menu trigger. In Chromium the
 scrolling area of the table is not a Tab stop of its own. A table with no focusable control in its cells that
@@ -106,8 +112,8 @@ selection and expand utility columns stay narrow. `Column.sticky: 'start'` pins 
 data columns, and each pinned column needs a width. A non-leading or widthless sticky column stays unpinned, sets
 `data-mndw-sticky-inactive="not-leading"` or `"missing-width"`, and emits one development warning. Selection, drag,
 and expand utility columns pin before the data columns. Offsets use logical inline properties for RTL; pinned cells
-assume a `--mndw-surface` background. With `reorderable`, the pinned drag column is clamped to `2.5rem`, a cosmetic
-limitation. `Column.nowrap: true` prevents wrapping. `layout="auto"` uses `table-layout: auto` and
+assume a `--mndw-surface` background. With `reorderable`, the pinned drag column is `2.5rem` wide, or `7.5rem` when
+`reorder-buttons` is set. `Column.nowrap: true` prevents wrapping. `layout="auto"` uses `table-layout: auto` and
 `width: max-content` for content sizing and horizontal scroll; virtualization keeps fixed layout and sets
 `data-mndw-layout-inactive="virtual"`. `min-width` applies to the table and can force overflow. `sticky-header` makes
 the header sticky; with pinned columns, the top-left cell sticks on both axes.
@@ -121,10 +127,14 @@ of the element that holds the table with a `ResizeObserver`, and below your brea
 without `sticky` and with narrow `width` values (for example only the name and one number column) instead of the wide
 set.
 
-The table exposes parts `toolbar`, `viewport`, `table`, `caption`, `header`, `header-cell`, `sort-indicator`,
-`row`, `cell`, `select-cell`, `select-all`, `drag-handle`, `column-menu-trigger`, `empty`, and `error`. The viewport
-also has class `mndw-table-viewport` and is the only horizontal scroll owner. Keep controls in a light-DOM sibling
-region named `mndw-table-controls`; the class and part are stable hooks for host and framework consumers.
+The table exposes parts `toolbar`, `viewport`, `table`, `caption`, `header`, `header-cell`, `sort-indicator`, `row`,
+`cell`, `select-cell`, `select-all`, `drag-handle`, `reorder-move`, `column-menu-trigger`, `empty`, and `error`. The
+viewport also has class `mndw-table-viewport` and is the only horizontal scroll owner. Keep controls in a light-DOM
+sibling region named `mndw-table-controls`; the class and part are stable hooks for host and framework consumers.
+
+Every row, the last one included, has a bottom border. When you draw your own border around the viewport
+(`mndw-table::part(viewport) { border: ... }`), set `--mndw-table-last-row-border: 0` on the table so the last row's
+line does not sit next to the viewport's and read as a double line.
 
 Rich cells use a `CellRenderer` with `mount`, `update`, and `destroy`, supplied through `column.renderer`. Renderers
 mount into parked light-DOM nodes so plugin cell styles apply. The `@mndw/ui-svelte`, `@mndw/ui-vue`, and

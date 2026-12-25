@@ -16,7 +16,17 @@ const originSchema = z.object({
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 const approvalSchema = z.enum(['pending', 'approved']);
-const runtimeStateSchema = z.enum(['stopped', 'capacity_blocked', 'starting', 'ready', 'backoff', 'failed']);
+const runtimeStateSchema = z.enum([
+  'ready',
+  'starting',
+  'unavailable',
+  'maintenance',
+  'disabled',
+  'not-approved',
+  'blocked',
+  'incompatible',
+]);
+const runtimeReasonSchema = z.enum(['backoff', 'failed', 'capacity']);
 const activationBlockerReasonSchema = z.enum(['not-granted', 'prerequisite-unavailable']);
 const activationBlockerPrerequisiteSchema = z.enum(['controller-token', 'router-mode', 'mws-component', 'device-mode']);
 const activationBlockerSchema = z.object({
@@ -85,6 +95,7 @@ const missingHostServiceSchema = z.object({
 
 const runtimeStatusSchema = z.object({
   state: runtimeStateSchema,
+  reason: runtimeReasonSchema.optional(),
   restartCount: z.number(),
   consecutiveFailures: z.number(),
   startedAt: z.string().optional(),
@@ -96,6 +107,10 @@ const runtimeStatusSchema = z.object({
   compatible: z.boolean().optional(),
   supportedProtocols: z.array(z.number()).optional(),
   missing: z.array(missingHostServiceSchema).optional(),
+}).superRefine((runtime, ctx) => {
+  if (runtime.reason !== undefined && runtime.state !== 'unavailable') {
+    ctx.addIssue({code: 'custom', path: ['reason'], message: 'reason only applies to unavailable backends'});
+  }
 });
 
 const lockSchema: z.ZodType<HostLock> = z.object({
@@ -116,6 +131,7 @@ const baseFields = {
   enabled: z.boolean(),
   capabilities: z.array(pluginCapabilitySchema).optional(),
   capabilityGrants: grantCapabilitySchema.optional(),
+  renamedFrom: z.array(z.string()).optional(),
   backend: backendDescriptorSchema,
   review: approvalReviewSchema.optional(),
   i18n: i18nSchema.optional(),
@@ -198,6 +214,7 @@ export const mgmtWireEnumSchemas = {
   source: sourceSchema,
   approval: approvalSchema,
   runtimeState: runtimeStateSchema,
+  runtimeReason: runtimeReasonSchema,
   activationBlockerReason: activationBlockerReasonSchema,
   activationBlockerPrerequisite: activationBlockerPrerequisiteSchema,
 } as const;

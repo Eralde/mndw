@@ -10,12 +10,29 @@ import (
 func TestSystemSchemaSizes(t *testing.T) {
 	for _, kind := range []Kind{KindHistory, KindPending} {
 		schema := SystemSchema(kind)
-
-		if got := schema.RowSize(); got != 20 {
-			t.Errorf("RowSize() = %d, want 20", got)
+		wantValues := []ValueSpec{
+			{Name: "cpu", Unit: "percent"},
+			{Name: "ram", Unit: "percent"},
+			{Name: "temp", Unit: "millicelsius"},
+			{Name: "wifi24", Unit: "millicelsius"},
+			{Name: "wifi5", Unit: "millicelsius"},
 		}
 
-		if got, want := schema.FileSize(), int64(HeaderSize+14400*20); got != want {
+		if len(schema.Values) != len(wantValues) {
+			t.Fatalf("value count = %d, want %d", len(schema.Values), len(wantValues))
+		}
+
+		for index, want := range wantValues {
+			if got := schema.Values[index]; got != want {
+				t.Errorf("value %d = %+v, want %+v", index, got, want)
+			}
+		}
+
+		if got := schema.RowSize(); got != 28 {
+			t.Errorf("RowSize() = %d, want 28", got)
+		}
+
+		if got, want := schema.FileSize(), int64(403_712); got != want {
 			t.Errorf("FileSize() = %d, want %d", got, want)
 		}
 	}
@@ -104,10 +121,44 @@ func TestSchemaEqualDetectsEachField(t *testing.T) {
 	}
 }
 
+func TestStrictSchemaPrefixRequiresMatchingGridAndValues(t *testing.T) {
+	base := SystemSchema(KindHistory)
+	widened := cloneTestSchema(base)
+	widened.Values = append(widened.Values, ValueSpec{Name: "wifi24", Unit: "millicelsius"})
+
+	if !isStrictSchemaPrefix(base, widened) {
+		t.Fatal("original schema should be a strict prefix of widened schema")
+	}
+
+	tests := []struct {
+		name   string
+		mutate func(*Schema)
+	}{
+		{name: "same value count", mutate: func(schema *Schema) { schema.Values = schema.Values[:len(base.Values)] }},
+		{name: "kind", mutate: func(schema *Schema) { schema.Kind = KindPending }},
+		{name: "step", mutate: func(schema *Schema) { schema.StepMs++ }},
+		{name: "capacity", mutate: func(schema *Schema) { schema.Capacity++ }},
+		{name: "existing value", mutate: func(schema *Schema) { schema.Values[0].Name = "load" }},
+		{name: "existing unit", mutate: func(schema *Schema) { schema.Values[2].Unit = "celsius" }},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			other := cloneTestSchema(widened)
+
+			test.mutate(&other)
+
+			if isStrictSchemaPrefix(base, other) {
+				t.Fatal("mismatched schema accepted as a strict prefix")
+			}
+		})
+	}
+}
+
 func TestRowRoundTrip(t *testing.T) {
 	schema := SystemSchema(KindHistory)
 	slot := int64(9_999_999)
-	want := []float32{12.5, float32(math.NaN()), 42_000}
+	want := []float32{12.5, float32(math.NaN()), 42_000, float32(math.NaN()), float32(math.NaN())}
 
 	encoded := EncodeRow(schema, slot, want)
 	got, ok := DecodeRow(schema, encoded, slot)

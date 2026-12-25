@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {flushSync, mount, unmount} from 'svelte';
+import {flushSync, mount, tick, unmount} from 'svelte';
 import {type MndwSpinner, defineMndwUi} from '@mndw/ui';
 
 vi.mock('../runtime/plugin-loader.js', () => ({
@@ -9,7 +9,17 @@ vi.mock('../runtime/plugin-loader.js', () => ({
 }));
 
 vi.mock('../runtime/plugin-context.js', () => ({
-  createPluginContext: vi.fn((options: {instanceId: string; pageRoute: unknown}) => {
+  createPluginContext: vi.fn((options: {
+    entry: {frame?: boolean};
+    instanceId: string;
+    pageRoute: unknown;
+    page?: {
+      setTitle: (title: string) => void;
+      setActions: (actions: readonly unknown[]) => void;
+      useHeaderSlot: (placement?: 'end' | 'after-title') => HTMLElement;
+      clear: () => void;
+    };
+  }) => {
     const controller = new AbortController();
 
     return {
@@ -18,6 +28,7 @@ vi.mock('../runtime/plugin-context.js', () => ({
         instanceId: options.instanceId,
         pageRoute: options.pageRoute,
         signal: controller.signal,
+        page: options.page === undefined ? undefined : {frame: options.entry.frame !== false},
       },
       dispose: vi.fn(() => controller.abort()),
     };
@@ -47,7 +58,7 @@ import {ScopedPluginStorage} from '../services/storage.service.js';
 
 const emptyBackend = {routes: {}};
 
-function pagePlugin(name: string, route = `/${name}`): LoadedPage {
+function pagePlugin(name: string, route = `/${name}`, frame?: boolean): LoadedPage {
   const entry: PageListEntry = {
     name,
     version: '1.0.0',
@@ -59,6 +70,7 @@ function pagePlugin(name: string, route = `/${name}`): LoadedPage {
     backend: emptyBackend,
     type: 'page',
     route,
+    ...(frame === undefined ? {} : {frame}),
   };
   const createInstance = vi.fn((_container: HTMLElement, _context: PluginContext): PluginInstance => ({
     unmount: vi.fn(),
@@ -135,18 +147,25 @@ async function unmountTracked(component: ReturnType<typeof mount>): Promise<void
   await unmount(component);
 }
 
-async function setup(): Promise<{component: ReturnType<typeof mount>; target: HTMLElement}> {
-  vi.mocked(pluginRegistry).getPages.mockReturnValue([pageA, pageB]);
-  vi.mocked(pluginRegistry).get.mockImplementation((name: string) =>
-    name === 'page-a' ? pageA : name === 'page-b' ? pageB : undefined
-  );
+async function setup(options: {
+  pathname?: string;
+  pages?: LoadedPage[];
+  beforeMount?: (target: HTMLElement) => void;
+} = {}): Promise<{component: ReturnType<typeof mount>; target: HTMLElement}> {
+  const pages = options.pages ?? [pageA, pageB];
 
+  vi.mocked(pluginRegistry).getPages.mockReturnValue(pages);
+  vi.mocked(pluginRegistry).get.mockImplementation((name: string) =>
+    pages.find((candidate) => candidate.entry.name === name)
+  );
+  window.history.replaceState(null, '', options.pathname ?? '/page-a');
   router = services.router.create(pluginRegistry);
-  await router.navigate('/page-a');
+  await router.navigate((options.pathname ?? '/page-a') as `/${string}`);
 
   const target = document.createElement('div');
 
   document.body.appendChild(target);
+  options.beforeMount?.(target);
 
   const component = mount(PagePluginHost, {
     target,
@@ -210,6 +229,10 @@ describe('PagePluginHost', () => {
       child,
       expect.objectContaining({kind: 'page', instanceId: 'page-a:page', pageRoute: expect.anything()}),
     );
+    expect(target.querySelector('h1')?.textContent).toBe('page-a');
+    expect(vi.mocked(createPluginContext).mock.calls[0]?.[0].page).toEqual(
+      expect.objectContaining({setTitle: expect.any(Function), setActions: expect.any(Function)}),
+    );
 
     const pageInstanceId = contextFor(pageA).instanceId;
     const pageStorage = new ScopedPluginStorage(
@@ -235,6 +258,101 @@ describe('PagePluginHost', () => {
 
     await unmountTracked(component);
     expect(pageUnmount).toHaveBeenCalledOnce();
+  });
+
+  it('does not move focus on a direct initial page load', async () => {
+    const focusTarget = document.createElement('button');
+
+    focusTarget.textContent = 'Current focus';
+
+    const {target} = await setup({beforeMount: (mountTarget) => {
+      mountTarget.append(focusTarget);
+      focusTarget.focus();
+    }});
+
+    expect(document.activeElement).toBe(focusTarget);
+    expect(document.activeElement).not.toBe(target.querySelector('h1'));
+  });
+
+  it('keeps focus on child-path changes and moves it to the title when the plugin page changes', async () => {
+    const {target} = await setup();
+    const focusTarget = document.createElement('button');
+
+    focusTarget.textContent = 'Current focus';
+    target.append(focusTarget);
+    focusTarget.focus();
+
+    expect(document.activeElement).toBe(focusTarget);
+
+    await router.navigate('/page-a/settings');
+    flushSync();
+
+    expect(document.activeElement).toBe(focusTarget);
+
+    await router.navigate('/page-b');
+    flushSync();
+    await tick();
+
+    expect(document.activeElement).toBe(target.querySelector('h1'));
+    expect(target.querySelector('h1')?.textContent).toBe('page-b');
+  });
+
+  it('moves focus into a page reached through an in-app navigation signal', async () => {
+    const {target} = await setup({pathname: '/settings'});
+    const focusTarget = document.createElement('button');
+
+    focusTarget.textContent = 'Content link';
+    target.append(focusTarget);
+    focusTarget.focus();
+
+    services.router.markInAppNavigation();
+    await services.router.navigation()?.navigate('/page-a');
+    flushSync();
+    await tick();
+
+    expect(document.activeElement).toBe(target.querySelector('h1'));
+    expect(target.querySelector('h1')?.textContent).toBe('page-a');
+  });
+
+  it('clears the previous plugin header actions and slots when navigating to another page', async () => {
+    const {target} = await setup();
+    const pageHost = vi.mocked(createPluginContext).mock.calls[0]?.[0].page;
+
+    if (pageHost === undefined) {
+      throw new Error('Page host context was not created');
+    }
+
+    const slot = pageHost.useHeaderSlot('after-title');
+    const badge = document.createElement('span');
+
+    badge.textContent = 'Page A badge';
+    slot.append(badge);
+    pageHost.setActions([{id: 'refresh', icon: 'refresh-cw', label: 'Refresh', onClick: (): void => {}}]);
+
+    expect(target.querySelector('.mndw-page-frame__actions')).not.toBeNull();
+    expect(badge.isConnected).toBe(true);
+
+    await router.navigate('/page-b');
+    flushSync();
+
+    expect(target.querySelector('.mndw-page-frame__actions')).toBeNull();
+    expect(badge.isConnected).toBe(false);
+    expect(target.querySelector('.mndw-page-frame__slot')).toBeNull();
+  });
+
+  it('keeps the host title and exposes frame false for a bare page plugin', async () => {
+    const barePage = pagePlugin('bare-page', '/bare-page', false);
+    const {target} = await setup({pathname: '/bare-page', pages: [pageA, pageB, barePage]});
+    const context = contextFor(barePage);
+
+    if (context.kind !== 'page') {
+      throw new Error('Expected a page context');
+    }
+
+    expect(context.page?.frame).toBe(false);
+    expect(target.querySelector('h1')?.textContent).toBe('bare-page');
+    expect(target.querySelector('.mndw-page-frame__header')?.classList.contains('mndw-visually-hidden')).toBe(true);
+    expect(target.querySelector('.mndw-page-frame__actions')).toBeNull();
   });
 
   it('sets the host theme on the plugin container and updates it while mounted', async () => {
@@ -544,6 +662,7 @@ describe('PagePluginHost', () => {
     // Setup variant: navigate with real timers, then fake only the host's status
     // timers before mounting so nothing outside the host clock is faked.
     async function setupWithTimers(): Promise<{component: ReturnType<typeof mount>; target: HTMLElement}> {
+      window.history.replaceState(null, '', '/page-a');
       router = services.router.create(pluginRegistry);
       await router.navigate('/page-a');
 
@@ -598,6 +717,7 @@ describe('PagePluginHost', () => {
 
       const {target} = await setupWithTimers();
 
+      expect(target.querySelector('h1')?.textContent).toBe('page-a');
       expect(target.querySelector('.mndw-page-plugin__notice')).toBeNull();
       expect(target.querySelector('.mndw-page-plugin')?.getAttribute('aria-busy')).toBe('true');
 
@@ -641,6 +761,7 @@ describe('PagePluginHost', () => {
 
       const panel = target.querySelector('.mndw-page-plugin__notice');
 
+      expect(target.querySelector('h1')?.textContent).toBe('page-a');
       expect(panel?.getAttribute('role')).toBe('alert');
       expect(panel?.textContent).toContain(hostT('page-plugin.open-error', {title: 'page-a'}));
       expect(panel?.textContent).toContain(hostT('common.retry'));

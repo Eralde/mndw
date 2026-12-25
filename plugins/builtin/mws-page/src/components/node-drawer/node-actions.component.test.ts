@@ -271,6 +271,25 @@ describe('NodeActionsComponent', () => {
       expect(text(fixture, '[data-notice="reboot"]')).toBeNull();
     });
 
+    it('shows Rebooting… for a reboot only mwsd knows about, and sends nothing on a click', async () => {
+      const {fixture} = render(makeNode({isOnline: false, connectionState: 'rebooting'}));
+
+      expect(button(fixture, 'reboot').textContent?.trim()).toBe('Rebooting…');
+      expect(button(fixture, 'reboot').disabled).toBe(true);
+      expect(text(fixture, '[data-hint="reboot"]')).toBeNull();
+
+      await click(fixture, 'reboot');
+
+      expect(confirm).not.toHaveBeenCalled();
+      expect(rebootNode).not.toHaveBeenCalled();
+
+      fixture.componentRef.setInput('node', makeNode());
+      fixture.detectChanges();
+
+      expect(button(fixture, 'reboot').textContent?.trim()).toBe('Reboot');
+      expect(button(fixture, 'reboot').disabled).toBe(false);
+    });
+
     it('stops waiting after five minutes when the poll never saw the node go offline', async () => {
       vi.useFakeTimers();
 

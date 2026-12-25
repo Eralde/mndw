@@ -109,8 +109,13 @@ export class NodeActionsComponent implements OnDestroy {
   protected readonly notice = signal<Notice | null>(null);
   protected readonly removeError = signal<Notice | null>(null);
 
+  /**
+   * `mwsd` knows about a reboot the local phase does not: after a page reload, or when another browser started it.
+   * The button then behaves as during the local phase.
+   */
+  private readonly rebootingByMwsd = computed(() => this.node().connectionState === 'rebooting');
   protected readonly rebootHint = computed<string | null>(() => {
-    if (this.rebootPhase() !== 'idle') {
+    if (this.rebootPhase() !== 'idle' || this.rebootingByMwsd()) {
       return null;
     }
 
@@ -128,6 +133,7 @@ export class NodeActionsComponent implements OnDestroy {
       || node.cid === null
       || this.rebootHint() !== null
       || this.rebootPhase() !== 'idle'
+      || this.rebootingByMwsd()
       || this.removePhase() !== 'idle';
   });
   protected readonly removeDisabled = computed(() => {
@@ -149,7 +155,9 @@ export class NodeActionsComponent implements OnDestroy {
   protected rebootLabel(): string {
     const phase = this.rebootPhase();
 
-    return this.t(phase === 'sending' || phase === 'waiting' ? 'node-actions.rebooting' : 'node-actions.reboot');
+    const rebooting = phase === 'sending' || phase === 'waiting' || this.rebootingByMwsd();
+
+    return this.t(rebooting ? 'node-actions.rebooting' : 'node-actions.reboot');
   }
 
   protected removeLabel(): string {

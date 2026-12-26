@@ -31,6 +31,7 @@ const installStateSchema = z.enum([
 const timeSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/).refine((value) => {
   return !Number.isNaN(Date.parse(value));
 });
+const levelSchema = z.string().regex(/^(0|0\.\d+|[1-9]\d*)$/);
 const keyIdSchema = z.string().regex(/^[0-9a-f]{16}$/);
 const MAX_ARCHIVE_BYTES = 10 * 1024 * 1024;
 
@@ -68,6 +69,8 @@ const catalogPluginSchema = z.object({
   installState: installStateSchema,
   installedVersion: z.string().nullable(),
   updateAvailable: z.boolean(),
+  /** Each mndw level with an installable version of the plugin for this device, oldest first. */
+  levels: z.array(levelSchema),
 }).superRefine((row, context) => {
   const issue = (message: string): void => context.addIssue({code: 'custom', message});
 

@@ -286,3 +286,32 @@ describe('pendingUpdate', () => {
     expect(() => decodeMgmtListEntry({...widgetEntry, pendingUpdate})).toThrow();
   });
 });
+
+describe('repository data on a list entry', () => {
+  const origin = {keyId: '0123456789abcdef', authorId: 'a-7k2m9x', sha256: 'a'.repeat(64)};
+  const registryEntry = {...widgetEntry, source: 'registry', origin};
+
+  it('decodes the offered update and the withdrawn mark, and omits them when absent', () => {
+    const repositoryUpdate = {version: '1.1.0', reviewRequired: true};
+    const withdrawn = {reason: 'Corrupts the saved settings', security: false};
+    const decoded = decodeMgmtListEntry({...registryEntry, repositoryUpdate, withdrawn});
+
+    expect(decoded.repositoryUpdate).toEqual(repositoryUpdate);
+    expect(decoded.withdrawn).toEqual(withdrawn);
+    expect(decodeMgmtListEntry(registryEntry)).not.toHaveProperty('repositoryUpdate');
+    expect(decodeMgmtListEntry(registryEntry)).not.toHaveProperty('withdrawn');
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['an update without reviewRequired', {repositoryUpdate: {version: '1.1.0'}}],
+    ['an update with a non-boolean reviewRequired', {repositoryUpdate: {version: '1.1.0', reviewRequired: 'yes'}}],
+    ['a withdrawn mark without security', {withdrawn: {reason: 'Broken'}}],
+    ['a withdrawn mark with an empty reason', {withdrawn: {reason: '', security: true}}],
+    ['an update on a plugin that is not from a repository', {source: 'upload', origin: undefined, repositoryUpdate: {
+      version: '1.1.0',
+      reviewRequired: false,
+    }}],
+  ])('refuses %s', (_defect, change) => {
+    expect(() => decodeMgmtListEntry({...registryEntry, ...change})).toThrow();
+  });
+});

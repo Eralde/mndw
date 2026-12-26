@@ -192,15 +192,39 @@ const pendingUpdateSchema = z.object({
   entry: stagedEntrySchema,
 });
 
-/** Present only on an approved plugin that has a staged update waiting for the operator. */
-const pendingUpdateField = {pendingUpdate: pendingUpdateSchema.optional()};
+/** The update the stored repository index offers an approved plugin installed from the active repository. */
+const repositoryUpdateSchema = z.object({
+  version: z.string(),
+  /** Predicted from the index manifest; the answer to staging decides. */
+  reviewRequired: z.boolean(),
+});
 
-const widgetListEntrySchema = z.object({...widgetFields, ...pendingUpdateField});
-const pageListEntrySchema = z.object({...pageFields, ...pendingUpdateField});
+/** The repository withdrew the installed version. */
+const withdrawnSchema = z.object({
+  reason: z.string().min(1),
+  security: z.boolean(),
+});
 
-export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEntrySchema, pageListEntrySchema]).refine(
-  (entry) => entry.origin === undefined || entry.source === 'registry',
-);
+/**
+ * Present only on an approved plugin that has a staged update waiting for the operator, and on a repository plugin
+ * the stored index has something to say about.
+ */
+const listEntryFields = {
+  pendingUpdate: pendingUpdateSchema.optional(),
+  repositoryUpdate: repositoryUpdateSchema.optional(),
+  withdrawn: withdrawnSchema.optional(),
+};
+
+const widgetListEntrySchema = z.object({...widgetFields, ...listEntryFields});
+const pageListEntrySchema = z.object({...pageFields, ...listEntryFields});
+
+export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEntrySchema, pageListEntrySchema])
+  .refine(
+    (entry) => entry.origin === undefined || entry.source === 'registry',
+  )
+  .refine(
+    (entry) => (entry.repositoryUpdate === undefined && entry.withdrawn === undefined) || entry.source === 'registry',
+  );
 
 export const mgmtListSchema = z.object({plugins: z.array(pluginListEntrySchema)});
 
@@ -209,6 +233,8 @@ export type PluginBackendDescriptor = z.infer<typeof backendDescriptorSchema>;
 export type PluginActivationBlocker = z.infer<typeof activationBlockerSchema>;
 export type PluginApprovalReview = z.infer<typeof approvalReviewSchema>;
 export type PluginPendingUpdate = z.infer<typeof pendingUpdateSchema>;
+export type PluginRepositoryUpdate = z.infer<typeof repositoryUpdateSchema>;
+export type PluginWithdrawn = z.infer<typeof withdrawnSchema>;
 export type PluginUpdateChanges = z.infer<typeof updateChangesSchema>;
 export type PluginStagedEntry = z.infer<typeof stagedEntrySchema>;
 export type WidgetListEntry = z.infer<typeof widgetListEntrySchema>;

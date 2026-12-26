@@ -267,16 +267,23 @@ func TestUpdateChangesOriginRules(t *testing.T) {
 		wantFiles    bool
 		wantAuthor   bool
 		wantSource   bool
+		wantDeclared bool
 	}{
 		{name: "same author, changed files", oldOrigin: installed, newOrigin: sameAuthor, wantFiles: true},
-		{name: "same author, added capability", oldOrigin: installed, newOrigin: sameAuthor, wantApproval: true, wantFiles: true,
+		{name: "same author, added capability", oldOrigin: installed, newOrigin: sameAuthor, wantApproval: true,
+			wantFiles: true, wantDeclared: true,
 			change: func(m *manifest.Manifest) { m.Capabilities = []string{"events:wan", "exec:./probe"} }},
-		{name: "same author, changed backend setting", oldOrigin: installed, newOrigin: sameAuthor, wantApproval: true, wantFiles: true,
+		{name: "same author, changed backend setting", oldOrigin: installed, newOrigin: sameAuthor, wantApproval: true,
+			wantFiles: true, wantDeclared: true,
 			change: func(m *manifest.Manifest) { m.Backend.Command = "backend/next" }},
-		{name: "different author", oldOrigin: installed, newOrigin: otherAuthor, wantApproval: true, wantFiles: true, wantAuthor: true},
-		{name: "different key", oldOrigin: installed, newOrigin: otherKey, wantApproval: true, wantFiles: true, wantSource: true},
-		{name: "repository to file", oldOrigin: installed, wantApproval: true, wantFiles: true, wantSource: true},
-		{name: "file to repository", newOrigin: installed, wantApproval: true, wantFiles: true, wantSource: true},
+		{name: "different author", oldOrigin: installed, newOrigin: otherAuthor, wantApproval: true, wantFiles: true,
+			wantAuthor: true, wantDeclared: true},
+		{name: "different key", oldOrigin: installed, newOrigin: otherKey, wantApproval: true, wantFiles: true,
+			wantSource: true, wantDeclared: true},
+		{name: "repository to file", oldOrigin: installed, wantApproval: true, wantFiles: true, wantSource: true,
+			wantDeclared: true},
+		{name: "file to repository", newOrigin: installed, wantApproval: true, wantFiles: true, wantSource: true,
+			wantDeclared: true},
 		{name: "file to file", wantApproval: true, wantFiles: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -285,6 +292,12 @@ func TestUpdateChangesOriginRules(t *testing.T) {
 
 			if tc.change != nil {
 				tc.change(&newManifest)
+			}
+
+			declared, _ := declaredChanges(&oldManifest, tc.oldOrigin, &newManifest, tc.newOrigin)
+
+			if declared.NeedsApproval != tc.wantDeclared {
+				t.Fatalf("declared changes = %+v; want needsApproval=%v", declared, tc.wantDeclared)
 			}
 
 			oldDir := t.TempDir()

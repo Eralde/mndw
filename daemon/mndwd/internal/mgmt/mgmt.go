@@ -266,9 +266,11 @@ func New(cfg Config) *Handler {
 	if platform.GOARCH == "" {
 		platform.GOARCH = runtime.GOARCH
 	}
+
 	if cfg.DaemonVersion == "" {
 		cfg.DaemonVersion = "dev"
 	}
+
 	if cfg.RepositoryTarget == "" {
 		cfg.RepositoryTarget = repositoryTargetForGOARCH(platform.GOARCH)
 	}
@@ -276,6 +278,7 @@ func New(cfg Config) *Handler {
 	logger := cfg.Logger
 	publisher := managementPublisher{publisher: cfg.EventPublisher, logger: logger}
 	repositoryService := cfg.RepositoryService
+
 	if service, ok := repositoryService.(*pluginrepo.Service); ok && service == nil {
 		repositoryService = nil
 	}
@@ -414,6 +417,11 @@ type ListEntry struct {
 	// while it is disabled.
 	ActivationBlockers []ActivationBlocker `json:"activationBlockers,omitempty"`
 	Lock               *PluginLock         `json:"lock,omitempty"`
+	// RepositoryUpdate is the newer version the stored repository index offers an approved plugin installed from the
+	// active repository; Withdrawn says the repository withdrew the installed version. Both come from the stored
+	// index, without a network request.
+	RepositoryUpdate *repositoryUpdateView `json:"repositoryUpdate,omitempty"`
+	Withdrawn        *withdrawnView        `json:"withdrawn,omitempty"`
 }
 
 func (h *pluginsAPI) handleList(w http.ResponseWriter, r *http.Request) {
@@ -442,12 +450,15 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 	}
 
 	builtinsByName := make(map[string]*registry.Plugin, len(builtinPlugins))
+	builtinNames := make(map[string]struct{}, len(builtinPlugins))
 
 	for _, plugin := range builtinPlugins {
 		builtinsByName[plugin.Name] = plugin
+		builtinNames[plugin.Name] = struct{}{}
 	}
 
 	entries := make([]ListEntry, 0, len(snap.Plugins))
+	repositoryData := h.repositoryListData(builtinNames)
 
 	for _, p := range snap.Plugins {
 		if p.Source == state.SourceBuiltin {
@@ -478,6 +489,8 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 		}
 
 		entry := h.entryFromWithOptions(m, p.Source, p.Origin, p.Approval, p.Enabled, dir, p.InstalledAt, p.Name, true)
+
+		repositoryData.annotate(&entry, p)
 
 		if p.Approval == state.ApprovalApproved && !p.RemovalPending && p.PendingUpdate != nil &&
 			p.PendingUpdate.Phase == state.PendingUpdatePhaseStaged {

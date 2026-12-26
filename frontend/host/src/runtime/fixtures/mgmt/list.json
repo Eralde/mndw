@@ -20,7 +20,7 @@
       "enabled": true,
       "installedAt": "2026-09-01T09:30:00Z",
       "origin": {
-        "keyId": "0123456789abcdef",
+        "keyId": "7af2c35dafbd16ba",
         "authorId": "a-7k2m9x",
         "authorName": "Alpha Team",
         "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
@@ -58,7 +58,7 @@
           "approval": "approved",
           "enabled": true,
           "origin": {
-            "keyId": "0123456789abcdef",
+            "keyId": "7af2c35dafbd16ba",
             "authorId": "a-p4q8r2",
             "authorName": "Other Team",
             "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
@@ -89,6 +89,10 @@
         "sharedDependencies": {
           "rxjs": "7.8.2"
         }
+      },
+      "repositoryUpdate": {
+        "version": "1.3.0",
+        "reviewRequired": true
       }
     },
     {
@@ -471,6 +475,73 @@
       },
       "backend": {
         "routes": {}
+      }
+    },
+    {
+      "name": "theta-yanked",
+      "type": "widget",
+      "version": "2.0.0",
+      "label": "Theta",
+      "entry": "index.js",
+      "source": "registry",
+      "approval": "approved",
+      "enabled": true,
+      "installedAt": "2026-09-01T09:30:00Z",
+      "origin": {
+        "keyId": "7af2c35dafbd16ba",
+        "authorId": "a-r5t9w3",
+        "authorName": "Theta Team",
+        "sha256": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+      },
+      "size": {
+        "w": 4,
+        "h": 3
+      },
+      "backend": {
+        "routes": {}
+      },
+      "pendingUpdate": {
+        "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "version": "2.0.1",
+        "uploadedAt": "2026-09-01T10:30:00Z",
+        "size": 1024,
+        "needsApproval": false,
+        "changes": {
+          "needsApproval": false,
+          "backendFiles": false,
+          "otherFiles": true
+        },
+        "entry": {
+          "name": "theta-yanked",
+          "type": "widget",
+          "version": "2.0.1",
+          "label": "Theta",
+          "entry": "index.js",
+          "source": "registry",
+          "approval": "approved",
+          "enabled": true,
+          "origin": {
+            "keyId": "7af2c35dafbd16ba",
+            "authorId": "a-r5t9w3",
+            "authorName": "Theta Team",
+            "sha256": "9999999999999999999999999999999999999999999999999999999999999999"
+          },
+          "size": {
+            "w": 4,
+            "h": 3
+          },
+          "backend": {
+            "routes": {}
+          }
+        }
+      },
+      "repositoryUpdate": {
+        "version": "2.0.1",
+        "reviewRequired": false
+      },
+      "withdrawn": {
+        "reason": "Corrupts the saved settings",
+        "security": true
       }
     },
     {

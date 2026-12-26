@@ -72,22 +72,9 @@ func updateChangesFor(
 		return changes, errors.New("update manifests are required")
 	}
 
-	trusted := false
-
-	switch {
-	case oldOrigin == nil && newOrigin == nil:
-	case oldOrigin == nil || newOrigin == nil || oldOrigin.KeyID != newOrigin.KeyID:
-		changes.SourceChanged = true
-	case oldOrigin.AuthorID != newOrigin.AuthorID:
-		changes.AuthorChanged = true
-	default:
-		trusted = true
-	}
+	changes, trusted := declaredChanges(oldManifest, oldOrigin, newManifest, newOrigin)
 
 	if newManifest.Backend.Kind == manifest.BackendKindNone {
-		changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
-		changes.NeedsApproval = len(changes.AddedCapabilities) > 0 || changes.AuthorChanged || changes.SourceChanged
-
 		return changes, nil
 	}
 
@@ -125,16 +112,44 @@ func updateChangesFor(
 		changes.OtherFiles = oldOther != newOther
 	}
 
-	changes.BackendSettings = compareBackendSettings(oldManifest.Backend, newManifest.Backend)
-	changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
-	changes.NeedsApproval = len(changes.BackendSettings) > 0 || len(changes.AddedCapabilities) > 0 ||
-		changes.AuthorChanged || changes.SourceChanged
-
 	if !trusted {
 		changes.NeedsApproval = changes.NeedsApproval || changes.BackendFiles || changes.OtherFiles
 	}
 
 	return changes, nil
+}
+
+// declaredChanges applies the manifest and origin part of the update review rule. File hashes are added by
+// updateChangesFor; repositoryUpdate uses this same result without downloading files.
+func declaredChanges(
+	oldManifest *manifest.Manifest,
+	oldOrigin *state.PluginOrigin,
+	newManifest *manifest.Manifest,
+	newOrigin *state.PluginOrigin,
+) (updateChanges, bool) {
+	changes := updateChanges{}
+	trusted := false
+
+	switch {
+	case oldOrigin == nil && newOrigin == nil:
+	case oldOrigin == nil || newOrigin == nil || oldOrigin.KeyID != newOrigin.KeyID:
+		changes.SourceChanged = true
+	case oldOrigin.AuthorID != newOrigin.AuthorID:
+		changes.AuthorChanged = true
+	default:
+		trusted = true
+	}
+
+	changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
+
+	if newManifest.Backend.Kind != manifest.BackendKindNone {
+		changes.BackendSettings = compareBackendSettings(oldManifest.Backend, newManifest.Backend)
+	}
+
+	changes.NeedsApproval = len(changes.AddedCapabilities) > 0 || changes.AuthorChanged || changes.SourceChanged ||
+		len(changes.BackendSettings) > 0
+
+	return changes, trusted
 }
 
 func hasExecCapability(capabilities []string) bool {

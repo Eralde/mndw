@@ -20,6 +20,7 @@ import (
 
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
+	"mndwd/internal/pluginrepo"
 	"mndwd/internal/state"
 )
 
@@ -65,6 +66,37 @@ const goldenEtaHostedManifest = `{"manifestVersion":1,"name":"eta-hosted","versi
 // eta-blocked is a service backend whose persistent-RCI write activation is unmet: it carries
 // both blocker shapes, with and without a prerequisite.
 const goldenEtaBlockedManifest = `{"manifestVersion":1,"name":"eta-blocked","version":"1.1.0","type":"page","label":"Eta","entry":"index.js","route":"/eta","frame":false,"widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
+
+// theta-yanked is installed from the repository at a version the repository withdrew; the update it offers and the
+// one staged for it keep its author, so the staged update needs only a plain confirmation.
+const goldenThetaYankedManifest = `{"manifestVersion":1,"name":"theta-yanked","version":"2.0.0","type":"widget","label":"Theta","entry":"index.js","size":{"w":4,"h":3}}`
+
+const goldenThetaUpdateManifest = `{"manifestVersion":1,"name":"theta-yanked","version":"2.0.1","type":"widget","label":"Theta","entry":"index.js","size":{"w":4,"h":3}}`
+
+// goldenRepositoryIndex is what the stored repository index offers the plugins seeded below: a newer version by
+// another author for alpha-page, and a fixed version for theta-yanked whose installed version is withdrawn.
+func goldenRepositoryIndex() *pluginrepo.Index {
+	thetaWithdrawn := repositoryVersion("theta-yanked", "2.0.0", "0.7", "any", goldenThetaYankedManifest, []byte("theta-2.0.0"))
+	thetaWithdrawn.Yanked = &pluginrepo.Yanked{Reason: "Corrupts the saved settings", Security: true}
+
+	return &pluginrepo.Index{Plugins: []pluginrepo.Plugin{
+		{
+			Name: "alpha-page", Author: pluginrepo.Author{ID: "a-p4q8r2", Name: "Other Team"},
+			Source: "https://example.org/alpha", License: "MIT",
+			Versions: []pluginrepo.Version{
+				repositoryVersion("alpha-page", "1.3.0", "0.7", "any", goldenAlphaUpdateManifest, []byte("alpha-1.3.0")),
+			},
+		},
+		{
+			Name: "theta-yanked", Author: pluginrepo.Author{ID: "a-r5t9w3", Name: "Theta Team"},
+			Source: "https://example.org/theta", License: "MIT",
+			Versions: []pluginrepo.Version{
+				thetaWithdrawn,
+				repositoryVersion("theta-yanked", "2.0.1", "0.7", "any", goldenThetaUpdateManifest, []byte("theta-2.0.1")),
+			},
+		},
+	}}
+}
 
 func seedGoldenPlugin(t *testing.T, store *state.Store, name string, approval state.Approval, enabled bool, manifestJSON string, installedAt time.Time) {
 	t.Helper()
@@ -188,8 +220,16 @@ func TestWireGoldenFixtures(t *testing.T) {
 			},
 		},
 	}}
+	repositoryKey, repositoryKeyID := readRepositoryKey(t, "test.pub")
 	srv, store, _, cfg := newLifecycleHarnessWith(t, runtime, &capabilityTestController{available: true}, func(cfg *Config) {
 		cfg.ActivationGates = unmetWriteActivationGates()
+		cfg.DefaultRepository = pluginrepo.Repo{URL: "https://plugins.example.org/", Keys: []string{repositoryKey}}
+		cfg.DaemonVersion = "0.7.0"
+		cfg.RepositoryTarget = "aarch64"
+		cfg.RepositoryService = &fakeRepositoryService{
+			index:  goldenRepositoryIndex(),
+			status: pluginrepo.Status{Result: pluginrepo.ResultOK, KeyID: repositoryKeyID},
+		}
 	})
 
 	installedAt := time.Date(2026, 9, 1, 9, 30, 0, 0, time.UTC)
@@ -201,12 +241,19 @@ func TestWireGoldenFixtures(t *testing.T) {
 	seedGoldenPlugin(t, store, "epsilon-backoff", state.ApprovalApproved, true, goldenEpsilonBackoffManifest, installedAt)
 	seedGoldenPlugin(t, store, "eta-hosted", state.ApprovalApproved, true, goldenEtaHostedManifest, installedAt)
 	seedGoldenPlugin(t, store, "eta-blocked", state.ApprovalApproved, true, goldenEtaBlockedManifest, installedAt)
+	seedGoldenPlugin(t, store, "theta-yanked", state.ApprovalApproved, true, goldenThetaYankedManifest, installedAt)
 
 	if err := store.Mutate(func(st *state.State) error {
 		plugin := st.Plugins["alpha-page"]
 		plugin.Source = state.SourceRegistry
 		plugin.Origin = &state.PluginOrigin{
-			KeyID: "0123456789abcdef", AuthorID: "a-7k2m9x", AuthorName: "Alpha Team", SHA256: strings.Repeat("c", 64),
+			KeyID: repositoryKeyID, AuthorID: "a-7k2m9x", AuthorName: "Alpha Team", SHA256: strings.Repeat("c", 64),
+		}
+
+		theta := st.Plugins["theta-yanked"]
+		theta.Source = state.SourceRegistry
+		theta.Origin = &state.PluginOrigin{
+			KeyID: repositoryKeyID, AuthorID: "a-r5t9w3", AuthorName: "Theta Team", SHA256: strings.Repeat("f", 64),
 		}
 
 		return nil
@@ -216,6 +263,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 
 	updateDigest := strings.Repeat("a", 64)
 	alphaUpdateDigest := strings.Repeat("b", 64)
+	thetaUpdateDigest := strings.Repeat("c", 64)
 
 	if err := store.Mutate(func(st *state.State) error {
 		st.Plugins["alpha-page"].PendingUpdate = &state.PendingUpdate{
@@ -224,7 +272,16 @@ func TestWireGoldenFixtures(t *testing.T) {
 			Changes: json.RawMessage(`{"needsApproval":true,"backendFiles":false,"otherFiles":false,"authorChanged":true}`),
 			Phase:   state.PendingUpdatePhaseStaged,
 			Origin: &state.PluginOrigin{
-				KeyID: "0123456789abcdef", AuthorID: "a-p4q8r2", AuthorName: "Other Team", SHA256: strings.Repeat("d", 64),
+				KeyID: repositoryKeyID, AuthorID: "a-p4q8r2", AuthorName: "Other Team", SHA256: strings.Repeat("d", 64),
+			},
+		}
+		st.Plugins["theta-yanked"].PendingUpdate = &state.PendingUpdate{
+			Digest: thetaUpdateDigest, Version: "2.0.1", Manifest: json.RawMessage(goldenThetaUpdateManifest),
+			UploadedAt: time.Date(2026, 9, 1, 10, 30, 0, 0, time.UTC), Size: 1024,
+			Changes: json.RawMessage(`{"needsApproval":false,"backendFiles":false,"otherFiles":true}`),
+			Phase:   state.PendingUpdatePhaseStaged,
+			Origin: &state.PluginOrigin{
+				KeyID: repositoryKeyID, AuthorID: "a-r5t9w3", AuthorName: "Theta Team", SHA256: strings.Repeat("9", 64),
 			},
 		}
 		st.Plugins["beta-service"].PendingUpdate = &state.PendingUpdate{
@@ -261,6 +318,10 @@ func TestWireGoldenFixtures(t *testing.T) {
 
 	if err := os.MkdirAll(filepath.Join(cfg.StagingDir, updateStageName("alpha-page", alphaUpdateDigest)), 0o755); err != nil {
 		t.Fatalf("create staged page update directory: %v", err)
+	}
+
+	if err := os.MkdirAll(filepath.Join(cfg.StagingDir, updateStageName("theta-yanked", thetaUpdateDigest)), 0o755); err != nil {
+		t.Fatalf("create staged plain update directory: %v", err)
 	}
 
 	// alpha-page's names: a nested and a flat catalog, one locale without a description.

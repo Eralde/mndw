@@ -10,7 +10,7 @@ import widgetTemplate from './components/mws-summary-widget/mws-summary-widget.c
 import {createInstance} from './index';
 import {loadFixture} from './fixtures/load';
 import {fakeBackend} from './test-support/fake-backend';
-import {HOST} from './test-support/mws-data-test-support';
+import {HOST, fixtureClientsSnapshot} from './test-support/mws-data-test-support';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 
@@ -67,10 +67,6 @@ describe('mws summary widget instance', () => {
         })));
       }
 
-      if (query.path === 'show.device-list') {
-        return of(loadFixture('show-device-list.json'));
-      }
-
       if (query.path === 'show.version') {
         return of(loadFixture('show-version.json'));
       }
@@ -91,6 +87,7 @@ describe('mws summary widget instance', () => {
       device: {
         info: {...HOST, deviceName: '', hasComponent: (name) => name === 'mws'},
         rci: {queue: queue as unknown as PluginRciManager['queue']},
+        domain: {clients: {snapshot: fixtureClientsSnapshot()}},
       },
     });
 
@@ -103,7 +100,7 @@ describe('mws summary widget instance', () => {
     const instance = await createInstance(el, fixture.context);
 
     await vi.waitFor(() => {
-      expect(queue).toHaveBeenCalledTimes(2);
+      expect(queue).toHaveBeenCalledOnce();
     });
     await vi.waitFor(() => {
       expect(el.textContent).toContain('2 / 3');
@@ -206,7 +203,7 @@ describe('mws summary widget instance', () => {
 
     expect(nativeButton?.tabIndex).toBe(0);
     expect(backendCall).not.toHaveBeenCalled();
-    expect(queue.mock.calls.map(([query]) => query.path)).toEqual(['show.mws.member', 'show.device-list']);
+    expect(queue.mock.calls.map(([query]) => query.path)).toEqual(['show.mws.member']);
 
     updateAvailable = false;
 

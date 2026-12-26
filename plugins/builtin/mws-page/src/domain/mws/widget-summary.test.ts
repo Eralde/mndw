@@ -1,12 +1,13 @@
 import {describe, expect, it} from 'vitest';
-import {normalizeDeviceHosts, normalizeMembers} from '../../api/normalize';
+import {normalizeMembers} from '../../api/normalize';
 import {loadFixture} from '../../fixtures/load';
+import {connectionFixtureHosts, fixtureHosts} from '../../test-support/mws-data-test-support';
 import {summarizeMwsWidget} from './widget-summary';
 
 describe('summarizeMwsWidget', () => {
   it('counts the online controller with online nodes and includes it in the total', () => {
     const members = normalizeMembers(loadFixture('show-mws-member.json'));
-    const clients = normalizeDeviceHosts(loadFixture('show-device-list.json'));
+    const clients = fixtureHosts();
     const offlineMember = {...members[1], backhaul: null};
     const summary = summarizeMwsWidget([members[0], offlineMember], clients);
 
@@ -50,7 +51,7 @@ describe('summarizeMwsWidget', () => {
 
   it('assigns fixture clients by unique member cid and keeps offline nodes in the list', () => {
     const members = normalizeMembers(loadFixture('show-mws-member.json'));
-    const clients = normalizeDeviceHosts(loadFixture('show-device-list-connections.json'));
+    const clients = connectionFixtureHosts();
     const cabledClient = clients.find((client) => client.name === 'Hero 4G+');
     const cabledCid = cabledClient?.mwsCid;
 
@@ -89,7 +90,7 @@ describe('summarizeMwsWidget', () => {
   });
 
   it('returns an empty state when the normalized member list has no extenders', () => {
-    const clients = normalizeDeviceHosts(loadFixture('show-device-list.json'));
+    const clients = fixtureHosts();
 
     expect(summarizeMwsWidget([], clients)).toEqual({kind: 'empty'});
   });

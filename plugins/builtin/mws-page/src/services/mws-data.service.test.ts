@@ -1,11 +1,15 @@
 import {TestBed} from '@angular/core/testing';
-import {BackendBadGateway} from '@mndw/sdk';
+import {BackendBadGateway, ClientsReadError} from '@mndw/sdk';
+import {createTestPluginContext} from '@mndw/sdk/testing';
 import {Subject, firstValueFrom, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MwsMemberResult} from '../api/mws-api.service';
 import {findNodeById} from '../domain/mws/map-builder';
 import {
+  clientsRecording,
+  connectionFixtureClientsSnapshot,
   fakeBackend,
+  fixtureClientsSnapshot,
   goodApi,
   makeLiveService,
   makeLiveServiceWithBackend,
@@ -32,10 +36,13 @@ describe('MwsDataService', () => {
   it('refreshes map data every three seconds', async () => {
     const api = goodApi();
     const service = makeLiveService(api);
+    const recorded = clientsRecording(service);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(POLL_INTERVAL_MS).toBe(3_000);
+    expect(recorded.watch).toHaveBeenCalledWith({intervalMs: 3_000});
+    expect(recorded.activeWatches()).toBe(1);
     expect(api.showMwsMember).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
@@ -163,22 +170,76 @@ describe('MwsDataService', () => {
     expect(service.phase()).toBe('error');
   });
 
-  it('keeps the last good map and raises pollError on a later failure, then clears it', async () => {
+  it('keeps the last good map and raises pollError on a later poll failure, then clears it', async () => {
     const api = goodApi();
     const service = makeLiveService(api);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(service.phase()).toBe('ready');
+    expect(service.pollError()).toBe(false);
+    expect(service.roots()[0].name).toBe('My Router');
 
-    api.showDeviceList.mockReturnValueOnce(throwError(() => new Error('boom')));
+    api.showMwsMember.mockReturnValueOnce(throwError(() => new Error('boom')));
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     expect(service.phase()).toBe('ready');
     expect(service.pollError()).toBe(true);
-    expect(service.roots()).toHaveLength(1);
+    expect(service.roots()[0].name).toBe('My Router');
+    expect(service.roots()[0].clients).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(service.phase()).toBe('ready');
     expect(service.pollError()).toBe(false);
+    expect(service.roots()[0].name).toBe('My Router');
+  });
+
+  it('keeps the last good map and raises pollError on a later clients failure, then clears it', async () => {
+    const fixture = createTestPluginContext({device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}}}});
+    const clients = fixture.clients;
+
+    if (clients === undefined) {
+      throw new Error('expected the test clients fixture');
+    }
+
+    const api = goodApi();
+    const service = makeLiveService(api, fixture);
+
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.phase()).toBe('ready');
+    expect(service.pollError()).toBe(false);
+    expect(service.roots()[0].clients).toHaveLength(1);
+
+    clients.setState({error: new ClientsReadError('NO_ANSWER', 'boom')});
+    expect(service.phase()).toBe('ready');
+    expect(service.pollError()).toBe(true);
+    expect(service.roots()[0].clients).toHaveLength(1);
+
+    clients.setState({error: null});
+    expect(service.pollError()).toBe(false);
+  });
+
+  it('applies client snapshots from clients.watch to the map', async () => {
+    const fixture = createTestPluginContext({device: {domain: {clients: {}}}});
+    const clients = fixture.clients;
+
+    if (clients === undefined) {
+      throw new Error('expected the test clients fixture');
+    }
+
+    const service = makeLiveService(goodApi(), fixture);
+
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.phase()).toBe('loading');
+
+    clients.setSnapshot(fixtureClientsSnapshot());
+    expect(service.phase()).toBe('ready');
+    expect(service.roots()[0].clients).toHaveLength(1);
+    expect(service.roots()[0].clients[0].name).toBe('Client A');
+
+    clients.setSnapshot(connectionFixtureClientsSnapshot());
+    expect(service.roots()[0].clients).toHaveLength(7);
   });
 
   it('keeps an extender dual-band across a poll that lists it without capabilities', async () => {
@@ -282,7 +343,10 @@ describe('MwsDataService', () => {
 
   it('refreshes immediately when polling is idle', async () => {
     const api = goodApi();
-    const service = makeLiveService(api);
+    const fixture = createTestPluginContext({
+      device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}}},
+    });
+    const service = makeLiveService(api, fixture);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -291,6 +355,7 @@ describe('MwsDataService', () => {
     service.refreshNow();
 
     expect(api.showMwsMember).toHaveBeenCalledTimes(2);
+    expect(fixture.clients?.refreshCalls).toHaveLength(1);
   });
 
   it('coalesces refresh requests that arrive during an active poll', async () => {
@@ -352,12 +417,15 @@ describe('MwsDataService', () => {
     api.showMwsMember.mockReturnValueOnce(pendingMembers);
 
     const service = makeLiveService(api);
+    const recorded = clientsRecording(service);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
+    expect(recorded.activeWatches()).toBe(1);
     service.refreshNow();
 
     TestBed.resetTestingModule();
+    expect(recorded.activeWatches()).toBe(0);
     pendingMembers.next({kind: 'ok', members: []});
     pendingMembers.complete();
     await vi.advanceTimersByTimeAsync(0);

@@ -7,7 +7,7 @@ import {
   MWS_WIDGET_HAS_COMPONENT,
   MwsSummaryWidgetService,
 } from './services/mws-summary-widget.service';
-import {HOST_NAVIGATION, RCI_MANAGER} from './tokens';
+import {DEVICE_CLIENTS, HOST_NAVIGATION, RCI_MANAGER} from './tokens';
 
 export function createMwsSummaryWidgetInstance(
   el: HTMLElement,
@@ -28,6 +28,7 @@ export function createMwsSummaryWidgetInstance(
         {provide: HOST_NAVIGATION, useValue: ctx.navigation},
         {provide: MWS_WIDGET_HAS_COMPONENT, useValue: ctx.device.info.hasComponent('mws')},
         {provide: MWS_WIDGET_CONTROLLER_NAME, useValue: ctx.device.info.deviceName},
+        {provide: DEVICE_CLIENTS, useValue: ctx.device.domain.clients},
         MwsApiService,
         MwsSummaryWidgetService,
         provideTranslator(ctx.i18n),

@@ -6,12 +6,13 @@ import {By} from '@angular/platform-browser';
 import {type TestI18n, type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {of} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {normalizeDeviceHosts, normalizeMembers} from '../../api/normalize';
+import {normalizeMembers} from '../../api/normalize';
 import type {MwsWlanNetwork} from '../../api/rci.types';
 import {buildMap, findNodeById} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import type {WlanSecurity} from '../../domain/mws/node-alerts';
 import {loadFixture} from '../../fixtures/load';
+import {fixtureHosts} from '../../test-support/mws-data-test-support';
 import {idleNodeHistoryProviders} from '../../test-support/node-history-test-support';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {MwsDataService} from '../../services/mws-data.service';
@@ -55,7 +56,7 @@ const security = (...networks: MwsWlanNetwork[]): WlanSecurity => ({networks, ra
 function roots(): MwsNode[] {
   return buildMap(
     normalizeMembers(loadFixture('show-mws-member.json')),
-    normalizeDeviceHosts(loadFixture('show-device-list.json')),
+    fixtureHosts(),
     CONTROLLER,
   );
 }

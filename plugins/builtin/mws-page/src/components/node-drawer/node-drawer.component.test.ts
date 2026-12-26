@@ -6,12 +6,13 @@ import {By} from '@angular/platform-browser';
 import {type TestI18n, type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {normalizeDeviceHosts, normalizeMembers} from '../../api/normalize';
+import {normalizeMembers} from '../../api/normalize';
 import type {LoadSettings, NodeLoadResult} from '../../domain/mws/airtime-load';
 import {DualBandMemory} from '../../domain/mws/dual-band-memory';
 import {buildMap, findNodeById} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import {loadFixture} from '../../fixtures/load';
+import {fixtureHosts} from '../../test-support/mws-data-test-support';
 import {idleNodeHistoryProviders} from '../../test-support/node-history-test-support';
 import {type ExtraFeaturesAvailability, MwsDataService} from '../../services/mws-data.service';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
@@ -40,7 +41,7 @@ const CONTROLLER: ControllerInfo = {
 function roots(): MwsNode[] {
   return buildMap(
     normalizeMembers(loadFixture('show-mws-member.json')),
-    normalizeDeviceHosts(loadFixture('show-device-list.json')),
+    fixtureHosts(),
     CONTROLLER,
   );
 }
@@ -1498,7 +1499,7 @@ describe('NodeDrawerComponent', () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
     const memory = new DualBandMemory();
     const members = normalizeMembers(loadFixture('show-mws-member.json'));
-    const hosts = normalizeDeviceHosts(loadFixture('show-device-list.json'));
+    const hosts = fixtureHosts();
     const mac = '02:7d:4a:91:c3:21';
     const nodeFromPoll = (withCapabilities: boolean): MwsNode => {
       const polled = members.map((member) =>

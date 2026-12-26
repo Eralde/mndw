@@ -1,5 +1,5 @@
 import {DestroyRef, Injectable, type Signal, computed, inject, signal} from '@angular/core';
-import type {LoadState} from '@mndw/sdk';
+import type {ClientsSnapshot, ClientsState, LoadState} from '@mndw/sdk';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {
   ReplaySubject,
@@ -23,7 +23,7 @@ import type {BridgeInterfaceRecord, DeviceHostRecord, MwsMemberRecord, ShowVersi
 import {DualBandMemory} from '../domain/mws/dual-band-memory';
 import {buildMap} from '../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../domain/mws/mws.types';
-import {DEVICE_INFO, MWSD_BACKEND, PLUGIN_TIMERS} from '../tokens';
+import {DEVICE_CLIENTS, DEVICE_INFO, MWSD_BACKEND, PLUGIN_TIMERS} from '../tokens';
 import {
   type ExtraFeaturesAvailability,
   type ExtraFeaturesPresentation,
@@ -61,9 +61,12 @@ type PollResult =
   | {kind: 'unsupported'; reason: string}
   | {kind: 'error'; error: MwsRequestError};
 
+type OkPoll = Extract<PollResult, {kind: 'ok'}>;
+
 @Injectable()
 export class MwsDataService {
   private readonly api = inject(MwsApiService);
+  private readonly clients = inject(DEVICE_CLIENTS);
   private readonly deviceInfo = inject(DEVICE_INFO);
   private readonly backend = inject(MWSD_BACKEND);
   private readonly timers = inject(PLUGIN_TIMERS);
@@ -129,11 +132,17 @@ export class MwsDataService {
   private version: ShowVersionRecord | null = null;
   private versionSub: Subscription | null = null;
   private pollSub: Subscription | null = null;
+  private clientsSub: Subscription | null = null;
   private readonly refreshTrigger = new Subject<void>();
   private refreshTimerSub: Subscription | null = null;
   private pollingStarted = false;
   private pollInFlight = false;
   private refreshPending = false;
+  private liveOk: OkPoll | null = null;
+  private rciError: MwsRequestError | null = null;
+  private clientsError: MwsRequestError | null = null;
+  private clientsSeen = false;
+  private clientsSnapshot: ClientsSnapshot | null = null;
 
   public constructor() {
     this.statusService.projectionChanges$
@@ -185,6 +194,8 @@ export class MwsDataService {
       return;
     }
 
+    this.clients.refresh().catch(() => undefined);
+
     if (this.pollInFlight) {
       this.refreshPending = true;
 
@@ -207,10 +218,19 @@ export class MwsDataService {
 
     this.pollSub = null;
 
+    this.clientsSub?.unsubscribe();
+
+    this.clientsSub = null;
+
     this.statusService.stop();
     this.refreshTimerSub?.unsubscribe();
 
     this.refreshTimerSub = null;
+    this.liveOk = null;
+    this.rciError = null;
+    this.clientsError = null;
+    this.clientsSeen = false;
+    this.clientsSnapshot = null;
   }
 
   private toRequestError(error: unknown): MwsRequestError {
@@ -234,6 +254,10 @@ export class MwsDataService {
 
     const visible$ = fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden));
 
+    this.clientsSub = this.clients.watch({intervalMs: POLL_INTERVAL_MS}).subscribe((state) => {
+      this.onClientsState(state);
+    });
+
     this.pollSub = merge(timer(0, POLL_INTERVAL_MS), visible$, this.refreshTrigger)
       .pipe(
         filter(() => !document.hidden),
@@ -245,7 +269,6 @@ export class MwsDataService {
 
             const obs$ = {
               memberResult: this.api.showMwsMember(),
-              hosts: this.api.showDeviceList(),
               bridge: this.api.showBridge0(),
               controllerName: this.api.showControllerDescription(),
               controllerTelemetry: this.api.showControllerTelemetry(),
@@ -253,10 +276,17 @@ export class MwsDataService {
 
             return forkJoin(obs$)
               .pipe(
-                map(({memberResult, hosts, bridge, controllerName, controllerTelemetry}): PollResult =>
+                map(({memberResult, bridge, controllerName, controllerTelemetry}): PollResult =>
                   memberResult.kind === 'unsupported'
                     ? {kind: 'unsupported', reason: 'MWS is unsupported by this device'}
-                    : {kind: 'ok', members: memberResult.members, hosts, bridge, controllerName, controllerTelemetry}
+                    : {
+                      kind: 'ok',
+                      members: memberResult.members,
+                      hosts: this.api.showDeviceList(),
+                      bridge,
+                      controllerName,
+                      controllerTelemetry,
+                    }
                 ),
                 catchError((error: unknown) =>
                   of<PollResult>({
@@ -286,7 +316,68 @@ export class MwsDataService {
           })
         ),
       )
-      .subscribe((result) => this.applyPoll(result));
+      .subscribe((result) => this.applyLivePoll(result));
+  }
+
+  private applyLivePoll(result: PollResult): void {
+    if (result.kind === 'unsupported') {
+      this.applyPoll(result);
+
+      return;
+    }
+
+    if (result.kind === 'error') {
+      this.rciError = result.error;
+    } else {
+      this.rciError = null;
+      this.liveOk = result;
+    }
+
+    this.syncLiveState();
+  }
+
+  private onClientsState(state: ClientsState): void {
+    const error = state.error === null ? null : {message: state.error.message};
+    const errorChanged = (this.clientsError === null) !== (error === null)
+      || this.clientsError?.message !== error?.message;
+    const snapshotChanged = !this.clientsSeen || state.snapshot !== this.clientsSnapshot;
+
+    this.clientsSeen = true;
+    this.clientsSnapshot = state.snapshot;
+    this.clientsError = error;
+
+    if (this.liveOk === null) {
+      return;
+    }
+
+    if (errorChanged || snapshotChanged) {
+      this.syncLiveState();
+    }
+  }
+
+  private syncLiveState(applyMwsdStatus = this.backend !== null): void {
+    const error = this.rciError ?? this.clientsError;
+
+    if (error !== null) {
+      this.setErrorState(error);
+
+      return;
+    }
+
+    if (this.liveOk === null || (this.clients.snapshot === null && this.clientsError === null)) {
+      return;
+    }
+
+    this.applyPoll({...this.liveOk, hosts: this.api.showDeviceList()}, applyMwsdStatus);
+  }
+
+  private setErrorState(error: MwsRequestError): void {
+    const state = this.loadState();
+    const data = state.status === 'success' || state.status === 'refreshing' || state.status === 'error'
+      ? state.data
+      : undefined;
+
+    this.loadState.set(data === undefined ? {status: 'error', error} : {status: 'error', error, data});
   }
 
   protected setExtraFeaturesAvailability(next: ExtraFeaturesAvailability): void {
@@ -318,13 +409,7 @@ export class MwsDataService {
 
   private applyPoll(result: PollResult, applyMwsdStatus = this.backend !== null): void {
     if (result.kind === 'error') {
-      const state = this.loadState();
-
-      this.loadState.set(
-        state.status === 'refreshing'
-          ? {status: 'error', error: result.error, data: state.data}
-          : {status: 'error', error: result.error},
-      );
+      this.setErrorState(result.error);
 
       return;
     }

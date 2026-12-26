@@ -1,14 +1,11 @@
 import type {
   BridgeInterfaceRecord,
-  ClientConnection,
-  DeviceHostRecord,
   FwUpdateSandbox,
   MwsMemberBackhaul,
   MwsMemberPort,
   MwsMemberRecord,
   MwsMemberSystem,
   RawBridgeInterface,
-  RawDeviceHost,
   RawMwsMember,
   RawMwsMemberBackhaul,
   RawMwsMemberPort,
@@ -252,73 +249,6 @@ export function normalizeMembers(raw: unknown): MwsMemberRecord[] {
   }
 
   return members;
-}
-
-function toNonEmptyPort(value: unknown): string | null {
-  if (typeof value === 'number' && Number.isFinite(value)) {
-    return String(value);
-  }
-
-  return toNonEmptyString(value);
-}
-
-function isReported(value: unknown): boolean {
-  return typeof value === 'string' ? value.trim() !== '' : value !== undefined && value !== null && value !== false;
-}
-
-/**
- * The one rule for how a host is connected. A port (own or behind `mws`) means a cable, an access point (`ap`,
- * `mws.ap`) or `mld` means Wi-Fi, and a host with none of them stays `unknown`.
- */
-export function classifyConnection(host: RawDeviceHost): ClientConnection {
-  if (toNonEmptyPort(host.port) !== null || toNonEmptyPort(host.mws?.port) !== null) {
-    return 'wired';
-  }
-
-  if (isReported(host.ap) || isReported(host.mws?.ap) || isReported(host.mld)) {
-    return 'wifi';
-  }
-
-  return 'unknown';
-}
-
-export function normalizeDeviceHosts(raw: unknown): DeviceHostRecord[] {
-  const hosts = (raw as {host?: unknown} | null)?.host;
-
-  if (!Array.isArray(hosts)) {
-    throw new MwsApiParseError('show.device-list: expected a host array');
-  }
-
-  const kept = hosts.filter((host: RawDeviceHost) =>
-    host?.['system-mode'] !== 'extender' && host?.['mws-backhaul'] !== true && host?.active === true
-  );
-
-  return kept.map((host: RawDeviceHost, index) => {
-    const mac = toNonEmptyString(host.mac);
-
-    if (mac === null) {
-      throw new MwsApiParseError(`show.device-list host[${index}]: mac is required`);
-    }
-
-    const normalizedMac = normalizeMac(mac);
-    const connection = classifyConnection(host);
-    // A host cabled to an extender reports its port and speed under `mws`, not at the top level.
-    const ownPort = toNonEmptyPort(host.port);
-
-    return {
-      mac: normalizedMac,
-      name: toNonEmptyString(host.name) ?? toNonEmptyString(host.hostname) ?? normalizedMac,
-      registered: host.registered === true,
-      ip: toNonEmptyString(host.ip),
-      uptime: toFiniteNumber(host.uptime),
-      lastSeen: toFiniteNumber(host['last-seen']),
-      connection,
-      port: connection === 'wired' ? ownPort ?? toNonEmptyPort(host.mws?.port) : null,
-      speed: connection === 'wired' ? toFiniteNumber(ownPort === null ? host.mws?.speed : host.speed) : null,
-      active: host.active === true,
-      mwsCid: toNonEmptyString(host.mws?.cid),
-    };
-  });
 }
 
 export function normalizeBridge(raw: unknown): BridgeInterfaceRecord {

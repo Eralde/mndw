@@ -23,6 +23,7 @@ import {RssiThresholdsStore} from './services/rssi-thresholds.store';
 import {LoadThresholdsStore} from './services/load-thresholds.store';
 import {WlanConfigStore} from './services/wlan-config.store';
 import {
+  DEVICE_CLIENTS,
   DEVICE_INFO,
   HOST_NAVIGATION,
   MWSD_BACKEND,
@@ -88,6 +89,7 @@ export function createMwsMapInstance(
         {provide: HOST_NAVIGATION, useValue: ctx.navigation},
         {provide: OVERLAY, useValue: ctx.overlay},
         {provide: DEVICE_INFO, useValue: ctx.device.info},
+        {provide: DEVICE_CLIENTS, useValue: ctx.device.domain.clients},
         {provide: MWSD_BACKEND, useValue: ctx.backend},
         {provide: MWS_PAGE_ROUTE, useValue: ctx.kind === 'page' ? ctx.pageRoute : undefined},
         {provide: PLUGIN_STORAGE, useValue: ctx.storage.instance},

@@ -1,12 +1,11 @@
 import {describe, expect, it} from 'vitest';
 import {loadFixture} from '../fixtures/load';
-import type {RawDeviceHost, RawMwsMember} from './rci.types';
+import type {RawMwsMember} from './rci.types';
 import {
   MwsApiParseError,
   collectRciErrors,
   normalizeBridge,
   normalizeControllerDescription,
-  normalizeDeviceHosts,
   normalizeMac,
   normalizeMembers,
   normalizeVersion,
@@ -14,8 +13,6 @@ import {
 } from './normalize';
 
 const memberFixture = loadFixture<RawMwsMember[]>('show-mws-member.json');
-const deviceListFixture = loadFixture<{host: RawDeviceHost[]}>('show-device-list.json');
-const EXTENDER_CID = '1a2c4e6a-0000-4000-8000-0000000000a1';
 const macAddressCases = loadFixture<Array<{input: string; want: string | null}>>('mac-addresses.json');
 
 describe('normalizeMac / parentMacFromBridge', () => {
@@ -164,55 +161,6 @@ describe('normalizeMembers', () => {
 
   it('rejects malformed required MACs', () => {
     expect(() => normalizeMac('not-a-mac')).toThrow(MwsApiParseError);
-  });
-});
-
-describe('normalizeDeviceHosts', () => {
-  it('keeps only active non-extender, non-backhaul hosts', () => {
-    const hosts = normalizeDeviceHosts(deviceListFixture);
-
-    expect(hosts).toHaveLength(1);
-    expect(hosts[0].mac).toBe('02:7d:4a:91:c3:43');
-    expect(hosts[0].name).toBe('Client A');
-    expect(hosts[0].registered).toBe(true);
-    expect(hosts[0].connection).toBe('wired');
-    expect(hosts[0].mwsCid).toBeNull();
-  });
-
-  it('falls back name → hostname → mac', () => {
-    const hosts = normalizeDeviceHosts({
-      host: [
-        {mac: 'AA:00:00:00:00:01', active: true, hostname: 'box', registered: false},
-        {mac: 'AA:00:00:00:00:02', active: true},
-      ],
-    });
-
-    expect(hosts[0].name).toBe('box');
-    expect(hosts[0].registered).toBe(false);
-    expect(hosts[1].name).toBe('aa:00:00:00:00:02');
-    expect(hosts[1].registered).toBe(false);
-  });
-
-  it('classifies a host by its port or access point and leaves the rest unknown', () => {
-    const hosts = normalizeDeviceHosts(loadFixture('show-device-list-connections.json'));
-
-    expect(hosts.map(({name, connection, mwsCid, port, speed}) => ({name, connection, mwsCid, port, speed}))).toEqual([
-      {name: 'Desktop PC', connection: 'wired', mwsCid: null, port: '2', speed: 1000},
-      {name: 'Hero 4G+', connection: 'wired', mwsCid: EXTENDER_CID, port: '0', speed: 1000},
-      {name: 'Work laptop', connection: 'wired', mwsCid: EXTENDER_CID, port: '0', speed: 100},
-      {name: 'Phone', connection: 'wifi', mwsCid: null, port: null, speed: null},
-      {name: 'Tablet', connection: 'wifi', mwsCid: EXTENDER_CID, port: null, speed: null},
-      {name: 'Laptop', connection: 'wifi', mwsCid: null, port: null, speed: null},
-      {name: 'Smart TV', connection: 'unknown', mwsCid: null, port: null, speed: null},
-    ]);
-  });
-
-  it('treats a kept host without mac as a parse failure', () => {
-    expect(() => normalizeDeviceHosts({host: [{active: true}]})).toThrow(MwsApiParseError);
-  });
-
-  it('treats a response without a host array as a parse failure', () => {
-    expect(() => normalizeDeviceHosts({})).toThrow(MwsApiParseError);
   });
 });
 

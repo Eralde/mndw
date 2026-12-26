@@ -41,6 +41,7 @@ import {WlanConfigStore} from '../services/wlan-config.store';
 import {ClientZonesStore} from '../services/client-zones.store';
 import {MwsWriteService} from '../services/mws-write.service';
 import {
+  DEVICE_CLIENTS,
   DEVICE_INFO,
   HOST_NAVIGATION,
   MWSD_BACKEND,
@@ -268,6 +269,10 @@ describe('AppComponent', () => {
         {
           provide: DEVICE_INFO,
           useValue: HOST,
+        },
+        {
+          provide: DEVICE_CLIENTS,
+          useValue: testPluginContext.clients?.source,
         },
         {
           provide: HOST_NAVIGATION,

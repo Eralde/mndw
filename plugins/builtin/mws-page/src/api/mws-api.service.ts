@@ -1,12 +1,12 @@
 import {Injectable, inject} from '@angular/core';
 import {type Observable, catchError, firstValueFrom, map, of, throwError} from 'rxjs';
-import {type MwsRenameApi, RCI_MANAGER} from '../tokens';
+import {DEVICE_CLIENTS, type MwsRenameApi, RCI_MANAGER} from '../tokens';
 import {type ControllerTelemetry, parseControllerTelemetry} from './controller-telemetry';
 import type {BridgeInterfaceRecord, DeviceHostRecord, MwsMemberRecord, ShowVersionRecord} from './rci.types';
+import {clientHosts} from './client-hosts';
 import {
   normalizeBridge,
   normalizeControllerDescription,
-  normalizeDeviceHosts,
   normalizeMac,
   normalizeMembers,
   normalizeVersion,
@@ -149,6 +149,7 @@ function parseSystemSettings(responses: unknown): SystemSettings {
 @Injectable()
 export class MwsApiService implements MwsRenameApi {
   private readonly rci = inject(RCI_MANAGER);
+  private readonly clients = inject(DEVICE_CLIENTS);
 
   public startTransitionLogStream(names: Readonly<Record<string, string>> = {}): TransitionLogStream {
     return createTransitionLogStream(this.rci, names);
@@ -166,8 +167,8 @@ export class MwsApiService implements MwsRenameApi {
     );
   }
 
-  public showDeviceList(): Observable<DeviceHostRecord[]> {
-    return this.rci.queue({path: 'show.device-list'}).pipe(map((response) => normalizeDeviceHosts(response)));
+  public showDeviceList(): DeviceHostRecord[] {
+    return clientHosts(this.clients.snapshot);
   }
 
   public showBridge0(): Observable<BridgeInterfaceRecord> {

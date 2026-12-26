@@ -27,12 +27,30 @@ const (
 	StateDead         State = "dead"
 )
 
+const (
+	TransitionReasonRestart     = "restart"
+	TransitionReasonUnreachable = "unreachable"
+	TransitionReasonAuth        = "auth"
+	TransitionReasonDisabled    = "disabled"
+)
+
+type Transition struct {
+	CID    string
+	MAC    string
+	Name   string
+	From   State
+	To     State
+	Reason string
+	At     time.Time
+}
+
 // The short hold skips the extender's brief post-command HTTP window and lets
 // regular reconnect passes resume soon after the extender comes back.
 const restartHold = 30 * time.Second
 
 type MemberStatus struct {
 	Identity         string
+	MAC              string
 	Name             string
 	Eligible         bool
 	Reason           string
@@ -81,6 +99,15 @@ type Snapshot struct {
 	Members []SnapshotMember
 }
 
+type transitionObserver struct {
+	callback func(Transition)
+}
+
+type pendingTransition struct {
+	transition Transition
+	observers  []*transitionObserver
+}
+
 func (s Snapshot) Member(identity string) SnapshotMember {
 	for _, member := range s.Members {
 		if member.Identity == identity {
@@ -102,6 +129,9 @@ type Manager struct {
 	baseContext    context.Context
 	epoch          uint64
 	nextHandle     uint64
+	transitions    []*transitionObserver
+	pending        []pendingTransition
+	delivering     bool
 }
 
 func New(config Options) *Manager {
@@ -132,8 +162,6 @@ func New(config Options) *Manager {
 func (m *Manager) ApplyEnumeration(values []enumeration.Member) {
 	m.mu.Lock()
 
-	defer m.mu.Unlock()
-
 	now := m.now()
 
 	m.expireRestartPendingLocked(now)
@@ -145,6 +173,7 @@ func (m *Manager) ApplyEnumeration(values []enumeration.Member) {
 		fqdn := normalizedFQDN(member.FQDN)
 		statusValue := MemberStatus{
 			Identity:         member.Identity,
+			MAC:              member.MAC,
 			Name:             member.Name,
 			Online:           member.IP != "",
 			FQDN:             fqdn,
@@ -158,7 +187,17 @@ func (m *Manager) ApplyEnumeration(values []enumeration.Member) {
 		changed := !exists || current.FQDN != statusValue.FQDN || current.CertValid != statusValue.CertValid || current.AuthTokenCapable != statusValue.AuthTokenCapable
 
 		if changed || !statusValue.Eligible || !statusValue.Online {
-			if m.sessions[member.Identity] != nil {
+			if currentSession := m.sessions[member.Identity]; currentSession != nil {
+				if currentSession.state == StateLive {
+					reason := TransitionReasonAuth
+
+					if !statusValue.Online {
+						reason = TransitionReasonUnreachable
+					}
+
+					m.queueTransitionLocked(member.Identity, StateLive, StateDead, reason, now)
+				}
+
 				m.discardSessionLocked(member.Identity)
 
 				discarded = true
@@ -176,7 +215,11 @@ func (m *Manager) ApplyEnumeration(values []enumeration.Member) {
 
 	for identity := range m.members {
 		if _, exists := next[identity]; !exists {
-			if m.sessions[identity] != nil {
+			if currentSession := m.sessions[identity]; currentSession != nil {
+				if currentSession.state == StateLive {
+					m.queueTransitionLocked(identity, StateLive, StateDead, TransitionReasonUnreachable, now)
+				}
+
 				m.discardSessionLocked(identity)
 
 				discarded = true
@@ -189,6 +232,9 @@ func (m *Manager) ApplyEnumeration(values []enumeration.Member) {
 	if discarded {
 		m.epoch++
 	}
+
+	m.mu.Unlock()
+	m.deliverTransitions()
 }
 
 // BeginEstablishment returns the generation used to reject results from a discarded member session.
@@ -237,12 +283,12 @@ func (m *Manager) BeginEstablishment(identity string, tickEpoch uint64) (context
 func (m *Manager) CommitEstablishment(identity string, generation uint64, candidate Candidate) bool {
 	m.mu.Lock()
 
-	defer m.mu.Unlock()
-
 	current := m.sessions[identity]
 	member, memberOK := m.members[identity]
 
 	if current == nil || current.state != StateEstablishing || current.generation != generation || !memberOK || !member.Eligible || !member.Online || candidate.Client == nil || candidate.Jar == nil || !strings.HasPrefix(candidate.BaseURL, "https://") {
+		m.mu.Unlock()
+
 		return false
 	}
 
@@ -262,6 +308,11 @@ func (m *Manager) CommitEstablishment(identity string, generation uint64, candid
 
 		current.establishCancel = nil
 	}
+
+	m.queueTransitionLocked(identity, StateEstablishing, StateLive, "", m.now())
+
+	m.mu.Unlock()
+	m.deliverTransitions()
 
 	return true
 }
@@ -343,11 +394,11 @@ func (m *Manager) CancelHeartbeat(identity string, generation uint64) {
 func (m *Manager) CommitHeartbeat(identity string, generation uint64, result heartbeat.Result) {
 	m.mu.Lock()
 
-	defer m.mu.Unlock()
-
 	current := m.sessions[identity]
 
 	if current == nil || current.state != StateLive || current.generation != generation {
+		m.mu.Unlock()
+
 		return
 	}
 
@@ -358,7 +409,14 @@ func (m *Manager) CommitHeartbeat(identity string, generation uint64, result hea
 	}
 
 	if result.Unauthorized {
-		m.markDeadLocked(identity, current, status.Unauthorized, true, true)
+		now := m.now()
+
+		m.markDeadLocked(identity, current, status.Unauthorized, true, true, now)
+
+		m.queueTransitionLocked(identity, StateLive, StateDead, TransitionReasonAuth, now)
+
+		m.mu.Unlock()
+		m.deliverTransitions()
 
 		return
 	}
@@ -368,8 +426,19 @@ func (m *Manager) CommitHeartbeat(identity string, generation uint64, result hea
 		current.consecutiveErrors++
 
 		if current.consecutiveErrors >= 2 {
-			m.markDeadLocked(identity, current, status.Transient, false, true)
+			now := m.now()
+
+			m.markDeadLocked(identity, current, status.Transient, false, true, now)
+
+			m.queueTransitionLocked(identity, StateLive, StateDead, TransitionReasonUnreachable, now)
+
+			m.mu.Unlock()
+			m.deliverTransitions()
+
+			return
 		}
+
+		m.mu.Unlock()
 
 		return
 	}
@@ -378,6 +447,8 @@ func (m *Manager) CommitHeartbeat(identity string, generation uint64, result hea
 	current.lastHeartbeatAt = &now
 	current.lastError = ""
 	current.consecutiveErrors = 0
+
+	m.mu.Unlock()
 }
 
 func (m *Manager) Resolve(identity string) (proxy.Destination, error) {
@@ -418,15 +489,22 @@ func (m *Manager) HasMember(identity string) bool {
 func (m *Manager) Unauthorized(identity string, generation uint64) bool {
 	m.mu.Lock()
 
-	defer m.mu.Unlock()
-
 	current := m.sessions[identity]
 
 	if current == nil || current.state != StateLive || current.generation != generation {
+		m.mu.Unlock()
+
 		return false
 	}
 
-	m.markDeadLocked(identity, current, status.Unauthorized, true, true)
+	now := m.now()
+
+	m.markDeadLocked(identity, current, status.Unauthorized, true, true, now)
+
+	m.queueTransitionLocked(identity, StateLive, StateDead, TransitionReasonAuth, now)
+
+	m.mu.Unlock()
+	m.deliverTransitions()
 
 	return true
 }
@@ -434,18 +512,25 @@ func (m *Manager) Unauthorized(identity string, generation uint64) bool {
 func (m *Manager) ExpectRestart(identity string, generation uint64) bool {
 	m.mu.Lock()
 
-	defer m.mu.Unlock()
-
 	current := m.sessions[identity]
 
 	if current == nil || current.state != StateLive || current.generation != generation {
+		m.mu.Unlock()
+
 		return false
 	}
 
-	m.markDeadLocked(identity, current, "", true, false)
+	now := m.now()
+
+	m.markDeadLocked(identity, current, "", true, false, now)
 	delete(m.lostAt, identity)
 
-	m.restartPending[identity] = m.now().Add(restartHold)
+	m.restartPending[identity] = now.Add(restartHold)
+
+	m.queueTransitionLocked(identity, StateLive, StateDead, TransitionReasonRestart, now)
+
+	m.mu.Unlock()
+	m.deliverTransitions()
 
 	return true
 }
@@ -481,17 +566,36 @@ func (m *Manager) ReconnectDue(window time.Duration) bool {
 func (m *Manager) Discard(identity string) {
 	m.mu.Lock()
 
-	defer m.mu.Unlock()
+	current := m.sessions[identity]
+
+	if current != nil && current.state == StateLive {
+		m.queueTransitionLocked(identity, StateLive, StateDead, TransitionReasonDisabled, m.now())
+	}
 
 	m.discardSessionLocked(identity)
 
 	m.epoch++
+
+	m.mu.Unlock()
+	m.deliverTransitions()
 }
 
 func (m *Manager) DiscardAll() {
 	m.mu.Lock()
 
-	defer m.mu.Unlock()
+	identities := make([]string, 0, len(m.sessions))
+
+	for identity, current := range m.sessions {
+		if current.state == StateLive {
+			identities = append(identities, identity)
+		}
+	}
+
+	slices.Sort(identities)
+
+	for _, identity := range identities {
+		m.queueTransitionLocked(identity, StateLive, StateDead, TransitionReasonDisabled, m.now())
+	}
 
 	for identity := range m.sessions {
 		m.discardSessionLocked(identity)
@@ -501,6 +605,45 @@ func (m *Manager) DiscardAll() {
 	m.lostAt = make(map[string]time.Time)
 	m.restartPending = make(map[string]time.Time)
 	m.epoch++
+
+	m.mu.Unlock()
+	m.deliverTransitions()
+}
+
+// SubscribeTransitions invokes observers outside the manager lock. Observers run synchronously and must not block.
+func (m *Manager) SubscribeTransitions(observer func(Transition)) func() {
+	if observer == nil {
+		return func() {}
+	}
+
+	subscriber := &transitionObserver{callback: observer}
+
+	m.mu.Lock()
+
+	m.transitions = append(m.transitions, subscriber)
+
+	m.mu.Unlock()
+
+	var once sync.Once
+
+	return func() {
+		once.Do(func() {
+			m.mu.Lock()
+
+			for index, current := range m.transitions {
+				if current == subscriber {
+					copy(m.transitions[index:], m.transitions[index+1:])
+
+					m.transitions[len(m.transitions)-1] = nil
+					m.transitions = m.transitions[:len(m.transitions)-1]
+
+					break
+				}
+			}
+
+			m.mu.Unlock()
+		})
+	}
 }
 
 func (m *Manager) Snapshot() Snapshot {
@@ -580,9 +723,9 @@ func (m *Manager) discardSessionLocked(identity string) {
 	delete(m.sessions, identity)
 }
 
-func (m *Manager) markDeadLocked(identity string, current *session, category status.Category, immediate bool, recordLoss bool) {
+func (m *Manager) markDeadLocked(identity string, current *session, category status.Category, immediate bool, recordLoss bool, now time.Time) {
 	if recordLoss {
-		m.lostAt[identity] = m.now()
+		m.lostAt[identity] = now
 	}
 
 	current.state = StateDead
@@ -608,6 +751,72 @@ func (m *Manager) markDeadLocked(identity string, current *session, category sta
 	}
 
 	current.generation = m.nextGenerationLocked()
+}
+
+func (m *Manager) queueTransitionLocked(identity string, from State, to State, reason string, at time.Time) {
+	member := m.members[identity]
+	transition := Transition{
+		CID:    identity,
+		MAC:    member.MAC,
+		Name:   member.Name,
+		From:   from,
+		To:     to,
+		Reason: reason,
+		At:     at,
+	}
+
+	m.pending = append(m.pending, pendingTransition{
+		transition: transition,
+		observers:  append([]*transitionObserver(nil), m.transitions...),
+	})
+}
+
+func (m *Manager) deliverTransitions() {
+	m.mu.Lock()
+
+	if m.delivering {
+		m.mu.Unlock()
+
+		return
+	}
+
+	m.delivering = true
+
+	m.mu.Unlock()
+
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			m.mu.Lock()
+
+			m.delivering = false
+
+			m.mu.Unlock()
+
+			panic(recovered)
+		}
+	}()
+
+	for {
+		m.mu.Lock()
+
+		if len(m.pending) == 0 {
+			m.delivering = false
+
+			m.mu.Unlock()
+
+			return
+		}
+
+		next := m.pending[0]
+		m.pending[0] = pendingTransition{}
+		m.pending = m.pending[1:]
+
+		m.mu.Unlock()
+
+		for _, observer := range next.observers {
+			observer.callback(next.transition)
+		}
+	}
 }
 
 func (m *Manager) expireRestartPendingLocked(now time.Time) {

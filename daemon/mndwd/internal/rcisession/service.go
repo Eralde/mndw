@@ -24,6 +24,8 @@ import (
 
 const DefaultMaxResponseBytes = model.MaxResponseBytes
 
+type SessionTransition = sessionmanager.Transition
+
 var (
 	ErrControllerInvalid = errors.New("controller session invalid")
 	ErrAuthModeMismatch  = errors.New("controller auth mode mismatch")
@@ -431,6 +433,23 @@ func (s *Service) SubscribeSessionLost(observer func()) func() {
 			s.mu.Unlock()
 		})
 	}
+}
+
+// SubscribeSessionTransitions invokes observers synchronously outside the session manager lock. Observers must not block.
+func (s *Service) SubscribeSessionTransitions(observer func(SessionTransition)) func() {
+	if observer == nil {
+		return func() {}
+	}
+
+	return s.manager.SubscribeTransitions(func(transition sessionmanager.Transition) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				s.logger.Error("persistent RCI session transition observer panicked", "error", recovered)
+			}
+		}()
+
+		observer(transition)
+	})
 }
 
 func (s *Service) invokeMutationObserver(observer *mutationObserver) {

@@ -78,6 +78,7 @@ type Coordinator struct {
 	cancel              context.CancelFunc
 	tickDone            chan struct{}
 	poke                chan struct{}
+	enumerationRequest  chan struct{}
 	activeCancel        context.CancelFunc
 	establishSem        chan struct{}
 	heartbeatEvery      time.Duration
@@ -132,24 +133,25 @@ func New(cfg Config) *Coordinator {
 	}
 
 	coordinator := &Coordinator{
-		registry:        cfg.Registry,
-		store:           cfg.Store,
-		runtimeRoot:     cfg.RuntimeRoot,
-		service:         cfg.Service,
-		enumerator:      enumerator,
-		manager:         manager,
-		establisher:     &cfg.Establisher,
-		heartbeat:       cfg.Heartbeat,
-		lifetime:        lifetime,
-		cancel:          cancel,
-		poke:            make(chan struct{}, 1),
-		establishSem:    make(chan struct{}, establishWorkers),
-		heartbeatEvery:  interval,
-		reconnectEvery:  reconnectInterval,
-		reconnectWindow: reconnectWindow,
-		reconciler:      cfg.Reconciler,
-		logger:          cfg.Logger,
-		activationPoke:  cfg.ActivationPoke,
+		registry:           cfg.Registry,
+		store:              cfg.Store,
+		runtimeRoot:        cfg.RuntimeRoot,
+		service:            cfg.Service,
+		enumerator:         enumerator,
+		manager:            manager,
+		establisher:        &cfg.Establisher,
+		heartbeat:          cfg.Heartbeat,
+		lifetime:           lifetime,
+		cancel:             cancel,
+		poke:               make(chan struct{}, 1),
+		enumerationRequest: make(chan struct{}, 1),
+		establishSem:       make(chan struct{}, establishWorkers),
+		heartbeatEvery:     interval,
+		reconnectEvery:     reconnectInterval,
+		reconnectWindow:    reconnectWindow,
+		reconciler:         cfg.Reconciler,
+		logger:             cfg.Logger,
+		activationPoke:     cfg.ActivationPoke,
 	}
 
 	if cfg.Service != nil {
@@ -201,7 +203,13 @@ func (c *Coordinator) loop() {
 		case <-ticker.C:
 			c.tick()
 		case <-c.poke:
+			if c.enumerator != nil {
+				c.enumerator.Invalidate()
+			}
+
 			c.tick()
+		case <-c.enumerationRequest:
+			c.enumerationTick()
 		case <-reconnectTimer.C:
 			c.reconnectTick()
 			reconnectTimer.Reset(c.reconnectEvery)
@@ -226,7 +234,18 @@ func (c *Coordinator) Poke() {
 	}
 
 	c.mu.Unlock()
-	c.enumerator.Invalidate()
+}
+
+// RequestEnumeration schedules one serialized member-list read without starting a heartbeat pass.
+func (c *Coordinator) RequestEnumeration() {
+	if c == nil || c.enumerator == nil {
+		return
+	}
+
+	select {
+	case c.enumerationRequest <- struct{}{}:
+	default:
+	}
 }
 
 func (c *Coordinator) tick() {
@@ -257,6 +276,19 @@ func (c *Coordinator) reconcileSessions(ctx context.Context) {
 
 func (c *Coordinator) reconnectTick() {
 	if c.manager == nil || c.enumerator == nil || !c.manager.ReconnectDue(c.reconnectWindow) {
+		return
+	}
+
+	ctx, cancel := context.WithCancel(c.lifetime)
+
+	defer cancel()
+
+	c.enumerator.Invalidate()
+	c.reconcileMembers(ctx)
+}
+
+func (c *Coordinator) enumerationTick() {
+	if c.service == nil || c.manager == nil || c.enumerator == nil {
 		return
 	}
 

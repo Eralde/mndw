@@ -339,3 +339,61 @@ describe('CapabilityReview programs', () => {
     }
   });
 });
+
+describe('CapabilityReview origin', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  const origin = {
+    keyId: '0123456789abcdef',
+    authorId: 'a-7k2m9x',
+    sha256: 'a'.repeat(64),
+  };
+  const originLine = (target: HTMLElement): string | undefined =>
+    target.querySelector('.mndw-cap__origin')?.textContent?.trim();
+
+  it('shows the repository origin and stored author for a registry entry', () => {
+    const {component, target} = mountReview({
+      ...baseEntry,
+      source: 'registry',
+      origin: {...origin, authorName: 'Alpha Team'},
+    });
+
+    expect(originLine(target)).toBe('From the plugin repository. Author: Alpha Team.');
+
+    void unmount(component);
+  });
+
+  it('shows the repository origin without an author when no author name is stored', () => {
+    const {component, target} = mountReview({...baseEntry, source: 'registry', origin});
+
+    expect(originLine(target)).toBe('From the plugin repository.');
+
+    void unmount(component);
+  });
+
+  it('shows no origin line for an upload', () => {
+    const {component, target} = mountReview(baseEntry);
+
+    expect(originLine(target)).toBeUndefined();
+    expect(target.textContent).not.toContain('From the plugin repository');
+
+    void unmount(component);
+  });
+
+  it.each([
+    ['\u202EAlpha\u202C \u0000\u0007\u2066Team\u2069\u200F', 'From the plugin repository. Author: Alpha Team.'],
+    ['\u202E\u0000\u2066', 'From the plugin repository.'],
+  ])('strips control and bidi characters from the author name %j', (authorName, expected) => {
+    const {component, target} = mountReview({
+      ...baseEntry,
+      source: 'registry',
+      origin: {...origin, authorName},
+    });
+
+    expect(originLine(target)).toBe(expected);
+
+    void unmount(component);
+  });
+});

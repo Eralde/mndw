@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {type MndwInput, defineMndwUi} from '@mndw/ui';
+import {type MndwInput, type MndwSpinner, defineMndwUi} from '@mndw/ui';
 import {type Mock, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
@@ -13,6 +13,7 @@ import {
 } from '../../../services/repository-schema.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import CatalogBlock from './CatalogBlock.svelte';
+import catalogSource from './CatalogBlock.svelte?raw';
 
 const {context} = createTestLocaleController();
 const golden = decodeRepositoryCatalog(
@@ -123,18 +124,13 @@ describe('CatalogBlock', () => {
     target.remove();
   });
 
-  it('shows the full-access warning once, above the list and its install buttons', async () => {
+  it('leaves the full-access warning to the page above the upload block', async () => {
     const {component, target} = await mountBlock(['sample-widget', 'sample-backend']);
-    const warnings = target.querySelectorAll('.mndw-plugin-risk-warning');
 
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.textContent).toContain('Plugins run with full access.');
-    expect(target.querySelector('.mndw-catalog__row .mndw-plugin-risk-warning')).toBeNull();
-    expect(
-      warnings[0]?.compareDocumentPosition(target.querySelector('.mndw-catalog__list') as Node),
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(target.querySelector('.mndw-plugin-risk-warning')).toBeNull();
 
     void unmount(component);
+    target.remove();
   });
 
   it('turns every install button off while another upload or install runs', async () => {
@@ -164,6 +160,17 @@ describe('CatalogBlock', () => {
     void unmount(component);
   });
 
+  it('reserves a fixed action slot for the install spinner and keeps its label only as the accessible name', () => {
+    expect(catalogSource).toMatch(
+      /\.mndw-catalog__progress\s*\{[^}]*width:\s*var\(--mndw-space-4\);[^}]*height:\s*var\(--mndw-space-4\);/s,
+    );
+
+    const spinnerRule = catalogSource.match(/\.mndw-catalog__spinner\s*\{([^}]*)\}/s)?.[1] ?? '';
+
+    expect(spinnerRule).not.toMatch(/display:\s*block/);
+    expect(catalogSource).toMatch(/\.mndw-catalog__spinner::part\(label\)\s*\{\s*display:\s*none;\s*\}/);
+  });
+
   it('does not start a second install from the running button, and shows the failure under its row', async () => {
     const {component, target, onInstall} = await mountBlock(['sample-widget']);
     let finish: (outcome: {error?: string}) => void = () => undefined;
@@ -175,6 +182,12 @@ describe('CatalogBlock', () => {
 
     expect(onInstall).toHaveBeenCalledExactlyOnceWith('sample-widget', '1.2.3');
     expect(button(target, 'sample-widget').getAttribute('aria-disabled')).toBe('true');
+
+    const action = target.querySelector('[data-name="sample-widget"] .mndw-catalog__action');
+    const spinner = action?.querySelector<MndwSpinner>('.mndw-catalog__progress mndw-spinner');
+
+    expect(action?.querySelectorAll('mndw-button')).toHaveLength(1);
+    expect(spinner?.label).toBe('Downloading and checking the plugin…');
 
     finish({error: 'It did not work.'});
     await vi.waitFor(() =>

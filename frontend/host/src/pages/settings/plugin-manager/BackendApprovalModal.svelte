@@ -3,7 +3,7 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import {appState} from '../../../state/app.svelte.js';
-import CapabilityReview from './CapabilityReview.svelte';
+import CapabilityReview, {pluginOriginText} from './CapabilityReview.svelte';
 import PluginRiskWarning from './PluginRiskWarning.svelte';
 import UpdateChanges from './UpdateChanges.svelte';
 import {compareVersions} from './version-compare.js';
@@ -42,6 +42,8 @@ let declaration = $derived.by(() => {
 
   return {before, after};
 });
+// Plain confirm skips CapabilityReview, so the dialog shows the origin line itself.
+let originText = $derived(pluginOriginText(update?.entry ?? entry));
 </script>
 
 <div class="mndw-approval">
@@ -54,6 +56,10 @@ let declaration = $derived.by(() => {
     <p class="mndw-approval__declaration">
       {declaration.before}<strong>{label}</strong>{declaration.after}
     </p>
+  {/if}
+
+  {#if update !== undefined && !update.needsApproval && originText !== undefined}
+    <p class="mndw-approval__origin">{originText}</p>
   {/if}
 
   <p class="mndw-approval__id">
@@ -73,7 +79,7 @@ let declaration = $derived.by(() => {
     <PluginRiskWarning />
   {/if}
 
-  {#if update !== undefined && update.needsApproval}
+  {#if update !== undefined}
     <UpdateChanges
       changes={update.changes}
       headingLevel={3}
@@ -114,9 +120,14 @@ let declaration = $derived.by(() => {
   font-family: var(--mndw-font-sans);
 }
 
+.mndw-approval__origin,
 .mndw-approval__declaration {
   margin: 0;
   font: var(--mndw-type-body);
+}
+
+.mndw-approval__origin {
+  overflow-wrap: anywhere;
 }
 
 .mndw-approval__id {

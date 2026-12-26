@@ -24,6 +24,7 @@ import CatalogBlock from './CatalogBlock.svelte';
 import {decisionArgs} from './decision-args.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import PendingApprovals from './PendingApprovals.svelte';
+import PluginRiskWarning from './PluginRiskWarning.svelte';
 import PluginUpload from './PluginUpload.svelte';
 import {backendStatusStateLabel} from './runtime-state-label.js';
 import {type LifecycleOp, type PluginRowState, expectedStateReached, reconcile} from './reconcile.js';
@@ -687,6 +688,8 @@ onMount(() => {
     ondragleave={onAreaDragLeave}
     ondrop={onAreaDrop}
   >
+    <PluginRiskWarning />
+
     <PluginUpload
       bind:this={uploader}
       {onUploaded}

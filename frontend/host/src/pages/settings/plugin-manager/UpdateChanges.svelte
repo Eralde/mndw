@@ -63,7 +63,10 @@ let settings = $derived(
 );
 let added = $derived(capabilityLines(changes.addedCapabilities ?? []));
 let removed = $derived(capabilityLines(changes.removedCapabilities ?? []));
-let hasFileOrSettingChanges = $derived(changes.backendFiles || changes.otherFiles || settings.length > 0);
+let hasFileOrSettingChanges = $derived(
+  changes.backendFiles || changes.otherFiles || changes.authorChanged === true || changes.sourceChanged === true
+    || settings.length > 0,
+);
 let hasChanges = $derived(hasFileOrSettingChanges || added.length > 0 || removed.length > 0);
 </script>
 
@@ -77,6 +80,16 @@ let hasChanges = $derived(hasFileOrSettingChanges || added.length > 0 || removed
     </svelte:element>
     {#if hasFileOrSettingChanges}
       <ul class="mndw-update-changes__list">
+        {#if changes.authorChanged === true}
+          <li class="mndw-update-changes__author-changed mndw-update-changes__warning">
+            {hostT('settings.plugin-manager.update-author-changed')}
+          </li>
+        {/if}
+        {#if changes.sourceChanged === true}
+          <li class="mndw-update-changes__source-changed mndw-update-changes__warning">
+            {hostT('settings.plugin-manager.update-source-changed')}
+          </li>
+        {/if}
         {#if changes.backendFiles}
           <li class="mndw-update-changes__backend-files">{hostT('settings.plugin-manager.update-backend-files')}</li>
         {/if}

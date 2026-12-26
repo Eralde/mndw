@@ -517,8 +517,12 @@
           "save-failed": "Could not save the repository: {error}"
         }
       },
+      "plugin-origin": "From the plugin repository.",
+      "plugin-origin-author": "From the plugin repository. Author: {author}.",
       "update-changed": "The update changed. Review it again.",
       "update-changes-title": "What changed",
+      "update-author-changed": "The author of this plugin changed. Review the update as if it were a new plugin.",
+      "update-source-changed": "This update comes from another source than the installed version. Review it fully.",
       "update-backend-files": "Backend program changed",
       "update-other-files": "Other plugin files changed; this backend can read them",
       "update-backend-settings": "Backend settings changed: {names}",

@@ -606,15 +606,8 @@ describe('PluginUpload', () => {
       expect(panel.hasAttribute('hidden')).toBe(false);
       expect(item.querySelector('[slot="title"]')?.textContent).toContain('Upload plugin');
       expect(item.querySelector('[slot="title"] mndw-icon')?.getAttribute('name')).toBe('upload');
-      expect(item.querySelectorAll('.mndw-plugin-risk-warning')).toHaveLength(1);
-      expect(item.querySelector('.mndw-plugin-risk-warning')?.textContent).toContain('Plugins run with full access.');
-
-      const warning = item.querySelector('.mndw-plugin-risk-warning');
-      const zone = item.querySelector('mndw-dropzone');
-
-      expect(zone).not.toBeNull();
-      expect(warning?.compareDocumentPosition(zone as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
       expect(target.querySelector('mndw-dropzone')?.id).toBe('mndw-plugin-upload');
+      expect(item.querySelector('.mndw-plugin-risk-warning')).toBeNull();
       expect(localStorage.getItem(PLUGIN_UPLOAD_STORAGE_KEY)).toBeNull();
 
       void unmount(component);
@@ -725,7 +718,7 @@ describe('PluginUpload', () => {
       void unmount(second.component);
     });
 
-    it('expands the panel in place with the full-access warning above the dropzone', async () => {
+    it('expands the panel in place above the dropzone', async () => {
       const {component, target} = mountUpload();
 
       await toggleUpload(target);
@@ -736,14 +729,8 @@ describe('PluginUpload', () => {
       expect(item.open).toBe(true);
       expect(trigger.getAttribute('aria-expanded')).toBe('true');
       expect(trigger.getAttribute('aria-controls')).toBe(panel.id);
-      expect(item.querySelectorAll('.mndw-plugin-risk-warning')).toHaveLength(1);
-      expect(item.querySelector('.mndw-plugin-risk-warning')?.textContent).toContain('Plugins run with full access.');
-
-      const warning = item.querySelector('.mndw-plugin-risk-warning');
-      const zone = item.querySelector('mndw-dropzone');
-
-      expect(zone).not.toBeNull();
-      expect(warning?.compareDocumentPosition(zone as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+      expect(item.querySelector('.mndw-plugin-risk-warning')).toBeNull();
+      expect(item.querySelector('mndw-dropzone')).not.toBeNull();
 
       void unmount(component);
     });
@@ -1036,6 +1023,28 @@ describe('PluginUpload install from outside', () => {
     expect(onInstalled).toHaveBeenCalledOnce();
     expect(onBusyChange).toHaveBeenLastCalledWith(false);
 
+    void unmount(component);
+  });
+
+  it('keeps the upload area quiet while a caller\'s install waits for approval', async () => {
+    const onApprove = vi.fn().mockResolvedValue(true);
+    let resolveApproval: ((decision: 'approve') => void) | undefined;
+    const openApproval = vi.fn(
+      () =>
+        new Promise<'approve'>((resolve) => {
+          resolveApproval = resolve;
+        }),
+    );
+    const {component, target} = mountUpload({onApprove, openApproval});
+    const instance = component as unknown as Instance;
+    const install = instance.install(() => Promise.resolve({status: 'pending', entry} satisfies UploadResult));
+
+    await vi.waitFor(() => expect(openApproval).toHaveBeenCalledOnce());
+    flushSync();
+    expect(target.querySelector('.mndw-upload__status')).toBeNull();
+
+    resolveApproval?.('approve');
+    await install;
     void unmount(component);
   });
 

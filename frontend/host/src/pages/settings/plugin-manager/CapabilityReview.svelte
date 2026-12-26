@@ -1,6 +1,35 @@
-<script lang="ts">
+<script
+  module
+  lang="ts"
+>
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+
+// Control and bidi characters could make the display-only author name read as a different line or direction.
+const DISPLAY_CONTROLS = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
+
+/** Cleans an author display name for a dialog line; an empty result means no name is shown. */
+export function displayAuthorName(name: string | undefined): string | undefined {
+  const cleaned = (name ?? '').replace(DISPLAY_CONTROLS, '').trim();
+
+  return cleaned === '' ? undefined : cleaned;
+}
+
+/** The origin line for a registry entry, or nothing for an upload or an entry with no stored origin. */
+export function pluginOriginText(entry: PluginListEntry): string | undefined {
+  if (entry.source !== 'registry' || entry.origin === undefined) {
+    return undefined;
+  }
+
+  const author = displayAuthorName(entry.origin.authorName);
+
+  return author === undefined
+    ? hostT('settings.plugin-manager.plugin-origin')
+    : hostT('settings.plugin-manager.plugin-origin-author', {author});
+}
+</script>
+
+<script lang="ts">
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
 import {isExecCapability, summarizeExec} from './exec-summary.js';
 
@@ -12,6 +41,7 @@ interface Props {
 
 let {entry, headingLevel = 3}: Props = $props();
 
+let originText = $derived(pluginOriginText(entry));
 let routes = $derived(Object.entries(entry.backend.routes ?? {}));
 let packages = $derived(entry.review?.packages ?? []);
 let args = $derived(entry.review?.args ?? []);
@@ -38,6 +68,10 @@ let execLines = $derived(
 </script>
 
 <div class="mndw-cap">
+  {#if originText !== undefined}
+    <p class="mndw-cap__origin">{originText}</p>
+  {/if}
+
   <InstallVersionWarnings
     lock={entry.lock}
     {headingLevel}
@@ -205,9 +239,14 @@ let execLines = $derived(
   gap: var(--mndw-space-1);
 }
 
+.mndw-cap__origin,
 .mndw-cap__kind,
 .mndw-cap__runtime {
   margin: 0;
+}
+
+.mndw-cap__origin {
+  overflow-wrap: anywhere;
 }
 
 .mndw-cap__title {

@@ -1051,6 +1051,55 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
+    it('shows the full-access warning once above the upload block in every catalog and upload state', async () => {
+      const scenarios = [
+        ['open', 'empty'],
+        ['closed', 'empty'],
+        ['open', 'off'],
+        ['closed', 'off'],
+      ] as const;
+
+      for (const [upload, catalogState] of scenarios) {
+        localStorage.clear();
+
+        if (upload === 'closed') {
+          localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
+        }
+
+        const client = clientWith([]);
+
+        client.getRepositoryCatalog.mockResolvedValue({
+          ...emptyCatalog,
+          result: catalogState === 'empty' ? 'ok' : 'not-configured',
+        });
+
+        const {component, target} = await mountManager(client);
+
+        await vi.waitFor(() => {
+          if (catalogState === 'empty') {
+            expect(target.querySelector('.mndw-catalog__empty')).not.toBeNull();
+          } else {
+            expect(target.querySelector('[data-state="not-configured"]')).not.toBeNull();
+          }
+        });
+
+        const warnings = target.querySelectorAll('.mndw-plugin-risk-warning');
+
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]?.textContent).toContain('Plugins run with full access.');
+        expect(warnings[0]?.closest('.mndw-upload')).toBeNull();
+        expect(warnings[0]?.closest('.mndw-catalog')).toBeNull();
+        expect(warnings[0]?.closest('.mndw-plugin-list-area')).not.toBeNull();
+        expect(warnings[0]?.compareDocumentPosition(uploadItem(target) as Node)).toBe(
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        expect(uploadItem(target).open).toBe(upload === 'open');
+
+        await unmount(component);
+        target.remove();
+      }
+    });
+
     it('keeps the upload item expanded by default with plugins installed and collapses on its trigger', async () => {
       const {component, target} = await mountManager(clientWith([plugin()]));
       const item = uploadItem(target);

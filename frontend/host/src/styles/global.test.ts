@@ -222,12 +222,17 @@ it('lets the dashboard scrollers reach the content area edges and moves the inse
   expect(rule('.mndw-dashboard-page .mndw-grid-scroll')).toContain(
     'padding: 0 var(--mndw-content-inset) var(--mndw-content-inset);',
   );
-  // GridStack places tiles from the grid's padding box, so the grid itself must not take the inset as a margin.
-  expect(rule('.mndw-dashboard-page .grid-stack')).not.toMatch(/margin|--mndw-content-inset/u);
+  // GridStack places tiles from the grid's padding box, so the grid itself must not take the inset as a margin. It
+  // reaches out over the scroller's padding by the tile margin GridStack publishes, so the outer tile edges meet the
+  // toolbar's edges.
+  expect(rule('.mndw-dashboard-page .grid-stack')).not.toContain('--mndw-content-inset');
+  expect(rule('.mndw-dashboard-page .grid-stack')).toContain(
+    'margin-inline: calc(-1 * var(--gs-item-margin-left, 0px)) calc(-1 * var(--gs-item-margin-right, 0px));',
+  );
   expect(rule('.mndw-mobile-dashboard-scroll')).toContain('overflow-y: auto;');
   expect(rule('.mndw-mobile-dashboard-scroll')).not.toContain('padding');
   expect(rule('.mndw-mobile-dashboard')).toContain(
-    'padding: 0.625rem calc(var(--mndw-content-inset) + 0.625rem) calc(var(--mndw-content-inset) + 0.625rem);',
+    'padding: 0.625rem var(--mndw-content-inset) calc(var(--mndw-content-inset) + 0.625rem);',
   );
 });
 

@@ -411,8 +411,13 @@ h4 {
   padding: 0 var(--mndw-content-inset) var(--mndw-content-inset);
 }
 
+/* Each tile's box sits inside its grid cell by GridStack's item margin, which it also publishes as
+   `--gs-item-margin-*` on this element. The grid reaches out over the scroller's padding by that margin, so the first
+   and last columns' tile edges land on the toolbar's edges. The widened box is still inside the scroller's padding
+   box: no horizontal overflow, and GridStack measures its column width from this box. */
 .mndw-dashboard-page .grid-stack {
   height: 100%;
+  margin-inline: calc(-1 * var(--gs-item-margin-left, 0px)) calc(-1 * var(--gs-item-margin-right, 0px));
   padding: 0.375rem;
 }
 
@@ -788,12 +793,13 @@ h4 {
   min-height: 0;
 }
 
-/* The content area's inset joins the column's own padding at the sides and bottom (the scroller reaches the edges). */
+/* The content area's inset is the column's side padding, so the tiles line up with the toolbar (the scroller reaches
+   the edges). The top and bottom keep the tile gap besides. */
 .mndw-mobile-dashboard {
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
-  padding: 0.625rem calc(var(--mndw-content-inset) + 0.625rem) calc(var(--mndw-content-inset) + 0.625rem);
+  padding: 0.625rem var(--mndw-content-inset) calc(var(--mndw-content-inset) + 0.625rem);
 }
 
 .mndw-mobile-tile {

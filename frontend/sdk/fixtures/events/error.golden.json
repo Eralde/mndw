@@ -1,0 +1,5 @@
+{
+  "type": "error",
+  "code": "TOPIC_NOT_GRANTED",
+  "message": "requested topics are not granted"
+}

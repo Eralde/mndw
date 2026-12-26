@@ -13,12 +13,13 @@ import (
 )
 
 const (
-	ReplayDefaultLimit     = 100
-	ReplayMaxLimit         = 500
-	WebSocketWriteTimeout  = 5 * time.Second
-	WebSocketReadLimit     = 64 * 1024
-	webSocketErrorCode     = "INVALID_MESSAGE"
-	webSocketCursorExpired = "CURSOR_EXPIRED"
+	ReplayDefaultLimit       = 100
+	ReplayMaxLimit           = 500
+	WebSocketWriteTimeout    = 5 * time.Second
+	WebSocketReadLimit       = 64 * 1024
+	webSocketErrorCode       = "INVALID_MESSAGE"
+	webSocketCursorExpired   = "CURSOR_EXPIRED"
+	webSocketTopicNotGranted = "TOPIC_NOT_GRANTED"
 )
 
 // Application close codes of the event socket. They sit outside the 4001-4009 range that the plugin backend
@@ -92,6 +93,8 @@ type webSocketOptions struct {
 	sessionKey     func(*http.Request) string
 	sessionRevoked func(*http.Request) bool
 	checkInterval  time.Duration
+	backendID      string
+	grant          *TopicFilter
 }
 
 // WebSocketOption tunes NewWebSocketHandler.
@@ -123,6 +126,27 @@ func WithSessions(sessions *Sessions, sessionKey func(*http.Request) string) Web
 	}
 }
 
+// WithBackendEventGrant limits subscriptions to topic names without the `events:` capability prefix and reserves a
+// per-plugin backend subscriber pool. Passing capability strings such as `events:mws` grants no topics. Use one handler
+// per backend plugin.
+func WithBackendEventGrant(backendID string, topics []string) WebSocketOption {
+	grantTopics := append([]string(nil), topics...)
+
+	return func(options *webSocketOptions) {
+		if backendID == "" {
+			panic("events: backend id is required")
+		}
+
+		grant, err := ParseTopicFilter(grantTopics)
+		if err != nil {
+			panic(fmt.Sprintf("events: invalid backend event grant: %v", err))
+		}
+
+		options.backendID = backendID
+		options.grant = &grant
+	}
+}
+
 type clientMessage struct {
 	Type   string    `json:"type"`
 	Topics *[]string `json:"topics"`
@@ -134,10 +158,19 @@ type clientMessage struct {
 
 // helloMessage is the first frame a client sees on an accepted socket: the daemon sends it once, right after
 // the first subscribe it kept. A refused socket gets the close code and no hello, so a client may take the hello
-// as proof the daemon holds its subscription. The exact shape is pinned by fixtures/hello.golden.json.
+// as proof the daemon holds its subscription. Browser hello frames match fixtures/hello.golden.json; backend frames
+// also report the effective grant and dropped request prefixes.
 type helloMessage struct {
-	Type     string `json:"type"`
-	RingSize int    `json:"ringSize"`
+	Type     string   `json:"type"`
+	RingSize int      `json:"ringSize"`
+	Topics   []string `json:"topics,omitempty"`
+	Dropped  []string `json:"dropped,omitempty"`
+}
+
+type subscriptionMessage struct {
+	Type    string   `json:"type"`
+	Topics  []string `json:"topics"`
+	Dropped []string `json:"dropped"`
 }
 
 type historyMessage struct {
@@ -224,7 +257,7 @@ func NewWebSocketHandler(bus *Bus, originCheck func(*http.Request) bool, opts ..
 
 		defer stopWatching()
 
-		serveWebSocket(request.Context(), connection, bus, sessionEnded)
+		serveWebSocket(request.Context(), connection, bus, sessionEnded, options)
 	})
 }
 
@@ -277,7 +310,7 @@ func watchSession(request *http.Request, options webSocketOptions, joined <-chan
 	}
 }
 
-func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus, sessionEnded <-chan struct{}) {
+func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus, sessionEnded <-chan struct{}, options webSocketOptions) {
 	messages := make(chan []byte, 8)
 	readErrors := make(chan error, 1)
 
@@ -298,7 +331,13 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 		}
 	}()
 
-	state := &socketState{ctx: parent, connection: connection, bus: bus}
+	state := &socketState{
+		ctx:        parent,
+		connection: connection,
+		bus:        bus,
+		backendID:  options.backendID,
+		grant:      options.grant,
+	}
 	connectionOK := true
 
 	defer func() {
@@ -344,11 +383,14 @@ type socketState struct {
 	ctx          context.Context
 	connection   *websocket.Conn
 	bus          *Bus
+	backendID    string
+	grant        *TopicFilter
 	filter       TopicFilter
 	liveEvents   <-chan Event
 	subscription *Subscription
 	snapshot     *replaySnapshot
 	helloSent    bool
+	dropped      []string
 }
 
 func (s *socketState) handle(incoming clientMessage) bool {
@@ -365,6 +407,16 @@ func (s *socketState) handle(incoming clientMessage) bool {
 			return writeWebSocketError(s.ctx, connection, webSocketErrorCode, err.Error())
 		}
 
+		dropped := []string{}
+
+		if s.grant != nil && !parsed.Empty() {
+			parsed, dropped = parsed.IntersectWithDropped(*s.grant)
+
+			if parsed.Empty() {
+				return writeWebSocketError(s.ctx, connection, webSocketTopicNotGranted, "requested topics are not granted")
+			}
+		}
+
 		if parsed.Empty() {
 			if s.subscription != nil {
 				s.subscription.Cancel()
@@ -378,7 +430,12 @@ func (s *socketState) handle(incoming clientMessage) bool {
 
 			s.liveEvents = s.subscription.Events()
 		} else {
-			s.subscription, err = s.bus.SubscribeHandle(parsed)
+			if s.backendID == "" {
+				s.subscription, err = s.bus.SubscribeHandle(parsed)
+			} else {
+				s.subscription, err = s.bus.SubscribeBackendHandle(s.backendID, parsed)
+			}
+
 			if errors.Is(err, ErrSubscriberLimit) {
 				_ = connection.Close(CloseSubscriberLimit, CloseReasonSubscriberLimit)
 
@@ -393,7 +450,16 @@ func (s *socketState) handle(incoming clientMessage) bool {
 		}
 
 		s.filter = parsed
+		s.dropped = dropped
 		s.snapshot = nil
+
+		if s.grant != nil && s.helloSent {
+			return writeWebSocketMessage(
+				s.ctx,
+				connection,
+				subscriptionMessage{Type: "subscribed", Topics: parsed.Topics(), Dropped: dropped},
+			)
+		}
 
 		return true
 	case "unsubscribe":
@@ -404,7 +470,12 @@ func (s *socketState) handle(incoming clientMessage) bool {
 		s.subscription = nil
 		s.liveEvents = nil
 		s.filter = TopicFilter{}
+		s.dropped = nil
 		s.snapshot = nil
+
+		if s.grant != nil && s.helloSent {
+			return writeWebSocketMessage(s.ctx, connection, subscriptionMessage{Type: "subscribed", Topics: []string{}, Dropped: []string{}})
+		}
 
 		return true
 	case "replay":
@@ -425,7 +496,14 @@ func (s *socketState) greet() bool {
 
 	s.helloSent = true
 
-	return writeWebSocketMessage(s.ctx, s.connection, helloMessage{Type: "hello", RingSize: EventRingCapacity})
+	message := helloMessage{Type: "hello", RingSize: EventRingCapacity}
+
+	if s.grant != nil {
+		message.Topics = s.filter.Topics()
+		message.Dropped = s.dropped
+	}
+
+	return writeWebSocketMessage(s.ctx, s.connection, message)
 }
 
 func (s *socketState) writeLive(event Event) bool {

@@ -4,6 +4,9 @@
 Origin-checked by the route owner; messages are JSON text frames. Application close codes are 4100
 `SUBSCRIBER_LIMIT` and 4101 `SESSION_ENDED`, documented in [`routing.md`](../routing.md).
 
+Backend topic grants, subscription negotiation, and subscriber budgets are documented in
+[`BACKEND_SOCKET.md`](BACKEND_SOCKET.md).
+
 ## Server messages
 
 ### hello

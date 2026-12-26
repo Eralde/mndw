@@ -408,11 +408,14 @@ func TestWebSocketResubscribeDropsEventsOutsideNewFilter(t *testing.T) {
 
 // socketFrame is any frame the history tests read; each test looks at the fields it needs.
 type socketFrame struct {
-	Type   string  `json:"type"`
-	ID     *int64  `json:"id"`
-	Code   string  `json:"code"`
-	Event  Event   `json:"event"`
-	Events []Event `json:"events"`
+	Type    string   `json:"type"`
+	ID      *int64   `json:"id"`
+	Code    string   `json:"code"`
+	Message string   `json:"message"`
+	Topics  []string `json:"topics"`
+	Dropped []string `json:"dropped"`
+	Event   Event    `json:"event"`
+	Events  []Event  `json:"events"`
 }
 
 // dialSubscribedTo opens a socket subscribed to topics (a JSON array) and returns it after its hello frame.
@@ -630,6 +633,331 @@ func TestWebSocketClosesWithOwnCodeAtSubscriberLimit(t *testing.T) {
 	assertClose(t, err, 4100, "SUBSCRIBER_LIMIT")
 }
 
+func TestWebSocketBackendGrantIntersectionControlsLiveReplayHistoryAndSubscribeAck(t *testing.T) {
+	cases := []struct {
+		name          string
+		granted       []string
+		requested     []string
+		wantTopics    []string
+		wantDropped   []string
+		retainedTopic string
+		liveTopic     string
+		deniedTopic   string
+	}{
+		{
+			name:          "requested prefix within grant",
+			granted:       []string{"mws"},
+			requested:     []string{"mws"},
+			wantTopics:    []string{"mws"},
+			retainedTopic: "mws.session_up",
+			liveTopic:     "mws.session_up",
+			deniedTopic:   "wan.connected",
+		},
+		{
+			name:          "requested child within grant",
+			granted:       []string{"mws"},
+			requested:     []string{"mws.session_up"},
+			wantTopics:    []string{"mws.session_up"},
+			retainedTopic: "mws.session_up",
+			liveTopic:     "mws.session_up",
+			deniedTopic:   "mws.session_down",
+		},
+		{
+			name:          "wildcard request narrows to grant",
+			granted:       []string{"mws"},
+			requested:     []string{"*"},
+			wantTopics:    []string{"mws"},
+			retainedTopic: "mws.session_up",
+			liveTopic:     "mws.session_up",
+			deniedTopic:   "wan.connected",
+		},
+		{
+			name:          "partial grant names dropped request",
+			granted:       []string{"mws", "wan"},
+			requested:     []string{"mws", "auth"},
+			wantTopics:    []string{"mws"},
+			wantDropped:   []string{"auth"},
+			retainedTopic: "mws.session_up",
+			liveTopic:     "mws.session_up",
+			deniedTopic:   "auth.login",
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			bus := NewBus()
+
+			bus.Publish(testEvent("retained-allowed", testCase.retainedTopic))
+			bus.Publish(testEvent("retained-denied", testCase.deniedTopic))
+
+			server := newWebSocketTestServer(t, NewWebSocketHandler(
+				bus,
+				func(*http.Request) bool { return true },
+				WithBackendEventGrant("plugin-a", testCase.granted),
+			))
+
+			t.Cleanup(server.Close)
+
+			connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() { _ = connection.CloseNow() })
+
+			topics, err := json.Marshal(testCase.requested)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			writeFrame(t, connection, `{"type":"subscribe","topics":`+string(topics)+`}`)
+
+			hello := readFrame(t, connection)
+
+			if hello.Type != "hello" || !slices.Equal(hello.Topics, testCase.wantTopics) || !slices.Equal(hello.Dropped, testCase.wantDropped) {
+				t.Fatalf("hello = %#v, want topics %v and dropped %v", hello, testCase.wantTopics, testCase.wantDropped)
+			}
+
+			waitForSubscriber(t, bus)
+			bus.Publish(testEvent("live-denied", testCase.deniedTopic))
+			bus.Publish(testEvent("live-allowed", testCase.liveTopic))
+
+			live := readFrame(t, connection)
+
+			if live.Type != "event" || live.Event.ID != "live-allowed" {
+				t.Fatalf("live frame = %#v, want only the granted event", live)
+			}
+
+			writeFrame(t, connection, `{"type":"replay","after":"","limit":100}`)
+
+			replay := readFrame(t, connection)
+
+			if replay.Type != "replay" || !slices.Equal(eventIDs(replay.Events), []string{"retained-allowed", "live-allowed"}) {
+				t.Fatalf("replay frame = %#v, want only retained granted events", replay)
+			}
+
+			historyTopics, err := json.Marshal(testCase.requested)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			writeFrame(t, connection, `{"type":"history","id":9,"topics":`+string(historyTopics)+`,"last":10}`)
+
+			history := readFrame(t, connection)
+
+			if history.Type != "history" || history.ID == nil || *history.ID != 9 || !slices.Equal(eventIDs(history.Events), []string{"retained-allowed", "live-allowed"}) {
+				t.Fatalf("history frame = %#v, want only retained granted events", history)
+			}
+
+			writeFrame(t, connection, `{"type":"subscribe","topics":`+string(topics)+`}`)
+
+			ack := readFrame(t, connection)
+
+			if ack.Type != "subscribed" || !slices.Equal(ack.Topics, testCase.wantTopics) || !slices.Equal(ack.Dropped, testCase.wantDropped) {
+				t.Fatalf("resubscribe answer = %#v, want topics %v and dropped %v", ack, testCase.wantTopics, testCase.wantDropped)
+			}
+		})
+	}
+}
+
+func TestWebSocketSubscribedFrameUsesArraysForTopicsAndDropped(t *testing.T) {
+	cases := []struct {
+		name        string
+		grant       []string
+		resubscribe string
+		wantRaw     string
+	}{
+		{
+			name:        "empty subscribe",
+			grant:       []string{"mws"},
+			resubscribe: `{"type":"subscribe","topics":[]}`,
+			wantRaw:     `{"type":"subscribed","topics":[],"dropped":[]}`,
+		},
+		{
+			name:        "wildcard grant without drops",
+			grant:       []string{"*"},
+			resubscribe: `{"type":"subscribe","topics":["mws"]}`,
+			wantRaw:     `{"type":"subscribed","topics":["mws"],"dropped":[]}`,
+		},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			bus := NewBus()
+			server := newWebSocketTestServer(t, NewWebSocketHandler(
+				bus,
+				func(*http.Request) bool { return true },
+				WithBackendEventGrant("plugin-a", testCase.grant),
+			))
+
+			t.Cleanup(server.Close)
+
+			connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() { _ = connection.CloseNow() })
+
+			writeFrame(t, connection, `{"type":"subscribe","topics":["mws"]}`)
+
+			if hello := readFrame(t, connection); hello.Type != "hello" {
+				t.Fatalf("initial frame = %#v, want hello", hello)
+			}
+
+			writeFrame(t, connection, testCase.resubscribe)
+
+			_, raw, err := readWithin(connection)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if string(raw) != testCase.wantRaw {
+				t.Fatalf("subscribed frame = %s, want exact JSON %s", raw, testCase.wantRaw)
+			}
+		})
+	}
+}
+
+func TestWebSocketDeniedGrantPreservesOldSubscriptionAndMatchesGolden(t *testing.T) {
+	bus := NewBus()
+
+	bus.Publish(testEvent("retained-mws", "mws.session_up"))
+	bus.Publish(testEvent("retained-auth", "auth.login"))
+
+	server := newWebSocketTestServer(t, NewWebSocketHandler(
+		bus,
+		func(*http.Request) bool { return true },
+		WithBackendEventGrant("plugin-a", []string{"mws"}),
+	))
+
+	t.Cleanup(server.Close)
+
+	connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = connection.CloseNow() })
+
+	writeFrame(t, connection, `{"type":"subscribe","topics":["mws"]}`)
+
+	if hello := readFrame(t, connection); hello.Type != "hello" || !slices.Equal(hello.Topics, []string{"mws"}) {
+		t.Fatalf("initial hello = %#v", hello)
+	}
+
+	waitForSubscriber(t, bus)
+
+	writeFrame(t, connection, `{"type":"subscribe","topics":["auth"]}`)
+
+	refusal := readFrame(t, connection)
+
+	if refusal.Type != "error" || refusal.Code != webSocketTopicNotGranted {
+		t.Fatalf("refusal frame = %#v, want TOPIC_NOT_GRANTED", refusal)
+	}
+
+	goldenBytes, err := os.ReadFile("fixtures/error.golden.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var golden socketFrame
+
+	if err := json.Unmarshal(goldenBytes, &golden); err != nil {
+		t.Fatal(err)
+	}
+
+	if refusal.Type != golden.Type || refusal.Code != golden.Code || refusal.Message != golden.Message || refusal.ID != nil {
+		t.Fatalf("refusal frame = %#v, want golden %#v", refusal, golden)
+	}
+
+	bus.Publish(testEvent("live-auth", "auth.login"))
+	bus.Publish(testEvent("live-mws", "mws.session_down"))
+
+	if live := readFrame(t, connection); live.Type != "event" || live.Event.ID != "live-mws" {
+		t.Fatalf("live frame after refusal = %#v, want previous subscription to remain", live)
+	}
+
+	writeFrame(t, connection, `{"type":"replay","after":"","limit":100}`)
+
+	if replay := readFrame(t, connection); replay.Type != "replay" || !slices.Equal(eventIDs(replay.Events), []string{"retained-mws", "live-mws"}) {
+		t.Fatalf("replay after refusal = %#v, want old subscription topics", replay)
+	}
+
+	writeFrame(t, connection, `{"type":"history","id":4,"topics":["auth","mws"],"last":10}`)
+
+	if history := readFrame(t, connection); history.Type != "history" || !slices.Equal(eventIDs(history.Events), []string{"retained-mws", "live-mws"}) {
+		t.Fatalf("history after refusal = %#v, want old subscription topics", history)
+	}
+}
+
+func TestWebSocketThirdBackendSubscriptionClosesAt4100(t *testing.T) {
+	bus := NewBus()
+	server := newWebSocketTestServer(t, NewWebSocketHandler(
+		bus,
+		func(*http.Request) bool { return true },
+		WithBackendEventGrant("plugin-a", []string{"mws"}),
+	))
+
+	t.Cleanup(server.Close)
+
+	connections := make([]*websocket.Conn, 0, MaxBackendSubscribersPerPlugin)
+
+	for range MaxBackendSubscribersPerPlugin {
+		connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		connections = append(connections, connection)
+
+		writeFrame(t, connection, `{"type":"subscribe","topics":["mws"]}`)
+
+		if hello := readFrame(t, connection); hello.Type != "hello" {
+			t.Fatalf("accepted backend frame = %#v, want hello", hello)
+		}
+	}
+
+	t.Cleanup(func() {
+		for _, connection := range connections {
+			_ = connection.CloseNow()
+		}
+	})
+
+	third, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = third.CloseNow() })
+	writeFrame(t, third, `{"type":"subscribe","topics":["mws"]}`)
+
+	_, _, err = readWithin(third)
+
+	assertClose(t, err, CloseSubscriberLimit, CloseReasonSubscriberLimit)
+}
+
+func TestWebSocketCursorFromPreviousBusExpires(t *testing.T) {
+	oldBus := NewBus()
+
+	oldBus.Publish(testEvent("event-from-before-restart", "net.dns_changed"))
+
+	bus := NewBus()
+	server := newWebSocketTestServer(t, NewWebSocketHandler(bus, func(*http.Request) bool { return true }))
+
+	t.Cleanup(server.Close)
+
+	connection := dialSubscribedTo(t, bus, `["net"]`)
+
+	writeFrame(t, connection, `{"type":"replay","after":"event-from-before-restart","limit":100}`)
+
+	frame := readFrame(t, connection)
+
+	if frame.Type != "error" || frame.Code != webSocketCursorExpired {
+		t.Fatalf("replay frame = %#v, want CURSOR_EXPIRED after a new bus", frame)
+	}
+}
+
 func TestWebSocketClosesOnlyTheEndedSession(t *testing.T) {
 	bus := NewBus()
 	sessions := NewSessions()
@@ -778,7 +1106,7 @@ func readHello(t *testing.T, connection *websocket.Conn) {
 		t.Fatalf("hello is not JSON: %v", err)
 	}
 
-	if got != want {
+	if got.Type != want.Type || got.RingSize != want.RingSize || !slices.Equal(got.Topics, want.Topics) || !slices.Equal(got.Dropped, want.Dropped) {
 		t.Fatalf("hello = %#v, want the contract fixture %#v", got, want)
 	}
 }

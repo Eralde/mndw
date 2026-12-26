@@ -45,6 +45,11 @@ export class MwsSummaryWidgetComponent implements OnInit {
 
     return state.kind === 'ready' ? state.summary : null;
   });
+  protected readonly compactSummary = computed<boolean>(() => {
+    const size = this.tileSize();
+
+    return size?.layout === 'grid' && size.height !== null && size.height < 120;
+  });
   protected readonly showNodeTable = computed<boolean>(() => {
     const summary = this.summary();
     const size = this.tileSize();

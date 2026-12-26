@@ -18,12 +18,26 @@
   padding: var(--mndw-space-2);
 }
 
+.mws-summary-card--compact {
+  gap: 0;
+  padding: 0;
+}
+
+.mws-summary-card--compact .summary-content {
+  grid-template-columns: max-content max-content max-content max-content;
+  gap: 0 var(--mndw-space-1);
+  align-content: center;
+  white-space: nowrap;
+}
+
 .summary-content {
   display: grid;
-  flex: 1 0 auto;
+  flex: 1 1 0;
   grid-template-columns: max-content max-content;
   gap: var(--mndw-space-2);
   align-content: start;
+  overflow: auto;
+  overscroll-behavior: contain;
   min-height: 0;
 }
 

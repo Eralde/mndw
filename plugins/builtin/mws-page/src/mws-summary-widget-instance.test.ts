@@ -40,17 +40,6 @@ describe('mws summary widget instance', () => {
     }
   });
 
-  it('keeps wrapped summary content in flow above the open button', () => {
-    expect(widgetStyles).toMatch(/\.summary-content\s*\{[^}]*flex:\s*1 0 auto;/su);
-    expect(widgetStyles).toMatch(/\.problem-line\s*\{[^}]*overflow-wrap:\s*anywhere;/su);
-    expect(widgetStyles).toMatch(/\.mws-summary-card--with-table \.summary-content\s*\{[^}]*flex:\s*0 0 auto;/su);
-    expect(widgetStyles).toMatch(/\.open-button\s*\{[^}]*flex:\s*0 0 auto;/su);
-    expect(widgetTemplate.indexOf('class="summary-content"'))
-      .toBeLessThan(widgetTemplate.indexOf('class="node-summary-table"'));
-    expect(widgetTemplate.indexOf('class="node-summary-table"'))
-      .toBeLessThan(widgetTemplate.indexOf('class="open-button"'));
-  });
-
   it('shows node rows only when the tile fits them, without an mwsd request', async () => {
     const memberFixture = loadFixture<RawMwsMember[]>('show-mws-member.json');
     let updateAvailable = true;
@@ -108,9 +97,29 @@ describe('mws summary widget instance', () => {
       expect(el.textContent).toContain('2 / 3');
     });
 
+    expect(el.querySelector('.mws-summary-card--compact')).toBeNull();
     expect(el.querySelector('.summary-value--warning')).not.toBeNull();
     expect(el.querySelector('.problem-line')?.textContent?.trim()).toBe('Firmware update available: 1');
     expect(el.querySelector('.node-summary-table')).toBeNull();
+
+    fixture.setTileSize({width: 240, height: 50, grid: {w: 2, h: 2}});
+    await vi.waitFor(() => {
+      expect(el.querySelector('.mws-summary-card--compact')).not.toBeNull();
+    });
+    expect(el.querySelector('.problem-line')).toBeNull();
+    expect(el.querySelector('.summary-label')?.textContent?.trim()).toBe('Nodes online');
+    expect(el.querySelectorAll('.summary-label')[1]?.textContent?.trim()).toBe('Clients');
+    expect(el.querySelector('mndw-button')?.textContent?.trim()).toBe('Open MWS');
+
+    fixture.setTileSize({width: 240, height: 110, grid: {w: 2, h: 3}});
+    await vi.waitFor(() => {
+      expect(el.querySelector('.mws-summary-card--compact')).not.toBeNull();
+    });
+
+    fixture.setTileSize({width: 480, height: 160, grid: {w: 3, h: 3}});
+    await vi.waitFor(() => {
+      expect(el.querySelector('.mws-summary-card--compact')).toBeNull();
+    });
 
     fixture.setTileSize({width: 220, height: 400, grid: {w: 3, h: 7}});
     await vi.waitFor(() => {

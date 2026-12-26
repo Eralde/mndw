@@ -144,6 +144,7 @@ func TestExtractWiFiClient(t *testing.T) {
 		topic contractEvents.Topic
 		iface string
 		band  string
+		link  string
 	}{
 		{
 			name:  "join with FT caps",
@@ -182,16 +183,18 @@ func TestExtractWiFiClient(t *testing.T) {
 		{
 			name:  "extender join over the backhaul",
 			line:  wifiMonitorLine("WifiMaster1/Backhaul0", "had associated."),
-			topic: contractEvents.TopicWifiExtenderJoin,
+			topic: contractEvents.TopicMWSExtenderConnected,
 			iface: "WifiMaster1/Backhaul0",
 			band:  "5GHz",
+			link:  "wifi",
 		},
 		{
 			name:  "extender leave over the backhaul on the 2.4 GHz radio",
 			line:  wifiMonitorLine("WifiMaster0/Backhaul0", "had disassociated by AP (reason: x)."),
-			topic: contractEvents.TopicWifiExtenderLeave,
+			topic: contractEvents.TopicMWSExtenderDisconnected,
 			iface: "WifiMaster0/Backhaul0",
 			band:  "2.4GHz",
+			link:  "wifi",
 		},
 		{
 			name:  "other driver family and upper-case MAC",
@@ -214,24 +217,36 @@ func TestExtractWiFiClient(t *testing.T) {
 				t.Fatalf("topic = %s, want %s", result.Topic, tc.topic)
 			}
 
-			var mac, iface string
+			var mac, iface, link string
 			var band *string
+
+			deref := func(value *string) string {
+				if value == nil {
+					return ""
+				}
+
+				return *value
+			}
 
 			switch payload := result.Payload.(type) {
 			case contractEvents.WifiClientJoinPayload:
 				mac, iface, band = payload.MAC, payload.Iface, payload.Band
 			case contractEvents.WifiClientLeavePayload:
 				mac, iface, band = payload.MAC, payload.Iface, payload.Band
-			case contractEvents.WifiExtenderJoinPayload:
-				mac, iface, band = payload.MAC, payload.Iface, payload.Band
-			case contractEvents.WifiExtenderLeavePayload:
-				mac, iface, band = payload.MAC, payload.Iface, payload.Band
+			case contractEvents.MWSExtenderConnectedPayload:
+				mac, iface, band, link = payload.MAC, deref(payload.Iface), payload.Band, deref(payload.Link)
+			case contractEvents.MWSExtenderDisconnectedPayload:
+				mac, iface, band, link = payload.MAC, deref(payload.Iface), payload.Band, deref(payload.Link)
 			default:
 				t.Fatalf("payload type = %T", result.Payload)
 			}
 
 			if mac != "aa:bb:cc:dd:ee:ff" || iface != tc.iface {
 				t.Fatalf("mac = %q, iface = %q", mac, iface)
+			}
+
+			if link != tc.link {
+				t.Fatalf("link = %q, want %q", link, tc.link)
 			}
 
 			if tc.band == "" && band != nil || tc.band != "" && (band == nil || *band != tc.band) {
@@ -325,18 +340,18 @@ func TestDefaultExtractorsNormalizePayloads(t *testing.T) {
 			required: []string{"mac", "iface", "band"},
 		},
 		{
-			name:     "wifi-extender-join",
+			name:     "mws-extender-connected",
 			record:   testParsed("ndm", wifiMonitorLine("WifiMaster1/Backhaul0", "had associated.")),
-			topic:    contractEvents.TopicWifiExtenderJoin,
-			fixture:  "wifi-extender-join.json",
-			required: []string{"mac", "iface", "band"},
+			topic:    contractEvents.TopicMWSExtenderConnected,
+			fixture:  "mws-extender-connected.json",
+			required: []string{"mac", "link", "iface", "band"},
 		},
 		{
-			name:     "wifi-extender-leave",
+			name:     "mws-extender-disconnected",
 			record:   testParsed("ndm", wifiMonitorLine("WifiMaster1/Backhaul0", "had disassociated by AP (reason: x).")),
-			topic:    contractEvents.TopicWifiExtenderLeave,
-			fixture:  "wifi-extender-leave.json",
-			required: []string{"mac", "iface", "band"},
+			topic:    contractEvents.TopicMWSExtenderDisconnected,
+			fixture:  "mws-extender-disconnected.json",
+			required: []string{"mac", "link", "iface", "band"},
 		},
 	}
 

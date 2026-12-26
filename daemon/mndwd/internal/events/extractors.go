@@ -141,16 +141,18 @@ func extractWiFiClient(record ParsedLogRecord) *ExtractedEvent {
 	band := wifiBand(iface)
 
 	if isBackhaulIface(iface) {
+		link := "wifi"
+
 		if m[3] == "disassociated" {
 			return &ExtractedEvent{
-				Topic:   contractEvents.TopicWifiExtenderLeave,
-				Payload: contractEvents.WifiExtenderLeavePayload{MAC: mac, Iface: iface, Band: band},
+				Topic:   contractEvents.TopicMWSExtenderDisconnected,
+				Payload: contractEvents.MWSExtenderDisconnectedPayload{MAC: mac, Link: &link, Iface: &iface, Band: band},
 			}
 		}
 
 		return &ExtractedEvent{
-			Topic:   contractEvents.TopicWifiExtenderJoin,
-			Payload: contractEvents.WifiExtenderJoinPayload{MAC: mac, Iface: iface, Band: band},
+			Topic:   contractEvents.TopicMWSExtenderConnected,
+			Payload: contractEvents.MWSExtenderConnectedPayload{MAC: mac, Link: &link, Iface: &iface, Band: band},
 		}
 	}
 

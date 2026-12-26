@@ -21,8 +21,8 @@ const (
 	TopicNetDnsChanged             Topic = "net.dns_changed"
 	TopicWifiClientJoin            Topic = "wifi.client_join"
 	TopicWifiClientLeave           Topic = "wifi.client_leave"
-	TopicWifiExtenderJoin          Topic = "wifi.extender_join"
-	TopicWifiExtenderLeave         Topic = "wifi.extender_leave"
+	TopicMWSExtenderConnected      Topic = "mws.extender_connected"
+	TopicMWSExtenderDisconnected   Topic = "mws.extender_disconnected"
 	TopicFirewallRebuilt           Topic = "firewall.rebuilt"
 	TopicUSBAttached               Topic = "usb.attached"
 	TopicUSBDetached               Topic = "usb.detached"
@@ -96,15 +96,19 @@ type WifiClientLeavePayload struct {
 	Band  *string `json:"band,omitempty"`
 }
 
-type WifiExtenderJoinPayload struct {
+type MWSExtenderConnectedPayload struct {
 	MAC   string  `json:"mac"`
-	Iface string  `json:"iface"`
+	Link  *string `json:"link,omitempty"`
+	Name  *string `json:"name,omitempty"`
+	Iface *string `json:"iface,omitempty"`
 	Band  *string `json:"band,omitempty"`
 }
 
-type WifiExtenderLeavePayload struct {
+type MWSExtenderDisconnectedPayload struct {
 	MAC   string  `json:"mac"`
-	Iface string  `json:"iface"`
+	Link  *string `json:"link,omitempty"`
+	Name  *string `json:"name,omitempty"`
+	Iface *string `json:"iface,omitempty"`
 	Band  *string `json:"band,omitempty"`
 }
 

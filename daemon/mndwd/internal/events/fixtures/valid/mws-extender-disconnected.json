@@ -1,0 +1,1 @@
+{"id":"01J5KZ0000000000000000000W","ts":1725552000123,"topic":"mws.extender_disconnected","source":"log","payload":{"mac":"aa:bb:cc:dd:ee:ff","link":"wifi","iface":"WifiMaster1/Backhaul0","band":"5GHz"}}

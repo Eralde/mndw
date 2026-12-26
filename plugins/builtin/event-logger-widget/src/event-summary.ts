@@ -21,6 +21,24 @@ function summarizeWifiClient(
 }
 
 /**
+ * A Wi-Fi link names its band; any other link, or none (a source that does not know it), gets a text that says nothing
+ * about how the extender is attached.
+ */
+function summarizeMwsExtender(
+  state: 'connected' | 'disconnected',
+  payload: {mac: string; link?: string | undefined; band?: string | undefined},
+  translator: Translator,
+): string {
+  const key = `summary.mws.extender_${state}`;
+
+  if (payload.link !== 'wifi') {
+    return translator.t(key, {mac: payload.mac});
+  }
+
+  return summarizeWifiClient(`${key}_wifi`, payload, translator);
+}
+
+/**
  * Builds the one-line, translated description shown in a row summary.
  *
  * The default branch keeps a row readable when a newer daemon emits a topic this build does not know.
@@ -57,10 +75,10 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
       return summarizeWifiClient('summary.wifi.client_join', event.payload, translator);
     case 'wifi.client_leave':
       return summarizeWifiClient('summary.wifi.client_leave', event.payload, translator);
-    case 'wifi.extender_join':
-      return summarizeWifiClient('summary.wifi.extender_join', event.payload, translator);
-    case 'wifi.extender_leave':
-      return summarizeWifiClient('summary.wifi.extender_leave', event.payload, translator);
+    case 'mws.extender_connected':
+      return summarizeMwsExtender('connected', event.payload, translator);
+    case 'mws.extender_disconnected':
+      return summarizeMwsExtender('disconnected', event.payload, translator);
     case 'firewall.rebuilt':
       return translator.t('summary.firewall.rebuilt', {
         table: event.payload.table,

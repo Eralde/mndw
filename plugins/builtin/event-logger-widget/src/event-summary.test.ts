@@ -89,38 +89,51 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string}> = [
   {
     event: {
       ...BASE,
-      topic: 'wifi.extender_join',
+      topic: 'mws.extender_connected',
       source: 'log',
-      payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
     },
     en: 'Extender joined over Wi-Fi: aa:bb:cc:dd:ee:ff (5 GHz)',
   },
   {
     event: {
       ...BASE,
-      topic: 'wifi.extender_leave',
+      topic: 'mws.extender_disconnected',
       source: 'log',
-      payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
     },
     en: 'Extender left Wi-Fi: aa:bb:cc:dd:ee:ff (5 GHz)',
   },
   {
     event: {
       ...BASE,
-      topic: 'wifi.extender_join',
+      topic: 'mws.extender_connected',
       source: 'log',
-      payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/Backhaul0'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster2/Backhaul0'},
     },
     en: 'Extender joined over Wi-Fi: aa:bb:cc:dd:ee:ff',
   },
   {
     event: {
       ...BASE,
-      topic: 'wifi.extender_leave',
+      topic: 'mws.extender_disconnected',
       source: 'log',
-      payload: {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/Backhaul0'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster2/Backhaul0'},
     },
     en: 'Extender left Wi-Fi: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'mws.extender_connected',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wired', name: 'Living room'},
+    },
+    en: 'Extender connected: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {...BASE, topic: 'mws.extender_disconnected', source: 'log', payload: {mac: 'aa:bb:cc:dd:ee:ff'}},
+    en: 'Extender disconnected: aa:bb:cc:dd:ee:ff',
   },
   {
     event: {...BASE, topic: 'firewall.rebuilt', source: 'hook', payload: {table_type: 'nat', table: 'prerouting'}},
@@ -291,20 +304,26 @@ describe('summarizeEvent', () => {
     expect(summarizeEvent(leaveNoBand, ruI18n)).toBe('Wi-Fi клиент отключён: aa:bb:cc:dd:ee:ff');
   });
 
-  it('summarizes extender Wi-Fi events in Russian, with and without a band', () => {
-    const payload = {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster0/Backhaul0'};
-    const join: MndwEvent = {...BASE, topic: 'wifi.extender_join', source: 'log',
-      payload: {...payload, band: '2.4GHz'}};
-    const leave: MndwEvent = {...BASE, topic: 'wifi.extender_leave', source: 'log',
-      payload: {...payload, band: '5GHz'}};
-    const joinNoBand: MndwEvent = {...BASE, topic: 'wifi.extender_join', source: 'log', payload};
-    const leaveNoBand: MndwEvent = {...BASE, topic: 'wifi.extender_leave', source: 'log', payload};
+  it('summarizes extender events in Russian by link, with and without a band', () => {
+    const mac = 'aa:bb:cc:dd:ee:ff';
+    const wifi = {mac, link: 'wifi', iface: 'WifiMaster0/Backhaul0'};
+    const join: MndwEvent = {...BASE, topic: 'mws.extender_connected', source: 'log',
+      payload: {...wifi, band: '2.4GHz'}};
+    const leave: MndwEvent = {...BASE, topic: 'mws.extender_disconnected', source: 'log',
+      payload: {...wifi, band: '5GHz'}};
+    const joinNoBand: MndwEvent = {...BASE, topic: 'mws.extender_connected', source: 'log', payload: wifi};
+    const leaveNoBand: MndwEvent = {...BASE, topic: 'mws.extender_disconnected', source: 'log', payload: wifi};
+    const joinNoLink: MndwEvent = {...BASE, topic: 'mws.extender_connected', source: 'log', payload: {mac}};
+    const leaveWired: MndwEvent = {...BASE, topic: 'mws.extender_disconnected', source: 'log',
+      payload: {mac, link: 'wired'}};
     const ruI18n = createTestI18n(ruMessages, 'ru');
 
     expect(summarizeEvent(join, ruI18n)).toBe('Ретранслятор подключился по Wi-Fi: aa:bb:cc:dd:ee:ff (2,4 ГГц)');
     expect(summarizeEvent(leave, ruI18n)).toBe('Ретранслятор отключился от Wi-Fi: aa:bb:cc:dd:ee:ff (5 ГГц)');
     expect(summarizeEvent(joinNoBand, ruI18n)).toBe('Ретранслятор подключился по Wi-Fi: aa:bb:cc:dd:ee:ff');
     expect(summarizeEvent(leaveNoBand, ruI18n)).toBe('Ретранслятор отключился от Wi-Fi: aa:bb:cc:dd:ee:ff');
+    expect(summarizeEvent(joinNoLink, ruI18n)).toBe('Ретранслятор подключён: aa:bb:cc:dd:ee:ff');
+    expect(summarizeEvent(leaveWired, ruI18n)).toBe('Ретранслятор отключён: aa:bb:cc:dd:ee:ff');
   });
 
   it('formats low-storage sizes in decimal steps with localized units', () => {

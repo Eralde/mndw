@@ -1,6 +1,6 @@
 import type {EventTopic} from '@mndw/sdk';
 
-export const EVENT_CATEGORIES = ['all', 'internet', 'wifi', 'storage', 'router', 'mndw'] as const;
+export const EVENT_CATEGORIES = ['all', 'internet', 'wifi', 'mws', 'storage', 'router', 'mndw'] as const;
 
 export type EventCategory = (typeof EVENT_CATEGORIES)[number];
 
@@ -16,8 +16,8 @@ const CATEGORY_BY_TOPIC: Readonly<Record<EventTopic, EventCategory>> = {
   'net.dns_changed': 'internet',
   'wifi.client_join': 'wifi',
   'wifi.client_leave': 'wifi',
-  'wifi.extender_join': 'wifi',
-  'wifi.extender_leave': 'wifi',
+  'mws.extender_connected': 'mws',
+  'mws.extender_disconnected': 'mws',
   'firewall.rebuilt': 'router',
   'usb.attached': 'storage',
   'usb.detached': 'storage',

@@ -1,18 +1,17 @@
-<div class="mws-summary-card">
+<div class="mws-summary-card" [class.mws-summary-card--with-table]="showNodeTable()">
   <div class="summary-content">
     @if (summary(); as value) {
       <span class="summary-row">
         <span class="summary-label">{{ t('widget.nodes') }}</span>
-        <span class="summary-value">{{ value.online }} / {{ value.total }}</span>
+        <span class="summary-value" [class.summary-value--warning]="value.offline > 0">{{ value.online }} / {{ value.total }}</span>
       </span>
       <span class="summary-row">
         <span class="summary-label">{{ t('widget.clients') }}</span>
         <span class="summary-value">{{ value.clients }}</span>
       </span>
-      <span
-        class="problem-line"
-        [class.problem-line--warning]="value.offline > 0 || value.updates > 0"
-      >{{ problemLine(value) }}</span>
+      @if (value.updates > 0 || value.offline === 0) {
+        <span class="problem-line" [class.problem-line--warning]="value.updates > 0">{{ problemLine(value) }}</span>
+      }
     } @else if (data.state().kind === 'empty') {
       <span class="status-message">{{ t('widget.empty') }}</span>
     } @else if (data.state().kind === 'error') {
@@ -21,6 +20,30 @@
       <span class="status-message">{{ t('widget.loading') }}</span>
     }
   </div>
+  @if (showNodeTable() && summary(); as value) {
+    <table class="node-summary-table">
+      <thead>
+        <tr>
+          <th scope="col">{{ t('nodes.name') }}</th>
+          <th scope="col">{{ t('nodes.status') }}</th>
+          <th scope="col">{{ t('nodes.clients') }}</th>
+          <th scope="col">{{ t('widget.cpu') }}</th>
+          <th scope="col">{{ t('widget.memory') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (node of value.nodes; track node.id) {
+          <tr [class.node-summary-row--offline]="!node.online">
+            <td class="node-summary-name">{{ node.name ?? t('nodes.controller') }}</td>
+            <td>{{ t(node.online ? 'nodes.online' : 'nodes.offline') }}</td>
+            <td class="node-summary-number">{{ node.clients }}</td>
+            <td class="node-summary-number">{{ percent(node.cpuPercent) }}</td>
+            <td class="node-summary-number">{{ percent(node.memoryPercent) }}</td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  }
   <mndw-button class="open-button" type="button" size="sm" variant="secondary" (click)="openPage()">
     {{ t('widget.open') }}
   </mndw-button>

@@ -5,6 +5,7 @@ import type {DeviceHostRecord} from '../api/rci.types';
 import {type Subscription, catchError, exhaustMap, filter, forkJoin, fromEvent, map, merge, of, timer} from 'rxjs';
 
 export const MWS_WIDGET_HAS_COMPONENT = new InjectionToken<boolean>('MWS_WIDGET_HAS_COMPONENT');
+export const MWS_WIDGET_CONTROLLER_NAME = new InjectionToken<string>('MWS_WIDGET_CONTROLLER_NAME');
 export const MWS_WIDGET_POLL_INTERVAL_MS = 15_000;
 
 export type MwsSummaryWidgetState =
@@ -19,6 +20,7 @@ type PollResult = MwsSummaryWidgetState;
 export class MwsSummaryWidgetService {
   private readonly api = inject(MwsApiService);
   private readonly hasComponent = inject(MWS_WIDGET_HAS_COMPONENT);
+  private readonly controllerName = inject(MWS_WIDGET_CONTROLLER_NAME, {optional: true});
   private readonly destroyRef = inject(DestroyRef);
   private readonly stateValue = signal<MwsSummaryWidgetState>({kind: 'loading'});
   public readonly state = this.stateValue.asReadonly();
@@ -60,7 +62,7 @@ export class MwsSummaryWidgetService {
       return {kind: 'empty'};
     }
 
-    return summarizeMwsWidget(members.members, clients);
+    return summarizeMwsWidget(members.members, clients, this.controllerName);
   }
 
   private stop(): void {

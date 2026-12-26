@@ -8,7 +8,8 @@
     "error": "Could not read MWS data",
     "nodes": "Nodes online",
     "clients": "Clients",
-    "offline": "Nodes offline: {count}",
+    "cpu": "CPU %",
+    "memory": "Memory %",
     "updates": "Firmware update available: {count}",
     "all-fine": "All fine"
   },

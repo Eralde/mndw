@@ -1,8 +1,30 @@
-import type {WidgetTile} from '@mndw/sdk';
-import {CUSTOM_ELEMENTS_SCHEMA, Component, type OnInit, computed, effect, inject, input} from '@angular/core';
+import type {TileSize, WidgetTile} from '@mndw/sdk';
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  DestroyRef,
+  type OnInit,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+} from '@angular/core';
+import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {HOST_NAVIGATION, TRANSLATOR} from '../../tokens';
 import {MwsSummaryWidgetService} from '../../services/mws-summary-widget.service';
 import type {MwsWidgetSummary} from '../../domain/mws/widget-summary';
+
+function nodeTableMinimumHeight(summary: MwsWidgetSummary, width: number): number {
+  const charactersPerLine = Math.max(12, Math.floor(width / 24));
+  const rowHeight = summary.nodes.reduce((height, node) => {
+    const lines = Math.ceil((node.name?.length ?? 10) / charactersPerLine);
+
+    return height + Math.max(48, lines * 20 + 8);
+  }, 0);
+
+  return 200 + rowHeight;
+}
 
 @Component({
   selector: 'mws-summary-widget',
@@ -16,10 +38,22 @@ export class MwsSummaryWidgetComponent implements OnInit {
   protected readonly data = inject(MwsSummaryWidgetService);
   private readonly navigation = inject(HOST_NAVIGATION);
   private readonly translator = inject(TRANSLATOR);
+  private readonly destroyRef = inject(DestroyRef);
+  protected readonly tileSize = signal<TileSize | null>(null);
   protected readonly summary = computed<MwsWidgetSummary | null>(() => {
     const state = this.data.state();
 
     return state.kind === 'ready' ? state.summary : null;
+  });
+  protected readonly showNodeTable = computed<boolean>(() => {
+    const summary = this.summary();
+    const size = this.tileSize();
+
+    if (summary === null || size?.layout !== 'grid' || size.height === null) {
+      return false;
+    }
+
+    return size.width >= 360 && size.height >= nodeTableMinimumHeight(summary, size.width);
   });
 
   constructor() {
@@ -29,6 +63,8 @@ export class MwsSummaryWidgetComponent implements OnInit {
   }
 
   public ngOnInit(): void {
+    this.tileSize.set(this.tile().size);
+    this.tile().size$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((size) => this.tileSize.set(size));
     this.data.start();
   }
 
@@ -37,17 +73,15 @@ export class MwsSummaryWidgetComponent implements OnInit {
   }
 
   protected problemLine(summary: MwsWidgetSummary): string {
-    const problems: string[] = [];
-
-    if (summary.offline > 0) {
-      problems.push(this.t('widget.offline', {count: summary.offline}));
-    }
-
     if (summary.updates > 0) {
-      problems.push(this.t('widget.updates', {count: summary.updates}));
+      return this.t('widget.updates', {count: summary.updates});
     }
 
-    return problems.length > 0 ? problems.join(' · ') : this.t('widget.all-fine');
+    return this.t('widget.all-fine');
+  }
+
+  protected percent(value: number | null): string {
+    return value === null ? '—' : `${Math.round(value)}%`;
   }
 
   protected openPage(): void {

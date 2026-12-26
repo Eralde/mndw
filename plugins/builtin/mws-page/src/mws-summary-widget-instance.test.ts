@@ -1,11 +1,11 @@
 import '@angular/compiler';
+import {readFileSync} from 'node:fs';
 import {ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import type {PluginRciManager} from '@mndw/sdk';
 import type {RawMwsMember} from './api/rci.types';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {of} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import widgetStyles from './components/mws-summary-widget/mws-summary-widget.component.scss?raw';
 import widgetTemplate from './components/mws-summary-widget/mws-summary-widget.component.html?raw';
 import {createInstance} from './index';
 import {loadFixture} from './fixtures/load';
@@ -14,6 +14,7 @@ import {HOST} from './test-support/mws-data-test-support';
 import enCatalog from '../i18n/en.json';
 
 const fixtures: Array<{unmount(): void}> = [];
+const widgetStyles = readFileSync('src/components/mws-summary-widget/mws-summary-widget.component.scss', 'utf8');
 
 describe('mws summary widget instance', () => {
   beforeEach(async () => {
@@ -39,19 +40,31 @@ describe('mws summary widget instance', () => {
     }
   });
 
-  it('mounts the summary without the page or an mwsd request, and opens the MWS page', async () => {
+  it('keeps wrapped summary content in flow above the open button', () => {
+    expect(widgetStyles).toMatch(/\.summary-content\s*\{[^}]*flex:\s*1 0 auto;/su);
+    expect(widgetStyles).toMatch(/\.problem-line\s*\{[^}]*overflow-wrap:\s*anywhere;/su);
+    expect(widgetStyles).toMatch(/\.mws-summary-card--with-table \.summary-content\s*\{[^}]*flex:\s*0 0 auto;/su);
+    expect(widgetStyles).toMatch(/\.open-button\s*\{[^}]*flex:\s*0 0 auto;/su);
+    expect(widgetTemplate.indexOf('class="summary-content"'))
+      .toBeLessThan(widgetTemplate.indexOf('class="node-summary-table"'));
+    expect(widgetTemplate.indexOf('class="node-summary-table"'))
+      .toBeLessThan(widgetTemplate.indexOf('class="open-button"'));
+  });
+
+  it('shows node rows only when the tile fits them, without an mwsd request', async () => {
     const memberFixture = loadFixture<RawMwsMember[]>('show-mws-member.json');
     let updateAvailable = true;
+    let offlineMember = true;
     const backendCall = vi.fn(() =>
       Promise.resolve({lastRefreshAt: new Date().toISOString(), persistentAvailable: true, persistentSessions: []})
     );
     const queue = vi.fn((query: {path: string}) => {
       if (query.path === 'show.mws.member') {
-        return of(
-          updateAvailable
-            ? memberFixture
-            : memberFixture.map((member) => ({...member, 'fw-update-available': false})),
-        );
+        return of(memberFixture.map((member, index) => ({
+          ...member,
+          'backhaul': offlineMember && index === 1 ? undefined : member.backhaul,
+          'fw-update-available': updateAvailable && member['fw-update-available'] === true,
+        })));
       }
 
       if (query.path === 'show.device-list') {
@@ -71,10 +84,11 @@ describe('mws summary widget instance', () => {
     const backend = fakeBackend(backendCall);
     const fixture = createTestPluginContext({
       kind: 'widget',
+      tile: {size: {width: 480, height: 160, grid: {w: 3, h: 3}}},
       backend,
       i18n: createTestI18n(enCatalog),
       device: {
-        info: {...HOST, hasComponent: (name) => name === 'mws'},
+        info: {...HOST, deviceName: '', hasComponent: (name) => name === 'mws'},
         rci: {queue: queue as unknown as PluginRciManager['queue']},
       },
     });
@@ -91,8 +105,29 @@ describe('mws summary widget instance', () => {
       expect(queue).toHaveBeenCalledTimes(2);
     });
     await vi.waitFor(() => {
-      expect(el.textContent).toContain('3 / 3');
+      expect(el.textContent).toContain('2 / 3');
     });
+
+    expect(el.querySelector('.summary-value--warning')).not.toBeNull();
+    expect(el.querySelector('.problem-line')?.textContent?.trim()).toBe('Firmware update available: 1');
+    expect(el.querySelector('.node-summary-table')).toBeNull();
+
+    fixture.setTileSize({width: 220, height: 400, grid: {w: 3, h: 7}});
+    await vi.waitFor(() => {
+      expect(el.querySelector('.node-summary-table')).toBeNull();
+    });
+
+    fixture.setTileSize({width: 480, height: 343, grid: {w: 3, h: 6}});
+    await vi.waitFor(() => {
+      expect(el.querySelector('.node-summary-table')).toBeNull();
+    });
+
+    fixture.setTileSize({width: 480, height: 344, grid: {w: 3, h: 7}});
+    await vi.waitFor(() => {
+      expect(el.querySelectorAll('.node-summary-table tbody tr')).toHaveLength(3);
+    });
+    expect(el.querySelector('.node-summary-table tbody tr td')?.textContent?.trim()).toBe('Controller');
+    expect(el.querySelector('.problem-line')?.textContent?.trim()).toBe('Firmware update available: 1');
 
     expect(el.querySelector('mws-map-app')).toBeNull();
 
@@ -106,6 +141,7 @@ describe('mws summary widget instance', () => {
     expect(el.querySelectorAll('.summary-value')[1]?.textContent?.trim()).toBe('1');
     expect(el.textContent).toContain('Firmware update available: 1');
     expect(openButton?.textContent?.trim()).toBe('Open MWS');
+    expect(backendCall).not.toHaveBeenCalled();
 
     await openButton?.updateComplete;
 
@@ -118,8 +154,16 @@ describe('mws summary widget instance', () => {
     updateAvailable = false;
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(() => {
+      expect(el.querySelector('.problem-line')).toBeNull();
+    });
+    expect(el.querySelector('.summary-value--warning')).not.toBeNull();
+
+    offlineMember = false;
+    document.dispatchEvent(new Event('visibilitychange'));
+    await vi.waitFor(() => {
       expect(el.textContent).toContain('All fine');
     });
+    expect(el.querySelector('.summary-value--warning')).toBeNull();
 
     openButton?.click();
     expect(fixture.navigationCalls).toContainEqual({kind: 'plugin-page', plugin: 'mws-page'});

@@ -63,7 +63,7 @@
   border-radius: var(--mndw-radius-sm);
   color: var(--mndw-info);
   text-decoration: underline dotted;
-  text-decoration-thickness: 1px;
+  text-decoration-thickness: var(--mndw-border-w);
   text-underline-offset: 0.2em;
 }
 

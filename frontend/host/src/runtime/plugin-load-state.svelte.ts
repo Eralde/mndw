@@ -6,7 +6,7 @@ import {tileSizeOf} from './plugin-surfaces.js';
 
 export type PluginLoadListOutcome = 'pending' | 'ok' | 'failed';
 export type PluginLoadStatus = 'loaded' | 'failed' | 'loading' | 'not-runnable';
-export type PluginLoadFailureKind = 'timeout' | 'error';
+export type PluginLoadFailureKind = 'timeout' | 'error' | 'blocked';
 
 export interface PluginLoadState {
   runnable: boolean;

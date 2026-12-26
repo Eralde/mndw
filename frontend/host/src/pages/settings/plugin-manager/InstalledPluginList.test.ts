@@ -720,6 +720,7 @@ describe('InstalledPluginList', () => {
     [
       ['timeout', `Did not load within ${PLUGIN_LOAD_TIMEOUT_MS / 1_000} seconds`],
       ['error', 'The plugin file did not load or contains an error'],
+      ['blocked', 'This plugin runs code that mndw blocks for security. Update the plugin or contact its author.'],
     ] as const,
   )('shows failed-load marker and reason for %s failures', (failureKind, reason) => {
     const entry = plugin();

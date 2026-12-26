@@ -110,6 +110,7 @@ const pluginLoadState = $derived.by(() => {
 });
 const pluginLoadRetrying = $derived(pluginLoadState?.status === 'loading');
 const pluginLoadFailed = $derived(pluginLoadState?.status === 'failed');
+const pluginLoadBlocked = $derived(pluginLoadState?.status === 'failed' && pluginLoadState.failureKind === 'blocked');
 const mountTarget = $derived(!pluginLoadRetrying && !pluginLoadFailed ? pluginName : null);
 const pluginLoadTitle = $derived.by(() => {
   if (pluginName === null) {
@@ -251,6 +252,9 @@ onDestroy(() => coordinator.dispose());
       role={pluginLoadRetrying ? 'status' : 'alert'}
     >
       <span>{hostT('page-plugin.load-failed', {title: pluginLoadTitle})}</span>
+      {#if pluginLoadBlocked}
+        <span>{hostT('plugin-load.blocked')}</span>
+      {/if}
       <mndw-button
         variant="secondary"
         disabled={pluginLoadRetrying}

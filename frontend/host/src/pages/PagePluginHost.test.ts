@@ -456,6 +456,25 @@ describe('PagePluginHost', () => {
     await unmountTracked(component);
   });
 
+  it('shows the blocked-load reason on a page only for a blocked failure', async () => {
+    const reason = 'This plugin runs code that mndw blocks for security. Update the plugin or contact its author.';
+
+    replacePluginLoadStates([pageA.entry]);
+    setPluginLoadState('page-a', 'failed', 'blocked');
+
+    const {target} = await setup();
+
+    expect(target.textContent).toContain('Page “page-a” failed to load');
+    expect(target.textContent).toContain(reason);
+
+    for (const failureKind of ['error', 'timeout'] as const) {
+      setPluginLoadState('page-a', 'failed', failureKind);
+      flushSync();
+
+      expect(target.textContent).not.toContain(reason);
+    }
+  });
+
   it('keeps one page instance while child routes change and exposes controller navigation', async () => {
     const {component} = await setup();
     const context = contextFor(pageA);

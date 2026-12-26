@@ -88,6 +88,8 @@ function pluginLoadFailureText(
       );
     case 'error':
       return hostT('settings.plugin-manager.plugin-load-error');
+    case 'blocked':
+      return hostT('plugin-load.blocked');
   }
 }
 

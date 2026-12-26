@@ -184,6 +184,15 @@ function createNoticeButton(className: string, label: string): MndwButton {
   return button;
 }
 
+function createNoticeReason(reason: string): HTMLParagraphElement {
+  const line = document.createElement('p');
+
+  line.className = 'mndw-grid-tile__notice-reason';
+  line.textContent = reason;
+
+  return line;
+}
+
 function renderPluginLoadFailure(
   controller: TileController,
   onRemoveRequest: (tileId: string) => void,
@@ -198,12 +207,17 @@ function renderPluginLoadFailure(
   const label = state === undefined
     ? controller.pluginName
     : getPluginManifestPresentation(state, state.catalog, appState.locale).label;
+  const reason = state?.status === 'failed' && state.failureKind === 'blocked'
+    ? hostT('plugin-load.blocked')
+    : null;
 
   const currentNotice = controller.mount.querySelector<HTMLElement>('.mndw-grid-tile__notice--plugin-load-failed');
+  const currentReason = currentNotice?.querySelector('.mndw-grid-tile__notice-reason')?.textContent ?? null;
 
   if (
     currentNotice?.getAttribute('aria-busy') === String(retrying)
     && currentNotice.querySelector('h3')?.textContent === hostT('dashboard.plugin-load-failed', {label})
+    && currentReason === reason
   ) {
     return;
   }
@@ -215,9 +229,16 @@ function renderPluginLoadFailure(
   notice.setAttribute('role', 'alert');
   notice.setAttribute('aria-busy', String(retrying));
 
+  const message = document.createElement('div');
   const heading = document.createElement('h3');
 
   heading.textContent = hostT('dashboard.plugin-load-failed', {label});
+
+  message.append(heading);
+
+  if (reason !== null) {
+    message.append(createNoticeReason(reason));
+  }
 
   const retryButton = createNoticeButton('mndw-grid-tile__retry', hostT('dashboard.retry-plugin-load'));
 
@@ -241,7 +262,7 @@ function renderPluginLoadFailure(
 
   removeButton.onclick = () => onRemoveRequest(controller.id);
 
-  notice.append(heading, retryButton, removeButton);
+  notice.append(message, retryButton, removeButton);
   controller.mount.replaceChildren(notice);
 
   controller.retrying = retrying;

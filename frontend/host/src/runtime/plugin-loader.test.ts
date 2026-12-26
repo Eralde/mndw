@@ -285,19 +285,24 @@ describe('loadPlugins', () => {
     expect(localStorage.getItem(`${oldPrefix}draft`)).toBeNull();
   });
 
-  it('records loaded, failed, timed out, and non-runnable plugin states', async () => {
+  it('records loaded, failed, blocked, timed out, and non-runnable plugin states', async () => {
     vi.useFakeTimers();
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const entries = [
       widget('loaded'),
       widget('failed'),
+      widget('blocked'),
       widget('timeout'),
       widget('disabled', {enabled: false}),
     ];
     const importModule = vi.fn((url: string): Promise<unknown> => {
       if (url.includes('/failed/')) {
         return Promise.reject(new Error('broken import'));
+      }
+
+      if (url.includes('/blocked/')) {
+        return Promise.reject(new EvalError('blocked eval'));
       }
 
       if (url.includes('/timeout/')) {
@@ -325,6 +330,12 @@ describe('loadPlugins', () => {
         runnable: true,
         status: 'failed',
         failureKind: 'error',
+        type: 'widget',
+      });
+      expect(getPluginLoadState('blocked')).toMatchObject({
+        runnable: true,
+        status: 'failed',
+        failureKind: 'blocked',
         type: 'widget',
       });
       expect(getPluginLoadState('timeout')).toMatchObject({

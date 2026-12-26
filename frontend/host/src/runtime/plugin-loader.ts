@@ -256,7 +256,7 @@ async function loadOne(
   } catch (err) {
     console.error(`[mndw] Failed to load plugin "${entry.name}":`, err);
 
-    return {loaded: false, failureKind: 'error'};
+    return {loaded: false, failureKind: err instanceof EvalError ? 'blocked' : 'error'};
   } finally {
     if (abortStylesheetLoad !== undefined) {
       signal.removeEventListener('abort', abortStylesheetLoad);

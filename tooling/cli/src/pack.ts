@@ -18,6 +18,7 @@ import vuePlugin from 'unplugin-vue/esbuild';
 import type {PluginManifestOutput} from '@mndw/sdk-internal';
 import {pluginDependencies} from '@mndw/sdk-internal/shared-dependencies';
 import {mndwSvelteWarningFilter} from '@mndw/sdk/svelte';
+import {angularLinkerEsbuildPlugin} from '@mndw/angular-compiler/linker';
 import {type AngularCompileResult, compileAngular} from './angular-compiler.js';
 import {backendScriptError, runBackendScript} from './backend-build.js';
 import {type ProductTarget} from './go-target.js';
@@ -218,7 +219,9 @@ async function compilePluginEntry(
       nodePaths: packNodePaths(resolvedDir),
       external: pluginDependencies(framework),
       define: framework === 'angular' && !development ? ANGULAR_PRODUCTION_DEFINES : undefined,
-      plugins: framework === 'svelte'
+      plugins: framework === 'angular'
+        ? [angularLinkerEsbuildPlugin()]
+        : framework === 'svelte'
         ? [
           esbuildSvelte({
             compilerOptions: {

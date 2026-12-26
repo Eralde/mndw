@@ -752,6 +752,46 @@ describe('packPlugin', () => {
   );
 
   it.skipIf(skipSlowTests)(
+    'finishes the partial declarations of an Angular library the plugin bundles and keeps its browser field',
+    async () => {
+      scaffold(
+        dir,
+        {
+          manifest: widgetManifest({name: 'ng-widget'}),
+          files: angularPluginFiles({
+            'src/index.prod.ts': 'import {LibService} from "ng-lib";\n'
+              + 'import {AppComponent} from "./app.component";\n'
+              + 'export const createInstance = () => { void LibService; void AppComponent; return {unmount() {}}; };\n',
+            'node_modules/ng-lib/package.json': JSON.stringify({
+              name: 'ng-lib',
+              type: 'module',
+              module: 'index.mjs',
+              types: 'index.d.ts',
+              browser: {'./node-only.mjs': false},
+            }),
+            'node_modules/ng-lib/node-only.mjs': 'export const marker = "NODE_ONLY_MARKER";\n',
+            'node_modules/ng-lib/index.d.ts': 'export declare class LibService {}\n',
+            'node_modules/ng-lib/index.mjs': 'import * as i0 from "@angular/core";\n'
+              + 'import * as nodeOnly from "./node-only.mjs";\n'
+              + 'export class LibService {}\n'
+              + 'LibService.nodeOnly = nodeOnly.marker;\n'
+              + 'LibService.ɵfac = i0.ɵɵngDeclareFactory({minVersion: "12.0.0", version: "21.2.18", ngImport: i0, '
+              + 'type: LibService, deps: [], target: i0.ɵɵFactoryTarget.Injectable});\n',
+          }),
+        },
+      );
+
+      const result = await packPlugin(dir);
+      const js = readFileSync(join(result.outDir, 'index.js'), 'utf8');
+
+      expect(js).toMatch(/(?:ɵ|\\u0275)fac=function/);
+      expect(js).not.toContain('ngDeclare');
+      // A file the library's `browser` field turns off stays empty: the linker must not supply its contents.
+      expect(js).not.toContain('NODE_ONLY_MARKER');
+    },
+  );
+
+  it.skipIf(skipSlowTests)(
     'emits only angular stylesheets that no source file references as index.css',
     async () => {
       scaffold(

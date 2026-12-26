@@ -92,6 +92,30 @@ describe('angularSandboxPlugin', () => {
     expect(styles).toContain('.global{color:red}');
   });
 
+  it('links a library script that Vite serves without pre-bundling it, and leaves other scripts alone', async () => {
+    const {pluginDir} = makePlugin();
+    const plugin = angularSandboxPlugin(pluginDir, pluginDeps(makeCompiler(pluginDir)));
+    const transform = plugin.transform as (code: string, id: string) => Promise<{code: string} | null> | null;
+    const partial = `import * as i0 from '@angular/core';
+export class Service {}
+Service.ɵfac = i0.ɵɵngDeclareFactory({minVersion: '12.0.0', version: '21.2.18', ngImport: i0, type: Service, deps: [], target: i0.ɵɵFactoryTarget.Injectable});`;
+    const linked = await transform(partial, '/libs/ui/fesm2022/ui.mjs?v=1');
+
+    expect(linked?.code).not.toContain('ɵɵngDeclare');
+    expect(transform('export const plain = 1;', '/libs/ui/fesm2022/ui.mjs')).toBeNull();
+    expect(transform(partial, '/libs/ui/styles.css')).toBeNull();
+  });
+
+  it('adds the linker to the dependency pre-bundling step', () => {
+    const {pluginDir} = makePlugin();
+    const plugin = angularSandboxPlugin(pluginDir, pluginDeps(makeCompiler(pluginDir)));
+    const config = (plugin.config as unknown as () => {
+      optimizeDeps: {esbuildOptions: {plugins: {name: string}[]}};
+    })();
+
+    expect(config.optimizeDeps.esbuildOptions.plugins.map((entry) => entry.name)).toEqual(['mndw-angular-linker']);
+  });
+
   it('updates affected modules and keeps current output after failed HMR compilation', () => {
     const {pluginDir, sourceFile} = makePlugin();
     const compiler = makeCompiler(pluginDir, true);

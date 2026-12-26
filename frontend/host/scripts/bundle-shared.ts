@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import {angularLinkerEsbuildPlugin} from '@mndw/angular-compiler/linker';
 import {SHARED_DEPENDENCIES} from '@mndw/sdk-internal/shared-dependencies';
 import {type BuildOptions, build} from 'esbuild';
 import {SHARED_BUILD_CONTEXT, verifySharedVersions} from './shared-versions.js';
@@ -9,6 +10,8 @@ import {SHARED_BUILD_CONTEXT, verifySharedVersions} from './shared-versions.js';
 // All frameworks' bundles ship (base + vue + angular). The Angular identity invariant is encoded by
 // SHARED_DEPENDENCIES and must not be changed here. Before building, every declared version is checked
 // against the package esbuild resolves from the working directory, so a stale stamp fails the build.
+// Angular's npm files hold partial declarations that the browser would finish through `new Function`; the
+// linker plugin finishes them here, so the bundles run under a script policy that blocks eval.
 function outputDirectory(args: readonly string[]): string {
   const outIndex = args.indexOf('--out');
 
@@ -40,6 +43,7 @@ async function bundleShared(): Promise<void> {
       outfile: path.join(outDir, `${entry.bundle}@${entry.version}.js`),
       minify: true,
       external: entry.external,
+      plugins: [angularLinkerEsbuildPlugin()],
     };
 
     if (entry.stdin !== undefined) {

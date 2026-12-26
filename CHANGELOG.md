@@ -16,6 +16,12 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+#### Changed
+
+- Angular plugins that bundle `@angular/forms`, `@mndw/ui-angular` or another Angular library must be packed again
+  with the 0.9 CLI. `mndw pack` now finishes the library's partial declarations at build time; a plugin packed with an
+  older CLI still compiles them in the browser, which a Content-Security-Policy without `unsafe-eval` blocks.
+
 ## 0.8.0 — 2026-12-26
 
 ### For users

@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {type AngularCompiler, type AngularCompilerOutput, createAngularCompiler} from './index.ts';
+import {angularLinkerEsbuildPlugin, linkAngularSource, needsAngularLinking} from './linker.ts';
 import type {ModuleNode, Plugin, ViteDevServer} from 'vite';
+
+type TransformResult = {code: string; map: null} | null;
 
 const GLOBAL_STYLES_PREFIX = 'virtual:mndw-angular-global-styles:';
 
@@ -56,11 +59,15 @@ export function angularSandboxPlugin(
     return !relativePath.startsWith('..') && path.extname(sourcePath) === '.ts' && !sourcePath.endsWith('.d.ts');
   };
 
-  const transform = (_code: string, id: string): {code: string; map: null} | null => {
+  const transform = (code: string, id: string): TransformResult | Promise<TransformResult> => {
     const sourcePath = path.resolve(stripQuery(id));
 
     if (!isSourceFile(sourcePath)) {
-      return null;
+      // A linked workspace library is served as it is, not pre-bundled, so its partial declarations
+      // are finished here instead of in the browser.
+      return isLibraryScript(sourcePath) && needsAngularLinking(code)
+        ? linkAngularSource(code, sourcePath).then((linked) => ({code: linked, map: null}))
+        : null;
     }
 
     const outputPath = output.sourceToOutput(sourcePath);
@@ -111,6 +118,15 @@ export function angularSandboxPlugin(
   return {
     name: 'mndw-angular-sandbox',
     enforce: 'pre',
+    config() {
+      // Dependencies that Vite pre-bundles (such as @angular/forms) would otherwise keep their partial
+      // declarations, which the browser can only finish with `new Function`.
+      return {
+        optimizeDeps: {
+          esbuildOptions: {plugins: [angularLinkerEsbuildPlugin()]},
+        },
+      };
+    },
     resolveId(id) {
       if (id === globalStylesId) {
         return resolvedGlobalStylesId;
@@ -149,6 +165,10 @@ export default css;
       compiler.dispose();
     },
   };
+}
+
+function isLibraryScript(file: string): boolean {
+  return ['.js', '.mjs', '.cjs'].includes(path.extname(file));
 }
 
 function stripQuery(id: string): string {

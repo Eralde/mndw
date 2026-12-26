@@ -14,18 +14,91 @@ A part with nothing in it is left out.
 
 ### For users
 
+### For plugin authors
+
+## 0.8.0 — 2026-12-26
+
+### For users
+
 #### Added
 
+- A **Menu** tab in Settings lets you arrange the sidebar. Move rows with the keyboard, the Up and Down buttons or by
+  dragging with a mouse, pen or finger; add, rename and delete groups and separators; undo and redo. A group takes an
+  icon from a built-in set or from an SVG file you upload. The layout is stored on the device, so every browser shows
+  the same sidebar. With the keyboard, pick a row up with Space or Enter, place it with the arrows and drop it with
+  Space or Enter; Escape puts it back.
+- A plugin catalog in Settings → Plugins. It lists the plugins of a signed repository, with search, and installs or
+  updates them in one click. A plugin with a backend still asks for your approval, and an update keeps the old
+  version running until you approve it. Each row says what its button does (install, update, replace a plugin you
+  uploaded, built into mndw, no build for this device, needs a newer mndw). When a check fails the catalog says
+  what to do: no connection, no trusted certificates (install `ca-bundle`), device clock not set, wrong signature,
+  damaged catalog, a newer format (update mndw). The last verified catalog stays visible with the date it is valid
+  until. A plugin installed from the catalog has a "From repository" tag. mndw ships with the official repository,
+  `https://mndw-plugins.eralde.dev/`, and its signing keys, so nothing needs setting up. The **Repository** setting
+  under the catalog points the device at another repository (its address and, unless it mirrors the official one, its
+  public key); "Back to default" returns to the official one.
+- A Temperature card replaces the CPU temperature card. Besides the CPU it draws the 2.4 GHz and 5 GHz Wi-Fi radio
+  temperatures as their own lines, with a legend under the chart that shows each line's latest value. A value that
+  could not be refreshed keeps its number, is marked outdated and leaves a gap in the line. The card settings choose
+  which lines to show (a radio the device does not report is not offered). mndw records the radio temperatures in
+  its history from this version on and keeps the history you already have. Your CPU temperature cards, their settings
+  and their place on the phone move to the new card by themselves.
+- The Clients card has a **WoL** button for an offline client: it sends a wake-up packet through the device and says
+  whether the packet left, not whether the client woke up. On a device with Mesh Wi-Fi system, extenders are no
+  longer listed as clients.
 - An Internet card for the dashboard: every internet connection in the device's priority order, with its state,
   a switch to turn it on or off, a traffic chart and details. In access point and extender modes it shows no
-  connections.
-  Its header has a settings button and a "Fit height to content" button. The settings choose the connection
+  connections. Its header has a settings button and a "Fit height to content" button. The settings choose the connection
   details in one or two columns (two become one on a narrow card) and whether the card asks before a connection
   is turned off (on by default).
+- An MWS card for the dashboard, offered by the MWS page: how many nodes are online, how many clients there are and
+  how many firmware updates are waiting. On a large tile it adds a row per node with its CPU and memory load; on a
+  tile two rows high it shows one compact row.
+- MWS page, alerts: the nodes table has an **Alerts** column, the node drawer an Alerts section, the map marks nodes
+  that have an alert, and the Internet badge reflects them. An alert says that an extender cannot do the protection a
+  Wi-Fi network uses (WPA3, OWE, WPA Enterprise and others), that the device reports an error, or that the node is
+  being removed. A column set saved by an older version gets the new column.
+- MWS page, Wi-Fi networks per extender: the extender settings list each Wi-Fi network with its state and one
+  checkbox per band. Unchecking a band stops that extender from broadcasting the network on it. After saving, the
+  page reads the settings back and shows what the device holds.
+- MWS page, connection history: an extender's drawer shows which node it connects through and since when, the last
+  ten changes (signal or cable) and all of them on request, and a hint when the extender may have picked a weaker link
+  than before or keeps changing its link. The nodes table shows the same hints in the Alerts column. The history is
+  kept by the page's extra features, so it needs them turned on, and it is not shown in mock mode.
+- MWS page, reboot and remove: an extender's drawer has an Actions section. **Reboot** asks first and lists the
+  clients and extenders that lose their link while the node is away, then shows the node as rebooting until it is
+  back (or for five minutes) and as reconnecting while mndw gets control of it again; the drawer stays busy through a
+  page reload. **Remove** opens a form with the same list and the optional steps (forget the
+  extender's name, release its fixed address), and the drawer closes after a removal. When the page cannot tell
+  whether a request arrived, it says "unconfirmed" and not "failed".
+- MWS page, client Wi-Fi limits: the client drawer chooses which Wi-Fi System nodes a client may connect to (unchecking
+  the node the client is on asks for confirmation) and, on a dual-band network, which band, per network segment. A
+  node that no longer exists shows as stale and is cleared on save; a 6 GHz setting is shown read only. The limits are
+  saved together with the client's name and address.
+- MWS page, Clients table: a client limited to chosen nodes shows its node name in the info color with a dotted
+  underline and a hint that lists the allowed nodes (it opens on hover and on keyboard focus).
 
 #### Changed
 
+- On a phone, "Arrange widgets" uses the same drag as the menu editor: a card moves when the finger lifts, with a line
+  where it will land. A tap does nothing, Escape cancels a move without closing the window, and the list scrolls at
+  its edges. The move buttons and Save work as before. Every reorder handle shows the open hand, and the closed hand
+  while its row is dragged.
+- Widgets fit the smallest tile: the DNS lookup form stays in one row on a short tile, the Temperature card picks its
+  range from a list on a narrow tile, the Event logger moves Pause, Clear and Download log into the card header on a
+  narrow or short tile (they fold into "⋯" when they do not fit), and the Clock fits the minimum tile.
+- The Clients card reads "Address" instead of "IP": the IP, or a dash for an offline client, with the MAC below. The
+  table fills a wide card and scrolls on a narrow one, and a long name ends in an ellipsis with the full name in a hint.
+- The Ports card lists the devices on a port from `show device-list` when the firmware has that command, and from
+  `show ip hotspot` otherwise.
+- The empty part of a slider and of a progress bar is drawn in the border color, so it shows in both themes without
+  hovering over it.
 - The MWS page can rename clients and give them a fixed IP address.
+- On the MWS page a client plugged into an extender by cable shows as wired.
+- The Event logger shows Wi-Fi extenders in a new MWS category: it says when an extender rejoins or leaves the mesh
+  over Wi-Fi, instead of calling it a Wi-Fi client.
+- The Event logger puts the time of each event in its own column, set off by a thin line, and a long text wraps next
+  to the time instead of under it.
 - `opkg remove mndw` deletes mndw's temporary files (rollback copies, logs, runtime folders), keeps your data and
   the feed, and prints what is left with one command that deletes the data and unused packages and one that deletes
   the feed.
@@ -50,95 +123,241 @@ A part with nothing in it is left out.
 - Every page has the same title row: the page name at the left, its buttons at the right edge. The MWS badge sits
   next to the title, and System Log has a title with Download log and Clear log at its right edge. After you open
   another page, keyboard focus moves to its title.
+- mndw can no longer be shown inside a frame on another site: every answer tells the browser to allow frames only
+  from mndw itself. If you embedded mndw in another dashboard (for example Home Assistant), that stops working.
 
 #### Fixed
 
+- A call to the device that waited behind other calls no longer times out before it is sent: its time limit now
+  starts when the call may write.
 - On the MWS page one slow answer from a node no longer marks every node unavailable: only that node shows a
   timeout, and the connection is opened again only after three timeouts in a row.
+- After an extender reboots, the MWS page gets control of it back soon: mndw tries again 30 seconds after the reboot
+  instead of 90, and the connection to the extender no longer gets stuck on the way.
+- An extender whose firmware mndw cannot control is no longer tried again every few seconds.
+- The Event logger shows Wi-Fi clients joining and leaving, with the band when it is known. Before, these events
+  never appeared: the device writes them to its log in another form than mndw expected.
 - After an upgrade the browser could keep old dashboard and plugin files (a card kept its old look until
-  a hard reload). mndwd now tags each file by its content, so a changed file is always downloaded again.
+  a hard reload). mndw now tags each file by its content, so a changed file is always downloaded again.
 - When you drag the edge of a card to the top or bottom of the dashboard, the dashboard now keeps scrolling
   while you hold it there, faster nearer the edge, and the edge stays under the pointer.
-- A custom palette saved by an older version no longer falls back to the default colours after an upgrade.
+- A custom palette saved by an older version no longer falls back to the default colors after an upgrade.
 - The TX/RX traffic card draws a compact full-width chart when the card is narrow, so the graph stays
   readable with Russian speed labels and gigabit rates; before, the scale labels left it almost no room.
 - On a card two columns wide, the close button stays inside the card header: the title gives way first, and
   the header buttons go into the "⋯" menu.
 - Uploading or updating a plugin refuses an archive in which two files end up with the same path (for example
   `manifest.json` and `./manifest.json`), so the plugin you approve is the one that gets installed.
+- The outer cards of the dashboard line up with the edges of the toolbar above them, on a computer and on a phone.
 
 ### For plugin authors
+
+#### Breaking
 
 - **Breaking:** the shared `.mndw-spinner`, `.mndw-status-dot`, `.mndw-empty`, `.mndw-card` and `.mndw-toolbar`
   styles are removed. Use `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` for those states, and give
   cards and toolbars your own layout CSS. See [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+  ([ae2e227](https://github.com/Eralde/mndw/commit/ae2e2272990fbab470308852556082b489d640e8))
 - **Breaking:** `'denied'` is removed from the SDK's `BackendApprovalStatus`: the daemon never sent it (a
   denial removes the plugin). Drop any `'denied'` branch or comparison.
+  ([95efaaf](https://github.com/Eralde/mndw/commit/95efaaf1b1dbdc1a6084998b18e55506ed33750a))
 - **Breaking:** the host now draws a page plugin's title (an `h1` from the manifest `label`) and its padding, so a
   page that draws its own `h1` shows it twice: drop it, or set `"frame": false` in the page part of the manifest for a
   page that fills the whole area (the host then keeps the title only for screen readers). `TileAction.icon` is
   optional now; code that reads it back as a `string` adds `?? ''`. See
   [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+  ([01cd448](https://github.com/Eralde/mndw/commit/01cd4486ff78b90db8f76fb471af349b06844ddf), [c9ef5a3](https://github.com/Eralde/mndw/commit/c9ef5a3f180793e8ad7fb8bcb6303c6b46749e70), [cd79799](https://github.com/Eralde/mndw/commit/cd79799c214c703690dc7823037dec41b5415c79))
+- **Breaking:** `<mndw-table reorderable>` changes its keyboard use. An arrow key on a row's handle no longer moves the
+  row: focus the handle, press Space or Enter to pick the row up, choose a place with the arrows (Home and End go to
+  the ends) and press Space or Enter to drop it; Escape cancels. The handle's accessible name is now
+  `Reorder {rowName}` (it was the checkbox's `Select {rowName}`), and the Russian announcement reads
+  `{label}: позиция {pos} из {total}`. Tests that press arrow keys on the handle must pick the row up first. Keep
+  writing the requested order to `table.rows` in the `mndwrowreorder` handler. See
+  [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+  ([5339a82](https://github.com/Eralde/mndw/commit/5339a82f9e6c742775d1d6575e87eaf3b4924a4b))
+- **Breaking:** the `wifi.client_join` and `wifi.client_leave` payload is now `{mac, iface, band?}`. `ssid` is gone,
+  `band` (`2.4GHz` or `5GHz`) is there only when the radio is known, and the MAC is lower case. Before this version
+  the events never fired (the daemon expected a log line the device does not write), so update any code that reads
+  `ssid`.
+  ([1f79d16](https://github.com/Eralde/mndw/commit/1f79d161f0c840dfaeab244cb72523988542b215))
+
+#### Added and changed
+
+- `attachReorder(list, options)` in `@mndw/ui` lets a user reorder the rows of a list, and of groups inside it, by
+  their handles: a mouse, pen or finger drag with a drop line and a copy of the row under the pointer, edge
+  scrolling of the nearest scrolling box, right-to-left layouts, Escape and lost-pointer cancel, and a drag that
+  survives a re-render. With the keyboard a handle picks a row up (Space or Enter), arrows, Home and End choose the
+  place, and Space or Enter drops it; buttons marked `data-mndw-reorder-move="up"` or `"down"` move a row one place.
+  Screen readers hear the pick-up, each position and a cancel (`ReorderAnnouncementKind` for your own `announce`).
+  Your code applies the move in `onMove`. Setting the `disabled` option to `true` during a move cancels it.
+  `@mndw/ui/testing` adds `layoutReorderList`, `moveReorderRow` and `reorderPointerEvent`. Svelte gets a
+  `reorder(options)` attachment, Vue a `v-mndw-reorder` directive and Angular a standalone `[mndwReorder]` directive;
+  each attaches once, passes new options without attaching again and detaches with the list. See
+  [Reorder a list](https://eralde.github.io/mndw/ui/reorder).
+  ([5339a82](https://github.com/Eralde/mndw/commit/5339a82f9e6c742775d1d6575e87eaf3b4924a4b))
+- `<mndw-table reorderable>` drags rows with the pointer through `attachReorder`: the copy shows the row as the user
+  saw it (pinned columns included), an expanded row moves with its details, and the line stays inside a sticky header
+  and the scrolling box. One `mndwrowreorder` event comes per completed move, and none for a drop in the same place.
+  The new `reorder-buttons` attribute adds Move up and Move down buttons.
+  ([5339a82](https://github.com/Eralde/mndw/commit/5339a82f9e6c742775d1d6575e87eaf3b4924a4b))
+- The `--mndw-table-last-row-border` variable sets the bottom border of the last row of a `<mndw-table>`; set it to
+  `0` when your own frame around the table viewport draws that line. The default keeps today's look, and a virtual
+  table keeps it too.
+  ([edcb9fc](https://github.com/Eralde/mndw/commit/edcb9fc33edb5ae54c4989dba230af3dd3a6b598))
+- `<mndw-slider>` and `<mndw-progress>` draw their empty track in the border color, about 3:1 against the card
+  surfaces in both themes; the slider track no longer shows only on hover.
+  ([3a75402](https://github.com/Eralde/mndw/commit/3a7540244efe797362f11cbd72c9d54743b612c3))
+- `ctx.tile.size` and `ctx.tile.size$` give a widget the size of its tile in pixels, with the classes
+  `widthClass` (`narrow`, `medium`, `wide`, cut at 22.5rem and 37.5rem), `heightClass` (`short`, `medium`, `tall`, cut
+  at 12.5rem and 25rem, or `auto` in the mobile layout) and `grid`. `classifyTileSize` and the breakpoint constant are
+  exported, `@mndw/sdk/testing` has `setTileSize`, and the host sets the same classes as data attributes on the
+  widget's container and makes it a CSS container named `mndw-tile` (`@container mndw-tile`). A widget now mounts
+  only after its tile is on the page, so its first size is right. Svelte, Vue and Angular get `createTileSize`,
+  `useTileSize` and `createTileSizeSignal`. `PluginInstance.onResize` is deprecated (it works as before in 0.8); read
+  `ctx.tile.size$` and its `grid` field instead. See the [tile size guide](https://eralde.github.io/mndw/guides/tile-size)
+  and the `tile-size-widget` example.
+  ([b2a16a4](https://github.com/Eralde/mndw/commit/b2a16a4fecf09f62a34a7f64320a530dc1bd0df8), [8d7bfbc](https://github.com/Eralde/mndw/commit/8d7bfbcdcbd3753ce63349cfe698a924c5a3e64a))
+- `ctx.device.domain.policies` gives a plugin the device's connection policies: `snapshot` and `snapshot$` carry the
+  policies, the clients and segments bound to each, the default policy and the connections a policy may hold (in the
+  global connection order). `validate(changes, snapshot)` checks changes before writing, so a page can show field
+  errors, and `apply(changes)` creates, renames and deletes policies, sets their connections and order, and binds
+  clients and segments. It sends the commands the device's own web interface uses, saves, reads the device again to
+  confirm, and queues calls from several plugins. A refused or unconfirmed change is reported with its index. A part
+  of the device's reply in an unexpected shape is left out with an issue and makes the snapshot read only. Call
+  `domainService(ctx, 'policies')` to find out whether the host provides it (older hosts do not). `@mndw/sdk/testing`
+  has a fake. See [Connection policies](https://eralde.github.io/mndw/guides/connection-policies).
+  ([0e3e910](https://github.com/Eralde/mndw/commit/0e3e910bc7a811370c5f1832fef2159d82704ec6), [2cd44ea](https://github.com/Eralde/mndw/commit/2cd44ea2fad9252cea261f858308ddaac454ed8d), [d6271cc](https://github.com/Eralde/mndw/commit/d6271cc17bbd3d5006b02d01f344f3d1c9b1a0e0))
+- The host provides `@rci-tools/interfaces` 0.2.3 (0.2.2 in 0.7.0).
+  ([6ce53cf](https://github.com/Eralde/mndw/commit/6ce53cf54a86b91180ba7ef329dff0de701a822c))
+- The builtin `cpu-temp-widget` is now `temperature-widget` (version 0.2.0). The management list names the old name in
+  `renamedFrom`, mndwd moves the disabled flag and the granted capabilities, and an upload under the old name is
+  refused. The dashboard moves a user's tiles, tile settings and mobile order to the new name once.
+  ([6d874ab](https://github.com/Eralde/mndw/commit/6d874abe685e7f69da2c8f6dc1ce38138574af23))
+- `mndw repo` is a new command group for publishing a signed plugin repository, the kind the plugin catalog reads:
+  - `mndw repo keygen` makes a usign key pair. The secret key is stored encrypted (scrypt, AES-256-GCM) in a new
+    `0600` file that is never overwritten; the passphrase is typed hidden or comes from `MNDW_REPO_PASSPHRASE`. With
+    `--url` it prints the device setting line for that address; otherwise it prints the public key alone.
+  - `mndw repo entry` builds the version entry the index lists from a set of plugin archives (one per target, or one
+    for any target): one manifest, catalog texts in en and ru, and a size and SHA-256 per archive. It refuses what the
+    device would read differently (unclean or duplicate paths, zip64, a wrong size or CRC, a backend built for another
+    target).
+  - `mndw repo verify` checks a repository folder or address with the device's rules, including the signature over the
+    exact bytes, revoked keys, size caps, and the size and SHA-256 of every archive.
+  - `mndw repo publish` adds new plugin versions to the published index, shows the changes and asks before it signs.
+    Published versions never change, the serial grows by one, and old versions are pruned per mndw level. It builds
+    the static pages (English at the root, Russian under `/ru/`) and writes the files so the index is last; it prints
+    the git commands and runs none.
+  See [Publishing a plugin repository](https://github.com/Eralde/mndw/blob/master/docs/plugin-repository-publishing.md)
+  and the `mndw repo` section of the CLI reference.
+  ([4cdc009](https://github.com/Eralde/mndw/commit/4cdc0090ce37ddb9990549a1422f0d949938ed03))
+- The daemon reads the repository from `--repository-url` / `MNDW_REPOSITORY_URL` (default
+  `https://mndw-plugins.eralde.dev/`), `--repository-keys` / `MNDW_REPOSITORY_KEYS` (comma-separated usign public
+  keys, default the official two) and `--repository-ca-file` / `MNDW_REPOSITORY_CA_FILE`. The management API gets
+  routes for the repository status, settings, refresh, catalog and install, and the plugin list carries each plugin's
+  origin. The index format and the signature rules are in `contracts/repository/api.md`.
+  ([f1bd27d](https://github.com/Eralde/mndw/commit/f1bd27d3f9933b41c3cd38f7828b5947f68a8293), [52a8281](https://github.com/Eralde/mndw/commit/52a8281583a5d83fcf52ae872ba4e6d7b5bb8922), [4cdc009](https://github.com/Eralde/mndw/commit/4cdc0090ce37ddb9990549a1422f0d949938ed03))
+- `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` are new in `@mndw/ui`: a loading indicator that
+  screen readers announce, a status marker that always has a text label, and an empty-content block with an icon,
+  heading, text and an action slot. Their default labels are translated.
+  ([ae2e227](https://github.com/Eralde/mndw/commit/ae2e2272990fbab470308852556082b489d640e8))
 - `context.page` gives a page its header: `setTitle` changes the title and the browser tab title, `setActions` puts
   buttons at the right edge (the last ones go into "⋯" when they do not fit), and `useHeaderSlot` gives a container
   right after the title or at the right edge. The `mndw create` page starters no longer draw an `h1`. See
   [Page header](https://eralde.github.io/mndw/guides/page-header).
+  ([6549334](https://github.com/Eralde/mndw/commit/65493349a410563edd0f19335b06d781703920a7), [c9ef5a3](https://github.com/Eralde/mndw/commit/c9ef5a3f180793e8ad7fb8bcb6303c6b46749e70), [eb13298](https://github.com/Eralde/mndw/commit/eb13298118a3418feae510974fc3fc02013455b4))
 - Tile and page header buttons can show text: `showLabel: true` puts the label next to the icon, and a button with
   no `icon` shows only its label. `danger: true` draws it in red, for actions such as Clear.
-- `<mndw-spinner>`, `<mndw-status-dot>` and `<mndw-empty-state>` are new in `@mndw/ui`: a loading indicator that
-  screen readers announce, a status marker that always has a text label, and an empty-content block with an icon,
-  heading, text and an action slot. Their default labels are translated.
+  ([cd79799](https://github.com/Eralde/mndw/commit/cd79799c214c703690dc7823037dec41b5415c79))
 - `context.tile` lets a widget use its tile header: `setActions` draws icon buttons in one look (raised for
   toggles, ghost for actions) with names, tooltips and `aria-pressed`, and `useHeaderSlot` gives a container the
   widget fills itself. Buttons that do not fit a narrow tile go into a "⋯" menu. `context.tile.fitHeight()` sets the
   tile's height to its content and saves it. `context.tile.setTitle` replaces `setTileTitle`, which stays as a
   deprecated alias. The `mndw create` starters and the tutorials use it; see
   [Upgrading to 0.8](https://eralde.github.io/mndw/guides/upgrading-to-0-8).
+  ([50de6c9](https://github.com/Eralde/mndw/commit/50de6c9e2bd2b45a717935fa28ac2478c9b8a04b), [0e8be5d](https://github.com/Eralde/mndw/commit/0e8be5d9acf590cc1d12a4c5112162b82182dfbd), [f0c8a83](https://github.com/Eralde/mndw/commit/f0c8a83689a5361b84d1f5926949ff3d541f6202), [c7ff903](https://github.com/Eralde/mndw/commit/c7ff9037eca44b13f9fd51f5c6bd0c5167a603dd), [94da9d5](https://github.com/Eralde/mndw/commit/94da9d5b28fb875a2c9ce0514b1dd344d1ed4945))
 - `<mndw-tooltip>` no longer adds `aria-describedby` when its text is the same as the trigger's accessible name, so a
   screen reader says "Settings, button" instead of "Settings, button, Settings". The name is read from `aria-label`,
   an `aria-labelledby` target inside the trigger or its visible text; a trigger with a `<label>` or an outside
   `aria-labelledby` target is still described, and one whose label text is hidden by CSS needs an `aria-label`. The
   tooltip page now says never to put `aria-hidden` on the tooltip: it hides the wrapped control too.
+  ([24da150](https://github.com/Eralde/mndw/commit/24da1503417585024f27aed162b4add099719bb1))
 - `<mndw-tooltip>` and `<mndw-help>`: when the text differs from the trigger's name, a screen reader reads only the
   text as the description ("Help, button, Explains the field"), no longer the trigger's name first. The trigger's
   `aria-describedby` now points at `<tooltip id>-description`, a hidden child the tooltip keeps; leave it alone.
+  ([f175625](https://github.com/Eralde/mndw/commit/f175625eb86f43e9f95283a9b98196fa201aff45))
 - `<mndw-tooltip>` no longer has `role="tooltip"` itself: the role is on the hidden description child that
   the trigger's `aria-describedby` points at, and the bubble is `aria-hidden`, so a screen reader no longer reads it
   again in browse mode or adds it to the name of a link or label around the tooltip. Code that found the tooltip by
   `[role="tooltip"]` on `<mndw-tooltip>` must select the element itself.
+  ([dda8adf](https://github.com/Eralde/mndw/commit/dda8adf21853e4901ea3f9c4b44aaffadf8564fc))
 - The author site has a Changelog page, and the READMEs of `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` link to it.
+  ([eeb4652](https://github.com/Eralde/mndw/commit/eeb4652fee8b32fd1a99e5696956a5479e442526))
 - `<mndw-accordion>` has a new look: no outer box, dividers between items, 40 px rows (`sm`: 32 px), a heading-sized
   semibold title, and the chevron in a chip. A new `bordered` attribute draws the outer border and radius around all
   items, as before. Rows are taller and header text has no inline padding unless `bordered` is set, so check pages that
   relied on the old box. Keyboard focus shows as a ring around the chevron chip, while the title button keeps
   focus. In `bordered` the chip is darker, so it stands out on the filled box. Input, textarea and select are
   unchanged.
+  ([5eb2de6](https://github.com/Eralde/mndw/commit/5eb2de6ddb2be44c121cd27397e726e34c2dc953), [e493181](https://github.com/Eralde/mndw/commit/e4931818a9f865d1dbcb809aaa3f49aedd3ee5a3), [eb41f54](https://github.com/Eralde/mndw/commit/eb41f543edcc9f4dfddeb93356e4f968dc9aa00e), [d730485](https://github.com/Eralde/mndw/commit/d730485cd660a41a10a4d56046803e406f47bd7e))
 - `<mndw-button>` shows a pressed state when the page sets `aria-pressed="true"`: a ghost button gets a light accent
-  tint and an accent icon, the other variants an inner ring; forced-colors mode uses the system highlight colours. The
+  tint and an accent icon, the other variants an inner ring; forced-colors mode uses the system highlight colors. The
   button keeps no state of its own: the page flips the attribute on click (see "Toggle button" on the button page).
+  ([6ce53cf](https://github.com/Eralde/mndw/commit/6ce53cf54a86b91180ba7ef329dff0de701a822c))
 - `<mndw-line-chart>` has a `frame` attribute: the chart takes the full width inside a dashed frame, without grid
   lines or a value axis; the top of the scale is written into the top border at the left, and the first and last time
   labels stay inside the frame. Without the attribute charts look as before.
+  ([6ce53cf](https://github.com/Eralde/mndw/commit/6ce53cf54a86b91180ba7ef329dff0de701a822c))
 - `<mndw-button variant="raised">`: a button with a border and a shadow that looks pushed in while it is pressed
   (`aria-pressed="true"`) or held down. Use it for on/off toggles that must read as pressed; ghost stays for quiet
   toolbars.
-  In the dark theme a pressed raised button gets an accent tint and an accent border. Its colours are the new
+  In the dark theme a pressed raised button gets an accent tint and an accent border. Its colors are the new
   `--mndw-raised-button-*` variables, derived from the palette (`MNDW_DERIVED_TOKENS` in `@mndw/sdk/tokens`); they are
   not part of a saved or exported palette, and an imported palette that has them is loaded without them.
+  ([6ce53cf](https://github.com/Eralde/mndw/commit/6ce53cf54a86b91180ba7ef329dff0de701a822c))
 - The service backend guide recommends `UPPER_SNAKE` error codes in JSON error bodies and diagnostics; the builtin MWS
   page backend now uses them for its write errors and diagnostics.
+  ([dbdef90](https://github.com/Eralde/mndw/commit/dbdef9050c04ee0eea28fbd442105787e724200a))
 - The Go and C backend starters of `mndw create --backend` answer an unknown route with 404
   `{"error": "NOT_FOUND", "message": "not found"}`, in the `UPPER_SNAKE` error style.
+  ([282c474](https://github.com/Eralde/mndw/commit/282c4749fb759cc228452a28cefb46c13f75854a))
 - The device backup example moved to [mndw-examples](https://github.com/Eralde/mndw-examples) as `device-backup`; it
   is built and released there with the other examples.
+  ([322f0d3](https://github.com/Eralde/mndw/commit/322f0d3ccdf80a524489ebd2e6a538f2067ae058))
 - `<mndw-table>` warns once in the console when its pinned (`sticky`) columns take more than half of the visible
   table, naming the table, the columns and their widths. Pinning itself does not change; see the table page for a
   compact layout on narrow screens.
+  ([3ef86a3](https://github.com/Eralde/mndw/commit/3ef86a3a5e8e5fcc4a18de578ad4b6b858abc4fa))
 - `mndw zip` gives byte-identical archives for the same plugin folder on any machine and in any time zone: entries
   are sorted and every file gets the same fixed date (1980-01-01).
+  ([372dc92](https://github.com/Eralde/mndw/commit/372dc927349164eef3c4ae06727b650d4e19eca0))
 - `<mndw-table>`: forward Tab reaches buttons, switches and other controls in the cells; it used to skip them and
   jump past the table. A scrolling table with no controls in its cells is a Tab stop in Chrome, Edge and Firefox,
   so the arrow keys scroll it (Safari does not focus such areas).
+  ([57d8806](https://github.com/Eralde/mndw/commit/57d8806c4e0a181a388c3fb5501608941a9fcb3b))
+- `go-rcisock`: a call's I/O timeout starts once the call holds the write slot, so time spent behind other calls no
+  longer eats its budget. A caller whose own context ends while it waits gets that error, and the connection stays
+  open. Backends that use the package get this on rebuild.
+  ([2d65085](https://github.com/Eralde/mndw/commit/2d650850c4c92a56dfa87761495bbd5adda0603b))
+- `go-rcisock`: `Target` has two optional fields, `Firmware` and `SessionEligible` (`firmware` and `sessionEligible`
+  in the target frame): the extender's firmware version and whether mndwd opens a session to it. A backend that
+  works with extenders can leave out one that is not eligible instead of asking for it again and again.
+  ([2114d65](https://github.com/Eralde/mndw/commit/2114d6557cdfa035379533a239d665f99c02397c))
+- New event topics `mws.extender_connected` and `mws.extender_disconnected` with the payload
+  `{mac, link?, name?, iface?, band?}`, where `link` is `wifi` or `wired`; `events:mws` grants them. mndwd sends them
+  when an extender rejoins or leaves the mesh over Wi-Fi (`link` is `wifi`); before, such a line came as a
+  `wifi.client_*` event. The event logger shows them in an MWS category.
+  ([dca9c11](https://github.com/Eralde/mndw/commit/dca9c111fd0da5f202d26c9110500d651fe9cf17), [55b0915](https://github.com/Eralde/mndw/commit/55b09155bb81360c58a31c843c69e718549c56ed))
+- Event payloads are typed field by field in `@mndw/sdk`: the payloads of 20 topics were typed as plain records, so
+  code that reads them got no field types.
+  ([dca9c11](https://github.com/Eralde/mndw/commit/dca9c111fd0da5f202d26c9110500d651fe9cf17))
+- mndwd sends `X-Content-Type-Options: nosniff` with the host's and plugins' files, so the browser trusts the
+  `Content-Type` and no longer guesses it from the bytes. mndwd sets the type of the common web files itself (`.woff2`
+  included), and a file stored only as `.gz` takes the type of its plain name. A plugin file whose extension gives a
+  wrong type no longer loads as a script or a style.
+  ([0fafee4](https://github.com/Eralde/mndw/commit/0fafee49f0e2935bcff33b526277d74d79215c5a))
+- mndwd sends `Content-Security-Policy: frame-ancestors 'self'` on every answer, so no other site can show mndw or a
+  plugin page in a frame.
+  ([d2b464f](https://github.com/Eralde/mndw/commit/d2b464f809bacb4bb379273ecc88eb0a4aa96090))
 
 ## 0.7.0 — 2026-12-20
 

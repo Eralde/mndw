@@ -92,7 +92,7 @@ export const SHARED_DEPENDENCIES: SharedDependency[] = [
   {
     specifiers: ['@mndw/ui'],
     bundle: 'mndw-ui',
-    version: '0.7.0',
+    version: '0.8.0',
     entryPoint: '@mndw/ui',
     external: ['d3'],
     framework: 'base',

@@ -1,5 +1,14 @@
 import {BehaviorSubject, type Observable, Subject, takeUntil} from 'rxjs';
-import type {ClientsReadError, ClientsSnapshot, ClientsState, PluginClients} from '../client-source.js';
+import type {
+  ClientApplyResult,
+  ClientChange,
+  ClientIssue,
+  ClientSettings,
+  ClientsReadError,
+  ClientsSnapshot,
+  ClientsState,
+  PluginClients,
+} from '../client-source.js';
 
 export interface TestClientsOptions {
   /** The snapshot the source starts with. Omitted: nothing has been read yet. */
@@ -8,6 +17,16 @@ export interface TestClientsOptions {
   readonly refresh?: () => ClientsSnapshot | Promise<ClientsSnapshot>;
   /** Answers `wake(mac)`. Omitted: resolves. */
   readonly wake?: (mac: string) => void | Promise<void>;
+  /** Answers `settings(mac)`. Omitted: it rejects, like the other undescribed test requests. */
+  readonly settings?: (mac: string) => ClientSettings | Promise<ClientSettings>;
+  /** Answers a non-empty `apply()`. Omitted: it rejects. */
+  readonly apply?: (mac: string, changes: readonly ClientChange[]) => ClientApplyResult | Promise<ClientApplyResult>;
+  /** Answers `validate()`. Omitted: no issues; the host's rules are not part of the fake. */
+  readonly validate?: (
+    mac: string,
+    changes: readonly ClientChange[],
+    settings: ClientSettings,
+  ) => readonly ClientIssue[];
 }
 
 export interface TestClientsState {
@@ -32,6 +51,12 @@ export interface TestClients {
     readonly mac: string;
     readonly options?: {readonly signal?: AbortSignal};
   }[];
+  /** MACs passed to `settings()`, in order. */
+  readonly settingsCalls: readonly string[];
+  /** Calls passed to a non-empty `apply()`, in order. */
+  readonly applyCalls: readonly {readonly mac: string; readonly changes: readonly ClientChange[]}[];
+  /** Number of `save()` calls. */
+  readonly saveCalls: number;
 }
 
 function abortReason(...signals: readonly (AbortSignal | undefined)[]): Error | undefined {
@@ -65,6 +90,9 @@ export function createTestClients(
   const snapshotSubject = new Subject<ClientsSnapshot>();
   const refreshCalls: ({readonly signal?: AbortSignal} | undefined)[] = [];
   const wakeCalls: {readonly mac: string; readonly options?: {readonly signal?: AbortSignal}}[] = [];
+  const settingsCalls: string[] = [];
+  const applyCalls: {readonly mac: string; readonly changes: readonly ClientChange[]}[] = [];
+  let saveCalls = 0;
   let snapshot: ClientsSnapshot | null = options?.snapshot ?? null;
   let error: ClientsReadError | null = null;
   let refreshing = false;
@@ -118,6 +146,58 @@ export function createTestClients(
 
       return Promise.resolve();
     },
+    settings: (mac: string, settingsOptions?: {readonly signal?: AbortSignal}): Promise<ClientSettings> => {
+      settingsCalls.push(mac);
+
+      const aborted = abortReason(signal, settingsOptions?.signal);
+
+      if (aborted !== undefined) {
+        return Promise.reject(aborted);
+      }
+
+      const answer = options?.settings;
+
+      return answer === undefined
+        ? Promise.reject(new Error('test device.domain.clients.settings not configured'))
+        : answerPromise(() => answer(mac));
+    },
+    validate: (mac: string, changes: readonly ClientChange[], settings: ClientSettings): readonly ClientIssue[] => {
+      return options?.validate?.(mac, changes, settings) ?? [];
+    },
+    apply: (
+      mac: string,
+      changes: readonly ClientChange[],
+      applyOptions?: {readonly signal?: AbortSignal},
+    ): Promise<ClientApplyResult> => {
+      const aborted = abortReason(signal, applyOptions?.signal);
+
+      if (aborted !== undefined) {
+        return Promise.reject(aborted);
+      }
+
+      if (changes.length === 0) {
+        return Promise.resolve({kind: 'unchanged'});
+      }
+
+      applyCalls.push({mac, changes});
+
+      const answer = options?.apply;
+
+      return answer === undefined
+        ? Promise.reject(new Error('test device.domain.clients.apply not configured'))
+        : answerPromise(() => answer(mac, changes));
+    },
+    save: (saveOptions?: {readonly signal?: AbortSignal}): Promise<void> => {
+      const aborted = abortReason(signal, saveOptions?.signal);
+
+      if (aborted !== undefined) {
+        return Promise.reject(aborted);
+      }
+
+      saveCalls += 1;
+
+      return Promise.resolve();
+    },
   });
   const fake: TestClients = {
     source,
@@ -148,6 +228,11 @@ export function createTestClients(
     },
     refreshCalls,
     wakeCalls,
+    settingsCalls,
+    applyCalls,
+    get saveCalls(): number {
+      return saveCalls;
+    },
   };
 
   return fake;

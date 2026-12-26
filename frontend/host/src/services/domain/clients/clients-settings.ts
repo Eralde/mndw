@@ -1,0 +1,459 @@
+import {type RciQuery, RciResponseHelper} from '@rci-tools/core';
+import {
+  type ClientBandChoice,
+  type ClientChange,
+  type ClientLanNetwork,
+  type ClientSettings,
+  type ClientWifiNode,
+  ClientsReadError,
+} from '@mndw/sdk';
+import {isRecord} from '../policies/policies-utils.js';
+import {ipv4NetworkLabel, isIpv4InNetwork, parseIpv4Network} from './clients-ipv4.js';
+
+/**
+ * Parsers for the reads behind a client's settings, and the state they make.
+ *
+ * `show sc interface` also holds RADIUS secrets and `show sc mws wlan` the Wi-Fi passwords, so the parsers copy out
+ * only the fields they need and their errors never quote a reply.
+ */
+
+export const SETTINGS_CORE_QUERIES: readonly RciQuery[] = [
+  {path: 'show.sc.known.host'},
+  {path: 'show.sc.ip.dhcp.host'},
+  {path: 'show.interface'},
+];
+
+export const SETTINGS_WIFI_QUERIES: readonly RciQuery[] = [
+  {path: 'show.sc.mws.zone'},
+  {path: 'show.sc.interface'},
+  {path: 'show.identification'},
+  {path: 'show.sc.mws.wlan'},
+  {path: 'show.mws.member'},
+];
+
+/** Native band indexes: "0" is 2.4 GHz, "1" is 5 GHz, "2" is 6 GHz. */
+export const BAND_INDEX = {2.4: '0', 5: '1'} as const;
+
+export class ClientSettingsParseError extends Error {
+  constructor(message: string) {
+    super(message);
+
+    this.name = 'ClientSettingsParseError';
+  }
+}
+
+export interface ClientZoneEntry {
+  readonly mac: string;
+  readonly cid: string;
+}
+
+export interface MacBandRestriction {
+  readonly segment: string;
+  readonly mac: string;
+  readonly band: string;
+}
+
+/** What `settings()` reads on an MWS controller, whether or not the client is registered. */
+export interface StoredWifi {
+  /** The cids the client is pinned to, in the stored order; empty means every node. */
+  readonly nodes: readonly string[];
+  readonly availableNodes: readonly ClientWifiNode[];
+  readonly bands: readonly {readonly segment: string; readonly choice: ClientBandChoice}[];
+}
+
+export interface SettingsState {
+  readonly mac: string;
+  readonly name: string | null;
+  readonly fixedIp: string | null;
+  readonly lanNetworks: readonly ClientLanNetwork[];
+  readonly wifi: StoredWifi | null;
+  readonly readAt: number;
+}
+
+const MAC_PAIR = /^[0-9a-f]{2}$/i;
+const MAC_QUAD = /^[0-9a-f]{4}$/i;
+
+/** Colon, hyphen and dot forms, as the device writes them in different places. */
+export function canonicalMac(value: unknown): string | null {
+  if (typeof value !== 'string') {
+    return null;
+  }
+
+  for (const separator of [':', '-']) {
+    const parts = value.split(separator);
+
+    if (parts.length === 6 && parts.every((part) => MAC_PAIR.test(part))) {
+      return parts.join(':').toLowerCase();
+    }
+  }
+
+  const dots = value.split('.');
+
+  if (dots.length === 3 && dots.every((part) => MAC_QUAD.test(part))) {
+    return dots.map((part) => `${part.slice(0, 2)}:${part.slice(2)}`).join(':')
+      .toLowerCase();
+  }
+
+  return null;
+}
+
+function text(value: unknown): string | null {
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+function bandIndex(value: unknown): string | null {
+  return typeof value === 'number' && Number.isInteger(value) ? String(value) : text(value);
+}
+
+/** The device turns a single object into a one-item list; it answers either way. */
+function listOf(value: unknown): unknown[] {
+  return Array.isArray(value) ? value : [value];
+}
+
+/** `show sc known host`: a map of name to `{mac}`. Null when the client is not registered. */
+export function parseKnownHostName(raw: unknown, mac: string): string | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+
+  if (!isRecord(raw)) {
+    throw new ClientSettingsParseError('show.sc.known.host: expected an object of hosts');
+  }
+
+  for (const [name, entry] of Object.entries(raw)) {
+    if (isRecord(entry) && canonicalMac(entry.mac) === mac) {
+      return name;
+    }
+  }
+
+  return null;
+}
+
+/** `show sc ip dhcp host`: the fixed address of the client, whichever way the device nests the rows. */
+export function parseFixedIp(raw: unknown, mac: string): string | null {
+  const hosts = isRecord(raw) ? raw.host : undefined;
+  const hostRecord = isRecord(hosts) ? hosts : {};
+  const entries: unknown[] = Array.isArray(raw)
+    ? raw
+    : Array.isArray(hosts)
+    ? hosts
+    : typeof hostRecord.mac === 'string'
+    ? [hostRecord]
+    : Object.values(hostRecord);
+  const match = entries.find((entry) => isRecord(entry) && canonicalMac(entry.mac) === mac);
+  const ip = isRecord(match) ? match.ip : undefined;
+
+  return typeof ip === 'string' && ip.trim() !== '' ? ip : null;
+}
+
+/**
+ * `show sc mws zone`: an array of `{mac, cid}`, or a single object. Null, `[]` and `{}` are "no entries". An entry
+ * without a valid MAC and a cid throws: a half-read list would show "all nodes" for a pinned client, and a save would
+ * then overwrite the pin.
+ */
+export function parseZoneEntries(raw: unknown): ClientZoneEntry[] {
+  if (raw === null || raw === undefined || (isRecord(raw) && Object.keys(raw).length === 0)) {
+    return [];
+  }
+
+  if (!Array.isArray(raw) && !isRecord(raw)) {
+    throw new ClientSettingsParseError('show.sc.mws.zone: expected an array or an object');
+  }
+
+  return listOf(raw).map((entry, index) => {
+    const mac = isRecord(entry) ? canonicalMac(entry.mac) : null;
+    const cid = isRecord(entry) ? text(entry.cid) : null;
+
+    if (mac === null || cid === null) {
+      throw new ClientSettingsParseError(`show.sc.mws.zone: entry #${index} needs a MAC and a cid`);
+    }
+
+    return {mac, cid};
+  });
+}
+
+export function zoneCidsForMac(entries: readonly ClientZoneEntry[], mac: string): string[] {
+  return entries.filter((entry) => entry.mac === mac).map((entry) => entry.cid);
+}
+
+/**
+ * `show sc interface`: every `mac.band` entry with the segment it belongs to. Nothing else of the reply is copied.
+ * `mac.band` is an object or a list.
+ */
+export function parseMacBandRestrictions(raw: unknown): MacBandRestriction[] {
+  if (raw === null || raw === undefined) {
+    return [];
+  }
+
+  if (!isRecord(raw)) {
+    throw new ClientSettingsParseError('show.sc.interface: expected an object of interfaces');
+  }
+
+  const restrictions: MacBandRestriction[] = [];
+
+  for (const [segment, entry] of Object.entries(raw)) {
+    const bands = isRecord(entry) && isRecord(entry.mac) ? entry.mac.band : undefined;
+
+    if (bands === undefined || bands === null) {
+      continue;
+    }
+
+    listOf(bands).forEach((item, index) => {
+      const mac = isRecord(item) ? canonicalMac(item.mac) : null;
+      const band = isRecord(item) ? bandIndex(item.band) : null;
+
+      if (mac === null || band === null) {
+        throw new ClientSettingsParseError(`show.sc.interface: mac.band entry #${index} needs a MAC and a band`);
+      }
+
+      restrictions.push({segment, mac, band});
+    });
+  }
+
+  return restrictions;
+}
+
+/** What the client may use in `segment`. No entry means both bands; with several entries the last counts. */
+export function bandChoiceOf(
+  restrictions: readonly MacBandRestriction[],
+  segment: string,
+  mac: string,
+): ClientBandChoice {
+  const entry = restrictions.filter((item) => item.segment === segment && item.mac === mac).at(-1);
+
+  if (entry === undefined) {
+    return 'both';
+  }
+
+  if (entry.band === BAND_INDEX['2.4']) {
+    return '2.4';
+  }
+
+  return entry.band === BAND_INDEX['5'] ? '5' : 'other';
+}
+
+/** `show identification`: the controller's cid and MAC. Null when the reply has no cid. */
+export function parseIdentification(raw: unknown): {readonly cid: string; readonly mac: string | null} | null {
+  if (raw === null || raw === undefined) {
+    return null;
+  }
+
+  if (!isRecord(raw)) {
+    throw new ClientSettingsParseError('show.identification: expected an object');
+  }
+
+  const cid = text(raw.cid);
+
+  return cid === null ? null : {cid, mac: canonicalMac(raw.mac)};
+}
+
+/**
+ * `show sc mws wlan` (a map of network id to network): the segments that have a 2.4 GHz and a 5 GHz network, the
+ * only ones where a band choice means something. Only `bind.interface` and `band` are read.
+ */
+export function parseDualBandSegments(raw: unknown): string[] {
+  if (raw === null || raw === undefined) {
+    return [];
+  }
+
+  if (!isRecord(raw)) {
+    throw new ClientSettingsParseError('show.sc.mws.wlan: expected an object of networks');
+  }
+
+  const bandsOf = new Map<string, Set<string>>();
+
+  Object.values(raw).forEach((network, index) => {
+    if (!isRecord(network)) {
+      throw new ClientSettingsParseError(`show.sc.mws.wlan: network #${index} is not an object`);
+    }
+
+    const segment = isRecord(network.bind) ? text(network.bind.interface) : null;
+
+    if (segment === null || !Array.isArray(network.band)) {
+      return;
+    }
+
+    const bands = bandsOf.get(segment) ?? new Set<string>();
+
+    for (const band of network.band) {
+      const value = bandIndex(isRecord(band) ? band.index ?? band.band : band);
+
+      if (value !== null) {
+        bands.add(value);
+      }
+    }
+
+    bandsOf.set(segment, bands);
+  });
+
+  return [...bandsOf]
+    .filter(([, bands]) => bands.has(BAND_INDEX['2.4']) && bands.has(BAND_INDEX['5']))
+    .map(([segment]) => segment);
+}
+
+/** `show mws member`: the extenders a client can be limited to. A bad row is skipped; a deleted member is not one. */
+export function parseMemberNodes(raw: unknown): ClientWifiNode[] {
+  if (!Array.isArray(raw)) {
+    return [];
+  }
+
+  return raw.flatMap((entry): ClientWifiNode[] => {
+    const cid = isRecord(entry) ? text(entry.cid) : null;
+
+    if (cid === null || !isRecord(entry) || entry.deleted === true) {
+      return [];
+    }
+
+    return [{cid, mac: canonicalMac(entry.mac)}];
+  });
+}
+
+/**
+ * `show interface`: the bridges with a valid IPv4 network. With the client's current address, only the network it is
+ * in (all of them when it is in none).
+ */
+export function parseLanNetworks(raw: unknown, clientIp: string | null): ClientLanNetwork[] {
+  if (!isRecord(raw) && !Array.isArray(raw)) {
+    throw new ClientSettingsParseError('show.interface: expected an object of interfaces');
+  }
+
+  const entries = Array.isArray(raw)
+    ? raw.map((entry): [string, unknown] => [isRecord(entry) ? text(entry.id) ?? '' : '', entry])
+    : Object.entries(raw);
+  const bridges = entries.flatMap(([key, entry]) => {
+    if (!isRecord(entry) || entry.type !== 'Bridge' || typeof entry.address !== 'string') {
+      return [];
+    }
+
+    const segment = text(entry.id) ?? key;
+    const network = parseIpv4Network(entry.address, entry.mask);
+
+    return segment === '' || network === null
+      ? []
+      : [{segment, network, address: entry.address, description: text(entry.description)?.trim() ?? null}];
+  });
+  const current = clientIp === null ? [] : bridges.filter(({network}) => isIpv4InNetwork(clientIp, network));
+
+  return (current.length === 0 ? bridges : current).map(({network, ...bridge}) => ({
+    ...bridge,
+    network: ipv4NetworkLabel(network),
+  }));
+}
+
+function hasError(reply: unknown): boolean {
+  return isRecord(reply) ? RciResponseHelper.hasErrors(reply) : reply === undefined;
+}
+
+function parseWifi(mac: string, replies: readonly unknown[]): StoredWifi | null {
+  const [zone, interfaces, identification, wlan, members] = replies;
+
+  if ([zone, interfaces, identification, wlan].some(hasError)) {
+    return null;
+  }
+
+  try {
+    const controller = parseIdentification(identification);
+
+    if (controller === null) {
+      return null;
+    }
+
+    const restrictions = parseMacBandRestrictions(interfaces);
+    const memberNodes = hasError(members) ? [] : parseMemberNodes(members);
+    const seen = new Set([controller.cid]);
+    const availableNodes: ClientWifiNode[] = [{cid: controller.cid, mac: controller.mac}];
+
+    for (const node of memberNodes) {
+      if (!seen.has(node.cid)) {
+        seen.add(node.cid);
+        availableNodes.push(node);
+      }
+    }
+
+    return {
+      nodes: zoneCidsForMac(parseZoneEntries(zone), mac),
+      availableNodes,
+      bands: parseDualBandSegments(wlan).map((segment) => ({segment,
+        choice: bandChoiceOf(restrictions, segment, mac)})
+      ),
+    };
+  } catch (error) {
+    if (error instanceof ClientSettingsParseError) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+/**
+ * The state behind `settings()` from the replies of `SETTINGS_CORE_QUERIES`, then (when read) those of
+ * `SETTINGS_WIFI_QUERIES`. A refused or unusable core reply rejects; a Wi-Fi group that cannot be read is `null`.
+ */
+export function parseSettingsState(
+  mac: string,
+  coreReplies: readonly unknown[],
+  wifiReplies: readonly unknown[] | null,
+  readAt: number,
+  clientIp: string | null,
+): SettingsState {
+  if (coreReplies.length !== SETTINGS_CORE_QUERIES.length || coreReplies.some(hasError)) {
+    throw new ClientsReadError('UNAVAILABLE', 'The device did not provide the client settings.');
+  }
+
+  try {
+    return {
+      mac,
+      name: parseKnownHostName(coreReplies[0], mac),
+      fixedIp: parseFixedIp(coreReplies[1], mac),
+      lanNetworks: parseLanNetworks(coreReplies[2], clientIp),
+      wifi: wifiReplies === null ? null : parseWifi(mac, wifiReplies),
+      readAt,
+    };
+  } catch (error) {
+    if (error instanceof ClientSettingsParseError) {
+      throw new ClientsReadError('SHAPE', error.message, {cause: error});
+    }
+
+    throw error;
+  }
+}
+
+/** The settings a caller sees: Wi-Fi limits are not offered for a client that is not registered. */
+export function settingsOf(state: SettingsState): ClientSettings {
+  return {
+    mac: state.mac,
+    name: state.name,
+    fixedIp: state.fixedIp,
+    lanNetworks: state.lanNetworks,
+    wifi: state.name !== null && state.wifi !== null ? state.wifi : null,
+    readAt: state.readAt,
+  };
+}
+
+/** The state after the device accepted `changes`. Changes are valid; the caller drops the ones the device refused. */
+export function stateAfter(state: SettingsState, changes: readonly ClientChange[]): SettingsState {
+  let next = state;
+
+  for (const change of changes) {
+    if (change.kind === 'name') {
+      next = {...next, name: change.name?.trim() ?? null};
+    } else if (change.kind === 'fixed-ip') {
+      next = {...next, fixedIp: change.ip?.trim() ?? null};
+    } else if (next.wifi !== null && change.kind === 'wifi-nodes') {
+      const chosen = change.nodes === 'all' ? [] : change.nodes;
+      const chosenLower = new Set(chosen.map((cid) => cid.toLowerCase()));
+      const everyNode = next.wifi.availableNodes.every((node) => chosenLower.has(node.cid.toLowerCase()));
+
+      next = {...next, wifi: {...next.wifi, nodes: everyNode ? [] : [...chosen]}};
+    } else if (next.wifi !== null && change.kind === 'wifi-band') {
+      const bands = next.wifi.bands.map((entry) =>
+        entry.segment === change.segment ? {...entry, choice: change.band} : entry
+      );
+
+      next = {...next, wifi: {...next.wifi, bands}};
+    }
+  }
+
+  return next;
+}

@@ -1,6 +1,9 @@
 import {type RciManager, type RciQuery, RciResponseHelper} from '@rci-tools/core';
 import {
   ClientActionError,
+  type ClientApplyResult,
+  type ClientChange,
+  type ClientSettings,
   ClientsReadError,
   type ClientsSnapshot,
   type ClientsState,
@@ -9,6 +12,7 @@ import {
 import {Observable, Subject, firstValueFrom} from 'rxjs';
 import {appState, getAuthRunSignal} from '../../../state/app.svelte.js';
 import {deepFreeze} from '../../../runtime/device-info-context.js';
+import {ClientsApply} from './clients-apply.js';
 import {ClientsCommand} from './clients-command.js';
 import {parseClientsSnapshot} from './clients-read.js';
 import {abortError, combineSignals, isRecord, withSignal} from '../policies/policies-utils.js';
@@ -88,6 +92,7 @@ export class ClientsService {
   private readonly states = new Subject<ClientsState>();
   private readonly watchers = new Map<number, number>();
   private readonly visibilityListener = (): void => this.onVisibilityChange();
+  private readonly writer: ClientsApply;
 
   private current: ClientsSnapshot | null = null;
   private currentError: ClientsReadError | null = null;
@@ -109,6 +114,13 @@ export class ClientsService {
     this.getDeviceInfo = deps.getDeviceInfo ?? (() => appState.deviceInfo);
     this.getSessionSignal = deps.getSessionSignal ?? getAuthRunSignal;
     this.now = deps.now ?? Date.now;
+    this.writer = new ClientsApply({
+      rci: this.rci,
+      now: this.now,
+      isWifiController: (session) => this.isWifiController(session),
+      clientIp: (mac) => this.clientIp(mac),
+      refreshClients: (session) => this.refreshAfterWrite(session),
+    });
   }
 
   public get snapshot(): ClientsSnapshot | null {
@@ -202,6 +214,22 @@ export class ClientsService {
     }
   }
 
+  public settings(mac: string, options: {readonly signal?: AbortSignal} = {}): Promise<ClientSettings> {
+    return this.writer.settings(mac, this.bindSession(), options.signal);
+  }
+
+  public apply(
+    mac: string,
+    changes: readonly ClientChange[],
+    options: {readonly signal?: AbortSignal} = {},
+  ): Promise<ClientApplyResult> {
+    return this.writer.apply(mac, changes, this.bindSession(), options.signal);
+  }
+
+  public save(options: {readonly signal?: AbortSignal} = {}): Promise<void> {
+    return this.writer.save(this.bindSession(), options.signal);
+  }
+
   private state(): ClientsState {
     return Object.freeze({snapshot: this.current, error: this.currentError, refreshing: this.refreshing});
   }
@@ -213,6 +241,8 @@ export class ClientsService {
   }
 
   private resetSessionState(): void {
+    this.writer.reset();
+
     this.current = null;
     this.currentError = null;
     this.command = null;
@@ -355,6 +385,30 @@ export class ClientsService {
     this.controllerRead = pending;
 
     return pending;
+  }
+
+  /** Wi-Fi limits exist on an MWS controller only. */
+  private async isWifiController(session: AbortSignal): Promise<boolean> {
+    const components = this.getDeviceInfo()?.components ?? [];
+
+    return components.some((component) => component.toLowerCase() === 'mws') && await this.isController(session);
+  }
+
+  private clientIp(mac: string): string | null {
+    const client = [...(this.current?.clients ?? []), ...(this.current?.extenders ?? [])].find((entry) =>
+      entry.mac === mac
+    );
+
+    return client?.online === true ? client.ipv4 : null;
+  }
+
+  /** A client list read that starts after the reads already in flight, which may predate a write. */
+  private async refreshAfterWrite(session: AbortSignal): Promise<ClientsSnapshot> {
+    while (this.inFlight !== null) {
+      await this.inFlight.catch(noop);
+    }
+
+    return this.startRead(session);
   }
 
   private async readMemberMacs(session: AbortSignal, isController: boolean): Promise<ReadonlySet<string>> {

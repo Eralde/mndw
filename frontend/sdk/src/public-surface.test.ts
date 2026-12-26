@@ -3,6 +3,7 @@ import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
 import {describe, expect, it} from 'vitest';
 import {
+  ClientWriteError,
   MNDW_SCALE,
   type OverlayOpenOptions,
   type PluginClients,
@@ -25,12 +26,23 @@ const EXPECTED_TYPE_EXPORTS = [
   'BackendStatusState',
   'Client',
   'ClientActionErrorCode',
+  'ClientApplyResult',
+  'ClientBandChoice',
+  'ClientChange',
+  'ClientChangeField',
+  'ClientIssue',
+  'ClientIssueCode',
+  'ClientLanNetwork',
   'ClientLink',
   'ClientNode',
   'ClientSegment',
+  'ClientSettings',
   'ClientsReadErrorCode',
   'ClientsSnapshot',
   'ClientsState',
+  'ClientUnconfirmed',
+  'ClientWifiNode',
+  'ClientWriteErrorCode',
   'DeviceInfo',
   'DeviceInfoData',
   'DeviceUsb',
@@ -161,6 +173,7 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'BackendUnknownId',
   'ClientActionError',
   'ClientsReadError',
+  'ClientWriteError',
   'EVENT_CAPABILITY_PATTERN',
   'EXEC_CAPABILITY_PATTERN',
   'EXEC_LAUNCHER_NAMES',
@@ -347,5 +360,13 @@ describe('clients domain public surface', () => {
     expect(domainService({device: {}} as unknown as PluginContext, 'clients')).toBeUndefined();
     expect(domainService({device: {domain: {}}} as unknown as PluginContext, 'clients')).toBeUndefined();
     expect(domainService({device: {domain: {clients: service}}} as unknown as PluginContext, 'clients')).toBe(service);
+  });
+
+  it('freezes the details of a client write error', () => {
+    const error = new ClientWriteError('REFUSED', 'Write failed.', {failures: [{change: 0, message: 'no'}]});
+
+    expect(error).toBeInstanceOf(ClientWriteError);
+    expect(error).toMatchObject({name: 'ClientWriteError', code: 'REFUSED', settings: null});
+    expect(Object.isFrozen(error.failures)).toBe(true);
   });
 });

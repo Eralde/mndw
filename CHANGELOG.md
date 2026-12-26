@@ -49,6 +49,11 @@ A part with nothing in it is left out.
   the port or band) and its address and traffic counters; extenders come in their own list. Use
   `domainService(ctx, 'clients')` to find out whether the host provides it. `@mndw/sdk/testing` has a fake. See
   [Read clients and send Wake on LAN](https://eralde.github.io/mndw/guides/clients).
+- `ctx.device.domain.clients` can also read and change a client's settings: `settings(mac)` gives the name, the fixed
+  address and, on an MWS controller, the Wi-Fi nodes and bands; `validate()` checks changes without sending them;
+  `apply()` writes them in one batch with the configuration save, reads them back and says which changes the device
+  has not shown yet; `save()` saves the configuration. Errors come as `ClientWriteError` with a code. The fake in
+  `@mndw/sdk/testing` covers them too.
 - `mndw repo publish --previous-public-key <file>` moves a plugin repository to a new signing key, and
   `--revoke <keyId>` (repeatable) adds a key id to the index's `revokedKeys`; ids already revoked are always kept.
   Revoking the signing key, a malformed id, or a new key without the previous one is refused.

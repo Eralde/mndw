@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {type RciManager, type RciQuery} from '@rci-tools/core';
 import {ClientsReadError, type ClientsSnapshot} from '@mndw/sdk';
-import {Subject, of, throwError} from 'rxjs';
+import {Subject, of, switchMap, take, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {ClientsService} from './clients.service.js';
 
@@ -18,6 +18,7 @@ interface Harness {
   readonly reply: (path: string, value: unknown) => void;
   readonly newSession: () => void;
   readonly abortSession: () => void;
+  readonly hold: (gate: Subject<void> | null) => void;
 }
 
 function createHarness(options: {
@@ -32,9 +33,13 @@ function createHarness(options: {
     ['show.device-list', CLIENT_LIST],
     ['show.system.mode', {active: options.mode ?? 'other'}],
     ['show.mws.member', []],
+    ['show.sc.known.host', {Desk: {mac: CLIENT_MAC}}],
+    ['show.sc.ip.dhcp.host', {host: []}],
+    ['show.interface', {}],
   ]);
   const failures = new Map<string, Error>();
   let session = new AbortController();
+  let gate: Subject<void> | null = null;
   const queue = vi.fn((request: RciQuery | readonly RciQuery[]) => {
     requests.push(request);
 
@@ -50,11 +55,20 @@ function createHarness(options: {
     }
 
     const values = queries.map((query) => replies.get(query.path));
+    const answer = of(isBatch ? values : values[0]);
 
-    return of(isBatch ? values : values[0]);
+    return gate !== null && calls.filter((path) => path === 'show.device-list').length === 1
+        && queries.some((query) => query.path === 'show.device-list')
+      ? gate.pipe(take(1), switchMap(() => answer))
+      : answer;
+  });
+  const execute = vi.fn((queries: readonly RciQuery[]) => {
+    calls.push(...queries.map((query) => `write:${query.path}`));
+
+    return of(queries.map(() => ({status: [{status: 'message', code: '0', message: 'ok'}]})));
   });
   const service = new ClientsService({
-    rci: {queue} as unknown as RciManager,
+    rci: {queue, execute} as unknown as RciManager,
     document: options.document,
     getDeviceInfo: () => ({components: options.components ?? []}),
     getSessionSignal: () => session.signal,
@@ -79,6 +93,9 @@ function createHarness(options: {
     },
     abortSession: (): void => {
       session.abort();
+    },
+    hold: (next): void => {
+      gate = next;
     },
   };
 }
@@ -440,5 +457,62 @@ describe('Wake on LAN', () => {
     });
 
     expect(harness.calls).toEqual(['ip.hotspot.wake']);
+  });
+});
+
+describe('client settings', () => {
+  it('reads the client list again after the write', async () => {
+    const harness = createHarness();
+
+    await harness.service.refresh();
+
+    harness.calls.length = 0;
+
+    const result = await harness.service.apply(CLIENT_MAC, [{kind: 'name', name: 'Laptop'}]);
+
+    expect(harness.calls).toEqual([
+      'show.sc.known.host',
+      'show.sc.ip.dhcp.host',
+      'show.interface',
+      'write:known.host',
+      'write:system.configuration.save',
+      'show.device-list',
+    ]);
+    expect(result).toMatchObject({kind: 'written', unconfirmed: [{change: 0, fields: ['name']}]});
+  });
+
+  it('starts that read after one already in flight, which may predate the write', async () => {
+    const harness = createHarness();
+    const held = new Subject<void>();
+
+    harness.hold(held);
+
+    const early = harness.service.refresh();
+    const applied = harness.service.apply(CLIENT_MAC, [{kind: 'name', name: 'Laptop'}]);
+
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(count(harness.calls, 'show.device-list')).toBe(1);
+
+    harness.hold(null);
+    held.next();
+
+    await early;
+    await applied;
+
+    expect(count(harness.calls, 'show.device-list')).toBe(2);
+    expect(harness.calls.lastIndexOf('show.device-list')).toBeGreaterThan(harness.calls.indexOf('write:known.host'));
+  });
+
+  it('forgets what it wrote when a new session starts', async () => {
+    const harness = createHarness();
+
+    await harness.service.apply(CLIENT_MAC, [{kind: 'name', name: 'Laptop'}]);
+
+    await expect(harness.service.settings(CLIENT_MAC)).resolves.toMatchObject({name: 'Laptop'});
+
+    harness.newSession();
+
+    await expect(harness.service.settings(CLIENT_MAC)).resolves.toMatchObject({name: 'Desk'});
   });
 });

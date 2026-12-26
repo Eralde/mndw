@@ -21,16 +21,27 @@ export type {
   InterfaceWriteFailure,
   PluginInterfaceSource,
 } from './interface-source.js';
-export {ClientActionError, ClientsReadError} from './client-source.js';
+export {ClientActionError, ClientsReadError, ClientWriteError} from './client-source.js';
 export type {
   Client,
   ClientActionErrorCode,
+  ClientApplyResult,
+  ClientBandChoice,
+  ClientChange,
+  ClientChangeField,
+  ClientIssue,
+  ClientIssueCode,
+  ClientLanNetwork,
   ClientLink,
   ClientNode,
   ClientSegment,
+  ClientSettings,
   ClientsReadErrorCode,
   ClientsSnapshot,
   ClientsState,
+  ClientUnconfirmed,
+  ClientWifiNode,
+  ClientWriteErrorCode,
   PluginClients,
   RememberedLink,
 } from './client-source.js';

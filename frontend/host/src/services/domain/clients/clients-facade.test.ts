@@ -17,6 +17,7 @@ describe('the clients facade of a plugin context', () => {
     };
     const snapshots = new Subject<ClientsSnapshot>();
     const states = new Subject<ClientsState>();
+    const apply = vi.fn(() => Promise.resolve({kind: 'unchanged'}));
     const service = {
       get snapshot(): ClientsSnapshot {
         return snapshot;
@@ -25,6 +26,9 @@ describe('the clients facade of a plugin context', () => {
       watch: vi.fn((): Observable<ClientsState> => states.asObservable()),
       refresh: vi.fn((): Promise<ClientsSnapshot> => Promise.resolve(snapshot)),
       wake: vi.fn((): Promise<void> => Promise.resolve()),
+      settings: vi.fn(() => Promise.resolve({})),
+      apply,
+      save: vi.fn((): Promise<void> => Promise.resolve()),
     } as unknown as ClientsService;
     const lifetime = createPluginLifetime();
     const controller = new AbortController();
@@ -43,5 +47,45 @@ describe('the clients facade of a plugin context', () => {
     expect(facade.snapshot).toBe(snapshot);
     await expect(facade.refresh()).rejects.toMatchObject({name: 'AbortError'});
     await expect(facade.wake('02:00:00:00:00:01')).rejects.toMatchObject({name: 'AbortError'});
+    await expect(facade.settings('02:00:00:00:00:01')).rejects.toMatchObject({name: 'AbortError'});
+    await expect(facade.apply('02:00:00:00:00:01', [{kind: 'name', name: null}])).rejects.toMatchObject({
+      name: 'AbortError',
+    });
+    await expect(facade.save()).rejects.toMatchObject({name: 'AbortError'});
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('passes settings, apply and save to the service with the plugin signal while the plugin lives', async () => {
+    const settings = vi.fn(() => Promise.resolve({}));
+    const apply = vi.fn(() => Promise.resolve({kind: 'unchanged'}));
+    const save = vi.fn((): Promise<void> => Promise.resolve());
+    const service = {
+      snapshot$: new Subject<ClientsSnapshot>().asObservable(),
+      settings,
+      apply,
+      save,
+    } as unknown as ClientsService;
+    const facade = createClientsFacade(service, createPluginLifetime(), new AbortController().signal);
+    const changes = [{kind: 'name', name: 'Desk'}] as const;
+
+    await facade.settings('02:00:00:00:00:01');
+    await facade.apply('02:00:00:00:00:01', changes);
+    await facade.save();
+
+    expect(settings).toHaveBeenCalledWith('02:00:00:00:00:01', {signal: expect.any(AbortSignal)});
+    expect(apply).toHaveBeenCalledWith('02:00:00:00:00:01', changes, {signal: expect.any(AbortSignal)});
+    expect(save).toHaveBeenCalledWith({signal: expect.any(AbortSignal)});
+    expect(facade.validate(
+      '02:00:00:00:00:01',
+      [{kind: 'name', name: '  '}],
+      {
+        mac: '02:00:00:00:00:01',
+        name: null,
+        fixedIp: null,
+        lanNetworks: [],
+        wifi: null,
+        readAt: 0,
+      },
+    )).toEqual([{change: 0, code: 'NAME_INVALID'}]);
   });
 });

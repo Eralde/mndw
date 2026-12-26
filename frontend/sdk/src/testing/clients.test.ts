@@ -93,6 +93,41 @@ describe('test clients fake', () => {
     fixture.unmount();
   });
 
+  it('answers settings, apply and save through callbacks and records the calls', async () => {
+    const settings = {
+      mac: '02:00:00:00:00:01',
+      name: null,
+      fixedIp: null,
+      lanNetworks: [],
+      wifi: null,
+      readAt: 1,
+    };
+    const fixture = createTestPluginContext({
+      device: {domain: {clients: {settings: () => settings, apply: () => ({kind: 'unchanged'})}}},
+    });
+    const clients = fixture.context.device.domain.clients;
+    const changes = [{kind: 'name', name: 'Desk'}] as const;
+
+    await expect(clients.settings(settings.mac)).resolves.toBe(settings);
+    await expect(clients.apply(settings.mac, [])).resolves.toEqual({kind: 'unchanged'});
+    await expect(clients.apply(settings.mac, changes)).resolves.toEqual({kind: 'unchanged'});
+    await expect(clients.save()).resolves.toBeUndefined();
+    expect(clients.validate(settings.mac, changes, settings)).toEqual([]);
+    expect(fixture.clients?.settingsCalls).toEqual([settings.mac]);
+    expect(fixture.clients?.applyCalls).toEqual([{mac: settings.mac, changes}]);
+    expect(fixture.clients?.saveCalls).toBe(1);
+    fixture.unmount();
+  });
+
+  it('rejects settings and apply that the test did not describe', async () => {
+    const fixture = createTestPluginContext();
+    const clients = fixture.context.device.domain.clients;
+
+    await expect(clients.settings('02:00:00:00:00:01')).rejects.toThrow('not configured');
+    await expect(clients.apply('02:00:00:00:00:01', [{kind: 'name', name: null}])).rejects.toThrow('not configured');
+    fixture.unmount();
+  });
+
   it('preserves typed errors from refresh and wake callbacks', async () => {
     const readError = new ClientsReadError('NO_ANSWER', 'device offline');
     const refused = new ClientActionError('REFUSED', 'device refused', 'host not found');

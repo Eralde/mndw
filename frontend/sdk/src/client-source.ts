@@ -136,6 +136,152 @@ export class ClientActionError extends Error {
   }
 }
 
+/** What a client may use in one segment. `other` is a 6 GHz pin this API cannot write. */
+export type ClientBandChoice = 'both' | '2.4' | '5' | 'other';
+
+/** A LAN segment with an IPv4 network, for checking a fixed address. */
+export interface ClientLanNetwork {
+  /** Interface id of the segment (`Bridge0`). */
+  readonly segment: string;
+  readonly description: string | null;
+  /** `192.168.1.0/24`. */
+  readonly network: string;
+  /** The device's own address in the segment; a client cannot take it. */
+  readonly address: string;
+}
+
+/** A node a client can be limited to: the controller or a mesh extender. */
+export interface ClientWifiNode {
+  /** The id `mws zone` uses. */
+  readonly cid: string;
+  /** Lowercase, colon-separated; null when the device does not report it. */
+  readonly mac: string | null;
+}
+
+/** What the native client dialog edits and the device stores, as far as the host reads it. */
+export interface ClientSettings {
+  /** Lowercase, colon-separated. */
+  readonly mac: string;
+  /** Registered name (`known host`); null when not registered. */
+  readonly name: string | null;
+  /** The fixed address (`ip dhcp host`); null when there is none. */
+  readonly fixedIp: string | null;
+  /**
+   * The LAN segments a fixed address may be in: all with a valid IPv4 network, or only the one the client is
+   * connected to when its current address is known.
+   */
+  readonly lanNetworks: readonly ClientLanNetwork[];
+  /** Null when the device is not an MWS controller or the client is not registered (the native UI offers none). */
+  readonly wifi: {
+    /** Empty: every node. Otherwise the cids the client may use. */
+    readonly nodes: readonly string[];
+    /** Every node a client can be limited to, controller first. */
+    readonly availableNodes: readonly ClientWifiNode[];
+    /** Per segment with a 2.4 GHz and a 5 GHz network. */
+    readonly bands: readonly {readonly segment: string; readonly choice: ClientBandChoice}[];
+  } | null;
+  /** Epoch ms of the device read behind these values. */
+  readonly readAt: number;
+}
+
+export type ClientChange =
+  /** `null` forgets the registered name. */
+  | {readonly kind: 'name'; readonly name: string | null}
+  /** `null` releases the fixed address. */
+  | {readonly kind: 'fixed-ip'; readonly ip: string | null}
+  | {readonly kind: 'wifi-nodes'; readonly nodes: readonly string[] | 'all'}
+  | {readonly kind: 'wifi-band'; readonly segment: string; readonly band: 'both' | '2.4' | '5'};
+
+/** Later hosts may add codes. Handle unknown values with a default branch. */
+export type ClientIssueCode =
+  | 'NAME_INVALID' // Trimmed name is empty or longer than 64 characters.
+  | 'IP_INVALID' // Not a dotted IPv4 address.
+  | 'IP_OUTSIDE_SEGMENTS' // The address lies in none of `settings.lanNetworks`; the issue carries them.
+  | 'NOT_REGISTERED' // A Wi-Fi limit needs a registered name, or a `name` change in the same apply.
+  | 'NO_NODES' // A node list with no node: the device has no "no node" state.
+  | 'UNKNOWN_NODE' // A cid is not in `settings.wifi.availableNodes`.
+  | 'UNKNOWN_SEGMENT' // A segment has no band choice.
+  | 'BAND_LOCKED' // The client is pinned to a band this API cannot write.
+  | 'UNKNOWN_CHANGE'; // A change kind or value this host does not know.
+
+export interface ClientIssue {
+  /** Index in the changes. */
+  readonly change: number;
+  readonly code: ClientIssueCode;
+  /** Set with `IP_OUTSIDE_SEGMENTS`: the networks the address may be in. */
+  readonly networks?: readonly string[];
+}
+
+export type ClientChangeField = 'name';
+
+/** A change, or a field of one, that the re-read of the client list does not show. */
+export interface ClientUnconfirmed {
+  readonly change: number;
+  readonly fields: readonly ClientChangeField[];
+}
+
+export type ClientApplyResult =
+  /** Nothing to write: nothing was sent or saved. */
+  | {readonly kind: 'unchanged'}
+  /** The host wrote and saved. `settings` are the settings read before the write with the changes applied. */
+  | {readonly kind: 'written'; readonly settings: ClientSettings; readonly unconfirmed: readonly ClientUnconfirmed[]}
+  /** The write and save succeeded, but the next client list read failed. */
+  | {readonly kind: 'written-not-reread'; readonly settings: ClientSettings; readonly error: unknown};
+
+/** Later hosts may add codes. Handle unknown values with a default branch. */
+export type ClientWriteErrorCode =
+  | 'INVALID' // validate() found issues; nothing sent.
+  | 'UNSUPPORTED' // The device cannot take this write (no MWS controller, unusable reply); nothing sent.
+  | 'REFUSED' // The device answered a write with an error; the other changes are written and saved.
+  | 'NOT_SAVED' // Writes accepted, save refused; changes work now and are lost after restart.
+  | 'NO_ANSWER'; // The request failed; whether anything was written is unknown.
+
+export class ClientWriteError extends Error {
+  /** @internal */
+  public static readonly [ERROR_BRAND] = 'ClientWriteError';
+
+  /** @internal */
+  public static override [Symbol.hasInstance](value: unknown): boolean {
+    return isBrandedInstance(this, value);
+  }
+
+  public readonly code: ClientWriteErrorCode;
+  /** Validation issues for `INVALID`; empty for other failures. */
+  public readonly issues: readonly ClientIssue[];
+  /** Device failures by change index, or the save step. */
+  public readonly failures: readonly {readonly change: number | 'save'; readonly message: string}[];
+  /** The settings read before the write with the changes the device accepted; null when none was read. */
+  public readonly settings: ClientSettings | null;
+  /** Changes the re-read of the client list did not confirm. */
+  public readonly unconfirmed: readonly ClientUnconfirmed[];
+
+  constructor(
+    code: ClientWriteErrorCode,
+    message: string,
+    details: {
+      readonly issues?: readonly ClientIssue[];
+      readonly failures?: readonly {readonly change: number | 'save'; readonly message: string}[];
+      readonly settings?: ClientSettings | null;
+      readonly unconfirmed?: readonly ClientUnconfirmed[];
+    } = {},
+    options?: ErrorOptions,
+  ) {
+    super(message, options);
+
+    this.name = 'ClientWriteError';
+    this.code = code;
+    this.issues = Object.freeze([...(details.issues ?? [])]);
+    this.failures = Object.freeze(details.failures?.map((failure) => Object.freeze({...failure})) ?? []);
+    this.settings = details.settings ?? null;
+    this.unconfirmed = Object.freeze(
+      details.unconfirmed?.map((value) =>
+        Object.freeze({change: value.change, fields: Object.freeze([...value.fields])})
+      )
+        ?? [],
+    );
+  }
+}
+
 export interface ClientsState {
   /** Last good snapshot; kept when a later read fails. */
   readonly snapshot: ClientsSnapshot | null;
@@ -164,4 +310,26 @@ export interface PluginClients {
    * the end of the plugin rejects with `AbortError`.
    */
   wake(mac: string, options?: {readonly signal?: AbortSignal}): Promise<void>;
+  /**
+   * Reads what the client dialog edits: name, fixed address, and on an MWS controller the Wi-Fi nodes and bands. The
+   * device's `show sc` can lag behind a write by about a minute, so for 120 seconds after an `apply()` the values
+   * that apply wrote are shown over a stale read. Rejects with `ClientsReadError` (`NO_ANSWER`, `UNAVAILABLE` when
+   * the device refused a read, `SHAPE` when a reply was unusable); an abort or the end of the plugin rejects with
+   * `AbortError`.
+   */
+  settings(mac: string, options?: {readonly signal?: AbortSignal}): Promise<ClientSettings>;
+  /** Synchronously returns the rule issues that make `apply()` reject with `INVALID`. `settings` are from `settings()`. */
+  validate(mac: string, changes: readonly ClientChange[], settings: ClientSettings): readonly ClientIssue[];
+  /**
+   * Validates, writes and saves typed changes in one batch, one apply at a time for all plugins. The reply of each
+   * write decides whether it worked; the client list is read again to check the registered name. Rejects with
+   * `ClientWriteError`; an abort or the end of the plugin rejects with `AbortError`.
+   */
+  apply(
+    mac: string,
+    changes: readonly ClientChange[],
+    options?: {readonly signal?: AbortSignal},
+  ): Promise<ClientApplyResult>;
+  /** Saves the configuration only: the "Save again" after `NOT_SAVED`. */
+  save(options?: {readonly signal?: AbortSignal}): Promise<void>;
 }

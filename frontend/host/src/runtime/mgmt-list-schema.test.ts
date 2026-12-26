@@ -180,6 +180,12 @@ describe('plugin origin', () => {
     const origin = {keyId: '0123456789abcdef', authorId: 'a-7k2m9x', sha256: 'a'.repeat(64)};
 
     expect(decodeMgmtListEntry({...widgetEntry, source: 'registry', origin}).origin).toEqual(origin);
+    expect(
+      decodeMgmtListEntry({...widgetEntry, source: 'registry', origin: {...origin, authorName: 'Alpha Team'}}).origin,
+    )
+      .toEqual({...origin, authorName: 'Alpha Team'});
+    expect(() => decodeMgmtListEntry({...widgetEntry, source: 'registry', origin: {...origin, authorName: 7}}))
+      .toThrow();
     expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('origin');
     expect(decodeMgmtListEntry({...widgetEntry, source: 'registry'})).not.toHaveProperty('origin');
     expect(() => decodeMgmtListEntry({...widgetEntry, origin})).toThrow();
@@ -238,6 +244,23 @@ describe('pendingUpdate', () => {
     expect(decoded.pendingUpdate?.changes.removedCapabilities).toBeUndefined();
     expect(decoded.pendingUpdate?.entry.version).toBe('1.1.0');
     expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('pendingUpdate');
+  });
+
+  it('decodes the author and source flags and treats them as absent when the daemon omits them', () => {
+    const flagged = {...stagedUpdate, changes: {...stagedUpdate.changes, authorChanged: true, sourceChanged: true}};
+
+    expect(decodeMgmtListEntry({...widgetEntry, pendingUpdate: flagged}).pendingUpdate?.changes).toMatchObject({
+      authorChanged: true,
+      sourceChanged: true,
+    });
+    expect(decodeMgmtListEntry({...widgetEntry, pendingUpdate: stagedUpdate}).pendingUpdate?.changes)
+      .not.toHaveProperty('authorChanged');
+    expect(() =>
+      decodeMgmtListEntry({...widgetEntry, pendingUpdate: {
+        ...stagedUpdate,
+        changes: {...stagedUpdate.changes, authorChanged: 'yes'},
+      }})
+    ).toThrow();
   });
 
   it('decodes staged repository origin only with registry source', () => {

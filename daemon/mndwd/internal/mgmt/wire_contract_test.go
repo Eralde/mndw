@@ -206,7 +206,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 		plugin := st.Plugins["alpha-page"]
 		plugin.Source = state.SourceRegistry
 		plugin.Origin = &state.PluginOrigin{
-			KeyID: "0123456789abcdef", AuthorID: "a-7k2m9x", SHA256: strings.Repeat("c", 64),
+			KeyID: "0123456789abcdef", AuthorID: "a-7k2m9x", AuthorName: "Alpha Team", SHA256: strings.Repeat("c", 64),
 		}
 
 		return nil
@@ -221,14 +221,20 @@ func TestWireGoldenFixtures(t *testing.T) {
 		st.Plugins["alpha-page"].PendingUpdate = &state.PendingUpdate{
 			Digest: alphaUpdateDigest, Version: "1.3.0", Manifest: json.RawMessage(goldenAlphaUpdateManifest),
 			UploadedAt: time.Date(2026, 9, 1, 10, 15, 0, 0, time.UTC), Size: 1536,
-			Changes: json.RawMessage(`{"needsApproval":false,"backendFiles":false,"otherFiles":false}`),
+			Changes: json.RawMessage(`{"needsApproval":true,"backendFiles":false,"otherFiles":false,"authorChanged":true}`),
 			Phase:   state.PendingUpdatePhaseStaged,
+			Origin: &state.PluginOrigin{
+				KeyID: "0123456789abcdef", AuthorID: "a-p4q8r2", AuthorName: "Other Team", SHA256: strings.Repeat("d", 64),
+			},
 		}
 		st.Plugins["beta-service"].PendingUpdate = &state.PendingUpdate{
 			Digest: updateDigest, Version: "2.1.0", Manifest: json.RawMessage(goldenBetaUpdateManifest),
 			UploadedAt: time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC), Size: 2048,
-			Changes: json.RawMessage(`{"needsApproval":true,"backendFiles":true,"otherFiles":false,"backendSettings":["command"],"addedCapabilities":["persistent-rci-session:write"],"removedCapabilities":["events:wan"]}`),
+			Changes: json.RawMessage(`{"needsApproval":true,"backendFiles":true,"otherFiles":false,"sourceChanged":true,"backendSettings":["command"],"addedCapabilities":["persistent-rci-session:write"],"removedCapabilities":["events:wan"]}`),
 			Phase:   state.PendingUpdatePhaseStaged,
+			Origin: &state.PluginOrigin{
+				KeyID: "fedcba9876543210", AuthorID: "a-p4q8r2", AuthorName: "Other Team", SHA256: strings.Repeat("e", 64),
+			},
 		}
 
 		return nil

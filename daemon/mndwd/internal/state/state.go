@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"mndwd/internal/fsutil"
 	"mndwd/internal/pluginrename"
@@ -50,8 +51,14 @@ const (
 type PluginOrigin struct {
 	KeyID    string `json:"keyId"`
 	AuthorID string `json:"authorId"`
-	SHA256   string `json:"sha256"`
+	// AuthorName is the author's display name from the signed index. It is shown to the user only; the device does
+	// not verify authorship by it. Records written before the field existed have none.
+	AuthorName string `json:"authorName,omitempty"`
+	SHA256     string `json:"sha256"`
 }
+
+// MaxAuthorNameRunes caps PluginOrigin.AuthorName so one index cannot grow the state file.
+const MaxAuthorNameRunes = 64
 
 // Plugin is one plugin's durable record. Manifest holds the exact validated
 // manifest bytes so descriptors can be rebuilt without re-reading the plugin dir;
@@ -405,6 +412,10 @@ func validatePluginBase(name string, p *Plugin) error {
 
 func validOrigin(origin *PluginOrigin) bool {
 	if origin == nil || !validLowerHex(origin.KeyID, 16) || !validAuthorID(origin.AuthorID) {
+		return false
+	}
+
+	if utf8.RuneCountInString(origin.AuthorName) > MaxAuthorNameRunes {
 		return false
 	}
 

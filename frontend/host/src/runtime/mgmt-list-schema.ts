@@ -13,6 +13,8 @@ const sourceSchema = z.enum(['builtin', 'registry', 'upload']);
 const originSchema = z.object({
   keyId: z.string().regex(/^[0-9a-f]{16}$/),
   authorId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  /** Display only; the device does not verify authorship by it. Records from before the field have none. */
+  authorName: z.string().optional(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 const approvalSchema = z.enum(['pending', 'approved']);
@@ -160,6 +162,10 @@ const updateChangesSchema = z.object({
   needsApproval: z.boolean(),
   backendFiles: z.boolean(),
   otherFiles: z.boolean(),
+  /** Same repository key, a different author id: the full review is forced. */
+  authorChanged: z.boolean().optional(),
+  /** A different repository key, or only one side comes from a repository: the full review is forced. */
+  sourceChanged: z.boolean().optional(),
   backendSettings: z.array(z.string()).optional(),
   addedCapabilities: z.array(z.string()).optional(),
   removedCapabilities: z.array(z.string()).optional(),

@@ -22,6 +22,7 @@
       "origin": {
         "keyId": "0123456789abcdef",
         "authorId": "a-7k2m9x",
+        "authorName": "Alpha Team",
         "sha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
       },
       "route": "/alpha",
@@ -40,11 +41,12 @@
         "version": "1.3.0",
         "uploadedAt": "2026-09-01T10:15:00Z",
         "size": 1536,
-        "needsApproval": false,
+        "needsApproval": true,
         "changes": {
-          "needsApproval": false,
+          "needsApproval": true,
           "backendFiles": false,
-          "otherFiles": false
+          "otherFiles": false,
+          "authorChanged": true
         },
         "entry": {
           "name": "alpha-page",
@@ -52,9 +54,15 @@
           "version": "1.3.0",
           "label": "Alpha",
           "entry": "index.js",
-          "source": "upload",
+          "source": "registry",
           "approval": "approved",
           "enabled": true,
+          "origin": {
+            "keyId": "0123456789abcdef",
+            "authorId": "a-p4q8r2",
+            "authorName": "Other Team",
+            "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+          },
           "route": "/alpha",
           "widget": {
             "size": {
@@ -154,6 +162,7 @@
           "needsApproval": true,
           "backendFiles": true,
           "otherFiles": false,
+          "sourceChanged": true,
           "backendSettings": [
             "command"
           ],
@@ -170,9 +179,15 @@
           "version": "2.1.0",
           "label": "Beta",
           "entry": "index.js",
-          "source": "upload",
+          "source": "registry",
           "approval": "approved",
           "enabled": true,
+          "origin": {
+            "keyId": "fedcba9876543210",
+            "authorId": "a-p4q8r2",
+            "authorName": "Other Team",
+            "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+          },
           "capabilities": [
             "persistent-rci-session:write"
           ],

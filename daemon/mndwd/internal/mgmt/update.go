@@ -110,6 +110,26 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 		previous.PendingUpdate.Phase == state.PendingUpdatePhaseStaged {
 		if _, err := os.Stat(stagedDir); err == nil {
 			if !samePluginOrigin(previous.PendingUpdate.Origin, origin.origin) {
+				// The review decision depends on where the update comes from, so it is worked out again for the new origin.
+				stagedManifest, stagedErr := manifest.Validate(previous.PendingUpdate.Manifest)
+				installedManifest, installedErr := manifest.Validate(previous.Manifest)
+
+				if stagedErr != nil || installedErr != nil {
+					return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "staged update manifest is invalid")
+				}
+
+				rechecked, recheckErr := updateChangesFor(activeDir, installedManifest, previous.Origin, stagedDir, stagedManifest, origin.origin)
+
+				if recheckErr != nil {
+					return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to compare plugin update files").WithDetail(recheckErr.Error())
+				}
+
+				recheckedJSON, recheckErr := json.Marshal(rechecked)
+
+				if recheckErr != nil {
+					return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to encode plugin update changes")
+				}
+
 				if err := h.store.Mutate(func(st *state.State) error {
 					record := st.Plugins[name]
 
@@ -119,6 +139,7 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 					}
 
 					record.PendingUpdate.Origin = clonePluginOrigin(origin.origin)
+					record.PendingUpdate.Changes = recheckedJSON
 
 					st.AppendAudit("update-origin", name, updateOriginChangeAuditDetail(digest, origin))
 
@@ -187,7 +208,7 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "installed plugin manifest is invalid")
 	}
 
-	changes, err := updateChangesFor(activeDir, oldManifest, tempDir, archive.manifest)
+	changes, err := updateChangesFor(activeDir, oldManifest, previous.Origin, tempDir, archive.manifest, origin.origin)
 	if err != nil {
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to compare plugin update files").WithDetail(err.Error())
 	}

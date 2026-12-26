@@ -982,6 +982,10 @@ func TestPluginOriginRequiresRegistrySourceAndValidIds(t *testing.T) {
 		{name: "malformed key id", source: SourceRegistry, origin: &PluginOrigin{KeyID: "bad", AuthorID: validOrigin.AuthorID, SHA256: validOrigin.SHA256}},
 		{name: "empty author id", source: SourceRegistry, origin: &PluginOrigin{KeyID: validOrigin.KeyID, SHA256: validOrigin.SHA256}},
 		{name: "malformed author id", source: SourceRegistry, origin: &PluginOrigin{KeyID: validOrigin.KeyID, AuthorID: "author/../team", SHA256: validOrigin.SHA256}},
+		{name: "author name at the cap", source: SourceRegistry, valid: true,
+			origin: &PluginOrigin{KeyID: validOrigin.KeyID, AuthorID: validOrigin.AuthorID, AuthorName: strings.Repeat("ж", MaxAuthorNameRunes), SHA256: validOrigin.SHA256}},
+		{name: "author name over the cap", source: SourceRegistry,
+			origin: &PluginOrigin{KeyID: validOrigin.KeyID, AuthorID: validOrigin.AuthorID, AuthorName: strings.Repeat("ж", MaxAuthorNameRunes+1), SHA256: validOrigin.SHA256}},
 		{name: "malformed archive digest", source: SourceRegistry, origin: &PluginOrigin{KeyID: validOrigin.KeyID, AuthorID: validOrigin.AuthorID, SHA256: "bad"}},
 		{
 			name: "malformed pending origin", source: SourceUpload,

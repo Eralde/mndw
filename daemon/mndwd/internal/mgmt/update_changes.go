@@ -19,9 +19,13 @@ import (
 )
 
 type updateChanges struct {
-	NeedsApproval       bool     `json:"needsApproval"`
-	BackendFiles        bool     `json:"backendFiles"`
-	OtherFiles          bool     `json:"otherFiles"`
+	NeedsApproval bool `json:"needsApproval"`
+	BackendFiles  bool `json:"backendFiles"`
+	OtherFiles    bool `json:"otherFiles"`
+	// AuthorChanged: both sides come from the same repository key but name different authors.
+	AuthorChanged bool `json:"authorChanged,omitempty"`
+	// SourceChanged: the repository key differs, or only one side comes from a repository.
+	SourceChanged       bool     `json:"sourceChanged,omitempty"`
 	BackendSettings     []string `json:"backendSettings,omitempty"`
 	AddedCapabilities   []string `json:"addedCapabilities,omitempty"`
 	RemovedCapabilities []string `json:"removedCapabilities,omitempty"`
@@ -51,16 +55,38 @@ func pendingChanges(pending *state.PendingUpdate) updateChanges {
 	return changes
 }
 
-func updateChangesFor(oldDir string, oldManifest *manifest.Manifest, newDir string, newManifest *manifest.Manifest) (updateChanges, error) {
+// updateChangesFor compares an installed plugin with a staged update. A nil origin means the plugin did not come from
+// a repository. When both sides come from the same repository key and author, changed files alone do not need a
+// review: the user already trusted that author, and the review stays for what widens the plugin's reach.
+func updateChangesFor(
+	oldDir string,
+	oldManifest *manifest.Manifest,
+	oldOrigin *state.PluginOrigin,
+	newDir string,
+	newManifest *manifest.Manifest,
+	newOrigin *state.PluginOrigin,
+) (updateChanges, error) {
 	changes := updateChanges{}
 
 	if oldManifest == nil || newManifest == nil {
 		return changes, errors.New("update manifests are required")
 	}
 
+	trusted := false
+
+	switch {
+	case oldOrigin == nil && newOrigin == nil:
+	case oldOrigin == nil || newOrigin == nil || oldOrigin.KeyID != newOrigin.KeyID:
+		changes.SourceChanged = true
+	case oldOrigin.AuthorID != newOrigin.AuthorID:
+		changes.AuthorChanged = true
+	default:
+		trusted = true
+	}
+
 	if newManifest.Backend.Kind == manifest.BackendKindNone {
 		changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
-		changes.NeedsApproval = len(changes.AddedCapabilities) > 0
+		changes.NeedsApproval = len(changes.AddedCapabilities) > 0 || changes.AuthorChanged || changes.SourceChanged
 
 		return changes, nil
 	}
@@ -101,7 +127,12 @@ func updateChangesFor(oldDir string, oldManifest *manifest.Manifest, newDir stri
 
 	changes.BackendSettings = compareBackendSettings(oldManifest.Backend, newManifest.Backend)
 	changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
-	changes.NeedsApproval = changes.BackendFiles || changes.OtherFiles || len(changes.BackendSettings) > 0 || len(changes.AddedCapabilities) > 0
+	changes.NeedsApproval = len(changes.BackendSettings) > 0 || len(changes.AddedCapabilities) > 0 ||
+		changes.AuthorChanged || changes.SourceChanged
+
+	if !trusted {
+		changes.NeedsApproval = changes.NeedsApproval || changes.BackendFiles || changes.OtherFiles
+	}
 
 	return changes, nil
 }

@@ -127,6 +127,8 @@ const baseFields = {
   label: z.string(),
   description: z.string().optional(),
   entry: z.string(),
+  /** Whether the plugin ships an index.css. Absent when the daemon predates the field: the host then asks for it. */
+  stylesheet: z.boolean().optional(),
   source: sourceSchema,
   origin: originSchema.optional(),
   approval: approvalSchema,

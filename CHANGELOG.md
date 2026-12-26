@@ -23,6 +23,9 @@ A part with nothing in it is left out.
   some firmware. If the widget cannot read the ports, it says so instead of showing gray ports.
 - The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
   or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
+- A plugin without its own styles (the Clock and TX/RX Traffic cards) no longer leaves an error in the browser console:
+  mndw does not ask for a stylesheet the plugin does not have, and a missing plugin file gets a "not found" answer
+  instead of the dashboard page.
 - An update from the plugin repository by the same author needs only a confirmation, unless it asks for new
   permissions or changes how the backend runs; the dialog still lists the changed files. An update from another author
   or another source (repository or file) always gets the full review and says why. Install and update dialogs say when

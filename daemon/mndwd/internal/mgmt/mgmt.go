@@ -387,6 +387,8 @@ type WidgetView struct {
 // fields with runtime state and the client-facing backend descriptor. Names holds the
 // manifest label and description translated into each declared locale whose catalog
 // has them, so the host shows a plugin that does not run without a catalog request.
+// Stylesheet says whether the plugin ships an index.css, so the host asks for it only then; a client that finds the
+// field absent (an older mndwd) asks for the file as before.
 type ListEntry struct {
 	Name             string                      `json:"name"`
 	Type             string                      `json:"type"`
@@ -395,6 +397,7 @@ type ListEntry struct {
 	Description      string                      `json:"description,omitempty"`
 	Names            map[string]PluginName       `json:"names,omitempty"`
 	Entry            string                      `json:"entry"`
+	Stylesheet       *bool                       `json:"stylesheet,omitempty"`
 	Source           state.Source                `json:"source"`
 	Approval         state.Approval              `json:"approval"`
 	Enabled          bool                        `json:"enabled"`
@@ -588,6 +591,9 @@ func (h *pluginsAPI) entryFromWithOptions(
 		Review:      manifest.Review(m),
 		Lock:        readPluginLock(dir),
 	}
+
+	hasStylesheet := pluginHasFile(dir, "index.css")
+	e.Stylesheet = &hasStylesheet
 
 	if source == state.SourceBuiltin {
 		e.RenamedFrom = pluginrename.OldNames(m.Name)

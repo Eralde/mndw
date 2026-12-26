@@ -312,6 +312,10 @@ func TestWireGoldenFixtures(t *testing.T) {
 		}
 	}
 
+	if err := os.WriteFile(filepath.Join(cfg.UserPluginsDir, "alpha-page", "index.css"), []byte("body{}"), 0o644); err != nil {
+		t.Fatalf("write golden plugin stylesheet: %v", err)
+	}
+
 	if err := os.MkdirAll(filepath.Join(cfg.StagingDir, updateStageName("beta-service", updateDigest)), 0o755); err != nil {
 		t.Fatalf("create staged update directory: %v", err)
 	}

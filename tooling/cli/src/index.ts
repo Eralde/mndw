@@ -197,6 +197,10 @@ export function createProgram(): Command {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 
+      for (const warning of styles.scriptWarnings) {
+        process.stdout.write(`Warning: ${warning}\n`);
+      }
+
       const styleStatus = styles.framework === 'angular'
         ? 'component styles not checked'
         : styles.css === undefined
@@ -256,6 +260,14 @@ export function createProgram(): Command {
         const name = result.archives[0]?.pack.manifest.name ?? pluginDir;
 
         process.stdout.write(`Note: --target ignored: ${name} has no backend build script\n`);
+      }
+
+      const warnings = [
+        ...new Set(result.archives.flatMap((archive) => archive.pack.warnings ?? [])),
+      ];
+
+      for (const warning of warnings) {
+        process.stdout.write(`Warning: ${warning}\n`);
       }
 
       for (const archive of result.archives) {

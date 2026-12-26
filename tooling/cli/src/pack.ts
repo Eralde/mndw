@@ -21,6 +21,7 @@ import {mndwSvelteWarningFilter} from '@mndw/sdk/svelte';
 import {angularLinkerEsbuildPlugin} from '@mndw/angular-compiler/linker';
 import {type AngularCompileResult, compileAngular} from './angular-compiler.js';
 import {backendScriptError, runBackendScript} from './backend-build.js';
+import {findScriptBlockingWarnings} from './eval-check.js';
 import {type ProductTarget} from './go-target.js';
 import {CliError} from './errors.js';
 import {type PluginFramework, detectFramework} from './framework.js';
@@ -162,6 +163,8 @@ interface CompiledPluginEntry {
     readonly metafile: Metafile;
   };
   readonly angularCompile?: AngularCompileResult;
+  /** Code the browser's content security policy blocks, found in the files the bundle keeps. */
+  readonly scriptWarnings: readonly string[];
 }
 
 function isBuildFailure(error: unknown): error is BuildFailure {
@@ -239,7 +242,13 @@ async function compilePluginEntry(
         : [],
     });
 
-    return {framework, manifest, result, ...(angularCompile === undefined ? {} : {angularCompile})};
+    return {
+      framework,
+      manifest,
+      result,
+      scriptWarnings: findScriptBlockingWarnings(result.metafile, resolvedDir, angularCompile?.cacheDir),
+      ...(angularCompile === undefined ? {} : {angularCompile}),
+    };
   } catch (error) {
     angularCompile?.cleanup();
 
@@ -250,6 +259,7 @@ async function compilePluginEntry(
 export interface PluginStyles {
   readonly framework: PluginFramework;
   readonly css?: string;
+  readonly scriptWarnings: readonly string[];
 }
 
 /** The CSS a plugin's sources emit, or undefined when they emit none. Never reads a previous `dist/`. */
@@ -261,6 +271,7 @@ export async function buildPluginStyles(pluginDir: string): Promise<PluginStyles
 
     return {
       framework: compiled.framework,
+      scriptWarnings: compiled.scriptWarnings,
       ...(css.trim().length === 0 ? {} : {css}),
     };
   } finally {
@@ -362,13 +373,14 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     };
     const catalogAssets = collectCatalogAssets(manifest, resolvedDir);
     const workerReferences = collectWorkerReferences(manifest.entry, result.metafile);
-    const workerAssets = await buildWorkerAssets(
+    const {assets: workerAssets, scriptWarnings: workerScriptWarnings} = await buildWorkerAssets(
       workerReferences,
       outDir,
       resolvedDir,
       compiled.framework,
       !options.development,
     );
+    const scriptWarnings = [...new Set([...compiled.scriptWarnings, ...workerScriptWarnings])].sort();
     const mainBundle = await sanitizeBundleOutput(
       rewriteWorkerSpecifiers(jsOutput.contents, workerReferences),
       'js',
@@ -448,7 +460,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       manifest,
       manifestPath: join(outDir, 'manifest.json'),
       entryPath: join(outDir, manifest.entry),
-      warnings,
+      warnings: [...warnings, ...scriptWarnings],
     };
   } finally {
     compiled.angularCompile?.cleanup();
@@ -568,8 +580,9 @@ async function buildWorkerAssets(
   pluginDir: string,
   framework: PluginFramework,
   production: boolean,
-): Promise<StagedAsset[]> {
+): Promise<{assets: StagedAsset[]; scriptWarnings: string[]}> {
   const assets: StagedAsset[] = [];
+  const scriptWarnings: string[] = [];
   const built = new Set<string>();
 
   for (const reference of references) {
@@ -586,6 +599,7 @@ async function buildWorkerAssets(
       target: 'es2022',
       write: false,
       logLevel: 'silent',
+      metafile: true,
       nodePaths: packNodePaths(pluginDir),
       external: pluginDependencies(framework),
     });
@@ -595,6 +609,7 @@ async function buildWorkerAssets(
       throw new CliError(`esbuild produced no JavaScript bundle for worker: ${reference.sourcePath}`);
     }
 
+    scriptWarnings.push(...findScriptBlockingWarnings(result.metafile, pluginDir));
     assets.push({
       rel: reference.outputRel,
       contents: await sanitizeBundleOutput(output.contents, 'js', production),
@@ -602,7 +617,7 @@ async function buildWorkerAssets(
     built.add(reference.outputRel);
   }
 
-  return assets;
+  return {assets, scriptWarnings};
 }
 
 function rewriteWorkerSpecifiers(contents: Uint8Array, references: readonly WorkerReference[]): Buffer {

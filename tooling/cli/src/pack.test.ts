@@ -651,6 +651,28 @@ describe('packPlugin', () => {
     expect(workerBundle).toContain('/*! worker license */');
   });
 
+  it('warns about blocked scripts in a worker bundle without failing the pack', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'worker-eval-widget'}),
+        index: 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/ticker.worker.ts': 'self.postMessage(eval("1"));\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([
+      'src/ticker.worker.ts uses eval or new Function: mndw blocks it in the browser. '
+      + 'If the plugin runs this code, it will fail.',
+    ]);
+    expect(existsSync(join(dir, 'dist', 'ticker.worker.js'))).toBe(true);
+  });
+
   it('keeps the host-managed ticker worker out of the plugin bundle', async () => {
     scaffold(
       dir,
@@ -851,6 +873,31 @@ describe('packPlugin', () => {
     const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
 
     expect(bundle).toMatch(/from\s*"rxjs"/);
+  });
+
+  it('warns about blocked scripts without failing the pack', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'blocked-widget'}),
+        index: 'import {run} from "evil-lib";\nimport "https://cdn.example.com/x.js";\n'
+          + 'export const createInstance = () => ({unmount() {}, result: run("1")});\n',
+        files: {
+          'node_modules/evil-lib/package.json': JSON.stringify({name: 'evil-lib', main: 'index.js'}),
+          'node_modules/evil-lib/index.js': 'export const run = (code) => eval(code);\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([
+      'evil-lib uses eval or new Function: mndw blocks it in the browser. '
+      + 'If the plugin runs this code, it will fail.',
+      'src/index.ts imports https://cdn.example.com/x.js: mndw blocks scripts from other sites. '
+      + 'Install the package and bundle it.',
+    ]);
+    expect(existsSync(join(dir, 'dist', 'index.js'))).toBe(true);
   });
 
   it('writes the bundle at a nested manifest entry path', async () => {

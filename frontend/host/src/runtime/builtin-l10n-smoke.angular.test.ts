@@ -6,7 +6,7 @@ import type {BackendClient, MndwPlugin, PluginContext} from '@mndw/sdk';
 import type {BackendRouteDescriptor, PluginManifestI18n} from '@mndw/sdk-internal';
 import type {HostInfo} from './device-info-context.js';
 import {type PluginCatalog, parseCatalog} from '@mndw/sdk-internal/catalog';
-import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
+import {type TestI18n, createTestI18n, createTestPluginContext as createSdkTestPluginContext} from '@mndw/sdk/testing';
 import {of} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {mountWidgetTile} from '../dashboard/widget-mount.js';
@@ -182,7 +182,13 @@ function pluginEntry(name: string): PluginListEntry {
   return {...base, type: 'widget', size: manifest.size ?? {w: 4, h: 3}} as WidgetListEntry;
 }
 
-function createSmokeContext(i18n: PluginContext['i18n'], setTileTitle?: (title: string) => void): PluginContext {
+interface SmokeContextOptions {
+  i18n: PluginContext['i18n'];
+  backend: BackendClient;
+  device: {rci: PluginContext['device']['rci']};
+}
+
+function smokeContextOptions(i18n: PluginContext['i18n']): SmokeContextOptions {
   const queue = vi.fn((query: {path?: string}) => {
     switch (query.path) {
       case 'show.identification':
@@ -213,7 +219,7 @@ function createSmokeContext(i18n: PluginContext['i18n'], setTileTitle?: (title: 
     }),
   };
 
-  return createTestPluginContext({
+  return {
     i18n,
     backend,
     device: {rci: {
@@ -222,8 +228,19 @@ function createSmokeContext(i18n: PluginContext['i18n'], setTileTitle?: (title: 
       initBackgroundProcess: vi.fn(() => ({data$: of({data: []}), abort: vi.fn()})),
       queueBackgroundProcess: vi.fn(() => ({data$: of({data: []}), abort: vi.fn()})),
     } as unknown as PluginContext['device']['rci']},
-    setTileTitle: setTileTitle ?? ((title) => tileTitles.set('tx-rx-chart-widget', title)),
+  };
+}
+
+function createSmokeContext(i18n: PluginContext['i18n'], tileKey = 'tx-rx-chart-widget'): PluginContext {
+  return createTestPluginContext({
+    ...smokeContextOptions(i18n),
+    setTileTitle: (title) => tileTitles.set(tileKey, title),
   });
+}
+
+// mws-page renders its map only for a page context; a widget context gets the dashboard summary card.
+function createSmokePageContext(i18n: PluginContext['i18n']): PluginContext {
+  return createSdkTestPluginContext({...smokeContextOptions(i18n), kind: 'page'}).context;
 }
 
 async function stabilizeAngular(rounds = 1): Promise<void> {
@@ -366,7 +383,7 @@ smoke('packed Angular built-in l10n smoke', () => {
 
     document.body.append(target);
 
-    const context = createSmokeContext(testI18n, (title) => tileTitles.set('mws-page', title));
+    const context = createSmokePageContext(testI18n);
     const handle = mountPluginWithContext(target, loaded, {context, dispose: (): void => {}});
 
     expect(await handle.whenReady()).toBe(true);
@@ -376,12 +393,52 @@ smoke('packed Angular built-in l10n smoke', () => {
     const controls = queryDeep(target, '.graph-view-controls');
 
     expect(controls?.getAttribute('aria-label')).toBe(enValue);
-    expect(tileTitles.get('mws-page')).toBe(en.title);
+    expect(target.getAttribute('aria-label')).toBe(en.title);
     testI18n.setLocale('ru', ru);
     await stabilizeAngular();
 
     expect(queryDeep(target, '.graph-view-controls')).toBe(controls);
     expect(controls?.getAttribute('aria-label')).toBe(ruValue);
+    expect(target.getAttribute('aria-label')).toBe(ru.title);
+
+    handle.dispose();
+    expect(target.childElementCount).toBe(0);
+  });
+
+  it('switches the mws-page dashboard card without remounting and updates the tile title', async () => {
+    const en = packedCatalog('mws-page', 'en');
+    const ru = packedCatalog('mws-page', 'ru');
+    const enValue = en['widget.open'];
+    const ruValue = ru['widget.open'];
+
+    expect(enValue).not.toBe(ruValue);
+
+    const testI18n: TestI18n = createTestI18n(en);
+    const loaded = {entry: pluginEntry('mws-page'), module: await packedModule('mws-page')};
+
+    pluginRegistry.register(loaded);
+
+    const target = document.createElement('div');
+
+    document.body.append(target);
+
+    const context = createSmokeContext(testI18n, 'mws-page');
+    const handle = mountPluginWithContext(target, loaded, {context, dispose: (): void => {}});
+
+    expect(await handle.whenReady()).toBe(true);
+
+    await stabilizeAngular(4);
+
+    const openButton = queryDeep(target, '.open-button');
+
+    expect(openButton?.textContent?.trim()).toBe(enValue);
+    expect(queryDeep(target, '.graph-view-controls')).toBeNull();
+    expect(tileTitles.get('mws-page')).toBe(en.title);
+    testI18n.setLocale('ru', ru);
+    await stabilizeAngular();
+
+    expect(queryDeep(target, '.open-button')).toBe(openButton);
+    expect(openButton?.textContent?.trim()).toBe(ruValue);
     expect(tileTitles.get('mws-page')).toBe(ru.title);
 
     handle.dispose();

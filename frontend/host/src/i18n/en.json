@@ -82,7 +82,7 @@
       "move-to-label": "Move {label} to",
       "top-level": "Top level",
       "group-badge": "Group",
-      "group-empty": "Empty group, not shown in the menu. Drag an item here, or pick this group in \"Move to\".",
+      "group-empty": "Empty group, not shown in the menu. Drag an item here, or pick this group in “Move to”.",
       "edit-group": "Edit group {title}",
       "delete-group": "Delete group {title}",
       "group-added": "Group “{title}” added",

@@ -1,14 +1,21 @@
 <script setup lang="ts">
-import type {LoadState, PluginContext, RefreshLoop} from '@mndw/sdk';
+import {
+  ClientActionError,
+  type ClientsSnapshot,
+  type ClientsState,
+  domainService,
+  type LoadState,
+  type PluginContext,
+} from '@mndw/sdk';
 import {bindLocale} from '@mndw/sdk/bind-locale';
 import {useTranslator} from '@mndw/sdk/vue';
 import type {MndwCheckbox} from '@mndw/ui';
+import {type Subscription} from 'rxjs';
 import {computed, onMounted, onUnmounted, ref, watchEffect} from 'vue';
 import ClientsTable from './components/ClientsTable.vue';
 import {DEFAULT_RSSI_THRESHOLDS, isValidRssiThresholds, type RssiThresholds} from './components/rssi.js';
-import {type ClientRecord, fetchClients, filterVisibleClients} from './services/clients.js';
+import {type ClientRecord, filterVisibleClients, toClientRecord} from './services/clients.js';
 import {openSettingsDialog} from './services/open-settings-dialog.js';
-import {WakeError, wakeClient} from './services/wake.js';
 
 const props = defineProps<{ctx: PluginContext}>();
 
@@ -21,7 +28,12 @@ const DEFAULT_INTERVAL_SECONDS = 3;
 
 type ClientLoadError = string;
 
-const loadState = ref<LoadState<ClientRecord[], ClientLoadError>>({status: 'loading'});
+const translator = useTranslator(props.ctx.i18n);
+const t = (key: string, values?: Record<string, unknown>): string => translator.t(key, values);
+const clients = domainService(props.ctx, 'clients');
+const loadState = ref<LoadState<ClientRecord[], ClientLoadError>>(
+  clients === undefined ? {status: 'error', error: ''} : {status: 'loading'},
+);
 const lastSuccessAt = ref<number | null>(null);
 const refreshFailed = ref(false);
 const showOffline = ref(false);
@@ -32,17 +44,70 @@ const columnVisibility = ref<Record<string, boolean>>(
   Object.fromEntries(COLUMN_KEYS.map((key) => [key, key !== 'lastSeen'])),
 );
 const dirty = new Set<string>();
-const translator = useTranslator(props.ctx.i18n);
-const t = (key: string, values?: Record<string, unknown>): string => translator.t(key, values);
 const unsubscribeLocale = bindLocale(props.ctx.i18n, () => {
   if (props.ctx.kind === 'widget') {
     props.ctx.tile.setTitle(t('title'));
   }
 });
 
-let refreshLoop: RefreshLoop | null = null;
+let watchSubscription: Subscription | null = null;
+let lastReportedError: ClientsState['error'] = null;
 const wakeAbort = new AbortController();
 const WAKE_SENT_TOAST_MS = 4000;
+
+function recordsOf(snapshot: ClientsSnapshot): ClientRecord[] {
+  return snapshot.clients
+    .map(toClientRecord)
+    .sort((left, right) => left.displayName.localeCompare(right.displayName));
+}
+
+function applyState(state: ClientsState): void {
+  if (state.error !== null && state.error !== lastReportedError) {
+    console.warn('[clients-widget] refresh failed', state.error);
+  }
+
+  lastReportedError = state.error;
+
+  if (state.snapshot === null) {
+    refreshFailed.value = false;
+    loadState.value = state.error === null
+      ? {status: 'loading'}
+      : {status: 'error', error: state.error.message};
+
+    return;
+  }
+
+  lastSuccessAt.value = state.snapshot.readAt;
+
+  const records = recordsOf(state.snapshot);
+
+  if (state.error !== null) {
+    refreshFailed.value = true;
+    loadState.value = {status: 'error', error: state.error.message, data: records};
+
+    return;
+  }
+
+  refreshFailed.value = false;
+  loadState.value = {status: state.refreshing ? 'refreshing' : 'success', data: records};
+}
+
+function startWatching(): void {
+  if (clients === undefined || wakeAbort.signal.aborted) {
+    return;
+  }
+
+  const next = clients.watch({intervalMs: refreshIntervalSeconds.value * 1000}).subscribe(applyState);
+  const previous = watchSubscription;
+
+  watchSubscription = next;
+  previous?.unsubscribe();
+}
+
+function stopWatching(): void {
+  watchSubscription?.unsubscribe();
+  watchSubscription = null;
+}
 
 const allClients = computed<ClientRecord[]>(() => {
   const state = loadState.value;
@@ -54,6 +119,10 @@ const allClients = computed<ClientRecord[]>(() => {
     : [];
 });
 const tableError = computed<string | null>(() => {
+  if (clients === undefined) {
+    return t('update-required');
+  }
+
   const state = loadState.value;
 
   return state.status === 'error' && state.data === undefined ? state.error : null;
@@ -92,7 +161,7 @@ function onOfflineChange(event: Event): void {
 function onRefreshIntervalChange(value: number): void {
   refreshIntervalSeconds.value = value;
   persist(KEY_INTERVAL, String(value));
-  refreshLoop?.setIntervalMs(value * 1000);
+  startWatching();
 }
 
 function onRssiThresholdsChange(value: RssiThresholds): void {
@@ -120,20 +189,20 @@ watchEffect(() => {
 });
 
 function wakeFailureText(name: string, caught: unknown): string {
-  const reason = caught instanceof WakeError ? caught.reason : null;
+  const reason = caught instanceof ClientActionError ? caught.reason : null;
 
   return reason === null ? t('wake.error', {name}) : t('wake.error-reason', {name, reason});
 }
 
 async function wake(client: ClientRecord): Promise<void> {
-  if (wakeSending.value.includes(client.mac)) {
+  if (clients === undefined || wakeSending.value.includes(client.mac)) {
     return;
   }
 
   wakeSending.value = [...wakeSending.value, client.mac];
 
   try {
-    await wakeClient(props.ctx.device.rci, client.mac, wakeAbort.signal);
+    await clients.wake(client.mac, {signal: wakeAbort.signal});
 
     props.ctx.toast.success(t('wake.sent', {name: client.displayName}), {
       key: `wake-${client.mac}`,
@@ -152,8 +221,8 @@ async function wake(client: ClientRecord): Promise<void> {
 }
 
 function retry(): void {
-  refreshLoop?.stop();
-  refreshLoop?.start();
+  // The watch state reports a failed read; swallow the duplicate rejection here.
+  void clients?.refresh().catch(() => undefined);
 }
 
 // Tiles saved before the Address column was renamed store its visibility under `ip`. A value already stored under
@@ -218,8 +287,8 @@ function applyStoredInterval(raw: string): void {
     return;
   }
 
-  refreshIntervalSeconds.value = parsed;
-  refreshLoop?.setIntervalMs(parsed * 1000);
+  refreshIntervalSeconds.value = Math.max(parsed, 3);
+  startWatching();
 }
 
 function applyStoredRssiThresholds(raw: string): void {
@@ -253,42 +322,7 @@ function restore(key: string, apply: (raw: string) => void): void {
 }
 
 onMounted(() => {
-  refreshLoop = props.ctx.timers.createRefreshLoop({
-    load: (signal) => {
-      const state = loadState.value;
-
-      if (state.status === 'success' || state.status === 'refreshing') {
-        loadState.value = {status: 'refreshing', data: state.data};
-      } else if (state.status === 'error' && state.data !== undefined) {
-        loadState.value = {status: 'refreshing', data: state.data};
-      } else {
-        loadState.value = {status: 'loading'};
-      }
-
-      return fetchClients(props.ctx.device.rci, signal, props.ctx.device.info.hasComponent('mws'));
-    },
-    intervalMs: refreshIntervalSeconds.value * 1000,
-    onSuccess: (clients) => {
-      loadState.value = {status: 'success', data: clients};
-      lastSuccessAt.value = Date.now();
-      refreshFailed.value = false;
-    },
-    onError: (caught, isInitial) => {
-      const errorMessage = caught instanceof Error ? caught.message : String(caught);
-      const state = loadState.value;
-
-      if (state.status === 'refreshing') {
-        loadState.value = {status: 'error', error: errorMessage, data: state.data};
-        refreshFailed.value = true;
-      } else if (isInitial || state.status === 'loading') {
-        loadState.value = {status: 'error', error: errorMessage};
-      }
-
-      console.warn('[clients-widget] refresh failed', caught);
-    },
-  });
-
-  refreshLoop.start();
+  startWatching();
 
   restore(KEY_COLUMNS, applyStoredColumns);
   restore(KEY_OFFLINE, applyStoredOffline);
@@ -299,7 +333,7 @@ onMounted(() => {
 onUnmounted(() => {
   unsubscribeLocale();
   wakeAbort.abort();
-  refreshLoop = null;
+  stopWatching();
 });
 </script>
 

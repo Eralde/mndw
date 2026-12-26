@@ -141,11 +141,11 @@ describe('column checkboxes', () => {
 });
 
 describe('interval slider', () => {
-  it('renders a 1..10 range bound to the current value', () => {
+  it('renders a 3..10 range bound to the current value', () => {
     const {opened} = openDialog();
     const slider = opened.target.querySelector<MndwSliderHost>('mndw-slider');
 
-    expect(String(slider?.min)).toBe('1');
+    expect(String(slider?.min)).toBe('3');
     expect(String(slider?.max)).toBe('10');
     expect(String(slider?.step)).toBe('1');
     expect(slider?.value).toBe(3);

@@ -38,6 +38,7 @@ function client(overrides: Partial<ClientRecord> = {}): ClientRecord {
     connection: null,
     uptime: null,
     lastSeen: null,
+    traffic: null,
     ...overrides,
   };
 }

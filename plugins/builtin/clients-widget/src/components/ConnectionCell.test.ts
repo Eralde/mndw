@@ -25,6 +25,7 @@ function row(): ClientRecord {
     connection: null,
     uptime: null,
     lastSeen: null,
+    traffic: null,
   };
 }
 

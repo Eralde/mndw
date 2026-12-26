@@ -18,6 +18,7 @@
   },
   "loading": "Loading clients…",
   "error": "Failed to show device list",
+  "update-required": "This widget needs a newer mndw. Update mndw to show clients.",
   "stale": {
     "message": "Data may be out of date — last updated at {time}.",
     "retry": "Retry"

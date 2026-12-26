@@ -14,6 +14,10 @@ A part with nothing in it is left out.
 
 ### For users
 
+- The Clients card reads the device's client list through the same shared read as the MWS page. On an extender it no
+  longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
+  client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest
+  refresh interval is now 3 seconds (a saved 1 or 2 seconds counts as 3).
 - The Ports widget shows the port state again on a device that is not in router mode (an extender, for example): mndw
   no longer asks such a device for IPoE and IPVC settings it does not have, which made the whole port read fail on
   some firmware. If the widget cannot read the ports, it says so instead of showing gray ports.

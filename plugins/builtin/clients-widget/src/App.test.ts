@@ -1,14 +1,29 @@
 // @vitest-environment happy-dom
-import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import type {DeviceInfo, PluginContext, RciQuery} from '@mndw/sdk';
+import {
+  type Client,
+  ClientActionError,
+  ClientsReadError,
+  type ClientsSnapshot,
+  type ClientsState,
+  type PluginClients,
+  type PluginContext,
+  type PluginI18n,
+  type PluginStorage,
+} from '@mndw/sdk';
 import type {MndwTable} from '@mndw/ui';
-import {type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
-import {Observable, Subject, of, throwError} from 'rxjs';
+import {
+  type TestClients,
+  type TestClientsOptions,
+  type TestPluginContext,
+  createTestI18n,
+  createTestPluginContext,
+} from '@mndw/sdk/testing';
+import {Observable} from 'rxjs';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {type App as VueApp, createApp, nextTick} from 'vue';
-import fixture from './fixtures/show-device-list.json' with {type: 'json'};
+import App from './App.vue';
 import type {ClientRecord} from './services/clients.js';
 import {openSettingsDialog} from './services/open-settings-dialog.js';
-import App from './App.vue';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 
@@ -16,70 +31,162 @@ vi.mock('./services/open-settings-dialog.js', () => ({
   openSettingsDialog: vi.fn(),
 }));
 
+const ACTIVE_MAC = '02:7d:4a:91:c3:43';
+const OFFLINE_MAC = '02:7d:4a:91:c3:54';
+
 let host: HTMLElement;
 let app: VueApp | null = null;
-let queue: ReturnType<typeof vi.fn>;
-let deviceComponents: string[] = [];
-let store: Map<string, string>;
+let currentClients: TestClients | undefined;
+let watchIntervals: (number | undefined)[] = [];
+let activeWatchers = 0;
 let storageGet: ReturnType<typeof vi.fn>;
 let storageSet: ReturnType<typeof vi.fn>;
-let overlayOpen: ReturnType<typeof vi.fn>;
+let store: Map<string, string>;
 let warn: ReturnType<typeof vi.spyOn>;
 const pluginContextFixtures: TestPluginContext[] = [];
 
-/** Device info with the real `DeviceInfo` shape, whose `hasComponent` answers for `deviceComponents`. */
-function createDeviceInfo(): DeviceInfo {
-  const base = createTestPluginContext().context.device.info;
-
+function makeClient(overrides: Partial<Client> = {}): Client {
   return {
-    ...base,
-    components: deviceComponents,
-    hasComponent: (name: string): boolean => deviceComponents.includes(name),
+    mac: ACTIVE_MAC,
+    macKind: 'random',
+    name: 'Client A',
+    hostname: 'client-a',
+    displayName: 'Client A',
+    registered: true,
+    ipv4: '192.168.1.46',
+    ipv6: [],
+    segment: null,
+    online: true,
+    link: {kind: 'wired', node: {kind: 'controller'}, port: '2', speed: 1000},
+    uptime: 1483,
+    firstSeen: null,
+    lastSeen: 12,
+    traffic: {rx: 1000, tx: 500},
+    lastLink: null,
+    ...overrides,
   };
 }
 
-function createContext(i18n = createTestI18n(enCatalog)): PluginContext {
+function offlineClient(overrides: Partial<Client> = {}): Client {
+  return makeClient({
+    mac: OFFLINE_MAC,
+    name: 'Former Client A',
+    hostname: null,
+    displayName: 'Former Client A',
+    ipv4: null,
+    online: false,
+    link: {kind: 'unknown', node: null},
+    uptime: 0,
+    lastSeen: null,
+    traffic: null,
+    ...overrides,
+  });
+}
+
+function fixtureClients(): Client[] {
+  return [
+    makeClient(),
+    offlineClient(),
+    offlineClient({mac: '02:7d:4a:91:c3:65', name: 'Former Mesh Extender B', displayName: 'Former Mesh Extender B'}),
+  ];
+}
+
+function fixtureExtenders(): Client[] {
+  return [
+    makeClient({mac: '02:7d:4a:91:c3:21', name: 'Mesh Extender A', displayName: 'Mesh Extender A'}),
+    makeClient({mac: '02:7d:4a:91:c3:76', name: 'Backhaul Link', displayName: 'Backhaul Link'}),
+  ];
+}
+
+function makeSnapshot(
+  clients: readonly Client[] = fixtureClients(),
+  overrides: Partial<ClientsSnapshot> = {},
+): ClientsSnapshot {
+  return {
+    clients,
+    extenders: fixtureExtenders(),
+    source: 'device-list',
+    issues: [],
+    memory: 'unavailable',
+    readAt: 0,
+    ...overrides,
+  };
+}
+
+function wrapClients(fake: TestClients): PluginClients {
+  const source = fake.source;
+
+  return {
+    ...source,
+    watch: (options) => {
+      watchIntervals.push(options?.intervalMs);
+
+      return new Observable<ClientsState>((subscriber) => {
+        activeWatchers += 1;
+
+        const subscription = source.watch(options).subscribe(subscriber);
+
+        return () => {
+          activeWatchers -= 1;
+
+          subscription.unsubscribe();
+        };
+      });
+    },
+  };
+}
+
+function storageInstance(): PluginStorage {
+  return {
+    get: (key) => storageGet(key),
+    set: (key, value) => storageSet(key, value),
+    delete: () => Promise.resolve(),
+    keys: () => Promise.resolve([]),
+  };
+}
+
+interface MountOptions {
+  clients?: TestClientsOptions | false;
+}
+
+function mountWidget(i18n: PluginI18n = createTestI18n(enCatalog), options: MountOptions = {}): void {
+  host = document.createElement('div');
+
+  document.body.append(host);
+
+  const clientsOption = options.clients === undefined ? {snapshot: makeSnapshot()} : options.clients;
   const fixtureContext = createTestPluginContext({
     i18n,
-    device: {info: createDeviceInfo(), rci: {queue: queue as never}},
+    storage: {instance: storageInstance()},
+    device: clientsOption === false ? {domain: false} : {domain: {clients: clientsOption}},
   });
 
   pluginContextFixtures.push(fixtureContext);
 
-  return {
-    kind: 'widget',
-    tile: fixtureContext.context.tile,
-    device: fixtureContext.context.device,
-    storage: {
-      instance: {
-        get: storageGet,
-        set: storageSet,
-        delete: vi.fn().mockResolvedValue(undefined),
-        keys: vi.fn().mockResolvedValue([]),
-      },
-      shared: {get: vi.fn(), set: vi.fn(), delete: vi.fn(), keys: vi.fn()},
-    },
-    overlay: {open: overlayOpen, createLayer: vi.fn(), closeAll: vi.fn()},
-    i18n,
-    timers: fixtureContext.context.timers,
-    toast: fixtureContext.context.toast,
-  } as unknown as PluginContext;
+  currentClients = fixtureContext.clients;
+  watchIntervals = [];
+  activeWatchers = 0;
+
+  let device = fixtureContext.context.device;
+
+  if (currentClients !== undefined) {
+    device = {
+      ...device,
+      domain: {...device.domain, clients: wrapClients(currentClients)},
+    };
+  }
+
+  const ctx = {...fixtureContext.context, device} as PluginContext;
+
+  app = createApp(App, {ctx});
+
+  app.mount(host);
 }
 
 function unmountPluginContextFixtures(): void {
   for (const pluginContextFixture of pluginContextFixtures) {
     pluginContextFixture.unmount();
   }
-}
-
-function mountWidget(i18n = createTestI18n(enCatalog)): void {
-  host = document.createElement('div');
-
-  document.body.append(host);
-
-  app = createApp(App, {ctx: createContext(i18n)});
-
-  app.mount(host);
 }
 
 function currentTileTitle(): string | undefined {
@@ -149,8 +256,6 @@ function setOffline(value: boolean): void {
 beforeEach(() => {
   vi.useFakeTimers();
 
-  queue = vi.fn((_query: RciQuery): Observable<unknown> => of(fixture));
-  deviceComponents = [];
   store = new Map();
   storageGet = vi.fn((key: string) => Promise.resolve(store.get(key) ?? null));
   storageSet = vi.fn((key: string, value: string) => {
@@ -158,8 +263,10 @@ beforeEach(() => {
 
     return Promise.resolve();
   });
-  overlayOpen = vi.fn();
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  watchIntervals = [];
+  activeWatchers = 0;
+  currentClients = undefined;
 
   vi.mocked(openSettingsDialog).mockClear();
 });
@@ -180,9 +287,7 @@ afterEach(() => {
 
 describe('initial render', () => {
   it('shows the loading copy and a bare header before the first response', () => {
-    queue = vi.fn(() => new Observable<unknown>(() => {}));
-
-    mountWidget();
+    mountWidget(undefined, {clients: {}});
 
     expect(text()).toContain('Loading clients…');
     expect(host.querySelector('.clients-widget__header > span')).toBeNull();
@@ -210,6 +315,38 @@ describe('initial render', () => {
     await flush();
 
     expect(tableEl()?.hasAttribute('sticky-header')).toBe(true);
+  });
+});
+
+describe('missing clients service', () => {
+  it('shows the English update mndw text without watching', async () => {
+    mountWidget(undefined, {clients: false});
+    await flush();
+
+    expect(text()).toContain(`Failed to show device list: ${enCatalog['update-required']}`);
+    expect(watchIntervals).toEqual([]);
+  });
+
+  it('shows the Russian update mndw text', async () => {
+    mountWidget(createTestI18n(ruCatalog), {clients: false});
+    await flush();
+
+    expect(text()).toContain(`Ошибка списка устройств: ${ruCatalog['update-required']}`);
+  });
+
+  it('translates the update mndw text after a locale change', async () => {
+    const i18n = createTestI18n(enCatalog);
+
+    mountWidget(i18n, {clients: false});
+    await flush();
+    expect(text()).toContain(enCatalog['update-required']);
+
+    i18n.setLocale('ru', ruCatalog);
+    await nextTick();
+    await flush();
+
+    expect(text()).toContain(ruCatalog['update-required']);
+    expect(text()).not.toContain(enCatalog['update-required']);
   });
 });
 
@@ -247,7 +384,27 @@ describe('successful load', () => {
     expect(text()).toContain('Client A');
   });
 
-  it('excludes mesh infrastructure', async () => {
+  it('sorts clients by display name', async () => {
+    mountWidget(
+      undefined,
+      {
+        clients: {
+          snapshot: makeSnapshot(
+            [
+              makeClient({mac: '02:00:00:00:00:01', name: 'zeta', displayName: 'zeta'}),
+              makeClient({mac: '02:00:00:00:00:02', name: 'Alpha', displayName: 'Alpha'}),
+            ],
+            {extenders: []},
+          ),
+        },
+      },
+    );
+    await flush();
+
+    expect(rowNames()).toEqual(['Alpha', 'zeta']);
+  });
+
+  it('excludes mesh extenders', async () => {
     mountWidget();
     await flush();
 
@@ -273,17 +430,18 @@ describe('successful load', () => {
 });
 
 describe('show offline', () => {
-  it('reveals cached inactive clients without another RCI call', async () => {
+  it('reveals cached inactive clients without another read', async () => {
     mountWidget();
     await flush();
-    expect(queue).toHaveBeenCalledTimes(1);
+    expect(currentClients?.refreshCalls).toEqual([]);
 
     setOffline(true);
     await flush();
 
     expect(rowNames()).toEqual(['Client A', 'Former Client A', 'Former Mesh Extender B']);
     expect(host.querySelector('.clients-widget__header > span')).toBeNull();
-    expect(queue).toHaveBeenCalledTimes(1);
+    expect(currentClients?.refreshCalls).toEqual([]);
+    expect(watchIntervals).toEqual([3000]);
   });
 
   it('persists the choice', async () => {
@@ -297,44 +455,107 @@ describe('show offline', () => {
   });
 });
 
-describe('polling', () => {
-  it('polls on the default 3s cadence and stops on unmount', async () => {
+describe('watching', () => {
+  it('watches with the default 3s interval and stops on unmount', async () => {
     mountWidget();
     await flush();
-    expect(queue).toHaveBeenCalledTimes(1);
 
-    vi.advanceTimersByTime(3000);
-    await flush();
-    expect(queue).toHaveBeenCalledTimes(2);
+    expect(watchIntervals).toEqual([3000]);
+    expect(activeWatchers).toBe(1);
 
     app?.unmount();
 
     app = null;
 
-    unmountPluginContextFixtures();
-    vi.advanceTimersByTime(30_000);
+    expect(activeWatchers).toBe(0);
+  });
+
+  it('updates rows from a new snapshot', async () => {
+    mountWidget();
     await flush();
-    expect(queue).toHaveBeenCalledTimes(2);
+    expect(rowNames()).toEqual(['Client A']);
+
+    currentClients?.setSnapshot(makeSnapshot([
+      makeClient({mac: '02:00:00:00:00:09', name: 'New Client', displayName: 'New Client'}),
+    ]));
+    await flush();
+
+    expect(rowNames()).toEqual(['New Client']);
+  });
+
+  it('keeps rows while ClientsState reports refreshing', async () => {
+    mountWidget();
+    await flush();
+
+    currentClients?.setState({refreshing: true});
+    await flush();
+
+    expect(rowNames()).toEqual(['Client A']);
+    expect(host.querySelector('.clients-widget__stale--sr-only')).not.toBeNull();
+  });
+
+  it('does not start a watch when the stored interval arrives after unmount', async () => {
+    let releaseInterval: (value: string | null) => void = () => {};
+
+    storageGet = vi.fn((key: string) => {
+      if (key === 'refresh-interval') {
+        return new Promise<string | null>((resolve) => {
+          releaseInterval = resolve;
+        });
+      }
+
+      return Promise.resolve(null);
+    });
+
+    mountWidget();
+    await flush();
+    expect(watchIntervals).toEqual([3000]);
+
+    app?.unmount();
+
+    app = null;
+
+    expect(activeWatchers).toBe(0);
+
+    releaseInterval('5');
+    await flush();
+
+    expect(watchIntervals).toEqual([3000]);
+    expect(activeWatchers).toBe(0);
   });
 });
 
 describe('errors', () => {
-  it('shows the table error when the first fetch fails', async () => {
-    queue = vi.fn(() => throwError(() => new Error('offline')));
+  it('shows the table error when the first read fails', async () => {
+    mountWidget(undefined, {clients: {}});
+    await flush();
 
-    mountWidget();
+    currentClients?.setState({error: new ClientsReadError('NO_ANSWER', 'offline')});
     await flush();
 
     expect(text()).toContain('Failed to show device list');
+    expect(text()).toContain('offline');
     expect(text()).not.toMatch(/Clients \(/);
     expect(host.querySelector('.clients-widget__stale--sr-only')).not.toBeNull();
     expect(host.querySelector('.clients-widget__stale')?.textContent).not.toContain('Data may be out of date');
     expect(host.querySelector('.clients-widget__stale mndw-button')).toBeNull();
   });
 
-  it('retains stale rows and shows a stale indicator with the last success time', async () => {
+  it('retains stale rows and shows a stale indicator with the last read time', async () => {
     vi.setSystemTime(new Date(2026, 0, 2, 10, 20, 30));
-    mountWidget();
+    mountWidget(
+      undefined,
+      {
+        clients: {
+          snapshot: makeSnapshot(
+            fixtureClients(),
+            {
+              readAt: new Date(2026, 0, 2, 10, 5, 0).getTime(),
+            },
+          ),
+        },
+      },
+    );
     await flush();
 
     const liveRegion = host.querySelector<HTMLElement>('.clients-widget__stale [role="status"]');
@@ -343,8 +564,7 @@ describe('errors', () => {
     expect(liveRegion?.textContent?.trim()).toBe('');
     expect(rowNames()).toEqual(['Client A']);
 
-    queue.mockImplementation(() => throwError(() => new Error('flaky')));
-    vi.advanceTimersByTime(3000);
+    currentClients?.setState({error: new ClientsReadError('NO_ANSWER', 'flaky')});
     await flush();
 
     expect(rowNames()).toEqual(['Client A']);
@@ -358,63 +578,94 @@ describe('errors', () => {
     expect(status).toBe(liveRegion);
     expect(indicator?.classList.contains('clients-widget__stale--sr-only')).toBe(false);
     expect(indicator?.classList.contains('mndw-alert--warning')).toBe(true);
-    expect(status?.textContent).toContain('Data may be out of date — last updated at 10:20:30.');
+    expect(status?.textContent).toContain('Data may be out of date — last updated at 10:05:00.');
+    expect(status?.textContent).not.toContain('10:20:30');
     expect(retryButton?.textContent?.trim()).toBe('Retry');
     expect(status?.contains(retryButton ?? null)).toBe(false);
     expect(warn).toHaveBeenCalled();
   });
 
   it('refetches immediately on Retry and clears the indicator on the next success', async () => {
-    mountWidget();
+    mountWidget(
+      undefined,
+      {
+        clients: {
+          snapshot: makeSnapshot(),
+          refresh: () => {
+            const next = makeSnapshot();
+
+            currentClients?.setSnapshot(next);
+
+            return next;
+          },
+        },
+      },
+    );
     await flush();
-    expect(queue).toHaveBeenCalledTimes(1);
 
     const liveRegion = host.querySelector<HTMLElement>('.clients-widget__stale [role="status"]');
 
-    queue.mockImplementation(() => throwError(() => new Error('flaky')));
-    vi.advanceTimersByTime(3000);
+    currentClients?.setState({error: new ClientsReadError('NO_ANSWER', 'flaky')});
     await flush();
-    expect(queue).toHaveBeenCalledTimes(2);
     expect(host.querySelector('.clients-widget__stale--sr-only')).toBeNull();
 
-    queue.mockImplementation(() => of(fixture));
     host.querySelector<HTMLElement>('.clients-widget__stale mndw-button')?.click();
-
-    expect(queue).toHaveBeenCalledTimes(3);
     await flush();
 
+    expect(currentClients?.refreshCalls).toHaveLength(1);
     expect(host.querySelector('.clients-widget__stale--sr-only')).not.toBeNull();
     expect(text()).not.toContain('Data may be out of date');
     expect(rowNames()).toEqual(['Client A']);
     expect(host.querySelector('.clients-widget__stale [role="status"]')).toBe(liveRegion);
     expect(liveRegion?.textContent?.trim()).toBe('');
-
-    vi.advanceTimersByTime(3000);
-    await flush();
-    expect(queue).toHaveBeenCalledTimes(4);
   });
 
   it('recovers on a later success after an initial failure', async () => {
-    queue = vi.fn(() => throwError(() => new Error('offline')));
+    mountWidget(undefined, {clients: {}});
+    await flush();
 
-    mountWidget();
+    currentClients?.setState({error: new ClientsReadError('NO_ANSWER', 'offline')});
     await flush();
     expect(text()).toContain('Failed to show device list');
 
-    queue.mockImplementation(() => of(fixture));
-    vi.advanceTimersByTime(3000);
+    currentClients?.setSnapshot(makeSnapshot());
     await flush();
 
     expect(text()).not.toContain('Failed to show device list');
     expect(rowNames()).toEqual(['Client A']);
   });
+
+  it('logs a failed Retry once', async () => {
+    const retryError = new ClientsReadError('NO_ANSWER', 'retry failed');
+
+    mountWidget(
+      undefined,
+      {
+        clients: {
+          snapshot: makeSnapshot(),
+          refresh: () => {
+            currentClients?.setState({error: retryError});
+
+            throw retryError;
+          },
+        },
+      },
+    );
+    await flush();
+    currentClients?.setState({error: new ClientsReadError('NO_ANSWER', 'flaky')});
+    await flush();
+    warn.mockClear();
+
+    host.querySelector<HTMLElement>('.clients-widget__stale mndw-button')?.click();
+    await flush();
+
+    expect(warn).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe('empty states', () => {
   it('distinguishes active-only from show-offline', async () => {
-    queue = vi.fn(() => of({host: []}));
-
-    mountWidget();
+    mountWidget(undefined, {clients: {snapshot: makeSnapshot([], {extenders: []})}});
     await flush();
 
     expect(text()).toContain('No clients connected');
@@ -423,28 +674,6 @@ describe('empty states', () => {
     await flush();
 
     expect(text()).toContain('No clients found');
-  });
-});
-
-describe('mws members', () => {
-  it('leaves a mesh member out of the list on a device with the mws component', async () => {
-    deviceComponents = ['mws'];
-    queue = vi.fn((query: RciQuery): Observable<unknown> =>
-      of(
-        query.path === 'show.mws.member'
-          ? [{mac: '02:7D:4A:91:C3:43', cid: 'cid-1'}]
-          : {
-            host: [{mac: '02:7d:4a:91:c3:43', name: 'Mesh Node', active: true}, {mac: '02:7d:4a:91:c3:44',
-              name: 'Plain Client', active: true}],
-          },
-      )
-    );
-
-    mountWidget();
-    await flush();
-
-    expect(text()).toContain('Plain Client');
-    expect(text()).not.toContain('Mesh Node');
   });
 });
 
@@ -459,9 +688,29 @@ describe('cell formatting', () => {
   });
 
   it('renders a dash for null values', async () => {
-    queue = vi.fn(() => of({host: [{mac: '02:00:00:00:00:01', name: 'Bare', active: true}]}));
-
-    mountWidget();
+    mountWidget(
+      undefined,
+      {
+        clients: {
+          snapshot: makeSnapshot(
+            [
+              makeClient({
+                mac: '02:00:00:00:00:01',
+                name: null,
+                hostname: null,
+                displayName: '02:00:00:00:00:01',
+                ipv4: null,
+                link: {kind: 'unknown', node: {kind: 'controller'}},
+                uptime: null,
+                lastSeen: null,
+                traffic: null,
+              }),
+            ],
+            {extenders: []},
+          ),
+        },
+      },
+    );
     await flush();
 
     const shadowText = tableShadow().textContent ?? '';
@@ -486,6 +735,7 @@ describe('storage', () => {
 
     expect(headers()).toEqual(['Name', 'Address', 'Connection', 'Uptime']);
     expect(offlineToggle().checked).toBe(false);
+    expect(watchIntervals).toEqual([3000]);
   });
 
   it('restores the stored column, offline, and interval keys', async () => {
@@ -502,16 +752,20 @@ describe('storage', () => {
     expect(headers()).not.toContain('Address');
     expect(headers()).toContain('Last seen');
     expect(offlineToggle().checked).toBe(true);
+    expect(watchIntervals.at(-1)).toBe(5000);
+    expect(activeWatchers).toBe(1);
+    expect(currentClients?.refreshCalls).toEqual([]);
+  });
 
-    const afterInitial = queue.mock.calls.length;
+  it.each(['1', '2'])('reads a stored %s second interval as 3 seconds without warning', async (raw) => {
+    store.set('refresh-interval', raw);
 
-    vi.advanceTimersByTime(3000);
+    mountWidget();
     await flush();
-    expect(queue).toHaveBeenCalledTimes(afterInitial);
 
-    vi.advanceTimersByTime(2000);
-    await flush();
-    expect(queue).toHaveBeenCalledTimes(afterInitial + 1);
+    expect(warn).not.toHaveBeenCalled();
+    expect(watchIntervals.at(-1)).toBe(3000);
+    expect(activeWatchers).toBe(1);
   });
 
   it('does not clobber a user action that landed before the read resolved', async () => {
@@ -554,6 +808,7 @@ describe('storage', () => {
     expect(warn).toHaveBeenCalled();
     expect(headers()).toContain('Address');
     expect(offlineToggle().checked).toBe(false);
+    expect(watchIntervals.at(-1)).toBe(3000);
   });
 
   it('restores the stored RSSI thresholds', async () => {
@@ -706,37 +961,70 @@ describe('settings', () => {
     expect(storageSet).toHaveBeenCalledWith('column-visibility', expect.stringContaining('"lastSeen":true'));
   });
 
-  it('applies an interval change without an extra RCI call', async () => {
+  it('applies an interval change without an extra read', async () => {
     mountWidget();
     await flush();
-
-    const initialCalls = queue.mock.calls.length;
 
     clickSettings();
     await flush();
 
     const options = vi.mocked(openSettingsDialog).mock.calls[0][1];
 
-    options.onRefreshIntervalChange(1);
+    options.onRefreshIntervalChange(4);
     await flush();
 
-    expect(queue).toHaveBeenCalledTimes(initialCalls);
-    expect(storageSet).toHaveBeenCalledWith('refresh-interval', '1');
+    expect(currentClients?.refreshCalls).toEqual([]);
+    expect(storageSet).toHaveBeenCalledWith('refresh-interval', '4');
+    expect(watchIntervals.at(-1)).toBe(4000);
+    expect(activeWatchers).toBe(1);
+  });
 
-    vi.advanceTimersByTime(1000);
+  it('keeps exactly one watch active after an interval change', async () => {
+    mountWidget();
     await flush();
-    expect(queue).toHaveBeenCalledTimes(initialCalls + 1);
+    expect(activeWatchers).toBe(1);
+
+    clickSettings();
+    await flush();
+
+    vi.mocked(openSettingsDialog).mock.calls[0][1].onRefreshIntervalChange(5);
+    await flush();
+
+    expect(watchIntervals).toEqual([3000, 5000]);
+    expect(activeWatchers).toBe(1);
   });
 
   it('applies a threshold change to wireless cells at once and persists it', async () => {
-    queue = vi.fn(() =>
-      of({host: [{mac: '02:00:00:00:00:01', name: 'Wi-Fi', active: true, mws: {ap: 'ap-1', rssi: -50, txrate: 300}}]})
+    mountWidget(
+      undefined,
+      {
+        clients: {
+          snapshot: makeSnapshot(
+            [
+              makeClient({
+                mac: '02:00:00:00:00:01',
+                name: 'Wi-Fi',
+                hostname: null,
+                displayName: 'Wi-Fi',
+                link: {
+                  kind: 'wifi',
+                  node: {kind: 'controller'},
+                  accessPoint: 'ap-1',
+                  band: '2.4',
+                  mlo: false,
+                  rssi: -50,
+                  txRate: 300,
+                  spatialStreams: 2,
+                },
+                traffic: null,
+              }),
+            ],
+            {extenders: []},
+          ),
+        },
+      },
     );
-
-    mountWidget();
     await flush();
-
-    const initialCalls = queue.mock.calls.length;
 
     expect(host.querySelector('.connection-cell__rssi--good')).not.toBeNull();
 
@@ -748,17 +1036,14 @@ describe('settings', () => {
 
     expect(host.querySelector('.connection-cell__rssi--weak')).not.toBeNull();
     expect(host.querySelector('.connection-cell__rssi--good')).toBeNull();
-    expect(queue).toHaveBeenCalledTimes(initialCalls);
+    expect(currentClients?.refreshCalls).toEqual([]);
     expect(storageSet).toHaveBeenCalledWith('rssi-thresholds', '{"good":-40,"fair":-45}');
   });
 });
 
 describe('wake on LAN', () => {
-  const OFFLINE_MAC = '02:7d:4a:91:c3:54';
-  const wakeQuery = {path: 'ip.hotspot.wake', data: {mac: OFFLINE_MAC}};
-
-  function wakeCalls(): unknown[] {
-    return queue.mock.calls.map(([query]) => query).filter((query) => query.path === 'ip.hotspot.wake');
+  function wakeCalls(): TestClients['wakeCalls'] {
+    return currentClients?.wakeCalls ?? [];
   }
 
   function wakeButtons(): HTMLElement[] {
@@ -769,15 +1054,19 @@ describe('wake on LAN', () => {
     return pluginContextFixtures.at(-1)?.toastCalls ?? [];
   }
 
-  async function showOfflineClients(): Promise<void> {
-    mountWidget();
+  async function showOfflineClients(wake?: TestClientsOptions['wake']): Promise<void> {
+    mountWidget(
+      undefined,
+      {
+        clients: {
+          snapshot: makeSnapshot(),
+          ...(wake === undefined ? {} : {wake}),
+        },
+      },
+    );
     await flush();
     setOffline(true);
     await flush();
-  }
-
-  function answerWakeWith(reply: Observable<unknown>): void {
-    queue = vi.fn((query: RciQuery): Observable<unknown> => query.path === 'ip.hotspot.wake' ? reply : of(fixture));
   }
 
   it('offers the action on offline rows only', async () => {
@@ -789,13 +1078,12 @@ describe('wake on LAN', () => {
   });
 
   it('sends the wake command for the row alone and reports it as sent', async () => {
-    answerWakeWith(of({status: [{status: 'message', code: '0', message: 'ok'}]}));
     await showOfflineClients();
 
     wakeButtons()[0].click();
     await flush();
 
-    expect(wakeCalls()).toEqual([wakeQuery]);
+    expect(wakeCalls()).toEqual([{mac: OFFLINE_MAC, options: {signal: expect.any(AbortSignal)}}]);
     expect(toasts()).toEqual([
       expect.objectContaining({
         type: 'success',
@@ -807,10 +1095,12 @@ describe('wake on LAN', () => {
   });
 
   it('shows the sending state and sends once while the request is pending', async () => {
-    const pending = new Subject<unknown>();
+    let resolveWake: () => void = () => {};
+    const pending = new Promise<void>((resolve) => {
+      resolveWake = resolve;
+    });
 
-    answerWakeWith(pending);
-    await showOfflineClients();
+    await showOfflineClients(() => pending);
 
     // A new columns array makes the table rebuild every row, which the owner saw as a jerk.
     const columns = (host.querySelector('mndw-table') as unknown as {columns: unknown}).columns;
@@ -821,15 +1111,13 @@ describe('wake on LAN', () => {
     await flush();
 
     expect((host.querySelector('mndw-table') as unknown as {columns: unknown}).columns).toBe(columns);
-
     expect(wakeButtons()[0].textContent?.trim()).toBe('WoL');
     expect(wakeButtons()[0].getAttribute('aria-busy')).toBe('true');
     expect(wakeButtons()[1].textContent?.trim()).toBe('WoL');
     expect(wakeCalls()).toHaveLength(1);
     expect(toasts()).toEqual([]);
 
-    pending.next({status: [{status: 'message', message: 'ok'}]});
-    pending.complete();
+    resolveWake();
     await flush();
 
     expect(wakeButtons()[0].textContent?.trim()).toBe('WoL');
@@ -837,8 +1125,9 @@ describe('wake on LAN', () => {
   });
 
   it('reports the device\'s error text and lets the user try again', async () => {
-    answerWakeWith(of({status: [{status: 'error', code: '7', message: 'host not found'}]}));
-    await showOfflineClients();
+    await showOfflineClients(() => {
+      throw new ClientActionError('REFUSED', 'refused', 'host not found');
+    });
 
     wakeButtons()[0].click();
     await flush();
@@ -853,8 +1142,9 @@ describe('wake on LAN', () => {
   });
 
   it('uses a generic error text when the failure carries none', async () => {
-    answerWakeWith(throwError(() => new Error('')));
-    await showOfflineClients();
+    await showOfflineClients(() => {
+      throw new Error('');
+    });
 
     wakeButtons()[0].click();
     await flush();

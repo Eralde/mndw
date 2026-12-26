@@ -1,7 +1,9 @@
+import {cspViolationLog} from './csp-violations.js';
 import {fetchWithDeadline} from './pristine-fetch.js';
 import {HostApiError, type RestClientOptions, createRestClient} from './rest.js';
 
 const MAX_FAILURE_TEXT = 4096;
+const CSP_SECTION_TITLE = 'browser content security policy violations';
 
 const ENDPOINTS = [
   {title: 'mndwd diagnostics', path: '/api/mndw/diagnostics/export', method: 'POST'},
@@ -59,6 +61,7 @@ export interface DiagnosticsDependencies {
   request: RequestFn;
   now: () => Date;
   browser: DownloadBrowser;
+  cspViolations?: () => unknown;
 }
 
 const defaultBrowser: DownloadBrowser = {
@@ -117,6 +120,12 @@ export async function downloadDiagnostics(
     }
 
     return {title: endpoint.title, error: errorMessage(result.reason)};
+  });
+
+  // Read from the page itself: no request, and the section is printed when empty, so "nothing was blocked" shows.
+  sections.push({
+    title: CSP_SECTION_TITLE,
+    value: (dependencies.cspViolations ?? (() => cspViolationLog.snapshot()))(),
   });
 
   const generatedAt = dependencies.now();

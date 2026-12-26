@@ -14,6 +14,9 @@ A part with nothing in it is left out.
 
 ### For users
 
+- The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
+  or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
+
 ### For plugin authors
 
 #### Added

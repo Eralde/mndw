@@ -109,6 +109,34 @@ describe('diagnostics service', () => {
     expect(report).toContain('beta');
     expect(report).toContain('cpuRrd');
     expect(report).toContain('missing diagnostics file');
+    expect(report).toContain(
+      '## browser content security policy violations\n{\n  "violations": [],\n  "dropped": 0\n}',
+    );
+    expect(report?.indexOf('persistent rci-session capability')).toBeLessThan(
+      report?.indexOf('browser content security policy violations') ?? 0,
+    );
+  });
+
+  it('prints the violations of the page without a request and redacts them', async () => {
+    const request = vi.fn<RequestFn>().mockImplementation(() => Promise.resolve(response({})));
+    const deps = dependencies(request);
+
+    deps.cspViolations = () => ({
+      violations: [{blocked: 'eval', source: '/plugins/x/index.js', plugin: 'x', count: 2, token: 'abc'}],
+      dropped: 3,
+    });
+
+    await downloadDiagnostics(deps);
+
+    const report = await deps.createObjectURL.mock.calls[0]?.[0].text();
+
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(report).toContain('"blocked": "eval"');
+    expect(report).toContain('"plugin": "x"');
+    expect(report).toContain('"count": 2');
+    expect(report).toContain('"dropped": 3');
+    expect(report).toContain('"token": "[REDACTED]"');
+    expect(report).not.toContain('abc');
   });
 
   it('keeps other sections when one endpoint fails', async () => {

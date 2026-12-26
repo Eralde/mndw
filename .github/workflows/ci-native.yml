@@ -67,18 +67,9 @@ jobs:
               --output "$cache/$nim_archive.part"
             mv "$cache/$nim_archive.part" "$cache/$nim_archive"
           fi
-          if [ ! -s "$cache/$nim_archive.sha256" ]; then
-            curl --fail --location --retry 5 --retry-delay 2 \
-              "$nim_url/$nim_archive.sha256" \
-              --output "$cache/$nim_archive.sha256.part"
-            mv "$cache/$nim_archive.sha256.part" "$cache/$nim_archive.sha256"
-          fi
-          nim_expected=$(awk '{ for (i = 1; i <= NF; i++) if (length($i) == 64 && $i ~ /^[[:xdigit:]]+$/) { print tolower($i); exit } }' \
-            "$cache/$nim_archive.sha256")
-          nim_actual=$(sha256sum "$cache/$nim_archive")
-          nim_actual=${nim_actual%% *}
-          test "${#nim_expected}" -eq 64
-          test "$nim_actual" = "$nim_expected"
+          printf '%s  %s\n' \
+            '0ee5b16e81852a956d4fddb4aa44b5958c645c992132fa43be45f489573ee325' \
+            "$cache/$nim_archive" | sha256sum --check
 
           tar -xJf "$cache/$zig_archive" -C "$tools"
           tar -xJf "$cache/$nim_archive" -C "$tools"

@@ -95,7 +95,7 @@ describe('MenuEditor', () => {
       'Separator',
     ]);
     expect(target.querySelector('.menu-group__empty')?.textContent).toBe(
-      'Empty group, not shown in the menu. Drag an item here, or pick this group in "Move to".',
+      'Empty group, not shown in the menu. Drag an item here, or pick this group in “Move to”.',
     );
     // Only the group without rows is drawn as empty (muted title, dashed drop area).
     expect([...target.querySelectorAll('.menu-group--empty')].map((group) => (group as HTMLElement).dataset.rowId))

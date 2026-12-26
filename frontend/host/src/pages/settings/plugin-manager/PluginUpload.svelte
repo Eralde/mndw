@@ -97,6 +97,7 @@ $effect(() => {
 
 onDestroy(() => {
   destroyed = true;
+
   approvalController?.abort();
 });
 
@@ -113,9 +114,12 @@ function validate(file: File): string | undefined {
   const limit = getUploadLimitBytes();
 
   if (limit !== undefined && file.size > limit) {
-    return hostT('settings.plugin-manager.zip-too-large', {
-      limit: getUploadLimitLabel(hostT),
-    });
+    return hostT(
+      'settings.plugin-manager.zip-too-large',
+      {
+        limit: getUploadLimitLabel(hostT),
+      },
+    );
   }
 }
 
@@ -151,6 +155,7 @@ function showError(message: string): void {
 
 function markInstalled(entry: PluginListEntry): void {
   installedEntry = entry;
+
   toast.success(
     hostT(
       'settings.plugin-manager.installed-success',
@@ -162,6 +167,7 @@ function markInstalled(entry: PluginListEntry): void {
   );
 
   status = 'success';
+
   restoreUploadOpen();
   onInstalled();
   onUploaded(entry.name);
@@ -231,6 +237,7 @@ async function resolvePending(
 
     if (!approved) {
       status = 'idle';
+
       restoreUploadOpen();
 
       return;
@@ -250,6 +257,7 @@ async function resolvePending(
     );
 
     status = 'success';
+
     restoreUploadOpen();
     onUploaded(entry.name);
   } else if (decision === 'deny') {
@@ -260,6 +268,7 @@ async function resolvePending(
     }
 
     status = 'idle';
+
     restoreUploadOpen();
   } else {
     if (destroyed) {
@@ -269,6 +278,7 @@ async function resolvePending(
     onDismiss();
 
     status = 'idle';
+
     restoreUploadOpen();
   }
 }
@@ -380,6 +390,7 @@ export function submit(file: File): void {
 /** Opens the block from the empty-state action without starting an upload or storing the reveal. */
 export async function reveal(): Promise<void> {
   open = true;
+
   await tick();
   dropzone?.focus();
 }
@@ -444,6 +455,7 @@ function onUploadToggle(event: Event): void {
 
   rememberedOpen = next;
   open = next;
+
   writePluginUploadOpen(next);
 }
 </script>

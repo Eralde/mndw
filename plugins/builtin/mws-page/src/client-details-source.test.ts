@@ -87,7 +87,9 @@ describe('LiveMapClientDetailsSource', () => {
 
     snapshots.next([node('Node A', [client('Phone')])]);
     snapshots.next([node('Node A')]);
+
     now += 60_000;
+
     snapshots.next([node('Node A')]);
 
     expect(seen).toEqual([12, 12, 72]);

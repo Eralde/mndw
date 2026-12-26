@@ -130,6 +130,7 @@ function createPluginToastFacade(
     }
 
     warnedDisposed = true;
+
     console.warn(
       `[mndw] Toast service for "${pluginName}" (${instanceId}) is disposed; the plugin instance was unmounted.`,
     );
@@ -161,6 +162,7 @@ function createPluginToastFacade(
     if (!replacing && acceptedAt.length >= TOAST_RATE_LIMIT) {
       if (!warnedRateLimit) {
         warnedRateLimit = true;
+
         console.warn(`[mndw] Toast rate limit exceeded for plugin "${pluginName}"; dropping toast.`);
       }
 
@@ -319,10 +321,14 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
   const abortController = new AbortController();
   const deviceDomain = Object.create(null) as PluginContext['device']['domain'];
 
-  Object.defineProperty(deviceDomain, 'policies', {
-    enumerable: true,
-    value: createPoliciesFacade(services.policies, lifetime, abortController.signal),
-  });
+  Object.defineProperty(
+    deviceDomain,
+    'policies',
+    {
+      enumerable: true,
+      value: createPoliciesFacade(services.policies, lifetime, abortController.signal),
+    },
+  );
   Object.freeze(deviceDomain);
 
   const theme$ = hostValue$(
@@ -343,12 +349,15 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
   };
   const appearance = Object.create(null) as PluginContext['appearance'];
 
-  Object.defineProperties(appearance, {
-    theme: {enumerable: true, get: () => services.theme.getTheme()},
-    theme$: {enumerable: true, value: theme$},
-    palette: {enumerable: true, get: () => getPaletteTokens()},
-    palette$: {enumerable: true, value: palette$},
-  });
+  Object.defineProperties(
+    appearance,
+    {
+      theme: {enumerable: true, get: () => services.theme.getTheme()},
+      theme$: {enumerable: true, value: theme$},
+      palette: {enumerable: true, get: () => getPaletteTokens()},
+      palette$: {enumerable: true, value: palette$},
+    },
+  );
   Object.freeze(appearance);
 
   const {service, dispose: disposeOverlay} = createPluginOverlayService(
@@ -378,6 +387,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
 
     disposed = true;
     endedSize = readTileSize();
+
     tileHost?.clear();
     pageHost?.clear();
     leaveGuards?.disposeScope(leaveScope);
@@ -423,6 +433,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
           }
 
           mode = 'actions';
+
           tileHost?.setActions(actions.map((action) => ({...action})));
         },
         useHeaderSlot: (): HTMLElement => {
@@ -500,6 +511,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
             }
 
             endMode = 'actions';
+
             pageHost?.setActions(actions.map((action) => ({...action})));
           },
           useHeaderSlot: (placement?: PageHeaderPlacement): HTMLElement => {
@@ -510,6 +522,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
 
               if (slot === undefined) {
                 slot = document.createElement('div');
+
                 slots.set(resolvedPlacement, slot);
               }
 
@@ -536,6 +549,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
 
             if (slot === undefined) {
               slot = pageHost?.useHeaderSlot(resolvedPlacement) ?? document.createElement('div');
+
               slots.set(resolvedPlacement, slot);
             }
 

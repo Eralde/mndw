@@ -121,7 +121,9 @@ describe('sessionLost$', () => {
     sessionLost$({authError$, stopHeartbeat: vi.fn()}, {expired$}, () => authenticated).subscribe(lost);
 
     expired$.next();
+
     authenticated = false;
+
     authError$.next();
     expired$.next();
 

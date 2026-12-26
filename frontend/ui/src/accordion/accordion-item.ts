@@ -203,6 +203,7 @@ export class MndwAccordionItem extends LitElement {
 
   constructor() {
     super();
+
     this.open = false;
     this.disabled = false;
     this.headingLevel = 0;
@@ -280,12 +281,16 @@ export class MndwAccordionItem extends LitElement {
   protected override updated(): void {
     if (this.open !== this.previousOpen) {
       this.previousOpen = this.open;
+
       this.dispatchEvent(
-        new CustomEvent<MndwAccordionToggleDetail>(ACCORDION_ITEM_STATE_EVENT, {
-          detail: {open: this.open},
-          bubbles: true,
-          composed: false,
-        }),
+        new CustomEvent<MndwAccordionToggleDetail>(
+          ACCORDION_ITEM_STATE_EVENT,
+          {
+            detail: {open: this.open},
+            bubbles: true,
+            composed: false,
+          },
+        ),
       );
     }
 
@@ -308,12 +313,16 @@ export class MndwAccordionItem extends LitElement {
     }
 
     this.open = !this.open;
+
     this.dispatchEvent(
-      new CustomEvent<MndwAccordionToggleDetail>(MNDW_ACCORDION_TOGGLE_EVENT, {
-        detail: {open: this.open},
-        bubbles: false,
-        composed: false,
-      }),
+      new CustomEvent<MndwAccordionToggleDetail>(
+        MNDW_ACCORDION_TOGGLE_EVENT,
+        {
+          detail: {open: this.open},
+          bubbles: false,
+          composed: false,
+        },
+      ),
     );
   }
 

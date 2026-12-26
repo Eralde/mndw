@@ -62,6 +62,7 @@ function emptyIndex(expiresAt = '2027-06-18T10:00:00Z'): Buffer {
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
+
   process.exitCode = undefined;
 
   for (const directory of directories.splice(0)) {

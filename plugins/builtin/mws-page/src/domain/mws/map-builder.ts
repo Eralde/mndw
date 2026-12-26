@@ -87,6 +87,7 @@ export function buildMap(
     const type = record.backhaul.ap !== null ? 'wireless' as const : 'wired' as const;
 
     node.parent = {type, node: parentNode};
+
     parentNode.children.push({type, node});
   }
 
@@ -181,6 +182,7 @@ function detachCycles(nodes: MwsNode[], roots: MwsNode[]): void {
 
     while (current.parent !== null && !seen.has(current)) {
       seen.add(current);
+
       current = current.parent.node;
     }
 

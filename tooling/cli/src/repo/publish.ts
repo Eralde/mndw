@@ -787,8 +787,11 @@ function commitPublication(
     }
 
     writeAtomic(root, 'index.json.sig', publication.signature, rename);
+
     pairTouched = true;
+
     writeAtomic(root, 'index.json', publication.index, rename);
+
     pairTouched = true;
   } catch (error) {
     if (pairTouched) {
@@ -977,9 +980,14 @@ export async function publishRepository(
     removedArchives,
   };
 
-  const cleanupWarnings = commitPublication(siteRoot, publication, rename, () => {
-    verifyNewArchives(siteRoot, verifiedIndex, built.files);
-  });
+  const cleanupWarnings = commitPublication(
+    siteRoot,
+    publication,
+    rename,
+    () => {
+      verifyNewArchives(siteRoot, verifiedIndex, built.files);
+    },
+  );
 
   return {
     published: true,

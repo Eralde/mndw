@@ -92,6 +92,7 @@ describe('<mndw-option> mutation reporting', () => {
     const onChange = vi.fn();
 
     root.addEventListener('mndwoptionchange', onChange);
+
     option.value = 'b';
 
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -103,6 +104,7 @@ describe('<mndw-option> mutation reporting', () => {
     const onChange = vi.fn();
 
     root.addEventListener('mndwoptionchange', onChange);
+
     option.disabled = true;
 
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -114,7 +116,9 @@ describe('<mndw-option> mutation reporting', () => {
     const onChange = vi.fn();
 
     root.addEventListener('mndwoptionchange', onChange);
+
     option.textContent = 'Renamed';
+
     await Promise.resolve();
 
     expect(onChange).toHaveBeenCalledTimes(1);
@@ -126,6 +130,7 @@ describe('<mndw-option> mutation reporting', () => {
     const onChange = vi.fn();
 
     root.addEventListener('mndwoptionchange', onChange);
+
     option.value = 'a';
 
     expect(onChange).not.toHaveBeenCalled();
@@ -136,9 +141,13 @@ describe('<mndw-option> mutation reporting', () => {
     const option = root.firstElementChild as MndwOption;
     let composed = true;
 
-    root.addEventListener('mndwoptionchange', (event) => {
-      composed = event.composed;
-    });
+    root.addEventListener(
+      'mndwoptionchange',
+      (event) => {
+        composed = event.composed;
+      },
+    );
+
     option.value = 'b';
 
     expect(composed).toBe(false);

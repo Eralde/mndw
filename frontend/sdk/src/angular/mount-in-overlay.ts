@@ -22,6 +22,7 @@ export function mountComponentInOverlay<C>(options: OverlayComponentMountOptions
     const maybeCleanup = setup?.(ref);
 
     cleanup = typeof maybeCleanup === 'function' ? maybeCleanup : undefined;
+
     appRef.attachView(ref.hostView);
   } catch (err) {
     try {

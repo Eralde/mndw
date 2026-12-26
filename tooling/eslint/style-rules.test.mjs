@@ -3,6 +3,7 @@ import stylistic from '@stylistic/eslint-plugin';
 import {describe, it} from 'vitest';
 import svelteParser from 'svelte-eslint-parser';
 import tseslint from 'typescript-eslint';
+import arrayObjectLayout from './array-object-layout.cjs';
 import {callAssignmentPaddingEntries, svelteScriptPadding} from './style-rules.cjs';
 
 RuleTester.describe = describe;
@@ -23,6 +24,60 @@ const withPaddingOptions = (testCase) => {
 
   return {...testCase, options: callAssignmentPaddingEntries};
 };
+
+ruleTester.run(
+  'array-object-layout',
+  arrayObjectLayout,
+  {
+    valid: [
+      'const items = [{id: \'short\'}, {id: \'other\'}];',
+      `const items = ['${'x'.repeat(130)}', {id: 'short'}, 1];`,
+      `it.each([{description: '${'x'.repeat(130)}'}, {id: 'short'}])('works', () => {});`,
+    ],
+    invalid: [
+      {
+        code: `const items = [\n  {id: 'short'},\n  {description: '${'x'.repeat(130)}'},\n];`,
+        output: `const items = [\n  {\n    id: 'short',\n  },\n  {\n    description: '${'x'.repeat(130)}',\n  },\n];`,
+        errors: [{messageId: 'layout'}],
+      },
+      {
+        code: `const groups = [\n  [\n    {id: 'short'},\n    {description: '${'x'.repeat(130)}'},\n  ],\n];`,
+        output: `const groups = [\n  [\n    {\n      id: 'short',\n    },\n    {\n      description: '${'x'.repeat(130)}',\n    },\n  ],\n];`,
+        errors: [{messageId: 'layout'}],
+      },
+      {
+        code: [
+          'const items = [',
+          "  {id: 'short'},",
+          '  {onClick: () => {',
+          '    performAction();',
+          '  }},',
+          '];',
+        ].join('\n'),
+        output: [
+          'const items = [',
+          '  {',
+          "    id: 'short',",
+          '  },',
+          '  {',
+          '    onClick: () => {',
+          '      performAction();',
+          '    },',
+          '  },',
+          '];',
+        ].join('\n'),
+        errors: [{messageId: 'layout'}],
+      },
+      {
+        filename: 'Component.svelte',
+        languageOptions: svelteLanguageOptions,
+        code: `<script lang="ts">\nconst items = [\n  {id: 'short'},\n  {description: '${'x'.repeat(130)}'},\n];\n</script>`,
+        output: `<script lang="ts">\nconst items = [\n  {\n    id: 'short',\n  },\n  {\n    description: '${'x'.repeat(130)}',\n  },\n];\n</script>`,
+        errors: [{messageId: 'layout'}],
+      },
+    ],
+  },
+);
 
 ruleTester.run(
   'call-assignment-padding',

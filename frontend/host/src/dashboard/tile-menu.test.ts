@@ -13,12 +13,17 @@ let animationFrames: FrameRequestCallback[];
 
 beforeEach(() => {
   document.body.replaceChildren();
-  animationFrames = [];
-  vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback): number => {
-    animationFrames.push(callback);
 
-    return animationFrames.length;
-  });
+  animationFrames = [];
+
+  vi.stubGlobal(
+    'requestAnimationFrame',
+    (callback: FrameRequestCallback): number => {
+      animationFrames.push(callback);
+
+      return animationFrames.length;
+    },
+  );
 });
 
 afterEach(() => {
@@ -87,10 +92,13 @@ describe('tile menu', () => {
   it('draws a text-only item without an icon name and marks a danger item', () => {
     const {menu, runtime} = makeMenu();
 
-    menu.open([
-      {id: 'plain', label: 'Plain'},
-      {id: 'clear', icon: 'x', label: 'Clear', danger: true},
-    ], vi.fn());
+    menu.open(
+      [
+        {id: 'plain', label: 'Plain'},
+        {id: 'clear', icon: 'x', label: 'Clear', danger: true},
+      ],
+      vi.fn(),
+    );
 
     const content = runtime.store.layers[0]?.contentElement;
     const [plain, clear] = content?.querySelectorAll('button') ?? [];

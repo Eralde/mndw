@@ -105,38 +105,58 @@ const runInit = (
   extraEnv: NodeJS.ProcessEnv = {},
 ): Promise<InitResult> => {
   return new Promise((resolvePromise) => {
-    const child = spawn('/bin/sh', [initScript, action], {
-      cwd: repoRoot,
-      env: {...testEnvironment(root, useRealProc), ...extraEnv},
-      stdio: ['ignore', 'pipe', 'pipe'],
-    });
+    const child = spawn(
+      '/bin/sh',
+      [initScript, action],
+      {
+        cwd: repoRoot,
+        env: {...testEnvironment(root, useRealProc), ...extraEnv},
+        stdio: ['ignore', 'pipe', 'pipe'],
+      },
+    );
 
     children.push(child);
 
     let stdout = '';
     let stderr = '';
     let timedOut = false;
-    const timeout = setTimeout(() => {
-      timedOut = true;
-      child.kill('SIGKILL');
-    }, 5000);
+    const timeout = setTimeout(
+      () => {
+        timedOut = true;
+
+        child.kill('SIGKILL');
+      },
+      5000,
+    );
 
     child.stdout?.setEncoding('utf8');
     child.stderr?.setEncoding('utf8');
-    child.stdout?.on('data', (chunk: string) => {
-      stdout += chunk;
-    });
-    child.stderr?.on('data', (chunk: string) => {
-      stderr += chunk;
-    });
-    child.on('error', () => {
-      clearTimeout(timeout);
-      resolvePromise({code: null, signal: null, stdout, stderr, timedOut});
-    });
-    child.on('close', (code, signal) => {
-      clearTimeout(timeout);
-      resolvePromise({code, signal, stdout, stderr, timedOut});
-    });
+    child.stdout?.on(
+      'data',
+      (chunk: string) => {
+        stdout += chunk;
+      },
+    );
+    child.stderr?.on(
+      'data',
+      (chunk: string) => {
+        stderr += chunk;
+      },
+    );
+    child.on(
+      'error',
+      () => {
+        clearTimeout(timeout);
+        resolvePromise({code: null, signal: null, stdout, stderr, timedOut});
+      },
+    );
+    child.on(
+      'close',
+      (code, signal) => {
+        clearTimeout(timeout);
+        resolvePromise({code, signal, stdout, stderr, timedOut});
+      },
+    );
   });
 };
 
@@ -146,15 +166,18 @@ const spawnSleep = async (): Promise<SpawnedSleep> => {
 
     children.push(child);
     child.once('error', rejectPromise);
-    child.once('spawn', () => {
-      if (child.pid === undefined) {
-        rejectPromise(new Error('sleep did not receive a PID'));
+    child.once(
+      'spawn',
+      () => {
+        if (child.pid === undefined) {
+          rejectPromise(new Error('sleep did not receive a PID'));
 
-        return;
-      }
+          return;
+        }
 
-      resolvePromise({child, pid: child.pid});
-    });
+        resolvePromise({child, pid: child.pid});
+      },
+    );
   });
 };
 
@@ -174,14 +197,20 @@ const waitForExit = (child: ChildProcess, timeoutMs = 5000): Promise<boolean> =>
   }
 
   return new Promise((resolvePromise) => {
-    const timeout = setTimeout(() => {
-      resolvePromise(false);
-    }, timeoutMs);
+    const timeout = setTimeout(
+      () => {
+        resolvePromise(false);
+      },
+      timeoutMs,
+    );
 
-    child.once('exit', () => {
-      clearTimeout(timeout);
-      resolvePromise(true);
-    });
+    child.once(
+      'exit',
+      () => {
+        clearTimeout(timeout);
+        resolvePromise(true);
+      },
+    );
   });
 };
 
@@ -448,10 +477,15 @@ printf '80\n'
 `,
     );
 
-    const result = await runInit(root, 'start', false, {
-      MNDW_START_WAIT_SECONDS: '2',
-      MNDW_START_RETRY_INTERVAL: '0',
-    });
+    const result = await runInit(
+      root,
+      'start',
+      false,
+      {
+        MNDW_START_WAIT_SECONDS: '2',
+        MNDW_START_RETRY_INTERVAL: '0',
+      },
+    );
 
     expect(result.code, result.stderr).toBe(0);
     expect(fs.readFileSync(path.join(root, 'helper-count'), 'utf8')).toBe('3\n');
@@ -487,10 +521,15 @@ esac
 `,
     );
 
-    const result = await runInit(root, 'start', false, {
-      MNDW_START_WAIT_SECONDS: '2',
-      MNDW_START_RETRY_INTERVAL: '0',
-    });
+    const result = await runInit(
+      root,
+      'start',
+      false,
+      {
+        MNDW_START_WAIT_SECONDS: '2',
+        MNDW_START_RETRY_INTERVAL: '0',
+      },
+    );
     const attempts = Number(fs.readFileSync(path.join(root, 'helper-count'), 'utf8').trim());
 
     expect(result.code).toBe(1);
@@ -515,10 +554,15 @@ exit 1
 `,
     );
 
-    const result = await runInit(root, 'start', false, {
-      MNDW_START_WAIT_SECONDS: '2',
-      MNDW_START_RETRY_INTERVAL: '0',
-    });
+    const result = await runInit(
+      root,
+      'start',
+      false,
+      {
+        MNDW_START_WAIT_SECONDS: '2',
+        MNDW_START_RETRY_INTERVAL: '0',
+      },
+    );
 
     expect(result.code).toBe(1);
     expect(result.stderr.trim()).toBe('broken configuration');
@@ -544,10 +588,15 @@ if [ "$count" -gt 1 ]; then printf 'inet 192.0.2.42/24 br0\n'; fi
       '#!/bin/sh\nprintf \'%s\\n\' "$2" > "$MNDW_ROOT/detected-ip"\nprintf \'80\\n\'\n',
     );
 
-    const result = await runInit(root, 'start', false, {
-      MNDW_START_WAIT_SECONDS: '2',
-      MNDW_START_RETRY_INTERVAL: '0',
-    });
+    const result = await runInit(
+      root,
+      'start',
+      false,
+      {
+        MNDW_START_WAIT_SECONDS: '2',
+        MNDW_START_RETRY_INTERVAL: '0',
+      },
+    );
 
     expect(result.code, result.stderr).toBe(0);
     expect(fs.readFileSync(path.join(root, 'detected-ip'), 'utf8')).toBe('192.0.2.42\n');
@@ -561,11 +610,16 @@ describe('S70mndwd fallback start readiness', () => {
     const missingIpCommand = path.join(root, 'bin', 'missing-ip');
     const startedAt = Date.now();
 
-    const result = await runInit(root, 'start', false, {
-      DEVICE_IP: '10.9.9.9',
-      MNDW_IP_COMMAND: missingIpCommand,
-      MNDW_START_WAIT_SECONDS: '60',
-    });
+    const result = await runInit(
+      root,
+      'start',
+      false,
+      {
+        DEVICE_IP: '10.9.9.9',
+        MNDW_IP_COMMAND: missingIpCommand,
+        MNDW_START_WAIT_SECONDS: '60',
+      },
+    );
 
     expect(result.code, result.stderr).toBe(0);
     expect(Date.now() - startedAt).toBeLessThan(4000);
@@ -586,10 +640,15 @@ describe('S70mndwd fallback start readiness', () => {
       '#!/bin/sh\nprintf \'%s\\n\' "$2" > "$MNDW_ROOT/detected-ip"\nprintf \'80\\n\'\n',
     );
 
-    const result = await runInit(root, 'start', false, {
-      MNDW_START_WAIT_SECONDS: '2',
-      MNDW_START_RETRY_INTERVAL: '1',
-    });
+    const result = await runInit(
+      root,
+      'start',
+      false,
+      {
+        MNDW_START_WAIT_SECONDS: '2',
+        MNDW_START_RETRY_INTERVAL: '1',
+      },
+    );
 
     expect(result.code, result.stderr).toBe(0);
     expect(result.stderr).toContain('mndw: br0 has no IPv4 address; using fallback 192.168.1.1');
@@ -641,10 +700,15 @@ exit 3
 `,
     );
 
-    const result = await runInit(root, 'start', false, {
-      MNDW_START_WAIT_SECONDS: '60',
-      MNDW_START_RETRY_INTERVAL: '0',
-    });
+    const result = await runInit(
+      root,
+      'start',
+      false,
+      {
+        MNDW_START_WAIT_SECONDS: '60',
+        MNDW_START_RETRY_INTERVAL: '0',
+      },
+    );
     const attempts = Number(fs.readFileSync(path.join(root, 'helper-count'), 'utf8').trim());
 
     expect(result.code).toBe(1);
@@ -658,9 +722,14 @@ describe('S70mndwd start logging and already-running behavior', () => {
   it('logs start failures through logger', async () => {
     const root = makeRoot();
 
-    const result = await runInit(root, 'start', false, {
-      MNDW_DEVICE_PORT_HELPER: path.join(root, 'missing-helper'),
-    });
+    const result = await runInit(
+      root,
+      'start',
+      false,
+      {
+        MNDW_DEVICE_PORT_HELPER: path.join(root, 'missing-helper'),
+      },
+    );
 
     expect(result.code).toBe(1);
     expect(fs.readFileSync(path.join(root, 'logger.log'), 'utf8')).toContain(

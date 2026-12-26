@@ -105,6 +105,7 @@ export function createTileSizeSource(options: {mount: HTMLElement; layout: TileL
     update: (patch): void => {
       layout = patch.layout ?? layout;
       grid = patch.grid === undefined ? grid : patch.grid;
+
       refresh();
     },
     destroy: (): void => {

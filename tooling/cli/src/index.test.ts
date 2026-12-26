@@ -96,6 +96,7 @@ afterEach(() => {
   buildBackendSpy.mockReset();
   zipPluginTargetsSpy.mockReset();
   runTestBackendSpy.mockReset();
+
   process.exitCode = undefined;
 });
 
@@ -199,11 +200,14 @@ describe('createProgram', () => {
 
       await execute([...RUN_ARGS, '--daemon', '/opt/mndwd', ...tail]).run;
 
-      expect(runTestBackendSpy).toHaveBeenCalledWith('plugin', {
-        scenario: 's.json',
-        daemonBinary: '/opt/mndwd',
-        command,
-      });
+      expect(runTestBackendSpy).toHaveBeenCalledWith(
+        'plugin',
+        {
+          scenario: 's.json',
+          daemonBinary: '/opt/mndwd',
+          command,
+        },
+      );
       expect(process.exitCode).toBe(3);
     });
 
@@ -788,18 +792,21 @@ describe('createProgram', () => {
 
     temporaryDirectories.push(outDir);
 
-    const result = await runCliFrom(WORKSPACE_ROOT, [
-      'create',
-      'go-cmd',
-      '--backend',
-      'go',
-      '--framework',
-      'vanilla',
-      '--type',
-      'page',
-      '--out',
-      outDir,
-    ]);
+    const result = await runCliFrom(
+      WORKSPACE_ROOT,
+      [
+        'create',
+        'go-cmd',
+        '--backend',
+        'go',
+        '--framework',
+        'vanilla',
+        '--type',
+        'page',
+        '--out',
+        outDir,
+      ],
+    );
 
     expect(result.status).toBe(0);
     expect(existsSync(resolve(outDir, 'backend', 'cmd', 'go-cmdd', 'main.go'))).toBe(true);

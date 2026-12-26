@@ -188,6 +188,7 @@ describe('<mndw-radio-group> activation', () => {
     const seen = observeValueEvents(element);
 
     element.addEventListener('change', changes);
+
     element.value = 'month';
     await element.updateComplete;
 
@@ -397,17 +398,22 @@ describe('<mndw-radio-group> against ElementInternals', () => {
 
   beforeEach(() => {
     previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'attachInternals');
-    Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
-      configurable: true,
-      writable: true,
-      value(): ElementInternals {
-        const internals = createFakeInternals();
 
-        latestInternals = internals.record;
+    Object.defineProperty(
+      HTMLElement.prototype,
+      'attachInternals',
+      {
+        configurable: true,
+        writable: true,
+        value(): ElementInternals {
+          const internals = createFakeInternals();
 
-        return internals;
+          latestInternals = internals.record;
+
+          return internals;
+        },
       },
-    });
+    );
   });
 
   afterEach(() => {

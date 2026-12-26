@@ -24,6 +24,7 @@ function mountHost() {
     dispose: () => {
       void unmount(host);
       root.remove();
+
       document.body.innerHTML = '';
     },
   };
@@ -47,6 +48,7 @@ async function anchoredPopover() {
   const layer = service.createLayer({kind: 'popover', anchor: {element: anchor}});
 
   layer.contentElement.textContent = 'Popover body';
+
   layer.setCleanup(() => {});
   layer.markReady();
 
@@ -201,6 +203,7 @@ describe('OverlayHost', () => {
       title: 'Widget settings',
       mount(target, layer) {
         target.textContent = 'Dialog body';
+
         layer.setCleanup(() => {});
       },
     });
@@ -225,6 +228,7 @@ describe('OverlayHost', () => {
     const layer = service.createLayer({kind: 'popover', anchor: {element: anchor}});
 
     layer.contentElement.textContent = 'Popover body';
+
     layer.setCleanup(() => {});
     layer.markReady();
 
@@ -250,6 +254,7 @@ describe('OverlayHost', () => {
     const button = document.createElement('button');
 
     button.textContent = 'Focusable content';
+
     layer.contentElement.appendChild(button);
     layer.markReady();
     await Promise.resolve();
@@ -284,10 +289,15 @@ describe('OverlayHost', () => {
     const layer = service.createLayer({kind: 'popover', anchor: {element: anchor}});
 
     layer.contentElement.textContent = 'Popover body';
-    Object.defineProperty(layer.contentElement, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({top: 0, bottom: 50, left: 0, right: 100, width: 100, height: 50} as DOMRect),
-    });
+
+    Object.defineProperty(
+      layer.contentElement,
+      'getBoundingClientRect',
+      {
+        configurable: true,
+        value: () => ({top: 0, bottom: 50, left: 0, right: 100, width: 100, height: 50} as DOMRect),
+      },
+    );
     layer.markReady();
     await Promise.resolve();
     await Promise.resolve();
@@ -476,6 +486,7 @@ describe('focus containment', () => {
     const outside = document.createElement('button');
 
     outside.textContent = 'outside';
+
     document.body.appendChild(outside);
     outside.focus();
 
@@ -491,6 +502,7 @@ describe('focus containment', () => {
 
         first.className = 'first';
         last.className = 'last';
+
         target.append(first, last);
       },
     });

@@ -538,11 +538,14 @@ const startAndCheckDev = async (
 
   try {
     const origin = `http://127.0.0.1:${uiPort}`;
-    const html = await waitForHttp200(`${origin}/`, (body) => {
-      if (!body.includes('<script type="importmap">')) {
-        throw new Error('Dev host HTML is missing its import map');
-      }
-    });
+    const html = await waitForHttp200(
+      `${origin}/`,
+      (body) => {
+        if (!body.includes('<script type="importmap">')) {
+          throw new Error('Dev host HTML is missing its import map');
+        }
+      },
+    );
 
     await waitForHttp200(`${origin}/@mndw-dev/plugin.js`);
 
@@ -555,11 +558,15 @@ const startAndCheckDev = async (
 
     const probeUrl = `${origin}/src/ui-svelte-probe.ts`;
     const probeSource = await waitForHttp200(probeUrl);
-    const modules = await fetchUiSvelteImportGraph(probeUrl, probeSource, async (url) => {
-      const response = await fetch(url, {signal: AbortSignal.timeout(10_000)});
+    const modules = await fetchUiSvelteImportGraph(
+      probeUrl,
+      probeSource,
+      async (url) => {
+        const response = await fetch(url, {signal: AbortSignal.timeout(10_000)});
 
-      return {status: response.status, text: () => response.text()};
-    });
+        return {status: response.status, text: () => response.text()};
+      },
+    );
     const moduleNames = modules.map(({url}) => new URL(url).pathname).join(', ');
 
     const localeDetail = catalogs.length === 0
@@ -690,11 +697,15 @@ const installRootPackages = async (
 ): Promise<TarballMap> => {
   const tarballs = await getTarballs(repositoryRoot);
 
-  await runSmokeStep(rows, 'npm init', () => {
-    runCommand('npm', ['init', '-y'], projectRoot, process.env);
+  await runSmokeStep(
+    rows,
+    'npm init',
+    () => {
+      runCommand('npm', ['init', '-y'], projectRoot, process.env);
 
-    return 'completed';
-  });
+      return 'completed';
+    },
+  );
 
   const pnpmVersion = packageManager === 'pnpm'
     ? runCapture('pnpm', ['--version'], projectRoot, process.env)
@@ -719,6 +730,7 @@ const installRootPackages = async (
   }
 
   rootDependencies[platform.packageName] = fileSpec(daemonTarball);
+
   await writeFile(join(projectRoot, 'package.json'), `${JSON.stringify(projectManifest, null, 2)}\n`);
 
   if (packageManager === 'pnpm') {
@@ -737,16 +749,20 @@ const installRootPackages = async (
     }
   }
 
-  await runSmokeStep(rows, `${packageManager} root install`, () => {
-    runCommand(
-      installCommand(packageManager),
-      packageManagerArgs(packageManager, yarnVersion),
-      projectRoot,
-      process.env,
-    );
+  await runSmokeStep(
+    rows,
+    `${packageManager} root install`,
+    () => {
+      runCommand(
+        installCommand(packageManager),
+        packageManagerArgs(packageManager, yarnVersion),
+        projectRoot,
+        process.env,
+      );
 
-    return 'installed eight local tarballs with local @mndw overrides';
-  });
+      return 'installed eight local tarballs with local @mndw overrides';
+    },
+  );
 
   return tarballs;
 };
@@ -757,16 +773,20 @@ const installSvelteDemo = async (
   tarballs: TarballMap,
   rows: SmokeRow[],
 ): Promise<void> => {
-  await runSmokeStep(rows, 'create Svelte demo', () => {
-    runCommand(
-      'npx',
-      ['mndw', 'create', 'demo', '--framework', 'svelte', '--no-install'],
-      projectRoot,
-      process.env,
-    );
+  await runSmokeStep(
+    rows,
+    'create Svelte demo',
+    () => {
+      runCommand(
+        'npx',
+        ['mndw', 'create', 'demo', '--framework', 'svelte', '--no-install'],
+        projectRoot,
+        process.env,
+      );
 
-    return 'scaffolded demo';
-  });
+      return 'scaffolded demo';
+    },
+  );
 
   const demoRoot = join(projectRoot, 'demo');
   const yarnVersion = packageManager === 'yarn'
@@ -781,28 +801,45 @@ const installSvelteDemo = async (
   }
 
   await rewritePluginManifest(demoRoot, packageManager, tarballs, pnpmVersion);
-  await runSmokeStep(rows, `${packageManager} demo install`, () => {
-    runCommand(installCommand(packageManager), packageManagerArgs(packageManager, yarnVersion), demoRoot, process.env);
+  await runSmokeStep(
+    rows,
+    `${packageManager} demo install`,
+    () => {
+      runCommand(
+        installCommand(packageManager),
+        packageManagerArgs(packageManager, yarnVersion),
+        demoRoot,
+        process.env,
+      );
 
-    return 'installed demo dependencies from local tarballs';
-  });
+      return 'installed demo dependencies from local tarballs';
+    },
+  );
 
-  await runSmokeStep(rows, 'vitest run', () => {
-    const command = packageManagerExecCommand(packageManager, 'vitest', ['run']);
+  await runSmokeStep(
+    rows,
+    'vitest run',
+    () => {
+      const command = packageManagerExecCommand(packageManager, 'vitest', ['run']);
 
-    runCommand(command.command, command.args, demoRoot, process.env);
+      runCommand(command.command, command.args, demoRoot, process.env);
 
-    return 'ran generated project tests';
-  });
+      return 'ran generated project tests';
+    },
+  );
 
   const env = smokeCliEnvironment(projectRoot);
 
   for (const command of ['validate', 'pack', 'zip'] as const) {
-    await runSmokeStep(rows, `mndw ${command}`, () => {
-      runCommand('mndw', [command, 'demo'], projectRoot, env);
+    await runSmokeStep(
+      rows,
+      `mndw ${command}`,
+      () => {
+        runCommand('mndw', [command, 'demo'], projectRoot, env);
 
-      return 'completed';
-    });
+        return 'completed';
+      },
+    );
   }
 };
 
@@ -813,61 +850,69 @@ const runGoBackendSmoke = async (projectRoot: string, rows: SmokeRow[]): Promise
     return;
   }
 
-  await runSmokeStep(rows, 'Go backend smoke', async () => {
-    const env = smokeCliEnvironment(projectRoot);
+  await runSmokeStep(
+    rows,
+    'Go backend smoke',
+    async () => {
+      const env = smokeCliEnvironment(projectRoot);
 
-    runCommand(
-      'mndw',
-      ['create', 'demo-go', '--backend', 'go', '--type', 'page', '--framework', 'vanilla', '--no-install'],
-      projectRoot,
-      env,
-    );
+      runCommand(
+        'mndw',
+        ['create', 'demo-go', '--backend', 'go', '--type', 'page', '--framework', 'vanilla', '--no-install'],
+        projectRoot,
+        env,
+      );
 
-    const target = PRODUCT_TARGETS[0];
+      const target = PRODUCT_TARGETS[0];
 
-    if (target === undefined) {
-      throw new Error('No IPK target is configured');
-    }
+      if (target === undefined) {
+        throw new Error('No IPK target is configured');
+      }
 
-    const pluginRoot = join(projectRoot, 'demo-go');
-    const pluginManifest = await readJson(join(pluginRoot, 'package.json'));
-    const binaryName = pluginManifest.mndw?.backend?.binaryName;
+      const pluginRoot = join(projectRoot, 'demo-go');
+      const pluginManifest = await readJson(join(pluginRoot, 'package.json'));
+      const binaryName = pluginManifest.mndw?.backend?.binaryName;
 
-    if (typeof binaryName !== 'string' || binaryName.length === 0) {
-      throw new Error('demo-go package.json has no mndw.backend.binaryName');
-    }
+      if (typeof binaryName !== 'string' || binaryName.length === 0) {
+        throw new Error('demo-go package.json has no mndw.backend.binaryName');
+      }
 
-    const outputDir = backendSmokeOutputDir(projectRoot, target);
+      const outputDir = backendSmokeOutputDir(projectRoot, target);
 
-    runCommand('mndw', ['build-backend', '--target', target, '--out-dir', outputDir], pluginRoot, env);
-    await assertBackendBinary(join(outputDir, binaryName));
-    runCommand('mndw', ['pack', 'demo-go'], projectRoot, env);
-    runCommand('mndw', ['zip', 'demo-go', '--target', target], projectRoot, env);
+      runCommand('mndw', ['build-backend', '--target', target, '--out-dir', outputDir], pluginRoot, env);
+      await assertBackendBinary(join(outputDir, binaryName));
+      runCommand('mndw', ['pack', 'demo-go'], projectRoot, env);
+      runCommand('mndw', ['zip', 'demo-go', '--target', target], projectRoot, env);
 
-    const archivePath = join(pluginRoot, `demo-go-${target}.zip`);
+      const archivePath = join(pluginRoot, `demo-go-${target}.zip`);
 
-    await assertFileExists(archivePath);
+      await assertFileExists(archivePath);
 
-    // The name alone proves nothing: pull the backend out of the archive and check it is a real file.
-    const extracted = spawnSync('unzip', ['-p', archivePath, `backend/${binaryName}`], {
-      maxBuffer: 256 * 1024 * 1024,
-    });
+      // The name alone proves nothing: pull the backend out of the archive and check it is a real file.
+      const extracted = spawnSync(
+        'unzip',
+        ['-p', archivePath, `backend/${binaryName}`],
+        {
+          maxBuffer: 256 * 1024 * 1024,
+        },
+      );
 
-    if (extracted.error !== undefined || extracted.status !== 0) {
-      throw new Error(`unzip of backend/${binaryName} from ${archivePath} failed: ${extracted.error?.message ?? ''}`);
-    }
+      if (extracted.error !== undefined || extracted.status !== 0) {
+        throw new Error(`unzip of backend/${binaryName} from ${archivePath} failed: ${extracted.error?.message ?? ''}`);
+      }
 
-    const extractedPath = join(projectRoot, `zipped-${binaryName}`);
+      const extractedPath = join(projectRoot, `zipped-${binaryName}`);
 
-    await writeFile(extractedPath, extracted.stdout);
-    await assertBackendBinary(extractedPath);
+      await writeFile(extractedPath, extracted.stdout);
+      await assertBackendBinary(extractedPath);
 
-    // Without --target the zip would carry a binary built for this machine, so it must be refused.
-    runCommandExpectingFailure('mndw', ['zip', 'demo-go'], projectRoot, env);
-    await assertNoFile(join(pluginRoot, 'demo-go.zip'));
+      // Without --target the zip would carry a binary built for this machine, so it must be refused.
+      runCommandExpectingFailure('mndw', ['zip', 'demo-go'], projectRoot, env);
+      await assertNoFile(join(pluginRoot, 'demo-go.zip'));
 
-    return `built, packed and zipped Go backend for ${target}`;
-  });
+      return `built, packed and zipped Go backend for ${target}`;
+    },
+  );
 };
 
 const buildNativeBackend = async (projectRoot: string, backend: 'cpp' | 'nim'): Promise<string> => {
@@ -950,9 +995,13 @@ const runNativeBackendSmoke = async (
 };
 
 const runDevSmoke = (projectRoot: string, addr: string | undefined, rows: SmokeRow[]): Promise<void> => {
-  return runSmokeStep(rows, 'mndw dev HTTP and wrapper', () => {
-    return startAndCheckDev(projectRoot, 'demo', addr);
-  });
+  return runSmokeStep(
+    rows,
+    'mndw dev HTTP and wrapper',
+    () => {
+      return startAndCheckDev(projectRoot, 'demo', addr);
+    },
+  );
 };
 
 export async function runFreshProjectSmoke(options: {
@@ -1010,6 +1059,7 @@ if (isMainModule(import.meta.url, process.argv[1])) {
 
   void runFreshProjectSmoke({repositoryRoot, ...parseArgs(process.argv.slice(2))}).catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
+
     process.exitCode = 1;
   });
 }

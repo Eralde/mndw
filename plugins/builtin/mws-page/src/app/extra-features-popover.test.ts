@@ -241,24 +241,45 @@ describe('openExtraFeaturesPopover', () => {
       const translate = (key: string): string => i18n.t(key);
       const capabilityPopover = createOverlay();
 
-      openPopover(capabilityPopover.overlay, capabilityPopover.anchor, 'blocked', translate, hiddenNavigation, [
-        'capability',
-      ]);
+      openPopover(
+        capabilityPopover.overlay,
+        capabilityPopover.anchor,
+        'blocked',
+        translate,
+        hiddenNavigation,
+        [
+          'capability',
+        ],
+      );
       expect(capabilityPopover.layer.contentElement.querySelector('p')?.textContent).toBe(capability);
 
       const controllerPopover = createOverlay();
 
-      openPopover(controllerPopover.overlay, controllerPopover.anchor, 'blocked', translate, hiddenNavigation, [
-        'controller-token',
-      ]);
+      openPopover(
+        controllerPopover.overlay,
+        controllerPopover.anchor,
+        'blocked',
+        translate,
+        hiddenNavigation,
+        [
+          'controller-token',
+        ],
+      );
       expect(controllerPopover.layer.contentElement.querySelector('p')?.textContent).toBe(controller);
 
       const combinedPopover = createOverlay();
 
-      openPopover(combinedPopover.overlay, combinedPopover.anchor, 'blocked', translate, hiddenNavigation, [
-        'capability',
-        'controller-token',
-      ]);
+      openPopover(
+        combinedPopover.overlay,
+        combinedPopover.anchor,
+        'blocked',
+        translate,
+        hiddenNavigation,
+        [
+          'capability',
+          'controller-token',
+        ],
+      );
       expect(combinedPopover.layer.contentElement.querySelector('p')?.textContent).toBe(combined);
     }
   });

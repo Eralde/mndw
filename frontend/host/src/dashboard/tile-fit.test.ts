@@ -77,6 +77,7 @@ describe('fitRows', () => {
 
 beforeEach(() => {
   frameCallbacks.length = 0;
+
   notifyWidgetTileResized.mockReset();
   vi.stubGlobal(
     'requestAnimationFrame',
@@ -90,6 +91,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+
   document.body.innerHTML = '';
 });
 
@@ -102,6 +104,7 @@ describe('tile fit measurement', () => {
     fixture.controller.mount.style.setProperty('display', 'inline-flex', 'important');
     fixture.update.mockImplementation((_item: GridItemHTMLElement, size: {h: number}) => {
       events.push('update');
+
       fixture.node.h = size.h;
     });
     notifyWidgetTileResized.mockImplementation(() => {

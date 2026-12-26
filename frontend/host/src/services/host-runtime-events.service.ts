@@ -88,6 +88,7 @@ async function refreshPlugins(
 
     if (reloadRequired && reloadHint.promptedBuilds !== builds) {
       reloadHint.promptedBuilds = builds;
+
       dependencies.showReloadHint();
     }
   } catch (error) {
@@ -105,6 +106,7 @@ function createDeviceFactsFollowUpCoordinator(
   const clearDeviceFactsFollowUp = (): void => {
     if (timer !== undefined) {
       globalThis.clearTimeout(timer);
+
       timer = undefined;
     }
   };
@@ -118,10 +120,14 @@ function createDeviceFactsFollowUpCoordinator(
 
     delayIndex += 1;
 
-    timer = globalThis.setTimeout(() => {
-      timer = undefined;
-      requestPluginRefresh?.();
-    }, delay);
+    timer = globalThis.setTimeout(
+      () => {
+        timer = undefined;
+
+        requestPluginRefresh?.();
+      },
+      delay,
+    );
   };
 
   const observe = (entries: readonly PluginListEntry[]): void => {
@@ -137,10 +143,12 @@ function createDeviceFactsFollowUpCoordinator(
     start: (refresh: () => void): void => {
       requestPluginRefresh = refresh;
       delayIndex = 0;
+
       observe(dependencies.currentPlugins() ?? []);
     },
     stop: (): void => {
       clearDeviceFactsFollowUp();
+
       delayIndex = 0;
       requestPluginRefresh = undefined;
     },
@@ -171,19 +179,30 @@ function createPluginRefreshCoordinator(
 
     refreshPending = false;
     inFlightLifetime = owner;
-    refreshCooldown = globalThis.setTimeout(() => {
-      refreshCooldown = undefined;
-      flushPluginRefresh();
-    }, PLUGIN_REFRESH_THROTTLE_MS);
+    refreshCooldown = globalThis.setTimeout(
+      () => {
+        refreshCooldown = undefined;
 
-    void refreshPlugins(owner, getLifetime, dependencies, reloadHint, (entries) => {
-      deviceFactsFollowUp.observe(entries);
-    }).finally(() => {
+        flushPluginRefresh();
+      },
+      PLUGIN_REFRESH_THROTTLE_MS,
+    );
+
+    void refreshPlugins(
+      owner,
+      getLifetime,
+      dependencies,
+      reloadHint,
+      (entries) => {
+        deviceFactsFollowUp.observe(entries);
+      },
+    ).finally(() => {
       if (inFlightLifetime !== owner) {
         return;
       }
 
       inFlightLifetime = undefined;
+
       flushPluginRefresh();
     });
   };
@@ -194,15 +213,18 @@ function createPluginRefreshCoordinator(
     }
 
     refreshPending = true;
+
     flushPluginRefresh();
   };
 
   const stop = (): void => {
     refreshPending = false;
+
     deviceFactsFollowUp.stop();
 
     if (refreshCooldown !== undefined) {
       globalThis.clearTimeout(refreshCooldown);
+
       refreshCooldown = undefined;
     }
   };
@@ -261,6 +283,7 @@ export function createHostRuntimeEventsService(
     }
 
     lifetime = createPluginLifetime();
+
     pluginRefresh.start();
 
     const facade = dependencies.eventStream.createFacade(
@@ -283,8 +306,10 @@ export function createHostRuntimeEventsService(
     }
 
     lifetime.end();
+
     lifetime = undefined;
     reloadHint.promptedBuilds = undefined;
+
     pluginRefresh.stop();
     dependencies.dismissReloadHint();
 
@@ -293,6 +318,7 @@ export function createHostRuntimeEventsService(
 
   return {start, stop, refreshPlugins: pluginRefresh.request, markReloadPrompted: (promptedEntries): void => {
     reloadHint.promptedBuilds = installedBuilds(promptedEntries);
+
     dependencies.dismissReloadHint();
   }, hasDaemonVersionMismatch: (): boolean => daemonVersionMismatch, subscribe: (listener): () => void => {
     listeners.add(listener);

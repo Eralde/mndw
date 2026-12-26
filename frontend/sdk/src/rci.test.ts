@@ -64,13 +64,17 @@ it('rejects with AbortError when an aborted signal has no reason', async () => {
   const rci = createRci(queue);
   const target = new EventTarget();
   let aborted = false;
-  const signal = Object.defineProperties(target, {
-    aborted: {get: () => aborted},
-    reason: {get: () => undefined},
-  }) as AbortSignal;
+  const signal = Object.defineProperties(
+    target,
+    {
+      aborted: {get: () => aborted},
+      reason: {get: () => undefined},
+    },
+  ) as AbortSignal;
   const result = rci.query({path: 'show.version'}, {signal});
 
   aborted = true;
+
   target.dispatchEvent(new Event('abort'));
 
   await expect(result).rejects.toMatchObject({name: 'AbortError'});
@@ -85,6 +89,7 @@ it('unsubscribes from the queue when aborted while waiting', async () => {
 
       return () => {
         unsubscribed = true;
+
         subscription.unsubscribe();
       };
     })

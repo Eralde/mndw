@@ -29,6 +29,7 @@ export interface ServiceActionResponse {
 export class ServiceError extends HostApiError {
   constructor(message: string, code: string, status?: number, detail?: unknown) {
     super(message, code, detail, status);
+
     this.name = 'ServiceError';
   }
 }
@@ -96,10 +97,13 @@ export function createServiceClient(
   const rest = createRestClient(fetchImpl, makeServiceError, restOptions);
 
   async function action(url: string, name: string): Promise<ServiceActionResponse> {
-    const body = await rest.request(url, {
-      method: 'POST',
-      json: {name},
-    });
+    const body = await rest.request(
+      url,
+      {
+        method: 'POST',
+        json: {name},
+      },
+    );
 
     return validateAction(body);
   }
@@ -124,10 +128,13 @@ export function createServiceClient(
     stop: (name) => action(SERVICE_STOP_URL, name),
     restart: (name) => action(SERVICE_RESTART_URL, name),
     async setEnabled(name: string, enabled: boolean): Promise<ServiceActionResponse> {
-      const body = await rest.request(SERVICE_SET_ENABLED_URL, {
-        method: 'POST',
-        json: {name, enabled},
-      });
+      const body = await rest.request(
+        SERVICE_SET_ENABLED_URL,
+        {
+          method: 'POST',
+          json: {name, enabled},
+        },
+      );
 
       return validateAction(body);
     },

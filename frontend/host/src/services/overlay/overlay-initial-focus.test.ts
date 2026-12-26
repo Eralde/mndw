@@ -22,6 +22,7 @@ function buildHeading(): HTMLElement {
 
   heading.textContent = 'Details';
   heading.tabIndex = -1;
+
   heading.setAttribute('data-overlay-initial-focus', '');
 
   return heading;
@@ -40,10 +41,13 @@ describe('overlay initial focus', () => {
     sessions = [];
     service = createPluginOverlayService('probe', 'probe:1', runtime).service;
     root = document.createElement('div');
+
     document.body.appendChild(root);
+
     host = mount(OverlayHost, {target: root, props: {runtime}});
 
     opener = document.createElement('button');
+
     document.body.appendChild(opener);
     opener.focus();
   });
@@ -57,6 +61,7 @@ describe('overlay initial focus', () => {
     }
 
     await unmount(host);
+
     document.body.innerHTML = '';
   });
 
@@ -80,6 +85,7 @@ describe('overlay initial focus', () => {
           const button = document.createElement('button');
 
           button.textContent = 'Apply';
+
           target.append(button, heading);
         },
       });
@@ -102,6 +108,7 @@ describe('overlay initial focus', () => {
           heading.tabIndex = -1;
           heading.textContent = 'Details';
           first = input;
+
           target.append(heading, input, button);
         },
       });
@@ -116,6 +123,7 @@ describe('overlay initial focus', () => {
       const input = document.createElement('input');
 
       heading.setAttribute('data-overlay-initial-focus', '');
+
       // happy-dom focuses any element; in a browser focus() on an <h3> without tabindex does nothing.
       heading.focus = () => {};
 

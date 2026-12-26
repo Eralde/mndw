@@ -136,6 +136,7 @@ test('draws a danger menu item in the danger color', async ({page}) => {
     const probe = document.createElement('span');
 
     probe.style.color = 'var(--mndw-danger)';
+
     document.body.append(probe);
 
     const danger = getComputedStyle(probe).color;

@@ -107,6 +107,7 @@ export class MndwStatusNotice extends LitElement {
 
   constructor() {
     super();
+
     this.tone = 'info';
     this.hasMessage = false;
   }
@@ -114,14 +115,17 @@ export class MndwStatusNotice extends LitElement {
   public override connectedCallback(): void {
     super.connectedCallback();
     this.syncMessage();
+
     // slotchange does not fire when a caller only changes the text of a slotted element.
     this.observer = new MutationObserver(this.syncMessage);
+
     this.observer.observe(this, {childList: true, characterData: true, subtree: true, attributeFilter: ['slot']});
   }
 
   public override disconnectedCallback(): void {
     super.disconnectedCallback();
     this.observer?.disconnect();
+
     this.observer = undefined;
   }
 

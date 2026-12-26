@@ -30,13 +30,17 @@ let previousLocale: string;
 beforeEach(() => {
   previousLocale = appState.locale;
   appState.locale = 'en';
+
   defineMndwUi();
+
   host = document.createElement('div');
+
   document.body.appendChild(host);
 });
 
 afterEach(() => {
   appState.locale = previousLocale;
+
   host.remove();
 });
 
@@ -101,10 +105,13 @@ describe('ServiceAutostartCell', () => {
   it('reverts the switch to enabledAtBoot on change and reports the intended value exactly once', async () => {
     const row: ServiceRow = {service: entry({enabledAtBoot: true}), busy: false, rowError: false, compact: false};
     const reported: boolean[] = [];
-    const app = mount(ServiceAutostartCell, {
-      target: host,
-      props: {row, onToggle: (enabled: boolean) => reported.push(enabled)},
-    });
+    const app = mount(
+      ServiceAutostartCell,
+      {
+        target: host,
+        props: {row, onToggle: (enabled: boolean) => reported.push(enabled)},
+      },
+    );
 
     flushSync();
 
@@ -175,10 +182,13 @@ describe('ServiceActionsCell', () => {
   )('shows state-appropriate actions for $state (probe error: $rowError)', async ({state, rowError, expected}) => {
     const row: ServiceRow = {service: entry({state}), busy: false, rowError, compact: false};
     const runs: ServiceAction[] = [];
-    const app = mount(ServiceActionsCell, {
-      target: host,
-      props: {row, onRun: (action: ServiceAction) => runs.push(action)},
-    });
+    const app = mount(
+      ServiceActionsCell,
+      {
+        target: host,
+        props: {row, onRun: (action: ServiceAction) => runs.push(action)},
+      },
+    );
 
     flushSync();
 

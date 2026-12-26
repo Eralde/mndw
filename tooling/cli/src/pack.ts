@@ -134,13 +134,16 @@ async function sanitizeBundleOutput(
 
   const source = Buffer.from(contents).toString('utf8');
   const result = loader === 'js'
-    ? await transform(source, {
-      loader: 'js',
-      minify: true,
-      legalComments: 'inline',
-      format: 'esm',
-      target: 'es2022',
-    })
+    ? await transform(
+      source,
+      {
+        loader: 'js',
+        minify: true,
+        legalComments: 'inline',
+        format: 'esm',
+        target: 'es2022',
+      },
+    )
     : await transform(source, {loader: 'css', minify: true, legalComments: 'inline'});
 
   return Buffer.from(result.code);

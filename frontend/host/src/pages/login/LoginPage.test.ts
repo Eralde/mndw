@@ -46,7 +46,9 @@ let component: ReturnType<typeof mount>;
 
 function render(context = createHostServicesContext(createHostServices())): void {
   target = document.createElement('div');
+
   document.body.appendChild(target);
+
   component = mount(LoginPage, {target, context});
 }
 
@@ -56,6 +58,7 @@ function inputs(): LoginInput[] {
 
 function type(element: HTMLElement & {value: string}, value: string): void {
   element.value = value;
+
   element.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }
@@ -67,6 +70,7 @@ function submit(): void {
 
 function chooseLocale(select: HTMLElement & {value: string}, value: string): void {
   select.value = value;
+
   select.dispatchEvent(new Event('change', {bubbles: true}));
   flushSync();
 }
@@ -86,6 +90,7 @@ beforeEach(() => {
   login.mockReset();
   initAuthenticated.mockReset();
   initAuthenticated.mockResolvedValue(undefined);
+
   appState.authenticated = false;
   appState.locale = 'en';
   appState.localeSwitchPending = false;
@@ -145,10 +150,12 @@ describe('LoginPage', () => {
     });
     const setLocale = vi.fn(async (locale: string): Promise<void> => {
       appState.localeSwitchPending = true;
+
       flushSync();
       await switching;
       appState.locale = locale;
       appState.localeSwitchPending = false;
+
       flushSync();
     });
     const services = createHostServices();
@@ -410,7 +417,9 @@ describe('LoginPage', () => {
     submit();
 
     resetToLogin(toast);
+
     appState.authenticated = true;
+
     beginAuthRun(toast);
     rejectInitialization(new Error('stale failure'));
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -498,6 +507,7 @@ const fieldsOf = (): Array<HTMLElement & {error: string; updateComplete: Promise
 describe('LoginPage empty fields', () => {
   it('says the same in Russian', async () => {
     appState.locale = 'ru';
+
     render();
     submit();
 
@@ -621,6 +631,7 @@ describe('LoginPage rejected credentials', () => {
 
   it('says the same in Russian', () => {
     appState.locale = 'ru';
+
     rejectOnce();
 
     expect(alertOf()?.textContent).toContain(ruText('invalid-credentials'));

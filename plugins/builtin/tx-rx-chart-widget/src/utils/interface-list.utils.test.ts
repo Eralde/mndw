@@ -30,6 +30,7 @@ function listFor(change: (show: Entries, sc: Entries) => void = () => undefined)
 
 afterEach(() => {
   unmount?.();
+
   unmount = null;
 });
 

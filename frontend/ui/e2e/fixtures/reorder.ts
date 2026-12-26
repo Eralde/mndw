@@ -98,11 +98,15 @@ const createRow = (item: Item): HTMLLIElement => {
   controls.dataset.mndwReorderSkip = '';
   up.type = 'button';
   up.dataset.mndwReorderMove = 'up';
+
   up.setAttribute('aria-label', 'Move up');
+
   up.textContent = 'Up';
   down.type = 'button';
   down.dataset.mndwReorderMove = 'down';
+
   down.setAttribute('aria-label', 'Move down');
+
   down.textContent = 'Down';
 
   controls.append(up, down);
@@ -113,6 +117,7 @@ const createRow = (item: Item): HTMLLIElement => {
     const children = document.createElement('ul');
 
     children.dataset.mndwReorderContainer = '';
+
     row.append(children);
   }
 
@@ -139,6 +144,7 @@ const renderRows = (state: ListState, siblings: Item[], topLevel: boolean): HTML
 
     if (row === undefined) {
       row = createRow(item);
+
       state.rows.set(item.id, row);
     }
 
@@ -152,7 +158,9 @@ const renderRows = (state: ListState, siblings: Item[], topLevel: boolean): HTML
     }
 
     row.dataset.mndwReorderLabel = item.label;
+
     handle.setAttribute('aria-label', `Reorder ${item.label}`);
+
     handle.textContent = '↕';
     label.textContent = item.label;
     up.disabled = topLevel && index === 0;
@@ -185,30 +193,36 @@ const createList = (root: HTMLUListElement, items: Item[]): ListState => {
   state.render = () => {
     reconcileRows(root, renderRows(state, items, true));
   };
+
   state.render();
-  attachReorder(root, {
-    onMove: (move) => {
-      const source = siblingsOf(items, move.from.parentId);
-      const destination = siblingsOf(items, move.to.parentId);
+  attachReorder(
+    root,
+    {
+      onMove: (move) => {
+        const source = siblingsOf(items, move.from.parentId);
+        const destination = siblingsOf(items, move.to.parentId);
 
-      if (source === undefined || destination === undefined) {
-        return false;
-      }
+        if (source === undefined || destination === undefined) {
+          return false;
+        }
 
-      const [moving] = source.splice(move.from.index, 1);
+        const [moving] = source.splice(move.from.index, 1);
 
-      if (moving === undefined) {
-        return false;
-      }
+        if (moving === undefined) {
+          return false;
+        }
 
-      destination.splice(move.to.index, 0, moving);
-      state.lastMove = move;
-      state.moveCount += 1;
-      state.render();
+        destination.splice(move.to.index, 0, moving);
 
-      return true;
+        state.lastMove = move;
+        state.moveCount += 1;
+
+        state.render();
+
+        return true;
+      },
     },
-  });
+  );
 
   return state;
 };
@@ -218,8 +232,11 @@ const makeRoot = (parent: ParentNode, id: string, label: string): HTMLUListEleme
 
   root.id = `${id}-list`;
   root.dataset.fixtureList = id;
+
   root.setAttribute('aria-label', label);
+
   root.tabIndex = -1;
+
   parent.appendChild(root);
 
   return root;
@@ -235,32 +252,51 @@ const requireList = (selector: string): HTMLUListElement => {
   return list;
 };
 
-const flat = createList(requireList('#flat-list'), [
-  {id: 'flat-a', label: 'Alpha'},
-  {id: 'flat-b', label: 'Bravo'},
-  {id: 'flat-c', label: 'Charlie'},
-  {id: 'flat-d', label: 'Delta'},
-]);
+const flat = createList(
+  requireList('#flat-list'),
+  [
+    {id: 'flat-a', label: 'Alpha'},
+    {id: 'flat-b', label: 'Bravo'},
+    {id: 'flat-c', label: 'Charlie'},
+    {id: 'flat-d', label: 'Delta'},
+  ],
+);
 
-const groups = createList(requireList('#group-list'), [
-  {id: 'group-free', label: 'Free row'},
-  {
-    id: 'group-main',
-    label: 'Full group',
-    children: [
-      {id: 'group-one', label: 'One'},
-      {id: 'group-two', label: 'Two'},
-    ],
+const groups = createList(
+  requireList('#group-list'),
+  [
+    {
+      id: 'group-free',
+      label: 'Free row',
+    },
+    {
+      id: 'group-main',
+      label: 'Full group',
+      children: [
+        {id: 'group-one', label: 'One'},
+        {id: 'group-two', label: 'Two'},
+      ],
+    },
+    {
+      id: 'group-empty',
+      label: 'Empty group',
+      children: [],
+    },
+    {
+      id: 'group-after',
+      label: 'After groups',
+    },
+  ],
+);
+
+const scrollItems: Item[] = Array.from(
+  {length: 24},
+  (_, index) => {
+    const number = String(index).padStart(2, '0');
+
+    return {id: `scroll-${number}`, label: `Scroll row ${number}`};
   },
-  {id: 'group-empty', label: 'Empty group', children: []},
-  {id: 'group-after', label: 'After groups'},
-]);
-
-const scrollItems: Item[] = Array.from({length: 24}, (_, index) => {
-  const number = String(index).padStart(2, '0');
-
-  return {id: `scroll-${number}`, label: `Scroll row ${number}`};
-});
+);
 
 const scroll = createList(requireList('#scroll-list'), scrollItems);
 const shadowHost = document.querySelector<HTMLElement>('#shadow-host');
@@ -273,34 +309,50 @@ const shadow = shadowHost.attachShadow({mode: 'open'});
 const shadowStyle = document.createElement('style');
 
 shadowStyle.textContent = LIST_STYLE;
+
 shadow.append(shadowStyle);
 
-const shadowList = createList(makeRoot(shadow, 'shadow', 'Shadow items'), [
-  {id: 'shadow-a', label: 'Shadow Alpha'},
-  {id: 'shadow-b', label: 'Shadow Bravo'},
-  {id: 'shadow-c', label: 'Shadow Charlie'},
-]);
+const shadowList = createList(
+  makeRoot(shadow, 'shadow', 'Shadow items'),
+  [
+    {id: 'shadow-a', label: 'Shadow Alpha'},
+    {id: 'shadow-b', label: 'Shadow Bravo'},
+    {id: 'shadow-c', label: 'Shadow Charlie'},
+  ],
+);
 
-const rtl = createList(requireList('#rtl-list'), [
-  {id: 'rtl-before', label: 'Before group'},
-  {
-    id: 'rtl-group',
-    label: 'Right to left group',
-    children: [
-      {id: 'rtl-child-a', label: 'Nested Alpha'},
-      {id: 'rtl-child-b', label: 'Nested Bravo'},
-    ],
-  },
-  {id: 'rtl-after', label: 'After group'},
-]);
+const rtl = createList(
+  requireList('#rtl-list'),
+  [
+    {
+      id: 'rtl-before',
+      label: 'Before group',
+    },
+    {
+      id: 'rtl-group',
+      label: 'Right to left group',
+      children: [
+        {id: 'rtl-child-a', label: 'Nested Alpha'},
+        {id: 'rtl-child-b', label: 'Nested Bravo'},
+      ],
+    },
+    {
+      id: 'rtl-after',
+      label: 'After group',
+    },
+  ],
+);
 
 let escapeBubbles = 0;
 
-document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') {
-    escapeBubbles += 1;
-  }
-});
+document.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.key === 'Escape') {
+      escapeBubbles += 1;
+    }
+  },
+);
 
 window.reorderFixture = {
   shape: (listId) => {

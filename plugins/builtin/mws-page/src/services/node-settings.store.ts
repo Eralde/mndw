@@ -351,6 +351,7 @@ export class NodeSettingsStore {
     this.reconciliationFields = draft === null
       ? new Map()
       : new Map(fields.map((field) => [field, cloneDraft(draft)]));
+
     this.reconciliation.set('loading');
     this.reconciliationError.set(null);
   }
@@ -413,7 +414,9 @@ export class NodeSettingsStore {
 
     this.loadState.set('ready');
     this.segmentsState.set('ready');
+
     this.reconciliationFields = new Map();
+
     this.endReconciliation(allConfirmed ? null : 'The device did not confirm every requested setting.');
   }
 

@@ -74,8 +74,11 @@ function unmountPluginContextFixtures(): void {
 
 function mountWidget(i18n = createTestI18n(enCatalog)): void {
   host = document.createElement('div');
+
   document.body.append(host);
+
   app = createApp(App, {ctx: createContext(i18n)});
+
   app.mount(host);
 }
 
@@ -139,11 +142,13 @@ function setOffline(value: boolean): void {
   const toggle = offlineToggle();
 
   toggle.checked = value;
+
   toggle.dispatchEvent(new Event('change', {bubbles: true}));
 }
 
 beforeEach(() => {
   vi.useFakeTimers();
+
   queue = vi.fn((_query: RciQuery): Observable<unknown> => of(fixture));
   deviceComponents = [];
   store = new Map();
@@ -155,14 +160,19 @@ beforeEach(() => {
   });
   overlayOpen = vi.fn();
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+
   vi.mocked(openSettingsDialog).mockClear();
 });
 
 afterEach(() => {
   app?.unmount();
+
   app = null;
+
   unmountPluginContextFixtures();
+
   pluginContextFixtures.length = 0;
+
   host?.remove();
   warn.mockRestore();
   vi.useRealTimers();
@@ -171,6 +181,7 @@ afterEach(() => {
 describe('initial render', () => {
   it('shows the loading copy and a bare header before the first response', () => {
     queue = vi.fn(() => new Observable<unknown>(() => {}));
+
     mountWidget();
 
     expect(text()).toContain('Loading clients…');
@@ -213,10 +224,13 @@ describe('locale reactivity', () => {
 
     expect(currentTileTitle()).toBe('Clients EN');
     expect(host.querySelector('.clients-widget__header > span')).toBeNull();
-    i18n.setLocale('ru', {
-      'title': 'Клиенты RU',
-      'show-offline': 'Не в сети RU',
-    });
+    i18n.setLocale(
+      'ru',
+      {
+        'title': 'Клиенты RU',
+        'show-offline': 'Не в сети RU',
+      },
+    );
     await nextTick();
 
     expect(currentTileTitle()).toBe('Клиенты RU');
@@ -294,7 +308,9 @@ describe('polling', () => {
     expect(queue).toHaveBeenCalledTimes(2);
 
     app?.unmount();
+
     app = null;
+
     unmountPluginContextFixtures();
     vi.advanceTimersByTime(30_000);
     await flush();
@@ -305,6 +321,7 @@ describe('polling', () => {
 describe('errors', () => {
   it('shows the table error when the first fetch fails', async () => {
     queue = vi.fn(() => throwError(() => new Error('offline')));
+
     mountWidget();
     await flush();
 
@@ -379,6 +396,7 @@ describe('errors', () => {
 
   it('recovers on a later success after an initial failure', async () => {
     queue = vi.fn(() => throwError(() => new Error('offline')));
+
     mountWidget();
     await flush();
     expect(text()).toContain('Failed to show device list');
@@ -395,6 +413,7 @@ describe('errors', () => {
 describe('empty states', () => {
   it('distinguishes active-only from show-offline', async () => {
     queue = vi.fn(() => of({host: []}));
+
     mountWidget();
     await flush();
 
@@ -420,6 +439,7 @@ describe('mws members', () => {
           },
       )
     );
+
     mountWidget();
     await flush();
 
@@ -440,6 +460,7 @@ describe('cell formatting', () => {
 
   it('renders a dash for null values', async () => {
     queue = vi.fn(() => of({host: [{mac: '02:00:00:00:00:01', name: 'Bare', active: true}]}));
+
     mountWidget();
     await flush();
 
@@ -618,6 +639,7 @@ describe('storage', () => {
 
   it('stays usable when a write rejects, without showing a table error', async () => {
     storageSet = vi.fn().mockRejectedValue(new Error('quota'));
+
     mountWidget();
     await flush();
 
@@ -710,6 +732,7 @@ describe('settings', () => {
     queue = vi.fn(() =>
       of({host: [{mac: '02:00:00:00:00:01', name: 'Wi-Fi', active: true, mws: {ap: 'ap-1', rssi: -50, txrate: 300}}]})
     );
+
     mountWidget();
     await flush();
 

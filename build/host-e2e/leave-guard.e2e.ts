@@ -16,9 +16,13 @@ async function openPageAFrom(page: Page, path: '/b' | '/c'): Promise<void> {
 async function trackPopstateLocations(page: Page): Promise<void> {
   await page.evaluate(() => {
     window.leaveGuardPopUrls = [];
-    window.addEventListener('popstate', () => {
-      window.leaveGuardPopUrls?.push(`${location.pathname}${location.search}${location.hash}`);
-    });
+
+    window.addEventListener(
+      'popstate',
+      () => {
+        window.leaveGuardPopUrls?.push(`${location.pathname}${location.search}${location.hash}`);
+      },
+    );
   });
 }
 

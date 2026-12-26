@@ -50,12 +50,14 @@ describe('ScrollbarController', () => {
     const first = host.viewport();
 
     host.withViewport = false;
+
     host.requestUpdate();
     await host.updateComplete;
 
     expect(first && isScrollbarActive(first)).toBe(false);
 
     host.withViewport = true;
+
     host.requestUpdate();
     await host.updateComplete;
 

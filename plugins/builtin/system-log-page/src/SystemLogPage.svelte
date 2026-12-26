@@ -110,6 +110,7 @@ function browserDownload(): DownloadBrowser {
 function downloadAll(): void {
   try {
     downloadLog(records, browserDownload());
+
     downloadError = '';
   } catch (error) {
     downloadError = error instanceof Error
@@ -159,6 +160,7 @@ async function requestClear(): Promise<void> {
     }
 
     await firstValueFrom(api.clearLog());
+
     records = reconciler?.reset() ?? [];
     clearError = '';
   } catch (error) {
@@ -180,10 +182,12 @@ onMount(() => {
     },
     onState: updateConnectionState,
   });
+
   connection.start();
 
   return () => {
     connection?.dispose();
+
     connection = undefined;
   };
 });
@@ -241,18 +245,24 @@ onMount(() => {
           data-connection-error
         >
           {
-            t('status.connection.error-detail', {
-              message: streamError,
-            })
+            t(
+              'status.connection.error-detail',
+              {
+                message: streamError,
+              },
+            )
           }
         </span>
       {/if}
       {#if reconnectSeconds > 0}
         <span data-reconnect-countdown>
           {
-            t('status.connection.retry-countdown', {
-              seconds: reconnectSeconds,
-            })
+            t(
+              'status.connection.retry-countdown',
+              {
+                seconds: reconnectSeconds,
+              },
+            )
           }
         </span>
       {/if}

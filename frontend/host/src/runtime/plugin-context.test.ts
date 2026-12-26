@@ -124,8 +124,10 @@ class ContextTickerWorker {
 
 beforeEach(() => {
   hostServices.theme.setTheme('dark');
+
   ContextTickerWorker.instances.length = 0;
   gatheringValue = null;
+
   gatheringListeners.clear();
 });
 
@@ -280,13 +282,16 @@ describe('sandbox plugin event capabilities', () => {
 
 describe('createPluginContext', () => {
   it('exposes a frozen synchronous translator backed by the host catalog cell', () => {
-    const cell = createPluginCatalogService().createPluginCatalogCell({
-      name: 'demo',
-      revision: '1.0.0',
-      baseUrl: '/plugins/demo',
-      defaultLocale: 'en',
-      locales: {en: 'i18n/en.json'},
-    }, 'en');
+    const cell = createPluginCatalogService().createPluginCatalogCell(
+      {
+        name: 'demo',
+        revision: '1.0.0',
+        baseUrl: '/plugins/demo',
+        defaultLocale: 'en',
+        locales: {en: 'i18n/en.json'},
+      },
+      'en',
+    );
 
     cell.commit({
       hostLocale: 'en',
@@ -356,10 +361,13 @@ describe('createPluginContext', () => {
     vi.stubGlobal(
       'fetch',
       vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-        new Response(JSON.stringify({error: {code: 'UNAUTHORIZED', message: 'no session'}}), {
-          status: 401,
-          headers: {'X-Mndw-Error': '1'},
-        }),
+        new Response(
+          JSON.stringify({error: {code: 'UNAUTHORIZED', message: 'no session'}}),
+          {
+            status: 401,
+            headers: {'X-Mndw-Error': '1'},
+          },
+        ),
       ),
     );
 
@@ -579,6 +587,7 @@ describe('createPluginContext', () => {
     const actions = [action];
 
     context.tile.setActions(actions);
+
     action.label = 'Changed';
 
     const received = setActions.mock.calls[0]?.[0];
@@ -1111,6 +1120,7 @@ describe('palette access', () => {
     const next = JSON.parse(JSON.stringify(MNDW_TOKENS)) as PaletteTokenMap;
 
     next.dark.accent = '#ff0000';
+
     service.previewOverride(next);
 
     expect(seen).toHaveLength(2);
@@ -1447,16 +1457,22 @@ describe('plugin toast facade', () => {
     const thrown = new Error('sync failure');
     const rejected = new Error('async failure');
 
-    handle.context.toast.error('sync', {
-      duration: 0,
-      action: {label: 'Retry', onAction: (): void => {
-        throw thrown;
-      }},
-    });
-    handle.context.toast.error('async', {
-      duration: 0,
-      action: {label: 'Retry', onAction: async (): Promise<void> => Promise.reject(rejected)},
-    });
+    handle.context.toast.error(
+      'sync',
+      {
+        duration: 0,
+        action: {label: 'Retry', onAction: (): void => {
+          throw thrown;
+        }},
+      },
+    );
+    handle.context.toast.error(
+      'async',
+      {
+        duration: 0,
+        action: {label: 'Retry', onAction: async (): Promise<void> => Promise.reject(rejected)},
+      },
+    );
 
     const actions = toast.toasts.map(({action}) => action?.onAction());
 

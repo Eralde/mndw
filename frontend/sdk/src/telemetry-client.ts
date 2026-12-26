@@ -92,6 +92,7 @@ export class TelemetryError extends Error {
 
   constructor(status: number, message: string) {
     super(message);
+
     this.name = 'TelemetryError';
     this.status = status;
   }
@@ -313,11 +314,14 @@ export function createTelemetryClient(
     decoder: (value: unknown) => T,
     options: TelemetryRequestOptions,
   ): Promise<T> => {
-    const response = await fetchImpl(url, {
-      method: 'GET',
-      cache: 'no-store',
-      signal: options.signal,
-    });
+    const response = await fetchImpl(
+      url,
+      {
+        method: 'GET',
+        cache: 'no-store',
+        signal: options.signal,
+      },
+    );
 
     if (!response.ok) {
       throw new TelemetryError(response.status, options.unavailableMessage);

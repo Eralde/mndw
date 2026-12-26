@@ -67,9 +67,11 @@ export function copyUsingExecCommand(value: string): boolean {
 
   textarea.value = value;
   textarea.readOnly = true;
+
   textarea.setAttribute('readonly', '');
   textarea.setAttribute('aria-hidden', 'true');
   textarea.setAttribute('tabindex', '-1');
+
   textarea.style.position = 'fixed';
   textarea.style.top = '-9999px';
   textarea.style.left = '-9999px';
@@ -84,6 +86,7 @@ export function copyUsingExecCommand(value: string): boolean {
     textarea.focus({preventScroll: true});
     textarea.select();
     textarea.setSelectionRange(0, value.length);
+
     copied = document.execCommand('copy');
   } catch (ex) {
     console.error(`${LOG_PREFIX} document.execCommand('copy') failed`, ex);

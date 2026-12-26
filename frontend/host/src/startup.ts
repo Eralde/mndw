@@ -39,6 +39,7 @@ export async function initialize(deps: StartupDeps): Promise<void> {
 
   deps.subscribeAuthErrors(() => {
     authErrorReceived = true;
+
     deps.resetToLogin();
   });
 

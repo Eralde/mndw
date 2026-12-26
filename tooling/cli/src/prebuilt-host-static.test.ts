@@ -13,10 +13,12 @@ describe('prebuiltHost static middleware', () => {
 
   afterEach(async () => {
     await server?.close();
+
     server = undefined;
 
     if (root !== undefined) {
       rmSync(root, {recursive: true, force: true});
+
       root = undefined;
     }
   });
@@ -40,6 +42,7 @@ describe('prebuiltHost static middleware', () => {
       plugins: [prebuiltHost(hostDir)],
       server: {host: '127.0.0.1', port: 0, strictPort: true},
     });
+
     await server.listen();
 
     const address = server.httpServer?.address();

@@ -197,7 +197,9 @@ $effect(() => {
   loading = false;
   loadError = '';
   refreshError = '';
+
   clearSatisfiedNotices(plugins);
+
   reloadPrompt = reloadPrompt || hasRuntimeVersionMismatch(plugins);
 });
 
@@ -212,6 +214,7 @@ async function load(): Promise<void> {
       plugins = listed;
       reloadPrompt = reloadPrompt || hasRuntimeVersionMismatch(listed);
       refreshError = '';
+
       clearSatisfiedNotices(listed);
     }
   } catch (caught) {
@@ -236,11 +239,14 @@ async function refresh(): Promise<boolean> {
       loadError = '';
       refreshError = '';
       loading = false;
+
       clearSatisfiedNotices(listed);
       // Installing, updating or deleting changes what the catalog row offers; this reads the stored copy only.
       void catalog?.reload();
       const sync = syncPlugins(listed);
+
       services.router.refresh(services.registry);
+
       reloadRequired = await sync;
 
       if (reloadRequired) {
@@ -249,6 +255,7 @@ async function refresh(): Promise<boolean> {
 
       reloadPrompt = reloadPrompt || reloadRequired
         || hasRuntimeVersionMismatch(listed);
+
       services.router.refresh(services.registry);
     }
   } catch (caught) {
@@ -289,28 +296,37 @@ async function mutate(
   }
 
   rowStates.set(name, {state: 'working', message: '', operation});
+
   let succeeded = false;
 
   try {
     await run();
+
     succeeded = true;
+
     rowStates.delete(name);
     await refreshAfterMutation();
   } catch (caught) {
     const outcome = classifyMutationFailure(caught);
 
     if (outcome === 'rejected-maintenance') {
-      rowStates.set(name, {
-        state: 'notice-rejected',
-        message: hostT('settings.plugin-manager.maintenance-busy'),
-        operation,
-      });
+      rowStates.set(
+        name,
+        {
+          state: 'notice-rejected',
+          message: hostT('settings.plugin-manager.maintenance-busy'),
+          operation,
+        },
+      );
     } else if (outcome === 'ambiguous') {
-      rowStates.set(name, {
-        state: 'reconciling',
-        message: hostT('settings.plugin-manager.confirming-state'),
-        operation,
-      });
+      rowStates.set(
+        name,
+        {
+          state: 'reconciling',
+          message: hostT('settings.plugin-manager.confirming-state'),
+          operation,
+        },
+      );
 
       try {
         const result = await reconcile(
@@ -322,27 +338,38 @@ async function mutate(
 
         if (result === 'ok') {
           rowStates.delete(name);
+
           succeeded = true;
+
           await refreshAfterMutation();
         } else if (result === 'notice-finishing') {
-          rowStates.set(name, {
-            state: 'notice-finishing',
-            message: hostT('settings.plugin-manager.operation-finishing'),
-            operation,
-          });
+          rowStates.set(
+            name,
+            {
+              state: 'notice-finishing',
+              message: hostT('settings.plugin-manager.operation-finishing'),
+              operation,
+            },
+          );
         } else {
-          rowStates.set(name, {
-            state: 'outcome-unknown',
-            message: hostT('settings.plugin-manager.outcome-unknown'),
-            operation,
-          });
+          rowStates.set(
+            name,
+            {
+              state: 'outcome-unknown',
+              message: hostT('settings.plugin-manager.outcome-unknown'),
+              operation,
+            },
+          );
         }
       } catch (reconcileError) {
-        rowStates.set(name, {
-          state: 'outcome-unknown',
-          message: formatError(reconcileError),
-          operation,
-        });
+        rowStates.set(
+          name,
+          {
+            state: 'outcome-unknown',
+            message: formatError(reconcileError),
+            operation,
+          },
+        );
       }
     } else {
       // The staged archive is no longer the one the operator was shown: the reloaded list shows the current one.
@@ -351,23 +378,29 @@ async function mutate(
         && caught instanceof MgmtError
         && caught.code === 'CONFLICT';
 
-      rowStates.set(name, {
-        state: 'error',
-        message: updateChanged
-          ? hostT('settings.plugin-manager.update-changed')
-          : updateFailureMessage(operation, caught)
-            ?? formatError(caught),
-        operation,
-      });
+      rowStates.set(
+        name,
+        {
+          state: 'error',
+          message: updateChanged
+            ? hostT('settings.plugin-manager.update-changed')
+            : updateFailureMessage(operation, caught)
+              ?? formatError(caught),
+          operation,
+        },
+      );
       await refresh();
 
       // Nothing waits any more: another tab decided it first, so there is nothing to review again.
       if (updateChanged && plugins.find((plugin) => plugin.name === name)?.pendingUpdate === undefined) {
-        rowStates.set(name, {
-          state: 'error',
-          message: hostT('settings.plugin-manager.update-already-decided'),
-          operation,
-        });
+        rowStates.set(
+          name,
+          {
+            state: 'error',
+            message: hostT('settings.plugin-manager.update-already-decided'),
+            operation,
+          },
+        );
       }
     }
   } finally {
@@ -550,22 +583,28 @@ async function remove(
   const clearStorageIfRemoved = (): void => {
     if (deleteData && !browserStorageCleared) {
       clearPluginStorage(name);
+
       browserStorageCleared = true;
     }
   };
-  const succeeded = await mutate(name, {kind: 'delete'}, async () => {
-    const result = await client.deletePlugin(
-      name,
-      {
-        deleteData,
-        deletePackages: deletePackages && packages.length > 0,
-        packages,
-      },
-    );
-    dataKept = result.dataKept;
-    packageResults = result.packages;
-    clearStorageIfRemoved();
-  });
+  const succeeded = await mutate(
+    name,
+    {kind: 'delete'},
+    async () => {
+      const result = await client.deletePlugin(
+        name,
+        {
+          deleteData,
+          deletePackages: deletePackages && packages.length > 0,
+          packages,
+        },
+      );
+      dataKept = result.dataKept;
+      packageResults = result.packages;
+
+      clearStorageIfRemoved();
+    },
+  );
 
   // An ambiguous request can throw inside mutate and still reconcile to a deleted plugin.
   if (succeeded) {
@@ -747,20 +786,26 @@ onMount(() => {
                   <dt>{hostT('settings.plugin-manager.one-off-runs')}</dt>
                   <dd>
                     {
-                      hostT('settings.plugin-manager.one-off-runs-value', {
-                        current: runtimeLimits.currentExec,
-                        total: runtimeLimits.maxConcurrentExecTotal,
-                        perPlugin: runtimeLimits.maxConcurrentExecPerPlugin,
-                      })
+                      hostT(
+                        'settings.plugin-manager.one-off-runs-value',
+                        {
+                          current: runtimeLimits.currentExec,
+                          total: runtimeLimits.maxConcurrentExecTotal,
+                          perPlugin: runtimeLimits.maxConcurrentExecPerPlugin,
+                        },
+                      )
                     }
                   </dd>
                   <dt>{hostT('settings.plugin-manager.long-running')}</dt>
                   <dd>
                     {
-                      hostT('settings.plugin-manager.long-running-value', {
-                        current: runtimeLimits.reservedServices,
-                        total: runtimeLimits.maxSupervisedServices,
-                      })
+                      hostT(
+                        'settings.plugin-manager.long-running-value',
+                        {
+                          current: runtimeLimits.reservedServices,
+                          total: runtimeLimits.maxSupervisedServices,
+                        },
+                      )
                     }
                   </dd>
                   <dt>{hostT('settings.plugin-manager.protocol-versions')}</dt>
@@ -779,9 +824,12 @@ onMount(() => {
             {#if !runtimeLimits && runtimeError}
               <p>
                 {
-                  hostT('settings.plugin-manager.runtime-status-unavailable', {
-                    error: runtimeError,
-                  })
+                  hostT(
+                    'settings.plugin-manager.runtime-status-unavailable',
+                    {
+                      error: runtimeError,
+                    },
+                  )
                 }
               </p>
             {/if}
@@ -822,8 +870,11 @@ onMount(() => {
           () => client.disablePlugin(name),
         )}
         onCapabilityChange={(name, capability, enabled) =>
-        mutate(name, {kind: 'capability', capability, enabled}, () =>
-          client.setPluginCapability(name, capability, enabled))}
+        mutate(
+          name,
+          {kind: 'capability', capability, enabled},
+          () => client.setPluginCapability(name, capability, enabled),
+        )}
         onRestart={(name) => mutate(name, {kind: 'restart'}, () => client.restartPlugin(name))}
         onDelete={remove}
         onRequestConfirm={requestDeleteConfirm}

@@ -62,6 +62,7 @@ export function createTickerPool(workerFactory: WorkerFactory = createWorker): T
 
     worker = undefined;
     currentWorker.onmessage = null;
+
     currentWorker.terminate();
   };
 
@@ -104,10 +105,12 @@ export function createTickerPool(workerFactory: WorkerFactory = createWorker): T
 
       if (handle.running) {
         handle.running = false;
+
         worker?.postMessage({command: 'stop', id: handle.id});
       }
 
       handle.destroyed = true;
+
       handles.delete(handle.id);
       lifetimeSubscription.unsubscribe();
       handle.subject.complete();
@@ -124,6 +127,7 @@ export function createTickerPool(workerFactory: WorkerFactory = createWorker): T
 
         handle.interval = intervalMs;
         handle.running = true;
+
         ensureWorker().postMessage({command: 'start', id: handle.id, interval: intervalMs});
       },
       setInterval: (intervalMs): void => {
@@ -143,6 +147,7 @@ export function createTickerPool(workerFactory: WorkerFactory = createWorker): T
         }
 
         handle.running = false;
+
         worker?.postMessage({command: 'stop', id: handle.id});
         terminateWorkerIfIdle();
       },

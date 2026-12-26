@@ -73,83 +73,92 @@ const settle = async (page: Page): Promise<void> => {
 };
 
 const metrics = async (page: Page, id: string): Promise<Metrics> => {
-  return page.evaluate((hostId) => {
-    const host = document.getElementById(hostId) as HTMLElement;
+  return page.evaluate(
+    (hostId) => {
+      const host = document.getElementById(hostId) as HTMLElement;
 
-    return {
-      offsetWidth: host.offsetWidth,
-      clientWidth: host.clientWidth,
-      offsetHeight: host.offsetHeight,
-      clientHeight: host.clientHeight,
-      scrollWidth: host.scrollWidth,
-      scrollHeight: host.scrollHeight,
-    };
-  }, id);
+      return {
+        offsetWidth: host.offsetWidth,
+        clientWidth: host.clientWidth,
+        offsetHeight: host.offsetHeight,
+        clientHeight: host.clientHeight,
+        scrollWidth: host.scrollWidth,
+        scrollHeight: host.scrollHeight,
+      };
+    },
+    id,
+  );
 };
 
 /** Reads only the public DOM (parts and `data-axis`), so the checks survive the move to production code. */
 const snapshot = async (page: Page, id: string): Promise<Snapshot> => {
-  return page.evaluate((hostId) => {
-    const host = document.getElementById(hostId) as HTMLElement;
-    const root = host.shadowRoot as ShadowRoot;
-    const box = (element: Element | null | undefined): Box | null => {
-      if (!element || element.getClientRects().length === 0) {
-        return null;
-      }
+  return page.evaluate(
+    (hostId) => {
+      const host = document.getElementById(hostId) as HTMLElement;
+      const root = host.shadowRoot as ShadowRoot;
+      const box = (element: Element | null | undefined): Box | null => {
+        if (!element || element.getClientRects().length === 0) {
+          return null;
+        }
 
-      const rect = element.getBoundingClientRect();
+        const rect = element.getBoundingClientRect();
+
+        return {
+          left: rect.left,
+          top: rect.top,
+          right: rect.right,
+          bottom: rect.bottom,
+          width: rect.width,
+          height: rect.height,
+        };
+      };
+      const axis = (name: string): AxisBoxes => {
+        const bar = root.querySelector(`[part="scrollbar"][data-axis="${name}"]`);
+
+        return {
+          bar: box(bar),
+          track: box(bar?.querySelector('[part="track"]')),
+          thumb: box(bar?.querySelector('[part="thumb"]')),
+        };
+      };
+      const rect = host.getBoundingClientRect();
+      const left = rect.left + host.clientLeft;
+      const top = rect.top + host.clientTop;
 
       return {
-        left: rect.left,
-        top: rect.top,
-        right: rect.right,
-        bottom: rect.bottom,
-        width: rect.width,
-        height: rect.height,
+        client: {
+          left,
+          top,
+          right: left + host.clientWidth,
+          bottom: top + host.clientHeight,
+          width: host.clientWidth,
+          height: host.clientHeight,
+        },
+        top: host.scrollTop,
+        left: host.scrollLeft,
+        maxTop: host.scrollHeight - host.clientHeight,
+        maxLeft: host.scrollWidth - host.clientWidth,
+        y: axis('y'),
+        x: axis('x'),
+        corner: box(root.querySelector('.corner')),
       };
-    };
-    const axis = (name: string): AxisBoxes => {
-      const bar = root.querySelector(`[part="scrollbar"][data-axis="${name}"]`);
-
-      return {
-        bar: box(bar),
-        track: box(bar?.querySelector('[part="track"]')),
-        thumb: box(bar?.querySelector('[part="thumb"]')),
-      };
-    };
-    const rect = host.getBoundingClientRect();
-    const left = rect.left + host.clientLeft;
-    const top = rect.top + host.clientTop;
-
-    return {
-      client: {
-        left,
-        top,
-        right: left + host.clientWidth,
-        bottom: top + host.clientHeight,
-        width: host.clientWidth,
-        height: host.clientHeight,
-      },
-      top: host.scrollTop,
-      left: host.scrollLeft,
-      maxTop: host.scrollHeight - host.clientHeight,
-      maxLeft: host.scrollWidth - host.clientWidth,
-      y: axis('y'),
-      x: axis('x'),
-      corner: box(root.querySelector('.corner')),
-    };
-  }, id);
+    },
+    id,
+  );
 };
 
 /** Scrolls by a fraction of the range on each axis; RTL `scrollLeft` is negative. */
 const scrollToFraction = async (page: Page, id: string, vertical: number, horizontal: number): Promise<void> => {
-  await page.evaluate(([hostId, fy, fx]) => {
-    const host = document.getElementById(hostId as string) as HTMLElement;
-    const sign = getComputedStyle(host).direction === 'rtl' ? -1 : 1;
+  await page.evaluate(
+    ([hostId, fy, fx]) => {
+      const host = document.getElementById(hostId as string) as HTMLElement;
+      const sign = getComputedStyle(host).direction === 'rtl' ? -1 : 1;
 
-    host.scrollTop = (fy as number) * (host.scrollHeight - host.clientHeight);
-    host.scrollLeft = sign * (fx as number) * (host.scrollWidth - host.clientWidth);
-  }, [id, vertical, horizontal]);
+      host.scrollTop = (fy as number) * (host.scrollHeight - host.clientHeight);
+      host.scrollLeft = sign * (fx as number) * (host.scrollWidth - host.clientWidth);
+    },
+    [id, vertical, horizontal],
+  );
   await settle(page);
 };
 
@@ -278,14 +287,22 @@ test('the sticky layer stays pinned through the full range on both axes without 
 test('a fixed height and a max-height alone both bound the host, and the bar follows', async ({page}) => {
   for (const entry of ENTRIES) {
     const fixed = await mount(page, entry, {style: BOTH, html: BIG});
-    const capped = await mount(page, entry, {
-      style: 'inline-size: 240px; max-block-size: 160px; overflow: auto;',
-      html: BIG,
-    });
-    const short = await mount(page, entry, {
-      style: 'inline-size: 240px; max-block-size: 160px; overflow: auto;',
-      html: '<div style="block-size: 60px"></div>',
-    });
+    const capped = await mount(
+      page,
+      entry,
+      {
+        style: 'inline-size: 240px; max-block-size: 160px; overflow: auto;',
+        html: BIG,
+      },
+    );
+    const short = await mount(
+      page,
+      entry,
+      {
+        style: 'inline-size: 240px; max-block-size: 160px; overflow: auto;',
+        html: '<div style="block-size: 60px"></div>',
+      },
+    );
 
     await settle(page);
 
@@ -309,20 +326,27 @@ test('a fixed height and a max-height alone both bound the host, and the bar fol
 
 test('a height: 100% child fills the host', async ({page}) => {
   for (const entry of ENTRIES) {
-    const id = await mount(page, entry, {
-      style: BOTH,
-      html:
-        '<div class="fill" style="block-size: 100%; inline-size: 640px; background: #fee"><div style="block-size: 600px"></div></div>',
-    });
+    const id = await mount(
+      page,
+      entry,
+      {
+        style: BOTH,
+        html:
+          '<div class="fill" style="block-size: 100%; inline-size: 640px; background: #fee"><div style="block-size: 600px"></div></div>',
+      },
+    );
 
     await settle(page);
 
-    const heights = await page.evaluate((hostId) => {
-      const host = document.getElementById(hostId) as HTMLElement;
-      const fill = host.querySelector('.fill') as HTMLElement;
+    const heights = await page.evaluate(
+      (hostId) => {
+        const host = document.getElementById(hostId) as HTMLElement;
+        const fill = host.querySelector('.fill') as HTMLElement;
 
-      return {fill: fill.getBoundingClientRect().height, client: host.clientHeight};
-    }, id);
+        return {fill: fill.getBoundingClientRect().height, client: host.clientHeight};
+      },
+      id,
+    );
 
     near(heights.fill, heights.client, `${entry}: the child fills the host`, 0.5);
   }
@@ -334,12 +358,15 @@ test('scrollTop and scrollLeft set from outside move the thumbs', async ({page})
 
     await settle(page);
     // GridStack's auto-scroll sets scrollTop on the scroller; the real drag is checked by eye.
-    await page.evaluate((hostId) => {
-      const host = document.getElementById(hostId) as HTMLElement;
+    await page.evaluate(
+      (hostId) => {
+        const host = document.getElementById(hostId) as HTMLElement;
 
-      host.scrollTop = 80;
-      host.scrollLeft = 120;
-    }, id);
+        host.scrollTop = 80;
+        host.scrollLeft = 120;
+      },
+      id,
+    );
     await settle(page);
 
     const middle = await snapshot(page, id);
@@ -348,9 +375,12 @@ test('scrollTop and scrollLeft set from outside move the thumbs', async ({page})
     expectThumbsFollow(middle, false, `${entry} after scrollTop = 80`);
     expect(thumbFraction(middle.y, 'y', false), `${entry}: the vertical thumb left the start`).toBeGreaterThan(0);
 
-    await page.evaluate((hostId) => {
-      (document.getElementById(hostId) as HTMLElement).scrollTo({top: 99999, left: 99999, behavior: 'instant'});
-    }, id);
+    await page.evaluate(
+      (hostId) => {
+        (document.getElementById(hostId) as HTMLElement).scrollTo({top: 99999, left: 99999, behavior: 'instant'});
+      },
+      id,
+    );
     await settle(page);
 
     const end = await snapshot(page, id);
@@ -369,18 +399,26 @@ test('a window capture listener sees the scroll event of the host', async ({page
     const seen: string[] = [];
 
     (window as unknown as SeenWindow).__seen = seen;
-    window.addEventListener('scroll', (event) => {
-      seen.push((event.target as HTMLElement).id ?? '');
-    }, true);
+
+    window.addEventListener(
+      'scroll',
+      (event) => {
+        seen.push((event.target as HTMLElement).id ?? '');
+      },
+      true,
+    );
   });
 
   for (const entry of ENTRIES) {
     const id = await mount(page, entry, {style: BOTH, html: BIG});
 
     await settle(page);
-    await page.evaluate((hostId) => {
-      (document.getElementById(hostId) as HTMLElement).scrollTop = 40;
-    }, id);
+    await page.evaluate(
+      (hostId) => {
+        (document.getElementById(hostId) as HTMLElement).scrollTop = 40;
+      },
+      id,
+    );
     await settle(page);
 
     const seen = await page.evaluate(() => (window as unknown as SeenWindow).__seen);
@@ -488,9 +526,12 @@ test('RTL puts the vertical bar on the left, maps scrollLeft, and follows a late
       expectThumbsFollow(snap, true, `${entry} RTL at ${fraction}`);
     }
 
-    await page.evaluate((hostId) => {
-      (document.getElementById(hostId) as HTMLElement).dir = 'ltr';
-    }, id);
+    await page.evaluate(
+      (hostId) => {
+        (document.getElementById(hostId) as HTMLElement).dir = 'ltr';
+      },
+      id,
+    );
     await settle(page);
 
     const flipped = await snapshot(page, id);
@@ -581,19 +622,22 @@ test('the layer adds no gap in a flex column and takes no grid cell (a finding f
   ];
 
   const positions = async (id: string, within = ''): Promise<number[][]> => {
-    return page.evaluate(([hostId, selector]) => {
-      const host = document.getElementById(hostId) as HTMLElement;
-      const parent = selector === '' ? host : host.querySelector(selector) as HTMLElement;
-      const origin = parent.getBoundingClientRect();
+    return page.evaluate(
+      ([hostId, selector]) => {
+        const host = document.getElementById(hostId) as HTMLElement;
+        const parent = selector === '' ? host : host.querySelector(selector) as HTMLElement;
+        const origin = parent.getBoundingClientRect();
 
-      return Array.from(parent.children).map((child) => {
-        const rect = child.getBoundingClientRect();
+        return Array.from(parent.children).map((child) => {
+          const rect = child.getBoundingClientRect();
 
-        return [rect.left - origin.left, rect.top - origin.top, rect.width, rect.height].map((value) =>
-          Math.round(value)
-        );
-      });
-    }, [id, within]);
+          return [rect.left - origin.left, rect.top - origin.top, rect.width, rect.height].map((value) =>
+            Math.round(value)
+          );
+        });
+      },
+      [id, within],
+    );
   };
 
   for (const entry of ENTRIES) {
@@ -650,16 +694,23 @@ test('on a padded host the bars sit at the scrollport edges, and the gutter vari
 
   for (const entry of ENTRIES) {
     const id = await mount(page, entry, {style: padded, html: BIG});
-    const text = await mount(page, entry, {style: vertical,
-      html: '<div class="body" style="block-size: 480px"></div>'});
+    const text = await mount(
+      page,
+      entry,
+      {style: vertical, html: '<div class="body" style="block-size: 480px"></div>'},
+    );
 
     await settle(page);
 
     // Information only: without the layer's padding compensation, does sticky alone put the bars on the edges?
-    await page.evaluate((hostId) => {
-      window.__scrollProto.options.compensatePadding = false;
-      (document.getElementById(hostId) as HTMLElement).dispatchEvent(new Event('scroll'));
-    }, id);
+    await page.evaluate(
+      (hostId) => {
+        window.__scrollProto.options.compensatePadding = false;
+
+        (document.getElementById(hostId) as HTMLElement).dispatchEvent(new Event('scroll'));
+      },
+      id,
+    );
     await settle(page);
 
     // Bare sticky, no compensation: where do the bars sit at scroll 0 and mid-range? 0 means on the edge. An offset
@@ -680,31 +731,38 @@ test('on a padded host the bars sit at the scrollport edges, and the gutter vari
 
     test.info().annotations.push({type: `${entry}: bare sticky bar offset from the corner (px)`,
       description: offsets.join('; ')});
-    await page.evaluate((hostId) => {
-      window.__scrollProto.options.compensatePadding = true;
-      (document.getElementById(hostId) as HTMLElement).dispatchEvent(new Event('scroll'));
-    }, id);
+    await page.evaluate(
+      (hostId) => {
+        window.__scrollProto.options.compensatePadding = true;
+
+        (document.getElementById(hostId) as HTMLElement).dispatchEvent(new Event('scroll'));
+      },
+      id,
+    );
     await settle(page);
 
     // Evidence for a failure below: what the engine measured and what the layer got. If `translate` is not the
     // negative padding, the style never applied; if it is and the layer is still off, the pin is not where assumed.
-    const diagnosis = await page.evaluate((hostId) => {
-      const host = document.getElementById(hostId) as HTMLElement;
-      const layer = host.shadowRoot?.querySelector('.layer') as HTMLElement;
-      const style = getComputedStyle(layer);
-      const client = host.getBoundingClientRect();
+    const diagnosis = await page.evaluate(
+      (hostId) => {
+        const host = document.getElementById(hostId) as HTMLElement;
+        const layer = host.shadowRoot?.querySelector('.layer') as HTMLElement;
+        const style = getComputedStyle(layer);
+        const client = host.getBoundingClientRect();
 
-      return {
-        stickyBase: window.__scrollProto.stickyBase,
-        translate: style.translate,
-        insetTop: style.top,
-        insetLeft: style.left,
-        layerFromCorner: [
-          layer.getBoundingClientRect().left - client.left,
-          layer.getBoundingClientRect().top - client.top,
-        ],
-      };
-    }, id);
+        return {
+          stickyBase: window.__scrollProto.stickyBase,
+          translate: style.translate,
+          insetTop: style.top,
+          insetLeft: style.left,
+          layerFromCorner: [
+            layer.getBoundingClientRect().left - client.left,
+            layer.getBoundingClientRect().top - client.top,
+          ],
+        };
+      },
+      id,
+    );
 
     test.info().annotations.push({type: `${entry}: layer diagnosis at scroll 0`,
       description: JSON.stringify(diagnosis)});
@@ -714,24 +772,30 @@ test('on a padded host the bars sit at the scrollport edges, and the gutter vari
       expectPinned(await snapshot(page, id), `${entry} padded at ${fraction}`);
     }
 
-    const gutter = await page.evaluate((hostId) => {
-      const style = getComputedStyle(document.getElementById(hostId) as HTMLElement);
+    const gutter = await page.evaluate(
+      (hostId) => {
+        const style = getComputedStyle(document.getElementById(hostId) as HTMLElement);
 
-      return {variable: style.getPropertyValue('--mndw-scrollbar-gutter').trim(), paddingRight: style.paddingRight};
-    }, text);
+        return {variable: style.getPropertyValue('--mndw-scrollbar-gutter').trim(), paddingRight: style.paddingRight};
+      },
+      text,
+    );
 
     expect(gutter.variable, `${entry}: the variable resolves on the host`).not.toBe('');
     expect(gutter.paddingRight, `${entry}: 1rem + the ${BAR}px gutter`).toBe(`${16 + BAR}px`);
 
-    const overlap = await page.evaluate((hostId) => {
-      const host = document.getElementById(hostId) as HTMLElement;
-      const bar = host.shadowRoot?.querySelector('[part="scrollbar"][data-axis="y"]');
+    const overlap = await page.evaluate(
+      (hostId) => {
+        const host = document.getElementById(hostId) as HTMLElement;
+        const bar = host.shadowRoot?.querySelector('[part="scrollbar"][data-axis="y"]');
 
-      return {
-        contentRight: (host.querySelector('.body') as HTMLElement).getBoundingClientRect().right,
-        barLeft: bar?.getBoundingClientRect().left ?? Number.NaN,
-      };
-    }, text);
+        return {
+          contentRight: (host.querySelector('.body') as HTMLElement).getBoundingClientRect().right,
+          barLeft: bar?.getBoundingClientRect().left ?? Number.NaN,
+        };
+      },
+      text,
+    );
 
     expect(overlap.contentRight, `${entry}: content ends before the bar`).toBeLessThanOrEqual(overlap.barLeft + 0.5);
 
@@ -749,24 +813,32 @@ test('on a padded host the bars sit at the scrollport edges, and the gutter vari
 
 test('a fixed-size child whose content grows shows the bar after pointerenter, without a scroll', async ({page}) => {
   for (const entry of ENTRIES) {
-    const id = await mount(page, entry, {
-      style: 'inline-size: 240px; block-size: 160px; overflow-y: auto;',
-      // margin: 0, or the paragraph's margin collapses out of the 100% child and pushes it 16 px past the host
-      // (in an earlier run that overflow, not the layer, showed the bar before the content grew).
-      html: '<div class="child" style="block-size: 100%"><p style="margin: 0">short</p></div>',
-    });
+    const id = await mount(
+      page,
+      entry,
+      {
+        style: 'inline-size: 240px; block-size: 160px; overflow-y: auto;',
+        // margin: 0, or the paragraph's margin collapses out of the 100% child and pushes it 16 px past the host
+        // (in an earlier run that overflow, not the layer, showed the bar before the content grew).
+        html: '<div class="child" style="block-size: 100%"><p style="margin: 0">short</p></div>',
+      },
+    );
 
     await page.mouse.move(1, 1);
     await settle(page);
     expect((await snapshot(page, id)).y.bar, `${entry}: no bar while the content fits`).toBeNull();
 
     // Grows inside a fixed-size child: neither the host nor the child changes size, so no observer fires.
-    await page.evaluate((hostId) => {
-      const grown = document.createElement('div');
+    await page.evaluate(
+      (hostId) => {
+        const grown = document.createElement('div');
 
-      grown.style.blockSize = '600px';
-      (document.getElementById(hostId) as HTMLElement).querySelector('.child')?.append(grown);
-    }, id);
+        grown.style.blockSize = '600px';
+
+        (document.getElementById(hostId) as HTMLElement).querySelector('.child')?.append(grown);
+      },
+      id,
+    );
     await settle(page);
 
     const visibleBefore = (await snapshot(page, id)).y.bar !== null;
@@ -776,23 +848,30 @@ test('a fixed-size child whose content grows shows the bar after pointerenter, w
     const box = must(await page.locator(`#${id}`).boundingBox(), 'host box');
 
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, {steps: 4});
-    await expect.poll(async () => (await snapshot(page, id)).y.bar !== null, {
-      message: `${entry}: bar after pointerenter`,
-    })
+    await expect.poll(
+      async () => (await snapshot(page, id)).y.bar !== null,
+      {
+        message: `${entry}: bar after pointerenter`,
+      },
+    )
       .toBe(true);
   }
 });
 
 test('clicks and selections reach the content, and a content sticky header sits under the bar', async ({page}) => {
   for (const entry of ENTRIES) {
-    const id = await mount(page, entry, {
-      style: 'inline-size: 240px; block-size: 160px; overflow-y: auto;',
-      html:
-        '<header class="sticky" style="position: sticky; top: 0; z-index: 1; block-size: 24px; background: #cdd">Sticky</header>'
-        + '<p class="text" style="margin: 0">Selectable words under the layer</p>'
-        + '<button class="press" style="margin-block: 8px" onclick="this.dataset.clicks = String(Number(this.dataset.clicks ?? 0) + 1)">Press</button>'
-        + '<div style="block-size: 480px"></div>',
-    });
+    const id = await mount(
+      page,
+      entry,
+      {
+        style: 'inline-size: 240px; block-size: 160px; overflow-y: auto;',
+        html:
+          '<header class="sticky" style="position: sticky; top: 0; z-index: 1; block-size: 24px; background: #cdd">Sticky</header>'
+          + '<p class="text" style="margin: 0">Selectable words under the layer</p>'
+          + '<button class="press" style="margin-block: 8px" onclick="this.dataset.clicks = String(Number(this.dataset.clicks ?? 0) + 1)">Press</button>'
+          + '<div style="block-size: 480px"></div>',
+      },
+    );
 
     await settle(page);
 
@@ -816,16 +895,19 @@ test('clicks and selections reach the content, and a content sticky header sits 
 
     const snap = await snapshot(page, id);
     const bar = must(snap.y.bar, 'vertical bar');
-    const hits = await page.evaluate(([hostId, x, y, offset]) => {
-      const element = document.getElementById(hostId as string) as HTMLElement;
-      const barHit = element.shadowRoot?.elementFromPoint(x as number, y as number);
-      const headerHit = document.elementFromPoint((x as number) - (offset as number), y as number);
+    const hits = await page.evaluate(
+      ([hostId, x, y, offset]) => {
+        const element = document.getElementById(hostId as string) as HTMLElement;
+        const barHit = element.shadowRoot?.elementFromPoint(x as number, y as number);
+        const headerHit = document.elementFromPoint((x as number) - (offset as number), y as number);
 
-      return {
-        bar: barHit?.closest('[part="scrollbar"]') !== null && barHit !== undefined,
-        header: headerHit?.classList.contains('sticky') ?? false,
-      };
-    }, [id, bar.left + bar.width / 2, snap.client.top + 10, 40]);
+        return {
+          bar: barHit?.closest('[part="scrollbar"]') !== null && barHit !== undefined,
+          header: headerHit?.classList.contains('sticky') ?? false,
+        };
+      },
+      [id, bar.left + bar.width / 2, snap.client.top + 10, 40],
+    );
 
     expect(hits.bar, `${entry}: the bar is above the sticky header at its right end`).toBe(true);
     expect(hits.header, `${entry}: the sticky header still takes hits left of the bar`).toBe(true);

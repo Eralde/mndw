@@ -124,18 +124,21 @@ function createContext(
   }
 
   Object.defineProperties(context, descriptors);
-  Object.defineProperties(context, {
-    device: {enumerable: true, value: {
-      ...fixture.context.device,
-      info: {...fixture.context.device.info, model: 'Keenetic Giga', firmwareVersion: '1.0.0'},
-    }},
-    navigation: {enumerable: true, value: fixture.context.navigation},
-    navigationCalls: {enumerable: false, value: fixture.navigationCalls},
-    telemetry: {enumerable: true, value: {
-      ...fixture.context.telemetry,
-      fetchProjected: vi.fn().mockResolvedValue(projected),
-    }},
-  });
+  Object.defineProperties(
+    context,
+    {
+      device: {enumerable: true, value: {
+        ...fixture.context.device,
+        info: {...fixture.context.device.info, model: 'Keenetic Giga', firmwareVersion: '1.0.0'},
+      }},
+      navigation: {enumerable: true, value: fixture.context.navigation},
+      navigationCalls: {enumerable: false, value: fixture.navigationCalls},
+      telemetry: {enumerable: true, value: {
+        ...fixture.context.telemetry,
+        fetchProjected: vi.fn().mockResolvedValue(projected),
+      }},
+    },
+  );
 
   const widgetContext = Object.freeze(context) as unknown as WidgetTestContext;
 
@@ -206,6 +209,7 @@ function changeRange(root: ParentNode, range: string): void {
   }
 
   segmented.value = range;
+
   segmented.dispatchEvent(new Event('change', {bubbles: true}));
 }
 
@@ -221,9 +225,12 @@ beforeEach(() => {
 
 afterEach(() => {
   unmountPluginContextFixtures();
+
   pluginContextFixtures.length = 0;
+
   vi.useRealTimers();
   vi.unstubAllGlobals();
+
   document.body.innerHTML = '';
 });
 
@@ -725,6 +732,7 @@ describe('App', () => {
     const previousAttempts = systemAttempts;
 
     retryStarted = true;
+
     notice?.querySelector<HTMLElement>('mndw-button')?.click();
     await flushPromises();
 

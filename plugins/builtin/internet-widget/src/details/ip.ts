@@ -41,9 +41,18 @@ export const IP_ROWS: readonly DetailRow[] = [
       return textOf(ip === undefined ? showValue(conn.root, 'mask') : ip.getCurrentMask());
     },
   },
-  {id: 'gateway', value: ({gateway}) => textOf(gateway)},
-  {id: 'dns', value: ({dns}) => dns.length === 0 ? null : dns.join(', ')},
-  {id: 'mac', value: ({conn}) => textOf(conn.root.getCurrentMac())},
+  {
+    id: 'gateway',
+    value: ({gateway}) => textOf(gateway),
+  },
+  {
+    id: 'dns',
+    value: ({dns}) => dns.length === 0 ? null : dns.join(', '),
+  },
+  {
+    id: 'mac',
+    value: ({conn}) => textOf(conn.root.getCurrentMac()),
+  },
   {
     id: 'ipv6',
     value: ({conn}) => {

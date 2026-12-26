@@ -31,6 +31,7 @@ export function vueCell<Row, Value = unknown>() {
       return {
         mount(context) {
           node = context.node;
+
           renderCell(context);
         },
         update(context) {
@@ -39,6 +40,7 @@ export function vueCell<Row, Value = unknown>() {
         destroy() {
           if (node !== undefined) {
             render(null, node);
+
             node = undefined;
           }
         },

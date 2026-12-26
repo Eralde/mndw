@@ -325,16 +325,23 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     this.unsubscribeIconSprite = subscribeMndwIconSprite(() => this.refreshNodeIconHrefs());
     this.zoom = d3.zoom<SVGSVGElement, unknown>()
       .scaleExtent([0.1, 10])
-      .on('start', (event) => {
-        if (event.sourceEvent !== null && event.sourceEvent !== undefined) {
-          svgElement.focus({preventScroll: true});
-          this.userAdjusted = true;
-        }
-      })
-      .on('zoom', (event) => {
-        this.zoomGroup?.attr('transform', event.transform.toString());
-        this.zoomGroup?.classed('zoom-hide-indicators', event.transform.k < 0.4);
-      });
+      .on(
+        'start',
+        (event) => {
+          if (event.sourceEvent !== null && event.sourceEvent !== undefined) {
+            svgElement.focus({preventScroll: true});
+
+            this.userAdjusted = true;
+          }
+        },
+      )
+      .on(
+        'zoom',
+        (event) => {
+          this.zoomGroup?.attr('transform', event.transform.toString());
+          this.zoomGroup?.classed('zoom-hide-indicators', event.transform.k < 0.4);
+        },
+      );
 
     this.svg.call(this.zoom);
     this.observeResize(svgElement);
@@ -349,11 +356,16 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   public ngOnDestroy(): void {
     this.destroyed = true;
+
     this.cancelTextFitRetry();
     this.unsubscribeIconSprite?.();
+
     this.unsubscribeIconSprite = null;
+
     this.resizeObserver?.disconnect();
+
     this.resizeObserver = null;
+
     this.svg?.on('.zoom', null);
   }
 
@@ -376,18 +388,22 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       this.zoomOut();
     } else if (event.key === '0') {
       event.preventDefault();
+
       this.userAdjusted = false;
+
       this.fitToContent(true);
     }
   }
 
   public zoomIn(): void {
     this.userAdjusted = true;
+
     this.zoomBy(1.4);
   }
 
   public zoomOut(): void {
     this.userAdjusted = true;
+
     this.zoomBy(1 / 1.4);
   }
 
@@ -405,6 +421,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   public recenter(): void {
     this.userAdjusted = false;
+
     this.fitToContent(true);
   }
 
@@ -423,6 +440,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
       if (this.pendingFit && width > 0 && height > 0) {
         this.pendingFit = false;
+
         this.fitToContent(false);
       }
 
@@ -430,6 +448,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         this.fitNodeText();
       }
     });
+
     this.resizeObserver.observe(host);
 
     const {width, height} = this.geometry(host, svgElement);
@@ -560,13 +579,16 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
         return path;
       })
-      .attr('class', (edge) => {
-        const pathClass = pathSelectionClass(edge, selected);
+      .attr(
+        'class',
+        (edge) => {
+          const pathClass = pathSelectionClass(edge, selected);
 
-        return ['edge', edgeType(edge.target.node), linkQuality(edge.target.node, thresholds), pathClass]
-          .filter((value) => value !== '')
-          .join(' ');
-      })
+          return ['edge', edgeType(edge.target.node), linkQuality(edge.target.node, thresholds), pathClass]
+            .filter((value) => value !== '')
+            .join(' ');
+        },
+      )
       .attr('d', (edge) => this.edgeGeometry(edge))
       .select('title')
       .text((edge) => edgeTooltip(this.translator, edge.target.node));
@@ -734,7 +756,9 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         nodeGroup.append('text').attr('class', 'name');
         nodeGroup.append('text').attr('class', 'model');
         nodeGroup.append('text').attr('class', 'client-count status-line');
+
         const loadGroup = nodeGroup.append('g').attr('class', 'load-lines');
+
         loadGroup.append('text').attr('class', 'load-heading');
         nodeGroup.append('g').attr('class', 'node-icons');
 
@@ -742,44 +766,65 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       })
       .attr('class', (positioned) => nodeClass(positioned.node, selected, this.isLoadHighlighted(positioned.node)))
       .attr('data-node-id', (positioned) => positioned.node.id)
-      .attr('transform', (positioned) => {
-        const position = effectivePosition(
-          positioned,
-          this.nodePositions(),
-          this.dragPositions,
-          this.rowShift(positioned),
-        );
+      .attr(
+        'transform',
+        (positioned) => {
+          const position = effectivePosition(
+            positioned,
+            this.nodePositions(),
+            this.dragPositions,
+            this.rowShift(positioned),
+          );
 
-        return `translate(${position.x},${position.y})`;
-      })
+          return `translate(${position.x},${position.y})`;
+        },
+      )
       .attr('role', 'button')
       .attr('tabindex', 0)
       .attr('aria-label', (positioned) => this.nodeLabel(positioned.node))
-      .on('pointerenter', (_event: PointerEvent, positioned: PositionedNode) => {
-        this.onPointerEnter(positioned.node.id);
-      })
-      .on('pointerleave', (_event: PointerEvent, positioned: PositionedNode) => {
-        this.onPointerLeave(positioned.node.id);
-      })
-      .on('focusin', (_event: FocusEvent, positioned: PositionedNode) => {
-        this.onFocusIn(positioned.node.id);
-      })
-      .on('focusout', (_event: FocusEvent, positioned: PositionedNode) => {
-        this.onFocusOut(positioned.node.id);
-      })
-      .on('keydown', (event: KeyboardEvent, positioned) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          this.selectNode(positioned.node.id);
-        }
-      });
+      .on(
+        'pointerenter',
+        (_event: PointerEvent, positioned: PositionedNode) => {
+          this.onPointerEnter(positioned.node.id);
+        },
+      )
+      .on(
+        'pointerleave',
+        (_event: PointerEvent, positioned: PositionedNode) => {
+          this.onPointerLeave(positioned.node.id);
+        },
+      )
+      .on(
+        'focusin',
+        (_event: FocusEvent, positioned: PositionedNode) => {
+          this.onFocusIn(positioned.node.id);
+        },
+      )
+      .on(
+        'focusout',
+        (_event: FocusEvent, positioned: PositionedNode) => {
+          this.onFocusOut(positioned.node.id);
+        },
+      )
+      .on(
+        'keydown',
+        (event: KeyboardEvent, positioned) => {
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            this.selectNode(positioned.node.id);
+          }
+        },
+      );
 
     if (this.editMode()) {
       nodeGroups.on('click', null);
     } else {
-      nodeGroups.on('click', (_event: MouseEvent, positioned: PositionedNode) => {
-        this.selectNode(positioned.node.id);
-      });
+      nodeGroups.on(
+        'click',
+        (_event: MouseEvent, positioned: PositionedNode) => {
+          this.selectNode(positioned.node.id);
+        },
+      );
     }
 
     nodeGroups.select('rect.selection-ring')
@@ -882,11 +927,14 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     icons.select('use')
       .attr('width', 24)
       .attr('height', 24)
-      .attr('href', (icon) => {
-        const href = mndwIconHref(icon.name);
+      .attr(
+        'href',
+        (icon) => {
+          const href = mndwIconHref(icon.name);
 
-        return href === '' ? null : href;
-      });
+          return href === '' ? null : href;
+        },
+      );
 
     this.fitNodeText();
     this.applyDragBehavior(nodeGroups);
@@ -966,6 +1014,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       this.scheduleTextFitRetry();
     } else {
       this.cancelTextFitRetry();
+
       this.textFitRetryCount = 0;
     }
   }
@@ -997,6 +1046,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       }
 
       this.textFitRetryCount += 1;
+
       this.fitNodeText();
     });
   }
@@ -1060,6 +1110,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     const source = this.screenPoint(event.sourceEvent);
 
     state.moved = state.moved || !isClickWithinSlop(state.screenOrigin, source, CLICK_SLOP);
+
     this.dragPositions.set(state.id, next);
     this.updateDraggedNode(positioned.node.id, next);
     this.updateIncidentEdges(positioned.node.id);
@@ -1087,6 +1138,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
     if (this.skippedChangeDuringDrag) {
       this.skippedChangeDuringDrag = false;
+
       this.reconcileDragPositions();
       this.render();
     }
@@ -1160,6 +1212,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
     this.pointerNodeId = id;
     this.activeSource = 'pointer';
+
     this.applySelectionVisuals();
   }
 
@@ -1184,6 +1237,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
     this.focusNodeId = id;
     this.activeSource = 'focus';
+
     this.applySelectionVisuals();
   }
 
@@ -1229,13 +1283,16 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       .style('display', (positioned) => positioned.node.id === selection.selected?.id ? null : 'none');
 
     group.selectAll<SVGPathElement, PositionedEdge>('path.edge')
-      .attr('class', (edge) => {
-        const pathClass = pathSelectionClass(edge, selection);
+      .attr(
+        'class',
+        (edge) => {
+          const pathClass = pathSelectionClass(edge, selection);
 
-        return ['edge', edgeType(edge.target.node), linkQuality(edge.target.node, thresholds), pathClass]
-          .filter((value) => value !== '')
-          .join(' ');
-      });
+          return ['edge', edgeType(edge.target.node), linkQuality(edge.target.node, thresholds), pathClass]
+            .filter((value) => value !== '')
+            .join(' ');
+        },
+      );
   }
 
   private selectionState(): GraphSelectionState {
@@ -1260,6 +1317,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
     while (current !== null) {
       path.add(current.id);
+
       reachedController = reachedController || current.isController;
       current = current.parent?.node ?? null;
     }
@@ -1404,11 +1462,14 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
   private refreshNodeIconHrefs(): void {
     this.zoomGroup?.selectAll<SVGSVGElement, NodeIcon>('svg.node-icon')
       .select('use')
-      .attr('href', (icon) => {
-        const href = mndwIconHref(icon.name);
+      .attr(
+        'href',
+        (icon) => {
+          const href = mndwIconHref(icon.name);
 
-        return href === '' ? null : href;
-      });
+          return href === '' ? null : href;
+        },
+      );
   }
 
   protected t(key: string, values?: Record<string, unknown>): string {

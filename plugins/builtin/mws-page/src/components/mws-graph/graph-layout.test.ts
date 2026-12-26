@@ -62,6 +62,7 @@ function makeNode(id: string): MwsNode {
 
 function link(parent: MwsNode, child: MwsNode): void {
   child.parent = {type: 'wired', node: parent};
+
   parent.children.push({type: 'wired', node: child});
 }
 

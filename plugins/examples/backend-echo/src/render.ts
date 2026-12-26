@@ -33,7 +33,9 @@ export function render(root: HTMLElement, view: EchoView, i18n: PluginI18n): voi
       break;
     case 'error':
       el.className = 'mndw-alert mndw-alert--danger';
+
       el.setAttribute('role', 'alert');
+
       el.textContent = `Request failed: ${view.message}`;
       break;
     case 'result': {

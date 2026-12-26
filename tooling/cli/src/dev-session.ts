@@ -115,6 +115,7 @@ function delay(ms: number, signal: AbortSignal): Promise<void> {
     }
 
     state.timer = setTimeout(onTimer, ms);
+
     signal.addEventListener('abort', onAbort, {once: true});
   });
 }
@@ -250,12 +251,16 @@ function defaultSpawn(
   args: string[],
   options: {cwd?: string; detached?: boolean; env: NodeJS.ProcessEnv},
 ): DevSessionChild {
-  return crossSpawn(command, args, {
-    cwd: options.cwd,
-    detached: options.detached,
-    env: options.env,
-    stdio: 'inherit',
-  });
+  return crossSpawn(
+    command,
+    args,
+    {
+      cwd: options.cwd,
+      detached: options.detached,
+      env: options.env,
+      stdio: 'inherit',
+    },
+  );
 }
 
 // SIGHUP too: the children run in process groups of their own, so a closed terminal reaches only this process.
@@ -369,6 +374,7 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
     terminal = true;
     terminalCause = cause;
     terminalChild = stoppedChild;
+
     readinessAbort.abort(cause);
 
     for (const record of children) {
@@ -385,16 +391,22 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
   };
 
   const attachChild = (record: ChildRecord): void => {
-    record.child.on('exit', (code) => {
-      const cause = code === 0
-        ? undefined
-        : new Error(`mndw dev: ${record.role} exited with code ${code ?? 'unknown'}`);
+    record.child.on(
+      'exit',
+      (code) => {
+        const cause = code === 0
+          ? undefined
+          : new Error(`mndw dev: ${record.role} exited with code ${code ?? 'unknown'}`);
 
-      beginShutdown(record.child, cause);
-    });
-    record.child.on('error', (error) => {
-      beginShutdown(record.child, asError(error, `mndw dev: ${record.role} failed`));
-    });
+        beginShutdown(record.child, cause);
+      },
+    );
+    record.child.on(
+      'error',
+      (error) => {
+        beginShutdown(record.child, asError(error, `mndw dev: ${record.role} failed`));
+      },
+    );
   };
 
   try {
@@ -433,11 +445,14 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
       return;
     }
 
-    await waitForDevDaemon({
-      baseUrl: config.daemonUrl,
-      signal: readinessAbort.signal,
-      isReady: config.isReady,
-    }, fetchDaemon);
+    await waitForDevDaemon(
+      {
+        baseUrl: config.daemonUrl,
+        signal: readinessAbort.signal,
+        isReady: config.isReady,
+      },
+      fetchDaemon,
+    );
 
     if (terminal) {
       await finished;
@@ -449,22 +464,29 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
 
     if (config.launchHost !== undefined) {
       hostHandle = config.launchHost(hostEnv);
-      void hostHandle.exited.then((code) => {
-        const cause = code === 0
-          ? undefined
-          : new Error(`mndw dev: host exited with code ${code ?? 'unknown'}`);
+      void hostHandle.exited.then(
+        (code) => {
+          const cause = code === 0
+            ? undefined
+            : new Error(`mndw dev: host exited with code ${code ?? 'unknown'}`);
 
-        beginShutdown(undefined, cause);
-      }, (error: unknown) => {
-        beginShutdown(undefined, asError(error, 'mndw dev: host failed'));
-      });
+          beginShutdown(undefined, cause);
+        },
+        (error: unknown) => {
+          beginShutdown(undefined, asError(error, 'mndw dev: host failed'));
+        },
+      );
     } else {
       const host: ChildRecord = {
-        child: spawn('pnpm', buildDevHostArgs(config), {
-          cwd: config.repoRoot,
-          detached: platform !== 'win32',
-          env: hostEnv,
-        }),
+        child: spawn(
+          'pnpm',
+          buildDevHostArgs(config),
+          {
+            cwd: config.repoRoot,
+            detached: platform !== 'win32',
+            env: hostEnv,
+          },
+        ),
         role: 'host',
       };
 

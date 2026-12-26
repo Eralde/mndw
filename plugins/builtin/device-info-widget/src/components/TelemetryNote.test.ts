@@ -30,6 +30,7 @@ function mountNote(options: {
   link: HTMLAnchorElement | null;
 } {
   host = document.createElement('div');
+
   document.body.append(host);
 
   const href = vi.fn(() => options.href === null ? undefined : options.href ?? '/settings/general');
@@ -40,11 +41,15 @@ function mountNote(options: {
   };
   const i18n = createTestI18n(catalog);
 
-  app = createApp(TelemetryNote, {
-    sessionConfigured: options.sessionConfigured ?? true,
-    lastPointTime: options.lastPointTime ?? null,
-    navigation,
-  });
+  app = createApp(
+    TelemetryNote,
+    {
+      sessionConfigured: options.sessionConfigured ?? true,
+      lastPointTime: options.lastPointTime ?? null,
+      navigation,
+    },
+  );
+
   app.provide('mndw:plugin-i18n', i18n);
   app.mount(host);
 
@@ -53,8 +58,11 @@ function mountNote(options: {
 
 afterEach(() => {
   app?.unmount();
+
   app = undefined;
+
   host?.remove();
+
   host = undefined;
 });
 

@@ -21,25 +21,35 @@ const mountNote = (
   },
 ): void => {
   host = document.createElement('div');
+
   document.body.append(host);
+
   fixture = createTestPluginContext({
     i18n: createTestI18n(catalog),
   });
   fixture.context.navigation.href = () => options.href;
-  app = createApp(TelemetryNote, {
-    sessionConfigured: options.sessionConfigured ?? true,
-    lastPointTime: options.lastPointTime ?? null,
-    navigation: fixture.context.navigation,
-  });
+  app = createApp(
+    TelemetryNote,
+    {
+      sessionConfigured: options.sessionConfigured ?? true,
+      lastPointTime: options.lastPointTime ?? null,
+      navigation: fixture.context.navigation,
+    },
+  );
+
   app.provide('mndw:plugin-i18n', fixture.context.i18n);
   app.mount(host);
 };
 
 afterEach(() => {
   app?.unmount();
+
   app = null;
+
   fixture?.unmount();
+
   fixture = null;
+
   host?.remove();
 });
 

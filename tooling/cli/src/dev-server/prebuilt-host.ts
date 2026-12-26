@@ -46,6 +46,7 @@ function addLoopbackCorsHeaders(
 
 function sendStaticFile(path: string, response: import('node:http').ServerResponse): void {
   response.statusCode = 200;
+
   response.setHeader('Content-Type', CONTENT_TYPES[extname(path)] ?? 'application/octet-stream');
   createReadStream(path).pipe(response);
 }
@@ -73,6 +74,7 @@ export function prebuiltHost(dir: string): Plugin {
           pathname = decodeURIComponent(rawPath);
         } catch {
           response.statusCode = 404;
+
           response.end();
 
           return;
@@ -82,6 +84,7 @@ export function prebuiltHost(dir: string): Plugin {
 
         if (!isWithin(hostRoot, hostPath)) {
           response.statusCode = 404;
+
           response.end();
 
           return;
@@ -137,6 +140,7 @@ async function sendIndex(
 
   if (!isWithin(hostRoot, indexPath) || !existingFile(indexPath)) {
     response.statusCode = 404;
+
     response.end();
 
     return;
@@ -151,10 +155,12 @@ async function sendIndex(
     const html = await server.transformIndexHtml(url, htmlWithIgnoredAssets);
 
     response.statusCode = 200;
+
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
     response.end(html);
   } catch {
     response.statusCode = 500;
+
     response.end('Failed to transform prebuilt host index.html');
   }
 }

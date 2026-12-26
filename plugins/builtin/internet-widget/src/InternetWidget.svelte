@@ -382,23 +382,28 @@ async function switchConnection(connection: WanConnection, next: boolean): Promi
   }
 
   pendingId = connection.id;
+
   setNotice(connection.id, null);
 
   try {
-    const result = await toggleConnection(connection, next, {
-      // Taken from the collection of this moment, never from the one the card was rendered with.
-      currentEntity: (id) => interfaces.collection?.get(id) ?? null,
-      apply: (queries) => interfaces.source.apply(queries, {signal: context.signal}),
-      confirm: (candidate, wantedState) => {
-        if (confirmToggle !== undefined) {
-          return confirmToggle(candidate, wantedState);
-        }
+    const result = await toggleConnection(
+      connection,
+      next,
+      {
+        // Taken from the collection of this moment, never from the one the card was rendered with.
+        currentEntity: (id) => interfaces.collection?.get(id) ?? null,
+        apply: (queries) => interfaces.source.apply(queries, {signal: context.signal}),
+        confirm: (candidate, wantedState) => {
+          if (confirmToggle !== undefined) {
+            return confirmToggle(candidate, wantedState);
+          }
 
-        const name = connectionName(candidate, (key) => $translator.t(key));
+          const name = connectionName(candidate, (key) => $translator.t(key));
 
-        return defaultConfirmToggle(wantedState, settings, context.overlay, $translator, name);
+          return defaultConfirmToggle(wantedState, settings, context.overlay, $translator, name);
+        },
       },
-    });
+    );
 
     if (!disposed) {
       showResult(connection.id, result);
@@ -441,12 +446,14 @@ onMount(() => {
   void loadViews().then(() => {
     if (!disposed) {
       loop = refreshLoop;
+
       refreshLoop.start();
     }
   });
 
   return () => {
     disposed = true;
+
     collections.unsubscribe();
     ticks.unsubscribe();
     ticker.destroy();

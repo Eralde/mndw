@@ -108,12 +108,14 @@ describe('<mndw-tooltip> semantics', () => {
     expect(description(element)).toBeNull();
 
     element.text = 'Restarts now';
+
     await settle(element, 2);
 
     expect(element.hasAttribute('role')).toBe(false);
     expect(description(element)?.getAttribute('role')).toBe('tooltip');
 
     element.text = '';
+
     await settle(element, 2);
 
     expect(element.hasAttribute('role')).toBe(false);
@@ -126,6 +128,7 @@ describe('<mndw-tooltip> semantics', () => {
     expect(bubble(element)).toBeNull();
 
     element.text = 'Restarts now';
+
     await settle(element, 2);
 
     expect(bubble(element)?.textContent?.trim()).toBe('Restarts now');
@@ -144,6 +147,7 @@ describe('<mndw-tooltip> semantics', () => {
     element.placement = 'bottom';
     element.delay = 200;
     element.hideDelay = 240;
+
     await settle(element, 2);
 
     expect(element.getAttribute('placement')).toBe('bottom');
@@ -177,6 +181,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
     expect(warn).toHaveBeenCalledTimes(1);
 
     element.text = 'Restarts the device now';
+
     await settle(element, 2);
 
     expect(warn).toHaveBeenCalledTimes(1);
@@ -200,6 +205,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
     `);
 
     element.text = '';
+
     await settle(element, 2);
 
     expect(describedBy(element)).toEqual(['hint']);
@@ -209,6 +215,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
     const element = await mount('<mndw-tooltip text="Restarts now"><button>Restart</button></mndw-tooltip>');
 
     element.text = '';
+
     await settle(element, 2);
 
     expect(trigger(element).hasAttribute('aria-describedby')).toBe(false);
@@ -218,6 +225,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
     const element = await mount('<mndw-tooltip text="Restarts now"><button>Restart</button></mndw-tooltip>');
 
     element.id = 'renamed';
+
     await settle(element, 2);
 
     expect(describedBy(element)).toEqual(['renamed-description']);
@@ -238,6 +246,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
     const incoming = document.createElement('button');
 
     incoming.textContent = 'Reboot';
+
     outgoing.replaceWith(incoming);
     await settle(element, 2);
 
@@ -251,6 +260,7 @@ describe('<mndw-tooltip> trigger ownership', () => {
     const incoming = document.createElement('button');
 
     incoming.textContent = 'Reboot';
+
     outgoing.replaceWith(incoming);
     await settle(element, 2);
 
@@ -367,13 +377,17 @@ describe('<mndw-tooltip> trigger name equal to the text', () => {
     expect(describedBy(element)).toEqual([descriptionId(element)]);
 
     trigger(element).textContent = 'Preferences';
+
     trigger(element).removeAttribute('aria-label');
+
     element.text = 'Preferences';
+
     await settle(element, 2);
 
     expect(trigger(element).hasAttribute('aria-describedby')).toBe(false);
 
     trigger(element).textContent = 'Options';
+
     await settle(element, 2);
 
     expect(describedBy(element)).toEqual([descriptionId(element)]);
@@ -643,9 +657,12 @@ describe('<mndw-tooltip> visibility', () => {
 
     // The column menu stops propagation of Escape; the document listener must run in capture
     // phase so such a target cannot swallow the dismissal.
-    button.addEventListener('keydown', (event) => {
-      event.stopPropagation();
-    });
+    button.addEventListener(
+      'keydown',
+      (event) => {
+        event.stopPropagation();
+      },
+    );
     button.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, composed: true}));
     await element.updateComplete;
 
@@ -679,11 +696,14 @@ describe('<mndw-tooltip> visibility', () => {
     expect(element.hasAttribute('open')).toBe(true);
 
     document.body.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'Escape',
-        bubbles: true,
-        composed: true,
-      }),
+      new KeyboardEvent(
+        'keydown',
+        {
+          key: 'Escape',
+          bubbles: true,
+          composed: true,
+        },
+      ),
     );
     await element.updateComplete;
 
@@ -781,11 +801,13 @@ describe('<mndw-tooltip> description child', () => {
     expect(describedBy(element)).not.toContain(element.id);
 
     element.text = 'Reboots now';
+
     await settle(element, 2);
 
     expect(description(element)?.textContent).toBe('Reboots now');
 
     element.text = '';
+
     await settle(element, 2);
 
     expect(description(element)).toBeNull();
@@ -796,6 +818,7 @@ describe('<mndw-tooltip> description child', () => {
     const incoming = document.createElement('button');
 
     incoming.textContent = 'Reboot';
+
     element.replaceChildren(incoming);
     await settle(element, 2);
 

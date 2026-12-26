@@ -13,9 +13,24 @@ const baseRecord: NormalizedLogRecord = {
 
 const records: NormalizedLogRecord[] = [
   baseRecord,
-  {...baseRecord, id: 2, timestamp: 'Aug  1 12:00:01', ident: 'system', level: 'Info', label: 'Info', text: 'Booted'},
-  {...baseRecord, id: 3, timestamp: 'Aug  1 12:00:02', ident: 'kernel', level: 'Error', label: 'Error',
-    text: 'Disk full'},
+  {
+    ...baseRecord,
+    id: 2,
+    timestamp: 'Aug  1 12:00:01',
+    ident: 'system',
+    level: 'Info',
+    label: 'Info',
+    text: 'Booted',
+  },
+  {
+    ...baseRecord,
+    id: 3,
+    timestamp: 'Aug  1 12:00:02',
+    ident: 'kernel',
+    level: 'Error',
+    label: 'Error',
+    text: 'Disk full',
+  },
 ];
 
 describe('filterRecords', () => {

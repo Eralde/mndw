@@ -184,6 +184,7 @@ export class MndwSwitchport extends LitElement {
 
   constructor() {
     super();
+
     this.type = 'ethernet';
     this.color = 'gray';
     this.label = '';
@@ -276,10 +277,14 @@ export class MndwSwitchport extends LitElement {
       ${this.renderLed(ledX, this.link)}
       ${
       order.map((kind, index) =>
-        this.renderSocket(kind, index === 0 ? 0 : SOCKET_WIDTH + COMBO_GAP, {
-          dim: active !== '' && active !== kind,
-          label: kind === 'ethernet' ? this.label : '',
-        })
+        this.renderSocket(
+          kind,
+          index === 0 ? 0 : SOCKET_WIDTH + COMBO_GAP,
+          {
+            dim: active !== '' && active !== kind,
+            label: kind === 'ethernet' ? this.label : '',
+          },
+        )
       )
     }
       ${globe}

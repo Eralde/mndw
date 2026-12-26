@@ -41,10 +41,13 @@ describe('LogLevelPills', () => {
 
   it('renders every level as an active accessible pill', () => {
     const host = createHost();
-    const app = mount(LogLevelPills, {
-      target: host,
-      props: {activeLevels: new Set(ALL_LOG_LEVELS), translator: translator(), onChange: vi.fn()},
-    });
+    const app = mount(
+      LogLevelPills,
+      {
+        target: host,
+        props: {activeLevels: new Set(ALL_LOG_LEVELS), translator: translator(), onChange: vi.fn()},
+      },
+    );
 
     flushSync();
 
@@ -66,10 +69,13 @@ describe('LogLevelPills', () => {
     const host = createHost();
     const onChange = vi.fn();
     const initialLevels = new Set<LogLevel>(ALL_LOG_LEVELS);
-    const app = mount(LogLevelPills, {
-      target: host,
-      props: {activeLevels: initialLevels, translator: translator(), onChange},
-    });
+    const app = mount(
+      LogLevelPills,
+      {
+        target: host,
+        props: {activeLevels: initialLevels, translator: translator(), onChange},
+      },
+    );
 
     flushSync();
     host.querySelector<HTMLElement>('[data-level="Info"]')?.click();
@@ -82,10 +88,13 @@ describe('LogLevelPills', () => {
     void unmount(app);
 
     const secondHost = createHost();
-    const secondApp = mount(LogLevelPills, {
-      target: secondHost,
-      props: {activeLevels: withoutInfo, translator: translator(), onChange},
-    });
+    const secondApp = mount(
+      LogLevelPills,
+      {
+        target: secondHost,
+        props: {activeLevels: withoutInfo, translator: translator(), onChange},
+      },
+    );
 
     flushSync();
     secondHost.querySelector<HTMLElement>('[data-level="Info"]')?.click();

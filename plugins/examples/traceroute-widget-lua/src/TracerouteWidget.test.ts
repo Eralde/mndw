@@ -31,6 +31,7 @@ class FakeSocket {
 
   public drop(): void {
     this.readyState = 3;
+
     this.onclose?.({} as CloseEvent);
     flushSync();
   }
@@ -117,6 +118,7 @@ function typeHost(widget: MountedWidget, value: string): void {
   const input = hostInput(widget);
 
   input.value = value;
+
   input.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }
@@ -303,6 +305,7 @@ describe('TracerouteWidget', () => {
     typeHost(widget, 'example.com');
     press(widget);
     await unmount(widget.app);
+
     widget.appUnmounted = true;
 
     expect(widget.socket.closeCalls).toBe(1);

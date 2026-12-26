@@ -19,7 +19,9 @@ describe('ClientZonesStore', () => {
 
   beforeEach(() => {
     TestBed.resetTestingModule();
+
     query = vi.fn(() => Promise.resolve([zoneAnswer(), identificationAnswer()]));
+
     TestBed.configureTestingModule({
       providers: [ClientZonesStore, {provide: RCI_MANAGER, useValue: {query}}],
     });

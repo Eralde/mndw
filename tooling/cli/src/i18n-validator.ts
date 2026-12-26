@@ -113,9 +113,12 @@ function readCatalog(
     invalidCatalog(manifest, locale, declaredPath, 'catalog must be a non-null JSON object');
   }
 
-  return flattenCatalog(value, (reason) => {
-    return invalidCatalog(manifest, locale, declaredPath, reason);
-  });
+  return flattenCatalog(
+    value,
+    (reason) => {
+      return invalidCatalog(manifest, locale, declaredPath, reason);
+    },
+  );
 }
 
 function parityWarnings(

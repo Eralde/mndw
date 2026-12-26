@@ -45,6 +45,7 @@ export class SettingsDialogComponent {
 
   protected onRefreshChange(value: string): void {
     this.refresh = refreshSecondsToMs(value);
+
     this.refreshChange.emit(this.refresh);
   }
 

@@ -99,12 +99,14 @@ function removeTemporaryBottomRoom(scroller: HTMLElement, room: TemporaryBottomR
 
 function growTemporaryBottomRoom(registered: RegisteredScroller, room: TemporaryBottomRoom): void {
   room.extraPaddingBottom += registered.distance;
+
   applyTemporaryBottomRoom(registered.scroller, room);
 }
 
 function cancelScrollFrame(state: ActiveResizeScroll): void {
   if (state.frame !== null) {
     cancelAnimationFrame(state.frame);
+
     state.frame = null;
   }
 
@@ -119,6 +121,7 @@ function clearPendingResizeStart(registered: RegisteredScroller): void {
   }
 
   removeTemporaryBottomRoom(registered.scroller, pending.room);
+
   registered.pendingResizeStart = null;
 }
 
@@ -130,6 +133,7 @@ function stopResizeScroll(registered: RegisteredScroller): void {
   }
 
   cancelScrollFrame(state);
+
   registered.scroller.style.scrollBehavior = state.previousScrollBehavior;
 
   if (state.bottomRoom !== null) {
@@ -150,6 +154,7 @@ function applyScrollRequest(
 
   if (requestedScroll > 0 && state.bottomRoom !== null && scrollTop + requestedScroll >= scrollLimit) {
     growTemporaryBottomRoom(registered, state.bottomRoom);
+
     scrollLimit = Math.max(0, scroller.scrollHeight - scroller.clientHeight);
   }
 
@@ -164,22 +169,28 @@ function applyScrollRequest(
 
 function dispatchResizeScrollEvents(state: ActiveResizeScroll): void {
   document.dispatchEvent(
-    new MouseEvent('mousemove', {
-      bubbles: true,
-      cancelable: true,
-      buttons: 1,
-      clientX: state.pointerX,
-      clientY: state.pointerY,
-    }),
+    new MouseEvent(
+      'mousemove',
+      {
+        bubbles: true,
+        cancelable: true,
+        buttons: 1,
+        clientX: state.pointerX,
+        clientY: state.pointerY,
+      },
+    ),
   );
 
   // GridStack hides resize handles after mouseout; re-enter the tile after each scroll to show its handle.
   state.el.dispatchEvent(
-    new MouseEvent('mouseover', {
-      bubbles: true,
-      clientX: state.pointerX,
-      clientY: state.pointerY,
-    }),
+    new MouseEvent(
+      'mouseover',
+      {
+        bubbles: true,
+        clientX: state.pointerX,
+        clientY: state.pointerY,
+      },
+    ),
   );
 }
 
@@ -308,6 +319,7 @@ function prepareResizeStart(registered: RegisteredScroller, event: Event): void 
   }
 
   clearPendingResizeStart(registered);
+
   registered.pendingResizeStart = {handle, room: createTemporaryBottomRoom(registered.scroller, registered.distance)};
 }
 
@@ -385,6 +397,7 @@ function createRegisteredScroller(scroller: HTMLElement, distance: number): Regi
     Reflect.apply(nativeScrollBy, scroller, args);
   }) as HTMLElement['scrollBy'];
   scroller.scrollBy = registered.wrappedScrollBy;
+
   scroller.addEventListener('mousedown', registered.prepareResizeStart, true);
   scroller.addEventListener('touchstart', registered.prepareResizeStart, true);
   document.addEventListener('mousemove', registered.trackPointer, true);
@@ -408,6 +421,7 @@ export function installResizeEdgeScroll(scroller: HTMLElement, distance = DASHBO
         `Dashboard resize scrolling is disabled for GridStack ${gridStackRevision ?? 'unknown'}; `
           + `GridStack ${GRIDSTACK_REVISION} is the verified version.`,
       );
+
       warnedUnsupportedGridStackRevision = true;
     }
 
@@ -505,6 +519,7 @@ export function beginResizeEdgeScroll(el: HTMLElement): void {
 
   registered.activeResizeScroll = state;
   registered.scroller.style.scrollBehavior = 'auto';
+
   updateResizeScroll(
     registered,
     new MouseEvent('mousemove', {clientX: state.pointerX, clientY: state.pointerY}),

@@ -224,12 +224,15 @@ describe('backendStopDetails', () => {
     backendStopDetails(entry({...service, runtime: runtime(state, extra), ...over}));
 
   it('shows the error and stderr of a failed backend, but no next attempt', () => {
-    expect(details('unavailable', {
-      reason: 'failed',
-      lastError: stopped.error,
-      recentStderr: stopped.stderr,
-      nextAttemptAt: '2026-12-07T10:00:05Z',
-    })).toEqual({error: stopped.error, stderr: stopped.stderr});
+    expect(details(
+      'unavailable',
+      {
+        reason: 'failed',
+        lastError: stopped.error,
+        recentStderr: stopped.stderr,
+        nextAttemptAt: '2026-12-07T10:00:05Z',
+      },
+    )).toEqual({error: stopped.error, stderr: stopped.stderr});
   });
 
   it('shows the real exit status when set and omits it when empty', () => {
@@ -245,8 +248,10 @@ describe('backendStopDetails', () => {
   });
 
   it('adds the next attempt in backoff only', () => {
-    const result = details('unavailable', {reason: 'backoff', lastError: stopped.error,
-      nextAttemptAt: '2026-12-07T10:00:05Z'});
+    const result = details(
+      'unavailable',
+      {reason: 'backoff', lastError: stopped.error, nextAttemptAt: '2026-12-07T10:00:05Z'},
+    );
 
     expect(result?.error).toBe(stopped.error);
     expect(result?.nextAttemptAt?.toISOString()).toBe('2026-12-07T10:00:05.000Z');
@@ -263,8 +268,10 @@ describe('backendStopDetails', () => {
 
   it('leaves out empty, blank and unparsable fields', () => {
     expect(
-      details('unavailable', {reason: 'failed', lastExit: ' ', lastError: ' ', recentStderr: [],
-        nextAttemptAt: 'soon'}),
+      details(
+        'unavailable',
+        {reason: 'failed', lastExit: ' ', lastError: ' ', recentStderr: [], nextAttemptAt: 'soon'},
+      ),
     ).toBeUndefined();
     expect(details('unavailable', {reason: 'backoff', lastExit: ' ', lastError: stopped.error, nextAttemptAt: 'soon'}))
       .toEqual({

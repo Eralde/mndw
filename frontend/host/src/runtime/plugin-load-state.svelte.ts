@@ -77,6 +77,7 @@ export function replacePluginLoadStates(entries: PluginListEntry[], preserveCata
 
 export function applyPluginListSnapshot(entries: PluginListEntry[], preserveCatalogs = false): void {
   replacePluginLoadStates(entries, preserveCatalogs);
+
   pluginListSnapshot = entries;
   pluginListRevision += 1;
 }

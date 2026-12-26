@@ -314,12 +314,15 @@ describe('planCreate', () => {
 
   it('generates a Svelte template without state_referenced_locally warnings', () => {
     const plan = planCreate(options({name: 'sv', framework: 'svelte', type: 'widget'}));
-    const result = compile(fileContents(plan, 'src/App.svelte'), {
-      filename: 'src/App.svelte',
-      generate: 'client',
-      dev: true,
-      warningFilter: mndwSvelteWarningFilter,
-    });
+    const result = compile(
+      fileContents(plan, 'src/App.svelte'),
+      {
+        filename: 'src/App.svelte',
+        generate: 'client',
+        dev: true,
+        warningFilter: mndwSvelteWarningFilter,
+      },
+    );
 
     expect(result.warnings.map((warning) => warning.code)).not.toContain('state_referenced_locally');
   });
@@ -983,20 +986,23 @@ describe('createPlugin', () => {
     const outside = join(root, 'outside-go');
     const io = createStreams();
 
-    const result = await create({
-      name: 'foo',
-      outDir: outside,
-      backend: 'go',
-      framework: 'vanilla',
-      type: 'page',
-      noInstall: true,
-    }, {
-      cwd: root,
-      env: {},
-      stdin: io.input,
-      stdout: io.output,
-      spawn: vi.fn(),
-    });
+    const result = await create(
+      {
+        name: 'foo',
+        outDir: outside,
+        backend: 'go',
+        framework: 'vanilla',
+        type: 'page',
+        noInstall: true,
+      },
+      {
+        cwd: root,
+        env: {},
+        stdin: io.input,
+        stdout: io.output,
+        spawn: vi.fn(),
+      },
+    );
 
     const outsidePackage = JSON.parse(readFileSync(join(outside, 'package.json'), 'utf8')) as {
       devDependencies: Record<string, string>;
@@ -1149,16 +1155,19 @@ describe('create package installation', () => {
     const io = createStreams();
     const child = new EventEmitter() as ChildProcess;
     const spawn = vi.fn(() => child);
-    const result = create({
-      name: 'new-plugin',
-      outDir,
-    }, {
-      cwd: root,
-      env: {npm_config_user_agent: 'pnpm/10.0.0 npm/? node/v22.0.0'},
-      stdin: io.input,
-      stdout: io.output,
-      spawn,
-    });
+    const result = create(
+      {
+        name: 'new-plugin',
+        outDir,
+      },
+      {
+        cwd: root,
+        env: {npm_config_user_agent: 'pnpm/10.0.0 npm/? node/v22.0.0'},
+        stdin: io.input,
+        stdout: io.output,
+        spawn,
+      },
+    );
 
     queueMicrotask(() => child.emit('close', 0, null));
     await expect(result).resolves.toMatchObject({plan: {framework: 'svelte'}});
@@ -1170,13 +1179,16 @@ describe('create package installation', () => {
     const io = createStreams();
     const spawn = vi.fn();
 
-    await create({name: 'no-install', outDir, noInstall: true}, {
-      cwd: root,
-      env: {},
-      stdin: io.input,
-      stdout: io.output,
-      spawn,
-    });
+    await create(
+      {name: 'no-install', outDir, noInstall: true},
+      {
+        cwd: root,
+        env: {},
+        stdin: io.input,
+        stdout: io.output,
+        spawn,
+      },
+    );
 
     expect(spawn).not.toHaveBeenCalled();
     expect(existsSync(join(outDir, 'src', 'App.svelte'))).toBe(true);
@@ -1187,13 +1199,16 @@ describe('create package installation', () => {
     const io = createStreams();
     const child = new EventEmitter() as ChildProcess;
     const spawn = vi.fn(() => child);
-    const result = create({name: 'install-fails', outDir}, {
-      cwd: root,
-      env: {npm_config_user_agent: 'pnpm/10.0.0'},
-      stdin: io.input,
-      stdout: io.output,
-      spawn,
-    });
+    const result = create(
+      {name: 'install-fails', outDir},
+      {
+        cwd: root,
+        env: {npm_config_user_agent: 'pnpm/10.0.0'},
+        stdin: io.input,
+        stdout: io.output,
+        spawn,
+      },
+    );
 
     queueMicrotask(() => child.emit('close', 1, null));
     await expect(result).rejects.toThrow(/pnpm install/);
@@ -1225,17 +1240,23 @@ const createForApprovals = async (
   let written = '';
 
   io.output.setEncoding('utf8');
-  io.output.on('data', (chunk: string) => {
-    written += chunk;
-  });
-  await create({name: 'approvals', outDir, noInstall: true}, {
-    cwd,
-    env,
-    stdin: io.input,
-    stdout: io.output,
-    spawn: vi.fn(),
-    pnpmVersion,
-  });
+  io.output.on(
+    'data',
+    (chunk: string) => {
+      written += chunk;
+    },
+  );
+  await create(
+    {name: 'approvals', outDir, noInstall: true},
+    {
+      cwd,
+      env,
+      stdin: io.input,
+      stdout: io.output,
+      spawn: vi.fn(),
+      pnpmVersion,
+    },
+  );
 
   const file = join(outDir, 'pnpm-workspace.yaml');
 
@@ -1283,9 +1304,13 @@ describe('create pnpm build approvals', () => {
   it('leaves a plugin inside an existing pnpm workspace to the root file and names the command for it', async () => {
     writeFileSync(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - "plugins/*"\n');
 
-    const result = await createForApprovals(root, join(root, 'plugins', 'approvals'), {
-      npm_config_user_agent: 'pnpm/12.23.0',
-    });
+    const result = await createForApprovals(
+      root,
+      join(root, 'plugins', 'approvals'),
+      {
+        npm_config_user_agent: 'pnpm/12.23.0',
+      },
+    );
 
     expect(result.workspaceYaml).toBeUndefined();
     expect(result.written).toBe(
@@ -1309,13 +1334,16 @@ describe('create defaults and workspace behavior', () => {
   it('uses Svelte without a prompt when stdin or stdout is not a TTY', async () => {
     const outDir = join(root, 'non-interactive');
     const io = createStreams();
-    const result = await create({name: 'non-interactive', outDir, noInstall: true}, {
-      cwd: root,
-      env: {},
-      stdin: io.input,
-      stdout: io.output,
-      spawn: vi.fn(),
-    });
+    const result = await create(
+      {name: 'non-interactive', outDir, noInstall: true},
+      {
+        cwd: root,
+        env: {},
+        stdin: io.input,
+        stdout: io.output,
+        spawn: vi.fn(),
+      },
+    );
 
     expect(result.plan.framework).toBe('svelte');
     expect(existsSync(join(outDir, 'src', 'App.svelte'))).toBe(true);
@@ -1327,14 +1355,17 @@ describe('create defaults and workspace behavior', () => {
     for (const framework of ['svelte', 'vue', 'angular'] as const) {
       const outDir = join(root, `${framework}-outside`);
 
-      await create({name: `${framework}-outside`, framework, outDir, noInstall: true}, {
-        cwd: REPO_ROOT,
-        env: {},
-        stdin: io.input,
-        stdout: io.output,
-        spawn: vi.fn(),
-        pnpmVersion: () => undefined,
-      });
+      await create(
+        {name: `${framework}-outside`, framework, outDir, noInstall: true},
+        {
+          cwd: REPO_ROOT,
+          env: {},
+          stdin: io.input,
+          stdout: io.output,
+          spawn: vi.fn(),
+          pnpmVersion: () => undefined,
+        },
+      );
 
       const pkg = JSON.parse(readFileSync(join(outDir, 'package.json'), 'utf8')) as {
         dependencies: Record<string, string>;
@@ -1358,20 +1389,26 @@ describe('create defaults and workspace behavior', () => {
 
     let written = '';
 
-    io.output.on('data', (chunk: string) => {
-      written += chunk;
-    });
+    io.output.on(
+      'data',
+      (chunk: string) => {
+        written += chunk;
+      },
+    );
 
     const spawn = vi.fn();
 
     try {
-      await create({name: 'in-repo', outDir}, {
-        cwd: REPO_ROOT,
-        env: {},
-        stdin: io.input,
-        stdout: io.output,
-        spawn,
-      });
+      await create(
+        {name: 'in-repo', outDir},
+        {
+          cwd: REPO_ROOT,
+          env: {},
+          stdin: io.input,
+          stdout: io.output,
+          spawn,
+        },
+      );
 
       expect(spawn).not.toHaveBeenCalled();
       expect(written).toContain('Run pnpm install from the repository root.');

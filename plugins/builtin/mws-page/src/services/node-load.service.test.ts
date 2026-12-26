@@ -83,10 +83,13 @@ describe('NodeLoadService', () => {
   }
 
   it('highlights a live extender whose busy band is above the threshold', () => {
-    const extender = node('extender', {
-      mwsdStatus: {state: 'live', lastTelemetryAt: 1},
-      liveTelemetry: telemetry(history(20, 85)),
-    });
+    const extender = node(
+      'extender',
+      {
+        mwsdStatus: {state: 'live', lastTelemetryAt: 1},
+        liveTelemetry: telemetry(history(20, 85)),
+      },
+    );
     const controller = node('controller', {isController: true, children: [{type: 'wireless', node: extender}]});
     const {service} = makeService(signal([controller]));
     const result = service.forNode('extender');
@@ -98,10 +101,13 @@ describe('NodeLoadService', () => {
   });
 
   it('treats a stale extender as no data even when its last history is busy', () => {
-    const extender = node('extender', {
-      mwsdStatus: {state: 'stale', lastTelemetryAt: 1},
-      liveTelemetry: telemetry(history(20, 85)),
-    });
+    const extender = node(
+      'extender',
+      {
+        mwsdStatus: {state: 'stale', lastTelemetryAt: 1},
+        liveTelemetry: telemetry(history(20, 85)),
+      },
+    );
     const {service} = makeService(signal([extender]));
     const result = service.forNode('extender');
 
@@ -114,10 +120,13 @@ describe('NodeLoadService', () => {
   });
 
   it('assesses the head router, which has no mwsd status', () => {
-    const controller = node('controller', {
-      isController: true,
-      liveTelemetry: telemetry(history(85, 20)),
-    });
+    const controller = node(
+      'controller',
+      {
+        isController: true,
+        liveTelemetry: telemetry(history(85, 20)),
+      },
+    );
     const {service} = makeService(signal([controller]));
 
     expect(service.forNode('controller').wifi24).toMatchObject({kind: 'data', average: 85});
@@ -125,10 +134,13 @@ describe('NodeLoadService', () => {
   });
 
   it('recomputes when the threshold changes', () => {
-    const extender = node('extender', {
-      mwsdStatus: {state: 'live', lastTelemetryAt: 1},
-      liveTelemetry: telemetry(history(20, 85)),
-    });
+    const extender = node(
+      'extender',
+      {
+        mwsdStatus: {state: 'live', lastTelemetryAt: 1},
+        liveTelemetry: telemetry(history(20, 85)),
+      },
+    );
     const {service, store} = makeService(signal([extender]));
 
     expect(service.forNode('extender').highlighted).toBe(true);

@@ -25,10 +25,13 @@ const themeControls = document.createElement('div');
 
 root.className = 'page-frame-fixture';
 sidebar.className = 'page-frame-fixture__sidebar';
+
 sidebar.setAttribute('aria-label', 'Fixture pages');
+
 main.className = 'page-frame-fixture__main';
 themeControls.className = 'page-frame-fixture__theme';
 main.id = 'page-frame-fixture-main';
+
 root.append(sidebar, main);
 target.append(root);
 
@@ -74,6 +77,7 @@ function createPageHeaderFromFrame(parts: PageFrameHeaderParts): void {
     hostT: (key): string => key === 'dashboard.more-actions' ? 'More actions' : key,
     overlayRuntime,
   });
+
   pageHeader.setTheme(currentTheme);
 }
 
@@ -88,8 +92,11 @@ function fillBody(name: FixturePage): void {
     const notice = document.createElement('div');
 
     notice.className = 'page-frame-fixture__notice';
+
     notice.setAttribute('role', name === 'loading' ? 'status' : 'alert');
+
     notice.textContent = name === 'loading' ? 'Fixture page is loading' : 'Fixture page failed to load';
+
     body.replaceChildren(notice);
 
     return;
@@ -102,31 +109,40 @@ function fillBody(name: FixturePage): void {
   content.className = 'page-frame-fixture__content';
   heading.textContent = 'Page content';
   text.textContent = 'Host title and actions stay visible above this content.';
+
   content.append(heading, text);
   body.replaceChildren(content);
 }
 
 async function configurePage(nextPage: FixturePage, focus = true): Promise<void> {
   pageContext?.clear();
+
   pageContext = undefined;
+
   pageHeader?.dispose();
+
   pageHeader = undefined;
 
   if (unmountPageFrame !== undefined) {
     await unmountPageFrame();
+
     unmountPageFrame = undefined;
   }
 
-  const component = mount(PageFrame, {
-    target: main,
-    props: {
-      title: pageTitle(nextPage),
-      frame: nextPage !== 'bare',
-      onHeader: createPageHeaderFromFrame,
+  const component = mount(
+    PageFrame,
+    {
+      target: main,
+      props: {
+        title: pageTitle(nextPage),
+        frame: nextPage !== 'bare',
+        onHeader: createPageHeaderFromFrame,
+      },
     },
-  });
+  );
 
   unmountPageFrame = (): Promise<void> => unmount(component);
+
   await tick();
   fillBody(nextPage);
 
@@ -145,6 +161,7 @@ async function configurePage(nextPage: FixturePage, focus = true): Promise<void>
       badge.type = 'button';
       badge.className = 'page-frame-fixture__badge';
       badge.textContent = 'Status: ready';
+
       pageContext.useHeaderSlot('after-title').append(badge);
       pageContext.setActions(actions);
     }
@@ -156,7 +173,12 @@ async function configurePage(nextPage: FixturePage, focus = true): Promise<void>
 }
 
 actions = [
-  {id: 'refresh', icon: 'refresh-cw', label: 'Refresh', onClick: (): void => void configurePage('loading')},
+  {
+    id: 'refresh',
+    icon: 'refresh-cw',
+    label: 'Refresh',
+    onClick: (): void => void configurePage('loading'),
+  },
   {
     id: 'download',
     icon: 'download',
@@ -181,6 +203,7 @@ function navigate(event: MouseEvent, nextPage: FixturePage): void {
 function setTheme(nextTheme: 'light' | 'dark'): void {
   currentTheme = nextTheme;
   document.documentElement.dataset.theme = nextTheme;
+
   pageHeader?.setTheme(nextTheme);
 }
 
@@ -197,6 +220,7 @@ for (const name of names) {
 
   link.href = `/${name}`;
   link.textContent = labels[name];
+
   link.addEventListener('click', (event) => navigate(event, name));
   sidebar.append(link);
 }
@@ -206,6 +230,7 @@ for (const [label, selectedTheme] of [['Light theme', 'light'], ['Dark theme', '
 
   button.type = 'button';
   button.textContent = label;
+
   button.addEventListener('click', () => setTheme(selectedTheme));
   themeControls.append(button);
 }

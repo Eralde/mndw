@@ -13,6 +13,7 @@ const vueParser = require('vue-eslint-parser');
 const vuePlugin = require('eslint-plugin-vue');
 const angularEslintPlugin = require('@angular-eslint/eslint-plugin');
 const noRawPluginI18n = require('./tooling/eslint/no-raw-plugin-i18n.cjs');
+const {callArgumentLayoutPlugin, callAssignmentPaddingEntries} = require('./tooling/eslint/style-rules.cjs');
 const {mndwSvelteWarningFilter} = require('@mndw/sdk/svelte');
 const {readFileSync} = require('node:fs');
 
@@ -331,11 +332,15 @@ module.exports = tseslint.config(
       jsdoc,
       'prefer-arrow': preferArrow,
       '@stylistic': stylistic,
+      local: callArgumentLayoutPlugin,
     },
 
     rules: {
       ...JS_RULE_OVERRIDES,
       ...TS_RULE_OVERRIDES,
+      '@stylistic/padding-line-between-statements': ['error', ...callAssignmentPaddingEntries],
+      'local/array-object-layout': ERROR,
+      'local/call-argument-layout': ERROR,
     },
   },
   // Example plugins: relax type-aware strictness for D3 and Vue h() patterns
@@ -374,6 +379,10 @@ module.exports = tseslint.config(
       // eslint-plugin-svelte provides flat config presets
       sveltePlugin.configs['flat/recommended'],
     ],
+    plugins: {
+      '@stylistic': stylistic,
+      local: callArgumentLayoutPlugin,
+    },
     rules: {
       // Relax rules that conflict with Svelte template syntax
       'no-unused-vars': OFF,
@@ -387,6 +396,10 @@ module.exports = tseslint.config(
 
       // Svelte 5 runes: $state, $derived, $effect are globals
       'svelte/no-immutable-reactive-statements': WARN,
+      '@stylistic/padding-line-between-statements': ['error', ...callAssignmentPaddingEntries],
+      'local/array-object-layout': ERROR,
+      'local/call-argument-layout': ERROR,
+      'local/svelte-script-padding': ERROR,
     },
   },
   // Vue SFC files

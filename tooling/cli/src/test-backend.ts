@@ -126,15 +126,24 @@ function watch(child: TestBackendChild): Watched {
 
   // The pipe is only a lifeline: nothing is written to it, and a host that is already gone must not make `end` throw.
   child.stdin?.on('error', () => undefined);
+
   const finished = new Promise<Finished>((resolveFinished) => {
-    child.once('exit', (code, signal) => {
-      done = true;
-      resolveFinished({code, signal});
-    });
-    child.once('error', (error) => {
-      done = true;
-      resolveFinished({code: null, signal: null, error});
-    });
+    child.once(
+      'exit',
+      (code, signal) => {
+        done = true;
+
+        resolveFinished({code, signal});
+      },
+    );
+    child.once(
+      'error',
+      (error) => {
+        done = true;
+
+        resolveFinished({code: null, signal: null, error});
+      },
+    );
   });
 
   return {child, finished, isFinished: () => done};
@@ -410,14 +419,17 @@ export async function runTestBackend(
 
     delete env.MNDW_RCI_SESSION_SOCKET;
     delete env.MNDW_HOST_DECLARATIONS;
-    Object.assign(env, {
-      MNDW_BACKEND_SOCKET: socketPath,
-      MNDW_BACKEND_PROTOCOL: String(backend.protocolVersion),
-      MNDW_PLUGIN_ID: manifest.name,
-      MNDW_PLUGIN_DIR: pluginSourceDir,
-      MNDW_PLUGIN_DATA_DIR: dataDir,
-      MNDW_PLUGIN_RUNTIME_DIR: runtimeDir,
-    });
+    Object.assign(
+      env,
+      {
+        MNDW_BACKEND_SOCKET: socketPath,
+        MNDW_BACKEND_PROTOCOL: String(backend.protocolVersion),
+        MNDW_PLUGIN_ID: manifest.name,
+        MNDW_PLUGIN_DIR: pluginSourceDir,
+        MNDW_PLUGIN_DATA_DIR: dataDir,
+        MNDW_PLUGIN_RUNTIME_DIR: runtimeDir,
+      },
+    );
 
     unsubscribeShutdown = subscribeShutdown(() => {
       signalCount += 1;
@@ -490,10 +502,14 @@ export async function runTestBackend(
     let command: Watched;
 
     try {
-      command = watch(spawn(commandName, commandArguments, {
-        env: {...env, MNDW_TEST_BACKEND_SOCKET: socketPath},
-        stdio: 'inherit',
-      }));
+      command = watch(spawn(
+        commandName,
+        commandArguments,
+        {
+          env: {...env, MNDW_TEST_BACKEND_SOCKET: socketPath},
+          stdio: 'inherit',
+        },
+      ));
     } catch (error) {
       throw new CliError(`${COMMAND_NAME}: could not run ${commandName}: ${(error as Error).message}`);
     }

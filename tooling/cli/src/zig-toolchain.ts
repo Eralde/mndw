@@ -42,12 +42,16 @@ export const ZIG_TARGETS: Record<ProductTarget, ZigTarget> = {
 };
 
 export const defaultBuildSpawn: BuildSpawn = (command, args, options) => {
-  const result = spawnSync(command, args, {
-    cwd: options.cwd,
-    env: options.env,
-    encoding: options.encoding,
-    stdio: options.stdio ?? 'inherit',
-  });
+  const result = spawnSync(
+    command,
+    args,
+    {
+      cwd: options.cwd,
+      env: options.env,
+      encoding: options.encoding,
+      stdio: options.stdio ?? 'inherit',
+    },
+  );
 
   return {
     error: result.error,
@@ -70,12 +74,16 @@ export function runToolVersion(
   wanted: {readonly version: string; readonly installSource: string},
   options: {readonly cwd: string; readonly env: NodeJS.ProcessEnv; readonly spawn: BuildSpawn},
 ): {readonly output: string; readonly reason?: string} {
-  const result = options.spawn(command, args, {
-    cwd: options.cwd,
-    env: options.env,
-    encoding: 'utf8',
-    stdio: 'pipe',
-  });
+  const result = options.spawn(
+    command,
+    args,
+    {
+      cwd: options.cwd,
+      env: options.env,
+      encoding: 'utf8',
+      stdio: 'pipe',
+    },
+  );
   const output = `${outputText(result.stdout)}\n${outputText(result.stderr)}`.trim();
 
   if (result.error !== undefined || result.status !== 0 || (result.signal !== undefined && result.signal !== null)) {

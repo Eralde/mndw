@@ -17,6 +17,7 @@ describe('createTileSize', () => {
 
         return () => {
           sourceIsSubscribed = false;
+
           subscription.unsubscribe();
         };
       }),

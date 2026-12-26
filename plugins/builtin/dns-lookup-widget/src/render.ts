@@ -77,6 +77,7 @@ export function render(root: HTMLElement, view: DnsView, i18n: PluginI18n): void
       const el = document.createElement('div');
 
       el.className = `${WIDGET_CLASS}__result`;
+
       el.setAttribute('role', 'group');
       el.setAttribute('aria-label', i18n.t('result.label'));
 
@@ -103,6 +104,7 @@ export function render(root: HTMLElement, view: DnsView, i18n: PluginI18n): void
 
         li.className = `${WIDGET_CLASS}__result-addr`;
         li.textContent = addr;
+
         addrList.append(li);
       }
 

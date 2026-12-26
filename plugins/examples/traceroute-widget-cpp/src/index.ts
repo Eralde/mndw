@@ -7,10 +7,13 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
     throw new Error('traceroute-widget requires a widget context');
   }
 
-  const app = mount(TracerouteWidget, {
-    target: container,
-    props: {context},
-  });
+  const app = mount(
+    TracerouteWidget,
+    {
+      target: container,
+      props: {context},
+    },
+  );
 
   return {
     async unmount(): Promise<void> {

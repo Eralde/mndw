@@ -15,24 +15,33 @@ let warnings = $derived(
 
 function warningText(warning: InstallVersionWarning): string {
   if (warning.kind === 'sdk-major') {
-    return hostT('settings.plugin-manager.version-warning.sdk-major', {
-      pluginVersion: warning.pluginVersion,
-      hostVersion: warning.hostVersion,
-    });
+    return hostT(
+      'settings.plugin-manager.version-warning.sdk-major',
+      {
+        pluginVersion: warning.pluginVersion,
+        hostVersion: warning.hostVersion,
+      },
+    );
   }
 
   if (warning.kind === 'sdk-newer-minor') {
-    return hostT('settings.plugin-manager.version-warning.sdk-newer-minor', {
-      pluginVersion: warning.pluginVersion,
-      hostVersion: warning.hostVersion,
-    });
+    return hostT(
+      'settings.plugin-manager.version-warning.sdk-newer-minor',
+      {
+        pluginVersion: warning.pluginVersion,
+        hostVersion: warning.hostVersion,
+      },
+    );
   }
 
-  return hostT('settings.plugin-manager.version-warning.shared-major', {
-    name: warning.name,
-    pluginVersion: warning.pluginVersion,
-    hostVersion: warning.hostVersion,
-  });
+  return hostT(
+    'settings.plugin-manager.version-warning.shared-major',
+    {
+      name: warning.name,
+      pluginVersion: warning.pluginVersion,
+      hostVersion: warning.hostVersion,
+    },
+  );
 }
 </script>
 

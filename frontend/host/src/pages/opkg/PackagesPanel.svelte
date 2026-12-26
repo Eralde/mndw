@@ -141,29 +141,41 @@ const freshnessLabel = $derived.by(() => {
     return hostT('packages.just-now');
   }
 
-  const relativeTime = new Intl.RelativeTimeFormat(appState.locale, {
-    numeric: 'auto',
-  });
+  const relativeTime = new Intl.RelativeTimeFormat(
+    appState.locale,
+    {
+      numeric: 'auto',
+    },
+  );
   const ageMinutes = Math.floor(ageMs / 60_000);
 
   if (ageMinutes < 60) {
-    return hostT('packages.refreshed-ago', {
-      age: relativeTime.format(-ageMinutes, 'minute'),
-    });
+    return hostT(
+      'packages.refreshed-ago',
+      {
+        age: relativeTime.format(-ageMinutes, 'minute'),
+      },
+    );
   }
 
   const ageHours = Math.floor(ageMs / 3_600_000);
 
   if (ageHours < 24) {
-    return hostT('packages.refreshed-ago', {
-      age: relativeTime.format(-ageHours, 'hour'),
-    });
+    return hostT(
+      'packages.refreshed-ago',
+      {
+        age: relativeTime.format(-ageHours, 'hour'),
+      },
+    );
   }
 
   const ageDays = Math.floor(ageMs / 86_400_000);
-  return hostT('packages.refreshed-ago', {
-    age: relativeTime.format(-ageDays, 'day'),
-  });
+  return hostT(
+    'packages.refreshed-ago',
+    {
+      age: relativeTime.format(-ageDays, 'day'),
+    },
+  );
 });
 const freshnessStale = $derived.by(() => {
   if (metadataUpdatedAt === null || freshnessComputedAt === null) {
@@ -180,12 +192,14 @@ async function showAllPackages(): Promise<void> {
   }
   filter = '';
   filterMode = 'all';
+
   await tick();
   searchInput?.focus();
 }
 
 function invalidateDetailCache(): void {
   detailGeneration += 1;
+
   detailCache.clear();
 }
 
@@ -210,12 +224,15 @@ function loadDetail(name: string): void {
       generation === detailGeneration
       && detailCache.get(name)?.status === 'pending'
     ) {
-      detailCache.set(name, {
-        status: 'failure',
-        message: reason instanceof OpkgError
-          ? reason.message
-          : hostT('packages.detail-failed'),
-      });
+      detailCache.set(
+        name,
+        {
+          status: 'failure',
+          message: reason instanceof OpkgError
+            ? reason.message
+            : hostT('packages.detail-failed'),
+        },
+      );
     }
   });
 }
@@ -244,9 +261,12 @@ async function fetchPackages(
     packages = result.packages;
     metadataUpdatedAt = result.metadataUpdatedAt;
     freshnessComputedAt = now();
+
     invalidateDetailCache();
+
     loadError = false;
     loadErrorMessage = '';
+
     checked.clear();
     toast.dismissKey(PACKAGE_LIST_TOAST_KEY);
   } catch (error) {
@@ -275,12 +295,15 @@ async function runAction(
   if (names.length === 0) { return; }
   if (opkgBusy) { return; }
   if (action === 'remove') {
-    const confirmed = await confirmHost(hostServices.hostOverlay, {
-      title: hostT('packages.confirm-remove-title'),
-      message: hostT('packages.confirm-remove', {names: names.join(', ')}),
-      confirmLabel: hostT('packages.remove'),
-      danger: true,
-    });
+    const confirmed = await confirmHost(
+      hostServices.hostOverlay,
+      {
+        title: hostT('packages.confirm-remove-title'),
+        message: hostT('packages.confirm-remove', {names: names.join(', ')}),
+        confirmLabel: hostT('packages.remove'),
+        danger: true,
+      },
+    );
     if (destroyed) {
       return;
     }
@@ -298,6 +321,7 @@ async function executeAction(
 ): Promise<void> {
   if (names.length === 0 || opkgBusy) { return; }
   busyAction = action;
+
   busyNames.clear();
   for (const name of names) { busyNames.add(name); }
   const actionKey = action === 'install'
@@ -337,6 +361,7 @@ async function executeAction(
     }
     if (!destroyed) {
       busyNames.clear();
+
       busyAction = null;
     }
     if (!destroyed && focusTarget !== undefined) {
@@ -459,12 +484,15 @@ async function removeOne(
   name: string,
   source: ActionFocusTarget['source'] = 'primary',
 ): Promise<void> {
-  const confirmed = await confirmHost(hostServices.hostOverlay, {
-    title: hostT('packages.confirm-remove-title'),
-    message: hostT('packages.confirm-remove', {names: name}),
-    confirmLabel: hostT('packages.remove'),
-    danger: true,
-  });
+  const confirmed = await confirmHost(
+    hostServices.hostOverlay,
+    {
+      title: hostT('packages.confirm-remove-title'),
+      message: hostT('packages.confirm-remove', {names: name}),
+      confirmLabel: hostT('packages.remove'),
+      danger: true,
+    },
+  );
   if (destroyed) {
     return;
   }
@@ -591,9 +619,12 @@ $effect(() => {
 
 onMount(() => {
   void fetchPackages();
-  return observeCompactPanelWidth(panelElement, (compact) => {
-    compactLayout = compact;
-  });
+  return observeCompactPanelWidth(
+    panelElement,
+    (compact) => {
+      compactLayout = compact;
+    },
+  );
 });
 </script>
 
@@ -655,10 +686,13 @@ onMount(() => {
           disabled={opkgBusy}
           onclick={() => void runAction('install', (pkg) => pkg.status === 'available')}
         >{
-          hostT('packages.action-count', {
-            action: hostT('packages.install'),
-            count: selectedInstallCount,
-          })
+          hostT(
+            'packages.action-count',
+            {
+              action: hostT('packages.install'),
+              count: selectedInstallCount,
+            },
+          )
         }</mndw-button>
       {/if}
       {#if selectedUpdateCount > 0}
@@ -666,14 +700,20 @@ onMount(() => {
           variant="primary"
           disabled={opkgBusy}
           onclick={() =>
-          void runAction('upgrade', (pkg) =>
-            pkg.status === 'update_available'
-            && !isProtectedPackage(pkg.name))}
+          void runAction(
+            'upgrade',
+            (pkg) =>
+              pkg.status === 'update_available'
+              && !isProtectedPackage(pkg.name),
+          )}
         >{
-          hostT('packages.action-count', {
-            action: hostT('packages.update'),
-            count: selectedUpdateCount,
-          })
+          hostT(
+            'packages.action-count',
+            {
+              action: hostT('packages.update'),
+              count: selectedUpdateCount,
+            },
+          )
         }</mndw-button>
       {/if}
       {#if selectedRemoveCount > 0}
@@ -686,10 +726,13 @@ onMount(() => {
             (pkg) => pkg.status !== 'available' && !isProtectedPackage(pkg.name),
           )}
         >{
-          hostT('packages.action-count', {
-            action: hostT('packages.remove'),
-            count: selectedRemoveCount,
-          })
+          hostT(
+            'packages.action-count',
+            {
+              action: hostT('packages.remove'),
+              count: selectedRemoveCount,
+            },
+          )
         }</mndw-button>
       {/if}
       <mndw-button

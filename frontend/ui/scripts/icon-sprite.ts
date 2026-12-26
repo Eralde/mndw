@@ -108,6 +108,7 @@ function parseIcon(source: IconSource): ParsedIcon {
 
     if (name === 'viewBox') {
       viewBox = value;
+
       attributes.push(['viewBox', value]);
       continue;
     }

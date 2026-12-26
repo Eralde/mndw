@@ -66,6 +66,7 @@ export class MndwTab extends LitElement {
 
   constructor() {
     super();
+
     this.disabled = false;
   }
 

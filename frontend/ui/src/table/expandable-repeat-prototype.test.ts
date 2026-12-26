@@ -37,11 +37,13 @@ it('keyed repeat survives insert/remove/reorder with expanded rows', async () =>
 
   el.items = [{key: 'a'}, {key: 'b'}, {key: 'c'}];
   el.expanded = new Set(['b']);
+
   document.body.appendChild(el);
   await el.updateComplete;
   expect(el.querySelector('[data-detail-key="b"]')).not.toBeNull();
 
   el.items = [{key: 'c'}, {key: 'a'}, {key: 'b'}];
+
   el.requestUpdate();
   await el.updateComplete;
 
@@ -54,6 +56,7 @@ it('keyed repeat survives insert/remove/reorder with expanded rows', async () =>
   expect(bRow?.nextElementSibling?.getAttribute('data-detail-key')).toBe('b');
 
   el.items = [{key: 'c'}, {key: 'a'}];
+
   el.requestUpdate();
   await el.updateComplete;
   expect(el.querySelector('[data-detail-key="b"]')).toBeNull();

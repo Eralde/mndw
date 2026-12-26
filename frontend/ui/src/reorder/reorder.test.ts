@@ -11,6 +11,7 @@ const makeList = (): HTMLElement => {
     return `<li data-mndw-reorder-id="${id}" data-mndw-reorder-label="${id.toUpperCase()}">`
       + `<button data-mndw-reorder-handle>${id}</button></li>`;
   }).join('');
+
   document.body.append(list);
   layoutReorderList(list);
 
@@ -26,6 +27,7 @@ const makeButtonList = (): HTMLElement => {
       + '<button type="button" data-mndw-reorder-move="up">Up</button>'
       + '<button type="button" data-mndw-reorder-move="down">Down</button></li>';
   }).join('');
+
   document.body.append(list);
   layoutReorderList(list);
 
@@ -60,10 +62,13 @@ const applyMove = (list: HTMLElement, move: ReorderMove): void => {
 };
 
 const dimensions = (element: HTMLElement, scrollHeight: number, clientHeight: number): void => {
-  Object.defineProperties(element, {
-    scrollHeight: {configurable: true, value: scrollHeight},
-    clientHeight: {configurable: true, value: clientHeight},
-  });
+  Object.defineProperties(
+    element,
+    {
+      scrollHeight: {configurable: true, value: scrollHeight},
+      clientHeight: {configurable: true, value: clientHeight},
+    },
+  );
 };
 
 const findHandle = (list: HTMLElement, id = 'c'): HTMLElement | null => {
@@ -103,23 +108,30 @@ const makeScrolledList = (): {list: HTMLElement; scroller: HTMLElement} => {
   const scroller = document.createElement('div');
 
   scroller.style.overflowY = 'auto';
+
   dimensions(scroller, 1000, 300);
   scroller.append(list);
   document.body.append(scroller);
+
   scroller.scrollTop = 100;
+
   vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({top: 0, bottom: 300} as DOMRect);
 
   for (const row of list.querySelectorAll<HTMLElement>('[data-mndw-reorder-id]')) {
     const initial = row.getBoundingClientRect();
 
-    Object.defineProperty(row, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => {
-        const offset = scroller.scrollTop - 100;
+    Object.defineProperty(
+      row,
+      'getBoundingClientRect',
+      {
+        configurable: true,
+        value: () => {
+          const offset = scroller.scrollTop - 100;
 
-        return {...initial, top: initial.top - offset, bottom: initial.bottom - offset};
+          return {...initial, top: initial.top - offset, bottom: initial.bottom - offset};
+        },
       },
-    });
+    );
   }
 
   return {list, scroller};
@@ -127,7 +139,9 @@ const makeScrolledList = (): {list: HTMLElement; scroller: HTMLElement} => {
 
 afterEach(() => {
   vi.useRealTimers();
+
   document.body.innerHTML = '';
+
   vi.restoreAllMocks();
 });
 
@@ -135,19 +149,24 @@ describe('pointer drop', () => {
   it('moves a row once at pointer release, then announces and focuses its new handle', async () => {
     const list = makeList();
     const moved: ReorderMove[] = [];
-    const controller = attachReorder(list, {
-      onMove: (move) => {
-        moved.push(move);
+    const controller = attachReorder(
+      list,
+      {
+        onMove: (move) => {
+          moved.push(move);
 
-        const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
-        const before = move.beforeId === null ? null : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
+          const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
+          const before = move.beforeId === null
+            ? null
+            : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
 
-        if (row !== null) {
-          list.insertBefore(row, before);
-          layoutReorderList(list);
-        }
+          if (row !== null) {
+            list.insertBefore(row, before);
+            layoutReorderList(list);
+          }
+        },
       },
-    });
+    );
     const requestFrame = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       callback(0);
 
@@ -183,10 +202,13 @@ it('announces keyboard pickup and positions, skips the current place, and cancel
   const list = makeButtonList();
   const messages: string[] = [];
   const onMove = vi.fn();
-  const controller = attachReorder(list, {
-    onMove,
-    announce: (text, kind) => messages.push(`${kind}:${text}`),
-  });
+  const controller = attachReorder(
+    list,
+    {
+      onMove,
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    },
+  );
   const handle = requireHandle(list, 'b');
 
   handle.dispatchEvent(new MouseEvent('click', {bubbles: true, cancelable: true, detail: 1}));
@@ -247,18 +269,22 @@ it('moves keyboard reorder into a group once and announces the applied position'
     + '<div data-mndw-reorder-header>Group</div><ul data-mndw-reorder-container>'
     + '<li data-mndw-reorder-id="b" data-mndw-reorder-label="B">'
     + '<button data-mndw-reorder-handle>B</button></li></ul></li>';
+
   document.body.append(list);
   layoutReorderList(list);
 
   const moves: ReorderMove[] = [];
   const messages: string[] = [];
-  const controller = attachReorder(list, {
-    onMove: (move) => {
-      moves.push(move);
-      applyMove(list, move);
+  const controller = attachReorder(
+    list,
+    {
+      onMove: (move) => {
+        moves.push(move);
+        applyMove(list, move);
+      },
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
     },
-    announce: (text, kind) => messages.push(`${kind}:${text}`),
-  });
+  );
 
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
     callback(0);
@@ -295,6 +321,7 @@ it('keeps the selected drop line inside its scroll container', () => {
   const list = document.createElement('ul');
 
   scroller.style.overflowY = 'auto';
+
   dimensions(scroller, 1000, 100);
   vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({
     top: 0,
@@ -304,9 +331,11 @@ it('keeps the selected drop line inside its scroll container', () => {
     width: 300,
     height: 100,
   } as DOMRect);
+
   list.innerHTML = ['a', 'b', 'c'].map((id) => {
     return `<li data-mndw-reorder-id="${id}"><button data-mndw-reorder-handle>${id}</button></li>`;
   }).join('');
+
   scroller.append(list);
   document.body.append(scroller);
   layoutReorderList(list, {top: 200});
@@ -314,10 +343,14 @@ it('keeps the selected drop line inside its scroll container', () => {
   for (const row of list.querySelectorAll<HTMLElement>('[data-mndw-reorder-id]')) {
     const initial = row.getBoundingClientRect();
 
-    Object.defineProperty(row, 'getBoundingClientRect', {
-      configurable: true,
-      value: () => ({...initial, top: initial.top - scroller.scrollTop, bottom: initial.bottom - scroller.scrollTop}),
-    });
+    Object.defineProperty(
+      row,
+      'getBoundingClientRect',
+      {
+        configurable: true,
+        value: () => ({...initial, top: initial.top - scroller.scrollTop, bottom: initial.bottom - scroller.scrollTop}),
+      },
+    );
   }
 
   const controller = attachReorder(list, {onMove: () => undefined});
@@ -335,10 +368,13 @@ it('keeps the selected drop line inside its scroll container', () => {
 it('leaves modified arrows alone and cancels keyboard reorder when Tab leaves the handle', () => {
   const list = makeButtonList();
   const messages: string[] = [];
-  const controller = attachReorder(list, {
-    onMove: () => undefined,
-    announce: (text, kind) => messages.push(`${kind}:${text}`),
-  });
+  const controller = attachReorder(
+    list,
+    {
+      onMove: () => undefined,
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    },
+  );
   const handle = requireHandle(list, 'b');
 
   activate(handle);
@@ -359,15 +395,19 @@ it('leaves modified arrows alone and cancels keyboard reorder when Tab leaves th
 it('restores focus when the handle is re-rendered and cancels when disabled', async () => {
   const list = makeButtonList();
   const messages: string[] = [];
-  const controller = attachReorder(list, {
-    onMove: () => undefined,
-    announce: (text, kind) => messages.push(`${kind}:${text}`),
-  });
+  const controller = attachReorder(
+    list,
+    {
+      onMove: () => undefined,
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    },
+  );
   const handle = requireHandle(list, 'b');
   const replacement = document.createElement('button');
 
   replacement.dataset.mndwReorderHandle = '';
   replacement.textContent = 'B';
+
   activate(handle);
   handle.replaceWith(replacement);
   await Promise.resolve();
@@ -409,9 +449,11 @@ it('restores focus to the moved row after a structure cancel when focus was lost
 
   handle.focus();
   activate(handle);
+
   list.innerHTML = ['b', 'a', 'c'].map((id) => {
     return `<li data-mndw-reorder-id="${id}"><button data-mndw-reorder-handle>${id}</button></li>`;
   }).join('');
+
   layoutReorderList(list);
   await Promise.resolve();
 
@@ -423,10 +465,13 @@ it('restores focus to the moved row after a structure cancel when focus was lost
 it('cancels keyboard mode when the window blurs or the list is removed', async () => {
   const list = makeButtonList();
   const messages: string[] = [];
-  const controller = attachReorder(list, {
-    onMove: () => undefined,
-    announce: (text, kind) => messages.push(`${kind}:${text}`),
-  });
+  const controller = attachReorder(
+    list,
+    {
+      onMove: () => undefined,
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    },
+  );
   const handle = requireHandle(list, 'b');
 
   activate(handle);
@@ -454,14 +499,18 @@ it('cancels keyboard mode on the next key when the list is removed from a shadow
     return `<li data-mndw-reorder-id="${id}" data-mndw-reorder-label="${id.toUpperCase()}">`
       + `<button type="button" data-mndw-reorder-handle>${id}</button></li>`;
   }).join('');
+
   root.append(list);
   document.body.append(host);
   layoutReorderList(list);
 
-  const controller = attachReorder(list, {
-    onMove: () => undefined,
-    announce: (text, kind) => messages.push(`${kind}:${text}`),
-  });
+  const controller = attachReorder(
+    list,
+    {
+      onMove: () => undefined,
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    },
+  );
   const handle = requireHandle(list, 'b');
 
   activate(handle);
@@ -484,10 +533,13 @@ it('announces an unchanged keyboard drop and cancels on focus or structure chang
   const list = makeButtonList();
   const messages: string[] = [];
   const onMove = vi.fn();
-  const controller = attachReorder(list, {
-    onMove,
-    announce: (text, kind) => messages.push(`${kind}:${text}`),
-  });
+  const controller = attachReorder(
+    list,
+    {
+      onMove,
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    },
+  );
   const handle = requireHandle(list, 'b');
 
   activate(handle);
@@ -523,10 +575,13 @@ it('announces an unchanged keyboard drop and cancels on focus or structure chang
 it('cancels keyboard pickup before a pointer press starts a pointer drag', () => {
   const list = makeButtonList();
   const messages: string[] = [];
-  const controller = attachReorder(list, {
-    onMove: () => undefined,
-    announce: (text, kind) => messages.push(`${kind}:${text}`),
-  });
+  const controller = attachReorder(
+    list,
+    {
+      onMove: () => undefined,
+      announce: (text, kind) => messages.push(`${kind}:${text}`),
+    },
+  );
   const handle = requireHandle(list, 'c');
 
   activate(handle);
@@ -544,25 +599,28 @@ describe('move buttons', () => {
   it('moves one place and focuses the other button when the activated one becomes disabled', async () => {
     const list = makeButtonList();
     const moves: ReorderMove[] = [];
-    const controller = attachReorder(list, {
-      onMove: (move) => {
-        moves.push(move);
-        applyMove(list, move);
+    const controller = attachReorder(
+      list,
+      {
+        onMove: (move) => {
+          moves.push(move);
+          applyMove(list, move);
 
-        const row = list.querySelector<HTMLElement>(`[data-mndw-reorder-id="${move.id}"]`);
+          const row = list.querySelector<HTMLElement>(`[data-mndw-reorder-id="${move.id}"]`);
 
-        if (row !== null) {
-          row.querySelector<HTMLButtonElement>('[data-mndw-reorder-move="up"]')?.toggleAttribute(
-            'disabled',
-            row.previousElementSibling === null,
-          );
-          row.querySelector<HTMLButtonElement>('[data-mndw-reorder-move="down"]')?.toggleAttribute(
-            'disabled',
-            row.nextElementSibling === null,
-          );
-        }
+          if (row !== null) {
+            row.querySelector<HTMLButtonElement>('[data-mndw-reorder-move="up"]')?.toggleAttribute(
+              'disabled',
+              row.previousElementSibling === null,
+            );
+            row.querySelector<HTMLButtonElement>('[data-mndw-reorder-move="down"]')?.toggleAttribute(
+              'disabled',
+              row.nextElementSibling === null,
+            );
+          }
+        },
       },
-    });
+    );
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       callback(0);
@@ -585,9 +643,12 @@ describe('move buttons', () => {
 
   it('keeps focus on the activated button when it remains enabled', async () => {
     const list = makeButtonList();
-    const controller = attachReorder(list, {
-      onMove: (move) => applyMove(list, move),
-    });
+    const controller = attachReorder(
+      list,
+      {
+        onMove: (move) => applyMove(list, move),
+      },
+    );
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       callback(0);
@@ -618,16 +679,20 @@ describe('group move buttons', () => {
       + '<button data-mndw-reorder-move="up">Up</button>'
       + '<button data-mndw-reorder-move="down">Down</button></li></ul></li>'
       + '<li data-mndw-reorder-id="z"></li>';
+
     document.body.append(list);
     layoutReorderList(list);
 
     const moves: ReorderMove[] = [];
-    const controller = attachReorder(list, {
-      onMove: (move) => {
-        moves.push(move);
-        applyMove(list, move);
+    const controller = attachReorder(
+      list,
+      {
+        onMove: (move) => {
+          moves.push(move);
+          applyMove(list, move);
+        },
       },
-    });
+    );
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       callback(0);
@@ -661,11 +726,14 @@ describe('pointer capture and release', () => {
     const release = vi.fn();
 
     if (handle !== null) {
-      Object.defineProperties(handle, {
-        setPointerCapture: {configurable: true, value: capture},
-        hasPointerCapture: {configurable: true, value: () => true},
-        releasePointerCapture: {configurable: true, value: release},
-      });
+      Object.defineProperties(
+        handle,
+        {
+          setPointerCapture: {configurable: true, value: capture},
+          hasPointerCapture: {configurable: true, value: () => true},
+          releasePointerCapture: {configurable: true, value: release},
+        },
+      );
     }
 
     pointerDown(list, 'c', {pointerType});
@@ -781,25 +849,31 @@ describe('nested row focus', () => {
     nestedRow.dataset.mndwReorderId = 'nested';
     nestedHandle.dataset.mndwReorderHandle = '';
     ownHandle.dataset.mndwReorderHandle = '';
+
     nestedRow.append(nestedHandle);
     nestedList.append(nestedRow);
     row.append(nestedList, ownHandle);
+
     next.dataset.mndwReorderId = 'b';
     next.innerHTML = '<button data-mndw-reorder-handle>B</button>';
+
     list.append(row, next);
     document.body.append(list);
     layoutReorderList(list);
 
-    const controller = attachReorder(list, {
-      onMove: (move) => {
-        const moved = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
+    const controller = attachReorder(
+      list,
+      {
+        onMove: (move) => {
+          const moved = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
 
-        if (moved !== null) {
-          list.append(moved);
-          layoutReorderList(list);
-        }
+          if (moved !== null) {
+            list.append(moved);
+            layoutReorderList(list);
+          }
+        },
       },
-    });
+    );
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       callback(0);
@@ -904,9 +978,12 @@ describe('structure changes', () => {
   it('keeps the drag through an equivalent rerender and cancels when row structure changes', async () => {
     const list = makeList();
     let count = 0;
-    const controller = attachReorder(list, {onMove: () => {
-      count += 1;
-    }});
+    const controller = attachReorder(
+      list,
+      {onMove: () => {
+        count += 1;
+      }},
+    );
     const handle = list.querySelector<HTMLElement>('[data-mndw-reorder-id="c"] [data-mndw-reorder-handle]');
 
     handle?.dispatchEvent(reorderPointerEvent('pointerdown', {clientX: 10, clientY: 60}));
@@ -967,6 +1044,7 @@ describe('pointer cancellation cases', () => {
 
     if (handle !== null) {
       handle.disabled = true;
+
       handle.dispatchEvent(reorderPointerEvent('pointerdown', {clientX: 10, clientY: 60}));
     }
 
@@ -1047,6 +1125,7 @@ describe('row blocks', () => {
 
     list.innerHTML = '<li data-mndw-reorder-id="a"><button data-mndw-reorder-handle>A</button></li>'
       + '<li data-mndw-reorder-with="a">Detail</li>';
+
     layoutReorderList(list);
 
     const handle = list.querySelector<HTMLElement>('[data-mndw-reorder-handle]');
@@ -1089,27 +1168,36 @@ describe('controller preview creation', () => {
     expect(list.querySelectorAll('[data-mndw-reorder-id="c"]')).toHaveLength(1);
     expect(document.querySelectorAll('.mndw-reorder-preview')).toHaveLength(1);
 
-    findHandle(list)?.dispatchEvent(reorderPointerEvent('pointerdown', {
-      pointerId: 2,
-      pointerType: 'touch',
-      isPrimary: false,
-      clientX: 40,
-      clientY: 60,
-    }));
-    document.dispatchEvent(reorderPointerEvent('pointermove', {
-      pointerId: 2,
-      pointerType: 'touch',
-      isPrimary: false,
-      clientX: 60,
-      clientY: 80,
-    }));
-    document.dispatchEvent(reorderPointerEvent('pointerup', {
-      pointerId: 2,
-      pointerType: 'touch',
-      isPrimary: false,
-      clientX: 60,
-      clientY: 80,
-    }));
+    findHandle(list)?.dispatchEvent(reorderPointerEvent(
+      'pointerdown',
+      {
+        pointerId: 2,
+        pointerType: 'touch',
+        isPrimary: false,
+        clientX: 40,
+        clientY: 60,
+      },
+    ));
+    document.dispatchEvent(reorderPointerEvent(
+      'pointermove',
+      {
+        pointerId: 2,
+        pointerType: 'touch',
+        isPrimary: false,
+        clientX: 60,
+        clientY: 80,
+      },
+    ));
+    document.dispatchEvent(reorderPointerEvent(
+      'pointerup',
+      {
+        pointerId: 2,
+        pointerType: 'touch',
+        isPrimary: false,
+        clientX: 60,
+        clientY: 80,
+      },
+    ));
 
     expect(document.querySelectorAll('.mndw-reorder-preview')).toHaveLength(1);
     pointerMove({clientX: 110, clientY: 100});
@@ -1153,17 +1241,22 @@ describe('controller preview after drop', () => {
 
     layoutReorderList(list, {top: 200});
 
-    const controller = attachReorder(list, {
-      onMove: (move) => {
-        const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
-        const before = move.beforeId === null ? null : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
+    const controller = attachReorder(
+      list,
+      {
+        onMove: (move) => {
+          const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
+          const before = move.beforeId === null
+            ? null
+            : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
 
-        if (row !== null) {
-          list.insertBefore(row, before);
-          layoutReorderList(list);
-        }
+          if (row !== null) {
+            list.insertBefore(row, before);
+            layoutReorderList(list);
+          }
+        },
       },
-    });
+    );
 
     vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
@@ -1237,17 +1330,22 @@ describe('controller settling cleanup', () => {
 
     layoutReorderList(list, {top: 200});
 
-    const controller = attachReorder(list, {
-      onMove: (move) => {
-        const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
-        const before = move.beforeId === null ? null : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
+    const controller = attachReorder(
+      list,
+      {
+        onMove: (move) => {
+          const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
+          const before = move.beforeId === null
+            ? null
+            : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
 
-        if (row !== null) {
-          list.insertBefore(row, before);
-          layoutReorderList(list);
-        }
+          if (row !== null) {
+            list.insertBefore(row, before);
+            layoutReorderList(list);
+          }
+        },
       },
-    });
+    );
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       frames.push(callback);
@@ -1285,22 +1383,29 @@ describe('disabled before a scroll frame', () => {
     const row = list.querySelector<HTMLElement>('[data-mndw-reorder-id="c"]');
 
     scroller.style.overflowY = 'auto';
+
     dimensions(scroller, 1000, 300);
     scroller.append(list);
     document.body.append(scroller);
+
     scroller.scrollTop = 100;
+
     vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({top: 0, bottom: 300} as DOMRect);
 
-    const controller = attachReorder(list, {
-      onMove,
-      get disabled() {
-        return disabled;
+    const controller = attachReorder(
+      list,
+      {
+        onMove,
+        get disabled() {
+          return disabled;
+        },
+        reducedMotion: () => true,
       },
-      reducedMotion: () => true,
-    });
+    );
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       nextFrame += 1;
+
       frames.set(nextFrame, callback);
 
       return nextFrame;
@@ -1317,6 +1422,7 @@ describe('disabled before a scroll frame', () => {
     }
 
     disabled = true;
+
     scheduled?.(0);
 
     expect(scroller.scrollTop).toBe(100);
@@ -1337,16 +1443,20 @@ describe('edge scrolling and geometry refresh', () => {
     const row = list.querySelector<HTMLElement>('[data-mndw-reorder-id="c"]');
 
     scroller.style.overflowY = 'auto';
+
     dimensions(scroller, 1000, 300);
     scroller.append(list);
     document.body.append(scroller);
+
     scroller.scrollTop = 100;
+
     vi.spyOn(scroller, 'getBoundingClientRect').mockReturnValue({top: 0, bottom: 300} as DOMRect);
 
     const controller = attachReorder(list, {onMove: () => undefined});
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       nextFrame += 1;
+
       frames.set(nextFrame, callback);
 
       return nextFrame;
@@ -1379,6 +1489,7 @@ describe('edge scroll boundaries', () => {
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       nextFrame += 1;
+
       frames.set(nextFrame, callback);
 
       return nextFrame;
@@ -1412,8 +1523,10 @@ describe('edge scroll range stop', () => {
     const controller = attachReorder(list, {onMove: () => undefined, scroller: () => scroller});
 
     scroller.scrollTop = 700;
+
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       nextFrame += 1;
+
       frames.set(nextFrame, callback);
 
       return nextFrame;
@@ -1444,6 +1557,7 @@ describe('edge scroll direction and cancellation', () => {
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       nextFrame += 1;
+
       frames.set(nextFrame, callback);
 
       return nextFrame;
@@ -1474,6 +1588,7 @@ describe('edge scroll direction and cancellation', () => {
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       nextFrame += 1;
+
       frames.set(nextFrame, callback);
 
       return nextFrame;
@@ -1505,6 +1620,7 @@ describe('scroll-driven line updates', () => {
     const before = line?.style.top;
 
     scroller.scrollTop += 20;
+
     scroller.dispatchEvent(new Event('scroll', {bubbles: true}));
 
     expect(line?.style.top).not.toBe(before);
@@ -1519,6 +1635,7 @@ describe('scroll-driven line updates', () => {
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       nextFrame += 1;
+
       frames.set(nextFrame, callback);
 
       return nextFrame;
@@ -1559,10 +1676,15 @@ describe('page scroll roots', () => {
 
     for (const element of new Set([document.body, document.documentElement, pageScroller])) {
       dimensions(element, 10_000, window.innerHeight);
-      Object.defineProperty(element, 'getBoundingClientRect', {
-        configurable: true,
-        value: () => ({top: 0, bottom: 10_000, left: 0, right: 300, width: 300, height: 10_000} as DOMRect),
-      });
+      Object.defineProperty(
+        element,
+        'getBoundingClientRect',
+        {
+          configurable: true,
+          value: () => ({top: 0, bottom: 10_000, left: 0, right: 300, width: 300, height: 10_000} as DOMRect),
+        },
+      );
+
       element.scrollTop = 0;
     }
 
@@ -1570,6 +1692,7 @@ describe('page scroll roots', () => {
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       nextFrame += 1;
+
       frames.set(nextFrame, callback);
 
       return nextFrame;
@@ -1653,12 +1776,15 @@ describe('disabled during a pointer drag', () => {
     const list = makeList();
     const onMove = vi.fn();
     let disabled = false;
-    const controller = attachReorder(list, {
-      onMove,
-      get disabled() {
-        return disabled;
+    const controller = attachReorder(
+      list,
+      {
+        onMove,
+        get disabled() {
+          return disabled;
+        },
       },
-    });
+    );
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       callback(0);
@@ -1693,13 +1819,16 @@ describe('disabled during a keyboard move', () => {
     const messages: string[] = [];
     const onMove = vi.fn();
     let disabled = false;
-    const controller = attachReorder(list, {
-      onMove,
-      get disabled() {
-        return disabled;
+    const controller = attachReorder(
+      list,
+      {
+        onMove,
+        get disabled() {
+          return disabled;
+        },
+        announce: (text, kind) => messages.push(`${kind}:${text}`),
       },
-      announce: (text, kind) => messages.push(`${kind}:${text}`),
-    });
+    );
     const handle = requireHandle(list, 'b');
 
     activate(handle);
@@ -1722,13 +1851,16 @@ describe('disabled during a keyboard move', () => {
     const messages: string[] = [];
     const onMove = vi.fn();
     let disabled = false;
-    const controller = attachReorder(list, {
-      onMove,
-      get disabled() {
-        return disabled;
+    const controller = attachReorder(
+      list,
+      {
+        onMove,
+        get disabled() {
+          return disabled;
+        },
+        announce: (text, kind) => messages.push(`${kind}:${text}`),
       },
-      announce: (text, kind) => messages.push(`${kind}:${text}`),
-    });
+    );
     const handle = requireHandle(list, 'b');
 
     activate(handle);
@@ -1752,13 +1884,16 @@ describe('disabled keyboard Escape', () => {
     const list = makeButtonList();
     const messages: string[] = [];
     let disabled = false;
-    const controller = attachReorder(list, {
-      onMove: () => undefined,
-      get disabled() {
-        return disabled;
+    const controller = attachReorder(
+      list,
+      {
+        onMove: () => undefined,
+        get disabled() {
+          return disabled;
+        },
+        announce: (text, kind) => messages.push(`${kind}:${text}`),
       },
-      announce: (text, kind) => messages.push(`${kind}:${text}`),
-    });
+    );
     const handle = requireHandle(list, 'b');
     const bubbleKeydown = vi.fn();
 
@@ -1784,18 +1919,23 @@ describe('announcement callback', () => {
   it('uses the supplied announcement callback instead of creating a region', async () => {
     const list = makeList();
     const messages: string[] = [];
-    const controller = attachReorder(list, {
-      onMove: (move) => {
-        const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
-        const before = move.beforeId === null ? null : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
+    const controller = attachReorder(
+      list,
+      {
+        onMove: (move) => {
+          const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
+          const before = move.beforeId === null
+            ? null
+            : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
 
-        if (row !== null) {
-          list.insertBefore(row, before);
-        }
+          if (row !== null) {
+            list.insertBefore(row, before);
+          }
+        },
+        announce: (text, kind) => messages.push(`${kind}:${text}`),
+        labels: {moved: ({label, pos, total}) => `${label}:${pos}/${total}`},
       },
-      announce: (text, kind) => messages.push(`${kind}:${text}`),
-      labels: {moved: ({label, pos, total}) => `${label}:${pos}/${total}`},
-    });
+    );
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       callback(0);
@@ -1885,9 +2025,12 @@ describe('move error reporting', () => {
     const list = makeList();
     const error = new Error('move failed');
     const queued: VoidFunction[] = [];
-    const controller = attachReorder(list, {onMove: () => {
-      throw error;
-    }});
+    const controller = attachReorder(
+      list,
+      {onMove: () => {
+        throw error;
+      }},
+    );
 
     vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((callback) => {
       queued.push(callback);

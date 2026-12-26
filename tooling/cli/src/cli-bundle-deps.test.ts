@@ -35,6 +35,7 @@ describe('publishable CLI bundle dependencies', () => {
   afterEach(() => {
     if (outDir !== undefined) {
       rmSync(outDir, {recursive: true, force: true});
+
       outDir = undefined;
     }
   });
@@ -43,9 +44,13 @@ describe('publishable CLI bundle dependencies', () => {
     outDir = mkdtempSync(resolve(tmpdir(), 'mndw-cli-bundle-'));
 
     const buildScript = resolve(cliRoot, 'scripts', 'build.ts');
-    const build = await runProcess(process.execPath, ['--import', 'tsx', buildScript, '--outdir', outDir], {
-      cwd: cliRoot,
-    });
+    const build = await runProcess(
+      process.execPath,
+      ['--import', 'tsx', buildScript, '--outdir', outDir],
+      {
+        cwd: cliRoot,
+      },
+    );
 
     expect(build.status, `${build.stdout}\n${build.stderr}`).toBe(0);
 

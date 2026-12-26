@@ -49,6 +49,7 @@ const readTarEntries = (archivePath: string): {name: string; typeFlag: string}[]
     const size = parseInt(sizeText, 8);
 
     entries.push({name, typeFlag: String.fromCharCode(header[156] || 0)});
+
     offset += 512 + Math.ceil(size / 512) * 512;
   }
 
@@ -111,6 +112,7 @@ const readTarHeaders = (archivePath: string): TarHeaderDetail[] => {
       .replace(/\0.*$/, '');
 
     headers.push({name, typeFlag: String.fromCharCode(header[156] || 0), mode, uid, uname});
+
     offset += 512 + Math.ceil(size / 512) * 512;
   }
 
@@ -204,12 +206,16 @@ describe('mndw opkg dependencies', () => {
       const dependencies = collectPackageDependencies(repoRoot);
       const template = fs.readFileSync(path.resolve(import.meta.dirname, 'ipk/control'), 'utf8');
       const control = substituteControl(template, '1.0.0', 'all', dependencies);
-      const feed = generateFeed('1.0.0', [{
-        arch: 'all',
-        filename: 'mndw_1.0.0_all.ipk',
-        size: 1,
-        sha256: 'abc',
-      }], dependencies);
+      const feed = generateFeed(
+        '1.0.0',
+        [{
+          arch: 'all',
+          filename: 'mndw_1.0.0_all.ipk',
+          size: 1,
+          sha256: 'abc',
+        }],
+        dependencies,
+      );
 
       expect(dependencies).toEqual(['ca-bundle', 'wget-ssl']);
       expect(control.match(/^Depends:.*$/m)?.[0]).toBe('Depends: ca-bundle, wget-ssl');
@@ -443,6 +449,7 @@ describe('stageThirdPartyLicenses', () => {
     moduleCache = path.join(tmpDir, 'mod');
     environment.goRoot = path.join(tmpDir, 'goroot');
     environment.moduleCache = moduleCache;
+
     fs.mkdirSync(environment.goRoot);
     fs.writeFileSync(path.join(environment.goRoot, 'LICENSE'), 'Go license\n');
     fs.mkdirSync(path.join(moduleCache, 'example.com', 'lib@v1.0.0'), {recursive: true});
@@ -456,10 +463,14 @@ describe('stageThirdPartyLicenses', () => {
   });
 
   it('writes the licenses of the modules the staged daemon links to the path verifyStage expects', () => {
-    stageThirdPartyLicenses(tmpDir, path.join(tmpDir, 'stage'), {
-      buildInfo: buildInfo('\tdep\texample.com/lib\tv1.0.0\th1:abc\n'),
-      goEnvironment: () => environment,
-    });
+    stageThirdPartyLicenses(
+      tmpDir,
+      path.join(tmpDir, 'stage'),
+      {
+        buildInfo: buildInfo('\tdep\texample.com/lib\tv1.0.0\th1:abc\n'),
+        goEnvironment: () => environment,
+      },
+    );
 
     expect(fs.readFileSync(path.join(tmpDir, 'stage', collectStagePaths().thirdPartyLicenses), 'utf8'))
       .toContain('example.com/lib v1.0.0\n\nLibrary license');
@@ -523,12 +534,16 @@ describe('readVersion', () => {
 describe('generateFeed', () => {
   it('includes the builtin and base dependencies in Packages', () => {
     const repoRoot = path.resolve(import.meta.dirname, '../..');
-    const packages = generateFeed('1.0.0', [{
-      arch: 'mipsel-3.4',
-      filename: 'mndw_1.0.0_mipsel-3.4.ipk',
-      size: 1,
-      sha256: 'abc',
-    }], collectPackageDependencies(repoRoot));
+    const packages = generateFeed(
+      '1.0.0',
+      [{
+        arch: 'mipsel-3.4',
+        filename: 'mndw_1.0.0_mipsel-3.4.ipk',
+        size: 1,
+        sha256: 'abc',
+      }],
+      collectPackageDependencies(repoRoot),
+    );
 
     expect(packages.match(/^Depends:.*$/m)?.[0]).toBe('Depends: ca-bundle, ttyd, wget-ssl');
   });
@@ -833,9 +848,16 @@ describe('buildControlTar', () => {
       }
 
       const normalized: string[] = [];
-      const tarPath = await buildControlTar(tmpIpk, outDir, '1.0.0', 'aarch64-3.10', [], (name) => {
-        normalized.push(name);
-      });
+      const tarPath = await buildControlTar(
+        tmpIpk,
+        outDir,
+        '1.0.0',
+        'aarch64-3.10',
+        [],
+        (name) => {
+          normalized.push(name);
+        },
+      );
 
       for (const member of members) {
         expect(readTarFile(tarPath, `./${member}`).includes(0x0d)).toBe(false);

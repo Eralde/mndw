@@ -12,10 +12,13 @@ export function formatBitRate(bitsPerSecond: number, translator: Pick<Translator
     index += 1;
   }
 
-  return translator.formatNumber(value, {
-    style: 'unit',
-    unit: `${BIT_UNITS[index]}-per-second`,
-    unitDisplay: 'short',
-    maximumFractionDigits: value < 10 ? 1 : 0,
-  });
+  return translator.formatNumber(
+    value,
+    {
+      style: 'unit',
+      unit: `${BIT_UNITS[index]}-per-second`,
+      unitDisplay: 'short',
+      maximumFractionDigits: value < 10 ? 1 : 0,
+    },
+  );
 }

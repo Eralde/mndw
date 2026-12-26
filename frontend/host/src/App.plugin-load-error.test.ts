@@ -31,9 +31,13 @@ let services: ReturnType<typeof createHostServices>;
 
 async function render(withRouter = false, env: HostEnv = {}): Promise<void> {
   vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+
   target = document.createElement('div');
+
   document.body.appendChild(target);
+
   services = createHostServices(env);
+
   // Initialization is mocked here, so the menu the sidebar waits for is read the way initialization would.
   vi.spyOn(services.mgmtClient, 'getMenu').mockResolvedValue(null);
   await services.menu.load();
@@ -46,6 +50,7 @@ async function render(withRouter = false, env: HostEnv = {}): Promise<void> {
   }
 
   component = mount(App, {target, props: {services}});
+
   flushSync();
 }
 
@@ -64,13 +69,16 @@ beforeEach(() => {
   appState.authInitInFlight = false;
   appState.pluginLoadRevision = 0;
   appState.pluginLoadFailureSeq = 0;
+
   vi.mocked(initAuthenticated).mockReset();
 });
 
 afterEach(async () => {
   await unmount(component);
   services.overlay.closeAll();
+
   document.body.innerHTML = '';
+
   services.registry.clear();
   globalThis.history.replaceState({}, '', '/');
   vi.unstubAllGlobals();
@@ -83,6 +91,7 @@ describe('plugin list failure alert', () => {
   ])('renders localized alert in %s', async (locale, message, retry) => {
     appState.locale = locale;
     appState.ready = true;
+
     await render(true);
 
     await vi.waitFor(() => {
@@ -117,7 +126,9 @@ describe('plugin list failure alert', () => {
 
       return getAuthRunGeneration();
     });
+
     appState.ready = true;
+
     await render(true);
 
     await vi.waitFor(() => {
@@ -151,6 +162,7 @@ describe('plugin list failure alert', () => {
 
   it('remounts dashboard and sidebar after retry registers widgets and pages', async () => {
     appState.ready = true;
+
     await render(true);
 
     const createPageInstance = vi.fn((container: HTMLElement) => {
@@ -195,6 +207,7 @@ describe('plugin list failure alert', () => {
         module: {createInstance: createPageInstance},
       });
       retryServices.router.create(retryServices.registry);
+
       appState.pluginLoadError = null;
 
       return Promise.resolve(getAuthRunGeneration());
@@ -202,13 +215,16 @@ describe('plugin list failure alert', () => {
 
     retryButton(target)?.click();
 
-    await vi.waitFor(() => {
-      expect(target.querySelector('mndw-empty-state mndw-button')?.textContent)
-        .toContain('Add widget');
-      expect(target.querySelector('a[href="/retry-page"]')?.textContent)
-        .toContain('Retry page');
-      expect(services.router.current?.pluginPages.baseRouteOf('retry-page')).toBe('/retry-page');
-    }, {timeout: 5000});
+    await vi.waitFor(
+      () => {
+        expect(target.querySelector('mndw-empty-state mndw-button')?.textContent)
+          .toContain('Add widget');
+        expect(target.querySelector('a[href="/retry-page"]')?.textContent)
+          .toContain('Retry page');
+        expect(services.router.current?.pluginPages.baseRouteOf('retry-page')).toBe('/retry-page');
+      },
+      {timeout: 5000},
+    );
 
     target.querySelector<HTMLAnchorElement>('a[href="/retry-page"]')?.click();
 
@@ -232,46 +248,57 @@ describe('plugin list failure alert', () => {
     const createPageInstance = vi.fn(() => ({unmount() {}}));
 
     vi.mocked(initAuthenticated).mockImplementation((retryServices, deps) =>
-      actual.initAuthenticated(retryServices, {
-        ...deps,
-        loadPlugins: async (loaderDeps) => {
-          await loadPlugins({
-            ...loaderDeps,
-            fetchList: () =>
-              Promise.resolve([{
-                name: 'retry-page',
-                type: 'page',
-                version: '1.0.0',
-                label: 'Retry page',
-                entry: 'index.js',
-                source: 'builtin',
-                approval: 'approved',
-                enabled: true,
-                route: '/my-page',
-                backend: {routes: {}},
-              } as PluginListEntry]),
-            importModule: () => Promise.resolve({createInstance: createPageInstance}),
-            acquireStylesheet: () => ({loaded: Promise.resolve(), release: () => {}}),
-            checkVersions: () => [],
-          });
+      actual.initAuthenticated(
+        retryServices,
+        {
+          ...deps,
+          loadPlugins: async (loaderDeps) => {
+            await loadPlugins({
+              ...loaderDeps,
+              fetchList: () =>
+                Promise.resolve([{
+                  name: 'retry-page',
+                  type: 'page',
+                  version: '1.0.0',
+                  label: 'Retry page',
+                  entry: 'index.js',
+                  source: 'builtin',
+                  approval: 'approved',
+                  enabled: true,
+                  route: '/my-page',
+                  backend: {routes: {}},
+                } as PluginListEntry]),
+              importModule: () => Promise.resolve({createInstance: createPageInstance}),
+              acquireStylesheet: () => ({loaded: Promise.resolve(), release: () => {}}),
+              checkVersions: () => [],
+            });
+          },
         },
-      })
+      )
     );
 
     // Deep link to a page plugin while the list is down: the router falls back to the dashboard.
     globalThis.history.replaceState({}, '', '/my-page');
+
     appState.ready = true;
-    await render(true, {
-      fetch: vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{}', {status: 404})),
-    });
+
+    await render(
+      true,
+      {
+        fetch: vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{}', {status: 404})),
+      },
+    );
 
     await vi.waitFor(() => expect(target.querySelector('.mndw-dashboard-page')).not.toBeNull());
 
     retryButton(target)?.click();
 
-    await vi.waitFor(() => expect(target.querySelector('.mndw-page-plugin')).not.toBeNull(), {
-      timeout: 5000,
-    });
+    await vi.waitFor(
+      () => expect(target.querySelector('.mndw-page-plugin')).not.toBeNull(),
+      {
+        timeout: 5000,
+      },
+    );
     expect(createPageInstance).toHaveBeenCalledTimes(1);
   });
 
@@ -284,7 +311,9 @@ describe('plugin list failure alert', () => {
 
       return getAuthRunGeneration();
     });
+
     appState.ready = true;
+
     await render(true);
 
     await vi.waitFor(() => {
@@ -312,7 +341,9 @@ describe('plugin list failure alert', () => {
 
       return getAuthRunGeneration();
     });
+
     appState.ready = true;
+
     await render(true);
 
     await vi.waitFor(() => {
@@ -356,30 +387,37 @@ describe('plugin list failure alert', () => {
 
       callIndex += 1;
 
-      return actual.initAuthenticated(retryServices, {
-        ...deps,
-        loadPlugins: isRetry
-          ? () => {
-            signalStaleLoadStarted();
+      return actual.initAuthenticated(
+        retryServices,
+        {
+          ...deps,
+          loadPlugins: isRetry
+            ? () => {
+              signalStaleLoadStarted();
 
-            return staleLoad;
-          }
-          : async (loaderDeps) => {
-            await loadPlugins({
-              ...loaderDeps,
-              fetchList: () => Promise.resolve([]),
-              importModule: () => Promise.resolve({createInstance: () => ({unmount() {}})}),
-              acquireStylesheet: () => ({loaded: Promise.resolve(), release: () => {}}),
-              checkVersions: () => [],
-            });
-          },
-      });
+              return staleLoad;
+            }
+            : async (loaderDeps) => {
+              await loadPlugins({
+                ...loaderDeps,
+                fetchList: () => Promise.resolve([]),
+                importModule: () => Promise.resolve({createInstance: () => ({unmount() {}})}),
+                acquireStylesheet: () => ({loaded: Promise.resolve(), release: () => {}}),
+                checkVersions: () => [],
+              });
+            },
+        },
+      );
     });
 
     appState.ready = true;
-    await render(true, {
-      fetch: vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{}', {status: 404})),
-    });
+
+    await render(
+      true,
+      {
+        fetch: vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{}', {status: 404})),
+      },
+    );
 
     await vi.waitFor(() => {
       expect(retryButton(target)).not.toBeNull();
@@ -390,7 +428,9 @@ describe('plugin list failure alert', () => {
 
     // Log out and log back in while the retry is still parked on the plugin list.
     resetToLogin(services.toast);
+
     appState.authenticated = true;
+
     await initAuthenticated(services, {});
     await vi.waitFor(() => expect(appState.ready).toBe(true), {timeout: 5000});
 
@@ -417,15 +457,21 @@ describe('plugin list failure alert', () => {
 
       return staleRetry;
     });
+
     appState.ready = true;
+
     await render();
     await vi.waitFor(() => expect(retryButton(target)).not.toBeNull());
 
     retryButton(target)?.click();
     resetToLogin(services.toast);
+
     appState.authenticated = true;
+
     beginAuthRun(services.toast);
+
     appState.ready = true;
+
     rejectRetry(new Error('stale failure'));
     await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -440,7 +486,9 @@ describe('plugin list failure alert', () => {
 
       return Promise.reject(new Error('current failure'));
     });
+
     appState.ready = true;
+
     await render();
     await vi.waitFor(() => expect(retryButton(target)).not.toBeNull());
 
@@ -452,6 +500,7 @@ describe('plugin list failure alert', () => {
 
   it('clears the previous list error when logout returns to login', async () => {
     appState.ready = true;
+
     await render(true);
 
     await vi.waitFor(() => {
@@ -459,7 +508,9 @@ describe('plugin list failure alert', () => {
     });
 
     resetToLogin(services.toast);
+
     appState.authenticated = true;
+
     flushSync();
 
     expect(target.querySelector('[role="alert"]')).toBeNull();
@@ -468,6 +519,7 @@ describe('plugin list failure alert', () => {
   it('disables retry while authenticated initialization is in flight', async () => {
     appState.authInitInFlight = true;
     appState.ready = true;
+
     await render(true);
 
     await vi.waitFor(() => {
@@ -484,6 +536,7 @@ describe('plugin list failure alert', () => {
 describe('app shell content area', () => {
   it('draws the shared bar on the content area and renders the dashboard page as its direct child', async () => {
     appState.ready = true;
+
     await render(true);
 
     await vi.waitFor(() => {

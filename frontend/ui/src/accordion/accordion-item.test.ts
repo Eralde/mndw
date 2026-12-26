@@ -75,6 +75,7 @@ describe('<mndw-accordion-item> defaults', () => {
 
     element.open = true;
     element.disabled = true;
+
     await settle(element, 2);
 
     expect(element.hasAttribute('open')).toBe(true);
@@ -83,6 +84,7 @@ describe('<mndw-accordion-item> defaults', () => {
 
     element.open = false;
     element.disabled = false;
+
     await settle(element, 2);
 
     expect(element.hasAttribute('open')).toBe(false);
@@ -118,6 +120,7 @@ describe('<mndw-accordion-item> ARIA', () => {
     const panelId = panel.id;
 
     element.open = true;
+
     await settle(element, 2);
 
     expect(trigger.id).toBe(triggerId);
@@ -166,6 +169,7 @@ describe('<mndw-accordion-item> heading level', () => {
     const element = await mount(SLOTTED_ITEM);
 
     element.headingLevel = 2;
+
     await settle(element, 2);
 
     expect(element.getAttribute('heading-level')).toBe('2');
@@ -173,6 +177,7 @@ describe('<mndw-accordion-item> heading level', () => {
 
     for (const invalid of [0, 7, 2.5]) {
       element.headingLevel = invalid;
+
       await settle(element, 2);
 
       expect(element.shadowRoot?.querySelector('[part="heading"]'), `${invalid}`).toBeNull();
@@ -291,7 +296,9 @@ describe('<mndw-accordion-item> outside open', () => {
     const changes = vi.fn();
 
     element.addEventListener(MNDW_ACCORDION_TOGGLE_EVENT, changes);
+
     element.open = true;
+
     await settle(element, 2);
 
     expect(panelOf(element).hidden).toBe(false);
@@ -299,6 +306,7 @@ describe('<mndw-accordion-item> outside open', () => {
     expect(changes).not.toHaveBeenCalled();
 
     element.open = false;
+
     await settle(element, 2);
 
     expect(panelOf(element).hidden).toBe(true);
@@ -340,6 +348,7 @@ describe('<mndw-accordion-item> actions slot', () => {
 
     action.slot = 'actions';
     action.textContent = 'Action';
+
     element.append(action);
     await settle(element, 2);
 
@@ -387,6 +396,7 @@ describe('<mndw-accordion-item> status slot', () => {
 
     message.slot = 'status';
     message.textContent = 'Load failed';
+
     element.append(message);
     await settle(element, 2);
 

@@ -10,7 +10,9 @@ const fixtures: Array<{unmount(): void}> = [];
 
 afterEach(() => {
   instance?.unmount();
+
   instance = null;
+
   host?.remove();
 
   for (const fixture of fixtures.splice(0)) {
@@ -61,15 +63,18 @@ function createDemoContext(
 
   fixtures.push(fixture);
 
-  const ctx = withOverrides(fixture.context, {
-    device: {...fixture.context.device,
-      info: {...fixture.context.device.info, deviceName: 'Router', vendor: 'Keenetic'}},
-    storage: {...fixture.context.storage, instance: {
-      ...fixture.context.storage.instance,
-      get: vi.fn().mockResolvedValue(options.saved ?? null),
-      set: storageSet,
-    }},
-  });
+  const ctx = withOverrides(
+    fixture.context,
+    {
+      device: {...fixture.context.device,
+        info: {...fixture.context.device.info, deviceName: 'Router', vendor: 'Keenetic'}},
+      storage: {...fixture.context.storage, instance: {
+        ...fixture.context.storage.instance,
+        get: vi.fn().mockResolvedValue(options.saved ?? null),
+        set: storageSet,
+      }},
+    },
+  );
 
   return {ctx, storageSet, navigationCalls: fixture.navigationCalls};
 }
@@ -79,6 +84,7 @@ describe('createInstance', () => {
     const {ctx, storageSet} = createDemoContext();
 
     host = document.createElement('div');
+
     document.body.append(host);
 
     instance = await createInstance(host, ctx);
@@ -103,7 +109,9 @@ describe('createInstance', () => {
     const {ctx} = createDemoContext();
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     for (const id of ['instance-label', 'device', 'vendor', 'counter', 'stored', 'save']) {
@@ -117,7 +125,9 @@ describe('createInstance', () => {
     const {ctx} = createDemoContext();
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     expect(host.querySelector('[style]')).toBeNull();
@@ -127,7 +137,9 @@ describe('createInstance', () => {
     const {ctx, storageSet} = createDemoContext({saved: '3'});
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     expect(host.querySelector('#demo-page-stored')?.textContent).toBe('Restored from storage: 3');
@@ -154,7 +166,9 @@ describe('createInstance', () => {
     const {ctx} = createDemoContext({i18n});
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     const save = host.querySelector<HTMLElement>('#demo-page-save');
@@ -162,13 +176,16 @@ describe('createInstance', () => {
 
     expect(save?.textContent).toBe('Save EN');
     expect(device?.textContent).toContain('Device EN');
-    i18n.setLocale('ru', {
-      'instance-id': 'Экземпляр RU',
-      'device': 'Устройство RU',
-      'vendor': 'Производитель RU',
-      'count': 'Счётчик RU: {count}',
-      'save': 'Сохранить RU',
-    });
+    i18n.setLocale(
+      'ru',
+      {
+        'instance-id': 'Экземпляр RU',
+        'device': 'Устройство RU',
+        'vendor': 'Производитель RU',
+        'count': 'Счётчик RU: {count}',
+        'save': 'Сохранить RU',
+      },
+    );
 
     expect(host.querySelector('#demo-page-save')).toBe(save);
     expect(save?.textContent).toBe('Сохранить RU');
@@ -179,7 +196,9 @@ describe('createInstance', () => {
     const {ctx} = createDemoContext({kind: 'page'});
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     expect(host.querySelector('.demo-page')).not.toBeNull();
@@ -193,7 +212,9 @@ describe('createInstance as a dashboard tile', () => {
     const {ctx} = createDemoContext({kind: 'widget'});
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     expect(host.querySelector('.demo-page.demo-page--tile')).not.toBeNull();
@@ -209,7 +230,9 @@ describe('createInstance as a dashboard tile', () => {
     const {ctx, navigationCalls} = createDemoContext({kind: 'widget'});
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     expect(navigationCalls).toEqual([]);
@@ -221,7 +244,9 @@ describe('createInstance as a dashboard tile', () => {
     const {ctx, storageSet} = createDemoContext({kind: 'widget', saved: '5'});
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     expect(storageSet).not.toHaveBeenCalled();
@@ -237,17 +262,22 @@ describe('createInstance as a dashboard tile', () => {
     const {ctx} = createDemoContext({kind: 'widget', i18n});
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     const open = host.querySelector<HTMLElement>('#demo-tile-open');
 
     expect(open?.textContent).toBe('Open EN');
-    i18n.setLocale('ru', {
-      'instance-id': 'Экземпляр RU',
-      'tile-hint': 'Подсказка RU',
-      'open-page': 'Открыть RU',
-    });
+    i18n.setLocale(
+      'ru',
+      {
+        'instance-id': 'Экземпляр RU',
+        'tile-hint': 'Подсказка RU',
+        'open-page': 'Открыть RU',
+      },
+    );
 
     expect(host.querySelector('#demo-tile-open')).toBe(open);
     expect(open?.textContent).toBe('Открыть RU');
@@ -258,13 +288,17 @@ describe('createInstance as a dashboard tile', () => {
     const {ctx, navigationCalls} = createDemoContext({kind: 'widget'});
 
     host = document.createElement('div');
+
     document.body.append(host);
+
     instance = await createInstance(host, ctx);
 
     const open = host.querySelector<HTMLElement>('#demo-tile-open');
 
     instance.unmount();
+
     instance = null;
+
     expect(host.childElementCount).toBe(0);
     open?.click();
     expect(navigationCalls).toEqual([]);

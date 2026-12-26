@@ -130,12 +130,16 @@ function registerPrimaryWidgets(): void {
 }
 
 function installGridWidth(): void {
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-    configurable: true,
-    get(this: HTMLElement): number {
-      return this.classList.contains('grid-stack') ? 1200 : 0;
+  Object.defineProperty(
+    HTMLElement.prototype,
+    'clientWidth',
+    {
+      configurable: true,
+      get(this: HTMLElement): number {
+        return this.classList.contains('grid-stack') ? 1200 : 0;
+      },
     },
-  });
+  );
 }
 
 function restoreClientWidth(): void {
@@ -148,6 +152,7 @@ function restoreClientWidth(): void {
 
 function setMobile(matches: boolean): void {
   mobileMatches = matches;
+
   mobileListener?.({matches} as MediaQueryListEvent);
   flushSync();
 }
@@ -233,10 +238,13 @@ function assertGeometry(): void {
 }
 
 function mountPage(): void {
-  activeComponent = mount(DashboardPage, {
-    target: activeTarget,
-    context: createHostServicesContext(services),
-  });
+  activeComponent = mount(
+    DashboardPage,
+    {
+      target: activeTarget,
+      context: createHostServicesContext(services),
+    },
+  );
   activeOverlayHost = mount(OverlayHost, {target: document.body, props: {runtime: services.overlayRuntime}});
 
   flushSync();
@@ -289,19 +297,23 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     setPluginLoadListOutcome('ok');
     services.router.create(registry);
     localStorage.removeItem(GRID_LAYOUT_KEY);
+
     mobileMatches = false;
     mobileListener = undefined;
+
     getNextInstanceId.mockClear();
     raiseInstanceCounter.mockClear();
     disposeWidget.mockClear();
 
     activeTarget = document.createElement('div');
+
     document.body.appendChild(activeTarget);
   });
 
   afterEach(async () => {
     if (activeComponent !== undefined) {
       await unmount(activeComponent);
+
       activeComponent = undefined;
     }
 
@@ -316,6 +328,7 @@ describe('DashboardPage real GridStack persistence characterization', () => {
 
     if (activeOverlayHost !== undefined) {
       await unmount(activeOverlayHost);
+
       activeOverlayHost = undefined;
     }
 
@@ -324,6 +337,7 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     setPluginLoadListOutcome('pending');
     restoreClientWidth();
     vi.unstubAllGlobals();
+
     document.body.innerHTML = '';
   });
 
@@ -495,14 +509,20 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     expect(getTileController(dormantTile.id)?.body.textContent).toContain('Plugin removed or disabled');
     expect(getTileController(deletedTile.id)?.body.textContent).toContain('Plugin removed or disabled');
     expect(disposeWidget).toHaveBeenCalledTimes(2);
-    expect(disposeWidget).toHaveBeenNthCalledWith(1, {
-      clearStorage: false,
-      closeReason: 'plugin-unmount',
-    });
-    expect(disposeWidget).toHaveBeenNthCalledWith(2, {
-      clearStorage: false,
-      closeReason: 'plugin-unmount',
-    });
+    expect(disposeWidget).toHaveBeenNthCalledWith(
+      1,
+      {
+        clearStorage: false,
+        closeReason: 'plugin-unmount',
+      },
+    );
+    expect(disposeWidget).toHaveBeenNthCalledWith(
+      2,
+      {
+        clearStorage: false,
+        closeReason: 'plugin-unmount',
+      },
+    );
     expect(readStoredIds()).toEqual([clockTile.id, dormantTile.id, deletedTile.id]);
     expect(readStoredTiles().find((tile) => tile.id === dormantTile.id)).toEqual(dormantTile);
     expect(readStoredTiles().find((tile) => tile.id === deletedTile.id)).toEqual(deletedTile);

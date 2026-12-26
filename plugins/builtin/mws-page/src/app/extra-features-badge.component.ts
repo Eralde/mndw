@@ -28,6 +28,7 @@ export class ExtraFeaturesBadgeComponent implements OnDestroy {
 
   public ngOnDestroy(): void {
     this.popoverController?.close();
+
     this.popoverController = null;
   }
 
@@ -82,10 +83,12 @@ export class ExtraFeaturesBadgeComponent implements OnDestroy {
     );
 
     this.popoverController = controller;
+
     this.popoverOpen.set(true);
     void controller.closed.then(() => {
       if (this.popoverController === controller) {
         this.popoverController = null;
+
         this.popoverOpen.set(false);
       }
     });

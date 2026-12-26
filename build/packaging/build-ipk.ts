@@ -81,17 +81,20 @@ export async function writeTarGz(entries: readonly TarFileEntry[], outPath: stri
   for (const entry of entries) {
     const isDirectory = entry.content === undefined;
 
-    pack.entry({
-      name: entry.name,
-      mode: entry.mode,
-      size: isDirectory ? 0 : entry.content.length,
-      type: isDirectory ? 'directory' : 'file',
-      uid: 0,
-      gid: 0,
-      uname: 'root',
-      gname: 'root',
-      mtime: TAR_MTIME,
-    }, entry.content ?? Buffer.alloc(0));
+    pack.entry(
+      {
+        name: entry.name,
+        mode: entry.mode,
+        size: isDirectory ? 0 : entry.content.length,
+        type: isDirectory ? 'directory' : 'file',
+        uid: 0,
+        gid: 0,
+        uname: 'root',
+        gname: 'root',
+        mtime: TAR_MTIME,
+      },
+      entry.content ?? Buffer.alloc(0),
+    );
   }
 
   pack.finalize();
@@ -890,6 +893,7 @@ export {isMainModule};
 if (isMainModule(import.meta.url, process.argv[1])) {
   main(process.argv.slice(2)).catch((error: unknown) => {
     console.error(error);
+
     process.exitCode = 1;
   });
 }

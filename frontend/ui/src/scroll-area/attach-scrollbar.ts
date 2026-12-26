@@ -55,9 +55,12 @@ export const attachScrollbar = (element: HTMLElement, options: ScrollbarOptions 
   const handle = activateScrollbar(element, options);
   const detach = handle?.detach ?? noop;
 
-  return Object.assign((): void => detach(), {
-    detach,
-    setOverscroll: handle?.setOverscroll ?? noop,
-    refresh: handle?.refresh ?? noop,
-  });
+  return Object.assign(
+    (): void => detach(),
+    {
+      detach,
+      setOverscroll: handle?.setOverscroll ?? noop,
+      refresh: handle?.refresh ?? noop,
+    },
+  );
 };

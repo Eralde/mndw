@@ -53,8 +53,10 @@ export function openHostModal<Result, Props extends HostModalProps<Result>>(
       });
 
       try {
-        instance = mount(component, {target: element, props,
-          ...(options.context === undefined ? {} : {context: options.context})});
+        instance = mount(
+          component,
+          {target: element, props, ...(options.context === undefined ? {} : {context: options.context})},
+        );
       } finally {
         finishMount();
       }
@@ -75,18 +77,22 @@ export async function confirmHost(
     confirmLabel?: string;
     cancelLabel?: string;
     danger: boolean;
-  }>(hostService, ConfirmDialog, {
-    title: options.title,
-    description: options.message,
-    role: 'alertdialog',
-    showCloseButton: false,
-    closeOnOutsideClick: true,
-    props: {
-      confirmLabel: options.confirmLabel,
-      cancelLabel: options.cancelLabel,
-      danger: options.danger ?? false,
+  }>(
+    hostService,
+    ConfirmDialog,
+    {
+      title: options.title,
+      description: options.message,
+      role: 'alertdialog',
+      showCloseButton: false,
+      closeOnOutsideClick: true,
+      props: {
+        confirmLabel: options.confirmLabel,
+        cancelLabel: options.cancelLabel,
+        danger: options.danger ?? false,
+      },
     },
-  });
+  );
 
   const signal = options.signal;
 

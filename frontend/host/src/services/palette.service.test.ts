@@ -20,9 +20,11 @@ let service: PaletteService;
 
 beforeEach(() => {
   document.head.innerHTML = '';
+
   getPalette.mockReset();
   putPalette.mockReset();
   deletePalette.mockReset();
+
   service = createPaletteService({
     mgmtClient: {
       getPalette: () => getPalette(),
@@ -248,6 +250,7 @@ describe('getExportable, getTokens, and notifications', () => {
     applied.dark.accent = '#000000';
     exportable.dark.accent = '#000000';
     tokens.dark.accent = '#000000';
+
     service.previewOverride(override);
 
     const listenerTokens = listener.mock.calls[0]?.[0];

@@ -36,55 +36,69 @@ export function createPoliciesFacade(
 
   const facade = Object.create(null) as PluginPolicies;
 
-  Object.defineProperties(facade, {
-    snapshot: {
-      enumerable: true,
-      get: (): PolicySnapshot | null => lifetime.ended ? lastSnapshot : service.snapshot,
-    },
-    snapshot$: {
-      enumerable: true,
-      value: service.snapshot$.pipe(takeUntil(lifetime.ended$)),
-    },
-    refresh: {
-      enumerable: true,
-      value: (options?: Parameters<PluginPolicies['refresh']>[0]): Promise<PolicySnapshot> => {
-        return isEnded()
-          ? Promise.reject(abortError())
-          : withContextSignal(signal, options?.signal, (combinedSignal) => service.refresh({signal: combinedSignal}));
+  Object.defineProperties(
+    facade,
+    {
+      snapshot: {
+        enumerable: true,
+        get: (): PolicySnapshot | null => lifetime.ended ? lastSnapshot : service.snapshot,
       },
-    },
-    apply: {
-      enumerable: true,
-      value: (
-        changes: Parameters<PluginPolicies['apply']>[0],
-        options?: PolicyApplyOptions,
-      ): Promise<PolicyApplyResult> => {
-        return isEnded()
-          ? Promise.reject(abortError())
-          : withContextSignal(signal, options?.signal, (combinedSignal) =>
-            service.apply(changes, {
-              ...options,
-              signal: combinedSignal,
-            }));
+      snapshot$: {
+        enumerable: true,
+        value: service.snapshot$.pipe(takeUntil(lifetime.ended$)),
       },
-    },
-    save: {
-      enumerable: true,
-      value: (options?: PolicyApplyOptions): Promise<void> => {
-        return isEnded()
-          ? Promise.reject(abortError())
-          : withContextSignal(signal, options?.signal, (combinedSignal) =>
-            service.save({
-              ...options,
-              signal: combinedSignal,
-            }));
+      refresh: {
+        enumerable: true,
+        value: (options?: Parameters<PluginPolicies['refresh']>[0]): Promise<PolicySnapshot> => {
+          return isEnded()
+            ? Promise.reject(abortError())
+            : withContextSignal(signal, options?.signal, (combinedSignal) => service.refresh({signal: combinedSignal}));
+        },
       },
+      apply: {
+        enumerable: true,
+        value: (
+          changes: Parameters<PluginPolicies['apply']>[0],
+          options?: PolicyApplyOptions,
+        ): Promise<PolicyApplyResult> => {
+          return isEnded()
+            ? Promise.reject(abortError())
+            : withContextSignal(
+              signal,
+              options?.signal,
+              (combinedSignal) =>
+                service.apply(
+                  changes,
+                  {
+                    ...options,
+                    signal: combinedSignal,
+                  },
+                ),
+            );
+        },
+      },
+      save: {
+        enumerable: true,
+        value: (options?: PolicyApplyOptions): Promise<void> => {
+          return isEnded()
+            ? Promise.reject(abortError())
+            : withContextSignal(
+              signal,
+              options?.signal,
+              (combinedSignal) =>
+                service.save({
+                  ...options,
+                  signal: combinedSignal,
+                }),
+            );
+        },
+      },
+      validate: {enumerable: true, value: validate},
+      usersOf: {enumerable: true, value: usersOf},
+      effectiveFor: {enumerable: true, value: effectiveFor},
+      limits: {enumerable: true, value: POLICY_LIMITS},
     },
-    validate: {enumerable: true, value: validate},
-    usersOf: {enumerable: true, value: usersOf},
-    effectiveFor: {enumerable: true, value: effectiveFor},
-    limits: {enumerable: true, value: POLICY_LIMITS},
-  });
+  );
 
   return Object.freeze(facade);
 }

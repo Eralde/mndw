@@ -57,6 +57,7 @@ describe('initAuthenticated', () => {
     appState.hostInfo = null;
     appState.deviceInfo = null;
     appState.pluginLoadError = null;
+
     vi.mocked(fetchHostInfo).mockResolvedValue(hostInfo);
     vi.mocked(fetchDeviceInfo).mockResolvedValue(deviceInfo);
     vi.mocked(loadPlugins).mockResolvedValue(undefined);
@@ -101,16 +102,19 @@ describe('initAuthenticated', () => {
     // A previous logout muted this graph's store; the new auth run must unmute the same store.
     services.toast.setMuted(true);
 
-    await initAuthenticated(services, {
-      loadPlugins: (deps) => {
-        loaded.push(deps);
+    await initAuthenticated(
+      services,
+      {
+        loadPlugins: (deps) => {
+          loaded.push(deps);
 
-        return Promise.resolve();
+          return Promise.resolve();
+        },
+        createRouter: (registry) => {
+          routedRegistry = registry;
+        },
       },
-      createRouter: (registry) => {
-        routedRegistry = registry;
-      },
-    });
+    );
 
     expect(loaded[0]?.registry).toBe(services.registry);
     expect(loaded[0]?.catalogService).toBe(services.catalog);

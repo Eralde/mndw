@@ -36,29 +36,35 @@ async function main(): Promise<void> {
     plugins: [{
       name: 'externalize-cli-runtime-dependencies',
       setup(pluginBuild) {
-        pluginBuild.onLoad({filter: /[/\\]src[/\\]index\.ts$/}, (args) => {
-          const contents = readFileSync(args.path, 'utf8').replace(/^#![^\r\n]*(?:\r?\n|$)/, '');
+        pluginBuild.onLoad(
+          {filter: /[/\\]src[/\\]index\.ts$/},
+          (args) => {
+            const contents = readFileSync(args.path, 'utf8').replace(/^#![^\r\n]*(?:\r?\n|$)/, '');
 
-          return {contents, loader: 'ts', resolveDir: dirname(args.path)};
-        });
+            return {contents, loader: 'ts', resolveDir: dirname(args.path)};
+          },
+        );
 
-        pluginBuild.onResolve({filter: /.*/}, (args) => {
-          const specifier = args.path;
-          const workspacePackage = bundledWorkspacePackages.some((name) =>
-            specifier === name || specifier.startsWith(`${name}/`)
-          );
+        pluginBuild.onResolve(
+          {filter: /.*/},
+          (args) => {
+            const specifier = args.path;
+            const workspacePackage = bundledWorkspacePackages.some((name) =>
+              specifier === name || specifier.startsWith(`${name}/`)
+            );
 
-          if (
-            specifier.startsWith('.')
-            || specifier.startsWith('/')
-            || specifier.startsWith('node:')
-            || workspacePackage
-          ) {
-            return undefined;
-          }
+            if (
+              specifier.startsWith('.')
+              || specifier.startsWith('/')
+              || specifier.startsWith('node:')
+              || workspacePackage
+            ) {
+              return undefined;
+            }
 
-          return {path: specifier, external: true};
-        });
+            return {path: specifier, external: true};
+          },
+        );
       },
     }],
   });
@@ -77,5 +83,6 @@ async function main(): Promise<void> {
 
 main().catch((error: unknown) => {
   process.stderr.write(`${error instanceof Error ? error.stack ?? error.message : String(error)}\n`);
+
   process.exitCode = 1;
 });

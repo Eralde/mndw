@@ -87,38 +87,54 @@ describe('defaultBuildBackend', () => {
 
 describe('resolveDaemonLaunch', () => {
   it('prefers an explicit --daemon binary over the source checkout', () => {
-    const launch = resolveDaemonLaunch(['--dev'], {daemonBinary: '/opt/mndwd'}, {
-      daemonPackageDir: '/repo/daemon/mndwd',
-      binaryExists: () => true,
-    });
+    const launch = resolveDaemonLaunch(
+      ['--dev'],
+      {daemonBinary: '/opt/mndwd'},
+      {
+        daemonPackageDir: '/repo/daemon/mndwd',
+        binaryExists: () => true,
+      },
+    );
 
     expect(launch).toEqual({command: '/opt/mndwd', args: ['--dev']});
   });
 
   it('runs the daemon from source with `go run` in a source checkout', () => {
-    const launch = resolveDaemonLaunch(['--dev'], {}, {
-      daemonPackageDir: '/repo/daemon/mndwd',
-      binaryExists: () => false,
-    });
+    const launch = resolveDaemonLaunch(
+      ['--dev'],
+      {},
+      {
+        daemonPackageDir: '/repo/daemon/mndwd',
+        binaryExists: () => false,
+      },
+    );
 
     expect(launch).toEqual({command: 'go', args: ['run', './cmd/mndwd', '--dev'], cwd: '/repo/daemon/mndwd'});
   });
 
   it('uses an explicit --daemon binary outside a source checkout', () => {
-    const launch = resolveDaemonLaunch(['--dev'], {daemonBinary: '/usr/bin/mndwd'}, {
-      daemonPackageDir: null,
-      binaryExists: () => true,
-    });
+    const launch = resolveDaemonLaunch(
+      ['--dev'],
+      {daemonBinary: '/usr/bin/mndwd'},
+      {
+        daemonPackageDir: null,
+        binaryExists: () => true,
+      },
+    );
 
     expect(launch).toEqual({command: '/usr/bin/mndwd', args: ['--dev']});
   });
 
   it('uses a packaged daemon outside a source checkout', () => {
-    const launch = resolveDaemonLaunch(['--dev'], {}, {
-      daemonPackageDir: null,
-      binaryExists: () => false,
-      resolvePackagedDaemon: () => '/cli/node_modules/@mndw/mndwd-linux-x64/bin/mndwd',
-    });
+    const launch = resolveDaemonLaunch(
+      ['--dev'],
+      {},
+      {
+        daemonPackageDir: null,
+        binaryExists: () => false,
+        resolvePackagedDaemon: () => '/cli/node_modules/@mndw/mndwd-linux-x64/bin/mndwd',
+      },
+    );
 
     expect(launch).toEqual({command: '/cli/node_modules/@mndw/mndwd-linux-x64/bin/mndwd', args: ['--dev']});
   });
@@ -309,21 +325,24 @@ describe('watchPluginBackend', () => {
     mkdirSync(commandDir, {recursive: true});
 
     try {
-      watchPluginBackend({
-        manifest: backendManifest('sample-page', 'service'),
-        pluginSourceDir,
-        pluginName: 'sample-page',
-        daemonUrl: 'http://127.0.0.1:9090',
-      }, {
-        watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
-          watchOptions = options;
-
-          return watch;
+      watchPluginBackend(
+        {
+          manifest: backendManifest('sample-page', 'service'),
+          pluginSourceDir,
+          pluginName: 'sample-page',
+          daemonUrl: 'http://127.0.0.1:9090',
         },
-        buildBackend: vi.fn(() => successfulBuild()),
-        touchSentinel: vi.fn(),
-        restartService: vi.fn(() => Promise.resolve(true)),
-      });
+        {
+          watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
+            watchOptions = options;
+
+            return watch;
+          },
+          buildBackend: vi.fn(() => successfulBuild()),
+          touchSentinel: vi.fn(),
+          restartService: vi.fn(() => Promise.resolve(true)),
+        },
+      );
 
       expect(watchOptions?.paths).toEqual([join(pluginSourceDir, 'backend')]);
       expect([
@@ -341,30 +360,36 @@ describe('watchPluginBackend', () => {
     const touchSentinel = vi.fn();
     let watchOptions: WatchBuildOptions<GoBuildResult> | undefined;
 
-    watchPluginBackend({
-      manifest: backendManifest('sample-page', 'service'),
-      pluginSourceDir: '/plugin',
-      pluginName: 'sample-page',
-      daemonUrl: 'http://127.0.0.1:9090',
-    }, {
-      watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
-        watchOptions = options;
-
-        return watch;
+    watchPluginBackend(
+      {
+        manifest: backendManifest('sample-page', 'service'),
+        pluginSourceDir: '/plugin',
+        pluginName: 'sample-page',
+        daemonUrl: 'http://127.0.0.1:9090',
       },
-      buildBackend: vi.fn(() => successfulBuild()),
-      restartService: vi.fn(() => restart.promise),
-      touchSentinel,
-    });
+      {
+        watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
+          watchOptions = options;
+
+          return watch;
+        },
+        buildBackend: vi.fn(() => successfulBuild()),
+        restartService: vi.fn(() => restart.promise),
+        touchSentinel,
+      },
+    );
 
     const result = watchOptions?.onResult;
 
     expect(result).toBeDefined();
 
-    const pending = result?.({ok: true, value: successfulBuild(), changed: [], generation: 1}, {
-      generation: 1,
-      isCurrent: () => true,
-    });
+    const pending = result?.(
+      {ok: true, value: successfulBuild(), changed: [], generation: 1},
+      {
+        generation: 1,
+        isCurrent: () => true,
+      },
+    );
 
     await Promise.resolve();
     expect(touchSentinel).not.toHaveBeenCalled();
@@ -381,26 +406,32 @@ describe('watchPluginBackend', () => {
     const touchSentinel = vi.fn();
     let watchOptions: WatchBuildOptions<GoBuildResult> | undefined;
 
-    watchPluginBackend({
-      manifest: backendManifest('sample-page', 'service'),
-      pluginSourceDir: '/plugin',
-      pluginName: 'sample-page',
-      daemonUrl: 'http://127.0.0.1:9090',
-    }, {
-      watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
-        watchOptions = options;
-
-        return watch;
+    watchPluginBackend(
+      {
+        manifest: backendManifest('sample-page', 'service'),
+        pluginSourceDir: '/plugin',
+        pluginName: 'sample-page',
+        daemonUrl: 'http://127.0.0.1:9090',
       },
-      buildBackend,
-      restartService,
-      touchSentinel,
-    });
+      {
+        watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
+          watchOptions = options;
 
-    await watchOptions?.onResult({ok: true, value: successfulBuild(), changed: [], generation: 1}, {
-      generation: 1,
-      isCurrent: () => true,
-    });
+          return watch;
+        },
+        buildBackend,
+        restartService,
+        touchSentinel,
+      },
+    );
+
+    await watchOptions?.onResult(
+      {ok: true, value: successfulBuild(), changed: [], generation: 1},
+      {
+        generation: 1,
+        isCurrent: () => true,
+      },
+    );
 
     expect(restartService).toHaveBeenCalledTimes(1);
     expect(touchSentinel).not.toHaveBeenCalled();
@@ -414,26 +445,32 @@ describe('watchPluginBackend', () => {
     const touchSentinel = vi.fn();
     let watchOptions: WatchBuildOptions<GoBuildResult> | undefined;
 
-    watchPluginBackend({
-      manifest: backendManifest('sample-page', 'exec'),
-      pluginSourceDir: '/plugin',
-      pluginName: 'sample-page',
-      daemonUrl: 'http://127.0.0.1:9090',
-    }, {
-      watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
-        watchOptions = options;
-
-        return watch;
+    watchPluginBackend(
+      {
+        manifest: backendManifest('sample-page', 'exec'),
+        pluginSourceDir: '/plugin',
+        pluginName: 'sample-page',
+        daemonUrl: 'http://127.0.0.1:9090',
       },
-      buildBackend: vi.fn(() => successfulBuild()),
-      restartService,
-      touchSentinel,
-    });
+      {
+        watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
+          watchOptions = options;
 
-    await watchOptions?.onResult({ok: true, value: successfulBuild(), changed: [], generation: 1}, {
-      generation: 1,
-      isCurrent: () => true,
-    });
+          return watch;
+        },
+        buildBackend: vi.fn(() => successfulBuild()),
+        restartService,
+        touchSentinel,
+      },
+    );
+
+    await watchOptions?.onResult(
+      {ok: true, value: successfulBuild(), changed: [], generation: 1},
+      {
+        generation: 1,
+        isCurrent: () => true,
+      },
+    );
 
     expect(restartService).not.toHaveBeenCalled();
     expect(touchSentinel).toHaveBeenCalledTimes(1);
@@ -445,26 +482,32 @@ describe('watchPluginBackend', () => {
     const touchSentinel = vi.fn();
     let watchOptions: WatchBuildOptions<GoBuildResult> | undefined;
 
-    watchPluginBackend({
-      manifest: backendManifest('sample-page', 'service'),
-      pluginSourceDir: '/plugin',
-      pluginName: 'sample-page',
-      daemonUrl: 'http://127.0.0.1:9090',
-    }, {
-      watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
-        watchOptions = options;
-
-        return watch;
+    watchPluginBackend(
+      {
+        manifest: backendManifest('sample-page', 'service'),
+        pluginSourceDir: '/plugin',
+        pluginName: 'sample-page',
+        daemonUrl: 'http://127.0.0.1:9090',
       },
-      buildBackend: vi.fn(() => successfulBuild()),
-      restartService,
-      touchSentinel,
-    });
+      {
+        watchBackend: (options: WatchBuildOptions<GoBuildResult>) => {
+          watchOptions = options;
 
-    await watchOptions?.onResult({ok: false, error: new Error('broken edit'), changed: [], generation: 1}, {
-      generation: 1,
-      isCurrent: () => true,
-    });
+          return watch;
+        },
+        buildBackend: vi.fn(() => successfulBuild()),
+        restartService,
+        touchSentinel,
+      },
+    );
+
+    await watchOptions?.onResult(
+      {ok: false, error: new Error('broken edit'), changed: [], generation: 1},
+      {
+        generation: 1,
+        isCurrent: () => true,
+      },
+    );
 
     expect(restartService).not.toHaveBeenCalled();
     expect(touchSentinel).not.toHaveBeenCalled();

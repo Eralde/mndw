@@ -9,9 +9,12 @@ const ru = createTestI18n(ruMessages, 'ru');
 
 it('writes the compact speed badge', () => {
   expect([10, 100, 1000, 2500, 5000, 10000].map((speed) =>
-    speedBadge(speed, (value, options) => {
-      return en.formatNumber(value, options);
-    })
+    speedBadge(
+      speed,
+      (value, options) => {
+        return en.formatNumber(value, options);
+      },
+    )
   )).toEqual([
     '10M',
     '100M',
@@ -23,9 +26,12 @@ it('writes the compact speed badge', () => {
 });
 
 it('follows the widget locale for the badge fraction', () => {
-  expect(speedBadge(2500, (value, options) => {
-    return ru.formatNumber(value, options);
-  })).toBe('2,5G');
+  expect(speedBadge(
+    2500,
+    (value, options) => {
+      return ru.formatNumber(value, options);
+    },
+  )).toBe('2,5G');
 });
 
 it('writes the full speed with megabit and gigabit units of the widget language', () => {

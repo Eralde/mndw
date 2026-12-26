@@ -154,14 +154,17 @@ export class AriaForwardingController {
       return;
     }
 
-    this.hostObserver.observe(this.host, {attributes: true,
-      attributeFilter: [...ariaObservedAttributes(this.options)]});
+    this.hostObserver.observe(
+      this.host,
+      {attributes: true, attributeFilter: [...ariaObservedAttributes(this.options)]},
+    );
   }
 
   public disconnect(): void {
     this.hostObserver.disconnect();
     this.referenceObserver.disconnect();
     this.rootObserver.disconnect();
+
     this.pending = null;
   }
 
@@ -286,6 +289,7 @@ export class AriaForwardingController {
   private observeReferences(references: References): void {
     this.referenceObserver.disconnect();
     this.rootObserver.disconnect();
+
     this.pending = null;
 
     if (!this.host.isConnected) {
@@ -298,12 +302,16 @@ export class AriaForwardingController {
 
     if (references.root && references.unresolved.size > 0) {
       this.pending = {root: references.root, ids: references.unresolved};
-      this.rootObserver.observe(references.root, {
-        childList: true,
-        subtree: true,
-        attributes: true,
-        attributeFilter: ['id'],
-      });
+
+      this.rootObserver.observe(
+        references.root,
+        {
+          childList: true,
+          subtree: true,
+          attributes: true,
+          attributeFilter: ['id'],
+        },
+      );
     }
   }
 

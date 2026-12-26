@@ -60,10 +60,13 @@ function resetFilters(): void {
         </span>
         <span class="log-filters__count-compact">
           {
-            translate('filter.showing-compact', {
-              filtered: filteredCount,
-              total: totalCount,
-            })
+            translate(
+              'filter.showing-compact',
+              {
+                filtered: filteredCount,
+                total: totalCount,
+              },
+            )
           }
         </span>
       </span>

@@ -23,9 +23,12 @@ export const THEME$ = new InjectionToken<Observable<MndwThemeName>>('THEME$');
 export const PLUGIN_STORAGE = new InjectionToken<PluginStorage>('PLUGIN_STORAGE');
 export const PLUGIN_TIMERS = new InjectionToken<PluginTimers>('PLUGIN_TIMERS');
 export const SHARED_PLUGIN_STORAGE = new InjectionToken<PluginStorage>('SHARED_PLUGIN_STORAGE');
-export const MWSD_BACKEND = new InjectionToken<BackendClient | null>('MWSD_BACKEND', {
-  factory: () => null,
-});
+export const MWSD_BACKEND = new InjectionToken<BackendClient | null>(
+  'MWSD_BACKEND',
+  {
+    factory: () => null,
+  },
+);
 
 export interface MwsRenameApi {
   renameNode(mac: string, isController: boolean, name: string): Observable<void>;
@@ -40,10 +43,16 @@ export interface MwsMockOptions {
   clients: number;
 }
 
-export const MWS_MOCK_OPTIONS = new InjectionToken<MwsMockOptions>('MWS_MOCK_OPTIONS', {
-  factory: () => ({mode: 'live', extenders: 0, clients: 0}),
-});
+export const MWS_MOCK_OPTIONS = new InjectionToken<MwsMockOptions>(
+  'MWS_MOCK_OPTIONS',
+  {
+    factory: () => ({mode: 'live', extenders: 0, clients: 0}),
+  },
+);
 
-export const MWS_PAGE_ROUTE = new InjectionToken<PageRoute | undefined>('MWS_PAGE_ROUTE', {
-  factory: () => undefined,
-});
+export const MWS_PAGE_ROUTE = new InjectionToken<PageRoute | undefined>(
+  'MWS_PAGE_ROUTE',
+  {
+    factory: () => undefined,
+  },
+);

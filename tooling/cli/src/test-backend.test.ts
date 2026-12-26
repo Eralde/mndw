@@ -50,6 +50,7 @@ class FakeChild extends EventEmitter implements TestBackendChild {
 
   constructor(private readonly exitOn: readonly NodeJS.Signals[], piped = false) {
     super();
+
     this.stdin = piped
       ? {
         end: () => {
@@ -74,6 +75,7 @@ class FakeChild extends EventEmitter implements TestBackendChild {
   public finish(code: number | null, signal: NodeJS.Signals | null = null): void {
     if (!this.exited) {
       this.exited = true;
+
       this.emit('exit', code, signal);
     }
   }
@@ -164,15 +166,18 @@ function harness(config: HarnessOptions = {}): Harness {
     resolvePackagedDaemon: config.resolvePackagedDaemon ?? (() => '/pkg/bin/mndwd'),
     subscribeShutdown: (handler) => {
       shutdownHandlers.add(handler);
+
       subscriptions.shutdown += 1;
 
       return () => {
         shutdownHandlers.delete(handler);
+
         subscriptions.shutdown -= 1;
       };
     },
     subscribeExit: (handler) => {
       hostExitHooks.push(handler);
+
       subscriptions.exit += 1;
 
       return () => {
@@ -639,10 +644,14 @@ describe('runTestBackend: the default file check', () => {
     const h = harness();
 
     await expect(
-      runTestBackend(PLUGIN_DIR, {scenario: files.scenario, daemonBinary: pick(files), command: ['true']}, {
-        ...h.deps,
-        fileKind: undefined,
-      }),
+      runTestBackend(
+        PLUGIN_DIR,
+        {scenario: files.scenario, daemonBinary: pick(files), command: ['true']},
+        {
+          ...h.deps,
+          fileKind: undefined,
+        },
+      ),
     ).rejects.toThrow(message);
     expect(h.spawn).not.toHaveBeenCalled();
   });
@@ -651,10 +660,14 @@ describe('runTestBackend: the default file check', () => {
     const files = realFiles();
     const h = harness();
 
-    await runTestBackend(PLUGIN_DIR, {scenario: files.scenario, daemonBinary: files.file, command: ['true']}, {
-      ...h.deps,
-      fileKind: undefined,
-    });
+    await runTestBackend(
+      PLUGIN_DIR,
+      {scenario: files.scenario, daemonBinary: files.file, command: ['true']},
+      {
+        ...h.deps,
+        fileKind: undefined,
+      },
+    );
     expect(h.spawn.mock.calls[0]?.[0]).toBe(files.file);
   });
 });
@@ -1031,14 +1044,19 @@ setTimeout(() => process.exit(9), 20000);
       const fifo = join(root, 'cli-stdin');
 
       execFileSync('mkfifo', [fifo]);
+
       stdin = openSync(fifo, 'r+');
     }
 
-    const child = spawnProcess(process.execPath, ['--import', 'tsx', CLI, ...args], {
-      stdio: [stdin, 'pipe', 'pipe'],
-      cwd: CLI_ROOT,
-      env: {...process.env, TMPDIR: root, TB_RECORD: record, ...extraEnv},
-    });
+    const child = spawnProcess(
+      process.execPath,
+      ['--import', 'tsx', CLI, ...args],
+      {
+        stdio: [stdin, 'pipe', 'pipe'],
+        cwd: CLI_ROOT,
+        env: {...process.env, TMPDIR: root, TB_RECORD: record, ...extraEnv},
+      },
+    );
 
     if (typeof stdin === 'number') {
       closeSync(stdin);
@@ -1051,21 +1069,31 @@ setTimeout(() => process.exit(9), 20000);
     spawned.push(child);
     child.stdout?.setEncoding('utf8');
     child.stderr?.setEncoding('utf8');
-    child.stdout?.on('data', (chunk: string) => {
-      stdout += chunk;
-      watchers.forEach((notify) => notify());
-    });
-    child.stderr?.on('data', (chunk: string) => {
-      stderr += chunk;
-    });
+    child.stdout?.on(
+      'data',
+      (chunk: string) => {
+        stdout += chunk;
+
+        watchers.forEach((notify) => notify());
+      },
+    );
+    child.stderr?.on(
+      'data',
+      (chunk: string) => {
+        stderr += chunk;
+      },
+    );
 
     const closed = new Promise<number | null>((resolveClosed) => {
       const limit = setTimeout(() => child.kill('SIGKILL'), CLI_RUN_LIMIT_MS);
 
-      child.once('close', (status) => {
-        clearTimeout(limit);
-        resolveClosed(status);
-      });
+      child.once(
+        'close',
+        (status) => {
+          clearTimeout(limit);
+          resolveClosed(status);
+        },
+      );
     });
 
     const exited = new Promise<void>((resolveExited) => {
@@ -1184,9 +1212,12 @@ setTimeout(() => process.exit(9), 20000);
 
   it('ends the host stdin at stop: a host that ignores SIGTERM still exits, through the pipe', async () => {
     const {pluginDir, daemon, scenario} = fixture();
-    const run = runCli(['test-backend', pluginDir, '--scenario', scenario, '--daemon', daemon], {
-      TB_IGNORE_SIGTERM: '1',
-    });
+    const run = runCli(
+      ['test-backend', pluginDir, '--scenario', scenario, '--daemon', daemon],
+      {
+        TB_IGNORE_SIGTERM: '1',
+      },
+    );
 
     await run.waitForStdout('test host ready on ');
     await waitUntil(() => existsSync(`${record}.conn`));

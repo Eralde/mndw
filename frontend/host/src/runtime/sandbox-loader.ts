@@ -225,6 +225,7 @@ export async function loadSandboxPlugin(deps: SandboxLoaderDeps): Promise<void> 
   }
 
   activeSandboxRun = undefined;
+
   sandboxRetryPromises.clear();
   setPluginLoadListOutcome('pending');
   replacePluginLoadStates([]);
@@ -249,6 +250,7 @@ export async function loadSandboxPlugin(deps: SandboxLoaderDeps): Promise<void> 
 
     applyPluginListSnapshot([entry]);
     setPluginLoadListOutcome('ok');
+
     appState.pluginLoadError = null;
 
     const runDeps = {...deps, isCurrent};
@@ -271,6 +273,7 @@ export async function loadSandboxPlugin(deps: SandboxLoaderDeps): Promise<void> 
 
     if (entry === undefined) {
       appState.pluginLoadError = 'list';
+
       setPluginLoadListOutcome('failed');
     } else {
       setPluginLoadState(entry.name, 'failed', 'error');
@@ -396,6 +399,7 @@ export async function reloadSandboxPlugin(deps: SandboxLoaderDeps): Promise<Sand
     applyPluginListSnapshot([candidate.entry]);
     setPluginLoadListOutcome('ok');
     setPluginLoadState(name, 'loaded');
+
     appState.pluginLoadError = null;
     activeSandboxRun = {deps: reloadDeps, entry: candidate.entry, isCurrent};
 
@@ -467,6 +471,7 @@ export async function reloadSandboxPlugin(deps: SandboxLoaderDeps): Promise<Sand
     registry.replace(restoredWithStylesheet);
 
     activeSandboxRun = priorRun;
+
     console.error(`[mndw] Sandbox reload failed, kept previous plugin "${name}":`, err);
 
     return 'failed';

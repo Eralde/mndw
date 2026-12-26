@@ -149,11 +149,13 @@ describe('<mndw-accordion> bordered', () => {
     expect(element.bordered).toBe(true);
 
     element.bordered = false;
+
     await settle(element, 2);
 
     expect(element.hasAttribute('bordered')).toBe(false);
 
     element.bordered = true;
+
     await settle(element, 2);
 
     expect(element.getAttribute('bordered')).toBe('');
@@ -253,12 +255,15 @@ describe('<mndw-accordion> open state', () => {
 
     general.addEventListener(MNDW_ACCORDION_TOGGLE_EVENT, changes);
     network.addEventListener(MNDW_ACCORDION_TOGGLE_EVENT, changes);
+
     general.open = true;
+
     await settle(element, 2);
 
     expect(general.open).toBe(true);
 
     network.open = true;
+
     await settle(element, 2);
 
     expect(general.open).toBe(false);
@@ -272,14 +277,18 @@ describe('<mndw-accordion> open state', () => {
     const network = itemOf(element, 'network');
 
     general.open = true;
+
     await settle(element, 2);
+
     network.open = true;
+
     await settle(element, 2);
 
     expect(general.open).toBe(true);
     expect(network.open).toBe(true);
 
     element.multiple = false;
+
     await settle(element, 2);
 
     expect(general.open).toBe(false);
@@ -294,6 +303,7 @@ describe('<mndw-accordion> open state', () => {
     await settle(element, 2);
 
     general.disabled = true;
+
     await settle(element, 2);
 
     expect(general.open).toBe(true);
@@ -414,6 +424,7 @@ describe('<mndw-accordion> keyboard navigation', () => {
     const input = need(element.querySelector<HTMLInputElement>('#general-content'), 'panel input');
 
     general.open = true;
+
     await settle(element, 2);
     input.focus();
 
@@ -445,6 +456,7 @@ describe('<mndw-accordion> nesting', () => {
     const innerA = need(element.querySelector<MndwAccordionItem>('#inner-a'), 'inner item');
 
     outerA.open = true;
+
     await settle(element, 2);
 
     expect(outerA.open).toBe(true);

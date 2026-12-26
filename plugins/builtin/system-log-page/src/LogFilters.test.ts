@@ -40,13 +40,17 @@ describe('LogFilters', () => {
 
   it('removes collapsed controls from layout and accessibility tree', () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
-    const app = mount(LogFilters, {
-      target: host,
-      props: {state: {query: '', levels: allLevels}, filteredCount: 2, totalCount: 6, translator: translator(),
-        onChange: vi.fn()},
-    });
+    const app = mount(
+      LogFilters,
+      {
+        target: host,
+        props: {state: {query: '', levels: allLevels}, filteredCount: 2, totalCount: 6, translator: translator(),
+          onChange: vi.fn()},
+      },
+    );
 
     flushSync();
     expect(host.querySelector('.log-filters__controls')).toBeNull();
@@ -64,14 +68,18 @@ describe('LogFilters', () => {
 
   it('emits typed search and level changes and resets active filters', async () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const state: FilterState = {query: '', levels: allLevels};
     const onChange = vi.fn();
-    const app = mount(LogFilters, {
-      target: host,
-      props: {state, filteredCount: 2, totalCount: 6, translator: translator(), onChange},
-    });
+    const app = mount(
+      LogFilters,
+      {
+        target: host,
+        props: {state, filteredCount: 2, totalCount: 6, translator: translator(), onChange},
+      },
+    );
 
     flushSync();
 
@@ -90,6 +98,7 @@ describe('LogFilters', () => {
 
     if (input !== null) {
       input.value = 'router';
+
       input.dispatchEvent(new Event('input', {bubbles: true}));
     }
 
@@ -109,19 +118,23 @@ describe('LogFilters', () => {
 
   it('shows reset control only when filters are active', async () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const onChange = vi.fn();
-    const app = mount(LogFilters, {
-      target: host,
-      props: {
-        state: {query: 'router', levels: allLevels},
-        filteredCount: 1,
-        totalCount: 6,
-        translator: translator(),
-        onChange,
+    const app = mount(
+      LogFilters,
+      {
+        target: host,
+        props: {
+          state: {query: 'router', levels: allLevels},
+          filteredCount: 1,
+          totalCount: 6,
+          translator: translator(),
+          onChange,
+        },
       },
-    });
+    );
 
     flushSync();
     expect(host.querySelector('mndw-button[data-reset-filters]')).not.toBeNull();

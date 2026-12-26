@@ -48,7 +48,9 @@ function render(data: BadgeData): ReturnType<typeof TestBed.createComponent<Extr
 describe('ExtraFeaturesBadgeComponent', () => {
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     testI18n = createTestI18n(enCatalog);
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('extra-features-badge.component.html')) {
         return Promise.resolve(template);

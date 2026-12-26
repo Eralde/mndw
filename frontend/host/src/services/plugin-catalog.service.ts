@@ -285,6 +285,7 @@ function unregisterPluginCatalogCellForRuntime(runtime: CatalogRuntime, cell: Pl
 function clearPluginCatalogCellsForRuntime(runtime: CatalogRuntime): void {
   runtime.activeGeneration?.discard();
   runtime.catalogCells.clear();
+
   runtime.activeGeneration = undefined;
 }
 
@@ -340,6 +341,7 @@ class Generation implements CatalogGeneration {
     this.promise = new Promise((resolve) => {
       this.resolvePromise = resolve;
     });
+
     runtime.setTimeout(() => this.settle(), CATALOG_TIMEOUT_MS);
   }
 
@@ -358,12 +360,14 @@ class Generation implements CatalogGeneration {
       this.resolvedStates.set(cell, state);
     }).finally(() => {
       this.pending -= 1;
+
       this.settle();
     });
   }
 
   public closeEnrollment(): void {
     this.initialEnrollmentDone = true;
+
     this.settle();
   }
 
@@ -373,6 +377,7 @@ class Generation implements CatalogGeneration {
     }
 
     this.settled = true;
+
     this.resolvePromise();
   }
 
@@ -387,6 +392,7 @@ class Generation implements CatalogGeneration {
       }
 
       this.settled = true;
+
       this.resolvePromise();
     });
   }
@@ -412,6 +418,7 @@ class Generation implements CatalogGeneration {
 
     this.runtime.activeGeneration = undefined;
     this.runtime.lastCommittedGenerationToken = this.token;
+
     this.loadCellsThatMissedGeneration();
   }
 

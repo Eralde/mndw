@@ -98,6 +98,7 @@ export const ensureScrollbarParts = (
   }
 
   adoptStyles(root, styles);
+
   root.innerHTML = SCROLLBAR_LAYER_HTML;
 
   const query = (selector: string): HTMLElement => need(root.querySelector<HTMLElement>(selector), selector);
@@ -141,6 +142,7 @@ class ScrollbarInstance implements ScrollbarClient, ScrollbarPointerTarget {
     this.track = parts.track;
     this.thumb = parts.thumb;
     this.savedOverscroll = host.style.getPropertyValue(OVERSCROLL_PROPERTY);
+
     this.setOverscroll(overscroll);
     this.start();
   }
@@ -169,6 +171,7 @@ class ScrollbarInstance implements ScrollbarClient, ScrollbarPointerTarget {
     this.abort.abort();
     this.scheduler.unwatch(this);
     this.written.clear();
+
     this.parts.layer.hidden = true;
     delete this.parts.layer.dataset.dragging;
     this.restoreOverscroll();
@@ -181,6 +184,7 @@ class ScrollbarInstance implements ScrollbarClient, ScrollbarPointerTarget {
     }
 
     this.hostStyleElement?.remove();
+
     this.hostStyleElement = null;
   }
 
@@ -225,20 +229,27 @@ class ScrollbarInstance implements ScrollbarClient, ScrollbarPointerTarget {
       const style = document.createElement('style');
 
       style.textContent = scrollbarHostStyles.cssText;
+
       this.parts.root.append(style);
+
       this.hostStyleElement = style;
     }
 
     this.parts.layer.hidden = false;
+
     // `scroll` is the safety net for sizes that changed without a resize. `pointerenter` and `focusin` catch content
     // that overflows inside a fixed-size child (a widget root with `height: 100%`), where no observer fires.
     this.host.addEventListener('scroll', mark, options);
     this.host.addEventListener('pointerenter', mark, options);
     this.host.addEventListener('focusin', mark, options);
-    this.parts.slot.addEventListener('slotchange', () => {
-      this.watchChildren();
-      this.mark();
-    }, {signal: this.abort.signal});
+    this.parts.slot.addEventListener(
+      'slotchange',
+      () => {
+        this.watchChildren();
+        this.mark();
+      },
+      {signal: this.abort.signal},
+    );
     wireScrollbarPointer(this, this.abort.signal);
     this.watchChildren();
     this.mark();
@@ -303,34 +314,64 @@ class ScrollbarInstance implements ScrollbarClient, ScrollbarPointerTarget {
     this.put('pi', px(inline.inset), variable('--_mndw-sb-pi'));
     this.put('ty', px(block.translate), variable('--_mndw-sb-ty'));
     this.put('tx', px(inline.translate), variable('--_mndw-sb-tx'));
-    this.putFlag('y', showY, (on) => {
-      bar.y.hidden = !on;
-      layer.toggleAttribute('data-y', on);
-    });
-    this.putFlag('x', showX, (on) => {
-      bar.x.hidden = !on;
-      layer.toggleAttribute('data-x', on);
-    });
-    this.putFlag('corner', showX && showY, (on) => {
-      corner.hidden = !on;
-    });
+    this.putFlag(
+      'y',
+      showY,
+      (on) => {
+        bar.y.hidden = !on;
+
+        layer.toggleAttribute('data-y', on);
+      },
+    );
+    this.putFlag(
+      'x',
+      showX,
+      (on) => {
+        bar.x.hidden = !on;
+
+        layer.toggleAttribute('data-x', on);
+      },
+    );
+    this.putFlag(
+      'corner',
+      showX && showY,
+      (on) => {
+        corner.hidden = !on;
+      },
+    );
 
     if (showY) {
-      this.put('ylen', px(geometryY.length), (value) => {
-        thumb.y.style.blockSize = value;
-      });
-      this.put('yoff', px(geometryY.offset), (value) => {
-        thumb.y.style.transform = `translateY(${value})`;
-      });
+      this.put(
+        'ylen',
+        px(geometryY.length),
+        (value) => {
+          thumb.y.style.blockSize = value;
+        },
+      );
+      this.put(
+        'yoff',
+        px(geometryY.offset),
+        (value) => {
+          thumb.y.style.transform = `translateY(${value})`;
+        },
+      );
     }
 
     if (showX) {
-      this.put('xlen', px(geometryX.length), (value) => {
-        thumb.x.style.inlineSize = value;
-      });
-      this.put('xoff', px(reading.rtl ? -geometryX.offset : geometryX.offset), (value) => {
-        thumb.x.style.transform = `translateX(${value})`;
-      });
+      this.put(
+        'xlen',
+        px(geometryX.length),
+        (value) => {
+          thumb.x.style.inlineSize = value;
+        },
+      );
+      this.put(
+        'xoff',
+        px(reading.rtl ? -geometryX.offset : geometryX.offset),
+        (value) => {
+          thumb.x.style.transform = `translateX(${value})`;
+        },
+      );
     }
   }
 }

@@ -123,17 +123,32 @@ describe('NodeHistoryComponent', () => {
       imports: [NodeHistoryComponent],
       providers: [
         ParentHistoryService,
-        {provide: TRANSLATOR, useValue: testI18n},
-        {provide: MWSD_BACKEND, useValue: backendOn
-          ? fakeBackend(() => {
-            reads += 1;
+        {
+          provide: TRANSLATOR,
+          useValue: testI18n,
+        },
+        {
+          provide: MWSD_BACKEND,
+          useValue: backendOn
+            ? fakeBackend(() => {
+              reads += 1;
 
-            return reply();
-          })
-          : null},
-        {provide: PLUGIN_TIMERS, useValue: pluginContext.context.timers},
-        {provide: MwsDataService, useValue: {roots: signal(roots)}},
-        {provide: HOST_NAVIGATION, useValue: {href: () => href, navigate}},
+              return reply();
+            })
+            : null,
+        },
+        {
+          provide: PLUGIN_TIMERS,
+          useValue: pluginContext.context.timers,
+        },
+        {
+          provide: MwsDataService,
+          useValue: {roots: signal(roots)},
+        },
+        {
+          provide: HOST_NAVIGATION,
+          useValue: {href: () => href, navigate},
+        },
       ],
     }).compileComponents();
 
@@ -205,6 +220,7 @@ describe('NodeHistoryComponent', () => {
 
     it('opens the settings through the host instead of a page load when it can', async () => {
       href = '#/settings';
+
       navigate.mockReturnValue(true);
 
       const fixture = await render(false);
@@ -240,6 +256,7 @@ describe('NodeHistoryComponent', () => {
       expect(attribute(loading, '[data-state="starting"]', 'role')).toBe('status');
 
       TestBed.resetTestingModule();
+
       reply = () => history({state: 'starting'});
 
       const starting = await render();
@@ -264,6 +281,7 @@ describe('NodeHistoryComponent', () => {
       expect(reads).toBe(1);
 
       reply = () => history();
+
       find(fixture, '[data-action="retry-history"]')?.click();
       await settle(fixture);
 
@@ -281,6 +299,7 @@ describe('NodeHistoryComponent', () => {
       find(fixture, '[data-action="retry-history"]')?.focus();
 
       reply = () => history();
+
       find(fixture, '[data-action="retry-history"]')?.click();
       await settle(fixture);
 
@@ -299,6 +318,7 @@ describe('NodeHistoryComponent', () => {
       elsewhere.focus();
 
       reply = () => history();
+
       find(fixture, '[data-action="retry-history"]')?.click();
       await settle(fixture);
 
@@ -314,6 +334,7 @@ describe('NodeHistoryComponent', () => {
       const fixture = await render();
 
       reply = () => testBackendErrors.badGateway('history');
+
       pluginContext.tick();
       await settle(fixture);
 
@@ -335,6 +356,7 @@ describe('NodeHistoryComponent', () => {
       const focused = document.activeElement;
 
       reply = () => history({events: [...older, event(0, 'parent', KITCHEN, -60)]});
+
       pluginContext.tick();
       await settle(fixture);
 
@@ -349,6 +371,7 @@ describe('NodeHistoryComponent', () => {
       const fixture = await render();
 
       reply = () => testBackendErrors.badGateway('history');
+
       pluginContext.tick();
       await settle(fixture);
 
@@ -361,12 +384,15 @@ describe('NodeHistoryComponent', () => {
   describe('events', () => {
     it('shows where the extender connects now and since when', async () => {
       const fixture = await render();
-      const since = testI18n.formatDate(new Date((NOW - 3 * 3600) * 1000), {
-        day: 'numeric',
-        month: 'short',
-        hour: '2-digit',
-        minute: '2-digit',
-      });
+      const since = testI18n.formatDate(
+        new Date((NOW - 3 * 3600) * 1000),
+        {
+          day: 'numeric',
+          month: 'short',
+          hour: '2-digit',
+          minute: '2-digit',
+        },
+      );
 
       expect(text(fixture, '[data-testid="history-current"]')).toBe(`Connected via Router since ${since}`);
     });

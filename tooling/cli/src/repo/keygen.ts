@@ -59,6 +59,7 @@ function writeKeyFiles(keyPath: string, keyText: string, publicPath: string, pub
   try {
     keyFd = openSync(keyPath, 'wx', 0o600);
     publicFd = openSync(publicPath, 'wx', 0o644);
+
     fchmodSync(keyFd, 0o600);
     fchmodSync(publicFd, 0o644);
     writeFileSync(keyFd, keyText, 'utf8');
@@ -70,13 +71,17 @@ function writeKeyFiles(keyPath: string, keyText: string, publicPath: string, pub
 
     if (publicFd !== undefined) {
       closeSync(publicFd);
+
       publicFd = undefined;
+
       unlinkSync(publicPath);
     }
 
     if (keyFd !== undefined) {
       closeSync(keyFd);
+
       keyFd = undefined;
+
       unlinkSync(keyPath);
     }
 

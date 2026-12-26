@@ -66,6 +66,7 @@ let routerMount = mount(Router, {target: mountTarget});
 
 export async function remountRouter(): Promise<void> {
   await unmount(routerMount);
+
   routerMount = mount(Router, {target: mountTarget});
 }
 

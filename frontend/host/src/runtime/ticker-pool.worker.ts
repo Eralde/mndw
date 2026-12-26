@@ -26,6 +26,7 @@ const stop = (id: number): void => {
 
   if (timer.timeoutId !== null) {
     self.clearTimeout(timer.timeoutId);
+
     timer.timeoutId = null;
   }
 
@@ -45,11 +46,13 @@ const start = (id: number, interval: number): void => {
     const drift = now - timer.expected;
 
     self.postMessage({type: 'tick', id, timestamp: now, drift});
+
     timer.expected += timer.interval;
     timer.timeoutId = self.setTimeout(tick, Math.max(0, timer.interval - drift));
   };
 
   timers.set(id, timer);
+
   timer.timeoutId = self.setTimeout(tick, interval);
 };
 

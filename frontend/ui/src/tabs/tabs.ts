@@ -155,21 +155,26 @@ export class MndwTabs extends LitElement {
 
   constructor() {
     super();
+
     this.value = '';
     this.size = 'md';
     this.observer = new MutationObserver(this.onMutations);
+
     this.addEventListener('click', this.onClick);
     this.addEventListener('keydown', this.onKeyDown);
   }
 
   public override connectedCallback(): void {
     super.connectedCallback();
-    this.observer.observe(this, {
-      childList: true,
-      subtree: true,
-      attributes: true,
-      attributeFilter: OBSERVED_ATTRIBUTES,
-    });
+    this.observer.observe(
+      this,
+      {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: OBSERVED_ATTRIBUTES,
+      },
+    );
     this.requestUpdate();
   }
 
@@ -177,9 +182,12 @@ export class MndwTabs extends LitElement {
     super.disconnectedCallback();
     this.observer.disconnect();
     this.resizeObserver?.disconnect();
+
     this.resizeObserver = null;
+
     this.observedGeometry.clear();
     this.release(this.ownedTabs, this.ownedPanels);
+
     this.ownedTabs = [];
     this.ownedPanels = [];
   }
@@ -341,6 +349,7 @@ export class MndwTabs extends LitElement {
       const tab = tabOf.get(panel);
 
       panel.setAttribute('role', 'tabpanel');
+
       panel.hidden = tab !== active;
 
       if (tab) {
@@ -424,6 +433,7 @@ export class MndwTabs extends LitElement {
 
     tablist.toggleAttribute('data-fade-start', cutAtStart);
     tablist.toggleAttribute('data-fade-end', cutAtEnd);
+
     start.hidden = !cutAtStart;
     end.hidden = !cutAtEnd;
   };
@@ -476,7 +486,9 @@ export class MndwTabs extends LitElement {
     const unit = event.deltaMode === 1 ? WHEEL_LINE_PX : event.deltaMode === 2 ? tablist.clientWidth : 1;
 
     event.preventDefault();
+
     tablist.scrollLeft += event.deltaY * unit;
+
     this.updateOverflow();
   };
 
@@ -583,6 +595,7 @@ export class MndwTabs extends LitElement {
     const changed = this.value !== tab.id;
 
     this.value = tab.id;
+
     tab.focus({preventScroll: true});
 
     if (changed) {

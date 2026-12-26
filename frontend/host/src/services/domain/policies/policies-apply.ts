@@ -290,6 +290,7 @@ export class PoliciesApply {
     });
 
     this.tail = result.then(noop, noop);
+
     result.catch(noop);
 
     return withSignal(result, signal);
@@ -305,10 +306,14 @@ export class PoliciesApply {
     const unknownChanges = validate(changes, UNKNOWN_INPUT_SNAPSHOT).filter((issue) => issue.code === 'UNKNOWN_CHANGE');
 
     if (unknownChanges.length > 0) {
-      throw new PolicyWriteError('INVALID', 'Policy changes contain unsupported input.', {
-        issues: unknownChanges,
-        snapshot: this.deps.getSnapshot(),
-      });
+      throw new PolicyWriteError(
+        'INVALID',
+        'Policy changes contain unsupported input.',
+        {
+          issues: unknownChanges,
+          snapshot: this.deps.getSnapshot(),
+        },
+      );
     }
 
     let snapshot = this.deps.getSnapshot();
@@ -366,10 +371,15 @@ export class PoliciesApply {
 
       const reread = await this.readAfterWrite(session);
 
-      throw new PolicyWriteError('NO_ANSWER', 'The device did not answer the policy write.', {
-        snapshot: reread.snapshot ?? this.deps.getSnapshot(),
-        unconfirmed: reread.snapshot === null ? [] : reconcile(changes, created, reread.snapshot),
-      }, {cause: error});
+      throw new PolicyWriteError(
+        'NO_ANSWER',
+        'The device did not answer the policy write.',
+        {
+          snapshot: reread.snapshot ?? this.deps.getSnapshot(),
+          unconfirmed: reread.snapshot === null ? [] : reconcile(changes, created, reread.snapshot),
+        },
+        {cause: error},
+      );
     }
 
     const {failedWrites, createdAccepted, saveFailed} = classifyReplies(compacted, replies);
@@ -378,24 +388,32 @@ export class PoliciesApply {
     const unconfirmed = reread.snapshot === null ? [] : reconcile(changes, created, reread.snapshot);
 
     if (failedWrites.size > 0) {
-      throw new PolicyWriteError('REFUSED', 'The device refused one or more policy changes.', {
-        failures: [
-          ...failedWrites.values(),
-          ...(saveFailed ? [{change: 'save' as const, message: 'The device refused the configuration save.'}] : []),
-        ],
-        created: createdAccepted,
-        snapshot: finalSnapshot,
-        unconfirmed,
-      });
+      throw new PolicyWriteError(
+        'REFUSED',
+        'The device refused one or more policy changes.',
+        {
+          failures: [
+            ...failedWrites.values(),
+            ...(saveFailed ? [{change: 'save' as const, message: 'The device refused the configuration save.'}] : []),
+          ],
+          created: createdAccepted,
+          snapshot: finalSnapshot,
+          unconfirmed,
+        },
+      );
     }
 
     if (saveFailed) {
-      throw new PolicyWriteError('NOT_SAVED', 'The device did not save the policy changes.', {
-        failures: [{change: 'save', message: 'The device refused the configuration save.'}],
-        created,
-        snapshot: finalSnapshot,
-        unconfirmed,
-      });
+      throw new PolicyWriteError(
+        'NOT_SAVED',
+        'The device did not save the policy changes.',
+        {
+          failures: [{change: 'save', message: 'The device refused the configuration save.'}],
+          created,
+          snapshot: finalSnapshot,
+          unconfirmed,
+        },
+      );
     }
 
     if (reread.snapshot === null) {
@@ -417,16 +435,25 @@ export class PoliciesApply {
         throw abortError();
       }
 
-      throw new PolicyWriteError('NO_ANSWER', 'The device did not answer the configuration save.', {
-        snapshot: this.deps.getSnapshot(),
-      }, {cause: error});
+      throw new PolicyWriteError(
+        'NO_ANSWER',
+        'The device did not answer the configuration save.',
+        {
+          snapshot: this.deps.getSnapshot(),
+        },
+        {cause: error},
+      );
     }
 
     if (hasDeviceError(replies[0])) {
-      throw new PolicyWriteError('NOT_SAVED', 'The device did not save the policy changes.', {
-        failures: [{change: 'save', message: 'The device refused the configuration save.'}],
-        snapshot: this.deps.getSnapshot(),
-      });
+      throw new PolicyWriteError(
+        'NOT_SAVED',
+        'The device did not save the policy changes.',
+        {
+          failures: [{change: 'save', message: 'The device refused the configuration save.'}],
+          snapshot: this.deps.getSnapshot(),
+        },
+      );
     }
   }
 

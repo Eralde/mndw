@@ -42,6 +42,7 @@ $effect.pre(() => {
 $effect(() => {
   if (lockReason !== undefined && focusMovesToWrapper) {
     focusMovesToWrapper = false;
+
     wrapper?.focus();
   }
 });
@@ -49,6 +50,7 @@ $effect(() => {
 const onChange = (event: Event): void => {
   const control = event.currentTarget as MndwSwitch;
   control.checked = row.service.enabledAtBoot;
+
   onToggle(!row.service.enabledAtBoot);
 };
 </script>

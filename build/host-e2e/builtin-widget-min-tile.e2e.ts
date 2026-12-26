@@ -156,17 +156,25 @@ async function loadTile(
   }
 
   await page.goto(`/builtin-tile.html?${query}`);
-  await page.waitForFunction(() => (window as HarnessWindow).builtinTileHarness?.ready === true, undefined, {
-    timeout: 8000,
-  });
+  await page.waitForFunction(
+    () => (window as HarnessWindow).builtinTileHarness?.ready === true,
+    undefined,
+    {
+      timeout: 8000,
+    },
+  );
 }
 
 async function loadHostHeader(page: Page): Promise<void> {
   await page.setViewportSize({width: 721, height: 900});
   await page.goto('/builtin-tile.html?hostHeader=true');
-  await page.waitForFunction(() => (window as HostHeaderWindow).builtinTileHarness?.ready === true, undefined, {
-    timeout: 8000,
-  });
+  await page.waitForFunction(
+    () => (window as HostHeaderWindow).builtinTileHarness?.ready === true,
+    undefined,
+    {
+      timeout: 8000,
+    },
+  );
   await page.locator('.mndw-grid-tile').hover();
 }
 
@@ -377,11 +385,14 @@ for (const name of widgets) {
   for (const layout of ['desktop', 'mobile'] as const) {
     test(`renders ${name} at manifest minimum on ${layout}`, async ({page}) => {
       page.on('pageerror', (error) => console.error(`[builtin-tile pageerror] ${error.stack ?? error.message}`));
-      page.on('console', (message) => {
-        if (message.type() === 'error') {
-          console.error(`[builtin-tile console] ${message.text()}`);
-        }
-      });
+      page.on(
+        'console',
+        (message) => {
+          if (message.type() === 'error') {
+            console.error(`[builtin-tile console] ${message.text()}`);
+          }
+        },
+      );
 
       await loadTile(page, name, layout);
 
@@ -391,10 +402,13 @@ for (const name of widgets) {
 
       assertLayoutResult(result, layout === 'desktop' ? expectedFailures.get(name) : undefined);
 
-      await test.info().attach('builtin-tile-measurement.json', {
-        body: JSON.stringify(result, null, 2),
-        contentType: 'application/json',
-      });
+      await test.info().attach(
+        'builtin-tile-measurement.json',
+        {
+          body: JSON.stringify(result, null, 2),
+          contentType: 'application/json',
+        },
+      );
     });
   }
 }

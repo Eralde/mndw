@@ -208,6 +208,7 @@ async function loadOne(
 
     stylesheetLease = deps.acquireStylesheet(assetUrl('index.css'), entry.name, revision);
     abortStylesheetLoad = (): void => stylesheetLease?.release();
+
     signal.addEventListener('abort', abortStylesheetLoad, {once: true});
 
     if (signal.aborted) {
@@ -235,7 +236,9 @@ async function loadOne(
       ...(catalog === undefined ? {} : {catalog}),
       stylesheetLease,
     });
+
     transferred = true;
+
     console.log(`[mndw] Loaded plugin: ${entry.name} (${entry.source})`);
 
     void Promise.resolve()
@@ -272,10 +275,14 @@ async function loadOneWithTimeout(
 ): Promise<PluginLoadResult> {
   const controller = new AbortController();
   const timedOut = new Promise<PluginLoadResult>((resolve) => {
-    controller.signal.addEventListener('abort', () => {
-      console.error(`[mndw] Plugin "${entry.name}" did not load within ${deps.loadTimeoutMs} ms; skipping it`);
-      resolve({loaded: false, failureKind: 'timeout'});
-    }, {once: true});
+    controller.signal.addEventListener(
+      'abort',
+      () => {
+        console.error(`[mndw] Plugin "${entry.name}" did not load within ${deps.loadTimeoutMs} ms; skipping it`);
+        resolve({loaded: false, failureKind: 'timeout'});
+      },
+      {once: true},
+    );
   });
   const timer = setTimeout(() => controller.abort(), deps.loadTimeoutMs);
 
@@ -431,6 +438,7 @@ export async function syncPlugins(entries: PluginListEntry[]): Promise<boolean> 
 
   if (isRunCurrent(run)) {
     appState.pluginLoadError = null;
+
     syncPluginLoadFailureToast(run.deps.toast, retryPluginLoad, () => isRunCurrent(run));
   }
 
@@ -480,6 +488,7 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
   };
 
   activeLoaderRun = undefined;
+
   retryPromises.clear();
 
   if (activePluginLoadToastAuthBinding !== undefined) {
@@ -487,6 +496,7 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
       'abort',
       activePluginLoadToastAuthBinding.handler,
     );
+
     activePluginLoadToastAuthBinding = undefined;
   }
 
@@ -503,6 +513,7 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
     dismissToastOnAuthAbort();
   } else {
     activePluginLoadToastAuthBinding = {signal: authSignal, handler: dismissToastOnAuthAbort};
+
     authSignal.addEventListener('abort', dismissToastOnAuthAbort, {once: true});
   }
 
@@ -568,7 +579,9 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
       }
 
       console.error('[mndw] Failed to load plugin list:', err);
+
       appState.pluginLoadError = 'list';
+
       setPluginLoadListOutcome('failed');
     }
 
@@ -604,6 +617,7 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
 
   if (isCurrent()) {
     appState.pluginLoadError = null;
+
     syncPluginLoadFailureToast(resolved.toast, retryPluginLoad, isCurrent);
   }
 }

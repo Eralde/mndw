@@ -30,6 +30,7 @@ describe('MwsSummaryWidgetService', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
     vi.useFakeTimers();
+
     hiddenDescriptor = Object.getOwnPropertyDescriptor(document, 'hidden');
   });
 

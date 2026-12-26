@@ -6,23 +6,26 @@ async function openSelectAmong(page: Page, order: SelectPosition, width: number)
   await page.setViewportSize({width, height: 700});
   await page.goto('/e2e/fixtures/sheet.html?count=3');
   await expect(page.locator('html')).toHaveAttribute('data-ready', 'true');
-  await page.evaluate((position) => {
-    const select = document.querySelector('mndw-select');
-    const edge = document.createElement('button');
+  await page.evaluate(
+    (position) => {
+      const select = document.querySelector('mndw-select');
+      const edge = document.createElement('button');
 
-    edge.id = 'edge';
-    edge.textContent = 'Edge';
+      edge.id = 'edge';
+      edge.textContent = 'Edge';
 
-    if (!select) {
-      throw new Error('missing select');
-    }
+      if (!select) {
+        throw new Error('missing select');
+      }
 
-    if (position === 'select-first') {
-      select.after(edge);
-    } else {
-      select.before(edge);
-    }
-  }, order);
+      if (position === 'select-first') {
+        select.after(edge);
+      } else {
+        select.before(edge);
+      }
+    },
+    order,
+  );
   await page.locator('mndw-select [part="trigger"]').click();
   await expect(page.locator('mndw-select-panel')).toBeVisible();
   // Tab must start on the listbox, not on the trigger, or the rows below would test something else.

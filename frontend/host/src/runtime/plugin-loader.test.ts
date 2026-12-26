@@ -149,7 +149,9 @@ afterEach(() => {
   pluginRegistry.clear();
   replacePluginLoadStates([]);
   setPluginLoadListOutcome('pending');
+
   appState.pluginLoadError = null;
+
   localStorage.clear();
   document.head.querySelectorAll('link[data-plugin-style]').forEach((link) => link.remove());
   vi.restoreAllMocks();
@@ -174,9 +176,12 @@ describe('loadPlugins', () => {
 
       return Promise.resolve({});
     }});
-    const entry = widget('revisioned', {
-      i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
-    });
+    const entry = widget(
+      'revisioned',
+      {
+        i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
+      },
+    );
     const imports: string[] = [];
     const run = async (installedAt: string): Promise<void> => {
       const current = {...entry, installedAt};
@@ -228,9 +233,12 @@ describe('loadPlugins', () => {
   it('registers into the injected registry using the injected locale', async () => {
     const registry = createTestPluginRegistry();
     const getLocale = vi.fn(() => 'ru');
-    const h = harness([widget('localized', {
-      i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
-    })]);
+    const h = harness([widget(
+      'localized',
+      {
+        i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+      },
+    )]);
 
     await loadPlugins({...h, registry, getLocale});
 
@@ -434,10 +442,15 @@ describe('loadPlugins', () => {
     const unmount = vi.fn(() => unmounting);
     const updated = {...plugin, module: {createInstance: () => ({unmount})}};
     const container = document.createElement('div');
-    const handle = mountPluginWithContext(container, updated, {
-      context: {} as PluginContext,
-      dispose: (): void => {},
-    }, {pluginStylesheets});
+    const handle = mountPluginWithContext(
+      container,
+      updated,
+      {
+        context: {} as PluginContext,
+        dispose: (): void => {},
+      },
+      {pluginStylesheets},
+    );
 
     const syncing = syncPlugins([widget(entry.name, {enabled: false})]);
 
@@ -495,17 +508,27 @@ describe('loadPlugins', () => {
       throw new Error(`Plugin ${entry.name} was not registered`);
     }
 
-    const firstMount = mountPluginWithContext(container, plugin, {
-      context,
-      dispose: (): void => {},
-    }, {pluginStylesheets});
+    const firstMount = mountPluginWithContext(
+      container,
+      plugin,
+      {
+        context,
+        dispose: (): void => {},
+      },
+      {pluginStylesheets},
+    );
 
     firstMount.dispose();
 
-    const secondMount = mountPluginWithContext(container, plugin, {
-      context,
-      dispose: (): void => {},
-    }, {pluginStylesheets});
+    const secondMount = mountPluginWithContext(
+      container,
+      plugin,
+      {
+        context,
+        dispose: (): void => {},
+      },
+      {pluginStylesheets},
+    );
 
     secondMount.dispose();
 
@@ -630,11 +653,14 @@ describe('loadPlugins', () => {
   });
 
   it('loads enabled catalogs before importing plugins and reuses them after registration', async () => {
-    const h = harness([widget('localized', {
-      label: 'Manifest label',
-      description: 'Manifest description',
-      i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
-    })]);
+    const h = harness([widget(
+      'localized',
+      {
+        label: 'Manifest label',
+        description: 'Manifest description',
+        i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+      },
+    )]);
     const events: string[] = [];
 
     h.importModule.mockImplementation((url) => {
@@ -691,8 +717,10 @@ describe('loadPlugins', () => {
     const entries = [
       widget('on', {i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}}}),
       widget('off', {enabled: false, i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}}}),
-      widget('pending', {approval: 'pending', enabled: false,
-        i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}}}),
+      widget(
+        'pending',
+        {approval: 'pending', enabled: false, i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}}},
+      ),
       widget('broken', {i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}}}),
     ];
     const catalogRequests: string[] = [];
@@ -728,10 +756,13 @@ describe('loadPlugins', () => {
   });
 
   it('gives a plugin enabled after startup its translations, with no catalog request while it is disabled', async () => {
-    const entry = widget('later', {
-      enabled: false,
-      i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
-    });
+    const entry = widget(
+      'later',
+      {
+        enabled: false,
+        i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
+      },
+    );
     const catalogRequests: string[] = [];
     const catalogService = createPluginCatalogService({fetchCatalog: (url) => {
       catalogRequests.push(url);
@@ -771,6 +802,7 @@ describe('loadPlugins', () => {
     expect(fetchCatalog).toHaveBeenCalledTimes(1);
 
     online = true;
+
     await syncPlugins([entry]);
 
     await vi.waitFor(() => {
@@ -796,6 +828,7 @@ describe('loadPlugins', () => {
 
     await loadPlugins({...harness([first]), catalogService, registry});
     await syncPlugins([{...first, version: '2.0.0'}]);
+
     catalogRequests.length = 0;
 
     const generation = catalogService.preparePluginCatalogGeneration('ru');
@@ -944,9 +977,12 @@ describe('loadPlugins', () => {
   });
 
   it('skips a module missing createInstance but keeps the others', async () => {
-    const h = harness([widget('good'), widget('bad')], {
-      '/user-plugins/bad/index.js?v=1.0.0': {notCreateInstance: true},
-    });
+    const h = harness(
+      [widget('good'), widget('bad')],
+      {
+        '/user-plugins/bad/index.js?v=1.0.0': {notCreateInstance: true},
+      },
+    );
 
     await loadPlugins(h);
 
@@ -1096,10 +1132,14 @@ describe('loadPlugins', () => {
 const registerTranslatedPageSyncTest = (): void => {
   it('keeps a translated page name after reconciling the plugin list', async () => {
     const registry = createTestPluginRegistry();
-    const entry = page('localized-page', '/localized', {
-      label: 'Manifest page',
-      i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
-    });
+    const entry = page(
+      'localized-page',
+      '/localized',
+      {
+        label: 'Manifest page',
+        i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+      },
+    );
     const catalogService = createPluginCatalogService({
       fetchCatalog: (url) =>
         Promise.resolve({

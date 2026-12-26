@@ -134,40 +134,49 @@ export class MndwSelect extends LitElement {
     isDisabled: (option) => option.disabled,
   });
   private readonly placeholderState: LocalizedPropertyState<string | undefined>;
-  private readonly localeController = new LocaleController(this, {
-    applyLocale: (): void => {
-      this.applyLocale();
+  private readonly localeController = new LocaleController(
+    this,
+    {
+      applyLocale: (): void => {
+        this.applyLocale();
+      },
     },
-  });
-  private readonly formState = new FormAssociatedController(this, {
-    isExplicitlyDisabled: () => this.disabled,
-    onReset: () => this.resetForm(),
-    onStateRestore: (state) => this.restoreFormState(state),
-    onDisabledChange: () => {
-      this.requestUpdate();
+  );
+  private readonly formState = new FormAssociatedController(
+    this,
+    {
+      isExplicitlyDisabled: () => this.disabled,
+      onReset: () => this.resetForm(),
+      onStateRestore: (state) => this.restoreFormState(state),
+      onDisabledChange: () => {
+        this.requestUpdate();
+      },
     },
-  });
+  );
   /**
    * The trigger is what assistive technology reports, so author ARIA on the host has to reach it. `aria-haspopup`,
    * `aria-expanded` and `aria-invalid` are the select's own and stay template bindings. Name order: an authored
    * `aria-labelledby`, an authored `aria-label`, the `label` property, then an associated `<label>`.
    */
-  private readonly aria = new AriaForwardingController(this, {
-    forward: [
-      'aria-label',
-      'aria-labelledby',
-      'aria-description',
-      'aria-describedby',
-      'aria-keyshortcuts',
-      'aria-roledescription',
-      'aria-busy',
-    ],
-    idrefs: 'text',
-    foldDescription: true,
-    ownName: () => this.label,
-    labels: () => this.formState.labels,
-    watch: ['aria-invalid'],
-  });
+  private readonly aria = new AriaForwardingController(
+    this,
+    {
+      forward: [
+        'aria-label',
+        'aria-labelledby',
+        'aria-description',
+        'aria-describedby',
+        'aria-keyshortcuts',
+        'aria-roledescription',
+        'aria-busy',
+      ],
+      idrefs: 'text',
+      foldDescription: true,
+      ownName: () => this.label,
+      labels: () => this.formState.labels,
+      watch: ['aria-invalid'],
+    },
+  );
   private readonly popoverTracker = new SelectPopoverTracker({
     isActive: () => this.presentation === 'popover' && this.layer !== null,
     isConnected: () => this.layer?.contentElement.isConnected === true,
@@ -182,6 +191,7 @@ export class MndwSelect extends LitElement {
 
   constructor() {
     super();
+
     this.placeholderState = createLocalizedProperty<string | undefined>(this, 'placeholder');
     this.size = 'md';
     this.value = '';
@@ -192,6 +202,7 @@ export class MndwSelect extends LitElement {
     this.panelClass = '';
     this.label = '';
     this.open = false;
+
     this.addEventListener('click', this.onTriggerClick);
     this.addEventListener('keydown', this.onTriggerKeydown);
   }
@@ -258,6 +269,7 @@ export class MndwSelect extends LitElement {
 
     if (trigger !== null) {
       trigger.disabled = this.formState.effectiveDisabled;
+
       this.aria.sync(trigger);
     }
 
@@ -468,6 +480,7 @@ export class MndwSelect extends LitElement {
     panel.value = this.value;
     panel.label = this.panelName();
     panel.sheet = presentation === 'sheet';
+
     panel.addEventListener('mndwpanelselect', this.onPanelSelect);
     panel.addEventListener('mndwpaneldismiss', this.onPanelDismiss);
     panel.addEventListener('keydown', this.onPanelKeydown);
@@ -516,10 +529,14 @@ export class MndwSelect extends LitElement {
   }
 
   private applyPopoverSizing(layer: UiLayer, rect = this.getBoundingClientRect()): void {
-    applySelectPopoverSizing(layer.contentElement, rect, {
-      width: window.innerWidth,
-      height: window.innerHeight,
-    });
+    applySelectPopoverSizing(
+      layer.contentElement,
+      rect,
+      {
+        width: window.innerWidth,
+        height: window.innerHeight,
+      },
+    );
   }
 
   private startPopoverTracking(): void {
@@ -567,6 +584,7 @@ export class MndwSelect extends LitElement {
     const changed = this.value !== detail.value;
 
     this.value = detail.value;
+
     this.closePanel(true, false);
 
     if (changed) {
@@ -629,6 +647,7 @@ export class MndwSelect extends LitElement {
   private dispatchClose(): void {
     // Close follows the select's focus move and change event, so listeners can inspect final focus.
     this.closePending = false;
+
     this.dispatchEvent(new Event(MNDW_SELECT_CLOSE_EVENT));
   }
 
@@ -656,27 +675,30 @@ export class MndwSelect extends LitElement {
       return;
     }
 
-    window.setTimeout(() => {
-      if (this.layer !== layer) {
-        return;
-      }
-
-      this.forgetLayer();
-      layer.close();
-      void layer.closed.then(() => {
-        // Picked once the layer is gone: a sheet draws chrome (its close button) outside contentElement, and that
-        // chrome is only out of the tab order after the provider has removed it.
-        const destination = this.tabDestination(direction, layer.contentElement);
-
-        if (destination?.isConnected) {
-          destination.focus();
+    window.setTimeout(
+      () => {
+        if (this.layer !== layer) {
+          return;
         }
 
-        if (this.closePending) {
-          this.dispatchClose();
-        }
-      });
-    }, 0);
+        this.forgetLayer();
+        layer.close();
+        void layer.closed.then(() => {
+          // Picked once the layer is gone: a sheet draws chrome (its close button) outside contentElement, and that
+          // chrome is only out of the tab order after the provider has removed it.
+          const destination = this.tabDestination(direction, layer.contentElement);
+
+          if (destination?.isConnected) {
+            destination.focus();
+          }
+
+          if (this.closePending) {
+            this.dispatchClose();
+          }
+        });
+      },
+      0,
+    );
   }
 
   private tabDestination(direction: 'backward' | 'forward', closingContent: HTMLElement): HTMLElement | null {

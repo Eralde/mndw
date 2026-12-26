@@ -94,10 +94,20 @@ declare global {
 }
 
 const widgets: BuiltinWidget[] = [
-  {name: clientsManifest.name, label: clientsManifest.label, size: clientsManifest.size, catalog: clientsCatalog,
-    module: clientsWidget},
-  {name: clockManifest.name, label: clockManifest.label, size: clockManifest.size, catalog: clockCatalog,
-    module: clockWidget},
+  {
+    name: clientsManifest.name,
+    label: clientsManifest.label,
+    size: clientsManifest.size,
+    catalog: clientsCatalog,
+    module: clientsWidget,
+  },
+  {
+    name: clockManifest.name,
+    label: clockManifest.label,
+    size: clockManifest.size,
+    catalog: clockCatalog,
+    module: clockWidget,
+  },
   {
     name: deviceInfoManifest.name,
     label: deviceInfoManifest.label,
@@ -105,7 +115,13 @@ const widgets: BuiltinWidget[] = [
     catalog: deviceInfoCatalog,
     module: deviceInfoWidget,
   },
-  {name: dnsManifest.name, label: dnsManifest.label, size: dnsManifest.size, catalog: dnsCatalog, module: dnsWidget},
+  {
+    name: dnsManifest.name,
+    label: dnsManifest.label,
+    size: dnsManifest.size,
+    catalog: dnsCatalog,
+    module: dnsWidget,
+  },
   {
     name: eventLoggerManifest.name,
     label: eventLoggerManifest.label,
@@ -120,8 +136,13 @@ const widgets: BuiltinWidget[] = [
     catalog: internetCatalog,
     module: internetWidget,
   },
-  {name: portsManifest.name, label: portsManifest.label, size: portsManifest.size, catalog: portsCatalog,
-    module: portsWidget},
+  {
+    name: portsManifest.name,
+    label: portsManifest.label,
+    size: portsManifest.size,
+    catalog: portsCatalog,
+    module: portsWidget,
+  },
   {
     name: temperatureManifest.name,
     label: temperatureManifest.label,
@@ -129,8 +150,13 @@ const widgets: BuiltinWidget[] = [
     catalog: temperatureCatalog,
     module: temperatureWidget,
   },
-  {name: txRxManifest.name, label: txRxManifest.label, size: txRxManifest.size, catalog: txRxCatalog,
-    module: txRxWidget},
+  {
+    name: txRxManifest.name,
+    label: txRxManifest.label,
+    size: txRxManifest.size,
+    catalog: txRxCatalog,
+    module: txRxWidget,
+  },
 ];
 
 function queryValue(query: RciQuery, highTraffic: boolean): object {
@@ -244,6 +270,7 @@ function pageShell(layout: 'desktop' | 'mobile'): {content: HTMLElement; target:
   sidebar.className = 'mndw-sidebar';
   content.className = 'mndw-app-shell__content';
   dashboard.className = 'mndw-dashboard-page';
+
   shellBody.append(sidebar, content);
   shell.append(header, shellBody);
   app.replaceChildren(shell);
@@ -257,6 +284,7 @@ function pageShell(layout: 'desktop' | 'mobile'): {content: HTMLElement; target:
     scroll.className = 'mndw-mobile-dashboard-scroll';
     tiles.className = 'mndw-mobile-dashboard';
     tile.className = 'mndw-mobile-tile';
+
     tiles.append(tile);
     scroll.append(tiles);
     dashboard.append(scroll);
@@ -271,6 +299,7 @@ function pageShell(layout: 'desktop' | 'mobile'): {content: HTMLElement; target:
   wrapper.className = 'mndw-dashboard__grid-wrapper';
   scroll.className = 'mndw-grid-scroll';
   gridRoot.className = 'grid-stack';
+
   scroll.append(gridRoot);
   wrapper.append(scroll);
   dashboard.append(wrapper);
@@ -312,6 +341,7 @@ async function mountWidget(): Promise<void> {
   frame.className = 'mndw-grid-tile';
   body.className = 'mndw-grid-tile__body';
   mount.className = 'mndw-grid-tile__mount';
+
   body.append(mount);
   frame.append(body);
   document.body.append(overlayTarget);
@@ -350,28 +380,31 @@ async function mountWidget(): Promise<void> {
   const fixture = await createContext(widget.name, catalog, locale, highTraffic);
   const context = Object.create(fixture.context) as PluginContext;
 
-  Object.defineProperties(context, {
-    setTileTitle: {enumerable: true, value: (title: string): void => header.setTitle(title)},
-    tile: {
-      enumerable: true,
-      value: {
-        setTitle: (title: string): void => header.setTitle(title),
-        setActions: (actions: readonly TileAction[]): void => {
-          headerMount.setActions(actions);
-        },
-        useHeaderSlot: (): HTMLElement => headerMount.useHeaderSlot(),
-        fitHeight: (): void => headerMount.fitHeight(),
-        get size(): WidgetTileSize {
-          return sizeSource.getSize();
-        },
-        size$: new Observable<WidgetTileSize>((subscriber) => {
-          subscriber.next(sizeSource.getSize());
+  Object.defineProperties(
+    context,
+    {
+      setTileTitle: {enumerable: true, value: (title: string): void => header.setTitle(title)},
+      tile: {
+        enumerable: true,
+        value: {
+          setTitle: (title: string): void => header.setTitle(title),
+          setActions: (actions: readonly TileAction[]): void => {
+            headerMount.setActions(actions);
+          },
+          useHeaderSlot: (): HTMLElement => headerMount.useHeaderSlot(),
+          fitHeight: (): void => headerMount.fitHeight(),
+          get size(): WidgetTileSize {
+            return sizeSource.getSize();
+          },
+          size$: new Observable<WidgetTileSize>((subscriber) => {
+            subscriber.next(sizeSource.getSize());
 
-          return sizeSource.subscribe((next) => subscriber.next(next));
-        }),
+            return sizeSource.subscribe((next) => subscriber.next(next));
+          }),
+        },
       },
     },
-  });
+  );
 
   Object.freeze(context);
 
@@ -421,6 +454,7 @@ async function mountHostHeader(): Promise<void> {
 
   frame.className = 'mndw-grid-tile';
   body.className = 'mndw-grid-tile__body';
+
   frame.append(body);
   gridItem.querySelector('.grid-stack-item-content')?.append(frame);
   document.body.append(overlayTarget);

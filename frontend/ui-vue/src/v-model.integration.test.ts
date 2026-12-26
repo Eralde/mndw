@@ -100,12 +100,14 @@ describe('Vue input element bindings', () => {
     const inner = innerInput(input);
 
     inner.value = 'ab';
+
     inner.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
     await nextTick();
 
     expect(bindings.text).toBe('ab');
 
     bindings.text = 'x';
+
     await nextTick();
     await input.updateComplete;
 
@@ -122,7 +124,9 @@ describe('Vue input element bindings', () => {
     const inner = innerInput(input);
 
     inner.dispatchEvent(new Event('focus'));
+
     inner.value = 'committed';
+
     inner.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
     await nextTick();
 
@@ -204,6 +208,7 @@ describe('Vue checked element bindings', () => {
 
     bindings.on = false;
     bindings.enabled = false;
+
     await nextTick();
     await Promise.all([checkbox.updateComplete, switchElement.updateComplete]);
 
@@ -215,6 +220,7 @@ describe('Vue checked element bindings', () => {
 
     checkboxWithoutType.checked = checkbox.checked;
     switchWithoutType.checked = switchElement.checked;
+
     document.body.append(checkboxWithoutType, switchWithoutType);
     await Promise.all([checkboxWithoutType.updateComplete, switchWithoutType.updateComplete]);
 

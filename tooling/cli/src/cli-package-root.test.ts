@@ -12,6 +12,7 @@ describe('cliPackageRoot', () => {
   afterEach(() => {
     if (root !== undefined) {
       rmSync(root, {recursive: true, force: true});
+
       root = undefined;
     }
   });

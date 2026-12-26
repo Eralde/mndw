@@ -58,18 +58,24 @@ export const parentHintText = (
   }
 
   if (hint.basis === 'rssi') {
-    return translator.t('history.hint-weaker', {
-      before: linkName(names, hint.before),
-      beforeRssi: number(translator, hint.before.rssi),
-      nowRssi: number(translator, hint.now.rssi),
-      now: linkName(names, hint.now),
-    });
+    return translator.t(
+      'history.hint-weaker',
+      {
+        before: linkName(names, hint.before),
+        beforeRssi: number(translator, hint.before.rssi),
+        nowRssi: number(translator, hint.now.rssi),
+        now: linkName(names, hint.now),
+      },
+    );
   }
 
-  return translator.t('history.hint-weaker-rate', {
-    before: linkName(names, hint.before),
-    beforeRate: number(translator, hint.before.txrate),
-    nowRate: number(translator, hint.now.txrate),
-    now: linkName(names, hint.now),
-  });
+  return translator.t(
+    'history.hint-weaker-rate',
+    {
+      before: linkName(names, hint.before),
+      beforeRate: number(translator, hint.before.txrate),
+      nowRate: number(translator, hint.now.txrate),
+      now: linkName(names, hint.now),
+    },
+  );
 };

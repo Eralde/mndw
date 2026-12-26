@@ -9,7 +9,10 @@ import {HOST_NAVIGATION} from '../tokens';
  */
 export function idleNodeHistoryProviders(): Provider[] {
   return [
-    {provide: HOST_NAVIGATION, useValue: {href: () => undefined, navigate: () => false}},
+    {
+      provide: HOST_NAVIGATION,
+      useValue: {href: () => undefined, navigate: () => false},
+    },
     {
       provide: ParentHistoryService,
       useValue: {

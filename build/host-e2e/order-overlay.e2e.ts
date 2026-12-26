@@ -73,10 +73,13 @@ test.describe('with a touch screen', () => {
       type: 'touchStart' | 'touchMove' | 'touchEnd',
       point?: {x: number; y: number},
     ): Promise<void> => {
-      await session.send('Input.dispatchTouchEvent', {
-        type,
-        touchPoints: point === undefined ? [] : [{x: point.x, y: point.y}],
-      });
+      await session.send(
+        'Input.dispatchTouchEvent',
+        {
+          type,
+          touchPoints: point === undefined ? [] : [{x: point.x, y: point.y}],
+        },
+      );
     };
     const from = await center(handle(page, 'Clock'));
     const to = await lowerHalf(card(page, 'Traffic 1'));

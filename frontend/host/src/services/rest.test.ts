@@ -56,12 +56,15 @@ describe('REST client requests', () => {
     const body = new Blob(['archive']);
 
     await expect(
-      restClient(fetchImpl).request('/api/upload', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/zip'},
-        body,
-        response: 'raw',
-      }),
+      restClient(fetchImpl).request(
+        '/api/upload',
+        {
+          method: 'POST',
+          headers: {'Content-Type': 'application/zip'},
+          body,
+          response: 'raw',
+        },
+      ),
     ).resolves.toBe(response);
 
     expect(new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get('Content-Type')).toBe('application/zip');
@@ -69,9 +72,12 @@ describe('REST client requests', () => {
   });
 
   it('maps error envelopes to the client error with status and detail', async () => {
-    const fetchImpl = vi.fn<typeof globalThis.fetch>().mockResolvedValue(jsonResponse(409, {
-      error: {code: 'CONFLICT', message: 'already exists', detail: {resource: 'widget'}},
-    }));
+    const fetchImpl = vi.fn<typeof globalThis.fetch>().mockResolvedValue(jsonResponse(
+      409,
+      {
+        error: {code: 'CONFLICT', message: 'already exists', detail: {resource: 'widget'}},
+      },
+    ));
 
     await expect(restClient(fetchImpl).request('/api/example', {method: 'GET'})).rejects.toMatchObject({
       name: 'HostApiError',

@@ -21,6 +21,7 @@ export class MndwBeforeChangeEvent extends Event {
 
   constructor(checked: boolean) {
     super(BEFORE_CHANGE_EVENT, {cancelable: true});
+
     this.checked = checked;
   }
 

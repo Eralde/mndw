@@ -192,12 +192,15 @@ const EXPECTED_PUBLISHED_SUBPATHS = EXPECTED_SUBPATHS.filter((subpath) =>
 );
 
 const programOf = (entry: string): ts.Program => {
-  return ts.createProgram([entry], {
-    module: ts.ModuleKind.NodeNext,
-    moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    strict: true,
-    noEmit: true,
-  });
+  return ts.createProgram(
+    [entry],
+    {
+      module: ts.ModuleKind.NodeNext,
+      moduleResolution: ts.ModuleResolutionKind.NodeNext,
+      strict: true,
+      noEmit: true,
+    },
+  );
 };
 
 const exportsOf = (program: ts.Program): string[] => {

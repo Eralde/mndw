@@ -157,9 +157,12 @@ function readCatalog(archive: ArchiveFile, declaredPath: string, locale: string)
     throw new CliError(`Archive ${archive.label}: catalog ${declaredPath} for locale ${locale} must be a JSON object`);
   }
 
-  return flattenCatalog(parsed, (reason) => {
-    throw new CliError(`Archive ${archive.label}: catalog ${declaredPath} for locale ${locale}: ${reason}`);
-  });
+  return flattenCatalog(
+    parsed,
+    (reason) => {
+      throw new CliError(`Archive ${archive.label}: catalog ${declaredPath} for locale ${locale}: ${reason}`);
+    },
+  );
 }
 
 function catalogField(catalog: FlatCatalog | undefined, key: string): string | undefined {
@@ -362,6 +365,7 @@ function inspectArchive(archive: ArchiveFile): InspectedArchive {
     }
 
     target = artifact.backend.target;
+
     checkArtifactBackendFiles(archive, artifact, artifact.backend.target);
   }
 

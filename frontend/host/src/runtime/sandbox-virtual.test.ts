@@ -143,7 +143,9 @@ describe('setupSandboxHmr', () => {
     vi.mocked(reloadSandboxPlugin).mockImplementation(async (deps) => {
       reloadStarted.resolve(deps);
       await deps.importPluginModule();
+
       staleCommit = deps.isCurrent?.() !== false;
+
       reloadFinished.resolve();
 
       return 'reloaded';

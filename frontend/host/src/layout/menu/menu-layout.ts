@@ -147,11 +147,14 @@ const separatorSchema = z.strictObject({
 const groupSchema = z.strictObject({
   kind: z.literal('group'),
   id: z.string().refine(isGroupId, 'not a group id'),
-  title: z.string().refine((title) => {
-    const check = checkGroupTitle(title);
+  title: z.string().refine(
+    (title) => {
+      const check = checkGroupTitle(title);
 
-    return check.ok && check.title === title;
-  }, 'not a valid group title'),
+      return check.ok && check.title === title;
+    },
+    'not a valid group title',
+  ),
   icon: z.string()
     .refine(isMenuIconRef, 'not an icon reference')
     .optional(),
@@ -576,16 +579,24 @@ const relocate = (
     }
   }
 
-  const removed = replaceContainer(layout, found.parentId, (entries) => {
-    entries.splice(found.index, 1);
+  const removed = replaceContainer(
+    layout,
+    found.parentId,
+    (entries) => {
+      entries.splice(found.index, 1);
 
-    return entries;
-  });
-  const next = replaceContainer(removed, parentId, (entries) => {
-    entries.splice(insertionPoint(entries, index, unavailable), 0, found.entry);
+      return entries;
+    },
+  );
+  const next = replaceContainer(
+    removed,
+    parentId,
+    (entries) => {
+      entries.splice(insertionPoint(entries, index, unavailable), 0, found.entry);
 
-    return entries;
-  });
+      return entries;
+    },
+  );
 
   return layoutsEqual(next, layout) ? layout : next;
 };

@@ -51,6 +51,7 @@ const node = (id: string, overrides: Partial<MwsNode> = {}): MwsNode => {
 
 const attach = (parent: MwsNode, child: MwsNode, type: 'wired' | 'wireless'): void => {
   child.parent = {type, node: parent};
+
   parent.children.push({type, node: child});
 };
 

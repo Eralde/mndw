@@ -91,13 +91,16 @@ export function parsePersistentSessionsResponse(
       const telemetryRecord = asRecord(entry.telemetry);
       const sampledAt = parseTimestamp(telemetryRecord?.sampledAt);
 
-      sessions.set(mac, {
-        live: entry.live,
-        lastTelemetryAt: sampledAt ?? previous.sessions.get(mac)?.lastTelemetryAt ?? null,
-        power2g: parsePersistentRadioPower(entry.power2g),
-        power5g: parsePersistentRadioPower(entry.power5g),
-        telemetry: parseLiveTelemetry(telemetryRecord, sampledAt) ?? previous.sessions.get(mac)?.telemetry ?? null,
-      });
+      sessions.set(
+        mac,
+        {
+          live: entry.live,
+          lastTelemetryAt: sampledAt ?? previous.sessions.get(mac)?.lastTelemetryAt ?? null,
+          power2g: parsePersistentRadioPower(entry.power2g),
+          power5g: parsePersistentRadioPower(entry.power5g),
+          telemetry: parseLiveTelemetry(telemetryRecord, sampledAt) ?? previous.sessions.get(mac)?.telemetry ?? null,
+        },
+      );
     } catch {
       continue;
     }

@@ -89,14 +89,20 @@ interface PackedModule {
 }
 
 const packedModules = import.meta.glob<PackedModule>('../../../../plugins/builtin/dist/*/index.js');
-const packedManifests = import.meta.glob<PackedManifest>('../../../../plugins/builtin/dist/*/manifest.json', {
-  eager: true,
-  import: 'default',
-});
-const packedCatalogFiles = import.meta.glob<Record<string, unknown>>('../../../../plugins/builtin/dist/*/i18n/*.json', {
-  eager: true,
-  import: 'default',
-});
+const packedManifests = import.meta.glob<PackedManifest>(
+  '../../../../plugins/builtin/dist/*/manifest.json',
+  {
+    eager: true,
+    import: 'default',
+  },
+);
+const packedCatalogFiles = import.meta.glob<Record<string, unknown>>(
+  '../../../../plugins/builtin/dist/*/i18n/*.json',
+  {
+    eager: true,
+    import: 'default',
+  },
+);
 
 const packedReady = EXPECTED_PLUGINS.every((name) => {
   const manifest = packedManifests[`${PACKED_GLOB}/${name}/manifest.json`];
@@ -311,137 +317,146 @@ afterEach(() => {
   pluginRegistry.clear();
   pageContexts.clear();
   tileTitles.clear();
+
   appState.hostInfo = null;
   appState.deviceInfo = null;
   document.body.innerHTML = '';
 });
 
-smoke('packed Angular built-in l10n smoke', () => {
-  beforeEach(() => {
-    vi.stubGlobal('Worker', SmokeWorker);
-    vi.stubGlobal('MutationObserver', SmokeMutationObserver);
-    defineMndwUi();
-    appState.hostInfo = {
-      locale: 'en',
-      theme: 'dark',
-    };
-    appState.deviceInfo = FALLBACK_DEVICE_INFO;
-  });
+smoke(
+  'packed Angular built-in l10n smoke',
+  () => {
+    beforeEach(() => {
+      vi.stubGlobal('Worker', SmokeWorker);
+      vi.stubGlobal('MutationObserver', SmokeMutationObserver);
+      defineMndwUi();
 
-  it('switches tx-rx-chart-widget without remounting', async () => {
-    const en = packedCatalog('tx-rx-chart-widget', 'en');
-    const ru = packedCatalog('tx-rx-chart-widget', 'ru');
-    const localeTarget = {selector: '.empty-state__subtitle', key: 'status.select-interface'} as const;
-    const enValue = en[localeTarget.key];
-    const ruValue = ru[localeTarget.key];
-
-    expect(enValue).not.toBe(ruValue);
-
-    const testI18n: TestI18n = createTestI18n(en);
-    const loaded = {entry: pluginEntry('tx-rx-chart-widget'), module: await packedModule('tx-rx-chart-widget')};
-    const container = document.createElement('div');
-
-    document.body.append(container);
-
-    const handle = mountWidgetTile(container, loaded, {
-      context: createSmokeContext(testI18n),
-      dispose: (): void => {},
+      appState.hostInfo = {
+        locale: 'en',
+        theme: 'dark',
+      };
+      appState.deviceInfo = FALLBACK_DEVICE_INFO;
     });
 
-    expect(await handle.whenReady()).toBe(true);
-    await stabilizeAngular(4);
+    it('switches tx-rx-chart-widget without remounting', async () => {
+      const en = packedCatalog('tx-rx-chart-widget', 'en');
+      const ru = packedCatalog('tx-rx-chart-widget', 'ru');
+      const localeTarget = {selector: '.empty-state__subtitle', key: 'status.select-interface'} as const;
+      const enValue = en[localeTarget.key];
+      const ruValue = ru[localeTarget.key];
 
-    const subtitle = container.querySelector<HTMLElement>(localeTarget.selector);
+      expect(enValue).not.toBe(ruValue);
 
-    expect(subtitle).not.toBeNull();
-    expect(subtitle?.textContent?.trim()).toBe(enValue);
-    expect(tileTitles.get('tx-rx-chart-widget')).toBe(en.title);
-    testI18n.setLocale('ru', ru);
-    await stabilizeAngular();
-    expect(container.querySelector(localeTarget.selector)).toBe(subtitle);
-    expect(subtitle?.textContent?.trim()).toBe(ruValue);
-    expect(tileTitles.get('tx-rx-chart-widget')).toBe(ru.title);
+      const testI18n: TestI18n = createTestI18n(en);
+      const loaded = {entry: pluginEntry('tx-rx-chart-widget'), module: await packedModule('tx-rx-chart-widget')};
+      const container = document.createElement('div');
 
-    handle.dispose();
-    expect(container.childElementCount).toBe(0);
-  });
+      document.body.append(container);
 
-  it('switches mws-page graph controls without remounting and updates tile labels', async () => {
-    const en = packedCatalog('mws-page', 'en');
-    const ru = packedCatalog('mws-page', 'ru');
-    const enValue = en['graph.view-controls'];
-    const ruValue = ru['graph.view-controls'];
+      const handle = mountWidgetTile(
+        container,
+        loaded,
+        {
+          context: createSmokeContext(testI18n),
+          dispose: (): void => {},
+        },
+      );
 
-    expect(enValue).not.toBe(ruValue);
+      expect(await handle.whenReady()).toBe(true);
+      await stabilizeAngular(4);
 
-    const testI18n: TestI18n = createTestI18n(en);
-    const loaded = {entry: pluginEntry('mws-page'), module: await packedModule('mws-page')};
+      const subtitle = container.querySelector<HTMLElement>(localeTarget.selector);
 
-    pluginRegistry.register(loaded);
+      expect(subtitle).not.toBeNull();
+      expect(subtitle?.textContent?.trim()).toBe(enValue);
+      expect(tileTitles.get('tx-rx-chart-widget')).toBe(en.title);
+      testI18n.setLocale('ru', ru);
+      await stabilizeAngular();
+      expect(container.querySelector(localeTarget.selector)).toBe(subtitle);
+      expect(subtitle?.textContent?.trim()).toBe(ruValue);
+      expect(tileTitles.get('tx-rx-chart-widget')).toBe(ru.title);
 
-    const target = document.createElement('div');
+      handle.dispose();
+      expect(container.childElementCount).toBe(0);
+    });
 
-    document.body.append(target);
+    it('switches mws-page graph controls without remounting and updates tile labels', async () => {
+      const en = packedCatalog('mws-page', 'en');
+      const ru = packedCatalog('mws-page', 'ru');
+      const enValue = en['graph.view-controls'];
+      const ruValue = ru['graph.view-controls'];
 
-    const context = createSmokePageContext(testI18n);
-    const handle = mountPluginWithContext(target, loaded, {context, dispose: (): void => {}});
+      expect(enValue).not.toBe(ruValue);
 
-    expect(await handle.whenReady()).toBe(true);
+      const testI18n: TestI18n = createTestI18n(en);
+      const loaded = {entry: pluginEntry('mws-page'), module: await packedModule('mws-page')};
 
-    await stabilizeAngular(4);
+      pluginRegistry.register(loaded);
 
-    const controls = queryDeep(target, '.graph-view-controls');
+      const target = document.createElement('div');
 
-    expect(controls?.getAttribute('aria-label')).toBe(enValue);
-    expect(target.getAttribute('aria-label')).toBe(en.title);
-    testI18n.setLocale('ru', ru);
-    await stabilizeAngular();
+      document.body.append(target);
 
-    expect(queryDeep(target, '.graph-view-controls')).toBe(controls);
-    expect(controls?.getAttribute('aria-label')).toBe(ruValue);
-    expect(target.getAttribute('aria-label')).toBe(ru.title);
+      const context = createSmokePageContext(testI18n);
+      const handle = mountPluginWithContext(target, loaded, {context, dispose: (): void => {}});
 
-    handle.dispose();
-    expect(target.childElementCount).toBe(0);
-  });
+      expect(await handle.whenReady()).toBe(true);
 
-  it('switches the mws-page dashboard card without remounting and updates the tile title', async () => {
-    const en = packedCatalog('mws-page', 'en');
-    const ru = packedCatalog('mws-page', 'ru');
-    const enValue = en['widget.open'];
-    const ruValue = ru['widget.open'];
+      await stabilizeAngular(4);
 
-    expect(enValue).not.toBe(ruValue);
+      const controls = queryDeep(target, '.graph-view-controls');
 
-    const testI18n: TestI18n = createTestI18n(en);
-    const loaded = {entry: pluginEntry('mws-page'), module: await packedModule('mws-page')};
+      expect(controls?.getAttribute('aria-label')).toBe(enValue);
+      expect(target.getAttribute('aria-label')).toBe(en.title);
+      testI18n.setLocale('ru', ru);
+      await stabilizeAngular();
 
-    pluginRegistry.register(loaded);
+      expect(queryDeep(target, '.graph-view-controls')).toBe(controls);
+      expect(controls?.getAttribute('aria-label')).toBe(ruValue);
+      expect(target.getAttribute('aria-label')).toBe(ru.title);
 
-    const target = document.createElement('div');
+      handle.dispose();
+      expect(target.childElementCount).toBe(0);
+    });
 
-    document.body.append(target);
+    it('switches the mws-page dashboard card without remounting and updates the tile title', async () => {
+      const en = packedCatalog('mws-page', 'en');
+      const ru = packedCatalog('mws-page', 'ru');
+      const enValue = en['widget.open'];
+      const ruValue = ru['widget.open'];
 
-    const context = createSmokeContext(testI18n, 'mws-page');
-    const handle = mountPluginWithContext(target, loaded, {context, dispose: (): void => {}});
+      expect(enValue).not.toBe(ruValue);
 
-    expect(await handle.whenReady()).toBe(true);
+      const testI18n: TestI18n = createTestI18n(en);
+      const loaded = {entry: pluginEntry('mws-page'), module: await packedModule('mws-page')};
 
-    await stabilizeAngular(4);
+      pluginRegistry.register(loaded);
 
-    const openButton = queryDeep(target, '.open-button');
+      const target = document.createElement('div');
 
-    expect(openButton?.textContent?.trim()).toBe(enValue);
-    expect(queryDeep(target, '.graph-view-controls')).toBeNull();
-    expect(tileTitles.get('mws-page')).toBe(en.title);
-    testI18n.setLocale('ru', ru);
-    await stabilizeAngular();
+      document.body.append(target);
 
-    expect(queryDeep(target, '.open-button')).toBe(openButton);
-    expect(openButton?.textContent?.trim()).toBe(ruValue);
-    expect(tileTitles.get('mws-page')).toBe(ru.title);
+      const context = createSmokeContext(testI18n, 'mws-page');
+      const handle = mountPluginWithContext(target, loaded, {context, dispose: (): void => {}});
 
-    handle.dispose();
-    expect(target.childElementCount).toBe(0);
-  });
-});
+      expect(await handle.whenReady()).toBe(true);
+
+      await stabilizeAngular(4);
+
+      const openButton = queryDeep(target, '.open-button');
+
+      expect(openButton?.textContent?.trim()).toBe(enValue);
+      expect(queryDeep(target, '.graph-view-controls')).toBeNull();
+      expect(tileTitles.get('mws-page')).toBe(en.title);
+      testI18n.setLocale('ru', ru);
+      await stabilizeAngular();
+
+      expect(queryDeep(target, '.open-button')).toBe(openButton);
+      expect(openButton?.textContent?.trim()).toBe(ruValue);
+      expect(tileTitles.get('mws-page')).toBe(ru.title);
+
+      handle.dispose();
+      expect(target.childElementCount).toBe(0);
+    });
+  },
+);

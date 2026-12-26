@@ -74,6 +74,7 @@ export async function askToPublish(
         }
 
         settled = true;
+
         resolveAnswer(value);
       };
 
@@ -86,6 +87,7 @@ export async function askToPublish(
         }
 
         settled = true;
+
         reject(error);
       };
 
@@ -131,27 +133,31 @@ function addPublishCommand(repo: Command, dependencies: RepositoryCommandDepende
           readKeyText(options.publicKey, 'public key'),
           () => getRepositoryPassphrase(false),
         );
-        const result = await publishRepository({
-          site: options.site,
-          add: options.add,
-          sourceCommit: options.sourceCommit,
-          refresh: options.refresh,
-        }, {
-          publicKey: signing.publicKey,
-          sign: signing.sign,
-          confirm: async (serial: number, changeText: string, firstPublication: boolean): Promise<boolean> => {
-            if (firstPublication) {
-              process.stderr.write('Warning: this is the first publication; no signed starting index exists.\n');
-            }
-
-            process.stdout.write(`${changeText}\n`);
-
-            return askToPublish(serial, dependencies.input ?? process.stdin);
+        const result = await publishRepository(
+          {
+            site: options.site,
+            add: options.add,
+            sourceCommit: options.sourceCommit,
+            refresh: options.refresh,
           },
-        });
+          {
+            publicKey: signing.publicKey,
+            sign: signing.sign,
+            confirm: async (serial: number, changeText: string, firstPublication: boolean): Promise<boolean> => {
+              if (firstPublication) {
+                process.stderr.write('Warning: this is the first publication; no signed starting index exists.\n');
+              }
+
+              process.stdout.write(`${changeText}\n`);
+
+              return askToPublish(serial, dependencies.input ?? process.stdin);
+            },
+          },
+        );
 
         if (!result.published) {
           process.stdout.write('Canceled; no repository files were written.\n');
+
           process.exitCode = 1;
 
           return;

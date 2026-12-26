@@ -123,18 +123,22 @@ export class MndwSwitch extends LitElement {
   declare public name: string;
   declare public size: MndwControlSize;
 
-  private readonly formState = new FormAssociatedController(this, {
-    isExplicitlyDisabled: () => this.disabled,
-    onReset: () => this.resetForm(),
-    onStateRestore: (state) => this.restoreFormState(state),
-    onDisabledChange: () => {
-      this.requestUpdate();
+  private readonly formState = new FormAssociatedController(
+    this,
+    {
+      isExplicitlyDisabled: () => this.disabled,
+      onReset: () => this.resetForm(),
+      onStateRestore: (state) => this.restoreFormState(state),
+      onDisabledChange: () => {
+        this.requestUpdate();
+      },
     },
-  });
+  );
   private readonly labelController = new FormLabelController(this);
 
   constructor() {
     super();
+
     this.checked = false;
     this.disabled = false;
     this.required = false;
@@ -142,6 +146,7 @@ export class MndwSwitch extends LitElement {
     this.value = 'on';
     this.name = '';
     this.size = 'md';
+
     this.addEventListener('click', this.onClick);
     this.addEventListener('keydown', this.onKeyDown);
   }
@@ -183,6 +188,7 @@ export class MndwSwitch extends LitElement {
     this.setAttribute('role', 'switch');
     this.setAttribute('aria-checked', checked);
     this.setAttribute('aria-disabled', String(effectiveDisabled));
+
     this.tabIndex = effectiveDisabled ? -1 : 0;
 
     // A switch always holds a value, so `required` can never be missing: it is accepted and inert,
@@ -241,6 +247,7 @@ export class MndwSwitch extends LitElement {
     }
 
     this.checked = next;
+
     dispatchNativeCommit(this);
   }
 

@@ -43,13 +43,17 @@ export function createTestPluginContext(overrides: TestPluginContextOverrides = 
     ? fixture.context.tile
     : {...fixture.context.tile, setTitle: overrides.setTileTitle});
 
-  Object.assign(context, flatOverrides, {
-    appearance: fixture.context.appearance,
-    storage: fixture.context.storage,
-    device: fixture.context.device,
-    kind: 'widget',
-    tile,
-  });
+  Object.assign(
+    context,
+    flatOverrides,
+    {
+      appearance: fixture.context.appearance,
+      storage: fixture.context.storage,
+      device: fixture.context.device,
+      kind: 'widget',
+      tile,
+    },
+  );
 
   return Object.freeze(context);
 }

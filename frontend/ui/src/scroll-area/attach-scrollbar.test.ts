@@ -25,6 +25,7 @@ beforeEach(() => {
 afterEach(() => {
   runFrames();
   vi.restoreAllMocks();
+
   document.body.innerHTML = '';
 });
 

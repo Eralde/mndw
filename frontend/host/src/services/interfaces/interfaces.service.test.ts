@@ -400,13 +400,18 @@ describe('joining config-key subscribers', () => {
     let holdConfigRead = false;
     const configReadGate: {release: (() => void) | null} = {release: null};
 
-    device.onPost(SC, () => {
-      if (holdConfigRead) {
-        holdConfigRead = false;
-        configReadGate.release = device.holdNext({snapshot: true});
-      }
-    });
+    device.onPost(
+      SC,
+      () => {
+        if (holdConfigRead) {
+          holdConfigRead = false;
+          configReadGate.release = device.holdNext({snapshot: true});
+        }
+      },
+    );
+
     holdConfigRead = true;
+
     device.set(LAST_CHANGE, {date: 'd2', checksum: 'c2'});
 
     await settle(POLL_MS * 2 + BATCH_MS * 4);

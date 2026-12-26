@@ -70,7 +70,9 @@ export async function createAngularPluginInstance(
     const injector = appRef.injector.get(EnvironmentInjector);
 
     el.replaceChildren();
+
     component = createComponent(options.rootComponent, {hostElement: el, environmentInjector: injector});
+
     options.configure?.({appRef, injector, component});
     appRef.attachView(component.hostView);
 
@@ -81,6 +83,7 @@ export async function createAngularPluginInstance(
         }
 
         disposed = true;
+
         teardown();
       },
     };

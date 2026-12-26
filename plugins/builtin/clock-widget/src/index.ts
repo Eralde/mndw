@@ -45,6 +45,7 @@ export function createInstance(el: HTMLElement, ctx: PluginContext): PluginInsta
 
     if (timeEl) {
       timeEl.textContent = i18n.formatDate(new Date(), {timeStyle: 'medium'});
+
       timeEl.setAttribute('aria-label', i18n.t('title'));
     }
   };

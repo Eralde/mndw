@@ -327,6 +327,7 @@ describe('PluginRegistry stylesheet ownership', () => {
     const prior = widgetPlugin('same-version');
 
     prior.stylesheetLease = lease;
+
     registry.register(prior);
     registry.replace(widgetPlugin('same-version'));
 

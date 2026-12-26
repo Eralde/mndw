@@ -69,6 +69,7 @@ function splitFlowItems(inside: string): string[] {
       braces--;
     } else if (char === ',' && braces === 0) {
       items.push(current);
+
       current = '';
       continue;
     }

@@ -89,6 +89,7 @@ const shellValue = (relativePath: string, variable: string): string => {
 
       if (!expanded.includes('$')) {
         variables.set(name, expanded);
+
         changed = true;
       }
     }

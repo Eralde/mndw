@@ -59,27 +59,32 @@ function wrapProperty(location: PropertyLocation, property: string): void {
 
   if (properties === undefined) {
     properties = new Map();
+
     wrappedProperties.set(location.prototype, properties);
   }
 
   properties.set(property, location.descriptor);
 
-  Object.defineProperty(location.prototype, property, {
-    configurable: location.descriptor.configurable,
-    enumerable: location.descriptor.enumerable,
-    get: function(this: HTMLElement): unknown {
-      return location.descriptor.get?.call(this);
-    },
-    set: function(this: HTMLElement, value: unknown): void {
-      const tracker = trackerFor(this, property);
+  Object.defineProperty(
+    location.prototype,
+    property,
+    {
+      configurable: location.descriptor.configurable,
+      enumerable: location.descriptor.enumerable,
+      get: function(this: HTMLElement): unknown {
+        return location.descriptor.get?.call(this);
+      },
+      set: function(this: HTMLElement, value: unknown): void {
+        const tracker = trackerFor(this, property);
 
-      if (tracker !== undefined && !tracker.internal) {
-        tracker.dirty = true;
-      }
+        if (tracker !== undefined && !tracker.internal) {
+          tracker.dirty = true;
+        }
 
-      location.descriptor.set?.call(this, value);
+        location.descriptor.set?.call(this, value);
+      },
     },
-  });
+  );
 }
 
 function trackAttribute(
@@ -92,36 +97,48 @@ function trackAttribute(
   const originalRemoveAttribute = host.removeAttribute.bind(host);
   const originalToggleAttribute = host.toggleAttribute.bind(host);
 
-  Object.defineProperty(host, 'setAttribute', {
-    configurable: true,
-    value: (name: string, value: string): void => {
-      if (name === attribute && !internal) {
-        onExternalWrite();
-      }
+  Object.defineProperty(
+    host,
+    'setAttribute',
+    {
+      configurable: true,
+      value: (name: string, value: string): void => {
+        if (name === attribute && !internal) {
+          onExternalWrite();
+        }
 
-      originalSetAttribute(name, value);
+        originalSetAttribute(name, value);
+      },
     },
-  });
-  Object.defineProperty(host, 'removeAttribute', {
-    configurable: true,
-    value: (name: string): void => {
-      if (name === attribute && !internal) {
-        onExternalWrite();
-      }
+  );
+  Object.defineProperty(
+    host,
+    'removeAttribute',
+    {
+      configurable: true,
+      value: (name: string): void => {
+        if (name === attribute && !internal) {
+          onExternalWrite();
+        }
 
-      originalRemoveAttribute(name);
+        originalRemoveAttribute(name);
+      },
     },
-  });
-  Object.defineProperty(host, 'toggleAttribute', {
-    configurable: true,
-    value: (name: string, force?: boolean): boolean => {
-      if (name === attribute && !internal) {
-        onExternalWrite();
-      }
+  );
+  Object.defineProperty(
+    host,
+    'toggleAttribute',
+    {
+      configurable: true,
+      value: (name: string, force?: boolean): boolean => {
+        if (name === attribute && !internal) {
+          onExternalWrite();
+        }
 
-      return originalToggleAttribute(name, force);
+        return originalToggleAttribute(name, force);
+      },
     },
-  });
+  );
 
   return (callback: () => void): void => {
     internal = true;
@@ -157,9 +174,13 @@ export function createLocalizedProperty<T>(
   hostTrackers.set(property, tracker);
   trackers.set(host, hostTrackers);
 
-  const withInternalAttributeWrite = trackAttribute(host, attribute, () => {
-    tracker.dirty = true;
-  });
+  const withInternalAttributeWrite = trackAttribute(
+    host,
+    attribute,
+    () => {
+      tracker.dirty = true;
+    },
+  );
 
   return {
     get dirty(): boolean {
@@ -186,9 +207,13 @@ export function createLocalizedProperty<T>(
 /** @internal */
 export function createGeneratedAttribute(host: HTMLElement, attribute: string): GeneratedAttributeState {
   let dirty = host.hasAttribute(attribute);
-  const withInternalAttributeWrite = trackAttribute(host, attribute, () => {
-    dirty = true;
-  });
+  const withInternalAttributeWrite = trackAttribute(
+    host,
+    attribute,
+    () => {
+      dirty = true;
+    },
+  );
 
   return {
     get dirty(): boolean {

@@ -133,11 +133,14 @@ describe('repository publish', () => {
 
     writeSiteConfig(root);
 
-    const result = await publishRepository({
-      site: root,
-      add: [writeArchive(root, '1.0.0')],
-      sourceCommit: SOURCE_COMMIT,
-    }, dependencies());
+    const result = await publishRepository(
+      {
+        site: root,
+        add: [writeArchive(root, '1.0.0')],
+        sourceCommit: SOURCE_COMMIT,
+      },
+      dependencies(),
+    );
 
     expect(result).toMatchObject({published: true, firstPublication: true, serial: 1});
     await expect(verifyRepository(root, TEST_PUBLIC)).resolves.toMatchObject({
@@ -186,11 +189,14 @@ describe('repository publish validation', () => {
 
     writeSiteConfig(root);
 
-    await expect(publishRepository({site: root, add: archives, sourceCommit: SOURCE_COMMIT}, {
-      ...dependencies(),
-      confirm,
-      sign,
-    })).rejects.toThrow('sample-widget 1.0.0 would be pruned immediately');
+    await expect(publishRepository(
+      {site: root, add: archives, sourceCommit: SOURCE_COMMIT},
+      {
+        ...dependencies(),
+        confirm,
+        sign,
+      },
+    )).rejects.toThrow('sample-widget 1.0.0 would be pruned immediately');
 
     expect(confirm).not.toHaveBeenCalled();
     expect(sign).not.toHaveBeenCalled();
@@ -206,11 +212,14 @@ describe('repository publish validation', () => {
     writeSiteConfig(root);
 
     try {
-      await expect(publishRepository({
-        site: root,
-        add: [writeArchive(root, '1.0.0')],
-        sourceCommit: SOURCE_COMMIT,
-      }, dependencies({sign: (bytes) => signUsignMessage(bytes, otherKey.secretKey)})))
+      await expect(publishRepository(
+        {
+          site: root,
+          add: [writeArchive(root, '1.0.0')],
+          sourceCommit: SOURCE_COMMIT,
+        },
+        dependencies({sign: (bytes) => signUsignMessage(bytes, otherKey.secretKey)}),
+      ))
         .rejects.toThrow('Could not verify generated repository signature');
 
       expect(existsSync(join(root, 'archives'))).toBe(false);
@@ -443,14 +452,17 @@ describe('published index compatibility', () => {
     let prompted = false;
     const deps = dependencies();
 
-    await expect(publishRepository({site: root, refresh: true}, {
-      ...deps,
-      confirm: () => {
-        prompted = true;
+    await expect(publishRepository(
+      {site: root, refresh: true},
+      {
+        ...deps,
+        confirm: () => {
+          prompted = true;
 
-        return Promise.resolve(true);
+          return Promise.resolve(true);
+        },
       },
-    })).rejects.toThrow('written by a newer mndw; update the CLI');
+    )).rejects.toThrow('written by a newer mndw; update the CLI');
 
     expect(prompted).toBe(false);
     expect(readFileSync(join(root, 'index.json'))).toEqual(indexBytes);
@@ -466,9 +478,13 @@ describe('repository publish key matching', () => {
       const encrypted = await encryptRepositorySecretKey(secretPair.secretKey, PASSPHRASE);
 
       expect(() =>
-        createPublishSigner(encrypted, publicKeyFile(otherPair.publicKey), () => {
-          return Promise.reject(new Error('passphrase callback must not run'));
-        })
+        createPublishSigner(
+          encrypted,
+          publicKeyFile(otherPair.publicKey),
+          () => {
+            return Promise.reject(new Error('passphrase callback must not run'));
+          },
+        )
       ).toThrow('Repository public key does not match secret key file');
     } finally {
       secretPair.secretKey.fill(0);

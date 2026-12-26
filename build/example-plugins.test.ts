@@ -240,10 +240,14 @@ describe('C and C++ example distribution', () => {
       }
 
       expect(injectedNimBuild).toHaveBeenCalledTimes(EXAMPLE_TARGETS.length * 2);
-      expect(expectedExampleArchiveNames(join(root, 'plugins', 'examples'), undefined, {
-        available: true,
-        zig: '0.17.1',
-      })).toContain('cpp-demo-mips.zip');
+      expect(expectedExampleArchiveNames(
+        join(root, 'plugins', 'examples'),
+        undefined,
+        {
+          available: true,
+          zig: '0.17.1',
+        },
+      )).toContain('cpp-demo-mips.zip');
     } finally {
       rmSync(root, {recursive: true, force: true});
     }
@@ -273,10 +277,14 @@ describe('C and C++ examples without Zig', () => {
       expect(names).toEqual(['plain-demo.zip']);
       expect(readdirSync(outputRoot)).toEqual(['plain-demo.zip']);
       expect(injectedNimBuild).not.toHaveBeenCalled();
-      expect(expectedExampleArchiveNames(join(root, 'plugins', 'examples'), undefined, {
-        available: false,
-        reason,
-      })).toEqual(['plain-demo.zip']);
+      expect(expectedExampleArchiveNames(
+        join(root, 'plugins', 'examples'),
+        undefined,
+        {
+          available: false,
+          reason,
+        },
+      )).toEqual(['plain-demo.zip']);
     } finally {
       log.mockRestore();
       rmSync(root, {recursive: true, force: true});
@@ -329,11 +337,14 @@ describe('Nim build with a toolchain', () => {
         expect(readdirSync(outputRoot)).toContain(`nim-demo-${target}.zip`);
       }
 
-      expect(expectedExampleArchiveNames(join(root, 'plugins', 'examples'), {
-        available: true,
-        nim: '2.4.2',
-        zig: '0.17.1',
-      })).toContain('nim-demo-aarch64.zip');
+      expect(expectedExampleArchiveNames(
+        join(root, 'plugins', 'examples'),
+        {
+          available: true,
+          nim: '2.4.2',
+          zig: '0.17.1',
+        },
+      )).toContain('nim-demo-aarch64.zip');
       expect(injectedNimBuild).toHaveBeenCalledTimes(EXAMPLE_TARGETS.length);
     } finally {
       rmSync(root, {recursive: true, force: true});
@@ -365,10 +376,13 @@ describe('Nim build without a toolchain', () => {
       );
       expect(names).toEqual(['plain-demo.zip']);
       expect(readdirSync(outputRoot)).toEqual(['plain-demo.zip']);
-      expect(expectedExampleArchiveNames(join(root, 'plugins', 'examples'), {
-        available: false,
-        reason: 'Nim 2.4.2 is required; install Nim 2.4.2 and retry',
-      })).not.toContain('nim-demo-aarch64.zip');
+      expect(expectedExampleArchiveNames(
+        join(root, 'plugins', 'examples'),
+        {
+          available: false,
+          reason: 'Nim 2.4.2 is required; install Nim 2.4.2 and retry',
+        },
+      )).not.toContain('nim-demo-aarch64.zip');
       expect(injectedNimBuild).not.toHaveBeenCalled();
     } finally {
       log.mockRestore();

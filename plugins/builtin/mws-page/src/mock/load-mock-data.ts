@@ -12,11 +12,14 @@ const EMPTY_SERIES: MwsUtilSeries = {times: [], values: []};
 function samplePoints(count: number, step: number, end: number, load: (start: number) => number): LoadPoint[] {
   const first = end - (count - 1) * step;
 
-  return Array.from({length: count}, (_value, index) => {
-    const start = first + index * step;
+  return Array.from(
+    {length: count},
+    (_value, index) => {
+      const start = first + index * step;
 
-    return {start, load: load(start)};
-  });
+      return {start, load: load(start)};
+    },
+  );
 }
 
 function band(uptime: number, load: (start: number) => number): BandLoadHistory {

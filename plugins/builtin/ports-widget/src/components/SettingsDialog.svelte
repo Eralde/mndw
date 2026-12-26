@@ -22,6 +22,7 @@ const availableKinds = $derived(
 
 function commit(rows: RowKind[]): void {
   currentRows = rows;
+
   onchange({rows});
 }
 
@@ -34,6 +35,7 @@ function moveRow(index: number, offset: -1 | 1): void {
 
   const next = [...currentRows];
   [next[index], next[targetIndex]] = [next[targetIndex], next[index]];
+
   commit(next);
 }
 
@@ -59,6 +61,7 @@ function addRow(): void {
   const nextRows = [...currentRows, selectedKind];
 
   commit(nextRows);
+
   selectedKind = ROW_KINDS.find((kind) => kind === 'separator' || !nextRows.includes(kind))
     ?? 'separator';
 }
@@ -76,9 +79,12 @@ function addRow(): void {
               type="button"
               size="sm"
               variant="ghost"
-              aria-label={translator.t('settings.moveUp', {
-                row: translator.t(`row-kind.${kind}`),
-              })}
+              aria-label={translator.t(
+                'settings.moveUp',
+                {
+                  row: translator.t(`row-kind.${kind}`),
+                },
+              )}
               disabled={index === 0}
               onclick={() => moveRow(index, -1)}
             ><mndw-icon
@@ -89,9 +95,12 @@ function addRow(): void {
               type="button"
               size="sm"
               variant="ghost"
-              aria-label={translator.t('settings.moveDown', {
-                row: translator.t(`row-kind.${kind}`),
-              })}
+              aria-label={translator.t(
+                'settings.moveDown',
+                {
+                  row: translator.t(`row-kind.${kind}`),
+                },
+              )}
               disabled={index === currentRows.length - 1}
               onclick={() => moveRow(index, 1)}
             ><mndw-icon
@@ -102,9 +111,12 @@ function addRow(): void {
               type="button"
               size="sm"
               variant="ghost"
-              aria-label={translator.t('settings.removeRow', {
-                row: translator.t(`row-kind.${kind}`),
-              })}
+              aria-label={translator.t(
+                'settings.removeRow',
+                {
+                  row: translator.t(`row-kind.${kind}`),
+                },
+              )}
               onclick={() => removeRow(index)}
             ><mndw-icon
                 name="x"

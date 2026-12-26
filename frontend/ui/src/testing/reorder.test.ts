@@ -5,6 +5,7 @@ import {layoutReorderList, moveReorderRow, reorderPointerEvent} from './reorder.
 
 afterEach(() => {
   document.body.innerHTML = '';
+
   vi.restoreAllMocks();
 });
 
@@ -13,6 +14,7 @@ describe('reorder testing helpers', () => {
     const list = document.createElement('ul');
 
     list.innerHTML = '<li data-mndw-reorder-id="a"></li><li data-mndw-reorder-id="b"></li>';
+
     document.body.append(list);
 
     const rows = layoutReorderList(list, {rowHeight: 30, gap: 6, indent: 18, width: 240, top: 10});
@@ -32,20 +34,26 @@ describe('reorder testing helpers', () => {
     list.innerHTML = ['a', 'b', 'c'].map((id) => {
       return `<li data-mndw-reorder-id="${id}"><button data-mndw-reorder-handle>${id}</button></li>`;
     }).join('');
+
     document.body.append(list);
 
-    const controller = attachReorder(list, {
-      onMove: (move) => {
-        moves.push({id: move.id, beforeId: move.beforeId});
+    const controller = attachReorder(
+      list,
+      {
+        onMove: (move) => {
+          moves.push({id: move.id, beforeId: move.beforeId});
 
-        const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
-        const before = move.beforeId === null ? null : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
+          const row = list.querySelector(`[data-mndw-reorder-id="${move.id}"]`);
+          const before = move.beforeId === null
+            ? null
+            : list.querySelector(`[data-mndw-reorder-id="${move.beforeId}"]`);
 
-        if (row !== null) {
-          list.insertBefore(row, before);
-        }
+          if (row !== null) {
+            list.insertBefore(row, before);
+          }
+        },
       },
-    });
+    );
 
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
       callback(0);

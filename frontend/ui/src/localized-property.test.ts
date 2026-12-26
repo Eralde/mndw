@@ -36,6 +36,7 @@ describe('localized property tracking', () => {
     expect(element.getAttribute('label')).toBe('Authored attribute');
 
     element.label = 'Authored property';
+
     state.setGenerated('Russian default');
     expect(element.label).toBe('Authored property');
   });

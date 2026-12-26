@@ -90,14 +90,17 @@ function fakeMountHandle(mounted: MountedPlugin | null): PluginMountHandle {
 describe('createWidgetContext', () => {
   beforeEach(() => {
     pluginRegistry.clear();
+
     appState.hostInfo = null;
     appState.deviceInfo = explicitDeviceInfo;
+
     vi.mocked(createPluginContext).mockReset();
     vi.mocked(createPluginContext).mockReturnValue(handle);
   });
 
   afterEach(() => {
     pluginRegistry.clear();
+
     appState.hostInfo = null;
     appState.deviceInfo = null;
   });
@@ -213,9 +216,14 @@ describe('mountWidgetTile', () => {
     const tileHandle = mountWidgetTile(container, plugin, handle, options);
 
     expect(tileHandle).toBe(mountHandle);
-    expect(mountPluginWithContext).toHaveBeenCalledWith(container, plugin, handle, {
-      ...options,
-    });
+    expect(mountPluginWithContext).toHaveBeenCalledWith(
+      container,
+      plugin,
+      handle,
+      {
+        ...options,
+      },
+    );
   });
 
   it('forwards teardown options to the shared lifecycle handle', () => {

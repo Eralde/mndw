@@ -69,12 +69,14 @@ describe('NodeSettingsComponent', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     setName = vi.fn(() => Promise.resolve(okResult()));
     setStaticIP = vi.fn(() => Promise.resolve(okResult()));
     setUpdateChannel = vi.fn(() => Promise.resolve(okResult()));
     setPortRole = vi.fn(() => Promise.resolve(okResult()));
     setNetworkBands = vi.fn(() => Promise.resolve(okResult()));
     testI18n = createTestI18n(enCatalog);
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('node-settings.component.html')) {
         return Promise.resolve(settingsTemplate);
@@ -116,15 +118,18 @@ describe('NodeSettingsComponent', () => {
   }
 
   it('pre-fills name, channel, static IP, port roles, and returned segment IDs', () => {
-    const fixture = render({
-      staticIpEnabled: true,
-      staticIp: '192.168.1.50',
-      updateChannel: 'stable',
-      portRoles: [
-        {port: 0, role: 'disabled'},
-        {port: 1, role: {segment: 'Guest42'}},
-      ],
-    }, [{id: 'Guest42', label: 'Guest network'}]);
+    const fixture = render(
+      {
+        staticIpEnabled: true,
+        staticIp: '192.168.1.50',
+        updateChannel: 'stable',
+        portRoles: [
+          {port: 0, role: 'disabled'},
+          {port: 1, role: {segment: 'Guest42'}},
+        ],
+      },
+      [{id: 'Guest42', label: 'Guest network'}],
+    );
 
     expect((fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement & {value: string}).value)
       .toBe('My Extender');
@@ -167,10 +172,13 @@ describe('NodeSettingsComponent', () => {
   });
 
   it('maps Bridge0 to Primary and renders only Disabled plus loaded segments', () => {
-    const fixture = render(initialState, [
-      {id: 'Bridge0', label: 'Home network'},
-      {id: 'Guest', label: 'Guest network'},
-    ]);
+    const fixture = render(
+      initialState,
+      [
+        {id: 'Bridge0', label: 'Home network'},
+        {id: 'Guest', label: 'Guest network'},
+      ],
+    );
     const port = fixture.nativeElement.querySelector('[data-port="0"]')?.parentElement;
     const options = [...(port?.querySelectorAll('mndw-option') ?? [])];
 
@@ -186,8 +194,11 @@ describe('NodeSettingsComponent', () => {
     };
 
     name.value = 'Renamed';
+
     name.dispatchEvent(new Event('input', {bubbles: true}));
+
     channel.value = 'stable';
+
     channel.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
     fixture.componentInstance.saveChanges();
@@ -203,6 +214,7 @@ describe('NodeSettingsComponent', () => {
     };
 
     toggle.checked = true;
+
     toggle.dispatchEvent(new Event('change', {bubbles: true}));
     invalidFixture.detectChanges();
 
@@ -211,6 +223,7 @@ describe('NodeSettingsComponent', () => {
     };
 
     staticIp.value = '999.999.999.999';
+
     staticIp.dispatchEvent(new Event('input', {bubbles: true}));
     invalidFixture.detectChanges();
     invalidFixture.componentInstance.saveChanges();
@@ -232,6 +245,7 @@ describe('NodeSettingsComponent', () => {
     const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement & {value: string};
 
     name.value = 'Rejected';
+
     name.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     fixture.componentInstance.saveChanges();
@@ -275,6 +289,7 @@ describe('NodeSettingsComponent', () => {
     const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement & {value: string};
 
     name.value = 'Needs reread';
+
     name.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     fixture.componentInstance.saveChanges();
@@ -339,6 +354,7 @@ describe('NodeSettingsComponent', () => {
       const checkbox = band(fixture, wlan, index);
 
       checkbox.checked = !checkbox.checked;
+
       checkbox.dispatchEvent(new Event('change', {bubbles: true}));
       fixture.detectChanges();
     }
@@ -488,13 +504,21 @@ describe('NodeSettingsComponent', () => {
       setNetworkBands.mockResolvedValue({
         ok: false,
         steps: [
-          {step: 'clear-network-bands', ok: true, status: []},
+          {
+            step: 'clear-network-bands',
+            ok: true,
+            status: [],
+          },
           {
             step: 'disable-band-0',
             ok: false,
             status: [{status: 'error', code: '1', ident: 'Known', message: 'Band rejected'}],
           },
-          {step: 'save', ok: true, status: []},
+          {
+            step: 'save',
+            ok: true,
+            status: [],
+          },
         ],
       });
 
@@ -534,13 +558,21 @@ describe('NodeSettingsComponent', () => {
       setNetworkBands.mockResolvedValueOnce({
         ok: false,
         steps: [
-          {step: 'clear-network-bands', ok: true, status: []},
+          {
+            step: 'clear-network-bands',
+            ok: true,
+            status: [],
+          },
           {
             step: 'disable-band-0',
             ok: false,
             status: [{status: 'error', code: '1', ident: 'Known', message: 'Band rejected'}],
           },
-          {step: 'save', ok: true, status: []},
+          {
+            step: 'save',
+            ok: true,
+            status: [],
+          },
         ],
       });
 
@@ -622,6 +654,7 @@ describe('NodeSettingsComponent', () => {
       const name = fixture.nativeElement.querySelector('[data-field="name"]') as HTMLElement & {value: string};
 
       name.value = 'Renamed';
+
       name.dispatchEvent(new Event('input', {bubbles: true}));
       fixture.detectChanges();
       fixture.componentInstance.saveChanges();

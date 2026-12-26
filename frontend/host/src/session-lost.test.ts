@@ -9,10 +9,13 @@ import {messageForError} from './services/mgmt-client.js';
 import {ToastStore} from './services/toast/toast.svelte.js';
 
 const unauthorized = (): Response =>
-  new Response(JSON.stringify({error: {code: 'UNAUTHORIZED', message: 'no session'}}), {
-    status: 401,
-    headers: {'Content-Type': 'application/json', 'X-Mndw-Error': '1'},
-  });
+  new Response(
+    JSON.stringify({error: {code: 'UNAUTHORIZED', message: 'no session'}}),
+    {
+      status: 401,
+      headers: {'Content-Type': 'application/json', 'X-Mndw-Error': '1'},
+    },
+  );
 
 // Stands in for the store of the graph under test; reset and auth runs mute this one.
 const toast = new ToastStore();
@@ -23,7 +26,9 @@ function start(respond: () => Promise<Response> = () => Promise.resolve(unauthor
   const reset = vi.fn(() => resetToLogin(toast));
 
   toast.clear();
+
   appState.authenticated = true;
+
   finishAuthRun(beginAuthRun(toast));
   subscriptions.push(onSessionLost(sessionLost$(services.rci, services.sessionExpiry), reset));
 
@@ -144,7 +149,9 @@ describe('session loss', () => {
     const pending = failWithToast(services.mgmtClient.getTelemetry());
 
     resetToLogin(toast);
+
     appState.authenticated = true;
+
     finishAuthRun(beginAuthRun(toast));
     respond(unauthorized());
     await pending;

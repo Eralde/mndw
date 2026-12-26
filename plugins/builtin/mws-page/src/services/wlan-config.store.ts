@@ -50,6 +50,7 @@ export class WlanConfigStore {
   public constructor() {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
+
       this.abortController?.abort();
       this.clearRetry();
     });
@@ -111,8 +112,10 @@ export class WlanConfigStore {
       if (!this.destroyed) {
         this.securitySignal.set(security);
         this.stateSignal.set('ready');
+
         this.lastSuccessAt = Date.now();
         this.retried = false;
+
         this.clearRetry();
       }
     } catch {
@@ -141,26 +144,36 @@ export class WlanConfigStore {
 
     if (!this.retried) {
       this.retried = true;
+
       this.clearRetry();
-      this.retryTimer = setTimeout(() => {
-        this.retryTimer = null;
-        this.refresh();
-      }, WLAN_CONFIG_RETRY_DELAY_MS);
+
+      this.retryTimer = setTimeout(
+        () => {
+          this.retryTimer = null;
+
+          this.refresh();
+        },
+        WLAN_CONFIG_RETRY_DELAY_MS,
+      );
     }
   }
 
   private clearRetry(): void {
     if (this.retryTimer !== null) {
       clearTimeout(this.retryTimer);
+
       this.retryTimer = null;
     }
   }
 
   private async read(abortSignal: AbortSignal): Promise<WlanSecurity> {
-    const answers = await this.rci.query([
-      {path: 'show.sc.mws.wlan'},
-      {path: 'show.sc.interface'},
-    ], {signal: abortSignal});
+    const answers = await this.rci.query(
+      [
+        {path: 'show.sc.mws.wlan'},
+        {path: 'show.sc.interface'},
+      ],
+      {signal: abortSignal},
+    );
 
     if (!Array.isArray(answers) || answers.length < 2) {
       throw new Error('Wi-Fi networks: unexpected answer');

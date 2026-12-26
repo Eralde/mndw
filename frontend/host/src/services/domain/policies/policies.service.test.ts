@@ -154,6 +154,7 @@ describe('policy checksum ownership', () => {
       },
       configChecksum: 'c2',
     };
+
     interfaceReplies.next(currentReplies);
 
     expect(service.snapshot?.connections).toEqual([
@@ -194,12 +195,15 @@ describe('policy refresh subscriptions', () => {
     ]);
 
     harness.device.set(LAST_CHANGE, {date: 'd2', checksum: 'c2'});
-    harness.device.set(POLICY_PATH, {
-      Policy0: {
-        ...POLICY_REPLY.Policy0,
-        description: 'Test A2',
+    harness.device.set(
+      POLICY_PATH,
+      {
+        Policy0: {
+          ...POLICY_REPLY.Policy0,
+          description: 'Test A2',
+        },
       },
-    });
+    );
     await settle(POLL_MS * 2 + BATCH_MS * 5);
 
     expect(harness.device.postsWith(POLICY_PATH)).toBe(3);
@@ -253,12 +257,15 @@ describe('first policy read refreshes', () => {
     expect(harness.device.postsWith(POLICY_PATH)).toBe(1);
 
     keyChanges.next({date: 'd2', checksum: 'c2'});
-    harness.device.set(POLICY_PATH, {
-      Policy0: {
-        ...POLICY_REPLY.Policy0,
-        description: 'Test A2',
+    harness.device.set(
+      POLICY_PATH,
+      {
+        Policy0: {
+          ...POLICY_REPLY.Policy0,
+          description: 'Test A2',
+        },
       },
-    });
+    );
 
     release();
     await settle();

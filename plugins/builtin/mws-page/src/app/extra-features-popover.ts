@@ -37,10 +37,14 @@ export function openExtraFeaturesPopover(
 
   group.className = 'extra-features-popover';
   action.className = 'mndw-link';
+
   group.setAttribute('role', 'group');
+
   nextPopoverId += 1;
   title.id = `extra-features-popover-title-${nextPopoverId}`;
+
   group.setAttribute('aria-labelledby', title.id);
+
   group.style.display = 'grid';
   group.style.gap = 'var(--mndw-space-3, 0.75rem)';
   group.style.padding = 'var(--mndw-space-4, 1rem)';
@@ -52,13 +56,17 @@ export function openExtraFeaturesPopover(
   group.style.borderColor = 'var(--mndw-border)';
   group.style.borderRadius = 'var(--mndw-radius-md)';
   group.style.boxShadow = 'var(--mndw-shadow-2)';
+
   group.append(title, body);
 
-  action.addEventListener('click', (event) => {
-    if (navigation.navigate(settingsTarget)) {
-      event.preventDefault();
-    }
-  });
+  action.addEventListener(
+    'click',
+    (event) => {
+      if (navigation.navigate(settingsTarget)) {
+        event.preventDefault();
+      }
+    },
+  );
 
   const render = (
     next: ExtraFeaturesAvailability,
@@ -89,6 +97,7 @@ export function openExtraFeaturesPopover(
     } else {
       action.textContent = t('extra-features.popover.view-settings');
       action.href = href;
+
       group.append(action);
     }
   };

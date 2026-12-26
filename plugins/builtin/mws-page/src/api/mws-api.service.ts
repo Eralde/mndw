@@ -250,13 +250,20 @@ export class MwsApiService implements MwsRenameApi {
     return this.rci.queue(queries)
       .pipe(
         map((responses) =>
-          parseControllerTelemetry(responses[0], responses[1], responses[2], [
-            {interface: 'WifiMaster0', chart: responses[3]},
-            {interface: 'WifiMaster1', chart: responses[4]},
-          ], [
-            {interface: 'WifiMaster0', chart: responses[5]},
-            {interface: 'WifiMaster1', chart: responses[6]},
-          ], Date.now())
+          parseControllerTelemetry(
+            responses[0],
+            responses[1],
+            responses[2],
+            [
+              {interface: 'WifiMaster0', chart: responses[3]},
+              {interface: 'WifiMaster1', chart: responses[4]},
+            ],
+            [
+              {interface: 'WifiMaster0', chart: responses[5]},
+              {interface: 'WifiMaster1', chart: responses[6]},
+            ],
+            Date.now(),
+          )
         ),
         catchError(() => of<ControllerTelemetry | null>(null)),
       );

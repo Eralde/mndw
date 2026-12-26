@@ -10,10 +10,14 @@ let ClientDrawerComponent: typeof import('./components/client-drawer/client-draw
 
 beforeAll(async () => {
   vi.resetModules();
-  vi.doMock('@mndw/sdk/angular', async (importOriginal) => ({
-    ...await importOriginal<typeof import('@mndw/sdk/angular')>(),
-    mountComponentInOverlay,
-  }));
+  vi.doMock(
+    '@mndw/sdk/angular',
+    async (importOriginal) => ({
+      ...await importOriginal<typeof import('@mndw/sdk/angular')>(),
+      mountComponentInOverlay,
+    }),
+  );
+
   ({openClientDrawer} = await import('./open-client-drawer'));
   ({ClientDrawerComponent} = await import('./components/client-drawer/client-drawer.component'));
 });

@@ -54,6 +54,7 @@ describe('SettingsTabComponent', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     api = {showSystemSettings: vi.fn(() => of(settings))};
     write = {
       setBackhaul: vi.fn(() => Promise.resolve(ok())),
@@ -61,6 +62,7 @@ describe('SettingsTabComponent', () => {
       setAutoUpdate: vi.fn(() => Promise.resolve(ok())),
       setAutoUpdateSchedule: vi.fn(() => Promise.resolve(ok())),
     };
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('settings-tab.component.html')) {
         return Promise.resolve(tabTemplate);
@@ -161,6 +163,7 @@ describe('SettingsTabComponent', () => {
     );
 
     backhaul.checked = false;
+
     backhaul.dispatchEvent(new Event('change', {bubbles: true}));
 
     const schedule = requiredElement<HTMLElement & {value: string}>(
@@ -169,6 +172,7 @@ describe('SettingsTabComponent', () => {
     );
 
     schedule.value = '';
+
     schedule.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -192,6 +196,7 @@ describe('SettingsTabComponent', () => {
     );
 
     autoUpdate.checked = false;
+
     autoUpdate.dispatchEvent(new Event('change', {bubbles: true}));
     await Promise.resolve();
     fixture.detectChanges();

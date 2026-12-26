@@ -41,28 +41,38 @@ function createResizeFixture(options: ScrollFixtureOptions = {}): ResizeFixture 
   scroller.style.scrollBehavior = 'smooth';
   item.className = 'grid-stack-item';
   handle.className = 'ui-resizable-handle';
+
   item.append(handle);
   scroller.append(item);
   document.body.append(scroller);
 
   Object.defineProperty(scroller, 'clientHeight', {configurable: true, get: () => clientHeight});
-  Object.defineProperty(scroller, 'scrollHeight', {
-    configurable: true,
-    get: () => {
-      const currentPaddingBottom = Number.parseFloat(scroller.style.paddingBottom) || 0;
+  Object.defineProperty(
+    scroller,
+    'scrollHeight',
+    {
+      configurable: true,
+      get: () => {
+        const currentPaddingBottom = Number.parseFloat(scroller.style.paddingBottom) || 0;
 
-      return baseScrollHeight + currentPaddingBottom - 10;
+        return baseScrollHeight + currentPaddingBottom - 10;
+      },
     },
-  });
-  Object.defineProperty(scroller, 'scrollTop', {
-    configurable: true,
-    get: () => scrollTop,
-    set: (value: number) => {
-      const bounded = Math.max(0, Math.min(value, scroller.scrollHeight - clientHeight));
+  );
+  Object.defineProperty(
+    scroller,
+    'scrollTop',
+    {
+      configurable: true,
+      get: () => scrollTop,
+      set: (value: number) => {
+        const bounded = Math.max(0, Math.min(value, scroller.scrollHeight - clientHeight));
 
-      scrollTop = scrollQuantum > 0 ? Math.round(bounded / scrollQuantum) * scrollQuantum : bounded;
+        scrollTop = scrollQuantum > 0 ? Math.round(bounded / scrollQuantum) * scrollQuantum : bounded;
+      },
     },
-  });
+  );
+
   scroller.getBoundingClientRect = (): DOMRect => new DOMRect(0, 100, 400, clientHeight);
 
   return {scroller, item, handle, getScrollTop: () => scrollTop};
@@ -102,18 +112,27 @@ function runNextFrame(timestamp: number): void {
 describe('resize-edge-scroll', () => {
   beforeEach(() => {
     frames.clear();
+
     nextFrameId = 1;
-    vi.stubGlobal('requestAnimationFrame', (callback: FrameRequestCallback): number => {
-      const frameId = nextFrameId;
 
-      nextFrameId += 1;
-      frames.set(frameId, callback);
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      (callback: FrameRequestCallback): number => {
+        const frameId = nextFrameId;
 
-      return frameId;
-    });
-    vi.stubGlobal('cancelAnimationFrame', (frameId: number): void => {
-      frames.delete(frameId);
-    });
+        nextFrameId += 1;
+
+        frames.set(frameId, callback);
+
+        return frameId;
+      },
+    );
+    vi.stubGlobal(
+      'cancelAnimationFrame',
+      (frameId: number): void => {
+        frames.delete(frameId);
+      },
+    );
   });
 
   afterEach(() => {
@@ -151,6 +170,7 @@ describe('resize-edge-scroll', () => {
     const warning = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
     fixture.scroller.scrollBy = nativeScrollBy as unknown as HTMLElement['scrollBy'];
+
     Object.defineProperty(GridStack, 'GDRev', {configurable: true, value: '12.6.1'});
 
     try {
@@ -204,6 +224,7 @@ describe('resize-edge-scroll', () => {
     const nativeScrollBy = vi.fn();
 
     fixture.scroller.scrollBy = nativeScrollBy as unknown as HTMLElement['scrollBy'];
+
     register(fixture);
     fixture.scroller.scrollBy({top: 10});
 
@@ -325,6 +346,7 @@ describe('resize-edge-scroll', () => {
 
     nextItem.className = 'grid-stack-item';
     nextHandle.className = 'ui-resizable-handle';
+
     nextItem.append(nextHandle);
     fixture.scroller.append(nextItem);
 

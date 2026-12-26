@@ -158,6 +158,7 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
 
     anchor.href = url;
     anchor.download = 'mws-transition-log.csv';
+
     anchor.click();
     URL.revokeObjectURL(url);
   }
@@ -194,10 +195,12 @@ export class TransitionLogTabComponent implements OnChanges, OnDestroy {
 
   private stopStream(): void {
     this.streamSubscription?.unsubscribe();
+
     this.streamSubscription = null;
 
     if (this.streamProcess !== null) {
       this.streamProcess.abort();
+
       this.streamProcess = null;
     }
   }

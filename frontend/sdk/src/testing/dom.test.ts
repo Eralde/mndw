@@ -39,6 +39,7 @@ describe('dom test helpers', () => {
 
   it('clearBody empties document.body', () => {
     document.body.innerHTML = '<p>x</p>';
+
     clearBody();
     expect(document.body.innerHTML).toBe('');
   });

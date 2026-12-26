@@ -93,6 +93,7 @@ describe('<mndw-checkbox>', () => {
 
     element.checked = true;
     element.indeterminate = true;
+
     element.formResetCallback();
     await element.updateComplete;
 
@@ -245,6 +246,7 @@ describe('<mndw-checkbox>', () => {
     element.checked = true;
     await element.updateComplete;
     element.formResetCallback();
+
     element.disabled = true;
     await element.updateComplete;
     element.click();
@@ -365,23 +367,27 @@ describe('<mndw-checkbox> with ElementInternals available', () => {
   let ariaChecked: string | null = null;
 
   beforeAll(() => {
-    Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
-      configurable: true,
-      writable: true,
-      value(): ElementInternals {
-        return {
-          setFormValue,
-          states,
-          setValidity(): void {},
-          get ariaChecked(): string | null {
-            return ariaChecked;
-          },
-          set ariaChecked(value: string | null) {
-            ariaChecked = value;
-          },
-        } as unknown as ElementInternals;
+    Object.defineProperty(
+      HTMLElement.prototype,
+      'attachInternals',
+      {
+        configurable: true,
+        writable: true,
+        value(): ElementInternals {
+          return {
+            setFormValue,
+            states,
+            setValidity(): void {},
+            get ariaChecked(): string | null {
+              return ariaChecked;
+            },
+            set ariaChecked(value: string | null) {
+              ariaChecked = value;
+            },
+          } as unknown as ElementInternals;
+        },
       },
-    });
+    );
 
     // A second registration under a fresh tag: the class captures `internals` in its
     // constructor, and the original tag's constructor already ran without the stub.
@@ -397,6 +403,7 @@ describe('<mndw-checkbox> with ElementInternals available', () => {
   beforeEach(() => {
     setFormValue.mockClear();
     states.clear();
+
     ariaChecked = null;
   });
 
@@ -420,6 +427,7 @@ describe('<mndw-checkbox> with ElementInternals available', () => {
     const element = await mountProbe(`<${TAG} value="offline"></${TAG}>`);
 
     setFormValue.mockClear();
+
     element.checked = true;
     await element.updateComplete;
 
@@ -437,6 +445,7 @@ describe('<mndw-checkbox> with ElementInternals available', () => {
     const element = await mountProbe(`<${TAG} checked></${TAG}>`);
 
     setFormValue.mockClear();
+
     element.checked = false;
     await element.updateComplete;
 
@@ -471,10 +480,13 @@ describe('<mndw-checkbox> mndwbeforechange', () => {
     const order: string[] = [];
     const shape: [boolean, boolean, boolean][] = [];
 
-    element.addEventListener('mndwbeforechange', (event) => {
-      order.push(`before:${element.checked}:${element.getAttribute('aria-checked')}`);
-      shape.push([event instanceof MndwBeforeChangeEvent && event.checked, event.cancelable, event.bubbles]);
-    });
+    element.addEventListener(
+      'mndwbeforechange',
+      (event) => {
+        order.push(`before:${element.checked}:${element.getAttribute('aria-checked')}`);
+        shape.push([event instanceof MndwBeforeChangeEvent && event.checked, event.cancelable, event.bubbles]);
+      },
+    );
     element.addEventListener('input', () => order.push(`input:${element.checked}`));
     element.addEventListener('change', () => order.push(`change:${element.checked}`));
 
@@ -499,10 +511,13 @@ describe('<mndw-checkbox> mndwbeforechange', () => {
     const native = vi.fn();
     const seen: boolean[] = [];
 
-    element.addEventListener('mndwbeforechange', (event) => {
-      seen.push((event as MndwBeforeChangeEvent).checked);
-      event.preventDefault();
-    });
+    element.addEventListener(
+      'mndwbeforechange',
+      (event) => {
+        seen.push((event as MndwBeforeChangeEvent).checked);
+        event.preventDefault();
+      },
+    );
     element.addEventListener('input', native);
     element.addEventListener('change', native);
 
@@ -524,14 +539,17 @@ describe('<mndw-checkbox> mndwbeforechange', () => {
   it('clears indeterminate only when the change is applied', async () => {
     const element = await mount('<mndw-checkbox indeterminate>Some</mndw-checkbox>', MNDW_CHECKBOX_TAG);
 
-    element.addEventListener('mndwbeforechange', (event) => {
-      event.preventDefault();
+    element.addEventListener(
+      'mndwbeforechange',
+      (event) => {
+        event.preventDefault();
 
-      void Promise.resolve().then(() => {
-        element.indeterminate = false;
-        element.checked = (event as MndwBeforeChangeEvent).checked;
-      });
-    });
+        void Promise.resolve().then(() => {
+          element.indeterminate = false;
+          element.checked = (event as MndwBeforeChangeEvent).checked;
+        });
+      },
+    );
     box(element).click();
     await element.updateComplete;
 
@@ -554,6 +572,7 @@ describe('<mndw-checkbox> mndwbeforechange', () => {
     element.dispatchEvent(new KeyboardEvent('keydown', {key: ' ', bubbles: true}));
 
     element.disabled = false;
+
     element.formDisabledCallback(true);
     await element.updateComplete;
     box(element).click();
@@ -582,8 +601,10 @@ describe('<mndw-checkbox> mndwbeforechange', () => {
     const before = vi.fn();
 
     element.addEventListener('mndwbeforechange', before);
+
     element.checked = true;
     element.indeterminate = true;
+
     element.formResetCallback();
     element.formStateRestoreCallback('indeterminate', 'restore');
     await element.updateComplete;
@@ -596,9 +617,12 @@ describe('<mndw-checkbox> mndwbeforechange', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     let captured: Event | undefined;
 
-    element.addEventListener('mndwbeforechange', (event) => {
-      captured = event;
-    });
+    element.addEventListener(
+      'mndwbeforechange',
+      (event) => {
+        captured = event;
+      },
+    );
     box(element).click();
     await element.updateComplete;
     captured?.preventDefault();
@@ -611,9 +635,12 @@ describe('<mndw-checkbox> mndwbeforechange', () => {
   it('applies the value it announced when a listener writes checked without canceling', async () => {
     const element = await mount('<mndw-checkbox>Some</mndw-checkbox>', MNDW_CHECKBOX_TAG);
 
-    element.addEventListener('mndwbeforechange', () => {
-      element.checked = true;
-    });
+    element.addEventListener(
+      'mndwbeforechange',
+      () => {
+        element.checked = true;
+      },
+    );
     box(element).click();
     await element.updateComplete;
 

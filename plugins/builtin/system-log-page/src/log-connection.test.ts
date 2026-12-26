@@ -41,6 +41,7 @@ function testTimers(): Pick<PluginTimers, 'createTicker'> {
       const stop = (): void => {
         if (timer !== undefined) {
           globalThis.clearInterval(timer);
+
           timer = undefined;
         }
       };
@@ -48,12 +49,14 @@ function testTimers(): Pick<PluginTimers, 'createTicker'> {
       return {
         start: (nextIntervalMs): void => {
           stop();
+
           intervalMs = nextIntervalMs;
           timer = globalThis.setInterval(() => ticks.next({timestamp: Date.now(), drift: 0}), intervalMs);
         },
         setInterval: (nextIntervalMs): void => {
           if (timer !== undefined) {
             stop();
+
             intervalMs = nextIntervalMs;
             timer = globalThis.setInterval(() => ticks.next({timestamp: Date.now(), drift: 0}), intervalMs);
           }

@@ -188,6 +188,7 @@ describe('initialize', () => {
 
     deps.setAuthenticated = (value) => {
       authenticatedState = value;
+
       events.push(`set-auth:${value}`);
     };
     deps.initAuthenticated = () => {

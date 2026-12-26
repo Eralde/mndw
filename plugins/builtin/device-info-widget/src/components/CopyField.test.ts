@@ -14,7 +14,9 @@ let execCommandStubbed = false;
 
 afterEach(() => {
   app?.unmount();
+
   app = null;
+
   host?.remove();
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
@@ -34,10 +36,14 @@ afterEach(() => {
 });
 
 function setSecureContext(isSecureContext: boolean): void {
-  Object.defineProperty(window, 'isSecureContext', {
-    configurable: true,
-    value: isSecureContext,
-  });
+  Object.defineProperty(
+    window,
+    'isSecureContext',
+    {
+      configurable: true,
+      value: isSecureContext,
+    },
+  );
 }
 
 function stubExecCommand(implementation: () => boolean): ReturnType<typeof vi.fn> {
@@ -46,27 +52,37 @@ function stubExecCommand(implementation: () => boolean): ReturnType<typeof vi.fn
   originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
   execCommandStubbed = true;
 
-  Object.defineProperty(document, 'execCommand', {
-    configurable: true,
-    writable: true,
-    value: execCommand,
-  });
+  Object.defineProperty(
+    document,
+    'execCommand',
+    {
+      configurable: true,
+      writable: true,
+      value: execCommand,
+    },
+  );
 
   return execCommand;
 }
 
 function mountCopyField(): HTMLElement {
   host = document.createElement('div');
+
   document.body.append(host);
-  app = createApp(CopyField, {
-    label: 'Serial',
-    value: 'SN-123',
-    translator: useTranslator(createTestI18n({
-      'copy': 'Copy',
-      'copied': 'Copied!',
-      'copy-failed': FAILURE_MESSAGE,
-    })),
-  });
+
+  app = createApp(
+    CopyField,
+    {
+      label: 'Serial',
+      value: 'SN-123',
+      translator: useTranslator(createTestI18n({
+        'copy': 'Copy',
+        'copied': 'Copied!',
+        'copy-failed': FAILURE_MESSAGE,
+      })),
+    },
+  );
+
   app.mount(host);
 
   expect(host.querySelector('button')).toBeNull();

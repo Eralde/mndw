@@ -72,19 +72,23 @@ const runPush = (
   args: string[],
   extraEnv: NodeJS.ProcessEnv = {},
 ) => {
-  return spawnSync('/bin/sh', [fixture.script, ...args], {
-    cwd: fixture.root,
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      PATH: fixture.bin + path.delimiter + (process.env.PATH ?? ''),
-      FAKE_LOG: fixture.log,
-      FAKE_REMOTE_PACKAGE: fixture.remotePackage,
-      FAKE_VERSION: version,
-      FAKE_ARCH_OUTPUT: 'arch mipsel-3.4 50\narch mips-3.4 60',
-      ...extraEnv,
+  return spawnSync(
+    '/bin/sh',
+    [fixture.script, ...args],
+    {
+      cwd: fixture.root,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: fixture.bin + path.delimiter + (process.env.PATH ?? ''),
+        FAKE_LOG: fixture.log,
+        FAKE_REMOTE_PACKAGE: fixture.remotePackage,
+        FAKE_VERSION: version,
+        FAKE_ARCH_OUTPUT: 'arch mipsel-3.4 50\narch mips-3.4 60',
+        ...extraEnv,
+      },
     },
-  });
+  );
 };
 
 afterEach(() => {

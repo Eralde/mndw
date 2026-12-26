@@ -64,12 +64,15 @@ describe('the policies facade of a plugin context', () => {
     controller.abort();
     lifetime.end();
 
-    harness.device.set(POLICY_PATH, {
-      Policy0: {
-        ...POLICY_REPLY.Policy0,
-        description: 'Test A2',
+    harness.device.set(
+      POLICY_PATH,
+      {
+        Policy0: {
+          ...POLICY_REPLY.Policy0,
+          description: 'Test A2',
+        },
       },
-    });
+    );
 
     const latest = service.refresh();
 

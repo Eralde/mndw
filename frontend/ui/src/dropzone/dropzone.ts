@@ -234,6 +234,7 @@ export class MndwDropzone extends LitElement {
 
   constructor() {
     super();
+
     this.accept = '';
     this.multiple = false;
     this.disabled = false;
@@ -243,6 +244,7 @@ export class MndwDropzone extends LitElement {
     this.browse = '';
     this.ariaLabel = '';
     this.dragOver = false;
+
     this.addEventListener('dragover', this.onDragOver);
     this.addEventListener('dragleave', this.onDragLeave);
     this.addEventListener('drop', this.onDrop);
@@ -353,6 +355,7 @@ export class MndwDropzone extends LitElement {
     }
 
     this.pickedFiles = Object.freeze([...picked]);
+
     this.dispatchEvent(new Event('change', {bubbles: true}));
   }
 
@@ -380,6 +383,7 @@ export class MndwDropzone extends LitElement {
     const files = Array.from(input.files ?? []);
 
     input.value = '';
+
     this.emit(files);
   };
 
@@ -410,6 +414,7 @@ export class MndwDropzone extends LitElement {
 
   private readonly onDrop = (event: DragEvent): void => {
     event.preventDefault();
+
     this.dragOver = false;
 
     if (this.disabled) {

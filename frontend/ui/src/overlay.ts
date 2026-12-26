@@ -101,6 +101,7 @@ export function createFallbackProvider(): UiOverlayProvider {
       contentElement.style.zIndex = '1000';
       contentElement.style.opacity = '0';
       contentElement.style.pointerEvents = 'none';
+
       document.body.appendChild(contentElement);
 
       const lifecycle = createFallbackLifecycle(
@@ -171,6 +172,7 @@ function createFallbackSheet(options: UiLayerOptions): UiLayer {
   const surface = document.createElement('div');
 
   surface.className = 'mndw-ui-sheet';
+
   surface.setAttribute('role', 'dialog');
   surface.setAttribute('aria-label', initialTitle);
 
@@ -202,6 +204,7 @@ function createFallbackSheet(options: UiLayerOptions): UiLayer {
   const closeButton = document.createElement('button');
 
   closeButton.type = 'button';
+
   closeButton.setAttribute('aria-label', getMndwUiText('overlay.close'));
 
   const closeIcon = document.createElement('mndw-icon');

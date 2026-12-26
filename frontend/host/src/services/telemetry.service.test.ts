@@ -4,10 +4,13 @@ import {createTelemetryService} from './telemetry.service.js';
 function mockFetch(body: unknown, status = 200): typeof globalThis.fetch {
   return () =>
     Promise.resolve(
-      new Response(JSON.stringify(body), {
-        status,
-        headers: {'Content-Type': 'application/json'},
-      }),
+      new Response(
+        JSON.stringify(body),
+        {
+          status,
+          headers: {'Content-Type': 'application/json'},
+        },
+      ),
     );
 }
 

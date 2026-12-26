@@ -94,12 +94,18 @@ describe('MndwGroupValueAccessor', () => {
     const {fixture, segmented, radio} = await createHost();
     let changes = 0;
 
-    segmented.addEventListener('change', () => {
-      changes += 1;
-    });
-    radio.addEventListener('change', () => {
-      changes += 1;
-    });
+    segmented.addEventListener(
+      'change',
+      () => {
+        changes += 1;
+      },
+    );
+    radio.addEventListener(
+      'change',
+      () => {
+        changes += 1;
+      },
+    );
 
     fixture.componentInstance.segmented.setValue('c');
     fixture.componentInstance.radio.setValue('c');

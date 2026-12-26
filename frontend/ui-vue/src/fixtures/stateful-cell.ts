@@ -15,6 +15,7 @@ export const StatefulCell = vue.defineComponent({
   },
   setup(props) {
     vueCellLifecycle.setup += 1;
+
     vue.onMounted(() => {
       vueCellLifecycle.mounted += 1;
     });

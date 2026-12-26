@@ -55,6 +55,7 @@ export class PersistentRciSessionError extends Error {
 
   constructor(code: string, status: number) {
     super(code);
+
     this.name = 'PersistentRciSessionError';
     this.code = code;
     this.status = status;
@@ -84,9 +85,12 @@ export class PersistentRciSessionService {
 
   public async getCapability(): Promise<PersistentRciCapability> {
     const payload = await this.read<unknown>(
-      await this.request(`${BASE_URL}/capability`, {
-        headers: {...CSRF_HEADERS},
-      }),
+      await this.request(
+        `${BASE_URL}/capability`,
+        {
+          headers: {...CSRF_HEADERS},
+        },
+      ),
     );
     const capability = this.parseCapability(payload);
 
@@ -102,10 +106,13 @@ export class PersistentRciSessionService {
   /** Asks the daemon to test the token it already stores. No token is sent or returned. */
   public async recheckController(): Promise<ControllerTestResult> {
     return await this.read<ControllerTestResult>(
-      await this.request(`${BASE_URL}/controller/recheck`, {
-        method: 'POST',
-        headers: {...CSRF_HEADERS},
-      }),
+      await this.request(
+        `${BASE_URL}/controller/recheck`,
+        {
+          method: 'POST',
+          headers: {...CSRF_HEADERS},
+        },
+      ),
     );
   }
 
@@ -115,20 +122,26 @@ export class PersistentRciSessionService {
 
   public async clearController(): Promise<void> {
     await this.read(
-      await this.request(`${BASE_URL}/controller`, {
-        method: 'DELETE',
-        headers: {...CSRF_HEADERS},
-      }),
+      await this.request(
+        `${BASE_URL}/controller`,
+        {
+          method: 'DELETE',
+          headers: {...CSRF_HEADERS},
+        },
+      ),
     );
   }
 
   public async setEnabled(enabled: boolean): Promise<void> {
     await this.read(
-      await this.request(`${BASE_URL}/enabled`, {
-        method: 'PUT',
-        headers: {'Content-Type': 'application/json', ...CSRF_HEADERS},
-        body: JSON.stringify({enabled}),
-      }),
+      await this.request(
+        `${BASE_URL}/enabled`,
+        {
+          method: 'PUT',
+          headers: {'Content-Type': 'application/json', ...CSRF_HEADERS},
+          body: JSON.stringify({enabled}),
+        },
+      ),
     );
   }
 
@@ -144,6 +157,7 @@ export class PersistentRciSessionService {
     }
 
     this.lastDeviceFacts = facts;
+
     this.onDeviceFactsChanged?.();
   }
 
@@ -159,11 +173,14 @@ export class PersistentRciSessionService {
   }
 
   private async post(path: string, body: unknown): Promise<Response> {
-    return await this.request(`${BASE_URL}${path}`, {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', ...CSRF_HEADERS},
-      body: JSON.stringify(body),
-    });
+    return await this.request(
+      `${BASE_URL}${path}`,
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', ...CSRF_HEADERS},
+        body: JSON.stringify(body),
+      },
+    );
   }
 
   private async read<T = unknown>(response: Response): Promise<T> {

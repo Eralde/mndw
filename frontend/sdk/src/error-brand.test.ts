@@ -83,11 +83,15 @@ describe('SDK error brand rejection', () => {
 
     const getterPrototype = Object.create(null) as object;
 
-    Object.defineProperty(getterPrototype, 'constructor', {
-      get: () => {
-        throw new Error('constructor getter must not run');
+    Object.defineProperty(
+      getterPrototype,
+      'constructor',
+      {
+        get: () => {
+          throw new Error('constructor getter must not run');
+        },
       },
-    });
+    );
 
     const values: unknown[] = [
       new OldBackendBlocked(),

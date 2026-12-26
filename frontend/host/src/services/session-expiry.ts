@@ -34,6 +34,7 @@ export function sessionLost$(
 export function onSessionLost(lost$: Observable<void>, reset: () => void): Subscription {
   return lost$.subscribe(() => {
     reset();
+
     appState.loginError = hostT('login.session-expired');
   });
 }
@@ -61,6 +62,7 @@ export function createSessionExpiry(deps: Partial<SessionExpiryDeps> = {}): Sess
       }
 
       lastExpiredGeneration = requestGeneration;
+
       expired.next();
     };
   };

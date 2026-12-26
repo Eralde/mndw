@@ -41,6 +41,7 @@ let authRunController = new AbortController();
 export function beginAuthRun(toast: Pick<ToastStore, 'setMuted'>, preservePluginLoadError = false): number {
   toast.setMuted(false);
   authRunController.abort();
+
   authRunController = new AbortController();
   authRunGeneration += 1;
 
@@ -113,7 +114,9 @@ export function resetToLogin(toast: Pick<ToastStore, 'setMuted'>): void {
   }
 
   authRunGeneration += 1;
+
   authRunController.abort();
+
   authRunController = new AbortController();
   appState.authenticated = false;
   appState.ready = false;

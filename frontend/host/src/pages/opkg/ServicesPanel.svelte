@@ -208,12 +208,15 @@ async function confirm(
   message: string,
   confirmLabel: string,
 ): Promise<boolean> {
-  return confirmHost(hostServices.hostOverlay, {
-    title: hostT('services.confirm-title'),
-    message,
-    confirmLabel,
-    danger: true,
-  });
+  return confirmHost(
+    hostServices.hostOverlay,
+    {
+      title: hostT('services.confirm-title'),
+      message,
+      confirmLabel,
+      danger: true,
+    },
+  );
 }
 
 async function confirmAction(

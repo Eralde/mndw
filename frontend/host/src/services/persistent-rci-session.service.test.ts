@@ -110,9 +110,12 @@ describe('PersistentRciSessionService', () => {
 
   it('rejects capability with unknown auth mode', async () => {
     fetchWithDeadline.mockResolvedValue(
-      new Response(JSON.stringify({...capability, controller: {support: 'supported', auth: 'basic', enabled: true}}), {
-        status: 200,
-      }),
+      new Response(
+        JSON.stringify({...capability, controller: {support: 'supported', auth: 'basic', enabled: true}}),
+        {
+          status: 200,
+        },
+      ),
     );
 
     await expect(new PersistentRciSessionService().getCapability()).rejects.toMatchObject({
@@ -159,11 +162,14 @@ describe('PersistentRciSessionService', () => {
 
     await new PersistentRciSessionService().setEnabled(true);
 
-    expect(fetchWithDeadline).toHaveBeenCalledWith('/api/mndw/rci-session/enabled', {
-      method: 'PUT',
-      headers: {'Content-Type': 'application/json', 'X-Mndw-Csrf': '1'},
-      body: '{"enabled":true}',
-    });
+    expect(fetchWithDeadline).toHaveBeenCalledWith(
+      '/api/mndw/rci-session/enabled',
+      {
+        method: 'PUT',
+        headers: {'Content-Type': 'application/json', 'X-Mndw-Csrf': '1'},
+        body: '{"enabled":true}',
+      },
+    );
   });
 
   it('setEnabled maps RCI_AUTH_MODE_MISMATCH', async () => {

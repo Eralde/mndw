@@ -19,11 +19,13 @@ describe('TransitionLogTabComponent', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     data$ = new Subject<unknown>();
     abort = vi.fn(() => true);
     startTransitionLogStream = vi.fn(
       () => ({process: {abort}, data$: data$.asObservable()} as unknown as TransitionLogStream),
     );
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('transition-log-tab.component.html')) {
         return Promise.resolve(tabTemplate);
@@ -55,10 +57,26 @@ describe('TransitionLogTabComponent', () => {
     fixture.componentRef.setInput('active', true);
     fixture.detectChanges();
     expect(startTransitionLogStream).toHaveBeenCalledOnce();
-    data$.next([{timestamp: 300, client: 'Laptop', from: 'A', to: 'B', band: null, segment: null,
-      eventType: 'transition', id: '1'}]);
-    data$.next([{timestamp: 300, client: 'Laptop', from: 'A', to: 'C', band: null, segment: null,
-      eventType: 'transition', id: '1'}]);
+    data$.next([{
+      timestamp: 300,
+      client: 'Laptop',
+      from: 'A',
+      to: 'B',
+      band: null,
+      segment: null,
+      eventType: 'transition',
+      id: '1',
+    }]);
+    data$.next([{
+      timestamp: 300,
+      client: 'Laptop',
+      from: 'A',
+      to: 'C',
+      band: null,
+      segment: null,
+      eventType: 'transition',
+      id: '1',
+    }]);
     fixture.detectChanges();
     expect(fixture.componentInstance.visibleEntries()).toHaveLength(1);
     expect(fixture.nativeElement.textContent).toContain('C');
@@ -117,8 +135,16 @@ describe('TransitionLogTabComponent', () => {
 
     fixture.componentRef.setInput('active', true);
     fixture.detectChanges();
-    data$.next([{timestamp: 300, client: 'Laptop', from: 'A', to: 'B', band: null, segment: null,
-      eventType: 'transition', id: '1'}]);
+    data$.next([{
+      timestamp: 300,
+      client: 'Laptop',
+      from: 'A',
+      to: 'B',
+      band: null,
+      segment: null,
+      eventType: 'transition',
+      id: '1',
+    }]);
     fixture.detectChanges();
 
     const eventTypeFilter = fixture.nativeElement.querySelector('[data-event-type="transition"]') as HTMLElement & {
@@ -126,6 +152,7 @@ describe('TransitionLogTabComponent', () => {
     };
 
     eventTypeFilter.checked = false;
+
     eventTypeFilter.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
@@ -160,15 +187,32 @@ describe('TransitionLogTabComponent', () => {
     fixture.componentRef.setInput('active', true);
     fixture.detectChanges();
     data$.next([
-      {timestamp: 300, client: 'Laptop', from: 'A', to: 'B', band: null, segment: null, eventType: 'transition',
-        id: '1'},
-      {timestamp: 100, client: 'Phone', from: null, to: 'A', band: null, segment: null, eventType: 'connected',
-        id: '2'},
+      {
+        timestamp: 300,
+        client: 'Laptop',
+        from: 'A',
+        to: 'B',
+        band: null,
+        segment: null,
+        eventType: 'transition',
+        id: '1',
+      },
+      {
+        timestamp: 100,
+        client: 'Phone',
+        from: null,
+        to: 'A',
+        band: null,
+        segment: null,
+        eventType: 'connected',
+        id: '2',
+      },
     ]);
 
     const clientInput = fixture.nativeElement.querySelector('[data-filter="client"]') as HTMLElement & {value: string};
 
     clientInput.value = 'Laptop';
+
     clientInput.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     expect(fixture.componentInstance.visibleEntries()).toHaveLength(1);
@@ -184,6 +228,7 @@ describe('TransitionLogTabComponent', () => {
     expect(csvButton.shadowRoot.querySelector('button')?.disabled).toBe(false);
 
     clientInput.value = '';
+
     clientInput.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     expect(fixture.componentInstance.visibleEntries()).toHaveLength(2);
@@ -191,6 +236,7 @@ describe('TransitionLogTabComponent', () => {
     const timeSelect = fixture.nativeElement.querySelector('[data-filter="time"]') as HTMLElement & {value: string};
 
     timeSelect.value = 'current';
+
     timeSelect.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
     expect(fixture.componentInstance.visibleEntries()).toHaveLength(1);

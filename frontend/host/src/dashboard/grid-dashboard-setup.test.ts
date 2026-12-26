@@ -113,6 +113,7 @@ function createFakeGrid(withContent = true): FakeGrid {
       const content = document.createElement('div');
 
       content.className = 'grid-stack-item-content';
+
       el.appendChild(content);
     }
 
@@ -196,6 +197,7 @@ describe('grid-dashboard-setup', () => {
     replacePluginLoadStates([]);
     setPluginLoadListOutcome('pending');
     vi.clearAllMocks();
+
     document.body.innerHTML = '';
   });
 

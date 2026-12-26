@@ -20,6 +20,7 @@ export function createTestLocaleController(
     context,
     setLocale: async (locale): Promise<void> => {
       await services.locale.setLocale(locale);
+
       appState.locale = locale;
     },
   };

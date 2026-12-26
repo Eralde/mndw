@@ -14,17 +14,34 @@ type Control = HTMLElement & {disabled: boolean; value: string};
 const LAYOUT: MenuLayoutV1 = {
   version: 1,
   items: [
-    {kind: 'item', id: 'host:dashboard'},
-    {kind: 'item', id: 'host:packages'},
-    {kind: 'separator', id: 's-one'},
+    {
+      kind: 'item',
+      id: 'host:dashboard',
+    },
+    {
+      kind: 'item',
+      id: 'host:packages',
+    },
+    {
+      kind: 'separator',
+      id: 's-one',
+    },
     {
       kind: 'group',
       id: 'g-net',
       title: 'Network',
       items: [{kind: 'item', id: 'plugin:backup'}, {kind: 'item', id: 'plugin:wifi'}],
     },
-    {kind: 'group', id: 'g-tools', title: 'Tools', items: []},
-    {kind: 'separator', id: 's-end'},
+    {
+      kind: 'group',
+      id: 'g-tools',
+      title: 'Tools',
+      items: [],
+    },
+    {
+      kind: 'separator',
+      id: 's-end',
+    },
   ],
 };
 
@@ -79,6 +96,7 @@ afterEach(() => {
   void unmount(instance);
 
   document.body.innerHTML = '';
+
   window.localStorage.clear();
 });
 
@@ -217,6 +235,7 @@ describe('MenuEditor', () => {
     }
 
     select.value = 'g-tools';
+
     select.dispatchEvent(new Event('change', {bubbles: true}));
     flushSync();
 
@@ -262,6 +281,7 @@ describe('MenuEditor', () => {
     document.body.innerHTML = '';
 
     kit = createMenuKit({stored: LAYOUT});
+
     kit.mgmtClient.getMenu.mockRejectedValue(new Error('offline'));
 
     await kit.menu.load();
@@ -568,6 +588,7 @@ describe('MenuEditor drag', () => {
     document.body.innerHTML = '';
 
     kit = createMenuKit({stored: LAYOUT});
+
     kit.mgmtClient.getMenu.mockRejectedValue(new Error('offline'));
 
     await kit.menu.load();

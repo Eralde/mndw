@@ -70,10 +70,14 @@ export function abortableDelay(milliseconds: number, abortSignal: AbortSignal): 
       resolve();
     };
 
-    timer.handle = setTimeout(() => {
-      abortSignal.removeEventListener('abort', onAbort);
-      resolve();
-    }, milliseconds);
+    timer.handle = setTimeout(
+      () => {
+        abortSignal.removeEventListener('abort', onAbort);
+        resolve();
+      },
+      milliseconds,
+    );
+
     abortSignal.addEventListener('abort', onAbort, {once: true});
   });
 }
@@ -463,11 +467,14 @@ export class ClientLimitsStore {
   }
 
   private async readClientLimits(mac: string, abortSignal: AbortSignal): Promise<ClientLimitsRead> {
-    const responses = await this.rci.query([
-      {path: 'show.sc.mws.zone'},
-      {path: 'show.sc.interface'},
-      {path: 'show.identification'},
-    ], {signal: abortSignal});
+    const responses = await this.rci.query(
+      [
+        {path: 'show.sc.mws.zone'},
+        {path: 'show.sc.interface'},
+        {path: 'show.identification'},
+      ],
+      {signal: abortSignal},
+    );
 
     return Array.isArray(responses)
       ? {...this.parseLimitsRead(responses, mac), segmentLabels: this.segmentLabels()}

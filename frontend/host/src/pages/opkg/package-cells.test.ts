@@ -13,6 +13,7 @@ let host: HTMLElement;
 beforeEach(() => {
   appState.locale = 'en';
   host = document.createElement('div');
+
   document.body.appendChild(host);
 });
 

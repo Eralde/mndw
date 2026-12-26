@@ -17,14 +17,17 @@ vi.mock('@mndw/ui', async (importOriginal) => {
 
     log.push(`attach ${options?.overscroll ?? 'auto'}`);
 
-    return Object.assign(detach, {
+    return Object.assign(
       detach,
-      setOverscroll: (overscroll: ScrollbarOverscroll): void => {
-        log.push(`set ${overscroll}`);
-        attached.setOverscroll(overscroll);
+      {
+        detach,
+        setOverscroll: (overscroll: ScrollbarOverscroll): void => {
+          log.push(`set ${overscroll}`);
+          attached.setOverscroll(overscroll);
+        },
+        refresh: attached.refresh,
       },
-      refresh: attached.refresh,
-    });
+    );
   };
 
   return {...actual, attachScrollbar};
@@ -57,6 +60,7 @@ const render = (overscroll?: ScrollbarOverscroll): Host => {
   });
 
   app = createApp(component);
+
   app.mount(target);
 
   return host;
@@ -65,11 +69,13 @@ const render = (overscroll?: ScrollbarOverscroll): Host => {
 beforeEach(() => {
   log.length = 0;
   target = document.createElement('div');
+
   document.body.append(target);
 });
 
 afterEach(() => {
   app?.unmount();
+
   app = undefined;
   document.body.innerHTML = '';
 });
@@ -97,11 +103,13 @@ describe('v-mndw-scrollbar', () => {
     const element = scroller();
 
     host.overscroll.value = 'none';
+
     await nextTick();
 
     expect(element?.style.overscrollBehavior).toBe('none');
 
     host.overscroll.value = undefined;
+
     await nextTick();
 
     expect(log).toEqual(['attach contain', 'set none', 'set auto']);
@@ -113,6 +121,7 @@ describe('v-mndw-scrollbar', () => {
     const host = render('contain');
 
     host.label.value = 'second';
+
     await nextTick();
 
     expect(scroller()?.textContent).toBe('second');
@@ -124,6 +133,7 @@ describe('v-mndw-scrollbar', () => {
     const element = scroller();
 
     host.shown.value = false;
+
     await nextTick();
 
     expect(log).toEqual(['attach contain', 'detach']);
@@ -143,18 +153,21 @@ describe('v-mndw-scrollbar with a reactive options object', () => {
         withDirectives(h('div', {class: 'scroller'}, label.value), [[vMndwScrollbar, options]])
       ),
     );
+
     app.mount(target);
 
     const element = scroller();
 
     options.overscroll = 'none';
     label.value = 'second';
+
     await nextTick();
 
     expect(scroller()?.textContent).toBe('second');
     expect(element?.style.overscrollBehavior).toBe('none');
 
     label.value = 'third';
+
     await nextTick();
 
     expect(log).toEqual(['attach contain', 'set none']);

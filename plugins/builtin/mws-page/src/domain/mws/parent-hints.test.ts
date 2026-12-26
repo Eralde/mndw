@@ -286,11 +286,14 @@ describe('computeParentHints: who gets a hint', () => {
     const controllerHistory = nodeHistory({parent: E1, parents: [usage(E2, {rssiMedian: -40})]});
     const hints = computeParentHints(
       tree(),
-      history({[CONTROLLER]: controllerHistory}, [
-        event('parent', 60, CONTROLLER),
-        event('parent', 120, CONTROLLER),
-        event('parent', 180, CONTROLLER),
-      ]),
+      history(
+        {[CONTROLLER]: controllerHistory},
+        [
+          event('parent', 60, CONTROLLER),
+          event('parent', 120, CONTROLLER),
+          event('parent', 180, CONTROLLER),
+        ],
+      ),
       NOW,
     );
 

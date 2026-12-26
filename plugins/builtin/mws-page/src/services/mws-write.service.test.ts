@@ -17,9 +17,11 @@ describe('MwsWriteService', () => {
 
   beforeEach(() => {
     TestBed.resetTestingModule();
+
     queue = vi.fn();
     pluginContext = createTestPluginContext({device: {rci: {queue: queue as never}}});
     rci = pluginContext.context.device.rci;
+
     TestBed.configureTestingModule({providers: [
       {provide: RCI_MANAGER, useValue: rci},
     ]});
@@ -28,6 +30,7 @@ describe('MwsWriteService', () => {
   afterEach(() => {
     TestBed.resetTestingModule();
     pluginContext?.unmount();
+
     pluginContext = undefined;
   });
 
@@ -46,14 +49,17 @@ describe('MwsWriteService', () => {
 
     const result = await TestBed.inject(MwsWriteService).setPower('cid-1', 'WifiMaster0', 75, true);
 
-    expect(call).toHaveBeenCalledWith('write', {
-      as: 'json',
-      body: {
-        operation: 'wifi.set-power',
-        nodeId: 'cid-1',
-        params: {interface: 'WifiMaster0', power: 75, persist: true},
+    expect(call).toHaveBeenCalledWith(
+      'write',
+      {
+        as: 'json',
+        body: {
+          operation: 'wifi.set-power',
+          nodeId: 'cid-1',
+          params: {interface: 'WifiMaster0', power: 75, persist: true},
+        },
       },
-    });
+    );
     expect(result.ok).toBe(false);
     expect(result.steps[1]?.step).toBe('save');
   });
@@ -123,10 +129,13 @@ describe('MwsWriteService', () => {
     const result = await TestBed.inject(MwsWriteService).setName('02:7D:4A:91:C3:21', 'Extender');
 
     expect(result.ok).toBe(true);
-    expect(queue).toHaveBeenCalledWith([
-      {path: 'known.host', data: {mac: '02:7d:4a:91:c3:21', name: 'Extender'}},
-      {path: 'system.configuration.save'},
-    ], undefined);
+    expect(queue).toHaveBeenCalledWith(
+      [
+        {path: 'known.host', data: {mac: '02:7d:4a:91:c3:21', name: 'Extender'}},
+        {path: 'system.configuration.save'},
+      ],
+      undefined,
+    );
     expect(call).not.toHaveBeenCalled();
   });
 
@@ -199,10 +208,13 @@ describe('MwsWriteService', () => {
 
     await TestBed.inject(MwsWriteService).setClientSettings(mac, changes);
 
-    expect(queue).toHaveBeenCalledWith([
-      ...expected,
-      {path: 'system.configuration.save'},
-    ], undefined);
+    expect(queue).toHaveBeenCalledWith(
+      [
+        ...expected,
+        {path: 'system.configuration.save'},
+      ],
+      undefined,
+    );
   });
 
   describe('client Wi-Fi limits', () => {
@@ -225,15 +237,18 @@ describe('MwsWriteService', () => {
     it('puts name, IP, zone and band writes in one batch before one save, with a step name for each', async () => {
       queue.mockReturnValue(of(Array.from({length: 7}, () => success)));
 
-      const result = await createService().setClientSettings(mac, {
-        name: 'Phone',
-        staticIp: '192.168.1.40',
-        zone: {stored: [A], chosen: [B, C], nodes: [A, B, C]},
-        bands: [
-          {segment: 'Bridge0', previous: 'both', next: '0'},
-          {segment: 'Bridge1', previous: '1', next: '1'},
-        ],
-      });
+      const result = await createService().setClientSettings(
+        mac,
+        {
+          name: 'Phone',
+          staticIp: '192.168.1.40',
+          zone: {stored: [A], chosen: [B, C], nodes: [A, B, C]},
+          bands: [
+            {segment: 'Bridge0', previous: 'both', next: '0'},
+            {segment: 'Bridge1', previous: '1', next: '1'},
+          ],
+        },
+      );
 
       expect(queue.mock.calls[0]?.[0]).toEqual([
         {path: 'known.host', data: {mac: '02:7d:4a:91:c3:43', name: 'Phone'}},
@@ -257,11 +272,14 @@ describe('MwsWriteService', () => {
     });
 
     it('sends nothing when the limits equal what is stored', async () => {
-      const result = await createService().setClientSettings(mac, {
-        registered: true,
-        zone: {stored: [A, B], chosen: [B, A], nodes: [A, B, C]},
-        bands: [{segment: 'Bridge0', previous: 'both', next: 'both'}],
-      });
+      const result = await createService().setClientSettings(
+        mac,
+        {
+          registered: true,
+          zone: {stored: [A, B], chosen: [B, A], nodes: [A, B, C]},
+          bands: [{segment: 'Bridge0', previous: 'both', next: 'both'}],
+        },
+      );
 
       expect(result).toEqual({ok: true, steps: []});
       expect(queue).not.toHaveBeenCalled();
@@ -274,10 +292,13 @@ describe('MwsWriteService', () => {
         success,
       ]));
 
-      const result = await createService().setClientSettings(mac, {
-        registered: true,
-        zone: {stored: [A, B], chosen: [A], nodes: [A, B, C]},
-      });
+      const result = await createService().setClientSettings(
+        mac,
+        {
+          registered: true,
+          zone: {stored: [A, B], chosen: [A], nodes: [A, B, C]},
+        },
+      );
 
       expect(result.ok).toBe(false);
       expect(result.steps.map((step) => [step.step, step.ok])).toEqual([[`zone-delete-${B}`, false], ['save', true]]);
@@ -292,10 +313,13 @@ describe('MwsWriteService', () => {
 
       await expect(service.setClientSettings(mac, {...changes, zone: {stored: [], chosen: [A], nodes: [A, B]}}))
         .rejects.toThrow('registered');
-      await expect(service.setClientSettings(mac, {
-        ...changes,
-        bands: [{segment: 'Bridge0', previous: 'both', next: '0'}],
-      })).rejects.toThrow('registered');
+      await expect(service.setClientSettings(
+        mac,
+        {
+          ...changes,
+          bands: [{segment: 'Bridge0', previous: 'both', next: '0'}],
+        },
+      )).rejects.toThrow('registered');
       expect(queue).not.toHaveBeenCalled();
     });
 
@@ -374,16 +398,22 @@ describe('MwsWriteService', () => {
     const portResult = await service.setPortRole('02:7d:4a:91:c3:21', '3', 'primary', {segment: 'Bridge1'});
 
     expect(portResult.ok).toBe(true);
-    expect(queue).toHaveBeenLastCalledWith([
-      {path: 'mws.member', data: {member: '02:7d:4a:91:c3:21', port: {port: '3', access: {interface: 'Bridge1'}}}},
-      {path: 'system.configuration.save'},
-    ], undefined);
+    expect(queue).toHaveBeenLastCalledWith(
+      [
+        {path: 'mws.member', data: {member: '02:7d:4a:91:c3:21', port: {port: '3', access: {interface: 'Bridge1'}}}},
+        {path: 'system.configuration.save'},
+      ],
+      undefined,
+    );
 
     await service.setAutoUpdateSchedule(null);
-    expect(queue).toHaveBeenLastCalledWith([
-      {path: 'components.auto-update', data: {schedule: {no: true}}},
-      {path: 'system.configuration.save'},
-    ], undefined);
+    expect(queue).toHaveBeenLastCalledWith(
+      [
+        {path: 'components.auto-update', data: {schedule: {no: true}}},
+        {path: 'system.configuration.save'},
+      ],
+      undefined,
+    );
   });
 
   describe('setNetworkBands', () => {
@@ -409,11 +439,14 @@ describe('MwsWriteService', () => {
 
       const result = await TestBed.inject(MwsWriteService).setNetworkBands(mac, 'DEFAULT__', [], ['0'], ['0', '1']);
 
-      expect(queue).toHaveBeenCalledWith([
-        {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', no: true}},
-        {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', band: '0'}},
-        {path: 'system.configuration.save'},
-      ], undefined);
+      expect(queue).toHaveBeenCalledWith(
+        [
+          {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', no: true}},
+          {path: 'mws.member.wlan.disable-band', data: {member: '50:ff:20:b5:8e:09', wlan: 'DEFAULT__', band: '0'}},
+          {path: 'system.configuration.save'},
+        ],
+        undefined,
+      );
       expect(result.ok).toBe(true);
       expect(result.steps.map((step) => step.step)).toEqual(['clear-network-bands', 'disable-band-0', 'save']);
       expect(result.steps.map((step) => step.status[0]?.code)).toEqual(['5440588', '5440488', '8912996']);
@@ -506,10 +539,13 @@ describe('MwsWriteService', () => {
 
       const result = await TestBed.inject(MwsWriteService).removeExtender(extender);
 
-      expect(queue).toHaveBeenCalledWith([
-        {path: 'mws.member', data: {member: '50:ff:20:b5:8e:09', no: true}},
-        {path: 'system.configuration.save'},
-      ], undefined);
+      expect(queue).toHaveBeenCalledWith(
+        [
+          {path: 'mws.member', data: {member: '50:ff:20:b5:8e:09', no: true}},
+          {path: 'system.configuration.save'},
+        ],
+        undefined,
+      );
       expect(result.ok).toBe(true);
       expect(result.steps.map((step) => step.step)).toEqual(['remove-member', 'save']);
     });
@@ -523,8 +559,10 @@ describe('MwsWriteService', () => {
       ]));
       provide();
 
-      const result = await TestBed.inject(MwsWriteService).removeExtender(extender, {forgetName: true,
-        hasFixedIp: true});
+      const result = await TestBed.inject(MwsWriteService).removeExtender(
+        extender,
+        {forgetName: true, hasFixedIp: true},
+      );
 
       expect(result.steps.map((step) => step.step)).toEqual(['remove-member', 'forget-name', 'release-ip', 'save']);
       expect(result.steps.map((step) => step.ok)).toEqual([true, false, true, true]);

@@ -19,8 +19,11 @@ describe('HistoryPosition', () => {
     const position = new HistoryPosition(history, () => 'first-segment');
 
     position.afterLoad({replace: false, traversal: false});
+
     history.state = {};
+
     position.afterLoad({replace: false, traversal: false});
+
     history.state = {...history.state as object, other: 'kept'};
 
     position.afterLoad({replace: false, traversal: false});
@@ -36,8 +39,11 @@ describe('HistoryPosition traversal', () => {
     const position = new HistoryPosition(history, () => 'segment');
 
     position.afterLoad({replace: false, traversal: false});
+
     history.state = {};
+
     position.afterLoad({replace: false, traversal: false});
+
     history.state = {mndwHistory: {segment: 'segment', position: 0}};
 
     expect(position.traversal()).toEqual({destination: {segment: 'segment', position: 0}, delta: -1});
@@ -52,7 +58,9 @@ describe('HistoryPosition traversal', () => {
     const position = new HistoryPosition(history, () => 'segment');
 
     position.afterLoad({replace: false, traversal: false});
+
     history.state = {other: 'kept'};
+
     position.afterLoad({replace: false, traversal: true});
 
     expect(position.traversal()).toBeUndefined();
@@ -66,9 +74,13 @@ describe('HistoryPosition stamping', () => {
     const position = new HistoryPosition(history, () => 'segment');
 
     position.afterLoad({replace: false, traversal: false});
+
     history.state = {};
+
     position.afterLoad({replace: false, traversal: false});
+
     history.state = {custom: 7};
+
     position.afterLoad({replace: true, traversal: false});
 
     expect(history.state).toEqual({custom: 7, mndwHistory: {segment: 'segment', position: 1}});
@@ -79,7 +91,9 @@ describe('HistoryPosition stamping', () => {
     const position = new HistoryPosition(history, () => 'segment');
 
     position.afterLoad({replace: false, traversal: false});
+
     history.state = {};
+
     position.afterLoad({replace: false, traversal: false});
 
     expect(stamp(history.state)).toEqual({segment: 'segment', position: 1});
@@ -94,7 +108,9 @@ describe('HistoryPosition stamping', () => {
 
     if (!first) {
       position.afterLoad({replace: false, traversal: false});
+
       history.state = {};
+
       position.afterLoad({replace: false, traversal: true});
     }
 

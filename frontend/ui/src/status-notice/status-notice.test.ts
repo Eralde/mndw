@@ -143,6 +143,7 @@ describe('<mndw-status-notice> slots', () => {
 
     details.slot = 'details';
     details.textContent = 'More';
+
     element.append(details);
     slotNamed(element, 'details').dispatchEvent(new Event('slotchange'));
     await element.updateComplete;
@@ -313,9 +314,11 @@ describe('<mndw-status-notice> box', () => {
     expect(boxed(element)).toBe(true);
 
     span.textContent = '';
+
     await vi.waitFor(() => expect(boxed(element)).toBe(false));
 
     span.textContent = 'Back online';
+
     await vi.waitFor(() => expect(boxed(element)).toBe(true));
   });
 
@@ -336,9 +339,11 @@ describe('<mndw-status-notice> box', () => {
     expect(boxed(element)).toBe(true);
 
     text.data = '';
+
     await vi.waitFor(() => expect(boxed(element)).toBe(false));
 
     text.data = 'Back online';
+
     await vi.waitFor(() => expect(boxed(element)).toBe(true));
   });
 
@@ -350,6 +355,7 @@ describe('<mndw-status-notice> box', () => {
     const region = liveRegion(element);
 
     need(element.querySelector('span'), 'span').textContent = '';
+
     await vi.waitFor(() => expect(boxed(element)).toBe(false));
 
     expect(liveRegion(element)).toBe(region);
@@ -363,6 +369,7 @@ describe('<mndw-status-notice> box', () => {
     const span = need(element.querySelector('span'), 'span');
 
     element.remove();
+
     span.textContent = '';
     await new Promise((resolve) => setTimeout(resolve, 0));
 

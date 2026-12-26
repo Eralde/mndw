@@ -174,24 +174,31 @@ export class MndwInput extends LitElement {
   declare public step: number | null;
   declare public maxlength: number | null;
 
-  private readonly formState = new FormAssociatedController(this, {
-    isExplicitlyDisabled: () => this.disabled,
-    onReset: () => this.resetForm(),
-    onStateRestore: (state) => this.restoreFormState(state),
-    onDisabledChange: () => {
-      this.requestUpdate();
+  private readonly formState = new FormAssociatedController(
+    this,
+    {
+      isExplicitlyDisabled: () => this.disabled,
+      onReset: () => this.resetForm(),
+      onStateRestore: (state) => this.restoreFormState(state),
+      onDisabledChange: () => {
+        this.requestUpdate();
+      },
     },
-  });
-  private readonly announcement = new TextAnnouncementController(this, {
-    formState: this.formState,
-    isInvalid: () => this.invalid,
-  });
+  );
+  private readonly announcement = new TextAnnouncementController(
+    this,
+    {
+      formState: this.formState,
+      isInvalid: () => this.invalid,
+    },
+  );
   private readonly commits = new CommitTracker(() => this.emitChange());
   private readonly localeController = new LocaleController(this);
   private _showPassword = false;
 
   constructor() {
     super();
+
     this.size = 'md';
     this.value = '';
     this.type = 'text';
@@ -338,6 +345,7 @@ export class MndwInput extends LitElement {
 
   private readonly onInnerInput = (event: Event): void => {
     this.commits.markUserInput();
+
     this.value = (event.target as HTMLInputElement).value;
 
     if (!event.composed) {
@@ -367,6 +375,7 @@ export class MndwInput extends LitElement {
 
   private readonly _onTogglePassword = (): void => {
     this._showPassword = !this._showPassword;
+
     this.requestUpdate();
     void this.updateComplete.then(() => {
       this.innerInput?.focus();

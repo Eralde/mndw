@@ -23,7 +23,9 @@ let host: HTMLElement;
 
 beforeEach(() => {
   defineMndwUi();
+
   host = document.createElement('div');
+
   document.body.appendChild(host);
 });
 
@@ -47,6 +49,7 @@ describe('serviceAutostartRenderer', () => {
     }
 
     control.checked = !control.checked;
+
     control.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(calls).toEqual([{name: 'nginx', enabled: false}]);

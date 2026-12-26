@@ -37,18 +37,21 @@ function mountUpload(overrides: Partial<ComponentProps<typeof PluginUpload>> = {
 
   document.body.appendChild(target);
 
-  const component = mount(PluginUpload, {
-    target,
-    context,
-    props: {
-      uploadFile: vi.fn(),
-      onInstalled: vi.fn(),
-      onApprove: vi.fn(),
-      onDeny: vi.fn(),
-      onDismiss: vi.fn(),
-      ...overrides,
+  const component = mount(
+    PluginUpload,
+    {
+      target,
+      context,
+      props: {
+        uploadFile: vi.fn(),
+        onInstalled: vi.fn(),
+        onApprove: vi.fn(),
+        onDeny: vi.fn(),
+        onDismiss: vi.fn(),
+        ...overrides,
+      },
     },
-  });
+  );
 
   flushSync();
 
@@ -130,6 +133,7 @@ describe('PluginUpload', () => {
     forgetDaemonLimits();
     toast.clear();
     localStorage.clear();
+
     document.body.innerHTML = '';
   });
 
@@ -140,11 +144,15 @@ describe('PluginUpload', () => {
     const input = await fileInput(target);
 
     Object.defineProperty(input, 'files', {configurable: true, value: [file]});
-    Object.defineProperty(input, 'value', {
-      configurable: true,
-      writable: true,
-      value: 'C:\\fakepath\\plugin.zip',
-    });
+    Object.defineProperty(
+      input,
+      'value',
+      {
+        configurable: true,
+        writable: true,
+        value: 'C:\\fakepath\\plugin.zip',
+      },
+    );
     input.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => {
@@ -154,6 +162,7 @@ describe('PluginUpload', () => {
     expect(input.value).toBe('');
 
     input.value = 'C:\\fakepath\\plugin.zip';
+
     input.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => expect(uploadFile).toHaveBeenCalledTimes(2));
@@ -950,10 +959,13 @@ describe('PluginUpload', () => {
 
     it('keeps an open block open after approving an update without saving the open state', async () => {
       const onUploaded = vi.fn();
-      const {component, target} = await dropUpdate('approve', {
-        onApprove: vi.fn().mockResolvedValue(true),
-        onUploaded,
-      });
+      const {component, target} = await dropUpdate(
+        'approve',
+        {
+          onApprove: vi.fn().mockResolvedValue(true),
+          onUploaded,
+        },
+      );
 
       await vi.waitFor(() => expect(onUploaded).toHaveBeenCalledWith('network-tools'));
       flushSync();

@@ -55,6 +55,7 @@ export function pluginModules(pluginDir: string): Plugin {
     },
     configureServer(viteServer) {
       server = viteServer;
+
       viteServer.watcher.add(manifestPath);
     },
     hotUpdate(context) {

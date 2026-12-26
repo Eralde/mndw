@@ -47,6 +47,7 @@ mobileShell.className = 'mndw-mobile-tile';
 frame.className = 'mndw-grid-tile';
 body.className = 'mndw-grid-tile__body';
 mount.className = 'mndw-grid-tile__mount';
+
 body.append(mount);
 frame.append(body);
 gridShell.append(frame);
@@ -59,6 +60,7 @@ const overhang = document.createElement('div');
 lightProbe.className = 'probe';
 overhang.className = 'overhang';
 overhang.style.background = 'rebeccapurple';
+
 mount.append(lightProbe, childHost, overhang);
 
 // An open shadow root on the container itself, and one on a child inside it: a widget may attach either.
@@ -76,6 +78,7 @@ for (const root of [mountShadow, childShadow]) {
   style.textContent = root === mountShadow ? shadowStyle + hostSelectorStyle : shadowStyle;
   probe.className = 'probe';
   probe.id = 'shadow-probe';
+
   root.append(style, probe);
 
   if (root === mountShadow) {
@@ -101,6 +104,7 @@ window.tileSizeFixture = {
   setLayout: (layout): void => {
     if (layout === 'mobile') {
       mount.style.height = '';
+
       mobileShell.append(frame);
       gridShell.remove();
       stage.append(mobileShell);

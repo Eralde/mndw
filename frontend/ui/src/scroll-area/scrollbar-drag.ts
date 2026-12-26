@@ -62,51 +62,64 @@ export const wireScrollbarPointer = (target: ScrollbarPointerTarget, signal: Abo
   for (const axis of ['y', 'x'] as const) {
     const thumb = target.thumb[axis];
 
-    thumb.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) {
-        return;
-      }
+    thumb.addEventListener(
+      'pointerdown',
+      (event) => {
+        if (event.button !== 0) {
+          return;
+        }
 
-      thumb.setPointerCapture(event.pointerId);
-      event.preventDefault();
-      drag = {
-        axis,
-        pointerId: event.pointerId,
-        origin: pointerAlong(axis, event),
-        position: currentPosition(target, axis),
-      };
-      target.layer.dataset.dragging = axis;
-    }, {signal});
-    thumb.addEventListener('pointermove', (event) => {
-      if (drag?.pointerId !== event.pointerId || drag.axis !== axis) {
-        return;
-      }
+        thumb.setPointerCapture(event.pointerId);
+        event.preventDefault();
 
-      // The horizontal thumb of an RTL host moves against the pointer's x direction.
-      const flip = axis === 'x' && target.rtl() ? -1 : 1;
-      const delta = (pointerAlong(axis, event) - drag.origin) * flip;
+        drag = {
+          axis,
+          pointerId: event.pointerId,
+          origin: pointerAlong(axis, event),
+          position: currentPosition(target, axis),
+        };
+        target.layer.dataset.dragging = axis;
+      },
+      {signal},
+    );
+    thumb.addEventListener(
+      'pointermove',
+      (event) => {
+        if (drag?.pointerId !== event.pointerId || drag.axis !== axis) {
+          return;
+        }
 
-      scrollTo(target, axis, draggedPosition(target.geometry(axis), drag.position, delta));
-    }, {signal});
+        // The horizontal thumb of an RTL host moves against the pointer's x direction.
+        const flip = axis === 'x' && target.rtl() ? -1 : 1;
+        const delta = (pointerAlong(axis, event) - drag.origin) * flip;
+
+        scrollTo(target, axis, draggedPosition(target.geometry(axis), drag.position, delta));
+      },
+      {signal},
+    );
     thumb.addEventListener('pointerup', end, {signal});
     thumb.addEventListener('pointercancel', end, {signal});
     thumb.addEventListener('lostpointercapture', end, {signal});
 
-    target.bar[axis].addEventListener('pointerdown', (event) => {
-      if (event.target !== target.track[axis] || event.pointerType !== 'mouse' || event.button !== 0) {
-        return;
-      }
+    target.bar[axis].addEventListener(
+      'pointerdown',
+      (event) => {
+        if (event.target !== target.track[axis] || event.pointerType !== 'mouse' || event.button !== 0) {
+          return;
+        }
 
-      event.preventDefault();
+        event.preventDefault();
 
-      const rect = target.track[axis].getBoundingClientRect();
-      const along = axis === 'y'
-        ? event.clientY - rect.top
-        : target.rtl()
-        ? rect.right - event.clientX
-        : event.clientX - rect.left;
+        const rect = target.track[axis].getBoundingClientRect();
+        const along = axis === 'y'
+          ? event.clientY - rect.top
+          : target.rtl()
+          ? rect.right - event.clientX
+          : event.clientX - rect.left;
 
-      scrollTo(target, axis, trackPressPosition(target.geometry(axis), along));
-    }, {signal});
+        scrollTo(target, axis, trackPressPosition(target.geometry(axis), along));
+      },
+      {signal},
+    );
   }
 };

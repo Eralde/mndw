@@ -22,6 +22,7 @@ describe('overlay manager', () => {
       title: 'Settings',
       mount(target, layer) {
         target.textContent = 'body';
+
         layer.setCleanup(() => {});
       },
     });
@@ -164,7 +165,9 @@ describe('overlay manager', () => {
 
     layer.setCleanup(() => {});
     layer.markReady();
+
     layer.contentElement.tabIndex = -1;
+
     layer.contentElement.focus();
 
     return {anchor, service, dispose, layer, focus: vi.spyOn(anchor, 'focus')};

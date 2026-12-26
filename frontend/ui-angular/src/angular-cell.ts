@@ -72,10 +72,14 @@ export function angularCell<Row, Value = unknown>() {
 
       return {
         mount(context) {
-          componentRef = createComponent(Component, {
-            environmentInjector: env.environmentInjector,
-            hostElement: context.node,
-          });
+          componentRef = createComponent(
+            Component,
+            {
+              environmentInjector: env.environmentInjector,
+              hostElement: context.node,
+            },
+          );
+
           env.applicationRef.attachView(componentRef.hostView);
           apply(context);
         },
@@ -86,6 +90,7 @@ export function angularCell<Row, Value = unknown>() {
           if (componentRef !== undefined) {
             env.applicationRef.detachView(componentRef.hostView);
             componentRef.destroy();
+
             componentRef = undefined;
           }
         },

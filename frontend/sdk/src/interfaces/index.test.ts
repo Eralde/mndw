@@ -92,6 +92,7 @@ describe('createInterfaces', () => {
 
   afterEach(() => {
     fixture?.unmount();
+
     fixture = undefined;
   });
 

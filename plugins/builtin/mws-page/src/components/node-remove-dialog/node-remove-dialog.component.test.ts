@@ -26,7 +26,9 @@ describe('NodeRemoveDialogComponent', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     query = vi.fn(() => Promise.resolve([[]]));
+
     await TestBed.configureTestingModule({
       imports: [NodeRemoveDialogComponent],
       providers: [
@@ -68,6 +70,7 @@ describe('NodeRemoveDialogComponent', () => {
     }
 
     box.checked = true;
+
     box.dispatchEvent(new Event('change'));
     fixture.detectChanges();
   };

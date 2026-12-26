@@ -9,6 +9,7 @@ override.textContent = `
     --mndw-shadow-color: rgb(10 20 30 / 50%);
   }
 `;
+
 document.head.appendChild(override);
 
 const probe = document.querySelector<HTMLElement>('[data-testid="probe"]');

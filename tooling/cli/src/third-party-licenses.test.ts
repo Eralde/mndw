@@ -36,8 +36,16 @@ describe('parseLinkedModules', () => {
     expect(parseLinkedModules(BUILD_INFO)).toEqual({
       goVersion: 'go1.27.4',
       modules: [
-        {path: 'github.com/Example/Fork', version: 'v1.0.1', vendorPath: 'github.com/Example/Forked'},
-        {path: 'github.com/coder/websocket', version: 'v1.8.15', vendorPath: 'github.com/coder/websocket'},
+        {
+          path: 'github.com/Example/Fork',
+          version: 'v1.0.1',
+          vendorPath: 'github.com/Example/Forked',
+        },
+        {
+          path: 'github.com/coder/websocket',
+          version: 'v1.8.15',
+          vendorPath: 'github.com/coder/websocket',
+        },
         {
           path: 'mndw.local/rci',
           version: 'v0.0.0',
@@ -78,6 +86,7 @@ describe('third-party licenses', () => {
     root = mkdtempSync(join(tmpdir(), 'mndw-licenses-'));
     moduleCache = join(root, 'mod');
     goRoot = join(root, 'goroot');
+
     mkdirSync(goRoot);
     writeFileSync(join(goRoot, 'LICENSE'), 'Go BSD license\n');
     addModule('github.com/coder/websocket@v1.8.15', {'LICENSE.txt': 'ISC license\n'});

@@ -15,6 +15,7 @@ const {services}: {services: HostServices} = $props();
 const hostServices = untrack(() => services);
 
 setHostServices(hostServices);
+
 appState.theme = hostServices.theme.getTheme();
 appState.locale = hostServices.locale.getLocale();
 appState.localeSwitchPending = hostServices.locale.isLocaleSwitchPending();

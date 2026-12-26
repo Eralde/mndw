@@ -7,9 +7,12 @@ const MIB = KIB * 1024;
 export function formatSize(bytes: number, locale: string): string {
   const useMegabytes = bytes >= MIB;
 
-  return new Intl.NumberFormat(normalizeFormatterLocale(locale), {
-    style: 'unit',
-    unit: useMegabytes ? 'megabyte' : 'kilobyte',
-    maximumFractionDigits: useMegabytes ? 1 : 0,
-  }).format(useMegabytes ? bytes / MIB : Math.max(1, Math.round(bytes / KIB)));
+  return new Intl.NumberFormat(
+    normalizeFormatterLocale(locale),
+    {
+      style: 'unit',
+      unit: useMegabytes ? 'megabyte' : 'kilobyte',
+      maximumFractionDigits: useMegabytes ? 1 : 0,
+    },
+  ).format(useMegabytes ? bytes / MIB : Math.max(1, Math.round(bytes / KIB)));
 }

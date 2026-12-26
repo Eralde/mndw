@@ -12,9 +12,12 @@ import {
 const DEFAULT_SETTINGS: LoadSettings = {threshold: 70, intervalMinutes: 3};
 
 function points(start: number, count: number, step: number, load: number): LoadPoint[] {
-  return Array.from({length: count}, (_value, index) => {
-    return {start: start + index * step, load};
-  });
+  return Array.from(
+    {length: count},
+    (_value, index) => {
+      return {start: start + index * step, load};
+    },
+  );
 }
 
 function band(seconds: readonly LoadPoint[] = [], minutes: readonly LoadPoint[] = []): BandLoadHistory {
@@ -81,10 +84,14 @@ describe('assessBandLoad', () => {
 
     const seconds = points(minuteStart, 7, 3, 0);
 
-    const result = assessBandLoad(band(seconds, minutes), minuteStart + 20, {
-      threshold: 70,
-      intervalMinutes: 5,
-    });
+    const result = assessBandLoad(
+      band(seconds, minutes),
+      minuteStart + 20,
+      {
+        threshold: 70,
+        intervalMinutes: 5,
+      },
+    );
 
     expect(result.kind).toBe('data');
 
@@ -105,10 +112,14 @@ describe('assessBandLoad', () => {
   });
 
   it('reports too little coverage when minute history is missing for a long interval', () => {
-    const result = assessBandLoad(band(points(9808, 64, 3, 40)), 10000, {
-      threshold: 70,
-      intervalMinutes: 5,
-    });
+    const result = assessBandLoad(
+      band(points(9808, 64, 3, 40)),
+      10000,
+      {
+        threshold: 70,
+        intervalMinutes: 5,
+      },
+    );
 
     expect(result).toEqual({kind: 'too-little', coverage: 192 / 300});
   });
@@ -118,10 +129,14 @@ describe('assessBandLoad', () => {
     {load: 70.4, above: false, secondsAbove: 60},
     {load: 70.5, above: true, secondsAbove: 60},
   ])('compares the rounded average at $load percent', ({load, above, secondsAbove}) => {
-    const result = assessBandLoad(band(points(0, 20, 3, load)), 60, {
-      threshold: 70,
-      intervalMinutes: 1,
-    });
+    const result = assessBandLoad(
+      band(points(0, 20, 3, load)),
+      60,
+      {
+        threshold: 70,
+        intervalMinutes: 1,
+      },
+    );
 
     expect(result.kind).toBe('data');
     expect(isAboveThreshold(result, 70)).toBe(above);
@@ -145,10 +160,14 @@ describe('assessBandLoad', () => {
       return {...point, load: point.start >= 60 ? 100 : 10};
     });
 
-    const result = assessBandLoad(band(samples), 60, {
-      threshold: 70,
-      intervalMinutes: 1,
-    });
+    const result = assessBandLoad(
+      band(samples),
+      60,
+      {
+        threshold: 70,
+        intervalMinutes: 1,
+      },
+    );
 
     expect(result).toEqual({kind: 'data', average: 10, secondsAbove: 0, coverage: 1});
   });

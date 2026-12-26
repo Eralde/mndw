@@ -11,7 +11,9 @@ let host: HTMLElement;
 
 beforeEach(() => {
   defineMndwUi();
+
   host = document.createElement('div');
+
   document.body.appendChild(host);
 });
 
@@ -37,18 +39,21 @@ describe('PackageDetailCell', () => {
     });
 
     const row = {name: 'x', version: '1', description: 'Full desc', status: 'installed'} as const;
-    const app = mount(PackageDetailCell, {
-      target: host,
-      props: {
-        row,
-        value: row,
-        colId: '__mndw_detail__',
-        cache,
-        load,
-        retry: vi.fn(),
-        onRemove: vi.fn(),
+    const app = mount(
+      PackageDetailCell,
+      {
+        target: host,
+        props: {
+          row,
+          value: row,
+          colId: '__mndw_detail__',
+          cache,
+          load,
+          retry: vi.fn(),
+          onRemove: vi.fn(),
+        },
       },
-    });
+    );
 
     flushSync();
     await vi.waitFor(() => {
@@ -68,24 +73,30 @@ describe('PackageDetailCell remove action', () => {
     const row = {name: 'x', version: '1', description: 'Summary', status: 'update_available'} as const;
     const cache = new SvelteMap<string, PackageDetailState>();
 
-    cache.set('x', {
-      status: 'success',
-      info: {...row, dependencies: []},
-    });
+    cache.set(
+      'x',
+      {
+        status: 'success',
+        info: {...row, dependencies: []},
+      },
+    );
 
     const onRemove = vi.fn();
-    const app = mount(PackageDetailCell, {
-      target: host,
-      props: {
-        row,
-        value: row,
-        colId: '__mndw_detail__',
-        cache,
-        load: vi.fn(),
-        retry: vi.fn(),
-        onRemove,
+    const app = mount(
+      PackageDetailCell,
+      {
+        target: host,
+        props: {
+          row,
+          value: row,
+          colId: '__mndw_detail__',
+          cache,
+          load: vi.fn(),
+          retry: vi.fn(),
+          onRemove,
+        },
       },
-    });
+    );
 
     flushSync();
 
@@ -113,18 +124,21 @@ describe('PackageDetailCell disabled actions', () => {
 
     cache.set('x', {status: 'success', info: {...row, dependencies: []}});
 
-    const app = mount(PackageDetailCell, {
-      target: host,
-      props: {
-        row,
-        value: row,
-        colId: '__mndw_detail__',
-        cache,
-        load: vi.fn(),
-        retry: vi.fn(),
-        onRemove: vi.fn(),
+    const app = mount(
+      PackageDetailCell,
+      {
+        target: host,
+        props: {
+          row,
+          value: row,
+          colId: '__mndw_detail__',
+          cache,
+          load: vi.fn(),
+          retry: vi.fn(),
+          onRemove: vi.fn(),
+        },
       },
-    });
+    );
 
     flushSync();
 
@@ -149,18 +163,21 @@ describe('PackageDetailCell disabled actions', () => {
 
     cache.set('x', {status: 'failure', message: 'Details unavailable'});
 
-    const app = mount(PackageDetailCell, {
-      target: host,
-      props: {
-        row,
-        value: row,
-        colId: '__mndw_detail__',
-        cache,
-        load: vi.fn(),
-        retry: vi.fn(),
-        onRemove: vi.fn(),
+    const app = mount(
+      PackageDetailCell,
+      {
+        target: host,
+        props: {
+          row,
+          value: row,
+          colId: '__mndw_detail__',
+          cache,
+          load: vi.fn(),
+          retry: vi.fn(),
+          onRemove: vi.fn(),
+        },
       },
-    });
+    );
 
     flushSync();
 
@@ -181,18 +198,21 @@ describe('PackageDetailCell failed details', () => {
 
     const onRemove = vi.fn();
     const retry = vi.fn();
-    const app = mount(PackageDetailCell, {
-      target: host,
-      props: {
-        row,
-        value: row,
-        colId: '__mndw_detail__',
-        cache,
-        load: vi.fn(),
-        retry,
-        onRemove,
+    const app = mount(
+      PackageDetailCell,
+      {
+        target: host,
+        props: {
+          row,
+          value: row,
+          colId: '__mndw_detail__',
+          cache,
+          load: vi.fn(),
+          retry,
+          onRemove,
+        },
       },
-    });
+    );
 
     flushSync();
 

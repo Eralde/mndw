@@ -483,6 +483,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   constructor(geometryProvider?: TableGeometryProvider) {
     super();
+
     this.geometryProvider = geometryProvider ?? createDomTableGeometryProvider();
     this.columns = [];
     this.rows = [];
@@ -521,9 +522,11 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   public override connectedCallback(): void {
     super.connectedCallback();
+
     this.observerAttempted = false;
     this.cellRegistry = new CellRegistry<Row>(this);
     this.lastCellReconcileSignature = null;
+
     this.requestUpdate();
   }
 
@@ -534,7 +537,9 @@ export class MndwTable<Row = unknown> extends LitElement {
     this.stopPinnedWidthWatch();
     this.closeColumnMenu();
     this.cellRegistry?.drain();
+
     this.cellRegistry = null;
+
     super.disconnectedCallback();
   }
 
@@ -546,6 +551,7 @@ export class MndwTable<Row = unknown> extends LitElement {
       || this.lastCellReconcileSignature === null
     ) {
       this.internalVisibilityNeedsReconcile = false;
+
       this.reconcileState(true);
     } else {
       this.updateVirtualWindow();
@@ -566,6 +572,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     const {rows: validRows, violations: rowViolations} = validateRows(this.rows, this.rowKey);
 
     this.violations = [...columnViolations, ...rowViolations];
+
     this.emitErrorIfChanged();
 
     this.effectiveColumns = this.columns
@@ -575,6 +582,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     this.effectiveHidden = this.visibilityState.effectiveHidden(this.effectiveColumns, this.hiddenColumns);
     this.effectiveSortState = effectiveSort(this.effectiveColumns, this.sort, this.effectiveHidden);
     this.pinState = this.computePinState();
+
     this.applyStickyInactive(this.pinState);
 
     const sortChanged = !this.sameSortState(previousSortState, this.effectiveSortState);
@@ -620,6 +628,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
         if (viewport !== null && header !== null) {
           this.pendingScrollTarget = null;
+
           this.writeBodyScrollOffset(viewport, header, 0);
           this.updateVirtualWindow(false);
         }
@@ -687,6 +696,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     if (this.reorderRoot !== root) {
       this.detachReorder();
+
       this.reorderRoot = root;
       this.reorderAttachment = attachReorder(root, this.tableReorderOptions(viewport));
 
@@ -698,6 +708,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   private detachReorder(): void {
     this.reorderAttachment?.detach();
+
     this.reorderAttachment = null;
     this.reorderRoot = null;
   }
@@ -712,10 +723,13 @@ export class MndwTable<Row = unknown> extends LitElement {
       labels: () => this.resolveLabels(),
       onMove: (move) => {
         this.dispatchEvent(
-          new CustomEvent<MndwRowReorderDetail>(MNDW_ROW_REORDER_EVENT, {
-            ...EVENT_OPTIONS,
-            detail: {key: move.id, beforeKey: move.beforeId},
-          }),
+          new CustomEvent<MndwRowReorderDetail>(
+            MNDW_ROW_REORDER_EVENT,
+            {
+              ...EVENT_OPTIONS,
+              detail: {key: move.id, beforeKey: move.beforeId},
+            },
+          ),
         );
 
         return this.updateComplete;
@@ -1160,6 +1174,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
       if (this.warnedInactiveReason !== reason) {
         this.warnedInactiveReason = reason;
+
         console.warn(`<${MNDW_TABLE_TAG}> virtualization inactive: ${reason}`);
       }
     }
@@ -1218,6 +1233,7 @@ export class MndwTable<Row = unknown> extends LitElement {
       this.expandedSet(),
       this.expandedRenderer as (() => CellRenderer<Row>) | undefined,
     );
+
     this.lastCellReconcileSignature = signature;
   }
 
@@ -1249,6 +1265,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     const nextScrollTop = Math.min(maxScrollTop, Math.max(0, requestedScrollTop));
 
     this.expectedProgrammaticScrollTop = nextScrollTop;
+
     this.geometryProvider.setViewportScrollTop(viewport, nextScrollTop);
   }
 
@@ -1301,6 +1318,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     if (this.observedViewport !== viewport) {
       this.observedViewport?.removeEventListener('scroll', this.handleViewportScroll);
       viewport.addEventListener('scroll', this.handleViewportScroll);
+
       this.observedViewport = viewport;
     }
   }
@@ -1346,6 +1364,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
       if (Math.abs(current - this.expectedProgrammaticScrollTop) <= 0.25) {
         this.expectedProgrammaticScrollTop = undefined;
+
         this.scheduleGeometryFrame();
 
         return;
@@ -1353,6 +1372,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     }
 
     this.pendingScrollTarget = null;
+
     this.scheduleGeometryFrame();
   };
 
@@ -1385,7 +1405,9 @@ export class MndwTable<Row = unknown> extends LitElement {
       && Math.abs(nextWidth - this.lastViewportContentWidth) >= MndwTable.WIDTH_EPSILON
     ) {
       this.lastViewportContentWidth = nextWidth;
+
       this.virtualizer.resetWidthEpoch();
+
       geometryChanged = true;
     }
 
@@ -1422,6 +1444,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     this.virtualRange = nextRange;
     this.windowRows = nextRows;
+
     this.reconcileVisibleCells(false);
 
     let targetCorrected = false;
@@ -1468,6 +1491,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   private teardownGeometry(): void {
     this.observedViewport?.removeEventListener('scroll', this.handleViewportScroll);
+
     this.observedViewport = null;
 
     if (this.resizeObserver !== null) {
@@ -1476,14 +1500,17 @@ export class MndwTable<Row = unknown> extends LitElement {
       }
 
       this.resizeObserver.disconnect();
+
       this.resizeObserver = null;
     }
 
     this.observedElements.clear();
+
     this.observerAttempted = false;
 
     if (this.pendingGeometryFrame !== null) {
       this.geometryProvider.cancelAnimationFrame(this.pendingGeometryFrame);
+
       this.pendingGeometryFrame = null;
     }
 
@@ -1560,6 +1587,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   private parkFocusOnViewport(viewport: HTMLElement): void {
     this.clearParkedViewportFocus();
+
     viewport.tabIndex = -1;
 
     const onBlur = (): void => {
@@ -1570,8 +1598,10 @@ export class MndwTable<Row = unknown> extends LitElement {
     };
 
     viewport.addEventListener('blur', onBlur);
+
     this.parkedViewport = viewport;
     this.parkedViewportBlur = onBlur;
+
     viewport.focus();
 
     if (this.shadowRoot?.activeElement !== viewport) {
@@ -1676,6 +1706,7 @@ export class MndwTable<Row = unknown> extends LitElement {
   private applyStickyInactive(state: PinState): void {
     if (state.inactiveReason === null) {
       this.removeAttribute('data-mndw-sticky-inactive');
+
       this.warnedStickyReason = null;
 
       return;
@@ -1687,6 +1718,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     if (this.warnedStickyReason !== signature) {
       this.warnedStickyReason = signature;
+
       console.warn(
         `<${MNDW_TABLE_TAG}> sticky column "${state.inactiveColumnId ?? ''}" inactive: ${state.inactiveReason}`,
       );
@@ -1704,6 +1736,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     if (this.pinnedObservedViewport !== viewport) {
       this.stopPinnedWidthWatch();
+
       this.pinnedObservedViewport = viewport;
       this.pinnedResizeObserver = this.geometryProvider.createResizeObserver(this.handlePinnedWidthResize);
 
@@ -1718,6 +1751,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   private stopPinnedWidthWatch(): void {
     this.pinnedResizeObserver?.disconnect();
+
     this.pinnedResizeObserver = null;
     this.pinnedObservedViewport = null;
   }
@@ -1928,10 +1962,13 @@ export class MndwTable<Row = unknown> extends LitElement {
       const next = toggleSelectAll(this.selected, keys);
 
       this.dispatchEvent(
-        new CustomEvent<MndwSelectionChangeDetail>(MNDW_SELECTION_CHANGE_EVENT, {
-          ...EVENT_OPTIONS,
-          detail: {selected: next},
-        }),
+        new CustomEvent<MndwSelectionChangeDetail>(
+          MNDW_SELECTION_CHANGE_EVENT,
+          {
+            ...EVENT_OPTIONS,
+            detail: {selected: next},
+          },
+        ),
       );
 
       return;
@@ -1943,10 +1980,13 @@ export class MndwTable<Row = unknown> extends LitElement {
       const next = toggleKey(this.selected, rowKey);
 
       this.dispatchEvent(
-        new CustomEvent<MndwSelectionChangeDetail>(MNDW_SELECTION_CHANGE_EVENT, {
-          ...EVENT_OPTIONS,
-          detail: {selected: next},
-        }),
+        new CustomEvent<MndwSelectionChangeDetail>(
+          MNDW_SELECTION_CHANGE_EVENT,
+          {
+            ...EVENT_OPTIONS,
+            detail: {selected: next},
+          },
+        ),
       );
     }
   };
@@ -2009,10 +2049,13 @@ export class MndwTable<Row = unknown> extends LitElement {
     }
 
     this.dispatchEvent(
-      new CustomEvent<MndwRowExpandDetail>(MNDW_ROW_EXPAND_EVENT, {
-        ...EVENT_OPTIONS,
-        detail: {expanded: [...expanded]},
-      }),
+      new CustomEvent<MndwRowExpandDetail>(
+        MNDW_ROW_EXPAND_EVENT,
+        {
+          ...EVENT_OPTIONS,
+          detail: {expanded: [...expanded]},
+        },
+      ),
     );
   }
 
@@ -2039,19 +2082,25 @@ export class MndwTable<Row = unknown> extends LitElement {
     const next = nextSortState(this.sort, columnId);
 
     this.dispatchEvent(
-      new CustomEvent<MndwSortChangeDetail>(MNDW_SORT_CHANGE_EVENT, {
-        ...EVENT_OPTIONS,
-        detail: {sort: next},
-      }),
+      new CustomEvent<MndwSortChangeDetail>(
+        MNDW_SORT_CHANGE_EVENT,
+        {
+          ...EVENT_OPTIONS,
+          detail: {sort: next},
+        },
+      ),
     );
   }
 
   public applyColumnVisibility(hidden: string[]): void {
     this.dispatchEvent(
-      new CustomEvent<MndwColumnVisibilityChangeDetail>(MNDW_COLUMN_VISIBILITY_CHANGE_EVENT, {
-        ...EVENT_OPTIONS,
-        detail: {hidden},
-      }),
+      new CustomEvent<MndwColumnVisibilityChangeDetail>(
+        MNDW_COLUMN_VISIBILITY_CHANGE_EVENT,
+        {
+          ...EVENT_OPTIONS,
+          detail: {hidden},
+        },
+      ),
     );
   }
 
@@ -2129,9 +2178,11 @@ export class MndwTable<Row = unknown> extends LitElement {
     menu.columns = options;
     menu.hiddenColumns = [...this.effectiveHidden];
     menu.initialFocus = initialFocus;
+
     menu.addEventListener(MNDW_COLUMN_MENU_CHECK_EVENT, this.onColumnMenuCheck);
     menu.addEventListener('mndwpaneldismiss', this.onColumnMenuDismiss);
     layer.contentElement.appendChild(menu);
+
     this.menuLayer = layer;
     this.menuTrigger = trigger;
     this.columnMenuOpen = true;
@@ -2139,6 +2190,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     void menu.updateComplete.then(() => {
       if (this.menuLayer === layer) {
         layer.reposition();
+
         this.cancelMenuFocusRetry = focusWithinWithRetry(
           menu,
           () => menu.focusInitialOption(),
@@ -2192,6 +2244,7 @@ export class MndwTable<Row = unknown> extends LitElement {
 
   private forgetColumnMenu(): void {
     this.cancelMenuFocusRetry?.();
+
     this.cancelMenuFocusRetry = null;
     this.menuLayer = null;
     this.menuTrigger = null;
@@ -2208,7 +2261,9 @@ export class MndwTable<Row = unknown> extends LitElement {
     }
 
     this.visibilityState.applyInternal(hidden);
+
     this.internalVisibilityNeedsReconcile = true;
+
     this.requestUpdate();
     this.applyColumnVisibility(hidden);
   };
@@ -2222,19 +2277,22 @@ export class MndwTable<Row = unknown> extends LitElement {
       const generation = this.menuOpenGeneration;
       const tabDestination = trigger === null ? null : this.tabDestination(trigger, detail.tabDirection ?? 'forward');
 
-      window.setTimeout(() => {
-        if (this.menuLayer === layer) {
-          this.closeColumnMenu(false);
+      window.setTimeout(
+        () => {
+          if (this.menuLayer === layer) {
+            this.closeColumnMenu(false);
 
-          if (tabDestination !== null) {
-            void layer.closed.then(() => {
-              if (generation === this.menuOpenGeneration && tabDestination.isConnected) {
-                tabDestination.focus();
-              }
-            });
+            if (tabDestination !== null) {
+              void layer.closed.then(() => {
+                if (generation === this.menuOpenGeneration && tabDestination.isConnected) {
+                  tabDestination.focus();
+                }
+              });
+            }
           }
-        }
-      }, 0);
+        },
+        0,
+      );
 
       return;
     }

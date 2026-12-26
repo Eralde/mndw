@@ -69,6 +69,7 @@ export function mount(root: HTMLElement): () => void {
   const showLocale = (): void => {
     showMessage();
     showCountdown();
+
     retry.textContent = CATALOG[locale].retry;
     switcher.textContent = CATALOG[locale].other;
     switcher.lang = locale === 'en' ? 'ru' : 'en';
@@ -80,39 +81,59 @@ export function mount(root: HTMLElement): () => void {
   retry.slot = 'actions';
   retry.size = 'sm';
   retry.variant = 'ghost';
+
   showLocale();
   notice.append(message, details, retry);
   root.append(switcher, notice);
 
-  const tick = setInterval(() => {
-    remaining = remaining > 0 ? remaining - 1 : COUNTDOWN_SECONDS;
-    showCountdown();
-  }, 1000);
+  const tick = setInterval(
+    () => {
+      remaining = remaining > 0 ? remaining - 1 : COUNTDOWN_SECONDS;
 
-  switcher.addEventListener('click', () => {
-    locale = locale === 'en' ? 'ru' : 'en';
-    showLocale();
-  });
-
-  retry.addEventListener('click', () => {
-    retry.disabled = true;
-    retry.setAttribute('aria-busy', 'true');
-    clearTimeout(retryTimer);
-    retryTimer = setTimeout(() => {
-      succeeded = !succeeded;
-      attempt = succeeded ? 0 : attempt + 1;
-
-      if (succeeded) {
-        lastSuccess = new Date();
-      }
-
-      remaining = COUNTDOWN_SECONDS;
-      showMessage();
       showCountdown();
-      retry.disabled = false;
-      retry.removeAttribute('aria-busy');
-    }, RETRY_MS);
-  });
+    },
+    1000,
+  );
+
+  switcher.addEventListener(
+    'click',
+    () => {
+      locale = locale === 'en' ? 'ru' : 'en';
+
+      showLocale();
+    },
+  );
+
+  retry.addEventListener(
+    'click',
+    () => {
+      retry.disabled = true;
+
+      retry.setAttribute('aria-busy', 'true');
+      clearTimeout(retryTimer);
+
+      retryTimer = setTimeout(
+        () => {
+          succeeded = !succeeded;
+          attempt = succeeded ? 0 : attempt + 1;
+
+          if (succeeded) {
+            lastSuccess = new Date();
+          }
+
+          remaining = COUNTDOWN_SECONDS;
+
+          showMessage();
+          showCountdown();
+
+          retry.disabled = false;
+
+          retry.removeAttribute('aria-busy');
+        },
+        RETRY_MS,
+      );
+    },
+  );
 
   return () => {
     clearInterval(tick);

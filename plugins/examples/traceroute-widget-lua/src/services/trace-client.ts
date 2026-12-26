@@ -37,12 +37,14 @@ export class TraceClient {
   public close(): void {
     this.closed = true;
     this.pending = [];
+
     this.messageListeners.clear();
     this.disconnectListeners.clear();
 
     const socket = this.socket;
 
     this.socket = null;
+
     socket?.close();
   }
 

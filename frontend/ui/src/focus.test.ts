@@ -59,6 +59,7 @@ function appendButton(id: string, parent: Node): HTMLButtonElement {
 
   element.id = id;
   element.textContent = id;
+
   parent.appendChild(element);
 
   return element;
@@ -88,12 +89,14 @@ describe('tabbableElements', () => {
 
     link.id = 'b';
     link.href = '#';
+
     container.appendChild(link);
 
     const div = document.createElement('div');
 
     div.id = 'c';
     div.tabIndex = 0;
+
     container.appendChild(div);
 
     expect(ids(tabbableElements(container))).toEqual(['a', 'b', 'c']);
@@ -104,12 +107,14 @@ describe('tabbableElements', () => {
 
     document.body.appendChild(container);
     appendButton('keep', container);
+
     appendButton('disabled', container).disabled = true;
     appendButton('negative', container).tabIndex = -1;
 
     const hidden = document.createElement('div');
 
     hidden.hidden = true;
+
     appendButton('in-hidden', hidden);
     container.appendChild(hidden);
 
@@ -122,11 +127,13 @@ describe('tabbableElements', () => {
     const bareLink = document.createElement('a');
 
     bareLink.id = 'bare-link';
+
     container.appendChild(bareLink);
 
     const disabledFieldset = document.createElement('fieldset');
 
     disabledFieldset.disabled = true;
+
     appendButton('fieldset-disabled', disabledFieldset);
     container.appendChild(disabledFieldset);
 
@@ -134,6 +141,7 @@ describe('tabbableElements', () => {
 
     hiddenInput.id = 'hidden-input';
     hiddenInput.type = 'hidden';
+
     container.appendChild(hiddenInput);
 
     expect(ids(tabbableElements(container))).toEqual(['keep']);
@@ -147,11 +155,13 @@ describe('tabbableElements', () => {
     const editor = document.createElement('div');
 
     editor.id = 'editor';
+
     editor.setAttribute('contenteditable', 'true');
 
     const nestedEditor = document.createElement('div');
 
     nestedEditor.id = 'nested-editor';
+
     nestedEditor.setAttribute('contenteditable', 'true');
     editor.appendChild(nestedEditor);
     container.appendChild(editor);
@@ -188,6 +198,7 @@ describe('tabbableElements', () => {
     const fallback = document.createElement('button');
 
     fallback.id = 'fallback';
+
     slot.appendChild(fallback);
     root.appendChild(slot);
     host.appendChild(document.createTextNode('assigned text'));
@@ -205,6 +216,7 @@ describe('tabbableElements', () => {
     const host = document.createElement('div');
 
     host.id = 'host';
+
     container.appendChild(host);
     appendButton('inner', host.attachShadow({mode: 'open', delegatesFocus: true}));
 
@@ -281,6 +293,7 @@ describe('createFocusTrap', () => {
     const element = document.createElement('h3');
 
     element.focus = () => {};
+
     parent.appendChild(element);
 
     return element;

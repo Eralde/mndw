@@ -8,6 +8,7 @@ defineComponents([MNDW_HEAT_STRIP_TAG, MndwHeatStrip]);
 
 afterEach(() => {
   setMndwUiLocale('en');
+
   document.body.innerHTML = '';
 });
 
@@ -15,6 +16,7 @@ async function mount(values: number[]): Promise<MndwHeatStrip> {
   const element = document.createElement(MNDW_HEAT_STRIP_TAG);
 
   element.points = values.map((value) => ({value}));
+
   document.body.append(element);
   await element.updateComplete;
 
@@ -141,6 +143,7 @@ describe('<mndw-heat-strip>', () => {
       {time: base + 3_000, value: 30},
       {time: base + 189_000, value: 60},
     ];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -158,6 +161,7 @@ describe('<mndw-heat-strip>', () => {
       {time: base + 3_000, value: Number.NaN},
       {time: base + 6_000, value: 30},
     ];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -195,6 +199,7 @@ describe('<mndw-heat-strip>', () => {
       {time: base, value: 10},
       {time: base + 3_000, value: 20},
     ];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -231,6 +236,7 @@ describe('<mndw-heat-strip>', () => {
 
     element.max = max;
     element.points = [{value: 50}];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -244,7 +250,9 @@ describe('<mndw-heat-strip>', () => {
     const element = document.createElement(MNDW_HEAT_STRIP_TAG);
 
     element.setAttribute('aria-label', 'Radio utilization history');
+
     element.points = [{value: 20}];
+
     document.body.append(element);
     await element.updateComplete;
     setMndwUiLocale('ru');

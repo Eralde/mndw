@@ -32,11 +32,14 @@ const widgetSize = (pluginName: string) => {
 const renamedPluginEntries = [{name: 'temperature-widget', renamedFrom: ['cpu-temp-widget']}];
 
 const loadWithRenamedPlugin = (listOutcome: 'pending' | 'ok' | 'failed' = 'ok') => {
-  return loadDashboardLayout(widgetSize, {
-    listOutcome,
-    getPlugin: () => undefined,
-    entries: renamedPluginEntries,
-  });
+  return loadDashboardLayout(
+    widgetSize,
+    {
+      listOutcome,
+      getPlugin: () => undefined,
+      entries: renamedPluginEntries,
+    },
+  );
 };
 
 describe('grid layout persistence', () => {
@@ -156,20 +159,26 @@ describe('dashboard layout', () => {
 
     loadWithRenamedPlugin();
 
-    const snapshot = Array.from({length: localStorage.length}, (_, index) => {
-      const key = localStorage.key(index) ?? '';
+    const snapshot = Array.from(
+      {length: localStorage.length},
+      (_, index) => {
+        const key = localStorage.key(index) ?? '';
 
-      return [key, localStorage.getItem(key)];
-    }).sort(([left], [right]) => String(left).localeCompare(String(right)));
+        return [key, localStorage.getItem(key)];
+      },
+    ).sort(([left], [right]) => String(left).localeCompare(String(right)));
     const setItem = vi.spyOn(localStorage, 'setItem');
 
     loadWithRenamedPlugin();
 
-    const after = Array.from({length: localStorage.length}, (_, index) => {
-      const key = localStorage.key(index) ?? '';
+    const after = Array.from(
+      {length: localStorage.length},
+      (_, index) => {
+        const key = localStorage.key(index) ?? '';
 
-      return [key, localStorage.getItem(key)];
-    }).sort(([left], [right]) => String(left).localeCompare(String(right)));
+        return [key, localStorage.getItem(key)];
+      },
+    ).sort(([left], [right]) => String(left).localeCompare(String(right)));
 
     expect(after).toEqual(snapshot);
     expect(setItem).not.toHaveBeenCalled();
@@ -370,14 +379,17 @@ describe('dashboard layout', () => {
       }),
     );
 
-    const layout = loadDashboardLayout(widgetSize, {
-      listOutcome: 'ok',
-      getPlugin: (name) =>
-        name === 'weather'
-          ? {runnable: true, status: 'failed', type: 'widget', version: '1.0.0', label: 'weather',
-            size: {w: 4, h: 3, minW: 3, minH: 2}}
-          : undefined,
-    });
+    const layout = loadDashboardLayout(
+      widgetSize,
+      {
+        listOutcome: 'ok',
+        getPlugin: (name) =>
+          name === 'weather'
+            ? {runnable: true, status: 'failed', type: 'widget', version: '1.0.0', label: 'weather',
+              size: {w: 4, h: 3, minW: 3, minH: 2}}
+            : undefined,
+      },
+    );
 
     expect(layout).toEqual({
       tiles: [{id: 'widget-weather:1', x: 10, y: 2, w: 2, h: 1}],
@@ -394,21 +406,24 @@ describe('dashboard layout', () => {
       }),
     );
 
-    const layout = loadDashboardLayout(() => undefined, {
-      listOutcome: 'ok',
-      getPlugin: (name) =>
-        name === 'backup'
-          ? {
-            runnable: true,
-            status: 'loaded',
-            type: 'page',
-            version: '1.0.0',
-            label: 'Backup',
-            size: {w: 3, h: 2, minW: 2, minH: 2},
-            route: '/backup',
-          }
-          : undefined,
-    });
+    const layout = loadDashboardLayout(
+      () => undefined,
+      {
+        listOutcome: 'ok',
+        getPlugin: (name) =>
+          name === 'backup'
+            ? {
+              runnable: true,
+              status: 'loaded',
+              type: 'page',
+              version: '1.0.0',
+              label: 'Backup',
+              size: {w: 3, h: 2, minW: 2, minH: 2},
+              route: '/backup',
+            }
+            : undefined,
+      },
+    );
 
     expect(layout).toEqual({
       tiles: [{id: 'widget-backup:3', x: 7, y: 4, w: 3, h: 2}],
@@ -474,13 +489,16 @@ describe('dashboard layout', () => {
 
     localStorage.setItem(GRID_LAYOUT_KEY, serialized);
 
-    expect(loadDashboardLayout(widgetSize, {
-      listOutcome: 'ok',
-      getPlugin: (name) =>
-        name === 'weather'
-          ? {runnable: true, status: 'loaded', type: 'widget', version: '1.0.0', label: 'weather', size: {w: 4, h: 3}}
-          : undefined,
-    })).toEqual({
+    expect(loadDashboardLayout(
+      widgetSize,
+      {
+        listOutcome: 'ok',
+        getPlugin: (name) =>
+          name === 'weather'
+            ? {runnable: true, status: 'loaded', type: 'widget', version: '1.0.0', label: 'weather', size: {w: 4, h: 3}}
+            : undefined,
+      },
+    )).toEqual({
       tiles: stored.tiles,
       mobileOrder: stored.mobileOrder,
     });

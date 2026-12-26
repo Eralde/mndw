@@ -124,7 +124,9 @@ beforeAll(() => {
 
 afterEach(() => {
   events.length = 0;
+
   logout.mockClear();
+
   appState.locale = 'en';
   appState.localeSwitchPending = false;
   appState.mobileSidebarOpen = false;
@@ -145,10 +147,13 @@ describe('Header locale controls', () => {
 
     document.body.appendChild(target);
 
-    const component = mount(Header, {
-      target,
-      context: createHostServicesContext({...services, locale: {...services.locale, setLocale}}),
-    });
+    const component = mount(
+      Header,
+      {
+        target,
+        context: createHostServicesContext({...services, locale: {...services.locale, setLocale}}),
+      },
+    );
     const select = target.querySelector<HTMLElement & {value: string}>('.mndw-header__locale-select');
     const options = [...target.querySelectorAll('mndw-option')];
 
@@ -162,6 +167,7 @@ describe('Header locale controls', () => {
     }
 
     select.value = 'ru';
+
     select.dispatchEvent(new Event('change', {bubbles: true}));
     expect(setLocale).toHaveBeenCalledWith('ru');
     void unmount(component);
@@ -263,10 +269,12 @@ describe('Header locale controls', () => {
     });
     const setLocale = vi.fn(async (locale: string): Promise<void> => {
       appState.localeSwitchPending = true;
+
       flushSync();
       await switching;
       appState.locale = locale;
       appState.localeSwitchPending = false;
+
       flushSync();
     });
     const services = createHostServices();
@@ -274,10 +282,13 @@ describe('Header locale controls', () => {
 
     document.body.appendChild(target);
 
-    const component = mount(Header, {
-      target,
-      context: createHostServicesContext({...services, locale: {...services.locale, setLocale}}),
-    });
+    const component = mount(
+      Header,
+      {
+        target,
+        context: createHostServicesContext({...services, locale: {...services.locale, setLocale}}),
+      },
+    );
     const select = target.querySelector<
       HTMLElement & {value: string; disabled: boolean; updateComplete: Promise<unknown>}
     >('.mndw-header__locale-select');
@@ -291,6 +302,7 @@ describe('Header locale controls', () => {
     }
 
     select.value = 'ru';
+
     select.dispatchEvent(new Event('change', {bubbles: true}));
     flushSync();
 
@@ -367,6 +379,7 @@ describe('Header locale controls', () => {
     document.body.appendChild(target);
     localStorage.clear();
     services.theme.initTheme();
+
     appState.theme = services.theme.getTheme();
 
     const stop = services.theme.subscribeTheme((theme) => {
@@ -394,7 +407,9 @@ describe('Header locale controls', () => {
     } finally {
       stop();
       await unmount(component);
+
       appState.theme = originalTheme;
+
       localStorage.clear();
     }
 
@@ -563,6 +578,7 @@ describe('Header logout', () => {
     document.body.appendChild(target);
 
     logout.mockClear();
+
     events.length = 0;
 
     const component = mount(Header, {target, context: createHostServicesContext(services)});
@@ -583,6 +599,7 @@ describe('Header logout', () => {
 
     document.body.appendChild(target);
     logout.mockClear();
+
     events.length = 0;
 
     const component = mount(Header, {target, context: createHostServicesContext(services)});
@@ -718,6 +735,7 @@ describe('Header menu toggle', () => {
     await expectExpanded('true');
 
     mobileQuery.matches = false;
+
     mobileQuery.listener?.({matches: false} as MediaQueryListEvent);
     flushSync();
     await expectExpanded('true');
@@ -734,6 +752,7 @@ describe('Header menu toggle', () => {
     await expectExpanded('true');
 
     mobileQuery.matches = true;
+
     mobileQuery.listener?.({matches: true} as MediaQueryListEvent);
     flushSync();
     await expectExpanded('true');

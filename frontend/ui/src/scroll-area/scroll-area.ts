@@ -70,6 +70,7 @@ export class MndwScrollArea extends HTMLElement {
 
   public disconnectedCallback(): void {
     this.handle?.detach();
+
     this.handle = null;
   }
 

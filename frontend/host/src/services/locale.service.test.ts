@@ -15,8 +15,10 @@ function setNavigatorLocales(languages: string[], language = languages[0] ?? 'en
 
 beforeEach(() => {
   service = createLocaleService({catalog: createPluginCatalogService()});
+
   localStorage.clear();
   setNavigatorLocales(['en-US']);
+
   document.documentElement.lang = '';
   document.documentElement.dir = '';
 });

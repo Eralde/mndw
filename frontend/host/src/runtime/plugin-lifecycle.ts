@@ -126,6 +126,7 @@ function cleanupMountedPlugin(
   } catch (err) {
     console.error(`[mndw] Plugin "${mounted.pluginName}" unmount failed:`, err);
     mounted.stylesheetLease?.release();
+
     unmountResult = undefined;
   }
 
@@ -165,6 +166,7 @@ export function mountPluginWithContext(
     }
 
     contextDisposed = true;
+
     contextHandle.dispose(reason);
   };
 
@@ -211,6 +213,7 @@ export function mountPluginWithContext(
 
       if (mounted !== null) {
         cleanupMountedPlugin(mounted, container, unmountOptions, true);
+
         mounted = null;
 
         return;

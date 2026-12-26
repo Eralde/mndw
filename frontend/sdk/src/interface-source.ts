@@ -70,6 +70,7 @@ export class InterfaceWriteError extends Error {
     const paths = errors.map((failure) => failure.query.path).join(', ');
 
     super(`Interface write failed: ${paths}`, options);
+
     this.name = 'InterfaceWriteError';
     this.errors = errors;
     this.replies = replies;

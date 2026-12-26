@@ -126,11 +126,14 @@ let pendingPersist: {tiles: PersistedGridTile[]; mobileOrder: string[]} | null =
 {
   const listOutcome = getPluginLoadListOutcome();
   const entries = listOutcome === 'ok' ? getPluginListSnapshot() ?? [] : [];
-  const layout = loadDashboardLayout(resolveWidgetSize, {
-    listOutcome,
-    getPlugin: getPluginLoadState,
-    entries,
-  });
+  const layout = loadDashboardLayout(
+    resolveWidgetSize,
+    {
+      listOutcome,
+      getPlugin: getPluginLoadState,
+      entries,
+    },
+  );
 
   if (layout !== null) {
     tiles = layout.tiles;
@@ -229,6 +232,7 @@ function persistNow(
 ): void {
   if (getPluginLoadListOutcome() !== 'ok') {
     clearTimeout(debounceTimer);
+
     pendingPersist = null;
 
     return;
@@ -279,6 +283,7 @@ function finalizePendingRemoval(): void {
   }
 
   pendingRemoval = null;
+
   clearInstanceStorage(pending.pluginName, pending.instanceId);
 
   if (pending.mountSettlement !== null) {
@@ -308,8 +313,11 @@ function undoPendingRemoval(): void {
 
   pendingRemoval = null;
   tiles = [...tiles];
+
   tiles.splice(Math.min(pending.tileIndex, tiles.length), 0, pending.tile);
+
   mobileOrder = [...mobileOrder];
+
   mobileOrder.splice(
     Math.min(pending.mobileIndex, mobileOrder.length),
     0,
@@ -347,6 +355,7 @@ function handleWidgetRemoved(
   // A keyed toast is replaced in place. Dispose the previous removed instance first
   // so its storage cannot survive past the only Undo action that referred to it.
   finalizePendingRemoval();
+
   const controller = getTileController(tileId);
   const mountSettlement = controller?.handle?.whenReady() ?? null;
   const instanceId = `${parsed.pluginName}:${parsed.counter}`;
@@ -632,16 +641,21 @@ async function revealAddedTile(tileId: string): Promise<void> {
   }
 
   highlightedAddedTile = tile;
+
   tile.classList.add('mndw-grid-tile--newly-added');
-  addedTileHighlightTimer = setTimeout(() => {
-    tile.classList.remove('mndw-grid-tile--newly-added');
 
-    if (highlightedAddedTile === tile) {
-      highlightedAddedTile = undefined;
-    }
+  addedTileHighlightTimer = setTimeout(
+    () => {
+      tile.classList.remove('mndw-grid-tile--newly-added');
 
-    addedTileHighlightTimer = undefined;
-  }, 1600);
+      if (highlightedAddedTile === tile) {
+        highlightedAddedTile = undefined;
+      }
+
+      addedTileHighlightTimer = undefined;
+    },
+    1600,
+  );
 }
 
 function openAddWidgetModal(): void {
@@ -728,6 +742,7 @@ const handleBreakpointChange = (event: MediaQueryListEvent): void => {
 
   if (!event.matches) {
     orderOverlaySession?.close();
+
     orderOverlaySession = null;
     orderOverlayOpen = false;
   }
@@ -843,6 +858,7 @@ $effect(() => {
     ) {
       const layoutChanged = reconcileTilesWithPluginList();
       hasReconciledSuccessfulPluginList = true;
+
       syncDesktopGridToTiles();
 
       if (layoutChanged) {
@@ -878,7 +894,9 @@ onMount(() => {
 
   return () => {
     removalHoverGuard?.dispose();
+
     removalHoverGuard = undefined;
+
     mobileQuery.removeEventListener('change', handleBreakpointChange);
     window.removeEventListener('pagehide', handlePageHide);
   };
@@ -895,6 +913,7 @@ onDestroy(() => {
   }
 
   highlightedAddedTile?.classList.remove('mndw-grid-tile--newly-added');
+
   highlightedAddedTile = undefined;
 
   // Flush any pending layout change before host navigation tears down this page.

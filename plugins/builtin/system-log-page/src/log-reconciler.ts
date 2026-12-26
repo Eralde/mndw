@@ -23,6 +23,7 @@ export function createLogReconciler(maxLines = DEFAULT_MAX_LINES): LogReconciler
     records.clear();
     seenIds.clear();
     streamIds.clear();
+
     streamHighWaterMark = undefined;
   }
 
@@ -63,6 +64,7 @@ export function createLogReconciler(maxLines = DEFAULT_MAX_LINES): LogReconciler
       if (source === 'stream') {
         records.set(record.id, record);
         streamIds.add(record.id);
+
         streamHighWaterMark = Math.max(streamHighWaterMark ?? record.id, record.id);
       } else if (!streamIds.has(record.id)) {
         records.set(record.id, record);

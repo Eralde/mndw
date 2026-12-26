@@ -41,9 +41,13 @@ function mountTable(root: HTMLElement, demo: 'sorting' | 'visibility'): void {
   table.columns = columns;
   table.rows = rows;
   table.sort = {columnId: 'traffic', direction: 'desc'};
-  table.addEventListener('mndwsortchange', (event: Event): void => {
-    table.sort = (event as CustomEvent<MndwSortChangeDetail>).detail.sort;
-  });
+
+  table.addEventListener(
+    'mndwsortchange',
+    (event: Event): void => {
+      table.sort = (event as CustomEvent<MndwSortChangeDetail>).detail.sort;
+    },
+  );
 
   root.appendChild(table);
 }
@@ -75,8 +79,18 @@ const EVENT_MESSAGES = [
 const EVENT_START = Date.UTC(2026, 0, 1);
 
 const eventColumns: Column<EventRow>[] = [
-  {id: 'id', label: 'Event', accessor: 'id', nowrap: true},
-  {id: 'time', label: 'Time (UTC)', accessor: 'time', nowrap: true},
+  {
+    id: 'id',
+    label: 'Event',
+    accessor: 'id',
+    nowrap: true,
+  },
+  {
+    id: 'time',
+    label: 'Time (UTC)',
+    accessor: 'time',
+    nowrap: true,
+  },
   {
     id: 'level',
     label: 'Level',
@@ -88,21 +102,28 @@ const eventColumns: Column<EventRow>[] = [
       return {text: level, tone: level === 'error' ? 'danger' : level === 'warning' ? 'warning' : 'neutral'};
     },
   },
-  {id: 'message', label: 'Message', accessor: 'message'},
+  {
+    id: 'message',
+    label: 'Message',
+    accessor: 'message',
+  },
 ];
 
 function buildEvents(): EventRow[] {
-  return Array.from({length: EVENT_COUNT}, (_value, index) => {
-    const number = index + 1;
-    const time = new Date(EVENT_START + number * 17_000).toISOString();
+  return Array.from(
+    {length: EVENT_COUNT},
+    (_value, index) => {
+      const number = index + 1;
+      const time = new Date(EVENT_START + number * 17_000).toISOString();
 
-    return {
-      id: `event-${number}`,
-      time: `${time.slice(0, 10)} ${time.slice(11, 19)}`,
-      level: number % 11 === 0 ? 'error' : number % 5 === 0 ? 'warning' : 'info',
-      message: EVENT_MESSAGES[number % EVENT_MESSAGES.length] ?? '',
-    };
-  });
+      return {
+        id: `event-${number}`,
+        time: `${time.slice(0, 10)} ${time.slice(11, 19)}`,
+        level: number % 11 === 0 ? 'error' : number % 5 === 0 ? 'warning' : 'info',
+        message: EVENT_MESSAGES[number % EVENT_MESSAGES.length] ?? '',
+      };
+    },
+  );
 }
 
 /**
@@ -133,7 +154,9 @@ export function mountVirtualization(root: HTMLElement): () => void {
   input.setAttribute('min', '1');
   input.setAttribute('max', String(EVENT_COUNT));
   input.setAttribute('value', '2500');
+
   jump.textContent = 'Jump to row';
+
   field.appendChild(input);
   controls.append(field, jump);
 
@@ -151,11 +174,14 @@ export function mountVirtualization(root: HTMLElement): () => void {
     counter.textContent = `Rendered rows: ${rendered} of ${EVENT_COUNT.toLocaleString('en-US')}`;
   };
 
-  jump.addEventListener('click', () => {
-    const number = Math.min(EVENT_COUNT, Math.max(1, Math.round(Number(input.value)) || 1));
+  jump.addEventListener(
+    'click',
+    () => {
+      const number = Math.min(EVENT_COUNT, Math.max(1, Math.round(Number(input.value)) || 1));
 
-    table.scrollToRow(`event-${number}`, {align: 'center'});
-  });
+      table.scrollToRow(`event-${number}`, {align: 'center'});
+    },
+  );
 
   wrapper.append(style, controls, table, counter);
   root.appendChild(wrapper);
@@ -170,12 +196,14 @@ export function mountVirtualization(root: HTMLElement): () => void {
       }
 
       observer = new MutationObserver(showRenderedCount);
+
       observer.observe(table.shadowRoot, {childList: true, subtree: true});
       showRenderedCount();
     });
 
   return (): void => {
     disposed = true;
+
     observer?.disconnect();
   };
 }

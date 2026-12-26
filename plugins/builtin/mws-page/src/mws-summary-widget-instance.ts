@@ -19,22 +19,25 @@ export function createMwsSummaryWidgetInstance(
 
   el.dataset.mndwTheme = ctx.appearance.theme;
 
-  return createAngularPluginInstance(el, {
-    rootComponent: MwsSummaryWidgetComponent,
-    providers: [
-      {provide: RCI_MANAGER, useValue: ctx.device.rci},
-      {provide: HOST_NAVIGATION, useValue: ctx.navigation},
-      {provide: MWS_WIDGET_HAS_COMPONENT, useValue: ctx.device.info.hasComponent('mws')},
-      {provide: MWS_WIDGET_CONTROLLER_NAME, useValue: ctx.device.info.deviceName},
-      MwsApiService,
-      MwsSummaryWidgetService,
-      provideTranslator(ctx.i18n),
-    ],
-    configure: ({component}) => {
-      component.setInput('tile', ctx.tile);
+  return createAngularPluginInstance(
+    el,
+    {
+      rootComponent: MwsSummaryWidgetComponent,
+      providers: [
+        {provide: RCI_MANAGER, useValue: ctx.device.rci},
+        {provide: HOST_NAVIGATION, useValue: ctx.navigation},
+        {provide: MWS_WIDGET_HAS_COMPONENT, useValue: ctx.device.info.hasComponent('mws')},
+        {provide: MWS_WIDGET_CONTROLLER_NAME, useValue: ctx.device.info.deviceName},
+        MwsApiService,
+        MwsSummaryWidgetService,
+        provideTranslator(ctx.i18n),
+      ],
+      configure: ({component}) => {
+        component.setInput('tile', ctx.tile);
+      },
+      onUnmount: () => {
+        themeSubscription.unsubscribe();
+      },
     },
-    onUnmount: () => {
-      themeSubscription.unsubscribe();
-    },
-  });
+  );
 }

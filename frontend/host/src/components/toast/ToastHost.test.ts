@@ -32,7 +32,9 @@ describe('ToastHost', () => {
   beforeEach(() => {
     mobileState.matches = false;
     target = document.createElement('div');
+
     document.body.appendChild(target);
+
     store = new ToastStore();
   });
 
@@ -48,6 +50,7 @@ describe('ToastHost', () => {
 
   function render(): void {
     app = mount(ToastHost, {target, props: {store}});
+
     flushSync();
   }
 

@@ -141,10 +141,15 @@ export async function packAll(options: {
     process.stdout.write(`${tarball}: no problems\n`);
   }
 
-  run('pnpm', ['--filter', '@mndw/cli', 'exec', 'vitest', 'run', 'src/cli-tarball.test.ts'], plan.repositoryRoot, {
-    ...process.env,
-    MNDW_CLI_TARBALL: plan.cliTarball,
-  });
+  run(
+    'pnpm',
+    ['--filter', '@mndw/cli', 'exec', 'vitest', 'run', 'src/cli-tarball.test.ts'],
+    plan.repositoryRoot,
+    {
+      ...process.env,
+      MNDW_CLI_TARBALL: plan.cliTarball,
+    },
+  );
 
   return plan;
 }
@@ -157,6 +162,7 @@ if (isMainModule(import.meta.url, process.argv[1])) {
   })
     .catch((error: unknown) => {
       console.error(error instanceof Error ? error.message : error);
+
       process.exitCode = 1;
     });
 }

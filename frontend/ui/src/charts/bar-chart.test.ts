@@ -17,7 +17,9 @@ defineComponents([MNDW_BAR_CHART_TAG, MndwBarChart]);
 
 afterEach(() => {
   setMndwUiLocale('en');
+
   document.body.innerHTML = '';
+
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -49,27 +51,35 @@ function dispatchPointer(target: Element, type: ChartPointerEvent, init: Pointer
     const group = target.parentElement;
 
     if (svg !== null) {
-      Object.defineProperty(svg, 'createSVGPoint', {
-        configurable: true,
-        value: () => {
-          const point = {
-            ['x']: 0,
-            ['y']: 0,
-            matrixTransform() {
-              return {['x']: Reflect.get(this, 'x'), ['y']: Reflect.get(this, 'y')};
-            },
-          };
+      Object.defineProperty(
+        svg,
+        'createSVGPoint',
+        {
+          configurable: true,
+          value: () => {
+            const point = {
+              ['x']: 0,
+              ['y']: 0,
+              matrixTransform() {
+                return {['x']: Reflect.get(this, 'x'), ['y']: Reflect.get(this, 'y')};
+              },
+            };
 
-          return point;
+            return point;
+          },
         },
-      });
+      );
     }
 
     if (group !== null) {
-      Object.defineProperty(group, 'getScreenCTM', {
-        configurable: true,
-        value: () => ({inverse: () => ({})}),
-      });
+      Object.defineProperty(
+        group,
+        'getScreenCTM',
+        {
+          configurable: true,
+          value: () => ({inverse: () => ({})}),
+        },
+      );
     }
   }
 
@@ -466,6 +476,7 @@ describe('<mndw-bar-chart>', () => {
     const element = await mount();
 
     element.setAttribute('empty-label', 'Nothing to display');
+
     element.points = [{time: Number.NaN, value: 1}];
     await element.updateComplete;
 
@@ -704,9 +715,11 @@ describe('<mndw-bar-chart>', () => {
     // reconnected element, so leaving it set lets broken code pass. Proving re-observation
     // requires a NEW observer to repopulate `callback`.
     element.remove();
+
     callback = () => {
       throw new Error('stale resize observer callback');
     };
+
     document.body.append(element);
     await element.updateComplete; // hostConnected requested an update; flush the redraw
 
@@ -820,6 +833,7 @@ describe('<mndw-bar-chart>', () => {
     const element = await mount();
 
     stubLabelLineHeight(40);
+
     element.points = points;
     await element.updateComplete;
 
@@ -833,6 +847,7 @@ describe('<mndw-bar-chart>', () => {
     const element = await mount();
 
     stubAxisWidths(element, {value: 100});
+
     element.points = points;
     await element.updateComplete;
 
@@ -846,10 +861,12 @@ describe('<mndw-bar-chart>', () => {
 
     stubAxisWidths(element, {value: 30});
     stubLabelLineHeight(30);
+
     element.valueDomain = {min: 0, max: 100};
     element.points = points;
     await element.updateComplete;
     resizeContainer(element, 320, 40);
+
     element.points = [...points];
     await element.updateComplete;
 
@@ -867,12 +884,14 @@ describe('<mndw-bar-chart>', () => {
     const element = await mount();
 
     stubAxisWidths(element, {value: 30, time: 40});
+
     element.points = fivePoints;
     await element.updateComplete;
 
     expect(renderedLabels(element, 'time')).toHaveLength(5);
 
     resizeContainer(element, 200, 133);
+
     element.points = [...fivePoints];
     await element.updateComplete;
 
@@ -890,6 +909,7 @@ describe('<mndw-bar-chart>', () => {
 
     stubAxisWidths(element, {value: 30, time: 70});
     resizeContainer(element, 270, 150);
+
     element.points = fivePoints;
     await element.updateComplete;
 

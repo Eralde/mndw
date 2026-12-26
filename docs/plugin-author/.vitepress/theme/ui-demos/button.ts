@@ -28,10 +28,14 @@ export function mount(root: HTMLElement): void {
       button.setAttribute('aria-pressed', String(shown));
       icon.setAttribute('name', view.icon);
       button.appendChild(icon);
-      button.addEventListener('click', () => {
-        shown = !shown;
-        button.setAttribute('aria-pressed', String(shown));
-      });
+      button.addEventListener(
+        'click',
+        () => {
+          shown = !shown;
+
+          button.setAttribute('aria-pressed', String(shown));
+        },
+      );
       toolbar.appendChild(button);
     }
   }

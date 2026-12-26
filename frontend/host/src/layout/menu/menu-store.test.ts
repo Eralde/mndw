@@ -354,6 +354,7 @@ describe('MenuStore', () => {
       const {store, available} = await setup();
 
       available.items = [...ALL, {id: 'plugin:beta', label: 'Beta'}];
+
       store.edit((layout) => moveDown(layout, 'host:dashboard'));
 
       expect(ids(store.layout)).toEqual(['host:packages', 'host:dashboard', 'plugin:alpha', 'plugin:beta']);
@@ -370,6 +371,7 @@ describe('MenuStore', () => {
       expect(ids(store.layout)).toContain('plugin:gone');
 
       installed.ids = new Set(available.items.map(({id}) => id));
+
       store.edit((layout) => moveDown(layout, 'host:dashboard'));
 
       expect(ids(store.layout)).not.toContain('plugin:gone');
@@ -681,18 +683,24 @@ describe('MenuStore', () => {
 
     it('reads the stored state when the store is made', async () => {
       const storage = new Map([['mndw:menu:collapsed', '["g-two","not-a-group",7]']]);
-      const {store} = await setup(WITH_GROUPS, {
-        storage: {getItem: (key) => storage.get(key) ?? null, setItem: () => {}},
-      });
+      const {store} = await setup(
+        WITH_GROUPS,
+        {
+          storage: {getItem: (key) => storage.get(key) ?? null, setItem: () => {}},
+        },
+      );
 
       expect(store.isCollapsed('g-two')).toBe(true);
       expect(store.isCollapsed('g-one')).toBe(false);
     });
 
     it('ignores storage that is not a list', async () => {
-      const {store} = await setup(WITH_GROUPS, {
-        storage: {getItem: () => '{"g-one":true}', setItem: () => {}},
-      });
+      const {store} = await setup(
+        WITH_GROUPS,
+        {
+          storage: {getItem: () => '{"g-one":true}', setItem: () => {}},
+        },
+      );
 
       expect(store.isCollapsed('g-one')).toBe(false);
     });
@@ -766,6 +774,7 @@ describe('MenuStore icon library', () => {
 
   afterEach(() => {
     checkThrows.value = false;
+
     vi.useRealTimers();
   });
 

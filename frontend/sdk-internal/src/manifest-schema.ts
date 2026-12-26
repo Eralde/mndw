@@ -20,9 +20,12 @@ const strictObjectError = (scope: 'manifest' | 'size' | 'widget'): $ZodErrorMap 
   return `${scope} contains unknown field "${key}"`;
 };
 
-const pluginNameSchema = z.string().regex(/^[a-z0-9][a-z0-9-]*$/, {
-  message: 'name must be lowercase alphanumeric with hyphens (e.g. my-widget)',
-});
+const pluginNameSchema = z.string().regex(
+  /^[a-z0-9][a-z0-9-]*$/,
+  {
+    message: 'name must be lowercase alphanumeric with hyphens (e.g. my-widget)',
+  },
+);
 
 const safeRelativePath = (value: string): boolean => {
   return !value.startsWith('/')
@@ -179,19 +182,25 @@ const safeBackendRoutePath = (value: string): boolean => {
 const commandSchema = safeRelativePathSchema
   .regex(/^backend\//, {message: 'command must start with backend/'})
   .refine(hasFileName, {message: 'command must include a file name'})
-  .refine((command) => {
-    return !command.split('/').some((segment) => segment === '.' || segment === '..');
-  }, {message: 'command must not contain dot segments'});
+  .refine(
+    (command) => {
+      return !command.split('/').some((segment) => segment === '.' || segment === '..');
+    },
+    {message: 'command must not contain dot segments'},
+  );
 
 const literalArgumentSchema = z.string()
   .min(1)
-  .refine((value) => {
-    return [...value].every((character) => {
-      const codePoint = character.codePointAt(0) ?? 0;
+  .refine(
+    (value) => {
+      return [...value].every((character) => {
+        const codePoint = character.codePointAt(0) ?? 0;
 
-      return codePoint > 0x1f && codePoint !== 0x7f;
-    });
-  }, {message: 'args must not contain control characters'});
+        return codePoint > 0x1f && codePoint !== 0x7f;
+      });
+    },
+    {message: 'args must not contain control characters'},
+  );
 
 // Ceilings the plugin host enforces; the manifest refuses a larger value instead of the host failing the start.
 const MAX_ROUTE_BODY_BYTES = 1_048_576;
@@ -271,9 +280,12 @@ const execBackendSchema = z.object({
     validateRoutes(backend.routes, ctx);
   });
 
-const hostServiceNameSchema = z.string().regex(/^[a-z][a-z0-9]*$/, {
-  message: 'hostServices names must match ^[a-z][a-z0-9]*$',
-});
+const hostServiceNameSchema = z.string().regex(
+  /^[a-z][a-z0-9]*$/,
+  {
+    message: 'hostServices names must match ^[a-z][a-z0-9]*$',
+  },
+);
 
 // Syntax only: a name or a version this release does not know is valid here, so a plugin that needs a later
 // service can be reported as incompatible by the daemon instead of invalid.
@@ -284,9 +296,12 @@ const hostServicesSchema = z.record(
 );
 
 /** Runtime names for a service backend; the management list's decoder reuses them. */
-export const backendRuntimeSchema = z.enum(BACKEND_RUNTIMES, {
-  error: 'backend.runtime must be \'native-standalone\', \'native-guest\', or \'embedded-lua\'',
-});
+export const backendRuntimeSchema = z.enum(
+  BACKEND_RUNTIMES,
+  {
+    error: 'backend.runtime must be \'native-standalone\', \'native-guest\', or \'embedded-lua\'',
+  },
+);
 
 const serviceBackendSchema = z.object({
   kind: z.literal('service'),
@@ -303,9 +318,12 @@ const serviceBackendSchema = z.object({
   command: commandSchema,
   args: z.array(literalArgumentSchema).optional(),
   packages: z.array(packageSchema).optional(),
-  routes: z.array(z.discriminatedUnion('transport', [httpRouteSchema, websocketRouteSchema])).min(1, {
-    message: 'backend.routes must contain at least one route',
-  }),
+  routes: z.array(z.discriminatedUnion('transport', [httpRouteSchema, websocketRouteSchema])).min(
+    1,
+    {
+      message: 'backend.routes must contain at least one route',
+    },
+  ),
 }).strict()
   .superRefine((backend, ctx) => {
     validateRoutes(backend.routes, ctx);
@@ -352,13 +370,16 @@ const versionField = z.string()
 const labelField = z.string().min(1)
   .describe('Human-readable name shown in the dashboard or navigation.');
 const descriptionField = z.string()
-  .refine((value) => {
-    const codePointCount = Array.from(value).length;
+  .refine(
+    (value) => {
+      const codePointCount = Array.from(value).length;
 
-    return codePointCount >= 1 && codePointCount <= 160;
-  }, {
-    message: 'Description must contain between 1 and 160 Unicode code points.',
-  })
+      return codePointCount >= 1 && codePointCount <= 160;
+    },
+    {
+      message: 'Description must contain between 1 and 160 Unicode code points.',
+    },
+  )
   .meta({minLength: 1, maxLength: 160})
   .describe('Optional plain-text description in the plugin default language.');
 const entryField = pluginEntrySchema.describe('Relative path to the bundled entry module.');
@@ -402,20 +423,29 @@ const capabilitiesSchema = z.array(capabilitySchema).superRefine((capabilities, 
   }
 });
 
-const sizeSchema = z.object({
-  w: gridColumns,
-  h: gridRows,
-  minW: gridColumns.optional(),
-  minH: gridRows.optional(),
-}, {error: strictObjectError('size')}).strict()
-  .refine((size) => size.minW === undefined || size.minW <= size.w, {
-    message: 'size.minW must be less than or equal to size.w',
-    path: ['minW'],
-  })
-  .refine((size) => size.minH === undefined || size.minH <= size.h, {
-    message: 'size.minH must be less than or equal to size.h',
-    path: ['minH'],
-  });
+const sizeSchema = z.object(
+  {
+    w: gridColumns,
+    h: gridRows,
+    minW: gridColumns.optional(),
+    minH: gridRows.optional(),
+  },
+  {error: strictObjectError('size')},
+).strict()
+  .refine(
+    (size) => size.minW === undefined || size.minW <= size.w,
+    {
+      message: 'size.minW must be less than or equal to size.w',
+      path: ['minW'],
+    },
+  )
+  .refine(
+    (size) => size.minH === undefined || size.minH <= size.h,
+    {
+      message: 'size.minH must be less than or equal to size.h',
+      path: ['minH'],
+    },
+  );
 
 const pageRouteSchema = z.string().regex(/^\/[^/?#*]+$/)
   .refine((route) => !isReservedPageRoute(route), {message: 'route is reserved by the host'});
@@ -452,26 +482,35 @@ const requireServiceBackendForDeviceConditions = (
   }
 };
 
-const widgetManifestSchema = z.object({
-  ...baseFields,
-  type: z.literal('widget'),
-  size: sizeSchema,
-}, {error: strictObjectError('manifest')}).strict()
+const widgetManifestSchema = z.object(
+  {
+    ...baseFields,
+    type: z.literal('widget'),
+    size: sizeSchema,
+  },
+  {error: strictObjectError('manifest')},
+).strict()
   .superRefine(requireServiceBackendForDeviceConditions);
 
-const pageWidgetSchema = z.object({
-  size: sizeSchema,
-}, {error: strictObjectError('widget')}).strict()
+const pageWidgetSchema = z.object(
+  {
+    size: sizeSchema,
+  },
+  {error: strictObjectError('widget')},
+).strict()
   .optional();
 
-const pageManifestSchema = z.object({
-  ...baseFields,
-  type: z.literal('page'),
-  route: pageRouteSchema,
-  frame: z.boolean().optional()
-    .describe('Whether the host renders a frame around the page.'),
-  widget: pageWidgetSchema,
-}, {error: strictObjectError('manifest')}).strict()
+const pageManifestSchema = z.object(
+  {
+    ...baseFields,
+    type: z.literal('page'),
+    route: pageRouteSchema,
+    frame: z.boolean().optional()
+      .describe('Whether the host renders a frame around the page.'),
+    widget: pageWidgetSchema,
+  },
+  {error: strictObjectError('manifest')},
+).strict()
   .superRefine(requireServiceBackendForDeviceConditions);
 
 export const pluginManifestSchema = z.discriminatedUnion('type', [widgetManifestSchema, pageManifestSchema]);

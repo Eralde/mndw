@@ -34,6 +34,7 @@ export interface MacBandRestriction {
 export class ClientWifiLimitsParseError extends MwsApiParseError {
   public constructor(message: string) {
     super(message);
+
     this.name = 'ClientWifiLimitsParseError';
   }
 }

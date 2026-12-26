@@ -46,11 +46,14 @@ function mountModal(
 
   document.body.appendChild(target);
 
-  const component = mount(BackendApprovalModal, {
-    target,
-    props: {entry: shown, close},
-    context: createHostServicesContext(services),
-  });
+  const component = mount(
+    BackendApprovalModal,
+    {
+      target,
+      props: {entry: shown, close},
+      context: createHostServicesContext(services),
+    },
+  );
 
   flushSync();
 
@@ -236,6 +239,7 @@ describe('BackendApprovalModal update mode', () => {
 
   afterEach(() => {
     document.body.innerHTML = '';
+
     openHostModal.mockReset();
   });
 
@@ -263,20 +267,23 @@ describe('BackendApprovalModal update mode', () => {
   });
 
   it('lists what changed, including the files the backend can read, and asks for approval', () => {
-    const shown = withPendingUpdate(installed, {
-      changes: {
-        needsApproval: true,
-        backendFiles: false,
-        otherFiles: true,
-        backendSettings: ['command', 'packages'],
-        addedCapabilities: ['exec:./probe'],
-        removedCapabilities: ['persistent-rci-session:read'],
+    const shown = withPendingUpdate(
+      installed,
+      {
+        changes: {
+          needsApproval: true,
+          backendFiles: false,
+          otherFiles: true,
+          backendSettings: ['command', 'packages'],
+          addedCapabilities: ['exec:./probe'],
+          removedCapabilities: ['persistent-rci-session:read'],
+        },
+        entry: {
+          capabilities: ['exec:./probe'],
+          backend: {routes: {export: {transport: 'http', method: 'POST', path: 'export'}}},
+        },
       },
-      entry: {
-        capabilities: ['exec:./probe'],
-        backend: {routes: {export: {transport: 'http', method: 'POST', path: 'export'}}},
-      },
-    });
+    );
     const {component, target} = mountModal(vi.fn(), shown);
 
     expect(text(target)).toContain('Other plugin files changed; this backend can read them');
@@ -296,10 +303,13 @@ describe('BackendApprovalModal update mode', () => {
 
   it('shows no risk warning and offers a plain confirmation when nothing the backend runs changed', () => {
     const close = vi.fn();
-    const shown = withPendingUpdate(installed, {
-      needsApproval: false,
-      changes: {needsApproval: false, backendFiles: false, otherFiles: false},
-    });
+    const shown = withPendingUpdate(
+      installed,
+      {
+        needsApproval: false,
+        changes: {needsApproval: false, backendFiles: false, otherFiles: false},
+      },
+    );
     const {component, target} = mountModal(close, shown);
 
     expect(target.querySelector('.mndw-plugin-risk-warning')).toBeNull();
@@ -316,10 +326,13 @@ describe('BackendApprovalModal update mode', () => {
   });
 
   it('renders no empty list when only capabilities changed, and puts the name where the language wants it', async () => {
-    const shown = withPendingUpdate(installed, {
-      changes: {needsApproval: true, backendFiles: false, otherFiles: false,
-        addedCapabilities: ['persistent-rci-session:read']},
-    });
+    const shown = withPendingUpdate(
+      installed,
+      {
+        changes: {needsApproval: true, backendFiles: false, otherFiles: false,
+          addedCapabilities: ['persistent-rci-session:read']},
+      },
+    );
     const {component, target} = mountModal(vi.fn(), shown);
 
     try {

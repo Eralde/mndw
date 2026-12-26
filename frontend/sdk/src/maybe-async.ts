@@ -46,6 +46,7 @@ export function resolveMaybeAsync<T>(produce: () => MaybeAsync<T>, signal: Abort
       }
 
       settled = true;
+
       listening.abort();
       subscription?.unsubscribe();
       resolve(outcome);

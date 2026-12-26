@@ -12,23 +12,31 @@ let app: VueApp | null = null;
 
 afterEach(() => {
   app?.unmount();
+
   app = null;
+
   host?.remove();
 });
 
 function mountSettings(onChange: ReturnType<typeof vi.fn>): void {
   host = document.createElement('div');
+
   document.body.append(host);
-  app = createApp(SectionSettings, {
-    visibility: {cpu: true, ram: false, identity: true},
-    onChange,
-    translator: useTranslator(createTestI18n({
-      sections: 'Sections',
-      cpu: 'CPU',
-      ram: 'RAM',
-      identity: 'Identity',
-    })),
-  });
+
+  app = createApp(
+    SectionSettings,
+    {
+      visibility: {cpu: true, ram: false, identity: true},
+      onChange,
+      translator: useTranslator(createTestI18n({
+        sections: 'Sections',
+        cpu: 'CPU',
+        ram: 'RAM',
+        identity: 'Identity',
+      })),
+    },
+  );
+
   app.mount(host);
 }
 
@@ -52,6 +60,7 @@ describe('SectionSettings', () => {
     }
 
     checkbox.checked = false;
+
     checkbox.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(onChange).toHaveBeenCalledWith('cpu', false);

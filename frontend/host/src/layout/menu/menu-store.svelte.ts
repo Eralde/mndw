@@ -480,14 +480,18 @@ export class MenuStore {
   /** Forgets the session: the menu, the history, the timers and the listeners. Called at logout. */
   public clear(): void {
     this.session += 1;
+
     this.cancelSaveTimer();
     this.cancelSavedTimer();
     this.removeListeners?.();
+
     this.removeListeners = undefined;
     this.inFlight = undefined;
     this.loading = undefined;
+
     this.history.reset(null);
     this.stepNotes.clear();
+
     this.historyRevision += 1;
     this.layoutValue = null;
     this.loadStateValue = 'idle';
@@ -522,7 +526,9 @@ export class MenuStore {
         }
 
         this.loading = undefined;
+
         this.adopt(stored);
+
         this.loadStateValue = 'ready';
       },
       () => {
@@ -609,6 +615,7 @@ export class MenuStore {
   private adopt(stored: MenuState): void {
     this.history.reset(stored);
     this.stepNotes.clear();
+
     this.historyRevision += 1;
     this.layoutValue = stored;
     this.revision += 1;
@@ -630,8 +637,11 @@ export class MenuStore {
     this.layoutValue = next;
     this.historyRevision += 1;
     this.revision += 1;
+
     this.cancelSavedTimer();
+
     this.saveStateValue = 'saving';
+
     this.writeCollapsed();
 
     if (!immediate) {
@@ -646,11 +656,14 @@ export class MenuStore {
   private scheduleSave(): void {
     this.cancelSaveTimer();
 
-    this.saveTimer = setTimeout(() => {
-      this.saveTimer = undefined;
+    this.saveTimer = setTimeout(
+      () => {
+        this.saveTimer = undefined;
 
-      void this.flush();
-    }, MENU_SAVE_DELAY_MS);
+        void this.flush();
+      },
+      MENU_SAVE_DELAY_MS,
+    );
   }
 
   private cancelSaveTimer(): void {
@@ -698,13 +711,16 @@ export class MenuStore {
     }
 
     this.saveStateValue = 'saved';
-    this.savedTimer = setTimeout(() => {
-      this.savedTimer = undefined;
+    this.savedTimer = setTimeout(
+      () => {
+        this.savedTimer = undefined;
 
-      if (this.saveStateValue === 'saved') {
-        this.saveStateValue = 'idle';
-      }
-    }, MENU_SAVED_VISIBLE_MS);
+        if (this.saveStateValue === 'saved') {
+          this.saveStateValue = 'idle';
+        }
+      },
+      MENU_SAVED_VISIBLE_MS,
+    );
   }
 
   private send(snapshot: MenuState, keepalive: boolean): Promise<void> {

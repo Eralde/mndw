@@ -177,6 +177,7 @@ function readCentralDirectoryMetadata(data: Uint8Array, label: string): Map<stri
     }
 
     metadata.set(name, {name, uncompressedSize, checksum});
+
     offset = next;
   }
 
@@ -258,42 +259,46 @@ export function readArchiveEntries(data: Uint8Array, label = 'archive'): Readonl
     const fileNames = new Set<string>();
     const entryPaths = new Map<string, boolean>();
 
-    const unzipped = unzipSync(data, {
-      filter: (file) => {
-        count += 1;
+    const unzipped = unzipSync(
+      data,
+      {
+        filter: (file) => {
+          count += 1;
 
-        if (count > MAX_ENTRIES) {
-          throw new CliError(`${label}: archive has more than ${MAX_ENTRIES} entries`);
-        }
+          if (count > MAX_ENTRIES) {
+            throw new CliError(`${label}: archive has more than ${MAX_ENTRIES} entries`);
+          }
 
-        const directory = assertSafeEntryPath(file.name, label);
-        const path = directory ? file.name.slice(0, -1) : file.name;
+          const directory = assertSafeEntryPath(file.name, label);
+          const path = directory ? file.name.slice(0, -1) : file.name;
 
-        if (hasPathConflict(entryPaths, path, directory)) {
-          throw new CliError(
-            `${label}: archive entry ${JSON.stringify(file.name)} conflicts with another file or directory`,
-          );
-        }
+          if (hasPathConflict(entryPaths, path, directory)) {
+            throw new CliError(
+              `${label}: archive entry ${JSON.stringify(file.name)} conflicts with another file or directory`,
+            );
+          }
 
-        entryPaths.set(path, directory);
-        filteredNames.add(file.name);
+          entryPaths.set(path, directory);
+          filteredNames.add(file.name);
 
-        if (directory) {
-          return false;
-        }
+          if (directory) {
+            return false;
+          }
 
-        fileNames.add(file.name);
-        total += file.originalSize;
+          fileNames.add(file.name);
 
-        if (total > MAX_UNCOMPRESSED_BYTES) {
-          throw new CliError(
-            `${label}: archive exceeds uncompressed size limit (${MAX_UNCOMPRESSED_BYTES} bytes)`,
-          );
-        }
+          total += file.originalSize;
 
-        return true;
+          if (total > MAX_UNCOMPRESSED_BYTES) {
+            throw new CliError(
+              `${label}: archive exceeds uncompressed size limit (${MAX_UNCOMPRESSED_BYTES} bytes)`,
+            );
+          }
+
+          return true;
+        },
       },
-    });
+    );
 
     return validateExtractedEntries(label, metadata, unzipped, filteredNames, fileNames, count);
   } catch (error) {

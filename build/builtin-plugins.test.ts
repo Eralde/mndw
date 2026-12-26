@@ -74,10 +74,14 @@ describe('granular built-in builders', () => {
     writeFileSync(join(fixture.pluginDir, 'package.json'), JSON.stringify({scripts: {build: 'vite build'}}));
 
     try {
-      await buildFrontend('sample', {sourceRoot: fixture.sourceRoot, distRoot: fixture.distRoot}, {
-        runStep: stepRecorder(steps),
-        promote: vi.fn(),
-      });
+      await buildFrontend(
+        'sample',
+        {sourceRoot: fixture.sourceRoot, distRoot: fixture.distRoot},
+        {
+          runStep: stepRecorder(steps),
+          promote: vi.fn(),
+        },
+      );
 
       expect(steps).toHaveLength(2);
       expect(argsText(stepAt(steps, 0))).toContain('pnpm run build');
@@ -93,10 +97,14 @@ describe('granular built-in builders', () => {
     const steps: CommandStep[] = [];
 
     try {
-      await buildBackend('sample', {sourceRoot: fixture.sourceRoot, distRoot: fixture.distRoot}, {
-        runStep: stepRecorder(steps),
-        promote: vi.fn(),
-      });
+      await buildBackend(
+        'sample',
+        {sourceRoot: fixture.sourceRoot, distRoot: fixture.distRoot},
+        {
+          runStep: stepRecorder(steps),
+          promote: vi.fn(),
+        },
+      );
 
       expect(steps).toHaveLength(2);
       expect(argsText(stepAt(steps, 0))).toContain('pnpm run build-backend');
@@ -113,9 +121,13 @@ describe('granular built-in builders', () => {
     writeFileSync(join(fixture.pluginDir, 'package.json'), JSON.stringify({scripts: {build: 'vite build'}}));
 
     try {
-      await buildOne('sample', {sourceRoot: fixture.sourceRoot, outputRoot: join(fixture.root, 'stage')}, {
-        runStep: stepRecorder(steps),
-      });
+      await buildOne(
+        'sample',
+        {sourceRoot: fixture.sourceRoot, outputRoot: join(fixture.root, 'stage')},
+        {
+          runStep: stepRecorder(steps),
+        },
+      );
 
       expect(steps).toHaveLength(2);
       expect(argsText(stepAt(steps, 0))).toContain('pnpm run build');
@@ -130,10 +142,14 @@ describe('granular built-in builders', () => {
     const promote = vi.fn();
 
     try {
-      await buildFrontend('sample', {sourceRoot: fixture.sourceRoot, distRoot: fixture.distRoot}, {
-        runStep: () => Promise.resolve(''),
-        promote,
-      });
+      await buildFrontend(
+        'sample',
+        {sourceRoot: fixture.sourceRoot, distRoot: fixture.distRoot},
+        {
+          runStep: () => Promise.resolve(''),
+          promote,
+        },
+      );
 
       expect(promote).toHaveBeenCalledWith(
         expect.stringMatching(/mndw-builtin-granular-[^/]+\/sample$/),
@@ -154,10 +170,14 @@ describe('granular built-in builders', () => {
     const promote = vi.fn();
 
     try {
-      await expect(buildBackend('sample', {sourceRoot: fixture.sourceRoot, distRoot: fixture.distRoot}, {
-        runStep: () => Promise.reject(new Error('failed build')),
-        promote,
-      })).rejects.toThrow('failed build');
+      await expect(buildBackend(
+        'sample',
+        {sourceRoot: fixture.sourceRoot, distRoot: fixture.distRoot},
+        {
+          runStep: () => Promise.reject(new Error('failed build')),
+          promote,
+        },
+      )).rejects.toThrow('failed build');
 
       expect(promote).not.toHaveBeenCalled();
       expect(readFileSync(join(existing, 'marker'), 'utf8')).toBe('last-good');

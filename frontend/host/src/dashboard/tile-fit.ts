@@ -60,6 +60,7 @@ function measureTile(item: GridItemHTMLElement, mount: HTMLElement): {
   try {
     mount.style.setProperty('height', 'auto');
     mount.style.setProperty('display', 'flow-root');
+
     contentPx = mount.getBoundingClientRect().height;
   } finally {
     restoreInlineProperty(mount.style, 'height', height, heightPriority);

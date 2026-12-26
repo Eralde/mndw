@@ -11,6 +11,7 @@ let isMobile = $state(mobileQuery.matches);
 
 const handleBreakpointChange = (event: MediaQueryListEvent): void => {
   isMobile = event.matches;
+
   store.setMaxToasts(event.matches ? 3 : 4);
 };
 
@@ -71,6 +72,7 @@ function swipeToDismiss(node: HTMLElement, params: SwipeParams) {
     startTime = event.timeStamp;
     dragging = true;
     node.style.transition = '';
+
     node.setPointerCapture(event.pointerId);
   };
 
@@ -107,6 +109,7 @@ function swipeToDismiss(node: HTMLElement, params: SwipeParams) {
   };
 
   node.style.touchAction = 'pan-y';
+
   node.addEventListener('pointerdown', onPointerDown);
   node.addEventListener('pointermove', onPointerMove);
   node.addEventListener('pointerup', onPointerUp);

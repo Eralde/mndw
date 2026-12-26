@@ -94,6 +94,7 @@ export class MndwEmptyState extends LitElement {
 
   constructor() {
     super();
+
     this.heading = '';
     this.text = '';
     this.compact = false;

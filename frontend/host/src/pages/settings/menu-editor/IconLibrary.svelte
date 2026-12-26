@@ -44,14 +44,17 @@ async function remove(icon: UploadedMenuIcon, index: number): Promise<void> {
 
   deleteError = '';
 
-  const confirmed = await confirmHost(services.hostOverlay, {
-    title: hostT(`${T}icon-delete-title`, {name: icon.name}),
-    message: groups.length > 0
-      ? hostT(`${T}icon-delete-used`, {groups: groups.join(', ')})
-      : hostT(`${T}icon-delete-unused`),
-    confirmLabel: hostT(`${T}icon-delete-confirm`),
-    danger: true,
-  });
+  const confirmed = await confirmHost(
+    services.hostOverlay,
+    {
+      title: hostT(`${T}icon-delete-title`, {name: icon.name}),
+      message: groups.length > 0
+        ? hostT(`${T}icon-delete-used`, {groups: groups.join(', ')})
+        : hostT(`${T}icon-delete-unused`),
+      confirmLabel: hostT(`${T}icon-delete-confirm`),
+      danger: true,
+    },
+  );
 
   if (!confirmed) {
     return;

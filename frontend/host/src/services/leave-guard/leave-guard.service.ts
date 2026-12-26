@@ -187,6 +187,7 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
 
     pending = undefined;
     generation += 1;
+
     previous.controller.abort();
     settle(previous, false);
   };
@@ -285,6 +286,7 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
 
     if (installedWindow !== undefined && clickClearTimer !== undefined) {
       installedWindow.clearTimeout(clickClearTimer);
+
       clickClearTimer = undefined;
     }
 
@@ -295,13 +297,16 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
     }
 
     capturedLink = link;
-    clickClearTimer = installedWindow?.setTimeout(() => {
-      if (capturedLink === link) {
-        capturedLink = undefined;
-      }
+    clickClearTimer = installedWindow?.setTimeout(
+      () => {
+        if (capturedLink === link) {
+          capturedLink = undefined;
+        }
 
-      clickClearTimer = undefined;
-    }, 0);
+        clickClearTimer = undefined;
+      },
+      0,
+    );
   };
 
   const recordTraversal = (): void => {
@@ -314,10 +319,13 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
     }
 
     traversing = true;
-    traversalClearTimer = installedWindow.setTimeout(() => {
-      traversing = false;
-      traversalClearTimer = undefined;
-    }, 0);
+    traversalClearTimer = installedWindow.setTimeout(
+      () => {
+        traversing = false;
+        traversalClearTimer = undefined;
+      },
+      0,
+    );
   };
 
   const mayUnload = (): boolean => {
@@ -409,8 +417,10 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
       traversing = false;
       traversalClearTimer = undefined;
       installedWindow = target;
+
       target.addEventListener('click', recordClick, true);
       target.addEventListener('popstate', recordTraversal, true);
+
       removeUnloadPrompt = installUnloadPrompt(target, mayUnload);
 
       return () => {
@@ -453,6 +463,7 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
 
       if (installedWindow !== undefined && clickClearTimer !== undefined) {
         installedWindow.clearTimeout(clickClearTimer);
+
         clickClearTimer = undefined;
       }
 
@@ -465,6 +476,7 @@ export function createLeaveGuardService(deps: LeaveGuardServiceDeps): LeaveGuard
 
       if (installedWindow !== undefined && traversalClearTimer !== undefined) {
         installedWindow.clearTimeout(traversalClearTimer);
+
         traversalClearTimer = undefined;
       }
 

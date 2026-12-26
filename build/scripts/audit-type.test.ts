@@ -365,10 +365,14 @@ describe('auditType scope', () => {
       await mkdir(join(root, directory), {recursive: true});
     }
 
-    const result = spawnSync(process.execPath, [join(root, 'build/scripts/audit-type.mjs')], {
-      cwd: root,
-      encoding: 'utf8',
-    });
+    const result = spawnSync(
+      process.execPath,
+      [join(root, 'build/scripts/audit-type.mjs')],
+      {
+        cwd: root,
+        encoding: 'utf8',
+      },
+    );
 
     expect(result.status).toBe(0);
     expect(result.stdout).toContain('type audit: 0 violations');

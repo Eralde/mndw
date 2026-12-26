@@ -94,6 +94,7 @@ export class PageRouteError extends Error {
 
   constructor(code: PageRouteErrorCode, message: string, options?: ErrorOptions) {
     super(message, options);
+
     this.name = 'PageRouteError';
     this.code = code;
   }

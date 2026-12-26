@@ -65,7 +65,9 @@ describe('PackagesPanel metadata age', () => {
   afterEach(async () => {
     vi.restoreAllMocks();
     host.remove();
+
     document.body.innerHTML = '';
+
     await setLocale('en');
   });
 
@@ -87,14 +89,19 @@ describe('PackagesPanel metadata age', () => {
       packages: [],
       metadataUpdatedAt,
     });
+
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
-    const component = mount(PackagesPanel, {
-      target: host,
-      context,
-      props: {now: () => new Date(referenceTime)},
-    });
+    const component = mount(
+      PackagesPanel,
+      {
+        target: host,
+        context,
+        props: {now: () => new Date(referenceTime)},
+      },
+    );
 
     try {
       flushSync();
@@ -123,6 +130,7 @@ describe('PackagesPanel controls', () => {
   afterEach(async () => {
     if (component !== undefined) {
       await unmount(component);
+
       component = undefined;
     }
 
@@ -130,18 +138,26 @@ describe('PackagesPanel controls', () => {
     toast.clear();
     vi.restoreAllMocks();
     host?.remove();
+
     document.body.innerHTML = '';
+
     await setLocale('en');
   });
 
   function renderPanel(): void {
     host = document.createElement('div');
+
     document.body.appendChild(host);
-    component = mount(PackagesPanel, {
-      target: host,
-      context,
-      props: {now: () => new Date(referenceTime)},
-    });
+
+    component = mount(
+      PackagesPanel,
+      {
+        target: host,
+        context,
+        props: {now: () => new Date(referenceTime)},
+      },
+    );
+
     flushSync();
   }
 
@@ -271,10 +287,13 @@ describe('PackagesPanel controls', () => {
     expect(selectionRow?.querySelector('mndw-button')).toBeNull();
 
     host.querySelector('mndw-table')?.dispatchEvent(
-      new CustomEvent('mndwselectionchange', {
-        bubbles: true,
-        detail: {selected: ['curl']},
-      }),
+      new CustomEvent(
+        'mndwselectionchange',
+        {
+          bubbles: true,
+          detail: {selected: ['curl']},
+        },
+      ),
     );
     flushSync();
 
@@ -363,10 +382,13 @@ describe('PackagesPanel controls', () => {
       | null;
 
     table?.dispatchEvent(
-      new CustomEvent('mndwselectionchange', {
-        bubbles: true,
-        detail: {selected: ['curl']},
-      }),
+      new CustomEvent(
+        'mndwselectionchange',
+        {
+          bubbles: true,
+          detail: {selected: ['curl']},
+        },
+      ),
     );
     flushSync();
 
@@ -420,17 +442,23 @@ describe('PackagesPanel controls', () => {
     await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
     showAllPackagesTab(host);
     host.querySelector('mndw-table')?.dispatchEvent(
-      new CustomEvent('mndwrowexpand', {
-        bubbles: true,
-        detail: {expanded: ['vim']},
-      }),
+      new CustomEvent(
+        'mndwrowexpand',
+        {
+          bubbles: true,
+          detail: {expanded: ['vim']},
+        },
+      ),
     );
     await vi.waitFor(() => expect(host.querySelector('mndw-button[data-package-action="detail"]')).not.toBeNull());
     host.querySelector('mndw-table')?.dispatchEvent(
-      new CustomEvent('mndwselectionchange', {
-        bubbles: true,
-        detail: {selected: ['curl']},
-      }),
+      new CustomEvent(
+        'mndwselectionchange',
+        {
+          bubbles: true,
+          detail: {selected: ['curl']},
+        },
+      ),
     );
     flushSync();
 
@@ -501,6 +529,7 @@ describe('PackagesPanel controls', () => {
     }
 
     search.value = 'TRANSFER TOOL';
+
     search.dispatchEvent(new Event('input', {bubbles: true}));
     flushSync();
 
@@ -528,10 +557,13 @@ describe('PackagesPanel controls', () => {
     await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
     showAllPackagesTab(host);
     host.querySelector('mndw-table')?.dispatchEvent(
-      new CustomEvent('mndwselectionchange', {
-        bubbles: true,
-        detail: {selected: ['updatable', 'mndw', 'lighttpd']},
-      }),
+      new CustomEvent(
+        'mndwselectionchange',
+        {
+          bubbles: true,
+          detail: {selected: ['updatable', 'mndw', 'lighttpd']},
+        },
+      ),
     );
     flushSync();
 
@@ -562,10 +594,13 @@ describe('PackagesPanel controls', () => {
     await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
     showAllPackagesTab(host);
     host.querySelector('mndw-table')?.dispatchEvent(
-      new CustomEvent('mndwselectionchange', {
-        bubbles: true,
-        detail: {selected: ['curl', 'vim']},
-      }),
+      new CustomEvent(
+        'mndwselectionchange',
+        {
+          bubbles: true,
+          detail: {selected: ['curl', 'vim']},
+        },
+      ),
     );
     flushSync();
 
@@ -670,10 +705,13 @@ describe('PackagesPanel controls', () => {
     await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
     showAllPackagesTab(host);
     host.querySelector('mndw-table')?.dispatchEvent(
-      new CustomEvent('mndwselectionchange', {
-        bubbles: true,
-        detail: {selected: ['installable', 'updatable', 'removable', 'mndw']},
-      }),
+      new CustomEvent(
+        'mndwselectionchange',
+        {
+          bubbles: true,
+          detail: {selected: ['installable', 'updatable', 'removable', 'mndw']},
+        },
+      ),
     );
     flushSync();
 
@@ -751,6 +789,7 @@ describe('PackagesPanel controls', () => {
     }
 
     search.value = 'missing';
+
     search.dispatchEvent(new Event('input', {bubbles: true}));
     flushSync();
 
@@ -892,10 +931,13 @@ describe('PackagesPanel controls', () => {
 
     await vi.waitFor(() => expect(host.querySelector('mndw-table')).not.toBeNull());
     host.querySelector('mndw-table')?.dispatchEvent(
-      new CustomEvent('mndwrowexpand', {
-        bubbles: true,
-        detail: {expanded: ['curl']},
-      }),
+      new CustomEvent(
+        'mndwrowexpand',
+        {
+          bubbles: true,
+          detail: {expanded: ['curl']},
+        },
+      ),
     );
 
     await vi.waitFor(() => expect(host.querySelector('.detail mndw-button')).not.toBeNull());
@@ -948,11 +990,14 @@ describe('PackagesPanel compact layout', () => {
 
     document.body.appendChild(host);
 
-    const component = mount(PackagesPanel, {
-      target: host,
-      context,
-      props: {now: () => new Date(referenceTime)},
-    });
+    const component = mount(
+      PackagesPanel,
+      {
+        target: host,
+        context,
+        props: {now: () => new Date(referenceTime)},
+      },
+    );
 
     try {
       flushSync();

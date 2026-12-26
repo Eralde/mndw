@@ -112,6 +112,7 @@ export const splitFinitePoints = (points: readonly MndwChartPoint[]): MndwChartP
     if (!Number.isFinite(point.time) || !Number.isFinite(point.value)) {
       if (segment.length > 0) {
         result.push(segment);
+
         segment = [];
       }
 
@@ -281,6 +282,7 @@ export class ChartTouchTooltip {
     }
 
     this.options.host.ownerDocument.removeEventListener('pointerdown', this.outsideListener, true);
+
     this.outsideListener = null;
   }
 
@@ -311,6 +313,7 @@ export class ChartTouchTooltip {
 
       this.hide();
     };
+
     // Capture phase so a tooltip pinned by touch also clears when the tap outside stops bubbling.
     this.options.host.ownerDocument.addEventListener('pointerdown', this.outsideListener, true);
   }
@@ -347,6 +350,7 @@ export const keepNonOverlapping = (extents: readonly LabelExtent[], gap: number)
   for (const {extent, index} of ordered) {
     if (kept.length === 0 || extent.start >= lastEnd + gap) {
       kept.push(index);
+
       lastEnd = extent.end;
     }
   }

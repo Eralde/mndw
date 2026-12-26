@@ -41,17 +41,20 @@ function run(step: CommandStep): Promise<string> {
     child.stderr?.on('data', (chunk: Buffer) => chunks.push(chunk));
 
     child.on('error', (error) => rejectPromise(error));
-    child.on('close', (code) => {
-      const output = Buffer.concat(chunks).toString('utf8');
+    child.on(
+      'close',
+      (code) => {
+        const output = Buffer.concat(chunks).toString('utf8');
 
-      if (code !== 0) {
-        rejectPromise(new Error(`${step.command} ${step.args.join(' ')} failed (exit ${code ?? 'null'})\n${output}`));
+        if (code !== 0) {
+          rejectPromise(new Error(`${step.command} ${step.args.join(' ')} failed (exit ${code ?? 'null'})\n${output}`));
 
-        return;
-      }
+          return;
+        }
 
-      resolvePromise(output);
-    });
+        resolvePromise(output);
+      },
+    );
   });
 }
 
@@ -242,6 +245,7 @@ if (isMainModule(import.meta.url, process.argv[1])) {
   main()
     .catch((error: unknown) => {
       console.error(error instanceof Error ? error.message : error);
+
       process.exitCode = 1;
     });
 }

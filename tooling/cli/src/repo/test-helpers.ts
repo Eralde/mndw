@@ -13,8 +13,10 @@ export function elfHeader(elfClass: number, byteOrder: number, machine: number):
   const bytes = new Uint8Array(64);
 
   bytes.set([0x7f, 0x45, 0x4c, 0x46], 0);
+
   bytes[4] = elfClass;
   bytes[5] = byteOrder;
+
   new DataView(bytes.buffer).setUint16(18, machine, byteOrder === 1);
 
   return bytes;

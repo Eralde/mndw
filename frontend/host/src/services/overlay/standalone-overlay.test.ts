@@ -9,6 +9,7 @@ describe('mountStandaloneOverlay', () => {
 
   afterEach(() => {
     destroy?.();
+
     destroy = undefined;
     document.body.innerHTML = '';
   });
@@ -36,7 +37,9 @@ describe('mountStandaloneOverlay', () => {
       .toBe('Close');
 
     standalone.destroy();
+
     destroy = undefined;
+
     flushSync();
     await Promise.resolve();
 

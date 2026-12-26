@@ -23,6 +23,7 @@ export function updateCheckedFromParent(value: boolean): void {
   value={text}
   oninput={(event: Event) => {
     text = (event.currentTarget as MndwInput).value;
+
     onTextChange?.(text);
   }}
 ></mndw-input>
@@ -30,6 +31,7 @@ export function updateCheckedFromParent(value: boolean): void {
   checked={checked}
   onchange={(event: Event) => {
     checked = (event.currentTarget as MndwCheckbox).checked;
+
     onCheckedChange?.(checked);
   }}
 ></mndw-checkbox>

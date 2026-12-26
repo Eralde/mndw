@@ -39,7 +39,9 @@ describe('select popover helpers', () => {
 
     tracker.start();
     scheduled.shift()?.();
+
     currentRect = rect(100, 132);
+
     scheduled.shift()?.();
 
     expect(geometryChanges).toHaveBeenCalledTimes(2);

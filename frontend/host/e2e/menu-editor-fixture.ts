@@ -30,8 +30,14 @@ declare global {
 const STORED: MenuLayoutV1 = {
   version: 1,
   items: [
-    {kind: 'item', id: 'host:dashboard'},
-    {kind: 'item', id: 'host:packages'},
+    {
+      kind: 'item',
+      id: 'host:dashboard',
+    },
+    {
+      kind: 'item',
+      id: 'host:packages',
+    },
     {
       kind: 'group',
       id: 'g-net',
@@ -39,7 +45,12 @@ const STORED: MenuLayoutV1 = {
       icon: 'upload:409e07ee29bf',
       items: [{kind: 'item', id: 'plugin:backup'}, {kind: 'item', id: 'plugin:wifi'}],
     },
-    {kind: 'group', id: 'g-tools', title: 'Tools', items: []},
+    {
+      kind: 'group',
+      id: 'g-tools',
+      title: 'Tools',
+      items: [],
+    },
   ],
 };
 
@@ -122,4 +133,5 @@ mountSvelte(OverlayHost, {target: document.body, props: {runtime: overlayRuntime
 const spacer = document.createElement('div');
 
 spacer.style.height = '1500px';
+
 app.append(spacer);

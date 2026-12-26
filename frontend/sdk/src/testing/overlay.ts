@@ -106,10 +106,12 @@ class TestLayer<Result> implements TestOverlayLayer<Result> {
 
     if (shell) {
       this.hostElement.setAttribute('role', options.role ?? 'dialog');
+
       this.titleElement = document.createElement('h2');
       this.titleElement.dataset.mndwTestOverlayTitle = '';
       this.descriptionElement = document.createElement('p');
       this.descriptionElement.dataset.mndwTestOverlayDescription = '';
+
       this.hostElement.append(this.titleElement, this.descriptionElement);
     }
 
@@ -159,6 +161,7 @@ class TestLayer<Result> implements TestOverlayLayer<Result> {
     const defined = Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined));
 
     this.current = {...this.current, ...defined};
+
     this.renderShell();
     this.applyClassName();
   }
@@ -173,6 +176,7 @@ class TestLayer<Result> implements TestOverlayLayer<Result> {
 
   public failMount(error: unknown): void {
     this.mountError = error;
+
     console.error('[mndw test] Overlay mount failed:', error);
     void this.closeWith('mount-failed');
   }
@@ -203,6 +207,7 @@ class TestLayer<Result> implements TestOverlayLayer<Result> {
     }
 
     this.state = 'closing';
+
     this.abortController.abort();
 
     const cleanup = this.cleanup;
@@ -219,11 +224,13 @@ class TestLayer<Result> implements TestOverlayLayer<Result> {
     }
 
     this.hostElement.remove();
+
     this.state = 'closed';
 
     const event: OverlayCloseEvent<Result> = {reason, result};
 
     this.closeEvent = event;
+
     this.resolveClosed(event);
 
     for (const listener of [...this.listeners]) {
@@ -300,6 +307,7 @@ export function createTestOverlay(options: TestOverlayOptions = {}): TestOverlay
       answer: (confirmed): void => {
         if (!settled) {
           settled = true;
+
           resolve(confirmed);
         }
       },
@@ -336,6 +344,7 @@ export function createTestOverlay(options: TestOverlayOptions = {}): TestOverlay
         (error: unknown) => {
           if (!settled) {
             settled = true;
+
             reject(error);
           }
         },

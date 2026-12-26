@@ -10,10 +10,13 @@ const packageEntry = {
 };
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {'content-type': 'application/json'},
-  });
+  return new Response(
+    JSON.stringify(body),
+    {
+      status,
+      headers: {'content-type': 'application/json'},
+    },
+  );
 }
 
 let fetchImpl: Mock<typeof globalThis.fetch>;
@@ -92,13 +95,16 @@ describe('opkg-client', () => {
 
 describe('dependencyConflictDetail', () => {
   it('carries structured detail through the daemon error envelope', async () => {
-    fetchImpl.mockResolvedValue(jsonResponse(409, {
-      error: {
-        code: 'DEPENDENCY_CONFLICT',
-        message: 'cannot remove curl: required by wget-ssl',
-        detail: {package: 'curl', dependents: ['wget-ssl', 'aria2']},
+    fetchImpl.mockResolvedValue(jsonResponse(
+      409,
+      {
+        error: {
+          code: 'DEPENDENCY_CONFLICT',
+          message: 'cannot remove curl: required by wget-ssl',
+          detail: {package: 'curl', dependents: ['wget-ssl', 'aria2']},
+        },
       },
-    }));
+    ));
 
     let captured: unknown;
 
@@ -179,13 +185,16 @@ describe('opkg-client validation', () => {
   });
 
   it('reads package detail with an encoded name', async () => {
-    fetchImpl.mockResolvedValue(jsonResponse(200, {
-      name: 'foo bar',
-      version: '1.0',
-      description: 'desc',
-      status: 'available',
-      dependencies: ['lib foo'],
-    }));
+    fetchImpl.mockResolvedValue(jsonResponse(
+      200,
+      {
+        name: 'foo bar',
+        version: '1.0',
+        description: 'desc',
+        status: 'available',
+        dependencies: ['lib foo'],
+      },
+    ));
 
     const result = await createOpkgClient(fetchImpl).info('foo bar');
 

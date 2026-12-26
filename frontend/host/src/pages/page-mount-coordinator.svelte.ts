@@ -84,6 +84,7 @@ export class PageMountCoordinator {
 
   public setPageHeader(pageHeader: PageHeader): void {
     this.pageHeader = pageHeader;
+
     pageHeader.setTheme(this.deps.theme.getTheme());
 
     if (this.active === null) {
@@ -102,8 +103,10 @@ export class PageMountCoordinator {
     }
 
     this.disposeActive();
+
     this.currentName = name;
     this.childPath = childPath;
+
     this.mountCurrent();
   }
 
@@ -173,23 +176,27 @@ export class PageMountCoordinator {
   public dispose(): void {
     this.disposeActive();
     this.pageHeader?.dispose();
+
     this.pageHeader = undefined;
   }
 
   private clearTimers(): void {
     if (this.loadingTimer !== undefined) {
       clearTimeout(this.loadingTimer);
+
       this.loadingTimer = undefined;
     }
 
     if (this.slowTimer !== undefined) {
       clearTimeout(this.slowTimer);
+
       this.slowTimer = undefined;
     }
   }
 
   private resetStatus(): void {
     this.clearTimers();
+
     this.statusState = 'none';
     this.statusPluginState = null;
   }
@@ -200,29 +207,37 @@ export class PageMountCoordinator {
    */
   private beginStatus(thisGeneration: number, plugin: LoadedPlugin): void {
     this.clearTimers();
+
     this.statusState = 'pending';
     this.statusPluginState = plugin;
 
-    this.loadingTimer = setTimeout(() => {
-      if (thisGeneration === this.generation && this.statusState === 'pending') {
-        this.statusState = 'loading';
-      }
-    }, PAGE_PLUGIN_LOADING_DELAY_MS);
+    this.loadingTimer = setTimeout(
+      () => {
+        if (thisGeneration === this.generation && this.statusState === 'pending') {
+          this.statusState = 'loading';
+        }
+      },
+      PAGE_PLUGIN_LOADING_DELAY_MS,
+    );
 
-    this.slowTimer = setTimeout(() => {
-      if (
-        thisGeneration === this.generation
-        && (this.statusState === 'pending' || this.statusState === 'loading')
-      ) {
-        this.statusState = 'slow';
-      }
-    }, PAGE_PLUGIN_SLOW_TIMEOUT_MS);
+    this.slowTimer = setTimeout(
+      () => {
+        if (
+          thisGeneration === this.generation
+          && (this.statusState === 'pending' || this.statusState === 'loading')
+        ) {
+          this.statusState = 'slow';
+        }
+      },
+      PAGE_PLUGIN_SLOW_TIMEOUT_MS,
+    );
   }
 
   private disposeActive(): void {
     // A plugin load failure can dispose without a replacement mount. Invalidate
     // pending async createInstance calls so late resolutions are always torn down.
     this.generation += 1;
+
     this.resetStatus();
 
     if (this.active === null) {
@@ -233,6 +248,7 @@ export class PageMountCoordinator {
     this.active.mount?.dispose(UNMOUNT_OPTIONS);
     this.active.unsubscribeTheme();
     this.active.child.remove();
+
     this.active = null;
   }
 
@@ -278,8 +294,10 @@ export class PageMountCoordinator {
     child.dataset.theme = this.deps.theme.getTheme();
     const unsubscribeTheme = this.deps.theme.subscribeTheme((theme) => {
       child.dataset.theme = theme;
+
       this.pageHeader?.setTheme(theme);
     });
+
     host.appendChild(child);
 
     const definition = this.deps.getRouteDefinition(plugin.entry.name);
@@ -294,16 +312,20 @@ export class PageMountCoordinator {
     this.beginStatus(thisGeneration, plugin);
 
     const navigate = this.deps.getNavigate();
-    const controller = new PageRouteController(definition.route, this.childPath, {
-      navigate: (pathname, options) => {
-        if (navigate === undefined) {
-          return Promise.reject(new Error('Host router is unavailable'));
-        }
+    const controller = new PageRouteController(
+      definition.route,
+      this.childPath,
+      {
+        navigate: (pathname, options) => {
+          if (navigate === undefined) {
+            return Promise.reject(new Error('Host router is unavailable'));
+          }
 
-        return navigate(pathname, options);
+          return navigate(pathname, options);
+        },
+        getLocation: this.deps.getLocation,
       },
-      getLocation: this.deps.getLocation,
-    });
+    );
     const record: ActiveMount = {
       pluginName: plugin.entry.name,
       child,
@@ -342,6 +364,7 @@ export class PageMountCoordinator {
           // Plugin-side error DOM (a partial render before createInstance failed)
           // must not stay visible alongside the host-owned error panel.
           child.replaceChildren();
+
           this.statusState = 'error';
         } else {
           // A failed hot-reload candidate stays silent: the caller immediately

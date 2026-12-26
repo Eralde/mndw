@@ -45,6 +45,7 @@ export function createTileMenu(
       : undefined;
 
     buttons = [];
+
     menu.replaceChildren();
 
     for (const item of items) {
@@ -55,8 +56,10 @@ export function createTileMenu(
 
       button.type = 'button';
       button.className = 'mndw-grid-tile-menu__item';
+
       button.setAttribute('role', item.checked === undefined ? 'menuitem' : 'menuitemcheckbox');
       button.setAttribute('tabindex', '-1');
+
       button.dataset.menuItemId = item.id;
 
       if (item.checked !== undefined) {
@@ -68,6 +71,7 @@ export function createTileMenu(
       }
 
       icon.className = 'mndw-grid-tile-menu__icon';
+
       icon.setAttribute('aria-hidden', 'true');
 
       if (item.icon !== undefined) {
@@ -81,6 +85,7 @@ export function createTileMenu(
       text.className = 'mndw-grid-tile-menu__label';
       text.textContent = item.label;
       indicator.className = 'mndw-grid-tile-menu__checked';
+
       indicator.setAttribute('aria-hidden', 'true');
 
       if (item.checked === true) {
@@ -91,17 +96,20 @@ export function createTileMenu(
       }
 
       button.append(icon, text, indicator);
-      button.addEventListener('click', (event): void => {
-        event.stopPropagation();
+      button.addEventListener(
+        'click',
+        (event): void => {
+          event.stopPropagation();
 
-        if (item.disabled === true) {
-          return;
-        }
+          if (item.disabled === true) {
+            return;
+          }
 
-        currentLayer.close(undefined, 'action');
-        anchor.focus();
-        onSelect(item.id);
-      });
+          currentLayer.close(undefined, 'action');
+          anchor.focus();
+          onSelect(item.id);
+        },
+      );
       buttons.push(button);
       menu.append(button);
     }
@@ -132,52 +140,56 @@ export function createTileMenu(
       const menu = document.createElement('div');
 
       menu.className = 'mndw-grid-tile-menu';
+
       menu.setAttribute('role', 'menu');
       menu.setAttribute('aria-label', getLabel());
       renderItems(currentLayer, menu, items, onSelect, false);
 
-      menu.addEventListener('keydown', (event): void => {
-        const activeIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
-        const currentIndex = activeIndex < 0 ? 0 : activeIndex;
+      menu.addEventListener(
+        'keydown',
+        (event): void => {
+          const activeIndex = buttons.indexOf(document.activeElement as HTMLButtonElement);
+          const currentIndex = activeIndex < 0 ? 0 : activeIndex;
 
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
-          event.preventDefault();
+          if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+            event.preventDefault();
 
-          const direction = event.key === 'ArrowDown' ? 1 : -1;
-          const nextIndex = (currentIndex + direction + buttons.length) % buttons.length;
+            const direction = event.key === 'ArrowDown' ? 1 : -1;
+            const nextIndex = (currentIndex + direction + buttons.length) % buttons.length;
 
-          buttons[nextIndex]?.focus();
+            buttons[nextIndex]?.focus();
 
-          return;
-        }
+            return;
+          }
 
-        if (event.key === 'Home' || event.key === 'End') {
-          event.preventDefault();
-          buttons[event.key === 'Home' ? 0 : buttons.length - 1]?.focus();
+          if (event.key === 'Home' || event.key === 'End') {
+            event.preventDefault();
+            buttons[event.key === 'Home' ? 0 : buttons.length - 1]?.focus();
 
-          return;
-        }
+            return;
+          }
 
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          buttons[currentIndex]?.click();
+          if (event.key === 'Enter' || event.key === ' ') {
+            event.preventDefault();
+            buttons[currentIndex]?.click();
 
-          return;
-        }
+            return;
+          }
 
-        if (event.key === 'Escape') {
-          event.preventDefault();
-          event.stopPropagation();
-          currentLayer.close(undefined, 'api');
-          anchor.focus();
+          if (event.key === 'Escape') {
+            event.preventDefault();
+            event.stopPropagation();
+            currentLayer.close(undefined, 'api');
+            anchor.focus();
 
-          return;
-        }
+            return;
+          }
 
-        if (event.key === 'Tab') {
-          currentLayer.close(undefined, 'api');
-        }
-      });
+          if (event.key === 'Tab') {
+            currentLayer.close(undefined, 'api');
+          }
+        },
+      );
 
       currentLayer.contentElement.append(menu);
       currentLayer.setCleanup((): void => menu.replaceChildren());
@@ -186,11 +198,14 @@ export function createTileMenu(
           layer = null;
           menuElement = null;
           buttons = [];
+
           onOpenChange(false);
         }
       });
+
       layer = currentLayer;
       menuElement = menu;
+
       onOpenChange(true);
       currentLayer.markReady();
 

@@ -37,6 +37,7 @@ function move(index: number, delta: number): void {
 
   if (card !== undefined) {
     next.splice(targetIndex, 0, card);
+
     draft = next;
   }
 }

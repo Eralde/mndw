@@ -45,6 +45,7 @@ describe('MndwTable nowrap', () => {
     el.rows = [{id: 'r', a: 'x', b: 'y'}];
     el.rowKey = 'id';
     el.columnMenu = false;
+
     document.body.appendChild(el);
     await el.updateComplete;
 

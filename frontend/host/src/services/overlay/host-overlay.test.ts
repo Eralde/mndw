@@ -47,10 +47,14 @@ describe('openHostModal', () => {
 
   it('waits for teardown when the component closes during initialization', async () => {
     const onTeardown = vi.fn();
-    const session = openHostModal(service, HostOverlayProbe, {
-      title: 'Confirm',
-      props: {closeImmediately: true, onTeardown},
-    });
+    const session = openHostModal(
+      service,
+      HostOverlayProbe,
+      {
+        title: 'Confirm',
+        props: {closeImmediately: true, onTeardown},
+      },
+    );
     const closed = session.closed.then((event) => ({event, teardownCalls: onTeardown.mock.calls.length}));
 
     await expect(closed).resolves.toMatchObject({event: {result: 'approve'}, teardownCalls: 1});
@@ -58,11 +62,15 @@ describe('openHostModal', () => {
   });
 
   it('can enable outside-click dismissal for host modals', () => {
-    const session = openHostModal(service, HostOverlayProbe, {
-      title: 'Dashboard',
-      props: {onTeardown: vi.fn()},
-      closeOnOutsideClick: true,
-    });
+    const session = openHostModal(
+      service,
+      HostOverlayProbe,
+      {
+        title: 'Dashboard',
+        props: {onTeardown: vi.fn()},
+        closeOnOutsideClick: true,
+      },
+    );
 
     expect(runtime.store.layers[0]?.closeOnOutsideClick).toBe(true);
 
@@ -225,6 +233,7 @@ describe('mndw-select Tab from the host sheet', () => {
 
     root?.remove();
     page?.remove();
+
     host = null;
     root = null;
     page = null;
@@ -240,7 +249,9 @@ describe('mndw-select Tab from the host sheet', () => {
     Object.defineProperty(window, 'innerWidth', {configurable: true, value: 375});
 
     root = document.createElement('div');
+
     document.body.appendChild(root);
+
     host = mount(OverlayHost, {target: root, props: {runtime}});
 
     const {service: pluginOverlay} = createPluginOverlayService('demo', 'demo:1', runtime);
@@ -252,6 +263,7 @@ describe('mndw-select Tab from the host sheet', () => {
     page.innerHTML = selectFirst
       ? '<mndw-select label="Pick"><mndw-option value="a">A</mndw-option></mndw-select><button id="edge">Edge</button>'
       : '<button id="edge">Edge</button><mndw-select label="Pick"><mndw-option value="a">A</mndw-option></mndw-select>';
+
     document.body.appendChild(page);
 
     const select = page.querySelector<HTMLElement & {updateComplete: Promise<boolean>}>('mndw-select');

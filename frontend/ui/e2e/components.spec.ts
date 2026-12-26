@@ -39,12 +39,15 @@ async function focusOwnership(component: Locator): Promise<FocusOwnership> {
 }
 
 async function setHostDisabled(control: Locator, disabled: boolean): Promise<void> {
-  await control.evaluate(async (element, nextDisabled) => {
-    const host = element as HTMLElement & {disabled: boolean; updateComplete: Promise<unknown>};
+  await control.evaluate(
+    async (element, nextDisabled) => {
+      const host = element as HTMLElement & {disabled: boolean; updateComplete: Promise<unknown>};
 
-    host.disabled = nextDisabled;
-    await host.updateComplete;
-  }, disabled);
+      host.disabled = nextDisabled;
+      await host.updateComplete;
+    },
+    disabled,
+  );
 }
 
 async function clickWithMouse(page: Page, target: Locator): Promise<void> {
@@ -473,6 +476,7 @@ test('closes an open select without selecting when explicitly disabled', async (
     }
 
     host.disabled = true;
+
     option.dispatchEvent(new MouseEvent('click', {bubbles: true, composed: true}));
   });
 
@@ -567,13 +571,17 @@ test('does not commit an open select from keyboard after it becomes disabled', a
     }
 
     host.disabled = true;
+
     openedPanel.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'Enter',
-        bubbles: true,
-        cancelable: true,
-        composed: true,
-      }),
+      new KeyboardEvent(
+        'keydown',
+        {
+          key: 'Enter',
+          bubbles: true,
+          cancelable: true,
+          composed: true,
+        },
+      ),
     );
   });
 
@@ -751,9 +759,12 @@ test('bubbles native input and change from the delegated input with the host as 
     Object.assign(window, {nativeInputEvents: seen});
 
     for (const eventName of ['input', 'change']) {
-      host.addEventListener(eventName, (event) => {
-        seen.push([event.type, event.target === host, (host as HTMLElement & {value: string}).value]);
-      });
+      host.addEventListener(
+        eventName,
+        (event) => {
+          seen.push([event.type, event.target === host, (host as HTMLElement & {value: string}).value]);
+        },
+      );
     }
   });
 
@@ -804,9 +815,12 @@ test('bubbles two native textarea inputs and one change on blur', async ({page})
     Object.assign(window, {nativeTextareaEvents: seen});
 
     for (const eventName of ['input', 'change']) {
-      host.addEventListener(eventName, (event) => {
-        seen.push([event.type, event.target === host, (host as HTMLElement & {value: string}).value]);
-      });
+      host.addEventListener(
+        eventName,
+        (event) => {
+          seen.push([event.type, event.target === host, (host as HTMLElement & {value: string}).value]);
+        },
+      );
     }
   });
 
@@ -833,9 +847,12 @@ test('fires mndwselectopen before the host blurs on panel open', async ({page}) 
     Object.assign(window, {selectPanelEvents: seen});
 
     for (const eventName of ['mndwselectopen', 'blur', 'focusout', 'change', 'mndwselectclose']) {
-      element.addEventListener(eventName, () => {
-        seen.push([eventName, document.activeElement?.id ?? '']);
-      });
+      element.addEventListener(
+        eventName,
+        () => {
+          seen.push([eventName, document.activeElement?.id ?? '']);
+        },
+      );
     }
   });
 
@@ -860,12 +877,16 @@ test('fires mndwselectclose on the next control after Tab', async ({page}) => {
     const seen: Array<[string, string]> = [];
 
     host.value = 'wired';
+
     Object.assign(window, {selectPanelEvents: seen});
 
     for (const eventName of ['mndwselectopen', 'blur', 'focusout', 'change', 'mndwselectclose']) {
-      host.addEventListener(eventName, () => {
-        seen.push([eventName, eventName === 'change' ? host.value : (document.activeElement?.id ?? '')]);
-      });
+      host.addEventListener(
+        eventName,
+        () => {
+          seen.push([eventName, eventName === 'change' ? host.value : (document.activeElement?.id ?? '')]);
+        },
+      );
     }
   });
 
@@ -911,9 +932,12 @@ test('leaves the select on a blank outside click', async ({page}) => {
     Object.assign(window, {selectPanelEvents: seen});
 
     for (const eventName of ['mndwselectopen', 'blur', 'focusout', 'change', 'mndwselectclose']) {
-      element.addEventListener(eventName, () => {
-        seen.push([eventName, document.activeElement?.id ?? '']);
-      });
+      element.addEventListener(
+        eventName,
+        () => {
+          seen.push([eventName, document.activeElement?.id ?? '']);
+        },
+      );
     }
   });
 
@@ -1081,7 +1105,9 @@ test('keeps caret, selection, and IME composition working in the native input', 
 
     input.focus();
     input.dispatchEvent(new CompositionEvent('compositionstart', {bubbles: true}));
+
     input.value = 'ルーター';
+
     input.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
     input.dispatchEvent(new CompositionEvent('compositionend', {bubbles: true, data: 'ルーター'}));
     await (host as HTMLElement & {updateComplete: Promise<unknown>}).updateComplete;
@@ -1321,6 +1347,7 @@ test('drives a segmented group with roving tabindex and arrow keys', async ({pag
     const sentinel = document.createElement('button');
 
     sentinel.id = 'range-tab-order-sentinel';
+
     element.before(sentinel);
   });
 
@@ -1556,11 +1583,14 @@ test('hides a tooltip on Escape without consuming the key', async ({page}) => {
     const escapes: boolean[] = [];
 
     Object.assign(window, {mndwEscapes: escapes});
-    document.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') {
-        escapes.push(event.defaultPrevented);
-      }
-    });
+    document.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Escape') {
+          escapes.push(event.defaultPrevented);
+        }
+      },
+    );
   });
 
   await page.keyboard.press('Escape');
@@ -1640,12 +1670,15 @@ async function focusedOption(menu: Locator): Promise<string | null> {
 }
 
 async function ariaChecked(menu: Locator, columnId: string): Promise<string | null> {
-  return menu.evaluate((element, id) => {
-    const button = [...(element.shadowRoot?.querySelectorAll('button[data-column-id]') ?? [])]
-      .find((candidate) => candidate.getAttribute('data-column-id') === id);
+  return menu.evaluate(
+    (element, id) => {
+      const button = [...(element.shadowRoot?.querySelectorAll('button[data-column-id]') ?? [])]
+        .find((candidate) => candidate.getAttribute('data-column-id') === id);
 
-    return button?.getAttribute('aria-checked') ?? null;
-  }, columnId);
+      return button?.getAttribute('aria-checked') ?? null;
+    },
+    columnId,
+  );
 }
 
 async function tableHasColumn(table: Locator, columnId: string): Promise<boolean> {
@@ -1813,6 +1846,7 @@ test.describe('mndw-table', () => {
 
     await viewport.evaluate((element) => {
       element.scrollLeft = 220;
+
       element.dispatchEvent(new Event('scroll'));
     });
 

@@ -16,10 +16,13 @@ it('saves a new description and displays the read-back value', async () => {
 
   document.body.append(root);
 
-  const app = mount(App, {
-    target: root,
-    props: {ctx: fixture.context},
-  });
+  const app = mount(
+    App,
+    {
+      target: root,
+      props: {ctx: fixture.context},
+    },
+  );
 
   try {
     flushSync();
@@ -31,7 +34,9 @@ it('saves a new description and displays the read-back value', async () => {
     }
 
     expect(input.value).toBe('Original');
+
     input.value = ' New ';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     flushSync();
     root.querySelector<HTMLButtonElement>('[data-testid="save"]')?.click();

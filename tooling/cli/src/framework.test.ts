@@ -11,6 +11,7 @@ describe('detectFramework', () => {
 
   beforeEach(() => {
     dir = mkdtempSync(join(tmpdir(), 'mndw-framework-'));
+
     mkdirSync(join(dir, 'src'), {recursive: true});
   });
 

@@ -56,7 +56,9 @@ beforeEach(() => {
   mockSetEnabled.mockReset();
   confirmHost.mockReset();
   confirmHost.mockResolvedValue(true);
+
   host = document.createElement('div');
+
   document.body.appendChild(host);
 });
 

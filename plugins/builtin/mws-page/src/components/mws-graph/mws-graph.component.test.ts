@@ -86,12 +86,16 @@ function fixtureRoots(): MwsNode[] {
 function mockComputedTextLength(measure: (value: string) => number): () => void {
   const original = Object.getOwnPropertyDescriptor(SVGTextElement.prototype, 'getComputedTextLength');
 
-  Object.defineProperty(SVGTextElement.prototype, 'getComputedTextLength', {
-    configurable: true,
-    value(this: SVGTextElement): number {
-      return measure(this.textContent ?? '');
+  Object.defineProperty(
+    SVGTextElement.prototype,
+    'getComputedTextLength',
+    {
+      configurable: true,
+      value(this: SVGTextElement): number {
+        return measure(this.textContent ?? '');
+      },
     },
-  });
+  );
 
   return () => {
     if (original === undefined) {
@@ -106,9 +110,11 @@ function mockComputedTextLength(measure: (value: string) => number): () => void 
 describe('MwsGraphComponent', () => {
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     testI18n = createTestI18n(enCatalog);
     loadResults = signal<ReadonlyMap<string, NodeLoadResult>>(new Map());
     overlayOpen = vi.fn();
+
     defineMndwUi({iconSpriteUrl: ICON_SPRITE_URL});
     await resolveComponentResources((url: string) => {
       if (url.endsWith('mws-graph.component.scss')) {
@@ -129,8 +135,14 @@ describe('MwsGraphComponent', () => {
             forNode: (id: string): NodeLoadResult => loadResults().get(id) ?? NO_LOAD,
           },
         },
-        {provide: OVERLAY, useValue: {open: overlayOpen, closeAll: vi.fn()}},
-        {provide: SHARED_PLUGIN_STORAGE, useValue: new FakePluginStorage()},
+        {
+          provide: OVERLAY,
+          useValue: {open: overlayOpen, closeAll: vi.fn()},
+        },
+        {
+          provide: SHARED_PLUGIN_STORAGE,
+          useValue: new FakePluginStorage(),
+        },
         {
           provide: TRANSLATOR,
           useFactory: () => createTranslatorSignals(testI18n, inject(DestroyRef)),
@@ -216,6 +228,7 @@ describe('MwsGraphComponent', () => {
 
     for (const testCase of cases) {
       controller.clients = testCase.clients;
+
       store.setShowLoad(testCase.showLoad);
       loadResults.set(
         testCase.showLoad
@@ -595,12 +608,16 @@ describe('MwsGraphComponent', () => {
   it('uses computed SVG text width to truncate when the browser exposes it', () => {
     const original = Object.getOwnPropertyDescriptor(SVGTextElement.prototype, 'getComputedTextLength');
 
-    Object.defineProperty(SVGTextElement.prototype, 'getComputedTextLength', {
-      configurable: true,
-      value(this: SVGElement): number {
-        return (this.textContent?.length ?? 0) * 20;
+    Object.defineProperty(
+      SVGTextElement.prototype,
+      'getComputedTextLength',
+      {
+        configurable: true,
+        value(this: SVGElement): number {
+          return (this.textContent?.length ?? 0) * 20;
+        },
       },
-    });
+    );
 
     try {
       const roots = fixtureRoots();
@@ -685,10 +702,14 @@ describe('MwsGraphComponent', () => {
       expect(requestCount).toBeGreaterThan(0);
 
       measurable = true;
-      Object.defineProperties(name.ownerSVGElement?.parentElement, {
-        clientWidth: {configurable: true, value: 400},
-        clientHeight: {configurable: true, value: 300},
-      });
+
+      Object.defineProperties(
+        name.ownerSVGElement?.parentElement,
+        {
+          clientWidth: {configurable: true, value: 400},
+          clientHeight: {configurable: true, value: 300},
+        },
+      );
       resizeCallback?.([], {} as ResizeObserver);
 
       expect(name.textContent?.endsWith('…')).toBe(true);
@@ -794,20 +815,25 @@ describe('MwsGraphComponent', () => {
       ] as const
     ) {
       testI18n.setLocale(locale, catalog);
-      controller.clients = Array.from({length: count}, (_, index) => ({
-        mac: `02:00:00:00:00:${String(index).padStart(2, '0')}`,
-        name: `Client ${index + 1}`,
-        registered: false,
-        ip: null,
-        uptime: null,
-        lastSeen: null,
-        connection: 'wifi',
-        port: null,
-        speed: null,
-        active: true,
-      }));
+
+      controller.clients = Array.from(
+        {length: count},
+        (_, index) => ({
+          mac: `02:00:00:00:00:${String(index).padStart(2, '0')}`,
+          name: `Client ${index + 1}`,
+          registered: false,
+          ip: null,
+          uptime: null,
+          lastSeen: null,
+          connection: 'wifi',
+          port: null,
+          speed: null,
+          active: true,
+        }),
+      );
       controller.fw = '1.0';
       controller.fwAvailable = '2.0';
+
       fixture.componentRef.setInput('roots', [...roots]);
       fixture.detectChanges();
 
@@ -1008,6 +1034,7 @@ describe('MwsGraphComponent', () => {
     fixture.detectChanges();
 
     controller.children = [...controller.children, {type: 'wired', node: extra}];
+
     fixture.componentRef.setInput('roots', [...roots]);
     fixture.detectChanges();
 
@@ -1231,6 +1258,7 @@ describe('MwsGraphComponent', () => {
     }
 
     wired.isOnline = false;
+
     loadResults.set(
       new Map([
         [wireless.id, loadResult(dataBand(10), dataBand(72.4))],
@@ -1265,6 +1293,7 @@ describe('MwsGraphComponent', () => {
       .toContain('Average share of time the Wi-Fi channel was busy');
 
     wired.isOnline = true;
+
     fixture.componentRef.setInput('roots', [...roots]);
     fixture.detectChanges();
 
@@ -1331,6 +1360,7 @@ describe('MwsGraphComponent', () => {
     wireless.children = [...wireless.children, {type: 'wireless', node: extra}];
     extra.dualBand = true;
     extra.wirelessBands = ['2.4', '5'];
+
     loadResults.set(new Map([[extra.id, loadResult(dataBand(10), dataBand(72.4))]]));
 
     const store = TestBed.inject(LoadThresholdsStore);
@@ -1340,10 +1370,13 @@ describe('MwsGraphComponent', () => {
 
     const fixture = TestBed.createComponent(MwsGraphComponent);
 
-    Object.defineProperties(fixture.nativeElement, {
-      clientWidth: {configurable: true, value: 800},
-      clientHeight: {configurable: true, value: 600},
-    });
+    Object.defineProperties(
+      fixture.nativeElement,
+      {
+        clientWidth: {configurable: true, value: 800},
+        clientHeight: {configurable: true, value: 600},
+      },
+    );
     fixture.componentRef.setInput('roots', roots);
     fixture.detectChanges();
 
@@ -1353,6 +1386,7 @@ describe('MwsGraphComponent', () => {
 
     extra.dualBand = false;
     extra.wirelessBands = ['2.4'];
+
     fixture.componentRef.setInput('roots', [...roots]);
     fixture.detectChanges();
 
@@ -1410,6 +1444,7 @@ describe('MwsGraphComponent', () => {
 
     wireless.dualBand = false;
     wireless.wirelessBands = ['5'];
+
     loadResults.set(new Map([[wireless.id, loadResult(dataBand(10), dataBand(72.4))]]));
 
     const store = TestBed.inject(LoadThresholdsStore);
@@ -1557,6 +1592,7 @@ describe('MwsGraphComponent', () => {
       speed: null,
       active: true,
     }];
+
     fixture.componentRef.setInput('roots', [...roots]);
     fixture.detectChanges();
 

@@ -50,10 +50,14 @@ function fakeContext(backend: BackendClient | null = null): {
   }
 
   Object.defineProperties(ctx, descriptors);
-  Object.defineProperty(ctx, 'storage', {
-    enumerable: true,
-    value: {instance: new FakePluginStorage(), shared: fixture.context.storage.shared},
-  });
+  Object.defineProperty(
+    ctx,
+    'storage',
+    {
+      enumerable: true,
+      value: {instance: new FakePluginStorage(), shared: fixture.context.storage.shared},
+    },
+  );
   Object.defineProperty(ctx, 'overlay', {enumerable: true, value: {open: vi.fn(), createLayer: vi.fn(), closeAll}});
 
   return {

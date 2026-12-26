@@ -19,14 +19,20 @@ describe('parseControllerTelemetry', () => {
             ],
           },
         },
-        {interface: 'WifiMaster1', chart: null},
+        {
+          interface: 'WifiMaster1',
+          chart: null,
+        },
       ],
       [
         {
           interface: 'WifiMaster0',
           chart: {data: [{t: 120, v: {load: 20, flags: 'v'}}, {t: 180, v: {load: 0, flags: ''}}]},
         },
-        {interface: 'WifiMaster1', chart: {data: [{t: 120, v: {load: 5, flags: 'v'}}]}},
+        {
+          interface: 'WifiMaster1',
+          chart: {data: [{t: 120, v: {load: 5, flags: 'v'}}]},
+        },
       ],
       now,
     );

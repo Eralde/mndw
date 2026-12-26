@@ -267,11 +267,14 @@ export function watchPluginBackend(options: BackendWatchOptions, deps: BackendWa
       }
 
       if (options.manifest.backend?.kind === 'service') {
-        const restarted = await restart({
-          daemonUrl: options.daemonUrl,
-          pluginName: options.pluginName,
-          timeoutMs: 5_000,
-        }, {fetch: fetchImpl});
+        const restarted = await restart(
+          {
+            daemonUrl: options.daemonUrl,
+            pluginName: options.pluginName,
+            timeoutMs: 5_000,
+          },
+          {fetch: fetchImpl},
+        );
 
         if (!context.isCurrent()) {
           return;
@@ -510,6 +513,7 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
     sshMaster = options.ssh === undefined
       ? undefined
       : await (deps.openSshMaster ?? defaultOpenSshMaster)(options.ssh);
+
     startupSignals.stopIfSignaled();
 
     const daemonEnv: Record<string, string> = {};
@@ -520,6 +524,7 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
         : {program: options.record, dir: join(pluginSourceDir, 'test', 'scenarios')};
 
       daemonEnv[DEV_EXEC_SSH_ENV] = sshMaster.setting(record);
+
       console.log(`[mndw dev] Running system programs on ${options.ssh ?? ''} over SSH`);
 
       if (record !== undefined) {
@@ -560,11 +565,15 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
 
     startupSignals.stopIfSignaled();
 
-    const launch = resolveDaemonLaunch([], options, {
-      daemonPackageDir,
-      binaryExists: fileExists,
-      resolvePackagedDaemon: deps.resolvePackagedDaemon,
-    });
+    const launch = resolveDaemonLaunch(
+      [],
+      options,
+      {
+        daemonPackageDir,
+        binaryExists: fileExists,
+        resolvePackagedDaemon: deps.resolvePackagedDaemon,
+      },
+    );
 
     const isReady = (payload: unknown): boolean => {
       if (typeof payload !== 'object' || payload === null || !('plugins' in payload)) {
@@ -576,37 +585,43 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
       });
     };
 
-    await runDevSession({
-      repoRoot,
-      daemon: launch,
-      listen,
-      daemonUrl,
-      builtinDir,
-      dataDir,
-      userDir,
-      env: sessionEnv,
-      daemonEnv,
-      hostDevice,
-      sandboxPlugin: pluginSourceDir,
-      uiPort: options.uiPort,
-      launchHost,
-      isReady,
-      createWatcher: ({daemonUrl: watcherDaemonUrl, touchSentinel}) => {
-        return watchPluginBackend({
-          manifest: skipNativeBuild ? {...manifest, backend: undefined} : manifest,
-          pluginSourceDir,
-          pluginName,
-          daemonUrl: watcherDaemonUrl,
-          backendLanguage,
-        }, {
-          buildBackend,
-          touchSentinel,
-          fetch: deps.session?.fetch,
-          restartService: deps.restartService,
-          watchBackend: deps.watchBackend,
-        });
+    await runDevSession(
+      {
+        repoRoot,
+        daemon: launch,
+        listen,
+        daemonUrl,
+        builtinDir,
+        dataDir,
+        userDir,
+        env: sessionEnv,
+        daemonEnv,
+        hostDevice,
+        sandboxPlugin: pluginSourceDir,
+        uiPort: options.uiPort,
+        launchHost,
+        isReady,
+        createWatcher: ({daemonUrl: watcherDaemonUrl, touchSentinel}) => {
+          return watchPluginBackend(
+            {
+              manifest: skipNativeBuild ? {...manifest, backend: undefined} : manifest,
+              pluginSourceDir,
+              pluginName,
+              daemonUrl: watcherDaemonUrl,
+              backendLanguage,
+            },
+            {
+              buildBackend,
+              touchSentinel,
+              fetch: deps.session?.fetch,
+              restartService: deps.restartService,
+              watchBackend: deps.watchBackend,
+            },
+          );
+        },
       },
-    }, deps.session);
+      deps.session,
+    );
   } finally {
     cleanupDirs();
 

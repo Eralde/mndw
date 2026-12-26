@@ -34,10 +34,13 @@ export function formatMemory(
   const usedMiB = used / 1024;
   const usedDigits = Math.abs(usedMiB) < 10 ? 1 : 0;
 
-  return translator.t('drawer.memory-value', {
-    used: translator.formatNumber(usedMiB, {minimumFractionDigits: usedDigits, maximumFractionDigits: usedDigits}),
-    total: translator.formatNumber(total / 1024, {maximumFractionDigits: 0}),
-  });
+  return translator.t(
+    'drawer.memory-value',
+    {
+      used: translator.formatNumber(usedMiB, {minimumFractionDigits: usedDigits, maximumFractionDigits: usedDigits}),
+      total: translator.formatNumber(total / 1024, {maximumFractionDigits: 0}),
+    },
+  );
 }
 
 export function formatCpuLoad(value: number | null | undefined): string {
@@ -65,20 +68,26 @@ export function formatRate(translator: Pick<Translator, 'formatNumber'>, value: 
   }
 
   if (Math.round(value) >= 1000) {
-    return translator.formatNumber(value / 1000, {
-      style: 'unit',
-      unit: 'gigabit-per-second',
-      unitDisplay: 'short',
-      maximumFractionDigits: 1,
-    });
+    return translator.formatNumber(
+      value / 1000,
+      {
+        style: 'unit',
+        unit: 'gigabit-per-second',
+        unitDisplay: 'short',
+        maximumFractionDigits: 1,
+      },
+    );
   }
 
-  return translator.formatNumber(value, {
-    style: 'unit',
-    unit: 'megabit-per-second',
-    unitDisplay: 'short',
-    maximumFractionDigits: 0,
-  });
+  return translator.formatNumber(
+    value,
+    {
+      style: 'unit',
+      unit: 'megabit-per-second',
+      unitDisplay: 'short',
+      maximumFractionDigits: 0,
+    },
+  );
 }
 
 export function formatSpeed(translator: Pick<Translator, 'formatNumber'>, value: string | null | undefined): string {

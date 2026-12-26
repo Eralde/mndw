@@ -54,75 +54,79 @@ interface ActivePointer {
 const resizeEdgeScrollModulePath = path.resolve(__dirname, '../../frontend/host/src/dashboard/resize-edge-scroll.ts');
 
 async function prepareFixture(page: Page, mode: ResizeFixtureMode): Promise<ResizeFixtureGeometry> {
-  return page.evaluate(async ({modulePath, mode: fixtureMode}) => {
-    const app = document.querySelector<HTMLElement>('#app');
-    const gridRoot = document.querySelector<GridRootFixture>('#grid');
+  return page.evaluate(
+    async ({modulePath, mode: fixtureMode}) => {
+      const app = document.querySelector<HTMLElement>('#app');
+      const gridRoot = document.querySelector<GridRootFixture>('#grid');
 
-    if (app === null || gridRoot === null) {
-      throw new Error('Tile resize fixture grid is missing');
-    }
+      if (app === null || gridRoot === null) {
+        throw new Error('Tile resize fixture grid is missing');
+      }
 
-    const existingGrid = gridRoot.gridstack;
+      const existingGrid = gridRoot.gridstack;
 
-    if (existingGrid === undefined) {
-      throw new Error('Tile resize fixture grid is missing');
-    }
+      if (existingGrid === undefined) {
+        throw new Error('Tile resize fixture grid is missing');
+      }
 
-    const scroller = document.createElement('div');
+      const scroller = document.createElement('div');
 
-    app.style.display = 'block';
-    app.style.position = 'relative';
-    app.style.height = '480px';
-    scroller.id = 'resize-scroll-scroller';
-    scroller.className = 'mndw-grid-scroll';
-    app.replaceChild(scroller, gridRoot);
-    scroller.append(gridRoot);
+      app.style.display = 'block';
+      app.style.position = 'relative';
+      app.style.height = '480px';
+      scroller.id = 'resize-scroll-scroller';
+      scroller.className = 'mndw-grid-scroll';
 
-    const moduleUrl = `/@fs${modulePath}`;
-    const grid = existingGrid;
-    const resizeScroll = await import(moduleUrl) as ResizeEdgeScrollModule;
+      app.replaceChild(scroller, gridRoot);
+      scroller.append(gridRoot);
 
-    resizeScroll.installResizeEdgeScroll(scroller);
-    grid.on('resizestart', (_event, el) => resizeScroll.beginResizeEdgeScroll(el));
-    grid.on('resizestop', (_event, el) => resizeScroll.stopResizeEdgeScroll(el));
+      const moduleUrl = `/@fs${modulePath}`;
+      const grid = existingGrid;
+      const resizeScroll = await import(moduleUrl) as ResizeEdgeScrollModule;
 
-    for (const item of gridRoot.querySelectorAll<HTMLElement>('.grid-stack-item')) {
-      grid.removeWidget(item);
-    }
+      resizeScroll.installResizeEdgeScroll(scroller);
+      grid.on('resizestart', (_event, el) => resizeScroll.beginResizeEdgeScroll(el));
+      grid.on('resizestop', (_event, el) => resizeScroll.stopResizeEdgeScroll(el));
 
-    const targetY = fixtureMode === 'overflowing' ? 5 : 0;
-    const targetHeight = fixtureMode === 'fits' ? 2 : fixtureMode === 'bottom-most' ? 8 : 12;
-    const target = grid.addWidget({
-      id: 'resize-scroll-target',
-      x: 0,
-      y: targetY,
-      w: 6,
-      h: targetHeight,
-      content: 'Resize target',
-    });
+      for (const item of gridRoot.querySelectorAll<HTMLElement>('.grid-stack-item')) {
+        grid.removeWidget(item);
+      }
 
-    if (fixtureMode === 'overflowing') {
-      grid.addWidget({id: 'resize-scroll-tail', x: 6, y: 0, w: 6, h: 60, content: 'Tall peer'});
-    } else {
-      grid.addWidget({id: 'resize-scroll-peer', x: 6, y: targetY, w: 6, h: targetHeight, content: 'Peer'});
-    }
+      const targetY = fixtureMode === 'overflowing' ? 5 : 0;
+      const targetHeight = fixtureMode === 'fits' ? 2 : fixtureMode === 'bottom-most' ? 8 : 12;
+      const target = grid.addWidget({
+        id: 'resize-scroll-target',
+        x: 0,
+        y: targetY,
+        w: 6,
+        h: targetHeight,
+        content: 'Resize target',
+      });
 
-    const handle = target.querySelector<HTMLElement>('.ui-resizable-se');
+      if (fixtureMode === 'overflowing') {
+        grid.addWidget({id: 'resize-scroll-tail', x: 6, y: 0, w: 6, h: 60, content: 'Tall peer'});
+      } else {
+        grid.addWidget({id: 'resize-scroll-peer', x: 6, y: targetY, w: 6, h: targetHeight, content: 'Peer'});
+      }
 
-    if (handle === null) {
-      throw new Error('Tile resize fixture southeast handle is missing');
-    }
+      const handle = target.querySelector<HTMLElement>('.ui-resizable-se');
 
-    const scrollerBounds = scroller.getBoundingClientRect();
+      if (handle === null) {
+        throw new Error('Tile resize fixture southeast handle is missing');
+      }
 
-    return {
-      scrollerHeight: scroller.clientHeight,
-      scrollerScrollHeight: scroller.scrollHeight,
-      gridRows: grid.getRow(),
-      scrollerTop: scrollerBounds.top,
-      scrollerBottom: scrollerBounds.bottom,
-    };
-  }, {modulePath: resizeEdgeScrollModulePath, mode});
+      const scrollerBounds = scroller.getBoundingClientRect();
+
+      return {
+        scrollerHeight: scroller.clientHeight,
+        scrollerScrollHeight: scroller.scrollHeight,
+        gridRows: grid.getRow(),
+        scrollerTop: scrollerBounds.top,
+        scrollerBottom: scrollerBounds.bottom,
+      };
+    },
+    {modulePath: resizeEdgeScrollModulePath, mode},
+  );
 }
 
 async function beginResize(page: Page, edge: ResizeEdge, startGap: number, pointerGap: number): Promise<ActivePointer> {
@@ -130,38 +134,42 @@ async function beginResize(page: Page, edge: ResizeEdge, startGap: number, point
 
   await target.hover();
 
-  const pointer = await page.evaluate(({edge: selectedEdge, startGap: selectedGap}) => {
-    const scroller = document.querySelector<HTMLElement>('#resize-scroll-scroller');
-    const targetEl = document.querySelector<HTMLElement>('#grid .grid-stack-item[gs-id="resize-scroll-target"]');
-    const handleEl = targetEl?.querySelector<HTMLElement>('.ui-resizable-se') ?? null;
+  const pointer = await page.evaluate(
+    ({edge: selectedEdge, startGap: selectedGap}) => {
+      const scroller = document.querySelector<HTMLElement>('#resize-scroll-scroller');
+      const targetEl = document.querySelector<HTMLElement>('#grid .grid-stack-item[gs-id="resize-scroll-target"]');
+      const handleEl = targetEl?.querySelector<HTMLElement>('.ui-resizable-se') ?? null;
 
-    if (scroller === null || targetEl === null || handleEl === null) {
-      throw new Error('Tile resize pointer elements are missing');
-    }
+      if (scroller === null || targetEl === null || handleEl === null) {
+        throw new Error('Tile resize pointer elements are missing');
+      }
 
-    const scrollerBounds = scroller.getBoundingClientRect();
-    const handleBounds = handleEl.getBoundingClientRect();
-    const handleY = handleBounds.top + handleBounds.height / 2;
-    const desiredY = selectedEdge === 'bottom'
-      ? scrollerBounds.bottom - selectedGap
-      : selectedEdge === 'top'
-      ? scrollerBounds.top + selectedGap
-      : scrollerBounds.top + scroller.clientHeight / 2;
+      const scrollerBounds = scroller.getBoundingClientRect();
+      const handleBounds = handleEl.getBoundingClientRect();
+      const handleY = handleBounds.top + handleBounds.height / 2;
+      const desiredY = selectedEdge === 'bottom'
+        ? scrollerBounds.bottom - selectedGap
+        : selectedEdge === 'top'
+        ? scrollerBounds.top + selectedGap
+        : scrollerBounds.top + scroller.clientHeight / 2;
 
-    scroller.scrollTop += handleY - desiredY;
-    targetEl.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
-    targetEl.classList.remove('ui-resizable-autohide');
+      scroller.scrollTop += handleY - desiredY;
 
-    const positionedHandle = handleEl.getBoundingClientRect();
-    const startY = positionedHandle.top + positionedHandle.height / 2;
+      targetEl.dispatchEvent(new MouseEvent('mouseover', {bubbles: true}));
+      targetEl.classList.remove('ui-resizable-autohide');
 
-    return {
-      pointerX: positionedHandle.left + positionedHandle.width / 2,
-      startY,
-      scrollerTop: scrollerBounds.top,
-      scrollerBottom: scrollerBounds.bottom,
-    };
-  }, {edge, startGap});
+      const positionedHandle = handleEl.getBoundingClientRect();
+      const startY = positionedHandle.top + positionedHandle.height / 2;
+
+      return {
+        pointerX: positionedHandle.left + positionedHandle.width / 2,
+        startY,
+        scrollerTop: scrollerBounds.top,
+        scrollerBottom: scrollerBounds.bottom,
+      };
+    },
+    {edge, startGap},
+  );
 
   const pointerY = edge === 'bottom'
     ? pointer.scrollerBottom - pointerGap
@@ -182,48 +190,51 @@ async function recordFrames(
   pointerY: number,
   frameCount: number,
 ): Promise<ResizeFrame[]> {
-  return page.evaluate(async ({pointerX: fixedPointerX, pointerY: fixedPointerY, frameCount: count}) => {
-    const scroller = document.querySelector<HTMLElement>('#resize-scroll-scroller');
-    const target = document.querySelector<HTMLElement>('#grid .grid-stack-item[gs-id="resize-scroll-target"]');
-    const handle = target?.querySelector<HTMLElement>('.ui-resizable-se') ?? null;
+  return page.evaluate(
+    async ({pointerX: fixedPointerX, pointerY: fixedPointerY, frameCount: count}) => {
+      const scroller = document.querySelector<HTMLElement>('#resize-scroll-scroller');
+      const target = document.querySelector<HTMLElement>('#grid .grid-stack-item[gs-id="resize-scroll-target"]');
+      const handle = target?.querySelector<HTMLElement>('.ui-resizable-se') ?? null;
 
-    if (scroller === null || target === null || handle === null) {
-      throw new Error('Tile resize measurement elements are missing');
-    }
+      if (scroller === null || target === null || handle === null) {
+        throw new Error('Tile resize measurement elements are missing');
+      }
 
-    const startedAt = performance.now();
-    const frames: ResizeFrame[] = [];
+      const startedAt = performance.now();
+      const frames: ResizeFrame[] = [];
 
-    while (frames.length < count) {
-      await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+      while (frames.length < count) {
+        await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
 
-      const handleBounds = handle.getBoundingClientRect();
-      const handleStyle = getComputedStyle(handle);
-      const targetBounds = target.getBoundingClientRect();
-      const handleVisible = handleBounds.width > 0 && handleBounds.height > 0;
-      const handleX = handleVisible
-        ? handleBounds.left + handleBounds.width / 2
-        : targetBounds.right - Number.parseFloat(handleStyle.right) - 10;
-      const handleY = handleVisible
-        ? handleBounds.top + handleBounds.height / 2
-        : targetBounds.bottom - Number.parseFloat(handleStyle.bottom) - 10;
+        const handleBounds = handle.getBoundingClientRect();
+        const handleStyle = getComputedStyle(handle);
+        const targetBounds = target.getBoundingClientRect();
+        const handleVisible = handleBounds.width > 0 && handleBounds.height > 0;
+        const handleX = handleVisible
+          ? handleBounds.left + handleBounds.width / 2
+          : targetBounds.right - Number.parseFloat(handleStyle.right) - 10;
+        const handleY = handleVisible
+          ? handleBounds.top + handleBounds.height / 2
+          : targetBounds.bottom - Number.parseFloat(handleStyle.bottom) - 10;
 
-      frames.push({
-        frame: frames.length,
-        elapsedMs: performance.now() - startedAt,
-        scrollTop: scroller.scrollTop,
-        handleX,
-        handleY,
-        handleVisible,
-        pointerX: fixedPointerX,
-        pointerY: fixedPointerY,
-        handleDistance: Math.hypot(handleX - fixedPointerX, handleY - fixedPointerY),
-        tileHeight: target.getBoundingClientRect().height,
-      });
-    }
+        frames.push({
+          frame: frames.length,
+          elapsedMs: performance.now() - startedAt,
+          scrollTop: scroller.scrollTop,
+          handleX,
+          handleY,
+          handleVisible,
+          pointerX: fixedPointerX,
+          pointerY: fixedPointerY,
+          handleDistance: Math.hypot(handleX - fixedPointerX, handleY - fixedPointerY),
+          tileHeight: target.getBoundingClientRect().height,
+        });
+      }
 
-    return frames;
-  }, {pointerX, pointerY, frameCount});
+      return frames;
+    },
+    {pointerX, pointerY, frameCount},
+  );
 }
 
 function scrollDeltas(frames: ResizeFrame[]): number[] {
@@ -273,10 +284,13 @@ test('scrolls continuously at the bottom edge, speeds up near the edge, and hold
   const frames = [...farFrames, ...nearFrames];
   const deltas = [...scrollDeltas(farFrames), ...scrollDeltas(nearFrames)];
 
-  await test.info().attach('bottom-edge-resize-frames.json', {
-    body: JSON.stringify({farFrames, nearFrames}, null, 2),
-    contentType: 'application/json',
-  });
+  await test.info().attach(
+    'bottom-edge-resize-frames.json',
+    {
+      body: JSON.stringify({farFrames, nearFrames}, null, 2),
+      contentType: 'application/json',
+    },
+  );
 
   expect(deltas.every((delta) => delta > 0)).toBe(true);
   expect(averageAbsoluteDelta(nearFrames)).toBeGreaterThan(averageAbsoluteDelta(farFrames) * 1.4);
@@ -292,10 +306,13 @@ test('scrolls continuously at the top edge and holds the handle under the pointe
   const pointer = await beginResize(page, 'top', 52, 8);
   const frames = await recordFrames(page, pointer.pointerX, pointer.pointerY, 18);
 
-  await test.info().attach('top-edge-resize-frames.json', {
-    body: JSON.stringify(frames, null, 2),
-    contentType: 'application/json',
-  });
+  await test.info().attach(
+    'top-edge-resize-frames.json',
+    {
+      body: JSON.stringify(frames, null, 2),
+      contentType: 'application/json',
+    },
+  );
 
   expect(scrollDeltas(frames).every((delta) => delta < 0)).toBe(true);
   expect(maxHandleDistance(frames)).toBeLessThanOrEqual(3);

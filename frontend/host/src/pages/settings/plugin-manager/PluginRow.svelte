@@ -50,11 +50,14 @@ function capabilityLabel(capability: PluginCapability): string {
 
 function blockerText(blocker: PluginActivationBlocker): string {
   if (blocker.reason === 'not-granted') {
-    return hostT('settings.plugin-manager.blocker-not-granted', {
-      capability: isPersistentRciCapability(blocker.capability)
-        ? capabilityLabel(blocker.capability)
-        : blocker.capability,
-    });
+    return hostT(
+      'settings.plugin-manager.blocker-not-granted',
+      {
+        capability: isPersistentRciCapability(blocker.capability)
+          ? capabilityLabel(blocker.capability)
+          : blocker.capability,
+      },
+    );
   }
 
   switch (blocker.prerequisite) {
@@ -104,11 +107,14 @@ const nextAttemptTime = $derived.by(() => {
     return undefined;
   }
 
-  return new Intl.DateTimeFormat(normalizeFormatterLocale(appState.locale), {
-    hour: 'numeric',
-    minute: 'numeric',
-    second: 'numeric',
-  }).format(at);
+  return new Intl.DateTimeFormat(
+    normalizeFormatterLocale(appState.locale),
+    {
+      hour: 'numeric',
+      minute: 'numeric',
+      second: 'numeric',
+    },
+  ).format(at);
 });
 const canManage = $derived(item.source !== 'builtin');
 const canRestart = $derived(
@@ -226,6 +232,7 @@ let grantHadFocus = false;
 
 function retry(): void {
   retryClicked = true;
+
   onRetry(item.name);
 }
 
@@ -233,17 +240,20 @@ function requestDelete(): void {
   confirmClicked = true;
   deleteData = true;
   deletePackages = true;
+
   onRequestConfirm(item.name);
 }
 
 function cancelDelete(): void {
   confirmClicked = true;
+
   onCancelConfirm();
 }
 
 /** A failed delete closes the confirmation but keeps the row: focus then goes back to Delete, as after Cancel. */
 function confirmDelete(): void {
   confirmClicked = true;
+
   onDelete(item.name, deleteData, deletePackages, deletePackageNames);
 }
 
@@ -297,6 +307,7 @@ function onItemToggle(event: Event): void {
 function grant(capability: PluginCapability): void {
   grantRequested = true;
   grantHadFocus = document.activeElement === grantButton;
+
   onCapabilityChange(item.name, capability, true);
 }
 
@@ -340,6 +351,7 @@ $effect(() => {
   }
 });
 // A grant switch that cannot be turned on says why: the daemon has no usable controller token.
+
 const capabilityNeedsToken = $derived(
   !capabilityAvailable
     && PERSISTENT_RCI_CAPABILITIES.some((capability) =>

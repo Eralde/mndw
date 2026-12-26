@@ -57,9 +57,12 @@ const terminalErrorCopy: Record<string, string> = {
 
 function terminalErrorSummary(): string {
   if (errorCode === 'TERMINAL_CONNECT_TIMEOUT') {
-    return t(terminalErrorCopy.TERMINAL_CONNECT_TIMEOUT, {
-      seconds: TERMINAL_CONNECT_TIMEOUT_MS / 1000,
-    });
+    return t(
+      terminalErrorCopy.TERMINAL_CONNECT_TIMEOUT,
+      {
+        seconds: TERMINAL_CONNECT_TIMEOUT_MS / 1000,
+      },
+    );
   }
 
   return t(terminalErrorCopy[errorCode ?? ''] ?? 'error.start-failed');
@@ -71,6 +74,7 @@ function clearConnectionTimeout(): void {
   }
 
   clearTimeout(connectionTimeoutId);
+
   connectionTimeoutId = undefined;
 }
 
@@ -101,14 +105,18 @@ function linkAbort(
 
 function disposeTerminal(): void {
   terminalInstance?.dispose();
+
   terminalInstance = null;
 }
 
 async function startTerminal(): Promise<void> {
   activeRun?.abort();
   clearConnectionTimeout();
+
   disconnectExpected = true;
+
   disposeTerminal();
+
   disconnectExpected = false;
 
   const run = new AbortController();
@@ -127,9 +135,13 @@ async function startTerminal(): Promise<void> {
       return;
     }
 
-    const spawnResult = await spawnCli(backend, consoleChoice, {
-      signal: runSignal,
-    });
+    const spawnResult = await spawnCli(
+      backend,
+      consoleChoice,
+      {
+        signal: runSignal,
+      },
+    );
 
     if (runSignal.aborted) {
       return;
@@ -149,16 +161,20 @@ async function startTerminal(): Promise<void> {
     }
 
     state = 'connecting';
-    connectionTimeoutId = setTimeout(() => {
-      connectionTimeoutId = undefined;
-      connectionTimedOut = true;
-      errorCode = 'TERMINAL_CONNECT_TIMEOUT';
-      errorMessage = '';
-      errorDetail = '';
-      state = 'error';
-      run.abort();
-      disposeTerminal();
-    }, TERMINAL_CONNECT_TIMEOUT_MS);
+    connectionTimeoutId = setTimeout(
+      () => {
+        connectionTimeoutId = undefined;
+        connectionTimedOut = true;
+        errorCode = 'TERMINAL_CONNECT_TIMEOUT';
+        errorMessage = '';
+        errorDetail = '';
+        state = 'error';
+
+        run.abort();
+        disposeTerminal();
+      },
+      TERMINAL_CONNECT_TIMEOUT_MS,
+    );
 
     await tick();
 
@@ -186,6 +202,7 @@ async function startTerminal(): Promise<void> {
           const wasConnecting = state === 'connecting';
 
           clearConnectionTimeout();
+
           disconnectReason = isBackendMaintenanceClose(event)
             ? 'update-ended'
             : 'connection-lost';
@@ -210,6 +227,7 @@ async function startTerminal(): Promise<void> {
     }
 
     state = 'connected';
+
     await tick();
 
     if (runSignal.aborted) {
@@ -233,6 +251,7 @@ async function startTerminal(): Promise<void> {
     errorCode = null;
     errorMessage = error instanceof Error ? error.message : t('error.unknown');
     errorDetail = '';
+
     console.error('[terminal-page] Failed to start terminal:', error);
   } finally {
     unlink();
@@ -247,10 +266,14 @@ async function startTerminal(): Promise<void> {
 
 function stopTerminal(): void {
   disconnectExpected = true;
+
   activeRun?.abort();
+
   activeRun = null;
+
   clearConnectionTimeout();
   disposeTerminal();
+
   state = 'idle';
   disconnectExpected = false;
 }
@@ -267,8 +290,11 @@ function selectConsole(choice: import('./cli.service.js').ConsoleChoice): void {
 onMount(() => {
   return () => {
     disconnectExpected = true;
+
     activeRun?.abort();
+
     activeRun = null;
+
     clearConnectionTimeout();
     disposeTerminal();
   };

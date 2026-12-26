@@ -326,6 +326,7 @@ describe('InternetWidget details block', () => {
     const harness = await mountAt({rci, stored: {[WIFI]: NO_CHART, [GIGABIT]: HIDDEN, [MOBILE]: HIDDEN}});
 
     failing = true;
+
     await tick();
 
     expect(harness.target.querySelectorAll('mndw-status-notice.internet-widget__stale')).toHaveLength(1);
@@ -333,6 +334,7 @@ describe('InternetWidget details block', () => {
     expect(detailValues(harness, WIFI).gateway).toBe('192.168.2.1');
 
     failing = false;
+
     await tick();
 
     expect(harness.target.querySelector('.internet-widget__stale')).toBeNull();

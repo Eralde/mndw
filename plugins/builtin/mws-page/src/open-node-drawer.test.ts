@@ -14,10 +14,14 @@ let NodeDrawerComponent: typeof import('./components/node-drawer/node-drawer.com
 // one. So the module graph is loaded fresh under the mock and dropped again afterwards.
 beforeAll(async () => {
   vi.resetModules();
-  vi.doMock('@mndw/sdk/angular', async (importOriginal) => ({
-    ...await importOriginal<typeof import('@mndw/sdk/angular')>(),
-    mountComponentInOverlay,
-  }));
+  vi.doMock(
+    '@mndw/sdk/angular',
+    async (importOriginal) => ({
+      ...await importOriginal<typeof import('@mndw/sdk/angular')>(),
+      mountComponentInOverlay,
+    }),
+  );
+
   ({openNodeDrawer} = await import('./open-node-drawer'));
   ({NodeDrawerComponent} = await import('./components/node-drawer/node-drawer.component'));
 });

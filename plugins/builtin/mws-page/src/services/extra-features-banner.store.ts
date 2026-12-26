@@ -30,6 +30,7 @@ export class ExtraFeaturesBannerStore {
 
   public dismiss(): void {
     this.dismissedLocally = true;
+
     this.dismissed.set(true);
     void this.storage.set(EXTRA_FEATURES_BANNER_DISMISSED_KEY, 'true').catch(() => undefined);
   }

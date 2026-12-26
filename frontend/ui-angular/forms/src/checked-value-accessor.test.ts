@@ -65,12 +65,18 @@ describe('MndwCheckedValueAccessor', () => {
     const {fixture, checkbox, toggle} = createHost();
     let changes = 0;
 
-    checkbox.addEventListener('change', () => {
-      changes += 1;
-    });
-    toggle.addEventListener('change', () => {
-      changes += 1;
-    });
+    checkbox.addEventListener(
+      'change',
+      () => {
+        changes += 1;
+      },
+    );
+    toggle.addEventListener(
+      'change',
+      () => {
+        changes += 1;
+      },
+    );
 
     fixture.componentInstance.checkbox.setValue(true);
     fixture.componentInstance.switchControl.setValue(true);

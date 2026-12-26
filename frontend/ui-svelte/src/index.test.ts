@@ -22,6 +22,7 @@ describe('@mndw/ui-svelte', () => {
     el.expandable = true;
     el.expandedRenderer = svelteCell<{name: string}, {name: string}>()(TestDetailCell);
     el.expanded = ['alpha'];
+
     document.body.appendChild(el);
     await (el as unknown as {updateComplete: Promise<unknown>}).updateComplete;
 
@@ -60,6 +61,7 @@ describe('@mndw/ui-svelte', () => {
     table.virtual = true;
     table.estimatedRowHeight = 40;
     table.overscan = 0;
+
     document.body.append(table);
     await table.updateComplete;
 

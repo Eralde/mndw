@@ -13,6 +13,7 @@ import type {MwsWlanNetwork} from './rci.types';
 export class MwsWlanParseError extends MwsApiParseError {
   public constructor(message: string) {
     super(message);
+
     this.name = 'MwsWlanParseError';
   }
 }

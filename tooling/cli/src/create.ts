@@ -361,6 +361,7 @@ function buildPackageJson(normalized: NormalizedOptions, metadata: PackageMetada
   } else if (normalized.framework === 'angular') {
     dependencies['@mndw/ui'] = inside ? 'workspace:*' : cli.uiRange;
     dependencies['@mndw/ui-angular'] = inside ? 'workspace:*' : cli.uiWrapperRanges.angular;
+
     Object.assign(devDependencies, cli.angular);
   }
 
@@ -537,7 +538,10 @@ export function planCreate(options: CreateOptions): CreatePlan {
   const executable = new Set(executableCommands(manifest.backend as Record<string, unknown> | undefined));
 
   const generated: GeneratedFile[] = [
-    {path: 'manifest.json', contents: `${JSON.stringify(manifest, null, 2)}\n`},
+    {
+      path: 'manifest.json',
+      contents: `${JSON.stringify(manifest, null, 2)}\n`,
+    },
     {
       path: 'package.json',
       contents: `${JSON.stringify(buildPackageJson(normalized, backendPackageMetadata(normalized)), null, 2)}\n`,
@@ -748,20 +752,26 @@ function runInstall(
       return;
     }
 
-    child.once('error', (error) => {
-      rejectPromise(new CliError(`Failed to run ${command} install: ${error.message}`));
-    });
-    child.once('close', (code, signal) => {
-      if (code === 0) {
-        resolvePromise();
+    child.once(
+      'error',
+      (error) => {
+        rejectPromise(new CliError(`Failed to run ${command} install: ${error.message}`));
+      },
+    );
+    child.once(
+      'close',
+      (code, signal) => {
+        if (code === 0) {
+          resolvePromise();
 
-        return;
-      }
+          return;
+        }
 
-      const reason = code === null ? `signal ${signal ?? 'unknown'}` : `exit code ${code}`;
+        const reason = code === null ? `signal ${signal ?? 'unknown'}` : `exit code ${code}`;
 
-      rejectPromise(new CliError(`${command} install failed with ${reason}`));
-    });
+        rejectPromise(new CliError(`${command} install failed with ${reason}`));
+      },
+    );
   });
 }
 

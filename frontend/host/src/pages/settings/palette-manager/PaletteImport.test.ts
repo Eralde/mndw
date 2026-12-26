@@ -18,21 +18,26 @@ let onErrors: ReturnType<typeof vi.fn<(errors: string[]) => void>>;
 
 function render(disabled = false): void {
   target = document.createElement('div');
+
   document.body.appendChild(target);
 
   onImportStart = vi.fn<() => void>();
   onPreview = vi.fn<(palette: PaletteTokenMap, warnings: unknown[]) => void>();
   onErrors = vi.fn<(errors: string[]) => void>();
 
-  component = mount(PaletteImport, {
-    target,
-    props: {
-      disabled,
-      onImportStart,
-      onPreview,
-      onErrors,
+  component = mount(
+    PaletteImport,
+    {
+      target,
+      props: {
+        disabled,
+        onImportStart,
+        onPreview,
+        onErrors,
+      },
     },
-  });
+  );
+
   flushSync();
 }
 
@@ -109,6 +114,7 @@ afterEach(async () => {
 
   vi.restoreAllMocks();
   target?.remove();
+
   document.body.innerHTML = '';
 });
 

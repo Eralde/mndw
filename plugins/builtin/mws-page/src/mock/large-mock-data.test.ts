@@ -7,15 +7,19 @@ import {MOCK_COMBO_PORTS_INDEX, MOCK_PLAIN_PORTS_INDEX, createLargeMockSnapshot}
 describe('createLargeMockSnapshot', () => {
   it('generates the requested topology and clients', () => {
     const snapshot = createLargeMockSnapshot(8, 12);
-    const roots = buildMap(snapshot.members, snapshot.hosts, {
-      mac: snapshot.bridge.mac,
-      ip: snapshot.bridge.address,
-      name: 'Router',
-      model: snapshot.version.model,
-      firmware: snapshot.version.firmware,
-      interfaceUptime: snapshot.bridge.uptime,
-      isOnline: snapshot.bridge.isOnline,
-    });
+    const roots = buildMap(
+      snapshot.members,
+      snapshot.hosts,
+      {
+        mac: snapshot.bridge.mac,
+        ip: snapshot.bridge.address,
+        name: 'Router',
+        model: snapshot.version.model,
+        firmware: snapshot.version.firmware,
+        interfaceUptime: snapshot.bridge.uptime,
+        isOnline: snapshot.bridge.isOnline,
+      },
+    );
     const nodes = snapshot.members.map((member) => findNodeById(roots, member.mac));
 
     expect(snapshot.members).toHaveLength(8);
@@ -38,15 +42,19 @@ describe('createLargeMockSnapshot', () => {
 
   it('includes offline nodes and uneven deterministic branching', () => {
     const snapshot = createLargeMockSnapshot(12, 0);
-    const roots = buildMap(snapshot.members, [], {
-      mac: snapshot.bridge.mac,
-      ip: snapshot.bridge.address,
-      name: 'Router',
-      model: snapshot.version.model,
-      firmware: snapshot.version.firmware,
-      interfaceUptime: snapshot.bridge.uptime,
-      isOnline: snapshot.bridge.isOnline,
-    });
+    const roots = buildMap(
+      snapshot.members,
+      [],
+      {
+        mac: snapshot.bridge.mac,
+        ip: snapshot.bridge.address,
+        name: 'Router',
+        model: snapshot.version.model,
+        firmware: snapshot.version.firmware,
+        interfaceUptime: snapshot.bridge.uptime,
+        isOnline: snapshot.bridge.isOnline,
+      },
+    );
     const nodes = snapshot.members
       .map((member) => findNodeById(roots, member.mac))
       .filter((node) => node !== null);

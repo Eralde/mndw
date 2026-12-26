@@ -36,7 +36,9 @@ export function hopRows(hop: Hop): HopRow[] {
       address: probe.address,
       values,
     };
+
     rows.push(currentRow);
+
     pendingTimeouts = 0;
   }
 

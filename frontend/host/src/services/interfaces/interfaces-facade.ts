@@ -39,22 +39,25 @@ export function createInterfacesFacade(
     apply: PluginInterfaceSource['apply'];
   };
 
-  Object.defineProperties(facade, {
-    replies: {enumerable: true, get: (): InterfaceReplies | null => lifetime.ended ? lastReplies : service.replies},
-    replies$: {enumerable: true, value: service.replies$.pipe(takeUntil(lifetime.ended$))},
-    refresh: {
-      enumerable: true,
-      value: (options?: InterfaceRefreshOptions): Promise<InterfaceReplies> => {
-        return isEnded() ? Promise.reject(abortError()) : service.refresh(options);
+  Object.defineProperties(
+    facade,
+    {
+      replies: {enumerable: true, get: (): InterfaceReplies | null => lifetime.ended ? lastReplies : service.replies},
+      replies$: {enumerable: true, value: service.replies$.pipe(takeUntil(lifetime.ended$))},
+      refresh: {
+        enumerable: true,
+        value: (options?: InterfaceRefreshOptions): Promise<InterfaceReplies> => {
+          return isEnded() ? Promise.reject(abortError()) : service.refresh(options);
+        },
+      },
+      apply: {
+        enumerable: true,
+        value: (queries: readonly RciQuery[], options?: InterfaceApplyOptions): Promise<InterfaceApplyResult> => {
+          return isEnded() ? Promise.reject(abortError()) : service.apply(queries, options);
+        },
       },
     },
-    apply: {
-      enumerable: true,
-      value: (queries: readonly RciQuery[], options?: InterfaceApplyOptions): Promise<InterfaceApplyResult> => {
-        return isEnded() ? Promise.reject(abortError()) : service.apply(queries, options);
-      },
-    },
-  });
+  );
 
   return Object.freeze(facade);
 }

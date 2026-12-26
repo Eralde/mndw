@@ -131,8 +131,11 @@ export async function downloadDiagnostics(
     anchor.href = objectURL;
     anchor.download = `mndw-diagnostics-${formatFilenameTimestamp(generatedAt)}.txt`;
     anchor.hidden = true;
+
     dependencies.browser.appendAnchor(anchor);
+
     appended = true;
+
     anchor.click();
   } finally {
     if (anchor !== undefined && appended) {
@@ -231,25 +234,31 @@ function redactLine(line: string): string {
   // Headers go first: the one-value rule would otherwise take a header name as its value and leave the credential.
   const redacted = line
     .replace(HEADER_SECRET, `$1$2${REDACTED}`)
-    .replace(VALUE_SECRET, (match: string, name: string, sign: string, value: string) => {
-      // `bad token: } at line 3` names a piece of syntax: no real token is punctuation only.
-      if (name.toLowerCase() === 'token' && !/[\p{L}\p{Nd}]/u.test(value)) {
+    .replace(
+      VALUE_SECRET,
+      (match: string, name: string, sign: string, value: string) => {
+        // `bad token: } at line 3` names a piece of syntax: no real token is punctuation only.
+        if (name.toLowerCase() === 'token' && !/[\p{L}\p{Nd}]/u.test(value)) {
+          return match;
+        }
+
+        return `${name}${sign}${REDACTED}`;
+      },
+    );
+
+  return redacted.replace(
+    BARE_CREDENTIAL,
+    (match: string, scheme: string, value: string) => {
+      // JSON closing punctuation can be attached when a bare value appears in a serialized name/value pair.
+      const credential = value.replace(/["'{}\[\](),;]+$/, '');
+
+      if (!isTokenCredential(credential)) {
         return match;
       }
 
-      return `${name}${sign}${REDACTED}`;
-    });
-
-  return redacted.replace(BARE_CREDENTIAL, (match: string, scheme: string, value: string) => {
-    // JSON closing punctuation can be attached when a bare value appears in a serialized name/value pair.
-    const credential = value.replace(/["'{}\[\](),;]+$/, '');
-
-    if (!isTokenCredential(credential)) {
-      return match;
-    }
-
-    return `${scheme} ${REDACTED}${value.slice(credential.length)}`;
-  });
+      return `${scheme} ${REDACTED}${value.slice(credential.length)}`;
+    },
+  );
 }
 
 function formatFilenameTimestamp(date: Date): string {

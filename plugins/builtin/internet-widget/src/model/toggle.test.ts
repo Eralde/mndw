@@ -116,11 +116,15 @@ describe('toggleConnection', () => {
       return Promise.resolve(true);
     });
 
-    const result = await toggleConnection(connection, false, {
-      ...deps,
-      confirm,
-      currentEntity: (id) => (present ? deps.currentEntity(id) : null),
-    });
+    const result = await toggleConnection(
+      connection,
+      false,
+      {
+        ...deps,
+        confirm,
+        currentEntity: (id) => (present ? deps.currentEntity(id) : null),
+      },
+    );
 
     expect(result).toEqual({kind: 'gone'});
     expect(apply).not.toHaveBeenCalled();

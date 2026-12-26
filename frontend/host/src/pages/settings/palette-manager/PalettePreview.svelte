@@ -54,17 +54,22 @@ function themeLabel(theme: (typeof themes)[number]): string {
       <div class="mndw-palette-preview__warnings">
         <h3>
           {
-            hostT('settings.palette.contrast-warnings', {
-              theme: themeLabel(group.theme),
-            })
+            hostT(
+              'settings.palette.contrast-warnings',
+              {
+                theme: themeLabel(group.theme),
+              },
+            )
           }
         </h3>
         <ul>
           {#each group.entries as warning (warning.pair)}
             <li>
               {
-                hostT('settings.palette.warning-item', {pair: warning.pair, ratio: warning.ratio,
-                min: warning.min})
+                hostT(
+                  'settings.palette.warning-item',
+                  {pair: warning.pair, ratio: warning.ratio, min: warning.min},
+                )
               }
             </li>
           {/each}

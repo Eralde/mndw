@@ -23,14 +23,18 @@ let hostEventSequence = 0;
 function render(hostServices?: ReturnType<typeof createHostServices>): void {
   if (hostServices === undefined) {
     vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+
     hostServices = createHostServices();
   }
 
   services = hostServices;
   target = document.createElement('div');
+
   document.body.appendChild(target);
   defineMndwUi({overlay: services.overlay, initialLocale: services.locale.getLocale()});
+
   component = mount(App, {target, props: {services}});
+
   flushSync();
 }
 
@@ -61,7 +65,9 @@ afterEach(async () => {
   }
 
   services?.registry.clear();
+
   document.body.innerHTML = '';
+
   vi.unstubAllGlobals();
 });
 
@@ -84,13 +90,16 @@ function renderForHostEvents(useFakeTimers = false): {
   }
 
   vi.stubGlobal('WebSocket', TrackingWebSocket as unknown as typeof WebSocket);
+
   services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
 
   const listPlugins = vi.spyOn(services.mgmtClient, 'listPlugins').mockResolvedValue([]);
 
   services.router.create(services.registry);
+
   appState.authenticated = true;
   appState.ready = true;
+
   render(services);
 
   const socket = sockets[0];
@@ -202,11 +211,14 @@ describe('App login overlays', () => {
 
     select.focus();
     select.dispatchEvent(
-      new KeyboardEvent('keydown', {
-        key: 'ArrowDown',
-        bubbles: true,
-        composed: true,
-      }),
+      new KeyboardEvent(
+        'keydown',
+        {
+          key: 'ArrowDown',
+          bubbles: true,
+          composed: true,
+        },
+      ),
     );
     flushSync();
 
@@ -219,6 +231,7 @@ describe('App loading state', () => {
   it('renders the loading status without marking the status itself busy', async () => {
     appState.authenticated = true;
     appState.ready = false;
+
     render();
 
     const loading = target.querySelector<MndwSpinner>('mndw-spinner.mndw-loading');
@@ -256,6 +269,7 @@ describe('App shell service graph', () => {
         const localeNode = document.createElement('span');
 
         localeNode.dataset.pluginLocale = '';
+
         container.appendChild(localeNode);
 
         const subscription = context.i18n.locale$.subscribe((locale) => {
@@ -271,8 +285,10 @@ describe('App shell service graph', () => {
     const router = hostServices.router.create(hostServices.registry);
 
     await router.navigate('/locale-probe');
+
     appState.authenticated = true;
     appState.ready = true;
+
     render(hostServices);
 
     const localeSelect = target.querySelector<HTMLElement & {value: string}>('.mndw-header__locale-select');
@@ -285,6 +301,7 @@ describe('App shell service graph', () => {
     }
 
     localeSelect.value = 'ru';
+
     localeSelect.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => {

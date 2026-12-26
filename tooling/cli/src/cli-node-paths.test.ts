@@ -12,6 +12,7 @@ describe('cliNodePaths', () => {
   afterEach(() => {
     if (root !== undefined) {
       rmSync(root, {recursive: true, force: true});
+
       root = undefined;
     }
   });
@@ -37,6 +38,7 @@ describe('packNodePaths', () => {
   afterEach(() => {
     if (root !== undefined) {
       rmSync(root, {recursive: true, force: true});
+
       root = undefined;
     }
   });

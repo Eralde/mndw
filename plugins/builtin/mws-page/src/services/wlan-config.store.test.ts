@@ -39,8 +39,10 @@ describe('WlanConfigStore', () => {
 
   beforeEach(() => {
     TestBed.resetTestingModule();
+
     ticker = fakeTicker();
     query = vi.fn(() => Promise.resolve([wlanAnswer(), interfaceAnswer()]));
+
     TestBed.configureTestingModule({
       providers: [
         WlanConfigStore,

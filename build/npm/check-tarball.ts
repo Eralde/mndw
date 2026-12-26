@@ -123,30 +123,42 @@ const readTarball = async (tarballPath: string): Promise<TarballEntries> => {
   const modes = new Map<string, number>();
   const archive = extract();
 
-  archive.on('entry', (header, stream, next) => {
-    const chunks: Buffer[] = [];
+  archive.on(
+    'entry',
+    (header, stream, next) => {
+      const chunks: Buffer[] = [];
 
-    stream.on('data', (chunk: unknown) => {
-      if (Buffer.isBuffer(chunk)) {
-        chunks.push(chunk);
-      } else if (typeof chunk === 'string') {
-        chunks.push(Buffer.from(chunk));
-      } else if (chunk instanceof Uint8Array) {
-        chunks.push(Buffer.from(chunk));
-      } else {
-        next(new TypeError('Unexpected tar entry chunk type'));
-      }
-    });
-    stream.on('end', () => {
-      entries.set(header.name, Buffer.concat(chunks));
-      modes.set(header.name, header.mode ?? 0);
-      next();
-    });
-    stream.on('error', (error: Error) => {
-      next(error);
-    });
-    stream.resume();
-  });
+      stream.on(
+        'data',
+        (chunk: unknown) => {
+          if (Buffer.isBuffer(chunk)) {
+            chunks.push(chunk);
+          } else if (typeof chunk === 'string') {
+            chunks.push(Buffer.from(chunk));
+          } else if (chunk instanceof Uint8Array) {
+            chunks.push(Buffer.from(chunk));
+          } else {
+            next(new TypeError('Unexpected tar entry chunk type'));
+          }
+        },
+      );
+      stream.on(
+        'end',
+        () => {
+          entries.set(header.name, Buffer.concat(chunks));
+          modes.set(header.name, header.mode ?? 0);
+          next();
+        },
+      );
+      stream.on(
+        'error',
+        (error: Error) => {
+          next(error);
+        },
+      );
+      stream.resume();
+    },
+  );
 
   await pipeline(createReadStream(tarballPath), createGunzip(), archive);
 
@@ -263,6 +275,7 @@ export const checkTarball = async (tgzPath: string): Promise<TarballProblem[]> =
 const run = async (arguments_: string[]): Promise<void> => {
   if (arguments_.length === 0) {
     console.error('Usage: node --import tsx build/npm/check-tarball.ts <tgz>...');
+
     process.exitCode = 1;
 
     return;

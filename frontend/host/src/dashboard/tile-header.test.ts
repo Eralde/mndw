@@ -121,6 +121,7 @@ describe('tile header', () => {
     const tooltip = header.element.querySelector<MndwTooltip>('mndw-tooltip:last-child');
 
     moreActionsLabel = 'Weitere Aktionen';
+
     header.setManifestLabel('Demo');
 
     expect(moreButton?.getAttribute('aria-label')).toBe('Weitere Aktionen');
@@ -218,6 +219,7 @@ describe('tile header', () => {
     expect(header.element.querySelectorAll('.mndw-grid-tile__actions mndw-tooltip')).toHaveLength(2);
 
     width = 160;
+
     resizeCallback?.([], {} as ResizeObserver);
 
     expect(header.element.querySelectorAll('.mndw-grid-tile__actions mndw-tooltip')).toHaveLength(3);
@@ -226,7 +228,9 @@ describe('tile header', () => {
     const lastButton = header.element.querySelector<HTMLElement>('mndw-button[aria-label="Third"]');
 
     lastButton?.focus();
+
     width = 128;
+
     resizeCallback?.([], {} as ResizeObserver);
 
     expect(document.activeElement).toBe(header.element.querySelector('mndw-button[aria-haspopup="menu"]'));
@@ -327,7 +331,9 @@ describe('tile header', () => {
 
     document.body.append(layer.hostElement);
     layer.contentElement.querySelector<HTMLElement>('[role^="menuitem"]')?.focus();
+
     width = 160;
+
     resizeCallback?.([], {} as ResizeObserver);
 
     await Promise.resolve();

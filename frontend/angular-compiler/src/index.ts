@@ -18,6 +18,7 @@ const COMPILER_NODE_MODULES = resolve(import.meta.dirname, '..', 'node_modules')
 export class AngularCompilerError extends Error {
   constructor(message: string) {
     super(message);
+
     this.name = 'AngularCompilerError';
   }
 }
@@ -86,10 +87,12 @@ export function createAngularCompiler(pluginDir: string): AngularCompiler {
     }
 
     disposed = true;
+
     rmSync(staging, {recursive: true, force: true});
 
     if (current !== undefined) {
       rmSync(current.outputDir, {recursive: true, force: true});
+
       current = undefined;
     }
   };

@@ -160,7 +160,9 @@ export class TableVirtualizer {
   public setRows(keys: readonly string[], expandedKeys: ReadonlySet<string>): void {
     this.keys = [...keys];
     this.expandedKeys = new Set(expandedKeys);
+
     this.removeMissingKeys(new Set(this.keys));
+
     this.prefixDirty = true;
   }
 
@@ -178,7 +180,9 @@ export class TableVirtualizer {
     const measurement = this.measurements.get(key) ?? {};
 
     measurement.summary = height;
+
     this.measurements.set(key, measurement);
+
     this.prefixDirty = true;
 
     if (this.frozenMean === undefined) {
@@ -203,7 +207,9 @@ export class TableVirtualizer {
     const measurement = this.measurements.get(key) ?? {};
 
     measurement.detail = height;
+
     this.measurements.set(key, measurement);
+
     this.prefixDirty = true;
 
     return true;
@@ -254,6 +260,7 @@ export class TableVirtualizer {
   public resetWidthEpoch(): void {
     this.measurements.clear();
     this.bootstrapSamples.clear();
+
     this.frozenMean = undefined;
     this.initialCohortKeys = undefined;
     this.prefixDirty = true;

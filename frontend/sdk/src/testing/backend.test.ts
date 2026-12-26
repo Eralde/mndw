@@ -248,9 +248,12 @@ describe('createTestBackend', () => {
 
     it('honours the signal in status()', async () => {
       const slow = gate();
-      const backend = createTestBackend({}, {
-        status: () => slow.promise.then(() => ({kind: 'exec', state: 'ready', retryAfterSeconds: null} as const)),
-      });
+      const backend = createTestBackend(
+        {},
+        {
+          status: () => slow.promise.then(() => ({kind: 'exec', state: 'ready', retryAfterSeconds: null} as const)),
+        },
+      );
       const controller = new AbortController();
       const pending = backend.status({signal: controller.signal});
 

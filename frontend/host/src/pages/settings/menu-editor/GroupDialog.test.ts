@@ -44,11 +44,15 @@ function open(props: {title?: string; icon?: string} = {}) {
   document.body.appendChild(target);
 
   kit ??= createMenuKit();
-  component = mount(GroupDialog, {
-    target,
-    props: {title: props.title ?? '', icon: props.icon, close},
-    context: kit.context(),
-  });
+  component = mount(
+    GroupDialog,
+    {
+      target,
+      props: {title: props.title ?? '', icon: props.icon, close},
+      context: kit.context(),
+    },
+  );
+
   flushSync();
 
   const input = target.querySelector<Field>('mndw-input');
@@ -95,6 +99,7 @@ describe('GroupDialog', () => {
     const {close, input, field, save} = open({icon: 'wifi'});
 
     input.value = raw;
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     save?.click();
     flushSync();

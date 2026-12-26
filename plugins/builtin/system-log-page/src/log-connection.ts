@@ -59,7 +59,9 @@ export function createLogConnectionController(options: LogConnectionControllerOp
 
   function clearReconnectTimer(): void {
     reconnectSubscription?.unsubscribe();
+
     reconnectSubscription = undefined;
+
     reconnectTicker?.stop();
   }
 
@@ -76,6 +78,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
 
       activeAttempt = undefined;
       attempt.terminal = true;
+
       stopAttempt(attempt);
     }
   }
@@ -90,9 +93,11 @@ export function createLogConnectionController(options: LogConnectionControllerOp
     }
 
     attempt.terminal = true;
+
     attempt.dataSubscription?.unsubscribe();
     attempt.doneSubscription?.unsubscribe();
     clearReconnectTimer();
+
     state.streamError = errorText(error, 'System log stream ended');
     state.status = setupError ? 'error' : 'reconnecting';
 
@@ -100,7 +105,9 @@ export function createLogConnectionController(options: LogConnectionControllerOp
 
     retryIndex += 1;
     state.reconnectSeconds = delay;
+
     publishState();
+
     reconnectTicker ??= options.timers.createTicker();
     reconnectSubscription = reconnectTicker.tick$.subscribe(() => {
       if (disposed || activeAttempt !== attempt) {
@@ -118,6 +125,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
         publishState();
       }
     });
+
     reconnectTicker.start(1000);
   }
 
@@ -127,6 +135,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
     }
 
     options.onBatch(batch, source);
+
     retryIndex = 0;
     state.streamError = '';
     state.snapshotError = '';
@@ -134,6 +143,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
     if (source === 'stream') {
       state.status = 'connected';
       state.reconnectSeconds = 0;
+
       clearReconnectTimer();
     }
 
@@ -151,6 +161,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
         error: (error: unknown) => {
           if (!disposed && activeAttempt === attempt) {
             state.snapshotError = errorText(error, 'System log snapshot failed');
+
             publishState();
           }
         },
@@ -158,6 +169,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
     } catch (error) {
       if (!disposed && activeAttempt === attempt) {
         state.snapshotError = errorText(error, 'System log snapshot failed');
+
         publishState();
       }
     }
@@ -182,6 +194,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
     }
 
     state.reconnectSeconds = 0;
+
     publishState();
 
     try {
@@ -213,6 +226,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
       }
 
       started = true;
+
       lifecycle.beginAttempt();
     },
     reconnectNow(): void {
@@ -222,6 +236,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
 
       started = true;
       retryIndex = 0;
+
       lifecycle.beginAttempt();
     },
     dispose(): void {
@@ -230,6 +245,7 @@ export function createLogConnectionController(options: LogConnectionControllerOp
       }
 
       disposed = true;
+
       clearReconnectTimer();
       stopActiveAttempt();
     },

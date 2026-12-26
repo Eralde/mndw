@@ -30,10 +30,14 @@ function compute(
 ): {top: number; left: number; placement: OverlayPlacement} {
   const anchor = document.createElement('button');
 
-  Object.defineProperty(anchor, 'getBoundingClientRect', {
-    configurable: true,
-    value: () => rect,
-  });
+  Object.defineProperty(
+    anchor,
+    'getBoundingClientRect',
+    {
+      configurable: true,
+      value: () => rect,
+    },
+  );
 
   return computePopoverCoords({element: anchor}, CONTENT, placement, DESKTOP);
 }
@@ -92,13 +96,16 @@ describe('shared positioning', () => {
       maxWidth: undefined,
       maxHeight: 'calc(100vh - 32px)',
     });
-    expect(resolveSizing('modal', {
-      kind: 'modal',
-      width: 320,
-      height: '40vh',
-      maxWidth: 640,
-      maxHeight: '80vh',
-    })).toEqual({
+    expect(resolveSizing(
+      'modal',
+      {
+        kind: 'modal',
+        width: 320,
+        height: '40vh',
+        maxWidth: 640,
+        maxHeight: '80vh',
+      },
+    )).toEqual({
       width: '320px',
       height: '40vh',
       maxWidth: '640px',

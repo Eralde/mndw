@@ -82,6 +82,7 @@ export function precompressWebRoot(webRoot: string): PrecompressResult {
 
     fs.writeFileSync(`${fullPath}.gz`, compressed);
     fs.rmSync(fullPath);
+
     files += 1;
     bytesBefore += size;
     bytesAfter += compressed.length;

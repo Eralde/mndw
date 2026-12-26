@@ -108,9 +108,12 @@ const format = (
   template: string,
   values: {label?: string; pos?: number; total?: number; group?: string; index?: number},
 ): string => {
-  return template.replace(/\{(label|pos|total|group|index)\}/g, (_match, key: string) => {
-    return String(values[key as keyof typeof values] ?? '');
-  });
+  return template.replace(
+    /\{(label|pos|total|group|index)\}/g,
+    (_match, key: string) => {
+      return String(values[key as keyof typeof values] ?? '');
+    },
+  );
 };
 
 const textLabels = (options: ReorderOptions): Required<NonNullable<ReorderOptions['labels']>> => {
@@ -325,6 +328,7 @@ const createRegion = (list: HTMLElement): HTMLElement | undefined => {
   const region = document.createElement('div');
 
   region.className = 'mndw-reorder-live-region';
+
   region.setAttribute('role', 'status');
   region.setAttribute('aria-live', 'polite');
   region.setAttribute('aria-atomic', 'true');
@@ -363,14 +367,20 @@ export class ReorderController {
 
   constructor(private readonly list: HTMLElement, options: ReorderOptions) {
     this.options = options;
-    this.attachment = Object.assign(() => this.detach(), {
-      update: (next: ReorderOptions) => this.update(next),
-      cancel: () => this.cancel(),
-      detach: () => this.detach(),
-    });
+    this.attachment = Object.assign(
+      () => this.detach(),
+      {
+        update: (next: ReorderOptions) => this.update(next),
+        cancel: () => this.cancel(),
+        detach: () => this.detach(),
+      },
+    );
+
     ensureReorderStyles(list);
     list.setAttribute('data-mndw-reorder-root', '');
+
     this.region = options.announce === undefined ? createRegion(list) : undefined;
+
     list.addEventListener('pointerdown', this.handlePointerDown);
     list.addEventListener('click', this.handleClick);
   }
@@ -380,6 +390,7 @@ export class ReorderController {
 
     if (options.announce !== undefined && this.region !== undefined) {
       this.region.remove();
+
       this.region = undefined;
     }
 
@@ -429,7 +440,9 @@ export class ReorderController {
 
     this.cancel();
     this.settling?.remove();
+
     this.settling = undefined;
+
     this.list.removeEventListener('pointerdown', this.handlePointerDown);
     this.list.removeEventListener('click', this.handleClick);
     this.list.removeAttribute('data-mndw-reorder-root');
@@ -552,7 +565,9 @@ export class ReorderController {
     }
 
     this.settling?.remove();
+
     this.settling = undefined;
+
     this.list.setAttribute('data-mndw-reorder-active', '');
     row.setAttribute('data-mndw-reorder-dragging', '');
 
@@ -573,12 +588,16 @@ export class ReorderController {
     };
 
     this.keyboardSession = session;
-    session.observer.observe(this.list, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['data-mndw-reorder-id'],
-    });
+
+    session.observer.observe(
+      this.list,
+      {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-mndw-reorder-id'],
+      },
+    );
     session.observer.observe(document.documentElement, {subtree: true, childList: true});
     document.addEventListener('keydown', this.handleKeyboardKeyDown, true);
     document.addEventListener('focusin', this.handleFocusIn, true);
@@ -668,9 +687,11 @@ export class ReorderController {
 
     if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
       event.preventDefault();
+
       target = this.stepKeyboard(session, event.key === 'ArrowUp' ? -1 : 1);
     } else if (event.key === 'Home' || event.key === 'End') {
       event.preventDefault();
+
       target = this.edgeKeyboard(session, event.key === 'Home' ? 'first' : 'last');
     }
 
@@ -842,6 +863,7 @@ export class ReorderController {
 
     if (handle !== session.handle) {
       session.handle = handle;
+
       handle.focus();
     }
 
@@ -871,6 +893,7 @@ export class ReorderController {
 
     session.places = places;
     session.target = target;
+
     this.updateKeyboardMarkers(session, entries);
     session.layer.setLine(target.line, this.getLineBounds());
 
@@ -891,6 +914,7 @@ export class ReorderController {
     }
 
     this.keyboardSession = undefined;
+
     session.observer.disconnect();
     document.removeEventListener('keydown', this.handleKeyboardKeyDown, true);
     document.removeEventListener('focusin', this.handleFocusIn, true);
@@ -950,6 +974,7 @@ export class ReorderController {
     }
 
     this.settling?.remove();
+
     this.settling = undefined;
 
     const point = {clientX: event.clientX, clientY: event.clientY};
@@ -972,12 +997,16 @@ export class ReorderController {
     this.session = session;
 
     session.observer = new MutationObserver(() => this.checkStructure(session));
-    session.observer.observe(this.list, {
-      subtree: true,
-      childList: true,
-      attributes: true,
-      attributeFilter: ['data-mndw-reorder-id'],
-    });
+
+    session.observer.observe(
+      this.list,
+      {
+        subtree: true,
+        childList: true,
+        attributes: true,
+        attributeFilter: ['data-mndw-reorder-id'],
+      },
+    );
     session.observer.observe(document.documentElement, {subtree: true, childList: true});
 
     handle.setPointerCapture?.(event.pointerId);
@@ -1028,6 +1057,7 @@ export class ReorderController {
       }
 
       session.dragging = true;
+
       this.list.setAttribute('data-mndw-reorder-active', '');
 
       const row = findReorderEntry(readReorderEntries(this.list), session.rowId)?.element;
@@ -1071,6 +1101,7 @@ export class ReorderController {
     }
 
     session.point = {clientX: event.clientX, clientY: event.clientY};
+
     this.refresh(session);
 
     if (this.session !== session) {
@@ -1094,20 +1125,28 @@ export class ReorderController {
       const layer = session.layer;
 
       this.finish(false, true);
-      void completeReorderMove(this.list, this.options, move, this.region, this.toggle, (place) => {
-        if (place === undefined) {
-          if (this.settling === layer) {
-            this.settling = undefined;
-          }
+      void completeReorderMove(
+        this.list,
+        this.options,
+        move,
+        this.region,
+        this.toggle,
+        (place) => {
+          if (place === undefined) {
+            if (this.settling === layer) {
+              this.settling = undefined;
+            }
 
-          layer?.remove();
-        } else if (layer !== undefined && this.session === undefined) {
-          this.settling = layer;
-          layer?.land(place);
-        } else {
-          layer?.remove();
-        }
-      });
+            layer?.remove();
+          } else if (layer !== undefined && this.session === undefined) {
+            this.settling = layer;
+
+            layer?.land(place);
+          } else {
+            layer?.remove();
+          }
+        },
+      );
 
       return;
     }
@@ -1213,6 +1252,7 @@ export class ReorderController {
     const gap = reorderGap(this.list, entries);
 
     session.target = resolveDrop(session.point, entries, {id: session.rowId, isGroup: own.group !== undefined}, gap);
+
     this.updateMarkers(session, entries);
 
     const bounds = this.getLineBounds();
@@ -1308,6 +1348,7 @@ export class ReorderController {
     }
 
     session.fractionalScroll = requested - (next - before);
+
     this.refresh(session);
 
     if (this.session === session && session.frame === undefined) {
@@ -1323,6 +1364,7 @@ export class ReorderController {
     }
 
     this.session = undefined;
+
     session.observer?.disconnect();
 
     if (session.frame !== undefined) {
@@ -1354,10 +1396,12 @@ export class ReorderController {
 
     if (settle && session.layer !== undefined) {
       this.settling = session.layer;
+
       session.layer.setLine(undefined, this.defaultBounds());
       session.layer.settle(() => findReorderEntry(readReorderEntries(this.list), session.rowId)?.rect);
     } else if (retainLayer && session.layer !== undefined) {
       this.settling = session.layer;
+
       session.layer.setLine(undefined, this.defaultBounds());
     } else {
       session.layer?.remove();

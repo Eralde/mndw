@@ -2,10 +2,13 @@ import {type Mock, beforeEach, describe, expect, it, vi} from 'vitest';
 import {SelfUpdateError, createSelfUpdateClient} from './self-update-client.js';
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {'content-type': 'application/json'},
-  });
+  return new Response(
+    JSON.stringify(body),
+    {
+      status,
+      headers: {'content-type': 'application/json'},
+    },
+  );
 }
 
 let fetchImpl: Mock<typeof globalThis.fetch>;

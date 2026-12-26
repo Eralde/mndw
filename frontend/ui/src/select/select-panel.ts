@@ -110,6 +110,7 @@ export class MndwSelectPanel extends LitElement {
 
   constructor() {
     super();
+
     this.options = [];
     this.value = '';
     this.label = '';

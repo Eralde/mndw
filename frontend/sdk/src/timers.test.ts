@@ -2,9 +2,12 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {type RefreshLoop, type RefreshLoopOptions, createPluginTimers} from './timers.js';
 
 function createRefreshLoop<T>(options: RefreshLoopOptions<T>): RefreshLoop {
-  return createPluginTimers(new AbortController().signal, () => {
-    throw new Error('createTicker is not used by refresh-loop tests');
-  }).createRefreshLoop(options);
+  return createPluginTimers(
+    new AbortController().signal,
+    () => {
+      throw new Error('createTicker is not used by refresh-loop tests');
+    },
+  ).createRefreshLoop(options);
 }
 
 let onSuccess: ReturnType<typeof vi.fn>;
@@ -12,6 +15,7 @@ let onError: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.useFakeTimers();
+
   onSuccess = vi.fn();
   onError = vi.fn();
 });
@@ -232,9 +236,13 @@ describe('stop', () => {
   it('tracks only active loops and unregisters a restarted loop on disposal', async () => {
     const controller = new AbortController();
     const activeLoopCounts: number[] = [];
-    const timers = createPluginTimers(controller.signal, () => {
-      throw new Error('createTicker is not used by refresh-loop tests');
-    }, (count) => activeLoopCounts.push(count));
+    const timers = createPluginTimers(
+      controller.signal,
+      () => {
+        throw new Error('createTicker is not used by refresh-loop tests');
+      },
+      (count) => activeLoopCounts.push(count),
+    );
 
     for (let index = 0; index < 100; index += 1) {
       const loop = timers.createRefreshLoop({

@@ -132,9 +132,13 @@ const legendTexts = (): string[] => {
 
 afterEach(() => {
   app?.unmount();
+
   app = null;
+
   fixture?.unmount();
+
   fixture = null;
+
   host?.remove();
   vi.useRealTimers();
 });
@@ -211,6 +215,7 @@ function mountApp(
   fixture.context.navigation.href = (): string => '/settings/general';
 
   app = createApp(App, {ctx: fixture.context});
+
   app.mount(host);
 
   return fixture;
@@ -366,6 +371,7 @@ describe('App', () => {
     }
 
     segmented.value = '7d';
+
     segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await flushPromises();
 
@@ -404,9 +410,13 @@ describe('App', () => {
     const retrySignal = fetchProjected.mock.calls[2]?.[1]?.signal;
 
     app?.unmount();
+
     app = null;
+
     fixture?.unmount();
+
     fixture = null;
+
     expect(retrySignal?.aborted).toBe(true);
 
     resolveRetry?.(supportedSnapshot(3000, 4000));
@@ -511,6 +521,7 @@ describe('App', () => {
     }
 
     segmented.value = '7d';
+
     segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -531,6 +542,7 @@ describe('App', () => {
     }
 
     segmented.value = '7d';
+
     segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -599,6 +611,7 @@ describe('App', () => {
     }
 
     select.value = '7d';
+
     select.dispatchEvent(new Event('change', {bubbles: true}));
     await flushPromises();
 
@@ -633,6 +646,7 @@ describe('App', () => {
     }
 
     segmented.value = '7d';
+
     segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -768,6 +782,7 @@ describe('App', () => {
     }
 
     segmented.value = '7d';
+
     segmented.dispatchEvent(new Event('change', {bubbles: true}));
     await new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -837,6 +852,7 @@ describe('App', () => {
     for (const box of dialog.querySelectorAll<HTMLElement & {checked: boolean}>('mndw-checkbox')) {
       if (box.textContent?.includes('Wi-Fi')) {
         box.checked = false;
+
         box.dispatchEvent(new Event('change'));
         await flushPromises();
       }
@@ -946,6 +962,7 @@ describe('App', () => {
     }
 
     cpuBox.checked = false;
+
     cpuBox.dispatchEvent(new Event('change'));
     await flushPromises();
 
@@ -1001,6 +1018,7 @@ describe('App', () => {
     }
 
     wifiBox.checked = false;
+
     wifiBox.dispatchEvent(new Event('change'));
     resolveStored?.('["cpu"]');
     await flushPromises();

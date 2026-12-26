@@ -72,11 +72,14 @@ function mountPanel(registry: PluginRegistry = pluginRegistry): PanelHandles {
 
   const onAddWidget = vi.fn();
   const close = vi.fn();
-  const component = mount(FloatingAddPanel, {
-    target,
-    props: {onAddWidget, close},
-    context: createHostServicesContext({...createHostServices(), registry}),
-  });
+  const component = mount(
+    FloatingAddPanel,
+    {
+      target,
+      props: {onAddWidget, close},
+      context: createHostServicesContext({...createHostServices(), registry}),
+    },
+  );
 
   flushSync();
 
@@ -101,6 +104,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   appState.locale = 'en';
+
   vi.mocked(pluginRegistry).getWidgets.mockReturnValue([
     widget('traffic', 'Traffic'),
     widget('alpha-status', 'Status'),
@@ -111,6 +115,7 @@ beforeEach(() => {
 afterEach(() => {
   document.body.innerHTML = '';
   appState.locale = 'en';
+
   vi.clearAllMocks();
 });
 
@@ -197,6 +202,7 @@ describe('FloatingAddPanel rendering', () => {
 describe('FloatingAddPanel localization', () => {
   it('omits widget size from Russian visible content and accessible name', () => {
     appState.locale = 'ru';
+
     vi.mocked(pluginRegistry).getWidgets.mockReturnValue([widget('plain', 'Обычный', 'Краткое описание')]);
 
     const {component, target} = mountPanel();

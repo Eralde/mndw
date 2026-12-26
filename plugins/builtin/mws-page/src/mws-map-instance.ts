@@ -79,81 +79,95 @@ export function createMwsMapInstance(
 
   const localeSubscription = ctx.i18n.locale$.subscribe(setLocaleLabel);
 
-  return createAngularPluginInstance(el, {
-    rootComponent: AppComponent,
-    providers: [
-      {provide: RCI_MANAGER, useValue: ctx.device.rci},
-      {provide: HOST_NAVIGATION, useValue: ctx.navigation},
-      {provide: OVERLAY, useValue: ctx.overlay},
-      {provide: DEVICE_INFO, useValue: ctx.device.info},
-      {provide: MWSD_BACKEND, useValue: ctx.backend},
-      {provide: MWS_PAGE_ROUTE, useValue: ctx.kind === 'page' ? ctx.pageRoute : undefined},
-      {provide: PLUGIN_STORAGE, useValue: ctx.storage.instance},
-      {provide: PLUGIN_TIMERS, useValue: ctx.timers},
-      {provide: SHARED_PLUGIN_STORAGE, useValue: ctx.storage.shared},
-      ...mockOptionsProvider,
-      {provide: THEME$, useValue: ctx.appearance.theme$},
-      provideTranslator(ctx.i18n),
-      MwsApiService,
-      {provide: MWS_RENAME_API, useExisting: MwsApiService},
-      MwsdStatusService,
-      dataServiceProvider,
-      MwsWriteService,
-      ExtraFeaturesBannerStore,
-      NodePositionStore,
-      NodeTableColumnsStore,
-      RssiThresholdsStore,
-      LoadThresholdsStore,
-      options.wlanConfigStore === undefined
-        ? WlanConfigStore
-        : {provide: WlanConfigStore, useClass: options.wlanConfigStore},
-      options.clientZonesStore === undefined
-        ? ClientZonesStore
-        : {provide: ClientZonesStore, useClass: options.clientZonesStore},
-      NodeLoadService,
-      ParentHistoryService,
-    ],
-    configure: ({appRef, injector, component}) => {
-      const dataService = injector.get(MwsDataService);
-      const detailsSource = new LiveMapNodeDetailsSource(dataService.snapshots$);
-      const clientDetailsSource = new LiveMapClientDetailsSource(dataService.snapshots$);
+  return createAngularPluginInstance(
+    el,
+    {
+      rootComponent: AppComponent,
+      providers: [
+        {provide: RCI_MANAGER, useValue: ctx.device.rci},
+        {provide: HOST_NAVIGATION, useValue: ctx.navigation},
+        {provide: OVERLAY, useValue: ctx.overlay},
+        {provide: DEVICE_INFO, useValue: ctx.device.info},
+        {provide: MWSD_BACKEND, useValue: ctx.backend},
+        {provide: MWS_PAGE_ROUTE, useValue: ctx.kind === 'page' ? ctx.pageRoute : undefined},
+        {provide: PLUGIN_STORAGE, useValue: ctx.storage.instance},
+        {provide: PLUGIN_TIMERS, useValue: ctx.timers},
+        {provide: SHARED_PLUGIN_STORAGE, useValue: ctx.storage.shared},
+        ...mockOptionsProvider,
+        {provide: THEME$, useValue: ctx.appearance.theme$},
+        provideTranslator(ctx.i18n),
+        MwsApiService,
+        {provide: MWS_RENAME_API, useExisting: MwsApiService},
+        MwsdStatusService,
+        dataServiceProvider,
+        MwsWriteService,
+        ExtraFeaturesBannerStore,
+        NodePositionStore,
+        NodeTableColumnsStore,
+        RssiThresholdsStore,
+        LoadThresholdsStore,
+        options.wlanConfigStore === undefined
+          ? WlanConfigStore
+          : {provide: WlanConfigStore, useClass: options.wlanConfigStore},
+        options.clientZonesStore === undefined
+          ? ClientZonesStore
+          : {provide: ClientZonesStore, useClass: options.clientZonesStore},
+        NodeLoadService,
+        ParentHistoryService,
+      ],
+      configure: ({appRef, injector, component}) => {
+        const dataService = injector.get(MwsDataService);
+        const detailsSource = new LiveMapNodeDetailsSource(dataService.snapshots$);
+        const clientDetailsSource = new LiveMapClientDetailsSource(dataService.snapshots$);
 
-      if (ctx.kind === 'page') {
-        const hostElement = ctx.page.useHeaderSlot('after-title');
+        if (ctx.kind === 'page') {
+          const hostElement = ctx.page.useHeaderSlot('after-title');
 
-        badgeHostElement = hostElement;
+          badgeHostElement = hostElement;
 
-        const badge = createComponent(ExtraFeaturesBadgeComponent, {
-          hostElement,
-          environmentInjector: injector,
-        });
+          const badge = createComponent(
+            ExtraFeaturesBadgeComponent,
+            {
+              hostElement,
+              environmentInjector: injector,
+            },
+          );
 
-        appRef.attachView(badge.hostView);
-      }
+          appRef.attachView(badge.hostView);
+        }
 
-      positions = injector.get(NodePositionStore);
-      columns = injector.get(NodeTableColumnsStore);
-      rssiThresholds = injector.get(RssiThresholdsStore);
-      loadThresholds = injector.get(LoadThresholdsStore);
-      void rssiThresholds.load();
-      void loadThresholds.load();
-      component.setInput('openNodeDrawer', (nodeId: string, title: string, onClose: () => void) => {
-        openNodeDrawer(ctx, appRef, detailsSource, nodeId, title, onClose);
-      });
-      component.setInput('openClientDrawer', (clientMac: string, title: string) => {
-        openClientDrawer(ctx, appRef, clientDetailsSource, clientMac, title);
-      });
+        positions = injector.get(NodePositionStore);
+        columns = injector.get(NodeTableColumnsStore);
+        rssiThresholds = injector.get(RssiThresholdsStore);
+        loadThresholds = injector.get(LoadThresholdsStore);
+        void rssiThresholds.load();
+        void loadThresholds.load();
+        component.setInput(
+          'openNodeDrawer',
+          (nodeId: string, title: string, onClose: () => void) => {
+            openNodeDrawer(ctx, appRef, detailsSource, nodeId, title, onClose);
+          },
+        );
+        component.setInput(
+          'openClientDrawer',
+          (clientMac: string, title: string) => {
+            openClientDrawer(ctx, appRef, clientDetailsSource, clientMac, title);
+          },
+        );
+      },
+      onUnmount: () => {
+        badgeHostElement?.replaceChildren();
+
+        badgeHostElement = null;
+
+        themeSubscription.unsubscribe();
+        localeSubscription.unsubscribe();
+        ctx.overlay.closeAll();
+        void positions?.flush();
+        void columns?.flush();
+        void rssiThresholds?.flush();
+        void loadThresholds?.flush();
+      },
     },
-    onUnmount: () => {
-      badgeHostElement?.replaceChildren();
-      badgeHostElement = null;
-      themeSubscription.unsubscribe();
-      localeSubscription.unsubscribe();
-      ctx.overlay.closeAll();
-      void positions?.flush();
-      void columns?.flush();
-      void rssiThresholds?.flush();
-      void loadThresholds?.flush();
-    },
-  });
+  );
 }

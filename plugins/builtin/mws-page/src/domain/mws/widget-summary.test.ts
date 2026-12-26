@@ -19,7 +19,14 @@ describe('summarizeMwsWidget', () => {
         offline: 1,
         updates: 1,
         nodes: [
-          {id: 'controller', name: null, online: true, clients: 1, cpuPercent: null, memoryPercent: null},
+          {
+            id: 'controller',
+            name: null,
+            online: true,
+            clients: 1,
+            cpuPercent: null,
+            memoryPercent: null,
+          },
           {
             id: '02:7d:4a:91:c3:21',
             name: 'Mesh Extender A',

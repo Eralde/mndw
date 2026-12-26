@@ -22,6 +22,7 @@ for (const theme of ['light', 'dark'] as const) {
     const icon = document.createElement('mndw-icon');
 
     cell.className = 'gallery-cell';
+
     icon.setAttribute('name', name);
     cell.append(icon);
     section.append(cell);

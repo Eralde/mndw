@@ -17,11 +17,14 @@ import type {MwsWidgetSummary} from '../../domain/mws/widget-summary';
 
 function nodeTableMinimumHeight(summary: MwsWidgetSummary, width: number): number {
   const charactersPerLine = Math.max(12, Math.floor(width / 24));
-  const rowHeight = summary.nodes.reduce((height, node) => {
-    const lines = Math.ceil((node.name?.length ?? 10) / charactersPerLine);
+  const rowHeight = summary.nodes.reduce(
+    (height, node) => {
+      const lines = Math.ceil((node.name?.length ?? 10) / charactersPerLine);
 
-    return height + Math.max(48, lines * 20 + 8);
-  }, 0);
+      return height + Math.max(48, lines * 20 + 8);
+    },
+    0,
+  );
 
   return 200 + rowHeight;
 }

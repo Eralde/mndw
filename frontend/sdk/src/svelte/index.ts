@@ -20,39 +20,45 @@ const snapshot = (i18n: PluginI18n): Translator => {
 };
 
 export function createTileSize(tile: WidgetTile): Readable<TileSize> {
-  return readable(tile.size, (set) => {
-    set(tile.size);
+  return readable(
+    tile.size,
+    (set) => {
+      set(tile.size);
 
-    let isInitialSize = true;
-    const subscription = tile.size$.subscribe((size) => {
-      if (isInitialSize) {
-        isInitialSize = false;
+      let isInitialSize = true;
+      const subscription = tile.size$.subscribe((size) => {
+        if (isInitialSize) {
+          isInitialSize = false;
 
-        return;
-      }
+          return;
+        }
 
-      set(size);
-    });
+        set(size);
+      });
 
-    return () => subscription.unsubscribe();
-  });
+      return () => subscription.unsubscribe();
+    },
+  );
 }
 
 export function createTranslator(i18n: PluginI18n): Readable<Translator> {
-  return readable(snapshot(i18n), (set) => {
-    let isInitialLocale = true;
-    const subscription = i18n.locale$.subscribe(() => {
-      if (isInitialLocale) {
-        isInitialLocale = false;
+  return readable(
+    snapshot(i18n),
+    (set) => {
+      let isInitialLocale = true;
+      const subscription = i18n.locale$.subscribe(() => {
+        if (isInitialLocale) {
+          isInitialLocale = false;
 
-        return;
-      }
+          return;
+        }
 
-      set(snapshot(i18n));
-    });
+        set(snapshot(i18n));
+      });
 
-    return () => subscription.unsubscribe();
-  });
+      return () => subscription.unsubscribe();
+    },
+  );
 }
 
 const IGNORED_MNDW_BUTTON_WARNING_CODES = new Set([

@@ -35,6 +35,7 @@ export const vMndwScrollbar: ObjectDirective<HTMLElement, ScrollbarOptions | und
 
     if (attachment && next !== attachment.overscroll) {
       attachment.overscroll = next;
+
       attachment.attached.setOverscroll(next);
     }
   },

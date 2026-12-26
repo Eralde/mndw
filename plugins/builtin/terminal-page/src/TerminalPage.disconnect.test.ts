@@ -55,7 +55,9 @@ describe('TerminalPage disconnect reason', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+
     onDisconnect = undefined;
+
     mocks.spawnCli.mockResolvedValue({success: true});
     mocks.connectToCli.mockImplementation((...args: unknown[]) => {
       const options = args[4] as {onDisconnect?: (event: CloseEvent) => void} | undefined;

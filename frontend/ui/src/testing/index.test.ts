@@ -21,7 +21,9 @@ describe('ui test scaffolding', () => {
 
     setOverlayProvider(provider);
     setMndwUiLocale('ru');
+
     document.body.innerHTML = '<p>x</p>';
+
     resetUiTestState();
     expect(getMndwUiLocale()).toBe('en');
     expect(getOverlayProvider()).not.toBe(provider);

@@ -195,11 +195,14 @@ export class MndwHeatStrip extends LitElement {
   private readonly emptyLabelState: LocalizedPropertyState<string | undefined>;
   private readonly valueLabelState: LocalizedPropertyState<string | undefined>;
   private readonly ariaLabelState: GeneratedAttributeState;
-  private readonly localeController = new LocaleController(this, {
-    applyLocale: (): void => {
-      this.applyLocale();
+  private readonly localeController = new LocaleController(
+    this,
+    {
+      applyLocale: (): void => {
+        this.applyLocale();
+      },
     },
-  });
+  );
 
   constructor() {
     super();
@@ -249,6 +252,7 @@ export class MndwHeatStrip extends LitElement {
 
     if (plotBounds.width <= 0 || tooltipBounds.width <= 0) {
       tooltip.style.left = `${state.left}%`;
+
       tooltip.style.removeProperty('transform');
 
       return;
@@ -388,6 +392,7 @@ export class MndwHeatStrip extends LitElement {
 
     if (index !== this.hoverIndex) {
       this.hoverIndex = index;
+
       this.requestUpdate();
     }
   };
@@ -395,6 +400,7 @@ export class MndwHeatStrip extends LitElement {
   private readonly onPointerLeave = (): void => {
     if (this.hoverIndex !== null) {
       this.hoverIndex = null;
+
       this.requestUpdate();
     }
   };

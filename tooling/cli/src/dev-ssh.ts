@@ -52,21 +52,29 @@ const runSsh: SshRun = (args) => {
     const settle = (error?: Error): void => {
       if (!settled) {
         settled = true;
+
         child.stderr.destroy();
         resolveRun({status, stderr, error});
       }
     };
 
     child.stderr.setEncoding('utf8');
-    child.stderr.on('data', (chunk: string) => {
-      stderr += chunk;
-    });
+    child.stderr.on(
+      'data',
+      (chunk: string) => {
+        stderr += chunk;
+      },
+    );
     child.on('error', settle);
     child.on('close', () => settle());
-    child.on('exit', (code) => {
-      status = code;
-      setTimeout(() => settle(), STDERR_GRACE_MS).unref();
-    });
+    child.on(
+      'exit',
+      (code) => {
+        status = code;
+
+        setTimeout(() => settle(), STDERR_GRACE_MS).unref();
+      },
+    );
   });
 };
 

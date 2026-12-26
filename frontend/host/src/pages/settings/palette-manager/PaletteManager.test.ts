@@ -28,6 +28,7 @@ let component: ReturnType<typeof mount>;
 
 function render(): void {
   target = document.createElement('div');
+
   document.body.appendChild(target);
 
   const palette: PaletteService = {
@@ -41,14 +42,18 @@ function render(): void {
     getApplied: () => null,
   };
 
-  component = mount(PaletteManager, {
-    target,
-    props: {},
-    context: createHostServicesContext({
-      ...services,
-      palette,
-    }),
-  });
+  component = mount(
+    PaletteManager,
+    {
+      target,
+      props: {},
+      context: createHostServicesContext({
+        ...services,
+        palette,
+      }),
+    },
+  );
+
   flushSync();
 }
 

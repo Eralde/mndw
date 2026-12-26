@@ -72,6 +72,7 @@ export class SelectPopoverTracker {
 
   public start(): void {
     this.cancel();
+
     this.needsReposition = true;
     this.frame = this.options.requestFrame(this.tick);
   }
@@ -79,6 +80,7 @@ export class SelectPopoverTracker {
   public cancel(): void {
     if (this.frame !== null) {
       this.options.cancelFrame(this.frame);
+
       this.frame = null;
     }
 
@@ -99,11 +101,13 @@ export class SelectPopoverTracker {
 
     if (geometryChanged) {
       this.options.onGeometryChange(rect);
+
       this.geometry = geometry;
     }
 
     if ((this.needsReposition || geometryChanged) && this.options.isConnected()) {
       this.options.onReposition();
+
       this.needsReposition = false;
     }
 

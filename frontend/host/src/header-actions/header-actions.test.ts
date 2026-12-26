@@ -47,6 +47,7 @@ function setup(measurement: HeaderActionsMeasurement | null = null, moreLabel = 
   });
 
   title.tabIndex = -1;
+
   header.append(title, actionsElement);
   document.body.append(header);
 
@@ -165,6 +166,7 @@ describe('header actions', () => {
     const moreTooltip = actionsElement.querySelector<MndwTooltip>('mndw-tooltip:last-child');
 
     label = 'Weitere Aktionen';
+
     actions.refresh();
 
     expect(moreButton?.getAttribute('aria-label')).toBe('Weitere Aktionen');
@@ -244,19 +246,24 @@ describe('header actions', () => {
         public disconnect(): void {}
       },
     );
-    vi.stubGlobal('matchMedia', (): object => ({
-      addEventListener: (_type: string, listener: unknown): void => {
-        pointerChange = listener;
-      },
-      removeEventListener: (): void => {},
-    }));
+    vi.stubGlobal(
+      'matchMedia',
+      (): object => ({
+        addEventListener: (_type: string, listener: unknown): void => {
+          pointerChange = listener;
+        },
+        removeEventListener: (): void => {},
+      }),
+    );
 
     const {actionsElement, actions} = setup(measurement);
     const widthOf = vi.spyOn(Element.prototype, 'getBoundingClientRect');
 
     actions.setActions(THREE_ACTIONS);
     widthOf.mockClear();
+
     measurement.availablePx = 60;
+
     resize();
 
     expect(actionsElement.querySelectorAll('mndw-button')).toHaveLength(2);

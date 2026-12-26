@@ -34,6 +34,7 @@ vi.mock('gridstack', () => ({
     GDRev: '12.6.0',
     init: vi.fn((options: unknown) => {
       initOptions = options;
+
       order.push('init');
 
       return fakeGrid;
@@ -89,12 +90,15 @@ describe('DashboardGrid', () => {
   beforeEach(() => {
     order.length = 0;
     offEvents.length = 0;
+
     handlers.clear();
     save.mockReset();
     update.mockReset();
     resizeToContent.mockReset();
     destroy.mockReset();
+
     initOptions = undefined;
+
     fakeGrid.on.mockClear();
     fakeGrid.off.mockClear();
   });
@@ -296,6 +300,7 @@ describe('DashboardGrid', () => {
 
     node.w = 6;
     node.h = 4;
+
     handlers.get('resize')?.(new Event('resize'), item);
 
     expect(item.querySelector('.mndw-grid-resize-indicator')?.textContent).toBe('6 × 4');
@@ -309,8 +314,10 @@ describe('DashboardGrid', () => {
     const {item, node} = createResizeItem();
 
     handlers.get('resizestart')?.(new Event('resizestart'), item);
+
     node.w = 7;
     node.h = 5;
+
     handlers.get('resizestop')?.(new Event('resizestop'), item);
 
     expect(item.querySelector('.mndw-grid-resize-indicator')).toBeNull();

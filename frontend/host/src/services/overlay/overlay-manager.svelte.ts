@@ -218,11 +218,14 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
       this.closedResolve = resolve;
     });
 
-    this.openTimeout = setTimeout(() => {
-      if (this.state === 'opening') {
-        void this.closeInternal('mount-failed');
-      }
-    }, OPEN_TIMEOUT_MS);
+    this.openTimeout = setTimeout(
+      () => {
+        if (this.state === 'opening') {
+          void this.closeInternal('mount-failed');
+        }
+      },
+      OPEN_TIMEOUT_MS,
+    );
 
     this.attachAnchorObservers();
   }
@@ -258,6 +261,7 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
     }
 
     this.clearOpenTimeout();
+
     this.state = 'open';
 
     if (this.trapFocus) {
@@ -296,6 +300,7 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
     // Shell-backed layers are never anchored; ignore anchor updates for them.
     if (options.anchor !== undefined && !this.shell) {
       this.anchorElement = options.anchor.element;
+
       this.attachAnchorObservers();
     }
 
@@ -391,6 +396,7 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
         void this.closeInternal('anchor-lost');
       }
     });
+
     this.anchorObserver.observe(document.body, {childList: true, subtree: true});
   }
 
@@ -398,16 +404,19 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
     if (this.repositionHandler) {
       window.removeEventListener('scroll', this.repositionHandler, true);
       window.removeEventListener('resize', this.repositionHandler);
+
       this.repositionHandler = null;
     }
 
     this.anchorObserver?.disconnect();
+
     this.anchorObserver = null;
   }
 
   private clearOpenTimeout(): void {
     if (this.openTimeout !== undefined) {
       clearTimeout(this.openTimeout);
+
       this.openTimeout = undefined;
     }
   }
@@ -418,8 +427,11 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
     }
 
     this.state = 'closing';
+
     this.focusTrap?.deactivate();
+
     this.focusTrap = null;
+
     this.clearOpenTimeout();
     this.abortController.abort();
     this.detachAnchorObservers();
@@ -440,6 +452,7 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
 
     this.restoreFocusOnClose();
     this.runtime.removeLayer(this);
+
     this.state = 'closed';
 
     const event: OverlayCloseEvent<Result> = {reason, result};
@@ -520,20 +533,23 @@ class LayerController<Result = unknown> implements OverlaySession<Result> {
       return;
     }
 
-    this.focusTrap = createFocusTrap(this.hostElement, {
-      // Start in plugin content; the shell's close button is only the fallback (Q1).
-      initialFocus: () =>
-        this.contentElement.querySelector<HTMLElement>('[data-overlay-initial-focus]')
-          ?? tabbableElements(this.contentElement)[0]
-          ?? null,
-      // Restoration stays with restoreFocusOnClose(), which knows popover-anchor rules.
-      restoreFocus: false,
-      // Layers stacked above this one (popovers, selects) may own focus.
-      allowFocus: (target) =>
-        this.runtime.store.layers.some(
-          (layer) => layer.id > this.id && composedContains(layer.hostElement, target),
-        ),
-    });
+    this.focusTrap = createFocusTrap(
+      this.hostElement,
+      {
+        // Start in plugin content; the shell's close button is only the fallback (Q1).
+        initialFocus: () =>
+          this.contentElement.querySelector<HTMLElement>('[data-overlay-initial-focus]')
+            ?? tabbableElements(this.contentElement)[0]
+            ?? null,
+        // Restoration stays with restoreFocusOnClose(), which knows popover-anchor rules.
+        restoreFocus: false,
+        // Layers stacked above this one (popovers, selects) may own focus.
+        allowFocus: (target) =>
+          this.runtime.store.layers.some(
+            (layer) => layer.id > this.id && composedContains(layer.hostElement, target),
+          ),
+      },
+    );
   }
 }
 

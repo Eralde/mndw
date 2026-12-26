@@ -29,10 +29,13 @@ function mountCell(row: PackageCellRow, onAction: (action: PackageRowAction) => 
 
   document.body.appendChild(target);
 
-  component = mount(PackageActionsCell, {
-    target,
-    props: {row, onAction, onUpdateInSettings: vi.fn()},
-  });
+  component = mount(
+    PackageActionsCell,
+    {
+      target,
+      props: {row, onAction, onUpdateInSettings: vi.fn()},
+    },
+  );
 
   flushSync();
 
@@ -41,13 +44,18 @@ function mountCell(row: PackageCellRow, onAction: (action: PackageRowAction) => 
 
 function renderPanel(): void {
   host = document.createElement('div');
+
   document.body.appendChild(host);
 
-  component = mount(PackagesPanel, {
-    target: host,
-    context,
-    props: {now: () => new Date('2026-12-04T12:00:00.000Z')},
-  });
+  component = mount(
+    PackagesPanel,
+    {
+      target: host,
+      context,
+      props: {now: () => new Date('2026-12-04T12:00:00.000Z')},
+    },
+  );
+
   flushSync();
 }
 
@@ -71,7 +79,9 @@ beforeAll(() => {
 beforeEach(() => {
   TestResizeObserver.reset();
   vi.stubGlobal('ResizeObserver', TestResizeObserver);
+
   appState.locale = 'en';
+
   toast.clear();
   confirmHost.mockReset();
   confirmHost.mockResolvedValue(true);
@@ -80,6 +90,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (component !== undefined) {
     await unmount(component);
+
     component = undefined;
   }
 
@@ -87,6 +98,7 @@ afterEach(async () => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   host?.remove();
+
   document.body.innerHTML = '';
 });
 

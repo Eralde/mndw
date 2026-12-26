@@ -41,15 +41,20 @@ describe('buildPluginBackends', () => {
   it('writes daemon wrappers and builds other backend binaries', () => {
     const fixture = makeFixture();
     const builtPlugins: string[] = [];
-    const binaries = buildPluginBackends(fixture.repoRoot, 'aarch64', fixture.outputRoot, (options) => {
-      builtPlugins.push(options.plugin);
+    const binaries = buildPluginBackends(
+      fixture.repoRoot,
+      'aarch64',
+      fixture.outputRoot,
+      (options) => {
+        builtPlugins.push(options.plugin);
 
-      return {
-        plugin: options.plugin,
-        target: 'aarch64',
-        binaries: [{source: 'compiled-backend', destination: 'backend/compiled-backend'}],
-      };
-    });
+        return {
+          plugin: options.plugin,
+          target: 'aarch64',
+          binaries: [{source: 'compiled-backend', destination: 'backend/compiled-backend'}],
+        };
+      },
+    );
     const wrapperSource = path.join(
       fixture.outputRoot,
       'opt/share/www/mndw/plugins/builtin-wrapper/mwsd',
@@ -107,21 +112,29 @@ describe('buildPluginBackends with Windows path rules', () => {
 
   it('keeps archive destinations POSIX-separated when join returns backslashes', async () => {
     vi.resetModules();
-    vi.doMock('node:path', async (importOriginal) => {
-      const actual = await importOriginal<typeof import('node:path')>();
-      const join = (...segments: string[]): string =>
-        segments[0] === 'opt/share/www/mndw/plugins' ? segments.join('\\') : actual.join(...segments);
+    vi.doMock(
+      'node:path',
+      async (importOriginal) => {
+        const actual = await importOriginal<typeof import('node:path')>();
+        const join = (...segments: string[]): string =>
+          segments[0] === 'opt/share/www/mndw/plugins' ? segments.join('\\') : actual.join(...segments);
 
-      return {...actual, join};
-    });
+        return {...actual, join};
+      },
+    );
 
     const {buildPluginBackends: buildWithWindowsJoin} = await import('./plugin-backends.js');
     const fixture = makeFixture();
-    const binaries = buildWithWindowsJoin(fixture.repoRoot, 'aarch64', fixture.outputRoot, (options) => ({
-      plugin: options.plugin,
-      target: 'aarch64',
-      binaries: [{source: 'compiled-backend', destination: 'backend/compiled-backend'}],
-    }));
+    const binaries = buildWithWindowsJoin(
+      fixture.repoRoot,
+      'aarch64',
+      fixture.outputRoot,
+      (options) => ({
+        plugin: options.plugin,
+        target: 'aarch64',
+        binaries: [{source: 'compiled-backend', destination: 'backend/compiled-backend'}],
+      }),
+    );
 
     expect(binaries.find(({plugin}) => plugin === 'fallback-plugin')?.destination).toBe(
       'opt/share/www/mndw/plugins/fallback-plugin/backend/compiled-backend',

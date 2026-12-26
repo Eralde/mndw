@@ -16,6 +16,7 @@ export function defineMndwTestComponents(): void {
 export function resetUiTestState(): void {
   setMndwUiLocale('en');
   setOverlayProvider(undefined);
+
   document.body.innerHTML = '';
 }
 

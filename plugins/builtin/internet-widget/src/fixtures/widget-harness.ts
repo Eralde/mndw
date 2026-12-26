@@ -160,13 +160,16 @@ export function createHarness(initialReplies: Replies | null = null, harnessOpti
       refreshHandler = handler;
     },
     mount(): void {
-      const app = mount(InternetWidget, {
-        target,
-        props: {
-          context,
-          ...(harnessOptions.confirmToggle === undefined ? {} : {confirmToggle: harnessOptions.confirmToggle}),
+      const app = mount(
+        InternetWidget,
+        {
+          target,
+          props: {
+            context,
+            ...(harnessOptions.confirmToggle === undefined ? {} : {confirmToggle: harnessOptions.confirmToggle}),
+          },
         },
-      });
+      );
 
       cleanups.push(() => {
         void unmount(app);

@@ -104,12 +104,15 @@ export class AppComponent implements OnDestroy, OnInit {
   protected readonly summary = computed<MapSummary>(() => {
     const result: MapSummary = {total: 0, offline: 0, clients: 0, updates: 0};
 
-    walkForest(this.data.roots(), (node) => {
-      result.total += 1;
-      result.offline += node.isOnline ? 0 : 1;
-      result.clients += node.clients.length;
-      result.updates += hasUpdate(node) ? 1 : 0;
-    });
+    walkForest(
+      this.data.roots(),
+      (node) => {
+        result.total += 1;
+        result.offline += node.isOnline ? 0 : 1;
+        result.clients += node.clients.length;
+        result.updates += hasUpdate(node) ? 1 : 0;
+      },
+    );
 
     return result;
   });
@@ -174,6 +177,7 @@ export class AppComponent implements OnDestroy, OnInit {
   public ngOnDestroy(): void {
     this.pageRouteSubscription?.unsubscribe();
     this.releaseHistory?.();
+
     this.releaseHistory = null;
   }
 

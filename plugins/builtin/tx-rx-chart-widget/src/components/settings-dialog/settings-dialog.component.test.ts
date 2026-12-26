@@ -97,6 +97,7 @@ describe('SettingsDialogComponent', () => {
     const select = queryElement<HTMLElement & {value: string}>(fixture.nativeElement, 'mndw-select');
 
     select.value = 'eth1';
+
     select.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
@@ -140,6 +141,7 @@ describe('SettingsDialogComponent', () => {
     const slider = queryElement<MndwSliderHost>(fixture.nativeElement, 'mndw-slider');
 
     slider.value = 4.5;
+
     slider.dispatchEvent(new Event('input', {bubbles: true}));
 
     expect(emitted).toBe(4500);
@@ -150,6 +152,7 @@ describe('SettingsDialogComponent', () => {
     const slider = queryElement<MndwSliderHost>(fixture.nativeElement, 'mndw-slider');
 
     slider.value = 4.5;
+
     slider.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await slider.updateComplete;

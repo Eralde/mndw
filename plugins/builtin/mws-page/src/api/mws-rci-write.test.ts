@@ -169,11 +169,14 @@ describe('client zone writes', () => {
 
   // What the device does with a zone write: an add stores the entry once, a delete removes it.
   function applyWrites(stored: ZoneWrite[], writes: ZoneWrite[]): ZoneWrite[] {
-    return writes.reduce((entries, write) => {
-      const rest = entries.filter((entry) => !(entry.cid === write.cid && entry.mac === write.mac));
+    return writes.reduce(
+      (entries, write) => {
+        const rest = entries.filter((entry) => !(entry.cid === write.cid && entry.mac === write.mac));
 
-      return write.no === true ? rest : [...rest, {cid: write.cid, mac: write.mac}];
-    }, stored);
+        return write.no === true ? rest : [...rest, {cid: write.cid, mac: write.mac}];
+      },
+      stored,
+    );
   }
 
   // Native `getMwsNodesAllowedForHost`: the cids stored for the MAC, or every node when there are none.

@@ -10,6 +10,7 @@ export class TestUnexpectedRequestError extends Error {
 
   constructor(source: 'backend' | 'rci', target: string, message: string) {
     super(message);
+
     this.name = 'TestUnexpectedRequestError';
     this.source = source;
     this.target = target;

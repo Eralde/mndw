@@ -80,6 +80,7 @@ describe('vueCell runtime', () => {
     const ctx = {node, row: {id: 'a', name: 'Alpha'} as TestRow, value: 'a', colId: 'name'};
 
     renderer.mount(ctx);
+
     ctx.value = 'mutated';
 
     expect(node.textContent).toBe('a|Alpha|name');

@@ -1,6 +1,7 @@
 'use strict';
 
 const callArgumentLayout = require('./call-argument-layout.cjs');
+const arrayObjectLayout = require('./array-object-layout.cjs');
 
 const CALL_STATEMENT = {
   selector: [
@@ -123,6 +124,7 @@ const svelteScriptPadding = {
 
 const callArgumentLayoutPlugin = {
   rules: {
+    'array-object-layout': arrayObjectLayout,
     'call-argument-layout': callArgumentLayout,
     'svelte-script-padding': svelteScriptPadding,
   },

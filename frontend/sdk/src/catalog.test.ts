@@ -3,13 +3,16 @@ import {flattenCatalog, parseCatalog} from './catalog.js';
 
 describe('catalog parser', () => {
   it('flattens nested catalogs while preserving dotted and hyphenated key parts', () => {
-    expect(parseCatalog({
-      wifi: {
-        encryption: {disabled: 'Unsecured'},
-        band: {2: '2.4 GHz Wi-Fi', 5: '5 GHz Wi-Fi'},
+    expect(parseCatalog(
+      {
+        wifi: {
+          encryption: {disabled: 'Unsecured'},
+          band: {2: '2.4 GHz Wi-Fi', 5: '5 GHz Wi-Fi'},
+        },
+        error: {'integer-only': 'Only integer values are allowed'},
       },
-      error: {'integer-only': 'Only integer values are allowed'},
-    }, 'test.json')).toEqual({
+      'test.json',
+    )).toEqual({
       'wifi.encryption.disabled': 'Unsecured',
       'wifi.band.2': '2.4 GHz Wi-Fi',
       'wifi.band.5': '5 GHz Wi-Fi',

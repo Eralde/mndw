@@ -25,10 +25,14 @@ afterEach(() => {
 });
 
 function setSecureContext(isSecureContext: boolean): void {
-  Object.defineProperty(window, 'isSecureContext', {
-    configurable: true,
-    value: isSecureContext,
-  });
+  Object.defineProperty(
+    window,
+    'isSecureContext',
+    {
+      configurable: true,
+      value: isSecureContext,
+    },
+  );
 }
 
 function stubExecCommand(implementation: () => boolean): ReturnType<typeof vi.fn> {
@@ -37,11 +41,15 @@ function stubExecCommand(implementation: () => boolean): ReturnType<typeof vi.fn
   originalExecCommand = Object.getOwnPropertyDescriptor(document, 'execCommand');
   execCommandStubbed = true;
 
-  Object.defineProperty(document, 'execCommand', {
-    configurable: true,
-    writable: true,
-    value: execCommand,
-  });
+  Object.defineProperty(
+    document,
+    'execCommand',
+    {
+      configurable: true,
+      writable: true,
+      value: execCommand,
+    },
+  );
 
   return execCommand;
 }
@@ -109,6 +117,7 @@ describe('clipboard', () => {
       const paragraph = document.createElement('p');
 
       paragraph.textContent = 'existing selection';
+
       document.body.append(input, paragraph);
 
       const previousSelection = document.getSelection();

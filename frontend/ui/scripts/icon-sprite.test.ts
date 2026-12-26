@@ -59,14 +59,20 @@ describe('buildIconAssets', () => {
 
   it('requires a 24x24 viewBox on a single SVG root', () => {
     expect(() =>
-      buildIconAssets([
-        {name: 'eye', svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 1h2"/></svg>'},
-      ], LICENSE)
+      buildIconAssets(
+        [
+          {name: 'eye', svg: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16"><path d="M1 1h2"/></svg>'},
+        ],
+        LICENSE,
+      )
     ).toThrow(/viewBox/i);
     expect(() =>
-      buildIconAssets([
-        {name: 'eye', svg: '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1h2"/></svg>'},
-      ], LICENSE)
+      buildIconAssets(
+        [
+          {name: 'eye', svg: '<svg xmlns="http://www.w3.org/2000/svg"><path d="M1 1h2"/></svg>'},
+        ],
+        LICENSE,
+      )
     ).toThrow(/viewBox/i);
   });
 

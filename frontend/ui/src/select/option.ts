@@ -18,6 +18,7 @@ export class MndwOption extends HTMLElement {
 
     if (previous !== next) {
       this.skipNextTextMutation = true;
+
       this.announce();
     }
   }

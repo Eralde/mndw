@@ -76,10 +76,13 @@ describe('InternetWidget', () => {
       {id: 'fit-height', icon: 'unfold-vertical', label: 'Fit height to content'},
     ]);
 
-    harness.i18n.setLocale('ru', {
-      'settings.open': 'Настройки интернета',
-      'fit-height': 'Высота по содержимому',
-    });
+    harness.i18n.setLocale(
+      'ru',
+      {
+        'settings.open': 'Настройки интернета',
+        'fit-height': 'Высота по содержимому',
+      },
+    );
     await flush();
 
     expect(harness.fixture.tile.actions.map(({label}) => label)).toEqual([
@@ -165,6 +168,7 @@ describe('InternetWidget', () => {
       .toBe(harness.fixture.context.i18n.formatDuration(1713, {style: 'short'}));
 
     deviceUptime = 4;
+
     vi.advanceTimersByTime(2000);
     harness.fixture.tick(3000);
     await flush();
@@ -258,6 +262,7 @@ describe('InternetWidget', () => {
 
     harness.mount();
     await flush();
+
     fail = true;
 
     vi.advanceTimersByTime(3000);
@@ -377,10 +382,13 @@ function writeFailure(message: string): InterfaceWriteError {
 }
 
 async function mountWith(options: HarnessOptions): Promise<Harness> {
-  const harness = createHarness(fixtureReplies(), {
-    ...options,
-    confirmToggle: options.confirmToggle ?? (() => Promise.resolve(true)),
-  });
+  const harness = createHarness(
+    fixtureReplies(),
+    {
+      ...options,
+      confirmToggle: options.confirmToggle ?? (() => Promise.resolve(true)),
+    },
+  );
 
   harness.mount();
   await flush();

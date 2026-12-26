@@ -59,8 +59,10 @@ const pluginCopy = pluginLocale === 'ru'
 document.documentElement.lang = pluginLocale;
 pluginTitle.textContent = pluginCopy.title;
 installedTitle.textContent = pluginCopy.installed;
+
 pluginSearch.setAttribute('aria-label', pluginCopy.search);
 pluginSearch.setAttribute('placeholder', pluginCopy.search);
+
 pluginFilter.label = pluginCopy.filter;
 pluginResults.textContent = pluginCopy.results;
 
@@ -86,13 +88,16 @@ if (table === null) {
   throw new Error('geometry table missing');
 }
 
-const rows = Array.from({length: 1000}, (_value, index) => ({
-  id: `row-${index}`,
-  name: `Package ${index}`,
-  description: index % 7 === 0
-    ? `Variable description ${index} `.repeat(8)
-    : `Short description ${index}`,
-}));
+const rows = Array.from(
+  {length: 1000},
+  (_value, index) => ({
+    id: `row-${index}`,
+    name: `Package ${index}`,
+    description: index % 7 === 0
+      ? `Variable description ${index} `.repeat(8)
+      : `Short description ${index}`,
+  }),
+);
 
 table.columns = [
   column<GeometryRow>()({id: 'name', label: 'Name', accessor: (row) => row.name}),
@@ -154,4 +159,5 @@ window.__geometryRows = rows;
 await table.updateComplete;
 await pluginFilter.updateComplete;
 await Promise.all([...pluginFilter.querySelectorAll('mndw-segment')].map((segment) => segment.updateComplete));
+
 document.documentElement.dataset.ready = 'true';

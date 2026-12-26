@@ -81,6 +81,7 @@ function setStatus(next: SelfUpdateStatus): void {
   } else if (next.state === 'idle' && awaitingCompletion) {
     awaitingCompletion = false;
     outcome = 'idle';
+
     toast.success(
       hostT('settings.self-update-success', {version: next.version}),
       {
@@ -117,6 +118,7 @@ async function loadInitialStatus(): Promise<void> {
 
     if (next.state === 'in-progress') {
       awaitingCompletion = true;
+
       startPolling();
     }
   } catch {
@@ -221,25 +223,28 @@ async function requestConfirmation(
   targetVersion: string,
 ): Promise<boolean> {
   const isUpdate = operation === 'update';
-  return confirmHost(services.hostOverlay, {
-    title: hostT(
-      isUpdate
-        ? 'settings.self-update-confirm-update-title'
-        : 'settings.self-update-confirm-revert-title',
-    ),
-    message: hostT(
-      isUpdate
-        ? 'settings.self-update-confirm-update'
-        : 'settings.self-update-confirm-revert',
-      {version: targetVersion},
-    ),
-    confirmLabel: hostT(
-      isUpdate
-        ? 'settings.self-update-apply'
-        : 'settings.self-update-revert',
-    ),
-    danger: true,
-  });
+  return confirmHost(
+    services.hostOverlay,
+    {
+      title: hostT(
+        isUpdate
+          ? 'settings.self-update-confirm-update-title'
+          : 'settings.self-update-confirm-revert-title',
+      ),
+      message: hostT(
+        isUpdate
+          ? 'settings.self-update-confirm-update'
+          : 'settings.self-update-confirm-revert',
+        {version: targetVersion},
+      ),
+      confirmLabel: hostT(
+        isUpdate
+          ? 'settings.self-update-apply'
+          : 'settings.self-update-revert',
+      ),
+      danger: true,
+    },
+  );
 }
 
 function openProgressModal(operation: 'update' | 'revert'): void {
@@ -299,6 +304,7 @@ async function recoverBusy(toastKey: string): Promise<void> {
       startPolling();
     } else {
       outcome = 'idle';
+
       toast.info(hostT('settings.self-update-busy'), {key: toastKey});
     }
   } catch {
@@ -306,6 +312,7 @@ async function recoverBusy(toastKey: string): Promise<void> {
       return;
     }
     outcome = 'idle';
+
     toast.info(hostT('settings.self-update-busy'), {key: toastKey});
   }
 }
@@ -330,9 +337,12 @@ async function handleCheck(): Promise<void> {
     if (result.updateAvailable) {
       toast.dismissKey(SELF_UPDATE_CHECK_TOAST_KEY);
     } else {
-      toast.info(hostT('settings.self-update-no-update'), {
-        key: SELF_UPDATE_CHECK_TOAST_KEY,
-      });
+      toast.info(
+        hostT('settings.self-update-no-update'),
+        {
+          key: SELF_UPDATE_CHECK_TOAST_KEY,
+        },
+      );
     }
   } catch (error) {
     if (destroyed) {
@@ -344,9 +354,13 @@ async function handleCheck(): Promise<void> {
       await recoverBusy(SELF_UPDATE_CHECK_TOAST_KEY);
     } else {
       outcome = 'idle';
-      toast.error(hostT('settings.self-update-failure-generic'), {
-        key: SELF_UPDATE_CHECK_TOAST_KEY,
-      });
+
+      toast.error(
+        hostT('settings.self-update-failure-generic'),
+        {
+          key: SELF_UPDATE_CHECK_TOAST_KEY,
+        },
+      );
     }
   } finally {
     if (!destroyed) {
@@ -395,6 +409,7 @@ async function handleRevert(): Promise<void> {
 
 function resetActionState(operation: SelfUpdateOperation): void {
   stopPolling();
+
   checked = null;
   acceptedTarget = '';
   acceptedOperation = operation;
@@ -434,6 +449,7 @@ async function handleActionError(
   }
 
   const toastKey = selfUpdateToastKey(operation);
+
   closeProgressModal();
 
   switch (errorCode(error)) {
@@ -444,14 +460,20 @@ async function handleActionError(
       toast.info(hostT('settings.self-update-no-update'), {key: toastKey});
       break;
     case 'SELF_UPDATE_ROLLBACK_UNAVAILABLE':
-      toast.info(hostT('settings.self-update-rollback-unavailable'), {
-        key: toastKey,
-      });
+      toast.info(
+        hostT('settings.self-update-rollback-unavailable'),
+        {
+          key: toastKey,
+        },
+      );
       break;
     default:
-      toast.error(hostT('settings.self-update-failure-generic'), {
-        key: toastKey,
-      });
+      toast.error(
+        hostT('settings.self-update-failure-generic'),
+        {
+          key: toastKey,
+        },
+      );
   }
 
   failureCode = '';
@@ -548,9 +570,12 @@ const canRevert = $derived.by(() => {
       && checked.targetVersion !== undefined}
     <p>
       {
-        hostT('settings.self-update-available', {
-          version: checked.targetVersion,
-        })
+        hostT(
+          'settings.self-update-available',
+          {
+            version: checked.targetVersion,
+          },
+        )
       }
     </p>
   {/if}

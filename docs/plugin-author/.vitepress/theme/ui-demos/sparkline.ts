@@ -13,8 +13,10 @@ export function mount(root: HTMLElement): void {
 
   chart.setAttribute('value-label', 'CPU load');
   chart.setAttribute('aria-label', 'CPU load history');
+
   chart.style.width = '100%';
   chart.max = 100;
   chart.points = points;
+
   root.appendChild(chart);
 }

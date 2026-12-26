@@ -57,23 +57,26 @@ export class TextAnnouncementController<Host extends TextControlHost> {
   constructor(host: Host, options: TextAnnouncementOptions<Host>) {
     this.host = host;
     this.options = options;
-    this.forwarding = new AriaForwardingController(host, {
-      forward: [
-        'aria-label',
-        'aria-labelledby',
-        'aria-description',
-        'aria-describedby',
-        'aria-keyshortcuts',
-        'aria-roledescription',
-        'aria-busy',
-      ],
-      idrefs: 'text',
-      labels: () => this.labels,
-      foldDescription: true,
-      // `id` matters because a `<label for>` finds the host by it; invalid and required are read below.
-      watch: ['id', 'aria-invalid', 'aria-required'],
-      computed: {'aria-invalid': () => (this.announcedInvalid() ? 'true' : '')},
-    });
+    this.forwarding = new AriaForwardingController(
+      host,
+      {
+        forward: [
+          'aria-label',
+          'aria-labelledby',
+          'aria-description',
+          'aria-describedby',
+          'aria-keyshortcuts',
+          'aria-roledescription',
+          'aria-busy',
+        ],
+        idrefs: 'text',
+        labels: () => this.labels,
+        foldDescription: true,
+        // `id` matters because a `<label for>` finds the host by it; invalid and required are read below.
+        watch: ['id', 'aria-invalid', 'aria-required'],
+        computed: {'aria-invalid': () => (this.announcedInvalid() ? 'true' : '')},
+      },
+    );
   }
 
   public connect(): void {
@@ -176,6 +179,7 @@ export class CommitTracker {
     }
 
     this.baseline = value;
+
     this.onCommit(value);
   }
 }

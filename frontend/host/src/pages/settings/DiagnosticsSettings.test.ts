@@ -44,6 +44,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (component !== undefined) {
     await unmount(component);
+
     component = undefined;
   }
 
@@ -51,6 +52,7 @@ afterEach(async () => {
   resetToLogin(toast);
   toast.setMuted(false);
   vi.restoreAllMocks();
+
   document.body.innerHTML = '';
 });
 
@@ -58,14 +60,22 @@ function mockObjectUrlApi(): () => void {
   const createDescriptor = Object.getOwnPropertyDescriptor(URL, 'createObjectURL');
   const revokeDescriptor = Object.getOwnPropertyDescriptor(URL, 'revokeObjectURL');
 
-  Object.defineProperty(URL, 'createObjectURL', {
-    configurable: true,
-    value: vi.fn(() => 'blob:diagnostics'),
-  });
-  Object.defineProperty(URL, 'revokeObjectURL', {
-    configurable: true,
-    value: vi.fn(),
-  });
+  Object.defineProperty(
+    URL,
+    'createObjectURL',
+    {
+      configurable: true,
+      value: vi.fn(() => 'blob:diagnostics'),
+    },
+  );
+  Object.defineProperty(
+    URL,
+    'revokeObjectURL',
+    {
+      configurable: true,
+      value: vi.fn(),
+    },
+  );
 
   return (): void => {
     if (createDescriptor === undefined) {
@@ -85,12 +95,19 @@ function mockObjectUrlApi(): () => void {
 describe('DiagnosticsSettings download feedback', () => {
   it('shows a failed download as an error toast without a lasting alert', async () => {
     downloadDiagnostics.mockRejectedValueOnce(new Error('private failure detail'));
+
     target = document.createElement('div');
+
     document.body.appendChild(target);
-    component = mount(DiagnosticsSettings, {
-      target,
-      context: createHostServicesContext({...createHostServices(), toast}),
-    });
+
+    component = mount(
+      DiagnosticsSettings,
+      {
+        target,
+        context: createHostServicesContext({...createHostServices(), toast}),
+      },
+    );
+
     flushSync();
 
     target.querySelector('mndw-button')?.click();
@@ -113,12 +130,19 @@ describe('DiagnosticsSettings download feedback', () => {
         requests.push({resolve, reject});
       });
     });
+
     target = document.createElement('div');
+
     document.body.appendChild(target);
-    component = mount(DiagnosticsSettings, {
-      target,
-      context: createHostServicesContext({...createHostServices(), toast}),
-    });
+
+    component = mount(
+      DiagnosticsSettings,
+      {
+        target,
+        context: createHostServicesContext({...createHostServices(), toast}),
+      },
+    );
+
     flushSync();
 
     const button = target.querySelector('mndw-button');
@@ -148,10 +172,13 @@ describe('DiagnosticsSettings lifetime', () => {
       '../../services/diagnostics.service.js',
     );
     const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(
-      new Response(JSON.stringify({error: {code: 'UNAUTHORIZED', message: 'no session'}}), {
-        status: 401,
-        headers: {'Content-Type': 'application/json'},
-      }),
+      new Response(
+        JSON.stringify({error: {code: 'UNAUTHORIZED', message: 'no session'}}),
+        {
+          status: 401,
+          headers: {'Content-Type': 'application/json'},
+        },
+      ),
     );
     const services = createHostServices({fetch});
     const expired = vi.fn();
@@ -162,15 +189,23 @@ describe('DiagnosticsSettings lifetime', () => {
       return actualDiagnostics.downloadDiagnostics(dependencies, restOptions);
     });
     fetchWithDeadline.mockImplementation((input, init) => fetch(input, init));
+
     appState.authenticated = true;
+
     finishAuthRun(beginAuthRun(toast));
 
     target = document.createElement('div');
+
     document.body.appendChild(target);
-    component = mount(DiagnosticsSettings, {
-      target,
-      context: createHostServicesContext({...services, toast}),
-    });
+
+    component = mount(
+      DiagnosticsSettings,
+      {
+        target,
+        context: createHostServicesContext({...services, toast}),
+      },
+    );
+
     flushSync();
 
     try {
@@ -206,17 +241,25 @@ describe('DiagnosticsSettings lifetime', () => {
     });
 
     downloadDiagnostics.mockReturnValueOnce(request);
+
     target = document.createElement('div');
+
     document.body.appendChild(target);
-    component = mount(DiagnosticsSettings, {
-      target,
-      context: createHostServicesContext({...createHostServices(), toast}),
-    });
+
+    component = mount(
+      DiagnosticsSettings,
+      {
+        target,
+        context: createHostServicesContext({...createHostServices(), toast}),
+      },
+    );
+
     flushSync();
 
     target.querySelector('mndw-button')?.click();
     await vi.waitFor(() => expect(downloadDiagnostics).toHaveBeenCalledOnce());
     await unmount(component);
+
     component = undefined;
 
     rejectRequest?.(new Error('private failure detail'));

@@ -41,21 +41,24 @@ function mountPendingApprovals(props: Partial<{
 
   document.body.appendChild(target);
 
-  const component = mount(PendingApprovals, {
-    target,
-    props: {
-      items: [item],
-      confirmingName: null,
-      rowStateFor: () => undefined,
-      onApprove: vi.fn(),
-      onDeny: vi.fn(),
-      onRequestConfirm: vi.fn(),
-      onCancelConfirm: vi.fn(),
-      onRefresh: vi.fn(),
-      onKeepNotice: vi.fn(),
-      ...props,
+  const component = mount(
+    PendingApprovals,
+    {
+      target,
+      props: {
+        items: [item],
+        confirmingName: null,
+        rowStateFor: () => undefined,
+        onApprove: vi.fn(),
+        onDeny: vi.fn(),
+        onRequestConfirm: vi.fn(),
+        onCancelConfirm: vi.fn(),
+        onRefresh: vi.fn(),
+        onKeepNotice: vi.fn(),
+        ...props,
+      },
     },
-  });
+  );
 
   flushSync();
 
@@ -223,11 +226,14 @@ describe('PendingApprovals for an update', () => {
   it('shows the versions, the size and what changed, and decides by digest', () => {
     const onApprove = vi.fn();
     const onDeny = vi.fn();
-    const update = withPendingUpdate(installed, {
-      size: 1843200,
-      changes: {needsApproval: true, backendFiles: true, otherFiles: true},
-      entry: {backend: {routes: {export: {transport: 'http', method: 'POST', path: 'export'}}}},
-    });
+    const update = withPendingUpdate(
+      installed,
+      {
+        size: 1843200,
+        changes: {needsApproval: true, backendFiles: true, otherFiles: true},
+        entry: {backend: {routes: {export: {transport: 'http', method: 'POST', path: 'export'}}}},
+      },
+    );
     const {component, target} = mountPendingApprovals({items: [update], onApprove, onDeny});
 
     expect(target.querySelector('.mndw-pending__update')?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
@@ -261,10 +267,13 @@ describe('PendingApprovals for an update', () => {
 
   it('asks only for a confirmation when the backend is unchanged', () => {
     const {component, target} = mountPendingApprovals({
-      items: [withPendingUpdate(installed, {
-        needsApproval: false,
-        changes: {needsApproval: false, backendFiles: false, otherFiles: false},
-      })],
+      items: [withPendingUpdate(
+        installed,
+        {
+          needsApproval: false,
+          changes: {needsApproval: false, backendFiles: false, otherFiles: false},
+        },
+      )],
     });
 
     expect(target.textContent).toContain('Nothing that needs approval changed.');

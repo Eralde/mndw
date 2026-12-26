@@ -406,31 +406,37 @@ const doFetch = async (
 /** @internal Shared with the `@mndw/sdk/testing` backend fake. */
 export const closedBackendSocket = (code: number, reason: string): WebSocket => {
   const target = new EventTarget();
-  const socket = Object.assign(target, {
-    binaryType: 'blob' as BinaryType,
-    bufferedAmount: 0,
-    extensions: '',
-    onclose: null as ((this: WebSocket, ev: CloseEvent) => unknown) | null,
-    onerror: null as ((this: WebSocket, ev: Event) => unknown) | null,
-    onmessage: null as ((this: WebSocket, ev: MessageEvent) => unknown) | null,
-    onopen: null as ((this: WebSocket, ev: Event) => unknown) | null,
-    protocol: '',
-    readyState: 3,
-    url: '',
-    close: (): void => {},
-    send: (_data: string | ArrayBufferLike | Blob | ArrayBufferView): void => {
-      throw new DOMException('WebSocket is already in CLOSING or CLOSED state', 'InvalidStateError');
+  const socket = Object.assign(
+    target,
+    {
+      binaryType: 'blob' as BinaryType,
+      bufferedAmount: 0,
+      extensions: '',
+      onclose: null as ((this: WebSocket, ev: CloseEvent) => unknown) | null,
+      onerror: null as ((this: WebSocket, ev: Event) => unknown) | null,
+      onmessage: null as ((this: WebSocket, ev: MessageEvent) => unknown) | null,
+      onopen: null as ((this: WebSocket, ev: Event) => unknown) | null,
+      protocol: '',
+      readyState: 3,
+      url: '',
+      close: (): void => {},
+      send: (_data: string | ArrayBufferLike | Blob | ArrayBufferView): void => {
+        throw new DOMException('WebSocket is already in CLOSING or CLOSED state', 'InvalidStateError');
+      },
     },
-  }) as WebSocket;
+  ) as WebSocket;
 
   queueMicrotask(() => {
     const event = new Event('close') as CloseEvent;
 
-    Object.defineProperties(event, {
-      code: {value: code, enumerable: true},
-      reason: {value: reason, enumerable: true},
-      wasClean: {value: true, enumerable: true},
-    });
+    Object.defineProperties(
+      event,
+      {
+        code: {value: code, enumerable: true},
+        reason: {value: reason, enumerable: true},
+        wasClean: {value: true, enumerable: true},
+      },
+    );
     socket.dispatchEvent(event);
     socket.onclose?.call(socket, event);
   });

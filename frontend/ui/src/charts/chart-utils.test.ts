@@ -190,9 +190,12 @@ describe('measureTextWidths', () => {
   });
 
   it('falls back to the advance length when the box cannot be read, and to 0 without measuring', () => {
-    const hidden = text(80, () => {
-      throw new Error('not rendered');
-    });
+    const hidden = text(
+      80,
+      () => {
+        throw new Error('not rendered');
+      },
+    );
 
     expect(measureTextWidths([hidden, {} as Element])).toEqual([80, 0]);
   });

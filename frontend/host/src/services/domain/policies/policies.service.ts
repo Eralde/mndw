@@ -171,6 +171,7 @@ export class PoliciesService {
         this.rci.execute<Record<string, unknown>, readonly RciQuery[]>(queries).subscribe({
           next: (value) => {
             answered = true;
+
             resolve(value);
             subscription.unsubscribe();
           },
@@ -210,6 +211,7 @@ export class PoliciesService {
 
       if (this.rereadAfterInFlight && this.subscribers > 0 && !session.aborted) {
         this.rereadAfterInFlight = false;
+
         this.refresh().catch(noop);
       }
     });
@@ -237,6 +239,7 @@ export class PoliciesService {
     );
 
     this.readConfigKey = configKey;
+
     this.applyCoordinator.snapshotRefreshed();
     this.publish(snapshot);
 
@@ -271,6 +274,7 @@ export class PoliciesService {
             }
 
             answered = true;
+
             resolve(value);
             subscription.unsubscribe();
           },
@@ -292,6 +296,7 @@ export class PoliciesService {
     const frozen = deepFreeze(snapshot);
 
     this.current = frozen;
+
     this.changes.next(frozen);
   }
 
@@ -300,8 +305,11 @@ export class PoliciesService {
 
     if (!wanted) {
       this.configKeySubscription?.unsubscribe();
+
       this.configKeySubscription = null;
+
       this.interfaceRepliesSubscription?.unsubscribe();
+
       this.interfaceRepliesSubscription = null;
       this.hasObservedConfigKey = false;
       this.lastObservedConfigKey = null;

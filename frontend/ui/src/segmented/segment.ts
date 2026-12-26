@@ -68,6 +68,7 @@ export class MndwSegment extends LitElement {
 
   constructor() {
     super();
+
     this.value = '';
     this.disabled = false;
   }

@@ -112,27 +112,39 @@ function rowValue(kind: RowKind): string {
         : MISSING_VALUE;
     case 'rx-total':
       return showStats && counters?.rxBytes != null
-        ? translator.t('row.rx-total', {
-          value: translator.formatBytes(counters.rxBytes),
-        })
+        ? translator.t(
+          'row.rx-total',
+          {
+            value: translator.formatBytes(counters.rxBytes),
+          },
+        )
         : MISSING_VALUE;
     case 'tx-total':
       return showStats && counters?.txBytes != null
-        ? translator.t('row.tx-total', {
-          value: translator.formatBytes(counters.txBytes),
-        })
+        ? translator.t(
+          'row.tx-total',
+          {
+            value: translator.formatBytes(counters.txBytes),
+          },
+        )
         : MISSING_VALUE;
     case 'rx-rate':
       return showStats && rates?.rxBitsPerSecond != null
-        ? translator.t('row.rx-rate', {
-          value: formatBitRate(rates.rxBitsPerSecond, translator),
-        })
+        ? translator.t(
+          'row.rx-rate',
+          {
+            value: formatBitRate(rates.rxBitsPerSecond, translator),
+          },
+        )
         : MISSING_VALUE;
     case 'tx-rate':
       return showStats && rates?.txBitsPerSecond != null
-        ? translator.t('row.tx-rate', {
-          value: formatBitRate(rates.txBitsPerSecond, translator),
-        })
+        ? translator.t(
+          'row.tx-rate',
+          {
+            value: formatBitRate(rates.txBitsPerSecond, translator),
+          },
+        )
         : MISSING_VALUE;
     case 'rx-errors':
       return showStats && counters?.rxErrors != null && counters.rxErrors > 0
@@ -279,9 +291,12 @@ $effect(() => {
             && link?.speedMbps !== undefined
             && link.speedMbps < maxSpeedMbps}
             <span>{
-              translator.t('tooltip.maximum', {
-                max: formatSpeed(maxSpeedMbps, translator),
-              })
+              translator.t(
+                'tooltip.maximum',
+                {
+                  max: formatSpeed(maxSpeedMbps, translator),
+                },
+              )
             }</span>
           {/if}
           {#if description !== null}

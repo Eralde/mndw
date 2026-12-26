@@ -65,6 +65,7 @@ function findStatefulCell(table: MndwTable<Row>, rowName: string): HTMLButtonEle
 describe('angular virtual table integration', () => {
   it('destroys offscreen cells and mounts fresh cells without recycling state across rows', async () => {
     TestBed.createComponent(StatefulCell).destroy();
+
     angularCellLifecycle.constructed = 0;
     angularCellLifecycle.mounted = 0;
     angularCellLifecycle.destroyed = 0;

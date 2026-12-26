@@ -232,10 +232,13 @@ async function fetchFile(start: URL, maxBytes: number, label: string): Promise<B
     let response: Response;
 
     try {
-      response = await fetch(url, {
-        redirect: 'manual',
-        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-      });
+      response = await fetch(
+        url,
+        {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+        },
+      );
     } catch {
       throw new CliError(`Could not fetch ${label}`);
     }

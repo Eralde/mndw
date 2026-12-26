@@ -92,6 +92,7 @@ async function send(request: Parameters<Props['client']['setRepositorySettings']
   }
 
   saving = true;
+
   clearErrors();
 
   try {
@@ -99,6 +100,7 @@ async function send(request: Parameters<Props['client']['setRepositorySettings']
 
     if (!destroyed) {
       adopt(next);
+
       saved = true;
     }
 
@@ -131,6 +133,7 @@ async function save(): Promise<void> {
   const trimmedAddress = address.trim();
 
   clearErrors();
+
   // The daemon would say so too; this saves the wait.
   addressError = trimmedAddress === '' ? hostT(`${KEY}.address-invalid`) : '';
   keyError = key !== '' && !isValidPublicKey(key) ? hostT(`${KEY}.key-invalid`) : '';

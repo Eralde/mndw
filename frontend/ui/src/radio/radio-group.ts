@@ -72,14 +72,17 @@ export class MndwRadioGroup extends LitElement {
   declare public required: boolean;
   declare public name: string;
 
-  private readonly formState = new FormAssociatedController(this, {
-    isExplicitlyDisabled: () => this.disabled,
-    onReset: () => this.resetForm(),
-    onStateRestore: (state) => this.restoreFormState(state),
-    onDisabledChange: () => {
-      this.requestUpdate();
+  private readonly formState = new FormAssociatedController(
+    this,
+    {
+      isExplicitlyDisabled: () => this.disabled,
+      onReset: () => this.resetForm(),
+      onStateRestore: (state) => this.restoreFormState(state),
+      onDisabledChange: () => {
+        this.requestUpdate();
+      },
     },
-  });
+  );
   private owned: MndwRadio[] = [];
   private ownsAriaLabel = false;
   private ownedAriaLabel: string | null = null;
@@ -87,6 +90,7 @@ export class MndwRadioGroup extends LitElement {
 
   constructor() {
     super();
+
     this.value = '';
     this.size = 'md';
     this.orientation = 'vertical';
@@ -94,6 +98,7 @@ export class MndwRadioGroup extends LitElement {
     this.disabled = false;
     this.required = false;
     this.name = '';
+
     this.addEventListener('click', this.onClick);
     this.addEventListener('keydown', this.onKeyDown);
   }
@@ -109,6 +114,7 @@ export class MndwRadioGroup extends LitElement {
     super.disconnectedCallback();
     this.removeEventListener(MNDW_RADIO_CHANGE_EVENT, this.onRadioChange);
     this.releaseRadios(this.owned);
+
     this.owned = [];
   }
 
@@ -221,6 +227,7 @@ export class MndwRadioGroup extends LitElement {
     if (this.label) {
       if (this.ownsAriaLabel || current === null) {
         this.setAttribute('aria-label', this.label);
+
         this.ownsAriaLabel = true;
         this.ownedAriaLabel = this.label;
       }
@@ -230,6 +237,7 @@ export class MndwRadioGroup extends LitElement {
 
     if (this.ownsAriaLabel) {
       this.removeAttribute('aria-label');
+
       this.ownsAriaLabel = false;
       this.ownedAriaLabel = null;
     }
@@ -315,6 +323,7 @@ export class MndwRadioGroup extends LitElement {
     const changed = this.value !== radio.value;
 
     this.value = radio.value;
+
     radio.focus();
 
     if (changed) {

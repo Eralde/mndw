@@ -19,10 +19,12 @@ beforeEach(() => {
 afterEach(async () => {
   if (mounted !== undefined) {
     await unmount(mounted);
+
     mounted = undefined;
   }
 
   target?.remove();
+
   target = undefined;
   document.body.innerHTML = '';
 });
@@ -41,20 +43,26 @@ describe('Svelte custom element bindings', () => {
     let latestChecked = false;
 
     target = document.createElement('div');
+
     document.body.append(target);
-    mounted = mount(ValueRoundTrip, {
-      target,
-      props: {
-        text: latestText,
-        checked: latestChecked,
-        onTextChange: (value) => {
-          latestText = value;
-        },
-        onCheckedChange: (value) => {
-          latestChecked = value;
+
+    mounted = mount(
+      ValueRoundTrip,
+      {
+        target,
+        props: {
+          text: latestText,
+          checked: latestChecked,
+          onTextChange: (value) => {
+            latestText = value;
+          },
+          onCheckedChange: (value) => {
+            latestChecked = value;
+          },
         },
       },
-    });
+    );
+
     flushSync();
 
     const input = target.querySelector<MndwInput>('mndw-input');
@@ -73,6 +81,7 @@ describe('Svelte custom element bindings', () => {
     }
 
     inner.value = 'typed';
+
     inner.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
     flushSync();
 

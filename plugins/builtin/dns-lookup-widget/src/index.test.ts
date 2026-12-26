@@ -171,6 +171,7 @@ describe('createInstance', () => {
     const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'example.com';
+
     form.dispatchEvent(new SubmitEvent('submit', {bubbles: true, cancelable: true}));
 
     await vi.waitFor(() => {
@@ -230,6 +231,7 @@ describe('createInstance', () => {
     const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'unknown.invalid';
+
     submitForm(container);
 
     await vi.waitFor(() => {
@@ -339,6 +341,7 @@ describe('createInstance', () => {
     const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'example.com';
+
     submitForm(container);
 
     await vi.waitFor(() => {
@@ -364,6 +367,7 @@ describe('createInstance', () => {
     const input = queryElement<MndwInput>(container, '.dns-lookup-widget__input');
 
     input.value = 'bücher.example';
+
     submitForm(container);
 
     await vi.waitFor(() => {
@@ -409,13 +413,16 @@ describe('createInstance', () => {
     expect(label.textContent).toBe('Hostname label EN');
     expect(hint.textContent).toBe('Hostname hint EN');
     expect(result.textContent).toContain('Idle EN');
-    i18n.setLocale('ru', {
-      'hostname-label': 'Имя RU',
-      'hostname-hint': 'Подсказка RU',
-      'hostname': 'Имя RU',
-      'lookup': 'Найти RU',
-      'idle': 'Простой RU',
-    });
+    i18n.setLocale(
+      'ru',
+      {
+        'hostname-label': 'Имя RU',
+        'hostname-hint': 'Подсказка RU',
+        'hostname': 'Имя RU',
+        'lookup': 'Найти RU',
+        'idle': 'Простой RU',
+      },
+    );
 
     expect(input.placeholder).toBe('Имя RU');
     expect(label.textContent).toBe('Имя RU');

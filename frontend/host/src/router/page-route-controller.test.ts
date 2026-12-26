@@ -87,12 +87,15 @@ describe('PageRouteController', () => {
 
     await controller.pageRoute.navigate('/clients%20archive', {replace: true});
 
-    expect(navigate).toHaveBeenCalledWith('/mws/clients%20archive', {
-      replace: true,
-      search: '?mode=large',
-      hash: '#node-7',
-      scrollToTop: 'auto',
-    });
+    expect(navigate).toHaveBeenCalledWith(
+      '/mws/clients%20archive',
+      {
+        replace: true,
+        search: '?mode=large',
+        hash: '#node-7',
+        scrollToTop: 'auto',
+      },
+    );
   });
 
   it('maps scrollToTop false to the router seam and defaults replacement to push', async () => {
@@ -101,12 +104,15 @@ describe('PageRouteController', () => {
 
     await controller.pageRoute.navigate('/clients', {scrollToTop: false});
 
-    expect(navigate).toHaveBeenCalledWith('/mws/clients', {
-      replace: false,
-      search: '?mode=large',
-      hash: '#node-7',
-      scrollToTop: false,
-    });
+    expect(navigate).toHaveBeenCalledWith(
+      '/mws/clients',
+      {
+        replace: false,
+        search: '?mode=large',
+        hash: '#node-7',
+        scrollToTop: false,
+      },
+    );
   });
 
   it('does not navigate or scroll for normalized no-op paths', async () => {
@@ -120,9 +126,12 @@ describe('PageRouteController', () => {
 
   it('maps router rejection to NAVIGATION_FAILED while preserving cause', async () => {
     const cause = new Error('router failed');
-    const {controller} = createController('', {
-      navigate: vi.fn(() => Promise.reject(cause)),
-    });
+    const {controller} = createController(
+      '',
+      {
+        navigate: vi.fn(() => Promise.reject(cause)),
+      },
+    );
 
     const error = await controller.pageRoute.navigate('/clients').catch((value: unknown) => value);
 
@@ -132,14 +141,17 @@ describe('PageRouteController', () => {
 
   it('rejects future calls after completion and does not emit navigation results after teardown', async () => {
     let resolveNavigation: (() => void) | undefined;
-    const {controller, deps} = createController('', {
-      navigate: vi.fn(
-        () =>
-          new Promise<void>((resolve) => {
-            resolveNavigation = resolve;
-          }),
-      ),
-    });
+    const {controller, deps} = createController(
+      '',
+      {
+        navigate: vi.fn(
+          () =>
+            new Promise<void>((resolve) => {
+              resolveNavigation = resolve;
+            }),
+        ),
+      },
+    );
     const navigate = vi.mocked(deps.navigate);
     const seen: string[] = [];
 
@@ -159,14 +171,17 @@ describe('PageRouteController', () => {
 
   it('starts concurrent navigations immediately and lets the later result win', async () => {
     const pending: Array<() => void> = [];
-    const {controller, deps} = createController('', {
-      navigate: vi.fn(
-        () =>
-          new Promise<void>((resolve) => {
-            pending.push(resolve);
-          }),
-      ),
-    });
+    const {controller, deps} = createController(
+      '',
+      {
+        navigate: vi.fn(
+          () =>
+            new Promise<void>((resolve) => {
+              pending.push(resolve);
+            }),
+        ),
+      },
+    );
     const navigate = vi.mocked(deps.navigate);
     const seen: string[] = [];
 

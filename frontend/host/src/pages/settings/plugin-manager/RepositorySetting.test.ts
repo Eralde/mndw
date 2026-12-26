@@ -40,8 +40,10 @@ async function mountSetting(initial: RepositoryStatus = customStatus): Promise<M
 
   document.body.appendChild(target);
 
-  const component = mount(RepositorySetting, {target, context,
-    props: {client: {getRepository, setRepositorySettings}, onSaved}});
+  const component = mount(
+    RepositorySetting,
+    {target, context, props: {client: {getRepository, setRepositorySettings}, onSaved}},
+  );
 
   await vi.waitFor(() => expect(target.querySelector('.mndw-repository-setting__form')).not.toBeNull());
 
@@ -62,6 +64,7 @@ function type(target: HTMLElement, selector: string, value: string): void {
   const input = control<HTMLElement & {value: string}>(target, selector);
 
   input.value = value;
+
   input.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }
@@ -343,11 +346,14 @@ describe('RepositorySetting', () => {
 
     document.body.appendChild(target);
 
-    const component = mount(RepositorySetting, {
-      target,
-      context,
-      props: {client: {getRepository, setRepositorySettings: vi.fn()}, onSaved: vi.fn()},
-    });
+    const component = mount(
+      RepositorySetting,
+      {
+        target,
+        context,
+        props: {client: {getRepository, setRepositorySettings: vi.fn()}, onSaved: vi.fn()},
+      },
+    );
 
     await vi.waitFor(() => expect(target.querySelector('.mndw-alert--danger')).not.toBeNull());
     expect(target.querySelector('form')).toBeNull();

@@ -22,14 +22,22 @@ const setRect = (element: Element, top: number, bottom: number, left: number, ri
     toJSON: () => ({}),
   } as DOMRect;
 
-  Object.defineProperty(element, 'getBoundingClientRect', {
-    configurable: true,
-    value: () => rect,
-  });
-  Object.defineProperty(element, 'getClientRects', {
-    configurable: true,
-    value: () => [rect],
-  });
+  Object.defineProperty(
+    element,
+    'getBoundingClientRect',
+    {
+      configurable: true,
+      value: () => rect,
+    },
+  );
+  Object.defineProperty(
+    element,
+    'getClientRects',
+    {
+      configurable: true,
+      value: () => [rect],
+    },
+  );
 
   return rect;
 };
@@ -86,6 +94,7 @@ export const layoutReorderList = (
       const bottom = placeRow(row, cursor, 0, rowHeight, width);
 
       rows.set(id, row.getBoundingClientRect());
+
       cursor = bottom + gap;
 
       continue;
@@ -107,7 +116,9 @@ export const layoutReorderList = (
     } else {
       for (const child of children) {
         childBottom = placeRow(child, childBottom, indent, rowHeight, width);
+
         rows.set(child.dataset.mndwReorderId ?? '', child.getBoundingClientRect());
+
         childBottom += gap;
       }
 
@@ -117,6 +128,7 @@ export const layoutReorderList = (
     setRect(container, childTop, childBottom, indent, width);
     setRect(row, blockTop, childBottom, 0, width);
     rows.set(id, row.getBoundingClientRect());
+
     cursor = childBottom + gap;
   }
 
@@ -132,14 +144,17 @@ export const moveReorderRow = (
 };
 
 export const reorderPointerEvent = (type: string, init: PointerEventInit = {}): PointerEvent => {
-  return new PointerEvent(type, {
-    bubbles: true,
-    cancelable: true,
-    pointerId: 1,
-    isPrimary: true,
-    pointerType: 'mouse',
-    button: 0,
-    buttons: type === 'pointerdown' || type === 'pointermove' ? 1 : 0,
-    ...init,
-  });
+  return new PointerEvent(
+    type,
+    {
+      bubbles: true,
+      cancelable: true,
+      pointerId: 1,
+      isPrimary: true,
+      pointerType: 'mouse',
+      button: 0,
+      buttons: type === 'pointerdown' || type === 'pointermove' ? 1 : 0,
+      ...init,
+    },
+  );
 };

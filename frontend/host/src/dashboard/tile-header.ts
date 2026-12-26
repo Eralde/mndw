@@ -112,13 +112,16 @@ export function createTileHeader(options: TileHeaderOptions): TileHeader {
   title.tabIndex = -1;
   title.className = 'mndw-grid-tile__title mndw-type-heading-3';
   title.textContent = label;
+
   title.setAttribute('data-manifest-label', label);
 
   const actionsElement = document.createElement('div');
 
   actionsElement.className = 'mndw-grid-tile__actions mndw-header-actions';
+
   actionsElement.setAttribute('role', 'group');
   actionsElement.setAttribute('aria-labelledby', title.id);
+
   actionsElement.hidden = true;
 
   const closeButton = document.createElement('button');
@@ -131,6 +134,7 @@ export function createTileHeader(options: TileHeaderOptions): TileHeader {
   removeIcon.setAttribute('name', 'x');
   closeButton.append(removeIcon);
   closeButton.setAttribute('aria-label', hostT('dashboard.remove-widget', {label}));
+
   closeButton.onclick = (event): void => {
     event.stopPropagation();
     onRemove();
@@ -153,9 +157,12 @@ export function createTileHeader(options: TileHeaderOptions): TileHeader {
 
     activeActions?.clear();
     disposeMenuOverlay?.();
+
     activeActions = undefined;
     disposeMenuOverlay = undefined;
+
     slotElement?.remove();
+
     slotElement = null;
     activeOwner = undefined;
   };
@@ -179,6 +186,7 @@ export function createTileHeader(options: TileHeaderOptions): TileHeader {
       const usesManifestLabel = currentTitle === manifestLabel;
 
       manifestLabel = nextLabel;
+
       title.setAttribute('data-manifest-label', nextLabel);
       closeButton.setAttribute('aria-label', hostT('dashboard.remove-widget', {label: nextLabel}));
       activeActions?.refresh();
@@ -193,6 +201,7 @@ export function createTileHeader(options: TileHeaderOptions): TileHeader {
       const owner = {};
 
       clearOwnedContent(activeOwner ?? owner);
+
       activeOwner = owner;
 
       const overlayBundle = createPluginOverlayService(pluginName, `${id}:header:${++mountSequence}`, overlayRuntime);
@@ -227,6 +236,7 @@ export function createTileHeader(options: TileHeaderOptions): TileHeader {
             slotElement = document.createElement('div');
             slotElement.className = 'mndw-grid-tile__slot';
             slotElement.dataset.theme = currentTheme;
+
             element.insertBefore(slotElement, closeButton);
           }
 

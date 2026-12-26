@@ -132,6 +132,7 @@ function setActionButton(
   button.variant = action.pressed === undefined ? 'ghost' : 'raised';
   button.size = 'sm';
   button.disabled = action.disabled ?? false;
+
   button.toggleAttribute('aria-pressed', action.pressed !== undefined);
   button.toggleAttribute('data-label-visible', showLabel);
 
@@ -153,10 +154,12 @@ function setActionButton(
       button.append(text);
     }
     button.removeAttribute('aria-label');
+
     tooltip.text = '';
   } else {
     text.remove();
     button.setAttribute('aria-label', action.label);
+
     tooltip.text = action.label;
   }
 
@@ -181,6 +184,7 @@ function createActionButton(
     event.stopPropagation();
     invokeAction(actionButton.action, button, options.describe);
   };
+
   tooltip.append(button);
   setActionButton(actionButton, action, options);
 
@@ -202,13 +206,16 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
   moreButton.className = 'mndw-header-actions__more';
   moreButton.variant = 'ghost';
   moreButton.size = 'sm';
+
   moreButton.setAttribute('aria-label', moreLabel());
   moreButton.setAttribute('aria-haspopup', 'menu');
   moreButton.setAttribute('aria-expanded', 'false');
   moreIcon.setAttribute('name', 'ellipsis');
   moreIcon.setAttribute('aria-hidden', 'true');
   moreButton.append(moreIcon);
+
   moreTooltip.text = moreLabel();
+
   moreTooltip.append(moreButton);
 
   const menu = createTileMenu(
@@ -231,6 +238,7 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
   let remeasureQueued = false;
   const onPointerChange = (): void => {
     widthsStale = true;
+
     resizeHandler();
   };
 
@@ -439,6 +447,7 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
 
       widthsStale = true;
       remeasureQueued = false;
+
       watch(nextButtons.size > 0);
 
       if (nextButtons.size === 0) {
@@ -477,6 +486,7 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
       }
 
       moreButton.setAttribute('aria-label', moreLabel());
+
       moreTooltip.text = moreLabel();
     },
     clear: (): void => {
@@ -485,13 +495,17 @@ export function createHeaderActions(options: HeaderActionsOptions): HeaderAction
       }
 
       active = false;
+
       menu.close();
       watch(false);
       resizeObserver?.disconnect();
+
       resizeHandler = (): void => {};
       moreButton.onclick = null;
+
       moreTooltip.remove();
       actionsElement.replaceChildren();
+
       actionsElement.hidden = true;
     },
   };

@@ -34,10 +34,13 @@ describe('Angular i18n createApplication path', () => {
         useFactory: () => createTranslatorSignals(i18n, inject(DestroyRef)),
       }],
     });
-    const component = createComponent(LocalizedActionComponent, {
-      hostElement: host,
-      environmentInjector: application.injector,
-    });
+    const component = createComponent(
+      LocalizedActionComponent,
+      {
+        hostElement: host,
+        environmentInjector: application.injector,
+      },
+    );
 
     application.attachView(component.hostView);
     await stabilize();

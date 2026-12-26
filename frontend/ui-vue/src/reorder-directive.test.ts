@@ -17,14 +17,17 @@ vi.mock('@mndw/ui', async (importOriginal) => {
 
     log.push('attach');
 
-    return Object.assign(detach, {
+    return Object.assign(
       detach,
-      update: (next: ReorderOptions): void => {
-        log.push('update');
-        attached.update(next);
+      {
+        detach,
+        update: (next: ReorderOptions): void => {
+          log.push('update');
+          attached.update(next);
+        },
+        cancel: (): void => attached.cancel(),
       },
-      cancel: (): void => attached.cancel(),
-    });
+    );
   };
 
   return {...actual, attachReorder};
@@ -44,14 +47,18 @@ const list = (): HTMLUListElement | null => target.querySelector<HTMLUListElemen
 const render = (options: ReorderOptions): Host => {
   const host: Host = {label: ref('first'), options: ref(options), shown: ref(true)};
   const component = defineComponent(() => () => {
-    return h(ReorderHost, {
-      label: host.label.value,
-      options: host.options.value,
-      shown: host.shown.value,
-    });
+    return h(
+      ReorderHost,
+      {
+        label: host.label.value,
+        options: host.options.value,
+        shown: host.shown.value,
+      },
+    );
   });
 
   app = createApp(component);
+
   app.mount(target);
 
   return host;
@@ -60,6 +67,7 @@ const render = (options: ReorderOptions): Host => {
 beforeEach(() => {
   log.length = 0;
   target = document.createElement('div');
+
   document.body.append(target);
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
     callback(0);
@@ -70,8 +78,11 @@ beforeEach(() => {
 
 afterEach(() => {
   app?.unmount();
+
   app = undefined;
+
   vi.restoreAllMocks();
+
   document.body.innerHTML = '';
 });
 
@@ -82,6 +93,7 @@ describe('v-mndw-reorder', () => {
     const host = render({onMove: firstMove});
 
     host.options.value = {onMove: secondMove};
+
     await nextTick();
 
     expect(log).toEqual(['attach', 'update']);
@@ -103,6 +115,7 @@ describe('v-mndw-reorder', () => {
     const host = render({onMove: vi.fn()});
 
     host.label.value = 'second';
+
     await nextTick();
 
     expect(list()?.textContent).toContain('second');
@@ -113,6 +126,7 @@ describe('v-mndw-reorder', () => {
     const host = render({onMove: vi.fn()});
 
     host.shown.value = false;
+
     await nextTick();
 
     expect(log).toEqual(['attach', 'detach']);

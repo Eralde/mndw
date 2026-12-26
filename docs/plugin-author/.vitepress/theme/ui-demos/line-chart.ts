@@ -19,6 +19,7 @@ export function mount(root: HTMLElement): void {
   ];
 
   chart.setAttribute('aria-label', 'Receive and transmit throughput over ten minutes');
+
   chart.style.width = '100%';
   void import('@mndw/ui').then(({formatSpeed, getSpeedUpperLimit}) => {
     chart.valueFormatter = formatSpeed;
@@ -38,6 +39,7 @@ export function mount(root: HTMLElement): void {
     };
     chart.series = series;
     chart.domain = {start: START_TIME, end: START_TIME + 10 * MINUTE};
+
     root.appendChild(chart);
   });
 }

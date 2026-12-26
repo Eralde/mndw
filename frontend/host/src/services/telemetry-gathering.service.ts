@@ -38,6 +38,7 @@ export function createTelemetryGatheringService(
     }
 
     current = Object.freeze({enabled});
+
     notify();
   };
 
@@ -61,10 +62,12 @@ export function createTelemetryGatheringService(
     const activeLifetime = lifetime;
 
     lifetime = undefined;
+
     activeLifetime.end();
 
     if (eventFacadeAttached) {
       eventFacadeAttached = false;
+
       dependencies.eventStream.disposeFacade(facadeId);
     }
   };
@@ -76,9 +79,11 @@ export function createTelemetryGatheringService(
 
     if (facade !== undefined) {
       eventFacadeAttached = true;
+
       facade.select$('telemetry.gathering_changed').subscribe((event: MndwEvent) => {
         if (event.topic === 'telemetry.gathering_changed') {
           requestRevision += 1;
+
           set(event.payload.enabled);
         }
       });
@@ -111,6 +116,7 @@ export function createTelemetryGatheringService(
     },
     report: (enabled): void => {
       requestRevision += 1;
+
       set(enabled);
     },
   };

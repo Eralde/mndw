@@ -44,7 +44,9 @@ afterEach(() => {
   resetPluginLoadFailureToast(toast);
   toast.clear();
   replacePluginLoadStates([]);
+
   appState.locale = previousLocale;
+
   vi.restoreAllMocks();
 });
 
@@ -155,16 +157,21 @@ describe('plugin load failure toast locale changes', () => {
           'manifest.label': url.includes('/ru.json') ? 'Погода' : 'Weather',
         }),
     });
-    const cell = catalogService.createPluginCatalogCell({
-      name: 'weather',
-      revision: '1.0.0',
-      baseUrl: '/plugins/weather',
-      defaultLocale: 'en',
-      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
-    }, 'en');
+    const cell = catalogService.createPluginCatalogCell(
+      {
+        name: 'weather',
+        revision: '1.0.0',
+        baseUrl: '/plugins/weather',
+        defaultLocale: 'en',
+        locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+      },
+      'en',
+    );
 
     await catalogService.loadInitialPluginCatalog(cell, 'en');
+
     appState.locale = 'en';
+
     replacePluginLoadStates([plugin('weather', 'Weather')]);
     setPluginLoadCatalog('weather', cell);
     setPluginLoadState('weather', 'failed', 'error');
@@ -176,9 +183,12 @@ describe('plugin load failure toast locale changes', () => {
     const generation = catalogService.preparePluginCatalogGeneration('ru');
 
     await generation.promise;
-    catalogService.commitPluginCatalogGeneration(generation, () => {
-      appState.locale = 'ru';
-    });
+    catalogService.commitPluginCatalogGeneration(
+      generation,
+      () => {
+        appState.locale = 'ru';
+      },
+    );
 
     expect(toast.toasts[0]?.message).toBe('Не удалось загрузить плагины: Погода');
     expect(toast.toasts[0]?.action?.label).toBe('Повторить');

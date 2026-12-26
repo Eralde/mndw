@@ -110,18 +110,23 @@ describe('buildMap — topology', () => {
   });
 
   it('applies direct-RCI controller telemetry to the controller node', () => {
-    const roots = buildMap(fixtureMembers(), [], CONTROLLER, {
-      cpuload: 12,
-      memoryUsed: 500,
-      memoryTotal: 1000,
-      telemetry: {
-        sampledAt: 1_000,
-        cpu: {times: [1], values: [10]},
-        memory: {times: [1], values: [40]},
-        wifi24: {times: [1], values: [28]},
-        wifi5: {times: [], values: []},
+    const roots = buildMap(
+      fixtureMembers(),
+      [],
+      CONTROLLER,
+      {
+        cpuload: 12,
+        memoryUsed: 500,
+        memoryTotal: 1000,
+        telemetry: {
+          sampledAt: 1_000,
+          cpu: {times: [1], values: [10]},
+          memory: {times: [1], values: [40]},
+          wifi24: {times: [1], values: [28]},
+          wifi5: {times: [], values: []},
+        },
       },
-    });
+    );
 
     expect(roots[0].system).toEqual({cpuload: 12, memoryUsed: 500, memoryTotal: 1000, uptime: 3201});
     expect(roots[0].liveTelemetry?.wifi24.values).toEqual([28]);
@@ -237,10 +242,15 @@ describe('hasUpdate', () => {
 
     node.fw = 'old';
     node.fwAvailable = 'new';
+
     expect(hasUpdate(node)).toBe(true);
+
     node.fwAvailable = node.fw;
+
     expect(hasUpdate(node)).toBe(false);
+
     node.fw = null;
+
     expect(hasUpdate(node)).toBe(false);
   });
 });

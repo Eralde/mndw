@@ -7,6 +7,7 @@ const makeList = (markup: string, top = 0): HTMLElement => {
   const list = document.createElement('ul');
 
   list.innerHTML = markup;
+
   document.body.append(list);
   layoutReorderList(list, {top});
 
@@ -301,10 +302,14 @@ describe('source line and direction rules', () => {
       ] as const
     ) {
       if (element !== null) {
-        Object.defineProperty(element, 'getBoundingClientRect', {
-          configurable: true,
-          value: () => ({top, bottom, left, right, width: right - left, height: bottom - top} as DOMRect),
-        });
+        Object.defineProperty(
+          element,
+          'getBoundingClientRect',
+          {
+            configurable: true,
+            value: () => ({top, bottom, left, right, width: right - left, height: bottom - top} as DOMRect),
+          },
+        );
       }
     }
 
@@ -326,25 +331,38 @@ describe('container gap measurement', () => {
     const b = list.querySelector<HTMLElement>('[data-mndw-reorder-id="b"]');
 
     if (group !== null) {
-      Object.defineProperty(group, 'getBoundingClientRect', {
-        configurable: true,
-        value: () => ({top: 24, bottom: 108, left: 0, right: 300, width: 300, height: 84} as DOMRect),
-      });
+      Object.defineProperty(
+        group,
+        'getBoundingClientRect',
+        {
+          configurable: true,
+          value: () => ({top: 24, bottom: 108, left: 0, right: 300, width: 300, height: 84} as DOMRect),
+        },
+      );
     }
 
     if (container !== null) {
       container.style.rowGap = '4px';
-      Object.defineProperty(container, 'getBoundingClientRect', {
-        configurable: true,
-        value: () => ({top: 48, bottom: 108, left: 24, right: 300, width: 276, height: 60} as DOMRect),
-      });
+
+      Object.defineProperty(
+        container,
+        'getBoundingClientRect',
+        {
+          configurable: true,
+          value: () => ({top: 48, bottom: 108, left: 24, right: 300, width: 276, height: 60} as DOMRect),
+        },
+      );
     }
 
     if (b !== null) {
-      Object.defineProperty(b, 'getBoundingClientRect', {
-        configurable: true,
-        value: () => ({top: 88, bottom: 108, left: 24, right: 300, width: 276, height: 20} as DOMRect),
-      });
+      Object.defineProperty(
+        b,
+        'getBoundingClientRect',
+        {
+          configurable: true,
+          value: () => ({top: 88, bottom: 108, left: 24, right: 300, width: 276, height: 20} as DOMRect),
+        },
+      );
     }
 
     const target = resolveDrop({clientX: 5, clientY: 106}, readReorderEntries(list), leaf('f'), 4);
@@ -433,14 +451,22 @@ describe('block and direction cases', () => {
     const container = list.querySelector('[data-mndw-reorder-container]');
 
     if (container !== null) {
-      Object.defineProperty(container, 'getBoundingClientRect', {
-        configurable: true,
-        value: () => ({top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0} as DOMRect),
-      });
-      Object.defineProperty(container, 'getClientRects', {
-        configurable: true,
-        value: () => [],
-      });
+      Object.defineProperty(
+        container,
+        'getBoundingClientRect',
+        {
+          configurable: true,
+          value: () => ({top: 0, bottom: 0, left: 0, right: 0, width: 0, height: 0} as DOMRect),
+        },
+      );
+      Object.defineProperty(
+        container,
+        'getClientRects',
+        {
+          configurable: true,
+          value: () => [],
+        },
+      );
     }
 
     expect(resolveDrop({clientX: 100, clientY: 60}, readReorderEntries(list), leaf('f'), 4)?.parentId).toBeNull();
@@ -454,14 +480,22 @@ describe('block and direction cases', () => {
     const container = list.querySelector<HTMLElement>('[data-mndw-reorder-container]');
 
     if (container !== null) {
-      Object.defineProperty(container, 'getBoundingClientRect', {
-        configurable: true,
-        value: () => ({top: 48, bottom: 48, left: 24, right: 300, width: 276, height: 0} as DOMRect),
-      });
-      Object.defineProperty(container, 'getClientRects', {
-        configurable: true,
-        value: () => [{top: 48, bottom: 48, left: 24, right: 300, width: 276, height: 0} as DOMRect],
-      });
+      Object.defineProperty(
+        container,
+        'getBoundingClientRect',
+        {
+          configurable: true,
+          value: () => ({top: 48, bottom: 48, left: 24, right: 300, width: 276, height: 0} as DOMRect),
+        },
+      );
+      Object.defineProperty(
+        container,
+        'getClientRects',
+        {
+          configurable: true,
+          value: () => [{top: 48, bottom: 48, left: 24, right: 300, width: 276, height: 0} as DOMRect],
+        },
+      );
     }
 
     expect(resolveDrop({clientX: 100, clientY: 50}, readReorderEntries(list), leaf('f'), 4)?.parentId).toBe('g');

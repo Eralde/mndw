@@ -76,6 +76,7 @@ describe('tile size widget', () => {
     const style = document.createElement('style');
 
     style.textContent = readFileSync(join(import.meta.dirname, 'index.css'), 'utf8');
+
     document.head.append(style);
 
     const noteDisplay = (heightClass: string): string => {

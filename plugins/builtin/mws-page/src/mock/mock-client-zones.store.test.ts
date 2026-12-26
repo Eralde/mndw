@@ -9,7 +9,9 @@ describe('MockClientZonesStore', () => {
 
   beforeEach(() => {
     TestBed.resetTestingModule();
+
     query = vi.fn();
+
     TestBed.configureTestingModule({
       providers: [MockClientZonesStore, {provide: RCI_MANAGER, useValue: {query}}],
     });

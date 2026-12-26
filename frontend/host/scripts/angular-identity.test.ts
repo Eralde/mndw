@@ -32,11 +32,14 @@ function externalizeShared(): Plugin {
   return {
     name: 'externalize-shared',
     setup(pluginBuild) {
-      pluginBuild.onResolve({filter: /.*/}, (args) => {
-        const file = specifierToFile.get(args.path);
+      pluginBuild.onResolve(
+        {filter: /.*/},
+        (args) => {
+          const file = specifierToFile.get(args.path);
 
-        return file ? {path: `./${file}`, external: true} : null;
-      });
+          return file ? {path: `./${file}`, external: true} : null;
+        },
+      );
     },
   };
 }

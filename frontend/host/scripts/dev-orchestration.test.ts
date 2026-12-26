@@ -156,19 +156,25 @@ function builtinWatcher(
     close: vi.fn(() => Promise.resolve(undefined)),
   };
   const watchBackendSpy = vi.fn((options: WatchBuildOptions<unknown>): WatchHandle =>
-    watchAndBuild(options, {
-      createWatcher: () => handle,
-    })
+    watchAndBuild(
+      options,
+      {
+        createWatcher: () => handle,
+      },
+    )
   );
   const watchBackend = watchBackendSpy as unknown as BuiltinWatchDeps['watchBackend'];
 
   return {
-    handle: watchBuiltinPlugins({
-      sourceRoot: fixture.sourceRoot,
-      distRoot: fixture.distRoot,
-      pluginNames: names,
-      daemonUrl: 'http://daemon.test',
-    }, {readManifest: () => ({manifest: {}} as never), ...overrides, watchBackend}),
+    handle: watchBuiltinPlugins(
+      {
+        sourceRoot: fixture.sourceRoot,
+        distRoot: fixture.distRoot,
+        pluginNames: names,
+        daemonUrl: 'http://daemon.test',
+      },
+      {readManifest: () => ({manifest: {}} as never), ...overrides, watchBackend},
+    ),
     emit: (changedPath) => listener?.(changedPath),
     watchBackend: watchBackendSpy,
   };
@@ -311,13 +317,17 @@ describe('builtin watch routing', () => {
     const buildBackend = vi.fn(() => Promise.resolve(undefined));
     const restartService = vi.fn(() => Promise.resolve(true));
     const touchSentinel = vi.fn();
-    const watcher = builtinWatcher(fixture, ['sample'], {
-      buildFrontend,
-      buildBackend,
-      restartService,
-      touchSentinel,
-      readManifest: () => ({manifest: {backend: {kind: 'service', command: 'backend/service'}}} as never),
-    });
+    const watcher = builtinWatcher(
+      fixture,
+      ['sample'],
+      {
+        buildFrontend,
+        buildBackend,
+        restartService,
+        touchSentinel,
+        readManifest: () => ({manifest: {backend: {kind: 'service', command: 'backend/service'}}} as never),
+      },
+    );
 
     try {
       watcher.emit(join(fixture.sourceRoot, 'sample', 'backend', 'main.go'));
@@ -371,17 +381,21 @@ describe('builtin watch routing', () => {
       return request.promise;
     });
     const touchSentinel = vi.fn();
-    const watcher = builtinWatcher(fixture, ['frontend', 'service-a', 'service-b'], {
-      buildFrontend,
-      buildBackend,
-      restartService,
-      touchSentinel,
-      readManifest: (pluginDir) => ({
-        manifest: pluginDir.endsWith('service-a') || pluginDir.endsWith('service-b')
-          ? {backend: {kind: 'service', command: 'backend/service'}}
-          : {},
-      } as never),
-    });
+    const watcher = builtinWatcher(
+      fixture,
+      ['frontend', 'service-a', 'service-b'],
+      {
+        buildFrontend,
+        buildBackend,
+        restartService,
+        touchSentinel,
+        readManifest: (pluginDir) => ({
+          manifest: pluginDir.endsWith('service-a') || pluginDir.endsWith('service-b')
+            ? {backend: {kind: 'service', command: 'backend/service'}}
+            : {},
+        } as never),
+      },
+    );
 
     try {
       watcher.emit(join(fixture.sourceRoot, 'frontend', 'src', 'index.ts'));
@@ -409,12 +423,16 @@ describe('builtin watch routing', () => {
     const restartResults = [Promise.resolve(true), Promise.resolve(false)];
     const restartService = vi.fn(() => restartResults.shift() ?? Promise.resolve(false));
     const touchSentinel = vi.fn();
-    const watcher = builtinWatcher(fixture, ['service-a', 'service-b'], {
-      buildBackend: vi.fn(() => Promise.resolve(undefined)),
-      restartService,
-      touchSentinel,
-      readManifest: () => ({manifest: {backend: {kind: 'service', command: 'backend/service'}}} as never),
-    });
+    const watcher = builtinWatcher(
+      fixture,
+      ['service-a', 'service-b'],
+      {
+        buildBackend: vi.fn(() => Promise.resolve(undefined)),
+        restartService,
+        touchSentinel,
+        readManifest: () => ({manifest: {backend: {kind: 'service', command: 'backend/service'}}} as never),
+      },
+    );
 
     try {
       watcher.emit(join(fixture.sourceRoot, 'service-a', 'backend', 'main.go'));

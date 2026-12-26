@@ -108,6 +108,7 @@ export class MndwTooltip extends LitElement {
 
   constructor() {
     super();
+
     this.text = '';
     this.placement = 'top';
     this.delay = DEFAULT_DELAY;
@@ -152,6 +153,7 @@ export class MndwTooltip extends LitElement {
     this.observer.disconnect();
     this.releaseTrigger();
     this.removeDescription();
+
     this.selecting = false;
     this.pointerOverTrigger = false;
     this.pointerOverBubble = false;
@@ -174,6 +176,7 @@ export class MndwTooltip extends LitElement {
     if (!this.text) {
       this.cancelShow();
       this.cancelHide();
+
       this.visible = false;
     }
   }
@@ -220,6 +223,7 @@ export class MndwTooltip extends LitElement {
     // make a tooltip that contains the interactive trigger.
     node.setAttribute('role', 'tooltip');
     node.setAttribute('slot', DESCRIPTION_SLOT);
+
     node.id = this.descriptionId();
 
     if (node.textContent !== this.text) {
@@ -249,6 +253,7 @@ export class MndwTooltip extends LitElement {
 
     if (elements.length > 1 && !this.warnedExtras) {
       this.warnedExtras = true;
+
       console.warn(`<${MNDW_TOOLTIP_TAG} id="${this.id}"> takes one trigger element; the rest are ignored.`);
     }
 
@@ -260,19 +265,24 @@ export class MndwTooltip extends LitElement {
 
     if (trigger !== this.trigger) {
       this.releaseTrigger();
+
       this.trigger = trigger;
+
       // A MutationObserver cannot drop one target, so reset it to watch only this host and the new trigger.
       this.observer.disconnect();
       this.observer.observe(this, {attributes: true, attributeFilter: ['id'], childList: true});
 
       if (trigger) {
-        this.observer.observe(trigger, {
-          attributes: true,
-          attributeFilter: NAME_ATTRIBUTES,
-          characterData: true,
-          childList: true,
-          subtree: true,
-        });
+        this.observer.observe(
+          trigger,
+          {
+            attributes: true,
+            attributeFilter: NAME_ATTRIBUTES,
+            characterData: true,
+            childList: true,
+            subtree: true,
+          },
+        );
         trigger.addEventListener('pointerenter', this.onTriggerEnter);
         trigger.addEventListener('focusin', this.onShowIntent);
         trigger.addEventListener('pointerleave', this.onTriggerLeave);
@@ -288,6 +298,7 @@ export class MndwTooltip extends LitElement {
 
     if (wanted === null) {
       this.writeTokens(trigger, tokensOf(trigger).filter((token) => token !== this.ownedToken));
+
       this.ownedToken = null;
 
       return;
@@ -297,6 +308,7 @@ export class MndwTooltip extends LitElement {
     const kept = tokensOf(trigger).filter((token) => token !== this.ownedToken && token !== wanted);
 
     this.writeTokens(trigger, [...kept, wanted]);
+
     this.ownedToken = wanted;
   }
 
@@ -384,35 +396,44 @@ export class MndwTooltip extends LitElement {
       return;
     }
 
-    this.showTimer = setTimeout(() => {
-      this.showTimer = null;
-      this.show();
-    }, Math.max(this.delay, 0));
+    this.showTimer = setTimeout(
+      () => {
+        this.showTimer = null;
+
+        this.show();
+      },
+      Math.max(this.delay, 0),
+    );
   };
 
   private readonly onTriggerEnter = (): void => {
     this.pointerOverTrigger = true;
+
     this.onShowIntent();
   };
 
   private readonly onTriggerLeave = (): void => {
     this.pointerOverTrigger = false;
+
     this.cancelShow();
     this.scheduleHide();
   };
 
   private readonly onBubbleEnter = (): void => {
     this.pointerOverBubble = true;
+
     this.cancelHide();
   };
 
   private readonly onBubbleLeave = (): void => {
     this.pointerOverBubble = false;
+
     this.scheduleHide();
   };
 
   private readonly onBubblePointerDown = (): void => {
     this.selecting = true;
+
     this.cancelHide();
   };
 
@@ -459,6 +480,7 @@ export class MndwTooltip extends LitElement {
   private cancelShow(): void {
     if (this.showTimer !== null) {
       clearTimeout(this.showTimer);
+
       this.showTimer = null;
     }
   }
@@ -466,6 +488,7 @@ export class MndwTooltip extends LitElement {
   private cancelHide(): void {
     if (this.hideTimer !== null) {
       clearTimeout(this.hideTimer);
+
       this.hideTimer = null;
     }
   }
@@ -475,10 +498,14 @@ export class MndwTooltip extends LitElement {
       return;
     }
 
-    this.hideTimer = setTimeout(() => {
-      this.hideTimer = null;
-      this.hide();
-    }, this.hideDelayValue());
+    this.hideTimer = setTimeout(
+      () => {
+        this.hideTimer = null;
+
+        this.hide();
+      },
+      this.hideDelayValue(),
+    );
   }
 
   /**
@@ -495,12 +522,14 @@ export class MndwTooltip extends LitElement {
     }
 
     this.visible = true;
+
     this.position();
   }
 
   private hide(): void {
     this.cancelShow();
     this.cancelHide();
+
     this.selecting = false;
     this.visible = false;
   }
@@ -522,6 +551,7 @@ export class MndwTooltip extends LitElement {
 
     bubble.style.top = `${coords.top}px`;
     bubble.style.left = `${coords.left}px`;
+
     // The resolved side, which may differ from `placement` after a flip.
     this.setAttribute('data-placement', coords.placement);
   }

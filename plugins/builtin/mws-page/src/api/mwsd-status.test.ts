@@ -35,24 +35,30 @@ function node(id: string, isController = false): MwsNode {
 
 describe('mwsd status', () => {
   it('parses target and authenticated-session counts for setup decisions', () => {
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T10:00:00Z',
-      persistentAvailable: true,
-      persistentTargetCount: 2,
-      persistentSessionCount: 0,
-      persistentSessions: [],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T10:00:00Z',
+        persistentAvailable: true,
+        persistentTargetCount: 2,
+        persistentSessionCount: 0,
+        persistentSessions: [],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
     expect(snapshot).toMatchObject({available: true, targetCount: 2, sessionCount: 0, countsKnown: true});
   });
 
   it('marks a live session with fresh telemetry as live', () => {
     const now = Date.parse('2026-08-12T10:00:00Z');
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: new Date(now).toISOString(),
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: true, telemetry: {sampledAt: new Date(now - 1_000).toISOString()}}],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: new Date(now).toISOString(),
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: true, telemetry: {sampledAt: new Date(now - 1_000).toISOString()}}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
     const roots = mergePersistentSessions([node(MAC)], snapshot, now);
 
@@ -61,16 +67,19 @@ describe('mwsd status', () => {
   });
 
   it('preserves explicitly unknown radio power', () => {
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T10:00:00Z',
-      persistentAvailable: true,
-      persistentSessions: [{
-        mac: MAC,
-        live: true,
-        power2g: {value: null, available: true},
-        power5g: {value: 75, available: true},
-      }],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T10:00:00Z',
+        persistentAvailable: true,
+        persistentSessions: [{
+          mac: MAC,
+          live: true,
+          power2g: {value: null, available: true},
+          power5g: {value: 75, available: true},
+        }],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
     const roots = mergePersistentSessions([node(MAC)], snapshot, Date.parse('2026-08-12T10:00:00Z'));
 
@@ -82,28 +91,31 @@ describe('mwsd status', () => {
 
   it('surfaces CPU, memory (as percent), and per-band Wi-Fi utilization onto the node', () => {
     const now = Date.parse('2026-08-12T10:00:00Z');
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: new Date(now).toISOString(),
-      persistentAvailable: true,
-      persistentSessions: [{
-        mac: MAC,
-        live: true,
-        telemetry: {
-          sampledAt: new Date(now - 1_000).toISOString(),
-          system: {memtotal: 1000, uptime: '5021'},
-          cpuRrd: {data: [{t: 100, v: 27}, {t: 103, v: 31}]},
-          memoryRrd: {data: [{t: 100, v: 500}, {t: 103, v: 750}]},
-          wifiUtil: [
-            {interface: 'WifiMaster0', t: [200, 203], load: [28, 31]},
-            {interface: 'WifiMaster1', t: [200], load: [10]},
-          ],
-          wifiUtilMinute: [
-            {interface: 'WifiMaster0', t: [60, 120], load: [40, 44]},
-            {interface: 'WifiMaster1', t: [120], load: [9]},
-          ],
-        },
-      }],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: new Date(now).toISOString(),
+        persistentAvailable: true,
+        persistentSessions: [{
+          mac: MAC,
+          live: true,
+          telemetry: {
+            sampledAt: new Date(now - 1_000).toISOString(),
+            system: {memtotal: 1000, uptime: '5021'},
+            cpuRrd: {data: [{t: 100, v: 27}, {t: 103, v: 31}]},
+            memoryRrd: {data: [{t: 100, v: 500}, {t: 103, v: 750}]},
+            wifiUtil: [
+              {interface: 'WifiMaster0', t: [200, 203], load: [28, 31]},
+              {interface: 'WifiMaster1', t: [200], load: [10]},
+            ],
+            wifiUtilMinute: [
+              {interface: 'WifiMaster0', t: [60, 120], load: [40, 44]},
+              {interface: 'WifiMaster1', t: [120], load: [9]},
+            ],
+          },
+        }],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
     const telemetry = mergePersistentSessions([node(MAC)], snapshot, now)[0]?.liveTelemetry;
     const anchor = now - 1_000;
@@ -125,22 +137,25 @@ describe('mwsd status', () => {
 
   it('drops a load series whose times and loads do not pair up', () => {
     const now = Date.parse('2026-08-12T10:00:00Z');
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: new Date(now).toISOString(),
-      persistentAvailable: true,
-      persistentSessions: [{
-        mac: MAC,
-        live: true,
-        telemetry: {
-          sampledAt: new Date(now).toISOString(),
-          system: {uptime: '500'},
-          wifiUtil: [
-            {interface: 'WifiMaster0', t: [10, 13], load: [20]},
-            {interface: 'WifiMaster1', t: [20], load: [7]},
-          ],
-        },
-      }],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: new Date(now).toISOString(),
+        persistentAvailable: true,
+        persistentSessions: [{
+          mac: MAC,
+          live: true,
+          telemetry: {
+            sampledAt: new Date(now).toISOString(),
+            system: {uptime: '500'},
+            wifiUtil: [
+              {interface: 'WifiMaster0', t: [10, 13], load: [20]},
+              {interface: 'WifiMaster1', t: [20], load: [7]},
+            ],
+          },
+        }],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
     const telemetry = mergePersistentSessions([node(MAC)], snapshot, now)[0]?.liveTelemetry;
 
@@ -150,19 +165,22 @@ describe('mwsd status', () => {
 
   it('drops memory history when the total is unknown but keeps other series', () => {
     const now = Date.parse('2026-08-12T10:00:00Z');
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: new Date(now).toISOString(),
-      persistentAvailable: true,
-      persistentSessions: [{
-        mac: MAC,
-        live: true,
-        telemetry: {
-          sampledAt: new Date(now).toISOString(),
-          cpuRrd: {data: [{t: 100, v: 5}]},
-          memoryRrd: {data: [{t: 100, v: 500}]},
-        },
-      }],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: new Date(now).toISOString(),
+        persistentAvailable: true,
+        persistentSessions: [{
+          mac: MAC,
+          live: true,
+          telemetry: {
+            sampledAt: new Date(now).toISOString(),
+            cpuRrd: {data: [{t: 100, v: 5}]},
+            memoryRrd: {data: [{t: 100, v: 500}]},
+          },
+        }],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
     const telemetry = mergePersistentSessions([node(MAC)], snapshot, now)[0]?.liveTelemetry;
 
@@ -174,11 +192,14 @@ describe('mwsd status', () => {
 
   it('ages cached live telemetry to stale at merge time', () => {
     const now = Date.parse('2026-08-12T10:00:00Z');
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: new Date(now).toISOString(),
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: true, telemetry: {sampledAt: new Date(now - 1_000).toISOString()}}],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: new Date(now).toISOString(),
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: true, telemetry: {sampledAt: new Date(now - 1_000).toISOString()}}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
     const roots = [node(MAC)];
 
     expect(mergePersistentSessions(roots, snapshot, now)[0]?.mwsdStatus?.state).toBe('live');
@@ -198,11 +219,14 @@ describe('mwsd status', () => {
 
     controller.children = [{type: 'wireless' as const, node: extender}];
 
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T10:00:00Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: true, telemetry: {sampledAt: '2026-08-12T10:00:00Z'}}],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T10:00:00Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: true, telemetry: {sampledAt: '2026-08-12T10:00:00Z'}}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
     const merged = mergePersistentSessions([controller], snapshot, Date.parse('2026-08-12T10:00:00Z'));
 
@@ -211,11 +235,14 @@ describe('mwsd status', () => {
   });
 
   it('marks non-live sessions offline', () => {
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T10:00:00Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: false}],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T10:00:00Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: false}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
     expect(mergePersistentSessions([node(MAC)], snapshot, Date.now())[0]?.mwsdStatus?.state).toBe('offline');
   });
@@ -223,31 +250,43 @@ describe('mwsd status', () => {
   it('retains the last-good timestamp when a present session omits telemetry', () => {
     const mac = normalizeMac(MAC);
     const sampledAt = Date.parse('2026-08-12T09:59:59Z');
-    const previous = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T09:59:59Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac, live: true, telemetry: {sampledAt: new Date(sampledAt).toISOString()}}],
-    }, newPersistentSessionSnapshot(true, new Map()));
-    const next = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T10:00:00Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac, live: true}],
-    }, previous);
+    const previous = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T09:59:59Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac, live: true, telemetry: {sampledAt: new Date(sampledAt).toISOString()}}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
+    const next = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T10:00:00Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac, live: true}],
+      },
+      previous,
+    );
 
     expect(next.sessions.get(mac)?.lastTelemetryAt).toBe(sampledAt);
   });
 
   it('turns absent sessions into offline tombstones until topology pruning', () => {
-    const previous = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T09:59:59Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: true}],
-    }, newPersistentSessionSnapshot(true, new Map()));
-    const reconciled = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T10:00:00Z',
-      persistentAvailable: true,
-      persistentSessions: [],
-    }, previous);
+    const previous = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T09:59:59Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: true}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
+    const reconciled = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T10:00:00Z',
+        persistentAvailable: true,
+        persistentSessions: [],
+      },
+      previous,
+    );
 
     expect(reconciled.sessions.get(MAC)).toMatchObject({live: false});
     expect(mergePersistentSessions([node(MAC)], reconciled, Date.now())[0]?.mwsdStatus?.state).toBe('offline');
@@ -312,16 +351,22 @@ describe('mwsd status', () => {
   it('marks an online node without a session reconnecting for 3 minutes from the first sighting', () => {
     const start = Date.parse('2026-08-12T10:00:00Z');
     const since = new Map<string, number>();
-    const offline = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T10:00:00Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: false}],
-    }, newPersistentSessionSnapshot(true, new Map()));
-    const live = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T10:00:00Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: true}],
-    }, offline);
+    const offline = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T10:00:00Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: false}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
+    const live = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T10:00:00Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: true}],
+      },
+      offline,
+    );
     const stateAt = (snapshot: typeof offline, at: number, online = true) =>
       mergePersistentSessions([{...node(MAC), isOnline: online}], snapshot, at, since)[0]?.connectionState;
 
@@ -337,11 +382,14 @@ describe('mwsd status', () => {
   });
 
   it('returns null for malformed envelopes', () => {
-    const previous = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T09:59:59Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: false}],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const previous = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T09:59:59Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: false}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
     const next = parsePersistentSessionsResponse({lastRefreshAt: '2026-08-12T10:00:00Z'}, previous);
 
@@ -354,11 +402,14 @@ describe('mwsd status', () => {
     {name: 'non-boolean availability', power: {value: 50, available: 'yes'}},
   ])('marks malformed radio power unavailable: $name', ({power}) => {
     const now = Date.parse('2026-08-12T10:00:00Z');
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: new Date(now).toISOString(),
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: true, power2g: power}],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: new Date(now).toISOString(),
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: true, power2g: power}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
     const roots = mergePersistentSessions([node(MAC)], snapshot, now);
 
     expect(roots[0]?.wifiPower?.power2g).toEqual({value: null, available: false});
@@ -367,40 +418,55 @@ describe('mwsd status', () => {
   it('returns null for invalid non-null timestamps', () => {
     const previous = newPersistentSessionSnapshot(true, new Map());
 
-    expect(parsePersistentSessionsResponse({
-      lastRefreshAt: 'not-a-timestamp',
-      persistentAvailable: true,
-      persistentSessions: [],
-    }, previous)).toBeNull();
+    expect(parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: 'not-a-timestamp',
+        persistentAvailable: true,
+        persistentSessions: [],
+      },
+      previous,
+    )).toBeNull();
   });
 
   it('preserves the prior snapshot until first enumeration completes', () => {
-    const previous = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T09:59:59Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: true}],
-    }, newPersistentSessionSnapshot(true, new Map()));
+    const previous = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T09:59:59Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: true}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
 
-    const next = parsePersistentSessionsResponse({
-      lastRefreshAt: null,
-      persistentAvailable: true,
-      persistentSessions: [],
-    }, previous);
+    const next = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: null,
+        persistentAvailable: true,
+        persistentSessions: [],
+      },
+      previous,
+    );
 
     expect(next).toBe(previous);
   });
 
   it('marks missing persistent source unavailable while preserving sessions', () => {
-    const previous = parsePersistentSessionsResponse({
-      lastRefreshAt: '2026-08-12T09:59:59Z',
-      persistentAvailable: true,
-      persistentSessions: [{mac: MAC, live: true}],
-    }, newPersistentSessionSnapshot(true, new Map()));
-    const snapshot = parsePersistentSessionsResponse({
-      lastRefreshAt: null,
-      persistentAvailable: false,
-      persistentSessions: [],
-    }, previous);
+    const previous = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: '2026-08-12T09:59:59Z',
+        persistentAvailable: true,
+        persistentSessions: [{mac: MAC, live: true}],
+      },
+      newPersistentSessionSnapshot(true, new Map()),
+    );
+    const snapshot = parsePersistentSessionsResponse(
+      {
+        lastRefreshAt: null,
+        persistentAvailable: false,
+        persistentSessions: [],
+      },
+      previous,
+    );
     const roots = mergePersistentSessions([node(MAC)], snapshot, Date.now());
 
     expect(snapshot.available).toBe(false);
@@ -412,11 +478,14 @@ describe('mwsd status', () => {
   it('omits persistent-derived fields on controller nodes', () => {
     const roots = mergePersistentSessions(
       [node(MAC, true)],
-      parsePersistentSessionsResponse({
-        lastRefreshAt: '2026-08-12T10:00:00Z',
-        persistentAvailable: true,
-        persistentSessions: [{mac: MAC, live: true}],
-      }, newPersistentSessionSnapshot(true, new Map())),
+      parsePersistentSessionsResponse(
+        {
+          lastRefreshAt: '2026-08-12T10:00:00Z',
+          persistentAvailable: true,
+          persistentSessions: [{mac: MAC, live: true}],
+        },
+        newPersistentSessionSnapshot(true, new Map()),
+      ),
       Date.now(),
     );
 

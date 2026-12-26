@@ -29,11 +29,14 @@ test('labeled icons expose an accessible name and decorative ones do not', async
 test('every instance references one shared sprite asset', async ({page}) => {
   const requested: string[] = [];
 
-  page.on('request', (request) => {
-    if (request.url().endsWith('.svg')) {
-      requested.push(request.url());
-    }
-  });
+  page.on(
+    'request',
+    (request) => {
+      if (request.url().endsWith('.svg')) {
+        requested.push(request.url());
+      }
+    },
+  );
 
   await openFixture(page);
   await expect.poll(async () => useBoxWidth(page.locator('#settings').locator('use'))).toBeGreaterThan(0);
@@ -57,11 +60,14 @@ test('every instance references one shared sprite asset', async ({page}) => {
 test('name changes reuse the same sprite asset', async ({page}) => {
   const requested: string[] = [];
 
-  page.on('request', (request) => {
-    if (request.url().endsWith('.svg')) {
-      requested.push(request.url());
-    }
-  });
+  page.on(
+    'request',
+    (request) => {
+      if (request.url().endsWith('.svg')) {
+        requested.push(request.url());
+      }
+    },
+  );
 
   await openFixture(page);
   await page.locator('#shared-a').evaluate((element) => element.setAttribute('name', 'trash'));

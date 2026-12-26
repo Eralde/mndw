@@ -17,14 +17,17 @@ vi.mock('@mndw/ui', async (importOriginal) => {
 
     log.push('attach');
 
-    return Object.assign(detach, {
+    return Object.assign(
       detach,
-      update: (next: ReorderOptions): void => {
-        log.push('update');
-        attached.update(next);
+      {
+        detach,
+        update: (next: ReorderOptions): void => {
+          log.push('update');
+          attached.update(next);
+        },
+        cancel: (): void => attached.cancel(),
       },
-      cancel: (): void => attached.cancel(),
-    });
+    );
   };
 
   return {...actual, attachReorder};
@@ -43,6 +46,7 @@ const list = (): HTMLUListElement | null => target.querySelector<HTMLUListElemen
 
 const render = (onMove: ReorderOptions['onMove']): ReorderHostExports => {
   mounted = mount(ReorderHost, {target, props: {onMove}}) as unknown as ReorderHostExports;
+
   flushSync();
 
   return mounted;
@@ -51,6 +55,7 @@ const render = (onMove: ReorderOptions['onMove']): ReorderHostExports => {
 beforeEach(() => {
   log.length = 0;
   target = document.createElement('div');
+
   document.body.append(target);
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
     callback(0);
@@ -62,10 +67,12 @@ beforeEach(() => {
 afterEach(async () => {
   if (mounted !== undefined) {
     await unmount(mounted);
+
     mounted = undefined;
   }
 
   vi.restoreAllMocks();
+
   document.body.innerHTML = '';
 });
 

@@ -26,6 +26,7 @@ function assertErrorContains(action: () => unknown, ...fragments: string[]): voi
     action();
   } catch (error) {
     thrown = true;
+
     assert(error instanceof Error);
 
     for (const fragment of fragments) {

@@ -80,6 +80,7 @@ function validateTheme(input: unknown, theme: ThemeName, errors: string[], warni
       }
 
       errors.push(`"${theme}" is missing the token "${token}".`);
+
       ok = false;
 
       continue;
@@ -87,6 +88,7 @@ function validateTheme(input: unknown, theme: ThemeName, errors: string[], warni
 
     if (typeof value !== 'string') {
       errors.push(`"${theme}.${token}" must be a string, got ${typeof value}.`);
+
       ok = false;
 
       continue;
@@ -94,6 +96,7 @@ function validateTheme(input: unknown, theme: ThemeName, errors: string[], warni
 
     if (!HEX_PATTERN.test(value)) {
       errors.push(`"${theme}.${token}" must be a hex color like #1a2b3c, got "${value}".`);
+
       ok = false;
     }
   }
@@ -103,6 +106,7 @@ function validateTheme(input: unknown, theme: ThemeName, errors: string[], warni
       warnings.push(`Ignored derived palette token "${theme}.${key}".`);
     } else if (!(TOKENS as readonly string[]).includes(key)) {
       errors.push(`"${theme}" has an unknown token "${key}".`);
+
       ok = false;
     }
   }
@@ -160,6 +164,7 @@ export function validateImportedPalette(input: unknown): PaletteValidation {
   for (const theme of THEMES) {
     if (!(theme in input)) {
       structuralErrors.push(`Missing the "${theme}" theme.`);
+
       ok = false;
 
       continue;
@@ -173,6 +178,7 @@ export function validateImportedPalette(input: unknown): PaletteValidation {
   for (const key of Object.keys(input)) {
     if (!(THEMES as readonly string[]).includes(key)) {
       structuralErrors.push(`Unknown top-level key "${key}"; expected only "dark" and "light".`);
+
       ok = false;
     }
   }

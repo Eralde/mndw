@@ -352,14 +352,17 @@ export class MwsWriteService {
       throw new Error('mws-page write backend is unavailable');
     }
 
-    return this.backend.call<MwsWriteResult>('write', {
-      as: 'json',
-      body: {
-        operation: 'wifi.set-power',
-        nodeId,
-        params: {interface: interfaceName, power, persist},
+    return this.backend.call<MwsWriteResult>(
+      'write',
+      {
+        as: 'json',
+        body: {
+          operation: 'wifi.set-power',
+          nodeId,
+          params: {interface: interfaceName, power, persist},
+        },
       },
-    });
+    );
   }
 
   /**
@@ -405,10 +408,13 @@ export class MwsWriteService {
     let result: MwsWriteResult;
 
     try {
-      result = await this.backend.call<MwsWriteResult>('write', {
-        as: 'json',
-        body: {operation: 'system.reboot', nodeId},
-      });
+      result = await this.backend.call<MwsWriteResult>(
+        'write',
+        {
+          as: 'json',
+          body: {operation: 'system.reboot', nodeId},
+        },
+      );
     } catch (error) {
       const mapped = error instanceof BackendError ? mapRebootError(error) : null;
 

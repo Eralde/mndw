@@ -116,7 +116,9 @@ describe('MwsNodesTableComponent alerts', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     testI18n = createTestI18n(enCatalog);
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('nodes-table.component.html')) {
         return Promise.resolve(tableTemplate);
@@ -139,14 +141,18 @@ describe('MwsNodesTableComponent alerts', () => {
   });
 
   const forest = (): MwsNode[] => [
-    node('ctl', 'Controller', {
-      isController: true,
-      children: [
-        {type: 'wireless', node: node('ext-a', 'Extender A')},
-        {type: 'wireless', node: node('ext-b', 'Extender B')},
-        {type: 'wireless', node: node('ext-c', 'Extender C')},
-      ],
-    }),
+    node(
+      'ctl',
+      'Controller',
+      {
+        isController: true,
+        children: [
+          {type: 'wireless', node: node('ext-a', 'Extender A')},
+          {type: 'wireless', node: node('ext-b', 'Extender B')},
+          {type: 'wireless', node: node('ext-c', 'Extender C')},
+        ],
+      },
+    ),
   ];
 
   const alerts = (): NodeAlertsById =>
@@ -245,13 +251,17 @@ describe('MwsNodesTableComponent alerts', () => {
 
   describe('Internet badge', () => {
     const withModem = (): MwsNode[] => [
-      node('ctl', 'Controller', {
-        isController: true,
-        children: [
-          {type: 'wireless', node: node('ext-a', 'Extender A', {hasModem: true})},
-          {type: 'wireless', node: node('ext-b', 'Extender B')},
-        ],
-      }),
+      node(
+        'ctl',
+        'Controller',
+        {
+          isController: true,
+          children: [
+            {type: 'wireless', node: node('ext-a', 'Extender A', {hasModem: true})},
+            {type: 'wireless', node: node('ext-b', 'Extender B')},
+          ],
+        },
+      ),
     ];
 
     it('appears next to the name of a node with a modem only', async () => {

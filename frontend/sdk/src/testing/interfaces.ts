@@ -151,6 +151,7 @@ export function createTestInterfaces(
     },
     setReplies: (next): void => {
       replies = next;
+
       subject.next(next);
     },
     refreshCalls,

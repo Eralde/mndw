@@ -135,7 +135,9 @@ describe('AriaKeyManager', () => {
     const list = setup().list;
 
     manager.handleKeydown(keyEvent('b'), list);
+
     now = 1000;
+
     manager.handleKeydown(keyEvent('e'), list);
 
     expect(list.activeIndex).toBe(5);

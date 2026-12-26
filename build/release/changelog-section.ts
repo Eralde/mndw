@@ -7,13 +7,16 @@ const LINK_PATTERN = /(\]\()([^)\s]+)((?:\s+"[^"]*")?\))/g;
 const SCHEME_PATTERN = /^[A-Za-z][A-Za-z0-9+.-]*:/;
 
 const rewriteRelativeLinks = (body: string, linkBase: string): string => {
-  return body.replace(LINK_PATTERN, (_match: string, open: string, target: string, close: string) => {
-    if (SCHEME_PATTERN.test(target) || target.startsWith('#') || target.startsWith('/')) {
-      return `${open}${target}${close}`;
-    }
+  return body.replace(
+    LINK_PATTERN,
+    (_match: string, open: string, target: string, close: string) => {
+      if (SCHEME_PATTERN.test(target) || target.startsWith('#') || target.startsWith('/')) {
+        return `${open}${target}${close}`;
+      }
 
-    return `${open}${linkBase}${target}${close}`;
-  });
+      return `${open}${linkBase}${target}${close}`;
+    },
+  );
 };
 
 const REPO_ROOT = resolve(import.meta.dirname, '../..');

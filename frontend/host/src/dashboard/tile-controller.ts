@@ -144,6 +144,7 @@ function notifyInitialResize(controller: TileController, handle: WidgetTileHandl
   }
 
   controller.initialResizeHandle = handle;
+
   forwardResize(controller, controller.gridSize);
 }
 
@@ -152,6 +153,7 @@ async function settleWidgetMount(controller: TileController, handle: WidgetTileH
 
   if (ready && controllers.get(controller.id) === controller && controller.handle === handle) {
     controller.readyHandle = handle;
+
     notifyInitialResize(controller, handle);
   }
 
@@ -209,6 +211,7 @@ function renderPluginLoadFailure(
   const notice = document.createElement('section');
 
   notice.className = 'mndw-grid-tile__notice mndw-grid-tile__notice--plugin-load-failed';
+
   notice.setAttribute('role', 'alert');
   notice.setAttribute('aria-busy', String(retrying));
 
@@ -219,13 +222,16 @@ function renderPluginLoadFailure(
   const retryButton = createNoticeButton('mndw-grid-tile__retry', hostT('dashboard.retry-plugin-load'));
 
   retryButton.disabled = retrying;
+
   retryButton.setAttribute('aria-busy', String(retrying));
+
   retryButton.onclick = () => {
     if (retryButton.disabled) {
       return;
     }
 
     retryButton.disabled = true;
+
     retryButton.setAttribute('aria-busy', 'true');
     notice.setAttribute('aria-busy', 'true');
     retry();
@@ -237,6 +243,7 @@ function renderPluginLoadFailure(
 
   notice.append(heading, retryButton, removeButton);
   controller.mount.replaceChildren(notice);
+
   controller.retrying = retrying;
 }
 
@@ -254,6 +261,7 @@ function renderPluginUnavailable(
   const notice = document.createElement('section');
 
   notice.className = 'mndw-grid-tile__notice mndw-grid-tile__notice--plugin-unavailable';
+
   notice.setAttribute('role', 'status');
 
   const heading = document.createElement('h3');
@@ -269,6 +277,7 @@ function renderPluginUnavailable(
 
   notice.append(heading, removeButton);
   controller.mount.replaceChildren(notice);
+
   controller.pluginLoadPlaceholder = false;
   controller.pluginUnavailablePlaceholder = true;
   controller.retrying = false;
@@ -302,6 +311,7 @@ function buildTileBody(): {body: HTMLElement; mount: HTMLElement} {
 
   body.className = 'mndw-grid-tile__body';
   mount.className = 'mndw-grid-tile__mount';
+
   body.append(mount);
 
   return {body, mount};
@@ -424,6 +434,7 @@ function hydrateLoadedPlugin(
     if (ready) {
       if (controllers.get(controller.id) === controller && controller.handle === handle) {
         controller.readyHandle = handle;
+
         notifyInitialResize(controller, handle);
       }
 
@@ -434,14 +445,19 @@ function hydrateLoadedPlugin(
       return;
     }
 
-    renderPluginLoadFailure(controller, controller.onRemoveRequest, () => {
-      if (controllers.get(controller.id) !== controller || controller.handle !== handle) {
-        return;
-      }
+    renderPluginLoadFailure(
+      controller,
+      controller.onRemoveRequest,
+      () => {
+        if (controllers.get(controller.id) !== controller || controller.handle !== handle) {
+          return;
+        }
 
-      handle.dispose();
-      hydrateLoadedPlugin(controller, plugin, pluginContextServices, registry);
-    }, pluginContextServices.locale.hostT);
+        handle.dispose();
+        hydrateLoadedPlugin(controller, plugin, pluginContextServices, registry);
+      },
+      pluginContextServices.locale.hostT,
+    );
   });
 }
 
@@ -471,6 +487,7 @@ function createTileController(tile: {
 
   frame.dataset.widgetId = id;
   mount.dataset.theme = pluginContextServices.theme.getTheme();
+
   header.setTheme(pluginContextServices.theme.getTheme());
 
   return {
@@ -487,6 +504,7 @@ function createTileController(tile: {
     sizeSource: createTileSizeSource({mount, layout: tile.layout}),
     themeUnsubscribe: pluginContextServices.theme.subscribeTheme((theme) => {
       mount.dataset.theme = theme;
+
       header.setTheme(theme);
     }),
     catalogUnsubscribe: () => {},
@@ -564,7 +582,9 @@ export function ensureTileController(
   controller.pluginLoadPlaceholder = loadedWidget === undefined && !unavailableWidget;
   controller.pluginUnavailablePlaceholder = unavailableWidget;
   controller.retrying = loadState?.status === 'loading';
+
   controllers.set(id, controller);
+
   controller.localeUnsubscribe = pluginContextServices.locale.subscribeLocale((locale) => {
     if (controllers.get(id) !== controller) {
       return;
@@ -584,9 +604,14 @@ export function ensureTileController(
   if (controller.pluginUnavailablePlaceholder) {
     renderPluginUnavailable(controller, onRemoveRequest, controller.hostT);
   } else if (controller.pluginLoadPlaceholder) {
-    renderPluginLoadFailure(controller, onRemoveRequest, () => {
-      void retryFailedPlugin(controller);
-    }, controller.hostT);
+    renderPluginLoadFailure(
+      controller,
+      onRemoveRequest,
+      () => {
+        void retryFailedPlugin(controller);
+      },
+      controller.hostT,
+    );
   } else if (loadedWidget !== undefined) {
     hydrateLoadedPlugin(controller, loadedWidget, pluginContextServices, registry);
   }
@@ -611,6 +636,7 @@ function refreshPluginLoadPlaceholder(
   if (unavailable) {
     if (!controller.pluginUnavailablePlaceholder) {
       controller.handle.dispose({clearStorage: false, closeReason: 'plugin-unmount'});
+
       controller.handle = placeholderTileHandle();
     }
 
@@ -639,13 +665,23 @@ function refreshPluginLoadPlaceholder(
       controller.pluginLoadPlaceholder = true;
     }
 
-    renderPluginLoadFailure(controller, onRemoveRequest, () => {
-      void retryFailedPlugin(controller);
-    }, pluginContextServices.locale.hostT);
+    renderPluginLoadFailure(
+      controller,
+      onRemoveRequest,
+      () => {
+        void retryFailedPlugin(controller);
+      },
+      pluginContextServices.locale.hostT,
+    );
   } else if (state?.status === 'loading' && controller.pluginLoadPlaceholder) {
-    renderPluginLoadFailure(controller, onRemoveRequest, () => {
-      void retryFailedPlugin(controller);
-    }, pluginContextServices.locale.hostT);
+    renderPluginLoadFailure(
+      controller,
+      onRemoveRequest,
+      () => {
+        void retryFailedPlugin(controller);
+      },
+      pluginContextServices.locale.hostT,
+    );
   }
 }
 
@@ -677,6 +713,7 @@ export function setWidgetTileGridSize(id: string, size: {w: number; h: number}):
   }
 
   controller.gridSize = size;
+
   controller.sizeSource.update({grid: size});
 
   if (controller.readyHandle === controller.handle) {
@@ -692,6 +729,7 @@ export function clearWidgetTileGridSize(id: string): void {
     controller.gridSize = undefined;
     controller.fitHeightHandler = undefined;
     controller.initialResizeHandle = undefined;
+
     controller.sizeSource.update({grid: null});
   }
 }
@@ -707,6 +745,7 @@ export function notifyWidgetTileResized(id: string, size: {w: number; h: number}
   const initialAlreadySent = controller.initialResizeHandle === controller.handle;
 
   controller.gridSize = size;
+
   controller.sizeSource.update({grid: size});
 
   if (controller.readyHandle !== controller.handle) {

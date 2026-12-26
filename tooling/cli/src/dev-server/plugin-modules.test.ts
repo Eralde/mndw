@@ -13,15 +13,21 @@ const FIXTURES = resolve(import.meta.dirname, '../../fixtures');
 
 async function get(url: URL, path: string): Promise<{status: number; body: string}> {
   return await new Promise((resolveResponse, reject) => {
-    const req = request({hostname: url.hostname, port: url.port, path}, (response) => {
-      let body = '';
+    const req = request(
+      {hostname: url.hostname, port: url.port, path},
+      (response) => {
+        let body = '';
 
-      response.setEncoding('utf8');
-      response.on('data', (chunk: string) => {
-        body += chunk;
-      });
-      response.on('end', () => resolveResponse({status: response.statusCode ?? 0, body}));
-    });
+        response.setEncoding('utf8');
+        response.on(
+          'data',
+          (chunk: string) => {
+            body += chunk;
+          },
+        );
+        response.on('end', () => resolveResponse({status: response.statusCode ?? 0, body}));
+      },
+    );
 
     req.on('error', reject);
     req.end();

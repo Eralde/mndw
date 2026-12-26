@@ -26,6 +26,7 @@ afterEach(() => {
   }
 
   setOverlayProvider(undefined);
+
   document.body.innerHTML = '';
 });
 
@@ -346,11 +347,14 @@ describe('fallback provider', () => {
     const option = document.createElement('button');
 
     layer.contentElement.appendChild(option);
-    option.addEventListener('keydown', (event) => {
-      if (event.key === 'Tab') {
-        layer.close();
-      }
-    });
+    option.addEventListener(
+      'keydown',
+      (event) => {
+        if (event.key === 'Tab') {
+          layer.close();
+        }
+      },
+    );
     await nextFrame();
     option.focus();
     option.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab', bubbles: true, composed: true, cancelable: true}));

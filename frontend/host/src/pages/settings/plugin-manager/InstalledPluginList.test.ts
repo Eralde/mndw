@@ -68,13 +68,16 @@ const catalogService = createPluginCatalogService({fetchCatalog: () => Promise.r
 
 /** A loaded catalog cell for a plugin, as the loader leaves it once its name is available. */
 function catalogCell(name: string, label: string, locale = 'en'): PluginCatalogCell {
-  const cell = catalogService.createPluginCatalogCell({
-    name,
-    revision: '1.0.0',
-    baseUrl: `/user-plugins/${name}`,
-    defaultLocale: 'en',
-    locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
-  }, locale);
+  const cell = catalogService.createPluginCatalogCell(
+    {
+      name,
+      revision: '1.0.0',
+      baseUrl: `/user-plugins/${name}`,
+      defaultLocale: 'en',
+      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+    },
+    locale,
+  );
 
   cell.commit({
     hostLocale: locale,
@@ -88,13 +91,16 @@ function catalogCell(name: string, label: string, locale = 'en'): PluginCatalogC
 
 /** A fresh catalog cell, as the loader creates it for a plugin that becomes runnable: no catalog yet. */
 function emptyCatalogCell(name: string): PluginCatalogCell {
-  return catalogService.createPluginCatalogCell({
-    name,
-    revision: '1.0.0',
-    baseUrl: `/user-plugins/${name}`,
-    defaultLocale: 'en',
-    locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
-  }, 'en');
+  return catalogService.createPluginCatalogCell(
+    {
+      name,
+      revision: '1.0.0',
+      baseUrl: `/user-plugins/${name}`,
+      defaultLocale: 'en',
+      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+    },
+    'en',
+  );
 }
 
 /** A list entry with the translated names mndwd reads from its catalogs. */
@@ -128,26 +134,29 @@ function mountInstalledPluginList(props: Partial<{
 
   document.body.appendChild(target);
 
-  const component = mount(InstalledPluginList, {
-    target,
-    props: {
-      items: [plugin()],
-      confirmingName: null,
-      rowStateFor: () => undefined,
-      capabilityVisible: false,
-      capabilityAvailable: false,
-      onEnable: vi.fn(),
-      onDisable: vi.fn(),
-      onCapabilityChange: vi.fn(),
-      onRestart: vi.fn(),
-      onDelete: vi.fn(),
-      onRequestConfirm: vi.fn(),
-      onCancelConfirm: vi.fn(),
-      onRefresh: vi.fn(),
-      onKeepNotice: vi.fn(),
-      ...props,
+  const component = mount(
+    InstalledPluginList,
+    {
+      target,
+      props: {
+        items: [plugin()],
+        confirmingName: null,
+        rowStateFor: () => undefined,
+        capabilityVisible: false,
+        capabilityAvailable: false,
+        onEnable: vi.fn(),
+        onDisable: vi.fn(),
+        onCapabilityChange: vi.fn(),
+        onRestart: vi.fn(),
+        onDelete: vi.fn(),
+        onRequestConfirm: vi.fn(),
+        onCancelConfirm: vi.fn(),
+        onRefresh: vi.fn(),
+        onKeepNotice: vi.fn(),
+        ...props,
+      },
     },
-  });
+  );
 
   flushSync();
 
@@ -189,6 +198,7 @@ function search(target: HTMLElement, text: string): void {
   }
 
   input.value = text;
+
   input.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }
@@ -246,6 +256,7 @@ describe('InstalledPluginList', () => {
     clearPluginVersionWarnings();
     replacePluginLoadStates([]);
     vi.restoreAllMocks();
+
     document.body.innerHTML = '';
   });
 
@@ -628,10 +639,13 @@ describe('InstalledPluginList', () => {
   });
 
   it('words a version mismatch warning in the active language, with no English left in Russian', async () => {
-    setPluginVersionWarnings('network-tools', [
-      {name: 'rxjs', pluginLevel: '6', hostLevel: '7'},
-      {name: '@mndw/sdk', pluginLevel: '0.1', hostLevel: '0.2'},
-    ]);
+    setPluginVersionWarnings(
+      'network-tools',
+      [
+        {name: 'rxjs', pluginLevel: '6', hostLevel: '7'},
+        {name: '@mndw/sdk', pluginLevel: '0.1', hostLevel: '0.2'},
+      ],
+    );
 
     const {component, target} = mountInstalledPluginList();
     const warning = (): string => target.querySelector('.mndw-installed__version-warning')?.textContent?.trim() ?? '';
@@ -1413,26 +1427,29 @@ describe('InstalledPluginList', () => {
 
       document.body.appendChild(target);
 
-      const component = mount(InstalledPluginList, {
-        target,
-        props: {
-          get items() {
-            return [...entries.values()];
+      const component = mount(
+        InstalledPluginList,
+        {
+          target,
+          props: {
+            get items() {
+              return [...entries.values()];
+            },
+            confirmingName: null,
+            rowStateFor: (name: string) => rows.get(name),
+            capabilityVisible: false,
+            capabilityAvailable: false,
+            onEnable: vi.fn(),
+            onDisable: vi.fn(),
+            onCapabilityChange: vi.fn(),
+            onDelete: vi.fn(),
+            onRequestConfirm: vi.fn(),
+            onCancelConfirm: vi.fn(),
+            onRefresh: vi.fn(),
+            onKeepNotice: vi.fn(),
           },
-          confirmingName: null,
-          rowStateFor: (name: string) => rows.get(name),
-          capabilityVisible: false,
-          capabilityAvailable: false,
-          onEnable: vi.fn(),
-          onDisable: vi.fn(),
-          onCapabilityChange: vi.fn(),
-          onDelete: vi.fn(),
-          onRequestConfirm: vi.fn(),
-          onCancelConfirm: vi.fn(),
-          onRefresh: vi.fn(),
-          onKeepNotice: vi.fn(),
         },
-      });
+      );
 
       flushSync();
 
@@ -1489,27 +1506,30 @@ describe('InstalledPluginList', () => {
 
         document.body.appendChild(target);
 
-        const component = mount(InstalledPluginList, {
-          target,
-          props: {
-            get items() {
-              return [...entries.values()];
+        const component = mount(
+          InstalledPluginList,
+          {
+            target,
+            props: {
+              get items() {
+                return [...entries.values()];
+              },
+              confirmingName: null,
+              rowStateFor: (name: string) => rows.get(name),
+              capabilityVisible: true,
+              capabilityAvailable: true,
+              onEnable: vi.fn(),
+              onDisable: vi.fn(),
+              onCapabilityChange,
+              onRestart: vi.fn(),
+              onDelete: vi.fn(),
+              onRequestConfirm: vi.fn(),
+              onCancelConfirm: vi.fn(),
+              onRefresh: vi.fn(),
+              onKeepNotice: vi.fn(),
             },
-            confirmingName: null,
-            rowStateFor: (name: string) => rows.get(name),
-            capabilityVisible: true,
-            capabilityAvailable: true,
-            onEnable: vi.fn(),
-            onDisable: vi.fn(),
-            onCapabilityChange,
-            onRestart: vi.fn(),
-            onDelete: vi.fn(),
-            onRequestConfirm: vi.fn(),
-            onCancelConfirm: vi.fn(),
-            onRefresh: vi.fn(),
-            onKeepNotice: vi.fn(),
           },
-        });
+        );
 
         flushSync();
 
@@ -1657,28 +1677,31 @@ describe('InstalledPluginList', () => {
 
       document.body.appendChild(target);
 
-      const component = mount(InstalledPluginList, {
-        target,
-        props: {
-          get items() {
-            return [...entries.values()];
+      const component = mount(
+        InstalledPluginList,
+        {
+          target,
+          props: {
+            get items() {
+              return [...entries.values()];
+            },
+            confirmingName: null,
+            rowStateFor: () => undefined,
+            capabilityVisible: false,
+            capabilityAvailable: false,
+            onEnable: vi.fn(),
+            onDisable: vi.fn(),
+            onCapabilityChange: vi.fn(),
+            onRestart: vi.fn(),
+            onDelete: vi.fn(),
+            onRequestConfirm: vi.fn(),
+            onCancelConfirm: vi.fn(),
+            onRefresh: vi.fn(),
+            onKeepNotice: vi.fn(),
+            ...extra,
           },
-          confirmingName: null,
-          rowStateFor: () => undefined,
-          capabilityVisible: false,
-          capabilityAvailable: false,
-          onEnable: vi.fn(),
-          onDisable: vi.fn(),
-          onCapabilityChange: vi.fn(),
-          onRestart: vi.fn(),
-          onDelete: vi.fn(),
-          onRequestConfirm: vi.fn(),
-          onCancelConfirm: vi.fn(),
-          onRefresh: vi.fn(),
-          onKeepNotice: vi.fn(),
-          ...extra,
         },
-      });
+      );
 
       flushSync();
 
@@ -1897,11 +1920,14 @@ describe('InstalledPluginList', () => {
         activationBlockers: [{capability: 'persistent-rci-session:write', reason: 'not-granted'}],
       } as Partial<PluginListEntry>);
       const onCapabilityChange = vi.fn();
-      const {component, target, entries} = mountRefreshing([...calm(), blocked], {
-        capabilityVisible: true,
-        capabilityAvailable: true,
-        onCapabilityChange,
-      });
+      const {component, target, entries} = mountRefreshing(
+        [...calm(), blocked],
+        {
+          capabilityVisible: true,
+          capabilityAvailable: true,
+          onCapabilityChange,
+        },
+      );
 
       await expandRows(target);
       expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
@@ -1976,27 +2002,30 @@ describe('InstalledPluginList', () => {
 
       document.body.appendChild(target);
 
-      const component = mount(InstalledPluginList, {
-        target,
-        props: {
-          get items() {
-            return [...entries.values()];
+      const component = mount(
+        InstalledPluginList,
+        {
+          target,
+          props: {
+            get items() {
+              return [...entries.values()];
+            },
+            confirmingName: null,
+            rowStateFor: () => undefined,
+            capabilityVisible: false,
+            capabilityAvailable: false,
+            onEnable: vi.fn(),
+            onDisable: vi.fn(),
+            onCapabilityChange: vi.fn(),
+            onRestart: vi.fn(),
+            onDelete: vi.fn(),
+            onRequestConfirm: vi.fn(),
+            onCancelConfirm: vi.fn(),
+            onRefresh: vi.fn(),
+            onKeepNotice: vi.fn(),
           },
-          confirmingName: null,
-          rowStateFor: () => undefined,
-          capabilityVisible: false,
-          capabilityAvailable: false,
-          onEnable: vi.fn(),
-          onDisable: vi.fn(),
-          onCapabilityChange: vi.fn(),
-          onRestart: vi.fn(),
-          onDelete: vi.fn(),
-          onRequestConfirm: vi.fn(),
-          onCancelConfirm: vi.fn(),
-          onRefresh: vi.fn(),
-          onKeepNotice: vi.fn(),
         },
-      });
+      );
 
       flushSync();
 
@@ -2755,27 +2784,30 @@ describe('InstalledPluginList', () => {
 
       document.body.appendChild(target);
 
-      const component = mount(InstalledPluginList, {
-        target,
-        props: {
-          get items() {
-            return [...entries.values()];
+      const component = mount(
+        InstalledPluginList,
+        {
+          target,
+          props: {
+            get items() {
+              return [...entries.values()];
+            },
+            confirmingName: null,
+            rowStateFor: () => undefined,
+            capabilityVisible: false,
+            capabilityAvailable: false,
+            onEnable: vi.fn(),
+            onDisable: vi.fn(),
+            onCapabilityChange: vi.fn(),
+            onRestart: vi.fn(),
+            onDelete: vi.fn(),
+            onRequestConfirm: vi.fn(),
+            onCancelConfirm: vi.fn(),
+            onRefresh: vi.fn(),
+            onKeepNotice: vi.fn(),
           },
-          confirmingName: null,
-          rowStateFor: () => undefined,
-          capabilityVisible: false,
-          capabilityAvailable: false,
-          onEnable: vi.fn(),
-          onDisable: vi.fn(),
-          onCapabilityChange: vi.fn(),
-          onRestart: vi.fn(),
-          onDelete: vi.fn(),
-          onRequestConfirm: vi.fn(),
-          onCancelConfirm: vi.fn(),
-          onRefresh: vi.fn(),
-          onKeepNotice: vi.fn(),
         },
-      });
+      );
 
       flushSync();
 

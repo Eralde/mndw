@@ -47,20 +47,26 @@ export interface WatchDeps {
 }
 
 function createChokidarWatcher(paths: readonly string[], options: WatchCreateOptions): WatchHandle {
-  const watcher = chokidar.watch([...paths], {
-    ignored: options.ignored,
-    ignoreInitial: true,
-    followSymlinks: false,
-    awaitWriteFinish: options.awaitWriteFinish,
-  });
+  const watcher = chokidar.watch(
+    [...paths],
+    {
+      ignored: options.ignored,
+      ignoreInitial: true,
+      followSymlinks: false,
+      awaitWriteFinish: options.awaitWriteFinish,
+    },
+  );
   let listener: ((changedPath: string) => void) | undefined;
   const forward = (changedPath: string): void => listener?.(changedPath);
 
   watcher.on('add', forward);
   watcher.on('change', forward);
-  watcher.on('error', (error: unknown) => {
-    console.error('[mndw dev] source watcher error:', error);
-  });
+  watcher.on(
+    'error',
+    (error: unknown) => {
+      console.error('[mndw dev] source watcher error:', error);
+    },
+  );
 
   return {
     onChange: (nextListener) => {
@@ -79,11 +85,14 @@ export function watchAndBuild<T>(opts: WatchBuildOptions<T>, deps: WatchDeps = {
   const createWatcher = deps.createWatcher ?? createChokidarWatcher;
   const setTimer = deps.setTimer ?? setTimeout;
   const clearTimer = deps.clearTimer ?? clearTimeout;
-  const sourceWatcher = createWatcher(opts.paths, {
-    ignored: (path) => isInIgnoredFolder(opts.paths, path),
-    followSymlinks: false,
-    awaitWriteFinish: {stabilityThreshold: 75, pollInterval: 10},
-  });
+  const sourceWatcher = createWatcher(
+    opts.paths,
+    {
+      ignored: (path) => isInIgnoredFolder(opts.paths, path),
+      followSymlinks: false,
+      awaitWriteFinish: {stabilityThreshold: 75, pollInterval: 10},
+    },
+  );
   const pendingPaths = new Set<string>();
   const debounceMs = opts.debounceMs ?? DEFAULT_DEBOUNCE_MS;
   let debounceTimer: TimerHandle | undefined;
@@ -103,10 +112,13 @@ export function watchAndBuild<T>(opts: WatchBuildOptions<T>, deps: WatchDeps = {
       clearTimer(debounceTimer);
     }
 
-    debounceTimer = setTimer(() => {
-      debounceTimer = undefined;
-      void drain();
-    }, debounceMs);
+    debounceTimer = setTimer(
+      () => {
+        debounceTimer = undefined;
+        void drain();
+      },
+      debounceMs,
+    );
   };
 
   const drain = async (): Promise<void> => {
@@ -165,6 +177,7 @@ export function watchAndBuild<T>(opts: WatchBuildOptions<T>, deps: WatchDeps = {
 
     if (!completed) {
       invalidated = true;
+
       console.error(`[mndw dev] watch result handler exceeded ${ON_RESULT_TIMEOUT_MS} ms; ignoring late side effects`);
     }
 
@@ -199,10 +212,12 @@ export function watchAndBuild<T>(opts: WatchBuildOptions<T>, deps: WatchDeps = {
 
       closed = true;
       currentGeneration = 0;
+
       pendingPaths.clear();
 
       if (debounceTimer !== undefined) {
         clearTimer(debounceTimer);
+
         debounceTimer = undefined;
       }
 

@@ -10,14 +10,18 @@ interface Props {
 let {disabled, read}: Props = $props();
 
 function download(): void {
-  const blob = new Blob([JSON.stringify(read(), null, 2)], {
-    type: 'application/json',
-  });
+  const blob = new Blob(
+    [JSON.stringify(read(), null, 2)],
+    {
+      type: 'application/json',
+    },
+  );
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
 
   anchor.href = url;
   anchor.download = 'mndw-palette.json';
+
   anchor.click();
   URL.revokeObjectURL(url);
 }

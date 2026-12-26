@@ -68,9 +68,14 @@ const coordinator = new PageMountCoordinator({
       services: pluginContextServices,
     });
 
-    return mountPluginWithContext(child, plugin, contextHandle, {
-      pluginStylesheets: services.pluginStylesheets,
-    });
+    return mountPluginWithContext(
+      child,
+      plugin,
+      contextHandle,
+      {
+        pluginStylesheets: services.pluginStylesheets,
+      },
+    );
   },
 });
 
@@ -181,6 +186,7 @@ function capturePageHeader(parts: PageFrameHeaderParts): void {
     hostT,
     overlayRuntime: services.overlayRuntime,
   });
+
   coordinator.setPageHeader(pageHeader);
 }
 

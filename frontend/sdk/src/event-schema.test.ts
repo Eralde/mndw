@@ -30,25 +30,41 @@ const validEvent = (topic: string, source: MndwEvent['source'], payload: Record<
 describe('event contract', () => {
   it('accepts every v1 topic with its documented payload', () => {
     const events: MndwEvent[] = [
-      validEvent('wan.connected', 'hook', {interface: 'ppp0', address: '192.0.2.1', mask: '255.255.255.0',
-        gateway: '192.0.2.254'}),
+      validEvent(
+        'wan.connected',
+        'hook',
+        {interface: 'ppp0', address: '192.0.2.1', mask: '255.255.255.0', gateway: '192.0.2.254'},
+      ),
       validEvent('wan.disconnected', 'hook', {interface: 'ppp0'}),
-      validEvent('net.ip_changed', 'hook', {
-        interface: 'WifiMaster0/WifiStation0',
-        systemName: 'apcli0',
-        address: '192.0.2.1',
-        mask: '255.255.255.0',
-        link: 'up',
-        connected: true,
-      }),
-      validEvent('net.dhcp_lease', 'log', {mac: '00:11:22:33:44:55', ip: '192.0.2.10', hostname: 'router',
-        action: 'bound'}),
+      validEvent(
+        'net.ip_changed',
+        'hook',
+        {
+          interface: 'WifiMaster0/WifiStation0',
+          systemName: 'apcli0',
+          address: '192.0.2.1',
+          mask: '255.255.255.0',
+          link: 'up',
+          connected: true,
+        },
+      ),
+      validEvent(
+        'net.dhcp_lease',
+        'log',
+        {mac: '00:11:22:33:44:55', ip: '192.0.2.10', hostname: 'router', action: 'bound'},
+      ),
       validEvent('net.dns_changed', 'log', {resolvers: ['192.0.2.53']}),
-      validEvent('wifi.client_join', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/AccessPoint0',
-        band: '5GHz'}),
+      validEvent(
+        'wifi.client_join',
+        'log',
+        {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/AccessPoint0', band: '5GHz'},
+      ),
       validEvent('wifi.client_leave', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/AccessPoint0'}),
-      validEvent('mws.extender_connected', 'log', {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi',
-        iface: 'WifiMaster1/Backhaul0', band: '5GHz'}),
+      validEvent(
+        'mws.extender_connected',
+        'log',
+        {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
+      ),
       validEvent('mws.extender_disconnected', 'log', {mac: 'aa:bb:cc:dd:ee:ff'}),
       validEvent('firewall.rebuilt', 'hook', {table_type: 'filter', table: 'inet'}),
       validEvent('usb.attached', 'hook', {device: '/dev/sda1', model: 'Disk', vendor: 'ACME', port: 'usb1'}),
@@ -98,8 +114,14 @@ describe('event contract', () => {
     expect(eventSchema.parse(validEvent('net.ip_changed', 'hook', payload))).toMatchObject({payload});
 
     const invalidPayloads: Record<string, unknown>[] = [
-      {...payload, interface: ''},
-      {...payload, systemName: ''},
+      {
+        ...payload,
+        interface: '',
+      },
+      {
+        ...payload,
+        systemName: '',
+      },
       {
         systemName: payload.systemName,
         address: payload.address,
@@ -132,21 +154,29 @@ describe('event contract', () => {
   it('rejects malformed envelopes and payloads', () => {
     expect(() => eventSchema.parse({...validEvent('wan.connected', 'hook', {}), id: 'bad'})).toThrow();
     expect(() =>
-      eventSchema.parse(validEvent('wan.connected', 'internal', {
-        interface: 'ppp0',
-        address: '192.0.2.1',
-        mask: '255.255.255.0',
-        gateway: '192.0.2.254',
-      }))
+      eventSchema.parse(validEvent(
+        'wan.connected',
+        'internal',
+        {
+          interface: 'ppp0',
+          address: '192.0.2.1',
+          mask: '255.255.255.0',
+          gateway: '192.0.2.254',
+        },
+      ))
     ).toThrow();
     expect(() =>
-      eventSchema.parse(validEvent('wan.connected', 'hook', {
-        interface: 'ppp0',
-        address: '192.0.2.1',
-        mask: '255.255.255.0',
-        gateway: '192.0.2.254',
-        extra: true,
-      }))
+      eventSchema.parse(validEvent(
+        'wan.connected',
+        'hook',
+        {
+          interface: 'ppp0',
+          address: '192.0.2.1',
+          mask: '255.255.255.0',
+          gateway: '192.0.2.254',
+          extra: true,
+        },
+      ))
     ).toThrow();
   });
 

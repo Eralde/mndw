@@ -26,6 +26,7 @@ export class LocaleController implements ReactiveController {
 
   public hostConnected(): void {
     this.options.applyLocale?.();
+
     this.unsubscribe = subscribeMndwUiLocale(() => {
       this.options.applyLocale?.();
       this.host.requestUpdate();
@@ -34,6 +35,7 @@ export class LocaleController implements ReactiveController {
 
   public hostDisconnected(): void {
     this.unsubscribe?.();
+
     this.unsubscribe = null;
   }
 }

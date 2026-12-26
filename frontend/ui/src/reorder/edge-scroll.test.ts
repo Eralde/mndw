@@ -3,10 +3,13 @@ import {afterEach, describe, expect, it} from 'vitest';
 import {EDGE_SCROLL_ZONE, edgeScrollSpeed, findScrollParent} from './edge-scroll.js';
 
 const dimensions = (element: HTMLElement, scrollHeight: number, clientHeight: number): void => {
-  Object.defineProperties(element, {
-    scrollHeight: {configurable: true, value: scrollHeight},
-    clientHeight: {configurable: true, value: clientHeight},
-  });
+  Object.defineProperties(
+    element,
+    {
+      scrollHeight: {configurable: true, value: scrollHeight},
+      clientHeight: {configurable: true, value: clientHeight},
+    },
+  );
 };
 
 afterEach(() => {
@@ -44,6 +47,7 @@ describe('findScrollParent', () => {
     emptyScroller.style.overflowY = 'auto';
     scroller.style.overflowY = 'scroll';
     outer.style.overflowY = 'scroll';
+
     dimensions(emptyScroller, 200, 200);
     dimensions(scroller, 400, 200);
     dimensions(outer, 600, 200);
@@ -64,6 +68,7 @@ describe('findScrollParent', () => {
     const child = document.createElement('span');
 
     scroller.style.overflowY = 'auto';
+
     dimensions(scroller, 500, 200);
     shadow.append(child);
     scroller.append(host);

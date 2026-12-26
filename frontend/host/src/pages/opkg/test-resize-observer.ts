@@ -5,6 +5,7 @@ export class TestResizeObserver implements ResizeObserver {
 
   constructor(callback: ResizeObserverCallback) {
     this.callback = callback;
+
     TestResizeObserver.instances.push(this);
   }
 

@@ -39,6 +39,7 @@ export interface SelfUpdateClient {
 export class SelfUpdateError extends HostApiError {
   constructor(message: string, code: string, status?: number, detail?: unknown) {
     super(message, code, detail, status);
+
     this.name = 'SelfUpdateError';
   }
 }

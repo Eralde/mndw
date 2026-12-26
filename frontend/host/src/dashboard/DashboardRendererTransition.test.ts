@@ -21,6 +21,7 @@ const fakeGrid = vi.hoisted(() => ({
     item.className = 'grid-stack-item';
     item.dataset.id = options.id;
     content.className = 'grid-stack-item-content';
+
     item.appendChild(content);
     document.body.appendChild(item);
 
@@ -62,9 +63,12 @@ vi.mock('./tile-controller.js', () => ({
       frame.className = 'mndw-grid-tile';
       body.className = 'mndw-grid-tile__body';
       container.className = 'mndw-grid-tile__mount';
+
       body.appendChild(container);
       frame.appendChild(body);
+
       controller = {id, frame, body, mount: container};
+
       controllers.set(id, controller);
       placement?.attach(frame);
       mountWidgetTile(container, {}, {});
@@ -131,6 +135,7 @@ describe('dashboard renderer transition', () => {
 
   afterEach(() => {
     document.body.innerHTML = '';
+
     vi.clearAllMocks();
   });
 
@@ -140,16 +145,19 @@ describe('dashboard renderer transition', () => {
 
     document.body.append(desktopTarget, mobileTarget);
 
-    const desktop = mount(DashboardGrid, {
-      target: desktopTarget,
-      props: {
-        onGridReady: vi.fn(),
-        onGridDestroyed: vi.fn(),
-        onWidgetRemoved: vi.fn(),
-        onLayoutChanged: vi.fn(),
-        onWidgetResized: vi.fn(),
+    const desktop = mount(
+      DashboardGrid,
+      {
+        target: desktopTarget,
+        props: {
+          onGridReady: vi.fn(),
+          onGridDestroyed: vi.fn(),
+          onWidgetRemoved: vi.fn(),
+          onLayoutChanged: vi.fn(),
+          onWidgetResized: vi.fn(),
+        },
       },
-    });
+    );
     const id = addWidgetTile(
       pluginContextServices,
       hostServices.pluginStylesheets,
@@ -170,11 +178,14 @@ describe('dashboard renderer transition', () => {
 
     void unmount(desktop);
 
-    const mobile = mount(MobileDashboard, {
-      target: mobileTarget,
-      props: {order: [id], onRemoveRequest: vi.fn()},
-      context: createHostServicesContext(hostServices),
-    });
+    const mobile = mount(
+      MobileDashboard,
+      {
+        target: mobileTarget,
+        props: {order: [id], onRemoveRequest: vi.fn()},
+        context: createHostServicesContext(hostServices),
+      },
+    );
 
     flushSync();
 
@@ -194,11 +205,14 @@ describe('dashboard renderer transition', () => {
 
     document.body.appendChild(mobileTarget);
 
-    const mobile = mount(MobileDashboard, {
-      target: mobileTarget,
-      props: {order: ['widget-traffic:1'], onRemoveRequest: vi.fn()},
-      context: createHostServicesContext(hostServices),
-    });
+    const mobile = mount(
+      MobileDashboard,
+      {
+        target: mobileTarget,
+        props: {order: ['widget-traffic:1'], onRemoveRequest: vi.fn()},
+        context: createHostServicesContext(hostServices),
+      },
+    );
 
     flushSync();
 
@@ -207,6 +221,7 @@ describe('dashboard renderer transition', () => {
 
     content.textContent = 'loaded later';
     content.style.height = '240px';
+
     await Promise.resolve();
     container?.appendChild(content);
 

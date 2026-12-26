@@ -20,16 +20,22 @@ function createIntervalTicker(): Ticker {
   const stop = (): void => {
     if (timer !== undefined) {
       globalThis.clearInterval(timer);
+
       timer = undefined;
     }
   };
 
   const start = (nextIntervalMs: number): void => {
     intervalMs = nextIntervalMs;
+
     stop();
-    timer = globalThis.setInterval(() => {
-      ticks.next({timestamp: Date.now(), drift: 0});
-    }, intervalMs);
+
+    timer = globalThis.setInterval(
+      () => {
+        ticks.next({timestamp: Date.now(), drift: 0});
+      },
+      intervalMs,
+    );
   };
 
   return {
@@ -132,16 +138,19 @@ function mountLogPage(
   pluginContexts.push(fixture);
   document.body.appendChild(target);
 
-  const app = mount(SystemLogPage, {
-    target,
-    props: {
-      api,
-      overlay: fixture.context.overlay,
-      i18n: options.i18n ?? createTestI18n(enCatalog),
-      timers: fixture.context.timers,
-      page: fixture.context.page,
+  const app = mount(
+    SystemLogPage,
+    {
+      target,
+      props: {
+        api,
+        overlay: fixture.context.overlay,
+        i18n: options.i18n ?? createTestI18n(enCatalog),
+        timers: fixture.context.timers,
+        page: fixture.context.page,
+      },
     },
-  });
+  );
 
   return {app, page: fixture.page};
 }
@@ -180,6 +189,7 @@ function changingI18n(): {i18n: PluginI18n; setLocale(locale: 'en' | 'ru'): void
 function trackedObservable<T>(value: T, counters: {subscriptions: number; unsubscriptions: number}): Observable<T> {
   return new Observable<T>((subscriber) => {
     counters.subscriptions += 1;
+
     subscriber.next(value);
 
     return () => {
@@ -198,6 +208,7 @@ describe('SystemLogPage lifecycle', () => {
 
   it('updates mounted translated controls when locale changes', () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const streamProcess = process().value;
@@ -224,6 +235,7 @@ describe('SystemLogPage lifecycle', () => {
 
   it('subscribes to snapshot and stream and tears both down with process abort', async () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const snapshotCounters = {subscriptions: 0, unsubscriptions: 0};
@@ -264,6 +276,7 @@ describe('SystemLogPage lifecycle', () => {
 
   it('renders loaded and filtered counts and only autoscrolls when near bottom', async () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const snapshot$ = new Subject<NormalizedLogRecord[]>();
@@ -289,12 +302,15 @@ describe('SystemLogPage lifecycle', () => {
     let clientHeight = 68;
     let scrollHeight = 100;
 
-    Object.defineProperties(viewport, {
-      scrollTop: {configurable: true, get: () => scrollTop},
-      clientHeight: {configurable: true, get: () => clientHeight},
-      scrollHeight: {configurable: true, get: () => scrollHeight},
-      scrollTo: {configurable: true, value: scrollTo},
-    });
+    Object.defineProperties(
+      viewport,
+      {
+        scrollTop: {configurable: true, get: () => scrollTop},
+        clientHeight: {configurable: true, get: () => clientHeight},
+        scrollHeight: {configurable: true, get: () => scrollHeight},
+        scrollTo: {configurable: true, value: scrollTo},
+      },
+    );
 
     stream$.next([record(1)]);
     await settled();
@@ -305,6 +321,7 @@ describe('SystemLogPage lifecycle', () => {
 
     scrollTop = 0;
     scrollHeight = 200;
+
     stream$.next([record(2)]);
     await settled();
     await vi.waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(1));
@@ -312,6 +329,7 @@ describe('SystemLogPage lifecycle', () => {
 
     scrollTop = 100;
     clientHeight = 68;
+
     stream$.next([record(3)]);
     await settled();
     await vi.waitFor(() => expect(scrollTo).toHaveBeenCalledTimes(2));
@@ -325,6 +343,7 @@ describe('SystemLogPage lifecycle', () => {
 
   it('clears local state only after confirmation and successful RCI response', async () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const clear$ = new Subject<unknown>();
@@ -361,6 +380,7 @@ describe('SystemLogPage lifecycle', () => {
 
   it('does not call clear for cancellation and preserves records on failure', async () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const clearLog = vi.fn(() => throwError(() => new Error('clear failed')));
@@ -380,6 +400,7 @@ describe('SystemLogPage lifecycle', () => {
     await unmount(app);
 
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const {app: failedApp, page: failedPage} = mountLogPage(host, api, {confirm: () => Promise.resolve(true)});

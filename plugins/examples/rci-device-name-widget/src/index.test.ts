@@ -57,6 +57,7 @@ describe('RCI device-description widget plugin entry', () => {
     }
 
     input.value = 'Changed description';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     flushSync();
     container.querySelector<HTMLButtonElement>('[data-testid="save"]')?.click();

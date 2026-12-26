@@ -72,13 +72,16 @@ describe('createTrafficRead', () => {
   });
 
   it('reports an interface that got no reply, and one whose reply is not a record', () => {
-    const replies = repliesFor(NAMES, (name, attribute) => {
-      if (name === GIGABIT) {
-        return undefined;
-      }
+    const replies = repliesFor(
+      NAMES,
+      (name, attribute) => {
+        if (name === GIGABIT) {
+          return undefined;
+        }
 
-      return name === MOBILE ? 'garbage' : rrd[name]?.[attribute];
-    });
+        return name === MOBILE ? 'garbage' : rrd[name]?.[attribute];
+      },
+    );
     const result = createTrafficRead(NAMES, {withClock: false}).parse(replies);
 
     expect([...result.problems]).toEqual([[GIGABIT, 'no-reply'], [MOBILE, 'unrecognized']]);

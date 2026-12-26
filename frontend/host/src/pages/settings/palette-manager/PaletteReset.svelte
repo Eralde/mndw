@@ -20,6 +20,7 @@ function start(): void {
 
 function confirm(): void {
   confirming = false;
+
   onReset();
 }
 </script>

@@ -211,6 +211,7 @@ async function createFixture(
 
   instance.openSettings = () => openSettings;
   instance.tile = () => tile;
+
   fixtures.push(fixture);
 
   return {fixture, openSettings, tile: testContext.tile, setTileSize: (size) => testContext.setTileSize(size),
@@ -229,6 +230,7 @@ afterEach(() => {
   }
 
   unmounts = [];
+
   TestBed.resetTestingModule();
   vi.useRealTimers();
   vi.unstubAllGlobals();
@@ -254,6 +256,7 @@ describe('AppComponent', () => {
     const select = queryElement<HTMLElement & {value: string}>(fixture.nativeElement, 'mndw-select');
 
     select.value = 'eth1';
+
     select.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 

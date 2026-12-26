@@ -193,6 +193,7 @@ export class NodeDrawerComponent implements OnDestroy {
 
     if (this.observedMac !== node?.mac) {
       this.resetPowerControls();
+
       this.observedMac = node?.mac ?? null;
       this.renamedName = null;
     } else if (this.renamedName !== null && node?.name !== this.observedNode?.name) {
@@ -200,6 +201,7 @@ export class NodeDrawerComponent implements OnDestroy {
     }
 
     this.observedNode = node;
+
     this.observePower(node);
 
     return node;
@@ -222,6 +224,7 @@ export class NodeDrawerComponent implements OnDestroy {
     if (node === null || node.isController) {
       if (this.settingsMac !== node?.mac) {
         this.cancelSettingsLoad();
+
         this.settingsMac = node?.mac ?? null;
         this.selectedTab = 'status';
       }
@@ -236,8 +239,10 @@ export class NodeDrawerComponent implements OnDestroy {
 
   private startSettingsLoad(node: MwsNode): void {
     this.cancelSettingsLoad();
+
     this.settingsMac = node.mac;
     this.selectedTab = 'status';
+
     this.settingsStore.beginLoad();
 
     const controller = new AbortController();
@@ -255,14 +260,17 @@ export class NodeDrawerComponent implements OnDestroy {
     retried = false,
   ): Promise<void> {
     try {
-      const responses = await this.rci.query([
-        {path: 'show.sc.ip.dhcp.host'},
-        {path: 'show.sc.mws.member'},
-        {path: 'show.sc.interface'},
-        {path: 'show.interface'},
-        {path: 'show.sc.mws.wlan'},
-        {path: 'show.mws.wlan'},
-      ], {signal});
+      const responses = await this.rci.query(
+        [
+          {path: 'show.sc.ip.dhcp.host'},
+          {path: 'show.sc.mws.member'},
+          {path: 'show.sc.interface'},
+          {path: 'show.interface'},
+          {path: 'show.sc.mws.wlan'},
+          {path: 'show.mws.wlan'},
+        ],
+        {signal},
+      );
 
       if (!this.isCurrentSettings(node, generation, signal)) {
         return;
@@ -365,10 +373,13 @@ export class NodeDrawerComponent implements OnDestroy {
   /** Reads only the Wi-Fi networks again: the other fields, and what the user typed in them, stay as they are. */
   private async loadNetworks(node: MwsNode, generation: number, signal: AbortSignal): Promise<void> {
     try {
-      const responses = await this.rci.query([
-        {path: 'show.sc.mws.wlan'},
-        {path: 'show.mws.wlan'},
-      ], {signal});
+      const responses = await this.rci.query(
+        [
+          {path: 'show.sc.mws.wlan'},
+          {path: 'show.mws.wlan'},
+        ],
+        {signal},
+      );
 
       if (!this.isCurrentSettings(node, generation, signal)) {
         return;
@@ -427,7 +438,9 @@ export class NodeDrawerComponent implements OnDestroy {
     }
 
     this.clearRenameError();
+
     this.editing = true;
+
     this.focusAfterRender('mndw-input');
   }
 
@@ -442,6 +455,7 @@ export class NodeDrawerComponent implements OnDestroy {
 
     this.editing = false;
     this.renameStartName = null;
+
     this.clearRenameError();
     this.focusAfterRender('[data-action="edit-name"]');
   }
@@ -487,6 +501,7 @@ export class NodeDrawerComponent implements OnDestroy {
     const name = validation.value;
 
     this.pending = true;
+
     this.clearRenameError();
 
     if (node.isController) {
@@ -592,19 +607,22 @@ export class NodeDrawerComponent implements OnDestroy {
       window.clearTimeout(this.pendingFocus);
     }
 
-    this.pendingFocus = window.setTimeout(() => {
-      this.pendingFocus = null;
+    this.pendingFocus = window.setTimeout(
+      () => {
+        this.pendingFocus = null;
 
-      const target = this.host.nativeElement.querySelector<HTMLElement>(selector);
+        const target = this.host.nativeElement.querySelector<HTMLElement>(selector);
 
-      if (target === null || !this.host.nativeElement.isConnected) {
-        return;
-      }
+        if (target === null || !this.host.nativeElement.isConnected) {
+          return;
+        }
 
-      const interactive = target.shadowRoot?.querySelector<HTMLElement>('input, button');
+        const interactive = target.shadowRoot?.querySelector<HTMLElement>('input, button');
 
-      (interactive ?? target).focus({preventScroll: true});
-    }, 0);
+        (interactive ?? target).focus({preventScroll: true});
+      },
+      0,
+    );
   }
 
   private failRename(error: unknown): void {
@@ -776,10 +794,13 @@ export class NodeDrawerComponent implements OnDestroy {
       return this.t('drawer.load-average-never-above', values);
     }
 
-    return this.t('drawer.load-average', {
-      ...values,
-      duration: this.translator.formatDuration(result.secondsAbove, {style: 'short', maxUnits: 2}),
-    });
+    return this.t(
+      'drawer.load-average',
+      {
+        ...values,
+        duration: this.translator.formatDuration(result.secondsAbove, {style: 'short', maxUnits: 2}),
+      },
+    );
   }
 
   private memoryPercent(node: MwsNode): number | null {
@@ -897,6 +918,7 @@ export class NodeDrawerComponent implements OnDestroy {
     state.baseline = this.copyPower(state.lastObserved);
     state.optimistic = value;
     state.pending = true;
+
     this.clearPowerError();
 
     void this.write.setPower(cid, interfaceName, value, true)
@@ -909,6 +931,7 @@ export class NodeDrawerComponent implements OnDestroy {
             message ?? '',
             message === null ? 'error.tx-power-failed' : null,
           );
+
           slider.value = this.powerValue(node, interfaceName);
 
           return;
@@ -916,15 +939,18 @@ export class NodeDrawerComponent implements OnDestroy {
 
         state.pending = false;
       })
-      .then(undefined, (error: unknown) => {
-        if (error instanceof Error) {
-          this.failPowerWrite(interfaceName, error.message);
-        } else {
-          this.failPowerWrite(interfaceName, '', 'error.tx-power-failed');
-        }
+      .then(
+        undefined,
+        (error: unknown) => {
+          if (error instanceof Error) {
+            this.failPowerWrite(interfaceName, error.message);
+          } else {
+            this.failPowerWrite(interfaceName, '', 'error.tx-power-failed');
+          }
 
-        slider.value = this.powerValue(node, interfaceName);
-      });
+          slider.value = this.powerValue(node, interfaceName);
+        },
+      );
   }
 
   protected isWirelessBackhaul(node: MwsNode): boolean {
@@ -938,6 +964,7 @@ export class NodeDrawerComponent implements OnDestroy {
   private resetPowerControls(): void {
     this.powerState.WifiMaster0 = this.newPowerControl();
     this.powerState.WifiMaster1 = this.newPowerControl();
+
     this.clearPowerError();
   }
 
@@ -1020,6 +1047,7 @@ export class NodeDrawerComponent implements OnDestroy {
   public ngOnDestroy(): void {
     if (this.pendingFocus !== null) {
       window.clearTimeout(this.pendingFocus);
+
       this.pendingFocus = null;
     }
 
@@ -1028,7 +1056,9 @@ export class NodeDrawerComponent implements OnDestroy {
 
   private cancelSettingsLoad(): void {
     this.settingsGeneration += 1;
+
     this.settingsAbortController?.abort();
+
     this.settingsAbortController = null;
   }
 }

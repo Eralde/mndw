@@ -152,7 +152,9 @@ onDestroy(() => {
   capabilityPollController?.abort();
 
   capabilityPollController = null;
+
   unsubscribeTelemetryGathering?.();
+
   unsubscribeTelemetryGathering = undefined;
 });
 
@@ -240,9 +242,13 @@ function setTelemetryEnabled(event: Event): void {
     }
 
     telemetryEnabled = previous;
-    toast.error(hostT('settings.telemetry-error'), {
-      key: TELEMETRY_SAVE_TOAST_KEY,
-    });
+
+    toast.error(
+      hostT('settings.telemetry-error'),
+      {
+        key: TELEMETRY_SAVE_TOAST_KEY,
+      },
+    );
   }).finally(() => {
     if (!destroyed) {
       telemetryLoading = false;
@@ -256,7 +262,9 @@ function setPersistentEnabled(event: Event): void {
 
   if (!persistentEnabled) {
     controllerToken = '';
+
     capabilityPollController?.abort();
+
     capabilityPollController = null;
   }
 }
@@ -299,9 +307,12 @@ async function setTokenlessEnabled(event: Event): Promise<void> {
     if (destroyed) {
       return;
     }
-    toast.error(persistentErrorMessage(error), {
-      key: TOKENLESS_TOGGLE_TOAST_KEY,
-    });
+    toast.error(
+      persistentErrorMessage(error),
+      {
+        key: TOKENLESS_TOGGLE_TOAST_KEY,
+      },
+    );
   } finally {
     if (!destroyed) {
       persistentActionLoading = false;
@@ -343,9 +354,12 @@ async function testController(): Promise<void> {
     showControllerResult(result, CONTROLLER_TEST_TOAST_KEY);
   } catch (error) {
     if (!destroyed) {
-      toast.error(persistentErrorMessage(error), {
-        key: CONTROLLER_TEST_TOAST_KEY,
-      });
+      toast.error(
+        persistentErrorMessage(error),
+        {
+          key: CONTROLLER_TEST_TOAST_KEY,
+        },
+      );
     }
   } finally {
     if (!destroyed) {
@@ -397,14 +411,18 @@ async function saveController(): Promise<void> {
     }
 
     showControllerResult(result, CONTROLLER_SAVE_TOAST_KEY);
+
     controllerToken = '';
 
     await refreshPersistentCapability();
   } catch (error) {
     if (!destroyed) {
-      toast.error(persistentErrorMessage(error), {
-        key: CONTROLLER_SAVE_TOAST_KEY,
-      });
+      toast.error(
+        persistentErrorMessage(error),
+        {
+          key: CONTROLLER_SAVE_TOAST_KEY,
+        },
+      );
     }
   } finally {
     if (!destroyed) {
@@ -415,12 +433,15 @@ async function saveController(): Promise<void> {
 }
 
 async function clearController(): Promise<void> {
-  const confirmed = await confirmHost(services.hostOverlay, {
-    title: hostT('settings.clear-controller-session-title'),
-    message: hostT('settings.clear-controller-session-confirm'),
-    confirmLabel: hostT('settings.clear-controller-session'),
-    danger: true,
-  });
+  const confirmed = await confirmHost(
+    services.hostOverlay,
+    {
+      title: hostT('settings.clear-controller-session-title'),
+      message: hostT('settings.clear-controller-session-confirm'),
+      confirmLabel: hostT('settings.clear-controller-session'),
+      danger: true,
+    },
+  );
 
   if (destroyed || !confirmed) {
     return;
@@ -446,9 +467,12 @@ async function clearController(): Promise<void> {
     toast.dismissKey(CONTROLLER_CLEAR_TOAST_KEY);
   } catch (error) {
     if (!destroyed) {
-      toast.error(persistentErrorMessage(error), {
-        key: CONTROLLER_CLEAR_TOAST_KEY,
-      });
+      toast.error(
+        persistentErrorMessage(error),
+        {
+          key: CONTROLLER_CLEAR_TOAST_KEY,
+        },
+      );
     }
   } finally {
     if (!destroyed) {
@@ -779,16 +803,22 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
             <span slot="title">
               {#if extendersWithoutAccess > 0}
                 {
-                  hostT('settings.persistent-extenders-summary-problems', {
-                    count: extenders.length,
-                    problems: extendersWithoutAccess,
-                  })
+                  hostT(
+                    'settings.persistent-extenders-summary-problems',
+                    {
+                      count: extenders.length,
+                      problems: extendersWithoutAccess,
+                    },
+                  )
                 }
               {:else}
                 {
-                  hostT('settings.persistent-extenders-summary', {
-                    count: extenders.length,
-                  })
+                  hostT(
+                    'settings.persistent-extenders-summary',
+                    {
+                      count: extenders.length,
+                    },
+                  )
                 }
               {/if}
               {#if persistentCapability.stale}

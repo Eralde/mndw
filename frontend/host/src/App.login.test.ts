@@ -28,11 +28,16 @@ let services: ReturnType<typeof createHostServices>;
 
 function render(): void {
   target = document.createElement('div');
+
   document.body.appendChild(target);
+
   services = createHostServices();
+
   defineMndwUi({overlay: services.overlay, initialLocale: 'en'});
   vi.spyOn(services.rci, 'loginDetailed').mockImplementation((user, password) => login(user, password));
+
   component = mount(App, {target, props: {services}});
+
   flushSync();
 }
 
@@ -42,6 +47,7 @@ function inputs(): LoginInput[] {
 
 function type(element: HTMLElement & {value: string}, value: string): void {
   element.value = value;
+
   element.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }
@@ -59,6 +65,7 @@ function pressEnter(element: HTMLElement): void {
 beforeEach(() => {
   login.mockReset();
   initAuthenticated.mockReset();
+
   appState.authenticated = false;
   appState.ready = false;
   appState.locale = 'en';

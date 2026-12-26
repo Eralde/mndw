@@ -297,6 +297,7 @@ describe('createTestPluginContext', () => {
     const action = {id: 'settings', icon: 'settings', label: 'Settings', onClick: vi.fn()};
 
     fixture.context.tile.setActions([action]);
+
     action.label = 'Changed';
 
     expect(fixture.tile.actions[0]?.label).toBe('Settings');
@@ -338,7 +339,9 @@ describe('createTestPluginContext', () => {
     expect(fixture.context.page.frame).toBe(true);
     fixture.context.page.setTitle('Log details');
     fixture.context.page.setActions([action]);
+
     action.label = 'Changed';
+
     fixture.page.click('download');
 
     expect(fixture.page.titles).toEqual(['Log details']);

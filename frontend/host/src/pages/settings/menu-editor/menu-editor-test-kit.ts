@@ -70,10 +70,13 @@ export const createMenuKit = (options: MenuKitOptions = {}) => {
 
       document.body.appendChild(target);
 
-      const instance = mount(MenuSettings, {
-        target,
-        context: createHostServicesContext({...services, menu, registry, toast}),
-      });
+      const instance = mount(
+        MenuSettings,
+        {
+          target,
+          context: createHostServicesContext({...services, menu, registry, toast}),
+        },
+      );
 
       flushSync();
 

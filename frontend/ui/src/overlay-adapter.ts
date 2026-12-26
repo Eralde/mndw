@@ -37,6 +37,7 @@ export function adaptOverlayService(service: OverlayService): UiOverlayProvider 
           className: ['mndw-ui-select-sheet', options.className].filter(Boolean).join(' '),
           mount(target) {
             target.style.removeProperty('height');
+
             target.style.minHeight = '0';
           },
         });

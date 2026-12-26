@@ -68,6 +68,7 @@ test('reserves the scrollbar gutter and keeps sticky header visible during verti
     const gutter = probe.getBoundingClientRect().width;
 
     probe.remove();
+
     element.scrollLeft = element.scrollWidth;
 
     const tableRight = element.querySelector('[part="table"]')?.getBoundingClientRect().right ?? Number.NaN;
@@ -181,6 +182,7 @@ const mountTouchTableGeometry = async (): Promise<void> => {
   const card = document.createElement('section');
 
   card.style.cssText = 'width: 480px; max-width: 100%;';
+
   document.body.append(card);
 
   const createTable = async (
@@ -203,6 +205,7 @@ const mountTouchTableGeometry = async (): Promise<void> => {
     table.selectable = controls;
     table.expandable = controls;
     table.columnMenu = controls;
+
     card.append(table);
     await table.updateComplete;
 
@@ -358,7 +361,9 @@ const mountAncestorDensityTable = async (density: string): Promise<void> => {
   const root = document.createElement('section');
 
   root.id = 'geometry-density-root';
+
   root.setAttribute('data-mndw-density', density);
+
   root.style.cssText = 'width: 480px; max-width: 100%;';
 
   const table = document.createElement('mndw-table') as unknown as TableElement;
@@ -370,6 +375,7 @@ const mountAncestorDensityTable = async (density: string): Promise<void> => {
   table.selectable = true;
   table.expandable = true;
   table.columnMenu = true;
+
   root.append(table);
   document.body.append(root);
   await table.updateComplete;
@@ -464,6 +470,7 @@ test('keeps overflowing tabs inside a narrow container and the selected tab visi
         <mndw-tab id="system">System settings</mndw-tab>
       </mndw-tabs>
     `;
+
     document.body.append(card);
   });
 
@@ -579,6 +586,7 @@ test('evacuates focus before scroll-out removes focused custom content', async (
     }
 
     first.tabIndex = 0;
+
     first.focus();
 
     return first.getAttribute('data-row-key');
@@ -642,34 +650,40 @@ interface ChartBoxes {
 
 const chartBoxes = async (page: Page, selector: string): Promise<ChartBoxes> => {
   await expect.poll(async () =>
-    page.evaluate((chartSelector) => {
-      const axes = document.querySelector(chartSelector)?.shadowRoot?.querySelectorAll('[part="axis"]');
+    page.evaluate(
+      (chartSelector) => {
+        const axes = document.querySelector(chartSelector)?.shadowRoot?.querySelectorAll('[part="axis"]');
 
-      return axes?.length === 2 && axes[1]?.querySelector('text') !== null;
-    }, selector)
+        return axes?.length === 2 && axes[1]?.querySelector('text') !== null;
+      },
+      selector,
+    )
   ).toBe(true);
 
-  return page.evaluate((chartSelector) => {
-    const root = document.querySelector(chartSelector)?.shadowRoot;
-    const axes = root?.querySelectorAll('[part="axis"]');
-    const svg = root?.querySelector('svg');
-    const plot = root?.querySelector('rect[fill="transparent"]');
+  return page.evaluate(
+    (chartSelector) => {
+      const root = document.querySelector(chartSelector)?.shadowRoot;
+      const axes = root?.querySelectorAll('[part="axis"]');
+      const svg = root?.querySelector('svg');
+      const plot = root?.querySelector('rect[fill="transparent"]');
 
-    if (!axes || !svg || !plot) {
-      throw new Error('chart geometry fixture missing');
-    }
+      if (!axes || !svg || !plot) {
+        throw new Error('chart geometry fixture missing');
+      }
 
-    const box = (node: Element): Box => {
-      const {left, right, top, bottom} = node.getBoundingClientRect();
+      const box = (node: Element): Box => {
+        const {left, right, top, bottom} = node.getBoundingClientRect();
 
-      return {left, right, top, bottom};
-    };
-    const labels = (axis: Element | undefined): Box[] => {
-      return [...axis?.querySelectorAll('text') ?? []].filter((node) => node.textContent !== '').map(box);
-    };
+        return {left, right, top, bottom};
+      };
+      const labels = (axis: Element | undefined): Box[] => {
+        return [...axis?.querySelectorAll('text') ?? []].filter((node) => node.textContent !== '').map(box);
+      };
 
-    return {svg: box(svg), plot: box(plot), value: labels(axes[0]), time: labels(axes[1])};
-  }, selector);
+      return {svg: box(svg), plot: box(plot), value: labels(axes[0]), time: labels(axes[1])};
+    },
+    selector,
+  );
 };
 
 const insideSvg = (boxes: Box[], svg: Box): boolean => {

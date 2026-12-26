@@ -332,7 +332,9 @@ const measureStickyBase = (): {inline: number; block: number} => {
     + `block-size: 100px; overflow: auto; visibility: hidden; padding: ${STICKY_PROBE_PADDING_PX}px;`;
   scroller.innerHTML = '<div style="position: sticky; inset: 0 auto auto 0; inline-size: 0; block-size: 0"></div>'
     + '<div style="inline-size: 400px; block-size: 400px"></div>';
+
   document.body.append(scroller);
+
   scroller.scrollTop = 50;
   scroller.scrollLeft = 50;
 
@@ -465,36 +467,73 @@ const write = (instance: Instance, reading: Reading): void => {
     px((reading.rtl ? 1 : -1) * padInline),
     (value) => layer.style.setProperty('--mndw-sb-tx', value),
   );
-  put(instance, 'y', String(showY), (value) => {
-    barY.hidden = value !== 'true';
-    layer.toggleAttribute('data-y', value === 'true');
-  });
-  put(instance, 'x', String(showX), (value) => {
-    barX.hidden = value !== 'true';
-    layer.toggleAttribute('data-x', value === 'true');
-  });
-  put(instance, 'corner', String(showX && showY), (value) => {
-    corner.hidden = value !== 'true';
-  });
+  put(
+    instance,
+    'y',
+    String(showY),
+    (value) => {
+      barY.hidden = value !== 'true';
+
+      layer.toggleAttribute('data-y', value === 'true');
+    },
+  );
+  put(
+    instance,
+    'x',
+    String(showX),
+    (value) => {
+      barX.hidden = value !== 'true';
+
+      layer.toggleAttribute('data-x', value === 'true');
+    },
+  );
+  put(
+    instance,
+    'corner',
+    String(showX && showY),
+    (value) => {
+      corner.hidden = value !== 'true';
+    },
+  );
 
   if (showY) {
-    put(instance, 'ylen', px(geometryY.length), (value) => {
-      thumbY.style.blockSize = value;
-    });
-    put(instance, 'yoff', px(geometryY.offset), (value) => {
-      thumbY.style.transform = `translateY(${value})`;
-    });
+    put(
+      instance,
+      'ylen',
+      px(geometryY.length),
+      (value) => {
+        thumbY.style.blockSize = value;
+      },
+    );
+    put(
+      instance,
+      'yoff',
+      px(geometryY.offset),
+      (value) => {
+        thumbY.style.transform = `translateY(${value})`;
+      },
+    );
   }
 
   if (showX) {
     const signed = reading.rtl ? -geometryX.offset : geometryX.offset;
 
-    put(instance, 'xlen', px(geometryX.length), (value) => {
-      thumbX.style.inlineSize = value;
-    });
-    put(instance, 'xoff', px(signed), (value) => {
-      thumbX.style.transform = `translateX(${value})`;
-    });
+    put(
+      instance,
+      'xlen',
+      px(geometryX.length),
+      (value) => {
+        thumbX.style.inlineSize = value;
+      },
+    );
+    put(
+      instance,
+      'xoff',
+      px(signed),
+      (value) => {
+        thumbX.style.transform = `translateX(${value})`;
+      },
+    );
   }
 };
 
@@ -515,7 +554,9 @@ const flush = (): void => {
   const readings = batch.map(read);
 
   writing = true;
+
   batch.forEach((instance, index) => write(instance, need(readings[index], 'reading')));
+
   writing = false;
 };
 
@@ -525,6 +566,7 @@ const schedule = (instance: Instance): void => {
   if (frame === 0) {
     frame = requestAnimationFrame(() => {
       frame = 0;
+
       flush();
     });
   }
@@ -589,44 +631,53 @@ const wireThumb = (instance: Instance, axis: Axis, signal: AbortSignal): void =>
   const thumb = axis === 'y' ? instance.thumbY : instance.thumbX;
   const options = {signal};
 
-  thumb.addEventListener('pointerdown', (event) => {
-    if (event.button !== 0) {
-      return;
-    }
+  thumb.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (event.button !== 0) {
+        return;
+      }
 
-    thumb.setPointerCapture(event.pointerId);
-    event.preventDefault();
-    instance.drag = {
-      axis,
-      pointerId: event.pointerId,
-      origin: axis === 'y' ? event.clientY : event.clientX,
-      position: axis === 'y' ? instance.host.scrollTop : Math.abs(instance.host.scrollLeft),
-    };
-    instance.layer.dataset.dragging = axis;
-  }, options);
-  thumb.addEventListener('pointermove', (event) => {
-    const {drag} = instance;
+      thumb.setPointerCapture(event.pointerId);
+      event.preventDefault();
 
-    if (drag?.pointerId !== event.pointerId) {
-      return;
-    }
+      instance.drag = {
+        axis,
+        pointerId: event.pointerId,
+        origin: axis === 'y' ? event.clientY : event.clientX,
+        position: axis === 'y' ? instance.host.scrollTop : Math.abs(instance.host.scrollLeft),
+      };
+      instance.layer.dataset.dragging = axis;
+    },
+    options,
+  );
+  thumb.addEventListener(
+    'pointermove',
+    (event) => {
+      const {drag} = instance;
 
-    const {max, travel} = instance.geometry[axis];
+      if (drag?.pointerId !== event.pointerId) {
+        return;
+      }
 
-    if (travel <= 0) {
-      return;
-    }
+      const {max, travel} = instance.geometry[axis];
 
-    const flip = axis === 'x' && instance.rtl;
-    const delta = ((axis === 'y' ? event.clientY : event.clientX) - drag.origin) * (flip ? -1 : 1);
-    const position = clamp(drag.position + delta * max / travel, 0, max);
+      if (travel <= 0) {
+        return;
+      }
 
-    if (axis === 'y') {
-      instance.host.scrollTop = position;
-    } else {
-      instance.host.scrollLeft = instance.rtl ? -position : position;
-    }
-  }, options);
+      const flip = axis === 'x' && instance.rtl;
+      const delta = ((axis === 'y' ? event.clientY : event.clientX) - drag.origin) * (flip ? -1 : 1);
+      const position = clamp(drag.position + delta * max / travel, 0, max);
+
+      if (axis === 'y') {
+        instance.host.scrollTop = position;
+      } else {
+        instance.host.scrollLeft = instance.rtl ? -position : position;
+      }
+    },
+    options,
+  );
   thumb.addEventListener('pointerup', (event) => endDrag(instance, event), options);
   thumb.addEventListener('pointercancel', (event) => endDrag(instance, event), options);
   thumb.addEventListener('lostpointercapture', (event) => endDrag(instance, event), options);
@@ -637,33 +688,37 @@ const wireTrack = (instance: Instance, axis: Axis, signal: AbortSignal): void =>
   const bar = axis === 'y' ? instance.barY : instance.barX;
   const track = axis === 'y' ? instance.trackY : instance.trackX;
 
-  bar.addEventListener('pointerdown', (event) => {
-    if (event.target !== track || event.pointerType !== 'mouse' || event.button !== 0) {
-      return;
-    }
+  bar.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (event.target !== track || event.pointerType !== 'mouse' || event.button !== 0) {
+        return;
+      }
 
-    event.preventDefault();
+      event.preventDefault();
 
-    const {max, travel, length} = instance.geometry[axis];
+      const {max, travel, length} = instance.geometry[axis];
 
-    if (travel <= 0) {
-      return;
-    }
+      if (travel <= 0) {
+        return;
+      }
 
-    const rect = track.getBoundingClientRect();
-    const along = axis === 'y'
-      ? event.clientY - rect.top
-      : instance.rtl
-      ? rect.right - event.clientX
-      : event.clientX - rect.left;
-    const position = clamp(along - length / 2, 0, travel) * max / travel;
+      const rect = track.getBoundingClientRect();
+      const along = axis === 'y'
+        ? event.clientY - rect.top
+        : instance.rtl
+        ? rect.right - event.clientX
+        : event.clientX - rect.left;
+      const position = clamp(along - length / 2, 0, travel) * max / travel;
 
-    if (axis === 'y') {
-      instance.host.scrollTop = position;
-    } else {
-      instance.host.scrollLeft = instance.rtl ? -position : position;
-    }
-  }, {signal});
+      if (axis === 'y') {
+        instance.host.scrollTop = position;
+      } else {
+        instance.host.scrollLeft = instance.rtl ? -position : position;
+      }
+    },
+    {signal},
+  );
 };
 
 /* ---------------------------------------------------------------- entries */
@@ -701,6 +756,7 @@ const deactivate = (instance: Instance): void => {
   dirty.delete(instance);
   active.delete(instance.host);
   instance.written.clear();
+
   instance.layer.hidden = true;
 };
 
@@ -730,16 +786,22 @@ const activate = (host: HTMLElement, parts: Parts): () => void => {
   const mark = (): void => schedule(instance);
 
   active.set(host, instance);
+
   parts.layer.hidden = false;
+
   // scroll is the safety net for sizes that changed without a resize; the other three catch content that grows
   // inside a fixed-size child, where no observer fires.
   host.addEventListener('scroll', mark, options);
   host.addEventListener('pointerenter', mark, options);
   host.addEventListener('focusin', mark, options);
-  parts.slot.addEventListener('slotchange', () => {
-    collect(instance);
-    schedule(instance);
-  }, {signal: abort.signal});
+  parts.slot.addEventListener(
+    'slotchange',
+    () => {
+      collect(instance);
+      schedule(instance);
+    },
+    {signal: abort.signal},
+  );
   wireThumb(instance, 'y', abort.signal);
   wireThumb(instance, 'x', abort.signal);
   wireTrack(instance, 'y', abort.signal);
@@ -765,6 +827,7 @@ export const attachScrollbar = (host: HTMLElement): () => void => {
     }
 
     parts = buildParts(root, [coreSheet]);
+
     built.set(host, parts);
   }
 
@@ -785,6 +848,7 @@ class ProtoScrollArea extends HTMLElement {
 
   public disconnectedCallback(): void {
     this.detach?.();
+
     this.detach = null;
   }
 }
@@ -825,10 +889,13 @@ const mount = (entry: Entry, options: MountOptions = {}): string => {
 
 // A tile body as the host will build it: the body gets the bar, the widget mounts into a plain child.
 const mountWidgetTile = (): WidgetTileResult => {
-  const body = create('none', {
-    style: 'inline-size: 200px; block-size: 120px; overflow-y: auto;',
-    html: '<div class="mount" style="block-size: 100%"><span slot="title">Widget title</span></div>',
-  });
+  const body = create(
+    'none',
+    {
+      style: 'inline-size: 200px; block-size: 120px; overflow-y: auto;',
+      html: '<div class="mount" style="block-size: 100%"><span slot="title">Widget title</span></div>',
+    },
+  );
 
   stage.append(body);
   attachScrollbar(body);
@@ -848,6 +915,7 @@ const mountWidgetTile = (): WidgetTileResult => {
   widgetRoot.id = 'widget-root';
   widgetRoot.style.cssText = 'block-size: 100%; background: #efe';
   widgetRoot.innerHTML = '<slot name="title"></slot><div style="block-size: 400px">long content</div>';
+
   shadow?.append(widgetRoot);
 
   const slotted = shadow?.querySelector('slot')?.assignedElements()[0];
@@ -928,25 +996,32 @@ if (tileCount > 0) {
 
     tile.className = 'tile';
     tile.innerHTML = `<div class="mount"><div class="widget"><b class="clock"></b><ul>${items}</ul></div></div>`;
+
     grid.append(tile);
     clocks.push(need(tile.querySelector<HTMLElement>('.clock'), '.clock'));
     attachScrollbar(tile);
   }
 
-  setInterval(() => {
-    const now = new Date().toLocaleTimeString();
+  setInterval(
+    () => {
+      const now = new Date().toLocaleTimeString();
 
-    for (const clock of clocks) {
-      clock.textContent = now;
-    }
-  }, 1000);
+      for (const clock of clocks) {
+        clock.textContent = now;
+      }
+    },
+    1000,
+  );
 }
 
 const hud = need(document.querySelector<HTMLElement>('#hud'), '#hud');
 
-setInterval(() => {
-  hud.textContent = `instances ${active.size} | flushes ${stats.flushes} | reads ${stats.reads} `
-    + `| writes ${stats.writes} | max batch ${stats.maxBatch} | read-after-write ${stats.violations}`;
-}, 250);
+setInterval(
+  () => {
+    hud.textContent = `instances ${active.size} | flushes ${stats.flushes} | reads ${stats.reads} `
+      + `| writes ${stats.writes} | max batch ${stats.maxBatch} | read-after-write ${stats.violations}`;
+  },
+  250,
+);
 
 document.documentElement.dataset.ready = 'true';

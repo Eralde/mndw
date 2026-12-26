@@ -155,14 +155,20 @@ interface PackedModule {
 }
 
 const packedModules = import.meta.glob<PackedModule>('../../../../plugins/builtin/dist/*/index.js');
-const packedManifests = import.meta.glob<PackedManifest>('../../../../plugins/builtin/dist/*/manifest.json', {
-  eager: true,
-  import: 'default',
-});
-const packedCatalogFiles = import.meta.glob<Record<string, unknown>>('../../../../plugins/builtin/dist/*/i18n/*.json', {
-  eager: true,
-  import: 'default',
-});
+const packedManifests = import.meta.glob<PackedManifest>(
+  '../../../../plugins/builtin/dist/*/manifest.json',
+  {
+    eager: true,
+    import: 'default',
+  },
+);
+const packedCatalogFiles = import.meta.glob<Record<string, unknown>>(
+  '../../../../plugins/builtin/dist/*/i18n/*.json',
+  {
+    eager: true,
+    import: 'default',
+  },
+);
 
 const packedReady = EXPECTED_PLUGINS.every((name) => {
   const moduleKey = `${PACKED_GLOB}/${name}/index.js`;
@@ -345,114 +351,122 @@ afterEach(() => {
   pluginRegistry.clear();
   pageContexts.clear();
   pageActions.clear();
+
   appState.hostInfo = null;
   appState.deviceInfo = null;
   document.body.innerHTML = '';
 });
 
-smoke('packed built-in l10n smoke', () => {
-  beforeEach(() => {
-    vi.stubGlobal('Worker', SmokeWorker);
-    defineMndwUi();
-    appState.hostInfo = {
-      locale: 'en',
-      theme: 'dark',
-    };
-    appState.deviceInfo = FALLBACK_DEVICE_INFO;
-  });
+smoke(
+  'packed built-in l10n smoke',
+  () => {
+    beforeEach(() => {
+      vi.stubGlobal('Worker', SmokeWorker);
+      defineMndwUi();
 
-  it.each(EXPECTED_PLUGINS)('switches %s without remounting', async (name) => {
-    const en = packedCatalog(name, 'en');
-    const ru = packedCatalog(name, 'ru');
-    const localeTarget = VISIBLE_LOCALE_TARGETS[name];
-    const enValue = en[localeTarget.key];
-    const ruValue = ru[localeTarget.key];
-
-    expect(enValue).toBeTypeOf('string');
-    expect(ruValue).toBeTypeOf('string');
-    expect(enValue).not.toBe(ruValue);
-
-    const testI18n: TestI18n = createTestI18n(en);
-    const loaded = {entry: pluginEntry(name), module: await packedModule(name)};
-
-    if (loaded.entry.type === 'widget') {
-      const container = document.createElement('div');
-
-      document.body.append(container);
-
-      const smokeContext = createSmokeContext(
-        testI18n,
-        name === 'event-logger-widget',
-        name === 'internet-widget',
-      );
-
-      const services = createHostServices();
-      const handle = mountWidgetTile(
-        container,
-        loaded,
-        {
-          context: smokeContext,
-          dispose: (): void => {},
-        },
-        {
-          errorText: services.locale.hostT('dashboard.widget-error'),
-          pluginStylesheets: services.pluginStylesheets,
-        },
-      );
-
-      expect(await handle.whenReady()).toBe(true);
-      await flushPlugin(name);
-      await vi.waitFor(() => {
-        expect(container.querySelector(localeTarget.selector)).not.toBeNull();
-      });
-
-      const target = container.querySelector<HTMLElement>(localeTarget.selector);
-
-      expect(target).not.toBeNull();
-      expect(visibleLocaleValue(container, localeTarget, name)).toContain(enValue);
-      testI18n.setLocale('ru', ru);
-      await flushPlugin(name);
-      expect(container.querySelector(localeTarget.selector)).toBe(target);
-      expect(visibleLocaleValue(container, localeTarget, name)).toContain(ruValue);
-
-      handle.dispose();
-      expect(container.childElementCount).toBe(0);
-
-      return;
-    }
-
-    const context = createSmokeContext(testI18n);
-
-    pageContexts.set(name, context);
-    pluginRegistry.register(loaded);
-
-    const services = createHostServices();
-    const router = services.router.create(pluginRegistry);
-
-    await router.navigate(loaded.entry.route as `/${string}`);
-
-    const target = document.createElement('div');
-
-    document.body.append(target);
-
-    const component = mount(PagePluginHost, {
-      target,
-      context: createHostServicesContext({...services, registry: pluginRegistry}),
+      appState.hostInfo = {
+        locale: 'en',
+        theme: 'dark',
+      };
+      appState.deviceInfo = FALLBACK_DEVICE_INFO;
     });
 
-    flushSync();
-    await flushPlugin(name);
+    it.each(EXPECTED_PLUGINS)('switches %s without remounting', async (name) => {
+      const en = packedCatalog(name, 'en');
+      const ru = packedCatalog(name, 'ru');
+      const localeTarget = VISIBLE_LOCALE_TARGETS[name];
+      const enValue = en[localeTarget.key];
+      const ruValue = ru[localeTarget.key];
 
-    const localeElement = target.querySelector<HTMLElement>(localeTarget.selector);
+      expect(enValue).toBeTypeOf('string');
+      expect(ruValue).toBeTypeOf('string');
+      expect(enValue).not.toBe(ruValue);
 
-    expect(localeElement).not.toBeNull();
-    expect(visibleLocaleValue(target, localeTarget, name)).toContain(enValue);
-    testI18n.setLocale('ru', ru);
-    await flushPlugin(name);
-    expect(target.querySelector(localeTarget.selector)).toBe(localeElement);
-    expect(visibleLocaleValue(target, localeTarget, name)).toContain(ruValue);
+      const testI18n: TestI18n = createTestI18n(en);
+      const loaded = {entry: pluginEntry(name), module: await packedModule(name)};
 
-    void unmount(component);
-    await router.navigate('/');
-  });
-});
+      if (loaded.entry.type === 'widget') {
+        const container = document.createElement('div');
+
+        document.body.append(container);
+
+        const smokeContext = createSmokeContext(
+          testI18n,
+          name === 'event-logger-widget',
+          name === 'internet-widget',
+        );
+
+        const services = createHostServices();
+        const handle = mountWidgetTile(
+          container,
+          loaded,
+          {
+            context: smokeContext,
+            dispose: (): void => {},
+          },
+          {
+            errorText: services.locale.hostT('dashboard.widget-error'),
+            pluginStylesheets: services.pluginStylesheets,
+          },
+        );
+
+        expect(await handle.whenReady()).toBe(true);
+        await flushPlugin(name);
+        await vi.waitFor(() => {
+          expect(container.querySelector(localeTarget.selector)).not.toBeNull();
+        });
+
+        const target = container.querySelector<HTMLElement>(localeTarget.selector);
+
+        expect(target).not.toBeNull();
+        expect(visibleLocaleValue(container, localeTarget, name)).toContain(enValue);
+        testI18n.setLocale('ru', ru);
+        await flushPlugin(name);
+        expect(container.querySelector(localeTarget.selector)).toBe(target);
+        expect(visibleLocaleValue(container, localeTarget, name)).toContain(ruValue);
+
+        handle.dispose();
+        expect(container.childElementCount).toBe(0);
+
+        return;
+      }
+
+      const context = createSmokeContext(testI18n);
+
+      pageContexts.set(name, context);
+      pluginRegistry.register(loaded);
+
+      const services = createHostServices();
+      const router = services.router.create(pluginRegistry);
+
+      await router.navigate(loaded.entry.route as `/${string}`);
+
+      const target = document.createElement('div');
+
+      document.body.append(target);
+
+      const component = mount(
+        PagePluginHost,
+        {
+          target,
+          context: createHostServicesContext({...services, registry: pluginRegistry}),
+        },
+      );
+
+      flushSync();
+      await flushPlugin(name);
+
+      const localeElement = target.querySelector<HTMLElement>(localeTarget.selector);
+
+      expect(localeElement).not.toBeNull();
+      expect(visibleLocaleValue(target, localeTarget, name)).toContain(enValue);
+      testI18n.setLocale('ru', ru);
+      await flushPlugin(name);
+      expect(target.querySelector(localeTarget.selector)).toBe(localeElement);
+      expect(visibleLocaleValue(target, localeTarget, name)).toContain(ruValue);
+
+      void unmount(component);
+      await router.navigate('/');
+    });
+  },
+);

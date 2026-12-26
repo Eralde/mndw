@@ -81,9 +81,15 @@ describe('management wire contract', () => {
     const blocked = decodeMgmtList(fixture).find((entry) => entry.name === 'eta-blocked');
 
     expect(blocked?.activationBlockers).toEqual([
-      {capability: 'persistent-rci-session:write', reason: 'not-granted'},
-      {capability: 'persistent-rci-session:write', reason: 'prerequisite-unavailable',
-        prerequisite: 'controller-token'},
+      {
+        capability: 'persistent-rci-session:write',
+        reason: 'not-granted',
+      },
+      {
+        capability: 'persistent-rci-session:write',
+        reason: 'prerequisite-unavailable',
+        prerequisite: 'controller-token',
+      },
     ]);
   });
 

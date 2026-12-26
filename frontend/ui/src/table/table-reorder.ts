@@ -103,6 +103,7 @@ const copyAssignedSlots = (table: HTMLElement, sourceRow: HTMLElement, row: HTML
       }
 
       copy.slot = slotName;
+
       copy.setAttribute('aria-hidden', 'true');
       copy.setAttribute('inert', '');
       table.append(copy);
@@ -133,11 +134,14 @@ const createPreview = (table: HTMLElement, viewport: HTMLElement, sourceRow: HTM
   preview.style.left = `${horizontalOffset}px`;
   preview.style.maxWidth = '100vw';
   preview.style.overflow = 'hidden';
+
   copyTable.setAttribute('part', 'table');
+
   copyTable.style.width = sourceTable === null || sourceTable === undefined
     ? '100%'
     : getComputedStyle(sourceTable).width;
   copyTable.style.transform = `translateX(${-horizontalOffset}px)`;
+
   body.append(row);
   copyTable.append(body);
   preview.append(copyTable);

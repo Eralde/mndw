@@ -14,18 +14,24 @@ let services: ReturnType<typeof createHostServices>;
 
 async function renderAt(path: string, state?: unknown): Promise<void> {
   vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+
   services = createHostServices();
+
   services.locale.initLocale();
 
   const router = services.router.create(services.registry);
 
   await router.navigate(path as '/', state === undefined ? undefined : {state});
+
   appState.authenticated = true;
   appState.ready = true;
   target = document.createElement('div');
+
   document.body.appendChild(target);
   defineMndwUi({overlay: services.overlay, initialLocale: services.locale.getLocale()});
+
   component = mount(App, {target, props: {services}});
+
   flushSync();
 }
 
@@ -37,10 +43,14 @@ describe('not-found page', () => {
   afterEach(async () => {
     await unmount(component);
     services.registry.clear();
+
     document.body.innerHTML = '';
+
     window.history.replaceState(null, '', '/');
+
     appState.authenticated = false;
     appState.ready = false;
+
     vi.unstubAllGlobals();
   });
 

@@ -139,11 +139,15 @@ class FakeWebSocket {
 }
 
 const client = (over?: Partial<BackendDescriptor>, fetchImpl?: typeof globalThis.fetch) =>
-  createBackendClient('demo', descriptor(over), {
-    fetch: fetchImpl ?? vi.fn(),
-    WebSocketCtor: FakeWebSocket as unknown as typeof WebSocket,
-    origin: 'https://host',
-  });
+  createBackendClient(
+    'demo',
+    descriptor(over),
+    {
+      fetch: fetchImpl ?? vi.fn(),
+      WebSocketCtor: FakeWebSocket as unknown as typeof WebSocket,
+      origin: 'https://host',
+    },
+  );
 
 const DAEMON_ERROR_HEADER = 'X-Mndw-Error';
 const BAD_REQUEST_COLLISION = {error: {code: 'BAD_REQUEST'}};
@@ -165,12 +169,16 @@ describe('createBackendClient onUnauthorized', () => {
     );
 
   const createClient = (fetchImpl: typeof globalThis.fetch, onUnauthorized: () => void) =>
-    createBackendClient('demo', descriptor(), {
-      fetch: fetchImpl,
-      WebSocketCtor: FakeWebSocket as unknown as typeof WebSocket,
-      origin: 'https://host',
-      onUnauthorized,
-    });
+    createBackendClient(
+      'demo',
+      descriptor(),
+      {
+        fetch: fetchImpl,
+        WebSocketCtor: FakeWebSocket as unknown as typeof WebSocket,
+        origin: 'https://host',
+        onUnauthorized,
+      },
+    );
 
   it('reports marked daemon 401 from fetch and preserves typed error', async () => {
     const onUnauthorized = vi.fn();
@@ -237,14 +245,20 @@ describe('createBackendClient.fetch', () => {
   it('overwrites CSRF header for unsafe routes and preserves no header for GET', async () => {
     const fetchImpl = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response('{}', {status: 200}));
 
-    await client({
-      routes: {submit: {transport: 'http', method: 'POST', path: 'submit'},
-        stats: {transport: 'http', method: 'GET', path: 'stats'}},
-    }, fetchImpl).fetch('submit', {headers: {'X-Mndw-Csrf': '0'}});
-    await client({
-      routes: {submit: {transport: 'http', method: 'POST', path: 'submit'},
-        stats: {transport: 'http', method: 'GET', path: 'stats'}},
-    }, fetchImpl).fetch('stats', {headers: {'X-Mndw-Csrf': '0'}});
+    await client(
+      {
+        routes: {submit: {transport: 'http', method: 'POST', path: 'submit'},
+          stats: {transport: 'http', method: 'GET', path: 'stats'}},
+      },
+      fetchImpl,
+    ).fetch('submit', {headers: {'X-Mndw-Csrf': '0'}});
+    await client(
+      {
+        routes: {submit: {transport: 'http', method: 'POST', path: 'submit'},
+          stats: {transport: 'http', method: 'GET', path: 'stats'}},
+      },
+      fetchImpl,
+    ).fetch('stats', {headers: {'X-Mndw-Csrf': '0'}});
     expect(new Headers(fetchImpl.mock.calls[0]?.[1]?.headers).get('X-Mndw-Csrf')).toBe('1');
     expect(new Headers(fetchImpl.mock.calls[1]?.[1]?.headers).get('X-Mndw-Csrf')).toBe('0');
   });
@@ -285,11 +299,15 @@ describe('createBackendClient.fetch', () => {
   });
 
   it('rejects all backend operations when the manifest has no backend declaration', async () => {
-    const noBackend = createBackendClient('demo', undefined, {
-      fetch: vi.fn(),
-      WebSocketCtor: FakeWebSocket as unknown as typeof WebSocket,
-      origin: 'https://host',
-    });
+    const noBackend = createBackendClient(
+      'demo',
+      undefined,
+      {
+        fetch: vi.fn(),
+        WebSocketCtor: FakeWebSocket as unknown as typeof WebSocket,
+        origin: 'https://host',
+      },
+    );
     let fetchPromise: Promise<Response> | undefined;
     let callPromise: Promise<unknown> | undefined;
     let statusPromise: Promise<unknown> | undefined;
@@ -403,9 +421,12 @@ describe('createBackendClient.fetch', () => {
     ] as const,
   )('maps daemon lifecycle code %s with retryable=%s', async (code, retryable) => {
     const fetchImpl = vi.fn().mockResolvedValue(
-      markedDaemonError({error: {code, message: 'Lifecycle request failed', detail: 'details'}}, {
-        status: 503,
-      }),
+      markedDaemonError(
+        {error: {code, message: 'Lifecycle request failed', detail: 'details'}},
+        {
+          status: 503,
+        },
+      ),
     );
 
     await expect(client(undefined, fetchImpl).fetch('stats')).rejects.toMatchObject({
@@ -442,10 +463,13 @@ describe('createBackendClient.fetch', () => {
     ] as const,
   )('maps %s with a valid retry delay', async (code, ErrorType) => {
     const fetchImpl = vi.fn().mockResolvedValue(
-      markedDaemonError({error: {code, message: 'x'}}, {
-        status: 503,
-        headers: {'Retry-After': '4'},
-      }),
+      markedDaemonError(
+        {error: {code, message: 'x'}},
+        {
+          status: 503,
+          headers: {'Retry-After': '4'},
+        },
+      ),
     );
 
     await expect(client(undefined, fetchImpl).fetch('stats')).rejects.toMatchObject({
@@ -458,10 +482,13 @@ describe('createBackendClient.fetch', () => {
 
   it.each([undefined, '', '-1', '1.5', 'soon'])('maps invalid retry delay %s to null', async (retryAfter) => {
     const fetchImpl = vi.fn().mockResolvedValue(
-      markedDaemonError({error: {code: 'BACKEND_STARTING', message: 'x'}}, {
-        status: 503,
-        headers: retryAfter === undefined ? undefined : {'Retry-After': retryAfter},
-      }),
+      markedDaemonError(
+        {error: {code: 'BACKEND_STARTING', message: 'x'}},
+        {
+          status: 503,
+          headers: retryAfter === undefined ? undefined : {'Retry-After': retryAfter},
+        },
+      ),
     );
 
     await expect(client(undefined, fetchImpl).fetch('stats')).rejects.toMatchObject({
@@ -473,15 +500,24 @@ describe('createBackendClient.fetch', () => {
 
   it('maps BACKEND_BLOCKED and parses its activation blockers from detail', async () => {
     const detail = [
-      {capability: 'persistent-rci-session:write', reason: 'not-granted'},
-      {capability: 'persistent-rci-session:write', reason: 'prerequisite-unavailable',
-        prerequisite: 'controller-token'},
+      {
+        capability: 'persistent-rci-session:write',
+        reason: 'not-granted',
+      },
+      {
+        capability: 'persistent-rci-session:write',
+        reason: 'prerequisite-unavailable',
+        prerequisite: 'controller-token',
+      },
     ];
     const fetchImpl = vi.fn().mockResolvedValue(
-      markedDaemonError({error: {code: 'BACKEND_BLOCKED', message: 'x', detail}}, {
-        status: 503,
-        headers: {'Retry-After': '2'},
-      }),
+      markedDaemonError(
+        {error: {code: 'BACKEND_BLOCKED', message: 'x', detail}},
+        {
+          status: 503,
+          headers: {'Retry-After': '2'},
+        },
+      ),
     );
 
     await expect(client(undefined, fetchImpl).fetch('stats')).rejects.toBeInstanceOf(BackendBlocked);
@@ -750,13 +786,17 @@ describe('createBackendClient.socket', () => {
     expect(BackendSocketCloseCode.disabled).toBeLessThanOrEqual(4999);
 
     return new Promise<void>((resolve) => {
-      socket.addEventListener('close', (event) => {
-        expect(event).toMatchObject({
-          code: BackendSocketCloseCode.disabled,
-          reason: 'DISABLED',
-        });
-        resolve();
-      }, {once: true});
+      socket.addEventListener(
+        'close',
+        (event) => {
+          expect(event).toMatchObject({
+            code: BackendSocketCloseCode.disabled,
+            reason: 'DISABLED',
+          });
+          resolve();
+        },
+        {once: true},
+      );
     });
   });
 
@@ -1039,11 +1079,15 @@ describe('command-free route descriptors', () => {
       approval: 'approved',
       enabled: true,
     } as unknown as BackendDescriptor;
-    const backend = createBackendClient('demo', routeDescriptor, {
-      fetch: fetchImpl,
-      WebSocketCtor: FakeWebSocket as unknown as typeof WebSocket,
-      origin: 'https://host',
-    });
+    const backend = createBackendClient(
+      'demo',
+      routeDescriptor,
+      {
+        fetch: fetchImpl,
+        WebSocketCtor: FakeWebSocket as unknown as typeof WebSocket,
+        origin: 'https://host',
+      },
+    );
 
     await backend.fetch('stats');
 

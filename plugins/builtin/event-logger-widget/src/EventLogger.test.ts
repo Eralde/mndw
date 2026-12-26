@@ -28,11 +28,14 @@ function mountLogger(storage?: PluginStorage): LoggerHarness {
 
   document.body.append(target);
 
-  const app = mount(EventLogger, {
-    target,
-    props: {events: fixture.context.events, i18n, storage: storage ?? fixture.context.storage.instance,
-      tile: fixture.context.tile},
-  });
+  const app = mount(
+    EventLogger,
+    {
+      target,
+      props: {events: fixture.context.events, i18n, storage: storage ?? fixture.context.storage.instance,
+        tile: fixture.context.tile},
+    },
+  );
 
   return {
     app,
@@ -107,6 +110,7 @@ function chooseCategory(target: HTMLElement, value: string): void {
   }
 
   select.value = value;
+
   select.dispatchEvent(new Event('change', {bubbles: true}));
   flushSync();
 }
@@ -116,6 +120,7 @@ function filterEvents(target: HTMLElement, value: string): void {
 
   if (input !== null) {
     input.value = value;
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
   }
 
@@ -139,11 +144,14 @@ it('translates visible accessibility labels', async () => {
   const fixture = createTestPluginContext({events: true});
   const target = document.createElement('div');
   const i18n = createTestI18n(messages);
-  const app = mount(EventLogger, {
-    target,
-    props: {events: fixture.context.events, i18n, storage: fixture.context.storage.instance,
-      tile: fixture.context.tile},
-  });
+  const app = mount(
+    EventLogger,
+    {
+      target,
+      props: {events: fixture.context.events, i18n, storage: fixture.context.storage.instance,
+        tile: fixture.context.tile},
+    },
+  );
 
   try {
     flushSync();
@@ -190,15 +198,18 @@ it('updates the host widget title when the locale changes', async () => {
 it('keeps filter separate from a wrapping toolbar actions group', async () => {
   const fixture = createTestPluginContext({events: true});
   const target = document.createElement('div');
-  const app = mount(EventLogger, {
-    target,
-    props: {
-      events: fixture.context.events,
-      i18n: createTestI18n(messages),
-      storage: fixture.context.storage.instance,
-      tile: fixture.context.tile,
+  const app = mount(
+    EventLogger,
+    {
+      target,
+      props: {
+        events: fixture.context.events,
+        i18n: createTestI18n(messages),
+        storage: fixture.context.storage.instance,
+        tile: fixture.context.tile,
+      },
     },
-  });
+  );
 
   try {
     flushSync();
@@ -223,15 +234,18 @@ it('asks the event stream for retained history explicitly', async () => {
   const fixture = createTestPluginContext({events: true});
   const selectSpy = vi.spyOn(fixture.context.events, 'select$');
   const target = document.createElement('div');
-  const app = mount(EventLogger, {
-    target,
-    props: {
-      events: fixture.context.events,
-      i18n: createTestI18n(messages),
-      storage: fixture.context.storage.instance,
-      tile: fixture.context.tile,
+  const app = mount(
+    EventLogger,
+    {
+      target,
+      props: {
+        events: fixture.context.events,
+        i18n: createTestI18n(messages),
+        storage: fixture.context.storage.instance,
+        tile: fixture.context.tile,
+      },
     },
-  });
+  );
 
   try {
     flushSync();
@@ -250,15 +264,18 @@ it('bounds capture oldest first, freezes while paused, clears locally, filters a
 
   document.body.append(target);
 
-  const app = mount(EventLogger, {
-    target,
-    props: {
-      events: fixture.context.events,
-      i18n: createTestI18n(messages),
-      storage: fixture.context.storage.instance,
-      tile: fixture.context.tile,
+  const app = mount(
+    EventLogger,
+    {
+      target,
+      props: {
+        events: fixture.context.events,
+        i18n: createTestI18n(messages),
+        storage: fixture.context.storage.instance,
+        tile: fixture.context.tile,
+      },
     },
-  });
+  );
   const emitWithoutFlush = (id: string): void => {
     fixture.emitEvent({
       id,
@@ -320,6 +337,7 @@ it('bounds capture oldest first, freezes while paused, clears locally, filters a
 
     if (captureFilter !== null) {
       captureFilter.value = 'captured';
+
       captureFilter.dispatchEvent(new Event('input', {bubbles: true}));
     }
 
@@ -535,6 +553,7 @@ it('keeps an expanded repeat group open when another identical event arrives', a
     }
 
     expanded.open = true;
+
     flushSync();
     harness.emit(repeatedWanEvent('repeat-2', 1002));
 
@@ -566,30 +585,35 @@ it('sticks to the bottom only while pinned, and jumps to the bottom on clear and
     Object.defineProperty(region, 'clientHeight', {configurable: true, value: 400});
 
     region.scrollTop = 200;
+
     harness.emit(wanEvent('scrolled-up'));
     await settle();
 
     expect(region.scrollTop).toBe(200);
 
     region.scrollTop = 600;
+
     harness.emit(wanEvent('pinned'));
     await settle();
 
     expect(region.scrollTop).toBeGreaterThanOrEqual(600);
 
     region.scrollTop = 0;
+
     clickButton(harness.target, 'Clear');
     await settle();
 
     expect(region.scrollTop).toBeGreaterThanOrEqual(600);
 
     region.scrollTop = 0;
+
     filterEvents(harness.target, 'nothing-matches');
     await settle();
 
     expect(region.scrollTop).toBeGreaterThanOrEqual(600);
 
     region.scrollTop = 0;
+
     chooseCategory(harness.target, 'wifi');
     await settle();
 

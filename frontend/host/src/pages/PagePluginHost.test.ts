@@ -159,7 +159,9 @@ async function setup(options: {
     pages.find((candidate) => candidate.entry.name === name)
   );
   window.history.replaceState(null, '', options.pathname ?? '/page-a');
+
   router = services.router.create(pluginRegistry);
+
   await router.navigate((options.pathname ?? '/page-a') as `/${string}`);
 
   const target = document.createElement('div');
@@ -167,10 +169,13 @@ async function setup(options: {
   document.body.appendChild(target);
   options.beforeMount?.(target);
 
-  const component = mount(PagePluginHost, {
-    target,
-    context: createHostServicesContext(services),
-  });
+  const component = mount(
+    PagePluginHost,
+    {
+      target,
+      context: createHostServicesContext(services),
+    },
+  );
 
   components.push(component);
   flushSync();
@@ -181,7 +186,9 @@ async function setup(options: {
 describe('PagePluginHost', () => {
   beforeEach(async () => {
     defineMndwUi();
+
     appState.hostInfo = null;
+
     replacePluginLoadStates([]);
     vi.mocked(retryPluginLoad).mockReset();
 
@@ -212,6 +219,7 @@ describe('PagePluginHost', () => {
     vi.clearAllMocks();
     replacePluginLoadStates([]);
     localStorage.clear();
+
     document.body.innerHTML = '';
     appState.hostInfo = null;
   });
@@ -279,6 +287,7 @@ describe('PagePluginHost', () => {
     const focusTarget = document.createElement('button');
 
     focusTarget.textContent = 'Current focus';
+
     target.append(focusTarget);
     focusTarget.focus();
 
@@ -302,6 +311,7 @@ describe('PagePluginHost', () => {
     const focusTarget = document.createElement('button');
 
     focusTarget.textContent = 'Content link';
+
     target.append(focusTarget);
     focusTarget.focus();
 
@@ -326,6 +336,7 @@ describe('PagePluginHost', () => {
     const badge = document.createElement('span');
 
     badge.textContent = 'Page A badge';
+
     slot.append(badge);
     pageHost.setActions([{id: 'refresh', icon: 'refresh-cw', label: 'Refresh', onClick: (): void => {}}]);
 
@@ -398,16 +409,20 @@ describe('PagePluginHost', () => {
     });
 
     router = services.router.create(pluginRegistry);
+
     await router.navigate('/page-a');
 
     const target = document.createElement('div');
 
     document.body.appendChild(target);
 
-    const component = mount(PagePluginHost, {
-      target,
-      context: createHostServicesContext(services),
-    });
+    const component = mount(
+      PagePluginHost,
+      {
+        target,
+        context: createHostServicesContext(services),
+      },
+    );
 
     components.push(component);
     flushSync();
@@ -498,6 +513,7 @@ describe('PagePluginHost', () => {
     const marker = document.createElement('span');
 
     marker.className = 'current-page-marker';
+
     createInstanceMock(pageA).mockReturnValueOnce(pending.promise);
     createInstanceMock(pageB).mockImplementationOnce((container) => {
       container.appendChild(marker);
@@ -663,7 +679,9 @@ describe('PagePluginHost', () => {
     // timers before mounting so nothing outside the host clock is faked.
     async function setupWithTimers(): Promise<{component: ReturnType<typeof mount>; target: HTMLElement}> {
       window.history.replaceState(null, '', '/page-a');
+
       router = services.router.create(pluginRegistry);
+
       await router.navigate('/page-a');
 
       vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
@@ -672,10 +690,13 @@ describe('PagePluginHost', () => {
 
       document.body.appendChild(target);
 
-      const component = mount(PagePluginHost, {
-        target,
-        context: createHostServicesContext(services),
-      });
+      const component = mount(
+        PagePluginHost,
+        {
+          target,
+          context: createHostServicesContext(services),
+        },
+      );
 
       components.push(component);
       flushSync();
@@ -748,6 +769,7 @@ describe('PagePluginHost', () => {
         const marker = document.createElement('div');
 
         marker.className = 'plugin-error-marker';
+
         container.appendChild(marker);
 
         return failing.promise;
@@ -1054,6 +1076,7 @@ describe('PagePluginHost', () => {
           defaultCatalog: {title: 'Catalog Title'},
         }),
       } as unknown as NonNullable<LoadedPage['catalog']>;
+
       vi.mocked(pluginRegistry).get.mockImplementation((name: string) =>
         name === 'page-a' ? labeled : name === 'page-b' ? pageB : undefined
       );
@@ -1074,6 +1097,7 @@ describe('PagePluginHost', () => {
         expect(notice?.shadowRoot?.textContent).not.toContain('Catalog Title');
 
         appState.locale = 'ru';
+
         flushSync();
         await notice?.updateComplete;
 
@@ -1103,7 +1127,9 @@ describe('PagePluginHost', () => {
       const newPage = pagePlugin('page-b', '/later');
 
       realRegistry.register(oldPage);
+
       router = swapServices.router.create(realRegistry);
+
       await router.navigate('/later');
 
       const target = document.createElement('div');

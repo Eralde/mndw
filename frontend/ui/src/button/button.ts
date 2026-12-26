@@ -300,14 +300,17 @@ export class MndwButton extends LitElement {
   declare public disabled: boolean;
   declare public type: 'button' | 'submit' | 'reset';
 
-  private readonly formState = new FormAssociatedController(this, {
-    isExplicitlyDisabled: () => this.disabled,
-    onReset: () => {},
-    onStateRestore: () => {},
-    onDisabledChange: () => {
-      this.requestUpdate();
+  private readonly formState = new FormAssociatedController(
+    this,
+    {
+      isExplicitlyDisabled: () => this.disabled,
+      onReset: () => {},
+      onStateRestore: () => {},
+      onDisabledChange: () => {
+        this.requestUpdate();
+      },
     },
-  });
+  );
 
   /**
    * The inner button is what assistive technology reports, so author ARIA on the host has to reach it. The
@@ -322,6 +325,7 @@ export class MndwButton extends LitElement {
     this.size = 'md';
     this.disabled = false;
     this.type = 'button';
+
     this.addEventListener('click', this.onClick);
   }
 
@@ -376,6 +380,7 @@ export class MndwButton extends LitElement {
     }
 
     inner.disabled = this.formState.effectiveDisabled;
+
     this.aria.sync(inner);
   }
 

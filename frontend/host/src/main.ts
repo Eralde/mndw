@@ -27,26 +27,32 @@ function isPluginSource(value: string | undefined): boolean {
 }
 
 function registerPluginErrorGuards(): void {
-  window.addEventListener('error', (event) => {
-    const message = typeof event.message === 'string' ? event.message : '';
-    const filename = typeof event.filename === 'string' ? event.filename : '';
-    const stack = event.error instanceof Error ? event.error.stack : '';
+  window.addEventListener(
+    'error',
+    (event) => {
+      const message = typeof event.message === 'string' ? event.message : '';
+      const filename = typeof event.filename === 'string' ? event.filename : '';
+      const stack = event.error instanceof Error ? event.error.stack : '';
 
-    if (isPluginSource(filename) || isPluginSource(stack) || isPluginSource(message)) {
-      console.error('[mndw] Plugin runtime error:', event.error || event.message);
-      event.preventDefault();
-    }
-  });
+      if (isPluginSource(filename) || isPluginSource(stack) || isPluginSource(message)) {
+        console.error('[mndw] Plugin runtime error:', event.error || event.message);
+        event.preventDefault();
+      }
+    },
+  );
 
-  window.addEventListener('unhandledrejection', (event) => {
-    const reason = event.reason;
-    const stack = reason instanceof Error ? reason.stack : String(reason);
+  window.addEventListener(
+    'unhandledrejection',
+    (event) => {
+      const reason = event.reason;
+      const stack = reason instanceof Error ? reason.stack : String(reason);
 
-    if (isPluginSource(stack)) {
-      console.error('[mndw] Plugin unhandled rejection:', reason);
-      event.preventDefault();
-    }
-  });
+      if (isPluginSource(stack)) {
+        console.error('[mndw] Plugin unhandled rejection:', reason);
+        event.preventDefault();
+      }
+    },
+  );
 }
 
 function mountApp(): void {

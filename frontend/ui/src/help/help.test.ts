@@ -85,6 +85,7 @@ describe('<mndw-help>', () => {
     expect(tooltip.placement).toBe('bottom');
 
     element.placement = 'right';
+
     await settle(element);
 
     expect(tooltip.placement).toBe('right');

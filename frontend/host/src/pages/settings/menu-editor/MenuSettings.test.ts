@@ -84,6 +84,7 @@ function pickIcon(value: string): void {
   }
 
   group.value = value;
+
   group.dispatchEvent(new Event('change', {bubbles: true}));
   flushSync();
 }
@@ -96,6 +97,7 @@ function typeTitle(title: string): void {
   }
 
   input.value = title;
+
   input.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }
@@ -125,6 +127,7 @@ afterEach(() => {
   void unmount(instance);
 
   document.body.innerHTML = '';
+
   window.localStorage.clear();
   vi.useRealTimers();
 });
@@ -164,6 +167,7 @@ describe('MenuSettings', () => {
     document.body.innerHTML = '';
 
     kit = createMenuKit({stored: LAYOUT});
+
     kit.mgmtClient.getMenu.mockReturnValue(new Promise(() => {}));
 
     const undo = vi.spyOn(kit.menu, 'undo');
@@ -183,6 +187,7 @@ describe('MenuSettings', () => {
     document.body.innerHTML = '';
 
     kit = createMenuKit({stored: LAYOUT});
+
     kit.mgmtClient.getMenu.mockReturnValue(new Promise(() => {}));
 
     ({instance, target} = kit.mountSettings());
@@ -235,6 +240,7 @@ describe('MenuSettings', () => {
     document.body.innerHTML = '';
 
     kit = createMenuKit({stored: LAYOUT});
+
     kit.mgmtClient.getMenu.mockRejectedValue(new Error('offline'));
 
     await kit.menu.load();
@@ -403,12 +409,15 @@ describe('MenuSettings', () => {
     void unmount(instance);
     document.body.innerHTML = '';
 
-    const groups = Array.from({length: MENU_LIMITS.maxGroups}, (_, index): MenuLayoutV1['items'][number] => ({
-      kind: 'group',
-      id: `g-${index}`,
-      title: `Group ${index}`,
-      items: [],
-    }));
+    const groups = Array.from(
+      {length: MENU_LIMITS.maxGroups},
+      (_, index): MenuLayoutV1['items'][number] => ({
+        kind: 'group',
+        id: `g-${index}`,
+        title: `Group ${index}`,
+        items: [],
+      }),
+    );
 
     await open({version: 1, items: [{kind: 'item', id: 'host:dashboard'}, ...groups]});
 
@@ -743,10 +752,13 @@ describe('MenuSettings icon library', () => {
     void unmount(instance);
     document.body.innerHTML = '';
     kit = createMenuKit({stored: WITH_UPLOAD, icons: [ROUTER]});
+
     kit.mgmtClient.getMenu.mockRejectedValue(new Error('offline'));
     await kit.menu.load();
     await kit.menu.loadIcons();
+
     ({instance, target} = kit.mountSettings());
+
     await settle();
     flushSync();
 
@@ -787,10 +799,13 @@ describe('MenuSettings icon library', () => {
     void unmount(instance);
     document.body.innerHTML = '';
     kit = createMenuKit({stored: LAYOUT});
+
     kit.mgmtClient.getMenuIcons.mockRejectedValue(new Error('offline'));
     await kit.menu.load();
     await kit.menu.loadIcons();
+
     ({instance, target} = kit.mountSettings());
+
     await settle();
     flushSync();
 

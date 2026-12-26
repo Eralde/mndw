@@ -45,6 +45,7 @@ beforeEach(() => {
 afterEach(() => {
   renameFailure.destination = undefined;
   cleanupFailure.path = undefined;
+
   rmSync(root, {recursive: true, force: true});
 });
 
@@ -91,6 +92,7 @@ describe('promoteDirectory promotion', () => {
 
     makeDir(destination, 'old');
     makeDir(source, 'new');
+
     renameFailure.destination = `${destination}.previous`;
 
     expect(() => promoteDirectory(source, destination)).toThrow('simulated backup rename failure');
@@ -122,6 +124,7 @@ describe('promoteDirectory rollback and cleanup', () => {
 
     makeDir(destination, 'old');
     makeDir(source, 'new');
+
     cleanupFailure.path = backup;
 
     expect(() => promoteDirectory(source, destination)).toThrow('simulated backup cleanup failure');

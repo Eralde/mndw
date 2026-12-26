@@ -240,9 +240,12 @@ describe('details rows of tunnel, IPv4-over-IPv6 and plugged-in connections', ()
   };
 
   it('lists the protocol, the lower interface and the server of a PPPoE connection', () => {
-    const rows = rowsOf(connectionOf('PPPoE0', tunnel), {
-      routes: [{destination: '0.0.0.0/0', gateway: '100.64.0.1', interface: 'PPPoE0', metric: 1}],
-    });
+    const rows = rowsOf(
+      connectionOf('PPPoE0', tunnel),
+      {
+        routes: [{destination: '0.0.0.0/0', gateway: '100.64.0.1', interface: 'PPPoE0', metric: 1}],
+      },
+    );
 
     expect(rows).toMatchObject({
       protocol: 'PPPoE',
@@ -254,9 +257,12 @@ describe('details rows of tunnel, IPv4-over-IPv6 and plugged-in connections', ()
   });
 
   it('adds the tunnel rows and takes the gateway of the child when the parent has no default route', () => {
-    const rows = rowsOf(connectionOf(GIGABIT, dsLite), {
-      routes: [{destination: '0.0.0.0/0', gateway: '192.0.0.1', interface: 'GigabitEthernet1/DsLite0', metric: 1}],
-    });
+    const rows = rowsOf(
+      connectionOf(GIGABIT, dsLite),
+      {
+        routes: [{destination: '0.0.0.0/0', gateway: '192.0.0.1', interface: 'GigabitEthernet1/DsLite0', metric: 1}],
+      },
+    );
 
     expect(rows['ip46-type']).toBe('DS-Lite');
     expect(rows['ip46-remote']).toBe('2001:db8::1');

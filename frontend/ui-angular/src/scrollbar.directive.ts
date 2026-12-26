@@ -44,6 +44,7 @@ export class MndwScrollbarDirective implements AfterViewInit, OnChanges, OnDestr
 
   public ngOnDestroy(): void {
     this.attached?.();
+
     this.attached = null;
   }
 }

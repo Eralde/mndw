@@ -134,7 +134,9 @@ export class ToastStore {
       }
 
       this.clearTimer(current.id);
+
       this.toasts[keyedIndex] = createStoredToast(current.id, options, variant, duration);
+
       this.startTimer(current.id, duration);
 
       return current.id;
@@ -202,6 +204,7 @@ export class ToastStore {
   /** Adjust the concurrent cap (the ToastHost sets a lower value on mobile). */
   public setMaxToasts(max: number): void {
     this.maxToasts = Math.max(1, Math.trunc(max));
+
     this.enforceCap();
   }
 

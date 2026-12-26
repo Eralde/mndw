@@ -48,24 +48,29 @@ function openTrap(id: string): void {
   }
 
   element.hidden = false;
+
   open.push({element, trap: createFocusTrap(element)});
 }
 
 document.getElementById('open-outer')?.addEventListener('click', () => openTrap('outer'));
 document.getElementById('open-inner')?.addEventListener('click', () => openTrap('inner'));
-document.addEventListener('keydown', (event) => {
-  if (event.key !== 'Escape') {
-    return;
-  }
+document.addEventListener(
+  'keydown',
+  (event) => {
+    if (event.key !== 'Escape') {
+      return;
+    }
 
-  const top = open.pop();
+    const top = open.pop();
 
-  if (!top) {
-    return;
-  }
+    if (!top) {
+      return;
+    }
 
-  top.element.hidden = true;
-  top.trap.deactivate();
-});
+    top.element.hidden = true;
+
+    top.trap.deactivate();
+  },
+);
 
 document.documentElement.dataset.ready = 'true';

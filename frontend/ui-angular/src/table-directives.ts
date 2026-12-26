@@ -63,6 +63,7 @@ export class MndwCellDirective<Row = unknown, Value = unknown> {
       return {
         mount(cellContext) {
           assign(cellContext);
+
           view = viewContainerRef.createEmbeddedView(templateRef, context);
 
           for (const node of view.rootNodes) {
@@ -81,6 +82,7 @@ export class MndwCellDirective<Row = unknown, Value = unknown> {
         },
         destroy() {
           view?.destroy();
+
           view = undefined;
         },
       };

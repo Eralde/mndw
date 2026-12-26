@@ -35,13 +35,16 @@ function createPluginStorageChannel(): BroadcastChannel | undefined {
   try {
     const channel = new BroadcastChannel(PLUGIN_STORAGE_CHANNEL_NAME);
 
-    channel.addEventListener('message', (event: MessageEvent<unknown>) => {
-      const message = event.data as {type?: unknown; pluginName?: unknown} | null;
+    channel.addEventListener(
+      'message',
+      (event: MessageEvent<unknown>) => {
+        const message = event.data as {type?: unknown; pluginName?: unknown} | null;
 
-      if (message?.type === 'invalidate' && typeof message.pluginName === 'string') {
-        invalidatePluginStorage(message.pluginName);
-      }
-    });
+        if (message?.type === 'invalidate' && typeof message.pluginName === 'string') {
+          invalidatePluginStorage(message.pluginName);
+        }
+      },
+    );
     (channel as BroadcastChannel & {unref?: () => void}).unref?.();
 
     return channel;

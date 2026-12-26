@@ -35,8 +35,10 @@ describe('mountComponentInOverlay', () => {
 
   beforeEach(() => {
     TestBed.configureTestingModule({});
+
     appRef = TestBed.inject(ApplicationRef);
     target = document.createElement('div');
+
     document.body.appendChild(target);
   });
 

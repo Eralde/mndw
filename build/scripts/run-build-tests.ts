@@ -60,16 +60,19 @@ function run(command: string, args: string[]): boolean {
 
 function runBuildTests(): void {
   let failed = false;
-  const vitestPassed = run('pnpm', [
-    '--filter',
-    '@mndw/palette-tools',
-    'exec',
-    'vitest',
-    'run',
-    '--root',
-    '../..',
-    ...BUILD_VITEST_FILES,
-  ]);
+  const vitestPassed = run(
+    'pnpm',
+    [
+      '--filter',
+      '@mndw/palette-tools',
+      'exec',
+      'vitest',
+      'run',
+      '--root',
+      '../..',
+      ...BUILD_VITEST_FILES,
+    ],
+  );
 
   if (!vitestPassed) {
     failed = true;

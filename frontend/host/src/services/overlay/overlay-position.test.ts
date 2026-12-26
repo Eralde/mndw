@@ -28,10 +28,14 @@ const CONTENT: Size = {width: 200, height: 120};
 function anchorWithRect(rect: RectValues): HTMLElement {
   const anchor = document.createElement('button');
 
-  Object.defineProperty(anchor, 'getBoundingClientRect', {
-    configurable: true,
-    value: () => rect,
-  });
+  Object.defineProperty(
+    anchor,
+    'getBoundingClientRect',
+    {
+      configurable: true,
+      value: () => rect,
+    },
+  );
 
   return anchor;
 }
@@ -165,13 +169,16 @@ describe('host overlay positioning characterization', () => {
   });
 
   it('preserves explicit numeric and CSS sizing', () => {
-    expect(resolveSizing('popover', {
-      kind: 'popover',
-      width: 320,
-      height: '40vh',
-      maxWidth: 640,
-      maxHeight: '80vh',
-    })).toEqual({
+    expect(resolveSizing(
+      'popover',
+      {
+        kind: 'popover',
+        width: 320,
+        height: '40vh',
+        maxWidth: 640,
+        maxHeight: '80vh',
+      },
+    )).toEqual({
       width: '320px',
       height: '40vh',
       maxWidth: '640px',

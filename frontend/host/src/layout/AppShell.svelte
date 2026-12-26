@@ -112,7 +112,9 @@ async function retryPluginLoad(): Promise<void> {
     // The remount destroyed the focused Retry button; restore focus to the new one.
     if (hadFocus) {
       await tick();
+
       const retryButton = alertElement?.querySelector<HTMLElement>('mndw-button');
+
       retryButton?.shadowRoot?.querySelector<HTMLButtonElement>('button')?.focus();
     }
   }

@@ -13,8 +13,10 @@ export function mount(root: HTMLElement): void {
 
   chart.setAttribute('value-label', 'Radio utilization');
   chart.setAttribute('aria-label', 'Radio utilization history');
+
   chart.style.width = '100%';
   chart.max = 100;
   chart.points = points;
+
   root.appendChild(chart);
 }

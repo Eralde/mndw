@@ -32,7 +32,9 @@ export const measureStickyBase = (doc: Document = document): StickyBase | null =
     + `visibility: hidden; padding: ${PROBE_PADDING_PX}px;`;
   scroller.innerHTML = '<div style="position: sticky; inset: 0 auto auto 0; inline-size: 0; block-size: 0"></div>'
     + `<div style="inline-size: ${PROBE_SIZE_PX * 4}px; block-size: ${PROBE_SIZE_PX * 4}px"></div>`;
+
   (doc.body ?? doc.documentElement).append(scroller);
+
   scroller.scrollTop = PROBE_SCROLL_PX;
   scroller.scrollLeft = PROBE_SCROLL_PX;
 

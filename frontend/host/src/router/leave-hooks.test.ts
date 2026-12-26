@@ -21,6 +21,7 @@ class FakeHistory implements HistoryPositionAdapter {
     }
 
     this.state = state;
+
     window.dispatchEvent(new PopStateEvent('popstate'));
   }
 }
@@ -81,6 +82,7 @@ it('throws the held sentinel only when the guard service holds navigation', () =
   expect(() => hooks.beforeLoad?.(context())).toThrow();
 
   hold = false;
+
   expect(() => hooks.beforeLoad?.(context())).not.toThrow();
 });
 
@@ -127,14 +129,17 @@ it('uses the captured raw query and hash when retrying a held link', () => {
   expect(() => hooks.beforeLoad?.(context({pathname: '/settings', search: {node: 7}, hash: '#details'}))).toThrow();
   proceed?.();
 
-  expect(navigate).toHaveBeenCalledWith('/settings', {
-    search: '?node=007',
-    hash: '#details',
-    replace: undefined,
-    state: undefined,
-    scrollToTop: undefined,
-    viewTransition: undefined,
-  });
+  expect(navigate).toHaveBeenCalledWith(
+    '/settings',
+    {
+      search: '?node=007',
+      hash: '#details',
+      replace: undefined,
+      state: undefined,
+      scrollToTop: undefined,
+      viewTransition: undefined,
+    },
+  );
   expect(request).toHaveBeenCalledWith(
     {key: 'push:/settings?node=7#details', plugin: null},
     expect.any(Function),
@@ -167,7 +172,9 @@ it('replays an immediately allowed traversal only after the restore popstate arr
   const historyPosition = new HistoryPosition(history, () => 'segment');
 
   historyPosition.afterLoad({replace: false, traversal: false});
+
   history.state = {};
+
   historyPosition.afterLoad({replace: false, traversal: false});
 
   let replay: (() => void) | undefined;
@@ -207,6 +214,7 @@ it('replays an immediately allowed traversal only after the restore popstate arr
 
   try {
     history.state = stateAt(0);
+
     window.dispatchEvent(new PopStateEvent('popstate'));
 
     expect(history.go).toHaveBeenNthCalledWith(1, 1);
@@ -229,9 +237,13 @@ it('computes a replay delta from the current position after an own-page push', (
   const historyPosition = new HistoryPosition(history, () => 'segment');
 
   historyPosition.afterLoad({replace: false, traversal: false});
+
   history.state = {};
+
   historyPosition.afterLoad({replace: false, traversal: false});
+
   history.state = {};
+
   historyPosition.afterLoad({replace: false, traversal: false});
 
   let replay: (() => void) | undefined;
@@ -271,6 +283,7 @@ it('computes a replay delta from the current position after an own-page push', (
 
   try {
     history.state = stateAt(1);
+
     window.dispatchEvent(new PopStateEvent('popstate'));
     history.deliverGo(stateAt(2));
 
@@ -305,6 +318,7 @@ it('syncs the live history stamp before a normal navigation after an aborted tra
   });
 
   historyPosition.afterLoad({replace: false, traversal: false});
+
   history.state = stateAt(3);
 
   const nextRoute = context({pathname: '/settings'});
@@ -321,8 +335,11 @@ it('restores a held traversal using the stamped destination and live location', 
   const historyPosition = new HistoryPosition(history, () => 'segment');
 
   historyPosition.afterLoad({replace: false, traversal: false});
+
   history.state = {};
+
   historyPosition.afterLoad({replace: false, traversal: false});
+
   history.state = {mndwHistory: {segment: 'segment', position: 0}};
 
   const request = vi.fn((): 'held' => 'held');

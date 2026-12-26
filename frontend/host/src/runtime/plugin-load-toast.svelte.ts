@@ -54,16 +54,19 @@ function showFailureToast(
   retryPlugin: RetryPlugin,
   isCurrent: IsCurrent,
 ): void {
-  toast.error(message(), {
-    key: PLUGIN_LOAD_TOAST_KEY,
-    getMessage: message,
-    action: {
-      label: hostT('common.retry'),
-      getLabel: () => hostT('common.retry'),
-      busy: isRetryBusy(),
-      onAction: () => retryFailedPlugins(toast, retryPlugin, isCurrent),
+  toast.error(
+    message(),
+    {
+      key: PLUGIN_LOAD_TOAST_KEY,
+      getMessage: message,
+      action: {
+        label: hostT('common.retry'),
+        getLabel: () => hostT('common.retry'),
+        busy: isRetryBusy(),
+        onAction: () => retryFailedPlugins(toast, retryPlugin, isCurrent),
+      },
     },
-  });
+  );
 }
 
 async function retryFailedPlugins(toast: ToastStore, retryPlugin: RetryPlugin, isCurrent: IsCurrent): Promise<void> {
@@ -73,6 +76,7 @@ async function retryFailedPlugins(toast: ToastStore, retryPlugin: RetryPlugin, i
 
   batchRetrying = true;
   retryOccurred = true;
+
   syncPluginLoadFailureToast(toast, retryPlugin, isCurrent);
 
   const names = failedPlugins().map(({name}) => name);
@@ -90,6 +94,7 @@ async function retryFailedPlugins(toast: ToastStore, retryPlugin: RetryPlugin, i
   }
 
   batchRetrying = false;
+
   syncPluginLoadFailureToast(toast, retryPlugin, isCurrent);
 }
 
@@ -102,6 +107,7 @@ export function syncPluginLoadFailureToast(toast: ToastStore, retryPlugin: Retry
 
   if (failed.length > 0) {
     const failedNames = failed.map(({name}) => name);
+
     showFailureToast(toast, () => failureMessage(failedNames), retryPlugin, isCurrent);
 
     return;
@@ -118,10 +124,14 @@ export function syncPluginLoadFailureToast(toast: ToastStore, retryPlugin: Retry
   }
 
   if (retryOccurred) {
-    toast.success(hostT('plugin-load.loaded'), {
-      key: PLUGIN_LOAD_TOAST_KEY,
-      duration: 4000,
-    });
+    toast.success(
+      hostT('plugin-load.loaded'),
+      {
+        key: PLUGIN_LOAD_TOAST_KEY,
+        duration: 4000,
+      },
+    );
+
     retryOccurred = false;
 
     return;
@@ -134,12 +144,14 @@ export function syncPluginLoadFailureToast(toast: ToastStore, retryPlugin: Retry
 export function beginPluginLoadRetry(toast: ToastStore, retryPlugin: RetryPlugin, isCurrent: IsCurrent): void {
   activeRetryCount += 1;
   retryOccurred = true;
+
   syncPluginLoadFailureToast(toast, retryPlugin, isCurrent);
 }
 
 /** Ends one retry after its load state has been updated. */
 export function finishPluginLoadRetry(toast: ToastStore, retryPlugin: RetryPlugin, isCurrent: IsCurrent): void {
   activeRetryCount = Math.max(0, activeRetryCount - 1);
+
   syncPluginLoadFailureToast(toast, retryPlugin, isCurrent);
 }
 
@@ -149,6 +161,7 @@ export function resetPluginLoadFailureToast(toast: ToastStore): number {
   activeRetryCount = 0;
   batchRetrying = false;
   retryOccurred = false;
+
   toast.dismissKey(PLUGIN_LOAD_TOAST_KEY);
 
   return toastOwnerGeneration;
@@ -163,5 +176,6 @@ export function dismissPluginLoadFailureToast(toast: ToastStore, ownerGeneration
   activeRetryCount = 0;
   batchRetrying = false;
   retryOccurred = false;
+
   toast.dismissKey(PLUGIN_LOAD_TOAST_KEY);
 }

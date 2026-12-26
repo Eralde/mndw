@@ -111,6 +111,7 @@ export class PageRouteController {
     }
 
     this.currentChildPath = normalizedPath;
+
     this.childPathSubject.next(normalizedPath);
   }
 
@@ -120,6 +121,7 @@ export class PageRouteController {
     }
 
     this.completed = true;
+
     this.childPathSubject.complete();
   }
 
@@ -138,12 +140,15 @@ export class PageRouteController {
     const location = this.deps.getLocation();
 
     try {
-      await this.deps.navigate(`${this.baseRoute}${normalizedPath}`, {
-        replace: options?.replace ?? false,
-        search: location.search,
-        hash: location.hash,
-        scrollToTop: options?.scrollToTop === false ? false : 'auto',
-      });
+      await this.deps.navigate(
+        `${this.baseRoute}${normalizedPath}`,
+        {
+          replace: options?.replace ?? false,
+          search: location.search,
+          hash: location.hash,
+          scrollToTop: options?.scrollToTop === false ? false : 'auto',
+        },
+      );
     } catch (cause) {
       throw new PageRouteError('NAVIGATION_FAILED', `Navigation to "${normalizedPath}" failed`, {cause});
     }

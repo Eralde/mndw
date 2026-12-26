@@ -156,6 +156,7 @@ function addGridWidget(pluginName: string, size = {w: 4, h: 2}, instanceId = `${
   const content = document.createElement('div');
 
   content.className = 'grid-stack-item-content';
+
   gridItem.appendChild(content);
   document.body.append(gridItem);
   Object.assign(gridItem, {gridstackNode: {id: `widget-${instanceId}`, ...size}});
@@ -202,11 +203,14 @@ function mountResolvedWidget(body: HTMLElement, plugin: LoadedPlugin, context: u
 }
 
 function labelledWidget(name: string, text: string): LoadedPlugin {
-  return widgetPlugin(name, (container) => {
-    container.textContent = text;
+  return widgetPlugin(
+    name,
+    (container) => {
+      container.textContent = text;
 
-    return noop();
-  });
+      return noop();
+    },
+  );
 }
 
 const LIST_I18N = {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}};
@@ -273,6 +277,7 @@ describe('tile controller', () => {
     vi.clearAllMocks();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+
     document.body.innerHTML = '';
   });
 
@@ -316,23 +321,26 @@ describe('tile controller', () => {
       events.push(`resize:${size.w}x${size.h}`);
     });
 
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('traffic', () => {
-      events.push('createInstance');
+    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin(
+      'traffic',
+      () => {
+        events.push('createInstance');
 
-      const instance = {unmount: vi.fn(), onResize};
+        const instance = {unmount: vi.fn(), onResize};
 
-      if (asyncMount) {
-        return Promise.resolve(instance).then((resolved) => {
-          events.push('resolved');
+        if (asyncMount) {
+          return Promise.resolve(instance).then((resolved) => {
+            events.push('resolved');
 
-          return resolved;
-        });
-      }
+            return resolved;
+          });
+        }
 
-      events.push('resolved');
+        events.push('resolved');
 
-      return instance;
-    }));
+        return instance;
+      },
+    ));
 
     if (asyncMount) {
       mountWidgetTile.mockImplementation(mountResolvedWidget);
@@ -342,6 +350,7 @@ describe('tile controller', () => {
     const content = document.createElement('div');
 
     content.className = 'grid-stack-item-content';
+
     gridItem.appendChild(content);
     Object.assign(gridItem, {gridstackNode: {id: 'widget-traffic:1', w: 4, h: 2}});
 
@@ -538,16 +547,22 @@ describe('tile controller', () => {
   it('keeps remounted contexts bound to the controller current tile fit handler', async () => {
     let firstTile: PluginContext['tile'];
     let remountedTile: PluginContext['tile'];
-    const prior = widgetPlugin('traffic', (_container, context) => {
-      firstTile = context.tile;
+    const prior = widgetPlugin(
+      'traffic',
+      (_container, context) => {
+        firstTile = context.tile;
 
-      return noop();
-    });
-    const next = widgetPlugin('traffic', (_container, context) => {
-      remountedTile = context.tile;
+        return noop();
+      },
+    );
+    const next = widgetPlugin(
+      'traffic',
+      (_container, context) => {
+        remountedTile = context.tile;
 
-      return noop();
-    });
+        return noop();
+      },
+    );
 
     vi.mocked(pluginRegistry).get.mockReturnValue(prior);
 
@@ -561,6 +576,7 @@ describe('tile controller', () => {
     const fitHeight = vi.fn();
 
     controller.fitHeightHandler = fitHeight;
+
     firstTile?.fitHeight();
 
     expect(fitHeight).toHaveBeenCalledOnce();
@@ -577,7 +593,9 @@ describe('tile controller', () => {
 
     vi.mocked(pluginRegistry).get.mockReturnValue(next);
     addGridWidget('traffic');
+
     controller.fitHeightHandler = fitHeight;
+
     remountedTile?.fitHeight();
 
     expect(fitHeight).toHaveBeenCalledTimes(2);
@@ -588,17 +606,21 @@ describe('tile controller', () => {
   it('mounts a widget that attaches a shadow root to its container inside a body that draws the bar', () => {
     let widgetRoot: ShadowRoot | undefined;
 
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('shadowed', (container) => {
-      const slotted = document.createElement('span');
+    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin(
+      'shadowed',
+      (container) => {
+        const slotted = document.createElement('span');
 
-      widgetRoot = container.attachShadow({mode: 'open'});
-      widgetRoot.innerHTML = '<p>inside</p><slot name="value"></slot>';
-      slotted.slot = 'value';
-      slotted.textContent = '42';
-      container.append(slotted);
+        widgetRoot = container.attachShadow({mode: 'open'});
+        widgetRoot.innerHTML = '<p>inside</p><slot name="value"></slot>';
+        slotted.slot = 'value';
+        slotted.textContent = '42';
 
-      return noop();
-    }));
+        container.append(slotted);
+
+        return noop();
+      },
+    ));
 
     const controller = ensureTileController(pluginContextServices, pluginRegistry, 'shadowed', 'shadowed:1', vi.fn());
     const body = controller?.body;
@@ -689,11 +711,14 @@ describe('tile controller', () => {
   it('mounts a page tile with a widget context and tile title setter', () => {
     let capturedContext: PluginContext | undefined;
 
-    vi.mocked(pluginRegistry).get.mockReturnValue(pageWidgetPlugin('backup', (_container, context) => {
-      capturedContext = context;
+    vi.mocked(pluginRegistry).get.mockReturnValue(pageWidgetPlugin(
+      'backup',
+      (_container, context) => {
+        capturedContext = context;
 
-      return noop();
-    }));
+        return noop();
+      },
+    ));
 
     const controller = ensureTileController(pluginContextServices, pluginRegistry, 'backup', 'backup:1', vi.fn());
 
@@ -863,11 +888,14 @@ describe('tile controller', () => {
   });
 
   it('unmounts a removed widget into a removable placeholder without retry', async () => {
-    const plugin = widgetPlugin('vanishing', (container) => {
-      container.textContent = 'Mounted widget';
+    const plugin = widgetPlugin(
+      'vanishing',
+      (container) => {
+        container.textContent = 'Mounted widget';
 
-      return noop();
-    });
+        return noop();
+      },
+    );
     const onRemove = vi.fn();
 
     replacePluginLoadStates([plugin.entry]);
@@ -915,17 +943,20 @@ describe('tile controller', () => {
     const handles: Array<{dispose: ReturnType<typeof vi.fn>}> = [];
     const retryResize = vi.fn();
 
-    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin('mount-retry', (container, context) => {
-      contexts.push(context);
+    vi.mocked(pluginRegistry).get.mockReturnValue(widgetPlugin(
+      'mount-retry',
+      (container, context) => {
+        contexts.push(context);
 
-      if (contexts.length === 1) {
-        return Promise.reject(new Error('initialization failed'));
-      }
+        if (contexts.length === 1) {
+          return Promise.reject(new Error('initialization failed'));
+        }
 
-      container.textContent = 'Mounted after retry';
+        container.textContent = 'Mounted after retry';
 
-      return {unmount: vi.fn(), onResize: retryResize};
-    }));
+        return {unmount: vi.fn(), onResize: retryResize};
+      },
+    ));
     mountWidgetTile.mockImplementation((body: HTMLElement, plugin: LoadedPlugin, context: unknown) => {
       const result = plugin.module.createInstance(body, (context as {context: PluginContext}).context);
       let mounted: PluginInstance | null = null;
@@ -1083,10 +1114,13 @@ describe('tile controller', () => {
   });
 
   it('passes a fresh tile header context through the shared remount factory', async () => {
-    const plugin = widgetPlugin('traffic', (_container, context) => ({
-      unmount: vi.fn(),
-      context,
-    } as unknown as PluginInstance));
+    const plugin = widgetPlugin(
+      'traffic',
+      (_container, context) => ({
+        unmount: vi.fn(),
+        context,
+      } as unknown as PluginInstance),
+    );
 
     vi.mocked(pluginRegistry).get.mockReturnValue(plugin);
 
@@ -1183,16 +1217,22 @@ describe('tile controller', () => {
   it('remountWidgetTiles preserves controllers on success and rolls back on failure', async () => {
     const beforeResize = vi.fn();
     const afterResize = vi.fn();
-    const before = widgetPlugin('traffic', (container) => {
-      container.textContent = 'before';
+    const before = widgetPlugin(
+      'traffic',
+      (container) => {
+        container.textContent = 'before';
 
-      return {unmount: vi.fn(), onResize: beforeResize};
-    });
-    const after = widgetPlugin('traffic', (container) => {
-      container.textContent = 'after';
+        return {unmount: vi.fn(), onResize: beforeResize};
+      },
+    );
+    const after = widgetPlugin(
+      'traffic',
+      (container) => {
+        container.textContent = 'after';
 
-      return {unmount: vi.fn(), onResize: afterResize};
-    });
+        return {unmount: vi.fn(), onResize: afterResize};
+      },
+    );
 
     vi.mocked(pluginRegistry).get.mockReturnValue(before);
 
@@ -1224,9 +1264,12 @@ describe('tile controller', () => {
     expect(afterResize).toHaveBeenCalledOnce();
     expect(afterResize).toHaveBeenCalledWith({w: 4, h: 2});
 
-    const failing = widgetPlugin('traffic', () => {
-      throw new Error('boom');
-    });
+    const failing = widgetPlugin(
+      'traffic',
+      () => {
+        throw new Error('boom');
+      },
+    );
     const rollback = await remountWidgetTiles(
       pluginContextServices,
       pluginRegistry,
@@ -1248,13 +1291,16 @@ describe('tile controller', () => {
     }
 
     function recordingWidget(name: string, seen: unknown[]): LoadedPlugin {
-      return widgetPlugin(name, (container, context) => {
-        const tile = (context as {tile: {size: unknown}}).tile;
+      return widgetPlugin(
+        name,
+        (container, context) => {
+          const tile = (context as {tile: {size: unknown}}).tile;
 
-        seen.push({connected: container.isConnected, size: tile.size, widthAttr: container.dataset.mndwTileWidth});
+          seen.push({connected: container.isConnected, size: tile.size, widthAttr: container.dataset.mndwTileWidth});
 
-        return noop();
-      });
+          return noop();
+        },
+      );
     }
 
     it('lets createInstance see a connected container with its measured size on desktop', () => {
@@ -1287,10 +1333,18 @@ describe('tile controller', () => {
       document.body.append(shell);
       measureConnectedAs({width: 340, height: 900});
       vi.mocked(pluginRegistry).get.mockReturnValue(recordingWidget('clock', seen));
-      ensureTileController(pluginContextServices, pluginRegistry, 'clock', 'clock:1', vi.fn(), undefined, {
-        layout: 'mobile',
-        attach: (frame) => shell.append(frame),
-      });
+      ensureTileController(
+        pluginContextServices,
+        pluginRegistry,
+        'clock',
+        'clock:1',
+        vi.fn(),
+        undefined,
+        {
+          layout: 'mobile',
+          attach: (frame) => shell.append(frame),
+        },
+      );
 
       expect(seen).toEqual([
         {

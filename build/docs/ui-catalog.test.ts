@@ -245,23 +245,26 @@ describe('UI component reference coverage', () => {
   });
 
   it('documents table state, event, rendering, and virtualization APIs', () => {
-    expectReferenceContains('table', [
-      'mndwselectionchange',
-      'mndwrowreorder',
-      'expandable',
-      'sticky',
-      'virtual',
-      'column-menu-panel-class',
-      'scrollToRow()',
-      'viewport',
-      'error',
-      'data-mndw-layout-inactive="virtual"',
-      'data-mndw-sticky-inactive',
-      'RTL',
-      'CellRenderer',
-      '@mndw/ui-svelte',
-      'mndw-table-controls',
-    ]);
+    expectReferenceContains(
+      'table',
+      [
+        'mndwselectionchange',
+        'mndwrowreorder',
+        'expandable',
+        'sticky',
+        'virtual',
+        'column-menu-panel-class',
+        'scrollToRow()',
+        'viewport',
+        'error',
+        'data-mndw-layout-inactive="virtual"',
+        'data-mndw-sticky-inactive',
+        'RTL',
+        'CellRenderer',
+        '@mndw/ui-svelte',
+        'mndw-table-controls',
+      ],
+    );
   });
 });
 

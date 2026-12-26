@@ -23,23 +23,32 @@ function readTarMembers(contents: Buffer): Promise<TarMember[]> {
     archive.once('error', reject);
   });
 
-  archive.on('entry', (header, stream, next) => {
-    const chunks: Buffer[] = [];
+  archive.on(
+    'entry',
+    (header, stream, next) => {
+      const chunks: Buffer[] = [];
 
-    stream.on('data', (chunk: unknown) => {
-      if (!Buffer.isBuffer(chunk)) {
-        archive.destroy(new TypeError('tar-stream emitted a non-buffer archive entry chunk'));
+      stream.on(
+        'data',
+        (chunk: unknown) => {
+          if (!Buffer.isBuffer(chunk)) {
+            archive.destroy(new TypeError('tar-stream emitted a non-buffer archive entry chunk'));
 
-        return;
-      }
+            return;
+          }
 
-      chunks.push(chunk);
-    });
-    stream.once('end', () => {
-      members.push({name: header.name, type: header.type, content: Buffer.concat(chunks)});
-      next();
-    });
-  });
+          chunks.push(chunk);
+        },
+      );
+      stream.once(
+        'end',
+        () => {
+          members.push({name: header.name, type: header.type, content: Buffer.concat(chunks)});
+          next();
+        },
+      );
+    },
+  );
   archive.end(contents);
 
   return finished.then(() => members);

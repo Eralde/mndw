@@ -110,7 +110,9 @@ describe('MwsNodesTableComponent', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     testI18n = createTestI18n(enCatalog);
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('nodes-table.component.html')) {
         return Promise.resolve(tableTemplate);
@@ -370,6 +372,7 @@ describe('MwsNodesTableComponent', () => {
     }
 
     input.value = 'node b';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await settle(table);
@@ -378,6 +381,7 @@ describe('MwsNodesTableComponent', () => {
     expect(table.querySelector('.node-name')?.textContent).toContain('Node B');
 
     input.value = '';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await settle(table);

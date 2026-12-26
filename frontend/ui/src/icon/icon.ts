@@ -69,6 +69,7 @@ export class MndwIcon extends LitElement {
 
   constructor() {
     super();
+
     this.name = '';
     this.label = '';
   }
@@ -82,13 +83,17 @@ export class MndwIcon extends LitElement {
   public override connectedCallback(): void {
     super.connectedCallback();
     this._unsubscribe?.();
+
     this._unsubscribe = subscribeIconSpriteUrl(this._onSpriteUrlChange);
+
     this.requestUpdate();
   }
 
   public override disconnectedCallback(): void {
     this._unsubscribe?.();
+
     this._unsubscribe = null;
+
     super.disconnectedCallback();
   }
 

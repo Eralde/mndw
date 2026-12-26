@@ -80,9 +80,12 @@ function pluginLoadFailureText(
 ): string | undefined {
   switch (kind) {
     case 'timeout':
-      return hostT('settings.plugin-manager.plugin-load-timeout', {
-        seconds: PLUGIN_LOAD_TIMEOUT_MS / 1_000,
-      });
+      return hostT(
+        'settings.plugin-manager.plugin-load-timeout',
+        {
+          seconds: PLUGIN_LOAD_TIMEOUT_MS / 1_000,
+        },
+      );
     case 'error':
       return hostT('settings.plugin-manager.plugin-load-error');
   }
@@ -101,10 +104,13 @@ function sdkMajorWarningText(
     return undefined;
   }
 
-  return hostT('settings.plugin-manager.version-warning.sdk-major', {
-    pluginVersion: warning.pluginVersion,
-    hostVersion: warning.hostVersion,
-  });
+  return hostT(
+    'settings.plugin-manager.version-warning.sdk-major',
+    {
+      pluginVersion: warning.pluginVersion,
+      hostVersion: warning.hostVersion,
+    },
+  );
 }
 
 let {
@@ -156,6 +162,7 @@ onMount(() => {
   };
 
   isMobile = mobileQuery.matches;
+
   mobileQuery.addEventListener('change', handleBreakpointChange);
 
   return () => {
@@ -279,6 +286,7 @@ $effect(() => {
     }
   }
 });
+
 const filtered = $derived(query.trim() !== '' || stateFilter !== 'all');
 
 function stateLabel(state: PluginStateFilter): string {
@@ -351,10 +359,14 @@ onDestroy(() => {
 
 function startHighlight(name: string): void {
   clearTimeout(highlightTimer);
+
   highlightName = name;
-  highlightTimer = setTimeout(() => {
-    highlightName = null;
-  }, HIGHLIGHT_MS);
+  highlightTimer = setTimeout(
+    () => {
+      highlightName = null;
+    },
+    HIGHLIGHT_MS,
+  );
 }
 
 /**
@@ -364,6 +376,7 @@ function startHighlight(name: string): void {
 export function reveal(name: string, options: {highlight?: boolean} = {}): void {
   clearFilters();
   expanded.add(name);
+
   revealName = name;
 
   if (options.highlight === true) {
@@ -388,6 +401,7 @@ $effect(() => {
 
     if (pendingHighlight === wanted) {
       pendingHighlight = null;
+
       startHighlight(wanted);
     }
 

@@ -26,11 +26,13 @@ function changeColumns(event: Event): void {
   }
 
   currentColumns = Number(value) as DetailsColumns;
+
   onchange({detailsColumns: currentColumns, askBeforeTurningOff: currentAskBeforeTurningOff});
 }
 
 function changeAskBeforeTurningOff(event: Event): void {
   currentAskBeforeTurningOff = (event.currentTarget as MndwCheckbox).checked;
+
   onchange({detailsColumns: currentColumns, askBeforeTurningOff: currentAskBeforeTurningOff});
 }
 </script>

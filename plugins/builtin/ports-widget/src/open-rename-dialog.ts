@@ -15,15 +15,18 @@ export function openRenameDialog(
     width: 360,
     closeOnOutsideClick: true,
     mount(target, layer) {
-      const app = mount(RenameDialog, {
-        target,
-        props: {
-          description,
-          translator,
-          onsave,
-          onclose: () => layer.close(undefined, 'action'),
+      const app = mount(
+        RenameDialog,
+        {
+          target,
+          props: {
+            description,
+            translator,
+            onsave,
+            onclose: () => layer.close(undefined, 'action'),
+          },
         },
-      });
+      );
 
       layer.setCleanup(() => unmount(app));
     },

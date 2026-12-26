@@ -96,9 +96,12 @@ const ROWS: readonly Row[] = [
   {
     name: 'a function that throws',
     run: (_teardown, controller) =>
-      resolve(() => {
-        throw failure;
-      }, controller),
+      resolve(
+        () => {
+          throw failure;
+        },
+        controller,
+      ),
     expected: {kind: 'error', error: failure},
   },
   {

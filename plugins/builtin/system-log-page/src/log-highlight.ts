@@ -30,6 +30,7 @@ export function highlightText(text: string, query: string): HighlightSegment[] {
     }
 
     segments.push({text: text.slice(matchIndex, matchIndex + query.length), match: true});
+
     cursor = matchIndex + query.length;
   }
 

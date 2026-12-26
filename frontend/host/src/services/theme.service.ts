@@ -101,6 +101,7 @@ export function createThemeService(deps: ThemeServiceDeps = {}): ThemeService {
     const changed = next !== current;
 
     current = next;
+
     applyDataset(next);
 
     if (changed) {
@@ -134,6 +135,7 @@ export function createThemeService(deps: ThemeServiceDeps = {}): ThemeService {
   function initTheme(): MndwThemeName {
     preference = readStored();
     current = resolve(preference);
+
     applyDataset(current);
     notify(current);
     getSchemeQuery()?.addEventListener('change', handleSchemeChange);

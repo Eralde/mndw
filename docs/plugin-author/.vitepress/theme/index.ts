@@ -50,9 +50,12 @@ const theme: Theme = {
         });
 
       syncMndwTheme(document);
-      window.addEventListener(SIDEBAR_TOGGLE_EVENT, () => {
-        toggleSidebar(document);
-      });
+      window.addEventListener(
+        SIDEBAR_TOGGLE_EVENT,
+        () => {
+          toggleSidebar(document);
+        },
+      );
     }
   },
 };

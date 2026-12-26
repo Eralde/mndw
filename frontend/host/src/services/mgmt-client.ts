@@ -93,6 +93,7 @@ export interface RuntimeLimits {
 export class MgmtError extends HostApiError {
   constructor(message: string, code: string, detail?: unknown, status?: number) {
     super(message, code, detail, status);
+
     this.name = 'MgmtError';
   }
 }
@@ -308,12 +309,15 @@ export function createMgmtClient(
   }
 
   async function postName(url: string, name: string, kind: MgmtTimeoutKind, update?: string): Promise<Response> {
-    return await rest.request(url, {
-      method: 'POST',
-      json: update === undefined ? {name} : {name, update},
-      signal: timeout(kind),
-      response: 'raw',
-    });
+    return await rest.request(
+      url,
+      {
+        method: 'POST',
+        json: update === undefined ? {name} : {name, update},
+        signal: timeout(kind),
+        response: 'raw',
+      },
+    );
   }
 
   async function mutateEntry(url: string, name: string, update?: string): Promise<PluginListEntry> {
@@ -405,11 +409,14 @@ export function createMgmtClient(
     disablePlugin: (name) => mutateEntry(MGMT_DISABLE_URL, name),
 
     async setPluginCapability(name: string, capability: PluginCapability, enabled: boolean): Promise<PluginListEntry> {
-      const body = await rest.request(MGMT_CAPABILITY_URL, {
-        method: 'POST',
-        json: {name, capability, enabled},
-        signal: timeout('mutation'),
-      });
+      const body = await rest.request(
+        MGMT_CAPABILITY_URL,
+        {
+          method: 'POST',
+          json: {name, capability, enabled},
+          signal: timeout('mutation'),
+        },
+      );
 
       return decodeMgmtListEntry(body);
     },
@@ -492,11 +499,14 @@ export function createMgmtClient(
     },
 
     async getPalette(): Promise<PaletteTokenMap | null> {
-      const body = await rest.request(MGMT_PALETTE_URL, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: timeout('read'),
-      });
+      const body = await rest.request(
+        MGMT_PALETTE_URL,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          signal: timeout('read'),
+        },
+      );
 
       if (
         body === null
@@ -511,32 +521,41 @@ export function createMgmtClient(
     },
 
     async putPalette(palette: PaletteTokenMap): Promise<void> {
-      const response = await rest.request(MGMT_PALETTE_URL, {
-        method: 'PUT',
-        json: palette,
-        signal: timeout('mutation'),
-        response: 'raw',
-      });
+      const response = await rest.request(
+        MGMT_PALETTE_URL,
+        {
+          method: 'PUT',
+          json: palette,
+          signal: timeout('mutation'),
+          response: 'raw',
+        },
+      );
 
       await expectNoContent(response);
     },
 
     async deletePalette(): Promise<void> {
-      const response = await rest.request(MGMT_PALETTE_URL, {
-        method: 'DELETE',
-        signal: timeout('mutation'),
-        response: 'raw',
-      });
+      const response = await rest.request(
+        MGMT_PALETTE_URL,
+        {
+          method: 'DELETE',
+          signal: timeout('mutation'),
+          response: 'raw',
+        },
+      );
 
       await expectNoContent(response);
     },
 
     async getMenu(): Promise<MenuLayoutV1 | null> {
-      const body = await rest.request(MGMT_MENU_URL, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: timeout('read'),
-      });
+      const body = await rest.request(
+        MGMT_MENU_URL,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          signal: timeout('read'),
+        },
+      );
 
       if (!isRecord(body) || !Object.prototype.hasOwnProperty.call(body, 'menu')) {
         throw new MgmtError('The device returned an unexpected menu response.', 'UNKNOWN');
@@ -556,34 +575,43 @@ export function createMgmtClient(
     },
 
     async putMenu(layout: MenuLayoutV1, options?: MenuWriteOptions): Promise<void> {
-      const response = await rest.request(MGMT_MENU_URL, {
-        method: 'PUT',
-        json: layout,
-        ...(options?.keepalive === true ? {keepalive: true} : {}),
-        signal: timeout('mutation'),
-        response: 'raw',
-      });
+      const response = await rest.request(
+        MGMT_MENU_URL,
+        {
+          method: 'PUT',
+          json: layout,
+          ...(options?.keepalive === true ? {keepalive: true} : {}),
+          signal: timeout('mutation'),
+          response: 'raw',
+        },
+      );
 
       await expectNoContent(response);
     },
 
     async deleteMenu(options?: MenuWriteOptions): Promise<void> {
-      const response = await rest.request(MGMT_MENU_URL, {
-        method: 'DELETE',
-        ...(options?.keepalive === true ? {keepalive: true} : {}),
-        signal: timeout('mutation'),
-        response: 'raw',
-      });
+      const response = await rest.request(
+        MGMT_MENU_URL,
+        {
+          method: 'DELETE',
+          ...(options?.keepalive === true ? {keepalive: true} : {}),
+          signal: timeout('mutation'),
+          response: 'raw',
+        },
+      );
 
       await expectNoContent(response);
     },
 
     async getMenuIcons(): Promise<UploadedMenuIcon[]> {
-      const body = await rest.request(MGMT_MENU_ICONS_URL, {
-        method: 'GET',
-        cache: 'no-store',
-        signal: timeout('read'),
-      });
+      const body = await rest.request(
+        MGMT_MENU_ICONS_URL,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          signal: timeout('read'),
+        },
+      );
       const decoded = menuIconListSchema.safeParse(body);
 
       if (!decoded.success) {
@@ -594,12 +622,15 @@ export function createMgmtClient(
     },
 
     async uploadMenuIcon(name: string, svg: string): Promise<MenuIconUploadResult> {
-      const response = await rest.request(MGMT_MENU_ICONS_URL, {
-        method: 'POST',
-        json: {name, svg},
-        signal: timeout('mutation'),
-        response: 'raw',
-      });
+      const response = await rest.request(
+        MGMT_MENU_ICONS_URL,
+        {
+          method: 'POST',
+          json: {name, svg},
+          signal: timeout('mutation'),
+          response: 'raw',
+        },
+      );
 
       if (response.status !== 200 && response.status !== 201) {
         throw new MgmtError('The device returned an unexpected response.', 'UNKNOWN');
@@ -615,11 +646,14 @@ export function createMgmtClient(
     },
 
     async deleteMenuIcon(id: string): Promise<void> {
-      const response = await rest.request(`${MGMT_MENU_ICONS_URL}/${encodeURIComponent(id)}`, {
-        method: 'DELETE',
-        signal: timeout('mutation'),
-        response: 'raw',
-      });
+      const response = await rest.request(
+        `${MGMT_MENU_ICONS_URL}/${encodeURIComponent(id)}`,
+        {
+          method: 'DELETE',
+          signal: timeout('mutation'),
+          response: 'raw',
+        },
+      );
 
       await expectNoContent(response);
     },
@@ -635,12 +669,15 @@ export function createMgmtClient(
     },
 
     async setTelemetry(enabled: boolean): Promise<void> {
-      const response = await rest.request(MGMT_TELEMETRY_URL, {
-        method: 'PUT',
-        json: {enabled},
-        signal: timeout('mutation'),
-        response: 'raw',
-      });
+      const response = await rest.request(
+        MGMT_TELEMETRY_URL,
+        {
+          method: 'PUT',
+          json: {enabled},
+          signal: timeout('mutation'),
+          response: 'raw',
+        },
+      );
 
       await expectNoContent(response);
     },

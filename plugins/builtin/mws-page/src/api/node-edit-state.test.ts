@@ -49,11 +49,14 @@ describe('parseNodeEditState', () => {
   it('parses the real member-list array and treats Bridge0 as Primary', () => {
     const state = parseNodeEditState(
       [],
-      [{member: '50:ff:20:95:26:a6', port: [
-        {port: '0', access: {interface: 'Bridge0'}, disable: false},
-        {port: '1', access: {interface: 'Bridge1'}, disable: false},
-        {port: '2', disable: true},
-      ]}],
+      [{
+        member: '50:ff:20:95:26:a6',
+        port: [
+          {port: '0', access: {interface: 'Bridge0'}, disable: false},
+          {port: '1', access: {interface: 'Bridge1'}, disable: false},
+          {port: '2', disable: true},
+        ],
+      }],
       '50:ff:20:95:26:a6',
     );
 

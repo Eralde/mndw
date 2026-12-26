@@ -50,6 +50,7 @@ afterEach(() => {
   }
 
   services.length = 0;
+
   vi.useRealTimers();
   vi.restoreAllMocks();
 });

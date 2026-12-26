@@ -21,10 +21,13 @@ function mountOverlay(cards = CARDS) {
 
   document.body.appendChild(target);
 
-  const component = mount(MobileOrderOverlay, {
-    target,
-    props: {cards, onCommit, close},
-  });
+  const component = mount(
+    MobileOrderOverlay,
+    {
+      target,
+      props: {cards, onCommit, close},
+    },
+  );
 
   flushSync();
 

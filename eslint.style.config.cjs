@@ -12,6 +12,7 @@ const plugins = {
 
 const rules = {
   '@stylistic/padding-line-between-statements': ['error', ...callAssignmentPaddingEntries],
+  'local/array-object-layout': 'error',
   'local/call-argument-layout': 'error',
 };
 

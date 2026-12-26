@@ -13,10 +13,14 @@ export function reloadOnSentinel(sentinelPath: string): Plugin {
       return;
     }
 
-    timer = setTimeout(() => {
-      timer = undefined;
-      server.ws.send({type: 'full-reload'});
-    }, RELOAD_DEBOUNCE_MS);
+    timer = setTimeout(
+      () => {
+        timer = undefined;
+
+        server.ws.send({type: 'full-reload'});
+      },
+      RELOAD_DEBOUNCE_MS,
+    );
   };
 
   return {

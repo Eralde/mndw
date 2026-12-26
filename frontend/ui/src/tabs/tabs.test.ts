@@ -195,6 +195,7 @@ describe('<mndw-tabs> horizontal overflow', () => {
 
     Object.defineProperty(tablist, 'clientLeft', {configurable: true, value: 0});
     Object.defineProperty(tablist, 'clientWidth', {configurable: true, value: 100});
+
     tablist.getBoundingClientRect = () => horizontalRect(0, 100);
 
     [...element.querySelectorAll<MndwTab>(MNDW_TAB_TAG)].forEach((tab, index) => {
@@ -230,13 +231,17 @@ describe('<mndw-tabs> selected tab and the cut edges', () => {
 
     Object.defineProperty(tablist, 'clientLeft', {configurable: true, value: 0});
     Object.defineProperty(tablist, 'clientWidth', {configurable: true, value: 100});
+
     tablist.getBoundingClientRect = () => horizontalRect(0, 100);
 
     const realComputedStyle = getComputedStyle;
 
-    vi.stubGlobal('getComputedStyle', (target: Element) => {
-      return target === tablist ? {scrollPaddingLeft: '20px'} : realComputedStyle(target);
-    });
+    vi.stubGlobal(
+      'getComputedStyle',
+      (target: Element) => {
+        return target === tablist ? {scrollPaddingLeft: '20px'} : realComputedStyle(target);
+      },
+    );
 
     [...element.querySelectorAll<MndwTab>(MNDW_TAB_TAG)].forEach((tab, index) => {
       tab.getBoundingClientRect = () => {
@@ -315,12 +320,14 @@ describe('<mndw-tabs> overflow affordances', () => {
     expect([tablist.hasAttribute('data-fade-end'), end.hidden]).toEqual([true, false]);
 
     tablist.scrollLeft = 100;
+
     tablist.dispatchEvent(new Event('scroll'));
 
     expect([tablist.hasAttribute('data-fade-start'), start.hidden]).toEqual([true, false]);
     expect([tablist.hasAttribute('data-fade-end'), end.hidden]).toEqual([true, false]);
 
     tablist.scrollLeft = 200;
+
     tablist.dispatchEvent(new Event('scroll'));
 
     expect([tablist.hasAttribute('data-fade-start'), start.hidden]).toEqual([true, false]);
@@ -347,12 +354,15 @@ describe('<mndw-tabs> overflow affordances', () => {
     const scrollBy = vi.fn();
 
     tablist.scrollBy = scrollBy;
+
     navButton(element, 'end').click();
 
     expect(scrollBy).toHaveBeenLastCalledWith({left: 80, behavior: 'smooth'});
 
     vi.stubGlobal('matchMedia', () => ({matches: true}));
+
     navButton(element, 'start').hidden = false;
+
     navButton(element, 'start').click();
 
     expect(scrollBy).toHaveBeenLastCalledWith({left: -80, behavior: 'auto'});
@@ -439,6 +449,7 @@ describe('<mndw-tabs> overflow tracking', () => {
 
     extra.id = 'extra';
     extra.textContent = 'Extra';
+
     element.insertBefore(extra, element.querySelector(MNDW_TAB_PANEL_TAG));
     await settle(element, 2);
 
@@ -473,6 +484,7 @@ describe('<mndw-tabs> relationships', () => {
     const tab = tabOf(element, 'network');
 
     tab.id = 'renamed';
+
     await settle(element, 2);
 
     expect(tab.hasAttribute('aria-controls')).toBe(false);
@@ -498,6 +510,7 @@ describe('<mndw-tabs> relationships', () => {
     expect(second.hasAttribute('aria-labelledby')).toBe(false);
 
     second.for = 'network';
+
     await settle(element, 2);
 
     expect(second.getAttribute('aria-labelledby')).toBe('network');
@@ -596,6 +609,7 @@ describe('<mndw-tabs> relationships', () => {
     expect(warn.mock.calls[0][0]).toContain('ghost');
 
     element.value = 'general';
+
     await settle(element, 2);
 
     expect(warn).toHaveBeenCalledTimes(1);
@@ -664,7 +678,9 @@ describe('<mndw-tabs> activation', () => {
     const changes = vi.fn();
 
     element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
+
     element.value = 'network';
+
     await settle(element, 2);
 
     expect(panelFor(element, 'network').hidden).toBe(false);
@@ -769,6 +785,7 @@ describe('<mndw-tabs> change events', () => {
     changes.mockClear();
 
     tabOf(element, 'network').disabled = true;
+
     await settle(element, 2);
 
     expect(element.value).toBe('general');
@@ -854,7 +871,9 @@ describe('<mndw-tabs> panel interactions', () => {
 
     expect(changes).toHaveBeenCalledTimes(1);
     changes.mockClear();
+
     element.value = 'network';
+
     await settle(element, 2);
 
     inside.click();
@@ -893,7 +912,9 @@ describe('<mndw-tabs> panel interactions', () => {
     }
 
     element.addEventListener(MNDW_TAB_CHANGE_EVENT, changes);
+
     element.value = 'general';
+
     await settle(element, 2);
     label.click();
     await settle(element, 2);

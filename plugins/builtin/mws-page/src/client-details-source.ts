@@ -63,32 +63,35 @@ export class LiveMapClientDetailsSource implements ClientDetailsSource {
 
     return this.snapshots$.pipe(
       map((roots) => findClientByMac(roots, clientMac)),
-      scan((state: ClientDetailsSnapshotState, current): ClientDetailsSnapshotState => {
-        if (current !== null) {
-          return {
-            details: {...current, connected: true},
-            lastPresentAt: this.now(),
-            baseLastSeen: current.client.lastSeen,
-          };
-        }
+      scan(
+        (state: ClientDetailsSnapshotState, current): ClientDetailsSnapshotState => {
+          if (current !== null) {
+            return {
+              details: {...current, connected: true},
+              lastPresentAt: this.now(),
+              baseLastSeen: current.client.lastSeen,
+            };
+          }
 
-        if (state.details !== null && state.lastPresentAt !== null) {
-          const elapsedSeconds = Math.max(0, Math.floor((this.now() - state.lastPresentAt) / 1000));
-          const lastSeen = state.baseLastSeen === null ? null : state.baseLastSeen + elapsedSeconds;
+          if (state.details !== null && state.lastPresentAt !== null) {
+            const elapsedSeconds = Math.max(0, Math.floor((this.now() - state.lastPresentAt) / 1000));
+            const lastSeen = state.baseLastSeen === null ? null : state.baseLastSeen + elapsedSeconds;
 
-          return {
-            details: {
-              ...state.details,
-              connected: false,
-              client: {...state.details.client, lastSeen},
-            },
-            lastPresentAt: state.lastPresentAt,
-            baseLastSeen: state.baseLastSeen,
-          };
-        }
+            return {
+              details: {
+                ...state.details,
+                connected: false,
+                client: {...state.details.client, lastSeen},
+              },
+              lastPresentAt: state.lastPresentAt,
+              baseLastSeen: state.baseLastSeen,
+            };
+          }
 
-        return state;
-      }, {details: null, lastPresentAt: null, baseLastSeen: null}),
+          return state;
+        },
+        {details: null, lastPresentAt: null, baseLastSeen: null},
+      ),
       map((state) => state.details),
       takeUntil(abortedSignal(signal)),
     );

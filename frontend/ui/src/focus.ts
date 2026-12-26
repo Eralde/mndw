@@ -72,6 +72,7 @@ export function focusWithinWithRetry(
 
     if (frameId !== null) {
       cancelAnimationFrame(frameId);
+
       frameId = null;
     }
   };

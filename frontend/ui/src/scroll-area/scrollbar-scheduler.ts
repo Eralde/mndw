@@ -53,6 +53,7 @@ export class ScrollbarScheduler {
 
     if (this.dirty.size === 0 && this.frame !== 0) {
       this.cancelFrame(this.frame);
+
       this.frame = 0;
     }
   }
@@ -79,6 +80,7 @@ export class ScrollbarScheduler {
     if (this.frame === 0) {
       this.frame = this.requestFrame(() => {
         this.frame = 0;
+
         this.flush();
       });
     }

@@ -71,14 +71,18 @@ let toggleCalls = 0;
 
 const pinnableRenderer = serviceAutostartRenderer(() => {
   toggleCalls += 1;
-  setTimeout(() => {
-    pinnableRenderer.update({
-      node: element('pinnable'),
-      row: service({autostartPinned: true}),
-      value: undefined,
-      colId: 'autostart',
-    });
-  }, 0);
+
+  setTimeout(
+    () => {
+      pinnableRenderer.update({
+        node: element('pinnable'),
+        row: service({autostartPinned: true}),
+        value: undefined,
+        colId: 'autostart',
+      });
+    },
+    0,
+  );
 })();
 
 pinnableRenderer.mount({
@@ -87,6 +91,7 @@ pinnableRenderer.mount({
   value: undefined,
   colId: 'autostart',
 });
+
 window.tooltipHintsFixture = {toggleCalls: () => toggleCalls};
 
 // The same cell outside the table: the table's own viewport (tabindex="-1") keeps Tab from reaching slotted cell
@@ -120,4 +125,5 @@ table.rows = [
   {name: LONG_NAME, version: '1.0', description: '', status: 'installed'},
   {name: 'short', version: '1.0', description: '', status: 'installed'},
 ];
+
 element('packages').append(table);

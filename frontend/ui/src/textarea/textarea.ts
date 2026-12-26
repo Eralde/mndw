@@ -112,23 +112,30 @@ export class MndwTextarea extends LitElement {
   declare public name: string;
   declare public maxlength: number | null;
 
-  private readonly formState = new FormAssociatedController(this, {
-    isExplicitlyDisabled: () => this.disabled,
-    onReset: () => this.resetForm(),
-    onStateRestore: (state) => this.restoreFormState(state),
-    onDisabledChange: () => {
-      this.requestUpdate();
+  private readonly formState = new FormAssociatedController(
+    this,
+    {
+      isExplicitlyDisabled: () => this.disabled,
+      onReset: () => this.resetForm(),
+      onStateRestore: (state) => this.restoreFormState(state),
+      onDisabledChange: () => {
+        this.requestUpdate();
+      },
     },
-  });
-  private readonly announcement = new TextAnnouncementController(this, {
-    formState: this.formState,
-    isInvalid: () => this.invalid,
-  });
+  );
+  private readonly announcement = new TextAnnouncementController(
+    this,
+    {
+      formState: this.formState,
+      isInvalid: () => this.invalid,
+    },
+  );
   private readonly commits = new CommitTracker(() => this.emitChange());
   private resizeObserver: ResizeObserver | null = null;
 
   constructor() {
     super();
+
     this.size = 'md';
     this.value = '';
     this.rows = 3;
@@ -245,6 +252,7 @@ export class MndwTextarea extends LitElement {
       this.resizeObserver = new ResizeObserver(() => {
         this.resizeToContent(inner);
       });
+
       this.resizeObserver.observe(inner);
     }
 
@@ -258,11 +266,13 @@ export class MndwTextarea extends LitElement {
 
   private stopAutosize(): void {
     this.resizeObserver?.disconnect();
+
     this.resizeObserver = null;
   }
 
   private readonly onInnerInput = (event: Event): void => {
     this.commits.markUserInput();
+
     this.value = (event.target as HTMLTextAreaElement).value;
 
     if (!event.composed) {

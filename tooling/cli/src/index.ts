@@ -133,15 +133,18 @@ export function createProgram(): Command {
         throw new CliError('--addr and --host-device cannot be used with different values');
       }
 
-      await runDev(pluginDir, {
-        daemonBinary: options.daemon,
-        port: options.port,
-        addr: options.addr ?? options.hostDevice,
-        uiPort: options.uiPort,
-        prebuiltHost: options.prebuiltHost,
-        ssh: options.ssh,
-        record: options.record,
-      });
+      await runDev(
+        pluginDir,
+        {
+          daemonBinary: options.daemon,
+          port: options.port,
+          addr: options.addr ?? options.hostDevice,
+          uiPort: options.uiPort,
+          prebuiltHost: options.prebuiltHost,
+          ssh: options.ssh,
+          record: options.record,
+        },
+      );
     });
 
   program
@@ -154,11 +157,14 @@ export function createProgram(): Command {
     .action(async (pluginDir: string, command: string[], options: TestBackendCommandOptions, cmd: Command) => {
       requireCommandAfterDashes(command, (cmd.parent as {rawArgs?: string[]} | null)?.rawArgs ?? []);
 
-      process.exitCode = await runTestBackend(pluginDir, {
-        scenario: options.scenario,
-        daemonBinary: options.daemon,
-        command,
-      });
+      process.exitCode = await runTestBackend(
+        pluginDir,
+        {
+          scenario: options.scenario,
+          daemonBinary: options.daemon,
+          command,
+        },
+      );
     });
 
   program
@@ -173,9 +179,13 @@ export function createProgram(): Command {
         rethrowManifestError(pluginDir, error);
       }
 
-      const catalogWarnings = validatePluginCatalogs(resolvePluginDir(pluginDir), result.manifest, {
-        strict: options.strict === true,
-      });
+      const catalogWarnings = validatePluginCatalogs(
+        resolvePluginDir(pluginDir),
+        result.manifest,
+        {
+          strict: options.strict === true,
+        },
+      );
 
       for (const warning of [...result.warnings, ...catalogWarnings]) {
         process.stdout.write(`Warning: ${warning}\n`);
@@ -205,11 +215,14 @@ export function createProgram(): Command {
       let result;
 
       try {
-        result = await packPlugin(pluginDir, {
-          outDir: options.outDir,
-          development: options.dev,
-          skipBackendBuild: options.skipBackendBuild,
-        });
+        result = await packPlugin(
+          pluginDir,
+          {
+            outDir: options.outDir,
+            development: options.dev,
+            skipBackendBuild: options.skipBackendBuild,
+          },
+        );
       } catch (error) {
         rethrowManifestError(pluginDir, error);
       }
@@ -278,6 +291,7 @@ export async function run(argv: string[] = process.argv): Promise<void> {
   } catch (error) {
     if (error instanceof CliError || error instanceof ManifestValidationError) {
       process.stderr.write(`${error.message}\n`);
+
       process.exitCode = 1;
 
       return;

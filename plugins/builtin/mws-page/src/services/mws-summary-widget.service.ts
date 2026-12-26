@@ -67,6 +67,7 @@ export class MwsSummaryWidgetService {
 
   private stop(): void {
     this.pollSub?.unsubscribe();
+
     this.pollSub = null;
   }
 }

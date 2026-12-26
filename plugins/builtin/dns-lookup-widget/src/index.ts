@@ -49,6 +49,7 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
   hostnameHint.className = `${WIDGET_CLASS}__hint`;
   hostnameHint.id = hostnameHintId;
   hostnameHint.textContent = i18n.t('hostname-hint');
+
   hostnameInput.setAttribute('aria-describedby', hostnameHint.id);
 
   const controlRow = document.createElement('div');
@@ -65,12 +66,14 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
   const lookupIcon = document.createElement('mndw-icon');
 
   lookupIcon.className = `${WIDGET_CLASS}__btn-icon`;
+
   lookupIcon.setAttribute('name', 'search');
 
   const lookupLabel = document.createElement('span');
 
   lookupLabel.className = `${WIDGET_CLASS}__btn-label`;
   lookupLabel.textContent = i18n.t('lookup');
+
   lookupBtn.append(lookupIcon, lookupLabel);
 
   controlRow.append(hostnameInput, lookupBtn);
@@ -88,6 +91,7 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
 
   const renderView = (view: DnsView): void => {
     currentView = view;
+
     render(resultEl, view, i18n);
   };
 
@@ -96,6 +100,7 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
     hostnameInput.placeholder = i18n.t('hostname');
     hostnameHint.textContent = i18n.t('hostname-hint');
     lookupLabel.textContent = i18n.t('lookup');
+
     render(resultEl, currentView, i18n);
   };
 
@@ -117,13 +122,17 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
 
     hostnameInput.disabled = true;
     lookupBtn.disabled = true;
+
     renderView({state: 'loading', hostname});
 
     try {
-      const payload = await backend.call<DnsLookupResult & {success?: boolean; error?: string}>('lookup', {
-        as: 'json',
-        query: {hostname: toAsciiHostname(hostname)},
-      });
+      const payload = await backend.call<DnsLookupResult & {success?: boolean; error?: string}>(
+        'lookup',
+        {
+          as: 'json',
+          query: {hostname: toAsciiHostname(hostname)},
+        },
+      );
 
       if (payload.error === 'NXDOMAIN') {
         renderView({state: 'not-found', hostname});

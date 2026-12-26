@@ -87,6 +87,7 @@ describe('MndwTable rendering and properties', () => {
     el.rowKey = 'id';
     el.virtual = true;
     el.overscan = 0;
+
     document.body.append(el);
     await el.updateComplete;
 
@@ -113,10 +114,13 @@ describe('MndwTable rendering and properties', () => {
       scrollTop: 0,
     });
     const el = new MndwTable<{id: string; name: string}>(provider);
-    const virtualRows = Array.from({length: 12}, (_value, index) => ({
-      id: `row-${index}`,
-      name: `Name ${String(12 - index).padStart(2, '0')}`,
-    }));
+    const virtualRows = Array.from(
+      {length: 12},
+      (_value, index) => ({
+        id: `row-${index}`,
+        name: `Name ${String(12 - index).padStart(2, '0')}`,
+      }),
+    );
     const selection = vi.fn<(event: Event) => void>();
 
     el.columns = [
@@ -132,8 +136,11 @@ describe('MndwTable rendering and properties', () => {
     el.virtual = true;
     el.overscan = 0;
     el.selectable = true;
+
     el.addEventListener('mndwselectionchange', selection);
+
     el.sort = {columnId: 'name', direction: 'asc'};
+
     document.body.append(el);
     await el.updateComplete;
 
@@ -176,6 +183,7 @@ describe('MndwTable rendering and properties', () => {
       update: (): void => {},
       destroy: (): void => {},
     });
+
     document.body.append(el);
 
     await el.updateComplete;
@@ -220,6 +228,7 @@ describe('MndwTable rendering and properties', () => {
     el.rowKey = 'id';
     el.virtual = true;
     el.overscan = 0;
+
     document.body.append(el);
     await el.updateComplete;
     provider.flushFrame();
@@ -263,6 +272,7 @@ describe('MndwTable rendering and properties', () => {
     el.virtual = true;
     el.estimatedRowHeight = 40;
     el.overscan = 0;
+
     document.body.append(el);
     await el.updateComplete;
 
@@ -309,6 +319,7 @@ describe('MndwTable rendering and properties', () => {
     el.rowKey = 'id';
     el.virtual = true;
     el.overscan = 200;
+
     document.body.append(el);
     await el.updateComplete;
 
@@ -359,6 +370,7 @@ describe('MndwTable rendering and properties', () => {
     el.expandable = true;
     el.expanded = ['row-0'];
     el.expandedRenderer = () => ({mount(): void {}, update(): void {}, destroy(): void {}});
+
     document.body.append(el);
     await el.updateComplete;
 
@@ -391,6 +403,7 @@ describe('MndwTable rendering and properties', () => {
     reorderTable.rowKey = 'id';
     reorderTable.virtual = true;
     reorderTable.reorderable = true;
+
     document.body.append(reorderTable);
     await reorderTable.updateComplete;
 
@@ -415,6 +428,7 @@ describe('MndwTable rendering and properties', () => {
     unavailableTable.rows = allRows;
     unavailableTable.rowKey = 'id';
     unavailableTable.virtual = true;
+
     document.body.append(unavailableTable);
     await unavailableTable.updateComplete;
 
@@ -480,6 +494,7 @@ describe('MndwTable rendering and properties', () => {
     const el = makeTable();
 
     el.setAttribute('label', 'Connected devices');
+
     el.columns = makeColumns();
     el.rows = rows;
     el.rowKey = 'id';
@@ -496,6 +511,7 @@ describe('MndwTable rendering and properties', () => {
     const el = makeTable();
 
     el.setAttribute('label', 'Ignored label');
+
     el.caption = 'Connected devices';
     el.columns = makeColumns();
     el.rows = rows;
@@ -559,6 +575,7 @@ describe('MndwTable rendering and properties', () => {
           const button = document.createElement('button');
 
           button.textContent = context.row.name;
+
           context.node.append(button);
         },
         update: () => {},
@@ -568,6 +585,7 @@ describe('MndwTable rendering and properties', () => {
     el.rows = Array.from({length: 40}, (_value, index) => ({id: `row-${index}`, name: `Row ${index}`}));
     el.rowKey = 'id';
     el.virtual = true;
+
     document.body.append(el);
     await el.updateComplete;
 
@@ -886,6 +904,7 @@ describe('MndwTable rendering and properties', () => {
       el.selectable = false;
       el.reorderable = false;
       el.expandedRenderer = () => ({mount() {}, update() {}, destroy() {}});
+
       setup(el);
       await el.updateComplete;
 
@@ -1195,9 +1214,12 @@ describe('MndwTable interaction and events', () => {
     el.rowKey = 'id';
     await el.updateComplete;
 
-    el.addEventListener('mndwsortchange', (event) => {
-      el.sort = (event as CustomEvent<MndwSortChangeDetail>).detail.sort;
-    });
+    el.addEventListener(
+      'mndwsortchange',
+      (event) => {
+        el.sort = (event as CustomEvent<MndwSortChangeDetail>).detail.sort;
+      },
+    );
 
     const button = shadowQuery<HTMLButtonElement>(el, 'button[data-sort-column="name"]');
 
@@ -1241,6 +1263,7 @@ describe('MndwTable interaction and events', () => {
     const rowCheckbox = shadowQuery<HTMLElement>(el, 'mndw-checkbox[data-row-key="a"]');
 
     rowCheckbox.click();
+
     el.selected = ['a'];
     await el.updateComplete;
 
@@ -1265,6 +1288,7 @@ describe('MndwTable interaction and events', () => {
     }
 
     shadowQuery<HTMLElement>(el, 'mndw-checkbox[data-row-key="a"]').click();
+
     el.selected = ['a'];
     await el.updateComplete;
     shadowQuery<HTMLElement>(el, 'mndw-checkbox[data-select-all]').click();
@@ -1395,9 +1419,12 @@ describe('MndwTable interaction and events', () => {
 
     const detail = vi.fn();
 
-    el.addEventListener(MNDW_ROW_EXPAND_EVENT, (event) => {
-      detail((event as CustomEvent<MndwRowExpandDetail>).detail);
-    });
+    el.addEventListener(
+      MNDW_ROW_EXPAND_EVENT,
+      (event) => {
+        detail((event as CustomEvent<MndwRowExpandDetail>).detail);
+      },
+    );
 
     shadowQuery<HTMLButtonElement>(el, '[part="expand-toggle"][data-expand-key="a"]').click();
 
@@ -1420,9 +1447,12 @@ describe('MndwTable interaction and events', () => {
 
     const detail = vi.fn();
 
-    el.addEventListener(MNDW_ROW_EXPAND_EVENT, (event) => {
-      detail((event as CustomEvent<MndwRowExpandDetail>).detail);
-    });
+    el.addEventListener(
+      MNDW_ROW_EXPAND_EVENT,
+      (event) => {
+        detail((event as CustomEvent<MndwRowExpandDetail>).detail);
+      },
+    );
 
     const firstRow = nonNull(shadowOf(el).querySelector('[part="row"]'), 'first row');
     const dataCell = nonNull(
@@ -1471,9 +1501,12 @@ describe('MndwTable interaction and events', () => {
 
     const detail = vi.fn();
 
-    el.addEventListener(MNDW_ROW_EXPAND_EVENT, () => {
-      detail();
-    });
+    el.addEventListener(
+      MNDW_ROW_EXPAND_EVENT,
+      () => {
+        detail();
+      },
+    );
 
     const firstRow = nonNull(shadowOf(el).querySelector('[part="row"]'), 'first row');
     const clickAndAssertNoToggle = (node: Element | null, label: string): void => {
@@ -1507,9 +1540,12 @@ describe('MndwTable interaction and events', () => {
 
     const detail = vi.fn();
 
-    el.addEventListener(MNDW_ROW_EXPAND_EVENT, () => {
-      detail();
-    });
+    el.addEventListener(
+      MNDW_ROW_EXPAND_EVENT,
+      () => {
+        detail();
+      },
+    );
     nonNull(shadowOf(el).querySelector('[part~="cell"]'), 'cell').dispatchEvent(
       new MouseEvent('click', {bubbles: true, composed: true}),
     );
@@ -1820,11 +1856,14 @@ describe('MndwTable column menu', () => {
     await firstMenu.updateComplete;
     shadowQuery<HTMLButtonElement>(firstMenu, 'button[data-column-id="name"]').focus();
     firstMenu.dispatchEvent(
-      new CustomEvent('mndwpaneldismiss', {
-        bubbles: true,
-        composed: true,
-        detail: {restoreFocus: false},
-      }),
+      new CustomEvent(
+        'mndwpaneldismiss',
+        {
+          bubbles: true,
+          composed: true,
+          detail: {restoreFocus: false},
+        },
+      ),
     );
     await el.updateComplete;
 
@@ -1864,6 +1903,7 @@ describe('MndwTable column menu', () => {
         layer.contentElement.style.opacity = '1';
       });
     });
+
     setOverlayProvider(provider);
 
     const el = makeTable();

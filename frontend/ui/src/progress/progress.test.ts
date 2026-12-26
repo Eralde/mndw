@@ -140,17 +140,22 @@ describe('<mndw-progress> ARIA', () => {
 
   beforeEach(() => {
     previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'attachInternals');
-    Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
-      configurable: true,
-      writable: true,
-      value(): ElementInternals {
-        const internals = createFakeInternals();
 
-        latestInternals = internals.record;
+    Object.defineProperty(
+      HTMLElement.prototype,
+      'attachInternals',
+      {
+        configurable: true,
+        writable: true,
+        value(): ElementInternals {
+          const internals = createFakeInternals();
 
-        return internals;
+          latestInternals = internals.record;
+
+          return internals;
+        },
       },
-    });
+    );
   });
 
   afterEach(() => {

@@ -200,11 +200,16 @@ export class MwsDataService {
     this.refreshPending = false;
 
     this.versionSub?.unsubscribe();
+
     this.versionSub = null;
+
     this.pollSub?.unsubscribe();
+
     this.pollSub = null;
+
     this.statusService.stop();
     this.refreshTimerSub?.unsubscribe();
+
     this.refreshTimerSub = null;
   }
 
@@ -235,6 +240,7 @@ export class MwsDataService {
         exhaustMap(() =>
           defer(() => {
             this.markRequestStarted();
+
             this.pollInFlight = true;
 
             const obs$ = {
@@ -357,6 +363,7 @@ export class MwsDataService {
 
     if (applyMwsdStatus && this.backend !== null) {
       this.statusService.retainForNodes(roots);
+
       roots = this.statusService.mergeInto(roots, Date.now());
     }
 

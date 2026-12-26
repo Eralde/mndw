@@ -71,6 +71,7 @@ export default defineConfig({
     enforce: 'pre',
     configResolved: () => {
       angularCompiler = createAngularCompiler(pluginDir);
+
       angularCompiler.compileInitial();
       process.once('exit', () => angularCompiler?.dispose());
     },

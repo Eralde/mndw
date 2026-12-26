@@ -144,6 +144,7 @@ function editArtifact(
   const artifact = JSON.parse(String(files['mndw-artifact.json'])) as Record<string, unknown>;
 
   edit(artifact);
+
   files['mndw-artifact.json'] = JSON.stringify(artifact);
 }
 
@@ -184,11 +185,14 @@ function validateEntry(entry: RepositoryVersionEntry): void {
 
 describe('buildVersionEntry entry metadata', () => {
   it('builds an entry with manifest, mndw level, catalog texts and archive identity', () => {
-    const bytes = zipFiles(backendFiles('aarch64', {
-      sdkVersion: '0.7.0',
-      en: {label: 'Speed test', description: 'Measure speed.'},
-      ru: {label: 'Тест скорости', description: 'Измеряет скорость.'},
-    }));
+    const bytes = zipFiles(backendFiles(
+      'aarch64',
+      {
+        sdkVersion: '0.7.0',
+        en: {label: 'Speed test', description: 'Measure speed.'},
+        ru: {label: 'Тест скорости', description: 'Измеряет скорость.'},
+      },
+    ));
 
     expect(buildVersionEntry([archive('aarch64.zip', bytes)])).toEqual({
       version: '1.2.3',
@@ -309,15 +313,21 @@ describe('buildVersionEntry validation', () => {
     const missing = zipFiles(frontendFiles({omitArtifact: true}));
     const badPlugin = frontendFiles();
 
-    editArtifact(badPlugin, (artifact) => {
-      artifact.plugin = 'other-widget';
-    });
+    editArtifact(
+      badPlugin,
+      (artifact) => {
+        artifact.plugin = 'other-widget';
+      },
+    );
 
     const badEntry = frontendFiles();
 
-    editArtifact(badEntry, (artifact) => {
-      artifact.entry = 'other.js';
-    });
+    editArtifact(
+      badEntry,
+      (artifact) => {
+        artifact.entry = 'other.js';
+      },
+    );
 
     expect(() => buildVersionEntry([archive('missing-artifact.zip', missing)])).toThrow(
       /missing mndw-artifact\.json/,
@@ -345,9 +355,12 @@ describe('buildVersionEntry artifact validation', () => {
   it('refuses an artifact backend when the manifest has no backend', () => {
     const files = frontendFiles();
 
-    editArtifact(files, (artifact) => {
-      artifact.backend = {target: 'aarch64', files: []};
-    });
+    editArtifact(
+      files,
+      (artifact) => {
+        artifact.backend = {target: 'aarch64', files: []};
+      },
+    );
 
     expect(() => buildVersionEntry([archive('no-manifest-backend.zip', zipFiles(files))])).toThrow(
       /declares a backend but manifest\.json does not/,
@@ -373,14 +386,17 @@ describe('buildVersionEntry artifact validation', () => {
   it('refuses an artifact backend file whose sha256 does not match the bytes', () => {
     const files = backendFiles('aarch64');
 
-    editArtifact(files, (artifact) => {
-      const backend = artifact.backend as {files: {path: string; sha256: string}[]};
-      const [file] = backend.files;
+    editArtifact(
+      files,
+      (artifact) => {
+        const backend = artifact.backend as {files: {path: string; sha256: string}[]};
+        const [file] = backend.files;
 
-      if (file !== undefined) {
-        file.sha256 = '0'.repeat(64);
-      }
-    });
+        if (file !== undefined) {
+          file.sha256 = '0'.repeat(64);
+        }
+      },
+    );
 
     expect(() => buildVersionEntry([archive('bad-sha.zip', zipFiles(files))])).toThrow(
       /sha256 does not match mndw-artifact\.json/,
@@ -455,11 +471,14 @@ describe('buildVersionEntry backend commands', () => {
     );
     const namedArchive = archive(
       'named.zip',
-      zipFiles(backendFiles('aarch64', {
-        manifest,
-        backendEntries: {'backend/run.sh': script, 'backend/helper': ELF.aarch64},
-        artifactFiles: [{path: 'backend/helper', sha256: sha256(ELF.aarch64)}],
-      })),
+      zipFiles(backendFiles(
+        'aarch64',
+        {
+          manifest,
+          backendEntries: {'backend/run.sh': script, 'backend/helper': ELF.aarch64},
+          artifactFiles: [{path: 'backend/helper', sha256: sha256(ELF.aarch64)}],
+        },
+      )),
     );
 
     expect(() => buildVersionEntry([anyArchive, namedArchive])).toThrow(/cannot mix any/);
@@ -492,11 +511,14 @@ describe('buildVersionEntry backend commands', () => {
 
   it('checks a manifest command that is not listed in the artifact backend files', () => {
     const manifest = backendManifest('backend/run');
-    const bytes = zipFiles(backendFiles('aarch64', {
-      manifest,
-      backendEntries: {'backend/run': ELF.mips, 'backend/helper': ELF.aarch64},
-      artifactFiles: [{path: 'backend/helper', sha256: sha256(ELF.aarch64)}],
-    }));
+    const bytes = zipFiles(backendFiles(
+      'aarch64',
+      {
+        manifest,
+        backendEntries: {'backend/run': ELF.mips, 'backend/helper': ELF.aarch64},
+        artifactFiles: [{path: 'backend/helper', sha256: sha256(ELF.aarch64)}],
+      },
+    ));
 
     expect(() => buildVersionEntry([archive('command-mismatch.zip', bytes)])).toThrow(
       /backend command "backend\/run" is built for mips, but the archive target is aarch64/,
@@ -518,10 +540,13 @@ describe('buildVersionEntry backend command formats', () => {
     ['a PE binary', new Uint8Array([0x4d, 0x5a, 0x90, 0x00]), /Windows binary/],
     ['an unknown binary', new TextEncoder().encode('not executable'), /not a script or ELF binary/],
   ])('refuses %s as a backend command', (_name, contents, message) => {
-    const bytes = zipFiles(backendFiles('aarch64', {
-      backendEntries: {'backend/sample-widget': contents},
-      omitArtifactBackend: true,
-    }));
+    const bytes = zipFiles(backendFiles(
+      'aarch64',
+      {
+        backendEntries: {'backend/sample-widget': contents},
+        omitArtifactBackend: true,
+      },
+    ));
 
     expect(() => buildVersionEntry([archive('foreign.zip', bytes)])).toThrow(message);
   });
@@ -535,9 +560,12 @@ describe('buildVersionEntry backend command formats', () => {
   });
 
   it('checks every backend file listed in mndw-artifact.json', () => {
-    const bytes = zipFiles(backendFiles('aarch64', {
-      backendEntries: {'backend/sample-widget': ELF.aarch64, 'backend/extra': ELF.mips},
-    }));
+    const bytes = zipFiles(backendFiles(
+      'aarch64',
+      {
+        backendEntries: {'backend/sample-widget': ELF.aarch64, 'backend/extra': ELF.mips},
+      },
+    ));
 
     expect(() => buildVersionEntry([archive('second-file-wrong.zip', bytes)])).toThrow(
       /backend\/extra.*built for mips, but mndw-artifact\.json says aarch64/,

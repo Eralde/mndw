@@ -117,6 +117,7 @@ export function createLocaleService(deps: LocaleServiceDeps): LocaleService {
 
   const commitLocale = (locale: string): void => {
     currentLocale = locale;
+
     setUiLocale(locale);
     applyLocaleMetadata(locale);
 
@@ -155,15 +156,18 @@ export function createLocaleService(deps: LocaleServiceDeps): LocaleService {
 
     await generation.promise;
 
-    catalog.commitPluginCatalogGeneration(generation, () => {
-      commitLocale(next);
+    catalog.commitPluginCatalogGeneration(
+      generation,
+      () => {
+        commitLocale(next);
 
-      try {
-        storage?.setItem(LOCALE_STORAGE_KEY, next);
-      } catch {
-        // Locale persistence is best-effort in private/embedded browser contexts.
-      }
-    });
+        try {
+          storage?.setItem(LOCALE_STORAGE_KEY, next);
+        } catch {
+          // Locale persistence is best-effort in private/embedded browser contexts.
+        }
+      },
+    );
 
     localeSwitchPending = false;
 

@@ -50,10 +50,13 @@ function entry(name: string, over: Partial<PluginListEntry> = {}): PluginListEnt
 }
 
 function jsonResponse(status: number, body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {'content-type': 'application/json'},
-  });
+  return new Response(
+    JSON.stringify(body),
+    {
+      status,
+      headers: {'content-type': 'application/json'},
+    },
+  );
 }
 
 const paletteFixture = {
@@ -96,6 +99,7 @@ let fetchImpl: Mock<typeof globalThis.fetch>;
 beforeEach(() => {
   fetchImpl = vi.fn<typeof globalThis.fetch>();
   locale = 'en';
+
   forgetDaemonLimits();
 });
 
@@ -198,16 +202,19 @@ describe('mgmt-client', () => {
 
       expect(timeout).toHaveBeenLastCalledWith(240_000);
 
-      fetchImpl.mockResolvedValueOnce(jsonResponse(200, {
-        maxConcurrentExecTotal: 8,
-        maxConcurrentExecPerPlugin: 2,
-        maxSupervisedServices: 4,
-        currentExec: 0,
-        reservedServices: 0,
-        supportedServiceProtocols: [1],
-        maxUploadBytes: 5 * 1024 * 1024,
-        opkgTimeoutMs: 90_000,
-      }));
+      fetchImpl.mockResolvedValueOnce(jsonResponse(
+        200,
+        {
+          maxConcurrentExecTotal: 8,
+          maxConcurrentExecPerPlugin: 2,
+          maxSupervisedServices: 4,
+          currentExec: 0,
+          reservedServices: 0,
+          supportedServiceProtocols: [1],
+          maxUploadBytes: 5 * 1024 * 1024,
+          opkgTimeoutMs: 90_000,
+        },
+      ));
       await client.getRuntime();
       fetchImpl.mockResolvedValue(jsonResponse(200, entry('p')));
       await client.approvePlugin('p');
@@ -246,10 +253,13 @@ describe('mgmt-client', () => {
   it('uploadPlugin discriminates 202 pending', async () => {
     fetchImpl.mockResolvedValue(jsonResponse(
       202,
-      entry('pend', {
-        approval: 'pending',
-        enabled: false,
-      }),
+      entry(
+        'pend',
+        {
+          approval: 'pending',
+          enabled: false,
+        },
+      ),
     ));
 
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
@@ -295,10 +305,13 @@ describe('mgmt-client', () => {
   it('setPluginCapability POSTs the capability mutation with CSRF and timeout', async () => {
     fetchImpl.mockResolvedValue(jsonResponse(
       200,
-      entry('x', {
-        capabilities: ['persistent-rci-session:write'],
-        capabilityGrants: {'persistent-rci-session:write': true},
-      }),
+      entry(
+        'x',
+        {
+          capabilities: ['persistent-rci-session:write'],
+          capabilityGrants: {'persistent-rci-session:write': true},
+        },
+      ),
     ));
 
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
@@ -356,19 +369,25 @@ describe('mgmt-client', () => {
   });
 
   it('deletePlugin sends data and package choices and decodes package results', async () => {
-    fetchImpl.mockResolvedValue(jsonResponse(200, {
-      ok: true,
-      dataKept: true,
-      packages: [{name: 'curl', status: 'removed'}, {name: 'jq', status: 'refused'}],
-    }));
+    fetchImpl.mockResolvedValue(jsonResponse(
+      200,
+      {
+        ok: true,
+        dataKept: true,
+        packages: [{name: 'curl', status: 'removed'}, {name: 'jq', status: 'refused'}],
+      },
+    ));
 
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
 
-    const result = await client.deletePlugin('x', {
-      deleteData: false,
-      deletePackages: true,
-      packages: ['curl', 'jq'],
-    });
+    const result = await client.deletePlugin(
+      'x',
+      {
+        deleteData: false,
+        deletePackages: true,
+        packages: ['curl', 'jq'],
+      },
+    );
 
     const [url, init] = fetchImpl.mock.calls[0];
 
@@ -408,13 +427,16 @@ describe('mgmt-client', () => {
 
   it('throws a typed MgmtError from the daemon envelope', async () => {
     fetchImpl.mockResolvedValue(
-      jsonResponse(400, {
-        error: {
-          code: 'MANIFEST_INVALID',
-          message: 'bad',
-          detail: 'name required',
+      jsonResponse(
+        400,
+        {
+          error: {
+            code: 'MANIFEST_INVALID',
+            message: 'bad',
+            detail: 'name required',
+          },
         },
-      }),
+      ),
     );
 
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
@@ -499,17 +521,21 @@ describe('mgmt-client', () => {
 
     try {
       locale = 'en';
+
       expect(friendlyMessage(new MgmtError('x', 'UPLOAD_TOO_LARGE'))).toBe(
         'The plugin exceeds the 10 MiB upload limit.',
       );
       expect(friendlyMessage(new MgmtError('x', 'RCI_SOCKET_START_FAILED'))).toBe(
         'Background router access could not start. Try again.',
       );
+
       locale = 'ru';
+
       expect(friendlyMessage(new MgmtError('x', 'UPLOAD_TOO_LARGE'))).toBe('Плагин превышает лимит загрузки 10 МБ.');
       expect(friendlyMessage(new MgmtError('x', 'RCI_SOCKET_START_FAILED'))).toBe(
         'Не удалось запустить фоновый доступ к роутеру. Повторите попытку.',
       );
+
       locale = 'en';
     } finally {
       locale = 'en';
@@ -525,13 +551,16 @@ describe('mgmt-client', () => {
 
     try {
       locale = 'en';
+
       expect(friendlyMessage(new MgmtError('x', 'BACKEND_ARCH_MISMATCH', detail))).toBe(
         `The plugin backend is built for a different architecture (${detail}). Rebuild the plugin with mndw zip --target.`,
       );
       expect(friendlyMessage(new MgmtError('x', 'BACKEND_ARCH_MISMATCH'))).toBe(
         'The plugin backend is built for a different architecture. Rebuild the plugin with mndw zip --target.',
       );
+
       locale = 'ru';
+
       expect(friendlyMessage(new MgmtError('x', 'BACKEND_ARCH_MISMATCH', detail))).toBe(
         `Серверная часть плагина собрана для другой архитектуры (${detail}). Пересоберите плагин командой mndw zip --target.`,
       );
@@ -542,11 +571,14 @@ describe('mgmt-client', () => {
 
   it('coerces non-string envelope fields instead of trusting the JSON cast', async () => {
     fetchImpl.mockResolvedValue(
-      new Response(JSON.stringify({error: {code: 42, message: 42, detail: 42}}), {
-        status: 500,
-        statusText: 'Internal Server Error',
-        headers: {'content-type': 'application/json'},
-      }),
+      new Response(
+        JSON.stringify({error: {code: 42, message: 42, detail: 42}}),
+        {
+          status: 500,
+          statusText: 'Internal Server Error',
+          headers: {'content-type': 'application/json'},
+        },
+      ),
     );
 
     const error = await createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch)
@@ -560,11 +592,14 @@ describe('mgmt-client', () => {
 
   it('classifies maintenance rejection using the decoded string code', async () => {
     fetchImpl.mockResolvedValue(
-      new Response(JSON.stringify({error: {code: 'BACKEND_MAINTENANCE', message: 'updating'}}), {
-        status: 503,
-        statusText: 'Service Unavailable',
-        headers: {'content-type': 'application/json'},
-      }),
+      new Response(
+        JSON.stringify({error: {code: 'BACKEND_MAINTENANCE', message: 'updating'}}),
+        {
+          status: 503,
+          statusText: 'Service Unavailable',
+          headers: {'content-type': 'application/json'},
+        },
+      ),
     );
 
     const error = await createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch)
@@ -865,11 +900,14 @@ describe('mgmt-client timeouts', () => {
     fetchImpl.mockResolvedValue(jsonResponse(200, response));
 
     const kinds: MgmtTimeoutKind[] = [];
-    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch, (kind) => {
-      kinds.push(kind);
+    const client = createMgmtClient(
+      fetchImpl as unknown as typeof globalThis.fetch,
+      (kind) => {
+        kinds.push(kind);
 
-      return new AbortController().signal;
-    });
+        return new AbortController().signal;
+      },
+    );
 
     await invoke(client);
 

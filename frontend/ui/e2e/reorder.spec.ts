@@ -79,10 +79,13 @@ const touch = async (
   type: 'touchStart' | 'touchMove' | 'touchEnd',
   point?: Point,
 ): Promise<void> => {
-  await session.send('Input.dispatchTouchEvent', {
-    type,
-    touchPoints: point === undefined ? [] : [{x: point.x, y: point.y}],
-  });
+  await session.send(
+    'Input.dispatchTouchEvent',
+    {
+      type,
+      touchPoints: point === undefined ? [] : [{x: point.x, y: point.y}],
+    },
+  );
 };
 
 test.beforeEach(async ({page}) => {
@@ -137,10 +140,14 @@ test.describe('with a touch screen', () => {
     await touch(session, 'touchStart', from);
 
     for (let step = 1; step <= 8; step += 1) {
-      await touch(session, 'touchMove', {
-        x: from.x + (to.x - from.x) * step / 8,
-        y: from.y + (to.y - from.y) * step / 8,
-      });
+      await touch(
+        session,
+        'touchMove',
+        {
+          x: from.x + (to.x - from.x) * step / 8,
+          y: from.y + (to.y - from.y) * step / 8,
+        },
+      );
     }
 
     await expect(page.locator(LINE)).toBeVisible();
@@ -185,17 +192,20 @@ test('edge scrolling reaches and reorders a row that started out of view', async
 
   await startMouseDrag(page, from, edge);
   await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeGreaterThan(0);
-  await expect.poll(() =>
-    targetRow.evaluate((element) => {
-      const rowBox = element.getBoundingClientRect();
-      const box = element.closest('#scroll-box')?.getBoundingClientRect();
-      const lower = rowBox.top + rowBox.height * 0.75;
+  await expect.poll(
+    () =>
+      targetRow.evaluate((element) => {
+        const rowBox = element.getBoundingClientRect();
+        const box = element.closest('#scroll-box')?.getBoundingClientRect();
+        const lower = rowBox.top + rowBox.height * 0.75;
 
-      return box !== undefined
-        && rowBox.top >= box.top
-        && rowBox.bottom <= box.bottom
-        && lower <= box.bottom - 56;
-    }), {intervals: [50, 100, 150]}).toBe(true);
+        return box !== undefined
+          && rowBox.top >= box.top
+          && rowBox.bottom <= box.bottom
+          && lower <= box.bottom - 56;
+      }),
+    {intervals: [50, 100, 150]},
+  ).toBe(true);
 
   const to = await lowerHalf(targetRow);
 
@@ -434,11 +444,16 @@ test('reduced motion skips landing transition while normal motion runs it', asyn
   await page.emulateMedia({reducedMotion: 'reduce'});
   await page.evaluate(() => {
     window.__reorderTransitionRuns = 0;
-    document.addEventListener('transitionrun', (event) => {
-      if (event.target instanceof Element && event.target.matches('.mndw-reorder-preview')) {
-        window.__reorderTransitionRuns += 1;
-      }
-    }, {capture: true});
+
+    document.addEventListener(
+      'transitionrun',
+      (event) => {
+        if (event.target instanceof Element && event.target.matches('.mndw-reorder-preview')) {
+          window.__reorderTransitionRuns += 1;
+        }
+      },
+      {capture: true},
+    );
   });
 
   const from = await center(handle(page, 'flat-a'));

@@ -81,14 +81,17 @@ describe('plugin load generation', () => {
     try {
       const createRouter = vi.fn();
       const services = createHostServices();
-      const pending = initAuthenticated(services, {
-        loadPlugins: (deps) =>
-          loadPlugins({
-            ...deps,
-            fetchList: () => new Promise(() => {}),
-          }),
-        createRouter,
-      });
+      const pending = initAuthenticated(
+        services,
+        {
+          loadPlugins: (deps) =>
+            loadPlugins({
+              ...deps,
+              fetchList: () => new Promise(() => {}),
+            }),
+          createRouter,
+        },
+      );
 
       await vi.advanceTimersByTimeAsync(15_000);
       await pending;
@@ -105,16 +108,22 @@ describe('plugin load generation', () => {
     const registry = createTestPluginRegistry();
     let finishList: (entries: PluginListEntry[]) => void = () => {};
     const pending = loadPlugins(
-      loaderDeps(() =>
-        new Promise((resolve) => {
-          finishList = resolve;
-        }), registry),
+      loaderDeps(
+        () =>
+          new Promise((resolve) => {
+            finishList = resolve;
+          }),
+        registry,
+      ),
     );
 
-    await initAuthenticated(createHostServices(), {
-      loadPlugins: () => Promise.resolve(),
-      createRouter: () => undefined,
-    });
+    await initAuthenticated(
+      createHostServices(),
+      {
+        loadPlugins: () => Promise.resolve(),
+        createRouter: () => undefined,
+      },
+    );
     finishList([widget('stale')]);
     await pending;
 
@@ -126,26 +135,32 @@ describe('plugin load generation', () => {
     let requestSignal: AbortSignal | undefined;
     let finishList: (entries: PluginListEntry[]) => void = () => {};
     const services = createHostServices();
-    const pending = initAuthenticated(services, {
-      loadPlugins: (deps) =>
-        loadPlugins({
-          ...deps,
-          fetchList: (signal) =>
-            new Promise((resolve) => {
-              requestSignal = signal;
-              finishList = resolve;
-            }),
-        }),
-      createRouter: () => undefined,
-    });
+    const pending = initAuthenticated(
+      services,
+      {
+        loadPlugins: (deps) =>
+          loadPlugins({
+            ...deps,
+            fetchList: (signal) =>
+              new Promise((resolve) => {
+                requestSignal = signal;
+                finishList = resolve;
+              }),
+          }),
+        createRouter: () => undefined,
+      },
+    );
 
     await vi.waitFor(() => expect(requestSignal).toBeInstanceOf(AbortSignal));
     expect(requestSignal?.aborted).toBe(false);
 
-    await initAuthenticated(createHostServices(), {
-      loadPlugins: () => Promise.resolve(),
-      createRouter: () => undefined,
-    });
+    await initAuthenticated(
+      createHostServices(),
+      {
+        loadPlugins: () => Promise.resolve(),
+        createRouter: () => undefined,
+      },
+    );
 
     expect(requestSignal?.aborted).toBe(true);
     finishList([]);
@@ -156,16 +171,22 @@ describe('plugin load generation', () => {
     const registry = createTestPluginRegistry();
     let failList: (error: Error) => void = () => {};
     const pending = loadPlugins(
-      loaderDeps(() =>
-        new Promise((_resolve, reject) => {
-          failList = reject;
-        }), registry),
+      loaderDeps(
+        () =>
+          new Promise((_resolve, reject) => {
+            failList = reject;
+          }),
+        registry,
+      ),
     );
 
-    await initAuthenticated(createHostServices(), {
-      loadPlugins: () => Promise.resolve(),
-      createRouter: () => undefined,
-    });
+    await initAuthenticated(
+      createHostServices(),
+      {
+        loadPlugins: () => Promise.resolve(),
+        createRouter: () => undefined,
+      },
+    );
     failList(new Error('late failure'));
     await pending;
 
@@ -177,11 +198,14 @@ describe('plugin load generation', () => {
     let requestSignal: AbortSignal | undefined;
     let finishList: (entries: PluginListEntry[]) => void = () => {};
     const pending = loadPlugins(
-      loaderDeps((signal) =>
-        new Promise((resolve) => {
-          requestSignal = signal;
-          finishList = resolve;
-        }), registry),
+      loaderDeps(
+        (signal) =>
+          new Promise((resolve) => {
+            requestSignal = signal;
+            finishList = resolve;
+          }),
+        registry,
+      ),
     );
 
     resetToLogin(toast);
@@ -207,18 +231,21 @@ describe('plugin load generation', () => {
     let requestSignal: AbortSignal | undefined;
     let finishList: (entries: PluginListEntry[]) => void = () => {};
     const services = createHostServices();
-    const pending = initAuthenticated(services, {
-      loadPlugins: (deps) =>
-        loadPlugins({
-          ...deps,
-          fetchList: (signal) =>
-            new Promise((resolve) => {
-              requestSignal = signal;
-              finishList = resolve;
-            }),
-        }),
-      createRouter: () => undefined,
-    });
+    const pending = initAuthenticated(
+      services,
+      {
+        loadPlugins: (deps) =>
+          loadPlugins({
+            ...deps,
+            fetchList: (signal) =>
+              new Promise((resolve) => {
+                requestSignal = signal;
+                finishList = resolve;
+              }),
+          }),
+        createRouter: () => undefined,
+      },
+    );
 
     await vi.waitFor(() => expect(requestSignal).toBeInstanceOf(AbortSignal));
     expect(appState.pluginLoadError).toBeNull();
@@ -240,19 +267,22 @@ describe('plugin load generation', () => {
     let requestSignal: AbortSignal | undefined;
     let finishList: (entries: PluginListEntry[]) => void = () => {};
     const services = createHostServices();
-    const pending = initAuthenticated(services, {
-      preservePluginLoadError: true,
-      loadPlugins: (deps) =>
-        loadPlugins({
-          ...deps,
-          fetchList: (signal) =>
-            new Promise((resolve) => {
-              requestSignal = signal;
-              finishList = resolve;
-            }),
-        }),
-      createRouter: () => undefined,
-    });
+    const pending = initAuthenticated(
+      services,
+      {
+        preservePluginLoadError: true,
+        loadPlugins: (deps) =>
+          loadPlugins({
+            ...deps,
+            fetchList: (signal) =>
+              new Promise((resolve) => {
+                requestSignal = signal;
+                finishList = resolve;
+              }),
+          }),
+        createRouter: () => undefined,
+      },
+    );
 
     await vi.waitFor(() => expect(requestSignal).toBeInstanceOf(AbortSignal));
     expect(appState.pluginLoadError).toBe('list');

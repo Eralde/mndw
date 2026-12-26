@@ -92,6 +92,7 @@ export class MwsdStatusService {
     }
 
     this.statusSub?.unsubscribe();
+
     this.statusSub = timer(0, MWSD_STATUS_POLL_INTERVAL_MS)
       .pipe(
         filter(() => !document.hidden),
@@ -102,9 +103,12 @@ export class MwsdStatusService {
 
   public stop(): void {
     this.statusSub?.unsubscribe();
+
     this.statusSub = null;
     this.lastPersistentSessions = newPersistentSessionSnapshot(false, new Map());
+
     this.sessionlessSince.clear();
+
     this.startingSince = null;
     this.consecutiveLimitedPolls = 0;
   }
@@ -131,6 +135,7 @@ export class MwsdStatusService {
 
     if (next !== 'limited') {
       this.consecutiveLimitedPolls = 0;
+
       this.extraFeaturesPresentationWritable.set(next);
 
       return;

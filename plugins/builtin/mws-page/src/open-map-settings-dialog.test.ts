@@ -13,10 +13,14 @@ let MapSettingsDialogComponent:
 // one. So the module graph is loaded fresh under the mock and dropped again afterwards.
 beforeAll(async () => {
   vi.resetModules();
-  vi.doMock('@mndw/sdk/angular', async (importOriginal) => ({
-    ...await importOriginal<typeof import('@mndw/sdk/angular')>(),
-    mountComponentInOverlay,
-  }));
+  vi.doMock(
+    '@mndw/sdk/angular',
+    async (importOriginal) => ({
+      ...await importOriginal<typeof import('@mndw/sdk/angular')>(),
+      mountComponentInOverlay,
+    }),
+  );
+
   ({openMapSettingsDialog} = await import('./open-map-settings-dialog'));
   ({MapSettingsDialogComponent} = await import('./components/map-settings-dialog/map-settings-dialog.component'));
 });

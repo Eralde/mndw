@@ -259,11 +259,15 @@ function runNimBuild(
   args: string[],
   options: {plugin: string; backendDir: string; binaryName: string; env: NodeJS.ProcessEnv},
 ): void {
-  const result = spawn('nim', args, {
-    cwd: resolve(options.backendDir),
-    env: options.env,
-    stdio: 'inherit',
-  });
+  const result = spawn(
+    'nim',
+    args,
+    {
+      cwd: resolve(options.backendDir),
+      env: options.env,
+      stdio: 'inherit',
+    },
+  );
 
   if (result.error !== undefined) {
     throw new CliError(`Nim build failed for ${options.plugin} (${options.binaryName}): ${result.error.message}`);
@@ -332,12 +336,16 @@ function compileNimBackend(options: {
     lto: options.lto,
   });
 
-  runNimBuild(options.spawn, args, {
-    plugin: options.plugin,
-    backendDir: options.backendDir,
-    binaryName: options.binaryName,
-    env,
-  });
+  runNimBuild(
+    options.spawn,
+    args,
+    {
+      plugin: options.plugin,
+      backendDir: options.backendDir,
+      binaryName: options.binaryName,
+      env,
+    },
+  );
 }
 
 /** Builds one Nim backend for the host or a supported product target. */

@@ -105,10 +105,12 @@ export class MndwAccordion extends LitElement {
 
   constructor() {
     super();
+
     this.multiple = false;
     this.chevron = 'start';
     this.size = 'md';
     this.bordered = false;
+
     this.addEventListener(ACCORDION_ITEM_STATE_EVENT, this.onItemState);
     this.addEventListener('keydown', this.onKeyDown);
   }

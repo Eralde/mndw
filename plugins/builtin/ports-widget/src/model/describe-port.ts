@@ -62,10 +62,13 @@ export function describePort(
     }
   }
 
-  return translator.t('port.aria', {
-    label: port.label,
-    group: port.group,
-    description: description === null ? '' : `${description}, `,
-    state: state.join(', '),
-  });
+  return translator.t(
+    'port.aria',
+    {
+      label: port.label,
+      group: port.group,
+      description: description === null ? '' : `${description}, `,
+      state: state.join(', '),
+    },
+  );
 }

@@ -63,18 +63,25 @@ export class MndwSpinner extends LitElement {
   declare public label: string;
 
   private readonly labelState: LocalizedPropertyState<string>;
-  private readonly localeController = new LocaleController(this, {
-    applyLocale: (): void => {
-      this.labelState.setGenerated(getMndwUiText('spinner.loading'));
+  private readonly localeController = new LocaleController(
+    this,
+    {
+      applyLocale: (): void => {
+        this.labelState.setGenerated(getMndwUiText('spinner.loading'));
+      },
     },
-  });
+  );
   private readonly internals: ElementInternals | null;
 
   constructor() {
     super();
+
     this.labelState = createLocalizedProperty<string>(this, 'label');
+
     this.labelState.setGenerated(getMndwUiText('spinner.loading'));
+
     this.internals = typeof this.attachInternals === 'function' ? this.attachInternals() : null;
+
     this.syncAria();
   }
 

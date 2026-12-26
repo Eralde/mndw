@@ -84,6 +84,7 @@ function selectCategory(value: string): void {
 
   categoryTouched = true;
   category = value;
+
   scrollToBottomAfterUpdate();
 
   void storage.set(CATEGORY_STORAGE_KEY, value).catch(() => undefined);
@@ -99,6 +100,7 @@ function toggle(): void {
 
 function clear(): void {
   rows = [];
+
   scrollToBottomAfterUpdate();
 }
 
@@ -139,6 +141,7 @@ onMount(() => {
     .then((value) => {
       if (active && !categoryTouched && isEventCategory(value)) {
         category = value;
+
         scrollToBottomAfterUpdate();
       }
     })
@@ -159,6 +162,7 @@ onMount(() => {
 
   return () => {
     active = false;
+
     eventSubscription.unsubscribe();
     resyncSubscription.unsubscribe();
   };
@@ -185,6 +189,7 @@ onMount(() => {
       value={query}
       oninput={(event: Event) => {
         query = (event.currentTarget as MndwInput).value;
+
         scrollToBottomAfterUpdate();
       }}
     >
@@ -214,9 +219,12 @@ onMount(() => {
         <details>
           <summary>
             <time>{
-              $translator.formatDate(new Date(group.row.ts), {
-                timeStyle: 'medium',
-              })
+              $translator.formatDate(
+                new Date(group.row.ts),
+                {
+                  timeStyle: 'medium',
+                },
+              )
             }</time>
             <span class="summary">
               {summarizeEvent(event, $translator)}
@@ -235,9 +243,12 @@ onMount(() => {
       {:else}
         <p class="marker">
           <time>{
-            $translator.formatDate(new Date(group.row.ts), {
-              timeStyle: 'medium',
-            })
+            $translator.formatDate(
+              new Date(group.row.ts),
+              {
+                timeStyle: 'medium',
+              },
+            )
           }</time>
           <span class="summary">{$translator.t(group.row.marker ?? '')}</span>
         </p>

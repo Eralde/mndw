@@ -127,14 +127,20 @@ export class MndwBarChart extends LitElement {
   private readonly emptyLabelState: LocalizedPropertyState<string | undefined>;
   private readonly valueLabelState: LocalizedPropertyState<string | undefined>;
   private readonly ariaLabelState: GeneratedAttributeState;
-  private readonly localeController = new LocaleController(this, {
-    applyLocale: (): void => {
-      this.applyLocale();
+  private readonly localeController = new LocaleController(
+    this,
+    {
+      applyLocale: (): void => {
+        this.applyLocale();
+      },
     },
-  });
-  private readonly frame = new ChartFrameController(this, (size): void => {
-    this.drawChart(size);
-  });
+  );
+  private readonly frame = new ChartFrameController(
+    this,
+    (size): void => {
+      this.drawChart(size);
+    },
+  );
 
   constructor() {
     super();
@@ -185,6 +191,7 @@ export class MndwBarChart extends LitElement {
       || changedProperties.has('color')
     ) {
       this.tooltipState = null;
+
       this.touchTooltip.detach();
     }
   }
@@ -211,6 +218,7 @@ export class MndwBarChart extends LitElement {
 
   public override disconnectedCallback(): void {
     this.formatterErrorLogged = false;
+
     this.touchTooltip.detach();
     super.disconnectedCallback();
   }
@@ -248,6 +256,7 @@ export class MndwBarChart extends LitElement {
     const hadTooltip = this.tooltipState !== null;
 
     this.tooltipState = null;
+
     this.touchTooltip.detach();
 
     if (hadTooltip) {
@@ -363,10 +372,13 @@ export class MndwBarChart extends LitElement {
         return point === undefined ? '' : this.timeFormatter(point.time);
       });
 
-    this.fitTimeLabels(timeLabels, {
-      min: -margin.left + TIME_LABEL_EDGE_GAP,
-      max: width - margin.left - TIME_LABEL_EDGE_GAP,
-    });
+    this.fitTimeLabels(
+      timeLabels,
+      {
+        min: -margin.left + TIME_LABEL_EDGE_GAP,
+        max: width - margin.left - TIME_LABEL_EDGE_GAP,
+      },
+    );
 
     const overlay = group.append('rect')
       .attr('width', innerWidth)
@@ -420,6 +432,7 @@ export class MndwBarChart extends LitElement {
 
       if (content === null) {
         this.tooltipState = null;
+
         this.touchTooltip.detach();
         this.requestUpdate();
 
@@ -438,6 +451,7 @@ export class MndwBarChart extends LitElement {
         value: this.valueFormatter(point.value),
         ...(content === undefined ? {} : {content}),
       };
+
       this.requestUpdate();
     };
 
@@ -448,11 +462,15 @@ export class MndwBarChart extends LitElement {
     overlay.on('pointerleave.chart', this.touchTooltip.pointerLeave);
     overlay.on('pointercancel.chart', this.touchTooltip.pointerCancel);
 
-    this.frame.setPlot(svgElement, (): void => {
-      overlay.on('.chart', null);
-      this.showTooltipAtPointer = null;
-      this.hoverBand = null;
-    });
+    this.frame.setPlot(
+      svgElement,
+      (): void => {
+        overlay.on('.chart', null);
+
+        this.showTooltipAtPointer = null;
+        this.hoverBand = null;
+      },
+    );
   }
 
   private valueAxisGenerator(
@@ -487,11 +505,14 @@ export class MndwBarChart extends LitElement {
 
     return {
       tickValues: kept.map((index) => candidates[index] ?? 0),
-      inset: valueAxisInset(kept.map((index) => widths[index] ?? 0), {
-        tickSize: AXIS_TICK_SIZE,
-        gap: AXIS_LABEL_GAP,
-        min: MIN_VALUE_AXIS_INSET,
-      }),
+      inset: valueAxisInset(
+        kept.map((index) => widths[index] ?? 0),
+        {
+          tickSize: AXIS_TICK_SIZE,
+          gap: AXIS_LABEL_GAP,
+          min: MIN_VALUE_AXIS_INSET,
+        },
+      ),
     };
   }
 
@@ -532,8 +553,10 @@ export class MndwBarChart extends LitElement {
 
   private hideTooltip(): void {
     this.hoverBand?.attr('data-active', null);
+
     this.formatterErrorLogged = false;
     this.tooltipState = null;
+
     this.touchTooltip.detach();
     this.requestUpdate();
   }
@@ -582,6 +605,7 @@ export class MndwBarChart extends LitElement {
     } catch (error) {
       if (!this.formatterErrorLogged) {
         console.error('Chart tooltip formatter failed', error);
+
         this.formatterErrorLogged = true;
       }
 

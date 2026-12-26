@@ -65,6 +65,7 @@ export class MndwField extends ReactiveElement {
 
   constructor() {
     super();
+
     nextFieldId += 1;
     this.fieldId = `mndw-field-${nextFieldId}`;
     this.label = '';
@@ -76,7 +77,9 @@ export class MndwField extends ReactiveElement {
 
   public override connectedCallback(): void {
     super.connectedCallback();
+
     this.ownedNodes ??= this.createOwnedNodes();
+
     this.classList.add('mndw-field');
     this.addEventListener(MNDW_LABEL_CHANGE_EVENT, this.onLabelChange);
     this.observe();
@@ -109,9 +112,12 @@ export class MndwField extends ReactiveElement {
     label.className = 'mndw-field__label';
     label.id = `${this.fieldId}-label`;
     marker.className = 'mndw-field__required';
+
     marker.setAttribute('aria-hidden', 'true');
+
     marker.textContent = ' *';
     marker.hidden = true;
+
     label.append(text, marker);
 
     hint.className = 'mndw-field__hint';
@@ -120,7 +126,9 @@ export class MndwField extends ReactiveElement {
 
     error.className = 'mndw-field__error';
     error.id = `${this.fieldId}-error`;
+
     error.setAttribute('role', 'alert');
+
     error.hidden = true;
 
     return {label, text, marker, hint, error};
@@ -139,7 +147,9 @@ export class MndwField extends ReactiveElement {
 
     if (control !== this.control) {
       this.releaseControl();
+
       this.control = control;
+
       this.observe();
     }
 
@@ -336,6 +346,7 @@ export class MndwField extends ReactiveElement {
     }
 
     this.ownedNodes?.label.removeAttribute('for');
+
     this.ownsControlId = false;
     this.control = null;
   }

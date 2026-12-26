@@ -32,6 +32,7 @@ export function mountTileSizeWidget(container: HTMLElement, ctx: WidgetPluginCon
   const root = document.createElement('div');
 
   root.className = 'tile-size-widget';
+
   container.replaceChildren(root);
 
   let size = ctx.tile.size;
@@ -46,6 +47,7 @@ export function mountTileSizeWidget(container: HTMLElement, ctx: WidgetPluginCon
     value.textContent = `${size.width} px`;
     caption.className = 'caption';
     caption.textContent = size.widthClass;
+
     stat.append(value, caption);
 
     return stat;
@@ -70,6 +72,7 @@ export function mountTileSizeWidget(container: HTMLElement, ctx: WidgetPluginCon
 
       dt.textContent = term;
       dd.textContent = description;
+
       list.append(dt, dd);
     }
 
@@ -83,10 +86,13 @@ export function mountTileSizeWidget(container: HTMLElement, ctx: WidgetPluginCon
     const percent = (px: number): string => `${Math.min(100, (px / trackPx) * 100)}%`;
 
     chart.className = 'chart';
+
     chart.setAttribute('role', 'img');
     chart.setAttribute('aria-label', i18n.t('chart'));
+
     fill.className = 'fill';
     fill.style.width = percent(size.width);
+
     chart.append(fill);
 
     for (const cutOff of Object.values(TILE_SIZE_BREAKPOINTS_REM.width)) {
@@ -94,6 +100,7 @@ export function mountTileSizeWidget(container: HTMLElement, ctx: WidgetPluginCon
 
       mark.className = 'mark';
       mark.style.left = percent(cutOff * rootFontPx());
+
       chart.append(mark);
     }
 
@@ -118,16 +125,22 @@ export function mountTileSizeWidget(container: HTMLElement, ctx: WidgetPluginCon
     }
 
     sections.push(renderNote());
+
     root.dataset.view = view;
+
     root.replaceChildren(...sections);
   };
 
-  const unbindLocale = bindLocale(i18n, () => {
-    ctx.tile.setTitle(i18n.t('title'));
-    render();
-  });
+  const unbindLocale = bindLocale(
+    i18n,
+    () => {
+      ctx.tile.setTitle(i18n.t('title'));
+      render();
+    },
+  );
   const sizeSubscription = ctx.tile.size$.subscribe((next) => {
     size = next;
+
     render();
   });
 

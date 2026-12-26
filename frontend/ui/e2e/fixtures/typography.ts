@@ -8,4 +8,5 @@ await Promise.all(
   [...document.querySelectorAll<HTMLElement & {updateComplete: Promise<boolean>}>('mndw-checkbox, mndw-input')]
     .map(async (element) => element.updateComplete),
 );
+
 document.documentElement.dataset.ready = 'true';

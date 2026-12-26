@@ -134,13 +134,17 @@ export class SettingsTabComponent implements OnChanges, OnInit {
 
   protected async retry(): Promise<void> {
     this.loaded = false;
+
     await this.load();
   }
 
   private scheduleLoad(): void {
-    setTimeout(() => {
-      void this.load();
-    }, 0);
+    setTimeout(
+      () => {
+        void this.load();
+      },
+      0,
+    );
   }
 
   private async load(): Promise<void> {
@@ -154,6 +158,7 @@ export class SettingsTabComponent implements OnChanges, OnInit {
       this.loadError = error instanceof Error ? error.message : this.t('settings.load-failed');
     } finally {
       this.loading = false;
+
       this.changeDetector.detectChanges();
     }
   }

@@ -248,6 +248,7 @@ async function focusWithTab(page: Page, target: Locator, name: string): Promise<
     anchor.id = 'focus-with-tab-anchor';
     anchor.tabIndex = -1;
     anchor.style.cssText = 'position:absolute;width:0;height:0;overflow:hidden';
+
     element.before(anchor);
     anchor.focus();
   });
@@ -272,23 +273,27 @@ async function focusWithTab(page: Page, target: Locator, name: string): Promise<
 }
 
 async function addKeyboardFixture(page: Page, markup: string): Promise<void> {
-  await page.evaluate(async (fixtureMarkup) => {
-    const fixture = document.createElement('section');
+  await page.evaluate(
+    async (fixtureMarkup) => {
+      const fixture = document.createElement('section');
 
-    fixture.id = 'keyboard-contract-fixture';
-    fixture.style.cssText = 'position:fixed;z-index:999999;top:0;left:0;padding:16px;background:white;color:black';
-    fixture.innerHTML = fixtureMarkup;
-    document.body.append(fixture);
+      fixture.id = 'keyboard-contract-fixture';
+      fixture.style.cssText = 'position:fixed;z-index:999999;top:0;left:0;padding:16px;background:white;color:black';
+      fixture.innerHTML = fixtureMarkup;
 
-    const components = Array.from(fixture.querySelectorAll('*'))
-      .filter((element) =>
-        element.localName.startsWith('mndw-')
-      ) as (HTMLElement & {updateComplete: Promise<unknown>})[];
+      document.body.append(fixture);
 
-    for (let turn = 0; turn < 3; turn += 1) {
-      await Promise.all(components.map((element) => element.updateComplete));
-    }
-  }, markup);
+      const components = Array.from(fixture.querySelectorAll('*'))
+        .filter((element) =>
+          element.localName.startsWith('mndw-')
+        ) as (HTMLElement & {updateComplete: Promise<unknown>})[];
+
+      for (let turn = 0; turn < 3; turn += 1) {
+        await Promise.all(components.map((element) => element.updateComplete));
+      }
+    },
+    markup,
+  );
 }
 
 async function addHoverContractFixture(page: Page): Promise<void> {
@@ -344,6 +349,7 @@ async function addHoverContractFixture(page: Page): Promise<void> {
         <mndw-tab id="hover-tab-selected">Selected</mndw-tab>
       </mndw-tabs>
     `;
+
     document.body.append(fixture);
 
     const components = Array.from(fixture.querySelectorAll('*'))
@@ -393,6 +399,7 @@ async function addHoverReviewGrid(page: Page): Promise<void> {
         <mndw-segment value="day">Day</mndw-segment><mndw-segment value="week">Week</mndw-segment>
       </mndw-segmented>
     `;
+
     document.body.append(review);
   });
 }
@@ -433,20 +440,26 @@ for (
 ) {
   test(`head theme follows ${title} before app modules run`, async ({page}) => {
     await page.emulateMedia({colorScheme: 'dark'});
-    await page.addInitScript((storedAppearance: string | null) => {
-      if (storedAppearance === null) {
-        localStorage.removeItem('vitepress-theme-appearance');
-      } else {
-        localStorage.setItem('vitepress-theme-appearance', storedAppearance);
-      }
-    }, appearance);
-    await page.route('**/*', (route) => {
-      if (route.request().resourceType() === 'script') {
-        return route.abort();
-      }
+    await page.addInitScript(
+      (storedAppearance: string | null) => {
+        if (storedAppearance === null) {
+          localStorage.removeItem('vitepress-theme-appearance');
+        } else {
+          localStorage.setItem('vitepress-theme-appearance', storedAppearance);
+        }
+      },
+      appearance,
+    );
+    await page.route(
+      '**/*',
+      (route) => {
+        if (route.request().resourceType() === 'script') {
+          return route.abort();
+        }
 
-      return route.continue();
-    });
+        return route.continue();
+      },
+    );
 
     await page.goto('ui/button', {waitUntil: 'domcontentloaded'});
 
@@ -464,15 +477,18 @@ for (const path of UI_PAGES) {
       const hydrationWarnings: string[] = [];
 
       page.on('pageerror', (error) => pageErrors.push(error.message));
-      page.on('console', (message) => {
-        if (message.type() === 'error') {
-          consoleErrors.push(message.text());
-        }
+      page.on(
+        'console',
+        (message) => {
+          if (message.type() === 'error') {
+            consoleErrors.push(message.text());
+          }
 
-        if (message.type() === 'warning' && message.text().includes('Hydration')) {
-          hydrationWarnings.push(message.text());
-        }
-      });
+          if (message.type() === 'warning' && message.text().includes('Hydration')) {
+            hydrationWarnings.push(message.text());
+          }
+        },
+      );
 
       await page.setViewportSize(viewport);
       await page.goto(path);
@@ -729,6 +745,7 @@ test('select follows select-only combobox keyboard behavior', async ({page}) => 
       </mndw-select>
       <button id="apg-select-next">Next control</button>
     `;
+
     document.body.append(fixture);
   });
 
@@ -1037,20 +1054,23 @@ test('table sorting, visibility menu, and sort affordance stay stable at desktop
 });
 
 async function expectRowNearViewportCenter(row: Locator, viewport: Locator, id: string): Promise<void> {
-  await expect.poll(async () => {
-    const [rowBounds, viewportBounds] = await Promise.all([row.boundingBox(), viewport.boundingBox()]);
+  await expect.poll(
+    async () => {
+      const [rowBounds, viewportBounds] = await Promise.all([row.boundingBox(), viewport.boundingBox()]);
 
-    if (rowBounds === null || viewportBounds === null) {
-      return false;
-    }
+      if (rowBounds === null || viewportBounds === null) {
+        return false;
+      }
 
-    const rowMiddle = rowBounds.y + rowBounds.height / 2;
-    const viewportMiddle = viewportBounds.y + viewportBounds.height / 2;
+      const rowMiddle = rowBounds.y + rowBounds.height / 2;
+      const viewportMiddle = viewportBounds.y + viewportBounds.height / 2;
 
-    return rowBounds.y >= viewportBounds.y
-      && rowBounds.y + rowBounds.height <= viewportBounds.y + viewportBounds.height
-      && Math.abs(rowMiddle - viewportMiddle) <= viewportBounds.height / 4;
-  }, {message: `${id} is inside the viewport near its center`}).toBe(true);
+      return rowBounds.y >= viewportBounds.y
+        && rowBounds.y + rowBounds.height <= viewportBounds.y + viewportBounds.height
+        && Math.abs(rowMiddle - viewportMiddle) <= viewportBounds.height / 4;
+    },
+    {message: `${id} is inside the viewport near its center`},
+  ).toBe(true);
 }
 
 test('virtual table keeps its rendered rows far below the total and jumps to a row', async ({page}) => {
@@ -1331,9 +1351,12 @@ test('segment, tabs and ghost button hover backgrounds have visible contrast in 
   await expect(page.locator('#hover-tab-selected')).toHaveAttribute('aria-selected', 'true');
 
   for (const theme of ['light', 'dark'] as const) {
-    await page.locator('html').evaluate((element, selectedTheme) => {
-      element.setAttribute('data-theme', selectedTheme);
-    }, theme);
+    await page.locator('html').evaluate(
+      (element, selectedTheme) => {
+        element.setAttribute('data-theme', selectedTheme);
+      },
+      theme,
+    );
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
 
     const palette = await page.evaluate(() => {
@@ -1587,13 +1610,17 @@ test('checkbox uses Space and leaves Enter available for form submission', async
     }
 
     (window as typeof window & {keyboardSubmissions?: number}).keyboardSubmissions = 0;
-    form.addEventListener('submit', (event) => {
-      event.preventDefault();
 
-      const state = window as typeof window & {keyboardSubmissions: number};
+    form.addEventListener(
+      'submit',
+      (event) => {
+        event.preventDefault();
 
-      state.keyboardSubmissions += 1;
-    });
+        const state = window as typeof window & {keyboardSubmissions: number};
+
+        state.keyboardSubmissions += 1;
+      },
+    );
   });
 
   const checkbox = page.locator('#keyboard-checkbox');
@@ -1826,13 +1853,16 @@ test('captures checkbox focus, switch hover, and selected segment hover in both 
 test('all UI pages avoid device endpoints', async ({page}) => {
   const deviceRequests: string[] = [];
 
-  page.on('request', (request) => {
-    const pathname = new URL(request.url()).pathname;
+  page.on(
+    'request',
+    (request) => {
+      const pathname = new URL(request.url()).pathname;
 
-    if (/^\/(?:api|rci|auth|ci)(?:\/|$)/u.test(pathname)) {
-      deviceRequests.push(pathname);
-    }
-  });
+      if (/^\/(?:api|rci|auth|ci)(?:\/|$)/u.test(pathname)) {
+        deviceRequests.push(pathname);
+      }
+    },
+  );
 
   for (const path of UI_PAGES) {
     await page.goto(path);

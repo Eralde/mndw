@@ -17,10 +17,12 @@ describe('ConfirmDialog', () => {
   afterEach(async () => {
     if (component !== undefined) {
       await unmount(component);
+
       component = undefined;
     }
 
     document.body.innerHTML = '';
+
     await setLocale('en');
   });
 
@@ -28,7 +30,9 @@ describe('ConfirmDialog', () => {
     const target = document.createElement('div');
 
     document.body.appendChild(target);
+
     component = mount(ConfirmDialog, {target, props: {close: vi.fn(), danger: false}});
+
     flushSync();
 
     const buttons = [...target.querySelectorAll('mndw-button')];
@@ -48,10 +52,15 @@ describe('ConfirmDialog', () => {
     const target = document.createElement('div');
 
     document.body.appendChild(target);
-    component = mount(ConfirmDialog, {
-      target,
-      props: {close: vi.fn(), danger: true, confirmLabel: 'Delete'},
-    });
+
+    component = mount(
+      ConfirmDialog,
+      {
+        target,
+        props: {close: vi.fn(), danger: true, confirmLabel: 'Delete'},
+      },
+    );
+
     flushSync();
 
     const buttons = [...target.querySelectorAll('mndw-button')];
@@ -66,7 +75,9 @@ describe('ConfirmDialog', () => {
     const target = document.createElement('div');
 
     document.body.appendChild(target);
+
     component = mount(ConfirmDialog, {target, props: {close, danger: false}});
+
     flushSync();
 
     target.querySelectorAll('mndw-button')[0]?.click();

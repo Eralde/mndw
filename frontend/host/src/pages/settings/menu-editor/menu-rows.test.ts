@@ -10,10 +10,22 @@ const AVAILABLE = [
 const LAYOUT: MenuLayoutV1 = {
   version: 1,
   items: [
-    {kind: 'item', id: 'host:dashboard'},
-    {kind: 'group', id: 'g-net', title: 'Network',
-      items: [{kind: 'item', id: 'plugin:backup'}, {kind: 'separator', id: 's-in'}]},
-    {kind: 'group', id: 'g-tools', title: 'Tools', items: []},
+    {
+      kind: 'item',
+      id: 'host:dashboard',
+    },
+    {
+      kind: 'group',
+      id: 'g-net',
+      title: 'Network',
+      items: [{kind: 'item', id: 'plugin:backup'}, {kind: 'separator', id: 's-in'}],
+    },
+    {
+      kind: 'group',
+      id: 'g-tools',
+      title: 'Tools',
+      items: [],
+    },
   ],
 };
 

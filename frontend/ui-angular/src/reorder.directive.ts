@@ -42,30 +42,34 @@ export class MndwReorderDirective implements AfterViewInit, OnChanges, OnDestroy
 
   public ngOnDestroy(): void {
     this.attached?.detach();
+
     this.attached = null;
   }
 
   private withZone(options: ReorderOptions): ReorderOptions {
     const onMove: ReorderOptions['onMove'] = (move) => this.zone.run(() => options.onMove(move));
 
-    return new Proxy(options, {
-      get: (target, property, receiver): unknown => {
-        if (property === 'onMove') {
-          return onMove;
-        }
-
-        if (property === 'announce') {
-          const announce: ReorderOptions['announce'] = Reflect.get(target, property, receiver);
-
-          if (announce === undefined) {
-            return undefined;
+    return new Proxy(
+      options,
+      {
+        get: (target, property, receiver): unknown => {
+          if (property === 'onMove') {
+            return onMove;
           }
 
-          return (text: string, kind: 'moved'): void => this.zone.run(() => announce(text, kind));
-        }
+          if (property === 'announce') {
+            const announce: ReorderOptions['announce'] = Reflect.get(target, property, receiver);
 
-        return Reflect.get(target, property, receiver) as unknown;
+            if (announce === undefined) {
+              return undefined;
+            }
+
+            return (text: string, kind: 'moved'): void => this.zone.run(() => announce(text, kind));
+          }
+
+          return Reflect.get(target, property, receiver) as unknown;
+        },
       },
-    });
+    );
   }
 }

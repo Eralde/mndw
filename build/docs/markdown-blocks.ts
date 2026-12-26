@@ -61,6 +61,7 @@ function parseShellArgs(value: string): string[] {
     } else if (quote === undefined && /\s/.test(character)) {
       if (current.length > 0) {
         args.push(current);
+
         current = '';
       }
     } else {
@@ -120,6 +121,7 @@ export function readFencedBlocks(page: string, markdown: string): FencedBlock[] 
 
       while (closingIndex < lines.length && !isClosingFence(lines[closingIndex] ?? '', fence)) {
         code.push(lines[closingIndex] ?? '');
+
         closingIndex += 1;
       }
 
@@ -132,6 +134,7 @@ export function readFencedBlocks(page: string, markdown: string): FencedBlock[] 
       };
 
       blocks.push(block);
+
       pendingDirective = undefined;
       index = closingIndex < lines.length ? closingIndex : lines.length;
       continue;

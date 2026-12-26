@@ -150,6 +150,7 @@ describe('<mndw-slider> semantics', () => {
     await expectCurrentValue(10);
 
     element.value = 6;
+
     await expectCurrentValue(6);
   });
 
@@ -564,6 +565,7 @@ describe('<mndw-slider> keyboard', () => {
 
     element.addEventListener('input', inputs);
     element.addEventListener('change', changes);
+
     element.value = 70;
     await element.updateComplete;
 
@@ -845,6 +847,7 @@ describe('<mndw-slider> against ElementInternals', () => {
         class extends MndwSlider {
           public reportValueForValidity(value: number): void {
             (this as unknown as {value: number}).value = value;
+
             (this as unknown as {syncValidity(): void}).syncValidity();
           }
         },
@@ -855,17 +858,22 @@ describe('<mndw-slider> against ElementInternals', () => {
   beforeEach(() => {
     stubLabels = [];
     previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'attachInternals');
-    Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
-      configurable: true,
-      writable: true,
-      value(): ElementInternals {
-        const internals = createFakeInternals();
 
-        latestInternals = internals.record;
+    Object.defineProperty(
+      HTMLElement.prototype,
+      'attachInternals',
+      {
+        configurable: true,
+        writable: true,
+        value(): ElementInternals {
+          const internals = createFakeInternals();
 
-        return internals;
+          latestInternals = internals.record;
+
+          return internals;
+        },
       },
-    });
+    );
   });
 
   afterEach(() => {
@@ -877,6 +885,7 @@ describe('<mndw-slider> against ElementInternals', () => {
 
     latestInternals = null;
     stubLabels = [];
+
     setMndwUiLocale('en');
   });
 
@@ -1034,6 +1043,7 @@ describe('<mndw-slider> against ElementInternals', () => {
     expect(latestInternals?.labelledBy).toEqual([]);
 
     stubLabels = [label];
+
     element.refreshAccessibleName();
     await element.updateComplete;
 

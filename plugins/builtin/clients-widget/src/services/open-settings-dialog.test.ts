@@ -132,6 +132,7 @@ describe('column checkboxes', () => {
     const connection = opened.target.querySelectorAll<MndwCheckboxHost>('mndw-checkbox')[1];
 
     connection.checked = true;
+
     connection.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(onChange).toHaveBeenCalledWith('connection', true);
@@ -159,6 +160,7 @@ describe('interval slider', () => {
     }
 
     slider.value = 7;
+
     slider.dispatchEvent(new Event('input', {bubbles: true}));
 
     expect(onRefreshIntervalChange).toHaveBeenCalledWith(7);

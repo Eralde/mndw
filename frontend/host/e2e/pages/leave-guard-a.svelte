@@ -9,53 +9,62 @@ let currentAnswer: ((value: boolean) => void) | undefined;
 
 onMount(() => {
   const scope = Symbol('page-a');
-  const unregister = leaveGuards.register('a', scope, {
-    canLeave: ({signal}) => {
-      checkCount += 1;
-      window.leaveGuardCheckCount += 1;
+  const unregister = leaveGuards.register(
+    'a',
+    scope,
+    {
+      canLeave: ({signal}) => {
+        checkCount += 1;
+        window.leaveGuardCheckCount += 1;
 
-      if (answerImmediately) {
-        return Promise.resolve(true);
-      }
-
-      activeChecks += 1;
-
-      let settled = false;
-      let resolveAnswer: ((value: boolean) => void) | undefined;
-      const answer = (value: boolean): void => {
-        if (settled) {
-          return;
+        if (answerImmediately) {
+          return Promise.resolve(true);
         }
 
-        settled = true;
-        activeChecks -= 1;
+        activeChecks += 1;
 
-        if (currentAnswer === answer) {
-          currentAnswer = undefined;
-        }
+        let settled = false;
+        let resolveAnswer: ((value: boolean) => void) | undefined;
+        const answer = (value: boolean): void => {
+          if (settled) {
+            return;
+          }
 
-        resolveAnswer?.(value);
-      };
+          settled = true;
+          activeChecks -= 1;
 
-      currentAnswer = answer;
-      signal.addEventListener('abort', () => {
-        if (settled) {
-          return;
-        }
+          if (currentAnswer === answer) {
+            currentAnswer = undefined;
+          }
 
-        settled = true;
-        activeChecks -= 1;
+          resolveAnswer?.(value);
+        };
 
-        if (currentAnswer === answer) {
-          currentAnswer = undefined;
-        }
-      }, {once: true});
+        currentAnswer = answer;
 
-      return new Promise<boolean>((resolve) => {
-        resolveAnswer = resolve;
-      });
+        signal.addEventListener(
+          'abort',
+          () => {
+            if (settled) {
+              return;
+            }
+
+            settled = true;
+            activeChecks -= 1;
+
+            if (currentAnswer === answer) {
+              currentAnswer = undefined;
+            }
+          },
+          {once: true},
+        );
+
+        return new Promise<boolean>((resolve) => {
+          resolveAnswer = resolve;
+        });
+      },
     },
-  });
+  );
 
   return () => {
     unregister();

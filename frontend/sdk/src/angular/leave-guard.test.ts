@@ -35,12 +35,16 @@ describe('an Angular page that registers a leave guard', () => {
     const fixture = createTestPluginContext({kind: 'page'});
 
     host = document.createElement('div');
+
     document.body.append(host);
 
-    const instance = await createAngularPluginInstance(host, {
-      rootComponent: LeaveProbe,
-      providers: [{provide: CONTEXT, useValue: fixture.context}],
-    });
+    const instance = await createAngularPluginInstance(
+      host,
+      {
+        rootComponent: LeaveProbe,
+        providers: [{provide: CONTEXT, useValue: fixture.context}],
+      },
+    );
 
     await macrotask();
     expect(host.textContent).toBe('idle');

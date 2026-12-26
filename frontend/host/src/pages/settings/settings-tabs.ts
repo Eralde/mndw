@@ -11,15 +11,30 @@ export interface SettingsTab {
 }
 
 export const SETTINGS_TAB_DEFS = [
-  {id: 'general', route: HOST_PATHS.settingsTab.general, labelKey: 'settings.general-tab', icon: 'settings'},
+  {
+    id: 'general',
+    route: HOST_PATHS.settingsTab.general,
+    labelKey: 'settings.general-tab',
+    icon: 'settings',
+  },
   {
     id: 'diagnostics',
     route: HOST_PATHS.settingsTab.diagnostics,
     labelKey: 'settings.diagnostics-tab',
     icon: 'diagnostics',
   },
-  {id: 'plugins', route: HOST_PATHS.settingsTab.plugins, labelKey: 'settings.plugins-tab', icon: 'plugins'},
-  {id: 'menu', route: HOST_PATHS.settingsTab.menu, labelKey: 'settings.menu-tab', icon: 'menu'},
+  {
+    id: 'plugins',
+    route: HOST_PATHS.settingsTab.plugins,
+    labelKey: 'settings.plugins-tab',
+    icon: 'plugins',
+  },
+  {
+    id: 'menu',
+    route: HOST_PATHS.settingsTab.menu,
+    labelKey: 'settings.menu-tab',
+    icon: 'menu',
+  },
   {
     id: 'self-update',
     route: HOST_PATHS.settingsTab['self-update'],

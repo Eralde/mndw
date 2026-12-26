@@ -368,10 +368,13 @@ test.describe('with a touch screen', () => {
     type: 'touchStart' | 'touchMove' | 'touchEnd',
     point?: {x: number; y: number},
   ): Promise<void> => {
-    await session.send('Input.dispatchTouchEvent', {
-      type,
-      touchPoints: point === undefined ? [] : [{x: point.x, y: point.y}],
-    });
+    await session.send(
+      'Input.dispatchTouchEvent',
+      {
+        type,
+        touchPoints: point === undefined ? [] : [{x: point.x, y: point.y}],
+      },
+    );
   };
 
   test('dragging a row by its handle with a finger drops it into a group, and the page does not scroll', async ({page}) => {
@@ -383,10 +386,14 @@ test.describe('with a touch screen', () => {
     await touch(session, 'touchStart', from);
 
     for (let step = 1; step <= 8; step += 1) {
-      await touch(session, 'touchMove', {
-        x: from.x + (to.x - from.x) * step / 8,
-        y: from.y + (to.y - from.y) * step / 8,
-      });
+      await touch(
+        session,
+        'touchMove',
+        {
+          x: from.x + (to.x - from.x) * step / 8,
+          y: from.y + (to.y - from.y) * step / 8,
+        },
+      );
     }
 
     await expect(page.locator(LINE)).toBeVisible();

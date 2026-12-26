@@ -9,7 +9,9 @@ let host: HTMLElement;
 
 beforeEach(() => {
   defineMndwUi();
+
   host = document.createElement('div');
+
   document.body.appendChild(host);
 });
 

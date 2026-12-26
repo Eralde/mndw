@@ -38,10 +38,13 @@ export function svelteCellWith<
 
         const full = Object.assign(created, mapExtra(created)) as CellProps<Row, Value> & Extra;
         state = full;
-        app = mount(Component as Component<CellProps<Row, Value> & Extra>, {
-          target: node,
-          props: full,
-        });
+        app = mount(
+          Component as Component<CellProps<Row, Value> & Extra>,
+          {
+            target: node,
+            props: full,
+          },
+        );
         return;
       }
 
@@ -53,6 +56,7 @@ export function svelteCellWith<
     return {
       mount(context) {
         node = context.node;
+
         render(context);
       },
       update(context) {
@@ -61,6 +65,7 @@ export function svelteCellWith<
       destroy() {
         if (app !== undefined) {
           unmount(app);
+
           app = undefined;
         }
         node = undefined;

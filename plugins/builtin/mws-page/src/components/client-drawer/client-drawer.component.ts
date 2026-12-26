@@ -134,6 +134,7 @@ export class ClientDrawerComponent implements OnDestroy {
 
   public ngOnDestroy(): void {
     this.destroyed = true;
+
     this.cancelSettingsLoad();
   }
 
@@ -157,6 +158,7 @@ export class ClientDrawerComponent implements OnDestroy {
 
   protected onNameInput(event: Event): void {
     this.nameDraft = (event.currentTarget as MndwInput).value;
+
     this.nameError.set('');
     this.saveError.set('');
     this.saveWarning.set('');
@@ -165,6 +167,7 @@ export class ClientDrawerComponent implements OnDestroy {
 
   protected onStaticIpInput(event: Event): void {
     this.staticIpDraft = (event.currentTarget as MndwInput).value;
+
     this.staticIpError.set('');
     this.saveError.set('');
     this.saveWarning.set('');
@@ -195,6 +198,7 @@ export class ClientDrawerComponent implements OnDestroy {
 
     this.nameDraft = this.baselineName;
     this.staticIpDraft = this.baselineStaticIp;
+
     this.nameError.set('');
     this.staticIpError.set('');
     this.saveError.set('');
@@ -255,9 +259,12 @@ export class ClientDrawerComponent implements OnDestroy {
       }
 
       if (!networks.some(({network}) => isIpv4UsableHost(ip, network))) {
-        this.staticIpError.set(this.t('drawer.client-static-ip-invalid', {
-          network: networks.map(({network}) => ipv4NetworkLabel(network)).join(', '),
-        }));
+        this.staticIpError.set(this.t(
+          'drawer.client-static-ip-invalid',
+          {
+            network: networks.map(({network}) => ipv4NetworkLabel(network)).join(', '),
+          },
+        ));
 
         return;
       }
@@ -350,10 +357,12 @@ export class ClientDrawerComponent implements OnDestroy {
 
       if (writeAccepted) {
         this.clientZones.refresh();
+
         this.baselineName = name;
         this.baselineStaticIp = ip;
         this.nameDraft = name;
         this.staticIpDraft = ip;
+
         this.registered.set(name !== '');
       }
 
@@ -449,9 +458,12 @@ export class ClientDrawerComponent implements OnDestroy {
     }
 
     this.settingsMac = details.client.mac;
+
     this.registered.set(registered);
+
     this.baselineName = registered ? details.client.name : '';
     this.nameDraft = this.baselineName;
+
     this.startSettingsLoad(details.client.mac, registered);
   }
 
@@ -471,12 +483,17 @@ export class ClientDrawerComponent implements OnDestroy {
     const controller = new AbortController();
 
     this.settingsMac = mac;
+
     this.registered.set(registered);
+
     this.settingsAbortController = controller;
+
     this.loadState.set('loading');
     this.pending.set(false);
     this.clientLimits.setLoading(true);
+
     this.loadError = '';
+
     this.nameError.set('');
     this.staticIpError.set('');
     this.saveError.set('');
@@ -493,6 +510,7 @@ export class ClientDrawerComponent implements OnDestroy {
 
     this.settingsMac = mac;
     this.settingsAbortController = controller;
+
     this.clientLimits.setLoading(false);
 
     return this.settingsGeneration;
@@ -517,6 +535,7 @@ export class ClientDrawerComponent implements OnDestroy {
     } catch (error: unknown) {
       if (this.isCurrentSettings(generation, abortSignal)) {
         this.loadError = error instanceof Error ? error.message : this.t('drawer.client-settings-load-failed');
+
         this.clientLimits.setError();
         this.loadState.set('error');
       }
@@ -584,6 +603,7 @@ export class ClientDrawerComponent implements OnDestroy {
     this.baselineStaticIp = read.staticIp;
     this.staticIpDraft = read.staticIp;
     this.lanNetworks = read.lanNetworks;
+
     this.clientLimits.applyInitialRead(mac, read.limits);
   }
 
@@ -599,6 +619,7 @@ export class ClientDrawerComponent implements OnDestroy {
       }
 
       count += 1;
+
       stack.push(...node.children.map(({node: child}) => child));
     }
 
@@ -623,7 +644,9 @@ export class ClientDrawerComponent implements OnDestroy {
 
   private cancelSettingsLoad(): void {
     this.settingsGeneration += 1;
+
     this.settingsAbortController?.abort();
+
     this.settingsAbortController = null;
   }
 }

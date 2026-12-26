@@ -127,10 +127,13 @@ describe('sandboxPlugin', () => {
       },
     };
 
-    const result = callHook<Array<{id: string}> | undefined>(plugin.handleHotUpdate, {
-      file: path.join(pluginDir, 'src', 'index.ts'),
-      server,
-    });
+    const result = callHook<Array<{id: string}> | undefined>(
+      plugin.handleHotUpdate,
+      {
+        file: path.join(pluginDir, 'src', 'index.ts'),
+        server,
+      },
+    );
 
     expect(invalidated).toEqual(['\0virtual:sandbox-plugin', '\0virtual:sandbox-manifest']);
     expect(result?.map((m) => m.id)).toEqual(['\0virtual:sandbox-plugin', '\0virtual:sandbox-manifest']);
@@ -140,10 +143,13 @@ describe('sandboxPlugin', () => {
     const plugin = sandboxPlugin(pluginDir, fakeFs({[manifestPath]: validManifest}));
     const server = {moduleGraph: {getModuleById: vi.fn(), invalidateModule: vi.fn()}};
 
-    const result = callHook<unknown>(plugin.handleHotUpdate, {
-      file: '/repo/frontend/host/src/main.ts',
-      server,
-    });
+    const result = callHook<unknown>(
+      plugin.handleHotUpdate,
+      {
+        file: '/repo/frontend/host/src/main.ts',
+        server,
+      },
+    );
 
     expect(result).toBeUndefined();
     expect(server.moduleGraph.invalidateModule).not.toHaveBeenCalled();

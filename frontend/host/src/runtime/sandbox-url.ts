@@ -29,10 +29,16 @@ export function setupSandboxUrlHmr(
 ): void {
   const updates = scheduleSandboxReload(services, sandboxUrlImports(), isCurrent);
 
-  target.addEventListener(DEV_PLUGIN_UPDATE_EVENT, (event) => {
-    updates.plugin((event as CustomEvent<unknown>).detail);
-  });
-  target.addEventListener(DEV_MANIFEST_UPDATE_EVENT, (event) => {
-    updates.manifest((event as CustomEvent<unknown>).detail);
-  });
+  target.addEventListener(
+    DEV_PLUGIN_UPDATE_EVENT,
+    (event) => {
+      updates.plugin((event as CustomEvent<unknown>).detail);
+    },
+  );
+  target.addEventListener(
+    DEV_MANIFEST_UPDATE_EVENT,
+    (event) => {
+      updates.manifest((event as CustomEvent<unknown>).detail);
+    },
+  );
 }

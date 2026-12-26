@@ -174,15 +174,19 @@ function render(
 }
 
 function fixtureRoots(): MwsNode[] {
-  return buildMap(normalizeMembers(loadFixture('show-mws-member.json')), [], {
-    mac: '02:7d:4a:91:c3:10',
-    ip: null,
-    name: 'Router',
-    model: null,
-    firmware: null,
-    interfaceUptime: null,
-    isOnline: true,
-  });
+  return buildMap(
+    normalizeMembers(loadFixture('show-mws-member.json')),
+    [],
+    {
+      mac: '02:7d:4a:91:c3:10',
+      ip: null,
+      name: 'Router',
+      model: null,
+      firmware: null,
+      interfaceUptime: null,
+      isOnline: true,
+    },
+  );
 }
 
 describe('AppComponent', () => {
@@ -199,8 +203,10 @@ describe('AppComponent', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     testI18n = createTestI18n(enCatalog);
     testPluginContext = createTestPluginContext();
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('app.component.html')) {
         return Promise.resolve(appTemplate);
@@ -251,23 +257,56 @@ describe('AppComponent', () => {
     await TestBed.configureTestingModule({
       imports: [AppComponent],
       providers: [
-        {provide: MwsDataService, useValue: undefined},
-        {provide: MwsdStatusService, useValue: undefined},
-        {provide: DEVICE_INFO, useValue: HOST},
-        {provide: HOST_NAVIGATION, useValue: {href: () => undefined, navigate: () => false}},
-        {provide: MWSD_BACKEND, useValue: null},
-        {provide: PLUGIN_TIMERS, useValue: testPluginContext.context.timers},
+        {
+          provide: MwsDataService,
+          useValue: undefined,
+        },
+        {
+          provide: MwsdStatusService,
+          useValue: undefined,
+        },
+        {
+          provide: DEVICE_INFO,
+          useValue: HOST,
+        },
+        {
+          provide: HOST_NAVIGATION,
+          useValue: {href: () => undefined, navigate: () => false},
+        },
+        {
+          provide: MWSD_BACKEND,
+          useValue: null,
+        },
+        {
+          provide: PLUGIN_TIMERS,
+          useValue: testPluginContext.context.timers,
+        },
         ExtraFeaturesBannerStore,
         ParentHistoryService,
-        {provide: PLUGIN_STORAGE, useValue: new FakePluginStorage()},
-        {provide: SHARED_PLUGIN_STORAGE, useValue: new FakePluginStorage()},
-        {provide: OVERLAY, useValue: {open: vi.fn(), closeAll: vi.fn()}},
-        {provide: TRANSLATOR, useFactory: () => createTranslatorSignals(testI18n, inject(DestroyRef))},
+        {
+          provide: PLUGIN_STORAGE,
+          useValue: new FakePluginStorage(),
+        },
+        {
+          provide: SHARED_PLUGIN_STORAGE,
+          useValue: new FakePluginStorage(),
+        },
+        {
+          provide: OVERLAY,
+          useValue: {open: vi.fn(), closeAll: vi.fn()},
+        },
+        {
+          provide: TRANSLATOR,
+          useFactory: () => createTranslatorSignals(testI18n, inject(DestroyRef)),
+        },
         NodePositionStore,
         NodeTableColumnsStore,
         RssiThresholdsStore,
         LoadThresholdsStore,
-        {provide: WlanConfigStore, useValue: {security: signal(null), state: signal('ready'), start: vi.fn()}},
+        {
+          provide: WlanConfigStore,
+          useValue: {security: signal(null), state: signal('ready'), start: vi.fn()},
+        },
         {
           provide: ClientZonesStore,
           useValue: {zones: signal({entries: new Map(), controllerCid: null}), refresh: refreshClientZones},
@@ -541,15 +580,19 @@ describe('AppComponent', () => {
   it('renders a controller-only map when no extenders are ready', () => {
     const controllerOnly = fakeData(
       'ready',
-      buildMap([], [], {
-        mac: '02:7d:4a:91:c3:10',
-        ip: null,
-        name: 'Router',
-        model: null,
-        firmware: null,
-        interfaceUptime: null,
-        isOnline: true,
-      }),
+      buildMap(
+        [],
+        [],
+        {
+          mac: '02:7d:4a:91:c3:10',
+          ip: null,
+          name: 'Router',
+          model: null,
+          firmware: null,
+          interfaceUptime: null,
+          isOnline: true,
+        },
+      ),
     );
     const element = render(controllerOnly).nativeElement as HTMLElement;
 

@@ -83,12 +83,18 @@ function createServices(): HostServices {
 
 function render(): void {
   target = document.createElement('div');
+
   document.body.appendChild(target);
-  component = mount(GeneralSettings, {
-    target,
-    props: {onCapabilityStateChange},
-    context: createHostServicesContext(createServices()),
-  });
+
+  component = mount(
+    GeneralSettings,
+    {
+      target,
+      props: {onCapabilityStateChange},
+      context: createHostServicesContext(createServices()),
+    },
+  );
+
   flushSync();
 }
 
@@ -108,6 +114,7 @@ function changeTelemetry(enabled: boolean): void {
   const control = telemetrySwitch();
 
   control.checked = enabled;
+
   control.dispatchEvent(new Event('change', {bubbles: true}));
   flushSync();
 }
@@ -136,7 +143,9 @@ beforeEach(() => {
   setTelemetry.mockReset().mockResolvedValue(undefined);
   reportTelemetryGathering.mockReset();
   telemetryGatheringListeners.clear();
+
   telemetryGatheringEnabled = null;
+
   getTelemetryGathering.mockReset().mockImplementation(() => {
     return telemetryGatheringEnabled === null ? null : {enabled: telemetryGatheringEnabled};
   });
@@ -147,10 +156,12 @@ beforeEach(() => {
 afterEach(async () => {
   if (component !== undefined) {
     await unmount(component);
+
     component = undefined;
   }
 
   document.body.innerHTML = '';
+
   toast.clear();
   await setLocale('en');
 });
@@ -458,6 +469,7 @@ describe('GeneralSettings telemetry initial state', () => {
   it('uses the fresh management state instead of cached gathering state', async () => {
     getCapability.mockResolvedValueOnce(enabledCapability);
     getTelemetry.mockResolvedValueOnce({enabled: false});
+
     telemetryGatheringEnabled = true;
 
     render();
@@ -736,16 +748,36 @@ describe('GeneralSettings rejected controller token', () => {
 describe('GeneralSettings controller-test results', () => {
   it.each(
     [
-      {locale: 'en', result: 'valid', expected: 'Controller token is valid', feedback: 'toast'},
-      {locale: 'en', result: 'invalid-token', expected: 'Controller token rejected', feedback: 'alert'},
+      {
+        locale: 'en',
+        result: 'valid',
+        expected: 'Controller token is valid',
+        feedback: 'toast',
+      },
+      {
+        locale: 'en',
+        result: 'invalid-token',
+        expected: 'Controller token rejected',
+        feedback: 'alert',
+      },
       {
         locale: 'en',
         result: 'unsupported-firmware',
         expected: 'Update device firmware to enable background router access.',
         feedback: 'status',
       },
-      {locale: 'en', result: 'unreachable', expected: 'Device unreachable', feedback: 'toast'},
-      {locale: 'ru', result: 'unreachable', expected: 'Устройство недоступно', feedback: 'toast'},
+      {
+        locale: 'en',
+        result: 'unreachable',
+        expected: 'Device unreachable',
+        feedback: 'toast',
+      },
+      {
+        locale: 'ru',
+        result: 'unreachable',
+        expected: 'Устройство недоступно',
+        feedback: 'toast',
+      },
     ] as const,
   )('shows translated $result result in $locale', async ({locale, result, expected, feedback}) => {
     await setLocale(locale);
@@ -768,6 +800,7 @@ describe('GeneralSettings controller-test results', () => {
       }
 
       tokenInput.value = 'test-token';
+
       tokenInput.dispatchEvent(new Event('input', {bubbles: true}));
       flushSync();
 

@@ -69,12 +69,15 @@ describe('policy apply queue', () => {
     const execute = vi.fn((queries: readonly RciQuery[]) => {
       updated = snapshot([
         policy('Policy1'),
-        policy('Policy0', {
-          label: 'New policy',
-          multipath: true,
-          auto: true,
-          members: [{interface: 'GigabitEthernet1', included: true}],
-        }),
+        policy(
+          'Policy0',
+          {
+            label: 'New policy',
+            multipath: true,
+            auto: true,
+            members: [{interface: 'GigabitEthernet1', included: true}],
+          },
+        ),
       ]);
 
       return Promise.resolve(queries.map(() => WRITE_OK));
@@ -108,10 +111,13 @@ describe('policy apply queue', () => {
       if (write?.path === 'ip.policy' && typeof write.data === 'object' && write.data !== null) {
         const data = write.data as Record<string, unknown>;
 
-        current = snapshot([policy('Policy0', {
-          label: typeof data.description === 'string' ? data.description : 'Policy0',
-          multipath: data.multipath === true,
-        })]);
+        current = snapshot([policy(
+          'Policy0',
+          {
+            label: typeof data.description === 'string' ? data.description : 'Policy0',
+            multipath: data.multipath === true,
+          },
+        )]);
       }
 
       return Promise.resolve(queries.map(() => WRITE_OK));
@@ -147,13 +153,16 @@ describe('policy apply queue', () => {
     });
     const {apply} = coordinator(current, execute, () => Promise.resolve(current));
     const deleting = apply.apply([{kind: 'delete', id: 'Policy0'}], session());
-    const creating = apply.apply([{
-      kind: 'create',
-      label: 'Fresh',
-      multipath: false,
-      auto: false,
-      members: [{interface: 'GigabitEthernet1', included: false}],
-    }], session());
+    const creating = apply.apply(
+      [{
+        kind: 'create',
+        label: 'Fresh',
+        multipath: false,
+        auto: false,
+        members: [{interface: 'GigabitEthernet1', included: false}],
+      }],
+      session(),
+    );
 
     await deleting;
 
@@ -195,20 +204,26 @@ describe('policy apply queue', () => {
       return Promise.resolve(snapshot(devicePolicies));
     });
     const {apply} = coordinator(snapshot([]), execute, refresh);
-    const first = apply.apply([{
-      kind: 'create',
-      label: 'First',
-      multipath: false,
-      auto: false,
-      members: [{interface: 'GigabitEthernet1', included: false}],
-    }], session());
-    const second = apply.apply([{
-      kind: 'create',
-      label: 'Second',
-      multipath: false,
-      auto: false,
-      members: [{interface: 'GigabitEthernet1', included: false}],
-    }], session());
+    const first = apply.apply(
+      [{
+        kind: 'create',
+        label: 'First',
+        multipath: false,
+        auto: false,
+        members: [{interface: 'GigabitEthernet1', included: false}],
+      }],
+      session(),
+    );
+    const second = apply.apply(
+      [{
+        kind: 'create',
+        label: 'Second',
+        multipath: false,
+        auto: false,
+        members: [{interface: 'GigabitEthernet1', included: false}],
+      }],
+      session(),
+    );
 
     await expect(first).resolves.toMatchObject({kind: 'written-not-reread', error: readError});
 
@@ -228,20 +243,26 @@ describe('policy apply queue', () => {
       return Promise.reject(afterWrite ? postWriteReadError : staleReadError);
     });
     const {apply} = coordinator(snapshot([]), execute, refresh);
-    const first = apply.apply([{
-      kind: 'create',
-      label: 'First',
-      multipath: false,
-      auto: false,
-      members: [{interface: 'GigabitEthernet1', included: false}],
-    }], session());
-    const second = apply.apply([{
-      kind: 'create',
-      label: 'Second',
-      multipath: false,
-      auto: false,
-      members: [{interface: 'GigabitEthernet1', included: false}],
-    }], session());
+    const first = apply.apply(
+      [{
+        kind: 'create',
+        label: 'First',
+        multipath: false,
+        auto: false,
+        members: [{interface: 'GigabitEthernet1', included: false}],
+      }],
+      session(),
+    );
+    const second = apply.apply(
+      [{
+        kind: 'create',
+        label: 'Second',
+        multipath: false,
+        auto: false,
+        members: [{interface: 'GigabitEthernet1', included: false}],
+      }],
+      session(),
+    );
 
     await expect(first).resolves.toMatchObject({kind: 'written-not-reread', error: postWriteReadError});
     await expect(second).rejects.toBe(staleReadError);
@@ -276,11 +297,14 @@ describe('policy apply queue', () => {
     const execute = vi.fn((queries: readonly RciQuery[]) => Promise.resolve(queries.map(() => WRITE_OK)));
     const invalid = coordinator(snapshot(), execute);
     const unsupported = coordinator(
-      snapshot(undefined, {writable: false, issues: [{
-        section: 'policies',
-        path: 'show sc ip policy',
-        index: 0,
-      }]}),
+      snapshot(
+        undefined,
+        {writable: false, issues: [{
+          section: 'policies',
+          path: 'show sc ip policy',
+          index: 0,
+        }]},
+      ),
       execute,
     );
     const firstRead = vi.fn(() => Promise.resolve(snapshot()));
@@ -331,11 +355,14 @@ describe('policy apply queue', () => {
     const execute = vi.fn((queries: readonly RciQuery[]) => Promise.resolve(queries.map(() => WRITE_OK)));
     const {apply} = coordinator(snapshot(), execute);
 
-    await apply.apply([
-      {kind: 'bind-host', mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'permit'}},
-      {kind: 'bind-host', mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'deny'}},
-      {kind: 'bind-host', mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'permit'}},
-    ], session());
+    await apply.apply(
+      [
+        {kind: 'bind-host', mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'permit'}},
+        {kind: 'bind-host', mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'deny'}},
+        {kind: 'bind-host', mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'permit'}},
+      ],
+      session(),
+    );
 
     expect(execute.mock.calls[0]?.[0]).toEqual([
       {
@@ -356,13 +383,16 @@ describe('policy apply outcomes', () => {
     const execute = vi.fn(() => Promise.resolve([WRITE_OK, [ERROR_STATUS], WRITE_OK]));
     const {apply} = coordinator(snapshot([]), execute, () => Promise.resolve(snapshot([])));
 
-    await expect(apply.apply([{
-      kind: 'create',
-      label: 'New policy',
-      multipath: false,
-      auto: true,
-      members: [{interface: 'GigabitEthernet1', included: true}],
-    }], session())).rejects.toMatchObject({
+    await expect(apply.apply(
+      [{
+        kind: 'create',
+        label: 'New policy',
+        multipath: false,
+        auto: true,
+        members: [{interface: 'GigabitEthernet1', included: true}],
+      }],
+      session(),
+    )).rejects.toMatchObject({
       code: 'REFUSED',
       failures: [{change: 0}],
       created: {0: 'Policy0'},
@@ -377,16 +407,23 @@ describe('policy apply outcomes', () => {
     const refresh = vi.fn(() => Promise.resolve(initial));
     const {apply} = coordinator(initial, execute, refresh);
 
-    await expect(apply.apply([
-      {kind: 'update', id: 'Policy0', label: 'Renamed'},
-      {
-        kind: 'create',
-        label: 'New policy',
-        multipath: true,
-        auto: true,
-        members: [{interface: 'GigabitEthernet1', included: true}],
-      },
-    ], session())).rejects.toMatchObject({
+    await expect(apply.apply(
+      [
+        {
+          kind: 'update',
+          id: 'Policy0',
+          label: 'Renamed',
+        },
+        {
+          kind: 'create',
+          label: 'New policy',
+          multipath: true,
+          auto: true,
+          members: [{interface: 'GigabitEthernet1', included: true}],
+        },
+      ],
+      session(),
+    )).rejects.toMatchObject({
       code: 'REFUSED',
       failures: [{change: 1}],
       created: {1: 'Policy1'},
@@ -411,13 +448,16 @@ describe('policy apply outcomes', () => {
     });
     const {apply} = coordinator(snapshot([]), execute, () => Promise.resolve(saved));
 
-    await expect(apply.apply([{
-      kind: 'create',
-      label: 'Created',
-      multipath: false,
-      auto: false,
-      members: [{interface: 'GigabitEthernet1', included: false}],
-    }], session())).rejects.toMatchObject({
+    await expect(apply.apply(
+      [{
+        kind: 'create',
+        label: 'Created',
+        multipath: false,
+        auto: false,
+        members: [{interface: 'GigabitEthernet1', included: false}],
+      }],
+      session(),
+    )).rejects.toMatchObject({
       code: 'NOT_SAVED',
       failures: [{change: 'save'}],
       created: {0: 'Policy0'},
@@ -473,33 +513,42 @@ describe('policy apply outcomes', () => {
       () => Promise.resolve(omitted),
     );
 
-    await expect(omittedApply.apply.apply([{
-      kind: 'update',
-      id: 'Policy0',
-      members: [
-        {interface: 'GigabitEthernet1', included: true},
-        {interface: 'WifiMaster0/WifiStation0', included: false},
-      ],
-    }], session())).resolves.toMatchObject({kind: 'written', unconfirmed: []});
+    await expect(omittedApply.apply.apply(
+      [{
+        kind: 'update',
+        id: 'Policy0',
+        members: [
+          {interface: 'GigabitEthernet1', included: true},
+          {interface: 'WifiMaster0/WifiStation0', included: false},
+        ],
+      }],
+      session(),
+    )).resolves.toMatchObject({kind: 'written', unconfirmed: []});
 
-    const reordered = snapshot([policy('Policy0', {members: [
-      {interface: 'WifiMaster0/WifiStation0', included: true},
-      {interface: 'GigabitEthernet1', included: true},
-    ]})]);
+    const reordered = snapshot([policy(
+      'Policy0',
+      {members: [
+        {interface: 'WifiMaster0/WifiStation0', included: true},
+        {interface: 'GigabitEthernet1', included: true},
+      ]},
+    )]);
     const reorderedApply = coordinator(
       initial,
       (queries) => Promise.resolve(queries.map(() => WRITE_OK)),
       () => Promise.resolve(reordered),
     );
 
-    await expect(reorderedApply.apply.apply([{
-      kind: 'update',
-      id: 'Policy0',
-      members: [
-        {interface: 'GigabitEthernet1', included: true},
-        {interface: 'WifiMaster0/WifiStation0', included: true},
-      ],
-    }], session())).resolves.toMatchObject({kind: 'written', unconfirmed: [{change: 0, fields: ['members']}]});
+    await expect(reorderedApply.apply.apply(
+      [{
+        kind: 'update',
+        id: 'Policy0',
+        members: [
+          {interface: 'GigabitEthernet1', included: true},
+          {interface: 'WifiMaster0/WifiStation0', included: true},
+        ],
+      }],
+      session(),
+    )).resolves.toMatchObject({kind: 'written', unconfirmed: [{change: 0, fields: ['members']}]});
   });
 
   it('confirms auto off without a stored auto element and segment default without a record', async () => {
@@ -517,29 +566,41 @@ describe('policy apply outcomes', () => {
       () => Promise.resolve(snapshot([], {segments: []})),
     );
 
-    await expect(segmentDefault.apply.apply([
-      {kind: 'bind-segment', segment: 'Bridge1', choice: {kind: 'permit'}},
-    ], session())).resolves.toMatchObject({kind: 'written', unconfirmed: []});
+    await expect(segmentDefault.apply.apply(
+      [
+        {kind: 'bind-segment', segment: 'Bridge1', choice: {kind: 'permit'}},
+      ],
+      session(),
+    )).resolves.toMatchObject({kind: 'written', unconfirmed: []});
 
-    const segmentAccessPermit = snapshot([], {
-      segments: [{segment: 'Bridge1', choice: {kind: 'permit'}}],
-    });
+    const segmentAccessPermit = snapshot(
+      [],
+      {
+        segments: [{segment: 'Bridge1', choice: {kind: 'permit'}}],
+      },
+    );
     const explicitSegmentDefault = coordinator(
       snapshot([]),
       (queries) => Promise.resolve(queries.map(() => WRITE_OK)),
       () => Promise.resolve(segmentAccessPermit),
     );
 
-    await expect(explicitSegmentDefault.apply.apply([
-      {kind: 'bind-segment', segment: 'Bridge1', choice: {kind: 'permit'}},
-    ], session())).resolves.toMatchObject({kind: 'written', unconfirmed: []});
+    await expect(explicitSegmentDefault.apply.apply(
+      [
+        {kind: 'bind-segment', segment: 'Bridge1', choice: {kind: 'permit'}},
+      ],
+      session(),
+    )).resolves.toMatchObject({kind: 'written', unconfirmed: []});
   });
 
   it('confirms a delete from policy absence alone', async () => {
-    const afterDelete = snapshot([], {
-      hosts: [{mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'policy', id: 'Policy0'}}],
-      segments: [{segment: 'Bridge1', choice: {kind: 'policy', id: 'Policy0'}}],
-    });
+    const afterDelete = snapshot(
+      [],
+      {
+        hosts: [{mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'policy', id: 'Policy0'}}],
+        segments: [{segment: 'Bridge1', choice: {kind: 'policy', id: 'Policy0'}}],
+      },
+    );
     const {apply} = coordinator(
       snapshot(),
       (queries) => Promise.resolve(queries.map(() => WRITE_OK)),
@@ -551,18 +612,24 @@ describe('policy apply outcomes', () => {
   });
 
   it('reconciles an upper-case input MAC against the device MAC form', async () => {
-    const afterWrite = snapshot([policy('Policy0')], {
-      hosts: [{mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'deny'}}],
-    });
+    const afterWrite = snapshot(
+      [policy('Policy0')],
+      {
+        hosts: [{mac: 'aa:bb:cc:dd:ee:01', choice: {kind: 'deny'}}],
+      },
+    );
     const {apply} = coordinator(
       snapshot(),
       (queries) => Promise.resolve(queries.map(() => WRITE_OK)),
       () => Promise.resolve(afterWrite),
     );
 
-    await expect(apply.apply([
-      {kind: 'bind-host', mac: 'AA:BB:CC:DD:EE:01', choice: {kind: 'deny'}},
-    ], session())).resolves.toMatchObject({kind: 'written', unconfirmed: []});
+    await expect(apply.apply(
+      [
+        {kind: 'bind-host', mac: 'AA:BB:CC:DD:EE:01', choice: {kind: 'deny'}},
+      ],
+      session(),
+    )).resolves.toMatchObject({kind: 'written', unconfirmed: []});
   });
 
   it('does not confirm changes whose re-read section has an unknown shape', async () => {
@@ -573,10 +640,13 @@ describe('policy apply outcomes', () => {
       () => Promise.resolve(unknownSections),
     );
 
-    await expect(apply.apply([
-      {kind: 'delete', id: 'Policy0'},
-      {kind: 'bind-segment', segment: 'Bridge1', choice: {kind: 'permit'}},
-    ], session())).resolves.toMatchObject({
+    await expect(apply.apply(
+      [
+        {kind: 'delete', id: 'Policy0'},
+        {kind: 'bind-segment', segment: 'Bridge1', choice: {kind: 'permit'}},
+      ],
+      session(),
+    )).resolves.toMatchObject({
       kind: 'written',
       unconfirmed: [
         {change: 0, fields: ['exists']},

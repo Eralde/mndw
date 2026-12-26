@@ -24,7 +24,10 @@ export const PPP_ROWS: readonly DetailRow[] = [
       return textOf(conn.via.description.readConfig()) ?? conn.via.name;
     },
   },
-  {id: 'server', value: ({conn}) => isTunnel(conn.root) ? textOf(conn.root.peer.readConfig()) : null},
+  {
+    id: 'server',
+    value: ({conn}) => isTunnel(conn.root) ? textOf(conn.root.peer.readConfig()) : null,
+  },
   ...IP_ROWS,
   ...TRAFFIC_ROWS,
 ];

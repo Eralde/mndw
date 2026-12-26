@@ -11,13 +11,16 @@ function eventRow(key: number, event: MndwEvent): EventRow {
 }
 
 function dnsRow(key: number, resolvers: string[]): EventRow {
-  return eventRow(key, {
-    id: `dns-${key}`,
-    ts: key,
-    topic: 'net.dns_changed',
-    source: 'log',
-    payload: {resolvers},
-  });
+  return eventRow(
+    key,
+    {
+      id: `dns-${key}`,
+      ts: key,
+      topic: 'net.dns_changed',
+      source: 'log',
+      payload: {resolvers},
+    },
+  );
 }
 
 function markerRow(key: number): EventRow {

@@ -149,11 +149,14 @@ export class MenuActions {
     }
 
     this.deps.focus(undefined);
-    this.deps.toast.info(text, {
-      key: MENU_GROUP_DELETED_TOAST_KEY,
-      duration: GROUP_DELETED_TOAST_MS,
-      action: {label: hostT('common.undo'), onAction: () => void this.undo()},
-    });
+    this.deps.toast.info(
+      text,
+      {
+        key: MENU_GROUP_DELETED_TOAST_KEY,
+        duration: GROUP_DELETED_TOAST_MS,
+        action: {label: hostT('common.undo'), onAction: () => void this.undo()},
+      },
+    );
   }
 
   public addSeparator(): void {
@@ -181,12 +184,15 @@ export class MenuActions {
   }
 
   public async reset(): Promise<void> {
-    const confirmed = await confirmHost(this.deps.overlay, {
-      title: hostT(`${T}reset-title`),
-      message: hostT(`${T}reset-confirm`),
-      confirmLabel: hostT(`${T}reset`),
-      danger: true,
-    });
+    const confirmed = await confirmHost(
+      this.deps.overlay,
+      {
+        title: hostT(`${T}reset-title`),
+        message: hostT(`${T}reset-confirm`),
+        confirmLabel: hostT(`${T}reset`),
+        danger: true,
+      },
+    );
 
     if (!confirmed) {
       return;
@@ -303,11 +309,15 @@ export class MenuActions {
       title: string;
       icon: string | undefined;
       close: (result: GroupInput | undefined) => void;
-    }>(this.deps.overlay, GroupDialog, {
-      title: hostT(id === undefined ? `${T}group-dialog-new` : `${T}group-dialog-edit`),
-      props: {title: initial?.title ?? '', icon: initial?.icon},
-      context: this.deps.context,
-    });
+    }>(
+      this.deps.overlay,
+      GroupDialog,
+      {
+        title: hostT(id === undefined ? `${T}group-dialog-new` : `${T}group-dialog-edit`),
+        props: {title: initial?.title ?? '', icon: initial?.icon},
+        context: this.deps.context,
+      },
+    );
     const event = await session.closed;
 
     return event.result;

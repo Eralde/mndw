@@ -30,6 +30,7 @@ async function type(element: MndwInput, text: string): Promise<void> {
   const control = inner(element);
 
   control.value = text;
+
   control.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
   await element.updateComplete;
 }
@@ -205,13 +206,16 @@ describe('<mndw-input> events', () => {
     const nativeChanges: Event[] = [];
 
     for (const eventName of ['input', 'change']) {
-      element.addEventListener(eventName, (event) => {
-        seen.push([eventName, element.value]);
+      element.addEventListener(
+        eventName,
+        (event) => {
+          seen.push([eventName, element.value]);
 
-        if (eventName === 'change') {
-          nativeChanges.push(event);
-        }
-      });
+          if (eventName === 'change') {
+            nativeChanges.push(event);
+          }
+        },
+      );
     }
 
     focusInner(element);
@@ -235,10 +239,13 @@ describe('<mndw-input> events', () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const seen: string[] = [];
 
-    element.addEventListener('input', (event) => {
-      seen.push((event.target as MndwInput).value);
-      expect((event.target as MndwInput).value).toBe(seen[seen.length - 1]);
-    });
+    element.addEventListener(
+      'input',
+      (event) => {
+        seen.push((event.target as MndwInput).value);
+        expect((event.target as MndwInput).value).toBe(seen[seen.length - 1]);
+      },
+    );
 
     focusInner(element);
     await type(element, 'a');
@@ -252,13 +259,17 @@ describe('<mndw-input> events', () => {
     const element = await mount('<mndw-input></mndw-input>', MNDW_INPUT_TAG);
     const seen: string[] = [];
 
-    element.addEventListener('input', (event) => {
-      seen.push((event.target as MndwInput).value);
-    });
+    element.addEventListener(
+      'input',
+      (event) => {
+        seen.push((event.target as MndwInput).value);
+      },
+    );
 
     const control = inner(element);
 
     control.value = 'autofilled';
+
     control.dispatchEvent(new Event('input', {bubbles: true}));
     await element.updateComplete;
 
@@ -310,6 +321,7 @@ describe('<mndw-input> events', () => {
     element.addEventListener('change', events);
 
     focusInner(element);
+
     element.value = 'from-binding';
     await element.updateComplete;
 
@@ -328,6 +340,7 @@ describe('<mndw-input> events', () => {
     element.addEventListener('change', changes);
 
     focusInner(element);
+
     element.value = 'from-binding';
     await element.updateComplete;
     await type(element, 'from-binding!');
@@ -458,17 +471,22 @@ describe('<mndw-input> against ElementInternals', () => {
 
   beforeEach(() => {
     previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'attachInternals');
-    Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
-      configurable: true,
-      writable: true,
-      value(): ElementInternals {
-        const internals = createFakeInternals();
 
-        latestInternals = internals.record;
+    Object.defineProperty(
+      HTMLElement.prototype,
+      'attachInternals',
+      {
+        configurable: true,
+        writable: true,
+        value(): ElementInternals {
+          const internals = createFakeInternals();
 
-        return internals;
+          latestInternals = internals.record;
+
+          return internals;
+        },
       },
-    });
+    );
   });
 
   afterEach(() => {
@@ -589,6 +607,7 @@ describe('<mndw-input> accessible name and description forwarding', () => {
     }
 
     target.textContent = 'After';
+
     await settle(element);
 
     expect(inner(element).getAttribute('aria-label')).toBe('After');
@@ -814,6 +833,7 @@ describe('<mndw-input> inside <mndw-field>', () => {
     expect(control.getAttribute('aria-invalid')).toBe('true');
 
     field.error = '';
+
     await settle(element);
 
     expect(control.hasAttribute('aria-invalid')).toBe(false);

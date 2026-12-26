@@ -52,6 +52,7 @@ export function mountEchoWidget(container: HTMLElement, ctx: PluginContext): Ech
 
   const renderView = (view: EchoView): void => {
     currentView = view;
+
     render(resultEl, view, i18n);
   };
 
@@ -59,6 +60,7 @@ export function mountEchoWidget(container: HTMLElement, ctx: PluginContext): Ech
     statusInput.placeholder = i18n.t('status');
     getBtn.textContent = i18n.t('get');
     postBtn.textContent = i18n.t('post');
+
     render(resultEl, currentView, i18n);
   };
 

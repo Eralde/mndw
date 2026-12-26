@@ -75,16 +75,20 @@ describe('zig-cc-wrapper.sh', () => {
     writeFileSync(zigPath, '#!/bin/sh\nprintf "%s\\n" "$@" > "$NIM_TEST_ZIG_ARGS"\n');
     chmodSync(zigPath, 0o755);
 
-    const result = spawnSync(wrapperPath, ['-c', 'guest.c'], {
-      cwd: dir,
-      env: {
-        ...process.env,
-        MNDW_ZIG_TARGET: target,
-        MNDW_ZIG: zigPath,
-        NIM_TEST_ZIG_ARGS: capturePath,
+    const result = spawnSync(
+      wrapperPath,
+      ['-c', 'guest.c'],
+      {
+        cwd: dir,
+        env: {
+          ...process.env,
+          MNDW_ZIG_TARGET: target,
+          MNDW_ZIG: zigPath,
+          NIM_TEST_ZIG_ARGS: capturePath,
+        },
+        encoding: 'utf8',
       },
-      encoding: 'utf8',
-    });
+    );
 
     expect(result.status).toBe(0);
 

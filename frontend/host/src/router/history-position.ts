@@ -121,6 +121,7 @@ export class HistoryPosition {
       }
 
       this.current = {segment: this.createSegment(), position: 0};
+
       this.writeCurrent();
 
       return;

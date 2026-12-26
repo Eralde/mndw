@@ -20,6 +20,7 @@ function makeMenu(columns: {id: string; label: string}[], hidden: string[] = [])
 
   menu.columns = columns;
   menu.hiddenColumns = hidden;
+
   document.body.appendChild(menu);
 
   return menu;
@@ -178,10 +179,13 @@ describe('MndwColumnMenu interaction', () => {
 
 describe('MndwColumnMenu visual indicator', () => {
   it('renders and updates a visual indicator for every option', async () => {
-    const menu = makeMenu([
-      {id: 'ip', label: 'IP'},
-      {id: 'mac', label: 'MAC'},
-    ], ['mac']);
+    const menu = makeMenu(
+      [
+        {id: 'ip', label: 'IP'},
+        {id: 'mac', label: 'MAC'},
+      ],
+      ['mac'],
+    );
 
     await menu.updateComplete;
 

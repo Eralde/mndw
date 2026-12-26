@@ -12,18 +12,25 @@ let fixture: TestPluginContext | null = null;
 
 const mountLegend = (items: readonly LegendItem[], catalog: Record<string, string> = enCatalog): void => {
   host = document.createElement('div');
+
   document.body.append(host);
+
   fixture = createTestPluginContext({i18n: createTestI18n(catalog)});
   app = createApp(TemperatureLegend, {items});
+
   app.provide('mndw:plugin-i18n', fixture.context.i18n);
   app.mount(host);
 };
 
 afterEach(() => {
   app?.unmount();
+
   app = null;
+
   fixture?.unmount();
+
   fixture = null;
+
   host?.remove();
 });
 

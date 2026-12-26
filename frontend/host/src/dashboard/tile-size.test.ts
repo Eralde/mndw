@@ -23,6 +23,7 @@ function setup(layout: 'grid' | 'mobile' = 'grid') {
     /** Plays what the browser does: the container changes size and the observer fires. */
     resize: (width: number, height: number): void => {
       rect = {width, height};
+
       TestResizeObserver.observing(mount).resize(width);
     },
   };
@@ -36,6 +37,7 @@ describe('createTileSizeSource', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+
     document.documentElement.style.fontSize = '';
     document.body.innerHTML = '';
   });

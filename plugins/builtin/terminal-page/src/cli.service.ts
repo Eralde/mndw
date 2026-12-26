@@ -76,10 +76,14 @@ function sleep(ms: number, signal?: AbortSignal): Promise<void> {
       reject(abortError());
     };
 
-    pending.timer = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve();
-    }, ms);
+    pending.timer = setTimeout(
+      () => {
+        signal?.removeEventListener('abort', onAbort);
+        resolve();
+      },
+      ms,
+    );
+
     signal?.addEventListener('abort', onAbort, {once: true});
   });
 }
@@ -254,6 +258,7 @@ export function connectToCli(
   const fitAddon = new FitAddonCtor();
 
   terminal.options.disableStdin = true;
+
   terminal.loadAddon(fitAddon);
   terminal.open(element);
   // xterm scrolls its own viewport, which cannot host the drawn bar; the kit's CSS fallback class styles its native one.
@@ -288,6 +293,7 @@ export function connectToCli(
     }
 
     removeSocketListeners?.();
+
     removeSocketListeners = undefined;
     socket = null;
     socketReady = false;
@@ -306,6 +312,7 @@ export function connectToCli(
 
     socketReady = true;
     readySettled = true;
+
     resolveReady?.();
   };
 
@@ -315,9 +322,12 @@ export function connectToCli(
     }
 
     disposed = true;
+
     options.signal?.removeEventListener('abort', dispose);
     clearTimeout(retryTimer);
+
     retryTimer = undefined;
+
     resizeObserver.disconnect();
 
     if (socket) {
@@ -328,6 +338,7 @@ export function connectToCli(
 
     if (!readySettled) {
       readySettled = true;
+
       rejectReady?.(abortError());
     }
   };
@@ -337,10 +348,14 @@ export function connectToCli(
       return;
     }
 
-    retryTimer = setTimeout(() => {
-      retryTimer = undefined;
-      retry();
-    }, SOCKET_RETRY_DELAY_MS);
+    retryTimer = setTimeout(
+      () => {
+        retryTimer = undefined;
+
+        retry();
+      },
+      SOCKET_RETRY_DELAY_MS,
+    );
   };
 
   const openSocket = (): void => {
@@ -381,6 +396,7 @@ export function connectToCli(
       }
 
       handshakeSent = true;
+
       resolveReadiness();
     };
 
@@ -391,6 +407,7 @@ export function connectToCli(
 
       if (!gotFirstMessage) {
         gotFirstMessage = true;
+
         requestAnimationFrame(() => {
           if (!disposed) {
             fitAddon.fit();
@@ -421,6 +438,7 @@ export function connectToCli(
 
         if (isBackendMaintenanceClose(event)) {
           readySettled = true;
+
           rejectReady?.(abortError());
           options.onDisconnect?.(event);
           dispose();
@@ -434,6 +452,7 @@ export function connectToCli(
       }
 
       socketReady = false;
+
       options.onDisconnect?.(event);
     };
 
@@ -448,6 +467,7 @@ export function connectToCli(
     currentSocket.addEventListener('message', onMessage);
     currentSocket.addEventListener('close', onClose);
     currentSocket.addEventListener('error', onError);
+
     removeSocketListeners = () => {
       currentSocket.removeEventListener('open', onOpen);
       currentSocket.removeEventListener('message', onMessage);
@@ -475,6 +495,7 @@ export function connectToCli(
     const packet = new Uint8Array(encoded.length + 1);
 
     packet[0] = '0'.charCodeAt(0);
+
     packet.set(encoded, 1);
     currentSocket.send(packet);
   });
@@ -502,6 +523,7 @@ export function connectToCli(
       }
 
       terminal.options.disableStdin = false;
+
       terminal.focus();
     },
     dispose,

@@ -639,6 +639,7 @@ class Scanner {
 
       if (character === '&') {
         flush(this.position);
+
         CHARACTER_REFERENCE.lastIndex = this.position;
 
         const match = CHARACTER_REFERENCE.exec(text);

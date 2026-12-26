@@ -118,6 +118,7 @@ export function parseLinkedModules(buildInfo: string): LinkedModules {
   const flush = (): void => {
     if (pending !== undefined) {
       modules.push(pending);
+
       pending = undefined;
     }
   };
@@ -127,6 +128,7 @@ export function parseLinkedModules(buildInfo: string): LinkedModules {
 
     if (kind === 'dep') {
       flush();
+
       pending = isDevelVersion(version) ? undefined : {path, version, vendorPath: path};
     } else if (kind === '=>' && pending !== undefined) {
       pending = isLocalReplacement(path, version)

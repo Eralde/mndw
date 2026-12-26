@@ -24,31 +24,40 @@ let onRssiThresholdsChange: ReturnType<typeof vi.fn>;
 
 function mountSettings(rssiThresholds: RssiThresholds = DEFAULT_RSSI_THRESHOLDS, locale = 'en'): void {
   host = document.createElement('div');
+
   document.body.append(host);
+
   onChange = vi.fn();
   onRefreshIntervalChange = vi.fn();
   onRssiThresholdsChange = vi.fn();
-  app = createApp(ColumnSettings, {
-    visibility: {address: true, connection: false, uptime: true, lastSeen: true},
-    refreshIntervalSeconds: 3,
-    rssiThresholds,
-    onChange,
-    onRefreshIntervalChange,
-    onRssiThresholdsChange,
-    translator: useTranslator(createTestI18n({
-      'columns': 'Columns',
-      'refresh-interval': 'Refresh interval',
-      'rssi-thresholds.label': 'RSSI thresholds',
-      'rssi-thresholds.good': 'Good signal threshold (dBm)',
-      'rssi-thresholds.fair': 'Fair signal threshold (dBm)',
-      'rssi-thresholds.invalid': 'Enter a whole number from {min} to {max} dBm',
-      'rssi-thresholds.order': 'Must be above the fair threshold',
-      'column.address': 'IP address',
-      'column.connection': 'Connection',
-      'column.uptime': 'Uptime',
-      'column.last-seen': 'Last seen',
-    }, locale)),
-  });
+  app = createApp(
+    ColumnSettings,
+    {
+      visibility: {address: true, connection: false, uptime: true, lastSeen: true},
+      refreshIntervalSeconds: 3,
+      rssiThresholds,
+      onChange,
+      onRefreshIntervalChange,
+      onRssiThresholdsChange,
+      translator: useTranslator(createTestI18n(
+        {
+          'columns': 'Columns',
+          'refresh-interval': 'Refresh interval',
+          'rssi-thresholds.label': 'RSSI thresholds',
+          'rssi-thresholds.good': 'Good signal threshold (dBm)',
+          'rssi-thresholds.fair': 'Fair signal threshold (dBm)',
+          'rssi-thresholds.invalid': 'Enter a whole number from {min} to {max} dBm',
+          'rssi-thresholds.order': 'Must be above the fair threshold',
+          'column.address': 'IP address',
+          'column.connection': 'Connection',
+          'column.uptime': 'Uptime',
+          'column.last-seen': 'Last seen',
+        },
+        locale,
+      )),
+    },
+  );
+
   app.mount(host);
 }
 
@@ -64,12 +73,15 @@ function thresholdInputs(): [MndwInputHost, MndwInputHost] {
 
 function inputValue(input: MndwInputHost, value: string): void {
   input.value = value;
+
   input.dispatchEvent(new Event('input', {bubbles: true}));
 }
 
 afterEach(() => {
   app?.unmount();
+
   app = null;
+
   host?.remove();
 });
 
@@ -94,6 +106,7 @@ describe('ColumnSettings shared controls', () => {
     }
 
     checkbox.checked = false;
+
     checkbox.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(onChange).toHaveBeenCalledWith('address', false);
@@ -126,6 +139,7 @@ describe('ColumnSettings shared controls', () => {
     }
 
     slider.value = 7;
+
     slider.dispatchEvent(new Event('input', {bubbles: true}));
 
     expect(onRefreshIntervalChange).toHaveBeenCalledWith(7);
@@ -142,6 +156,7 @@ describe('ColumnSettings shared controls', () => {
 
     await slider.updateComplete;
     slider.value = 7;
+
     slider.dispatchEvent(new Event('input', {bubbles: true}));
     await Promise.resolve();
     await slider.updateComplete;

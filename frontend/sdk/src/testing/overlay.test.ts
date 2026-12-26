@@ -41,6 +41,7 @@ describe('createTestOverlay', () => {
         const button = document.createElement('button');
 
         button.textContent = 'Save';
+
         button.addEventListener('click', () => layer.close({host: '8.8.8.8'}, 'action'));
         target.append(button);
       },
@@ -275,6 +276,7 @@ describe('createTestOverlay', () => {
 
     overlay.createLayer({kind: 'popover'});
     clearBody();
+
     overlay.createLayer({kind: 'popover'}).contentElement.textContent = 'again';
 
     expect(document.body.textContent).toBe('again');

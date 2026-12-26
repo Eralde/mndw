@@ -294,10 +294,12 @@ export class NodeActionsComponent implements OnDestroy {
 
   public ngOnDestroy(): void {
     this.destroyed = true;
+
     this.clearWaitTimer();
 
     if (this.focusTimer !== null) {
       clearTimeout(this.focusTimer);
+
       this.focusTimer = null;
     }
   }
@@ -312,10 +314,14 @@ export class NodeActionsComponent implements OnDestroy {
       clearTimeout(this.focusTimer);
     }
 
-    this.focusTimer = setTimeout(() => {
-      this.focusTimer = null;
-      this.host.nativeElement.querySelector<HTMLElement>('[data-focus-target]')?.focus({preventScroll: true});
-    }, 0);
+    this.focusTimer = setTimeout(
+      () => {
+        this.focusTimer = null;
+
+        this.host.nativeElement.querySelector<HTMLElement>('[data-focus-target]')?.focus({preventScroll: true});
+      },
+      0,
+    );
   }
 
   private failRemove(deviceMessage: string | null): void {
@@ -335,6 +341,7 @@ export class NodeActionsComponent implements OnDestroy {
     switch (outcome.kind) {
       case 'started':
         this.sawOffline = false;
+
         this.rebootPhase.set('waiting');
         this.notice.set({tone: 'info', key: 'node-actions.reboot-started'});
         this.armWaitTimer();
@@ -392,6 +399,7 @@ export class NodeActionsComponent implements OnDestroy {
   private observeNode(node: MwsNode): void {
     if (this.observedMac !== node.mac) {
       this.observedMac = node.mac;
+
       this.clearWaitTimer();
       this.rebootPhase.set('idle');
       this.removePhase.set('idle');
@@ -414,6 +422,7 @@ export class NodeActionsComponent implements OnDestroy {
 
   private armWaitTimer(): void {
     this.clearWaitTimer();
+
     this.waitTimer = setTimeout(() => this.endReboot(), REBOOT_WAIT_LIMIT_MS);
   }
 
@@ -426,6 +435,7 @@ export class NodeActionsComponent implements OnDestroy {
   private clearWaitTimer(): void {
     if (this.waitTimer !== null) {
       clearTimeout(this.waitTimer);
+
       this.waitTimer = null;
     }
   }

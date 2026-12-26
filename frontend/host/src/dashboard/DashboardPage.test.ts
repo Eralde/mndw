@@ -78,6 +78,7 @@ vi.mock('./tile-controller.js', () => ({
 
     if (frame === undefined) {
       frame = document.createElement('div');
+
       mobileFrames.set(id, frame);
     }
 
@@ -247,10 +248,13 @@ function mountPage(
   document.body.appendChild(overlayTarget);
   overlayHosts.push(mount(OverlayHost, {target: overlayTarget, props: {runtime: hostServices.overlayRuntime}}));
 
-  const component = mount(DashboardPage, {
-    target,
-    context: createHostServicesContext({...hostServices, registry}),
-  });
+  const component = mount(
+    DashboardPage,
+    {
+      target,
+      context: createHostServicesContext({...hostServices, registry}),
+    },
+  );
 
   flushSync();
 
@@ -264,19 +268,25 @@ describe('DashboardPage', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+
     mobileState.matches = false;
     mobileState.listener = undefined;
+
     mobileState.addEventListener.mockClear();
     mobileState.removeEventListener.mockClear();
+
     appState.locale = 'en';
     appState.pluginLoadError = null;
+
     replacePluginLoadStates([]);
     setPluginLoadListOutcome('ok');
     removeCallbacks.clear();
     mobileFrames.clear();
     currentTitles.clear();
     gridHandlers.clear();
+
     teardownLog.length = 0;
+
     save.mockReturnValue([]);
     destroy.mockClear();
     vi.mocked(loadDashboardLayout).mockReturnValue(null);
@@ -310,6 +320,7 @@ describe('DashboardPage', () => {
     vi.clearAllMocks();
     vi.useRealTimers();
     vi.unstubAllGlobals();
+
     document.body.innerHTML = '';
   });
 
@@ -548,7 +559,9 @@ describe('DashboardPage', () => {
 
   it('does not save layout while the plugin list request has failed', () => {
     setPluginLoadListOutcome('failed');
+
     appState.pluginLoadError = 'list';
+
     vi.mocked(loadDashboardLayout).mockReturnValue({
       tiles: [{id: 'widget-clock:2', x: 4, y: 1, w: 3, h: 2}],
       mobileOrder: ['widget-clock:2'],
@@ -608,6 +621,7 @@ describe('DashboardPage', () => {
       ],
       mobileOrder: ['widget-deleted:1', 'widget-dormant:7', 'widget-clock:1'],
     });
+
     mobileState.matches = mobile;
 
     const {component, target} = mountPage();
@@ -923,10 +937,14 @@ describe('DashboardPage', () => {
     document.body.appendChild(target);
 
     expect(() => {
-      component = mount(DashboardPage, {
-        target,
-        context: createHostServicesContext({...createHostServices(), registry: pluginRegistry}),
-      });
+      component = mount(
+        DashboardPage,
+        {
+          target,
+          context: createHostServicesContext({...createHostServices(), registry: pluginRegistry}),
+        },
+      );
+
       flushSync();
     }).toThrow('add failed');
 
@@ -1053,6 +1071,7 @@ describe('DashboardPage', () => {
     newTile.className = 'mndw-grid-tile';
     newTile.dataset.widgetId = 'widget-traffic:1';
     newTile.scrollIntoView = scrollIntoView;
+
     vi.stubGlobal('matchMedia', vi.fn(() => ({matches: true})));
 
     replacePluginLoadStates([trafficPlugin.entry]);
@@ -1134,6 +1153,7 @@ describe('DashboardPage', () => {
 
       tile.className = 'mndw-grid-tile';
       tile.dataset.widgetId = id;
+
       document.querySelector('.grid-stack')?.append(tile);
       addedTiles.set(name, tile);
       gridHandlers.get('added')?.(new Event('added'));
@@ -1526,6 +1546,7 @@ describe('DashboardPage', () => {
 
   it('does not call resizeWidgetTile while the mobile renderer is active', () => {
     mobileState.matches = true;
+
     vi.mocked(loadDashboardLayout).mockReturnValue({
       tiles: [{id: 'widget-clock:1', x: 0, y: 0, w: 4, h: 3}],
       mobileOrder: ['widget-clock:1'],
@@ -1542,6 +1563,7 @@ describe('DashboardPage', () => {
     const events: string[] = [];
 
     mobileState.matches = true;
+
     vi.mocked(loadDashboardLayout).mockReturnValue({
       tiles: [{id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 4}],
       mobileOrder: ['widget-clock:1'],
@@ -1582,6 +1604,7 @@ describe('DashboardPage', () => {
 
   it('mobile remove updates tiles and mobileOrder and persists immediately', () => {
     mobileState.matches = true;
+
     replacePluginLoadStates([widgetEntry('clock')]);
     setPluginLoadState('clock', 'loaded');
     vi.mocked(loadDashboardLayout).mockReturnValue({
@@ -1607,6 +1630,7 @@ describe('DashboardPage', () => {
 
   it('undo restores the same tile geometry, mobile position, and instance controller', async () => {
     mobileState.matches = true;
+
     replacePluginLoadStates([widgetEntry('clock'), widgetEntry('weather')]);
     setPluginLoadState('clock', 'loaded');
     setPluginLoadState('weather', 'loaded');
@@ -1652,6 +1676,7 @@ describe('DashboardPage', () => {
 
   it('clears removed instance storage when the undo toast expires', () => {
     mobileState.matches = true;
+
     replacePluginLoadStates([widgetEntry('clock')]);
     setPluginLoadState('clock', 'loaded');
     vi.mocked(loadDashboardLayout).mockReturnValue({
@@ -1676,6 +1701,7 @@ describe('DashboardPage', () => {
 
   it('clears the earlier removal storage when a later removal replaces its undo toast', () => {
     mobileState.matches = true;
+
     configureTwoClockWidgets();
     localStorage.setItem('mndw:plugin:clock:instance:clock:1:settings', 'first');
     localStorage.setItem('mndw:plugin:clock:instance:clock:2:settings', 'second');
@@ -1696,6 +1722,7 @@ describe('DashboardPage', () => {
 
   it('clears pending removal storage when leaving the dashboard', async () => {
     mobileState.matches = true;
+
     replacePluginLoadStates([widgetEntry('clock')]);
     setPluginLoadState('clock', 'loaded');
     vi.mocked(loadDashboardLayout).mockReturnValue({
@@ -1759,6 +1786,7 @@ describe('DashboardPage', () => {
 
   it('shows the arrange control only on mobile with more than one widget', () => {
     configureTwoClockWidgets();
+
     mobileState.matches = false;
 
     const desktop = mountPage();
@@ -1778,6 +1806,7 @@ describe('DashboardPage', () => {
     configureTwoClockWidgets();
     currentTitles.set('widget-clock:1', 'WAN download');
     currentTitles.set('widget-clock:2', 'WAN upload');
+
     mobileState.matches = true;
 
     const {component, target} = mountPage();
@@ -1796,6 +1825,7 @@ describe('DashboardPage', () => {
 
   it('hides an open overlay when the viewport switches to desktop', async () => {
     configureTwoClockWidgets();
+
     mobileState.matches = true;
 
     const {component, target} = mountPage();
@@ -1820,6 +1850,7 @@ describe('DashboardPage', () => {
     configureTwoClockWidgets();
     currentTitles.set('widget-clock:1', 'first clock');
     currentTitles.set('widget-clock:2', 'second clock');
+
     mobileState.matches = true;
 
     const {component, target} = mountPage();
@@ -1867,6 +1898,7 @@ describe('DashboardPage', () => {
     configureTwoClockWidgets();
     currentTitles.set('widget-clock:1', 'first clock');
     currentTitles.set('widget-clock:2', 'second clock');
+
     mobileState.matches = true;
 
     const {component, target} = mountPage();

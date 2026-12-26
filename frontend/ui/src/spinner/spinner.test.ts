@@ -16,24 +16,29 @@ let latestInternals: FakeInternals | null = null;
 
 beforeEach(() => {
   previousAttachInternals = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'attachInternals');
-  Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
-    configurable: true,
-    writable: true,
-    value(): ElementInternals {
-      const record: FakeInternals = {role: null, ariaLabel: null};
 
-      latestInternals = record;
+  Object.defineProperty(
+    HTMLElement.prototype,
+    'attachInternals',
+    {
+      configurable: true,
+      writable: true,
+      value(): ElementInternals {
+        const record: FakeInternals = {role: null, ariaLabel: null};
 
-      return {
-        set role(value: string | null) {
-          record.role = value;
-        },
-        set ariaLabel(value: string | null) {
-          record.ariaLabel = value;
-        },
-      } as unknown as ElementInternals;
+        latestInternals = record;
+
+        return {
+          set role(value: string | null) {
+            record.role = value;
+          },
+          set ariaLabel(value: string | null) {
+            record.ariaLabel = value;
+          },
+        } as unknown as ElementInternals;
+      },
     },
-  });
+  );
 });
 
 afterEach(() => {

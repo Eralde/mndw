@@ -21,11 +21,14 @@ const mountSettings = (client: SelfUpdateClient, options: {pollIntervalMs?: numb
 
   document.body.appendChild(target);
 
-  const component = mount(SelfUpdateSettings, {
-    target,
-    props: {client, ...options},
-    context: createHostServicesContext(activeServices),
-  });
+  const component = mount(
+    SelfUpdateSettings,
+    {
+      target,
+      props: {client, ...options},
+      context: createHostServicesContext(activeServices),
+    },
+  );
 
   return {component, target};
 };
@@ -40,6 +43,7 @@ afterEach(() => {
   }
 
   document.body.innerHTML = '';
+
   toast.clear();
   vi.useRealTimers();
 });
@@ -275,10 +279,21 @@ describe('SelfUpdateSettings errors', () => {
 
   it.each(
     [
-      {code: 'SELF_UPDATE_NOT_AVAILABLE', variant: 'info', messageKey: 'settings.self-update-no-update'},
-      {code: 'SELF_UPDATE_ROLLBACK_UNAVAILABLE', variant: 'info',
-        messageKey: 'settings.self-update-rollback-unavailable'},
-      {code: 'UNKNOWN', variant: 'error', messageKey: 'settings.self-update-failure-generic'},
+      {
+        code: 'SELF_UPDATE_NOT_AVAILABLE',
+        variant: 'info',
+        messageKey: 'settings.self-update-no-update',
+      },
+      {
+        code: 'SELF_UPDATE_ROLLBACK_UNAVAILABLE',
+        variant: 'info',
+        messageKey: 'settings.self-update-rollback-unavailable',
+      },
+      {
+        code: 'UNKNOWN',
+        variant: 'error',
+        messageKey: 'settings.self-update-failure-generic',
+      },
     ] as const,
   )('shows $code action outcome as a toast', async ({code, variant, messageKey}) => {
     const client = fakeClient({apply: vi.fn().mockRejectedValue(new SelfUpdateError('private detail', code))});

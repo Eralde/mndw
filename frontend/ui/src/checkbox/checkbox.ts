@@ -136,14 +136,17 @@ export class MndwCheckbox extends LitElement {
   declare public name: string;
   declare public size: MndwControlSize;
 
-  private readonly formState = new FormAssociatedController(this, {
-    isExplicitlyDisabled: () => this.disabled,
-    onReset: () => this.resetForm(),
-    onStateRestore: (state) => this.restoreFormState(state),
-    onDisabledChange: () => {
-      this.requestUpdate();
+  private readonly formState = new FormAssociatedController(
+    this,
+    {
+      isExplicitlyDisabled: () => this.disabled,
+      onReset: () => this.resetForm(),
+      onStateRestore: (state) => this.restoreFormState(state),
+      onDisabledChange: () => {
+        this.requestUpdate();
+      },
     },
-  });
+  );
   private readonly labelController = new FormLabelController(this);
   private readonly labelObserver: MutationObserver;
   private labelSlot: HTMLSlotElement | null = null;
@@ -151,6 +154,7 @@ export class MndwCheckbox extends LitElement {
 
   constructor() {
     super();
+
     this.checked = false;
     this.indeterminate = false;
     this.disabled = false;
@@ -162,6 +166,7 @@ export class MndwCheckbox extends LitElement {
     this.labelObserver = new MutationObserver(() => {
       dispatchLabelChange(this);
     });
+
     this.addEventListener('click', this.handleClick);
     this.addEventListener('keydown', this.handleKeyDown);
   }
@@ -176,7 +181,9 @@ export class MndwCheckbox extends LitElement {
   public override disconnectedCallback(): void {
     this.labelObserver.disconnect();
     this.labelSlot?.removeEventListener('slotchange', this.onLabelSlotChange);
+
     this.labelSlot = null;
+
     super.disconnectedCallback();
   }
 
@@ -210,6 +217,7 @@ export class MndwCheckbox extends LitElement {
     if (labelSlot !== this.labelSlot) {
       this.labelSlot?.removeEventListener('slotchange', this.onLabelSlotChange);
       labelSlot?.addEventListener('slotchange', this.onLabelSlotChange);
+
       this.labelSlot = labelSlot;
     }
 
@@ -220,6 +228,7 @@ export class MndwCheckbox extends LitElement {
     this.setAttribute('aria-checked', ariaChecked);
     this.setAttribute('aria-disabled', String(effectiveDisabled));
     this.setAttribute('aria-required', String(this.required));
+
     this.tabIndex = effectiveDisabled ? -1 : 0;
 
     const labels = this.formState.labels;
@@ -296,6 +305,7 @@ export class MndwCheckbox extends LitElement {
 
     this.indeterminate = false;
     this.checked = next;
+
     dispatchNativeCommit(this);
   }
 

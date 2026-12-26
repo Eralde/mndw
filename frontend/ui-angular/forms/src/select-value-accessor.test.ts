@@ -192,15 +192,19 @@ describe('MndwSelectValueAccessor focus and touch tracking', () => {
       const {fixture, lazy, outside} = await createHost();
       let focusouts = 0;
 
-      lazy.addEventListener('focusout', () => {
-        focusouts += 1;
-      });
+      lazy.addEventListener(
+        'focusout',
+        () => {
+          focusouts += 1;
+        },
+      );
 
       if (action === 'escape') {
         lazy.focus();
         outside.focus();
         expect(fixture.componentInstance.lazy.touched).toBe(true);
         fixture.componentInstance.lazy.markAsUntouched();
+
         focusouts = 0;
 
         pressOnPanel(await open(lazy), 'Escape');

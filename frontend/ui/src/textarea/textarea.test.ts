@@ -23,6 +23,7 @@ async function type(element: MndwTextarea, text: string): Promise<void> {
   const control = inner(element);
 
   control.value = text;
+
   control.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
   await element.updateComplete;
 }
@@ -172,13 +173,16 @@ describe('<mndw-textarea> events', () => {
     const nativeChanges: Event[] = [];
 
     for (const eventName of ['input', 'change']) {
-      element.addEventListener(eventName, (event) => {
-        seen.push([eventName, element.value]);
+      element.addEventListener(
+        eventName,
+        (event) => {
+          seen.push([eventName, element.value]);
 
-        if (eventName === 'change') {
-          nativeChanges.push(event);
-        }
-      });
+          if (eventName === 'change') {
+            nativeChanges.push(event);
+          }
+        },
+      );
     }
 
     focusInner(element);
@@ -202,9 +206,12 @@ describe('<mndw-textarea> events', () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const seen: string[] = [];
 
-    element.addEventListener('input', (event: Event) => {
-      seen.push((event.target as MndwTextarea).value);
-    });
+    element.addEventListener(
+      'input',
+      (event: Event) => {
+        seen.push((event.target as MndwTextarea).value);
+      },
+    );
 
     focusInner(element);
     await type(element, 'a');
@@ -218,13 +225,17 @@ describe('<mndw-textarea> events', () => {
     const element = await mount('<mndw-textarea></mndw-textarea>', MNDW_TEXTAREA_TAG);
     const seen: string[] = [];
 
-    element.addEventListener('input', (event: Event) => {
-      seen.push((event.target as MndwTextarea).value);
-    });
+    element.addEventListener(
+      'input',
+      (event: Event) => {
+        seen.push((event.target as MndwTextarea).value);
+      },
+    );
 
     const control = inner(element);
 
     control.value = 'autofilled';
+
     control.dispatchEvent(new Event('input', {bubbles: true}));
     await element.updateComplete;
 
@@ -271,6 +282,7 @@ describe('<mndw-textarea> events', () => {
     element.addEventListener('change', events);
 
     focusInner(element);
+
     element.value = 'from-binding';
     await element.updateComplete;
     blurInner(element);
@@ -470,17 +482,22 @@ describe('<mndw-textarea> against ElementInternals', () => {
 
   beforeEach(() => {
     previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'attachInternals');
-    Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
-      configurable: true,
-      writable: true,
-      value(): ElementInternals {
-        const internals = createFakeInternals();
 
-        latestInternals = internals.record;
+    Object.defineProperty(
+      HTMLElement.prototype,
+      'attachInternals',
+      {
+        configurable: true,
+        writable: true,
+        value(): ElementInternals {
+          const internals = createFakeInternals();
 
-        return internals;
+          latestInternals = internals.record;
+
+          return internals;
+        },
       },
-    });
+    );
   });
 
   afterEach(() => {

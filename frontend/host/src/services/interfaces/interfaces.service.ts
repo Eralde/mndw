@@ -512,6 +512,7 @@ export class InterfacesService {
       this.markCacheOff();
     } else if (!this.cacheOff) {
       this.cacheKey = config.key;
+
       this.emitConfigKey(config.key);
     }
 
@@ -679,6 +680,7 @@ export class InterfacesService {
         this.markCacheOff();
       } else if (!this.cacheOff) {
         this.cacheKey = config.key;
+
         this.emitConfigKey(config.key);
       }
     }
@@ -723,6 +725,7 @@ export class InterfacesService {
     }
 
     this.lastEmittedKey = key;
+
     this.configKeys.next(key);
   }
 

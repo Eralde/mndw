@@ -177,11 +177,14 @@ import App from './App.svelte';
 
 export function createInstance(container: HTMLElement, ctx: PluginContext): PluginInstance {
   const app = mount(App, {target: container, props: {ctx}});
-  const unsubscribeLocale = bindLocale(ctx.i18n, () => {
-    if (ctx.kind === 'widget') {
-      ctx.tile.setTitle(ctx.i18n.t('title'));
-    }
-  });
+  const unsubscribeLocale = bindLocale(
+    ctx.i18n,
+    () => {
+      if (ctx.kind === 'widget') {
+        ctx.tile.setTitle(ctx.i18n.t('title'));
+      }
+    },
+  );
 
   return {
     unmount(): void {
@@ -221,10 +224,13 @@ async function loadGreeting(): Promise<void> {
   state = 'loading';
   message = '';
   try {
-    const payload = await ctx.backend.call<{message?: unknown}>('hello', {
-      as: 'json',
-      signal: ctx.signal,
-    });
+    const payload = await ctx.backend.call<{message?: unknown}>(
+      'hello',
+      {
+        as: 'json',
+        signal: ctx.signal,
+      },
+    );
     if (ctx.signal.aborted) { return; }
     const greeting = typeof payload.message === 'string'
       ? payload.message.trim()
@@ -382,10 +388,13 @@ it('calls the route id and displays its greeting', async () => {
 
   document.body.append(root);
 
-  const app = mount(App, {
-    target: root,
-    props: {ctx: fixture.context},
-  });
+  const app = mount(
+    App,
+    {
+      target: root,
+      props: {ctx: fixture.context},
+    },
+  );
 
   try {
     flushSync();

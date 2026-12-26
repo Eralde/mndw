@@ -153,12 +153,16 @@ export function buildBackend(options: BackendBuildOptions): BackendBuildResult |
   }
 
   const outDir = resolve(options.outDir);
-  const result = runBackendScript(script, [
-    '--target',
-    options.target,
-    '--out-dir',
-    outDir,
-  ], {cwd: resolve(options.pluginDir), spawn: options.spawn});
+  const result = runBackendScript(
+    script,
+    [
+      '--target',
+      options.target,
+      '--out-dir',
+      outDir,
+    ],
+    {cwd: resolve(options.pluginDir), spawn: options.spawn},
+  );
 
   if (result.error || result.status !== 0) {
     throw backendScriptError('backend build', options.plugin, script, result);

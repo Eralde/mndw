@@ -51,6 +51,7 @@ export class CellRegistry<Row> {
 
     if (cols === undefined) {
       cols = new Set<string>();
+
       desired.set(rowKey, cols);
     }
 
@@ -71,6 +72,7 @@ export class CellRegistry<Row> {
 
     if (colMap === undefined) {
       colMap = new Map<string, CellEntry<Row>>();
+
       this.entries.set(rowKey, colMap);
     }
 
@@ -145,14 +147,17 @@ export class CellRegistry<Row> {
         node.setAttribute('slot', `mc-${this.nextSlotId++}`);
         this.host.appendChild(node);
         renderer.mount({node, row, value: row, colId: DETAIL_COL_ID});
-        colMap.set(DETAIL_COL_ID, {
-          slotId: node.getAttribute('slot') ?? '',
-          node,
-          renderer,
-          rendererFactory: expandedRenderer,
-          rowKey,
-          colId: DETAIL_COL_ID,
-        });
+        colMap.set(
+          DETAIL_COL_ID,
+          {
+            slotId: node.getAttribute('slot') ?? '',
+            node,
+            renderer,
+            rendererFactory: expandedRenderer,
+            rowKey,
+            colId: DETAIL_COL_ID,
+          },
+        );
         this.nodeRowKeys.set(node, rowKey);
       }
     }

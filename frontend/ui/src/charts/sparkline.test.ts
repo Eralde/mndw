@@ -8,6 +8,7 @@ defineComponents([MNDW_SPARKLINE_TAG, MndwSparkline]);
 
 afterEach(() => {
   setMndwUiLocale('en');
+
   document.body.innerHTML = '';
 });
 
@@ -15,6 +16,7 @@ async function mount(values: number[]): Promise<MndwSparkline> {
   const element = document.createElement(MNDW_SPARKLINE_TAG);
 
   element.points = values.map((value) => ({value}));
+
   document.body.append(element);
   await element.updateComplete;
 
@@ -67,6 +69,7 @@ describe('<mndw-sparkline>', () => {
       {time: base + 3_000, value: 20},
       {time: base + 6_000, value: 30},
     ];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -88,6 +91,7 @@ describe('<mndw-sparkline>', () => {
       {time: base + 3_000, value: 10},
       {time: base + 6_000, value: 30},
     ];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -109,6 +113,7 @@ describe('<mndw-sparkline>', () => {
       {time: base + 3_000, value: Number.NaN},
       {time: base + 6_000, value: 30},
     ];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -125,6 +130,7 @@ describe('<mndw-sparkline>', () => {
       {time: 2, value: 20},
       {value: 30},
     ];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -136,6 +142,7 @@ describe('<mndw-sparkline>', () => {
 
     element.points = [{value: 50}];
     element.max = 200;
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -151,6 +158,7 @@ describe('<mndw-sparkline>', () => {
 
     element.max = max;
     element.points = [{value: 50}];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -170,6 +178,7 @@ describe('<mndw-sparkline>', () => {
       {time: base, value: 10},
       {time: base + 3_000, value: 20},
     ];
+
     document.body.append(element);
     await element.updateComplete;
 
@@ -205,7 +214,9 @@ describe('<mndw-sparkline>', () => {
     const element = document.createElement(MNDW_SPARKLINE_TAG);
 
     element.setAttribute('aria-label', 'CPU load history');
+
     element.points = [{value: 20}];
+
     document.body.append(element);
     await element.updateComplete;
     setMndwUiLocale('ru');
@@ -230,6 +241,7 @@ describe('<mndw-sparkline>', () => {
 
     element.color = 'not-a-chart-color' as never;
     element.points = [{value: 10}];
+
     document.body.append(element);
     await element.updateComplete;
 

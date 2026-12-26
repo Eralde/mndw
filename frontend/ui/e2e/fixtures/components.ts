@@ -29,11 +29,15 @@ if (!form) {
   throw new Error('component form missing');
 }
 
-form.addEventListener('submit', (event) => {
-  event.preventDefault();
-  document.documentElement.dataset.submitted = 'true';
-  document.documentElement.dataset.formData = JSON.stringify([...new FormData(form).entries()]);
-});
+form.addEventListener(
+  'submit',
+  (event) => {
+    event.preventDefault();
+
+    document.documentElement.dataset.submitted = 'true';
+    document.documentElement.dataset.formData = JSON.stringify([...new FormData(form).entries()]);
+  },
+);
 
 const lineChart = document.querySelector<HTMLElement & {
   series: readonly MndwChartSeries[];
@@ -93,9 +97,12 @@ const compactPoints: MndwChartSample[] = [
 
 sparkline.setAttribute('value-label', 'CPU load');
 sparkline.setAttribute('aria-label', 'CPU load history');
+
 sparkline.points = compactPoints;
+
 heatStrip.setAttribute('value-label', 'Radio utilization');
 heatStrip.setAttribute('aria-label', 'Radio utilization history');
+
 heatStrip.points = compactPoints;
 
 interface FixtureDeviceRow {
@@ -121,6 +128,7 @@ const fixtureLinkCell: CellRenderer<FixtureDeviceRow> = {
     link.className = 'fixture-link';
     link.href = '#';
     link.textContent = 'Open';
+
     context.node.appendChild(link);
   },
   update() {},
@@ -128,8 +136,19 @@ const fixtureLinkCell: CellRenderer<FixtureDeviceRow> = {
 };
 
 const fixtureColumns: Column<FixtureDeviceRow>[] = [
-  {id: 'name', label: 'Device', sortable: true, hideable: false, accessor: (row) => row.device.name},
-  {id: 'model', label: 'Model', sortable: true, accessor: (row) => row.device.model},
+  {
+    id: 'name',
+    label: 'Device',
+    sortable: true,
+    hideable: false,
+    accessor: (row) => row.device.name,
+  },
+  {
+    id: 'model',
+    label: 'Model',
+    sortable: true,
+    accessor: (row) => row.device.model,
+  },
   {
     id: 'status',
     label: 'Status',
@@ -138,10 +157,32 @@ const fixtureColumns: Column<FixtureDeviceRow>[] = [
     kind: 'badge',
     badge: (value, row) => ({text: value as string, tone: row.status === 'online' ? 'success' : 'danger'}),
   },
-  {id: 'value', label: 'Throughput', sortable: true, kind: 'number', align: 'end', accessor: (row) => row.value},
-  {id: 'link', label: 'Link', sortable: false, renderer: () => fixtureLinkCell},
-  {id: 'note', label: 'Note', sortable: false, accessor: (row) => row.note},
-  {id: 'detail', label: 'Detail', sortable: false, accessor: (row) => `${row.device.model}/${row.status}`},
+  {
+    id: 'value',
+    label: 'Throughput',
+    sortable: true,
+    kind: 'number',
+    align: 'end',
+    accessor: (row) => row.value,
+  },
+  {
+    id: 'link',
+    label: 'Link',
+    sortable: false,
+    renderer: () => fixtureLinkCell,
+  },
+  {
+    id: 'note',
+    label: 'Note',
+    sortable: false,
+    accessor: (row) => row.note,
+  },
+  {
+    id: 'detail',
+    label: 'Detail',
+    sortable: false,
+    accessor: (row) => `${row.device.model}/${row.status}`,
+  },
 ];
 
 const table = document.querySelector<MndwTable<FixtureDeviceRow>>('#table-fixture');
@@ -152,36 +193,49 @@ if (!table) {
 
 window.__fixtureReorderIntents = [];
 
-table.addEventListener('mndwsortchange', (event) => {
-  table.sort = (event as CustomEvent<MndwSortChangeDetail>).detail.sort;
-});
-table.addEventListener('mndwselectionchange', (event) => {
-  table.selected = (event as CustomEvent<MndwSelectionChangeDetail>).detail.selected;
-});
-table.addEventListener('mndwcolumnvisibilitychange', (event) => {
-  table.hiddenColumns = (event as CustomEvent<MndwColumnVisibilityChangeDetail>).detail.hidden;
-});
-table.addEventListener('mndwrowreorder', (event) => {
-  const {key, beforeKey} = (event as CustomEvent<MndwRowReorderDetail>).detail;
-  const next = [...table.rows];
-  const fromIndex = next.findIndex((row) => row.id === key);
+table.addEventListener(
+  'mndwsortchange',
+  (event) => {
+    table.sort = (event as CustomEvent<MndwSortChangeDetail>).detail.sort;
+  },
+);
+table.addEventListener(
+  'mndwselectionchange',
+  (event) => {
+    table.selected = (event as CustomEvent<MndwSelectionChangeDetail>).detail.selected;
+  },
+);
+table.addEventListener(
+  'mndwcolumnvisibilitychange',
+  (event) => {
+    table.hiddenColumns = (event as CustomEvent<MndwColumnVisibilityChangeDetail>).detail.hidden;
+  },
+);
+table.addEventListener(
+  'mndwrowreorder',
+  (event) => {
+    const {key, beforeKey} = (event as CustomEvent<MndwRowReorderDetail>).detail;
+    const next = [...table.rows];
+    const fromIndex = next.findIndex((row) => row.id === key);
 
-  if (fromIndex === -1) {
-    return;
-  }
+    if (fromIndex === -1) {
+      return;
+    }
 
-  const [moved] = next.splice(fromIndex, 1);
+    const [moved] = next.splice(fromIndex, 1);
 
-  if (moved === undefined) {
-    return;
-  }
+    if (moved === undefined) {
+      return;
+    }
 
-  const beforeIndex = beforeKey === null ? next.length : next.findIndex((row) => row.id === beforeKey);
+    const beforeIndex = beforeKey === null ? next.length : next.findIndex((row) => row.id === beforeKey);
 
-  window.__fixtureReorderIntents.push({key, beforeKey});
-  next.splice(beforeIndex === -1 ? next.length : beforeIndex, 0, moved);
-  table.rows = next;
-});
+    window.__fixtureReorderIntents.push({key, beforeKey});
+    next.splice(beforeIndex === -1 ? next.length : beforeIndex, 0, moved);
+
+    table.rows = next;
+  },
+);
 
 table.columns = fixtureColumns;
 table.rows = fixtureRows;
@@ -200,11 +254,14 @@ if (stickyTable !== null) {
     {...fixtureColumns[1], width: '200px', nowrap: true},
     ...fixtureColumns.slice(2).map((column) => ({...column, width: '200px'})),
   ];
-  stickyTable.rows = Array.from({length: 40}, (_value, index) => {
-    const base = fixtureRows[index % fixtureRows.length];
+  stickyTable.rows = Array.from(
+    {length: 40},
+    (_value, index) => {
+      const base = fixtureRows[index % fixtureRows.length];
 
-    return {...base, id: `${base.id}-${index}`};
-  });
+      return {...base, id: `${base.id}-${index}`};
+    },
+  );
 }
 
 await Promise.all([
@@ -215,4 +272,5 @@ await Promise.all([
   table.updateComplete,
   ...(stickyTable === null ? [] : [stickyTable.updateComplete]),
 ]);
+
 document.documentElement.dataset.ready = 'true';

@@ -102,19 +102,22 @@ describe('waitForDevDaemon', () => {
 
     const payloads = [{plugins: []}, {plugins: [{name: 'sample-page'}]}];
     const fetchDaemon = vi.fn<typeof fetch>(() => Promise.resolve(response(() => payloads.shift())));
-    const waiting = waitForDevDaemon({
-      baseUrl: 'http://daemon.test',
-      signal: new AbortController().signal,
-      isReady: (payload) => {
-        return typeof payload === 'object'
-          && payload !== null
-          && 'plugins' in payload
-          && Array.isArray(payload.plugins)
-          && payload.plugins.some((plugin: unknown) => {
-            return typeof plugin === 'object' && plugin !== null && 'name' in plugin && plugin.name === 'sample-page';
-          });
+    const waiting = waitForDevDaemon(
+      {
+        baseUrl: 'http://daemon.test',
+        signal: new AbortController().signal,
+        isReady: (payload) => {
+          return typeof payload === 'object'
+            && payload !== null
+            && 'plugins' in payload
+            && Array.isArray(payload.plugins)
+            && payload.plugins.some((plugin: unknown) => {
+              return typeof plugin === 'object' && plugin !== null && 'name' in plugin && plugin.name === 'sample-page';
+            });
+        },
       },
-    }, fetchDaemon);
+      fetchDaemon,
+    );
 
     await Promise.resolve();
     await Promise.resolve();
@@ -135,12 +138,15 @@ describe('waitForDevDaemon', () => {
       }))
       .mockResolvedValueOnce(response(() => ({ready: false})))
       .mockResolvedValueOnce(response(() => ({ready: true})));
-    const waiting = waitForDevDaemon({
-      baseUrl: 'http://daemon.test',
-      signal: new AbortController().signal,
-      isReady: (payload) =>
-        typeof payload === 'object' && payload !== null && 'ready' in payload && payload.ready === true,
-    }, fetchDaemon);
+    const waiting = waitForDevDaemon(
+      {
+        baseUrl: 'http://daemon.test',
+        signal: new AbortController().signal,
+        isReady: (payload) =>
+          typeof payload === 'object' && payload !== null && 'ready' in payload && payload.ready === true,
+      },
+      fetchDaemon,
+    );
 
     await vi.advanceTimersByTimeAsync(750);
     await waiting;
@@ -154,17 +160,24 @@ describe('waitForDevDaemon', () => {
 
     const fetchDaemon = vi.fn<typeof fetch>((_url, init) => {
       return new Promise<Response>((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () => {
-          reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error('aborted'));
-        }, {once: true});
+        init?.signal?.addEventListener(
+          'abort',
+          () => {
+            reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error('aborted'));
+          },
+          {once: true},
+        );
       });
     });
-    const waiting = waitForDevDaemon({
-      baseUrl: 'http://daemon.test',
-      signal: new AbortController().signal,
-      isReady: () => true,
-      timeoutMs: 10,
-    }, fetchDaemon);
+    const waiting = waitForDevDaemon(
+      {
+        baseUrl: 'http://daemon.test',
+        signal: new AbortController().signal,
+        isReady: () => true,
+        timeoutMs: 10,
+      },
+      fetchDaemon,
+    );
     const rejection = expect(waiting).rejects.toThrow('timed out waiting for mndwd');
 
     await vi.advanceTimersByTimeAsync(10);
@@ -183,12 +196,15 @@ describe('waitForDevDaemon', () => {
         })
       ))
     );
-    const waiting = waitForDevDaemon({
-      baseUrl: 'http://daemon.test',
-      signal: new AbortController().signal,
-      isReady: () => true,
-      timeoutMs: 10,
-    }, fetchDaemon);
+    const waiting = waitForDevDaemon(
+      {
+        baseUrl: 'http://daemon.test',
+        signal: new AbortController().signal,
+        isReady: () => true,
+        timeoutMs: 10,
+      },
+      fetchDaemon,
+    );
     const rejection = expect(waiting).rejects.toThrow('timed out waiting for mndwd');
 
     await Promise.resolve();
@@ -218,11 +234,14 @@ describe('waitForDevDaemon', () => {
 
     const controller = new AbortController();
     const fetchDaemon = vi.fn<typeof fetch>(() => Promise.resolve(response(() => ({ready: false}))));
-    const waiting = waitForDevDaemon({
-      baseUrl: 'http://daemon.test',
-      signal: controller.signal,
-      isReady: () => false,
-    }, fetchDaemon);
+    const waiting = waitForDevDaemon(
+      {
+        baseUrl: 'http://daemon.test',
+        signal: controller.signal,
+        isReady: () => false,
+      },
+      fetchDaemon,
+    );
     const rejection = expect(waiting).rejects.toThrow('shutdown');
 
     await Promise.resolve();
@@ -356,9 +375,13 @@ describe('runDevSession', () => {
     const h = sessionHarness({
       fetch: vi.fn<typeof fetch>((_url, init) =>
         new Promise<Response>((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => {
-            reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error('aborted'));
-          }, {once: true});
+          init?.signal?.addEventListener(
+            'abort',
+            () => {
+              reject(init.signal?.reason instanceof Error ? init.signal.reason : new Error('aborted'));
+            },
+            {once: true},
+          );
         })
       ),
     });

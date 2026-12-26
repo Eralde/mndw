@@ -7,11 +7,15 @@ describe('plugin lifetime streams', () => {
     const lifetime = createPluginLifetime();
     const changes = new Subject<string>();
     const seen: string[] = [];
-    const stream = hostValue$(() => 'current', (callback) => {
-      const subscription = changes.subscribe(callback);
+    const stream = hostValue$(
+      () => 'current',
+      (callback) => {
+        const subscription = changes.subscribe(callback);
 
-      return () => subscription.unsubscribe();
-    }, lifetime);
+        return () => subscription.unsubscribe();
+      },
+      lifetime,
+    );
 
     stream.subscribe((value) => seen.push(value));
     changes.next('next');
@@ -23,13 +27,16 @@ describe('plugin lifetime streams', () => {
     const lifetime = createPluginLifetime();
     let activeListeners = 0;
     let completeCount = 0;
-    const stream = hostSignal$((_callback) => {
-      activeListeners += 1;
+    const stream = hostSignal$(
+      (_callback) => {
+        activeListeners += 1;
 
-      return () => {
-        activeListeners -= 1;
-      };
-    }, lifetime);
+        return () => {
+          activeListeners -= 1;
+        };
+      },
+      lifetime,
+    );
 
     stream.subscribe({complete: () => completeCount += 1});
     expect(activeListeners).toBe(1);
@@ -60,11 +67,15 @@ describe('plugin lifetime streams', () => {
     const changes = new Subject<string>();
     const lifetime = createPluginLifetime();
     const seen: string[] = [];
-    const stream = hostValue$(() => 'current', (callback) => {
-      const subscription = changes.subscribe(callback);
+    const stream = hostValue$(
+      () => 'current',
+      (callback) => {
+        const subscription = changes.subscribe(callback);
 
-      return () => subscription.unsubscribe();
-    }, lifetime);
+        return () => subscription.unsubscribe();
+      },
+      lifetime,
+    );
 
     config.onUnhandledError = unhandledError;
 

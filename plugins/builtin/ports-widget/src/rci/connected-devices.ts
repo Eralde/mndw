@@ -41,6 +41,7 @@ function probeDeviceList(rci: PluginRciManager): Promise<boolean> {
       });
 
     probe = pending;
+
     probes.set(rci, probe);
   }
 

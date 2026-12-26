@@ -8,13 +8,19 @@ export function createInstance(container: HTMLElement, context: PluginContext): 
     throw new TypeError('Event logger requires a widget context.');
   }
 
-  const app = mount(EventLogger, {
-    target: container,
-    props: {events: context.events, i18n: context.i18n, storage: context.storage.instance, tile: context.tile},
-  });
-  const unsubscribeLocale = bindLocale(context.i18n, () => {
-    context.tile.setTitle(context.i18n.t('title'));
-  });
+  const app = mount(
+    EventLogger,
+    {
+      target: container,
+      props: {events: context.events, i18n: context.i18n, storage: context.storage.instance, tile: context.tile},
+    },
+  );
+  const unsubscribeLocale = bindLocale(
+    context.i18n,
+    () => {
+      context.tile.setTitle(context.i18n.t('title'));
+    },
+  );
 
   return {
     async unmount(): Promise<void> {

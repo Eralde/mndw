@@ -126,14 +126,18 @@ describe('packPlugin', () => {
   afterEach(() => {
     renameFailure.destination = undefined;
     renameFailure.remaining = 0;
+
     rmSync(dir, {recursive: true, force: true});
   });
 
   it('bundles a vanilla plugin to dist/<entry> with a validated manifest', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest(),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+      },
+    );
 
     const result = await packPlugin(dir);
 
@@ -148,15 +152,18 @@ describe('packPlugin', () => {
   });
 
   it('removes build-path comments from JS and CSS while preserving license notices', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'css-comments-widget'}),
-      index:
-        '/*! plugin license */\n// /Users/build-machine/plugin/src/index.ts\nimport "./index.css";\nexport const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'src/index.css':
-          '/* /private/var/folders/build-cache/styles.css */ .widget { color: red; } /*! third-party license */\n',
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'css-comments-widget'}),
+        index:
+          '/*! plugin license */\n// /Users/build-machine/plugin/src/index.ts\nimport "./index.css";\nexport const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'src/index.css':
+            '/* /private/var/folders/build-cache/styles.css */ .widget { color: red; } /*! third-party license */\n',
+        },
       },
-    });
+    );
 
     await packPlugin(dir);
 
@@ -171,20 +178,23 @@ describe('packPlugin', () => {
   });
 
   it('stages every manifest-declared catalog without adding artifact metadata', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'localized-widget',
-        i18n: {
-          defaultLocale: 'en',
-          locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'localized-widget',
+          i18n: {
+            defaultLocale: 'en',
+            locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'i18n/en.json': '{"title":"Title"}\n',
+          'i18n/ru.json': '{"title":"Заголовок"}\n',
         },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'i18n/en.json': '{"title":"Title"}\n',
-        'i18n/ru.json': '{"title":"Заголовок"}\n',
       },
-    });
+    );
 
     await packPlugin(dir);
 
@@ -200,17 +210,20 @@ describe('packPlugin', () => {
   });
 
   it('emits target-independent artifact metadata and omits compiled backend assets', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'compiled-widget',
-        backend: {
-          kind: 'exec',
-          routes: [{id: 'status', transport: 'http', method: 'GET', path: 'status', command: 'backend/status.sh'}],
-        },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {'package.json': JSON.stringify({mndw: {}}, null, 2), 'backend/status.sh': '#!/bin/sh\n'},
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'compiled-widget',
+          backend: {
+            kind: 'exec',
+            routes: [{id: 'status', transport: 'http', method: 'GET', path: 'status', command: 'backend/status.sh'}],
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {'package.json': JSON.stringify({mndw: {}}, null, 2), 'backend/status.sh': '#!/bin/sh\n'},
+      },
+    );
 
     await packPlugin(dir);
 
@@ -245,15 +258,18 @@ describe('packPlugin', () => {
     const packedBackendFiles = (outDir: string): string[] => readdirSync(join(outDir, 'backend')).sort();
 
     it('packs every .lua file of the script directory, not only the command', async () => {
-      scaffold(dir, {
-        manifest: luaManifest,
-        index,
-        files: {
-          'backend/main.lua': 'local util = require("util")\r\n',
-          'backend/util.lua': 'return {}\r\n',
-          'backend/notes.txt': 'not a module',
+      scaffold(
+        dir,
+        {
+          manifest: luaManifest,
+          index,
+          files: {
+            'backend/main.lua': 'local util = require("util")\r\n',
+            'backend/util.lua': 'return {}\r\n',
+            'backend/notes.txt': 'not a module',
+          },
         },
-      });
+      );
 
       const result = await packPlugin(dir);
 
@@ -264,15 +280,18 @@ describe('packPlugin', () => {
     });
 
     it('leaves a .lua file in a subdirectory of the script directory out', async () => {
-      scaffold(dir, {
-        manifest: luaManifest,
-        index,
-        files: {
-          'backend/main.lua': 'return 1\n',
-          'backend/util.lua': 'return 2\n',
-          'backend/lib/deep.lua': 'return 3\n',
+      scaffold(
+        dir,
+        {
+          manifest: luaManifest,
+          index,
+          files: {
+            'backend/main.lua': 'return 1\n',
+            'backend/util.lua': 'return 2\n',
+            'backend/lib/deep.lua': 'return 3\n',
+          },
         },
-      });
+      );
 
       const result = await packPlugin(dir);
 
@@ -280,17 +299,20 @@ describe('packPlugin', () => {
     });
 
     it('leaves out names `require` cannot load and dangling links, without stopping the pack', async () => {
-      scaffold(dir, {
-        manifest: luaManifest,
-        index,
-        files: {
-          'backend/main.lua': 'return 1\n',
-          'backend/util.lua': 'return 2\n',
-          'backend/._util.lua': 'binary junk',
-          'backend/my-mod.lua': 'return 3\n',
-          'backend/util.test.lua': 'return 4\n',
+      scaffold(
+        dir,
+        {
+          manifest: luaManifest,
+          index,
+          files: {
+            'backend/main.lua': 'return 1\n',
+            'backend/util.lua': 'return 2\n',
+            'backend/._util.lua': 'binary junk',
+            'backend/my-mod.lua': 'return 3\n',
+            'backend/util.test.lua': 'return 4\n',
+          },
         },
-      });
+      );
 
       // The lock file an editor leaves while a buffer has unsaved changes: a link whose target does not exist.
       symlinkSync('user@host.1:1', join(dir, 'backend', '.#util.lua'));
@@ -303,19 +325,22 @@ describe('packPlugin', () => {
     });
 
     it('packs only the command of a backend that is not a Lua script', async () => {
-      scaffold(dir, {
-        manifest: widgetManifest({
-          name: 'shell-widget',
-          backend: {
-            kind: 'service',
-            protocolVersion: 1,
-            command: 'backend/server.sh',
-            routes: [{id: 'status', transport: 'http', method: 'GET', path: 'status'}],
-          },
-        }),
-        index,
-        files: {'backend/server.sh': '#!/bin/sh\n', 'backend/stray.lua': 'return 1\n'},
-      });
+      scaffold(
+        dir,
+        {
+          manifest: widgetManifest({
+            name: 'shell-widget',
+            backend: {
+              kind: 'service',
+              protocolVersion: 1,
+              command: 'backend/server.sh',
+              routes: [{id: 'status', transport: 'http', method: 'GET', path: 'status'}],
+            },
+          }),
+          index,
+          files: {'backend/server.sh': '#!/bin/sh\n', 'backend/stray.lua': 'return 1\n'},
+        },
+      );
 
       const result = await packPlugin(dir);
 
@@ -323,17 +348,20 @@ describe('packPlugin', () => {
     });
 
     it('packs only the commands of an exec backend', async () => {
-      scaffold(dir, {
-        manifest: widgetManifest({
-          name: 'exec-widget',
-          backend: {
-            kind: 'exec',
-            routes: [{id: 'one', transport: 'http', method: 'GET', path: 'one', command: 'backend/echo.sh'}],
-          },
-        }),
-        index,
-        files: {'backend/echo.sh': '#!/bin/sh\n', 'backend/stray.lua': 'return 1\n'},
-      });
+      scaffold(
+        dir,
+        {
+          manifest: widgetManifest({
+            name: 'exec-widget',
+            backend: {
+              kind: 'exec',
+              routes: [{id: 'one', transport: 'http', method: 'GET', path: 'one', command: 'backend/echo.sh'}],
+            },
+          }),
+          index,
+          files: {'backend/echo.sh': '#!/bin/sh\n', 'backend/stray.lua': 'return 1\n'},
+        },
+      );
 
       const result = await packPlugin(dir);
 
@@ -341,16 +369,19 @@ describe('packPlugin', () => {
     });
 
     it('still adds the files mndw.backendAssets names, and a file named twice is packed once', async () => {
-      scaffold(dir, {
-        manifest: luaManifest,
-        index,
-        files: {
-          'backend/main.lua': 'return 1\n',
-          'backend/util.lua': 'return 2\n',
-          'backend/data.json': '{}\n',
-          'package.json': JSON.stringify({mndw: {backendAssets: ['backend/data.json', 'backend/util.lua']}}),
+      scaffold(
+        dir,
+        {
+          manifest: luaManifest,
+          index,
+          files: {
+            'backend/main.lua': 'return 1\n',
+            'backend/util.lua': 'return 2\n',
+            'backend/data.json': '{}\n',
+            'package.json': JSON.stringify({mndw: {backendAssets: ['backend/data.json', 'backend/util.lua']}}),
+          },
         },
-      });
+      );
 
       const result = await packPlugin(dir);
 
@@ -363,26 +394,29 @@ describe('packPlugin', () => {
   });
 
   it('stages each backend command once with executable mode', async () => {
-    scaffold(dir, {
-      manifest: {
-        manifestVersion: 1,
-        name: 'exec-widget',
-        version: '0.1.0',
-        type: 'widget',
-        label: 'Exec Backend',
-        entry: 'index.js',
-        size: {w: 3, h: 2},
-        backend: {
-          kind: 'exec',
-          routes: [
-            {id: 'one', transport: 'http', method: 'GET', path: 'one', command: 'backend/echo.sh'},
-            {id: 'two', transport: 'http', method: 'POST', path: 'two', command: 'backend/echo.sh'},
-          ],
+    scaffold(
+      dir,
+      {
+        manifest: {
+          manifestVersion: 1,
+          name: 'exec-widget',
+          version: '0.1.0',
+          type: 'widget',
+          label: 'Exec Backend',
+          entry: 'index.js',
+          size: {w: 3, h: 2},
+          backend: {
+            kind: 'exec',
+            routes: [
+              {id: 'one', transport: 'http', method: 'GET', path: 'one', command: 'backend/echo.sh'},
+              {id: 'two', transport: 'http', method: 'POST', path: 'two', command: 'backend/echo.sh'},
+            ],
+          },
         },
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {'backend/echo.sh': '#!/bin/sh\n'},
       },
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {'backend/echo.sh': '#!/bin/sh\n'},
-    });
+    );
 
     await packPlugin(dir);
 
@@ -396,25 +430,28 @@ describe('packPlugin', () => {
   });
 
   it('normalizes only shebang backend commands and preserves other packed files', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'crlf-backend-widget',
-        backend: {
-          kind: 'exec',
-          routes: [
-            {id: 'script', transport: 'http', method: 'GET', path: 'script', command: 'backend/main.sh'},
-            {id: 'data', transport: 'http', method: 'GET', path: 'data', command: 'backend/data'},
-          ],
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'crlf-backend-widget',
+          backend: {
+            kind: 'exec',
+            routes: [
+              {id: 'script', transport: 'http', method: 'GET', path: 'script', command: 'backend/main.sh'},
+              {id: 'data', transport: 'http', method: 'GET', path: 'data', command: 'backend/data'},
+            ],
+          },
+          i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'backend/main.sh': '#!/bin/sh\r\necho ready\r\n',
+          'backend/data': 'binary-like data\r\n',
+          'i18n/en.json': '{"label":"Ready"}\r\n',
         },
-        i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'backend/main.sh': '#!/bin/sh\r\necho ready\r\n',
-        'backend/data': 'binary-like data\r\n',
-        'i18n/en.json': '{"label":"Ready"}\r\n',
       },
-    });
+    );
 
     await packPlugin(dir);
 
@@ -424,18 +461,21 @@ describe('packPlugin', () => {
   });
 
   it('injects a target backend and records its final digest', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'targeted-widget',
-        backend: {
-          kind: 'service',
-          protocolVersion: 1,
-          command: 'backend/ping-util',
-          routes: [{id: 'ping', transport: 'http', method: 'GET', path: 'ping'}],
-        },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'targeted-widget',
+          backend: {
+            kind: 'service',
+            protocolVersion: 1,
+            command: 'backend/ping-util',
+            routes: [{id: 'ping', transport: 'http', method: 'GET', path: 'ping'}],
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+      },
+    );
 
     const backendPath = join(dir, 'target-build', 'ping-util');
     const backendBytes = Buffer.from('target backend');
@@ -444,13 +484,16 @@ describe('packPlugin', () => {
     writeFileSync(backendPath, backendBytes);
     writeFileSync(join(dir, 'target-build', 'THIRD_PARTY_LICENSES'), 'licenses of the linked modules\n');
 
-    await packPlugin(dir, {
-      backendOverride: {
-        target: 'mipsel',
-        sourceRoot: join(dir, 'target-build'),
-        files: [{source: backendPath, destination: 'backend/ping-util', mode: 0o755}],
+    await packPlugin(
+      dir,
+      {
+        backendOverride: {
+          target: 'mipsel',
+          sourceRoot: join(dir, 'target-build'),
+          files: [{source: backendPath, destination: 'backend/ping-util', mode: 0o755}],
+        },
       },
-    });
+    );
 
     const artifact = parsePackedPluginArtifact(
       JSON.parse(readFileSync(join(dir, 'dist', 'mndw-artifact.json'), 'utf8')),
@@ -470,43 +513,52 @@ describe('packPlugin', () => {
   });
 
   it('refuses a plugin backend asset that collides with the generated THIRD_PARTY_LICENSES', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'colliding-widget',
-        backend: {
-          kind: 'exec',
-          routes: [{id: 'lookup', transport: 'http', method: 'GET', path: 'lookup', command: 'backend/lookup.sh'}],
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'colliding-widget',
+          backend: {
+            kind: 'exec',
+            routes: [{id: 'lookup', transport: 'http', method: 'GET', path: 'lookup', command: 'backend/lookup.sh'}],
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'backend/lookup.sh': '#!/bin/sh\n',
+          THIRD_PARTY_LICENSES: 'a file of the plugin\n',
+          'package.json': JSON.stringify({mndw: {backendAssets: ['THIRD_PARTY_LICENSES']}}),
         },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'backend/lookup.sh': '#!/bin/sh\n',
-        THIRD_PARTY_LICENSES: 'a file of the plugin\n',
-        'package.json': JSON.stringify({mndw: {backendAssets: ['THIRD_PARTY_LICENSES']}}),
       },
-    });
+    );
     mkdirSync(join(dir, 'target-build'), {recursive: true});
     writeFileSync(join(dir, 'target-build', 'THIRD_PARTY_LICENSES'), 'generated\n');
 
-    await expect(packPlugin(dir, {
-      backendOverride: {
-        target: 'mipsel',
-        sourceRoot: join(dir, 'target-build'),
-        files: [{source: join(dir, 'target-build', 'THIRD_PARTY_LICENSES'), destination: 'THIRD_PARTY_LICENSES'}],
+    await expect(packPlugin(
+      dir,
+      {
+        backendOverride: {
+          target: 'mipsel',
+          sourceRoot: join(dir, 'target-build'),
+          files: [{source: join(dir, 'target-build', 'THIRD_PARTY_LICENSES'), destination: 'THIRD_PARTY_LICENSES'}],
+        },
       },
-    })).rejects.toThrow(/THIRD_PARTY_LICENSES at the plugin root is reserved/u);
+    )).rejects.toThrow(/THIRD_PARTY_LICENSES at the plugin root is reserved/u);
     expect(existsSync(join(dir, 'dist'))).toBe(false);
   });
 
   it('bundles configured production source instead of the development source', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'configured-entry-widget'}),
-      index: 'export const createInstance = () => ({unmount() {}, source: "DEV_ONLY_ENTRY"});\n',
-      files: {
-        'package.json': JSON.stringify({mndw: {productionEntry: 'src/index.prod.ts'}}),
-        'src/index.prod.ts': 'export const createInstance = () => ({unmount() {}, source: "PRODUCTION_ENTRY"});\n',
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'configured-entry-widget'}),
+        index: 'export const createInstance = () => ({unmount() {}, source: "DEV_ONLY_ENTRY"});\n',
+        files: {
+          'package.json': JSON.stringify({mndw: {productionEntry: 'src/index.prod.ts'}}),
+          'src/index.prod.ts': 'export const createInstance = () => ({unmount() {}, source: "PRODUCTION_ENTRY"});\n',
+        },
       },
-    });
+    );
 
     await packPlugin(dir);
 
@@ -517,14 +569,17 @@ describe('packPlugin', () => {
   });
 
   it('bundles development source when development packing is selected', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'development-entry-widget'}),
-      index: 'export const createInstance = () => ({unmount() {}, source: "DEV_ONLY_ENTRY"});\n',
-      files: {
-        'package.json': JSON.stringify({mndw: {productionEntry: 'src/index.prod.ts'}}),
-        'src/index.prod.ts': 'export const createInstance = () => ({unmount() {}, source: "PRODUCTION_ENTRY"});\n',
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'development-entry-widget'}),
+        index: 'export const createInstance = () => ({unmount() {}, source: "DEV_ONLY_ENTRY"});\n',
+        files: {
+          'package.json': JSON.stringify({mndw: {productionEntry: 'src/index.prod.ts'}}),
+          'src/index.prod.ts': 'export const createInstance = () => ({unmount() {}, source: "PRODUCTION_ENTRY"});\n',
+        },
       },
-    });
+    );
 
     await packPlugin(dir, {development: true});
 
@@ -535,17 +590,20 @@ describe('packPlugin', () => {
   });
 
   it('keeps development JavaScript and CSS readable', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'readable-development-widget'}),
-      index: 'import "./index.css";\n'
-        + 'export function createInstance(element: HTMLElement) {\n'
-        + '  const readableDevelopmentValue = "readable";\n'
-        + '  return {unmount() {}, element, readableDevelopmentValue};\n'
-        + '}\n',
-      files: {
-        'src/index.css': '.widget {\n  color: red;\n}\n',
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'readable-development-widget'}),
+        index: 'import "./index.css";\n'
+          + 'export function createInstance(element: HTMLElement) {\n'
+          + '  const readableDevelopmentValue = "readable";\n'
+          + '  return {unmount() {}, element, readableDevelopmentValue};\n'
+          + '}\n',
+        files: {
+          'src/index.css': '.widget {\n  color: red;\n}\n',
+        },
       },
-    });
+    );
 
     await packPlugin(dir, {development: true});
 
@@ -559,15 +617,18 @@ describe('packPlugin', () => {
   });
 
   it('stages a module worker emitted alongside the main bundle', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'worker-widget'}),
-      index: 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
-        + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
-      files: {
-        'src/ticker.worker.ts': '/*! worker license */\n// /Users/build-machine/plugin/ticker.worker.ts\n'
-          + 'self.postMessage("tick");\n',
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'worker-widget'}),
+        index: 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/ticker.worker.ts': '/*! worker license */\n// /Users/build-machine/plugin/ticker.worker.ts\n'
+            + 'self.postMessage("tick");\n',
+        },
       },
-    });
+    );
 
     await packPlugin(dir);
 
@@ -591,14 +652,17 @@ describe('packPlugin', () => {
   });
 
   it('keeps the host-managed ticker worker out of the plugin bundle', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'host-ticker-widget'}),
-      index: 'export const createInstance = (_el, ctx) => {\n'
-        + '  const ticker = ctx.timers.createTicker();\n'
-        + '  ticker.start(1000);\n'
-        + '  return {unmount() { ticker.destroy(); }};\n'
-        + '};\n',
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'host-ticker-widget'}),
+        index: 'export const createInstance = (_el, ctx) => {\n'
+          + '  const ticker = ctx.timers.createTicker();\n'
+          + '  ticker.start(1000);\n'
+          + '  return {unmount() { ticker.destroy(); }};\n'
+          + '};\n',
+      },
+    );
 
     await packPlugin(dir);
 
@@ -611,13 +675,16 @@ describe('packPlugin', () => {
   });
 
   it('bundles a svelte plugin and emits dist/index.css', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'svelte-widget'}),
-      index: 'import App from "./App.svelte";\nexport const createInstance = () => ({unmount() {}, App});\n',
-      files: {
-        'src/App.svelte': '<style>/* build note */h1{color:red}/*! third-party license */</style>\n<h1>hi</h1>\n',
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'svelte-widget'}),
+        index: 'import App from "./App.svelte";\nexport const createInstance = () => ({unmount() {}, App});\n',
+        files: {
+          'src/App.svelte': '<style>/* build note */h1{color:red}/*! third-party license */</style>\n<h1>hi</h1>\n',
+        },
       },
-    });
+    );
 
     const result = await packPlugin(dir);
 
@@ -633,21 +700,24 @@ describe('packPlugin', () => {
   });
 
   it('bundles a vue plugin, keeps vue external, and emits dist/index.css', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'vue-widget'}),
-      index: 'import {createApp} from "vue";\n'
-        + 'import App from "./App.vue";\n'
-        + 'export const createInstance = (el: HTMLElement) => {\n'
-        + '  const app = createApp(App);\n'
-        + '  app.mount(el);\n'
-        + '  return {unmount() { app.unmount(); }};\n'
-        + '};\n',
-      files: {
-        'src/App.vue': '<script setup lang="ts"></script>\n<template><h1>hi</h1>'
-          + '<mndw-segmented label="Range"><mndw-segment value="day">Day</mndw-segment></mndw-segmented></template>\n'
-          + '<style scoped>h1{color:red}</style>\n',
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'vue-widget'}),
+        index: 'import {createApp} from "vue";\n'
+          + 'import App from "./App.vue";\n'
+          + 'export const createInstance = (el: HTMLElement) => {\n'
+          + '  const app = createApp(App);\n'
+          + '  app.mount(el);\n'
+          + '  return {unmount() { app.unmount(); }};\n'
+          + '};\n',
+        files: {
+          'src/App.vue': '<script setup lang="ts"></script>\n<template><h1>hi</h1>'
+            + '<mndw-segmented label="Range"><mndw-segment value="day">Day</mndw-segment></mndw-segmented></template>\n'
+            + '<style scoped>h1{color:red}</style>\n',
+        },
       },
-    });
+    );
 
     const result = await packPlugin(dir);
 
@@ -684,10 +754,13 @@ describe('packPlugin', () => {
   it.skipIf(skipSlowTests)(
     'emits only angular stylesheets that no source file references as index.css',
     async () => {
-      scaffold(dir, {
-        manifest: widgetManifest({name: 'ng-widget'}),
-        files: angularPluginFiles({'src/global.scss': '.ng-widget{.c{color:blue}}'}),
-      });
+      scaffold(
+        dir,
+        {
+          manifest: widgetManifest({name: 'ng-widget'}),
+          files: angularPluginFiles({'src/global.scss': '.ng-widget{.c{color:blue}}'}),
+        },
+      );
 
       const result = await packPlugin(dir);
       const css = readFileSync(join(result.outDir, 'index.css'), 'utf8');
@@ -699,10 +772,13 @@ describe('packPlugin', () => {
   );
 
   it('stamps a version-1 mndw.lock.json alongside the bundle', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'locked-widget', version: '2.5.0'}),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'locked-widget', version: '2.5.0'}),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+      },
+    );
 
     await packPlugin(dir);
 
@@ -722,10 +798,13 @@ describe('packPlugin', () => {
   });
 
   it('packs a plugin that imports a shared dependency, keeping it external', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'rxjs-widget'}),
-      index: 'import {of} from "rxjs";\nexport const createInstance = () => ({unmount() {}, stream: of(1)});\n',
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'rxjs-widget'}),
+        index: 'import {of} from "rxjs";\nexport const createInstance = () => ({unmount() {}, stream: of(1)});\n',
+      },
+    );
 
     await packPlugin(dir);
 
@@ -735,10 +814,13 @@ describe('packPlugin', () => {
   });
 
   it('writes the bundle at a nested manifest entry path', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({entry: 'assets/app.js'}),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({entry: 'assets/app.js'}),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+      },
+    );
 
     await packPlugin(dir);
 
@@ -753,21 +835,24 @@ describe('packPlugin', () => {
   });
 
   it('copies declared backend commands', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'backend-widget',
-        backend: {
-          kind: 'service',
-          protocolVersion: 1,
-          command: 'backend/server.sh',
-          routes: [{id: 'status', transport: 'http', method: 'GET', path: 'status'}],
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'backend-widget',
+          backend: {
+            kind: 'service',
+            protocolVersion: 1,
+            command: 'backend/server.sh',
+            routes: [{id: 'status', transport: 'http', method: 'GET', path: 'status'}],
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'backend/server.sh': '#!/bin/sh\necho server\n',
         },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'backend/server.sh': '#!/bin/sh\necho server\n',
       },
-    });
+    );
 
     await packPlugin(dir);
 
@@ -775,21 +860,24 @@ describe('packPlugin', () => {
   });
 
   it('packs a Lua command as a script, with no binary and no build hook', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'lua-widget',
-        backend: {
-          kind: 'service',
-          protocolVersion: 1,
-          runtime: 'embedded-lua',
-          hostServices: {process: 1},
-          command: 'backend/main.lua',
-          routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
-        },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {'backend/main.lua': 'mndw.route("state", function() return {} end)\r\n'},
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'lua-widget',
+          backend: {
+            kind: 'service',
+            protocolVersion: 1,
+            runtime: 'embedded-lua',
+            hostServices: {process: 1},
+            command: 'backend/main.lua',
+            routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state'}],
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {'backend/main.lua': 'mndw.route("state", function() return {} end)\r\n'},
+      },
+    );
 
     const result = await packPlugin(dir);
 
@@ -801,24 +889,27 @@ describe('packPlugin', () => {
   });
 
   it('runs the declared host backend hook before staging its output', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'host-built-widget',
-        backend: {
-          kind: 'service',
-          protocolVersion: 1,
-          command: 'backend/food',
-          routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
-        },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'package.json': JSON.stringify({
-          scripts: {'build-backend': 'ignored'},
-          mndw: {backendBuildScript: 'build-backend'},
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'host-built-widget',
+          backend: {
+            kind: 'service',
+            protocolVersion: 1,
+            command: 'backend/food',
+            routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+          },
         }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'package.json': JSON.stringify({
+            scripts: {'build-backend': 'ignored'},
+            mndw: {backendBuildScript: 'build-backend'},
+          }),
+        },
       },
-    });
+    );
 
     const outDir = mkdtempSync(join(tmpdir(), 'mndw-pack-host-out-'));
     const runHook = vi.fn((_script: string, options: {cwd: string}) => {
@@ -848,24 +939,27 @@ describe('packPlugin', () => {
       message: 'Host backend build failed for host-built-widget (script "build-backend", exit 1)',
     },
   ])('reports a failed host backend hook: $message', async ({result, message}) => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'host-built-widget',
-        backend: {
-          kind: 'service',
-          protocolVersion: 1,
-          command: 'backend/food',
-          routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
-        },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'package.json': JSON.stringify({
-          scripts: {'build-backend': 'ignored'},
-          mndw: {backendBuildScript: 'build-backend'},
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'host-built-widget',
+          backend: {
+            kind: 'service',
+            protocolVersion: 1,
+            command: 'backend/food',
+            routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+          },
         }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'package.json': JSON.stringify({
+            scripts: {'build-backend': 'ignored'},
+            mndw: {backendBuildScript: 'build-backend'},
+          }),
+        },
       },
-    });
+    );
 
     const outDir = mkdtempSync(join(tmpdir(), 'mndw-pack-host-out-'));
     const runHook = vi.fn(() => result);
@@ -882,22 +976,25 @@ describe('packPlugin', () => {
   });
 
   it('skips the host backend hook for an empty script name', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'host-built-widget',
-        backend: {
-          kind: 'service',
-          protocolVersion: 1,
-          command: 'backend/food',
-          routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'host-built-widget',
+          backend: {
+            kind: 'service',
+            protocolVersion: 1,
+            command: 'backend/food',
+            routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'package.json': JSON.stringify({mndw: {backendBuildScript: ''}}),
+          'backend/food': '#!/bin/sh\n',
         },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'package.json': JSON.stringify({mndw: {backendBuildScript: ''}}),
-        'backend/food': '#!/bin/sh\n',
       },
-    });
+    );
 
     const outDir = mkdtempSync(join(tmpdir(), 'mndw-pack-host-out-'));
     const runHook = vi.fn(() => ({status: 0}));
@@ -913,21 +1010,24 @@ describe('packPlugin', () => {
   });
 
   it('refuses a host backend hook script missing from scripts', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'host-built-widget',
-        backend: {
-          kind: 'service',
-          protocolVersion: 1,
-          command: 'backend/food',
-          routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'host-built-widget',
+          backend: {
+            kind: 'service',
+            protocolVersion: 1,
+            command: 'backend/food',
+            routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'package.json': JSON.stringify({mndw: {backendBuildScript: 'build-backend'}}),
         },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'package.json': JSON.stringify({mndw: {backendBuildScript: 'build-backend'}}),
       },
-    });
+    );
 
     const outDir = mkdtempSync(join(tmpdir(), 'mndw-pack-host-out-'));
     const runHook = vi.fn(() => ({status: 0}));
@@ -945,22 +1045,25 @@ describe('packPlugin', () => {
   });
 
   it('skips the host backend hook but still copies the current backend asset when requested', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'skip-host-built-widget',
-        backend: {
-          kind: 'service',
-          protocolVersion: 1,
-          command: 'backend/service',
-          routes: [{id: 'status', transport: 'http', method: 'GET', path: 'status'}],
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'skip-host-built-widget',
+          backend: {
+            kind: 'service',
+            protocolVersion: 1,
+            command: 'backend/service',
+            routes: [{id: 'status', transport: 'http', method: 'GET', path: 'status'}],
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'package.json': JSON.stringify({mndw: {backendBuildScript: 'build-backend'}}),
+          'backend/service': '#!/bin/sh\necho service\n',
         },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'package.json': JSON.stringify({mndw: {backendBuildScript: 'build-backend'}}),
-        'backend/service': '#!/bin/sh\necho service\n',
       },
-    });
+    );
 
     const outDir = mkdtempSync(join(tmpdir(), 'mndw-pack-skip-host-out-'));
     const runHook = vi.fn(() => ({status: 0}));
@@ -976,22 +1079,25 @@ describe('packPlugin', () => {
   });
 
   it('skips the host backend hook when a cross target override is supplied', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'cross-built-widget',
-        backend: {
-          kind: 'exec',
-          routes: [{id: 'lookup', transport: 'http', method: 'GET', path: 'lookup', command: 'backend/lookup.sh'}],
-        },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'backend/lookup.sh': '#!/bin/sh\n',
-        'package.json': JSON.stringify({
-          mndw: {backendBuildScript: 'build-backend', backendAssets: ['backend/dns-util']},
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'cross-built-widget',
+          backend: {
+            kind: 'exec',
+            routes: [{id: 'lookup', transport: 'http', method: 'GET', path: 'lookup', command: 'backend/lookup.sh'}],
+          },
         }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'backend/lookup.sh': '#!/bin/sh\n',
+          'package.json': JSON.stringify({
+            mndw: {backendBuildScript: 'build-backend', backendAssets: ['backend/dns-util']},
+          }),
+        },
       },
-    });
+    );
 
     const sourceRoot = mkdtempSync(join(tmpdir(), 'mndw-pack-cross-source-'));
     const binary = join(sourceRoot, 'dns-util');
@@ -1002,15 +1108,18 @@ describe('packPlugin', () => {
     const runHook = vi.fn(() => ({status: 0}));
 
     try {
-      await packPlugin(dir, {
-        outDir,
-        runBackendBuild: runHook,
-        backendOverride: {
-          target: 'aarch64',
-          sourceRoot,
-          files: [{source: binary, destination: 'backend/dns-util'}],
+      await packPlugin(
+        dir,
+        {
+          outDir,
+          runBackendBuild: runHook,
+          backendOverride: {
+            target: 'aarch64',
+            sourceRoot,
+            files: [{source: binary, destination: 'backend/dns-util'}],
+          },
         },
-      });
+      );
 
       expect(runHook).not.toHaveBeenCalled();
       expect(readFileSync(join(outDir, 'backend', 'lookup.sh'), 'utf8')).toContain('#!/bin/sh');
@@ -1028,30 +1137,36 @@ describe('packPlugin', () => {
   });
 
   it('requires every auxiliary backend asset in a cross target override', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        name: 'missing-auxiliary-widget',
-        backend: {
-          kind: 'exec',
-          routes: [{id: 'lookup', transport: 'http', method: 'GET', path: 'lookup', command: 'backend/lookup.sh'}],
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          name: 'missing-auxiliary-widget',
+          backend: {
+            kind: 'exec',
+            routes: [{id: 'lookup', transport: 'http', method: 'GET', path: 'lookup', command: 'backend/lookup.sh'}],
+          },
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'backend/lookup.sh': '#!/bin/sh\n',
+          'backend/dns-util': 'stale host binary',
+          'package.json': JSON.stringify({mndw: {backendAssets: ['backend/dns-util']}}),
         },
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-      files: {
-        'backend/lookup.sh': '#!/bin/sh\n',
-        'backend/dns-util': 'stale host binary',
-        'package.json': JSON.stringify({mndw: {backendAssets: ['backend/dns-util']}}),
       },
-    });
+    );
 
     const sourceRoot = mkdtempSync(join(tmpdir(), 'mndw-pack-cross-missing-source-'));
     const outDir = mkdtempSync(join(tmpdir(), 'mndw-pack-cross-missing-out-'));
 
     try {
-      await expect(packPlugin(dir, {
-        outDir,
-        backendOverride: {target: 'mipsel', sourceRoot, files: []},
-      })).rejects.toThrow(/missing auxiliary destination.*backend\/dns-util/i);
+      await expect(packPlugin(
+        dir,
+        {
+          outDir,
+          backendOverride: {target: 'mipsel', sourceRoot, files: []},
+        },
+      )).rejects.toThrow(/missing auxiliary destination.*backend\/dns-util/i);
     } finally {
       rmSync(sourceRoot, {recursive: true, force: true});
       rmSync(outDir, {recursive: true, force: true});
@@ -1059,13 +1174,16 @@ describe('packPlugin', () => {
   });
 
   it('fails before writing output when a declared backend command is missing', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({
-        backend: {kind: 'exec',
-          routes: [{id: 'server', transport: 'http', method: 'GET', path: 'server', command: 'backend/server.sh'}]},
-      }),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({
+          backend: {kind: 'exec',
+            routes: [{id: 'server', transport: 'http', method: 'GET', path: 'server', command: 'backend/server.sh'}]},
+        }),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+      },
+    );
 
     await expect(packPlugin(dir)).rejects.toBeInstanceOf(CliError);
     expect(existsSync(join(dir, 'dist'))).toBe(false);
@@ -1076,10 +1194,13 @@ describe('packPlugin', () => {
     ['is inside', (pluginDir: string) => join(pluginDir, 'src', 'output')],
     ['contains', (pluginDir: string) => resolve(pluginDir, '..')],
   ])('rejects an output directory that %s the plugin source', async (_case, outputDir) => {
-    scaffold(dir, {
-      manifest: widgetManifest(),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+      },
+    );
 
     await expect(packPlugin(dir, {outDir: outputDir(dir)})).rejects.toBeInstanceOf(CliError);
     expect(existsSync(join(dir, 'manifest.json'))).toBe(true);
@@ -1087,10 +1208,13 @@ describe('packPlugin', () => {
   });
 
   it('keeps the existing output when promotion of a staged build fails', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest(),
-      index: 'export const createInstance = () => ({unmount() {}});\n',
-    });
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+      },
+    );
     await packPlugin(dir);
     writeFileSync(join(dir, 'dist', 'previous-output.txt'), 'preserve me');
 
@@ -1102,30 +1226,33 @@ describe('packPlugin', () => {
   });
 
   it.skipIf(skipSlowTests)('strips Angular dev-only metadata from a production bundle', async () => {
-    scaffold(dir, {
-      manifest: widgetManifest({name: 'ng-production-widget'}),
-      files: {
-        'tsconfig.json': JSON.stringify({
-          compilerOptions: {
-            target: 'ES2022',
-            module: 'ESNext',
-            moduleResolution: 'bundler',
-            experimentalDecorators: true,
-            useDefineForClassFields: false,
-            outDir: '.ngc-cache',
-            rootDir: 'src',
-          },
-          angularCompilerOptions: {strictInjectionParameters: true},
-          include: ['src/**/*.ts'],
-        }),
-        'src/app.component.ts': 'import {Component} from "@angular/core";\n'
-          + '@Component({selector: "x-root", standalone: true, template: "<b>dev metadata</b>"})\n'
-          + 'export class AppComponent {}\n',
-        'src/index.ts': 'import {createApplication} from "@angular/platform-browser";\n'
-          + 'import {AppComponent} from "./app.component";\n'
-          + 'export const createInstance = () => { void createApplication; void AppComponent; return {unmount() {}}; };\n',
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'ng-production-widget'}),
+        files: {
+          'tsconfig.json': JSON.stringify({
+            compilerOptions: {
+              target: 'ES2022',
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              experimentalDecorators: true,
+              useDefineForClassFields: false,
+              outDir: '.ngc-cache',
+              rootDir: 'src',
+            },
+            angularCompilerOptions: {strictInjectionParameters: true},
+            include: ['src/**/*.ts'],
+          }),
+          'src/app.component.ts': 'import {Component} from "@angular/core";\n'
+            + '@Component({selector: "x-root", standalone: true, template: "<b>dev metadata</b>"})\n'
+            + 'export class AppComponent {}\n',
+          'src/index.ts': 'import {createApplication} from "@angular/platform-browser";\n'
+            + 'import {AppComponent} from "./app.component";\n'
+            + 'export const createInstance = () => { void createApplication; void AppComponent; return {unmount() {}}; };\n',
+        },
       },
-    });
+    );
 
     const result = await packPlugin(dir);
 
@@ -1261,14 +1388,17 @@ describe('packExamplePlugins build pre-pass', () => {
 
     mkdirSync(plugin, {recursive: true});
 
-    scaffold(plugin, {
-      manifest: widgetManifest({name: 'dev-entry-widget'}),
-      index: 'export const createInstance = () => ({unmount() {}, source: "DEV_ONLY_ENTRY"});\n',
-      files: {
-        'package.json': JSON.stringify({mndw: {productionEntry: 'src/index.prod.ts'}}),
-        'src/index.prod.ts': 'export const createInstance = () => ({unmount() {}, source: "PRODUCTION_ENTRY"});\n',
+    scaffold(
+      plugin,
+      {
+        manifest: widgetManifest({name: 'dev-entry-widget'}),
+        index: 'export const createInstance = () => ({unmount() {}, source: "DEV_ONLY_ENTRY"});\n',
+        files: {
+          'package.json': JSON.stringify({mndw: {productionEntry: 'src/index.prod.ts'}}),
+          'src/index.prod.ts': 'export const createInstance = () => ({unmount() {}, source: "PRODUCTION_ENTRY"});\n',
+        },
       },
-    });
+    );
 
     const outDir = join(src, 'dist');
 

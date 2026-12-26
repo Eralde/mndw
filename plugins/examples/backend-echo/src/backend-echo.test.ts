@@ -57,10 +57,13 @@ describe('mountEchoWidget', () => {
 
   it('GET click calls fetch("echoGet") and renders the response', async () => {
     const fetchImpl = vi.fn().mockResolvedValue(
-      new Response(JSON.stringify({method: 'GET'}), {
-        status: 200,
-        headers: {'X-Mndw-Echo': '1', 'content-type': 'application/json'},
-      }),
+      new Response(
+        JSON.stringify({method: 'GET'}),
+        {
+          status: 200,
+          headers: {'X-Mndw-Echo': '1', 'content-type': 'application/json'},
+        },
+      ),
     );
     const el = container();
 

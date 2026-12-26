@@ -45,10 +45,15 @@ function node(id: string, name: string, clients: MwsClient[] = [], children: Mws
 
 function fixtureRoots(): MwsNode[] {
   const child = node('child-a', 'Child-A', [client('client-3', 'Gamma', '10.0.0.3', 30, true)]);
-  const rootA = node('root-a', 'Root-A', [
-    client('client-1', 'Alpha', '10.0.0.2', 20, false),
-    client('client-2', 'Beta', '10.0.0.10', null, true),
-  ], [child]);
+  const rootA = node(
+    'root-a',
+    'Root-A',
+    [
+      client('client-1', 'Alpha', '10.0.0.2', 20, false),
+      client('client-2', 'Beta', '10.0.0.10', null, true),
+    ],
+    [child],
+  );
   const rootB = node('root-b', 'Root-B', [client('client-4', 'Delta', null, 10, false)]);
 
   return [rootA, rootB];
@@ -171,10 +176,14 @@ describe('client row sorting', () => {
 
   it('preserves source order for equal sort keys', () => {
     const equalRows = buildClientRows([
-      node('root', 'Root', [
-        client('a', 'Same', '192.168.1.1', 1, true),
-        client('b', 'Same', '192.168.1.2', 2, false),
-      ]),
+      node(
+        'root',
+        'Root',
+        [
+          client('a', 'Same', '192.168.1.1', 1, true),
+          client('b', 'Same', '192.168.1.2', 2, false),
+        ],
+      ),
     ]);
 
     expect(sortRows(equalRows, 'name', 'asc')).toEqual(equalRows);

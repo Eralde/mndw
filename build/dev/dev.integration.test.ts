@@ -57,21 +57,27 @@ describe.skipIf(skipSlowTests)('builtin development watch integration', () => {
     const testFixture = fixture();
     const touchSentinel = vi.fn();
     const backendBuilder = vi.fn(() => Promise.resolve());
-    const frontendWatcher = watchBuiltinPlugins({
-      sourceRoot: testFixture.sourceRoot,
-      distRoot: testFixture.distRoot,
-      pluginNames: ['integration-page'],
-      daemonUrl: 'http://daemon.test',
-    }, {
-      buildFrontend: (name) =>
-        buildFrontend(name, {
-          sourceRoot: testFixture.sourceRoot,
-          distRoot: testFixture.distRoot,
-          development: true,
-        }),
-      buildBackend: backendBuilder,
-      touchSentinel,
-    });
+    const frontendWatcher = watchBuiltinPlugins(
+      {
+        sourceRoot: testFixture.sourceRoot,
+        distRoot: testFixture.distRoot,
+        pluginNames: ['integration-page'],
+        daemonUrl: 'http://daemon.test',
+      },
+      {
+        buildFrontend: (name) =>
+          buildFrontend(
+            name,
+            {
+              sourceRoot: testFixture.sourceRoot,
+              distRoot: testFixture.distRoot,
+              development: true,
+            },
+          ),
+        buildBackend: backendBuilder,
+        touchSentinel,
+      },
+    );
 
     try {
       await new Promise((resolve) => setTimeout(resolve, 500));
@@ -86,22 +92,28 @@ describe.skipIf(skipSlowTests)('builtin development watch integration', () => {
 
     const restartService = vi.fn(() => Promise.resolve(true));
     const frontendBuilder = vi.fn(() => Promise.resolve());
-    const backendWatcher = watchBuiltinPlugins({
-      sourceRoot: testFixture.sourceRoot,
-      distRoot: testFixture.distRoot,
-      pluginNames: ['integration-page'],
-      daemonUrl: 'http://daemon.test',
-    }, {
-      buildFrontend: frontendBuilder,
-      buildBackend: (name) =>
-        buildBackend(name, {
-          sourceRoot: testFixture.sourceRoot,
-          distRoot: testFixture.distRoot,
-          development: true,
-        }),
-      restartService,
-      touchSentinel,
-    });
+    const backendWatcher = watchBuiltinPlugins(
+      {
+        sourceRoot: testFixture.sourceRoot,
+        distRoot: testFixture.distRoot,
+        pluginNames: ['integration-page'],
+        daemonUrl: 'http://daemon.test',
+      },
+      {
+        buildFrontend: frontendBuilder,
+        buildBackend: (name) =>
+          buildBackend(
+            name,
+            {
+              sourceRoot: testFixture.sourceRoot,
+              distRoot: testFixture.distRoot,
+              development: true,
+            },
+          ),
+        restartService,
+        touchSentinel,
+      },
+    );
 
     try {
       await new Promise((resolve) => setTimeout(resolve, 500));

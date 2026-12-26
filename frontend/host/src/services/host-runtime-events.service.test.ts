@@ -409,6 +409,7 @@ function registerResynchronizationTests(): void {
       });
       syncPlugins.mockImplementation((plugins) => {
         calls.push('sync');
+
         synchronizedPlugins = plugins;
 
         return Promise.resolve(false);

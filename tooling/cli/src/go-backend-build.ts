@@ -53,17 +53,21 @@ export function buildGoBackend(options: BuildGoBackendOptions): BuildGoBackendRe
     mkdirSync(destinationDir, {recursive: true});
   }
 
-  const result = (options.spawn ?? defaultSpawn)('go', [
-    'build',
-    // The build must not depend on whatever git tree happens to enclose the plugin source: a backend
-    // under a stray or unreadable `.git` would otherwise fail with `error obtaining VCS status`.
-    '-buildvcs=false',
-    '-ldflags',
-    '-s -w',
-    '-o',
-    binaryPath,
-    entryPackage,
-  ], {cwd: resolve(backendDir), env});
+  const result = (options.spawn ?? defaultSpawn)(
+    'go',
+    [
+      'build',
+      // The build must not depend on whatever git tree happens to enclose the plugin source: a backend
+      // under a stray or unreadable `.git` would otherwise fail with `error obtaining VCS status`.
+      '-buildvcs=false',
+      '-ldflags',
+      '-s -w',
+      '-o',
+      binaryPath,
+      entryPackage,
+    ],
+    {cwd: resolve(backendDir), env},
+  );
 
   if (result.error) {
     throw new CliError(`go build failed for ${plugin} (${binaryName}): ${result.error.message}`);
@@ -86,10 +90,14 @@ export function buildGoBackend(options: BuildGoBackendOptions): BuildGoBackendRe
   }
 
   // A cross build is the one that ships, so only it carries the notices of the Go code it links.
-  const licensesPath = writeThirdPartyLicenses(binaryPath, destinationDir, {
-    cwd: resolve(backendDir),
-    ...options.licenses,
-  });
+  const licensesPath = writeThirdPartyLicenses(
+    binaryPath,
+    destinationDir,
+    {
+      cwd: resolve(backendDir),
+      ...options.licenses,
+    },
+  );
   const artifactPath = writeBackendArtifact(plugin, target, destinationDir, binaryName);
 
   return {binaryPath, artifactPath, licensesPath};

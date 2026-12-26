@@ -171,6 +171,7 @@ function render(): void {
     div.style.color = theme === 'dark' ? '#fff' : '#000';
     div.style.whiteSpace = 'pre';
     div.textContent = `${name}\n${hex}`;
+
     swatchesEl.appendChild(div);
   }
 
@@ -181,6 +182,7 @@ function render(): void {
 
     tr.innerHTML = `<td>${r.pair}</td><td>${r.ratio}</td><td>${r.min}</td>`
       + `<td class="${r.pass ? 'pass' : 'fail'}">${r.pass ? 'PASS' : 'FAIL'}</td>`;
+
     gridEl.appendChild(tr);
   }
 
@@ -218,6 +220,7 @@ function onInput(): void {
   seed.danger = inDanger.value;
   seed.bg[theme] = inBg.value;
   seed.text[theme] = inText.value;
+
   render();
 }
 
@@ -227,10 +230,14 @@ for (const el of [inPrimary, inDanger, inBg, inText]) {
   el.addEventListener('input', onInput);
 }
 
-resetBtn.addEventListener('click', () => {
-  seed = structuredClone(SEED);
-  render();
-});
+resetBtn.addEventListener(
+  'click',
+  () => {
+    seed = structuredClone(SEED);
+
+    render();
+  },
+);
 
 // Built once, not per render: repainting the markup on every colour tweak would throw away the
 // interaction state a reviewer is looking at — the open tab, the focused field, the dragged slider.

@@ -116,6 +116,7 @@ function handleTraversal(
 
   if (result === 'held') {
     traversalState.restore = {destination, source, replay: false};
+
     historyPosition.go(-traversal.delta);
     throw LEAVE_HELD;
   }

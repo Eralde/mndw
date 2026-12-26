@@ -43,6 +43,7 @@ export class FormLabelController<Host extends HTMLElement = HTMLElement> {
           const generatedId = `${this.baseId}-label-${generatedIndex}`;
 
           this.generatedIds.set(label, generatedId);
+
           label.id = generatedId;
         }
       }
@@ -116,6 +117,7 @@ export class FormAssociatedController<Host extends HTMLElement> {
 
   public formDisabledCallback(disabled: boolean): void {
     this.fieldsetDisabled = disabled;
+
     this.options.onDisabledChange?.(this.effectiveDisabled);
   }
 

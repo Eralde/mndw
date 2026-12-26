@@ -65,14 +65,17 @@ function keydown(
     throw new Error('missing keydown target');
   }
 
-  const event = new KeyboardEvent('keydown', {
-    key,
-    altKey: options.altKey ?? false,
-    shiftKey: options.shiftKey ?? false,
-    bubbles: true,
-    cancelable: true,
-    composed: true,
-  });
+  const event = new KeyboardEvent(
+    'keydown',
+    {
+      key,
+      altKey: options.altKey ?? false,
+      shiftKey: options.shiftKey ?? false,
+      bubbles: true,
+      cancelable: true,
+      composed: true,
+    },
+  );
 
   target.dispatchEvent(event);
 
@@ -271,6 +274,7 @@ describe('<mndw-select> trigger', () => {
     const element = await mount();
 
     element.value = 'wifi';
+
     element.formResetCallback();
     await element.updateComplete;
 
@@ -377,6 +381,7 @@ describe('<mndw-select> trigger name and owned ARIA', () => {
     await vi.waitFor(() => expect(trigger(element).getAttribute('aria-invalid')).toBe('true'));
 
     element.setAttribute('aria-invalid', 'false');
+
     element.invalid = true;
 
     await vi.waitFor(() => expect(trigger(element).getAttribute('aria-invalid')).toBe('false'));
@@ -564,6 +569,7 @@ describe('<mndw-select> opening', () => {
     const change = vi.fn();
 
     element.addEventListener('change', change);
+
     element.disabled = true;
     await element.updateComplete;
 
@@ -625,10 +631,14 @@ describe('<mndw-select> opening', () => {
 
     const element = await mount();
 
-    Object.defineProperty(element, 'getBoundingClientRect', {
-      value: () => ({top: 100, bottom: 132, width: 200} as DOMRect),
-      configurable: true,
-    });
+    Object.defineProperty(
+      element,
+      'getBoundingClientRect',
+      {
+        value: () => ({top: 100, bottom: 132, width: 200} as DOMRect),
+        configurable: true,
+      },
+    );
 
     const opened = await openPanel(element);
     const wrapper = opened.parentElement;
@@ -655,10 +665,14 @@ describe('<mndw-select> opening', () => {
     const element = await mount();
     let rect = {top: 100, bottom: 132, width: 200};
 
-    Object.defineProperty(element, 'getBoundingClientRect', {
-      value: () => rect as DOMRect,
-      configurable: true,
-    });
+    Object.defineProperty(
+      element,
+      'getBoundingClientRect',
+      {
+        value: () => rect as DOMRect,
+        configurable: true,
+      },
+    );
 
     const opened = await openPanel(element);
     const wrapper = opened.parentElement;
@@ -670,6 +684,7 @@ describe('<mndw-select> opening', () => {
     expect(wrapper.style.maxHeight).toBe('620px');
 
     rect = {top: 500, bottom: 532, width: 200};
+
     window.dispatchEvent(new Event('resize'));
 
     expect(wrapper.style.maxHeight).toBe('484px');
@@ -685,10 +700,14 @@ describe('<mndw-select> opening', () => {
     const element = await mount();
     let rect = {top: 100, bottom: 132, width: 200};
 
-    Object.defineProperty(element, 'getBoundingClientRect', {
-      value: () => rect as DOMRect,
-      configurable: true,
-    });
+    Object.defineProperty(
+      element,
+      'getBoundingClientRect',
+      {
+        value: () => rect as DOMRect,
+        configurable: true,
+      },
+    );
 
     const opened = await openPanel(element);
     const wrapper = opened.parentElement;
@@ -698,7 +717,9 @@ describe('<mndw-select> opening', () => {
     }
 
     await nextAnimationFrame();
+
     rect = {top: 500, bottom: 532, width: 320};
+
     await nextAnimationFrame();
 
     expect(wrapper.style.maxHeight).toBe('484px');
@@ -763,10 +784,14 @@ describe('<mndw-select> opening', () => {
 
     const element = await mount();
 
-    Object.defineProperty(element, 'getBoundingClientRect', {
-      value: () => ({top: 100, bottom: 132, width: triggerWidth} as DOMRect),
-      configurable: true,
-    });
+    Object.defineProperty(
+      element,
+      'getBoundingClientRect',
+      {
+        value: () => ({top: 100, bottom: 132, width: triggerWidth} as DOMRect),
+        configurable: true,
+      },
+    );
 
     const opened = await openPanel(element);
     const wrapper = opened.parentElement;
@@ -1069,11 +1094,16 @@ describe('<mndw-select> option mutation', () => {
       throw new Error('missing option text');
     }
 
-    option.addEventListener('mndwoptionchange', () => {
-      announcements += 1;
-    });
+    option.addEventListener(
+      'mndwoptionchange',
+      () => {
+        announcements += 1;
+      },
+    );
     reparentElement(option);
+
     text.textContent = 'Wired LAN';
+
     await Promise.resolve();
 
     expect(announcements).toBe(1);
@@ -1089,6 +1119,7 @@ describe('<mndw-select> option mutation', () => {
     }
 
     option.textContent = 'Wired (WAN)';
+
     await Promise.resolve();
     await opened.updateComplete;
 
@@ -1119,6 +1150,7 @@ describe('<mndw-select> option mutation', () => {
     const option = element.querySelectorAll(MNDW_OPTION_TAG)[1];
 
     option.textContent = 'Wireless 5GHz';
+
     await Promise.resolve();
     await element.updateComplete;
 
@@ -1138,9 +1170,12 @@ function observePanelEvents(element: MndwSelect): PanelEventRecord[] {
   const seen: PanelEventRecord[] = [];
 
   for (const type of ['change', 'mndwselectopen', 'mndwselectclose']) {
-    element.addEventListener(type, () => {
-      seen.push([type, deepActiveElement()]);
-    });
+    element.addEventListener(
+      type,
+      () => {
+        seen.push([type, deepActiveElement()]);
+      },
+    );
   }
 
   return seen;
@@ -1401,12 +1436,16 @@ describe('<mndw-select> event pairing', () => {
     const focusOpened = await openPanel(focusReopened);
     let reopenedOnFocus = false;
 
-    focusReopened.addEventListener('focusin', () => {
-      if (!reopenedOnFocus) {
-        reopenedOnFocus = true;
-        trigger(focusReopened).click();
-      }
-    });
+    focusReopened.addEventListener(
+      'focusin',
+      () => {
+        if (!reopenedOnFocus) {
+          reopenedOnFocus = true;
+
+          trigger(focusReopened).click();
+        }
+      },
+    );
     keydown(focusOpened.listboxElement, 'Escape');
     expect(eventTypes(focusSeen)).toEqual(['mndwselectopen', 'mndwselectclose', 'mndwselectopen']);
 
@@ -1449,6 +1488,7 @@ describe('<mndw-select> teardown', () => {
 
     extra.value = 'lte';
     extra.textContent = 'LTE';
+
     element.appendChild(extra);
     await element.updateComplete;
 

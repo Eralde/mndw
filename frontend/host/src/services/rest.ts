@@ -9,6 +9,7 @@ export class HostApiError extends Error {
 
   constructor(message: string, code: string, detail?: unknown, status?: number) {
     super(message);
+
     this.name = 'HostApiError';
     this.code = code;
     this.detail = detail;

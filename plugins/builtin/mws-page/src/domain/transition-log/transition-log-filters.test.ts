@@ -10,13 +10,16 @@ const entries: TransitionLogEntry[] = [
 
 describe('transition log filters', () => {
   it('applies event, text, and Current filters with AND semantics', () => {
-    const result = filterTransitionLog(entries, {
-      eventTypes: ['transition'],
-      client: 'lap',
-      source: 'a',
-      target: 'b',
-      currentSince: 250,
-    });
+    const result = filterTransitionLog(
+      entries,
+      {
+        eventTypes: ['transition'],
+        client: 'lap',
+        source: 'a',
+        target: 'b',
+        currentSince: 250,
+      },
+    );
 
     expect(result).toEqual([entries[0]]);
   });

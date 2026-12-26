@@ -81,6 +81,7 @@ body.className = 'mndw-grid-tile__body';
 mount.className = 'mndw-grid-tile__mount';
 content.style.height = '480px';
 content.textContent = 'Fixture content';
+
 mount.append(content);
 body.append(mount);
 
@@ -142,16 +143,23 @@ headerMount.setActions([
   },
 ]);
 
-grid.on('change', () => {
-  const saved = grid.save(false, false, (node, widget) => {
-    widget.x ??= node.x;
-    widget.y ??= node.y;
-    widget.w ??= node.w;
-    widget.h ??= node.h;
-  });
+grid.on(
+  'change',
+  () => {
+    const saved = grid.save(
+      false,
+      false,
+      (node, widget) => {
+        widget.x ??= node.x;
+        widget.y ??= node.y;
+        widget.w ??= node.w;
+        widget.h ??= node.h;
+      },
+    );
 
-  localStorage.setItem('tile-header-fixture-layout', JSON.stringify(saved));
-});
+    localStorage.setItem('tile-header-fixture-layout', JSON.stringify(saved));
+  },
+);
 
 window.tileHeaderFixture = {
   geometry: (): FixtureGeometry => {

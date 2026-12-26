@@ -101,6 +101,7 @@ describe('<mndw-button>', () => {
     const nav = document.createElement('nav');
 
     nav.id = 'mndw-sidebar';
+
     document.body.appendChild(nav);
 
     try {
@@ -142,6 +143,7 @@ describe('<mndw-button>', () => {
 
     first.id = 'first-panel';
     second.id = 'second-panel';
+
     document.body.append(first, second);
 
     try {
@@ -218,9 +220,12 @@ describe('<mndw-button>', () => {
     const element = await mount('<mndw-button>Retry</mndw-button>', MNDW_BUTTON_TAG);
     let seen = 0;
 
-    document.body.addEventListener('click', () => {
-      seen += 1;
-    });
+    document.body.addEventListener(
+      'click',
+      () => {
+        seen += 1;
+      },
+    );
     innerButton(element).click();
 
     expect(seen).toBe(1);
@@ -314,9 +319,12 @@ describe('<mndw-button> danger variant', () => {
     expect(inner.getAttribute('type')).toBe('button');
     expect(inner.disabled).toBe(false);
 
-    document.body.addEventListener('click', () => {
-      seen += 1;
-    });
+    document.body.addEventListener(
+      'click',
+      () => {
+        seen += 1;
+      },
+    );
     inner.click();
 
     expect(seen).toBe(1);

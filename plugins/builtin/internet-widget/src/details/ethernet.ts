@@ -8,7 +8,10 @@ import type {DetailRow} from './types.js';
 const DUPLEX = new Set(['full', 'half']);
 
 export const ETHERNET_ROWS: readonly DetailRow[] = [
-  {id: 'port', value: ({conn}) => conn.port === null ? null : textOf(conn.port.getLabel())},
+  {
+    id: 'port',
+    value: ({conn}) => conn.port === null ? null : textOf(conn.port.getLabel()),
+  },
   {
     id: 'link',
     value: ({conn, format}) => {

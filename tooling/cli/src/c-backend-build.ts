@@ -261,12 +261,17 @@ export function buildCBackend(options: BuildCcBackendOptions): BuildCcBackendRes
   try {
     const linkerScript = writeMipsPdrDiscardLinkerScript(target, temporaryDirectory);
 
-    runZigBuild(spawn, zigCommand, buildArguments({target, core, sourceDir, sources, binaryPath, lto, linkerScript}), {
-      plugin,
-      backendDir,
-      binaryName,
-      env: zigBuildEnvironment(temporaryDirectory),
-    });
+    runZigBuild(
+      spawn,
+      zigCommand,
+      buildArguments({target, core, sourceDir, sources, binaryPath, lto, linkerScript}),
+      {
+        plugin,
+        backendDir,
+        binaryName,
+        env: zigBuildEnvironment(temporaryDirectory),
+      },
+    );
 
     if (target === undefined) {
       return {binaryPath};

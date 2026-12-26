@@ -40,14 +40,22 @@ function fakeContext(backend: BackendClient | null = null): {ctx: PluginContext;
   }
 
   Object.defineProperties(context, descriptors);
-  Object.defineProperty(context, 'storage', {
-    enumerable: true,
-    value: {instance: new FakePluginStorage(), shared: fixture.context.storage.shared},
-  });
-  Object.defineProperty(context, 'overlay', {
-    enumerable: true,
-    value: {open: vi.fn(), createLayer: vi.fn(), closeAll: vi.fn()},
-  });
+  Object.defineProperty(
+    context,
+    'storage',
+    {
+      enumerable: true,
+      value: {instance: new FakePluginStorage(), shared: fixture.context.storage.shared},
+    },
+  );
+  Object.defineProperty(
+    context,
+    'overlay',
+    {
+      enumerable: true,
+      value: {open: vi.fn(), createLayer: vi.fn(), closeAll: vi.fn()},
+    },
+  );
 
   return {ctx: Object.freeze(context) as unknown as PluginContext, queue};
 }

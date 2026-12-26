@@ -17,6 +17,7 @@ function element(hostDocument: Document): HTMLStyleElement {
   const created = hostDocument.createElement('style');
 
   created.id = OVERRIDE_ELEMENT_ID;
+
   hostDocument.head.appendChild(created);
 
   return created;
@@ -97,6 +98,7 @@ export function createPaletteService(deps: PaletteServiceDeps): PaletteService {
     const changed = paletteChanged(applied, next);
 
     applied = next;
+
     applyOverride(hostDocument, next);
 
     if (notifyListeners && changed) {
@@ -133,13 +135,17 @@ export function createPaletteService(deps: PaletteServiceDeps): PaletteService {
     },
     commitOverride: async (palette): Promise<void> => {
       await deps.mgmtClient.putPalette(palette);
+
       applied = clonePalette(palette);
+
       applyOverride(hostDocument, applied);
       notify();
     },
     resetToDefault: async (): Promise<void> => {
       await deps.mgmtClient.deletePalette();
+
       applied = null;
+
       applyOverride(hostDocument, null);
       notify();
     },

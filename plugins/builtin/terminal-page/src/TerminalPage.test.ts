@@ -15,10 +15,13 @@ afterEach(() => {
 
 function notInstalledBackend(): {backend: BackendClient; fetch: ReturnType<typeof vi.fn>} {
   const fetch = vi.fn().mockResolvedValue(
-    new Response(JSON.stringify({success: false, error: 'TTYD_NOT_INSTALLED', message: 'ttyd is not installed'}), {
-      status: 200,
-      headers: {'content-type': 'application/json'},
-    }),
+    new Response(
+      JSON.stringify({success: false, error: 'TTYD_NOT_INSTALLED', message: 'ttyd is not installed'}),
+      {
+        status: 200,
+        headers: {'content-type': 'application/json'},
+      },
+    ),
   );
 
   return {backend: fakeBackend({fetch}), fetch};

@@ -137,12 +137,16 @@ const mount = (component: typeof SettingsPage, options: {target: HTMLElement}) =
   const services = {...createHostServices({fetch: vi.fn<typeof globalThis.fetch>()}), toast};
 
   activeServices = services;
+
   services.router.create(services.registry);
 
-  return mountComponent(component, {
-    ...options,
-    context: createHostServicesContext(services),
-  });
+  return mountComponent(
+    component,
+    {
+      ...options,
+      context: createHostServicesContext(services),
+    },
+  );
 };
 
 beforeAll(() => {
@@ -156,6 +160,7 @@ describe('SettingsPage', () => {
     }
 
     document.body.innerHTML = '';
+
     toast.clear();
     setThemePreference.mockClear();
     getCapability.mockReset().mockResolvedValue({
@@ -215,9 +220,12 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     target.querySelector('mndw-tabs')?.dispatchEvent(
-      new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
-        detail: {value: 'diagnostics'},
-      }),
+      new CustomEvent(
+        MNDW_TAB_CHANGE_EVENT,
+        {
+          detail: {value: 'diagnostics'},
+        },
+      ),
     );
 
     await vi.waitFor(() => expect(activeServices.router.current?.route.pathname).toBe('/settings/diagnostics'));
@@ -238,10 +246,13 @@ describe('SettingsPage', () => {
 
     await router.navigate('/settings', {replace: true});
 
-    const component = mountComponent(SettingsPage, {
-      target,
-      context: createHostServicesContext(services),
-    });
+    const component = mountComponent(
+      SettingsPage,
+      {
+        target,
+        context: createHostServicesContext(services),
+      },
+    );
 
     await vi.waitFor(() => expect(router.route.pathname).toBe('/settings/general'));
 
@@ -373,6 +384,7 @@ describe('SettingsPage', () => {
     }
 
     control.value = 'light';
+
     control.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(setThemePreference).toHaveBeenCalledExactlyOnceWith('light');
@@ -483,6 +495,7 @@ describe('SettingsPage', () => {
     });
 
     control.checked = true;
+
     control.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => expect(setEnabled).toHaveBeenCalledWith(true));
@@ -519,6 +532,7 @@ describe('SettingsPage', () => {
     });
 
     control.checked = true;
+
     control.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => expect(toast.toasts[0]?.message).toBe('Device unreachable'));
@@ -559,6 +573,7 @@ describe('SettingsPage', () => {
     });
 
     control.checked = true;
+
     control.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => {
@@ -663,6 +678,7 @@ describe('SettingsPage', () => {
     }
 
     tokenless.checked = true;
+
     tokenless.dispatchEvent(new Event('change', {bubbles: true}));
     await vi.waitFor(() => expect(target.querySelector('#mndw-controller-token')).not.toBeNull());
 
@@ -673,6 +689,7 @@ describe('SettingsPage', () => {
     }
 
     tokenInput.value = 'secret';
+
     tokenInput.dispatchEvent(new Event('input', {bubbles: true}));
     saveController.mockResolvedValueOnce({result: 'valid'});
     getCapability.mockResolvedValueOnce({

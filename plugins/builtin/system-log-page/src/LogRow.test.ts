@@ -9,6 +9,7 @@ describe('LogRow', () => {
 
   it('exposes every normalized level through text and a styling hook', async () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     for (const level of ['Info', 'Warning', 'Error', 'Critical', 'Debug', 'Notice'] as const) {
@@ -46,6 +47,7 @@ describe('LogRow', () => {
     ] as const,
   )('renders the %s level as the %s shared icon', (level, name) => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const record: NormalizedLogRecord = {
@@ -73,6 +75,7 @@ describe('LogRow', () => {
 
   it('renders level indicator and unsafe device text as DOM text', async () => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
 
     const record: NormalizedLogRecord = {

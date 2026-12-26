@@ -125,12 +125,16 @@ describe('hosted feed bootstrap assets', () => {
     linkSystemTools(root, ['awk', 'sed', 'mkdir', 'rm', 'mv']);
 
     const script = substituteKeyId(root, 'TESTKEY');
-    const first = runBootstrap(script, root, {
-      FAKE_OPKG_LOG: opkgLog,
-      FAKE_FETCH_LOG: fetchedKey,
-      MNDW_FETCH: 'fetch-key',
-      PATH: fakeBin,
-    });
+    const first = runBootstrap(
+      script,
+      root,
+      {
+        FAKE_OPKG_LOG: opkgLog,
+        FAKE_FETCH_LOG: fetchedKey,
+        MNDW_FETCH: 'fetch-key',
+        PATH: fakeBin,
+      },
+    );
     const config = path.join(root, 'etc', 'opkg', 'mndw-feed.conf');
     const key = path.join(root, 'etc', 'opkg', 'keys', 'TESTKEY.pub');
 
@@ -147,12 +151,16 @@ describe('hosted feed bootstrap assets', () => {
 
     fs.writeFileSync(config, 'user edit\n');
 
-    const second = runBootstrap(script, root, {
-      FAKE_OPKG_LOG: opkgLog,
-      FAKE_FETCH_LOG: fetchedKey,
-      MNDW_FETCH: 'fetch-key',
-      PATH: fakeBin,
-    });
+    const second = runBootstrap(
+      script,
+      root,
+      {
+        FAKE_OPKG_LOG: opkgLog,
+        FAKE_FETCH_LOG: fetchedKey,
+        MNDW_FETCH: 'fetch-key',
+        PATH: fakeBin,
+      },
+    );
 
     expect(second.status, String(second.stdout) + '\n' + String(second.stderr)).toBe(0);
     expect(fs.readFileSync(config, 'utf8')).toBe('user edit\n');
@@ -171,11 +179,15 @@ describe('hosted feed bootstrap assets', () => {
     writeFakeKeyFetcher(fakeBin);
     linkSystemTools(root, ['awk', 'sed', 'mkdir', 'rm', 'mv']);
 
-    const result = runBootstrap(substituteKeyId(root, 'TESTKEY'), root, {
-      FAKE_OPKG_LOG: opkgLog,
-      MNDW_FETCH: 'fetch-key',
-      PATH: fakeBin,
-    });
+    const result = runBootstrap(
+      substituteKeyId(root, 'TESTKEY'),
+      root,
+      {
+        FAKE_OPKG_LOG: opkgLog,
+        MNDW_FETCH: 'fetch-key',
+        PATH: fakeBin,
+      },
+    );
     const output = String(result.stdout) + '\n' + String(result.stderr);
 
     expect(result.status, output).toBe(0);
@@ -193,11 +205,15 @@ describe('hosted feed bootstrap assets', () => {
     writeFakeKeyFetcher(fakeBin);
     linkSystemTools(root, ['awk', 'sed', 'mkdir', 'rm', 'mv']);
 
-    const result = runBootstrap(substituteKeyId(root, 'TESTKEY'), root, {
-      FAKE_OPKG_LOG: opkgLog,
-      MNDW_FETCH: 'fetch-key',
-      PATH: fakeBin,
-    });
+    const result = runBootstrap(
+      substituteKeyId(root, 'TESTKEY'),
+      root,
+      {
+        FAKE_OPKG_LOG: opkgLog,
+        MNDW_FETCH: 'fetch-key',
+        PATH: fakeBin,
+      },
+    );
 
     expect(result.status, String(result.stdout) + '\n' + String(result.stderr)).toBe(0);
     expect(fs.readFileSync(opkgLog, 'utf8')).toBe('update\ndownload mndw\ninstall mndw\n');
@@ -216,11 +232,15 @@ describe('hosted feed bootstrap assets', () => {
     writeFakeKeyFetcher(fakeBin);
     linkSystemTools(root, ['awk', 'sed', 'mkdir', 'rm', 'mv']);
 
-    const result = runBootstrap(substituteKeyId(root, 'TESTKEY'), root, {
-      FAKE_OPKG_LOG: opkgLog,
-      MNDW_FETCH: 'fetch-key',
-      PATH: fakeBin,
-    });
+    const result = runBootstrap(
+      substituteKeyId(root, 'TESTKEY'),
+      root,
+      {
+        FAKE_OPKG_LOG: opkgLog,
+        MNDW_FETCH: 'fetch-key',
+        PATH: fakeBin,
+      },
+    );
     const packagePath = path.join(pendingDir, 'mndw_0.0.4_aarch64-3.10.ipk');
 
     expect(result.status, String(result.stdout) + '\n' + String(result.stderr)).toBe(0);
@@ -248,9 +268,13 @@ describe('hosted feed bootstrap assets', () => {
     writeArchitectureOpkg(fakeBin);
     linkSystemTools(root, ['awk', 'sed', 'mkdir', 'rm']);
 
-    const result = runBootstrap(substituteKeyId(root, 'TESTKEY'), root, {
-      PATH: fakeBin,
-    });
+    const result = runBootstrap(
+      substituteKeyId(root, 'TESTKEY'),
+      root,
+      {
+        PATH: fakeBin,
+      },
+    );
     const output = String(result.stdout) + '\n' + String(result.stderr);
     const keyDir = path.join(root, 'etc', 'opkg', 'keys');
     const key = path.join(keyDir, 'TESTKEY.pub');
@@ -307,11 +331,15 @@ describe('hosted feed bootstrap assets', () => {
     );
     linkSystemTools(root, ['awk', 'sed', 'mkdir', 'rm', 'mv']);
 
-    const result = runBootstrap(substituteKeyId(root, 'TESTKEY'), root, {
-      FAKE_OPKG_LOG: opkgLog,
-      FAKE_WGET_LOG: wgetLog,
-      PATH: fakeBin,
-    });
+    const result = runBootstrap(
+      substituteKeyId(root, 'TESTKEY'),
+      root,
+      {
+        FAKE_OPKG_LOG: opkgLog,
+        FAKE_WGET_LOG: wgetLog,
+        PATH: fakeBin,
+      },
+    );
 
     expect(result.status, String(result.stdout) + '\n' + String(result.stderr)).toBe(0);
     expect(fs.readFileSync(wgetLog, 'utf8')).toBe('-qO- https://feed.example.test/mndw/TESTKEY.pub\n');

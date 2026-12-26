@@ -30,6 +30,7 @@ function mountHost(): Harness {
     dispose: () => {
       void unmount(host);
       root.remove();
+
       document.body.innerHTML = '';
     },
   };
@@ -52,6 +53,7 @@ function openModal(runtime: OverlayRuntime, showCloseButton: boolean) {
 
 afterEach(() => {
   harness?.dispose();
+
   harness = undefined;
 });
 

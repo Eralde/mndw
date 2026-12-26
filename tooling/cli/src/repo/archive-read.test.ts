@@ -33,14 +33,18 @@ function tempFile(contents?: Uint8Array): string {
 }
 
 function concatChunks(chunks: readonly Uint8Array[]): Uint8Array {
-  const total = chunks.reduce((sum, chunk) => {
-    return sum + chunk.length;
-  }, 0);
+  const total = chunks.reduce(
+    (sum, chunk) => {
+      return sum + chunk.length;
+    },
+    0,
+  );
   const result = new Uint8Array(total);
   let offset = 0;
 
   for (const chunk of chunks) {
     result.set(chunk, offset);
+
     offset += chunk.length;
   }
 
@@ -119,6 +123,7 @@ function storedZip(entries: readonly StoredEntry[]): Uint8Array {
       size: entry.uncompressedSize ?? data.length,
       localHeaderOffset: entry.localHeaderOffset ?? offset,
     });
+
     offset += header.length + data.length;
   }
 
@@ -139,6 +144,7 @@ function storedZip(entries: readonly StoredEntry[]): Uint8Array {
     view.setUint32(42, entry.localHeaderOffset, true);
     header.set(entry.nameBytes, 46);
     chunks.push(header);
+
     offset += header.length;
   }
 
@@ -256,6 +262,7 @@ describe('archive-read entries', () => {
     });
 
     expect(index).toBeGreaterThanOrEqual(0);
+
     data[index] = 0x69;
 
     expect(() => readArchiveEntries(data, 'archive.zip')).toThrow(/CRC-32/);
@@ -352,9 +359,12 @@ describe('archive-read limits', () => {
   });
 
   it('refuses more than 2000 entries', () => {
-    const entries = Array.from({length: 2001}, (_value, index) => {
-      return {name: `file-${index}.txt`};
-    });
+    const entries = Array.from(
+      {length: 2001},
+      (_value, index) => {
+        return {name: `file-${index}.txt`};
+      },
+    );
 
     expect(() => readArchiveEntries(storedZip(entries), 'archive.zip')).toThrow(/more than 2000 entries/);
   });

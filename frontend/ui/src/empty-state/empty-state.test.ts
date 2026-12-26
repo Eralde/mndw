@@ -58,6 +58,7 @@ describe('<mndw-empty-state> optional content', () => {
     const button = document.createElement('button');
 
     button.slot = 'action';
+
     element.append(button);
     await new Promise((resolve) => setTimeout(resolve, 0));
     await element.updateComplete;

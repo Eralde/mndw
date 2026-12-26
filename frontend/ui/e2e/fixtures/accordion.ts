@@ -11,4 +11,5 @@ await Promise.all(
   )]
     .map(async (element) => element.updateComplete),
 );
+
 document.documentElement.dataset.ready = 'true';

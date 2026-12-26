@@ -112,12 +112,15 @@ export function formatBytesForLocale(locale: string, bytes: number): string {
   }
 
   const rounded = index === 0 ? Math.round(value) : value;
-  const parts = new Intl.NumberFormat(intlLocale, {
-    style: 'unit',
-    unit: BYTE_UNITS[index],
-    unitDisplay: 'narrow',
-    maximumFractionDigits: index === 0 || rounded >= 10 ? 0 : 1,
-  }).formatToParts(rounded);
+  const parts = new Intl.NumberFormat(
+    intlLocale,
+    {
+      style: 'unit',
+      unit: BYTE_UNITS[index],
+      unitDisplay: 'narrow',
+      maximumFractionDigits: index === 0 || rounded >= 10 ? 0 : 1,
+    },
+  ).formatToParts(rounded);
 
   // English narrow glues the unit to the number ("1.5kB"); other locales already carry a separator.
   return parts

@@ -26,6 +26,7 @@ async function mount(value = ''): Promise<MndwSelectPanel> {
   panel.options = options;
   panel.value = value;
   panel.label = 'Interface';
+
   document.body.appendChild(panel);
   await panel.updateComplete;
 
@@ -236,6 +237,7 @@ describe('<mndw-select-panel>', () => {
       {value: 'eth0', label: 'LAN (bridged)', labelNodes: [], disabled: false},
       {value: 'eth1', label: 'WAN', labelNodes: [], disabled: false},
     ];
+
     document.body.appendChild(panel);
     await panel.updateComplete;
 

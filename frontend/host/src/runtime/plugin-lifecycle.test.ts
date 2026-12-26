@@ -169,10 +169,13 @@ describe('mountPlugin', () => {
     const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
     plugin.module.createInstance = (el) =>
-      createAngularPluginInstance(el, {
-        rootComponent: ThrowingAngularRootComponent,
-        providers: [],
-      });
+      createAngularPluginInstance(
+        el,
+        {
+          rootComponent: ThrowingAngularRootComponent,
+          providers: [],
+        },
+      );
 
     const result = mountPlugin(container, plugin, mockContext(), noopDispose, {errorText: 'Error loading widget'});
 
@@ -194,18 +197,21 @@ describe('mountPlugin', () => {
     const componentDestroy = vi.fn();
 
     plugin.module.createInstance = (el) =>
-      createAngularPluginInstance(el, {
-        rootComponent: LateAngularRootComponent,
-        providers: [],
-        configure: ({component}) => {
-          const destroy = component.destroy.bind(component);
+      createAngularPluginInstance(
+        el,
+        {
+          rootComponent: LateAngularRootComponent,
+          providers: [],
+          configure: ({component}) => {
+            const destroy = component.destroy.bind(component);
 
-          vi.spyOn(component, 'destroy').mockImplementation(() => {
-            componentDestroy();
-            destroy();
-          });
+            vi.spyOn(component, 'destroy').mockImplementation(() => {
+              componentDestroy();
+              destroy();
+            });
+          },
         },
-      });
+      );
 
     const handle = mountPluginWithContext(container, plugin, mockContextHandle());
 
@@ -315,6 +321,7 @@ describe('PluginMountHandle.dispose', () => {
     const handle = mountPluginWithContext(container, mockPlugin(pending), mockContextHandle());
 
     container.innerHTML = '<div>content</div>';
+
     handle.dispose();
 
     expect(container.innerHTML).toBe('');
@@ -383,9 +390,14 @@ describe('mountPluginWithContext', () => {
       finishUnmount = resolve;
     });
     const plugin = mockPlugin({unmount: () => unmounting});
-    const handle = mountPluginWithContext(document.createElement('div'), plugin, mockContextHandle(), {
-      pluginStylesheets,
-    });
+    const handle = mountPluginWithContext(
+      document.createElement('div'),
+      plugin,
+      mockContextHandle(),
+      {
+        pluginStylesheets,
+      },
+    );
 
     stylesheet.release();
     expect(stylesheet.link.isConnected).toBe(true);
@@ -509,6 +521,7 @@ describe('mountPluginWithContext', () => {
     plugin.module.createInstance = vi.fn(() => {
       throw new Error('sync fail');
     });
+
     localStorage.setItem('mndw:plugin:test-plugin:instance:test:1:settings', 'keep');
 
     const handle = mountPluginWithContext(document.createElement('div'), plugin, mockContextHandle('test:1'));

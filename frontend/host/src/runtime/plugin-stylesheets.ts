@@ -34,6 +34,7 @@ export class PluginStylesheets {
 
     if (versions === undefined) {
       versions = new Map();
+
       this.stylesheets.set(name, versions);
     }
 

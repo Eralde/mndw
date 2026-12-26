@@ -35,10 +35,13 @@ async function ready(): Promise<Harness> {
 
   device.set(INTERFACE, WRITE_OK);
   device.set(ROUTE, WRITE_OK);
-  device.onPost(INTERFACE, () => {
-    device.set(SC, NEW_SC);
-    device.set(LAST_CHANGE, {date: 'd2', checksum: 'c1'});
-  });
+  device.onPost(
+    INTERFACE,
+    () => {
+      device.set(SC, NEW_SC);
+      device.set(LAST_CHANGE, {date: 'd2', checksum: 'c1'});
+    },
+  );
 
   await read(harness.service);
 

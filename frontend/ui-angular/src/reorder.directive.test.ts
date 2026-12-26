@@ -21,14 +21,17 @@ vi.mock('@mndw/ui', async (importOriginal) => {
     log.push('attach');
     inZone.push(Zone.isInAngularZone());
 
-    return Object.assign(detach, {
+    return Object.assign(
       detach,
-      update: (next: ReorderOptions): void => {
-        log.push('update');
-        attached.update(next);
+      {
+        detach,
+        update: (next: ReorderOptions): void => {
+          log.push('update');
+          attached.update(next);
+        },
+        cancel: (): void => attached.cancel(),
       },
-      cancel: (): void => attached.cancel(),
-    });
+    );
   };
 
   return {...actual, attachReorder};
@@ -61,12 +64,14 @@ const list = (): HTMLUListElement | null => (fixture.nativeElement as HTMLElemen
 
 const create = (): void => {
   fixture = TestBed.createComponent(ReorderHost);
+
   fixture.detectChanges();
 };
 
 beforeEach(() => {
   log.length = 0;
   inZone.length = 0;
+
   TestBed.resetTestingModule();
   TestBed.configureTestingModule({providers: [provideZoneChangeDetection()]});
 });
@@ -74,6 +79,7 @@ beforeEach(() => {
 afterEach(() => {
   fixture.destroy();
   vi.restoreAllMocks();
+
   document.body.innerHTML = '';
 });
 

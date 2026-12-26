@@ -11,10 +11,13 @@ import {
 const NOW = new Date('2026-08-04T15:30:00.000Z');
 
 function response(value: unknown, status = 200): Response {
-  return new Response(JSON.stringify(value), {
-    status,
-    headers: {'Content-Type': 'application/json'},
-  });
+  return new Response(
+    JSON.stringify(value),
+    {
+      status,
+      headers: {'Content-Type': 'application/json'},
+    },
+  );
 }
 
 function dependencies(request: RequestFn): DiagnosticsDependencies & {
@@ -62,9 +65,17 @@ describe('diagnostics service', () => {
           generatedAt: '2026-08-04T15:29:00Z',
           mndwd: {logTail: 'ready'},
           plugins: [
-            {pluginId: 'alpha', generatedAt: '2026-08-04T15:28:00Z', data: {status: 'ready', cpuRrd: {data: [{v: 1}]}},
-              errors: []},
-            {pluginId: 'beta', filePresent: false, errors: ['missing diagnostics file']},
+            {
+              pluginId: 'alpha',
+              generatedAt: '2026-08-04T15:28:00Z',
+              data: {status: 'ready', cpuRrd: {data: [{v: 1}]}},
+              errors: [],
+            },
+            {
+              pluginId: 'beta',
+              filePresent: false,
+              errors: ['missing diagnostics file'],
+            },
           ],
         }));
       }
@@ -130,21 +141,24 @@ describe('diagnostics service', () => {
   });
 
   it('redacts secret values while preserving diagnostic fields', () => {
-    const report = formatDiagnosticsReport([
-      {
-        title: 'diagnostics',
-        value: {
-          password: 'DO_NOT_EXPORT',
-          token: 'DO_NOT_EXPORT',
-          has_token: true,
-          session_cookie: null,
-          credState: 'absent',
-          status: 'ready',
-          path: '/tmp/mwsd',
-          har: [{name: 'Authorization', value: 'Bearer abc123'}],
+    const report = formatDiagnosticsReport(
+      [
+        {
+          title: 'diagnostics',
+          value: {
+            password: 'DO_NOT_EXPORT',
+            token: 'DO_NOT_EXPORT',
+            has_token: true,
+            session_cookie: null,
+            credState: 'absent',
+            status: 'ready',
+            path: '/tmp/mwsd',
+            har: [{name: 'Authorization', value: 'Bearer abc123'}],
+          },
         },
-      },
-    ], NOW);
+      ],
+      NOW,
+    );
 
     expect(report).not.toContain('DO_NOT_EXPORT');
     expect(report).toContain('"has_token": true');
@@ -207,18 +221,21 @@ describe('diagnostics service', () => {
   });
 
   it('hides fields named like secrets and keeps the log lines after a redacted header', () => {
-    const report = formatDiagnosticsReport([
-      {
-        title: 'diagnostics',
-        value: {
-          'access_token': 'abc123',
-          'Proxy-Authorization': 'Bearer abc123',
-          'headers': {Cookie: 'a=b; c=d'},
-          'logTail': 'Cookie: a=b; c=d\nLATEST_MARKER',
-          'token_count': 5,
+    const report = formatDiagnosticsReport(
+      [
+        {
+          title: 'diagnostics',
+          value: {
+            'access_token': 'abc123',
+            'Proxy-Authorization': 'Bearer abc123',
+            'headers': {Cookie: 'a=b; c=d'},
+            'logTail': 'Cookie: a=b; c=d\nLATEST_MARKER',
+            'token_count': 5,
+          },
         },
-      },
-    ], NOW);
+      ],
+      NOW,
+    );
 
     expect(report).not.toContain('abc123');
     expect(report).not.toContain('c=d');

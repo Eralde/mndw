@@ -79,6 +79,7 @@ export class MndwProgress extends LitElement {
 
   constructor() {
     super();
+
     this.value = Number.NaN;
     this.max = DEFAULT_MAX;
     this.label = '';

@@ -44,11 +44,14 @@ function mountList(order: string[], onRemoveRequest = vi.fn()) {
 
   document.body.appendChild(target);
 
-  const component = mount(MobileDashboard, {
-    target,
-    props: {order, onRemoveRequest},
-    context: createHostServicesContext(createHostServices()),
-  });
+  const component = mount(
+    MobileDashboard,
+    {
+      target,
+      props: {order, onRemoveRequest},
+      context: createHostServicesContext(createHostServices()),
+    },
+  );
 
   flushSync();
 
@@ -65,6 +68,7 @@ afterEach(() => {
   destroyAllTiles();
   replacePluginLoadStates([]);
   vi.clearAllMocks();
+
   document.body.innerHTML = '';
 });
 

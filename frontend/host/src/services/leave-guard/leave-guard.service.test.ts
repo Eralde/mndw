@@ -12,16 +12,56 @@ const cases: Array<{
   expected: 'pass' | 'held';
   proceeds: boolean;
 }> = [
-  {name: 'passes when no guard applies', decision: 'none', expected: 'pass', proceeds: false},
-  {name: 'passes when target is the guard owner', decision: 'own', expected: 'pass', proceeds: false},
-  {name: 'ignores a guard whose page route is gone', decision: 'removed', expected: 'pass', proceeds: false},
-  {name: 'proceeds after a leave answer', decision: 'leave', expected: 'held', proceeds: true},
-  {name: 'holds after a stay answer', decision: 'stay', expected: 'held', proceeds: false},
-  {name: 'holds when the guard completes without an answer', decision: 'empty', expected: 'held', proceeds: false},
-  {name: 'asks the host after an error and proceeds when confirmed', decision: 'error', confirmed: true,
-    expected: 'held', proceeds: true},
-  {name: 'asks the host after an error and stays when declined', decision: 'error', confirmed: false, expected: 'held',
-    proceeds: false},
+  {
+    name: 'passes when no guard applies',
+    decision: 'none',
+    expected: 'pass',
+    proceeds: false,
+  },
+  {
+    name: 'passes when target is the guard owner',
+    decision: 'own',
+    expected: 'pass',
+    proceeds: false,
+  },
+  {
+    name: 'ignores a guard whose page route is gone',
+    decision: 'removed',
+    expected: 'pass',
+    proceeds: false,
+  },
+  {
+    name: 'proceeds after a leave answer',
+    decision: 'leave',
+    expected: 'held',
+    proceeds: true,
+  },
+  {
+    name: 'holds after a stay answer',
+    decision: 'stay',
+    expected: 'held',
+    proceeds: false,
+  },
+  {
+    name: 'holds when the guard completes without an answer',
+    decision: 'empty',
+    expected: 'held',
+    proceeds: false,
+  },
+  {
+    name: 'asks the host after an error and proceeds when confirmed',
+    decision: 'error',
+    confirmed: true,
+    expected: 'held',
+    proceeds: true,
+  },
+  {
+    name: 'asks the host after an error and stays when declined',
+    decision: 'error',
+    confirmed: false,
+    expected: 'held',
+    proceeds: false,
+  },
 ];
 
 afterEach(() => {
@@ -354,11 +394,15 @@ describe('LeaveGuardService request', () => {
       logError,
     });
 
-    service.register('draft-page', Symbol('page'), {
-      canUnload: () => {
-        throw error;
+    service.register(
+      'draft-page',
+      Symbol('page'),
+      {
+        canUnload: () => {
+          throw error;
+        },
       },
-    });
+    );
 
     expect(service.mayUnload()).toBe(true);
     expect(logError).toHaveBeenCalledWith(error);
@@ -386,6 +430,7 @@ describe('LeaveGuardService request', () => {
     const anchor = document.createElement('a');
 
     anchor.href = '/settings?node=007#details';
+
     document.body.appendChild(anchor);
     anchor.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 
@@ -409,6 +454,7 @@ describe('LeaveGuardService request', () => {
     const anchor = document.createElement('a');
 
     anchor.href = '/settings?node=007#details';
+
     document.body.appendChild(anchor);
     anchor.dispatchEvent(new MouseEvent('click', {bubbles: true}));
 
@@ -438,6 +484,7 @@ describe('LeaveGuardService request', () => {
     const anchor = document.createElement('a');
 
     anchor.href = '/settings?node=007';
+
     document.body.appendChild(anchor);
 
     try {

@@ -160,11 +160,14 @@ export class MndwSparkline extends LitElement {
   private readonly emptyLabelState: LocalizedPropertyState<string | undefined>;
   private readonly valueLabelState: LocalizedPropertyState<string | undefined>;
   private readonly ariaLabelState: GeneratedAttributeState;
-  private readonly localeController = new LocaleController(this, {
-    applyLocale: (): void => {
-      this.applyLocale();
+  private readonly localeController = new LocaleController(
+    this,
+    {
+      applyLocale: (): void => {
+        this.applyLocale();
+      },
     },
-  });
+  );
 
   constructor() {
     super();
@@ -190,7 +193,9 @@ export class MndwSparkline extends LitElement {
 
   public override disconnectedCallback(): void {
     this.resizeObserver?.disconnect();
+
     this.resizeObserver = null;
+
     super.disconnectedCallback();
   }
 
@@ -337,6 +342,7 @@ export class MndwSparkline extends LitElement {
 
     if (index !== this.hoverIndex) {
       this.hoverIndex = index;
+
       this.requestUpdate();
     }
   };
@@ -344,6 +350,7 @@ export class MndwSparkline extends LitElement {
   private readonly onPointerLeave = (): void => {
     if (this.hoverIndex !== null) {
       this.hoverIndex = null;
+
       this.requestUpdate();
     }
   };
@@ -358,9 +365,11 @@ export class MndwSparkline extends LitElement {
 
       if (width !== this.chartWidth) {
         this.chartWidth = width;
+
         this.requestUpdate();
       }
     });
+
     this.resizeObserver.observe(this);
   }
 

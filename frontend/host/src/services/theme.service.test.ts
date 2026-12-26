@@ -148,7 +148,9 @@ describe('theme service', () => {
     expect(seen).toEqual([]);
 
     service.setThemePreference('light');
+
     seen.length = 0;
+
     media.setDark(true);
     expect(datasetTheme()).toBe('light');
     expect(seen).toEqual([]);

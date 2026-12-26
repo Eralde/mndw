@@ -46,13 +46,16 @@ describe('watchAndBuild', () => {
     const source = fakeWatcher();
     const build = vi.fn((changed: readonly string[]) => Promise.resolve(changed.length));
     const outcomes: unknown[] = [];
-    const handle = watchAndBuild({
-      paths: ['/src'],
-      build,
-      onResult: (result) => {
-        outcomes.push(result);
+    const handle = watchAndBuild(
+      {
+        paths: ['/src'],
+        build,
+        onResult: (result) => {
+          outcomes.push(result);
+        },
       },
-    }, {createWatcher: () => source});
+      {createWatcher: () => source},
+    );
 
     source.emit('/src/a.ts');
     await vi.advanceTimersByTimeAsync(100);
@@ -79,15 +82,18 @@ describe('watchAndBuild', () => {
     const build = vi.fn()
       .mockImplementationOnce(async () => firstBuild.promise)
       .mockResolvedValueOnce(2);
-    const handle = watchAndBuild({
-      paths: ['/src'],
-      build,
-      onResult: async (result) => {
-        if (result.ok && result.generation === 1) {
-          await resultGate.promise;
-        }
+    const handle = watchAndBuild(
+      {
+        paths: ['/src'],
+        build,
+        onResult: async (result) => {
+          if (result.ok && result.generation === 1) {
+            await resultGate.promise;
+          }
+        },
       },
-    }, {createWatcher: () => source});
+      {createWatcher: () => source},
+    );
 
     source.emit('/src/one.ts');
     await vi.advanceTimersByTimeAsync(150);
@@ -114,13 +120,16 @@ describe('watchAndBuild', () => {
       .mockRejectedValueOnce(new Error('broken edit'))
       .mockResolvedValueOnce('good');
     const outcomes: unknown[] = [];
-    const handle = watchAndBuild({
-      paths: ['/src'],
-      build,
-      onResult: (result) => {
-        outcomes.push(result);
+    const handle = watchAndBuild(
+      {
+        paths: ['/src'],
+        build,
+        onResult: (result) => {
+          outcomes.push(result);
+        },
       },
-    }, {createWatcher: () => source});
+      {createWatcher: () => source},
+    );
 
     source.emit('/src/first.ts');
     await vi.advanceTimersByTimeAsync(150);
@@ -140,9 +149,12 @@ describe('watchAndBuild', () => {
 
     const source = fakeWatcher();
     const build = vi.fn(() => Promise.resolve());
-    const handle = watchAndBuild({paths: ['/src'], build, onResult: () => undefined}, {
-      createWatcher: () => source,
-    });
+    const handle = watchAndBuild(
+      {paths: ['/src'], build, onResult: () => undefined},
+      {
+        createWatcher: () => source,
+      },
+    );
 
     source.emit('/src/pending.ts');
     await handle.close();
@@ -155,17 +167,20 @@ describe('watchAndBuild', () => {
   it('passes followSymlinks false, folder ignores below the watched roots, and low awaitWriteFinish values', async () => {
     const source = fakeWatcher();
     let options: WatchCreateOptions | undefined;
-    const handle = watchAndBuild({
-      paths: ['/home/me/.cache/demo/backend'],
-      build: () => Promise.resolve(),
-      onResult: () => undefined,
-    }, {
-      createWatcher: (_paths, watcherOptions) => {
-        options = watcherOptions;
-
-        return source;
+    const handle = watchAndBuild(
+      {
+        paths: ['/home/me/.cache/demo/backend'],
+        build: () => Promise.resolve(),
+        onResult: () => undefined,
       },
-    });
+      {
+        createWatcher: (_paths, watcherOptions) => {
+          options = watcherOptions;
+
+          return source;
+        },
+      },
+    );
     const ignored = (path: string): boolean | undefined => options?.ignored(`/home/me/.cache/demo/backend/${path}`);
 
     expect(options).toEqual({
@@ -187,12 +202,15 @@ describe('watchAndBuild', () => {
 
     const source = fakeWatcher();
     const build = vi.fn(() => Promise.resolve());
-    const handle = watchAndBuild({
-      paths: ['/src'],
-      accept: (path) => path.endsWith('.go'),
-      build,
-      onResult: () => undefined,
-    }, {createWatcher: () => source});
+    const handle = watchAndBuild(
+      {
+        paths: ['/src'],
+        accept: (path) => path.endsWith('.go'),
+        build,
+        onResult: () => undefined,
+      },
+      {createWatcher: () => source},
+    );
 
     source.emit('/src/README.md');
     await vi.advanceTimersByTimeAsync(150);
@@ -213,17 +231,20 @@ describe('watchAndBuild', () => {
     const build = vi.fn().mockResolvedValueOnce(1)
       .mockResolvedValueOnce(2);
     const contexts: {generation: number; isCurrent(): boolean}[] = [];
-    const handle = watchAndBuild({
-      paths: ['/src'],
-      build,
-      onResult: async (_result, context) => {
-        contexts.push(context);
+    const handle = watchAndBuild(
+      {
+        paths: ['/src'],
+        build,
+        onResult: async (_result, context) => {
+          contexts.push(context);
 
-        if (context.generation === 1) {
-          await resultGate.promise;
-        }
+          if (context.generation === 1) {
+            await resultGate.promise;
+          }
+        },
       },
-    }, {createWatcher: () => source});
+      {createWatcher: () => source},
+    );
 
     source.emit('/src/first.ts');
     await vi.advanceTimersByTimeAsync(150);
@@ -246,17 +267,20 @@ describe('watchAndBuild', () => {
     const source = fakeWatcher();
     const resultGate = deferred<void>();
     const touchSentinel = vi.fn();
-    const handle = watchAndBuild({
-      paths: ['/src'],
-      build: () => Promise.resolve(),
-      onResult: async (_result, context) => {
-        await resultGate.promise;
+    const handle = watchAndBuild(
+      {
+        paths: ['/src'],
+        build: () => Promise.resolve(),
+        onResult: async (_result, context) => {
+          await resultGate.promise;
 
-        if (context.isCurrent()) {
-          touchSentinel();
-        }
+          if (context.isCurrent()) {
+            touchSentinel();
+          }
+        },
       },
-    }, {createWatcher: () => source});
+      {createWatcher: () => source},
+    );
 
     source.emit('/src/late.ts');
     await vi.advanceTimersByTimeAsync(150);

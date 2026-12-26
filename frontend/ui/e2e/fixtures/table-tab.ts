@@ -17,6 +17,7 @@ const buttonCell: CellRenderer<Row> = {
     const button = document.createElement('mndw-button');
 
     button.textContent = 'Restart';
+
     button.setAttribute('data-test-id', `button-${context.row.id}`);
     context.node.appendChild(button);
   },
@@ -62,4 +63,5 @@ plainTable.columns = plainColumns;
 plainTable.rows = rows;
 
 await Promise.all([controlsTable.updateComplete, plainTable.updateComplete]);
+
 document.documentElement.dataset.ready = 'true';

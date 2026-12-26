@@ -114,6 +114,7 @@ export function flattenedTextFrom(
     children = assigned.length > 0 ? assigned : node.childNodes;
   } else if (element.shadowRoot) {
     onShadowRoot?.(element.shadowRoot);
+
     children = element.shadowRoot.childNodes;
   }
 

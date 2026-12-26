@@ -15,10 +15,13 @@ it('calls the route id and displays its greeting', async () => {
 
   document.body.append(root);
 
-  const app = mount(App, {
-    target: root,
-    props: {ctx: fixture.context},
-  });
+  const app = mount(
+    App,
+    {
+      target: root,
+      props: {ctx: fixture.context},
+    },
+  );
 
   try {
     flushSync();

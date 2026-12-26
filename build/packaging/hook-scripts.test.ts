@@ -173,18 +173,22 @@ const invokeHook = (
   env: Record<string, string> = {},
 ): {stdout: string; stderr: string} => {
   const script = path.join(repoRoot, 'build', 'packaging', 'hooks', 'ndm', testCase.hook, '10-mndw');
-  const result = spawnSync('sh', [script, ...testCase.args], {
-    cwd: repoRoot,
-    env: {
-      PATH: `${bin}:${process.env.PATH ?? ''}`,
-      HOME: root,
-      MNDW_ROOT: root,
-      MNDW_PORT_FILE: path.join(root, 'var', 'lib', 'mndw', 'frontend-port'),
-      ...testCase.env,
-      ...env,
+  const result = spawnSync(
+    'sh',
+    [script, ...testCase.args],
+    {
+      cwd: repoRoot,
+      env: {
+        PATH: `${bin}:${process.env.PATH ?? ''}`,
+        HOME: root,
+        MNDW_ROOT: root,
+        MNDW_PORT_FILE: path.join(root, 'var', 'lib', 'mndw', 'frontend-port'),
+        ...testCase.env,
+        ...env,
+      },
+      encoding: 'utf8',
     },
-    encoding: 'utf8',
-  });
+  );
 
   expect(result.status, result.stderr).toBe(0);
 

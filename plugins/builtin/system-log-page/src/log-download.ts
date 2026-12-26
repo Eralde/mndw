@@ -23,6 +23,7 @@ export function downloadLog(records: readonly NormalizedLogRecord[], browser: Do
 
   anchor.href = url;
   anchor.download = 'system-log.txt';
+
   document.body.append(anchor);
   anchor.click();
   anchor.remove();

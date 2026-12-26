@@ -234,6 +234,7 @@ describe('PluginManager', () => {
 
   afterEach(() => {
     document.body.innerHTML = '';
+
     toast.clear();
     localStorage.clear();
   });
@@ -735,10 +736,13 @@ describe('PluginManager', () => {
 
     client.setPluginCapability.mockResolvedValue(granted);
 
-    const {component, target} = await mountManager(client, {
-      capabilityVisible: true,
-      capabilityAvailable: true,
-    });
+    const {component, target} = await mountManager(
+      client,
+      {
+        capabilityVisible: true,
+        capabilityAvailable: true,
+      },
+    );
 
     client.listPlugins.mockClear();
     await expandRows(target);
@@ -783,10 +787,13 @@ describe('PluginManager', () => {
     client.setPluginCapability.mockRejectedValue(new MgmtError('socket down', 'RCI_SOCKET_START_FAILED'));
     client.listPlugins.mockResolvedValueOnce([initial]).mockResolvedValueOnce([granted]);
 
-    const {component, target} = await mountManager(client, {
-      capabilityVisible: true,
-      capabilityAvailable: true,
-    });
+    const {component, target} = await mountManager(
+      client,
+      {
+        capabilityVisible: true,
+        capabilityAvailable: true,
+      },
+    );
 
     client.listPlugins.mockClear();
     await expandRows(target);
@@ -1200,6 +1207,7 @@ describe('PluginManager', () => {
 
       client.getRuntime.mockReturnValue(runtime.promise);
       client.uploadPlugin.mockResolvedValue({status: 'installed', entry: plugin({name: 'fresh', label: 'Fresh'})});
+
       appState.deviceInfo = {...FALLBACK_DEVICE_INFO, architecture: 'mips'};
 
       const {component, target} = await mountManager(client);
@@ -1233,6 +1241,7 @@ describe('PluginManager', () => {
         expect(target.querySelector('.mndw-upload [role="alert"]')?.textContent).toContain('mipsel');
       } finally {
         await unmount(component);
+
         appState.deviceInfo = originalDeviceInfo;
       }
     });
@@ -1251,6 +1260,7 @@ describe('PluginManager', () => {
       }
 
       input.value = 'network';
+
       input.dispatchEvent(new Event('input', {bubbles: true}));
       flushSync();
 
@@ -1658,7 +1668,9 @@ describe('PluginManager', () => {
 
     beforeEach(() => {
       overlayRoot = document.createElement('div');
+
       document.body.appendChild(overlayRoot);
+
       overlayHost = mount(OverlayHost, {target: overlayRoot, props: {runtime: services.overlayRuntime}});
     });
 
@@ -1668,6 +1680,7 @@ describe('PluginManager', () => {
       }
 
       overlayRoot?.remove();
+
       overlayHost = undefined;
       overlayRoot = undefined;
     });

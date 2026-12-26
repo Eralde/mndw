@@ -24,9 +24,12 @@ function input(element: MndwDropzone): HTMLInputElement {
 function listen(element: MndwDropzone): ReturnType<typeof vi.fn<(files: File[]) => void>> {
   const spy = vi.fn<(files: File[]) => void>();
 
-  element.addEventListener('change', () => {
-    spy([...element.files]);
-  });
+  element.addEventListener(
+    'change',
+    () => {
+      spy([...element.files]);
+    },
+  );
 
   return spy;
 }
@@ -168,10 +171,13 @@ describe('<mndw-dropzone> drop', () => {
     const events: Event[] = [];
     const seen: File[][] = [];
 
-    element.addEventListener('change', (event) => {
-      events.push(event);
-      seen.push([...element.files]);
-    });
+    element.addEventListener(
+      'change',
+      (event) => {
+        events.push(event);
+        seen.push([...element.files]);
+      },
+    );
     drop(element, [A]);
 
     expect(events).toHaveLength(1);
@@ -355,6 +361,7 @@ describe('<mndw-dropzone> files', () => {
     expect(element.files).toEqual([]);
 
     pick(element, source);
+
     source.length = 0;
 
     expect(element.files).toEqual([A, B]);
@@ -412,6 +419,7 @@ describe('<mndw-dropzone> disabled', () => {
     const element = await mount('<mndw-dropzone multiple></mndw-dropzone>', MNDW_DROPZONE_TAG);
 
     drop(element, [A]);
+
     element.disabled = true;
     await element.updateComplete;
 
@@ -429,6 +437,7 @@ describe('<mndw-dropzone> disabled', () => {
     const transfer = new DataTransfer();
 
     transfer.dropEffect = 'copy';
+
     Object.defineProperty(over, 'dataTransfer', {value: transfer});
     element.dispatchEvent(over);
     await element.updateComplete;

@@ -35,10 +35,13 @@ export function formatSchedulePreview(
   return schedule.action.map((action) => {
     const days = action.dow === '*' ? translator.t('settings.schedule-preview.every-day') : action.dow;
 
-    return translator.t('settings.schedule-preview.entry', {
-      action: translator.t(`settings.schedule-preview.action.${action.action}`),
-      time: formatTime(translator, action.hour, action.min),
-      days,
-    });
+    return translator.t(
+      'settings.schedule-preview.entry',
+      {
+        action: translator.t(`settings.schedule-preview.action.${action.action}`),
+        time: formatTime(translator, action.hour, action.min),
+        days,
+      },
+    );
   }).join(', ');
 }

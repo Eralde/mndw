@@ -31,6 +31,7 @@ describe('packageDetailRenderer cache', () => {
       }
 
       requests += 1;
+
       cache.set(name, {status: 'success', info});
     };
     const rendererFactory = packageDetailRenderer({cache, load, retry: (): void => {}, onRemove: (): void => {}});

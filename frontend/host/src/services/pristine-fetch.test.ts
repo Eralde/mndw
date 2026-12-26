@@ -13,9 +13,13 @@ describe('fetchWithDeadline', () => {
       requestSignal = init?.signal ?? undefined;
 
       return new Promise((_resolve, reject) => {
-        requestSignal?.addEventListener('abort', () => {
-          reject(new DOMException('Request aborted', 'AbortError'));
-        }, {once: true});
+        requestSignal?.addEventListener(
+          'abort',
+          () => {
+            reject(new DOMException('Request aborted', 'AbortError'));
+          },
+          {once: true},
+        );
       });
     });
 

@@ -53,10 +53,14 @@ function node(id: string, name: string, clients: MwsClient[] = []): MwsNode {
 
 function fixtureRoots(): MwsNode[] {
   return [
-    node('node-a', 'Node A', [
-      client('client-1', 'Beta', '10.0.0.2', 20, false),
-      client('client-2', 'Alpha', '10.0.0.10', null, true),
-    ]),
+    node(
+      'node-a',
+      'Node A',
+      [
+        client('client-1', 'Beta', '10.0.0.2', 20, false),
+        client('client-2', 'Alpha', '10.0.0.10', null, true),
+      ],
+    ),
     node('node-b', 'Node B', [client('client-3', 'Gamma', null, 30, false)]),
   ];
 }
@@ -104,9 +108,11 @@ describe('MwsClientsTableComponent', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     zones = signal<ClientZones>({entries: new Map(), controllerCid: null});
     refreshZones = vi.fn();
     testI18n = createTestI18n(enCatalog);
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('clients-table.component.html')) {
         return Promise.resolve(tableTemplate);
@@ -238,6 +244,7 @@ describe('MwsClientsTableComponent', () => {
     }
 
     input.value = '91:c3';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await settle(table);
@@ -245,6 +252,7 @@ describe('MwsClientsTableComponent', () => {
     expect(table.querySelector('.client-meta')?.textContent?.trim()).toBe('Node A · 02:7D:4A:91:C3:43');
 
     input.value = '2';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await settle(table);
@@ -327,6 +335,7 @@ describe('MwsClientsTableComponent', () => {
     }
 
     input.value = 'node b';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
     await settle(table);
@@ -364,9 +373,12 @@ describe('MwsClientsTableComponent', () => {
 
     await settle(table);
 
-    fixture.componentRef.setInput('roots', [
-      node('node-c', 'Node C', [client('client-4', 'New Client', null, 1, true)]),
-    ]);
+    fixture.componentRef.setInput(
+      'roots',
+      [
+        node('node-c', 'Node C', [client('client-4', 'New Client', null, 1, true)]),
+      ],
+    );
     fixture.detectChanges();
     await settle(table);
 
@@ -388,6 +400,7 @@ describe('MwsClientsTableComponent', () => {
     }
 
     filteredInput.value = 'does-not-exist';
+
     filteredInput.dispatchEvent(new Event('input', {bubbles: true}));
     filteredFixture.detectChanges();
 

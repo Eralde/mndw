@@ -20,6 +20,7 @@ const row = (): HTMLElement => {
   element.dataset.mndwReorderId = 'a';
   element.innerHTML = '<button id="handle" data-mndw-reorder-handle tabindex="0">A</button>'
     + '<span data-mndw-reorder-skip>Move</span>';
+
   document.body.append(element);
   place(element, 50, 80, 20, 220);
 
@@ -30,6 +31,7 @@ let frames: Array<FrameRequestCallback>;
 
 beforeEach(() => {
   frames = [];
+
   vi.useFakeTimers({toFake: ['setTimeout', 'clearTimeout']});
   vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
     frames.push(callback);
@@ -43,7 +45,9 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+
   document.body.innerHTML = '';
+
   vi.restoreAllMocks();
 });
 
@@ -98,11 +102,16 @@ describe('DragLayer copy', () => {
 
     document.body.append(container);
 
-    const layer = new DragLayer(list, source, {clientX: 30, clientY: 60}, {
-      onMove: () => undefined,
-      previewContainer: () => container,
-      preview: () => ({element: custom, remove: cleanup}),
-    });
+    const layer = new DragLayer(
+      list,
+      source,
+      {clientX: 30, clientY: 60},
+      {
+        onMove: () => undefined,
+        previewContainer: () => container,
+        preview: () => ({element: custom, remove: cleanup}),
+      },
+    );
 
     expect(layer).toBeDefined();
     expect(container.querySelector('.mndw-reorder-layer')).not.toBeNull();
@@ -129,6 +138,7 @@ describe('DragLayer copy attributes', () => {
 
     source.innerHTML = '<button data-mndw-reorder-handle><mndw-icon name="menu"></mndw-icon></button>'
       + '<input type="radio" name="device-choice">';
+
     list.append(source);
 
     const layer = new DragLayer(list, source, {clientX: 30, clientY: 60}, {onMove: () => undefined});
@@ -187,6 +197,7 @@ describe('DragLayer preview content', () => {
     group.dataset.mndwReorderId = 'group';
     header.dataset.mndwReorderHeader = '';
     header.textContent = 'Group';
+
     group.append(header, document.createElement('ul'));
     document.body.append(group);
     place(header, 24, 44, 0, 300);
@@ -215,6 +226,7 @@ describe('DragLayer preview content', () => {
     nestedHeader.textContent = 'Nested header';
     ownHeader.dataset.mndwReorderHeader = '';
     ownHeader.textContent = 'Outer header';
+
     nestedRow.append(nestedHeader);
     nestedList.append(nestedRow);
     outerRow.append(nestedList, ownHeader);
@@ -276,10 +288,15 @@ describe('DragLayer settling', () => {
   it('removes a settling preview at once when reduced motion is enabled', () => {
     const list = document.createElement('ul');
     const source = row();
-    const layer = new DragLayer(list, source, {clientX: 30, clientY: 60}, {
-      onMove: () => undefined,
-      reducedMotion: () => true,
-    });
+    const layer = new DragLayer(
+      list,
+      source,
+      {clientX: 30, clientY: 60},
+      {
+        onMove: () => undefined,
+        reducedMotion: () => true,
+      },
+    );
 
     layer.land({top: 200, bottom: 230, left: 40, right: 240, width: 200, height: 30});
 

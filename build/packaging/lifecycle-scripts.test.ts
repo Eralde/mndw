@@ -333,9 +333,14 @@ describe('upgrade phase guards', () => {
 
   it('continues removal when prerm cannot save its path handoff', () => {
     const missingRoot = makeRoot();
-    const missingResult = runScript('prerm', ['remove'], missingRoot, {
-      MNDW_PATHS_FILE: path.join(missingRoot, 'missing-paths.sh'),
-    });
+    const missingResult = runScript(
+      'prerm',
+      ['remove'],
+      missingRoot,
+      {
+        MNDW_PATHS_FILE: path.join(missingRoot, 'missing-paths.sh'),
+      },
+    );
 
     expect(missingResult.status, `${missingResult.stdout}\n${missingResult.stderr}`).toBe(0);
     expect(missingResult.stderr).toContain('removal path list is missing');
@@ -345,9 +350,14 @@ describe('upgrade phase guards', () => {
 
     fs.writeFileSync(handoffBlocker, 'not a directory');
 
-    const blockedResult = runScript('prerm', ['remove'], blockedRoot, {
-      MNDW_REMOVE_INFO_DIR: handoffBlocker,
-    });
+    const blockedResult = runScript(
+      'prerm',
+      ['remove'],
+      blockedRoot,
+      {
+        MNDW_REMOVE_INFO_DIR: handoffBlocker,
+      },
+    );
 
     expect(blockedResult.status, `${blockedResult.stdout}\n${blockedResult.stderr}`).toBe(0);
     expect(blockedResult.stderr).toContain('could not create removal handoff directory');
@@ -955,10 +965,15 @@ describe('final removal', () => {
 
     fs.writeFileSync(appFile, 'app');
 
-    const result = runScript('postrm', ['remove'], root, {
-      MNDW_PATHS_FILE: path.join(root, 'missing-paths.sh'),
-      MNDW_REMOVE_PATHS_FILE: path.join(root, 'var', 'mndw', 'remove', 'paths.sh'),
-    });
+    const result = runScript(
+      'postrm',
+      ['remove'],
+      root,
+      {
+        MNDW_PATHS_FILE: path.join(root, 'missing-paths.sh'),
+        MNDW_REMOVE_PATHS_FILE: path.join(root, 'var', 'mndw', 'remove', 'paths.sh'),
+      },
+    );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(fs.existsSync(appFile)).toBe(false);
@@ -1041,10 +1056,15 @@ describe('final removal', () => {
       ].join('\n'),
     );
 
-    const result = runScript('postrm', ['remove'], root, {
-      ...opkgAncestorEnvironment(root, ['remove', 'mndw']),
-      MNDW_PACKAGE_DEPENDENCIES: 'chain-a chain-b chain-c chain-independent',
-    });
+    const result = runScript(
+      'postrm',
+      ['remove'],
+      root,
+      {
+        ...opkgAncestorEnvironment(root, ['remove', 'mndw']),
+        MNDW_PACKAGE_DEPENDENCIES: 'chain-a chain-b chain-c chain-independent',
+      },
+    );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stdout).toContain('opkg remove chain-a chain-b chain-c chain-independent');
@@ -1184,10 +1204,15 @@ describe('final removal', () => {
 
     expect(beforeRemove.status, `${beforeRemove.stdout}\n${beforeRemove.stderr}`).toBe(0);
 
-    const result = runScript('postrm', ['remove'], root, {
-      ...opkgProcessEnvironment(root, ['remove', 'mndw']),
-      MNDW_FEED_KEY_ID: 'mndw-test-key',
-    });
+    const result = runScript(
+      'postrm',
+      ['remove'],
+      root,
+      {
+        ...opkgProcessEnvironment(root, ['remove', 'mndw']),
+        MNDW_FEED_KEY_ID: 'mndw-test-key',
+      },
+    );
     const dataCommand =
       `rm -rf '${path.join(root, 'var', 'lib', 'mndw')}' '${path.join(root, 'var', 'lib', 'mndw-secrets')}'`
       + ' && opkg remove plugin-safe ttyd';

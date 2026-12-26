@@ -38,29 +38,32 @@ interface Ring {
 }
 
 function ring(page: Page, itemId: string): Promise<Ring> {
-  return page.evaluate((id) => {
-    const accordion = document.querySelector('#accordion');
-    const item = document.querySelector(`#${id}`);
-    const chevron = item?.shadowRoot?.querySelector('[part="chevron"]');
+  return page.evaluate(
+    (id) => {
+      const accordion = document.querySelector('#accordion');
+      const item = document.querySelector(`#${id}`);
+      const chevron = item?.shadowRoot?.querySelector('[part="chevron"]');
 
-    if (!(accordion instanceof HTMLElement) || !(chevron instanceof HTMLElement)) {
-      throw new Error(`missing accordion fixture nodes for #${id}`);
-    }
+      if (!(accordion instanceof HTMLElement) || !(chevron instanceof HTMLElement)) {
+        throw new Error(`missing accordion fixture nodes for #${id}`);
+      }
 
-    const style = getComputedStyle(chevron);
-    const rect = chevron.getBoundingClientRect();
-    const box = accordion.getBoundingClientRect();
-    const accordionStyle = getComputedStyle(accordion);
+      const style = getComputedStyle(chevron);
+      const rect = chevron.getBoundingClientRect();
+      const box = accordion.getBoundingClientRect();
+      const accordionStyle = getComputedStyle(accordion);
 
-    return {
-      offset: Number.parseFloat(style.outlineOffset),
-      width: Number.parseFloat(style.outlineWidth),
-      top: rect.top,
-      bottom: rect.bottom,
-      contentTop: box.top + Number.parseFloat(accordionStyle.borderTopWidth),
-      contentBottom: box.bottom - Number.parseFloat(accordionStyle.borderBottomWidth),
-    };
-  }, itemId);
+      return {
+        offset: Number.parseFloat(style.outlineOffset),
+        width: Number.parseFloat(style.outlineWidth),
+        top: rect.top,
+        bottom: rect.bottom,
+        contentTop: box.top + Number.parseFloat(accordionStyle.borderTopWidth),
+        contentBottom: box.bottom - Number.parseFloat(accordionStyle.borderBottomWidth),
+      };
+    },
+    itemId,
+  );
 }
 
 test.beforeEach(async ({page}) => {

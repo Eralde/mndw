@@ -100,23 +100,30 @@ export class NodePositionStore {
     }
 
     this.generation += 1;
+
     this.entries.set(id, {x: position.x, y: position.y, updatedAt: Date.now()});
     this.replaceEntries(capEntries(this.entries));
     this.publish();
+
     this.dirty = true;
+
     this.persistDegraded.set(false);
     this.scheduleWrite();
   }
 
   public clear(): Promise<void> {
     this.generation += 1;
+
     this.entries.clear();
     this.publish();
+
     this.dirty = true;
+
     this.persistDegraded.set(false);
 
     if (this.writeTimer !== null) {
       clearTimeout(this.writeTimer);
+
       this.writeTimer = null;
     }
 
@@ -126,6 +133,7 @@ export class NodePositionStore {
   public flush(): Promise<void> {
     if (this.writeTimer !== null) {
       clearTimeout(this.writeTimer);
+
       this.writeTimer = null;
     }
 
@@ -215,10 +223,14 @@ export class NodePositionStore {
       clearTimeout(this.writeTimer);
     }
 
-    this.writeTimer = setTimeout(() => {
-      this.writeTimer = null;
-      this.enqueueWrite();
-    }, WRITE_DEBOUNCE_MS);
+    this.writeTimer = setTimeout(
+      () => {
+        this.writeTimer = null;
+
+        this.enqueueWrite();
+      },
+      WRITE_DEBOUNCE_MS,
+    );
   }
 
   private enqueueWrite(): void {

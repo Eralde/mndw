@@ -65,9 +65,13 @@ describe('findUnscopedCssSelectors', () => {
   });
 
   it('allows exact third-party selectors from the package allowlist', () => {
-    expect(findUnscopedCssSelectors('.sample-widget { color: red } .vendor-chart { color: blue }', 'sample-widget', [
-      '.vendor-chart',
-    ])).toEqual([]);
+    expect(findUnscopedCssSelectors(
+      '.sample-widget { color: red } .vendor-chart { color: blue }',
+      'sample-widget',
+      [
+        '.vendor-chart',
+      ],
+    )).toEqual([]);
   });
 
   it('allows root token declarations and skips keyframe steps', () => {

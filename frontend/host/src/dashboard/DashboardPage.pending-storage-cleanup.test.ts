@@ -91,12 +91,16 @@ function deferred<T>(): Deferred<T> {
 }
 
 function installGridWidth(): void {
-  Object.defineProperty(HTMLElement.prototype, 'clientWidth', {
-    configurable: true,
-    get(this: HTMLElement): number {
-      return this.classList.contains('grid-stack') ? 1200 : 0;
+  Object.defineProperty(
+    HTMLElement.prototype,
+    'clientWidth',
+    {
+      configurable: true,
+      get(this: HTMLElement): number {
+        return this.classList.contains('grid-stack') ? 1200 : 0;
+      },
     },
-  });
+  );
 }
 
 function restoreClientWidth(): void {
@@ -108,10 +112,13 @@ function restoreClientWidth(): void {
 }
 
 function mountPage(mountTarget: HTMLElement): ReturnType<typeof mount> {
-  const mountedComponent = mount(DashboardPage, {
-    target: mountTarget,
-    context: createHostServicesContext(services),
-  });
+  const mountedComponent = mount(
+    DashboardPage,
+    {
+      target: mountTarget,
+      context: createHostServicesContext(services),
+    },
+  );
 
   flushSync();
 
@@ -136,6 +143,7 @@ function prepareDashboard(): void {
   instance = {
     unmount: () => {},
   };
+
   registry.register({
     entry: widgetEntry,
     module: {
@@ -165,7 +173,9 @@ function prepareDashboard(): void {
   localStorage.setItem(INITIALIZER_STORAGE_KEY, 'before-removal');
 
   target = document.createElement('div');
+
   document.body.appendChild(target);
+
   component = mountPage(target);
   pendingReady = getTileController(TILE_ID)?.handle?.whenReady();
 }
@@ -176,11 +186,13 @@ async function cleanupDashboard(): Promise<void> {
 
   if (component !== undefined) {
     await unmount(component);
+
     component = undefined;
   }
 
   pendingMount = undefined;
   pendingReady = undefined;
+
   localStorage.removeItem(INITIALIZER_STORAGE_KEY);
   localStorage.removeItem(UNMOUNT_STORAGE_KEY);
   localStorage.removeItem(GRID_LAYOUT_KEY);
@@ -190,6 +202,7 @@ async function cleanupDashboard(): Promise<void> {
   setPluginLoadListOutcome('pending');
   restoreClientWidth();
   vi.unstubAllGlobals();
+
   document.body.innerHTML = '';
 }
 

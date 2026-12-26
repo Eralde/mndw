@@ -111,6 +111,7 @@ export class MndwColumnMenu extends LitElement {
 
   constructor() {
     super();
+
     this.columns = [];
     this.hiddenColumns = [];
     this.initialFocus = 'first';
@@ -118,6 +119,7 @@ export class MndwColumnMenu extends LitElement {
 
   public override connectedCallback(): void {
     super.connectedCallback();
+
     this.workingHidden = new Set(this.hiddenColumns);
   }
 
@@ -167,11 +169,14 @@ export class MndwColumnMenu extends LitElement {
 
     this.requestUpdate();
     this.dispatchEvent(
-      new CustomEvent<MndwColumnMenuCheckDetail>(MNDW_COLUMN_MENU_CHECK_EVENT, {
-        bubbles: true,
-        composed: true,
-        detail: {hidden: [...this.workingHidden]},
-      }),
+      new CustomEvent<MndwColumnMenuCheckDetail>(
+        MNDW_COLUMN_MENU_CHECK_EVENT,
+        {
+          bubbles: true,
+          composed: true,
+          detail: {hidden: [...this.workingHidden]},
+        },
+      ),
     );
   }
 
@@ -257,11 +262,14 @@ export class MndwColumnMenu extends LitElement {
       : {restoreFocus};
 
     this.dispatchEvent(
-      new CustomEvent<MndwPanelDismissDetail>('mndwpaneldismiss', {
-        bubbles: true,
-        composed: true,
-        detail,
-      }),
+      new CustomEvent<MndwPanelDismissDetail>(
+        'mndwpaneldismiss',
+        {
+          bubbles: true,
+          composed: true,
+          detail,
+        },
+      ),
     );
   }
 }

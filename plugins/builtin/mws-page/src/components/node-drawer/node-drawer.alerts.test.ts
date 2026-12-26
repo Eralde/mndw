@@ -79,6 +79,7 @@ describe('NodeDrawerComponent alerts', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     securitySignal = signal<WlanSecurity | null>(null);
     stateSignal = signal<WlanConfigState>('ready');
     refresh = vi.fn();
@@ -92,6 +93,7 @@ describe('NodeDrawerComponent alerts', () => {
         },
       },
     });
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('node-drawer.component.html')) {
         return Promise.resolve(drawerTemplate);
@@ -106,7 +108,10 @@ describe('NodeDrawerComponent alerts', () => {
     await TestBed.configureTestingModule({
       imports: [NodeDrawerComponent],
       providers: [
-        {provide: MWS_RENAME_API, useValue: {renameNode: vi.fn(), getAuthUrl: vi.fn()}},
+        {
+          provide: MWS_RENAME_API,
+          useValue: {renameNode: vi.fn(), getAuthUrl: vi.fn()},
+        },
         {
           provide: MwsDataService,
           useValue: {
@@ -117,16 +122,34 @@ describe('NodeDrawerComponent alerts', () => {
           },
         },
         ...idleNodeHistoryProviders(),
-        {provide: NodeLoadService, useValue: {forNode: vi.fn()}},
+        {
+          provide: NodeLoadService,
+          useValue: {forNode: vi.fn()},
+        },
         {
           provide: LoadThresholdsStore,
           useValue: {settings: signal({threshold: 70, intervalMinutes: 3}).asReadonly()},
         },
-        {provide: MwsWriteService, useValue: {setPower: vi.fn(), setName: vi.fn()}},
-        {provide: WlanConfigStore, useValue: {security: securitySignal, state: stateSignal, refresh}},
-        {provide: RCI_MANAGER, useValue: pluginContext.context.device.rci},
-        {provide: OVERLAY, useValue: {confirm: vi.fn(), open: vi.fn()}},
-        {provide: TRANSLATOR, useValue: testI18n},
+        {
+          provide: MwsWriteService,
+          useValue: {setPower: vi.fn(), setName: vi.fn()},
+        },
+        {
+          provide: WlanConfigStore,
+          useValue: {security: securitySignal, state: stateSignal, refresh},
+        },
+        {
+          provide: RCI_MANAGER,
+          useValue: pluginContext.context.device.rci,
+        },
+        {
+          provide: OVERLAY,
+          useValue: {confirm: vi.fn(), open: vi.fn()},
+        },
+        {
+          provide: TRANSLATOR,
+          useValue: testI18n,
+        },
       ],
     }).compileComponents();
   });
@@ -134,6 +157,7 @@ describe('NodeDrawerComponent alerts', () => {
   afterEach(() => {
     TestBed.resetTestingModule();
     pluginContext?.unmount();
+
     pluginContext = undefined;
   });
 

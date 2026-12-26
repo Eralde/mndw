@@ -37,15 +37,18 @@ function node(
     backhaul: null,
     parent: null,
     children: (options.children ?? []).map((child) => ({type: 'wired', node: child})),
-    clients: Array.from({length: options.clients ?? 0}, (_, index) => ({
-      mac: `${id}-${index}`,
-      name: `Client ${index}`,
-      ip: null,
-      uptime: null,
-      lastSeen: null,
-      wired: false,
-      active: true,
-    })),
+    clients: Array.from(
+      {length: options.clients ?? 0},
+      (_, index) => ({
+        mac: `${id}-${index}`,
+        name: `Client ${index}`,
+        ip: null,
+        uptime: null,
+        lastSeen: null,
+        wired: false,
+        active: true,
+      }),
+    ),
   };
 }
 

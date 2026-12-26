@@ -178,6 +178,7 @@ export interface DeviceDescriptionApi {
 export class DeviceRciStatusError extends Error {
   public constructor(message: string) {
     super(message);
+
     this.name = 'DeviceRciStatusError';
   }
 }
@@ -506,6 +507,7 @@ subscriptions.add(
           tap((deviceDescription) => {
             confirmedDescription = deviceDescription;
             description = deviceDescription;
+
             ctx.toast.success(translate('status.saved'), {key: 'saved'});
           }),
           catchError((error: unknown) => {
@@ -872,6 +874,7 @@ subscriptions.add(
           tap((deviceDescription) => {
             confirmedDescription = deviceDescription;
             description = deviceDescription;
+
             ctx.toast.success(translate('status.saved'), {key: 'saved'});
           }),
           catchError((error: unknown) => {
@@ -1073,15 +1076,21 @@ import {bindLocale} from '@mndw/sdk/bind-locale';
 import App from './App.svelte';
 
 export function createInstance(container: HTMLElement, ctx: PluginContext): PluginInstance {
-  const app = mount(App, {
-    target: container,
-    props: {ctx},
-  });
-  const unsubscribeLocale = bindLocale(ctx.i18n, () => {
-    if (ctx.kind === 'widget') {
-      ctx.tile.setTitle(ctx.i18n.t('title'));
-    }
-  });
+  const app = mount(
+    App,
+    {
+      target: container,
+      props: {ctx},
+    },
+  );
+  const unsubscribeLocale = bindLocale(
+    ctx.i18n,
+    () => {
+      if (ctx.kind === 'widget') {
+        ctx.tile.setTitle(ctx.i18n.t('title'));
+      }
+    },
+  );
 
   return {
     unmount(): void {
@@ -1139,10 +1148,13 @@ it('saves a new description and displays the read-back value', async () => {
 
   document.body.append(root);
 
-  const app = mount(App, {
-    target: root,
-    props: {ctx: fixture.context},
-  });
+  const app = mount(
+    App,
+    {
+      target: root,
+      props: {ctx: fixture.context},
+    },
+  );
 
   try {
     flushSync();
@@ -1154,7 +1166,9 @@ it('saves a new description and displays the read-back value', async () => {
     }
 
     expect(input.value).toBe('Original');
+
     input.value = ' New ';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     flushSync();
     root.querySelector<HTMLButtonElement>('[data-testid="save"]')?.click();

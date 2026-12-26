@@ -17,7 +17,9 @@ defineComponents([MNDW_LINE_CHART_TAG, MndwLineChart]);
 
 afterEach(() => {
   setMndwUiLocale('en');
+
   document.body.innerHTML = '';
+
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -101,10 +103,12 @@ const temperatureSeries = {
 // Redraws at a container height that leaves the requested plot height (the overlay's height).
 const resizeToPlotHeight = async (element: MndwLineChart, plotHeight: number): Promise<void> => {
   resizeContainer(element, 320, 100);
+
   element.series = [{...uploadSeries}];
   await element.updateComplete;
 
   resizeContainer(element, 320, plotHeight + 100 - Number(chartOverlay(element).getAttribute('height')));
+
   element.series = [{...uploadSeries}];
   await element.updateComplete;
 };
@@ -488,6 +492,7 @@ describe('<mndw-line-chart>', () => {
     expect(valueAxisLabels(element)).toEqual(['v0', 'v20', 'v40', 'v60', 'v80', 'v100']);
 
     vi.spyOn(container, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 320, 180));
+
     element.series = [{...uploadSeries}];
     await element.updateComplete;
 
@@ -530,6 +535,7 @@ describe('<mndw-line-chart>', () => {
     element.setAttribute('frame', '');
     element.setAttribute('value-ticks', '5');
     element.setAttribute('value-axis', '');
+
     element.series = [uploadSeries];
     await element.updateComplete;
 
@@ -554,6 +560,7 @@ describe('<mndw-line-chart>', () => {
     resizeContainer(element, 320, 180);
     stubLabelLineHeight(16);
     stubAxisWidths(element, {frame: 40, time: 40});
+
     element.frame = true;
     element.valueFormatter = (value) => `V${value}`;
     element.axisFormatter = (value) => `A${value}`;
@@ -597,6 +604,7 @@ describe('<mndw-line-chart>', () => {
 
     resizeContainer(element, 320, 180);
     stubAxisWidths(element, {frame: 30, time: 60});
+
     element.frame = true;
     element.domain = {start: 1000, end: 2000};
     element.timeFormatter = (time) => time === 1000 ? 'First' : 'Last';
@@ -749,6 +757,7 @@ describe('<mndw-line-chart>', () => {
 
     // 62 + tick 6 + gap 4 puts the plot's left edge at 72, which the pointer positions below assume.
     stubAxisWidths(element, {value: 62});
+
     element.domain = {start: 1000, end: 2000};
     element.timeFormatter = (time) => `T${time}`;
     element.series = [uploadSeries];
@@ -1013,6 +1022,7 @@ describe('<mndw-line-chart>', () => {
     const element = await mount();
 
     stubLabelLineHeight(40);
+
     element.series = [uploadSeries];
     await element.updateComplete;
 
@@ -1023,6 +1033,7 @@ describe('<mndw-line-chart>', () => {
     const element = await mount();
 
     stubAxisWidths(element, {value: 100});
+
     element.series = [uploadSeries];
     await element.updateComplete;
 
@@ -1034,6 +1045,7 @@ describe('<mndw-line-chart>', () => {
 
     stubAxisWidths(element, {value: 30});
     stubLabelLineHeight(16);
+
     element.valueDomain = {min: 0, max: 100};
     element.valueTicks = 4;
     element.series = [uploadSeries];
@@ -1055,6 +1067,7 @@ describe('<mndw-line-chart>', () => {
     const element = await mount();
 
     stubAxisWidths(element, {value: 30, time: 80});
+
     element.domain = {start: 0, end: 3000};
     element.series = [uploadSeries];
     await element.updateComplete;
@@ -1062,6 +1075,7 @@ describe('<mndw-line-chart>', () => {
     expect(renderedLabels(element, 'time')).toHaveLength(2);
 
     resizeContainer(element, 125, 133);
+
     element.series = [{...uploadSeries}];
     await element.updateComplete;
 
@@ -1072,10 +1086,12 @@ describe('<mndw-line-chart>', () => {
     const element = await mount();
 
     stubAxisWidths(element, {value: 10, time: 70});
+
     element.domain = {start: 0, end: 3000};
     element.series = [uploadSeries];
     await element.updateComplete;
     resizeContainer(element, 200, 133);
+
     element.series = [{...uploadSeries}];
     await element.updateComplete;
 

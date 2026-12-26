@@ -128,6 +128,7 @@ describe('<mndw-field> rendering', () => {
     element.label = 'Host name';
     element.hint = 'Shown in the device list';
     element.error = 'Required';
+
     await settle(element);
 
     expect(labelNode(element)).toBe(label);
@@ -165,6 +166,7 @@ describe('<mndw-field> host styling', () => {
     const style = document.createElement('style');
 
     style.textContent = css;
+
     document.head.append(style);
 
     try {
@@ -231,6 +233,7 @@ describe('<mndw-field> control resolution', () => {
     }
 
     control.id = 'consumer-id';
+
     await settle(element);
 
     expect(labelNode(element).htmlFor).toBe('consumer-id');
@@ -290,6 +293,7 @@ describe('<mndw-field> label association', () => {
 
     outside.id = 'outside';
     outside.textContent = 'Outside';
+
     document.body.appendChild(outside);
     await settle(element);
 
@@ -305,6 +309,7 @@ describe('<mndw-field> label association', () => {
     const element = await mount(`<mndw-field label="Group"><${PLAIN_TAG}></${PLAIN_TAG}></mndw-field>`);
 
     element.hint = 'Rewire';
+
     await settle(element);
 
     expect(labelNode(element).hidden).toBe(false);
@@ -343,6 +348,7 @@ describe('<mndw-field> external label detection', () => {
 
     consumerLabel.htmlFor = 'host';
     consumerLabel.textContent = 'Consumer name';
+
     document.body.insertBefore(consumerLabel, element);
     await settle(element);
 
@@ -358,6 +364,7 @@ describe('<mndw-field> external label detection', () => {
     const consumerLabel = document.getElementById('consumer-label') as HTMLLabelElement;
 
     consumerLabel.htmlFor = 'other';
+
     await settle(element);
 
     expect(labelNode(element).hidden).toBe(false);
@@ -388,6 +395,7 @@ describe('<mndw-field> external label detection', () => {
     }
 
     control.label = 'Interface';
+
     control.dispatchEvent(new Event(MNDW_LABEL_CHANGE_EVENT, {bubbles: true, composed: true}));
     await settle(element);
 
@@ -407,6 +415,7 @@ describe('<mndw-field> descriptions and state', () => {
     expect(describedBy(control)).toEqual([hintNode(element).id]);
 
     element.error = 'Too long';
+
     await settle(element);
 
     expect(describedBy(control)).toEqual([hintNode(element).id, errorNode(element).id]);
@@ -425,6 +434,7 @@ describe('<mndw-field> descriptions and state', () => {
     expect(describedBy(control)).toEqual(['consumer-note', hintNode(element).id]);
 
     element.hint = '';
+
     await settle(element);
 
     expect(describedBy(control)).toEqual(['consumer-note']);
@@ -435,6 +445,7 @@ describe('<mndw-field> descriptions and state', () => {
     const control = element.querySelector('input');
 
     element.hint = '';
+
     await settle(element);
 
     expect(control?.hasAttribute('aria-describedby')).toBe(false);
@@ -447,11 +458,13 @@ describe('<mndw-field> invalid and required state', () => {
     const control = element.querySelector('input');
 
     element.error = 'Required';
+
     await settle(element);
 
     expect(control?.getAttribute('aria-invalid')).toBe('true');
 
     element.error = '';
+
     await settle(element);
 
     expect(control?.getAttribute('aria-invalid')).toBe('false');
@@ -467,6 +480,7 @@ describe('<mndw-field> invalid and required state', () => {
     expect((marker as HTMLElement).hidden).toBe(false);
 
     element.required = false;
+
     await settle(element);
 
     expect(control?.hasAttribute('required')).toBe(false);
@@ -492,6 +506,7 @@ describe('<mndw-field> ownership cleanup', () => {
     const secondRequestUpdate = vi.spyOn(second, 'requestUpdate');
 
     first.hint = 'Updated hint';
+
     await settle(first);
     await new Promise((resolve) => {
       setTimeout(resolve, 0);

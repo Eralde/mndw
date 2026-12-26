@@ -5,15 +5,19 @@ import {describe, expect, it} from 'vitest';
 const SCRIPT = resolve(import.meta.dirname, 'echo.cgi');
 
 function run(body: string): Record<string, unknown> {
-  const result = spawnSync('sh', [SCRIPT], {
-    encoding: 'utf8',
-    input: body,
-    env: {
-      ...process.env,
-      QUERY_STRING: 'quote="&line=first\\second',
-      CONTENT_TYPE: 'text/plain; note=tab\tcr\r',
+  const result = spawnSync(
+    'sh',
+    [SCRIPT],
+    {
+      encoding: 'utf8',
+      input: body,
+      env: {
+        ...process.env,
+        QUERY_STRING: 'quote="&line=first\\second',
+        CONTENT_TYPE: 'text/plain; note=tab\tcr\r',
+      },
     },
-  });
+  );
 
   if (result.error) {
     throw result.error;

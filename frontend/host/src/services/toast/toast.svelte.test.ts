@@ -6,6 +6,7 @@ describe('ToastStore', () => {
 
   beforeEach(() => {
     vi.useFakeTimers();
+
     store = new ToastStore();
   });
 

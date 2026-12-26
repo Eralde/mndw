@@ -37,6 +37,7 @@ export function createTestI18n(catalog: TestCatalog = {}, locale = 'en'): TestI1
     setLocale: (next, nextCatalog) => {
       currentLocale = next;
       currentCatalog = parseCatalog(nextCatalog, '<test catalog>');
+
       localeChanges.next(next);
     },
   };

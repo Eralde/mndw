@@ -346,17 +346,21 @@ describe('remote redirect policy', () => {
   test('refuses more than five remote redirects', async () => {
     const root = tempDirectory();
     let redirects = 0;
-    const base = await startRepositoryServer(root, (path, response) => {
-      if (path !== 'index.json' && !path.startsWith('hop-')) {
-        return false;
-      }
+    const base = await startRepositoryServer(
+      root,
+      (path, response) => {
+        if (path !== 'index.json' && !path.startsWith('hop-')) {
+          return false;
+        }
 
-      redirects += 1;
-      response.writeHead(302, {location: `/hop-${redirects}`});
-      response.end();
+        redirects += 1;
 
-      return true;
-    });
+        response.writeHead(302, {location: `/hop-${redirects}`});
+        response.end();
+
+        return true;
+      },
+    );
 
     await expect(verifyRepository(fragmentSource(base))).rejects.toThrow('Repository index redirect limit exceeded');
     expect(redirects).toBe(6);
@@ -368,16 +372,19 @@ describe('remote redirect policy', () => {
   ])('refuses a $name remote redirect', async ({location}) => {
     const root = tempDirectory();
     let redirectTarget = '';
-    const base = await startRepositoryServer(root, (path, response) => {
-      if (path !== 'index.json') {
-        return false;
-      }
+    const base = await startRepositoryServer(
+      root,
+      (path, response) => {
+        if (path !== 'index.json') {
+          return false;
+        }
 
-      response.writeHead(302, {location: redirectTarget});
-      response.end();
+        response.writeHead(302, {location: redirectTarget});
+        response.end();
 
-      return true;
-    });
+        return true;
+      },
+    );
 
     redirectTarget = location(base);
 

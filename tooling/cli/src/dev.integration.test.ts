@@ -53,6 +53,7 @@ async function fakeDaemon(): Promise<FakeDaemon> {
   const server = createServer((request, response) => {
     if (request.method !== 'GET' && request.headers['x-mndw-csrf'] !== '1') {
       response.statusCode = 403;
+
       response.end();
 
       return;
@@ -60,11 +61,15 @@ async function fakeDaemon(): Promise<FakeDaemon> {
 
     requests.push(request.url ?? '');
 
-    setTimeout(() => {
-      response.statusCode = 200;
-      response.end();
-      releaseRestart();
-    }, 100);
+    setTimeout(
+      () => {
+        response.statusCode = 200;
+
+        response.end();
+        releaseRestart();
+      },
+      100,
+    );
   });
 
   await new Promise<void>((resolveListen) => {
@@ -89,9 +94,12 @@ async function waitForRestartOrBuildFailure(
   const messages = (): string[] => consoleError.mock.calls.map((args) => args.map(String).join(' '));
   const buildFailed = (): boolean => messages().some((message) => message.includes('Backend rebuild failed'));
 
-  await vi.waitFor(() => {
-    expect(requests.includes('/api/mgmt/restart') || buildFailed()).toBe(true);
-  }, {timeout: 30_000, interval: 100});
+  await vi.waitFor(
+    () => {
+      expect(requests.includes('/api/mgmt/restart') || buildFailed()).toBe(true);
+    },
+    {timeout: 30_000, interval: 100},
+  );
 
   if (buildFailed()) {
     throw new Error(`backend rebuild failed before the restart: ${messages().join(' | ')} (go output above)`);
@@ -120,15 +128,18 @@ describe('backend development watch integration', () => {
       // Call-through: a later failure must still print its own message; the helper reads only build failures.
       consoleError = vi.spyOn(console, 'error');
 
-      watcher = watchPluginBackend({
-        manifest: serviceManifest(),
-        pluginSourceDir: fixture.pluginDir,
-        pluginName: 'integration-plugin',
-        daemonUrl: `http://127.0.0.1:${port}`,
-      }, {
-        touchSentinel: () => sentinel.touch(),
-        restartService: restartServiceSpy,
-      });
+      watcher = watchPluginBackend(
+        {
+          manifest: serviceManifest(),
+          pluginSourceDir: fixture.pluginDir,
+          pluginName: 'integration-plugin',
+          daemonUrl: `http://127.0.0.1:${port}`,
+        },
+        {
+          touchSentinel: () => sentinel.touch(),
+          restartService: restartServiceSpy,
+        },
+      );
 
       const counted: string[] = [];
 
@@ -150,10 +161,13 @@ describe('backend development watch integration', () => {
 
       expect(readFileSync(sentinel.path, 'utf8')).toBe(before);
       await restartHandled;
-      await vi.waitFor(() => expect(readFileSync(sentinel.path, 'utf8')).toBe('1\n'), {
-        timeout: 30_000,
-        interval: 100,
-      });
+      await vi.waitFor(
+        () => expect(readFileSync(sentinel.path, 'utf8')).toBe('1\n'),
+        {
+          timeout: 30_000,
+          interval: 100,
+        },
+      );
       expect(existsSync(join(fixture.pluginDir, 'backend', 'service'))).toBe(true);
       expect(restartServiceSpy).toHaveBeenCalledTimes(1);
       expect(counted).toEqual([helperPath]);

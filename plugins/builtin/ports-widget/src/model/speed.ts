@@ -14,12 +14,15 @@ export function speedBadge(speedMbps: number, formatNumber: FormatNumber): strin
 /** Full speed text for the accessible name and the details panel. */
 export function formatSpeed(speedMbps: number, translator: Pick<Translator, 'formatNumber'>): string {
   if (speedMbps >= 1000) {
-    return translator.formatNumber(speedMbps / 1000, {
-      style: 'unit',
-      unit: 'gigabit-per-second',
-      unitDisplay: 'short',
-      maximumFractionDigits: 1,
-    });
+    return translator.formatNumber(
+      speedMbps / 1000,
+      {
+        style: 'unit',
+        unit: 'gigabit-per-second',
+        unitDisplay: 'short',
+        maximumFractionDigits: 1,
+      },
+    );
   }
 
   return translator.formatNumber(speedMbps, {style: 'unit', unit: 'megabit-per-second', unitDisplay: 'short'});

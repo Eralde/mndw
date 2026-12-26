@@ -85,10 +85,13 @@ function mountSidebar(
 
   document.body.appendChild(target);
 
-  const component = mount(Sidebar, {
-    target,
-    context: createHostServicesContext({...services, registry}),
-  });
+  const component = mount(
+    Sidebar,
+    {
+      target,
+      context: createHostServicesContext({...services, registry}),
+    },
+  );
 
   flushSync();
 
@@ -120,24 +123,30 @@ describe('Sidebar', () => {
     await loadMenu();
 
     mobileState.matches = false;
+
     mobileState.listeners.clear();
     mobileState.addEventListener.mockClear();
     mobileState.removeEventListener.mockClear();
+
     appState.mobileSidebarOpen = false;
     appState.desktopSidebarCollapsed = false;
     appState.locale = 'en';
+
     replacePluginLoadStates([]);
   });
 
   afterEach(() => {
     document.body.innerHTML = '';
+
     window.history.replaceState(null, '', '/');
     window.localStorage.clear();
     services.menu.clear();
     vi.clearAllMocks();
+
     appState.mobileSidebarOpen = false;
     appState.desktopSidebarCollapsed = false;
     appState.locale = 'en';
+
     replacePluginLoadStates([]);
   });
 
@@ -427,6 +436,7 @@ describe('Sidebar', () => {
       const closedNav = target.querySelector('.mndw-sidebar');
 
       appState.mobileSidebarOpen = true;
+
       flushSync();
 
       expect(target.querySelector('.mndw-sidebar')).toBe(closedNav);
@@ -444,6 +454,7 @@ describe('Sidebar', () => {
       expect(nav?.hasAttribute('inert')).toBe(true);
 
       appState.mobileSidebarOpen = true;
+
       flushSync();
       expect(nav?.hasAttribute('inert')).toBe(false);
 
@@ -460,10 +471,12 @@ describe('Sidebar', () => {
       expect(nav?.hasAttribute('inert')).toBe(false);
 
       appState.desktopSidebarCollapsed = true;
+
       flushSync();
       expect(nav?.hasAttribute('inert')).toBe(true);
 
       appState.desktopSidebarCollapsed = false;
+
       flushSync();
       expect(nav?.hasAttribute('inert')).toBe(false);
 
@@ -474,10 +487,13 @@ describe('Sidebar', () => {
       mobileState.matches = false;
 
       const {component, target} = mountSidebar();
-      const header = mount(Header, {
-        target,
-        context: createHostServicesContext({...services, registry: pluginRegistry}),
-      });
+      const header = mount(
+        Header,
+        {
+          target,
+          context: createHostServicesContext({...services, registry: pluginRegistry}),
+        },
+      );
       const link = target.querySelector<HTMLAnchorElement>('.mndw-sidebar__link');
       const menu = target.querySelector<HTMLElement>(`#${SIDEBAR_TOGGLE_ID}`);
 
@@ -499,10 +515,13 @@ describe('Sidebar', () => {
       mobileState.matches = false;
 
       const {component, target} = mountSidebar();
-      const header = mount(Header, {
-        target,
-        context: createHostServicesContext({...services, registry: pluginRegistry}),
-      });
+      const header = mount(
+        Header,
+        {
+          target,
+          context: createHostServicesContext({...services, registry: pluginRegistry}),
+        },
+      );
       const link = target.querySelector<HTMLAnchorElement>('.mndw-sidebar__link');
       const menu = target.querySelector<HTMLElement>(`#${SIDEBAR_TOGGLE_ID}`);
 
@@ -534,6 +553,7 @@ describe('Sidebar', () => {
       const {component, target} = mountSidebar();
 
       appState.mobileSidebarOpen = true;
+
       flushSync();
       await Promise.resolve();
 
@@ -543,6 +563,7 @@ describe('Sidebar', () => {
       expect(document.activeElement).toBe(nav?.querySelector('a.mndw-sidebar__link'));
 
       appState.mobileSidebarOpen = false;
+
       flushSync();
       expect(document.activeElement).toBe(toggle);
 
@@ -562,6 +583,7 @@ describe('Sidebar', () => {
       const {component, target} = mountSidebar();
 
       appState.mobileSidebarOpen = true;
+
       flushSync();
       await Promise.resolve();
 
@@ -631,8 +653,14 @@ describe('Sidebar', () => {
 
     it('draws groups, separators and items in the stored order', async () => {
       await loadMenu(stored([
-        {kind: 'item', id: 'plugin:wifi'},
-        {kind: 'separator', id: 's-one'},
+        {
+          kind: 'item',
+          id: 'plugin:wifi',
+        },
+        {
+          kind: 'separator',
+          id: 's-one',
+        },
         {
           kind: 'group',
           id: 'g-net',
@@ -662,10 +690,26 @@ describe('Sidebar', () => {
 
     it('draws the icon of a group before its title, and none for a reference the menu does not know', async () => {
       await loadMenu(stored([
-        {kind: 'group', id: 'g-net', title: 'Network', icon: 'network', items: [{kind: 'item', id: 'plugin:wifi'}]},
-        {kind: 'group', id: 'g-old', title: 'Old', icon: 'upload:0123456789ab',
-          items: [{kind: 'item', id: 'plugin:traffic'}]},
-        {kind: 'group', id: 'g-plain', title: 'Plain', items: [{kind: 'item', id: 'host:packages'}]},
+        {
+          kind: 'group',
+          id: 'g-net',
+          title: 'Network',
+          icon: 'network',
+          items: [{kind: 'item', id: 'plugin:wifi'}],
+        },
+        {
+          kind: 'group',
+          id: 'g-old',
+          title: 'Old',
+          icon: 'upload:0123456789ab',
+          items: [{kind: 'item', id: 'plugin:traffic'}],
+        },
+        {
+          kind: 'group',
+          id: 'g-plain',
+          title: 'Plain',
+          items: [{kind: 'item', id: 'host:packages'}],
+        },
       ]));
 
       const {component, target} = mountSidebar();

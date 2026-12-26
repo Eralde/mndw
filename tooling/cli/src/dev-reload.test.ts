@@ -79,30 +79,42 @@ describe('restartService', () => {
       true,
     );
 
-    expect(fetch).toHaveBeenCalledWith('http://daemon.test/api/mgmt/restart', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-Mndw-Csrf': '1'},
-      body: JSON.stringify({name: 'sample-page'}),
-      signal: expect.any(AbortSignal),
-    });
+    expect(fetch).toHaveBeenCalledWith(
+      'http://daemon.test/api/mgmt/restart',
+      {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json', 'X-Mndw-Csrf': '1'},
+        body: JSON.stringify({name: 'sample-page'}),
+        signal: expect.any(AbortSignal),
+      },
+    );
 
     const noContentFetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, {status: 204}));
 
-    await expect(restartService({daemonUrl: 'http://daemon.test', pluginName: 'sample-page'}, {
-      fetch: noContentFetch,
-    })).resolves.toBe(false);
+    await expect(restartService(
+      {daemonUrl: 'http://daemon.test', pluginName: 'sample-page'},
+      {
+        fetch: noContentFetch,
+      },
+    )).resolves.toBe(false);
   });
 
   it('returns false for non-200 and network failures', async () => {
     const nonOkFetch = vi.fn<typeof globalThis.fetch>().mockResolvedValue(new Response(null, {status: 500}));
     const failedFetch = vi.fn<typeof globalThis.fetch>().mockRejectedValue(new Error('offline'));
 
-    await expect(restartService({daemonUrl: 'http://daemon.test', pluginName: 'sample-page'}, {
-      fetch: nonOkFetch,
-    })).resolves.toBe(false);
-    await expect(restartService({daemonUrl: 'http://daemon.test', pluginName: 'sample-page'}, {
-      fetch: failedFetch,
-    })).resolves.toBe(false);
+    await expect(restartService(
+      {daemonUrl: 'http://daemon.test', pluginName: 'sample-page'},
+      {
+        fetch: nonOkFetch,
+      },
+    )).resolves.toBe(false);
+    await expect(restartService(
+      {daemonUrl: 'http://daemon.test', pluginName: 'sample-page'},
+      {
+        fetch: failedFetch,
+      },
+    )).resolves.toBe(false);
   });
 
   it('aborts a stalled restart request at the bounded timeout', async () => {

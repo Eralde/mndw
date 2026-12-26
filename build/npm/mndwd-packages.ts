@@ -152,24 +152,28 @@ export function buildMndwdPackages(options: BuildMndwdPackagesOptions): Promise<
 
     mkdirSync(binDir, {recursive: true});
 
-    const result = spawn('go', [
-      'build',
-      '-trimpath',
-      '-ldflags',
-      `-s -w -X main.version=${version}`,
-      '-o',
-      binaryPath,
-      './cmd/mndwd',
-    ], {
-      cwd: daemonDir,
-      env: {
-        ...process.env,
-        CGO_ENABLED: '0',
-        GOOS: platform.goos,
-        GOARCH: platform.goarch,
+    const result = spawn(
+      'go',
+      [
+        'build',
+        '-trimpath',
+        '-ldflags',
+        `-s -w -X main.version=${version}`,
+        '-o',
+        binaryPath,
+        './cmd/mndwd',
+      ],
+      {
+        cwd: daemonDir,
+        env: {
+          ...process.env,
+          CGO_ENABLED: '0',
+          GOOS: platform.goos,
+          GOARCH: platform.goarch,
+        },
+        stdio: 'inherit',
       },
-      stdio: 'inherit',
-    });
+    );
 
     if (result.error !== undefined) {
       throw new Error(`go build failed for ${platform.packageName}: ${result.error.message}`);
@@ -205,6 +209,7 @@ async function main(): Promise<void> {
 if (isMainModule(import.meta.url, process.argv[1])) {
   main().catch((error: unknown) => {
     console.error(error instanceof Error ? error.message : error);
+
     process.exitCode = 1;
   });
 }

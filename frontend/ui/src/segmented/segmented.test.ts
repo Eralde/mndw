@@ -275,6 +275,7 @@ describe('<mndw-segmented> activation', () => {
     const seen = observeValueEvents(element);
 
     element.addEventListener('change', changes);
+
     element.value = 'month';
     await element.updateComplete;
 
@@ -427,6 +428,7 @@ describe('<mndw-segmented> relationships', () => {
     const element = await mount(THREE_SEGMENTS, 'value="week"');
 
     segments(element)[1].disabled = true;
+
     await settle(element);
 
     expect(segments(element)[1].getAttribute('aria-disabled')).toBe('true');
@@ -479,6 +481,7 @@ describe('<mndw-segmented> label', () => {
     expect(label?.hidden).toBe(true);
 
     element.label = '';
+
     await settle(element);
 
     expect(label?.hidden).toBe(false);
@@ -579,17 +582,22 @@ describe('<mndw-segmented> against ElementInternals', () => {
 
   beforeEach(() => {
     previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'attachInternals');
-    Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
-      configurable: true,
-      writable: true,
-      value(): ElementInternals {
-        const internals = createFakeInternals();
 
-        latestInternals = internals.record;
+    Object.defineProperty(
+      HTMLElement.prototype,
+      'attachInternals',
+      {
+        configurable: true,
+        writable: true,
+        value(): ElementInternals {
+          const internals = createFakeInternals();
 
-        return internals;
+          latestInternals = internals.record;
+
+          return internals;
+        },
       },
-    });
+    );
   });
 
   afterEach(() => {

@@ -98,11 +98,14 @@ describe('cli.service', () => {
   });
 
   it('maps ttyd start failure and forwards stderr detail', async () => {
-    const fetch = vi.fn().mockResolvedValue(jsonResponse({
-      error: 'TTYD_START_FAILED',
-      message: 'failed to start terminal',
-      detail: 'lws: ERROR on binding',
-    }, 502));
+    const fetch = vi.fn().mockResolvedValue(jsonResponse(
+      {
+        error: 'TTYD_START_FAILED',
+        message: 'failed to start terminal',
+        detail: 'lws: ERROR on binding',
+      },
+      502,
+    ));
 
     const result = await spawnCli(backend(fetch), 'router');
 
@@ -116,10 +119,13 @@ describe('cli.service', () => {
   });
 
   it('maps ttyd unavailable from the backend error field', async () => {
-    const fetch = vi.fn().mockResolvedValue(jsonResponse({
-      error: 'TTYD_UNAVAILABLE',
-      message: 'terminal did not start listening',
-    }, 502));
+    const fetch = vi.fn().mockResolvedValue(jsonResponse(
+      {
+        error: 'TTYD_UNAVAILABLE',
+        message: 'terminal did not start listening',
+      },
+      502,
+    ));
 
     const result = await spawnCli(backend(fetch), 'router');
 
@@ -215,9 +221,12 @@ describe('cli.service', () => {
   it('stops the in-flight spawn when aborted', async () => {
     const fetch = vi.fn((_id: string, options: {signal: AbortSignal}) => {
       return new Promise<Response>((_resolve, reject) => {
-        options.signal.addEventListener('abort', () => {
-          reject(new DOMException('The operation was aborted', 'AbortError'));
-        });
+        options.signal.addEventListener(
+          'abort',
+          () => {
+            reject(new DOMException('The operation was aborted', 'AbortError'));
+          },
+        );
       });
     });
     const controller = new AbortController();
@@ -366,9 +375,12 @@ describe('cli.service', () => {
       const second = createSocket();
       const sockets = [first, second];
       const controller = new AbortController();
-      const harness = createConnectionHarness(() => sockets.shift()?.socket ?? second.socket, {
-        signal: controller.signal,
-      });
+      const harness = createConnectionHarness(
+        () => sockets.shift()?.socket ?? second.socket,
+        {
+          signal: controller.signal,
+        },
+      );
 
       void harness.instance.ready.catch(() => {});
 
@@ -376,10 +388,13 @@ describe('cli.service', () => {
         first.dispatch('close');
 
         if (reason === 'timeout') {
-          const timeout = setTimeout(() => {
-            controller.abort();
-            harness.instance.dispose();
-          }, 3000);
+          const timeout = setTimeout(
+            () => {
+              controller.abort();
+              harness.instance.dispose();
+            },
+            3000,
+          );
 
           await vi.advanceTimersByTimeAsync(100);
           await vi.advanceTimersByTimeAsync(2899);
@@ -430,9 +445,13 @@ describe('cli.service', () => {
   });
 
   it('styles the xterm viewport with the kit scrollbar class', () => {
-    const harness = createConnectionHarness(() => createSocket().socket, {}, (element) => {
-      element.innerHTML = '<div class="xterm"><div class="xterm-viewport"></div></div>';
-    });
+    const harness = createConnectionHarness(
+      () => createSocket().socket,
+      {},
+      (element) => {
+        element.innerHTML = '<div class="xterm"><div class="xterm-viewport"></div></div>';
+      },
+    );
 
     expect(harness.element.querySelector('.xterm-viewport')?.classList.contains('mndw-scrollbar')).toBe(true);
     void harness.instance.ready.catch(() => {});

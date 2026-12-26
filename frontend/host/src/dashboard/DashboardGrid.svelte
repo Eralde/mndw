@@ -96,21 +96,28 @@ onMount(() => {
 
   // Register every listener before signalling readiness so restoration performed in
   // onGridReady can't race a change/remove event that has no handler yet.
-  grid.on('removed', (_event: Event, items: GridStackNode[]) => {
-    for (const item of items) {
-      if (typeof item.id === 'string') {
-        onWidgetRemoved(item.id, projectPersistedTile(item) ?? undefined);
+  grid.on(
+    'removed',
+    (_event: Event, items: GridStackNode[]) => {
+      for (const item of items) {
+        if (typeof item.id === 'string') {
+          onWidgetRemoved(item.id, projectPersistedTile(item) ?? undefined);
+        }
       }
-    }
-  });
+    },
+  );
 
   const emitLayout = (): void => {
-    const saved = grid.save(false, false, (node, widget) => {
-      widget.x ??= node.x;
-      widget.y ??= node.y;
-      widget.w ??= node.w;
-      widget.h ??= node.h;
-    });
+    const saved = grid.save(
+      false,
+      false,
+      (node, widget) => {
+        widget.x ??= node.x;
+        widget.y ??= node.y;
+        widget.w ??= node.w;
+        widget.h ??= node.h;
+      },
+    );
 
     const layout = Array.isArray(saved)
       ? (saved as GridStackWidget[])
@@ -124,30 +131,39 @@ onMount(() => {
   grid.on('added', emitLayout);
   grid.on('change', emitLayout);
 
-  grid.on('resizestart', (_event: Event, el: GridItemHTMLElement) => {
-    beginResizeEdgeScroll(el);
-    updateResizeIndicator(el);
-  });
+  grid.on(
+    'resizestart',
+    (_event: Event, el: GridItemHTMLElement) => {
+      beginResizeEdgeScroll(el);
+      updateResizeIndicator(el);
+    },
+  );
 
-  grid.on('resize', (_event: Event, el: GridItemHTMLElement) => {
-    updateResizeIndicator(el);
-  });
+  grid.on(
+    'resize',
+    (_event: Event, el: GridItemHTMLElement) => {
+      updateResizeIndicator(el);
+    },
+  );
 
-  grid.on('resizestop', (_event: Event, el: GridItemHTMLElement) => {
-    stopResizeEdgeScroll(el);
-    clearResizeIndicator(el);
+  grid.on(
+    'resizestop',
+    (_event: Event, el: GridItemHTMLElement) => {
+      stopResizeEdgeScroll(el);
+      clearResizeIndicator(el);
 
-    const node = el.gridstackNode;
+      const node = el.gridstackNode;
 
-    if (
-      node !== undefined
-      && typeof node.id === 'string'
-      && Number.isInteger(node.w)
-      && Number.isInteger(node.h)
-    ) {
-      onWidgetResized(node.id, {w: node.w as number, h: node.h as number});
-    }
-  });
+      if (
+        node !== undefined
+        && typeof node.id === 'string'
+        && Number.isInteger(node.w)
+        && Number.isInteger(node.h)
+      ) {
+        onWidgetResized(node.id, {w: node.w as number, h: node.h as number});
+      }
+    },
+  );
 
   onGridReady(grid);
 

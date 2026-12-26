@@ -36,6 +36,7 @@ export interface PackageInfo {
 export class OpkgError extends HostApiError {
   constructor(message: string, code: string, detail?: unknown, status?: number) {
     super(message, code, detail, status);
+
     this.name = 'OpkgError';
   }
 }
@@ -204,10 +205,13 @@ export function createOpkgClient(
   const rest = createRestClient(fetchImpl, makeOpkgError, restOptions);
 
   async function postPackages(url: string, packages: string[]): Promise<{message: string; packages: string[]}> {
-    const body = await rest.request(url, {
-      method: 'POST',
-      json: {packages},
-    });
+    const body = await rest.request(
+      url,
+      {
+        method: 'POST',
+        json: {packages},
+      },
+    );
 
     return validateActionResponse(body);
   }
@@ -231,10 +235,13 @@ export function createOpkgClient(
     upgrade: (packages) => postPackages(OPKG_UPGRADE_URL, packages),
 
     async update(): Promise<{message: string}> {
-      const body = await rest.request(OPKG_UPDATE_URL, {
-        method: 'POST',
-        json: {},
-      });
+      const body = await rest.request(
+        OPKG_UPDATE_URL,
+        {
+          method: 'POST',
+          json: {},
+        },
+      );
 
       return validateUpdateResponse(body);
     },

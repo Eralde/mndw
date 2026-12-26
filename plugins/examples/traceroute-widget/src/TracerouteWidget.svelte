@@ -74,6 +74,7 @@ function start(): void {
   }
 
   client.start(trimmedHost);
+
   // After `start`: a replaced socket's disconnect is reported inside it and must not count against this start.
   startPending = true;
 }

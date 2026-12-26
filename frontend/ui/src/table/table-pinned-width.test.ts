@@ -69,6 +69,7 @@ describe('MndwTable pinned columns wider than half of the table', () => {
     el.rowKey = 'id';
     el.label = 'Clients';
     el.columnMenu = false;
+
     document.body.append(el);
 
     return {el, provider};
@@ -149,6 +150,7 @@ describe('MndwTable pinned columns wider than half of the table', () => {
     expect(warn).not.toHaveBeenCalled();
 
     provider.setViewportContentWidth(200);
+
     el.selectable = true;
     await el.updateComplete;
     expect(warn).toHaveBeenCalledOnce();

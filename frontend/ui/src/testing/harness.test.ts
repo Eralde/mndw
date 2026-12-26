@@ -11,6 +11,7 @@ class OtherHarnessProbe extends HTMLElement {}
 
 afterEach(() => {
   document.body.innerHTML = '';
+
   vi.restoreAllMocks();
 });
 

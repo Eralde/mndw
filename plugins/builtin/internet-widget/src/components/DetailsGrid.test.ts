@@ -10,15 +10,18 @@ describe('DetailsGrid label typography', () => {
 
     document.body.append(target);
 
-    const app = mount(DetailsGrid, {
-      target,
-      props: {
-        name: 'dev',
-        translator: createTestI18n(messages),
-        rows: [{id: 'network', value: 'dev'}],
-        columns: 1,
+    const app = mount(
+      DetailsGrid,
+      {
+        target,
+        props: {
+          name: 'dev',
+          translator: createTestI18n(messages),
+          rows: [{id: 'network', value: 'dev'}],
+          columns: 1,
+        },
       },
-    });
+    );
 
     try {
       const label = target.querySelector('dt');

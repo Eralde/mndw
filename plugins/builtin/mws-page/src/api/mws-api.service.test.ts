@@ -157,7 +157,10 @@ describe('MwsApiService', () => {
       of([
         {},
         false,
-        {disable: false, schedule: 'schedule2'},
+        {
+          disable: false,
+          schedule: 'schedule2',
+        },
         {
           schedule0: {
             description: 'Auto-update schedule',

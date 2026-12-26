@@ -75,6 +75,7 @@ describe('NodeActionsComponent', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     testI18n = createTestI18n(enCatalog);
     availability = signal<ExtraFeaturesAvailability>('active');
     confirm = vi.fn(() => Promise.resolve(true));
@@ -88,7 +89,9 @@ describe('NodeActionsComponent', () => {
     const extender = makeNode();
 
     extender.parent = {type: 'wireless', node: controller};
+
     controller.children.push({type: 'wireless', node: extender});
+
     roots = [controller];
 
     // The host's modal is replaced by a layer that mounts the real dialog into a div and answers when the dialog
@@ -434,6 +437,7 @@ describe('NodeActionsComponent', () => {
       const box = dialog.querySelector(`[data-field="${field}"]`) as HTMLElement & {checked: boolean};
 
       box.checked = true;
+
       box.dispatchEvent(new Event('change'));
     };
 

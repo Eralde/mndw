@@ -21,7 +21,11 @@ const named = (calls: string[], name: string, answer: LeaveGuard['canLeave']): L
 });
 
 const ASK_ROWS: readonly AskRow[] = [
-  {name: 'no guards leave', guards: () => [], expected: 'leave'},
+  {
+    name: 'no guards leave',
+    guards: () => [],
+    expected: 'leave',
+  },
   {
     name: 'asks in registration order and leaves when every guard answers true',
     guards: (calls) => [
@@ -46,24 +50,40 @@ const ASK_ROWS: readonly AskRow[] = [
     expected: 'leave',
     calls: ['second'],
   },
-  {name: 'an Observable that completes without a value stays', guards: () => [{canLeave: () => EMPTY}],
-    expected: 'stay'},
+  {
+    name: 'an Observable that completes without a value stays',
+    guards: () => [{canLeave: () => EMPTY}],
+    expected: 'stay',
+  },
   {
     name: 'a canLeave that returns undefined stays',
     guards: () => [{canLeave: () => undefined as never}],
     expected: 'stay',
   },
-  {name: 'only the value true leaves', guards: () => [{canLeave: () => 'yes' as never}], expected: 'stay'},
-  {name: 'a thrown error is reported', guards: () => [{canLeave: () => {
-    throw failure;
-  }}], expected: {error: failure}},
+  {
+    name: 'only the value true leaves',
+    guards: () => [{canLeave: () => 'yes' as never}],
+    expected: 'stay',
+  },
+  {
+    name: 'a thrown error is reported',
+    guards: () => [{
+      canLeave: () => {
+        throw failure;
+      },
+    }],
+    expected: {error: failure},
+  },
   {
     name: 'a rejected Promise is reported',
     guards: () => [{canLeave: () => Promise.reject(failure)}],
     expected: {error: failure},
   },
-  {name: 'an emitted error is reported', guards: () => [{canLeave: () => throwError(() => failure)}],
-    expected: {error: failure}},
+  {
+    name: 'an emitted error is reported',
+    guards: () => [{canLeave: () => throwError(() => failure)}],
+    expected: {error: failure},
+  },
 ];
 
 describe('askCanLeave', () => {
@@ -81,10 +101,13 @@ describe('askCanLeave', () => {
     const controller = new AbortController();
     const later = vi.fn(() => true);
     let tornDown = false;
-    const pending = askCanLeave([
-      {canLeave: () => new Observable<boolean>(() => () => (tornDown = true))},
-      {canLeave: later},
-    ], controller.signal);
+    const pending = askCanLeave(
+      [
+        {canLeave: () => new Observable<boolean>(() => () => (tornDown = true))},
+        {canLeave: later},
+      ],
+      controller.signal,
+    );
 
     controller.abort();
 
@@ -115,9 +138,16 @@ describe('askCanUnload', () => {
   it('counts a throw as true and logs it', () => {
     const log = vi.fn();
 
-    expect(askCanUnload([{canUnload: () => {
-      throw failure;
-    }}, {canUnload: () => true}], log)).toBe(true);
+    expect(askCanUnload(
+      [{
+        canUnload: () => {
+          throw failure;
+        },
+      }, {
+        canUnload: () => true,
+      }],
+      log,
+    )).toBe(true);
     expect(log).toHaveBeenCalledExactlyOnceWith(failure);
   });
 

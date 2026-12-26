@@ -6,9 +6,12 @@ const manifestFields = pluginManifestSchema.options[0].shape;
 
 const repositoryNameSchema = z.string().min(1);
 const httpUrlSchema = z.url()
-  .refine((value) => value.startsWith('http://') || value.startsWith('https://'), {
-    message: 'must be an http or https URL',
-  });
+  .refine(
+    (value) => value.startsWith('http://') || value.startsWith('https://'),
+    {
+      message: 'must be an http or https URL',
+    },
+  );
 
 // A directory address: it ends with a slash so that appending a relative path cannot swallow its last segment,
 // and it has no user info, query or fragment, so string joining and URL resolution give the same result.
@@ -23,11 +26,14 @@ const archiveBaseSchema = z.url().regex(
 // February 30 that a regex cannot see.
 const timestampSchema = z.string()
   .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/, {message: 'must be YYYY-MM-DDTHH:MM:SSZ', abort: true})
-  .refine((value) => {
-    const time = new Date(value).getTime();
+  .refine(
+    (value) => {
+      const time = new Date(value).getTime();
 
-    return !Number.isNaN(time) && new Date(time).toISOString() === value.replace('Z', '.000Z');
-  }, {message: 'must be a real calendar time'});
+      return !Number.isNaN(time) && new Date(time).toISOString() === value.replace('Z', '.000Z');
+    },
+    {message: 'must be a real calendar time'},
+  );
 const sourceUrlSchema = z.url()
   .refine((value) => value.startsWith('https://'), {message: 'source must use https'});
 const fingerprintSchema = z.string().regex(/^[a-f0-9]{16}$/);

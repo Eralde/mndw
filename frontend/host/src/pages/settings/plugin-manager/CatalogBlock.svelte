@@ -58,6 +58,7 @@ $effect(() => {
   }
 });
 // A refresh that failed keeps the last verified copy, so the list stays; the header says what the check found.
+
 const stateView = $derived.by(() => {
   return catalog === null ? undefined : repositoryStateView(catalog);
 });

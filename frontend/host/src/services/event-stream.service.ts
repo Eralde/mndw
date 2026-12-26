@@ -234,13 +234,16 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     const grants = validCapabilities(capabilities);
 
     this.disposeFacade(instanceId);
-    this.registrations.set(instanceId, {
-      id: instanceId,
-      pluginName,
-      grants,
-      subscriptions: new Map(),
-      resyncHandlers: new Map(),
-    });
+    this.registrations.set(
+      instanceId,
+      {
+        id: instanceId,
+        pluginName,
+        grants,
+        subscriptions: new Map(),
+        resyncHandlers: new Map(),
+      },
+    );
 
     return {
       select$: (topics, options) => this.selectEvents(instanceId, topics, options, lifetime),
@@ -330,12 +333,15 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
       const id = this.nextHandlerId++;
       const last = Math.min(Math.floor(options?.replay ?? 0), Number.MAX_SAFE_INTEGER);
 
-      registration.subscriptions.set(id, {
-        filters,
-        handler: (event) => subscriber.next(event),
-        pluginName: registration.pluginName,
-        history: last > 0 ? {id: this.nextHistoryId++, last, sent: false, buffer: []} : undefined,
-      });
+      registration.subscriptions.set(
+        id,
+        {
+          filters,
+          handler: (event) => subscriber.next(event),
+          pluginName: registration.pluginName,
+          history: last > 0 ? {id: this.nextHistoryId++, last, sent: false, buffer: []} : undefined,
+        },
+      );
       this.updateWireSubscription();
       this.sendHistoryRequests();
 
@@ -390,6 +396,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     const socket = new this.socketFactory('/ws/events');
 
     this.socket = socket;
+
     socket.addEventListener('open', () => this.handleOpen(socket));
     socket.addEventListener('message', (event) => this.handleMessage(socket, event.data));
     socket.addEventListener('close', (event) => this.handleClose(socket, event));
@@ -402,7 +409,9 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     }
 
     this.lastSentWireFilters = undefined;
+
     this.sendSubscribe();
+
     // The first connection starts live: history comes only from subscriptions that ask for it.
     this.catchingUp = this.lastSeenId !== '';
     this.replaying = false;
@@ -463,12 +472,14 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     // daemon sends its hello only for a subscription it kept, so a refused socket never gets here.
     if (typeof message?.type === 'string') {
       this.reconnectAttempt = 0;
+
       this.setUnavailable(false);
     }
 
     if (message?.type === 'hello') {
       if (this.resyncOnHello) {
         this.resyncOnHello = false;
+
         this.emitResync();
       }
     } else if (message?.type === 'event') {
@@ -494,6 +505,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     if (this.catchingUp) {
       if (this.liveBuffer.length >= LIVE_BUFFER_LIMIT) {
         this.liveBuffer.length = 0;
+
         this.closeActiveSocket();
 
         return;
@@ -517,6 +529,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     for (const result of events) {
       if (result.success) {
         this.replayCursor = result.data.id;
+
         this.deliver(result.data);
       }
     }
@@ -672,6 +685,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
 
       if (history !== undefined && !history.sent) {
         history.sent = true;
+
         this.send({type: 'history', id: history.id, topics: subscription.filters, last: history.last});
       }
     }
@@ -734,6 +748,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     }
 
     this.send({type: 'subscribe', topics: [...filters]});
+
     this.lastSentWireFilters = [...filters];
   }
 
@@ -761,6 +776,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     }
 
     this.replaying = true;
+
     this.send({type: 'replay', after});
   }
 
@@ -785,10 +801,14 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     const base = Math.min(max, min * 2 ** this.reconnectAttempt++);
     const jitter = 1 - RECONNECT_JITTER + this.random() * 2 * RECONNECT_JITTER;
 
-    this.reconnectTimer = this.schedule(() => {
-      this.reconnectTimer = undefined;
-      this.ensureSocket();
-    }, Math.round(base * jitter));
+    this.reconnectTimer = this.schedule(
+      () => {
+        this.reconnectTimer = undefined;
+
+        this.ensureSocket();
+      },
+      Math.round(base * jitter),
+    );
   }
 
   private closeActiveSocket(): void {
@@ -800,12 +820,14 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
 
     this.catchingUp = false;
     this.replaying = false;
+
     socket.close(1008, 'event stream catch-up overflow');
   }
 
   private closeSocket(): void {
     if (this.reconnectTimer !== undefined) {
       this.cancelSchedule(this.reconnectTimer);
+
       this.reconnectTimer = undefined;
     }
 
@@ -814,6 +836,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     this.liveBuffer.length = 0;
     this.lastSentWireFilters = undefined;
     this.reconnectAttempt = 0;
+
     this.setUnavailable(false);
 
     const socket = this.socket;

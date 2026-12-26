@@ -181,14 +181,19 @@ export async function decryptRepositorySecretKey(text: string, passphrase: strin
 
     plaintext = decipher.update(encrypted);
     secret = Buffer.concat([plaintext, decipher.final()]);
+
     plaintext.fill(0);
+
     plaintext = undefined;
     parsed = parseUsignSecretKey(secret);
+
     secret.fill(0);
+
     secret = undefined;
 
     if (parsed.subarray(32, 40).toString('hex') !== file.keyId) {
       parsed.fill(0);
+
       parsed = undefined;
       throw new Error(DECRYPTION_ERROR);
     }

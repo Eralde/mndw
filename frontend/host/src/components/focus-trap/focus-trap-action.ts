@@ -34,6 +34,7 @@ export const focusTrap: Action<HTMLElement, FocusTrapActionOptions | undefined> 
       }
     } else if (!enabled && trap) {
       trap.deactivate();
+
       trap = null;
     }
   };
@@ -44,7 +45,9 @@ export const focusTrap: Action<HTMLElement, FocusTrapActionOptions | undefined> 
     update: apply,
     destroy(): void {
       destroyed = true;
+
       trap?.deactivate();
+
       trap = null;
     },
   };

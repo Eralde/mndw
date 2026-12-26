@@ -47,6 +47,7 @@ const makeTable = async (): Promise<MndwTable<TestRow>> => {
   table.rows = rows;
   table.rowKey = 'id';
   table.reorderable = true;
+
   document.body.append(table);
   await table.updateComplete;
 
@@ -54,10 +55,14 @@ const makeTable = async (): Promise<MndwTable<TestRow>> => {
 };
 
 const setRect = (element: Element, rect: {top: number; bottom: number; left: number; right: number}): void => {
-  Object.defineProperty(element, 'getBoundingClientRect', {
-    configurable: true,
-    value: () => ({...rect, width: rect.right - rect.left, height: rect.bottom - rect.top}),
-  });
+  Object.defineProperty(
+    element,
+    'getBoundingClientRect',
+    {
+      configurable: true,
+      value: () => ({...rect, width: rect.right - rect.left, height: rect.bottom - rect.top}),
+    },
+  );
 };
 
 describe('MndwTable reorder controller integration', () => {
@@ -71,17 +76,21 @@ describe('MndwTable reorder controller integration', () => {
 
     const intents: Array<{key: string; beforeKey: string | null}> = [];
 
-    table.addEventListener('mndwrowreorder', (event) => {
-      const {key, beforeKey} = (event as CustomEvent<{key: string; beforeKey: string | null}>).detail;
-      const next = [...table.rows];
-      const fromIndex = next.findIndex((row) => row.id === key);
-      const [moved] = next.splice(fromIndex, 1);
-      const beforeIndex = beforeKey === null ? next.length : next.findIndex((row) => row.id === beforeKey);
+    table.addEventListener(
+      'mndwrowreorder',
+      (event) => {
+        const {key, beforeKey} = (event as CustomEvent<{key: string; beforeKey: string | null}>).detail;
+        const next = [...table.rows];
+        const fromIndex = next.findIndex((row) => row.id === key);
+        const [moved] = next.splice(fromIndex, 1);
+        const beforeIndex = beforeKey === null ? next.length : next.findIndex((row) => row.id === beforeKey);
 
-      intents.push({key, beforeKey});
-      next.splice(beforeIndex, 0, moved);
-      table.rows = next;
-    });
+        intents.push({key, beforeKey});
+        next.splice(beforeIndex, 0, moved);
+
+        table.rows = next;
+      },
+    );
 
     layoutReorderList(tbody, {rowHeight: 30, gap: 0, width: 400});
     vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
@@ -183,6 +192,7 @@ describe('table reorder preview', () => {
           label.textContent = context.row.name;
           choice.type = 'radio';
           choice.name = 'device-choice';
+
           context.node.append(label, choice);
         },
         update: () => {},
@@ -192,6 +202,7 @@ describe('table reorder preview', () => {
     table.rows = rows;
     table.rowKey = 'id';
     table.reorderable = true;
+
     document.body.append(table);
     await table.updateComplete;
 
@@ -203,8 +214,10 @@ describe('table reorder preview', () => {
     }
 
     Object.defineProperty(viewport, 'clientWidth', {configurable: true, value: 320});
+
     viewport.style.width = '320px';
     viewport.scrollLeft = 90;
+
     setRect(viewport, {top: 20, bottom: 220, left: 10, right: 330});
 
     const sourceTable = table.shadowRoot?.querySelector<HTMLTableElement>('table');
@@ -214,6 +227,7 @@ describe('table reorder preview', () => {
     }
 
     sourceTable.style.width = '600px';
+
     setRect(sourceTable, {top: 10, bottom: 300, left: -80, right: 520});
     setRect(sourceRow, {top: 60, bottom: 90, left: -80, right: 520});
 
@@ -221,6 +235,7 @@ describe('table reorder preview', () => {
 
     (sourceCells[0] as HTMLElement).style.width = '40px';
     (sourceCells[1] as HTMLElement).style.width = '560px';
+
     setRect(sourceCells[0], {top: 60, bottom: 90, left: 10, right: 50});
     setRect(sourceCells[1], {top: 60, bottom: 90, left: -40, right: 520});
 
@@ -292,14 +307,21 @@ describe('table reorder preview', () => {
     const list = document.createElement('tbody');
 
     scroller.style.overflowY = 'auto';
-    Object.defineProperties(scroller, {
-      scrollHeight: {configurable: true, value: 500},
-      clientHeight: {configurable: true, value: 120},
-    });
-    Object.defineProperties(viewport, {
-      scrollHeight: {configurable: true, value: 200},
-      clientHeight: {configurable: true, value: 200},
-    });
+
+    Object.defineProperties(
+      scroller,
+      {
+        scrollHeight: {configurable: true, value: 500},
+        clientHeight: {configurable: true, value: 120},
+      },
+    );
+    Object.defineProperties(
+      viewport,
+      {
+        scrollHeight: {configurable: true, value: 200},
+        clientHeight: {configurable: true, value: 200},
+      },
+    );
     setRect(scroller, {top: 40, bottom: 160, left: 20, right: 280});
     setRect(viewport, {top: 0, bottom: 400, left: 0, right: 360});
     setRect(header, {top: 20, bottom: 55, left: 0, right: 360});

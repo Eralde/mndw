@@ -156,14 +156,20 @@ export class MndwLineChart extends LitElement {
   private readonly emptyLabelState: LocalizedPropertyState<string | undefined>;
   private readonly valueLabelState: LocalizedPropertyState<string | undefined>;
   private readonly ariaLabelState: GeneratedAttributeState;
-  private readonly localeController = new LocaleController(this, {
-    applyLocale: (): void => {
-      this.applyLocale();
+  private readonly localeController = new LocaleController(
+    this,
+    {
+      applyLocale: (): void => {
+        this.applyLocale();
+      },
     },
-  });
-  private readonly frameController = new ChartFrameController(this, (size): void => {
-    this.drawChart(size);
-  });
+  );
+  private readonly frameController = new ChartFrameController(
+    this,
+    (size): void => {
+      this.drawChart(size);
+    },
+  );
 
   constructor() {
     super();
@@ -230,6 +236,7 @@ export class MndwLineChart extends LitElement {
 
       if (!hasValidSeries) {
         this.lastPointerPosition = null;
+
         this.touchTooltip.detach();
       }
     }
@@ -262,6 +269,7 @@ export class MndwLineChart extends LitElement {
   public override disconnectedCallback(): void {
     this.lastPointerPosition = null;
     this.formatterErrorLogged = false;
+
     this.touchTooltip.detach();
     super.disconnectedCallback();
   }
@@ -525,6 +533,7 @@ export class MndwLineChart extends LitElement {
 
       if (content === null) {
         this.tooltipState = null;
+
         this.touchTooltip.detach();
         this.requestUpdate();
 
@@ -544,6 +553,7 @@ export class MndwLineChart extends LitElement {
         values,
         ...(content === undefined ? {} : {content}),
       };
+
       this.requestUpdate();
     };
 
@@ -560,11 +570,15 @@ export class MndwLineChart extends LitElement {
     overlay.on('pointerleave.chart', this.touchTooltip.pointerLeave);
     overlay.on('pointercancel.chart', this.touchTooltip.pointerCancel);
 
-    this.frameController.setPlot(svgElement, (): void => {
-      overlay.on('.chart', null);
-      this.showTooltipAtPointer = null;
-      this.cursorLine = null;
-    });
+    this.frameController.setPlot(
+      svgElement,
+      (): void => {
+        overlay.on('.chart', null);
+
+        this.showTooltipAtPointer = null;
+        this.cursorLine = null;
+      },
+    );
 
     if (this.lastPointerPosition !== null) {
       updateTooltipAtPosition(...this.lastPointerPosition);
@@ -604,11 +618,14 @@ export class MndwLineChart extends LitElement {
 
     return {
       tickValues: kept.map((index) => candidates[index] ?? 0),
-      inset: valueAxisInset(kept.map((index) => widths[index] ?? 0), {
-        tickSize: AXIS_TICK_SIZE,
-        gap: AXIS_LABEL_GAP,
-        min: MIN_VALUE_AXIS_INSET,
-      }),
+      inset: valueAxisInset(
+        kept.map((index) => widths[index] ?? 0),
+        {
+          tickSize: AXIS_TICK_SIZE,
+          gap: AXIS_LABEL_GAP,
+          min: MIN_VALUE_AXIS_INSET,
+        },
+      ),
     };
   }
 
@@ -662,8 +679,11 @@ export class MndwLineChart extends LitElement {
   private hideTooltip(): void {
     this.lastPointerPosition = null;
     this.formatterErrorLogged = false;
+
     this.cursorLine?.style('display', 'none');
+
     this.tooltipState = null;
+
     this.touchTooltip.detach();
     this.requestUpdate();
   }
@@ -713,6 +733,7 @@ export class MndwLineChart extends LitElement {
     } catch (error) {
       if (!this.formatterErrorLogged) {
         console.error('Chart tooltip formatter failed', error);
+
         this.formatterErrorLogged = true;
       }
 

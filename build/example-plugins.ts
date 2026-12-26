@@ -312,18 +312,21 @@ export async function buildExamplePlugins(options: ExampleBuildOptions = {}): Pr
 
         const packedRoot = join(stagingRoot, `packed-${plugin.name}-${target}`);
 
-        await packPlugin(plugin.directory, {
-          outDir: packedRoot,
-          backendOverride: {
-            target,
-            sourceRoot: backendOut,
-            files: backend.binaries.map((binary) => ({
-              source: join(backendOut, binary.source),
-              destination: binary.destination,
-              mode: 0o755,
-            })),
+        await packPlugin(
+          plugin.directory,
+          {
+            outDir: packedRoot,
+            backendOverride: {
+              target,
+              sourceRoot: backendOut,
+              files: backend.binaries.map((binary) => ({
+                source: join(backendOut, binary.source),
+                destination: binary.destination,
+                mode: 0o755,
+              })),
+            },
           },
-        });
+        );
         verifyPackedBackend(packedRoot, target, backend.binaries);
         writeArchive(archiveRoot, `${plugin.name}-${target}.zip`, packedRoot);
       }
@@ -352,6 +355,7 @@ if (isMainModule(import.meta.url, process.argv[1])) {
     })
     .catch((error: unknown) => {
       console.error(error instanceof Error ? error.message : error);
+
       process.exitCode = 1;
     });
 }

@@ -86,11 +86,14 @@ describe('repository keygen URL', () => {
     const directory = tempDirectory();
     const keyFile = join(directory, 'K1.json');
     const publicKeyFile = join(directory, 'K1.pub');
-    const result = await writeRepositoryKeyPair('keygen-test-passphrase', {
-      keyFile,
-      publicKeyFile,
-      url: 'https://example.org/plugins/',
-    });
+    const result = await writeRepositoryKeyPair(
+      'keygen-test-passphrase',
+      {
+        keyFile,
+        publicKeyFile,
+        url: 'https://example.org/plugins/',
+      },
+    );
 
     expect(result.keyPart).toBe(`#ed25519:${result.publicKey}`);
     expect(result.deviceSetting).toBe(`https://example.org/plugins/#ed25519:${result.publicKey}`);

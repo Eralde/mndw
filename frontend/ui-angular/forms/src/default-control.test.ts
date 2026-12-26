@@ -94,6 +94,7 @@ describe('ngDefaultControl recipes', () => {
     const field = innerInput(input);
 
     field.value = 'typed';
+
     field.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
     expect(fixture.componentInstance.inputControl.value).toBe('typed');
 
@@ -111,9 +112,13 @@ describe('ngDefaultControl recipes', () => {
     });
 
     field.dispatchEvent(new CompositionEvent('compositionstart', {bubbles: true, composed: true}));
+
     field.value = 'intermediate';
+
     field.dispatchEvent(new Event('input', {bubbles: true, composed: true}));
+
     field.value = 'final';
+
     field.dispatchEvent(new CompositionEvent('compositionend', {bubbles: true, composed: true}));
 
     expect(fixture.componentInstance.inputControl.value).toBe('final');
@@ -124,12 +129,18 @@ describe('ngDefaultControl recipes', () => {
     const {fixture, input} = await createHost();
     let events = 0;
 
-    input.addEventListener('input', () => {
-      events += 1;
-    });
-    input.addEventListener('change', () => {
-      events += 1;
-    });
+    input.addEventListener(
+      'input',
+      () => {
+        events += 1;
+      },
+    );
+    input.addEventListener(
+      'change',
+      () => {
+        events += 1;
+      },
+    );
 
     fixture.componentInstance.inputControl.reset();
 

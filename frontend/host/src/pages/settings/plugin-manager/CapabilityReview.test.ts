@@ -145,11 +145,14 @@ describe('CapabilityReview capability summary', () => {
   });
 
   it.each([3, 4] as const)('renders the warning and section titles at heading level %i', (level) => {
-    const {component, target} = mountReview({
-      ...baseEntry,
-      lock: {sdkVersion: '2.0.0', sharedDependencies: {}},
-      review: {kind: 'service', packages: ['curl'], args: []},
-    }, level);
+    const {component, target} = mountReview(
+      {
+        ...baseEntry,
+        lock: {sdkVersion: '2.0.0', sharedDependencies: {}},
+        review: {kind: 'service', packages: ['curl'], args: []},
+      },
+      level,
+    );
     const titles = [...target.querySelectorAll(`h${level}`)].map((heading) => heading.textContent?.trim());
 
     expect(titles).toEqual(['Version compatibility', 'Installs packages']);

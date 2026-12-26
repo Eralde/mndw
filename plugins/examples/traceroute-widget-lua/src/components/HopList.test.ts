@@ -17,7 +17,9 @@ function render(hops: Hop[]): HTMLElement {
   const target = document.createElement('div');
 
   document.body.append(target);
+
   app = mount(HopList, {target, props: {hops, unit: enCatalog.unit.ms}});
+
   flushSync();
 
   return target;
@@ -30,6 +32,7 @@ function cells(row: Element): string[] {
 afterEach(async () => {
   if (app !== null) {
     await unmount(app);
+
     app = null;
   }
 

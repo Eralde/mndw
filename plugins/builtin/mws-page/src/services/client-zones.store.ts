@@ -42,6 +42,7 @@ export class ClientZonesStore {
   public constructor() {
     this.destroyRef.onDestroy(() => {
       this.destroyed = true;
+
       this.abortController?.abort();
     });
   }
@@ -95,10 +96,13 @@ export class ClientZonesStore {
   }
 
   private async read(abortSignal: AbortSignal): Promise<ClientZones> {
-    const answers = await this.rci.query([
-      {path: 'show.sc.mws.zone'},
-      {path: 'show.identification'},
-    ], {signal: abortSignal});
+    const answers = await this.rci.query(
+      [
+        {path: 'show.sc.mws.zone'},
+        {path: 'show.identification'},
+      ],
+      {signal: abortSignal},
+    );
     const answer: unknown = Array.isArray(answers) ? answers[0] : undefined;
 
     if (answer === undefined || hasErrors(answer)) {

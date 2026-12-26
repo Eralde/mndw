@@ -36,6 +36,7 @@ export class ChartFrameController implements ReactiveController {
 
     if (this.resizeObserver !== null) {
       this.resizeObserver.disconnect();
+
       this.resizeObserver = null;
     }
 
@@ -46,6 +47,7 @@ export class ChartFrameController implements ReactiveController {
     // Dispose any prior plot first so teardown ownership is structural, not
     // dependent on the caller having run disconnectPlot() beforehand.
     this.disconnectPlot();
+
     this.plotElement = svg;
     this.disposePlot = disposePlot;
   }
@@ -74,12 +76,14 @@ export class ChartFrameController implements ReactiveController {
     }
 
     this.resizeObserver.observe(container);
+
     this.observedContainer = container;
   }
 
   public disconnectPlot(): void {
     if (this.disposePlot !== null) {
       this.disposePlot();
+
       this.disposePlot = null;
     }
 

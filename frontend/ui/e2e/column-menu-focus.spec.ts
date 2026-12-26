@@ -26,11 +26,14 @@ test('column menu returns focus after API close when focus was inside', async ({
 
   await menu.evaluate((element) => {
     element.dispatchEvent(
-      new CustomEvent('mndwpaneldismiss', {
-        bubbles: true,
-        composed: true,
-        detail: {restoreFocus: false},
-      }),
+      new CustomEvent(
+        'mndwpaneldismiss',
+        {
+          bubbles: true,
+          composed: true,
+          detail: {restoreFocus: false},
+        },
+      ),
     );
   });
 
@@ -47,6 +50,7 @@ test('column menu outside pointer close leaves focus on clicked target', async (
     button.style.position = 'fixed';
     button.style.left = '2px';
     button.style.top = '2px';
+
     document.body.append(button);
   });
 

@@ -120,13 +120,16 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
 
       // A successful Retry removes the focused button; the focus would fall to the page, so it goes to the heading.
       if (failedBefore && !failed) {
-        afterNextRender(() => {
-          const active = document.activeElement;
+        afterNextRender(
+          () => {
+            const active = document.activeElement;
 
-          if (active === null || active === document.body) {
-            this.host.nativeElement.querySelector<HTMLElement>(`[id="${this.headingId}"]`)?.focus();
-          }
-        }, {injector: this.injector});
+            if (active === null || active === document.body) {
+              this.host.nativeElement.querySelector<HTMLElement>(`[id="${this.headingId}"]`)?.focus();
+            }
+          },
+          {injector: this.injector},
+        );
       }
 
       failedBefore = failed;
@@ -139,6 +142,7 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
 
   public ngOnDestroy(): void {
     this.releaseLease?.();
+
     this.releaseLease = null;
   }
 
@@ -150,11 +154,14 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
     this.expanded.set(true);
 
     // The button is gone once everything is listed, so the focus moves to the first event it revealed.
-    afterNextRender(() => {
-      this.host.nativeElement
-        .querySelector<HTMLElement>(`[data-event-index="${HISTORY_VISIBLE_EVENTS}"]`)
-        ?.focus();
-    }, {injector: this.injector});
+    afterNextRender(
+      () => {
+        this.host.nativeElement
+          .querySelector<HTMLElement>(`[data-event-index="${HISTORY_VISIBLE_EVENTS}"]`)
+          ?.focus();
+      },
+      {injector: this.injector},
+    );
   }
 
   protected openSettings(event: Event): void {
@@ -188,10 +195,13 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
         ? null
         : {
           iso: this.iso(nodeHistory.since),
-          text: this.t('history.current', {
-            node: nodeNameOrMac(names, parent),
-            time: this.translator.formatDate(new Date(nodeHistory.since * 1000), EVENT_TIME),
-          }),
+          text: this.t(
+            'history.current',
+            {
+              node: nodeNameOrMac(names, parent),
+              time: this.translator.formatDate(new Date(nodeHistory.since * 1000), EVENT_TIME),
+            },
+          ),
         },
       hints: hints.map((hint) => parentHintText(hint, names, this.translator)),
       rows: this.eventRows(shown, names),

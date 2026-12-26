@@ -124,13 +124,30 @@ function compileCases(snippets: SnippetCase[]): Map<string, SnippetDiagnostic[]>
 }
 
 const fixtureCases: SnippetCase[] = [
-  {page: 'docs/plugin-author/fixture.md', line: 1, source: 'ctx.onThemeChange(() => {});', shouldPass: false},
-  {page: 'docs/plugin-author/fixture.md', line: 5,
-    source: 'import {svelteCell} from "@mndw/ui-svelte";\nvoid svelteCell;', shouldPass: true},
-  {page: 'docs/plugin-author/fixture.md', line: 10,
-    source: 'import {svelte} from "@sveltejs/vite-plugin-svelte";\nvoid svelte;', shouldPass: true},
-  {page: 'docs/plugin-author/fixture.md', line: 15, source: 'import App from "./App.svelte";\nvoid App;',
-    shouldPass: true},
+  {
+    page: 'docs/plugin-author/fixture.md',
+    line: 1,
+    source: 'ctx.onThemeChange(() => {});',
+    shouldPass: false,
+  },
+  {
+    page: 'docs/plugin-author/fixture.md',
+    line: 5,
+    source: 'import {svelteCell} from "@mndw/ui-svelte";\nvoid svelteCell;',
+    shouldPass: true,
+  },
+  {
+    page: 'docs/plugin-author/fixture.md',
+    line: 10,
+    source: 'import {svelte} from "@sveltejs/vite-plugin-svelte";\nvoid svelte;',
+    shouldPass: true,
+  },
+  {
+    page: 'docs/plugin-author/fixture.md',
+    line: 15,
+    source: 'import App from "./App.svelte";\nvoid App;',
+    shouldPass: true,
+  },
 ];
 
 describe('TypeScript documentation snippets', () => {

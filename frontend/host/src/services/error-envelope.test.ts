@@ -56,10 +56,13 @@ describe('readErrorBody', () => {
   });
 
   it('returns the parsed body for a JSON response', async () => {
-    const response = new Response(JSON.stringify({error: {code: 'X'}}), {
-      status: 400,
-      statusText: 'Bad Request',
-    });
+    const response = new Response(
+      JSON.stringify({error: {code: 'X'}}),
+      {
+        status: 400,
+        statusText: 'Bad Request',
+      },
+    );
 
     expect(await readErrorBody(response)).toEqual({error: {code: 'X'}});
   });

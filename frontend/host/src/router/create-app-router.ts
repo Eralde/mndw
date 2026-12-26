@@ -85,6 +85,7 @@ export function buildPluginRoutes(
 
     nextRoutes[baseRoute] = PagePluginHost;
     nextRoutes[wildcardRoute] = PagePluginHost;
+
     nextMappings.set(baseRoute, name);
   }
 
@@ -214,24 +215,31 @@ export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRout
     const router = createRouter(routeTree);
 
     pageTableCell.set('current', pageTable);
+
     authenticatedRouteBranch = branch;
 
-    const createdRouter = Object.defineProperty(router, 'pluginPages', {
-      configurable: true,
-      enumerable: true,
-      get: () => {
-        const table = pageTableCell.get('current');
+    const createdRouter = Object.defineProperty(
+      router,
+      'pluginPages',
+      {
+        configurable: true,
+        enumerable: true,
+        get: () => {
+          const table = pageTableCell.get('current');
 
-        if (table === undefined) {
-          throw new Error('Plugin page table is unavailable before router creation');
-        }
+          if (table === undefined) {
+            throw new Error('Plugin page table is unavailable before router creation');
+          }
 
-        return table;
+          return table;
+        },
       },
-    }) as AppRouter;
+    ) as AppRouter;
 
     inAppNavigationCell.set('hasNavigated', false);
+
     currentRouter = createdRouter;
+
     // Reads pluginPages, which reads the cell written above; untracked for the same reason as in refresh().
     untrack(() => repairMalformedPagePath(createdRouter));
 

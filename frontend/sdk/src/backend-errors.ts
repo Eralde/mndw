@@ -116,6 +116,7 @@ export class BackendError extends Error {
 
   constructor(message: string, code: BackendErrorCode, id?: string, options: BackendErrorOptions = {}) {
     super(message);
+
     this.name = 'BackendError';
     this.code = code;
     this.id = id;
@@ -135,6 +136,7 @@ export class BackendUnknownId extends BackendError {
     const code = options.code ?? 'UNKNOWN_ID';
 
     super(`Unknown backend binding id: "${id}"`, code, id, options);
+
     this.code = code;
     this.name = 'BackendUnknownId';
   }
@@ -148,6 +150,7 @@ export class BackendNotApproved extends BackendError {
 
   constructor(id: string, options: BackendErrorOptions = {}) {
     super(`Backend "${id}" is not approved`, 'NOT_APPROVED', id, options);
+
     this.name = 'BackendNotApproved';
   }
 }
@@ -160,6 +163,7 @@ export class BackendDisabled extends BackendError {
 
   constructor(id: string, options: BackendErrorOptions = {}) {
     super(`Backend "${id}" is disabled`, 'DISABLED', id, options);
+
     this.name = 'BackendDisabled';
   }
 }
@@ -172,6 +176,7 @@ export class BackendTransportMismatch extends BackendError {
 
   constructor(id: string, public readonly expected: 'http' | 'websocket', options: BackendErrorOptions = {}) {
     super(`Backend route "${id}" is not an ${expected} route`, 'TRANSPORT_MISMATCH', id, options);
+
     this.name = 'BackendTransportMismatch';
   }
 }
@@ -188,6 +193,7 @@ export class BackendStarting extends BackendError {
     options: BackendErrorOptions = {},
   ) {
     super(`Backend "${id}" is starting`, 'BACKEND_STARTING', id, options);
+
     this.name = 'BackendStarting';
   }
 }
@@ -200,6 +206,7 @@ export class BackendUnavailable extends BackendError {
 
   constructor(id: string, options: BackendErrorOptions = {}) {
     super(`Backend "${id}" is unavailable`, 'BACKEND_UNAVAILABLE', id, options);
+
     this.name = 'BackendUnavailable';
   }
 }
@@ -212,6 +219,7 @@ export class BackendIncompatible extends BackendError {
 
   constructor(id: string, options: BackendErrorOptions = {}) {
     super(`Backend "${id}" is incompatible`, 'BACKEND_INCOMPATIBLE', id, options);
+
     this.name = 'BackendIncompatible';
   }
 }
@@ -228,6 +236,7 @@ export class BackendMaintenance extends BackendError {
     options: BackendErrorOptions = {},
   ) {
     super(`Backend "${id}" is under maintenance`, 'BACKEND_MAINTENANCE', id, options);
+
     this.name = 'BackendMaintenance';
   }
 }
@@ -245,6 +254,7 @@ export class BackendBlocked extends BackendError {
     options: BackendErrorOptions = {},
   ) {
     super(`Backend "${id}" is blocked on an unmet activation prerequisite`, 'BACKEND_BLOCKED', id, options);
+
     this.name = 'BackendBlocked';
   }
 }
@@ -257,6 +267,7 @@ export class BackendBadGateway extends BackendError {
 
   constructor(id: string, options: BackendErrorOptions = {}) {
     super(`Backend "${id}" returned a bad gateway response`, 'BAD_GATEWAY', id, options);
+
     this.name = 'BackendBadGateway';
   }
 }
@@ -269,6 +280,7 @@ export class BackendStatusQueryError extends BackendError {
 
   constructor(public readonly httpStatus: number | null, message: string) {
     super(message, 'STATUS_QUERY_FAILED', undefined, {status: httpStatus ?? undefined});
+
     this.name = 'BackendStatusQueryError';
   }
 }

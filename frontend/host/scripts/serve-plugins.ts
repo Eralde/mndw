@@ -72,16 +72,19 @@ export function createPluginServeMiddleware(
       return;
     }
 
-    readFile(resolved.filePath, (error, content) => {
-      if (error || content === undefined) {
-        next();
+    readFile(
+      resolved.filePath,
+      (error, content) => {
+        if (error || content === undefined) {
+          next();
 
-        return;
-      }
+          return;
+        }
 
-      res.setHeader('Content-Type', resolved.contentType);
-      res.setHeader('Cache-Control', 'no-store');
-      res.end(content);
-    });
+        res.setHeader('Content-Type', resolved.contentType);
+        res.setHeader('Cache-Control', 'no-store');
+        res.end(content);
+      },
+    );
   };
 }

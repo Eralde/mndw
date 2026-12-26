@@ -70,13 +70,16 @@ describe('trace state', () => {
 
   it('keeps the failure message', () => {
     const running = applyMessage(initialTraceState(), started);
-    const failed = applyMessage(running, {
-      type: 'done',
-      status: 'failed',
-      hops: 0,
-      durationMs: 100,
-      message: 'bad address',
-    });
+    const failed = applyMessage(
+      running,
+      {
+        type: 'done',
+        status: 'failed',
+        hops: 0,
+        durationMs: 100,
+        message: 'bad address',
+      },
+    );
     const stopped = applyMessage(running, {type: 'done', status: 'stopped', hops: 0, durationMs: 100, message: 'x'});
 
     expect(failed.message).toBe('bad address');

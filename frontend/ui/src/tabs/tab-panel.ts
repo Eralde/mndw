@@ -33,6 +33,7 @@ export class MndwTabPanel extends LitElement {
 
   constructor() {
     super();
+
     this.for = '';
   }
 

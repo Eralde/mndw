@@ -180,6 +180,7 @@ describe('<mndw-switch> interaction', () => {
     element.checked = true;
     await element.updateComplete;
     element.formResetCallback();
+
     element.disabled = true;
     await element.updateComplete;
     element.click();
@@ -253,6 +254,7 @@ describe('<mndw-switch> interaction', () => {
     const changes = vi.fn();
 
     element.addEventListener('change', changes);
+
     element.checked = true;
     await element.updateComplete;
 
@@ -379,17 +381,22 @@ describe('<mndw-switch> against ElementInternals', () => {
   beforeEach(() => {
     stubLabels = [];
     previous = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'attachInternals');
-    Object.defineProperty(HTMLElement.prototype, 'attachInternals', {
-      configurable: true,
-      writable: true,
-      value(): ElementInternals {
-        const internals = createFakeInternals();
 
-        latestInternals = internals.record;
+    Object.defineProperty(
+      HTMLElement.prototype,
+      'attachInternals',
+      {
+        configurable: true,
+        writable: true,
+        value(): ElementInternals {
+          const internals = createFakeInternals();
 
-        return internals;
+          latestInternals = internals.record;
+
+          return internals;
+        },
       },
-    });
+    );
   });
 
   afterEach(() => {
@@ -453,6 +460,7 @@ describe('<mndw-switch> against ElementInternals', () => {
     }
 
     stubLabels = [label];
+
     element.requestUpdate();
     await element.updateComplete;
 
@@ -474,6 +482,7 @@ describe('<mndw-switch> against ElementInternals', () => {
     expect(latestInternals?.labelledBy).toEqual([]);
 
     stubLabels = [label];
+
     element.refreshAccessibleName();
     await element.updateComplete;
 
@@ -491,15 +500,18 @@ describe('<mndw-switch> mndwbeforechange', () => {
     const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
     const seen: [boolean, boolean, boolean, boolean, boolean][] = [];
 
-    element.addEventListener('mndwbeforechange', (event) => {
-      seen.push([
-        event instanceof MndwBeforeChangeEvent && event.checked,
-        event.cancelable,
-        event.bubbles,
-        event.composed,
-        element.checked,
-      ]);
-    });
+    element.addEventListener(
+      'mndwbeforechange',
+      (event) => {
+        seen.push([
+          event instanceof MndwBeforeChangeEvent && event.checked,
+          event.cancelable,
+          event.bubbles,
+          event.composed,
+          element.checked,
+        ]);
+      },
+    );
 
     element.click();
     await press(element, 'Enter');
@@ -528,9 +540,12 @@ describe('<mndw-switch> mndwbeforechange', () => {
     const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
     const order: string[] = [];
 
-    element.addEventListener('mndwbeforechange', () => {
-      order.push(`before:${element.checked}:${element.getAttribute('aria-checked')}`);
-    });
+    element.addEventListener(
+      'mndwbeforechange',
+      () => {
+        order.push(`before:${element.checked}:${element.getAttribute('aria-checked')}`);
+      },
+    );
     element.addEventListener('input', () => order.push(`input:${element.checked}`));
     element.addEventListener('change', () => order.push(`change:${element.checked}`));
 
@@ -571,15 +586,18 @@ describe('<mndw-switch> mndwbeforechange', () => {
 
     element.addEventListener('input', native);
     element.addEventListener('change', native);
-    element.addEventListener('mndwbeforechange', (event) => {
-      event.preventDefault();
+    element.addEventListener(
+      'mndwbeforechange',
+      (event) => {
+        event.preventDefault();
 
-      const next = (event as MndwBeforeChangeEvent).checked;
+        const next = (event as MndwBeforeChangeEvent).checked;
 
-      void Promise.resolve().then(() => {
-        element.checked = next;
-      });
-    });
+        void Promise.resolve().then(() => {
+          element.checked = next;
+        });
+      },
+    );
 
     element.click();
     await element.updateComplete;
@@ -617,6 +635,7 @@ describe('<mndw-switch> mndwbeforechange', () => {
     await press(element, ' ');
 
     element.disabled = false;
+
     element.formDisabledCallback(true);
     await element.updateComplete;
     element.click();
@@ -658,7 +677,9 @@ describe('<mndw-switch> mndwbeforechange', () => {
     const before = vi.fn();
 
     element.addEventListener('mndwbeforechange', before);
+
     element.checked = true;
+
     element.formResetCallback();
     element.formStateRestoreCallback('checked', 'restore');
     await element.updateComplete;
@@ -671,9 +692,12 @@ describe('<mndw-switch> mndwbeforechange', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
     let captured: Event | undefined;
 
-    element.addEventListener('mndwbeforechange', (event) => {
-      captured = event;
-    });
+    element.addEventListener(
+      'mndwbeforechange',
+      (event) => {
+        captured = event;
+      },
+    );
     element.click();
     await element.updateComplete;
 
@@ -690,9 +714,12 @@ describe('<mndw-switch> mndwbeforechange', () => {
   it('applies the value it announced when a listener writes checked without canceling', async () => {
     const element = await mount('<mndw-switch></mndw-switch>', MNDW_SWITCH_TAG);
 
-    element.addEventListener('mndwbeforechange', () => {
-      element.checked = true;
-    });
+    element.addEventListener(
+      'mndwbeforechange',
+      () => {
+        element.checked = true;
+      },
+    );
     element.click();
     await element.updateComplete;
 

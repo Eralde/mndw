@@ -552,6 +552,7 @@ it('opens the linked port tooltip with statistics, description, and active devic
   const state = defaultState(inventory());
 
   setDescription(state, 'GigabitEthernet0/3', 'Office uplink');
+
   state.hotspot = {
     host: [
       {active: true, port: '4', name: 'Work laptop'},
@@ -893,9 +894,13 @@ it('positions the fixed port tooltip on row scroll and window resize', async () 
 
     let anchor = {top: 100, right: 74, bottom: 154, left: 20, width: 54, height: 54};
 
-    Object.defineProperty(icon, 'getBoundingClientRect', {
-      value: () => anchor as DOMRect,
-    });
+    Object.defineProperty(
+      icon,
+      'getBoundingClientRect',
+      {
+        value: () => anchor as DOMRect,
+      },
+    );
 
     trigger?.focus();
     await flush();
@@ -908,14 +913,19 @@ it('positions the fixed port tooltip on row scroll and window resize', async () 
       return;
     }
 
-    Object.defineProperty(tooltip, 'getBoundingClientRect', {
-      value: () => ({width: 100, height: 40}) as DOMRect,
-    });
+    Object.defineProperty(
+      tooltip,
+      'getBoundingClientRect',
+      {
+        value: () => ({width: 100, height: 40}) as DOMRect,
+      },
+    );
     harness.target.querySelector('.rows-scroll')?.dispatchEvent(new Event('scroll'));
     expect(tooltip.style.left).toBe('8px');
     expect(tooltip.style.top).toBe('162px');
 
     anchor = {top: 200, right: 254, bottom: 254, left: 200, width: 54, height: 54};
+
     window.dispatchEvent(new Event('resize'));
     expect(tooltip.style.left).toBe('177px');
     expect(tooltip.style.top).toBe('262px');
@@ -929,6 +939,7 @@ it('lists the devices from show device-list when the probe finds it, and probes 
   const state = defaultState(inventory());
 
   patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
+
   state.probe = {found: true, permitted: true, read_only: true};
   state.deviceList = deviceListCapture[0]?.show['device-list'] as RciReply;
   state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
@@ -960,6 +971,7 @@ it('keeps the hotspot when the firmware lacks show device-list', async () => {
   const state = defaultState(inventory());
 
   patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
+
   state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
   state.deviceList = {host: [{active: true, port: '2', name: 'From the list'}]};
 
@@ -982,6 +994,7 @@ it('falls back to the hotspot when the probe fails', async () => {
   const state = defaultState(inventory());
 
   patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
+
   state.probeFails = true;
   state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
 
@@ -1032,6 +1045,7 @@ function openRename(harness: Awaited<ReturnType<typeof createHarness>>, layerInd
       }
 
       input.value = value;
+
       input.dispatchEvent(new Event('input', {bubbles: true}));
     },
     press(button: 'save' | 'clear' | 'cancel'): void {
@@ -1135,6 +1149,7 @@ it('keeps validation and write errors inside the rename modal', async () => {
       [{query: WRITE_LAN4('Office uplink'), errors: {interface: {code: 'x', message: 'Description too long'}}}],
       null,
     );
+
     rename.type('Office uplink');
     rename.press('save');
     await flush();
@@ -1142,6 +1157,7 @@ it('keeps validation and write errors inside the rename modal', async () => {
     expect(alert()).toContain('Description too long');
 
     failure = new Error('rci unavailable');
+
     rename.press('save');
     await flush();
 
@@ -1220,6 +1236,7 @@ it('moves, removes, and adds ordered settings rows and persists each change', as
     }
 
     settingsSelect.value = 'rx-total';
+
     settingsSelect.dispatchEvent(new Event('change', {bubbles: true}));
     settingsLayer.contentElement.querySelector('mndw-button[variant="primary"]')?.click();
     await flush();
@@ -1344,6 +1361,7 @@ it('shows receive and send rates in their configured rows after the next poll', 
 
   try {
     harness.state.counters['GigabitEthernet0/3'] = counterSnapshot(8397.675819, 1_844_689_407, 987_659_321);
+
     harness.fixture.tick();
     await flush();
 
@@ -1436,6 +1454,7 @@ it('keeps the last data and marks it stale after a failed poll', async () => {
     const label = button()?.getAttribute('aria-label');
 
     harness.state.fail = true;
+
     harness.fixture.tick();
     await flush();
 
@@ -1444,6 +1463,7 @@ it('keeps the last data and marks it stale after a failed poll', async () => {
     expect(button()?.querySelector('.speed')?.textContent).toContain('100 M');
 
     harness.state.fail = false;
+
     harness.fixture.tick();
     await flush();
 

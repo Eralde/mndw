@@ -68,10 +68,13 @@ let {
           {#if update !== undefined}
             <span class="mndw-pending__update">
               {
-                hostT('settings.plugin-manager.update-versions', {
-                  from: item.version,
-                  to: update.version,
-                })
+                hostT(
+                  'settings.plugin-manager.update-versions',
+                  {
+                    from: item.version,
+                    to: update.version,
+                  },
+                )
               }
               · {formatSize(update.size, appState.locale)}
             </span>

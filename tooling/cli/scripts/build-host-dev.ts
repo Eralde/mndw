@@ -7,10 +7,14 @@ const repoRoot = resolve(cliRoot, '..', '..');
 const source = resolve(repoRoot, 'frontend', 'host', 'dist-dev-host');
 const destination = resolve(cliRoot, 'host-dev');
 
-const result = spawnSync('pnpm', ['--filter', '@mndw/host', 'build:dev-host'], {
-  cwd: repoRoot,
-  stdio: 'inherit',
-});
+const result = spawnSync(
+  'pnpm',
+  ['--filter', '@mndw/host', 'build:dev-host'],
+  {
+    cwd: repoRoot,
+    stdio: 'inherit',
+  },
+);
 
 if (result.error !== undefined || result.status !== 0) {
   throw result.error ?? new Error('Could not build the prebuilt dev host');

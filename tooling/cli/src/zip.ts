@@ -174,16 +174,19 @@ export async function zipPluginTargets(
         throw new CliError(`${name} has no backend build script`);
       }
 
-      const pack = await packPlugin(pluginDir, {
-        ...packOptions,
-        backendOverride: {
-          target,
-          sourceRoot: backendOut,
-          files: backend.binaries.map((binary) => {
-            return {source: join(backendOut, binary.source), destination: binary.destination, mode: 0o755};
-          }),
+      const pack = await packPlugin(
+        pluginDir,
+        {
+          ...packOptions,
+          backendOverride: {
+            target,
+            sourceRoot: backendOut,
+            files: backend.binaries.map((binary) => {
+              return {source: join(backendOut, binary.source), destination: binary.destination, mode: 0o755};
+            }),
+          },
         },
-      });
+      );
 
       pending.push({
         outputPath: output === undefined ? join(resolvedDir, `${name}-${target}.zip`) : resolve(process.cwd(), output),

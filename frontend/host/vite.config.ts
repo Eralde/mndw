@@ -57,18 +57,21 @@ export default defineConfig(({mode}) => {
         configureServer(server) {
           const sharedDir = path.resolve(__dirname, 'dist', 'shared');
 
-          server.middlewares.use('/shared', (req, res, next) => {
-            const filePath = path.join(sharedDir, req.url ?? '/');
+          server.middlewares.use(
+            '/shared',
+            (req, res, next) => {
+              const filePath = path.join(sharedDir, req.url ?? '/');
 
-            try {
-              const content = fs.readFileSync(filePath);
+              try {
+                const content = fs.readFileSync(filePath);
 
-              res.setHeader('Content-Type', 'application/javascript');
-              res.end(content);
-            } catch {
-              next();
-            }
-          });
+                res.setHeader('Content-Type', 'application/javascript');
+                res.end(content);
+              } catch {
+                next();
+              }
+            },
+          );
         },
       },
       {

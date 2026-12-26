@@ -46,17 +46,23 @@ function client(overrides: Partial<ClientRecord> = {}): ClientRecord {
 
 function mount(props: Record<string, unknown> = {}): void {
   host = document.createElement('div');
+
   document.body.append(host);
-  app = createApp(ClientsTable, {
-    clients: [client()],
-    columnVisibility: {address: true, connection: true, uptime: true, lastSeen: true},
-    error: null,
-    loading: false,
-    rssiThresholds: DEFAULT_RSSI_THRESHOLDS,
-    showOffline: false,
-    translator,
-    ...props,
-  });
+
+  app = createApp(
+    ClientsTable,
+    {
+      clients: [client()],
+      columnVisibility: {address: true, connection: true, uptime: true, lastSeen: true},
+      error: null,
+      loading: false,
+      rssiThresholds: DEFAULT_RSSI_THRESHOLDS,
+      showOffline: false,
+      translator,
+      ...props,
+    },
+  );
+
   app.mount(host);
 }
 
@@ -75,7 +81,9 @@ function table(): MndwTableEl | null {
 
 afterEach(() => {
   app?.unmount();
+
   app = null;
+
   host.remove();
 });
 

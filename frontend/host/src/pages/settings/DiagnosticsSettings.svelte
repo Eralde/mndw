@@ -29,9 +29,12 @@ async function downloadHostDiagnostics(): Promise<void> {
     if (destroyed) {
       return;
     }
-    toast.error(hostT('settings.diagnostics-failed'), {
-      key: DIAGNOSTICS_DOWNLOAD_TOAST_KEY,
-    });
+    toast.error(
+      hostT('settings.diagnostics-failed'),
+      {
+        key: DIAGNOSTICS_DOWNLOAD_TOAST_KEY,
+      },
+    );
   } finally {
     if (!destroyed) {
       diagnosticsLoading = false;

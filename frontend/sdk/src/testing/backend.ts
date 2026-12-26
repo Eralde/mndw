@@ -210,9 +210,12 @@ export function createTestBackend(
     }
 
     const route = routes[id];
-    const reply = await withAbort<TestBackendReply>(call.options.signal, () => {
-      return isRouteFunction(route) ? route(call) : route;
-    });
+    const reply = await withAbort<TestBackendReply>(
+      call.options.signal,
+      () => {
+        return isRouteFunction(route) ? route(call) : route;
+      },
+    );
 
     if (reply instanceof BackendError) {
       throw reply;

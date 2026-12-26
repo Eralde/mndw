@@ -9,8 +9,10 @@ describe('MockWlanConfigStore', () => {
 
   beforeEach(() => {
     TestBed.resetTestingModule();
+
     query = vi.fn();
     createTicker = vi.fn();
+
     TestBed.configureTestingModule({
       providers: [
         MockWlanConfigStore,

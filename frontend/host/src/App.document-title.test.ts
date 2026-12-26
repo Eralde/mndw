@@ -47,24 +47,30 @@ function registerPage(name: string, label: string, route: string): void {
 /** Mounts the whole app signed in at `path`, with the device name known unless `name` is null. */
 async function renderAt(path: string, name: string | null = DEVICE): Promise<void> {
   vi.stubGlobal('WebSocket', FakeWebSocket as unknown as typeof WebSocket);
+
   services = createHostServices({
     setUiLocale: (locale): void => {
       appState.locale = locale;
     },
   });
+
   services.locale.initLocale();
   registerPage('traffic-page', 'Traffic', '/traffic');
 
   const router = services.router.create(services.registry);
 
   await router.navigate(path as '/');
+
   appState.deviceInfo = name === null ? null : deviceInfo(name);
   appState.authenticated = true;
   appState.ready = true;
   target = document.createElement('div');
+
   document.body.appendChild(target);
   defineMndwUi({overlay: services.overlay, initialLocale: services.locale.getLocale()});
+
   component = mount(App, {target, props: {services}});
+
   flushSync();
 }
 
@@ -79,10 +85,14 @@ beforeEach(() => {
 afterEach(async () => {
   await unmount(component);
   services.registry.clear();
+
   document.body.innerHTML = '';
+
   window.history.replaceState(null, '', '/');
   resetToLogin(services.toast);
+
   appState.locale = 'en';
+
   vi.unstubAllGlobals();
 });
 
@@ -153,6 +163,7 @@ describe('browser tab title', () => {
     expect(document.title).toBe('mndw');
 
     appState.deviceInfo = deviceInfo(DEVICE);
+
     flushSync();
 
     expect(document.title).toBe(`Settings — ${DEVICE}`);
@@ -206,6 +217,7 @@ describe('browser tab title', () => {
     appState.deviceInfo = deviceInfo('Another router');
     appState.authenticated = true;
     appState.ready = true;
+
     flushSync();
 
     expect(document.title).toBe('Entware — Another router');

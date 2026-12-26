@@ -8,6 +8,7 @@ export function installUnloadPrompt(
     }
 
     event.preventDefault();
+
     event.returnValue = '';
   };
 

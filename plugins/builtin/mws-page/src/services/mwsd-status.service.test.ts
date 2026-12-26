@@ -90,10 +90,20 @@ describe('MwsdStatusService', () => {
       state: 'blocked',
       retryAfterSeconds: null,
       blockers: [
-        {capability: 'persistent-rci-session:write', reason: 'not-granted'},
-        {capability: 'persistent-rci-session:write', reason: 'prerequisite-unavailable',
-          prerequisite: 'controller-token'},
-        {capability: 'persistent-rci-session:write', reason: 'future-reason', prerequisite: 'future-code'},
+        {
+          capability: 'persistent-rci-session:write',
+          reason: 'not-granted',
+        },
+        {
+          capability: 'persistent-rci-session:write',
+          reason: 'prerequisite-unavailable',
+          prerequisite: 'controller-token',
+        },
+        {
+          capability: 'persistent-rci-session:write',
+          reason: 'future-reason',
+          prerequisite: 'future-code',
+        },
       ],
     } as BackendStatus);
     const service = makeStatusService(fakeBackend(fetch, status));
@@ -131,9 +141,14 @@ describe('MwsdStatusService', () => {
         'capability',
       ]],
       [
-        {state: 'blocked',
-          blockers: [{capability: 'persistent-rci-session:write', reason: 'prerequisite-unavailable',
-            prerequisite: 'controller-token'}]},
+        {
+          state: 'blocked',
+          blockers: [{
+            capability: 'persistent-rci-session:write',
+            reason: 'prerequisite-unavailable',
+            prerequisite: 'controller-token',
+          }],
+        },
         'blocked',
         ['controller-token'],
       ],

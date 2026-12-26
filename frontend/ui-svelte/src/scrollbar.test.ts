@@ -17,14 +17,17 @@ vi.mock('@mndw/ui', async (importOriginal) => {
 
     log.push(`attach ${options?.overscroll ?? 'auto'}`);
 
-    return Object.assign(detach, {
+    return Object.assign(
       detach,
-      setOverscroll: (overscroll: ScrollbarOverscroll): void => {
-        log.push(`set ${overscroll}`);
-        attached.setOverscroll(overscroll);
+      {
+        detach,
+        setOverscroll: (overscroll: ScrollbarOverscroll): void => {
+          log.push(`set ${overscroll}`);
+          attached.setOverscroll(overscroll);
+        },
+        refresh: attached.refresh,
       },
-      refresh: attached.refresh,
-    });
+    );
   };
 
   return {...actual, attachScrollbar};
@@ -45,6 +48,7 @@ const layer = (element: HTMLElement | null): HTMLElement | null | undefined =>
 
 const render = (overscroll?: ScrollbarOverscroll): ScrollbarHostExports => {
   mounted = mount(ScrollbarHost, {target, props: {overscroll}}) as unknown as ScrollbarHostExports;
+
   flushSync();
 
   return mounted;
@@ -53,12 +57,14 @@ const render = (overscroll?: ScrollbarOverscroll): ScrollbarHostExports => {
 beforeEach(() => {
   log.length = 0;
   target = document.createElement('div');
+
   document.body.append(target);
 });
 
 afterEach(async () => {
   if (mounted !== undefined) {
     await unmount(mounted);
+
     mounted = undefined;
   }
 

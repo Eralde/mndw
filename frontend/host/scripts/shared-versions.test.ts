@@ -22,6 +22,7 @@ const writePackage = (name: string, version: string, subpaths: readonly string[]
       join(root, subpath, 'package.json'),
       JSON.stringify({name: `${name}/${subpath}`, version: '0.0.0', type: 'module'}),
     );
+
     exportsMap[`./${subpath}`] = `./${subpath}/index.js`;
   }
 
@@ -30,6 +31,7 @@ const writePackage = (name: string, version: string, subpaths: readonly string[]
 
 beforeAll(() => {
   projectDir = mkdtempSync(join(process.env.TMPDIR ?? '/tmp', 'mndw-shared-versions-'));
+
   writePackage('fake-lib', '1.2.3', ['sub']);
   writePackage('@fake/scoped', '2.0.0', ['extra']);
 });
@@ -40,32 +42,44 @@ afterAll(() => {
 
 describe('verifySharedVersions', () => {
   it('passes when every declared version equals the resolved package version', async () => {
-    await expect(verifySharedVersions([
-      {bundle: 'fake-lib', version: '1.2.3', specifiers: ['fake-lib'], entryPoint: 'fake-lib'},
-      {bundle: 'fake-lib-sub', version: '1.2.3', specifiers: ['fake-lib/sub'], entryPoint: 'fake-lib/sub'},
-      {bundle: 'scoped', version: '2.0.0', specifiers: ['@fake/scoped', '@fake/scoped/extra']},
-    ], projectDir)).resolves.toBeUndefined();
+    await expect(verifySharedVersions(
+      [
+        {bundle: 'fake-lib', version: '1.2.3', specifiers: ['fake-lib'], entryPoint: 'fake-lib'},
+        {bundle: 'fake-lib-sub', version: '1.2.3', specifiers: ['fake-lib/sub'], entryPoint: 'fake-lib/sub'},
+        {bundle: 'scoped', version: '2.0.0', specifiers: ['@fake/scoped', '@fake/scoped/extra']},
+      ],
+      projectDir,
+    )).resolves.toBeUndefined();
   });
 
   it('names the package, the declared version and the resolved version on a mismatch', async () => {
-    await expect(verifySharedVersions([
-      {bundle: 'fake-lib', version: '1.2.2', specifiers: ['fake-lib'], entryPoint: 'fake-lib'},
-    ], projectDir)).rejects.toThrow(/fake-lib .*declared 1\.2\.2, resolved 1\.2\.3/);
+    await expect(verifySharedVersions(
+      [
+        {bundle: 'fake-lib', version: '1.2.2', specifiers: ['fake-lib'], entryPoint: 'fake-lib'},
+      ],
+      projectDir,
+    )).rejects.toThrow(/fake-lib .*declared 1\.2\.2, resolved 1\.2\.3/);
   });
 
   it('checks an entry that only exposes a subpath', async () => {
-    await expect(verifySharedVersions([
-      {bundle: 'fake-lib-sub', version: '9.9.9', specifiers: ['fake-lib/sub'], entryPoint: 'fake-lib/sub'},
-    ], projectDir)).rejects.toThrow(
+    await expect(verifySharedVersions(
+      [
+        {bundle: 'fake-lib-sub', version: '9.9.9', specifiers: ['fake-lib/sub'], entryPoint: 'fake-lib/sub'},
+      ],
+      projectDir,
+    )).rejects.toThrow(
       /fake-lib \(fake-lib\/sub, bundle fake-lib-sub\): declared 9\.9\.9, resolved 1\.2\.3/,
     );
   });
 
   it('checks every package behind a co-bundled entry and reports all mismatches', async () => {
-    const failure = await verifySharedVersions([
-      {bundle: 'co-bundle', version: '1.2.3', specifiers: ['fake-lib', '@fake/scoped/extra']},
-      {bundle: 'stale', version: '0.0.1', specifiers: ['fake-lib/sub']},
-    ], projectDir).then(() => '', (error: Error) => error.message);
+    const failure = await verifySharedVersions(
+      [
+        {bundle: 'co-bundle', version: '1.2.3', specifiers: ['fake-lib', '@fake/scoped/extra']},
+        {bundle: 'stale', version: '0.0.1', specifiers: ['fake-lib/sub']},
+      ],
+      projectDir,
+    ).then(() => '', (error: Error) => error.message);
 
     expect(failure).toContain('@fake/scoped (@fake/scoped/extra, bundle co-bundle): declared 1.2.3, resolved 2.0.0');
     expect(failure).toContain('fake-lib (fake-lib/sub, bundle stale): declared 0.0.1, resolved 1.2.3');
@@ -73,15 +87,21 @@ describe('verifySharedVersions', () => {
   });
 
   it('checks the entry point even when it is not a public specifier', async () => {
-    await expect(verifySharedVersions([
-      {bundle: 'internal', version: '2.0.0', specifiers: ['@fake/scoped'], entryPoint: 'fake-lib'},
-    ], projectDir)).rejects.toThrow(/fake-lib .*declared 2\.0\.0, resolved 1\.2\.3/);
+    await expect(verifySharedVersions(
+      [
+        {bundle: 'internal', version: '2.0.0', specifiers: ['@fake/scoped'], entryPoint: 'fake-lib'},
+      ],
+      projectDir,
+    )).rejects.toThrow(/fake-lib .*declared 2\.0\.0, resolved 1\.2\.3/);
   });
 
   it('fails when a specifier does not resolve', async () => {
-    await expect(verifySharedVersions([
-      {bundle: 'missing', version: '1.0.0', specifiers: ['not-installed']},
-    ], projectDir)).rejects.toThrow(/not-installed/);
+    await expect(verifySharedVersions(
+      [
+        {bundle: 'missing', version: '1.0.0', specifiers: ['not-installed']},
+      ],
+      projectDir,
+    )).rejects.toThrow(/not-installed/);
   });
 
   it('fails with the specifier and file when the resolved file belongs to a differently named package', async () => {
@@ -91,9 +111,12 @@ describe('verifySharedVersions', () => {
     writeFileSync(join(root, 'index.js'), 'export default 3;\n');
     writeFileSync(join(root, 'package.json'), JSON.stringify({name: 'other-name', version: '1.0.0', main: 'index.js'}));
 
-    await expect(verifySharedVersions([
-      {bundle: 'alias', version: '1.0.0', specifiers: ['alias-lib']},
-    ], projectDir)).rejects.toThrow(/No package\.json named alias-lib above .*alias-lib\/index\.js/);
+    await expect(verifySharedVersions(
+      [
+        {bundle: 'alias', version: '1.0.0', specifiers: ['alias-lib']},
+      ],
+      projectDir,
+    )).rejects.toThrow(/No package\.json named alias-lib above .*alias-lib\/index\.js/);
   });
 
   it('matches the packages the host actually resolves', async () => {

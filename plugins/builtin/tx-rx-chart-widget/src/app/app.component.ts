@@ -247,11 +247,13 @@ export class AppComponent implements OnInit, OnDestroy {
 
     if (this.pollingSub) {
       this.pollingSub.unsubscribe();
+
       this.pollingSub = null;
     }
 
     if (this.deviceTimeSub) {
       this.deviceTimeSub.unsubscribe();
+
       this.deviceTimeSub = null;
     }
   }
@@ -340,12 +342,15 @@ export class AppComponent implements OnInit, OnDestroy {
 
     const tileSize = createTileSizeSignal(this.tile(), this.destroyRef);
 
-    effect(() => {
-      const size = tileSize();
+    effect(
+      () => {
+        const size = tileSize();
 
-      this.framedChart.set(size.width < FRAMED_CHART_MAX_WIDTH_PX);
-      this.mobileLayout.set(size.layout === 'mobile');
-    }, {injector: this.injector});
+        this.framedChart.set(size.width < FRAMED_CHART_MAX_WIDTH_PX);
+        this.mobileLayout.set(size.layout === 'mobile');
+      },
+      {injector: this.injector},
+    );
   }
 
   private async loadInterfaces(): Promise<void> {
@@ -355,6 +360,7 @@ export class AppComponent implements OnInit, OnDestroy {
     try {
       savedInterface = await this.storage.get(STORAGE_KEY);
       savedRefresh = await this.storage.get(STORAGE_REFRESH);
+
       this.storageWarning.set('');
     } catch (ex) {
       this.storageWarning.set(this.t('warning.storage-unavailable'));

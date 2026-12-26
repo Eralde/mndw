@@ -74,21 +74,25 @@ const runInit = (
   command: string,
   extraEnv: Record<string, string> = {},
 ): ReturnType<typeof spawnSync> =>
-  spawnSync('/bin/sh', [initScript, command], {
-    encoding: 'utf8',
-    env: {
-      ...process.env,
-      PATH: `${path.join(fixture.root, 'bin')}:${process.env.PATH ?? ''}`,
-      MNDW_ROOT: fixture.root,
-      MNDW_PROC_ROOT: path.join(fixture.root, 'proc'),
-      MNDW_DEVICE_PORT_HELPER: fixture.deviceHelper,
-      MNDW_DAEMON: fixture.daemon,
-      FAKE_DAEMON_ARGS: fixture.args,
-      FAKE_DAEMON_MODE: fixture.mode,
-      FAKE_PORT_FILE: fixture.portFile,
-      ...extraEnv,
+  spawnSync(
+    '/bin/sh',
+    [initScript, command],
+    {
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        PATH: `${path.join(fixture.root, 'bin')}:${process.env.PATH ?? ''}`,
+        MNDW_ROOT: fixture.root,
+        MNDW_PROC_ROOT: path.join(fixture.root, 'proc'),
+        MNDW_DEVICE_PORT_HELPER: fixture.deviceHelper,
+        MNDW_DAEMON: fixture.daemon,
+        FAKE_DAEMON_ARGS: fixture.args,
+        FAKE_DAEMON_MODE: fixture.mode,
+        FAKE_PORT_FILE: fixture.portFile,
+        ...extraEnv,
+      },
     },
-  });
+  );
 
 const writeProcCmdline = (fixture: InitFixture, pid: number): void => {
   const directory = path.join(fixture.root, 'proc', `${pid}`);
@@ -154,10 +158,14 @@ describe('S70mndwd front door', () => {
 
   it('does not read the legacy router helper override', () => {
     const fixture = makeInitFixture('success');
-    const result = runInit(fixture, 'start', {
-      MNDW_DEVICE_PORT_HELPER: '',
-      MNDW_ROUTER_PORT_HELPER: path.join(fixture.root, 'missing-router-port-helper'),
-    });
+    const result = runInit(
+      fixture,
+      'start',
+      {
+        MNDW_DEVICE_PORT_HELPER: '',
+        MNDW_ROUTER_PORT_HELPER: path.join(fixture.root, 'missing-router-port-helper'),
+      },
+    );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
 
@@ -205,16 +213,20 @@ describe('mndw-device-port.sh device-port discovery', () => {
     writeExecutable(netstatPath, netstat);
     writeExecutable(curlPath, curl);
 
-    const result = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ''}`,
-        MNDW_ROOT: root,
-        MNDW_NETSTAT: netstatPath,
-        MNDW_CURL: curlPath,
+    const result = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          MNDW_ROOT: root,
+          MNDW_NETSTAT: netstatPath,
+          MNDW_CURL: curlPath,
+        },
       },
-    });
+    );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(3);
     expect(result.stderr).toContain(message);
@@ -225,14 +237,22 @@ describe('mndw-device-port.sh device-port discovery', () => {
 
     fixtures.push(root);
 
-    const invalidIp = spawnSync('/bin/sh', [devicePortHelper, 'detect', 'not-an-ip'], {
-      encoding: 'utf8',
-      env: {...process.env, MNDW_ROOT: root, MNDW_DEVICE_PORT: '80'},
-    });
-    const invalidPort = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {...process.env, MNDW_ROOT: root, MNDW_DEVICE_PORT: 'invalid'},
-    });
+    const invalidIp = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', 'not-an-ip'],
+      {
+        encoding: 'utf8',
+        env: {...process.env, MNDW_ROOT: root, MNDW_DEVICE_PORT: '80'},
+      },
+    );
+    const invalidPort = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {...process.env, MNDW_ROOT: root, MNDW_DEVICE_PORT: 'invalid'},
+      },
+    );
 
     expect(invalidIp.status).toBe(1);
     expect(invalidPort.status).toBe(1);
@@ -271,16 +291,20 @@ esac
 `,
     );
 
-    const result = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ''}`,
-        MNDW_ROOT: root,
-        MNDW_NETSTAT: netstat,
-        MNDW_CURL: curl,
+    const result = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          MNDW_ROOT: root,
+          MNDW_NETSTAT: netstat,
+          MNDW_CURL: curl,
+        },
       },
-    });
+    );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stdout.trim()).toBe('8081');
@@ -324,20 +348,24 @@ esac
 `,
     );
 
-    const result = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ''}`,
-        MNDW_ROOT: root,
-        MNDW_NETSTAT: netstat,
-        MNDW_WGET: wget,
-        MNDW_DEVICE_PROBE_TIMEOUT: '4',
-        WGET_LOG: wgetLog,
-        WGET_VERSION_LOCALE: wgetVersionLocale,
-        LC_ALL: 'de_DE.UTF-8',
+    const result = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          MNDW_ROOT: root,
+          MNDW_NETSTAT: netstat,
+          MNDW_WGET: wget,
+          MNDW_DEVICE_PROBE_TIMEOUT: '4',
+          WGET_LOG: wgetLog,
+          WGET_VERSION_LOCALE: wgetVersionLocale,
+          LC_ALL: 'de_DE.UTF-8',
+        },
       },
-    });
+    );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stdout.trim()).toBe('80');
@@ -388,17 +416,21 @@ esac
 `,
     );
 
-    const result = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ''}`,
-        MNDW_ROOT: root,
-        MNDW_NETSTAT: netstat,
-        MNDW_WGET: wget,
-        WGET_LOG: wgetLog,
+    const result = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          MNDW_ROOT: root,
+          MNDW_NETSTAT: netstat,
+          MNDW_WGET: wget,
+          WGET_LOG: wgetLog,
+        },
       },
-    });
+    );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stdout.trim()).toBe('80');
@@ -431,17 +463,21 @@ printf '%s\\n' "$*" >> "$WGET_LOG"
 `,
     );
 
-    const result = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ''}`,
-        MNDW_ROOT: root,
-        MNDW_NETSTAT: netstat,
-        MNDW_WGET: wget,
-        WGET_LOG: wgetLog,
+    const result = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          MNDW_ROOT: root,
+          MNDW_NETSTAT: netstat,
+          MNDW_WGET: wget,
+          WGET_LOG: wgetLog,
+        },
       },
-    });
+    );
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(
@@ -499,18 +535,22 @@ exit 6
 `,
     );
 
-    const result = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${pathBin}:${toolsBin}`,
-        MNDW_ROOT: mndwRoot,
-        MNDW_NETSTAT: netstat,
-        MNDW_WGET: '',
-        VERSION_LOG: versionLog,
-        PROBE_LOG: probeLog,
+    const result = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${pathBin}:${toolsBin}`,
+          MNDW_ROOT: mndwRoot,
+          MNDW_NETSTAT: netstat,
+          MNDW_WGET: '',
+          VERSION_LOG: versionLog,
+          PROBE_LOG: probeLog,
+        },
       },
-    });
+    );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stdout.trim()).toBe('80');
@@ -550,17 +590,21 @@ exit 139
 `,
     );
 
-    const result = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        PATH: `${bin}:${process.env.PATH ?? ''}`,
-        MNDW_ROOT: root,
-        MNDW_NETSTAT: netstat,
-        MNDW_WGET: wget,
-        WGET_LOG: wgetLog,
+    const result = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          PATH: `${bin}:${process.env.PATH ?? ''}`,
+          MNDW_ROOT: root,
+          MNDW_NETSTAT: netstat,
+          MNDW_WGET: wget,
+          WGET_LOG: wgetLog,
+        },
       },
-    });
+    );
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain(`mndw: HTTP client ${wget} crashed (exit 139) while probing`);
@@ -572,15 +616,19 @@ exit 139
 
     fixtures.push(root);
 
-    const result = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        MNDW_ROOT: root,
-        MNDW_DEVICE_PORT: '8081',
-        MNDW_NETSTAT: '/missing/netstat',
+    const result = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          MNDW_ROOT: root,
+          MNDW_DEVICE_PORT: '8081',
+          MNDW_NETSTAT: '/missing/netstat',
+        },
       },
-    });
+    );
 
     expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
     expect(result.stdout.trim()).toBe('8081');
@@ -591,15 +639,19 @@ exit 139
 
     fixtures.push(root);
 
-    const result = spawnSync('/bin/sh', [devicePortHelper, 'detect', '192.0.2.1'], {
-      encoding: 'utf8',
-      env: {
-        ...process.env,
-        MNDW_ROOT: root,
-        MNDW_ROUTER_PORT: '8081',
-        MNDW_NETSTAT: '/missing/netstat',
+    const result = spawnSync(
+      '/bin/sh',
+      [devicePortHelper, 'detect', '192.0.2.1'],
+      {
+        encoding: 'utf8',
+        env: {
+          ...process.env,
+          MNDW_ROOT: root,
+          MNDW_ROUTER_PORT: '8081',
+          MNDW_NETSTAT: '/missing/netstat',
+        },
       },
-    });
+    );
 
     expect(result.status).not.toBe(0);
   });

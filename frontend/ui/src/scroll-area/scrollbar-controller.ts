@@ -47,6 +47,7 @@ export class ScrollbarController implements ReactiveController {
 
   private release(): void {
     this.detach?.();
+
     this.detach = null;
     this.current = null;
   }

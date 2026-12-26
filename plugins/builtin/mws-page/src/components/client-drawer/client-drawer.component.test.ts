@@ -164,6 +164,7 @@ function setClientNetworks(segments: string[], singleBandSegments: string[] = []
 describe('ClientDrawerComponent', () => {
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     query = vi.fn((paths: readonly {path: string}[]) => Promise.resolve(queryAnswers(paths)));
     setClientSettings = vi.fn(() => Promise.resolve(okResult()));
     refreshNow = vi.fn();
@@ -171,8 +172,11 @@ describe('ClientDrawerComponent', () => {
     confirm = vi.fn(() => Promise.resolve(true));
     roots = signal<MwsNode[]>([]);
     networks = signal({networks: []});
+
     setClientNetworks(['Bridge0']);
+
     testI18n = createTestI18n(enCatalog);
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('client-drawer.component.html')) {
         return Promise.resolve(template);
@@ -240,6 +244,7 @@ describe('ClientDrawerComponent', () => {
     };
 
     checkbox.checked = checked;
+
     checkbox.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
   }
@@ -254,6 +259,7 @@ describe('ClientDrawerComponent', () => {
     };
 
     select.value = value;
+
     select.dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
   }
@@ -268,6 +274,7 @@ describe('ClientDrawerComponent', () => {
     };
 
     input.value = value;
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.detectChanges();
   }
@@ -462,10 +469,13 @@ describe('ClientDrawerComponent', () => {
 
   it('keeps an unsupported band read-only and excludes it from save changes', async () => {
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.interface': {Bridge0: {mac: {band: {mac: MAC, band: '2'}}}},
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.interface': {Bridge0: {mac: {band: {mac: MAC, band: '2'}}}},
+        },
+      ))
     );
 
     const fixture = await render();
@@ -486,16 +496,22 @@ describe('ClientDrawerComponent', () => {
 
   it('keeps stale entries visible, requires a live node choice, and sends the stale delete with the choice', async () => {
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
+        },
+      ))
     );
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [{mac: MAC, cid: EXTENDER_CID}],
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [{mac: MAC, cid: EXTENDER_CID}],
+        },
+      ))
     );
 
     const fixture = await render();
@@ -507,25 +523,34 @@ describe('ClientDrawerComponent', () => {
     setNodeChecked(fixture, EXTENDER_CID, true);
     await fixture.componentInstance.saveSettings();
 
-    expect(setClientSettings).toHaveBeenCalledWith(MAC, {
-      registered: true,
-      zone: {stored: [STALE_CID], chosen: [EXTENDER_CID], nodes: [CONTROLLER_CID, EXTENDER_CID]},
-    });
+    expect(setClientSettings).toHaveBeenCalledWith(
+      MAC,
+      {
+        registered: true,
+        zone: {stored: [STALE_CID], chosen: [EXTENDER_CID], nodes: [CONTROLLER_CID, EXTENDER_CID]},
+      },
+    );
   });
 
   it('saves bands and node limits together, and confirms only when the current node is unchecked', async () => {
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.interface': {Bridge0: {mac: {band: {mac: MAC, band: '0'}}}},
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.interface': {Bridge0: {mac: {band: {mac: MAC, band: '0'}}}},
+        },
+      ))
     );
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [{mac: MAC, cid: CONTROLLER_CID}],
-        'show.sc.interface': {Bridge0: {mac: {band: {mac: MAC, band: '1'}}}},
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [{mac: MAC, cid: CONTROLLER_CID}],
+          'show.sc.interface': {Bridge0: {mac: {band: {mac: MAC, band: '1'}}}},
+        },
+      ))
     );
 
     const fixture = await render();
@@ -540,11 +565,14 @@ describe('ClientDrawerComponent', () => {
       confirmLabel: 'Save anyway',
       cancelLabel: 'Cancel',
     });
-    expect(setClientSettings).toHaveBeenCalledWith(MAC, {
-      registered: true,
-      zone: {stored: [], chosen: [CONTROLLER_CID], nodes: [CONTROLLER_CID, EXTENDER_CID]},
-      bands: [{segment: 'Bridge0', previous: '0', next: '1'}],
-    });
+    expect(setClientSettings).toHaveBeenCalledWith(
+      MAC,
+      {
+        registered: true,
+        zone: {stored: [], chosen: [CONTROLLER_CID], nodes: [CONTROLLER_CID, EXTENDER_CID]},
+        bands: [{segment: 'Bridge0', previous: '0', next: '1'}],
+      },
+    );
   });
 
   it('sends nothing when the current-node confirmation is canceled', async () => {
@@ -564,28 +592,37 @@ describe('ClientDrawerComponent', () => {
     const fixture = await render(true, {connection: 'wired'});
 
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [{mac: MAC, cid: CONTROLLER_CID}],
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [{mac: MAC, cid: CONTROLLER_CID}],
+        },
+      ))
     );
 
     setNodeChecked(fixture, EXTENDER_CID, false);
     await fixture.componentInstance.saveSettings();
 
     expect(confirm).not.toHaveBeenCalled();
-    expect(setClientSettings).toHaveBeenCalledWith(MAC, {
-      registered: true,
-      zone: {stored: [], chosen: [CONTROLLER_CID], nodes: [CONTROLLER_CID, EXTENDER_CID]},
-    });
+    expect(setClientSettings).toHaveBeenCalledWith(
+      MAC,
+      {
+        registered: true,
+        zone: {stored: [], chosen: [CONTROLLER_CID], nodes: [CONTROLLER_CID, EXTENDER_CID]},
+      },
+    );
   });
 
   it('keeps name and fixed IP editable when Wi-Fi limits fail to load', async () => {
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.interface': 'not-an-interface-map',
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.interface': 'not-an-interface-map',
+        },
+      ))
     );
 
     const fixture = await render();
@@ -603,10 +640,13 @@ describe('ClientDrawerComponent', () => {
 
   it('retries only limits and preserves name and fixed-IP drafts', async () => {
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.interface': 'not-an-interface-map',
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.interface': 'not-an-interface-map',
+        },
+      ))
     );
 
     const fixture = await render();
@@ -635,10 +675,13 @@ describe('ClientDrawerComponent', () => {
 
   it('keeps the failed limits section and focus while Retry reads', async () => {
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.interface': 'not-an-interface-map',
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.interface': 'not-an-interface-map',
+        },
+      ))
     );
 
     const fixture = await render();
@@ -694,10 +737,13 @@ describe('ClientDrawerComponent', () => {
 
     setInputValue(fixture, 'static-ip', '192.168.1.40');
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.ip.dhcp.host': {host: [{mac: MAC, ip: '192.168.1.200'}]},
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.ip.dhcp.host': {host: [{mac: MAC, ip: '192.168.1.200'}]},
+        },
+      ))
     );
 
     await fixture.componentInstance.saveSettings();
@@ -726,10 +772,13 @@ describe('ClientDrawerComponent', () => {
     query.mockImplementationOnce((paths: readonly {path: string}[]) => Promise.resolve(queryAnswers(paths)));
     query.mockImplementationOnce((paths: readonly {path: string}[]) => Promise.resolve(queryAnswers(paths)));
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [{mac: MAC, cid: EXTENDER_CID}],
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [{mac: MAC, cid: EXTENDER_CID}],
+        },
+      ))
     );
 
     const fixture = await render();
@@ -763,31 +812,50 @@ describe('ClientDrawerComponent', () => {
 
   it('shows partial failure after name and stale-delete failures without warning for a subset', async () => {
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
+        },
+      ))
     );
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
+        },
+      ))
     );
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
+        },
+      ))
     );
     setClientSettings.mockResolvedValueOnce({
       ok: false,
       steps: [
-        {step: 'set-name', ok: false,
-          status: [{status: 'error', code: '4', ident: 'MwsClient', message: 'name failed'}]},
-        {step: `zone-add-${CONTROLLER_CID}`, ok: true, status: []},
-        {step: `zone-delete-${STALE_CID}`, ok: false,
-          status: [{status: 'error', code: '4', ident: 'MwsZone', message: 'failed'}]},
+        {
+          step: 'set-name',
+          ok: false,
+          status: [{status: 'error', code: '4', ident: 'MwsClient', message: 'name failed'}],
+        },
+        {
+          step: `zone-add-${CONTROLLER_CID}`,
+          ok: true,
+          status: [],
+        },
+        {
+          step: `zone-delete-${STALE_CID}`,
+          ok: false,
+          status: [{status: 'error', code: '4', ident: 'MwsZone', message: 'failed'}],
+        },
       ],
     });
 
@@ -849,29 +917,50 @@ describe('ClientDrawerComponent', () => {
 
   it('treats a stale-delete-only failure as saved and warns when every node is chosen', async () => {
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [{mac: MAC, cid: STALE_CID}],
+        },
+      ))
     );
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
-      Promise.resolve(queryAnswers(paths, {
-        ...defaultAnswers(),
-        'show.sc.mws.zone': [
-          {mac: MAC, cid: STALE_CID},
-          {mac: MAC, cid: CONTROLLER_CID},
-          {mac: MAC, cid: EXTENDER_CID},
-        ],
-      }))
+      Promise.resolve(queryAnswers(
+        paths,
+        {
+          ...defaultAnswers(),
+          'show.sc.mws.zone': [
+            {mac: MAC, cid: STALE_CID},
+            {mac: MAC, cid: CONTROLLER_CID},
+            {mac: MAC, cid: EXTENDER_CID},
+          ],
+        },
+      ))
     );
     setClientSettings.mockResolvedValueOnce({
       ok: false,
       steps: [
-        {step: 'set-name', ok: true, status: []},
-        {step: `zone-add-${CONTROLLER_CID}`, ok: true, status: []},
-        {step: `zone-add-${EXTENDER_CID}`, ok: true, status: []},
-        {step: `zone-delete-${STALE_CID}`, ok: false,
-          status: [{status: 'error', code: '4', ident: 'MwsZone', message: 'failed'}]},
+        {
+          step: 'set-name',
+          ok: true,
+          status: [],
+        },
+        {
+          step: `zone-add-${CONTROLLER_CID}`,
+          ok: true,
+          status: [],
+        },
+        {
+          step: `zone-add-${EXTENDER_CID}`,
+          ok: true,
+          status: [],
+        },
+        {
+          step: `zone-delete-${STALE_CID}`,
+          ok: false,
+          status: [{status: 'error', code: '4', ident: 'MwsZone', message: 'failed'}],
+        },
       ],
     });
 
@@ -934,8 +1023,11 @@ describe('ClientDrawerComponent', () => {
   it('does not refresh client zones when the write fails', async () => {
     setClientSettings.mockResolvedValueOnce({
       ok: false,
-      steps: [{step: 'set-name', ok: false,
-        status: [{status: 'error', code: '4', ident: 'MwsClient', message: 'name failed'}]}],
+      steps: [{
+        step: 'set-name',
+        ok: false,
+        status: [{status: 'error', code: '4', ident: 'MwsClient', message: 'name failed'}],
+      }],
     });
 
     const fixture = await render();
@@ -989,11 +1081,15 @@ describe('ClientDrawerComponent', () => {
     {label: 'a connected client with no IP', connected: true, ip: '0.0.0.0'},
   ])('accepts a fixed IP in any bridge for $label', async ({connected, ip}) => {
     query.mockResolvedValueOnce([
-      {host: [{mac: '02:7d:4a:91:c3:43', ip: '192.168.1.100'}]},
-      {interface: [
-        {id: 'Bridge0', type: 'Bridge', address: '192.168.1.1', mask: '255.255.255.0'},
-        {id: 'Bridge1', type: 'Bridge', address: '192.168.20.1', mask: '255.255.255.0'},
-      ]},
+      {
+        host: [{mac: '02:7d:4a:91:c3:43', ip: '192.168.1.100'}],
+      },
+      {
+        interface: [
+          {id: 'Bridge0', type: 'Bridge', address: '192.168.1.1', mask: '255.255.255.0'},
+          {id: 'Bridge1', type: 'Bridge', address: '192.168.20.1', mask: '255.255.255.0'},
+        ],
+      },
     ]);
 
     const fixture = await render(connected, {ip});
@@ -1029,11 +1125,15 @@ describe('ClientDrawerComponent', () => {
 
   it('validates against the guest bridge segment containing the connected client', async () => {
     query.mockResolvedValueOnce([
-      {host: [{mac: '02:7d:4a:91:c3:43', ip: '192.168.20.100'}]},
-      {interface: [
-        {id: 'Bridge0', type: 'Bridge', address: '192.168.1.1', mask: '255.255.255.0'},
-        {id: 'Bridge1', type: 'Bridge', address: '192.168.20.1', mask: '255.255.255.0'},
-      ]},
+      {
+        host: [{mac: '02:7d:4a:91:c3:43', ip: '192.168.20.100'}],
+      },
+      {
+        interface: [
+          {id: 'Bridge0', type: 'Bridge', address: '192.168.1.1', mask: '255.255.255.0'},
+          {id: 'Bridge1', type: 'Bridge', address: '192.168.20.1', mask: '255.255.255.0'},
+        ],
+      },
     ]);
 
     const fixture = await render(true, {ip: '192.168.20.45'});

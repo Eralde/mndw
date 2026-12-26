@@ -211,6 +211,7 @@ function parseDaemonErrorCodeConstants(source: string): Array<{name: string; cod
       code: match[2],
       description: comments.join(' ').replace(new RegExp(`^${match[1]}\\s+`), ''),
     });
+
     comments.length = 0;
   }
 
@@ -685,11 +686,15 @@ function generateRciSessionStatusCategories(options: GenerateContractsOptions): 
   const jsonPath = join(outputRoot, rciSessionStatusCategoriesPath);
   const daemonRoot = join(options.repoRoot, 'daemon/mndwd');
 
-  execFileSync('go', ['run', './cmd/generate-rci-session-contract', '--output', jsonPath], {
-    cwd: daemonRoot,
-    env: {...process.env, GOCACHE: resolve(options.repoRoot, '.cache/go-build')},
-    stdio: 'pipe',
-  });
+  execFileSync(
+    'go',
+    ['run', './cmd/generate-rci-session-contract', '--output', jsonPath],
+    {
+      cwd: daemonRoot,
+      env: {...process.env, GOCACHE: resolve(options.repoRoot, '.cache/go-build')},
+      stdio: 'pipe',
+    },
+  );
 
   const categories = JSON.parse(readFileSync(jsonPath, 'utf8')) as unknown;
 

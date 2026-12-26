@@ -22,6 +22,7 @@ export class ManifestValidationError extends Error {
     const reason = formattedIssues.map((issue) => `${issue.path}: ${issue.message}`).join('; ');
 
     super(`Invalid manifest for "${pluginName}": ${reason}`);
+
     this.issues = formattedIssues;
   }
 }
@@ -39,11 +40,14 @@ export function validateManifest(data: unknown): PluginManifestOutput {
 
     for (const [key, message] of Object.entries(REMOVED_MANIFEST_KEYS)) {
       if (Object.prototype.hasOwnProperty.call(record, key)) {
-        throw new ManifestValidationError(pluginName, [{
-          code: 'custom',
-          path: [key],
-          message,
-        }]);
+        throw new ManifestValidationError(
+          pluginName,
+          [{
+            code: 'custom',
+            path: [key],
+            message,
+          }],
+        );
       }
     }
 
@@ -55,11 +59,14 @@ export function validateManifest(data: unknown): PluginManifestOutput {
       && hostServices !== null
       && Object.prototype.hasOwnProperty.call(hostServices, '__proto__')
     ) {
-      throw new ManifestValidationError(pluginName, [{
-        code: 'custom',
-        path: ['backend', 'hostServices', '__proto__'],
-        message: 'backend.hostServices contains invalid service name "__proto__"',
-      }]);
+      throw new ManifestValidationError(
+        pluginName,
+        [{
+          code: 'custom',
+          path: ['backend', 'hostServices', '__proto__'],
+          message: 'backend.hostServices contains invalid service name "__proto__"',
+        }],
+      );
     }
 
     const normalized = {...record};

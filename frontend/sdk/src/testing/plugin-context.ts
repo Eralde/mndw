@@ -439,6 +439,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       if (tileSlot === null) {
         tileSlot = document.createElement('div');
         tileSlot.className = 'mndw-grid-tile__slot';
+
         document.body.append(tileSlot);
       }
 
@@ -545,6 +546,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
 
         destroyed = true;
         running = false;
+
         tickers.delete(ticker);
         subject.complete();
       },
@@ -558,48 +560,60 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
 
     return ticker;
   };
-  const storage = Object.freeze(Object.assign(Object.create(null) as PluginContext['storage'], {
-    instance: options.storage?.instance ?? createStorage(),
-    shared: options.storage?.shared ?? createStorage(),
-  }));
+  const storage = Object.freeze(Object.assign(
+    Object.create(null) as PluginContext['storage'],
+    {
+      instance: options.storage?.instance ?? createStorage(),
+      shared: options.storage?.shared ?? createStorage(),
+    },
+  ));
   const interfaces = createTestInterfaces(options.device?.interfaces, abortController.signal, ended);
   const domainOption = options.device?.domain;
   const policies = domainOption === false || (domainOption !== undefined && domainOption.policies === undefined)
     ? undefined
     : createTestPolicies(domainOption?.policies, abortController.signal, ended);
-  const device = Object.freeze(Object.assign(Object.create(null) as PluginContext['device'], {
-    info: options.device?.info ?? createDeviceInfo(),
-    rci: createRciManager(options.device?.rci),
-    interfaces: interfaces.source,
-    ...(domainOption === false
-      ? {}
-      : {domain: Object.freeze(policies === undefined ? {} : {policies: policies.source})}),
-  }));
+  const device = Object.freeze(Object.assign(
+    Object.create(null) as PluginContext['device'],
+    {
+      info: options.device?.info ?? createDeviceInfo(),
+      rci: createRciManager(options.device?.rci),
+      interfaces: interfaces.source,
+      ...(domainOption === false
+        ? {}
+        : {domain: Object.freeze(policies === undefined ? {} : {policies: policies.source})}),
+    },
+  ));
   const appearance = Object.create(null) as PluginContext['appearance'];
 
-  Object.defineProperties(appearance, {
-    theme: {enumerable: true, get: () => theme.value},
-    theme$: {enumerable: true, value: theme.asObservable()},
-    palette: {enumerable: true, get: () => palette.value},
-    palette$: {enumerable: true, value: palette.asObservable()},
-  });
+  Object.defineProperties(
+    appearance,
+    {
+      theme: {enumerable: true, get: () => theme.value},
+      theme$: {enumerable: true, value: theme.asObservable()},
+      palette: {enumerable: true, get: () => palette.value},
+      palette$: {enumerable: true, value: palette.asObservable()},
+    },
+  );
   Object.freeze(appearance);
 
-  const timers = createPluginTimers(abortController.signal, () => {
-    if (options.timers?.createTicker === undefined) {
-      return createTicker();
-    }
+  const timers = createPluginTimers(
+    abortController.signal,
+    () => {
+      if (options.timers?.createTicker === undefined) {
+        return createTicker();
+      }
 
-    const ticker = options.timers.createTicker();
+      const ticker = options.timers.createTicker();
 
-    if (unmounted) {
-      ticker.destroy();
-    } else {
-      injectedTickers.add(ticker);
-    }
+      if (unmounted) {
+        ticker.destroy();
+      } else {
+        injectedTickers.add(ticker);
+      }
 
-    return ticker;
-  });
+      return ticker;
+    },
+  );
   const events: PluginEventFacade = {
     select$: (topics) =>
       options.events === true
@@ -648,40 +662,49 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       };
     },
   };
-  const base = Object.assign(Object.create(null) as Record<string, unknown>, {
-    signal: abortController.signal,
-    navigation,
-    telemetry: createTelemetry(ended, options.telemetry),
-    storage,
-    device,
-    appearance,
-    timers,
-    i18n,
-    instanceId: options.instanceId ?? 'test:1',
-    events,
-    backend: options.backend ?? createBackendClient('test', undefined),
-    // Only the plugin-facing methods; the recording API stays on `fixture.overlay`.
-    overlay: overlay.service,
-    toast: createToastRecorder(toastCalls),
-  });
+  const base = Object.assign(
+    Object.create(null) as Record<string, unknown>,
+    {
+      signal: abortController.signal,
+      navigation,
+      telemetry: createTelemetry(ended, options.telemetry),
+      storage,
+      device,
+      appearance,
+      timers,
+      i18n,
+      instanceId: options.instanceId ?? 'test:1',
+      events,
+      backend: options.backend ?? createBackendClient('test', undefined),
+      // Only the plugin-facing methods; the recording API stays on `fixture.overlay`.
+      overlay: overlay.service,
+      toast: createToastRecorder(toastCalls),
+    },
+  );
 
   let context: PluginContext;
 
   if (options.kind === 'page') {
     const route = options.pageRoute ?? {childPath$: of(''), navigate: async (): Promise<void> => {}};
 
-    context = Object.assign(base, {
-      kind: 'page' as const,
-      navigation: pageNavigation,
-      pageRoute: {...route, childPath$: route.childPath$.pipe(takeUntil(ended.asObservable()))},
-      page,
-    }) as unknown as PagePluginContext;
+    context = Object.assign(
+      base,
+      {
+        kind: 'page' as const,
+        navigation: pageNavigation,
+        pageRoute: {...route, childPath$: route.childPath$.pipe(takeUntil(ended.asObservable()))},
+        page,
+      },
+    ) as unknown as PagePluginContext;
   } else {
-    context = Object.assign(base, {
-      kind: 'widget' as const,
-      setTileTitle,
-      tile,
-    }) as unknown as WidgetPluginContext;
+    context = Object.assign(
+      base,
+      {
+        kind: 'widget' as const,
+        setTileTitle,
+        tile,
+      },
+    ) as unknown as WidgetPluginContext;
   }
 
   return {
@@ -799,13 +822,18 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
 
       unmounted = true;
       tileActions = [];
+
       tileSlot?.remove();
+
       pageActions = [];
+
       pageSlots.end?.remove();
       pageSlots.afterTitle?.remove();
       abortController.abort();
       pendingLeave?.abort();
+
       leaveGuards.length = 0;
+
       overlay.dispose();
 
       for (const ticker of [...tickers]) {

@@ -178,6 +178,7 @@ describe('parseMwsWlanNetworks', () => {
     } catch (error) {
       expect(error).toBeInstanceOf(MwsWlanParseError);
       expect(error).toBeInstanceOf(MwsApiParseError);
+
       message = (error as Error).message;
     }
 

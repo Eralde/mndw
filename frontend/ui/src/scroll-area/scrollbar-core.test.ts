@@ -61,6 +61,7 @@ const mount = (style = 'overflow-y: auto;', layout: Layout = {}, overscroll?: 'c
   const host = document.createElement('div');
 
   host.style.cssText = style;
+
   document.body.append(host);
   lay(host, layout);
 
@@ -81,6 +82,7 @@ const mount = (style = 'overflow-y: auto;', layout: Layout = {}, overscroll?: 'c
 
   // 10 px bars and a 24 px minimum thumb, as the probe element would report.
   part('.probe').getBoundingClientRect = () => rect(10, 24);
+
   scheduler.flush();
   // The frame the activation asked for is still pending; run it so the next mark asks for a fresh one.
   frames.splice(0).forEach((frame) => frame());
@@ -432,6 +434,7 @@ describe('pointer input', () => {
     const track = part('.bar-y .track');
 
     track.getBoundingClientRect = () => ({top: 0, left: 0, right: 10, bottom: 100, width: 10, height: 100}) as DOMRect;
+
     press(track, 'pointerdown', {clientY: 75, pointerType: 'touch'});
 
     expect(host.scrollTop).toBe(0);
@@ -447,6 +450,7 @@ describe('pointer input', () => {
 
     track.getBoundingClientRect = () =>
       ({top: 90, left: 0, right: 190, bottom: 100, width: 190, height: 10}) as DOMRect;
+
     press(track, 'pointerdown', {clientX: 100});
 
     expect(host.scrollLeft).toBeCloseTo(321.05, 1);
@@ -458,6 +462,7 @@ describe('pointer input', () => {
 
     track.getBoundingClientRect = () =>
       ({top: 90, left: 0, right: 190, bottom: 100, width: 190, height: 10}) as DOMRect;
+
     press(track, 'pointerdown', {clientX: 90});
 
     expect(host.scrollLeft).toBeCloseTo(-321.05, 1);

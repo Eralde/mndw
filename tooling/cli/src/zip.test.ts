@@ -156,6 +156,7 @@ function centralDirectoryNames(archive: Uint8Array): string[] {
     const commentLength = archiveView.getUint16(offset + 32, true);
 
     names.push(decoder.decode(archive.subarray(offset + 46, offset + 46 + nameLength)));
+
     offset += 46 + nameLength + extraLength + commentLength;
   }
 
@@ -321,17 +322,20 @@ describe('zipPlugin', () => {
   });
 
   it('forwards cross backend overrides and skips the host build hook', async () => {
-    scaffold(dir, {
-      ...widgetManifest({
-        name: 'cross-zipped-widget',
-        backend: {
-          kind: 'service',
-          protocolVersion: 1,
-          command: 'backend/food',
-          routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
-        },
-      }),
-    });
+    scaffold(
+      dir,
+      {
+        ...widgetManifest({
+          name: 'cross-zipped-widget',
+          backend: {
+            kind: 'service',
+            protocolVersion: 1,
+            command: 'backend/food',
+            routes: [{id: 'food', transport: 'http', method: 'GET', path: 'food'}],
+          },
+        }),
+      },
+    );
     writeFileSync(join(dir, 'package.json'), JSON.stringify({mndw: {backendBuildScript: 'build-backend'}}));
 
     const sourceRoot = mkdtempSync(join(tmpdir(), 'mndw-zip-source-'));
@@ -344,16 +348,19 @@ describe('zipPlugin', () => {
     const runHook = vi.fn(() => ({status: 0}));
 
     try {
-      await zipPlugin(dir, {
-        outDir,
-        output,
-        runBackendBuild: runHook,
-        backendOverride: {
-          target: 'aarch64',
-          sourceRoot,
-          files: [{source: binary, destination: 'backend/food'}],
+      await zipPlugin(
+        dir,
+        {
+          outDir,
+          output,
+          runBackendBuild: runHook,
+          backendOverride: {
+            target: 'aarch64',
+            sourceRoot,
+            files: [{source: binary, destination: 'backend/food'}],
+          },
         },
-      });
+      );
 
       expect(runHook).not.toHaveBeenCalled();
       expect(Object.keys(unzipSync(readFileSync(output)))).toContain('backend/food');
@@ -458,10 +465,13 @@ describe('zipPluginTargets', () => {
   it('writes one archive per target for all', async () => {
     scaffoldGoBackend(dir);
 
-    const result = await zipPluginTargets(dir, {
-      targets: ['aarch64', 'mips', 'mipsel'],
-      backendSpawn: fakeBackendSpawn,
-    });
+    const result = await zipPluginTargets(
+      dir,
+      {
+        targets: ['aarch64', 'mips', 'mipsel'],
+        backendSpawn: fakeBackendSpawn,
+      },
+    );
 
     expect(result.archives.map((archive) => basename(archive.outputPath))).toEqual([
       'sample-widget-aarch64.zip',
@@ -480,11 +490,14 @@ describe('zipPluginTargets', () => {
     scaffoldGoBackend(dir);
 
     await expect(
-      zipPluginTargets(dir, {
-        targets: ['aarch64', 'mips', 'mipsel'],
-        output: 'x.zip',
-        backendSpawn: fakeBackendSpawn,
-      }),
+      zipPluginTargets(
+        dir,
+        {
+          targets: ['aarch64', 'mips', 'mipsel'],
+          output: 'x.zip',
+          backendSpawn: fakeBackendSpawn,
+        },
+      ),
     ).rejects.toThrow('--output cannot be combined with --target all');
   });
 

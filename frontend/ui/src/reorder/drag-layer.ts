@@ -105,20 +105,25 @@ export class DragLayer {
     this.reducedMotion = options.reducedMotion ?? prefersReducedMotion;
     this.root = document.createElement('div');
     this.root.className = 'mndw-reorder-layer';
+
     this.root.setAttribute('aria-hidden', 'true');
     this.root.setAttribute('inert', '');
     this.root.setAttribute('popover', 'manual');
+
     this.line = document.createElement('div');
     this.line.className = 'mndw-reorder-line';
     this.line.hidden = true;
+
     this.root.append(this.line);
 
     if (this.preview !== undefined && sourceRect !== undefined) {
       this.preview.classList.add(PREVIEW_CLASS);
       this.preview.setAttribute('aria-hidden', 'true');
       this.preview.setAttribute('inert', '');
+
       this.preview.style.width ||= `${sourceRect.width ?? sourceRect.right - sourceRect.left}px`;
       this.preview.style.transition = 'none';
+
       this.root.append(this.preview);
     }
 
@@ -224,11 +229,13 @@ export class DragLayer {
 
     if (this.frame !== undefined) {
       window.cancelAnimationFrame(this.frame);
+
       this.frame = undefined;
     }
 
     if (this.timer !== undefined) {
       clearTimeout(this.timer);
+
       this.timer = undefined;
     }
 

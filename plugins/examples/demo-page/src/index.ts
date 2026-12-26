@@ -117,11 +117,16 @@ const mountPage = async (el: HTMLElement, ctx: PluginContext): Promise<PluginIns
 
   ticker.start(1000);
 
-  saveBtn.addEventListener('click', async () => {
-    await ctx.storage.instance.set('count', String(count));
-    notice = {key: 'saved', count};
-    render();
-  });
+  saveBtn.addEventListener(
+    'click',
+    async () => {
+      await ctx.storage.instance.set('count', String(count));
+
+      notice = {key: 'saved', count};
+
+      render();
+    },
+  );
 
   return {
     unmount() {

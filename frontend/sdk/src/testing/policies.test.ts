@@ -71,10 +71,14 @@ describe('policy rules', () => {
     ],
     [
       'duplicate member',
-      [{kind: 'update', id: 'Policy0', members: [
-        {interface: 'wan0', included: true},
-        {interface: 'wan0', included: false},
-      ]}],
+      [{
+        kind: 'update',
+        id: 'Policy0',
+        members: [
+          {interface: 'wan0', included: true},
+          {interface: 'wan0', included: false},
+        ],
+      }],
       makeSnapshot(),
       {change: 0, code: 'DUPLICATE_MEMBER', field: 'members'},
     ],
@@ -114,9 +118,18 @@ describe('stale member validation', () => {
     [
       'rejects a stale member on create and another policy update',
       [
-        {kind: 'create', label: 'New policy', multipath: false, auto: false,
-          members: [{interface: 'wan9', included: true}]},
-        {kind: 'update', id: 'Policy1', members: [{interface: 'wan9', included: true}]},
+        {
+          kind: 'create',
+          label: 'New policy',
+          multipath: false,
+          auto: false,
+          members: [{interface: 'wan9', included: true}],
+        },
+        {
+          kind: 'update',
+          id: 'Policy1',
+          members: [{interface: 'wan9', included: true}],
+        },
       ],
       makeSnapshot({
         policies: [
@@ -165,10 +178,13 @@ describe('policy validation allowances', () => {
   });
 
   it('validates later changes against the policy state left by earlier changes', () => {
-    expect(validate([
-      {kind: 'delete', id: 'Policy0'},
-      {kind: 'update', id: 'Policy0', label: 'Renamed'},
-    ], makeSnapshot())).toContainEqual({change: 1, code: 'UNKNOWN_POLICY', field: 'exists'});
+    expect(validate(
+      [
+        {kind: 'delete', id: 'Policy0'},
+        {kind: 'update', id: 'Policy0', label: 'Renamed'},
+      ],
+      makeSnapshot(),
+    )).toContainEqual({change: 1, code: 'UNKNOWN_POLICY', field: 'exists'});
   });
 
   it('keeps stored members available across sequential updates', () => {
@@ -176,10 +192,13 @@ describe('policy validation allowances', () => {
       policies: [{...POLICY, members: [{interface: 'wan9', included: true}]}],
     });
 
-    expect(validate([
-      {kind: 'update', id: 'Policy0', members: [{interface: 'wan0', included: true}]},
-      {kind: 'update', id: 'Policy0', members: [{interface: 'wan9', included: true}]},
-    ], snapshot)).toEqual([]);
+    expect(validate(
+      [
+        {kind: 'update', id: 'Policy0', members: [{interface: 'wan0', included: true}]},
+        {kind: 'update', id: 'Policy0', members: [{interface: 'wan9', included: true}]},
+      ],
+      snapshot,
+    )).toEqual([]);
   });
 });
 

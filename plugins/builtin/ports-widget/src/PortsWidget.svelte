@@ -213,9 +213,12 @@ async function saveName(
       return null;
     }
 
-    context.toast.success($translator.t('details.saved'), {
-      key: 'port-name-saved',
-    });
+    context.toast.success(
+      $translator.t('details.saved'),
+      {
+        key: 'port-name-saved',
+      },
+    );
 
     if (result.kind === 'written-not-reread') {
       // The write and the save went through; writing again would change nothing, only a read is missing.
@@ -274,7 +277,9 @@ function showTooltip(portId: string): void {
   }
 
   closeTooltip();
+
   tooltipPortId = portId;
+
   fetchHotspot(portId);
 }
 
@@ -363,6 +368,7 @@ function scrollFocusedElement(element: HTMLElement): void {
 function onPortFocus(port: Switchport, element: HTMLElement): void {
   portFocusId = port.id;
   focusedPortId = port.id;
+
   scrollFocusedElement(element);
   showTooltip(port.id);
 }
@@ -381,6 +387,7 @@ function onPortBlur(portId: string): void {
 
 function onPointerEnter(portId: string): void {
   hoveredPortId = portId;
+
   showTooltip(portId);
 }
 
@@ -438,6 +445,7 @@ function moveFocus(
   }
 
   event.preventDefault();
+
   const target = positions[targetIndex].port;
   const widget = (event.currentTarget as HTMLElement | null)?.closest(
     '[data-ports-widget]',
@@ -495,9 +503,11 @@ onMount(() => {
 
   return () => {
     disposed = true;
+
     collections.unsubscribe();
     subscription.unsubscribe();
     ticker.stop();
+
     hotspotRequest += 1;
   };
 });

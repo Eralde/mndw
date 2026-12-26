@@ -16,6 +16,7 @@ export function mount(root: HTMLElement): void {
 
   chart.setAttribute('value-label', 'Traffic per minute');
   chart.setAttribute('aria-label', 'Traffic per minute over ten minutes');
+
   chart.style.width = '100%';
   void import('@mndw/ui').then(({formatSpeed, getSpeedUpperLimit}) => {
     chart.valueFormatter = formatSpeed;
@@ -25,6 +26,7 @@ export function mount(root: HTMLElement): void {
       rows: [{label: 'Rate', value: formatSpeed(samples[0]?.value ?? 0)}],
     });
     chart.points = points;
+
     root.appendChild(chart);
   });
 }

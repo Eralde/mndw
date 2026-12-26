@@ -29,6 +29,7 @@ class FakeSocket {
 
   public emitClose(): void {
     this.readyState = 3;
+
     this.onclose?.({} as CloseEvent);
   }
 }
@@ -43,6 +44,7 @@ function createBackend(
       const socket = new FakeSocket();
 
       socket.readyState = readyState;
+
       sockets.push(socket);
 
       return socket as unknown as WebSocket;
@@ -87,6 +89,7 @@ describe('TraceClient', () => {
 
     if (socket !== undefined) {
       socket.readyState = 1;
+
       socket.onopen?.(new Event('open'));
     }
 

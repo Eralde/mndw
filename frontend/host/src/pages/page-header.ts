@@ -147,11 +147,14 @@ export function createPageHeader(options: CreatePageHeaderOptions): PageHeader {
 
     actions?.clear();
     disposeMenuOverlay?.();
+
     actions = undefined;
     disposeMenuOverlay = undefined;
+
     actionsElement?.remove();
     afterTitleSlot?.remove();
     endSlot?.remove();
+
     actionsElement = null;
     afterTitleSlot = null;
     endSlot = null;
@@ -172,9 +175,12 @@ export function createPageHeader(options: CreatePageHeaderOptions): PageHeader {
 
     actionsElement = header.ownerDocument.createElement('div');
     actionsElement.className = 'mndw-page-frame__actions mndw-header-actions';
+
     actionsElement.setAttribute('role', 'group');
     actionsElement.setAttribute('aria-labelledby', title.id);
+
     actionsElement.hidden = true;
+
     end.append(actionsElement);
 
     const overlayBundle = createPluginOverlayService(
@@ -212,6 +218,7 @@ export function createPageHeader(options: CreatePageHeaderOptions): PageHeader {
       const owner = {};
 
       clearOwnedContent(activeOwner ?? owner);
+
       activeOwner = owner;
       activePluginName = ownerPluginName;
 
@@ -233,7 +240,9 @@ export function createPageHeader(options: CreatePageHeaderOptions): PageHeader {
           }
 
           createActionGroup(ownerPluginName);
+
           currentActions = nextActions;
+
           actions?.setActions(nextActions);
         },
         useHeaderSlot: (placement): HTMLElement => {
@@ -246,6 +255,7 @@ export function createPageHeader(options: CreatePageHeaderOptions): PageHeader {
               afterTitleSlot = header.ownerDocument.createElement('div');
               afterTitleSlot.className = 'mndw-page-frame__slot mndw-page-frame__slot--after-title';
               afterTitleSlot.dataset.theme = currentTheme;
+
               afterTitle.append(afterTitleSlot);
             }
 
@@ -256,6 +266,7 @@ export function createPageHeader(options: CreatePageHeaderOptions): PageHeader {
             endSlot = header.ownerDocument.createElement('div');
             endSlot.className = 'mndw-page-frame__slot mndw-page-frame__slot--end';
             endSlot.dataset.theme = currentTheme;
+
             end.append(endSlot);
           }
 

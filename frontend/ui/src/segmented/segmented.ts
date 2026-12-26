@@ -100,14 +100,17 @@ export class MndwSegmented extends LitElement {
   declare public invalid: boolean;
   declare public name: string;
 
-  private readonly formState = new FormAssociatedController(this, {
-    isExplicitlyDisabled: () => this.disabled,
-    onReset: () => this.resetForm(),
-    onStateRestore: (state) => this.restoreFormState(state),
-    onDisabledChange: () => {
-      this.requestUpdate();
+  private readonly formState = new FormAssociatedController(
+    this,
+    {
+      isExplicitlyDisabled: () => this.disabled,
+      onReset: () => this.resetForm(),
+      onStateRestore: (state) => this.restoreFormState(state),
+      onDisabledChange: () => {
+        this.requestUpdate();
+      },
     },
-  });
+  );
   private owned: MndwSegment[] = [];
   private ownsAriaLabel = false;
   private ownedAriaLabel: string | null = null;
@@ -115,6 +118,7 @@ export class MndwSegmented extends LitElement {
 
   constructor() {
     super();
+
     this.value = '';
     this.size = 'md';
     this.layout = 'row';
@@ -123,6 +127,7 @@ export class MndwSegmented extends LitElement {
     this.required = false;
     this.invalid = false;
     this.name = '';
+
     this.addEventListener('click', this.onClick);
     this.addEventListener('keydown', this.onKeyDown);
   }
@@ -139,6 +144,7 @@ export class MndwSegmented extends LitElement {
     super.disconnectedCallback();
     this.removeEventListener(MNDW_SEGMENT_CHANGE_EVENT, this.onSegmentChange);
     this.releaseSegments(this.owned);
+
     this.owned = [];
   }
 
@@ -250,6 +256,7 @@ export class MndwSegmented extends LitElement {
     if (this.label) {
       if (this.ownsAriaLabel || current === null) {
         this.setAttribute('aria-label', this.label);
+
         this.ownsAriaLabel = true;
         this.ownedAriaLabel = this.label;
       }
@@ -259,6 +266,7 @@ export class MndwSegmented extends LitElement {
 
     if (this.ownsAriaLabel) {
       this.removeAttribute('aria-label');
+
       this.ownsAriaLabel = false;
       this.ownedAriaLabel = null;
     }
@@ -352,6 +360,7 @@ export class MndwSegmented extends LitElement {
     const changed = this.value !== segment.value;
 
     this.value = segment.value;
+
     segment.focus();
 
     if (changed) {

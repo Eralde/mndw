@@ -62,6 +62,7 @@ function setDescription(container: HTMLElement, value: string): void {
   const input = element<HTMLInputElement>(container, 'description');
 
   input.value = value;
+
   input.dispatchEvent(new Event('input', {bubbles: true}));
   flushSync();
 }

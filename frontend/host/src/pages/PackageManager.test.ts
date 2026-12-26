@@ -61,6 +61,7 @@ describe('PackageManager', () => {
 
   beforeEach(() => {
     host = document.createElement('div');
+
     document.body.appendChild(host);
   });
 
@@ -157,10 +158,25 @@ describe('PackageManager', () => {
 
   it('updates row selection, indeterminate select-all, and filter tabs through UI components', async () => {
     const packages = [
-      {name: 'installed', version: '1.0.0', status: 'installed', description: 'Installed package'},
-      {name: 'pending', version: '1.0.0', status: 'available', description: 'Pending package'},
-      {name: 'update', version: '1.0.0', newVersion: '2.0.0', status: 'update_available',
-        description: 'Update package'},
+      {
+        name: 'installed',
+        version: '1.0.0',
+        status: 'installed',
+        description: 'Installed package',
+      },
+      {
+        name: 'pending',
+        version: '1.0.0',
+        status: 'available',
+        description: 'Pending package',
+      },
+      {
+        name: 'update',
+        version: '1.0.0',
+        newVersion: '2.0.0',
+        status: 'update_available',
+        description: 'Update package',
+      },
     ] satisfies PackageEntry[];
 
     mockList.mockResolvedValue({packages, metadataUpdatedAt: null});
@@ -174,9 +190,12 @@ describe('PackageManager', () => {
     const filterTabs = host.querySelector<HTMLElement & {value: string}>('.filter-row mndw-tabs');
 
     filterTabs?.dispatchEvent(
-      new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
-        detail: {value: 'all'},
-      }),
+      new CustomEvent(
+        MNDW_TAB_CHANGE_EVENT,
+        {
+          detail: {value: 'all'},
+        },
+      ),
     );
     flushSync();
     await vi.waitFor(() => expect(host.querySelector('.badge-available')).not.toBeNull());
@@ -213,9 +232,12 @@ describe('PackageManager', () => {
     const tabs = host.querySelector<HTMLElement & {value: string}>('.filter-row mndw-tabs');
 
     tabs?.dispatchEvent(
-      new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
-        detail: {value: 'updates'},
-      }),
+      new CustomEvent(
+        MNDW_TAB_CHANGE_EVENT,
+        {
+          detail: {value: 'updates'},
+        },
+      ),
     );
     flushSync();
     await (host.querySelector('mndw-table') as HTMLElement & {updateComplete: Promise<unknown>}).updateComplete;
@@ -262,8 +284,10 @@ describe('PackageManager', () => {
         throw new Error('expected package search input shadow root');
       }
 
-      const arrowLeft = new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, composed: true,
-        cancelable: true});
+      const arrowLeft = new KeyboardEvent(
+        'keydown',
+        {key: 'ArrowLeft', bubbles: true, composed: true, cancelable: true},
+      );
       const end = new KeyboardEvent('keydown', {key: 'End', bubbles: true, composed: true, cancelable: true});
 
       innerInput.dispatchEvent(arrowLeft);
@@ -288,10 +312,25 @@ describe('PackageManager', () => {
     await router.navigate(packageManagerPath('packages'));
     mockList.mockResolvedValue({
       packages: [
-        {name: 'installed', version: '1.0.0', status: 'installed', description: 'Installed package'},
-        {name: 'available', version: '1.0.0', status: 'available', description: 'Available package'},
-        {name: 'update', version: '1.0.0', newVersion: '2.0.0', status: 'update_available',
-          description: 'Update package'},
+        {
+          name: 'installed',
+          version: '1.0.0',
+          status: 'installed',
+          description: 'Installed package',
+        },
+        {
+          name: 'available',
+          version: '1.0.0',
+          status: 'available',
+          description: 'Available package',
+        },
+        {
+          name: 'update',
+          version: '1.0.0',
+          newVersion: '2.0.0',
+          status: 'update_available',
+          description: 'Update package',
+        },
       ],
       metadataUpdatedAt: null,
     });
@@ -318,8 +357,10 @@ describe('PackageManager', () => {
         throw new Error('expected package filter tabs');
       }
 
-      const arrowLeft = new KeyboardEvent('keydown', {key: 'ArrowLeft', bubbles: true, composed: true,
-        cancelable: true});
+      const arrowLeft = new KeyboardEvent(
+        'keydown',
+        {key: 'ArrowLeft', bubbles: true, composed: true, cancelable: true},
+      );
 
       installedTab.dispatchEvent(arrowLeft);
       flushSync();
@@ -474,9 +515,12 @@ describe('PackageManager', () => {
       const tabs = host.querySelector<HTMLElement>('.filter-row mndw-tabs');
 
       tabs?.dispatchEvent(
-        new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
-          detail: {value: 'updates'},
-        }),
+        new CustomEvent(
+          MNDW_TAB_CHANGE_EVENT,
+          {
+            detail: {value: 'updates'},
+          },
+        ),
       );
       flushSync();
       expect(table.rows.map((row) => row.name)).toEqual(['beta']);
@@ -487,9 +531,12 @@ describe('PackageManager', () => {
       expect(mockInfo).toHaveBeenCalledTimes(1);
 
       tabs?.dispatchEvent(
-        new CustomEvent(MNDW_TAB_CHANGE_EVENT, {
-          detail: {value: 'installed'},
-        }),
+        new CustomEvent(
+          MNDW_TAB_CHANGE_EVENT,
+          {
+            detail: {value: 'installed'},
+          },
+        ),
       );
       flushSync();
       await (host.querySelector('mndw-table') as HTMLElement & {updateComplete: Promise<unknown>}).updateComplete;

@@ -7,6 +7,7 @@ const LOG_LEVELS = new Set<LogLevel>(['Info', 'Warning', 'Error', 'Critical', 'D
 export class SystemLogParseError extends Error {
   public constructor(message: string) {
     super(message);
+
     this.name = 'SystemLogParseError';
   }
 }

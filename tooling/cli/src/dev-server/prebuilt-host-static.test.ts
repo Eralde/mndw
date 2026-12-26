@@ -46,15 +46,21 @@ async function requestRaw(
       headers.origin = options.origin;
     }
 
-    const req = request({hostname: url.hostname, port: url.port, path, headers}, (response) => {
-      let body = '';
+    const req = request(
+      {hostname: url.hostname, port: url.port, path, headers},
+      (response) => {
+        let body = '';
 
-      response.setEncoding('utf8');
-      response.on('data', (chunk: string) => {
-        body += chunk;
-      });
-      response.on('end', () => resolve({status: response.statusCode ?? 0, body, headers: response.headers}));
-    });
+        response.setEncoding('utf8');
+        response.on(
+          'data',
+          (chunk: string) => {
+            body += chunk;
+          },
+        );
+        response.on('end', () => resolve({status: response.statusCode ?? 0, body, headers: response.headers}));
+      },
+    );
 
     req.on('error', reject);
     req.end();

@@ -44,19 +44,22 @@ afterEach(async () => {
 
 describe('checkTarball', () => {
   it('accepts a package with declared imports and existing JavaScript targets', async () => {
-    const tarball = await makeTarball({
-      name: '@mndw/fixture',
-      version: '1.0.0',
-      type: 'module',
-      exports: {'.': {types: './dist/index.d.ts', default: './dist/index.js'}},
-      main: './dist/index.js',
-      types: './dist/index.d.ts',
-      dependencies: {dep: '^1.0.0'},
-    }, {
-      'package/dist/index.js':
-        'import {readFileSync} from \'node:fs\'; import {value} from \'dep\'; import {self} from \'@mndw/fixture/subpath\'; export {readFileSync, value, self};',
-      'package/dist/index.d.ts': 'import type {Value} from \'dep\'; export type {Value};',
-    });
+    const tarball = await makeTarball(
+      {
+        name: '@mndw/fixture',
+        version: '1.0.0',
+        type: 'module',
+        exports: {'.': {types: './dist/index.d.ts', default: './dist/index.js'}},
+        main: './dist/index.js',
+        types: './dist/index.d.ts',
+        dependencies: {dep: '^1.0.0'},
+      },
+      {
+        'package/dist/index.js':
+          'import {readFileSync} from \'node:fs\'; import {value} from \'dep\'; import {self} from \'@mndw/fixture/subpath\'; export {readFileSync, value, self};',
+        'package/dist/index.d.ts': 'import type {Value} from \'dep\'; export type {Value};',
+      },
+    );
 
     await expect(checkTarball(tarball)).resolves.toEqual([]);
   });
@@ -89,11 +92,14 @@ describe('checkTarball', () => {
   });
 
   it('reports undeclared package imports from declaration files', async () => {
-    const tarball = await makeTarball({name: '@scope/fixture'}, {
-      'package/dist/index.d.ts': 'import type {X} from \'@scope/undeclared\'; export type {X};',
-      'package/dist/other.js': 'import {X} from \'@scope/undeclared/subpath\'; export {X};',
-      'package/dist/lazy.mjs': 'export const load = () => import(\'@scope/undeclared/dynamic\');',
-    });
+    const tarball = await makeTarball(
+      {name: '@scope/fixture'},
+      {
+        'package/dist/index.d.ts': 'import type {X} from \'@scope/undeclared\'; export type {X};',
+        'package/dist/other.js': 'import {X} from \'@scope/undeclared/subpath\'; export {X};',
+        'package/dist/lazy.mjs': 'export const load = () => import(\'@scope/undeclared/dynamic\');',
+      },
+    );
 
     const problems = await checkTarball(tarball);
 
@@ -105,9 +111,12 @@ describe('checkTarball', () => {
   });
 
   it('does not treat JavaScript strings as import declarations', async () => {
-    const tarball = await makeTarball({name: '@mndw/fixture'}, {
-      'package/dist/parser.js': 'const parserProbe = "import").prop("package"; export {parserProbe};',
-    });
+    const tarball = await makeTarball(
+      {name: '@mndw/fixture'},
+      {
+        'package/dist/parser.js': 'const parserProbe = "import").prop("package"; export {parserProbe};',
+      },
+    );
 
     await expect(checkTarball(tarball)).resolves.toEqual([]);
   });
@@ -125,9 +134,13 @@ describe('checkTarball', () => {
   });
 
   it('reports bin targets without executable mode', async () => {
-    const tarball = await makeTarball({name: '@mndw/mndwd-darwin-arm64', bin: {mndwd: './bin/mndwd'}}, {
-      'package/bin/mndwd': 'binary',
-    }, {'package/bin/mndwd': 0o644});
+    const tarball = await makeTarball(
+      {name: '@mndw/mndwd-darwin-arm64', bin: {mndwd: './bin/mndwd'}},
+      {
+        'package/bin/mndwd': 'binary',
+      },
+      {'package/bin/mndwd': 0o644},
+    );
 
     await expect(checkTarball(tarball)).resolves.toMatchObject([{kind: 'non-executable-bin'}]);
   });

@@ -117,10 +117,22 @@ describe('mws summary widget instance', () => {
     const columnWidth = 80;
     const rowHeights = [{grid: 2, height: 50}, {grid: 3, height: 110}, {grid: 4, height: 170}];
     const locales = [
-      {locale: 'en', catalog: enCatalog, nodes: 'Nodes online', clients: 'Clients', open: 'Open MWS',
-        update: 'Firmware update available: 1'},
-      {locale: 'ru', catalog: ruCatalog, nodes: 'Узлы в сети', clients: 'Клиенты', open: 'Открыть MWS',
-        update: 'Доступно обновление прошивки: 1'},
+      {
+        locale: 'en',
+        catalog: enCatalog,
+        nodes: 'Nodes online',
+        clients: 'Clients',
+        open: 'Open MWS',
+        update: 'Firmware update available: 1',
+      },
+      {
+        locale: 'ru',
+        catalog: ruCatalog,
+        nodes: 'Узлы в сети',
+        clients: 'Клиенты',
+        open: 'Открыть MWS',
+        update: 'Доступно обновление прошивки: 1',
+      },
     ];
 
     for (const locale of locales) {
@@ -197,6 +209,7 @@ describe('mws summary widget instance', () => {
     expect(queue.mock.calls.map(([query]) => query.path)).toEqual(['show.mws.member', 'show.device-list']);
 
     updateAvailable = false;
+
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(() => {
       expect(el.querySelector('.problem-line')).toBeNull();
@@ -204,6 +217,7 @@ describe('mws summary widget instance', () => {
     expect(el.querySelector('.summary-value--warning')).not.toBeNull();
 
     offlineMember = false;
+
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(() => {
       expect(el.textContent).toContain('All fine');

@@ -144,6 +144,7 @@ function handleSubmit(e: Event): void {
   error = '';
 
   loginSubscription?.unsubscribe();
+
   loginSubscription = services.rci.loginDetailed(username, password).subscribe({
     next(result) {
       if (result.success) {
@@ -162,6 +163,7 @@ function handleSubmit(e: Event): void {
           // authenticated flips true), so the retry affordances go to appState: the next
           // LoginPage mount prefills the username and shows the error. Password never leaves.
           resetToLogin(services.toast);
+
           appState.loginError = hostT('login.connection-failed');
           appState.loginUsername = submittedUsername;
         });

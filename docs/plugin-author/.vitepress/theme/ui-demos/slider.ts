@@ -8,9 +8,11 @@ export function mount(root: HTMLElement): void {
   slider.setAttribute('max', '20');
   slider.setAttribute('step', '5');
   slider.setAttribute('value', '10');
+
   slider.valueFormatter = (value): string => {
     return `${value} dBm`;
   };
+
   field.appendChild(slider);
   root.appendChild(field);
 }

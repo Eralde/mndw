@@ -20,6 +20,7 @@ export function createPluginLifetime(): PluginLifetime {
       }
 
       ended = true;
+
       endedSubject.next();
       endedSubject.complete();
     },
@@ -45,6 +46,7 @@ export function hostValue$<T>(
       const unsubscribe = unsubscribeHost;
 
       unsubscribeHost = undefined;
+
       unsubscribe?.();
     };
     const lifetimeSubscription = lifetime.ended$.subscribe(() => {
@@ -85,6 +87,7 @@ export function hostSignal$(
       const unsubscribe = unsubscribeHost;
 
       unsubscribeHost = undefined;
+
       unsubscribe?.();
     };
     const lifetimeSubscription = lifetime.ended$.subscribe(() => {

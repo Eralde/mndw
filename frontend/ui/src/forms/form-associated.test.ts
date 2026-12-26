@@ -89,11 +89,14 @@ function createHarness(): Harness {
 
   Object.defineProperty(host, 'attachInternals', {value: () => internals});
 
-  const controller = new FormAssociatedController(host, {
-    isExplicitlyDisabled: () => explicitDisabled.value,
-    onReset: restored,
-    onStateRestore: vi.fn(),
-  });
+  const controller = new FormAssociatedController(
+    host,
+    {
+      isExplicitlyDisabled: () => explicitDisabled.value,
+      onReset: restored,
+      onStateRestore: vi.fn(),
+    },
+  );
 
   return {host, internals, controller, explicitDisabled, restored};
 }
@@ -109,10 +112,13 @@ describe('FormAssociatedController', () => {
     expect(harness.controller.effectiveDisabled).toBe(false);
 
     harness.explicitDisabled.value = true;
+
     expect(harness.controller.effectiveDisabled).toBe(true);
 
     harness.controller.formDisabledCallback(true);
+
     harness.explicitDisabled.value = false;
+
     expect(harness.controller.effectiveDisabled).toBe(true);
 
     harness.controller.formDisabledCallback(false);
@@ -121,12 +127,15 @@ describe('FormAssociatedController', () => {
 
   it('notifies controls when effective disabled state changes', () => {
     const onDisabledChange = vi.fn();
-    const controller = new FormAssociatedController(harness.host, {
-      isExplicitlyDisabled: () => harness.explicitDisabled.value,
-      onReset: vi.fn(),
-      onStateRestore: vi.fn(),
-      onDisabledChange,
-    });
+    const controller = new FormAssociatedController(
+      harness.host,
+      {
+        isExplicitlyDisabled: () => harness.explicitDisabled.value,
+        onReset: vi.fn(),
+        onStateRestore: vi.fn(),
+        onDisabledChange,
+      },
+    );
 
     controller.formDisabledCallback(true);
     expect(onDisabledChange).toHaveBeenLastCalledWith(true);
@@ -156,11 +165,14 @@ describe('FormAssociatedController', () => {
 
   it('forwards state restore callbacks', () => {
     const onStateRestore = vi.fn();
-    const controller = new FormAssociatedController(harness.host, {
-      isExplicitlyDisabled: () => false,
-      onReset: vi.fn(),
-      onStateRestore,
-    });
+    const controller = new FormAssociatedController(
+      harness.host,
+      {
+        isExplicitlyDisabled: () => false,
+        onReset: vi.fn(),
+        onStateRestore,
+      },
+    );
 
     controller.formStateRestoreCallback('saved', 'restore');
 

@@ -35,6 +35,7 @@ const widgetModule: MndwPlugin = {
     const content = document.createElement('p');
 
     content.textContent = 'Dashboard persistence fixture widget';
+
     container.append(content);
 
     return {unmount: (): void => content.remove()};
@@ -47,6 +48,7 @@ registry.register({entry: widgetEntry, module: widgetModule});
 setPluginLoadListOutcome('ok');
 applyPluginListSnapshot([widgetEntry]);
 setPluginLoadState(widgetName, 'loaded');
+
 appState.locale = 'en';
 appState.pluginLoadError = null;
 
@@ -60,7 +62,10 @@ if (app === null || overlay === null) {
 }
 
 mount(OverlayHost, {target: overlay, props: {runtime: services.overlayRuntime}});
-mount(DashboardPage, {
-  target: app,
-  context: createHostServicesContext({...services, registry}),
-});
+mount(
+  DashboardPage,
+  {
+    target: app,
+    context: createHostServicesContext({...services, registry}),
+  },
+);

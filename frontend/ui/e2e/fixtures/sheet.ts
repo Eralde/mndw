@@ -14,8 +14,10 @@ for (let index = 1; index <= optionCount; index++) {
 
   option.value = `option-${index}`;
   option.textContent = `Interface ${index}`;
+
   select.appendChild(option);
 }
 
 document.body.appendChild(select);
+
 document.documentElement.dataset.ready = 'true';

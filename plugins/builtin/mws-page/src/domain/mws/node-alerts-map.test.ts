@@ -50,10 +50,14 @@ const security: WlanSecurity = {networks: [wpa3Network], radiusSegments: new Set
 
 describe('alertsByNode', () => {
   const forest = (): MwsNode[] => [
-    node('ctl', {isController: true, capabilities: {wpa3: false}, deviceErrors: ['ignored']}, [
-      node('a', {capabilities: {wpa3: false}}, [node('deep', {deleted: true})]),
-      node('b', {capabilities: {wpa3: true}}),
-    ]),
+    node(
+      'ctl',
+      {isController: true, capabilities: {wpa3: false}, deviceErrors: ['ignored']},
+      [
+        node('a', {capabilities: {wpa3: false}}, [node('deep', {deleted: true})]),
+        node('b', {capabilities: {wpa3: true}}),
+      ],
+    ),
   ];
 
   it('lists the nodes that have alerts, at any depth, and leaves out the others', () => {

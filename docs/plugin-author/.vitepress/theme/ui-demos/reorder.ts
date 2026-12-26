@@ -7,7 +7,10 @@ interface DemoRow {
 }
 
 const rows: DemoRow[] = [
-  {id: 'status', label: 'Status'},
+  {
+    id: 'status',
+    label: 'Status',
+  },
   {
     id: 'network',
     label: 'Home network',
@@ -17,7 +20,10 @@ const rows: DemoRow[] = [
       {id: 'internet', label: 'Internet'},
     ],
   },
-  {id: 'log', label: 'System log'},
+  {
+    id: 'log',
+    label: 'System log',
+  },
 ];
 
 const STYLE = `
@@ -211,12 +217,15 @@ export function mount(root: HTMLElement): () => void {
     }
 
     renderList(list);
+
     attached = attachReorder(list, {onMove});
+
     root.append(style, list);
   });
 
   return (): void => {
     disposed = true;
+
     attached?.detach();
   };
 }

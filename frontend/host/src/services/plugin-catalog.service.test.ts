@@ -11,10 +11,15 @@ import {
 } from './plugin-catalog.service.js';
 import {createPluginLifetime} from '../runtime/plugin-lifetime.js';
 
-const source = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
-  defaultLocale: 'en',
-  locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
-});
+const source = createPluginCatalogSource(
+  'demo',
+  '1.2.3',
+  '/plugins/demo',
+  {
+    defaultLocale: 'en',
+    locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+  },
+);
 
 const nativeSetTimeout = globalThis.setTimeout;
 const nativeQueueMicrotask = globalThis.queueMicrotask;
@@ -133,9 +138,12 @@ describe('plugin catalog loading', () => {
 
     expect(seen).toEqual(['en:Hello']);
 
-    catalogService.commitPluginCatalogGeneration(generation, () => {
-      activeLocale = 'ru';
-    });
+    catalogService.commitPluginCatalogGeneration(
+      generation,
+      () => {
+        activeLocale = 'ru';
+      },
+    );
 
     expect(seen).toEqual(['en:Hello', 'ru:Привет']);
     lifetime.end();
@@ -167,9 +175,12 @@ describe('plugin catalog loading', () => {
 
     await generation.promise;
 
-    catalogService.commitPluginCatalogGeneration(generation, () => {
-      activeLocale = 'ru';
-    });
+    catalogService.commitPluginCatalogGeneration(
+      generation,
+      () => {
+        activeLocale = 'ru';
+      },
+    );
 
     expect(seen).toEqual(['en:primary:Hello', 'ru:default:Hello']);
     lifetime.end();
@@ -177,6 +188,7 @@ describe('plugin catalog loading', () => {
 
   it('loads catalogs when browser timers require the global receiver', async () => {
     vi.stubGlobal('setTimeout', receiverSensitiveSetTimeout);
+
     catalogService = createPluginCatalogService({fetchCatalog: () => Promise.resolve({title: 'Hello'})});
 
     const cell = catalogService.createPluginCatalogCell(source, 'en');
@@ -256,6 +268,7 @@ describe('plugin catalog loading', () => {
     const fetcher = vi.fn(() => Promise.resolve({title: 'Hello'}));
 
     catalogService = createPluginCatalogService({fetchCatalog: fetcher});
+
     await catalogService.loadInitialPluginCatalog(catalogService.createPluginCatalogCell(source, 'en'), 'en');
     await catalogService.loadInitialPluginCatalog(catalogService.createPluginCatalogCell(source, 'en'), 'en');
 
@@ -309,10 +322,15 @@ describe('plugin catalog loading', () => {
 
 describe('plugin catalog generation', () => {
   it('keeps the loaded catalog when a locale switch is abandoned during the initial load', async () => {
-    const ruDefaultSource = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
-      defaultLocale: 'ru',
-      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
-    });
+    const ruDefaultSource = createPluginCatalogSource(
+      'demo',
+      '1.2.3',
+      '/plugins/demo',
+      {
+        defaultLocale: 'ru',
+        locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+      },
+    );
 
     if (ruDefaultSource === undefined) {
       throw new Error('test source was not created');
@@ -347,10 +365,15 @@ describe('plugin catalog generation', () => {
   });
 
   it('keeps a newer locale when the initial load settles after a locale switch', async () => {
-    const ruDefaultSource = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
-      defaultLocale: 'ru',
-      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
-    });
+    const ruDefaultSource = createPluginCatalogSource(
+      'demo',
+      '1.2.3',
+      '/plugins/demo',
+      {
+        defaultLocale: 'ru',
+        locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'},
+      },
+    );
 
     if (ruDefaultSource === undefined) {
       throw new Error('test source was not created');
@@ -389,10 +412,15 @@ describe('plugin catalog generation', () => {
   });
 
   it('does not emit a superseded locale when a newer generation commits', async () => {
-    const extendedSource = createPluginCatalogSource('demo', '1.2.3', '/plugins/demo', {
-      defaultLocale: 'en',
-      locales: {en: 'i18n/en.json', ru: 'i18n/ru.json', de: 'i18n/de.json'},
-    });
+    const extendedSource = createPluginCatalogSource(
+      'demo',
+      '1.2.3',
+      '/plugins/demo',
+      {
+        defaultLocale: 'en',
+        locales: {en: 'i18n/en.json', ru: 'i18n/ru.json', de: 'i18n/de.json'},
+      },
+    );
 
     if (extendedSource === undefined) {
       throw new Error('test source was not created');
@@ -429,9 +457,12 @@ describe('plugin catalog generation', () => {
     const current = catalogService.preparePluginCatalogGeneration('de');
 
     await current.promise;
-    catalogService.commitPluginCatalogGeneration(current, () => {
-      activeLocale = 'de';
-    });
+    catalogService.commitPluginCatalogGeneration(
+      current,
+      () => {
+        activeLocale = 'de';
+      },
+    );
 
     expect(seen).toEqual(['en', 'de']);
     lifetime.end();
@@ -455,9 +486,12 @@ describe('plugin catalog generation', () => {
     const generation = catalogService.preparePluginCatalogGeneration('ru');
 
     await generation.promise;
-    catalogService.commitPluginCatalogGeneration(generation, () => {
-      activeLocale = 'ru';
-    });
+    catalogService.commitPluginCatalogGeneration(
+      generation,
+      () => {
+        activeLocale = 'ru';
+      },
+    );
 
     expect(seen).toEqual(['en']);
   });
@@ -465,6 +499,7 @@ describe('plugin catalog generation', () => {
   it('settles generations when browser microtasks require the global receiver', async () => {
     vi.stubGlobal('setTimeout', receiverSensitiveSetTimeout);
     vi.stubGlobal('queueMicrotask', receiverSensitiveQueueMicrotask);
+
     catalogService = createPluginCatalogService({fetchCatalog: () => Promise.resolve({title: 'Hello'})});
 
     const cell = catalogService.createPluginCatalogCell(source, 'en');
@@ -508,9 +543,12 @@ describe('plugin catalog generation', () => {
     expect(first.readCurrentState().hostLocale).toBe('en');
     expect(late.readCurrentState().hostLocale).toBe('en');
 
-    catalogService.commitPluginCatalogGeneration(generation, () => {
-      expect(callbacks).toEqual([]);
-    });
+    catalogService.commitPluginCatalogGeneration(
+      generation,
+      () => {
+        expect(callbacks).toEqual([]);
+      },
+    );
 
     expect(first.readCurrentState().hostLocale).toBe('ru');
     expect(late.readCurrentState().hostLocale).toBe('ru');
@@ -541,14 +579,18 @@ describe('plugin catalog generation', () => {
       await generation.promise;
       catalogService.commitPluginCatalogGeneration(generation, () => {});
 
-      await vi.waitFor(() => {
-        expect(late.readCurrentState()).toMatchObject({hostLocale: 'ru', primaryCatalog: {title: 'Привет'}});
-      }, {timeout: 200});
+      await vi.waitFor(
+        () => {
+          expect(late.readCurrentState()).toMatchObject({hostLocale: 'ru', primaryCatalog: {title: 'Привет'}});
+        },
+        {timeout: 200},
+      );
     },
   );
 
   it('enforces one shared bounded deadline', async () => {
     vi.useFakeTimers();
+
     catalogService = createPluginCatalogService({fetchCatalog: () => new Promise(() => {})});
 
     const cell = catalogService.createPluginCatalogCell(source, 'en');

@@ -34,11 +34,14 @@ describe('overlay focus restoration on close', () => {
     bundle = createPluginOverlayService('probe', 'probe:1', runtime);
     service = bundle.service;
     root = document.createElement('div');
+
     document.body.appendChild(root);
+
     host = mount(OverlayHost, {target: root, props: {runtime}});
 
     opener = document.createElement('button');
     elsewhere = document.createElement('button');
+
     document.body.append(opener, elsewhere);
     opener.focus();
   });
@@ -52,6 +55,7 @@ describe('overlay focus restoration on close', () => {
     }
 
     await unmount(host);
+
     document.body.innerHTML = '';
   });
 

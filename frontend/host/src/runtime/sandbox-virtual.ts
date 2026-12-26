@@ -49,6 +49,7 @@ export function scheduleSandboxReload(
     }
 
     reloadScheduled = true;
+
     queueMicrotask(() => {
       reloadScheduled = false;
 
@@ -104,10 +105,12 @@ export function scheduleSandboxReload(
   return {
     plugin: (module) => {
       pendingPlugin = {received: true, value: module};
+
       scheduleReload();
     },
     manifest: (module) => {
       pendingManifest = {received: true, value: module};
+
       scheduleReload();
     },
   };
@@ -125,10 +128,16 @@ export function setupSandboxHmr(
 
   const updates = scheduleSandboxReload(services, imports, isCurrent);
 
-  hot.accept('virtual:sandbox-plugin', (module) => {
-    updates.plugin(module);
-  });
-  hot.accept('virtual:sandbox-manifest', (module) => {
-    updates.manifest(module);
-  });
+  hot.accept(
+    'virtual:sandbox-plugin',
+    (module) => {
+      updates.plugin(module);
+    },
+  );
+  hot.accept(
+    'virtual:sandbox-manifest',
+    (module) => {
+      updates.manifest(module);
+    },
+  );
 }

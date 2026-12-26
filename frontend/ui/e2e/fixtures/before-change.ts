@@ -76,27 +76,41 @@ dialog.addEventListener(
 
 function close(): void {
   dialog.hidden = true;
+
   toggle.focus();
 }
 
-toggle.addEventListener('mndwbeforechange', (event) => {
-  event.preventDefault();
-  window.__beforeChange.before += 1;
-  dialog.hidden = false;
-  armed = false;
-  // The host mounts its dialog and moves focus a task later; so does this.
-  setTimeout(() => required(initialFocus).focus(), 0);
-});
+toggle.addEventListener(
+  'mndwbeforechange',
+  (event) => {
+    event.preventDefault();
 
-required('cancel').addEventListener('click', () => {
-  window.__beforeChange.cancelled += 1;
-  close();
-});
+    window.__beforeChange.before += 1;
+    dialog.hidden = false;
+    armed = false;
 
-required('confirm').addEventListener('click', () => {
-  window.__beforeChange.confirmed += 1;
-  toggle.checked = false;
-  close();
-});
+    // The host mounts its dialog and moves focus a task later; so does this.
+    setTimeout(() => required(initialFocus).focus(), 0);
+  },
+);
+
+required('cancel').addEventListener(
+  'click',
+  () => {
+    window.__beforeChange.cancelled += 1;
+
+    close();
+  },
+);
+
+required('confirm').addEventListener(
+  'click',
+  () => {
+    window.__beforeChange.confirmed += 1;
+    toggle.checked = false;
+
+    close();
+  },
+);
 
 document.documentElement.dataset.ready = 'true';

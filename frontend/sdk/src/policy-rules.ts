@@ -309,6 +309,7 @@ export function validate(changes: readonly PolicyChange[], snapshot: PolicySnaps
 
     if (knownChange.kind === 'delete' && ids?.has(knownChange.id) === true) {
       ids.delete(knownChange.id);
+
       policies = policies?.filter((policy) => policy.id !== knownChange.id) ?? null;
     } else if (knownChange.kind === 'update' && policies !== null) {
       policies = policies.map((policy) => {

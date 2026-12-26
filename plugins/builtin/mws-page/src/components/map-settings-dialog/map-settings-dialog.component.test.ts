@@ -154,6 +154,7 @@ describe('MapSettingsDialogComponent', () => {
 
     if (good !== null) {
       good.value = '-10';
+
       good.dispatchEvent(new Event('input', {bubbles: true}));
     }
 
@@ -164,11 +165,13 @@ describe('MapSettingsDialogComponent', () => {
 
     if (good !== null) {
       good.value = '-50';
+
       good.dispatchEvent(new Event('input', {bubbles: true}));
     }
 
     if (fair !== null) {
       fair.value = '-75';
+
       fair.dispatchEvent(new Event('input', {bubbles: true}));
     }
 
@@ -189,6 +192,7 @@ describe('MapSettingsDialogComponent', () => {
 
     if (threshold !== null) {
       threshold.value = '0';
+
       threshold.dispatchEvent(new Event('input', {bubbles: true}));
     }
 
@@ -200,11 +204,13 @@ describe('MapSettingsDialogComponent', () => {
 
     if (threshold !== null) {
       threshold.value = '85';
+
       threshold.dispatchEvent(new Event('input', {bubbles: true}));
     }
 
     if (interval !== null) {
       interval.value = '10';
+
       interval.dispatchEvent(new Event('change', {bubbles: true}));
     }
 

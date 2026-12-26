@@ -226,15 +226,19 @@ describe('where the engine has element reflection', () => {
   it('aria-describedby is set as elements on the inner button and no text is folded into the name', async () => {
     const stored = new WeakMap<object, Element[] | null>();
 
-    Object.defineProperty(HTMLButtonElement.prototype, PROPERTY, {
-      configurable: true,
-      get(this: object) {
-        return stored.get(this) ?? null;
+    Object.defineProperty(
+      HTMLButtonElement.prototype,
+      PROPERTY,
+      {
+        configurable: true,
+        get(this: object) {
+          return stored.get(this) ?? null;
+        },
+        set(this: object, value: Element[] | null) {
+          stored.set(this, value);
+        },
       },
-      set(this: object, value: Element[] | null) {
-        stored.set(this, value);
-      },
-    });
+    );
 
     try {
       const element = await mount(
@@ -261,15 +265,19 @@ describe('where the engine has element reflection, a target added later', () => 
   it('is assigned to the inner button once it exists', async () => {
     const stored = new WeakMap<object, Element[] | null>();
 
-    Object.defineProperty(HTMLButtonElement.prototype, 'ariaControlsElements', {
-      configurable: true,
-      get(this: object) {
-        return stored.get(this) ?? null;
+    Object.defineProperty(
+      HTMLButtonElement.prototype,
+      'ariaControlsElements',
+      {
+        configurable: true,
+        get(this: object) {
+          return stored.get(this) ?? null;
+        },
+        set(this: object, value: Element[] | null) {
+          stored.set(this, value);
+        },
       },
-      set(this: object, value: Element[] | null) {
-        stored.set(this, value);
-      },
-    });
+    );
 
     try {
       const element = await mount('<mndw-button aria-controls="late-panel">Go</mndw-button>', MNDW_BUTTON_TAG);
@@ -345,6 +353,7 @@ describe('ids resolve in the host\'s own tree', () => {
     const container = document.createElement('div');
 
     document.body.append(container);
+
     container.attachShadow({mode: 'open'}).innerHTML = markup;
 
     const button = container.shadowRoot?.querySelector<HTMLElement>('mndw-button');

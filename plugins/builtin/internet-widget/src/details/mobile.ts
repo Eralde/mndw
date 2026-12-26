@@ -70,7 +70,10 @@ export const MOBILE_ROWS: readonly DetailRow[] = [
       return simStates.has(state) ? format.t(`detail.sim.${state}`) : state;
     },
   },
-  {id: 'connection-state', value: ({conn}) => textOf(showValue(conn.root, 'connection-state'))},
+  {
+    id: 'connection-state',
+    value: ({conn}) => textOf(showValue(conn.root, 'connection-state')),
+  },
   ...IP_ROWS,
   ...TRAFFIC_ROWS,
 ];

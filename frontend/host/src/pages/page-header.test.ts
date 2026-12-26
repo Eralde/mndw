@@ -20,6 +20,7 @@ function createHeader(): {
   const end = document.createElement('div');
 
   title.textContent = 'Page title';
+
   header.append(title, afterTitle, end);
   document.body.append(header);
 

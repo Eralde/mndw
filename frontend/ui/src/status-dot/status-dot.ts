@@ -68,16 +68,21 @@ export class MndwStatusDot extends LitElement {
   declare public state: MndwStatusDotState;
   declare public label: string;
 
-  private readonly localeController = new LocaleController(this, {
-    applyLocale: (): void => this.requestUpdate(),
-  });
+  private readonly localeController = new LocaleController(
+    this,
+    {
+      applyLocale: (): void => this.requestUpdate(),
+    },
+  );
   private readonly internals: ElementInternals | null;
 
   constructor() {
     super();
+
     this.state = 'neutral';
     this.label = '';
     this.internals = typeof this.attachInternals === 'function' ? this.attachInternals() : null;
+
     this.syncAria();
   }
 

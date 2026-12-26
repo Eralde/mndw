@@ -42,9 +42,12 @@ describe('mndwbeforechange', () => {
     const host = document.createElement('mndw-switch');
     const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
-    host.addEventListener('mndwbeforechange', (event) => {
-      void Promise.resolve().then(() => event.preventDefault());
-    });
+    host.addEventListener(
+      'mndwbeforechange',
+      (event) => {
+        void Promise.resolve().then(() => event.preventDefault());
+      },
+    );
 
     expect(dispatchBeforeChange(host, true)).toBe(true);
     await Promise.resolve();
@@ -63,9 +66,12 @@ describe('mndwbeforechange', () => {
     let captured: Event | undefined;
 
     root.append(host);
-    host.addEventListener('mndwbeforechange', (event) => {
-      captured = event;
-    });
+    host.addEventListener(
+      'mndwbeforechange',
+      (event) => {
+        captured = event;
+      },
+    );
     dispatchBeforeChange(host, true);
     captured?.preventDefault();
 

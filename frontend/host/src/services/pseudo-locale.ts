@@ -65,11 +65,14 @@ function accent(value: string): string {
 
 /** Deterministic dev-only pseudo localization: accents, expansion, and visible brackets. */
 export function pseudoLocalize(value: string): string {
-  const expanded = value.replace(/\b\w+\b/g, (word) => {
-    const padding = '~'.repeat(Math.max(1, Math.ceil(word.length * 0.35)));
+  const expanded = value.replace(
+    /\b\w+\b/g,
+    (word) => {
+      const padding = '~'.repeat(Math.max(1, Math.ceil(word.length * 0.35)));
 
-    return `${word}${padding}`;
-  });
+      return `${word}${padding}`;
+    },
+  );
 
   return `[${accent(expanded)}]`;
 }

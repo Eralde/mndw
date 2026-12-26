@@ -168,14 +168,17 @@ export class MndwSlider extends LitElement {
   declare public invalid: boolean;
   declare public name: string;
 
-  private readonly formState = new FormAssociatedController(this, {
-    isExplicitlyDisabled: () => this.disabled,
-    onReset: () => this.resetForm(),
-    onStateRestore: (state) => this.restoreFormState(state),
-    onDisabledChange: () => {
-      this.requestUpdate();
+  private readonly formState = new FormAssociatedController(
+    this,
+    {
+      isExplicitlyDisabled: () => this.disabled,
+      onReset: () => this.resetForm(),
+      onStateRestore: (state) => this.restoreFormState(state),
+      onDisabledChange: () => {
+        this.requestUpdate();
+      },
     },
-  });
+  );
   private readonly labelController = new FormLabelController(this);
   private readonly localeController = new LocaleController(this);
   private dragPointer: number | null = null;
@@ -183,6 +186,7 @@ export class MndwSlider extends LitElement {
 
   constructor() {
     super();
+
     this.value = DEFAULT_MIN;
     this.size = 'md';
     this.min = DEFAULT_MIN;
@@ -192,6 +196,7 @@ export class MndwSlider extends LitElement {
     this.required = false;
     this.invalid = false;
     this.name = '';
+
     this.addEventListener('keydown', this.onKeyDown);
     this.addEventListener('pointerdown', this.onPointerDown);
   }
@@ -255,6 +260,7 @@ export class MndwSlider extends LitElement {
     this.setAttribute('aria-valuemax', String(this.max));
     this.setAttribute('aria-orientation', 'horizontal');
     this.setAttribute('aria-disabled', String(effectiveDisabled));
+
     this.tabIndex = effectiveDisabled ? -1 : 0;
 
     if (this.valueFormatter) {
@@ -441,8 +447,10 @@ export class MndwSlider extends LitElement {
     }
 
     event.preventDefault();
+
     this.dragPointer = event.pointerId;
     this.dragBaseline = this.value;
+
     this.focus();
 
     // Capture keeps hover and selection sane while dragging; the window listeners below are what
@@ -481,6 +489,7 @@ export class MndwSlider extends LitElement {
     const pointerId = this.dragPointer;
 
     this.dragPointer = null;
+
     window.removeEventListener('pointermove', this.onPointerMove);
     window.removeEventListener('pointerup', this.onPointerUp);
     window.removeEventListener('pointercancel', this.onPointerUp);
@@ -516,6 +525,7 @@ export class MndwSlider extends LitElement {
     }
 
     this.value = next;
+
     dispatchNativeInput(this);
 
     return true;

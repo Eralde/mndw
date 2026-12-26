@@ -9,11 +9,14 @@ let disconnectSpy: ReturnType<typeof vi.spyOn>;
 
 beforeEach(() => {
   scrollWidth = 100;
+
   TestResizeObserver.reset();
   vi.stubGlobal('ResizeObserver', TestResizeObserver);
+
   disconnectSpy = vi.spyOn(MutationObserver.prototype, 'disconnect');
   element = document.createElement('span');
   element.textContent = 'text';
+
   Object.defineProperty(element, 'scrollWidth', {get: () => scrollWidth});
   Object.defineProperty(element, 'clientWidth', {get: () => 100});
   document.body.appendChild(element);
@@ -43,6 +46,7 @@ describe('watchTruncation', () => {
     expect(onChange).toHaveBeenLastCalledWith(false);
 
     scrollWidth = 200;
+
     TestResizeObserver.instances[0]?.resize(100);
     expect(onChange).toHaveBeenLastCalledWith(true);
   });
@@ -51,8 +55,10 @@ describe('watchTruncation', () => {
     const onChange = vi.fn();
 
     attach(onChange);
+
     scrollWidth = 200;
     element.textContent = 'a longer text';
+
     await Promise.resolve();
 
     expect(onChange).toHaveBeenLastCalledWith(true);
@@ -71,6 +77,7 @@ describe('watchTruncation', () => {
 
     scrollWidth = 200;
     element.textContent = 'changed after teardown';
+
     await Promise.resolve();
 
     expect(onChange).not.toHaveBeenCalled();

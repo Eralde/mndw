@@ -288,10 +288,14 @@ describe('auditPx', () => {
 
     await writeFile(join(root, 'fixture.css'), 'padding: 12px;\n', 'utf8');
 
-    const result = spawnSync(process.execPath, [join(root, 'build/scripts/audit-px.mjs'), root], {
-      cwd: root,
-      encoding: 'utf8',
-    });
+    const result = spawnSync(
+      process.execPath,
+      [join(root, 'build/scripts/audit-px.mjs'), root],
+      {
+        cwd: root,
+        encoding: 'utf8',
+      },
+    );
 
     expect(result.status).toBe(1);
     expect(result.stderr).toContain('fixture.css:1:');

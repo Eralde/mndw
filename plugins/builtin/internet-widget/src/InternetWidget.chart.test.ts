@@ -150,6 +150,7 @@ describe('InternetWidget traffic chart', () => {
     expect(harness.target.querySelector('.internet-widget__stale')).toBeNull();
 
     failing = true;
+
     await tick();
 
     // The snapshot read worked, the traffic read did not: the same single notice as for a failed snapshot read.
@@ -160,6 +161,7 @@ describe('InternetWidget traffic chart', () => {
     expect(harness.target.querySelectorAll('.connection-card')).toHaveLength(3);
 
     failing = false;
+
     await tick();
 
     expect(harness.target.querySelector('.internet-widget__stale')).toBeNull();
@@ -342,6 +344,7 @@ describe('InternetWidget traffic chart', () => {
     expect(chartOf(harness, WIFI)?.series[0]?.data ?? []).toHaveLength(0);
 
     usable = true;
+
     await tick();
 
     expect(clockReads(harness)).toBe(2);

@@ -25,10 +25,13 @@ function mountWarnings(lockValue: HostLock | null = lock): HTMLElement {
 
   document.body.appendChild(target);
 
-  component = mount(InstallVersionWarnings, {
-    target,
-    props: lockValue === null ? {} : {lock: lockValue},
-  });
+  component = mount(
+    InstallVersionWarnings,
+    {
+      target,
+      props: lockValue === null ? {} : {lock: lockValue},
+    },
+  );
 
   flushSync();
 
@@ -46,6 +49,7 @@ function warning(kind: InstallVersionWarning['kind'], name: string): InstallVers
 
 beforeEach(() => {
   appState.locale = 'en';
+
   getInstallVersionWarnings.mockReset();
   getInstallVersionWarnings.mockReturnValue([]);
 });
@@ -53,6 +57,7 @@ beforeEach(() => {
 afterEach(async () => {
   if (component !== undefined) {
     await unmount(component);
+
     component = undefined;
   }
 

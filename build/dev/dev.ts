@@ -43,13 +43,16 @@ async function defaultPackBuiltinPlugins(repoRoot: string): Promise<void> {
     const child = crossSpawn('pnpm', ['build-builtin-plugins', '--dev'], {cwd: repoRoot, stdio: 'inherit'});
 
     child.on('error', rejectPack);
-    child.on('exit', (code) => {
-      if (code === 0) {
-        resolvePack();
-      } else {
-        rejectPack(new Error(`pnpm build-builtin-plugins --dev exited with code ${code ?? 'unknown'}`));
-      }
-    });
+    child.on(
+      'exit',
+      (code) => {
+        if (code === 0) {
+          resolvePack();
+        } else {
+          rejectPack(new Error(`pnpm build-builtin-plugins --dev exited with code ${code ?? 'unknown'}`));
+        }
+      },
+    );
   });
 }
 
@@ -199,23 +202,32 @@ export function watchBuiltinPlugins(options: BuiltinWatchOptions, deps: BuiltinW
   const loadManifest = deps.readManifest ?? readManifest;
   const {paths: sourcePaths, accept} = buildWatchPaths(options.pluginNames, options.sourceRoot, loadManifest);
   const buildFrontend = deps.buildFrontend ?? ((name) =>
-    buildBuiltinFrontend(name, {
-      sourceRoot: options.sourceRoot,
-      distRoot: options.distRoot,
-      development,
-    }));
+    buildBuiltinFrontend(
+      name,
+      {
+        sourceRoot: options.sourceRoot,
+        distRoot: options.distRoot,
+        development,
+      },
+    ));
   const buildBackend = deps.buildBackend ?? ((name) =>
-    buildBuiltinBackend(name, {
-      sourceRoot: options.sourceRoot,
-      distRoot: options.distRoot,
-      development,
-    }));
+    buildBuiltinBackend(
+      name,
+      {
+        sourceRoot: options.sourceRoot,
+        distRoot: options.distRoot,
+        development,
+      },
+    ));
   const buildOne = deps.buildOne ?? ((name) =>
-    buildBuiltinOne(name, {
-      sourceRoot: options.sourceRoot,
-      distRoot: options.distRoot,
-      development,
-    }));
+    buildBuiltinOne(
+      name,
+      {
+        sourceRoot: options.sourceRoot,
+        distRoot: options.distRoot,
+        development,
+      },
+    ));
   const watchBackend = deps.watchBackend ?? watchAndBuild;
   const restartService = deps.restartService ?? defaultRestartService;
   const touchSentinel = deps.touchSentinel ?? (() => undefined);
@@ -252,11 +264,14 @@ export function watchBuiltinPlugins(options: BuiltinWatchOptions, deps: BuiltinW
 
       const restartResults = await Promise.all(servicePlugins.map(async (plugin) => {
         try {
-          return await restartService({
-            daemonUrl: options.daemonUrl,
-            pluginName: plugin.name,
-            timeoutMs: 5_000,
-          }, {fetch: fetchImpl});
+          return await restartService(
+            {
+              daemonUrl: options.daemonUrl,
+              pluginName: plugin.name,
+              timeoutMs: 5_000,
+            },
+            {fetch: fetchImpl},
+          );
         } catch {
           return false;
         }
@@ -298,61 +313,77 @@ export async function runDev(deps: DevDeps = {}): Promise<void> {
   const watchDeps: BuiltinWatchDeps = {
     watchBackend: deps.watchBackend,
     buildFrontend: deps.buildFrontend ?? ((name) =>
-      buildBuiltinFrontend(name, {
-        sourceRoot: builtinSourceRoot,
-        distRoot: builtinDir,
-        development: true,
-        repoRoot,
-      })),
+      buildBuiltinFrontend(
+        name,
+        {
+          sourceRoot: builtinSourceRoot,
+          distRoot: builtinDir,
+          development: true,
+          repoRoot,
+        },
+      )),
     buildBackend: deps.buildBackend ?? ((name) =>
-      buildBuiltinBackend(name, {
-        sourceRoot: builtinSourceRoot,
-        distRoot: builtinDir,
-        development: true,
-        repoRoot,
-      })),
+      buildBuiltinBackend(
+        name,
+        {
+          sourceRoot: builtinSourceRoot,
+          distRoot: builtinDir,
+          development: true,
+          repoRoot,
+        },
+      )),
     buildOne: deps.buildOne ?? ((name) =>
-      buildBuiltinOne(name, {
-        sourceRoot: builtinSourceRoot,
-        distRoot: builtinDir,
-        development: true,
-        repoRoot,
-      })),
+      buildBuiltinOne(
+        name,
+        {
+          sourceRoot: builtinSourceRoot,
+          distRoot: builtinDir,
+          development: true,
+          repoRoot,
+        },
+      )),
     readManifest: deps.readManifest,
     restartService: deps.restartService,
     fetch: deps.session?.fetch,
   };
 
-  await runDevSession({
-    repoRoot,
-    daemon: {
-      command: 'go',
-      args: ['run', './cmd/mndwd'],
-      cwd: resolve(repoRoot, 'daemon', 'mndwd'),
+  await runDevSession(
+    {
+      repoRoot,
+      daemon: {
+        command: 'go',
+        args: ['run', './cmd/mndwd'],
+        cwd: resolve(repoRoot, 'daemon', 'mndwd'),
+      },
+      listen: '127.0.0.1:9090',
+      daemonUrl: DAEMON_URL,
+      builtinDir,
+      dataDir,
+      userDir,
+      env,
+      hostDevice: env.MNDW_HOST_DEVICE,
+      isReady: () => true,
+      createWatcher: ({daemonUrl, touchSentinel}) => {
+        return watchBuiltinPlugins(
+          {
+            sourceRoot: builtinSourceRoot,
+            distRoot: builtinDir,
+            pluginNames,
+            daemonUrl,
+            development: true,
+          },
+          {...watchDeps, touchSentinel},
+        );
+      },
     },
-    listen: '127.0.0.1:9090',
-    daemonUrl: DAEMON_URL,
-    builtinDir,
-    dataDir,
-    userDir,
-    env,
-    hostDevice: env.MNDW_HOST_DEVICE,
-    isReady: () => true,
-    createWatcher: ({daemonUrl, touchSentinel}) => {
-      return watchBuiltinPlugins({
-        sourceRoot: builtinSourceRoot,
-        distRoot: builtinDir,
-        pluginNames,
-        daemonUrl,
-        development: true,
-      }, {...watchDeps, touchSentinel});
-    },
-  }, deps.session);
+    deps.session,
+  );
 }
 
 if (isMainModule(import.meta.url, process.argv[1])) {
   void runDev().catch((error: unknown) => {
     console.error(error);
+
     process.exitCode = 1;
   });
 }

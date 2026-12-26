@@ -54,8 +54,10 @@ describe('NodeSettingsComponent saved output', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     setName = vi.fn(() => Promise.resolve(okResult()));
     setUpdateChannel = vi.fn(() => Promise.resolve(okResult()));
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('node-settings.component.html')) {
         return Promise.resolve(settingsTemplate);
@@ -94,6 +96,7 @@ describe('NodeSettingsComponent saved output', () => {
     const control = fixture.nativeElement.querySelector(`[data-field="${field}"]`) as HTMLElement & {value: string};
 
     control.value = value;
+
     control.dispatchEvent(new Event(event, {bubbles: true}));
     fixture.detectChanges();
   }

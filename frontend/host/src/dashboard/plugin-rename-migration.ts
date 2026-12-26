@@ -181,6 +181,7 @@ function collectInstanceMigrationPlan(
 
     if (oldInstance !== null) {
       oldInstanceIds.add(oldInstance.instanceId);
+
       maximumCounter = Math.max(maximumCounter, counterFromInstanceId(oldName, oldInstance.instanceId) ?? 0);
     }
 
@@ -199,11 +200,13 @@ function collectInstanceMigrationPlan(
 
       if (parsedId?.pluginName === oldName) {
         oldInstanceIds.add(instanceIdForCounter(oldName, parsedId.counter));
+
         maximumCounter = Math.max(maximumCounter, parsedId.counter);
       }
 
       if (parsedId?.pluginName === newName) {
         occupiedNewIds.add(instanceIdForCounter(newName, parsedId.counter));
+
         maximumCounter = Math.max(maximumCounter, parsedId.counter);
       }
     }

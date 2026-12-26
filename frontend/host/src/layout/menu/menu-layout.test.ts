@@ -139,11 +139,14 @@ describe('menuLayoutSchema', () => {
   it('counts items and separators at every level as entries and groups only as groups', () => {
     // 32 groups with 3 children each and 32 top-level entries: 128 entries, 32 groups.
     const filled = (extraChildren: number): MenuLayoutV1 => {
-      const groups = Array.from({length: MENU_LIMITS.maxGroups}, (_, index) => {
-        const count = 3 + (index === 0 ? extraChildren : 0);
+      const groups = Array.from(
+        {length: MENU_LIMITS.maxGroups},
+        (_, index) => {
+          const count = 3 + (index === 0 ? extraChildren : 0);
 
-        return group(`a${index}`, Array.from({length: count}, (_unused, child) => item(`c${index}x${child}`)));
-      });
+          return group(`a${index}`, Array.from({length: count}, (_unused, child) => item(`c${index}x${child}`)));
+        },
+      );
       const top = Array.from({length: MENU_LIMITS.maxGroups}, (_, index) => sep(`t${index}`));
 
       return layout(...groups, ...top);

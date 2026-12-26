@@ -372,6 +372,7 @@ describe('createAppRouter', () => {
     expect(canLeave).toHaveBeenCalledTimes(2);
 
     pages = [];
+
     routerService.refresh(injectedRegistry);
     await vi.waitFor(() => {
       expect(readNotFoundReason(router?.route.state)?.key).toBe('not-found.plugin-unavailable');
@@ -389,6 +390,7 @@ describe('createAppRouter', () => {
     const anchor = document.createElement('a');
 
     anchor.href = '/settings?node=007#details';
+
     document.body.appendChild(anchor);
     await router.navigate('/draft');
     leaveGuards.register('draft-page', Symbol('draft-page'), {canLeave});
@@ -505,12 +507,14 @@ describe('createAppRouter', () => {
     expect(window.location.hash).toBe('#details');
 
     pages = [page('new-page', 'New page', '/new')];
+
     routerService.refresh(injectedRegistry);
     expect(router.pluginPages.baseRouteOf('new-page')).toBe('/new');
     await router.navigate('/new', {search: {node: '007'}, hash: '#details'});
     expect(router.route.pathname).toBe('/new');
 
     pages = [];
+
     routerService.refresh(injectedRegistry);
     await vi.waitFor(() => expect(readNotFoundReason(router.route.state)?.key).toBe('not-found.plugin-unavailable'));
     expect(readNotFoundReason(router.route.state)?.key).toBe('not-found.plugin-unavailable');
@@ -518,6 +522,7 @@ describe('createAppRouter', () => {
     expect(routerService.pageRouteDefinitions(injectedRegistry)).toEqual([]);
 
     pages = [page('new-page', 'New page', '/new')];
+
     routerService.refresh(injectedRegistry);
     await vi.waitFor(() => expect(readNotFoundReason(router.route.state)).toBeUndefined());
     expect(resolvePageRoute(router.route.pathname, router.pluginPages)?.name).toBe('new-page');
@@ -526,6 +531,7 @@ describe('createAppRouter', () => {
     expect(readNotFoundReason(router.route.state)).toBeUndefined();
 
     pages = [];
+
     routerService.refresh(injectedRegistry);
     await vi.waitFor(() => expect(readNotFoundReason(router.route.state)?.key).toBe('not-found.plugin-unavailable'));
     await router.navigate('/');
@@ -549,6 +555,7 @@ describe('createAppRouter', () => {
     const navigate = vi.spyOn(router, 'navigate');
 
     pages = [page('later-page', 'Later page', '/later')];
+
     routerService.refresh(injectedRegistry);
 
     expect(navigate).toHaveBeenCalledWith('/later', {replace: true, search: '?node=007', hash: '#details'});
@@ -576,6 +583,7 @@ describe('createAppRouter', () => {
     const navigate = vi.spyOn(router, 'navigate');
 
     pages = [page('b-page', 'B page', '/later')];
+
     routerService.refresh(injectedRegistry);
 
     expect(navigate).toHaveBeenCalledOnce();
@@ -601,6 +609,7 @@ describe('createAppRouter', () => {
     const navigate = vi.spyOn(router, 'navigate');
 
     pages = [...pages, page('other-page', 'Other page', '/other')];
+
     routerService.refresh(injectedRegistry);
 
     expect(navigate).not.toHaveBeenCalled();
@@ -617,6 +626,7 @@ describe('createAppRouter', () => {
     const navigate = vi.spyOn(router, 'navigate');
 
     pages = [page('other-page', 'Other page', '/other')];
+
     routerService.refresh(injectedRegistry);
 
     expect(navigate).not.toHaveBeenCalled();

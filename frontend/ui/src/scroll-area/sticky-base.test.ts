@@ -26,6 +26,7 @@ const stubLayout = (offset: number, scrollerWidth = 100): void => {
 afterEach(() => {
   vi.restoreAllMocks();
   resetStickyBase();
+
   document.body.innerHTML = '';
 });
 

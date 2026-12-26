@@ -31,6 +31,7 @@ export function createRemovalHoverGuard(root: HTMLElement): RemovalHoverGuard {
   const release = (): void => {
     armed = false;
     armedAt = undefined;
+
     root.classList.remove(REMOVAL_HOVER_GUARD_CLASS);
   };
 
@@ -60,10 +61,12 @@ export function createRemovalHoverGuard(root: HTMLElement): RemovalHoverGuard {
 
       armed = true;
       armedAt = last;
+
       root.classList.add(REMOVAL_HOVER_GUARD_CLASS);
     },
     dispose: (): void => {
       disposed = true;
+
       window.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('pointermove', onPointer, true);
       window.removeEventListener('keydown', release, true);

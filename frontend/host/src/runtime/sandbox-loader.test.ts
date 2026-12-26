@@ -81,6 +81,7 @@ beforeEach(() => {
   (window as unknown as {happyDOM: {settings: {disableCSSFileLoading: boolean}}})
     .happyDOM.settings.disableCSSFileLoading = true;
   errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+
   vi.spyOn(console, 'log').mockImplementation(() => {});
   replacePluginLoadStates([]);
   setPluginLoadListOutcome('pending');
@@ -145,10 +146,13 @@ describe('manifestToListEntry', () => {
   });
 
   it('passes the manifest catalog descriptor and dev-served base through the boundary', () => {
-    const entry = manifestToListEntry({
-      ...widgetManifest,
-      i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
-    } as never, '/@fs/repo/plugins/demo');
+    const entry = manifestToListEntry(
+      {
+        ...widgetManifest,
+        i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}},
+      } as never,
+      '/@fs/repo/plugins/demo',
+    );
 
     expect(entry.i18n).toEqual({defaultLocale: 'en', locales: {en: 'i18n/en.json'}});
     expect(entry.catalogBaseUrl).toBe('/@fs/repo/plugins/demo');
@@ -216,6 +220,7 @@ describe('loadSandboxPlugin dashboard state', () => {
 
         return new Promise((_resolve, reject) => {
           rejectRetry = reject;
+
           retryImportStarted();
         });
       },
@@ -290,9 +295,12 @@ describe('loadSandboxPlugin', () => {
     const generation = catalogService.preparePluginCatalogGeneration('ru');
 
     await generation.promise;
-    catalogService.commitPluginCatalogGeneration(generation, () => {
-      appState.locale = 'ru';
-    });
+    catalogService.commitPluginCatalogGeneration(
+      generation,
+      () => {
+        appState.locale = 'ru';
+      },
+    );
 
     expect(getPagePluginCandidates(registry).map(({label}) => label)).toEqual(['Страница песочницы']);
   });

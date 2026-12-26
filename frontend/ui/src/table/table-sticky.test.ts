@@ -19,6 +19,7 @@ defineComponents(
 
 afterEach(() => {
   document.body.innerHTML = '';
+
   vi.restoreAllMocks();
 });
 
@@ -28,6 +29,7 @@ function makeTable(): MndwTable<Row> {
   el.columns = [{id: 'name', label: 'Name', accessor: (row: Row) => row.name}];
   el.rows = [{id: 'a', name: 'Alpha'}];
   el.rowKey = 'id';
+
   document.body.appendChild(el);
 
   return el;
@@ -79,6 +81,7 @@ describe('MndwTable new API surface', () => {
     el2.columns = [{id: 'name', label: 'Name', accessor: (row: Row) => row.name}];
     el2.rows = [{id: 'a', name: 'Alpha'}];
     el2.rowKey = 'id';
+
     el2.setAttribute('min-width', '30rem');
     document.body.appendChild(el2);
     await el2.updateComplete;
@@ -135,6 +138,7 @@ describe('MndwTable pin validation', () => {
     el.rows = [{id: 'a', name: 'Alpha'}];
     el.rowKey = 'id';
     el.columnMenu = false;
+
     document.body.appendChild(el);
 
     return el;
@@ -185,6 +189,7 @@ describe('MndwTable pin rendering', () => {
     el.rows = [{id: 'a', name: 'Alpha'}];
     el.rowKey = 'id';
     el.columnMenu = false;
+
     document.body.appendChild(el);
 
     return el;
@@ -238,6 +243,7 @@ describe('MndwTable pin rendering', () => {
     el.rowKey = 'id';
     el.selectable = true;
     el.columnMenu = false;
+
     document.body.appendChild(el);
     await el.updateComplete;
     expect(el.hasAttribute('data-mndw-sticky-inactive')).toBe(false);
@@ -263,6 +269,7 @@ describe('MndwTable pin rendering', () => {
     el.rowKey = 'id';
     el.reorderable = true;
     el.columnMenu = false;
+
     document.body.appendChild(el);
     await el.updateComplete;
 

@@ -21,7 +21,14 @@ const answer = (): Record<string, unknown> => {
         to: OTHER,
         link: {type: 'wireless', rssi: -61, txrate: 300},
       },
-      {t: 1_790_001_200, mac: EXTENDER, kind: 'offline', from: OTHER, link: {}, late: true},
+      {
+        t: 1_790_001_200,
+        mac: EXTENDER,
+        kind: 'offline',
+        from: OTHER,
+        link: {},
+        late: true,
+      },
     ],
     nodes: {
       [EXTENDER]: {

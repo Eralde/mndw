@@ -117,6 +117,7 @@ describe('NodeDrawerComponent', () => {
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+
     renameNode = vi.fn(() => of(undefined));
     getAuthUrl = vi.fn(() => Promise.resolve('https://example.test/auth'));
     refreshNow = vi.fn();
@@ -145,6 +146,7 @@ describe('NodeDrawerComponent', () => {
     pluginContext = createTestPluginContext({
       device: {rci: {queue: settingsQueue as never}},
     });
+
     await resolveComponentResources((url: string) => {
       if (url.endsWith('node-drawer.component.html')) {
         return Promise.resolve(drawerTemplate);
@@ -159,17 +161,44 @@ describe('NodeDrawerComponent', () => {
     await TestBed.configureTestingModule({
       imports: [NodeDrawerComponent],
       providers: [
-        {provide: MWS_RENAME_API, useValue: {renameNode, getAuthUrl}},
-        {provide: MwsDataService, useValue: {refreshNow, freshnessNow: () =>
-          10_000, extraFeaturesAvailability: availability, roots: signal([])}},
+        {
+          provide: MWS_RENAME_API,
+          useValue: {renameNode, getAuthUrl},
+        },
+        {
+          provide: MwsDataService,
+          useValue: {refreshNow, freshnessNow: () => 10_000, extraFeaturesAvailability: availability,
+            roots: signal([])},
+        },
         ...idleNodeHistoryProviders(),
-        {provide: NodeLoadService, useValue: {forNode}},
-        {provide: LoadThresholdsStore, useValue: {settings: loadSettings.asReadonly()}},
-        {provide: WlanConfigStore, useValue: {security: signal(null), state: signal('ready'), refresh: vi.fn()}},
-        {provide: MwsWriteService, useValue: {setPower, setName}},
-        {provide: RCI_MANAGER, useValue: pluginContext.context.device.rci},
-        {provide: OVERLAY, useValue: {confirm: vi.fn(), open: vi.fn()}},
-        {provide: TRANSLATOR, useValue: testI18n},
+        {
+          provide: NodeLoadService,
+          useValue: {forNode},
+        },
+        {
+          provide: LoadThresholdsStore,
+          useValue: {settings: loadSettings.asReadonly()},
+        },
+        {
+          provide: WlanConfigStore,
+          useValue: {security: signal(null), state: signal('ready'), refresh: vi.fn()},
+        },
+        {
+          provide: MwsWriteService,
+          useValue: {setPower, setName},
+        },
+        {
+          provide: RCI_MANAGER,
+          useValue: pluginContext.context.device.rci,
+        },
+        {
+          provide: OVERLAY,
+          useValue: {confirm: vi.fn(), open: vi.fn()},
+        },
+        {
+          provide: TRANSLATOR,
+          useValue: testI18n,
+        },
       ],
     }).compileComponents();
   });
@@ -177,6 +206,7 @@ describe('NodeDrawerComponent', () => {
   afterEach(() => {
     TestBed.resetTestingModule();
     pluginContext?.unmount();
+
     pluginContext = undefined;
   });
 
@@ -383,7 +413,9 @@ describe('NodeDrawerComponent', () => {
     fixture.detectChanges();
 
     fixture.nativeElement.querySelector<HTMLElement>('[data-action="open-web-panel"]')?.click();
+
     (popup as unknown as {closed: boolean}).closed = true;
+
     resolveUrl?.('https://example.test/auth');
     await Promise.resolve();
 
@@ -448,14 +480,17 @@ describe('NodeDrawerComponent', () => {
     await Promise.resolve();
 
     expect(settingsQueue).toHaveBeenCalledOnce();
-    expect(settingsQueue).toHaveBeenCalledWith([
-      {path: 'show.sc.ip.dhcp.host'},
-      {path: 'show.sc.mws.member'},
-      {path: 'show.sc.interface'},
-      {path: 'show.interface'},
-      {path: 'show.sc.mws.wlan'},
-      {path: 'show.mws.wlan'},
-    ], {});
+    expect(settingsQueue).toHaveBeenCalledWith(
+      [
+        {path: 'show.sc.ip.dhcp.host'},
+        {path: 'show.sc.mws.member'},
+        {path: 'show.sc.interface'},
+        {path: 'show.interface'},
+        {path: 'show.sc.mws.wlan'},
+        {path: 'show.mws.wlan'},
+      ],
+      {},
+    );
   });
 
   describe('Wi-Fi networks', () => {
@@ -654,6 +689,7 @@ describe('NodeDrawerComponent', () => {
 
     if (name !== null) {
       name.value = 'Changed extender';
+
       name.dispatchEvent(new Event('input', {bubbles: true}));
     }
 
@@ -693,6 +729,7 @@ describe('NodeDrawerComponent', () => {
 
     if (name !== null) {
       name.value = 'Saved extender';
+
       name.dispatchEvent(new Event('input', {bubbles: true}));
     }
 
@@ -716,7 +753,9 @@ describe('NodeDrawerComponent', () => {
       node === null ? null : withPower(node, true, {value: 75, available: true}),
     );
     fixture.detectChanges();
+
     slider(fixture, 'WifiMaster0').value = 65;
+
     slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
@@ -957,17 +996,20 @@ describe('NodeDrawerComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.utilization')).toBeNull();
 
-    fixture.componentRef.setInput('node', {
-      ...node,
-      persistentSession: true,
-      liveTelemetry: {
-        sampledAt: 1_000,
-        cpu: {times: [1, 2], values: [10, 20]},
-        memory: {times: [1, 2], values: [40, 45]},
-        wifi24: {times: [1, 2], values: [28, 31]},
-        wifi5: {times: [1, 2], values: [12, 15]},
+    fixture.componentRef.setInput(
+      'node',
+      {
+        ...node,
+        persistentSession: true,
+        liveTelemetry: {
+          sampledAt: 1_000,
+          cpu: {times: [1, 2], values: [10, 20]},
+          memory: {times: [1, 2], values: [40, 45]},
+          wifi24: {times: [1, 2], values: [28, 31]},
+          wifi5: {times: [1, 2], values: [12, 15]},
+        },
       },
-    });
+    );
     fixture.detectChanges();
 
     const panel = fixture.nativeElement.querySelector('.utilization') as HTMLElement | null;
@@ -1002,17 +1044,20 @@ describe('NodeDrawerComponent', () => {
       throw new Error('expected controller fixture node');
     }
 
-    fixture.componentRef.setInput('node', {
-      ...controller,
-      system: {cpuload: 12, memoryUsed: 500, memoryTotal: 1000, uptime: 3201},
-      liveTelemetry: {
-        sampledAt: 1_000,
-        cpu: {times: [1, 2], values: [10, 14]},
-        memory: {times: [1, 2], values: [40, 50]},
-        wifi24: {times: [1, 2], values: [28, 31]},
-        wifi5: {times: [1, 2], values: [12, 15]},
+    fixture.componentRef.setInput(
+      'node',
+      {
+        ...controller,
+        system: {cpuload: 12, memoryUsed: 500, memoryTotal: 1000, uptime: 3201},
+        liveTelemetry: {
+          sampledAt: 1_000,
+          cpu: {times: [1, 2], values: [10, 14]},
+          memory: {times: [1, 2], values: [40, 50]},
+          wifi24: {times: [1, 2], values: [28, 31]},
+          wifi5: {times: [1, 2], values: [12, 15]},
+        },
       },
-    });
+    );
     fixture.detectChanges();
 
     const panel = fixture.nativeElement.querySelector('.utilization') as HTMLElement | null;
@@ -1109,10 +1154,13 @@ describe('NodeDrawerComponent', () => {
 
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 
-    fixture.componentRef.setInput('node', {
-      ...controller,
-      system: {cpuload: 12, memoryUsed: 171_412, memoryTotal: 262_144, uptime: 3201},
-    });
+    fixture.componentRef.setInput(
+      'node',
+      {
+        ...controller,
+        system: {cpuload: 12, memoryUsed: 171_412, memoryTotal: 262_144, uptime: 3201},
+      },
+    );
     fixture.detectChanges();
 
     const text = (fixture.nativeElement as HTMLElement).textContent ?? '';
@@ -1183,7 +1231,9 @@ describe('NodeDrawerComponent', () => {
     setPower.mockReturnValue(new Promise(() => undefined));
     fixture.componentRef.setInput('node', withPower(node, true, {value: 75, available: true}));
     fixture.detectChanges();
+
     slider(fixture, 'WifiMaster0').value = 65;
+
     slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
@@ -1238,7 +1288,9 @@ describe('NodeDrawerComponent', () => {
     fixture.componentRef.setInput('node', node === null ? null : withPower(node, true, {value: 75, available: true}));
     fixture.detectChanges();
     availability.set('unavailable');
+
     slider(fixture, 'WifiMaster0').value = 65;
+
     slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(setPower).not.toHaveBeenCalled();
@@ -1262,6 +1314,7 @@ describe('NodeDrawerComponent', () => {
     expect(input.shadowRoot?.activeElement).toBe(input.shadowRoot?.querySelector('input'));
 
     input.value = '  Renamed Router  ';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, composed: true}));
     fixture.detectChanges();
@@ -1291,6 +1344,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = 'Renamed Extender';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.nativeElement.querySelector<HTMLElement>('[data-action="save-name"]')?.click();
     fixture.detectChanges();
@@ -1309,6 +1363,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = '   ';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.nativeElement.querySelector<HTMLElement>('[data-action="save-name"]')?.click();
     fixture.detectChanges();
@@ -1330,6 +1385,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = '   ';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.nativeElement.querySelector<HTMLElement>('[data-action="save-name"]')?.click();
     fixture.detectChanges();
@@ -1357,6 +1413,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = 'Pending name';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     input.dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true, composed: true}));
     fixture.detectChanges();
@@ -1387,6 +1444,7 @@ describe('NodeDrawerComponent', () => {
     const input = fixture.nativeElement.querySelector<HTMLElement & {value: string}>('mndw-input');
 
     input.value = 'Rejected name';
+
     input.dispatchEvent(new Event('input', {bubbles: true}));
     fixture.nativeElement.querySelector<HTMLElement>('[data-action="save-name"]')?.click();
     fixture.detectChanges();
@@ -1413,6 +1471,7 @@ describe('NodeDrawerComponent', () => {
     const radio24Slider = slider(fixture, 'WifiMaster0');
 
     expect(radio24Slider.value).toBe(75);
+
     radio24Slider.value = 82;
     await radio24Slider.updateComplete;
     expect(radio24Slider.getAttribute('aria-valuetext')).toBe('82');
@@ -1428,6 +1487,7 @@ describe('NodeDrawerComponent', () => {
     const radio5Slider = slider(fixture, 'WifiMaster1');
 
     expect(radio5Slider.value).toBe(50);
+
     radio5Slider.value = 57;
     await radio5Slider.updateComplete;
     expect(radio5Slider.getAttribute('aria-valuetext')).toBe('57');
@@ -1558,6 +1618,7 @@ describe('NodeDrawerComponent', () => {
     const radioSlider = slider(fixture, 'WifiMaster0');
 
     radioSlider.value = 65;
+
     radioSlider.dispatchEvent(new Event('change', {bubbles: true}));
 
     expect(setPower).toHaveBeenCalledWith(
@@ -1581,10 +1642,13 @@ describe('NodeDrawerComponent', () => {
     const radioSlider = slider(fixture, 'WifiMaster0');
 
     radioSlider.value = 65;
+
     radioSlider.dispatchEvent(new Event('change', {bubbles: true}));
     await vi.waitFor(() => expect(radioSlider.disabled).toBe(false));
     fixture.detectChanges();
+
     radioSlider.value = 100;
+
     radioSlider.dispatchEvent(new Event('change', {bubbles: true}));
     expect(setPower).toHaveBeenLastCalledWith('1a2c405a-fabb-11ee-911a-2559b061cca4', 'WifiMaster0', 100, true);
     radioSlider.requestUpdate();
@@ -1614,7 +1678,9 @@ describe('NodeDrawerComponent', () => {
       node === null ? null : withPower(node, true, {value: 75, available: true}),
     );
     fixture.detectChanges();
+
     slider(fixture, 'WifiMaster0').value = 65;
+
     slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
     await Promise.resolve();
@@ -1639,7 +1705,9 @@ describe('NodeDrawerComponent', () => {
       node === null ? null : withPower(node, true, {value: 75, available: true}),
     );
     fixture.detectChanges();
+
     slider(fixture, 'WifiMaster0').value = 65;
+
     slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     fixture.detectChanges();
 
@@ -1660,7 +1728,9 @@ describe('NodeDrawerComponent', () => {
 
     fixture.componentRef.setInput('node', initial);
     fixture.detectChanges();
+
     slider(fixture, 'WifiMaster0').value = 65;
+
     slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     await Promise.resolve();
     fixture.detectChanges();
@@ -1691,7 +1761,9 @@ describe('NodeDrawerComponent', () => {
       node === null ? null : withPower(node, true, {value: 75, available: true}),
     );
     fixture.detectChanges();
+
     slider(fixture, 'WifiMaster0').value = 65;
+
     slider(fixture, 'WifiMaster0').dispatchEvent(new Event('change', {bubbles: true}));
     await Promise.resolve();
     fixture.detectChanges();

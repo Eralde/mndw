@@ -14,13 +14,19 @@ export function devProxies(options: DevProxyOptions): Record<string, ProxyOption
       target: options.deviceUrl,
       changeOrigin: true,
       configure: (proxy) => {
-        proxy.on('proxyReq', (proxyReq: ClientRequest) => {
-          proxyReq.setHeader('Host', deviceUrl.host);
-          proxyReq.setHeader('Origin', deviceUrl.origin);
-        });
-        proxy.on('error', (err) => {
-          console.error(`[vite proxy] [${apiPath}] error:`, err.message);
-        });
+        proxy.on(
+          'proxyReq',
+          (proxyReq: ClientRequest) => {
+            proxyReq.setHeader('Host', deviceUrl.host);
+            proxyReq.setHeader('Origin', deviceUrl.origin);
+          },
+        );
+        proxy.on(
+          'error',
+          (err) => {
+            console.error(`[vite proxy] [${apiPath}] error:`, err.message);
+          },
+        );
       },
     };
   }

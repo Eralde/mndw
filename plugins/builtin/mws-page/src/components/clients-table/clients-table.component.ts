@@ -173,6 +173,7 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
         }
       }
     });
+
     this.compactObserver.observe(this.host);
   }
 

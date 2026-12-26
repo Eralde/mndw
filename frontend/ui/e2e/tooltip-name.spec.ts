@@ -97,6 +97,7 @@ test('the description stays the text alone when the trigger is rendered again', 
     const swapped = document.createElement('button');
 
     swapped.textContent = 'Restart now';
+
     element.querySelector('button')?.replaceWith(swapped);
   });
 
@@ -109,6 +110,7 @@ test('the description stays the text alone when the trigger is rendered again', 
     const replaced = document.createElement('button');
 
     replaced.textContent = 'Reboot';
+
     element.replaceChildren(replaced);
   });
 

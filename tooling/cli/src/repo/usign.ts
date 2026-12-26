@@ -36,6 +36,7 @@ export class UsignError extends Error {
         ? 'Invalid usign secret key'
         : 'Invalid usign signature file',
     );
+
     this.name = 'UsignError';
   }
 }

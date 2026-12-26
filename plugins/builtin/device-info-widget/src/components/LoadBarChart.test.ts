@@ -10,22 +10,31 @@ let app: VueApp | undefined;
 
 afterEach(() => {
   app?.unmount();
+
   app = undefined;
+
   host?.remove();
+
   host = undefined;
 });
 
 describe('LoadBarChart', () => {
   it('binds timed and untimed history samples with metric presentation labels', async () => {
     host = document.createElement('div');
+
     document.body.append(host);
-    app = createApp(LoadBarChart, {
-      label: 'CPU',
-      value: 20,
-      history: [{value: 10}, {time: 2_000, value: 20}],
-      timeDomain: {start: 1_000, end: 3_000},
-      translator: createTestI18n({'no-data': 'No data'}),
-    });
+
+    app = createApp(
+      LoadBarChart,
+      {
+        label: 'CPU',
+        value: 20,
+        history: [{value: 10}, {time: 2_000, value: 20}],
+        timeDomain: {start: 1_000, end: 3_000},
+        translator: createTestI18n({'no-data': 'No data'}),
+      },
+    );
+
     app.mount(host);
     await nextTick();
 
@@ -53,19 +62,24 @@ describe('LoadBarChart', () => {
 
   it('uses date labels for a multi-day time domain', async () => {
     host = document.createElement('div');
+
     document.body.append(host);
 
     const translator = createTestI18n({'no-data': 'No data'});
     const start = Date.parse('2026-08-28T13:00:00');
     const end = Date.parse('2026-09-04T12:54:00');
 
-    app = createApp(LoadBarChart, {
-      label: 'CPU',
-      value: 20,
-      history: [{time: start, value: 10}, {time: end, value: 20}],
-      timeDomain: {start, end},
-      translator,
-    });
+    app = createApp(
+      LoadBarChart,
+      {
+        label: 'CPU',
+        value: 20,
+        history: [{time: start, value: 10}, {time: end, value: 20}],
+        timeDomain: {start, end},
+        translator,
+      },
+    );
+
     app.mount(host);
     await nextTick();
 
@@ -89,14 +103,20 @@ describe('LoadBarChart', () => {
 
   it('keeps the sparkline mounted and announces loading without changing chart height', async () => {
     host = document.createElement('div');
+
     document.body.append(host);
-    app = createApp(LoadBarChart, {
-      label: 'CPU',
-      value: 20,
-      history: [{value: 10}],
-      loading: true,
-      translator: createTestI18n({'loading': 'Loading…', 'no-data': 'No data'}),
-    });
+
+    app = createApp(
+      LoadBarChart,
+      {
+        label: 'CPU',
+        value: 20,
+        history: [{value: 10}],
+        loading: true,
+        translator: createTestI18n({'loading': 'Loading…', 'no-data': 'No data'}),
+      },
+    );
+
     app.mount(host);
     await nextTick();
 

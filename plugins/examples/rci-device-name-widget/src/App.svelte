@@ -137,6 +137,7 @@ subscriptions.add(
           tap((deviceDescription) => {
             confirmedDescription = deviceDescription;
             description = deviceDescription;
+
             ctx.toast.success(translate('status.saved'), {key: 'saved'});
           }),
           catchError((error: unknown) => {

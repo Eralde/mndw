@@ -74,6 +74,7 @@ function resetStatefulCellLifecycle(): void {
   const fixture = TestBed.createComponent(StatefulCell);
 
   fixture.destroy();
+
   angularCellLifecycle.constructed = 0;
   angularCellLifecycle.mounted = 0;
   angularCellLifecycle.destroyed = 0;

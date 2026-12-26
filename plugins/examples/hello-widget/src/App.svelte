@@ -14,10 +14,13 @@ async function loadGreeting(): Promise<void> {
   state = 'loading';
   message = '';
   try {
-    const payload = await ctx.backend.call<{message?: unknown}>('hello', {
-      as: 'json',
-      signal: ctx.signal,
-    });
+    const payload = await ctx.backend.call<{message?: unknown}>(
+      'hello',
+      {
+        as: 'json',
+        signal: ctx.signal,
+      },
+    );
     if (ctx.signal.aborted) { return; }
     const greeting = typeof payload.message === 'string'
       ? payload.message.trim()

@@ -95,14 +95,17 @@ function createRouterWithLeaveGuards(hostOverlay: OverlayService): {
   const leaveGuards = createLeaveGuardService({
     hasRoute: (owner) => routerRef.current?.current?.pluginPages.baseRouteOf(owner) !== undefined,
     confirmOnError: (signal) =>
-      confirmHost(hostOverlay, {
-        title: hostT('leave.error-title'),
-        message: hostT('leave.error-message'),
-        confirmLabel: hostT('leave.leave'),
-        cancelLabel: hostT('leave.stay'),
-        danger: true,
-        signal,
-      }),
+      confirmHost(
+        hostOverlay,
+        {
+          title: hostT('leave.error-title'),
+          message: hostT('leave.error-message'),
+          confirmLabel: hostT('leave.leave'),
+          cancelLabel: hostT('leave.stay'),
+          danger: true,
+          signal,
+        },
+      ),
     logError: (error) => console.error('[mndw] Plugin leave guard failed:', error),
   });
   const leaveHooks = createLeaveHooks({

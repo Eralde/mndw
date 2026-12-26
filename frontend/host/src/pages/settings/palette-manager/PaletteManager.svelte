@@ -123,7 +123,9 @@ function onPreview(
   commitError = '';
   pending = palette;
   warnings = next;
+
   paletteService.previewOverride(palette);
+
   paletteState = 'previewing';
 }
 
@@ -152,9 +154,14 @@ async function confirm(): Promise<void> {
     }
     pending = null;
     warnings = [];
-    toast.success(hostT('settings.palette.saved'), {
-      key: PALETTE_COMMIT_TOAST_KEY,
-    });
+
+    toast.success(
+      hostT('settings.palette.saved'),
+      {
+        key: PALETTE_COMMIT_TOAST_KEY,
+      },
+    );
+
     paletteState = 'idle';
   } catch (caught) {
     if (destroyed) {
@@ -170,6 +177,7 @@ async function confirm(): Promise<void> {
 
 function discard(): void {
   paletteService.discardPreview();
+
   pending = null;
   warnings = [];
   commitError = '';

@@ -37,6 +37,7 @@ describe('installDomObserverStubs', () => {
 
     // @ts-expect-error install a broken observer whose prototype has no observe
     globalThis.MutationObserver = Broken;
+
     installDomObserverStubs();
     expect(typeof globalThis.MutationObserver.prototype.observe).toBe('function');
   });

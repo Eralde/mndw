@@ -245,6 +245,7 @@ type components struct {
 	gateway        *backend.Gateway
 	telemetry      *telemetry.Capability
 	events         *eventLifecycle
+	clientLinks    *clientLinksAssembly
 	recoverUpdates func()
 	cleanup        cleanupStack
 }
@@ -260,6 +261,7 @@ func (c *components) start(ctx context.Context) error {
 	}
 
 	reconcileBackendList(ctx, c.runtime, c.reg)
+	c.clientLinks.start(ctx)
 
 	return c.events.Start(ctx)
 }
@@ -343,8 +345,9 @@ type mgmtServices struct {
 }
 
 type accessAssembly struct {
-	session   rciSessionAssembly
-	telemetry telemetryAssembly
+	session     rciSessionAssembly
+	telemetry   telemetryAssembly
+	clientLinks *clientLinksAssembly
 }
 
 // assemble builds the fully-wired daemon. When startup fails it unwinds
@@ -564,6 +567,8 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		return nil
 	})
 
+	cleanup.push("client links", access.clientLinks.close)
+
 	mgmtMux, recoverUpdates := registerMgmt(mux, core, intake, mgmtServices{
 		opkg:                 opkgMgr,
 		selfUpdate:           selfUpdateService,
@@ -626,6 +631,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		gateway:        gateway,
 		telemetry:      access.telemetry.capability,
 		events:         eventLife,
+		clientLinks:    access.clientLinks,
 		recoverUpdates: recoverUpdates,
 		cleanup:        cleanup,
 	}, startupErr
@@ -764,6 +770,7 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 
 	session := assembleRCISession(core, accessMux, reconcileBackends(core))
 	telemetry := assembleTelemetry(core, accessMux, session)
+	clientLinks := assembleClientLinks(core, accessMux, session)
 
 	// Keep the route mounted in dev so the host exercises the same consent contract;
 	// the verifier still bypasses only session validation when core.cfg.Dev is true.
@@ -773,7 +780,7 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 
 	mux.Handle("/api/mndw/", core.verifier.Middleware(intake.Middleware(core.logger, accessLimit, accessMux)))
 
-	return accessAssembly{session: session, telemetry: telemetry}
+	return accessAssembly{session: session, telemetry: telemetry, clientLinks: clientLinks}
 }
 
 // registerPalette mounts the public palette route and its session-gated counterpart.

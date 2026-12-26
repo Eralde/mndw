@@ -38,6 +38,7 @@ const generatedDirectories = [
   'daemon/mndwd/internal/mgmt/fixtures/mgmt',
   'frontend/host/src/runtime/fixtures/mgmt',
   'frontend/host/src/services/domain/clients/fixtures/contract',
+  'daemon/mndwd/internal/clientlinks/fixtures',
 ] as const;
 
 const listFiles = (root: string, current = ''): string[] => {
@@ -147,6 +148,10 @@ const generatedPaths = [
   {
     outputPath: 'tooling/cli/src/host-services.generated.json',
     sourcePath: 'contracts/hostproto/host-services.json',
+  },
+  {
+    outputPath: 'daemon/mndwd/internal/clientlinks/testdata/link-cases.json',
+    sourcePath: 'contracts/clients/link-cases.json',
   },
 )
   .concat(repositoryFixtureGeneratedPaths, repositoryManagementFixtureGeneratedPaths);

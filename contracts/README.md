@@ -55,6 +55,14 @@ contracts/mws-member/mac-addresses.json
 
 contracts/clients/link-cases.json
   → frontend/host/src/services/domain/clients/fixtures/contract/link-cases.json
+  → daemon/mndwd/internal/clientlinks/testdata/link-cases.json
+
+contracts/clients/fixtures
+  → daemon/mndwd/internal/clientlinks/fixtures
+
+The `contracts/clients/fixtures` goldens (the connection-memory wire shapes) are produced by the Go handler:
+regenerate them with `go test ./internal/clientlinks -run TestHandlerWireGoldens -update` from `daemon/mndwd`, then
+run `pnpm generate-contracts`.
 
 The Zod member schema in `frontend/sdk-internal/src/mws-member-schema.ts` owns member
 input shape and eligibility precedence. The Go sessionmanager snapshot plus

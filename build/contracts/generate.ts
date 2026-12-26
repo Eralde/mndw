@@ -102,6 +102,10 @@ const fixtureMappings: readonly FixtureMapping[] = [
     source: 'contracts/repository/fixtures',
     destinations: ['tooling/cli/fixtures/repository', 'daemon/mndwd/internal/pluginrepo/testdata/repository'],
   },
+  {
+    source: 'contracts/clients/fixtures',
+    destinations: ['daemon/mndwd/internal/clientlinks/fixtures'],
+  },
 ];
 
 const manifestSchemaPaths = [
@@ -142,6 +146,7 @@ const mwsMacAddressCaseDestinations = [
   'plugins/builtin/mws-page/src/fixtures/mac-addresses.json',
 ] as const;
 const clientLinkCaseDestinations = [
+  'daemon/mndwd/internal/clientlinks/testdata/link-cases.json',
   'frontend/host/src/services/domain/clients/fixtures/contract/link-cases.json',
 ] as const;
 

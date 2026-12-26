@@ -109,6 +109,9 @@ func (c Config) MenuFile() string { return filepath.Join(c.DataDir, "menu.json")
 // MenuIconsFile is the path to the device's optional menu icon library.
 func (c Config) MenuIconsFile() string { return filepath.Join(c.DataDir, "menu-icons.json") }
 
+// ClientLinksFile is the path to the remembered client connections.
+func (c Config) ClientLinksFile() string { return filepath.Join(c.DataDir, "client-links.json") }
+
 // StagingDir holds uploaded-but-unapproved plugins.
 func (c Config) StagingDir() string { return filepath.Join(c.DataDir, "staging") }
 

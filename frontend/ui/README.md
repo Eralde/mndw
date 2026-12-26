@@ -50,6 +50,7 @@ another `slotchange`.
 
 | Component | Summary |
 | --- | --- |
+| [Reorder a list](https://eralde.github.io/mndw/ui/reorder) | `attachReorder`: pointer drag, keyboard pick-up, move buttons, and announcements for a list you render. |
 | [`<mndw-accordion>`](https://eralde.github.io/mndw/ui/accordion) | Collapsible blocks, one or several open, with title, actions, and always-visible status slots. |
 | [`<mndw-bar-chart>`](https://eralde.github.io/mndw/ui/bar-chart) | Timestamped positional bar chart. |
 | [`<mndw-button>`](https://eralde.github.io/mndw/ui/button) | `variant` accepts `primary`, `secondary`, `ghost`, or `danger`; `type` accepts `button`, `submit`, or `reset`. |

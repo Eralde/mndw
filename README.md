@@ -121,6 +121,7 @@ daemon/
   contracts-go/       generated Go contract bindings
 internal/             RCI session lifecycle and state
 packages/
+  go-eventsock/       backend event socket client
   go-httpsocket/      Unix-socket HTTP lifecycle
   go-rci/             shared RCI client and transport
   go-rcisock/         persistent RCI-session framing and client

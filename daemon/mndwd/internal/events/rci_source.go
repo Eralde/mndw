@@ -28,6 +28,24 @@ type RCILogProcess struct {
 
 var ErrLogProcessGone = errors.New("device log process gone")
 
+type LogProcessStatusError struct {
+	Status int
+}
+
+func (e *LogProcessStatusError) Error() string {
+	return fmt.Sprintf("device log request failed with status %d", e.Status)
+}
+
+func LogProcessHTTPStatus(err error) (int, bool) {
+	var statusErr *LogProcessStatusError
+
+	if !errors.As(err, &statusErr) {
+		return 0, false
+	}
+
+	return statusErr.Status, true
+}
+
 func NewRCILogProcess(do DoFunc, options ...RCILogProcessOptions) *RCILogProcess {
 	config := RCILogProcessOptions{Target: "controller", Path: "rci/show/log"}
 
@@ -84,7 +102,7 @@ func (p *RCILogProcess) Stop(ctx context.Context) error {
 	}
 
 	if response.Status < http.StatusOK || response.Status >= http.StatusMultipleChoices {
-		return fmt.Errorf("device log request failed with status %d", response.Status)
+		return &LogProcessStatusError{Status: response.Status}
 	}
 
 	return nil
@@ -110,7 +128,7 @@ func (p *RCILogProcess) records(ctx context.Context, method string, body []byte)
 	}
 
 	if response.Status < http.StatusOK || response.Status >= http.StatusMultipleChoices {
-		return nil, fmt.Errorf("device log request failed with status %d", response.Status)
+		return nil, &LogProcessStatusError{Status: response.Status}
 	}
 
 	if len(response.Body) == 0 {

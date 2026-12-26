@@ -69,6 +69,7 @@ type LogPollerConfig struct {
 	Wake               <-chan struct{}
 	SessionPresent     func() bool
 	OnSessionAvailable func(context.Context)
+	OnRead             func(LogReadResult)
 	ReaderOptions      LogReaderOptions
 	Logger             *slog.Logger
 }
@@ -80,7 +81,15 @@ type LogReaderOptions struct {
 	RequestTimeout   time.Duration
 	TimeWindowBefore time.Duration
 	TimeWindowAfter  time.Duration
+	GapLogLevel      slog.Level // Info (zero) defaults to Warn.
 	Extractors       []Extractor
+}
+
+type LogReadResult struct {
+	At        time.Time
+	HighestID int
+	Reset     bool
+	Err       error
 }
 
 type LogPoller struct {
@@ -94,11 +103,14 @@ type LogPoller struct {
 	wake               <-chan struct{}
 	sessionPresent     func() bool
 	onSessionAvailable func(context.Context)
+	onRead             func(LogReadResult)
 	portLabels         *PortLabelReader
 	backfillLimit      int
 	requestTimeout     time.Duration
+	gapLogLevel        slog.Level
 	logger             *slog.Logger
 	processLive        bool
+	lastReset          bool
 }
 
 func NewLogPoller(cfg LogPollerConfig) *LogPoller {
@@ -108,6 +120,10 @@ func NewLogPoller(cfg LogPollerConfig) *LogPoller {
 
 	if cfg.ReaderOptions.BackfillLimit <= 0 {
 		cfg.ReaderOptions.BackfillLimit = LogTailMaxLines
+	}
+
+	if cfg.ReaderOptions.GapLogLevel == slog.LevelInfo {
+		cfg.ReaderOptions.GapLogLevel = slog.LevelWarn
 	}
 
 	if cfg.Parser != nil {
@@ -136,9 +152,11 @@ func NewLogPoller(cfg LogPollerConfig) *LogPoller {
 		wake:               cfg.Wake,
 		sessionPresent:     cfg.SessionPresent,
 		onSessionAvailable: cfg.OnSessionAvailable,
+		onRead:             cfg.OnRead,
 		portLabels:         portLabels,
 		backfillLimit:      cfg.ReaderOptions.BackfillLimit,
 		requestTimeout:     cfg.ReaderOptions.RequestTimeout,
+		gapLogLevel:        cfg.ReaderOptions.GapLogLevel,
 		logger:             cfg.Logger,
 	}
 }
@@ -154,6 +172,18 @@ func (p *LogPoller) Poll(ctx context.Context, observedAt time.Time) error {
 	}
 
 	err := p.poll(requestCtx, observedAt)
+
+	if p.onRead != nil {
+		highestID := 0
+
+		if p.parser != nil {
+			highestID, _ = p.parser.HighID()
+		}
+
+		p.onRead(LogReadResult{At: observedAt, HighestID: highestID, Reset: p.lastReset, Err: err})
+	}
+
+	p.lastReset = false
 
 	if cancel != nil && errors.Is(requestCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
 		p.processLive = false
@@ -254,6 +284,8 @@ func (p *LogPoller) startAndParse(ctx context.Context, observedAt time.Time) err
 
 func (p *LogPoller) parseAndPublish(records map[string]RawLogRecord, observedAt time.Time, pendingGap *logGap) error {
 	events, reset, err := p.parser.parseWithReset(records, observedAt)
+	p.lastReset = reset
+
 	if err != nil {
 		p.processLive = false
 
@@ -261,7 +293,7 @@ func (p *LogPoller) parseAndPublish(records map[string]RawLogRecord, observedAt 
 	}
 
 	if pendingGap != nil && !reset {
-		p.logger.Warn("device log gap remains", "from", pendingGap.from, "to", pendingGap.to)
+		p.logger.Log(context.Background(), p.gapLogLevel, "device log gap remains", "from", pendingGap.from, "to", pendingGap.to)
 	}
 
 	for _, event := range events {

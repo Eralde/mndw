@@ -222,7 +222,7 @@ func TestHistoryDataLifecycleDeleteAndDisable(t *testing.T) {
 				"manifest.json": manifestJSON, "index.js": "x", "backend/run.sh": "#!/bin/sh\n",
 			}))
 
-			installed.Body.Close()
+			closeTestBody(t, installed.Body)
 
 			if installed.StatusCode != http.StatusAccepted {
 				t.Fatalf("upload status = %d, want 202", installed.StatusCode)
@@ -230,7 +230,7 @@ func TestHistoryDataLifecycleDeleteAndDisable(t *testing.T) {
 
 			approved := postName(t, srv, "/api/mgmt/approve", "svc")
 
-			approved.Body.Close()
+			closeTestBody(t, approved.Body)
 
 			if approved.StatusCode != http.StatusOK {
 				t.Fatalf("approve status = %d, want 200", approved.StatusCode)
@@ -260,7 +260,7 @@ func TestHistoryDataLifecycleDeleteAndDisable(t *testing.T) {
 				response = postName(t, srv, test.operation, "svc")
 			}
 
-			response.Body.Close()
+			closeTestBody(t, response.Body)
 
 			if response.StatusCode != http.StatusOK {
 				t.Fatalf("lifecycle status = %d, want 200", response.StatusCode)

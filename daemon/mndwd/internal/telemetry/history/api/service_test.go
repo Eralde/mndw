@@ -22,11 +22,12 @@ import (
 func TestConfigurePluginRetriesStoreSyncWhenUnavailable(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
-	dataStore, err := store.Open(store.Config{
+	dataStore, openErr := store.Open(store.Config{
 		Dir: root, BootID: [16]byte{1}, BootNowMs: func() int64 { return 600_000 },
 	})
-	if err != nil {
-		t.Fatalf("open history store: %v", err)
+
+	if openErr != nil {
+		t.Fatalf("open history store: %v", openErr)
 	}
 
 	service := NewService(filepath.Join(root, "runtime"), true, nil)
@@ -58,12 +59,12 @@ func TestConfigurePluginRetriesStoreSyncWhenUnavailable(t *testing.T) {
 
 	service.mu.Lock()
 
-	err = service.syncStoreLocked(ctx)
+	syncErr := service.syncStoreLocked(ctx)
 
 	service.mu.Unlock()
 
-	if err != nil {
-		t.Fatalf("retry history declaration sync: %v", err)
+	if syncErr != nil {
+		t.Fatalf("retry history declaration sync: %v", syncErr)
 	}
 
 	if flakyStore.setSeriesCalls != 3 || len(flakyStore.applied) != 1 ||
@@ -80,11 +81,12 @@ func TestRemovePluginWithoutStoreQueuesHistoryDeletion(t *testing.T) {
 		Fields: []manifest.HistoryField{{Name: "up", Unit: "ratio"}},
 	}}
 	declarations := []store.SeriesDeclaration{{PluginID: "plug", Series: series[0]}}
-	dataStore, err := store.Open(store.Config{
+	dataStore, openErr := store.Open(store.Config{
 		Dir: root, BootID: [16]byte{1}, BootNowMs: func() int64 { return 600_000 }, Series: declarations,
 	})
-	if err != nil {
-		t.Fatalf("open seeded history store: %v", err)
+
+	if openErr != nil {
+		t.Fatalf("open seeded history store: %v", openErr)
 	}
 
 	if err := dataStore.SetClockAnchor(ctx, true, 1_800_000_000_000); err != nil {
@@ -121,11 +123,12 @@ func TestRemovePluginWithoutStoreQueuesHistoryDeletion(t *testing.T) {
 		t.Fatalf("remove plugin without attached store: %v", err)
 	}
 
-	reopened, err := store.Open(store.Config{
+	reopened, reopenErr := store.Open(store.Config{
 		Dir: root, BootID: [16]byte{1}, BootNowMs: func() int64 { return 600_000 },
 	})
-	if err != nil {
-		t.Fatalf("open store after queued delete: %v", err)
+
+	if reopenErr != nil {
+		t.Fatalf("open store after queued delete: %v", reopenErr)
 	}
 
 	if err := service.SetStore(ctx, reopened); err != nil {
@@ -158,13 +161,14 @@ func TestRetiredSeriesRemainQueryableAfterRestart(t *testing.T) {
 		t.Fatalf("configure initial plugin: %v", err)
 	}
 
-	dataStore, err := store.Open(store.Config{
+	dataStore, openErr := store.Open(store.Config{
 		Dir: dataDir, BootID: [16]byte{1}, BootNowMs: func() int64 { return 600_000 }, Series: first.Declarations(),
 	})
-	if err != nil {
+
+	if openErr != nil {
 		_ = first.Close()
 
-		t.Fatalf("open initial history store: %v", err)
+		t.Fatalf("open initial history store: %v", openErr)
 	}
 
 	if err := first.SetStore(ctx, dataStore); err != nil {
@@ -208,11 +212,12 @@ func TestRetiredSeriesRemainQueryableAfterRestart(t *testing.T) {
 		t.Fatalf("configure plugin after restart: %v", err)
 	}
 
-	reopened, err := store.Open(store.Config{
+	reopened, reopenErr := store.Open(store.Config{
 		Dir: dataDir, BootID: [16]byte{1}, BootNowMs: func() int64 { return 600_000 }, Series: second.Declarations(),
 	})
-	if err != nil {
-		t.Fatalf("reopen history store: %v", err)
+
+	if reopenErr != nil {
+		t.Fatalf("reopen history store: %v", reopenErr)
 	}
 
 	if err := second.SetStore(ctx, reopened); err != nil {
@@ -393,9 +398,10 @@ func TestRetiredSeriesFileSkipsCorruptAndInvalidDeclarations(t *testing.T) {
 			},
 			"../unsafe": {{ID: "lan", Kind: manifest.HistoryKindGauge, Step: "1m", Fields: []manifest.HistoryField{{Name: "up", Unit: "ratio"}}}},
 		}
-		contents, err := json.Marshal(retired)
-		if err != nil {
-			t.Fatal(err)
+		contents, marshalErr := json.Marshal(retired)
+
+		if marshalErr != nil {
+			t.Fatal(marshalErr)
 		}
 
 		if err := os.WriteFile(retiredPath, contents, 0o600); err != nil {
@@ -493,7 +499,7 @@ func TestPluginDisableDoesNotHoldServiceLockWhileClosingSocket(t *testing.T) {
 	go func() {
 		response, err := client.Get("http://history/block")
 		if err == nil {
-			response.Body.Close()
+			closeAPIResponseBody(t, response.Body)
 		}
 
 		requestDone <- err

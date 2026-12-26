@@ -579,8 +579,9 @@ func parseQuery(values url.Values, series manifest.HistorySeries, events bool) (
 			return store.QueryOptions{}, 0, 0, 0, errors.New("event series require the events route")
 		}
 
-		requested, err := singleOptional(values, "step")
-		if err != nil {
+		requested, stepErr := singleOptional(values, "step")
+
+		if stepErr != nil {
 			return store.QueryOptions{}, 0, 0, 0, errors.New("step must appear once")
 		}
 

@@ -140,7 +140,7 @@ func validateHeader(header Header) error {
 		seenTypes := make(map[string]struct{}, len(header.EventTypes))
 
 		for _, eventType := range header.EventTypes {
-			if !validText(eventType, true) || runeCount(eventType) > 32 {
+			if !validText(eventType) || runeCount(eventType) > 32 {
 				return invalid("event type must contain 1..32 UTF-8 characters")
 			}
 
@@ -162,7 +162,7 @@ func validateHeader(header Header) error {
 		seenFields := make(map[string]struct{}, len(header.Fields))
 
 		for _, field := range header.Fields {
-			if !validText(field.Name, true) || !validText(field.Unit, true) ||
+			if !validText(field.Name) || !validText(field.Unit) ||
 				runeCount(field.Name) > 32 || runeCount(field.Unit) > 16 {
 				return invalid("field name or unit is outside its manifest limits")
 			}
@@ -175,7 +175,7 @@ func validateHeader(header Header) error {
 		}
 	}
 
-	if !validText(header.PluginID, true) || !validText(header.SeriesID, true) {
+	if !validText(header.PluginID) || !validText(header.SeriesID) {
 		return invalid("plugin and series ids must be nonempty UTF-8")
 	}
 
@@ -186,12 +186,8 @@ func validateHeader(header Header) error {
 	return nil
 }
 
-func validText(value string, required bool) bool {
-	if required && value == "" {
-		return false
-	}
-
-	return utf8.ValidString(value) && !bytes.ContainsRune([]byte(value), 0)
+func validText(value string) bool {
+	return value != "" && utf8.ValidString(value) && !bytes.ContainsRune([]byte(value), 0)
 }
 
 func runeCount(value string) int {

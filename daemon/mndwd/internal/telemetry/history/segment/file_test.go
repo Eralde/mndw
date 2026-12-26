@@ -10,6 +10,14 @@ import (
 	"testing"
 )
 
+func closeSegment(t *testing.T, segment *Segment) {
+	t.Helper()
+
+	if err := segment.Close(); err != nil {
+		t.Errorf("close segment: %v", err)
+	}
+}
+
 func TestTornTailAtEveryByteOffsetRecoversFullBlocks(t *testing.T) {
 	header := gaugeHeader()
 	headerBytes, err := EncodeHeader(header)
@@ -50,7 +58,7 @@ func TestTornTailAtEveryByteOffsetRecoversFullBlocks(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			defer segment.Close()
+			defer closeSegment(t, segment)
 
 			if got := len(collectBlocks(t, segment)); got != 2 {
 				t.Fatalf("recovered block count = %d, want 2", got)
@@ -103,7 +111,7 @@ func TestBadMiddleBlockIsSkippedWhenNextBlockStartsAtDeclaredEnd(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer segment.Close()
+	defer closeSegment(t, segment)
 
 	wantBadOffset := int64(HeaderSize + len(first))
 	recovery := segment.Recovery()
@@ -139,7 +147,7 @@ func TestBadFinalBlockIsTruncated(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer segment.Close()
+	defer closeSegment(t, segment)
 
 	wantOffset := int64(HeaderSize + len(first))
 
@@ -181,7 +189,7 @@ func TestBadMiddleBlockIsTruncatedWhenDeclaredEndDoesNotStartBlock(t *testing.T)
 		t.Fatal(err)
 	}
 
-	defer segment.Close()
+	defer closeSegment(t, segment)
 
 	wantOffset := int64(HeaderSize + len(first))
 
@@ -196,25 +204,29 @@ func TestBadMiddleBlockIsTruncatedWhenDeclaredEndDoesNotStartBlock(t *testing.T)
 
 func TestOpenReadOnlyReportsButDoesNotRepairTornTail(t *testing.T) {
 	header := gaugeHeader()
-	validBlock, err := EncodeBlock(header, gaugeBlock(10))
-	if err != nil {
-		t.Fatal(err)
+	validBlock, validErr := EncodeBlock(header, gaugeBlock(10))
+
+	if validErr != nil {
+		t.Fatal(validErr)
 	}
 
-	tornBlock, err := EncodeBlock(header, gaugeBlock(20))
-	if err != nil {
-		t.Fatal(err)
+	tornBlock, tornErr := EncodeBlock(header, gaugeBlock(20))
+
+	if tornErr != nil {
+		t.Fatal(tornErr)
 	}
 
 	path := writeSegmentBytes(t, header, validBlock, tornBlock[:BlockHeaderSize+2])
-	before, err := os.Stat(path)
-	if err != nil {
-		t.Fatal(err)
+	before, statErr := os.Stat(path)
+
+	if statErr != nil {
+		t.Fatal(statErr)
 	}
 
-	segment, err := OpenReadOnly(path)
-	if err != nil {
-		t.Fatal(err)
+	segment, openErr := OpenReadOnly(path)
+
+	if openErr != nil {
+		t.Fatal(openErr)
 	}
 
 	if recovery := segment.Recovery(); !recovery.Truncated {
@@ -244,9 +256,10 @@ func TestOpenReadOnlyReportsButDoesNotRepairTornTail(t *testing.T) {
 }
 
 func TestBadHeaderMovesFileToDamagedPath(t *testing.T) {
-	headerBytes, err := EncodeHeader(gaugeHeader())
-	if err != nil {
-		t.Fatal(err)
+	headerBytes, encodeErr := EncodeHeader(gaugeHeader())
+
+	if encodeErr != nil {
+		t.Fatal(encodeErr)
 	}
 
 	headerBytes[0] ^= 0xff
@@ -270,9 +283,10 @@ func TestBadHeaderMovesFileToDamagedPath(t *testing.T) {
 }
 
 func TestNewerFormatVersionIsPreserved(t *testing.T) {
-	headerBytes, err := EncodeHeader(gaugeHeader())
-	if err != nil {
-		t.Fatal(err)
+	headerBytes, headerErr := EncodeHeader(gaugeHeader())
+
+	if headerErr != nil {
+		t.Fatal(headerErr)
 	}
 
 	headerBytes[8] = byte(formatVersion + 1)
@@ -391,14 +405,15 @@ func TestReadErrorDoesNotRenameOrTruncateFile(t *testing.T) {
 	}
 
 	for failAt := 1; failAt <= readCount; failAt++ {
-		file, err := os.OpenFile(path, os.O_RDWR, 0)
-		if err != nil {
-			t.Fatal(err)
+		file, openErr := os.OpenFile(path, os.O_RDWR, 0)
+
+		if openErr != nil {
+			t.Fatal(openErr)
 		}
 
 		reader := &nthErrorReaderAt{ReaderAt: file, failAt: failAt, err: readErr}
 
-		if _, err := openFile(path, file, reader, false); err != readErr {
+		if _, err := openFile(path, file, reader, false); !errors.Is(err, readErr) {
 			t.Fatalf("openFile() error = %v, want injected error unchanged", err)
 		}
 
@@ -526,7 +541,7 @@ func TestRecoveryRejectsDictionaryIndexReassignment(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer segment.Close()
+	defer closeSegment(t, segment)
 
 	badOffset := int64(len(headerBytes) + len(first))
 
@@ -593,7 +608,7 @@ func TestRecoveryDropsBaselinesForUnknownKeyIndexes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer segment.Close()
+	defer closeSegment(t, segment)
 
 	if _, ok := segment.Key(2); ok {
 		t.Fatal("key from skipped block became visible")
@@ -614,9 +629,10 @@ func TestRecoveryDropsBaselinesForUnknownKeyIndexes(t *testing.T) {
 
 func TestFailedPartialAppendRollsBackAndLaterAppendSurvivesReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "history.seg")
-	segment, err := Create(path, gaugeHeader())
-	if err != nil {
-		t.Fatal(err)
+	segment, createErr := Create(path, gaugeHeader())
+
+	if createErr != nil {
+		t.Fatal(createErr)
 	}
 
 	if err := segment.Append(gaugeBlock(10)); err != nil {
@@ -647,7 +663,7 @@ func TestFailedPartialAppendRollsBackAndLaterAppendSurvivesReopen(t *testing.T) 
 		t.Fatal(err)
 	}
 
-	defer reopened.Close()
+	defer closeSegment(t, reopened)
 
 	rows := collectRows(t, reopened)
 
@@ -663,7 +679,7 @@ func TestFailedRollbackPreventsFurtherAppends(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer segment.Close()
+	defer closeSegment(t, segment)
 
 	segment.file = &partialWriteFile{
 		segmentFile: segment.file,
@@ -686,7 +702,7 @@ func TestSyncFailureMarksSegmentFailed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer segment.Close()
+	defer closeSegment(t, segment)
 
 	syncErr := errors.New("injected sync failure")
 	segment.file = &syncFailFile{segmentFile: segment.file, syncErr: syncErr}
@@ -716,7 +732,7 @@ func TestCreateRemovesStaleTemporaryFile(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	defer segment.Close()
+	defer closeSegment(t, segment)
 
 	if _, err := os.Stat(path + ".tmp"); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("temporary file stat error = %v, want not-exist", err)

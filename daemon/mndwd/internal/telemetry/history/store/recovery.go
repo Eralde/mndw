@@ -83,9 +83,10 @@ func (s *storeState) catchUpSeries(series *seriesState, nowMs int64, includeOpen
 	for index := 1; index < len(tiers); index++ {
 		sourceTier, targetTier := tiers[index-1], tiers[index]
 		retentionFrom := agg.BucketStart(nowMs-tierRetention(sourceTier).Milliseconds(), targetTier.StepMs())
-		watermark, err := s.loadUpperWatermark(series, targetTier, retentionFrom, nowMs)
-		if err != nil {
-			return nil, err
+		watermark, watermarkErr := s.loadUpperWatermark(series, targetTier, retentionFrom, nowMs)
+
+		if watermarkErr != nil {
+			return nil, watermarkErr
 		}
 
 		pending := series.pendingUpper[targetTier]
@@ -403,13 +404,14 @@ func (s *storeState) newestUpperBucket(series *seriesState, tier agg.Tier, fromM
 			continue
 		}
 
-		handle, err := s.cfg.segments.Open(path)
-		if err != nil {
-			if skipSegmentReadError(err) {
+		handle, openErr := s.cfg.segments.Open(path)
+
+		if openErr != nil {
+			if skipSegmentReadError(openErr) {
 				continue
 			}
 
-			return 0, false, fmt.Errorf("history store: open upper tier %s: %w", path, err)
+			return 0, false, fmt.Errorf("history store: open upper tier %s: %w", path, openErr)
 		}
 
 		header := handle.Header()
@@ -424,7 +426,7 @@ func (s *storeState) newestUpperBucket(series *seriesState, tier agg.Tier, fromM
 
 		var newest int64
 		found := false
-		err = handle.ForEachBlock(func(_ int64, block segment.Block) error {
+		readErr := handle.ForEachBlock(func(_ int64, block segment.Block) error {
 			for _, row := range block.Rows {
 				timeMs := header.SegmentStartMS + int64(row.Seconds)*1000
 
@@ -432,7 +434,7 @@ func (s *storeState) newestUpperBucket(series *seriesState, tier agg.Tier, fromM
 					continue
 				}
 
-				if _, err := rowSeconds(tier, header.SegmentStartMS, timeMs); err == nil && (!found || timeMs > newest) {
+				if _, rowErr := rowSeconds(tier, header.SegmentStartMS, timeMs); rowErr == nil && (!found || timeMs > newest) {
 					newest = timeMs
 					found = true
 				}
@@ -442,8 +444,8 @@ func (s *storeState) newestUpperBucket(series *seriesState, tier agg.Tier, fromM
 		})
 		closeErr := handle.Close()
 
-		if err != nil {
-			return 0, false, fmt.Errorf("history store: scan upper tier %s: %w", path, err)
+		if readErr != nil {
+			return 0, false, fmt.Errorf("history store: scan upper tier %s: %w", path, readErr)
 		}
 
 		if closeErr != nil {
@@ -563,13 +565,14 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 				continue
 			}
 
-			handle, err := s.cfg.segments.Open(path)
-			if err != nil {
-				if skipSegmentReadError(err) {
+			handle, openErr := s.cfg.segments.Open(path)
+
+			if openErr != nil {
+				if skipSegmentReadError(openErr) {
 					continue
 				}
 
-				return fmt.Errorf("history store: read baselines %s: %w", path, err)
+				return fmt.Errorf("history store: read baselines %s: %w", path, openErr)
 			}
 
 			header := handle.Header()
@@ -583,7 +586,7 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 				continue
 			}
 
-			err = handle.ForEachBlock(func(_ int64, block segment.Block) error {
+			readErr := handle.ForEachBlock(func(_ int64, block segment.Block) error {
 				blockTimes := make(map[string]int64)
 
 				for _, row := range block.Rows {
@@ -600,7 +603,7 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 
 					timeMs := header.SegmentStartMS + int64(row.Seconds)*1000
 
-					if _, err := rowSeconds(baseTier, header.SegmentStartMS, timeMs); err == nil && timeMs > blockTimes[key] {
+					if _, rowErr := rowSeconds(baseTier, header.SegmentStartMS, timeMs); rowErr == nil && timeMs > blockTimes[key] {
 						blockTimes[key] = timeMs
 					}
 				}
@@ -637,8 +640,8 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 			})
 			closeErr := handle.Close()
 
-			if err != nil {
-				return fmt.Errorf("history store: scan baseline rows %s: %w", path, err)
+			if readErr != nil {
+				return fmt.Errorf("history store: scan baseline rows %s: %w", path, readErr)
 			}
 
 			if closeErr != nil {
@@ -664,17 +667,6 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 	return nil
 }
 
-func (s *storeState) readTierRange(series *seriesState, tier agg.Tier, fromMs, toMs int64) ([]diskRow, error) {
-	rows := make([]diskRow, 0)
-	err := s.walkTierRange(series, tier, fromMs, toMs, func(row diskRow) error {
-		rows = append(rows, row)
-
-		return nil
-	})
-
-	return rows, err
-}
-
 func (s *storeState) walkTierRange(series *seriesState, tier agg.Tier, fromMs, toMs int64, visit func(diskRow) error) error {
 	paths, err := s.tierPaths(series, tier)
 	if err != nil {
@@ -688,13 +680,14 @@ func (s *storeState) walkTierRange(series *seriesState, tier agg.Tier, fromMs, t
 			continue
 		}
 
-		handle, err := s.cfg.segments.Open(path)
-		if err != nil {
-			if skipSegmentReadError(err) {
+		handle, openErr := s.cfg.segments.Open(path)
+
+		if openErr != nil {
+			if skipSegmentReadError(openErr) {
 				continue
 			}
 
-			return fmt.Errorf("history store: open %s: %w", path, err)
+			return fmt.Errorf("history store: open %s: %w", path, openErr)
 		}
 
 		header := handle.Header()
@@ -707,11 +700,11 @@ func (s *storeState) walkTierRange(series *seriesState, tier agg.Tier, fromMs, t
 			continue
 		}
 
-		err = handle.ForEachBlock(func(_ int64, block segment.Block) error {
+		readErr := handle.ForEachBlock(func(_ int64, block segment.Block) error {
 			for _, row := range block.Rows {
 				timeMs := header.SegmentStartMS + int64(row.Seconds)*1000
 
-				if _, err := rowSeconds(tier, header.SegmentStartMS, timeMs); err != nil {
+				if _, rowErr := rowSeconds(tier, header.SegmentStartMS, timeMs); rowErr != nil {
 					continue
 				}
 
@@ -730,8 +723,8 @@ func (s *storeState) walkTierRange(series *seriesState, tier agg.Tier, fromMs, t
 					}
 				}
 
-				if err := visit(diskRow{timeMs: timeMs, key: key, row: row}); err != nil {
-					return err
+				if visitErr := visit(diskRow{timeMs: timeMs, key: key, row: row}); visitErr != nil {
+					return visitErr
 				}
 			}
 
@@ -739,8 +732,8 @@ func (s *storeState) walkTierRange(series *seriesState, tier agg.Tier, fromMs, t
 		})
 		closeErr := handle.Close()
 
-		if err != nil {
-			return fmt.Errorf("history store: read %s: %w", path, err)
+		if readErr != nil {
+			return fmt.Errorf("history store: read %s: %w", path, readErr)
 		}
 
 		if closeErr != nil {

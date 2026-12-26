@@ -51,7 +51,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				return apiErr
 			}
 
-			if err := h.configureHistory(ctx, name, m, true); err != nil {
+			if historyErr := h.configureHistory(ctx, name, m, true); historyErr != nil {
 				h.rollbackInstall(name, installPath, stagingPath)
 
 				return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendUnavailable, "history is unavailable")

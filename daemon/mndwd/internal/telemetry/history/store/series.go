@@ -68,11 +68,12 @@ func newSeriesState(declaration SeriesDeclaration, cellBudget int) (*seriesState
 	}
 
 	if state.kind != agg.KindEvent {
-		if entry.Step == "1m" {
+		switch entry.Step {
+		case "1m":
 			state.stepMs = agg.Step1m
-		} else if entry.Step == "5m" {
+		case "5m":
 			state.stepMs = agg.Step5m
-		} else {
+		default:
 			return nil, fmt.Errorf("history store: invalid step %q", entry.Step)
 		}
 

@@ -144,9 +144,10 @@ func openHistoryWithRetry(
 	lastBootMs := reading.BootMs
 	lastReadAt := time.Now()
 	bootNow := func() int64 {
-		reading, err := clock.Read()
-		if err == nil {
-			lastBootMs = reading.BootMs
+		nextReading, readErr := clock.Read()
+
+		if readErr == nil {
+			lastBootMs = nextReading.BootMs
 			lastReadAt = time.Now()
 
 			return lastBootMs

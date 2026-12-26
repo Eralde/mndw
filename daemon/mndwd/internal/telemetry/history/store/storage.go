@@ -314,10 +314,12 @@ func (s *storeState) writer(path string, header segment.Header) (segmentHandle, 
 
 	var handle segmentHandle
 
-	if _, err := os.Stat(path); err == nil {
-		handle, err = s.cfg.segments.Open(path)
-		if err != nil {
-			return nil, err
+	if _, statErr := os.Stat(path); statErr == nil {
+		var openErr error
+		handle, openErr = s.cfg.segments.Open(path)
+
+		if openErr != nil {
+			return nil, openErr
 		}
 
 		if !headersMatch(handle.Header(), header) {
@@ -328,10 +330,10 @@ func (s *storeState) writer(path string, header segment.Header) (segmentHandle, 
 			aside := path + ".layout-old"
 
 			for suffix := 1; ; suffix++ {
-				if _, err := os.Stat(aside); errors.Is(err, os.ErrNotExist) {
+				if _, asideStatErr := os.Stat(aside); errors.Is(asideStatErr, os.ErrNotExist) {
 					break
-				} else if err != nil {
-					return nil, err
+				} else if asideStatErr != nil {
+					return nil, asideStatErr
 				}
 
 				aside = fmt.Sprintf("%s.layout-old.%d", path, suffix)
@@ -351,16 +353,17 @@ func (s *storeState) writer(path string, header segment.Header) (segmentHandle, 
 				return nil, err
 			}
 
-			newHandle, err := s.cfg.segments.Create(path, header)
-			if err != nil {
-				return nil, err
+			newHandle, createErr := s.cfg.segments.Create(path, header)
+
+			if createErr != nil {
+				return nil, createErr
 			}
 
 			s.writers[path] = newHandle
 
 			return newHandle, nil
 		}
-	} else if errors.Is(err, os.ErrNotExist) {
+	} else if errors.Is(statErr, os.ErrNotExist) {
 		var createErr error
 		handle, createErr = s.cfg.segments.Create(path, header)
 
@@ -368,7 +371,7 @@ func (s *storeState) writer(path string, header segment.Header) (segmentHandle, 
 			return nil, createErr
 		}
 	} else {
-		return nil, err
+		return nil, statErr
 	}
 
 	s.writers[path] = handle
@@ -932,7 +935,7 @@ func (s *storeState) flushEvents() error {
 			break
 		}
 
-		if err := s.validateEventRows(batch.series, batch.segmentStartMs, block.Rows); err != nil {
+		if err := s.validateEventRows(batch.segmentStartMs, block.Rows); err != nil {
 			appendErr = err
 
 			break
@@ -999,7 +1002,7 @@ func (s *storeState) eventPath(series *seriesState, timeMs int64) (string, int64
 	return filepath.Join(s.eventDirectory(series), time.UnixMilli(start).UTC().Format("200601")+".seg"), start
 }
 
-func (s *storeState) validateEventRows(series *seriesState, segmentStartMs int64, rows []segment.Row) error {
+func (s *storeState) validateEventRows(segmentStartMs int64, rows []segment.Row) error {
 	if segmentStartMs == 0 {
 		return nil
 	}

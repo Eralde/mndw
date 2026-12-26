@@ -21,6 +21,14 @@ import (
 
 var updateHistoryFixtures = flag.Bool("update", false, "update history API golden fixtures")
 
+func closeAPIResponseBody(t *testing.T, body interface{ Close() error }) {
+	t.Helper()
+
+	if err := body.Close(); err != nil {
+		t.Errorf("close response body: %v", err)
+	}
+}
+
 const testOffsetMs = int64(1_800_000_000_000)
 const testBootMs = int64(600_000)
 
@@ -41,9 +49,10 @@ func testSeries() []manifest.HistorySeries {
 func newAPIHarness(t *testing.T, background bool) (*Service, *http.ServeMux, *http.ServeMux, string) {
 	t.Helper()
 
-	root, err := os.MkdirTemp("", "hapi-")
-	if err != nil {
-		t.Fatal(err)
+	root, rootErr := os.MkdirTemp("", "hapi-")
+
+	if rootErr != nil {
+		t.Fatal(rootErr)
 	}
 
 	t.Cleanup(func() {
@@ -56,16 +65,17 @@ func newAPIHarness(t *testing.T, background bool) (*Service, *http.ServeMux, *ht
 		t.Fatal(err)
 	}
 
-	dataStore, err := store.Open(store.Config{
+	dataStore, openErr := store.Open(store.Config{
 		Dir:       filepath.Join(root, "data"),
 		BootID:    [16]byte{1},
 		BootNowMs: func() int64 { return testBootMs },
 		Series:    service.Declarations(),
 	})
-	if err != nil {
+
+	if openErr != nil {
 		_ = service.Close()
 
-		t.Fatal(err)
+		t.Fatal(openErr)
 	}
 
 	if err := service.SetStore(context.Background(), dataStore); err != nil {
@@ -195,9 +205,10 @@ func TestHistoryDisabledReturns503(t *testing.T) {
 }
 
 func TestHistoryUnavailableUsesSocketSpecificCode(t *testing.T) {
-	root, err := os.MkdirTemp("", "hunavail-")
-	if err != nil {
-		t.Fatal(err)
+	root, rootErr := os.MkdirTemp("", "hunavail-")
+
+	if rootErr != nil {
+		t.Fatal(rootErr)
 	}
 
 	t.Cleanup(func() { _ = os.RemoveAll(root) })
@@ -360,7 +371,7 @@ func TestBrowserReadsDoNotConsumePluginRequestLimit(t *testing.T) {
 			want = http.StatusTooManyRequests
 		}
 
-		response.Body.Close()
+		closeAPIResponseBody(t, response.Body)
 
 		if response.StatusCode != want {
 			t.Fatalf("socket status request %d = %d, want %d", index+1, response.StatusCode, want)
@@ -460,7 +471,7 @@ func TestPluginHistorySocketIsPrivateAndServesHTTP(t *testing.T) {
 		t.Fatalf("GET over history socket: %v", err)
 	}
 
-	response.Body.Close()
+	closeAPIResponseBody(t, response.Body)
 
 	if response.StatusCode != http.StatusOK {
 		t.Fatalf("socket status = %d, want 200", response.StatusCode)
@@ -482,9 +493,10 @@ func TestHistoryLayoutChangeDeletesOnlyChangedSeriesOnConfigure(t *testing.T) {
 
 	fromMs := testOffsetMs + testBootMs
 	toMs := fromMs + 60*60*1000
-	before, err := dataStore.Query(ctx, "plug", "wan", store.QueryOptions{FromMs: fromMs, ToMs: toMs, StepMs: 60 * 1000})
-	if err != nil || len(before.Rows) != 1 {
-		t.Fatalf("wan rows before layout update = %d, %v; want one", len(before.Rows), err)
+	before, queryErr := dataStore.Query(ctx, "plug", "wan", store.QueryOptions{FromMs: fromMs, ToMs: toMs, StepMs: 60 * 1000})
+
+	if queryErr != nil || len(before.Rows) != 1 {
+		t.Fatalf("wan rows before layout update = %d, %v; want one", len(before.Rows), queryErr)
 	}
 
 	updated := testSeries()
@@ -531,7 +543,7 @@ func historySocketClient(t *testing.T, socketPath string) *http.Client {
 func historyErrorCode(t *testing.T, response *http.Response) string {
 	t.Helper()
 
-	defer response.Body.Close()
+	defer closeAPIResponseBody(t, response.Body)
 
 	var body struct {
 		Error struct {

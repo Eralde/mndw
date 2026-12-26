@@ -50,9 +50,10 @@ func Create(path string, header Header) (*Segment, error) {
 		return nil, errors.New("history segment: empty path")
 	}
 
-	headerBytes, err := EncodeHeader(header)
-	if err != nil {
-		return nil, err
+	headerBytes, headerErr := EncodeHeader(header)
+
+	if headerErr != nil {
+		return nil, headerErr
 	}
 
 	if _, err := os.Lstat(path); err == nil {
@@ -73,9 +74,10 @@ func Create(path string, header Header) (*Segment, error) {
 		return nil, fmt.Errorf("history segment: remove stale temporary file: %w", err)
 	}
 
-	temporary, err := os.OpenFile(temporaryPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("history segment: create temporary file: %w", err)
+	temporary, createErr := os.OpenFile(temporaryPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+
+	if createErr != nil {
+		return nil, fmt.Errorf("history segment: create temporary file: %w", createErr)
 	}
 
 	temporaryExists := true
@@ -112,9 +114,10 @@ func Create(path string, header Header) (*Segment, error) {
 		return nil, fmt.Errorf("history segment: sync directory: %w", err)
 	}
 
-	file, err := os.OpenFile(path, os.O_RDWR, 0)
-	if err != nil {
-		return nil, fmt.Errorf("history segment: open created file: %w", err)
+	file, openErr := os.OpenFile(path, os.O_RDWR, 0)
+
+	if openErr != nil {
+		return nil, fmt.Errorf("history segment: open created file: %w", openErr)
 	}
 
 	return newSegment(file, file, path, header, int64(len(headerBytes))), nil
@@ -333,9 +336,10 @@ func (s *Segment) Append(block Block) error {
 		return errors.Join(ErrFailed, s.failedErr)
 	}
 
-	encoded, err := EncodeBlock(s.header, block)
-	if err != nil {
-		return err
+	encoded, encodeErr := EncodeBlock(s.header, block)
+
+	if encodeErr != nil {
+		return encodeErr
 	}
 
 	if err := s.validateNewKeys(block.Keys); err != nil {
@@ -801,9 +805,10 @@ func syncDirectory(path string) error {
 		return err
 	}
 
-	defer directory.Close()
+	syncErr := directory.Sync()
+	_ = directory.Close()
 
-	return directory.Sync()
+	return syncErr
 }
 
 func writeAll(file *os.File, data []byte) error {

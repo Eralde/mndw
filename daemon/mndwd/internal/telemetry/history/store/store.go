@@ -251,17 +251,17 @@ func (s *Store) run(cfg Config, prepared map[string]*seriesState, ready chan<- e
 
 	for {
 		select {
-		case request := <-s.requests:
-			if err := request.ctx.Err(); err != nil {
-				request.reply <- response{err: err}
+		case queuedRequest := <-s.requests:
+			if err := queuedRequest.ctx.Err(); err != nil {
+				queuedRequest.reply <- response{err: err}
 
 				continue
 			}
 
 			state.advance()
 
-			value, err := request.op(state)
-			request.reply <- response{value: value, err: err}
+			value, err := queuedRequest.op(state)
+			queuedRequest.reply <- response{value: value, err: err}
 
 			if state.stopping {
 				return
@@ -278,10 +278,10 @@ func (s *Store) call(ctx context.Context, op func(*storeState) (any, error)) (an
 	}
 
 	reply := make(chan response, 1)
-	request := request{ctx: ctx, op: op, reply: reply}
+	pendingRequest := request{ctx: ctx, op: op, reply: reply}
 
 	select {
-	case s.requests <- request:
+	case s.requests <- pendingRequest:
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-s.done:
@@ -385,7 +385,7 @@ func (s *Store) Query(ctx context.Context, pluginID, seriesID string, options Qu
 // Status returns current storage usage and dropped-record counters.
 func (s *Store) Status(ctx context.Context) (Status, error) {
 	value, err := s.call(ctx, func(state *storeState) (any, error) {
-		return state.status()
+		return state.status(), nil
 	})
 	if err != nil {
 		return Status{}, err
@@ -875,7 +875,7 @@ func (s *storeState) addDropped(pluginID string, update func(*DroppedCounts)) {
 	s.pluginDropped[pluginID] = plugin
 }
 
-func (s *storeState) status() (Status, error) {
+func (s *storeState) status() Status {
 	used, err := s.measureUsed()
 	if err != nil {
 		s.markDown(s.cfg.BootNowMs())
@@ -892,7 +892,7 @@ func (s *storeState) status() (Status, error) {
 		UsedBytes:  s.usedBytes,
 		LimitBytes: s.limitBytes,
 		Dropped:    s.dropped,
-	}, nil
+	}
 }
 
 func (s *storeState) pluginStatus(pluginID string) (PluginStatus, error) {
@@ -1202,13 +1202,13 @@ func (s *storeState) deleteSeries(pluginID, seriesID string) error {
 		return ErrUnavailable
 	}
 
-	if _, err := os.Stat(filepath.Dir(directory)); err == nil {
+	if _, statErr := os.Stat(filepath.Dir(directory)); statErr == nil {
 		if err := syncDirectory(filepath.Dir(directory)); err != nil {
 			s.markDown(s.cfg.BootNowMs())
 
 			return ErrUnavailable
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
+	} else if !errors.Is(statErr, os.ErrNotExist) {
 		s.markDown(s.cfg.BootNowMs())
 
 		return ErrUnavailable

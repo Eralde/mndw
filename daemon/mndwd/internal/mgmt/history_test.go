@@ -14,12 +14,13 @@ import (
 func TestHistorySettingsReadAndUpdateLimitWithCSRF(t *testing.T) {
 	root := t.TempDir()
 	history := historyapi.NewService(filepath.Join(root, "runtime"), true, discardLogger())
-	dataStore, err := historystore.Open(historystore.Config{
+	dataStore, openErr := historystore.Open(historystore.Config{
 		Dir: filepath.Join(root, "history"), BootID: [16]byte{1},
 		BootNowMs: func() int64 { return 600_000 }, LimitBytes: historystore.DefaultLimitBytes,
 	})
-	if err != nil {
-		t.Fatalf("open history store: %v", err)
+
+	if openErr != nil {
+		t.Fatalf("open history store: %v", openErr)
 	}
 
 	if err := history.SetStore(context.Background(), dataStore); err != nil {
@@ -37,7 +38,7 @@ func TestHistorySettingsReadAndUpdateLimitWithCSRF(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	get.Body.Close()
+	closeTestBody(t, get.Body)
 
 	if get.StatusCode != http.StatusOK {
 		t.Fatalf("GET history settings status = %d, want 200", get.StatusCode)
@@ -55,7 +56,7 @@ func TestHistorySettingsReadAndUpdateLimitWithCSRF(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	noCSRF.Body.Close()
+	closeTestBody(t, noCSRF.Body)
 
 	if noCSRF.StatusCode != http.StatusForbidden {
 		t.Fatalf("PUT without CSRF status = %d, want 403", noCSRF.StatusCode)
@@ -74,7 +75,7 @@ func TestHistorySettingsReadAndUpdateLimitWithCSRF(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	updated.Body.Close()
+	closeTestBody(t, updated.Body)
 
 	if updated.StatusCode != http.StatusOK {
 		t.Fatalf("PUT history settings status = %d, want 200", updated.StatusCode)

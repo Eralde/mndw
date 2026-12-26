@@ -64,9 +64,10 @@ func (s *storeState) measurePluginUsed(pluginID string) (int64, error) {
 }
 
 func (s *storeState) enforceLimit(nowMs int64) error {
-	candidates, used, err := s.scanFiles()
-	if err != nil {
-		return err
+	candidates, used, scanErr := s.scanFiles()
+
+	if scanErr != nil {
+		return scanErr
 	}
 
 	if !s.anchored {
@@ -80,8 +81,8 @@ func (s *storeState) enforceLimit(nowMs int64) error {
 
 	for _, candidate := range candidates {
 		if s.expired(candidate, nowMs) {
-			if err := s.deleteCandidate(candidate); err != nil {
-				return err
+			if deleteErr := s.deleteCandidate(candidate); deleteErr != nil {
+				return deleteErr
 			}
 
 			used -= candidate.sizeBytes
@@ -95,16 +96,18 @@ func (s *storeState) enforceLimit(nowMs int64) error {
 	candidates = kept
 
 	var trimBytes int64
-	candidates, trimBytes, err = s.trimEventCounts(candidates, nowMs)
-	if err != nil {
-		return err
+	candidates, trimBytes, trimErr := s.trimEventCounts(candidates, nowMs)
+
+	if trimErr != nil {
+		return trimErr
 	}
 
 	used -= trimBytes
 
-	free, err := s.cfg.StatFreeBytes(s.cfg.Dir)
-	if err != nil {
-		return fmt.Errorf("history store: stat free space: %w", err)
+	free, freeErr := s.cfg.StatFreeBytes(s.cfg.Dir)
+
+	if freeErr != nil {
+		return fmt.Errorf("history store: stat free space: %w", freeErr)
 	}
 
 	for used > s.limitBytes || free < uint64(FreeSpaceGuard) {
@@ -118,8 +121,8 @@ func (s *storeState) enforceLimit(nowMs int64) error {
 			return nil
 		}
 
-		if err := s.deleteCandidate(candidate); err != nil {
-			return err
+		if deleteErr := s.deleteCandidate(candidate); deleteErr != nil {
+			return deleteErr
 		}
 
 		used -= candidate.sizeBytes
@@ -132,9 +135,10 @@ func (s *storeState) enforceLimit(nowMs int64) error {
 			}
 		}
 
-		free, err = s.cfg.StatFreeBytes(s.cfg.Dir)
-		if err != nil {
-			return fmt.Errorf("history store: stat free space: %w", err)
+		free, freeErr = s.cfg.StatFreeBytes(s.cfg.Dir)
+
+		if freeErr != nil {
+			return fmt.Errorf("history store: stat free space: %w", freeErr)
 		}
 	}
 
@@ -142,12 +146,6 @@ func (s *storeState) enforceLimit(nowMs int64) error {
 	s.usedBytes = used
 
 	return nil
-}
-
-func (s *storeState) fileCandidates() ([]fileCandidate, error) {
-	candidates, _, err := s.scanFiles()
-
-	return candidates, err
 }
 
 func (s *storeState) scanFiles() ([]fileCandidate, int64, error) {
@@ -197,8 +195,9 @@ func parseCandidate(root, path string, size int64) (fileCandidate, bool) {
 		return fileCandidate{}, false
 	}
 
-	relative, err := filepath.Rel(root, path)
-	if err != nil {
+	relative, relativeErr := filepath.Rel(root, path)
+
+	if relativeErr != nil {
 		return fileCandidate{}, false
 	}
 
@@ -236,8 +235,9 @@ func parseCandidate(root, path string, size int64) (fileCandidate, bool) {
 
 	if candidate.events {
 		name = strings.TrimSuffix(name, ".seg")
-		stamp, err := time.ParseInLocation("200601", name, time.UTC)
-		if err != nil {
+		stamp, parseErr := time.ParseInLocation("200601", name, time.UTC)
+
+		if parseErr != nil {
 			return fileCandidate{}, false
 		}
 
@@ -246,10 +246,13 @@ func parseCandidate(root, path string, size int64) (fileCandidate, bool) {
 		return candidate, true
 	}
 
-	candidate.startMs, err = segmentStartFromName(candidate.tier, name)
-	if err != nil {
+	startMs, parseErr := segmentStartFromName(candidate.tier, name)
+
+	if parseErr != nil {
 		return fileCandidate{}, false
 	}
+
+	candidate.startMs = startMs
 
 	return candidate, true
 }

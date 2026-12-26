@@ -208,9 +208,10 @@ func (s *Service) persistRetiredLocked() error {
 		return nil
 	}
 
-	contents, err := json.MarshalIndent(retired, "", "  ")
-	if err != nil {
-		return fmt.Errorf("history API: encode retired series: %w", err)
+	contents, marshalErr := json.MarshalIndent(retired, "", "  ")
+
+	if marshalErr != nil {
+		return fmt.Errorf("history API: encode retired series: %w", marshalErr)
 	}
 
 	directory := filepath.Dir(s.retiredSeriesPath)
@@ -219,14 +220,17 @@ func (s *Service) persistRetiredLocked() error {
 		return fmt.Errorf("history API: create retired series directory: %w", err)
 	}
 
-	temporary, err := os.CreateTemp(directory, ".history-retired-*")
-	if err != nil {
-		return fmt.Errorf("history API: create retired series file: %w", err)
+	temporary, createErr := os.CreateTemp(directory, ".history-retired-*")
+
+	if createErr != nil {
+		return fmt.Errorf("history API: create retired series file: %w", createErr)
 	}
 
 	temporaryPath := temporary.Name()
 
-	defer os.Remove(temporaryPath)
+	defer func() {
+		_ = os.Remove(temporaryPath)
+	}()
 
 	if err := temporary.Chmod(0o600); err != nil {
 		_ = temporary.Close()
@@ -254,15 +258,17 @@ func (s *Service) persistRetiredLocked() error {
 		return fmt.Errorf("history API: publish retired series file: %w", err)
 	}
 
-	directoryHandle, err := os.Open(directory)
-	if err != nil {
-		return fmt.Errorf("history API: open retired series directory: %w", err)
+	directoryHandle, openErr := os.Open(directory)
+
+	if openErr != nil {
+		return fmt.Errorf("history API: open retired series directory: %w", openErr)
 	}
 
-	defer directoryHandle.Close()
+	syncErr := directoryHandle.Sync()
+	_ = directoryHandle.Close()
 
-	if err := directoryHandle.Sync(); err != nil {
-		return fmt.Errorf("history API: sync retired series directory: %w", err)
+	if syncErr != nil {
+		return fmt.Errorf("history API: sync retired series directory: %w", syncErr)
 	}
 
 	return nil
@@ -1134,8 +1140,8 @@ func (s *socketServer) Start() error {
 			return fmt.Errorf("history socket path is not a socket")
 		}
 
-		if err := os.Remove(s.path); err != nil {
-			return err
+		if removeErr := os.Remove(s.path); removeErr != nil {
+			return removeErr
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err

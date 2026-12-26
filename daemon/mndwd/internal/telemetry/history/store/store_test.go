@@ -56,7 +56,7 @@ func gaugeDeclaration(pluginID string) SeriesDeclaration {
 	}
 }
 
-func counterDeclaration(pluginID string, keyed bool) SeriesDeclaration {
+func counterDeclaration(keyed bool) SeriesDeclaration {
 	maxKeys := 0
 
 	if keyed {
@@ -64,7 +64,7 @@ func counterDeclaration(pluginID string, keyed bool) SeriesDeclaration {
 	}
 
 	return SeriesDeclaration{
-		PluginID: pluginID,
+		PluginID: "probe",
 		Series: manifest.HistorySeries{
 			ID:      "traffic",
 			Kind:    manifest.HistoryKindCounter,
@@ -139,12 +139,13 @@ func TestFlushBatchingAndEventDeadline(t *testing.T) {
 	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"), eventDeclaration("probe"))
 	store := openTestStore(t, config)
 
-	err := enqueueSamples(store, "probe", "health", []Sample{
+	sampleErr := enqueueSamples(store, "probe", "health", []Sample{
 		{Values: map[string]float64{"up": 1, "rtt": 10}},
 		{Values: map[string]float64{"up": 1, "rtt": 20}},
 	})
-	if err != nil {
-		t.Fatalf("EnqueueSamples() error = %v", err)
+
+	if sampleErr != nil {
+		t.Fatalf("EnqueueSamples() error = %v", sampleErr)
 	}
 
 	if err := store.EnqueueEvents(context.Background(), "probe", "outages", []Event{{Type: "down"}}); err != nil {
@@ -469,23 +470,11 @@ func TestTierAlignmentGuardRejectsMisalignedRows(t *testing.T) {
 		t.Fatalf("rowSeconds rejected an aligned row: %v", err)
 	}
 
-	series := newEventStateForTest(t)
 	monthStart := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 
-	if err := (&storeState{}).validateEventRows(series, monthStart, []segment.Row{{Event: &segment.Event{TimeMS: nextMonth(monthStart)}}}); err == nil {
+	if err := (&storeState{}).validateEventRows(monthStart, []segment.Row{{Event: &segment.Event{TimeMS: nextMonth(monthStart)}}}); err == nil {
 		t.Fatal("validateEventRows accepted an event outside its month segment")
 	}
-}
-
-func newEventStateForTest(t *testing.T) *seriesState {
-	t.Helper()
-
-	state, err := newSeriesState(eventDeclaration("probe"), 100)
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	return state
 }
 
 func TestMaxKeysCountsKeysBeforeClockAnchor(t *testing.T) {
@@ -493,30 +482,33 @@ func TestMaxKeysCountsKeysBeforeClockAnchor(t *testing.T) {
 
 	clock.Set(100_000)
 
-	config := testConfig(t, clock, nil, counterDeclaration("probe", true))
+	config := testConfig(t, clock, nil, counterDeclaration(true))
 	store := openTestStore(t, config)
 
-	result, err := store.EnqueueSamples(context.Background(), "probe", "traffic", []Sample{
+	result, enqueueErr := store.EnqueueSamples(context.Background(), "probe", "traffic", []Sample{
 		{Key: "a", Counters: map[string]uint64{"rx": 10, "tx": 20}},
 		{Key: "b", Counters: map[string]uint64{"rx": 10, "tx": 20}},
 	})
-	if err != nil || result.DroppedKeys != 0 {
-		t.Fatalf("EnqueueSamples(first keys) = %+v, %v, want no refused keys", result, err)
+
+	if enqueueErr != nil || result.DroppedKeys != 0 {
+		t.Fatalf("EnqueueSamples(first keys) = %+v, %v, want no refused keys", result, enqueueErr)
 	}
 
-	result, err = store.EnqueueSamples(context.Background(), "probe", "traffic", []Sample{
+	result, enqueueErr = store.EnqueueSamples(context.Background(), "probe", "traffic", []Sample{
 		{Key: "a", Counters: map[string]uint64{"rx": 20, "tx": 40}},
 		{Key: "b", Counters: map[string]uint64{"rx": 20, "tx": 40}},
 		{Key: "c", Counters: map[string]uint64{"rx": 10, "tx": 20}},
 		{Key: "d", Counters: map[string]uint64{"rx": 10, "tx": 20}},
 	})
-	if err != nil || result.DroppedKeys != 1 {
-		t.Fatalf("EnqueueSamples(mixed keys) = %+v, %v, want one refused key and no error", result, err)
+
+	if enqueueErr != nil || result.DroppedKeys != 1 {
+		t.Fatalf("EnqueueSamples(mixed keys) = %+v, %v, want one refused key and no error", result, enqueueErr)
 	}
 
-	status, err := store.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status() error = %v", err)
+	status, statusErr := store.Status(context.Background())
+
+	if statusErr != nil {
+		t.Fatalf("Status() error = %v", statusErr)
 	}
 
 	if status.Dropped.Keys != 1 || status.Dropped.Samples != 0 {
@@ -525,16 +517,17 @@ func TestMaxKeysCountsKeysBeforeClockAnchor(t *testing.T) {
 
 	clock.Set(100_000 + keyActiveFor.Milliseconds()*20)
 
-	result, err = store.EnqueueSamples(context.Background(), "probe", "traffic", []Sample{
+	result, enqueueErr = store.EnqueueSamples(context.Background(), "probe", "traffic", []Sample{
 		{Key: "a", Counters: map[string]uint64{"rx": 30, "tx": 60}},
 		{Key: "e", Counters: map[string]uint64{"rx": 10, "tx": 20}},
 	})
-	if err != nil || result.DroppedKeys != 1 {
-		t.Fatalf("EnqueueSamples(after boot-buffer age) = %+v, %v, want idle key retained before anchor", result, err)
+
+	if enqueueErr != nil || result.DroppedKeys != 1 {
+		t.Fatalf("EnqueueSamples(after boot-buffer age) = %+v, %v, want idle key retained before anchor", result, enqueueErr)
 	}
 
-	if err := store.SetClockAnchor(context.Background(), true, 0); err != nil {
-		t.Fatalf("SetClockAnchor() error = %v", err)
+	if anchorErr := store.SetClockAnchor(context.Background(), true, 0); anchorErr != nil {
+		t.Fatalf("SetClockAnchor() error = %v", anchorErr)
 	}
 
 	rows, err := store.Query(context.Background(), "probe", "traffic", QueryOptions{FromMs: 0, ToMs: clock.Now() + agg.Step1h, StepMs: agg.Step5m})
@@ -668,7 +661,7 @@ func TestCatchUpKeepsRAMFallbackAfterDamagedSourceRead(t *testing.T) {
 	clock.Set(nowMs)
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	store := openTestStore(t, config)
 	sourceStart := agg.BucketStart(nowMs-10*time.Minute.Milliseconds(), agg.Step5m)
 
@@ -730,7 +723,7 @@ func TestNewerFormatSegmentsRemainCountedAndRefuseCurrentPeriodWrites(t *testing
 	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"), eventDeclaration("probe"))
 	currentSamplePath := seedGaugeSegment(t, config.Dir, "probe", "health", agg.Tier0, nowMs)
 	oldUpperPath := seedGaugeSegment(t, config.Dir, "probe", "health", agg.Tier2, nowMs-30*24*time.Hour.Milliseconds())
-	currentEventPath := seedEventSegment(t, config.Dir, "probe", "outages", nowMs)
+	currentEventPath := seedEventSegment(t, config.Dir, nowMs)
 	expiredNewerPath := seedGaugeSegment(t, config.Dir, "probe", "health", agg.Tier0, nowMs-3*24*time.Hour.Milliseconds())
 
 	for _, path := range []string{currentSamplePath, oldUpperPath, currentEventPath} {
@@ -754,14 +747,16 @@ func TestNewerFormatSegmentsRemainCountedAndRefuseCurrentPeriodWrites(t *testing
 	}
 
 	store := openTestStore(t, config)
-	status, err := store.Status(context.Background())
-	if err != nil || status.Down || status.UsedBytes != expectedUsed {
-		t.Fatalf("Open status = %+v, %v, want healthy and %d retained bytes", status, err, expectedUsed)
+	status, statusErr := store.Status(context.Background())
+
+	if statusErr != nil || status.Down || status.UsedBytes != expectedUsed {
+		t.Fatalf("Open status = %+v, %v, want healthy and %d retained bytes", status, statusErr, expectedUsed)
 	}
 
-	pluginStatus, err := store.PluginStatus(context.Background(), "probe")
-	if err != nil || pluginStatus.UsedBytes != expectedUsed {
-		t.Fatalf("PluginStatus() = %+v, %v, want %d retained bytes", pluginStatus, err, expectedUsed)
+	pluginStatus, pluginErr := store.PluginStatus(context.Background(), "probe")
+
+	if pluginErr != nil || pluginStatus.UsedBytes != expectedUsed {
+		t.Fatalf("PluginStatus() = %+v, %v, want %d retained bytes", pluginStatus, pluginErr, expectedUsed)
 	}
 
 	if _, err := os.Stat(expiredNewerPath); !errors.Is(err, os.ErrNotExist) {
@@ -772,13 +767,14 @@ func TestNewerFormatSegmentsRemainCountedAndRefuseCurrentPeriodWrites(t *testing
 		t.Fatalf("expired newer-version damaged aside stat error = %v, want not-exist", err)
 	}
 
-	result, err := store.Query(context.Background(), "probe", "health", QueryOptions{
+	result, queryErr := store.Query(context.Background(), "probe", "health", QueryOptions{
 		FromMs: nowMs - 5*time.Minute.Milliseconds(),
 		ToMs:   nowMs + 5*time.Minute.Milliseconds(),
 		StepMs: agg.Step1m,
 	})
-	if err != nil || len(result.Rows) != 0 {
-		t.Fatalf("query across newer-version file = %+v, %v, want skipped row and healthy store", result.Rows, err)
+
+	if queryErr != nil || len(result.Rows) != 0 {
+		t.Fatalf("query across newer-version file = %+v, %v, want skipped row and healthy store", result.Rows, queryErr)
 	}
 
 	if err := store.EnqueueEvents(context.Background(), "probe", "outages", []Event{{Type: "down"}}); err != nil {
@@ -787,9 +783,10 @@ func TestNewerFormatSegmentsRemainCountedAndRefuseCurrentPeriodWrites(t *testing
 
 	clock.Set(nowMs + eventFlushEvery.Milliseconds())
 
-	status, err = store.Status(context.Background())
-	if err != nil || status.Down || status.Dropped.Events != 1 {
-		t.Fatalf("status after newer event file = %+v, %v, want one event drop without store down", status, err)
+	status, statusErr = store.Status(context.Background())
+
+	if statusErr != nil || status.Down || status.Dropped.Events != 1 {
+		t.Fatalf("status after newer event file = %+v, %v, want one event drop without store down", status, statusErr)
 	}
 
 	if err := enqueueSamples(store, "probe", "health", []Sample{{Values: map[string]float64{"up": 1, "rtt": 42}}}); err != nil {
@@ -798,9 +795,10 @@ func TestNewerFormatSegmentsRemainCountedAndRefuseCurrentPeriodWrites(t *testing
 
 	clock.Set(nowMs + 15*time.Minute.Milliseconds())
 
-	status, err = store.Status(context.Background())
-	if err != nil || status.Down || status.Dropped.Samples != 1 {
-		t.Fatalf("status after newer sample file = %+v, %v, want one sample drop without store down", status, err)
+	status, statusErr = store.Status(context.Background())
+
+	if statusErr != nil || status.Down || status.Dropped.Samples != 1 {
+		t.Fatalf("status after newer sample file = %+v, %v, want one sample drop without store down", status, statusErr)
 	}
 
 	newSegmentStart := segmentStart(agg.Tier0, nowMs) + segmentSpanMs(agg.Tier0)
@@ -813,18 +811,20 @@ func TestNewerFormatSegmentsRemainCountedAndRefuseCurrentPeriodWrites(t *testing
 
 	clock.Set(newSegmentStart + 20*time.Minute.Milliseconds())
 
-	status, err = store.Status(context.Background())
-	if err != nil || status.Down || status.Dropped.Samples != 1 {
-		t.Fatalf("status after segment ended = %+v, %v, want store healthy and drop count unchanged", status, err)
+	status, statusErr = store.Status(context.Background())
+
+	if statusErr != nil || status.Down || status.Dropped.Samples != 1 {
+		t.Fatalf("status after segment ended = %+v, %v, want store healthy and drop count unchanged", status, statusErr)
 	}
 
-	result, err = store.Query(context.Background(), "probe", "health", QueryOptions{
+	result, queryErr = store.Query(context.Background(), "probe", "health", QueryOptions{
 		FromMs: newSegmentStart,
 		ToMs:   newSegmentStart + time.Hour.Milliseconds(),
 		StepMs: agg.Step1m,
 	})
-	if err != nil || len(result.Rows) != 1 || result.Rows[0].Gauge[1].Last != 84 {
-		t.Fatalf("rows after newer segment period ended = %+v, %v, want one stored row", result.Rows, err)
+
+	if queryErr != nil || len(result.Rows) != 1 || result.Rows[0].Gauge[1].Last != 84 {
+		t.Fatalf("rows after newer segment period ended = %+v, %v, want one stored row", result.Rows, queryErr)
 	}
 }
 
@@ -857,9 +857,9 @@ func TestRetentionByTier(t *testing.T) {
 	oldMonth := time.Date(2026, 9, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 	newMonth := time.Date(2026, 10, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 
-	seedEventSegment(t, config.Dir, "probe", "outages", oldMonth)
+	seedEventSegment(t, config.Dir, oldMonth)
 
-	kept = append(kept, seedEventSegment(t, config.Dir, "probe", "outages", newMonth))
+	kept = append(kept, seedEventSegment(t, config.Dir, newMonth))
 
 	_ = openTestStore(t, config)
 	paths, err := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "*", "*", "*.seg"))
@@ -912,8 +912,8 @@ func TestUnanchoredOpenDoesNotExpireInsideRetention(t *testing.T) {
 			seedGaugeSegment(t, config.Dir, "probe", "health", agg.Tier2, nowMs-80*day)
 
 			if withEvents {
-				seedEventSegment(t, config.Dir, "probe", "outages", nowMs-hour)
-				seedEventSegment(t, config.Dir, "probe", "outages", nowMs-75*day)
+				seedEventSegment(t, config.Dir, nowMs-hour)
+				seedEventSegment(t, config.Dir, nowMs-75*day)
 			}
 
 			before, err := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "*", "*", "*.seg"))
@@ -942,8 +942,8 @@ func TestEventRetentionCapsKeptRowsPerSeries(t *testing.T) {
 	config := testConfig(t, clock, &offset, eventDeclaration("probe"))
 	oldStart := time.Date(2026, time.October, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 	newStart := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
-	oldPath := seedEventSegmentRows(t, config.Dir, "probe", "outages", oldStart, 6_000)
-	newPath := seedEventSegmentRows(t, config.Dir, "probe", "outages", newStart, 10_001)
+	oldPath := seedEventSegmentRows(t, config.Dir, "probe", oldStart, 6_000)
+	newPath := seedEventSegmentRows(t, config.Dir, "probe", newStart, 10_001)
 
 	store := openTestStore(t, config)
 
@@ -995,7 +995,7 @@ func TestCurrentEventMonthCapProtectsQuietPluginHistory(t *testing.T) {
 	config := testConfig(t, clock, &offset, eventDeclaration("spam"), gaugeDeclaration("quiet"))
 	monthStart := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 
-	seedEventSegmentRows(t, config.Dir, "spam", "outages", monthStart, MaxEventsPerSeries)
+	seedEventSegmentRows(t, config.Dir, "spam", monthStart, MaxEventsPerSeries)
 
 	quietTime := now - 24*time.Hour.Milliseconds()
 	quietPath := seedGaugeSegment(t, config.Dir, "quiet", "health", agg.Tier1, quietTime)
@@ -1005,28 +1005,32 @@ func TestCurrentEventMonthCapProtectsQuietPluginHistory(t *testing.T) {
 		t.Fatalf("EnqueueEvents() at cap error = %v", err)
 	}
 
-	status, err := store.Status(context.Background())
-	if err != nil || status.Dropped.Events != 2 {
-		t.Fatalf("store status = %+v, %v, want two refused events", status, err)
+	status, statusErr := store.Status(context.Background())
+
+	if statusErr != nil || status.Dropped.Events != 2 {
+		t.Fatalf("store status = %+v, %v, want two refused events", status, statusErr)
 	}
 
-	spamStatus, err := store.PluginStatus(context.Background(), "spam")
-	if err != nil || spamStatus.Dropped.Events != 2 {
-		t.Fatalf("spam status = %+v, %v, want two plugin drops", spamStatus, err)
+	spamStatus, spamErr := store.PluginStatus(context.Background(), "spam")
+
+	if spamErr != nil || spamStatus.Dropped.Events != 2 {
+		t.Fatalf("spam status = %+v, %v, want two plugin drops", spamStatus, spamErr)
 	}
 
-	quietStatus, err := store.PluginStatus(context.Background(), "quiet")
-	if err != nil || quietStatus.UsedBytes == 0 || quietStatus.Dropped.Events != 0 {
-		t.Fatalf("quiet status = %+v, %v, want retained bytes and no spam drops", quietStatus, err)
+	quietStatus, quietErr := store.PluginStatus(context.Background(), "quiet")
+
+	if quietErr != nil || quietStatus.UsedBytes == 0 || quietStatus.Dropped.Events != 0 {
+		t.Fatalf("quiet status = %+v, %v, want retained bytes and no spam drops", quietStatus, quietErr)
 	}
 
 	if _, err := os.Stat(quietPath); err != nil {
 		t.Fatalf("quiet plugin segment was removed: %v", err)
 	}
 
-	quietRows, err := store.Query(context.Background(), "quiet", "health", QueryOptions{FromMs: quietTime - agg.Step1h, ToMs: now, StepMs: agg.Step5m})
-	if err != nil || len(quietRows.Rows) != 1 {
-		t.Fatalf("quiet plugin rows = %+v, %v, want retained history", quietRows.Rows, err)
+	quietRows, queryErr := store.Query(context.Background(), "quiet", "health", QueryOptions{FromMs: quietTime - agg.Step1h, ToMs: now, StepMs: agg.Step5m})
+
+	if queryErr != nil || len(quietRows.Rows) != 1 {
+		t.Fatalf("quiet plugin rows = %+v, %v, want retained history", quietRows.Rows, queryErr)
 	}
 }
 
@@ -1070,7 +1074,7 @@ func TestEvictionPriorityAndFairShare(t *testing.T) {
 
 		live := fileCandidate{path: "live", pluginID: "probe", tier: agg.Tier0, startMs: nowMs, sizeBytes: 1}
 
-		if _, ok := state.nextEviction([]fileCandidate{live}, nowMs); ok {
+		if _, eligible := state.nextEviction([]fileCandidate{live}, nowMs); eligible {
 			t.Fatal("free-space eviction selected a live segment")
 		}
 
@@ -1177,9 +1181,10 @@ func TestFreeSpaceGuard(t *testing.T) {
 	}
 	store := openTestStore(t, config)
 
-	status, err := store.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status() error = %v", err)
+	status, statusErr := store.Status(context.Background())
+
+	if statusErr != nil {
+		t.Fatalf("Status() error = %v", statusErr)
 	}
 
 	if !status.Full {
@@ -1192,9 +1197,10 @@ func TestFreeSpaceGuard(t *testing.T) {
 		t.Fatalf("SetLimit() after space recovery error = %v", err)
 	}
 
-	status, err = store.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status() after space recovery error = %v", err)
+	status, statusErr = store.Status(context.Background())
+
+	if statusErr != nil {
+		t.Fatalf("Status() after space recovery error = %v", statusErr)
 	}
 
 	if status.Full {
@@ -1354,9 +1360,10 @@ func TestIOErrorDropsSamplesAndReopens(t *testing.T) {
 
 	clock.Set(baseMs + 15*60*1000)
 
-	status, err := store.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status() after failed append error = %v", err)
+	status, statusErr := store.Status(context.Background())
+
+	if statusErr != nil {
+		t.Fatalf("Status() after failed append error = %v", statusErr)
 	}
 
 	if !status.Down || status.Dropped.Samples != 1 {
@@ -1373,9 +1380,10 @@ func TestIOErrorDropsSamplesAndReopens(t *testing.T) {
 
 	clock.Set(baseMs + 16*60*1000)
 
-	status, err = store.Status(context.Background())
-	if err != nil {
-		t.Fatalf("Status() after retry error = %v", err)
+	status, statusErr = store.Status(context.Background())
+
+	if statusErr != nil {
+		t.Fatalf("Status() after retry error = %v", statusErr)
 	}
 
 	if status.Down || status.Dropped.Samples != 2 || status.LimitBytes != MinLimitBytes {
@@ -1408,7 +1416,7 @@ func TestCounterUpperTierRepairsAfterBaseTierSync(t *testing.T) {
 	clock.Set(baseMs)
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	factory := &faultFactory{inner: osSegmentFactory{}, failAppendMatch: string(os.PathSeparator) + "t2" + string(os.PathSeparator)}
 
 	factory.failAppendOnce.Store(true)
@@ -1433,16 +1441,18 @@ func TestCounterUpperTierRepairsAfterBaseTierSync(t *testing.T) {
 
 	clock.Set(baseMs + time.Hour.Milliseconds())
 
-	status, err := store.Status(context.Background())
-	if err != nil || !status.Down {
-		t.Fatalf("status after T2 append fault = %+v, %v, want down", status, err)
+	status, statusErr := store.Status(context.Background())
+
+	if statusErr != nil || !status.Down {
+		t.Fatalf("status after T2 append fault = %+v, %v, want down", status, statusErr)
 	}
 
 	clock.Set(baseMs + time.Hour.Milliseconds() + time.Second.Milliseconds())
 
-	status, err = store.Status(context.Background())
-	if err != nil || status.Down {
-		t.Fatalf("status after recovery = %+v, %v, want recovered", status, err)
+	status, statusErr = store.Status(context.Background())
+
+	if statusErr != nil || status.Down {
+		t.Fatalf("status after recovery = %+v, %v, want recovered", status, statusErr)
 	}
 
 	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 200, "tx": 300}}}); err != nil {
@@ -1472,8 +1482,8 @@ func TestCounterUpperTierRepairsAfterBaseTierSync(t *testing.T) {
 		t.Fatalf("upper-tier Query() error = %v", err)
 	}
 
-	if sumCounterField(baseResult.Rows, 0) != 100 || sumCounterField(upperResult.Rows, 0) != 100 {
-		t.Fatalf("T1 totals = %d, T2 totals = %d, want both exact 100", sumCounterField(baseResult.Rows, 0), sumCounterField(upperResult.Rows, 0))
+	if sumCounterField(baseResult.Rows) != 100 || sumCounterField(upperResult.Rows) != 100 {
+		t.Fatalf("T1 totals = %d, T2 totals = %d, want both exact 100", sumCounterField(baseResult.Rows), sumCounterField(upperResult.Rows))
 	}
 }
 
@@ -1484,7 +1494,7 @@ func TestCounterBaselineRestoresAfterBaseTierIOError(t *testing.T) {
 	clock.Set(baseMs)
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	factory := &failAppendFactory{inner: osSegmentFactory{}}
 	config.segments = factory
 	config.RetryInterval = time.Second
@@ -1507,16 +1517,18 @@ func TestCounterBaselineRestoresAfterBaseTierIOError(t *testing.T) {
 	factory.fail.Store(true)
 	clock.Set(baseMs + 30*time.Minute.Milliseconds())
 
-	status, err := store.Status(context.Background())
-	if err != nil || !status.Down || status.Dropped.Samples != 1 {
-		t.Fatalf("status after base-tier I/O error = %+v, %v, want one dropped sample and down", status, err)
+	status, statusErr := store.Status(context.Background())
+
+	if statusErr != nil || !status.Down || status.Dropped.Samples != 1 {
+		t.Fatalf("status after base-tier I/O error = %+v, %v, want one dropped sample and down", status, statusErr)
 	}
 
 	clock.Set(baseMs + 31*time.Minute.Milliseconds())
 
-	status, err = store.Status(context.Background())
-	if err != nil || status.Down {
-		t.Fatalf("status after retry = %+v, %v, want recovered", status, err)
+	status, statusErr = store.Status(context.Background())
+
+	if statusErr != nil || status.Down {
+		t.Fatalf("status after retry = %+v, %v, want recovered", status, statusErr)
 	}
 
 	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 200, "tx": 300}}}); err != nil {
@@ -1538,8 +1550,8 @@ func TestCounterBaselineRestoresAfterBaseTierIOError(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if sumCounterField(baseResult.Rows, 0) != 100 || sumCounterField(upperResult.Rows, 0) != 100 {
-		t.Fatalf("restored counter totals = T1 %d, T2 %d, want both 100", sumCounterField(baseResult.Rows, 0), sumCounterField(upperResult.Rows, 0))
+	if sumCounterField(baseResult.Rows) != 100 || sumCounterField(upperResult.Rows) != 100 {
+		t.Fatalf("restored counter totals = T1 %d, T2 %d, want both 100", sumCounterField(baseResult.Rows), sumCounterField(upperResult.Rows))
 	}
 }
 
@@ -1617,7 +1629,7 @@ func TestAnchorCrashRestoresCounterBaselineAcrossUTCMidnight(t *testing.T) {
 
 	clock.Set(bootMs + 10*time.Second.Milliseconds())
 
-	config := testConfig(t, clock, nil, counterDeclaration("probe", false))
+	config := testConfig(t, clock, nil, counterDeclaration(false))
 	store := openTestStore(t, config)
 
 	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 100, "tx": 200}}}); err != nil {
@@ -1662,8 +1674,8 @@ func TestAnchorCrashRestoresCounterBaselineAcrossUTCMidnight(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if sumCounterField(baseResult.Rows, 0) != 100 || sumCounterField(upperResult.Rows, 0) != 100 {
-		t.Fatalf("midnight counter totals = T1 %d, T2 %d, want both 100", sumCounterField(baseResult.Rows, 0), sumCounterField(upperResult.Rows, 0))
+	if sumCounterField(baseResult.Rows) != 100 || sumCounterField(upperResult.Rows) != 100 {
+		t.Fatalf("midnight counter totals = T1 %d, T2 %d, want both 100", sumCounterField(baseResult.Rows), sumCounterField(upperResult.Rows))
 	}
 }
 
@@ -1674,7 +1686,7 @@ func TestClockAnchorRepairsPriorBootHour(t *testing.T) {
 	clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	store := openTestStore(t, config)
 
 	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 100, "tx": 200}}}); err != nil {
@@ -1717,7 +1729,7 @@ func TestClockAnchorRepairsPriorBootHour(t *testing.T) {
 		t.Fatalf("SetClockAnchor() error = %v", err)
 	}
 
-	baseTotal, upperTotal := counterTierTotals(t, store, "traffic", baseMs, baseMs+time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
+	baseTotal, upperTotal := counterTierTotals(t, store, baseMs, baseMs+time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
 
 	if baseTotal != 50 || upperTotal != 50 {
 		t.Fatalf("hour 12 immediately after anchor = T1 %d, T2 %d, want both 50", baseTotal, upperTotal)
@@ -1754,7 +1766,7 @@ func TestClockAnchorDoesNotDoubleCountPendingSameHour(t *testing.T) {
 	clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	store := openTestStore(t, config)
 
 	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 100, "tx": 200}}}); err != nil {
@@ -1812,7 +1824,7 @@ func TestClockAnchorRepairsMinuteToFiveMinuteBucket(t *testing.T) {
 
 	clock.Set(baseMs + time.Minute.Milliseconds())
 
-	declaration := counterDeclaration("probe", false)
+	declaration := counterDeclaration(false)
 	declaration.Series.Step = "1m"
 	offset := int64(0)
 	config := testConfig(t, clock, &offset, declaration)
@@ -1858,7 +1870,7 @@ func TestClockAnchorRepairsMinuteToFiveMinuteBucket(t *testing.T) {
 		t.Fatalf("SetClockAnchor() error = %v", err)
 	}
 
-	baseTotal, upperTotal := counterTierTotals(t, store, "traffic", baseMs, baseMs+5*time.Minute.Milliseconds(), agg.Step1m, agg.Step5m)
+	baseTotal, upperTotal := counterTierTotals(t, store, baseMs, baseMs+5*time.Minute.Milliseconds(), agg.Step1m, agg.Step5m)
 
 	if baseTotal != 80 || upperTotal != 80 {
 		t.Fatalf("first 5-minute bucket after anchor = T0 %d, T1 %d, want both 80", baseTotal, upperTotal)
@@ -1872,7 +1884,7 @@ func TestSetSeriesAdditionDoesNotResetOtherCounter(t *testing.T) {
 	clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 	offset := int64(0)
-	traffic := counterDeclaration("probe", false)
+	traffic := counterDeclaration(false)
 	config := testConfig(t, clock, &offset, traffic)
 	store := openTestStore(t, config)
 
@@ -1902,7 +1914,7 @@ func TestSetSeriesAdditionDoesNotResetOtherCounter(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	baseTotal, upperTotal := counterTierTotals(t, store, "traffic", baseMs, baseMs+time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
+	baseTotal, upperTotal := counterTierTotals(t, store, baseMs, baseMs+time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
 
 	if baseTotal != 60 || upperTotal != 60 {
 		t.Fatalf("counter 100→160 after adding series = T1 %d, T2 %d, want both 60", baseTotal, upperTotal)
@@ -1918,7 +1930,7 @@ func TestOpenUpperBucketClosesOnceAfterRestart(t *testing.T) {
 		clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 		offset := int64(0)
-		config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+		config := testConfig(t, clock, &offset, counterDeclaration(false))
 		store := openTestStore(t, config)
 
 		if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 100, "tx": 200}}}); err != nil {
@@ -1968,7 +1980,7 @@ func TestOpenUpperBucketClosesOnceAfterRestart(t *testing.T) {
 		clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 		offset := int64(0)
-		config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+		config := testConfig(t, clock, &offset, counterDeclaration(false))
 		store := openTestStore(t, config)
 
 		if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 100, "tx": 200}}}); err != nil {
@@ -2020,7 +2032,7 @@ func TestQueryBuildsClosedUpperBucketBeforeNextFlush(t *testing.T) {
 	clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 	offset := int64(0)
-	store := openTestStore(t, testConfig(t, clock, &offset, counterDeclaration("probe", false)))
+	store := openTestStore(t, testConfig(t, clock, &offset, counterDeclaration(false)))
 
 	for minute, value := range []uint64{100, 120, 140, 160} {
 		clock.Set(baseMs + int64(5+minute*15)*time.Minute.Milliseconds())
@@ -2051,7 +2063,7 @@ func TestQueryBuildsClosedUpperBucketBeforeNextFlush(t *testing.T) {
 			t.Fatalf("Query(step=%d) error = %v", step, err)
 		}
 
-		if gotBase, gotUpper := sumCounterField(baseResult.Rows, 0), sumCounterField(result.Rows, 0); gotUpper != gotBase || gotBase != 60 {
+		if gotBase, gotUpper := sumCounterField(baseResult.Rows), sumCounterField(result.Rows); gotUpper != gotBase || gotBase != 60 {
 			t.Fatalf("counter totals at step %d = base %d, upper %d, want both exact 60", step, gotBase, gotUpper)
 		}
 	}
@@ -2068,7 +2080,7 @@ func TestUpperQueryDoesNotPersistRAMRowsAcrossCrash(t *testing.T) {
 			t.Fatalf("hourly Query() error = %v", err)
 		}
 
-		if got := sumCounterField(result.Rows, 0); got != 60 {
+		if got := sumCounterField(result.Rows); got != 60 {
 			t.Fatalf("hourly counter total before crash = %d, want 60", got)
 		}
 	})
@@ -2091,7 +2103,7 @@ func TestSetSeriesCatchesUpOnlyRestoredSeries(t *testing.T) {
 	clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	factory := &faultFactory{inner: osSegmentFactory{}}
 	config.segments = factory
 	store := openTestStore(t, config)
@@ -2140,7 +2152,7 @@ func TestProbeRevBlockedWeekThenNextWeek(t *testing.T) {
 	clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	weekStart := segmentStart(agg.Tier2, baseMs)
 	path, _ := (&storeState{dir: filepath.Join(config.Dir, "history")}).segmentPath(
 		&seriesState{pluginID: "probe", id: "traffic"}, agg.Tier2, weekStart,
@@ -2184,7 +2196,7 @@ func TestProbeRevBlockedWeekThenNextWeek(t *testing.T) {
 		t.Fatalf("Status() error = %v", err)
 	}
 
-	base, upper := counterTierTotals(t, store, "traffic", nextWeek, nextWeek+4*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
+	base, upper := counterTierTotals(t, store, nextWeek, nextWeek+4*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
 
 	if base != 160 || upper != 160 {
 		t.Fatalf("next week 00:00-04:00 totals = T1 %d, T2 %d, want both 160", base, upper)
@@ -2198,7 +2210,7 @@ func TestProbeRevSyncCatchUpRetry(t *testing.T) {
 	clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	config.RetryInterval = time.Second
 	factory := &faultFactory{inner: osSegmentFactory{}, failSyncMatch: "/t2/"}
 	config.segments = factory
@@ -2234,7 +2246,7 @@ func TestProbeRevSyncCatchUpRetry(t *testing.T) {
 	}
 
 	store = openTestStore(t, config)
-	base, upper := counterTierTotals(t, store, "traffic", baseMs, baseMs+2*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
+	base, upper := counterTierTotals(t, store, baseMs, baseMs+2*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
 
 	if base != 70 || upper != 70 {
 		t.Fatalf("counter totals after catch-up retry = T1 %d, T2 %d, want both 70", base, upper)
@@ -2250,7 +2262,7 @@ func assertUpperCatchUpCrashSafe(t *testing.T, trigger func(*testing.T, *Store, 
 	clock.Set(baseMs + 5*time.Minute.Milliseconds())
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	store := openTestStore(t, config)
 
 	for minute, value := range []uint64{100, 120, 140, 160} {
@@ -2280,7 +2292,7 @@ func assertUpperCatchUpCrashSafe(t *testing.T, trigger func(*testing.T, *Store, 
 	}
 
 	store = openTestStore(t, config)
-	baseTotal, upperTotal := counterTierTotals(t, store, "traffic", baseMs, baseMs+2*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
+	baseTotal, upperTotal := counterTierTotals(t, store, baseMs, baseMs+2*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
 
 	if baseTotal != 70 || upperTotal != 70 {
 		t.Fatalf("counter totals after crash = T1 %d, T2 %d, want both 70", baseTotal, upperTotal)
@@ -2420,25 +2432,25 @@ func assertCounterTierTotals(t *testing.T, store *Store, fromMs int64, want uint
 		t.Fatal(err)
 	}
 
-	if gotBase, gotUpper := sumCounterField(baseResult.Rows, 0), sumCounterField(upperResult.Rows, 0); gotBase != want || gotUpper != want {
+	if gotBase, gotUpper := sumCounterField(baseResult.Rows), sumCounterField(upperResult.Rows); gotBase != want || gotUpper != want {
 		t.Fatalf("counter totals = T1 %d, T2 %d, want both %d", gotBase, gotUpper, want)
 	}
 }
 
-func counterTierTotals(t *testing.T, store *Store, seriesID string, fromMs, toMs, baseStepMs, upperStepMs int64) (uint64, uint64) {
+func counterTierTotals(t *testing.T, store *Store, fromMs, toMs, baseStepMs, upperStepMs int64) (uint64, uint64) {
 	t.Helper()
 
-	base, err := store.Query(context.Background(), "probe", seriesID, QueryOptions{FromMs: fromMs, ToMs: toMs, StepMs: baseStepMs})
+	base, err := store.Query(context.Background(), "probe", "traffic", QueryOptions{FromMs: fromMs, ToMs: toMs, StepMs: baseStepMs})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	upper, err := store.Query(context.Background(), "probe", seriesID, QueryOptions{FromMs: fromMs, ToMs: toMs, StepMs: upperStepMs})
+	upper, err := store.Query(context.Background(), "probe", "traffic", QueryOptions{FromMs: fromMs, ToMs: toMs, StepMs: upperStepMs})
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	return sumCounterField(base.Rows, 0), sumCounterField(upper.Rows, 0)
+	return sumCounterField(base.Rows), sumCounterField(upper.Rows)
 }
 
 func TestUpperTierWritesOneRowPerKeyPerHour(t *testing.T) {
@@ -2483,14 +2495,16 @@ func TestUpperTierWritesOneRowPerKeyPerHour(t *testing.T) {
 		}
 	}
 
-	paths, err := filepath.Glob(filepath.Join(config.Dir, "history", "traffic", "clients", "t2", "*.seg"))
-	if err != nil || len(paths) != 1 {
-		t.Fatalf("T2 segment paths = %v, %v, want one", paths, err)
+	paths, globErr := filepath.Glob(filepath.Join(config.Dir, "history", "traffic", "clients", "t2", "*.seg"))
+
+	if globErr != nil || len(paths) != 1 {
+		t.Fatalf("T2 segment paths = %v, %v, want one", paths, globErr)
 	}
 
-	file, err := segment.OpenReadOnly(paths[0])
-	if err != nil {
-		t.Fatal(err)
+	file, openErr := segment.OpenReadOnly(paths[0])
+
+	if openErr != nil {
+		t.Fatal(openErr)
 	}
 
 	var rows int
@@ -2684,9 +2698,10 @@ func TestLayoutChangeKeepsOldFileAndOtherSeriesRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	oldPaths, err := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "health", "t0", "*.seg"))
-	if err != nil || len(oldPaths) != 1 {
-		t.Fatalf("old layout files = %v, %v, want one", oldPaths, err)
+	oldPaths, globErr := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "health", "t0", "*.seg"))
+
+	if globErr != nil || len(oldPaths) != 1 {
+		t.Fatalf("old layout files = %v, %v, want one", oldPaths, globErr)
 	}
 
 	newProbe := oldProbe
@@ -2834,11 +2849,11 @@ func TestPluginStatusReportsRetainedUndeclaredDirectory(t *testing.T) {
 	}
 }
 
-func sumCounterField(rows []ReadRow, field int) uint64 {
+func sumCounterField(rows []ReadRow) uint64 {
 	var total uint64
 
 	for _, row := range rows {
-		total += row.CounterSums[field]
+		total += row.CounterSums[0]
 	}
 
 	return total
@@ -2851,7 +2866,7 @@ func TestRestartRestoresCounterBaselineWithoutDoubleCount(t *testing.T) {
 	clock.Set(baseMs)
 
 	offset := int64(0)
-	config := testConfig(t, clock, &offset, counterDeclaration("probe", false))
+	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	store := openTestStore(t, config)
 
 	if err := enqueueSamples(store, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 100, "tx": 200}}}); err != nil {
@@ -3080,7 +3095,7 @@ func BenchmarkQuery35DayRange100ClientsOneKey(b *testing.B) {
 			b.Fatal(err)
 		}
 
-		file, err := segment.Create(path, segment.Header{
+		file, createErr := segment.Create(path, segment.Header{
 			Kind:           segment.KindGauge,
 			StepSeconds:    uint32(stepMs / 1000),
 			SegmentStartMS: dayStart,
@@ -3088,8 +3103,9 @@ func BenchmarkQuery35DayRange100ClientsOneKey(b *testing.B) {
 			SeriesID:       "health",
 			Fields:         []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
 		})
-		if err != nil {
-			b.Fatal(err)
+
+		if createErr != nil {
+			b.Fatal(createErr)
 		}
 
 		segmentFrom := max(fromMs, dayStart)
@@ -3284,7 +3300,7 @@ func seedOpenReviewFixture(b *testing.B, root string, nowMs int64) int64 {
 			b.Fatal(err)
 		}
 
-		file, err := segment.Create(path, segment.Header{
+		file, createErr := segment.Create(path, segment.Header{
 			Kind:           segment.KindGauge,
 			StepSeconds:    uint32(stepMs / 1000),
 			SegmentStartMS: dayStart,
@@ -3292,8 +3308,9 @@ func seedOpenReviewFixture(b *testing.B, root string, nowMs int64) int64 {
 			SeriesID:       "health",
 			Fields:         []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
 		})
-		if err != nil {
-			b.Fatal(err)
+
+		if createErr != nil {
+			b.Fatal(createErr)
 		}
 
 		segmentFrom := max(fromMs, dayStart)
@@ -3477,18 +3494,18 @@ func BenchmarkUnanchoredSharedCellBudget(b *testing.B) {
 	b.ReportMetric(float64(UnanchoredCellBudget), "cell-budget")
 }
 
-func seedEventSegment(t *testing.T, root, pluginID, seriesID string, timeMs int64) string {
+func seedEventSegment(t *testing.T, root string, timeMs int64) string {
 	t.Helper()
 
-	return seedEventSegmentRows(t, root, pluginID, seriesID, timeMs, 1)
+	return seedEventSegmentRows(t, root, "probe", timeMs, 1)
 }
 
-func seedEventSegmentRows(t testing.TB, root, pluginID, seriesID string, timeMs int64, count int) string {
+func seedEventSegmentRows(t testing.TB, root, pluginID string, timeMs int64, count int) string {
 	t.Helper()
 
 	stamp := time.UnixMilli(timeMs).UTC()
 	start := time.Date(stamp.Year(), stamp.Month(), 1, 0, 0, 0, 0, time.UTC).UnixMilli()
-	path := filepath.Join(root, "history", pluginID, seriesID, "ev", time.UnixMilli(start).UTC().Format("200601")+".seg")
+	path := filepath.Join(root, "history", pluginID, "outages", "ev", time.UnixMilli(start).UTC().Format("200601")+".seg")
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -3498,7 +3515,7 @@ func seedEventSegmentRows(t testing.TB, root, pluginID, seriesID string, timeMs 
 		Kind:           segment.KindEvent,
 		SegmentStartMS: start,
 		PluginID:       pluginID,
-		SeriesID:       seriesID,
+		SeriesID:       "outages",
 		EventTypes:     []string{"down", "up"},
 	})
 	if err != nil {

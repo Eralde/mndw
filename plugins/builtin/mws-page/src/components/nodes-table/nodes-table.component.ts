@@ -19,12 +19,16 @@ import {
   column,
 } from '@mndw/ui';
 import {MndwCellDirective, MndwTableDirective} from '@mndw/ui-angular';
+import {alertCellText} from '../../domain/mws/node-alert-text';
+import {nodeNamesByMac, parentHintShortText, parentHintText} from '../../domain/mws/parent-hint-text';
+import type {ParentHint} from '../../domain/mws/parent-hints';
 import type {MwsNode} from '../../domain/mws/mws.types';
+import type {NodeAlertsById} from '../../domain/mws/node-alerts-map';
 import {DASH, formatRate, formatSpeed, formatUptime} from '../../format';
 import {NodeTableColumnsStore, OPTIONAL_NODE_COLUMN_IDS} from '../../services/node-table-columns.store';
 import {TRANSLATOR} from '../../tokens';
 import {isWirelessBackhaul} from '../mws-graph/link-quality';
-import {type NodeRow, buildNodeRows, compareIpStrings, filterNodeRows} from './node-rows';
+import {type NodeHintsByMac, type NodeRow, buildNodeRows, compareIpStrings, filterNodeRows} from './node-rows';
 
 @Component({
   selector: 'mws-nodes-table',
@@ -41,6 +45,9 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
   private compactObserver: ResizeObserver | null = null;
 
   public readonly roots = input.required<MwsNode[]>();
+  public readonly alerts = input<NodeAlertsById>(new Map());
+  /** Connection hints by node MAC; empty while there is no history. */
+  public readonly hints = input<NodeHintsByMac>(new Map());
   public readonly nodeActivated = output<string>();
   public readonly compact = signal(false);
 
@@ -56,6 +63,13 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
       hideable: false,
       width: '300px',
       sticky: 'start',
+    }),
+    column<NodeRow>()({
+      id: 'alert',
+      label: this.t('nodes.alert'),
+      accessor: (row) => row.alerts.length + row.hints.length,
+      kind: 'number',
+      sortable: true,
     }),
     column<NodeRow>()({
       id: 'clients',
@@ -130,7 +144,8 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
   protected readonly columns = computed(() => {
     return this.compact() ? this.compactColumns : this.wideColumns;
   });
-  protected readonly allRows = computed(() => buildNodeRows(this.roots()));
+  protected readonly allRows = computed(() => buildNodeRows(this.roots(), this.alerts(), this.hints()));
+  private readonly names = computed(() => nodeNamesByMac(this.roots()));
   protected readonly rows = computed(() => filterNodeRows(this.allRows(), this.search()));
   protected readonly hiddenColumns = computed(() => {
     if (this.compact()) {
@@ -207,6 +222,28 @@ export class MwsNodesTableComponent implements OnDestroy, OnInit {
     }
 
     return `${this.t('nodes.via')} ${node.parent?.node.name ?? DASH} · ${this.connection(node)}`;
+  }
+
+  protected alertText(row: NodeRow): string {
+    return alertCellText(row.alerts, (key, values) => this.t(key, values), row.hints.length);
+  }
+
+  /** The cell shows the alerts first; the first hint takes the cell only when there is no alert. Short text only. */
+  protected hintCellText(row: NodeRow): string {
+    const first = row.hints[0];
+
+    if (first === undefined) {
+      return '';
+    }
+
+    const text = parentHintShortText(first, this.translator);
+    const rest = row.hints.length - 1;
+
+    return rest === 0 ? text : `${text} ${this.t('alerts.more', {count: rest})}`;
+  }
+
+  protected hintFullText(hints: readonly ParentHint[]): string {
+    return hints.map((hint) => parentHintText(hint, this.names(), this.translator)).join('\n');
   }
 
   protected connection(node: MwsNode): string {

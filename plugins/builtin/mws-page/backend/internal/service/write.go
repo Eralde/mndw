@@ -42,6 +42,10 @@ func (s *Service) Write(ctx context.Context, request WriteRequest) (WriteResult,
 		return WriteResult{}, &OperationError{status: 503, code: "PERSISTENT_SESSION_UNAVAILABLE", message: "persistent RCI session unavailable", err: persistent.ErrNoSession}
 	}
 
+	if request.Operation == "system.reboot" {
+		return s.writeReboot(ctx, writer, request)
+	}
+
 	if request.Operation != "wifi.set-power" {
 		return WriteResult{}, writeBadRequest("unknown write operation")
 	}
@@ -168,7 +172,7 @@ func writeBadRequest(message string) error {
 	return &OperationError{status: 400, code: "OPERATION_REJECTED", message: message}
 }
 
-func classifyWriteTransportError(err error) error {
+func classifyWriteTransportError(err error) *OperationError {
 	if errors.Is(err, persistent.ErrNoSession) {
 		return &OperationError{status: 503, code: "PERSISTENT_SESSION_UNAVAILABLE", message: "persistent RCI session unavailable", err: err}
 	}

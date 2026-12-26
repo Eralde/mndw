@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
-import {buildClientRows, filterRows, sortRows} from './clients-rows';
+import {buildClientRows, filterRows, nodeNamesByCid, sortRows, zoneNodeNames} from './clients-rows';
 
 function client(
   mac: string,
@@ -9,7 +9,18 @@ function client(
   uptime: number | null,
   wired: boolean,
 ): MwsClient {
-  return {mac, name, registered: false, ip, uptime, lastSeen: null, wired, active: true};
+  return {
+    mac,
+    name,
+    registered: false,
+    ip,
+    uptime,
+    lastSeen: null,
+    connection: wired ? 'wired' : 'wifi',
+    port: null,
+    speed: null,
+    active: true,
+  };
 }
 
 function node(id: string, name: string, clients: MwsClient[] = [], children: MwsNode[] = []): MwsNode {
@@ -95,8 +106,25 @@ describe('client row sorting', () => {
   });
 
   it('sorts links with wired first in ascending order and wireless first in descending order', () => {
-    expect(sortRows(rows, 'link', 'asc').map((row) => row.client.wired)).toEqual([true, true, false, false]);
-    expect(sortRows(rows, 'link', 'desc').map((row) => row.client.wired)).toEqual([false, false, true, true]);
+    expect(sortRows(rows, 'link', 'asc').map((row) => row.client.connection)).toEqual([
+      'wired',
+      'wired',
+      'wifi',
+      'wifi',
+    ]);
+    expect(sortRows(rows, 'link', 'desc').map((row) => row.client.connection)).toEqual([
+      'wifi',
+      'wifi',
+      'wired',
+      'wired',
+    ]);
+  });
+
+  it('puts clients with an unreported connection after Wi-Fi when sorting links ascending', () => {
+    const unknown = {...client('client-9', 'Zeta', null, 5, false), connection: 'unknown' as const};
+    const mixed = buildClientRows([node('root-c', 'Root-C', [unknown, client('client-8', 'Eta', null, 6, false)])]);
+
+    expect(sortRows(mixed, 'link', 'asc').map((row) => row.client.connection)).toEqual(['wifi', 'unknown']);
   });
 
   it('sorts IP addresses numerically by octet and keeps null last', () => {
@@ -150,5 +178,24 @@ describe('client row sorting', () => {
     ]);
 
     expect(sortRows(equalRows, 'name', 'asc')).toEqual(equalRows);
+  });
+});
+
+describe('zone node names', () => {
+  const controller = {...node('ctl', 'Controller', [], [{...node('ext', 'Extender'), cid: 'cid-ext'}]),
+    isController: true};
+  const removed = {...node('gone', 'Gone'), cid: 'cid-gone', deleted: true};
+
+  it('names the controller by the cid it was given, and skips removed nodes', () => {
+    const names = nodeNamesByCid([controller, removed], 'cid-ctl');
+
+    expect([...names.entries()]).toEqual([['cid-ctl', 'Controller'], ['cid-ext', 'Extender']]);
+  });
+
+  it('lists the names in the stored order, or nothing when one cid has no node', () => {
+    const names = nodeNamesByCid([controller], 'cid-ctl');
+
+    expect(zoneNodeNames(['cid-ext', 'cid-ctl'], names)).toEqual(['Extender', 'Controller']);
+    expect(zoneNodeNames(['cid-ext', 'cid-gone'], names)).toBeNull();
   });
 });

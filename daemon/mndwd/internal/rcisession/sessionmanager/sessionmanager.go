@@ -663,6 +663,19 @@ func eligibility(member MemberStatus) (bool, string) {
 	return true, ""
 }
 
+// MemberEligible reports whether the current enumerated member metadata permits an RCI session.
+func MemberEligible(member enumeration.Member) bool {
+	statusValue := MemberStatus{
+		FQDN:             normalizedFQDN(member.FQDN),
+		CertValid:        member.FQDNCertificateValid,
+		AuthTokenCapable: member.AuthTokenCapable,
+	}
+
+	eligible, _ := eligibility(statusValue)
+
+	return eligible
+}
+
 func normalizedFQDN(value string) string {
 	value = strings.TrimSpace(strings.ToLower(strings.TrimRight(value, ".")))
 

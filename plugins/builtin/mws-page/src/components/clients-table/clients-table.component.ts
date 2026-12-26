@@ -5,18 +5,30 @@ import {
   type OnDestroy,
   type OnInit,
   computed,
+  effect,
   inject,
   input,
   output,
   signal,
+  untracked,
 } from '@angular/core';
 import {type Column, type MndwInput, type MndwSortChangeDetail, type SortState, column} from '@mndw/ui';
 import {MndwCellDirective, MndwTableDirective} from '@mndw/ui-angular';
+import {connectionLabelKey, connectionSortRank} from '../../domain/mws/client-connection';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {DASH} from '../../format';
+import {ClientZonesStore} from '../../services/client-zones.store';
 import {TRANSLATOR} from '../../tokens';
 import {compareIpStrings} from '../nodes-table/node-rows';
-import {type ClientRow, type SortDir, type SortKey, buildClientRows, filterRows} from './clients-rows';
+import {
+  type ClientRow,
+  type SortDir,
+  type SortKey,
+  buildClientRows,
+  filterRows,
+  nodeNamesByCid,
+  zoneNodeNames,
+} from './clients-rows';
 
 @Component({
   selector: 'mws-clients-table',
@@ -29,12 +41,16 @@ import {type ClientRow, type SortDir, type SortKey, buildClientRows, filterRows}
 export class MwsClientsTableComponent implements OnDestroy, OnInit {
   private readonly translator = inject(TRANSLATOR);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef).nativeElement;
+  private readonly clientZones = inject(ClientZonesStore);
   private compactObserver: ResizeObserver | null = null;
 
   public readonly roots = input.required<MwsNode[]>();
+  /** False while another tab is shown; the zone entries are read each time this turns true. */
+  public readonly active = input(true);
   public readonly clientActivated = output<string>();
   public readonly compact = signal(false);
 
+  protected readonly connectionLabelKey = connectionLabelKey;
   protected readonly search = signal('');
   protected readonly sortKey = signal<SortKey>('name');
   protected readonly sortDir = signal<SortDir>('asc');
@@ -57,9 +73,9 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
     column<ClientRow>()({
       id: 'link',
       label: this.t('clients.link'),
-      accessor: (row) => row.client.wired,
+      accessor: (row) => connectionSortRank(row.client.connection),
       sortable: true,
-      comparator: (a, b) => Number(b) - Number(a),
+      comparator: (a, b) => Number(a) - Number(b),
     }),
     column<ClientRow>()({
       id: 'ip',
@@ -93,9 +109,9 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
     column<ClientRow>()({
       id: 'link',
       label: this.t('clients.link'),
-      accessor: (row) => row.client.wired,
+      accessor: (row) => connectionSortRank(row.client.connection),
       sortable: true,
-      comparator: (a, b) => Number(b) - Number(a),
+      comparator: (a, b) => Number(a) - Number(b),
       width: '5.5rem',
     }),
   ] as Column<unknown>[];
@@ -107,6 +123,40 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
   protected readonly allRows = computed<ClientRow[]>(() => buildClientRows(this.roots()));
   protected readonly rows = computed<ClientRow[]>(() => filterRows(this.allRows(), this.search()));
   protected readonly sort = computed<SortState>(() => ({columnId: this.sortKey(), direction: this.sortDir()}));
+
+  /**
+   * The tooltip text of each limited client, by MAC. A client without zone entries is not in it, so only limited
+   * clients get a mark.
+   */
+  protected readonly limitTips = computed<ReadonlyMap<string, string>>(() => {
+    const {entries, controllerCid} = this.clientZones.zones();
+    const tips = new Map<string, string>();
+
+    if (entries.size === 0) {
+      return tips;
+    }
+
+    const namesByCid = nodeNamesByCid(this.roots(), controllerCid);
+
+    for (const [mac, cids] of entries) {
+      const names = zoneNodeNames(cids, namesByCid);
+
+      tips.set(
+        mac,
+        names === null ? this.t('clients.pinned') : this.t('clients.pinned-nodes', {nodes: names.join(', ')}),
+      );
+    }
+
+    return tips;
+  });
+
+  public constructor() {
+    effect(() => {
+      if (this.active()) {
+        untracked(() => this.clientZones.refresh());
+      }
+    });
+  }
 
   public ngOnInit(): void {
     if (typeof ResizeObserver === 'undefined') {
@@ -152,6 +202,11 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
     this.clientActivated.emit(clientMac);
   }
 
+  protected limitTip(row: ClientRow): string | null {
+    return this.limitTips().get(row.client.mac.toLowerCase()) ?? null;
+  }
+
+  /** What follows the node name on the second line of a compact row. */
   protected secondLine(row: ClientRow): string {
     const trimmedSearch = this.search().trim();
     const query = trimmedSearch.toLowerCase();
@@ -162,7 +217,7 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
     });
     const value = matchesMac && !matchesOtherField ? row.client.mac : row.client.ip ?? DASH;
 
-    return `${row.node.name} · ${value}`;
+    return ` · ${value}`;
   }
 
   protected t(key: string, values?: Record<string, unknown>): string {

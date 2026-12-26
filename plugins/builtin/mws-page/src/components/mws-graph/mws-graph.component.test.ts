@@ -202,7 +202,9 @@ describe('MwsGraphComponent', () => {
       ip: null,
       uptime: null,
       lastSeen: null,
-      wired: false,
+      connection: 'wifi',
+      port: null,
+      speed: null,
       active: true,
     };
     const cases = [
@@ -399,7 +401,9 @@ describe('MwsGraphComponent', () => {
         ip: null,
         uptime: null,
         lastSeen: null,
-        wired: false,
+        connection: 'wifi',
+        port: null,
+        speed: null,
         active: true,
       }],
     };
@@ -497,6 +501,39 @@ describe('MwsGraphComponent', () => {
     );
     expect(element.querySelector('svg.node-icon[data-icon="unlink"] title')?.textContent)
       .toBe('Remote control: disconnected');
+  });
+
+  it('shows a refresh icon instead of the warning icons while an extender reboots or connects', () => {
+    const roots = fixtureRoots();
+    const extenders = roots.flatMap((root) => collectNodes(root)).filter((node) => !node.isController);
+
+    extenders[0].persistentSession = false;
+    extenders[0].connectionState = 'rebooting';
+    extenders[0].mwsdStatus = {state: 'offline', lastTelemetryAt: null};
+    extenders[1].persistentSession = false;
+    extenders[1].connectionState = 'reconnecting';
+    extenders[1].mwsdStatus = {state: 'stale', lastTelemetryAt: null};
+
+    const fixture = TestBed.createComponent(MwsGraphComponent);
+
+    fixture.componentRef.setInput('roots', roots);
+    fixture.componentRef.setInput('extraFeaturesAvailability', 'active');
+    fixture.detectChanges();
+
+    const element = fixture.nativeElement as HTMLElement;
+    const rebooting = element.querySelector(`g.node[data-node-id="${extenders[0].id}"]`);
+    const reconnecting = element.querySelector(`g.node[data-node-id="${extenders[1].id}"]`);
+
+    expect(element.querySelectorAll('svg.node-icon[data-icon="unlink"], svg.node-icon[data-icon="activity"]'))
+      .toHaveLength(0);
+    expect(rebooting?.classList.contains('persistent-reconnecting')).toBe(true);
+    expect(rebooting?.querySelector('svg.node-icon[data-icon="refresh-cw"] title')?.textContent)
+      .toBe('Remote control: back after the reboot');
+    expect(rebooting?.getAttribute('aria-label')).toContain('Rebooting…');
+    expect(reconnecting?.classList.contains('persistent-reconnecting')).toBe(true);
+    expect(reconnecting?.querySelector('svg.node-icon[data-icon="refresh-cw"] title')?.textContent)
+      .toBe('Remote control: connecting…');
+    expect(reconnecting?.getAttribute('aria-label')).toContain('Remote control: connecting…');
   });
 
   it('stacks update, telemetry, and remote-control icons in order with sprite hrefs', () => {
@@ -764,7 +801,9 @@ describe('MwsGraphComponent', () => {
         ip: null,
         uptime: null,
         lastSeen: null,
-        wired: false,
+        connection: 'wifi',
+        port: null,
+        speed: null,
         active: true,
       }));
       controller.fw = '1.0';
@@ -1449,6 +1488,10 @@ describe('MwsGraphComponent', () => {
       clients: [],
       dualBand: false,
       wirelessBands: [],
+      deviceErrors: [],
+      deleted: false,
+      capabilities: {},
+      hasModem: false,
       parent: {type: 'wireless', node: wireless},
     };
 
@@ -1487,6 +1530,10 @@ describe('MwsGraphComponent', () => {
       clients: [],
       dualBand: false,
       wirelessBands: [],
+      deviceErrors: [],
+      deleted: false,
+      capabilities: {},
+      hasModem: false,
       parent: {type: 'wireless', node: wireless},
     };
 
@@ -1505,7 +1552,9 @@ describe('MwsGraphComponent', () => {
       ip: null,
       uptime: null,
       lastSeen: null,
-      wired: false,
+      connection: 'wifi',
+      port: null,
+      speed: null,
       active: true,
     }];
     fixture.componentRef.setInput('roots', [...roots]);

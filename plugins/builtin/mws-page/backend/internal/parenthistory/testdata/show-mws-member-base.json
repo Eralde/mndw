@@ -1,0 +1,24 @@
+[
+  {
+    "mac": "02:7d:4a:91:c3:21",
+    "backhaul": {
+      "bridge": "8000.02:7d:4a:91:c3:10",
+      "root": "8000.02:7d:4a:91:c3:10",
+      "ap": "WifiMaster1/Backhaul0",
+      "rssi": -35,
+      "txrate": 1201,
+      "cost": 50,
+      "uptime": 300
+    }
+  },
+  {
+    "mac": "02:7d:4a:91:c3:32",
+    "backhaul": {
+      "bridge": "e000.02:7d:4a:91:c3:21",
+      "root": "8000.02:7d:4a:91:c3:10",
+      "port-label": "0",
+      "speed": "1000",
+      "uptime": "1000"
+    }
+  }
+]

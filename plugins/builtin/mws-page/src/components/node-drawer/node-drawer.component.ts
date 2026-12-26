@@ -4,6 +4,7 @@ import {
   Component,
   ElementRef,
   type OnDestroy,
+  computed,
   effect,
   inject,
   input,
@@ -14,16 +15,23 @@ import type {MndwChartSample, MndwInput, MndwSlider} from '@mndw/ui';
 import {MndwScrollbarDirective} from '@mndw/ui-angular';
 import {normalizeBridgeSegments, parseNodeEditState} from '../../api/node-edit-state';
 import {type BandLoadResult, type LoadSettings, isAboveThreshold} from '../../domain/mws/airtime-load';
+import {connectionLabelKey} from '../../domain/mws/client-connection';
 import type {MwsNode, MwsRadioPower, MwsUtilSeries} from '../../domain/mws/mws.types';
+import {alertDetailText} from '../../domain/mws/node-alert-text';
+import {type NodeAlert, computeNodeAlerts} from '../../domain/mws/node-alerts';
 import {formatCpuLoad, formatMemory, formatRssi, formatUptime} from '../../format';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {MwsDataService} from '../../services/mws-data.service';
 import {NodeLoadService} from '../../services/node-load.service';
+import {WlanConfigStore} from '../../services/wlan-config.store';
 import {backhaulRadio} from '../mws-graph/link-quality';
 import {NodeSettingsComponent} from '../node-settings/node-settings.component';
+import {NodeActionsComponent} from './node-actions.component';
+import {NodeHistoryComponent} from './node-history.component';
+import {buildSettingsNetworks} from '../node-settings/settings-networks';
 import {NodeSettingsStore} from '../../services/node-settings.store';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
-import {MWS_RENAME_API, type MwsRenameApi, RCI_MANAGER, TRANSLATOR} from '../../tokens';
+import {MWS_MOCK_OPTIONS, MWS_RENAME_API, type MwsRenameApi, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import {type NodeNameValidationErrorCode, validateNodeName} from '../../api/node-name';
 import {type NodeStatusLabels, getNodeStatusLabels, getPowerDisabledHint} from '../../status-labels';
 
@@ -53,6 +61,8 @@ interface PowerControlState {
 
 const UNAVAILABLE_POWER: MwsRadioPower = {value: null, available: false};
 const POWER_FALLBACK = 100;
+/** The re-read after a save waits this long before it looks again, when `show sc` does not yet hold what was sent. */
+export const RECONCILE_RETRY_DELAY_MS = 2000;
 
 function responseRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -106,7 +116,7 @@ const NODE_NAME_ERROR_KEYS: Record<NodeNameValidationErrorCode, Exclude<ErrorTra
   standalone: true,
   templateUrl: './node-drawer.component.html',
   styleUrls: ['./node-drawer.component.scss'],
-  imports: [MndwScrollbarDirective, NodeSettingsComponent],
+  imports: [MndwScrollbarDirective, NodeActionsComponent, NodeHistoryComponent, NodeSettingsComponent],
   providers: [NodeSettingsStore],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
 })
@@ -119,6 +129,10 @@ export class NodeDrawerComponent implements OnDestroy {
   private readonly loadThresholds = inject(LoadThresholdsStore);
   private readonly write = inject(MwsWriteService);
   private readonly rci = inject<PluginRciManager>(RCI_MANAGER);
+  private readonly wlanConfig = inject(WlanConfigStore);
+  /** Mock extenders have no recorded history, so the drawer leaves the section out (and reads nothing). */
+  protected readonly connectionLabelKey = connectionLabelKey;
+  protected readonly showHistory = inject(MWS_MOCK_OPTIONS).mode === 'live';
   protected readonly settingsStore = inject(NodeSettingsStore);
   private readonly nodeSettings = viewChild(NodeSettingsComponent);
 
@@ -139,6 +153,15 @@ export class NodeDrawerComponent implements OnDestroy {
 
   public readonly node = input<MwsNode | null>(null);
   public readonly renamed = output<string>();
+  /** The extender was removed, so there is nothing left to show: the host closes the drawer. */
+  public readonly closeRequested = output<void>();
+  protected readonly alerts = computed<readonly NodeAlert[]>(() => {
+    const node = this.node();
+
+    return node === null ? [] : computeNodeAlerts(node, this.wlanConfig.security());
+  });
+  /** The Wi-Fi security alerts could not be worked out because the networks could not be read. */
+  protected readonly securityUnknown = computed(() => this.wlanConfig.state() === 'unknown');
   private observedNode: MwsNode | null | undefined;
   private renamedName: string | null = null;
 
@@ -229,6 +252,7 @@ export class NodeDrawerComponent implements OnDestroy {
     generation: number,
     signal: AbortSignal,
     reconciliation: boolean,
+    retried = false,
   ): Promise<void> {
     try {
       const responses = await this.rci.query([
@@ -236,6 +260,8 @@ export class NodeDrawerComponent implements OnDestroy {
         {path: 'show.sc.mws.member'},
         {path: 'show.sc.interface'},
         {path: 'show.interface'},
+        {path: 'show.sc.mws.wlan'},
+        {path: 'show.mws.wlan'},
       ], {signal});
 
       if (!this.isCurrentSettings(node, generation, signal)) {
@@ -279,11 +305,24 @@ export class NodeDrawerComponent implements OnDestroy {
 
       const state = parseNodeEditState(dhcp, member, node.mac);
       const segments = normalizeBridgeSegments(interfaceConfig, showInterfaces);
+      // The Wi-Fi networks are read in the same batch, but a refused read must not fail the other fields.
+      const networks = buildSettingsNetworks(responses[4], responses[5]);
+
+      if (reconciliation && !retried && !this.settingsStore.confirms(node.name, state)) {
+        // `show sc` may lag behind the running config: look once more before reporting a mismatch.
+        await this.pause(RECONCILE_RETRY_DELAY_MS, signal);
+
+        if (!this.isCurrentSettings(node, generation, signal)) {
+          return;
+        }
+
+        return this.loadSettings(node, generation, signal, true, true);
+      }
 
       if (reconciliation) {
-        this.settingsStore.reconcile(node.name, state, segments);
+        this.settingsStore.reconcile(node.name, state, segments, networks);
       } else {
-        this.settingsStore.initialize(node.name, state, segments);
+        this.settingsStore.initialize(node.name, state, segments, networks);
 
         if (this.editing) {
           this.settingsStore.setName(this.draft);
@@ -304,6 +343,65 @@ export class NodeDrawerComponent implements OnDestroy {
         this.settingsStore.failLoad(message);
       }
     }
+  }
+
+  protected retryNetworks(): void {
+    const node = this.node();
+
+    if (node === null || node.isController || this.settingsStore.reconciliation() !== 'idle') {
+      return;
+    }
+
+    this.cancelSettingsLoad();
+    this.settingsStore.beginNetworksLoad();
+
+    const controller = new AbortController();
+    const generation = this.settingsGeneration;
+
+    this.settingsAbortController = controller;
+    void this.loadNetworks(node, generation, controller.signal);
+  }
+
+  /** Reads only the Wi-Fi networks again: the other fields, and what the user typed in them, stay as they are. */
+  private async loadNetworks(node: MwsNode, generation: number, signal: AbortSignal): Promise<void> {
+    try {
+      const responses = await this.rci.query([
+        {path: 'show.sc.mws.wlan'},
+        {path: 'show.mws.wlan'},
+      ], {signal});
+
+      if (!this.isCurrentSettings(node, generation, signal)) {
+        return;
+      }
+
+      const answers: unknown[] = Array.isArray(responses) ? responses : [];
+
+      this.settingsStore.setNetworks(buildSettingsNetworks(answers[0], answers[1]));
+
+      this.settingsAbortController = null;
+    } catch {
+      if (this.isCurrentSettings(node, generation, signal)) {
+        this.settingsStore.setNetworks({state: 'error', networks: []});
+      }
+    }
+  }
+
+  private pause(milliseconds: number, signal: AbortSignal): Promise<void> {
+    return new Promise((resolve) => {
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const finish = (): void => {
+        if (timer !== null) {
+          clearTimeout(timer);
+        }
+
+        signal.removeEventListener('abort', finish);
+        resolve();
+      };
+
+      timer = setTimeout(finish, milliseconds);
+
+      signal.addEventListener('abort', finish);
+    });
   }
 
   private isCurrentSettings(node: MwsNode, generation: number, signal: AbortSignal): boolean {
@@ -411,6 +509,15 @@ export class NodeDrawerComponent implements OnDestroy {
       .catch((error: unknown) => this.failRename(error));
   }
 
+  protected alertText(alert: NodeAlert): string {
+    return alertDetailText(alert, (key, values) => this.t(key, values));
+  }
+
+  /** An extender's settings were saved: the controller's Wi-Fi networks may have changed with them. */
+  protected onSettingsSaved(): void {
+    this.wlanConfig.refresh();
+  }
+
   protected retrySettings(): void {
     const node = this.node();
 
@@ -421,6 +528,19 @@ export class NodeDrawerComponent implements OnDestroy {
 
   protected settingsSaveDisabled(): boolean {
     return this.nodeSettings()?.saveDisabled() ?? true;
+  }
+
+  /** A settings save or re-read is running; the actions wait for it. */
+  protected actionsBusy(): boolean {
+    return this.settingsSaving() || this.settingsStore.reconciliation() !== 'idle';
+  }
+
+  protected hasFixedIp(): boolean {
+    return this.settingsStore.baseline()?.staticIpEnabled === true;
+  }
+
+  protected onNodeRemoved(): void {
+    this.closeRequested.emit();
   }
 
   protected settingsSaving(): boolean {
@@ -743,7 +863,7 @@ export class NodeDrawerComponent implements OnDestroy {
     const state = this.powerState[interfaceName];
 
     return this.data.extraFeaturesAvailability() !== 'active'
-      || !power.available || state.pending || node.persistentSession !== true;
+      || !power.available || state.pending || node.persistentSession !== true || node.connectionState === 'rebooting';
   }
 
   protected powerDisabledHint(node: MwsNode, interfaceName: MwsWifiInterface): string | null {
@@ -768,7 +888,8 @@ export class NodeDrawerComponent implements OnDestroy {
 
     if (
       this.data.extraFeaturesAvailability() !== 'active'
-      || node.isController || cid === null || node.persistentSession !== true || !power.available || state.pending
+      || node.isController || cid === null || node.persistentSession !== true || node.connectionState === 'rebooting'
+      || !power.available || state.pending
     ) {
       return;
     }

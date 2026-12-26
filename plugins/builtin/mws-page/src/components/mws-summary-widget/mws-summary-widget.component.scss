@@ -1,0 +1,140 @@
+:host {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--mndw-text);
+  font: var(--mndw-type-body);
+}
+
+.mws-summary-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--mndw-space-3);
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  padding: var(--mndw-space-2);
+}
+
+.mws-summary-card--compact {
+  gap: 0;
+  padding: 0;
+}
+
+.mws-summary-card--compact .summary-content {
+  grid-template-columns: minmax(0, max-content) max-content minmax(0, max-content) max-content;
+  gap: 0 var(--mndw-space-1);
+  align-content: center;
+  overflow: hidden;
+}
+
+.mws-summary-card--compact .summary-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.summary-content {
+  display: grid;
+  flex: 1 1 0;
+  grid-template-columns: minmax(0, max-content) max-content;
+  gap: var(--mndw-space-2);
+  align-content: start;
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.mws-summary-card--with-table .summary-content {
+  flex: 0 0 auto;
+}
+
+.open-button {
+  flex: 0 0 auto;
+  align-self: flex-start;
+}
+
+.summary-row {
+  display: contents;
+}
+
+.summary-value {
+  color: var(--mndw-text);
+  font: var(--mndw-type-body);
+  font-family: var(--mndw-font-mono);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.summary-label,
+.status-message,
+.problem-line {
+  min-width: 0;
+}
+
+.status-message,
+.problem-line {
+  grid-column: 1 / -1;
+}
+
+.summary-label,
+.status-message {
+  color: var(--mndw-text-subtle);
+}
+
+.problem-line {
+  color: var(--mndw-success);
+  overflow-wrap: anywhere;
+}
+
+.problem-line--warning {
+  color: var(--mndw-warning);
+}
+
+.summary-value--warning {
+  color: var(--mndw-warning);
+}
+
+.node-summary-table {
+  flex: 0 0 auto;
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: auto;
+  font: var(--mndw-type-body);
+}
+
+.node-summary-table th,
+.node-summary-table td {
+  vertical-align: top;
+  padding: var(--mndw-space-1);
+  text-align: left;
+}
+
+.node-summary-table th {
+  color: var(--mndw-text-subtle);
+  font: var(--mndw-type-body);
+}
+
+.node-summary-table td {
+  border-top: var(--mndw-border-w) solid var(--mndw-border);
+}
+
+.node-summary-table td.node-summary-number {
+  font: var(--mndw-type-body);
+  font-family: var(--mndw-font-mono);
+  text-align: right;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.node-summary-name {
+  overflow-wrap: anywhere;
+}
+
+.node-summary-row--offline {
+  color: var(--mndw-warning);
+}

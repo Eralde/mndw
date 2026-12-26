@@ -11,6 +11,38 @@ import {
   MwsdStatusService,
 } from './mwsd-status.service';
 
+const EXTENDER_MAC = '02:7d:4a:91:c3:21';
+
+function extender(): MwsNode {
+  return {
+    id: EXTENDER_MAC,
+    cid: null,
+    name: 'Extender',
+    model: null,
+    ip: null,
+    mac: EXTENDER_MAC,
+    isController: false,
+    isOnline: true,
+    fw: null,
+    fwAvailable: null,
+    system: null,
+    backhaul: null,
+    parent: null,
+    children: [],
+    clients: [],
+    dualBand: false,
+    hwId: null,
+    ports: [],
+    fwUpdateAvailable: false,
+    fwUpdateSandboxes: [],
+    wirelessBands: [],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
+  };
+}
+
 const activeResponse = () => ({
   lastRefreshAt: new Date().toISOString(),
   persistentAvailable: true,
@@ -137,6 +169,53 @@ describe('MwsdStatusService', () => {
 
     expect(service.extraFeaturesAvailability()).toBe('unavailable');
     expect(service.extraFeaturesSetupReasons()).toEqual(['extender-session']);
+  });
+
+  it('keeps extra features active and shows a reboot when every extender has lost its session', async () => {
+    const response = {
+      lastRefreshAt: new Date().toISOString(),
+      persistentAvailable: true,
+      persistentTargetCount: 1,
+      persistentSessionCount: 0,
+      persistentSessions: [],
+      reboots: [{mac: EXTENDER_MAC, acceptedAt: '1999-01-01T00:00:00Z', ageMs: 10_000}],
+    };
+    const status = vi.fn().mockResolvedValue(readyStatus());
+    const service = makeStatusService(fakeBackend(vi.fn().mockResolvedValue(response), status));
+
+    service.resetForStart();
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(service.extraFeaturesAvailability()).toBe('active');
+    expect(service.extraFeaturesSetupReasons()).toEqual([]);
+    expect(status).not.toHaveBeenCalled();
+    expect(service.mergeInto([extender()], Date.now())[0]?.connectionState).toBe('rebooting');
+  });
+
+  it('shows a reconnect, not the setup message, when the only extender lost a session it had', async () => {
+    const withSession = {
+      lastRefreshAt: new Date().toISOString(),
+      persistentAvailable: true,
+      persistentTargetCount: 1,
+      persistentSessionCount: 1,
+      persistentSessions: [{mac: EXTENDER_MAC, live: true}],
+    };
+    const withoutSession = {...withSession, persistentSessionCount: 0, persistentSessions: []};
+    const fetch = vi.fn().mockResolvedValueOnce(withSession).mockResolvedValue(withoutSession);
+    const status = vi.fn().mockResolvedValue(readyStatus());
+    const service = makeStatusService(fakeBackend(fetch, status));
+
+    service.resetForStart();
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    service.retainForNodes([extender()]);
+    await vi.advanceTimersByTimeAsync(MWSD_STATUS_POLL_INTERVAL_MS);
+
+    expect(service.extraFeaturesAvailability()).toBe('active');
+    expect(service.extraFeaturesSetupReasons()).toEqual([]);
+    expect(status).not.toHaveBeenCalled();
+    expect(service.mergeInto([extender()], Date.now())[0]?.connectionState).toBe('reconnecting');
   });
 
   it('keeps a ready backend with failed nodes access in limited state', async () => {
@@ -298,29 +377,7 @@ describe('MwsdStatusService', () => {
       }],
     };
     const service = makeStatusService(fakeBackend(vi.fn().mockResolvedValue(response)));
-    const node: MwsNode = {
-      id: '02:7d:4a:91:c3:21',
-      cid: null,
-      name: 'Extender',
-      model: null,
-      ip: null,
-      mac: '02:7d:4a:91:c3:21',
-      isController: false,
-      isOnline: true,
-      fw: null,
-      fwAvailable: null,
-      system: null,
-      backhaul: null,
-      parent: null,
-      children: [],
-      clients: [],
-      dualBand: false,
-      hwId: null,
-      ports: [],
-      fwUpdateAvailable: false,
-      fwUpdateSandboxes: [],
-      wirelessBands: [],
-    };
+    const node = extender();
 
     service.resetForStart();
     service.start();

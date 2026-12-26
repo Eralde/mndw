@@ -1,0 +1,66 @@
+<div class="mws-page node-remove-dialog">
+  <p class="remove-message" data-line="message">
+    {{ t('node-actions.remove-message', {name: node().name, model: modelText()}) }}
+  </p>
+
+  @if (!node().isOnline) {
+    <p class="remove-warning" data-line="offline">{{ t('node-actions.remove-offline') }}</p>
+  }
+
+  <section class="remove-impact" data-section="impact">
+    @if (impactLines().clients; as clientsLine) {
+      <p>{{ clientsLine }}</p>
+      <ul>
+        @for (name of impactLines().clientNames; track $index) {
+          <li>{{ name }}</li>
+        }
+        @if (impactLines().moreClients; as more) {
+          <li>{{ more }}</li>
+        }
+      </ul>
+    }
+    @if (impactLines().extenders; as extendersLine) {
+      <p data-line="extenders">{{ extendersLine }}</p>
+    }
+    @if (impactLines().none; as none) {
+      <p data-line="none">{{ none }}</p>
+    }
+  </section>
+
+  @if (pinnedClients(); as pinned) {
+    <p data-line="unpin">{{ t('node-actions.remove-unpin', {count: pinned}) }}</p>
+  }
+
+  <fieldset class="remove-related">
+    <legend>{{ t('node-actions.related') }}</legend>
+    <mndw-checkbox
+      data-field="forget-name"
+      [checked]="forgetName()"
+      (change)="onForgetNameChange($event)"
+    >{{ t('node-actions.forget-name') }}</mndw-checkbox>
+    @if (hasFixedIp()) {
+      <mndw-checkbox
+        data-field="release-ip"
+        [checked]="releaseIpChecked()"
+        [disabled]="forgetName()"
+        (change)="onReleaseIpChange($event)"
+      >{{ t('node-actions.release-ip') }}</mndw-checkbox>
+    }
+  </fieldset>
+
+  <div class="remove-actions">
+    <mndw-button
+      variant="secondary"
+      type="button"
+      data-action="cancel"
+      data-overlay-initial-focus
+      (click)="cancel()"
+    >{{ t('drawer.cancel') }}</mndw-button>
+    <mndw-button
+      variant="danger"
+      type="button"
+      data-action="confirm"
+      (click)="confirm()"
+    >{{ t('node-actions.remove-confirm') }}</mndw-button>
+  </div>
+</div>

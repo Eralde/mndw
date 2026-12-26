@@ -20,6 +20,7 @@ import {
 import {MwsApiService} from '../api/mws-api.service';
 import type {ControllerTelemetry} from '../api/controller-telemetry';
 import type {BridgeInterfaceRecord, DeviceHostRecord, MwsMemberRecord, ShowVersionRecord} from '../api/rci.types';
+import {DualBandMemory} from '../domain/mws/dual-band-memory';
 import {buildMap} from '../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../domain/mws/mws.types';
 import {DEVICE_INFO, MWSD_BACKEND, PLUGIN_TIMERS} from '../tokens';
@@ -68,6 +69,7 @@ export class MwsDataService {
   private readonly timers = inject(PLUGIN_TIMERS);
   private readonly statusService = inject(MwsdStatusService);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly dualBandMemory = new DualBandMemory();
 
   private readonly loadState = signal<LoadState<MwsNode[], MwsRequestError>>({status: 'loading'});
   public readonly extraFeaturesAvailability: Signal<ExtraFeaturesAvailability> =
@@ -342,7 +344,12 @@ export class MwsDataService {
       interfaceUptime: result.bridge.uptime,
       isOnline: result.bridge.isOnline,
     };
-    let roots = buildMap(result.members, result.hosts, controller, result.controllerTelemetry);
+    let roots = buildMap(
+      this.dualBandMemory.apply(result.members),
+      result.hosts,
+      controller,
+      result.controllerTelemetry,
+    );
 
     if (result.enrich !== undefined) {
       roots = result.enrich(roots);

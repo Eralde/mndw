@@ -36,17 +36,30 @@
           <span class="name-text">{{ row.client.name }}</span>
         </button>
         @if (compact()) {
-          <span class="client-meta">{{ secondLine(row) }}</span>
+          <span class="client-meta">
+            @if (limitTip(row); as tip) {
+              <mndw-tooltip [text]="tip" placement="bottom">
+                <span class="limited-node" tabindex="0">{{ row.node.name }}</span>
+              </mndw-tooltip>
+            } @else {
+              <span class="node-name">{{ row.node.name }}</span>
+            }{{ secondLine(row) }}
+          </span>
         }
       </span>
     </ng-template>
+    <ng-template mndwCell="node" [mndwCellRows]="rows" let-row>
+      @if (limitTip(row); as tip) {
+        <mndw-tooltip [text]="tip" placement="bottom">
+          <span class="limited-node" tabindex="0">{{ row.node.name }}</span>
+        </mndw-tooltip>
+      } @else {
+        <span class="node-name">{{ row.node.name }}</span>
+      }
+    </ng-template>
     <ng-template mndwCell="link" [mndwCellRows]="rows" let-row>
-      <span class="link-badge" [class.wired]="row.client.wired">
-        {{
-          row.client.wired
-            ? t(compact() ? 'clients.wired-short' : 'clients.wired')
-            : t(compact() ? 'clients.wireless-short' : 'clients.wireless')
-        }}
+      <span class="link-badge" [class.wired]="row.client.connection === 'wired'">
+        {{ t(connectionLabelKey(row.client.connection, compact())) }}
       </span>
     </ng-template>
   </mndw-table>

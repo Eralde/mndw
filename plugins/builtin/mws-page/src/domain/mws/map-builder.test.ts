@@ -34,6 +34,10 @@ function member(overrides: Partial<MwsMemberRecord> & {cid: string; mac: string}
     fwUpdateAvailable: false,
     fwUpdateSandboxes: [],
     wirelessBands: [],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
     ...overrides,
   };
 }
@@ -87,6 +91,22 @@ describe('buildMap — topology', () => {
     expect(buddy.children[0].node.dualBand).toBe(false);
     expect(buddy.children[0].node.id).toBe('02:7d:4a:91:c3:32');
     expect(buddy.children[0].node.parent?.node).toBe(buddy);
+  });
+
+  it('carries the alert fields onto member nodes and gives the controller empty ones', () => {
+    const roots = buildMap(normalizeMembers(loadFixture('show-mws-member-alerts.json')), [], CONTROLLER);
+    const garage = findNodeById(roots, '02:7d:4a:91:c3:32');
+    const cellar = findNodeById(roots, '02:7d:4a:91:c3:34');
+    const bedroom = findNodeById(roots, '02:7d:4a:91:c3:31');
+
+    expect(bedroom?.deviceErrors).toHaveLength(2);
+    expect(bedroom?.capabilities.wpa3).toBe(false);
+    expect(garage?.hasModem).toBe(true);
+    expect(cellar?.deleted).toBe(true);
+
+    const controller = roots.find((root) => root.isController);
+
+    expect(controller).toMatchObject({deviceErrors: [], deleted: false, capabilities: {}, hasModem: false});
   });
 
   it('applies direct-RCI controller telemetry to the controller node', () => {

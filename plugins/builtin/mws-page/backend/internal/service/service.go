@@ -7,11 +7,13 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	rci "mndw.local/rci"
 	"mws-page/internal/activity"
 	"mws-page/internal/config"
+	"mws-page/internal/parenthistory"
 	"mws-page/internal/persistent"
 	"mws-page/internal/telemetry"
 )
@@ -21,6 +23,10 @@ type Service struct {
 	activity  *activity.Tracker
 	source    Source
 	clock     persistent.Clock
+	history   *parenthistory.History
+	rebootMu  sync.Mutex
+	rebooting map[string]struct{}
+	rebootAt  map[string]time.Time
 }
 
 // Option adjusts a Service at construction.
@@ -34,6 +40,11 @@ func WithSource(source Source) Option {
 // WithClock replaces the wall clock.
 func WithClock(now persistent.Clock) Option {
 	return func(s *Service) { s.clock = now }
+}
+
+// WithHistory replaces the history recorder used by New.
+func WithHistory(history *parenthistory.History) Option {
+	return func(s *Service) { s.history = history }
 }
 
 type Source interface {
@@ -75,6 +86,19 @@ func New(cfg config.Config, options ...Option) *Service {
 		option(service)
 	}
 
+	if service.history == nil {
+		history, err := parenthistory.Open(os.Getenv("MNDW_PLUGIN_DATA_DIR"))
+		if err != nil {
+			_, _ = fmt.Fprintf(os.Stderr, "parent history: %v\n", err)
+		}
+
+		if history == nil {
+			history = parenthistory.New()
+		}
+
+		service.history = history
+	}
+
 	service.activity = activity.New(service.clock)
 
 	if service.source == nil {
@@ -93,9 +117,89 @@ func New(cfg config.Config, options ...Option) *Service {
 }
 
 func (s *Service) Run(ctx context.Context) {
+	serviceContext, cancelService := context.WithCancel(ctx)
+	pollDone := make(chan struct{})
+
 	if s.source != nil {
-		s.source.Run(ctx)
+		go func() {
+			defer close(pollDone)
+
+			s.pollHistoryLoop(serviceContext)
+		}()
+	} else {
+		close(pollDone)
 	}
+
+	flushContext, cancelFlush := context.WithCancel(ctx)
+	flushDone := make(chan struct{})
+
+	go func() {
+		defer close(flushDone)
+
+		runHistoryFlushLoop(flushContext, time.Minute, 5*time.Minute, func() error {
+			_, err := s.history.FlushIfDue(s.clock().UTC())
+
+			return err
+		}, func(err error) {
+			_, _ = fmt.Fprintf(os.Stderr, "parent history flush: %v\n", err)
+		})
+	}()
+
+	if s.source != nil {
+		s.source.Run(serviceContext)
+	}
+
+	cancelService()
+
+	// An in-flight dispatcher read uses a cancellation-independent context; its response checks serviceContext before Observe.
+	select {
+	case <-pollDone:
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	cancelFlush()
+	<-flushDone
+
+	if err := s.history.Flush(s.clock().UTC()); err != nil {
+		_, _ = fmt.Fprintf(os.Stderr, "parent history flush: %v\n", err)
+	}
+}
+
+func runHistoryFlushLoop(ctx context.Context, interval, retry time.Duration, flush func() error, report func(error)) {
+	wait := interval
+	failureReported := false
+
+	for {
+		timer := time.NewTimer(wait)
+
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+
+			return
+		case <-timer.C:
+		}
+
+		if err := flush(); err != nil {
+			if !failureReported {
+				report(err)
+
+				failureReported = true
+			}
+
+			wait = retry
+
+			continue
+		}
+
+		failureReported = false
+		wait = interval
+	}
+}
+
+// FlushHistory persists pending history during service shutdown.
+func (s *Service) FlushHistory() error {
+	return s.history.Flush(s.clock().UTC())
 }
 
 // DiagnosticsSnapshot returns local service state without credentials or token material.
@@ -113,11 +217,13 @@ func (s *Service) Nodes(_ context.Context) (any, error) {
 
 	targetCount := 0
 	sessionCount := 0
+	reboots := []Reboot{}
 
 	if s.source != nil {
 		diagnostics := s.source.Diagnostics()
 		targetCount = diagnostics.TargetCount
 		sessionCount = diagnostics.SessionCount
+		reboots = s.recentReboots(diagnostics.Targets, s.clock())
 	}
 
 	return NodesResponse{
@@ -126,6 +232,7 @@ func (s *Service) Nodes(_ context.Context) (any, error) {
 		TargetCount:   targetCount,
 		SessionCount:  sessionCount,
 		Sessions:      s.sessionsSnapshot(),
+		Reboots:       reboots,
 	}, nil
 }
 

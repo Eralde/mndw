@@ -1,4 +1,14 @@
-import {CUSTOM_ELEMENTS_SCHEMA, Component, type OnDestroy, effect, inject, input, signal} from '@angular/core';
+import {
+  CUSTOM_ELEMENTS_SCHEMA,
+  Component,
+  type OnDestroy,
+  computed,
+  effect,
+  inject,
+  input,
+  signal,
+  untracked,
+} from '@angular/core';
 import {type OverlayService, type PluginRciManager, RciResponseHelper, type Translator} from '@mndw/sdk';
 import type {MndwInput} from '@mndw/ui';
 import {
@@ -11,16 +21,26 @@ import {
 } from '../../api/ipv4';
 import {nodeEditInterfaceEntries, parseClientStaticIp} from '../../api/node-edit-state';
 import {validateNodeName} from '../../api/node-name';
+import {type ClientLimitsRead, ClientLimitsStore, expectedClientLimits, sameValues} from './client-limits.store';
+import {ClientLimitsComponent} from './client-limits.component';
 import type {ClientDetails} from '../../client-details-source';
+import {connectionLabelKey} from '../../domain/mws/client-connection';
 import {DASH, formatUptime} from '../../format';
 import {MwsDataService} from '../../services/mws-data.service';
 import {type ClientSettingsChanges, type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
+import {ClientZonesStore} from '../../services/client-zones.store';
 import {OVERLAY, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 
 type ClientSettingsLoadState = 'loading' | 'ready' | 'error';
 interface BridgeLan {
   id: string;
   network: Ipv4Network;
+}
+
+interface ClientSettingsRead {
+  staticIp: string;
+  lanNetworks: BridgeLan[];
+  limits: ClientLimitsRead | null;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -60,6 +80,8 @@ function writeMessage(result: MwsWriteResult): string | null {
 @Component({
   selector: 'mws-map-client-drawer',
   standalone: true,
+  imports: [ClientLimitsComponent],
+  providers: [ClientLimitsStore],
   templateUrl: './client-drawer.component.html',
   styleUrls: ['./client-drawer.component.scss'],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -70,6 +92,8 @@ export class ClientDrawerComponent implements OnDestroy {
   private readonly overlay = inject<OverlayService>(OVERLAY);
   private readonly data = inject(MwsDataService);
   private readonly write = inject(MwsWriteService);
+  private readonly clientZones = inject(ClientZonesStore);
+  private readonly clientLimits = inject(ClientLimitsStore);
   private settingsMac: string | null = null;
   private settingsGeneration = 0;
   private settingsAbortController: AbortController | null = null;
@@ -79,6 +103,7 @@ export class ClientDrawerComponent implements OnDestroy {
   private destroyed = false;
 
   public readonly details = input<ClientDetails | null>(null);
+  protected readonly connectionLabelKey = connectionLabelKey;
   protected nameDraft = '';
   protected staticIpDraft = '';
   protected readonly loadState = signal<ClientSettingsLoadState>('loading');
@@ -88,6 +113,18 @@ export class ClientDrawerComponent implements OnDestroy {
   protected readonly saveError = signal('');
   protected readonly saveSuccess = signal(false);
   protected readonly pending = signal(false);
+  protected readonly registered = signal(false);
+  protected readonly saveWarning = signal('');
+  protected readonly showLimitsSection = computed(() => {
+    if (!this.registered()) {
+      return false;
+    }
+
+    return this.clientLimits.hasMultipleNodes()
+      || ((this.clientLimits.state() === 'error' || this.clientLimits.state() === 'loading')
+        && this.topologyNodeCount() > 1);
+  });
+  protected readonly showUnregisteredLine = computed(() => !this.registered() && this.topologyNodeCount() > 1);
 
   public constructor() {
     effect(() => {
@@ -122,6 +159,7 @@ export class ClientDrawerComponent implements OnDestroy {
     this.nameDraft = (event.currentTarget as MndwInput).value;
     this.nameError.set('');
     this.saveError.set('');
+    this.saveWarning.set('');
     this.saveSuccess.set(false);
   }
 
@@ -129,13 +167,25 @@ export class ClientDrawerComponent implements OnDestroy {
     this.staticIpDraft = (event.currentTarget as MndwInput).value;
     this.staticIpError.set('');
     this.saveError.set('');
+    this.saveWarning.set('');
     this.saveSuccess.set(false);
   }
 
   protected saveDisabled(): boolean {
     return this.pending()
       || this.loadState() !== 'ready'
-      || (this.nameDraft.trim() === this.baselineName && this.staticIpDraft.trim() === this.baselineStaticIp);
+      || (this.nameDraft.trim() === this.baselineName
+        && this.staticIpDraft.trim() === this.baselineStaticIp
+        && !this.clientLimits.hasChanges())
+      || this.clientLimits.noNodesSelected();
+  }
+
+  protected cancelDisabled(): boolean {
+    return this.pending()
+      || this.loadState() !== 'ready'
+      || (this.nameDraft.trim() === this.baselineName
+        && this.staticIpDraft.trim() === this.baselineStaticIp
+        && !this.clientLimits.hasChanges());
   }
 
   protected cancelChanges(): void {
@@ -149,25 +199,41 @@ export class ClientDrawerComponent implements OnDestroy {
     this.staticIpError.set('');
     this.saveError.set('');
     this.saveSuccess.set(false);
+    this.saveWarning.set('');
+    this.clientLimits.clearDraftsToSnapshot();
   }
 
   protected retrySettings(): void {
     const mac = this.settingsMac;
 
     if (mac !== null && !this.pending()) {
-      this.startSettingsLoad(mac);
+      this.startSettingsLoad(mac, this.registered());
+    }
+  }
+
+  protected async retryClientLimits(): Promise<void> {
+    const mac = this.settingsMac;
+    const abortSignal = this.settingsAbortController?.signal;
+
+    if (mac !== null && abortSignal !== undefined && !this.pending()) {
+      await this.clientLimits.reload(mac, abortSignal);
     }
   }
 
   public async saveSettings(): Promise<void> {
     const current = this.details();
+    let activeGeneration = this.settingsGeneration;
+    const initialAbortSignal = this.settingsAbortController?.signal;
 
-    if (current === null || this.saveDisabled()) {
+    if (current === null || initialAbortSignal === undefined || this.saveDisabled()) {
       return;
     }
 
+    let activeAbortSignal: AbortSignal = initialAbortSignal;
+
     const name = this.nameDraft.trim();
     const ip = this.staticIpDraft.trim();
+    let writeAccepted = false;
 
     if (name !== '') {
       const validation = validateNodeName(name);
@@ -207,11 +273,49 @@ export class ClientDrawerComponent implements OnDestroy {
       changes.staticIp = ip === '' ? null : ip;
     }
 
+    if (this.registered() && name !== '') {
+      Object.assign(changes, this.clientLimits.changes());
+    }
+
+    if (changes.name === undefined && this.clientLimits.hasChanges()) {
+      changes.registered = true;
+    }
+
+    const hasLimitChanges = changes.zone !== undefined || (changes.bands?.length ?? 0) > 0;
+
+    if (Object.keys(changes).length === 0) {
+      return;
+    }
+
     this.pending.set(true);
     this.saveError.set('');
+    this.saveWarning.set('');
     this.saveSuccess.set(false);
 
     try {
+      const currentNode = current.connected
+        ? this.clientLimits.nodes().find(({mac}) => mac.toLowerCase() === current.node.mac.toLowerCase())
+        : undefined;
+
+      if (
+        changes.zone !== undefined
+        && current.connected
+        && current.client.connection !== 'wired'
+        && currentNode !== undefined
+        && !changes.zone.chosen.includes(currentNode.cid)
+      ) {
+        const confirmed = await this.overlay.confirm({
+          title: this.t('client-limits.confirm-title'),
+          message: this.t('client-limits.leaves-current', {node: currentNode.name}),
+          confirmLabel: this.t('client-limits.confirm'),
+          cancelLabel: this.t('drawer.cancel'),
+        });
+
+        if (!confirmed || !this.isCurrentSettings(activeGeneration, activeAbortSignal)) {
+          return;
+        }
+      }
+
       if (changes.name === null) {
         const confirmed = await this.overlay.confirm({
           title: this.t('drawer.client-clear-name-title'),
@@ -221,7 +325,7 @@ export class ClientDrawerComponent implements OnDestroy {
           danger: true,
         });
 
-        if (!confirmed || this.destroyed) {
+        if (!confirmed || !this.isCurrentSettings(activeGeneration, activeAbortSignal)) {
           return;
         }
       }
@@ -234,111 +338,271 @@ export class ClientDrawerComponent implements OnDestroy {
         this.data.refreshNow();
       }
 
-      if (!result.ok) {
-        throw new Error(writeMessage(result) ?? this.t('drawer.client-settings-save-failed'));
-      }
-
-      if (this.destroyed) {
+      if (!this.isCurrentSettings(activeGeneration, activeAbortSignal)) {
         return;
       }
 
-      this.baselineName = name;
-      this.baselineStaticIp = ip;
-      this.nameDraft = name;
-      this.staticIpDraft = ip;
+      const failedStaleDelete = this.clientLimits.failedStaleDelete(result);
+      const staleDeleteOnlyFailure = !result.ok && this.clientLimits.staleDeleteOnlyFailure(result);
+      const failedNonStaleStep = !result.ok && !staleDeleteOnlyFailure;
+
+      writeAccepted = result.ok || staleDeleteOnlyFailure;
+
+      if (writeAccepted) {
+        this.clientZones.refresh();
+        this.baselineName = name;
+        this.baselineStaticIp = ip;
+        this.nameDraft = name;
+        this.staticIpDraft = ip;
+        this.registered.set(name !== '');
+      }
+
+      if (
+        failedStaleDelete
+        && changes.zone !== undefined
+        && sameValues(changes.zone.chosen, changes.zone.nodes)
+      ) {
+        this.saveWarning.set(this.t('client-limits.zone-clear-failed'));
+      }
+
+      const expected = expectedClientLimits(changes);
+
+      activeGeneration = this.startLimitsReconcile(current.client.mac);
+
+      const reconcileAbortSignal = this.settingsAbortController?.signal;
+
+      if (reconcileAbortSignal === undefined) {
+        return;
+      }
+
+      activeAbortSignal = reconcileAbortSignal;
+
+      let afterSaveRead: ClientSettingsRead;
+
+      try {
+        afterSaveRead = await this.readSettings(current.client.mac, this.registered(), activeAbortSignal);
+      } catch (error: unknown) {
+        if (this.isCurrentSettings(activeGeneration, activeAbortSignal)) {
+          this.clientLimits.setError();
+        }
+
+        throw error;
+      }
+
+      if (!this.isCurrentSettings(activeGeneration, activeAbortSignal)) {
+        return;
+      }
+
+      if (writeAccepted) {
+        this.baselineStaticIp = afterSaveRead.staticIp;
+        this.staticIpDraft = afterSaveRead.staticIp;
+      }
+
+      this.lanNetworks = afterSaveRead.lanNetworks;
+
+      const reconciled = await this.clientLimits.reloadAfterSave(
+        current.client.mac,
+        activeAbortSignal,
+        expected,
+        afterSaveRead.limits,
+      );
+
+      if (!this.isCurrentSettings(activeGeneration, activeAbortSignal)) {
+        return;
+      }
+
       this.nameError.set('');
       this.staticIpError.set('');
-      this.saveSuccess.set(true);
-      this.startSettingsLoad(current.client.mac);
+
+      if (failedNonStaleStep && !hasLimitChanges) {
+        this.saveError.set(writeMessage(result) ?? this.t('drawer.client-settings-save-failed'));
+      } else if (!reconciled || (hasLimitChanges && failedNonStaleStep)) {
+        this.saveError.set(this.t('edit-dialog.save-partial'));
+      } else if (writeAccepted) {
+        this.saveSuccess.set(true);
+      }
     } catch (error: unknown) {
-      if (!this.destroyed) {
-        this.saveError.set(error instanceof Error ? error.message : this.t('drawer.client-settings-save-failed'));
+      if (this.isCurrentSettings(activeGeneration, activeAbortSignal)) {
+        if (writeAccepted) {
+          this.saveError.set('');
+          this.saveSuccess.set(true);
+        } else {
+          this.saveError.set(error instanceof Error ? error.message : this.t('drawer.client-settings-save-failed'));
+        }
       }
     } finally {
-      if (!this.destroyed) {
+      if (this.isCurrentSettings(activeGeneration, activeAbortSignal)) {
         this.pending.set(false);
       }
     }
   }
 
   private observeDetails(details: ClientDetails | null): void {
-    if (details === null || this.settingsMac === details.client.mac) {
+    if (details === null) {
+      return;
+    }
+
+    const registered = details.client.registered === true;
+
+    if (this.settingsMac === details.client.mac && untracked(() => this.registered()) === registered) {
       return;
     }
 
     this.settingsMac = details.client.mac;
-    this.baselineName = details.client.registered === true ? details.client.name : '';
+    this.registered.set(registered);
+    this.baselineName = registered ? details.client.name : '';
     this.nameDraft = this.baselineName;
-    this.startSettingsLoad(details.client.mac);
+    this.startSettingsLoad(details.client.mac, registered);
   }
 
-  private startSettingsLoad(mac: string): void {
+  private startSettingsLoad(mac: string, registered: boolean): void {
     if (this.destroyed) {
       return;
     }
 
+    const generation = this.startSettingsRead(mac, registered);
+
+    void this.loadSettings(mac, registered, generation);
+  }
+
+  private startSettingsRead(mac: string, registered: boolean): number {
     this.cancelSettingsLoad();
 
     const controller = new AbortController();
-    const generation = this.settingsGeneration;
 
+    this.settingsMac = mac;
+    this.registered.set(registered);
     this.settingsAbortController = controller;
     this.loadState.set('loading');
+    this.pending.set(false);
+    this.clientLimits.setLoading(true);
     this.loadError = '';
-    void this.loadSettings(mac, generation, controller.signal);
+    this.nameError.set('');
+    this.staticIpError.set('');
+    this.saveError.set('');
+    this.saveSuccess.set(false);
+    this.saveWarning.set('');
+
+    return this.settingsGeneration;
   }
 
-  private async loadSettings(mac: string, generation: number, abortSignal: AbortSignal): Promise<void> {
+  private startLimitsReconcile(mac: string): number {
+    this.cancelSettingsLoad();
+
+    const controller = new AbortController();
+
+    this.settingsMac = mac;
+    this.settingsAbortController = controller;
+    this.clientLimits.setLoading(false);
+
+    return this.settingsGeneration;
+  }
+
+  private async loadSettings(mac: string, registered: boolean, generation: number): Promise<void> {
+    const abortSignal = this.settingsAbortController?.signal;
+
+    if (abortSignal === undefined) {
+      return;
+    }
+
     try {
-      const responses = await this.rci.query([
-        {path: 'show.sc.ip.dhcp.host'},
-        {path: 'show.interface'},
-      ], {signal: abortSignal});
+      const read = await this.readSettings(mac, registered, abortSignal);
 
       if (!this.isCurrentSettings(generation, abortSignal)) {
         return;
       }
 
-      if (!Array.isArray(responses) || responses.length < 2) {
-        throw new Error(this.t('drawer.client-settings-load-failed'));
-      }
-
-      const dhcp = responses[0];
-      const bridge = responses[1];
-
-      if (
-        dhcp === undefined
-        || bridge === undefined
-        || RciResponseHelper.hasErrors(dhcp)
-        || RciResponseHelper.hasErrors(bridge)
-      ) {
-        throw new Error(
-          responseMessage(dhcp) ?? responseMessage(bridge) ?? this.t('drawer.client-settings-load-failed'),
-        );
-      }
-
-      const lanNetworks = nodeEditInterfaceEntries(bridge)
-        .filter(({source}) => source.type === 'Bridge')
-        .flatMap(({id, source}) => {
-          const network = parseIpv4Network(source.address, source.mask);
-
-          return network === null ? [] : [{id, network}];
-        });
-
-      if (lanNetworks.length === 0) {
-        throw new Error(this.t('drawer.client-settings-load-failed'));
-      }
-
-      this.baselineStaticIp = parseClientStaticIp(dhcp, mac) ?? '';
-      this.staticIpDraft = this.baselineStaticIp;
-      this.lanNetworks = lanNetworks;
+      this.applySettingsRead(mac, read);
       this.loadState.set('ready');
     } catch (error: unknown) {
       if (this.isCurrentSettings(generation, abortSignal)) {
         this.loadError = error instanceof Error ? error.message : this.t('drawer.client-settings-load-failed');
+        this.clientLimits.setError();
         this.loadState.set('error');
       }
     }
+  }
+
+  private async readSettings(
+    mac: string,
+    registered: boolean,
+    abortSignal: AbortSignal,
+  ): Promise<ClientSettingsRead> {
+    const queries: Parameters<PluginRciManager['query']>[0] = [
+      {path: 'show.sc.ip.dhcp.host'},
+      {path: 'show.interface'},
+    ];
+
+    if (registered) {
+      queries.push(
+        {path: 'show.sc.mws.zone'},
+        {path: 'show.sc.interface'},
+        {path: 'show.identification'},
+      );
+    }
+
+    const responses = await this.rci.query(queries, {signal: abortSignal});
+
+    if (!Array.isArray(responses) || responses.length < 2) {
+      throw new Error(this.t('drawer.client-settings-load-failed'));
+    }
+
+    const dhcp = responses[0];
+    const bridge = responses[1];
+
+    if (
+      dhcp === undefined
+      || bridge === undefined
+      || RciResponseHelper.hasErrors(dhcp)
+      || RciResponseHelper.hasErrors(bridge)
+    ) {
+      throw new Error(
+        responseMessage(dhcp) ?? responseMessage(bridge) ?? this.t('drawer.client-settings-load-failed'),
+      );
+    }
+
+    const lanNetworks = nodeEditInterfaceEntries(bridge)
+      .filter(({source}) => source.type === 'Bridge')
+      .flatMap(({id, source}) => {
+        const network = parseIpv4Network(source.address, source.mask);
+
+        return network === null ? [] : [{id, network}];
+      });
+
+    if (lanNetworks.length === 0) {
+      throw new Error(this.t('drawer.client-settings-load-failed'));
+    }
+
+    return {
+      staticIp: parseClientStaticIp(dhcp, mac) ?? '',
+      lanNetworks,
+      limits: registered ? this.clientLimits.parseInitialRead(responses.slice(2), bridge, mac) : null,
+    };
+  }
+
+  private applySettingsRead(mac: string, read: ClientSettingsRead): void {
+    this.baselineStaticIp = read.staticIp;
+    this.staticIpDraft = read.staticIp;
+    this.lanNetworks = read.lanNetworks;
+    this.clientLimits.applyInitialRead(mac, read.limits);
+  }
+
+  private topologyNodeCount(): number {
+    const stack = [...this.data.roots()];
+    let count = 0;
+
+    while (stack.length > 0) {
+      const node = stack.pop();
+
+      if (node === undefined || node.deleted) {
+        continue;
+      }
+
+      count += 1;
+      stack.push(...node.children.map(({node: child}) => child));
+    }
+
+    return count;
   }
 
   private allowedNetworks(details: ClientDetails): BridgeLan[] {

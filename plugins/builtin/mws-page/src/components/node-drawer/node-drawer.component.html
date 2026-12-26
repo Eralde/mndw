@@ -50,6 +50,9 @@
           @if (n.isController) {
             <span class="role-badge">{{ t('drawer.controller') }}</span>
           }
+          @if (n.hasModem) {
+            <span class="role-badge internet-badge" [attr.title]="t('nodes.internet-hint')">{{ t('nodes.internet') }}</span>
+          }
           @if (canOpenWebPanel(n)) {
             <button
               type="button"
@@ -104,6 +107,23 @@
         </dl>
       </div>
     </section>
+
+    @if (alerts().length > 0) {
+      <section class="alerts" data-testid="alerts" aria-labelledby="alerts-title">
+        <h4 id="alerts-title">{{ t('alerts.title') }}</h4>
+        <ul class="alert-list">
+          @for (alert of alerts(); track $index) {
+            <li class="alert-item">
+              <mndw-icon class="alert-icon" name="circle-alert" aria-hidden="true"></mndw-icon>
+              <span class="alert-text">{{ alertText(alert) }}</span>
+            </li>
+          }
+        </ul>
+        @if (securityUnknown()) {
+          <p class="alerts-note" data-testid="alerts-unknown">{{ t('alerts.security-unknown') }}</p>
+        }
+      </section>
+    }
 
     <div class="drawer-scroll" mndwScrollbar>
       <mndw-tabs [value]="selectedTab" (mndwtabchange)="onTabChanged($event)">
@@ -163,6 +183,9 @@
               }
             </p>
           }
+          @if (!n.isController && showHistory) {
+            <mws-node-history [node]="n" />
+          }
         </mndw-tab-panel>
 
         @if (!n.isController) {
@@ -170,6 +193,8 @@
             <mws-node-settings
               [node]="n"
               (retryRequested)="retrySettings()"
+              (retryNetworksRequested)="retryNetworks()"
+              (saved)="onSettingsSaved()"
               (reconcileRequested)="reconcileSettings()"
             />
             <section class="wifi-power">
@@ -206,6 +231,12 @@
                 <p class="power-error" role="alert">{{ errorMessage }}</p>
               }
             </section>
+            <mws-node-actions
+              [node]="n"
+              [busy]="actionsBusy()"
+              [hasFixedIp]="hasFixedIp()"
+              (removed)="onNodeRemoved()"
+            />
           </mndw-tab-panel>
         }
 
@@ -226,8 +257,8 @@
                   <td>{{ dash(client.ip) }}</td>
                   <td>{{ client.mac }}</td>
                   <td>
-                    <span class="link-badge" [class.wired]="client.wired">
-                      {{ client.wired ? t('clients.wired') : t('clients.wireless') }}
+                    <span class="link-badge" [class.wired]="client.connection === 'wired'">
+                      {{ t(connectionLabelKey(client.connection)) }}
                     </span>
                   </td>
                   <td>{{ uptime(client.uptime) }}</td>

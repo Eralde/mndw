@@ -15,6 +15,19 @@ import (
 	"mndw.local/rcisock"
 )
 
+func TestConvertTargetsKeepsRetryMetadata(t *testing.T) {
+	got := convertTargets([]rcisock.Target{{
+		Identity: "cid-1", Name: "Extender", MAC: "aa:bb:cc:dd:ee:ff", Firmware: "2.0", SessionEligible: true,
+	}})
+	want := []Target{{
+		Identity: "cid-1", Name: "Extender", MAC: "aa:bb:cc:dd:ee:ff", Firmware: "2.0", SessionEligible: true,
+	}}
+
+	if len(got) != 1 || got[0] != want[0] {
+		t.Fatalf("converted targets = %#v, want %#v", got, want)
+	}
+}
+
 func closeTestConnection(t *testing.T, connection interface{ Close() error }) {
 	t.Helper()
 

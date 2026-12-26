@@ -13,12 +13,15 @@ import {openNodeDrawer} from './open-node-drawer';
 import {MwsDataService} from './services/mws-data.service';
 import {MwsdStatusService} from './services/mwsd-status.service';
 import {MwsWriteService} from './services/mws-write.service';
+import {ClientZonesStore} from './services/client-zones.store';
 import {ExtraFeaturesBannerStore} from './services/extra-features-banner.store';
 import {NodePositionStore} from './services/node-position.store';
 import {NodeTableColumnsStore} from './services/node-table-columns.store';
 import {NodeLoadService} from './services/node-load.service';
+import {ParentHistoryService} from './services/parent-history.service';
 import {RssiThresholdsStore} from './services/rssi-thresholds.store';
 import {LoadThresholdsStore} from './services/load-thresholds.store';
+import {WlanConfigStore} from './services/wlan-config.store';
 import {
   DEVICE_INFO,
   HOST_NAVIGATION,
@@ -37,6 +40,8 @@ import {
 
 export interface MwsInstanceOptions {
   readonly dataService?: Type<MwsDataService>;
+  readonly wlanConfigStore?: Type<WlanConfigStore>;
+  readonly clientZonesStore?: Type<ClientZonesStore>;
   readonly mockOptions?: MwsMockOptions;
 }
 
@@ -99,7 +104,14 @@ export function createMwsMapInstance(
       NodeTableColumnsStore,
       RssiThresholdsStore,
       LoadThresholdsStore,
+      options.wlanConfigStore === undefined
+        ? WlanConfigStore
+        : {provide: WlanConfigStore, useClass: options.wlanConfigStore},
+      options.clientZonesStore === undefined
+        ? ClientZonesStore
+        : {provide: ClientZonesStore, useClass: options.clientZonesStore},
       NodeLoadService,
+      ParentHistoryService,
     ],
     configure: ({appRef, injector, component}) => {
       const dataService = injector.get(MwsDataService);

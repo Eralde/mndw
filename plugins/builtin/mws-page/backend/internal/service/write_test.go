@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"testing"
 
 	"mndw.local/rcisock"
@@ -12,30 +13,77 @@ import (
 )
 
 type writeSource struct {
-	target   bool
-	response persistent.Response
-	err      error
-	requests []persistent.Request
-	events   []string
+	mu          sync.Mutex
+	target      bool
+	diagnostics persistent.Diagnostics
+	response    persistent.Response
+	err         error
+	requests    []persistent.Request
+	nodeIDs     []string
+	events      []string
+	entered     chan struct{}
+	release     chan struct{}
 }
 
 func (source *writeSource) Run(context.Context) {}
 
 func (source *writeSource) Snapshot() []persistent.Session { return nil }
 
-func (source *writeSource) Diagnostics() persistent.Diagnostics { return persistent.Diagnostics{} }
+func (source *writeSource) Diagnostics() persistent.Diagnostics { return source.diagnostics }
 
 func (source *writeSource) HasTarget(string) bool { return source.target }
 
-func (source *writeSource) Send(_ context.Context, _ string, request persistent.Request) (persistent.Response, error) {
-	source.requests = append(source.requests, request)
-	source.events = append(source.events, "send")
+func (source *writeSource) Send(ctx context.Context, nodeID string, request persistent.Request) (persistent.Response, error) {
+	source.mu.Lock()
 
-	return source.response, source.err
+	source.requests = append(source.requests, request)
+	source.nodeIDs = append(source.nodeIDs, nodeID)
+	source.events = append(source.events, "send")
+	response, err := source.response, source.err
+	entered, release := source.entered, source.release
+
+	source.mu.Unlock()
+
+	if entered != nil {
+		select {
+		case entered <- struct{}{}:
+		default:
+		}
+	}
+
+	if release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return persistent.Response{}, ctx.Err()
+		}
+	}
+
+	return response, err
 }
 
 func (source *writeSource) RefreshPower(_ context.Context, identity string) {
+	source.mu.Lock()
+
+	defer source.mu.Unlock()
+
 	source.events = append(source.events, "refresh:"+identity)
+}
+
+func (source *writeSource) snapshot() ([]persistent.Request, []string, []string) {
+	source.mu.Lock()
+
+	defer source.mu.Unlock()
+
+	return append([]persistent.Request(nil), source.requests...), append([]string(nil), source.nodeIDs...), append([]string(nil), source.events...)
+}
+
+func (source *writeSource) setResponse(response persistent.Response, err error) {
+	source.mu.Lock()
+
+	defer source.mu.Unlock()
+
+	source.response, source.err = response, err
 }
 
 func TestWriteSetPowerBuildsExactSetAndSaveBatch(t *testing.T) {

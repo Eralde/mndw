@@ -4,6 +4,7 @@ import {SHARED_PLUGIN_STORAGE} from '../tokens';
 
 export const NODE_TABLE_COLUMNS_KEY = 'mws-node-table-columns';
 export const OPTIONAL_NODE_COLUMN_IDS = [
+  'alert',
   'clients',
   'uptime',
   'ip',
@@ -14,7 +15,9 @@ export const OPTIONAL_NODE_COLUMN_IDS = [
 
 export type OptionalNodeColumnId = typeof OPTIONAL_NODE_COLUMN_IDS[number];
 
-const STORAGE_VERSION = 1;
+const STORAGE_VERSION = 2;
+/** Version 1 predates the alert column. Its saved sets are read with that column added, so it stays visible. */
+const ALERT_LESS_STORAGE_VERSION = 1;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -101,11 +104,21 @@ export class NodeTableColumnsStore {
     try {
       const value: unknown = JSON.parse(raw);
 
-      if (!isRecord(value) || value.version !== STORAGE_VERSION || !Array.isArray(value.columns)) {
+      if (
+        !isRecord(value)
+        || (value.version !== STORAGE_VERSION && value.version !== ALERT_LESS_STORAGE_VERSION)
+        || !Array.isArray(value.columns)
+      ) {
         return defaultColumns();
       }
 
-      return new Set(value.columns.filter(isOptionalNodeColumnId));
+      const columns = new Set(value.columns.filter(isOptionalNodeColumnId));
+
+      if (value.version === ALERT_LESS_STORAGE_VERSION) {
+        columns.add('alert');
+      }
+
+      return columns;
     } catch {
       return defaultColumns();
     }

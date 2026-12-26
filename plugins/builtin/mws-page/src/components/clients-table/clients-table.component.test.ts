@@ -1,6 +1,6 @@
 import '@angular/compiler';
 import {readFileSync} from 'node:fs';
-import {ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
+import {signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
@@ -8,6 +8,7 @@ import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
 import {MwsClientsTableComponent} from './clients-table.component';
 import tableStyles from './clients-table.component.scss?raw';
 import tableTemplate from './clients-table.component.html?raw';
+import {type ClientZones, ClientZonesStore} from '../../services/client-zones.store';
 import {TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
@@ -16,7 +17,18 @@ import ruCatalog from '../../../i18n/ru.json';
 const tableScss = readFileSync('src/components/clients-table/clients-table.component.scss', 'utf8');
 
 function client(mac: string, name: string, ip: string | null, uptime: number | null, wired: boolean): MwsClient {
-  return {mac, name, registered: false, ip, uptime, lastSeen: null, wired, active: true};
+  return {
+    mac,
+    name,
+    registered: false,
+    ip,
+    uptime,
+    lastSeen: null,
+    connection: wired ? 'wired' : 'wifi',
+    port: null,
+    speed: null,
+    active: true,
+  };
 }
 
 function node(id: string, name: string, clients: MwsClient[] = []): MwsNode {
@@ -64,6 +76,13 @@ function shadowRows(table: TableElement): HTMLTableRowElement[] {
   return [...table.shadowRoot.querySelectorAll<HTMLTableRowElement>('tbody tr')];
 }
 
+/** The projected cell content of a shadow row's nth cell, which lives in the light DOM under a slot name. */
+function slottedCellText(table: TableElement, row: HTMLTableRowElement | undefined, index: number): string | undefined {
+  const slotName = row?.querySelectorAll('td slot')[index]?.getAttribute('name');
+
+  return table.querySelector(`[slot="${slotName}"]`)?.textContent?.trim();
+}
+
 function render(roots: MwsNode[]): ReturnType<typeof TestBed.createComponent<MwsClientsTableComponent>> {
   const fixture = TestBed.createComponent(MwsClientsTableComponent);
 
@@ -80,9 +99,13 @@ async function settle(table: TableElement): Promise<void> {
 
 describe('MwsClientsTableComponent', () => {
   let testI18n: TestI18n;
+  let zones: ReturnType<typeof signal<ClientZones>>;
+  let refreshZones: ReturnType<typeof vi.fn>;
 
   beforeEach(async () => {
     TestBed.resetTestingModule();
+    zones = signal<ClientZones>({entries: new Map(), controllerCid: null});
+    refreshZones = vi.fn();
     testI18n = createTestI18n(enCatalog);
     await resolveComponentResources((url: string) => {
       if (url.endsWith('clients-table.component.html')) {
@@ -97,7 +120,10 @@ describe('MwsClientsTableComponent', () => {
     });
     await TestBed.configureTestingModule({
       imports: [MwsClientsTableComponent],
-      providers: [{provide: TRANSLATOR, useValue: testI18n}],
+      providers: [
+        {provide: TRANSLATOR, useValue: testI18n},
+        {provide: ClientZonesStore, useValue: {zones, refresh: refreshZones}},
+      ],
     }).compileComponents();
   });
 
@@ -116,7 +142,7 @@ describe('MwsClientsTableComponent', () => {
     expect(table.shadowRoot.querySelector('th[aria-sort="ascending"] button[data-sort-column="name"]')).not.toBeNull();
     expect(table.querySelector('.name-text')?.textContent).toContain('Alpha');
     expect(table.querySelector('.client-meta')).toBeNull();
-    expect(shadowRows(table)[0]?.textContent).toContain('Node A');
+    expect(table.textContent).toContain('Node A');
     expect(table.shadowRoot.querySelector('caption')).toBeNull();
     expect(table.shadowRoot.querySelector('table')?.getAttribute('aria-label')).toBe('All mesh clients');
     expect(table.getAttribute('aria-label')).toBeNull();
@@ -226,6 +252,22 @@ describe('MwsClientsTableComponent', () => {
     expect(table.querySelector('.client-meta')?.textContent?.trim()).toBe('Node A · 10.0.0.2');
   });
 
+  it('shows a dash for a client whose connection is unknown, in wide and compact mode', async () => {
+    const unknown = {...client('client-9', 'Zeta', null, 5, false), connection: 'unknown' as const};
+    const fixture = render([node('node-a', 'Node A', [unknown])]);
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    expect([...table.querySelectorAll('.link-badge')].map((badge) => badge.textContent?.trim())).toEqual(['—']);
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+    await settle(table);
+
+    expect([...table.querySelectorAll('.link-badge')].map((badge) => badge.textContent?.trim())).toEqual(['—']);
+  });
+
   it('uses short link labels only in compact mode in both catalogs', async () => {
     const fixture = render(fixtureRoots());
     const table = tableOf(fixture);
@@ -306,14 +348,14 @@ describe('MwsClientsTableComponent', () => {
     await settle(table);
 
     expect(table.shadowRoot.querySelector('th[aria-sort="ascending"] button[data-sort-column="node"]')).not.toBeNull();
-    expect(shadowRows(table)[0]?.textContent).toContain('Node A');
+    expect(table.textContent).toContain('Node A');
 
     table.shadowRoot.querySelector<HTMLButtonElement>('button[data-sort-column="node"]')?.click();
     fixture.detectChanges();
     await settle(table);
 
     expect(table.shadowRoot.querySelector('th[aria-sort="descending"] button[data-sort-column="node"]')).not.toBeNull();
-    expect(shadowRows(table)[0]?.textContent).toContain('Node B');
+    expect(slottedCellText(table, shadowRows(table)[0], 1)).toBe('Node B');
   });
 
   it('rerenders rows when the signal input receives a new roots array', async () => {
@@ -350,5 +392,118 @@ describe('MwsClientsTableComponent', () => {
     filteredFixture.detectChanges();
 
     expect((filteredFixture.nativeElement as HTMLElement).textContent).toContain('No clients match your search.');
+  });
+  describe('clients limited to chosen nodes', () => {
+    const limitedRoots = (): MwsNode[] => [
+      {...node('node-a', 'Node A', [client('client-1', 'Beta', '10.0.0.2', 20, false)]), cid: 'cid-a'},
+      {...node('node-b', 'Node B', [client('client-2', 'Alpha', '10.0.0.10', null, true)]), cid: 'cid-b'},
+    ];
+
+    const limit = (cids: string[]): void => {
+      zones.set({entries: new Map([['client-1', cids]]), controllerCid: null});
+    };
+
+    const tooltips = (table: TableElement): HTMLElement[] => [...table.querySelectorAll<HTMLElement>('mndw-tooltip')];
+
+    it('marks only the node name of a limited client, with a focusable trigger that names the allowed nodes', async () => {
+      limit(['cid-a', 'cid-b']);
+
+      const fixture = render(limitedRoots());
+      const table = tableOf(fixture);
+
+      await settle(table);
+
+      const marks = tooltips(table);
+      const trigger = marks[0]?.querySelector<HTMLElement>('.limited-node');
+
+      expect(marks).toHaveLength(1);
+      expect((marks[0] as unknown as {text: string}).text).toBe('Limited to nodes: Node A, Node B');
+      expect(trigger?.textContent?.trim()).toBe('Node A');
+      expect(trigger?.getAttribute('tabindex')).toBe('0');
+      expect(table.querySelectorAll('.limited-node')).toHaveLength(1);
+    });
+
+    it('falls back to the general text when a cid has no node', async () => {
+      limit(['cid-a', 'cid-removed']);
+
+      const table = tableOf(render(limitedRoots()));
+
+      await settle(table);
+
+      expect((tooltips(table)[0] as unknown as {text: string}).text).toBe('Limited to chosen nodes');
+    });
+
+    it('marks nothing when no client has entries', async () => {
+      const table = tableOf(render(limitedRoots()));
+
+      await settle(table);
+
+      expect(tooltips(table)).toHaveLength(0);
+      expect(table.querySelector('.limited-node')).toBeNull();
+    });
+
+    it('marks the node name in the compact second line and keeps its text', async () => {
+      limit(['cid-a']);
+
+      const fixture = render(limitedRoots());
+      const table = tableOf(fixture);
+
+      fixture.componentInstance.compact.set(true);
+      fixture.detectChanges();
+      await settle(table);
+
+      const meta = [...table.querySelectorAll('.client-meta')].find((item) => item.querySelector('mndw-tooltip'));
+
+      expect(meta?.textContent?.trim()).toBe('Node A · 10.0.0.2');
+      expect(meta?.querySelector('.limited-node')?.textContent?.trim()).toBe('Node A');
+    });
+
+    it('does not rely on color alone: a dotted underline and a token color, and a focus ring', () => {
+      expect(tableScss).toMatch(
+        /\.limited-node\s*\{[^}]*color: var\(--mndw-info\);[^}]*text-decoration: underline dotted;/s,
+      );
+      expect(tableScss).toMatch(/\.limited-node:focus-visible\s*\{[^}]*outline:/s);
+      expect(tableScss).toMatch(
+        /mndw-table\.compact \.limited-node\s*\{[^}]*display: inline-block;/s,
+      );
+      expect(tableScss).toMatch(
+        /mndw-table\.compact \.limited-node:focus-visible\s*\{[^}]*outline-offset: calc\(-1 \* var\(--mndw-focus-w\)\);/s,
+      );
+    });
+
+    it('reads the zones when created, and again each time the tab becomes active', () => {
+      const fixture = TestBed.createComponent(MwsClientsTableComponent);
+
+      fixture.componentRef.setInput('roots', limitedRoots());
+      fixture.componentRef.setInput('active', false);
+      fixture.detectChanges();
+      expect(refreshZones).not.toHaveBeenCalled();
+
+      fixture.componentRef.setInput('active', true);
+      fixture.detectChanges();
+      expect(refreshZones).toHaveBeenCalledTimes(1);
+
+      fixture.componentRef.setInput('active', false);
+      fixture.detectChanges();
+      fixture.componentRef.setInput('active', true);
+      fixture.detectChanges();
+      expect(refreshZones).toHaveBeenCalledTimes(2);
+
+      // The 3 s poll hands the table a new roots array each time; it must not cost a zone read.
+      fixture.componentRef.setInput('roots', limitedRoots());
+      fixture.detectChanges();
+      fixture.componentRef.setInput('roots', limitedRoots());
+      fixture.detectChanges();
+      expect(refreshZones).toHaveBeenCalledTimes(2);
+    });
+
+    it('has both texts in both catalogs, with the node list placeholder', () => {
+      for (const catalog of [enCatalog, ruCatalog]) {
+        expect(catalog.clients.pinned).not.toBe('');
+        expect(catalog.clients['pinned-nodes']).toContain('{nodes}');
+      }
+
+      expect(ruCatalog.clients.pinned).not.toBe(enCatalog.clients.pinned);
+    });
   });
 });

@@ -120,12 +120,41 @@ describe('openNodeDrawer', () => {
     openOpts.mount(document.createElement('div'), layer, layer.signal);
 
     const {setup} = mountComponentInOverlay.mock.calls[0][0];
-    const cleanup = setup({setInput, instance: {}});
+    const cleanup = setup({setInput, instance: {closeRequested: new Subject<void>()}});
 
     expect(sourceOpen).toHaveBeenCalledWith('node-1', layer.signal);
     expect(subject.observed).toBe(true);
     cleanup();
     expect(subject.observed).toBe(false);
+  });
+
+  it('closes the drawer layer when the drawer asks to close, and stops listening on cleanup', () => {
+    const open = vi.fn(() => ({onClose: vi.fn()}));
+    const closeRequested = new Subject<void>();
+
+    openNodeDrawer(
+      context(open),
+      {} as never,
+      {open: vi.fn(() => new Subject<MwsNode | null>())},
+      'node-1',
+      'Mesh node',
+    );
+
+    const close = vi.fn();
+    const layer = {...fakeLayer(), close} as unknown as OverlayLayer;
+
+    mountOptions(open).mount(document.createElement('div'), layer, layer.signal);
+
+    const {setup} = mountComponentInOverlay.mock.calls[0][0];
+    const cleanup = setup({setInput: vi.fn(), instance: {closeRequested}});
+
+    closeRequested.next();
+
+    expect(close).toHaveBeenCalledWith(undefined, 'action');
+
+    cleanup();
+
+    expect(closeRequested.observed).toBe(false);
   });
 
   it('keeps the generic overlay title when a later node snapshot changes the name', () => {
@@ -145,7 +174,7 @@ describe('openNodeDrawer', () => {
 
     const {setup} = mountComponentInOverlay.mock.calls[0][0];
 
-    setup({setInput, instance: {}});
+    setup({setInput, instance: {closeRequested: new Subject<void>()}});
 
     const renamed = makeNode('Externally renamed');
 

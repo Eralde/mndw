@@ -1,0 +1,100 @@
+@if (store.state() === 'error' || (store.state() === 'loading' && store.snapshot() === null)) {
+  <section class="client-limits" [attr.aria-label]="sectionLabel()">
+    @if (store.state() === 'loading') {
+      <p
+        #retryLoadingStatus
+        class="settings-state"
+        data-client-limits="loading"
+        role="status"
+        tabindex="-1"
+      >{{ t('drawer.client-settings-loading') }}</p>
+    } @else {
+      <p class="settings-error" data-client-limits="error" role="alert">{{ t('client-limits.load-failed') }}</p>
+    }
+    <mndw-button
+      variant="secondary"
+      data-action="retry-client-limits"
+      [disabled]="pending() || store.state() === 'loading'"
+      (click)="retryLimits()"
+    >{{ t('drawer.client-settings-retry') }}</mndw-button>
+  </section>
+} @else if (showControls()) {
+  <section class="client-limits" [attr.aria-label]="sectionLabel()">
+    <div
+      class="client-limit-group"
+      role="group"
+      [attr.aria-labelledby]="nodeHeadingId"
+      [attr.aria-describedby]="nodeHintId"
+    >
+      <h5 [id]="nodeHeadingId">{{ t('client-limits.nodes') }}</h5>
+      <p class="client-limits-hint" [id]="nodeHintId">{{ t('client-limits.nodes-hint') }}</p>
+      <div class="client-limit-nodes">
+        @for (node of store.nodes(); track node.cid) {
+          <mndw-checkbox
+            [attr.data-node-cid]="node.cid"
+            [checked]="store.nodeChecked(node.cid)"
+            [disabled]="pending()"
+            (change)="onNodeChange(node.cid, $event)"
+          >
+            <span>{{ node.name }}</span>
+            @if (!node.isOnline) {
+              <span class="client-limit-chip">{{ t('client-limits.node-offline') }}</span>
+            }
+            @if (nodeConnectedNow(node)) {
+              <span class="client-limit-chip" data-chip="current">{{ t('client-limits.node-current') }}</span>
+            }
+          </mndw-checkbox>
+        }
+      </div>
+      <button
+        class="client-limits-link"
+        type="button"
+        data-action="allow-all-nodes"
+        [disabled]="pending()"
+        (click)="store.allowAllNodes()"
+      >{{ t('client-limits.allow-all') }}</button>
+      @if (store.noNodesSelected()) {
+        <p class="settings-error" data-client-limits="none-selected" role="alert">
+          {{ t('client-limits.none-selected') }}
+        </p>
+      }
+      @if (store.hasStaleZoneEntries()) {
+        <p class="client-limits-note" data-client-limits="stale">{{ t('client-limits.stale') }}</p>
+      }
+    </div>
+    @if (store.bandSegments().length > 0) {
+      <div
+        class="client-limit-group"
+        role="group"
+        [attr.aria-labelledby]="bandHeadingId"
+        [attr.aria-describedby]="bandHintId"
+      >
+        <h5 [id]="bandHeadingId">{{ t('client-limits.bands') }}</h5>
+        <div class="client-limit-bands">
+          @for (segment of store.bandSegments(); track segment.id) {
+            <mndw-field [label]="store.multipleSegments() ? bandSelectLabel(segment) : ''">
+              <mndw-select
+                [attr.data-band-segment]="segment.id"
+                [attr.aria-label]="store.multipleSegments() ? null : bandSelectLabel(segment)"
+                [value]="store.bandValue(segment.id)"
+                [disabled]="pending() || segment.choice === 'other'"
+                (change)="onBandChange(segment.id, $event)"
+              >
+                <mndw-option value="both">{{ t('client-limits.band-both') }}</mndw-option>
+                <mndw-option value="0">{{ t('client-limits.band-only', {band: t('edit-dialog.band-24')}) }}</mndw-option>
+                <mndw-option value="1">{{ t('client-limits.band-only', {band: t('edit-dialog.band-5')}) }}</mndw-option>
+                @if (segment.choice === 'other') {
+                  <mndw-option value="other">{{ t('client-limits.band-other') }}</mndw-option>
+                }
+              </mndw-select>
+            </mndw-field>
+          }
+        </div>
+        <p class="client-limits-hint" [id]="bandHintId">{{ t('client-limits.band-hint') }}</p>
+      </div>
+    }
+    @if (details().client.connection === 'wired') {
+      <p class="client-limits-note" data-client-limits="wired">{{ t('client-limits.wired') }}</p>
+    }
+  </section>
+}

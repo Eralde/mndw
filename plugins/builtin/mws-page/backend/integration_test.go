@@ -52,11 +52,11 @@ func TestPersistentNodesResponseContract(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(envelope) != 5 {
-		t.Fatalf("envelope keys = %#v, want exactly five fields", envelope)
+	if len(envelope) != 6 {
+		t.Fatalf("envelope keys = %#v, want exactly six fields", envelope)
 	}
 
-	for _, key := range []string{"lastRefreshAt", "persistentAvailable", "persistentTargetCount", "persistentSessionCount", "persistentSessions"} {
+	for _, key := range []string{"lastRefreshAt", "persistentAvailable", "persistentTargetCount", "persistentSessionCount", "persistentSessions", "reboots"} {
 		if _, ok := envelope[key]; !ok {
 			t.Fatalf("missing envelope field %q", key)
 		}

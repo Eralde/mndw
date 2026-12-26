@@ -2,21 +2,26 @@ import '@angular/compiler';
 import {readFileSync} from 'node:fs';
 import {type WritableSignal, signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
+import {By} from '@angular/platform-browser';
 import {type TestI18n, type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {normalizeDeviceHosts, normalizeMembers} from '../../api/normalize';
 import type {LoadSettings, NodeLoadResult} from '../../domain/mws/airtime-load';
+import {DualBandMemory} from '../../domain/mws/dual-band-memory';
 import {buildMap, findNodeById} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import {loadFixture} from '../../fixtures/load';
+import {idleNodeHistoryProviders} from '../../test-support/node-history-test-support';
 import {type ExtraFeaturesAvailability, MwsDataService} from '../../services/mws-data.service';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {NodeLoadService} from '../../services/node-load.service';
 import {MwsWriteService} from '../../services/mws-write.service';
-import {MWS_RENAME_API, RCI_MANAGER, TRANSLATOR} from '../../tokens';
+import {WlanConfigStore} from '../../services/wlan-config.store';
+import {MWS_MOCK_OPTIONS, MWS_RENAME_API, OVERLAY, RCI_MANAGER, TRANSLATOR} from '../../tokens';
 import drawerTemplate from './node-drawer.component.html?raw';
-import {NodeDrawerComponent} from './node-drawer.component';
+import {NodeActionsComponent} from './node-actions.component';
+import {NodeDrawerComponent, RECONCILE_RETRY_DELAY_MS} from './node-drawer.component';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
 
@@ -123,6 +128,8 @@ describe('NodeDrawerComponent', () => {
         {},
         {Bridge0: {iseg: {}}},
         {Bridge0: {id: 'Bridge0', type: 'Bridge', description: 'Home network'}},
+        {},
+        {},
       ])
     );
     availability = signal<ExtraFeaturesAvailability>('active');
@@ -154,11 +161,14 @@ describe('NodeDrawerComponent', () => {
       providers: [
         {provide: MWS_RENAME_API, useValue: {renameNode, getAuthUrl}},
         {provide: MwsDataService, useValue: {refreshNow, freshnessNow: () =>
-          10_000, extraFeaturesAvailability: availability}},
+          10_000, extraFeaturesAvailability: availability, roots: signal([])}},
+        ...idleNodeHistoryProviders(),
         {provide: NodeLoadService, useValue: {forNode}},
         {provide: LoadThresholdsStore, useValue: {settings: loadSettings.asReadonly()}},
+        {provide: WlanConfigStore, useValue: {security: signal(null), state: signal('ready'), refresh: vi.fn()}},
         {provide: MwsWriteService, useValue: {setPower, setName}},
         {provide: RCI_MANAGER, useValue: pluginContext.context.device.rci},
+        {provide: OVERLAY, useValue: {confirm: vi.fn(), open: vi.fn()}},
         {provide: TRANSLATOR, useValue: testI18n},
       ],
     }).compileComponents();
@@ -279,6 +289,61 @@ describe('NodeDrawerComponent', () => {
     open.mockRestore();
   });
 
+  it('shows the node actions in the Settings tab of an extender, never of the controller', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+
+    const section = fixture.nativeElement.querySelector('mndw-tab-panel[for="settings"] mws-node-actions');
+
+    expect(section?.querySelector('[data-action="reboot"]')).not.toBeNull();
+    expect(section?.querySelector('[data-action="remove"]')).not.toBeNull();
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), CONTROLLER.mac));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('mws-node-actions')).toBeNull();
+  });
+
+  it('shows the connection history in the Status tab of an extender, never of the controller', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('mndw-tab-panel[for="status"] mws-node-history h4')?.textContent)
+      .toBe('Connection history');
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), CONTROLLER.mac));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('mws-node-history')).toBeNull();
+  });
+
+  it('leaves the connection history out in mock mode, where no extender has any', () => {
+    TestBed.overrideProvider(MWS_MOCK_OPTIONS, {useValue: {mode: 'large', extenders: 3, clients: 7}});
+
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('mws-node-history')).toBeNull();
+  });
+
+  it('closes itself when the extender was removed', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const closeRequested = vi.fn();
+
+    fixture.componentInstance.closeRequested.subscribe(closeRequested);
+    fixture.componentRef.setInput('node', findNodeById(roots(), '02:7d:4a:91:c3:21'));
+    fixture.detectChanges();
+    fixture.debugElement.query(By.directive(NodeActionsComponent)).componentInstance.removed.emit();
+
+    expect(closeRequested).toHaveBeenCalledOnce();
+  });
+
   it('skips auth-url when the popup is blocked', async () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 
@@ -388,7 +453,187 @@ describe('NodeDrawerComponent', () => {
       {path: 'show.sc.mws.member'},
       {path: 'show.sc.interface'},
       {path: 'show.interface'},
+      {path: 'show.sc.mws.wlan'},
+      {path: 'show.mws.wlan'},
     ], {});
+  });
+
+  describe('Wi-Fi networks', () => {
+    const MAC = '02:7d:4a:91:c3:21';
+    const networksAnswer = {
+      DEFAULT__: {ssid: {name: 'Home'}, enable: true, band: ['0', '1'], wpa: {psk: 'fake-psk-value-0001'}},
+      Guest__: {ssid: {name: 'Guest'}, enable: false, band: ['1']},
+    };
+
+    function settingsAnswer(options: {member?: unknown; networks?: unknown; schedule?: unknown} = {}): unknown[] {
+      return [
+        {},
+        options.member ?? [{member: MAC}],
+        {Bridge0: {iseg: {}}},
+        {Bridge0: {id: 'Bridge0', type: 'Bridge', description: 'Home network'}},
+        options.networks ?? networksAnswer,
+        options.schedule ?? {},
+      ];
+    }
+
+    function dualBand(): MwsNode | null {
+      const node = findNodeById(roots(), MAC);
+
+      return node === null ? null : {...node, wirelessBands: ['0', '1']};
+    }
+
+    async function flush(fixture: {detectChanges: () => void}): Promise<void> {
+      await Promise.resolve();
+      await Promise.resolve();
+      fixture.detectChanges();
+    }
+
+    afterEach(() => vi.useRealTimers());
+
+    it('lists the networks of the controller in the extender settings', async () => {
+      settingsQueue.mockReturnValueOnce(of(settingsAnswer({schedule: {DEFAULT__: {'disabled-by-schedule': true}}})));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+
+      const chips = [...fixture.nativeElement.querySelectorAll('[data-network] .network-chip')]
+        .map((chip) => (chip as HTMLElement).textContent?.trim());
+
+      expect(chips).toEqual(['Off by schedule', 'Off']);
+      expect(fixture.nativeElement.querySelectorAll('[data-network-band]')).toHaveLength(4);
+      expect(fixture.nativeElement.textContent).not.toContain('fake-psk-value-0001');
+    });
+
+    it('keeps the other fields editable when only the networks read fails, and rereads just the networks', async () => {
+      const refused = {status: [{status: 'error', code: '1', ident: 'Core::Command', message: 'no such command'}]};
+
+      settingsQueue
+        .mockReturnValueOnce(of(settingsAnswer({networks: refused})))
+        .mockReturnValueOnce(of([networksAnswer, {}]));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+
+      expect(fixture.nativeElement.querySelector('[data-action="retry-settings"]')).toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-field="name"]')).not.toBeNull();
+      expect(fixture.nativeElement.querySelector('[data-networks-error]')).not.toBeNull();
+      expect(fixture.nativeElement.textContent).not.toContain('no such command');
+
+      fixture.componentInstance.settingsStore.setName('Typed name');
+      fixture.nativeElement.querySelector<HTMLElement>('[data-action="retry-networks"]')?.click();
+      await flush(fixture);
+
+      expect(settingsQueue).toHaveBeenLastCalledWith([{path: 'show.sc.mws.wlan'}, {path: 'show.mws.wlan'}], {});
+      expect(fixture.nativeElement.querySelectorAll('[data-network]')).toHaveLength(2);
+      expect(fixture.componentInstance.settingsStore.draft()?.name).toBe('Typed name');
+    });
+
+    async function saveBandOff(
+      fixture: ReturnType<typeof TestBed.createComponent<NodeDrawerComponent>>,
+    ): Promise<void> {
+      const store = fixture.componentInstance.settingsStore;
+
+      store.setNetworkBand('DEFAULT__', '0', false);
+      store.beginReconciliation(['network-DEFAULT__']);
+      (fixture.componentInstance as unknown as {reconcileSettings(): void}).reconcileSettings();
+      await vi.advanceTimersByTimeAsync(0);
+    }
+
+    it('looks once more after 2 s when the re-read does not hold what was sent, then accepts the match', async () => {
+      const bandOff = {'wlan': 'DEFAULT__', 'disable-band': [{band: '0'}]};
+      const held = [{member: MAC, wlan: [bandOff]}];
+
+      settingsQueue
+        .mockReturnValueOnce(of(settingsAnswer()))
+        .mockReturnValueOnce(of(settingsAnswer()))
+        .mockReturnValueOnce(of(settingsAnswer({member: held})));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+      vi.useFakeTimers();
+      await saveBandOff(fixture);
+
+      expect(settingsQueue).toHaveBeenCalledTimes(2);
+      expect(fixture.componentInstance.settingsStore.reconciliation()).toBe('loading');
+
+      await vi.advanceTimersByTimeAsync(RECONCILE_RETRY_DELAY_MS);
+
+      expect(settingsQueue).toHaveBeenCalledTimes(3);
+      expect(fixture.componentInstance.settingsStore.reconciliation()).toBe('idle');
+      expect(fixture.componentInstance.settingsStore.networkDisabledBands('DEFAULT__', true)).toEqual(['0']);
+    });
+
+    it('does not look again or write to the store when the drawer closes during the 2 s wait', async () => {
+      settingsQueue.mockReturnValue(of(settingsAnswer()));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+      vi.useFakeTimers();
+      await saveBandOff(fixture);
+
+      const store = fixture.componentInstance.settingsStore;
+
+      fixture.destroy();
+      await vi.advanceTimersByTimeAsync(RECONCILE_RETRY_DELAY_MS * 3);
+
+      expect(settingsQueue).toHaveBeenCalledTimes(2);
+      expect(store.reconciliation()).toBe('loading');
+    });
+
+    it('does not look again or write to the store when another node is opened during the 2 s wait', async () => {
+      settingsQueue.mockReturnValue(of(settingsAnswer()));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+      const other = findNodeById(roots(), '02:7d:4a:91:c3:32');
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+      vi.useFakeTimers();
+      await saveBandOff(fixture);
+      fixture.componentRef.setInput('node', other);
+      fixture.detectChanges();
+      await vi.advanceTimersByTimeAsync(RECONCILE_RETRY_DELAY_MS * 3);
+
+      const store = fixture.componentInstance.settingsStore;
+
+      // Two reads of the first node, one initial read of the second, and no retry of the first node's re-read.
+      expect(settingsQueue).toHaveBeenCalledTimes(3);
+      expect(store.reconciliation()).toBe('idle');
+      expect(store.draft()?.name).toBe(other?.name);
+      expect(store.networkDisabledBands('DEFAULT__')).toEqual([]);
+    });
+
+    it('reports a mismatch after the single retry and shows the re-read state', async () => {
+      settingsQueue.mockReturnValue(of(settingsAnswer()));
+
+      const fixture = TestBed.createComponent(NodeDrawerComponent);
+
+      fixture.componentRef.setInput('node', dualBand());
+      fixture.detectChanges();
+      await flush(fixture);
+      vi.useFakeTimers();
+      await saveBandOff(fixture);
+      await vi.advanceTimersByTimeAsync(RECONCILE_RETRY_DELAY_MS * 3);
+
+      const store = fixture.componentInstance.settingsStore;
+
+      expect(settingsQueue).toHaveBeenCalledTimes(3);
+      expect(store.reconciliation()).toBe('error');
+      expect(store.networkDisabledBands('DEFAULT__')).toEqual([]);
+    });
   });
 
   it('shows settings actions in the drawer footer only after a form change', async () => {
@@ -946,6 +1191,32 @@ describe('NodeDrawerComponent', () => {
       .toBe('TX power update is pending.');
   });
 
+  it('says why TX power waits while the extender reboots or connects, and locks the slider during a reboot', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
+
+    if (node === null) {
+      throw new Error('expected extender fixture node');
+    }
+
+    const hint = (): string => (slider(fixture, 'WifiMaster0').parentElement as HTMLElement & {hint: string}).hint;
+
+    fixture.componentRef.setInput(
+      'node',
+      {...withPower(node, true, {value: 75, available: true}), connectionState: 'rebooting'},
+    );
+    fixture.detectChanges();
+    expect(hint()).toBe('The extender is rebooting. Controls come back by themselves when it starts.');
+    expect(slider(fixture, 'WifiMaster0').disabled).toBe(true);
+
+    fixture.componentRef.setInput(
+      'node',
+      {...withPower(node, false, {value: 75, available: true}), connectionState: 'reconnecting'},
+    );
+    fixture.detectChanges();
+    expect(hint()).toBe('Connecting to the extender… Controls will be available in a moment.');
+  });
+
   it('uses extra-features hint and disables live controls before node-specific reasons', () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
     const node = findNodeById(roots(), '02:7d:4a:91:c3:21');
@@ -1161,6 +1432,45 @@ describe('NodeDrawerComponent', () => {
     await radio5Slider.updateComplete;
     expect(radio5Slider.getAttribute('aria-valuetext')).toBe('57');
     expect(radio5Slider.shadowRoot?.querySelector('[part="output"]')?.textContent?.trim()).toBe('57');
+  });
+
+  it('keeps both TX sliders, disabled, while polls of a rebooting extender carry no capabilities', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const memory = new DualBandMemory();
+    const members = normalizeMembers(loadFixture('show-mws-member.json'));
+    const hosts = normalizeDeviceHosts(loadFixture('show-device-list.json'));
+    const mac = '02:7d:4a:91:c3:21';
+    const nodeFromPoll = (withCapabilities: boolean): MwsNode => {
+      const polled = members.map((member) =>
+        member.mac === mac && !withCapabilities
+          ? {...member, dualBand: false, capabilities: {}}
+          : member
+      );
+      const node = findNodeById(buildMap(memory.apply(polled), hosts, CONTROLLER), mac);
+
+      if (node === null) {
+        throw new Error('expected extender fixture node');
+      }
+
+      return withPower(node, true, {value: 75, available: true});
+    };
+    const sliderCount = (): number => fixture.nativeElement.querySelectorAll('mndw-slider').length;
+
+    fixture.componentRef.setInput('node', nodeFromPoll(true));
+    fixture.detectChanges();
+    expect(sliderCount()).toBe(2);
+
+    fixture.componentRef.setInput('node', {...nodeFromPoll(false), connectionState: 'rebooting'});
+    fixture.detectChanges();
+    expect(sliderCount()).toBe(2);
+    expect(slider(fixture, 'WifiMaster1').disabled).toBe(true);
+    expect((slider(fixture, 'WifiMaster1').parentElement as HTMLElement & {hint: string}).hint).toBe(
+      (slider(fixture, 'WifiMaster0').parentElement as HTMLElement & {hint: string}).hint,
+    );
+
+    fixture.componentRef.setInput('node', nodeFromPoll(true));
+    fixture.detectChanges();
+    expect(sliderCount()).toBe(2);
   });
 
   it('does not render TX-power sliders for the controller', () => {

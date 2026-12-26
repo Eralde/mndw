@@ -1,0 +1,96 @@
+{
+  "host": [
+    {
+      "mac": "02:7d:4a:91:d0:01",
+      "ip": "192.168.1.51",
+      "hostname": "desktop-pc",
+      "name": "Desktop PC",
+      "registered": true,
+      "active": true,
+      "link": "up",
+      "speed": "1000",
+      "port": "2",
+      "uptime": 5120,
+      "last-seen": 0
+    },
+    {
+      "mac": "02:7d:4a:91:d0:02",
+      "ip": "192.168.1.52",
+      "hostname": "hero-4g",
+      "name": "Hero 4G+",
+      "registered": true,
+      "active": true,
+      "uptime": 4981,
+      "last-seen": 0,
+      "mws": {
+        "cid": "1a2c4e6a-0000-4000-8000-0000000000a1",
+        "port": "0",
+        "speed": 1000,
+        "duplex": true
+      }
+    },
+    {
+      "mac": "02:7d:4a:91:d0:07",
+      "ip": "192.168.1.57",
+      "hostname": "work-laptop",
+      "name": "Work laptop",
+      "registered": true,
+      "active": true,
+      "uptime": 640,
+      "last-seen": 0,
+      "mws": {
+        "cid": "1a2c4e6a-0000-4000-8000-0000000000a1",
+        "port": "0",
+        "speed": 100,
+        "duplex": true
+      }
+    },
+    {
+      "mac": "02:7d:4a:91:d0:03",
+      "ip": "192.168.1.53",
+      "hostname": "phone",
+      "name": "Phone",
+      "registered": true,
+      "active": true,
+      "ap": "WifiMaster0/AccessPoint0",
+      "uptime": 1200,
+      "last-seen": 0
+    },
+    {
+      "mac": "02:7d:4a:91:d0:04",
+      "ip": "192.168.1.54",
+      "hostname": "tablet",
+      "name": "Tablet",
+      "registered": true,
+      "active": true,
+      "uptime": 900,
+      "last-seen": 0,
+      "mws": {
+        "cid": "1a2c4e6a-0000-4000-8000-0000000000a1",
+        "ap": "WifiMaster1/AccessPoint0"
+      }
+    },
+    {
+      "mac": "02:7d:4a:91:d0:05",
+      "ip": "192.168.1.55",
+      "hostname": "laptop",
+      "name": "Laptop",
+      "registered": true,
+      "active": true,
+      "mld": "MLD0",
+      "uptime": 700,
+      "last-seen": 0
+    },
+    {
+      "mac": "02:7d:4a:91:d0:06",
+      "ip": "192.168.1.56",
+      "hostname": "smart-tv",
+      "name": "Smart TV",
+      "registered": true,
+      "active": true,
+      "link": "down",
+      "uptime": 300,
+      "last-seen": 0
+    }
+  ]
+}

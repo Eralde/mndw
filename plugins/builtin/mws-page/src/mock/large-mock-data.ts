@@ -66,13 +66,13 @@ export function extenderMac(index: number): string {
   return `02:7d:4a:91:c4:${(0x20 + index).toString(16).padStart(2, '0')}`;
 }
 
-function clientMac(index: number): string {
+export function clientMac(index: number): string {
   const suffix = (0x1000 + index).toString(16).padStart(4, '0');
 
   return `02:7d:4a:92:${suffix.slice(0, 2)}:${suffix.slice(2)}`;
 }
 
-function cid(index: number): string {
+export function cid(index: number): string {
   return `00000000-0000-4000-8000-${(index + 1).toString().padStart(12, '0')}`;
 }
 
@@ -163,7 +163,11 @@ function createMember(index: number): MwsMemberRecord {
     ports: portsFor(index),
     fwUpdateAvailable: !offline && index % 4 === 0,
     fwUpdateSandboxes: [],
-    wirelessBands: isWireless ? ['2.4', '5'] : ['2.4'],
+    wirelessBands: isWireless ? ['0', '1'] : ['0'],
+    deviceErrors: [],
+    deleted: false,
+    capabilities: {},
+    hasModem: false,
   };
 }
 
@@ -179,7 +183,9 @@ function createHost(index: number, extenderCount: number, members: MwsMemberReco
     ip: `192.168.1.${20 + index}`,
     uptime: 60 + index * 11,
     lastSeen: index % 3,
-    wired,
+    connection: wired ? 'wired' : 'wifi',
+    port: wired ? String(index % 4 + 1) : null,
+    speed: wired ? 1000 : null,
     active: index % 5 !== 0,
     mwsCid: member?.cid ?? null,
   };

@@ -1,0 +1,101 @@
+[
+  {
+    "cid": "7127835d-e611-4ff2-be2a-ea09f4b2ad40",
+    "model": "Buddy 6 (KN-3411)",
+    "mac": "02:7d:4a:91:c3:31",
+    "known-host": "Bedroom",
+    "ip": "192.168.1.141",
+    "capabilities": {
+      "dual-band": true,
+      "wpa3": false,
+      "owe": false,
+      "wpa-eap": false,
+      "sae-ext-key": false,
+      "gcmp256": false,
+      "embedded-modem": false,
+      "security-level": {"cloud-control2": true}
+    },
+    "fw": "6.0.0",
+    "fw-available": "6.0.0",
+    "wireless": {"band": [{"index": "0"}, {"index": "1"}]},
+    "backhaul": {
+      "uplink": "WifiMaster1/WifiStation0",
+      "root": "8000.02:7d:4a:91:c3:10",
+      "bridge": "8000.02:7d:4a:91:c3:10",
+      "cost": 50,
+      "ap": "WifiMaster1/Backhaul0",
+      "txrate": 1201,
+      "uptime": 4120,
+      "rssi": -41,
+      "security": "wpa3-psk"
+    },
+    "rci": {
+      "errors": 2,
+      "mws": {
+        "update": {"status": "error", "code": 7340052, "message": "Update check failed: server is unreachable."}
+      },
+      "wifi": {
+        "scan": {"status": "warning", "message": "Scan was postponed."},
+        "ap": {"status": "error", "code": 7340053, "message": "Не удалось запустить точку доступа."}
+      }
+    }
+  },
+  {
+    "cid": "4a5c3159-4bc8-4a44-9a80-cf40eaae86ea",
+    "model": "Hero 4G+ (KN-2311)",
+    "mac": "02:7d:4a:91:c3:32",
+    "known-host": "Garage",
+    "ip": "192.168.1.142",
+    "capabilities": {
+      "dual-band": true,
+      "wpa3": true,
+      "owe": true,
+      "wpa-eap": true,
+      "sae-ext-key": true,
+      "gcmp256": true,
+      "embedded-modem": true
+    },
+    "fw": "6.0.0",
+    "fw-available": "6.0.0",
+    "wireless": {"band": [{"index": "0"}, {"index": "1"}]},
+    "backhaul": {
+      "uplink": "GigabitEthernet1",
+      "root": "8000.02:7d:4a:91:c3:10",
+      "bridge": "8000.02:7d:4a:91:c3:10",
+      "cost": 4,
+      "speed": "1000",
+      "duplex": "full",
+      "port-label": "2"
+    },
+    "rci": {"errors": 0}
+  },
+  {
+    "cid": "4721a3d7-3e93-46d2-acb6-503e67bb260b",
+    "model": "Atlas SE (KN-4310)",
+    "mac": "02:7d:4a:91:c3:33",
+    "known-host": "Attic",
+    "capabilities": {"dual-band": true, "wpa3": false, "gcmp256": false, "embedded-modem": false},
+    "wireless": {"band": [{"index": "0"}, {"index": "1"}]}
+  },
+  {
+    "cid": "b89c0078-ad47-11f0-9396-67006fcfba96",
+    "model": "Buddy 5 (KN-3310)",
+    "mac": "02:7d:4a:91:c3:34",
+    "known-host": "Cellar",
+    "ip": "192.168.1.144",
+    "capabilities": {"dual-band": false},
+    "deleted": true,
+    "fw": "5.1.1",
+    "fw-available": "5.1.1",
+    "backhaul": {
+      "uplink": "GigabitEthernet1",
+      "root": "8000.02:7d:4a:91:c3:10",
+      "bridge": "8000.02:7d:4a:91:c3:10",
+      "cost": 4,
+      "speed": "100",
+      "duplex": "full",
+      "port-label": "0"
+    },
+    "rci": {"errors": 3}
+  }
+]

@@ -16,6 +16,7 @@ import {
 import * as d3 from 'd3';
 import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
 import type {MwsNode} from '../../domain/mws/mws.types';
+import type {NodeAlertsById} from '../../domain/mws/node-alerts-map';
 import {findNodeById, hasUpdate} from '../../domain/mws/map-builder';
 import type {PositionsLoadOutcome} from '../../services/node-position.store';
 import type {ExtraFeaturesAvailability} from '../../services/mwsd-status.service';
@@ -227,6 +228,8 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   public readonly roots = input.required<MwsNode[]>();
 
+  public readonly alerts = input<NodeAlertsById>(new Map());
+
   public readonly nodePositions = input<ReadonlyMap<string, Position>>(new Map());
 
   public readonly positionsLoadOutcome = input<PositionsLoadOutcome>('pending');
@@ -283,6 +286,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
 
   private readonly inputEffect = effect(() => {
     this.roots();
+    this.alerts();
     this.nodePositions();
     this.positionsLoadOutcome();
     this.extraFeaturesAvailability();
@@ -1320,6 +1324,7 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
       this.hasTelemetryMarker(node) ? labels.telemetry : '',
       this.hasRemoteControlMarker(node) ? labels.remoteControl : '',
       hasUpdate(node) ? this.t('nodes.update-available') : '',
+      this.hasAlerts(node) ? this.t('nodes.alerts-mark') : '',
       labels.clients,
       loadText,
       load?.highlighted === true ? this.t('graph.load-high') : '',
@@ -1328,16 +1333,30 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     return parts.filter((part) => part !== '').join(', ');
   }
 
+  private hasAlerts(node: MwsNode): boolean {
+    return (this.alerts().get(node.id)?.length ?? 0) > 0;
+  }
+
   private hasTelemetryMarker(node: MwsNode): boolean {
     const state = node.mwsdStatus?.state;
 
+    // A node that is rebooting or connecting has no telemetry for that reason, and its own marker says so.
     return this.extraFeaturesAvailability() === 'active' && !node.isController && node.isOnline
-      && (state === 'stale' || state === 'offline');
+      && node.connectionState === undefined && (state === 'stale' || state === 'offline');
   }
 
   private hasRemoteControlMarker(node: MwsNode): boolean {
-    return this.extraFeaturesAvailability() === 'active' && !node.isController && node.isOnline
-      && node.persistentSession === false;
+    if (node.isController) {
+      return false;
+    }
+
+    // A state is only derived while extra features are active (mock mode sets it directly, with them off), and a
+    // rebooting extender is usually offline for the controller, so the marker needs no further check.
+    if (node.connectionState !== undefined) {
+      return true;
+    }
+
+    return this.extraFeaturesAvailability() === 'active' && node.isOnline && node.persistentSession === false;
   }
 
   private nodeIcons(node: MwsNode): NodeIcon[] {
@@ -1348,6 +1367,14 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
         name: 'circle-arrow-up',
         label: this.t('nodes.update-available'),
         color: 'var(--mndw-info)',
+      });
+    }
+
+    if (this.hasAlerts(node)) {
+      icons.push({
+        name: 'circle-alert',
+        label: this.t('nodes.alerts-mark'),
+        color: 'var(--mndw-warning)',
       });
     }
 
@@ -1364,11 +1391,11 @@ export class MwsGraphComponent implements AfterViewInit, OnDestroy {
     if (this.hasRemoteControlMarker(node)) {
       const labels = getNodeStatusLabels(node, (key, values) => this.t(key, values));
 
-      icons.push({
-        name: 'unlink',
-        label: labels.remoteControl,
-        color: 'var(--mndw-warning)',
-      });
+      icons.push(
+        node.connectionState === undefined
+          ? {name: 'unlink', label: labels.remoteControl, color: 'var(--mndw-warning)'}
+          : {name: 'refresh-cw', label: labels.remoteControl, color: 'var(--mndw-info)'},
+      );
     }
 
     return icons;

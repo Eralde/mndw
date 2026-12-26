@@ -1,0 +1,21 @@
+{
+  "Bridge0": {
+    "description": "Home",
+    "mac": {
+      "band": [
+        {"mac": "02:7d:4a:91:c3:43", "band": "0"},
+        {"mac": "02:7d:4a:91:c3:44", "band": "1"},
+        {"mac": "02:7d:4a:91:c3:45", "band": "2"}
+      ]
+    }
+  },
+  "Bridge1": {
+    "description": "Guest",
+    "mac": {"band": {"mac": "02:7d:4a:91:c3:43", "band": "1"}}
+  },
+  "Bridge2": {
+    "description": "Office",
+    "wpa-eap": {"radius": {"server": "192.0.2.10", "secret": "fake-secret-value-0006"}}
+  },
+  "Bridge3": {"description": "Open", "mac": {"acl": {"type": "none"}}}
+}

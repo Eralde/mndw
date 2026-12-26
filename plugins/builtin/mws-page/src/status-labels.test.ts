@@ -43,7 +43,9 @@ describe('getNodeStatusLabels', () => {
           ip: null,
           uptime: null,
           lastSeen: null,
-          wired: false,
+          connection: 'wifi',
+          port: null,
+          speed: null,
           active: true,
         }],
       }),
@@ -117,5 +119,36 @@ describe('getPowerDisabledHint', () => {
   it('uses extra-features reason before node-specific reasons', () => {
     expect(getPowerDisabledHint(false, node({persistentSession: false}), false, true, t))
       .toBe('Remote controls require extra features.');
+  });
+});
+
+describe('connection states', () => {
+  it('says rebooting instead of online or offline, and names the remote-control state', () => {
+    for (const isOnline of [true, false]) {
+      const labels = getNodeStatusLabels(node({isOnline, persistentSession: false, connectionState: 'rebooting'}), t);
+
+      expect(labels.online).toBe('Rebooting…');
+      expect(labels.remoteControl).toBe('Remote control: back after the reboot');
+    }
+  });
+
+  it('keeps the online line and names the remote-control state while connecting', () => {
+    const labels = getNodeStatusLabels(node({persistentSession: false, connectionState: 'reconnecting'}), t);
+
+    expect(labels.online).toBe('Online');
+    expect(labels.remoteControl).toBe('Remote control: connecting…');
+  });
+
+  it('uses the state hint before the session hint and after the extra-features hint', () => {
+    const rebooting = node({persistentSession: true, connectionState: 'rebooting'});
+    const reconnecting = node({persistentSession: false, connectionState: 'reconnecting'});
+
+    expect(getPowerDisabledHint(true, rebooting, true, false, t)).toBe(
+      'The extender is rebooting. Controls come back by themselves when it starts.',
+    );
+    expect(getPowerDisabledHint(true, reconnecting, false, true, t)).toBe(
+      'Connecting to the extender… Controls will be available in a moment.',
+    );
+    expect(getPowerDisabledHint(false, rebooting, true, false, t)).toBe('Remote controls require extra features.');
   });
 });

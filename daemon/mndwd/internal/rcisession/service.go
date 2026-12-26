@@ -613,7 +613,13 @@ func (s *Service) Targets(ctx context.Context) ([]rcisock.Target, error) {
 	result := make([]rcisock.Target, 0, len(members))
 
 	for _, member := range members {
-		result = append(result, rcisock.Target{Identity: member.Identity, Name: member.Name, MAC: member.MAC})
+		result = append(result, rcisock.Target{
+			Identity:        member.Identity,
+			Name:            member.Name,
+			MAC:             member.MAC,
+			Firmware:        member.Firmware,
+			SessionEligible: sessionmanager.MemberEligible(member),
+		})
 	}
 
 	return result, nil

@@ -1,0 +1,45 @@
+<section class="node-actions" data-section="node-actions">
+  <h4 tabindex="-1" data-focus-target>{{ t('node-actions.title') }}</h4>
+
+  <div class="action-group">
+    <div class="action-row">
+      <mndw-button
+        variant="secondary"
+        type="button"
+        data-action="reboot"
+        [attr.aria-describedby]="rebootHint() ? 'node-actions-reboot-hint' : null"
+        [disabled]="rebootDisabled()"
+        (click)="reboot()"
+      >{{ rebootLabel() }}</mndw-button>
+      @if (rebootHint(); as hint) {
+        <p class="action-hint" id="node-actions-reboot-hint" data-hint="reboot">{{ hint }}</p>
+      }
+    </div>
+    <!-- The region stays in the page while empty, so a screen reader announces the text that is put into it. -->
+    <div class="action-status" role="status">
+      @if (notice(); as current) {
+        @if (current.tone !== 'error') {
+          <p class="action-notice" [class.warning]="current.tone === 'warning'" data-notice="reboot">{{ noticeText(current) }}</p>
+        }
+      }
+    </div>
+    @if (notice(); as current) {
+      @if (current.tone === 'error') {
+        <p class="action-notice error" role="alert" data-notice="reboot">{{ noticeText(current) }}</p>
+      }
+    }
+  </div>
+
+  <div class="action-row">
+    <mndw-button
+      variant="danger"
+      type="button"
+      data-action="remove"
+      [disabled]="removeDisabled()"
+      (click)="remove()"
+    >{{ removeLabel() }}</mndw-button>
+  </div>
+  @if (removeError(); as failure) {
+    <p class="action-notice error" role="alert" data-notice="remove">{{ noticeText(failure) }}</p>
+  }
+</section>

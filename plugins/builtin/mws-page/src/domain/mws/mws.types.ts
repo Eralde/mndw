@@ -1,5 +1,6 @@
-import type {FwUpdateSandbox, MwsMemberPort} from '../../api/rci.types';
+import type {ClientConnection, FwUpdateSandbox, MwsMemberPort} from '../../api/rci.types';
 import type {AirtimeLoadHistory} from './airtime-load';
+import type {NodeConnectionState} from './connection-state';
 
 export interface MwsClient {
   mac: string;
@@ -8,7 +9,11 @@ export interface MwsClient {
   ip: string | null;
   uptime: number | null;
   lastSeen: number | null;
-  wired: boolean;
+  connection: ClientConnection;
+  /** Port on the node the client sits under (the extender for a client cabled to one); `null` unless wired. */
+  port: string | null;
+  /** Mb/s of that port; `null` when not reported. */
+  speed: number | null;
   active: boolean;
 }
 
@@ -89,12 +94,18 @@ export interface MwsNode {
   fwUpdateAvailable: boolean;
   fwUpdateSandboxes: FwUpdateSandbox[];
   wirelessBands: string[];
+  deviceErrors: string[];
+  deleted: boolean;
+  capabilities: Readonly<Record<string, boolean>>;
+  hasModem: boolean;
   wifiPower?: {
     readonly power2g: MwsRadioPower;
     readonly power5g: MwsRadioPower;
   };
   mwsdStatus?: MwsdNodeStatus;
   persistentSession?: boolean;
+  /** Why remote control is not live, when the page knows: `mwsd` accepted a reboot, or the session is connecting. */
+  connectionState?: NodeConnectionState;
   liveTelemetry?: MwsLiveTelemetry;
 }
 

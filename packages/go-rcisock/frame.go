@@ -47,9 +47,11 @@ type Error struct {
 }
 
 type Target struct {
-	Identity string `json:"identity"`
-	Name     string `json:"name"`
-	MAC      string `json:"mac"`
+	Identity        string `json:"identity"`
+	Name            string `json:"name"`
+	MAC             string `json:"mac"`
+	Firmware        string `json:"firmware,omitempty"`
+	SessionEligible bool   `json:"sessionEligible,omitempty"`
 }
 
 type responseFrameWire struct {

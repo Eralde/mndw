@@ -1,0 +1,12 @@
+[
+  {
+    "member": "50:ff:20:b5:8e:09",
+    "wlan": [
+      {"wlan": "DEFAULT__", "disable-band": [{"band": "0"}]},
+      {"wlan": "Guest", "disable-band": [{"band": "0"}, {"band": "1"}]}
+    ]
+  },
+  {
+    "member": "50:ff:20:95:26:a6"
+  }
+]

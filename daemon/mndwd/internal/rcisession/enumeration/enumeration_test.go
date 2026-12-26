@@ -16,12 +16,12 @@ import (
 )
 
 func TestParseMembersSkipsInvalidIPAndAllowsOfflineMembers(t *testing.T) {
-	members, err := ParseMembers([]byte(`[{"cid":"node-1","mac":"AA-BB-CC-DD-EE-FF","ip":"192.168.1.2","known-host":"A","fqdn":"node-1.keenetic.io"}]`), enumerationTestLogger())
+	members, err := ParseMembers([]byte(`[{"cid":"node-1","mac":"AA-BB-CC-DD-EE-FF","ip":"192.168.1.2","known-host":"A","fw":"4.2.1","fqdn":"node-1.keenetic.io"}]`), enumerationTestLogger())
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(members) != 1 || members[0] != (Member{Identity: "node-1", Name: "A", IP: "192.168.1.2", MAC: "aa:bb:cc:dd:ee:ff", FQDN: "node-1.keenetic.io"}) {
+	if len(members) != 1 || members[0] != (Member{Identity: "node-1", Name: "A", Firmware: "4.2.1", IP: "192.168.1.2", MAC: "aa:bb:cc:dd:ee:ff", FQDN: "node-1.keenetic.io"}) {
 		t.Fatalf("members = %#v", members)
 	}
 

@@ -28,6 +28,7 @@ var ErrTargetUnreachable = proxy.ErrTargetUnreachable
 type Member struct {
 	Identity             string
 	Name                 string
+	Firmware             string
 	IP                   string
 	FQDN                 string
 	MAC                  string
@@ -186,6 +187,7 @@ func ParseMembers(data []byte, logger *slog.Logger) ([]Member, error) {
 		result = append(result, Member{
 			Identity:             member.Identity(),
 			Name:                 member.Name,
+			Firmware:             member.Firmware,
 			IP:                   member.IP,
 			FQDN:                 member.FQDN,
 			MAC:                  member.MAC,

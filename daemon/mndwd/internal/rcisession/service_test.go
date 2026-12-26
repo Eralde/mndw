@@ -15,6 +15,7 @@ import (
 	"time"
 
 	rci "mndw.local/rci"
+	"mndw.local/rcisock"
 	"mndwd/internal/rcisession/enumeration"
 	"mndwd/internal/rcisession/model"
 	"mndwd/internal/rcisession/proxy"
@@ -1066,12 +1067,23 @@ func TestNewServiceEnumeratorBoundToService(t *testing.T) {
 	client := &http.Client{Transport: testRoundTripper(func(got *http.Request) (*http.Response, error) {
 		request = got
 
-		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader(`[]`))}, nil
+		return &http.Response{
+			StatusCode: http.StatusOK,
+			Header:     make(http.Header),
+			Body:       io.NopCloser(strings.NewReader(`[{"cid":"node-1","mac":"aa:bb:cc:dd:ee:ff","known-host":"Extender","fw":"4.2.1","fqdn":"node-1.keenetic.io","fqdn-certificate-valid":true,"capabilities":{"auth-token":true}}]`)),
+		}, nil
 	})}
 	service := newTestService(t, ServiceConfig{Store: store, HTTPClient: client, ControllerURL: "http://192.0.2.1:80"})
 
-	if _, err := service.Targets(context.Background()); err != nil {
+	targets, err := service.Targets(context.Background())
+	if err != nil {
 		t.Fatal(err)
+	}
+
+	if len(targets) != 1 || targets[0] != (rcisock.Target{
+		Identity: "node-1", Name: "Extender", MAC: "aa:bb:cc:dd:ee:ff", Firmware: "4.2.1", SessionEligible: true,
+	}) {
+		t.Fatalf("targets = %#v, want firmware and current session eligibility", targets)
 	}
 
 	if request == nil || request.URL.String() != "http://192.0.2.1:80/rci/" || request.Header.Get("X-Ndma-Tkn") != "controller" {

@@ -22,12 +22,14 @@ func TestFrameWireKeys(t *testing.T) {
 		Body:   json.RawMessage(`{"request":true}`),
 	}
 	response := ResponseFrame{
-		Hello:   &ServerHello{Proto: ProtocolVersion, OK: true},
-		ID:      &zero,
-		Status:  200,
-		Body:    json.RawMessage(`{"response":true}`),
-		Targets: []Target{{Identity: "identity", Name: "name", MAC: "aa:bb:cc:dd:ee:ff"}},
-		Error:   &Error{Code: "code", Message: "message"},
+		Hello:  &ServerHello{Proto: ProtocolVersion, OK: true},
+		ID:     &zero,
+		Status: 200,
+		Body:   json.RawMessage(`{"response":true}`),
+		Targets: []Target{{
+			Identity: "identity", Name: "name", MAC: "aa:bb:cc:dd:ee:ff", Firmware: "v1", SessionEligible: true,
+		}},
+		Error: &Error{Code: "code", Message: "message"},
 	}
 
 	requestValue := marshalJSON(t, request)
@@ -38,7 +40,7 @@ func TestFrameWireKeys(t *testing.T) {
 	assertKeys(t, requestValue["hello"], []string{"pluginId", "proto"})
 	assertKeys(t, responseValue["hello"], []string{"ok", "proto"})
 	assertKeys(t, responseValue["error"], []string{"code", "message"})
-	assertKeys(t, responseValue["targets"].([]any)[0], []string{"identity", "mac", "name"})
+	assertKeys(t, responseValue["targets"].([]any)[0], []string{"firmware", "identity", "mac", "name", "sessionEligible"})
 }
 
 func TestResponseIDPresence(t *testing.T) {

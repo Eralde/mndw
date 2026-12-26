@@ -162,6 +162,144 @@ func TestTargetStoreReenumerationPreservesSessionAndUpdatesMetadata(t *testing.T
 	}
 }
 
+func TestTargetStoreSuppressesIneligibleTargetsUntilRelevantChange(t *testing.T) {
+	for _, code := range []string{"unsupported-firmware", "not-permitted"} {
+		for _, change := range []struct {
+			name   string
+			update func(Target) Target
+		}{
+			{
+				name: "firmware",
+				update: func(target Target) Target {
+					target.Firmware = "2.0"
+
+					return target
+				},
+			},
+			{
+				name: "eligibility",
+				update: func(target Target) Target {
+					target.SessionEligible = true
+
+					return target
+				},
+			},
+		} {
+			t.Run(code+"/"+change.name, func(t *testing.T) {
+				now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+				store := newTestStore(func() time.Time { return now })
+				target := Target{
+					Identity: "cid-1", Name: "Extender", MAC: "aa:bb:cc:dd:ee:ff", Firmware: "1.0",
+				}
+
+				if err := store.updateTargets([]Target{target}); err != nil {
+					t.Fatal(err)
+				}
+
+				store.applyResult(target, rcisock.ResponseFrame{}, &rcisock.RemoteError{Code: code})
+
+				evictedAt := now
+
+				now = now.Add(9 * time.Minute)
+
+				if err := store.updateTargets([]Target{target}); err != nil {
+					t.Fatal(err)
+				}
+
+				if got := store.identities(); len(got) != 0 {
+					t.Fatalf("eligible targets before relevant change = %#v, want none", got)
+				}
+
+				diagnostics := store.diagnostics()
+
+				if len(diagnostics.Targets) != 1 || diagnostics.Targets[0].SessionPresent || diagnostics.Targets[0].SessionReason != "evicted:"+code || !diagnostics.Targets[0].LastSessionChangeAt.Equal(evictedAt) {
+					t.Fatalf("suppressed target diagnostics = %#v, want original eviction reason and time", diagnostics.Targets)
+				}
+
+				target = change.update(target)
+
+				if err := store.updateTargets([]Target{target}); err != nil {
+					t.Fatal(err)
+				}
+
+				if got := store.identities(); len(got) != 1 || got[0] != target {
+					t.Fatalf("eligible targets after %s change = %#v, want updated target", change.name, got)
+				}
+			})
+		}
+	}
+}
+
+func TestTargetStoreBacksOffAndRecoversMissingTargets(t *testing.T) {
+	now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+	store := newTestStore(func() time.Time { return now })
+	target := Target{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}
+
+	if err := store.updateTargets([]Target{target}); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, delay := range []time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second, time.Minute, time.Minute} {
+		store.applyResult(target, rcisock.ResponseFrame{}, &rcisock.RemoteError{Code: "no-session-for-target"})
+
+		now = now.Add(delay - time.Second)
+
+		if err := store.updateTargets([]Target{target}); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := store.identities(); len(got) != 0 {
+			t.Fatalf("eligible targets before %s retry = %#v, want none", delay, got)
+		}
+
+		now = now.Add(time.Second)
+
+		if err := store.updateTargets([]Target{target}); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := store.identities(); len(got) != 1 {
+			t.Fatalf("eligible targets at %s retry = %#v, want target", delay, got)
+		}
+	}
+}
+
+func TestTargetStoreRetriesUnsupportedTargetAfterSafetyBackoff(t *testing.T) {
+	for _, code := range []string{"unsupported-firmware", "not-permitted"} {
+		t.Run(code, func(t *testing.T) {
+			now := time.Date(2026, 12, 26, 12, 0, 0, 0, time.UTC)
+			store := newTestStore(func() time.Time { return now })
+			target := Target{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}
+
+			if err := store.updateTargets([]Target{target}); err != nil {
+				t.Fatal(err)
+			}
+
+			store.applyResult(target, rcisock.ResponseFrame{}, &rcisock.RemoteError{Code: code})
+
+			now = now.Add(10*time.Minute - time.Second)
+
+			if err := store.updateTargets([]Target{target}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := store.identities(); len(got) != 0 {
+				t.Fatalf("eligible targets before safety retry = %#v, want none", got)
+			}
+
+			now = now.Add(time.Second)
+
+			if err := store.updateTargets([]Target{target}); err != nil {
+				t.Fatal(err)
+			}
+
+			if got := store.identities(); len(got) != 1 {
+				t.Fatalf("eligible targets after safety retry = %#v, want target", got)
+			}
+		})
+	}
+}
+
 func TestTargetStoreExpiresByInjectedClock(t *testing.T) {
 	current := time.Date(2026, 8, 15, 12, 0, 0, 0, time.UTC)
 	store := newTestStore(func() time.Time { return current })

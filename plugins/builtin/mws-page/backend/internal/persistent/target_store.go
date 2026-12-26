@@ -10,9 +10,17 @@ import (
 	"mndw.local/rcisock"
 )
 
+const (
+	blockedTargetRetryDelay   = 10 * time.Minute
+	initialMissingTargetRetry = 5 * time.Second
+	maxMissingTargetRetry     = time.Minute
+)
+
 type targetRecord struct {
-	target  Target
-	session *sessionState
+	target                Target
+	session               *sessionState
+	retryAt               time.Time
+	noSessionRetryBackoff time.Duration
 }
 
 // targetStore owns the node records, the per-node locks and the diagnostics
@@ -95,9 +103,17 @@ func (s *targetStore) updateTargets(targets []Target) error {
 		}
 
 		record, ok := s.records[identity]
+		changed := ok && record.target != target
 
-		if !ok || record.session == nil {
+		if !ok {
 			record.session = &sessionState{}
+		} else if record.session == nil && (changed || !now.Before(record.retryAt)) {
+			record.session = &sessionState{}
+			record.retryAt = time.Time{}
+
+			if changed {
+				record.noSessionRetryBackoff = 0
+			}
 
 			if wasPresent {
 				s.events.sessionChanged(identity, "session-created", now)
@@ -105,7 +121,11 @@ func (s *targetStore) updateTargets(targets []Target) error {
 		}
 
 		record.target = target
-		record.session.lastSeenAt = now
+
+		if record.session != nil {
+			record.session.lastSeenAt = now
+		}
+
 		s.records[identity] = record
 	}
 
@@ -135,6 +155,8 @@ func (s *targetStore) applyResult(target Target, response rcisock.ResponseFrame,
 	if err == nil && response.Status == 200 {
 		state.misses = 0
 		state.live = true
+		record.noSessionRetryBackoff = 0
+		s.records[target.Identity] = record
 
 		s.events.probed(target.Identity, now, response.Status, nil)
 		s.events.sessionChanged(target.Identity, "probe-success", now)
@@ -153,6 +175,20 @@ func (s *targetStore) applyResult(target Target, response rcisock.ResponseFrame,
 
 	if errors.As(err, &remote) && (remote.Code == "no-session-for-target" || remote.Code == "unsupported-firmware" || remote.Code == "not-permitted") {
 		record.session = nil
+
+		if remote.Code == "no-session-for-target" {
+			if record.noSessionRetryBackoff == 0 {
+				record.noSessionRetryBackoff = initialMissingTargetRetry
+			} else {
+				record.noSessionRetryBackoff = min(record.noSessionRetryBackoff*2, maxMissingTargetRetry)
+			}
+
+			record.retryAt = now.Add(record.noSessionRetryBackoff)
+		} else {
+			record.retryAt = now.Add(blockedTargetRetryDelay)
+			record.noSessionRetryBackoff = 0
+		}
+
 		s.records[target.Identity] = record
 
 		s.events.sessionChanged(target.Identity, "evicted:"+remote.Code, now)
@@ -296,7 +332,9 @@ func (s *targetStore) identities() []Target {
 	targets := make([]Target, 0, len(s.records))
 
 	for _, record := range s.records {
-		targets = append(targets, record.target)
+		if record.session != nil {
+			targets = append(targets, record.target)
+		}
 	}
 
 	return targets

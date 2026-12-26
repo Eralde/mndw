@@ -22,9 +22,11 @@ const maxConsecutiveCallTimeouts = 3
 var ErrNoSession = errors.New("persistent RCI session unavailable")
 
 type Target struct {
-	Identity string `json:"identity"`
-	Name     string `json:"name"`
-	MAC      string `json:"mac"`
+	Identity        string `json:"identity"`
+	Name            string `json:"name"`
+	MAC             string `json:"mac"`
+	Firmware        string `json:"firmware,omitempty"`
+	SessionEligible bool   `json:"sessionEligible,omitempty"`
 }
 
 type Session struct {
@@ -265,7 +267,13 @@ func convertTargets(targets []rcisock.Target) []Target {
 	converted := make([]Target, len(targets))
 
 	for index, target := range targets {
-		converted[index] = Target{Identity: target.Identity, Name: target.Name, MAC: target.MAC}
+		converted[index] = Target{
+			Identity:        target.Identity,
+			Name:            target.Name,
+			MAC:             target.MAC,
+			Firmware:        target.Firmware,
+			SessionEligible: target.SessionEligible,
+		}
 	}
 
 	return converted

@@ -25,8 +25,10 @@ interface PublishCommandOptions {
   readonly site: string;
   readonly key: string;
   readonly publicKey: string;
+  readonly previousPublicKey?: string;
   readonly add?: string[];
   readonly sourceCommit?: string;
+  readonly revoke?: string[];
   readonly refresh?: boolean;
 }
 
@@ -123,8 +125,15 @@ function addPublishCommand(repo: Command, dependencies: RepositoryCommandDepende
     .requiredOption('--site <folder>', 'local repository site folder')
     .requiredOption('--key <file>', 'encrypted repository secret key file')
     .requiredOption('--public-key <file>', 'matching usign public key file')
+    .option('--previous-public-key <file>', 'public key file that signed the published index')
     .option('--add <paths...>', 'zip archive files or folders containing zip archives')
     .option('--source-commit <sha>', 'source commit for archives supplied with --add')
+    .option(
+      '--revoke <keyId>',
+      'add a signing key id to the revocation list (repeatable)',
+      (keyId: string, previous: string[] = []) => [...previous, keyId],
+      [],
+    )
     .option('--refresh', 're-sign the same content with a new serial and new index dates')
     .action(async (options: PublishCommandOptions) => {
       try {
@@ -138,7 +147,11 @@ function addPublishCommand(repo: Command, dependencies: RepositoryCommandDepende
             site: options.site,
             add: options.add,
             sourceCommit: options.sourceCommit,
+            revoke: options.revoke,
             refresh: options.refresh,
+            ...(options.previousPublicKey === undefined
+              ? {}
+              : {previousPublicKey: readKeyText(options.previousPublicKey, 'previous public key')}),
           },
           {
             publicKey: signing.publicKey,

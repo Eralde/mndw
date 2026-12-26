@@ -133,6 +133,19 @@ describe('repository publish diff', () => {
 });
 
 describe('repository publish diff display', () => {
+  test('shows a signing key change and newly revoked keys', () => {
+    const previousKeyId = '492137911bef0773';
+    const nextKeyId = '81a0bc23f9541d62';
+    const previous = index();
+    const next = {...previous, serial: 8, revokedKeys: [previousKeyId]};
+    const text = formatPublishChanges(buildPublishChanges(previous, next, {previousKeyId, nextKeyId}));
+
+    expect(text).toMatchInlineSnapshot(`
+      "~ signing key: 492137911bef0773 → 81a0bc23f9541d62
+      ! revoke key 492137911bef0773"
+    `);
+  });
+
   test('shows changed repository name and homepage in the change list', () => {
     const previous = index();
     const next = {...previous, serial: 8, repository: {name: 'Renamed plugins', homepage: 'https://new.example.org/'}};

@@ -47,6 +47,37 @@ async function runCommand(
   await program.parseAsync(['node', 'mndw', ...args], {from: 'node'});
 }
 
+function publishArgs(root: string, keyFile: string, extra: readonly string[]): string[] {
+  return [
+    'repo',
+    'publish',
+    '--site',
+    root,
+    '--key',
+    keyFile,
+    '--public-key',
+    TEST_PUBLIC,
+    '--refresh',
+    ...extra,
+  ];
+}
+
+async function writePublishedRepository(root: string, keyFile: string, index: Buffer): Promise<void> {
+  const encryptedKey = await encryptRepositorySecretKey(TEST_SECRET, 'unused-passphrase');
+
+  writeFileSync(
+    join(root, 'mndw-repo.json'),
+    JSON.stringify({
+      name: 'Command test repository',
+      homepage: 'https://example.org/plugins/',
+      plugins: {},
+    }),
+  );
+  writeFileSync(join(root, 'index.json'), index);
+  writeFileSync(join(root, 'index.json.sig'), signUsignMessage(index, TEST_SECRET));
+  writeFileSync(keyFile, encryptedKey);
+}
+
 function emptyIndex(expiresAt = '2027-06-18T10:00:00Z'): Buffer {
   return Buffer.from(JSON.stringify({
     formatVersion: 1,
@@ -84,6 +115,10 @@ describe('repository command registration', () => {
     expect(entry).toBeDefined();
     expect(publish?.options.map((option) => option.long)).toContain('--public-key');
     expect(publish?.options.find((option) => option.long === '--public-key')?.mandatory).toBe(true);
+    expect(publish?.options.map((option) => option.long)).toContain('--previous-public-key');
+    expect(publish?.options.map((option) => option.long)).toContain('--revoke');
+    expect(publish?.options.find((option) => option.long === '--revoke')?.description)
+      .toBe('add a signing key id to the revocation list (repeatable)');
     expect(publish?.options.find((option) => option.long === '--refresh')?.description)
       .toBe('re-sign the same content with a new serial and new index dates');
   });
@@ -162,6 +197,34 @@ describe('repository commands', () => {
 });
 
 describe('repository publish prompt', () => {
+  test('collects each repeated --revoke option in the change list', async () => {
+    const root = tempDirectory();
+    const index = emptyIndex();
+    const keyFile = join(root, 'K1.json');
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const input = new PassThrough();
+
+    await writePublishedRepository(root, keyFile, index);
+
+    input.end();
+
+    await runCommand(
+      publishArgs(
+        root,
+        keyFile,
+        ['--revoke', 'aaaaaaaaaaaaaaaa', '--revoke', 'bbbbbbbbbbbbbbbb'],
+      ),
+      {input},
+    );
+
+    const printed = stdout.mock.calls.map(([chunk]) => String(chunk)).join('');
+
+    expect(printed).toContain('! revoke key aaaaaaaaaaaaaaaa');
+    expect(printed).toContain('! revoke key bbbbbbbbbbbbbbbb');
+    expect(readFileSync(join(root, 'index.json'))).toEqual(index);
+    expect(process.exitCode).toBe(1);
+  });
+
   test('treats EOF at publish confirmation as no, prints canceled, and writes nothing', async () => {
     const root = tempDirectory();
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);

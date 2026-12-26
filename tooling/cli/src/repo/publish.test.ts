@@ -93,14 +93,18 @@ const NOW = new Date('2026-12-20T10:00:00.000Z');
 function dependencies(options: {
   readonly confirm?: boolean;
   readonly now?: Date;
+  readonly publicKey?: string;
+  readonly secretKey?: Buffer;
   readonly sign?: (bytes: Uint8Array) => string;
   readonly rename?: (source: string, target: string) => void;
 } = {}) {
   return {
-    publicKey: TEST_PUBLIC,
+    publicKey: options.publicKey ?? TEST_PUBLIC,
     confirm: (): Promise<boolean> => Promise.resolve(options.confirm ?? true),
     sign: (bytes: Uint8Array): Promise<string> =>
-      Promise.resolve((options.sign ?? ((value) => signUsignMessage(value, TEST_KEY.secretKey)))(bytes)),
+      Promise.resolve(
+        (options.sign ?? ((value) => signUsignMessage(value, options.secretKey ?? TEST_KEY.secretKey)))(bytes),
+      ),
     now: () => options.now ?? NOW,
     ...(options.rename === undefined ? {} : {rename: options.rename}),
   };
@@ -414,6 +418,181 @@ describe('repository publish refresh and pruning', () => {
 
     expect(result.published).toBe(true);
     expect(readFileSync(join(root, 'index.json'), 'utf8')).toContain('https://example.org/cdn/');
+  });
+});
+
+describe('repository publish key rotation', () => {
+  test('uses the previous key to verify a published index and signs the next index with the new key', async () => {
+    const root = tempDirectory();
+    const nextKey = createUsignKeyPair();
+    const nextPublic = publicKeyFile(nextKey.publicKey);
+
+    try {
+      await firstPublication(root);
+
+      const result = await publishRepository(
+        {site: root, refresh: true, previousPublicKey: TEST_PUBLIC},
+        dependencies({publicKey: nextPublic, secretKey: nextKey.secretKey}),
+      );
+
+      expect(result.changeText).toContain(`~ signing key: ${TEST_KEY.keyId} → ${nextKey.keyId}`);
+      await expect(verifyRepository(root, nextPublic)).resolves.toMatchObject({keyId: nextKey.keyId});
+    } finally {
+      nextKey.secretKey.fill(0);
+    }
+  });
+
+  test('refuses a new signing key without the previous public key', async () => {
+    const root = tempDirectory();
+    const nextKey = createUsignKeyPair();
+
+    try {
+      await firstPublication(root);
+
+      await expect(publishRepository(
+        {site: root, refresh: true},
+        dependencies({publicKey: publicKeyFile(nextKey.publicKey), secretKey: nextKey.secretKey}),
+      )).rejects.toThrow(`Published index is signed by key ${TEST_KEY.keyId}; pass --previous-public-key`);
+    } finally {
+      nextKey.secretKey.fill(0);
+    }
+  });
+
+  test('refuses the signing key as the previous public key', async () => {
+    await expect(publishRepository(
+      {site: tempDirectory(), refresh: true, previousPublicKey: TEST_PUBLIC},
+      dependencies(),
+    )).rejects.toThrow('--previous-public-key must differ from --public-key');
+  });
+});
+
+describe('repository publish previous key validation', () => {
+  test('names the published signer when the previous public key does not match', async () => {
+    const root = tempDirectory();
+    const nextKey = createUsignKeyPair();
+    const wrongPreviousKey = createUsignKeyPair();
+
+    try {
+      await firstPublication(root);
+
+      await expect(publishRepository(
+        {
+          site: root,
+          refresh: true,
+          previousPublicKey: publicKeyFile(wrongPreviousKey.publicKey),
+        },
+        dependencies({publicKey: publicKeyFile(nextKey.publicKey), secretKey: nextKey.secretKey}),
+      )).rejects.toThrow(
+        `Published index is signed by key ${TEST_KEY.keyId}, which does not match --previous-public-key`,
+      );
+    } finally {
+      nextKey.secretKey.fill(0);
+      wrongPreviousKey.secretKey.fill(0);
+    }
+  });
+
+  test('requires a published index when the previous public key is provided', async () => {
+    const root = tempDirectory();
+    const previousKey = createUsignKeyPair();
+
+    try {
+      writeSiteConfig(root);
+
+      await expect(publishRepository(
+        {
+          site: root,
+          add: [writeArchive(root, '1.0.0')],
+          sourceCommit: SOURCE_COMMIT,
+          previousPublicKey: publicKeyFile(previousKey.publicKey),
+        },
+        dependencies(),
+      )).rejects.toThrow('--previous-public-key needs a published index in the site folder');
+    } finally {
+      previousKey.secretKey.fill(0);
+    }
+  });
+});
+
+describe('repository publish key revocation', () => {
+  test('keeps revoked keys on later publications and does not verify an old-key signature', async () => {
+    const root = tempDirectory();
+    const nextKey = createUsignKeyPair();
+    const nextPublic = publicKeyFile(nextKey.publicKey);
+
+    try {
+      await firstPublication(root);
+
+      const result = await publishRepository(
+        {site: root, refresh: true, previousPublicKey: TEST_PUBLIC, revoke: [TEST_KEY.keyId]},
+        dependencies({publicKey: nextPublic, secretKey: nextKey.secretKey}),
+      );
+      const index = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {revokedKeys: string[]};
+
+      expect(index.revokedKeys).toEqual([TEST_KEY.keyId]);
+      expect(result.changeText).toContain(`! revoke key ${TEST_KEY.keyId}`);
+      await expect(verifyRepository(root, nextPublic)).resolves.toMatchObject({keyId: nextKey.keyId});
+      await expect(verifyRepository(root, TEST_PUBLIC)).rejects.toThrow('Repository signature uses an unknown key');
+
+      await publishRepository(
+        {site: root, refresh: true},
+        dependencies({publicKey: nextPublic, secretKey: nextKey.secretKey}),
+      );
+
+      const refreshedIndex = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {revokedKeys: string[]};
+
+      expect(refreshedIndex.revokedKeys).toEqual([TEST_KEY.keyId]);
+    } finally {
+      nextKey.secretKey.fill(0);
+    }
+  });
+});
+
+describe('repository publish revoked signer', () => {
+  test('refuses when the published index already revokes the signing key', async () => {
+    const root = tempDirectory();
+    const nextKey = createUsignKeyPair();
+    const nextPublic = publicKeyFile(nextKey.publicKey);
+
+    try {
+      await firstPublication(root);
+
+      const index = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {
+        revokedKeys: string[];
+      } & Record<string, unknown>;
+      const indexBytes = Buffer.from(`${JSON.stringify({...index, revokedKeys: [nextKey.keyId]}, null, 2)}\n`);
+
+      writeFileSync(join(root, 'index.json'), indexBytes);
+      writeFileSync(join(root, 'index.json.sig'), signUsignMessage(indexBytes, TEST_KEY.secretKey));
+
+      await expect(publishRepository(
+        {site: root, refresh: true, previousPublicKey: TEST_PUBLIC},
+        dependencies({publicKey: nextPublic, secretKey: nextKey.secretKey}),
+      )).rejects.toThrow(`The published index already revokes signing key ${nextKey.keyId}`);
+    } finally {
+      nextKey.secretKey.fill(0);
+    }
+  });
+
+  test('refuses to revoke the signing key', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    await expect(publishRepository(
+      {site: root, refresh: true, revoke: [TEST_KEY.keyId]},
+      dependencies(),
+    )).rejects.toThrow('Cannot revoke the signing key');
+  });
+
+  test('refuses a malformed revoked key id', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    await expect(publishRepository(
+      {site: root, refresh: true, revoke: ['not-a-key-id']},
+      dependencies(),
+    )).rejects.toThrow('Invalid revoked key id: not-a-key-id');
   });
 });
 

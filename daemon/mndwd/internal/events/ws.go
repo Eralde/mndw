@@ -91,6 +91,8 @@ const SessionCheckInterval = 30 * time.Second
 type webSocketOptions struct {
 	sessions       *Sessions
 	sessionKey     func(*http.Request) string
+	sessionEndCode websocket.StatusCode
+	sessionEndText string
 	sessionRevoked func(*http.Request) bool
 	checkInterval  time.Duration
 	backendID      string
@@ -123,6 +125,15 @@ func WithSessions(sessions *Sessions, sessionKey func(*http.Request) string) Web
 	return func(options *webSocketOptions) {
 		options.sessions = sessions
 		options.sessionKey = sessionKey
+	}
+}
+
+// WithSessionEndCloseCode sets the close status sent when a tracked session ends. The default is
+// CloseSessionEnded; server owners can use the standard Going Away status during shutdown.
+func WithSessionEndCloseCode(code websocket.StatusCode, reason string) WebSocketOption {
+	return func(options *webSocketOptions) {
+		options.sessionEndCode = code
+		options.sessionEndText = reason
 	}
 }
 
@@ -355,7 +366,15 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 
 			return
 		case <-sessionEnded:
-			_ = connection.Close(CloseSessionEnded, CloseReasonSessionEnded)
+			closeCode := options.sessionEndCode
+			closeReason := options.sessionEndText
+
+			if closeCode == 0 {
+				closeCode = CloseSessionEnded
+				closeReason = CloseReasonSessionEnded
+			}
+
+			_ = connection.Close(closeCode, closeReason)
 
 			return
 		case event, ok := <-state.liveEvents:

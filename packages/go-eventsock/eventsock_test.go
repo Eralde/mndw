@@ -1,10 +1,12 @@
 package eventsock
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -211,6 +213,10 @@ type harness struct {
 // start runs the helper against server. Every callback writes one line to trace: "event:<id>", "resync:<reason>"
 // and "state:<bool>".
 func start(t *testing.T, server *fakeServer, tm timing) *harness {
+	return startWithLogger(t, server, tm, nil)
+}
+
+func startWithLogger(t *testing.T, server *fakeServer, tm timing, logger *slog.Logger) *harness {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -222,6 +228,7 @@ func start(t *testing.T, server *fakeServer, tm timing) *harness {
 		OnEvent:  func(_ context.Context, event Event) { h.trace <- "event:" + event.ID },
 		OnResync: func(_ context.Context, reason ResyncReason) { h.trace <- "resync:" + string(reason) },
 		OnState:  func(connected bool) { h.trace <- fmt.Sprintf("state:%t", connected) },
+		Logger:   logger,
 	}
 
 	go func() {
@@ -237,6 +244,43 @@ func start(t *testing.T, server *fakeServer, tm timing) *harness {
 	})
 
 	return h
+}
+
+func TestHelloDroppedTopicsAreLoggedOnce(t *testing.T) {
+	var output bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&output, nil))
+	helloWithDropped := func(f *fakeConn) {
+		f.expect("subscribe")
+		f.send(map[string]any{"type": "hello", "ringSize": 1024, "dropped": []string{"auth", "private"}})
+	}
+	server := newFakeServer(t,
+		helloWithDropped,
+		func(f *fakeConn) {
+			helloWithDropped(f)
+			f.hold()
+		},
+	)
+
+	h := startWithLogger(t, server, testTiming(), logger)
+
+	h.want(t, "state:true", "resync:first_connect", "state:false", "state:true", "resync:no_cursor")
+	h.cancel()
+
+	if err := h.result(t); !errors.Is(err, context.Canceled) {
+		t.Fatalf("Run error = %v, want context.Canceled", err)
+	}
+
+	logOutput := output.String()
+
+	if got := strings.Count(logOutput, "event socket subscription topics were dropped by grant"); got != 1 {
+		t.Fatalf("dropped-topic warnings = %d, want 1: %s", got, logOutput)
+	}
+
+	for _, topic := range []string{"auth", "private"} {
+		if !strings.Contains(logOutput, topic) {
+			t.Errorf("warning does not name dropped topic %q: %s", topic, logOutput)
+		}
+	}
 }
 
 // result waits for Run to return and gives its error.

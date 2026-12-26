@@ -71,6 +71,10 @@ func TestRuntimePathsAreDeterministicAndPrivate(t *testing.T) {
 		t.Fatalf("RCISessionSocket = %q", paths.RCISessionSocket)
 	}
 
+	if paths.EventsSocket != filepath.Join(paths.PluginDir, "events.sock") {
+		t.Fatalf("EventsSocket = %q", paths.EventsSocket)
+	}
+
 	if paths.ServiceLease != filepath.Join(paths.PluginDir, "service.lease") {
 		t.Fatalf("ServiceLease = %q", paths.ServiceLease)
 	}
@@ -183,6 +187,7 @@ func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 		ShutdownReasonFile: "/runtime/demo/.mndw-shutdown-reason",
 		ProtocolVersion:    1,
 		RCISessionSocket:   "/runtime/demo/rci-session.sock",
+		EventsSocket:       "/runtime/demo/events.sock",
 		Service:            true,
 	})
 	joined := strings.Join(env, "\n")
@@ -197,6 +202,7 @@ func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 		services.ShutdownReasonFileEnv + "=/runtime/demo/.mndw-shutdown-reason",
 		"MNDW_BACKEND_PROTOCOL=1",
 		"MNDW_RCI_SESSION_SOCKET=/runtime/demo/rci-session.sock",
+		"MNDW_EVENTS_SOCKET=/runtime/demo/events.sock",
 	} {
 		if !strings.Contains(joined, expected) {
 			t.Errorf("environment missing %q: %s", expected, joined)
@@ -205,6 +211,34 @@ func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 
 	if strings.Contains(joined, "HOME=") || strings.Contains(joined, "SECRET=") {
 		t.Fatalf("environment inherited arbitrary values: %s", joined)
+	}
+}
+
+func TestEventsSocketEnvironmentRequiresAServiceSocketPath(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		service      bool
+		eventsSocket string
+		want         string
+	}{
+		{name: "service with events", service: true, eventsSocket: "/runtime/demo/events.sock", want: "MNDW_EVENTS_SOCKET=/runtime/demo/events.sock"},
+		{name: "service without events", service: true},
+		{name: "exec route", eventsSocket: "/runtime/demo/events.sock"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			environment := strings.Join(BuildChildEnvironment(EnvironmentSpec{
+				Service:      test.service,
+				EventsSocket: test.eventsSocket,
+			}), "\n")
+
+			if test.want != "" && !strings.Contains(environment, test.want) {
+				t.Fatalf("environment missing %q: %s", test.want, environment)
+			}
+
+			if test.want == "" && strings.Contains(environment, "MNDW_EVENTS_SOCKET=") {
+				t.Fatalf("environment unexpectedly contains MNDW_EVENTS_SOCKET: %s", environment)
+			}
+		})
 	}
 }
 

@@ -18,6 +18,7 @@ type EnvironmentSpec struct {
 	PluginDataDir      string
 	PluginRuntimeDir   string
 	BackendSocket      string
+	EventsSocket       string
 	ShutdownReasonFile string
 	ProtocolVersion    int
 	RCISessionSocket   string
@@ -53,6 +54,10 @@ func BuildChildEnvironment(spec EnvironmentSpec) []string {
 
 		if spec.RCISessionSocket != "" {
 			env = append(env, "MNDW_RCI_SESSION_SOCKET="+spec.RCISessionSocket)
+		}
+
+		if spec.EventsSocket != "" {
+			env = append(env, "MNDW_EVENTS_SOCKET="+spec.EventsSocket)
 		}
 	}
 

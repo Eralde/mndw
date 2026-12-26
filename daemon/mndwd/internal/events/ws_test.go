@@ -991,6 +991,29 @@ func TestWebSocketClosesOnlyTheEndedSession(t *testing.T) {
 	}
 }
 
+func TestWebSocketSessionEndCloseCodeCanBeOverridden(t *testing.T) {
+	bus := NewBus()
+	sessions := NewSessions()
+	server := newWebSocketTestServer(t, NewWebSocketHandler(
+		bus,
+		func(*http.Request) bool { return true },
+		WithSessions(sessions, func(*http.Request) string { return "shutdown" }),
+		WithSessionEndCloseCode(websocket.StatusGoingAway, "SERVER_SHUTDOWN"),
+	))
+
+	defer server.Close()
+
+	connection := dialSubscribed(t, server, nil)
+
+	defer func() { _ = connection.CloseNow() }()
+
+	sessions.End("shutdown")
+
+	_, _, err := readWithin(connection)
+
+	assertClose(t, err, websocket.StatusGoingAway, "SERVER_SHUTDOWN")
+}
+
 func TestWebSocketSessionCheckClosesOnlyAfterTheDeviceRefuses(t *testing.T) {
 	bus := NewBus()
 	checks := make(chan struct{}, 64)

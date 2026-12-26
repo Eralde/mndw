@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/coder/websocket"
@@ -25,12 +26,13 @@ var errHoldOverflow = errors.New("eventsock: live events outran the replay")
 
 // frame is a daemon message; fields a frame type does not use stay zero.
 type frame struct {
-	Type    string  `json:"type"`
-	Event   *Event  `json:"event"`
-	Events  []Event `json:"events"`
-	HasMore bool    `json:"hasMore"`
-	Code    string  `json:"code"`
-	Message string  `json:"message"`
+	Type    string   `json:"type"`
+	Event   *Event   `json:"event"`
+	Events  []Event  `json:"events"`
+	HasMore bool     `json:"hasMore"`
+	Dropped []string `json:"dropped"`
+	Code    string   `json:"code"`
+	Message string   `json:"message"`
 }
 
 // runner is the state that outlives one connection: the cursor, and whether the process was connected before.
@@ -41,6 +43,9 @@ type runner struct {
 	cursor        string
 	connectedOnce bool
 	connected     bool
+
+	// warnedDropped is the last set of dropped topics reported, so a reconnect with the same grant stays quiet.
+	warnedDropped string
 }
 
 func (r *runner) setConnected(connected bool) {
@@ -122,6 +127,14 @@ func (r *runner) awaitHello(ctx context.Context, conn *websocket.Conn) error {
 
 		switch incoming.Type {
 		case "hello":
+			if dropped := strings.Join(incoming.Dropped, ","); dropped != r.warnedDropped {
+				r.warnedDropped = dropped
+
+				if dropped != "" {
+					r.log.Warn("event socket subscription topics were dropped by grant", "topics", incoming.Dropped)
+				}
+			}
+
 			return nil
 		case "error":
 			if incoming.Code == codeTopicNotGranted {

@@ -265,6 +265,7 @@ func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths 
 		PluginDataDir:      serviceDataDir(s.cfg.PluginDataRoot, spec),
 		PluginRuntimeDir:   paths.PluginDir,
 		BackendSocket:      paths.BackendSocket,
+		EventsSocket:       spec.EventsSocket,
 		ShutdownReasonFile: paths.ShutdownReasonFile,
 		ProtocolVersion:    spec.ProtocolVersion,
 		RCISessionSocket:   spec.RCISessionSocket,

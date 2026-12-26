@@ -7,8 +7,11 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
+	"mndwd/internal/events"
+	"mndwd/internal/eventsocket"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
 	"mndwd/internal/pluginhost/core"
@@ -32,6 +35,7 @@ type RuntimeLimitsSnapshot struct {
 type RuntimeConfig struct {
 	RuntimeRoot               string
 	PluginDataRoot            string
+	EventBus                  *events.Bus
 	Limits                    Limits
 	SupportedServiceProtocols []int
 	ActivationGates           *ActivationGateRegistry
@@ -79,6 +83,7 @@ type Runtime struct {
 	runtimeRoot       string
 	pluginDataRoot    string
 	activationGates   *ActivationGateRegistry
+	eventSockets      *eventsocket.Reconciler
 	lifecycleObserver LifecycleObserver
 	hooks             runtimeTestHooks
 }
@@ -161,6 +166,7 @@ func NewRuntime(config RuntimeConfig) *Runtime {
 		runtimeRoot:       config.RuntimeRoot,
 		pluginDataRoot:    config.PluginDataRoot,
 		activationGates:   config.ActivationGates,
+		eventSockets:      eventsocket.NewReconciler(config.RuntimeRoot, config.EventBus, config.Supervisor.Logger),
 		lifecycleObserver: config.OnLifecycle,
 	}
 	runtime.supervisor.startDesired = runtime.executeDesiredStartup
@@ -177,7 +183,11 @@ func (r *Runtime) ReconcileCurrent(ctx context.Context, list func() []*registry.
 
 	for ctx.Err() == nil {
 		epoch := r.supervisor.reconcileEpochSnapshot()
-		specs := r.specsFor(list())
+		plugins := list()
+
+		r.eventSockets.Reconcile(plugins)
+
+		specs := r.specsFor(plugins)
 
 		if r.reconcile(ctx, specs, epoch) {
 			return
@@ -313,6 +323,7 @@ func (r *Runtime) BeginPlatformMaintenance(ctx context.Context) error {
 
 func (r *Runtime) Shutdown(ctx context.Context) error {
 	r.supervisor.beginPlatformMaintenance()
+	r.eventSockets.Close()
 
 	pluginIDs := r.supervisor.runningPluginIDs()
 	err := r.supervisor.stopAll(ctx, core.ShutdownReasonStop)
@@ -333,7 +344,29 @@ func (r *Runtime) serviceSpec(plugin *registry.Plugin) (ServiceSpec, bool) {
 
 	spec.RCISessionSocket = persistentRCISocket(r.runtimeRoot, plugin)
 
+	if spec.Runtime == "" {
+		spec.EventsSocket = eventsSocket(r.runtimeRoot, plugin)
+	}
+
 	return spec, true
+}
+
+// eventsSocket is the private event socket path of a plugin with an events: grant, empty for any other plugin.
+func eventsSocket(runtimeRoot string, plugin *registry.Plugin) string {
+	for _, capability := range plugin.Manifest.Capabilities {
+		if !strings.HasPrefix(capability, "events:") {
+			continue
+		}
+
+		paths, err := NewRuntimePaths(runtimeRoot, plugin.Name)
+		if err != nil {
+			return ""
+		}
+
+		return paths.EventsSocket
+	}
+
+	return ""
 }
 
 func (r *Runtime) Now() time.Time { return r.now() }

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"mndwd/internal/events"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
 )
@@ -158,6 +160,81 @@ func TestLinuxRealBackendLifecycle(t *testing.T) {
 	if _, err := os.Stat(paths.ServiceLease); !errors.Is(err, fs.ErrNotExist) {
 		t.Fatalf("service lease after shutdown: %v", err)
 	}
+}
+
+func TestServiceRestartLeavesEventSocketOpen(t *testing.T) {
+	runtimeRoot, err := os.MkdirTemp("", "evrt")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = os.RemoveAll(runtimeRoot) })
+
+	plugin := testServicePlugin(t, "event-service", []string{"events:wan"}, "backend/server", true)
+	commandPath := filepath.Join(plugin.Dir, "backend", "server")
+
+	err = os.MkdirAll(filepath.Dir(commandPath), 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	buildServiceHelper(t, commandPath)
+
+	runtime := NewRuntime(RuntimeConfig{
+		RuntimeRoot: runtimeRoot,
+		EventBus:    events.NewBus(),
+		Supervisor: SupervisorConfig{
+			ReadinessTimeout: 2 * time.Second,
+			StopTimeout:      2 * time.Second,
+			FinalReapTimeout: time.Second,
+		},
+	})
+
+	defer func() { _ = runtime.Shutdown(context.Background()) }()
+
+	reconcilePlugins(runtime, []*registry.Plugin{plugin})
+	waitForServiceState(t, runtime, plugin.Name, StateReady, 5*time.Second)
+
+	paths, err := NewRuntimePaths(runtimeRoot, plugin.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	before, err := os.Stat(paths.EventsSocket)
+	if err != nil {
+		t.Fatalf("event socket before child restart: %v", err)
+	}
+
+	err = runtime.ExecuteLifecycle(plugin.Name, OpRestarting, IntentRun, func(_ context.Context, control LifecycleControl) error {
+		stopErr := control.StopService()
+
+		if stopErr != nil {
+			return stopErr
+		}
+
+		return control.StartPlugin(plugin)
+	})
+	if err != nil {
+		t.Fatalf("restart service: %v", err)
+	}
+
+	waitForServiceState(t, runtime, plugin.Name, StateReady, 5*time.Second)
+
+	after, err := os.Stat(paths.EventsSocket)
+	if err != nil {
+		t.Fatalf("event socket after child restart: %v", err)
+	}
+
+	if !os.SameFile(before, after) {
+		t.Fatal("event socket was replaced during child restart")
+	}
+
+	connection, err := net.DialTimeout("unix", paths.EventsSocket, time.Second)
+	if err != nil {
+		t.Fatalf("event socket stopped accepting after child restart: %v", err)
+	}
+
+	_ = connection.Close()
 }
 
 func waitForServiceState(t *testing.T, runtime *Runtime, pluginID string, want ServiceState, timeout time.Duration) {

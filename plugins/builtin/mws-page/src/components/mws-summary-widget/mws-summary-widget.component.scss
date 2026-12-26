@@ -1,0 +1,67 @@
+:host {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  color: var(--mndw-text);
+  font: var(--mndw-type-body);
+}
+
+.mws-summary-card {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  gap: var(--mndw-space-1);
+  padding: var(--mndw-space-2);
+}
+
+.summary-content {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  min-height: 0;
+  gap: var(--mndw-space-1);
+}
+
+.open-button {
+  flex: 0 0 auto;
+  align-self: flex-start;
+}
+
+.summary-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--mndw-space-1);
+  min-width: 0;
+}
+
+.summary-value {
+  flex: 0 0 auto;
+  color: var(--mndw-text);
+  font: var(--mndw-type-heading-2);
+  font-family: var(--mndw-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.summary-label,
+.status-message {
+  min-width: 0;
+  color: var(--mndw-text-subtle);
+}
+
+.problem-line {
+  min-width: 0;
+  color: var(--mndw-success);
+  overflow-wrap: anywhere;
+}
+
+.problem-line--warning {
+  color: var(--mndw-warning);
+}

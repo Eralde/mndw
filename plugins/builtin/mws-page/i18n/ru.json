@@ -1,6 +1,17 @@
 {
   "manifest": {"label": "MWS", "description": "Изучайте узлы mesh-сети, клиентов, телеметрию и удалённое управление."},
   "title": "MWS",
+  "widget": {
+    "open": "Открыть MWS",
+    "loading": "Загрузка…",
+    "empty": "Нет узлов MWS",
+    "error": "Не удалось получить данные MWS",
+    "nodes": "Узлы в сети",
+    "clients": "Клиенты",
+    "offline": "Узлов не в сети: {count}",
+    "updates": "Доступно обновление прошивки: {count}",
+    "all-fine": "Всё в порядке"
+  },
   "summary": {
     "mock-data": "Тестовые данные: ретрансляторов — {extenders}, клиентов — {clients}",
     "label": "Сводка карты",

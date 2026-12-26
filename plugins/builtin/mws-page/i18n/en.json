@@ -1,6 +1,17 @@
 {
   "manifest": {"label": "MWS", "description": "Explore mesh nodes, clients, telemetry, and remote controls."},
   "title": "MWS",
+  "widget": {
+    "open": "Open MWS",
+    "loading": "Loading…",
+    "empty": "No MWS nodes",
+    "error": "Could not read MWS data",
+    "nodes": "Nodes online",
+    "clients": "Clients",
+    "offline": "Nodes offline: {count}",
+    "updates": "Firmware update available: {count}",
+    "all-fine": "All fine"
+  },
   "summary": {
     "mock-data": "Mock data: {extenders} extenders · {clients} clients",
     "label": "Map summary",

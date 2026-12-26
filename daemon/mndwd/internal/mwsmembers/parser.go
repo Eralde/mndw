@@ -7,7 +7,10 @@ package mwsmembers
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"net"
+	"strconv"
+	"strings"
 )
 
 type Member struct {
@@ -20,6 +23,10 @@ type Member struct {
 	FQDNCertificateValid bool                       `json:"fqdn-certificate-valid"`
 	Capabilities         map[string]json.RawMessage `json:"capabilities"`
 	Firmware             string                     `json:"fw"`
+	Parent               string                     `json:"-"`
+	LinkType             string                     `json:"-"`
+	SystemUptime         float64                    `json:"-"`
+	HasSystemUptime      bool                       `json:"-"`
 	Online               bool                       `json:"-"`
 	LastPeer             string                     `json:"-"`
 }
@@ -62,6 +69,21 @@ func ParseMembers(data []byte) ([]Member, []SkippedMember, error) {
 	membersErr := json.Unmarshal(data, &members)
 
 	if membersErr == nil {
+		var fields []map[string]json.RawMessage
+
+		if err := json.Unmarshal(data, &fields); err != nil {
+			membersErr = err
+		} else {
+			for index := range members {
+				members[index].Parent, members[index].LinkType = parseBackhaul(fields[index]["backhaul"])
+				members[index].SystemUptime, members[index].HasSystemUptime = parseSystemUptime(fields[index]["system"])
+			}
+		}
+
+		if membersErr != nil {
+			return nil, nil, fmt.Errorf("invalid controller member response: %w", membersErr)
+		}
+
 		seen := make(map[string]struct{}, len(members))
 		kept := make([]Member, 0, len(members))
 		var skipped []SkippedMember
@@ -113,6 +135,73 @@ func ParseMembers(data []byte) ([]Member, []SkippedMember, error) {
 	}
 
 	return nil, nil, fmt.Errorf("invalid controller member response: %w", membersErr)
+}
+
+func parseBackhaul(raw json.RawMessage) (string, string) {
+	var fields map[string]json.RawMessage
+
+	if json.Unmarshal(raw, &fields) != nil {
+		return "", ""
+	}
+
+	parent := ""
+	var bridge string
+
+	if json.Unmarshal(fields["bridge"], &bridge) == nil {
+		if len(bridge) > 5 && bridge[4] == '.' {
+			bridge = bridge[5:]
+		}
+
+		parent, _ = NormalizeMAC(bridge)
+	}
+
+	if _, ok := fields["ap"]; ok {
+		return parent, "wifi"
+	}
+
+	if _, ok := fields["port-label"]; ok {
+		return parent, "wired"
+	}
+
+	if _, ok := fields["speed"]; ok {
+		return parent, "wired"
+	}
+
+	return parent, ""
+}
+
+func parseSystemUptime(raw json.RawMessage) (float64, bool) {
+	var fields map[string]json.RawMessage
+
+	if json.Unmarshal(raw, &fields) != nil {
+		return 0, false
+	}
+
+	value, ok := fields["uptime"]
+
+	if !ok || string(value) == "null" {
+		return 0, false
+	}
+
+	var uptime float64
+
+	if json.Unmarshal(value, &uptime) == nil {
+		return uptime, uptime >= 0 && !math.IsNaN(uptime) && !math.IsInf(uptime, 0)
+	}
+
+	var text string
+
+	if json.Unmarshal(value, &text) != nil {
+		return 0, false
+	}
+
+	uptime, err := strconv.ParseFloat(strings.TrimSpace(text), 64)
+
+	if err != nil || uptime < 0 || math.IsNaN(uptime) || math.IsInf(uptime, 0) {
+		return 0, false
+	}
+
+	return uptime, true
 }
 
 func (member Member) Identity() string {

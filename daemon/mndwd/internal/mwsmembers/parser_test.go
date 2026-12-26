@@ -52,6 +52,75 @@ func TestParseMembersConsumesSharedFixtures(t *testing.T) {
 	}
 }
 
+func TestParseMembersMapsWiFiAndWiredBackhaul(t *testing.T) {
+	members := parseMemberFieldsFixture(t)
+
+	tests := []struct {
+		name     string
+		index    int
+		parent   string
+		linkType string
+	}{
+		{name: "Wi-Fi", index: 0, parent: "02:7d:4a:91:c3:10", linkType: "wifi"},
+		{name: "wired", index: 1, parent: "02:7d:4a:91:c3:21", linkType: "wired"},
+		{name: "wired by speed", index: 3, parent: "02:7d:4a:91:c3:21", linkType: "wired"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			member := members[test.index]
+
+			if member.Parent != test.parent || member.LinkType != test.linkType {
+				t.Fatalf("Parent = %q, LinkType = %q; want %q, %q", member.Parent, member.LinkType, test.parent, test.linkType)
+			}
+		})
+	}
+}
+
+func TestParseMembersKeepsOfflineMemberWithoutBackhaul(t *testing.T) {
+	member := parseMemberFieldsFixture(t)[4]
+
+	if member.Online || member.Parent != "" || member.LinkType != "" {
+		t.Fatalf("offline member = %#v; want no online state or backhaul", member)
+	}
+}
+
+func TestParseMembersAllowsMissingSystem(t *testing.T) {
+	member := parseMemberFieldsFixture(t)[2]
+
+	if member.LinkType != "wifi" || member.HasSystemUptime || member.SystemUptime != 0 {
+		t.Fatalf("member without system = %#v; want Wi-Fi link and no uptime", member)
+	}
+}
+
+func TestParseMembersReadsSystemUptimeAsStringAndNumber(t *testing.T) {
+	members := parseMemberFieldsFixture(t)
+
+	for index, want := range []float64{30530, 1000} {
+		member := members[index]
+
+		if !member.HasSystemUptime || member.SystemUptime != want {
+			t.Fatalf("member %d uptime = %v, present %v; want %v, present", index, member.SystemUptime, member.HasSystemUptime, want)
+		}
+	}
+}
+
+func parseMemberFieldsFixture(t *testing.T) []Member {
+	t.Helper()
+
+	data, err := os.ReadFile(filepath.Join("testdata", "member-fields.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	members, _, err := ParseMembers(data)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	return members
+}
+
 func TestSharedFixtureEligibilityExpectations(t *testing.T) {
 	type expectation struct {
 		Eligible bool   `json:"eligible"`

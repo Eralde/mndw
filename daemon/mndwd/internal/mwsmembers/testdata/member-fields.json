@@ -1,0 +1,50 @@
+[
+  {
+    "cid": "wifi-node",
+    "mac": "02:7d:4a:91:c3:21",
+    "ip": "192.0.2.21",
+    "backhaul": {
+      "bridge": "8000.02:7d:4a:91:c3:10",
+      "ap": "WifiMaster1/Backhaul0"
+    },
+    "system": {
+      "uptime": "30530"
+    }
+  },
+  {
+    "cid": "wired-node",
+    "mac": "02:7d:4a:91:c3:32",
+    "ip": "192.0.2.32",
+    "backhaul": {
+      "bridge": "e000.02:7d:4a:91:c3:21",
+      "port-label": "0",
+      "speed": "1000"
+    },
+    "system": {
+      "uptime": 1000
+    }
+  },
+  {
+    "cid": "missing-system-node",
+    "mac": "02:7d:4a:91:c3:43",
+    "ip": "192.0.2.43",
+    "backhaul": {
+      "bridge": "8000.02:7d:4a:91:c3:10",
+      "ap": "WifiMaster1/Backhaul0"
+    }
+  },
+  {
+    "cid": "speed-only-node",
+    "mac": "02:7d:4a:91:c3:45",
+    "ip": "192.0.2.45",
+    "backhaul": {
+      "bridge": "e000.02:7d:4a:91:c3:21",
+      "speed": "1000"
+    }
+  },
+  {
+    "cid": "offline-node",
+    "mac": "02:7d:4a:91:c3:54",
+    "ip": ""
+  }
+]

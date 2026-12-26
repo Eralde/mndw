@@ -51,6 +51,30 @@ func TestParseMembersMapsEligibilityFields(t *testing.T) {
 	}
 }
 
+func TestParseMembersMapsParentLinkAndSystemUptime(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", "mwsmembers", "testdata", "member-fields.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	members, err := ParseMembers(data, enumerationTestLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wifi := members[0]
+
+	if wifi.Parent != "02:7d:4a:91:c3:10" || wifi.LinkType != "wifi" || !wifi.HasSystemUptime || wifi.SystemUptime != 30530 {
+		t.Fatalf("Wi-Fi member = %#v", wifi)
+	}
+
+	wired := members[1]
+
+	if wired.Parent != "02:7d:4a:91:c3:21" || wired.LinkType != "wired" || !wired.HasSystemUptime || wired.SystemUptime != 1000 {
+		t.Fatalf("wired member = %#v", wired)
+	}
+}
+
 func TestParseMembersMapsSharedIncompleteFixture(t *testing.T) {
 	data, err := os.ReadFile(filepath.Join("..", "..", "mwsmembers", "fixtures", "incomplete.json"))
 	if err != nil {

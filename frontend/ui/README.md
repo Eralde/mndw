@@ -75,7 +75,7 @@ another `slotchange`.
 | [`<mndw-status-notice>`](https://eralde.github.io/mndw/ui/status-notice) | Info, warning, or error notice with message, details, and actions slots; only the message is announced. |
 | [`<mndw-switch>`](https://eralde.github.io/mndw/ui/switch) | Immediate-effect toggle; fires native `input` and `change`, and a cancelable `mndwbeforechange` first. |
 | [`<mndw-switchport>`](https://eralde.github.io/mndw/ui/switchport) | Decorative Ethernet, SFP, DSL, and combo port art; the caller owns the button. |
-| [`<mndw-table>`](https://eralde.github.io/mndw/ui/table) | Framework-neutral table with properties for rows and columns; the column settings button sits in part `toolbar`, above the scrolling part `viewport`, so it stays visible; includes `<mndw-column-menu>`. |
+| [`<mndw-table>`](https://eralde.github.io/mndw/ui/table) | Framework-neutral table with properties for rows and columns; the column settings button sits in part `toolbar`, above the scrolling part `viewport`, so it stays visible; includes `<mndw-column-menu>`; `activate-on="row"` emits `mndwrowactivate` with the row key on a row click. |
 | [`<mndw-tabs>`](https://eralde.github.io/mndw/ui/tabs) | Owns tab selection and ARIA for `<mndw-tab>` and `<mndw-tab-panel>`; scrolls horizontally when tabs do not fit. |
 | [`<mndw-textarea>`](https://eralde.github.io/mndw/ui/textarea) | Native textarea with optional autosize; fires native `input` and `change`. |
 | [`<mndw-tooltip>`](https://eralde.github.io/mndw/ui/tooltip) | Describes its first slotted element on hover and focus. |

@@ -16,6 +16,14 @@ A part with nothing in it is left out.
 
 - The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
   or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
+- An update from the plugin repository by the same author needs only a confirmation, unless it asks for new
+  permissions or changes how the backend runs; the dialog still lists the changed files. An update from another author
+  or another source (repository or file) always gets the full review and says why. Install and update dialogs say when
+  a plugin comes from the repository and name its author.
+- Settings → Plugins shows the full-access warning once, above the upload and catalog blocks, and the catalog's
+  Install button no longer moves while the plugin downloads.
+- An uploaded plugin archive that matches one in the active plugin repository is now recorded as coming from that
+  repository, with its author, so its later repository updates follow the same rules.
 
 ### For plugin authors
 
@@ -26,6 +34,24 @@ A part with nothing in it is left out.
   `wifi.client_move`. Wi-Fi join and leave events may now omit `iface` and may carry `node` / `node_name`; a missing
   `node` means this device. `mws.extender_connected` / `mws.extender_disconnected` accept an optional `cid` and the
   `internal` source.
+- `<mndw-table activate-on="row">`: a primary click on a body row outside its controls emits `mndwrowactivate` with
+  the row `key` (`MNDW_ROW_ACTIVATE_EVENT`, `MndwRowActivateDetail`). Buttons, links, form fields, switches and
+  elements marked `data-no-activate` do not activate the row. Rows take no focus, so also put a button for the same
+  action in a cell.
+- `mndw pack`, `mndw zip` and `mndw validate` warn when the plugin, or a package it bundles, imports a script from an
+  `http(s)://` address or calls `eval` or `new Function` (also `(0, eval)(…)` and `window.eval(…)`), because mndw 0.9
+  blocks both in the browser. The warning names the plugin file or the package and never fails the command. Worker
+  bundles are checked too.
+- `ctx.device.domain.clients` gives a plugin the clients the device knows, read once for all plugins: `watch()` reads
+  them while it is subscribed (every 10 s by default, `intervalMs` between 3 s and 5 min; the fastest watcher sets the
+  pace) and carries the loading, error and refreshing state; `refresh()` reads now; `wake(mac)` sends Wake on LAN.
+  Each client says whether it is online, how it is connected (cable or Wi-Fi, to the controller or to an extender, with
+  the port or band) and its address and traffic counters; extenders come in their own list. Use
+  `domainService(ctx, 'clients')` to find out whether the host provides it. `@mndw/sdk/testing` has a fake. See
+  [Read clients and send Wake on LAN](https://eralde.github.io/mndw/guides/clients).
+- `mndw repo publish --previous-public-key <file>` moves a plugin repository to a new signing key, and
+  `--revoke <keyId>` (repeatable) adds a key id to the index's `revokedKeys`; ids already revoked are always kept.
+  Revoking the signing key, a malformed id, or a new key without the previous one is refused.
 
 #### Changed
 

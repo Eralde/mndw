@@ -19,9 +19,11 @@ import {MNDW_TABLE_TAG, MndwTable} from './table.js';
 import {isScrollbarActive} from '../scroll-area/scrollbar-core.js';
 import {createFakeTableGeometryProvider} from './table-test-geometry.js';
 import {
+  MNDW_ROW_ACTIVATE_EVENT,
   MNDW_ROW_EXPAND_EVENT,
   type MndwColumnVisibilityChangeDetail,
   type MndwErrorDetail,
+  type MndwRowActivateDetail,
   type MndwRowExpandDetail,
   type MndwRowReorderDetail,
   type MndwSortChangeDetail,
@@ -50,6 +52,36 @@ function makeColumns() {
   ];
 }
 
+function makeControlColumns() {
+  return [
+    column<TestRow>()({id: 'name', label: 'Name', accessor: (row) => row.name}),
+    column<TestRow>()({
+      id: 'controls',
+      label: 'Controls',
+      accessor: (row) => row.name,
+      renderer: () => ({
+        mount: (context) => {
+          context.node.innerHTML = [
+            '<button>b</button>',
+            '<a href="#">a</a>',
+            '<input />',
+            '<select><option>o</option></select>',
+            '<textarea></textarea>',
+            '<label>l</label>',
+            '<mndw-switch></mndw-switch>',
+            '<span role="button">r</span>',
+            '<span data-plain>plain</span>',
+            '<span data-no-expand>x</span>',
+            '<span data-no-activate>y</span>',
+          ].join('');
+        },
+        update: () => {},
+        destroy: () => {},
+      }),
+    }),
+  ];
+}
+
 defineComponents(
   [MNDW_TABLE_TAG, MndwTable],
   [MNDW_CHECKBOX_TAG, MndwCheckbox],
@@ -67,6 +99,79 @@ function makeTable(): MndwTable<TestRow> {
   document.body.appendChild(el);
 
   return el;
+}
+
+async function makeActivationTable(activateOn?: 'row'): Promise<MndwTable<TestRow>> {
+  const el = makeTable();
+
+  el.columns = makeColumns();
+  el.rows = rows;
+  el.rowKey = 'id';
+
+  if (activateOn !== undefined) {
+    el.setAttribute('activate-on', activateOn);
+  }
+
+  await el.updateComplete;
+
+  return el;
+}
+
+function clickCell(el: MndwTable<TestRow>, rowKey = 'a'): void {
+  shadowQuery<HTMLElement>(el, `[part="row"][data-row-key="${rowKey}"] [part~="cell"]`).dispatchEvent(
+    new MouseEvent('click', {bubbles: true, composed: true}),
+  );
+}
+
+function clickWithBrowserPath(target: HTMLElement, table: MndwTable<TestRow>): void {
+  const path: EventTarget[] = [];
+  let node: Node | null = target;
+
+  while (node !== null && node !== table) {
+    path.push(node);
+
+    node = node.parentNode;
+  }
+
+  const slotted = [...path].reverse().find((candidate): candidate is HTMLElement =>
+    candidate instanceof HTMLElement && candidate.hasAttribute('slot')
+  );
+  let shadowNode: Node | null = slotted === undefined
+    ? null
+    : table.shadowRoot?.querySelector(`slot[name="${slotted.getAttribute('slot') ?? ''}"]`) ?? null;
+
+  while (shadowNode !== null) {
+    path.push(shadowNode);
+
+    shadowNode = shadowNode.parentNode;
+  }
+
+  path.push(table);
+
+  const event = new MouseEvent('click', {bubbles: true, composed: true, button: 0});
+
+  Object.defineProperty(event, 'composedPath', {value: () => path});
+  target.dispatchEvent(event);
+}
+
+function rowControlTargets(
+  rendererNode: Element,
+  row: Element,
+): Array<[string, HTMLElement | null]> {
+  return [
+    ['button', rendererNode.querySelector<HTMLElement>('button')],
+    ['link', rendererNode.querySelector<HTMLElement>('a')],
+    ['input', rendererNode.querySelector<HTMLElement>('input')],
+    ['select', rendererNode.querySelector<HTMLElement>('select')],
+    ['textarea', rendererNode.querySelector<HTMLElement>('textarea')],
+    ['label', rendererNode.querySelector<HTMLElement>('label')],
+    ['mndw-switch', rendererNode.querySelector<HTMLElement>('mndw-switch')],
+    ['role=button', rendererNode.querySelector<HTMLElement>('[role="button"]')],
+    ['data-no-activate', rendererNode.querySelector<HTMLElement>('[data-no-activate]')],
+    ['data-no-expand', rendererNode.querySelector<HTMLElement>('[data-no-expand]')],
+    ['checkbox', row.querySelector<HTMLElement>('mndw-checkbox')],
+    ['drag handle', row.querySelector<HTMLElement>('[part="drag-handle"]')],
+  ];
 }
 
 describe('MndwTable rendering and properties', () => {
@@ -1473,21 +1578,7 @@ describe('MndwTable interaction and events', () => {
   it('expandOn=row excludes every interactive target', async () => {
     const el = makeTable();
 
-    el.columns = [
-      column<TestRow>()({id: 'name', label: 'Name', accessor: (row) => row.name}),
-      column<TestRow>()({
-        id: 'controls',
-        label: 'Controls',
-        accessor: (row) => row.name,
-        renderer: () => ({
-          mount: (context) => {
-            context.node.innerHTML = '<button>b</button><a href="#">a</a><input /><span data-no-expand>x</span>';
-          },
-          update: () => {},
-          destroy: () => {},
-        }),
-      }),
-    ];
+    el.columns = makeControlColumns();
     el.rows = rows;
     el.rowKey = 'id';
     el.selectable = true;
@@ -1509,22 +1600,21 @@ describe('MndwTable interaction and events', () => {
     );
 
     const firstRow = nonNull(shadowOf(el).querySelector('[part="row"]'), 'first row');
-    const clickAndAssertNoToggle = (node: Element | null, label: string): void => {
-      detail.mockClear();
-      expect(node, `${label} should exist`).not.toBeNull();
-      (node as HTMLElement).click();
-      expect(detail, `${label} should not toggle`).not.toHaveBeenCalled();
-    };
     const slotName = shadowOf(el).querySelector('[part="row"] [part~="cell"] slot')
       ?.getAttribute('name');
     const rendererNode = nonNull(el.querySelector(`[slot="${slotName}"]`), 'renderer node');
+    const plain = nonNull(rendererNode.querySelector<HTMLElement>('[data-plain]'), 'plain span');
 
-    clickAndAssertNoToggle(rendererNode.querySelector('button'), 'renderer <button>');
-    clickAndAssertNoToggle(rendererNode.querySelector('a'), 'renderer <a>');
-    clickAndAssertNoToggle(rendererNode.querySelector('input'), 'renderer <input>');
-    clickAndAssertNoToggle(rendererNode.querySelector('[data-no-expand]'), '[data-no-expand]');
-    clickAndAssertNoToggle(firstRow.querySelector('mndw-checkbox'), 'checkbox');
-    clickAndAssertNoToggle(firstRow.querySelector('[part="drag-handle"]'), 'drag-handle');
+    clickWithBrowserPath(plain, el);
+    expect(detail).toHaveBeenCalledTimes(1);
+    detail.mockClear();
+
+    for (const [label, node] of rowControlTargets(rendererNode, firstRow)) {
+      const target = nonNull(node, label);
+
+      clickWithBrowserPath(target, el);
+      expect(detail, `${label} should not toggle`).not.toHaveBeenCalled();
+    }
   });
 
   it('expandOn=toggle ignores body clicks', async () => {
@@ -1551,6 +1641,175 @@ describe('MndwTable interaction and events', () => {
     );
 
     expect(detail).not.toHaveBeenCalled();
+  });
+
+  it('activateOn=row emits the row key on a primary cell click', async () => {
+    const el = await makeActivationTable('row');
+    const activate = vi.fn<(event: Event) => void>();
+    const cell = shadowQuery<HTMLElement>(el, '[part="row"][data-row-key="b"] [part~="cell"]');
+
+    el.addEventListener(MNDW_ROW_ACTIVATE_EVENT, activate);
+    cell.dispatchEvent(
+      new PointerEvent('pointerdown', {bubbles: true, composed: true, button: 0, clientX: 10, clientY: 10}),
+    );
+    cell.dispatchEvent(
+      new PointerEvent('pointerup', {bubbles: true, composed: true, button: 0, clientX: 11, clientY: 12}),
+    );
+    cell.dispatchEvent(
+      new MouseEvent('click', {bubbles: true, composed: true, button: 0, clientX: 11, clientY: 12}),
+    );
+
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect((activate.mock.calls[0]?.[0] as CustomEvent<MndwRowActivateDetail>).detail).toEqual({key: 'b'});
+  });
+
+  it('activateOn=row ignores interactive controls and data-no-activate', async () => {
+    const el = makeTable();
+
+    el.columns = makeControlColumns();
+    el.rows = rows;
+    el.rowKey = 'id';
+    el.selectable = true;
+    el.reorderable = true;
+    el.sort = null;
+    el.activateOn = 'row';
+    await el.updateComplete;
+
+    const activate = vi.fn();
+
+    el.addEventListener(MNDW_ROW_ACTIVATE_EVENT, activate);
+
+    const row = shadowQuery<HTMLElement>(el, '[part="row"]');
+    const slotName = shadowOf(el)
+      .querySelector('[part="row"] [part~="cell"] slot')
+      ?.getAttribute('name');
+    const rendererNode = nonNull(el.querySelector(`[slot="${slotName}"]`), 'renderer node');
+    const plain = nonNull(rendererNode.querySelector<HTMLElement>('[data-plain]'), 'plain span');
+
+    clickWithBrowserPath(plain, el);
+    expect(activate).toHaveBeenCalledTimes(1);
+    expect((activate.mock.calls[0]?.[0] as CustomEvent<MndwRowActivateDetail>).detail).toEqual({key: 'a'});
+    activate.mockClear();
+
+    for (const [label, target] of rowControlTargets(rendererNode, row)) {
+      clickWithBrowserPath(nonNull(target, label), el);
+    }
+
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('ignores rows of a nested table in its detail row', async () => {
+    const outer = await makeActivationTable('row');
+    const inner = document.createElement(MNDW_TABLE_TAG) as MndwTable<TestRow>;
+    const activate = vi.fn();
+
+    inner.columns = [{id: 'name', label: 'Name', accessor: (row) => row.name}];
+    inner.rows = [{id: 'INNER', name: 'inner', count: 0, active: false, node: {title: 'inner'}}];
+    inner.rowKey = 'id';
+
+    outer.expandable = true;
+    outer.expanded = ['a'];
+    outer.expandedRenderer = () => ({
+      mount: (context) => {
+        context.node.appendChild(inner);
+      },
+      update: () => {},
+      destroy: () => {},
+    });
+
+    outer.addEventListener(MNDW_ROW_ACTIVATE_EVENT, activate);
+    await outer.updateComplete;
+    await inner.updateComplete;
+
+    const innerCell = shadowQuery<HTMLElement>(inner, '[part="row"] [part~="cell"]');
+
+    clickWithBrowserPath(innerCell, outer);
+
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('activateOn=row ignores a click after a text selection', async () => {
+    const el = await makeActivationTable('row');
+    const activate = vi.fn();
+    const cell = shadowQuery<HTMLElement>(el, '[part="row"][data-row-key="a"] [part~="cell"]');
+    const selection = nonNull(window.getSelection(), 'selection');
+    const range = document.createRange();
+
+    range.selectNodeContents(cell);
+    selection.removeAllRanges();
+    selection.addRange(range);
+    el.addEventListener(MNDW_ROW_ACTIVATE_EVENT, activate);
+    cell.dispatchEvent(new MouseEvent('click', {bubbles: true, composed: true}));
+
+    expect(activate).not.toHaveBeenCalled();
+
+    selection.removeAllRanges();
+  });
+
+  it('activateOn=row ignores a click after a 10 px pointer drag', async () => {
+    const el = await makeActivationTable('row');
+    const activate = vi.fn();
+    const cell = shadowQuery<HTMLElement>(el, '[part="row"][data-row-key="a"] [part~="cell"]');
+
+    el.addEventListener(MNDW_ROW_ACTIVATE_EVENT, activate);
+    cell.dispatchEvent(
+      new PointerEvent('pointerdown', {bubbles: true, composed: true, button: 0, clientX: 10, clientY: 10}),
+    );
+    cell.dispatchEvent(
+      new PointerEvent('pointerup', {bubbles: true, composed: true, button: 0, clientX: 20, clientY: 10}),
+    );
+    cell.dispatchEvent(
+      new MouseEvent('click', {bubbles: true, composed: true, button: 0, clientX: 20, clientY: 10}),
+    );
+
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('activateOn=row ignores header clicks', async () => {
+    const el = await makeActivationTable('row');
+    const activate = vi.fn();
+
+    el.addEventListener(MNDW_ROW_ACTIVATE_EVENT, activate);
+    shadowQuery<HTMLElement>(el, '[part="header-cell"]').dispatchEvent(
+      new MouseEvent('click', {bubbles: true, composed: true}),
+    );
+
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('emits nothing on a row click when activate-on is unset', async () => {
+    const el = await makeActivationTable();
+    const activate = vi.fn();
+
+    el.addEventListener(MNDW_ROW_ACTIVATE_EVENT, activate);
+    clickCell(el, 'a');
+
+    expect(activate).not.toHaveBeenCalled();
+  });
+
+  it('keeps expandable row behavior while activation is on', async () => {
+    const el = await makeActivationTable('row');
+
+    el.expandable = true;
+    el.expanded = [];
+    el.expandedRenderer = () => ({mount() {}, update() {}, destroy() {}});
+    await el.updateComplete;
+
+    const expanded = vi.fn();
+    const activated = vi.fn();
+
+    el.addEventListener(MNDW_ROW_EXPAND_EVENT, expanded);
+    el.addEventListener(MNDW_ROW_ACTIVATE_EVENT, activated);
+    shadowQuery<HTMLButtonElement>(el, '[part="expand-toggle"][data-expand-key="a"]').click();
+
+    expect(expanded).toHaveBeenCalledTimes(1);
+    expect(activated).not.toHaveBeenCalled();
+  });
+
+  it('uses a pointer cursor on rows while activate-on is row', () => {
+    expect(String(MndwTable.styles)).toMatch(
+      /:host\(\[activate-on='row'\]\) \[part='row'\]\s*\{[^}]*cursor:\s*pointer;/u,
+    );
   });
 
   it('emits mndwerror once per violation-set change', async () => {

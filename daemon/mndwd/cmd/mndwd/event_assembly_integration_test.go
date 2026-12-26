@@ -14,6 +14,7 @@ import (
 
 	"github.com/coder/websocket"
 	"mndwd/internal/authz"
+	"mndwd/internal/httpx"
 	"mndwd/internal/palette"
 	"mndwd/internal/state"
 )
@@ -60,8 +61,14 @@ func TestEventAssemblyPublishesHookAndInternalEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if got := upgrade.Header.Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
-		t.Errorf("upgrade Content-Security-Policy = %q, want frame-ancestors 'self'", got)
+	contentPolicy, reportOnlyPolicy, _ := httpx.ContentSecurityPolicyHeaders("enforce", nil)
+
+	if got := upgrade.Header.Get("Content-Security-Policy"); got != contentPolicy {
+		t.Errorf("upgrade Content-Security-Policy = %q, want %q", got, contentPolicy)
+	}
+
+	if got := upgrade.Header.Get("Content-Security-Policy-Report-Only"); got != reportOnlyPolicy {
+		t.Errorf("upgrade Content-Security-Policy-Report-Only = %q, want %q", got, reportOnlyPolicy)
 	}
 
 	defer connection.Close(websocket.StatusNormalClosure, "")

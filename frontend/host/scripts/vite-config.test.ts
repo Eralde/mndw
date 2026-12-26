@@ -1,5 +1,7 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
+import {inlineScriptHashes} from '@mndw/sdk-internal/content-security-policy';
 
 vi.mock('@mndw/angular-compiler/vite', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mndw/angular-compiler/vite')>();
@@ -93,5 +95,38 @@ describe('host Vite config', () => {
     const config = viteConfig({command: 'build', mode: 'dev-host', isPreview: false});
 
     expect(config.define?.__MNDW_SANDBOX__).toBe('"url"');
+  });
+});
+
+describe('host inline scripts', () => {
+  it('keeps exactly the theme and import map as inline scripts', () => {
+    const config = viteConfig({command: 'serve', mode: 'development', isPreview: false});
+    const importMapPlugin = config.plugins?.find((candidate) => {
+      if (typeof candidate !== 'object' || candidate === null || Array.isArray(candidate)) {
+        return false;
+      }
+
+      return 'name' in candidate && candidate.name === 'mndw-import-map';
+    });
+
+    if (importMapPlugin === undefined || typeof importMapPlugin !== 'object' || Array.isArray(importMapPlugin)) {
+      throw new Error('mndw-import-map Vite plugin was not registered');
+    }
+
+    const transformIndexHtml = (importMapPlugin as {transformIndexHtml?: (html: string) => string}).transformIndexHtml;
+
+    if (transformIndexHtml === undefined) {
+      throw new Error('mndw-import-map Vite plugin has no HTML transform');
+    }
+
+    const indexHtml = fs.readFileSync(path.resolve(repoRoot, 'frontend/host/index.html'), 'utf8');
+    const transformedHtml = transformIndexHtml(indexHtml);
+    const inlineScripts = [...transformedHtml.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+      .filter((match) => !/(?:^|\s)src(?:\s*=|\s|$)/i.test(match[1] ?? ''));
+
+    expect(inlineScripts).toHaveLength(2);
+    expect(inlineScripts[0]?.[2]).toContain('First paint');
+    expect(inlineScripts[1]?.[1]).toContain('type="importmap"');
+    expect(inlineScriptHashes(transformedHtml)).toHaveLength(2);
   });
 });

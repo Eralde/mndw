@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"mndwd/internal/authz"
+	"mndwd/internal/httpx"
 	"mndwd/internal/palette"
 	"mndwd/internal/rcisession"
 	"mndwd/internal/state"
@@ -121,9 +122,10 @@ func TestFrontDoorAssembly(t *testing.T) {
 	defer server.Close()
 
 	get := func(target string) (int, string) {
-		response, err := http.Get(server.URL + target)
-		if err != nil {
-			t.Fatalf("GET %s: %v", target, err)
+		response, getErr := http.Get(server.URL + target)
+
+		if getErr != nil {
+			t.Fatalf("GET %s: %v", target, getErr)
 		}
 
 		defer response.Body.Close()
@@ -137,12 +139,14 @@ func TestFrontDoorAssembly(t *testing.T) {
 		t.Fatalf("SPA fallback body = %q, want <spa/>", body)
 	}
 
-	// Every kind of response leaves mndwd with the frame policy, except one that brings its own.
+	contentPolicy, reportOnlyPolicy, _ := httpx.ContentSecurityPolicyHeaders("enforce", nil)
+
+	// Every kind of response leaves mndwd with both policies, except one that brings its own.
 	for target, want := range map[string]string{
-		"/some/client/route":           "frame-ancestors 'self'",
-		"/api/mgmt/self-update/status": "frame-ancestors 'self'",
-		"/api/does-not-exist":          "frame-ancestors 'self'",
-		"/rci/show":                    "frame-ancestors 'self'",
+		"/some/client/route":           contentPolicy,
+		"/api/mgmt/self-update/status": contentPolicy,
+		"/api/does-not-exist":          contentPolicy,
+		"/rci/show":                    contentPolicy,
 		"/rci/own-policy":              "default-src 'none'",
 	} {
 		response, err := http.Get(server.URL + target)
@@ -154,6 +158,16 @@ func TestFrontDoorAssembly(t *testing.T) {
 
 		if got := response.Header.Values("Content-Security-Policy"); len(got) != 1 || got[0] != want {
 			t.Errorf("%s Content-Security-Policy = %q, want one value %q", target, got, want)
+		}
+
+		wantReport := reportOnlyPolicy
+
+		if target == "/rci/own-policy" {
+			wantReport = ""
+		}
+
+		if got := response.Header.Values("Content-Security-Policy-Report-Only"); wantReport == "" && len(got) != 0 || wantReport != "" && (len(got) != 1 || got[0] != wantReport) {
+			t.Errorf("%s Content-Security-Policy-Report-Only = %q, want %q", target, got, wantReport)
 		}
 	}
 
@@ -209,6 +223,98 @@ func TestFrontDoorAssembly(t *testing.T) {
 
 	if code, body := post(true); code == http.StatusForbidden || !strings.Contains(body, "SELF_UPDATE_NOT_AVAILABLE") {
 		t.Fatalf("self-update apply with CSRF = %d %q", code, body)
+	}
+}
+
+func TestFrontDoorAssemblyCSPOff(t *testing.T) {
+	frontendDir := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(frontendDir, "index.html"), []byte("<spa/>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	device := newFrontDoorIPv4Server(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == "/ndmConstants.json" {
+			writer.Header().Set("Content-Type", "application/json")
+
+			_, _ = io.WriteString(writer, `{"PORTS_MAP":{"WAN":{"index":0,"name":"0","maxSpeed":1000}}}`)
+
+			return
+		}
+
+		if request.URL.Path == "/rci/own-policy" {
+			writer.Header().Set("Content-Security-Policy", "default-src 'none'")
+		}
+
+		_, _ = io.WriteString(writer, "device:"+request.URL.Path)
+	}))
+
+	defer device.Close()
+
+	cfg := frontDoorTestConfig(t, frontendDir, device.URL)
+	cfg.CSP = "off"
+
+	if err := os.MkdirAll(cfg.UserPluginsDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := state.Open(cfg.StateFile())
+	if err != nil {
+		t.Fatalf("state.Open: %v", err)
+	}
+
+	paletteStore, err := palette.Open(cfg.PaletteFile())
+	if err != nil {
+		t.Fatalf("palette.Open: %v", err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	verifier := authz.New(cfg.DeviceURL, cfg.Dev, logger, authz.Options{})
+	c, err := assemble(cfg, store, paletteStore, verifier, logger, context.Background())
+	if err != nil {
+		t.Fatalf("assemble: %v", err)
+	}
+
+	t.Cleanup(func() { _ = c.Close(context.Background()) })
+
+	server := newFrontDoorIPv4Server(c.handler)
+
+	defer server.Close()
+
+	for _, target := range []string{
+		"/some/client/route",
+		"/api/mgmt/self-update/status",
+		"/api/does-not-exist",
+		"/rci/show",
+	} {
+		response, getErr := http.Get(server.URL + target)
+
+		if getErr != nil {
+			t.Fatalf("GET %s: %v", target, getErr)
+		}
+
+		_ = response.Body.Close()
+
+		for _, name := range []string{"Content-Security-Policy", "Content-Security-Policy-Report-Only"} {
+			if got := response.Header.Values(name); len(got) != 0 {
+				t.Errorf("%s %s = %q, want no values", target, name, got)
+			}
+		}
+	}
+
+	response, err := http.Get(server.URL + "/rci/own-policy")
+	if err != nil {
+		t.Fatalf("GET /rci/own-policy: %v", err)
+	}
+
+	_ = response.Body.Close()
+
+	if got := response.Header.Values("Content-Security-Policy"); len(got) != 1 || got[0] != "default-src 'none'" {
+		t.Fatalf("/rci/own-policy Content-Security-Policy = %q, want own policy", got)
+	}
+
+	if got := response.Header.Values("Content-Security-Policy-Report-Only"); len(got) != 0 {
+		t.Fatalf("/rci/own-policy Content-Security-Policy-Report-Only = %q, want no values", got)
 	}
 }
 

@@ -194,6 +194,7 @@ func TestInvalidValuesNameTheirSource(t *testing.T) {
 		{nil, environment("MNDWD_MAX_SUPERVISED_SERVICES", "-1"), "MNDWD_MAX_SUPERVISED_SERVICES must be positive"},
 		{nil, environment("MNDW_HOST_GOMAXPROCS", "-1"), "MNDW_HOST_GOMAXPROCS must be zero or positive"},
 		{nil, environment("MNDW_MAX_REQUEST_BYTES", "big"), `invalid value "big" for MNDW_MAX_REQUEST_BYTES`},
+		{[]string{"--csp", "warn"}, environment(), `--csp must be enforce, report or off, got "warn"`},
 		{nil, environment("MNDW_CONTROLLER_URL", "http://192.0.2.1"), "MNDW_CONTROLLER_URL is available only in --dev mode"},
 	} {
 		if _, _, err := resolveConfig(test.args, test.lookup, io.Discard); err == nil || !strings.Contains(err.Error(), test.want) {

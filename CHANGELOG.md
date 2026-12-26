@@ -23,6 +23,12 @@ A part with nothing in it is left out.
   permissions or changes how the backend runs; the dialog still lists the changed files. An update from another author
   or another source (repository or file) always gets the full review and says why. Install and update dialogs say when
   a plugin comes from the repository and name its author.
+- mndw now tells the browser to block scripts that do not come from mndw itself: inline scripts other than its own, code
+  built from strings (`eval`, `new Function`) and scripts from other sites. A plugin that relies on them stops loading
+  and says that the browser blocked it. If a plugin you need breaks, add the line `MNDW_CSP=report` to
+  `/opt/etc/mndw.conf` and restart mndw (`/opt/etc/init.d/S70mndwd restart`): scripts are then only reported, in the
+  diagnostics file. `MNDW_CSP=off` turns the protection off completely, including the one that stops other sites from
+  showing mndw in a frame.
 - Settings → Plugins shows the full-access warning once, above the upload and catalog blocks, and the catalog's
   Install button no longer moves while the plugin downloads.
 - An uploaded plugin archive that matches one in the active plugin repository is now recorded as coming from that

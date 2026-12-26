@@ -78,6 +78,7 @@ func settings(cfg *Config, showVersion *bool) []setting {
 		set(&cfg.Opkg, "opkg", "exec", "opkg mode: exec|stub"),
 		set(&cfg.Service, "service", "", "service mode: exec|stub; defaults to --opkg"),
 		set(&cfg.LogLevel, "log-level", "info", "log level: debug|info|warn|error"),
+		set(&cfg.CSP, "csp", "enforce", "browser script blocking: enforce, report or off"),
 		set(&cfg.RRDDir, "rrd-dir", defaultRRDDir, "private durable telemetry directory"),
 		set(&cfg.MaxRequestBytes, "max-request-bytes", backend.DefaultMaxRequestBytes, "max backend request body size in bytes"),
 		set(&cfg.MaxOutputBytes, "max-output-bytes", backend.DefaultMaxOutputBytes, "max backend exec response size in bytes"),

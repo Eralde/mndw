@@ -39,6 +39,7 @@ const generatedDirectories = [
   'frontend/host/src/runtime/fixtures/mgmt',
   'frontend/host/src/services/domain/clients/fixtures/contract',
   'daemon/mndwd/internal/clientlinks/fixtures',
+  'daemon/mndwd/internal/frontend/testdata/csp',
 ] as const;
 
 const listFiles = (root: string, current = ''): string[] => {
@@ -111,6 +112,7 @@ const generatedPaths = [
   'daemon/contracts-go/events/events.go',
   'daemon/contracts-go/manifest/capabilities_generated.go',
   'daemon/contracts-go/manifest/backend_values_generated.go',
+  'daemon/mndwd/internal/httpx/content_security_policy_generated.go',
   'frontend/sdk/src/daemon-error-code.generated.ts',
   'frontend/host/src/services/daemon-error-code.generated.ts',
   ...generatedDirectories.flatMap((directory) =>

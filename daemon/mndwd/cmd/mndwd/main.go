@@ -127,6 +127,10 @@ func run(cfg Config) (err error) {
 		logger.Warn("running in --dev mode: ALL session auth is bypassed — never use on a real device")
 	}
 
+	if cfg.CSP != "" && cfg.CSP != "enforce" {
+		logger.Warn("the content security policy does not block scripts", "mode", cfg.CSP)
+	}
+
 	store, err := state.Open(cfg.StateFile(), logger)
 	if err != nil {
 		return fmt.Errorf("open state: %w", err)
@@ -623,7 +627,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 	return &components{
 		handler: httpx.ArmBodyDeadline(
-			httpx.FrameAncestorsHandler(httpx.NoCORSHandler(httpx.LogMiddleware(logger, routed))),
+			httpx.ContentSecurityPolicyHandler(httpx.NoCORSHandler(httpx.LogMiddleware(logger, routed)), cfg.CSP),
 			httpx.JSONBodyTimeout,
 		),
 		reg:            reg,
@@ -670,7 +674,7 @@ func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, veri
 		mux.Handle(prefix+"/", apiReserved)
 	}
 
-	handler, err := frontend.New(cfg.FrontendDir, cfg.UserPluginsDir, func(name string) bool {
+	handler, err := frontend.NewWithCSP(cfg.FrontendDir, cfg.UserPluginsDir, cfg.CSP, func(name string) bool {
 		plugin, exists := reg.Resolve(name)
 
 		return exists && plugin.BackendServable() == nil

@@ -17,6 +17,12 @@ import {
   createRepositoryIndexSchemaDocument,
 } from '@mndw/sdk-internal';
 import {
+  CONTENT_SECURITY_POLICY_ENFORCE,
+  CONTENT_SECURITY_POLICY_ENFORCE_WITHOUT_FRAME_ANCESTORS,
+  CONTENT_SECURITY_POLICY_FRAME_ANCESTORS,
+  CONTENT_SECURITY_POLICY_REPORT_ONLY,
+} from '@mndw/sdk-internal/content-security-policy';
+import {
   ALL_THEME_CSS_VARIABLES,
   BASE_PALETTE_CSS_VARIABLES,
   PALETTE_CONTRAST_PAIRS,
@@ -106,6 +112,12 @@ const fixtureMappings: readonly FixtureMapping[] = [
     source: 'contracts/clients/fixtures',
     destinations: ['daemon/mndwd/internal/clientlinks/fixtures'],
   },
+  {
+    source: 'contracts/csp',
+    destinations: [
+      'daemon/mndwd/internal/frontend/testdata/csp',
+    ],
+  },
 ];
 
 const manifestSchemaPaths = [
@@ -125,6 +137,7 @@ const eventSchemaPath = 'contracts/events/events.schema.json';
 const generatedGoEventsPath = 'daemon/contracts-go/events/events.go';
 const generatedGoCapabilitiesPath = 'daemon/contracts-go/manifest/capabilities_generated.go';
 const generatedGoBackendValuesPath = 'daemon/contracts-go/manifest/backend_values_generated.go';
+const generatedGoContentSecurityPolicyPath = 'daemon/mndwd/internal/httpx/content_security_policy_generated.go';
 const legacyGeneratedGoCapabilitiesPath = 'daemon/contracts-go/manifest/permissions_generated.go';
 const daemonErrorCodeSourcePath = 'daemon/mndwd/internal/httpx/error.go';
 const daemonErrorCodeContractPath = 'contracts/protocol/error-codes.json';
@@ -680,6 +693,30 @@ function generateGoBackendValues(options: GenerateContractsOptions): void {
   execFileSync('gofmt', ['-w', goPath], {stdio: 'pipe'});
 }
 
+function renderGoContentSecurityPolicy(): string {
+  return `// GENERATED from frontend/sdk-internal/src/content-security-policy.ts — do not edit by hand.
+package httpx
+
+const (
+\tcontentSecurityPolicyEnforce = ${JSON.stringify(CONTENT_SECURITY_POLICY_ENFORCE)}
+\tcontentSecurityPolicyFrameAncestors = ${JSON.stringify(CONTENT_SECURITY_POLICY_FRAME_ANCESTORS)}
+\tcontentSecurityPolicyEnforceWithoutFrameAncestors = ${
+    JSON.stringify(CONTENT_SECURITY_POLICY_ENFORCE_WITHOUT_FRAME_ANCESTORS)
+  }
+\tcontentSecurityPolicyReportOnly = ${JSON.stringify(CONTENT_SECURITY_POLICY_REPORT_ONLY)}
+)
+`;
+}
+
+function generateGoContentSecurityPolicy(options: GenerateContractsOptions): void {
+  const outputRoot = resolve(options.outputRoot ?? options.repoRoot);
+  const goPath = join(outputRoot, generatedGoContentSecurityPolicyPath);
+
+  mkdirSync(dirname(goPath), {recursive: true});
+  writeFileSync(goPath, renderGoContentSecurityPolicy());
+  execFileSync('gofmt', ['-w', goPath], {stdio: 'pipe'});
+}
+
 function generateMwsMemberSchema(options: GenerateContractsOptions): void {
   const outputRoot = resolve(options.outputRoot ?? options.repoRoot);
   const outputPath = join(outputRoot, mwsMemberSchemaPath);
@@ -804,6 +841,7 @@ export function generateContracts(options: GenerateContractsOptions): void {
   generateDaemonErrorCodeContracts({repoRoot, outputRoot});
   generateGoCapabilities({repoRoot, outputRoot});
   generateGoBackendValues({repoRoot, outputRoot});
+  generateGoContentSecurityPolicy({repoRoot, outputRoot});
   generateMwsMemberSchema({repoRoot, outputRoot});
   generateRciSessionStatusCategories({repoRoot, outputRoot});
   generateTokenBindings({repoRoot, outputRoot});

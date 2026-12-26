@@ -8,6 +8,12 @@ frontend/sdk-internal/src/manifest-schema.ts
   → contracts/manifest/manifest.schema.json
   → frontend/sdk/manifest.schema.json
 
+frontend/sdk-internal/src/content-security-policy.ts
+  → daemon/mndwd/internal/httpx/content_security_policy_generated.go
+
+contracts/csp
+  → daemon/mndwd/internal/frontend/testdata/csp
+
 contracts/manifest/fixtures
   → frontend/sdk/fixtures/manifests
   → daemon/contracts-go/fixtures/manifests

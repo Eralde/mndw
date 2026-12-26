@@ -436,6 +436,29 @@ describe('S70mndwd pid file', () => {
   });
 });
 
+describe('S70mndwd CSP setting', () => {
+  it('passes the default browser script policy mode', async () => {
+    const root = makeRoot();
+    const result = await runInit(root, 'start', false, {MNDW_CSP: ''});
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(root, 'daemon-args'), 'utf8')).toContain('--csp enforce');
+  });
+
+  it('passes the browser script policy mode from mndw.conf', async () => {
+    const root = makeRoot();
+    const configPath = path.join(root, 'etc', 'mndw.conf');
+
+    fs.mkdirSync(path.dirname(configPath), {recursive: true});
+    fs.writeFileSync(configPath, 'MNDW_CSP=report\n');
+
+    const result = await runInit(root, 'start', false, {MNDW_CONFIG_FILE: configPath});
+
+    expect(result.code, result.stderr).toBe(0);
+    expect(fs.readFileSync(path.join(root, 'daemon-args'), 'utf8')).toContain('--csp report');
+  });
+});
+
 describe('S70mndwd device URL state', () => {
   it('start records the device URL used by the running daemon', async () => {
     const root = makeRoot();

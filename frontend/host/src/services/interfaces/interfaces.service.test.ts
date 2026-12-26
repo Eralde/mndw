@@ -16,6 +16,7 @@ import {
   SC,
   SHOW,
   START,
+  defaultDevice,
   disposers,
   read,
   settle,
@@ -62,13 +63,13 @@ describe('query lists', () => {
 
 describe('a full read', () => {
   it.each([
-    {name: 'without DSL', components: [] as string[], ipvc: null, paths: [SHOW, SC, IPOE, MODE, LAST_CHANGE]},
-    {name: 'on a DSL device', components: ['dsl'], ipvc: {Vc0: {vlan: 5}},
-      paths: [SHOW, SC, IPOE, IPVC, MODE, LAST_CHANGE]},
+    {name: 'without DSL', components: [] as string[], ipvc: null, paths: [SHOW, SC, IPOE, LAST_CHANGE]},
+    {name: 'on a DSL device', components: ['dsl'], ipvc: {Vc0: {vlan: 5}}, paths: [SHOW, SC, IPOE, IPVC, LAST_CHANGE]},
   ])('builds the whole set from one request $name', async ({components, ipvc, paths}) => {
     const {service, device} = setup({components});
     const replies = await read(service);
 
+    expect(device.modePosts).toHaveLength(1);
     expect(device.posts).toHaveLength(1);
     expect([...(device.posts[0]?.paths ?? [])].sort()).toEqual([...paths].sort());
     expect(device.posts[0]?.body).toContainEqual({show: {interface: {details: 'yes'}}});
@@ -99,6 +100,119 @@ describe('a full read', () => {
     expect(second.configReadAt).toBe(first.configReadAt);
     expect(second.configChecksum).toBe('c1');
     expect(second.sc).toBe(first.sc);
+  });
+});
+
+describe('the device mode', () => {
+  const noIpoe = [SHOW, SC, LAST_CHANGE].sort();
+
+  it.each([
+    {name: 'without DSL', components: [] as string[], ipvc: null},
+    {name: 'on a DSL device', components: ['dsl'], ipvc: {}},
+  ])('keeps ipoe and ipvc out of the requests outside router mode, and publishes the set: $name', async (
+    {components, ipvc},
+  ) => {
+    const device = defaultDevice();
+
+    device.set(MODE, {active: 'extender', selected: 'extender'});
+    // A device outside router mode refuses these commands.
+    device.set(IPOE, ERROR_STATUS);
+    device.set(IPVC, ERROR_STATUS);
+
+    const {service} = setup({components, device});
+    const replies = await read(service);
+
+    expect(device.posts.flatMap((post) => post.paths)).not.toContain(IPOE);
+    expect(device.posts.flatMap((post) => post.paths)).not.toContain(IPVC);
+    expect([...(device.posts[0]?.paths ?? [])].sort()).toEqual(noIpoe);
+    expect(replies).toMatchObject({sc: {Bridge0: {description: 'home'}}, ipoe: {}, ipvc, mode: 'extender'});
+  });
+
+  it('keeps ipoe and ipvc out of a configuration read outside router mode', async () => {
+    const device = defaultDevice();
+
+    device.set(MODE, {active: 'extender', selected: 'extender'});
+
+    const harness = setup({components: ['dsl'], device});
+
+    await read(harness.service);
+    harness.listen();
+
+    device.set(LAST_CHANGE, {date: 'd2', checksum: 'c2'});
+    device.set(SC, {Bridge0: {description: 'changed'}});
+    await settle(POLL_MS * 2);
+
+    expect(device.postsWith(SC)).toBe(2);
+    expect(device.postsWith(IPOE)).toBe(0);
+    expect(device.postsWith(IPVC)).toBe(0);
+    expect(harness.service.replies?.sc).toEqual({Bridge0: {description: 'changed'}});
+  });
+});
+
+describe('the device mode read', () => {
+  it('is read once per session, and a new session reads it again', async () => {
+    const device = defaultDevice();
+    const harness = setup({device});
+
+    await read(harness.service);
+
+    // A new key makes the next read send a configuration read of its own.
+    device.set(LAST_CHANGE, {date: 'd2', checksum: 'c2'});
+    await read(harness.service);
+
+    expect(device.postsWith(SC)).toBe(2);
+    expect(device.modePosts).toHaveLength(1);
+
+    harness.endSession();
+    device.set(MODE, {active: 'extender', selected: 'extender'});
+
+    device.posts.length = 0;
+
+    const replies = await read(harness.service);
+
+    expect(device.modePosts).toHaveLength(2);
+    expect(device.postsWith(IPOE)).toBe(0);
+    expect(replies.mode).toBe('extender');
+  });
+
+  it.each([
+    {name: 'full read', primed: false},
+    {name: 'configuration read', primed: true},
+  ])('is read again after a failed $name', async ({primed}) => {
+    const device = defaultDevice();
+    const {service} = setup({device});
+
+    if (primed) {
+      await read(service);
+
+      device.set(LAST_CHANGE, {date: 'd2', checksum: 'c2'});
+    }
+
+    device.set(SC, ERROR_STATUS);
+
+    await expect(read(service)).rejects.toBeInstanceOf(InterfaceReadError);
+
+    // The device changed its mode meanwhile and answers the new one.
+    device.set(SC, {Bridge0: {description: 'home'}});
+    device.set(MODE, {active: 'extender', selected: 'extender'});
+
+    expect((await read(service)).mode).toBe('extender');
+    expect(device.modePosts).toHaveLength(2);
+  });
+
+  it('is read again after a failed mode read', async () => {
+    const device = defaultDevice();
+
+    device.set(MODE, ERROR_STATUS);
+
+    const {service} = setup({device});
+
+    await expect(read(service)).rejects.toBeInstanceOf(InterfaceReadError);
+
+    device.set(MODE, {active: 'router', selected: 'router'});
+
+    expect((await read(service)).mode).toBe('router');
+    expect(device.modePosts).toHaveLength(2);
   });
 });
 

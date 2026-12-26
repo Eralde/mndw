@@ -14,6 +14,9 @@ A part with nothing in it is left out.
 
 ### For users
 
+- The Ports widget shows the port state again on a device that is not in router mode (an extender, for example): mndw
+  no longer asks such a device for IPoE and IPVC settings it does not have, which made the whole port read fail on
+  some firmware. If the widget cannot read the ports, it says so instead of showing gray ports.
 - The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
   or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
 - An update from the plugin repository by the same author needs only a confirmation, unless it asks for new

@@ -57,6 +57,8 @@ let focusedPortId = $state<string | null>(null);
 let hoveredPortId = $state<string | null>(null);
 let tooltipPortId = $state<string | null>(null);
 let stale = $state(false);
+// A failed collection build ends the stream for good, so no poll may clear this.
+let buildFailed = $state(false);
 
 const rows = $derived.by(() => buildRows(inventory.layout, inventory.list));
 const ports = $derived.by(() => rows.flatMap((row) => row.ports));
@@ -489,7 +491,13 @@ onMount(() => {
     return;
   }
 
-  const collections = interfaces.collection$.subscribe(applyCollection);
+  // A failed build ends the stream for good: the widget says so instead of keeping gray ports.
+  const collections = interfaces.collection$.subscribe({
+    next: applyCollection,
+    error: () => {
+      buildFailed = true;
+    },
+  });
 
   void poll();
   loadSettings();
@@ -595,7 +603,7 @@ onMount(() => {
         {/each}
       </div>
     </div>
-    {#if stale}
+    {#if stale || buildFailed}
       <p
         class="stale"
         role="status"

@@ -31,6 +31,16 @@ const NO_PORT_FIELDS = {
   activeMedium: '',
 } as const;
 
+// The role comes from the saved configuration of other interfaces, which the device may leave incomplete. A role that
+// cannot be read costs the WAN marker, not the link state.
+function wanRoleOf(entity: PortEntity): 'inet' | null {
+  try {
+    return entity.isWanPort() ? 'inet' : null;
+  } catch {
+    return null;
+  }
+}
+
 /** View state of one switchport's interface; null when the device has no such interface. */
 export function linkFromEntity(entity: InterfaceEntityType | null): LinkInfo | null {
   if (entity === null) {
@@ -52,7 +62,7 @@ export function linkFromEntity(entity: InterfaceEntityType | null): LinkInfo | n
       eee: link.eee,
       lastChangeSeconds: link.lastChangeSeconds,
       dslTechnology: null,
-      role: entity.isWanPort() ? 'inet' : null,
+      role: wanRoleOf(entity),
       activeMedium: entity.medium ?? '',
     };
   }

@@ -1,6 +1,6 @@
 import {TestBed} from '@angular/core/testing';
 import {BackendBadGateway} from '@mndw/sdk';
-import {Subject, of, throwError} from 'rxjs';
+import {Subject, firstValueFrom, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MwsMemberResult} from '../api/mws-api.service';
 import {findNodeById} from '../domain/mws/map-builder';
@@ -179,6 +179,24 @@ describe('MwsDataService', () => {
 
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     expect(service.pollError()).toBe(false);
+  });
+
+  it('keeps an extender dual-band across a poll that lists it without capabilities', async () => {
+    const api = goodApi();
+    const members = await firstValueFrom(api.showMwsMember());
+    const rebooting = (members.kind === 'ok' ? members.members : []).map((member) => ({...member, dualBand: false,
+      capabilities: {}})
+    );
+    const service = makeLiveService(api);
+    const dualBand = (): boolean | undefined => findNodeById(service.roots(), '02:7d:4a:91:c3:21')?.dualBand;
+
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(dualBand()).toBe(true);
+
+    api.showMwsMember.mockReturnValueOnce(of<MwsMemberResult>({kind: 'ok', members: rebooting}));
+    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    expect(dualBand()).toBe(true);
   });
 
   it('maps an empty member list to ready with a controller-only forest', async () => {

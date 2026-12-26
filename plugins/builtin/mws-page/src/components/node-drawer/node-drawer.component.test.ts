@@ -8,6 +8,7 @@ import {Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {normalizeDeviceHosts, normalizeMembers} from '../../api/normalize';
 import type {LoadSettings, NodeLoadResult} from '../../domain/mws/airtime-load';
+import {DualBandMemory} from '../../domain/mws/dual-band-memory';
 import {buildMap, findNodeById} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import {loadFixture} from '../../fixtures/load';
@@ -1431,6 +1432,45 @@ describe('NodeDrawerComponent', () => {
     await radio5Slider.updateComplete;
     expect(radio5Slider.getAttribute('aria-valuetext')).toBe('57');
     expect(radio5Slider.shadowRoot?.querySelector('[part="output"]')?.textContent?.trim()).toBe('57');
+  });
+
+  it('keeps both TX sliders, disabled, while polls of a rebooting extender carry no capabilities', () => {
+    const fixture = TestBed.createComponent(NodeDrawerComponent);
+    const memory = new DualBandMemory();
+    const members = normalizeMembers(loadFixture('show-mws-member.json'));
+    const hosts = normalizeDeviceHosts(loadFixture('show-device-list.json'));
+    const mac = '02:7d:4a:91:c3:21';
+    const nodeFromPoll = (withCapabilities: boolean): MwsNode => {
+      const polled = members.map((member) =>
+        member.mac === mac && !withCapabilities
+          ? {...member, dualBand: false, capabilities: {}}
+          : member
+      );
+      const node = findNodeById(buildMap(memory.apply(polled), hosts, CONTROLLER), mac);
+
+      if (node === null) {
+        throw new Error('expected extender fixture node');
+      }
+
+      return withPower(node, true, {value: 75, available: true});
+    };
+    const sliderCount = (): number => fixture.nativeElement.querySelectorAll('mndw-slider').length;
+
+    fixture.componentRef.setInput('node', nodeFromPoll(true));
+    fixture.detectChanges();
+    expect(sliderCount()).toBe(2);
+
+    fixture.componentRef.setInput('node', {...nodeFromPoll(false), connectionState: 'rebooting'});
+    fixture.detectChanges();
+    expect(sliderCount()).toBe(2);
+    expect(slider(fixture, 'WifiMaster1').disabled).toBe(true);
+    expect((slider(fixture, 'WifiMaster1').parentElement as HTMLElement & {hint: string}).hint).toBe(
+      (slider(fixture, 'WifiMaster0').parentElement as HTMLElement & {hint: string}).hint,
+    );
+
+    fixture.componentRef.setInput('node', nodeFromPoll(true));
+    fixture.detectChanges();
+    expect(sliderCount()).toBe(2);
   });
 
   it('does not render TX-power sliders for the controller', () => {

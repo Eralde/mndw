@@ -32,6 +32,14 @@ interface PublishCommandOptions {
   readonly refresh?: boolean;
 }
 
+interface YankCommandOptions {
+  readonly site: string;
+  readonly key: string;
+  readonly publicKey: string;
+  readonly reason: string;
+  readonly security?: boolean;
+}
+
 export interface RepositoryCommandDependencies {
   readonly input?: NodeJS.ReadableStream;
 }
@@ -194,6 +202,69 @@ function addPublishCommand(repo: Command, dependencies: RepositoryCommandDepende
     });
 }
 
+function addYankCommand(repo: Command, dependencies: RepositoryCommandDependencies): void {
+  repo
+    .command('yank <name> <version>')
+    .description('withdraw a published plugin version with a reason')
+    .requiredOption('--site <folder>', 'local repository site folder')
+    .requiredOption('--key <file>', 'encrypted repository secret key file')
+    .requiredOption('--public-key <file>', 'matching usign public key file')
+    .requiredOption('--reason <text>', 'single-line reason for withdrawing this version')
+    .option('--security', 'show a security notice at the top of the plugin pages')
+    .action(async (name: string, version: string, options: YankCommandOptions) => {
+      try {
+        const signing = createPublishSigner(
+          readKeyText(options.key, 'secret key'),
+          readKeyText(options.publicKey, 'public key'),
+          () => getRepositoryPassphrase(false),
+        );
+        const result = await publishRepository(
+          {
+            site: options.site,
+            yank: {
+              plugin: name,
+              version,
+              reason: options.reason,
+              security: options.security === true,
+            },
+          },
+          {
+            publicKey: signing.publicKey,
+            sign: signing.sign,
+            confirm: async (serial: number, changeText: string): Promise<boolean> => {
+              process.stdout.write(`${changeText}\n`);
+
+              return askToPublish(serial, dependencies.input ?? process.stdin);
+            },
+          },
+        );
+
+        if (!result.published) {
+          process.stdout.write('Canceled; no repository files were written.\n');
+
+          process.exitCode = 1;
+
+          return;
+        }
+
+        const sitePath = resolve(options.site);
+
+        process.stdout.write(`Wrote repository serial ${result.serial}. Review and run:\n`);
+        process.stdout.write(`cd ${shellQuote(sitePath)}\n`);
+        process.stdout.write('git diff --stat\n');
+        process.stdout.write('git add -A\n');
+        process.stdout.write(`git commit -m ${shellQuote(`Publish plugin repository serial ${result.serial}`)}\n`);
+        process.stdout.write('git push\n');
+
+        for (const warning of result.cleanupWarnings) {
+          process.stderr.write(`Warning: ${warning}\n`);
+        }
+      } catch (error) {
+        throw new CliError(errorText(error));
+      }
+    });
+}
+
 /** Registers the initial repository commands on the main CLI program. */
 export function addRepositoryCommand(program: Command, dependencies: RepositoryCommandDependencies = {}): void {
   const repo = program
@@ -251,4 +322,5 @@ export function addRepositoryCommand(program: Command, dependencies: RepositoryC
 
   addEntryCommand(repo);
   addPublishCommand(repo, dependencies);
+  addYankCommand(repo, dependencies);
 }

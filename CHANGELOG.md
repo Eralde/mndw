@@ -64,6 +64,10 @@ A part with nothing in it is left out.
 - `mndw repo publish --previous-public-key <file>` moves a plugin repository to a new signing key, and
   `--revoke <keyId>` (repeatable) adds a key id to the index's `revokedKeys`; ids already revoked are always kept.
   Revoking the signing key, a malformed id, or a new key without the previous one is refused.
+- `mndw repo yank <name> <version> --reason <text>` withdraws a published version of a plugin: devices that have it
+  installed show the reason and offer an update or to disable the plugin, and the version is no longer offered for
+  install. `--security` marks a security reason and puts a notice at the top of the plugin's pages. The archive stays
+  in the repository. A yank cannot be undone; publish a newer version instead.
 
 #### Changed
 

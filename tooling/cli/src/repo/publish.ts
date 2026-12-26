@@ -54,6 +54,14 @@ export interface PublishOptions {
   readonly previousPublicKey?: string;
   readonly revoke?: readonly string[];
   readonly refresh?: boolean;
+  readonly yank?: YankInput;
+}
+
+export interface YankInput {
+  readonly plugin: string;
+  readonly version: string;
+  readonly reason: string;
+  readonly security: boolean;
 }
 
 export interface PublishDependencies {
@@ -625,6 +633,67 @@ function mergedRevokedKeys(
   return [...revokedKeys].sort();
 }
 
+function applyYank(plugins: Map<string, IndexPlugin>, yank: YankInput | undefined): void {
+  if (yank === undefined) {
+    return;
+  }
+
+  const reasonLength = [...yank.reason].length;
+
+  if (reasonLength < 1 || reasonLength > 500) {
+    throw new CliError('Yank reason must contain 1 to 500 characters');
+  }
+
+  if (/[\r\n\u2028\u2029]/u.test(yank.reason)) {
+    throw new CliError('Yank reason must be one line');
+  }
+
+  const plugin = plugins.get(yank.plugin);
+  const version = plugin?.versions.find((item) => item.version === yank.version);
+
+  if (plugin === undefined || version === undefined) {
+    throw new CliError(`Cannot yank unknown version ${yank.plugin}@${yank.version}`);
+  }
+
+  if (version.yanked !== undefined) {
+    throw new CliError(`Version ${yank.plugin}@${yank.version} is already yanked`);
+  }
+
+  plugins.set(
+    yank.plugin,
+    {
+      ...plugin,
+      versions: plugin.versions.map((item) =>
+        item.version === yank.version
+          ? {...item, yanked: {reason: yank.reason, security: yank.security}}
+          : item
+      ),
+    },
+  );
+}
+
+function assertPublicationMode(previous: RepositoryIndex | undefined, options: PublishOptions): void {
+  const refresh = options.refresh === true;
+  const addInputs = options.add ?? [];
+  const hasYank = options.yank !== undefined;
+
+  if (refresh && addInputs.length > 0) {
+    throw new CliError('--refresh cannot be combined with --add');
+  }
+
+  if (hasYank && (refresh || addInputs.length > 0 || (options.revoke?.length ?? 0) > 0)) {
+    throw new CliError('A yank cannot be combined with --add, --refresh, or --revoke');
+  }
+
+  if (!refresh && addInputs.length === 0 && !hasYank) {
+    throw new CliError('Provide --add, --refresh, or a yank');
+  }
+
+  if (refresh && previous === undefined) {
+    throw new CliError('--refresh requires an existing published index');
+  }
+}
+
 function buildPublication(
   previous: RepositoryIndex | undefined,
   options: PublishOptions,
@@ -637,23 +706,15 @@ function buildPublication(
   readonly files: Map<string, Uint8Array>;
 } {
   const config = readSiteConfig(siteRoot);
-  const refresh = options.refresh === true;
-  const addInputs = options.add ?? [];
+  const hasYank = options.yank !== undefined;
 
-  if (refresh && addInputs.length > 0) {
-    throw new CliError('--refresh cannot be combined with --add');
-  }
-
-  if (!refresh && addInputs.length === 0) {
-    throw new CliError('Provide --add or --refresh');
-  }
-
-  if (refresh && previous === undefined) {
-    throw new CliError('--refresh requires an existing published index');
-  }
+  assertPublicationMode(previous, options);
 
   const added = requestedAdditions(previous, options, now);
   const merged = mergeAddedVersions(previous, added, config);
+
+  applyYank(merged.plugins, options.yank);
+
   const revokedKeys = mergedRevokedKeys(previous, options.revoke ?? [], signingKeyId);
 
   const generatedAt = timestamp(now);
@@ -668,7 +729,9 @@ function buildPublication(
       left.name === right.name ? 0 : left.name < right.name ? -1 : 1
     ),
   });
-  const prunedResult = pruneRepositoryVersions(generated, config.keepPerLevel);
+  const prunedResult = hasYank
+    ? {index: generated, pruned: []}
+    : pruneRepositoryVersions(generated, config.keepPerLevel);
 
   for (const pruned of prunedResult.pruned) {
     const addition = added.find((item) => item.plugin === pruned.plugin && item.version.version === pruned.version);

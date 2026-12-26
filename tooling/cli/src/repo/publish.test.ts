@@ -421,6 +421,139 @@ describe('repository publish refresh and pruning', () => {
   });
 });
 
+describe('repository publish yank', () => {
+  test('writes the yank mark and produces a verifiable next serial', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    const result = await publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Unsupported release', security: false}},
+      dependencies(),
+    );
+    const index = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {
+      serial: number;
+      plugins: Array<{versions: Array<{version: string; yanked?: {reason: string; security: boolean}}>}>;
+    };
+
+    expect(result).toMatchObject({published: true, serial: 2});
+    expect(index.plugins[0]?.versions[0]?.yanked).toEqual({reason: 'Unsupported release', security: false});
+    await expect(verifyRepository(root, TEST_PUBLIC)).resolves.toMatchObject({versionCount: 1, archiveCount: 1});
+  });
+
+  test('prints the yank line in the change list', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    const result = await publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Unsupported release', security: false}},
+      dependencies(),
+    );
+
+    expect(result.changeText).toContain('! sample-widget 1.0.0 yanked: Unsupported release');
+  });
+
+  test('renders the security notice above plugin details', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+    await publishRepository(
+      {site: root,
+        yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Archive exposed a token', security: true}},
+      dependencies(),
+    );
+
+    const page = readFileSync(join(root, 'plugins', 'sample-widget', 'index.html'), 'utf8');
+
+    expect(page).toContain('Version 1.0.0 was withdrawn for a security reason: Archive exposed a token.');
+    expect(page.indexOf('was withdrawn for a security reason')).toBeLessThan(page.indexOf('<dl>'));
+  });
+});
+
+describe('repository publish yank validation', () => {
+  test('refuses an unknown version before asking for publication', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    await expect(publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '9.9.9', reason: 'Unknown release', security: false}},
+      dependencies({confirm: false}),
+    )).rejects.toThrow('Cannot yank unknown version sample-widget@9.9.9');
+  });
+
+  test('refuses a version that has already been yanked', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+    await publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Unsupported release', security: false}},
+      dependencies(),
+    );
+
+    await expect(publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Second reason', security: false}},
+      dependencies(),
+    )).rejects.toThrow('Version sample-widget@1.0.0 is already yanked');
+  });
+
+  test('refuses an empty reason', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    await expect(publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: '', security: false}},
+      dependencies(),
+    )).rejects.toThrow('Yank reason must contain 1 to 500 characters');
+  });
+
+  test('refuses a multi-line reason', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    await expect(publishRepository(
+      {site: root,
+        yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'First line\nSecond line', security: false}},
+      dependencies(),
+    )).rejects.toThrow('Yank reason must be one line');
+  });
+
+  test('refuses a reason longer than 500 characters', async () => {
+    const root = tempDirectory();
+
+    await firstPublication(root);
+
+    await expect(publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'x'.repeat(501), security: false}},
+      dependencies(),
+    )).rejects.toThrow('Yank reason must contain 1 to 500 characters');
+  });
+});
+
+describe('repository publish yank archive retention', () => {
+  test('keeps the yanked archive on disk when site retention settings have changed', async () => {
+    const root = tempDirectory();
+    const oldArchive = join(root, 'archives', 'sample-widget', '1.0.0', 'sample-widget-1.0.0-any.zip');
+
+    writeSiteConfig(root, {keepPerLevel: 2});
+    await publishVersion(root, '1.0.0');
+    await publishVersion(root, '1.1.0');
+    writeSiteConfig(root, {keepPerLevel: 1});
+
+    await publishRepository(
+      {site: root,
+        yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Still needed by installed devices',
+          security: false}},
+      dependencies(),
+    );
+
+    expect(existsSync(oldArchive)).toBe(true);
+  });
+});
+
 describe('repository publish key rotation', () => {
   test('uses the previous key to verify a published index and signs the next index with the new key', async () => {
     const root = tempDirectory();

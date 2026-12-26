@@ -204,6 +204,37 @@ export function backendStopDetails(item: PluginListEntry, shownError?: string): 
   return Object.keys(details).length > 0 ? details : undefined;
 }
 
+/**
+ * The yank reason comes from the repository's index, so control and bidi characters could make the line read as
+ * something else; they are dropped at display time.
+ */
+const DISPLAY_CONTROLS = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+
+/** What the row says when the repository withdrew the installed version. */
+export interface WithdrawnView {
+  version: string;
+  reason: string;
+  security: boolean;
+  /** The version the repository offers instead; absent when there is none yet. */
+  newerVersion: string | undefined;
+}
+
+/** `undefined` when the repository did not withdraw the installed version. */
+export function withdrawnView(item: PluginListEntry): WithdrawnView | undefined {
+  if (item.withdrawn === undefined) {
+    return undefined;
+  }
+
+  const reason = item.withdrawn.reason.replace(DISPLAY_CONTROLS, '').trim();
+
+  return {
+    version: item.version,
+    reason: reason === '' ? '—' : reason,
+    security: item.withdrawn.security,
+    newerVersion: item.repositoryUpdate?.version,
+  };
+}
+
 /** Everything a plugin row shows, computed once by the list so filtering and sorting use the same facts. */
 export interface PluginRowModel {
   item: PluginListEntry;
@@ -212,6 +243,9 @@ export interface PluginRowModel {
   backendSummary: string[];
   versionWarnings: PluginVersionMismatch[];
   sdkMajorWarning: string | undefined;
+  /** The version the repository offers for this plugin; the row's "Update to" button installs it. */
+  updateVersion: string | undefined;
+  withdrawn: WithdrawnView | undefined;
   row: PluginRowState | undefined;
   busy: boolean;
   showLoadFailure: boolean;

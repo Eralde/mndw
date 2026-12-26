@@ -22,7 +22,7 @@ import {
   matchesQuery,
   matchesState,
 } from './plugin-filter.js';
-import {type PluginRowModel, controllerTokenIssue, deriveRowStatus} from './plugin-row-model.js';
+import {type PluginRowModel, controllerTokenIssue, deriveRowStatus, withdrawnView} from './plugin-row-model.js';
 import type {PluginRowState} from './reconcile.js';
 
 interface Props {
@@ -48,6 +48,10 @@ interface Props {
   onCancelConfirm: () => void;
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
+  /** Installs the repository's version of an installed plugin; resolves when the update dialog is over. */
+  onUpdate?: (name: string, version: string) => Promise<{error?: string}>;
+  /** True while an upload or another install runs: only one goes at a time. */
+  installBusy?: boolean;
   /** Reveals the upload block; the empty state's action asks for it instead of navigating to an anchor. */
   onRequestUpload?: () => void;
 }
@@ -134,6 +138,8 @@ let {
   onCancelConfirm,
   onRefresh = () => {},
   onKeepNotice = () => {},
+  onUpdate = () => Promise.resolve({}),
+  installBusy = false,
   onRequestUpload,
 }: Props = $props();
 
@@ -221,6 +227,7 @@ function buildModel(item: PluginListEntry): PluginRowModel {
   const restarting = row?.operation?.kind === 'restart'
     && (row.state === 'working' || row.state === 'reconciling' || row.state === 'outcome-unknown');
   const status = deriveRowStatus(item, blockers, {showLoadFailure, loadFailureReason, restarting, tokenIssue});
+  const withdrawn = withdrawnView(item);
   // Attention is the filter and the row marker. The order never looks at it: enabling a plugin or a problem
   // appearing must not move any row.
   const attention = showLoadFailure
@@ -228,6 +235,7 @@ function buildModel(item: PluginListEntry): PluginRowModel {
     || sdkMajorWarning !== undefined
     || status.tone === 'warning'
     || status.tone === 'failed'
+    || withdrawn !== undefined
     || item.approval !== 'approved'
     || row?.state === 'error';
 
@@ -238,6 +246,8 @@ function buildModel(item: PluginListEntry): PluginRowModel {
     backendSummary: backendSummary(item.backend),
     versionWarnings,
     sdkMajorWarning,
+    updateVersion: item.repositoryUpdate?.version,
+    withdrawn,
     row,
     busy: row?.state === 'working' || row?.state === 'reconciling',
     showLoadFailure,
@@ -264,6 +274,7 @@ function filterRow(model: PluginRowModel): PluginFilterRow {
 
 const models = $derived.by(() => items.map(buildModel));
 const counts = $derived.by(() => countByState(models.map(filterRow), query));
+const updateCount = $derived(models.filter((model) => model.updateVersion !== undefined).length);
 const visible = $derived.by(() => {
   return models
     .filter((model) => {
@@ -326,6 +337,13 @@ function pinned(handler: (name: string) => void): (name: string) => void {
     pin(name);
     handler(name);
   };
+}
+
+/** A pinned row stays in the list through the update dialog, whatever the filter says about its new state. */
+function updatePlugin(name: string, version: string): Promise<{error?: string}> {
+  pin(name);
+
+  return onUpdate(name, version);
 }
 
 function changeCapability(name: string, capability: PluginCapability, enabled: boolean): void {
@@ -439,6 +457,15 @@ $effect(() => {
       </mndw-button>
     </mndw-empty-state>
   {:else}
+    {#if updateCount > 0}
+      <p
+        class="mndw-installed__updates"
+        role="status"
+      >
+        {hostT('settings.plugin-manager.updates-available', {count: updateCount})}
+      </p>
+    {/if}
+
     <div class="mndw-installed__toolbar">
       <mndw-input
         class="mndw-installed__search"
@@ -514,6 +541,8 @@ $effect(() => {
             onCancelConfirm={cancelConfirm}
             {onRefresh}
             onKeepNotice={pinned(onKeepNotice)}
+            onUpdate={updatePlugin}
+            {installBusy}
             onRetry={retryPlugin}
           />
         {/each}
@@ -552,6 +581,10 @@ $effect(() => {
   margin-inline-start: var(--mndw-space-1);
   opacity: 0.75;
   font-variant-numeric: tabular-nums;
+}
+
+.mndw-installed__updates {
+  font: var(--mndw-type-body);
 }
 
 .mndw-installed__results {

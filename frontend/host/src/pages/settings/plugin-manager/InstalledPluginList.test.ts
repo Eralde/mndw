@@ -128,6 +128,8 @@ function mountInstalledPluginList(props: Partial<{
   onCancelConfirm: () => void;
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
+  onUpdate: (name: string, version: string) => Promise<{error?: string}>;
+  installBusy: boolean;
   onRequestUpload: () => void;
 }> = {}): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
@@ -3223,6 +3225,305 @@ describe('InstalledPluginList', () => {
       expect(page?.querySelector<HTMLElement & {name: string}>('mndw-icon')?.name).toBe('app-window');
       expect(widget?.textContent?.trim()).toBe('Widget');
       expect(page?.textContent?.trim()).toBe('Page');
+
+      void unmount(component);
+    });
+  });
+
+  describe('repository updates and withdrawn versions', () => {
+    const fromRepository = {source: 'registry'} as Partial<PluginListEntry>;
+    const withUpdate = (name: string, version = '1.3.0'): PluginListEntry =>
+      plugin({name, label: name, ...fromRepository, repositoryUpdate: {version, reviewRequired: false}});
+    const withdrawnVersion = (
+      over: Partial<PluginListEntry> = {},
+      security = false,
+    ): PluginListEntry =>
+      plugin({
+        name: 'bad',
+        label: 'Bad',
+        version: '2.0.0',
+        ...fromRepository,
+        withdrawn: {reason: 'Corrupts the saved settings', security},
+        ...over,
+      });
+    const clickIn = (target: HTMLElement, selector: string): void => {
+      target.querySelector<HTMLElement>(selector)?.click();
+      flushSync();
+    };
+    const textOf = (target: HTMLElement, selector: string): string =>
+      target.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+    function mountLive(
+      entries: SvelteMap<string, PluginListEntry>,
+      over: Partial<{
+        rowStateFor: (name: string) => PluginRowState | undefined;
+        onDisable: (name: string) => void;
+        onUpdate: (name: string, version: string) => Promise<{error?: string}>;
+      }> = {},
+    ): {component: ReturnType<typeof mount>; target: HTMLElement} {
+      const target = document.createElement('div');
+
+      document.body.appendChild(target);
+
+      const component = mount(
+        InstalledPluginList,
+        {
+          target,
+          props: {
+            get items() {
+              return [...entries.values()];
+            },
+            confirmingName: null,
+            rowStateFor: () => undefined,
+            capabilityVisible: false,
+            capabilityAvailable: false,
+            onEnable: vi.fn(),
+            onDisable: vi.fn(),
+            onCapabilityChange: vi.fn(),
+            onRestart: vi.fn(),
+            onDelete: vi.fn(),
+            onRequestConfirm: vi.fn(),
+            onCancelConfirm: vi.fn(),
+            onRefresh: vi.fn(),
+            onKeepNotice: vi.fn(),
+            ...over,
+          },
+        },
+      );
+
+      flushSync();
+
+      return {component, target};
+    }
+
+    it('offers "Update to {version}" on a row with a repository update and sends nothing before the click', async () => {
+      const onUpdate = vi.fn(() => Promise.resolve({}));
+      const {component, target} = mountInstalledPluginList({
+        items: [withUpdate('alpha'), plugin({name: 'plain', label: 'Plain'})],
+        onUpdate,
+      });
+
+      expect(rowFor(target, 'plain')?.querySelector('.mndw-installed__update')).toBeNull();
+      expect(textOf(target, '[data-plugin="alpha"] .mndw-installed__update')).toBe('Update to 1.3.0');
+      expect(onUpdate).not.toHaveBeenCalled();
+
+      clickIn(target, '[data-plugin="alpha"] .mndw-installed__update');
+      await tick();
+
+      expect(onUpdate).toHaveBeenCalledExactlyOnceWith('alpha', '1.3.0');
+
+      void unmount(component);
+    });
+
+    it('shows why an update failed under its row', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [withUpdate('alpha')],
+        onUpdate: () => Promise.resolve({error: 'The repository is unreachable'}),
+      });
+
+      clickIn(target, '.mndw-installed__update');
+      await tick();
+      await tick();
+
+      expect(textOf(target, '.mndw-installed__update-error')).toBe('The repository is unreachable');
+
+      void unmount(component);
+    });
+
+    it('drops an update failure once the row offers another update or the new version is installed', async () => {
+      const entries = new SvelteMap<string, PluginListEntry>([['alpha', withUpdate('alpha')]]);
+      const {component, target} = mountLive(
+        entries,
+        {
+          onUpdate: () => Promise.resolve({error: 'The repository is unreachable'}),
+        },
+      );
+
+      clickIn(target, '.mndw-installed__update');
+      await tick();
+      await tick();
+      expect(textOf(target, '.mndw-installed__update-error')).toBe('The repository is unreachable');
+
+      entries.set('alpha', withUpdate('alpha', '1.4.0'));
+      flushSync();
+      expect(target.querySelector('.mndw-installed__update-error')).toBeNull();
+      expect(textOf(target, '.mndw-installed__update')).toBe('Update to 1.4.0');
+
+      clickIn(target, '.mndw-installed__update');
+      await tick();
+      await tick();
+      expect(textOf(target, '.mndw-installed__update-error')).toBe('The repository is unreachable');
+
+      entries.set('alpha', plugin({name: 'alpha', label: 'alpha', ...fromRepository, version: '1.4.0'}));
+      flushSync();
+      expect(target.querySelector('.mndw-installed__update')).toBeNull();
+      expect(target.querySelector('.mndw-installed__update-error')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('turns the update button off while another install runs', async () => {
+      const onUpdate = vi.fn(() => Promise.resolve({}));
+      const {component, target} = mountInstalledPluginList({items: [withUpdate('alpha')], onUpdate, installBusy: true});
+
+      expect(target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__update')?.disabled).toBe(true);
+
+      clickIn(target, '.mndw-installed__update');
+      await tick();
+
+      expect(onUpdate).not.toHaveBeenCalled();
+
+      void unmount(component);
+    });
+
+    it('counts the rows with an update and shows nothing at zero', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [withUpdate('alpha'), withUpdate('bravo', '2.0.0'), plugin({name: 'plain', label: 'Plain'})],
+      });
+
+      expect(textOf(target, '.mndw-installed__updates')).toBe('2 updates available');
+
+      await setLocale('ru');
+      flushSync();
+
+      expect(textOf(target, '.mndw-installed__updates')).toBe('Доступно 2 обновления');
+
+      await setLocale('en');
+      await unmount(component);
+
+      const one = mountInstalledPluginList({items: [withUpdate('alpha')]});
+
+      expect(textOf(one.target, '.mndw-installed__updates')).toBe('1 update available');
+      void unmount(one.component);
+
+      const none = mountInstalledPluginList({items: [plugin({name: 'plain', label: 'Plain'}), withdrawnVersion()]});
+
+      expect(none.target.querySelector('.mndw-installed__updates')).toBeNull();
+
+      void unmount(none.component);
+    });
+
+    it.each([
+      [false, 'Version 2.0.0 was withdrawn from the repository: Corrupts the saved settings'],
+      [true, 'Version 2.0.0 was withdrawn for a security reason: Corrupts the saved settings'],
+    ])('says why a withdrawn version was withdrawn (security: %s)', (security, expected) => {
+      const {component, target} = mountInstalledPluginList({items: [withdrawnVersion({}, security)]});
+
+      expect(textOf(target, '.mndw-installed__withdrawn-reason')).toBe(expected);
+
+      void unmount(component);
+    });
+
+    it('offers Update only with a newer version and Disable only while enabled, and acts only on a click', () => {
+      const onUpdate = vi.fn(() => Promise.resolve({}));
+      const onDisable = vi.fn();
+      const newer = {repositoryUpdate: {version: '2.0.1', reviewRequired: false}};
+      const buttons = (name: string, items: PluginListEntry[]) => {
+        const {component, target} = mountInstalledPluginList({items, onUpdate, onDisable});
+        const row = rowFor(target, name);
+        const found = {
+          hint: textOf(target, '.mndw-installed__withdrawn-hint'),
+          update: row?.querySelector('.mndw-installed__update') !== null,
+          disable: row?.querySelector('.mndw-installed__withdrawn-disable') !== null,
+        };
+
+        void unmount(component);
+
+        return found;
+      };
+
+      expect(buttons('bad', [withdrawnVersion(newer)])).toEqual({
+        hint: 'Update to a newer version or disable the plugin.',
+        update: true,
+        disable: true,
+      });
+      expect(buttons('bad', [withdrawnVersion()])).toEqual({
+        hint: 'There is no newer version yet. You can disable the plugin.',
+        update: false,
+        disable: true,
+      });
+      expect(buttons('bad', [withdrawnVersion({...newer, enabled: false})])).toMatchObject({
+        update: true,
+        disable: false,
+      });
+      expect(onUpdate).not.toHaveBeenCalled();
+      expect(onDisable).not.toHaveBeenCalled();
+
+      const {component, target} = mountInstalledPluginList({items: [withdrawnVersion()], onDisable});
+
+      clickIn(target, '.mndw-installed__withdrawn-disable');
+
+      expect(onDisable).toHaveBeenCalledExactlyOnceWith('bad');
+
+      void unmount(component);
+    });
+
+    it('moves focus from Disable to the row trigger once the withdrawn plugin is off, and back to Disable on failure', async () => {
+      const entries = new SvelteMap<string, PluginListEntry>([['bad', withdrawnVersion()]]);
+      const rows = new SvelteMap<string, PluginRowState>();
+      const onDisable = vi.fn();
+      const {component, target} = mountLive(
+        entries,
+        {
+          rowStateFor: (name) => rows.get(name),
+          onDisable,
+        },
+      );
+      const disable = (): (HTMLElement & {disabled: boolean}) | null =>
+        target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__withdrawn-disable');
+
+      disable()?.focus();
+      disable()?.click();
+      expect(onDisable).toHaveBeenCalledExactlyOnceWith('bad');
+
+      rows.set('bad', {state: 'working', message: ''});
+      flushSync();
+      expect(disable()?.disabled).toBe(true);
+
+      rows.set('bad', {state: 'error', message: 'Disable failed'});
+      flushSync();
+      await vi.waitFor(() => expect(document.activeElement).toBe(disable()));
+
+      rows.delete('bad');
+      flushSync();
+      disable()?.click();
+      rows.set('bad', {state: 'working', message: ''});
+      flushSync();
+      rows.delete('bad');
+      flushSync();
+      entries.set('bad', withdrawnVersion({enabled: false}));
+      flushSync();
+
+      expect(disable()).toBeNull();
+      await vi.waitFor(async () => {
+        expect(await triggerFocused(rowFor(target, 'bad'))).toBe(true);
+      });
+
+      void unmount(component);
+
+      const other = new SvelteMap<string, PluginListEntry>([['bad', withdrawnVersion()]]);
+      const second = mountLive(other);
+      const toggle = second.target.querySelector<HTMLElement>('.mndw-installed__toggle');
+
+      toggle?.focus();
+      clickIn(second.target, '.mndw-installed__withdrawn-disable');
+      other.set('bad', withdrawnVersion({enabled: false}));
+      flushSync();
+
+      expect(await triggerFocused(rowFor(second.target, 'bad'))).toBe(false);
+      expect(document.activeElement).toBe(toggle);
+
+      void unmount(second.component);
+    });
+
+    it('counts a withdrawn version as needing attention', () => {
+      const {component, target} = mountInstalledPluginList({items: [withdrawnVersion(), withUpdate('alpha')]});
+
+      expect(filterCounts(target).attention).toBe('1');
+
+      chooseState(target, 'attention');
+
+      expect(shownLabels(target)).toEqual(['Bad']);
 
       void unmount(component);
     });

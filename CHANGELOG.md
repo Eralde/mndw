@@ -24,6 +24,10 @@ A part with nothing in it is left out.
   Install button no longer moves while the plugin downloads.
 - An uploaded plugin archive that matches one in the active plugin repository is now recorded as coming from that
   repository, with its author, so its later repository updates follow the same rules.
+- Settings → Plugins shows **Update to {version}** on an installed plugin that has a newer version in the plugin
+  repository, and the number of such updates above the list. If the repository withdrew the installed version, the
+  plugin's row says so and why (marked when the reason is security) and offers the update, if there is one, or to
+  disable the plugin.
 
 ### For plugin authors
 

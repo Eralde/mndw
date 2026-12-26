@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
-import {backendStopDetails, controllerTokenIssue, deriveRowStatus} from './plugin-row-model.js';
+import {backendStopDetails, controllerTokenIssue, deriveRowStatus, withdrawnView} from './plugin-row-model.js';
 
 type Runtime = NonNullable<PluginListEntry['runtime']>;
 
@@ -293,5 +293,35 @@ describe('backendStopDetails', () => {
 
     expect(backendStopDetails(item, stopped.error)).toEqual({stderr: ['x']});
     expect(backendStopDetails(item, 'another reason')).toEqual({error: stopped.error, stderr: ['x']});
+  });
+});
+
+describe('withdrawnView', () => {
+  const registry = {source: 'registry'} as Partial<PluginListEntry>;
+
+  it('is absent unless the repository withdrew the installed version', () => {
+    expect(withdrawnView(entry({...registry, repositoryUpdate: {version: '1.1.0', reviewRequired: false}})))
+      .toBeUndefined();
+  });
+
+  it('carries the installed version, the reason, the security flag and the newer version when there is one', () => {
+    const withdrawn = {reason: 'Corrupts the saved settings', security: true};
+
+    expect(withdrawnView(entry({...registry, version: '2.0.0', withdrawn}))).toEqual({
+      version: '2.0.0',
+      reason: 'Corrupts the saved settings',
+      security: true,
+      newerVersion: undefined,
+    });
+    expect(
+      withdrawnView(entry({...registry, withdrawn, repositoryUpdate: {version: '2.0.1', reviewRequired: false}}))
+        ?.newerVersion,
+    ).toBe('2.0.1');
+  });
+
+  it('drops control and bidi characters from the reason', () => {
+    const view = withdrawnView(entry({...registry, withdrawn: {reason: 'Bad\u202E build\u0007', security: false}}));
+
+    expect(view?.reason).toBe('Bad build');
   });
 });

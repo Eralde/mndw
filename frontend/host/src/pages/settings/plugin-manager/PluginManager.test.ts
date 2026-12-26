@@ -112,7 +112,8 @@ async function mountManager(
 
   const component = mount(PluginManager, {target, context, props: {client, ...capabilities}});
 
-  await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
+  // The check that runs on opening reads the list once more when it ends, so the first read is not the only one.
+  await vi.waitFor(() => expect(client.listPlugins.mock.calls.length).toBeGreaterThan(0));
   flushSync();
 
   return {component, target};
@@ -553,6 +554,8 @@ describe('PluginManager', () => {
     const refreshed = deferred<PluginListEntry[]>();
     const client = clientWith([]);
 
+    // The check that runs when the manager opens would read the list too; this test is about two reads in flight.
+    client.refreshRepository.mockReturnValue(new Promise(() => undefined));
     client.listPlugins
       .mockReturnValueOnce(initial.promise)
       .mockReturnValueOnce(refreshed.promise);
@@ -607,6 +610,9 @@ describe('PluginManager', () => {
 
     client.disablePlugin = disablePlugin;
     client.approvePlugin = approvePlugin;
+
+    // The check that runs when the manager opens would add a list read; this test counts the mutations' reads.
+    client.refreshRepository.mockReturnValue(new Promise(() => undefined));
 
     const {component, target} = await mountManager(client);
     const toggle = target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle');
@@ -785,6 +791,8 @@ describe('PluginManager', () => {
     const client = clientWith([initial]);
 
     client.setPluginCapability.mockRejectedValue(new MgmtError('socket down', 'RCI_SOCKET_START_FAILED'));
+    // The check that runs when the manager opens would take one of the two answers below.
+    client.refreshRepository.mockReturnValue(new Promise(() => undefined));
     client.listPlugins.mockResolvedValueOnce([initial]).mockResolvedValueOnce([granted]);
 
     const {component, target} = await mountManager(
@@ -998,6 +1006,10 @@ describe('PluginManager', () => {
 
       try {
         const client = clientWith([withPendingUpdate(loaded)]);
+
+        // The check that runs when the manager opens would use up the one reload answer queued above.
+        client.refreshRepository.mockReturnValue(new Promise(() => undefined));
+
         const {component, target} = await mountManager(client);
         const updated = [plugin({name, version: '1.1.0'})];
 
@@ -2055,6 +2067,55 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
+    it('reads the installed list once after each finished check, and the read starts no new check', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountWithCatalog(client, ['sample-widget']);
+
+      await vi.waitFor(() => expect(client.refreshRepository.mock.calls).toHaveLength(1));
+      // The first check ends with one list read of its own, after the read the manager made on opening.
+      await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(2));
+
+      target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+      await vi.waitFor(() => expect(client.refreshRepository.mock.calls).toHaveLength(2));
+      await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(3));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(client.listPlugins.mock.calls).toHaveLength(3);
+      expect(client.refreshRepository.mock.calls).toHaveLength(2);
+
+      void unmount(component);
+    });
+
+    it('stages a row\'s repository update through the install path and opens the update dialog', async () => {
+      const row = plugin({
+        name: 'sample-page',
+        label: 'Sample page',
+        source: 'registry',
+        repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+      });
+      const client = clientWith([row]);
+
+      client.installFromRepository.mockResolvedValue({status: 'update', entry: withPendingUpdate(row)});
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__update')).not.toBeNull());
+      expect(client.installFromRepository.mock.calls).toHaveLength(0);
+
+      target.querySelector<HTMLElement>('.mndw-installed__update')?.click();
+
+      await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toEqual([['sample-page', '1.1.0']]));
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval__deny')).not.toBeNull());
+      // The focus trap takes the dialog a frame after it opens.
+      await nextFrame();
+      await nextFrame();
+      document.querySelector<HTMLElement>('.mndw-approval__deny')?.click();
+
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).toBeNull());
+
+      void unmount(component);
+    });
+
     it('installs the offered version and reveals the new row after a 201', async () => {
       const client = clientWith([plugin()]);
       const fresh = plugin({name: 'sample-widget', label: 'Sample widget'});
@@ -2131,11 +2192,11 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('keeps the plain install wording for a plugin from this repository', async () => {
+    it('words the button "Update to" for a plugin installed from this repository', async () => {
       const client = clientWith([plugin()]);
       const {component, target} = await mountWithCatalog(client, ['sample-page']);
 
-      expect(installButton(target, 'sample-page').textContent).toContain('Install 0.2.0');
+      expect(installButton(target, 'sample-page').textContent).toContain('Update to 0.2.0');
       expect(target.querySelector('.mndw-catalog [data-name="sample-page"]')?.textContent).not.toContain(
         'another repository',
       );

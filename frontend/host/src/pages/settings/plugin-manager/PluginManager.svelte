@@ -229,7 +229,8 @@ async function load(): Promise<void> {
   }
 }
 
-async function refresh(): Promise<boolean> {
+/** `reloadCatalog: false` is for a caller that has just read the stored catalog itself. */
+async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean> {
   const request = ++latestRequest;
   let reloadRequired = false;
 
@@ -243,7 +244,10 @@ async function refresh(): Promise<boolean> {
 
       clearSatisfiedNotices(listed);
       // Installing, updating or deleting changes what the catalog row offers; this reads the stored copy only.
-      void catalog?.reload();
+      if (options.reloadCatalog !== false) {
+        void catalog?.reload();
+      }
+
       const sync = syncPlugins(listed);
 
       services.router.refresh(services.registry);
@@ -707,6 +711,7 @@ onMount(() => {
       {client}
       busy={uploadBusy}
       onInstall={installFromCatalog}
+      onChecked={() => void refresh({reloadCatalog: false})}
     />
 
     {#if loading}
@@ -885,6 +890,8 @@ onMount(() => {
         onRequestUpload={() => void uploader?.reveal()}
         onRefresh={() => void refresh()}
         onKeepNotice={keepNotice}
+        onUpdate={installFromCatalog}
+        installBusy={uploadBusy}
       />
     {/if}
   </div>

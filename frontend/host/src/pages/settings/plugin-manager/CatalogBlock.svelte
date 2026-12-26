@@ -20,9 +20,14 @@ interface Props {
   busy: boolean;
   /** Resolves when the whole install is over, including the approval dialog; `error` is why it failed. */
   onInstall: (name: string, version: string) => Promise<{error?: string}>;
+  /**
+   * Called once after the latest check the daemon answered, whatever its result: the parent reloads the installed
+   * list so its rows see the stored index again. Not called when the request itself failed.
+   */
+  onChecked?: () => void;
 }
 
-let {client, busy, onInstall}: Props = $props();
+let {client, busy, onInstall, onChecked = () => {}}: Props = $props();
 const services = getHostServices();
 const hostT = services.locale.hostT;
 
@@ -119,9 +124,13 @@ async function checkNow(force = false): Promise<void> {
   checking = true;
   checkError = '';
 
+  let finished = true;
+
   try {
     await client.refreshRepository();
   } catch (caught) {
+    finished = false;
+
     if (!destroyed && run === latestCheck) {
       checkError = formatError(caught);
     }
@@ -136,6 +145,12 @@ async function checkNow(force = false): Promise<void> {
   }
 
   await reload();
+
+  // The daemon reports a repository it could not reach as a result of a finished check, and keeps the stored copy;
+  // either way the rows read the stored index again, once, for the check that is the latest.
+  if (finished && run === latestCheck && !destroyed) {
+    onChecked();
+  }
 }
 
 /** A saved setting empties the old catalog; one check and one read bring the new repository's. */

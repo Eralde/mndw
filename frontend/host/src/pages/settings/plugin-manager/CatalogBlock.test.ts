@@ -31,6 +31,7 @@ interface Mounted {
   refreshRepository: Mock<() => Promise<unknown>>;
   setRepositorySettings: Mock<(settings: unknown) => Promise<RepositoryStatus>>;
   onInstall: Mock<(name: string, version: string) => Promise<{error?: string}>>;
+  onChecked: Mock<() => void>;
 }
 
 async function mountBlock(
@@ -48,6 +49,7 @@ async function mountBlock(
   const refreshRepository = vi.fn(() => Promise.resolve({}));
   const setRepositorySettings = vi.fn((_settings: unknown) => Promise.resolve(status));
   const onInstall = vi.fn((_name: string, _version: string) => Promise.resolve({}));
+  const onChecked = vi.fn();
   const target = document.createElement('div');
 
   document.body.appendChild(target);
@@ -63,7 +65,7 @@ async function mountBlock(
     {
       target,
       context,
-      props: {client, busy: props.busy ?? false, onInstall},
+      props: {client, busy: props.busy ?? false, onInstall, onChecked},
     },
   ) as Mounted['component'];
 
@@ -72,7 +74,7 @@ async function mountBlock(
   );
   await vi.waitFor(() => expect(target.querySelector('.mndw-catalog__check')?.hasAttribute('disabled')).toBe(false));
 
-  return {component, target, getRepositoryCatalog, refreshRepository, setRepositorySettings, onInstall};
+  return {component, target, getRepositoryCatalog, refreshRepository, setRepositorySettings, onInstall, onChecked};
 }
 
 const settle = (): Promise<void> => new Promise((resolveSettle) => setTimeout(resolveSettle, 50));
@@ -119,6 +121,28 @@ describe('CatalogBlock', () => {
 
     expect(getRepositoryCatalog).toHaveBeenCalledOnce();
     expect(refreshRepository).toHaveBeenCalledOnce();
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('tells the parent once when a check finishes, and not when the check could not run or a read repeats', async () => {
+    const {component, target, refreshRepository, onChecked} = await mountBlock(['sample-widget']);
+
+    await vi.waitFor(() => expect(onChecked).toHaveBeenCalledOnce());
+    await component.reload();
+
+    expect(onChecked).toHaveBeenCalledOnce();
+
+    refreshRepository.mockRejectedValueOnce(new Error('daemon down'));
+    target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+    await vi.waitFor(() => expect(refreshRepository).toHaveBeenCalledTimes(2));
+    await settle();
+
+    expect(onChecked).toHaveBeenCalledOnce();
+
+    target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+    await vi.waitFor(() => expect(onChecked).toHaveBeenCalledTimes(2));
 
     void unmount(component);
     target.remove();
@@ -337,6 +361,34 @@ describe('CatalogBlock', () => {
 
     expect(refreshRepository).toHaveBeenCalledOnce();
     expect(listedNames(target)).toEqual(['sample-backend']);
+
+    void unmount(component);
+  });
+
+  it('tells the parent only for the latest check when a saved setting checks while another check runs', async () => {
+    const {component, target, refreshRepository, getRepositoryCatalog, setRepositorySettings, onChecked} =
+      await mountBlock(
+        ['sample-widget'],
+        {result: 'not-configured'},
+      );
+    let finishFirst: (value: unknown) => void = () => undefined;
+
+    await vi.waitFor(() => expect(onChecked).toHaveBeenCalledOnce());
+    refreshRepository.mockReturnValueOnce(new Promise((resolveCheck) => (finishFirst = resolveCheck)));
+    target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+    await vi.waitFor(() => expect(refreshRepository).toHaveBeenCalledTimes(2));
+
+    await fillKeyAndSave(target);
+    await vi.waitFor(() => expect(setRepositorySettings).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(onChecked).toHaveBeenCalledTimes(2));
+    await settle();
+
+    getRepositoryCatalog.mockClear();
+    finishFirst({});
+    await vi.waitFor(() => expect(getRepositoryCatalog).toHaveBeenCalledOnce());
+    await settle();
+
+    expect(onChecked).toHaveBeenCalledTimes(2);
 
     void unmount(component);
   });

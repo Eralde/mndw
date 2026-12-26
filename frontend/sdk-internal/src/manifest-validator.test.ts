@@ -180,7 +180,11 @@ describe('manifest fixture corpus', () => {
         step: '1m',
         fields: [{name: 'up', unit: 'ratio'}, {name: 'rtt', unit: 'ms'}],
       },
-      {id: 'outages', kind: 'event', types: ['down', 'up']},
+      {
+        id: 'outages',
+        kind: 'event',
+        types: ['down', 'up'],
+      },
       {
         id: 'traffic',
         kind: 'counter',

@@ -370,26 +370,38 @@ const MAX_HISTORY_EVENT_TYPES = 32;
 const MAX_HISTORY_KEYS = 1024;
 const MAX_HISTORY_UNIT_LENGTH = 16;
 
-const historyIdSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/, {
-  message: 'must start with a lowercase letter and contain only lowercase letters, digits and hyphens (up to 32)',
-});
+const historyIdSchema = z.string().regex(
+  /^[a-z][a-z0-9-]{0,31}$/,
+  {
+    message: 'must start with a lowercase letter and contain only lowercase letters, digits and hyphens (up to 32)',
+  },
+);
 
-const historyFieldNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,31}$/, {
-  message: 'must start with a lowercase letter and contain only lowercase letters, digits and underscores (up to 32)',
-});
+const historyFieldNameSchema = z.string().regex(
+  /^[a-z][a-z0-9_]{0,31}$/,
+  {
+    message: 'must start with a lowercase letter and contain only lowercase letters, digits and underscores (up to 32)',
+  },
+);
 
-const historyFieldSchema = z.object({
-  name: historyFieldNameSchema.describe('Field name, for example "rx". Unique within the series.'),
-  unit: z.string()
-    .refine((value) => {
-      const codePointCount = Array.from(value).length;
+const historyFieldSchema = z.object(
+  {
+    name: historyFieldNameSchema.describe('Field name, for example "rx". Unique within the series.'),
+    unit: z.string()
+      .refine(
+        (value) => {
+          const codePointCount = Array.from(value).length;
 
-      return codePointCount >= 1 && codePointCount <= MAX_HISTORY_UNIT_LENGTH;
-    }, {message: `unit must contain between 1 and ${MAX_HISTORY_UNIT_LENGTH} Unicode code points`})
-    .meta({minLength: 1, maxLength: MAX_HISTORY_UNIT_LENGTH})
-    .optional()
-    .describe('Free-text unit label, for example "ms" or "bytes".'),
-}, {error: strictObjectError('history field')}).strict();
+          return codePointCount >= 1 && codePointCount <= MAX_HISTORY_UNIT_LENGTH;
+        },
+        {message: `unit must contain between 1 and ${MAX_HISTORY_UNIT_LENGTH} Unicode code points`},
+      )
+      .meta({minLength: 1, maxLength: MAX_HISTORY_UNIT_LENGTH})
+      .optional()
+      .describe('Free-text unit label, for example "ms" or "bytes".'),
+  },
+  {error: strictObjectError('history field')},
+).strict();
 
 const historyFieldsSchema = z.array(historyFieldSchema)
   .min(1, {message: 'a series must declare at least one field'})
@@ -428,56 +440,74 @@ const historySampledFields = {
   ...historyKeyFields,
 };
 
-const historyGaugeSeriesSchema = z.object({
-  kind: z.literal(HISTORY_KIND_GAUGE).describe(
-    'The plugin writes the current value; buckets keep avg, min, max, last and count.',
-  ),
-  ...historySampledFields,
-}, {error: strictObjectError('history series')}).strict()
+const historyGaugeSeriesSchema = z.object(
+  {
+    kind: z.literal(HISTORY_KIND_GAUGE).describe(
+      'The plugin writes the current value; buckets keep avg, min, max, last and count.',
+    ),
+    ...historySampledFields,
+  },
+  {error: strictObjectError('history series')},
+).strict()
   .superRefine(requireKeyedForMaxKeys);
 
-const historyCounterSeriesSchema = z.object({
-  kind: z.literal(HISTORY_KIND_COUNTER).describe(
-    'The plugin writes a cumulative value; buckets keep the sum of deltas.',
-  ),
-  ...historySampledFields,
-}, {error: strictObjectError('history series')}).strict()
+const historyCounterSeriesSchema = z.object(
+  {
+    kind: z.literal(HISTORY_KIND_COUNTER).describe(
+      'The plugin writes a cumulative value; buckets keep the sum of deltas.',
+    ),
+    ...historySampledFields,
+  },
+  {error: strictObjectError('history series')},
+).strict()
   .superRefine(requireKeyedForMaxKeys);
 
-const historyEventSeriesSchema = z.object({
-  kind: z.literal(HISTORY_KIND_EVENT).describe('The plugin writes single records; they are kept as they are.'),
-  id: historyIdSchema.describe('Series id, unique within the plugin.'),
-  types: z.array(historyIdSchema)
-    .min(1, {message: 'an event series must declare at least one type'})
-    .max(MAX_HISTORY_EVENT_TYPES, {
-      message: `an event series may declare at most ${MAX_HISTORY_EVENT_TYPES} types`,
-    })
-    .superRefine((types, ctx) => {
-      if (new Set(types).size !== types.length) {
-        ctx.addIssue({code: 'custom', message: 'history series contains duplicate event type'});
-      }
-    })
-    .describe('Event types the plugin may write.'),
-}, {error: strictObjectError('history series')}).strict();
+const historyEventSeriesSchema = z.object(
+  {
+    kind: z.literal(HISTORY_KIND_EVENT).describe('The plugin writes single records; they are kept as they are.'),
+    id: historyIdSchema.describe('Series id, unique within the plugin.'),
+    types: z.array(historyIdSchema)
+      .min(1, {message: 'an event series must declare at least one type'})
+      .max(
+        MAX_HISTORY_EVENT_TYPES,
+        {
+          message: `an event series may declare at most ${MAX_HISTORY_EVENT_TYPES} types`,
+        },
+      )
+      .superRefine((types, ctx) => {
+        if (new Set(types).size !== types.length) {
+          ctx.addIssue({code: 'custom', message: 'history series contains duplicate event type'});
+        }
+      })
+      .describe('Event types the plugin may write.'),
+  },
+  {error: strictObjectError('history series')},
+).strict();
 
-const historySeriesSchema = z.discriminatedUnion('kind', [
-  historyGaugeSeriesSchema,
-  historyCounterSeriesSchema,
-  historyEventSeriesSchema,
-]);
+const historySeriesSchema = z.discriminatedUnion(
+  'kind',
+  [
+    historyGaugeSeriesSchema,
+    historyCounterSeriesSchema,
+    historyEventSeriesSchema,
+  ],
+);
 
-const historySchema = z.object({
-  series: z.array(historySeriesSchema)
-    .min(1, {message: 'history.series must contain at least one series'})
-    .max(MAX_HISTORY_SERIES, {message: `history.series may contain at most ${MAX_HISTORY_SERIES} series`})
-    .superRefine((series, ctx) => {
-      const ids = series.map((entry) => entry.id);
+const historySchema = z.object(
+  {
+    series: z.array(historySeriesSchema)
+      .min(1, {message: 'history.series must contain at least one series'})
+      .max(MAX_HISTORY_SERIES, {message: `history.series may contain at most ${MAX_HISTORY_SERIES} series`})
+      .superRefine((series, ctx) => {
+        const ids = series.map((entry) => entry.id);
 
-      if (new Set(ids).size !== ids.length) {
-        ctx.addIssue({code: 'custom', message: 'history.series contains duplicate id'});
-      }
-    }),
-}, {error: strictObjectError('history')}).strict();
+        if (new Set(ids).size !== ids.length) {
+          ctx.addIssue({code: 'custom', message: 'history.series contains duplicate id'});
+        }
+      }),
+  },
+  {error: strictObjectError('history')},
+).strict();
 
 const gridColumns = z.number()
   .int({message: 'gridColumns must be an integer'})

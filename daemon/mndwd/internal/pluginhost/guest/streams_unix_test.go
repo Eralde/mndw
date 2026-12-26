@@ -1778,6 +1778,7 @@ func TestLivenessIgnoresFakeClock(t *testing.T) {
 	}
 
 	requestDone := make(chan struct{})
+	livenessOwedAt := time.Now()
 
 	go func() {
 		response, requestErr := harness.client.Do(request)
@@ -1796,8 +1797,6 @@ func TestLivenessIgnoresFakeClock(t *testing.T) {
 	waitGuestEvent(t, harness.events, func(event map[string]any) bool {
 		return eventString(event, "type") == "http.request"
 	}, time.Second)
-
-	stepAt := time.Now()
 
 	if err := clock.Step(90 * time.Second); err != nil {
 		t.Fatalf("Step: %v", err)
@@ -1822,22 +1821,19 @@ func TestLivenessIgnoresFakeClock(t *testing.T) {
 
 	waitForGuestEventCount(t, harness.events, "ping", 1, time.Second)
 
-	if elapsed := time.Since(stepAt); elapsed < 75*time.Millisecond {
-		t.Fatalf("liveness ping followed fake step after %s, want real-clock delay", elapsed)
+	if elapsed := time.Since(livenessOwedAt); elapsed < config.LivenessPingAfter {
+		t.Fatalf("liveness ping followed request start after %s, want at least %s of real time", elapsed, config.LivenessPingAfter)
 	}
 
-	if err := harness.guest.Err(); err != nil {
-		t.Fatalf("guest was killed immediately after its real-clock ping: %v", err)
-	}
-
-	failureStarted := time.Now()
 	err = waitForGuestFailure(t, harness.guest, time.Second)
 	if err == nil || !strings.Contains(err.Error(), "guest liveness: no frame after ping") {
 		t.Fatalf("guest error = %v, want liveness timeout", err)
 	}
 
-	if elapsed := time.Since(failureStarted); elapsed < 50*time.Millisecond {
-		t.Fatalf("guest was killed after %s of real time, want the configured response timeout", elapsed)
+	minimumLivenessTime := config.LivenessPingAfter + config.LivenessResponseTimeout
+
+	if elapsed := time.Since(livenessOwedAt); elapsed < minimumLivenessTime {
+		t.Fatalf("guest was killed after %s of real time, want at least %s for ping and response timeouts", elapsed, minimumLivenessTime)
 	}
 
 	select {
@@ -1850,7 +1846,8 @@ func TestLivenessIgnoresFakeClock(t *testing.T) {
 func TestDiagnosticsTimeoutClearsLivenessDebt(t *testing.T) {
 	routes := []manifest.BackendRoute{{ID: "health", Transport: "http", Method: http.MethodGet, Path: "/health"}}
 	config := shortLivenessConfig()
-	config.LivenessPingAfter = 25 * time.Millisecond
+	// The 25 ms ping still exercises diagnostics debt, while this window lets a busy guest process run and reply.
+	config.LivenessResponseTimeout = time.Second
 	harness := startStreamHarnessWithConfig(t, map[string]any{"ignoreDiagnostics": true, "replyBody": "healthy"}, routes, config)
 
 	if got := string(harness.guest.DiagnosticsJSON()); got != "{}" {

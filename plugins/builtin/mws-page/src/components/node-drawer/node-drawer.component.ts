@@ -15,6 +15,7 @@ import type {MndwChartSample, MndwInput, MndwSlider} from '@mndw/ui';
 import {MndwScrollbarDirective} from '@mndw/ui-angular';
 import {normalizeBridgeSegments, parseNodeEditState} from '../../api/node-edit-state';
 import {type BandLoadResult, type LoadSettings, isAboveThreshold} from '../../domain/mws/airtime-load';
+import {connectionLabelKey} from '../../domain/mws/client-connection';
 import type {MwsNode, MwsRadioPower, MwsUtilSeries} from '../../domain/mws/mws.types';
 import {alertDetailText} from '../../domain/mws/node-alert-text';
 import {type NodeAlert, computeNodeAlerts} from '../../domain/mws/node-alerts';
@@ -130,6 +131,7 @@ export class NodeDrawerComponent implements OnDestroy {
   private readonly rci = inject<PluginRciManager>(RCI_MANAGER);
   private readonly wlanConfig = inject(WlanConfigStore);
   /** Mock extenders have no recorded history, so the drawer leaves the section out (and reads nothing). */
+  protected readonly connectionLabelKey = connectionLabelKey;
   protected readonly showHistory = inject(MWS_MOCK_OPTIONS).mode === 'live';
   protected readonly settingsStore = inject(NodeSettingsStore);
   private readonly nodeSettings = viewChild(NodeSettingsComponent);

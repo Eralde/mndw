@@ -20,7 +20,7 @@
         </div>
         <div class="detail-pair">
           <dt>{{ t('drawer.client-link') }}</dt>
-          <dd>{{ current.client.wired ? t('clients.wired') : t('clients.wireless') }}</dd>
+          <dd>{{ t(connectionLabelKey(current.client.connection)) }}</dd>
         </div>
         <div class="detail-pair">
           <dt>{{ t('drawer.client-uptime') }}</dt><dd>{{ uptime(current.client.uptime) }}</dd>

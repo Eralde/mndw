@@ -10,7 +10,9 @@ const client = (name: string, overrides: Partial<MwsClient> = {}): MwsClient => 
     ip: null,
     uptime: null,
     lastSeen: null,
-    wired: false,
+    connection: 'wifi',
+    port: null,
+    speed: null,
     active: true,
     ...overrides,
   };

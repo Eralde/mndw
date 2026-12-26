@@ -1,3 +1,4 @@
+import {connectionSortRank} from '../../domain/mws/client-connection';
 import type {MwsClient, MwsNode} from '../../domain/mws/mws.types';
 
 export interface ClientRow {
@@ -143,7 +144,7 @@ function compareRows(left: ClientRow, right: ClientRow, key: SortKey): number {
   }
 
   if (key === 'link') {
-    return compareNumbers(Number(right.client.wired), Number(left.client.wired));
+    return compareNumbers(connectionSortRank(left.client.connection), connectionSortRank(right.client.connection));
   }
 
   if (key === 'name') {

@@ -93,7 +93,7 @@
         <p class="client-limits-hint" [id]="bandHintId">{{ t('client-limits.band-hint') }}</p>
       </div>
     }
-    @if (details().client.wired) {
+    @if (details().client.connection === 'wired') {
       <p class="client-limits-note" data-client-limits="wired">{{ t('client-limits.wired') }}</p>
     }
   </section>

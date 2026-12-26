@@ -167,7 +167,9 @@ function toClient(host: DeviceHostRecord): MwsClient {
     ip: host.ip,
     uptime: host.uptime,
     lastSeen: host.lastSeen,
-    wired: host.wired,
+    connection: host.connection,
+    port: host.port,
+    speed: host.speed,
     active: host.active,
   };
 }

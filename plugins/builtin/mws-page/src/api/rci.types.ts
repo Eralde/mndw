@@ -59,8 +59,17 @@ export interface RawDeviceHost {
   uptime?: number;
   'last-seen'?: number;
   port?: string | number;
-  mws?: {cid?: string};
+  speed?: string | number;
+  ap?: string;
+  mld?: unknown;
+  mws?: {cid?: string; port?: string | number; speed?: string | number; ap?: string};
 }
+
+/**
+ * How a host reaches the network. `unknown` means the device reports neither a port nor an access point
+ * (an extender on Wi-Fi backhaul looks like this): the page does not guess.
+ */
+export type ClientConnection = 'wired' | 'wifi' | 'unknown';
 
 export interface RawBridgeInterface {
   mac?: string;
@@ -152,7 +161,11 @@ export interface DeviceHostRecord {
   ip: string | null;
   uptime: number | null;
   lastSeen: number | null;
-  wired: boolean;
+  connection: ClientConnection;
+  /** Port number on the node the host is cabled to (the extender when `mwsCid` is set); `null` unless wired. */
+  port: string | null;
+  /** Link speed in Mb/s of the cabled port; `null` when not reported. */
+  speed: number | null;
   active: boolean;
   mwsCid: string | null;
 }

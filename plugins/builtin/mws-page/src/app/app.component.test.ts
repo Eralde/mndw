@@ -597,7 +597,9 @@ describe('AppComponent', () => {
         ip: '192.168.1.23',
         uptime: 192,
         lastSeen: 12,
-        wired: false,
+        connection: 'wifi',
+        port: null,
+        speed: null,
         active: true,
       }],
     };

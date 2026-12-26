@@ -202,7 +202,9 @@ describe('MwsGraphComponent', () => {
       ip: null,
       uptime: null,
       lastSeen: null,
-      wired: false,
+      connection: 'wifi',
+      port: null,
+      speed: null,
       active: true,
     };
     const cases = [
@@ -399,7 +401,9 @@ describe('MwsGraphComponent', () => {
         ip: null,
         uptime: null,
         lastSeen: null,
-        wired: false,
+        connection: 'wifi',
+        port: null,
+        speed: null,
         active: true,
       }],
     };
@@ -797,7 +801,9 @@ describe('MwsGraphComponent', () => {
         ip: null,
         uptime: null,
         lastSeen: null,
-        wired: false,
+        connection: 'wifi',
+        port: null,
+        speed: null,
         active: true,
       }));
       controller.fw = '1.0';
@@ -1546,7 +1552,9 @@ describe('MwsGraphComponent', () => {
       ip: null,
       uptime: null,
       lastSeen: null,
-      wired: false,
+      connection: 'wifi',
+      port: null,
+      speed: null,
       active: true,
     }];
     fixture.componentRef.setInput('roots', [...roots]);

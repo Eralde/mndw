@@ -180,6 +180,7 @@
     "wireless": "беспроводное",
     "wired-short": "Кабель",
     "wireless-short": "Wi-Fi",
+    "unknown": "—",
     "pinned": "Только выбранные узлы",
     "pinned-nodes": "Только на узлах: {nodes}"
   },

@@ -180,6 +180,7 @@
     "wireless": "Wireless",
     "wired-short": "Cable",
     "wireless-short": "Wi-Fi",
+    "unknown": "—",
     "pinned": "Limited to chosen nodes",
     "pinned-nodes": "Limited to nodes: {nodes}"
   },

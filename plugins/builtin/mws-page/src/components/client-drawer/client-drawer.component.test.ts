@@ -58,7 +58,9 @@ function makeDetails(
     ip: '192.168.1.23',
     uptime: 1483,
     lastSeen: 12,
-    wired: false,
+    connection: 'wifi',
+    port: null,
+    speed: null,
     active: true,
     ...clientOverrides,
   };
@@ -356,12 +358,25 @@ describe('ClientDrawerComponent', () => {
   });
 
   it('shows offline and connected-now node chips and the wired-client note', async () => {
-    const fixture = await render(false, {wired: true}, {isOnline: false});
+    const fixture = await render(false, {connection: 'wired'}, {isOnline: false});
     const text = fixture.nativeElement.textContent as string;
 
     expect(text).toContain('offline');
     expect(fixture.nativeElement.querySelector('[data-chip="current"]')).toBeNull();
     expect(text).toContain('Applies when the client connects over Wi-Fi.');
+  });
+
+  it('shows an unreported connection as a dash, without the wired-client note', async () => {
+    const fixture = await render(true, {connection: 'unknown'});
+    const text = fixture.nativeElement.textContent as string;
+
+    const linkValue = ([...fixture.nativeElement.querySelectorAll('.detail-pair')] as HTMLElement[])
+      .find((pair) => pair.querySelector('dt')?.textContent?.trim() === 'Link')
+      ?.querySelector('dd')?.textContent?.trim();
+
+    expect(linkValue).toBe('—');
+    expect(text).not.toContain('Wireless');
+    expect(text).not.toContain('Applies when the client connects over Wi-Fi.');
   });
 
   it('updates the offline chip when live topology changes while the drawer stays open', async () => {
@@ -546,7 +561,7 @@ describe('ClientDrawerComponent', () => {
   });
 
   it('does not confirm when a wired client unchecks its current node', async () => {
-    const fixture = await render(true, {wired: true});
+    const fixture = await render(true, {connection: 'wired'});
 
     query.mockImplementationOnce((paths: readonly {path: string}[]) =>
       Promise.resolve(queryAnswers(paths, {

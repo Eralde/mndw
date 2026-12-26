@@ -24,6 +24,7 @@ import {validateNodeName} from '../../api/node-name';
 import {type ClientLimitsRead, ClientLimitsStore, expectedClientLimits, sameValues} from './client-limits.store';
 import {ClientLimitsComponent} from './client-limits.component';
 import type {ClientDetails} from '../../client-details-source';
+import {connectionLabelKey} from '../../domain/mws/client-connection';
 import {DASH, formatUptime} from '../../format';
 import {MwsDataService} from '../../services/mws-data.service';
 import {type ClientSettingsChanges, type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
@@ -102,6 +103,7 @@ export class ClientDrawerComponent implements OnDestroy {
   private destroyed = false;
 
   public readonly details = input<ClientDetails | null>(null);
+  protected readonly connectionLabelKey = connectionLabelKey;
   protected nameDraft = '';
   protected staticIpDraft = '';
   protected readonly loadState = signal<ClientSettingsLoadState>('loading');
@@ -298,7 +300,7 @@ export class ClientDrawerComponent implements OnDestroy {
       if (
         changes.zone !== undefined
         && current.connected
-        && !current.client.wired
+        && current.client.connection !== 'wired'
         && currentNode !== undefined
         && !changes.zone.chosen.includes(currentNode.cid)
       ) {

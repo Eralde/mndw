@@ -58,12 +58,8 @@
       }
     </ng-template>
     <ng-template mndwCell="link" [mndwCellRows]="rows" let-row>
-      <span class="link-badge" [class.wired]="row.client.wired">
-        {{
-          row.client.wired
-            ? t(compact() ? 'clients.wired-short' : 'clients.wired')
-            : t(compact() ? 'clients.wireless-short' : 'clients.wireless')
-        }}
+      <span class="link-badge" [class.wired]="row.client.connection === 'wired'">
+        {{ t(connectionLabelKey(row.client.connection, compact())) }}
       </span>
     </ng-template>
   </mndw-table>

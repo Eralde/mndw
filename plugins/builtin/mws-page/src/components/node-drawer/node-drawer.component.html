@@ -257,8 +257,8 @@
                   <td>{{ dash(client.ip) }}</td>
                   <td>{{ client.mac }}</td>
                   <td>
-                    <span class="link-badge" [class.wired]="client.wired">
-                      {{ client.wired ? t('clients.wired') : t('clients.wireless') }}
+                    <span class="link-badge" [class.wired]="client.connection === 'wired'">
+                      {{ t(connectionLabelKey(client.connection)) }}
                     </span>
                   </td>
                   <td>{{ uptime(client.uptime) }}</td>

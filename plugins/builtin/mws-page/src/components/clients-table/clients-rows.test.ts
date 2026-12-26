@@ -9,7 +9,18 @@ function client(
   uptime: number | null,
   wired: boolean,
 ): MwsClient {
-  return {mac, name, registered: false, ip, uptime, lastSeen: null, wired, active: true};
+  return {
+    mac,
+    name,
+    registered: false,
+    ip,
+    uptime,
+    lastSeen: null,
+    connection: wired ? 'wired' : 'wifi',
+    port: null,
+    speed: null,
+    active: true,
+  };
 }
 
 function node(id: string, name: string, clients: MwsClient[] = [], children: MwsNode[] = []): MwsNode {
@@ -95,8 +106,25 @@ describe('client row sorting', () => {
   });
 
   it('sorts links with wired first in ascending order and wireless first in descending order', () => {
-    expect(sortRows(rows, 'link', 'asc').map((row) => row.client.wired)).toEqual([true, true, false, false]);
-    expect(sortRows(rows, 'link', 'desc').map((row) => row.client.wired)).toEqual([false, false, true, true]);
+    expect(sortRows(rows, 'link', 'asc').map((row) => row.client.connection)).toEqual([
+      'wired',
+      'wired',
+      'wifi',
+      'wifi',
+    ]);
+    expect(sortRows(rows, 'link', 'desc').map((row) => row.client.connection)).toEqual([
+      'wifi',
+      'wifi',
+      'wired',
+      'wired',
+    ]);
+  });
+
+  it('puts clients with an unreported connection after Wi-Fi when sorting links ascending', () => {
+    const unknown = {...client('client-9', 'Zeta', null, 5, false), connection: 'unknown' as const};
+    const mixed = buildClientRows([node('root-c', 'Root-C', [unknown, client('client-8', 'Eta', null, 6, false)])]);
+
+    expect(sortRows(mixed, 'link', 'asc').map((row) => row.client.connection)).toEqual(['wifi', 'unknown']);
   });
 
   it('sorts IP addresses numerically by octet and keeps null last', () => {

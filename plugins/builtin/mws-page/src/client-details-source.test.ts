@@ -11,7 +11,9 @@ function client(name: string, mac = '02:7D:4A:91:C3:43'): MwsClient {
     ip: '192.168.1.23',
     uptime: 192,
     lastSeen: 12,
-    wired: false,
+    connection: 'wifi',
+    port: null,
+    speed: null,
     active: true,
   };
 }

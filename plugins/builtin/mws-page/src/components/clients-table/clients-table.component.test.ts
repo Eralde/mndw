@@ -17,7 +17,18 @@ import ruCatalog from '../../../i18n/ru.json';
 const tableScss = readFileSync('src/components/clients-table/clients-table.component.scss', 'utf8');
 
 function client(mac: string, name: string, ip: string | null, uptime: number | null, wired: boolean): MwsClient {
-  return {mac, name, registered: false, ip, uptime, lastSeen: null, wired, active: true};
+  return {
+    mac,
+    name,
+    registered: false,
+    ip,
+    uptime,
+    lastSeen: null,
+    connection: wired ? 'wired' : 'wifi',
+    port: null,
+    speed: null,
+    active: true,
+  };
 }
 
 function node(id: string, name: string, clients: MwsClient[] = []): MwsNode {
@@ -239,6 +250,22 @@ describe('MwsClientsTableComponent', () => {
     await settle(table);
 
     expect(table.querySelector('.client-meta')?.textContent?.trim()).toBe('Node A · 10.0.0.2');
+  });
+
+  it('shows a dash for a client whose connection is unknown, in wide and compact mode', async () => {
+    const unknown = {...client('client-9', 'Zeta', null, 5, false), connection: 'unknown' as const};
+    const fixture = render([node('node-a', 'Node A', [unknown])]);
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    expect([...table.querySelectorAll('.link-badge')].map((badge) => badge.textContent?.trim())).toEqual(['—']);
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+    await settle(table);
+
+    expect([...table.querySelectorAll('.link-badge')].map((badge) => badge.textContent?.trim())).toEqual(['—']);
   });
 
   it('uses short link labels only in compact mode in both catalogs', async () => {

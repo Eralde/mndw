@@ -14,6 +14,7 @@ import {
 } from '@angular/core';
 import {type Column, type MndwInput, type MndwSortChangeDetail, type SortState, column} from '@mndw/ui';
 import {MndwCellDirective, MndwTableDirective} from '@mndw/ui-angular';
+import {connectionLabelKey, connectionSortRank} from '../../domain/mws/client-connection';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {DASH} from '../../format';
 import {ClientZonesStore} from '../../services/client-zones.store';
@@ -49,6 +50,7 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
   public readonly clientActivated = output<string>();
   public readonly compact = signal(false);
 
+  protected readonly connectionLabelKey = connectionLabelKey;
   protected readonly search = signal('');
   protected readonly sortKey = signal<SortKey>('name');
   protected readonly sortDir = signal<SortDir>('asc');
@@ -71,9 +73,9 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
     column<ClientRow>()({
       id: 'link',
       label: this.t('clients.link'),
-      accessor: (row) => row.client.wired,
+      accessor: (row) => connectionSortRank(row.client.connection),
       sortable: true,
-      comparator: (a, b) => Number(b) - Number(a),
+      comparator: (a, b) => Number(a) - Number(b),
     }),
     column<ClientRow>()({
       id: 'ip',
@@ -107,9 +109,9 @@ export class MwsClientsTableComponent implements OnDestroy, OnInit {
     column<ClientRow>()({
       id: 'link',
       label: this.t('clients.link'),
-      accessor: (row) => row.client.wired,
+      accessor: (row) => connectionSortRank(row.client.connection),
       sortable: true,
-      comparator: (a, b) => Number(b) - Number(a),
+      comparator: (a, b) => Number(a) - Number(b),
       width: '5.5rem',
     }),
   ] as Column<unknown>[];

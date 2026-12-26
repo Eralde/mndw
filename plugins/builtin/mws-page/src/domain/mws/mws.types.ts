@@ -1,4 +1,4 @@
-import type {FwUpdateSandbox, MwsMemberPort} from '../../api/rci.types';
+import type {ClientConnection, FwUpdateSandbox, MwsMemberPort} from '../../api/rci.types';
 import type {AirtimeLoadHistory} from './airtime-load';
 import type {NodeConnectionState} from './connection-state';
 
@@ -9,7 +9,11 @@ export interface MwsClient {
   ip: string | null;
   uptime: number | null;
   lastSeen: number | null;
-  wired: boolean;
+  connection: ClientConnection;
+  /** Port on the node the client sits under (the extender for a client cabled to one); `null` unless wired. */
+  port: string | null;
+  /** Mb/s of that port; `null` when not reported. */
+  speed: number | null;
   active: boolean;
 }
 

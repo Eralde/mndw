@@ -183,7 +183,9 @@ function createHost(index: number, extenderCount: number, members: MwsMemberReco
     ip: `192.168.1.${20 + index}`,
     uptime: 60 + index * 11,
     lastSeen: index % 3,
-    wired,
+    connection: wired ? 'wired' : 'wifi',
+    port: wired ? String(index % 4 + 1) : null,
+    speed: wired ? 1000 : null,
     active: index % 5 !== 0,
     mwsCid: member?.cid ?? null,
   };

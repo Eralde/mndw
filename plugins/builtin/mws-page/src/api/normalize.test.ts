@@ -15,6 +15,7 @@ import {
 
 const memberFixture = loadFixture<RawMwsMember[]>('show-mws-member.json');
 const deviceListFixture = loadFixture<{host: RawDeviceHost[]}>('show-device-list.json');
+const EXTENDER_CID = '1a2c4e6a-0000-4000-8000-0000000000a1';
 const macAddressCases = loadFixture<Array<{input: string; want: string | null}>>('mac-addresses.json');
 
 describe('normalizeMac / parentMacFromBridge', () => {
@@ -174,7 +175,7 @@ describe('normalizeDeviceHosts', () => {
     expect(hosts[0].mac).toBe('02:7d:4a:91:c3:43');
     expect(hosts[0].name).toBe('Client A');
     expect(hosts[0].registered).toBe(true);
-    expect(hosts[0].wired).toBe(true);
+    expect(hosts[0].connection).toBe('wired');
     expect(hosts[0].mwsCid).toBeNull();
   });
 
@@ -192,13 +193,18 @@ describe('normalizeDeviceHosts', () => {
     expect(hosts[1].registered).toBe(false);
   });
 
-  it('marks hosts without a top-level port as wireless', () => {
-    const hosts = normalizeDeviceHosts({
-      host: [{mac: 'aa:00:00:00:00:03', active: true, mws: {cid: 'some-cid'}}],
-    });
+  it('classifies a host by its port or access point and leaves the rest unknown', () => {
+    const hosts = normalizeDeviceHosts(loadFixture('show-device-list-connections.json'));
 
-    expect(hosts[0].wired).toBe(false);
-    expect(hosts[0].mwsCid).toBe('some-cid');
+    expect(hosts.map(({name, connection, mwsCid, port, speed}) => ({name, connection, mwsCid, port, speed}))).toEqual([
+      {name: 'Desktop PC', connection: 'wired', mwsCid: null, port: '2', speed: 1000},
+      {name: 'Hero 4G+', connection: 'wired', mwsCid: EXTENDER_CID, port: '0', speed: 1000},
+      {name: 'Work laptop', connection: 'wired', mwsCid: EXTENDER_CID, port: '0', speed: 100},
+      {name: 'Phone', connection: 'wifi', mwsCid: null, port: null, speed: null},
+      {name: 'Tablet', connection: 'wifi', mwsCid: EXTENDER_CID, port: null, speed: null},
+      {name: 'Laptop', connection: 'wifi', mwsCid: null, port: null, speed: null},
+      {name: 'Smart TV', connection: 'unknown', mwsCid: null, port: null, speed: null},
+    ]);
   });
 
   it('treats a kept host without mac as a parse failure', () => {

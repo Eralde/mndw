@@ -6,14 +6,14 @@
   <div class="summary-content">
     @if (summary(); as value) {
       <span class="summary-row">
-        <span class="summary-label">{{ t('widget.nodes') }}</span>
+        <span class="summary-label" [attr.title]="t('widget.nodes')">{{ t('widget.nodes') }}</span>
         <span class="summary-value" [class.summary-value--warning]="value.offline > 0">{{ value.online }} / {{ value.total }}</span>
       </span>
       <span class="summary-row">
-        <span class="summary-label">{{ t('widget.clients') }}</span>
+        <span class="summary-label" [attr.title]="t('widget.clients')">{{ t('widget.clients') }}</span>
         <span class="summary-value">{{ value.clients }}</span>
       </span>
-      @if (!compactSummary() && (value.updates > 0 || value.offline === 0)) {
+      @if (showProblemLine()) {
         <span class="problem-line" [class.problem-line--warning]="value.updates > 0">{{ problemLine(value) }}</span>
       }
     } @else if (data.state().kind === 'empty') {

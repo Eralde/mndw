@@ -12,6 +12,7 @@ import {loadFixture} from './fixtures/load';
 import {fakeBackend} from './test-support/fake-backend';
 import {HOST} from './test-support/mws-data-test-support';
 import enCatalog from '../i18n/en.json';
+import ruCatalog from '../i18n/ru.json';
 
 const fixtures: Array<{unmount(): void}> = [];
 const widgetStyles = readFileSync('src/components/mws-summary-widget/mws-summary-widget.component.scss', 'utf8');
@@ -40,7 +41,17 @@ describe('mws summary widget instance', () => {
     }
   });
 
-  it('shows node rows only when the tile fits them, without an mwsd request', async () => {
+  it('keeps both locale layouts inside 2-, 3-, and 4-column tile widths', () => {
+    expect(widgetStyles).toContain('grid-template-columns: minmax(0, max-content) max-content;');
+    expect(widgetStyles).toContain(
+      'grid-template-columns: minmax(0, max-content) max-content minmax(0, max-content) max-content;',
+    );
+    expect(widgetStyles).toContain('overflow: hidden auto;');
+    expect(widgetStyles).toContain('text-overflow: ellipsis;');
+    expect(widgetStyles).toContain('overflow-wrap: anywhere;');
+  });
+
+  it('switches summary layout at 2, 3, and 4 rows without an mwsd request', async () => {
     const memberFixture = loadFixture<RawMwsMember[]>('show-mws-member.json');
     let updateAvailable = true;
     let offlineMember = true;
@@ -71,11 +82,12 @@ describe('mws summary widget instance', () => {
       throw new Error(`unexpected RCI request: ${query.path}`);
     });
     const backend = fakeBackend(backendCall);
+    const i18n = createTestI18n(enCatalog);
     const fixture = createTestPluginContext({
       kind: 'widget',
-      tile: {size: {width: 480, height: 160, grid: {w: 3, h: 3}}},
+      tile: {size: {width: 220, height: 110, grid: {w: 3, h: 3}}},
       backend,
-      i18n: createTestI18n(enCatalog),
+      i18n,
       device: {
         info: {...HOST, deviceName: '', hasComponent: (name) => name === 'mws'},
         rci: {queue: queue as unknown as PluginRciManager['queue']},
@@ -99,27 +111,51 @@ describe('mws summary widget instance', () => {
 
     expect(el.querySelector('.mws-summary-card--compact')).toBeNull();
     expect(el.querySelector('.summary-value--warning')).not.toBeNull();
-    expect(el.querySelector('.problem-line')?.textContent?.trim()).toBe('Firmware update available: 1');
+    expect(el.querySelector('.problem-line')).toBeNull();
     expect(el.querySelector('.node-summary-table')).toBeNull();
 
-    fixture.setTileSize({width: 240, height: 50, grid: {w: 2, h: 2}});
-    await vi.waitFor(() => {
-      expect(el.querySelector('.mws-summary-card--compact')).not.toBeNull();
-    });
-    expect(el.querySelector('.problem-line')).toBeNull();
-    expect(el.querySelector('.summary-label')?.textContent?.trim()).toBe('Nodes online');
-    expect(el.querySelectorAll('.summary-label')[1]?.textContent?.trim()).toBe('Clients');
-    expect(el.querySelector('mndw-button')?.textContent?.trim()).toBe('Open MWS');
+    const columnWidth = 80;
+    const rowHeights = [{grid: 2, height: 50}, {grid: 3, height: 110}, {grid: 4, height: 170}];
+    const locales = [
+      {locale: 'en', catalog: enCatalog, nodes: 'Nodes online', clients: 'Clients', open: 'Open MWS',
+        update: 'Firmware update available: 1'},
+      {locale: 'ru', catalog: ruCatalog, nodes: 'Узлы в сети', clients: 'Клиенты', open: 'Открыть MWS',
+        update: 'Доступно обновление прошивки: 1'},
+    ];
 
-    fixture.setTileSize({width: 240, height: 110, grid: {w: 2, h: 3}});
-    await vi.waitFor(() => {
-      expect(el.querySelector('.mws-summary-card--compact')).not.toBeNull();
-    });
+    for (const locale of locales) {
+      i18n.setLocale(locale.locale, locale.catalog);
 
-    fixture.setTileSize({width: 480, height: 160, grid: {w: 3, h: 3}});
-    await vi.waitFor(() => {
-      expect(el.querySelector('.mws-summary-card--compact')).toBeNull();
-    });
+      for (const row of rowHeights) {
+        for (const columns of [2, 3, 4]) {
+          const width = columns * columnWidth - 20;
+
+          fixture.setTileSize({width, height: row.height, grid: {w: columns, h: row.grid}});
+          await vi.waitFor(() => {
+            expect(el.querySelectorAll('.summary-label')).toHaveLength(2);
+            expect(el.querySelector('.mws-summary-card--compact') !== null).toBe(row.grid === 2);
+          });
+
+          const labels = el.querySelectorAll('.summary-label');
+
+          expect(labels[0]?.textContent?.trim()).toBe(locale.nodes);
+          expect(labels[0]?.getAttribute('title')).toBe(locale.nodes);
+          expect(labels[1]?.textContent?.trim()).toBe(locale.clients);
+          expect(labels[1]?.getAttribute('title')).toBe(locale.clients);
+          expect(el.querySelector('mndw-button')?.textContent?.trim()).toBe(locale.open);
+          expect(el.querySelector('.node-summary-table')).toBeNull();
+          expect(el.querySelector('.summary-value--warning')).not.toBeNull();
+
+          if (row.grid === 4) {
+            expect(el.querySelector('.problem-line')?.textContent?.trim()).toBe(locale.update);
+          } else {
+            expect(el.querySelector('.problem-line')).toBeNull();
+          }
+        }
+      }
+    }
+
+    i18n.setLocale('en', enCatalog);
 
     fixture.setTileSize({width: 220, height: 400, grid: {w: 3, h: 7}});
     await vi.waitFor(() => {

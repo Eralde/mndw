@@ -48,7 +48,18 @@ export class MwsSummaryWidgetComponent implements OnInit {
   protected readonly compactSummary = computed<boolean>(() => {
     const size = this.tileSize();
 
-    return size?.layout === 'grid' && size.height !== null && size.height < 120;
+    return size?.layout === 'grid' && size.grid?.h === 2;
+  });
+  protected readonly showProblemLine = computed<boolean>(() => {
+    const summary = this.summary();
+
+    if (summary === null || (summary.updates === 0 && summary.offline > 0)) {
+      return false;
+    }
+
+    const size = this.tileSize();
+
+    return size?.layout !== 'grid' || size.height === null || size.height >= 132;
   });
   protected readonly showNodeTable = computed<boolean>(() => {
     const summary = this.summary();

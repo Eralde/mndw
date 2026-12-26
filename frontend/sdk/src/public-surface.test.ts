@@ -5,6 +5,7 @@ import {describe, expect, it} from 'vitest';
 import {
   MNDW_SCALE,
   type OverlayOpenOptions,
+  type PluginClients,
   type PluginContext,
   type PluginPolicies,
   PolicyWriteError,
@@ -336,5 +337,15 @@ describe('policy domain public surface', () => {
     expect(error).toBeInstanceOf(PolicyWriteError);
     expect(error).toMatchObject({name: 'PolicyWriteError', code: 'REFUSED', created: {1: 'Policy1'}});
     expect(Object.isFrozen(error.created)).toBe(true);
+  });
+});
+
+describe('clients domain public surface', () => {
+  it('returns a clients service only when the running host provides it', () => {
+    const service = {} as PluginClients;
+
+    expect(domainService({device: {}} as unknown as PluginContext, 'clients')).toBeUndefined();
+    expect(domainService({device: {domain: {}}} as unknown as PluginContext, 'clients')).toBeUndefined();
+    expect(domainService({device: {domain: {clients: service}}} as unknown as PluginContext, 'clients')).toBe(service);
   });
 });

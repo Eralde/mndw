@@ -40,6 +40,7 @@ import {type HostInfo, createDeviceInfoContext} from './device-info-context.js';
 import {createPluginLifetime, hostValue$} from './plugin-lifetime.js';
 import {createInterfacesFacade} from '../services/interfaces/interfaces-facade.js';
 import {createPoliciesFacade} from '../services/domain/policies/policies-facade.js';
+import {createClientsFacade} from '../services/domain/clients/clients-facade.js';
 import {type PluginNavigationRouter, createPluginNavigation} from './plugin-navigation.js';
 
 export type OverlayDispose = (reason?: 'plugin-unmount' | 'host-navigation') => void;
@@ -88,6 +89,7 @@ export type PluginContextServices =
     | 'rci'
     | 'interfaces'
     | 'policies'
+    | 'clients'
     | 'sessionExpiry'
     | 'theme'
     | 'tickerPool'
@@ -327,6 +329,14 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     {
       enumerable: true,
       value: createPoliciesFacade(services.policies, lifetime, abortController.signal),
+    },
+  );
+  Object.defineProperty(
+    deviceDomain,
+    'clients',
+    {
+      enumerable: true,
+      value: createClientsFacade(services.clients, lifetime, abortController.signal),
     },
   );
   Object.freeze(deviceDomain);

@@ -128,6 +128,7 @@ export default defineConfig({
             {text: 'RCI API', link: '/guides/rci-api'},
             {text: 'Network interfaces', link: '/guides/interfaces'},
             {text: 'Connection policies', link: '/guides/connection-policies'},
+            {text: 'Clients', link: '/guides/clients'},
             {text: 'RxJS for plugin authors', link: '/guides/rxjs'},
             {text: 'Async shapes in the context', link: '/guides/ctx-async'},
           ],

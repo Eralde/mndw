@@ -61,10 +61,13 @@ export interface Client {
   /** `active`. */
   readonly online: boolean;
   readonly link: ClientLink;
-  /** Seconds, as the device counts them; null when not reported. */
+  /** Seconds since the connection started; null when not reported. */
   readonly uptime: number | null;
+  /** Seconds ago when the client was first seen, counted at `readAt`; null when not reported. */
   readonly firstSeen: number | null;
+  /** Seconds ago when the client was last seen, counted at `readAt`; null when not reported. */
   readonly lastSeen: number | null;
+  /** Byte counters as the device reports them (`rxbytes`, `txbytes`); null when not reported. */
   readonly traffic: {readonly rx: number; readonly tx: number} | null;
   /** How mndwd last saw it connected. Never mixed into `link`. */
   readonly lastLink: RememberedLink | null;
@@ -81,7 +84,11 @@ export interface ClientsSnapshot {
   readonly readAt: number;
 }
 
-export type ClientsReadErrorCode = 'NO_ANSWER' | 'UNAVAILABLE' | 'SHAPE';
+/** Why a client list read failed. */
+export type ClientsReadErrorCode =
+  | 'NO_ANSWER' // The request failed or the device gave no reply.
+  | 'UNAVAILABLE' // Neither `show device-list` nor `show ip hotspot` answered with a client list.
+  | 'SHAPE'; // The reply was not `{host: [...]}`.
 
 export class ClientsReadError extends Error {
   /** @internal */
@@ -102,7 +109,11 @@ export class ClientsReadError extends Error {
   }
 }
 
-export type ClientActionErrorCode = 'INVALID_MAC' | 'REFUSED' | 'NO_ANSWER';
+/** Why a client action failed. */
+export type ClientActionErrorCode =
+  | 'INVALID_MAC' // The MAC address is not six colon-separated octets.
+  | 'REFUSED' // The device rejected the action; `reason` holds its message when one was sent.
+  | 'NO_ANSWER'; // The device did not answer or the request failed.
 
 export class ClientActionError extends Error {
   /** @internal */
@@ -137,10 +148,20 @@ export interface PluginClients {
   readonly snapshot: ClientsSnapshot | null;
   /** Emits each good snapshot read; does not poll by itself. */
   readonly snapshot$: Observable<ClientsSnapshot>;
-  /** Polls while subscribed and shares host reads across plugins. */
+  /**
+   * Polls while subscribed and shares host reads across plugins. Reads at the fastest watcher pace, clamped to
+   * 3 seconds..5 minutes (default 10 seconds), counted from the start of the last read; pauses while the tab is
+   * hidden and reads once on return.
+   */
   watch(options?: {readonly intervalMs?: number}): Observable<ClientsState>;
-  /** A fresh read, shared with any read in flight. */
+  /**
+   * A fresh read, shared with any read in flight. Rejects with `ClientsReadError`; the snapshot stays. An abort or
+   * the end of the plugin rejects with `AbortError`.
+   */
   refresh(options?: {readonly signal?: AbortSignal}): Promise<ClientsSnapshot>;
-  /** Asks the device to send a Wake on LAN packet (`ip hotspot wake`). */
+  /**
+   * Asks the device to send a Wake on LAN packet (`ip hotspot wake`). Rejects with `ClientActionError`; an abort or
+   * the end of the plugin rejects with `AbortError`.
+   */
   wake(mac: string, options?: {readonly signal?: AbortSignal}): Promise<void>;
 }

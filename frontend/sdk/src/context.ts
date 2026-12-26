@@ -12,7 +12,7 @@ import type {PluginEventFacade} from './event-schema.js';
 import type {PluginTimers} from './timers.js';
 import type {PluginToasts} from './toast.js';
 import type {MaybeAsync} from './maybe-async.js';
-import type {PluginDomain} from './policy-source.js';
+import type {PluginDomain} from './domain.js';
 import type {WidgetTile} from './tile.js';
 import type {PluginPage} from './page.js';
 import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';

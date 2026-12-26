@@ -32,6 +32,7 @@ const pluginContextServices = {
   rci: services.rci,
   interfaces: services.interfaces,
   policies: services.policies,
+  clients: services.clients,
   sessionExpiry: services.sessionExpiry,
   theme: services.theme,
   tickerPool: services.tickerPool,

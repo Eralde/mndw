@@ -1,5 +1,4 @@
 import type {Observable} from 'rxjs';
-import type {PluginContext} from './context.js';
 import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
 
 export interface PolicyMember {
@@ -222,22 +221,4 @@ export interface PluginPolicies {
     readonly inherited: boolean;
   };
   readonly limits: {readonly maxPolicies: number; readonly maxLabelLength: number};
-}
-
-/** Typed models of device settings, built by the host on RCI. `ctx.device.domain`. */
-export interface PluginDomain {
-  readonly policies: PluginPolicies;
-}
-
-/**
- * Returns a typed device service when the running host provides it. Call once at mount and show an "update mndw"
- * state when this returns `undefined`.
- */
-export function domainService<K extends keyof PluginDomain>(
-  ctx: PluginContext,
-  service: K,
-): PluginDomain[K] | undefined {
-  const domain = (ctx.device as {readonly domain?: Partial<PluginDomain>}).domain;
-
-  return domain?.[service];
 }

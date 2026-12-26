@@ -34,11 +34,12 @@ export type {
   PluginClients,
   RememberedLink,
 } from './client-source.js';
-export {domainService, PolicyWriteError} from './policy-source.js';
+export {domainService} from './domain.js';
+export type {PluginDomain} from './domain.js';
+export {PolicyWriteError} from './policy-source.js';
 export type {
   ConnectionPolicy,
   HostPolicyBinding,
-  PluginDomain,
   PluginPolicies,
   PolicyApplyOptions,
   PolicyApplyResult,

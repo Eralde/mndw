@@ -15,6 +15,7 @@ import {
 import {type RciService, createRciService} from './services/rci.service.js';
 import {type InterfacesService, createInterfacesService} from './services/interfaces/interfaces.service.js';
 import {type PoliciesService, createPoliciesService} from './services/domain/policies/policies.service.js';
+import {type ClientsService, createClientsService} from './services/domain/clients/clients.service.js';
 import {type TelemetryService, createTelemetryService} from './services/telemetry.service.js';
 import {
   type EventStreamService,
@@ -73,6 +74,7 @@ export interface HostServices {
   rci: RciService;
   interfaces: InterfacesService;
   policies: PoliciesService;
+  clients: ClientsService;
   telemetry: TelemetryService;
   telemetryGathering: TelemetryGatheringService;
   eventStream: EventStreamService;
@@ -152,6 +154,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   const rci = createRciService();
   const interfaces = createInterfacesService({rci: rci.driver});
   const policies = createPoliciesService({rci: rci.driver, interfaces});
+  const clients = createClientsService({rci: rci.driver, document: env.document});
 
   const runtimeEvents = createHostRuntimeEventsService({
     eventStream,
@@ -181,6 +184,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     rci,
     interfaces,
     policies,
+    clients,
     telemetry: createTelemetryService(fetchImpl),
     telemetryGathering: createTelemetryGatheringService({
       getTelemetry: () => mgmtClient.getTelemetry(),

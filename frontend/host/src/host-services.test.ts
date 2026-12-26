@@ -27,6 +27,7 @@ describe('host service composition', () => {
     expect(first.persistentRci).not.toBe(second.persistentRci);
     expect(first.telemetryGathering).not.toBe(second.telemetryGathering);
     expect(first.rci).not.toBe(second.rci);
+    expect(first.clients).not.toBe(second.clients);
     expect(first.overlay).not.toBe(second.overlay);
     expect(first.theme).not.toBe(second.theme);
     expect(first.tickerPool).not.toBe(second.tickerPool);

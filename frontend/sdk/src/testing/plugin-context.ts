@@ -35,6 +35,7 @@ import type {Ticker, TickerTick} from '../ticker.js';
 import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
 import {type TestInterfaces, type TestInterfacesOptions, createTestInterfaces} from './interfaces.js';
+import {type TestClients, type TestClientsOptions, createTestClients} from './clients.js';
 import {type TestPolicies, type TestPoliciesOptions, createTestPolicies} from './policies.js';
 import {type TestOverlay, type TestOverlayOptions, createTestOverlay} from './overlay.js';
 
@@ -106,8 +107,8 @@ export interface TestPluginContextOptions {
     rci?: Partial<Pick<PluginRciManager, PluginRciManagerMethod>>;
     /** Replies and `apply()` answer for `device.interfaces`; see {@link TestInterfacesOptions}. */
     interfaces?: TestInterfacesOptions;
-    /** Test source for `device.domain.policies`. Use `false` to model a host without `device.domain`. */
-    domain?: false | {policies?: TestPoliciesOptions};
+    /** Test sources for `device.domain` services. Use `false` to model a host without `device.domain`. */
+    domain?: false | {policies?: TestPoliciesOptions; clients?: TestClientsOptions};
   };
   timers?: {
     createTicker?: () => Ticker;
@@ -166,6 +167,8 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly interfaces: TestInterfaces;
   /** The fake behind `context.device.domain.policies`, when the fixture includes that service. */
   readonly policies: TestPolicies | undefined;
+  /** The fake behind `context.device.domain.clients`, when the fixture includes that service. */
+  readonly clients: TestClients | undefined;
   /** The `context.overlay` service: layers are mounted into the test DOM; list, close or cancel them from here. */
   readonly overlay: TestOverlay;
   /**
@@ -572,15 +575,20 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   const policies = domainOption === false || (domainOption !== undefined && domainOption.policies === undefined)
     ? undefined
     : createTestPolicies(domainOption?.policies, abortController.signal, ended);
+  const clients = domainOption === false || (domainOption !== undefined && domainOption.clients === undefined)
+    ? undefined
+    : createTestClients(domainOption?.clients, abortController.signal, ended);
+  const domain = Object.freeze({
+    ...(policies === undefined ? {} : {policies: policies.source}),
+    ...(clients === undefined ? {} : {clients: clients.source}),
+  });
   const device = Object.freeze(Object.assign(
     Object.create(null) as PluginContext['device'],
     {
       info: options.device?.info ?? createDeviceInfo(),
       rci: createRciManager(options.device?.rci),
       interfaces: interfaces.source,
-      ...(domainOption === false
-        ? {}
-        : {domain: Object.freeze(policies === undefined ? {} : {policies: policies.source})}),
+      ...(domainOption === false ? {} : {domain}),
     },
   ));
   const appearance = Object.create(null) as PluginContext['appearance'];
@@ -759,6 +767,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     toastCalls,
     interfaces: interfaces.fake,
     policies,
+    clients,
     overlay,
     requestLeave: async (): Promise<boolean> => {
       pendingLeave?.abort();

@@ -59,6 +59,7 @@ let gatheringValue: TelemetryGathering | null = null;
 const gatheringListeners = new Set<() => void>();
 const pluginContextServices: PluginContextServices = {
   ...hostServices,
+  clients: hostServices.clients,
   locale: hostServices.locale,
   palette: hostServices.palette,
   telemetry: hostServices.telemetry,
@@ -1255,6 +1256,23 @@ describe('createPluginContext device.domain.policies', () => {
     await expect(policies.refresh()).rejects.toMatchObject({name: 'AbortError'});
     await expect(policies.apply([{kind: 'delete', id: 'Policy0'}])).rejects.toMatchObject({name: 'AbortError'});
     await expect(policies.save()).rejects.toMatchObject({name: 'AbortError'});
+  });
+});
+
+describe('createPluginContext device.domain.clients', () => {
+  it('ends clients streams with the context and rejects later calls', async () => {
+    const handle = createPluginContext({entry: widgetEntry(), instanceId: 'clients:1', hostInfo, deviceInfo});
+    const {clients} = handle.context.device.domain;
+    const complete = vi.fn();
+
+    clients.snapshot$.subscribe({complete});
+    expect(complete).not.toHaveBeenCalled();
+
+    handle.dispose('plugin-unmount');
+
+    expect(complete).toHaveBeenCalledOnce();
+    await expect(clients.refresh()).rejects.toMatchObject({name: 'AbortError'});
+    await expect(clients.wake('02:00:00:00:00:01')).rejects.toMatchObject({name: 'AbortError'});
   });
 });
 

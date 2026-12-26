@@ -2,24 +2,8 @@ import type {PluginPolicies, PolicyApplyOptions, PolicyApplyResult, PolicySnapsh
 import {POLICY_LIMITS, effectiveFor, usersOf, validate} from '@mndw/sdk/internal/policy-rules';
 import {takeUntil} from 'rxjs';
 import type {PluginLifetime} from '../../../runtime/plugin-lifetime.js';
-import {abortError, combineSignals} from './policies-utils.js';
+import {abortError, withContextSignal} from './policies-utils.js';
 import type {PoliciesService} from './policies.service.js';
-
-function withContextSignal<T>(
-  contextSignal: AbortSignal,
-  optionsSignal: AbortSignal | undefined,
-  operation: (signal: AbortSignal | undefined) => Promise<T>,
-): Promise<T> {
-  const combined = combineSignals(contextSignal, optionsSignal);
-
-  try {
-    return operation(combined.signal).finally(() => combined.dispose());
-  } catch (error) {
-    combined.dispose();
-
-    return Promise.reject(error instanceof Error ? error : new Error('Policy operation failed.', {cause: error}));
-  }
-}
 
 /** `device.domain.policies` of one plugin context, forwarding to the shared host cache while that context lives. */
 export function createPoliciesFacade(

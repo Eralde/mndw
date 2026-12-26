@@ -9,8 +9,8 @@ const EXPECTED_CATEGORIES = {
   'net.dns_changed': 'internet',
   'wifi.client_join': 'wifi',
   'wifi.client_leave': 'wifi',
-  'wifi.extender_join': 'wifi',
-  'wifi.extender_leave': 'wifi',
+  'mws.extender_connected': 'mws',
+  'mws.extender_disconnected': 'mws',
   'usb.attached': 'storage',
   'usb.detached': 'storage',
   'fs.mounted': 'storage',
@@ -44,6 +44,8 @@ describe('event categories', () => {
     expect(matchesCategory('wan.connected', 'internet')).toBe(true);
     expect(matchesCategory('wan.connected', 'wifi')).toBe(false);
     expect(matchesCategory('wan.connected', 'all')).toBe(true);
+    expect(matchesCategory('mws.extender_connected', 'mws')).toBe(true);
+    expect(matchesCategory('mws.extender_connected', 'wifi')).toBe(false);
   });
 
   it('shows unknown topics only under All', () => {

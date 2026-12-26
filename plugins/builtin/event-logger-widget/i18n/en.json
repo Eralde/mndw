@@ -14,6 +14,7 @@
   "category.all": "All events",
   "category.internet": "Internet",
   "category.wifi": "Wi-Fi",
+  "category.mws": "MWS",
   "category.storage": "USB & storage",
   "category.router": "Router",
   "category.mndw": "mndw",
@@ -34,12 +35,16 @@
       "client_join_no_band": "Wi-Fi client joined: {mac}",
       "client_leave": "Wi-Fi client left: {mac} ({band})",
       "client_leave_no_band": "Wi-Fi client left: {mac}",
-      "extender_join": "Extender joined over Wi-Fi: {mac} ({band})",
-      "extender_join_no_band": "Extender joined over Wi-Fi: {mac}",
-      "extender_leave": "Extender left Wi-Fi: {mac} ({band})",
-      "extender_leave_no_band": "Extender left Wi-Fi: {mac}",
       "band_2_4": "2.4 GHz",
       "band_5": "5 GHz"
+    },
+    "mws": {
+      "extender_connected": "Extender connected: {mac}",
+      "extender_connected_wifi": "Extender joined over Wi-Fi: {mac} ({band})",
+      "extender_connected_wifi_no_band": "Extender joined over Wi-Fi: {mac}",
+      "extender_disconnected": "Extender disconnected: {mac}",
+      "extender_disconnected_wifi": "Extender left Wi-Fi: {mac} ({band})",
+      "extender_disconnected_wifi_no_band": "Extender left Wi-Fi: {mac}"
     },
     "firewall": {"rebuilt": "Firewall rebuilt: {table_type} {table}"},
     "usb": {

@@ -47,8 +47,9 @@ describe('event contract', () => {
       validEvent('wifi.client_join', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/AccessPoint0',
         band: '5GHz'}),
       validEvent('wifi.client_leave', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/AccessPoint0'}),
-      validEvent('wifi.extender_join', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/Backhaul0', band: '5GHz'}),
-      validEvent('wifi.extender_leave', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/Backhaul0'}),
+      validEvent('mws.extender_connected', 'log', {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi',
+        iface: 'WifiMaster1/Backhaul0', band: '5GHz'}),
+      validEvent('mws.extender_disconnected', 'log', {mac: 'aa:bb:cc:dd:ee:ff'}),
       validEvent('firewall.rebuilt', 'hook', {table_type: 'filter', table: 'inet'}),
       validEvent('usb.attached', 'hook', {device: '/dev/sda1', model: 'Disk', vendor: 'ACME', port: 'usb1'}),
       validEvent('usb.detached', 'hook', {device: '/dev/sda1', port: 'usb1'}),
@@ -149,7 +150,19 @@ describe('event contract', () => {
     ).toThrow();
   });
 
+  it('takes extender events from any link, requires the MAC and no longer knows the Wi-Fi extender topics', () => {
+    const wired = validEvent('mws.extender_connected', 'log', {mac: 'aa:bb:cc:dd:ee:ff', link: 'wired', name: 'Hall'});
+    const payload = {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/Backhaul0'};
+
+    expect(eventSchema.parse(wired)).toEqual(wired);
+    expect(() => eventSchema.parse(validEvent('mws.extender_disconnected', 'log', {link: 'wifi'}))).toThrow();
+    expect(() => eventSchema.parse(validEvent('mws.extender_connected', 'log', {...payload, extra: true}))).toThrow();
+    expect(() => eventSchema.parse(validEvent('wifi.extender_join', 'log', payload))).toThrow();
+    expect(() => eventSchema.parse(validEvent('wifi.extender_leave', 'log', payload))).toThrow();
+  });
+
   it('validates event capabilities', () => {
+    expect(eventCapabilitySchema.parse('events:mws')).toBe('events:mws');
     expect(eventCapabilitySchema.parse('events:*')).toBe('events:*');
     expect(eventCapabilitySchema.parse('events:wan,wifi,net')).toBe('events:wan,wifi,net');
     expect(() => eventCapabilitySchema.parse('events:WAN')).toThrow();

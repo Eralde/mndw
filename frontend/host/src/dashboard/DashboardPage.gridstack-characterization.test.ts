@@ -337,6 +337,16 @@ describe('DashboardPage real GridStack persistence characterization', () => {
     assertDesktopIdentity(activeTarget);
   });
 
+  it('publishes the tile margin the stylesheet reaches out by to line the outer tiles up with the toolbar', () => {
+    addAllWidgets();
+
+    const grid = activeTarget.querySelector<HTMLElement>('.grid-stack');
+
+    // global.css widens `.grid-stack` by these on both sides; they must stay GridStack's tile margin.
+    expect(grid?.style.getPropertyValue('--gs-item-margin-left')).toBe('10px');
+    expect(grid?.style.getPropertyValue('--gs-item-margin-right')).toBe('10px');
+  });
+
   it('preserves every added widget across immediate navigation teardown and remount', async () => {
     addAllWidgets();
 

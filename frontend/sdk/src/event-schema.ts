@@ -30,6 +30,19 @@ const stringPayload = <T extends z.ZodRawShape>(shape: T) => {
   return z.object(shape).strict();
 };
 
+// Shared by every source of extender events. `link` is "wifi" or "wired" (kept a free string so a new link kind
+// does not break consumers); `name` is the member name when the source knows it; `iface` and `band` only describe a
+// Wi-Fi backhaul link.
+const mwsExtenderPayload = () => {
+  return stringPayload({
+    mac: nonEmptyString,
+    link: nonEmptyString.optional(),
+    name: nonEmptyString.optional(),
+    iface: nonEmptyString.optional(),
+    band: nonEmptyString.optional(),
+  });
+};
+
 export const eventSchema = z.union([
   eventBranch(
     'wan.connected',
@@ -87,24 +100,8 @@ export const eventSchema = z.union([
       band: nonEmptyString.optional(),
     }),
   ),
-  eventBranch(
-    'wifi.extender_join',
-    'log',
-    stringPayload({
-      mac: nonEmptyString,
-      iface: nonEmptyString,
-      band: nonEmptyString.optional(),
-    }),
-  ),
-  eventBranch(
-    'wifi.extender_leave',
-    'log',
-    stringPayload({
-      mac: nonEmptyString,
-      iface: nonEmptyString,
-      band: nonEmptyString.optional(),
-    }),
-  ),
+  eventBranch('mws.extender_connected', 'log', mwsExtenderPayload()),
+  eventBranch('mws.extender_disconnected', 'log', mwsExtenderPayload()),
   eventBranch(
     'firewall.rebuilt',
     'hook',

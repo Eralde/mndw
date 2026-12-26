@@ -418,7 +418,7 @@
         },
         "topic": {
           "type": "string",
-          "const": "wifi.extender_join"
+          "const": "mws.extender_connected"
         },
         "source": {
           "type": "string",
@@ -428,6 +428,14 @@
           "type": "object",
           "properties": {
             "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "link": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
               "type": "string",
               "minLength": 1
             },
@@ -441,8 +449,7 @@
             }
           },
           "required": [
-            "mac",
-            "iface"
+            "mac"
           ],
           "additionalProperties": false
         }
@@ -470,7 +477,7 @@
         },
         "topic": {
           "type": "string",
-          "const": "wifi.extender_leave"
+          "const": "mws.extender_disconnected"
         },
         "source": {
           "type": "string",
@@ -480,6 +487,14 @@
           "type": "object",
           "properties": {
             "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "link": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
               "type": "string",
               "minLength": 1
             },
@@ -493,8 +508,7 @@
             }
           },
           "required": [
-            "mac",
-            "iface"
+            "mac"
           ],
           "additionalProperties": false
         }

@@ -36,6 +36,7 @@ const stringPayload = <T extends z.ZodRawShape>(shape: T) => {
 const mwsExtenderPayload = () => {
   return stringPayload({
     mac: nonEmptyString,
+    cid: nonEmptyString.optional(),
     link: nonEmptyString.optional(),
     name: nonEmptyString.optional(),
     iface: nonEmptyString.optional(),
@@ -87,8 +88,10 @@ export const eventSchema = z.union([
     'log',
     stringPayload({
       mac: nonEmptyString,
-      iface: nonEmptyString,
+      iface: nonEmptyString.optional(),
       band: nonEmptyString.optional(),
+      node: nonEmptyString.optional(),
+      node_name: nonEmptyString.optional(),
     }),
   ),
   eventBranch(
@@ -96,12 +99,87 @@ export const eventSchema = z.union([
     'log',
     stringPayload({
       mac: nonEmptyString,
-      iface: nonEmptyString,
+      iface: nonEmptyString.optional(),
       band: nonEmptyString.optional(),
+      node: nonEmptyString.optional(),
+      node_name: nonEmptyString.optional(),
     }),
   ),
-  eventBranch('mws.extender_connected', 'log', mwsExtenderPayload()),
-  eventBranch('mws.extender_disconnected', 'log', mwsExtenderPayload()),
+  eventBranch(
+    'wifi.client_move',
+    'log',
+    stringPayload({
+      mac: nonEmptyString,
+      iface: nonEmptyString.optional(),
+      band: nonEmptyString.optional(),
+      node: nonEmptyString.optional(),
+      node_name: nonEmptyString.optional(),
+      from_iface: nonEmptyString.optional(),
+      from_band: nonEmptyString.optional(),
+      from_node: nonEmptyString.optional(),
+      from_node_name: nonEmptyString.optional(),
+    }),
+  ),
+  eventBranch('mws.extender_connected', z.union([z.literal('log'), z.literal('internal')]), mwsExtenderPayload()),
+  eventBranch('mws.extender_disconnected', z.union([z.literal('log'), z.literal('internal')]), mwsExtenderPayload()),
+  eventBranch(
+    'mws.session_up',
+    'internal',
+    stringPayload({
+      cid: nonEmptyString,
+      mac: nonEmptyString,
+      name: nonEmptyString.optional(),
+    }),
+  ),
+  eventBranch(
+    'mws.session_down',
+    'internal',
+    stringPayload({
+      cid: nonEmptyString,
+      mac: nonEmptyString,
+      name: nonEmptyString.optional(),
+      reason: nonEmptyString,
+    }),
+  ),
+  eventBranch(
+    'mws.extender_added',
+    'internal',
+    stringPayload({
+      cid: nonEmptyString,
+      mac: nonEmptyString,
+      name: nonEmptyString.optional(),
+    }),
+  ),
+  eventBranch(
+    'mws.extender_removed',
+    'internal',
+    stringPayload({
+      cid: nonEmptyString,
+      mac: nonEmptyString,
+      name: nonEmptyString.optional(),
+    }),
+  ),
+  eventBranch(
+    'port.link_up',
+    'log',
+    z.object({
+      iface: nonEmptyString,
+      port: nonEmptyString,
+      speed: nonNegativeInteger.optional(),
+      node: nonEmptyString.optional(),
+      node_name: nonEmptyString.optional(),
+    }).strict(),
+  ),
+  eventBranch(
+    'port.link_down',
+    'log',
+    z.object({
+      iface: nonEmptyString,
+      port: nonEmptyString,
+      node: nonEmptyString.optional(),
+      node_name: nonEmptyString.optional(),
+    }).strict(),
+  ),
   eventBranch(
     'firewall.rebuilt',
     'hook',

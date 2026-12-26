@@ -230,9 +230,9 @@ func TestExtractWiFiClient(t *testing.T) {
 
 			switch payload := result.Payload.(type) {
 			case contractEvents.WifiClientJoinPayload:
-				mac, iface, band = payload.MAC, payload.Iface, payload.Band
+				mac, iface, band = payload.MAC, deref(payload.Iface), payload.Band
 			case contractEvents.WifiClientLeavePayload:
-				mac, iface, band = payload.MAC, payload.Iface, payload.Band
+				mac, iface, band = payload.MAC, deref(payload.Iface), payload.Band
 			case contractEvents.MWSExtenderConnectedPayload:
 				mac, iface, band, link = payload.MAC, deref(payload.Iface), payload.Band, deref(payload.Link)
 			case contractEvents.MWSExtenderDisconnectedPayload:

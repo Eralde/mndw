@@ -13,6 +13,10 @@ import (
 	contractEvents "mndw.local/contracts/events"
 )
 
+func stringPointer(value string) *string {
+	return &value
+}
+
 func TestInternalPublisherEmitsTypedPayloads(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -78,6 +82,34 @@ func TestInternalPublisherEmitsTypedPayloads(t *testing.T) {
 			name: "telemetry gathering changed", topic: contractEvents.TopicTelemetryGatheringChanged, payload: `{"enabled":false}`,
 			publish: func(p *InternalPublisher) error {
 				return p.PublishTelemetryGatheringChanged(contractEvents.TelemetryGatheringChangedPayload{Enabled: false})
+			},
+		},
+		{
+			name: "MWS session up", topic: contractEvents.TopicMWSSessionUp,
+			payload: `{"cid":"21","mac":"aa:bb:cc:dd:ee:ff","name":"Hall"}`,
+			publish: func(p *InternalPublisher) error {
+				return p.PublishMWSSessionUp(contractEvents.MWSSessionUpPayload{Cid: "21", MAC: "aa:bb:cc:dd:ee:ff", Name: stringPointer("Hall")})
+			},
+		},
+		{
+			name: "MWS session down", topic: contractEvents.TopicMWSSessionDown,
+			payload: `{"cid":"21","mac":"aa:bb:cc:dd:ee:ff","reason":"restart"}`,
+			publish: func(p *InternalPublisher) error {
+				return p.PublishMWSSessionDown(contractEvents.MWSSessionDownPayload{Cid: "21", MAC: "aa:bb:cc:dd:ee:ff", Reason: "restart"})
+			},
+		},
+		{
+			name: "MWS extender added", topic: contractEvents.TopicMWSExtenderAdded,
+			payload: `{"cid":"21","mac":"aa:bb:cc:dd:ee:ff"}`,
+			publish: func(p *InternalPublisher) error {
+				return p.PublishMWSExtenderAdded(contractEvents.MWSExtenderAddedPayload{Cid: "21", MAC: "aa:bb:cc:dd:ee:ff"})
+			},
+		},
+		{
+			name: "MWS extender removed", topic: contractEvents.TopicMWSExtenderRemoved,
+			payload: `{"cid":"21","mac":"aa:bb:cc:dd:ee:ff","name":"Hall"}`,
+			publish: func(p *InternalPublisher) error {
+				return p.PublishMWSExtenderRemoved(contractEvents.MWSExtenderRemovedPayload{Cid: "21", MAC: "aa:bb:cc:dd:ee:ff", Name: stringPointer("Hall")})
 			},
 		},
 	}
@@ -179,8 +211,15 @@ func TestEncodePayloadMatchesEveryContractFixture(t *testing.T) {
 		contractEvents.TopicNetDnsChanged:             reflect.TypeOf(contractEvents.NetDnsChangedPayload{}),
 		contractEvents.TopicWifiClientJoin:            reflect.TypeOf(contractEvents.WifiClientJoinPayload{}),
 		contractEvents.TopicWifiClientLeave:           reflect.TypeOf(contractEvents.WifiClientLeavePayload{}),
+		contractEvents.TopicWifiClientMove:            reflect.TypeOf(contractEvents.WifiClientMovePayload{}),
 		contractEvents.TopicMWSExtenderConnected:      reflect.TypeOf(contractEvents.MWSExtenderConnectedPayload{}),
 		contractEvents.TopicMWSExtenderDisconnected:   reflect.TypeOf(contractEvents.MWSExtenderDisconnectedPayload{}),
+		contractEvents.TopicMWSSessionUp:              reflect.TypeOf(contractEvents.MWSSessionUpPayload{}),
+		contractEvents.TopicMWSSessionDown:            reflect.TypeOf(contractEvents.MWSSessionDownPayload{}),
+		contractEvents.TopicMWSExtenderAdded:          reflect.TypeOf(contractEvents.MWSExtenderAddedPayload{}),
+		contractEvents.TopicMWSExtenderRemoved:        reflect.TypeOf(contractEvents.MWSExtenderRemovedPayload{}),
+		contractEvents.TopicPortLinkUp:                reflect.TypeOf(contractEvents.PortLinkUpPayload{}),
+		contractEvents.TopicPortLinkDown:              reflect.TypeOf(contractEvents.PortLinkDownPayload{}),
 		contractEvents.TopicFirewallRebuilt:           reflect.TypeOf(contractEvents.FirewallRebuiltPayload{}),
 		contractEvents.TopicUSBAttached:               reflect.TypeOf(contractEvents.USBAttachedPayload{}),
 		contractEvents.TopicUSBDetached:               reflect.TypeOf(contractEvents.USBDetachedPayload{}),

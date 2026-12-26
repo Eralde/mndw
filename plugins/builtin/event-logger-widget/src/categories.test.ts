@@ -1,5 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {EVENT_CATEGORIES, categoryForTopic, isEventCategory, matchesCategory} from './categories.js';
+import type {MndwEvent} from '@mndw/sdk';
+import {EVENT_CATEGORIES, categoryForEvent, categoryForTopic, isEventCategory, matchesCategory} from './categories.js';
 
 const EXPECTED_CATEGORIES = {
   'wan.connected': 'internet',
@@ -9,8 +10,15 @@ const EXPECTED_CATEGORIES = {
   'net.dns_changed': 'internet',
   'wifi.client_join': 'wifi',
   'wifi.client_leave': 'wifi',
+  'wifi.client_move': 'wifi',
   'mws.extender_connected': 'mws',
   'mws.extender_disconnected': 'mws',
+  'mws.session_up': 'mws',
+  'mws.session_down': 'mws',
+  'mws.extender_added': 'mws',
+  'mws.extender_removed': 'mws',
+  'port.link_up': 'router',
+  'port.link_down': 'router',
   'usb.attached': 'storage',
   'usb.detached': 'storage',
   'fs.mounted': 'storage',
@@ -38,6 +46,30 @@ describe('event categories', () => {
     for (const [topic, category] of Object.entries(EXPECTED_CATEGORIES)) {
       expect(categoryForTopic(topic), topic).toBe(category);
     }
+  });
+
+  it('categorizes port events by whether they identify an extender', () => {
+    const routerPort: MndwEvent = {
+      id: '01J8ZQ6ZK3W4T5Y6V7W8X9ABCD',
+      ts: 1,
+      topic: 'port.link_up',
+      source: 'log',
+      payload: {iface: 'GigabitEthernet0/0', port: '1'},
+    };
+    const extenderPort: MndwEvent = {
+      id: '01J8ZQ6ZK3W4T5Y6V7W8X9ABCE',
+      ts: 1,
+      topic: 'port.link_down',
+      source: 'log',
+      payload: {iface: 'GigabitEthernet0/0', port: '1', node: '21', node_name: 'Hall'},
+    };
+
+    expect(categoryForEvent(routerPort)).toBe('router');
+    expect(categoryForEvent(extenderPort)).toBe('mws');
+    expect(matchesCategory(routerPort, 'router')).toBe(true);
+    expect(matchesCategory(routerPort, 'mws')).toBe(false);
+    expect(matchesCategory(extenderPort, 'mws')).toBe(true);
+    expect(matchesCategory(extenderPort, 'router')).toBe(false);
   });
 
   it('matches only the chosen category, and always matches under All', () => {

@@ -21,8 +21,15 @@ const (
 	TopicNetDnsChanged             Topic = "net.dns_changed"
 	TopicWifiClientJoin            Topic = "wifi.client_join"
 	TopicWifiClientLeave           Topic = "wifi.client_leave"
+	TopicWifiClientMove            Topic = "wifi.client_move"
 	TopicMWSExtenderConnected      Topic = "mws.extender_connected"
 	TopicMWSExtenderDisconnected   Topic = "mws.extender_disconnected"
+	TopicMWSSessionUp              Topic = "mws.session_up"
+	TopicMWSSessionDown            Topic = "mws.session_down"
+	TopicMWSExtenderAdded          Topic = "mws.extender_added"
+	TopicMWSExtenderRemoved        Topic = "mws.extender_removed"
+	TopicPortLinkUp                Topic = "port.link_up"
+	TopicPortLinkDown              Topic = "port.link_down"
 	TopicFirewallRebuilt           Topic = "firewall.rebuilt"
 	TopicUSBAttached               Topic = "usb.attached"
 	TopicUSBDetached               Topic = "usb.detached"
@@ -85,19 +92,36 @@ type NetDnsChangedPayload struct {
 }
 
 type WifiClientJoinPayload struct {
-	MAC   string  `json:"mac"`
-	Iface string  `json:"iface"`
-	Band  *string `json:"band,omitempty"`
+	MAC      string  `json:"mac"`
+	Iface    *string `json:"iface,omitempty"`
+	Band     *string `json:"band,omitempty"`
+	Node     *string `json:"node,omitempty"`
+	NodeName *string `json:"node_name,omitempty"`
 }
 
 type WifiClientLeavePayload struct {
-	MAC   string  `json:"mac"`
-	Iface string  `json:"iface"`
-	Band  *string `json:"band,omitempty"`
+	MAC      string  `json:"mac"`
+	Iface    *string `json:"iface,omitempty"`
+	Band     *string `json:"band,omitempty"`
+	Node     *string `json:"node,omitempty"`
+	NodeName *string `json:"node_name,omitempty"`
+}
+
+type WifiClientMovePayload struct {
+	MAC          string  `json:"mac"`
+	Iface        *string `json:"iface,omitempty"`
+	Band         *string `json:"band,omitempty"`
+	Node         *string `json:"node,omitempty"`
+	NodeName     *string `json:"node_name,omitempty"`
+	FromIface    *string `json:"from_iface,omitempty"`
+	FromBand     *string `json:"from_band,omitempty"`
+	FromNode     *string `json:"from_node,omitempty"`
+	FromNodeName *string `json:"from_node_name,omitempty"`
 }
 
 type MWSExtenderConnectedPayload struct {
 	MAC   string  `json:"mac"`
+	Cid   *string `json:"cid,omitempty"`
 	Link  *string `json:"link,omitempty"`
 	Name  *string `json:"name,omitempty"`
 	Iface *string `json:"iface,omitempty"`
@@ -106,10 +130,51 @@ type MWSExtenderConnectedPayload struct {
 
 type MWSExtenderDisconnectedPayload struct {
 	MAC   string  `json:"mac"`
+	Cid   *string `json:"cid,omitempty"`
 	Link  *string `json:"link,omitempty"`
 	Name  *string `json:"name,omitempty"`
 	Iface *string `json:"iface,omitempty"`
 	Band  *string `json:"band,omitempty"`
+}
+
+type MWSSessionUpPayload struct {
+	Cid  string  `json:"cid"`
+	MAC  string  `json:"mac"`
+	Name *string `json:"name,omitempty"`
+}
+
+type MWSSessionDownPayload struct {
+	Cid    string  `json:"cid"`
+	MAC    string  `json:"mac"`
+	Name   *string `json:"name,omitempty"`
+	Reason string  `json:"reason"`
+}
+
+type MWSExtenderAddedPayload struct {
+	Cid  string  `json:"cid"`
+	MAC  string  `json:"mac"`
+	Name *string `json:"name,omitempty"`
+}
+
+type MWSExtenderRemovedPayload struct {
+	Cid  string  `json:"cid"`
+	MAC  string  `json:"mac"`
+	Name *string `json:"name,omitempty"`
+}
+
+type PortLinkUpPayload struct {
+	Iface    string  `json:"iface"`
+	Port     string  `json:"port"`
+	Speed    *int64  `json:"speed,omitempty"`
+	Node     *string `json:"node,omitempty"`
+	NodeName *string `json:"node_name,omitempty"`
+}
+
+type PortLinkDownPayload struct {
+	Iface    string  `json:"iface"`
+	Port     string  `json:"port"`
+	Node     *string `json:"node,omitempty"`
+	NodeName *string `json:"node_name,omitempty"`
 }
 
 type FirewallRebuiltPayload struct {

@@ -390,9 +390,23 @@ it('shows only the chosen category and keeps markers in every category', async (
     flushSync();
     harness.emit(wanEvent('wan'));
     harness.emit(wifiJoinEvent('wifi'));
+    harness.emit({
+      id: 'router-port',
+      ts: 4,
+      topic: 'port.link_up',
+      source: 'log',
+      payload: {iface: 'GigabitEthernet0/0', port: '1'},
+    });
+    harness.emit({
+      id: 'extender-port',
+      ts: 5,
+      topic: 'port.link_down',
+      source: 'log',
+      payload: {iface: 'GigabitEthernet0', port: '0', node: '21', node_name: 'Hall'},
+    });
     harness.resync();
 
-    expect(harness.target.querySelectorAll('details')).toHaveLength(2);
+    expect(harness.target.querySelectorAll('details')).toHaveLength(4);
     expect(harness.target.querySelector('.marker')).not.toBeNull();
 
     chooseCategory(harness.target, 'wifi');
@@ -401,14 +415,21 @@ it('shows only the chosen category and keeps markers in every category', async (
     expect(harness.target.textContent).toContain('Wi-Fi client joined');
     expect(harness.target.querySelector('.marker')).not.toBeNull();
 
-    chooseCategory(harness.target, 'mndw');
+    chooseCategory(harness.target, 'mws');
 
-    expect(harness.target.querySelectorAll('details')).toHaveLength(0);
+    expect(harness.target.querySelectorAll('details')).toHaveLength(1);
+    expect(harness.target.textContent).toContain('Hall, port 0: link down');
+    expect(harness.target.querySelector('.marker')).not.toBeNull();
+
+    chooseCategory(harness.target, 'router');
+
+    expect(harness.target.querySelectorAll('details')).toHaveLength(1);
+    expect(harness.target.textContent).toContain('Port 1: link up');
     expect(harness.target.querySelector('.marker')).not.toBeNull();
 
     chooseCategory(harness.target, 'all');
 
-    expect(harness.target.querySelectorAll('details')).toHaveLength(2);
+    expect(harness.target.querySelectorAll('details')).toHaveLength(4);
   } finally {
     await harness.close();
   }

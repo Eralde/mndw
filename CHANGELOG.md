@@ -16,6 +16,14 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+#### Added
+
+- Seven event topics: `mws.session_up` / `mws.session_down`, `mws.extender_added` / `mws.extender_removed`,
+  `port.link_up` / `port.link_down` (with `port` as the device's own label, a string such as `"1"` or `"SFP"`) and
+  `wifi.client_move`. Wi-Fi join and leave events may now omit `iface` and may carry `node` / `node_name`; a missing
+  `node` means this device. `mws.extender_connected` / `mws.extender_disconnected` accept an optional `cid` and the
+  `internal` source.
+
 #### Changed
 
 - Angular plugins that bundle `@angular/forms`, `@mndw/ui-angular` or another Angular library must be packed again

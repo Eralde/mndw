@@ -159,13 +159,13 @@ func extractWiFiClient(record ParsedLogRecord) *ExtractedEvent {
 	if m[3] == "disassociated" {
 		return &ExtractedEvent{
 			Topic:   contractEvents.TopicWifiClientLeave,
-			Payload: contractEvents.WifiClientLeavePayload{MAC: mac, Iface: iface, Band: band},
+			Payload: contractEvents.WifiClientLeavePayload{MAC: mac, Iface: &iface, Band: band},
 		}
 	}
 
 	return &ExtractedEvent{
 		Topic:   contractEvents.TopicWifiClientJoin,
-		Payload: contractEvents.WifiClientJoinPayload{MAC: mac, Iface: iface, Band: band},
+		Payload: contractEvents.WifiClientJoinPayload{MAC: mac, Iface: &iface, Band: band},
 	}
 }
 

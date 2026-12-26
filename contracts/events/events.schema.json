@@ -334,11 +334,18 @@
             "band": {
               "type": "string",
               "minLength": 1
+            },
+            "node": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node_name": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
-            "mac",
-            "iface"
+            "mac"
           ],
           "additionalProperties": false
         }
@@ -386,11 +393,93 @@
             "band": {
               "type": "string",
               "minLength": 1
+            },
+            "node": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node_name": {
+              "type": "string",
+              "minLength": 1
             }
           },
           "required": [
-            "mac",
-            "iface"
+            "mac"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "wifi.client_move"
+        },
+        "source": {
+          "type": "string",
+          "const": "log"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "iface": {
+              "type": "string",
+              "minLength": 1
+            },
+            "band": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node_name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "from_iface": {
+              "type": "string",
+              "minLength": 1
+            },
+            "from_band": {
+              "type": "string",
+              "minLength": 1
+            },
+            "from_node": {
+              "type": "string",
+              "minLength": 1
+            },
+            "from_node_name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "mac"
           ],
           "additionalProperties": false
         }
@@ -421,13 +510,25 @@
           "const": "mws.extender_connected"
         },
         "source": {
-          "type": "string",
-          "const": "log"
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "log"
+            },
+            {
+              "type": "string",
+              "const": "internal"
+            }
+          ]
         },
         "payload": {
           "type": "object",
           "properties": {
             "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cid": {
               "type": "string",
               "minLength": 1
             },
@@ -480,13 +581,25 @@
           "const": "mws.extender_disconnected"
         },
         "source": {
-          "type": "string",
-          "const": "log"
+          "anyOf": [
+            {
+              "type": "string",
+              "const": "log"
+            },
+            {
+              "type": "string",
+              "const": "internal"
+            }
+          ]
         },
         "payload": {
           "type": "object",
           "properties": {
             "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "cid": {
               "type": "string",
               "minLength": 1
             },
@@ -509,6 +622,336 @@
           },
           "required": [
             "mac"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "mws.session_up"
+        },
+        "source": {
+          "type": "string",
+          "const": "internal"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "cid": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "cid",
+            "mac"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "mws.session_down"
+        },
+        "source": {
+          "type": "string",
+          "const": "internal"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "cid": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "reason": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "cid",
+            "mac",
+            "reason"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "mws.extender_added"
+        },
+        "source": {
+          "type": "string",
+          "const": "internal"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "cid": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "cid",
+            "mac"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "mws.extender_removed"
+        },
+        "source": {
+          "type": "string",
+          "const": "internal"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "cid": {
+              "type": "string",
+              "minLength": 1
+            },
+            "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "cid",
+            "mac"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "port.link_up"
+        },
+        "source": {
+          "type": "string",
+          "const": "log"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "iface": {
+              "type": "string",
+              "minLength": 1
+            },
+            "port": {
+              "type": "string",
+              "minLength": 1
+            },
+            "speed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "node": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node_name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "iface",
+            "port"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "port.link_down"
+        },
+        "source": {
+          "type": "string",
+          "const": "log"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "iface": {
+              "type": "string",
+              "minLength": 1
+            },
+            "port": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node_name": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "iface",
+            "port"
           ],
           "additionalProperties": false
         }

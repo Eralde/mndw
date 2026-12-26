@@ -1,0 +1,1 @@
+{"id":"01J5KZ00000000000000000041","ts":1725552000123,"topic":"wifi.client_move","source":"log","payload":{"mac":"aa:bb:cc:dd:ee:ff","iface":"WifiMaster1/AccessPoint0","band":"5GHz","node":"21","node_name":"Hall","from_iface":"WifiMaster0/AccessPoint0","from_band":"2.4GHz","from_node":"9","from_node_name":"Office"}}

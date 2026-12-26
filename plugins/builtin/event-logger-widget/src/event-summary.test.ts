@@ -7,7 +7,7 @@ import {summarizeEvent} from './event-summary.js';
 
 const BASE = {id: '01J8ZQ6ZK3W4T5Y6V7W8X9ABCD', ts: 1} as const;
 
-const CASES: ReadonlyArray<{event: MndwEvent; en: string}> = [
+const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
   {
     event: {
       ...BASE,
@@ -89,38 +89,190 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string}> = [
   {
     event: {
       ...BASE,
+      topic: 'wifi.client_join',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', node: '21', node_name: 'Hall', band: '5GHz'},
+    },
+    en: 'Wi-Fi client joined Hall: aa:bb:cc:dd:ee:ff (5 GHz)',
+    ru: 'Wi-Fi клиент подключён к Hall: aa:bb:cc:dd:ee:ff (5 ГГц)',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_join',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', node: '21', node_name: 'Hall'},
+    },
+    en: 'Wi-Fi client joined Hall: aa:bb:cc:dd:ee:ff',
+    ru: 'Wi-Fi клиент подключён к Hall: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_leave',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', node: '21', node_name: 'Hall', band: '5GHz'},
+    },
+    en: 'Wi-Fi client left Hall: aa:bb:cc:dd:ee:ff (5 GHz)',
+    ru: 'Wi-Fi клиент отключён от Hall: aa:bb:cc:dd:ee:ff (5 ГГц)',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_leave',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', node: '21', node_name: 'Hall'},
+    },
+    en: 'Wi-Fi client left Hall: aa:bb:cc:dd:ee:ff',
+    ru: 'Wi-Fi клиент отключён от Hall: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {
+        mac: 'aa:bb:cc:dd:ee:ff',
+        node: '21',
+        node_name: 'Hall',
+        from_node: '9',
+        from_node_name: 'Office',
+        band: '5GHz',
+      },
+    },
+    en: 'Wi-Fi client moved from Office to Hall: aa:bb:cc:dd:ee:ff (5 GHz)',
+    ru: 'Wi-Fi клиент перешёл с Office на Hall: aa:bb:cc:dd:ee:ff (5 ГГц)',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', node: '21', node_name: 'Hall', from_node: '9', from_node_name: 'Office'},
+    },
+    en: 'Wi-Fi client moved from Office to Hall: aa:bb:cc:dd:ee:ff',
+    ru: 'Wi-Fi клиент перешёл с Office на Hall: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', node: '21', node_name: 'Hall', band: '5GHz'},
+    },
+    en: 'Wi-Fi client moved from this device to Hall: aa:bb:cc:dd:ee:ff (5 GHz)',
+    ru: 'Wi-Fi клиент перешёл с этого устройства на Hall: aa:bb:cc:dd:ee:ff (5 ГГц)',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', node: '21', node_name: 'Hall'},
+    },
+    en: 'Wi-Fi client moved from this device to Hall: aa:bb:cc:dd:ee:ff',
+    ru: 'Wi-Fi клиент перешёл с этого устройства на Hall: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', from_node: '9', from_node_name: 'Office', band: '2.4GHz'},
+    },
+    en: 'Wi-Fi client moved from Office to this device: aa:bb:cc:dd:ee:ff (2.4 GHz)',
+    ru: 'Wi-Fi клиент перешёл с Office на это устройство: aa:bb:cc:dd:ee:ff (2,4 ГГц)',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', from_node: '9', from_node_name: 'Office'},
+    },
+    en: 'Wi-Fi client moved from Office to this device: aa:bb:cc:dd:ee:ff',
+    ru: 'Wi-Fi клиент перешёл с Office на это устройство: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', node: '21', node_name: 'Hall', from_node: '21', from_band: '2.4GHz',
+        band: '5GHz'},
+    },
+    en: 'Wi-Fi client switched to 5 GHz on Hall: aa:bb:cc:dd:ee:ff',
+    ru: 'Wi-Fi клиент перешёл на 5 ГГц на узле Hall: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', from_band: '2.4GHz', band: '5GHz'},
+    },
+    en: 'Wi-Fi client switched to 5 GHz: aa:bb:cc:dd:ee:ff',
+    ru: 'Wi-Fi клиент перешёл на 5 ГГц: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', from_band: '5GHz'},
+    },
+    en: 'Wi-Fi client switched band: aa:bb:cc:dd:ee:ff',
+    ru: 'Wi-Fi клиент сменил диапазон: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wifi.client_move',
+      source: 'log',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', node: '21', node_name: 'Hall', from_node: '21', from_band: '5GHz'},
+    },
+    en: 'Wi-Fi client switched band on Hall: aa:bb:cc:dd:ee:ff',
+    ru: 'Wi-Fi клиент сменил диапазон на узле Hall: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {
+      ...BASE,
       topic: 'mws.extender_connected',
       source: 'log',
-      payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
     },
-    en: 'Extender joined over Wi-Fi: aa:bb:cc:dd:ee:ff (5 GHz)',
+    en: 'Extender joined over Wi-Fi: Hall (5 GHz)',
+    ru: 'Ретранслятор подключился по Wi-Fi: Hall (5 ГГц)',
   },
   {
     event: {
       ...BASE,
       topic: 'mws.extender_disconnected',
       source: 'log',
-      payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
     },
-    en: 'Extender left Wi-Fi: aa:bb:cc:dd:ee:ff (5 GHz)',
+    en: 'Extender disconnected: Hall',
+    ru: 'Ретранслятор отключён: Hall',
   },
   {
     event: {
       ...BASE,
       topic: 'mws.extender_connected',
       source: 'log',
-      payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster2/Backhaul0'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', iface: 'WifiMaster2/Backhaul0'},
     },
-    en: 'Extender joined over Wi-Fi: aa:bb:cc:dd:ee:ff',
+    en: 'Extender joined over Wi-Fi: Hall',
+    ru: 'Ретранслятор подключился по Wi-Fi: Hall',
   },
   {
     event: {
       ...BASE,
       topic: 'mws.extender_disconnected',
       source: 'log',
-      payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster2/Backhaul0'},
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', iface: 'WifiMaster2/Backhaul0'},
     },
-    en: 'Extender left Wi-Fi: aa:bb:cc:dd:ee:ff',
+    en: 'Extender disconnected: Hall',
+    ru: 'Ретранслятор отключён: Hall',
   },
   {
     event: {
@@ -129,11 +281,76 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string}> = [
       source: 'log',
       payload: {mac: 'aa:bb:cc:dd:ee:ff', link: 'wired', name: 'Living room'},
     },
-    en: 'Extender connected: aa:bb:cc:dd:ee:ff',
+    en: 'Extender connected: Living room',
+    ru: 'Ретранслятор подключён: Living room',
   },
   {
     event: {...BASE, topic: 'mws.extender_disconnected', source: 'log', payload: {mac: 'aa:bb:cc:dd:ee:ff'}},
     en: 'Extender disconnected: aa:bb:cc:dd:ee:ff',
+    ru: 'Ретранслятор отключён: aa:bb:cc:dd:ee:ff',
+  },
+  {
+    event: {...BASE, topic: 'mws.extender_added', source: 'internal', payload: {cid: '21', mac: 'aa:bb', name: 'Hall'}},
+    en: 'Extender added to the system: Hall',
+    ru: 'Ретранслятор добавлен в систему: Hall',
+  },
+  {
+    event: {...BASE, topic: 'mws.extender_removed', source: 'internal',
+      payload: {cid: '21', mac: 'aa:bb', name: 'Hall'}},
+    en: 'Extender removed from the system: Hall',
+    ru: 'Ретранслятор удалён из системы: Hall',
+  },
+  {
+    event: {...BASE, topic: 'mws.session_down', source: 'internal',
+      payload: {cid: '21', mac: 'aa:bb', name: 'Hall', reason: 'auth'}},
+    en: 'Remote control lost: Hall',
+    ru: 'Удалённое управление потеряно: Hall',
+  },
+  {
+    event: {...BASE, topic: 'mws.session_down', source: 'internal',
+      payload: {cid: '21', mac: 'aa:bb', name: 'Hall', reason: 'restart'}},
+    en: 'Remote control paused, extender is restarting: Hall',
+    ru: 'Удалённое управление приостановлено, ретранслятор перезагружается: Hall',
+  },
+  {
+    event: {...BASE, topic: 'mws.session_up', source: 'internal', payload: {cid: '21', mac: 'aa:bb', name: 'Hall'}},
+    en: 'Remote control restored: Hall',
+    ru: 'Удалённое управление восстановлено: Hall',
+  },
+  {
+    event: {...BASE, topic: 'port.link_up', source: 'log', payload: {iface: 'GigabitEthernet0/0', port: '1'}},
+    en: 'Port 1: link up',
+    ru: 'Порт 1: соединение установлено',
+  },
+  {
+    event: {...BASE, topic: 'port.link_down', source: 'log', payload: {iface: 'GigabitEthernet0/0', port: '1'}},
+    en: 'Port 1: link down',
+    ru: 'Порт 1: соединение потеряно',
+  },
+  {
+    event: {...BASE, topic: 'port.link_up', source: 'log', payload: {iface: 'SFP0', port: 'SFP'}},
+    en: 'Port SFP: link up',
+    ru: 'Порт SFP: соединение установлено',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'port.link_up',
+      source: 'log',
+      payload: {iface: 'GigabitEthernet0/0', port: '2', node: '21', node_name: 'Hall'},
+    },
+    en: 'Hall, port 2: link up',
+    ru: 'Hall, порт 2: соединение установлено',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'port.link_down',
+      source: 'log',
+      payload: {iface: 'GigabitEthernet0/0', port: '2', node: '21', node_name: 'Hall'},
+    },
+    en: 'Hall, port 2: link down',
+    ru: 'Hall, порт 2: соединение потеряно',
   },
   {
     event: {...BASE, topic: 'firewall.rebuilt', source: 'hook', payload: {table_type: 'nat', table: 'prerouting'}},
@@ -268,6 +485,17 @@ describe('summarizeEvent', () => {
     }
   });
 
+  it('uses the specified English and Russian wording for logger rows', () => {
+    const ruI18n = createTestI18n(ruMessages, 'ru');
+
+    for (const {event, en, ru} of CASES) {
+      if (ru !== undefined) {
+        expect(summarizeEvent(event, enI18n), `${event.topic} English`).toBe(en);
+        expect(summarizeEvent(event, ruI18n), `${event.topic} Russian`).toBe(ru);
+      }
+    }
+  });
+
   it('uses the login result and the optional clock offset', () => {
     const failedLogin: MndwEvent = {
       ...BASE,
@@ -319,9 +547,9 @@ describe('summarizeEvent', () => {
     const ruI18n = createTestI18n(ruMessages, 'ru');
 
     expect(summarizeEvent(join, ruI18n)).toBe('Ретранслятор подключился по Wi-Fi: aa:bb:cc:dd:ee:ff (2,4 ГГц)');
-    expect(summarizeEvent(leave, ruI18n)).toBe('Ретранслятор отключился от Wi-Fi: aa:bb:cc:dd:ee:ff (5 ГГц)');
+    expect(summarizeEvent(leave, ruI18n)).toBe('Ретранслятор отключён: aa:bb:cc:dd:ee:ff');
     expect(summarizeEvent(joinNoBand, ruI18n)).toBe('Ретранслятор подключился по Wi-Fi: aa:bb:cc:dd:ee:ff');
-    expect(summarizeEvent(leaveNoBand, ruI18n)).toBe('Ретранслятор отключился от Wi-Fi: aa:bb:cc:dd:ee:ff');
+    expect(summarizeEvent(leaveNoBand, ruI18n)).toBe('Ретранслятор отключён: aa:bb:cc:dd:ee:ff');
     expect(summarizeEvent(joinNoLink, ruI18n)).toBe('Ретранслятор подключён: aa:bb:cc:dd:ee:ff');
     expect(summarizeEvent(leaveWired, ruI18n)).toBe('Ретранслятор отключён: aa:bb:cc:dd:ee:ff');
   });

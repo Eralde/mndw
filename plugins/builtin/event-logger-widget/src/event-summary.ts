@@ -7,15 +7,25 @@ const WIFI_BAND_KEYS: Readonly<Record<string, string>> = {
 
 function summarizeWifiClient(
   key: string,
-  payload: {mac: string; band?: string | undefined},
+  payload: {mac: string; band?: string | undefined; node?: string | undefined; node_name?: string | undefined},
   translator: Translator,
 ): string {
+  const nodeName = payload.node === undefined ? undefined : payload.node_name ?? payload.node;
+
   if (payload.band === undefined) {
+    if (nodeName !== undefined) {
+      return translator.t(`${key}_node_no_band`, {mac: payload.mac, name: nodeName});
+    }
+
     return translator.t(`${key}_no_band`, {mac: payload.mac});
   }
 
   const bandKey = WIFI_BAND_KEYS[payload.band];
   const band = bandKey === undefined ? payload.band : translator.t(bandKey);
+
+  if (nodeName !== undefined) {
+    return translator.t(`${key}_node`, {band, mac: payload.mac, name: nodeName});
+  }
 
   return translator.t(key, {band, mac: payload.mac});
 }
@@ -26,16 +36,87 @@ function summarizeWifiClient(
  */
 function summarizeMwsExtender(
   state: 'connected' | 'disconnected',
-  payload: {mac: string; link?: string | undefined; band?: string | undefined},
+  payload: {mac: string; name?: string | undefined; link?: string | undefined; band?: string | undefined},
   translator: Translator,
 ): string {
-  const key = `summary.mws.extender_${state}`;
+  const name = payload.name ?? payload.mac;
 
-  if (payload.link !== 'wifi') {
-    return translator.t(key, {mac: payload.mac});
+  if (state === 'disconnected' || payload.link !== 'wifi') {
+    return translator.t(`summary.mws.extender_${state}`, {name});
   }
 
-  return summarizeWifiClient(`${key}_wifi`, payload, translator);
+  const key = 'summary.mws.extender_connected_wifi';
+
+  if (payload.band === undefined) {
+    return translator.t(`${key}_no_band`, {name});
+  }
+
+  const bandKey = WIFI_BAND_KEYS[payload.band];
+  const band = bandKey === undefined ? payload.band : translator.t(bandKey);
+
+  return translator.t(key, {band, name});
+}
+
+function displayNodeName(node: string | undefined, name: string | undefined): string | undefined {
+  return node === undefined ? undefined : name ?? node;
+}
+
+function summarizeWifiMove(event: Extract<MndwEvent, {topic: 'wifi.client_move'}>, translator: Translator): string {
+  const {payload} = event;
+  const from = displayNodeName(payload.from_node, payload.from_node_name);
+  const to = displayNodeName(payload.node, payload.node_name);
+  const bandKey = payload.band === undefined ? undefined : WIFI_BAND_KEYS[payload.band];
+  const band = payload.band === undefined
+    ? undefined
+    : bandKey === undefined
+    ? payload.band
+    : translator.t(bandKey);
+
+  if (payload.node === payload.from_node) {
+    if (band === undefined) {
+      return translator.t(
+        to === undefined
+          ? 'summary.wifi.client_switched_band_no_band'
+          : 'summary.wifi.client_switched_band_node_no_band',
+        to === undefined ? {mac: payload.mac} : {mac: payload.mac, name: to},
+      );
+    }
+
+    return translator.t(
+      to === undefined ? 'summary.wifi.client_switched_band' : 'summary.wifi.client_switched_band_node',
+      to === undefined ? {band, mac: payload.mac} : {band, mac: payload.mac, name: to},
+    );
+  }
+
+  const place = from === undefined
+    ? 'from_device'
+    : to === undefined
+    ? 'to_device'
+    : 'between_nodes';
+  const values = {
+    from: from ?? '',
+    to: to ?? '',
+    mac: payload.mac,
+    band: band ?? '',
+  };
+
+  return translator.t(`summary.wifi.client_move_${place}${band === undefined ? '_no_band' : ''}`, values);
+}
+
+function summarizePort(
+  state: 'up' | 'down',
+  payload: {port: string; node?: string | undefined; node_name?: string | undefined},
+  translator: Translator,
+): string {
+  const key = `summary.port.link_${state}`;
+
+  if (payload.node === undefined) {
+    return translator.t(`${key}_device`, {port: payload.port});
+  }
+
+  const name = payload.node_name ?? payload.node;
+
+  return translator.t(`${key}_node`, {name, port: payload.port});
 }
 
 /**
@@ -84,10 +165,27 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
       return summarizeWifiClient('summary.wifi.client_join', event.payload, translator);
     case 'wifi.client_leave':
       return summarizeWifiClient('summary.wifi.client_leave', event.payload, translator);
+    case 'wifi.client_move':
+      return summarizeWifiMove(event, translator);
     case 'mws.extender_connected':
       return summarizeMwsExtender('connected', event.payload, translator);
     case 'mws.extender_disconnected':
       return summarizeMwsExtender('disconnected', event.payload, translator);
+    case 'mws.session_up':
+      return translator.t('summary.mws.session_up', {name: event.payload.name ?? event.payload.mac});
+    case 'mws.session_down':
+      return translator.t(
+        event.payload.reason === 'restart' ? 'summary.mws.session_down_restart' : 'summary.mws.session_down',
+        {name: event.payload.name ?? event.payload.mac},
+      );
+    case 'mws.extender_added':
+      return translator.t('summary.mws.extender_added', {name: event.payload.name ?? event.payload.mac});
+    case 'mws.extender_removed':
+      return translator.t('summary.mws.extender_removed', {name: event.payload.name ?? event.payload.mac});
+    case 'port.link_up':
+      return summarizePort('up', event.payload, translator);
+    case 'port.link_down':
+      return summarizePort('down', event.payload, translator);
     case 'firewall.rebuilt':
       return translator.t(
         'summary.firewall.rebuilt',

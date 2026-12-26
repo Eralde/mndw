@@ -37,7 +37,8 @@ static unsigned char *whole(const struct frame *frame, size_t *len) {
 static void host(size_t index) {
   size_t len = 0;
   CHECK(frames[index].from_host);
-  feed_bytes(whole(&frames[index], &len), len);
+  unsigned char *bytes = whole(&frames[index], &len);
+  feed_bytes(bytes, len);
 }
 
 static void guest(size_t index) {

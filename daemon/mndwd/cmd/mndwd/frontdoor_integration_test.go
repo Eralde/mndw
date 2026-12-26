@@ -81,6 +81,10 @@ func TestFrontDoorAssembly(t *testing.T) {
 			return
 		}
 
+		if request.URL.Path == "/rci/own-policy" {
+			writer.Header().Set("Content-Security-Policy", "default-src 'none'")
+		}
+
 		_, _ = io.WriteString(writer, "device:"+request.URL.Path)
 	}))
 
@@ -131,6 +135,26 @@ func TestFrontDoorAssembly(t *testing.T) {
 
 	if _, body := get("/some/client/route"); body != "<spa/>" {
 		t.Fatalf("SPA fallback body = %q, want <spa/>", body)
+	}
+
+	// Every kind of response leaves mndwd with the frame policy, except one that brings its own.
+	for target, want := range map[string]string{
+		"/some/client/route":           "frame-ancestors 'self'",
+		"/api/mgmt/self-update/status": "frame-ancestors 'self'",
+		"/api/does-not-exist":          "frame-ancestors 'self'",
+		"/rci/show":                    "frame-ancestors 'self'",
+		"/rci/own-policy":              "default-src 'none'",
+	} {
+		response, err := http.Get(server.URL + target)
+		if err != nil {
+			t.Fatalf("GET %s: %v", target, err)
+		}
+
+		_ = response.Body.Close()
+
+		if got := response.Header.Values("Content-Security-Policy"); len(got) != 1 || got[0] != want {
+			t.Errorf("%s Content-Security-Policy = %q, want one value %q", target, got, want)
+		}
 	}
 
 	if _, body := get("/rci/show"); body != "device:/rci/show" {

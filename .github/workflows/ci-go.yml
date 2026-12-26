@@ -46,8 +46,6 @@ jobs:
 
       - name: Test Go modules
         run: sh build/go-each-module.sh
-        env:
-          GOFLAGS: -short
 
       - name: Install golangci-lint
         uses: golangci/golangci-lint-action@v9
@@ -64,6 +62,26 @@ jobs:
 
       - name: Vet device targets
         run: sh build/go-cross-vet.sh
+
+  go-race:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+          cache-dependency-path: '**/go.sum'
+
+      - name: Test daemon packages with race detector
+        run: go test -race ./internal/backend ./internal/pluginhost/... ./internal/events ./internal/rcisession/...
+        working-directory: daemon/mndwd
 
   busybox:
     runs-on: ubuntu-latest

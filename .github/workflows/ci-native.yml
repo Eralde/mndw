@@ -1,0 +1,105 @@
+name: CI native
+
+on:
+  pull_request:
+    branches: [master]
+    paths:
+      - 'packages/mndw-core/**'
+      - 'packages/nim-mndw-backend/**'
+      - 'contracts/hostproto/**'
+      - '.github/workflows/ci-native.yml'
+  workflow_call:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-native-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions: {}
+
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CLANG_FORMAT: clang-format-18
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      - name: Install system tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends --yes clang-format-18 qemu-user-static
+
+      - name: Cache Zig and Nim archives
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/mndw-native-tool-cache
+          key: mndw-native-${{ runner.os }}-${{ runner.arch }}-zig-0.17.1-nim-2.4.2-v1
+
+      - name: Install Zig and Nim
+        shell: bash
+        run: |
+          set -euo pipefail
+          cache="$RUNNER_TEMP/mndw-native-tool-cache"
+          tools="$RUNNER_TEMP/mndw-native-tools"
+          zig_archive=zig-x86_64-linux-0.17.1.tar.xz
+          nim_archive=nim-2.4.2-linux_x64.tar.xz
+          nim_url=https://github.com/nim-lang/nightlies/releases/download/2026-11-13-version-2-4-b27dcb4f70883978e984e427cc24b64eeb7c875f
+          mkdir -p "$cache" "$tools"
+
+          if [ ! -s "$cache/$zig_archive" ]; then
+            curl --fail --location --retry 5 --retry-delay 2 \
+              "https://ziglang.org/download/0.17.1/$zig_archive" \
+              --output "$cache/$zig_archive.part"
+            mv "$cache/$zig_archive.part" "$cache/$zig_archive"
+          fi
+          printf '%s  %s\n' \
+            '3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a' \
+            "$cache/$zig_archive" | sha256sum --check
+
+          if [ ! -s "$cache/$nim_archive" ]; then
+            curl --fail --location --retry 5 --retry-delay 2 \
+              "$nim_url/$nim_archive" \
+              --output "$cache/$nim_archive.part"
+            mv "$cache/$nim_archive.part" "$cache/$nim_archive"
+          fi
+          if [ ! -s "$cache/$nim_archive.sha256" ]; then
+            curl --fail --location --retry 5 --retry-delay 2 \
+              "$nim_url/$nim_archive.sha256" \
+              --output "$cache/$nim_archive.sha256.part"
+            mv "$cache/$nim_archive.sha256.part" "$cache/$nim_archive.sha256"
+          fi
+          nim_expected=$(awk '{ for (i = 1; i <= NF; i++) if (length($i) == 64 && $i ~ /^[[:xdigit:]]+$/) { print tolower($i); exit } }' \
+            "$cache/$nim_archive.sha256")
+          nim_actual=$(sha256sum "$cache/$nim_archive")
+          nim_actual=${nim_actual%% *}
+          test "${#nim_expected}" -eq 64
+          test "$nim_actual" = "$nim_expected"
+
+          tar -xJf "$cache/$zig_archive" -C "$tools"
+          tar -xJf "$cache/$nim_archive" -C "$tools"
+          zig_bin="$tools/zig-x86_64-linux-0.17.1"
+          nim_bin=$(find "$tools" -path '*/bin/nim' -print -quit)
+          test -x "$zig_bin/zig"
+          test -n "$nim_bin" && test -x "$nim_bin"
+          echo "$zig_bin" >> "$GITHUB_PATH"
+          echo "${nim_bin%/nim}" >> "$GITHUB_PATH"
+          export PATH="$zig_bin:${nim_bin%/nim}:$PATH"
+          test "$(zig version)" = '0.17.1'
+          nim_version=$(nim --version | sed -n 's/^Nim Compiler Version \([^ ]*\).*/\1/p')
+          test "$nim_version" = '2.4.2'
+          clang-format-18 --version
+          qemu-mips-static --version
+          qemu-mipsel-static --version
+          qemu-aarch64-static --version
+
+      - name: Test C core and Nim SDK
+        run: |
+          sh packages/mndw-core/tests/run.sh
+          sh packages/mndw-core/tests/asan.sh
+          sh packages/mndw-core/tests/wrapper/run.sh
+          sh packages/nim-mndw-backend/tests/run.sh

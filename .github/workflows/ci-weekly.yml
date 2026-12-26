@@ -117,5 +117,10 @@ jobs:
           cache-dependency-path: '**/go.sum'
 
       - name: Test mndwd with race detector
-        run: go test -race -short ./...
+        run: go test -race ./...
         working-directory: daemon/mndwd
+
+  native:
+    uses: ./.github/workflows/ci-native.yml
+    permissions:
+      contents: read

@@ -47,6 +47,7 @@ type fakeLogProcess struct {
 	indexes      map[string]int
 	calls        []string
 	called       chan string
+	tailLimits   []int
 	stopCount    int
 	stopErr      error
 	stopCtxErr   error
@@ -127,6 +128,16 @@ func (p *fakeLogProcess) Next(ctx context.Context) (map[string]RawLogRecord, err
 }
 
 func (p *fakeLogProcess) Tail(ctx context.Context) (map[string]RawLogRecord, error) {
+	return p.take(ctx, "tail")
+}
+
+func (p *fakeLogProcess) TailLimit(ctx context.Context, maxLines int) (map[string]RawLogRecord, error) {
+	p.mu.Lock()
+
+	p.tailLimits = append(p.tailLimits, maxLines)
+
+	p.mu.Unlock()
+
 	return p.take(ctx, "tail")
 }
 
@@ -643,6 +654,622 @@ func TestLogParserUsesObjectKeyAsCursorID(t *testing.T) {
 
 	if parsedID != 10 {
 		t.Fatalf("parsed ID = %d, want object key 10", parsedID)
+	}
+}
+
+func TestLogPollerFlushesWaitingPortsOnEmptyLogAnswer(t *testing.T) {
+	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+	readCount := 0
+	labels := NewPortLabelReader(func(context.Context, proxy.Request) (proxy.Response, error) {
+		readCount++
+
+		if readCount == 1 {
+			return proxy.Response{}, errors.New("temporary interface read failure")
+		}
+
+		return proxy.Response{Status: 200, Body: []byte(portLabelResponse)}, nil
+	}, "controller")
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+
+	parser.SetPortLabelReader(labels)
+
+	seed := map[string]RawLogRecord{"1": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}
+	portUp := `Network::Interface::Switch: "GigabitEthernet0/0": switch link up at port 1 (100FD/AN).`
+	portDown := `Network::Interface::Switch: "GigabitEthernet0/0": switch link down at port 1.`
+	firmware := "Firmware::Manager: new firmware version 4.3.1 is available"
+	lineTime := base.Add(time.Second)
+	records := map[string]RawLogRecord{
+		"2": {Timestamp: lineTime.Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: portUp}},
+		"3": {Timestamp: lineTime.Add(time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: portDown}},
+		"4": {Timestamp: lineTime.Add(2 * time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: firmware}},
+	}
+	process := newFakeLogProcess()
+
+	process.queue("start", processResult(seed))
+	process.queue("next", processResult(records), processResult(map[string]RawLogRecord{}))
+
+	publisher := &hookEventPublisher{}
+	poller := NewLogPoller(LogPollerConfig{
+		Source:    process,
+		Parser:    parser,
+		Publisher: publisher,
+		Logger:    eventsTestLogger(),
+	})
+
+	if err := poller.Poll(context.Background(), base); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := labels.Refresh(context.Background(), base); err == nil {
+		t.Fatal("first label read succeeded, want failure")
+	}
+
+	if err := poller.Poll(context.Background(), lineTime.Add(2*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(publisher.events) != 1 || publisher.events[0].Topic != contractEvents.TopicFirmwareAvailable {
+		t.Fatalf("events while labels unavailable = %#v; want firmware only", publisher.events)
+	}
+
+	if err := labels.RefreshIfDue(context.Background(), base.Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := poller.Poll(context.Background(), base.Add(10*time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	portEvents := publisher.events[1:]
+
+	if len(portEvents) != 2 || portEvents[0].Topic != contractEvents.TopicPortLinkUp || portEvents[1].Topic != contractEvents.TopicPortLinkDown {
+		t.Fatalf("waiting port events = %#v; want up then down", portEvents)
+	}
+
+	if portEvents[0].Ts != lineTime.UnixMilli() || portEvents[1].Ts != lineTime.Add(time.Second).UnixMilli() {
+		t.Fatalf("event times = %d, %d; want original log times", portEvents[0].Ts, portEvents[1].Ts)
+	}
+
+	if string(portEvents[0].Payload) != `{"iface":"GigabitEthernet0/0","port":"0","speed":100}` || string(portEvents[1].Payload) != `{"iface":"GigabitEthernet0/0","port":"0"}` {
+		t.Fatalf("port payloads = %s, %s", portEvents[0].Payload, portEvents[1].Payload)
+	}
+}
+
+func TestLogPollerDropsWaitingPortsAfterThirtySecondsOnEmptyLogAnswers(t *testing.T) {
+	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+	output := &lockedLogBuffer{}
+	readCount := 0
+	reader := NewPortLabelReader(func(context.Context, proxy.Request) (proxy.Response, error) {
+		readCount++
+
+		if readCount == 1 {
+			return proxy.Response{}, errors.New("first interface read failed")
+		}
+
+		return proxy.Response{}, errors.New("last interface read failed")
+	}, "controller")
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, slog.New(slog.NewTextHandler(output, nil)))
+
+	parser.SetPortLabelReader(reader)
+
+	process := newFakeLogProcess()
+
+	process.queue("start", processResult(map[string]RawLogRecord{"1": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}))
+	process.queue("next", processResult(map[string]RawLogRecord{
+		"2": {Timestamp: base.Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: `Network::Interface::Ethernet: "GigabitEthernet0": link up (100FD/AN).`}},
+		"3": {Timestamp: base.Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.1 is available"}},
+	}), processResult(map[string]RawLogRecord{}), processResult(map[string]RawLogRecord{}), processResult(map[string]RawLogRecord{}))
+
+	publisher := &hookEventPublisher{}
+	poller := NewLogPoller(LogPollerConfig{Source: process, Parser: parser, Publisher: publisher, Logger: slog.New(slog.NewTextHandler(output, nil))})
+
+	if err := reader.Refresh(context.Background(), base); err == nil {
+		t.Fatal("label read succeeded, want failure")
+	}
+
+	if err := poller.Poll(context.Background(), base); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := poller.Poll(context.Background(), base); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(publisher.events) != 1 || publisher.events[0].Topic != contractEvents.TopicFirmwareAvailable {
+		t.Fatalf("events while port waits = %#v; want unrelated event", publisher.events)
+	}
+
+	for second := 10; second <= 30; second += 10 {
+		observedAt := base.Add(time.Duration(second) * time.Second)
+
+		if err := reader.RefreshIfDue(context.Background(), observedAt); err == nil {
+			t.Fatalf("label read at +%ds succeeded, want failure", second)
+		}
+
+		if err := poller.Poll(context.Background(), observedAt); err != nil {
+			t.Fatal(err)
+		}
+
+		if len(publisher.events) != 1 {
+			t.Fatalf("events at +%ds = %#v; want no port event", second, publisher.events)
+		}
+	}
+
+	if got := strings.Count(output.String(), "port events dropped because interface labels are unavailable"); got != 1 {
+		t.Fatalf("warning count = %d, want 1: %s", got, output.String())
+	}
+
+	if !strings.Contains(output.String(), "last interface read failed") || strings.Contains(output.String(), "first interface read failed") {
+		t.Fatalf("drop warning did not name the last interface read error: %s", output.String())
+	}
+}
+
+func TestLogParserReaderOptionsSetExtractorAndSilentReset(t *testing.T) {
+	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+	extenderParser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+
+	NewLogPoller(LogPollerConfig{
+		Source:        newFakeLogProcess(),
+		Parser:        extenderParser,
+		ReaderOptions: LogReaderOptions{Extractors: ExtenderLogExtractors()},
+		Logger:        eventsTestLogger(),
+	})
+
+	if len(extenderParser.extractors) != 2 {
+		t.Fatalf("extender extractor set = %d, want backhaul and port only", len(extenderParser.extractors))
+	}
+
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+	poller := NewLogPoller(LogPollerConfig{
+		Source: newFakeLogProcess(),
+		Parser: parser,
+		ReaderOptions: LogReaderOptions{
+			SilentReset:      true,
+			BackfillLimit:    80,
+			RequestTimeout:   25 * time.Millisecond,
+			TimeWindowBefore: 20 * time.Second,
+			TimeWindowAfter:  5 * time.Second,
+			Extractors:       []Extractor{extractBackhaul, extractWiFiClient},
+		},
+		Logger: eventsTestLogger(),
+	})
+
+	if poller.backfillLimit != 80 || poller.requestTimeout != 25*time.Millisecond || parser.timeWindowBefore != 20*time.Second || parser.timeWindowAfter != 5*time.Second {
+		t.Fatalf("reader options = %#v, parser window = %v/%v", poller, parser.timeWindowBefore, parser.timeWindowAfter)
+	}
+
+	seed := map[string]RawLogRecord{"10": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}
+
+	_, err := parser.Parse(seed, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reset := map[string]RawLogRecord{
+		"1": {Ident: "ndm", Message: RawLogMessage{Message: wifiMonitorLine("WifiMaster1/Backhaul0", "had associated.")}},
+		"2": {Ident: "ndm", Message: RawLogMessage{Message: wifiMonitorLine("WifiMaster1/AccessPoint0", "had associated.")}},
+	}
+	events, err := parser.Parse(reset, base.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(events) != 0 {
+		t.Fatalf("silent reset events = %#v; want no events", events)
+	}
+}
+
+func TestLogParserCanDisableControllerWiFiClientExtractor(t *testing.T) {
+	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+
+	parser.SetWiFiClientExtractorEnabled(false)
+
+	seed := map[string]RawLogRecord{"10": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}
+
+	if _, err := parser.Parse(seed, base); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := parser.Parse(map[string]RawLogRecord{
+		"11": {Ident: "ndm", Message: RawLogMessage{Message: wifiMonitorLine("WifiMaster1/Backhaul0", "had associated.")}},
+		"12": {Ident: "ndm", Message: RawLogMessage{Message: wifiMonitorLine("WifiMaster1/AccessPoint0", "had associated.")}},
+	}, base.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(events) != 1 || events[0].Topic != contractEvents.TopicMWSExtenderConnected {
+		t.Fatalf("events with controller client extractor off = %#v", events)
+	}
+}
+
+func TestLogParserClampsTimestampsToReaderWindow(t *testing.T) {
+	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+
+	parser.SetTimeWindow(20*time.Second, 5*time.Second)
+
+	if _, err := parser.Parse(map[string]RawLogRecord{"1": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}, base); err != nil {
+		t.Fatal(err)
+	}
+
+	observedAt := base.Add(time.Second)
+	events, err := parser.Parse(map[string]RawLogRecord{
+		"2": {Timestamp: base.Add(-30 * time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.1 is available"}},
+		"3": {Timestamp: base.Add(10 * time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.2 is available"}},
+	}, observedAt)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(events) != 2 || events[0].Ts != observedAt.UnixMilli() || events[1].Ts != observedAt.UnixMilli() {
+		t.Fatalf("clamped event times = %#v; want both at observation time", events)
+	}
+}
+
+func TestLogPollerUsesConfiguredBackfillLimit(t *testing.T) {
+	process := newFakeLogProcess()
+
+	process.queue("start", processResult(readerRecord(10)))
+	process.queue("next", processResult(readerRecord(12)))
+	process.queue("tail", processResult(readerRecords(11, 12)))
+
+	poller := NewLogPoller(LogPollerConfig{
+		Source:        process,
+		Parser:        NewLogParser(fixedNormalizer(), time.UTC, []Extractor{}, eventsTestLogger()),
+		ReaderOptions: LogReaderOptions{BackfillLimit: 80},
+		Logger:        eventsTestLogger(),
+	})
+	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+
+	if err := poller.Poll(context.Background(), base); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := poller.Poll(context.Background(), base.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+
+	process.mu.Lock()
+
+	tailLimits := append([]int(nil), process.tailLimits...)
+
+	process.mu.Unlock()
+
+	if len(tailLimits) != 1 || tailLimits[0] != 80 {
+		t.Fatalf("tail limits = %v, want [80]", tailLimits)
+	}
+}
+
+func TestLogPollerAppliesRequestTimeout(t *testing.T) {
+	blocking := newFakeLogProcess()
+
+	blocking.queue("start", fakeLogProcessResult{blockUntilCanceled: true})
+
+	deadlinePoller := NewLogPoller(LogPollerConfig{
+		Source:        blocking,
+		Parser:        NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger()),
+		ReaderOptions: LogReaderOptions{RequestTimeout: 25 * time.Millisecond},
+		Logger:        eventsTestLogger(),
+	})
+	err := deadlinePoller.Poll(context.Background(), time.Now())
+
+	if !errors.Is(err, context.DeadlineExceeded) || deadlinePoller.processLive {
+		t.Fatalf("timed poll = %v, processLive = %v; want deadline and stopped process", err, deadlinePoller.processLive)
+	}
+}
+
+func TestControllerLogPollerAddsOneShowInterfaceReadPerSession(t *testing.T) {
+	requests := make(chan proxy.Request, 16)
+	checks := make(chan bool, 16)
+	present := atomic.Bool{}
+
+	present.Store(true)
+
+	labels := NewPortLabelReader(func(ctx context.Context, request proxy.Request) (proxy.Response, error) {
+		requests <- request
+
+		return proxy.Response{Status: 200, Body: []byte(portLabelResponse)}, nil
+	}, "controller")
+	source := NewRCILogProcess(func(_ context.Context, request proxy.Request) (proxy.Response, error) {
+		requests <- request
+
+		if request.Method == "DELETE" {
+			return proxy.Response{Status: 204}, nil
+		}
+
+		return proxy.Response{Status: 200, Body: []byte(`{"log":{"1":{"ident":"ndm","message":{"message":"quiet baseline"}}}}`)}, nil
+	})
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+
+	parser.SetPortLabelReader(labels)
+
+	ticks := make(chan time.Time, 2)
+	wake := make(chan struct{}, 2)
+	poller := NewLogPoller(LogPollerConfig{
+		Source: source,
+		Parser: parser,
+		Ticker: ticks,
+		Wake:   wake,
+		SessionPresent: func() bool {
+			value := present.Load()
+			checks <- value
+
+			return value
+		},
+		OnSessionAvailable: func(context.Context) {
+			labels.Reset()
+		},
+		Logger: eventsTestLogger(),
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		poller.Run(ctx)
+		close(done)
+	}()
+
+	assertControllerSessionRequests(t, requests)
+
+	ticks <- time.Now()
+
+	if next := waitProxyRequest(t, requests); next.Method != "GET" || next.Path != "rci/show/log" {
+		t.Fatalf("next request = %#v", next)
+	}
+
+	for len(checks) > 0 {
+		<-checks
+	}
+
+	present.Store(false)
+
+	wake <- struct{}{}
+
+	waitForSessionValue(t, checks, false)
+
+	if len(requests) != 0 {
+		request := <-requests
+
+		t.Fatalf("request while session absent = %#v", request)
+	}
+
+	present.Store(true)
+
+	wake <- struct{}{}
+
+	waitForSessionValue(t, checks, true)
+
+	assertControllerSessionRequests(t, requests)
+
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("controller poller did not stop")
+	}
+
+	stop := waitProxyRequest(t, requests)
+
+	if stop.Method != "DELETE" || stop.Path != "rci/show/log" {
+		t.Fatalf("stop request = %#v", stop)
+	}
+
+	if len(requests) != 0 {
+		t.Fatalf("unexpected extra requests = %d", len(requests))
+	}
+}
+
+func assertControllerSessionRequests(t *testing.T, requests <-chan proxy.Request) {
+	t.Helper()
+
+	first := waitProxyRequest(t, requests)
+	second := waitProxyRequest(t, requests)
+	interfaceReads := 0
+	logStarts := 0
+
+	for _, request := range []proxy.Request{first, second} {
+		if request.Method == "GET" && request.Path == "rci/show/interface" {
+			interfaceReads++
+		}
+
+		if request.Method == "POST" && request.Path == "rci/show/log" {
+			logStarts++
+		}
+	}
+
+	if interfaceReads != 1 || logStarts != 1 {
+		t.Fatalf("session requests = %#v, %#v; want one show interface and one log start", first, second)
+	}
+}
+
+func TestLogPollerContinuesWhilePortLabelReadIsInFlight(t *testing.T) {
+	process := newFakeLogProcess()
+	process.called = make(chan string, 4)
+
+	process.queue("start", processResult(readerRecord(1)))
+	process.queue("next", processResult(map[string]RawLogRecord{}))
+
+	readStarted := make(chan struct{}, 1)
+	readFinished := make(chan struct{})
+	labels := NewPortLabelReader(func(ctx context.Context, _ proxy.Request) (proxy.Response, error) {
+		readStarted <- struct{}{}
+
+		<-ctx.Done()
+		close(readFinished)
+
+		return proxy.Response{}, ctx.Err()
+	}, "controller")
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+
+	parser.SetPortLabelReader(labels)
+
+	ticks := make(chan time.Time, 1)
+	poller := NewLogPoller(LogPollerConfig{
+		Source: process,
+		Parser: parser,
+		Ticker: ticks,
+		Logger: eventsTestLogger(),
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		poller.Run(ctx)
+		close(done)
+	}()
+
+	waitProcessCall(t, process.called, "start")
+
+	select {
+	case <-readStarted:
+	case <-time.After(time.Second):
+		t.Fatal("port label read did not start")
+	}
+
+	ticks <- time.Now()
+
+	waitProcessCall(t, process.called, "next")
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("log poller did not stop")
+	}
+
+	select {
+	case <-readFinished:
+	case <-time.After(time.Second):
+		t.Fatal("port label read did not stop with poller context")
+	}
+}
+
+func TestLogPollerWaitsForInFlightPortLabelReadOnStop(t *testing.T) {
+	process := newFakeLogProcess()
+	process.called = make(chan string, 2)
+
+	process.queue("start", processResult(readerRecord(1)))
+
+	readStarted := make(chan struct{}, 1)
+	readCanceled := make(chan struct{})
+	readFinished := make(chan struct{})
+	releaseRead := make(chan struct{})
+	var releaseReadOnce sync.Once
+	release := func() {
+		releaseReadOnce.Do(func() {
+			close(releaseRead)
+		})
+	}
+
+	t.Cleanup(release)
+
+	labels := NewPortLabelReader(func(ctx context.Context, _ proxy.Request) (proxy.Response, error) {
+		readStarted <- struct{}{}
+
+		<-ctx.Done()
+		close(readCanceled)
+		<-releaseRead
+		close(readFinished)
+
+		return proxy.Response{}, ctx.Err()
+	}, "controller")
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+
+	parser.SetPortLabelReader(labels)
+
+	poller := NewLogPoller(LogPollerConfig{
+		Source: process,
+		Parser: parser,
+		Logger: eventsTestLogger(),
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+
+	t.Cleanup(cancel)
+
+	done := make(chan struct{})
+
+	go func() {
+		poller.Run(ctx)
+		close(done)
+	}()
+
+	waitProcessCall(t, process.called, "start")
+
+	select {
+	case <-readStarted:
+	case <-time.After(time.Second):
+		t.Fatal("port label read did not start")
+	}
+
+	cancel()
+
+	select {
+	case <-readCanceled:
+	case <-time.After(time.Second):
+		t.Fatal("port label read did not receive poller cancellation")
+	}
+
+	select {
+	case <-done:
+		t.Fatal("log poller returned while port label read was running")
+	case <-time.After(25 * time.Millisecond):
+	}
+
+	release()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("log poller did not stop after port label read finished")
+	}
+
+	if labels.Loaded() {
+		t.Fatal("canceled port label read loaded a table")
+	}
+
+	if err := labels.lastReadError(); !errors.Is(err, context.Canceled) {
+		t.Fatalf("last read error = %v, want %v", err, context.Canceled)
+	}
+
+	select {
+	case <-readFinished:
+	default:
+		t.Fatal("port label read did not finish")
+	}
+}
+
+func waitProxyRequest(t *testing.T, requests <-chan proxy.Request) proxy.Request {
+	t.Helper()
+
+	select {
+	case request := <-requests:
+		return request
+	case <-time.After(time.Second):
+		t.Fatal("proxy request was not observed")
+
+		return proxy.Request{}
+	}
+}
+
+func waitForSessionValue(t *testing.T, checks <-chan bool, want bool) {
+	t.Helper()
+
+	timer := time.NewTimer(time.Second)
+
+	defer timer.Stop()
+
+	for {
+		select {
+		case got := <-checks:
+			if got == want {
+				return
+			}
+		case <-timer.C:
+			t.Fatalf("session value %v was not observed", want)
+		}
 	}
 }
 

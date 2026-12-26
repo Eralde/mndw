@@ -6,6 +6,7 @@ import (
 	"errors"
 	"hash/fnv"
 	"log/slog"
+	"reflect"
 	"slices"
 	"strconv"
 	"time"
@@ -68,7 +69,18 @@ type LogPollerConfig struct {
 	Wake               <-chan struct{}
 	SessionPresent     func() bool
 	OnSessionAvailable func(context.Context)
+	ReaderOptions      LogReaderOptions
 	Logger             *slog.Logger
+}
+
+// LogReaderOptions configures reset, backfill, timeout, timestamp, and extractor behavior.
+type LogReaderOptions struct {
+	SilentReset      bool
+	BackfillLimit    int
+	RequestTimeout   time.Duration
+	TimeWindowBefore time.Duration
+	TimeWindowAfter  time.Duration
+	Extractors       []Extractor
 }
 
 type LogPoller struct {
@@ -82,6 +94,9 @@ type LogPoller struct {
 	wake               <-chan struct{}
 	sessionPresent     func() bool
 	onSessionAvailable func(context.Context)
+	portLabels         *PortLabelReader
+	backfillLimit      int
+	requestTimeout     time.Duration
 	logger             *slog.Logger
 	processLive        bool
 }
@@ -89,6 +104,25 @@ type LogPoller struct {
 func NewLogPoller(cfg LogPollerConfig) *LogPoller {
 	if cfg.Logger == nil {
 		cfg.Logger = slog.New(slog.DiscardHandler)
+	}
+
+	if cfg.ReaderOptions.BackfillLimit <= 0 {
+		cfg.ReaderOptions.BackfillLimit = LogTailMaxLines
+	}
+
+	if cfg.Parser != nil {
+		if cfg.ReaderOptions.Extractors != nil {
+			cfg.Parser.SetExtractors(cfg.ReaderOptions.Extractors)
+		}
+
+		cfg.Parser.SetSilentReset(cfg.ReaderOptions.SilentReset)
+		cfg.Parser.SetTimeWindow(cfg.ReaderOptions.TimeWindowBefore, cfg.ReaderOptions.TimeWindowAfter)
+	}
+
+	var portLabels *PortLabelReader
+
+	if cfg.Parser != nil {
+		portLabels = cfg.Parser.portLabels
 	}
 
 	return &LogPoller{
@@ -102,11 +136,33 @@ func NewLogPoller(cfg LogPollerConfig) *LogPoller {
 		wake:               cfg.Wake,
 		sessionPresent:     cfg.SessionPresent,
 		onSessionAvailable: cfg.OnSessionAvailable,
+		portLabels:         portLabels,
+		backfillLimit:      cfg.ReaderOptions.BackfillLimit,
+		requestTimeout:     cfg.ReaderOptions.RequestTimeout,
 		logger:             cfg.Logger,
 	}
 }
 
 func (p *LogPoller) Poll(ctx context.Context, observedAt time.Time) error {
+	requestCtx := ctx
+	var cancel context.CancelFunc
+
+	if p.requestTimeout > 0 {
+		requestCtx, cancel = context.WithTimeout(ctx, p.requestTimeout)
+
+		defer cancel()
+	}
+
+	err := p.poll(requestCtx, observedAt)
+
+	if cancel != nil && errors.Is(requestCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+		p.processLive = false
+	}
+
+	return err
+}
+
+func (p *LogPoller) poll(ctx context.Context, observedAt time.Time) error {
 	if p.source == nil {
 		return errors.New("device log process unavailable")
 	}
@@ -129,7 +185,7 @@ func (p *LogPoller) Poll(ctx context.Context, observedAt time.Time) error {
 	}
 
 	if len(records) == 0 {
-		return nil
+		return p.parseAndPublish(records, observedAt, nil)
 	}
 
 	highID, seeded := p.parser.HighID()
@@ -170,7 +226,7 @@ func (p *LogPoller) startAndParse(ctx context.Context, observedAt time.Time) err
 	if len(records) == 0 {
 		p.processLive = false
 
-		return nil
+		return p.parseAndPublish(records, observedAt, nil)
 	}
 
 	highID, seeded := p.parser.HighID()
@@ -281,7 +337,17 @@ func (p *LogPoller) backfillGap(ctx context.Context, records map[string]RawLogRe
 
 	missingFrom := highID + 1
 	missingTo := lowestNewID - 1
-	tail, err := p.source.Tail(ctx)
+	var tail map[string]RawLogRecord
+	var err error
+
+	if source, ok := p.source.(interface {
+		TailLimit(context.Context, int) (map[string]RawLogRecord, error)
+	}); ok {
+		tail, err = source.TailLimit(ctx, p.backfillLimit)
+	} else {
+		tail, err = p.source.Tail(ctx)
+	}
+
 	if err != nil {
 		return nil, nil, err
 	}
@@ -300,6 +366,10 @@ func (p *LogPoller) backfillGap(ctx context.Context, records map[string]RawLogRe
 }
 
 func (p *LogPoller) Run(ctx context.Context) {
+	if p.portLabels != nil {
+		defer p.portLabels.waitForAsyncReads()
+	}
+
 	defer func() {
 		if !p.processLive || p.source == nil {
 			return
@@ -343,6 +413,10 @@ func (p *LogPoller) Run(ctx context.Context) {
 	waiting := false
 	warned := false
 	setWaiting := func() {
+		if active && p.parser != nil {
+			p.parser.ResetPendingPorts()
+		}
+
 		active = false
 		p.processLive = false
 
@@ -363,12 +437,20 @@ func (p *LogPoller) Run(ctx context.Context) {
 			}
 
 			if !active {
+				if p.parser != nil {
+					p.parser.ResetPendingPorts()
+				}
+
 				if p.onSessionAvailable != nil {
 					p.onSessionAvailable(ctx)
 				}
 
 				starting = true
 			}
+		}
+
+		if p.portLabels != nil {
+			p.portLabels.RefreshIfDueAsync(ctx, observedAt)
 		}
 
 		err := p.Poll(ctx, observedAt)
@@ -454,12 +536,26 @@ func (p *LogPoller) Run(ctx context.Context) {
 }
 
 type LogParser struct {
-	normalizer *Normalizer
-	location   *time.Location
-	extractors []Extractor
-	logger     *slog.Logger
-	seeded     bool
-	cursor     logCursor
+	normalizer            *Normalizer
+	location              *time.Location
+	extractors            []Extractor
+	logger                *slog.Logger
+	portLabels            *PortLabelReader
+	pendingPorts          []pendingPortEvent
+	warnedPortLabels      bool
+	wifiClientExtractorOn bool
+	silentReset           bool
+	timeWindowBefore      time.Duration
+	timeWindowAfter       time.Duration
+	seeded                bool
+	cursor                logCursor
+}
+
+type pendingPortEvent struct {
+	topic    contractEvents.Topic
+	payload  portLogPayload
+	time     time.Time
+	queuedAt time.Time
 }
 
 type logCursor struct {
@@ -482,11 +578,51 @@ func NewLogParser(normalizer *Normalizer, location *time.Location, extractors []
 	}
 
 	return &LogParser{
-		normalizer: normalizer,
-		location:   location,
-		extractors: extractors,
-		logger:     logger,
+		normalizer:            normalizer,
+		location:              location,
+		extractors:            extractors,
+		logger:                logger,
+		wifiClientExtractorOn: true,
 	}
+}
+
+func (p *LogParser) SetExtractors(extractors []Extractor) {
+	if extractors == nil {
+		p.extractors = DefaultExtractors()
+
+		return
+	}
+
+	p.extractors = append([]Extractor(nil), extractors...)
+}
+
+func (p *LogParser) SetWiFiClientExtractorEnabled(enabled bool) {
+	p.wifiClientExtractorOn = enabled
+}
+
+func (p *LogParser) SetSilentReset(enabled bool) {
+	p.silentReset = enabled
+}
+
+func (p *LogParser) SetTimeWindow(before, after time.Duration) {
+	p.timeWindowBefore = before
+	p.timeWindowAfter = after
+}
+
+func (p *LogParser) SetPortLabelReader(reader *PortLabelReader) {
+	p.portLabels = reader
+}
+
+func (p *LogParser) ResetSession() {
+	p.seeded = false
+	p.cursor = logCursor{}
+
+	p.ResetPendingPorts()
+}
+
+func (p *LogParser) ResetPendingPorts() {
+	p.pendingPorts = nil
+	p.warnedPortLabels = false
 }
 
 func (p *LogParser) SetLocation(location *time.Location) {
@@ -525,7 +661,9 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 	}
 
 	if len(sorted) == 0 {
-		return nil, false, nil
+		events, err := p.flushPendingPortEvents(observedAt)
+
+		return events, false, err
 	}
 
 	slices.SortFunc(sorted, func(left, right idRecord) int { return cmp.Compare(left.id, right.id) })
@@ -552,6 +690,16 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 	seedOnly := !p.seeded
 	processEntireWindow := reset
 
+	if reset && p.silentReset {
+		p.pendingPorts = nil
+		p.seeded = true
+		p.cursor = logCursor{highID: maxID, sentinelID: sentinelID, sentinelSum: sentinelSum}
+
+		p.logger.Warn("device log cursor reset", "reason", "generation changed")
+
+		return nil, true, nil
+	}
+
 	if seedOnly {
 		p.seeded = true
 		p.cursor = logCursor{highID: maxID, sentinelID: sentinelID, sentinelSum: sentinelSum}
@@ -576,13 +724,17 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 
 		if entry.record.Timestamp != "" {
 			if timestamp := ResolveRFC3164(entry.record.Timestamp, observedAt, p.location); !timestamp.IsZero() {
-				parsed.Timestamp = timestamp
+				parsed.Timestamp = p.clampTimestamp(timestamp, observedAt)
 			}
 		}
 
 		var extracted *ExtractedEvent
 
 		for _, extractor := range p.extractors {
+			if !p.wifiClientExtractorOn && isWiFiClientExtractor(extractor) {
+				continue
+			}
+
 			if result := extractor(parsed); result != nil {
 				extracted = result
 
@@ -594,6 +746,19 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 			continue
 		}
 
+		if payload, ok := extracted.Payload.(portLogPayload); ok {
+			if p.portLabels != nil {
+				p.pendingPorts = append(p.pendingPorts, pendingPortEvent{
+					topic:    extracted.Topic,
+					payload:  payload,
+					time:     parsed.Timestamp,
+					queuedAt: observedAt,
+				})
+			}
+
+			continue
+		}
+
 		event, err := p.normalizer.NormalizeLog(extracted.Topic, extracted.Payload, parsed.Timestamp)
 		if err != nil {
 			return nil, false, err
@@ -601,6 +766,14 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 
 		events = append(events, event)
 	}
+
+	portEvents, err := p.flushPendingPortEvents(observedAt)
+
+	if err != nil {
+		return nil, false, err
+	}
+
+	events = append(events, portEvents...)
 
 	p.seeded = true
 	p.cursor = logCursor{highID: maxID, sentinelID: sentinelID, sentinelSum: sentinelSum}
@@ -610,6 +783,87 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 	}
 
 	return events, reset, nil
+}
+
+func (p *LogParser) clampTimestamp(timestamp, observedAt time.Time) time.Time {
+	if p.timeWindowBefore > 0 && timestamp.Before(observedAt.Add(-p.timeWindowBefore)) {
+		return observedAt
+	}
+
+	if p.timeWindowAfter > 0 && timestamp.After(observedAt.Add(p.timeWindowAfter)) {
+		return observedAt
+	}
+
+	return timestamp
+}
+
+func (p *LogParser) flushPendingPortEvents(observedAt time.Time) ([]Event, error) {
+	if len(p.pendingPorts) == 0 {
+		return nil, nil
+	}
+
+	remaining := make([]pendingPortEvent, 0, len(p.pendingPorts))
+	events := make([]Event, 0, len(p.pendingPorts))
+
+	for _, pending := range p.pendingPorts {
+		if p.portLabels == nil || !p.portLabels.Loaded() {
+			if observedAt.Sub(pending.queuedAt) >= PortEventWaitTimeout {
+				if !p.warnedPortLabels {
+					attributes := make([]any, 0, 2)
+
+					if p.portLabels != nil {
+						if readErr := p.portLabels.lastReadError(); readErr != nil {
+							attributes = append(attributes, "error", readErr)
+						}
+					}
+
+					p.logger.Warn("port events dropped because interface labels are unavailable", attributes...)
+
+					p.warnedPortLabels = true
+				}
+
+				continue
+			}
+
+			remaining = append(remaining, pending)
+
+			continue
+		}
+
+		label, found := p.portLabels.LabelFor(pending.payload.Iface)
+
+		if !found {
+			continue
+		}
+
+		var payload any
+
+		if pending.topic == contractEvents.TopicPortLinkUp {
+			payload = contractEvents.PortLinkUpPayload{
+				Iface: pending.payload.Iface,
+				Port:  label,
+				Speed: pending.payload.Speed,
+			}
+		} else {
+			payload = contractEvents.PortLinkDownPayload{Iface: pending.payload.Iface, Port: label}
+		}
+
+		event, err := p.normalizer.NormalizeLog(pending.topic, payload, pending.time)
+
+		if err != nil {
+			return nil, err
+		}
+
+		events = append(events, event)
+	}
+
+	p.pendingPorts = remaining
+
+	return events, nil
+}
+
+func isWiFiClientExtractor(extractor Extractor) bool {
+	return reflect.ValueOf(extractor).Pointer() == reflect.ValueOf(extractWiFiClient).Pointer()
 }
 
 func hashLogRecord(record RawLogRecord) uint64 {

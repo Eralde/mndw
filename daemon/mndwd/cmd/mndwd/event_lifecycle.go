@@ -115,6 +115,10 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 		l.logger.Warn("event log poller disabled: no background RCI session available")
 	} else {
 		parser := events.NewLogParser(l.normalizer, time.UTC, nil, l.logger)
+		portLabels := events.NewPortLabelReader(l.session.Do, "controller")
+
+		parser.SetPortLabelReader(portLabels)
+
 		pollTicker := time.NewTicker(events.LogReadInterval)
 		wake := make(chan struct{}, 1)
 		unsubscribe := l.session.SubscribeMutations(func() {
@@ -133,6 +137,10 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 			Wake:           wake,
 			SessionPresent: sessionPresentFunc(l.session),
 			OnSessionAvailable: func(ctx context.Context) {
+				parser.ResetPendingPorts()
+
+				portLabels.Reset()
+
 				parser.SetLocation(events.QueryDeviceTimezone(ctx, l.rciClient))
 			},
 			Logger: l.logger,

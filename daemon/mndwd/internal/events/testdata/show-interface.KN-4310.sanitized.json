@@ -1,0 +1,70 @@
+{
+  "0": {
+    "id": "GigabitEthernet1/0",
+    "type": "Port",
+    "label": "0"
+  },
+  "1": {
+    "id": "GigabitEthernet0/0",
+    "type": "Port",
+    "label": "1"
+  },
+  "2": {
+    "id": "GigabitEthernet0/1",
+    "type": "Port",
+    "label": "2"
+  },
+  "3": {
+    "id": "GigabitEthernet0/2",
+    "type": "Port",
+    "label": "3"
+  },
+  "4": {
+    "id": "GigabitEthernet0/3",
+    "type": "Port",
+    "label": "4"
+  },
+  "5": {
+    "id": "XGigabitEthernet0/0",
+    "type": "Port",
+    "label": "5"
+  },
+  "GigabitEthernet0": {
+    "id": "GigabitEthernet0",
+    "type": "GigabitEthernet",
+    "port": {
+      "1": {
+        "id": "GigabitEthernet0/0",
+        "type": "Port",
+        "label": "1"
+      },
+      "2": {
+        "id": "GigabitEthernet0/1",
+        "type": "Port",
+        "label": "2"
+      },
+      "3": {
+        "id": "GigabitEthernet0/2",
+        "type": "Port",
+        "label": "3"
+      },
+      "4": {
+        "id": "GigabitEthernet0/3",
+        "type": "Port",
+        "label": "4"
+      }
+    }
+  },
+  "GigabitEthernet1": {
+    "id": "GigabitEthernet1",
+    "type": "GigabitEthernet"
+  },
+  "WifiMaster0": {
+    "id": "WifiMaster0",
+    "type": "WifiMaster"
+  },
+  "XGigabitEthernet0": {
+    "id": "XGigabitEthernet0",
+    "type": "XGigabitEthernet"
+  }
+}

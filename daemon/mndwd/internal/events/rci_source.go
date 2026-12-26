@@ -14,12 +14,34 @@ import (
 
 type DoFunc func(context.Context, proxy.Request) (proxy.Response, error)
 
-type RCILogProcess struct{ do DoFunc }
+// RCILogProcessOptions selects the target and RCI path for a running log process.
+type RCILogProcessOptions struct {
+	Target string
+	Path   string
+}
+
+type RCILogProcess struct {
+	do     DoFunc
+	target string
+	path   string
+}
 
 var ErrLogProcessGone = errors.New("device log process gone")
 
-func NewRCILogProcess(do DoFunc) *RCILogProcess {
-	return &RCILogProcess{do: do}
+func NewRCILogProcess(do DoFunc, options ...RCILogProcessOptions) *RCILogProcess {
+	config := RCILogProcessOptions{Target: "controller", Path: "rci/show/log"}
+
+	if len(options) > 0 {
+		if options[0].Target != "" {
+			config.Target = options[0].Target
+		}
+
+		if options[0].Path != "" {
+			config.Path = options[0].Path
+		}
+	}
+
+	return &RCILogProcess{do: do, target: config.Target, path: config.Path}
 }
 
 func (p *RCILogProcess) Start(ctx context.Context) (map[string]RawLogRecord, error) {
@@ -31,7 +53,15 @@ func (p *RCILogProcess) Next(ctx context.Context) (map[string]RawLogRecord, erro
 }
 
 func (p *RCILogProcess) Tail(ctx context.Context) (map[string]RawLogRecord, error) {
-	return p.records(ctx, http.MethodPost, []byte(fmt.Sprintf(`{"once":true,"max-lines":%d}`, LogTailMaxLines)))
+	return p.TailLimit(ctx, LogTailMaxLines)
+}
+
+func (p *RCILogProcess) TailLimit(ctx context.Context, maxLines int) (map[string]RawLogRecord, error) {
+	if maxLines <= 0 {
+		maxLines = LogTailMaxLines
+	}
+
+	return p.records(ctx, http.MethodPost, []byte(fmt.Sprintf(`{"once":true,"max-lines":%d}`, maxLines)))
 }
 
 func (p *RCILogProcess) Stop(ctx context.Context) error {
@@ -40,9 +70,9 @@ func (p *RCILogProcess) Stop(ctx context.Context) error {
 	}
 
 	response, err := p.do(ctx, proxy.Request{
-		Target:     "controller",
+		Target:     p.target,
 		Method:     http.MethodDelete,
-		Path:       "rci/show/log",
+		Path:       p.path,
 		AllowWrite: true,
 	})
 	if err != nil {
@@ -66,9 +96,9 @@ func (p *RCILogProcess) records(ctx context.Context, method string, body []byte)
 	}
 
 	response, err := p.do(ctx, proxy.Request{
-		Target: "controller",
+		Target: p.target,
 		Method: method,
-		Path:   "rci/show/log",
+		Path:   p.path,
 		Body:   body,
 	})
 	if err != nil {

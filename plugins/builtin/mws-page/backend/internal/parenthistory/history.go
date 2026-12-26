@@ -129,29 +129,37 @@ func New() *History {
 
 func Open(dataDir string) (*History, error) {
 	history := New()
+
 	if dataDir == "" {
 		return history, nil
 	}
 
 	store := NewStore(dataDir)
+
 	if err := store.CleanTemporaryFiles(); err != nil {
 		return history, err
 	}
+
 	doc, err := store.Load()
 	if err != nil && !errors.Is(err, ErrCorrupt) {
 		return history, err
 	}
+
 	if err == nil && doc.Version != 0 {
 		history.doc = doc
+
 		if info, statErr := os.Stat(store.Path()); statErr == nil {
 			history.lastFlushAt = info.ModTime()
 		}
 	}
+
 	history.store = store
 	now := time.Now().UTC()
+
 	if clockValid(now) && history.prune(now) {
 		history.markDirty(now)
 	}
+
 	return history, err
 }
 
@@ -167,48 +175,62 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 	}
 
 	h.mu.Lock()
+
 	defer h.mu.Unlock()
 
 	validNow := clockValid(now)
+
 	if validNow {
 		h.stampLateEvents(now.Unix())
+
 		if h.doc.Since == 0 {
 			h.doc.Since = now.Unix()
 		}
 	}
 
 	current := make(map[string]member, len(members))
+
 	for _, currentMember := range members {
 		if currentMember.MAC == "" {
 			continue
 		}
+
 		current[currentMember.MAC] = currentMember
 	}
 
 	var elapsed time.Duration
+
 	if validNow && !h.lastPollAt.IsZero() {
 		gap := now.Sub(h.lastPollAt)
+
 		if gap > 0 && gap <= 2*pollInterval {
 			elapsed = gap
 		}
 	}
 
 	previousMACs := make([]string, 0, len(h.states))
+
 	for mac := range h.states {
 		previousMACs = append(previousMACs, mac)
 	}
+
 	sort.Strings(previousMACs)
+
 	for _, mac := range previousMACs {
 		previous := h.states[mac]
+
 		if !previous.present {
 			continue
 		}
+
 		if _, ok := current[mac]; ok {
 			continue
 		}
+
 		if previous.member.Online && previous.member.Parent != "" {
 			h.addEvent(now, Event{MAC: mac, Kind: "offline", From: previous.member.Parent, Link: previous.member.Link})
 		}
+
 		previous.member.Online = false
 		previous.member.Parent = ""
 		previous.present = false
@@ -216,17 +238,22 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 	}
 
 	currentMACs := make([]string, 0, len(current))
+
 	for mac := range current {
 		currentMACs = append(currentMACs, mac)
 	}
+
 	sort.Strings(currentMACs)
+
 	for _, mac := range currentMACs {
 		currentMember := current[mac]
 		previous, known := h.states[mac]
 		parentAt := int64(0)
+
 		if validNow && currentMember.Online && currentMember.Parent != "" {
 			parentAt = now.Unix()
 		}
+
 		if validNow && known && previous.member.Parent == currentMember.Parent && previous.member.Online && currentMember.Online && previous.parentAt != 0 {
 			parentAt = previous.parentAt
 		}
@@ -255,26 +282,35 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 		}
 
 		windows := previous.windows
+
 		if windows == nil {
 			windows = make(map[string][]sample)
 		}
+
 		if currentMember.Online && currentMember.Parent != "" {
 			value := sample{rssi: currentMember.Link.RSSI, txrate: currentMember.Link.TXRate}
 			windows[currentMember.Parent] = appendSample(windows[currentMember.Parent], value)
 			lastUsedAt := int64(0)
+
 			if validNow {
 				lastUsedAt = now.Unix()
 			}
+
 			h.touchParent(mac, currentMember.Parent, lastUsedAt)
+
 			if value.rssi != nil || value.txrate != nil {
 				h.setParentMedian(mac, currentMember.Parent, windows[currentMember.Parent])
 			}
 		}
+
 		seenAt := time.Time{}
+
 		if validNow {
 			seenAt = now
 		}
+
 		h.states[mac] = nodeState{member: currentMember, seenAt: seenAt, parentAt: parentAt, present: true, windows: windows}
+
 		h.trimWindows(mac)
 	}
 
@@ -283,20 +319,26 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 	} else {
 		h.lastPollAt = time.Time{}
 	}
+
 	h.hasSuccessfulPoll = true
 	h.state = "ok"
+
 	if validNow && h.prune(now) {
 		h.markDirty(now)
 	}
+
 	return nil
 }
 
 func (h *History) PollFailed(unavailable bool) {
 	h.mu.Lock()
+
 	defer h.mu.Unlock()
+
 	if h.state == "unavailable" {
 		return
 	}
+
 	if unavailable && h.hasSuccessfulPoll {
 		h.state = "unavailable"
 	} else if !h.hasSuccessfulPoll {
@@ -307,93 +349,120 @@ func (h *History) PollFailed(unavailable bool) {
 // SetUnavailable marks history unavailable when polling cannot be started.
 func (h *History) SetUnavailable() {
 	h.mu.Lock()
+
 	defer h.mu.Unlock()
+
 	h.state = "unavailable"
 }
 
 func (h *History) Snapshot() Response {
 	h.mu.RLock()
+
 	defer h.mu.RUnlock()
 
 	events := make([]Event, 0, len(h.doc.Events))
+
 	for _, event := range h.doc.Events {
 		if event.T != 0 {
 			events = append(events, event)
 		}
 	}
+
 	response := Response{State: h.state, Events: events, Nodes: make(map[string]Node)}
+
 	if h.doc.Since != 0 {
 		since := h.doc.Since
 		response.Since = &since
 	}
+
 	for mac, state := range h.states {
 		if !state.present {
 			continue
 		}
+
 		node := Node{
 			Parent: state.member.Parent, LinkType: state.member.Link.Type, Since: state.parentAt,
 			Recent: h.recent(mac, state.member.Parent), Parents: append([]Parent{}, h.doc.Links[mac]...),
 		}
+
 		sort.Slice(node.Parents, func(left, right int) bool {
 			if node.Parents[left].LastUsedAt == node.Parents[right].LastUsedAt {
 				return node.Parents[left].MAC < node.Parents[right].MAC
 			}
+
 			return node.Parents[left].LastUsedAt > node.Parents[right].LastUsedAt
 		})
+
 		response.Nodes[mac] = node
 	}
+
 	return response
 }
 
 func (h *History) FlushIfDue(now time.Time) (bool, error) {
 	h.mu.Lock()
+
 	defer h.mu.Unlock()
+
 	if !h.dirty || h.store == nil || now.Unix() < ValidClockAfter {
 		return false, nil
 	}
+
 	if h.lastFlushAt.IsZero() {
 		if h.dirtySince.IsZero() {
 			h.dirtySince = now
+
 			return false, nil
 		}
+
 		if now.Sub(h.dirtySince) < 5*time.Minute {
 			return false, nil
 		}
 	}
+
 	if !h.lastFlushAt.IsZero() && now.Sub(h.lastFlushAt) < 5*time.Minute {
 		return false, nil
 	}
+
 	if err := h.flushLocked(now); err != nil {
 		return false, err
 	}
+
 	return true, nil
 }
 
 func (h *History) Flush(now time.Time) error {
 	h.mu.Lock()
+
 	defer h.mu.Unlock()
+
 	if (!h.dirty && !h.hasPendingMetrics) || h.store == nil || now.Unix() < ValidClockAfter {
 		return nil
 	}
+
 	return h.flushLocked(now)
 }
 
 func (h *History) flushLocked(now time.Time) error {
 	h.prune(now)
+
 	saved, err := h.store.Save(h.doc)
 	if err != nil {
 		return err
 	}
+
 	h.doc = saved
 	h.dirty = false
 	h.hasPendingMetrics = false
 	h.lastFlushAt = now
 	h.dirtySince = time.Time{}
+
 	return nil
 }
 
 func (h *History) stampLateEvents(now int64) {
 	changed := false
+
 	for index := range h.doc.Events {
 		if h.doc.Events[index].T == 0 {
 			h.doc.Events[index].T = now
@@ -401,6 +470,7 @@ func (h *History) stampLateEvents(now int64) {
 			changed = true
 		}
 	}
+
 	if changed {
 		h.markDirty(time.Unix(now, 0))
 	}
@@ -412,8 +482,10 @@ func (h *History) addEvent(now time.Time, event Event) {
 	} else {
 		event.T = now.Unix()
 	}
+
 	event.Link = cleanLink(event.Link)
 	h.doc.Events = append(h.doc.Events, event)
+
 	h.markDirty(now)
 }
 
@@ -421,12 +493,15 @@ func (h *History) addUsedMinutes(mac, parent string, elapsed time.Duration) {
 	if parent == "" || elapsed <= 0 {
 		return
 	}
+
 	parents := h.doc.Links[mac]
+
 	for index := range parents {
 		if parents[index].MAC == parent {
 			parents[index].Minutes += elapsed.Minutes()
 			h.doc.Links[mac] = parents
 			h.hasPendingMetrics = true
+
 			return
 		}
 	}
@@ -436,69 +511,91 @@ func (h *History) touchParent(mac, parent string, at int64) {
 	if !validMAC(parent) {
 		return
 	}
+
 	parents := h.doc.Links[mac]
+
 	for index := range parents {
 		if parents[index].MAC == parent {
 			if at > 0 {
 				if parents[index].LastUsedAt != at {
 					h.hasPendingMetrics = true
 				}
+
 				parents[index].LastUsedAt = at
 			}
+
 			h.doc.Links[mac] = parents
+
 			return
 		}
 	}
+
 	parents = append(parents, Parent{MAC: parent, LastUsedAt: at})
+
 	if len(parents) > MaxParentsPerNode {
 		oldestIndex := -1
 		oldestAt := int64(1<<63 - 1)
+
 		for index, candidate := range parents {
 			if candidate.MAC == parent {
 				continue
 			}
+
 			if candidate.LastUsedAt < oldestAt {
 				oldestIndex = index
 				oldestAt = candidate.LastUsedAt
 			}
 		}
+
 		if oldestIndex >= 0 {
 			parents = append(parents[:oldestIndex], parents[oldestIndex+1:]...)
 		}
 	}
+
 	sort.SliceStable(parents, func(left, right int) bool { return parents[left].LastUsedAt > parents[right].LastUsedAt })
+
 	h.doc.Links[mac] = parents
+
 	h.markDirty(time.Unix(at, 0))
 }
 
 func (h *History) trimWindows(mac string) {
 	keep := make(map[string]bool)
+
 	for _, parent := range h.doc.Links[mac] {
 		keep[parent.MAC] = true
 	}
+
 	state := h.states[mac]
+
 	for parent := range state.windows {
 		if !keep[parent] {
 			delete(state.windows, parent)
 		}
 	}
+
 	h.states[mac] = state
 }
 
 func (h *History) setParentMedian(mac, parent string, window []sample) {
 	parents := h.doc.Links[mac]
+
 	for index := range parents {
 		if parents[index].MAC != parent {
 			continue
 		}
+
 		rssiMedian := medianSamples(window, func(item sample) *float64 { return item.rssi })
 		txrateMedian := medianSamples(window, func(item sample) *float64 { return item.txrate })
+
 		if !sameNumber(parents[index].RSSIMedian, rssiMedian) || !sameNumber(parents[index].TXRateMedian, txrateMedian) {
 			h.hasPendingMetrics = true
 		}
+
 		parents[index].RSSIMedian = rssiMedian
 		parents[index].TXRateMedian = txrateMedian
 		h.doc.Links[mac] = parents
+
 		return
 	}
 }
@@ -507,15 +604,18 @@ func sameNumber(left, right *float64) bool {
 	if left == nil || right == nil {
 		return left == nil && right == nil
 	}
+
 	return *left == *right
 }
 
 func (h *History) recent(mac, parent string) Recent {
 	state := h.states[mac]
 	window := state.windows[parent]
+
 	if len(window) > 10 {
 		window = window[len(window)-10:]
 	}
+
 	return Recent{
 		RSSIMedian:   medianSamples(window, func(item sample) *float64 { return item.rssi }),
 		TXRateMedian: medianSamples(window, func(item sample) *float64 { return item.txrate }),
@@ -527,68 +627,89 @@ func (h *History) prune(now time.Time) bool {
 	changed := false
 	cutoff := now.Add(-Retention).Unix()
 	kept := h.doc.Events[:0]
+
 	for _, event := range h.doc.Events {
 		if event.T == 0 || event.T >= cutoff {
 			kept = append(kept, event)
 		}
 	}
+
 	if len(kept) != len(h.doc.Events) {
 		changed = true
 	}
+
 	h.doc.Events = kept
+
 	for mac, parents := range h.doc.Links {
 		keptParents := parents[:0]
+
 		for _, parent := range parents {
 			if parent.LastUsedAt == 0 || parent.LastUsedAt >= cutoff {
 				keptParents = append(keptParents, parent)
 			}
 		}
+
 		if len(keptParents) != len(parents) {
 			changed = true
 		}
+
 		if len(keptParents) > MaxParentsPerNode {
 			sort.SliceStable(keptParents, func(left, right int) bool { return keptParents[left].LastUsedAt > keptParents[right].LastUsedAt })
+
 			keptParents = keptParents[:MaxParentsPerNode]
 			changed = true
 		}
+
 		if len(keptParents) == 0 {
 			delete(h.doc.Links, mac)
 		} else {
 			h.doc.Links[mac] = keptParents
 		}
+
 		h.trimWindows(mac)
 	}
+
 	for mac, state := range h.states {
 		if !state.present && now.Sub(state.seenAt) > Retention {
 			delete(h.states, mac)
 		}
 	}
+
 	sort.SliceStable(h.doc.Events, func(left, right int) bool { return h.doc.Events[left].T < h.doc.Events[right].T })
+
 	counts := make(map[string]int)
 	keptEvents := make([]Event, 0, len(h.doc.Events))
+
 	for index := len(h.doc.Events) - 1; index >= 0; index-- {
 		event := h.doc.Events[index]
+
 		if counts[event.MAC] < MaxEventsPerNode {
 			keptEvents = append(keptEvents, event)
 			counts[event.MAC]++
 		}
 	}
+
 	if len(keptEvents) != len(h.doc.Events) {
 		changed = true
 	}
+
 	for left, right := 0, len(keptEvents)-1; left < right; left, right = left+1, right-1 {
 		keptEvents[left], keptEvents[right] = keptEvents[right], keptEvents[left]
 	}
+
 	h.doc.Events = keptEvents
+
 	if len(h.doc.Events) > MaxEventsTotal {
 		h.doc.Events = append([]Event{}, h.doc.Events[len(h.doc.Events)-MaxEventsTotal:]...)
 		changed = true
 	}
+
 	return changed
 }
 
 func (h *History) markDirty(now time.Time) {
 	h.dirty = true
+
 	if h.dirtySince.IsZero() && !now.IsZero() && now.Unix() != 0 {
 		h.dirtySince = now
 	}
@@ -600,21 +721,28 @@ func clockValid(now time.Time) bool {
 
 func parseMembers(raw []byte) ([]member, error) {
 	trimmed := bytes.TrimSpace(raw)
+
 	if len(trimmed) > 0 && trimmed[0] == '{' {
 		var envelope map[string]json.RawMessage
+
 		if err := json.Unmarshal(trimmed, &envelope); err != nil {
 			return nil, fmt.Errorf("decode mws member envelope: %w", err)
 		}
+
 		if nested, ok := envelope["show"]; ok {
 			var show map[string]json.RawMessage
+
 			if err := json.Unmarshal(nested, &show); err != nil {
 				return nil, fmt.Errorf("decode mws member show result: %w", err)
 			}
+
 			if nested, ok = show["mws"]; ok {
 				var mws map[string]json.RawMessage
+
 				if err := json.Unmarshal(nested, &mws); err != nil {
 					return nil, fmt.Errorf("decode mws member result: %w", err)
 				}
+
 				if nested, ok = mws["member"]; ok {
 					raw = nested
 				}
@@ -623,33 +751,46 @@ func parseMembers(raw []byte) ([]member, error) {
 			raw = nested
 		}
 	}
+
 	var values []json.RawMessage
+
 	if err := json.Unmarshal(raw, &values); err != nil {
 		return nil, fmt.Errorf("decode mws member list: %w", err)
 	}
+
 	result := make([]member, 0, len(values))
+
 	for index, value := range values {
 		var fields map[string]json.RawMessage
+
 		if err := json.Unmarshal(value, &fields); err != nil {
 			return nil, fmt.Errorf("decode mws member %d: %w", index, err)
 		}
+
 		var mac string
+
 		if err := json.Unmarshal(fields["mac"], &mac); err != nil || !validMAC(mac) {
 			continue
 		}
+
 		parsed := member{MAC: strings.ToLower(mac)}
+
 		if rawBackhaul, ok := fields["backhaul"]; ok && string(rawBackhaul) != "null" {
 			var backhaul map[string]json.RawMessage
+
 			if err := json.Unmarshal(rawBackhaul, &backhaul); err != nil {
 				return nil, fmt.Errorf("decode mws backhaul for %s: %w", parsed.MAC, err)
 			}
+
 			parsed.Online = true
 			parsed.Parent = parentMAC(stringValue(backhaul["bridge"]))
 			parsed.Link = parseLink(backhaul)
 			parsed.Uptime, parsed.HasUptime = number(backhaul["uptime"])
 		}
+
 		result = append(result, parsed)
 	}
+
 	return result, nil
 }
 
@@ -657,10 +798,13 @@ func parentMAC(bridge string) string {
 	if bridge == "" {
 		return ""
 	}
+
 	parent := stripPriority(bridge)
+
 	if !validMAC(parent) {
 		return ""
 	}
+
 	return parent
 }
 
@@ -668,11 +812,13 @@ func stripPriority(value string) string {
 	if len(value) > 5 && value[4] == '.' {
 		return strings.ToLower(value[5:])
 	}
+
 	return strings.ToLower(value)
 }
 
 func parseLink(fields map[string]json.RawMessage) Link {
 	link := Link{}
+
 	if _, ok := fields["ap"]; ok {
 		link.Type = "wireless"
 	} else if _, ok := fields["rssi"]; ok {
@@ -682,10 +828,12 @@ func parseLink(fields map[string]json.RawMessage) Link {
 	} else if _, ok := fields["speed"]; ok {
 		link.Type = "wired"
 	}
+
 	link.RSSI = optionalNumber(fields["rssi"])
 	link.TXRate = optionalNumber(fields["txrate"])
 	link.Cost = optionalNumber(fields["cost"])
 	link.Speed = optionalNumber(fields["speed"])
+
 	return cleanLink(link)
 }
 
@@ -697,15 +845,19 @@ func copyNumber(value *float64) *float64 {
 	if value == nil {
 		return nil
 	}
+
 	copy := *value
+
 	return &copy
 }
 
 func optionalNumber(raw json.RawMessage) *float64 {
 	value, ok := number(raw)
+
 	if !ok {
 		return nil
 	}
+
 	return &value
 }
 
@@ -713,21 +865,28 @@ func number(raw json.RawMessage) (float64, bool) {
 	if len(raw) == 0 || bytes.Equal(bytes.TrimSpace(raw), []byte("null")) {
 		return 0, false
 	}
+
 	var value float64
+
 	if err := json.Unmarshal(raw, &value); err == nil {
 		return value, true
 	}
+
 	var text string
+
 	if err := json.Unmarshal(raw, &text); err != nil {
 		return 0, false
 	}
+
 	value, err := strconv.ParseFloat(text, 64)
+
 	return value, err == nil
 }
 
 func stringValue(raw json.RawMessage) string {
 	var value string
 	_ = json.Unmarshal(raw, &value)
+
 	return value
 }
 
@@ -735,17 +894,21 @@ func validMAC(value string) bool {
 	if len(value) != 17 {
 		return false
 	}
+
 	for index, char := range value {
 		if index%3 == 2 {
 			if char != ':' {
 				return false
 			}
+
 			continue
 		}
-		if !((char >= '0' && char <= '9') || (char >= 'a' && char <= 'f') || (char >= 'A' && char <= 'F')) {
+
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') && (char < 'A' || char > 'F') {
 			return false
 		}
 	}
+
 	return true
 }
 
@@ -753,28 +916,37 @@ func appendSample(values []sample, value sample) []sample {
 	if value.rssi == nil && value.txrate == nil {
 		return values
 	}
+
 	values = append(values, value)
+
 	if len(values) > MaxSamples {
 		values = append([]sample{}, values[len(values)-MaxSamples:]...)
 	}
+
 	return values
 }
 
 func medianSamples(values []sample, pick func(sample) *float64) *float64 {
 	numbers := make([]float64, 0, len(values))
+
 	for _, value := range values {
 		if selected := pick(value); selected != nil {
 			numbers = append(numbers, *selected)
 		}
 	}
+
 	if len(numbers) == 0 {
 		return nil
 	}
+
 	sort.Float64s(numbers)
+
 	middle := len(numbers) / 2
 	median := numbers[middle]
+
 	if len(numbers)%2 == 0 {
 		median = (numbers[middle-1] + numbers[middle]) / 2
 	}
+
 	return &median
 }

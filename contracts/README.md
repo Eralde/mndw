@@ -53,6 +53,9 @@ contracts/mws-member/mac-addresses.json
   → daemon/mndwd/internal/mwsmembers/testdata
   → plugins/builtin/mws-page/backend/internal/persistent/testdata
 
+contracts/clients/link-cases.json
+  → frontend/host/src/services/domain/clients/fixtures/contract/link-cases.json
+
 The Zod member schema in `frontend/sdk-internal/src/mws-member-schema.ts` owns member
 input shape and eligibility precedence. The Go sessionmanager snapshot plus
 handler JSON projection owns the capability-report shape; host runtime

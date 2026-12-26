@@ -141,6 +141,9 @@ const mwsMacAddressCaseDestinations = [
   'plugins/builtin/mws-page/backend/internal/persistent/testdata/mac-addresses.json',
   'plugins/builtin/mws-page/src/fixtures/mac-addresses.json',
 ] as const;
+const clientLinkCaseDestinations = [
+  'frontend/host/src/services/domain/clients/fixtures/contract/link-cases.json',
+] as const;
 
 function listFiles(root: string): string[] {
   const files: string[] = [];
@@ -825,6 +828,15 @@ export function generateContracts(options: GenerateContractsOptions): void {
 
     mkdirSync(dirname(outputPath), {recursive: true});
     copyFileSync(mwsMacAddressCasesPath, outputPath);
+  }
+
+  const clientLinkCasesPath = join(repoRoot, 'contracts/clients/link-cases.json');
+
+  for (const destination of clientLinkCaseDestinations) {
+    const outputPath = join(outputRoot, destination);
+
+    mkdirSync(dirname(outputPath), {recursive: true});
+    copyFileSync(clientLinkCasesPath, outputPath);
   }
 
   // Go owns the service table (pluginhost/services); the CLI reads this copy to warn about unknown services.

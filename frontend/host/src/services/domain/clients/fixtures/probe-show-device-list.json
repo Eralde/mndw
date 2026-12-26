@@ -1,0 +1,18 @@
+[
+  {
+    "probe": {
+      "prefix_no": false,
+      "multiple": false,
+      "nameable": false,
+      "read_only": true,
+      "has_prompt": false,
+      "has_choice": true,
+      "hand_pick": false,
+      "rci_parent": false,
+      "permitted": true,
+      "has_input": true,
+      "validated": true,
+      "found": true
+    }
+  }
+]

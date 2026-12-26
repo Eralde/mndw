@@ -37,6 +37,7 @@ const generatedDirectories = [
   'daemon/mndwd/internal/events/fixtures',
   'daemon/mndwd/internal/mgmt/fixtures/mgmt',
   'frontend/host/src/runtime/fixtures/mgmt',
+  'frontend/host/src/services/domain/clients/fixtures/contract',
 ] as const;
 
 const listFiles = (root: string, current = ''): string[] => {

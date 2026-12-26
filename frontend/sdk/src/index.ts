@@ -21,6 +21,19 @@ export type {
   InterfaceWriteFailure,
   PluginInterfaceSource,
 } from './interface-source.js';
+export {ClientActionError, ClientsReadError} from './client-source.js';
+export type {
+  Client,
+  ClientActionErrorCode,
+  ClientLink,
+  ClientNode,
+  ClientSegment,
+  ClientsReadErrorCode,
+  ClientsSnapshot,
+  ClientsState,
+  PluginClients,
+  RememberedLink,
+} from './client-source.js';
 export {domainService, PolicyWriteError} from './policy-source.js';
 export type {
   ConnectionPolicy,

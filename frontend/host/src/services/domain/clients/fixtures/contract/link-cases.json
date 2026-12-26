@@ -1,0 +1,158 @@
+{
+  "cases": [
+    {
+      "name": "controller port is wired",
+      "host": {"mac": "00:00:00:00:00:01", "active": true, "port": "2", "speed": 1000},
+      "expected": {"kind": "wired", "node": {"kind": "controller"}, "port": "2", "speed": 1000}
+    },
+    {
+      "name": "D1 extender port is wired",
+      "host": {
+        "mac": "02:00:00:00:00:02",
+        "active": true,
+        "mws": {"cid": "00000000-0000-4000-8000-0000000000a1", "port": "0", "speed": 100}
+      },
+      "expected": {
+        "kind": "wired",
+        "node": {"kind": "extender", "cid": "00000000-0000-4000-8000-0000000000a1"},
+        "port": "0",
+        "speed": 100
+      }
+    },
+    {
+      "name": "controller access point is Wi-Fi",
+      "host": {
+        "mac": "02:00:00:00:00:03",
+        "active": true,
+        "ap": "WifiMaster0/AccessPoint0",
+        "rssi": -48,
+        "txrate": 300,
+        "txss": 2
+      },
+      "expected": {
+        "kind": "wifi",
+        "node": {"kind": "controller"},
+        "accessPoint": "WifiMaster0/AccessPoint0",
+        "band": "2.4",
+        "mlo": false,
+        "rssi": -48,
+        "txRate": 300,
+        "spatialStreams": 2
+      }
+    },
+    {
+      "name": "extender access point is Wi-Fi",
+      "host": {
+        "mac": "02:00:00:00:00:04",
+        "active": true,
+        "mws": {
+          "cid": "00000000-0000-4000-8000-0000000000a1",
+          "ap": "WifiMaster1/AccessPoint0",
+          "rssi": -61,
+          "txrate": 433,
+          "txss": 1
+        }
+      },
+      "expected": {
+        "kind": "wifi",
+        "node": {"kind": "extender", "cid": "00000000-0000-4000-8000-0000000000a1"},
+        "accessPoint": "WifiMaster1/AccessPoint0",
+        "band": "5",
+        "mlo": false,
+        "rssi": -61,
+        "txRate": 433,
+        "spatialStreams": 1
+      }
+    },
+    {
+      "name": "MLO without access point is Wi-Fi",
+      "host": {"mac": "02:00:00:00:00:05", "active": true, "mld": "MLD0"},
+      "expected": {
+        "kind": "wifi",
+        "node": {"kind": "controller"},
+        "accessPoint": null,
+        "band": null,
+        "mlo": true,
+        "rssi": null,
+        "txRate": null,
+        "spatialStreams": null
+      }
+    },
+    {
+      "name": "top-level MLO is kept for an extender without an access point",
+      "host": {
+        "mac": "02:00:00:00:00:10",
+        "active": true,
+        "mld": "MLD0",
+        "mws": {"cid": "00000000-0000-4000-8000-0000000000a1"}
+      },
+      "expected": {
+        "kind": "wifi",
+        "node": {"kind": "extender", "cid": "00000000-0000-4000-8000-0000000000a1"},
+        "accessPoint": null,
+        "band": null,
+        "mlo": true,
+        "rssi": null,
+        "txRate": null,
+        "spatialStreams": null
+      }
+    },
+    {
+      "name": "online host without link markers is unknown",
+      "host": {"mac": "02:00:00:00:00:06", "active": true},
+      "expected": {"kind": "unknown", "node": {"kind": "controller"}}
+    },
+    {
+      "name": "controller six-gigahertz access point maps to band six",
+      "host": {"mac": "02:00:00:00:00:08", "active": true, "ap": "WifiMaster2/AccessPoint0"},
+      "expected": {
+        "kind": "wifi",
+        "node": {"kind": "controller"},
+        "accessPoint": "WifiMaster2/AccessPoint0",
+        "band": "6",
+        "mlo": false,
+        "rssi": null,
+        "txRate": null,
+        "spatialStreams": null
+      }
+    },
+    {
+      "name": "port wins when access point is also present",
+      "host": {
+        "mac": "00:00:00:00:00:07",
+        "active": true,
+        "port": "4",
+        "speed": 2500,
+        "ap": "WifiMaster2/AccessPoint0"
+      },
+      "expected": {"kind": "wired", "node": {"kind": "controller"}, "port": "4", "speed": 2500}
+    },
+    {
+      "name": "extender port details come from mws when both ports are reported",
+      "host": {
+        "mac": "02:00:00:00:00:11",
+        "active": true,
+        "port": "9",
+        "speed": 10,
+        "mws": {"cid": "00000000-0000-4000-8000-0000000000a1", "port": "0", "speed": 100}
+      },
+      "expected": {
+        "kind": "wired",
+        "node": {"kind": "extender", "cid": "00000000-0000-4000-8000-0000000000a1"},
+        "port": "0",
+        "speed": 100
+      }
+    },
+    {
+      "name": "offline client ignores stale wired and Wi-Fi fields",
+      "host": {
+        "mac": "00:00:00:00:00:09",
+        "active": false,
+        "port": "3",
+        "speed": 1000,
+        "ap": "WifiMaster1/AccessPoint0"
+      },
+      "expected": {"kind": "unknown", "node": null}
+    }
+  ]
+}

@@ -618,7 +618,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 	return &components{
 		handler: httpx.ArmBodyDeadline(
-			httpx.NoCORSHandler(httpx.LogMiddleware(logger, routed)),
+			httpx.FrameAncestorsHandler(httpx.NoCORSHandler(httpx.LogMiddleware(logger, routed))),
 			httpx.JSONBodyTimeout,
 		),
 		reg:            reg,

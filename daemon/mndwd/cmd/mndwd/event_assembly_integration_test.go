@@ -55,9 +55,13 @@ func TestEventAssemblyPublishesHookAndInternalEvents(t *testing.T) {
 
 	defer server.Close()
 
-	connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:]+"/ws/events", nil)
+	connection, upgrade, err := websocket.Dial(context.Background(), "ws"+server.URL[4:]+"/ws/events", nil)
 	if err != nil {
 		t.Fatal(err)
+	}
+
+	if got := upgrade.Header.Get("Content-Security-Policy"); got != "frame-ancestors 'self'" {
+		t.Errorf("upgrade Content-Security-Policy = %q, want frame-ancestors 'self'", got)
 	}
 
 	defer connection.Close(websocket.StatusNormalClosure, "")

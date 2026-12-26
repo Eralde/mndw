@@ -24,8 +24,9 @@ import (
 )
 
 type installOrigin struct {
-	source state.Source
-	origin *state.PluginOrigin
+	source                      state.Source
+	origin                      *state.PluginOrigin
+	recognizedRepositoryArchive bool
 }
 
 func (o installOrigin) auditDetail(detail string) string {
@@ -33,7 +34,31 @@ func (o installOrigin) auditDetail(detail string) string {
 		return detail
 	}
 
+	if o.recognizedRepositoryArchive {
+		return detail + "; recognized as repository archive " + o.origin.KeyID
+	}
+
 	return detail + " from repository " + o.origin.KeyID
+}
+
+func (o installOrigin) updateAuditDetail(digest string, originChanged bool) string {
+	if o.origin == nil {
+		if originChanged {
+			return "digest=" + digest + " origin cleared by upload"
+		}
+
+		return "digest=" + digest
+	}
+
+	if o.recognizedRepositoryArchive {
+		return "digest=" + digest + "; recognized as repository archive " + o.origin.KeyID
+	}
+
+	if originChanged {
+		return "digest=" + digest + " origin set by repository " + o.origin.KeyID
+	}
+
+	return "digest=" + digest + " from repository " + o.origin.KeyID
 }
 
 // install validates and installs an archive for both file uploads and repository downloads.
@@ -94,6 +119,10 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 			httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "manifest failed validation").WithDetail(validationErr.Error()))
 
 		return
+	}
+
+	if origin.source == state.SourceUpload {
+		origin = h.recognizeRepositoryArchive(m.Name, m.Version, data)
 	}
 
 	if err := h.validateCatalogArchive(zr, m); err != nil {

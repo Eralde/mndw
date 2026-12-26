@@ -292,19 +292,11 @@ func samePluginOrigin(left, right *state.PluginOrigin) bool {
 }
 
 func updateOriginAuditDetail(digest string, origin installOrigin) string {
-	if origin.origin == nil {
-		return "digest=" + digest
-	}
-
-	return "digest=" + digest + " from repository " + origin.origin.KeyID
+	return origin.updateAuditDetail(digest, false)
 }
 
 func updateOriginChangeAuditDetail(digest string, origin installOrigin) string {
-	if origin.origin == nil {
-		return "digest=" + digest + " origin cleared by upload"
-	}
-
-	return "digest=" + digest + " origin set by repository " + origin.origin.KeyID
+	return origin.updateAuditDetail(digest, true)
 }
 
 var errUpdateRecordChanged = errors.New("plugin changed while update was staged")

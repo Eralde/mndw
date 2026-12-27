@@ -13,6 +13,8 @@ import (
 // MaxPluginDiagnosticsBytes bounds diagnostics supplied by one plugin runtime.
 const MaxPluginDiagnosticsBytes = 64 << 10
 
+const DefaultRemovalShutdownTimeout = 20 * time.Second
+
 // Handle is an opaque identifier shared with a guest binding.
 type Handle uint64
 
@@ -121,17 +123,19 @@ type Config struct {
 	AcceptTimeout      time.Duration
 	// ShutdownDone, when non-nil, is closed after bounded guest shutdown, resource cleanup,
 	// log draining, and Unix socket server shutdown. The caller must pass an open channel.
-	ShutdownDone       chan struct{}
-	ReadShutdownReason func() ShutdownReason
-	LogWriter          io.Writer
-	LogProcessStarts   bool
-	ProcessRunner      runner.Runner
-	ProcessResolve     func(program string) (resolvedPath string, err error)
-	Limiter            *Limiter
-	PluginScope        *Scope
-	ProcessStopGrace   time.Duration
-	PipeIdleLimit      time.Duration
-	Clock              runner.Clock
+	ShutdownDone               chan struct{}
+	ShutdownResult             chan error
+	RemovalShutdownHookTimeout time.Duration
+	ReadShutdownReason         func() ShutdownReason
+	LogWriter                  io.Writer
+	LogProcessStarts           bool
+	ProcessRunner              runner.Runner
+	ProcessResolve             func(program string) (resolvedPath string, err error)
+	Limiter                    *Limiter
+	PluginScope                *Scope
+	ProcessStopGrace           time.Duration
+	PipeIdleLimit              time.Duration
+	Clock                      runner.Clock
 
 	// beforeSocketCloseWrite, set only by tests, runs just before a socket writes its close frame, so a test can
 	// make the write late.

@@ -1396,3 +1396,81 @@ func TestStopReturnsAfterCleanupWhenProcessExitsInTime(t *testing.T) {
 		})
 	}
 }
+
+func TestRemovalCleanupUsesItsOwnStopLimit(t *testing.T) {
+	for _, test := range []struct {
+		name            string
+		hosted          bool
+		keepData        bool
+		removalLimit    time.Duration
+		standaloneLimit time.Duration
+		grace           time.Duration
+		wantStatus      CleanupStatus
+		wantKilled      bool
+	}{
+		{name: "hosted removal clears the 27-second class limit", hosted: true, removalLimit: 80 * time.Millisecond, standaloneLimit: 20 * time.Millisecond, grace: 25 * time.Millisecond, wantStatus: CleanupDone},
+		{name: "standalone removal clears its 25-second class limit", removalLimit: 20 * time.Millisecond, standaloneLimit: 80 * time.Millisecond, grace: 25 * time.Millisecond, wantStatus: CleanupDone},
+		{name: "removal reports late cleanup after killing it", removalLimit: 20 * time.Millisecond, standaloneLimit: 20 * time.Millisecond, grace: 80 * time.Millisecond, wantStatus: CleanupTimeout, wantKilled: true},
+		{name: "keep data retains the normal stop limit", hosted: true, keepData: true, removalLimit: 80 * time.Millisecond, standaloneLimit: 80 * time.Millisecond, grace: 80 * time.Millisecond, wantStatus: CleanupKept, wantKilled: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runtime := NewRuntime(RuntimeConfig{
+				RuntimeRoot: shortUnixSocketDir(t),
+				Limits:      Limits{MaxSupervisedServices: 1},
+				Supervisor: SupervisorConfig{
+					StopTimeout:                  10 * time.Millisecond,
+					RemovalStopTimeout:           test.removalLimit,
+					StandaloneRemovalStopTimeout: test.standaloneLimit,
+					FinalReapTimeout:             30 * time.Millisecond,
+				},
+			})
+			const pluginID = "removal-cleanup"
+
+			runtime.supervisor.mu.Lock()
+
+			_ = seedShutdownReasonProcess(t, runtime, pluginID)
+			record := runtime.supervisor.serviceRecordLocked(pluginID)
+
+			if test.hosted {
+				record.service.spec.Runtime = "embedded-lua"
+			}
+
+			process := &gracefulShutdownProcess{
+				exit:       newProcessExit(),
+				terminated: make(chan struct{}),
+				killed:     make(chan struct{}),
+				grace:      test.grace,
+			}
+			record.service.proc = procRegistered{process: &registeredProcess{id: 1, handle: process, exit: process.exit}}
+
+			runtime.supervisor.mu.Unlock()
+
+			var cleanup CleanupResult
+
+			err := runtime.ExecuteDeleteLifecycle(pluginID, test.keepData, func(_ context.Context, control LifecycleControl) error {
+				var stopErr error
+				cleanup, stopErr = control.StopServiceForRemoval()
+
+				return stopErr
+			})
+			if err != nil {
+				t.Fatalf("delete lifecycle: %v", err)
+			}
+
+			if cleanup.Status != test.wantStatus {
+				t.Fatalf("cleanup status = %q, want %q (error %v)", cleanup.Status, test.wantStatus, cleanup.Err)
+			}
+
+			select {
+			case <-process.killed:
+				if !test.wantKilled {
+					t.Fatal("process was killed before its graceful removal cleanup finished")
+				}
+			default:
+				if test.wantKilled {
+					t.Fatal("process was not killed after its stop limit")
+				}
+			}
+		})
+	}
+}

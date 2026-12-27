@@ -571,9 +571,9 @@ test steps it, and it starts at the Unix epoch.
 ## Storage
 
 Storage keeps whole documents in the plugin's data folder; they stay there across restarts and updates (uploading a
-new version over the installed plugin). Deleting the plugin removes the data folder too, unless the operator checks
-**Keep the plugin's saved data and settings** in the delete confirmation. It needs `"storage": 1` in `hostServices`;
-without it, every storage call fails with `not_permitted`.
+new version over the installed plugin). Deleting the plugin removes the data folder unless the person chooses to keep
+it. Shutdown hooks get `remove` when data is deleted and `disable` when it is kept; undo device settings only on
+`remove`. Storage needs `"storage": 1` in `hostServices`; without it, every storage call fails with `not_permitted`.
 
 A document name is 1 to 128 characters: letters, digits, `.`, `_`, `+` and `-`, and it starts with a letter or a digit.
 A document holds at most 1 MiB. See the [settings example](#http-routes) above.
@@ -742,12 +742,16 @@ configuration, approval, or activation-gate change. A later disable or removal m
 start. Missing or unknown values are treated as `stop`.
 
 Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+The host gives the hook up to 20 seconds for `remove` and 5 seconds for other reasons. If the person keeps plugin data
+during deletion, the reason is `disable`; leave device settings in place.
+Raise an error to report a failed Lua cleanup. The host logs it and the delete answer reports `failed`; returning
+`false` is a normal return and reports `done`.
 
 When the plugin stops, the host first answers the HTTP requests in progress with 503 and ends their tasks, and asks
 each browser socket to close with 1012. Then the hooks run. Storage, RCI and timers still work there, and so do
 programs that are already running. A new `process.start` or `process.capture` fails with `closed`. The hooks may
 start before a WebSocket handler's `ws:receive()` returns `nil`. The host waits at most 5 seconds for all
-hooks, then cancels the timers and stops every program.
+hooks normally and 20 seconds for `remove`, then cancels the timers and stops every program.
 
 ### `mndw.on_diagnostics(fn)`
 

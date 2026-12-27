@@ -72,7 +72,7 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     setPluginCapability: vi.fn().mockResolvedValue(items[0]),
     denyPlugin: vi.fn().mockResolvedValue(undefined),
     getDeletePackages: vi.fn().mockResolvedValue([]),
-    deletePlugin: vi.fn().mockResolvedValue({dataKept: false, packages: []}),
+    deletePlugin: vi.fn().mockResolvedValue({cleanup: 'none', dataKept: false, packages: []}),
     restartPlugin: vi.fn().mockResolvedValue(undefined),
     getRuntime: vi.fn().mockResolvedValue({
       maxConcurrentExecTotal: 8,
@@ -1491,6 +1491,7 @@ describe('PluginManager', () => {
 
       client.getDeletePackages.mockResolvedValue(['ca-bundle', 'shared-lib', 'broken-lib']);
       client.deletePlugin.mockResolvedValue({
+        cleanup: 'none',
         dataKept: false,
         packages: [
           {name: 'ca-bundle', status: 'removed'},
@@ -1544,7 +1545,11 @@ describe('PluginManager', () => {
       const client = clientWith([plugin()]);
 
       client.getDeletePackages.mockResolvedValue(['curl']);
-      client.deletePlugin.mockResolvedValue({dataKept: false, packages: [{name: 'curl', status: 'removed'}]});
+      client.deletePlugin.mockResolvedValue({
+        cleanup: 'none',
+        dataKept: false,
+        packages: [{name: 'curl', status: 'removed'}],
+      });
 
       const {component, target} = await mountManager(client);
 
@@ -1612,7 +1617,7 @@ describe('PluginManager', () => {
       const client = clientWith([plugin()]);
       const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
 
-      client.deletePlugin.mockResolvedValue({dataKept: true, packages: []});
+      client.deletePlugin.mockResolvedValue({cleanup: 'none', dataKept: true, packages: []});
 
       const {component, target} = await mountManager(client);
 
@@ -1633,6 +1638,25 @@ describe('PluginManager', () => {
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull());
       expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull();
       expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBeNull();
+
+      void unmount(component);
+    });
+
+    it.each(['failed', 'timeout'] as const)('shows a device-settings warning for cleanup %s', async (cleanup) => {
+      const client = clientWith([plugin()]);
+
+      client.deletePlugin.mockResolvedValue({cleanup, dataKept: false, packages: []});
+
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() => expect(target.textContent).toContain('may not have undone all its device settings'));
 
       void unmount(component);
     });

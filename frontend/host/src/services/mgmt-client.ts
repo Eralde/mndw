@@ -5,6 +5,7 @@ import {
   MGMT_APPROVE_URL,
   MGMT_CAPABILITY_URL,
   MGMT_DELETE_PACKAGES_URL,
+  MGMT_DELETE_TIMEOUT_MS,
   MGMT_DELETE_URL,
   MGMT_DENY_URL,
   MGMT_DEVICE_HARDWARE_URL,
@@ -66,6 +67,8 @@ export interface PackageDeleteResult {
   name: string;
   status: 'removed' | 'refused' | 'failed';
 }
+
+export type DeleteCleanupStatus = 'done' | 'failed' | 'timeout' | 'kept' | 'not-run' | 'none';
 
 export interface DeletePluginOptions {
   /** Deletes the plugin's saved data unless false. */
@@ -141,7 +144,7 @@ export interface MgmtClient {
   deletePlugin(
     name: string,
     options?: DeletePluginOptions,
-  ): Promise<{dataKept: boolean; packages: PackageDeleteResult[]}>;
+  ): Promise<{cleanup: DeleteCleanupStatus; dataKept: boolean; packages: PackageDeleteResult[]}>;
   restartPlugin(name: string): Promise<void>;
   getRuntime(): Promise<RuntimeLimits>;
   getDeviceHardware(): Promise<{switchports: Switchports; usbPortCount: number}>;
@@ -162,7 +165,7 @@ export interface MgmtClient {
   setTelemetry(enabled: boolean): Promise<void>;
 }
 
-export type MgmtTimeoutKind = 'read' | 'mutation' | 'install' | 'repository-refresh' | 'repository-settings';
+export type MgmtTimeoutKind = 'read' | 'mutation' | 'delete' | 'install' | 'repository-refresh' | 'repository-settings';
 export type MutationOutcome = 'ok' | 'ambiguous' | 'rejected-maintenance' | 'error';
 
 function timeoutMs(kind: MgmtTimeoutKind): number {
@@ -171,6 +174,8 @@ function timeoutMs(kind: MgmtTimeoutKind): number {
       return API_TIMEOUT_MS;
     case 'mutation':
       return MGMT_MUTATION_TIMEOUT_MS;
+    case 'delete':
+      return MGMT_DELETE_TIMEOUT_MS;
     case 'repository-refresh':
       return MGMT_REPOSITORY_REFRESH_TIMEOUT_MS;
     case 'repository-settings':
@@ -215,6 +220,25 @@ function decodePackageDeleteResults(value: unknown): PackageDeleteResult[] {
   }
 
   return results;
+}
+
+function decodeDeleteCleanupStatus(value: unknown): DeleteCleanupStatus {
+  if (value === undefined) {
+    return 'none';
+  }
+
+  if (
+    value === 'done'
+    || value === 'failed'
+    || value === 'timeout'
+    || value === 'kept'
+    || value === 'not-run'
+    || value === 'none'
+  ) {
+    return value;
+  }
+
+  throw malformedApiResponse(makeMgmtError);
 }
 
 function validateRuntimeLimits(value: unknown): RuntimeLimits {
@@ -444,7 +468,7 @@ export function createMgmtClient(
     async deletePlugin(
       name: string,
       options?: DeletePluginOptions,
-    ): Promise<{dataKept: boolean; packages: PackageDeleteResult[]}> {
+    ): Promise<{cleanup: DeleteCleanupStatus; dataKept: boolean; packages: PackageDeleteResult[]}> {
       const json: Record<string, unknown> = {name};
 
       if (options?.deleteData === false) {
@@ -461,7 +485,7 @@ export function createMgmtClient(
         {
           method: 'POST',
           json,
-          signal: timeout(options?.deletePackages === true ? 'install' : 'mutation'),
+          signal: timeout(options?.deletePackages === true ? 'install' : 'delete'),
         },
       );
 
@@ -469,7 +493,11 @@ export function createMgmtClient(
         throw malformedApiResponse(makeMgmtError);
       }
 
-      return {dataKept: body.dataKept !== false, packages: decodePackageDeleteResults(body.packages)};
+      return {
+        cleanup: decodeDeleteCleanupStatus(body.cleanup),
+        dataKept: body.dataKept !== false,
+        packages: decodePackageDeleteResults(body.packages),
+      };
     },
 
     async restartPlugin(name: string): Promise<void> {

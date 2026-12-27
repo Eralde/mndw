@@ -67,6 +67,7 @@ type EventSocketReconciler interface {
 // PluginRuntime exposes the runtime operations used by management handlers.
 type PluginRuntime interface {
 	ExecuteLifecycle(string, backend.Operation, backend.Intent, func(context.Context, backend.LifecycleControl) error) error
+	ExecuteDeleteLifecycle(string, bool, func(context.Context, backend.LifecycleControl) error) error
 	BlocksTraffic(string) bool
 	IsMaintenance(string) bool
 	Status(string) backend.RuntimeStatus

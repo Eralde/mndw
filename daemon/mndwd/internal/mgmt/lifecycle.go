@@ -2,6 +2,7 @@ package mgmt
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"path/filepath"
@@ -445,10 +446,25 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	defer h.nameLocks.unlock(name)
 
+	removalTracker, tracksRemoval := h.pluginSource.(interface {
+		BeginRemoval(string)
+		EndRemoval(string)
+	})
+
+	if tracksRemoval {
+		removalTracker.BeginRemoval(name)
+
+		defer func() {
+			removalTracker.EndRemoval(name)
+			h.reconcileCapability(name, "plugin delete complete")
+		}()
+	}
+
 	dataKept := false
+	cleanup := backend.CleanupNone
 	packageResults := []deletePackageResult{}
 
-	err := h.runtime.ExecuteLifecycle(name, backend.OpDeleting, backend.IntentRemove,
+	err := h.runtime.ExecuteDeleteLifecycle(name, req.KeepData,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
 			p, exists := h.store.Get(name)
 
@@ -474,8 +490,40 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 
-			if err := ctrl.StopService(); err != nil {
-				return err
+			var storedManifest struct {
+				Backend manifest.Backend `json:"backend"`
+			}
+
+			backendDeclared := true
+
+			if err := json.Unmarshal(p.Manifest, &storedManifest); err != nil {
+				h.logger.Warn("stored plugin manifest could not be read during delete", "plugin", name, "error", err)
+			} else {
+				backendDeclared = storedManifest.Backend.Kind != manifest.BackendKindNone
+			}
+
+			status := h.runtime.Status(name).State
+			wasActive := status == backend.StateReady || status == backend.StateStarting
+			stopResult, stopErr := ctrl.StopServiceForRemoval()
+
+			if stopErr != nil {
+				return stopErr
+			}
+
+			cleanup = stopResult.Status
+
+			if stopResult.Err != nil {
+				h.logger.Warn("plugin cleanup did not finish cleanly", "plugin", name, "cleanup", cleanup, "error", stopResult.Err)
+			}
+
+			// "none" and "not-run" say that no backend ran, which is more than "kept" says (the data was kept and the
+			// backend, if it ran, heard disable), so they win over both.
+			if cleanup == backend.CleanupDone || cleanup == backend.CleanupKept {
+				if !backendDeclared {
+					cleanup = backend.CleanupNone
+				} else if !wasActive {
+					cleanup = backend.CleanupNotRun
+				}
 			}
 
 			dir := h.userPluginsDir
@@ -527,10 +575,10 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return publisher.PublishPluginRemoved(contractEvents.PluginRemovedPayload{Name: name})
 	})
 
-	h.logger.Info("plugin deleted", "plugin", name)
-	h.reconcileSockets(name, "plugin delete")
+	h.logger.Info("plugin deleted", "plugin", name, "cleanup", cleanup)
+	h.reconcileEventSockets()
 	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{
-		"ok": true, "dataKept": dataKept || req.KeepData, "packages": packageResults,
+		"ok": true, "dataKept": dataKept || req.KeepData, "cleanup": cleanup, "packages": packageResults,
 	})
 }
 

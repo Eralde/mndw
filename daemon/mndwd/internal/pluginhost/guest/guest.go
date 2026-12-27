@@ -64,6 +64,7 @@ type Config struct {
 	LivenessResponseTimeout time.Duration
 	WriteTimeout            time.Duration
 	ShutdownTimeout         time.Duration
+	RemovalShutdownTimeout  time.Duration
 	// SearchPath is the guest's PATH: the host's own, which on a device is Entware's directories only. Without one a
 	// guest's own popen or execvp would use the C library's default, the firmware's /bin:/usr/bin.
 	SearchPath string
@@ -76,28 +77,32 @@ type Config struct {
 type Guest struct {
 	config Config
 
-	mu           sync.Mutex
-	host         *core.Host
-	connection   net.Conn
-	reader       *bufio.Reader
-	writer       *laneWriter
-	liveness     *liveness
-	command      *exec.Cmd
-	waitDone     chan struct{}
-	closeOnce    sync.Once
-	shutdownOnce sync.Once
-	shutdownDone chan struct{}
-	closing      atomic.Bool
-	failed       error
-	failureOnce  sync.Once
-	failure      func(error)
-	pending      map[uint64]pendingCall
-	ignored      map[uint64]struct{}
-	ignoredOrder []uint64
-	budget       *core.Budget
-	nextCallID   atomic.Uint64
-	nextStreamID atomic.Uint64
-	routeIDs     map[int]string
+	mu               sync.Mutex
+	host             *core.Host
+	connection       net.Conn
+	reader           *bufio.Reader
+	writer           *laneWriter
+	liveness         *liveness
+	command          *exec.Cmd
+	waitDone         chan struct{}
+	closeOnce        sync.Once
+	shutdownOnce     sync.Once
+	shutdownDone     chan struct{}
+	shutdownTimedOut bool
+	shutdownReason   core.ShutdownReason
+	shutdownFailure  error
+	waitErr          error
+	closing          atomic.Bool
+	failed           error
+	failureOnce      sync.Once
+	failure          func(error)
+	pending          map[uint64]pendingCall
+	ignored          map[uint64]struct{}
+	ignoredOrder     []uint64
+	budget           *core.Budget
+	nextCallID       atomic.Uint64
+	nextStreamID     atomic.Uint64
+	routeIDs         map[int]string
 
 	streamMu       sync.Mutex
 	processStartMu sync.Mutex
@@ -138,6 +143,10 @@ func New(config Config) *Guest {
 
 	if config.ShutdownTimeout <= 0 {
 		config.ShutdownTimeout = defaultShutdownTimeout
+	}
+
+	if config.RemovalShutdownTimeout <= 0 {
+		config.RemovalShutdownTimeout = core.DefaultRemovalShutdownTimeout
 	}
 
 	if config.LogWriter == nil {
@@ -259,6 +268,12 @@ func (guest *Guest) Load(host *core.Host) error {
 
 	go func() {
 		waitErr := command.Wait()
+
+		guest.mu.Lock()
+
+		guest.waitErr = waitErr
+
+		guest.mu.Unlock()
 
 		close(guest.waitDone)
 
@@ -645,6 +660,28 @@ func (guest *Guest) Shutdown(reason core.ShutdownReason) {
 // ShutdownDone closes after the guest exits or is killed at its configured shutdown deadline.
 func (guest *Guest) ShutdownDone() <-chan struct{} { return guest.shutdownDone }
 
+// ShutdownTimedOut reports whether the guest exceeded the reason-specific shutdown deadline.
+func (guest *Guest) ShutdownTimedOut() bool {
+	guest.mu.Lock()
+
+	defer guest.mu.Unlock()
+
+	return guest.shutdownTimedOut
+}
+
+// RemovalShutdownError reports a native guest failure during a remove shutdown, excluding a host timeout kill.
+func (guest *Guest) RemovalShutdownError() error {
+	guest.mu.Lock()
+
+	defer guest.mu.Unlock()
+
+	if guest.shutdownReason != core.ShutdownReasonRemove || guest.shutdownTimedOut {
+		return nil
+	}
+
+	return errors.Join(guest.shutdownFailure, guest.waitErr)
+}
+
 func (guest *Guest) shutdownGuestProcess(reason core.ShutdownReason) {
 	defer close(guest.shutdownDone)
 
@@ -660,32 +697,56 @@ func (guest *Guest) shutdownGuestProcess(reason core.ShutdownReason) {
 		return
 	}
 
-	deadlineMS := int(guest.config.ShutdownTimeout / time.Millisecond)
+	if !reason.Valid() {
+		reason = core.ShutdownReasonStop
+	}
+
+	guest.mu.Lock()
+
+	guest.shutdownReason = reason
+
+	guest.mu.Unlock()
+
+	shutdownTimeout := guest.config.ShutdownTimeout
+
+	if reason == core.ShutdownReasonRemove {
+		shutdownTimeout = guest.config.RemovalShutdownTimeout
+	}
+
+	deadlineMS := int(shutdownTimeout / time.Millisecond)
 
 	if deadlineMS < 1 {
 		deadlineMS = 1
-	}
-
-	if !reason.Valid() {
-		reason = core.ShutdownReasonStop
 	}
 
 	if err := guest.writer.writeControl(makeFrame("shutdown", map[string]any{
 		"deadlineMs": deadlineMS,
 		"reason":     string(reason),
 	}, nil)); err != nil {
+		guest.mu.Lock()
+
+		guest.shutdownFailure = fmt.Errorf("send shutdown to guest: %w", err)
+
+		guest.mu.Unlock()
+
 		guest.stopProcess()
 
 		return
 	}
 
-	timer := time.NewTimer(guest.config.ShutdownTimeout)
+	timer := time.NewTimer(shutdownTimeout)
 
 	defer timer.Stop()
 
 	select {
 	case <-guest.waitDone:
 	case <-timer.C:
+		guest.mu.Lock()
+
+		guest.shutdownTimedOut = true
+
+		guest.mu.Unlock()
+
 		guest.stopProcess()
 	}
 }

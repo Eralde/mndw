@@ -44,6 +44,9 @@ A part with nothing in it is left out.
   repository, and the number of such updates above the list. If the repository withdrew the installed version, the
   plugin's row says so and why (marked when the reason is security) and offers the update, if there is one, or to
   disable the plugin.
+- When you delete a plugin, its backend now has up to 20 seconds to undo the device settings it changed. If that fails or
+  takes too long, the plugin is still deleted and mndw asks you to check the settings. If you keep the plugin's data, its
+  device settings stay too.
 
 ### For plugin authors
 
@@ -98,6 +101,9 @@ A part with nothing in it is left out.
 - `mndw pack` now finishes the partly compiled code of Angular libraries (`@angular/forms`, `@mndw/ui-angular` and
   others) at build time. A plugin packed with an older CLI finishes it in the browser, which mndw 0.9 blocks, so pack
   such a plugin again.
+- The shutdown hook of a backend has 20 seconds when the reason is `remove` (5 seconds for other reasons). If the person
+  keeps the plugin's data, the reason is `disable`. To report a failed cleanup, raise an error in a Lua hook, or exit with
+  a nonzero status in a native or standalone backend.
 
 #### Fixed
 

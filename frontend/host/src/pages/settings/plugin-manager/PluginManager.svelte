@@ -11,6 +11,7 @@ import type {PersistentSupport} from '../../../services/persistent-rci-session.s
 import {clearPluginStorage} from '../../../services/storage.service.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {
+  type DeleteCleanupStatus,
   type MgmtClient,
   MgmtError,
   type PackageDeleteResult,
@@ -50,6 +51,11 @@ const hostT = services.locale.hostT;
 function formatError(error: unknown): string {
   return messageForError(error, hostT, () => getUploadLimitLabel(hostT));
 }
+
+function cleanupNeedsWarning(status: DeleteCleanupStatus): boolean {
+  return status === 'failed' || status === 'timeout';
+}
+
 let plugins = $state<PluginListEntry[]>([]);
 let runtimeLimits = $state<RuntimeLimits | null>(null);
 let runtimeError = $state('');
@@ -58,6 +64,7 @@ let loadError = $state('');
 let refreshError = $state('');
 let confirmingName = $state<string | null>(null);
 let deleteDataNotice = $state('');
+let deleteCleanupNotice = $state('');
 let deletePackagesNotice = $state('');
 let deletePackagesNoticeTone = $state<'success' | 'warning'>('success');
 let deletePackagesByName = $state<Record<string, string[]>>({});
@@ -579,9 +586,11 @@ async function remove(
   packages: string[],
 ): Promise<boolean> {
   let dataKept = false;
+  let cleanup: DeleteCleanupStatus = 'none';
   let packageResults: PackageDeleteResult[] = [];
   let browserStorageCleared = false;
   deleteDataNotice = '';
+  deleteCleanupNotice = '';
   deletePackagesNotice = '';
   deletePackagesNoticeTone = 'success';
   const label = plugins.find((plugin) => plugin.name === name)?.label ?? name;
@@ -605,6 +614,7 @@ async function remove(
         },
       );
       dataKept = result.dataKept;
+      cleanup = result.cleanup;
       packageResults = result.packages;
 
       clearStorageIfRemoved();
@@ -618,6 +628,10 @@ async function remove(
 
   if (succeeded && dataKept && deleteData) {
     deleteDataNotice = hostT('settings.plugin-manager.delete-data-kept', {label});
+  }
+
+  if (succeeded && cleanupNeedsWarning(cleanup)) {
+    deleteCleanupNotice = hostT('settings.plugin-manager.delete-cleanup-warning', {label});
   }
 
   if (succeeded && !deletePackages && packages.length > 0) {
@@ -763,6 +777,21 @@ onMount(() => {
           <mndw-button
             variant="ghost"
             onclick={() => (deleteDataNotice = '')}
+          >
+            {hostT('settings.plugin-manager.dismiss')}
+          </mndw-button>
+        </div>
+      {/if}
+
+      {#if deleteCleanupNotice !== ''}
+        <div
+          class="mndw-alert mndw-alert--warning mndw-plugin-manager__notice"
+          role="alert"
+        >
+          <span>{deleteCleanupNotice}</span>
+          <mndw-button
+            variant="ghost"
+            onclick={() => (deleteCleanupNotice = '')}
           >
             {hostT('settings.plugin-manager.dismiss')}
           </mndw-button>

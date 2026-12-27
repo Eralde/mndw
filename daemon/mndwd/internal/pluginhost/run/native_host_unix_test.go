@@ -5,6 +5,7 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/runner"
 	"mndwd/internal/pluginhost/services"
 )
@@ -94,6 +96,59 @@ func TestNativeHostGuestUsesPluginEnvironment(t *testing.T) {
 		if !found {
 			t.Errorf("own-host child environment %v does not include %q", ownEnvironment, want)
 		}
+	}
+}
+
+func TestNativeHostReportsRemovalGuestTimeout(t *testing.T) {
+	root := shortRunDir(t)
+	socketPath := filepath.Join(root, "native-guest.sock")
+	reasonPath := filepath.Join(root, "shutdown-reason")
+	pluginDir := filepath.Join(root, "timeout.plugin")
+
+	if err := os.MkdirAll(pluginDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(reasonPath, []byte("remove"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	scriptPath := writeGuestScript(t, root, map[string]any{"ignoreShutdown": true})
+	environment := map[string]string{
+		"PATH":                         os.Getenv("PATH"),
+		"MNDW_BACKEND_SOCKET":          socketPath,
+		"MNDW_BACKEND_PROTOCOL":        "1",
+		"MNDW_PLUGIN_ID":               "timeout.plugin",
+		"MNDW_PLUGIN_DIR":              pluginDir,
+		"MNDW_PLUGIN_DATA_DIR":         filepath.Join(pluginDir, "data"),
+		services.ShutdownReasonFileEnv: reasonPath,
+		services.DeclarationsEnv:       `{"routes":[{"id":"state","transport":"http","method":"GET","path":"state"}]}`,
+	}
+	options, err := parseHostArguments([]string{"--guest", testGuestPath(t), "--", scriptPath}, io.Discard)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	host, err := newNativeGuestHost(options, lookupMap(environment), io.Discard, hostSettings{removalShutdownTimeout: 25 * time.Millisecond})
+	if err != nil {
+		t.Fatalf("build native-guest host: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	runDone := make(chan error, 1)
+
+	go func() { runDone <- host.run(ctx, nil) }()
+
+	waitForNativeGuestSocket(t, socketPath, runDone)
+	cancel()
+
+	select {
+	case runErr := <-runDone:
+		if !errors.Is(runErr, core.ErrShutdownTimeout) {
+			t.Fatalf("native host shutdown error = %v, want removal timeout", runErr)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("native host did not report guest shutdown timeout")
 	}
 }
 

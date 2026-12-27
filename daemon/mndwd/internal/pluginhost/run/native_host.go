@@ -34,10 +34,11 @@ type hostOptions struct {
 
 type hostSettings struct {
 	// remote runs the plugin's system programs somewhere else (the dev daemon's remote runner); nil runs them here.
-	remote          runner.Runner
-	readyTimeout    time.Duration
-	processLimit    int
-	descriptorLimit int
+	remote                 runner.Runner
+	readyTimeout           time.Duration
+	removalShutdownTimeout time.Duration
+	processLimit           int
+	descriptorLimit        int
 }
 
 // builtHost holds one plugin's paths, declarations, services and core configuration. A native guest host adds its
@@ -272,6 +273,7 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 
 			return reason
 		},
+		RemovalShutdownHookTimeout: settings.removalShutdownTimeout,
 	}
 
 	withRemote := func(local runner.Runner) runner.Runner {
@@ -337,20 +339,21 @@ func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool),
 	}
 
 	guestProcess := guest.New(guest.Config{
-		Path:         guestBinary,
-		Args:         append([]string(nil), options.scriptArgs...),
-		PluginID:     built.pluginID,
-		PluginDir:    built.pluginDir,
-		DataDir:      built.dataDir,
-		RuntimeDir:   built.runtimeDir,
-		SearchPath:   searchPath,
-		Storage:      built.storage,
-		RCI:          built.rci,
-		GateService:  built.declarations.Gate,
-		Capabilities: built.declarations.Capabilities,
-		Routes:       built.declarations.Routes,
-		LogWriter:    logWriter,
-		ReadyTimeout: readyTimeout,
+		Path:                   guestBinary,
+		Args:                   append([]string(nil), options.scriptArgs...),
+		PluginID:               built.pluginID,
+		PluginDir:              built.pluginDir,
+		DataDir:                built.dataDir,
+		RuntimeDir:             built.runtimeDir,
+		SearchPath:             searchPath,
+		Storage:                built.storage,
+		RCI:                    built.rci,
+		GateService:            built.declarations.Gate,
+		Capabilities:           built.declarations.Capabilities,
+		Routes:                 built.declarations.Routes,
+		LogWriter:              logWriter,
+		ReadyTimeout:           readyTimeout,
+		RemovalShutdownTimeout: settings.removalShutdownTimeout,
 	})
 
 	return &nativeGuestHost{built: built, guest: guestProcess}, nil
@@ -367,7 +370,10 @@ func (host *nativeGuestHost) run(ctx context.Context, shutdownDone chan struct{}
 
 	config := host.built.config
 	config.ShutdownDone = shutdownDone
+	shutdownResult := make(chan error, 1)
+	config.ShutdownResult = shutdownResult
 	runErr := core.Run(runContext, config, host.guest)
+	shutdownErr := receiveShutdownResult(shutdownResult)
 	_ = host.guest.Close()
 
 	host.built.processes.KillLive()
@@ -378,6 +384,14 @@ func (host *nativeGuestHost) run(ctx context.Context, shutdownDone chan struct{}
 		}
 
 		return guestErr
+	}
+
+	if errors.Is(shutdownErr, core.ErrShutdownTimeout) || host.guest.ShutdownTimedOut() {
+		return core.ErrShutdownTimeout
+	}
+
+	if guestErr := host.guest.RemovalShutdownError(); guestErr != nil {
+		return fmt.Errorf("native guest removal cleanup failed: %w", guestErr)
 	}
 
 	if ctx.Err() != nil && errors.Is(runErr, context.Canceled) {

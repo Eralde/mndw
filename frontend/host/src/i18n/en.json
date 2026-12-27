@@ -377,6 +377,7 @@
       "delete-packages-failed": "Could not remove from the device: {packages}.",
       "delete-packages-kept-by-choice": "Kept on the device: {packages}.",
       "delete-data-kept": "“{label}” was deleted, but not all of its saved data and settings could be removed. Some of them may still be on the device.",
+      "delete-cleanup-warning": "“{label}” was deleted, but it may not have undone all its device settings. Check them in the device's web interface.",
       "cancel": "Cancel",
       "delete-plugin": "Delete plugin",
       "delete": "Delete",

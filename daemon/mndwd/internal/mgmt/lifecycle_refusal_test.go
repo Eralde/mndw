@@ -25,6 +25,10 @@ func (*refusingRuntime) ExecuteLifecycle(string, backend.Operation, backend.Inte
 	return backend.ErrLifecycleConflict
 }
 
+func (*refusingRuntime) ExecuteDeleteLifecycle(string, bool, func(context.Context, backend.LifecycleControl) error) error {
+	return backend.ErrLifecycleConflict
+}
+
 // removalPendingRuntime refuses the way a plugin with the remove intent does.
 type removalPendingRuntime struct {
 	lifecycleTestRuntime
@@ -33,6 +37,10 @@ type removalPendingRuntime struct {
 func (*removalPendingRuntime) ExecuteLifecycle(string, backend.Operation, backend.Intent,
 	func(context.Context, backend.LifecycleControl) error,
 ) error {
+	return backend.ErrRemovalPending
+}
+
+func (*removalPendingRuntime) ExecuteDeleteLifecycle(string, bool, func(context.Context, backend.LifecycleControl) error) error {
 	return backend.ErrRemovalPending
 }
 

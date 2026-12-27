@@ -29,6 +29,8 @@ type EnvironmentSpec struct {
 	HostMemoryLimit string
 	// HostGOMAXPROCS becomes GOMAXPROCS. Only a host process gets one, so the caller sets it for hosts alone.
 	HostGOMAXPROCS int
+	// HostRemovalShutdownHookTimeout is the remove-only hook limit passed to a plugin host.
+	HostRemovalShutdownHookTimeout string
 	// DevExecSSH becomes MNDW_DEV_EXEC_SSH, the remote runner's target and control socket. Only a host process gets one.
 	DevExecSSH string
 }
@@ -63,6 +65,10 @@ func BuildChildEnvironment(spec EnvironmentSpec) []string {
 
 	if spec.HostDeclarations != "" {
 		env = append(env, services.DeclarationsEnv+"="+spec.HostDeclarations)
+
+		if spec.HostRemovalShutdownHookTimeout != "" {
+			env = append(env, services.RemovalShutdownHookTimeoutEnv+"="+spec.HostRemovalShutdownHookTimeout)
+		}
 
 		if spec.HostGOMAXPROCS > 0 {
 			env = append(env, "GOMAXPROCS="+strconv.Itoa(spec.HostGOMAXPROCS))

@@ -87,7 +87,7 @@ func (persistentRCISocketStartError) PersistentRCISocketStartFailed() bool { ret
 func (c *Coordinator) reconcileSocketsLocked() (rcisessionsocket.ReconcileReport, bool, error) {
 	bindings := make([]rcisessionsocket.Binding, 0)
 
-	for _, plugin := range c.registry.AllBackendPlugins() {
+	for _, plugin := range c.registry.PersistentRCIBackendPlugins() {
 		if !hasPersistentRCICapability(plugin.Manifest) {
 			continue
 		}
@@ -96,11 +96,16 @@ func (c *Coordinator) reconcileSocketsLocked() (rcisessionsocket.ReconcileReport
 			continue
 		}
 
+		retained, removing := c.registry.PersistentRCIGrantsForRemoval(plugin.Name)
 		grants := rcisessionsocket.Grants{
 			CanRead:  c.store.HasCapabilityGrant(plugin.Name, manifest.PersistentRCISessionReadCapability),
 			CanWrite: c.store.HasCapabilityGrant(plugin.Name, manifest.PersistentRCISessionWriteCapability),
 		}
 		grants.CanRead = grants.CanRead || grants.CanWrite
+
+		if removing {
+			grants = rcisessionsocket.Grants{CanRead: retained.CanRead, CanWrite: retained.CanWrite}
+		}
 
 		if !grants.CanRead && !grants.CanWrite {
 			continue

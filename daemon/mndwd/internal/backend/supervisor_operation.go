@@ -170,14 +170,15 @@ func (s *Supervisor) newRunLocked(name string, op Operation, want Intent) *opera
 	ctx, cancel := context.WithCancel(s.lifetimeCtx)
 
 	return &operationRun{
-		name:         name,
-		generation:   s.nextGen,
-		op:           op,
-		targetIntent: want,
-		ctx:          ctx,
-		done:         make(chan struct{}),
-		workDone:     make(chan struct{}),
-		cancel:       cancel,
+		name:           name,
+		generation:     s.nextGen,
+		op:             op,
+		targetIntent:   want,
+		shutdownReason: shutdownReasonForLifecycle(op, want),
+		ctx:            ctx,
+		done:           make(chan struct{}),
+		workDone:       make(chan struct{}),
+		cancel:         cancel,
 	}
 }
 
@@ -248,11 +249,26 @@ func (s *Supervisor) completeSupersededLocked(run *operationRun) {
 }
 
 func (s *Supervisor) beginLifecycle(name string, op Operation, intent Intent) beginOutcome {
+	return s.beginLifecycleWithShutdownReason(name, op, intent, core.ShutdownReason(""))
+}
+
+func (s *Supervisor) beginLifecycleWithShutdownReason(
+	name string,
+	op Operation,
+	intent Intent,
+	shutdownReason core.ShutdownReason,
+) beginOutcome {
 	s.mu.Lock()
 
 	defer s.unlock()
 
-	return s.beginLocked(name, op, intent)
+	outcome := s.beginLocked(name, op, intent)
+
+	if outcome.run != nil && shutdownReason.Valid() {
+		outcome.run.shutdownReason = shutdownReason
+	}
+
+	return outcome
 }
 
 func lifecycleOperationFromOutcome(outcome beginOutcome) lifecycleOperation {
@@ -308,6 +324,14 @@ func (s *Supervisor) stopServiceForLifecycleWithReason(token *lifecycleToken, re
 	}
 
 	return s.stopServiceWithReason(token.run, reason)
+}
+
+func (s *Supervisor) stopServiceForRemoval(token *lifecycleToken) (CleanupResult, error) {
+	if token == nil {
+		return CleanupResult{}, errSuperseded
+	}
+
+	return s.stopServiceForRemovalRun(token.run)
 }
 
 // dropServiceForLifecycle removes a service record whose new manifest no longer declares a backend. An update has

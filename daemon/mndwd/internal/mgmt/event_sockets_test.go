@@ -142,12 +142,11 @@ func TestEventSocketsAreReconciledAfterApprove(t *testing.T) {
 
 func TestEventSocketsCloseWhenDeleteLeavesTheRemovalMarker(t *testing.T) {
 	runtime := &lifecycleTestRuntime{}
-	_, spy, post := newEventSocketHarness(t, runtime)
-
-	runtime.stopErr = errors.New("stop failed")
+	handler, spy, post := newEventSocketHarness(t, runtime)
+	handler.plugins.removeAll = func(string) error { return errors.New("plugin files unavailable") }
 
 	if status := post("/api/mgmt/delete"); status == http.StatusOK {
-		t.Fatalf("delete status = %d, want a failure", status)
+		t.Fatalf("delete status = %d, want a file-removal failure", status)
 	}
 
 	if !reflect.DeepEqual(spy.seen, []string{"removal-pending"}) {

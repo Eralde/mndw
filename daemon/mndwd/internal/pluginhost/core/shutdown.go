@@ -2,11 +2,14 @@ package core
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+var ErrShutdownTimeout = errors.New("shutdown cleanup timed out")
 
 const (
 	shutdownHookTimeout    = 5 * time.Second
@@ -45,6 +48,7 @@ type runShutdownState struct {
 	hooksStarted chan struct{}
 	hooksDone    chan struct{}
 	complete     chan struct{}
+	reason       ShutdownReason
 }
 
 func newRunShutdownState() *runShutdownState {
@@ -158,6 +162,14 @@ func (host *Host) startShutdownHooks(guest Guest, state *runShutdownState) {
 			canceler.CancelRequests()
 		}
 
+		reason := ShutdownReasonStop
+
+		if host.config.ReadShutdownReason != nil {
+			reason = host.config.ReadShutdownReason()
+		}
+
+		state.reason = reason
+
 		shutdown, ok := guest.(shutdownGuest)
 
 		if ok {
@@ -170,12 +182,6 @@ func (host *Host) startShutdownHooks(guest Guest, state *runShutdownState) {
 			close(state.hooksDone)
 
 			return
-		}
-
-		reason := ShutdownReasonStop
-
-		if host.config.ReadShutdownReason != nil {
-			reason = host.config.ReadShutdownReason()
 		}
 
 		shutdown.Shutdown(reason)
@@ -263,11 +269,36 @@ func (host *Host) waitProcesses(timeout time.Duration) {
 
 // runShutdownCoordinator waits for the guest's shutdown hooks until their deadline, then stops everything that
 // is left: timers, processes, the listener and the log writer.
-func runShutdownCoordinator(host *Host, state *runShutdownState, serverStarted func() bool, serverDone <-chan struct{}, logsDone <-chan struct{}, cancel context.CancelFunc, shutdownDone chan struct{}) {
+func runShutdownCoordinator(
+	host *Host,
+	state *runShutdownState,
+	serverStarted func() bool,
+	serverDone <-chan struct{},
+	logsDone <-chan struct{},
+	cancel context.CancelFunc,
+	shutdownDone chan struct{},
+	shutdownResult chan error,
+) {
 	<-state.request
 
-	if waitFor(state.hooksStarted, shutdownLoopTimeout) {
-		waitFor(state.hooksDone, shutdownHookTimeout)
+	result := error(nil)
+
+	if !waitFor(state.hooksStarted, shutdownLoopTimeout) {
+		result = ErrShutdownTimeout
+	} else {
+		hookTimeout := shutdownHookTimeout
+
+		if state.reason == ShutdownReasonRemove {
+			hookTimeout = host.config.RemovalShutdownHookTimeout
+
+			if hookTimeout <= 0 {
+				hookTimeout = DefaultRemovalShutdownTimeout
+			}
+		}
+
+		if !waitFor(state.hooksDone, hookTimeout) {
+			result = ErrShutdownTimeout
+		}
 	}
 
 	host.waitSocketsClosed(shutdownSocketGrace)
@@ -288,6 +319,10 @@ func runShutdownCoordinator(host *Host, state *runShutdownState, serverStarted f
 	}
 
 	waitFor(logsDone, shutdownLogWait)
+
+	if shutdownResult != nil {
+		shutdownResult <- result
+	}
 
 	if shutdownDone != nil {
 		close(shutdownDone)

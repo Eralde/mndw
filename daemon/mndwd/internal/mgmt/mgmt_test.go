@@ -73,6 +73,10 @@ func (passthroughControl) StartPlugin(*registry.Plugin) error { return nil }
 
 func (passthroughControl) StopService() error { return nil }
 
+func (passthroughControl) StopServiceForRemoval() (backend.CleanupResult, error) {
+	return backend.CleanupResult{Status: backend.CleanupDone}, nil
+}
+
 func (passthroughControl) DropService() error { return nil }
 
 func (passthroughControl) IsCurrent() bool { return true }
@@ -84,6 +88,14 @@ func (passthroughRuntime) ExecuteLifecycle(
 	work func(context.Context, backend.LifecycleControl) error,
 ) error {
 	return work(context.Background(), passthroughControl{})
+}
+
+func (runtime passthroughRuntime) ExecuteDeleteLifecycle(
+	name string,
+	keepData bool,
+	work func(context.Context, backend.LifecycleControl) error,
+) error {
+	return runtime.ExecuteLifecycle(name, backend.OpDeleting, backend.IntentRemove, work)
 }
 
 func (passthroughRuntime) BlocksTraffic(string) bool { return false }
@@ -439,21 +451,24 @@ func (capabilitySocketStartFailure) Error() string { return "persistent RCI sock
 func (capabilitySocketStartFailure) PersistentRCISocketStartFailed() bool { return true }
 
 type lifecycleTestRuntime struct {
-	store         *state.Store
-	status        backend.RuntimeStatus
-	events        []string
-	calls         []lifecycleTestCall
-	startErr      error
-	startErrors   []error
-	startVersions []string
-	startDirs     []string
-	stopErr       error
-	stopHook      func()
-	startHook     func(*registry.Plugin)
-	drops         int
-	blocked       bool
-	dataRoot      string
-	execBusy      bool
+	store          *state.Store
+	status         backend.RuntimeStatus
+	events         []string
+	calls          []lifecycleTestCall
+	startErr       error
+	startErrors    []error
+	startVersions  []string
+	startDirs      []string
+	stopErr        error
+	cleanupStatus  backend.CleanupStatus
+	cleanupErr     error
+	deleteKeepData bool
+	stopHook       func()
+	startHook      func(*registry.Plugin)
+	drops          int
+	blocked        bool
+	dataRoot       string
+	execBusy       bool
 }
 
 type lifecycleTestCall struct {
@@ -518,6 +533,24 @@ func (c *lifecycleTestControl) StopService() error {
 	return c.runtime.stopErr
 }
 
+func (c *lifecycleTestControl) StopServiceForRemoval() (backend.CleanupResult, error) {
+	stopErr := c.StopService()
+
+	if c.runtime.deleteKeepData {
+		return backend.CleanupResult{Status: backend.CleanupKept}, nil
+	}
+
+	if c.runtime.cleanupStatus != "" {
+		return backend.CleanupResult{Status: c.runtime.cleanupStatus, Err: c.runtime.cleanupErr}, nil
+	}
+
+	if stopErr != nil {
+		return backend.CleanupResult{Status: backend.CleanupFailed, Err: stopErr}, nil
+	}
+
+	return backend.CleanupResult{Status: backend.CleanupDone}, nil
+}
+
 func (*lifecycleTestControl) IsCurrent() bool { return true }
 
 func (c *lifecycleTestControl) DropService() error {
@@ -541,6 +574,18 @@ func (r *lifecycleTestRuntime) ExecuteLifecycle(
 	}
 
 	return err
+}
+
+func (r *lifecycleTestRuntime) ExecuteDeleteLifecycle(
+	name string,
+	keepData bool,
+	work func(context.Context, backend.LifecycleControl) error,
+) error {
+	r.deleteKeepData = keepData
+	r.calls = append(r.calls, lifecycleTestCall{name: name, op: backend.OpDeleting, intent: backend.IntentRemove})
+	r.events = append(r.events, fmt.Sprintf("execute:%d/%d", backend.OpDeleting, backend.IntentRemove))
+
+	return work(context.Background(), &lifecycleTestControl{runtime: r, name: name})
 }
 
 func (r *lifecycleTestRuntime) Status(string) backend.RuntimeStatus { return r.status }

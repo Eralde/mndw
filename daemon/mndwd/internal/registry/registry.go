@@ -82,6 +82,21 @@ type Registry struct {
 	usersRevision uint64
 	users         map[string]*manifest.Manifest
 	builtin       map[string]builtinManifestEntry
+
+	removalMu sync.RWMutex
+	removals  map[string]removalEntry
+}
+
+type removalEntry struct {
+	count  int
+	plugin *Plugin
+	grants PersistentRCIGrants
+}
+
+// PersistentRCIGrants is the RCI access snapshot retained while a delete is running.
+type PersistentRCIGrants struct {
+	CanRead  bool
+	CanWrite bool
 }
 
 type builtinManifestEntry struct {
@@ -108,6 +123,7 @@ func NewWithLogger(store *state.Store, userDir, builtinDir string, logger *slog.
 		logger:     logger,
 		users:      make(map[string]*manifest.Manifest),
 		builtin:    make(map[string]builtinManifestEntry),
+		removals:   make(map[string]removalEntry),
 	}
 }
 
@@ -413,6 +429,94 @@ func (r *Registry) ListBuiltins() ([]*Plugin, error) {
 // diagnostics; the backend runtime reconciles against ReconcileBackendPlugins.
 func (r *Registry) AllBackendPlugins() []*Plugin {
 	return r.backendPlugins(false)
+}
+
+// BeginRemoval retains the plugin and its current persistent-RCI grants while its delete is in flight.
+func (r *Registry) BeginRemoval(name string) {
+	r.removalMu.Lock()
+
+	defer r.removalMu.Unlock()
+
+	if entry, ok := r.removals[name]; ok {
+		entry.count++
+		r.removals[name] = entry
+
+		return
+	}
+
+	plugin, _ := r.Resolve(name)
+	entry := removalEntry{count: 1, plugin: plugin}
+	entry.grants = PersistentRCIGrants{
+		CanRead:  r.store.HasCapabilityGrant(name, manifest.PersistentRCISessionReadCapability),
+		CanWrite: r.store.HasCapabilityGrant(name, manifest.PersistentRCISessionWriteCapability),
+	}
+	entry.grants.CanRead = entry.grants.CanRead || entry.grants.CanWrite
+	r.removals[name] = entry
+}
+
+// EndRemoval releases the temporary plugin and grant snapshot after delete finishes.
+func (r *Registry) EndRemoval(name string) {
+	r.removalMu.Lock()
+
+	defer r.removalMu.Unlock()
+
+	entry, ok := r.removals[name]
+
+	if !ok {
+		return
+	}
+
+	if entry.count > 1 {
+		entry.count--
+		r.removals[name] = entry
+
+		return
+	}
+
+	delete(r.removals, name)
+}
+
+// PersistentRCIGrantsForRemoval returns the pre-delete grants while a removal snapshot is active.
+func (r *Registry) PersistentRCIGrantsForRemoval(name string) (PersistentRCIGrants, bool) {
+	r.removalMu.RLock()
+
+	defer r.removalMu.RUnlock()
+
+	entry, ok := r.removals[name]
+
+	return entry.grants, ok
+}
+
+// PersistentRCIBackendPlugins includes active plugins and snapshots held for in-flight deletes.
+func (r *Registry) PersistentRCIBackendPlugins() []*Plugin {
+	plugins := r.AllBackendPlugins()
+	seen := make(map[string]struct{}, len(plugins))
+
+	for _, plugin := range plugins {
+		seen[plugin.Name] = struct{}{}
+	}
+
+	r.removalMu.RLock()
+
+	removed := make([]*Plugin, 0, len(r.removals))
+
+	for name, entry := range r.removals {
+		if entry.plugin == nil || entry.plugin.Manifest.Backend.Kind == manifest.BackendKindNone {
+			continue
+		}
+
+		if _, ok := seen[name]; ok {
+			continue
+		}
+
+		removed = append(removed, entry.plugin)
+	}
+
+	r.removalMu.RUnlock()
+
+	slices.SortFunc(removed, func(left, right *Plugin) int { return strings.Compare(left.Name, right.Name) })
+
+	return append(plugins, removed...)
 }
 
 // ReconcileBackendPlugins is the list the backend runtime reconciles against:

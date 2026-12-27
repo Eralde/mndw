@@ -208,7 +208,16 @@ func Run(ctx context.Context, config Config, guest Guest) error {
 		}
 	}()
 
-	go runShutdownCoordinator(host, shutdownState, serverStartedSnapshot, serverDone, writeLogsDone, cancel, config.ShutdownDone)
+	go runShutdownCoordinator(
+		host,
+		shutdownState,
+		serverStartedSnapshot,
+		serverDone,
+		writeLogsDone,
+		cancel,
+		config.ShutdownDone,
+		config.ShutdownResult,
+	)
 
 	// Remove stale sockets before loading, when no listener exists yet.
 	_ = os.Remove(config.SocketPath)

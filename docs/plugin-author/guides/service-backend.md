@@ -300,7 +300,7 @@ package constants; config objects fill zero-valued fields at construction bounda
 | Aggregate diagnostics per plugin    |                256 KiB | `defaultMaxPluginBytes = 256 * 1024`                                              | [`diagnostics.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/diagnostics/diagnostics.go)                                                                        |
 | Aggregate diagnostics total         |                  1 MiB | `defaultMaxTotalPluginBytes = 1024 * 1024`                                        | [`diagnostics.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/diagnostics/diagnostics.go)                                                                        |
 | WebSocket read buffer               |                 32 MiB | `SetReadLimit(32 << 20)`                                                          | [`gateway.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/gateway.go)                                                                                    |
-| TERM grace before KILL              | 15 s daemon default; 10 s standalone fallback | `backend.DefaultDaemonServiceStopTimeout`; `backend.DefaultStandaloneStopTimeout` | [`defaults.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/defaults.go), [`config.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/cmd/mndwd/config.go), [`supervisor_stop.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/supervisor_stop.go) |
+| TERM grace before KILL              | 15 s normally; 25 s standalone or 27 s hosted on removal | `DefaultStandaloneRemovalStopTimeout`; `DefaultRemovalStopTimeout` | [`defaults.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/defaults.go), [`config.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/cmd/mndwd/config.go), [`supervisor_stop.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/supervisor_stop.go) |
 | Final service reap                  |                    2 s | `backend.DefaultFinalReapTimeout`; `SupervisorConfig.withDefaults()`              | [`defaults.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/defaults.go), [`supervisor.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/supervisor.go)              |
 | Daemon shutdown stop phase          | Up to 19 s (15 s + 2 × 2 s) | `StopTimeout + 2 * FinalReapTimeout`; one shared, context-bounded finalizer grace | [`supervisor_stop.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/supervisor_stop.go)                                                                   |
 | Restart delay                       |      1 s, then doubles | `time.Second << (consecutiveFailures - 1)`                                        | [`supervisor_exit.go`](https://github.com/Eralde/mndw/blob/master/daemon/mndwd/internal/backend/supervisor_exit.go)                                                                    |
@@ -351,10 +351,16 @@ before sending `SIGKILL`. The child should handle `SIGTERM` and persist only int
 Before sending `SIGTERM`, `mndwd` writes the stop reason to
 the path in `MNDW_BACKEND_SHUTDOWN_REASON_FILE`. Read that file from the signal handler to distinguish `remove`,
 `disable`, `restart`, `upgrade`, `stop` and `reconcile`; the daemon removes it after the process exits. The path is
-provided in the service environment. The daemon shutdown stop phase can last
+provided in the service environment. On deletion, the reason is `remove` only when the person deletes plugin data;
+when they keep it, the reason is `disable`. Undo device settings only for `remove`. Ordinary stop, update, restart and
+daemon shutdown keep the 15-second TERM grace. Removal allows 25 seconds for a standalone service; hosted backends
+have a 20-second hook and a 27-second host stop window. The daemon shutdown stop phase can last
 up to 19 seconds at defaults: 15 seconds before KILL, up to two seconds for the initial reap, then
 one shared two-second wait for pending finalizers. A process whose exact `Wait` remains pending
 keeps its lease and slot until exit. It must not depend on a separate reaper.
+
+On `remove`, finish undoing device settings before exiting. Exit with status 0 only after cleanup succeeds; use a
+nonzero status when cleanup fails. mndwd reports `failed` but continues deleting the plugin.
 
 Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
 

@@ -583,6 +583,8 @@ func TestSupervisorConfigAppliesDefaults(t *testing.T) {
 	}
 
 	if cfg.ReadinessTimeout != DefaultServiceHTTPTimeout || cfg.StopTimeout != DefaultStandaloneStopTimeout ||
+		cfg.RemovalStopTimeout != DefaultRemovalStopTimeout ||
+		cfg.StandaloneRemovalStopTimeout != DefaultStandaloneRemovalStopTimeout ||
 		cfg.DiagnosticsTimeout != 2*time.Second || cfg.FinalReapTimeout != DefaultFinalReapTimeout {
 		t.Fatalf("timeouts = %#v", cfg)
 	}
@@ -771,7 +773,7 @@ func startSupervisorForTest(supervisor *Supervisor, spec ServiceSpec) error {
 }
 
 func stopSupervisorForTest(supervisor *Supervisor, pluginID string) error {
-	outcome := supervisor.beginLifecycle(pluginID, OpDeleting, IntentRemove)
+	outcome := supervisor.beginLifecycle(pluginID, OpStopping, IntentStop)
 	err := supervisor.stopService(outcome.run)
 
 	close(outcome.run.workDone)
@@ -779,7 +781,7 @@ func stopSupervisorForTest(supervisor *Supervisor, pluginID string) error {
 	token := &lifecycleToken{run: outcome.run}
 
 	if err == nil {
-		supervisor.finishLifecycle(token, OpDeleting)
+		supervisor.finishLifecycle(token, OpStopping)
 	} else {
 		supervisor.failLifecycle(token, err)
 	}

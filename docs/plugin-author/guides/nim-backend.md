@@ -796,8 +796,9 @@ such as `ndmc`, see [Programs](/reference/host-api#programs).
 ## Storage
 
 Storage keeps whole documents in the plugin's data folder; they stay there across restarts and updates (uploading a
-new version over the installed plugin). Deleting the plugin removes the data folder too, unless the operator checks
-**Keep the plugin's saved data and settings** in the delete confirmation. A document is any text or bytes up to 1 MiB.
+new version over the installed plugin). Deleting the plugin removes the data folder unless the person chooses to keep
+it. A shutdown callback gets `remove` when data is deleted and `disable` when it is kept; undo device settings only
+for `remove`. A document is any text or bytes up to 1 MiB.
 
 ```nim
 let store = backend.storage()
@@ -890,7 +891,9 @@ Write logs to standard error, one line per event:
 
 When `mndwd` stops the plugin, the host closes every browser WebSocket with 1012 and calls `onShutdown` with one of
 `remove`, `disable`, `restart`, `upgrade`, `stop` or `reconcile`. The callback can save state through storage or RCI
-before the host's `deadlineMs` budget expires. The core closes backend WebSocket streams before it delivers shutdown,
+before the host's `deadlineMs` budget expires (5 seconds normally, 20 seconds for `remove`). If the person keeps plugin
+data during deletion, the reason is `disable`; leave device settings in place. The core closes backend WebSocket
+streams before it delivers shutdown,
 so `connection.receive()` returns `none` and handlers can end their receive loops. Exceptions from `onShutdown` are
 logged and ignored so shutdown can continue. Programs that are still running are stopped by the host. After `run`
 returns, the read-only getter `backend.shutdownReason` still reports the reason; it reports `stop` if the host omits

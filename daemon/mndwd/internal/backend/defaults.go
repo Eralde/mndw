@@ -7,16 +7,18 @@ import (
 )
 
 const (
-	DefaultExecTimeout                    = 30 * time.Second
-	DefaultExecKillGrace                  = 2 * time.Second
-	DefaultBackendBodyReadTimeout         = httpx.DefaultBodyReadTimeout
-	DefaultServiceHTTPTimeout             = 30 * time.Second
-	DefaultServiceHTTPIdleTimeout         = 30 * time.Second
-	DefaultServiceHTTPMaxDuration         = time.Hour
-	DefaultDaemonServiceStopTimeout       = 15 * time.Second
-	DefaultStandaloneStopTimeout          = 10 * time.Second
-	DefaultFinalReapTimeout               = 2 * time.Second
-	DefaultMaxRequestBytes          int64 = 1 << 20
+	DefaultExecTimeout                        = 30 * time.Second
+	DefaultExecKillGrace                      = 2 * time.Second
+	DefaultBackendBodyReadTimeout             = httpx.DefaultBodyReadTimeout
+	DefaultServiceHTTPTimeout                 = 30 * time.Second
+	DefaultServiceHTTPIdleTimeout             = 30 * time.Second
+	DefaultServiceHTTPMaxDuration             = time.Hour
+	DefaultDaemonServiceStopTimeout           = 15 * time.Second
+	DefaultStandaloneStopTimeout              = 10 * time.Second
+	DefaultRemovalStopTimeout                 = 27 * time.Second
+	DefaultStandaloneRemovalStopTimeout       = 25 * time.Second
+	DefaultFinalReapTimeout                   = 2 * time.Second
+	DefaultMaxRequestBytes              int64 = 1 << 20
 )
 
 // DefaultOpkgTimeout bounds one opkg operation of the management API (an install can pull over a slow link). The

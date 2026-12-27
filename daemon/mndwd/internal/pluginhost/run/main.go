@@ -5,10 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"strings"
 	"time"
 
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/luabind"
+	"mndwd/internal/pluginhost/services"
 )
 
 func childBaseEnvironment(lookup func(string) (string, bool)) []string {
@@ -34,8 +37,13 @@ type mainConfig struct {
 	stderr io.Writer
 	// shutdownDone, when non-nil, is closed after the host's bounded shutdown (core.Config.ShutdownDone).
 	shutdownDone chan struct{}
+	// shutdownResult receives the bounded shutdown outcome. Main supplies a buffered channel so it can also
+	// report the outcome when a stuck event loop prevents mainWith from returning.
+	shutdownResult chan error
 	// readyTimeout bounds a native guest's start; zero means guest.DefaultReadyTimeout.
 	readyTimeout time.Duration
+	// removalShutdownTimeout shortens the remove-only timeout in tests; zero uses the production default.
+	removalShutdownTimeout time.Duration
 	// startLifeline starts the watcher of the test host's standard input; it runs only under --test.
 	startLifeline func()
 	// stdinClosed reports that the watcher saw the end of standard input. Only mainWithSignalStatus reads it.
@@ -89,7 +97,11 @@ func mainWith(ctx context.Context, args []string, config mainConfig) int {
 		return 1
 	}
 
-	settings := hostSettings{readyTimeout: config.readyTimeout, remote: remote}
+	settings := hostSettings{
+		readyTimeout:           config.readyTimeout,
+		removalShutdownTimeout: config.removalShutdownTimeout,
+		remote:                 remote,
+	}
 
 	if options.guestBinary != "" {
 		host, buildErr := newNativeGuestHost(options, config.lookup, logWriter, settings)
@@ -102,6 +114,14 @@ func mainWith(ctx context.Context, args []string, config mainConfig) int {
 
 		if runErr := host.run(ctx, config.shutdownDone); runErr != nil {
 			_, _ = fmt.Fprintln(logWriter, runErr)
+
+			if errors.Is(runErr, core.ErrShutdownTimeout) {
+				if host.built.config.ReadShutdownReason() == core.ShutdownReasonRemove {
+					return 124
+				}
+
+				return 0
+			}
 
 			return 1
 		}
@@ -124,7 +144,31 @@ func mainWith(ctx context.Context, args []string, config mainConfig) int {
 
 	coreConfig := built.config
 	coreConfig.ShutdownDone = config.shutdownDone
+	shutdownResult := config.shutdownResult
+
+	if shutdownResult == nil {
+		shutdownResult = make(chan error, 1)
+	}
+
+	coreConfig.ShutdownResult = shutdownResult
+	coreConfig.RemovalShutdownHookTimeout = settings.removalShutdownTimeout
 	err = core.Run(ctx, coreConfig, binding)
+	var shutdownErr error
+
+	if config.shutdownResult == nil {
+		shutdownErr = receiveShutdownResult(shutdownResult)
+	}
+
+	if errors.Is(shutdownErr, core.ErrShutdownTimeout) {
+		if built.config.ReadShutdownReason() != core.ShutdownReasonRemove {
+			return 0
+		}
+
+		_, _ = fmt.Fprintln(logWriter, shutdownErr)
+
+		return 124
+	}
+
 	if err != nil {
 		if ctx.Err() != nil && errors.Is(err, context.Canceled) {
 			return 0
@@ -135,7 +179,68 @@ func mainWith(ctx context.Context, args []string, config mainConfig) int {
 		return 1
 	}
 
+	if hookErr := binding.RemovalShutdownError(); hookErr != nil {
+		_, _ = fmt.Fprintln(logWriter, hookErr)
+
+		return 1
+	}
+
 	return 0
+}
+
+func removalShutdownTimeoutFromEnvironment(lookup func(string) (string, bool)) time.Duration {
+	value, ok := lookup(services.RemovalShutdownHookTimeoutEnv)
+
+	if !ok || value == "" {
+		return 0
+	}
+
+	timeout, err := time.ParseDuration(value)
+	if err != nil || timeout <= 0 {
+		return 0
+	}
+
+	return timeout
+}
+
+func receiveShutdownResult(result <-chan error) error {
+	select {
+	case err := <-result:
+		return err
+	default:
+		return nil
+	}
+}
+
+func shutdownExitStatus(err error, lookup func(string) (string, bool)) int {
+	if errors.Is(err, core.ErrShutdownTimeout) {
+		if removalShutdownRequested(lookup) {
+			return 124
+		}
+
+		return 0
+	}
+
+	if err != nil {
+		return 1
+	}
+
+	return 0
+}
+
+func removalShutdownRequested(lookup func(string) (string, bool)) bool {
+	path, ok := lookup(services.ShutdownReasonFileEnv)
+
+	if !ok || path == "" {
+		return false
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+
+	return core.ShutdownReason(strings.TrimSpace(string(data))) == core.ShutdownReasonRemove
 }
 
 // luaConfig is the binding's configuration. It shares the host's plugin scope with core, so core's shutdown ends what

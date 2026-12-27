@@ -149,6 +149,98 @@ func TestReconcileSocketsClosesWhenTokenlessDisabled(t *testing.T) {
 	}
 }
 
+func TestReconcileSocketsRetainsOnlyAnInFlightRemoval(t *testing.T) {
+	newAssembly := func(t *testing.T) (*Coordinator, *backend.RuntimePaths) {
+		t.Helper()
+
+		assembly, _ := newSocketAssemblyWithServiceConfig(t, rcisession.ServiceConfig{
+			AuthModeSource: &coordinatorAuthModeSource{mode: rcisession.AuthModeNone},
+			EnabledStore:   &coordinatorEnabledStore{enabled: true, set: true},
+		})
+		paths, err := backend.NewRuntimePaths(assembly.runtimeRoot, "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := os.Stat(paths.RCISessionSocket); err != nil {
+			t.Fatalf("initial RCI socket is absent: %v", err)
+		}
+
+		return assembly, &paths
+	}
+
+	t.Run("ordinary disabled plugin closes immediately", func(t *testing.T) {
+		assembly, paths := newAssembly(t)
+
+		if err := assembly.store.Mutate(func(st *state.State) error {
+			st.Plugins["demo"].Enabled = false
+
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		assembly.ReconcileSockets()
+
+		if _, err := os.Stat(paths.RCISessionSocket); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("ordinary disabled plugin socket = %v, want absent", err)
+		}
+	})
+
+	t.Run("delete retains socket and original grants until completion", func(t *testing.T) {
+		assembly, paths := newAssembly(t)
+
+		assembly.registry.BeginRemoval("demo")
+
+		if err := assembly.store.Mutate(func(st *state.State) error {
+			st.Plugins["demo"].Enabled = false
+			st.Plugins["demo"].RemovalPending = true
+
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		assembly.ReconcileSockets()
+
+		if _, err := os.Stat(paths.RCISessionSocket); err != nil {
+			t.Fatalf("removal-pending plugin socket closed during cleanup: %v", err)
+		}
+
+		if !assembly.store.HasCapabilityGrant("demo", manifest.PersistentRCISessionWriteCapability) {
+			t.Fatal("write grant disappeared before delete cleanup completed")
+		}
+
+		if err := assembly.store.Mutate(func(st *state.State) error {
+			delete(st.Plugins, "demo")
+			delete(st.CapabilityGrants, "demo")
+
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		assembly.ReconcileSockets()
+
+		if _, err := os.Stat(paths.RCISessionSocket); err != nil {
+			t.Fatalf("socket closed before delete completion: %v", err)
+		}
+
+		retained, ok := assembly.registry.PersistentRCIGrantsForRemoval("demo")
+
+		if !ok || !retained.CanRead || !retained.CanWrite {
+			t.Fatalf("retained grants = %#v, %t, want read/write", retained, ok)
+		}
+
+		assembly.registry.EndRemoval("demo")
+		assembly.ReconcileSockets()
+
+		if _, err := os.Stat(paths.RCISessionSocket); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("socket after delete completion = %v, want absent", err)
+		}
+	})
+}
+
 func TestTickDetectsUnknownAuthModeOutsideLock(t *testing.T) {
 	source := &coordinatorAuthModeSource{mode: rcisession.AuthModeUnknown}
 	manager := sessionmanager.New(sessionmanager.Options{})

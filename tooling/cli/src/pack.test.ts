@@ -773,6 +773,75 @@ describe('packPlugin', () => {
     },
   );
 
+  const scaffoldWorkspaceUiAngularPlugin = (stubbedPaths: boolean): void => {
+    const uiAngularDir = resolve(import.meta.dirname, '../../../frontend/ui-angular');
+    const d3TypesDir = resolve(import.meta.dirname, '../../../plugins/builtin/mws-page/node_modules/@types/d3');
+    const angularFormsDir = resolve(import.meta.dirname, '../../../frontend/ui-angular/node_modules/@angular/forms');
+    const uiTypesDir = join(dir, 'test-types');
+    const uiImports = 'import {AppComponent} from "./app.component";\n'
+      + 'import {MndwScrollbarDirective} from "@mndw/ui-angular";\n'
+      + 'import {MndwCheckedValueAccessor} from "@mndw/ui-angular/forms";\n'
+      + 'export const createInstance = () => ({unmount() {}, AppComponent, directives: '
+      + '[MndwScrollbarDirective, MndwCheckedValueAccessor]});\n';
+    const files = angularPluginFiles({
+      'src/app.component.ts': 'import {Component} from "@angular/core";\n'
+        + '@Component({selector: "x-root", standalone: true, template: "<div></div>"})\n'
+        + 'export class AppComponent {}\n',
+      'src/index.ts': uiImports,
+      'src/index.prod.ts': uiImports,
+    });
+    const tsconfigJson = files['tsconfig.json'];
+
+    if (tsconfigJson === undefined) {
+      throw new Error('Angular test fixture has no tsconfig.json');
+    }
+
+    const tsconfig = JSON.parse(tsconfigJson) as {compilerOptions: Record<string, unknown>};
+
+    tsconfig.compilerOptions.strict = true;
+
+    if (stubbedPaths) {
+      tsconfig.compilerOptions.paths = {'@mndw/ui-angular': [join(uiTypesDir, 'index.d.ts')]};
+    }
+
+    files['tsconfig.json'] = JSON.stringify(tsconfig);
+
+    scaffold(dir, {manifest: widgetManifest({name: 'ng-ui-angular-widget'}), files});
+
+    if (stubbedPaths) {
+      mkdirSync(uiTypesDir, {recursive: true});
+      writeFileSync(join(uiTypesDir, 'index.d.ts'), 'export declare class MndwScrollbarDirective {}\n');
+    }
+
+    mkdirSync(join(dir, 'node_modules/@mndw'), {recursive: true});
+    mkdirSync(join(dir, 'node_modules/@types'), {recursive: true});
+    mkdirSync(join(dir, 'node_modules/@angular'), {recursive: true});
+    symlinkSync(uiAngularDir, join(dir, 'node_modules/@mndw/ui-angular'), 'dir');
+    symlinkSync(d3TypesDir, join(dir, 'node_modules/@types/d3'), 'dir');
+    symlinkSync(angularFormsDir, join(dir, 'node_modules/@angular/forms'), 'dir');
+  };
+
+  it('AOT-compiles workspace UI Angular directives before bundling them', async () => {
+    scaffoldWorkspaceUiAngularPlugin(false);
+
+    const result = await packPlugin(dir);
+    const js = readFileSync(join(result.outDir, 'index.js'), 'utf8');
+
+    expect(result.framework).toBe('angular');
+    expect(js).toMatch(/(?:ɵ|\\u0275){2}defineDirective/);
+    expect(js).toMatch(/\["",\s*"mndwScrollbar",\s*""\]/);
+    expect(js).toMatch(/(?:ɵ|\\u0275){2}defineComponent/);
+    expect(js).not.toMatch(/(?:ɵ|\\u0275){2}ngDeclare/);
+    expect(js).not.toMatch(/\w+\(\{\s*(?:selector|providedIn|bootstrap|declarations|pipes|imports)\s*:/);
+    expect(js).not.toMatch(/\w+\(\{\s*name\s*:[^}]*\bpure\s*:/);
+  });
+
+  it('fails instead of bundling workspace UI Angular sources the compiler did not emit', async () => {
+    scaffoldWorkspaceUiAngularPlugin(true);
+
+    await expect(packPlugin(dir)).rejects.toThrow(/Angular compilation produced no output for .*ui-angular/);
+  });
+
   it.skipIf(skipSlowTests)(
     'finishes the partial declarations of an Angular library the plugin bundles and keeps its browser field',
     async () => {

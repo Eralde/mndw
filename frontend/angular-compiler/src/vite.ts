@@ -37,7 +37,6 @@ export function angularSandboxPlugin(
   deps: AngularSandboxPluginDeps = {},
 ): Plugin {
   const resolvedPluginDir = path.resolve(pluginDir);
-  const sourceDir = path.join(resolvedPluginDir, 'src');
   const mergedDeps = {...defaultDeps, ...deps};
   const compiler = mergedDeps.createCompiler(resolvedPluginDir);
   let output: AngularCompilerOutput;
@@ -54,9 +53,8 @@ export function angularSandboxPlugin(
 
   const isSourceFile = (id: string): boolean => {
     const sourcePath = path.resolve(stripQuery(id));
-    const relativePath = path.relative(sourceDir, sourcePath);
 
-    return !relativePath.startsWith('..') && path.extname(sourcePath) === '.ts' && !sourcePath.endsWith('.d.ts');
+    return output.containsSource(sourcePath) && path.extname(sourcePath) === '.ts' && !sourcePath.endsWith('.d.ts');
   };
 
   const transform = (code: string, id: string): TransformResult | Promise<TransformResult> => {
@@ -78,7 +76,7 @@ export function angularSandboxPlugin(
 
     let compiled = mergedDeps.readFileSync(outputPath);
 
-    if (sourcePath === path.join(sourceDir, 'index.ts') && output.globalStylesPath !== undefined) {
+    if (sourcePath === path.join(resolvedPluginDir, 'src', 'index.ts') && output.globalStylesPath !== undefined) {
       compiled = `${compiled}\nimport ${JSON.stringify(globalStylesId)};\n`;
     }
 
@@ -88,7 +86,7 @@ export function angularSandboxPlugin(
   const handleHotUpdate = ({file, server}: {file: string; server: ViteDevServer}): ModuleNode[] | undefined => {
     const sourcePath = path.resolve(stripQuery(file));
 
-    if (!isAngularResource(sourcePath, sourceDir)) {
+    if (!isAngularResource(sourcePath, output)) {
       return undefined;
     }
 
@@ -132,7 +130,7 @@ export function angularSandboxPlugin(
         return resolvedGlobalStylesId;
       }
 
-      return undefined;
+      return output.resolveModule(id);
     },
     load(id) {
       if (id !== resolvedGlobalStylesId) {
@@ -159,6 +157,8 @@ export default css;
     transform,
     handleHotUpdate,
     configureServer(server) {
+      server.watcher.add([...compiler.watchFolders]);
+
       server.httpServer?.once('close', () => compiler.dispose());
     },
     closeBundle() {
@@ -175,10 +175,8 @@ function stripQuery(id: string): string {
   return id.split('?', 1)[0];
 }
 
-function isAngularResource(file: string, sourceDir: string): boolean {
-  const relativePath = path.relative(sourceDir, file);
-
-  return !relativePath.startsWith('..') && ['.ts', '.html', '.scss', '.css'].includes(path.extname(file));
+function isAngularResource(file: string, output: AngularCompilerOutput): boolean {
+  return output.containsSource(file) && ['.ts', '.html', '.scss', '.css'].includes(path.extname(file));
 }
 
 function errorMessage(error: unknown): string {

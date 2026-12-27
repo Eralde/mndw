@@ -12,7 +12,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
-import {type BuildFailure, type Message, type Metafile, type OutputFile, build, transform} from 'esbuild';
+import {type BuildFailure, type Message, type Metafile, type OutputFile, type Plugin, build, transform} from 'esbuild';
 import esbuildSvelte from 'esbuild-svelte';
 import vuePlugin from 'unplugin-vue/esbuild';
 import type {PluginManifestOutput} from '@mndw/sdk-internal';
@@ -116,6 +116,39 @@ function normalizeBackendContents(contents: Buffer, mode: number): Buffer {
   }
 
   return toLfBuffer(contents);
+}
+
+function angularAotSourcePlugin(angularCompile: AngularCompileResult | undefined): Plugin {
+  return {
+    name: 'mndw-angular-aot-source',
+    setup(buildApi) {
+      buildApi.onResolve(
+        {filter: /^@mndw\/ui-angular(?:\/forms)?$/},
+        (args) => {
+          const path = angularCompile?.resolveModule(args.path);
+
+          return path === undefined ? undefined : {path};
+        },
+      );
+      buildApi.onLoad(
+        {filter: /\.ts$/},
+        (args) => {
+          if (!angularCompile?.containsSource(args.path)) {
+            return undefined;
+          }
+
+          const outputPath = angularCompile.sourceToOutput(args.path);
+
+          // Bundling the source of a file the compiler did not emit would bring back the decorators it exists to remove.
+          if (outputPath === undefined || !existsSync(outputPath)) {
+            return {errors: [{text: `Angular compilation produced no output for ${args.path}`}]};
+          }
+
+          return {contents: readFileSync(outputPath, 'utf8'), loader: 'js', resolveDir: dirname(args.path)};
+        },
+      );
+    },
+  };
 }
 
 interface WorkerReference {
@@ -223,7 +256,7 @@ async function compilePluginEntry(
       external: pluginDependencies(framework),
       define: framework === 'angular' && !development ? ANGULAR_PRODUCTION_DEFINES : undefined,
       plugins: framework === 'angular'
-        ? [angularLinkerEsbuildPlugin()]
+        ? [angularAotSourcePlugin(angularCompile), angularLinkerEsbuildPlugin()]
         : framework === 'svelte'
         ? [
           esbuildSvelte({

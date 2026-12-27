@@ -1,7 +1,9 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {inlineScriptHashes} from '@mndw/sdk-internal/content-security-policy';
+import {createServer} from 'vite';
+import {contentSecurityPolicyHeaders, inlineScriptHashes} from '@mndw/sdk-internal/content-security-policy';
 
 vi.mock('@mndw/angular-compiler/vite', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@mndw/angular-compiler/vite')>();
@@ -95,6 +97,50 @@ describe('host Vite config', () => {
     const config = viteConfig({command: 'build', mode: 'dev-host', isPreview: false});
 
     expect(config.define?.__MNDW_SANDBOX__).toBe('"url"');
+  });
+
+  it('sends enforced CSP headers with hashes for the final Vite HTML', async () => {
+    vi.stubEnv('MNDW_CSP', 'off');
+
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-host-csp-'));
+
+    try {
+      const config = viteConfig({command: 'serve', mode: 'development', isPreview: false});
+      const server = await createServer({
+        ...config,
+        cacheDir,
+        configFile: false,
+        root: path.resolve(repoRoot, 'frontend/host'),
+        server: {...config.server, host: '127.0.0.1', port: 45005},
+      });
+
+      try {
+        await server.listen();
+
+        const address = server.resolvedUrls?.local[0];
+
+        if (address === undefined) {
+          throw new Error('Vite dev server did not report a local URL');
+        }
+
+        const response = await fetch(address);
+        const html = await response.text();
+        const policy = contentSecurityPolicyHeaders({html, scriptSources: []});
+        const scriptDirective = response.headers.get('content-security-policy')?.split('; ')
+          .find((directive) => directive.startsWith('script-src ')) ?? '';
+
+        expect(response.status).toBe(200);
+        expect(html).toContain('/@vite/client');
+        expect(inlineScriptHashes(html)).toHaveLength(2);
+        expect(response.headers.get('content-security-policy')).toBe(policy.enforced);
+        expect(response.headers.get('content-security-policy-report-only')).toBe(policy.reportOnly);
+        expect(scriptDirective.match(/'sha256-[^']+'/g) ?? []).toEqual(inlineScriptHashes(html));
+      } finally {
+        await server.close();
+      }
+    } finally {
+      fs.rmSync(cacheDir, {recursive: true, force: true});
+    }
   });
 });
 

@@ -5,6 +5,7 @@ import {request} from 'node:http';
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createServer} from 'vite';
+import {contentSecurityPolicyHeaders, inlineScriptHashes} from '@mndw/sdk-internal/content-security-policy';
 
 import {prebuiltHost} from './prebuilt-host.js';
 
@@ -99,12 +100,18 @@ async function requestSharedAsset(
   }
 }
 
-async function requestPrebuiltScript(): Promise<{response: {status: number; body: string}; warmupPaths: string[]}> {
+async function requestPrebuiltScript(): Promise<{
+  response: {status: number; body: string; headers: import('node:http').IncomingHttpHeaders};
+  historyResponse: {status: number; body: string; headers: import('node:http').IncomingHttpHeaders};
+  port: string;
+  warmupPaths: string[];
+}> {
   const {pluginDir, hostDir} = createFixture();
 
   writeFileSync(
     join(hostDir, 'index.html'),
-    '<!doctype html><html><head><script type="module" crossorigin src="/assets/a.js"></script></head><body></body></html>',
+    '<!doctype html><html><head><script>window.theme = true;</script><script type="importmap">{"imports":{}}</script>'
+      + '<script type="module" crossorigin src="/assets/a.js"></script></head><body></body></html>',
   );
 
   const server = await createServer({
@@ -121,14 +128,17 @@ async function requestPrebuiltScript(): Promise<{response: {status: number; body
     const url = new URL(server.resolvedUrls?.local[0] ?? '');
     const warmupRequest = vi.spyOn(server, 'warmupRequest');
     const response = await requestRaw(url, '/');
+    const historyResponse = await requestRaw(url, '/settings', {accept: 'text/html'});
 
-    return {response, warmupPaths: warmupRequest.mock.calls.map(([path]) => path)};
+    return {response, historyResponse, port: url.port, warmupPaths: warmupRequest.mock.calls.map(([path]) => path)};
   } finally {
     await server.close();
   }
 }
 
 afterEach(() => {
+  vi.unstubAllEnvs();
+
   for (const directory of temporaryDirectories.splice(0)) {
     rmSync(directory, {recursive: true, force: true});
   }
@@ -246,5 +256,33 @@ describe('prebuiltHost production assets', () => {
     expect(response.body).toContain('src="/assets/a.js"');
     expect(response.body).not.toContain('vite-ignore');
     expect(warmupPaths).not.toContain('/assets/a.js');
+  });
+
+  it('sends an enforced CSP with hashes for transformed HTML and both loopback names', async () => {
+    vi.stubEnv('MNDW_CSP', 'off');
+
+    const {response, historyResponse, port} = await requestPrebuiltScript();
+    const policy = contentSecurityPolicyHeaders({
+      html: response.body,
+      scriptSources: [`http://localhost:${port}`, `http://127.0.0.1:${port}`],
+    });
+    const historyPolicy = contentSecurityPolicyHeaders({
+      html: historyResponse.body,
+      scriptSources: [`http://localhost:${port}`, `http://127.0.0.1:${port}`],
+    });
+    const inlineHashes = inlineScriptHashes(response.body);
+
+    expect(inlineHashes).toHaveLength(2);
+    expect(historyResponse.status).toBe(200);
+    expect(response.headers['content-security-policy']).toBe(policy.enforced);
+    expect(response.headers['content-security-policy-report-only']).toBe(policy.reportOnly);
+    expect(response.headers['content-security-policy']).toContain(`http://localhost:${port}`);
+    expect(response.headers['content-security-policy']).toContain(`http://127.0.0.1:${port}`);
+    expect(response.headers['content-security-policy']).toContain(inlineHashes[0]);
+    expect(historyResponse.headers['content-security-policy']).toBe(historyPolicy.enforced);
+    expect(historyResponse.headers['content-security-policy-report-only']).toBe(historyPolicy.reportOnly);
+    expect(historyResponse.headers['content-security-policy']).toContain(`http://localhost:${port}`);
+    expect(historyResponse.headers['content-security-policy']).toContain(`http://127.0.0.1:${port}`);
+    expect(inlineScriptHashes(historyResponse.body)).toHaveLength(2);
   });
 });

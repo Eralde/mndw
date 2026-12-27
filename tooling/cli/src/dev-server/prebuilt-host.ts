@@ -1,5 +1,6 @@
 import {createReadStream, readFileSync, statSync} from 'node:fs';
 import {extname, relative, resolve, sep} from 'node:path';
+import {contentSecurityPolicyHeaders} from '@mndw/sdk-internal/content-security-policy';
 
 import type {Plugin} from 'vite';
 
@@ -91,7 +92,7 @@ export function prebuiltHost(dir: string): Plugin {
         }
 
         if (pathname === '/') {
-          void sendIndex(request.url, response, server, hostRoot);
+          void sendIndex(request.url, response, server, hostRoot, request.socket.localPort);
 
           return;
         }
@@ -119,7 +120,7 @@ export function prebuiltHost(dir: string): Plugin {
         }
 
         if ((request.headers.accept ?? '').includes('text/html')) {
-          void sendIndex(request.url, response, server, hostRoot);
+          void sendIndex(request.url, response, server, hostRoot, request.socket.localPort);
 
           return;
         }
@@ -135,6 +136,7 @@ async function sendIndex(
   response: import('node:http').ServerResponse,
   server: import('vite').ViteDevServer,
   hostRoot: string,
+  listenerPort: number | undefined,
 ): Promise<void> {
   const indexPath = resolve(hostRoot, 'index.html');
 
@@ -153,10 +155,18 @@ async function sendIndex(
       (script) => script.replace(/^<script\b/i, '<script vite-ignore'),
     );
     const html = await server.transformIndexHtml(url, htmlWithIgnoredAssets);
+    const policy = contentSecurityPolicyHeaders({
+      html,
+      scriptSources: listenerPort === undefined
+        ? []
+        : [`http://localhost:${listenerPort}`, `http://127.0.0.1:${listenerPort}`],
+    });
 
     response.statusCode = 200;
 
     response.setHeader('Content-Type', 'text/html; charset=utf-8');
+    response.setHeader('Content-Security-Policy', policy.enforced);
+    response.setHeader('Content-Security-Policy-Report-Only', policy.reportOnly);
     response.end(html);
   } catch {
     response.statusCode = 500;

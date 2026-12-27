@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "csp-late-violation",
+  "version": "0.1.0",
+  "label": "CSP Late Violation",
+  "description": "Evaluates a string a moment after it opens.",
+  "entry": "index.js",
+  "type": "widget",
+  "size": {"w": 4, "h": 3}
+}

@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "csp-eval-page",
+  "version": "0.1.0",
+  "label": "CSP Eval Page",
+  "description": "Fails to load when script string evaluation is blocked.",
+  "entry": "index.js",
+  "type": "page",
+  "route": "/csp-eval-page"
+}

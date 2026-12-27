@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "csp-after-load",
+  "version": "0.1.0",
+  "label": "CSP After Load",
+  "description": "Runs CSP checks after this widget opens.",
+  "entry": "index.js",
+  "type": "widget",
+  "size": {"w": 4, "h": 3}
+}

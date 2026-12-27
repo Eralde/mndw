@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "csp-late-failure",
+  "version": "0.1.0",
+  "label": "CSP Late Failure",
+  "description": "Shows content, then fails a second later.",
+  "entry": "index.js",
+  "type": "widget",
+  "size": {"w": 4, "h": 3}
+}

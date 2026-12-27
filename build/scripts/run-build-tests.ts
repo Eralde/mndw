@@ -42,6 +42,8 @@ export const BUILD_NODE_FILES: readonly string[] = [
   'build/artifacts/descriptor.test.ts',
   'build/contracts/generate-shared-deps.test.ts',
   'build/contracts/generate.test.ts',
+  'build/csp-e2e/stage.test.ts',
+  'build/csp-e2e/stub-router.test.ts',
   'build/index.test.ts',
   'build/packed-plugin-artifact.test.ts',
 ];

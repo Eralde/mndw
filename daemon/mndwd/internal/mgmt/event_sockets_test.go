@@ -9,18 +9,30 @@ import (
 	"reflect"
 	"testing"
 
+	"mndwd/internal/registry"
 	"mndwd/internal/state"
 )
 
 // eventSocketSpy records what the store says each time management asks for a reconcile, so a test sees both that
 // the call happened and that the new state was saved before it.
 type eventSocketSpy struct {
-	store *state.Store
-	seen  []string
+	store  *state.Store
+	seen   []string
+	grants [][]string
 }
 
 func (s *eventSocketSpy) ReconcileEventSockets() {
 	record, exists := s.store.Get("svc")
+
+	if exists {
+		var storedManifest struct {
+			Capabilities []string `json:"capabilities"`
+		}
+
+		if err := json.Unmarshal(record.Manifest, &storedManifest); err == nil {
+			s.grants = append(s.grants, append([]string(nil), storedManifest.Capabilities...))
+		}
+	}
 
 	switch {
 	case !exists:
@@ -145,24 +157,55 @@ func TestEventSocketsCloseWhenDeleteLeavesTheRemovalMarker(t *testing.T) {
 
 func TestEventSocketsAreReconciledAfterUpdateAndRollback(t *testing.T) {
 	grant := []string{"events:wan"}
+	previousGrant := []string{"events:old"}
 
 	t.Run("update", func(t *testing.T) {
 		runtime := &lifecycleTestRuntime{}
 		handler, spy, _ := newEventSocketHarness(t, runtime)
+
+		setInstalledEventGrant(t, handler, previousGrant)
+
+		var grantsAtStart [][]string
+		runtime.startHook = func(*registry.Plugin) {
+			if len(spy.grants) == 0 {
+				grantsAtStart = append(grantsAtStart, nil)
+
+				return
+			}
+
+			grantsAtStart = append(grantsAtStart, append([]string(nil), spy.grants[len(spy.grants)-1]...))
+		}
 		plan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, grant, "new")
 
 		if apiErr := handler.plugins.applyUpdate(plan); apiErr != nil {
 			t.Fatalf("apply update: %v", apiErr)
 		}
 
-		if want := []string{"enabled 2.0.0"}; !reflect.DeepEqual(spy.seen, want) {
+		if want := []string{"enabled 2.0.0", "enabled 2.0.0"}; !reflect.DeepEqual(spy.seen, want) {
 			t.Fatalf("reconciles after update = %v, want %v", spy.seen, want)
+		}
+
+		if want := [][]string{grant}; !reflect.DeepEqual(grantsAtStart, want) {
+			t.Fatalf("grants observed at new version start = %v, want %v", grantsAtStart, want)
 		}
 	})
 
 	t.Run("rollback", func(t *testing.T) {
 		runtime := &lifecycleTestRuntime{}
 		handler, spy, _ := newEventSocketHarness(t, runtime)
+
+		setInstalledEventGrant(t, handler, previousGrant)
+
+		var grantsAtStart [][]string
+		runtime.startHook = func(*registry.Plugin) {
+			if len(spy.grants) == 0 {
+				grantsAtStart = append(grantsAtStart, nil)
+
+				return
+			}
+
+			grantsAtStart = append(grantsAtStart, append([]string(nil), spy.grants[len(spy.grants)-1]...))
+		}
 		plan, _ := stageServiceUpdate(t, handler, "2.0.0", 1, nil, grant, "new")
 		runtime.startErrors = []error{errors.New("new readiness failed")}
 
@@ -170,8 +213,12 @@ func TestEventSocketsAreReconciledAfterUpdateAndRollback(t *testing.T) {
 			t.Fatal("apply update succeeded, want the failed start to roll it back")
 		}
 
-		if want := []string{"enabled 1.0.0"}; !reflect.DeepEqual(spy.seen, want) {
+		if want := []string{"enabled 2.0.0", "enabled 1.0.0", "enabled 1.0.0"}; !reflect.DeepEqual(spy.seen, want) {
 			t.Fatalf("reconciles after rollback = %v, want %v", spy.seen, want)
+		}
+
+		if want := [][]string{grant, previousGrant}; !reflect.DeepEqual(grantsAtStart, want) {
+			t.Fatalf("grants observed at version starts = %v, want %v", grantsAtStart, want)
 		}
 	})
 
@@ -188,6 +235,20 @@ func TestEventSocketsAreReconciledAfterUpdateAndRollback(t *testing.T) {
 			t.Fatalf("a refused update reconciled the sockets: %v", spy.seen)
 		}
 	})
+}
+
+func setInstalledEventGrant(t *testing.T, handler *Handler, capabilities []string) {
+	t.Helper()
+
+	manifestData := serviceUpdateManifest(t, "1.0.0", 1, nil, capabilities)
+
+	if err := handler.plugins.store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"].Manifest = json.RawMessage(manifestData)
+
+		return nil
+	}); err != nil {
+		t.Fatalf("set installed event grant: %v", err)
+	}
 }
 
 // leaveFailedRollback puts the installed plugin in the state a failed update and failed rollback leave: the

@@ -70,6 +70,81 @@ func TestReconcilerKeepsSocketOpenWhenGrantIsUnchanged(t *testing.T) {
 	}
 }
 
+func TestReconcilerSplitsCommaSeparatedGrants(t *testing.T) {
+	runtimeRoot := eventSocketTestDir(t)
+	bus := events.NewBus()
+	reconciler := NewReconciler(runtimeRoot, bus, nil)
+
+	t.Cleanup(reconciler.Close)
+
+	plugin := eventServicePlugin(t, "demo", []string{"events:wan,wifi", "events:wan"}, "", true)
+
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	topics := eventTopics(plugin.Manifest.Capabilities)
+
+	if !slices.Equal(topics, []string{"wan", "wifi"}) {
+		t.Fatalf("event topics = %v, want [wan wifi] after trimming duplicates", topics)
+	}
+
+	if got := eventTopics([]string{"events: wan, wifi", "events:wan"}); !slices.Equal(got, []string{"wan", "wifi"}) {
+		t.Fatalf("trimmed event topics = %v, want [wan wifi]", got)
+	}
+
+	connections := make([]*websocket.Conn, 0, 2)
+	transports := make([]*http.Transport, 0, 2)
+
+	for _, requested := range [][]string{{"wan"}, {"*"}} {
+		connection, transport, hello := subscribeToEventSocket(
+			t,
+			eventSocketPath(runtimeRoot, plugin.Name),
+			requested,
+		)
+		connections = append(connections, connection)
+		transports = append(transports, transport)
+
+		wantTopics := []string{"wan"}
+
+		if requested[0] == "*" {
+			wantTopics = []string{"wan", "wifi"}
+		}
+
+		if !slices.Equal(hello.Topics, wantTopics) {
+			t.Fatalf("hello topics for request %v = %v, want %v", requested, hello.Topics, wantTopics)
+		}
+	}
+
+	for _, transport := range transports {
+		defer transport.CloseIdleConnections()
+	}
+
+	bus.Publish(events.Event{ID: "wan-event", Topic: "wan.connected", Source: "internal", Payload: []byte(`{}`)})
+
+	for index, connection := range connections {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+		_, data, err := connection.Read(ctx)
+
+		cancel()
+
+		if err != nil {
+			t.Fatalf("read wan event for request %d: %v", index, err)
+		}
+
+		var frame struct {
+			Type  string       `json:"type"`
+			Event events.Event `json:"event"`
+		}
+
+		if err := json.Unmarshal(data, &frame); err != nil {
+			t.Fatalf("decode wan event for request %d: %v", index, err)
+		}
+
+		if frame.Type != "event" || frame.Event.ID != "wan-event" {
+			t.Fatalf("frame for request %d = %#v, want wan-event", index, frame)
+		}
+	}
+}
+
 func TestReconcilerReopensSocketWhenGrantChanges(t *testing.T) {
 	runtimeRoot := eventSocketTestDir(t)
 	bus := events.NewBus()

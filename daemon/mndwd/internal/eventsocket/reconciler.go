@@ -159,14 +159,20 @@ func eventTopics(capabilities []string) []string {
 			continue
 		}
 
-		topic := strings.TrimPrefix(capability, "events:")
+		for _, topic := range strings.Split(strings.TrimPrefix(capability, "events:"), ",") {
+			topic = strings.TrimSpace(topic)
 
-		if _, exists := seen[topic]; exists {
-			continue
+			if topic == "" {
+				continue
+			}
+
+			if _, exists := seen[topic]; exists {
+				continue
+			}
+
+			seen[topic] = struct{}{}
+			topics = append(topics, topic)
 		}
-
-		seen[topic] = struct{}{}
-		topics = append(topics, topic)
 	}
 
 	slices.Sort(topics)

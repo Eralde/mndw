@@ -714,6 +714,8 @@ func (h *pluginsAPI) executeUpdate(ctx context.Context, ctrl backend.LifecycleCo
 		return fail(httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record update"))
 	}
 
+	h.reconcileEventSockets()
+
 	committedSource := state.SourceUpload
 
 	if plan.pending.Origin != nil {
@@ -823,6 +825,8 @@ func (h *pluginsAPI) rollbackUpdate(ctrl backend.LifecycleControl, plan *updateP
 	}); err != nil {
 		return nil, fmt.Errorf("restore previous plugin state: %w", err)
 	}
+
+	h.reconcileEventSockets()
 
 	if previousManifest.Backend.Kind == manifest.BackendKindNone || !previous.Enabled {
 		return nil, nil

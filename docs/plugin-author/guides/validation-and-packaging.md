@@ -44,6 +44,17 @@ startup on Linux kernels before 5.0 ([golang/go#77730](https://github.com/golang
 The daemon rejects an upload whose backend binary is built for another architecture (or for macOS or Windows) with
 `BACKEND_ARCH_MISMATCH`. Shell scripts are not checked.
 
+### Script blocking warnings
+
+`mndw validate`, `mndw pack` and `mndw zip` warn when the plugin, or a package it bundles, imports a script from an
+`http://` or `https://` address, or calls `eval` or `new Function`, because mndw 0.9 blocks both in the browser. The
+warning names the plugin file or the package. It never fails the command: a package may carry such a call in code your
+plugin never runs. Install the package and bundle it instead of importing it from an address; see the
+[content security policy guide](/guides/content-security-policy) for what to write instead of `eval`.
+
+`mndw pack` also finishes the compilation of Angular libraries that the plugin bundles, such as `@angular/forms`. Pack
+such a plugin again with the 0.9 CLI; see [Upgrading to 0.9](/guides/upgrading-to-0-9#pack-an-angular-plugin-again).
+
 ### CSS selector warnings
 
 Validation builds the plugin's production entry in memory with the same toolchain as `pack`, so it checks the styles

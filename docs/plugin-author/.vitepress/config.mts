@@ -113,6 +113,7 @@ export default defineConfig({
             {text: 'Manifest', link: '/guides/manifest'},
             {text: 'Local development', link: '/guides/local-development'},
             {text: 'Validation and packaging', link: '/guides/validation-and-packaging'},
+            {text: 'Content security policy', link: '/guides/content-security-policy'},
           ],
         },
         {
@@ -171,6 +172,7 @@ export default defineConfig({
           text: 'Upgrading',
           collapsed: true,
           items: [
+            {text: 'Upgrading 0.8 → 0.9', link: '/guides/upgrading-to-0-9'},
             {text: 'Upgrading 0.7 → 0.8', link: '/guides/upgrading-to-0-8'},
             {text: 'Upgrading 0.6 → 0.7', link: '/guides/upgrading-to-0-7'},
             {text: 'Upgrading 0.5 → 0.6', link: '/guides/upgrading-to-0-6'},

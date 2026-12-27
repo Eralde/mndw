@@ -178,6 +178,40 @@ for these roots. To run your own repository, see
 | `REPOSITORY_DOWNLOAD_FAILED` | The plugin could not be downloaded. Check the connection and try again. |
 | `REPOSITORY_ARCHIVE_MISMATCH` | The downloaded plugin does not match the signed catalog, so it was not installed. |
 
+## Browser script blocking
+
+mndw tells the browser to run only scripts that come from mndw itself. A plugin that builds code from strings
+(`eval`), loads a script from another site or uses inline `onclick="…"` attributes stops working. If the plugin runs
+such code while it loads, its tile or page says that mndw blocked it; in other cases the plugin only misbehaves, and the
+browser console or the diagnostics file shows the reason. Ask the plugin's author for an update. Meanwhile, add this
+line to `/opt/etc/mndw.conf`:
+
+```sh
+MNDW_CSP=report
+```
+
+Then restart mndw:
+
+```sh
+/opt/etc/init.d/S70mndwd restart
+```
+
+With `report`, the browser no longer blocks scripts. It only reports them, to the browser console and to the
+diagnostics file (**Settings → Diagnostics → Download diagnostics**, section `browser content security policy
+violations`), and the plugin works. The device still refuses to be shown inside a frame of another site. Remove the
+line and restart when the plugin is fixed.
+
+The values are `enforce` (the default), `report` and `off`. Use `report` for a broken plugin, not `off`: `off` also lets
+other sites show mndw in a frame. Any other value stops mndw from starting; the restart then reports that the dashboard port was not reported, and the
+error (`--csp must be enforce, report or off, got "…"`) is in `/opt/var/log/mndwd.crash.log`. Set it
+back to `enforce` or delete the line, then restart, to return to the default.
+
+The dashboard needs Chrome or Edge 97 or newer, Firefox 108 or newer, or Safari 16.4 or newer. On an older browser,
+update the browser: older Chrome and Edge, Firefox before 108 and Safari before 16.4 cannot start the dashboard in any
+mode. `report` helps only with Chrome or Edge 89 to 96, which start the dashboard but refuse the login while scripts are
+blocked. Plugin authors: see the
+[content security policy guide](/guides/content-security-policy).
+
 ## Troubleshooting
 
 If automatic port detection selects the wrong listener, set `MNDW_DEVICE_PORT=<port>` in `/opt/etc/mndw.conf`.

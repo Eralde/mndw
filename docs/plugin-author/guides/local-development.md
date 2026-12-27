@@ -33,6 +33,14 @@ The local daemon listens on port `9090` by default. Vite serves the local UI on 
 `--ui-port` if either port is already in use. The local host proxies device RCI and authentication requests through
 the daemon, so use an address reachable from your computer.
 
+## Content security policy
+
+The host that `mndw dev` serves sends the same content security policy as `mndwd` on a device, so code that the browser
+would block there is blocked while you work: `eval`, scripts from other sites and `onclick="…"` attributes. The page may
+be opened as `localhost` or as `127.0.0.1`. There is no switch to turn the policy off. The browser console names each
+violation; the [content security policy guide](/guides/content-security-policy) lists what is blocked and what to write
+instead.
+
 ## Run system programs on the router
 
 A hosted backend (Lua or Nim) often starts system programs such as `traceroute`. Your computer may not have them, or

@@ -31,11 +31,11 @@ A part with nothing in it is left out.
   or another source (repository or file) always gets the full review and says why. Install and update dialogs say when
   a plugin comes from the repository and name its author.
 - mndw now tells the browser to block scripts that do not come from mndw itself: inline scripts other than its own, code
-  built from strings (`eval`, `new Function`) and scripts from other sites. A plugin that relies on them stops loading
-  and says that the browser blocked it. If a plugin you need breaks, add the line `MNDW_CSP=report` to
-  `/opt/etc/mndw.conf` and restart mndw (`/opt/etc/init.d/S70mndwd restart`): scripts are then only reported, in the
-  diagnostics file. `MNDW_CSP=off` turns the protection off completely, including the one that stops other sites from
-  showing mndw in a frame.
+  built from strings (`eval`, `new Function`) and scripts from other sites. A plugin that runs such code while it loads
+  does not open and says that mndw blocked it; a plugin that runs it later opens, but that part does not work. If a
+  plugin you need breaks, add the line `MNDW_CSP=report` to `/opt/etc/mndw.conf` and restart mndw
+  (`/opt/etc/init.d/S70mndwd restart`): scripts are then only reported, in the diagnostics file. `MNDW_CSP=off` turns
+  the protection off completely, including the one that stops other sites from showing mndw in a frame.
 - Settings → Plugins shows the full-access warning once, above the upload and catalog blocks, and the catalog's
   Install button no longer moves while the plugin downloads.
 - An uploaded plugin archive that matches one in the active plugin repository is now recorded as coming from that
@@ -46,6 +46,11 @@ A part with nothing in it is left out.
   disable the plugin.
 
 ### For plugin authors
+
+- mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
+  Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
+  See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how
+  to find a violation and what to use instead, and [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9).
 
 #### Added
 
@@ -88,9 +93,9 @@ A part with nothing in it is left out.
 
 #### Changed
 
-- Angular plugins that bundle `@angular/forms`, `@mndw/ui-angular` or another Angular library must be packed again
-  with the 0.9 CLI. `mndw pack` now finishes the library's partial declarations at build time; a plugin packed with an
-  older CLI still compiles them in the browser, which a Content-Security-Policy without `unsafe-eval` blocks.
+- `mndw pack` now finishes the partly compiled code of Angular libraries (`@angular/forms`, `@mndw/ui-angular` and
+  others) at build time. A plugin packed with an older CLI finishes it in the browser, which mndw 0.9 blocks, so pack
+  such a plugin again.
 
 #### Fixed
 

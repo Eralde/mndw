@@ -290,6 +290,26 @@ production:
 - request size, execution time, and concurrency are bounded;
 - approved commands and service children run with the daemon's device privileges.
 
+mndwd also sends a content security policy with every response, unless the response
+carries its own. It blocks scripts that do not come from mndw (`eval`, inline
+scripts other than mndw's own, scripts from other sites) and stops other sites
+from showing mndw in a frame. `MNDW_CSP` in `/opt/etc/mndw.conf` (`--csp`)
+selects the mode:
+
+- `enforce` (default): scripts are blocked and framing by other sites is refused.
+- `report`: scripts are only reported, in the browser console and in the
+  diagnostics file, so a broken plugin keeps working. Framing by other sites
+  stays refused. Use this mode first when a plugin breaks.
+- `off`: mndwd adds no policy header at all. Other sites can then show mndw in
+  a frame, because mndwd sends no `X-Frame-Options` either. Use it only to show
+  mndw inside another dashboard on purpose.
+
+A response that has its own `Content-Security-Policy`, such as one from a plugin
+backend or the device, keeps it in every mode. A value other than these three
+stops mndwd at start; any mode but `enforce` writes a warning to the log. The
+mode is read once, so restart with `/opt/etc/init.d/S70mndwd restart` after a
+change.
+
 The service requires authentication for upload, approval, and shell execution;
 unsafe management mutations also require `X-Mndw-Csrf: 1`. `--dev`
 intentionally bypasses session checks but does not bypass that CSRF requirement,

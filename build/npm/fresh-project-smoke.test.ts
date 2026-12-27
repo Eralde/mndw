@@ -3,6 +3,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {describe, expect, it} from 'vitest';
 import {
+  angularBundleProblem,
   assertBackendBinary,
   backendSmokeOutputDir,
   buildPackageManagerManifest,
@@ -16,6 +17,16 @@ import {
   yarnBerryConfig,
   yarnBerryNeedsLockBoundary,
 } from './fresh-project-smoke.js';
+
+describe('angularBundleProblem', () => {
+  it('accepts a bundle whose library directives are compiled and rejects the other two cases', () => {
+    expect(angularBundleProblem('static{this.\\u0275dir=i0.\\u0275\\u0275defineDirective({})}')).toBeUndefined();
+    expect(angularBundleProblem('i0.\\u0275\\u0275ngDeclareDirective({}); i0.ɵɵdefineDirective({})')).toContain(
+      'ngDeclare',
+    );
+    expect(angularBundleProblem('export const plain = 1;')).toContain('no compiled directive');
+  });
+});
 
 describe('buildPackageManagerManifest', () => {
   const tarballs = {

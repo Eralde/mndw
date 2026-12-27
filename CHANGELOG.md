@@ -110,6 +110,8 @@ A part with nothing in it is left out.
   `apply()` writes them in one batch with the configuration save, reads them back and says which changes the device
   has not shown yet; `save()` saves the configuration. Errors come as `ClientWriteError` with a code. The fake in
   `@mndw/sdk/testing` covers them too.
+- `ctx.device.domain.mws` gives a plugin the extenders of a Mesh Wi-Fi system and the controller, read once for all
+  plugins. See [Read mesh nodes](https://eralde.github.io/mndw/guides/mws).
 - `mndw repo publish --previous-public-key <file>` moves a plugin repository to a new signing key, and
   `--revoke <keyId>` (repeatable) adds a key id to the index's `revokedKeys`; ids already revoked are always kept.
   Revoking the signing key, a malformed id, or a new key without the previous one is refused.

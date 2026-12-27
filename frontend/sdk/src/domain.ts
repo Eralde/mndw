@@ -1,10 +1,12 @@
 import type {PluginContext} from './context.js';
 import type {PluginClients} from './client-source.js';
 import type {PluginPolicies} from './policy-source.js';
+import type {PluginMws} from './mws-source.js';
 
 /** Typed models of device settings, built by the host on RCI. `ctx.device.domain`. */
 export interface PluginDomain {
   readonly clients: PluginClients;
+  readonly mws: PluginMws;
   readonly policies: PluginPolicies;
 }
 

@@ -45,6 +45,20 @@ export type {
   PluginClients,
   RememberedLink,
 } from './client-source.js';
+export {MwsReadError} from './mws-source.js';
+export type {
+  MwsController,
+  MwsExtender,
+  MwsNodeFirmware,
+  MwsNodeLink,
+  MwsNodeLoad,
+  MwsNodePort,
+  MwsReadErrorCode,
+  MwsSnapshot,
+  MwsState,
+  MwsSupport,
+  PluginMws,
+} from './mws-source.js';
 export {domainService} from './domain.js';
 export type {PluginDomain} from './domain.js';
 export {PolicyWriteError} from './policy-source.js';

@@ -42,6 +42,7 @@ import {createPluginLifetime, hostValue$} from './plugin-lifetime.js';
 import {createInterfacesFacade} from '../services/interfaces/interfaces-facade.js';
 import {createPoliciesFacade} from '../services/domain/policies/policies-facade.js';
 import {createClientsFacade} from '../services/domain/clients/clients-facade.js';
+import {createMwsFacade} from '../services/domain/mws/mws-facade.js';
 import {type PluginNavigationRouter, createPluginNavigation} from './plugin-navigation.js';
 
 export type OverlayDispose = (reason?: 'plugin-unmount' | 'host-navigation') => void;
@@ -91,6 +92,7 @@ export type PluginContextServices =
     | 'interfaces'
     | 'policies'
     | 'clients'
+    | 'mws'
     | 'sessionExpiry'
     | 'theme'
     | 'tickerPool'
@@ -333,6 +335,16 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
       value: createPoliciesFacade(services.policies, lifetime, abortController.signal),
     },
   );
+
+  Object.defineProperty(
+    deviceDomain,
+    'mws',
+    {
+      enumerable: true,
+      value: createMwsFacade(services.mws, lifetime, abortController.signal),
+    },
+  );
+
   Object.defineProperty(
     deviceDomain,
     'clients',

@@ -130,6 +130,7 @@ export default defineConfig({
             {text: 'Network interfaces', link: '/guides/interfaces'},
             {text: 'Connection policies', link: '/guides/connection-policies'},
             {text: 'Clients', link: '/guides/clients'},
+            {text: 'Mesh nodes', link: '/guides/mws'},
             {text: 'RxJS for plugin authors', link: '/guides/rxjs'},
             {text: 'Async shapes in the context', link: '/guides/ctx-async'},
           ],

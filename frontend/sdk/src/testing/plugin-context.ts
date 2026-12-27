@@ -37,6 +37,7 @@ import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
 import {type TestInterfaces, type TestInterfacesOptions, createTestInterfaces} from './interfaces.js';
 import {type TestClients, type TestClientsOptions, createTestClients} from './clients.js';
+import {type TestMws, type TestMwsOptions, createTestMws} from './mws.js';
 import {type TestPolicies, type TestPoliciesOptions, createTestPolicies} from './policies.js';
 import {type TestOverlay, type TestOverlayOptions, createTestOverlay} from './overlay.js';
 
@@ -113,7 +114,7 @@ export interface TestPluginContextOptions {
     /** Replies and `apply()` answer for `device.interfaces`; see {@link TestInterfacesOptions}. */
     interfaces?: TestInterfacesOptions;
     /** Test sources for `device.domain` services. Use `false` to model a host without `device.domain`. */
-    domain?: false | {policies?: TestPoliciesOptions; clients?: TestClientsOptions};
+    domain?: false | {policies?: TestPoliciesOptions; clients?: TestClientsOptions; mws?: TestMwsOptions};
   };
   timers?: {
     createTicker?: () => Ticker;
@@ -174,6 +175,8 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly policies: TestPolicies | undefined;
   /** The fake behind `context.device.domain.clients`, when the fixture includes that service. */
   readonly clients: TestClients | undefined;
+  /** The fake behind `context.device.domain.mws`, when the fixture includes that service. */
+  readonly mws: TestMws | undefined;
   /** The `context.overlay` service: layers are mounted into the test DOM; list, close or cancel them from here. */
   readonly overlay: TestOverlay;
   /**
@@ -564,9 +567,13 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   const clients = domainOption === false || (domainOption !== undefined && domainOption.clients === undefined)
     ? undefined
     : createTestClients(domainOption?.clients, abortController.signal, ended);
+  const mws = domainOption === false || (domainOption !== undefined && domainOption.mws === undefined)
+    ? undefined
+    : createTestMws(domainOption?.mws, abortController.signal, ended);
   const domain = Object.freeze({
     ...(policies === undefined ? {} : {policies: policies.source}),
     ...(clients === undefined ? {} : {clients: clients.source}),
+    ...(mws === undefined ? {} : {mws: mws.source}),
   });
   const device = Object.freeze(Object.assign(
     Object.create(null) as PluginContext['device'],
@@ -754,6 +761,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     interfaces: interfaces.fake,
     policies,
     clients,
+    mws,
     overlay,
     requestLeave: async (): Promise<boolean> => {
       pendingLeave?.abort();

@@ -87,6 +87,7 @@ export function scheduleSandboxReload(
               interfaces: services.interfaces,
               policies: services.policies,
               clients: services.clients,
+              mws: services.mws,
               sessionExpiry: services.sessionExpiry,
               theme: services.theme,
               tickerPool: services.tickerPool,

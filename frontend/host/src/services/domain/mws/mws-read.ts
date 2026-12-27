@@ -8,7 +8,7 @@ import {
   MwsReadError,
   type MwsSnapshot,
   type MwsSupport,
-} from '../../../../../sdk/src/mws-source.js';
+} from '@mndw/sdk';
 
 type RecordValue = Record<string, unknown>;
 type MwsIssue = MwsSnapshot['issues'][number];
@@ -27,7 +27,7 @@ function isRecord(value: unknown): value is RecordValue {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
-function text(value: unknown): string | null {
+export function text(value: unknown): string | null {
   if (typeof value !== 'string') {
     return null;
   }
@@ -43,7 +43,7 @@ function finiteNumber(value: unknown): number | null {
   return typeof candidate === 'number' && Number.isFinite(candidate) ? candidate : null;
 }
 
-function macAddress(value: unknown): string | null {
+export function parseMwsMacAddress(value: unknown): string | null {
   if (typeof value !== 'string') {
     return null;
   }
@@ -316,7 +316,7 @@ export function parseMwsSnapshot(reply: unknown, readAt: number): MwsReadResult 
       return;
     }
 
-    const mac = macAddress(value.mac);
+    const mac = parseMwsMacAddress(value.mac);
 
     if (mac !== null) {
       memberMacs.add(mac);
@@ -354,13 +354,7 @@ export function parseMwsSnapshot(reply: unknown, readAt: number): MwsReadResult 
 }
 
 export function parseMwsSupport(modeReply: unknown, components: readonly string[] | null | undefined): MwsSupport {
-  if (
-    !isRecord(modeReply)
-    || RciResponseHelper.hasErrors(modeReply)
-    || components === null
-    || components === undefined
-    || components.length === 0
-  ) {
+  if (!isRecord(modeReply) || RciResponseHelper.hasErrors(modeReply)) {
     return {kind: 'unknown'};
   }
 
@@ -372,6 +366,10 @@ export function parseMwsSupport(modeReply: unknown, components: readonly string[
 
   if (activeMode !== 'router') {
     return {kind: 'not-controller', reason: 'not-router-mode'};
+  }
+
+  if (components === null || components === undefined || components.length === 0) {
+    return {kind: 'unknown'};
   }
 
   if (!components.some((component) => component.trim().toLowerCase() === 'mws')) {

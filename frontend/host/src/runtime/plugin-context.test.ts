@@ -1309,6 +1309,25 @@ describe('createPluginContext device.domain.clients', () => {
   });
 });
 
+describe('createPluginContext device.domain.mws', () => {
+  it('exposes a lifetime-bound read facade without host-only member MACs', async () => {
+    const handle = createPluginContext({entry: widgetEntry(), instanceId: 'mws:1', hostInfo, deviceInfo});
+    const {mws} = handle.context.device.domain;
+    const complete = vi.fn();
+
+    expect(Object.isFrozen(handle.context.device.domain)).toBe(true);
+    expect(Object.isFrozen(mws)).toBe(true);
+    expect('memberMacs' in mws).toBe(false);
+    mws.snapshot$.subscribe({complete});
+    expect(complete).not.toHaveBeenCalled();
+
+    handle.dispose('plugin-unmount');
+
+    expect(complete).toHaveBeenCalledOnce();
+    await expect(mws.refresh()).rejects.toMatchObject({name: 'AbortError'});
+  });
+});
+
 describe('createPluginContext ownership', () => {
   it('aborts the context signal on disposal with an AbortError reason', () => {
     const handle = createPluginContext({entry: widgetEntry(), instanceId: 'signal:1', hostInfo, deviceInfo});

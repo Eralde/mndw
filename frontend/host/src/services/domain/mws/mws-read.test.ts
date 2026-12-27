@@ -1,7 +1,7 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {describe, expect, it} from 'vitest';
-import {MwsReadError} from '../../../../../sdk/src/mws-source.js';
+import {MwsReadError} from '@mndw/sdk';
 import {parseMwsSnapshot, parseMwsSupport} from './mws-read.js';
 
 type TestRecord = Record<string, unknown>;
@@ -479,7 +479,7 @@ describe('parseMwsSupport', () => {
     {
       name: 'extender without mws',
       modeReply: {active: 'extender'},
-      components: ['easyconfig'],
+      components: [],
       expected: {kind: 'not-controller', reason: 'not-router-mode'},
     },
     {name: 'trimmed router mode', modeReply: {active: ' router '}, components: ['mws'], expected: {kind: 'controller'}},

@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {describe, expect, it, vi} from 'vitest';
+import {of} from 'rxjs';
 import {type HostServices, createHostServices} from './host-services.js';
 import {DeviceSharedStorage} from './services/plugin-shared-storage.js';
 import {applyPluginListSnapshot} from './runtime/plugin-load-state.svelte.js';
@@ -41,6 +42,7 @@ describe('host service composition', () => {
     expect(first.telemetryGathering).not.toBe(second.telemetryGathering);
     expect(first.rci).not.toBe(second.rci);
     expect(first.clients).not.toBe(second.clients);
+    expect(first.mws).not.toBe(second.mws);
     expect(first.overlay).not.toBe(second.overlay);
     expect(first.theme).not.toBe(second.theme);
     expect(first.tickerPool).not.toBe(second.tickerPool);
@@ -163,6 +165,61 @@ describe('host service composition', () => {
     expect(isolatedDocument.documentElement.lang).toBe('en');
     expect(setUiLocale).toHaveBeenCalledWith('en');
     expect(storage.getItem('mndw:locale')).toBeNull();
+  });
+
+  it('passes the injected document to the MWS poller', async () => {
+    vi.useFakeTimers();
+
+    const listeners = new Set<EventListenerOrEventListenerObject>();
+    let visibilityState: DocumentVisibilityState = 'visible';
+    const injectedDocument = {
+      get visibilityState(): DocumentVisibilityState {
+        return visibilityState;
+      },
+      addEventListener: (_type: string, listener: EventListenerOrEventListenerObject): void => {
+        listeners.add(listener);
+      },
+      removeEventListener: (_type: string, listener: EventListenerOrEventListenerObject): void => {
+        listeners.delete(listener);
+      },
+    } as Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
+    const services = createHostServices({document: injectedDocument as Document});
+    const queue = vi.spyOn(services.rci.driver, 'queue').mockReturnValue(of([]) as never);
+    const subscription = services.mws.watch().subscribe();
+
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queue).toHaveBeenCalledTimes(1);
+
+      visibilityState = 'hidden';
+
+      for (const listener of listeners) {
+        if (typeof listener === 'function') {
+          listener(new Event('visibilitychange'));
+        } else {
+          listener.handleEvent(new Event('visibilitychange'));
+        }
+      }
+
+      await vi.advanceTimersByTimeAsync(30_000);
+      expect(queue).toHaveBeenCalledTimes(1);
+
+      visibilityState = 'visible';
+
+      for (const listener of listeners) {
+        if (typeof listener === 'function') {
+          listener(new Event('visibilitychange'));
+        } else {
+          listener.handleEvent(new Event('visibilitychange'));
+        }
+      }
+
+      await vi.advanceTimersByTimeAsync(0);
+      expect(queue).toHaveBeenCalledTimes(2);
+    } finally {
+      subscription.unsubscribe();
+      vi.useRealTimers();
+    }
   });
 
   it('builds management REST clients with the graph fetch implementation', async () => {

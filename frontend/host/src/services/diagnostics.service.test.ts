@@ -1,4 +1,6 @@
 // @vitest-environment happy-dom
+import {readFileSync, readdirSync} from 'node:fs';
+import {resolve} from 'node:path';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
 
 import {
@@ -9,6 +11,58 @@ import {
 } from './diagnostics.service.js';
 
 const NOW = new Date('2026-08-04T15:30:00.000Z');
+
+interface RedactionCase {
+  name: string;
+  input: string;
+  expected: string;
+}
+
+const redactionFixtureDirectory = resolve(process.cwd(), 'src/services/fixtures/redact');
+
+const loadRedactionCases = (): RedactionCase[] => {
+  const files = readdirSync(redactionFixtureDirectory).filter((file) => {
+    return file.endsWith('.json');
+  });
+
+  if (files.length === 0) {
+    throw new Error(`redaction fixture directory is empty: ${redactionFixtureDirectory}`);
+  }
+
+  const cases: RedactionCase[] = [];
+  const seen = new Map<string, string>();
+
+  for (const file of files) {
+    const fileCases = JSON.parse(
+      readFileSync(resolve(redactionFixtureDirectory, file), 'utf8'),
+    ) as unknown;
+
+    if (!Array.isArray(fileCases) || fileCases.length === 0) {
+      throw new Error(`redaction fixture file has no cases: ${file}`);
+    }
+
+    for (const value of fileCases) {
+      const testCase = value as RedactionCase;
+
+      if (typeof testCase.name !== 'string' || testCase.name === '') {
+        throw new Error(`redaction fixture case in ${file} has no name`);
+      }
+
+      const previous = seen.get(testCase.name);
+
+      if (previous !== undefined) {
+        throw new Error(
+          `redaction fixture name ${JSON.stringify(testCase.name)} appears in both ${previous} and ${file}`,
+        );
+      }
+
+      seen.set(testCase.name, file);
+      cases.push(testCase);
+    }
+  }
+
+  return cases;
+};
 
 function response(value: unknown, status = 200): Response {
   return new Response(
@@ -181,7 +235,6 @@ describe('diagnostics service', () => {
             credState: 'absent',
             status: 'ready',
             path: '/tmp/mwsd',
-            har: [{name: 'Authorization', value: 'Bearer abc123'}],
           },
         },
       ],
@@ -191,61 +244,9 @@ describe('diagnostics service', () => {
     expect(report).not.toContain('DO_NOT_EXPORT');
     expect(report).toContain('"has_token": true');
     expect(report).toContain('"session_cookie": null');
-    expect(report).toContain('"value": "Bearer [REDACTED]"');
     expect(report).toContain('"credState": "absent"');
     expect(report).toContain('"status": "ready"');
     expect(report).toContain('/tmp/mwsd');
-  });
-
-  // The same rule as mndwd's internal/redact table; these rows mirror its cases.
-  it.each([
-    ['bearer', 'Authorization: Bearer abc123', 'Authorization: [REDACTED]'],
-    ['basic', 'Authorization: Basic dXNlcjpwYXNz', 'Authorization: [REDACTED]'],
-    ['bare bearer', 'diagnostic: Bearer abc123 expired', 'diagnostic: Bearer [REDACTED] expired'],
-    ['bare basic', 'Basic dXNlcjpwYXNz', 'Basic [REDACTED]'],
-    ['bare mixed-case scheme', 'bEaReR abc123', 'bEaReR [REDACTED]'],
-    [
-      'HAR authorization value',
-      '{"name":"Authorization","value":"Bearer abc123"}',
-      '{"name":"Authorization","value":"Bearer [REDACTED]"}',
-    ],
-    ['tail after authorization header', 'Bearer abc123 request failed', 'Bearer [REDACTED] request failed'],
-    ['basic settings prose', 'basic settings', 'basic settings'],
-    ['bearer authentication prose', 'Bearer authentication required', 'Bearer authentication required'],
-    ['basic title-case prose', 'Basic Settings', 'Basic Settings'],
-    ['invalid credential characters', 'Bearer abc$123', 'Bearer abc$123'],
-    ['cookie', 'Cookie: a=b; c=d', 'Cookie: [REDACTED]'],
-    ['router session token', 'X-Ndma-Tkn: 0123abcd', 'X-Ndma-Tkn: [REDACTED]'],
-    [
-      'header in JSON inside a quoted string',
-      String.raw`body="{\"authorization\":\"Bearer abc123\"}"`,
-      String.raw`body="{\"authorization\":[REDACTED]`,
-    ],
-    [
-      'JSON inside a quoted string',
-      String.raw`{"msg":"req","body":"{\"token\":\"abc123\"}"}`,
-      String.raw`{"msg":"req","body":"{\"token\":[REDACTED]`,
-    ],
-    ['scheme word before the value', 'access_token: Bearer abc123 expired', 'access_token: [REDACTED] expired'],
-    [
-      'twice: the marker of an earlier pass',
-      '{"level":"info","token":[redacted],"user":"bob","msg":"login ok"}',
-      '{"level":"info","token":[REDACTED],"user":"bob","msg":"login ok"}',
-    ],
-    ['no-break space inside a value', 'token=abc def', 'token=[REDACTED]'],
-    ['ideographic space after a header', 'Cookie:　a=b', 'Cookie:[REDACTED]'],
-    [
-      'header name as another name\'s value',
-      'bad token: Authorization: Bearer abc123',
-      'bad token: [REDACTED] [REDACTED]',
-    ],
-    ['double-quoted value with a space', 'password="two words" user=bob', 'password=[REDACTED] user=bob'],
-    ['name not right before the sign', 'token_count: 5', 'token_count: 5'],
-    ['token of punctuation only', 'bad token: } at line 3', 'bad token: } at line 3'],
-  ])('redacts %s in failure text', (_name, text, want) => {
-    const report = formatDiagnosticsReport([{title: 'diagnostics', error: text}], NOW);
-
-    expect(report).toContain(`request failed: ${want}\n`);
   });
 
   it('hides fields named like secrets and keeps the log lines after a redacted header', () => {
@@ -254,10 +255,10 @@ describe('diagnostics service', () => {
         {
           title: 'diagnostics',
           value: {
-            'access_token': 'abc123',
-            'Proxy-Authorization': 'Bearer abc123',
-            'headers': {Cookie: 'a=b; c=d'},
-            'logTail': 'Cookie: a=b; c=d\nLATEST_MARKER',
+            'access_token': 'made-up-token-123',
+            'Proxy-Authorization': 'Bearer made-up-token-123',
+            'headers': {Cookie: 'session=made-up-cookie; theme=dark'},
+            'logTail': 'Cookie: session=made-up-cookie; theme=dark\nLATEST_MARKER',
             'token_count': 5,
           },
         },
@@ -265,8 +266,8 @@ describe('diagnostics service', () => {
       NOW,
     );
 
-    expect(report).not.toContain('abc123');
-    expect(report).not.toContain('c=d');
+    expect(report).not.toContain('made-up-token-123');
+    expect(report).not.toContain('theme=dark');
     expect(report).toContain(String.raw`"logTail": "Cookie: [REDACTED]\nLATEST_MARKER"`);
     expect(report).toContain('"token_count": 5');
   });
@@ -295,5 +296,15 @@ describe('diagnostics service', () => {
     await downloadDiagnostics(deps, {sessionGuard: () => report});
 
     expect(report).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('diagnostics redaction fixtures', () => {
+  it.each(loadRedactionCases())('redacts $name', (testCase) => {
+    const report = formatDiagnosticsReport([{title: 'diagnostics', error: testCase.input}], NOW);
+
+    expect(report).toBe(
+      `MNDW diagnostics\nGenerated at: ${NOW.toISOString()}\n\n## diagnostics\nrequest failed: ${testCase.expected}\n`,
+    );
   });
 });

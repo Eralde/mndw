@@ -37,6 +37,8 @@ const generatedDirectories = [
   'daemon/mndwd/internal/events/fixtures',
   'daemon/mndwd/internal/mgmt/fixtures/mgmt',
   'frontend/host/src/runtime/fixtures/mgmt',
+  'daemon/mndwd/internal/redact/fixtures',
+  'frontend/host/src/services/fixtures/redact',
   'frontend/host/src/services/domain/clients/fixtures/contract',
   'daemon/mndwd/internal/clientlinks/fixtures',
   'daemon/mndwd/internal/frontend/testdata/csp',

@@ -109,6 +109,10 @@ contracts/mgmt/fixtures
   → daemon/mndwd/internal/mgmt/fixtures/mgmt
   → frontend/host/src/runtime/fixtures/mgmt
 
+contracts/redact/fixtures
+  → daemon/mndwd/internal/redact/fixtures
+  → frontend/host/src/services/fixtures/redact
+
 contracts/routing.md records runtime route ownership; it is descriptive, not a
 second router configuration.
 ```
@@ -162,6 +166,14 @@ regenerate the goldens and review the diff:
 
     (cd daemon/mndwd && GOCACHE="$PWD/../../.cache/go-build" go test ./internal/mgmt -run TestWireGoldenFixtures -update)
     pnpm generate-contracts
+
+`contracts/redact/fixtures` holds the secret-redaction examples in four files, one per rule group:
+`header.json`, `named-value.json`, `bare-credential.json` and `lines.json`. Each file is a list of cases with a
+`name` that states the rule, an `input`, and the `expected` redacted text (`[REDACTED]` is the marker). The two
+readers are `daemon/mndwd/internal/redact/redact_test.go` (`TestRedactFixtures`) and
+`frontend/host/src/services/diagnostics.service.test.ts` (`diagnostics redaction fixtures`); both read every `.json`
+file in the folder and every case in it, so a new case is a new entry in the file of its rule, with no test edit.
+Refresh the two copies with `pnpm generate-contracts` after adding or editing a case.
 
 The host to guest frame grammar is in `hostproto/README.md`, and `hostproto/fixtures/*.json` holds language-neutral
 wire transcripts. Each frame stores its exact bytes as hex, so the Go, Nim and Zig codecs can replay the same contract.

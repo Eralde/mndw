@@ -109,6 +109,10 @@ const fixtureMappings: readonly FixtureMapping[] = [
     destinations: ['daemon/mndwd/internal/mgmt/fixtures/mgmt', 'frontend/host/src/runtime/fixtures/mgmt'],
   },
   {
+    source: 'contracts/redact/fixtures',
+    destinations: ['daemon/mndwd/internal/redact/fixtures', 'frontend/host/src/services/fixtures/redact'],
+  },
+  {
     source: 'contracts/repository/fixtures',
     destinations: [
       'tooling/cli/fixtures/repository',

@@ -106,6 +106,15 @@ func (h *pluginsAPI) removePluginData(ctx context.Context, name string) error {
 	return h.removePluginFiles(name, dir)
 }
 
+// removePluginSharedData removes the device-wide shared values stored beside plugin-data.
+func (h *pluginsAPI) removePluginSharedData(name string) error {
+	if h.pluginStorage == nil {
+		return nil
+	}
+
+	return h.pluginStorage.Remove(name)
+}
+
 func (h *pluginsAPI) removePluginBackups(name string) {
 	entries, err := os.ReadDir(h.userPluginsDir)
 	if err != nil {

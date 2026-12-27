@@ -550,6 +550,12 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 					h.logger.Warn("failed to remove plugin data folder", "plugin", name, "error", err)
 				}
+
+				if err := h.removePluginSharedData(name); err != nil {
+					dataKept = true
+
+					h.logger.Warn("failed to remove plugin shared data", "plugin", name, "error", err)
+				}
 			}
 
 			if apiErr := h.dropRecord(name, "delete", "plugin removed by operator; capability grants purged"); apiErr != nil {

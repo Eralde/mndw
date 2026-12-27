@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"mndwd/internal/backend"
+	"mndwd/internal/pluginstorage"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
 )
@@ -231,6 +232,99 @@ func TestDeleteWithFailedFileRemovalKeepsPluginData(t *testing.T) {
 	if contents, err := os.ReadFile(filepath.Join(dataRoot, "svc", "secret.json")); err != nil || string(contents) != `{"key":"value"}` {
 		t.Fatalf("plugin data after failed file removal = %q, %v", contents, err)
 	}
+}
+
+func TestDeletePluginSharedDataHonorsKeepData(t *testing.T) {
+	for _, test := range []struct {
+		name     string
+		keepData bool
+		wantLeft bool
+	}{
+		{name: "delete with data removes shared file and backup"},
+		{name: "keep data retains shared file and backup", keepData: true, wantLeft: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			sharedDir := filepath.Join(t.TempDir(), "plugin-storage")
+			shared, err := pluginstorage.Open(sharedDir, func(name string) bool { return name == "hello" }, discardLogger())
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if _, err := shared.Patch("hello", "", []pluginstorage.Operation{{Key: "setting", Value: "value"}}); err != nil {
+				t.Fatal(err)
+			}
+
+			backupPath := filepath.Join(sharedDir, "hello.json.bak")
+
+			if err := os.WriteFile(backupPath, []byte("old backup"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			runtime := &lifecycleTestRuntime{dataRoot: filepath.Join(t.TempDir(), "plugin-data")}
+			srv, stateStore, _, _ := newLifecycleHarnessWith(t, runtime, nil, func(cfg *Config) {
+				cfg.PluginStorage = shared
+			})
+			runtime.store = stateStore
+
+			installStaticWithData(t, srv, runtime.dataRoot, "hello")
+
+			answer := decodeDeleteAnswer(t, postDelete(t, srv, "hello", test.keepData), http.StatusOK)
+
+			if answer["dataKept"] != test.wantLeft {
+				t.Fatalf("dataKept = %v, want %t", answer["dataKept"], test.wantLeft)
+			}
+
+			_, fileErr := os.Stat(filepath.Join(sharedDir, "hello.json"))
+			_, backupErr := os.Stat(backupPath)
+
+			if test.wantLeft {
+				if fileErr != nil || backupErr != nil {
+					t.Fatalf("shared file/backup missing after keep: %v, %v", fileErr, backupErr)
+				}
+
+				_, entries, getErr := shared.Get("hello")
+
+				if getErr != nil || entries["setting"] != "value" {
+					t.Fatalf("shared data after keep = %v, %v", entries, getErr)
+				}
+
+				return
+			}
+
+			if !errors.Is(fileErr, os.ErrNotExist) || !errors.Is(backupErr, os.ErrNotExist) {
+				t.Fatalf("shared file/backup remain after delete: %v, %v", fileErr, backupErr)
+			}
+		})
+	}
+}
+
+func TestDeleteReportsSharedDataRemovalFailure(t *testing.T) {
+	removeErr := errors.New("shared data cannot be removed")
+	shared := &pluginStorageRemovalStub{err: removeErr}
+	runtime := &lifecycleTestRuntime{dataRoot: filepath.Join(t.TempDir(), "plugin-data")}
+	srv, stateStore, _, _ := newLifecycleHarnessWith(t, runtime, nil, func(cfg *Config) {
+		cfg.PluginStorage = shared
+	})
+	runtime.store = stateStore
+
+	installStaticWithData(t, srv, runtime.dataRoot, "hello")
+
+	answer := decodeDeleteAnswer(t, postDelete(t, srv, "hello", false), http.StatusOK)
+
+	if answer["dataKept"] != true || shared.name != "hello" {
+		t.Fatalf("delete answer = %v, removed plugin = %q", answer, shared.name)
+	}
+}
+
+type pluginStorageRemovalStub struct {
+	name string
+	err  error
+}
+
+func (s *pluginStorageRemovalStub) Remove(name string) error {
+	s.name = name
+
+	return s.err
 }
 
 func TestDeleteContinuesAfterBackendCleanupFailureOrTimeout(t *testing.T) {

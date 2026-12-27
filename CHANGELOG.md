@@ -92,6 +92,12 @@ A part with nothing in it is left out.
   with the 0.9 CLI. `mndw pack` now finishes the library's partial declarations at build time; a plugin packed with an
   older CLI still compiles them in the browser, which a Content-Security-Policy without `unsafe-eval` blocks.
 
+#### Fixed
+
+- A shell backend command that leaves a background process running no longer blocks its request forever. mndw waits up
+  to 2 seconds after the command ends for the rest of its output, then sends what it has and writes a warning to the
+  log. Start background work with `>/dev/null 2>&1 &` to get the answer at once.
+
 ## 0.8.0 — 2026-12-26
 
 ### For users

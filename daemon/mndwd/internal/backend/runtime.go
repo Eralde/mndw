@@ -389,14 +389,15 @@ func (r *Runtime) TryAcquireExec(pluginID string) (*Reservation, bool) {
 }
 
 // WaitExecIdle waits for the exec calls pluginID already runs, so a delete does not race their writes into the
-// plugin's data folder. It gives up after one exec timeout plus the kill grace, the longest a call can run, and
-// reports whether the plugin is idle. The caller holds the plugin's traffic gate, so no new call starts.
+// plugin's data folder. It gives up after one exec timeout plus the kill grace and output wait delay, the longest
+// a call can run, and reports whether the plugin is idle. The caller holds the plugin's traffic gate, so no new
+// call starts.
 func (r *Runtime) WaitExecIdle(ctx context.Context, pluginID string) bool {
 	if r.exec == nil {
 		return true
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, r.exec.cfg.Timeout+r.exec.cfg.KillGrace)
+	ctx, cancel := context.WithTimeout(ctx, r.exec.cfg.Timeout+r.exec.cfg.KillGrace+r.exec.cfg.OutputWaitDelay)
 
 	defer cancel()
 

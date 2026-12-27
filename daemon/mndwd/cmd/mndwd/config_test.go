@@ -562,7 +562,8 @@ func TestWithDefaultsFillsUnsetFields(t *testing.T) {
 }
 
 func TestDefaultHTTPDrainTimeoutCoversShutdownWindows(t *testing.T) {
-	minimumDrain := backend.DefaultExecTimeout + backend.DefaultExecKillGrace
+	// One exec call can run for its timeout, then the kill grace, then its output wait delay.
+	minimumDrain := backend.DefaultExecTimeout + backend.DefaultExecKillGrace + backend.DefaultExecOutputWaitDelay
 	headerTimeout := backend.DefaultServiceHTTPTimeout
 
 	if headerTimeout > minimumDrain {

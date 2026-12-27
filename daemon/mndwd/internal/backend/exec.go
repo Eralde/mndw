@@ -3,6 +3,7 @@ package backend
 import (
 	"bytes"
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -17,6 +18,9 @@ import (
 )
 
 const DefaultMaxOutputBytes int64 = 8 << 20
+
+// DefaultExecOutputWaitDelay bounds waiting for output pipes after an exec route command exits.
+const DefaultExecOutputWaitDelay = 2 * time.Second
 
 type ExecRequest struct {
 	PluginID   string
@@ -42,6 +46,8 @@ type ExecRunnerConfig struct {
 	Dev            bool
 	// ChildPath is the PATH of an exec route's process. Empty means defaultChildPath, Entware's directories.
 	ChildPath string
+	// OutputWaitDelay bounds waiting for output pipes after the command exits. Zero uses DefaultExecOutputWaitDelay.
+	OutputWaitDelay time.Duration
 }
 
 type ExecRunner struct {
@@ -70,6 +76,10 @@ func (cfg ExecRunnerConfig) withDefaults() ExecRunnerConfig {
 
 	if cfg.MaxOutputBytes <= 0 {
 		cfg.MaxOutputBytes = DefaultMaxOutputBytes
+	}
+
+	if cfg.OutputWaitDelay <= 0 {
+		cfg.OutputWaitDelay = DefaultExecOutputWaitDelay
 	}
 
 	return cfg
@@ -153,6 +163,7 @@ func (r *ExecRunner) ServeReserved(ctx context.Context, request ExecRequest, wri
 	stderr := &boundedBuffer{limit: 4 << 10}
 	command.Stdout = stdout
 	command.Stderr = stderr
+	command.WaitDelay = r.cfg.OutputWaitDelay
 
 	if deadlineCtx.Err() != nil {
 		return httpx.NewError(http.StatusGatewayTimeout, httpx.CodeScriptTimeout, "backend execution timed out")
@@ -180,6 +191,23 @@ func (r *ExecRunner) ServeReserved(ctx context.Context, request ExecRequest, wri
 		}
 
 		return httpx.NewError(http.StatusGatewayTimeout, httpx.CodeScriptTimeout, "backend execution timed out")
+	}
+
+	// Without a command context, WaitDelay starts counting when the process exits. A leftover child can hold the
+	// output pipes, so a successful exit still reports ErrWaitDelay; the response already written is valid. A
+	// leftover in the command's own process group is left running after a normal exit; only the time-limit path
+	// kills the group.
+	if errors.Is(runErr, exec.ErrWaitDelay) {
+		if r.cfg.Logger != nil {
+			r.cfg.Logger.Warn("exec output cut: a background process still holds it",
+				"plugin", request.PluginID,
+				"route", request.RouteID,
+				"waited", r.cfg.OutputWaitDelay,
+				"stdoutBytes", len(stdout.Bytes()),
+			)
+		}
+
+		runErr = nil
 	}
 
 	if runErr != nil {
@@ -265,7 +293,8 @@ func terminateAndReap(command *exec.Cmd, done <-chan error, grace time.Duration)
 	}
 
 	_ = terminateExecProcess(command.Process)
-	timer := time.NewTimer(grace)
+	deadline := time.Now().Add(grace)
+	timer := time.NewTimer(time.Until(deadline))
 
 	defer timer.Stop()
 
@@ -273,7 +302,25 @@ func terminateAndReap(command *exec.Cmd, done <-chan error, grace time.Duration)
 	case waitErr := <-done:
 		_ = waitErr
 
-		return
+		// Wait can return before the grace ends, for example when WaitDelay cuts a pipe held by a group member.
+		// Members that ignored TERM are still in the group; give them the rest of the grace, then kill the group.
+		for processGroupAlive(command.Process.Pid) {
+			remaining := time.Until(deadline)
+
+			if remaining <= 0 {
+				_ = killExecProcess(command.Process)
+
+				return
+			}
+
+			delay := 10 * time.Millisecond
+
+			if remaining < delay {
+				delay = remaining
+			}
+
+			time.Sleep(delay)
+		}
 	case <-timer.C:
 		_ = killExecProcess(command.Process)
 

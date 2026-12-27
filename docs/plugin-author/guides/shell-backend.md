@@ -36,6 +36,10 @@ Write diagnostics to stderr, not stdout, and exit non-zero on command failure. T
 [backend logs guide](/guides/backend-logs#exec-routes) says what happens to that text. Keep the script
 executable in the source tree; the packer stages declared commands as executable files.
 
+An exec command must not leave a background process holding stdout or stderr open: after the command exits,
+the daemon waits up to 2 seconds for the rest of the output, sends what it has, and writes a warning to the
+daemon log. Start background work with `>/dev/null 2>&1 &` to answer at once.
+
 ```sh
 #!/bin/sh
 printf 'Content-Type: application/json\r\n\r\n'

@@ -161,6 +161,10 @@ const generatedPaths = [
     sourcePath: 'contracts/mws-member/mac-addresses.json',
   },
   {
+    outputPath: 'frontend/host/src/services/domain/mws/fixtures/contract/mac-addresses.json',
+    sourcePath: 'contracts/mws-member/mac-addresses.json',
+  },
+  {
     outputPath: 'tooling/cli/src/host-services.generated.json',
     sourcePath: 'contracts/hostproto/host-services.json',
   },

@@ -1,0 +1,56 @@
+{
+  "member": [
+    {
+      "cid": "22222222-2222-4222-8222-222222222201",
+      "model": "Fake Extender",
+      "mac": "02:bb:00:00:00:01",
+      "known-host": "Node Golf",
+      "port": [
+        { "label": "0",   "appearance": "blue-rj45",       "link": "up",   "speed": "1000",  "duplex": "full" },
+        { "label": "1",   "appearance": "gray-rj45",       "link": "up",   "speed": "100",   "duplex": "half" },
+        { "label": "2",   "appearance": "gray-rj45",       "link": "down" },
+        { "label": "4",   "appearance": "yellow-rj45",     "link": "up",   "speed": "1000",  "duplex": "full" },
+        { "label": "5",   "appearance": "orange-rj45",     "link": "up",   "speed": "2500",  "duplex": "full" },
+        { "label": "6",   "appearance": "blue-rj45/sfp",   "link": "up",   "speed": "1000",  "duplex": "full" },
+        { "label": "7",   "appearance": "orange-rj45/sfp", "link": "down" },
+        { "label": "SFP", "appearance": "sfp",             "link": "up",   "speed": "10000", "duplex": "full" },
+        { "label": "8",   "appearance": "default",         "link": "up",   "speed": "10",    "duplex": "full" }
+      ],
+      "ip": "192.0.2.33",
+      "mode": "extender",
+      "hw_type": "router",
+      "hw_id": "KN-0000",
+      "license": "synthetic-license",
+      "internet-available": true,
+      "fw": "5.0.0",
+      "fw-available": "5.0.0",
+      "fw-release": "5.0.0",
+      "fw-release-available": "5.0.0",
+      "fw-update-sandbox": "stable",
+      "fw-update-sandboxes": [],
+      "region": "EU",
+      "associations": 3,
+      "system": { "cpuload": 4, "memory": "42/128", "uptime": 86400 },
+      "backhaul": {
+        "uplink": "GigabitEthernet0/0",
+        "root": "02:bb:00:00:00:00",
+        "bridge": "Bridge0",
+        "cost": 1,
+        "speed": "1000",
+        "duplex": "full",
+        "port-label": "0"
+      },
+      "rci": { "errors": 0 }
+    },
+    {
+      "cid": "22222222-2222-4222-8222-222222222202",
+      "model": "Fake Extender",
+      "mac": "02:bb:00:00:00:02",
+      "port": [
+        { "label": "0", "appearance": "blue-rj45" },
+        { "label": "1", "appearance": "gray-rj45" },
+        { "label": "2", "appearance": "gray-rj45" }
+      ]
+    }
+  ]
+}

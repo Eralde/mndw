@@ -180,6 +180,7 @@ const mwsMacAddressCaseDestinations = [
   'daemon/mndwd/internal/mwsmembers/testdata/mac-addresses.json',
   'plugins/builtin/mws-page/backend/internal/persistent/testdata/mac-addresses.json',
   'plugins/builtin/mws-page/src/fixtures/mac-addresses.json',
+  'frontend/host/src/services/domain/mws/fixtures/contract/mac-addresses.json',
 ] as const;
 const clientLinkCaseDestinations = [
   'daemon/mndwd/internal/clientlinks/testdata/link-cases.json',

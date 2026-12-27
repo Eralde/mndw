@@ -104,6 +104,10 @@ A part with nothing in it is left out.
   log. Start background work with `>/dev/null 2>&1 &` to get the answer at once.
 - `mndw dev` opens a plugin on `http://localhost:<port>` and `http://127.0.0.1:<port>` alike. On `localhost` it loaded
   the shared libraries twice, once from each address, and the Angular starter failed with `NG0201`.
+- `mndw pack` and `mndw dev` now work for Angular plugins outside the mndw repository. With 0.7.0 and 0.8.0 even a new
+  plugin from `mndw create --framework angular` stopped with `Cannot find module '@mndw/sdk/angular'`, and so did an
+  import of `@mndw/ui-angular/forms`. Every subpath that a package lists in `exports` is found now, and a `"*"` entry
+  in your own `paths` no longer hides the packages in `node_modules`.
 
 ## 0.8.0 — 2026-12-26
 

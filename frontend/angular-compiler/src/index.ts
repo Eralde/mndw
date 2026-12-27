@@ -7,6 +7,7 @@ import {
   readdirSync,
   realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
@@ -97,7 +98,8 @@ export function createAngularCompiler(pluginDir: string): AngularCompiler {
   validatePlugin(pluginDir);
 
   const library = workspaceLibraryRoot(pluginDir);
-  const staging = mkdtempSync(join(tmpdir(), 'mndw-ng-stage-'));
+  const stageRoot = mkdtempSync(join(tmpdir(), 'mndw-ng-stage-'));
+  const staging = linkPackageFolders(stageRoot, pluginDir, library);
   let current: AngularCompilerOutput | undefined;
   let program: Program | undefined;
   let disposed = false;
@@ -109,7 +111,7 @@ export function createAngularCompiler(pluginDir: string): AngularCompiler {
 
     disposed = true;
 
-    rmSync(staging, {recursive: true, force: true});
+    rmSync(stageRoot, {recursive: true, force: true});
 
     if (current !== undefined) {
       rmSync(current.outputDir, {recursive: true, force: true});
@@ -287,7 +289,7 @@ function stageSources(
   library: string | undefined,
 ): {modifiedResourceFiles: Set<string>; styles: string[]} {
   if (initial) {
-    writeStagedTsconfig(readFileSync(join(pluginDir, 'tsconfig.json'), 'utf8'), staging, pluginDir, library);
+    writeStagedTsconfig(readFileSync(join(pluginDir, 'tsconfig.json'), 'utf8'), staging, library);
     cpSync(join(pluginDir, 'src'), join(staging, 'src'), {recursive: true});
   } else {
     for (const changedFile of changedFiles) {
@@ -345,10 +347,36 @@ function stageSources(
   return compiledStyles;
 }
 
+/**
+ * Makes a folder that the staged plugin is compiled in. Node looks for a package in the closest `node_modules` and then
+ * in each parent's, so three links at three depths find a package in the plugin's own packages first, then the
+ * compiler's, then the workspace library's. The compiler then applies the rules a real install has to every package
+ * (`exports`, `typesVersions`, `types`), not a path pattern that knows none of them.
+ */
+function linkPackageFolders(stageRoot: string, pluginDir: string, library: string | undefined): string {
+  const compilerLevel = join(stageRoot, 'compiler');
+  const staging = join(compilerLevel, 'plugin');
+
+  mkdirSync(staging, {recursive: true});
+
+  const links: ReadonlyArray<readonly [string | undefined, string]> = [
+    [library === undefined ? undefined : join(library, 'node_modules'), stageRoot],
+    [COMPILER_NODE_MODULES, compilerLevel],
+    [resolve(pluginDir, 'node_modules'), staging],
+  ];
+
+  for (const [target, folder] of links) {
+    if (target !== undefined && existsSync(target)) {
+      symlinkSync(target, join(folder, 'node_modules'), 'junction');
+    }
+  }
+
+  return staging;
+}
+
 function writeStagedTsconfig(
   tsconfigJson: string,
   staging: string,
-  pluginDir: string,
   library: string | undefined,
 ): void {
   const config = JSON.parse(tsconfigJson) as Record<string, unknown>;
@@ -370,26 +398,12 @@ function writeStagedTsconfig(
           compilerOptions: {
             ...compilerOptions,
             baseUrl: compilerOptions.baseUrl ?? staging,
+            // The linked `node_modules` would make TypeScript load every `@types` package of the plugin as global
+            // types, which the plugin's own compile never did here.
+            ...(compilerOptions.types === undefined && compilerOptions.typeRoots === undefined ? {types: []} : {}),
+            // Packages are found the way Node finds them, so every subpath that a package names in `exports` works.
+            // Only the library's sources, which are staged next to the plugin's, need a mapping.
             paths: {
-              '@angular/core/testing': [join(COMPILER_NODE_MODULES, '@angular/core/types/testing.d.ts')],
-              '@angular/core/rxjs-interop': [join(COMPILER_NODE_MODULES, '@angular/core/types/rxjs-interop.d.ts')],
-              '@angular/platform-browser/testing': [
-                join(COMPILER_NODE_MODULES, '@angular/platform-browser/types/testing.d.ts'),
-              ],
-              'd3': [
-                join(pluginDir, 'node_modules/@types/d3/index.d.ts'),
-                join(pluginDir, 'node_modules/d3'),
-                join(COMPILER_NODE_MODULES, 'd3'),
-              ],
-              '@mndw/sdk/*': [
-                join(pluginDir, 'node_modules/@mndw/sdk/src/*'),
-                join(COMPILER_NODE_MODULES, '@mndw/sdk/src/*'),
-              ],
-              '*': [
-                join(pluginDir, 'node_modules/*'),
-                join(COMPILER_NODE_MODULES, '*'),
-                ...(library === undefined ? [] : [join(library, 'node_modules/*')]),
-              ],
               ...Object.fromEntries(
                 library === undefined
                   ? []

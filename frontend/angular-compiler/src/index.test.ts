@@ -168,6 +168,58 @@ describe('createAngularCompiler', () => {
     compiler.dispose();
   });
 
+  it('finds the subpaths a package names in exports, the published @mndw/ui-angular among them', () => {
+    const pluginDir = makePlugin();
+    const library = join(pluginDir, 'node_modules/@mndw/ui-angular');
+
+    mkdirSync(join(library, 'dist/types'), {recursive: true});
+    writeFileSync(
+      join(library, 'package.json'),
+      JSON.stringify({
+        name: '@mndw/ui-angular',
+        exports: {
+          '.': {types: './dist/types/index.d.ts'},
+          './forms': {types: './dist/types/forms.d.ts'},
+        },
+      }),
+    );
+    writeFileSync(join(library, 'dist/types/index.d.ts'), 'export declare const main: number;\n');
+    writeFileSync(join(library, 'dist/types/forms.d.ts'), 'export declare const forms: number;\n');
+    writeFileSync(
+      join(pluginDir, 'src/subpaths.ts'),
+      'import {toObservable} from \'@angular/core/rxjs-interop\';\n'
+        + 'import {main} from \'@mndw/ui-angular\';\n'
+        + 'import {forms} from \'@mndw/ui-angular/forms\';\n'
+        + 'export const all: unknown[] = [main, forms, toObservable];\n',
+    );
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).not.toThrow();
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it('does not load the plugin\'s @types packages as global types', () => {
+    const pluginDir = makePlugin();
+    const types = join(pluginDir, 'node_modules/@types/globals');
+
+    mkdirSync(types, {recursive: true});
+    writeFileSync(join(types, 'package.json'), JSON.stringify({name: '@types/globals', types: 'index.d.ts'}));
+    writeFileSync(join(types, 'index.d.ts'), 'declare const GLOBAL_VALUE: number;\n');
+    writeFileSync(join(pluginDir, 'src/global.ts'), 'export const value: number = GLOBAL_VALUE;\n');
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).toThrow(/GLOBAL_VALUE/);
+    } finally {
+      compiler.dispose();
+    }
+  });
+
   it('keeps last successful output when an update has diagnostics', () => {
     const pluginDir = makePlugin();
     const compiler = createAngularCompiler(pluginDir);

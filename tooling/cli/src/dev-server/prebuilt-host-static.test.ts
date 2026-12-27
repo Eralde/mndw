@@ -1,13 +1,15 @@
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 import {request} from 'node:http';
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createServer} from 'vite';
+import {type Logger, createServer} from 'vite';
 import {contentSecurityPolicyHeaders, inlineScriptHashes} from '@mndw/sdk-internal/content-security-policy';
+import {pluginDependencies, sharedImportMap} from '@mndw/sdk-internal/shared-dependencies';
 
 import {prebuiltHost} from './prebuilt-host.js';
+import {sharedExternals} from './shared-externals.js';
 
 const temporaryDirectories: string[] = [];
 let nextSharedAssetPort = 38000;
@@ -34,7 +36,7 @@ function createFixture(): {pluginDir: string; hostDir: string} {
 async function requestRaw(
   url: URL,
   path: string,
-  options: {accept?: string; origin?: string} = {},
+  options: {accept?: string} = {},
 ): Promise<{status: number; body: string; headers: import('node:http').IncomingHttpHeaders}> {
   return await new Promise((resolve, reject) => {
     const headers: Record<string, string> = {};
@@ -43,12 +45,8 @@ async function requestRaw(
       headers.accept = options.accept;
     }
 
-    if (options.origin !== undefined) {
-      headers.origin = options.origin;
-    }
-
     const req = request(
-      {hostname: url.hostname, port: url.port, path, headers},
+      {hostname: url.hostname, port: url.port, path, headers, family: 4},
       (response) => {
         let body = '';
 
@@ -69,11 +67,8 @@ async function requestRaw(
 }
 
 async function requestSharedAsset(
-  makeOrigin?: (url: URL) => string,
-): Promise<{
-  response: {status: number; body: string; headers: import('node:http').IncomingHttpHeaders};
-  origin: string | undefined;
-}> {
+  hostname: 'localhost' | '127.0.0.1',
+): Promise<{status: number; body: string; headers: import('node:http').IncomingHttpHeaders}> {
   const {pluginDir, hostDir} = createFixture();
   const server = await createServer({
     root: pluginDir,
@@ -87,14 +82,9 @@ async function requestSharedAsset(
     await server.listen();
 
     const url = new URL(server.resolvedUrls?.local[0] ?? '');
-    const origin = makeOrigin?.(url);
-    const response = await requestRaw(
-      url,
-      '/shared/mndw-ui@0.1.1.js',
-      origin === undefined ? {} : {origin},
-    );
+    const pageAddress = new URL(`${url.protocol}//${hostname}:${url.port}`);
 
-    return {response, origin};
+    return await requestRaw(pageAddress, '/shared/mndw-ui@0.1.1.js');
   } finally {
     await server.close();
   }
@@ -103,7 +93,6 @@ async function requestSharedAsset(
 async function requestPrebuiltScript(): Promise<{
   response: {status: number; body: string; headers: import('node:http').IncomingHttpHeaders};
   historyResponse: {status: number; body: string; headers: import('node:http').IncomingHttpHeaders};
-  port: string;
   warmupPaths: string[];
 }> {
   const {pluginDir, hostDir} = createFixture();
@@ -130,10 +119,29 @@ async function requestPrebuiltScript(): Promise<{
     const response = await requestRaw(url, '/');
     const historyResponse = await requestRaw(url, '/settings', {accept: 'text/html'});
 
-    return {response, historyResponse, port: url.port, warmupPaths: warmupRequest.mock.calls.map(([path]) => path)};
+    return {response, historyResponse, warmupPaths: warmupRequest.mock.calls.map(([path]) => path)};
   } finally {
     await server.close();
   }
+}
+
+function createRecordingLogger(): {errors: string[]; logger: Logger} {
+  const errors: string[] = [];
+
+  return {
+    errors,
+    logger: {
+      info: () => {},
+      warn: () => {},
+      warnOnce: () => {},
+      error: (message) => {
+        errors.push(message);
+      },
+      clearScreen: () => {},
+      hasErrorLogged: () => false,
+      hasWarned: false,
+    },
+  };
 }
 
 afterEach(() => {
@@ -219,32 +227,134 @@ describe('prebuiltHost', () => {
 });
 
 describe('prebuiltHost shared assets', () => {
-  it.each([
-    ['localhost', (port: string) => `http://localhost:${port}`],
-    ['127.0.0.1', (port: string) => `http://127.0.0.1:${port}`],
-  ])('allows loopback origin %s', async (_host, makeOrigin) => {
-    const {response, origin} = await requestSharedAsset((url) => makeOrigin(url.port));
+  it.each(['localhost', '127.0.0.1'] as const)(
+    'serves the shared module from the page origin %s without CORS headers',
+    async (hostname) => {
+      const response = await requestSharedAsset(hostname);
 
-    expect(response.status).toBe(200);
-    expect(response.headers['access-control-allow-origin']).toBe(origin);
-    expect(response.headers.vary).toBe('Origin');
+      expect(response.status).toBe(200);
+      expect(response.body).toBe('shared asset');
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+      expect(response.headers.vary).toBeUndefined();
+    },
+  );
+});
+
+describe('prebuiltHost shared module warmup', () => {
+  it('pre-transforms shared imports without logging missing-file errors', async () => {
+    const {pluginDir, hostDir} = createFixture();
+    const sharedUrl = sharedImportMap()['@mndw/ui'];
+
+    if (sharedUrl === undefined) {
+      throw new Error('shared import map has no @mndw/ui entry');
+    }
+
+    const sharedPath = join(hostDir, sharedUrl.slice(1));
+
+    mkdirSync(dirname(sharedPath), {recursive: true});
+    writeFileSync(sharedPath, 'export const sharedValue = "ready";');
+    mkdirSync(join(pluginDir, 'src'));
+    writeFileSync(join(pluginDir, 'src', 'index.ts'), 'import "@mndw/ui";');
+
+    const {errors: loggedErrors, logger} = createRecordingLogger();
+
+    const server = await createServer({
+      root: pluginDir,
+      configFile: false,
+      appType: 'custom',
+      customLogger: logger,
+      optimizeDeps: {exclude: pluginDependencies('vanilla')},
+      plugins: [sharedExternals('vanilla'), prebuiltHost(hostDir)],
+      server: {host: '127.0.0.1', port: nextSharedAssetPort++},
+    });
+
+    try {
+      await server.listen();
+
+      const url = new URL(server.resolvedUrls?.local[0] ?? '');
+      const source = await requestRaw(url, '/src/index.ts');
+
+      await server.environments.client.warmupRequest(sharedUrl);
+
+      expect(source.status).toBe(200);
+      expect(source.body).toContain(sharedUrl);
+      expect(loggedErrors).toEqual([]);
+    } finally {
+      await server.close();
+    }
   });
 
-  it('does not allow non-loopback origins', async () => {
-    const {response} = await requestSharedAsset((url) => `https://evil.example:${url.port}`);
+  it('returns 404 for a missing shared bundle', async () => {
+    const {pluginDir, hostDir} = createFixture();
+    const sharedUrl = sharedImportMap().vue;
+    const fallbackPath = join(pluginDir, sharedUrl.slice(1));
 
-    expect(response.status).toBe(200);
-    expect(response.headers['access-control-allow-origin']).toBeUndefined();
-    expect(response.headers.vary).toBe('Origin');
+    mkdirSync(dirname(fallbackPath), {recursive: true});
+    writeFileSync(fallbackPath, 'export {};');
+
+    const server = await createServer({
+      root: pluginDir,
+      configFile: false,
+      appType: 'custom',
+      plugins: [prebuiltHost(hostDir)],
+      server: {host: '127.0.0.1', port: nextSharedAssetPort++},
+    });
+
+    try {
+      await server.listen();
+
+      const url = new URL(server.resolvedUrls?.local[0] ?? '');
+      const response = await requestRaw(url, sharedUrl);
+
+      expect(response.status).toBe(404);
+      expect(response.body).not.toBe('export {};');
+    } finally {
+      await server.close();
+    }
   });
+});
 
-  it('serves assets without an origin as before', async () => {
-    const {response} = await requestSharedAsset();
+describe('plugin source shared paths', () => {
+  it('keeps plugin-owned shared source files available', async () => {
+    const {pluginDir, hostDir} = createFixture();
 
-    expect(response.status).toBe(200);
-    expect(response.body).toBe('shared asset');
-    expect(response.headers['access-control-allow-origin']).toBeUndefined();
-    expect(response.headers.vary).toBe('Origin');
+    mkdirSync(join(pluginDir, 'shared'));
+    mkdirSync(join(pluginDir, 'src', 'shared'), {recursive: true});
+    writeFileSync(join(pluginDir, 'shared', 'x.js'), 'export const x = "absolute";');
+    writeFileSync(join(pluginDir, 'src', 'shared', 'relative.js'), 'export const x = "relative";');
+    writeFileSync(
+      join(pluginDir, 'src', 'index.ts'),
+      'import {x as absolute} from "/shared/x.js";\n'
+        + 'import {x as relative} from "./shared/relative.js";\n'
+        + 'export {absolute, relative};',
+    );
+
+    const server = await createServer({
+      root: pluginDir,
+      configFile: false,
+      appType: 'custom',
+      plugins: [prebuiltHost(hostDir)],
+      server: {host: '127.0.0.1', port: nextSharedAssetPort++},
+    });
+
+    try {
+      await server.listen();
+
+      const url = new URL(server.resolvedUrls?.local[0] ?? '');
+      const source = await requestRaw(url, '/src/index.ts');
+      const absoluteImport = await requestRaw(url, '/shared/x.js');
+      const relativeImport = await requestRaw(url, '/src/shared/relative.js');
+
+      expect(source.status).toBe(200);
+      expect(source.body).toContain('"/shared/x.js"');
+      expect(source.body).toContain('"/src/shared/relative.js"');
+      expect(absoluteImport.status).toBe(200);
+      expect(absoluteImport.body).toContain('export const x = "absolute";');
+      expect(relativeImport.status).toBe(200);
+      expect(relativeImport.body).toContain('export const x = "relative";');
+    } finally {
+      await server.close();
+    }
   });
 });
 
@@ -258,31 +368,25 @@ describe('prebuiltHost production assets', () => {
     expect(warmupPaths).not.toContain('/assets/a.js');
   });
 
-  it('sends an enforced CSP with hashes for transformed HTML and both loopback names', async () => {
+  it('sends an enforced CSP with hashes and no extra loopback script sources', async () => {
     vi.stubEnv('MNDW_CSP', 'off');
 
-    const {response, historyResponse, port} = await requestPrebuiltScript();
-    const policy = contentSecurityPolicyHeaders({
-      html: response.body,
-      scriptSources: [`http://localhost:${port}`, `http://127.0.0.1:${port}`],
-    });
-    const historyPolicy = contentSecurityPolicyHeaders({
-      html: historyResponse.body,
-      scriptSources: [`http://localhost:${port}`, `http://127.0.0.1:${port}`],
-    });
+    const {response, historyResponse} = await requestPrebuiltScript();
+    const policy = contentSecurityPolicyHeaders({html: response.body, scriptSources: []});
+    const historyPolicy = contentSecurityPolicyHeaders({html: historyResponse.body, scriptSources: []});
     const inlineHashes = inlineScriptHashes(response.body);
 
     expect(inlineHashes).toHaveLength(2);
     expect(historyResponse.status).toBe(200);
     expect(response.headers['content-security-policy']).toBe(policy.enforced);
     expect(response.headers['content-security-policy-report-only']).toBe(policy.reportOnly);
-    expect(response.headers['content-security-policy']).toContain(`http://localhost:${port}`);
-    expect(response.headers['content-security-policy']).toContain(`http://127.0.0.1:${port}`);
+    expect(response.headers['content-security-policy']).not.toContain('http://localhost:');
+    expect(response.headers['content-security-policy']).not.toContain('http://127.0.0.1:');
     expect(response.headers['content-security-policy']).toContain(inlineHashes[0]);
     expect(historyResponse.headers['content-security-policy']).toBe(historyPolicy.enforced);
     expect(historyResponse.headers['content-security-policy-report-only']).toBe(historyPolicy.reportOnly);
-    expect(historyResponse.headers['content-security-policy']).toContain(`http://localhost:${port}`);
-    expect(historyResponse.headers['content-security-policy']).toContain(`http://127.0.0.1:${port}`);
+    expect(historyResponse.headers['content-security-policy']).not.toContain('http://localhost:');
+    expect(historyResponse.headers['content-security-policy']).not.toContain('http://127.0.0.1:');
     expect(inlineScriptHashes(historyResponse.body)).toHaveLength(2);
   });
 });

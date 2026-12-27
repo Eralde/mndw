@@ -1,3 +1,7 @@
+import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+
 import {describe, expect, it} from 'vitest';
 import {createServer} from 'vite';
 import {svelte} from '@sveltejs/vite-plugin-svelte';
@@ -7,9 +11,10 @@ import {pluginDependencies, sharedImportMap} from '@mndw/sdk-internal/shared-dep
 import {sharedExternals} from './shared-externals.js';
 
 const FIXTURES = new URL('../../fixtures/', import.meta.url).pathname;
+const FRAMEWORKS = ['vanilla', 'svelte', 'vue', 'angular'] as const;
 
 describe('sharedExternals', () => {
-  it('rewrites Vue shared imports to same-origin host URLs', async () => {
+  it('keeps Vue shared imports root-relative through Vite import analysis', async () => {
     const server = await createServer({
       root: `${FIXTURES}dev-plugin-vue`,
       configFile: false,
@@ -22,8 +27,9 @@ describe('sharedExternals', () => {
     try {
       const transformed = await server.transformRequest('/src/App.vue');
 
-      expect(transformed?.code).toContain(new URL(sharedImportMap().vue, 'http://127.0.0.1:4173').href);
-      expect(transformed?.code).toContain(new URL(sharedImportMap()['@mndw/ui'], 'http://127.0.0.1:4173').href);
+      expect(transformed?.code).toContain(sharedImportMap().vue);
+      expect(transformed?.code).toContain(sharedImportMap()['@mndw/ui']);
+      expect(transformed?.code).not.toContain('http://127.0.0.1:4173');
       expect(transformed?.code).not.toContain('/node_modules/');
       expect(transformed?.code).not.toContain('/.vite/deps/');
     } finally {
@@ -31,7 +37,7 @@ describe('sharedExternals', () => {
     }
   });
 
-  it('keeps Svelte local while rewriting its other host-shared imports', async () => {
+  it('keeps Svelte local and other host-shared imports root-relative', async () => {
     const server = await createServer({
       root: `${FIXTURES}dev-plugin-svelte`,
       configFile: false,
@@ -46,10 +52,53 @@ describe('sharedExternals', () => {
 
       expect(transformed?.code).toMatch(/\.vite\/deps\/svelte_internal_client\.js/);
       expect(transformed?.code).not.toContain('shared/svelte@');
-      expect(transformed?.code).toContain(new URL(sharedImportMap()['@mndw/ui'], 'http://127.0.0.1:4175').href);
-      expect(transformed?.code).toContain(new URL(sharedImportMap()['rxjs/operators'], 'http://127.0.0.1:4175').href);
+      expect(transformed?.code).toContain(sharedImportMap()['@mndw/ui']);
+      expect(transformed?.code).toContain(sharedImportMap()['rxjs/operators']);
+      expect(transformed?.code).not.toContain('http://127.0.0.1:4175');
     } finally {
       await server.close();
+    }
+  });
+});
+
+describe('sharedExternals framework dependencies', () => {
+  it.each(FRAMEWORKS)('keeps %s shared dependencies on the page origin', async (framework) => {
+    const root = mkdtempSync(join(tmpdir(), 'mndw-shared-externals-'));
+    const dependencies = pluginDependencies(framework);
+    const source = dependencies.map((specifier) => `import ${JSON.stringify(specifier)};`).join('\n');
+
+    mkdirSync(join(root, 'src'));
+    writeFileSync(join(root, 'src', 'index.ts'), source);
+
+    const server = await createServer({
+      root,
+      configFile: false,
+      appType: 'custom',
+      optimizeDeps: {exclude: dependencies},
+      plugins: [sharedExternals(framework)],
+      server: {middlewareMode: true},
+    });
+
+    try {
+      const transformed = await server.transformRequest('/src/index.ts');
+
+      for (const specifier of dependencies) {
+        const target = sharedImportMap()[specifier];
+
+        expect(target).toMatch(/^\/shared\//);
+        expect(transformed?.code).toContain(`import ${JSON.stringify(target)};`);
+      }
+
+      for (const pageOrigin of ['http://localhost:4177/', 'http://127.0.0.1:4177/']) {
+        const sharedTargets = dependencies.map((specifier) => sharedImportMap()[specifier]);
+        const pageUrls = sharedTargets.map((target) => new URL(target, pageOrigin).href);
+
+        expect(pageUrls.every((url) => new URL(url).origin === new URL(pageOrigin).origin)).toBe(true);
+        expect(new Set(pageUrls).size).toBe(new Set(sharedTargets).size);
+      }
+    } finally {
+      await server.close();
+      rmSync(root, {recursive: true, force: true});
     }
   });
 });

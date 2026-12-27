@@ -97,6 +97,8 @@ A part with nothing in it is left out.
 - A shell backend command that leaves a background process running no longer blocks its request forever. mndw waits up
   to 2 seconds after the command ends for the rest of its output, then sends what it has and writes a warning to the
   log. Start background work with `>/dev/null 2>&1 &` to get the answer at once.
+- `mndw dev` opens a plugin on `http://localhost:<port>` and `http://127.0.0.1:<port>` alike. On `localhost` it loaded
+  the shared libraries twice, once from each address, and the Angular starter failed with `NG0201`.
 
 ## 0.8.0 — 2026-12-26
 

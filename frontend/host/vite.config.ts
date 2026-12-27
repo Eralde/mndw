@@ -36,6 +36,9 @@ export default defineConfig(({mode}) => {
   const angularSandbox = sandboxPluginPath !== null && isAngularPlugin(sandboxPluginPath)
     ? angularSandboxPlugin(sandboxPluginPath)
     : null;
+  const sandboxDataWatchIgnore = sandboxPluginPath === null
+    ? []
+    : [path.resolve(sandboxPluginPath, '.dev-data', '**')];
 
   const proxy = devProxies({deviceUrl: deviceHost, daemonUrl: daemonHost});
   const sandboxMode = mode === 'dev-host' ? 'url' : sandboxPluginPath === null ? false : 'virtual';
@@ -138,7 +141,9 @@ export default defineConfig(({mode}) => {
       // Vite merges array-valued fs.allow entries, so both workspace and plugin remain served.
       fs: {
         allow: [repoRoot],
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.dev-data/**'],
       },
+      watch: {ignored: sandboxDataWatchIgnore},
       proxy,
     },
     // Compile-time flag selects repo virtual modules, prebuilt-host URLs, or normal loading.

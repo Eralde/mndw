@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createServer} from 'vite';
+import {createServer, resolveConfig} from 'vite';
 import {contentSecurityPolicyHeaders, inlineScriptHashes} from '@mndw/sdk-internal/content-security-policy';
 
 vi.mock('@mndw/angular-compiler/vite', async (importOriginal) => {
@@ -29,6 +29,75 @@ describe('host Vite config', () => {
     const config = viteConfig({command: 'serve', mode: 'development', isPreview: false});
 
     expect(config.server?.fs?.allow).toContain(repoRoot);
+  });
+
+  it('keeps Vite filesystem defaults and denies plugin data', async () => {
+    const config = viteConfig({command: 'serve', mode: 'development', isPreview: false});
+    const defaults = await resolveConfig({configFile: false}, 'serve');
+
+    expect(config.server?.fs?.deny).toEqual([...defaults.server.fs.deny, '**/.dev-data/**']);
+  });
+
+  it('ignores only the sandbox plugin data in Vite watch configuration', () => {
+    const pluginDir = path.join(repoRoot, 'plugins/examples/sample-page');
+
+    vi.stubEnv('MNDW_SANDBOX_PLUGIN', pluginDir);
+
+    const config = viteConfig({command: 'serve', mode: 'development', isPreview: false});
+
+    expect(config.server?.watch?.ignored).toEqual([path.resolve(pluginDir, '.dev-data', '**')]);
+    expect(config.server?.watch?.ignored).not.toContain(path.resolve(repoRoot, '.dev-data', '**'));
+  });
+
+  it('blocks workspace HTTP reads from plugin data through /@fs and plugin asset routes', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'mndw-workspace-data-'));
+    const pluginRoot = path.join(root, 'plugins');
+    const pluginDir = path.join(pluginRoot, 'sample-page');
+    const dataDir = path.join(pluginDir, '.dev-data');
+    const secretPath = path.join(dataDir, 'state.json');
+    const secret = 'workspace-dev-data-secret';
+
+    fs.mkdirSync(dataDir, {recursive: true});
+    fs.writeFileSync(secretPath, secret);
+    vi.stubEnv('MNDW_SANDBOX_PLUGIN', pluginDir);
+    vi.stubEnv('MNDW_BUILTIN_PLUGINS_DIR', pluginRoot);
+
+    const config = viteConfig({command: 'serve', mode: 'development', isPreview: false});
+    const server = await createServer({
+      ...config,
+      configFile: false,
+      root: repoRoot,
+      server: {...config.server, host: '127.0.0.1', port: 45006, strictPort: true},
+    });
+
+    try {
+      await server.listen();
+
+      const baseUrl = server.resolvedUrls?.local[0];
+
+      if (baseUrl === undefined) {
+        throw new Error('Vite dev server did not report a local URL');
+      }
+
+      const requestPaths = [
+        `/@fs${secretPath}?raw`,
+        `/@fs${secretPath}?url`,
+        '/plugins/sample-page/.dev-data/state.json',
+        '/plugins/sample-page/%2Edev-data/state.json?raw',
+        '/plugins/sample-page/.DEV-DATA/state.json?url',
+      ];
+
+      for (const requestPath of requestPaths) {
+        const response = await fetch(new URL(requestPath, baseUrl));
+        const body = await response.text();
+
+        expect(response.status, requestPath).not.toBe(200);
+        expect(body, requestPath).not.toContain(secret);
+      }
+    } finally {
+      await server.close();
+      fs.rmSync(root, {recursive: true, force: true});
+    }
   });
 
   it('does not register sentinel reload without a sentinel environment variable', () => {

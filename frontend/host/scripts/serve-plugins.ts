@@ -20,6 +20,34 @@ const CONTENT_TYPES: Record<string, string> = {
   '.map': 'application/json',
 };
 
+function decodedPathname(reqUrl: string): string | null {
+  let pathname = reqUrl.split('?')[0] ?? '';
+
+  for (let attempt = 0; attempt < 8; attempt += 1) {
+    try {
+      const decoded = decodeURIComponent(pathname);
+
+      if (decoded === pathname) {
+        return pathname;
+      }
+
+      pathname = decoded;
+    } catch {
+      return null;
+    }
+  }
+
+  return pathname;
+}
+
+function isPluginRequest(pathname: string): boolean {
+  return pathname.startsWith('/plugins/') || pathname.startsWith('/user-plugins/');
+}
+
+function containsDevDataSegment(pathname: string): boolean {
+  return pathname.split('/').some((segment) => segment.toLowerCase() === '.dev-data');
+}
+
 /**
  * Resolves a dev request for a plugin asset to an on-disk path + content-type, or null
  * when the URL is not a plugin request or would escape its base dir. Pure (no fs) so it
@@ -29,7 +57,11 @@ export function resolvePluginRequest(
   reqUrl: string,
   dirs: PluginServeDirs,
 ): {filePath: string; contentType: string} | null {
-  const pathname = reqUrl.split('?')[0];
+  const pathname = decodedPathname(reqUrl);
+
+  if (pathname === null || containsDevDataSegment(pathname)) {
+    return null;
+  }
 
   let base: string;
   let rest: string;
@@ -64,7 +96,21 @@ export function createPluginServeMiddleware(
   const readFile = deps.readFile ?? fs.readFile;
 
   return (req, res, next): void => {
-    const resolved = req.url ? resolvePluginRequest(req.url, dirs) : null;
+    const requestUrl = req.url;
+    const pathname = requestUrl === undefined ? null : decodedPathname(requestUrl);
+    const pluginRequest = pathname === null
+      ? requestUrl !== undefined && /^\/(?:plugins|user-plugins)(?:\/|%2f)/i.test(requestUrl)
+      : isPluginRequest(pathname);
+
+    if (requestUrl !== undefined && pluginRequest && (pathname === null || containsDevDataSegment(pathname))) {
+      res.statusCode = pathname === null ? 400 : 404;
+
+      res.end();
+
+      return;
+    }
+
+    const resolved = requestUrl ? resolvePluginRequest(requestUrl, dirs) : null;
 
     if (!resolved) {
       next();

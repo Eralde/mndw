@@ -288,6 +288,28 @@ describe('diagnostics service', () => {
     expect(blob?.type).toBe('text/plain;charset=utf-8');
   });
 
+  it('redacts long failure text before cutting it', () => {
+    const longError = `${'x'.repeat(4072)} Bearer made-up-token-123456789 rest`;
+    const report = formatDiagnosticsReport([{title: 'diagnostics', error: longError}], NOW);
+
+    expect(report).toContain('Bearer [REDACTED] rest');
+    expect(report).not.toContain('made-up-token');
+  });
+
+  it('redacts long endpoint failure messages before cutting them', async () => {
+    const request = vi.fn<RequestFn>().mockRejectedValue(
+      new Error(`${'x'.repeat(4072)} Bearer made-up-token-123456789 rest`),
+    );
+    const deps = dependencies(request);
+
+    await downloadDiagnostics(deps);
+
+    const report = await deps.createObjectURL.mock.calls[0]?.[0].text();
+
+    expect(report).toContain('Bearer [REDACTED] rest');
+    expect(report).not.toContain('made-up-token');
+  });
+
   it('reports a 401 from each diagnostics endpoint', async () => {
     const request = vi.fn<RequestFn>().mockResolvedValue(response({}, 401));
     const report = vi.fn();

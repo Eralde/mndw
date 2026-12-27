@@ -166,7 +166,8 @@ export function formatDiagnosticsReport(
     lines.push(`## ${section.title}`);
 
     if (section.error !== undefined) {
-      lines.push(`request failed: ${redactText(limitText(section.error))}`);
+      // Hide secrets before cutting: a cut inside a credential would leave its start readable.
+      lines.push(`request failed: ${limitText(redactText(section.error))}`);
     } else {
       const formatted = JSON.stringify(section.value, redactJSONValue, 2);
 
@@ -183,10 +184,10 @@ export function formatDiagnosticsReport(
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) {
-    return limitText(error.message);
+    return error.message;
   }
 
-  return limitText(String(error));
+  return String(error);
 }
 
 function limitText(value: string): string {

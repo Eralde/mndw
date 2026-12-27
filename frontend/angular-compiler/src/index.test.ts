@@ -1,4 +1,4 @@
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -202,6 +202,27 @@ describe('createAngularCompiler', () => {
     }
   });
 
+  it('takes a package from the plugin before the one the compiler has', () => {
+    const pluginDir = makePlugin();
+    const rxjs = join(pluginDir, 'node_modules/rxjs');
+
+    mkdirSync(rxjs, {recursive: true});
+    writeFileSync(join(rxjs, 'package.json'), JSON.stringify({name: 'rxjs', types: 'index.d.ts'}));
+    writeFileSync(join(rxjs, 'index.d.ts'), 'export declare const owner: \'plugin\';\n');
+    writeFileSync(
+      join(pluginDir, 'src/owner.ts'),
+      'import {owner} from \'rxjs\';\nexport const value: \'plugin\' = owner;\n',
+    );
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).not.toThrow();
+    } finally {
+      compiler.dispose();
+    }
+  });
+
   it('does not load the plugin\'s @types packages as global types', () => {
     const pluginDir = makePlugin();
     const types = join(pluginDir, 'node_modules/@types/globals');
@@ -218,6 +239,70 @@ describe('createAngularCompiler', () => {
     } finally {
       compiler.dispose();
     }
+  });
+
+  it('compiles files created while it runs, with the template and styles next to them', () => {
+    const pluginDir = makePlugin();
+    const compiler = createAngularCompiler(pluginDir);
+    const indexSource = join(pluginDir, 'src', 'index.ts');
+    const extraSource = join(pluginDir, 'src', 'extra.component.ts');
+
+    compiler.compileInitial();
+    writeFileSync(
+      extraSource,
+      'import {Component} from \'@angular/core\';\n'
+        + '@Component({selector: \'x-extra\', standalone: true, templateUrl: \'./extra.component.html\','
+        + ' styleUrls: [\'./extra.component.scss\']})\n'
+        + 'export class ExtraComponent {}\n',
+    );
+    writeFileSync(join(pluginDir, 'src', 'extra.component.html'), '<b>extra</b>\n');
+    writeFileSync(join(pluginDir, 'src', 'extra.component.scss'), '.extra { color: teal; }\n');
+    writeFileSync(
+      indexSource,
+      `${readFileSync(indexSource, 'utf8')}export {ExtraComponent} from './extra.component';\n`,
+    );
+
+    const output = compiler.update([indexSource]);
+    const extraOutput = output.sourceToOutput(extraSource);
+
+    expect(extraOutput === undefined ? '' : readFileSync(extraOutput, 'utf8')).toMatch(/<b>extra<\/b>[\s\S]*teal/);
+    compiler.dispose();
+  });
+
+  it('compiles past a link that leads nowhere and does not write through a link in src', () => {
+    const pluginDir = makePlugin();
+    const linked = join(pluginDir, 'linked.ts');
+    const source = 'export const name = \'styles.scss\';\n';
+
+    writeFileSync(linked, source);
+    symlinkSync(linked, join(pluginDir, 'src/linked.ts'));
+    symlinkSync('user@host.1', join(pluginDir, 'src/.#index.ts'));
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).not.toThrow();
+      expect(readFileSync(linked, 'utf8')).toBe(source);
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it('stops compiling a file once it is deleted', () => {
+    const pluginDir = makePlugin();
+    const compiler = createAngularCompiler(pluginDir);
+    const childSource = join(pluginDir, 'src', 'nested', 'child.ts');
+    const first = compiler.compileInitial();
+
+    writeFileSync(childSource, 'export const child: number = \'text\';\n');
+
+    expect(() => compiler.update([childSource])).toThrow(/child\.ts/);
+
+    rmSync(childSource);
+
+    expect(() => compiler.update([join(pluginDir, 'src', 'index.ts')])).not.toThrow();
+    expect(compiler.currentOutput()?.outputDir).not.toBe(first.outputDir);
+    compiler.dispose();
   });
 
   it('keeps last successful output when an update has diagnostics', () => {

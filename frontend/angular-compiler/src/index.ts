@@ -290,42 +290,20 @@ function stageSources(
 ): {modifiedResourceFiles: Set<string>; styles: string[]} {
   if (initial) {
     writeStagedTsconfig(readFileSync(join(pluginDir, 'tsconfig.json'), 'utf8'), staging, library);
-    cpSync(join(pluginDir, 'src'), join(staging, 'src'), {recursive: true});
-  } else {
-    for (const changedFile of changedFiles) {
-      const sourceFile = resolve(changedFile);
-      const sourceRoot = resolve(pluginDir, 'src');
-      const sourceRelative = relative(sourceRoot, sourceFile);
-
-      if (sourceRelative.startsWith('..')) {
-        continue;
-      }
-
-      const stagedFile = join(staging, 'src', sourceRelative);
-
-      if (existsSync(sourceFile)) {
-        mkdirSync(resolve(stagedFile, '..'), {recursive: true});
-        cpSync(sourceFile, stagedFile);
-      } else {
-        rmSync(stagedFile, {force: true});
-
-        if (sourceRelative.endsWith('.scss')) {
-          rmSync(stagedFile.replace(/\.scss$/, '.css'), {force: true});
-        }
-      }
-    }
   }
 
+  // Vite reports neither a file that is created nor one that is deleted, so the sources are copied again for every
+  // compile (a few milliseconds for a plugin with hundreds of files), and a deleted file leaves the program with it.
+  rmSync(join(staging, 'src'), {recursive: true, force: true});
+  // Links are copied as the files they lead to, and one that leads nowhere (an editor's lock) is left out.
+  cpSync(join(pluginDir, 'src'), join(staging, 'src'), {recursive: true, dereference: true, filter: existsSync});
+
   // The library is staged inside the plugin's src folder, under a dot name that tsconfig `include` globs skip, so
-  // the one program loads and emits only what the plugin imports. It is copied again for every compile, because Vite
-  // does not report a new file, or a file the browser has not loaded yet.
+  // the one program loads and emits only what the plugin imports. It is copied for every compile as well, because
+  // Vite does not report a file the browser has not loaded yet.
   if (library !== undefined) {
-    const stage = join(staging, 'src', LIBRARY_STAGE);
-
-    rmSync(stage, {recursive: true, force: true});
-
     for (const folder of LIBRARY_FOLDERS) {
-      cpSync(join(library, folder), join(stage, folder), {recursive: true});
+      cpSync(join(library, folder), join(staging, 'src', LIBRARY_STAGE, folder), {recursive: true});
     }
   }
 

@@ -5,7 +5,7 @@ import {join, resolve} from 'node:path';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 
 import {type AngularCompiler, type AngularCompilerOutput, createAngularCompiler} from './index.js';
-import type {ModuleNode, ViteDevServer} from 'vite';
+import type {EnvironmentModuleNode} from 'vite';
 
 import {type AngularSandboxPluginDeps, angularSandboxPlugin} from './vite.js';
 
@@ -149,26 +149,33 @@ function makeWorkspaceAngularPlugin(): {pluginDir: string; uiAngularDir: string}
 }
 
 interface HotUpdate {
-  readonly update: (file: string) => ModuleNode[] | undefined;
+  readonly update: (file: string, type?: 'create' | 'update' | 'delete') => EnvironmentModuleNode[] | undefined;
   readonly logger: {error: ReturnType<typeof vi.fn>};
 }
 
-function hotUpdateFor(plugin: ReturnType<typeof angularSandboxPlugin>, moduleIds: readonly string[]): HotUpdate {
-  const handleHotUpdate = plugin.handleHotUpdate as (args: {
-    file: string;
-    server: ViteDevServer;
-  }) => ModuleNode[] | undefined;
-  const logger = {error: vi.fn()};
-  const server = {
-    config: {logger},
-    moduleGraph: {
-      idToModuleMap: new Map(moduleIds.map((id) => [id, {id} as unknown as ModuleNode])),
-      getModuleById: vi.fn(() => undefined),
-      invalidateModule: vi.fn(),
-    },
-  } as unknown as ViteDevServer;
+function callHotUpdate(
+  plugin: ReturnType<typeof angularSandboxPlugin>,
+  options: {type: string; file: string; server: unknown},
+  environment = 'client',
+): EnvironmentModuleNode[] | undefined {
+  const hook = plugin.hotUpdate as unknown as (
+    this: {environment: {name: string}},
+    options: unknown,
+  ) => EnvironmentModuleNode[] | undefined;
 
-  return {update: (file) => handleHotUpdate({file, server}), logger};
+  return hook.call({environment: {name: environment}}, options);
+}
+
+function hotUpdateFor(plugin: ReturnType<typeof angularSandboxPlugin>, moduleIds: readonly string[]): HotUpdate {
+  const logger = {error: vi.fn()};
+  const moduleGraph = {
+    idToModuleMap: new Map(moduleIds.map((id) => [id, {id}])),
+    getModuleById: vi.fn(() => undefined),
+    invalidateModule: vi.fn(),
+  };
+  const server = {config: {logger}, environments: {client: {moduleGraph}}};
+
+  return {update: (file, type = 'update') => callHotUpdate(plugin, {type, file, server}), logger};
 }
 
 describe('angularSandboxPlugin', () => {
@@ -401,21 +408,35 @@ Service.ɵfac = i0.ɵɵngDeclareFactory({minVersion: '12.0.0', version: '21.2.18
     const plugin = angularSandboxPlugin(pluginDir, pluginDeps(compiler));
     const module = {id: sourceFile};
     const logger = {error: vi.fn()};
-    const server = {
-      moduleGraph: {
-        idToModuleMap: new Map([[sourceFile, module]]),
-        getModuleById: vi.fn(),
-        invalidateModule: vi.fn(),
-      },
-      config: {logger},
+    const moduleGraph = {
+      idToModuleMap: new Map([[sourceFile, module]]),
+      getModuleById: vi.fn(),
+      invalidateModule: vi.fn(),
     };
-    const handleHotUpdate = plugin.handleHotUpdate as unknown as (
-      context: {file: string; server: typeof server},
-    ) => unknown;
+    const server = {environments: {client: {moduleGraph}}, config: {logger}};
 
-    expect(handleHotUpdate({file: sourceFile, server})).toEqual([]);
+    expect(callHotUpdate(plugin, {type: 'update', file: sourceFile, server})).toEqual([]);
     expect(logger.error).toHaveBeenCalledWith(expect.stringContaining('Angular compilation failed'));
-    expect(server.moduleGraph.invalidateModule).not.toHaveBeenCalled();
+    expect(moduleGraph.invalidateModule).not.toHaveBeenCalled();
+  });
+
+  it('compiles again when a file is created after a failed compile, once for all environments', () => {
+    const {pluginDir, sourceFile} = makePlugin();
+    const compiler = makeCompiler(pluginDir);
+    const update = vi.spyOn(compiler, 'update');
+    const plugin = angularSandboxPlugin(pluginDir, pluginDeps(compiler));
+    const {update: hotUpdate} = hotUpdateFor(plugin, [sourceFile]);
+
+    expect(hotUpdate(sourceFile, 'create')).toBeUndefined();
+
+    update.mockImplementationOnce(() => {
+      throw new Error('Cannot find module');
+    });
+
+    expect(hotUpdate(sourceFile)).toEqual([]);
+    expect(callHotUpdate(plugin, {type: 'create', file: sourceFile, server: {}}, 'ssr')).toBeUndefined();
+    expect(hotUpdate(sourceFile, 'create')).toHaveLength(1);
+    expect(update).toHaveBeenCalledTimes(2);
   });
 
   it('publishes successful HMR output and disposes compiler with Vite', () => {
@@ -424,22 +445,17 @@ Service.ɵfac = i0.ɵɵngDeclareFactory({minVersion: '12.0.0', version: '21.2.18
     const plugin = angularSandboxPlugin(pluginDir, pluginDeps(compiler));
     const sourceModule = {id: sourceFile};
     const styleModule = {id: `\0virtual:mndw-angular-global-styles:${encodeURIComponent(pluginDir)}.js`};
-    const server = {
-      moduleGraph: {
-        idToModuleMap: new Map([[sourceFile, sourceModule]]),
-        getModuleById: vi.fn((id: string) => id === styleModule.id ? styleModule : undefined),
-        invalidateModule: vi.fn(),
-      },
-      config: {logger: {error: vi.fn()}},
+    const moduleGraph = {
+      idToModuleMap: new Map([[sourceFile, sourceModule]]),
+      getModuleById: vi.fn((id: string) => id === styleModule.id ? styleModule : undefined),
+      invalidateModule: vi.fn(),
     };
-    const handleHotUpdate = plugin.handleHotUpdate as unknown as (
-      context: {file: string; server: typeof server},
-    ) => unknown;
-    const affected = handleHotUpdate({file: sourceFile, server});
+    const server = {environments: {client: {moduleGraph}}, config: {logger: {error: vi.fn()}}};
+    const affected = callHotUpdate(plugin, {type: 'update', file: sourceFile, server});
     const transform = plugin.transform as (code: string, id: string) => {code: string} | null;
 
     expect(affected).toHaveLength(2);
-    expect(server.moduleGraph.invalidateModule).toHaveBeenCalledTimes(2);
+    expect(moduleGraph.invalidateModule).toHaveBeenCalledTimes(2);
     expect(transform('raw source', sourceFile)?.code).toContain('version = 2');
 
     const dispose = vi.spyOn(compiler, 'dispose');

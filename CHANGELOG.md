@@ -108,6 +108,9 @@ A part with nothing in it is left out.
   plugin from `mndw create --framework angular` stopped with `Cannot find module '@mndw/sdk/angular'`, and so did an
   import of `@mndw/ui-angular/forms`. Every subpath that a package lists in `exports` is found now, and a `"*"` entry
   in your own `paths` no longer hides the packages in `node_modules`.
+- `mndw dev` compiles a file, template or stylesheet that you add to an Angular plugin, whether you save it before or
+  after the file that uses it. It said `Cannot find module` until you saved the new file again. A deleted file is no
+  longer compiled.
 
 ## 0.8.0 — 2026-12-26
 

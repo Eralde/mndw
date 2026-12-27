@@ -25,11 +25,13 @@ const (
 // Application close codes of the event socket. They sit outside the 4001-4009 range that the plugin backend
 // sockets use, and the reason carries the same name as the code.
 const (
-	CloseSubscriberLimit websocket.StatusCode = 4100
-	CloseSessionEnded    websocket.StatusCode = 4101
+	CloseSubscriberLimit    websocket.StatusCode = 4100
+	CloseSessionEnded       websocket.StatusCode = 4101
+	CloseSubscriberOverflow websocket.StatusCode = 4102
 
-	CloseReasonSubscriberLimit = "SUBSCRIBER_LIMIT"
-	CloseReasonSessionEnded    = "SESSION_ENDED"
+	CloseReasonSubscriberLimit    = "SUBSCRIBER_LIMIT"
+	CloseReasonSessionEnded       = "SESSION_ENDED"
+	CloseReasonSubscriberOverflow = "SUBSCRIBER_OVERFLOW"
 )
 
 // Sessions tracks the open event sockets of each device session so a logout can close them: the socket is
@@ -379,6 +381,8 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 			return
 		case event, ok := <-state.liveEvents:
 			if !ok {
+				_ = connection.Close(CloseSubscriberOverflow, CloseReasonSubscriberOverflow)
+
 				return
 			}
 

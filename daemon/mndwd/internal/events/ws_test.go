@@ -633,6 +633,77 @@ func TestWebSocketClosesWithOwnCodeAtSubscriberLimit(t *testing.T) {
 	assertClose(t, err, 4100, "SUBSCRIBER_LIMIT")
 }
 
+func TestWebSocketClosesWithOwnCodeAtSubscriberOverflow(t *testing.T) {
+	for _, testCase := range []struct {
+		name    string
+		backend bool
+	}{
+		{name: "browser"},
+		{name: "backend", backend: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			bus := NewBus()
+			var handler http.Handler
+
+			if testCase.backend {
+				handler = NewWebSocketHandler(bus, nil, WithBackendEventGrant("demo", []string{"net"}))
+			} else {
+				handler = NewWebSocketHandler(bus, func(*http.Request) bool { return true })
+			}
+
+			server := newWebSocketTestServer(t, handler)
+
+			t.Cleanup(server.Close)
+
+			connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			t.Cleanup(func() { _ = connection.CloseNow() })
+
+			writeFrame(t, connection, `{"type":"subscribe","topics":["net"]}`)
+
+			if hello := readFrame(t, connection); hello.Type != "hello" {
+				t.Fatalf("first frame = %#v, want hello", hello)
+			}
+
+			waitForSubscriber(t, bus)
+
+			payload := make([]byte, 4096)
+			payload[0] = '"'
+
+			for index := 1; index < len(payload)-1; index++ {
+				payload[index] = 'x'
+			}
+
+			payload[len(payload)-1] = '"'
+
+			for index := range 4096 {
+				bus.Publish(Event{
+					ID:      fmt.Sprintf("overflow-%d", index),
+					Ts:      int64(index),
+					Topic:   "net.overflow",
+					Source:  "internal",
+					Payload: payload,
+				})
+			}
+
+			var closeErr error
+
+			for {
+				_, _, closeErr = readWithin(connection)
+
+				if closeErr != nil {
+					break
+				}
+			}
+
+			assertClose(t, closeErr, CloseSubscriberOverflow, CloseReasonSubscriberOverflow)
+		})
+	}
+}
+
 func TestWebSocketBackendGrantIntersectionControlsLiveReplayHistoryAndSubscribeAck(t *testing.T) {
 	cases := []struct {
 		name          string

@@ -1,7 +1,9 @@
 package eventsocket
 
 import (
+	"errors"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -94,7 +96,17 @@ func (r *Reconciler) Reconcile(plugins []*registry.Plugin) {
 		want, exists := desired[pluginID]
 
 		if exists && slices.Equal(server.topics, want.topics) && server.path == want.path {
-			continue
+			_, err := os.Lstat(server.path)
+
+			if err == nil {
+				continue
+			}
+
+			if !errors.Is(err, os.ErrNotExist) {
+				r.logger.Warn("event socket inspect failed", "plugin", pluginID, "error", err)
+
+				continue
+			}
 		}
 
 		if err := server.Close(); err != nil {
@@ -137,17 +149,44 @@ func (r *Reconciler) Close() {
 
 	r.mu.Lock()
 
-	defer r.mu.Unlock()
+	if r.closed {
+		r.mu.Unlock()
+
+		return
+	}
 
 	r.closed = true
+	servers := r.servers
+	r.servers = make(map[string]*Server)
 
-	for pluginID, server := range r.servers {
-		if err := server.Close(); err != nil {
-			r.logger.Warn("event socket close failed", "plugin", pluginID, "error", err)
-		}
-
-		delete(r.servers, pluginID)
+	type closeResult struct {
+		pluginID string
+		err      error
 	}
+
+	results := make(chan closeResult, len(servers))
+	var workers sync.WaitGroup
+
+	for pluginID, server := range servers {
+		workers.Add(1)
+
+		go func(pluginID string, server *Server) {
+			defer workers.Done()
+
+			results <- closeResult{pluginID: pluginID, err: server.Close()}
+		}(pluginID, server)
+	}
+
+	workers.Wait()
+	close(results)
+
+	for result := range results {
+		if result.err != nil {
+			r.logger.Warn("event socket close failed", "plugin", result.pluginID, "error", result.err)
+		}
+	}
+
+	r.mu.Unlock()
 }
 
 func eventTopics(capabilities []string) []string {

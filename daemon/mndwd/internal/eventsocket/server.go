@@ -27,18 +27,19 @@ const (
 )
 
 type Server struct {
-	path      string
-	pluginID  string
-	topics    []string
-	bus       *events.Bus
-	logger    *slog.Logger
-	sessions  *events.Sessions
-	listener  net.Listener
-	http      *http.Server
-	serveDone chan struct{}
-	mu        sync.Mutex
-	closeOnce sync.Once
-	closeErr  error
+	path       string
+	pluginID   string
+	topics     []string
+	bus        *events.Bus
+	logger     *slog.Logger
+	sessions   *events.Sessions
+	listener   net.Listener
+	socketInfo os.FileInfo
+	http       *http.Server
+	serveDone  chan struct{}
+	mu         sync.Mutex
+	closeOnce  sync.Once
+	closeErr   error
 
 	// handlers counts the WebSocket handlers in flight. closing is guarded by mu so a handler never joins the
 	// WaitGroup after Close started waiting on it.
@@ -95,14 +96,29 @@ func (s *Server) Start() error {
 		return err
 	}
 
-	listener, err := net.Listen("unix", s.path)
+	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: s.path, Net: "unix"})
 	if err != nil {
 		return fmt.Errorf("listen on event socket: %w", err)
 	}
 
+	listener.SetUnlinkOnClose(false)
+
+	socketInfo, err := os.Lstat(s.path)
+	if err != nil {
+		_ = listener.Close()
+
+		return fmt.Errorf("inspect bound event socket: %w", err)
+	}
+
+	if socketInfo.Mode()&os.ModeSocket == 0 {
+		_ = listener.Close()
+
+		return errors.New("event socket path changed while binding")
+	}
+
 	if err := os.Chmod(s.path, 0o600); err != nil {
 		_ = listener.Close()
-		_ = os.Remove(s.path)
+		_ = removeOwnedSocketPath(s.path, socketInfo)
 
 		return fmt.Errorf("secure event socket: %w", err)
 	}
@@ -126,6 +142,7 @@ func (s *Server) Start() error {
 		BaseContext:       func(net.Listener) context.Context { return baseContext },
 	}
 	s.listener = listener
+	s.socketInfo = socketInfo
 	s.http = httpServer
 	s.cancelBase = cancelBase
 
@@ -190,7 +207,7 @@ func (s *Server) Close() error {
 		// http.Server.Close does not touch upgraded connections.
 		s.sessions.End(s.pluginID)
 
-		if err := os.Remove(s.path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		if err := removeOwnedSocketPath(s.path, s.socketInfo); err != nil {
 			s.closeErr = fmt.Errorf("remove event socket: %w", err)
 		}
 
@@ -200,6 +217,27 @@ func (s *Server) Close() error {
 	})
 
 	return s.closeErr
+}
+
+func removeOwnedSocketPath(path string, expected os.FileInfo) error {
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	if expected == nil || info.Mode()&os.ModeSocket == 0 || !os.SameFile(info, expected) {
+		return nil
+	}
+
+	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+
+	return nil
 }
 
 // drainHandlers waits for the handlers to send their close frame; after the drain time it cancels their context,

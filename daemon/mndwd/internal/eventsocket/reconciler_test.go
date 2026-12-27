@@ -217,6 +217,197 @@ func TestReconcilerOpensOnlyStandaloneEnabledServicesWithEventGrants(t *testing.
 	}
 }
 
+func TestReconcilerRestartsSocketWhenItsFileWasDeleted(t *testing.T) {
+	runtimeRoot := eventSocketTestDir(t)
+	reconciler := NewReconciler(runtimeRoot, events.NewBus(), nil)
+
+	t.Cleanup(reconciler.Close)
+
+	plugin := eventServicePlugin(t, "demo", []string{"events:wan"}, "", true)
+
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	path := eventSocketPath(runtimeRoot, plugin.Name)
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove event socket file: %v", err)
+	}
+
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("reconciled event socket info = %v, error = %v; want a socket", info, err)
+	}
+
+	_, transport, hello := subscribeToEventSocket(t, path, []string{"wan"})
+
+	defer transport.CloseIdleConnections()
+
+	if !slices.Equal(hello.Topics, []string{"wan"}) {
+		t.Fatalf("reopened socket topics = %v, want [wan]", hello.Topics)
+	}
+}
+
+func TestReconcilerRetriesAfterSocketStartFailure(t *testing.T) {
+	runtimeRoot := eventSocketTestDir(t)
+	plugin := eventServicePlugin(t, "demo", []string{"events:wan"}, "", true)
+	path := eventSocketPath(runtimeRoot, plugin.Name)
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("create event socket directory: %v", err)
+	}
+
+	blocker, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatalf("bind blocking socket: %v", err)
+	}
+
+	blockerInfo, err := os.Lstat(path)
+	if err != nil {
+		t.Fatalf("inspect blocking socket: %v", err)
+	}
+
+	reconciler := NewReconciler(runtimeRoot, events.NewBus(), nil)
+
+	t.Cleanup(reconciler.Close)
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	// Dialing alone cannot tell the blocking socket from a replacement served by our own server.
+	afterInfo, err := os.Lstat(path)
+	if err != nil || !os.SameFile(blockerInfo, afterInfo) {
+		t.Fatalf("blocking socket was replaced after failed reconcile, error = %v", err)
+	}
+
+	if err := blocker.Close(); err != nil {
+		t.Fatalf("close blocking socket: %v", err)
+	}
+
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("reconciled event socket info = %v, error = %v; want a socket", info, err)
+	}
+
+	_, transport, hello := subscribeToEventSocket(t, path, []string{"wan"})
+
+	defer transport.CloseIdleConnections()
+
+	if !slices.Equal(hello.Topics, []string{"wan"}) {
+		t.Fatalf("reopened socket topics = %v, want [wan]", hello.Topics)
+	}
+}
+
+func TestReconcilerLeavesRegularFileAtSocketPath(t *testing.T) {
+	runtimeRoot := eventSocketTestDir(t)
+	plugin := eventServicePlugin(t, "demo", []string{"events:wan"}, "", true)
+	path := eventSocketPath(runtimeRoot, plugin.Name)
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatalf("create event socket directory: %v", err)
+	}
+
+	const contents = "keep this file"
+
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatalf("create regular file at event socket path: %v", err)
+	}
+
+	reconciler := NewReconciler(runtimeRoot, events.NewBus(), nil)
+
+	t.Cleanup(reconciler.Close)
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	data, err := os.ReadFile(path)
+	if err != nil || string(data) != contents {
+		t.Fatalf("regular file after reconcile = %q, error = %v; want unchanged contents", data, err)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove blocked regular file: %v", err)
+	}
+
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove owned socket before replacement: %v", err)
+	}
+
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatalf("replace lost socket with a regular file: %v", err)
+	}
+
+	reconciler.Reconcile(nil)
+
+	data, err = os.ReadFile(path)
+	if err != nil || string(data) != contents {
+		t.Fatalf("regular file after server close = %q, error = %v; want unchanged contents", data, err)
+	}
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove regular file before reopening: %v", err)
+	}
+
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	if err := os.Remove(path); err != nil {
+		t.Fatalf("remove owned socket before foreign socket: %v", err)
+	}
+
+	foreign, err := net.Listen("unix", path)
+	if err != nil {
+		t.Fatalf("bind foreign socket: %v", err)
+	}
+
+	defer foreign.Close()
+
+	reconciler.Reconcile(nil)
+
+	info, err := os.Lstat(path)
+	if err != nil || info.Mode()&os.ModeSocket == 0 {
+		t.Fatalf("foreign socket after server close = %v, error = %v; want it kept", info, err)
+	}
+}
+
+func TestReconcilerClosesBusyServersInParallel(t *testing.T) {
+	runtimeRoot := eventSocketTestDir(t)
+	reconciler := NewReconciler(runtimeRoot, events.NewBus(), nil)
+
+	plugins := []*registry.Plugin{
+		eventServicePlugin(t, "first", []string{"events:wan"}, "", true),
+		eventServicePlugin(t, "second", []string{"events:wan"}, "", true),
+		eventServicePlugin(t, "third", []string{"events:wan"}, "", true),
+	}
+
+	reconciler.Reconcile(plugins)
+
+	for _, server := range reconciler.servers {
+		server.drainTimeout = time.Second
+	}
+
+	transports := make([]*http.Transport, 0, len(plugins))
+
+	for _, plugin := range plugins {
+		_, transport, _ := subscribeToEventSocket(t, eventSocketPath(runtimeRoot, plugin.Name), []string{"wan"})
+		transports = append(transports, transport)
+	}
+
+	for _, transport := range transports {
+		defer transport.CloseIdleConnections()
+	}
+
+	started := time.Now()
+
+	reconciler.Close()
+
+	elapsed := time.Since(started)
+
+	if elapsed >= 2500*time.Millisecond {
+		t.Fatalf("closing three busy event sockets took %s, want under 2.5s (one drain interval plus CI margin)", elapsed)
+	}
+}
+
 func TestReconcilerOpensNothingAfterClose(t *testing.T) {
 	runtimeRoot := eventSocketTestDir(t)
 	reconciler := NewReconciler(runtimeRoot, events.NewBus(), nil)

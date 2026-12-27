@@ -6,8 +6,9 @@ Origin or device login session is used on this Unix socket.
 
 ## Grants and subscriptions
 
-The daemon intersects each requested topic filter with the plugin's declared event grants. A topic prefix matches that
-topic and descendants at dot boundaries. `*` requests all topics; the daemon narrows it to the granted prefixes.
+The daemon intersects each requested topic filter with the plugin's declared event grants. A capability such as
+`events:wan,wifi` grants both comma-separated topic roots. A topic prefix matches that topic and descendants at dot
+boundaries. `*` requests all topics; the daemon narrows it to the granted prefixes.
 
 ```json
 {"type":"subscribe","topics":["mws","auth"]}
@@ -41,8 +42,8 @@ reading known frames.
 ## Replay and delivery
 
 The daemon keeps the newest 1024 events. Each subscriber has a 64-event live queue. When it fills, the daemon closes that
-subscription; reconnect and replay after the last delivered event to recover retained events. Replay uses pages of up to
-500 events and returns `hasMore` while another page is available.
+subscription with code `4102` (`SUBSCRIBER_OVERFLOW`); reconnect and replay after the last delivered event to recover
+retained events. Replay uses pages of up to 500 events and returns `hasMore` while another page is available.
 
 If the cursor is no longer in the ring, or the daemon restarted, replay answers `CURSOR_EXPIRED`. The backend should clear
 its cursor, resume live delivery, and read current state again because events may be missing.

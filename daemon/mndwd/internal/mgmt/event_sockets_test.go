@@ -291,7 +291,7 @@ func TestEventSocketsAreReconciledAfterAnInterruptedUpdateIsRepaired(t *testing.
 			t.Fatalf("restart status = %d, want 200", status)
 		}
 
-		if want := []string{"enabled 1.0.0"}; !reflect.DeepEqual(spy.seen, want) {
+		if want := []string{"enabled 1.0.0", "enabled 1.0.0"}; !reflect.DeepEqual(spy.seen, want) {
 			t.Fatalf("reconciles after the repair = %v, want %v", spy.seen, want)
 		}
 	})
@@ -311,4 +311,35 @@ func TestEventSocketsAreReconciledAfterAnInterruptedUpdateIsRepaired(t *testing.
 			t.Fatalf("reconciles after the repair = %v, want %v", spy.seen, want)
 		}
 	})
+}
+
+func TestEventSocketsAreReconciledBeforeRestartStartsService(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	handler, spy, post := newEventSocketHarness(t, runtime)
+	grant := []string{"events:restart"}
+
+	setInstalledEventGrant(t, handler, grant)
+
+	var grantsAtStart [][]string
+	runtime.startHook = func(*registry.Plugin) {
+		if len(spy.grants) == 0 {
+			grantsAtStart = append(grantsAtStart, nil)
+
+			return
+		}
+
+		grantsAtStart = append(grantsAtStart, append([]string(nil), spy.grants[len(spy.grants)-1]...))
+	}
+
+	if status := post("/api/mgmt/restart"); status != http.StatusOK {
+		t.Fatalf("restart status = %d, want 200", status)
+	}
+
+	if want := []string{"enabled 1.0.0"}; !reflect.DeepEqual(spy.seen, want) {
+		t.Fatalf("reconciles before restart = %v, want %v", spy.seen, want)
+	}
+
+	if want := [][]string{grant}; !reflect.DeepEqual(grantsAtStart, want) {
+		t.Fatalf("grants observed at restart start = %v, want %v", grantsAtStart, want)
+	}
 }

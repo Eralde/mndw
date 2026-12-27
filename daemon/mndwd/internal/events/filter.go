@@ -60,7 +60,7 @@ func (f TopicFilter) Intersect(other TopicFilter) TopicFilter {
 	}
 
 	intersection := TopicFilter{prefixes: make([]string, 0, min(len(f.prefixes), len(other.prefixes)))}
-	seen := make(map[string]struct{}, len(f.prefixes)*len(other.prefixes))
+	seen := make(map[string]struct{})
 
 	for _, requested := range f.prefixes {
 		for _, granted := range other.prefixes {

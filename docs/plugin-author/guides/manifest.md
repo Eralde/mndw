@@ -109,7 +109,8 @@ The block follows these rules:
 The plugin still exports one `createInstance`. The host calls it with `ctx.kind === 'widget'` for a tile and with
 `ctx.kind === 'page'` for the page. Branch on `ctx.kind`; see the
 [frontend lifecycle guide](/guides/frontend-lifecycle#one-plugin-two-surfaces).
-The tile and the page share the plugin's backend and `storage.shared`; they keep separate `storage.instance` data.
+The tile and the page share the plugin's backend and `storage.shared` (stored on the device); they keep separate
+`storage.instance` data (stored in the browser).
 
 A widget plugin that gets a page changes `type` to `page`, adds `route`, and moves `size` under `widget`. Tiles
 users already placed stay on their dashboards. Adding or removing the `widget` block of an installed plugin goes through

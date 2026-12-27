@@ -124,9 +124,9 @@ declare a second name that does not exist on the router, record that name, then 
 
 ## Data between runs
 
-`mndw dev` keeps its data in the `.dev-data` folder inside the plugin folder: what the backend saved, the menu, the
-palette, which plugins are on, the access you granted, and plugins you uploaded. The next run continues with it. To
-delete it and start clean:
+`mndw dev` keeps its data in the `.dev-data` folder inside the plugin folder: what the backend saved, what the plugin
+keeps in `ctx.storage.shared`, the menu, the palette, which plugins are on, the access you granted, and plugins you
+uploaded. The next run continues with it. To delete it and start clean:
 
 ```sh
 npx mndw dev hello-widget --fresh
@@ -138,8 +138,14 @@ not kept.
 
 Only one `mndw dev` can run for a plugin at a time.
 
-`ctx.storage` is not in this folder. The browser keeps it for each address, so `localhost:5173` and
-`127.0.0.1:5173` have separate data, and `--fresh` does not delete it.
+`ctx.storage.instance` is not in this folder. The browser keeps it for each address, so `localhost:5173` and
+`127.0.0.1:5173` have separate data, and `--fresh` does not delete it. `ctx.storage.shared` is in the folder, so it is
+the same on both addresses and `--fresh` deletes it.
+
+`--fresh` does not clear the values that the browser itself still holds from before mndw 0.9, when `ctx.storage.shared`
+lived in the browser (`localStorage` keys that start with `mndw:plugin:<name>:shared:`). The first time the host finds
+the device without shared data, it copies those values to the device, so after `--fresh` they can come back. To start
+with nothing, also clear the site data of the address in the browser.
 
 ## Reload behavior
 

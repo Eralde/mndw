@@ -50,6 +50,15 @@ A part with nothing in it is left out.
   plugin will not undo its device settings.
 - MWS page, map settings: changing one signal level, the load threshold, the interval or a switch saves only that
   setting. Before, settings that had not loaded, or were out of date on an open page, could overwrite the saved ones.
+- Settings that plugins share between all your browsers (for example the MWS signal levels and load thresholds) are now
+  stored on the device, so a phone and a laptop show the same values. **After the update, open mndw first in the
+  browser that holds your settings.** Only the first browser's settings are moved to the device, even if it has none.
+  Settings in other browsers are not used, and you would have to set them again. Settings of a single widget or page
+  (such as which table columns are shown) stay in the browser.
+- If a plugin cannot save or read its settings on the device (no answer, no space left), mndw says so once per plugin
+  and page visit. If the device has no free space, plugins cannot read these settings until there is some. If a
+  browser's old values do not fit the device's limits (64 KB per plugin, 1 MB in all), mndw lists the plugins it left
+  out. Deleting a plugin together with its data now also removes its settings from the device.
 
 ### For plugin authors
 
@@ -57,6 +66,18 @@ A part with nothing in it is left out.
   Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
   See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how
   to find a violation and what to use instead, and [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9).
+- `ctx.storage.shared` is now stored on the device: one set per plugin, the same in every browser and for everyone who
+  signs in. `ctx.storage.instance` stays in the browser. The limits are 64 KiB and 256 keys per plugin, 128 bytes per
+  key and 1 MiB for all plugins. **A call can now reject, `get` and `keys` too**, with a `PluginStorageError` whose
+  `code` is `QUOTA`, `DEVICE_FULL`, `INVALID` or `UNAVAILABLE`. Catch it, and do not save defaults after a failed read.
+  mndw shows the person one warning per plugin and page visit, so the plugin should not show a second one. Three more
+  rules: for one key the write that reaches the device last wins, so read right before you write and change only what
+  the person changed; an open page is not told about a change from another browser, and `get` returns it when the last
+  read is more than 2 seconds old; and save when the person changes something, not in `unmount`, because at sign-out
+  that is too late (before, such a save worked). Text with a lone surrogate, which `localStorage` accepted, is now
+  refused with `INVALID`. Put a choice that belongs to one browser into `ctx.storage.instance`. See
+  [Where plugin data lives](https://eralde.github.io/mndw/guides/frontend-lifecycle#where-plugin-data-lives) and
+  [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#storage-shared-is-on-the-device).
 
 #### Added
 
@@ -104,8 +125,17 @@ A part with nothing in it is left out.
   without a translation mndw shows the text in the default language, then the one from the manifest. mndw 0.8 and older
   refuse a plugin whose manifest has this field.
 
+- `PluginStorageError` and `pluginStorageLimits` are exported from `@mndw/sdk`. `createTestPluginStorage({entries,
+  limits})` in `@mndw/sdk/testing` makes a test storage with values and, with `limits: 'device'`, the limits of the
+  device; give it to `createTestPluginContext` as `storage.shared`, to two contexts if you want to test two browsers.
+
 #### Changed
 
+- `createTestPluginContext` limits `storage.shared` as the device does: a test that stores more than 64 KiB or 256 keys,
+  or a key over 128 bytes, now fails with `QUOTA` or `INVALID`. `storage.instance` has no limits.
+- `mndw dev` keeps what the plugin stores in `ctx.storage.shared` in `.dev-data`, and `--fresh` deletes it. `--fresh`
+  does not clear the old values that the browser still holds from before; the browser copies them again at the next
+  start, so clear the site data of the address as well.
 - `mndw pack` now finishes the partly compiled code of Angular libraries (`@angular/forms`, `@mndw/ui-angular` and
   others) at build time. A plugin packed with an older CLI finishes it in the browser, which mndw 0.9 blocks, so pack
   such a plugin again.

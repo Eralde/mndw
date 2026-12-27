@@ -19,7 +19,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	rci "mndw.local/rci"
 	"mndwd/internal/authz"
 	"mndwd/internal/backend"

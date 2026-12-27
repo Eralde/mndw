@@ -10,7 +10,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"mndw.local/contracts/manifest"
+	"github.com/eralde/mndw/daemon/contracts-go/manifest"
 	"mndwd/internal/pluginhost/runner"
 )
 

@@ -24,7 +24,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"mndw.local/contracts/manifest"
+	"github.com/eralde/mndw/daemon/contracts-go/manifest"
 	"mndw.local/rcisock"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/runner"

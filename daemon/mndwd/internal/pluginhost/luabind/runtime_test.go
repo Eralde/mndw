@@ -20,8 +20,8 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/eralde/mndw/daemon/contracts-go/manifest"
 	lua "github.com/yuin/gopher-lua"
-	"mndw.local/contracts/manifest"
 	"mndw.local/rcisock"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/runner"

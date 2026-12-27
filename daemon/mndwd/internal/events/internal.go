@@ -1,7 +1,7 @@
 package events
 
 import (
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 type InternalPublisher struct {

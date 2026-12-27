@@ -1,4 +1,4 @@
-module mndw.local/contracts
+module github.com/eralde/mndw/daemon/contracts-go
 
 go 1.26
 

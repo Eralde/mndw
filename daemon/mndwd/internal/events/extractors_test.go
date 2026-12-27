@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 func extractedPayload[T any](t *testing.T, event *ExtractedEvent) T {

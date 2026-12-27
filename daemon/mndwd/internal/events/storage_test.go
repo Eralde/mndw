@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 func TestStorageMonitorThresholdTransitions(t *testing.T) {

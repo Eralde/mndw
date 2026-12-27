@@ -14,8 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	wire "github.com/eralde/mndw/daemon/contracts-go/manifest/internal/wire"
 	"golang.org/x/text/language"
-	wire "mndw.local/contracts/manifest/internal/wire"
 )
 
 type Type string

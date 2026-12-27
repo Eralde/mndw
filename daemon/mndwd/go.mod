@@ -5,9 +5,9 @@ go 1.26
 require (
 	dns-lookup-widget v0.0.0
 	github.com/coder/websocket v1.8.15
+	github.com/eralde/mndw/daemon/contracts-go v0.0.0
 	github.com/yuin/gopher-lua v1.1.2
 	golang.org/x/sys v0.34.0
-	mndw.local/contracts v0.0.0
 	mndw.local/httpsocket v0.0.0
 	mndw.local/rci v0.0.0
 	mndw.local/rcisock v0.0.0
@@ -17,7 +17,7 @@ require (
 
 replace dns-lookup-widget => ../../plugins/builtin/dns-lookup-widget/backend
 
-replace mndw.local/contracts => ../contracts-go
+replace github.com/eralde/mndw/daemon/contracts-go => ../contracts-go
 
 replace mndw.local/httpsocket => ../../packages/go-httpsocket
 

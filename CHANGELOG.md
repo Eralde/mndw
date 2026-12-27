@@ -18,9 +18,6 @@ A part with nothing in it is left out.
   longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
   client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest
   refresh interval is now 3 seconds (a saved 1 or 2 seconds counts as 3).
-- The Ports widget shows the port state again on a device that is not in router mode (an extender, for example): mndw
-  no longer asks such a device for IPoE and IPVC settings it does not have, which made the whole port read fail on
-  some firmware. If the widget cannot read the ports, it says so instead of showing gray ports.
 - The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
   or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
 - A plugin without its own styles (the Clock and TX/RX Traffic cards) no longer leaves an error in the browser console:
@@ -119,12 +116,6 @@ A part with nothing in it is left out.
 - A shell backend command that leaves a background process running no longer blocks its request forever. mndw waits up
   to 2 seconds after the command ends for the rest of its output, then sends what it has and writes a warning to the
   log. Start background work with `>/dev/null 2>&1 &` to get the answer at once.
-- `mndw dev` opens a plugin on `http://localhost:<port>` and `http://127.0.0.1:<port>` alike. On `localhost` it loaded
-  the shared libraries twice, once from each address, and the Angular starter failed with `NG0201`.
-- `mndw pack` and `mndw dev` now work for Angular plugins outside the mndw repository. With 0.7.0 and 0.8.0 even a new
-  plugin from `mndw create --framework angular` stopped with `Cannot find module '@mndw/sdk/angular'`, and so did an
-  import of `@mndw/ui-angular/forms`. Every subpath that a package lists in `exports` is found now, and a `"*"` entry
-  in your own `paths` no longer hides the packages in `node_modules`.
 - `mndw dev` compiles a file, template or stylesheet that you add to an Angular plugin, whether you save it before or
   after the file that uses it. It said `Cannot find module` until you saved the new file again. A deleted file is no
   longer compiled.
@@ -132,6 +123,30 @@ A part with nothing in it is left out.
   or yarn workspace. They said `Cannot find module` for every package, `@angular/core` included.
 - The C++ and Nim SDKs exit with a nonzero status when a shutdown callback throws during `remove`, so the person learns
   that the cleanup failed.
+
+## 0.8.1 — 2026-12-27
+
+### For users
+
+#### Fixed
+
+- The Ports widget shows the port state again on a device that is not in router mode (an extender, for example): mndw
+  no longer asks such a device for IPoE and IPVC settings it does not have, which made the whole port read fail on
+  some firmware. If the widget cannot read the ports, it says so instead of showing gray ports.
+
+### For plugin authors
+
+#### Fixed
+
+- `mndw pack` and `mndw dev` now work for Angular plugins outside the mndw repository. With 0.7.0 and 0.8.0 even a new
+  plugin from `mndw create --framework angular` could stop with `Cannot find module '@mndw/sdk/angular'`, and an
+  import of `@mndw/ui-angular/forms` always did. Every subpath that a package lists in `exports` is found now, and a
+  `"*"` entry in your own `paths` no longer hides the packages in `node_modules`.
+  ([2ce7805](https://github.com/Eralde/mndw/commit/2ce78051791178c8d3347488e38d04e358591553))
+- `mndw dev` opens a plugin on `http://localhost:<port>` and `http://127.0.0.1:<port>` alike. On `localhost` it loaded
+  the shared libraries twice, once from each address, and the Angular starter failed with `NG0201`. Now the page
+  loads them from its own address.
+  ([a54c979](https://github.com/Eralde/mndw/commit/a54c9797bb59fc744f72d3267edb55ecd5f38079))
 
 ## 0.8.0 — 2026-12-26
 

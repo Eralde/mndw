@@ -1,4 +1,13 @@
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -212,6 +221,30 @@ describe('createAngularCompiler', () => {
     writeFileSync(
       join(pluginDir, 'src/owner.ts'),
       'import {owner} from \'rxjs\';\nexport const value: \'plugin\' = owner;\n',
+    );
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).not.toThrow();
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it('finds a package that is installed in a folder above the plugin', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'mndw-angular-compiler-test-'));
+    const pluginDir = join(workspace, 'plugin');
+    const hoisted = join(workspace, 'node_modules/hoisted');
+
+    temporaryDirectories.push(workspace);
+    renameSync(makePlugin(), pluginDir);
+    mkdirSync(hoisted, {recursive: true});
+    writeFileSync(join(hoisted, 'package.json'), JSON.stringify({name: 'hoisted', types: 'index.d.ts'}));
+    writeFileSync(join(hoisted, 'index.d.ts'), 'export declare const hoisted: number;\n');
+    writeFileSync(
+      join(pluginDir, 'src/hoisted.ts'),
+      'import {hoisted} from \'hoisted\';\nexport const value = hoisted;\n',
     );
 
     const compiler = createAngularCompiler(pluginDir);

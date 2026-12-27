@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {tmpdir} from 'node:os';
-import {isAbsolute, join, posix, relative, resolve, sep} from 'node:path';
+import {dirname, isAbsolute, join, posix, relative, resolve, sep} from 'node:path';
 
 import {
   type CompilerOptions,
@@ -327,25 +327,37 @@ function stageSources(
 
 /**
  * Makes a folder that the staged plugin is compiled in. Node looks for a package in the closest `node_modules` and then
- * in each parent's, so three links at three depths find a package in the plugin's own packages first, then the
- * compiler's, then the workspace library's. The compiler then applies the rules a real install has to every package
- * (`exports`, `typesVersions`, `types`), not a path pattern that knows none of them.
+ * in each parent's, so one link per level, from the outermost in, finds a package in the plugin's own packages first,
+ * then in those of the folders above it, then the compiler's, then the workspace library's. The compiler then applies
+ * the rules a real install has to every package (`exports`, `typesVersions`, `types`), not a path pattern that knows
+ * none of them.
  */
 function linkPackageFolders(stageRoot: string, pluginDir: string, library: string | undefined): string {
-  const compilerLevel = join(stageRoot, 'compiler');
-  const staging = join(compilerLevel, 'plugin');
+  const ancestors: string[] = [];
 
-  mkdirSync(staging, {recursive: true});
+  for (let folder = resolve(pluginDir);; folder = dirname(folder)) {
+    ancestors.unshift(join(folder, 'node_modules'));
 
-  const links: ReadonlyArray<readonly [string | undefined, string]> = [
-    [library === undefined ? undefined : join(library, 'node_modules'), stageRoot],
-    [COMPILER_NODE_MODULES, compilerLevel],
-    [resolve(pluginDir, 'node_modules'), staging],
+    if (dirname(folder) === folder) {
+      break;
+    }
+  }
+
+  const targets = [
+    library === undefined ? undefined : join(library, 'node_modules'),
+    COMPILER_NODE_MODULES,
+    ...ancestors,
   ];
 
-  for (const [target, folder] of links) {
+  let staging = stageRoot;
+
+  for (const target of targets) {
     if (target !== undefined && existsSync(target)) {
-      symlinkSync(target, join(folder, 'node_modules'), 'junction');
+      symlinkSync(target, join(staging, 'node_modules'), 'junction');
+
+      staging = join(staging, 'in');
+
+      mkdirSync(staging);
     }
   }
 

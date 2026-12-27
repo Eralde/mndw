@@ -111,6 +111,8 @@ A part with nothing in it is left out.
 - `mndw dev` compiles a file, template or stylesheet that you add to an Angular plugin, whether you save it before or
   after the file that uses it. It said `Cannot find module` until you saved the new file again. A deleted file is no
   longer compiled.
+- `mndw pack` and `mndw dev` find the packages of an Angular plugin that are installed in a folder above it, as in an npm
+  or yarn workspace. They said `Cannot find module` for every package, `@angular/core` included.
 
 ## 0.8.0 — 2026-12-26
 

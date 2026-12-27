@@ -34,9 +34,11 @@ A part with nothing in it is left out.
   plugin from `mndw create --framework angular` could stop with `Cannot find module '@mndw/sdk/angular'`, and an
   import of `@mndw/ui-angular/forms` always did. Every subpath that a package lists in `exports` is found now, and a
   `"*"` entry in your own `paths` no longer hides the packages in `node_modules`.
+  ([2ce7805](https://github.com/Eralde/mndw/commit/2ce78051791178c8d3347488e38d04e358591553))
 - `mndw dev` opens a plugin on `http://localhost:<port>` and `http://127.0.0.1:<port>` alike. On `localhost` it loaded
   the shared libraries twice, once from each address, and the Angular starter failed with `NG0201`. Now the page
   loads them from its own address.
+  ([a54c979](https://github.com/Eralde/mndw/commit/a54c9797bb59fc744f72d3267edb55ecd5f38079))
 
 ## 0.8.0 — 2026-12-26
 

@@ -646,6 +646,29 @@ describe('Header menu flush on logout', () => {
   });
 });
 
+describe('Header plugin data flush on logout', () => {
+  it('sends queued plugin data before logging out', async () => {
+    const target = document.createElement('div');
+    const services = createHostServices();
+
+    vi.spyOn(services.leaveGuards, 'requestLogout').mockResolvedValue(true);
+    vi.spyOn(services.sharedStorage, 'flush').mockImplementation(() => {
+      events.push('storage-flush');
+
+      return Promise.resolve();
+    });
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(services)});
+
+    target.querySelector('.mndw-header__logout')?.dispatchEvent(new Event('click', {bubbles: true}));
+    await vi.waitFor(() => expect(logout).toHaveBeenCalledTimes(1));
+
+    expect(events).toEqual(['storage-flush', 'logout-start']);
+    void unmount(component);
+  });
+});
+
 describe('Header menu flush timeout', () => {
   it('does not wait beyond the cap when the device is unreachable', async () => {
     vi.useFakeTimers();

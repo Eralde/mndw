@@ -1,6 +1,19 @@
 // @vitest-environment happy-dom
 import {describe, expect, it, vi} from 'vitest';
-import {createHostServices} from './host-services.js';
+import {type HostServices, createHostServices} from './host-services.js';
+import {DeviceSharedStorage} from './services/plugin-shared-storage.js';
+import {applyPluginListSnapshot} from './runtime/plugin-load-state.svelte.js';
+import type {PluginListEntry} from './runtime/plugin-types.js';
+import {resetToLogin} from './state/app.svelte.js';
+
+/** A save that is too big for a plugin: the call fails and the host warns about the plugin. */
+async function overQuota(services: HostServices, name: string): Promise<void> {
+  try {
+    await new DeviceSharedStorage(services.sharedStorage, name).set('k', 'x'.repeat(70_000));
+  } catch {
+    // The test looks at the warning.
+  }
+}
 
 function requestUrl(input: RequestInfo | URL): string {
   if (typeof input === 'string') {
@@ -177,5 +190,91 @@ describe('host service composition', () => {
       '/api/mgmt/service/list',
       '/api/mgmt/self-update/status',
     ]);
+  });
+});
+
+describe('shared plugin storage in the service graph', () => {
+  it('forgets the data when the app goes back to login', () => {
+    const services = createHostServices();
+    const reset = vi.spyOn(services.sharedStorage, 'reset');
+
+    resetToLogin(services.toast);
+
+    expect(reset).toHaveBeenCalledTimes(1);
+  });
+
+  it('names a plugin in its warnings by the label of the list, or by its name when it is not listed', async () => {
+    const services = createHostServices();
+    const listed = {
+      type: 'widget',
+      name: 'network-tools',
+      version: '1.0.0',
+      label: 'Network Tools',
+      entry: 'index.js',
+      source: 'upload',
+      approval: 'approved',
+      enabled: true,
+      size: {w: 4, h: 3},
+      backend: {routes: {}},
+    } as PluginListEntry;
+
+    applyPluginListSnapshot([listed]);
+
+    for (const name of ['network-tools', 'unlisted-tool']) {
+      await overQuota(services, name);
+    }
+
+    expect(services.toast.toasts.map((toast) => toast.message)).toEqual([
+      expect.stringContaining('Network Tools'),
+      expect.stringContaining('unlisted-tool'),
+    ]);
+  });
+
+  it('names a loaded plugin by the label of its manifest', async () => {
+    const services = createHostServices();
+    const entry = {
+      type: 'widget',
+      name: 'loaded-tool',
+      version: '1.0.0',
+      label: 'Loaded Tool',
+      entry: 'index.js',
+      source: 'upload',
+      approval: 'approved',
+      enabled: true,
+      size: {w: 4, h: 3},
+      backend: {routes: {}},
+    } as PluginListEntry;
+
+    applyPluginListSnapshot([]);
+    services.registry.register({entry, module: {} as never});
+
+    await overQuota(services, 'loaded-tool');
+
+    expect(services.toast.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining('Loaded Tool')]);
+  });
+
+  it('names a plugin that is not loaded by its translated name from the list', async () => {
+    const services = createHostServices();
+    const listed = {
+      type: 'widget',
+      name: 'off-tool',
+      version: '1.0.0',
+      label: 'Off Tool',
+      entry: 'index.js',
+      source: 'upload',
+      approval: 'approved',
+      enabled: false,
+      size: {w: 4, h: 3},
+      backend: {routes: {}},
+      i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
+      names: {ru: {label: 'Выключенный'}},
+    } as PluginListEntry;
+
+    applyPluginListSnapshot([listed]);
+
+    await services.locale.setLocale('ru');
+    await overQuota(services, 'off-tool');
+
+    expect(services.toast.toasts.map((toast) => toast.message)).toEqual([expect.stringContaining('Выключенный')]);
   });
 });

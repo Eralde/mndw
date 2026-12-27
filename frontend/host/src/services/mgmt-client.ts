@@ -18,8 +18,10 @@ import {
   MGMT_MENU_URL,
   MGMT_MUTATION_TIMEOUT_MS,
   MGMT_PALETTE_URL,
+  MGMT_PLUGIN_STORAGE_URL,
   MGMT_RESTART_URL,
   MGMT_RUNTIME_URL,
+  MGMT_STORAGE_WRITE_TIMEOUT_MS,
   MGMT_TELEMETRY_URL,
   MGMT_UPLOAD_URL,
 } from '../constants.js';
@@ -31,6 +33,18 @@ import type {PluginListEntry} from '../runtime/plugin-types.js';
 import {getDaemonLimits, rememberDaemonLimits} from './daemon-limits.js';
 import type {UserFacingDaemonErrorCode} from './daemon-error-code.generated.js';
 import {isNonEmptyString, isRecord} from './json.js';
+import {
+  type PluginStorageImport,
+  type PluginStorageImportResult,
+  type PluginStorageOperation,
+  type PluginStoragePatchResult,
+  type PluginStorageSnapshot,
+  decodePluginStorageImportResult,
+  decodePluginStoragePatchResult,
+  decodePluginStorageSnapshot,
+  decodePluginStorageStatus,
+  pluginStorageImportBody,
+} from './plugin-storage-schema.js';
 import {HostApiError, type RestClientOptions, createRestClient, malformedApiResponse} from './rest.js';
 import {
   type RepositoryCatalog,
@@ -110,6 +124,13 @@ export interface MenuWriteOptions {
   keepalive?: boolean;
 }
 
+export interface PluginStorageWriteOptions {
+  /** Lets the request outlive the page: used when the page is being left with a save still pending. */
+  keepalive?: boolean;
+  /** Ends the request early; the timeout still applies. */
+  signal?: AbortSignal;
+}
+
 export interface MenuIconUploadResult {
   icon: UploadedMenuIcon;
   /** False when the library held the same bytes already: the answer is the icon stored before. */
@@ -163,9 +184,29 @@ export interface MgmtClient {
   deleteMenuIcon(id: string): Promise<void>;
   getTelemetry(): Promise<{enabled: boolean}>;
   setTelemetry(enabled: boolean): Promise<void>;
+  /** Whether the device holds the plugins' shared data already (it is filled once, from the first browser). */
+  getPluginStorageStatus(): Promise<{filled: boolean}>;
+  /** Fills the device from this browser's values; a device that is filled already answers `CONFLICT`. */
+  importPluginStorage(plugins: PluginStorageImport, signal?: AbortSignal): Promise<PluginStorageImportResult>;
+  /** Every entry of one plugin's shared data, and the id of the file they came from. */
+  readPluginStorage(name: string, signal?: AbortSignal): Promise<PluginStorageSnapshot>;
+  /** Applies the operations in one write. An `id` the device does not hold any more answers `STALE`. */
+  patchPluginStorage(
+    name: string,
+    id: string,
+    operations: readonly PluginStorageOperation[],
+    options?: PluginStorageWriteOptions,
+  ): Promise<PluginStoragePatchResult>;
 }
 
-export type MgmtTimeoutKind = 'read' | 'mutation' | 'delete' | 'install' | 'repository-refresh' | 'repository-settings';
+export type MgmtTimeoutKind =
+  | 'read'
+  | 'mutation'
+  | 'delete'
+  | 'install'
+  | 'repository-refresh'
+  | 'repository-settings'
+  | 'storage-write';
 export type MutationOutcome = 'ok' | 'ambiguous' | 'rejected-maintenance' | 'error';
 
 function timeoutMs(kind: MgmtTimeoutKind): number {
@@ -180,12 +221,22 @@ function timeoutMs(kind: MgmtTimeoutKind): number {
       return MGMT_REPOSITORY_REFRESH_TIMEOUT_MS;
     case 'repository-settings':
       return MGMT_REPOSITORY_SETTINGS_TIMEOUT_MS;
+    case 'storage-write':
+      return MGMT_STORAGE_WRITE_TIMEOUT_MS;
     case 'install': {
       const known = getDaemonLimits();
 
       return known === undefined ? MGMT_INSTALL_TIMEOUT_MS : known.opkgTimeoutMs + MGMT_INSTALL_MARGIN_MS;
     }
   }
+}
+
+function requireDecoded<T>(value: T | undefined): T {
+  if (value === undefined) {
+    throw new Error('Malformed response');
+  }
+
+  return value;
 }
 
 function isNonNegativeInteger(value: unknown): value is number {
@@ -294,8 +345,10 @@ export function createMgmtClient(
 ): MgmtClient {
   const rest = createRestClient(fetchImpl, makeMgmtError, restOptions);
 
-  function timeout(kind: MgmtTimeoutKind): AbortSignal {
-    return makeSignal(kind);
+  function timeout(kind: MgmtTimeoutKind, extra?: AbortSignal): AbortSignal {
+    const limit = makeSignal(kind);
+
+    return extra === undefined ? limit : AbortSignal.any([limit, extra]);
   }
 
   async function expectNoContent(response: Response): Promise<void> {
@@ -708,6 +761,64 @@ export function createMgmtClient(
       );
 
       await expectNoContent(response);
+    },
+
+    async getPluginStorageStatus(): Promise<{filled: boolean}> {
+      const body = await rest.request(
+        MGMT_PLUGIN_STORAGE_URL,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          signal: timeout('read'),
+        },
+      );
+
+      return decodeWire((value) => requireDecoded(decodePluginStorageStatus(value)), body);
+    },
+
+    async importPluginStorage(plugins: PluginStorageImport, signal?: AbortSignal): Promise<PluginStorageImportResult> {
+      const body = await rest.request(
+        `${MGMT_PLUGIN_STORAGE_URL}/import`,
+        {
+          method: 'POST',
+          json: pluginStorageImportBody(plugins),
+          signal: timeout('storage-write', signal),
+        },
+      );
+
+      return decodeWire((value) => requireDecoded(decodePluginStorageImportResult(value)), body);
+    },
+
+    async readPluginStorage(name: string, signal?: AbortSignal): Promise<PluginStorageSnapshot> {
+      const body = await rest.request(
+        `${MGMT_PLUGIN_STORAGE_URL}/${encodeURIComponent(name)}`,
+        {
+          method: 'GET',
+          cache: 'no-store',
+          signal: timeout('read', signal),
+        },
+      );
+
+      return decodeWire((value) => requireDecoded(decodePluginStorageSnapshot(value)), body);
+    },
+
+    async patchPluginStorage(
+      name: string,
+      id: string,
+      operations: readonly PluginStorageOperation[],
+      options?: PluginStorageWriteOptions,
+    ): Promise<PluginStoragePatchResult> {
+      const body = await rest.request(
+        `${MGMT_PLUGIN_STORAGE_URL}/${encodeURIComponent(name)}`,
+        {
+          method: 'PATCH',
+          json: {id, ops: operations},
+          ...(options?.keepalive === true ? {keepalive: true} : {}),
+          signal: timeout('storage-write', options?.signal),
+        },
+      );
+
+      return decodeWire((value) => requireDecoded(decodePluginStoragePatchResult(value)), body);
     },
   };
 }

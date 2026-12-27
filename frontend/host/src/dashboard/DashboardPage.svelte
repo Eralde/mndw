@@ -68,6 +68,7 @@ const pluginContextServices = {
   tickerPool: services.tickerPool,
   overlayRuntime: services.overlayRuntime,
   toast: services.toast,
+  sharedStorage: services.sharedStorage,
   navigation: services.router.navigation,
 };
 

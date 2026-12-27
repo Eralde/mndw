@@ -605,6 +605,11 @@ async function remove(
     name,
     {kind: 'delete'},
     async () => {
+      // A browser's old values must reach the device before the data goes, or the next fill could bring them back.
+      if (deleteData) {
+        await services.sharedStorage.fill();
+      }
+
       const result = await client.deletePlugin(
         name,
         {

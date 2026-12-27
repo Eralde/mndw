@@ -99,6 +99,10 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     deleteMenuIcon: vi.fn().mockResolvedValue(undefined),
     getTelemetry: vi.fn().mockResolvedValue({enabled: false}),
     setTelemetry: vi.fn().mockResolvedValue(undefined),
+    getPluginStorageStatus: vi.fn().mockResolvedValue({filled: true}),
+    importPluginStorage: vi.fn(),
+    readPluginStorage: vi.fn(),
+    patchPluginStorage: vi.fn(),
   } as Mocked<MgmtClient>;
 }
 
@@ -231,9 +235,12 @@ describe('PluginManager', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    vi.spyOn(services.sharedStorage, 'fill').mockResolvedValue(undefined);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
+
     document.body.innerHTML = '';
 
     toast.clear();
@@ -1440,6 +1447,29 @@ describe('PluginManager', () => {
       );
       await vi.waitFor(() => expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull());
       expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('waits for the move of the old plugin data before it deletes with the data', async () => {
+      const client = clientWith([plugin()]);
+      const fill = deferred<void>();
+
+      const fillSpy = vi.spyOn(services.sharedStorage, 'fill').mockReturnValue(fill.promise);
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      await vi.waitFor(() => expect(client.getDeletePackages.mock.calls).toContainEqual(['network-tools']));
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+      await vi.waitFor(() => expect(fillSpy).toHaveBeenCalled());
+
+      expect(client.deletePlugin.mock.calls).toHaveLength(0);
+
+      fill.resolve(undefined);
+
+      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toHaveLength(1));
 
       void unmount(component);
     });

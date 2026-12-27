@@ -120,6 +120,7 @@ describe('initAuthenticated', () => {
     expect(loaded[0]?.catalogService).toBe(services.catalog);
     expect(loaded[0]?.getLocale?.()).toBe(services.locale.getLocale());
     expect(loaded[0]?.toast).toBe(services.toast);
+    expect(loaded[0]?.sharedStorage).toBe(services.sharedStorage);
     expect(services.toast.info('after login')).not.toBe(0);
     expect(routedRegistry).toBe(services.registry);
     expect(fetchDeviceInfo).toHaveBeenCalledWith(services.mgmtClient, services.rci);
@@ -136,6 +137,7 @@ describe('initAuthenticated', () => {
     expect(loadSandboxPlugin).toHaveBeenCalledWith(expect.objectContaining({
       ...sandboxVirtualImports,
       registry: expect.anything(),
+      pluginContextServices: expect.objectContaining({sharedStorage: services.sharedStorage}),
     }));
     expect(setupSandboxHmr).toHaveBeenCalledTimes(1);
 

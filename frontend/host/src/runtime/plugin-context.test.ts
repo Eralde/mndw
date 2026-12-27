@@ -36,7 +36,8 @@ vi.mock('../services/rci.service.js', () => ({
     },
   }),
 }));
-vi.mock('../services/storage.service.js', () => ({
+vi.mock('../services/storage.service.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/storage.service.js')>(),
   ScopedPluginStorage: class {
     constructor(_prefix: string) {}
   },
@@ -1099,6 +1100,38 @@ describe('plugin RCI facade', () => {
     await expect(ctx.device.rci.query({path: 'show.version'})).resolves.toBe(response);
 
     expect(driver.queue).toHaveBeenCalledWith({path: 'show.version'}, undefined);
+  });
+});
+
+describe('plugin storage', () => {
+  it('serves shared storage from the device service under the plugin name, and keeps instance storage separate', async () => {
+    const get = vi.fn(() => Promise.resolve('stored'));
+    const set = vi.fn(() => Promise.resolve());
+    const remove = vi.fn(() => Promise.resolve());
+    const sharedStorage = {
+      get,
+      set,
+      delete: remove,
+      keys: vi.fn(() => Promise.resolve(['k'])),
+      noteFailure: vi.fn(),
+    } as unknown as PluginContextServices['sharedStorage'];
+    const {context: ctx} = createPluginContext({
+      entry: widgetEntry(),
+      instanceId: 'demo:1',
+      hostInfo,
+      deviceInfo,
+      services: {sharedStorage},
+    });
+
+    await expect(ctx.storage.shared.get('k')).resolves.toBe('stored');
+    await ctx.storage.shared.set('k', 'v');
+    await ctx.storage.shared.delete('k');
+    await expect(ctx.storage.shared.keys()).resolves.toEqual(['k']);
+
+    expect(get).toHaveBeenCalledWith('demo', 'k');
+    expect(set).toHaveBeenCalledWith('demo', 'k', 'v');
+    expect(remove).toHaveBeenCalledWith('demo', 'k');
+    expect(ctx.storage.instance).not.toBe(ctx.storage.shared);
   });
 });
 

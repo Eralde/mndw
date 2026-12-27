@@ -166,6 +166,18 @@ describe('loadPlugins', () => {
     expect(assetRevision(widget('revisioned', {installedAt}))).toBe(`1.0.0@${installedAt}`);
   });
 
+  it('starts the move of the old plugin data with the list and does not wait for it', async () => {
+    const entries = [widget('a'), widget('b')];
+    const fill = vi.fn(() => new Promise<void>(() => {}));
+    const h = harness(entries);
+
+    await loadPlugins({...h, sharedStorage: {fill}});
+
+    expect(fill).toHaveBeenCalledTimes(1);
+    expect(fill).toHaveBeenCalledWith(entries);
+    expect(h.importModule).toHaveBeenCalledTimes(2);
+  });
+
   it('separates asset, stylesheet, and catalog cache identities by install time', async () => {
     const firstInstalledAt = '2026-09-01T09:30:00Z';
     const secondInstalledAt = '2026-09-02T09:30:00Z';

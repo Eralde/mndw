@@ -586,6 +586,14 @@
     "message": "A plugin was updated. Reload the page to use the new version.",
     "reload": "Reload"
   },
+  "plugin-storage": {
+    "save-failed": "“{label}” could not save its settings on the device.",
+    "read-failed": "“{label}” could not read its settings from the device.",
+    "quota": "“{label}” could not save its settings: it has used all the space mndw gives one plugin (64 KB).",
+    "device-full": "“{label}” could not save its settings: there is no space left for plugin data on the device.",
+    "stale": "“{label}” was changed in another browser. Reload the page.",
+    "not-moved": "The saved data of {labels} in this browser could not be moved to the device. It stays in this browser until the next mndw version."
+  },
   "leave": {
     "error-title": "Leave this page?",
     "error-message": "The page could not check for unsaved changes. Leave anyway?",

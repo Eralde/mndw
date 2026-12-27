@@ -32,6 +32,7 @@ import {
 import {createPluginOverlayService} from '../services/overlay/overlay-manager.svelte.js';
 import type {ToastStore} from '../services/toast/toast.svelte.js';
 import {ScopedPluginStorage} from '../services/storage.service.js';
+import {DeviceSharedStorage} from '../services/plugin-shared-storage.js';
 import type {HostServices} from '../host-services.js';
 import type {LeaveGuardService} from '../services/leave-guard/leave-guard.service.js';
 import type {PluginListEntry} from './plugin-types.js';
@@ -95,6 +96,7 @@ export type PluginContextServices =
     | 'tickerPool'
     | 'overlayRuntime'
     | 'toast'
+    | 'sharedStorage'
   >
   & {
     navigation(): PluginNavigationRouter | undefined;
@@ -588,7 +590,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
           `${PLUGIN_STORAGE_PREFIX}:${entry.name}:instance:${instanceId}:`,
           entry.name,
         ),
-        shared: new ScopedPluginStorage(`${PLUGIN_STORAGE_PREFIX}:${entry.name}:shared:`, entry.name),
+        shared: new DeviceSharedStorage(services.sharedStorage, entry.name),
       },
     )),
     device: Object.freeze(Object.assign(

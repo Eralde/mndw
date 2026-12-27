@@ -2,7 +2,13 @@ import type {OverlayService} from '@mndw/sdk';
 import {type MgmtClient, createMgmtClient} from './services/mgmt-client.js';
 import {type PaletteService, createPaletteService} from './services/palette.service.js';
 import {type MenuStore, createMenuStore} from './layout/menu/menu-store.svelte.js';
-import {type PluginCatalogService, createPluginCatalogService} from './services/plugin-catalog.service.js';
+import {
+  type PluginCatalogService,
+  createPluginCatalogService,
+  getPluginListPresentation,
+  getPluginManifestPresentation,
+} from './services/plugin-catalog.service.js';
+import {PluginSharedStorageService} from './services/plugin-shared-storage.js';
 import {type LocaleService, createLocaleService} from './services/locale.service.svelte.js';
 import {type OpkgClient, createOpkgClient} from './services/opkg-client.js';
 import {type ServiceClient, createServiceClient} from './services/service-client.js';
@@ -40,6 +46,7 @@ import {type AppRouterService, createAppRouterService} from './router/create-app
 import {type SessionExpiry, createSessionExpiry} from './services/session-expiry.js';
 import type {RestClientOptions} from './services/rest.js';
 import {syncPlugins} from './runtime/plugin-loader.js';
+import {onResetToLogin} from './state/app.svelte.js';
 import {getPluginListSnapshot} from './runtime/plugin-load-state.svelte.js';
 import {dismissPluginReloadHint, showPluginReloadHint} from './runtime/plugin-reload-hint.js';
 import {HOST_VERSION} from './services/host-version.js';
@@ -87,6 +94,8 @@ export interface HostServices {
   overlay: OverlayService;
   hostOverlay: OverlayService;
   toast: ToastStore;
+  /** The shared data of plugins (`ctx.storage.shared`), kept on the device. */
+  sharedStorage: PluginSharedStorageService;
 }
 
 function createRouterWithLeaveGuards(hostOverlay: OverlayService): {
@@ -156,6 +165,26 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   const policies = createPoliciesService({rci: rci.driver, interfaces});
   const clients = createClientsService({rci: rci.driver, document: env.document});
 
+  const sharedStorage = new PluginSharedStorageService({
+    mgmtClient,
+    toast,
+    labelOf: (name) => {
+      const loaded = registry.get(name);
+
+      if (loaded !== undefined) {
+        return getPluginManifestPresentation(loaded.entry, loaded.catalog, locale.getLocale()).label;
+      }
+
+      // A plugin that is off is not loaded, but the list carries its translated names.
+      const listed = getPluginListSnapshot()?.find((entry) => entry.name === name);
+
+      return listed === undefined ? name : getPluginListPresentation(listed, locale.getLocale()).label;
+    },
+  });
+
+  // The data of the next login starts from the device, whichever way the app went back to the login form.
+  onResetToLogin(() => sharedStorage.reset());
+
   const runtimeEvents = createHostRuntimeEventsService({
     eventStream,
     listPlugins: () => mgmtClient.listPlugins(),
@@ -201,5 +230,6 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     overlay: uiOverlay,
     hostOverlay,
     toast,
+    sharedStorage,
   });
 }

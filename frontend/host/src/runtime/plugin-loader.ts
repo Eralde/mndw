@@ -3,6 +3,7 @@ import {MGMT_LIST_TIMEOUT_MS, MGMT_LIST_URL, PLUGIN_SOURCE_PATHS} from '../const
 import {appState, getAuthRunGeneration, getAuthRunSignal} from '../state/app.svelte.js';
 import {pristineFetch} from '../services/pristine-fetch.js';
 import {invalidatePluginStorage} from '../services/storage.service.js';
+import type {PluginSharedStorageService} from '../services/plugin-shared-storage.js';
 import {type PluginCatalogService, createPluginCatalogSource} from '../services/plugin-catalog.service.js';
 import {type PluginVersionMismatch, checkPluginVersions, readPluginLock} from './plugin-lock.js';
 import type {ToastStore} from '../services/toast/toast.svelte.js';
@@ -46,6 +47,8 @@ export interface LoaderDeps {
   pluginStylesheets: PluginStylesheets;
   /** The owning host graph's store; load failures and retries are announced there. */
   toast: ToastStore;
+  /** Starts the move of this browser's old plugin data to the device as soon as the plugin list is known. */
+  sharedStorage?: Pick<PluginSharedStorageService, 'fill'>;
   getLocale?: () => string;
   loadTimeoutMs?: number;
 }
@@ -600,6 +603,10 @@ export async function loadPlugins(deps: LoaderDeps): Promise<void> {
   }
 
   migratePageInstanceStorage(entries);
+
+  // The fill never rejects, and nothing here waits for it: only the plugins' own storage calls do.
+  void deps.sharedStorage?.fill(entries);
+
   applyPluginListSnapshot(entries);
   setPluginLoadListOutcome('ok');
 

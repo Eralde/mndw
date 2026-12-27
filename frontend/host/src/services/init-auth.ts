@@ -119,6 +119,7 @@ export async function initAuthenticated(
           tickerPool: services.tickerPool,
           overlayRuntime: services.overlayRuntime,
           toast: services.toast,
+          sharedStorage: services.sharedStorage,
           navigation: () => services.router.navigation(),
         },
       });
@@ -135,6 +136,7 @@ export async function initAuthenticated(
         getLocale: () => services.locale.getLocale(),
         pluginStylesheets: services.pluginStylesheets,
         toast: services.toast,
+        sharedStorage: services.sharedStorage,
       });
     }
 

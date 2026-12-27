@@ -91,7 +91,7 @@ function emptyIndex(expiresAt = '2027-06-18T10:00:00Z'): Buffer {
   }));
 }
 
-function versionIndex(archivePath: string, archiveBytes: Buffer): Buffer {
+function versionIndex(archivePath: string, archiveBytes: Buffer, yanked = false): Buffer {
   return Buffer.from(JSON.stringify({
     formatVersion: 1,
     repository: {name: 'Command test repository', homepage: 'https://example.org/plugins/'},
@@ -120,6 +120,7 @@ function versionIndex(archivePath: string, archiveBytes: Buffer): Buffer {
               .digest('hex'),
           },
         },
+        ...(yanked ? {yanked: {reason: 'Withdrawn release', security: true}} : {}),
       }],
     }],
   }));
@@ -204,9 +205,31 @@ describe('repository commands', () => {
     await runCommand(['repo', 'verify', root, '--key', TEST_PUBLIC]);
 
     expect(output.mock.calls.map(([chunk]) => String(chunk)).join(''))
-      .toContain('Verified Command test repository: key 7af2c35dafbd16ba, 0 plugins, 0 versions, 0 archives');
+      .toBe('Verified Command test repository: key 7af2c35dafbd16ba, 0 plugins, 0 versions, 0 archives\n');
   });
+});
 
+describe('repository verify command output', () => {
+  test('verify reports missing archives from withdrawn versions', async () => {
+    const root = tempDirectory();
+    const index = versionIndex(
+      'archives/sample-widget/1.0.0/sample-widget-1.0.0-any.zip',
+      Buffer.from('archive'),
+      true,
+    );
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+
+    writeFileSync(join(root, 'index.json'), index);
+    writeFileSync(join(root, 'index.json.sig'), signUsignMessage(index, TEST_SECRET));
+
+    await runCommand(['repo', 'verify', root, '--key', TEST_PUBLIC]);
+
+    expect(output.mock.calls.map(([chunk]) => String(chunk)).join(''))
+      .toContain('1 archives, 1 archive missing from withdrawn versions');
+  });
+});
+
+describe('repository commands', () => {
   test('warns on stderr and succeeds when the repository index has expired', async () => {
     const root = tempDirectory();
     const index = emptyIndex('2000-01-01T00:00:00Z');

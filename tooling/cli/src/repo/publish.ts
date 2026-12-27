@@ -708,8 +708,6 @@ function buildPublication(
   const config = readSiteConfig(siteRoot);
   const hasYank = options.yank !== undefined;
 
-  assertPublicationMode(previous, options);
-
   const added = requestedAdditions(previous, options, now);
   const merged = mergeAddedVersions(previous, added, config);
 
@@ -957,7 +955,7 @@ function commitPublication(
     try {
       rmSync(target, {force: true});
     } catch {
-      cleanupWarnings.push(`Could not remove pruned archive ${path}`);
+      cleanupWarnings.push(`Could not remove retired archive ${path}`);
     }
   }
 
@@ -1080,6 +1078,74 @@ function archivePaths(index: RepositoryIndex | undefined): Set<string> {
   }));
 }
 
+function assertPublishedArchivesPresent(
+  siteRoot: string,
+  index: RepositoryIndex | undefined,
+  skipForYank: boolean,
+): void {
+  if (skipForYank) {
+    return;
+  }
+
+  for (const plugin of index?.plugins ?? []) {
+    for (const version of plugin.versions) {
+      if (version.yanked !== undefined) {
+        continue;
+      }
+
+      for (const [target, archive] of Object.entries(version.archives)) {
+        if (archive === undefined) {
+          continue;
+        }
+
+        let fileInfo: ReturnType<typeof statSync>;
+
+        try {
+          fileInfo = statSync(safeTarget(siteRoot, archive.path));
+        } catch (error) {
+          if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
+            throw new CliError(`Archive ${plugin.name}@${version.version} (${target}) is missing`);
+          }
+
+          throw new CliError(`Could not read archive ${plugin.name}@${version.version} (${target})`);
+        }
+
+        if (!fileInfo.isFile()) {
+          throw new CliError(`Archive ${plugin.name}@${version.version} (${target}) is not a regular file`);
+        }
+      }
+    }
+  }
+}
+
+function yankedArchivePaths(index: RepositoryIndex): Set<string> {
+  return new Set(index.plugins.flatMap((plugin) => {
+    return plugin.versions.flatMap((version) => {
+      if (version.yanked === undefined) {
+        return [];
+      }
+
+      return Object.values(version.archives)
+        .filter((archive) => archive !== undefined)
+        .map((archive) => archive.path);
+    });
+  }));
+}
+
+function removedArchivePaths(
+  previous: RepositoryIndex | undefined,
+  next: RepositoryIndex,
+  removeYanked: boolean,
+): string[] {
+  const oldArchivePaths = archivePaths(previous);
+  const nextArchivePaths = archivePaths(next);
+  const yankedPathsToRemove = removeYanked ? yankedArchivePaths(next) : new Set<string>();
+
+  return [...oldArchivePaths].filter((path) => {
+    return !nextArchivePaths.has(path) || yankedPathsToRemove.has(path);
+  });
+}
+
 function publicationFiles(index: RepositoryIndex): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
 
@@ -1140,6 +1206,11 @@ export async function publishRepository(
   const previousPublication = readPreviousPublication(options, siteRoot, verificationPublicKey);
 
   const previous = previousPublication?.index;
+
+  assertPublicationMode(previous, options);
+
+  assertPublishedArchivesPresent(siteRoot, previous, options.yank !== undefined);
+
   const now = (dependencies.now ?? (() => new Date()))();
   const built = buildPublication(previous, options, now, siteRoot, publicKeyId);
   const indexBytes = serializePublicationIndex(built.index);
@@ -1172,9 +1243,7 @@ export async function publishRepository(
 
   const verifiedIndex = verifyGeneratedSignature(indexBytes, signatureBytes, publicKey);
 
-  const oldArchivePaths = archivePaths(previous);
-  const nextArchivePaths = archivePaths(built.index);
-  const removedArchives = [...oldArchivePaths].filter((path) => !nextArchivePaths.has(path));
+  const removedArchives = removedArchivePaths(previous, built.index, options.yank === undefined);
 
   const rename = dependencies.rename ?? renameSync;
   const publication: PublicationFiles = {

@@ -21,6 +21,7 @@ interface ArchiveSpec {
   readonly size?: number;
   readonly sha256?: string;
   readonly write?: boolean;
+  readonly yanked?: boolean;
 }
 
 function tempDirectory(): string {
@@ -37,7 +38,9 @@ function sha256(bytes: Buffer): string {
     .digest('hex');
 }
 
-function indexBytes(options: {readonly revokedKeys?: readonly string[]; readonly archive?: ArchiveSpec} = {}): Buffer {
+function indexBytes(
+  options: {readonly revokedKeys?: readonly string[]; readonly archive?: ArchiveSpec} = {},
+): Buffer {
   const archives: Record<string, unknown> = {};
 
   if (options.archive !== undefined) {
@@ -63,6 +66,7 @@ function indexBytes(options: {readonly revokedKeys?: readonly string[]; readonly
         manifest: {manifestVersion: 1, name: 'sample-widget', version: '1.2.3'},
         texts: {en: {label: 'Sample'}, ru: {label: 'Пример'}},
         archives,
+        ...(options.archive.yanked === true ? {yanked: {reason: 'Withdrawn release', security: true}} : {}),
       }],
     }];
 
@@ -287,6 +291,37 @@ describe('repository archive verification', () => {
 
     await expect(verifyRepository(root, testPublic)).rejects.toThrow(message);
   });
+
+  test('allows a missing archive for a yanked version and reports the missing count', async () => {
+    const root = tempDirectory();
+    const archive = {bytes: Buffer.from('archive bytes'), write: false, yanked: true};
+
+    writeRepository(root, indexBytes({archive}), undefined, archive);
+
+    await expect(verifyRepository(root, testPublic)).resolves.toMatchObject({
+      archiveCount: 1,
+      missingYankedArchiveCount: 1,
+    });
+  });
+
+  test.each([
+    {
+      name: 'size',
+      archive: {bytes: Buffer.from('archive bytes'), size: Buffer.byteLength('archive bytes') + 1, yanked: true},
+      message: 'Archive size mismatch',
+    },
+    {
+      name: 'hash',
+      archive: {bytes: Buffer.from('bad bytes'), sha256: sha256(Buffer.from('sad bytes')), yanked: true},
+      message: 'Archive SHA-256 mismatch',
+    },
+  ])('still checks a present yanked archive for a $name defect', async ({archive, message}) => {
+    const root = tempDirectory();
+
+    writeRepository(root, indexBytes({archive}), undefined, archive);
+
+    await expect(verifyRepository(root, testPublic)).rejects.toThrow(message);
+  });
 });
 
 describe('remote repository verification', () => {
@@ -299,6 +334,20 @@ describe('remote repository verification', () => {
     const base = await startRepositoryServer(root);
 
     await expect(verifyRepository(fragmentSource(base))).resolves.toMatchObject({archiveCount: 1});
+  });
+
+  test('allows a missing remote archive for a yanked version and reports the missing count', async () => {
+    const root = tempDirectory();
+    const archive = {bytes: Buffer.from('remote archive bytes'), write: false, yanked: true};
+
+    writeRepository(root, indexBytes({archive}), undefined, archive);
+
+    const base = await startRepositoryServer(root);
+
+    await expect(verifyRepository(fragmentSource(base))).resolves.toMatchObject({
+      archiveCount: 1,
+      missingYankedArchiveCount: 1,
+    });
   });
 
   test.each([

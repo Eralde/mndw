@@ -125,15 +125,23 @@ export function pruneRepositoryVersions(index: RepositoryIndex, keepPerLevel: nu
     const kept = new Set<string>();
 
     for (const versions of byLevel.values()) {
-      versions.sort((left, right) => {
+      const available = versions.filter((version) => version.yanked === undefined);
+
+      for (const version of versions) {
+        if (version.yanked !== undefined) {
+          kept.add(version.version);
+        }
+      }
+
+      available.sort((left, right) => {
         return compareRepositoryVersions(right.version, left.version) || compareText(right.version, left.version);
       });
 
-      for (const version of versions.slice(0, keepPerLevel)) {
+      for (const version of available.slice(0, keepPerLevel)) {
         kept.add(version.version);
       }
 
-      for (const version of versions.slice(keepPerLevel)) {
+      for (const version of available.slice(keepPerLevel)) {
         pruned.push({plugin: plugin.name, version: version.version});
       }
     }

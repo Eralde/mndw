@@ -309,10 +309,17 @@ export function addRepositoryCommand(program: Command, dependencies: RepositoryC
     .option('--key <public-key-or-file>', 'usign public key file or base64 key (URL fragment is also accepted)')
     .action(async (source: string, options: VerifyCommandOptions) => {
       const result = await verifyRepository(source, options.key);
+      let missingArchiveSummary = '';
+
+      if (result.missingYankedArchiveCount === 1) {
+        missingArchiveSummary = ', 1 archive missing from withdrawn versions';
+      } else if (result.missingYankedArchiveCount > 1) {
+        missingArchiveSummary = `, ${result.missingYankedArchiveCount} archives missing from withdrawn versions`;
+      }
 
       process.stdout.write(
         `Verified ${result.repositoryName}: key ${result.keyId}, ${result.pluginCount} plugins, `
-          + `${result.versionCount} versions, ${result.archiveCount} archives\n`,
+          + `${result.versionCount} versions, ${result.archiveCount} archives${missingArchiveSummary}\n`,
       );
 
       if (Date.parse(result.expiresAt) <= Date.now()) {

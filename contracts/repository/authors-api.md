@@ -220,7 +220,7 @@ covers the cases where the owner publishes by hand, the CLI leaves a version out
 | `add` | lists the version with the same SHA-256 values for its archives | **Done**: marked, the author is told. This holds whatever state the submission is in, so an approval withdrawn after the CLI fetched the draft is still marked: the version is public. |
 | `add` | lists the version with other archives, or lists a version of the same plugin and mndw level that is equal or higher | **Dropped**: the change leaves the queue and the administrator is told. This covers the owner publishing the same or a higher version by hand, and the version that the CLI left out (below). |
 | `add` | lists neither | Waits. |
-| `yank` | lists the version with `yanked`, or no longer lists the version | **Done**. (Pruning may remove a yanked version; the rule holds either way.) |
+| `yank` | lists the version with `yanked`, or no longer lists the version | **Done**. |
 | `yank` | lists the version without `yanked` | Waits. |
 
 The **CLI** leaves out of the signed index each new version of a draft that `keepPerLevel` would prune at once because a

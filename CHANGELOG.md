@@ -93,8 +93,9 @@ A part with nothing in it is left out.
   Revoking the signing key, a malformed id, or a new key without the previous one is refused.
 - `mndw repo yank <name> <version> --reason <text>` withdraws a published version of a plugin: devices that have it
   installed show the reason and offer an update or to disable the plugin, and the version is no longer offered for
-  install. `--security` marks a security reason and puts a notice at the top of the plugin's pages. The archive stays
-  in the repository. A yank cannot be undone; publish a newer version instead.
+  install. `--security` marks a security reason and puts a notice at the top of the plugin's pages. The version and its
+  notice stay in `index.json` and do not count toward `keepPerLevel`; the next `mndw repo publish` deletes its archive
+  from the site folder. A yank cannot be undone; publish a newer version instead.
 - `createInterfaces(ctx, {plugins: [...]})` from `@mndw/sdk/interfaces` lets a plugin add its own classes for interface
   types that `@rci-tools/interfaces` does not know (WireGuard, for example) and add fields to the classes it has. Other
   plugins do not see these classes. A mistake in an extension throws from the call. See

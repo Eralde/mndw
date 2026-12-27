@@ -21,6 +21,7 @@ export interface VerifyResult {
   readonly pluginCount: number;
   readonly versionCount: number;
   readonly archiveCount: number;
+  readonly missingYankedArchiveCount: number;
 }
 
 interface RepositoryLocation {
@@ -36,7 +37,10 @@ interface ArchiveToCheck {
   readonly path: string;
   readonly size: number;
   readonly sha256: string;
+  readonly yanked: boolean;
 }
+
+class MissingRepositoryFileError extends CliError {}
 
 function cliError(error: unknown, fallback: string): CliError {
   if (error instanceof CliError) {
@@ -44,6 +48,10 @@ function cliError(error: unknown, fallback: string): CliError {
   }
 
   return new CliError(fallback);
+}
+
+function isFileNotFound(error: unknown): boolean {
+  return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
 }
 
 function extractFragmentKey(fragment: string): string | undefined {
@@ -153,8 +161,12 @@ async function readLocalFile(root: string, path: string, maxBytes: number, label
 
   try {
     actualPath = await realpath(target);
-  } catch {
-    throw new CliError(`${label} is missing`);
+  } catch (error) {
+    if (isFileNotFound(error)) {
+      throw new MissingRepositoryFileError(`${label} is missing`);
+    }
+
+    throw cliError(error, `Could not read ${label}`);
   }
 
   if (!isWithin(root, actualPath)) {
@@ -174,12 +186,20 @@ async function readLocalFile(root: string, path: string, maxBytes: number, label
 
     return await readFile(actualPath);
   } catch (error) {
+    if (isFileNotFound(error)) {
+      throw new MissingRepositoryFileError(`${label} is missing`);
+    }
+
     throw cliError(error, `Could not read ${label}`);
   }
 }
 
 async function readRemoteResponse(response: Response, maxBytes: number, label: string): Promise<Buffer> {
   if (!response.ok) {
+    if (response.status === 404) {
+      throw new MissingRepositoryFileError(`${label} is unavailable (HTTP 404)`);
+    }
+
     throw new CliError(`${label} is unavailable (HTTP ${response.status})`);
   }
 
@@ -331,6 +351,7 @@ function archiveList(index: RepositoryIndex): ArchiveToCheck[] {
             path: archive.path,
             size: archive.size,
             sha256: archive.sha256,
+            yanked: version.yanked !== undefined,
           });
         }
       }
@@ -360,6 +381,44 @@ async function readArchive(
   }
 
   return fetchFile(new URL(archive.path, archiveBase), MAX_ARCHIVE_BYTES, label);
+}
+
+async function verifyArchives(
+  location: RepositoryLocation,
+  archiveBase: URL,
+  archives: readonly ArchiveToCheck[],
+): Promise<number> {
+  let missingYankedArchiveCount = 0;
+
+  for (const archive of archives) {
+    let bytes: Buffer;
+
+    try {
+      bytes = await readArchive(location, archiveBase, archive);
+    } catch (error) {
+      if (archive.yanked && error instanceof MissingRepositoryFileError) {
+        missingYankedArchiveCount += 1;
+
+        continue;
+      }
+
+      throw error;
+    }
+
+    if (bytes.length !== archive.size) {
+      throw new CliError(`Archive size mismatch for ${archive.plugin}@${archive.version} (${archive.target})`);
+    }
+
+    const digest = createHash('sha256')
+      .update(bytes)
+      .digest('hex');
+
+    if (digest !== archive.sha256) {
+      throw new CliError(`Archive SHA-256 mismatch for ${archive.plugin}@${archive.version} (${archive.target})`);
+    }
+  }
+
+  return missingYankedArchiveCount;
 }
 
 export async function verifyRepository(source: string, keySource?: string): Promise<VerifyResult> {
@@ -409,22 +468,7 @@ export async function verifyRepository(source: string, keySource?: string): Prom
     ? remoteBase
     : new URL(index.repository.archiveBase);
   const archives = archiveList(index);
-
-  for (const archive of archives) {
-    const bytes = await readArchive(location, archiveBase, archive);
-
-    if (bytes.length !== archive.size) {
-      throw new CliError(`Archive size mismatch for ${archive.plugin}@${archive.version} (${archive.target})`);
-    }
-
-    const digest = createHash('sha256')
-      .update(bytes)
-      .digest('hex');
-
-    if (digest !== archive.sha256) {
-      throw new CliError(`Archive SHA-256 mismatch for ${archive.plugin}@${archive.version} (${archive.target})`);
-    }
-  }
+  const missingYankedArchiveCount = await verifyArchives(location, archiveBase, archives);
 
   const versionCount = index.plugins.reduce((total, plugin) => total + plugin.versions.length, 0);
 
@@ -435,5 +479,6 @@ export async function verifyRepository(source: string, keySource?: string): Prom
     pluginCount: index.plugins.length,
     versionCount,
     archiveCount: archives.length,
+    missingYankedArchiveCount,
   };
 }

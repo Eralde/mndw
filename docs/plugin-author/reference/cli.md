@@ -270,12 +270,15 @@ npx mndw repo verify <folder-or-address> [--key <public-key-or-file>]
 
 Checks `index.json` and `index.json.sig` (signature, format and schema, revoked signing key), then every archive
 listed in the index (presence, size and SHA-256) in the folder or at the index's archive base/repository address.
-On success it prints one line: `Verified <name>: key <keyId>, <plugins> plugins, <versions> versions, <archives> archives`.
-An expired index prints `Warning: repository index expired at <time>` to standard error and still exits 0. It
-exits 1 on failure: bad signature, unknown or revoked key, invalid or unsupported index, oversized file, missing
-archive, or archive size/SHA-256 mismatch. Remote checks allow only HTTP and HTTPS, follow at most 5 redirects,
-refuse an `https` to `http` downgrade, time out after 20 seconds per request, and read at most 1 MiB of index,
-4 KiB of signature and 10 MiB of each archive.
+An archive for a yanked version may be absent; if present, its size and SHA-256 are still checked. On success it
+prints one line: `Verified <name>: key <keyId>, <plugins> plugins, <versions> versions, <archives> archives`. When
+archives of withdrawn versions are missing, the line adds `, 1 archive missing from withdrawn versions` or
+`, <count> archives missing from withdrawn versions` for counts other than one. An expired index prints
+`Warning: repository index expired at <time>` to standard error and still exits 0. It exits 1 on failure: bad
+signature, unknown or revoked key, invalid or unsupported index, oversized file, missing archive of a version that
+is not yanked, or archive size/SHA-256 mismatch. Remote checks allow only HTTP and HTTPS, follow at most 5 redirects,
+refuse an `https` to `http` downgrade, time out after 20 seconds per request, and read at most 1 MiB of index, 4 KiB
+of signature and 10 MiB of each archive.
 
 ### `mndw repo publish`
 
@@ -293,17 +296,23 @@ npx mndw repo publish --site <folder> --key <file> --public-key <file> [--add <p
 | `--refresh` | one of `--add` / `--refresh` | Re-sign the published content with a new serial and renewed dates; needs a published index and no `--add`. |
 
 `mndw-repo.json` supplies the repository metadata and plugin ownership: `name`, `homepage` (a clean `http` or
-`https` URL), optional `keepPerLevel` (positive integer, default `1`, the number of newest versions kept per plugin
-for each `mndw` level), and `plugins` keyed by plugin name. Each plugin value has `author` (`{id, name}`; id matches
-`^[a-z0-9][a-z0-9-]*$`), `source` (a clean `https` URL) and `license`. Every added plugin needs an entry.
+`https` URL), optional `keepPerLevel` (positive integer, default `1`, the number of newest non-yanked versions kept
+per plugin for each `mndw` level), and `plugins` keyed by plugin name. Yanked versions stay in the index and do not
+use a retention slot; a plugin whose versions are all yanked stays in the index. Each plugin value has `author`
+(`{id, name}`; id matches `^[a-z0-9][a-z0-9-]*$`), `source` (a clean `https` URL) and `license`. Every added
+plugin needs an entry.
 
 With a published `index.json`/`index.json.sig`, the command verifies the signature with `--public-key` and reads
 the index; a first publication with neither file prints `Warning: this is the first publication; no signed starting
 index exists.` It refuses a folder with only one of the two files, an index written by a newer mndw (unknown
-fields), a bad signature or a revoked signing key. With `--add` it builds entries from the archives using the same
+fields), a bad signature or a revoked signing key. It refuses a missing archive for any version that is not yanked;
+a missing archive for a yanked version is allowed. With `--add` it builds entries from the archives using the same
 checks as `mndw repo entry`, refuses duplicate versions, a version not higher than the latest published version of
-its `mndw` level, a changed published version or manifest, and a changed `author.id`, and prunes versions beyond
-`keepPerLevel` together with their archives.
+its `mndw` level, a changed published version or manifest, and a changed `author.id`, and prunes non-yanked versions
+beyond `keepPerLevel` together with their archives. Yanked entries and their archive records stay in the index. The
+publication that adds a yank mark keeps its archive; `mndw repo yank` can publish the mark when that archive or
+another archive is already gone. The next `--add` or `--refresh` removes archives for yanked versions from the site
+folder. Archive records remain unchanged, and an archive that is already absent is accepted.
 
 It prints the change list, then asks `Publish serial <N>? [y/N]`; only `y` (case-insensitive) continues. Any other
 answer prints `Canceled; no repository files were written.` and exits 1. It then asks for the key passphrase
@@ -311,8 +320,9 @@ unless `MNDW_REPO_PASSPHRASE` is set, signs `index.json` with `serial` = publish
 `expiresAt` = now + 180 days, and the published `revokedKeys` unchanged, and verifies the new signature. It writes
 the archives, public pages (`index.html`, `plugins/<name>/index.html`, `authors/<id>/index.html`, and Russian
 copies under `ru/`), `index.json.sig` and `index.json`, each through a temporary file and a rename with the index
-last, removes pruned archives, and restores the previous files if a write fails. It prints the `git diff --stat`,
-`git add -A`, `git commit -m ...` and `git push` commands and the site path; it never commits or pushes by itself.
-`--refresh` applies the current `mndw-repo.json` metadata and `keepPerLevel` pruning, keeps the retained plugins,
-versions and archives and each retained version's `publishedAt`, increments the serial, and sets new `generatedAt`
-and `expiresAt` dates.
+last, removes pruned archives and archives of previously yanked versions, and restores the previous files if a write
+fails. It prints the `git diff --stat`, `git add -A`, `git commit -m ...` and `git push` commands and the site path;
+it never commits or pushes by itself.
+`--refresh` applies the current `mndw-repo.json` metadata and `keepPerLevel` pruning, keeps retained plugins,
+non-yanked versions, every yanked version and each retained version's `publishedAt`, increments the serial, and sets
+new `generatedAt` and `expiresAt` dates. It removes archives of yanked versions while preserving their index records.

@@ -554,6 +554,138 @@ describe('repository publish yank archive retention', () => {
   });
 });
 
+describe('repository publish yank archive cleanup after add', () => {
+  test('keeps the yank notice after publishing a fix and removes the withdrawn archive', async () => {
+    const root = tempDirectory();
+    const oldArchive = join(root, 'archives', 'sample-widget', '1.0.0', 'sample-widget-1.0.0-any.zip');
+
+    await firstPublication(root);
+    await publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Exposes a token', security: true}},
+      dependencies(),
+    );
+
+    const indexAfterYank = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {
+      plugins: Array<{
+        versions: Array<{
+          version: string;
+          yanked?: {reason: string; security: boolean};
+          archives: Record<string, {path: string; size: number; sha256: string}>;
+        }>;
+      }>;
+    };
+    const withdrawnVersion = indexAfterYank.plugins[0]?.versions.find((item) => item.version === '1.0.0');
+
+    expect(existsSync(oldArchive)).toBe(true);
+
+    const result = await publishRepository(
+      {site: root, add: [writeArchive(root, '1.1.0')], sourceCommit: SOURCE_COMMIT},
+      dependencies(),
+    );
+    const nextIndex = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as typeof indexAfterYank;
+
+    expect(nextIndex.plugins[0]?.versions.map((item) => item.version)).toEqual(['1.0.0', '1.1.0']);
+    expect(nextIndex.plugins[0]?.versions.find((item) => item.version === '1.0.0')).toEqual(withdrawnVersion);
+    expect(withdrawnVersion?.yanked).toEqual({reason: 'Exposes a token', security: true});
+    expect(result.changeText).not.toContain('- sample-widget 1.0.0 pruned');
+    expect(existsSync(oldArchive)).toBe(false);
+    expect(readFileSync(join(root, 'plugins', 'sample-widget', 'index.html'), 'utf8'))
+      .toContain('Version 1.0.0 was withdrawn for a security reason: Exposes a token.');
+    await expect(verifyRepository(root, TEST_PUBLIC)).resolves.toMatchObject({
+      versionCount: 2,
+      archiveCount: 2,
+      missingYankedArchiveCount: 1,
+    });
+  });
+});
+
+describe('repository publish yank archive cleanup on refresh', () => {
+  test('refresh removes yanked archives without changing their index records', async () => {
+    const root = tempDirectory();
+    const oldArchive = join(root, 'archives', 'sample-widget', '1.0.0', 'sample-widget-1.0.0-any.zip');
+
+    await firstPublication(root);
+    await publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Withdrawn release', security: false}},
+      dependencies(),
+    );
+
+    const indexAfterYank = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {
+      plugins: Array<{
+        versions: Array<{
+          version: string;
+          archives: Record<string, {path: string; size: number; sha256: string}>;
+        }>;
+      }>;
+    };
+    const archiveRecord = indexAfterYank.plugins[0]?.versions.find((item) => item.version === '1.0.0')?.archives;
+
+    await publishRepository({site: root, refresh: true}, dependencies());
+
+    const refreshedIndex = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as typeof indexAfterYank;
+
+    expect(existsSync(oldArchive)).toBe(false);
+    expect(refreshedIndex.plugins[0]?.versions.find((item) => item.version === '1.0.0')?.archives).toEqual(
+      archiveRecord,
+    );
+
+    await expect(publishRepository({site: root, refresh: true}, dependencies())).resolves.toMatchObject({
+      published: true,
+    });
+    expect(existsSync(oldArchive)).toBe(false);
+  });
+});
+
+describe('repository publish archive presence', () => {
+  test('refuses a missing archive for a version that is not yanked', async () => {
+    const root = tempDirectory();
+    const archive = join(root, 'archives', 'sample-widget', '1.0.0', 'sample-widget-1.0.0-any.zip');
+
+    await firstPublication(root);
+    rmSync(archive, {force: true});
+
+    await expect(publishRepository({site: root, refresh: true}, dependencies()))
+      .rejects.toThrow('Archive sample-widget@1.0.0 (any) is missing');
+  });
+});
+
+describe('repository publish yank with missing archives', () => {
+  test('publishes a yank when its archive is already gone', async () => {
+    const root = tempDirectory();
+    const archive = join(root, 'archives', 'sample-widget', '1.0.0', 'sample-widget-1.0.0-any.zip');
+
+    await firstPublication(root);
+    rmSync(archive, {force: true});
+
+    await expect(publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Withdrawn release', security: true}},
+      dependencies(),
+    )).resolves.toMatchObject({published: true});
+
+    const index = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {
+      plugins: Array<{versions: Array<{version: string; yanked?: {reason: string; security: boolean}}>}>;
+    };
+
+    expect(index.plugins[0]?.versions.find((item) => item.version === '1.0.0')?.yanked)
+      .toEqual({reason: 'Withdrawn release', security: true});
+  });
+
+  test('publishes a yank when another version archive is missing', async () => {
+    const root = tempDirectory();
+    const otherArchive = join(root, 'archives', 'sample-widget', '1.1.0', 'sample-widget-1.1.0-any.zip');
+
+    writeSiteConfig(root, {keepPerLevel: 2});
+    await publishVersion(root, '1.0.0');
+    await publishVersion(root, '1.1.0');
+    rmSync(otherArchive, {force: true});
+
+    await expect(publishRepository(
+      {site: root, yank: {plugin: 'sample-widget', version: '1.0.0', reason: 'Withdrawn release', security: true}},
+      dependencies(),
+    )).resolves.toMatchObject({published: true});
+  });
+});
+
 describe('repository publish key rotation', () => {
   test('uses the previous key to verify a published index and signs the next index with the new key', async () => {
     const root = tempDirectory();

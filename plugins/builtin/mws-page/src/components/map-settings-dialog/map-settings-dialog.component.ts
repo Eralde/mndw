@@ -1,4 +1,4 @@
-import {CUSTOM_ELEMENTS_SCHEMA, Component, EventEmitter, Output, computed, inject, signal} from '@angular/core';
+import {CUSTOM_ELEMENTS_SCHEMA, Component, EventEmitter, Output, computed, effect, inject, signal} from '@angular/core';
 import type {MndwInput, MndwSegmented, MndwSelect, MndwSwitch} from '@mndw/ui';
 import {TRANSLATOR} from '../../tokens';
 import {
@@ -55,6 +55,10 @@ export class MapSettingsDialogComponent {
   private readonly translator = inject(TRANSLATOR);
   private readonly thresholdsStore = inject(RssiThresholdsStore);
   private readonly settingsStore = inject(LoadThresholdsStore);
+  private goodEdited = false;
+  private fairEdited = false;
+  private loadThresholdEdited = false;
+  private loadIntervalEdited = false;
 
   @Output()
   public readonly closeDialogEvent = new EventEmitter<void>();
@@ -92,6 +96,31 @@ export class MapSettingsDialogComponent {
     return parseLoadThreshold(this.loadThresholdDraft()) === null ? this.t('graph.load-invalid') : '';
   });
 
+  public constructor() {
+    effect(() => {
+      const thresholds = this.thresholdsStore.thresholds();
+
+      if (!this.goodEdited) {
+        this.goodDraft.set(String(thresholds.good));
+      }
+
+      if (!this.fairEdited) {
+        this.fairDraft.set(String(thresholds.fair));
+      }
+    });
+    effect(() => {
+      const settings = this.settingsStore.settings();
+
+      if (!this.loadThresholdEdited) {
+        this.loadThresholdDraft.set(String(settings.threshold));
+      }
+
+      if (!this.loadIntervalEdited) {
+        this.loadIntervalDraft.set(String(settings.intervalMinutes));
+      }
+    });
+  }
+
   protected t(key: string, values?: Record<string, unknown>): string {
     return this.translator.t(key, values);
   }
@@ -116,8 +145,12 @@ export class MapSettingsDialogComponent {
     const value = (event.currentTarget as MndwInput).value;
 
     if (field === 'good') {
+      this.goodEdited = true;
+
       this.goodDraft.set(value);
     } else {
+      this.fairEdited = true;
+
       this.fairDraft.set(value);
     }
 
@@ -125,6 +158,8 @@ export class MapSettingsDialogComponent {
   }
 
   protected onLoadThresholdInput(event: Event): void {
+    this.loadThresholdEdited = true;
+
     this.loadThresholdDraft.set((event.currentTarget as MndwInput).value);
 
     const threshold = parseLoadThreshold(this.loadThresholdDraft());
@@ -137,6 +172,8 @@ export class MapSettingsDialogComponent {
   }
 
   protected onLoadIntervalChange(event: Event): void {
+    this.loadIntervalEdited = true;
+
     this.loadIntervalDraft.set((event.currentTarget as MndwSelect).value);
 
     const intervalMinutes = parseLoadInterval(this.loadIntervalDraft());

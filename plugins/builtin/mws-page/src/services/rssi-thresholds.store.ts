@@ -57,21 +57,37 @@ export class RssiThresholdsStore {
       return;
     }
 
+    const current = this.thresholdsSignal();
+    const patch = {
+      ...(thresholds.good === current.good ? {} : {good: thresholds.good}),
+      ...(thresholds.fair === current.fair ? {} : {fair: thresholds.fair}),
+    };
+
+    if (Object.keys(patch).length === 0) {
+      return;
+    }
+
     this.generation += 1;
 
     const next: RssiThresholds = {good: thresholds.good, fair: thresholds.fair};
 
     this.thresholdsSignal.set(next);
 
-    const envelope = JSON.stringify({version: STORAGE_VERSION, thresholds: next});
-
     this.writeChain = this.writeChain
-      .then(() => this.storage.set(RSSI_THRESHOLDS_KEY, envelope))
+      .then(() => this.writePatch(patch))
       .catch(() => undefined);
   }
 
   public flush(): Promise<void> {
     return this.writeChain;
+  }
+
+  private async writePatch(patch: Partial<RssiThresholds>): Promise<void> {
+    const merged: RssiThresholds = {...this.parse(await this.storage.get(RSSI_THRESHOLDS_KEY)), ...patch};
+    const thresholds = isValidRssiThresholds(merged) ? merged : this.thresholdsSignal();
+    const envelope = JSON.stringify({version: STORAGE_VERSION, thresholds});
+
+    void this.storage.set(RSSI_THRESHOLDS_KEY, envelope).catch(() => undefined);
   }
 
   private async read(loadGeneration: number): Promise<void> {

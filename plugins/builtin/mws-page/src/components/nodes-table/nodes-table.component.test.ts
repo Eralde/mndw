@@ -6,7 +6,7 @@ import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';
 import {beforeEach, describe, expect, it} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {FakePluginStorage} from '../../test-support/plugin-storage.fake';
-import {SHARED_PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
+import {PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
 import {NODE_TABLE_COLUMNS_KEY, NodeTableColumnsStore} from '../../services/node-table-columns.store';
 import tableStyles from './nodes-table.component.scss?raw';
 import tableTemplate from './nodes-table.component.html?raw';
@@ -89,7 +89,7 @@ function render(
   storage?: FakePluginStorage,
 ): ReturnType<typeof TestBed.createComponent<MwsNodesTableComponent>> {
   if (storage !== undefined) {
-    TestBed.overrideProvider(SHARED_PLUGIN_STORAGE, {useValue: storage});
+    TestBed.overrideProvider(PLUGIN_STORAGE, {useValue: storage});
   }
 
   const fixture = TestBed.createComponent(MwsNodesTableComponent);
@@ -128,7 +128,7 @@ describe('MwsNodesTableComponent', () => {
       imports: [MwsNodesTableComponent],
       providers: [
         NodeTableColumnsStore,
-        {provide: SHARED_PLUGIN_STORAGE, useValue: new FakePluginStorage()},
+        {provide: PLUGIN_STORAGE, useValue: new FakePluginStorage()},
         {provide: TRANSLATOR, useValue: testI18n},
       ],
     }).compileComponents();

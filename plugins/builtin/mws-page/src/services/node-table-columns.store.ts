@@ -1,8 +1,9 @@
 import {Injectable, type Signal, inject, signal} from '@angular/core';
 import type {PluginStorage} from '@mndw/sdk';
-import {SHARED_PLUGIN_STORAGE} from '../tokens';
+import {PLUGIN_STORAGE} from '../tokens';
 
 export const NODE_TABLE_COLUMNS_KEY = 'mws-node-table-columns';
+export const LEGACY_NODE_TABLE_COLUMNS_STORAGE_KEY = `mndw:plugin:mws-page:shared:${NODE_TABLE_COLUMNS_KEY}`;
 export const OPTIONAL_NODE_COLUMN_IDS = [
   'alert',
   'clients',
@@ -34,7 +35,7 @@ function defaultColumns(): Set<OptionalNodeColumnId> {
 
 @Injectable()
 export class NodeTableColumnsStore {
-  private readonly storage = inject<PluginStorage>(SHARED_PLUGIN_STORAGE);
+  private readonly storage = inject<PluginStorage>(PLUGIN_STORAGE);
   private readonly visibleColumnsSignal = signal<ReadonlySet<OptionalNodeColumnId>>(defaultColumns());
   private loadPromise: Promise<void> | null = null;
   private writeChain: Promise<void> = Promise.resolve();
@@ -89,16 +90,42 @@ export class NodeTableColumnsStore {
       return;
     }
 
-    const parsed = this.parse(raw);
+    const legacy = raw === null ? this.readLegacyColumns() : null;
+    const legacyColumns = legacy === null ? null : this.parseStored(legacy);
+
+    if (legacy !== null && legacyColumns !== null) {
+      if (loadGeneration === this.generation) {
+        const copy = this.writeChain
+          .then(() => this.storage.set(NODE_TABLE_COLUMNS_KEY, legacy))
+          .catch(() => undefined);
+
+        this.writeChain = copy;
+        await copy;
+      }
+    }
+
+    const parsed = legacyColumns ?? this.parse(raw);
 
     if (loadGeneration === this.generation) {
       this.visibleColumnsSignal.set(parsed);
     }
   }
 
+  private readLegacyColumns(): string | null {
+    try {
+      return localStorage.getItem(LEGACY_NODE_TABLE_COLUMNS_STORAGE_KEY);
+    } catch {
+      return null;
+    }
+  }
+
   private parse(raw: string | null): Set<OptionalNodeColumnId> {
+    return this.parseStored(raw) ?? defaultColumns();
+  }
+
+  private parseStored(raw: string | null): Set<OptionalNodeColumnId> | null {
     if (raw === null) {
-      return defaultColumns();
+      return null;
     }
 
     try {
@@ -109,7 +136,7 @@ export class NodeTableColumnsStore {
         || (value.version !== STORAGE_VERSION && value.version !== ALERT_LESS_STORAGE_VERSION)
         || !Array.isArray(value.columns)
       ) {
-        return defaultColumns();
+        return null;
       }
 
       const columns = new Set(value.columns.filter(isOptionalNodeColumnId));
@@ -120,7 +147,7 @@ export class NodeTableColumnsStore {
 
       return columns;
     } catch {
-      return defaultColumns();
+      return null;
     }
   }
 }

@@ -6,8 +6,8 @@ import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {createTestI18n} from '@mndw/sdk/testing';
 import {defineMndwUi} from '@mndw/ui';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {LoadThresholdsStore} from '../../services/load-thresholds.store';
-import {RssiThresholdsStore} from '../../services/rssi-thresholds.store';
+import {LOAD_THRESHOLDS_KEY, LoadThresholdsStore} from '../../services/load-thresholds.store';
+import {RSSI_THRESHOLDS_KEY, RssiThresholdsStore} from '../../services/rssi-thresholds.store';
 import {FakePluginStorage} from '../../test-support/plugin-storage.fake';
 import {SHARED_PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
@@ -217,6 +217,51 @@ describe('MapSettingsDialogComponent', () => {
     fixture.detectChanges();
 
     expect(store.settings()).toMatchObject({threshold: 85, intervalMinutes: 10, showLoad: true});
+  });
+
+  it('fills the drafts when the first read ends unless the person edited them', async () => {
+    const storage = new FakePluginStorage({
+      values: {
+        [RSSI_THRESHOLDS_KEY]: JSON.stringify({version: 1, thresholds: {good: -50, fair: -75}}),
+        [LOAD_THRESHOLDS_KEY]: JSON.stringify({
+          version: 3,
+          settings: {showSpeed: false, showLoad: true, threshold: 85, intervalMinutes: 10, bandMode: 'each'},
+        }),
+      },
+    });
+
+    TestBed.overrideProvider(SHARED_PLUGIN_STORAGE, {useValue: storage});
+
+    const {fixture, element} = create();
+    const thresholds = TestBed.inject(RssiThresholdsStore);
+    const settings = TestBed.inject(LoadThresholdsStore);
+    const loading = Promise.all([thresholds.load(), settings.load()]);
+    const good = element.querySelector<HTMLElement & {value: string}>('[data-field="rssi-good"]');
+
+    if (good !== null) {
+      good.value = '-1';
+
+      good.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
+    switchControl(element, 'show-load').click();
+    fixture.detectChanges();
+
+    const threshold = element.querySelector<HTMLElement & {value: string}>('[data-field="load-threshold"]');
+
+    if (threshold !== null) {
+      threshold.value = '0';
+
+      threshold.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+
+    await loading;
+    fixture.detectChanges();
+
+    expect(good?.value).toBe('-1');
+    expect(element.querySelector<HTMLElement & {value: string}>('[data-field="rssi-fair"]')?.value).toBe('-75');
+    expect(threshold?.value).toBe('0');
+    expect(element.querySelector<HTMLElement & {value: string}>('[data-field="load-interval"]')?.value).toBe('10');
   });
 
   it('emits close from its close button', () => {

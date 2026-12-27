@@ -10,7 +10,7 @@ import type {NodeAlertsById} from '../../domain/mws/node-alerts-map';
 import type {ParentHint} from '../../domain/mws/parent-hints';
 import {NODE_TABLE_COLUMNS_KEY, NodeTableColumnsStore} from '../../services/node-table-columns.store';
 import {FakePluginStorage} from '../../test-support/plugin-storage.fake';
-import {SHARED_PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
+import {PLUGIN_STORAGE, TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
 import tableTemplate from './nodes-table.component.html?raw';
 import tableStyles from './nodes-table.component.scss?raw';
@@ -67,7 +67,7 @@ function render(
   options: {storage?: FakePluginStorage; compact?: boolean; hints?: NodeHintsByMac} = {},
 ): Fixture {
   if (options.storage !== undefined) {
-    TestBed.overrideProvider(SHARED_PLUGIN_STORAGE, {useValue: options.storage});
+    TestBed.overrideProvider(PLUGIN_STORAGE, {useValue: options.storage});
   }
 
   const fixture = TestBed.createComponent(MwsNodesTableComponent);
@@ -134,7 +134,7 @@ describe('MwsNodesTableComponent alerts', () => {
       imports: [MwsNodesTableComponent],
       providers: [
         NodeTableColumnsStore,
-        {provide: SHARED_PLUGIN_STORAGE, useValue: new FakePluginStorage()},
+        {provide: PLUGIN_STORAGE, useValue: new FakePluginStorage()},
         {provide: TRANSLATOR, useValue: testI18n},
       ],
     }).compileComponents();

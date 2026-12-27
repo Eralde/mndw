@@ -186,19 +186,24 @@ describe('LoadThresholdsStore', () => {
     });
   });
 
-  it('merges several changes made during the load and writes only after the read', async () => {
-    const storage = new FakePluginStorage({mode: 'resolve-on-demand'});
+  it('merges several changes made during the load over the stored settings', async () => {
+    const storage = new FakePluginStorage({
+      values: {
+        [LOAD_THRESHOLDS_KEY]: stored({
+          showSpeed: false,
+          showLoad: false,
+          threshold: 90,
+          intervalMinutes: 15,
+          bandMode: 'higher',
+        }),
+      },
+    });
     const store = makeStore(storage);
     const loading = store.load();
 
     store.setShowLoad(true);
     store.setBandMode('each');
 
-    expect(storage.set).not.toHaveBeenCalled();
-
-    storage.resolveGet(
-      stored({showSpeed: false, showLoad: false, threshold: 90, intervalMinutes: 15, bandMode: 'higher'}),
-    );
     await loading;
     await store.flush();
 
@@ -209,23 +214,143 @@ describe('LoadThresholdsStore', () => {
       intervalMinutes: 15,
       bandMode: 'each',
     });
-    expect(storage.set).toHaveBeenCalledTimes(1);
   });
 
-  it('writes a change made during a failed read', async () => {
-    const storage = new FakePluginStorage({mode: 'resolve-on-demand'});
+  it('writes nothing after a failed read and keeps the changed choice on screen', async () => {
+    const storage = new FakePluginStorage();
+
+    storage.get.mockRejectedValue(new Error('storage unavailable'));
+
     const store = makeStore(storage);
     const loading = store.load();
 
     store.setShowLoad(true);
-    storage.rejectGet();
     await loading;
     await store.flush();
 
     expect(store.settings().showLoad).toBe(true);
+    expect(storage.set).not.toHaveBeenCalled();
+    expect(storage.read(LOAD_THRESHOLDS_KEY)).toBeNull();
+  });
+
+  it('reads the saved record before writing and changes only the touched field', async () => {
+    const storage = new FakePluginStorage({
+      values: {[LOAD_THRESHOLDS_KEY]: stored(DEFAULT_SETTINGS)},
+    });
+    const store = makeStore(storage);
+
+    await store.load();
+    await storage.set(
+      LOAD_THRESHOLDS_KEY,
+      stored({showSpeed: false, showLoad: false, threshold: 40, intervalMinutes: 30, bandMode: 'each'}),
+    );
+    storage.set.mockClear();
+
+    store.setShowLoad(true);
+    await store.flush();
+
     expect(JSON.parse(storage.read(LOAD_THRESHOLDS_KEY) ?? '{}')).toEqual({
       version: 3,
-      settings: {...DEFAULT_SETTINGS, showLoad: true},
+      settings: {showSpeed: false, showLoad: true, threshold: 40, intervalMinutes: 30, bandMode: 'each'},
+    });
+  });
+
+  it('preserves a saved interval when only the threshold changes', async () => {
+    const storage = new FakePluginStorage({
+      values: {[LOAD_THRESHOLDS_KEY]: stored({...DEFAULT_SETTINGS, threshold: 40, intervalMinutes: 15})},
+    });
+    const store = makeStore(storage);
+
+    await store.load();
+    await storage.set(
+      LOAD_THRESHOLDS_KEY,
+      stored({...DEFAULT_SETTINGS, threshold: 40, intervalMinutes: 30}),
+    );
+    storage.set.mockClear();
+
+    store.setThresholds({threshold: 85, intervalMinutes: 15});
+    await store.flush();
+
+    expect(JSON.parse(storage.read(LOAD_THRESHOLDS_KEY) ?? '{}')).toEqual({
+      version: 3,
+      settings: {...DEFAULT_SETTINGS, threshold: 85, intervalMinutes: 30},
+    });
+  });
+
+  it('keeps every quick click in a row without writing an older value back', async () => {
+    const storage = new FakePluginStorage({
+      values: {[LOAD_THRESHOLDS_KEY]: stored({...DEFAULT_SETTINGS, showSpeed: false})},
+    });
+    const store = makeStore(storage);
+
+    await store.load();
+    await storage.set(
+      LOAD_THRESHOLDS_KEY,
+      stored({showSpeed: true, showLoad: false, threshold: 40, intervalMinutes: 15, bandMode: 'higher'}),
+    );
+    storage.set.mockClear();
+
+    store.setShowLoad(true);
+    store.setThresholds({threshold: 90, intervalMinutes: 5});
+    store.setBandMode('each');
+    await store.flush();
+
+    expect(store.settings()).toEqual({
+      showSpeed: false,
+      showLoad: true,
+      threshold: 90,
+      intervalMinutes: 5,
+      bandMode: 'each',
+    });
+    expect(JSON.parse(storage.read(LOAD_THRESHOLDS_KEY) ?? '{}')).toEqual({
+      version: 3,
+      settings: {showSpeed: true, showLoad: true, threshold: 90, intervalMinutes: 5, bandMode: 'each'},
+    });
+  });
+
+  it('saves the next change when the previous save never ends', async () => {
+    const storage = new FakePluginStorage();
+    const record = storage.set.getMockImplementation();
+
+    if (record === undefined) {
+      throw new Error('fake storage set has no implementation');
+    }
+
+    storage.set.mockImplementation((key, value) => {
+      void record(key, value);
+
+      return new Promise<void>(() => {});
+    });
+
+    const store = makeStore(storage);
+
+    await store.load();
+    store.setShowLoad(true);
+    store.setBandMode('each');
+    await store.flush();
+
+    expect(JSON.parse(storage.read(LOAD_THRESHOLDS_KEY) ?? '{}')).toEqual({
+      version: 3,
+      settings: {...DEFAULT_SETTINGS, showLoad: true, bandMode: 'each'},
+    });
+  });
+
+  it('keeps saving after a failed save', async () => {
+    const storage = new FakePluginStorage();
+
+    storage.set.mockRejectedValueOnce(new Error('storage full'));
+
+    const store = makeStore(storage);
+
+    await store.load();
+    store.setShowLoad(true);
+    await store.flush();
+    store.setBandMode('each');
+    await store.flush();
+
+    expect(JSON.parse(storage.read(LOAD_THRESHOLDS_KEY) ?? '{}')).toEqual({
+      version: 3,
+      settings: {...DEFAULT_SETTINGS, bandMode: 'each'},
     });
   });
 
@@ -251,13 +376,12 @@ describe('LoadThresholdsStore', () => {
       },
     ] as const,
   )('merges a $field change made during the load over the stored settings', async ({change, value, expected}) => {
-    const storage = new FakePluginStorage({mode: 'resolve-on-demand'});
+    const storage = new FakePluginStorage({values: {[LOAD_THRESHOLDS_KEY]: stored(value)}});
     const store = makeStore(storage);
     const loading = store.load();
 
     change(store);
 
-    storage.resolveGet(stored(value));
     await loading;
     await store.flush();
 

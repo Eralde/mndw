@@ -48,6 +48,8 @@ A part with nothing in it is left out.
   from the plugin's author if there is one. If the plugin is not running and its data is to be deleted too, the dialog
   suggests turning it on first: a stopped plugin cannot undo its settings. If the data is kept, the dialog says that the
   plugin will not undo its device settings.
+- MWS page, map settings: changing one signal level, the load threshold, the interval or a switch saves only that
+  setting. Before, settings that had not loaded, or were out of date on an open page, could overwrite the saved ones.
 
 ### For plugin authors
 

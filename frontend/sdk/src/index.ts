@@ -95,7 +95,8 @@ export type {
 export type {PageAction, PageActionEvent, PageHeaderPlacement, PluginPage} from './page.js';
 export type {PluginI18n} from './i18n.js';
 export type {Translator} from './translator.js';
-export type {PluginStorage} from './storage.js';
+export {PluginStorageError, pluginStorageLimits} from './storage.js';
+export type {PluginStorage, PluginStorageErrorCode} from './storage.js';
 export type {Ticker, TickerTick} from './ticker.js';
 export type {PluginTimers, RefreshLoop, RefreshLoopOptions} from './timers.js';
 export type {PluginToastHandle, PluginToastOptions, PluginToasts} from './toast.js';

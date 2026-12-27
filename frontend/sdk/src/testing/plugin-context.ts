@@ -21,6 +21,7 @@ import {type PluginRciManager, type PluginRciManagerMethod, createPluginRci} fro
 import type {PluginTelemetry} from '../telemetry-client.js';
 import type {PluginToastOptions, PluginToastShortcutOptions, PluginToasts} from '../toast.js';
 import type {PluginStorage} from '../storage.js';
+import {createTestPluginStorage} from './storage.js';
 import {
   type TileAction,
   type TileGridSize,
@@ -98,6 +99,10 @@ export interface TestPluginContextOptions {
     theme?: MndwThemeName;
     palette?: PaletteTokenMap;
   };
+  /**
+   * Replaces a storage scope. By default `shared` refuses what the device refuses (see `createTestPluginStorage`)
+   * and `instance` has no limits.
+   */
   storage?: {
     instance?: PluginStorage;
     shared?: PluginStorage;
@@ -236,25 +241,6 @@ function deepFreezeEvent(value: unknown): void {
   }
 
   Object.freeze(value);
-}
-
-function createStorage(): PluginStorage {
-  const values = new Map<string, string>();
-
-  return {
-    get: (key): Promise<string | null> => Promise.resolve(values.get(key) ?? null),
-    set: (key, value): Promise<void> => {
-      values.set(key, value);
-
-      return Promise.resolve();
-    },
-    delete: (key): Promise<void> => {
-      values.delete(key);
-
-      return Promise.resolve();
-    },
-    keys: (): Promise<string[]> => Promise.resolve([...values.keys()]),
-  };
 }
 
 function createToastRecorder(calls: TestPluginToastCall[]): PluginToasts {
@@ -566,8 +552,8 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   const storage = Object.freeze(Object.assign(
     Object.create(null) as PluginContext['storage'],
     {
-      instance: options.storage?.instance ?? createStorage(),
-      shared: options.storage?.shared ?? createStorage(),
+      instance: options.storage?.instance ?? createTestPluginStorage(),
+      shared: options.storage?.shared ?? createTestPluginStorage({limits: 'device'}),
     },
   ));
   const interfaces = createTestInterfaces(options.device?.interfaces, abortController.signal, ended);

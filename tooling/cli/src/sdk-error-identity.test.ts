@@ -27,6 +27,7 @@ const ERROR_CLASS_NAMES = [
   'ClientsReadError',
   'InterfaceWriteError',
   'PageRouteError',
+  'PluginStorageError',
   'PolicyWriteError',
   'TelemetryError',
 ];

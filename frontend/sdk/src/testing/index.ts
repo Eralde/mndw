@@ -32,6 +32,8 @@ export {createTestInterfaceReplies} from './interfaces.js';
 export type {TestInterfaceRepliesInput, TestInterfaces, TestInterfacesOptions} from './interfaces.js';
 export type {TestClients, TestClientsOptions, TestClientsState} from './clients.js';
 export type {TestPolicies, TestPoliciesOptions} from './policies.js';
+export {createTestPluginStorage} from './storage.js';
+export type {TestPluginStorageOptions} from './storage.js';
 export {createTestRci} from './rci.js';
 export type {TestRci, TestRciAnswer, TestRciAnswerFunction, TestRciReply, TestRciRequest} from './rci.js';
 export {TestUnexpectedRequestError} from './unexpected-request.js';

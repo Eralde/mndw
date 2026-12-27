@@ -113,6 +113,7 @@ const EXPECTED_TYPE_EXPORTS = [
   'PluginRciManager',
   'PluginResizeSize',
   'PluginStorage',
+  'PluginStorageErrorCode',
   'PluginTimers',
   'PluginToastHandle',
   'PluginToastOptions',
@@ -184,6 +185,7 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'KNOWN_TELEMETRY_UNITS',
   'RciResponseHelper',
   'PageRouteError',
+  'PluginStorageError',
   'PolicyWriteError',
   'SDK_VERSION',
   'TILE_SIZE_BREAKPOINTS_REM',
@@ -194,6 +196,7 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'isBackendMaintenanceClose',
   'isKnownTelemetryUnit',
   'isPersistentRciCapability',
+  'pluginStorageLimits',
 ];
 
 const EXPECTED_SUBPATHS = [

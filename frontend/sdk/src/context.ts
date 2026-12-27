@@ -179,18 +179,23 @@ interface PluginContextBase {
   readonly telemetry: PluginTelemetry;
   /** Typed event facade; select$ reports missing manifest capabilities and takes an optional {replay: n} for history. */
   readonly events: PluginEventFacade;
-  /** Browser storage scopes for this plugin. */
+  /** Storage scopes for this plugin. Any call can reject; see `PluginStorage`. */
   readonly storage: {
     /**
-     * Browser storage scoped to this plugin context; each widget instance has its own scope. Removing the dashboard
-     * tile clears this instance's data; leaving the dashboard or a plugin page preserves it. Deleting the plugin
-     * clears its data in this browser unless the operator keeps the plugin's data; updates preserve it. Other
-     * browsers keep their own copy.
+     * Stored in this browser: one set per dashboard tile, and one for the plugin's page. Use it for choices that
+     * belong to one screen, such as visible columns. Removing the dashboard tile clears this tile's data; leaving
+     * the dashboard or a plugin page keeps it. Deleting the plugin clears it in this browser unless the operator
+     * keeps the plugin's data; updates keep it. Other browsers have their own copy. A call can reject with the
+     * browser's own error when the browser's space is full or its storage is turned off.
      */
     readonly instance: PluginStorage;
     /**
-     * Browser storage shared by all plugin instances. It survives disablement and updates. Deleting the plugin clears
-     * it in this browser unless the operator keeps the plugin's data. Other browsers keep their own copy.
+     * Stored on the device: one set per plugin, the same in every browser and for everyone who signs in. The limits
+     * are in `pluginStorageLimits` (64 KiB per plugin). It survives updates and switching the plugin off; deleting
+     * the plugin with its data removes it. The last write of a key wins, so read again right before you write and
+     * change only what the person changed. Plugin backends cannot read it. It is not part of any backup. A call
+     * that fails rejects with a `PluginStorageError`; mndw shows the person a warning itself (once per plugin and
+     * page visit, not for `INVALID`), so the plugin needs no second message.
      */
     readonly shared: PluginStorage;
   };

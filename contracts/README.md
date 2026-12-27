@@ -24,6 +24,10 @@ frontend/sdk-internal/src/repository-index-schema.ts
 contracts/repository/fixtures
   → tooling/cli/fixtures/repository
   → daemon/mndwd/internal/pluginrepo/testdata/repository
+  → daemon/contracts-go/repository/testdata/repository
+
+plugins/builtin/*/manifest.json (`name`)
+  → daemon/contracts-go/repository/builtin_names_generated.go
 
 contracts/palette/fixtures
   → frontend/sdk/fixtures/palettes
@@ -122,7 +126,7 @@ their tests.
 The signed repository index is owned by
 `frontend/sdk-internal/src/repository-index-schema.ts`. Its Zod authority
 generates the JSON Schema; the canonical index and real-usign signature
-fixtures are copied to the CLI and daemon test trees.
+fixtures are copied to the CLI, daemon and contracts-go test trees.
 
 Every `version` in `shared-dependencies.ts` must equal the exact version of the
 package the host bundles. `frontend/host/scripts/bundle-shared.ts` checks this

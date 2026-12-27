@@ -1,4 +1,4 @@
-import {copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {execFileSync} from 'node:child_process';
 import {dirname, join, relative, resolve} from 'node:path';
 
@@ -106,7 +106,11 @@ const fixtureMappings: readonly FixtureMapping[] = [
   },
   {
     source: 'contracts/repository/fixtures',
-    destinations: ['tooling/cli/fixtures/repository', 'daemon/mndwd/internal/pluginrepo/testdata/repository'],
+    destinations: [
+      'tooling/cli/fixtures/repository',
+      'daemon/mndwd/internal/pluginrepo/testdata/repository',
+      'daemon/contracts-go/repository/testdata/repository',
+    ],
   },
   {
     source: 'contracts/clients/fixtures',
@@ -137,6 +141,7 @@ const eventSchemaPath = 'contracts/events/events.schema.json';
 const generatedGoEventsPath = 'daemon/contracts-go/events/events.go';
 const generatedGoCapabilitiesPath = 'daemon/contracts-go/manifest/capabilities_generated.go';
 const generatedGoBackendValuesPath = 'daemon/contracts-go/manifest/backend_values_generated.go';
+const generatedGoBuiltinPluginNamesPath = 'daemon/contracts-go/repository/builtin_names_generated.go';
 const generatedGoContentSecurityPolicyPath = 'daemon/mndwd/internal/httpx/content_security_policy_generated.go';
 const legacyGeneratedGoCapabilitiesPath = 'daemon/contracts-go/manifest/permissions_generated.go';
 const daemonErrorCodeSourcePath = 'daemon/mndwd/internal/httpx/error.go';
@@ -693,6 +698,84 @@ function generateGoBackendValues(options: GenerateContractsOptions): void {
   execFileSync('gofmt', ['-w', goPath], {stdio: 'pipe'});
 }
 
+export function collectBuiltinPluginNames(repoRoot: string): string[] {
+  const root = join(repoRoot, 'plugins/builtin');
+  const names: string[] = [];
+  const pluginManifests = new Map<string, string>();
+
+  for (const entry of readdirSync(root).sort()) {
+    const entryPath = join(root, entry);
+    const manifestPath = join(entryPath, 'manifest.json');
+
+    if (!statSync(entryPath).isDirectory() || !existsSync(manifestPath)) {
+      continue;
+    }
+
+    let rawManifest: unknown;
+
+    try {
+      rawManifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as unknown;
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+
+      throw new Error(`Invalid JSON in built-in plugin manifest ${manifestPath}: ${message}`);
+    }
+
+    if (rawManifest === null || typeof rawManifest !== 'object' || Array.isArray(rawManifest)) {
+      throw new Error(`Built-in plugin manifest ${manifestPath} must be a JSON object`);
+    }
+
+    const manifest = rawManifest as {name?: unknown};
+
+    if (typeof manifest.name !== 'string' || manifest.name.length === 0) {
+      throw new Error(`Built-in plugin manifest ${manifestPath} has no name`);
+    }
+
+    const previous = pluginManifests.get(manifest.name);
+
+    if (previous !== undefined) {
+      throw new Error(
+        `Built-in plugin name ${JSON.stringify(manifest.name)} is used by both ${previous} and ${manifestPath}`,
+      );
+    }
+
+    pluginManifests.set(manifest.name, manifestPath);
+    names.push(manifest.name);
+  }
+
+  if (names.length === 0) {
+    throw new Error('No built-in plugin manifests found');
+  }
+
+  return names.sort();
+}
+
+function renderGoBuiltinPluginNames(names: readonly string[]): string {
+  const items = names.map((name) => `\t\t${JSON.stringify(name)},`).join('\n');
+
+  return `// GENERATED from plugins/builtin/*/manifest.json — do not edit by hand.
+
+package repository
+
+// BuiltinPluginNames returns the names of the plugins shipped with mndw.
+// It returns a fresh slice so callers cannot mutate the set.
+func BuiltinPluginNames() []string {
+\treturn []string{
+${items}
+\t}
+}
+`;
+}
+
+function generateGoBuiltinPluginNames(options: GenerateContractsOptions): void {
+  const outputRoot = resolve(options.outputRoot ?? options.repoRoot);
+  const goPath = join(outputRoot, generatedGoBuiltinPluginNamesPath);
+
+  mkdirSync(dirname(goPath), {recursive: true});
+  writeFileSync(goPath, renderGoBuiltinPluginNames(collectBuiltinPluginNames(options.repoRoot)));
+  execFileSync('gofmt', ['-w', goPath], {stdio: 'pipe'});
+}
+
 function renderGoContentSecurityPolicy(): string {
   return `// GENERATED from frontend/sdk-internal/src/content-security-policy.ts — do not edit by hand.
 package httpx
@@ -841,6 +924,7 @@ export function generateContracts(options: GenerateContractsOptions): void {
   generateDaemonErrorCodeContracts({repoRoot, outputRoot});
   generateGoCapabilities({repoRoot, outputRoot});
   generateGoBackendValues({repoRoot, outputRoot});
+  generateGoBuiltinPluginNames({repoRoot, outputRoot});
   generateGoContentSecurityPolicy({repoRoot, outputRoot});
   generateMwsMemberSchema({repoRoot, outputRoot});
   generateRciSessionStatusCategories({repoRoot, outputRoot});

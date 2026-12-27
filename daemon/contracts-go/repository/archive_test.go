@@ -1,4 +1,4 @@
-package pluginrepo
+package repository
 
 import (
 	"archive/zip"
@@ -111,20 +111,20 @@ func TestVerifyArchiveBytesChecksDeclaredSizeAndDigest(t *testing.T) {
 	sum := sha256.Sum256(data)
 	archive := Archive{Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}
 
-	if err := verifyArchiveBytes(data, archive); err != nil {
+	if err := VerifyArchiveBytes(data, archive); err != nil {
 		t.Fatalf("valid archive bytes failed: %v", err)
 	}
 
 	archive.Size++
 
-	if err := verifyArchiveBytes(data, archive); !errors.Is(err, ErrArchiveMismatch) {
+	if err := VerifyArchiveBytes(data, archive); !errors.Is(err, ErrArchiveMismatch) {
 		t.Fatalf("wrong size error = %v, want mismatch", err)
 	}
 
 	archive.Size = int64(len(data))
 	archive.SHA256 = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
-	if err := verifyArchiveBytes(data, archive); !errors.Is(err, ErrArchiveMismatch) {
+	if err := VerifyArchiveBytes(data, archive); !errors.Is(err, ErrArchiveMismatch) {
 		t.Fatalf("wrong digest error = %v, want mismatch", err)
 	}
 }

@@ -2,7 +2,9 @@
 
 The Go code that mndw shares with its own web service for plugin authors, which lives in a separate repository: the
 manifest validator and capability vocabulary, the wire types and close codes used by mndwd, and the fixture corpus
-shared with the TypeScript SDK. It is not meant as a general library.
+shared with the TypeScript SDK. Its `repository` package holds the plugin repository checks: the index parser and
+types, compatibility levels, signature verification, archive checks, the live site address and public keys, and the
+generated list of built-in plugin names. It is not meant as a general library.
 
 ## Import path
 

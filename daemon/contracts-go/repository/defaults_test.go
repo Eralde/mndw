@@ -1,4 +1,4 @@
-package pluginrepo
+package repository
 
 import "testing"
 

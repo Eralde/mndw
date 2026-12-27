@@ -16,6 +16,17 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+## 0.8.1 — 2026-12-27
+
+### For plugin authors
+
+#### Fixed
+
+- `mndw pack` and `mndw dev` now work for Angular plugins outside the mndw repository. With 0.7.0 and 0.8.0 even a new
+  plugin from `mndw create --framework angular` could stop with `Cannot find module '@mndw/sdk/angular'`, and an
+  import of `@mndw/ui-angular/forms` always did. Every subpath that a package lists in `exports` is found now, and a
+  `"*"` entry in your own `paths` no longer hides the packages in `node_modules`.
+
 ## 0.8.0 — 2026-12-26
 
 ### For users

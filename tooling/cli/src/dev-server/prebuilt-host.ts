@@ -1,6 +1,8 @@
 import {createReadStream, readFileSync, statSync} from 'node:fs';
 import {extname, relative, resolve, sep} from 'node:path';
 
+import {sharedImportMap} from '@mndw/sdk-internal/shared-dependencies';
+
 import type {Plugin} from 'vite';
 
 const CONTENT_TYPES: Record<string, string> = {
@@ -15,7 +17,7 @@ const CONTENT_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 
-const LOOPBACK_ORIGIN = /^https?:\/\/(?:(?:[^:]+\.)?localhost|127\.0\.0\.1|\[::1\])(?::\d+)?$/i;
+const SHARED_URLS = new Set(Object.values(sharedImportMap()));
 
 function isWithin(root: string, path: string): boolean {
   const rel = relative(root, path);
@@ -31,23 +33,47 @@ function existingFile(path: string): boolean {
   }
 }
 
-function addLoopbackCorsHeaders(
-  request: import('node:http').IncomingMessage,
-  response: import('node:http').ServerResponse,
-): void {
-  const origin = request.headers.origin;
-
-  response.setHeader('Vary', 'Origin');
-
-  if (typeof origin === 'string' && LOOPBACK_ORIGIN.test(origin)) {
-    response.setHeader('Access-Control-Allow-Origin', origin);
-  }
-}
-
 function sendStaticFile(path: string, response: import('node:http').ServerResponse): void {
   response.statusCode = 200;
   response.setHeader('Content-Type', CONTENT_TYPES[extname(path)] ?? 'application/octet-stream');
   createReadStream(path).pipe(response);
+}
+
+function loadSharedBundle(hostRoot: string, id: string): string | undefined {
+  if (!SHARED_URLS.has(id)) {
+    return undefined;
+  }
+
+  const sharedPath = resolve(hostRoot, `.${id}`);
+
+  if (!isWithin(hostRoot, sharedPath) || !existingFile(sharedPath)) {
+    return undefined;
+  }
+
+  return readFileSync(sharedPath, 'utf8');
+}
+
+function serveHostAsset(
+  pathname: string,
+  hostPath: string,
+  response: import('node:http').ServerResponse,
+  next: () => void,
+): void {
+  if (existingFile(hostPath)) {
+    sendStaticFile(hostPath, response);
+
+    return;
+  }
+
+  // A shared library the packaged host lacks must not fall through to a file of the plugin with that name.
+  if (SHARED_URLS.has(pathname)) {
+    response.statusCode = 404;
+    response.end();
+
+    return;
+  }
+
+  next();
 }
 
 /** Serves prebuilt host assets and history routes ahead of Vite's plugin-root middleware. */
@@ -56,6 +82,10 @@ export function prebuiltHost(dir: string): Plugin {
 
   return {
     name: 'mndw-dev-prebuilt-host',
+    // Vite pre-transforms the root-relative shared imports of a plugin module; it reads them from the host.
+    load(id) {
+      return loadSharedBundle(hostRoot, id);
+    },
     configureServer(server) {
       const pluginRoot = resolve(server.config.root);
 
@@ -94,15 +124,7 @@ export function prebuiltHost(dir: string): Plugin {
         }
 
         if (pathname.startsWith('/assets/') || pathname.startsWith('/shared/')) {
-          addLoopbackCorsHeaders(request, response);
-
-          if (existingFile(hostPath)) {
-            sendStaticFile(hostPath, response);
-
-            return;
-          }
-
-          next();
+          serveHostAsset(pathname, hostPath, response, next);
 
           return;
         }

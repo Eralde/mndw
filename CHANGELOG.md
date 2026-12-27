@@ -26,6 +26,9 @@ A part with nothing in it is left out.
   plugin from `mndw create --framework angular` could stop with `Cannot find module '@mndw/sdk/angular'`, and an
   import of `@mndw/ui-angular/forms` always did. Every subpath that a package lists in `exports` is found now, and a
   `"*"` entry in your own `paths` no longer hides the packages in `node_modules`.
+- `mndw dev` opens a plugin on `http://localhost:<port>` and `http://127.0.0.1:<port>` alike. On `localhost` it loaded
+  the shared libraries twice, once from each address, and the Angular starter failed with `NG0201`. Now the page
+  loads them from its own address.
 
 ## 0.8.0 — 2026-12-26
 

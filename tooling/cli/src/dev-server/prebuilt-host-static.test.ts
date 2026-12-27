@@ -1,12 +1,14 @@
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {dirname, join} from 'node:path';
 import {request} from 'node:http';
 
 import {afterEach, describe, expect, it, vi} from 'vitest';
-import {createServer} from 'vite';
+import {type Logger, createServer} from 'vite';
+import {pluginDependencies, sharedImportMap} from '@mndw/sdk-internal/shared-dependencies';
 
 import {prebuiltHost} from './prebuilt-host.js';
+import {sharedExternals} from './shared-externals.js';
 
 const temporaryDirectories: string[] = [];
 let nextSharedAssetPort = 38000;
@@ -33,7 +35,7 @@ function createFixture(): {pluginDir: string; hostDir: string} {
 async function requestRaw(
   url: URL,
   path: string,
-  options: {accept?: string; origin?: string} = {},
+  options: {accept?: string} = {},
 ): Promise<{status: number; body: string; headers: import('node:http').IncomingHttpHeaders}> {
   return await new Promise((resolve, reject) => {
     const headers: Record<string, string> = {};
@@ -42,11 +44,7 @@ async function requestRaw(
       headers.accept = options.accept;
     }
 
-    if (options.origin !== undefined) {
-      headers.origin = options.origin;
-    }
-
-    const req = request({hostname: url.hostname, port: url.port, path, headers}, (response) => {
+    const req = request({hostname: url.hostname, port: url.port, path, headers, family: 4}, (response) => {
       let body = '';
 
       response.setEncoding('utf8');
@@ -62,11 +60,8 @@ async function requestRaw(
 }
 
 async function requestSharedAsset(
-  makeOrigin?: (url: URL) => string,
-): Promise<{
-  response: {status: number; body: string; headers: import('node:http').IncomingHttpHeaders};
-  origin: string | undefined;
-}> {
+  hostname: 'localhost' | '127.0.0.1',
+): Promise<{status: number; body: string; headers: import('node:http').IncomingHttpHeaders}> {
   const {pluginDir, hostDir} = createFixture();
   const server = await createServer({
     root: pluginDir,
@@ -80,14 +75,9 @@ async function requestSharedAsset(
     await server.listen();
 
     const url = new URL(server.resolvedUrls?.local[0] ?? '');
-    const origin = makeOrigin?.(url);
-    const response = await requestRaw(
-      url,
-      '/shared/mndw-ui@0.1.1.js',
-      origin === undefined ? {} : {origin},
-    );
+    const pageAddress = new URL(`${url.protocol}//${hostname}:${url.port}`);
 
-    return {response, origin};
+    return await requestRaw(pageAddress, '/shared/mndw-ui@0.1.1.js');
   } finally {
     await server.close();
   }
@@ -120,6 +110,25 @@ async function requestPrebuiltScript(): Promise<{response: {status: number; body
   } finally {
     await server.close();
   }
+}
+
+function createRecordingLogger(): {errors: string[]; logger: Logger} {
+  const errors: string[] = [];
+
+  return {
+    errors,
+    logger: {
+      info: () => {},
+      warn: () => {},
+      warnOnce: () => {},
+      error: (message) => {
+        errors.push(message);
+      },
+      clearScreen: () => {},
+      hasErrorLogged: () => false,
+      hasWarned: false,
+    },
+  };
 }
 
 afterEach(() => {
@@ -203,32 +212,114 @@ describe('prebuiltHost', () => {
 });
 
 describe('prebuiltHost shared assets', () => {
-  it.each([
-    ['localhost', (port: string) => `http://localhost:${port}`],
-    ['127.0.0.1', (port: string) => `http://127.0.0.1:${port}`],
-  ])('allows loopback origin %s', async (_host, makeOrigin) => {
-    const {response, origin} = await requestSharedAsset((url) => makeOrigin(url.port));
+  it.each(['localhost', '127.0.0.1'] as const)(
+    'serves the shared module from the page origin %s without CORS headers',
+    async (hostname) => {
+      const response = await requestSharedAsset(hostname);
 
-    expect(response.status).toBe(200);
-    expect(response.headers['access-control-allow-origin']).toBe(origin);
-    expect(response.headers.vary).toBe('Origin');
+      expect(response.status).toBe(200);
+      expect(response.body).toBe('shared asset');
+      expect(response.headers['access-control-allow-origin']).toBeUndefined();
+      expect(response.headers.vary).toBeUndefined();
+    },
+  );
+
+  it('pre-transforms shared imports without logging missing-file errors', async () => {
+    const {pluginDir, hostDir} = createFixture();
+    const sharedUrl = sharedImportMap()['@mndw/ui'];
+
+    if (sharedUrl === undefined) {
+      throw new Error('shared import map has no @mndw/ui entry');
+    }
+
+    const sharedPath = join(hostDir, sharedUrl.slice(1));
+
+    mkdirSync(dirname(sharedPath), {recursive: true});
+    writeFileSync(sharedPath, 'export const sharedValue = "ready";');
+    mkdirSync(join(pluginDir, 'src'));
+    writeFileSync(join(pluginDir, 'src', 'index.ts'), 'import "@mndw/ui";');
+
+    const {errors: loggedErrors, logger} = createRecordingLogger();
+    const server = await createServer({
+      root: pluginDir,
+      configFile: false,
+      appType: 'custom',
+      customLogger: logger,
+      optimizeDeps: {exclude: pluginDependencies('vanilla')},
+      plugins: [sharedExternals('vanilla'), prebuiltHost(hostDir)],
+      server: {host: '127.0.0.1', port: nextSharedAssetPort++},
+    });
+
+    try {
+      await server.listen();
+
+      const url = new URL(server.resolvedUrls?.local[0] ?? '');
+      const source = await requestRaw(url, '/src/index.ts');
+
+      await server.environments.client.warmupRequest(sharedUrl);
+
+      expect(source.status).toBe(200);
+      expect(source.body).toContain(sharedUrl);
+      expect(loggedErrors).toEqual([]);
+    } finally {
+      await server.close();
+    }
   });
 
-  it('does not allow non-loopback origins', async () => {
-    const {response} = await requestSharedAsset((url) => `https://evil.example:${url.port}`);
+  it('answers 404 for a shared library that the host lacks, whatever the plugin folder holds', async () => {
+    const {pluginDir, hostDir} = createFixture();
+    const sharedUrl = sharedImportMap().vue;
+    const fallbackPath = join(pluginDir, sharedUrl.slice(1));
 
-    expect(response.status).toBe(200);
-    expect(response.headers['access-control-allow-origin']).toBeUndefined();
-    expect(response.headers.vary).toBe('Origin');
+    mkdirSync(dirname(fallbackPath), {recursive: true});
+    writeFileSync(fallbackPath, 'export {};');
+
+    const server = await createServer({
+      root: pluginDir,
+      configFile: false,
+      appType: 'custom',
+      plugins: [prebuiltHost(hostDir)],
+      server: {host: '127.0.0.1', port: nextSharedAssetPort++},
+    });
+
+    try {
+      await server.listen();
+
+      const url = new URL(server.resolvedUrls?.local[0] ?? '');
+      const response = await requestRaw(url, sharedUrl);
+
+      expect(response.status).toBe(404);
+      expect(response.body).not.toBe('export {};');
+    } finally {
+      await server.close();
+    }
   });
 
-  it('serves assets without an origin as before', async () => {
-    const {response} = await requestSharedAsset();
+  it('keeps plugin-owned files under shared folders available', async () => {
+    const {pluginDir, hostDir} = createFixture();
 
-    expect(response.status).toBe(200);
-    expect(response.body).toBe('shared asset');
-    expect(response.headers['access-control-allow-origin']).toBeUndefined();
-    expect(response.headers.vary).toBe('Origin');
+    mkdirSync(join(pluginDir, 'shared'));
+    writeFileSync(join(pluginDir, 'shared', 'x.js'), 'export const x = "absolute";');
+
+    const server = await createServer({
+      root: pluginDir,
+      configFile: false,
+      appType: 'custom',
+      plugins: [prebuiltHost(hostDir)],
+      server: {host: '127.0.0.1', port: nextSharedAssetPort++},
+    });
+
+    try {
+      await server.listen();
+
+      const url = new URL(server.resolvedUrls?.local[0] ?? '');
+      const response = await requestRaw(url, '/shared/x.js');
+
+      expect(response.status).toBe(200);
+      expect(response.body).toContain('export const x = "absolute";');
+    } finally {
+      await server.close();
+    }
   });
 });
 

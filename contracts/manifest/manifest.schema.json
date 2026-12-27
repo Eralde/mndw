@@ -37,6 +37,12 @@
           "maxLength": 160,
           "description": "Optional plain-text description in the plugin default language."
         },
+        "removalNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Optional plain-text note shown in the delete dialog about device settings the plugin changed."
+        },
         "entry": {
           "type": "string",
           "minLength": 1,
@@ -430,6 +436,12 @@
           "minLength": 1,
           "maxLength": 160,
           "description": "Optional plain-text description in the plugin default language."
+        },
+        "removalNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Optional plain-text note shown in the delete dialog about device settings the plugin changed."
         },
         "entry": {
           "type": "string",

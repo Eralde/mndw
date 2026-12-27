@@ -412,7 +412,7 @@ type WidgetView struct {
 
 // ListEntry is one plugin as surfaced by the list. It merges manifest display
 // fields with runtime state and the client-facing backend descriptor. Names holds the
-// manifest label and description translated into each declared locale whose catalog
+// manifest label, description and removal note translated into each declared locale whose catalog
 // has them, so the host shows a plugin that does not run without a catalog request.
 // Stylesheet says whether the plugin ships an index.css, so the host asks for it only then; a client that finds the
 // field absent (an older mndwd) asks for the file as before.
@@ -422,6 +422,7 @@ type ListEntry struct {
 	Version          string                      `json:"version"`
 	Label            string                      `json:"label"`
 	Description      string                      `json:"description,omitempty"`
+	RemovalNote      string                      `json:"removalNote,omitempty"`
 	Names            map[string]PluginName       `json:"names,omitempty"`
 	Entry            string                      `json:"entry"`
 	Stylesheet       *bool                       `json:"stylesheet,omitempty"`
@@ -608,6 +609,7 @@ func (h *pluginsAPI) entryFromWithOptions(
 		Version:     m.Version,
 		Label:       m.Label,
 		Description: m.Description,
+		RemovalNote: m.RemovalNote,
 		Entry:       m.Entry,
 		Source:      source,
 		Origin:      clonePluginOrigin(origin),

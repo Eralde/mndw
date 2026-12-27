@@ -514,8 +514,9 @@ export function describeLink(t: Translator, speedMbps: number, uptimeSeconds: nu
 
 Use `wifi.encryption.disabled`, `wifi.band.2`, and `error.integer-only` as keys.
 
-Two keys belong to mndw: `manifest.label` and `manifest.description` give the plugin's name and description in
-each language, and mndw reads them for the plugin list, the approval dialog and the dashboard. Name every other key
+Three keys belong to mndw: `manifest.label`, `manifest.description` and `manifest.removalNote`. The first two give the
+plugin's name and description in each language, and mndw reads them for the plugin list, the approval dialog and the
+dashboard. The third is the [removal note](/guides/manifest#removal-note) in the delete dialog. Name every other key
 yourself and group the keys by meaning, such as `action.*`, `status.*` and `error.*`.
 
 Framework helpers keep child

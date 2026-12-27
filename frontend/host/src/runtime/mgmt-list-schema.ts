@@ -79,12 +79,13 @@ const i18nSchema: z.ZodType<PluginManifestI18n> = z.object({
 });
 
 /**
- * The manifest label and description translated into one declared locale, read by mndwd from the plugin's catalog.
- * Raw catalog messages; a field is absent when that catalog lacks it.
+ * The manifest label, description and removal note translated into one declared locale, read by mndwd from the
+ * plugin's catalog. Raw catalog messages; a field is absent when that catalog lacks it.
  */
 const pluginNameSchema = z.object({
   label: z.string().optional(),
   description: z.string().optional(),
+  removalNote: z.string().optional(),
 });
 
 /** What a hosted plugin needs that this mndwd's host lacks; `supported` is 0 when the host has no such service. */
@@ -126,6 +127,8 @@ const baseFields = {
   installedAt: z.string().optional(),
   label: z.string(),
   description: z.string().optional(),
+  /** Plain-text note the plugin shows in the delete dialog; markup is never rendered. */
+  removalNote: z.string().optional(),
   entry: z.string(),
   /** Whether the plugin ships an index.css. Absent when the daemon predates the field: the host then asks for it. */
   stylesheet: z.boolean().optional(),

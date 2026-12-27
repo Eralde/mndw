@@ -45,7 +45,7 @@ func (r *goldenRuntime) Status(name string) backend.RuntimeStatus {
 	return backend.RuntimeStatus{State: backend.StateStopped}
 }
 
-const goldenAlphaPageManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.2.0","type":"page","label":"Alpha","entry":"index.js","route":"/alpha","i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
+const goldenAlphaPageManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.2.0","type":"page","label":"Alpha","removalNote":"Delete the saved server when it is no longer needed.","entry":"index.js","route":"/alpha","i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
 
 const goldenAlphaUpdateManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.3.0","type":"page","label":"Alpha","entry":"index.js","route":"/alpha","widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
 
@@ -328,10 +328,10 @@ func TestWireGoldenFixtures(t *testing.T) {
 		t.Fatalf("create staged plain update directory: %v", err)
 	}
 
-	// alpha-page's names: a nested and a flat catalog, one locale without a description.
+	// alpha-page's names: a nested and a flat catalog, one locale without a description or removal note.
 	alphaDir := filepath.Join(cfg.UserPluginsDir, "alpha-page")
 
-	writeCatalog(t, alphaDir, "en", `{"manifest":{"label":"Alpha","description":"The alpha page."}}`)
+	writeCatalog(t, alphaDir, "en", `{"manifest":{"label":"Alpha","description":"The alpha page.","removalNote":"Remove the saved server in the router interface."}}`)
 	writeCatalog(t, alphaDir, "ru", `{"manifest.label":"Альфа"}`)
 
 	writeBuiltinFixture(t, cfg, "zeta-builtin")

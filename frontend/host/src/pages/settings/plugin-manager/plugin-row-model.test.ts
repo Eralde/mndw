@@ -1,6 +1,12 @@
 import {describe, expect, it} from 'vitest';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
-import {backendStopDetails, controllerTokenIssue, deriveRowStatus, withdrawnView} from './plugin-row-model.js';
+import {
+  backendStopDetails,
+  controllerTokenIssue,
+  deriveRowStatus,
+  serviceBackendNotRunning,
+  withdrawnView,
+} from './plugin-row-model.js';
 
 type Runtime = NonNullable<PluginListEntry['runtime']>;
 
@@ -143,6 +149,35 @@ describe('deriveRowStatus', () => {
 
   it('ignores blockers on a disabled plugin', () => {
     expect(deriveRowStatus(entry({enabled: false}), noGrant, noFailure)).toMatchObject({kind: 'disabled'});
+  });
+});
+
+describe('serviceBackendNotRunning', () => {
+  it.each(
+    [
+      ['off', {enabled: false}],
+      ['crashed', {runtime: runtime('unavailable', {reason: 'failed'})}],
+      ['in back-off', {runtime: runtime('unavailable', {reason: 'backoff'})}],
+      ['blocked', {runtime: runtime('blocked')}],
+      ['capacity', {runtime: runtime('unavailable', {reason: 'capacity'})}],
+      ['stopped', {runtime: runtime('unavailable')}],
+      ['incompatible', {runtime: runtime('incompatible')}],
+      ['disabled', {runtime: runtime('disabled')}],
+    ] as const,
+  )('counts a service backend that is %s as not running', (_name, over) => {
+    expect(serviceBackendNotRunning(entry({...service, ...over}))).toBe(true);
+  });
+
+  it('treats ready, starting, maintenance and an unknown runtime as no warning', () => {
+    expect(serviceBackendNotRunning(entry({...service, runtime: runtime('ready')}))).toBe(false);
+    expect(serviceBackendNotRunning(entry({...service, runtime: runtime('starting')}))).toBe(false);
+    expect(serviceBackendNotRunning(entry({...service, runtime: runtime('maintenance')}))).toBe(false);
+    expect(serviceBackendNotRunning(entry({...service}))).toBe(false);
+  });
+
+  it('never warns for an exec plugin or one without a backend', () => {
+    expect(serviceBackendNotRunning(entry({...exec, runtime: runtime('unavailable', {reason: 'failed'})}))).toBe(false);
+    expect(serviceBackendNotRunning(entry({enabled: false}))).toBe(false);
   });
 });
 

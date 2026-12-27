@@ -9,7 +9,7 @@ import type {PluginActivationBlocker} from '../../../runtime/mgmt-list-schema.js
 import {isDeviceConditionBlocker} from '../../../runtime/device-condition.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {HOST_PATHS} from '../../../router/host-routes.js';
-import {type PluginRowModel, backendStopDetails} from './plugin-row-model.js';
+import {type PluginRowModel, backendStopDetails, serviceBackendNotRunning} from './plugin-row-model.js';
 import {runtimeStateLabel} from './runtime-state-label.js';
 
 interface Props {
@@ -105,6 +105,8 @@ const item = $derived(model.item);
 const row = $derived(model.row);
 const rowTone = $derived(row?.state === 'error' ? 'danger' : row?.state === 'notice-rejected' ? 'warning' : 'info');
 const rowRole = $derived(row?.state === 'error' ? 'alert' : 'status');
+const serviceBackend = $derived(item.review?.kind === 'service');
+const backendNotRunning = $derived(serviceBackendNotRunning(item));
 const stopDetails = $derived(backendStopDetails(item, model.statusKind === 'error' ? model.statusReason : undefined));
 const nextAttemptTime = $derived.by(() => {
   const at = stopDetails?.nextAttemptAt;
@@ -233,6 +235,8 @@ let confirmClicked = false;
 // Both deletion choices start checked on every confirmation.
 let deleteData = $state(true);
 let deletePackages = $state(true);
+const showNotRunningHint = $derived(deleteData && backendNotRunning);
+const showKeptDataHint = $derived(!deleteData && serviceBackend);
 // Set by this row's Grant, so only a Grant the operator clicked moves focus.
 let grantRequested = false;
 let grantHadFocus = false;
@@ -711,8 +715,42 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
     <!-- Always visible: a pending delete stays on screen when the operator collapses the row. -->
     {#if canManage && confirming}
-      <div class="mndw-installed__confirmation">
-        <p>{hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}</p>
+      <div
+        class="mndw-installed__confirmation"
+        role="group"
+        aria-labelledby={`mndw-installed-delete-question-${item.name}`}
+        aria-describedby={serviceBackend
+        ? `mndw-installed-delete-settings-${item.name} mndw-installed-delete-hint-${item.name}`
+        : `mndw-installed-delete-settings-${item.name}`}
+      >
+        <p id={`mndw-installed-delete-question-${item.name}`}>
+          {hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}
+        </p>
+        {#if model.removalNote !== undefined}
+          <div class="mndw-installed__removal-note">
+            <p
+              id={`mndw-installed-removal-note-label-${item.name}`}
+              class="mndw-installed__removal-note-label"
+            >
+              {hostT('settings.plugin-manager.delete-from-plugin')}
+            </p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <p
+              class="mndw-installed__removal-note-text"
+              role="group"
+              aria-labelledby={`mndw-installed-removal-note-label-${item.name}`}
+              tabindex="0"
+            >
+              {model.removalNote}
+            </p>
+          </div>
+        {/if}
+        <p
+          id={`mndw-installed-delete-settings-${item.name}`}
+          class="mndw-installed__delete-settings"
+        >
+          {hostT('settings.plugin-manager.delete-device-settings')}
+        </p>
         <mndw-checkbox
           class="mndw-installed__delete-data"
           checked={deleteData}
@@ -727,6 +765,21 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
         >
           {hostT('settings.plugin-manager.delete-data')}
         </mndw-checkbox>
+        {#if serviceBackend}
+          <p
+            id={`mndw-installed-delete-hint-${item.name}`}
+            class="mndw-installed__delete-hint"
+            class:mndw-installed__delete-backend-not-running={showNotRunningHint}
+            class:mndw-visually-hidden={!showNotRunningHint && !showKeptDataHint}
+            role="status"
+          >
+            {#if showNotRunningHint}
+              {hostT('settings.plugin-manager.delete-backend-not-running')}
+            {:else if showKeptDataHint}
+              {hostT('settings.plugin-manager.delete-keeps-device-settings')}
+            {/if}
+          </p>
+        {/if}
         {#if deletePackagesLoading}
           <mndw-spinner
             class="mndw-installed__delete-package-loading"
@@ -1175,6 +1228,37 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   border: 1px solid var(--mndw-warning);
   border-radius: var(--mndw-radius-sm);
   font: var(--mndw-type-body);
+}
+
+.mndw-installed__removal-note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mndw-space-1);
+  padding-inline-start: var(--mndw-space-2);
+  border-inline-start: 2px solid var(--mndw-border);
+}
+
+.mndw-installed__removal-note-label {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+/* Only the author text scrolls and takes keyboard focus; both deletion boxes and the buttons stay outside. */
+.mndw-installed__removal-note-text {
+  overflow-y: auto;
+  max-block-size: 10rem;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mndw-installed__delete-settings,
+.mndw-installed__delete-hint {
+  color: var(--mndw-text-muted);
+}
+
+.mndw-installed__delete-backend-not-running {
+  color: var(--mndw-warning);
 }
 
 .mndw-installed__delete-package-names {

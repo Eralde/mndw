@@ -243,6 +243,7 @@ function buildModel(item: PluginListEntry): PluginRowModel {
     item,
     label: presentation.label,
     description: presentation.description,
+    removalNote: presentation.removalNote,
     backendSummary: backendSummary(item.backend),
     versionWarnings,
     sdkMajorWarning,

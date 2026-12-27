@@ -115,6 +115,7 @@ function translated(over: Partial<PluginListEntry>, en: string, ru: string): Plu
 function mountInstalledPluginList(props: Partial<{
   items: PluginListEntry[];
   confirmingName: string | null;
+  deletePackagesByName: Record<string, string[]>;
   rowStateFor: (name: string) => PluginRowState | undefined;
   capabilityVisible: boolean;
   capabilityAvailable: boolean;
@@ -1118,6 +1119,142 @@ describe('InstalledPluginList', () => {
 
       await expandRows(target);
       expect(target.querySelector('.mndw-installed__restart')).toBeNull();
+      void unmount(component);
+    });
+
+    it('shows the delete-data hint for service backends and only when the data box decides it', () => {
+      const notRunningText =
+        'The plugin is not running, so it cannot undo its device settings. If it changed any, turn it on first, then '
+        + 'delete it.';
+      const keptDataText = 'The plugin will not undo its device settings.';
+      const serviceCases = [
+        {
+          item: plugin({
+            review: {kind: 'service'},
+            runtime: {state: 'unavailable', reason: 'failed', restartCount: 1, consecutiveFailures: 1},
+          }),
+          checkedText: notRunningText,
+          checkedWarning: true,
+        },
+        {
+          item: plugin({review: {kind: 'service'}, runtime: runtimeStatusForTest('ready')}),
+          checkedText: '',
+          checkedWarning: false,
+        },
+      ];
+
+      for (const serviceCase of serviceCases) {
+        const {component, target} = mountInstalledPluginList({
+          items: [serviceCase.item],
+          confirmingName: serviceCase.item.name,
+        });
+        const confirmation = target.querySelector('.mndw-installed__confirmation');
+        const deleteData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+        const hint = target.querySelector('.mndw-installed__delete-hint');
+
+        expect(target.querySelector('.mndw-installed__delete-settings')?.textContent?.trim())
+          .toBe('mndw does not undo device settings that the plugin changed.');
+        expect(deleteData?.nextElementSibling).toBe(hint);
+        expect(hint?.textContent?.trim()).toBe(serviceCase.checkedText);
+        expect(hint?.classList.contains('mndw-installed__delete-backend-not-running')).toBe(
+          serviceCase.checkedWarning,
+        );
+        expect(hint?.classList.contains('mndw-visually-hidden')).toBe(serviceCase.checkedText === '');
+        expect(confirmation?.getAttribute('aria-describedby')).toContain(hint?.id ?? '');
+
+        deleteData?.click();
+        flushSync();
+
+        expect(deleteData?.checked).toBe(false);
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBe(hint);
+        expect(deleteData?.nextElementSibling).toBe(hint);
+        expect(hint?.textContent?.trim()).toBe(keptDataText);
+        expect(hint?.classList.contains('mndw-installed__delete-backend-not-running')).toBe(false);
+        expect(hint?.classList.contains('mndw-visually-hidden')).toBe(false);
+
+        deleteData?.click();
+        flushSync();
+
+        expect(deleteData?.checked).toBe(true);
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBe(hint);
+        expect(deleteData?.nextElementSibling).toBe(hint);
+        expect(hint?.textContent?.trim()).toBe(serviceCase.checkedText);
+        expect(hint?.classList.contains('mndw-installed__delete-backend-not-running')).toBe(
+          serviceCase.checkedWarning,
+        );
+
+        void unmount(component);
+      }
+
+      for (
+        const item of [
+          plugin({review: {kind: 'exec'}, runtime: runtimeStatusForTest('unavailable', {reason: 'failed'})}),
+          plugin(),
+        ]
+      ) {
+        const {component, target} = mountInstalledPluginList({items: [item], confirmingName: item.name});
+        const deleteData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+        const confirmation = target.querySelector('.mndw-installed__confirmation');
+
+        expect(target.querySelector('.mndw-installed__delete-settings')).not.toBeNull();
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBeNull();
+        expect(confirmation?.getAttribute('aria-describedby')).not.toContain('mndw-installed-delete-hint-');
+
+        deleteData?.click();
+        flushSync();
+
+        expect(deleteData?.checked).toBe(false);
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBeNull();
+
+        void unmount(component);
+      }
+    });
+
+    it('shows the author removal note as plain text under the host caption', () => {
+      const note = 'Delete <b>Home VPN</b> & <img src=x onerror="boom()"> in the router interface.';
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({removalNote: note})],
+        confirmingName: 'network-tools',
+      });
+      const label = target.querySelector('.mndw-installed__removal-note-label');
+      const text = target.querySelector('.mndw-installed__removal-note-text');
+
+      expect(label?.textContent?.trim()).toBe('From the plugin:');
+      expect(text?.textContent).toBe(note);
+      expect(text?.getAttribute('tabindex')).toBe('0');
+      expect(text?.getAttribute('role')).toBe('group');
+      expect(text?.getAttribute('aria-labelledby')).toBe(label?.id);
+      expect(target.querySelector('.mndw-installed__removal-note b, .mndw-installed__removal-note img')).toBeNull();
+
+      const confirmation = target.querySelector('.mndw-installed__confirmation');
+      const questionId = confirmation?.getAttribute('aria-labelledby');
+
+      expect(confirmation?.getAttribute('role')).toBe('group');
+      expect(questionId && target.querySelector(`#${questionId}`)?.textContent).toContain('Delete Network Tools?');
+      expect(confirmation?.getAttribute('aria-describedby')).toContain(
+        target.querySelector('.mndw-installed__delete-settings')?.id ?? '',
+      );
+
+      void unmount(component);
+    });
+
+    it('keeps both deletion boxes outside the long removal note', () => {
+      const note = `Delete the saved server. ${'x'.repeat(380)}`;
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({removalNote: note})],
+        confirmingName: 'network-tools',
+        deletePackagesByName: {'network-tools': ['curl']},
+      });
+      const text = target.querySelector('.mndw-installed__removal-note-text');
+      const deleteData = target.querySelector('.mndw-installed__delete-data');
+      const deletePackages = target.querySelector('.mndw-installed__delete-packages');
+
+      expect(text?.textContent).toBe(note);
+      expect(deleteData).not.toBeNull();
+      expect(deletePackages).not.toBeNull();
+      expect(text?.contains(deleteData ?? null)).toBe(false);
+      expect(text?.contains(deletePackages ?? null)).toBe(false);
+
       void unmount(component);
     });
 

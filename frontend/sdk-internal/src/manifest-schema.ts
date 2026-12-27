@@ -369,6 +369,21 @@ const versionField = z.string()
   .describe('Semantic version of this plugin.');
 const labelField = z.string().min(1)
   .describe('Human-readable name shown in the dashboard or navigation.');
+// A delete-dialog note is a short hint, not documentation; the cap keeps the confirmation readable and the list small.
+export const REMOVAL_NOTE_MAX_LENGTH = 400;
+const removalNoteField = z.string()
+  .refine(
+    (value) => {
+      const codePointCount = Array.from(value).length;
+
+      return codePointCount >= 1 && codePointCount <= REMOVAL_NOTE_MAX_LENGTH;
+    },
+    {
+      message: `Removal note must contain between 1 and ${REMOVAL_NOTE_MAX_LENGTH} Unicode code points.`,
+    },
+  )
+  .meta({minLength: 1, maxLength: REMOVAL_NOTE_MAX_LENGTH})
+  .describe('Optional plain-text note shown in the delete dialog about device settings the plugin changed.');
 const descriptionField = z.string()
   .refine(
     (value) => {
@@ -459,6 +474,7 @@ const baseFields = {
   version: versionField,
   label: labelField,
   description: descriptionField.optional(),
+  removalNote: removalNoteField.optional(),
   entry: entryField,
   capabilities: capabilitiesSchema.optional(),
   i18n: i18nSchema.optional(),

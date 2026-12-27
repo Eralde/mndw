@@ -55,6 +55,27 @@ function unavailableStatus(
   return {kind: 'enabled', tone: 'running'};
 }
 
+/**
+ * Whether a service plugin has no running backend to hear the delete. Off, crashed/stopped, back-off, blocked,
+ * waiting for a slot and incompatible have no backend process for `remove`. `starting` is counted as running because
+ * the process may exist and a delete interrupts the start with the delete's reason, `remove`; `maintenance` may also
+ * leave the process running and is not claimed stopped. An `exec` backend runs per request and a plugin without a
+ * backend has no process, so neither gets the warning.
+ */
+export function serviceBackendNotRunning(item: PluginListEntry): boolean {
+  if (item.review?.kind !== 'service') {
+    return false;
+  }
+
+  if (!item.enabled) {
+    return true;
+  }
+
+  const state = item.runtime?.state;
+
+  return state !== undefined && state !== 'ready' && state !== 'starting' && state !== 'maintenance';
+}
+
 /** Why the controller token cannot serve a persistent-RCI plugin right now. */
 export type ControllerTokenIssue = 'rejected' | 'missing';
 
@@ -240,6 +261,8 @@ export interface PluginRowModel {
   item: PluginListEntry;
   label: string;
   description: string | undefined;
+  /** Plain text from the plugin shown in the delete dialog; never rendered as HTML. */
+  removalNote: string | undefined;
   backendSummary: string[];
   versionWarnings: PluginVersionMismatch[];
   sdkMajorWarning: string | undefined;

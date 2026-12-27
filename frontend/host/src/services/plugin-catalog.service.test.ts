@@ -650,6 +650,31 @@ describe('getPluginListPresentation', () => {
     expect(getPluginListPresentation({label: 'Plain', i18n}, 'ru')).toEqual({label: 'Plain'});
   });
 
+  it('resolves a removal note through the locale, default locale and manifest fallback, omitting an empty one', () => {
+    const noted = {
+      ...entry,
+      removalNote: 'Manifest removal note',
+      names: {
+        en: {removalNote: 'English removal note'},
+        ru: {label: 'Русский', removalNote: 'Русская заметка'},
+      },
+    };
+
+    expect(getPluginListPresentation(noted, 'ru').removalNote).toBe('Русская заметка');
+    expect(getPluginListPresentation(noted, 'de').removalNote).toBe('English removal note');
+    expect(getPluginListPresentation({...noted, names: {ru: {label: 'Русский'}}}, 'ru').removalNote)
+      .toBe('Manifest removal note');
+    expect(getPluginListPresentation({...noted, names: {en: {removalNote: ''}}}, 'en')).not.toHaveProperty(
+      'removalNote',
+    );
+    expect(getPluginListPresentation({...noted, names: {en: {removalNote: '   '}}}, 'en')).not.toHaveProperty(
+      'removalNote',
+    );
+    expect(getPluginListPresentation({...noted, names: {}, removalNote: ' \n '}, 'en')).not.toHaveProperty(
+      'removalNote',
+    );
+  });
+
   it('shows a name as the catalog cell shows the same message', () => {
     const message = 'Bob\'\'s {kind} tools';
     const cell = createPluginCatalogService().createPluginCatalogCell(source, 'en');

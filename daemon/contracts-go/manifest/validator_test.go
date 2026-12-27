@@ -200,6 +200,24 @@ func TestHostFixturesFailForTheirOwnReason(t *testing.T) {
 	}
 }
 
+func TestRemovalNoteFixturesFailForTheirOwnReason(t *testing.T) {
+	for _, fixture := range []string{"removal-note-empty.json", "removal-note-401-emoji.json"} {
+		t.Run(fixture, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "invalid", fixture))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+
+			_, err = Validate(data)
+			var validationErr *ValidationError
+
+			if !errors.As(err, &validationErr) || validationErr.Reason != "removalNote must contain between 1 and 400 characters" {
+				t.Fatalf("Validate() error = %v, want the removal note length reason", err)
+			}
+		})
+	}
+}
+
 func TestPageWidgetFixturesFailForTheirOwnReason(t *testing.T) {
 	tests := []struct {
 		fixture string

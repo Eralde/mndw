@@ -106,6 +106,7 @@ type Manifest struct {
 	Type            Type
 	Label           string
 	Description     string
+	RemovalNote     string
 	Entry           string
 	Capabilities    []string
 	Frame           bool
@@ -150,7 +151,7 @@ const gridColumns = 12
 var (
 	manifestFields = map[string]struct{}{
 		"$schema": {}, "manifestVersion": {}, "name": {}, "version": {}, "type": {}, "label": {},
-		"description": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "size": {}, "route": {}, "widget": {}, "frame": {},
+		"description": {}, "removalNote": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "size": {}, "route": {}, "widget": {}, "frame": {},
 	}
 	sizeFields        = map[string]struct{}{"w": {}, "h": {}, "minW": {}, "minH": {}}
 	widgetBlockFields = map[string]struct{}{"size": {}}
@@ -412,6 +413,10 @@ func validatedManifest(m wire.Manifest) *Manifest {
 		manifest.Description = *m.Description
 	}
 
+	if m.RemovalNote != nil {
+		manifest.RemovalNote = *m.RemovalNote
+	}
+
 	if m.Size != nil {
 		manifest.Size = Size{W: *m.Size.W, H: *m.Size.H}
 
@@ -529,6 +534,10 @@ func validate(m *wire.Manifest, data []byte) error {
 
 	if m.Description != nil && (utf8.RuneCountInString(*m.Description) < 1 || utf8.RuneCountInString(*m.Description) > 160) {
 		return fail("description must contain between 1 and 160 characters")
+	}
+
+	if m.RemovalNote != nil && (utf8.RuneCountInString(*m.RemovalNote) < 1 || utf8.RuneCountInString(*m.RemovalNote) > 400) {
+		return fail("removalNote must contain between 1 and 400 characters")
 	}
 
 	capabilities := make(map[string]struct{}, len(m.Capabilities))

@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs';
 import {isAbsolute, relative, resolve, sep} from 'node:path';
 
 import {parse} from '@formatjs/icu-messageformat-parser';
-import type {PluginManifestOutput} from '@mndw/sdk-internal';
+import {type PluginManifestOutput, REMOVAL_NOTE_MAX_LENGTH} from '@mndw/sdk-internal';
 
 import {CliError, errorMessage} from './errors.js';
 
@@ -113,12 +113,28 @@ function readCatalog(
     invalidCatalog(manifest, locale, declaredPath, 'catalog must be a non-null JSON object');
   }
 
-  return flattenCatalog(
+  const catalog = flattenCatalog(
     value,
     (reason) => {
       return invalidCatalog(manifest, locale, declaredPath, reason);
     },
   );
+  const removalNote = catalog['manifest.removalNote'];
+
+  if (removalNote !== undefined) {
+    const length = Array.from(removalNote).length;
+
+    if (length < 1 || length > REMOVAL_NOTE_MAX_LENGTH) {
+      invalidCatalog(
+        manifest,
+        locale,
+        declaredPath,
+        `catalog key manifest.removalNote must contain between 1 and ${REMOVAL_NOTE_MAX_LENGTH} Unicode code points`,
+      );
+    }
+  }
+
+  return catalog;
 }
 
 function parityWarnings(

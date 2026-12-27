@@ -47,6 +47,10 @@ A part with nothing in it is left out.
 - When you delete a plugin, its backend now has up to 20 seconds to undo the device settings it changed. If that fails or
   takes too long, the plugin is still deleted and mndw asks you to check the settings. If you keep the plugin's data, its
   device settings stay too.
+- The dialog that deletes a plugin now says that mndw does not undo device settings the plugin changed, and shows a note
+  from the plugin's author if there is one. If the plugin is not running and its data is to be deleted too, the dialog
+  suggests turning it on first: a stopped plugin cannot undo its settings. If the data is kept, the dialog says that the
+  plugin will not undo its device settings.
 
 ### For plugin authors
 
@@ -95,6 +99,10 @@ A part with nothing in it is left out.
   types that `@rci-tools/interfaces` does not know (WireGuard, for example) and add fields to the classes it has. Other
   plugins do not see these classes. A mistake in an extension throws from the call. See
   [Extending interfaces](https://eralde.github.io/mndw/guides/interfaces#extending-interfaces).
+- New optional manifest field `removalNote`: up to 400 characters of plain text for the delete dialog. Use it to say which
+  device settings the plugin leaves and where to remove them. Translate it with the catalog key `manifest.removalNote`;
+  without a translation mndw shows the text in the default language, then the one from the manifest. mndw 0.8 and older
+  refuse a plugin whose manifest has this field.
 
 #### Changed
 

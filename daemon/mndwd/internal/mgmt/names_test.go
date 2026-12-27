@@ -22,7 +22,7 @@ import (
 	"mndwd/internal/state"
 )
 
-const namesManifestTemplate = `{"manifestVersion":1,"name":"NAME","version":"VERSION","type":"widget","label":"Manifest NAME","description":"Manifest description","entry":"index.js","size":{"w":4,"h":3},"i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
+const namesManifestTemplate = `{"manifestVersion":1,"name":"NAME","version":"VERSION","type":"widget","label":"Manifest NAME","description":"Manifest description","removalNote":"Manifest removal note","entry":"index.js","size":{"w":4,"h":3},"i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
 
 func namesManifest(name, version string) string {
 	return strings.NewReplacer("NAME", name, "VERSION", version).Replace(namesManifestTemplate)
@@ -93,6 +93,34 @@ func writeGzipFile(t *testing.T, path, contents string) int64 {
 	}
 
 	return info.Size()
+}
+
+func TestReadCatalogNameDropsRemovalNoteOverLimit(t *testing.T) {
+	dir := t.TempDir()
+
+	writeCatalog(t, dir, "en", `{"manifest.label":"English","manifest.removalNote":"`+strings.Repeat("x", 401)+`"}`)
+
+	name, err := readCatalogName(dir, "i18n/en.json")
+	if err != nil {
+		t.Fatalf("read oversized removal note catalog: %v", err)
+	}
+
+	if name != (PluginName{Label: "English"}) {
+		t.Fatalf("oversized removal note = %+v, want it treated as missing", name)
+	}
+
+	note := strings.Repeat("😀", 400)
+
+	writeCatalog(t, dir, "en", `{"manifest.removalNote":"`+note+`"}`)
+
+	name, err = readCatalogName(dir, "i18n/en.json")
+	if err != nil {
+		t.Fatalf("read 400-rune removal note catalog: %v", err)
+	}
+
+	if name.RemovalNote != note {
+		t.Fatalf("400-rune removal note was not kept: got %d runes", len([]rune(name.RemovalNote)))
+	}
 }
 
 func TestReadPluginNamesFromBuiltinWithOnlyGzipCatalog(t *testing.T) {
@@ -218,7 +246,7 @@ func TestReadPluginNamesRejectsCorruptGzipAndLogsOnce(t *testing.T) {
 		assertNames(t, entry.Names, map[string]PluginName{"en": {Label: "English"}})
 	}
 
-	if entry.Label != "Manifest "+name || entry.Description != "Manifest description" {
+	if entry.Label != "Manifest "+name || entry.Description != "Manifest description" || entry.RemovalNote != "Manifest removal note" {
 		t.Fatalf("corrupt gzip catalog did not preserve manifest strings: %+v", entry)
 	}
 
@@ -282,13 +310,13 @@ func TestListEntryCarriesTranslatedNamesInEveryState(t *testing.T) {
 		filepath.Join(cfg.UserPluginsDir, "off"),
 		filepath.Join(cfg.StagingDir, "waiting"),
 	} {
-		writeCatalog(t, dir, "en", `{"manifest":{"label":"English","description":"English description"}}`)
+		writeCatalog(t, dir, "en", `{"manifest":{"label":"English","description":"English description","removalNote":"English removal note"}}`)
 		writeCatalog(t, dir, "ru", `{"manifest.label":"Русский"}`)
 	}
 
 	names := listNames(t, srv)
 	want := map[string]PluginName{
-		"en": {Label: "English", Description: "English description"},
+		"en": {Label: "English", Description: "English description", RemovalNote: "English removal note"},
 		"ru": {Label: "Русский"},
 	}
 

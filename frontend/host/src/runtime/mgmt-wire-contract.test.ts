@@ -39,8 +39,13 @@ describe('management wire contract', () => {
     const fixture = readFixture('list.json') as {plugins: unknown[]};
     const alpha = decodeMgmtList(fixture).find((entry) => entry.name === 'alpha-page');
 
+    expect(alpha?.removalNote).toBe('Delete the saved server when it is no longer needed.');
     expect(alpha?.names).toEqual({
-      en: {label: 'Alpha', description: 'The alpha page.'},
+      en: {
+        label: 'Alpha',
+        description: 'The alpha page.',
+        removalNote: 'Remove the saved server in the router interface.',
+      },
       ru: {label: 'Альфа'},
     });
   });

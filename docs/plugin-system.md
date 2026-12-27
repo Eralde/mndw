@@ -51,10 +51,9 @@ Widgets declare grid-unit dimensions:
 
 Pages declare a single-segment route such as `/traffic`. `/`, `/login`, and
 `/settings` are reserved; the host also reserves `/packages`. A manifest may
-include an optional 1–160 character `description` in its default language.
-Catalogs can localize the manifest label and description with the reserved
-`manifest.label` and `manifest.description` keys. The manifest no longer has an
-`icon` field.
+include an optional 1–160 character `description` in its default language. It may also include an optional 1–400
+character `removalNote`, shown in the delete dialog. Catalogs can localize these texts with the reserved
+`manifest.label`, `manifest.description` and `manifest.removalNote` keys. The manifest no longer has an `icon` field.
 
 Backend paths are relative strings. The daemon composes them into:
 

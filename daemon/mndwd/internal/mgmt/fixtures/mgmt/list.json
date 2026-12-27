@@ -5,10 +5,12 @@
       "type": "page",
       "version": "1.2.0",
       "label": "Alpha",
+      "removalNote": "Delete the saved server when it is no longer needed.",
       "names": {
         "en": {
           "label": "Alpha",
-          "description": "The alpha page."
+          "description": "The alpha page.",
+          "removalNote": "Remove the saved server in the router interface."
         },
         "ru": {
           "label": "Альфа"

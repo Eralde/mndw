@@ -121,6 +121,8 @@ A part with nothing in it is left out.
   longer compiled.
 - `mndw pack` and `mndw dev` find the packages of an Angular plugin that are installed in a folder above it, as in an npm
   or yarn workspace. They said `Cannot find module` for every package, `@angular/core` included.
+- The C++ and Nim SDKs exit with a nonzero status when a shutdown callback throws during `remove`, so the person learns
+  that the cleanup failed.
 
 ## 0.8.0 — 2026-12-26
 

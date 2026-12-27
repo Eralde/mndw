@@ -895,7 +895,8 @@ before the host's `deadlineMs` budget expires (5 seconds normally, 20 seconds fo
 data during deletion, the reason is `disable`; leave device settings in place. The core closes backend WebSocket
 streams before it delivers shutdown,
 so `connection.receive()` returns `none` and handlers can end their receive loops. Exceptions from `onShutdown` are
-logged and ignored so shutdown can continue. Programs that are still running are stopped by the host. After `run`
+logged and ignored for other shutdown reasons. On `remove`, an exception makes `run` exit nonzero, so mndwd reports
+`failed` after deleting the plugin. Programs that are still running are stopped by the host. After `run`
 returns, the read-only getter `backend.shutdownReason` still reports the reason; it reports `stop` if the host omits
 the field, sends an unknown value, or the connection ends without a shutdown frame.
 

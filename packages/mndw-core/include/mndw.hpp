@@ -936,17 +936,21 @@ class Plugin {
           shutdown_seen_ = true;
           auto callback = std::move(shutdown_);
           if (callback) {
+            const std::string_view reason(event.shutdown_reason.ptr == nullptr ? "" : event.shutdown_reason.ptr,
+                                          event.shutdown_reason.len);
             try {
-              callback(event.deadline_ms,
-                       std::string_view(event.shutdown_reason.ptr == nullptr ? "" : event.shutdown_reason.ptr,
-                                        event.shutdown_reason.len));
+              callback(event.deadline_ms, reason);
             } catch (const std::bad_alloc &error) {
               failed_ = true;
               stopped_ = true;
               std::fprintf(stderr, "mndw: exception in shutdown callback: %s\n", error.what());
             } catch (const std::exception &error) {
+              if (reason == "remove") { failed_ = true; }
               std::fprintf(stderr, "mndw: exception in shutdown callback: %s\n", error.what());
-            } catch (...) { std::fprintf(stderr, "mndw: exception in shutdown callback\n"); }
+            } catch (...) {
+              if (reason == "remove") { failed_ = true; }
+              std::fprintf(stderr, "mndw: exception in shutdown callback\n");
+            }
           }
           break;
         }

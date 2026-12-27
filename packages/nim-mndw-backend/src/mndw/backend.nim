@@ -69,6 +69,7 @@ type
     writeFailure: ref Exception
     closed: bool
     shutdownSeen: bool
+    shutdownHookFailed: bool
     inputEnded: bool
   BeforeReadyHandler* = proc(backend: Backend): Future[void] {.closure.}
   ReadyHandler* = proc(backend: Backend): Future[void] {.closure.}
@@ -1046,6 +1047,8 @@ proc runShutdownHook(backend: Backend): Future[void] {.async.} =
   try:
     await backend.shutdownHandler(backend, backend.shutdownDeadlineMsValue, backend.shutdownReasonValue)
   except CatchableError as error:
+    if backend.shutdownReasonValue == "remove":
+      backend.shutdownHookFailed = true
     stderr.writeLine("mndw: exception in shutdown hook: " & error.msg)
 
 proc startShutdownHook(backend: Backend) =
@@ -1203,3 +1206,5 @@ proc run*(backend: Backend, beforeReady: BeforeReadyHandler = nil) =
   while not reader.finished:
     poll(int(high(cint)))
   reader.read()
+  if backend.shutdownReasonValue == "remove" and backend.shutdownHookFailed:
+    raise newException(IOError, "shutdown hook failed during remove")

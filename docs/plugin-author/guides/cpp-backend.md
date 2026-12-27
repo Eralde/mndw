@@ -945,6 +945,9 @@ Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is 
 The host gives `on_shutdown` up to 20 seconds for `remove` and 5 seconds for other reasons. If the person keeps the
 plugin data during deletion, the reason is `disable`; save state and leave device settings in place.
 
+If an `on_shutdown` callback throws during `remove`, `run()` returns a nonzero status and mndwd reports `failed` after
+deleting the plugin. Exceptions on other shutdown reasons are logged and do not change the process status.
+
 Storage and RCI calls still work here, and programs that are already running still send their output and `on_exit`.
 A new `start` or `capture` may fail with `closed`. Save what you need. The plugin ends as soon as no call of its own
 waits for an answer; `run()` then returns. A timer does not keep it running: the host confirms a new timer at once,

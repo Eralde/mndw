@@ -23,6 +23,7 @@ const ERROR_CLASS_NAMES = [
   'BackendUnavailable',
   'BackendUnknownId',
   'ClientActionError',
+  'ClientWriteError',
   'ClientsReadError',
   'InterfaceWriteError',
   'PageRouteError',

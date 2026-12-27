@@ -2,7 +2,7 @@
 import 'zone.js';
 import '@angular/compiler';
 import {defineMndwUi} from '@mndw/ui';
-import type {BackendClient, MndwPlugin, PluginContext} from '@mndw/sdk';
+import type {BackendClient, ClientsSnapshot, MndwPlugin, PluginContext} from '@mndw/sdk';
 import type {BackendRouteDescriptor, PluginManifestI18n} from '@mndw/sdk-internal';
 import type {HostInfo} from './device-info-context.js';
 import {type PluginCatalog, parseCatalog} from '@mndw/sdk-internal/catalog';
@@ -194,6 +194,16 @@ interface SmokeContextOptions {
   device: {rci: PluginContext['device']['rci']};
 }
 
+// The map is drawn only after the shared clients service has delivered its first list.
+const EMPTY_CLIENTS_SNAPSHOT: ClientsSnapshot = {
+  clients: [],
+  extenders: [],
+  source: 'device-list',
+  issues: [],
+  memory: 'unavailable',
+  readAt: 0,
+};
+
 function smokeContextOptions(i18n: PluginContext['i18n']): SmokeContextOptions {
   const queue = vi.fn((query: {path?: string}) => {
     switch (query.path) {
@@ -246,7 +256,13 @@ function createSmokeContext(i18n: PluginContext['i18n'], tileKey = 'tx-rx-chart-
 
 // mws-page renders its map only for a page context; a widget context gets the dashboard summary card.
 function createSmokePageContext(i18n: PluginContext['i18n']): PluginContext {
-  return createSdkTestPluginContext({...smokeContextOptions(i18n), kind: 'page'}).context;
+  const options = smokeContextOptions(i18n);
+
+  return createSdkTestPluginContext({
+    ...options,
+    device: {...options.device, domain: {clients: {snapshot: EMPTY_CLIENTS_SNAPSHOT}}},
+    kind: 'page',
+  }).context;
 }
 
 async function stabilizeAngular(rounds = 1): Promise<void> {

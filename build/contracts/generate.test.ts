@@ -1,6 +1,6 @@
 import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
+import {join, resolve, sep} from 'node:path';
 import assert from 'node:assert/strict';
 
 import * as generator from './generate.js';
@@ -65,6 +65,12 @@ const repositoryFixtureDestinations = [
   'daemon/contracts-go/repository/testdata/repository',
 ] as const;
 
+// The authors' service corpus goes to the CLI and to the Go module's embedded folder only.
+const repositoryDraftDestinations = [
+  'tooling/cli/fixtures/repository/draft',
+  'daemon/contracts-go/repository/drafttest/corpus',
+] as const;
+
 const repositoryManagementFixtureNames = [
   'repository-status.json',
   'repository-status-never.json',
@@ -75,14 +81,17 @@ const repositoryManagementFixtureNames = [
 ] as const;
 
 const repositoryFixtureGeneratedPaths = listFiles(join(repoRoot, 'contracts/repository/fixtures'))
-  .flatMap((file) =>
-    repositoryFixtureDestinations.map((directory) => {
-      return {
-        outputPath: join(directory, file),
-        sourcePath: join('contracts/repository/fixtures', file),
-      };
-    })
-  );
+  .flatMap((file) => {
+    const [first = '', ...rest] = file.split(sep);
+
+    return first === 'draft'
+      ? repositoryDraftDestinations.map((directory) => {
+        return {outputPath: join(directory, ...rest), sourcePath: join('contracts/repository/fixtures', file)};
+      })
+      : repositoryFixtureDestinations.map((directory) => {
+        return {outputPath: join(directory, file), sourcePath: join('contracts/repository/fixtures', file)};
+      });
+  });
 
 const repositoryManagementFixtureGeneratedPaths = repositoryManagementFixtureNames.flatMap((filename) => [
   {
@@ -258,8 +267,33 @@ const run = (): void => {
   mkdirSync(join(outputRoot, 'daemon/contracts-go/manifest'), {recursive: true});
   writeFileSync(legacyGeneratedPath, 'stale generated file');
 
+  const staleRepositoryFiles = [
+    ...repositoryFixtureDestinations.map((directory) => join(directory, 'stale.json')),
+    ...repositoryFixtureDestinations.map((directory) => join(directory, 'draft', 'stale.json')),
+    ...repositoryDraftDestinations.map((directory) => join(directory, 'stale.json')),
+  ];
+
+  for (const stale of staleRepositoryFiles) {
+    mkdirSync(join(outputRoot, stale, '..'), {recursive: true});
+    writeFileSync(join(outputRoot, stale), 'stale');
+  }
+
   generateContracts({repoRoot, outputRoot});
   assertBuiltinPluginNamesFresh();
+
+  for (const stale of staleRepositoryFiles) {
+    assert.equal(existsSync(join(outputRoot, stale)), false, `${stale} must be removed`);
+  }
+
+  for (
+    const directory of repositoryFixtureDestinations.filter((destination) => !destination.startsWith('tooling/cli'))
+  ) {
+    assert.equal(
+      existsSync(join(outputRoot, directory, 'draft')),
+      false,
+      `${directory} must not hold the draft corpus`,
+    );
+  }
 
   assert.equal(existsSync(legacyGeneratedPath), false, 'legacy generated capability file must be removed');
 

@@ -33,6 +33,9 @@ var (
 const MaxArchiveBytes = 10 << 20
 const maxSafeInteger = int64(9007199254740991)
 
+// contractTimeLayout is the one time form of the contract: UTC, whole seconds, a literal Z.
+const contractTimeLayout = "2006-01-02T15:04:05Z"
+
 // Index is one verified format-1 repository catalog.
 type Index struct {
 	FormatVersion int        `json:"formatVersion"`
@@ -121,27 +124,27 @@ func InvalidIndexPath(err error) string {
 
 // ParseIndex parses and validates an index, preserving exact field names and format-version-first handling.
 func ParseIndex(data []byte) (*Index, error) {
+	return parseIndex(data, nil)
+}
+
+// versionRef names one version of one plugin.
+type versionRef struct {
+	plugin  string
+	version string
+}
+
+// parseIndex is ParseIndex. A non-nil pending also lets a version have "publishedAt": null, which only a draft's
+// index may carry, and records the path of each such version in it.
+func parseIndex(data []byte, pending map[versionRef]string) (*Index, error) {
 	root, ok := jsonObject(data)
 
 	if !ok {
 		return nil, errInvalidIndex
 	}
 
-	formatRaw, exists := root["formatVersion"]
+	format, ok := readFormatVersion(root)
 
-	if !exists {
-		return nil, invalid("formatVersion")
-	}
-
-	var formatValue any
-
-	if json.Unmarshal(formatRaw, &formatValue) != nil {
-		return nil, invalid("formatVersion")
-	}
-
-	format, isNumber := formatValue.(float64)
-
-	if !isNumber || math.IsNaN(format) || math.IsInf(format, 0) {
+	if !ok {
 		return nil, invalid("formatVersion")
 	}
 
@@ -215,7 +218,7 @@ func ParseIndex(data []byte) (*Index, error) {
 	seenNames := make(map[string]struct{}, len(pluginValues))
 
 	for pluginIndex, rawPlugin := range pluginValues {
-		plugin, pluginErr := parsePlugin(rawPlugin, pluginIndex)
+		plugin, pluginErr := parsePlugin(rawPlugin, pluginIndex, pending)
 
 		if pluginErr != nil {
 			return nil, pluginErr
@@ -238,6 +241,29 @@ func ParseIndex(data []byte) (*Index, error) {
 		RevokedKeys:   revoked,
 		Plugins:       plugins,
 	}, nil
+}
+
+// readFormatVersion reads the formatVersion member as a JSON number; ok is false when it is missing or not a number.
+func readFormatVersion(root map[string]json.RawMessage) (format float64, ok bool) {
+	raw, exists := root["formatVersion"]
+
+	if !exists {
+		return 0, false
+	}
+
+	var value any
+
+	if json.Unmarshal(raw, &value) != nil {
+		return 0, false
+	}
+
+	format, isNumber := value.(float64)
+
+	if !isNumber || math.IsNaN(format) || math.IsInf(format, 0) {
+		return 0, false
+	}
+
+	return format, true
 }
 
 func parseRepository(raw json.RawMessage) (Repository, error) {
@@ -273,7 +299,7 @@ func parseRepository(raw json.RawMessage) (Repository, error) {
 	return result, nil
 }
 
-func parsePlugin(raw json.RawMessage, pluginIndex int) (Plugin, error) {
+func parsePlugin(raw json.RawMessage, pluginIndex int, pending map[versionRef]string) (Plugin, error) {
 	base := fmt.Sprintf("plugins.%d", pluginIndex)
 	object, ok := jsonObject(raw)
 
@@ -340,9 +366,17 @@ func parsePlugin(raw json.RawMessage, pluginIndex int) (Plugin, error) {
 	seenVersions := make(map[string]struct{}, len(versionValues))
 
 	for versionIndex, rawVersion := range versionValues {
-		version, err := parseVersion(rawVersion, base, versionIndex)
+		version, isPending, err := parseVersion(rawVersion, base, versionIndex, pending != nil)
 		if err != nil {
 			return Plugin{}, err
+		}
+
+		if isPending {
+			pending[versionRef{plugin: plugin.Name, version: version.Version}] = fmt.Sprintf(
+				"%s.versions.%d.publishedAt",
+				base,
+				versionIndex,
+			)
 		}
 
 		if _, exists := seenVersions[version.Version]; exists {
@@ -357,69 +391,77 @@ func parsePlugin(raw json.RawMessage, pluginIndex int) (Plugin, error) {
 	return plugin, nil
 }
 
-func parseVersion(raw json.RawMessage, base string, versionIndex int) (Version, error) {
+func parseVersion(raw json.RawMessage, base string, versionIndex int, allowPending bool) (Version, bool, error) {
 	path := fmt.Sprintf("%s.versions.%d", base, versionIndex)
 	object, ok := jsonObject(raw)
 
 	if !ok {
-		return Version{}, invalid(path + ".version")
+		return Version{}, false, invalid(path + ".version")
 	}
 
 	versionText, versionOK := readObjectString(object, "version")
 
 	if !versionOK || !versionPattern.MatchString(versionText) {
-		return Version{}, invalid(path + ".version")
+		return Version{}, false, invalid(path + ".version")
 	}
 
 	mndw, mndwOK := readObjectString(object, "mndw")
 
 	if !mndwOK || !levelPattern.MatchString(mndw) {
-		return Version{}, invalid(path + ".mndw")
+		return Version{}, false, invalid(path + ".mndw")
 	}
 
-	publishedText, publishedOK := readObjectString(object, "publishedAt")
+	var publishedAt time.Time
 
-	if !publishedOK {
-		return Version{}, invalid(path + ".publishedAt")
-	}
+	isPending := allowPending && isJSONNull(object["publishedAt"])
 
-	publishedAt, err := parseContractTime(publishedText)
-	if err != nil {
-		return Version{}, invalid(path + ".publishedAt")
+	if !isPending {
+		publishedText, publishedOK := readObjectString(object, "publishedAt")
+
+		if !publishedOK {
+			return Version{}, false, invalid(path + ".publishedAt")
+		}
+
+		parsed, err := parseContractTime(publishedText)
+		if err != nil {
+			return Version{}, false, invalid(path + ".publishedAt")
+		}
+
+		publishedAt = parsed
 	}
 
 	sourceCommit, commitOK := readObjectString(object, "sourceCommit")
 
 	if !commitOK || !commitPattern.MatchString(sourceCommit) {
-		return Version{}, invalid(path + ".sourceCommit")
+		return Version{}, false, invalid(path + ".sourceCommit")
 	}
 
 	manifest, exists := object["manifest"]
 
 	if !exists || !isJSONObject(manifest) {
-		return Version{}, invalid(path + ".manifest")
+		return Version{}, false, invalid(path + ".manifest")
 	}
 
 	textsRaw, exists := object["texts"]
 
 	if !exists {
-		return Version{}, invalid(path + ".texts")
+		return Version{}, false, invalid(path + ".texts")
 	}
 
 	texts, err := parseTexts(textsRaw, path)
 	if err != nil {
-		return Version{}, err
+		return Version{}, false, err
 	}
 
 	archivesRaw, exists := object["archives"]
 
 	if !exists {
-		return Version{}, invalid(path + ".archives")
+		return Version{}, false, invalid(path + ".archives")
 	}
 
 	archives, err := parseArchives(archivesRaw, path)
 	if err != nil {
-		return Version{}, err
+		return Version{}, false, err
 	}
 
 	var yanked *Yanked
@@ -428,14 +470,14 @@ func parseVersion(raw json.RawMessage, base string, versionIndex int) (Version, 
 		yankedObject, ok := jsonObject(yankedRaw)
 
 		if !ok {
-			return Version{}, invalid(path + ".yanked")
+			return Version{}, false, invalid(path + ".yanked")
 		}
 
 		reason, reasonOK := readObjectString(yankedObject, "reason")
 		security, securityOK := readObjectBool(yankedObject, "security")
 
 		if !reasonOK || reason == "" || !securityOK {
-			return Version{}, invalid(path + ".yanked")
+			return Version{}, false, invalid(path + ".yanked")
 		}
 
 		yanked = &Yanked{Reason: reason, Security: security}
@@ -450,7 +492,7 @@ func parseVersion(raw json.RawMessage, base string, versionIndex int) (Version, 
 		Texts:        texts,
 		Archives:     archives,
 		Yanked:       yanked,
-	}, nil
+	}, isPending, nil
 }
 
 func parseTexts(raw json.RawMessage, base string) (map[string]VersionText, error) {
@@ -667,16 +709,20 @@ func parseIndexInteger(raw json.RawMessage) (int64, error) {
 }
 
 func parseContractTime(value string) (time.Time, error) {
-	if len(value) != len("2006-01-02T15:04:05Z") {
+	if len(value) != len(contractTimeLayout) {
 		return time.Time{}, errInvalidIndex
 	}
 
-	parsed, err := time.Parse("2006-01-02T15:04:05Z", value)
-	if err != nil || parsed.Format("2006-01-02T15:04:05Z") != value {
+	parsed, err := time.Parse(contractTimeLayout, value)
+	if err != nil || parsed.Format(contractTimeLayout) != value {
 		return time.Time{}, errInvalidIndex
 	}
 
 	return parsed.UTC(), nil
+}
+
+func isJSONNull(raw json.RawMessage) bool {
+	return bytes.Equal(bytes.TrimSpace(raw), []byte("null"))
 }
 
 func isJSONObject(raw json.RawMessage) bool {

@@ -56,6 +56,10 @@ interface DaemonErrorCodeContract {
   readonly errorCodes: readonly DaemonErrorCodeEntry[];
 }
 
+function isRepositoryDraftFile(relativePath: string): boolean {
+  return relativePath.split(/[\\/]/)[0] === 'draft';
+}
+
 const fixtureMappings: readonly FixtureMapping[] = [
   {
     source: 'contracts/manifest/fixtures',
@@ -110,6 +114,16 @@ const fixtureMappings: readonly FixtureMapping[] = [
       'tooling/cli/fixtures/repository',
       'daemon/mndwd/internal/pluginrepo/testdata/repository',
       'daemon/contracts-go/repository/testdata/repository',
+    ],
+    include: (relativePath) => !isRepositoryDraftFile(relativePath),
+  },
+  // The authors' service contract: only the CLI reads it, and the Go module embeds it for tests of importers. The
+  // daemon has no use for it. This mapping must stay after the one above, which clears the CLI's repository folder.
+  {
+    source: 'contracts/repository/fixtures/draft',
+    destinations: [
+      'tooling/cli/fixtures/repository/draft',
+      'daemon/contracts-go/repository/drafttest/corpus',
     ],
   },
   {

@@ -1,0 +1,100 @@
+{
+  "formatVersion": 1,
+  "basedOnSerial": 41,
+  "index": {
+    "formatVersion": 1,
+    "repository": {
+      "name": "Example plugins",
+      "homepage": "https://plugins.example.com/",
+      "archiveBase": "https://cdn.example.com/plugins/"
+    },
+    "serial": 42,
+    "generatedAt": "2026-11-20T08:20:00Z",
+    "expiresAt": "2027-05-19T08:20:00Z",
+    "revokedKeys": [],
+    "plugins": [
+      {
+        "name": "clock-widget",
+        "author": {
+          "id": "ann-example",
+          "name": "Ann Example"
+        },
+        "source": "https://example.com/ann/clock-widget",
+        "license": "MIT",
+        "versions": [
+          {
+            "version": "1.0.0",
+            "mndw": "0.8",
+            "publishedAt": "2026-11-02T09:00:00Z",
+            "sourceCommit": "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334",
+            "manifest": {
+              "manifestVersion": 1,
+              "name": "clock-widget",
+              "version": "1.0.0",
+              "type": "widget",
+              "label": "clock-widget",
+              "entry": "index.js"
+            },
+            "texts": {
+              "en": {
+                "label": "clock-widget 1.0.0",
+                "description": "The clock-widget plugin."
+              },
+              "ru": {
+                "label": "clock-widget 1.0.0",
+                "description": "Плагин clock-widget."
+              }
+            },
+            "archives": {
+              "any": {
+                "path": "archives/clock-widget/1.0.0/clock-widget-1.0.0-any.zip",
+                "size": 1005,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa00000000000000000000000000000000"
+              }
+            }
+          },
+          {
+            "version": "1.1.0",
+            "mndw": "0.8",
+            "publishedAt": null,
+            "sourceCommit": "d4e5f60718293a4b5c6d7e8f9001122334455667",
+            "manifest": {
+              "manifestVersion": 1,
+              "name": "clock-widget",
+              "version": "1.1.0",
+              "type": "widget",
+              "label": "clock-widget",
+              "entry": "index.js"
+            },
+            "texts": {
+              "en": {
+                "label": "clock-widget 1.1.0",
+                "description": "The clock-widget plugin."
+              },
+              "ru": {
+                "label": "clock-widget 1.1.0",
+                "description": "Плагин clock-widget."
+              }
+            },
+            "archives": {
+              "any": {
+                "path": "archives/clock-widget/1.1.0/clock-widget-1.1.0-any.zip",
+                "size": 1005,
+                "sha256": "dddddddddddddddddddddddddddddddd00000000000000000000000000000000"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "changes": [
+    {
+      "kind": "add",
+      "plugin": "clock-widget",
+      "version": "1.1.0",
+      "submission": 17,
+      "approvedAt": "2026-11-25T10:00:00Z"
+    }
+  ]
+}

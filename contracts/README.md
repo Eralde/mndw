@@ -25,6 +25,7 @@ contracts/repository/fixtures
   → tooling/cli/fixtures/repository
   → daemon/mndwd/internal/pluginrepo/testdata/repository
   → daemon/contracts-go/repository/testdata/repository
+  (its draft/ folder, the authors' service contract in repository/authors-api.md, goes only to tooling/cli/fixtures/repository/draft and daemon/contracts-go/repository/drafttest/corpus)
 
 plugins/builtin/*/manifest.json (`name`)
   → daemon/contracts-go/repository/builtin_names_generated.go

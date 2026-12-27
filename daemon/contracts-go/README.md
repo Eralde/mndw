@@ -6,6 +6,8 @@ shared with the TypeScript SDK. Its `repository` package holds the plugin reposi
 types, compatibility levels, signature verification, archive checks, the live site address and public keys, and the
 generated list of built-in plugin names. It is not meant as a general library.
 
+Its `repository/drafttest` package embeds the draft corpus (`ParseDraft`) for tests; import it from tests only.
+
 ## Import path
 
 ```go

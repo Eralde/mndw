@@ -16,6 +16,7 @@ import ruMessages from '../i18n/ru.json';
 import manifest from '../manifest.json';
 import countersReply from './fixtures/counters.json';
 import deviceListCapture from './fixtures/show-device-list.sanitized.json';
+import extenderFixture from './fixtures/interfaces.extender.json';
 import interfacesFixture from './fixtures/interfaces.KN-4310.json';
 import switchportsFixture from './fixtures/switchports.json';
 import portColumnSource from './components/PortColumn.svelte?raw';
@@ -30,6 +31,9 @@ interface RciState {
   show: Record<string, RciReply>;
   /** `show sc interface`, keyed by interface id. */
   sc: Record<string, RciReply>;
+  /** `show sc interface ipoe`; the device has none outside router mode. */
+  ipoe: Record<string, RciReply>;
+  mode: string;
   counters: Record<string, RciReply>;
   capabilities: Record<string, RciReply>;
   hotspot: RciReply;
@@ -115,6 +119,8 @@ function defaultState(switchports: Switchports): RciState {
   return {
     show: structuredClone(interfacesFixture.show) as Record<string, RciReply>,
     sc: structuredClone(interfacesFixture.sc) as Record<string, RciReply>,
+    ipoe: {},
+    mode: 'router',
     counters: counterMap,
     capabilities: capabilityMap,
     hotspot: {host: []},
@@ -164,7 +170,8 @@ function interfaceReplies(state: RciState): InterfaceReplies {
   return createTestInterfaceReplies({
     show: structuredClone(state.show),
     sc: structuredClone(state.sc),
-    ipoe: {},
+    ipoe: structuredClone(state.ipoe),
+    mode: state.mode,
   });
 }
 
@@ -1448,6 +1455,96 @@ it('keeps the last data and marks it stale after a failed poll', async () => {
     await flush();
 
     expect(harness.target.textContent).not.toContain('Showing the last known state; the update failed');
+  } finally {
+    await harness.close();
+  }
+});
+
+function linkClasses(harness: Awaited<ReturnType<typeof createHarness>>, portId: string): string[] {
+  const trigger = harness.target.querySelector(`[data-port-id="${portId}"] .port-trigger`);
+
+  return ['up', 'down'].filter((name) => trigger?.classList.contains(name));
+}
+
+it('shows the link of every port on a device in extender mode', async () => {
+  const switchports = inventory({
+    layout: [['0', '1', '2', '3']],
+    list: (switchportsFixture as unknown as Switchports).list.slice(0, 4),
+  });
+  const state: RciState = {
+    ...defaultState(switchports),
+    show: structuredClone(extenderFixture.show) as Record<string, RciReply>,
+    sc: structuredClone(extenderFixture.sc) as Record<string, RciReply>,
+    ipoe: structuredClone(extenderFixture.ipoe) as Record<string, RciReply>,
+    mode: 'extender',
+  };
+  const harness = await createHarness({switchports, state});
+
+  try {
+    expect(['WAN', 'LAN1', 'LAN2', 'LAN3'].map((id) => linkClasses(harness, id))).toEqual([
+      ['down'],
+      ['down'],
+      ['up'],
+      ['down'],
+    ]);
+    expect(harness.target.querySelector('[role="status"].stale')).toBeNull();
+  } finally {
+    await harness.close();
+  }
+});
+
+it('keeps the link of a port when its WAN role cannot be read', async () => {
+  const state = defaultState(inventory());
+
+  // An IPoE item without `iptv-port` and `voip-port`: the role check of a port reads them.
+  state.ipoe = {GigabitEthernet1: {'inet-port': '0'}};
+
+  const harness = await createHarness({state});
+
+  try {
+    expect(linkClasses(harness, 'LAN4')).toEqual(['up']);
+    expect(linkClasses(harness, 'LAN1')).toEqual(['down']);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('keeps the stale line after a poll when the interface collection cannot be built', async () => {
+  const harness = await createHarness();
+
+  try {
+    expect(harness.target.querySelector('[role="status"].stale')).toBeNull();
+
+    // A reply set without its `show` part: building the collection throws.
+    harness.fixture.interfaces.setReplies(
+      createTestInterfaceReplies({show: undefined as never, sc: {}}),
+    );
+    await flush();
+
+    expect(harness.target.textContent).toContain('Showing the last known state; the update failed');
+
+    // A good poll must not clear it: the stream of collections is over.
+    harness.fixture.tick();
+    await flush();
+
+    expect(harness.target.textContent).toContain('Showing the last known state; the update failed');
+  } finally {
+    await harness.close();
+  }
+});
+
+it('shows the stale line when the first interface collection cannot be built', async () => {
+  const state = defaultState(inventory());
+
+  state.show = undefined as never;
+
+  const harness = await createHarness({state});
+
+  try {
+    harness.fixture.tick();
+    await flush();
+
+    expect(harness.target.textContent).toContain('Showing the last known state; the update failed');
   } finally {
     await harness.close();
   }

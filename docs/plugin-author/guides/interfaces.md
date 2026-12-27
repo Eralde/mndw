@@ -97,7 +97,8 @@ The context completes `collection$` when it ends. You still unsubscribe your own
 (see [RxJS for plugin authors](/guides/rxjs)).
 
 If you need the raw device replies, read `interfaces.source.replies`: `show` (live state), `sc` (saved configuration),
-`ipoe`, `ipvc` (DSL devices only), `mode`, and the host-clock times `readAt` and `configReadAt`.
+`ipoe`, `ipvc` (DSL devices only), `mode`, and the host-clock times `readAt` and `configReadAt`. Outside router mode
+(for example in extender mode) the device has no IPoE or IPVC interfaces, so `ipoe` and `ipvc` are `{}`.
 
 ## Freshness
 

@@ -18,6 +18,14 @@ A part with nothing in it is left out.
 
 ## 0.8.1 — 2026-12-27
 
+### For users
+
+#### Fixed
+
+- The Ports widget shows the port state again on a device that is not in router mode (an extender, for example): mndw
+  no longer asks such a device for IPoE and IPVC settings it does not have, which made the whole port read fail on
+  some firmware. If the widget cannot read the ports, it says so instead of showing gray ports.
+
 ### For plugin authors
 
 #### Fixed

@@ -11,9 +11,9 @@ export interface InterfaceReplies {
   readonly show: Readonly<Record<string, unknown>>;
   /** `show sc interface`: the saved configuration. */
   readonly sc: Readonly<Record<string, unknown>>;
-  /** `show sc interface ipoe`. */
+  /** `show sc interface ipoe`. `{}` outside router mode: the device has none there and the host does not ask. */
   readonly ipoe: Readonly<Record<string, unknown>>;
-  /** `show sc interface ipvc`; DSL devices only. */
+  /** `show sc interface ipvc`; DSL devices only (`null` otherwise). `{}` outside router mode, like `ipoe`. */
   readonly ipvc: Readonly<Record<string, unknown>> | null;
   /** `show system mode`, the `active` value. */
   readonly mode: string;

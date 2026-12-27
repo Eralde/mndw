@@ -54,6 +54,8 @@ A part with nothing in it is left out.
 
 #### Added
 
+- `mndw dev` keeps its data between runs, in `.dev-data` inside the plugin folder: backend data, menu, palette, plugin
+  switches, granted access and uploaded plugins. `mndw dev --fresh` deletes it first. Git ignores the folder.
 - Seven event topics: `mws.session_up` / `mws.session_down`, `mws.extender_added` / `mws.extender_removed`,
   `port.link_up` / `port.link_down` (with `port` as the device's own label, a string such as `"1"` or `"SFP"`) and
   `wifi.client_move`. Wi-Fi join and leave events may now omit `iface` and may carry `node` / `node_name`; a missing

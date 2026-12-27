@@ -36,6 +36,7 @@ interface DevCommandOptions {
   readonly hostDevice?: string;
   readonly uiPort?: number;
   readonly prebuiltHost?: boolean;
+  readonly fresh?: boolean;
   readonly ssh?: string;
   readonly record?: string;
 }
@@ -128,6 +129,7 @@ export function createProgram(): Command {
     .addOption(new Option('--prebuilt-host', 'use the packaged dev host').hideHelp())
     .option('--ssh <user@router[:port]>', 'run the backend\'s system programs on the router (needs key-based SSH)')
     .option('--record <program>', 'with --ssh, save each run of <program> as a scenario in test/scenarios/')
+    .option('--fresh', 'delete the data kept from earlier runs of this plugin first')
     .action(async (pluginDir: string, options: DevCommandOptions) => {
       if (options.addr !== undefined && options.hostDevice !== undefined && options.addr !== options.hostDevice) {
         throw new CliError('--addr and --host-device cannot be used with different values');
@@ -141,6 +143,7 @@ export function createProgram(): Command {
           addr: options.addr ?? options.hostDevice,
           uiPort: options.uiPort,
           prebuiltHost: options.prebuiltHost,
+          fresh: options.fresh,
           ssh: options.ssh,
           record: options.record,
         },

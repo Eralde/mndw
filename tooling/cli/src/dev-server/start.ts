@@ -28,6 +28,10 @@ export interface PluginDevServerHandle {
   close(): Promise<void>;
 }
 
+export function pluginDevDataWatchIgnore(pluginDir: string): string[] {
+  return [resolve(pluginDir, '.dev-data', '**')];
+}
+
 /** Starts Vite as a same-origin source server beside the prebuilt URL sandbox host. */
 export async function startPluginDevServer(options: PluginDevServerOptions): Promise<PluginDevServerHandle> {
   const frameworkPlugins = options.framework === 'svelte'
@@ -57,6 +61,8 @@ export async function startPluginDevServer(options: PluginDevServerOptions): Pro
         deviceUrl: options.deviceUrl ?? 'http://192.168.1.1',
         daemonUrl: options.daemonUrl,
       }),
+      fs: {deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.dev-data/**']},
+      watch: {ignored: pluginDevDataWatchIgnore(options.pluginDir)},
     },
   });
 

@@ -1,4 +1,4 @@
-import {existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {basename, dirname, join, resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -6,6 +6,7 @@ import crossSpawn from 'cross-spawn';
 import {CliError} from './errors.js';
 import {restartService as defaultRestartService} from './dev-reload.js';
 import {type DevHostLauncher, type DevSessionDeps, runDevSession} from './dev-session.js';
+import {type DevDataSession, acquireDevDataSession, stateBackupNames, warnAboutNewStateBackup} from './dev-data.js';
 import {resolvePackagedDaemon} from './daemon-binary.js';
 import {DEV_EXEC_SSH_ENV, type SshMaster, openSshMaster as defaultOpenSshMaster} from './dev-ssh.js';
 import {type GoBuildSpawn, buildGoBackend} from './go-backend-build.js';
@@ -36,6 +37,8 @@ export interface DevOptions {
   readonly uiPort?: number;
   /** Hidden switch for exercising the bundled dev host inside a source checkout. */
   readonly prebuiltHost?: boolean;
+  /** Clear this plugin's persistent local development state before starting. */
+  readonly fresh?: boolean;
   /** `user@router[:port]`: run the backend's system programs on the router over one SSH connection. */
   readonly ssh?: string;
   /** With `ssh`, save every run of this program as a scenario in the plugin's `test/scenarios/`. */
@@ -62,6 +65,7 @@ export interface DevDeps {
   cliPackageRoot?: () => string;
   launchHost?: DevHostLauncher;
   openSshMaster?: (target: string) => Promise<SshMaster>;
+  acquireDevData?: (pluginDir: string, fresh: boolean) => DevDataSession;
 }
 
 /** Outcome of a Go backend build attempt. */
@@ -408,7 +412,7 @@ function execDeclares(manifest: LoadedManifest['manifest'], program: string): bo
  * Launches a full local development environment for one plugin: an isolated `mndwd --dev`
  * (serving the plugin's backend from a temp builtin root symlinked to its source) plus the
  * Vite host in sandbox mode (loading the plugin directly from source with HMR). Validates the
- * plugin first, tears both children down and removes only its own temp dirs on a shutdown
+ * plugin first, preserves its dev data, tears both children down and removes only its own temp dirs on a shutdown
  * signal or either child exiting, and never copies source (symlink failure is fatal).
  */
 export async function runDev(pluginDir: string, options: DevOptions = {}, deps: DevDeps = {}): Promise<void> {
@@ -488,10 +492,14 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
   const port = options.port ?? 9090;
   const listen = `127.0.0.1:${port}`;
   const daemonUrl = `http://127.0.0.1:${port}`;
+  const dataSession = (deps.acquireDevData ?? acquireDevDataSession)(pluginSourceDir, options.fresh === true);
+  const dataDir = dataSession.dataDir;
+  const previousBackups = stateBackupNames(dataDir);
 
   const tempDirs: string[] = [];
   const track = (dir: string): string => {
     tempDirs.push(dir);
+    dataSession.addTemporaryDir(dir);
 
     return dir;
   };
@@ -509,6 +517,12 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
   let sshMaster: SshMaster | undefined;
 
   try {
+    console.log(`[mndw dev] Data is kept in ${dataDir}`);
+
+    if (options.fresh === true) {
+      console.log('[mndw dev] Deleted the data of earlier runs (--fresh)');
+    }
+
     // Opened before anything else starts, so a router that refuses the key stops the command with nothing to undo.
     sshMaster = options.ssh === undefined
       ? undefined
@@ -539,8 +553,12 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
 
     const builtinDir = track(makeTempDir('mndw-dev-builtin-'));
     // Keep daemon-owned Unix socket paths below macOS's pathname limit when tmpdir() is nested.
-    const dataDir = track(makeTempDir('d-'));
-    const userDir = track(makeTempDir('mndw-dev-user-'));
+    const runtimeDir = track(makeTempDir('d-'));
+    const rciSessionStateDir = track(makeTempDir('mndw-dev-rci-state-'));
+    const rciSessionKeyDir = track(makeTempDir('mndw-dev-rci-key-'));
+    const userDir = join(dataDir, 'user-plugins');
+
+    mkdirSync(userDir, {recursive: true});
 
     // Expose plugin to daemon as builtin via directory symlink to its source.
     try {
@@ -575,14 +593,29 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
       },
     );
 
+    let pluginIsDisabled = false;
     const isReady = (payload: unknown): boolean => {
       if (typeof payload !== 'object' || payload === null || !('plugins' in payload)) {
         return false;
       }
 
-      return Array.isArray(payload.plugins) && payload.plugins.some((plugin: unknown) => {
-        return typeof plugin === 'object' && plugin !== null && 'name' in plugin && plugin.name === pluginName;
+      if (!Array.isArray(payload.plugins)) {
+        return false;
+      }
+
+      const plugin = payload.plugins.find((entry: unknown) => {
+        return typeof entry === 'object' && entry !== null && 'name' in entry && entry.name === pluginName;
       });
+
+      if (plugin === undefined) {
+        return false;
+      }
+
+      pluginIsDisabled = typeof plugin === 'object'
+        && plugin !== null
+        && (plugin as {readonly enabled?: unknown}).enabled === false;
+
+      return true;
     };
 
     await runDevSession(
@@ -593,7 +626,11 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
         daemonUrl,
         builtinDir,
         dataDir,
+        runtimeDir,
         userDir,
+        rciSessionStateDir,
+        rciSessionKeyDir,
+        onDaemonSpawn: (daemonPid) => dataSession.setDaemonPid(daemonPid),
         env: sessionEnv,
         daemonEnv,
         hostDevice,
@@ -601,6 +638,16 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
         uiPort: options.uiPort,
         launchHost,
         isReady,
+        onDaemonReady: () => {
+          dataSession.markReady();
+          warnAboutNewStateBackup(dataDir, previousBackups);
+
+          if (pluginIsDisabled) {
+            console.warn(
+              `[mndw dev] ${pluginName} is switched off since an earlier run. Switch it on in Settings → Plugins, or use --fresh to delete all saved data.`,
+            );
+          }
+        },
         createWatcher: ({daemonUrl: watcherDaemonUrl, touchSentinel}) => {
           return watchPluginBackend(
             {
@@ -627,9 +674,13 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
 
     // The session is over: the master is not reused or reconnected.
     try {
-      await sshMaster?.close();
+      dataSession.release();
     } finally {
-      startupSignals.release();
+      try {
+        await sshMaster?.close();
+      } finally {
+        startupSignals.release();
+      }
     }
   }
 }

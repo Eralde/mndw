@@ -239,6 +239,15 @@ describe('planCreate', () => {
     expect(pkg.devDependencies['@mndw/sdk']).toBeDefined();
   });
 
+  it.each(['c', 'cpp', 'go', 'lua', 'nim'] as const)(
+    'ignores persistent dev data in the %s backend starter',
+    (backend) => {
+      const plan = planCreate(options({name: 'sample-widget', framework: 'vanilla', backend}));
+
+      expect(fileContents(plan, '.gitignore').split(/\r?\n/)).toContain('.dev-data/');
+    },
+  );
+
   it('renders a svelte plugin with an App.svelte component', () => {
     const plan = planCreate(options({name: 'sv', framework: 'svelte', type: 'widget'}));
 

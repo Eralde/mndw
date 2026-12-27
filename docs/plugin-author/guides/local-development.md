@@ -122,6 +122,25 @@ Delays include the network, so a recording carries a few milliseconds of jitter.
 with `not_permitted` and is never started, so you cannot record "not found" with an undeclared name. To record it,
 declare a second name that does not exist on the router, record that name, then set `"program"` in the saved file.
 
+## Data between runs
+
+`mndw dev` keeps its data in the `.dev-data` folder inside the plugin folder: what the backend saved, the menu, the
+palette, which plugins are on, the access you granted, and plugins you uploaded. The next run continues with it. To
+delete it and start clean:
+
+```sh
+npx mndw dev hello-widget --fresh
+```
+
+Git ignores the folder, and `mndw zip` does not pack it. Do not send it to others: it holds everything your backend
+saved and can hold the hardware addresses of devices in your network. The sign-in for background router access is
+not kept.
+
+Only one `mndw dev` can run for a plugin at a time.
+
+`ctx.storage` is not in this folder. The browser keeps it for each address, so `localhost:5173` and
+`127.0.0.1:5173` have separate data, and `--fresh` does not delete it.
+
 ## Reload behavior
 
 Vite watches plugin frontend files and refreshes the running page as you edit. The plugin may remount, so its

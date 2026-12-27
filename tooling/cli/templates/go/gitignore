@@ -1,6 +1,7 @@
 node_modules/
 dist/
 *.zip
+.dev-data/
 /backend/__MNDW_NAME__d
 backend-artifact.json
 .mndw-backend/

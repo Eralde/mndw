@@ -5,6 +5,7 @@ import {resolve} from 'node:path';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 
 const packPluginSpy = vi.hoisted(() => vi.fn());
+const runDevSpy = vi.hoisted(() => vi.fn());
 const buildBackendSpy = vi.hoisted(() => vi.fn());
 const zipPluginTargetsSpy = vi.hoisted(() => vi.fn());
 const runTestBackendSpy = vi.hoisted(() => vi.fn());
@@ -14,6 +15,8 @@ vi.mock('./pack.js', async (importOriginal) => {
 
   return {...actual, packPlugin: packPluginSpy};
 });
+
+vi.mock('./dev.js', () => ({runDev: runDevSpy}));
 
 vi.mock('./zip.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./zip.js')>();
@@ -247,6 +250,20 @@ describe('createProgram', () => {
     await execution.run;
 
     expect(packPluginSpy).toHaveBeenCalledWith(pluginDir, expect.objectContaining({skipBackendBuild: true}));
+  });
+
+  test('shows and passes --fresh through to mndw dev', async () => {
+    runDevSpy.mockResolvedValue(undefined);
+
+    const help = execute(['dev', '--help']);
+
+    await expect(help.run).rejects.toMatchObject({code: 'commander.helpDisplayed', exitCode: 0});
+    expect(help.result.stdout).toContain('--fresh');
+    expect(help.result.stdout).toContain('delete the data kept from earlier runs of this');
+
+    await execute(['dev', 'plugin-dir', '--fresh']).run;
+
+    expect(runDevSpy).toHaveBeenCalledWith('plugin-dir', expect.objectContaining({fresh: true}));
   });
 
   describe('zip --target', () => {

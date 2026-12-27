@@ -1,5 +1,11 @@
 /** @module @mndw/sdk/interfaces */
-import {type InterfaceCollection, type RuntimeInput, createEntityModel, fromResults} from '@rci-tools/interfaces';
+import {
+  type InterfaceCollection,
+  type ModelPlugin,
+  type RuntimeInput,
+  createEntityModel,
+  fromResults,
+} from '@rci-tools/interfaces';
 import {type Observable, map} from 'rxjs';
 import type {DeviceInfo, PluginContext} from '../context.js';
 import type {InterfaceReplies, PluginInterfaceSource} from '../interface-source.js';
@@ -30,17 +36,33 @@ const runtimeInputFor = (info: DeviceInfo, replies: InterfaceReplies): RuntimeIn
   };
 };
 
+export interface CreateInterfacesOptions {
+  /**
+   * Entity classes for this plugin's own collection: rules for interface types the package does not model, and
+   * replacements of built-in classes. Other plugins do not see them. A wrong extension (a priority outside 1-99, a
+   * reserved id, a class replaced twice) throws from `createInterfaces`.
+   */
+  readonly plugins?: readonly ModelPlugin[];
+}
+
 /**
  * Builds typed interface entities from the host's shared device replies. Reads and writes still go through
  * `source`; the entities only describe the replies they were built from.
  */
-export function createInterfaces(ctx: PluginContext): PluginInterfaces {
+export function createInterfaces(ctx: PluginContext, options: CreateInterfacesOptions = {}): PluginInterfaces {
   // A host older than the SDK has no `interfaces`; fail here with a reason instead of at the first property read.
   const source = (ctx.device as {readonly interfaces?: PluginInterfaceSource}).interfaces;
 
   if (source === undefined) {
     throw new Error('This mndw host has no device.interfaces; update mndw to use @mndw/sdk/interfaces.');
   }
+
+  // Copied now, so a later change of the caller's array cannot change what the models are built with.
+  const plugins = [...(options.plugins ?? [])];
+
+  // The model checks its plugins when it is created, not when it first reads. Build one now, without replies, so a
+  // wrong extension fails here and not inside the first `collection` read or a `collection$` subscription.
+  createEntityModel({plugins, runtime: () => ({mode: 'router', features: {}, components: {}})});
 
   let built: {readonly replies: InterfaceReplies; readonly collection: InterfaceCollection} | undefined;
 
@@ -51,7 +73,7 @@ export function createInterfaces(ctx: PluginContext): PluginInterfaces {
     }
 
     const runtime = runtimeInputFor(ctx.device.info, replies);
-    const model = createEntityModel({runtime: () => runtime});
+    const model = createEntityModel({plugins, runtime: () => runtime});
     const collection = model.fromResponses(fromResults({
       show: replies.show,
       sc: replies.sc,

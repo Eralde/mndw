@@ -81,6 +81,10 @@ A part with nothing in it is left out.
   installed show the reason and offer an update or to disable the plugin, and the version is no longer offered for
   install. `--security` marks a security reason and puts a notice at the top of the plugin's pages. The archive stays
   in the repository. A yank cannot be undone; publish a newer version instead.
+- `createInterfaces(ctx, {plugins: [...]})` from `@mndw/sdk/interfaces` lets a plugin add its own classes for interface
+  types that `@rci-tools/interfaces` does not know (WireGuard, for example) and add fields to the classes it has. Other
+  plugins do not see these classes. A mistake in an extension throws from the call. See
+  [Extending interfaces](https://eralde.github.io/mndw/guides/interfaces#extending-interfaces).
 
 #### Changed
 

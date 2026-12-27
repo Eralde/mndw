@@ -1,10 +1,18 @@
 import {readFileSync} from 'node:fs';
-import {type InterfaceCollection, PortEntity, SegmentEntity, VlanEntity} from '@rci-tools/interfaces';
+import {
+  CommonEntity,
+  type InterfaceCollection,
+  type ModelPlugin,
+  PortEntity,
+  SegmentEntity,
+  VlanEntity,
+  replaceEntityClass,
+} from '@rci-tools/interfaces';
 import {firstValueFrom, toArray} from 'rxjs';
 import {afterEach, describe, expect, it} from 'vitest';
 import type {DeviceInfo} from '../context.js';
 import {type TestPluginContext, createTestInterfaceReplies, createTestPluginContext} from '../testing/index.js';
-import {createInterfaces} from './index.js';
+import {type PluginInterfaces, createInterfaces} from './index.js';
 
 // A real `show version` of a router that has the wifi_ft feature and the wpa-eap component.
 const showVersion = JSON.parse(
@@ -87,6 +95,24 @@ const segmentOf = (collection: InterfaceCollection | null): SegmentEntity => {
   return segment;
 };
 
+const WIREGUARD_REPLIES = {
+  show: {...REPLIES.show, Wireguard1: {id: 'Wireguard1', type: 'Wireguard'}},
+  sc: {...REPLIES.sc, Wireguard1: {description: 'tunnel'}},
+};
+
+class FirstWireguardEntity extends CommonEntity {}
+
+class SecondWireguardEntity extends CommonEntity {}
+
+class LabeledVlanEntity extends VlanEntity {}
+
+const wireguardPlugin = (name: string, ctor: typeof CommonEntity): ModelPlugin => {
+  return {
+    name,
+    entities: [{id: `${name}:wireguard`, priority: 50, match: (dto) => dto.show.type === 'Wireguard', ctor}],
+  };
+};
+
 describe('createInterfaces', () => {
   let fixture: TestPluginContext | undefined;
 
@@ -154,4 +180,126 @@ describe('createInterfaces', () => {
 
     expect(() => createInterfaces(context)).toThrow('no device.interfaces');
   });
+});
+
+const WRONG_EXTENSIONS: Array<{name: string; plugin: ModelPlugin; message: string}> = [
+  {
+    name: 'a priority outside 1-99',
+    plugin: {
+      name: 'bad',
+      entities: [{id: 'bad:type', priority: 100, match: () => false, ctor: FirstWireguardEntity}],
+    },
+    message: 'priority 100',
+  },
+  {
+    name: 'an id a built-in rule has',
+    plugin: {
+      name: 'bad',
+      entities: [{id: 'core:segment', priority: 50, match: () => false, ctor: FirstWireguardEntity}],
+    },
+    message: 'is reserved',
+  },
+  {
+    name: 'a class replaced twice',
+    plugin: {
+      name: 'bad',
+      replace: [
+        replaceEntityClass(VlanEntity, LabeledVlanEntity),
+        replaceEntityClass(VlanEntity, LabeledVlanEntity),
+      ],
+    },
+    message: 'replaces VlanEntity twice',
+  },
+];
+
+const collectionOf = (interfaces: PluginInterfaces): InterfaceCollection => {
+  const {collection} = interfaces;
+
+  if (collection === null) {
+    throw new Error('no collection');
+  }
+
+  return collection;
+};
+
+const contextWith = (replies = createTestInterfaceReplies(WIREGUARD_REPLIES)): TestPluginContext => {
+  return createTestPluginContext({
+    device: {info: deviceInfoFrom(showVersion), interfaces: {replies}},
+  });
+};
+
+describe('createInterfaces plugins option', () => {
+  let fixture: TestPluginContext | undefined;
+
+  afterEach(() => {
+    fixture?.unmount();
+
+    fixture = undefined;
+  });
+
+  it('gives each plugin context its own class for the same type, and CommonEntity without extensions', () => {
+    const replies = createTestInterfaceReplies(WIREGUARD_REPLIES);
+    const first = contextWith(replies);
+    const second = contextWith(replies);
+    const plain = contextWith(replies);
+
+    try {
+      const firstWireguard = collectionOf(
+        createInterfaces(first.context, {plugins: [wireguardPlugin('first', FirstWireguardEntity)]}),
+      ).get('Wireguard1');
+      const secondWireguard = collectionOf(
+        createInterfaces(second.context, {plugins: [wireguardPlugin('second', SecondWireguardEntity)]}),
+      ).get('Wireguard1');
+      const plainWireguard = collectionOf(createInterfaces(plain.context)).get('Wireguard1');
+
+      expect(firstWireguard).toBeInstanceOf(FirstWireguardEntity);
+      expect(secondWireguard).toBeInstanceOf(SecondWireguardEntity);
+      expect(secondWireguard).not.toBeInstanceOf(FirstWireguardEntity);
+      expect(plainWireguard).toBeInstanceOf(CommonEntity);
+      expect(plainWireguard).not.toBeInstanceOf(FirstWireguardEntity);
+      expect(plainWireguard).not.toBeInstanceOf(SecondWireguardEntity);
+    } finally {
+      first.unmount();
+      second.unmount();
+      plain.unmount();
+    }
+  });
+
+  it('builds the extension classes again for every reply set, as given at the call', async () => {
+    fixture = contextWith();
+
+    const plugins = [wireguardPlugin('first', FirstWireguardEntity)];
+    const interfaces = createInterfaces(fixture.context, {plugins});
+    const emitted = firstValueFrom(interfaces.collection$.pipe(toArray()));
+
+    plugins.length = 0;
+
+    fixture.interfaces.setReplies(createTestInterfaceReplies(WIREGUARD_REPLIES));
+    fixture.unmount();
+
+    const [replayed, next] = await emitted;
+
+    expect(replayed?.get('Wireguard1')).toBeInstanceOf(FirstWireguardEntity);
+    expect(next?.get('Wireguard1')).toBeInstanceOf(FirstWireguardEntity);
+  });
+
+  it('replaces a built-in class', () => {
+    fixture = contextWith();
+
+    const plugin: ModelPlugin = {name: 'labeled', replace: [replaceEntityClass(VlanEntity, LabeledVlanEntity)]};
+    const collection = collectionOf(createInterfaces(fixture.context, {plugins: [plugin]}));
+
+    expect(collection.get('GigabitEthernet0/Vlan1')).toBeInstanceOf(LabeledVlanEntity);
+  });
+
+  it.each(WRONG_EXTENSIONS)(
+    'throws from the call for $name, before any reply exists',
+    ({plugin, message}) => {
+      fixture = createTestPluginContext({device: {info: deviceInfoFrom(showVersion)}});
+
+      const {context} = fixture;
+
+      expect(() => createInterfaces(context, {plugins: [plugin]})).toThrow(message);
+    },
+  );
 });

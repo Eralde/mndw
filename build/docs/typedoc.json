@@ -2,6 +2,7 @@
   "$schema": "../../node_modules/typedoc-plugin-markdown/typedoc-plugin-markdown.schema.json",
   "entryPoints": [
     "../../frontend/sdk/src/index.ts",
+    "../../frontend/sdk/src/interfaces/index.ts",
     "../../frontend/sdk/src/tokens.ts",
     "../../frontend/sdk/src/bind-locale.ts",
     "../../frontend/sdk/src/rrd.ts",

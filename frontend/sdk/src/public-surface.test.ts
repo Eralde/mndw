@@ -290,10 +290,10 @@ describe('SDK public surface', () => {
     expect(reached.filter((name) => name.includes('@rci-tools/interfaces'))).toEqual([]);
   }, 15_000);
 
-  it('exports exactly createInterfaces and PluginInterfaces from the interfaces subpath', async () => {
+  it('exports exactly the interfaces subpath helper and its two types', async () => {
     const entry = fileURLToPath(new URL('./interfaces/index.ts', import.meta.url));
 
-    expect(exportsOf(programOf(entry))).toEqual(['PluginInterfaces', 'createInterfaces']);
+    expect(exportsOf(programOf(entry))).toEqual(['CreateInterfacesOptions', 'PluginInterfaces', 'createInterfaces']);
     expect(Object.keys(await import('./interfaces/index.js'))).toEqual(['createInterfaces']);
   }, 15_000);
 

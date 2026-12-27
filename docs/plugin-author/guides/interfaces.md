@@ -24,7 +24,8 @@ import {createInterfaces} from '@mndw/sdk/interfaces';
 const interfaces = createInterfaces(ctx);
 ```
 
-`createInterfaces(ctx)` returns three members:
+`createInterfaces(ctx)` returns three members. To add your own classes for interface types the package does not model,
+pass `{plugins}` as a second argument; see [Extending interfaces](#extending-interfaces).
 
 | Member | What it is |
 | --- | --- |
@@ -244,6 +245,143 @@ the request was not sent or was rejected and the collection is still the current
 `collection.discard(draft)`; it throws for an entity that was read from the router. See the package README for the
 parameters each class takes.
 
+## Extending interfaces
+
+`@rci-tools/interfaces` has a class for each interface type it knows (`PortEntity`, `VlanEntity`, ...). For any other
+type you get a `CommonEntity`: it has a description, the IP settings, and `isp` when the device reports the `Ip` trait,
+but nothing that is special to that type. `createInterfaces(ctx, {plugins})` lets your plugin add its own classes.
+
+**First check that you need it.** Look in the [package README](https://github.com/Eralde/rci-tools/tree/master/packages/interfaces)
+for a class of the type. If there is one, use it. If the type only needs a value you read once, `CommonEntity` plus the
+raw replies in `interfaces.source.replies` may be enough.
+
+### Add a class for an unknown type
+
+You write three things: the class, a rule that says when to use it, and the option. The example gives the cellular
+modem of an extender (`MwsMobile`, which the package does not model) a few readable fields:
+
+```ts
+import {CommonEntity, type ModelPlugin} from '@rci-tools/interfaces';
+import {createInterfaces} from '@mndw/sdk/interfaces';
+
+const textOf = (value: unknown): string | null => {
+  return typeof value === 'string' && value !== '' ? value : null;
+};
+
+export class MwsMobileEntity extends CommonEntity {
+  public get operator(): string | null {
+    return textOf(this.dto.show['operator']);
+  }
+
+  public get apn(): string | null {
+    return textOf(this.dto.show['apn']);
+  }
+}
+
+const mwsMobilePlugin: ModelPlugin = {
+  name: 'my-plugin',
+  entities: [{
+    id: 'my-plugin:mws-mobile',
+    // 1 to 99. The fallback CommonEntity has 0.
+    priority: 50,
+    match: (dto) => dto.show['type'] === 'MwsMobile',
+    ctor: MwsMobileEntity,
+  }],
+};
+
+const interfaces = createInterfaces(ctx, {plugins: [mwsMobilePlugin]});
+
+export async function listModems(): Promise<string[]> {
+  await interfaces.source.refresh({signal: ctx.signal});
+
+  const lines: string[] = [];
+
+  for (const entity of interfaces.collection ?? []) {
+    if (entity instanceof MwsMobileEntity) {
+      lines.push(`${entity.name}: ${entity.operator ?? 'no operator'} (${entity.apn ?? 'no APN'})`);
+    }
+  }
+
+  return lines;
+}
+```
+
+- The class extends `CommonEntity`, so it keeps everything `CommonEntity` has (`description`, `ip`, `isp`, `lifecycle`).
+  `this.dto.show` is the interface's entry of `show interface`, and `this.dto.sc` is its saved configuration.
+- Check with `instanceof`, as for the classes of the package.
+- Give the rule an `id` that starts with your plugin's name. A rule needs a priority from 1 to 99. The ids of the
+  package's own rules (they start with `core:`) are reserved.
+
+### Change a class the package has
+
+To add fields to a class the package has today, replace the class. A rule does not work here: the package's own rules
+for these types come first.
+
+```ts
+import {StringField, VlanEntity, replaceEntityClass} from '@rci-tools/interfaces';
+import {createInterfaces} from '@mndw/sdk/interfaces';
+
+class HostnameVlanEntity extends VlanEntity {
+  public readonly dhcpHostname: StringField = new StringField(this, 'ip.dhcp.client.hostname');
+}
+
+const interfaces = createInterfaces(ctx, {
+  plugins: [{name: 'my-plugin', replace: [replaceEntityClass(VlanEntity, HostnameVlanEntity)]}],
+});
+
+export function hostnameOf(name: string): string | null {
+  const entity = interfaces.collection?.get(name);
+
+  return entity instanceof HostnameVlanEntity ? entity.dhcpHostname.readConfig() : null;
+}
+```
+
+Wherever the model would build a `VlanEntity` in your collection, it builds `HostnameVlanEntity`. A class can be
+replaced once per collection. A replacement changes only that class. A VLAN that carries an internet connection is an
+`IpoeEntity`, so replace that class too if you need the field there.
+
+### What other plugins see
+
+Nothing. Your classes live in the collection of your plugin context. Another plugin that reads the same replies gets
+its own collection, with its own classes for the same type, or `CommonEntity` if it passes no plugins. Never change a
+class of the package directly (for example `VlanEntity.prototype.something = ...`): all plugins on the page share it.
+To share an extension between your plugins, publish it as an npm package that exports the `ModelPlugin`.
+
+### When the package learns your type
+
+Today your class is used. A later version of the package may bring its own class for the same type. The
+[package README](https://github.com/Eralde/rci-tools/tree/master/packages/interfaces) says which class is used then.
+On the device, the package version of mndw counts, not the one you installed (see [Older hosts](#older-hosts)). To test
+with a newer version, update `@rci-tools/interfaces` in your plugin and run your tests. To use the package's class,
+remove your rule.
+
+### Rules for your classes
+
+- **Lists of objects.** Do not use `ObjectListField.setScalarList()` for items that have settings of their own. It
+  sends "delete the whole list" first and then adds the items you passed, so every setting you did not pass is lost.
+  Write one item at a time with your own queries.
+- **After a write, compare.** `apply()` resolving with `written` means the device answered without an error. The
+  device can still ignore a setting without an error. Read the value from the new collection and compare it with what
+  you wrote.
+- **Extra data.** If your class needs something that is not in the shared replies, read it with `ctx.device.rci`; the
+  package's `readBatch` builds one query per interface name for a read you describe. Do not send `show interface`
+  again: the replies of the host already have it.
+- **Creating an interface of your type.** `collection.create()` does not accept a class that extends `CommonEntity`.
+  Build the creation queries yourself and send them with `apply()`.
+
+### Errors
+
+A wrong extension throws from `createInterfaces` itself, before any reply exists: a priority outside 1 to 99, an id
+that the package reserves, a class replaced twice, or a replacement of a class that nothing builds. (A replacement
+that does not extend the class it replaces throws from `replaceEntityClass`.) An exception inside your own code (in
+`match` or in a class constructor) can only happen when a collection is built from replies. It then comes out of the
+`collection` getter, or ends your `collection$` with that error. The collections of other plugins are not affected.
+
+### Tests for extensions
+
+`createTestPluginContext` works as it is. Pass the same `plugins` to `createInterfaces(fixture.context, {plugins})`,
+give `createTestInterfaceReplies` an interface of your type, and check with `instanceof`.
+
 ## Test
 
 `createTestPluginContext` from `@mndw/sdk/testing` fakes `ctx.device.interfaces`. Give it replies, and read the calls
@@ -313,3 +451,27 @@ not, and the plugin does not run there:
   member is missing on an older host.
 
 Install such a plugin only on a host that is at least as new as the SDK it was built with.
+
+### New names in the package
+
+New classes from `@rci-tools/interfaces` may reach mndw in any release, patch releases included. The host's version
+check does not warn between versions of the same 0.x line (0.2.3 against 0.2.5 is not a difference to it). A plugin that
+imports a class added in a newer package does not load on an mndw that ships an older one. Say in the plugin's
+description which mndw version it needs: the manifest has no field for it. From the release that brings a new name on,
+this guide names the class and the first mndw version that has it.
+
+To keep supporting older mndw versions, import the package as a namespace and check for the name before you use it.
+`mndw pack` keeps this import as it is (the package comes from the host), a name that the host's package does not have
+reads as `undefined`, and the plugin still loads. A named import of the same name would stop the plugin from loading.
+A new field on a class that already exists does not stop the plugin from loading; it is `undefined` on an older host.
+
+```ts
+import * as rciInterfaces from '@rci-tools/interfaces';
+
+// Use the class you need instead of VlanEntity. Keep named imports for names that every mndw you support has.
+const hasNewClass = 'VlanEntity' in rciInterfaces;
+
+export const isNewClass = (entity: object): boolean => {
+  return hasNewClass && entity instanceof rciInterfaces.VlanEntity;
+};
+```

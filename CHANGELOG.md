@@ -59,6 +59,8 @@ A part with nothing in it is left out.
   and page visit. If the device has no free space, plugins cannot read these settings until there is some. If a
   browser's old values do not fit the device's limits (64 KB per plugin, 1 MB in all), mndw lists the plugins it left
   out. Deleting a plugin together with its data now also removes its settings from the device.
+- Live updates come back by themselves after the connection to mndw drops, for example when mndw restarts or the
+  device reboots. Before, an open page got no more live updates until it was reloaded.
 
 ### For plugin authors
 

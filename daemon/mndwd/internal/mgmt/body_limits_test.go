@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"mndwd/internal/httpx"
+	"mndwd/internal/pluginstorage"
 )
 
 func TestJSONManagementEndpointsRejectOversizedBodies(t *testing.T) {
@@ -75,5 +76,46 @@ func TestUploadBodyLimitUsesUploadEnvelopeThroughIntake(t *testing.T) {
 
 	if response.Code != http.StatusRequestEntityTooLarge || !strings.Contains(response.Body.String(), `"code":"UPLOAD_TOO_LARGE"`) {
 		t.Fatalf("response = %d %s, want 413 UPLOAD_TOO_LARGE", response.Code, response.Body.String())
+	}
+}
+
+func TestPluginStorageBodyLimitsUseSharedStorageCaps(t *testing.T) {
+	intake := httpx.NewBodyIntake(16).Middleware(discardLogger(), BodyLimitForRequest(10<<20), http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.WriteHeader(http.StatusNoContent)
+	}))
+
+	tests := []struct {
+		name string
+		path string
+		body string
+	}{
+		{
+			name: "patch",
+			path: "/api/mgmt/plugin-storage/mws-page",
+			body: strings.Repeat("x", pluginstorage.MaxPatchBodyBytes+1),
+		},
+		{
+			name: "import",
+			path: "/api/mgmt/plugin-storage/import",
+			body: strings.Repeat("x", pluginstorage.MaxImportBodyBytes+1),
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			request := httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(test.body))
+
+			if test.name == "patch" {
+				request.Method = http.MethodPatch
+			}
+
+			response := httptest.NewRecorder()
+
+			intake.ServeHTTP(response, request)
+
+			if response.Code != http.StatusRequestEntityTooLarge || !strings.Contains(response.Body.String(), `"code":"BODY_TOO_LARGE"`) {
+				t.Fatalf("response = %d %s, want 413 BODY_TOO_LARGE", response.Code, response.Body.String())
+			}
+		})
 	}
 }

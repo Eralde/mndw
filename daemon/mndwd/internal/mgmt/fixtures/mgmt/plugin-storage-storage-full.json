@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "STORAGE_FULL",
+    "detail": null,
+    "message": "There is not enough space for plugin data."
+  }
+}

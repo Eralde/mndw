@@ -1,0 +1,7 @@
+{
+  "error": {
+    "code": "STALE",
+    "detail": null,
+    "message": "Plugin data changed or was removed."
+  }
+}

@@ -40,6 +40,7 @@ import (
 	"mndwd/internal/palette"
 	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/pluginrepo"
+	"mndwd/internal/pluginstorage"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
@@ -350,6 +351,7 @@ type mgmtServices struct {
 	events               *events.InternalPublisher
 	eventSockets         mgmt.EventSocketReconciler
 	repository           mgmt.RepositoryService
+	pluginStorage        mgmt.PluginStorage
 }
 
 type accessAssembly struct {
@@ -483,6 +485,15 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	internalPublisher := events.NewInternalPublisher(eventBus, normalizer)
 	ingestPublisher := events.NewDeduplicatingPublisher(eventBus, events.NewDeduplicator(time.Now))
 	reg := registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, logger)
+	pluginStorageStore, err := pluginstorage.Open(cfg.PluginStorageDir(), func(name string) bool {
+		plugin, ok := reg.Resolve(name)
+
+		return ok && !plugin.RemovalPending
+	}, logger)
+	if err != nil {
+		return &components{}, fmt.Errorf("open plugin shared storage: %w", err)
+	}
+
 	opkgPaths := opkg.Paths{
 		StateDir:   cfg.SelfUpdateStateDir,
 		PendingDir: filepath.Join(cfg.SelfUpdateStateDir, "pending"),
@@ -590,6 +601,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		events:               internalPublisher,
 		eventSockets:         eventSockets,
 		repository:           repository,
+		pluginStorage:        pluginStorageStore,
 	})
 	deviceFetcher, deviceInfoErr := deviceinfo.NewHTTPFetcher(cfg.DeviceURL, logger, deviceinfo.FetcherOptions{})
 
@@ -599,6 +611,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 	registerPalette(mux, mgmtMux, paletteStore, logger)
 	registerMenu(mgmtMux, menuStore, logger)
+	registerPluginStorage(mgmtMux, pluginStorageStore, logger)
 
 	gateway := registerPlugins(mux, core, intake)
 	frontDoorErr := registerFrontDoor(mux, cfg, logger, verifier, eventSessions, reg)
@@ -764,6 +777,7 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		EventPublisher:                    services.events,
 		EventSockets:                      services.eventSockets,
 		RepositoryService:                 services.repository,
+		PluginStorage:                     services.pluginStorage,
 		DefaultRepository:                 pluginrepo.Repo{URL: core.cfg.RepositoryURL, Keys: repositoryKeys},
 		DaemonVersion:                     version,
 	})
@@ -813,6 +827,11 @@ func registerPalette(mux *http.ServeMux, mgmtMux *http.ServeMux, paletteStore *p
 // registerMenu mounts the session-gated menu and icon library routes.
 func registerMenu(mgmtMux *http.ServeMux, menuStore *menu.Store, logger *slog.Logger) {
 	menu.NewHandler(menuStore, logger).RegisterProtected(mgmtMux)
+}
+
+// registerPluginStorage mounts shared plugin data on the authenticated management mux.
+func registerPluginStorage(mgmtMux *http.ServeMux, store *pluginstorage.Store, logger *slog.Logger) {
+	pluginstorage.NewHandler(store, logger).RegisterProtected(mgmtMux)
 }
 
 // registerPlugins mounts the single manifest backend gateway.

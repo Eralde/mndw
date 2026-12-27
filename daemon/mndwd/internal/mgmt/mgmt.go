@@ -127,6 +127,12 @@ type Config struct {
 	DefaultRepository    pluginrepo.Repo
 	DaemonVersion        string
 	RepositoryTarget     string
+	PluginStorage        PluginStorage
+}
+
+// PluginStorage removes shared data after a plugin is deleted without keepData.
+type PluginStorage interface {
+	Remove(string) error
 }
 
 // Handler serves the management API over a shared state store.
@@ -167,6 +173,7 @@ type pluginsAPI struct {
 	names                *nameCache
 	nameLocks            *pluginNameLocks
 	repository           RepositoryService
+	pluginStorage        PluginStorage
 	repositoryDefault    pluginrepo.Repo
 	daemonVersion        string
 	repositoryTarget     string
@@ -333,6 +340,7 @@ func New(cfg Config) *Handler {
 			names:                newNameCache(),
 			nameLocks:            &pluginNameLocks{held: make(map[string]struct{})},
 			repository:           repositoryService,
+			pluginStorage:        cfg.PluginStorage,
 			repositoryDefault:    cfg.DefaultRepository,
 			daemonVersion:        cfg.DaemonVersion,
 			repositoryTarget:     cfg.RepositoryTarget,

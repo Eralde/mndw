@@ -1,0 +1,11 @@
+{
+  "imported": [
+    "mws-page"
+  ],
+  "skipped": [
+    {
+      "name": "old-plugin",
+      "reason": "unknown-plugin"
+    }
+  ]
+}

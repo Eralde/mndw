@@ -249,6 +249,7 @@ type components struct {
 	gateway        *backend.Gateway
 	telemetry      *telemetry.Capability
 	events         *eventLifecycle
+	eventSockets   *pluginEventSockets
 	clientLinks    *clientLinksAssembly
 	recoverUpdates func()
 	cleanup        cleanupStack
@@ -264,14 +265,16 @@ func (c *components) start(ctx context.Context) error {
 		c.recoverUpdates()
 	}
 
+	// The event sockets exist before the backends start, so a service that connects at once finds its socket.
+	c.eventSockets.ReconcileEventSockets()
 	reconcileBackendList(ctx, c.runtime, c.reg)
 	c.clientLinks.start(ctx)
 
 	return c.events.Start(ctx)
 }
 
-// Close stops events, telemetry, the persistent RCI session, and the backend
-// runtime, in that order, each bounded by ctx (on a signal shutdown that is
+// Close closes the event sockets (their subscribers get close code 1001), then stops events, telemetry, the
+// persistent RCI session, and the backend runtime, in that order, each bounded by ctx (on a signal shutdown that is
 // the daemon-wide deadline started at TERM). Only the runtime's shutdown error
 // is returned; the others are logged by their closers.
 func (c *components) Close(ctx context.Context) error {
@@ -345,6 +348,7 @@ type mgmtServices struct {
 	telemetrySession     mgmt.TelemetrySession
 	deviceFacts          mgmt.DeviceFactsLearner
 	events               *events.InternalPublisher
+	eventSockets         mgmt.EventSocketReconciler
 	repository           mgmt.RepositoryService
 }
 
@@ -526,6 +530,8 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		return runtime.Shutdown(shutdownCtx)
 	})
 
+	eventSockets := newPluginEventSockets(reg, cfg.PluginRuntimeRoot, eventBus, logger)
+
 	mux := http.NewServeMux()
 	intake := httpx.NewBodyIntake(httpx.DefaultBodyIntakeLimit)
 	core := daemonCore{
@@ -582,6 +588,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		telemetrySession:     adaptTelemetrySession(access.session.service),
 		deviceFacts:          sessionDeviceFacts(access.session.service),
 		events:               internalPublisher,
+		eventSockets:         eventSockets,
 		repository:           repository,
 	})
 	deviceFetcher, deviceInfoErr := deviceinfo.NewHTTPFetcher(cfg.DeviceURL, logger, deviceinfo.FetcherOptions{})
@@ -622,6 +629,12 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 		return nil
 	})
+	// Closed first: subscribers get close code 1001 while the bus and the backend runtime are still up.
+	cleanup.push("event sockets", func(context.Context) error {
+		eventSockets.Close()
+
+		return nil
+	})
 
 	startupErr := errors.Join(access.session.err, access.telemetry.err, eventClientErr, frontDoorErr, deviceInfoErr)
 
@@ -635,6 +648,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		gateway:        gateway,
 		telemetry:      access.telemetry.capability,
 		events:         eventLife,
+		eventSockets:   eventSockets,
 		clientLinks:    access.clientLinks,
 		recoverUpdates: recoverUpdates,
 		cleanup:        cleanup,
@@ -748,6 +762,7 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		TelemetrySession:                  services.telemetrySession,
 		DeviceFacts:                       services.deviceFacts,
 		EventPublisher:                    services.events,
+		EventSockets:                      services.eventSockets,
 		RepositoryService:                 services.repository,
 		DefaultRepository:                 pluginrepo.Repo{URL: core.cfg.RepositoryURL, Keys: repositoryKeys},
 		DaemonVersion:                     version,

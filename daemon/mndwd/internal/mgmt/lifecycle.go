@@ -207,7 +207,7 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 				return apiErr
 			}
 
-			h.reconcileCapability(name, "plugin enable")
+			h.reconcileSockets(name, "plugin enable")
 
 			return nil
 		})
@@ -250,7 +250,7 @@ func (h *pluginsAPI) handleDisable(w http.ResponseWriter, r *http.Request) {
 			persistErr := h.setEnabled(name, false, "disable", "plugin disabled by operator", plugin)
 
 			if persistErr == nil {
-				h.reconcileCapability(name, "plugin disable")
+				h.reconcileSockets(name, "plugin disable")
 			}
 
 			if stopErr != nil {
@@ -515,6 +515,9 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
+		// A failed delete can leave the plugin marked for removal, which closes its event socket.
+		h.reconcileEventSockets()
+
 		httpx.WriteError(w, h.logger, h.lifecycleError(name, "delete", err, http.StatusInternalServerError, httpx.CodeInternal, "failed to delete plugin"))
 
 		return
@@ -525,7 +528,7 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 	})
 
 	h.logger.Info("plugin deleted", "plugin", name)
-	h.reconcileCapability(name, "plugin delete")
+	h.reconcileSockets(name, "plugin delete")
 	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{
 		"ok": true, "dataKept": dataKept || req.KeepData, "packages": packageResults,
 	})

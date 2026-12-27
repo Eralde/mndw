@@ -225,6 +225,10 @@ func (h *pluginsAPI) recoverOneApplyingUpdate(name string) error {
 		return fmt.Errorf("persist recovered update: %w", err)
 	}
 
+	// A failed rollback left the update in phase applying, which kept the plugin out of the registry's backend list and
+	// closed its event socket; the repair puts it back.
+	h.reconcileEventSockets()
+
 	h.removeStagedUpdatesForRecovery(name)
 	h.removePluginBackupsForRecovery(name)
 

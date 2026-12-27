@@ -89,6 +89,8 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record approval")
 			}
 
+			h.reconcileEventSockets()
+
 			h.events.publish("plugin.installed", func(publisher ManagementEventPublisher) error {
 				return publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: name, Version: m.Version})
 			})

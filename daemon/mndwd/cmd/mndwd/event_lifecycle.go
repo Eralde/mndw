@@ -5,11 +5,13 @@ import (
 	"errors"
 	"log/slog"
 	"sort"
+	"sync"
 	"time"
 
 	contractEvents "mndw.local/contracts/events"
 	rci "mndw.local/rci"
 	"mndwd/internal/events"
+	"mndwd/internal/eventsocket"
 	"mndwd/internal/rcisession"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
@@ -41,6 +43,51 @@ type eventLifecycle struct {
 
 	logPollerDone   chan struct{}
 	logPollerWaited bool
+}
+
+// pluginEventSockets keeps one event socket per plugin that may hold one, matching the registry. It does not depend
+// on the persistent RCI session, so it works when that service could not be built.
+type pluginEventSockets struct {
+	reg        *registry.Registry
+	reconciler *eventsocket.Reconciler
+	// mu keeps the registry read and the reconcile together: two management requests that interleave them could
+	// otherwise apply the older plugin list last.
+	mu sync.Mutex
+	// afterList runs between the registry read and the reconcile; tests use it to hold one pass there.
+	afterList func()
+}
+
+func newPluginEventSockets(reg *registry.Registry, runtimeRoot string, bus *events.Bus, logger *slog.Logger) *pluginEventSockets {
+	return &pluginEventSockets{reg: reg, reconciler: eventsocket.NewReconciler(runtimeRoot, bus, logger)}
+}
+
+// ReconcileEventSockets opens the sockets of plugins that gained one, closes the others, and reopens a socket whose
+// grant changed. A call after Close does nothing.
+func (s *pluginEventSockets) ReconcileEventSockets() {
+	if s == nil {
+		return
+	}
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	plugins := s.reg.AllBackendPlugins()
+
+	if s.afterList != nil {
+		s.afterList()
+	}
+
+	s.reconciler.Reconcile(plugins)
+}
+
+// Close closes every socket, so subscribers get close code 1001, and keeps later reconciles from opening one.
+func (s *pluginEventSockets) Close() {
+	if s == nil {
+		return
+	}
+
+	s.reconciler.Close()
 }
 
 func publishActivePluginEvents(reg *registry.Registry, store *state.Store, publisher *events.InternalPublisher, logger *slog.Logger) {

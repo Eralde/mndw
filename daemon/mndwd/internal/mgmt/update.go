@@ -575,7 +575,7 @@ func (h *pluginsAPI) applyUpdate(candidate *updatePlan) *httpx.APIError {
 
 	if err != nil {
 		if attempted {
-			h.reconcileCapability(plan.name, "update rollback")
+			h.reconcileSockets(plan.name, "update rollback")
 
 			if removeErr := os.RemoveAll(plan.stagedDir); removeErr != nil {
 				h.logger.Warn("failed to remove failed staged update", "plugin", plan.name, "path", plan.stagedDir, "error", removeErr)
@@ -616,7 +616,7 @@ func (h *pluginsAPI) applyUpdate(candidate *updatePlan) *httpx.APIError {
 		})
 	}
 
-	h.reconcileCapability(plan.name, "plugin update")
+	h.reconcileSockets(plan.name, "plugin update")
 
 	return nil
 }

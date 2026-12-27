@@ -58,6 +58,12 @@ type ManagementEventPublisher interface {
 	PublishTelemetryGatheringChanged(contractEvents.TelemetryGatheringChangedPayload) error
 }
 
+// EventSocketReconciler brings the per-plugin event sockets in line with the plugins that may hold one. Management
+// calls it after every change that can open or close a socket or change what it grants.
+type EventSocketReconciler interface {
+	ReconcileEventSockets()
+}
+
 // PluginRuntime exposes the runtime operations used by management handlers.
 type PluginRuntime interface {
 	ExecuteLifecycle(string, backend.Operation, backend.Intent, func(context.Context, backend.LifecycleControl) error) error
@@ -102,6 +108,8 @@ type Config struct {
 	Runtime PluginRuntime
 	// PersistentRCICapabilityController owns grant-triggered socket reconciliation.
 	PersistentRCICapabilityController PersistentRCICapabilityController
+	// EventSockets reconciles the plugins' event sockets after a lifecycle change; nil leaves them alone.
+	EventSockets EventSocketReconciler
 	// ActivationGates evaluates the unmet activation prerequisites reported on list entries; nil reports none.
 	ActivationGates *backend.ActivationGateRegistry
 	// DeviceFacts learns, with the operator's cookie, whether the device can be an MWS controller before the list
@@ -146,6 +154,7 @@ type pluginsAPI struct {
 	pluginSource         PluginSource
 	runtime              PluginRuntime
 	capabilityController PersistentRCICapabilityController
+	eventSockets         EventSocketReconciler
 	activationGates      *backend.ActivationGateRegistry
 	deviceFacts          DeviceFactsLearner
 	logger               *slog.Logger
@@ -162,6 +171,22 @@ type pluginsAPI struct {
 	repositoryTarget     string
 	repositoryMu         sync.Mutex
 	repositoryGeneration uint64
+}
+
+// reconcileSockets runs after a change that can move a plugin's sockets: the persistent RCI socket and the event
+// socket. The event sockets do not depend on the RCI capability controller, which is nil when the session service
+// could not be built.
+func (h *pluginsAPI) reconcileSockets(plugin, reason string) {
+	h.reconcileCapability(plugin, reason)
+	h.reconcileEventSockets()
+}
+
+func (h *pluginsAPI) reconcileEventSockets() {
+	if h.eventSockets == nil {
+		return
+	}
+
+	h.eventSockets.ReconcileEventSockets()
 }
 
 type pluginNameLocks struct {
@@ -295,6 +320,7 @@ func New(cfg Config) *Handler {
 			pluginSource:         cfg.PluginSource,
 			runtime:              cfg.Runtime,
 			capabilityController: cfg.PersistentRCICapabilityController,
+			eventSockets:         cfg.EventSockets,
 			activationGates:      cfg.ActivationGates,
 			deviceFacts:          cfg.DeviceFacts,
 			logger:               logger,

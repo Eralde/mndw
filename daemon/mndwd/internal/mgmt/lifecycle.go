@@ -462,6 +462,7 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	dataKept := false
 	cleanup := backend.CleanupNone
+	removeScript := backend.CleanupStatus("")
 	packageResults := []deletePackageResult{}
 
 	err := h.runtime.ExecuteDeleteLifecycle(name, req.KeepData,
@@ -526,6 +527,20 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 
+			// Exec calls are waited for once, before the script and before anything is removed: a running call could
+			// write beside the script or into the data folder that goes next. A delete that keeps the data touches
+			// neither, so it does not wait.
+			execIdle := req.KeepData || h.runtime.WaitExecIdle(ctx, name)
+
+			if !req.KeepData {
+				removeScript = h.runRemovalScript(ctx, name, p, execIdle)
+				cleanup = worstCleanup(cleanup, removeScript)
+			}
+
+			if err := stillCurrent(ctx, ctrl); err != nil {
+				return err
+			}
+
 			dir := h.userPluginsDir
 
 			if p.Approval == state.ApprovalPending {
@@ -545,7 +560,7 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 			}
 
 			if !req.KeepData {
-				if err := h.removePluginData(ctx, name); err != nil {
+				if err := h.removePluginData(name, execIdle); err != nil {
 					dataKept = true
 
 					h.logger.Warn("failed to remove plugin data folder", "plugin", name, "error", err)
@@ -583,9 +598,18 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	h.logger.Info("plugin deleted", "plugin", name, "cleanup", cleanup)
 	h.reconcileEventSockets()
-	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{
+
+	answer := map[string]any{
 		"ok": true, "dataKept": dataKept || req.KeepData, "cleanup": cleanup, "packages": packageResults,
-	})
+	}
+
+	// Present only when the plugin declares a removal script and the delete reached it, so an answer from a plugin
+	// without one is unchanged.
+	if removeScript != "" {
+		answer["removeScript"] = removeScript
+	}
+
+	httpx.WriteJSON(w, h.logger, http.StatusOK, answer)
 }
 
 func (h *pluginsAPI) markRemovalPending(name string) *httpx.APIError {
@@ -634,16 +658,11 @@ func markCommandsExecutable(installPath string, m *manifest.Manifest) *httpx.API
 		isExec   bool
 	}
 
-	files := make([]declaredFile, 0, len(m.Backend.Routes)+1)
+	commands := backendCommands(m)
+	files := make([]declaredFile, 0, len(commands))
 
-	if m.Backend.Command != "" {
-		files = append(files, declaredFile{rel: m.Backend.Command, declared: m.Backend.Command})
-	}
-
-	for _, route := range m.Backend.Routes {
-		if route.Command != "" {
-			files = append(files, declaredFile{rel: route.Command, declared: route.Command})
-		}
+	for _, command := range commands {
+		files = append(files, declaredFile{rel: command, declared: command})
 	}
 
 	for _, capability := range m.Capabilities {

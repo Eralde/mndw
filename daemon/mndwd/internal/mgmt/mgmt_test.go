@@ -116,6 +116,10 @@ func (passthroughRuntime) PluginDataDir(string) (string, bool) { return "", fals
 
 func (passthroughRuntime) WaitExecIdle(context.Context, string) bool { return true }
 
+func (passthroughRuntime) RunRemoveCommand(context.Context, backend.RemoveCommandSpec) backend.RemoveCommandResult {
+	return backend.RemoveCommandResult{Status: backend.CleanupDone}
+}
+
 type runtimeProjectionFixture struct {
 	passthroughRuntime
 	maintenance       bool
@@ -469,6 +473,11 @@ type lifecycleTestRuntime struct {
 	blocked        bool
 	dataRoot       string
 	execBusy       bool
+	// removeCalls records every removal script start; removeResult is what the fake reports (done when unset) and
+	// removeHook runs inside the start, where the real runner would have started the process.
+	removeCalls  []backend.RemoveCommandSpec
+	removeResult backend.RemoveCommandResult
+	removeHook   func(backend.RemoveCommandSpec)
 }
 
 type lifecycleTestCall struct {
@@ -610,7 +619,26 @@ func (r *lifecycleTestRuntime) PluginDataDir(name string) (string, bool) {
 	return filepath.Join(r.dataRoot, name), true
 }
 
-func (r *lifecycleTestRuntime) WaitExecIdle(context.Context, string) bool { return !r.execBusy }
+func (r *lifecycleTestRuntime) WaitExecIdle(context.Context, string) bool {
+	r.events = append(r.events, "wait-exec-idle")
+
+	return !r.execBusy
+}
+
+func (r *lifecycleTestRuntime) RunRemoveCommand(_ context.Context, spec backend.RemoveCommandSpec) backend.RemoveCommandResult {
+	r.removeCalls = append(r.removeCalls, spec)
+	r.events = append(r.events, "remove-script")
+
+	if r.removeHook != nil {
+		r.removeHook(spec)
+	}
+
+	if r.removeResult.Status == "" {
+		return backend.RemoveCommandResult{Status: backend.CleanupDone}
+	}
+
+	return r.removeResult
+}
 
 func (c *capabilityTestController) ControllerCapabilityAvailable() bool {
 	return c.available

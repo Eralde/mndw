@@ -173,7 +173,8 @@
           "otherFiles": false,
           "sourceChanged": true,
           "backendSettings": [
-            "command"
+            "command",
+            "removeCommand"
           ],
           "addedCapabilities": [
             "persistent-rci-session:write"
@@ -236,7 +237,8 @@
             ],
             "publicRoutes": [
               "health"
-            ]
+            ],
+            "removeCommand": "backend/remove.sh"
           }
         }
       }
@@ -454,7 +456,8 @@
         "kind": "exec",
         "packages": [
           "curl"
-        ]
+        ],
+        "removeCommand": "backend/remove.sh"
       },
       "runtime": {
         "state": "not-approved",

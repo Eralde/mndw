@@ -21,6 +21,13 @@ const (
 	DefaultMaxRequestBytes              int64 = 1 << 20
 )
 
+// DefaultRemoveCommandTimeout is how long a plugin's removal script may run; DefaultRemoveCommandKillGrace is how long
+// it then has to exit after TERM before its group is killed.
+const (
+	DefaultRemoveCommandTimeout   = 20 * time.Second
+	DefaultRemoveCommandKillGrace = 2 * time.Second
+)
+
 // DefaultOpkgTimeout bounds one opkg operation of the management API (an install can pull over a slow link). The
 // management response reports it so the host can wait slightly longer than the daemon does.
 const DefaultOpkgTimeout = 3 * time.Minute

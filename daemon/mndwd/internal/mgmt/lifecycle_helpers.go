@@ -88,9 +88,9 @@ func (h *pluginsAPI) removePluginFiles(name, path string) error {
 
 // removePluginData removes the plugin's durable data folder, plugin-data/<name> itself, never what a symlinked
 // entry points at: os.RemoveAll unlinks a symlink instead of following it, and the runtime hands out a path only
-// for a valid plugin name. It first waits for the plugin's running exec calls, which can still write there; if
-// they outlast their own timeout the data stays and the error says why.
-func (h *pluginsAPI) removePluginData(ctx context.Context, name string) error {
+// for a valid plugin name. execIdle says that the plugin's running exec calls, which can still write there, have
+// ended; if they outlasted their own timeout the data stays and the error says why.
+func (h *pluginsAPI) removePluginData(name string, execIdle bool) error {
 	dir, ok := h.runtime.PluginDataDir(name)
 
 	if !ok {
@@ -99,7 +99,7 @@ func (h *pluginsAPI) removePluginData(ctx context.Context, name string) error {
 		return nil
 	}
 
-	if !h.runtime.WaitExecIdle(ctx, name) {
+	if !execIdle {
 		return errors.New("plugin exec calls are still running")
 	}
 

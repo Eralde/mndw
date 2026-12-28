@@ -79,6 +79,8 @@ type PluginRuntime interface {
 	PluginDataDir(string) (string, bool)
 	// WaitExecIdle waits, bounded, for the plugin's running exec calls and reports whether none remain.
 	WaitExecIdle(context.Context, string) bool
+	// RunRemoveCommand runs a plugin's removal script once and reports how it ended; it never returns an error.
+	RunRemoveCommand(context.Context, backend.RemoveCommandSpec) backend.RemoveCommandResult
 }
 
 // SelfUpdateService exposes the update operations used by management handlers.

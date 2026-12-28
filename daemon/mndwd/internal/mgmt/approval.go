@@ -51,6 +51,14 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				return apiErr
 			}
 
+			// Packages are installed by now, so an interpreter that a package brings is found. A command that cannot
+			// start is refused here, not found at the delete, when the script runs once and nobody can retry it.
+			if apiErr := validateCommands(installPath, m); apiErr != nil {
+				h.rollbackInstall(name, installPath, stagingPath)
+
+				return apiErr
+			}
+
 			if startErr := ctrl.StartPlugin(desired); startErr != nil {
 				h.rollbackInstall(name, installPath, stagingPath)
 

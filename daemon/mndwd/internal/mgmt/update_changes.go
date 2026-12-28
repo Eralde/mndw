@@ -78,9 +78,12 @@ func updateChangesFor(
 		return changes, nil
 	}
 
+	// A Lua plugin without exec: cannot start a program, so only its backend/ files matter. A removal script is a
+	// program that root runs at the delete, and it can read any file of the plugin, so such a plugin is not narrow.
 	narrow := oldManifest.Backend.Runtime == manifest.BackendRuntimeEmbeddedLua &&
 		newManifest.Backend.Runtime == manifest.BackendRuntimeEmbeddedLua &&
-		!hasExecCapability(oldManifest.Capabilities) && !hasExecCapability(newManifest.Capabilities)
+		!hasExecCapability(oldManifest.Capabilities) && !hasExecCapability(newManifest.Capabilities) &&
+		oldManifest.Backend.RemoveCommand == "" && newManifest.Backend.RemoveCommand == ""
 
 	oldBackend, err := hashPluginFiles(oldDir, func(path string) bool { return strings.HasPrefix(path, "backend/") })
 	if err != nil {
@@ -207,6 +210,8 @@ func compareBackendSettings(oldBackend, newBackend manifest.Backend) []string {
 	addIf("runtime", oldBackend.Runtime != newBackend.Runtime)
 	addIf("protocolVersion", oldBackend.ProtocolVersion != newBackend.ProtocolVersion)
 	addIf("command", oldBackend.Command != newBackend.Command)
+	// Dropping the script gives the plugin less to run, so only a new or different one asks for approval.
+	addIf("removeCommand", newBackend.RemoveCommand != "" && oldBackend.RemoveCommand != newBackend.RemoveCommand)
 	addIf("args", !slices.Equal(oldBackend.Args, newBackend.Args))
 	addIf("packages", !sameStringSet(oldBackend.Packages, newBackend.Packages))
 	addIf("hostServices", !maps.Equal(oldBackend.HostServices, newBackend.HostServices))
@@ -379,16 +384,11 @@ type declaredBackendFile struct {
 }
 
 func declaredBackendFiles(m *manifest.Manifest) []declaredBackendFile {
-	files := make([]declaredBackendFile, 0, len(m.Backend.Routes)+1)
+	commands := backendCommands(m)
+	files := make([]declaredBackendFile, 0, len(commands))
 
-	if m.Backend.Command != "" {
-		files = append(files, declaredBackendFile{path: m.Backend.Command, name: m.Backend.Command})
-	}
-
-	for _, route := range m.Backend.Routes {
-		if route.Command != "" {
-			files = append(files, declaredBackendFile{path: route.Command, name: route.Command})
-		}
+	for _, command := range commands {
+		files = append(files, declaredBackendFile{path: command, name: command})
 	}
 
 	for _, capability := range m.Capabilities {

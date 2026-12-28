@@ -51,7 +51,9 @@ func (h *pluginsAPI) recoverPendingUpdates() {
 		if record.RemovalPending {
 			h.removeStagedUpdatesForRecovery(name)
 
-			if record.PendingUpdate != nil {
+			// An update that stopped halfway leaves the new, never approved files in the folder. The delete repairs
+			// them before it runs the plugin's removal script, so the marker stays until then.
+			if record.PendingUpdate != nil && record.PendingUpdate.Phase != state.PendingUpdatePhaseApplying {
 				clears[name] = recoveryClear{
 					digest: record.PendingUpdate.Digest, detail: "update removed for pending plugin deletion",
 				}

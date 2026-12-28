@@ -51,11 +51,11 @@ const goldenAlphaUpdateManifest = `{"manifestVersion":1,"name":"alpha-page","ver
 
 const goldenBetaServiceManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.0.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"capabilities":["events:wan"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
 
-const goldenBetaUpdateManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.1.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/next","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
+const goldenBetaUpdateManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.1.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/next","removeCommand":"backend/remove.sh","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
 
 const goldenDeltaRCIManifest = `{"manifestVersion":1,"name":"delta-rci","version":"1.0.0","type":"widget","label":"Delta","description":"Demonstrates approved RCI capabilities.","entry":"index.js","size":{"w":4,"h":3},"capabilities":["persistent-rci-session:read","persistent-rci-session:write","events:wan"]}`
 
-const goldenGammaExecManifest = `{"manifestVersion":1,"name":"gamma-exec","version":"3.0.0","type":"widget","label":"Gamma","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"exec","packages":["curl"],"routes":[{"id":"run","transport":"http","method":"GET","path":"run","command":"backend/run.sh"}]}}`
+const goldenGammaExecManifest = `{"manifestVersion":1,"name":"gamma-exec","version":"3.0.0","type":"widget","label":"Gamma","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"exec","packages":["curl"],"removeCommand":"backend/remove.sh","routes":[{"id":"run","transport":"http","method":"GET","path":"run","command":"backend/run.sh"}]}}`
 
 // epsilon-backoff is the maximal runtime entry: every optional RuntimeStatus field is set.
 const goldenEpsilonBackoffManifest = `{"manifestVersion":1,"name":"epsilon-backoff","version":"0.9.0","type":"widget","label":"Epsilon","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
@@ -287,7 +287,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 		st.Plugins["beta-service"].PendingUpdate = &state.PendingUpdate{
 			Digest: updateDigest, Version: "2.1.0", Manifest: json.RawMessage(goldenBetaUpdateManifest),
 			UploadedAt: time.Date(2026, 9, 1, 10, 0, 0, 0, time.UTC), Size: 2048,
-			Changes: json.RawMessage(`{"needsApproval":true,"backendFiles":true,"otherFiles":false,"sourceChanged":true,"backendSettings":["command"],"addedCapabilities":["persistent-rci-session:write"],"removedCapabilities":["events:wan"]}`),
+			Changes: json.RawMessage(`{"needsApproval":true,"backendFiles":true,"otherFiles":false,"sourceChanged":true,"backendSettings":["command","removeCommand"],"addedCapabilities":["persistent-rci-session:write"],"removedCapabilities":["events:wan"]}`),
 			Phase:   state.PendingUpdatePhaseStaged,
 			Origin: &state.PluginOrigin{
 				KeyID: "fedcba9876543210", AuthorID: "a-p4q8r2", AuthorName: "Other Team", SHA256: strings.Repeat("e", 64),

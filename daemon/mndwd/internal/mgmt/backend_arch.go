@@ -97,10 +97,11 @@ func checkBackendArch(zr *zip.Reader, m *manifest.Manifest, platform Platform) *
 	return nil
 }
 
-// backendCommands lists each declared command once: the service command, then every route command.
+// backendCommands lists each command a backend declares, once: the service command, every route command, then the
+// removal script. Every check that walks the declared commands uses it, so a new kind of command is added here only.
 func backendCommands(m *manifest.Manifest) []string {
-	commands := make([]string, 0, len(m.Backend.Routes)+1)
-	seen := make(map[string]struct{}, len(m.Backend.Routes)+1)
+	commands := make([]string, 0, len(m.Backend.Routes)+2)
+	seen := make(map[string]struct{}, len(m.Backend.Routes)+2)
 
 	add := func(command string) {
 		if _, dup := seen[command]; command == "" || dup {
@@ -116,6 +117,8 @@ func backendCommands(m *manifest.Manifest) []string {
 	for _, route := range m.Backend.Routes {
 		add(route.Command)
 	}
+
+	add(m.Backend.RemoveCommand)
 
 	return commands
 }

@@ -56,6 +56,16 @@ describe('decodeMgmtList', () => {
     expect(entries[0]).toMatchObject({type: 'page', route: '/demo'});
   });
 
+  it('keeps the removal script the approval review names, and omits it when there is none', () => {
+    const review = {kind: 'exec', removeCommand: 'backend/remove.sh'};
+    const withScript = decodeMgmtListEntry({...widgetEntry, review});
+    const withoutScript = decodeMgmtListEntry({...widgetEntry, review: {kind: 'exec'}});
+
+    expect(withScript.review).toEqual(review);
+    expect(withoutScript.review).toEqual({kind: 'exec'});
+    expect(() => decodeMgmtListEntry({...widgetEntry, review: {kind: 'exec', removeCommand: 1}})).toThrow();
+  });
+
   it('decodes activation blockers and rejects an unknown reason', () => {
     const blocker = {capability: 'persistent-rci-session:write', reason: 'not-granted'};
 

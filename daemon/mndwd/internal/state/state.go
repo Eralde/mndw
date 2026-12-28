@@ -63,6 +63,10 @@ const MaxAuthorNameRunes = 64
 // Plugin is one plugin's durable record. Manifest holds the exact validated
 // manifest bytes so descriptors can be rebuilt without re-reading the plugin dir;
 // the denormalized display fields are conveniences for the list API.
+//
+// RemovalCleanup is the state of the plugin's removal script during a delete: "started" before it runs, then its
+// result ("done", "failed" or "timeout"). A repeated delete that finds any value does not run the script again. It
+// is set only while RemovalPending is, and goes with the record.
 type Plugin struct {
 	Name             string          `json:"name"`
 	Source           Source          `json:"source"`
@@ -72,6 +76,7 @@ type Plugin struct {
 	Approval         Approval        `json:"approval"`
 	Enabled          bool            `json:"enabled"`
 	RemovalPending   bool            `json:"removalPending,omitempty"`
+	RemovalCleanup   string          `json:"removalCleanup,omitempty"`
 	Manifest         json.RawMessage `json:"manifest"`
 	InstalledAt      time.Time       `json:"installedAt"`
 	InstalledVersion string          `json:"installedVersion,omitempty"`

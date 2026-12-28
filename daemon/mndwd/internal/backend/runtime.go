@@ -52,6 +52,8 @@ type RuntimeConfig struct {
 	// services.EntwarePath, a device's. cmd/mndwd sets the developer's PATH under --dev, where children run on the
 	// developer's computer; a plugin never sets it.
 	ChildPath string
+	// RemoveCommand sets the limits of a plugin's removal script. Zero fields take the defaults.
+	RemoveCommand RemoveCommandConfig
 }
 
 type LifecycleEvent struct {
@@ -82,6 +84,8 @@ type Runtime struct {
 	activationGates   *ActivationGateRegistry
 	lifecycleObserver LifecycleObserver
 	hooks             runtimeTestHooks
+	removeCommand     RemoveCommandConfig
+	childPath         string
 }
 
 func (config RuntimeConfig) withDefaults() RuntimeConfig {
@@ -163,6 +167,8 @@ func NewRuntime(config RuntimeConfig) *Runtime {
 		pluginDataRoot:    config.PluginDataRoot,
 		activationGates:   config.ActivationGates,
 		lifecycleObserver: config.OnLifecycle,
+		removeCommand:     config.RemoveCommand,
+		childPath:         config.Exec.ChildPath,
 	}
 	runtime.supervisor.startDesired = runtime.executeDesiredStartup
 

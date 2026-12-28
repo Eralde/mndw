@@ -472,19 +472,7 @@ func validateCommandsWith(
 		return nil
 	}
 
-	commands := make([]string, 0, len(m.Backend.Routes)+1)
-
-	if m.Backend.Command != "" {
-		commands = append(commands, m.Backend.Command)
-	}
-
-	for _, route := range m.Backend.Routes {
-		if route.Command != "" {
-			commands = append(commands, route.Command)
-		}
-	}
-
-	for _, command := range commands {
+	for _, command := range backendCommands(m) {
 		if _, err := validate(dir, command); err != nil {
 			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "backend command failed static validation").WithDetail(command)
 		}

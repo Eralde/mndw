@@ -41,6 +41,7 @@ const approvalReviewSchema = z.object({
   packages: z.array(z.string()).optional(),
   args: z.array(z.string()).optional(),
   publicRoutes: z.array(z.string()).optional(),
+  removeCommand: z.string().optional(),
 });
 const grantCapabilitySchema = z.record(z.string(), z.boolean()).superRefine((grants, ctx) => {
   for (const capability of Object.keys(grants)) {

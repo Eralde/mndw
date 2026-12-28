@@ -487,6 +487,35 @@ describe('parseMwsSnapshot device errors', () => {
   });
 });
 
+describe('parseMwsSnapshot device error edge cases', () => {
+  it.each([
+    {name: 'the whole rci is the error', rci: {status: 'error'}},
+    {name: 'a message that is not text', rci: {a: {status: 'error', message: 42}}},
+    {name: 'a blank message', rci: {a: {status: 'error', message: '  '}}},
+    {name: 'an error inside an error', rci: {a: {status: 'error', n: {status: 'error', message: 'inner'}}}},
+  ])('gives one empty text for $name', ({rci}) => {
+    expect(parseSnapshot([member({rci})]).extenders[0].deviceErrors).toEqual(['']);
+  });
+});
+
+describe('parseMwsSnapshot row flags and parent', () => {
+  it('reads removing only when deleted is exactly true', () => {
+    const extenders = parseSnapshot([
+      member({deleted: 'true'}),
+      member({cid: 'second', mac: '02:aa:00:00:00:02', deleted: true}),
+    ]).extenders;
+
+    expect(extenders.map((extender) => extender.removing)).toEqual([false, true]);
+  });
+
+  it('gives the parent MAC in lower case', () => {
+    const link = parseSnapshot([member({backhaul: {ap: 'WifiMaster0/Backhaul0', bridge: 'e000.02:AA:00:00:00:21'}})])
+      .extenders[0].link;
+
+    expect(link).toMatchObject({kind: 'wifi', parentMac: '02:aa:00:00:00:21'});
+  });
+});
+
 describe('parseMwsSupport', () => {
   it.each([
     {name: 'router with MWS', modeReply: {active: 'router'}, components: ['MWS'], expected: {kind: 'controller'}},

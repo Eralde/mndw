@@ -257,9 +257,11 @@ export class MwsService {
     }
 
     const memberRead = this.readMembers(session);
+    // The controller's name, address and firmware change rarely and a plugin asks again with `refresh()` after it
+    // changes them, so they are read on the first read, on request and, while there are none, on a watched tick.
     const shouldReadController = this.controllerDataReadStartedAt === null
       || this.controllerReadRequested
-      || (this.polling.hasWatchers && this.now() - this.controllerDataReadStartedAt >= this.polling.paceMs);
+      || (this.currentController === null && this.polling.hasWatchers);
     let controllerRead: Promise<MwsController | null>;
 
     if (shouldReadController) {

@@ -101,6 +101,11 @@ export interface MwsController {
 }
 
 export interface MwsSnapshot {
+  /**
+   * The controller's own facts. The host reads them on the first read, on `refresh()`, after a new login, and on a
+   * watched tick only while they are unknown (`null`). A name, address or firmware changed elsewhere shows after the
+   * next `refresh()`, not on every tick.
+   */
   readonly controller: MwsController | null;
   readonly extenders: readonly MwsExtender[];
   /** Rows that could not be used, or had a repeated cid. Repeated-cid rows stay in `extenders`. */

@@ -57,6 +57,10 @@ An MWS controller with no nodes returns `extenders: []`. The controller row itse
 `snapshot.extenders`. On a device that is not a controller, or while support is unknown, the example renders an empty
 list.
 
+The host reads the controller's facts in `snapshot.controller` (name, address, firmware, ID) on the first read, on
+`refresh()`, after a new login, and on a watched tick only while they are unknown (`null`). A name or address changed
+elsewhere shows after the next `refresh()`, not on every tick.
+
 Each watch value has `support`, `snapshot`, `refreshing`, and `error`. A failed read keeps the last snapshot and sets
 `error`; a later successful read clears it. `watch()` does not error. `snapshot$` emits future successful snapshots and
 does not start a read.

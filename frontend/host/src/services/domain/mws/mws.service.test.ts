@@ -1,6 +1,6 @@
 import {MwsReadError, type MwsState} from '@mndw/sdk';
 import type {RciManager, RciQuery} from '@rci-tools/core';
-import {Observable, of, throwError} from 'rxjs';
+import {Observable, map, of, throwError, timer} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createMwsService} from './mws.service.js';
 
@@ -213,6 +213,130 @@ describe('MWS support', () => {
     expect(service.support).toEqual({kind: 'not-controller', reason: 'no-mws-component'});
     expect(service.snapshot).toBeNull();
     expect(service.memberMacs.size).toBe(0);
+  });
+});
+
+describe('MWS controller facts', () => {
+  it('reads them on the first read only, not on every watched tick', async () => {
+    const {service, count} = createHarness();
+    const subscription = service.watch({intervalMs: 3_000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(9_500);
+
+    expect(count('show.mws.member')).toBe(4);
+    expect(count('show.identification')).toBe(1);
+    expect(count('show.interface')).toBe(1);
+    expect(service.snapshot?.controller).toMatchObject({cid: 'controller-cid', ipv4: '192.0.2.1'});
+
+    subscription.unsubscribe();
+  });
+
+  it('reads them again on refresh and shows what changed', async () => {
+    const {service, replies, count} = createHarness();
+
+    await service.refresh();
+    await vi.advanceTimersByTimeAsync(1);
+
+    replies['show.version'] = {ndw: {components: 'mws'}, model: 'Controller', title: '5.2.0', description: 'Office'};
+
+    await expect(service.refresh()).resolves.toMatchObject({controller: {name: 'Office', firmwareVersion: '5.2.0'}});
+    expect(count('show.identification')).toBe(2);
+  });
+
+  it('asks again on a watched tick while they are unknown, and stops once they are known', async () => {
+    const {service, replies, count} = createHarness({interfaces: rciError()});
+    const subscription = service.watch({intervalMs: 3_000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(3_500);
+
+    expect(count('show.identification')).toBe(2);
+    expect(service.snapshot?.controller).toBeNull();
+
+    replies['show.interface'] = {mac: CONTROLLER_MAC, address: '192.0.2.1'};
+
+    await vi.advanceTimersByTimeAsync(3_000);
+    expect(service.snapshot?.controller).toMatchObject({mac: CONTROLLER_MAC});
+    expect(count('show.identification')).toBe(3);
+
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(count('show.identification')).toBe(3);
+
+    subscription.unsubscribe();
+  });
+
+  it('does not ask again for them when nobody watches and they are unknown', async () => {
+    const {service, count} = createHarness({interfaces: rciError()});
+    const session = new AbortController();
+
+    await service.refreshMembers(session.signal);
+    await service.refreshMembers(session.signal);
+
+    expect(count('show.mws.member')).toBe(2);
+    expect(count('show.identification')).toBe(1);
+  });
+
+  it('reads them again after a new login session', async () => {
+    let session = new AbortController();
+    const {service, count, replies} = createHarness({getSessionSignal: () => session.signal});
+
+    await service.refresh();
+    await vi.advanceTimersByTimeAsync(1);
+
+    session = new AbortController();
+    replies['show.interface'] = rciError();
+
+    await service.refreshMembers(new AbortController().signal);
+    expect(count('show.identification')).toBe(2);
+    expect(service.snapshot?.controller).toBeNull();
+  });
+
+  it('asks for them once per refresh, not on every tick afterwards', async () => {
+    const {service, count} = createHarness();
+    const subscription = service.watch({intervalMs: 3_000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    const members = count('show.mws.member');
+
+    await service.refresh();
+    expect(count('show.mws.member')).toBe(members + 1);
+    expect(count('show.identification')).toBe(2);
+
+    await vi.advanceTimersByTimeAsync(6_500);
+    expect(count('show.identification')).toBe(2);
+
+    subscription.unsubscribe();
+  });
+
+  it('waits for a read that starts after the call when one is already running', async () => {
+    const holder: {replies?: Record<string, unknown>} = {};
+    const {service, replies} = createHarness({
+      queue: (queries) => {
+        if (!queries.some((query) => query.path === 'show.mws.member')) {
+          return undefined;
+        }
+
+        const answer = queries.map((query) => holder.replies?.[query.path ?? '']);
+
+        return timer(100).pipe(map(() => answer));
+      },
+    });
+
+    holder.replies = replies;
+
+    const subscription = service.watch({intervalMs: 3_000}).subscribe();
+
+    await vi.advanceTimersByTimeAsync(3_050);
+
+    replies['show.version'] = {ndw: {components: 'mws'}, model: 'Controller', title: '5.1.6', description: 'Office'};
+
+    const refreshed = service.refresh();
+
+    await vi.advanceTimersByTimeAsync(500);
+
+    await expect(refreshed).resolves.toMatchObject({controller: {name: 'Office'}});
+
+    subscription.unsubscribe();
   });
 });
 

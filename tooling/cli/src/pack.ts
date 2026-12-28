@@ -31,6 +31,7 @@ import {packNodePaths} from './cli-node-paths.js';
 import {readManifest} from './manifest.js';
 import {validatePluginCatalogs} from './i18n-validator.js';
 import {resolvePluginDir} from './paths.js';
+import {assertRemoveCommand, removeCommandOf} from './remove-command.js';
 import {type PackedPluginArtifact} from './packed-plugin-artifact.js';
 import {readPluginPackage} from './plugin-package.js';
 import {promoteDirectory} from './promote-directory.js';
@@ -386,6 +387,15 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     const backendAssets = options.backendOverride === undefined
       ? collectBackendAssets(manifest, resolvedDir, auxiliaryBackendAssets)
       : overrideAssets?.assets ?? [];
+    const removeCommand = removeCommandOf(manifest);
+    const removeAsset = backendAssets.find((asset) => asset.rel === removeCommand);
+
+    // The archive carries one target's files, so the script is checked against that target here, after the
+    // override replaced any binary.
+    if (removeCommand !== undefined && removeAsset !== undefined) {
+      assertRemoveCommand(removeCommand, removeAsset.contents, options.backendOverride?.target);
+    }
+
     const luaModules = collectLuaModuleAssets(manifest, resolvedDir, backendAssets);
     const backendMetadata = options.backendOverride === undefined
       ? undefined
@@ -536,6 +546,10 @@ function backendAssetRelPaths(manifest: PluginManifestOutput): string[] {
     paths.push(backend.command);
   }
 
+  if (backend.removeCommand !== undefined) {
+    paths.push(backend.removeCommand);
+  }
+
   return [...new Set(paths)];
 }
 
@@ -668,9 +682,17 @@ function collectBackendAssets(
   pluginDir: string,
   auxiliaryAssets: readonly string[],
 ): StagedAsset[] {
-  return allBackendAssetRelPaths(manifest, auxiliaryAssets).map((rel) =>
-    collectSourceBackendAsset(rel, pluginDir, auxiliaryAssets.includes(rel) ? 'package metadata' : 'manifest')
-  );
+  const removeCommand = removeCommandOf(manifest);
+
+  return allBackendAssetRelPaths(manifest, auxiliaryAssets).map((rel) => {
+    const declaredBy = auxiliaryAssets.includes(rel)
+      ? 'package metadata'
+      : rel === removeCommand
+      ? 'backend.removeCommand'
+      : 'manifest';
+
+    return collectSourceBackendAsset(rel, pluginDir, declaredBy);
+  });
 }
 
 // The file names the host's `require` can load: `<name>.lua` with a name of letters, digits and `_`.
@@ -786,7 +808,14 @@ function collectBackendOverrideAssets(
   for (const destination of manifestAssets) {
     const overrideAsset = overrideAssets.find((asset) => asset.rel === destination);
 
-    assets.push(overrideAsset ?? collectSourceBackendAsset(destination, pluginDir, 'manifest'));
+    assets.push(
+      overrideAsset
+        ?? collectSourceBackendAsset(
+          destination,
+          pluginDir,
+          destination === removeCommandOf(manifest) ? 'backend.removeCommand' : 'manifest',
+        ),
+    );
   }
 
   for (const destination of auxiliaryAssetSet) {

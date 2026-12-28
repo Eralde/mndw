@@ -1,0 +1,17 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-exec-remove-command-routes-null",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "backend-exec-remove-command-routes-null",
+  "entry": "index.js",
+  "size": {
+    "w": 4,
+    "h": 3
+  },
+  "backend": {
+    "kind": "exec",
+    "removeCommand": "backend/remove.sh",
+    "routes": null
+  }
+}

@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-host-lua-remove-command",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "backend-host-lua-remove-command",
+  "entry": "index.js",
+  "size": {
+    "w": 4,
+    "h": 3
+  },
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/main.lua",
+    "routes": [
+      {
+        "id": "status",
+        "transport": "http",
+        "method": "GET",
+        "path": "status"
+      }
+    ],
+    "runtime": "embedded-lua",
+    "removeCommand": "backend/remove.sh"
+  }
+}

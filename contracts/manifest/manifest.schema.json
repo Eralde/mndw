@@ -117,8 +117,15 @@
                     "pattern": "^[a-z0-9][a-z0-9+_.-]*$"
                   }
                 },
+                "removeCommand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^backend\\/",
+                  "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
+                },
                 "routes": {
-                  "minItems": 1,
+                  "default": [],
+                  "description": "HTTP routes. May be empty or absent only when removeCommand is declared.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -238,6 +245,12 @@
                     "type": "string",
                     "pattern": "^[a-z0-9][a-z0-9+_.-]*$"
                   }
+                },
+                "removeCommand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^backend\\/",
+                  "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
                 },
                 "routes": {
                   "minItems": 1,
@@ -517,8 +530,15 @@
                     "pattern": "^[a-z0-9][a-z0-9+_.-]*$"
                   }
                 },
+                "removeCommand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^backend\\/",
+                  "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
+                },
                 "routes": {
-                  "minItems": 1,
+                  "default": [],
+                  "description": "HTTP routes. May be empty or absent only when removeCommand is declared.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -638,6 +658,12 @@
                     "type": "string",
                     "pattern": "^[a-z0-9][a-z0-9+_.-]*$"
                   }
+                },
+                "removeCommand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^backend\\/",
+                  "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
                 },
                 "routes": {
                   "minItems": 1,

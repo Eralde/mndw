@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-remove-command-outside-directory",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "backend-remove-command-outside-directory",
+  "entry": "index.js",
+  "size": {
+    "w": 4,
+    "h": 3
+  },
+  "backend": {
+    "kind": "exec",
+    "removeCommand": "scripts/remove.sh",
+    "routes": [
+      {
+        "id": "echo",
+        "transport": "http",
+        "method": "GET",
+        "path": "echo",
+        "command": "backend/echo.sh"
+      }
+    ]
+  }
+}

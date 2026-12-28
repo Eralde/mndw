@@ -10,6 +10,7 @@ import {runDev} from './dev.js';
 import {CliError} from './errors.js';
 import {ZIP_TARGET_CHOICES, parseZipTargets} from './go-target.js';
 import {validatePluginCatalogs} from './i18n-validator.js';
+import {validateRemoveCommandSource} from './remove-command.js';
 import {validatePluginCss} from './css-scope-validator.js';
 import {readManifest} from './manifest.js';
 import {buildPluginStyles, packPlugin} from './pack.js';
@@ -181,6 +182,8 @@ export function createProgram(): Command {
       } catch (error) {
         rethrowManifestError(pluginDir, error);
       }
+
+      validateRemoveCommandSource(resolvePluginDir(pluginDir), result.manifest);
 
       const catalogWarnings = validatePluginCatalogs(
         resolvePluginDir(pluginDir),

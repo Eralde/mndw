@@ -89,6 +89,7 @@ type Backend struct {
 	Runtime         string         `json:"runtime,omitempty"`
 	HostServices    map[string]int `json:"hostServices,omitempty"`
 	Command         string         `json:"command,omitempty"`
+	RemoveCommand   string         `json:"removeCommand,omitempty"`
 	Args            []string       `json:"args,omitempty"`
 	Packages        []string       `json:"packages,omitempty"`
 	Routes          []BackendRoute `json:"routes,omitempty"`
@@ -476,6 +477,10 @@ func validatedManifest(m wire.Manifest) *Manifest {
 		if m.Backend.Command != nil {
 			manifest.Backend.Command = *m.Backend.Command
 		}
+
+		if m.Backend.RemoveCommand != nil {
+			manifest.Backend.RemoveCommand = *m.Backend.RemoveCommand
+		}
 	}
 
 	if m.I18n != nil {
@@ -857,7 +862,7 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 		return fail("backend must be an object")
 	}
 
-	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "runtime": {}, "hostServices": {}, "command": {}, "args": {}, "packages": {}, "routes": {}}
+	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "runtime": {}, "hostServices": {}, "command": {}, "removeCommand": {}, "args": {}, "packages": {}, "routes": {}}
 
 	for field := range fields {
 		if _, ok := allowed[field]; !ok {
@@ -865,7 +870,7 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 		}
 	}
 
-	for _, field := range []string{"runtime", "hostServices"} {
+	for _, field := range []string{"runtime", "hostServices", "removeCommand", "routes"} {
 		raw, present := fields[field]
 
 		if present && string(raw) == "null" {
@@ -911,8 +916,13 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 		return fail("backend.kind is required")
 	}
 
-	if len(b.Routes) == 0 {
-		return fail("backend.routes must contain at least one route")
+	if b.RemoveCommand != nil && !safeCommand(*b.RemoveCommand) {
+		return fail("backend.removeCommand must be a safe path under backend/")
+	}
+
+	// A plugin with no service may declare only the script that runs when it is deleted.
+	if len(b.Routes) == 0 && (*b.Kind != wire.BackendKindExec || b.RemoveCommand == nil) {
+		return fail("backend.routes must contain at least one route unless backend.removeCommand is declared")
 	}
 
 	ids := make(map[string]struct{}, len(b.Routes))

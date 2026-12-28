@@ -1,0 +1,25 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-remove-command-null",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "backend-remove-command-null",
+  "entry": "index.js",
+  "size": {
+    "w": 4,
+    "h": 3
+  },
+  "backend": {
+    "kind": "exec",
+    "removeCommand": null,
+    "routes": [
+      {
+        "id": "echo",
+        "transport": "http",
+        "method": "GET",
+        "path": "echo",
+        "command": "backend/echo.sh"
+      }
+    ]
+  }
+}

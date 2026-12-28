@@ -1,0 +1,18 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-service-remove-command-no-routes",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "backend-service-remove-command-no-routes",
+  "entry": "index.js",
+  "size": {
+    "w": 4,
+    "h": 3
+  },
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/server",
+    "removeCommand": "backend/remove.sh"
+  }
+}

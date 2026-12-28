@@ -184,6 +184,21 @@ func TestHostFixturesFailForTheirOwnReason(t *testing.T) {
 		{fixture: "backend-route-limit-zero.json", want: "maxBodyBytes must be from 1 to 1048576"},
 		{fixture: "backend-route-message-zero.json", want: "maxMessageBytes must be from 1 to 4194240"},
 		{fixture: "backend-route-limit-fraction.json", want: "maxMessageBytes"},
+		{fixture: "backend-exec-no-routes.json", want: "backend.routes must contain at least one route unless backend.removeCommand"},
+		{fixture: "backend-exec-empty-routes.json", want: "backend.routes must contain at least one route unless backend.removeCommand"},
+		{fixture: "backend-service-remove-command-no-routes.json", want: "backend.routes must contain at least one route"},
+		{fixture: "backend-service-remove-command-empty-routes.json", want: "backend.routes must contain at least one route"},
+		{fixture: "backend-remove-command-outside-directory.json", want: "backend.removeCommand must be a safe path under backend/"},
+		{fixture: "backend-service-remove-command-outside-directory.json", want: "backend.removeCommand must be a safe path under backend/"},
+		{fixture: "backend-remove-command-absolute.json", want: "backend.removeCommand must be a safe path under backend/"},
+		{fixture: "backend-remove-command-traversal.json", want: "backend.removeCommand must be a safe path under backend/"},
+		{fixture: "backend-remove-command-dot-segment.json", want: "backend.removeCommand must be a safe path under backend/"},
+		{fixture: "backend-remove-command-backslash.json", want: "backend.removeCommand must be a safe path under backend/"},
+		{fixture: "backend-remove-command-empty.json", want: "backend.removeCommand must be a safe path under backend/"},
+		{fixture: "backend-remove-command-not-a-string.json", want: "expected shape"},
+		{fixture: "backend-exec-remove-command-routes-null.json", want: "backend.routes must not be null"},
+		{fixture: "backend-remove-command-null.json", want: "backend.removeCommand must not be null"},
+		{fixture: "backend-exec-remove-command-unknown-sibling.json", want: `unknown field "removeCommands"`},
 	}
 
 	for _, test := range tests {
@@ -197,6 +212,22 @@ func TestHostFixturesFailForTheirOwnReason(t *testing.T) {
 				t.Fatalf("Validate() error = %v, want it to contain %q", err, test.want)
 			}
 		})
+	}
+}
+
+func TestRemoveCommandOnlyExecBackendHasNoRoutes(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "valid", "backend-exec-remove-command-only.json"))
+	if err != nil {
+		t.Fatalf("read fixture: %v", err)
+	}
+
+	validated, err := Validate(data)
+	if err != nil {
+		t.Fatalf("Validate() error = %v", err)
+	}
+
+	if validated.Backend.Kind != BackendKindExec || validated.Backend.RemoveCommand != "backend/remove.sh" || len(validated.Backend.Routes) != 0 {
+		t.Fatalf("Backend = %+v, want an exec backend with the script and no routes", validated.Backend)
 	}
 }
 

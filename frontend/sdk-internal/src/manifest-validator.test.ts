@@ -124,10 +124,34 @@ describe('manifest fixture corpus', () => {
     ['backend-route-limit-zero.json', 'backend.routes.0.maxBodyBytes: Too small: expected number to be >=1'],
     ['backend-route-message-zero.json', 'backend.routes.0.maxMessageBytes: Too small: expected number to be >=1'],
     ['backend-route-limit-fraction.json', 'backend.routes.0.maxMessageBytes: Invalid input: expected int'],
+    ['backend-exec-no-routes.json', 'backend.routes must contain at least one route unless backend.removeCommand'],
+    ['backend-exec-empty-routes.json', 'backend.routes must contain at least one route unless backend.removeCommand'],
+    ['backend-service-remove-command-no-routes.json', 'backend.routes'],
+    ['backend-service-remove-command-empty-routes.json', 'backend.routes must contain at least one route'],
+    ['backend-remove-command-outside-directory.json', 'backend.removeCommand: command must start with backend/'],
+    [
+      'backend-service-remove-command-outside-directory.json',
+      'backend.removeCommand: command must start with backend/',
+    ],
+    ['backend-remove-command-absolute.json', 'backend.removeCommand: must be a safe relative path'],
+    ['backend-remove-command-traversal.json', 'backend.removeCommand: must be a safe relative path'],
+    ['backend-remove-command-dot-segment.json', 'backend.removeCommand: must be a safe relative path'],
+    ['backend-remove-command-backslash.json', 'backend.removeCommand: must be a safe relative path'],
+    ['backend-remove-command-empty.json', 'backend.removeCommand: Too small'],
+    ['backend-remove-command-not-a-string.json', 'backend.removeCommand: Invalid input: expected string'],
+    ['backend-exec-remove-command-routes-null.json', 'backend.routes: Invalid input: expected array, received null'],
+    ['backend-remove-command-null.json', 'backend.removeCommand: Invalid input: expected string'],
+    ['backend-exec-remove-command-unknown-sibling.json', 'removeCommands'],
     ['capability-mws-controller-no-backend.json', 'capability "mws-controller" requires a service backend'],
     ['capability-mws-controller-exec-backend.json', 'capability "mws-controller" requires a service backend'],
   ])('rejects invalid/%s for its own reason', (name, message) => {
     expect(() => validateManifest(loadFixture('invalid', name))).toThrow(message);
+  });
+
+  it('gives a script-only exec backend an empty route list', () => {
+    const manifest = validateManifest(loadFixture('valid', 'backend-exec-remove-command-only.json'));
+
+    expect(manifest.backend).toMatchObject({kind: 'exec', removeCommand: 'backend/remove.sh', routes: []});
   });
 
   it('reports the repeated exec name in the validation error', () => {

@@ -271,12 +271,27 @@ const validateRoutes = <T extends {id: string; transport: string; path: string; 
   }
 };
 
+// The same path rules as a command. The file is run once when the plugin is deleted together with its data.
+const removeCommandSchema = commandSchema.describe(
+  'A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin.',
+);
+
 const execBackendSchema = z.object({
   kind: z.literal('exec'),
   packages: z.array(packageSchema).optional(),
-  routes: z.array(execRouteSchema).min(1, {message: 'backend.routes must contain at least one route'}),
+  removeCommand: removeCommandSchema.optional(),
+  routes: z.array(execRouteSchema).default([])
+    .describe('HTTP routes. May be empty or absent only when removeCommand is declared.'),
 }).strict()
   .superRefine((backend, ctx) => {
+    if (backend.routes.length === 0 && backend.removeCommand === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'backend.routes must contain at least one route unless backend.removeCommand is declared',
+        path: ['routes'],
+      });
+    }
+
     validateRoutes(backend.routes, ctx);
   });
 
@@ -318,6 +333,7 @@ const serviceBackendSchema = z.object({
   command: commandSchema,
   args: z.array(literalArgumentSchema).optional(),
   packages: z.array(packageSchema).optional(),
+  removeCommand: removeCommandSchema.optional(),
   routes: z.array(z.discriminatedUnion('transport', [httpRouteSchema, websocketRouteSchema])).min(
     1,
     {

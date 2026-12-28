@@ -61,6 +61,7 @@ func TestUpdateChangesApprovalRules(t *testing.T) {
 			m.Backend.Routes[1].Access = manifest.BackendAccessPublic
 		}, wantApproval: true, wantSetting: "routes"},
 		{name: "capability added", old: base, change: func(m *manifest.Manifest) { m.Capabilities = []string{"events:wan", "exec:./probe"} }, wantApproval: true},
+		{name: "event capability added", old: base, change: func(m *manifest.Manifest) { m.Capabilities = []string{"events:wan", "events:auth"} }, wantApproval: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			oldManifest := tc.old

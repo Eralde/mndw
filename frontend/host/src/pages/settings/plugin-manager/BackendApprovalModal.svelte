@@ -82,6 +82,7 @@ let originText = $derived(pluginOriginText(update?.entry ?? entry));
   {#if update !== undefined}
     <UpdateChanges
       changes={update.changes}
+      entry={update.entry}
       headingLevel={3}
     />
   {/if}

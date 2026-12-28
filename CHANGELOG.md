@@ -27,6 +27,9 @@ A part with nothing in it is left out.
   permissions or changes how the backend runs; the dialog still lists the changed files. An update from another author
   or another source (repository or file) always gets the full review and says why. Install and update dialogs say when
   a plugin comes from the repository and name its author.
+- The dialog that approves a plugin now says in plain words which device events the plugin's background process
+  receives, and marks logins and "all events" as a warning. For an update it shows which kinds of events are new and
+  which are gone.
 - mndw now tells the browser to block scripts that do not come from mndw itself: inline scripts other than its own, code
   built from strings (`eval`, `new Function`) and scripts from other sites. A plugin that runs such code while it loads
   does not open and says that mndw blocked it; a plugin that runs it later opens, but that part does not work. If a

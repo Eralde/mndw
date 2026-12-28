@@ -31,6 +31,7 @@ export function pluginOriginText(entry: PluginListEntry): string | undefined {
 
 <script lang="ts">
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
+import {backendReceivesEvents, eventsLineText, isEventsCapability, summarizeEvents} from './events-summary.js';
 import {isExecCapability, summarizeExec} from './exec-summary.js';
 
 interface Props {
@@ -46,14 +47,28 @@ let routes = $derived(Object.entries(entry.backend.routes ?? {}));
 let packages = $derived(entry.review?.packages ?? []);
 let args = $derived(entry.review?.args ?? []);
 let publicRoutes = $derived(entry.review?.publicRoutes ?? []);
-// The `exec:` declaration has its own section; the raw string would repeat it.
-let capabilities = $derived((entry.capabilities ?? []).filter((capability) => !isExecCapability(capability)));
+let receivesEvents = $derived(backendReceivesEvents(entry));
+// The `exec:` declaration and a standalone service's `events:` declaration have their own sections; the raw strings
+// would repeat them.
+let capabilities = $derived(
+  (entry.capabilities ?? []).filter((capability) =>
+    !isExecCapability(capability)
+    && !(receivesEvents && isEventsCapability(capability))
+  ),
+);
 let hostLines = $derived([
   ...Object.entries(entry.backend.hostServices ?? {})
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([name, version]) => hostT('settings.plugin-manager.host-service', {name, version})),
 ]);
 let exec = $derived(summarizeExec(entry.capabilities ?? []));
+let events = $derived(receivesEvents ? summarizeEvents(entry.capabilities ?? []) : []);
+let eventsLines = $derived(
+  events.map((line) => ({
+    warn: line.warn,
+    text: eventsLineText(line, hostT),
+  })),
+);
 let execLines = $derived(
   exec === undefined ? [] : [
     ...(exec.anyProgram ? [{warn: true, text: hostT('settings.plugin-manager.exec-any')}] : []),
@@ -129,6 +144,22 @@ let execLines = $derived(
       </svelte:element>
       <ul>
         {#each execLines as line (line.text)}
+          <li class:mndw-cap__warning={line.warn}>{line.text}</li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if eventsLines.length > 0}
+    <section class="mndw-cap__section mndw-cap__events">
+      <svelte:element
+        this={`h${headingLevel}`}
+        class="mndw-cap__title"
+      >
+        {hostT('settings.plugin-manager.events-title')}
+      </svelte:element>
+      <ul>
+        {#each eventsLines as line (line.text)}
           <li class:mndw-cap__warning={line.warn}>{line.text}</li>
         {/each}
       </ul>

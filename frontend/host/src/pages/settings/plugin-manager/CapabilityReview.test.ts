@@ -150,12 +150,17 @@ describe('CapabilityReview capability summary', () => {
         ...baseEntry,
         lock: {sdkVersion: '2.0.0', sharedDependencies: {}},
         review: {kind: 'service', packages: ['curl'], args: []},
+        capabilities: ['events:wan'],
       },
       level,
     );
     const titles = [...target.querySelectorAll(`h${level}`)].map((heading) => heading.textContent?.trim());
 
-    expect(titles).toEqual(['Version compatibility', 'Installs packages']);
+    expect(titles).toEqual([
+      'Version compatibility',
+      'Events the background process receives',
+      'Installs packages',
+    ]);
     expect(target.querySelectorAll(`h${level === 3 ? 4 : 3}`)).toHaveLength(0);
 
     void unmount(component);
@@ -316,10 +321,10 @@ describe('CapabilityReview programs', () => {
     void unmount(component);
   });
 
-  it('shows events and RCI capabilities without the exec declaration', () => {
-    const {component, target} = review(['exec:traceroute', 'events:wan']);
+  it('shows other capabilities without the exec declaration', () => {
+    const {component, target} = review(['exec:traceroute', 'persistent-rci-session:read']);
 
-    expect(target.textContent).toContain('events:wan');
+    expect(target.textContent).toContain('persistent-rci-session:read');
     expect(target.textContent).not.toContain('exec:traceroute');
 
     void unmount(component);
@@ -338,6 +343,130 @@ describe('CapabilityReview programs', () => {
       await setLocale('en');
     }
   });
+});
+
+const eventLines = (target: HTMLElement) =>
+  [...target.querySelectorAll('.mndw-cap__events li')].map((item) => item.textContent?.trim());
+const warningLines = (target: HTMLElement) =>
+  [...target.querySelectorAll('.mndw-cap__events .mndw-cap__warning')].map((item) => item.textContent?.trim());
+
+describe('CapabilityReview events', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('shows the event groups for a service backend, warnings first, and hides the raw strings', () => {
+    const {component, target} = review([
+      'events:wan,wifi',
+      'events:auth',
+      'events:mws',
+      'events:port',
+      'events:usb',
+      'events:daemon',
+      'events:firewall',
+      'events:zigbee',
+    ]);
+
+    expect(target.querySelector('.mndw-cap__events .mndw-cap__title')?.textContent?.trim())
+      .toBe('Events the background process receives');
+    expect(eventLines(target)).toEqual([
+      'logins: user names and IP addresses',
+      'Internet and network',
+      'Wi-Fi clients',
+      'Wi-Fi system extenders',
+      'network ports',
+      'drives and storage',
+      'mndw and plugins',
+      'device state',
+      'zigbee',
+    ]);
+    expect(warningLines(target)).toEqual(['logins: user names and IP addresses']);
+    expect(target.textContent).not.toContain('events:');
+
+    void unmount(component);
+  });
+
+  it('warns about all events and shows no other group for *', () => {
+    const {component, target} = review(['events:wan', 'events:*']);
+
+    expect(eventLines(target)).toEqual(['all events, including logins with user names and IP addresses']);
+    expect(warningLines(target)).toEqual(['all events, including logins with user names and IP addresses']);
+    expect(target.textContent).not.toContain('events:');
+
+    void unmount(component);
+  });
+});
+
+describe('CapabilityReview events translation', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('translates the event section into Russian', async () => {
+    const {component, target} = review(['events:auth,wifi,wan,mws,port,fs,plugin,button']);
+
+    try {
+      await setLocale('ru');
+      flushSync();
+
+      expect(target.querySelector('.mndw-cap__events .mndw-cap__title')?.textContent?.trim())
+        .toBe('События, которые получает фоновый процесс');
+      expect(eventLines(target)).toEqual([
+        'входы в систему: имена пользователей и IP-адреса',
+        'интернет и сеть',
+        'клиенты Wi-Fi',
+        'ретрансляторы Wi-Fi системы',
+        'сетевые порты',
+        'накопители и память',
+        'mndw и плагины',
+        'состояние устройства',
+      ]);
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+});
+
+describe('CapabilityReview events outside a service backend', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('keeps the raw events capability for an exec backend and shows no events section', () => {
+    const {component, target} = mountReview({
+      ...baseEntry,
+      review: {kind: 'exec'},
+      capabilities: ['events:wan'],
+      backend: {routes: {}},
+    });
+
+    expect(target.querySelector('.mndw-cap__events')).toBeNull();
+    expect(target.textContent).toContain('events:wan');
+
+    void unmount(component);
+  });
+
+  it('keeps the raw events capability when there is no backend', () => {
+    const {component, target} = mountReview({...baseEntry, capabilities: ['events:wan']});
+
+    expect(target.querySelector('.mndw-cap__events')).toBeNull();
+    expect(target.textContent).toContain('events:wan');
+
+    void unmount(component);
+  });
+
+  it.each(['embedded-lua', 'native-guest'] as const)(
+    'keeps the raw events capability for a %s service and shows no events section',
+    (runtime) => {
+      const {component, target} = review(['events:wifi,auth'], runtime);
+
+      expect(target.querySelector('.mndw-cap__events')).toBeNull();
+      expect(target.textContent).toContain('events:wifi,auth');
+
+      void unmount(component);
+    },
+  );
 });
 
 describe('CapabilityReview origin', () => {

@@ -104,6 +104,28 @@ export type PluginContextServices =
     navigation(): PluginNavigationRouter | undefined;
   };
 
+export function createPluginContextServices(services: HostServices): PluginContextServices {
+  return {
+    locale: services.locale,
+    palette: services.palette,
+    telemetry: services.telemetry,
+    telemetryGathering: services.telemetryGathering,
+    eventStream: services.eventStream,
+    rci: services.rci,
+    interfaces: services.interfaces,
+    policies: services.policies,
+    clients: services.clients,
+    mws: services.mws,
+    sessionExpiry: services.sessionExpiry,
+    theme: services.theme,
+    tickerPool: services.tickerPool,
+    overlayRuntime: services.overlayRuntime,
+    toast: services.toast,
+    sharedStorage: services.sharedStorage,
+    navigation: () => services.router.navigation(),
+  };
+}
+
 let eventFacadeSequence = 0;
 const TOAST_RATE_LIMIT = 8;
 const TOAST_RATE_WINDOW_MS = 10_000;

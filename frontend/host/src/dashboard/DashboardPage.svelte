@@ -35,6 +35,7 @@ import {openHostModal} from '../services/overlay/host-overlay.js';
 import {getPluginManifestPresentation} from '../services/plugin-catalog.service.js';
 import {appState} from '../state/app.svelte.js';
 import {createHostServicesContext, getHostServices} from '../host-services-context.js';
+import {createPluginContextServices} from '../runtime/plugin-context.js';
 import {HOST_PATHS} from '../router/host-routes.js';
 import {
   getPluginListRevision,
@@ -53,25 +54,7 @@ const services = getHostServices();
 const toast = services.toast;
 const hostModalContext = createHostServicesContext(services);
 const registry = services.registry;
-const pluginContextServices = {
-  locale: services.locale,
-  palette: services.palette,
-  telemetry: services.telemetry,
-  telemetryGathering: services.telemetryGathering,
-  eventStream: services.eventStream,
-  rci: services.rci,
-  interfaces: services.interfaces,
-  policies: services.policies,
-  clients: services.clients,
-  mws: services.mws,
-  sessionExpiry: services.sessionExpiry,
-  theme: services.theme,
-  tickerPool: services.tickerPool,
-  overlayRuntime: services.overlayRuntime,
-  toast: services.toast,
-  sharedStorage: services.sharedStorage,
-  navigation: services.router.navigation,
-};
+const pluginContextServices = createPluginContextServices(services);
 
 function resolveWidgetSize(pluginName: string): WidgetSize | undefined {
   const plugin = registry.get(pluginName);

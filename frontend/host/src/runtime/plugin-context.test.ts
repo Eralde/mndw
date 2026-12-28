@@ -16,6 +16,7 @@ import {
   type CreatePluginContextOptions,
   type PluginContextServices,
   createPluginContext as createPluginContextImpl,
+  createPluginContextServices as createPluginContextServicesImpl,
 } from './plugin-context.js';
 import {manifestToListEntry} from './sandbox-loader.js';
 import type {PluginNavigationRouter} from './plugin-navigation.js';
@@ -59,11 +60,7 @@ const routerNavigate = vi.fn((_pathname: string): Promise<void> => Promise.resol
 let gatheringValue: TelemetryGathering | null = null;
 const gatheringListeners = new Set<() => void>();
 const pluginContextServices: PluginContextServices = {
-  ...hostServices,
-  clients: hostServices.clients,
-  locale: hostServices.locale,
-  palette: hostServices.palette,
-  telemetry: hostServices.telemetry,
+  ...createPluginContextServicesImpl(hostServices),
   telemetryGathering: {
     get: () => gatheringValue,
     subscribe: (listener) => {
@@ -89,6 +86,33 @@ const pluginContextServices: PluginContextServices = {
     navigate: routerNavigate,
   }),
 };
+
+describe('createPluginContextServices', () => {
+  it('keeps router navigation bound and reads its current value when called', () => {
+    const router = {
+      currentNavigation: undefined as PluginNavigationRouter | undefined,
+      navigation(): PluginNavigationRouter | undefined {
+        return this.currentNavigation;
+      },
+    };
+    const services = {...hostServices, router: router as unknown as typeof hostServices.router};
+    const projected: PluginContextServices = createPluginContextServicesImpl(services);
+    const currentNavigation: PluginNavigationRouter = {
+      pageTable: {
+        baseRouteOf: (pluginName: string): string | undefined => pluginPageRoutes.get(pluginName),
+        pluginNameOf: (baseRoute: string): string | undefined =>
+          [...pluginPageRoutes].find(([, route]) => route === baseRoute)?.[0],
+      },
+      navigate: routerNavigate,
+    };
+
+    expect(projected.navigation()).toBeUndefined();
+
+    router.currentNavigation = currentNavigation;
+
+    expect(projected.navigation()).toBe(currentNavigation);
+  });
+});
 
 type TestPluginContextOptions = Omit<CreatePluginContextOptions, 'kind' | 'services'> & {
   kind?: CreatePluginContextOptions['kind'];

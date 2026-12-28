@@ -9,6 +9,7 @@ vi.mock('../runtime/plugin-loader.js', () => ({
 }));
 
 vi.mock('../runtime/plugin-context.js', () => ({
+  createPluginContextServices: vi.fn((services: unknown) => services),
   createPluginContext: vi.fn((options: {
     entry: {frame?: boolean};
     instanceId: string;

@@ -2,7 +2,7 @@
 import {onDestroy, tick} from 'svelte';
 import PageFrame, {type PageFrameHeaderParts} from '../layout/PageFrame.svelte';
 import {FALLBACK_DEVICE_INFO, FALLBACK_HOST_INFO} from '../constants.js';
-import {createPluginContext} from '../runtime/plugin-context.js';
+import {createPluginContext, createPluginContextServices} from '../runtime/plugin-context.js';
 import type {HostInfo} from '../runtime/device-info-context.js';
 import {mountPluginWithContext} from '../runtime/plugin-lifecycle.js';
 import {SANDBOX_RELOAD_EVENT, type SandboxReloadDetail} from '../runtime/sandbox-loader.js';
@@ -23,25 +23,7 @@ interface PageFrameInstance {
 
 const services = getHostServices();
 const registry = services.registry;
-const pluginContextServices = {
-  locale: services.locale,
-  palette: services.palette,
-  telemetry: services.telemetry,
-  telemetryGathering: services.telemetryGathering,
-  eventStream: services.eventStream,
-  rci: services.rci,
-  interfaces: services.interfaces,
-  policies: services.policies,
-  clients: services.clients,
-  mws: services.mws,
-  sessionExpiry: services.sessionExpiry,
-  theme: services.theme,
-  tickerPool: services.tickerPool,
-  overlayRuntime: services.overlayRuntime,
-  toast: services.toast,
-  sharedStorage: services.sharedStorage,
-  navigation: services.router.navigation,
-};
+const pluginContextServices = createPluginContextServices(services);
 let pageHeader: PageHeader | undefined;
 let pageFrame: PageFrameInstance | undefined;
 let previousPluginName: string | null | undefined;

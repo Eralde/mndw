@@ -1,6 +1,7 @@
 import {type LoaderDeps, loadPlugins} from '../runtime/plugin-loader.js';
 import {type SandboxLoaderDeps, loadSandboxPlugin} from '../runtime/sandbox-loader.js';
 import {sandboxVirtualImports, setupSandboxHmr} from '../runtime/sandbox-virtual.js';
+import {createPluginContextServices} from '../runtime/plugin-context.js';
 import {type PluginRegistry} from '../runtime/plugin-registry.js';
 import {appState, beginAuthRun, finishAuthRun, getAuthRunGeneration} from '../state/app.svelte.js';
 import {fetchDeviceInfo, fetchHostInfo} from './host-info.service.js';
@@ -104,25 +105,7 @@ export async function initAuthenticated(
         pluginStylesheets: services.pluginStylesheets,
         getLocale: () => services.locale.getLocale(),
         isCurrent,
-        pluginContextServices: {
-          locale: services.locale,
-          palette: services.palette,
-          telemetry: services.telemetry,
-          telemetryGathering: services.telemetryGathering,
-          eventStream: services.eventStream,
-          rci: services.rci,
-          interfaces: services.interfaces,
-          policies: services.policies,
-          clients: services.clients,
-          mws: services.mws,
-          sessionExpiry: services.sessionExpiry,
-          theme: services.theme,
-          tickerPool: services.tickerPool,
-          overlayRuntime: services.overlayRuntime,
-          toast: services.toast,
-          sharedStorage: services.sharedStorage,
-          navigation: () => services.router.navigation(),
-        },
+        pluginContextServices: createPluginContextServices(services),
       });
 
       if (!isCurrent()) {

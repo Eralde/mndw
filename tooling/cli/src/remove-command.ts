@@ -49,6 +49,48 @@ function shebangProblem(contents: Buffer): string | undefined {
   return undefined;
 }
 
+const SHELL_SHEBANG = /^#!\s*(?:\S*\/env\s+)?(?:\S*\/)?(?:a?sh|bash)(?:\s|$)/;
+const SHEBANG_NOUNSET = /\s-[A-Za-z]*u[A-Za-z]*(?:\s|$)/;
+const RECURSIVE_RM = /(?:^|[\s;&|(){}`/])rm\s(?:[^;&|)]*\s)?(?:-[A-Za-z]*[rR][A-Za-z]*|--recursive)(?=[\s;&|)]|$)/;
+const NOUNSET = /(?:^|[\s;&|({])set\s(?:[^;&|)]*\s)?(?:-[A-Za-z]*u[A-Za-z]*|-[A-Za-z]*o\s+nounset)(?=[\s;&|)]|$)/;
+
+/**
+ * Hints for the author of a shell removal script, as warnings and never errors: a recursive `rm`, and no
+ * `set -u`. The script runs as root and mndw does not limit what it deletes. Each line is read alone, with a
+ * comment and text in quotes on that line dropped; nothing else is parsed. Wrong hits stay: a here-document,
+ * text in quotes over several lines and `echo rm -rf x` look like code. A command built in a variable, run
+ * through `sh -c '...'` or written after a `\` line break is missed.
+ */
+export function removeScriptWarnings(rel: string, contents: Buffer): string[] {
+  const lines = contents.toString('utf8').split(/\r?\n/);
+  const first = lines[0] ?? '';
+
+  if (!SHELL_SHEBANG.test(first)) {
+    return [];
+  }
+
+  const code = lines.map((line) => line.replace(/"[^"]*"|'[^']*'/g, '_').replace(/(^|\s)#.*/, '$1'));
+  const rmLines = code.flatMap((line, index) => RECURSIVE_RM.test(line) ? [index + 1] : []);
+  const warnings: string[] = [];
+
+  if (rmLines.length > 0) {
+    warnings.push(
+      `${rel}, ${rmLines.length === 1 ? 'line' : 'lines'} ${rmLines.join(', ')}: recursive "rm". The script runs as `
+        + 'root, so an empty variable here can delete files that are not the plugin\'s. mndw deletes the plugin\'s '
+        + 'own files and data itself.',
+    );
+  }
+
+  if (!SHEBANG_NOUNSET.test(first) && !code.some((line) => NOUNSET.test(line))) {
+    warnings.push(
+      `${rel}: "set -u" is not turned on. Without it, a variable that was never set is read as empty text. A `
+        + 'variable that is set but empty still needs a check of its own.',
+    );
+  }
+
+  return warnings;
+}
+
 /**
  * Why a file cannot be the removal script, or undefined when it can. A script must start with a `#!` line the
  * device can use. A program must be an ELF file; with a target it must also be built for that target, because the
@@ -91,13 +133,13 @@ export function assertRemoveCommand(rel: string, contents: Buffer, target?: Prod
  * `mndw validate`: the script is in the source folder, is a regular file and can be run. The executable bit is
  * not required here: `mndw pack` writes every backend file with mode 0755, so a checkout that lost the bit still
  * packs correctly. A plugin whose backend build script produces the file is not checked before the build, and
- * `mndw pack` reports a file the build did not produce.
+ * `mndw pack` reports a file the build did not produce. Returns the warnings of `removeScriptWarnings`.
  */
-export function validateRemoveCommandSource(pluginDir: string, manifest: PluginManifestOutput): void {
+export function validateRemoveCommandSource(pluginDir: string, manifest: PluginManifestOutput): string[] {
   const rel = removeCommandOf(manifest);
 
   if (rel === undefined) {
-    return;
+    return [];
   }
 
   const path = resolve(pluginDir, rel);
@@ -107,7 +149,7 @@ export function validateRemoveCommandSource(pluginDir: string, manifest: PluginM
     const buildScript = readPluginPackage(pluginDir)?.mndw?.backendBuildScript;
 
     if (typeof buildScript === 'string' && buildScript.length > 0) {
-      return;
+      return [];
     }
 
     throw new CliError(`backend.removeCommand "${rel}" is declared, but the file does not exist: ${path}`);
@@ -117,5 +159,9 @@ export function validateRemoveCommandSource(pluginDir: string, manifest: PluginM
     throw new CliError(`backend.removeCommand "${rel}" is not a regular file: ${path}`);
   }
 
-  assertRemoveCommand(rel, readFileSync(path));
+  const contents = readFileSync(path);
+
+  assertRemoveCommand(rel, contents);
+
+  return removeScriptWarnings(rel, contents);
 }

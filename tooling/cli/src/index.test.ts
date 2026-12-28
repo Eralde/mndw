@@ -566,6 +566,25 @@ describe('createProgram', () => {
     },
   );
 
+  test.skipIf(skipSlowTests)('warns about a risky removal script and still exits 0', async () => {
+    const pluginDir = createPluginDirectory(JSON.stringify({
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      backend: {kind: 'exec', removeCommand: 'backend/remove.sh'},
+    }));
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    mkdirSync(resolve(pluginDir, 'backend'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+    writeFileSync(resolve(pluginDir, 'backend/remove.sh'), '#!/bin/sh\nrm -rf "$DIR/"*\n');
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Warning: backend/remove.sh, line 2: recursive "rm"');
+    expect(result.stdout).toContain('Warning: backend/remove.sh: "set -u" is not turned on');
+    expect(result.stdout).toContain('Validated source-entry-plugin');
+  });
+
   test.skipIf(skipSlowTests)('warns about blocked scripts and still exits 0', async () => {
     const pluginDir = createPluginDirectory(VALID_MANIFEST);
 

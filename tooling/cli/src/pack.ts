@@ -31,7 +31,7 @@ import {packNodePaths} from './cli-node-paths.js';
 import {readManifest} from './manifest.js';
 import {validatePluginCatalogs} from './i18n-validator.js';
 import {resolvePluginDir} from './paths.js';
-import {assertRemoveCommand, removeCommandOf} from './remove-command.js';
+import {assertRemoveCommand, removeCommandOf, removeScriptWarnings} from './remove-command.js';
 import {type PackedPluginArtifact} from './packed-plugin-artifact.js';
 import {readPluginPackage} from './plugin-package.js';
 import {promoteDirectory} from './promote-directory.js';
@@ -394,6 +394,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     // override replaced any binary.
     if (removeCommand !== undefined && removeAsset !== undefined) {
       assertRemoveCommand(removeCommand, removeAsset.contents, options.backendOverride?.target);
+      warnings.push(...removeScriptWarnings(removeCommand, removeAsset.contents));
     }
 
     const luaModules = collectLuaModuleAssets(manifest, resolvedDir, backendAssets);

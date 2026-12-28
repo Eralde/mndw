@@ -183,7 +183,7 @@ export function createProgram(): Command {
         rethrowManifestError(pluginDir, error);
       }
 
-      validateRemoveCommandSource(resolvePluginDir(pluginDir), result.manifest);
+      const removeWarnings = validateRemoveCommandSource(resolvePluginDir(pluginDir), result.manifest);
 
       const catalogWarnings = validatePluginCatalogs(
         resolvePluginDir(pluginDir),
@@ -193,7 +193,7 @@ export function createProgram(): Command {
         },
       );
 
-      for (const warning of [...result.warnings, ...catalogWarnings]) {
+      for (const warning of [...result.warnings, ...removeWarnings, ...catalogWarnings]) {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 

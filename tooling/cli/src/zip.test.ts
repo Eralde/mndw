@@ -7,8 +7,15 @@ import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {runBuildBackendCommand} from './backend-build-run.js';
 import {type BackendSpawn} from './backend-build.js';
 import {type NimBuildSpawn} from './nim-backend-build.js';
+import {removeScriptWarnings} from './remove-command.js';
 import {ELF} from './repo/test-helpers.js';
 import {zipDirectory, zipPlugin, zipPluginTargets} from './zip.js';
+
+vi.mock('./remove-command.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./remove-command.js')>();
+
+  return {...actual, removeScriptWarnings: vi.fn(actual.removeScriptWarnings)};
+});
 
 function widgetManifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -455,6 +462,22 @@ describe('zipPlugin with a removal script', () => {
 
     expect(findCentralDirectoryEntry(archive, 'backend/remove.sh').getUint16(40, true) % 0o1000).toBe(0o755);
     expect(Buffer.from(unzipSync(archive)['backend/remove.sh'] ?? [])).toEqual(Buffer.from('#!/bin/sh\nexit 0\n'));
+  });
+
+  it('writes the same archive whether or not the script gets a warning', async () => {
+    scaffold(dir, execManifest());
+    writeFileSync(join(dir, 'backend', 'remove.sh'), '#!/bin/sh\nrm -rf "$DIR/"*\n');
+
+    const warned = await zipPlugin(dir);
+    const warnedArchive = readFileSync(warned.outputPath);
+
+    vi.mocked(removeScriptWarnings).mockReturnValueOnce([]);
+
+    const quiet = await zipPlugin(dir);
+
+    expect(warned.pack.warnings).toHaveLength(2);
+    expect(quiet.pack.warnings).toEqual([]);
+    expect(readFileSync(quiet.outputPath).equals(warnedArchive)).toBe(true);
   });
 
   it('refuses a script that is not in the source folder, and writes no archive', async () => {

@@ -112,6 +112,11 @@ Upload the new archive. An archive that was packed with an older CLI keeps faili
 published before 0.9 needs a new release. The Angular code that your own plugin writes needs no
 change, and neither does a plugin that bundles no Angular library: the plugin's own code is compiled already.
 
+Remove `import '@angular/compiler';` from the entry file (`src/index.ts` in a plugin made by `mndw create`) and pack
+again: the plugin then no longer makes the browser download the compiler, about 145 KB compressed. The import does no
+harm if you leave it in: the plugin works, but the browser downloads the compiler. Keep the import in your Angular
+tests: they compile components while they run.
+
 ## Remove code that the policy blocks
 
 These stop working in 0.9:

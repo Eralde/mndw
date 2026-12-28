@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {
   DestroyRef,
   type Signal,

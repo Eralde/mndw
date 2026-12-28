@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {type TestI18n, createTestI18n} from '@mndw/sdk/testing';

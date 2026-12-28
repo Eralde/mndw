@@ -83,6 +83,12 @@ A part with nothing in it is left out.
   refused with `INVALID`. Put a choice that belongs to one browser into `ctx.storage.instance`. See
   [Where plugin data lives](https://eralde.github.io/mndw/guides/frontend-lifecycle#where-plugin-data-lives) and
   [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#storage-shared-is-on-the-device).
+- An Angular plugin no longer needs `import '@angular/compiler'`, and `mndw create --framework angular` no longer
+  writes it into the starter. The plugin is compiled when it is packed, so the browser does not download the compiler
+  (about 145 KB compressed, once for all plugins): the MWS page and the TX/RX Traffic card load that much less. Remove
+  the import from your entry file and pack again. The import does no harm if you leave it in: the plugin works, but the
+  browser downloads the compiler. Your own Angular tests keep their import. See
+  [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#pack-an-angular-plugin-again).
 
 #### Added
 

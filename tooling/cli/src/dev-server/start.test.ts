@@ -1,14 +1,16 @@
 import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
+import {dirname, join, resolve} from 'node:path';
 
 import {describe, expect, it, vi} from 'vitest';
 import {createServer} from 'vite';
 
 import {pluginDependencies} from '@mndw/sdk-internal/shared-dependencies';
-import {pluginDevDataWatchIgnore, startPluginDevServer} from './start.js';
+import {planCreate} from '../create.js';
+import {type PluginDevServerHandle, pluginDevDataWatchIgnore, startPluginDevServer} from './start.js';
 
 const FIXTURES = new URL('../../fixtures/', import.meta.url).pathname;
+const CLI_ROOT = new URL('../../', import.meta.url).pathname;
 
 describe('startPluginDevServer', () => {
   it('serves Vue production-SFC output while leaving dependency discovery enabled', async () => {
@@ -56,6 +58,96 @@ describe('startPluginDevServer', () => {
       await handle.close();
     }
   }, 15000);
+});
+
+/** The starter from `mndw create`, plus a component whose template is a separate file. */
+function writeAngularPlugin(pluginDir: string): void {
+  const plan = planCreate({name: 'ng-dev', framework: 'angular', type: 'widget', outDir: pluginDir});
+  const write = (path: string, contents: string): void => {
+    mkdirSync(dirname(join(pluginDir, path)), {recursive: true});
+    writeFileSync(join(pluginDir, path), contents);
+  };
+
+  for (const file of plan.files) {
+    write(
+      file.path,
+      file.path === 'src/index.ts'
+        ? `${file.contents}\nexport {PanelComponent} from './panel.component';\n`
+        : file.contents,
+    );
+  }
+
+  write(
+    'src/panel.component.ts',
+    `import {Component} from '@angular/core';
+
+@Component({selector: 'app-panel', standalone: true, templateUrl: './panel.component.html'})
+export class PanelComponent {}
+`,
+  );
+  write('src/panel.component.html', '<p>first-template-text</p>\n');
+}
+
+describe('startPluginDevServer with an Angular plugin', () => {
+  // The plugin lives inside the CLI package so that it resolves Angular and the SDK from the workspace.
+  it(
+    'serves the scaffold and a templateUrl component compiled ahead of time, without the Angular compiler',
+    async () => {
+      const pluginDir = mkdtempSync(join(CLI_ROOT, '.dev-angular-'));
+      let handle: PluginDevServerHandle | undefined;
+      const source = async (path: string): Promise<string> => {
+        const response = await fetch(new URL(path, handle?.url));
+
+        expect(response.status, path).toBe(200);
+
+        return response.text();
+      };
+
+      // The folder is in the repository, so everything after it is made is inside the `try`.
+      try {
+        writeAngularPlugin(pluginDir);
+
+        handle = await startPluginDevServer({
+          pluginDir,
+          hostBundleDir: pluginDir,
+          port: 36003,
+          daemonUrl: 'http://127.0.0.1:9090',
+          framework: 'angular',
+        });
+
+        const entry = await source('/src/index.ts');
+
+        // The dev server turns a shared import into the URL of its bundle, so the compiler would show as its bundle name.
+        expect(entry).not.toContain('angular-compiler');
+
+        for (const path of ['/src/app.component.ts', '/src/panel.component.ts']) {
+          const code = await source(path);
+
+          expect(code, path).toContain('ɵɵdefineComponent');
+          expect(code, path).not.toContain('angular-compiler');
+        }
+
+        expect(await source('/src/panel.component.ts')).toContain('first-template-text');
+
+        writeFileSync(join(pluginDir, 'src/panel.component.html'), '<p>second-template-text</p>\n');
+
+        // The watcher reports the edit some time after the write; the deadline only bounds a missing report.
+        const deadline = Date.now() + 15000;
+        let panel = await source('/src/panel.component.ts');
+
+        while (!panel.includes('second-template-text') && Date.now() < deadline) {
+          await new Promise((done) => setTimeout(done, 100));
+          panel = await source('/src/panel.component.ts');
+        }
+
+        expect(panel).toContain('second-template-text');
+      } finally {
+        await handle?.close();
+        rmSync(pluginDir, {recursive: true, force: true});
+      }
+    },
+    60000,
+  );
 });
 
 describe('dev data HTTP access', () => {

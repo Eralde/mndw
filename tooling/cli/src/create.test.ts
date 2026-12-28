@@ -354,6 +354,8 @@ describe('planCreate', () => {
     expect(app).toContain('padding:var(--mndw-space-4)');
     expect(app).not.toContain('padding:16px');
     expect(fileContents(plan, 'src/index.ts')).toContain('createAngularPluginInstance');
+    // The plugin is compiled when it is packed; only the scaffold's own test needs the compiler.
+    expect(fileContents(plan, 'src/index.ts')).not.toContain('@angular/compiler');
     expect(fileContents(plan, 'src/index.ts')).toContain('export async function createInstance');
     expect(fileContents(plan, 'src/index.ts')).toContain('provideTranslator');
     expect(fileContents(plan, 'src/index.ts')).not.toContain('createApplication');

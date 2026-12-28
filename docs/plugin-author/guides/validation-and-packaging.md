@@ -135,7 +135,9 @@ is still allowed. A plugin built against an older SDK minor version installs sil
 The CLI externalizes host-provided packages during packing. `@rci-tools/core`, `@rci-tools/interfaces`, `rxjs`,
 `rxjs/operators`, `hash-wasm`, `d3`, and `@mndw/ui` are shared across plugins; Vue plugins also externalize `vue`, and
 Angular plugins externalize `zone.js`, `@angular/core`, `@angular/common`, `@angular/platform-browser`, and
-`@angular/compiler`. The host supplies versioned bundles for these imports.
+`@angular/compiler`. The host supplies versioned bundles for these imports. A plugin no longer needs to import
+`@angular/compiler`, because `mndw pack` compiles it. If the import is still in your code, it stays in the package and
+the browser downloads the compiler.
 
 The host provides the complete `d3@7.9.0` package as one shared bundle. Import its namespace and keep `d3` and
 `@types/d3` in plugin `devDependencies` for local type checking and tests:

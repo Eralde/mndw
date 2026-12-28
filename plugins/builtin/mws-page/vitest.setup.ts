@@ -1,3 +1,6 @@
+// The tests compile components and services in the browser-less runner, so they need the JIT compiler. The
+// plugins themselves are compiled ahead of time and never import it.
+import '@angular/compiler';
 import 'zone.js';
 import 'zone.js/testing';
 import {destroyPlatform} from '@angular/core';

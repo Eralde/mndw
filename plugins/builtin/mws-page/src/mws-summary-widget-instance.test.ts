@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {readFileSync} from 'node:fs';
 import {ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import type {PluginRciManager} from '@mndw/sdk';

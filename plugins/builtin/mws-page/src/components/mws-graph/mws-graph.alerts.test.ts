@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {readFileSync} from 'node:fs';
 import {DestroyRef, inject, signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';

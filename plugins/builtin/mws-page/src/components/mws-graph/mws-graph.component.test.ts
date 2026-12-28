@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {readFileSync, readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {DestroyRef, inject, signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';

@@ -18,6 +18,7 @@
     "lib/**/*.ts",
     "index.ts",
     "index.test.ts",
+    "angular-plugins-compiler.test.ts",
     "builtin-plugins.ts",
     "builtin-plugins.test.ts",
     "example-plugins.ts",

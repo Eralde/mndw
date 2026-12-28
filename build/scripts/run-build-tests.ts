@@ -6,6 +6,7 @@ import {isMainModule} from '../lib/is-main-module.mjs';
 const REPO_ROOT = resolve(import.meta.dirname, '../..');
 
 export const BUILD_VITEST_FILES: readonly string[] = [
+  'build/angular-plugins-compiler.test.ts',
   'build/builtin-plugins.test.ts',
   'build/catalog-versions.test.ts',
   'build/catalog-text-style.test.ts',

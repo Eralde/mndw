@@ -119,7 +119,7 @@ export const SHARED_DEPENDENCIES: SharedDependency[] = [
     bundle: 'angular-core',
     version: '21.2.18',
     stdin: 'export * from \'@angular/core\'; export * from \'@angular/core/rxjs-interop\';',
-    external: ['rxjs', 'rxjs/operators', '@angular/compiler'],
+    external: ['rxjs', 'rxjs/operators'],
     framework: 'angular',
   },
   {
@@ -129,7 +129,7 @@ export const SHARED_DEPENDENCIES: SharedDependency[] = [
     bundle: 'angular-common',
     version: '21.2.18',
     entryPoint: '@angular/common',
-    external: ['rxjs', '@angular/compiler', '@angular/core'],
+    external: ['rxjs', '@angular/core'],
     framework: 'angular',
   },
   {
@@ -137,10 +137,12 @@ export const SHARED_DEPENDENCIES: SharedDependency[] = [
     bundle: 'angular-platform-browser',
     version: '21.2.18',
     entryPoint: '@angular/platform-browser',
-    external: ['rxjs', '@angular/compiler', '@angular/core'],
+    external: ['rxjs', '@angular/core'],
     framework: 'angular',
   },
   {
+    // No shared bundle imports this one, and a plugin does not need it: `mndw pack` compiles and links everything.
+    // It stays because packages that still import `@angular/compiler` would not load without an import-map entry.
     specifiers: ['@angular/compiler'],
     bundle: 'angular-compiler',
     version: '21.2.18',

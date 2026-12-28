@@ -11,16 +11,21 @@ import {computed, onBeforeUnmount, onMounted, reactive, ref} from 'vue';
 
 const HOST_CHANGE_FALLBACK = 'The device refused this change.';
 
+export type ClientSettingsDrafts = Readonly<Record<string, string>>;
+
 export interface ClientSettingsField {
   readonly id: string;
-  readonly stored: (settings: ClientSettings) => string | null;
-  readonly change: (text: string, settings: ClientSettings) => ClientChange;
+  /** Draft keys owned by the field; default `[id]`. */
+  readonly draftKeys?: readonly string[];
+  /** Stored draft values keyed by draft key. */
+  readonly stored: (settings: ClientSettings) => ClientSettingsDrafts;
+  readonly change: (drafts: ClientSettingsDrafts, settings: ClientSettings) => ClientChange;
   /** Whether the field takes part in changes and validation; false hides it while another draft turns it off. */
   readonly enabled?: () => boolean;
-  /** Whether the draft differs from the stored value; default: trimmed text differs. */
-  readonly changed?: (text: string, settings: ClientSettings) => boolean;
-  /** A local rule message for the draft; non-empty blocks Save. */
-  readonly error?: (text: string, settings: ClientSettings) => string;
+  /** Whether the field differs from the stored value; default: trimmed text of any draft differs. */
+  readonly changed?: (drafts: ClientSettingsDrafts, settings: ClientSettings) => boolean;
+  /** A local rule message for the drafts; non-empty blocks Save. */
+  readonly error?: (drafts: ClientSettingsDrafts, settings: ClientSettings) => string;
 }
 
 export interface ClientSettingsOptions {
@@ -49,8 +54,46 @@ function isAbortError(error: unknown): boolean {
     && (error as {name: unknown}).name === 'AbortError';
 }
 
-function storedText(field: ClientSettingsField, settings: ClientSettings | null): string {
-  return (settings === null ? '' : field.stored(settings) ?? '').trim();
+function draftKeys(field: ClientSettingsField): readonly string[] {
+  return field.draftKeys ?? [field.id];
+}
+
+function draftValues(field: ClientSettingsField, drafts: Record<string, string>): Record<string, string> {
+  return Object.fromEntries(draftKeys(field).map((key) => [key, drafts[key] ?? '']));
+}
+
+function storedValues(field: ClientSettingsField, settings: ClientSettings): Record<string, string> {
+  const stored = field.stored(settings);
+
+  return Object.fromEntries(draftKeys(field).map((key) => [key, stored[key] ?? '']));
+}
+
+function draftDiffers(
+  field: ClientSettingsField,
+  key: string,
+  values: Record<string, string>,
+  settings: ClientSettings,
+  stored: Record<string, string>,
+): boolean {
+  if (field.changed !== undefined && field.draftKeys === undefined) {
+    return field.changed(values, settings);
+  }
+
+  return (values[key] ?? '').trim() !== (stored[key] ?? '').trim();
+}
+
+function fieldDiffers(
+  field: ClientSettingsField,
+  values: Record<string, string>,
+  settings: ClientSettings,
+): boolean {
+  if (field.changed !== undefined) {
+    return field.changed(values, settings);
+  }
+
+  const stored = storedValues(field, settings);
+
+  return draftKeys(field).some((key) => (values[key] ?? '').trim() !== (stored[key] ?? '').trim());
 }
 
 export function useClientSettings(options: ClientSettingsOptions) {
@@ -58,7 +101,7 @@ export function useClientSettings(options: ClientSettingsOptions) {
   const loadStatus = ref<'loading' | 'ready' | 'error'>('loading');
   const settings = ref<ClientSettings | null>(null);
   const drafts = reactive<Record<string, string>>(
-    Object.fromEntries(options.fields.map((field) => [field.id, ''])),
+    Object.fromEntries(options.fields.flatMap((field) => draftKeys(field).map((key) => [key, '']))),
   );
   const saving = ref(false);
   const busy = ref(false);
@@ -87,21 +130,19 @@ export function useClientSettings(options: ClientSettingsOptions) {
         continue;
       }
 
-      const raw = drafts[field.id] ?? '';
-      const differs = field.changed === undefined
-        ? raw.trim() !== storedText(field, current)
-        : field.changed(raw, current);
+      const raw = draftValues(field, drafts);
+      const values = field.changed === undefined
+        ? Object.fromEntries(Object.entries(raw).map(([key, value]) => [key, value.trim()]))
+        : raw;
 
-      if (!differs) {
+      if (!fieldDiffers(field, values, current)) {
         continue;
       }
 
-      const text = field.changed === undefined ? raw.trim() : raw;
-
       list.push({
         field: field.id,
-        change: field.change(text, current),
-        error: field.error === undefined ? '' : field.error(text, current),
+        change: field.change(values, current),
+        error: field.error === undefined ? '' : field.error(values, current),
       });
     }
 
@@ -162,7 +203,11 @@ export function useClientSettings(options: ClientSettingsOptions) {
 
     if (previous === null) {
       for (const field of options.fields) {
-        drafts[field.id] = field.stored(next) ?? '';
+        const stored = storedValues(field, next);
+
+        for (const key of draftKeys(field)) {
+          drafts[key] = stored[key] ?? '';
+        }
       }
 
       settings.value = next;
@@ -171,13 +216,14 @@ export function useClientSettings(options: ClientSettingsOptions) {
     }
 
     for (const field of options.fields) {
-      const raw = drafts[field.id] ?? '';
-      const differs = field.changed === undefined
-        ? raw.trim() !== storedText(field, previous)
-        : field.changed(raw, previous);
+      const values = draftValues(field, drafts);
+      const storedPrevious = storedValues(field, previous);
+      const storedNext = storedValues(field, next);
 
-      if (!differs) {
-        drafts[field.id] = field.stored(next) ?? '';
+      for (const key of draftKeys(field)) {
+        if (!draftDiffers(field, key, values, previous, storedPrevious)) {
+          drafts[key] = storedNext[key] ?? '';
+        }
       }
     }
 
@@ -234,6 +280,11 @@ export function useClientSettings(options: ClientSettingsOptions) {
       return;
     }
 
+    const previous = settings.value;
+    const partSaved = previous !== null && error.settings !== null
+      && ((previous.name !== null && error.settings.name === null)
+        || (previous.fixedIp !== null && error.settings.fixedIp === null));
+
     if (error.settings !== null) {
       replaceSettings(error.settings);
     }
@@ -270,7 +321,7 @@ export function useClientSettings(options: ClientSettingsOptions) {
           .map(({change}) => change)
           .filter((change): change is number => typeof change === 'number' && change >= 0 && change < sentCount),
       );
-      const writtenSome = sentCount > 0 && failed.size < sentCount;
+      const writtenSome = (sentCount > 0 && failed.size < sentCount) || partSaved;
       const deviceText = [
         ...new Set(
           changeFailures

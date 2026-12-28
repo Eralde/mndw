@@ -190,7 +190,7 @@ function saveAriaDisabled(): string | null {
 }
 
 function alerts(): HTMLElement[] {
-  return [...host.querySelectorAll<HTMLElement>('.client-settings > [role="alert"]')];
+  return [...host.querySelectorAll<HTMLElement>('.client-settings__footer [role="alert"]')];
 }
 
 function withSave(save: PluginClients['save']): (clients: PluginClients) => PluginClients {
@@ -946,7 +946,7 @@ describe('save results', () => {
     await settle();
     button('Save').click();
     await settle();
-    expect(host.querySelector('.client-settings > [role="alert"]')?.textContent).toContain(NO_ANSWER);
+    expect(host.querySelector('.client-settings__footer [role="alert"]')?.textContent).toContain(NO_ANSWER);
     expect(inputs()[1].value).toBe('192.168.1.70');
     expect(saved).not.toHaveBeenCalled();
   });

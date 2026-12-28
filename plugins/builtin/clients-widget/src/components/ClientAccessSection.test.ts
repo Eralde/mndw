@@ -20,7 +20,7 @@ import {afterEach, describe, expect, it, vi} from 'vitest';
 import enCatalog from '../../i18n/en.json';
 import ruCatalog from '../../i18n/ru.json';
 import ClientAccessSection from './ClientAccessSection.vue';
-import {accessDraftOf, priorityDraftOf, speedDraftOf} from './client-access.js';
+import {accessDraftOf, priorityDraftOf, storedSpeedDrafts} from './client-access.js';
 
 const MAC = '02:7d:4a:91:c3:43';
 const plain = (kbps: number): ClientSpeedLimit => ({kind: 'limited', downloadKbps: kbps, uploadKbps: kbps,
@@ -47,6 +47,7 @@ interface MountOptions {
   registered?: boolean;
   locked?: boolean;
   drafts?: Record<string, string>;
+  issue?: ClientIssue;
 }
 
 let host: HTMLElement;
@@ -139,9 +140,9 @@ function mount(options: MountOptions = {}): void {
   const clients = options.range === undefined ? source : {...source, speedLimitRange: options.range};
 
   drafts = reactive<Record<string, string>>({
-    'access': accessDraftOf(value),
-    'priority': priorityDraftOf(value),
-    'speed-limit': speedDraftOf(value, translator),
+    access: accessDraftOf(value),
+    priority: priorityDraftOf(value),
+    ...storedSpeedDrafts(value, translator),
     ...(options.drafts ?? {}),
   });
   onChange = vi.fn((field: string, next: string) => {
@@ -159,7 +160,7 @@ function mount(options: MountOptions = {}): void {
       busy: false,
       locked: options.locked ?? false,
       registered: options.registered ?? true,
-      issueFor: (): ClientIssue | undefined => undefined,
+      issueFor: (): ClientIssue | undefined => options.issue,
       setDraft: onChange,
       onEnter: vi.fn(),
     },
@@ -200,6 +201,27 @@ function selectByLabel(label: string): MndwSelectHost {
   return found;
 }
 
+function groupByLabel(label: string): HTMLElement {
+  const found = [...host.querySelectorAll<HTMLElement>('[role="group"]')]
+    .find((group) => group.getAttribute('aria-label') === label);
+
+  if (found === undefined) {
+    throw new Error(`no group: ${label}`);
+  }
+
+  return found;
+}
+
+function fieldInGroup(group: HTMLElement, label: string): MndwFieldHost {
+  const found = [...group.querySelectorAll<MndwFieldHost>('mndw-field')].find((field) => field.label === label);
+
+  if (found === undefined) {
+    throw new Error(`no field in group ${group.getAttribute('aria-label')}: ${label}`);
+  }
+
+  return found;
+}
+
 function optionTexts(select: MndwSelectHost): string[] {
   return [...select.querySelectorAll('mndw-option')].map((option) => option.textContent?.trim() ?? '');
 }
@@ -213,6 +235,16 @@ function speedCheckbox(): MndwCheckboxHost {
 
   if (found === null) {
     throw new Error('no speed checkbox');
+  }
+
+  return found;
+}
+
+function asymmetricCheckbox(): MndwCheckboxHost {
+  const found = host.querySelectorAll<MndwCheckboxHost>('.client-access__speed mndw-checkbox')[1];
+
+  if (found === undefined) {
+    throw new Error('no asymmetric checkbox');
   }
 
   return found;
@@ -233,6 +265,16 @@ function speedField(): MndwFieldHost {
 
   if (found === null) {
     throw new Error('no speed field');
+  }
+
+  return found;
+}
+
+function inputByLabel(label: string): MndwInputHost {
+  const found = fieldByLabel(label).querySelector<MndwInputHost>('mndw-input');
+
+  if (found === null) {
+    throw new Error(`no input in field: ${label}`);
   }
 
   return found;
@@ -357,41 +399,291 @@ describe('priority', () => {
 });
 
 describe('speed limit', () => {
-  it('shows the download rate, and no hint that both directions are limited when the upload rate is another one', async () => {
-    mount({settings: {speedLimit: {kind: 'limited', downloadKbps: 10000, uploadKbps: 5000, schedule: null}}});
-    await settle();
-
-    expect(speedInput().value).toBe('10');
-    expect(speedField().hint).toBe('');
-  });
-
-  it('shows 1111000 as 1111, 0 unchecked, unknown indeterminate, and restores the stored rate after unticking', async () => {
+  it('shows one Download & Upload field for equal rates, none for no limit, and indeterminate for unknown', async () => {
     mount({settings: {speedLimit: plain(1111000)}});
     await settle();
-
     expect(speedCheckbox().checked).toBe(true);
-    expect(speedInput().value).toBe('1111');
-    expect(speedInput().getAttribute('aria-label')).toBe('Limit speed');
-    expect(speedField().hint).toBe('Limits both download and upload.');
+    expect(speedCheckbox().indeterminate).toBe(false);
+    expect(inputByLabel('Download & Upload').value).toBe('1111');
+    expect(asymmetricCheckbox().checked).toBe(false);
+    expect(host.querySelectorAll('.client-access__speed mndw-input')).toHaveLength(1);
     expect(host.textContent).toContain('Mbit/s');
 
     speedCheckbox().click();
     await settle();
+    expect(host.querySelector('.client-access__speed mndw-input')).toBeNull();
+    expect(host.querySelectorAll('.client-access__speed mndw-checkbox')).toHaveLength(1);
     speedCheckbox().click();
     await settle();
-    expect(speedInput().value).toBe('1111');
+    expect(inputByLabel('Download & Upload').value).toBe('1111');
 
     mount({settings: {speedLimit: {kind: 'none'}}});
     await settle();
     expect(speedCheckbox().checked).toBe(false);
-    expect(speedCheckbox().indeterminate).toBe(false);
     expect(host.querySelector('.client-access__speed mndw-input')).toBeNull();
+    speedCheckbox().click();
+    await settle();
+    expect(inputByLabel('Download & Upload').value).toBe('');
 
     mount({settings: {speedLimit: null}});
     await settle();
     expect(speedCheckbox().checked).toBe(false);
     expect(speedCheckbox().indeterminate).toBe(true);
     expect(host.querySelector('.client-access__speed mndw-input')).toBeNull();
+    expect(host.querySelectorAll('.client-access__speed mndw-checkbox')).toHaveLength(1);
+  });
+
+  it('opens unequal rates with download first and Asymmetric ticked', async () => {
+    mount({settings: {speedLimit: {kind: 'limited', downloadKbps: 10000, uploadKbps: 5000, schedule: null}}});
+    await settle();
+
+    const group = groupByLabel('Limit speed');
+    const fields = [...group.querySelectorAll<MndwFieldHost>('mndw-field')];
+
+    expect(fields.map((field) => field.label)).toEqual(['Download', 'Upload']);
+    expect(fields.map((field) => field.querySelector<MndwInputHost>('mndw-input')?.value)).toEqual(['10', '5']);
+    expect(asymmetricCheckbox().checked).toBe(true);
+    expect(group.querySelector('[aria-label="Download & Upload"]')).toBeNull();
+  });
+
+  it('copies the present value on ticking Asymmetric and makes upload equal download on unticking', async () => {
+    mount({settings: {speedLimit: plain(5000)}});
+    await settle();
+
+    asymmetricCheckbox().click();
+    await settle();
+    expect(asymmetricCheckbox().checked).toBe(true);
+    expect(inputByLabel('Download').value).toBe('5');
+    expect(inputByLabel('Upload').value).toBe('5');
+
+    setInput(inputByLabel('Upload'), '2');
+    await settle();
+    expect(inputByLabel('Upload').value).toBe('2');
+
+    asymmetricCheckbox().click();
+    await settle();
+    expect(asymmetricCheckbox().checked).toBe(false);
+    expect(inputByLabel('Download & Upload').value).toBe('5');
+    expect(drafts['speed-upload']).toBe('5');
+
+    asymmetricCheckbox().click();
+    await settle();
+    expect(inputByLabel('Download').value).toBe('5');
+    expect(inputByLabel('Upload').value).toBe('5');
+
+    mount({settings: {speedLimit: {kind: 'limited', downloadKbps: 10000, uploadKbps: 2000, schedule: null}}});
+    await settle();
+    asymmetricCheckbox().click();
+    await settle();
+    expect(asymmetricCheckbox().checked).toBe(false);
+    expect(inputByLabel('Download & Upload').value).toBe('10');
+    expect(drafts['speed-upload']).toBe('10');
+    asymmetricCheckbox().click();
+    await settle();
+    expect(inputByLabel('Download').value).toBe('10');
+    expect(inputByLabel('Upload').value).toBe('2');
+
+    mount({
+      settings: {speedLimit: plain(5000)},
+      drafts: {'speed-limit': 'on', 'speed-download': '7', 'speed-upload': '2', 'speed-asymmetric': '0'},
+    });
+    await settle();
+    expect(inputByLabel('Download & Upload').value).toBe('7');
+    asymmetricCheckbox().click();
+    await settle();
+    expect(inputByLabel('Download').value).toBe('7');
+    expect(inputByLabel('Upload').value).toBe('7');
+  });
+
+  it('lists Always first and then the device schedules with the access labels, with the hint only on a schedule', async () => {
+    mount({
+      settings: {
+        speedLimit: plain(1500),
+        schedules: [{id: 'schedule0', label: 'Night'}, {id: 'schedule1', label: null}],
+      },
+    });
+    await settle();
+
+    const group = groupByLabel('Limit speed');
+    const schedule = fieldInGroup(group, 'Schedule').querySelector<MndwSelectHost>('mndw-select');
+
+    expect(schedule).not.toBeNull();
+    expect(optionTexts(schedule as MndwSelectHost)).toEqual(['Always', 'Night (schedule0)', 'schedule1']);
+    expect((schedule as MndwSelectHost).value).toBe('');
+    expect(fieldInGroup(group, 'Schedule').hint).toBe('');
+
+    setSelect(schedule as MndwSelectHost, 'schedule1');
+    await settle();
+    expect(onChange).toHaveBeenLastCalledWith('speed-schedule', 'schedule1');
+    expect(fieldInGroup(group, 'Schedule').hint).toBe(
+      'The limit applies only during the hours of the schedule.',
+    );
+    expect((schedule as MndwSelectHost).value).toBe('schedule1');
+
+    mount({
+      settings: {
+        speedLimit: {kind: 'limited', downloadKbps: 1500, uploadKbps: 1500, schedule: 'schedule0'},
+        schedules: [{id: 'schedule0', label: 'Night'}],
+      },
+    });
+    await settle();
+    expect(fieldInGroup(groupByLabel('Limit speed'), 'Schedule').hint).toBe(
+      'The limit applies only during the hours of the schedule.',
+    );
+  });
+
+  it('keeps a stored schedule missing from the list as its id, and shows no select without schedules or a schedule', async () => {
+    mount({
+      settings: {
+        speedLimit: {kind: 'limited', downloadKbps: 1500, uploadKbps: 1500, schedule: 'schedule9'},
+        schedules: [{id: 'schedule0', label: 'Night'}],
+      },
+    });
+    await settle();
+
+    const group = groupByLabel('Limit speed');
+    const schedule = fieldInGroup(group, 'Schedule').querySelector<MndwSelectHost>('mndw-select') as MndwSelectHost;
+
+    expect(optionTexts(schedule)).toEqual(['Always', 'Night (schedule0)', 'schedule9']);
+    expect(optionValues(schedule)).toEqual(['', 'schedule0', 'schedule9']);
+    expect(schedule.value).toBe('schedule9');
+    setSelect(schedule, '');
+    await settle();
+    expect(onChange).toHaveBeenLastCalledWith('speed-schedule', '');
+
+    mount({settings: {speedLimit: {kind: 'none'}, schedules: []}});
+    await settle();
+    speedCheckbox().click();
+    await settle();
+    expect([...groupByLabel('Limit speed').querySelectorAll<MndwFieldHost>('mndw-field')]
+      .some((field) => field.label === 'Schedule')).toBe(false);
+    expect(host.querySelectorAll('mndw-select')).toHaveLength(2);
+
+    mount({
+      settings: {
+        speedLimit: {kind: 'limited', downloadKbps: 1500, uploadKbps: 1500, schedule: 'schedule9'},
+        schedules: [],
+      },
+    });
+    await settle();
+    expect(
+      optionTexts(
+        fieldInGroup(groupByLabel('Limit speed'), 'Schedule').querySelector<MndwSelectHost>(
+          'mndw-select',
+        ) as MndwSelectHost,
+      ),
+    )
+      .toEqual(['Always', 'schedule9']);
+  });
+
+  it('orders Limit speed, the fields, Asymmetric and the schedule one under the other', async () => {
+    mount({
+      settings: {
+        speedLimit: {kind: 'limited', downloadKbps: 10000, uploadKbps: 5000, schedule: 'schedule0'},
+        schedules: [{id: 'schedule0', label: 'Night'}],
+      },
+    });
+    await settle();
+
+    const speed = host.querySelector('.client-access__speed');
+    const group = groupByLabel('Limit speed');
+    const children = [
+      ...(speed?.children[0]?.tagName === 'MNDW-CHECKBOX' ? [speed.children[0]] : []),
+      ...[...group.children],
+    ];
+
+    expect(children.map((child) =>
+      child.tagName === 'MNDW-CHECKBOX'
+        ? child.textContent?.trim()
+        : (child as MndwFieldHost).label
+    )).toEqual([
+      'Limit speed',
+      'Download',
+      'Upload',
+      'Asymmetric',
+      'Schedule',
+    ]);
+  });
+
+  it.each([
+    {
+      why: 'after ticking Asymmetric with a wrong rate in the one field',
+      stored: plain(10000),
+      prepare: async () => {
+        setInput(speedInput(), 'abc');
+        await settle();
+        asymmetricCheckbox().click();
+        await settle();
+      },
+      wrong: 'Upload',
+      right: '',
+    },
+    {
+      why: 'after unticking and ticking Limit speed with a wrong rate',
+      stored: plain(10000),
+      prepare: async () => {
+        setInput(speedInput(), 'abc');
+        await settle();
+        speedCheckbox().click();
+        await settle();
+        speedCheckbox().click();
+        await settle();
+      },
+      wrong: 'Download & Upload',
+      right: '',
+    },
+    {
+      why: 'when only Upload is typed in a fresh asymmetric limit',
+      stored: {kind: 'none'} as ClientSpeedLimit,
+      prepare: async () => {
+        speedCheckbox().click();
+        await settle();
+        asymmetricCheckbox().click();
+        await settle();
+        setInput(inputByLabel('Upload'), '5');
+        await settle();
+      },
+      wrong: 'Download',
+      right: 'Upload',
+    },
+  ])('shows the error under the wrong field $why', async ({stored, prepare, wrong, right}) => {
+    mount({settings: {speedLimit: stored}});
+    await settle();
+    await prepare();
+
+    expect(fieldError(fieldByLabel(wrong))).toBe(SPEED_RANGE);
+
+    if (right !== '') {
+      expect(fieldError(fieldByLabel(right))).toBe('');
+    }
+  });
+
+  it('puts a wrong rate and a SPEED_INVALID part under its own field', async () => {
+    const stored = {kind: 'limited', downloadKbps: 10000, uploadKbps: 5000, schedule: null} as const;
+
+    mount({settings: {speedLimit: stored}});
+    await settle();
+    setInput(inputByLabel('Download'), '8');
+    setInput(inputByLabel('Upload'), '1.2345');
+    await settle();
+    expect(fieldError(fieldByLabel('Download'))).toBe('');
+    expect(fieldError(fieldByLabel('Upload'))).toBe('Use at most three decimal places.');
+    expect(inputByLabel('Upload').getAttribute('aria-invalid')).toBe('true');
+
+    for (
+      const [part, label, other] of [['upload', 'Upload', 'Download'], ['download', 'Download', 'Upload']] as const
+    ) {
+      mount({settings: {speedLimit: stored}, issue: {change: 0, code: 'SPEED_INVALID', part}});
+      await settle();
+
+      for (const name of [label, other]) {
+        inputByLabel(name).dispatchEvent(new Event('focusout', {bubbles: true}));
+      }
+
+      await settle();
+      expect(fieldError(fieldByLabel(label))).toBe(SPEED_RANGE);
+      expect(fieldError(fieldByLabel(other))).toBe('');
+    }
   });
 
   it.each([
@@ -413,7 +705,6 @@ describe('speed limit', () => {
 
     expect(input.value).toBe('');
     expect(fieldError(speedField())).toBe('');
-
     input.dispatchEvent(new Event('focusout', {bubbles: true}));
     await settle();
     expect(fieldError(speedField())).toBe(SPEED_RANGE);
@@ -430,26 +721,10 @@ describe('speed limit', () => {
     }
   });
 
-  it('uses the locale decimal comma and T9 numbers without grouping', async () => {
-    const translator = createTestI18n(ruCatalog, 'ru');
-
-    mount({settings: {speedLimit: plain(1500)}, translator});
-    await settle();
-    expect(speedInput().value).toBe('1,5');
-
-    mount({settings: {speedLimit: {kind: 'none'}}, translator});
-    await settle();
-    speedCheckbox().click();
-    await settle();
-    setInput(speedInput(), '0');
-    await settle();
-    expect(fieldError(speedField())).toBe('Введите скорость от 0,064 до 2500 Мбит/с.');
-  });
-
   it('uses the range the host gives', async () => {
     mount({
       settings: {speedLimit: {kind: 'none'}},
-      drafts: {'speed-limit': 'on:0.08'},
+      drafts: {'speed-limit': 'on', 'speed-download': '0.08', 'speed-upload': '0.08'},
       range: {minKbps: 100, maxKbps: 200},
     });
     await settle();
@@ -457,6 +732,76 @@ describe('speed limit', () => {
     await settle();
 
     expect(fieldError(speedField())).toBe('Enter a speed from 0.1 to 0.2 Mbit/s.');
+  });
+
+  it('uses the accepted words in Russian, including the locale decimal comma', async () => {
+    const translator = createTestI18n(ruCatalog, 'ru');
+
+    mount({settings: {speedLimit: plain(1500), schedules: [{id: 'schedule0', label: 'Ночь'}]}, translator});
+    await settle();
+    expect(inputByLabel('Входящее и исходящее').value).toBe('1,5');
+    asymmetricCheckbox().click();
+    await settle();
+    expect(inputByLabel('Входящее').value).toBe('1,5');
+    expect(inputByLabel('Исходящее').value).toBe('1,5');
+    expect(optionTexts(fieldByLabel('Расписание').querySelector<MndwSelectHost>('mndw-select') as MndwSelectHost)[0])
+      .toBe('Всегда');
+
+    mount({settings: {speedLimit: {kind: 'none'}}, translator});
+    await settle();
+    speedCheckbox().click();
+    await settle();
+    setInput(speedInput(), '0');
+    speedInput().dispatchEvent(new Event('focusout', {bubbles: true}));
+    await settle();
+    expect(fieldError(speedField())).toBe('Введите скорость от 0,064 до 2500 Мбит/с.');
+  });
+
+  it('keeps the accepted speed texts word for word and drops the old hint', () => {
+    const keys = [
+      ['schedule', 'Schedule', 'Расписание'],
+      ['speed-download-upload', 'Download & Upload', 'Входящее и исходящее'],
+      ['speed-download', 'Download', 'Входящее'],
+      ['speed-upload', 'Upload', 'Исходящее'],
+      ['speed-asymmetric', 'Asymmetric', 'Асимметрично'],
+      ['speed-schedule-always', 'Always', 'Всегда'],
+      [
+        'speed-schedule-hint',
+        'The limit applies only during the hours of the schedule.',
+        'Ограничение действует только в часы расписания.',
+      ],
+    ] as const;
+    const en = enCatalog['client-dialog'] as Record<string, string>;
+    const ru = ruCatalog['client-dialog'] as Record<string, string>;
+
+    for (const [key, english, russian] of keys) {
+      expect([en[key], ru[key]]).toEqual([english, russian]);
+    }
+
+    expect(en['speed-hint']).toBeUndefined();
+    expect(ru['speed-hint']).toBeUndefined();
+  });
+});
+
+describe('accessible groups', () => {
+  it('names the access and speed groups after their first control so the two Schedule selects are told apart', async () => {
+    mount({
+      settings: {
+        access: {kind: 'schedule', id: 'schedule0'},
+        schedules: [{id: 'schedule0', label: 'Night'}],
+        speedLimit: {kind: 'limited', downloadKbps: 1500, uploadKbps: 1500, schedule: 'schedule0'},
+      },
+    });
+    await settle();
+
+    const access = groupByLabel('Internet access');
+    const speed = groupByLabel('Limit speed');
+
+    expect(access.contains(fieldByLabel('Internet access'))).toBe(false);
+    expect(speed.contains(speedCheckbox())).toBe(false);
+    expect(fieldInGroup(access, 'Schedule')).toBeDefined();
+    expect(fieldInGroup(speed, 'Schedule')).toBeDefined();
+    expect(host.querySelectorAll('[role="group"]')).toHaveLength(2);
   });
 });
 

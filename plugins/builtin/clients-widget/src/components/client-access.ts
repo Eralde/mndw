@@ -1,4 +1,11 @@
-import type {ClientAccess, ClientSettings, ClientSpeedLimitChange, ClientSpeedLimitRange, Translator} from '@mndw/sdk';
+import type {
+  ClientAccess,
+  ClientSettings,
+  ClientSpeedLimit,
+  ClientSpeedLimitChange,
+  ClientSpeedLimitRange,
+  Translator,
+} from '@mndw/sdk';
 
 export type SpeedParseError = 'range' | 'decimals';
 
@@ -89,50 +96,6 @@ export function formatSpeedKbps(kbps: number, translator: Translator): string {
   return translator.formatNumber(kbps / 1000, {useGrouping: false});
 }
 
-/** The download rate the field shows: 0 for no limit, null when the device's limit is not known. */
-export function storedSpeedKbps(settings: ClientSettings): number | null {
-  const limit = settings.speedLimit;
-
-  if (limit === null || limit === undefined) {
-    return null;
-  }
-
-  return limit.kind === 'none' ? 0 : limit.downloadKbps;
-}
-
-/** Whether the stored limit has an upload rate of its own, which the field does not show. */
-export function hasOwnUploadRate(settings: ClientSettings): boolean {
-  const limit = settings.speedLimit;
-
-  return limit?.kind === 'limited' && limit.uploadKbps !== limit.downloadKbps;
-}
-
-export function speedDraftOf(settings: ClientSettings, translator: Translator): string {
-  const kbps = storedSpeedKbps(settings);
-
-  if (kbps === null) {
-    return 'unknown';
-  }
-
-  return kbps === 0 ? 'off' : `on:${formatSpeedKbps(kbps, translator)}`;
-}
-
-export function speedDraftOn(text: string): string {
-  return `on:${text}`;
-}
-
-export function speedTextOf(draft: string): string {
-  return draft.startsWith('on:') ? draft.slice('on:'.length) : '';
-}
-
-export function speedIsOn(draft: string): boolean {
-  return draft.startsWith('on:');
-}
-
-export function speedIsUnknown(draft: string): boolean {
-  return draft !== 'off' && !draft.startsWith('on:');
-}
-
 export function parseSpeedText(text: string, range: ClientSpeedLimitRange): SpeedParse {
   const match = SPEED_PATTERN.exec(text.trim());
 
@@ -156,56 +119,109 @@ export function parseSpeedText(text: string, range: ClientSpeedLimitRange): Spee
   return {kind: 'value', kbps};
 }
 
-export function speedErrorCode(draft: string, range: ClientSpeedLimitRange): SpeedParseError | null {
-  if (!draft.startsWith('on:')) {
-    return null;
+/** The draft keys of the speed limit: its state, its two rates and its schedule. */
+export const SPEED_DRAFT_KEYS = [
+  'speed-limit',
+  'speed-download',
+  'speed-upload',
+  'speed-schedule',
+  'speed-asymmetric',
+] as const;
+
+export type SpeedDraftKey = (typeof SPEED_DRAFT_KEYS)[number];
+export type SpeedDraftValues = Readonly<Record<string, string>>;
+
+export type SpeedLimitState = 'unknown' | 'off' | 'on';
+
+function limitedLimit(settings: ClientSettings): Extract<ClientSpeedLimit, {kind: 'limited'}> | null {
+  const limit = settings.speedLimit;
+
+  return limit?.kind === 'limited' ? limit : null;
+}
+
+export function speedLimitStateOf(settings: ClientSettings): SpeedLimitState {
+  const limit = settings.speedLimit;
+
+  if (limit === null || limit === undefined) {
+    return 'unknown';
   }
 
-  const parsed = parseSpeedText(draft.slice('on:'.length), range);
+  if (limit.kind === 'none') {
+    return 'off';
+  }
 
-  return parsed.kind === 'error' ? parsed.error : null;
+  return limit.kind === 'limited' ? 'on' : 'unknown';
+}
+
+/** The drafts of a stored limit. A plain limit has one value in both rate drafts and an unchecked asymmetric box. */
+export function storedSpeedDrafts(
+  settings: ClientSettings,
+  translator: Translator,
+): Readonly<Record<SpeedDraftKey, string>> {
+  const limit = limitedLimit(settings);
+
+  if (limit !== null) {
+    return {
+      'speed-limit': 'on',
+      'speed-download': formatSpeedKbps(limit.downloadKbps, translator),
+      'speed-upload': formatSpeedKbps(limit.uploadKbps, translator),
+      'speed-schedule': limit.schedule ?? '',
+      'speed-asymmetric': limit.uploadKbps !== limit.downloadKbps ? '1' : '0',
+    };
+  }
+
+  return {
+    'speed-limit': speedLimitStateOf(settings),
+    'speed-download': '',
+    'speed-upload': '',
+    'speed-schedule': '',
+    'speed-asymmetric': '0',
+  };
+}
+
+export function speedIsAsymmetric(values: SpeedDraftValues): boolean {
+  return values['speed-asymmetric'] === '1';
+}
+
+function parsedRate(text: string, range: ClientSpeedLimitRange): number | null {
+  const parsed = parseSpeedText(text, range);
+
+  return parsed.kind === 'value' ? parsed.kbps : null;
 }
 
 /**
- * The limit to save for a draft. With no limit, or equal rates, a new rate goes to both directions; with two rates only
- * the download rate changes, and the upload rate and the schedule stay. A limit the device did not show is replaced
- * whole, because a member left out could not be kept.
+ * The change the drafts stand for, null when they are what the device holds. Over a stored limit only the members that
+ * differ, except that one field for both directions writes both rates; over none or an unknown one the whole limit.
  */
 export function speedChange(
-  draft: string,
+  values: SpeedDraftValues,
   settings: ClientSettings,
   range: ClientSpeedLimitRange,
-): ClientSpeedLimitChange {
-  if (!draft.startsWith('on:')) {
-    return {kind: 'none'};
+): ClientSpeedLimitChange | null {
+  const stored = limitedLimit(settings);
+
+  if (values['speed-limit'] !== 'on') {
+    return values['speed-limit'] === 'off' && stored !== null ? {kind: 'none'} : null;
   }
 
-  const parsed = parseSpeedText(draft.slice('on:'.length), range);
-  const downloadKbps = parsed.kind === 'value' ? parsed.kbps : 0;
+  const downloadKbps = parsedRate(values['speed-download'] ?? '', range) ?? 0;
+  const uploadKbps = speedIsAsymmetric(values) ? parsedRate(values['speed-upload'] ?? '', range) ?? 0 : downloadKbps;
+  const schedule = values['speed-schedule'] || null;
 
-  if (settings.speedLimit === null || settings.speedLimit === undefined) {
-    return {kind: 'limited', downloadKbps, uploadKbps: downloadKbps, schedule: null};
+  if (stored === null) {
+    return {kind: 'limited', downloadKbps, uploadKbps, schedule};
   }
 
-  return hasOwnUploadRate(settings)
-    ? {kind: 'limited', downloadKbps}
-    : {kind: 'limited', downloadKbps, uploadKbps: downloadKbps};
-}
+  const download = downloadKbps !== stored.downloadKbps;
+  const upload = uploadKbps !== stored.uploadKbps;
+  const both = !speedIsAsymmetric(values) && (download || upload);
+  const change = {
+    ...(download || both ? {downloadKbps} : {}),
+    ...(upload || both ? {uploadKbps} : {}),
+    ...(schedule !== stored.schedule ? {schedule} : {}),
+  };
 
-export function speedDiffers(draft: string, settings: ClientSettings, range: ClientSpeedLimitRange): boolean {
-  const original = storedSpeedKbps(settings);
-
-  if (original === null || original === undefined || original === 0) {
-    return draft.startsWith('on:');
-  }
-
-  if (!draft.startsWith('on:')) {
-    return true;
-  }
-
-  const parsed = parseSpeedText(draft.slice('on:'.length), range);
-
-  return parsed.kind !== 'value' || parsed.kbps !== original;
+  return Object.keys(change).length === 0 ? null : {kind: 'limited', ...change};
 }
 
 export function speedRangeMessage(range: ClientSpeedLimitRange, translator: Translator): string {
@@ -218,18 +234,36 @@ export function speedRangeMessage(range: ClientSpeedLimitRange, translator: Tran
   );
 }
 
-export function speedErrorMessage(
-  draft: string,
+export function speedTextErrorMessage(
+  text: string,
   range: ClientSpeedLimitRange,
   translator: Translator,
 ): string {
-  const code = speedErrorCode(draft, range);
+  const parsed = parseSpeedText(text, range);
 
-  if (code === null) {
+  if (parsed.kind === 'value') {
     return '';
   }
 
-  return code === 'decimals'
+  return parsed.error === 'decimals'
     ? translator.t('client-dialog.speed-decimals')
     : speedRangeMessage(range, translator);
+}
+
+export function speedDraftsError(
+  values: SpeedDraftValues,
+  range: ClientSpeedLimitRange,
+  translator: Translator,
+): string {
+  if ((values['speed-limit'] ?? 'off') !== 'on') {
+    return '';
+  }
+
+  const download = speedTextErrorMessage(values['speed-download'] ?? '', range, translator);
+
+  if (download !== '') {
+    return download;
+  }
+
+  return speedIsAsymmetric(values) ? speedTextErrorMessage(values['speed-upload'] ?? '', range, translator) : '';
 }

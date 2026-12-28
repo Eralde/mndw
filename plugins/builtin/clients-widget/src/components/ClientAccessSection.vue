@@ -16,17 +16,13 @@ import {
   accessChoiceKey,
   accessKey,
   accessOptionKey,
-  formatSpeedKbps,
-  hasOwnUploadRate,
+  parseSpeedText,
   scheduleIdOf,
-  speedDraftOf,
-  speedDraftOn,
-  speedErrorMessage,
-  speedIsOn,
-  speedIsUnknown,
+  speedIsAsymmetric,
+  speedLimitStateOf,
   speedRangeMessage,
-  speedTextOf,
-  storedSpeedKbps,
+  speedTextErrorMessage,
+  storedSpeedDrafts,
 } from './client-access.js';
 
 interface Props {
@@ -40,7 +36,7 @@ interface Props {
   locked: boolean;
   registered: boolean;
   issueFor: (field: string) => ClientIssue | undefined;
-  setDraft: (field: 'access' | 'priority' | 'speed-limit', value: string) => void;
+  setDraft: (field: string, value: string) => void;
   onEnter: () => void;
 }
 
@@ -109,19 +105,62 @@ const scheduleChoices = computed<readonly {value: string; label: string}[]>(() =
   props.settings.schedules.map((entry) => ({value: entry.id, label: scheduleLabel(entry)}))
 );
 const priorityValue = computed(() => props.drafts.priority ?? '');
-const speedDraft = computed(() => props.drafts['speed-limit'] ?? speedDraftOf(props.settings, props.translator));
-const speedChecked = computed(() => speedIsOn(speedDraft.value));
-const speedUnknown = computed(() => speedIsUnknown(speedDraft.value));
-const speedText = computed(() => speedTextOf(speedDraft.value));
-const speedHint = computed(() => hasOwnUploadRate(props.settings) ? '' : t('client-dialog.speed-hint'));
+const speedChecked = computed(() => props.drafts['speed-limit'] === 'on');
+const speedUnknown = computed(() => props.drafts['speed-limit'] === 'unknown');
+const speedAsymmetric = computed(() => speedIsAsymmetric(props.drafts));
+const speedDownloadText = computed(() => props.drafts['speed-download'] ?? '');
+const speedUploadText = computed(() => props.drafts['speed-upload'] ?? '');
+const speedScheduleId = computed(() => props.drafts['speed-schedule'] ?? '');
 const speedTouched = ref(false);
-const speedError = computed(() => {
-  if (!speedTouched.value) {
+const speedScheduleChoices = computed<readonly {value: string; label: string}[]>(() => {
+  const choices = props.settings.schedules.map((entry) => ({value: entry.id, label: scheduleLabel(entry)}));
+  const current = speedScheduleId.value;
+
+  if (current !== '' && !choices.some(({value}) => value === current)) {
+    choices.push({value: current, label: current});
+  }
+
+  return [{value: '', label: t('client-dialog.speed-schedule-always')}, ...choices];
+});
+const showSpeedSchedule = computed(() =>
+  speedChecked.value && (props.settings.schedules.length > 0 || speedScheduleId.value !== '')
+);
+const speedScheduleHint = computed(() =>
+  speedScheduleId.value === '' ? '' : t('client-dialog.speed-schedule-hint')
+);
+
+const rateFields = computed(() => {
+  if (!speedChecked.value) {
+    return [];
+  }
+
+  const parts = speedAsymmetric.value
+    ? ['download', 'upload'] as const
+    : ['download'] as const;
+
+  return parts.map((part) => ({
+    part,
+    label: part === 'download'
+      ? t(speedAsymmetric.value ? 'client-dialog.speed-download' : 'client-dialog.speed-download-upload')
+      : t('client-dialog.speed-upload'),
+    text: part === 'download' ? speedDownloadText.value : speedUploadText.value,
+    error: speedErrorFor(part),
+  }));
+});
+
+function speedErrorFor(part: 'download' | 'upload'): string {
+  if (!speedChecked.value) {
     return '';
   }
 
   const range = props.clients.speedLimitRange;
-  const local = speedErrorMessage(speedDraft.value, range, props.translator);
+  const text = part === 'download' ? speedDownloadText.value : speedUploadText.value;
+
+  if (!speedTouched.value && text === '') {
+    return '';
+  }
+
+  const local = speedTextErrorMessage(text, range, props.translator);
 
   if (local !== '') {
     return local;
@@ -129,8 +168,12 @@ const speedError = computed(() => {
 
   const issue = props.issueFor('speed-limit');
 
-  return issue?.code === 'SPEED_INVALID' ? speedRangeMessage(range, props.translator) : '';
-});
+  if (issue?.code !== 'SPEED_INVALID' || (speedAsymmetric.value && (issue.part ?? 'download') !== part)) {
+    return '';
+  }
+
+  return speedRangeMessage(range, props.translator);
+}
 
 function onAccessChange(event: Event): void {
   if (props.busy) {
@@ -169,34 +212,59 @@ function onSpeedToggle(event: Event): void {
   }
 
   const checked = (event.currentTarget as MndwCheckbox).checked;
-  const stored = storedSpeedKbps(props.settings);
 
   speedTouched.value = false;
 
   if (checked) {
-    const restore = speedDraft.value === 'off' && stored !== null && stored !== undefined && stored > 0
-      ? formatSpeedKbps(stored, props.translator)
-      : '';
-
-    props.setDraft('speed-limit', speedDraftOn(restore));
+    props.setDraft('speed-limit', 'on');
 
     return;
   }
 
-  props.setDraft('speed-limit', stored === null || stored === undefined ? 'unknown' : 'off');
+  props.setDraft('speed-limit', speedLimitStateOf(props.settings) === 'unknown' ? 'unknown' : 'off');
 }
 
-function onSpeedInput(event: Event): void {
+function onAsymmetricToggle(event: Event): void {
+  if (props.busy) {
+    return;
+  }
+
+  const checked = (event.currentTarget as MndwCheckbox).checked;
+  const download = speedDownloadText.value;
+  const limit = props.settings.speedLimit;
+  const parsed = parseSpeedText(download, props.clients.speedLimitRange);
+  const restore = checked && limit?.kind === 'limited'
+    && parsed.kind === 'value' && parsed.kbps === limit.downloadKbps;
+
+  props.setDraft('speed-asymmetric', checked ? '1' : '0');
+  props.setDraft(
+    'speed-upload',
+    restore ? storedSpeedDrafts(props.settings, props.translator)['speed-upload'] : download,
+  );
+}
+
+function onRateInput(part: 'download' | 'upload', event: Event): void {
   if (props.busy) {
     return;
   }
 
   speedTouched.value = true;
-  props.setDraft('speed-limit', speedDraftOn((event.currentTarget as MndwInput).value));
+  props.setDraft(
+    part === 'download' ? 'speed-download' : 'speed-upload',
+    (event.currentTarget as MndwInput).value,
+  );
 }
 
-function onSpeedBlur(): void {
+function onRateBlur(): void {
   speedTouched.value = true;
+}
+
+function onSpeedScheduleChange(event: Event): void {
+  if (props.busy) {
+    return;
+  }
+
+  props.setDraft('speed-schedule', (event.currentTarget as MndwSelect).value);
 }
 </script>
 
@@ -219,19 +287,26 @@ function onSpeedBlur(): void {
           >{{ choice.label }}</mndw-option>
         </mndw-select>
       </mndw-field>
-      <mndw-field v-if="scheduleId !== null" :label="t('client-dialog.schedule')">
-        <mndw-select
-          :value="scheduleId ?? ''"
-          :disabled="props.busy || props.locked || props.settings.schedules.length === 0"
-          @change="onScheduleChange"
-        >
-          <mndw-option
-            v-for="entry in scheduleChoices"
-            :key="entry.value"
-            :value="entry.value"
-          >{{ entry.label }}</mndw-option>
-        </mndw-select>
-      </mndw-field>
+      <div
+        v-if="scheduleId !== null"
+        class="client-access__group"
+        role="group"
+        :aria-label="t('client-dialog.access')"
+      >
+        <mndw-field :label="t('client-dialog.schedule')">
+          <mndw-select
+            :value="scheduleId ?? ''"
+            :disabled="props.busy || props.locked || props.settings.schedules.length === 0"
+            @change="onScheduleChange"
+          >
+            <mndw-option
+              v-for="entry in scheduleChoices"
+              :key="entry.value"
+              :value="entry.value"
+            >{{ entry.label }}</mndw-option>
+          </mndw-select>
+        </mndw-field>
+      </div>
       <mndw-field :label="t('client-dialog.priority')">
         <mndw-select :value="priorityValue" :disabled="props.busy" @change="onPriorityChange">
           <mndw-option
@@ -248,22 +323,46 @@ function onSpeedBlur(): void {
           :disabled="props.busy"
           @change="onSpeedToggle"
         >{{ t('client-dialog.limit-speed') }}</mndw-checkbox>
-        <mndw-field
+        <div
           v-if="speedChecked"
-          :hint="speedHint"
-          :error="speedError"
+          class="client-access__group"
+          role="group"
+          :aria-label="t('client-dialog.limit-speed')"
         >
-          <mndw-input
-            :value="speedText"
-            :readonly="props.busy"
-            :aria-label="t('client-dialog.limit-speed')"
-            @input="onSpeedInput"
-            @focusout="onSpeedBlur"
-            @keydown.enter.prevent="props.onEnter"
+          <mndw-field v-for="field in rateFields" :key="field.part" :label="field.label" :error="field.error">
+            <mndw-input
+              :value="field.text"
+              :readonly="props.busy"
+              @input="onRateInput(field.part, $event)"
+              @focusout="onRateBlur"
+              @keydown.enter.prevent="props.onEnter"
+            >
+              <span slot="suffix">{{ t('client-dialog.speed-unit') }}</span>
+            </mndw-input>
+          </mndw-field>
+          <mndw-checkbox
+            :checked="speedAsymmetric"
+            :disabled="props.busy"
+            @change="onAsymmetricToggle"
+          >{{ t('client-dialog.speed-asymmetric') }}</mndw-checkbox>
+          <mndw-field
+            v-if="showSpeedSchedule"
+            :label="t('client-dialog.schedule')"
+            :hint="speedScheduleHint"
           >
-            <span slot="suffix">{{ t('client-dialog.speed-unit') }}</span>
-          </mndw-input>
-        </mndw-field>
+            <mndw-select
+              :value="speedScheduleId"
+              :disabled="props.busy"
+              @change="onSpeedScheduleChange"
+            >
+              <mndw-option
+                v-for="entry in speedScheduleChoices"
+                :key="entry.value"
+                :value="entry.value"
+              >{{ entry.label }}</mndw-option>
+            </mndw-select>
+          </mndw-field>
+        </div>
       </div>
     </template>
   </section>
@@ -289,8 +388,10 @@ function onSpeedBlur(): void {
   font: var(--mndw-type-caption);
 }
 
+.client-access__group,
 .client-access__speed {
   display: grid;
   gap: var(--mndw-space-2);
+  min-width: 0;
 }
 </style>

@@ -10,20 +10,20 @@ import {
 } from '@mndw/sdk';
 import type {MndwInput} from '@mndw/ui';
 import {type Subscription} from 'rxjs';
-import {computed, onBeforeUnmount, onMounted, ref, watch, watchEffect} from 'vue';
+import {computed, onBeforeUnmount, onMounted, ref, watchEffect} from 'vue';
 import {type ClientSettingsField, useClientSettings} from '../composables/use-client-settings.js';
 import type {ClientRecord} from '../services/clients.js';
 import {DASH} from './cell-views.js';
 import ClientAccessSection from './ClientAccessSection.vue';
 import {
+  SPEED_DRAFT_KEYS,
   accessDraftOf,
   accessDraftOffered,
   accessFromKey,
   priorityDraftOf,
-  speedDiffers,
-  speedDraftOf,
   speedChange,
-  speedErrorMessage,
+  speedDraftsError,
+  storedSpeedDrafts,
 } from './client-access.js';
 
 interface Props {
@@ -54,37 +54,40 @@ function effectiveSettings(current: ClientSettings): ClientSettings {
 const fields: readonly ClientSettingsField[] = [
   {
     id: 'name',
-    stored: (settings) => settings.name,
-    change: (text) => ({kind: 'name', name: text === '' ? null : text}),
+    stored: (settings) => ({name: settings.name ?? ''}),
+    change: (drafts) => ({kind: 'name', name: drafts.name === '' ? null : drafts.name}),
   },
   {
     id: 'fixed-ip',
-    stored: (settings) => settings.fixedIp,
-    change: (text) => ({kind: 'fixed-ip', ip: text === '' ? null : text}),
+    stored: (settings) => ({'fixed-ip': settings.fixedIp ?? ''}),
+    change: (drafts) => ({kind: 'fixed-ip', ip: drafts['fixed-ip'] === '' ? null : drafts['fixed-ip']}),
   },
   {
     id: 'access',
-    stored: (settings) => accessDraftOf(effectiveSettings(settings)),
-    changed: (text, settings) =>
-      (settings.name === null && accessPickedForNew) || text !== accessDraftOf(effectiveSettings(settings)),
-    change: (text) => ({kind: 'access', access: accessFromKey(text) ?? {kind: 'conform'}}),
+    stored: (settings) => ({access: accessDraftOf(effectiveSettings(settings))}),
+    changed: (drafts, settings) =>
+      (settings.name === null && accessPickedForNew)
+      || drafts.access !== accessDraftOf(effectiveSettings(settings)),
+    change: (drafts) => ({kind: 'access', access: accessFromKey(drafts.access) ?? {kind: 'conform'}}),
     enabled: () => isRegisteredDraft() && !isAccessLocked(),
   },
   {
     id: 'priority',
-    stored: (settings) => priorityDraftOf(effectiveSettings(settings)),
-    change: (text) => ({kind: 'priority', priority: Number(text)}),
+    stored: (settings) => ({priority: priorityDraftOf(effectiveSettings(settings))}),
+    change: (drafts) => ({kind: 'priority', priority: Number(drafts.priority)}),
     enabled: () => isRegisteredDraft(),
   },
   {
     id: 'speed-limit',
-    stored: (settings) => speedDraftOf(effectiveSettings(settings), props.translator),
-    changed: (text, settings) => speedDiffers(text, effectiveSettings(settings), props.clients.speedLimitRange),
-    change: (text, settings) => ({
+    draftKeys: SPEED_DRAFT_KEYS,
+    stored: (settings) => storedSpeedDrafts(effectiveSettings(settings), props.translator),
+    changed: (drafts, settings) =>
+      speedChange(drafts, effectiveSettings(settings), props.clients.speedLimitRange) !== null,
+    change: (drafts, settings) => ({
       kind: 'speed-limit',
-      limit: speedChange(text, settings, props.clients.speedLimitRange),
+      limit: speedChange(drafts, effectiveSettings(settings), props.clients.speedLimitRange) ?? {kind: 'none'},
     }),
-    error: (text) => speedErrorMessage(text, props.clients.speedLimitRange, props.translator),
+    error: (drafts) => speedDraftsError(drafts, props.clients.speedLimitRange, props.translator),
     enabled: () => isRegisteredDraft(),
   },
 ];
@@ -240,15 +243,16 @@ watchEffect(() => {
 
     accessPickedForNew = false;
   }
-});
 
-// A limit that was known and is not any more (a refused save the device read again badly) must not keep a typed rate:
-// the next save would replace the whole limit, with the upload rate and the schedule left out.
-watch(settings, (next, previous) => {
-  const known = previous?.speedLimit !== undefined && previous.speedLimit !== null;
+  const limit = effectiveSettings(current).speedLimit;
+  const storedSchedule = limit?.kind === 'limited' ? limit.schedule ?? '' : '';
+  const schedule = drafts['speed-schedule'] ?? '';
 
-  if (known && next?.speedLimit === null) {
-    drafts['speed-limit'] = speedDraftOf(effectiveSettings(next), props.translator);
+  if (
+    schedule !== '' && schedule !== storedSchedule
+    && !current.schedules.some(({id}) => id === schedule)
+  ) {
+    drafts['speed-schedule'] = storedSchedule;
   }
 });
 
@@ -393,52 +397,54 @@ function close(): void {
         />
       </div>
 
-      <div
-        v-if="result.kind === 'unconfirmed'"
-        class="mndw-alert mndw-alert--warning"
-        role="status"
-      >
-        {{ unconfirmedMessage }}
-      </div>
-      <div
-        v-if="result.kind === 'refused'"
-        class="mndw-alert mndw-alert--danger"
-        role="alert"
-      >
-        {{ refusedMessage }}
-      </div>
-      <div
-        v-if="result.kind === 'no-answer'"
-        class="mndw-alert mndw-alert--danger"
-        role="alert"
-      >
-        {{ t('client-dialog.no-answer') }}
-      </div>
-      <div
-        v-if="notSaved"
-        class="mndw-alert mndw-alert--warning"
-        role="alert"
-      >
-        <p class="client-settings__message">{{ t('client-dialog.not-saved') }}</p>
-        <mndw-button
-          variant="secondary"
-          :aria-disabled="saving || busy ? 'true' : undefined"
-          @click="saveAgain"
+      <div class="client-settings__footer">
+        <div
+          v-if="result.kind === 'unconfirmed'"
+          class="mndw-alert mndw-alert--warning"
+          role="status"
         >
-          {{ t('client-dialog.save-again') }}
-        </mndw-button>
-      </div>
+          {{ unconfirmedMessage }}
+        </div>
+        <div
+          v-if="result.kind === 'refused'"
+          class="mndw-alert mndw-alert--danger"
+          role="alert"
+        >
+          {{ refusedMessage }}
+        </div>
+        <div
+          v-if="result.kind === 'no-answer'"
+          class="mndw-alert mndw-alert--danger"
+          role="alert"
+        >
+          {{ t('client-dialog.no-answer') }}
+        </div>
+        <div
+          v-if="notSaved"
+          class="mndw-alert mndw-alert--warning"
+          role="alert"
+        >
+          <p class="client-settings__message">{{ t('client-dialog.not-saved') }}</p>
+          <mndw-button
+            variant="secondary"
+            :aria-disabled="saving || busy ? 'true' : undefined"
+            @click="saveAgain"
+          >
+            {{ t('client-dialog.save-again') }}
+          </mndw-button>
+        </div>
 
-      <div class="client-settings__actions">
-        <mndw-button variant="secondary" :disabled="saving" @click="close">{{ t('client-dialog.cancel') }}</mndw-button>
-        <mndw-button
-          variant="primary"
-          :aria-disabled="!canSave ? 'true' : undefined"
-          :aria-busy="saving ? 'true' : undefined"
-          @click="save"
-        >
-          {{ saving ? t('client-dialog.saving') : t('client-dialog.save') }}
-        </mndw-button>
+        <div class="client-settings__actions">
+          <mndw-button variant="secondary" :disabled="saving" @click="close">{{ t('client-dialog.cancel') }}</mndw-button>
+          <mndw-button
+            variant="primary"
+            :aria-disabled="!canSave ? 'true' : undefined"
+            :aria-busy="saving ? 'true' : undefined"
+            @click="save"
+          >
+            {{ saving ? t('client-dialog.saving') : t('client-dialog.save') }}
+          </mndw-button>
+        </div>
       </div>
     </template>
   </div>
@@ -446,6 +452,10 @@ function close(): void {
 
 <style scoped>
 .client-settings {
+  /* The host's .mndw-overlay-dialog__body pads 1rem and exposes no custom property for it; --mndw-space-4 is the
+     same step. The footer reaches over that padding to the dialog's lower edge and both sides. */
+  --_client-settings-body-padding: var(--mndw-space-4);
+
   display: flex;
   flex-direction: column;
   gap: var(--mndw-space-3);
@@ -491,6 +501,19 @@ function close(): void {
   gap: var(--mndw-space-3);
 }
 
+.client-settings__fields mndw-field,
+.client-settings__fields mndw-input,
+.client-settings__fields mndw-select,
+.client-settings__fields mndw-checkbox,
+.client-settings__fields button {
+  scroll-margin-bottom: 8rem;
+}
+
+.client-settings mndw-button[aria-disabled='true'],
+.client-settings__link[aria-disabled='true'] {
+  opacity: 0.5;
+}
+
 .client-settings__field {
   display: grid;
   gap: var(--mndw-space-1);
@@ -507,6 +530,19 @@ function close(): void {
 
 .client-settings__message {
   margin: 0 0 var(--mndw-space-2);
+}
+
+.client-settings__footer {
+  position: sticky;
+  bottom: calc(-1 * var(--_client-settings-body-padding));
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: var(--mndw-space-3);
+  margin-inline: calc(-1 * var(--_client-settings-body-padding));
+  border-top: 1px solid var(--mndw-border);
+  background: var(--mndw-surface);
+  padding: var(--mndw-space-2) var(--_client-settings-body-padding) var(--_client-settings-body-padding);
 }
 
 .client-settings__actions {

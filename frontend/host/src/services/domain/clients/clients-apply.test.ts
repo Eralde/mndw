@@ -179,6 +179,8 @@ function settingsOf(overrides: Partial<ClientSettings> = {}): ClientSettings {
     },
     access: {kind: 'permit'},
     storedSchedule: null,
+    priority: 6,
+    speedLimitKbps: 0,
     schedules: [{id: 'schedule0', label: 'Night'}, {id: 'schedule1', label: null}],
     policyIds: ['Policy0', 'Policy1'],
     readAt: 1,
@@ -204,7 +206,17 @@ describe('validateClientChanges', () => {
       {code: 'UNKNOWN_SEGMENT', change: {kind: 'wifi-band', segment: 'Bridge9', band: '5'}},
       {code: 'BAND_LOCKED', change: {kind: 'wifi-band', segment: 'Bridge1', band: '5'}},
       {code: 'UNKNOWN_CHANGE', change: {kind: 'wifi-band', segment: 'Bridge0', band: 'other'}},
-      {code: 'UNKNOWN_CHANGE', change: {kind: 'priority', priority: 3}},
+      {code: 'UNKNOWN_CHANGE', change: {kind: 'port-forward', port: 80}},
+      {code: 'PRIORITY_INVALID', change: {kind: 'priority', priority: 0}},
+      {code: 'PRIORITY_INVALID', change: {kind: 'priority', priority: 8}},
+      {code: 'PRIORITY_INVALID', change: {kind: 'priority', priority: 3.5}},
+      {code: 'UNKNOWN_CHANGE', change: {kind: 'priority', priority: '3'}},
+      {code: 'SPEED_INVALID', change: {kind: 'speed-limit', kbps: 63}},
+      {code: 'SPEED_INVALID', change: {kind: 'speed-limit', kbps: 2500001}},
+      {code: 'SPEED_INVALID', change: {kind: 'speed-limit', kbps: 64.5}},
+      {code: 'SPEED_INVALID', change: {kind: 'speed-limit', kbps: 1}},
+      {code: 'UNKNOWN_CHANGE', change: {kind: 'speed-limit', kbps: null}},
+      {code: 'UNKNOWN_CHANGE', change: {kind: 'speed-limit', kbps: '64'}},
       {code: 'UNKNOWN_SCHEDULE', change: {kind: 'access', access: {kind: 'schedule', id: 'schedule9'}}},
       {code: 'UNKNOWN_POLICY', change: {kind: 'access', access: {kind: 'policy', id: 'Policy9'}}},
       {code: 'UNKNOWN_CHANGE', change: {kind: 'access', access: {kind: 'limited'}}},
@@ -228,6 +240,11 @@ describe('validateClientChanges', () => {
       {kind: 'access', access: {kind: 'conform'}},
       {kind: 'access', access: {kind: 'policy', id: 'Policy1'}},
       {kind: 'access', access: {kind: 'schedule', id: 'schedule1'}},
+      {kind: 'priority', priority: 1},
+      {kind: 'priority', priority: 7},
+      {kind: 'speed-limit', kbps: 64},
+      {kind: 'speed-limit', kbps: 2500000},
+      {kind: 'speed-limit', kbps: 0},
     ])).toEqual([]);
   });
 
@@ -241,6 +258,8 @@ describe('validateClientChanges', () => {
     [
       {what: 'a Wi-Fi limit', change: {kind: 'wifi-nodes', nodes: 'all'}},
       {what: 'an access choice', change: {kind: 'access', access: {kind: 'deny'}}},
+      {what: 'a priority', change: {kind: 'priority', priority: 3}},
+      {what: 'a speed limit', change: {kind: 'speed-limit', kbps: 1000}},
     ] as const,
   )('needs a name for $what, from the client or from a name change in the same apply', ({change}) => {
     const unnamed = settingsOf({name: null, wifi: null});
@@ -1233,6 +1252,289 @@ describe('internet access', () => {
 
       await expect(test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'deny'}}], test.session)).resolves
         .toMatchObject({kind: 'written', settings: {access: {kind: 'deny'}}});
+    });
+  });
+});
+
+describe('priority and speed limit', () => {
+  type Harness = ReturnType<typeof harness>;
+
+  const shaped = (priority: unknown, rx: unknown, tx: unknown = rx): Record<string, unknown> => ({
+    priority,
+    'traffic-shape': {rx, tx, mode: 'mac', schedule: ''},
+  });
+  /** What the client list shows when the apply reads it again after its write. */
+  const listAfterWrite = (test: Harness, row: Record<string, unknown>): void => {
+    test.refreshClients.mockImplementationOnce(() => {
+      test.device.list = listRow(row);
+
+      return Promise.resolve(snapshotOf('Laptop'));
+    });
+  };
+  const settingsNow = (test: Harness): Promise<ClientSettings> => test.apply.settings(CLIENT, test.session);
+
+  it('reads both from the client list, and neither from a row that does not carry them', async () => {
+    const limited = harness({list: listRow(shaped(4, 1111000))});
+    const bare = harness();
+
+    await expect(settingsNow(limited)).resolves.toMatchObject({priority: 4, speedLimitKbps: 1111000});
+    await expect(settingsNow(bare)).resolves.toMatchObject({priority: null, speedLimitKbps: null});
+  });
+
+  it('writes the priority, then the rate, after the access and before the Wi-Fi nodes', async () => {
+    const test = harness({list: listRow(shaped(6, 0))});
+
+    await test.apply.apply(
+      CLIENT,
+      [
+        {kind: 'wifi-nodes', nodes: [CLIENT_ZONE_A]},
+        {kind: 'speed-limit', kbps: 2000},
+        {kind: 'priority', priority: 3},
+        {kind: 'access', access: {kind: 'deny'}},
+      ],
+      test.session,
+    );
+
+    expect(test.writes[0]?.map(({path}) => path)).toEqual([
+      'ip.hotspot.host',
+      'ip.hotspot.host',
+      'ip.traffic-shape.host',
+      'mws.zone',
+      'mws.zone',
+      'mws.zone',
+      SAVE.path,
+    ]);
+    expect(test.writes[0]?.slice(1, 3).map(({data}) => data)).toEqual([
+      {mac: CLIENT, priority: 3},
+      {mac: CLIENT, rate: 2000},
+    ]);
+  });
+
+  it('writes nothing else for a priority or a rate: not the access, the schedule or the other one', async () => {
+    const test = harness({list: listRow({schedule: 'schedule0', ...shaped(4, 0)})});
+
+    await test.apply.apply(CLIENT, [{kind: 'priority', priority: 2}], test.session);
+    await test.apply.apply(CLIENT, [{kind: 'priority', priority: 6}], test.session);
+    await test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 500}], test.session);
+    await test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 0}], test.session);
+
+    expect(test.writes).toEqual([
+      [{path: 'ip.hotspot.host', data: {mac: CLIENT, priority: 2}}, SAVE],
+      [{path: 'ip.hotspot.host', data: {mac: CLIENT, priority: 6}}, SAVE],
+      [{path: 'ip.traffic-shape.host', data: {mac: CLIENT, rate: 500}}, SAVE],
+      [{path: 'ip.traffic-shape.host', data: {mac: CLIENT, no: true}}, SAVE],
+    ]);
+  });
+
+  it.each(
+    [
+      {change: {kind: 'priority', priority: 2}},
+      {change: {kind: 'speed-limit', kbps: 500}},
+    ] as const,
+  )('keeps the access and the stored schedule of the settings it returns after $change.kind', async ({change}) => {
+    const test = harness({
+      list: listRow({schedule: 'schedule0', ...shaped(6, 0)}),
+      hotspotHosts: [{mac: CLIENT, access: 'permit', permit: true, schedule: 'schedule0', conform: true}],
+    });
+    const before = await settingsNow(test);
+    const result = await test.apply.apply(CLIENT, [change], test.session);
+
+    expect(before).toMatchObject({access: {kind: 'conform'}, storedSchedule: 'schedule0'});
+    expect(result).toMatchObject({settings: {access: before.access, storedSchedule: before.storedSchedule}});
+  });
+
+  it.each(
+    [
+      {
+        why: 'the priority the list shows',
+        list: shaped(3, 0),
+        change: {kind: 'priority', priority: 3},
+      },
+      {
+        why: 'no limit when the list shows two zero rates',
+        list: shaped(6, 0),
+        change: {kind: 'speed-limit', kbps: 0},
+      },
+      {
+        why: 'the rate the list shows',
+        list: shaped(6, 5000),
+        change: {kind: 'speed-limit', kbps: 5000},
+      },
+    ] as const,
+  )('writes nothing for $why', async ({list, change}) => {
+    const test = harness({list: listRow(list)});
+
+    await expect(test.apply.apply(CLIENT, [change], test.session)).resolves.toEqual({kind: 'unchanged'});
+    expect(test.execute).not.toHaveBeenCalled();
+  });
+
+  it.each(
+    [
+      {
+        why: 'two different rates, so one rate is set for both',
+        list: shaped(6, 5000, 7000),
+        kbps: 5000,
+      },
+      {
+        why: 'a row without a traffic shape, whose limit is not known',
+        list: {},
+        kbps: 0,
+      },
+      {
+        why: 'a limit that works by a schedule',
+        list: {'traffic-shape': {rx: 5000, tx: 5000, mode: 'mac', schedule: 'schedule0'}},
+        kbps: 5000,
+      },
+    ] as const,
+  )('writes the rate when the list shows $why', async ({list, kbps}) => {
+    const test = harness({list: listRow(list)});
+
+    await test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps}], test.session);
+
+    expect(test.writes[0]?.[0]?.path).toBe('ip.traffic-shape.host');
+  });
+
+  it('writes the name first for a client that has none, and needs it', async () => {
+    const test = harness({known: {}});
+    const error = await failure(test.apply.apply(CLIENT, [{kind: 'priority', priority: 3}], test.session));
+
+    expect(error).toMatchObject({code: 'INVALID', issues: [{change: 0, code: 'NOT_REGISTERED'}]});
+
+    await test.apply.apply(
+      CLIENT,
+      [{kind: 'speed-limit', kbps: 100}, {kind: 'priority', priority: 3}, {kind: 'name', name: 'Desk'}],
+      test.session,
+    );
+
+    expect(test.writes[0]?.map(({path}) => path)).toEqual([
+      'known.host',
+      'ip.hotspot.host',
+      'ip.traffic-shape.host',
+      SAVE.path,
+    ]);
+  });
+
+  describe('after the write', () => {
+    it.each(
+      [
+        {why: 'shows the priority', list: shaped(3, 0), unconfirmed: []},
+        {why: 'shows another priority', list: shaped(5, 0), unconfirmed: [{change: 0, fields: ['priority']}]},
+        {why: 'does not report a priority', list: {}, unconfirmed: [{change: 0, fields: ['priority']}]},
+      ] as const,
+    )('checks the priority in the list that is read again: the list $why', async ({list, unconfirmed}) => {
+      const test = harness({list: listRow(shaped(6, 0))});
+
+      listAfterWrite(test, list);
+
+      await expect(test.apply.apply(CLIENT, [{kind: 'priority', priority: 3}], test.session)).resolves
+        .toMatchObject({kind: 'written', settings: {priority: 3}, unconfirmed});
+    });
+
+    it('does not call a refused priority unconfirmed too', async () => {
+      const test = harness({list: listRow(shaped(6, 0))});
+
+      listAfterWrite(test, shaped(5, 0));
+
+      test.replies.mockImplementation((queries) =>
+        queries.map((query) => query.path === 'ip.hotspot.host' ? ERROR_STATUS : WRITE_OK)
+      );
+
+      const error = await failure(test.apply.apply(CLIENT, [{kind: 'priority', priority: 3}], test.session));
+
+      expect(error).toMatchObject({code: 'REFUSED', unconfirmed: []});
+    });
+
+    it('confirms the rate by its reply alone, though the list still shows the old one', async () => {
+      const test = harness({list: listRow(shaped(6, 1111000))});
+      const result = await test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 0}], test.session);
+
+      expect(result).toMatchObject({kind: 'written', settings: {speedLimitKbps: 0}, unconfirmed: []});
+    });
+
+    it('shows the rate it wrote for 120 seconds over a list that still holds the old one, then the list', async () => {
+      const test = harness({list: listRow(shaped(6, 1111000))});
+
+      await test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 0}], test.session);
+      test.advance(119_000);
+
+      await expect(settingsNow(test)).resolves.toMatchObject({speedLimitKbps: 0});
+
+      test.advance(1_000);
+
+      await expect(settingsNow(test)).resolves.toMatchObject({speedLimitKbps: 1111000});
+    });
+
+    it('does not remember a rate that the device refused', async () => {
+      const test = harness({list: listRow(shaped(6, 1111000))});
+
+      test.replies.mockImplementation((queries) =>
+        queries.map((query) => query.path === 'ip.traffic-shape.host' ? ERROR_STATUS : WRITE_OK)
+      );
+
+      await failure(test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 64}], test.session));
+      await expect(settingsNow(test)).resolves.toMatchObject({speedLimitKbps: 1111000});
+    });
+
+    it('forgets the rate it remembered when a later write got no answer', async () => {
+      const test = harness({list: listRow(shaped(6, 1111000))});
+
+      await test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 64}], test.session);
+
+      test.execute.mockReturnValueOnce(throwError(() => new Error('lost')));
+
+      await failure(test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 0}], test.session));
+      await expect(settingsNow(test)).resolves.toMatchObject({speedLimitKbps: 1111000});
+    });
+
+    it('writes a rate again when the list shows another one than what this page wrote before', async () => {
+      const test = harness({list: listRow(shaped(6, 0))});
+
+      await test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 500}], test.session);
+      test.advance(60_000);
+
+      test.device.list = listRow(shaped(6, 1000));
+
+      await expect(test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 500}], test.session)).resolves
+        .toMatchObject({kind: 'written'});
+      expect(test.writes).toHaveLength(2);
+    });
+
+    it('does not remember a rate it skipped as equal', async () => {
+      const test = harness({list: listRow(shaped(6, 5000))});
+
+      await test.apply.apply(
+        CLIENT,
+        [{kind: 'priority', priority: 3}, {kind: 'speed-limit', kbps: 5000}],
+        test.session,
+      );
+
+      expect(test.writes[0]?.map(({path}) => path)).toEqual(['ip.hotspot.host', SAVE.path]);
+
+      test.device.list = listRow(shaped(6, 1000));
+
+      await expect(settingsNow(test)).resolves.toMatchObject({speedLimitKbps: 1000});
+    });
+
+    it('forgets the rate when the name is removed, and does not show the old one', async () => {
+      const test = harness({list: listRow(shaped(6, 0))});
+
+      await test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 500}], test.session);
+
+      const result = await test.apply.apply(CLIENT, [{kind: 'name', name: null}], test.session);
+
+      expect(result).toMatchObject({settings: {speedLimitKbps: null}});
+      await expect(settingsNow(test)).resolves.toMatchObject({speedLimitKbps: 0});
+    });
+
+    it('keeps the rate it remembered when a later write that names no rate got no answer', async () => {
+      const test = harness({list: listRow(shaped(6, 1111000))});
+
+      await test.apply.apply(CLIENT, [{kind: 'speed-limit', kbps: 64}], test.session);
+
+      test.execute.mockReturnValueOnce(throwError(() => new Error('lost')));
+
+      await failure(test.apply.apply(CLIENT, [{kind: 'priority', priority: 3}], test.session));
+      await expect(settingsNow(test)).resolves.toMatchObject({speedLimitKbps: 64});
     });
   });
 });

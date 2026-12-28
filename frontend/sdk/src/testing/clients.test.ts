@@ -1,6 +1,12 @@
 // @vitest-environment happy-dom
 import {describe, expect, it} from 'vitest';
-import {ClientActionError, ClientsReadError, type ClientsSnapshot, type ClientsState} from '../client-source.js';
+import {
+  ClientActionError,
+  type ClientSpeedLimitRange,
+  ClientsReadError,
+  type ClientsSnapshot,
+  type ClientsState,
+} from '../client-source.js';
 import {createTestPluginContext} from './plugin-context.js';
 
 function makeSnapshot(overrides: Partial<ClientsSnapshot> = {}): ClientsSnapshot {
@@ -102,6 +108,8 @@ describe('test clients fake', () => {
       wifi: null,
       access: null,
       storedSchedule: null,
+      priority: null,
+      speedLimitKbps: null,
       schedules: [],
       policyIds: [],
       readAt: 1,
@@ -127,6 +135,14 @@ describe('test clients fake', () => {
     await expect(clients.save()).resolves.toBeUndefined();
     expect(clients.validate(settings.mac, changes, settings)).toEqual([]);
     expect(clients.accessOptions(settings, {segmentPolicyLabel: null})).toEqual([option]);
+    expect(clients.priorities.map(({value}) => value)).toEqual([1, 2, 3, 4, 5, 6, 7]);
+    expect(clients.priorities.filter(({isDefault}) => isDefault)).toEqual([{value: 6, isDefault: true}]);
+    expect(clients.speedLimitRange).toEqual({minKbps: 64, maxKbps: 2500000});
+
+    // A plugin's own fake of another firmware's range must compile.
+    const other: ClientSpeedLimitRange = {minKbps: 100, maxKbps: 200};
+
+    expect(other.maxKbps).toBe(200);
     expect(fixture.clients?.settingsCalls).toEqual([settings.mac]);
     expect(fixture.clients?.applyCalls).toEqual([{mac: settings.mac, changes}]);
     expect(fixture.clients?.saveCalls).toBe(1);

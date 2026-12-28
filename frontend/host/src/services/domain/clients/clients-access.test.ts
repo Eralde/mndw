@@ -217,6 +217,9 @@ describe('what the client list shows of an access write', () => {
     access,
     policy,
     schedule,
+    priority: null,
+    rx: null,
+    tx: null,
   });
   const choices = {
     deny: {kind: 'deny'},
@@ -271,6 +274,8 @@ describe('the access choices', () => {
     wifi: null,
     access: {kind: 'permit'},
     storedSchedule: null,
+    priority: null,
+    speedLimitKbps: null,
     schedules: parseSchedules(schedules),
     policyIds: parsePolicyIds(policies),
     readAt: 1,

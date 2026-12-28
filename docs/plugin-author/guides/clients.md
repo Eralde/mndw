@@ -121,7 +121,8 @@ when the device sent it. `NO_ANSWER` means the device reply was missing or the r
 ## Read and change client settings
 
 `settings(mac)` reads what the native client dialog edits: the registered `name`, the `fixedIp`, the `lanNetworks`
-a fixed address may use, how the client may use the internet (`access`, see the next section), and on an MWS
+a fixed address may use, how the client may use the internet (`access`, see the next section), its traffic
+`priority` and `speedLimitKbps` (see "Priority and speed limit"), and on an MWS
 controller `wifi` with the nodes and bands the client may use. `wifi` is `null` on a device that is not an MWS
 controller and for a client without a name. An empty `wifi.nodes` means every node. `wifi.bands` lists the segments
 that have a 2.4 GHz and a 5 GHz network; the choice `other` is a 6 GHz pin that `apply()` cannot change.
@@ -155,6 +156,8 @@ export function renameAndFix(name: string, ip: string): readonly ClientChange[] 
 | `{kind: 'wifi-nodes', nodes}` | Limits the client to the node cids, or `'all'` for every node. |
 | `{kind: 'wifi-band', segment, band}` | `'both'`, `'2.4'` or `'5'` for one segment. |
 | `{kind: 'access', access}` | How the client may use the internet, see below. |
+| `{kind: 'priority', priority}` | The traffic priority, 1 to 7, see "Priority and speed limit". |
+| `{kind: 'speed-limit', kbps}` | The speed limit in kbit/s; `0` removes it. |
 
 `validate(mac, changes, settings)` returns the issues that make `apply()` reject with `INVALID`; call it to show
 errors while the user types.
@@ -164,13 +167,15 @@ errors while the user types.
 | `NAME_INVALID` | The trimmed name is empty or longer than 64 characters. |
 | `IP_INVALID` | Not a dotted IPv4 address. |
 | `IP_OUTSIDE_SEGMENTS` | The address is in none of `settings.lanNetworks` (or is a network, broadcast or device address); the issue carries `networks`. An empty `networks` means the device's networks could not be read. |
-| `NOT_REGISTERED` | A Wi-Fi limit or an access choice needs a name, or a `name` change in the same apply. |
+| `NOT_REGISTERED` | A Wi-Fi limit, an access choice, a priority or a speed limit needs a name, or a `name` change in the same apply. |
 | `NO_NODES` | A node list with no node. |
 | `UNKNOWN_NODE` | A cid is not in `settings.wifi.availableNodes`. |
 | `UNKNOWN_SEGMENT` | The segment has no band choice. |
 | `BAND_LOCKED` | The client is pinned to a band `apply()` cannot write. |
 | `UNKNOWN_SCHEDULE` | A schedule id is not in `settings.schedules`. |
 | `UNKNOWN_POLICY` | A policy id is not in `settings.policyIds`. |
+| `PRIORITY_INVALID` | The priority is not a whole number from 1 to 7. |
+| `SPEED_INVALID` | The speed limit is not a whole number of kbit/s from 64 to 2500000, and not 0. |
 | `UNKNOWN_CHANGE` | A change kind or value this host does not know. |
 
 `apply(mac, changes)` validates, writes all changes and the configuration save in one batch, and reads the client list
@@ -179,8 +184,9 @@ result is one of:
 
 - `{kind: 'unchanged'}`: nothing needed writing; nothing was sent.
 - `{kind: 'written', settings, unconfirmed}`: `settings` are the settings read before the write with the changes
-  applied. `unconfirmed` lists the changes the client list does not show yet (a `name`, or an `access` whose allowed
-  or denied state, policy or schedule the list disagrees with); it is not an error.
+  applied. `unconfirmed` lists the changes the client list does not show yet (a `name`, a `priority`, or an `access`
+  whose allowed or denied state, policy or schedule the list disagrees with); it is not an error. A speed limit is
+  never listed: the list can still show the old rate, so the reply of the write confirms it.
 - `{kind: 'written-not-reread', settings, error}`: the write and save went through, the client list read failed.
 
 `apply()` rejects with `ClientWriteError`. Its `code` is `INVALID` (with `issues`; nothing was sent), `UNSUPPORTED`
@@ -278,7 +284,48 @@ export function noInternet(): readonly ClientChange[] {
 }
 ```
 
+### Priority and speed limit
+
+`settings.priority` is the traffic priority from 1 (highest) to 7; 6 is the device's default. `clients.priorities`
+lists the seven levels in the native order, with `isDefault` set on 6, so a dialog can offer them without its own
+list; the names are yours to write. `settings.priority` is `null` when the device does not report it (firmware that
+has no `show device-list`) or reports a number outside 1 to 7: show it as unknown, never as 6.
+
+`settings.speedLimitKbps` is one rate for download and upload in whole kbit/s, and `0` means no limit, which is what
+the device lists then. It is `null` when the device does not report the limit or reports it in a form this host does
+not know, for example a limit that works by a schedule (writing a rate to such a client was not tried): that is not
+"no limit". When the device lists two different rates (set elsewhere), the download rate is
+shown, and a write of a rate sets both; a dialog that sends only what the user changed leaves two different rates as
+they are. `clients.speedLimitRange` is the range the device takes, 64 to 2500000; `0` (no limit) is also valid. What
+`settings()` reads can be sent back as it is: `{kind: 'speed-limit', kbps: settings.speedLimitKbps}`, unless it is
+`null`. A field in Mbit/s converts by 1000. Pass the change to `validate()`; it reports `SPEED_INVALID` for a value
+outside the range.
+
+```ts
+import type {ClientChange, ClientSettings} from '@mndw/sdk';
+
+// `null` removes the limit; `|| 1` keeps a value that rounds to 0 invalid instead of removing the limit.
+export function limitTo(megabits: number | null): ClientChange {
+  return {kind: 'speed-limit', kbps: megabits === null ? 0 : Math.round(megabits * 1000) || 1};
+}
+
+export function isLimited(settings: ClientSettings): boolean | null {
+  return settings.speedLimitKbps === null ? null : settings.speedLimitKbps > 0;
+}
+
+export function setPriority(settings: ClientSettings, priority: number): readonly ClientChange[] {
+  return settings.priority === priority ? [] : [{kind: 'priority', priority}];
+}
+```
+
+A priority and a speed limit are each written as a row of their own, after the access: a change of one never touches
+the access, the access schedule or the other one. A priority is not sent when the list shows it, and a rate is not sent
+when the list shows it as well as the memory of this page. Both need a
+registered name, like the access. After the write the client list is read again and the priority is checked in it
+(`unconfirmed` lists `priority` when the list shows another one or none). The speed limit is not: the device can still
+list the old rate for a moment after a write, so for 120 seconds `settings()` shows the rate that `apply()` wrote.
+
 In tests, `createTestPluginContext` gives `settings`, `apply`, `validate` and `accessOptions` answers through the
 `domain.clients` options of the same names, and records the calls in `settingsCalls`, `applyCalls` and `saveCalls`.
 The fake does not know the host's rules: without a `validate` answer it returns no issues, and without an
-`accessOptions` answer it lists no choice.
+`accessOptions` answer it lists no choice. `priorities` and `speedLimitRange` are the host's constants.

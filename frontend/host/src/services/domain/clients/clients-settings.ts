@@ -21,6 +21,7 @@ import {
   readAccess,
 } from './clients-access.js';
 import {ipv4NetworkLabel, isIpv4InNetwork, parseIpv4Network} from './clients-ipv4.js';
+import {speedLimitOf} from './clients-limits.js';
 import {canonicalMac} from './clients-mac.js';
 
 /**
@@ -95,6 +96,9 @@ export interface SettingsState {
   readonly saved: SavedHost | null;
   readonly access: ClientAccess | null;
   readonly storedSchedule: string | null;
+  /** From the client list row (null when it does not report one); the write memory is laid over the rate. */
+  readonly priority: number | null;
+  readonly speedLimitKbps: number | null;
   readonly schedules: readonly ClientSchedule[];
   readonly policyIds: readonly string[];
   readonly readAt: number;
@@ -412,6 +416,8 @@ export function parseSettingsState(
       saved,
       access: reading.access,
       storedSchedule: reading.storedSchedule,
+      priority: hostRow?.priority ?? null,
+      speedLimitKbps: speedLimitOf(hostRow),
       schedules: withOwnSchedule(
         hasError(schedules) ? [] : parseSchedules(schedules),
         hostRow?.schedule ?? saved?.schedule,
@@ -476,6 +482,8 @@ export function settingsOf(state: SettingsState): ClientSettings {
     wifi: state.name !== null && state.wifi !== null ? state.wifi : null,
     access: state.access,
     storedSchedule: state.storedSchedule,
+    priority: state.priority,
+    speedLimitKbps: state.speedLimitKbps,
     schedules: state.schedules,
     policyIds: state.policyIds,
     readAt: state.readAt,
@@ -505,11 +513,18 @@ export function stateAfter(state: SettingsState, changes: readonly ClientChange[
 
   for (const change of changes) {
     if (change.kind === 'name') {
-      next = {...next, name: change.name?.trim() ?? null};
+      const name = change.name?.trim() ?? null;
+
+      // The device may drop the limit with the name; what it keeps is not known.
+      next = {...next, name, speedLimitKbps: name === null ? null : next.speedLimitKbps};
     } else if (change.kind === 'fixed-ip') {
       next = {...next, fixedIp: change.ip?.trim() ?? null};
     } else if (change.kind === 'access') {
       next = accessAfter(next, change.access);
+    } else if (change.kind === 'priority') {
+      next = {...next, priority: change.priority};
+    } else if (change.kind === 'speed-limit') {
+      next = {...next, speedLimitKbps: change.kbps};
     } else if (next.wifi !== null && change.kind === 'wifi-nodes') {
       const chosen = change.nodes === 'all' ? [] : change.nodes;
       const chosenLower = new Set(chosen.map((cid) => cid.toLowerCase()));

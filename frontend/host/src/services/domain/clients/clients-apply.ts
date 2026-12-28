@@ -19,6 +19,7 @@ import {abortError, isRecord, withSignal} from '../policies/policies-utils.js';
 import {buildHostAccessQuery} from '../hotspot-host-queries.js';
 import {type HostAccessRow, type SavedHost, listShowsAccess, readAccess} from './clients-access.js';
 import {ipv4Number, isIpv4UsableHost, parseIpv4NetworkLabel} from './clients-ipv4.js';
+import {buildPriorityQueries, buildSpeedLimitQueries, isSpeedLimit, readPriority} from './clients-limits.js';
 import {canonicalMac} from './clients-mac.js';
 import {
   BAND_INDEX,
@@ -36,8 +37,19 @@ import {ClientsWriteMemory} from './clients-write-memory.js';
 const MAX_NAME_LENGTH = 64;
 const CID_PATTERN = /^[0-9a-f-]{36}$/i;
 const SEGMENT_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
-const KIND_ORDER: readonly ClientChange['kind'][] = ['wifi-band', 'name', 'fixed-ip', 'access', 'wifi-nodes'];
+const KIND_ORDER: readonly ClientChange['kind'][] = [
+  'wifi-band',
+  'name',
+  'fixed-ip',
+  'access',
+  'priority',
+  'speed-limit',
+  'wifi-nodes',
+];
 const noop = (): void => undefined;
+
+/** The changes the device refuses for a MAC that is not a known host. */
+const NEEDS_NAME: readonly ClientChange['kind'][] = ['wifi-nodes', 'wifi-band', 'access', 'priority', 'speed-limit'];
 
 type WritableBand = 'both' | '2.4' | '5';
 
@@ -243,6 +255,22 @@ function accessIssue(access: unknown, settings: ClientSettings): Found {
   return settings.schedules.some(({id}) => id === access.id) ? null : {code: 'UNKNOWN_SCHEDULE'};
 }
 
+function priorityIssue(priority: unknown): Found {
+  if (typeof priority !== 'number') {
+    return {code: 'UNKNOWN_CHANGE'};
+  }
+
+  return readPriority(priority) === null ? {code: 'PRIORITY_INVALID'} : null;
+}
+
+function speedLimitIssue(kbps: unknown): Found {
+  if (typeof kbps !== 'number') {
+    return {code: 'UNKNOWN_CHANGE'};
+  }
+
+  return kbps === 0 || isSpeedLimit(kbps) ? null : {code: 'SPEED_INVALID'};
+}
+
 function issueOf(change: ClientChange, settings: ClientSettings, wifi: StoredWifi | null): Found {
   switch (change.kind) {
     case 'name':
@@ -255,6 +283,10 @@ function issueOf(change: ClientChange, settings: ClientSettings, wifi: StoredWif
       return bandIssue(change.segment, change.band, wifi);
     case 'access':
       return accessIssue(change.access, settings);
+    case 'priority':
+      return priorityIssue(change.priority);
+    case 'speed-limit':
+      return speedLimitIssue(change.kbps);
     default:
       return {code: 'UNKNOWN_CHANGE'};
   }
@@ -273,7 +305,7 @@ export function validateClientChanges(
   const issues: ClientIssue[] = [];
 
   changes.forEach((change, index) => {
-    const needsName = change.kind === 'wifi-nodes' || change.kind === 'wifi-band' || change.kind === 'access';
+    const needsName = NEEDS_NAME.includes(change.kind);
     const found = needsName && !registered ? {code: 'NOT_REGISTERED' as const} : issueOf(change, settings, wifi);
 
     if (found !== null) {
@@ -332,8 +364,11 @@ function unconfirmedFields(
   const sent = (index: number): boolean => written.has(index) && !failures.has(index);
   const unconfirmed: ClientUnconfirmed[] = [];
   const nameIndex = changes.map((change) => change.kind).lastIndexOf('name');
-  const accessIndex = changes.map((change, index) => change.kind === 'access' && sent(index) ? index : -1)
-    .reduce((last, index) => Math.max(last, index), -1);
+  const lastSent = (kind: ClientChange['kind']): number =>
+    changes.map((change, index) => change.kind === kind && sent(index) ? index : -1)
+      .reduce((last, index) => Math.max(last, index), -1);
+  const accessIndex = lastSent('access');
+  const priorityIndex = lastSent('priority');
   const shown = [...snapshot.clients, ...snapshot.extenders].find((client) => client.mac === mac)?.name ?? null;
 
   if (nameIndex !== -1 && sent(nameIndex) && shown !== after.name) {
@@ -342,6 +377,11 @@ function unconfirmedFields(
 
   if (accessIndex !== -1 && after.access !== null && !listShowsAccess(after.access, row)) {
     unconfirmed.push({change: accessIndex, fields: ['access']});
+  }
+
+  // The rate is not compared: the list can still show the old one, and its reply confirms it.
+  if (priorityIndex !== -1 && row?.priority !== after.priority) {
+    unconfirmed.push({change: priorityIndex, fields: ['priority']});
   }
 
   return unconfirmed;
@@ -541,7 +581,8 @@ export class ClientsApply {
   }
 
   /**
-   * Lays what this page wrote over fields a stale `show sc` may still show with the old value. Of the access only
+   * Lays what this page wrote over fields a stale read may still show with the old value; the rate of the client list
+   * is one of them (the priority and the rest of the access are current there). Of the access only
    * `conform` and the saved permit or deny (which tells a scheduled client outside its hours) come from `show sc`;
    * the rest of it is read from the current client list and is never covered.
    */
@@ -565,6 +606,7 @@ export class ClientsApply {
         },
       ),
       fixedIp: this.memory.resolve(mac, 'fixed-ip', state.fixedIp),
+      speedLimitKbps: this.memory.resolve(mac, 'speed-limit', state.speedLimitKbps),
       wifi: state.wifi === null
         ? null
         : {
@@ -582,10 +624,16 @@ export class ClientsApply {
     for (const change of changes) {
       if (change.kind === 'name') {
         this.memory.remember(mac, 'name', after.name);
+
+        if (after.name === null) {
+          this.memory.forget(mac, 'speed-limit');
+        }
       } else if (change.kind === 'fixed-ip') {
         this.memory.remember(mac, 'fixed-ip', after.fixedIp);
       } else if (change.kind === 'access') {
         this.rememberAccess(mac, after.saved?.conform ?? false, after.saved?.access ?? null);
+      } else if (change.kind === 'speed-limit') {
+        this.memory.remember(mac, 'speed-limit', after.speedLimitKbps);
       } else if (change.kind === 'wifi-nodes' && after.wifi !== null) {
         this.memory.remember(mac, 'wifi-nodes', after.wifi.nodes);
       } else if (change.kind === 'wifi-band') {
@@ -709,6 +757,14 @@ export class ClientsApply {
         built = (change.ip?.trim() ?? null) === working.fixedIp ? [] : buildFixedIpQueries(mac, change.ip);
       } else if (change.kind === 'access') {
         built = accessShownCertainly(working, change.access) ? [] : [buildHostAccessQuery(mac, change.access)];
+      } else if (change.kind === 'priority') {
+        built = change.priority === working.priority ? [] : buildPriorityQueries(mac, change.priority);
+      } else if (change.kind === 'speed-limit') {
+        // The list itself must show the rate too: the memory alone can hold a rate that is no longer the device's.
+        const shown = [working.speedLimitKbps, working.hostRow?.rx, working.hostRow?.tx];
+        const same = shown.every((rate) => rate === change.kbps);
+
+        built = same ? [] : buildSpeedLimitQueries(mac, change.kbps);
       } else if (change.kind === 'wifi-nodes' && wifi !== null) {
         const nodeCids = wifi.availableNodes.map((node) => node.cid);
 
@@ -769,6 +825,10 @@ export class ClientsApply {
         this.forgetAccess(mac);
       }
 
+      if (changes.some((change) => change.kind === 'speed-limit')) {
+        this.memory.forget(mac, 'speed-limit');
+      }
+
       throw new ClientWriteError(
         'NO_ANSWER',
         'The device did not answer the client write.',
@@ -793,7 +853,10 @@ export class ClientsApply {
     const accepted = changes.filter((_, index) => !failures.has(index));
     const after = stateAfter(state, accepted);
 
-    this.remember(mac, accepted, after);
+    const sent = new Set(queries.map(({change}) => change));
+
+    // Only what was sent: a change skipped as equal must not renew a value this page never wrote.
+    this.remember(mac, changes.filter((_, index) => sent.has(index) && !failures.has(index)), after);
 
     const reread = await this.rereadList(session);
     const row = reread.snapshot === null ? undefined : this.deps.hostAccessRow(reread.snapshot, mac);

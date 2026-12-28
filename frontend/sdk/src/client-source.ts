@@ -218,6 +218,20 @@ export interface ClientSettings {
    * schedule was cleared). Every choice except "as the segment" removes it. Null when there is none.
    */
   readonly storedSchedule: string | null;
+  /**
+   * The traffic priority, 1 (highest) to 7; 6 is the device's default. Read from the client list, which is current
+   * right after a write. Null when the client list does not report it or reports a number outside 1 to 7: null never
+   * means 6.
+   */
+  readonly priority: number | null;
+  /**
+   * The speed limit, one rate for download and upload, in whole kbit/s; 0 is "no limit", which is what the device
+   * lists then. Read from the client list, where the rate can still show the old value for a moment after a write, so
+   * for 120 seconds after an `apply()` the rate it wrote is shown. When the list shows two different rates, the
+   * download rate is shown. Null when the list does not report the limit or reports it in a form this host does not
+   * know, for example a limit that works by a schedule: null never means "no limit".
+   */
+  readonly speedLimitKbps: number | null;
   /** The schedules of the device, in the device's order. */
   readonly schedules: readonly ClientSchedule[];
   /** The ids of the user policies of the device, in the device's order. */
@@ -234,20 +248,30 @@ export type ClientChange =
   | {readonly kind: 'wifi-nodes'; readonly nodes: readonly string[] | 'all'}
   | {readonly kind: 'wifi-band'; readonly segment: string; readonly band: 'both' | '2.4' | '5'}
   /** Always written whole: the choice replaces the policy, schedule and segment rule the client had. */
-  | {readonly kind: 'access'; readonly access: ClientAccess};
+  | {readonly kind: 'access'; readonly access: ClientAccess}
+  /** 1 (highest) to 7; 6 is the device's default. Written as the number, never as "none". */
+  | {readonly kind: 'priority'; readonly priority: number}
+  /**
+   * Whole kbit/s, one rate for download and upload (`speedLimitRange`); 0 removes the limit, as `speedLimitKbps` says.
+   * The value of `settings.speedLimitKbps` can be sent back as it is (when it is not null); when the list shows two
+   * different rates, this sets both to it.
+   */
+  | {readonly kind: 'speed-limit'; readonly kbps: number};
 
 /** Later hosts may add codes. Handle unknown values with a default branch. */
 export type ClientIssueCode =
   | 'NAME_INVALID' // Trimmed name is empty or longer than 64 characters.
   | 'IP_INVALID' // Not a dotted IPv4 address.
   | 'IP_OUTSIDE_SEGMENTS' // The address lies in none of `settings.lanNetworks`; the issue carries them.
-  | 'NOT_REGISTERED' // A Wi-Fi limit or an access choice needs a registered name, or a `name` change in the same apply.
+  | 'NOT_REGISTERED' // A Wi-Fi limit, access, priority or speed limit needs a registered name, or a `name` change.
   | 'NO_NODES' // A node list with no node: the device has no "no node" state.
   | 'UNKNOWN_NODE' // A cid is not in `settings.wifi.availableNodes`.
   | 'UNKNOWN_SEGMENT' // A segment has no band choice.
   | 'BAND_LOCKED' // The client is pinned to a band this API cannot write.
   | 'UNKNOWN_SCHEDULE' // An access schedule id is not in `settings.schedules`.
   | 'UNKNOWN_POLICY' // An access policy id is not in `settings.policyIds`.
+  | 'PRIORITY_INVALID' // Not a whole number from 1 to 7.
+  | 'SPEED_INVALID' // Not a whole number of kbit/s inside `speedLimitRange`, and not 0.
   | 'UNKNOWN_CHANGE'; // A change kind or value this host does not know.
 
 export interface ClientIssue {
@@ -259,7 +283,7 @@ export interface ClientIssue {
 }
 
 /** Later hosts may add fields. Handle unknown values with a default branch. */
-export type ClientChangeField = 'name' | 'access';
+export type ClientChangeField = 'name' | 'access' | 'priority';
 
 /**
  * What an access choice is called. The host gives no texts: each UI maps `kind` to its own. Later hosts may add kinds;
@@ -280,6 +304,20 @@ export interface ClientAccessOptionsInput {
   readonly policies?: PolicySnapshot | null;
   /** The label of the policy the client's segment uses; null or absent when unknown. */
   readonly segmentPolicyLabel?: string | null;
+}
+
+/** One traffic priority level, in the order the native dialog lists them. */
+export interface ClientPriorityLevel {
+  /** 1 (highest) to 7. */
+  readonly value: number;
+  /** True for the device's default level, 6. */
+  readonly isDefault: boolean;
+}
+
+/** The speed limit the device takes, in whole kbit/s. */
+export interface ClientSpeedLimitRange {
+  readonly minKbps: number;
+  readonly maxKbps: number;
 }
 
 /** One entry of the access choice list. */
@@ -393,8 +431,9 @@ export interface PluginClients {
   wake(mac: string, options?: {readonly signal?: AbortSignal}): Promise<void>;
   /**
    * Reads what the client dialog edits: name, fixed address, internet access with the device's schedules and
-   * policies, and on an MWS controller the Wi-Fi nodes and bands. The device's `show sc` can lag behind a write by
-   * about a minute, so for 120 seconds after an `apply()` the values that apply wrote are shown over a stale read.
+   * policies, priority, speed limit, and on an MWS controller the Wi-Fi nodes and bands. The device's `show sc` can
+   * lag behind a write by about a minute, so for 120 seconds after an `apply()` the values that apply wrote are shown
+   * over a stale read.
    * Rejects with `ClientsReadError` (`NO_ANSWER`, `UNAVAILABLE` when the device refused a read, `SHAPE` when a reply
    * was unusable); an abort or the end of the plugin rejects with `AbortError`.
    */
@@ -403,8 +442,9 @@ export interface PluginClients {
   validate(mac: string, changes: readonly ClientChange[], settings: ClientSettings): readonly ClientIssue[];
   /**
    * Validates, writes and saves typed changes in one batch, one apply at a time for all plugins. The reply of each
-   * write decides whether it worked; the client list is read again to check the registered name and the access
-   * (allowed or denied, policy, schedule). Rejects with
+   * write decides whether it worked; the client list is read again to check the registered name, the access
+   * (allowed or denied, policy, schedule) and the priority. The speed limit is confirmed by its reply alone: the list
+   * can still show the old rate. Rejects with
    * `ClientWriteError`; an abort or the end of the plugin rejects with `AbortError`.
    */
   apply(
@@ -421,4 +461,8 @@ export interface PluginClients {
    * the label of the policy the client's segment uses. Data only: no texts.
    */
   accessOptions(settings: ClientSettings, input?: ClientAccessOptionsInput): readonly ClientAccessOption[];
+  /** The priority levels 1 to 7 in the native order (1 is the highest); level 6 is marked as the default. */
+  readonly priorities: readonly ClientPriorityLevel[];
+  /** The speed limit the device takes: whole kbit/s, one rate for download and upload. 0 (no limit) is also valid. */
+  readonly speedLimitRange: ClientSpeedLimitRange;
 }

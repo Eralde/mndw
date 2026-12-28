@@ -5,12 +5,19 @@ import type {
   ClientApplyResult,
   ClientChange,
   ClientIssue,
+  ClientPriorityLevel,
   ClientSettings,
+  ClientSpeedLimitRange,
   ClientsReadError,
   ClientsSnapshot,
   ClientsState,
   PluginClients,
 } from '../client-source.js';
+
+const PRIORITIES: readonly ClientPriorityLevel[] = Object.freeze(
+  [1, 2, 3, 4, 5, 6, 7].map((value) => Object.freeze({value, isDefault: value === 6})),
+);
+const SPEED_LIMIT_RANGE: ClientSpeedLimitRange = Object.freeze({minKbps: 64, maxKbps: 2500000});
 
 export interface TestClientsOptions {
   /** The snapshot the source starts with. Omitted: nothing has been read yet. */
@@ -198,6 +205,8 @@ export function createTestClients(
       settings: ClientSettings,
       input?: ClientAccessOptionsInput,
     ): readonly ClientAccessOption[] => options?.accessOptions?.(settings, input) ?? [],
+    priorities: PRIORITIES,
+    speedLimitRange: SPEED_LIMIT_RANGE,
     save: (saveOptions?: {readonly signal?: AbortSignal}): Promise<void> => {
       const aborted = abortReason(signal, saveOptions?.signal);
 

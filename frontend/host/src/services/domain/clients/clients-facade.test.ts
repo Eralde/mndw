@@ -86,6 +86,8 @@ describe('the clients facade of a plugin context', () => {
       wifi: null,
       access: {kind: 'permit'},
       storedSchedule: null,
+      priority: 6,
+      speedLimitKbps: 0,
       schedules: [],
       policyIds: ['Policy0'],
       readAt: 0,
@@ -101,6 +103,10 @@ describe('the clients facade of a plugin context', () => {
       'deny',
       'policy',
     ]);
+    expect(facade.priorities.map(({value, isDefault}) => [value, isDefault])).toEqual(
+      [1, 2, 3, 4, 5, 6, 7].map((value) => [value, value === 6]),
+    );
+    expect(facade.speedLimitRange).toEqual({minKbps: 64, maxKbps: 2500000});
     expect(facade.accessOptions(settingsValue, {segmentPolicyLabel: 'Work'})[0]?.label).toEqual({
       kind: 'segment',
       policy: 'Work',

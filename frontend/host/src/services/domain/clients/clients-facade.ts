@@ -4,6 +4,7 @@ import type {PluginLifetime} from '../../../runtime/plugin-lifetime.js';
 import {abortError, withContextSignal} from '../policies/policies-utils.js';
 import {buildAccessOptions} from './clients-access.js';
 import {validateClientChanges} from './clients-apply.js';
+import {PRIORITIES, SPEED_LIMIT_RANGE} from './clients-limits.js';
 import type {ClientsService} from './clients.service.js';
 
 function settingsProperties(
@@ -35,6 +36,14 @@ function settingsProperties(
     accessOptions: {
       enumerable: true,
       value: buildAccessOptions,
+    },
+    priorities: {
+      enumerable: true,
+      value: PRIORITIES,
+    },
+    speedLimitRange: {
+      enumerable: true,
+      value: SPEED_LIMIT_RANGE,
     },
     apply: {
       enumerable: true,

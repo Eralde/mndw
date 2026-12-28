@@ -6,17 +6,24 @@ import type {
   ClientSettings,
 } from '@mndw/sdk';
 import {isRecord} from '../policies/policies-utils.js';
+import {readPriority, readTrafficShape} from './clients-limits.js';
 import {canonicalMac} from './clients-mac.js';
 
 /**
- * What a client list row says about how the client may use the internet. A field is `null` when the row does not
- * carry it as text: an empty text means "none", a missing one means "not reported", and the two must never be mixed
- * (a row that does not report its policy would otherwise look like the default policy).
+ * What a client list row says about how the client may use the internet, and of its priority and speed limit. A field
+ * is `null` when the row does not carry it in a form this host knows: an empty text means "none", a missing one means
+ * "not reported", and the two must never be mixed (a row that does not report its policy would otherwise look like the
+ * default policy).
  */
 export interface HostAccessRow {
   readonly access: 'permit' | 'deny' | null;
   readonly policy: string | null;
   readonly schedule: string | null;
+  /** 1 to 7; null when the row does not carry a whole number in that range. */
+  readonly priority: number | null;
+  /** The two rates of `traffic-shape` in kbit/s (0: no limit); null when the row does not carry them as numbers, or the limit works by a schedule. */
+  readonly rx: number | null;
+  readonly tx: number | null;
 }
 
 export interface AccessReading {
@@ -57,6 +64,8 @@ export function parseHostAccessRows(reply: unknown): ReadonlyMap<string, HostAcc
         access: host.access === 'permit' || host.access === 'deny' ? host.access : null,
         policy: text(host.policy),
         schedule: text(host.schedule),
+        priority: readPriority(host.priority),
+        ...readTrafficShape(host),
       },
     );
   }

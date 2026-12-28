@@ -363,6 +363,8 @@ On `remove`, finish undoing device settings before exiting. Exit with status 0 o
 nonzero status when cleanup fails. mndwd reports `failed` but continues deleting the plugin.
 
 Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+The hook does not run when the plugin is off, crashed or blocked. A [removal script](/guides/removal-script) covers
+these cases.
 
 ## Implement the service
 

@@ -8,6 +8,9 @@ through the host, for example with `ctx.device.rci`; see [Frontend lifecycle](/g
 Backend approval is a trust boundary: approved code runs with the same rights as `mndwd` on the router. Approve only
 code you trust.
 
+A plugin that changes device settings can also bring a script that undoes them when it is deleted, with or without
+another backend. See [Removal script](/guides/removal-script).
+
 ## Kinds
 
 An `exec` backend runs the route's command once for each HTTP request and waits for a CGI-style response. Each request

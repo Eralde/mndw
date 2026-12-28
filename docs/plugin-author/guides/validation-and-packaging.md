@@ -55,6 +55,12 @@ plugin never runs. Install the package and bundle it instead of importing it fro
 `mndw pack` also finishes the compilation of Angular libraries that the plugin bundles, such as `@angular/forms`. Pack
 such a plugin again with the 0.9 CLI; see [Upgrading to 0.9](/guides/upgrading-to-0-9#pack-an-angular-plugin-again).
 
+### Removal script warnings
+
+When the manifest declares `backend.removeCommand` and the file is a shell script, the same commands warn about a
+recursive `rm` and a missing `set -u`. They never fail the command. What to do about each is in
+[Removal script](/guides/removal-script#warnings-of-the-cli).
+
 ### CSS selector warnings
 
 Validation builds the plugin's production entry in memory with the same toolchain as `pack`, so it checks the styles

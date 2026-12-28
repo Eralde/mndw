@@ -31,6 +31,8 @@ A part with nothing in it is left out.
   a plugin comes from the repository and name its author.
 - Settings → Plugins has an **Update all** button when two or more updates need no review: one confirmation installs
   them one after another. Updates that need a review are listed, and you open them one by one.
+- Settings → Update mndw now says how many of your plugins have no version for the new mndw in the plugin catalog yet,
+  and that they will still load.
 - The dialog that approves a plugin now says in plain words which device events the plugin's background process
   receives, and marks logins and "all events" as a warning. For an update it shows which kinds of events are new and
   which are gone.
@@ -55,6 +57,15 @@ A part with nothing in it is left out.
   from the plugin's author if there is one. If the plugin is not running and its data is to be deleted too, the dialog
   suggests turning it on first: a stopped plugin cannot undo its settings. If the data is kept, the dialog says that the
   plugin will not undo its device settings.
+- A plugin can bring a script that undoes its device settings when you delete it, also when the plugin is off or has
+  no backend program. The dialog that approves the plugin shows the script as a warning, an update that adds the
+  script or gives it another file name says so, and the delete dialog says that the plugin will run it first (only
+  when you delete its data too). If the script fails or takes more than 20 seconds, the plugin is still deleted and
+  mndw asks you to check the settings.
+- `mndw-cleanup` runs these scripts before it removes mndw's data, and names one that fails. It removes nothing while
+  mndw is still running. `opkg remove mndw` alone runs no plugin script.
+- If mndw was started twice at the same moment, for example during boot, it could no longer be restarted. This is
+  fixed.
 - MWS page, map settings: changing one signal level, the load threshold, the interval or a switch saves only that
   setting. Before, settings that had not loaded, or were out of date on an open page, could overwrite the saved ones.
 - Settings that plugins share between all your browsers (for example the MWS signal levels and load thresholds) are now
@@ -141,6 +152,13 @@ A part with nothing in it is left out.
   device settings the plugin leaves and where to remove them. Translate it with the catalog key `manifest.removalNote`;
   without a translation mndw shows the text in the default language, then the one from the manifest. mndw 0.8 and older
   refuse a plugin whose manifest has this field.
+- New optional manifest field `backend.removeCommand`: a script (or a program built for the device) under `backend/` that
+  mndw runs once, for at most 20 seconds, when the plugin is deleted together with its data. It runs as root after the
+  plugin's backend has stopped, also when the plugin is off, and from `mndw-cleanup`, where mndwd is stopped, so it must
+  not count on mndwd. A plugin with only this script needs no routes and asks for approval. `mndw validate`, `mndw pack`
+  and `mndw zip` check the file, and warn when a shell script runs a recursive `rm` or does not turn on `set -u`; the
+  exit code and the archive do not change. mndw 0.8 and older refuse a plugin that declares it. See
+  [Removal script](https://eralde.github.io/mndw/guides/removal-script).
 
 - `PluginStorageError` and `pluginStorageLimits` are exported from `@mndw/sdk`. `createTestPluginStorage({entries,
   limits})` in `@mndw/sdk/testing` makes a test storage with values and, with `limits: 'device'`, the limits of the

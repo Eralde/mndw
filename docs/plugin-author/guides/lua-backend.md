@@ -742,6 +742,8 @@ end)
 ```
 
 Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+The hook does not run when the plugin is off, crashed or blocked. A [removal script](/guides/removal-script) covers
+these cases.
 
 A shutdown function may run before a WebSocket handler's `ws:receive()` returns `nil`. The host waits at most 5 seconds
 for ordinary shutdown functions and 20 seconds for `remove`, then cancels the timers and stops every program. When the

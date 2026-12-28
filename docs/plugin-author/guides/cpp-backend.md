@@ -942,6 +942,8 @@ supersede a restart before another start. Existing callbacks that accept only `d
 or unknown reason is exposed as `stop`.
 
 Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+The hook does not run when the plugin is off, crashed or blocked. A [removal script](/guides/removal-script) covers
+these cases.
 The host gives `on_shutdown` up to 20 seconds for `remove` and 5 seconds for other reasons. If the person keeps the
 plugin data during deletion, the reason is `disable`; save state and leave device settings in place.
 

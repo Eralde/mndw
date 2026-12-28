@@ -64,6 +64,11 @@ status/body handling, or a streaming body; otherwise prefer `call()`. Session ac
 public HTTP routes are limited to `GET` and `HEAD`, and public access does not bypass backend approval.
 GET and HEAD requests that include a body are rejected with `400 BAD_REQUEST`.
 
+## Undo changes on deletion
+
+An `exec` backend has no shutdown hook. To undo device settings that the plugin made, declare `backend.removeCommand`: a
+script that mndw runs once when the plugin is deleted. See [Removal script](/guides/removal-script).
+
 ## Troubleshooting
 
 - A `BACKEND_NOT_DECLARED` error means the manifest has no `backend` field; route ID errors usually mean the UI ID and manifest `id` differ, so call the ID, not the URL path.

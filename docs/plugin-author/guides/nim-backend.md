@@ -901,6 +901,8 @@ returns, the read-only getter `backend.shutdownReason` still reports the reason;
 the field, sends an unknown value, or the connection ends without a shutdown frame.
 
 Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+The hook does not run when the plugin is off, crashed or blocked. A [removal script](/guides/removal-script) covers
+these cases.
 
 ## Errors
 

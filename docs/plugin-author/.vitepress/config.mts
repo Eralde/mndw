@@ -159,6 +159,7 @@ export default defineConfig({
             {text: 'Nim backend', link: '/guides/nim-backend'},
             {text: 'C and C++ backend', link: '/guides/cpp-backend'},
             {text: 'Backend logs', link: '/guides/backend-logs'},
+            {text: 'Removal script', link: '/guides/removal-script'},
           ],
         },
         {

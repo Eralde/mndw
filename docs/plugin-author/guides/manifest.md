@@ -52,7 +52,8 @@ rejected by SDK validation and host routing.
 `removalNote` is optional plain text from 1 to 400 characters, written in the manifest's default language. mndw
 shows it in the delete confirmation, under "From the plugin:", so the author can tell the user what to do with
 device settings the plugin changed. It is always shown as plain text: markup and links are not rendered. The limit
-keeps this short delete hint readable and the plugin list small; put longer instructions on the plugin's own page.
+keeps this short delete hint readable and the plugin list small; put longer instructions on the plugin's own page. To
+undo the settings instead of describing them, declare a [removal script](/guides/removal-script).
 
 ```json
 {

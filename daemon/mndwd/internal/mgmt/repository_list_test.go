@@ -160,20 +160,27 @@ func TestListRepositoryReviewPrediction(t *testing.T) {
 		offered    string
 		author     string
 		signingKey string
-		want       bool
+		want       []reviewReason
 	}{
-		{name: "only a version bump", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", ""), want: false},
+		{name: "only a version bump", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", "")},
 		{name: "a backend plugin with only a version bump", installed: listManifest("1.0.0", listBackendExec),
-			offered: listManifest("1.1.0", listBackendExec), want: false},
-		{name: "an added capability", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", listCapability), want: true},
+			offered: listManifest("1.1.0", listBackendExec)},
+		{name: "an added capability", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", listCapability),
+			want: []reviewReason{reviewReasonCapabilities}},
 		{name: "an added capability on a backend plugin", installed: listManifest("1.0.0", listBackendExec),
-			offered: listManifest("1.1.0", listBackendExec+listCapability), want: true},
+			offered: listManifest("1.1.0", listBackendExec+listCapability), want: []reviewReason{reviewReasonCapabilities}},
 		{name: "a changed backend setting", installed: listManifest("1.0.0", listBackendExec),
-			offered: listManifest("1.1.0", listBackendOther), want: true},
-		{name: "a new backend", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", listBackendExec), want: true},
-		{name: "a removed capability", installed: listManifest("1.0.0", listCapability), offered: listManifest("1.1.0", ""), want: false},
-		{name: "another author", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", ""), author: listOtherAuthor, want: true},
-		{name: "another signing key", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", ""), signingKey: listOtherSignerID, want: true},
+			offered: listManifest("1.1.0", listBackendOther), want: []reviewReason{reviewReasonBackend}},
+		{name: "a new backend", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", listBackendExec),
+			want: []reviewReason{reviewReasonBackend}},
+		{name: "a removed capability", installed: listManifest("1.0.0", listCapability), offered: listManifest("1.1.0", "")},
+		{name: "another author", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", ""), author: listOtherAuthor,
+			want: []reviewReason{reviewReasonAuthor}},
+		{name: "another signing key", installed: listManifest("1.0.0", ""), offered: listManifest("1.1.0", ""), signingKey: listOtherSignerID,
+			want: []reviewReason{reviewReasonSource}},
+		{name: "several reasons at once, in a fixed order", installed: listManifest("1.0.0", listBackendExec),
+			offered: listManifest("1.1.0", listBackendOther+listCapability), author: listOtherAuthor,
+			want: []reviewReason{reviewReasonCapabilities, reviewReasonBackend, reviewReasonAuthor}},
 	}
 
 	for _, tc := range cases {
@@ -208,8 +215,12 @@ func TestListRepositoryReviewPrediction(t *testing.T) {
 				t.Fatal("repositoryUpdate is missing")
 			}
 
-			if entry.RepositoryUpdate.ReviewRequired != tc.want {
-				t.Fatalf("reviewRequired = %v, want %v", entry.RepositoryUpdate.ReviewRequired, tc.want)
+			if entry.RepositoryUpdate.ReviewRequired != (len(tc.want) > 0) {
+				t.Fatalf("reviewRequired = %v, want %v", entry.RepositoryUpdate.ReviewRequired, len(tc.want) > 0)
+			}
+
+			if !slices.Equal(entry.RepositoryUpdate.Reasons, tc.want) {
+				t.Fatalf("reasons = %v, want %v", entry.RepositoryUpdate.Reasons, tc.want)
 			}
 
 			oldManifest, err := manifest.Validate(json.RawMessage(tc.installed))

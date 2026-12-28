@@ -149,10 +149,44 @@ func declaredChanges(
 		changes.BackendSettings = compareBackendSettings(oldManifest.Backend, newManifest.Backend)
 	}
 
-	changes.NeedsApproval = len(changes.AddedCapabilities) > 0 || changes.AuthorChanged || changes.SourceChanged ||
-		len(changes.BackendSettings) > 0
+	changes.NeedsApproval = len(changes.reviewReasons()) > 0
 
 	return changes, trusted
+}
+
+// reviewReason is a word a list entry uses to say why an update needs a review.
+type reviewReason string
+
+const (
+	reviewReasonCapabilities reviewReason = "capabilities"
+	reviewReasonBackend      reviewReason = "backend"
+	reviewReasonAuthor       reviewReason = "author"
+	reviewReasonSource       reviewReason = "source"
+)
+
+// reviewReasons is the one rule for what the declared manifest and origin ask a review for. declaredChanges sets
+// NeedsApproval from it, so the list's reasons and its boolean cannot disagree. updateChangesFor can still ask for a
+// review because of changed files alone, which has no word here.
+func (c updateChanges) reviewReasons() []reviewReason {
+	var reasons []reviewReason
+
+	if len(c.AddedCapabilities) > 0 {
+		reasons = append(reasons, reviewReasonCapabilities)
+	}
+
+	if len(c.BackendSettings) > 0 {
+		reasons = append(reasons, reviewReasonBackend)
+	}
+
+	if c.AuthorChanged {
+		reasons = append(reasons, reviewReasonAuthor)
+	}
+
+	if c.SourceChanged {
+		reasons = append(reasons, reviewReasonSource)
+	}
+
+	return reasons
 }
 
 func hasExecCapability(capabilities []string) bool {

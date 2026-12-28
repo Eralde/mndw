@@ -198,11 +198,16 @@ const pendingUpdateSchema = z.object({
   entry: stagedEntrySchema,
 });
 
+/** The words the daemon uses to say why an update needs a review; `enums.json` pins them to the daemon. */
+export const reviewReasonWords = ['capabilities', 'backend', 'author', 'source'] as const;
+
 /** The update the stored repository index offers an approved plugin installed from the active repository. */
 const repositoryUpdateSchema = z.object({
   version: z.string(),
   /** Predicted from the index manifest; the answer to staging decides. */
   reviewRequired: z.boolean(),
+  /** Why, in `reviewReasonWords`. Any string is accepted: a word this page does not know must not fail the list. */
+  reasons: z.array(z.string()).optional(),
 });
 
 /** The repository withdrew the installed version. */

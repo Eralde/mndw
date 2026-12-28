@@ -106,6 +106,19 @@ describe('planUpdateAll', () => {
     ]);
     expect(plan.review.map((entry) => entry.name)).toEqual(['b', 'c']);
   });
+
+  it.each<[string, string[] | undefined, string[] | undefined]>([
+    ['keeps the reasons in the order sent', ['capabilities', 'author'], ['capabilities', 'author']],
+    ['shows a changed source beside another reason', ['capabilities', 'source'], ['capabilities', 'source']],
+    ['shows none when a newer daemon\'s word comes with another reason', ['author', 'a-newer-word'], undefined],
+    ['shows a changed source alone', ['source'], ['source']],
+    ['gives a row from an older daemon no reasons', undefined, undefined],
+  ])('%s', (_rule, sent, shown) => {
+    const item = plugin('a', {repositoryUpdate: {version: '1.1.0', reviewRequired: true, reasons: sent}});
+    const plan = planUpdateAll([{item, label: 'A'}]);
+
+    expect(plan.review[0]?.reasons).toEqual(shown);
+  });
 });
 
 describe('runUpdateAll', () => {

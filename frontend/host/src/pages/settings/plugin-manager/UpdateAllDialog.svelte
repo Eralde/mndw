@@ -1,7 +1,8 @@
 <script lang="ts">
 import {onDestroy, tick} from 'svelte';
 import {hostT} from '../../../services/host-i18n.svelte.js';
-import {type UpdateAllPlan, type UpdateAllRow, type UpdateAllSummary, summaryMessages} from './update-all.js';
+import {appState} from '../../../state/app.svelte.js';
+import {type UpdateAllPlan, type UpdateAllRow, type UpdateAllSummary, rowText, summaryMessages} from './update-all.js';
 
 interface Props {
   plan: UpdateAllPlan;
@@ -64,7 +65,7 @@ async function confirm(): Promise<void> {
     </p>
     <ul class="mndw-update-all__rows mndw-update-all__rows--plain">
       {#each plan.plain as row (row.name)}
-        <li>{hostT('settings.plugin-manager.update-all-row', {label: row.label, from: row.from, to: row.to})}</li>
+        <li>{rowText(row, hostT, appState.locale)}</li>
       {/each}
     </ul>
 
@@ -72,7 +73,7 @@ async function confirm(): Promise<void> {
       <p class="mndw-update-all__intro">{hostT('settings.plugin-manager.update-all-second-group')}</p>
       <ul class="mndw-update-all__rows mndw-update-all__rows--review">
         {#each plan.review as row (row.name)}
-          <li>{hostT('settings.plugin-manager.update-all-row', {label: row.label, from: row.from, to: row.to})}</li>
+          <li>{rowText(row, hostT, appState.locale)}</li>
         {/each}
       </ul>
     {/if}

@@ -7,11 +7,13 @@ import (
 )
 
 // repositoryUpdateView is the update the stored repository index offers for an installed plugin.
-// ReviewRequired predicts, from the index manifest, whether staging it will ask for a review. Staging decides:
-// the prediction only lets the host group rows before anything is downloaded.
+// ReviewRequired predicts, from the index manifest, whether staging it will ask for a review, and Reasons says why, in
+// the words of reviewReasons. Staging decides: the prediction only lets the host group rows and name the reasons
+// before anything is downloaded.
 type repositoryUpdateView struct {
-	Version        string `json:"version"`
-	ReviewRequired bool   `json:"reviewRequired"`
+	Version        string         `json:"version"`
+	ReviewRequired bool           `json:"reviewRequired"`
+	Reasons        []reviewReason `json:"reasons,omitempty"`
 }
 
 // withdrawnView tells that the repository withdrew the installed version, and why.
@@ -137,22 +139,23 @@ func (d *repositoryListData) offeredUpdate(record *state.Plugin, plugin *pluginr
 		return nil
 	}
 
-	return &repositoryUpdateView{
-		Version:        chosen.version.Version,
-		ReviewRequired: d.reviewRequired(record, plugin, newManifest),
-	}
+	view := &repositoryUpdateView{Version: chosen.version.Version}
+	view.ReviewRequired, view.Reasons = d.review(record, plugin, newManifest)
+
+	return view
 }
 
-// reviewRequired applies the manifest and origin part of the update review rule to what the index declares.
-func (d *repositoryListData) reviewRequired(record *state.Plugin, plugin *pluginrepo.Plugin, newManifest *manifest.Manifest) bool {
+// review applies the manifest and origin part of the update review rule to what the index declares. An installed
+// manifest that cannot be read asks for a review without a reason; the list skips such a plugin before it gets here.
+func (d *repositoryListData) review(record *state.Plugin, plugin *pluginrepo.Plugin, newManifest *manifest.Manifest) (bool, []reviewReason) {
 	oldManifest, err := manifest.Validate(record.Manifest)
 
 	if err != nil {
-		return true
+		return true, nil
 	}
 
 	newOrigin := &state.PluginOrigin{KeyID: d.signingKeyID, AuthorID: plugin.Author.ID}
 	changes, _ := declaredChanges(oldManifest, record.Origin, newManifest, newOrigin)
 
-	return changes.NeedsApproval
+	return changes.NeedsApproval, changes.reviewReasons()
 }

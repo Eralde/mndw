@@ -97,6 +97,52 @@ describe('UpdateAllDialog', () => {
     void unmount(component);
   });
 
+  it.each<[string, string[]]>([
+    ['en', [
+      'Charlie: 1.0.0 → 1.1.0',
+      'Delta: 1.0.0 → 1.1.0 — the author changed',
+      'Echo: 1.0.0 → 1.1.0 — adds capabilities, changes backend settings',
+      'Foxtrot: 1.0.0 → 1.1.0 — adds capabilities, changes backend settings, the author changed',
+      'Golf: 1.0.0 → 1.1.0 — adds capabilities, the repository key changed',
+    ]],
+    ['ru', [
+      'Charlie: 1.0.0 → 1.1.0',
+      'Delta: 1.0.0 → 1.1.0 — сменился автор',
+      'Echo: 1.0.0 → 1.1.0 — добавляет возможности, меняет настройки бэкенда',
+      'Foxtrot: 1.0.0 → 1.1.0 — добавляет возможности, меняет настройки бэкенда, сменился автор',
+      'Golf: 1.0.0 → 1.1.0 — добавляет возможности, сменился ключ репозитория',
+    ]],
+  ])(
+    'puts the reasons after the name in %s, as a list of the language, in the row\'s own item',
+    async (locale, rows) => {
+      await setLocale(locale);
+
+      const reviewRow = (label: string, reasons?: UpdateAllRow['reasons']): UpdateAllRow => ({
+        ...row(label.toLowerCase(), label),
+        ...(reasons === undefined ? {} : {reasons}),
+      });
+      const {target, component} = mountDialog({
+        plan: {
+          plain: [],
+          review: [
+            reviewRow('Charlie'),
+            reviewRow('Delta', ['author']),
+            reviewRow('Echo', ['capabilities', 'backend']),
+            reviewRow('Foxtrot', ['capabilities', 'backend', 'author']),
+            reviewRow('Golf', ['capabilities', 'source']),
+          ],
+        },
+      });
+
+      const items = Array.from(target.querySelectorAll('.mndw-update-all__rows--review > li'))
+        .map((item) => item.textContent?.replace(/\s+/g, ' ').trim());
+
+      expect(items).toEqual(rows);
+
+      void unmount(component);
+    },
+  );
+
   it('omits the review group when nothing needs a review', () => {
     const {target, component} = mountDialog({plan: {plain: plan.plain, review: []}});
 

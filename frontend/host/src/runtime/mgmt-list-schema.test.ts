@@ -302,7 +302,7 @@ describe('repository data on a list entry', () => {
   const registryEntry = {...widgetEntry, source: 'registry', origin};
 
   it('decodes the offered update and the withdrawn mark, and omits them when absent', () => {
-    const repositoryUpdate = {version: '1.1.0', reviewRequired: true};
+    const repositoryUpdate = {version: '1.1.0', reviewRequired: true, reasons: ['capabilities', 'a-newer-word']};
     const withdrawn = {reason: 'Corrupts the saved settings', security: false};
     const decoded = decodeMgmtListEntry({...registryEntry, repositoryUpdate, withdrawn});
 

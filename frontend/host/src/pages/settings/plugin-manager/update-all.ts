@@ -1,7 +1,26 @@
+import {normalizeFormatterLocale} from '@mndw/sdk-internal/i18n-format';
+
+import type {reviewReasonWords} from '../../../runtime/mgmt-list-schema.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {MgmtError, type UploadResult} from '../../../services/mgmt-client.js';
 
 const KEY = 'settings.plugin-manager.update-all';
+
+/**
+ * The short text after a name for each word the daemon sends. A list shows only when every word in it has a text here:
+ * a part of the reasons would read as all of them. A word a newer daemon adds leaves the row without reasons. A word
+ * the contract gains or renames fails the type check here.
+ */
+const REASON_TEXT_KEYS = {
+  capabilities: `${KEY}-reason-capabilities`,
+  backend: `${KEY}-reason-backend`,
+  author: `${KEY}-reason-author`,
+  source: `${KEY}-reason-source`,
+} as const satisfies Record<(typeof reviewReasonWords)[number], string>;
+
+type KnownReason = keyof typeof REASON_TEXT_KEYS;
+
+const isKnownReason = (word: string): word is KnownReason => Object.hasOwn(REASON_TEXT_KEYS, word);
 
 /** One plugin the dialog names: its list label and the versions the person saw. */
 export interface UpdateAllRow {
@@ -9,6 +28,8 @@ export interface UpdateAllRow {
   label: string;
   from: string;
   to: string;
+  /** Why the update needs a review, in the order the daemon sent; absent unless every reason has a text. */
+  reasons?: KnownReason[];
 }
 
 export interface UpdateAllPlan {
@@ -30,10 +51,13 @@ export function planUpdateAll(entries: readonly {item: PluginListEntry; label: s
       continue;
     }
 
-    const row = {name: item.name, label, from: item.version, to: item.repositoryUpdate.version};
+    const row: UpdateAllRow = {name: item.name, label, from: item.version, to: item.repositoryUpdate.version};
 
     if (item.repositoryUpdate.reviewRequired || item.pendingUpdate !== undefined) {
-      plan.review.push(row);
+      const sent = item.repositoryUpdate.reasons ?? [];
+      const reasons = sent.every(isKnownReason) ? sent : [];
+
+      plan.review.push(reasons.length > 0 ? {...row, reasons} : row);
     } else {
       plan.plain.push(row);
     }
@@ -235,6 +259,21 @@ export async function runUpdateAll(
 }
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
+
+/** A row of the dialog: the name and versions, and the reasons after them when the row has any. */
+export function rowText(row: UpdateAllRow, t: Translate, locale: string): string {
+  const values = {label: row.label, from: row.from, to: row.to};
+
+  if (row.reasons === undefined) {
+    return t(`${KEY}-row`, values);
+  }
+
+  // A list in the language's own way ("a, b and c"), not the texts glued together.
+  const reasons = new Intl.ListFormat(normalizeFormatterLocale(locale), {style: 'narrow', type: 'conjunction'})
+    .format(row.reasons.map((reason) => t(REASON_TEXT_KEYS[reason])));
+
+  return t(`${KEY}-row-reasons`, {...values, reasons});
+}
 
 /** The summary as the sentences the dialog and the closing notice show, in the order a person reads them. */
 export function summaryMessages(

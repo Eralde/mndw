@@ -641,6 +641,7 @@ func TestWireEnumsMatchContract(t *testing.T) {
 		RuntimeReason                 []string `json:"runtimeReason"`
 		ActivationBlockerReason       []string `json:"activationBlockerReason"`
 		ActivationBlockerPrerequisite []string `json:"activationBlockerPrerequisite"`
+		ReviewReason                  []string `json:"reviewReason"`
 		ErrorCodes                    []string `json:"errorCodes"`
 	}
 
@@ -658,6 +659,7 @@ func TestWireEnumsMatchContract(t *testing.T) {
 		{filepath.Join("..", "backend"), "BackendStateReason", enums.RuntimeReason},
 		{filepath.Join("..", "backend"), "BlockerReason", enums.ActivationBlockerReason},
 		{filepath.Join("..", "backend"), "BlockerPrerequisite", enums.ActivationBlockerPrerequisite},
+		{".", "reviewReason", enums.ReviewReason},
 	} {
 		declared := declaredStringConsts(t, tc.dir, tc.typeName)
 

@@ -14,14 +14,34 @@ type ValidatedCommand struct {
 	Path string
 }
 
+// CommandProblem says why a command file cannot be run, in words for the author of the plugin. The wording is the
+// CLI's where it has one (`tooling/cli/src/remove-command.ts`).
+type CommandProblem struct {
+	Command string
+	Reason  string
+}
+
+func (p *CommandProblem) Error() string {
+	return fmt.Sprintf("command %q cannot be run: %s", p.Command, p.Reason)
+}
+
 func ValidateCommand(pluginDir, relative string) (ValidatedCommand, error) {
 	return validateCommand(pluginDir, relative, commandRules{})
 }
 
-// ValidateCommandForStaging checks command paths and shebangs before an upload is installed. Staged commands are not
-// executable yet, so this skips only the executable-bit requirement.
+// ValidateCommandForStaging checks command paths, shebangs and the kind of file (CheckCommandHead) before an update
+// is staged. Staged
+// commands are not executable yet, so this skips only the executable-bit requirement.
 func ValidateCommandForStaging(pluginDir, relative string) (ValidatedCommand, error) {
-	return validateCommand(pluginDir, relative, commandRules{allowNonExecutable: true})
+	return validateCommand(pluginDir, relative, commandRules{allowNonExecutable: true, requireFormat: true})
+}
+
+// ValidateCommandForApproval is ValidateCommand for the moment a plugin's files are accepted on the device, after its
+// packages are installed: the same checks plus the kind of file (CheckCommandHead). The upload checks the same bytes
+// before it extracts anything. ValidateCommand, which runs when a plugin is used, does not ask for it, so a plugin that
+// is already installed is not refused for a file it had before.
+func ValidateCommandForApproval(pluginDir, relative string) (ValidatedCommand, error) {
+	return validateCommand(pluginDir, relative, commandRules{requireFormat: true})
 }
 
 // validateBuiltinCommand permits the trusted dev-only builtin root symlink used by `mndw dev`.
@@ -36,10 +56,18 @@ func validateHostScript(pluginDir, relative string, allowRootSymlink bool) (Vali
 	return validateCommand(pluginDir, relative, commandRules{allowRootSymlink: allowRootSymlink, script: true})
 }
 
+// ValidateHostScript is the check the supervisor makes of a Lua backend's script when it starts the plugin. An
+// approval or an upload makes the same check, so a script that the host reads is not held to the rules of a program.
+func ValidateHostScript(pluginDir, relative string) (ValidatedCommand, error) {
+	return validateHostScript(pluginDir, relative, false)
+}
+
 type commandRules struct {
 	allowRootSymlink   bool
 	allowNonExecutable bool
 	script             bool
+	// requireFormat holds the file to CheckCommandHead: a #! script the device can read, or an ELF program.
+	requireFormat bool
 }
 
 func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedCommand, error) {
@@ -126,74 +154,138 @@ func validateCommand(pluginDir, relative string, rules commandRules) (ValidatedC
 		_ = file.Close()
 	}()
 
-	if err := validateShebang(file, relative); err != nil {
+	if err := validateShebang(file, relative, rules.requireFormat); err != nil {
 		return ValidatedCommand{}, err
 	}
 
 	return ValidatedCommand{Path: filepath.Join(root, relPath)}, nil
 }
 
-const maxShebangBytes = 4096
+const (
+	// CommandHeadBytes is how much of a command file's start CheckCommandHead needs: the longest #! line the kernel
+	// reads.
+	CommandHeadBytes = 4096
+	// ELFMagic starts every ELF program, and ELFHeaderLength is the part of the header the architecture check reads,
+	// through e_machine. A shorter file is cut off and cannot be a program.
+	ELFMagic        = "\x7fELF"
+	ELFHeaderLength = 20
 
-func validateShebang(file *os.File, relative string) error {
-	prefix := make([]byte, 2)
-	read, err := io.ReadFull(file, prefix)
+	neitherReason = "it is neither a script that starts with #! (for example #!/bin/sh) nor a program built for the device"
+)
+
+// CheckCommandHead is the one rule for what kind of file a command is, read from the file's first bytes: a script
+// whose #! line the device can use, or an ELF program. head is the start of the file, at most CommandHeadBytes long (a
+// shorter file is passed whole). It looks at bytes only: whether the interpreter is installed is a question for the
+// device, answered later. A plugin that is already installed is not held to it, see ValidateCommand.
+func CheckCommandHead(head []byte, relative string) error {
+	if !bytes.HasPrefix(head, []byte("#!")) {
+		if len(head) >= ELFHeaderLength && bytes.HasPrefix(head, []byte(ELFMagic)) {
+			return nil
+		}
+
+		return &CommandProblem{Command: relative, Reason: neitherReason}
+	}
+
+	if _, reason := shebangLine(head, true); reason != "" {
+		return &CommandProblem{Command: relative, Reason: reason}
+	}
+
+	return nil
+}
+
+// shebangLine parses the #! line at the start of head and returns the program that must exist, or the reason the
+// line cannot work. strict adds what only a new plugin is held to: the program is an absolute path (the kernel does
+// not search PATH) and the line does not end with a carriage return (the kernel would take it for part of the name).
+func shebangLine(head []byte, strict bool) (interpreter, reason string) {
+	lineEnd := bytes.IndexByte(head, '\n')
+
+	if lineEnd < 0 && len(head) >= CommandHeadBytes {
+		return "", "its first line is longer than 4096 bytes"
+	}
+
+	line := string(head)
+
+	if lineEnd >= 0 {
+		line = line[:lineEnd]
+	}
+
+	if strict && strings.HasSuffix(line, "\r") {
+		return "", "its #! line ends with a Windows line break (CR LF), which the device reads as part of the program name"
+	}
+
+	fields := strings.Fields(strings.TrimSpace(strings.TrimPrefix(line, "#!")))
+
+	if len(fields) == 0 {
+		return "", "its first line has no program after #!"
+	}
+
+	interpreter = fields[0]
+
+	if interpreter == "/usr/bin/env" || interpreter == "/bin/env" {
+		if len(fields) != 2 || strings.ContainsAny(fields[1], `/\\`) {
+			return "", `its #! line must be "#!/usr/bin/env name" with one program name`
+		}
+
+		return fields[1], ""
+	}
+
+	if !filepath.IsAbs(interpreter) && (strict || strings.Contains(interpreter, "/")) {
+		return "", fmt.Sprintf("its #! line names %q, which is not an absolute path such as /bin/sh", interpreter)
+	}
+
+	return interpreter, ""
+}
+
+// validateShebang checks the start of a command file. Without requireFormat it is the check a plugin faces every time
+// it is used: only a #! line is looked at, and a file of any other kind passes. With it the file must also pass
+// CheckCommandHead.
+func validateShebang(file *os.File, relative string, requireFormat bool) error {
+	head := make([]byte, CommandHeadBytes)
+	read, err := io.ReadFull(file, head[:2])
+
 	if err != nil {
-		if read < len(prefix) && (err == io.EOF || err == io.ErrUnexpectedEOF) {
+		if read < 2 && (err == io.EOF || err == io.ErrUnexpectedEOF) {
+			if requireFormat {
+				return CheckCommandHead(head[:read], relative)
+			}
+
 			return nil
 		}
 
 		return fmt.Errorf("read command: %w", err)
 	}
 
-	if !bytes.Equal(prefix, []byte("#!")) {
+	script := bytes.HasPrefix(head, []byte("#!"))
+
+	if !script && !requireFormat {
 		return nil
 	}
 
-	shebang := make([]byte, maxShebangBytes)
-
-	copy(shebang, prefix)
-
-	read, err = io.ReadFull(file, shebang[len(prefix):])
+	more, err := io.ReadFull(file, head[2:])
 	if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
 		return fmt.Errorf("read command: %w", err)
 	}
 
-	shebang = shebang[:len(prefix)+read]
-	lineEnd := bytes.IndexByte(shebang, '\n')
+	head = head[:2+more]
 
-	if lineEnd < 0 && len(shebang) == maxShebangBytes {
-		return fmt.Errorf("read command: shebang line too long")
-	}
-
-	line := string(shebang)
-
-	if lineEnd >= 0 {
-		line = line[:lineEnd]
-	}
-
-	fields := strings.Fields(strings.TrimSpace(strings.TrimPrefix(line, "#!")))
-
-	if len(fields) == 0 {
-		return fmt.Errorf("command has empty shebang: %q", relative)
-	}
-
-	interpreter := fields[0]
-
-	if interpreter == "/usr/bin/env" || interpreter == "/bin/env" {
-		if len(fields) != 2 || strings.ContainsAny(fields[1], `/\\`) {
-			return fmt.Errorf("command has invalid env shebang: %q", relative)
+	if requireFormat {
+		if err := CheckCommandHead(head, relative); err != nil {
+			return err
 		}
-
-		interpreter = fields[1]
 	}
 
-	if !filepath.IsAbs(interpreter) && strings.Contains(interpreter, "/") {
-		return fmt.Errorf("command has invalid interpreter path: %q", relative)
+	if !script {
+		return nil
+	}
+
+	interpreter, reason := shebangLine(head, false)
+
+	if reason != "" {
+		return &CommandProblem{Command: relative, Reason: reason}
 	}
 
 	if _, err := exec.LookPath(interpreter); err != nil {
-		return fmt.Errorf("command interpreter unavailable: %w", err)
+		return &CommandProblem{Command: relative, Reason: fmt.Sprintf("the program %q on its #! line is not installed on the device", interpreter)}
 	}
 
 	return nil

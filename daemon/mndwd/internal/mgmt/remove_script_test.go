@@ -1,7 +1,10 @@
 package mgmt
 
 import (
+	"archive/zip"
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -226,7 +229,8 @@ func TestRepeatedDeleteDoesNotRunTheScriptAgain(t *testing.T) {
 		}
 	})
 
-	for _, stored := range []string{removalCleanupStarted, string(backend.CleanupTimeout)} {
+	// The stored result of a script that mndwd's stop ended is failed: it counts like any other result.
+	for _, stored := range []string{removalCleanupStarted, string(backend.CleanupTimeout), string(backend.CleanupFailed)} {
 		t.Run("after a restart that found the mark "+stored, func(t *testing.T) {
 			h := newScriptHarness(t)
 
@@ -581,6 +585,251 @@ func TestStagedUpdateWithAnUnrunnableRemovalScriptIsRefused(t *testing.T) {
 	}
 }
 
+// mndwd's stop ends the script and the run reports failed. The delete then stops at the "still current" check: files
+// and data stay, the record keeps its removal mark and the stored result, and the next delete does not run the script
+// again but finishes the removal.
+func TestDeleteStoppedWhileTheScriptRunsKeepsThePluginAndFinishesAtTheNextDelete(t *testing.T) {
+	h := newScriptHarness(t)
+	ctx, stop := context.WithCancel(context.Background())
+	pluginDir := filepath.Join(h.cfg.UserPluginsDir, "svc")
+
+	h.runtime.deleteContext = ctx
+	h.runtime.removeResult = backend.RemoveCommandResult{Status: backend.CleanupFailed, ExitCode: -1, Err: context.Canceled}
+	h.runtime.removeHook = func(backend.RemoveCommandSpec) { stop() }
+
+	resp := postDelete(t, h.srv, "svc", false)
+
+	_ = resp.Body.Close()
+
+	if resp.StatusCode < 400 {
+		t.Fatalf("a delete that was stopped answered %d, want an error", resp.StatusCode)
+	}
+
+	record, exists := h.store.Get("svc")
+
+	if !exists || !record.RemovalPending || record.Enabled || record.RemovalCleanup != string(backend.CleanupFailed) {
+		t.Fatalf("record after the stop = %+v (exists %t), want removal pending, off, result failed", record, exists)
+	}
+
+	if !fileExists(filepath.Join(pluginDir, "backend", "remove.sh")) || !fileExists(filepath.Join(h.runtime.dataRoot, "svc", "data.json")) {
+		t.Fatal("a stopped delete removed the plugin's files or data")
+	}
+
+	h.runtime.deleteContext = nil
+	h.runtime.removeHook = nil
+
+	answer := decodeDeleteAnswer(t, postDelete(t, h.srv, "svc", false), http.StatusOK)
+
+	if len(h.runtime.removeCalls) != 1 || answer["removeScript"] != "failed" {
+		t.Fatalf("script runs = %d, answer = %v, want one run over both deletes and removeScript failed", len(h.runtime.removeCalls), answer)
+	}
+
+	if _, exists := h.store.Get("svc"); exists || fileExists(pluginDir) || fileExists(filepath.Join(h.runtime.dataRoot, "svc")) {
+		t.Fatal("the second delete did not finish the removal")
+	}
+}
+
+// A stop that arrives while the plugin's backend is still being stopped means the script never started: no mark is
+// written, so the next delete runs it once.
+func TestDeleteStoppedBeforeTheScriptStartsLeavesItsRunForTheNextDelete(t *testing.T) {
+	h := newScriptHarness(t)
+	ctx, stop := context.WithCancel(context.Background())
+
+	h.runtime.deleteContext = ctx
+	h.runtime.stopHook = stop
+
+	resp := postDelete(t, h.srv, "svc", false)
+
+	_ = resp.Body.Close()
+
+	if resp.StatusCode < 400 {
+		t.Fatalf("a delete that was stopped answered %d, want an error", resp.StatusCode)
+	}
+
+	if record, exists := h.store.Get("svc"); !exists || record.RemovalCleanup != "" || !record.RemovalPending {
+		t.Fatalf("record after the stop = %+v (exists %t), want removal pending and no mark", record, exists)
+	}
+
+	if len(h.runtime.removeCalls) != 0 {
+		t.Fatalf("script runs = %d, want none", len(h.runtime.removeCalls))
+	}
+
+	h.runtime.deleteContext = nil
+	h.runtime.stopHook = nil
+
+	answer := decodeDeleteAnswer(t, postDelete(t, h.srv, "svc", false), http.StatusOK)
+
+	if len(h.runtime.removeCalls) != 1 || answer["removeScript"] != "done" {
+		t.Fatalf("script runs = %d, answer = %v, want the script to run once at the next delete", len(h.runtime.removeCalls), answer)
+	}
+}
+
+// refusedUpload decodes the answer of a refused request: the code, the short message and the detail that the dashboard
+// puts after its own sentence.
+func refusedUpload(t *testing.T, resp *http.Response) (code, message, detail string) {
+	t.Helper()
+
+	defer func() { _ = resp.Body.Close() }()
+
+	body, _ := io.ReadAll(resp.Body)
+
+	t.Logf("answer: %d %s", resp.StatusCode, body)
+
+	var answer struct {
+		Error struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			Detail  string `json:"detail"`
+		} `json:"error"`
+	}
+
+	if resp.StatusCode != http.StatusBadRequest || json.Unmarshal(body, &answer) != nil {
+		t.Fatalf("status = %d, body = %s, want a 400 with an error", resp.StatusCode, body)
+	}
+
+	return answer.Error.Code, answer.Error.Message, answer.Error.Detail
+}
+
+// A removal script that is neither a script the device can read nor a program is refused before anything is
+// extracted, for a first upload as for an update, and the detail says what is wrong with which file. The approval
+// checks again.
+func TestAScriptThatIsNeitherScriptNorProgramIsRefusedAtTheUpload(t *testing.T) {
+	tests := []struct {
+		name   string
+		script string
+		detail string
+	}{
+		{name: "text", script: "echo no interpreter line\n", detail: `command "backend/remove.sh" cannot be run: it is neither a script that starts with #!`},
+		{name: "no absolute path", script: "#!sh\necho x\n", detail: `its #! line names "sh", which is not an absolute path such as /bin/sh`},
+		{name: "Windows line break", script: "#!/bin/sh\r\necho x\n", detail: "Windows line break"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			archive := func(version string) []byte { return removeScriptArchive(t, version, test.script) }
+
+			t.Run("first upload", func(t *testing.T) {
+				runtime := &lifecycleTestRuntime{}
+				srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
+				runtime.store = store
+
+				code, message, detail := refusedUpload(t, upload(t, srv, archive("1.0.0")))
+
+				if code != "MANIFEST_INVALID" || message != "backend command cannot be run" || !strings.Contains(detail, test.detail) {
+					t.Fatalf("answer = %s, %q, %q, want MANIFEST_INVALID and a detail with %q", code, message, detail, test.detail)
+				}
+
+				if _, exists := store.Get("svc"); exists || fileExists(filepath.Join(cfg.StagingDir, "svc")) {
+					t.Fatal("a refused upload left a record or files")
+				}
+			})
+
+			t.Run("update", func(t *testing.T) {
+				h := newScriptHarness(t)
+
+				if code, _, detail := refusedUpload(t, upload(t, h.srv, archive("2.0.0"))); code != "MANIFEST_INVALID" || !strings.Contains(detail, test.detail) {
+					t.Fatalf("code = %s, detail = %q, want MANIFEST_INVALID and %q", code, detail, test.detail)
+				}
+
+				if record, _ := h.store.Get("svc"); record.PendingUpdate != nil {
+					t.Fatalf("a refused update left a staged update: %+v", record.PendingUpdate)
+				}
+			})
+		})
+	}
+}
+
+// A refused upload happens before the files of an older pending upload of the same name are replaced.
+func TestARefusedUploadKeepsTheFilesOfAnOlderPendingUpload(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	_ = upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body.Close()
+
+	refusedUpload(t, upload(t, srv, removeScriptArchive(t, "2.0.0", "echo text\n")))
+
+	script, err := os.ReadFile(filepath.Join(cfg.StagingDir, "svc", "backend", "remove.sh"))
+	record, _ := store.Get("svc")
+
+	if err != nil || string(script) != "#!/bin/sh\n" || record.Version != "1.0.0" {
+		t.Fatalf("pending upload after a refused one: script %q (%v), version %q, want the first upload untouched", script, err, record.Version)
+	}
+}
+
+// The approval keeps its own check: a script that was changed in the upload folder after the upload is refused, with
+// the reason in the detail, and the plugin stays pending. An interpreter that is not installed is such a reason too.
+func TestApprovalRefusesAScriptThatCannotRun(t *testing.T) {
+	tests := []struct {
+		name   string
+		script string
+		detail string
+	}{
+		{name: "text", script: "echo text\n", detail: "it is neither a script that starts with #!"},
+		{name: "interpreter that is not installed", script: "#!/no/such/interpreter\n", detail: `the program "/no/such/interpreter" on its #! line is not installed on the device`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			runtime := &lifecycleTestRuntime{}
+			srv, store, _, cfg := newLifecycleHarness(t, runtime, nil)
+			runtime.store = store
+
+			_ = upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body.Close()
+
+			if err := os.WriteFile(filepath.Join(cfg.StagingDir, "svc", "backend", "remove.sh"), []byte(test.script), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			code, message, detail := refusedUpload(t, postName(t, srv, "/api/mgmt/approve", "svc"))
+
+			if code != "MANIFEST_INVALID" || message != "backend command cannot be run" || !strings.Contains(detail, test.detail) {
+				t.Fatalf("answer = %s, %q, %q, want MANIFEST_INVALID and a detail with %q", code, message, detail, test.detail)
+			}
+
+			if record, _ := store.Get("svc"); record.Approval != state.ApprovalPending || record.Enabled {
+				t.Fatalf("record after the refused approval = %+v, want it pending and off", record)
+			}
+		})
+	}
+}
+
+// A Lua backend's script is read by the host and never run, so it has no #! line and the rule for programs does not
+// apply to it, at the upload (archive and staging) or at the approval. The exemption is for that one script: a removal
+// script of a Lua plugin is held to the rule.
+func TestTheKindOfFileRuleLeavesALuaScriptAlone(t *testing.T) {
+	dir := t.TempDir()
+	lua := manifest.Backend{Kind: manifest.BackendKindService, Runtime: manifest.BackendRuntimeEmbeddedLua, Command: "backend/main.lua"}
+	withRemoval := lua
+
+	withRemoval.RemoveCommand = "backend/remove.sh"
+
+	files := map[string]string{"backend/main.lua": "return {}\n", "backend/remove.sh": "echo text\n"}
+	zipped := makeZip(t, files)
+	archive, err := zip.NewReader(bytes.NewReader(zipped), int64(len(zipped)))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	writeUpdateTree(t, dir, files)
+
+	checks := map[string]func(*manifest.Manifest) *httpx.APIError{
+		"archive":  func(m *manifest.Manifest) *httpx.APIError { return checkCommandFiles(archive, m) },
+		"staging":  func(m *manifest.Manifest) *httpx.APIError { return validateCommandsAtStaging(dir, m) },
+		"approval": func(m *manifest.Manifest) *httpx.APIError { return validateCommands(dir, m) },
+	}
+
+	for name, check := range checks {
+		if apiErr := check(&manifest.Manifest{Backend: lua}); apiErr != nil {
+			t.Fatalf("%s refused a Lua script: %+v", name, apiErr)
+		}
+
+		if apiErr := check(&manifest.Manifest{Backend: withRemoval}); apiErr == nil {
+			t.Fatalf("%s accepted a plain-text removal script of a Lua plugin", name)
+		}
+	}
+}
+
 // The daemon's stop, a plugin's restart or its disable reach no code that starts the script: the one call to the
 // runner is in the delete step. A second caller would have to be added on purpose, together with a change here.
 func TestOnlyTheDeleteStepCallsTheRemovalScriptRunner(t *testing.T) {
@@ -856,7 +1105,7 @@ func TestFirstApprovalRefusesAScriptThatCannotStartAndLeavesThePluginPending(t *
 
 	t.Logf("approve answer: %d %s", resp.StatusCode, body)
 
-	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "backend command failed static validation") ||
+	if resp.StatusCode != http.StatusBadRequest || !strings.Contains(string(body), "backend command cannot be run") ||
 		!strings.Contains(string(body), "backend/remove.sh") {
 		t.Fatalf("approve status = %d, body = %s, want 400 naming the script", resp.StatusCode, body)
 	}

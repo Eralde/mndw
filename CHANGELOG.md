@@ -143,6 +143,9 @@ A part with nothing in it is left out.
 - `ctx.device.domain.clients` can also read and change how a client uses the internet: the default policy, a policy, as
   the segment, by schedule, or no internet. See `access` in `settings()` and `apply()`, and `accessOptions()` for the
   list of choices.
+- `ctx.device.domain.clients` can also read and change a client's traffic priority and speed limit: `priority` and
+  `speedLimitKbps` in `settings()`, the `priority` and `speed-limit` changes in `apply()`, and the choices in
+  `priorities` and `speedLimitRange`.
 - `ctx.device.domain.policies`: `bind-host` with a policy, the default policy or no internet now also removes the
   client's schedule. "As the segment" keeps it.
 - `ctx.device.domain.mws` gives a plugin the extenders of a Mesh Wi-Fi system and the controller, read once for all
@@ -170,6 +173,9 @@ A part with nothing in it is left out.
   and `mndw zip` check the file, and warn when a shell script runs a recursive `rm` or does not turn on `set -u`; the
   exit code and the archive do not change. mndw 0.8 and older refuse a plugin that declares it. See
   [Removal script](https://eralde.github.io/mndw/guides/removal-script).
+- mndw refuses an upload whose backend command, route command or removal script cannot run, and says which file it is
+  and why: it needs a `#!` line with the full path of a program, or it must be an ELF program. Plugins that are already
+  installed keep working as before, and Lua scripts are not affected.
 
 - `PluginStorageError` and `pluginStorageLimits` are exported from `@mndw/sdk`. `createTestPluginStorage({entries,
   limits})` in `@mndw/sdk/testing` makes a test storage with values and, with `limits: 'device'`, the limits of the

@@ -85,6 +85,7 @@ type Runtime struct {
 	lifecycleObserver LifecycleObserver
 	hooks             runtimeTestHooks
 	removeCommand     RemoveCommandConfig
+	removeRuns        removeRuns
 	childPath         string
 }
 
@@ -323,12 +324,19 @@ func (r *Runtime) BeginPlatformMaintenance(ctx context.Context) error {
 func (r *Runtime) Shutdown(ctx context.Context) error {
 	r.supervisor.beginPlatformMaintenance()
 
+	// A removal script runs in its own session and would outlive the daemon, so it is ended here, at the same time
+	// as the services, and waited for within the same limit. With no script running this adds nothing.
+	scripts := r.removeRuns.stop()
 	pluginIDs := r.supervisor.runningPluginIDs()
 	err := r.supervisor.stopAll(ctx, core.ShutdownReasonStop)
 	if err == nil {
 		for _, pluginID := range pluginIDs {
 			r.lifecycleObserver(LifecycleEvent{Plugin: pluginID, State: LifecycleStopped, Reason: LifecycleReasonShutdown})
 		}
+	}
+
+	if scriptErr := waitRemoveRuns(ctx, scripts); scriptErr != nil {
+		err = errors.Join(err, scriptErr)
 	}
 
 	return err

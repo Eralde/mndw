@@ -74,6 +74,14 @@ func (h *pluginsAPI) runRemovalScript(
 		return backend.CleanupFailed
 	}
 
+	// A stop of mndwd that arrived before the script could start leaves the mark empty: the script never ran, so the
+	// next delete may run it. The delete stops at its next check anyway.
+	if err := ctx.Err(); err != nil {
+		h.logger.Warn("plugin removal script not run: the delete was stopped first", "plugin", name, "error", err)
+
+		return backend.CleanupFailed
+	}
+
 	// The mark reaches the disk before the script starts, so a script that stops mndwd cannot make the next delete
 	// run it again. If the mark cannot be written, the script does not run.
 	if err := h.setRemovalCleanup(name, removalCleanupStarted); err != nil {

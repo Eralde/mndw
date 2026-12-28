@@ -409,3 +409,131 @@ func TestExecRunnerHeldOutput(t *testing.T) {
 		})
 	}
 }
+
+// blockedResponseWriter is a client that has stopped reading: the first write of the answer does not return until
+// the test releases it.
+type blockedResponseWriter struct {
+	header  http.Header
+	reached chan struct{}
+	release chan struct{}
+}
+
+func (w *blockedResponseWriter) Header() http.Header { return w.header }
+
+func (w *blockedResponseWriter) WriteHeader(int) {}
+
+func (w *blockedResponseWriter) Write(data []byte) (int, error) {
+	close(w.reached)
+
+	<-w.release
+
+	return len(data), nil
+}
+
+// A delete waits for the processes of a plugin's exec calls, not for their clients. A call whose process has ended is
+// over for that wait, but it keeps its slot until the answer is written: a stalled client must not make it possible to
+// start more processes than the limits allow, or to hold more answers in memory.
+func TestExecCallWhoseClientDoesNotReadIsIdleForADeleteButKeepsItsSlot(t *testing.T) {
+	dir := t.TempDir()
+	command := filepath.Join(dir, "route.sh")
+
+	if err := os.WriteFile(command, []byte("#!/bin/sh\nprintf 'Status: 200\\r\\n\\r\\nanswer'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir(), Limits: Limits{MaxConcurrentExecPerPlugin: 1}})
+	reservation, _ := runtime.TryAcquireExec("demo")
+	writer := &blockedResponseWriter{header: http.Header{}, reached: make(chan struct{}), release: make(chan struct{})}
+	served := make(chan struct{})
+
+	go func() {
+		defer close(served)
+
+		defer reservation.Release()
+
+		_ = runtime.ServeExec(context.Background(), ExecRequest{PluginID: "demo", RouteID: "x", Dir: dir, Command: command}, writer, reservation)
+	}()
+
+	// The answer is written after the process has ended, so the writer being reached means the process is gone.
+	<-writer.reached
+
+	ended, cancel := context.WithCancel(context.Background())
+
+	cancel()
+
+	if !runtime.WaitExecIdle(ended, "demo") {
+		t.Fatal("a call whose process has ended still holds up the wait of a delete")
+	}
+
+	if _, admitted := runtime.TryAcquireExec("demo"); admitted || runtime.Limits().CurrentExec != 1 {
+		t.Fatalf("a stalled answer must keep its slot: admitted another call = %t, current = %d", admitted, runtime.Limits().CurrentExec)
+	}
+
+	close(writer.release)
+	<-served
+
+	if runtime.Limits().CurrentExec != 0 {
+		t.Fatalf("current exec calls after the answer = %d, want 0", runtime.Limits().CurrentExec)
+	}
+}
+
+// After the time limit a delete still waits for the group's grace and the KILL: a background process that ignored
+// TERM and does not hold the output can write for that long. The run ends with the whole of it, not with the leader.
+func TestWaitExecIdleOutlastsTheGraceOfAGroupAfterTheTimeLimit(t *testing.T) {
+	dir := t.TempDir()
+	command := filepath.Join(dir, "route.sh")
+	pidFile := filepath.Join(dir, "holder.pid")
+	script := fmt.Sprintf(`#!/bin/sh
+%s=group %s=%s %s -test.run=^TestExecOutputHolderHelper$ >/dev/null 2>&1 </dev/null &
+while [ ! -s %s ]; do sleep 0.01; done
+exec sleep 30
+`, execOutputHolderEnv, execOutputHolderPIDEnv, shellQuoteForExecTest(pidFile), shellQuoteForExecTest(os.Args[0]), shellQuoteForExecTest(pidFile))
+
+	if err := os.WriteFile(command, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { killExecOutputHolder(pidFile) })
+
+	const limit = 200 * time.Millisecond
+
+	runtime := NewRuntime(RuntimeConfig{
+		RuntimeRoot: t.TempDir(),
+		Exec:        ExecRunnerConfig{Timeout: limit, KillGrace: limit},
+	})
+	reservation, _ := runtime.TryAcquireExec("demo")
+	started := time.Now()
+	served := make(chan struct{})
+
+	go func() {
+		defer close(served)
+
+		_ = runtime.ServeExec(context.Background(), ExecRequest{PluginID: "demo", RouteID: "x", Dir: dir, Command: command}, httptest.NewRecorder(), reservation)
+	}()
+
+	patience, giveUp := context.WithTimeout(context.Background(), 10*time.Second)
+
+	defer giveUp()
+
+	if !runtime.WaitExecIdle(patience, "demo") {
+		t.Fatal("WaitExecIdle gave up")
+	}
+
+	if took := time.Since(started); took < 2*limit {
+		t.Fatalf("idle after %s, want at least the limit plus the grace (%s): the group was not killed yet", took, 2*limit)
+	}
+
+	<-served
+
+	reservation.Release()
+
+	ended, cancel := context.WithCancel(context.Background())
+
+	cancel()
+
+	if !runtime.WaitExecIdle(ended, "demo") {
+		t.Fatal("the plugin is not idle after the release: the run was counted wrongly")
+	}
+
+	waitForExecOutputHolderGone(t, pidFile)
+}

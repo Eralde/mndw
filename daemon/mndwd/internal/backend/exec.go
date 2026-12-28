@@ -183,8 +183,14 @@ func (r *ExecRunner) ServeReserved(ctx context.Context, request ExecRequest, wri
 
 	select {
 	case runErr = <-done:
+		// The process has ended. The reservation stays until the caller releases it, after the answer is written, so a
+		// client that does not read holds a slot and its answer but no longer holds up a delete.
+		reservation.EndRun()
 	case <-deadlineCtx.Done():
 		terminateAndReap(command, done, r.cfg.KillGrace)
+
+		// Only now: until the group has had its grace and the KILL, a member that ignored TERM may still write.
+		reservation.EndRun()
 
 		if stdout.Overflowed() {
 			return httpx.NewError(http.StatusBadGateway, httpx.CodeBackendOutputTooLarge, "backend response exceeds output limit")

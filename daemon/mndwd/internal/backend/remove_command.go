@@ -69,7 +69,8 @@ type RemoveCommandResult struct {
 // caller: every problem is a Status. The script starts like a service (its own session, the plugin's directory as
 // working directory, no stdin) with the same small environment as every plugin child and no session socket or
 // credential. The command is validated again right before the start, because the plugin folder is the plugin's own
-// and can have changed since the approval.
+// and can have changed since the approval. Runtime.Shutdown ends a running script and waits for it; once it has
+// begun, no script starts.
 func (r *Runtime) RunRemoveCommand(ctx context.Context, spec RemoveCommandSpec) RemoveCommandResult {
 	config := r.removeCommand.withDefaults()
 	started := time.Now()
@@ -79,7 +80,16 @@ func (r *Runtime) RunRemoveCommand(ctx context.Context, spec RemoveCommandSpec) 
 		logger = slog.Default()
 	}
 
-	result := r.runRemoveCommand(ctx, spec, config, logger)
+	runCtx, run, err := r.removeRuns.begin(ctx)
+	if err != nil {
+		logger.Warn("plugin removal script did not start", "plugin", spec.PluginID, "error", err)
+
+		return RemoveCommandResult{Status: CleanupFailed, ExitCode: -1, Err: err}
+	}
+
+	defer run.end()
+
+	result := r.runRemoveCommand(runCtx, spec, config, logger)
 	result.Elapsed = time.Since(started)
 
 	if !result.Started {
@@ -92,6 +102,7 @@ func (r *Runtime) RunRemoveCommand(ctx context.Context, spec RemoveCommandSpec) 
 		"exitCode", result.ExitCode,
 		"elapsed", result.Elapsed,
 		"outputCut", result.OutputCut,
+		"error", result.Err,
 	)
 
 	return result

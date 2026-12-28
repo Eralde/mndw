@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -404,6 +405,10 @@ func TestRemoveCommandCanceledWhileRunningEndsTheScriptAndIsFailed(t *testing.T)
 		if result.Status != CleanupFailed || !errors.Is(result.Err, context.Canceled) {
 			t.Fatalf("result = %+v, want failed with the cancel as its error", result)
 		}
+
+		if !strings.Contains(harness.logs.String(), "context canceled") {
+			t.Fatalf("the log of the finished script does not say what ended it: %s", harness.logs.String())
+		}
 	case <-time.After(5 * time.Second):
 		t.Fatal("the run did not end after the cancel")
 	}
@@ -478,5 +483,128 @@ func TestRemoveCommandThatCannotStartLogsOneLine(t *testing.T) {
 
 	if !strings.Contains(logs, "did not start") || strings.Contains(logs, "finished") {
 		t.Fatalf("log = %s, want only the did-not-start line", logs)
+	}
+}
+
+func processAlive(pid int) bool {
+	return syscall.Kill(pid, 0) == nil
+}
+
+const ignoreTerm = "trap '' TERM"
+
+// startShutdownScript starts a script that handles TERM as trap says, inside a delete lifecycle (ctx = the delete's
+// context) or on a context that never ends, and returns its pid and the channel that gets the run's result.
+func startShutdownScript(t *testing.T, harness *removeCommandHarness, name, trap string, deleteContext bool) (int, <-chan RemoveCommandResult) {
+	t.Helper()
+
+	pidFile := harness.marker("pid")
+	rel := harness.script(name, trap+"\necho $$ > "+pidFile+"\nwhile :; do sleep 0.01; done\n", 0o755)
+	ended := make(chan RemoveCommandResult, 1)
+
+	if deleteContext {
+		go func() {
+			_ = harness.runtime.ExecuteDeleteLifecycle("demo", false, func(ctx context.Context, _ LifecycleControl) error {
+				ended <- harness.run(ctx, rel)
+
+				return nil
+			})
+		}()
+	} else {
+		go func() { ended <- harness.run(context.Background(), rel) }()
+	}
+
+	deadline := time.Now().Add(5 * time.Second)
+
+	for !pathExists(pidFile) && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	return readPID(t, pidFile), ended
+}
+
+func TestShutdownEndsARunningRemovalScriptAndWaitsForIt(t *testing.T) {
+	for _, deleteContext := range []bool{false, true} {
+		name := "a context that never ends"
+
+		if deleteContext {
+			name = "the context of a delete"
+		}
+
+		t.Run(name, func(t *testing.T) {
+			harness := newRemoveCommandHarness(t, RemoveCommandConfig{KillGrace: 100 * time.Millisecond})
+			pid, ended := startShutdownScript(t, harness, "remove.sh", ignoreTerm, deleteContext)
+			limit, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+			defer cancel()
+
+			if err := harness.runtime.Shutdown(limit); err != nil {
+				t.Fatalf("Shutdown = %v", err)
+			}
+
+			if processAlive(pid) {
+				t.Fatal("the script that ignores TERM is still running after Shutdown returned")
+			}
+
+			select {
+			case result := <-ended:
+				if result.Status != CleanupFailed {
+					t.Fatalf("result = %+v, want failed", result)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatal("the run did not end")
+			}
+		})
+	}
+}
+
+// One script ends at once and the other takes longer: the wait must not stop at the first.
+func TestShutdownWaitsForEveryRunningScript(t *testing.T) {
+	harness := newRemoveCommandHarness(t, RemoveCommandConfig{KillGrace: 100 * time.Millisecond})
+	first, firstEnded := startShutdownScript(t, harness, "first.sh", "trap 'exit 0' TERM", false)
+	second, secondEnded := startShutdownScript(t, harness, "second.sh", "trap 'sleep 0.3; exit 0' TERM", false)
+	limit, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+
+	defer cancel()
+
+	if err := harness.runtime.Shutdown(limit); err != nil {
+		t.Fatalf("Shutdown = %v", err)
+	}
+
+	if processAlive(first) || processAlive(second) {
+		t.Fatalf("a script is still running after Shutdown returned: first %t, second %t", processAlive(first), processAlive(second))
+	}
+
+	<-firstEnded
+	<-secondEnded
+}
+
+func TestShutdownGivesUpWaitingForAScriptAtItsOwnLimit(t *testing.T) {
+	harness := newRemoveCommandHarness(t, RemoveCommandConfig{KillGrace: 300 * time.Millisecond})
+	pid, _ := startShutdownScript(t, harness, "remove.sh", ignoreTerm, false)
+	limit, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+
+	defer cancel()
+
+	if err := harness.runtime.Shutdown(limit); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Shutdown = %v, want the shutdown limit", err)
+	}
+
+	// The run goes on ending the script after the wait stopped.
+	waitProcessGone(t, pid)
+}
+
+func TestNoRemovalScriptStartsOnceShutdownHasBegun(t *testing.T) {
+	harness := newRemoveCommandHarness(t, RemoveCommandConfig{})
+	ran := harness.marker("ran")
+	rel := harness.script("remove.sh", "echo x > "+ran+"\n", 0o755)
+
+	if err := harness.runtime.Shutdown(context.Background()); err != nil {
+		t.Fatalf("Shutdown = %v", err)
+	}
+
+	result := harness.run(context.Background(), rel)
+
+	if result.Status != CleanupFailed || result.Started || !errors.Is(result.Err, errRuntimeStopping) || pathExists(ran) {
+		t.Fatalf("result = %+v, script ran = %t, want it refused and not started", result, pathExists(ran))
 	}
 }

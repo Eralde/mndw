@@ -456,11 +456,16 @@ func safeVersion(version string) string {
 }
 
 func validateCommands(dir string, m *manifest.Manifest) *httpx.APIError {
-	return validateCommandsWith(dir, m, backend.ValidateCommand)
+	return validateCommandsWith(dir, m, backend.ValidateCommandForApproval)
 }
 
 func validateCommandsAtStaging(dir string, m *manifest.Manifest) *httpx.APIError {
 	return validateCommandsWith(dir, m, backend.ValidateCommandForStaging)
+}
+
+// isLuaScript says whether command is the script of a Lua backend, which the host reads and the daemon never runs.
+func isLuaScript(m *manifest.Manifest, command string) bool {
+	return command == m.Backend.Command && m.Backend.Runtime == manifest.BackendRuntimeEmbeddedLua
 }
 
 func validateCommandsWith(
@@ -473,8 +478,15 @@ func validateCommandsWith(
 	}
 
 	for _, command := range backendCommands(m) {
-		if _, err := validate(dir, command); err != nil {
-			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "backend command failed static validation").WithDetail(command)
+		check := validate
+
+		// A Lua script is read by the host, never run, so it has no #! line and needs no executable bit.
+		if isLuaScript(m, command) {
+			check = backend.ValidateHostScript
+		}
+
+		if _, err := check(dir, command); err != nil {
+			return commandProblemError(err, command)
 		}
 	}
 

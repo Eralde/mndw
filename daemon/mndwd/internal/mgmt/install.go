@@ -138,6 +138,12 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 		return
 	}
 
+	if apiErr := checkCommandFiles(zr, m); apiErr != nil {
+		httpx.WriteError(w, h.logger, apiErr)
+
+		return
+	}
+
 	name := m.Name
 
 	if !h.lockNameForRequest(w, name) {

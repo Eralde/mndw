@@ -478,6 +478,9 @@ type lifecycleTestRuntime struct {
 	removeCalls  []backend.RemoveCommandSpec
 	removeResult backend.RemoveCommandResult
 	removeHook   func(backend.RemoveCommandSpec)
+	// deleteContext is the context a delete's work runs under; Background when unset, like a supervisor run that
+	// nothing ended.
+	deleteContext context.Context
 }
 
 type lifecycleTestCall struct {
@@ -594,7 +597,13 @@ func (r *lifecycleTestRuntime) ExecuteDeleteLifecycle(
 	r.calls = append(r.calls, lifecycleTestCall{name: name, op: backend.OpDeleting, intent: backend.IntentRemove})
 	r.events = append(r.events, fmt.Sprintf("execute:%d/%d", backend.OpDeleting, backend.IntentRemove))
 
-	return work(context.Background(), &lifecycleTestControl{runtime: r, name: name})
+	ctx := r.deleteContext
+
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	return work(ctx, &lifecycleTestControl{runtime: r, name: name})
 }
 
 func (r *lifecycleTestRuntime) Status(string) backend.RuntimeStatus { return r.status }

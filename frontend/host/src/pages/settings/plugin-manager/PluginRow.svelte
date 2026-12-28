@@ -9,7 +9,12 @@ import type {PluginActivationBlocker} from '../../../runtime/mgmt-list-schema.js
 import {isDeviceConditionBlocker} from '../../../runtime/device-condition.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {HOST_PATHS} from '../../../router/host-routes.js';
-import {type PluginRowModel, backendStopDetails, serviceBackendNotRunning} from './plugin-row-model.js';
+import {
+  type PluginRowModel,
+  backendStopDetails,
+  declaresRemoveScript,
+  serviceBackendNotRunning,
+} from './plugin-row-model.js';
 import {runtimeStateLabel} from './runtime-state-label.js';
 
 interface Props {
@@ -235,8 +240,25 @@ let confirmClicked = false;
 // Both deletion choices start checked on every confirmation.
 let deleteData = $state(true);
 let deletePackages = $state(true);
-const showNotRunningHint = $derived(deleteData && backendNotRunning);
-const showKeptDataHint = $derived(!deleteData && serviceBackend);
+const hasRemoveScript = $derived(declaresRemoveScript(item));
+const hasDeleteHint = $derived(serviceBackend || hasRemoveScript);
+// The script runs only when the data is deleted too, and it runs whether or not the backend is: so the text follows
+// the box, and "not running" never stands beside a script.
+const deleteHintKey = $derived.by(() => {
+  if (!hasDeleteHint) {
+    return undefined;
+  }
+
+  if (!deleteData) {
+    return 'settings.plugin-manager.delete-keeps-device-settings';
+  }
+
+  if (hasRemoveScript) {
+    return 'settings.plugin-manager.delete-runs-script';
+  }
+
+  return backendNotRunning ? 'settings.plugin-manager.delete-backend-not-running' : undefined;
+});
 // Set by this row's Grant, so only a Grant the operator clicked moves focus.
 let grantRequested = false;
 let grantHadFocus = false;
@@ -719,7 +741,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
         class="mndw-installed__confirmation"
         role="group"
         aria-labelledby={`mndw-installed-delete-question-${item.name}`}
-        aria-describedby={serviceBackend
+        aria-describedby={hasDeleteHint
         ? `mndw-installed-delete-settings-${item.name} mndw-installed-delete-hint-${item.name}`
         : `mndw-installed-delete-settings-${item.name}`}
       >
@@ -765,18 +787,17 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
         >
           {hostT('settings.plugin-manager.delete-data')}
         </mndw-checkbox>
-        {#if serviceBackend}
+        {#if hasDeleteHint}
           <p
             id={`mndw-installed-delete-hint-${item.name}`}
             class="mndw-installed__delete-hint"
-            class:mndw-installed__delete-backend-not-running={showNotRunningHint}
-            class:mndw-visually-hidden={!showNotRunningHint && !showKeptDataHint}
+            class:mndw-installed__delete-backend-not-running={deleteHintKey
+            === 'settings.plugin-manager.delete-backend-not-running'}
+            class:mndw-visually-hidden={deleteHintKey === undefined}
             role="status"
           >
-            {#if showNotRunningHint}
-              {hostT('settings.plugin-manager.delete-backend-not-running')}
-            {:else if showKeptDataHint}
-              {hostT('settings.plugin-manager.delete-keeps-device-settings')}
+            {#if deleteHintKey !== undefined}
+              {hostT(deleteHintKey)}
             {/if}
           </p>
         {/if}

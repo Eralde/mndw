@@ -1673,7 +1673,7 @@ describe('PluginManager', () => {
     });
 
     it.each(['failed', 'timeout'] as const)('shows a device-settings warning for cleanup %s', async (cleanup) => {
-      const client = clientWith([plugin()]);
+      const client = clientWith([plugin({review: {kind: 'exec', removeCommand: 'backend/remove.sh'}})]);
 
       client.deletePlugin.mockResolvedValue({cleanup, dataKept: false, packages: []});
 

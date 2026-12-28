@@ -56,13 +56,17 @@ function capabilityLines(capabilities: readonly string[], receivesEvents: boolea
   return lines;
 }
 
+// The script gets a warning line of its own instead of a name in the settings list; the review under the changes gives the file.
+const REMOVE_SCRIPT_SETTING = 'removeCommand';
+
 let settings = $derived(
-  (changes.backendSettings ?? []).map((name) => {
+  (changes.backendSettings ?? []).filter((name) => name !== REMOVE_SCRIPT_SETTING).map((name) => {
     const key = SETTING_KEYS[name];
 
     return key === undefined ? name : hostT(key);
   }),
 );
+let scriptChanged = $derived(changes.backendSettings?.includes(REMOVE_SCRIPT_SETTING) === true);
 let receivesEvents = $derived(backendReceivesEvents(entry));
 let events = $derived.by(() => {
   if (!receivesEvents) {
@@ -78,7 +82,7 @@ let added = $derived(capabilityLines(changes.addedCapabilities ?? [], receivesEv
 let removed = $derived(capabilityLines(changes.removedCapabilities ?? [], receivesEvents));
 let hasFileOrSettingChanges = $derived(
   changes.backendFiles || changes.otherFiles || changes.authorChanged === true || changes.sourceChanged === true
-    || settings.length > 0,
+    || (changes.backendSettings ?? []).length > 0,
 );
 let hasChanges = $derived(
   hasFileOrSettingChanges || added.length > 0 || removed.length > 0 || events.added.length > 0
@@ -115,6 +119,11 @@ let hasChanges = $derived(
         {#if settings.length > 0}
           <li class="mndw-update-changes__settings">
             {hostT('settings.plugin-manager.update-backend-settings', {names: settings.join(', ')})}
+          </li>
+        {/if}
+        {#if scriptChanged}
+          <li class="mndw-update-changes__remove-script mndw-update-changes__warning">
+            {hostT('settings.plugin-manager.update-remove-script')}
           </li>
         {/if}
       </ul>

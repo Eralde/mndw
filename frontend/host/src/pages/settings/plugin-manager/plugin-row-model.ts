@@ -76,6 +76,11 @@ export function serviceBackendNotRunning(item: PluginListEntry): boolean {
   return state !== undefined && state !== 'ready' && state !== 'starting' && state !== 'maintenance';
 }
 
+/** Whether the manifest declares a removal script; the daemon runs it when the plugin is deleted with its data. */
+export function declaresRemoveScript(item: PluginListEntry): boolean {
+  return (item.review?.removeCommand ?? '') !== '';
+}
+
 /** Why the controller token cannot serve a persistent-RCI plugin right now. */
 export type ControllerTokenIssue = 'rejected' | 'missing';
 

@@ -1213,6 +1213,79 @@ describe('InstalledPluginList', () => {
       }
     });
 
+    it('tells that the removal script runs only while the data box is checked, and says it in the hint region', () => {
+      const scriptText = 'Before it is deleted, the plugin will run its own script to undo its device settings.';
+      const kept = 'The plugin will not undo its device settings.';
+      const exec = {kind: 'exec', removeCommand: 'backend/remove.sh'} as const;
+      const service = {kind: 'service', removeCommand: 'backend/remove.sh'} as const;
+      const notRunning = runtimeStatusForTest('unavailable', {reason: 'failed'});
+      const cases = [
+        {item: plugin({review: exec}), uncheckedText: kept},
+        {item: plugin({review: service, runtime: runtimeStatusForTest('ready')}), uncheckedText: kept},
+        {item: plugin({review: service, runtime: notRunning}), uncheckedText: kept},
+        {item: plugin({review: service, enabled: false}), uncheckedText: kept},
+      ];
+
+      for (const {item, uncheckedText} of cases) {
+        const {component, target} = mountInstalledPluginList({items: [item], confirmingName: item.name});
+        const deleteData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+        const hint = target.querySelector('.mndw-installed__delete-hint');
+
+        expect(hint?.textContent?.trim()).toBe(scriptText);
+        expect(hint?.getAttribute('role')).toBe('status');
+        expect(hint?.classList.contains('mndw-installed__delete-backend-not-running')).toBe(false);
+        expect(target.querySelector('.mndw-installed__confirmation')?.getAttribute('aria-describedby'))
+          .toContain(hint?.id ?? '');
+
+        deleteData?.click();
+        flushSync();
+
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBe(hint);
+        expect(hint?.textContent?.trim()).toBe(uncheckedText);
+        expect(hint?.classList.contains('mndw-visually-hidden')).toBe(uncheckedText === '');
+
+        deleteData?.click();
+        flushSync();
+
+        expect(hint?.textContent?.trim()).toBe(scriptText);
+        expect(hint?.classList.contains('mndw-visually-hidden')).toBe(false);
+
+        void unmount(component);
+      }
+    });
+
+    it('goes by the installed version for the removal script, not by the update that waits', () => {
+      const scriptText = 'Before it is deleted, the plugin will run its own script to undo its device settings.';
+      const withScript = {kind: 'exec', removeCommand: 'backend/remove.sh'} as const;
+      const withoutScript = {kind: 'exec'} as const;
+      const waiting = (installed: PluginListEntry['review'], staged: PluginListEntry['review']): PluginListEntry => {
+        return plugin({
+          review: installed,
+          pendingUpdate: {
+            digest: 'a'.repeat(64),
+            version: '1.1.0',
+            uploadedAt: '2026-12-28T10:00:00Z',
+            size: 1024,
+            needsApproval: true,
+            changes: {needsApproval: true, backendFiles: true, otherFiles: false},
+            entry: plugin({version: '1.1.0', review: staged}),
+          },
+        } as Partial<PluginListEntry>);
+      };
+      const cases = [
+        {item: waiting(withoutScript, withScript), expected: undefined},
+        {item: waiting(withScript, withoutScript), expected: scriptText},
+      ];
+
+      for (const {item, expected} of cases) {
+        const {component, target} = mountInstalledPluginList({items: [item], confirmingName: item.name});
+
+        expect(target.querySelector('.mndw-installed__delete-hint')?.textContent?.trim()).toBe(expected);
+
+        void unmount(component);
+      }
+    });
+
     it('shows the author removal note as plain text under the host caption', () => {
       const note = 'Delete <b>Home VPN</b> & <img src=x onerror="boom()"> in the router interface.';
       const {component, target} = mountInstalledPluginList({

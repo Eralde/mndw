@@ -163,6 +163,37 @@ describe('UpdateChanges', () => {
     void unmount(component);
   });
 
+  it('names a new or changed removal script on its own warning line, not in the settings list', () => {
+    const {component, target} = mountChanges({
+      needsApproval: true,
+      backendFiles: true,
+      otherFiles: false,
+      backendSettings: ['command', 'removeCommand'],
+    });
+    const line = target.querySelector('.mndw-update-changes__remove-script');
+
+    expect(line?.textContent?.trim()).toBe('Script that runs on deletion');
+    expect(line?.classList.contains('mndw-update-changes__warning')).toBe(true);
+    expect(target.querySelector('.mndw-update-changes__settings')?.textContent?.trim())
+      .toBe('Backend settings changed: command');
+
+    void unmount(component);
+  });
+
+  it('shows the removal script line even when it is the only change', () => {
+    const {component, target} = mountChanges({
+      needsApproval: true,
+      backendFiles: false,
+      otherFiles: false,
+      backendSettings: ['removeCommand'],
+    });
+
+    expect(target.querySelector('.mndw-update-changes__remove-script')).not.toBeNull();
+    expect(target.querySelector('.mndw-update-changes__settings')).toBeNull();
+
+    void unmount(component);
+  });
+
   it('summarizes added and removed events capabilities with warnings and hides the raw strings', () => {
     const after = ['events:wifi,auth'];
     const changes = capabilityChanges(['events:port,usb'], after);

@@ -43,6 +43,7 @@ interface Props {
 let {entry, headingLevel = 3}: Props = $props();
 
 let originText = $derived(pluginOriginText(entry));
+let removeScript = $derived(displayAuthorName(entry.review?.removeCommand));
 let routes = $derived(Object.entries(entry.backend.routes ?? {}));
 let packages = $derived(entry.review?.packages ?? []);
 let args = $derived(entry.review?.args ?? []);
@@ -92,7 +93,8 @@ let execLines = $derived(
     {headingLevel}
   />
 
-  {#if entry.review !== undefined}
+  <!-- A backend that only runs a removal script handles no request, so "a command per request" would be false. -->
+  {#if entry.review !== undefined && !(entry.review.kind === 'exec' && routes.length === 0)}
     <p class="mndw-cap__kind">
       {
         hostT(
@@ -116,6 +118,10 @@ let execLines = $derived(
         )
       }
     </p>
+  {/if}
+
+  {#if removeScript !== undefined}
+    <p class="mndw-cap__script">{hostT('settings.plugin-manager.remove-script', {name: removeScript})}</p>
   {/if}
 
   {#if hostLines.length > 0}
@@ -272,12 +278,19 @@ let execLines = $derived(
 
 .mndw-cap__origin,
 .mndw-cap__kind,
-.mndw-cap__runtime {
+.mndw-cap__runtime,
+.mndw-cap__script {
   margin: 0;
 }
 
-.mndw-cap__origin {
+.mndw-cap__origin,
+.mndw-cap__script {
   overflow-wrap: anywhere;
+}
+
+.mndw-cap__script {
+  color: var(--mndw-warning);
+  font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-cap__title {

@@ -114,6 +114,41 @@ describe('CapabilityReview capability summary', () => {
     void unmount(component);
   });
 
+  it('warns that the plugin runs its own script on delete, and names the file as text', () => {
+    const name = 'backend/<b>x</b>\u202Eremove.sh';
+    const {component, target} = mountReview({
+      ...baseEntry,
+      review: {kind: 'exec', removeCommand: name},
+      backend: {routes: {}},
+    });
+    const line = target.querySelector('.mndw-cap__script');
+
+    expect(line?.textContent).toBe('Runs its own script on the device when you delete it: backend/<b>x</b>remove.sh');
+    expect(line?.querySelector('b')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('does not say "a command per request" for an exec backend with no routes, and still does for one with routes', () => {
+    const noRoutes = mountReview({...baseEntry, review: {kind: 'exec', removeCommand: 'backend/remove.sh'},
+      backend: {routes: {}}});
+
+    expect(noRoutes.target.querySelector('.mndw-cap__kind')).toBeNull();
+    expect(noRoutes.target.querySelector('.mndw-cap__script')).not.toBeNull();
+
+    void unmount(noRoutes.component);
+
+    const withRoutes = mountReview({
+      ...baseEntry,
+      review: {kind: 'exec'},
+      backend: {routes: {run: {transport: 'http', method: 'GET', path: 'run'}}},
+    });
+
+    expect(withRoutes.target.querySelector('.mndw-cap__kind')?.textContent?.trim()).toBe('Runs a command per request');
+
+    void unmount(withRoutes.component);
+  });
+
   it('omits sections the plugin does not declare', () => {
     const {component, target} = mountReview({
       ...baseEntry,
@@ -122,6 +157,7 @@ describe('CapabilityReview capability summary', () => {
     });
 
     expect(target.textContent).toContain('Runs a command per request');
+    expect(target.querySelector('.mndw-cap__script')).toBeNull();
     expect(target.textContent).not.toContain('Installs packages');
     expect(target.textContent).not.toContain('Service arguments');
     expect(target.textContent).not.toContain('Public routes');

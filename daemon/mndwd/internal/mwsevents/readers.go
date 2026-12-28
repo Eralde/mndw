@@ -53,6 +53,7 @@ type readerSession struct {
 	done   chan struct{}
 	delay  time.Duration
 	member SessionSignal
+	labels *events.PortLabelReader
 }
 
 func NewReaders(cfg ReaderConfig) *Readers {
@@ -117,7 +118,10 @@ func (r *Readers) SessionUp(member SessionSignal) {
 	}
 
 	ctx, cancel := context.WithCancel(r.ctx)
-	reader := &readerSession{ctx: ctx, cancel: cancel, done: make(chan struct{}), delay: delay, member: member}
+	reader := &readerSession{
+		ctx: ctx, cancel: cancel, done: make(chan struct{}), delay: delay, member: member,
+		labels: events.NewPortLabelReader(r.cfg.Do, member.CID),
+	}
 	previous := make([]*readerSession, 0)
 
 	for active := range r.all {
@@ -163,6 +167,19 @@ func (r *Readers) ApplySession(signal SessionSignal) {
 	}
 }
 
+// AccessPointLookup returns the live session's interface reader, or nil.
+func (r *Readers) AccessPointLookup(cid string) AccessPointLookup {
+	r.mu.Lock()
+
+	defer r.mu.Unlock()
+
+	if reader := r.readers[cid]; reader != nil {
+		return reader.labels
+	}
+
+	return nil
+}
+
 func (r *Readers) Close() {
 	r.mu.Lock()
 
@@ -197,7 +214,7 @@ func (r *Readers) run(reader *readerSession, previous []*readerSession) {
 		return
 	}
 
-	labels := events.NewPortLabelReader(r.cfg.Do, reader.member.CID)
+	labels := reader.labels
 	_ = labels.Refresh(reader.ctx, r.cfg.Now())
 
 	if reader.ctx.Err() != nil {

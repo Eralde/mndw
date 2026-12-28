@@ -26,9 +26,10 @@ type portLabelEntry struct {
 
 // PortLabelTable maps a logged interface id to its case label.
 type PortLabelTable struct {
-	byID     map[string]string
-	portIDs  map[string]struct{}
-	byParent map[string][]portLabelEntry
+	byID         map[string]string
+	portIDs      map[string]struct{}
+	byParent     map[string][]portLabelEntry
+	accessPoints map[string]string
 }
 
 // ParsePortLabels parses the show interface response and requires at least one labeled port.
@@ -42,8 +43,9 @@ func ParsePortLabels(body []byte) (PortLabelTable, error) {
 	byID := make(map[string]string)
 	portIDs := make(map[string]struct{})
 	conflicts := make(map[string]bool)
+	accessPoints := make(map[string]string)
 
-	collectPortLabels(root, byID, portIDs, conflicts)
+	collectPortLabels(root, byID, portIDs, conflicts, accessPoints)
 
 	if len(byID) == 0 {
 		return PortLabelTable{}, errors.New("show interface response has no labeled ports")
@@ -62,20 +64,47 @@ func ParsePortLabels(body []byte) (PortLabelTable, error) {
 		byParent[parent] = append(byParent[parent], portLabelEntry{id: id, label: byID[id]})
 	}
 
-	return PortLabelTable{byID: byID, portIDs: portIDs, byParent: byParent}, nil
+	return PortLabelTable{
+		byID:         byID,
+		portIDs:      portIDs,
+		byParent:     byParent,
+		accessPoints: accessPoints,
+	}, nil
 }
 
-func collectPortLabels(value any, byID map[string]string, portIDs map[string]struct{}, conflicts map[string]bool) {
+func collectPortLabels(
+	value any,
+	byID map[string]string,
+	portIDs map[string]struct{},
+	conflicts map[string]bool,
+	accessPoints map[string]string,
+) {
 	switch value := value.(type) {
 	case []any:
 		for _, child := range value {
-			collectPortLabels(child, byID, portIDs, conflicts)
+			collectPortLabels(child, byID, portIDs, conflicts, accessPoints)
 		}
 	case map[string]any:
 		id, hasID := value["id"].(string)
 		kind, hasKind := value["type"].(string)
 		label, hasLabel := value["label"].(string)
 		label = strings.TrimSpace(label)
+		mac, hasMAC := value["mac"].(string)
+		mac = strings.ToLower(strings.TrimSpace(mac))
+
+		if hasID && strings.TrimSpace(id) != "" && hasKind && kind == "AccessPoint" && hasMAC && mac != "" {
+			conflictKey := "ap:" + mac
+
+			if !conflicts[conflictKey] {
+				if previous, exists := accessPoints[mac]; exists && previous != id {
+					delete(accessPoints, mac)
+
+					conflicts[conflictKey] = true
+				} else {
+					accessPoints[mac] = id
+				}
+			}
+		}
 
 		if hasID && strings.TrimSpace(id) != "" && hasKind && kind == "Port" {
 			portIDs[id] = struct{}{}
@@ -92,9 +121,16 @@ func collectPortLabels(value any, byID map[string]string, portIDs map[string]str
 		}
 
 		for _, child := range value {
-			collectPortLabels(child, byID, portIDs, conflicts)
+			collectPortLabels(child, byID, portIDs, conflicts, accessPoints)
 		}
 	}
+}
+
+// AccessPointForMAC returns the interface id for an access point MAC.
+func (t PortLabelTable) AccessPointForMAC(mac string) (string, bool) {
+	iface, ok := t.accessPoints[strings.ToLower(strings.TrimSpace(mac))]
+
+	return iface, ok
 }
 
 // LabelFor resolves a port id directly or its parent when exactly one port belongs to it.
@@ -300,4 +336,16 @@ func (r *PortLabelReader) LabelFor(iface string) (string, bool) {
 	}
 
 	return r.table.LabelFor(iface)
+}
+
+func (r *PortLabelReader) AccessPointForMAC(mac string) (string, bool) {
+	r.mu.RLock()
+
+	defer r.mu.RUnlock()
+
+	if !r.loaded {
+		return "", false
+	}
+
+	return r.table.AccessPointForMAC(mac)
 }

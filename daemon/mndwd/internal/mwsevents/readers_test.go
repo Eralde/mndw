@@ -192,6 +192,10 @@ func portLabelBody(label string) []byte {
 	return []byte(fmt.Sprintf(`{"show":{"GigabitEthernet0":{"id":"GigabitEthernet0","type":"Ethernet","port":[{"id":"GigabitEthernet0/0","type":"Port","label":%q}]}}}`, label))
 }
 
+func accessPointBody(iface, mac string) []byte {
+	return []byte(fmt.Sprintf(`{"show":{"ap":{"id":%q,"type":"AccessPoint","mac":%q},"port":{"id":"GigabitEthernet0/0","type":"Port","label":"0"}}}`, iface, mac))
+}
+
 func logBody(entries ...struct {
 	id      string
 	message string
@@ -1005,6 +1009,52 @@ func TestExtenderReaderClampsDistantLogTimeToReadTime(t *testing.T) {
 
 	if len(eventList) != 1 || eventList[0].Ts != signal.At.UnixMilli() {
 		t.Fatalf("event timestamp = %#v, read timestamp = %v", eventList, signal.At)
+	}
+}
+
+func TestExtenderReadersExposeAccessPointLookupPerSession(t *testing.T) {
+	handler := func(_ context.Context, request proxy.Request) (proxy.Response, error) {
+		if request.Path == "rci/show/interface" {
+			mac := "02:aa:00:00:00:01"
+
+			if request.Target == "extender-2" {
+				mac = "02:aa:00:00:00:02"
+			}
+
+			return proxy.Response{Status: http.StatusOK, Body: accessPointBody("WifiMaster1/AccessPoint0", mac)}, nil
+		}
+
+		return defaultReaderHandler(context.Background(), request)
+	}
+	harness := newReaderTestHarness(t, handler)
+
+	startReader(t, harness, "extender-1", "Buddy")
+	startReader(t, harness, "extender-2", "Hero")
+
+	first := harness.readers.AccessPointLookup("extender-1")
+	second := harness.readers.AccessPointLookup("extender-2")
+
+	if first == nil || second == nil {
+		t.Fatalf("access point lookups = %v, %v", first, second)
+	}
+
+	if iface, ok := first.AccessPointForMAC("02:AA:00:00:00:01"); !ok || iface != "WifiMaster1/AccessPoint0" {
+		t.Fatalf("first lookup = %q, %v", iface, ok)
+	}
+
+	if iface, ok := second.AccessPointForMAC("02:aa:00:00:00:02"); !ok || iface != "WifiMaster1/AccessPoint0" {
+		t.Fatalf("second lookup = %q, %v", iface, ok)
+	}
+
+	if harness.readers.AccessPointLookup("extender-3") != nil {
+		t.Fatal("unknown session has an access point lookup")
+	}
+
+	harness.readers.SessionDown("extender-1")
+	assertReaderRequest(t, awaitReaderRequest(t, harness.requests), "extender-1", http.MethodDelete, "rci/show/log")
+
+	if harness.readers.AccessPointLookup("extender-1") != nil {
+		t.Fatal("removed session still has an access point lookup")
 	}
 }
 

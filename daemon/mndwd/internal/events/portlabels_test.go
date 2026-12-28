@@ -149,6 +149,42 @@ func TestPortLabelReaderReadsAgainAfterSessionReset(t *testing.T) {
 	}
 }
 
+func TestPortLabelReaderResolvesAccessPointsOnlyAfterLoad(t *testing.T) {
+	body := []byte(`{"show":{"ap":{"id":"WifiMaster1/AccessPoint0","type":"AccessPoint","mac":"02:AA:00:00:00:01"},"port":{"id":"GigabitEthernet0/0","type":"Port","label":"0"}}}`)
+	reader := NewPortLabelReader(func(context.Context, proxy.Request) (proxy.Response, error) {
+		return proxy.Response{Status: http.StatusOK, Body: body}, nil
+	}, "controller")
+
+	if iface, ok := reader.AccessPointForMAC("02:aa:00:00:00:01"); ok || iface != "" {
+		t.Fatalf("access point before load = %q, %v", iface, ok)
+	}
+
+	if err := reader.Refresh(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	if iface, ok := reader.AccessPointForMAC("02:aa:00:00:00:01"); !ok || iface != "WifiMaster1/AccessPoint0" {
+		t.Fatalf("access point after load = %q, %v", iface, ok)
+	}
+
+	reader.Reset()
+
+	if iface, ok := reader.AccessPointForMAC("02:aa:00:00:00:01"); ok || iface != "" {
+		t.Fatalf("access point after reset = %q, %v", iface, ok)
+	}
+}
+
+func TestPortLabelTableDropsConflictingAccessPointMACs(t *testing.T) {
+	table, err := ParsePortLabels([]byte(`{"show":{"a":{"id":"WifiMaster0/AccessPoint0","type":"AccessPoint","mac":"02:aa:00:00:00:02"},"b":{"id":"WifiMaster1/AccessPoint0","type":"AccessPoint","mac":"02:aa:00:00:00:02"},"port":{"id":"GigabitEthernet0/0","type":"Port","label":"0"}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if iface, ok := table.AccessPointForMAC("02:aa:00:00:00:02"); ok {
+		t.Fatalf("conflicting access point = %q, want none", iface)
+	}
+}
+
 func TestPortLabelReaderRejectsSuccessfulAnswerWithoutLabels(t *testing.T) {
 	reader := NewPortLabelReader(func(context.Context, proxy.Request) (proxy.Response, error) {
 		return proxy.Response{Status: http.StatusOK, Body: []byte(`{"show":{"interface":[]}}`)}, nil

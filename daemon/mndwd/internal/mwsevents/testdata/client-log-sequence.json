@@ -1,0 +1,19 @@
+{"log":{
+  "1":{"timestamp":"Jan  2 12:00:00","mac":"02:40:00:00:00:01","ap":"02:10:00:00:00:01","band":1,"segment":1,"segment-name":"Example Harbor","id":1},
+  "2":{"timestamp":"Jan  2 12:00:08","mac":"02:40:00:00:00:01","left":{"ap":"02:10:00:00:00:01","band":1},"segment":1,"segment-name":"Example Harbor","id":2},
+  "3":{"timestamp":"Jan  2 12:00:16","mac":"02:40:00:00:00:01","ap":"02:10:00:00:00:02","band":1,"segment":1,"segment-name":"Example Cedar","id":3},
+  "4":{"timestamp":"Jan  2 12:00:24","mac":"02:40:00:00:00:01","left":{"ap":"02:10:00:00:00:02","band":1},"segment":1,"segment-name":"Example Cedar","id":4},
+  "5":{"timestamp":"Jan  2 12:00:32","mac":"02:40:00:00:00:01","ap":"02:10:00:00:00:03","band":0,"segment":0,"segment-name":"Example Marble","id":5},
+  "6":{"timestamp":"Jan  2 12:00:40","mac":"02:40:00:00:00:01","left":{"ap":"02:10:00:00:00:03","band":0},"segment":0,"segment-name":"Example Marble","id":6},
+  "7":{"timestamp":"Jan  2 12:00:48","mac":"02:40:00:00:00:01","ap":"02:10:00:00:00:02","band":1,"segment":1,"segment-name":"Example Cedar","id":7},
+  "8":{"timestamp":"Jan  2 12:00:56","mac":"02:40:00:00:00:01","left":{"ap":"02:10:00:00:00:02","band":1},"segment":1,"segment-name":"Example Cedar","id":8},
+  "9":{"timestamp":"Jan  2 12:01:04","mac":"02:40:00:00:00:01","ap":"02:10:00:00:00:02","band":1,"segment":1,"segment-name":"Example Cedar","id":9},
+  "10":{"timestamp":"Jan  2 12:01:12","mac":"02:40:00:00:00:01","left":{"ap":"02:10:00:00:00:02","band":1},"segment":1,"segment-name":"Example Cedar","id":10},
+  "11":{"timestamp":"Jan  2 12:01:20","mac":"02:40:00:00:00:01","ap":"02:10:00:00:00:02","band":1,"segment":1,"segment-name":"Example Cedar","id":11},
+  "12":{"timestamp":"Jan  2 12:01:28","mac":"02:40:00:00:00:01","left":{"ap":"02:10:00:00:00:02","band":1},"segment":1,"segment-name":"Example Cedar","id":12},
+  "13":{"timestamp":"Jan  2 12:01:36","mac":"02:40:00:00:00:01","ap":"02:10:00:00:00:02","band":1,"segment":1,"segment-name":"Example Cedar","id":13},
+  "14":{"timestamp":"Jan  2 12:01:44","mac":"02:40:00:00:00:01","left":{"ap":"02:10:00:00:00:02","band":1},"segment":1,"segment-name":"Example Cedar","id":14},
+  "15":{"timestamp":"Jan  2 12:01:52","mac":"02:40:00:00:00:01","ap":"02:10:00:00:00:02","band":1,"segment":1,"segment-name":"Example Cedar","id":15},
+  "16":{"timestamp":"Jan  2 12:02:00","mac":"02:40:00:00:00:01","left":{"ap":"02:10:00:00:00:02","band":1},"segment":1,"segment-name":"Example Cedar","id":16},
+  "17":{"timestamp":"Jan  2 12:02:08","mac":"02:40:00:00:00:01","ap":"02:10:00:00:00:02","band":1,"segment":1,"segment-name":"Example Cedar","id":17}
+}}

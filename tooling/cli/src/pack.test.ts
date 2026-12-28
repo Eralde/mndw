@@ -625,7 +625,7 @@ describe('packPlugin', () => {
           + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
         files: {
           'src/ticker.worker.ts': '/*! worker license */\n// /Users/build-machine/plugin/ticker.worker.ts\n'
-            + 'self.postMessage("tick");\n',
+            + 'import {of} from "rxjs";\nself.postMessage(of("tick"));\n',
         },
       },
     );
@@ -635,6 +635,9 @@ describe('packPlugin', () => {
     const jsFiles = readdirSync(join(dir, 'dist')).filter((file) => file.endsWith('.js'));
     const workerFile = jsFiles.find((file) => file !== 'index.js');
     const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+    const lock = JSON.parse(readFileSync(join(dir, 'dist', 'mndw.lock.json'), 'utf8')) as {
+      sharedDependencies: Record<string, string>;
+    };
 
     expect(jsFiles).toHaveLength(2);
     expect(jsFiles).toContain('ticker.worker.js');
@@ -649,6 +652,7 @@ describe('packPlugin', () => {
     expect(workerBundle).toContain('postMessage');
     expect(workerBundle).not.toContain('/Users/build-machine');
     expect(workerBundle).toContain('/*! worker license */');
+    expect(lock.sharedDependencies).toEqual({rxjs: '7.8.2'});
   });
 
   it('warns about blocked scripts in a worker bundle without failing the pack', async () => {
@@ -746,12 +750,16 @@ describe('packPlugin', () => {
     expect(result.framework).toBe('vue');
 
     const js = readFileSync(join(result.outDir, 'index.js'), 'utf8');
+    const lock = JSON.parse(readFileSync(join(result.outDir, 'mndw.lock.json'), 'utf8')) as {
+      sharedDependencies: Record<string, string>;
+    };
 
     expect(js).toMatch(/from\s*["']vue["']/);
     expect(js).not.toContain(dir);
     expect(js).not.toMatch(/resolveComponent\(["']mndw-(?:segmented|segment)["']\)/);
     expect(existsSync(join(result.outDir, 'index.css'))).toBe(true);
     expect(readFileSync(join(result.outDir, 'index.css'), 'utf8')).toMatch(/color:\s*red/);
+    expect(Object.keys(lock.sharedDependencies)).toEqual(['vue']);
   });
 
   it.skipIf(skipSlowTests)(
@@ -902,7 +910,7 @@ describe('packPlugin', () => {
     },
   );
 
-  it('stamps a version-1 mndw.lock.json alongside the bundle', async () => {
+  it('stamps a version-1 mndw.lock.json with no shared deps when the bundle imports none', async () => {
     scaffold(
       dir,
       {
@@ -925,23 +933,29 @@ describe('packPlugin', () => {
     expect(lock.plugin).toEqual({name: 'locked-widget', version: '2.5.0'});
     expect(lock.framework).toBe('vanilla');
     expect(typeof lock.sdkVersion).toBe('string');
-    expect(lock.sharedDependencies.rxjs).toBe('7.8.2');
+    expect(lock.sharedDependencies).toEqual({});
   });
 
-  it('packs a plugin that imports a shared dependency, keeping it external', async () => {
+  it('packs a plugin that imports one shared dependency, lists only it in the lock, and keeps it external', async () => {
     scaffold(
       dir,
       {
         manifest: widgetManifest({name: 'rxjs-widget'}),
-        index: 'import {of} from "rxjs";\nexport const createInstance = () => ({unmount() {}, stream: of(1)});\n',
+        index: 'import type {GeoPermissibleObjects} from "d3";\n'
+          + 'import {of} from "rxjs";\n'
+          + 'export const createInstance = () => ({unmount() {}, stream: of(1)});\n',
       },
     );
 
     await packPlugin(dir);
 
     const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+    const lock = JSON.parse(readFileSync(join(dir, 'dist', 'mndw.lock.json'), 'utf8')) as {
+      sharedDependencies: Record<string, string>;
+    };
 
     expect(bundle).toMatch(/from\s*"rxjs"/);
+    expect(lock.sharedDependencies).toEqual({rxjs: '7.8.2'});
   });
 
   it('warns about blocked scripts without failing the pack', async () => {

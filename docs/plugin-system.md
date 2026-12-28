@@ -131,9 +131,9 @@ Angular. Host-provided dependencies are built into versioned shared bundles:
 ```
 
 The SDK owns the shared-dependency table. The host, CLI packer, and development
-server consume that same table and import map. `mndw.lock.json` records the
-versions used to build a plugin. Major-version mismatches warn but do not block
-loading.
+server consume that same table and import map. `mndw.lock.json` records the SDK
+version and the versions of the shared packages the bundle imports. Major-version
+mismatches warn but do not block loading.
 
 The base shared set includes `@mndw/ui@0.8.0` and the complete `d3@7.9.0`
 package under the `d3` specifier. Official d3 APIs therefore share one browser

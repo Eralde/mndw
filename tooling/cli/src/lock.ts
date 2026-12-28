@@ -3,7 +3,7 @@ import {createRequire} from 'node:module';
 import {dirname, join, resolve} from 'node:path';
 
 import type {PluginManifestOutput} from '@mndw/sdk-internal';
-import {pluginDependencies, sharedDependencyVersions} from '@mndw/sdk-internal/shared-dependencies';
+import {sharedDependencyVersions} from '@mndw/sdk-internal/shared-dependencies';
 
 import {CliError} from './errors.js';
 import {type PluginFramework} from './framework.js';
@@ -112,17 +112,45 @@ export function findBundledSharedDependencies(
   return [...found].sort();
 }
 
-/** Builds the lock record for a packed plugin. */
+interface MetafileOutputImports {
+  readonly outputs: Readonly<
+    Record<string, {readonly imports: readonly {readonly path: string; readonly external?: boolean}[]}>
+  >;
+}
+
+/**
+ * Shared specifiers the packed outputs import from the host. Reads the output imports rather than source
+ * text, so an import esbuild dropped is not listed; chunks and dynamic imports are included.
+ */
+export function findExternalSharedDependencies(
+  metafile: MetafileOutputImports,
+  specifiers: readonly string[],
+): string[] {
+  const shared = new Set(specifiers);
+  const found = new Set<string>();
+
+  for (const output of Object.values(metafile.outputs)) {
+    for (const imported of output.imports) {
+      if (imported.external === true && shared.has(imported.path)) {
+        found.add(imported.path);
+      }
+    }
+  }
+
+  return [...found].sort();
+}
+
+/** Builds the lock record for a packed plugin from the shared specifiers its bundle imports. */
 export function buildLock(
   manifest: PluginManifestOutput,
   framework: PluginFramework,
+  specifiers: readonly string[],
   pluginDir?: string,
 ): LockFile {
   const versions = sharedDependencyVersions();
-  const specifiers = [...pluginDependencies(framework)].sort();
   const sharedDependencies: Record<string, string> = {};
 
-  for (const specifier of specifiers) {
+  for (const specifier of [...specifiers].sort()) {
     sharedDependencies[specifier] = versions[specifier];
   }
 

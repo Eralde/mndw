@@ -206,6 +206,8 @@ A part with nothing in it is left out.
 - `mndw dev` keeps what the plugin stores in `ctx.storage.shared` in `.dev-data`, and `--fresh` deletes it. `--fresh`
   does not clear the old values that the browser still holds from before; the browser copies them again at the next
   start, so clear the site data of the address as well.
+- `mndw pack` now records in `mndw.lock.json` only the shared packages that the plugin's bundle imports, so a version
+  warning no longer names a package the plugin never imports. Pack a plugin again to get the shorter list.
 - `mndw pack` now finishes the partly compiled code of Angular libraries (`@angular/forms`, `@mndw/ui-angular` and
   others) at build time. A plugin packed with an older CLI finishes it in the browser, which mndw 0.9 blocks, so pack
   such a plugin again.

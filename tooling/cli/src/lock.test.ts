@@ -8,7 +8,14 @@ import type {PluginManifestOutput} from '@mndw/sdk-internal';
 import {sharedDependencyVersions} from '@mndw/sdk-internal/shared-dependencies';
 
 import {CliError} from './errors.js';
-import {buildLock, findBundledSharedDependencies, parseLock, resolveSdkVersion, serializeLock} from './lock.js';
+import {
+  buildLock,
+  findBundledSharedDependencies,
+  findExternalSharedDependencies,
+  parseLock,
+  resolveSdkVersion,
+  serializeLock,
+} from './lock.js';
 
 function widgetManifest(): PluginManifestOutput {
   return {
@@ -55,32 +62,18 @@ describe('resolveSdkVersion', () => {
 });
 
 describe('buildLock', () => {
-  it('produces a version-1 lock with sorted base shared deps for a vanilla plugin', () => {
-    const lock = buildLock(widgetManifest(), 'vanilla');
+  it('stamps the shared deps it is given, sorted, with the host-provided versions', () => {
+    const lock = buildLock(widgetManifest(), 'vanilla', ['rxjs', '@rci-tools/core', 'd3']);
     const sharedVersions = sharedDependencyVersions();
 
     expect(lock.lockVersion).toBe(1);
     expect(lock.plugin).toEqual({name: 'sample-widget', version: '1.2.3'});
     expect(lock.framework).toBe('vanilla');
     expect(lock.sdkVersion).toBe(resolveSdkVersion());
-    expect(Object.keys(lock.sharedDependencies)).toEqual([
-      '@mndw/ui',
-      '@rci-tools/core',
-      '@rci-tools/interfaces',
-      'd3',
-      'hash-wasm',
-      'rxjs',
-      'rxjs/operators',
-    ]);
+    expect(Object.keys(lock.sharedDependencies)).toEqual(['@rci-tools/core', 'd3', 'rxjs']);
     expect(lock.sharedDependencies.rxjs).toBe(sharedVersions.rxjs);
     expect(lock.sharedDependencies['@rci-tools/core']).toBe(sharedVersions['@rci-tools/core']);
     expect(lock.sharedDependencies.d3).toBe(sharedVersions.d3);
-  });
-
-  it('records the same base shared deps for a svelte plugin', () => {
-    expect(buildLock(widgetManifest(), 'svelte').sharedDependencies).toEqual(
-      buildLock(widgetManifest(), 'vanilla').sharedDependencies,
-    );
   });
 
   it('uses the plugin-local SDK version when building the lock', () => {
@@ -91,7 +84,7 @@ describe('buildLock', () => {
       mkdirSync(sdkDir, {recursive: true});
       writeFileSync(join(sdkDir, 'package.json'), JSON.stringify({name: '@mndw/sdk', version: '1.2.0'}));
 
-      expect(buildLock(widgetManifest(), 'vanilla', pluginDir).sdkVersion).toBe('1.2.0');
+      expect(buildLock(widgetManifest(), 'vanilla', [], pluginDir).sdkVersion).toBe('1.2.0');
     } finally {
       rmSync(pluginDir, {recursive: true, force: true});
     }
@@ -101,7 +94,7 @@ describe('buildLock', () => {
     const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-lock-no-plugin-sdk-'));
 
     try {
-      expect(buildLock(widgetManifest(), 'vanilla', pluginDir).sdkVersion).toBe(resolveSdkVersion());
+      expect(buildLock(widgetManifest(), 'vanilla', [], pluginDir).sdkVersion).toBe(resolveSdkVersion());
     } finally {
       rmSync(pluginDir, {recursive: true, force: true});
     }
@@ -110,7 +103,7 @@ describe('buildLock', () => {
 
 describe('serializeLock', () => {
   it('is deterministic, indented, and newline-terminated', () => {
-    const lock = buildLock(widgetManifest(), 'vanilla');
+    const lock = buildLock(widgetManifest(), 'vanilla', ['rxjs']);
     const text = serializeLock(lock);
 
     expect(text.endsWith('\n')).toBe(true);
@@ -165,5 +158,51 @@ describe('findBundledSharedDependencies', () => {
     const metafile = {inputs: {'src/index.ts': {}, 'src/App.svelte': {}}};
 
     expect(findBundledSharedDependencies(metafile, specifiers)).toEqual([]);
+  });
+});
+
+describe('findExternalSharedDependencies', () => {
+  const specifiers = [
+    '@angular/core',
+    '@angular/core/rxjs-interop',
+    'd3',
+    'rxjs',
+    'rxjs/operators',
+  ];
+
+  it('reads external imports from every output, keeps subpath keys, and ignores local imports', () => {
+    const metafile = {
+      outputs: {
+        'index.js': {
+          imports: [
+            {path: 'rxjs', kind: 'import-statement', external: true},
+            {path: './chunk.js', kind: 'import-statement'},
+          ],
+        },
+        'chunk.js': {
+          imports: [
+            {path: 'rxjs/operators', kind: 'dynamic-import', external: true},
+            {path: '@angular/core/rxjs-interop', kind: 'dynamic-import', external: true},
+            {path: 'https://cdn.example.com/x.js', kind: 'import-statement', external: true},
+            {path: 'd3', kind: 'import-statement'},
+          ],
+        },
+      },
+    };
+
+    expect(findExternalSharedDependencies(metafile, specifiers)).toEqual([
+      '@angular/core/rxjs-interop',
+      'rxjs',
+      'rxjs/operators',
+    ]);
+  });
+
+  it('reads output imports, not source inputs whose import esbuild dropped', () => {
+    const metafile = {
+      inputs: {'src/index.ts': {imports: [{path: 'd3', kind: 'import-statement'}]}},
+      outputs: {'index.js': {imports: []}},
+    };
+
+    expect(findExternalSharedDependencies(metafile, specifiers)).toEqual([]);
   });
 });

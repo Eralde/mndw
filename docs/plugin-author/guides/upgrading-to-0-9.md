@@ -96,9 +96,9 @@ What changes without a compile error in plain JavaScript, or where a type hides 
 Plugins that were built for 0.8 and stay unchanged get a warning, not a block. The upload dialog says "Built for
 @rci-tools/interfaces 0.2.x; this dashboard provides 0.3.0. The plugin may not work.", the plugin's row in the settings
 shows the same difference, and the browser console has a line. The warning appears for every plugin built with the 0.8
-CLI, also for one that never imports the package, because `mndw pack` writes all host-provided packages into
-`mndw.lock.json`. Pack the plugin again with the 0.9 CLI to clear the warning; if it uses `@rci-tools/interfaces`, make
-the renames first.
+CLI, also for one that never imports the package, because the 0.8 `mndw pack` wrote all host-provided packages into
+`mndw.lock.json`; the 0.9 one writes only those the plugin imports. Pack the plugin again with the 0.9 CLI to clear the
+warning; if it uses `@rci-tools/interfaces`, make the renames first.
 
 ## `storage.shared` is on the device
 

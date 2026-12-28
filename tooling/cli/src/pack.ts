@@ -26,7 +26,7 @@ import {type ProductTarget} from './go-target.js';
 import {CliError} from './errors.js';
 import {type PluginFramework, detectFramework} from './framework.js';
 import {hasShebang, toLfBuffer} from './line-endings.js';
-import {buildLock, findBundledSharedDependencies, serializeLock} from './lock.js';
+import {buildLock, findBundledSharedDependencies, findExternalSharedDependencies, serializeLock} from './lock.js';
 import {packNodePaths} from './cli-node-paths.js';
 import {readManifest} from './manifest.js';
 import {validatePluginCatalogs} from './i18n-validator.js';
@@ -355,8 +355,6 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       );
     }
 
-    const lock = serializeLock(buildLock(manifest, compiled.framework, resolvedDir));
-
     const pkg = readPluginPackage(resolvedDir);
     const buildScript = pkg?.mndw?.backendBuildScript;
 
@@ -417,7 +415,11 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     };
     const catalogAssets = collectCatalogAssets(manifest, resolvedDir);
     const workerReferences = collectWorkerReferences(manifest.entry, result.metafile);
-    const {assets: workerAssets, scriptWarnings: workerScriptWarnings} = await buildWorkerAssets(
+    const {
+      assets: workerAssets,
+      scriptWarnings: workerScriptWarnings,
+      sharedDependencies: workerSharedDependencies,
+    } = await buildWorkerAssets(
       workerReferences,
       outDir,
       resolvedDir,
@@ -430,6 +432,11 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       'js',
       !options.development,
     );
+    const sharedDependencies = [
+      ...findExternalSharedDependencies(result.metafile, pluginDependencies(compiled.framework)),
+      ...workerSharedDependencies,
+    ];
+    const lock = serializeLock(buildLock(manifest, compiled.framework, sharedDependencies, resolvedDir));
 
     const parent = dirname(outDir);
 
@@ -628,9 +635,11 @@ async function buildWorkerAssets(
   pluginDir: string,
   framework: PluginFramework,
   production: boolean,
-): Promise<{assets: StagedAsset[]; scriptWarnings: string[]}> {
+): Promise<{assets: StagedAsset[]; scriptWarnings: string[]; sharedDependencies: string[]}> {
   const assets: StagedAsset[] = [];
   const scriptWarnings: string[] = [];
+  const sharedDependencies: string[] = [];
+  const sharedSpecifiers = pluginDependencies(framework);
   const built = new Set<string>();
 
   for (const reference of references) {
@@ -649,7 +658,7 @@ async function buildWorkerAssets(
       logLevel: 'silent',
       metafile: true,
       nodePaths: packNodePaths(pluginDir),
-      external: pluginDependencies(framework),
+      external: sharedSpecifiers,
     });
     const output = result.outputFiles.find((file) => file.path.endsWith('.js'));
 
@@ -658,6 +667,7 @@ async function buildWorkerAssets(
     }
 
     scriptWarnings.push(...findScriptBlockingWarnings(result.metafile, pluginDir));
+    sharedDependencies.push(...findExternalSharedDependencies(result.metafile, sharedSpecifiers));
     assets.push({
       rel: reference.outputRel,
       contents: await sanitizeBundleOutput(output.contents, 'js', production),
@@ -665,7 +675,7 @@ async function buildWorkerAssets(
     built.add(reference.outputRel);
   }
 
-  return {assets, scriptWarnings};
+  return {assets, scriptWarnings, sharedDependencies};
 }
 
 function rewriteWorkerSpecifiers(contents: Uint8Array, references: readonly WorkerReference[]): Buffer {

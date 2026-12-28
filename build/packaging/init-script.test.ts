@@ -776,6 +776,76 @@ describe('S70mndwd start logging and already-running behavior', () => {
   });
 });
 
+describe('S70mndwd start that loses the data directory to a running daemon', () => {
+  const lockFile = (root: string): string => path.join(root, 'var', 'lib', 'mndw', 'mndwd.lock');
+
+  const writeLock = (root: string, contents: string): void => {
+    fs.mkdirSync(path.dirname(lockFile(root)), {recursive: true});
+    fs.writeFileSync(lockFile(root), contents);
+  };
+
+  // The new process ends at once, as a daemon does that finds the data directory locked.
+  const makeLoserRoot = (): string => {
+    const root = makeRoot();
+
+    writeExecutable(path.join(root, 'sbin', 'mndwd'), '#!/bin/sh\nexit 1\n');
+
+    return root;
+  };
+
+  it('keeps the pid and device URL files of the daemon that holds the lock, so that stop still works', async () => {
+    const root = makeLoserRoot();
+    const winner = await spawnSleep();
+
+    writeProcCmdline(root, winner.pid, [path.join(root, 'sbin', 'mndwd'), '--data-dir', 'x']);
+    writeLock(root, `${winner.pid}\n`);
+
+    const result = await runInit(root, 'start');
+
+    expect(result.timedOut).toBe(false);
+    expect(result.code).toBe(1);
+    expect(result.stderr).toContain(`mndw: another mndwd is running (pid ${winner.pid})`);
+    expect(fs.readFileSync(pidFile(root), 'utf8').trim()).toBe(String(winner.pid));
+    expect(fs.existsSync(deviceUrlFile(root))).toBe(true);
+
+    const stop = await runInit(root, 'stop');
+
+    expect(stop.code, stop.stderr).toBe(0);
+    expect(await waitForExit(winner.child)).toBe(true);
+  });
+
+  it.each([
+    ['the pid in the lock file is of a process that has ended', 'ended'],
+    ['the pid in the lock file is of another program', 'foreign'],
+    ['the lock file names no pid, as with an older mndwd', 'empty'],
+    ['there is no lock file', 'none'],
+  ])('removes both files as before when %s', async (_name, kind) => {
+    const root = makeLoserRoot();
+    const other = await spawnSleep();
+
+    writeProcCmdline(root, other.pid, ['sleep', '30']);
+
+    if (kind === 'ended') {
+      other.child.kill('SIGKILL');
+      await waitForExit(other.child);
+      writeLock(root, `${other.pid}\n`);
+    } else if (kind === 'foreign') {
+      writeLock(root, `${other.pid}\n`);
+    } else if (kind === 'empty') {
+      writeLock(root, '');
+    }
+
+    const result = await runInit(root, 'start');
+
+    expect(result.timedOut).toBe(false);
+    expect(result.code).toBe(1);
+    expect(result.stderr).not.toContain('another mndwd is running');
+    expect(fs.existsSync(pidFile(root))).toBe(false);
+    expect(fs.existsSync(deviceUrlFile(root))).toBe(false);
+    expect(isAlive(other.pid) || kind === 'ended').toBe(true);
+  });
+});
+
 describe('S70mndwd status', () => {
   it('reports a running daemon, first version line, and dashboard URL', async () => {
     const root = makeRoot();

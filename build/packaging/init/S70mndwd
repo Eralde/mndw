@@ -321,8 +321,14 @@ start() {
   else
     log_err "mndw: dashboard port not reported (daemon may have failed to bind); check $CRASH_LOG_FILE and /tmp/mndwd.log"
     if ! kill -0 "$MNDWD_PID" 2>/dev/null; then
-      rm -f "$PID_FILE"
-      rm -f "$DEVICE_URL_FILE"
+      # A daemon that lost the data directory lock to a running one wrote its own pid over the pid file. The pid the
+      # running daemon keeps in the lock file puts the pid file right again; anything else is cleaned up as before.
+      cat "$DATA_DIR/mndwd.lock" > "$PID_FILE" 2>/dev/null
+      if STATUS_PID="$(daemon_pid)"; then
+        log_err "mndw: another mndwd is running (pid $STATUS_PID)"
+      else
+        rm -f "$PID_FILE" "$DEVICE_URL_FILE"
+      fi
     fi
     return 1
   fi

@@ -460,6 +460,114 @@ describe('apply', () => {
     expect(test.writes[0]?.at(-1)).toEqual(SAVE);
   });
 
+  describe('when the device takes only some of the zone commands of one change', () => {
+    const E1 = '1a2c405a-fabb-11ee-911a-2559b061cca4';
+    const refuse = (cid: string) => (queries: readonly RciQuery[]) =>
+      queries.map((query) => (query.data as {cid?: string} | undefined)?.cid === cid ? ERROR_STATUS : WRITE_OK);
+
+    it('shows the entries that are left when a delete is refused', async () => {
+      const test = harness();
+      const stale = '11111111-aaaa-4bbb-8ccc-000000000002';
+
+      test.replies.mockImplementation(refuse(stale));
+
+      const error = await failure(test.apply.apply(CLIENT, [{kind: 'wifi-nodes', nodes: 'all'}], test.session));
+
+      expect(error).toMatchObject({code: 'REFUSED', failures: [{change: 0}]});
+      expect(error.settings?.wifi?.nodes).toEqual([stale]);
+    });
+
+    it('shows the node that was added when the delete that goes with it is refused', async () => {
+      const test = harness();
+      const stored = '11111111-aaaa-4bbb-8ccc-000000000001';
+
+      test.replies.mockImplementation(refuse(stored));
+
+      const error = await failure(
+        test.apply.apply(CLIENT, [{kind: 'wifi-nodes', nodes: [E1]}], test.session),
+      );
+
+      expect(error.settings?.wifi?.nodes).toEqual(expect.arrayContaining([E1, stored]));
+      expect(error.settings?.wifi?.nodes).not.toContain('11111111-aaaa-4bbb-8ccc-000000000002');
+    });
+
+    it('lets the next read show what was taken, as for a change that went through', async () => {
+      const test = harness();
+
+      test.replies.mockImplementation(refuse('11111111-aaaa-4bbb-8ccc-000000000002'));
+
+      await failure(test.apply.apply(CLIENT, [{kind: 'wifi-nodes', nodes: 'all'}], test.session));
+
+      await expect(test.apply.settings(CLIENT, test.session)).resolves.toMatchObject({
+        wifi: {nodes: ['11111111-aaaa-4bbb-8ccc-000000000002']},
+      });
+    });
+
+    describe('with an entry for every node left', () => {
+      const CONTROLLER = CLIENT_ZONE_A;
+      const E2 = 'b89c0078-ad47-11f0-9396-67006fcfba96';
+      const zoneOf = (...cids: string[]) => cids.map((cid) => ({mac: CLIENT, cid}));
+      const deletes = (writes: readonly RciQuery[]): unknown[] =>
+        writes.filter((query) => (query.data as {no?: boolean} | undefined)?.no === true).map((query) => query.data);
+
+      it('sends the delete again with two nodes when the first save refused it', async () => {
+        const test = harness({zone: zoneOf(CONTROLLER)});
+
+        test.readWifiNodes.mockResolvedValue([{cid: E1, mac: '02:7d:4a:91:c3:21'}]);
+        test.replies.mockImplementationOnce(refuse(CONTROLLER));
+
+        const error = await failure(test.apply.apply(CLIENT, [{kind: 'wifi-nodes', nodes: [E1]}], test.session));
+
+        expect(error.settings?.wifi?.nodes).toEqual(expect.arrayContaining([CONTROLLER, E1]));
+
+        await test.apply.apply(CLIENT, [{kind: 'wifi-nodes', nodes: [E1]}], test.session);
+
+        expect(deletes(test.writes[1] ?? [])).toEqual([{cid: CONTROLLER, mac: CLIENT, no: true}]);
+      });
+
+      it('sends the delete again with three nodes when the first save refused it', async () => {
+        const test = harness({zone: zoneOf(E1)});
+
+        test.replies.mockImplementationOnce(refuse(E1));
+
+        const error = await failure(
+          test.apply.apply(CLIENT, [{kind: 'wifi-nodes', nodes: [CONTROLLER, E2]}], test.session),
+        );
+
+        expect(error.settings?.wifi?.nodes).toHaveLength(3);
+
+        await test.apply.apply(CLIENT, [{kind: 'wifi-nodes', nodes: [CONTROLLER, E2]}], test.session);
+
+        expect(deletes(test.writes[1] ?? [])).toEqual([{cid: E1, mac: CLIENT, no: true}]);
+      });
+
+      it('shows no entry when the last one was deleted and the add was refused', async () => {
+        const test = harness({zone: zoneOf(CONTROLLER)});
+
+        test.readWifiNodes.mockResolvedValue([{cid: E1, mac: '02:7d:4a:91:c3:21'}]);
+        test.replies.mockImplementationOnce(refuse(E1));
+
+        const error = await failure(test.apply.apply(CLIENT, [{kind: 'wifi-nodes', nodes: [E1]}], test.session));
+
+        expect(error.settings?.wifi?.nodes).toEqual([]);
+      });
+    });
+
+    it('keeps the old band when the one command of a band change is refused', async () => {
+      const test = harness();
+
+      test.replies.mockImplementation((queries) =>
+        queries.map((query) => query.path === 'interface' ? ERROR_STATUS : WRITE_OK)
+      );
+
+      const error = await failure(
+        test.apply.apply(CLIENT, [{kind: 'wifi-band', segment: 'Bridge0', band: 'both'}], test.session),
+      );
+
+      expect(error.settings?.wifi?.bands).toContainEqual({segment: 'Bridge0', choice: '2.4'});
+    });
+  });
+
   it('runs two applies one after the other', async () => {
     const test = harness();
     const first = new Subject<unknown[]>();

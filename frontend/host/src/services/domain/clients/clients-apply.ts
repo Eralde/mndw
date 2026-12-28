@@ -30,6 +30,7 @@ import {
   parseSettingsState,
   settingsOf,
   stateAfter,
+  stateAfterZoneCommands,
   withSaved,
 } from './clients-settings.js';
 import {ClientsWriteMemory} from './clients-write-memory.js';
@@ -850,13 +851,7 @@ export class ClientsApply {
     });
 
     const saveFailed = errorMessage(replies[queries.length]) !== null;
-    const accepted = changes.filter((_, index) => !failures.has(index));
-    const after = stateAfter(state, accepted);
-
-    const sent = new Set(queries.map(({change}) => change));
-
-    // Only what was sent: a change skipped as equal must not renew a value this page never wrote.
-    this.remember(mac, changes.filter((_, index) => sent.has(index) && !failures.has(index)), after);
+    const after = this.afterWrite(mac, changes, state, queries, replies, failures);
 
     const reread = await this.rereadList(session);
     const row = reread.snapshot === null ? undefined : this.deps.hostAccessRow(reread.snapshot, mac);
@@ -876,6 +871,59 @@ export class ClientsApply {
     return reread.snapshot === null
       ? {kind: 'written-not-reread', settings, error: reread.error}
       : {kind: 'written', settings, unconfirmed};
+  }
+
+  /** The state the device is in after the write, from what it answered; what this page wrote is remembered. */
+  private afterWrite(
+    mac: string,
+    changes: readonly ClientChange[],
+    state: SettingsState,
+    queries: readonly IndexedQuery[],
+    replies: readonly unknown[],
+    failures: ReadonlyMap<number, string>,
+  ): SettingsState {
+    const accepted = changes.filter((_, index) => !failures.has(index));
+    const partial = this.partialNodes(changes, queries, replies, failures);
+    const after = partial.reduce(
+      (next, commands) => stateAfterZoneCommands(next, commands.accepted),
+      stateAfter(state, accepted),
+    );
+    const sent = new Set(queries.map(({change}) => change));
+
+    // Only what was sent: a change skipped as equal must not renew a value this page never wrote.
+    this.remember(
+      mac,
+      changes.filter((_, index) =>
+        sent.has(index) && (!failures.has(index) || partial.some(({index: at}) => at === index))
+      ),
+      after,
+    );
+
+    return after;
+  }
+
+  /** The node changes of which the device took some zone commands and refused others, with the commands it took. */
+  private partialNodes(
+    changes: readonly ClientChange[],
+    queries: readonly IndexedQuery[],
+    replies: readonly unknown[],
+    failures: ReadonlyMap<number, string>,
+  ): {index: number; accepted: {cid: string; remove: boolean}[]}[] {
+    return [...failures.keys()].flatMap((index) => {
+      if (changes[index]?.kind !== 'wifi-nodes') {
+        return [];
+      }
+
+      const accepted = queries.flatMap(({query, change}, position) => {
+        const data = query.data as {cid: string; no?: boolean};
+
+        return change === index && errorMessage(replies[position]) === null
+          ? [{cid: data.cid, remove: data.no === true}]
+          : [];
+      });
+
+      return accepted.length === 0 ? [] : [{index, accepted}];
+    });
   }
 
   /**

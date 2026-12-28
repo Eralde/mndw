@@ -124,10 +124,11 @@ describe('the other settings parsers', () => {
     expect(() => parseIdentification('text')).toThrow(ClientSettingsParseError);
   });
 
-  it('lists the segments that have both a 2.4 GHz and a 5 GHz network and never reads a key', () => {
+  it('lists the segments that have both a 2.4 GHz and a 5 GHz network, even a switched off one, and never reads a key', () => {
     expect(parseDualBandSegments(wlan)).toEqual(['Bridge0', 'Bridge2']);
     expect(parseDualBandSegments({a: {bind: {interface: 'B'}, band: ['0']}, b: {bind: {interface: 'B'}, band: ['1']}}))
       .toEqual(['B']);
+    expect(parseDualBandSegments({a: {enable: false, bind: {interface: 'B'}, band: ['0', '1']}})).toEqual(['B']);
     expect(() => parseDualBandSegments({a: 'text'})).toThrow(ClientSettingsParseError);
   });
 

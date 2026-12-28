@@ -507,6 +507,32 @@ function accessAfter(state: SettingsState, access: ClientAccess): SettingsState 
   return {...state, saved, access, storedSchedule: conform ? kept : null};
 }
 
+/**
+ * The nodes after the device accepted some of the zone commands of one change and refused the others: each accepted
+ * add puts its cid among the entries, each accepted delete takes it out. No entry left means every node.
+ */
+export function stateAfterZoneCommands(
+  state: SettingsState,
+  commands: readonly {readonly cid: string; readonly remove: boolean}[],
+): SettingsState {
+  if (state.wifi === null) {
+    return state;
+  }
+
+  const entries = new Map(state.wifi.nodes.map((cid) => [cid.toLowerCase(), cid]));
+
+  for (const {cid, remove} of commands) {
+    if (remove) {
+      entries.delete(cid.toLowerCase());
+    } else {
+      entries.set(cid.toLowerCase(), cid);
+    }
+  }
+
+  // The entries as they are: with an entry for every node, a delete that was refused must still be sent again.
+  return {...state, wifi: {...state.wifi, nodes: [...entries.values()]}};
+}
+
 /** The state after the device accepted `changes`. Changes are valid; the caller drops the ones the device refused. */
 export function stateAfter(state: SettingsState, changes: readonly ClientChange[]): SettingsState {
   let next = state;

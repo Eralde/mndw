@@ -957,6 +957,124 @@ describe('read-back after a write', () => {
 
     await expect(test.apply.settings(CLIENT, test.session)).resolves.toMatchObject({fixedIp: null});
   });
+
+  describe('a removed name takes the fixed address with it', () => {
+    type Harness = ReturnType<typeof harness>;
+
+    const FIXED = {host: [{mac: CLIENT, ip: '192.168.1.50'}]};
+    const REMOVE_NAME: ClientChange = {kind: 'name', name: null};
+    const written = (test: Harness): string[] => (test.writes[0] ?? []).map((query) => query.path);
+    const refuse = (test: Harness, path: string): void => {
+      test.replies.mockImplementation((queries) =>
+        queries.map((query) => query.path === path ? ERROR_STATUS : WRITE_OK)
+      );
+    };
+
+    it('releases the address in the same batch, after the name', async () => {
+      const test = harness({dhcp: FIXED});
+
+      test.refreshClients.mockResolvedValue(snapshotOf(null));
+
+      const result = await test.apply.apply(CLIENT, [REMOVE_NAME], test.session);
+
+      expect(test.writes[0]).toEqual([
+        {path: 'known.host', data: {mac: CLIENT, no: true}},
+        {path: 'ip.dhcp.host', data: {mac: CLIENT, no: true}},
+        SAVE,
+      ]);
+      expect(result).toMatchObject({kind: 'written', settings: {name: null, fixedIp: null}, unconfirmed: []});
+    });
+
+    it('writes nothing more for a client with no address', async () => {
+      const test = harness();
+
+      await test.apply.apply(CLIENT, [REMOVE_NAME], test.session);
+
+      expect(written(test)).toEqual(['known.host', SAVE.path]);
+    });
+
+    it('keeps the address of a client that has no name to remove', async () => {
+      const test = harness({known: {}, dhcp: FIXED});
+
+      await expect(test.apply.apply(CLIENT, [REMOVE_NAME], test.session)).resolves.toEqual({kind: 'unchanged'});
+      expect(test.writes).toEqual([]);
+    });
+
+    it.each(
+      [
+        {
+          why: 'a new address',
+          fixed: {kind: 'fixed-ip', ip: '192.168.1.60'},
+          paths: ['known.host', 'ip.dhcp.host'],
+          ip: '192.168.1.60',
+        },
+        {
+          why: 'a release',
+          fixed: {kind: 'fixed-ip', ip: null},
+          paths: ['known.host', 'ip.dhcp.host'],
+          ip: null,
+        },
+      ] as const,
+    )('lets $why named in the same call decide, with no second write', async ({fixed, paths, ip}) => {
+      const test = harness({dhcp: FIXED});
+      const result = await test.apply.apply(CLIENT, [REMOVE_NAME, fixed], test.session);
+
+      expect(written(test)).toEqual([...paths, SAVE.path]);
+      expect(result).toMatchObject({settings: {name: null, fixedIp: ip}});
+    });
+
+    it('keeps the address when the last name change of the call gives the client a name', async () => {
+      const test = harness({dhcp: FIXED});
+
+      await test.apply.apply(CLIENT, [REMOVE_NAME, {kind: 'name', name: 'Desk'}], test.session);
+
+      expect(written(test)).not.toContain('ip.dhcp.host');
+    });
+
+    it('shows the address as gone while show sc still lists it, and drops that when show sc agrees', async () => {
+      const test = harness({dhcp: FIXED});
+
+      await test.apply.apply(CLIENT, [REMOVE_NAME], test.session);
+
+      await expect(test.apply.settings(CLIENT, test.session)).resolves.toMatchObject({name: null, fixedIp: null});
+
+      test.advance(120_000);
+
+      await expect(test.apply.settings(CLIENT, test.session)).resolves.toMatchObject({fixedIp: '192.168.1.50'});
+    });
+
+    it('reports a refused release on the name change, and shows the name gone and the address kept', async () => {
+      const test = harness({dhcp: FIXED});
+
+      refuse(test, 'ip.dhcp.host');
+
+      const error = await failure(test.apply.apply(CLIENT, [REMOVE_NAME], test.session));
+
+      expect(error).toMatchObject({
+        code: 'REFUSED',
+        failures: [{change: 0, message: 'rejected'}],
+        settings: {name: null, fixedIp: '192.168.1.50'},
+      });
+      await expect(test.apply.settings(CLIENT, test.session)).resolves.toMatchObject({
+        name: null,
+        fixedIp: '192.168.1.50',
+      });
+    });
+
+    it('reports a refused name removal, and shows the name kept and the address gone', async () => {
+      const test = harness({dhcp: FIXED});
+
+      refuse(test, 'known.host');
+
+      const error = await failure(test.apply.apply(CLIENT, [REMOVE_NAME], test.session));
+
+      expect(error).toMatchObject({
+        code: 'REFUSED',
+        failures: [{change: 0}],
+        settings: {name: 'Laptop', fixedIp: null},
+      });
+    });
+  });
 });
 
 describe('settings', () => {

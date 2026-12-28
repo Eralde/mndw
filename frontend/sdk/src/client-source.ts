@@ -266,7 +266,10 @@ export interface ClientSettings {
 }
 
 export type ClientChange =
-  /** `null` forgets the registered name. */
+  /**
+   * `null` forgets the registered name. A client that has a name also loses its fixed address in the same write,
+   * unless the call has a `fixed-ip` change, which decides the address. A refused release is reported on this change.
+   */
   | {readonly kind: 'name'; readonly name: string | null}
   /** `null` releases the fixed address. */
   | {readonly kind: 'fixed-ip'; readonly ip: string | null}

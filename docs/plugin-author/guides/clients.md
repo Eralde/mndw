@@ -151,13 +151,23 @@ export function renameAndFix(name: string, ip: string): readonly ClientChange[] 
 
 | Change | Meaning |
 | --- | --- |
-| `{kind: 'name', name}` | Registers the client under `name`; `null` forgets the name, and the device then drops the access, the priority and the speed limit with it. The fixed address stays: release it with `fixed-ip`. |
-| `{kind: 'fixed-ip', ip}` | Fixes the address; `null` releases it. |
+| `{kind: 'name', name}` | Registers the client under `name`; `null` forgets the name. The device then drops the access, the priority and the speed limit, and `apply()` releases the fixed address too, in the same write, so a plugin does not send `fixed-ip` for it. A client that has no name keeps its address. |
+| `{kind: 'fixed-ip', ip}` | Fixes the address; `null` releases it. Sent in the same call as a name removal, it decides the address instead of the release that the removal brings: a new address is set, `null` releases once. |
 | `{kind: 'wifi-nodes', nodes}` | Limits the client to the node cids, or `'all'` for every node. |
 | `{kind: 'wifi-band', segment, band}` | `'both'`, `'2.4'` or `'5'` for one segment. |
 | `{kind: 'access', access}` | How the client may use the internet, see below. |
 | `{kind: 'priority', priority}` | The traffic priority, 1 to 7, see "Priority and speed limit". |
 | `{kind: 'speed-limit', limit}` | The speed limit: `{kind: 'none'}` or `{kind: 'limited', downloadKbps?, uploadKbps?, schedule?}`, see "Priority and speed limit". |
+
+A refusal of the release is reported as a refusal of the name change (`failures` has its index). The name is removed then
+and the address stays, which `ClientWriteError.settings` shows; a refusal of the name removal with an accepted release
+shows the name kept and the address gone. Read `settings` of the error, not the changes you sent.
+
+```ts
+import type {ClientChange} from '@mndw/sdk';
+
+export const forgetClient: readonly ClientChange[] = [{kind: 'name', name: null}];
+```
 
 `validate(mac, changes, settings)` returns the issues that make `apply()` reject with `INVALID`; call it to show
 errors while the user types.

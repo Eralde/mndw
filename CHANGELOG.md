@@ -76,6 +76,7 @@ A part with nothing in it is left out.
 - MWS page, client drawer: after a save it says when the device did not save the change (with **Save again**), refused a
   part of it, does not show it yet or did not answer. The name and address are checked while you type. Removing a name
   now says that the client's other settings go with it.
+- Removing a client's name on the MWS page or in the Clients card now also removes its fixed IP address.
 - MWS page, map settings: changing one signal level, the load threshold, the interval or a switch saves only that
   setting. Before, settings that had not loaded, or were out of date on an open page, could overwrite the saved ones.
 - Settings that plugins share between all your browsers (for example the MWS signal levels and load thresholds) are now
@@ -144,6 +145,8 @@ A part with nothing in it is left out.
   `apply()` writes them in one batch with the configuration save, reads them back and says which changes the device
   has not shown yet; `save()` saves the configuration. Errors come as `ClientWriteError` with a code. The fake in
   `@mndw/sdk/testing` covers them too.
+- Removing a client's name through `apply()` also releases its fixed address, unless the same call has its own
+  `fixed-ip` change. A refused release is reported on the name change.
 - `ctx.device.domain.clients` can also read and change how a client uses the internet: the default policy, a policy, as
   the segment, by schedule, or no internet. See `access` in `settings()` and `apply()`, and `accessOptions()` for the
   list of choices.

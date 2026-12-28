@@ -352,6 +352,42 @@ export interface ClientsApplyDeps {
 }
 
 /**
+ * The changes to write. The device keeps the fixed address when a name is removed, so the removal of a name that the
+ * client has also releases its address (nothing is written when it has none). A `fixed-ip` change in the same apply
+ * decides on its own: what the caller names about the address is not overruled. The release is a change after the
+ * caller's ones.
+ */
+function withReleasedAddress(changes: readonly ClientChange[], state: SettingsState): readonly ClientChange[] {
+  const names = changes.filter((change) => change.kind === 'name');
+  const last = names[names.length - 1];
+  const removes = last?.kind === 'name' && (last.name?.trim() ?? null) === null && state.name !== null;
+
+  return removes && !changes.some((change) => change.kind === 'fixed-ip')
+    ? [...changes, {kind: 'fixed-ip', ip: null}]
+    : changes;
+}
+
+/** The refusals as the caller sees them: the release the service added is the refusal of the name removal. */
+function failuresOfCaller(
+  failures: ReadonlyMap<number, string>,
+  changes: readonly ClientChange[],
+  count: number,
+): Map<number, string> {
+  const nameIndex = changes.slice(0, count).map((change) => change.kind).lastIndexOf('name');
+  const reported = new Map<number, string>();
+
+  for (const [index, message] of failures) {
+    const at = index < count ? index : nameIndex;
+
+    if (!reported.has(at)) {
+      reported.set(at, message);
+    }
+  }
+
+  return reported;
+}
+
+/**
  * What the client list shows of a write: the registered name, and the access (allowed or denied, policy, schedule).
  * Those are the fields both the write and the list carry; the rest is confirmed by the replies of the write.
  */
@@ -690,10 +726,11 @@ export class ClientsApply {
       throw new ClientWriteError('UNSUPPORTED', 'Wi-Fi limits cannot be written to this device.', {settings: before});
     }
 
+    const written = withReleasedAddress(changes, state);
     let queries: IndexedQuery[];
 
     try {
-      queries = this.buildQueries(mac, changes, state);
+      queries = this.buildQueries(mac, written, state);
     } catch (error) {
       throw new ClientWriteError(
         'UNSUPPORTED',
@@ -709,7 +746,7 @@ export class ClientsApply {
       return {kind: 'unchanged'};
     }
 
-    return this.write(mac, changes, state, queries, session, signal);
+    return this.write(mac, written, changes.length, state, queries, session, signal);
   }
 
   /** The settings read behind a write; a read the device answered badly is not a write the device can take. */
@@ -786,6 +823,7 @@ export class ClientsApply {
   private async write(
     mac: string,
     changes: readonly ClientChange[],
+    count: number,
     state: SettingsState,
     queries: readonly IndexedQuery[],
     session: AbortSignal,
@@ -794,7 +832,7 @@ export class ClientsApply {
     this.writes += 1;
 
     try {
-      return await this.writeQueries(mac, changes, state, queries, session, signal);
+      return await this.writeQueries(mac, changes, count, state, queries, session, signal);
     } finally {
       this.writes += 1;
     }
@@ -803,6 +841,7 @@ export class ClientsApply {
   private async writeQueries(
     mac: string,
     changes: readonly ClientChange[],
+    count: number,
     state: SettingsState,
     queries: readonly IndexedQuery[],
     session: AbortSignal,
@@ -864,7 +903,7 @@ export class ClientsApply {
       : null;
     const settings = settingsOf(this.shown(after, changes, failures, row, limit));
 
-    this.throwRefusal(failures, saveFailed, settings, unconfirmed);
+    this.throwRefusal(failuresOfCaller(failures, changes, count), saveFailed, settings, unconfirmed);
 
     return reread.snapshot === null
       ? {kind: 'written-not-reread', settings, error: reread.error}

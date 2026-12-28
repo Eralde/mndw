@@ -16,7 +16,6 @@ import bridge0 from './fixtures/settings/show-interface-bridge0.json';
 import macBands from './fixtures/settings/show-sc-interface-mac-band.json';
 import wlan from './fixtures/settings/show-sc-mws-wlan.json';
 import zone from './fixtures/settings/show-sc-mws-zone.json';
-import members from './fixtures/settings/show-mws-member.json';
 
 const CLIENT = '02:7d:4a:91:c3:43';
 const A = '11111111-aaaa-4bbb-8ccc-00000000000a';
@@ -251,6 +250,11 @@ function harness(initial: Partial<Device> = {}) {
   const reads: RciQuery[][] = [];
   const writes: RciQuery[][] = [];
   const replies = vi.fn((queries: readonly RciQuery[]): unknown[] => queries.map(() => WRITE_OK));
+  const memberNodes = [
+    {cid: '1a2c405a-fabb-11ee-911a-2559b061cca4', mac: '02:7d:4a:91:c3:21'},
+    {cid: 'b89c0078-ad47-11f0-9396-67006fcfba96', mac: '02:7d:4a:91:c3:32'},
+  ];
+  const readWifiNodes = vi.fn(() => Promise.resolve(memberNodes));
   const queue = vi.fn((queries: readonly RciQuery[]) => {
     reads.push([...queries]);
 
@@ -262,7 +266,6 @@ function harness(initial: Partial<Device> = {}) {
       'show.sc.interface': device.bands,
       'show.identification': identification,
       'show.sc.mws.wlan': wlan,
-      'show.mws.member': members,
     };
 
     return of(queries.map((query) => byPath[query.path]));
@@ -276,7 +279,8 @@ function harness(initial: Partial<Device> = {}) {
   const apply = new ClientsApply({
     rci: {queue, execute} as unknown as Pick<RciManager, 'queue' | 'execute'>,
     now: () => now,
-    isWifiController: () => Promise.resolve(true),
+    wifiSupport: () => true,
+    readWifiNodes,
     clientIp: () => null,
     refreshClients,
   });
@@ -287,6 +291,7 @@ function harness(initial: Partial<Device> = {}) {
     reads,
     writes,
     replies,
+    readWifiNodes,
     execute,
     refreshClients,
     session: new AbortController().signal,
@@ -450,7 +455,8 @@ describe('apply', () => {
       rci: {queue: vi.fn(() => of([{Laptop: {mac: CLIENT}}, {host: []}, {Bridge0: bridge0}])),
         execute: test.execute} as never,
       now: () => 1,
-      isWifiController: () => Promise.resolve(false),
+      wifiSupport: () => false,
+      readWifiNodes: () => Promise.resolve(null),
       clientIp: () => null,
       refreshClients: test.refreshClients,
     });
@@ -613,7 +619,8 @@ describe('settings', () => {
     const refusing = new ClientsApply({
       rci: {queue: () => throwError(() => new Error('offline')), execute: test.execute} as never,
       now: () => 1,
-      isWifiController: () => Promise.resolve(false),
+      wifiSupport: () => false,
+      readWifiNodes: () => Promise.resolve(null),
       clientIp: () => null,
       refreshClients: test.refreshClients,
     });
@@ -634,7 +641,7 @@ describe('settings', () => {
       'show.sc.interface',
       'show.identification',
       'show.sc.mws.wlan',
-      'show.mws.member',
     ]);
+    expect(test.readWifiNodes).toHaveBeenCalledOnce();
   });
 });

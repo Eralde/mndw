@@ -5,7 +5,6 @@ import bridge0 from './fixtures/settings/show-interface-bridge0.json';
 import macBands from './fixtures/settings/show-sc-interface-mac-band.json';
 import wlan from './fixtures/settings/show-sc-mws-wlan.json';
 import zone from './fixtures/settings/show-sc-mws-zone.json';
-import members from './fixtures/settings/show-mws-member.json';
 import {
   ClientSettingsParseError,
   bandChoiceOf,
@@ -15,7 +14,6 @@ import {
   parseKnownHostName,
   parseLanNetworks,
   parseMacBandRestrictions,
-  parseMemberNodes,
   parseSettingsState,
   parseZoneEntries,
   settingsOf,
@@ -128,15 +126,6 @@ describe('the other settings parsers', () => {
     expect(() => parseDualBandSegments({a: 'text'})).toThrow(ClientSettingsParseError);
   });
 
-  it('lists the members that are not being deleted and skips a bad row', () => {
-    expect(parseMemberNodes(members).map(({cid}) => cid)).toEqual([
-      '1a2c405a-fabb-11ee-911a-2559b061cca4',
-      'b89c0078-ad47-11f0-9396-67006fcfba96',
-    ]);
-    expect(parseMemberNodes([{cid: 'a', mac: 'bad', deleted: true}, {cid: 'b', mac: CLIENT}, {mac: CLIENT}]))
-      .toEqual([{cid: 'b', mac: CLIENT}]);
-  });
-
   it('lists the bridges with an IPv4 network, only the client\'s own when its address is known', () => {
     const interfaces = {
       Bridge0: bridge0,
@@ -157,10 +146,14 @@ describe('the other settings parsers', () => {
 
 describe('parseSettingsState', () => {
   const core = [{Laptop: {mac: CLIENT}}, {host: [{mac: CLIENT, ip: '192.168.1.50'}]}, {Bridge0: bridge0}];
-  const wifi = [zone, macBands, identification, wlan, members];
+  const wifi = [zone, macBands, identification, wlan];
+  const memberNodes = [
+    {cid: '1a2c405a-fabb-11ee-911a-2559b061cca4', mac: '02:7d:4a:91:c3:21'},
+    {cid: 'b89c0078-ad47-11f0-9396-67006fcfba96', mac: '02:7d:4a:91:c3:32'},
+  ];
 
   it('makes the settings of a registered client with its Wi-Fi nodes and bands', () => {
-    const settings = settingsOf(parseSettingsState(CLIENT, core, wifi, 5, null));
+    const settings = settingsOf(parseSettingsState(CLIENT, core, wifi, 5, null, memberNodes));
 
     expect(settings).toMatchObject({mac: CLIENT, name: 'Laptop', fixedIp: '192.168.1.50', readAt: 5});
     expect(settings.wifi).toEqual({
@@ -175,7 +168,7 @@ describe('parseSettingsState', () => {
   });
 
   it('offers no Wi-Fi settings for a client without a name, or when the Wi-Fi reads are not used', () => {
-    const unnamed = parseSettingsState(CLIENT, [{}, ...core.slice(1)], wifi, 5, null);
+    const unnamed = parseSettingsState(CLIENT, [{}, ...core.slice(1)], wifi, 5, null, memberNodes);
 
     expect(unnamed.wifi).not.toBeNull();
     expect(settingsOf(unnamed).wifi).toBeNull();
@@ -187,7 +180,7 @@ describe('parseSettingsState', () => {
 
     expect(parseSettingsState(CLIENT, core, [refused, ...wifi.slice(1)], 5, null).wifi).toBeNull();
     expect(parseSettingsState(CLIENT, core, [[{mac: 'bad'}], ...wifi.slice(1)], 5, null).wifi).toBeNull();
-    expect(parseSettingsState(CLIENT, core, wifi, 5, null).name).toBe('Laptop');
+    expect(parseSettingsState(CLIENT, core, wifi, 5, null, memberNodes).name).toBe('Laptop');
   });
 
   it('rejects a refused or unusable core reply with a read error', () => {
@@ -213,9 +206,13 @@ describe('stateAfter', () => {
   const state = parseSettingsState(
     CLIENT,
     [{Laptop: {mac: CLIENT}}, {}, {Bridge0: bridge0}],
-    [zone, macBands, identification, wlan, members],
+    [zone, macBands, identification, wlan],
     5,
     null,
+    [
+      {cid: '1a2c405a-fabb-11ee-911a-2559b061cca4', mac: '02:7d:4a:91:c3:21'},
+      {cid: 'b89c0078-ad47-11f0-9396-67006fcfba96', mac: '02:7d:4a:91:c3:32'},
+    ],
   );
 
   it('shows every node as an empty list once all nodes are chosen', () => {

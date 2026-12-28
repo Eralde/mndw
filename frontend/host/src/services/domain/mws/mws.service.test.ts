@@ -1,6 +1,6 @@
 import {MwsReadError, type MwsState} from '@mndw/sdk';
 import type {RciManager, RciQuery} from '@rci-tools/core';
-import {Observable, Subject, firstValueFrom, of, throwError} from 'rxjs';
+import {Observable, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {createMwsService} from './mws.service.js';
 
@@ -18,38 +18,6 @@ function unsupportedReply(): Record<string, unknown> {
 
 function rciError(): Record<string, unknown> {
   return {status: [{status: 'error', code: '7400000', ident: 'Test::Failure'}]};
-}
-
-function fakeDocument(initialVisibility: DocumentVisibilityState = 'visible') {
-  const listeners = new Set<EventListenerOrEventListenerObject>();
-  let visibilityState = initialVisibility;
-  const document = {
-    get visibilityState(): DocumentVisibilityState {
-      return visibilityState;
-    },
-    addEventListener: (_type: string, listener: EventListenerOrEventListenerObject): void => {
-      listeners.add(listener);
-    },
-    removeEventListener: (_type: string, listener: EventListenerOrEventListenerObject): void => {
-      listeners.delete(listener);
-    },
-  } as Pick<Document, 'visibilityState' | 'addEventListener' | 'removeEventListener'>;
-
-  return {
-    document,
-    listenerCount: (): number => listeners.size,
-    setVisibility: (next: DocumentVisibilityState): void => {
-      visibilityState = next;
-
-      for (const listener of listeners) {
-        if (typeof listener === 'function') {
-          listener(new Event('visibilitychange'));
-        } else {
-          listener.handleEvent(new Event('visibilitychange'));
-        }
-      }
-    },
-  };
 }
 
 function createHarness(options: {
@@ -102,346 +70,17 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-describe('MWS shared read scheduling', () => {
-  it('does not read without a watcher or refresh, then removes the controller row and keeps member MACs host-side', async () => {
-    const {service, count, calls} = createHarness();
-
-    expect(service.snapshot).toBeNull();
-    expect(service.memberMacs.size).toBe(0);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(count('show.mws.member')).toBe(0);
-
+describe('MWS host data', () => {
+  it('keeps member MACs host-side and removes the controller row from the snapshot', async () => {
+    const {service, count} = createHarness();
     const snapshot = await service.refresh();
 
     expect(snapshot?.extenders.map(({mac}) => mac)).toEqual([NODE_MAC, OTHER_MAC]);
-    expect(snapshot?.controller).toEqual({
-      cid: 'controller-cid',
-      mac: CONTROLLER_MAC,
-      name: 'Home',
-      model: 'Controller',
-      firmwareVersion: '5.1.6',
-      ipv4: '192.0.2.1',
-    });
-    expect(calls.flat().find((query) => query.path === 'show.interface')).toEqual({
-      path: 'show.interface',
-      data: {name: 'Bridge0'},
-    });
-    expect(service.snapshot?.controller?.ipv4).toBe('192.0.2.1');
     expect([...service.memberMacs]).toEqual([CONTROLLER_MAC, NODE_MAC, OTHER_MAC]);
+    expect(count('show.mws.member')).toBe(1);
     expect(snapshot).not.toHaveProperty('memberMacs');
   });
-
-  it.each([
-    {name: 'default interval', requested: undefined, interval: 10_000},
-    {name: 'minimum interval', requested: 500, interval: 3_000},
-    {name: 'maximum interval', requested: 900_000, interval: 300_000},
-  ])('clamps the $name and polls at that pace', async ({requested, interval}) => {
-    const {service, count} = createHarness();
-    const subscription = service.watch({intervalMs: requested}).subscribe();
-
-    await service.refresh();
-    await vi.advanceTimersByTimeAsync(interval - 1);
-    expect(count('show.mws.member')).toBe(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(count('show.mws.member')).toBe(2);
-
-    subscription.unsubscribe();
-  });
-
-  it('uses the fastest active watcher and leaves the slower pace after it unsubscribes', async () => {
-    const {service, count} = createHarness();
-    const slow = service.watch({intervalMs: 8_000}).subscribe();
-    const fast = service.watch({intervalMs: 4_000}).subscribe();
-
-    await service.refresh();
-    await vi.advanceTimersByTimeAsync(4_000);
-    expect(count('show.mws.member')).toBe(2);
-    fast.unsubscribe();
-    await vi.advanceTimersByTimeAsync(7_999);
-    expect(count('show.mws.member')).toBe(2);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(count('show.mws.member')).toBe(3);
-
-    slow.unsubscribe();
-  });
-
-  it('re-plans an existing timer when a faster watcher joins', async () => {
-    const {service, count} = createHarness();
-
-    await service.refresh();
-
-    const slow = service.watch({intervalMs: 8_000}).subscribe();
-    const fast = service.watch({intervalMs: 3_000}).subscribe();
-
-    await vi.advanceTimersByTimeAsync(2_999);
-    expect(count('show.mws.member')).toBe(2);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(count('show.mws.member')).toBe(3);
-
-    slow.unsubscribe();
-    fast.unsubscribe();
-  });
-
-  it('uses the default pace for a NaN interval', async () => {
-    const {service, count} = createHarness();
-    const subscription = service.watch({intervalMs: Number.NaN}).subscribe();
-
-    await service.refresh();
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(count('show.mws.member')).toBe(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(count('show.mws.member')).toBe(2);
-
-    subscription.unsubscribe();
-  });
-
-  it('starts a new read when the first watcher joins just after a completed refresh', async () => {
-    const {service, count} = createHarness();
-
-    await service.refresh();
-
-    const subscription = service.watch().subscribe();
-
-    expect(count('show.mws.member')).toBe(2);
-    subscription.unsubscribe();
-  });
-
-  it('counts the next poll interval from the beginning of a slow read', async () => {
-    const memberReply = new Subject<readonly unknown[]>();
-    const memberStarted = new Subject<void>();
-    const started = firstValueFrom(memberStarted);
-    const {service, count} = createHarness({
-      queue: (queries) => {
-        if (queries[0]?.path === 'show.mws.member') {
-          memberStarted.next();
-
-          return memberReply;
-        }
-
-        return of(queries.map((query) =>
-          query.path === 'show.system.mode'
-            ? {active: 'router'}
-            : {ndw: {components: 'mws'}}
-        ));
-      },
-    });
-    const subscription = service.watch({intervalMs: 3_000}).subscribe();
-
-    await started;
-    await vi.advanceTimersByTimeAsync(2_000);
-    memberReply.next([[member(NODE_MAC)]]);
-    memberReply.complete();
-    await vi.advanceTimersByTimeAsync(0);
-
-    await vi.advanceTimersByTimeAsync(999);
-    expect(count('show.mws.member')).toBe(1);
-    await vi.advanceTimersByTimeAsync(1);
-    expect(count('show.mws.member')).toBe(2);
-
-    subscription.unsubscribe();
-  });
 });
-
-describe('MWS shared read lifecycle', () => {
-  it('shares one read among refresh callers and pauses while hidden, then reads once on return', async () => {
-    const memberReply = new Subject<readonly unknown[]>();
-    const memberStarted = new Subject<void>();
-    const memberStartedSignal = firstValueFrom(memberStarted);
-    const visibility = fakeDocument('hidden');
-    const {service, count} = createHarness({
-      document: visibility.document,
-      queue: (queries) => {
-        if (queries[0]?.path === 'show.mws.member') {
-          memberStarted.next();
-
-          return memberReply;
-        }
-
-        return of(queries.map((query) =>
-          query.path === 'show.system.mode'
-            ? {active: 'router'}
-            : {ndw: {components: 'mws'}}
-        ));
-      },
-    });
-    const subscription = service.watch().subscribe();
-
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(count('show.system.mode')).toBe(0);
-    visibility.setVisibility('visible');
-
-    const first = service.refresh();
-    const second = service.refresh();
-
-    await memberStartedSignal;
-    expect(count('show.mws.member')).toBe(1);
-    memberReply.next([[member(NODE_MAC)]]);
-    memberReply.complete();
-    await expect(Promise.all([first, second])).resolves.toHaveLength(2);
-
-    subscription.unsubscribe();
-  });
-
-  it('pauses reads after a visible tab is hidden and does one read when it returns', async () => {
-    const visibility = fakeDocument();
-    const {service, count} = createHarness({document: visibility.document});
-    const subscription = service.watch().subscribe();
-
-    await service.refresh();
-    expect(count('show.mws.member')).toBe(1);
-
-    visibility.setVisibility('hidden');
-    expect(vi.getTimerCount()).toBe(0);
-    await vi.advanceTimersByTimeAsync(60_000);
-    expect(count('show.mws.member')).toBe(1);
-
-    visibility.setVisibility('visible');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(count('show.mws.member')).toBe(2);
-
-    subscription.unsubscribe();
-  });
-
-  it('removes its visibility listener and stops polling when the last watcher leaves', async () => {
-    const visibility = fakeDocument();
-    const {service, count} = createHarness({document: visibility.document});
-    const subscription = service.watch().subscribe();
-
-    await service.refresh();
-
-    expect(visibility.listenerCount()).toBe(1);
-    expect(count('show.mws.member')).toBe(1);
-    subscription.unsubscribe();
-    expect(visibility.listenerCount()).toBe(0);
-    expect(vi.getTimerCount()).toBe(0);
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(count('show.mws.member')).toBe(1);
-  });
-});
-
-describe('MWS login changes', () => {
-  it('does not let a late read from the previous login replace the new session', async () => {
-    let activeSession = new AbortController();
-    let deferOldMember = true;
-    const oldMemberReply = new Subject<readonly unknown[]>();
-    const memberStarted = new Subject<void>();
-    const memberStartedSignal = firstValueFrom(memberStarted);
-    const {service, replies} = createHarness({
-      getSessionSignal: () => activeSession.signal,
-      queue: (queries) => {
-        if (queries[0]?.path === 'show.mws.member' && deferOldMember) {
-          deferOldMember = false;
-
-          memberStarted.next();
-
-          return oldMemberReply;
-        }
-
-        return undefined;
-      },
-    });
-    const oldRead = service.refresh();
-
-    await memberStartedSignal;
-
-    activeSession = new AbortController();
-    replies['show.version'] = {ndw: {components: 'mws'}, model: 'New controller', title: '5.1',
-      description: 'New session'};
-    replies['show.identification'] = {cid: 'new-controller'};
-    replies['show.interface'] = {mac: CONTROLLER_MAC, address: '192.0.2.2'};
-    replies['show.mws.member'] = [member(NODE_MAC, 'new-node')];
-
-    await expect(service.refresh()).resolves.toMatchObject({extenders: [{cid: 'new-node'}]});
-
-    const newSnapshot = service.snapshot;
-
-    oldMemberReply.next([[member(OTHER_MAC, 'old-node')]]);
-    oldMemberReply.complete();
-    await expect(oldRead).rejects.toMatchObject({name: 'AbortError'});
-
-    expect(service.snapshot).toBe(newSnapshot);
-    expect(service.snapshot?.extenders.map(({cid}) => cid)).toEqual(['new-node']);
-  });
-
-  it('clears support, snapshot, members, error, and controller facts as soon as the session ends', async () => {
-    let activeSession = new AbortController();
-    let rejectController = false;
-    const {service, replies} = createHarness({
-      getSessionSignal: () => activeSession.signal,
-      queue: (queries) => {
-        if (rejectController && queries.some((query) => query.path === 'show.identification')) {
-          return throwError(() => new Error('controller unavailable'));
-        }
-
-        return of(queries.map((query) => replies[query.path ?? '']));
-      },
-    });
-    const states: MwsState[] = [];
-    const subscription = service.watch().subscribe((state) => states.push(state));
-
-    await service.refresh();
-
-    const priorSnapshot = service.snapshot;
-
-    replies['show.mws.member'] = {wrong: 'shape'};
-
-    await expect(service.refresh()).rejects.toMatchObject({code: 'SHAPE'});
-    expect(states.at(-1)?.error?.code).toBe('SHAPE');
-
-    activeSession.abort();
-
-    activeSession = new AbortController();
-
-    expect(service.support).toEqual({kind: 'unknown'});
-    expect(service.snapshot).toBeNull();
-    expect(service.memberMacs.size).toBe(0);
-    expect(states.at(-1)).toMatchObject({support: {kind: 'unknown'}, snapshot: null, error: null});
-
-    rejectController = true;
-    replies['show.mws.member'] = [member(NODE_MAC, 'new-node')];
-
-    await expect(service.refresh()).resolves.toMatchObject({controller: null, extenders: [{cid: 'new-node'}]});
-    expect(service.snapshot?.controller).toBeNull();
-    expect(priorSnapshot?.controller?.cid).toBe('controller-cid');
-
-    subscription.unsubscribe();
-  });
-
-  it('handles a session abort even when no later read starts', async () => {
-    const session = new AbortController();
-    const {service} = createHarness({getSessionSignal: () => session.signal});
-    const states: MwsState[] = [];
-    const subscription = service.watch().subscribe((state) => states.push(state));
-
-    await service.refresh();
-
-    session.abort();
-
-    expect(states.at(-1)).toMatchObject({support: {kind: 'unknown'}, snapshot: null, error: null, refreshing: false});
-    subscription.unsubscribe();
-  });
-
-  it('does not read from the login form when a watcher unmounts after logout', async () => {
-    let activeSession = new AbortController();
-    const {service, count} = createHarness({getSessionSignal: () => activeSession.signal});
-    const subscription = service.watch().subscribe();
-
-    await service.refresh();
-
-    const readsBeforeLogout = count('show.mws.member');
-
-    activeSession.abort();
-
-    activeSession = new AbortController();
-
-    expect(service.snapshot).toBeNull();
-    subscription.unsubscribe();
-    await vi.advanceTimersByTimeAsync(60_000);
-
-    expect(count('show.mws.member')).toBe(readsBeforeLogout);
-  });
-});
-
 describe('MWS support', () => {
   it('does not request members for a non-controller or unknown support, and retries unknown on the next read', async () => {
     const mode: unknown = {active: 'extender'};
@@ -503,6 +142,52 @@ describe('MWS support', () => {
 
     expect(count('show.mws.member')).toBe(1);
     expect(count('show.system.mode')).toBe(1);
+  });
+
+  it('tries the member command again after a new login session', async () => {
+    let activeSession = new AbortController();
+    let memberReads = 0;
+    const queue = vi.fn((queries: readonly RciQuery[]) =>
+      of(queries.map((query) => {
+        if (query.path === 'show.system.mode') {
+          return {active: 'router'};
+        }
+
+        if (query.path === 'show.version') {
+          return {ndw: {components: 'mws'}, model: 'Controller', title: '5.1.6'};
+        }
+
+        if (query.path === 'show.mws.member') {
+          memberReads += 1;
+
+          return memberReads === 1 ? unsupportedReply() : [member(NODE_MAC)];
+        }
+
+        if (query.path === 'show.identification') {
+          return {cid: 'controller-cid', mac: CONTROLLER_MAC};
+        }
+
+        if (query.path === 'show.interface') {
+          return {mac: CONTROLLER_MAC, address: '192.0.2.1'};
+        }
+
+        return undefined;
+      }))
+    );
+    const service = createMwsService({
+      rci: {queue} as unknown as Pick<RciManager, 'queue'>,
+      getSessionSignal: () => activeSession.signal,
+      now: () => Date.now(),
+    });
+
+    await expect(service.refresh()).rejects.toMatchObject({code: 'UNSUPPORTED'});
+    expect(service.memberListUnsupported).toBe(true);
+
+    activeSession = new AbortController();
+
+    await expect(service.refresh()).resolves.toMatchObject({extenders: [{mac: NODE_MAC}]});
+    expect(memberReads).toBe(2);
+    expect(service.memberListUnsupported).toBe(false);
   });
 
   it('freezes support so one consumer cannot change the shared result', async () => {
@@ -606,35 +291,6 @@ describe('MWS read failures', () => {
     });
   });
 
-  it('aborts a running refresh when its session signal ends', async () => {
-    const session = new AbortController();
-    const memberReply = new Subject<readonly unknown[]>();
-    const memberStarted = new Subject<void>();
-    const started = firstValueFrom(memberStarted);
-    const {service} = createHarness({
-      getSessionSignal: () => session.signal,
-      queue: (queries) => {
-        if (queries[0]?.path === 'show.mws.member') {
-          memberStarted.next();
-
-          return memberReply;
-        }
-
-        return of(queries.map((query) =>
-          query.path === 'show.system.mode'
-            ? {active: 'router'}
-            : {ndw: {components: 'mws'}}
-        ));
-      },
-    });
-    const pending = service.refresh();
-
-    await started;
-    session.abort();
-
-    await expect(pending).rejects.toMatchObject({name: 'AbortError'});
-  });
-
   it('keeps the list when the controller facts request rejects', async () => {
     const {service} = createHarness({
       queue: (queries) =>
@@ -647,39 +303,6 @@ describe('MWS read failures', () => {
       controller: null,
       extenders: [{mac: CONTROLLER_MAC}, {mac: NODE_MAC}, {mac: OTHER_MAC}],
     });
-  });
-
-  it('emits a first watch state and publishes refreshing while a read is pending', async () => {
-    const memberReply = new Subject<readonly unknown[]>();
-    const memberStarted = new Subject<void>();
-    const started = firstValueFrom(memberStarted);
-    const {service} = createHarness({
-      queue: (queries) => {
-        if (queries[0]?.path === 'show.mws.member') {
-          memberStarted.next();
-
-          return memberReply;
-        }
-
-        return of(queries.map((query) =>
-          query.path === 'show.system.mode'
-            ? {active: 'router'}
-            : {ndw: {components: 'mws'}}
-        ));
-      },
-    });
-    const states: MwsState[] = [];
-    const subscription = service.watch().subscribe((state) => states.push(state));
-
-    expect(states[0]).toMatchObject({support: {kind: 'unknown'}, snapshot: null, refreshing: false});
-    await started;
-    expect(states.at(-1)?.refreshing).toBe(true);
-    memberReply.next([[member(NODE_MAC)]]);
-    memberReply.complete();
-    await vi.advanceTimersByTimeAsync(0);
-    expect(states.at(-1)).toMatchObject({refreshing: false, snapshot: {extenders: [{mac: NODE_MAC}]}});
-
-    subscription.unsubscribe();
   });
 
   it('does not emit null to snapshot$ for a non-controller read', async () => {

@@ -7,6 +7,7 @@ import {
   type ClientIssue,
   type ClientSettings,
   type ClientUnconfirmed,
+  type ClientWifiNode,
   ClientWriteError,
   ClientsReadError,
   type ClientsSnapshot,
@@ -275,8 +276,10 @@ interface IndexedQuery {
 export interface ClientsApplyDeps {
   readonly rci: Pick<RciManager, 'queue' | 'execute'>;
   readonly now: () => number;
-  /** Whether the device is an MWS controller, where Wi-Fi limits exist. */
-  readonly isWifiController: (session: AbortSignal) => Promise<boolean>;
+  /** Whether Wi-Fi settings exist, or null until the MWS service checks support. */
+  readonly wifiSupport: () => boolean | null;
+  /** Fresh MWS member nodes, null when the device has no Wi-Fi limits. */
+  readonly readWifiNodes: (session: AbortSignal, signal?: AbortSignal) => Promise<readonly ClientWifiNode[] | null>;
   /** The client's current IPv4 address from the last client list, null when unknown. */
   readonly clientIp: (mac: string) => string | null;
   /** A client list read that starts after every write already sent. */
@@ -374,8 +377,51 @@ export class ClientsApply {
     session: AbortSignal,
     signal: AbortSignal | undefined,
   ): Promise<SettingsState> {
-    const wifi = withWifi && await withSignal(this.deps.isWifiController(session), signal ?? session);
-    const queries = wifi ? [...SETTINGS_CORE_QUERIES, ...SETTINGS_WIFI_QUERIES] : SETTINGS_CORE_QUERIES;
+    const support = withWifi ? this.deps.wifiSupport() : false;
+    let memberNodes: readonly ClientWifiNode[] | null = null;
+    let coreReplies: readonly unknown[];
+    let wifiReplies: readonly unknown[] | null = null;
+
+    if (support === true) {
+      const memberNodesRead = withSignal(this.deps.readWifiNodes(session, signal), signal ?? session);
+      const repliesRead = this.requestSettings([...SETTINGS_CORE_QUERIES, ...SETTINGS_WIFI_QUERIES], session, signal);
+      const [nodes, replies] = await Promise.all([memberNodesRead, repliesRead]);
+
+      memberNodes = nodes;
+      coreReplies = replies.slice(0, SETTINGS_CORE_QUERIES.length);
+      wifiReplies = replies.slice(SETTINGS_CORE_QUERIES.length);
+    } else if (support === false) {
+      coreReplies = await this.requestSettings(SETTINGS_CORE_QUERIES, session, signal);
+    } else {
+      const memberNodesRead = withSignal(this.deps.readWifiNodes(session, signal), signal ?? session);
+      const coreRepliesRead = this.requestSettings(SETTINGS_CORE_QUERIES, session, signal);
+      const [nodes, replies] = await Promise.all([memberNodesRead, coreRepliesRead]);
+
+      memberNodes = nodes;
+      coreReplies = replies;
+
+      if (memberNodes !== null) {
+        wifiReplies = await this.requestSettings(SETTINGS_WIFI_QUERIES, session, signal);
+      }
+    }
+
+    const state = parseSettingsState(
+      mac,
+      coreReplies,
+      wifiReplies,
+      this.deps.now(),
+      this.deps.clientIp(mac),
+      memberNodes ?? [],
+    );
+
+    return this.overlay(state);
+  }
+
+  private async requestSettings(
+    queries: readonly RciQuery[],
+    session: AbortSignal,
+    signal: AbortSignal | undefined,
+  ): Promise<readonly unknown[]> {
     let replies: unknown;
 
     try {
@@ -393,7 +439,7 @@ export class ClientsApply {
         : new ClientsReadError('NO_ANSWER', 'The client settings could not be read.', {cause: error});
     }
 
-    if (session.aborted) {
+    if (session.aborted || signal?.aborted === true) {
       throw abortError();
     }
 
@@ -401,15 +447,7 @@ export class ClientsApply {
       throw new ClientsReadError('NO_ANSWER', 'The device did not answer the client settings read.');
     }
 
-    const state = parseSettingsState(
-      mac,
-      replies.slice(0, SETTINGS_CORE_QUERIES.length),
-      wifi ? replies.slice(SETTINGS_CORE_QUERIES.length) : null,
-      this.deps.now(),
-      this.deps.clientIp(mac),
-    );
-
-    return this.overlay(state);
+    return replies as readonly unknown[];
   }
 
   /** Lays what this page wrote over fields a stale `show sc` may still show with the old value. */

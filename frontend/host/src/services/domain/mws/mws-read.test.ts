@@ -297,7 +297,27 @@ describe('parseMwsSnapshot rows and shapes', () => {
     ]);
     expect(result.snapshot.extenders.map(({removing}) => removing)).toEqual([false, true]);
     expect([...result.memberMacs]).toEqual(['02:aa:00:00:00:03', '02:aa:00:00:00:04', '02:aa:00:00:00:05']);
+    expect(result.memberNodes).toEqual([
+      {cid: 'bad-mac', mac: null},
+      {cid: 'test-cid', mac: '02:aa:00:00:00:04'},
+    ]);
     expect(result.snapshot).not.toHaveProperty('memberMacs');
+  });
+
+  it('keeps duplicate MAC rows and omits deleted rows from host-only settings nodes', () => {
+    const result = parseMwsSnapshot(
+      [
+        member({cid: 'removed', deleted: true}),
+        member({cid: 'restored'}),
+        member({cid: 'unusual', mac: 'bad'}),
+      ],
+      123,
+    );
+
+    expect(result.memberNodes).toEqual([
+      {cid: 'restored', mac: '02:aa:00:00:00:01'},
+      {cid: 'unusual', mac: null},
+    ]);
   });
 
   it.each([

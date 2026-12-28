@@ -61,6 +61,7 @@ describe('the clients facade of a plugin context', () => {
     const save = vi.fn((): Promise<void> => Promise.resolve());
     const service = {
       snapshot$: new Subject<ClientsSnapshot>().asObservable(),
+      memberMacs: new Set(['02:00:00:00:00:10']),
       settings,
       apply,
       save,
@@ -68,6 +69,7 @@ describe('the clients facade of a plugin context', () => {
     const facade = createClientsFacade(service, createPluginLifetime(), new AbortController().signal);
     const changes = [{kind: 'name', name: 'Desk'}] as const;
 
+    expect('memberMacs' in facade).toBe(false);
     await facade.settings('02:00:00:00:00:01');
     await facade.apply('02:00:00:00:00:01', changes);
     await facade.save();

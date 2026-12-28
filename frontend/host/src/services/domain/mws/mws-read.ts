@@ -21,6 +21,12 @@ const MEMBER_LIST_UNSUPPORTED = {code: '7405600', ident: 'Mws::MemberList'};
 interface MwsReadResult {
   readonly snapshot: MwsSnapshot;
   readonly memberMacs: ReadonlySet<string>;
+  readonly memberNodes: readonly MwsMemberNode[];
+}
+
+export interface MwsMemberNode {
+  readonly cid: string;
+  readonly mac: string | null;
 }
 
 function isRecord(value: unknown): value is RecordValue {
@@ -306,6 +312,7 @@ export function parseMwsSnapshot(reply: unknown, readAt: number): MwsReadResult 
   const extenders: MwsExtender[] = [];
   const issues: MwsIssue[] = [];
   const memberMacs = new Set<string>();
+  const memberNodes: MwsMemberNode[] = [];
   const seenMacs = new Set<string>();
   const seenCids = new Set<string>();
 
@@ -330,6 +337,10 @@ export function parseMwsSnapshot(reply: unknown, readAt: number): MwsReadResult 
       return;
     }
 
+    if (value.deleted !== true) {
+      memberNodes.push({cid, mac});
+    }
+
     if (mac === null) {
       issues.push({index, reason: 'invalid-mac'});
 
@@ -350,7 +361,7 @@ export function parseMwsSnapshot(reply: unknown, readAt: number): MwsReadResult 
     extenders.push(extenderOf(value, cid, mac));
   });
 
-  return {snapshot: {controller: null, extenders, issues, readAt}, memberMacs};
+  return {snapshot: {controller: null, extenders, issues, readAt}, memberMacs, memberNodes};
 }
 
 export function parseMwsSupport(modeReply: unknown, components: readonly string[] | null | undefined): MwsSupport {

@@ -28,7 +28,6 @@ export const SETTINGS_WIFI_QUERIES: readonly RciQuery[] = [
   {path: 'show.sc.interface'},
   {path: 'show.identification'},
   {path: 'show.sc.mws.wlan'},
-  {path: 'show.mws.member'},
 ];
 
 /** Native band indexes: "0" is 2.4 GHz, "1" is 5 GHz, "2" is 6 GHz. */
@@ -291,23 +290,6 @@ export function parseDualBandSegments(raw: unknown): string[] {
     .map(([segment]) => segment);
 }
 
-/** `show mws member`: the extenders a client can be limited to. A bad row is skipped; a deleted member is not one. */
-export function parseMemberNodes(raw: unknown): ClientWifiNode[] {
-  if (!Array.isArray(raw)) {
-    return [];
-  }
-
-  return raw.flatMap((entry): ClientWifiNode[] => {
-    const cid = isRecord(entry) ? text(entry.cid) : null;
-
-    if (cid === null || !isRecord(entry) || entry.deleted === true) {
-      return [];
-    }
-
-    return [{cid, mac: canonicalMac(entry.mac)}];
-  });
-}
-
 /**
  * `show interface`: the bridges with a valid IPv4 network. With the client's current address, only the network it is
  * in (all of them when it is in none).
@@ -344,8 +326,12 @@ function hasError(reply: unknown): boolean {
   return isRecord(reply) ? RciResponseHelper.hasErrors(reply) : reply === undefined;
 }
 
-function parseWifi(mac: string, replies: readonly unknown[]): StoredWifi | null {
-  const [zone, interfaces, identification, wlan, members] = replies;
+function parseWifi(
+  mac: string,
+  replies: readonly unknown[],
+  memberNodes: readonly ClientWifiNode[],
+): StoredWifi | null {
+  const [zone, interfaces, identification, wlan] = replies;
 
   if ([zone, interfaces, identification, wlan].some(hasError)) {
     return null;
@@ -359,7 +345,6 @@ function parseWifi(mac: string, replies: readonly unknown[]): StoredWifi | null 
     }
 
     const restrictions = parseMacBandRestrictions(interfaces);
-    const memberNodes = hasError(members) ? [] : parseMemberNodes(members);
     const seen = new Set([controller.cid]);
     const availableNodes: ClientWifiNode[] = [{cid: controller.cid, mac: controller.mac}];
 
@@ -388,7 +373,8 @@ function parseWifi(mac: string, replies: readonly unknown[]): StoredWifi | null 
 
 /**
  * The state behind `settings()` from the replies of `SETTINGS_CORE_QUERIES`, then (when read) those of
- * `SETTINGS_WIFI_QUERIES`. A refused or unusable core reply rejects; a Wi-Fi group that cannot be read is `null`.
+ * `SETTINGS_WIFI_QUERIES` and a fresh MWS member snapshot. A refused or unusable core reply rejects; a Wi-Fi group
+ * that cannot be read is `null`.
  */
 export function parseSettingsState(
   mac: string,
@@ -396,6 +382,7 @@ export function parseSettingsState(
   wifiReplies: readonly unknown[] | null,
   readAt: number,
   clientIp: string | null,
+  memberNodes: readonly ClientWifiNode[] = [],
 ): SettingsState {
   if (coreReplies.length !== SETTINGS_CORE_QUERIES.length || coreReplies.some(hasError)) {
     throw new ClientsReadError('UNAVAILABLE', 'The device did not provide the client settings.');
@@ -407,7 +394,7 @@ export function parseSettingsState(
       name: parseKnownHostName(coreReplies[0], mac),
       fixedIp: parseFixedIp(coreReplies[1], mac),
       lanNetworks: parseLanNetworks(coreReplies[2], clientIp),
-      wifi: wifiReplies === null ? null : parseWifi(mac, wifiReplies),
+      wifi: wifiReplies === null ? null : parseWifi(mac, wifiReplies, memberNodes),
       readAt,
     };
   } catch (error) {

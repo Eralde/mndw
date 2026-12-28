@@ -166,7 +166,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   const interfaces = createInterfacesService({rci: rci.driver});
   const policies = createPoliciesService({rci: rci.driver, interfaces});
   const mws = createMwsService({rci: rci.driver, document: env.document});
-  const clients = createClientsService({rci: rci.driver, document: env.document});
+  const clients = createClientsService({rci: rci.driver, mws, document: env.document});
 
   const sharedStorage = new PluginSharedStorageService({
     mgmtClient,

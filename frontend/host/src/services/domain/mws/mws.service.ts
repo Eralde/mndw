@@ -5,17 +5,14 @@ import {Observable, Subject, firstValueFrom} from 'rxjs';
 import {getAuthRunSignal} from '../../../state/app.svelte.js';
 import {deepFreeze} from '../../../runtime/device-info-context.js';
 import {abortError, isRecord, withSignal} from '../policies/policies-utils.js';
-import {parseMwsMacAddress, parseMwsSnapshot, parseMwsSupport, text} from './mws-read.js';
+import {type MwsMemberNode, parseMwsMacAddress, parseMwsSnapshot, parseMwsSupport, text} from './mws-read.js';
+import {SharedPollingService} from '../shared-polling.service.js';
 
-const DEVICE_LIST_MIN_INTERVAL_MS = 3_000;
-const DEVICE_LIST_MAX_INTERVAL_MS = 5 * 60_000;
-const DEVICE_LIST_DEFAULT_INTERVAL_MS = 10_000;
 const SYSTEM_MODE_QUERY: RciQuery = {path: 'show.system.mode'};
 const VERSION_QUERY: RciQuery = {path: 'show.version'};
 const IDENTIFICATION_QUERY: RciQuery = {path: 'show.identification'};
 const INTERFACE_QUERY: RciQuery = {path: 'show.interface', data: {name: 'Bridge0'}};
 const MWS_MEMBER_QUERY: RciQuery = {path: 'show.mws.member'};
-const noop = (): void => undefined;
 
 type MwsReadResult = ReturnType<typeof parseMwsSnapshot>;
 type RecordValue = Record<string, unknown>;
@@ -29,22 +26,12 @@ export interface MwsServiceDeps {
   readonly now?: () => number;
 }
 
-function isAbortError(error: unknown): boolean {
-  return error instanceof Error && error.name === 'AbortError';
-}
-
 function asReadError(error: unknown): MwsReadError {
   if (error instanceof MwsReadError) {
     return error;
   }
 
   return new MwsReadError('NO_ANSWER', 'The MWS member list could not be read.', {cause: error});
-}
-
-function intervalOf(value: number | undefined): number {
-  const interval = value === undefined || !Number.isFinite(value) ? DEVICE_LIST_DEFAULT_INTERVAL_MS : value;
-
-  return Math.max(DEVICE_LIST_MIN_INTERVAL_MS, Math.min(DEVICE_LIST_MAX_INTERVAL_MS, interval));
 }
 
 function hasRciError(value: unknown): boolean {
@@ -96,53 +83,96 @@ function controllerOf(
 /** Host-owned shared reads for `ctx.device.domain.mws`. */
 export class MwsService {
   private readonly rci: Pick<RciManager, 'queue'>;
-  private readonly document: MwsServiceDeps['document'];
-  private readonly getSessionSignal: () => AbortSignal;
   private readonly now: () => number;
   private readonly snapshots = new Subject<MwsSnapshot>();
-  private readonly states = new Subject<MwsState>();
-  private readonly watchers = new Map<number, number>();
-  private readonly visibilityListener = (): void => this.onVisibilityChange();
+  private readonly polling: SharedPollingService<MwsSnapshot | null, MwsState>;
 
   private currentSupport: MwsSupport = UNKNOWN_SUPPORT;
   private currentSnapshot: MwsSnapshot | null = null;
   private currentMemberMacs: ReadonlySet<string> = new Set();
+  private currentMemberNodes: readonly MwsMemberNode[] = [];
+  private currentMemberListUnsupported = false;
   private currentError: MwsReadError | null = null;
   private currentController: MwsController | null = null;
-  private currentSession: AbortSignal | null = null;
-  private inFlight: Promise<MwsSnapshot | null> | null = null;
-  private lastReadAt: number | null = null;
+  private controllerDataReadStartedAt: number | null = null;
+  private controllerReadRequested = false;
   private refreshing = false;
-  private nextWatcherId = 0;
-  private pollTimer: ReturnType<typeof setTimeout> | null = null;
-  private listeningForVisibility = false;
 
   public readonly snapshot$: Observable<MwsSnapshot> = this.snapshots.asObservable();
 
   constructor(deps: MwsServiceDeps) {
     this.rci = deps.rci;
-    this.document = deps.document ?? (typeof document === 'undefined' ? undefined : document);
-    this.getSessionSignal = deps.getSessionSignal ?? getAuthRunSignal;
     this.now = deps.now ?? Date.now;
+    this.polling = new SharedPollingService({
+      document: deps.document,
+      getSessionSignal: deps.getSessionSignal ?? getAuthRunSignal,
+      now: this.now,
+      read: (session) => this.runRead(session),
+      state: () => this.state(),
+      onSessionReset: () => this.resetSessionState(),
+      onReadStart: () => {
+        this.refreshing = true;
+      },
+      onReadSuccess: (snapshot) => {
+        this.currentSnapshot = snapshot;
+        this.currentError = null;
+
+        if (snapshot !== null) {
+          this.snapshots.next(snapshot);
+        }
+      },
+      onReadError: (error) => {
+        const typedError = asReadError(error);
+
+        if (typedError.code === 'UNSUPPORTED') {
+          this.currentSupport = deepFreeze({kind: 'not-controller', reason: 'no-mws-component'});
+          this.currentSnapshot = null;
+          this.currentMemberMacs = new Set();
+          this.currentMemberNodes = [];
+          this.currentMemberListUnsupported = true;
+        }
+
+        this.currentError = typedError;
+
+        return typedError;
+      },
+      onReadFinish: () => {
+        this.refreshing = false;
+      },
+    });
   }
 
   public get support(): MwsSupport {
-    this.bindSession();
+    this.polling.bindSession();
 
     return this.currentSupport;
   }
 
   public get snapshot(): MwsSnapshot | null {
-    this.bindSession();
+    this.polling.bindSession();
 
     return this.currentSnapshot;
   }
 
   /** Host-only member MACs, including rows omitted from the plugin snapshot. */
   public get memberMacs(): ReadonlySet<string> {
-    this.bindSession();
+    this.polling.bindSession();
 
     return this.currentMemberMacs;
+  }
+
+  /** Host-only rows used to preserve client settings writes for unusual member data. */
+  public get memberNodes(): readonly MwsMemberNode[] {
+    this.polling.bindSession();
+
+    return this.currentMemberNodes;
+  }
+
+  /** Whether the controller rejected its member-list command after identifying MWS support. */
+  public get memberListUnsupported(): boolean {
+    this.polling.bindSession();
+
+    return this.currentMemberListUnsupported;
   }
 
   public refresh(options: {readonly signal?: AbortSignal} = {}): Promise<MwsSnapshot | null> {
@@ -150,42 +180,36 @@ export class MwsService {
       return Promise.reject(abortError());
     }
 
-    const session = this.bindSession();
-    const read = this.inFlight ?? this.startRead(session);
+    const session = this.polling.bindSession();
+    const controllerDataReadStartedAt = this.controllerDataReadStartedAt;
 
-    return withSignal(read, options.signal);
+    this.controllerReadRequested = true;
+
+    return this.polling.refresh(options).then((snapshot) => {
+      if (
+        this.currentSupport.kind !== 'controller' || this.controllerDataReadStartedAt !== controllerDataReadStartedAt
+      ) {
+        return snapshot;
+      }
+
+      this.controllerReadRequested = true;
+
+      return this.polling.refreshAnew(options.signal ?? session);
+    });
+  }
+
+  /** Shares the member read with host consumers without requesting controller facts. */
+  public refreshMembers(signal: AbortSignal): Promise<MwsSnapshot | null> {
+    return this.polling.refresh({signal});
+  }
+
+  /** Gets member rows from a read started after a client settings request. */
+  public refreshMembersAnew(signal: AbortSignal): Promise<MwsSnapshot | null> {
+    return this.polling.refreshAnew(signal);
   }
 
   public watch(options: {readonly intervalMs?: number} = {}): Observable<MwsState> {
-    const intervalMs = intervalOf(options.intervalMs);
-
-    return new Observable<MwsState>((subscriber) => {
-      this.bindSession();
-
-      const first = this.watchers.size === 0;
-      const id = this.nextWatcherId;
-
-      this.nextWatcherId += 1;
-
-      this.watchers.set(id, intervalMs);
-
-      const inner = this.states.subscribe(subscriber);
-
-      subscriber.next(this.state());
-
-      if (first && this.isVisible()) {
-        this.refresh().catch(noop);
-      }
-
-      this.syncPoller();
-
-      return () => {
-        inner.unsubscribe();
-
-        this.watchers.delete(id);
-        this.syncPoller();
-      };
-    });
+    return this.polling.watch(options);
   }
 
   private state(): MwsState {
@@ -197,105 +221,17 @@ export class MwsService {
     });
   }
 
-  private publishState(): void {
-    if (this.watchers.size > 0) {
-      this.states.next(this.state());
-    }
-  }
-
   private resetSessionState(): void {
     this.currentSupport = UNKNOWN_SUPPORT;
     this.currentSnapshot = null;
     this.currentMemberMacs = new Set();
+    this.currentMemberNodes = [];
+    this.currentMemberListUnsupported = false;
     this.currentError = null;
     this.currentController = null;
-    this.inFlight = null;
-    this.lastReadAt = this.now();
+    this.controllerDataReadStartedAt = null;
+    this.controllerReadRequested = false;
     this.refreshing = false;
-  }
-
-  private bindSession(): AbortSignal {
-    const signal = this.getSessionSignal();
-
-    if (this.currentSession === signal) {
-      return signal;
-    }
-
-    this.currentSession = signal;
-
-    this.resetSessionState();
-
-    signal.addEventListener('abort', () => this.endSession(signal), {once: true});
-    this.publishState();
-    this.syncPoller();
-
-    return signal;
-  }
-
-  private endSession(session: AbortSignal): void {
-    if (this.currentSession !== session) {
-      return;
-    }
-
-    this.currentSession = null;
-
-    this.resetSessionState();
-
-    this.publishState();
-    this.syncPoller();
-  }
-
-  private startRead(session: AbortSignal): Promise<MwsSnapshot | null> {
-    this.lastReadAt = this.now();
-    this.refreshing = true;
-
-    const read = this.runRead(session);
-    const pending = read.then(
-      (snapshot) => {
-        if (this.isCurrentSession(session)) {
-          this.currentSnapshot = snapshot;
-          this.currentError = null;
-
-          if (snapshot !== null) {
-            this.snapshots.next(snapshot);
-          }
-        }
-
-        return snapshot;
-      },
-      (error: unknown) => {
-        if (this.isCurrentSession(session) && !isAbortError(error)) {
-          const typedError = asReadError(error);
-
-          if (typedError.code === 'UNSUPPORTED') {
-            this.currentSupport = deepFreeze({kind: 'not-controller', reason: 'no-mws-component'});
-            this.currentSnapshot = null;
-            this.currentMemberMacs = new Set();
-          }
-
-          this.currentError = typedError;
-        }
-
-        throw isAbortError(error) ? error : asReadError(error);
-      },
-    ).finally(() => {
-      if (this.inFlight === pending) {
-        this.inFlight = null;
-        this.refreshing = false;
-
-        this.publishState();
-        this.syncPoller();
-      }
-    });
-
-    pending.catch(noop);
-
-    this.inFlight = pending;
-
-    this.publishState();
-    this.syncPoller();
-
-    return pending;
   }
 
   private async runRead(session: AbortSignal): Promise<MwsSnapshot | null> {
@@ -321,7 +257,19 @@ export class MwsService {
     }
 
     const memberRead = this.readMembers(session);
-    const controllerRead = this.readController(session, versionReply).catch(() => null);
+    const shouldReadController = this.controllerDataReadStartedAt === null
+      || this.controllerReadRequested
+      || (this.polling.hasWatchers && this.now() - this.controllerDataReadStartedAt >= this.polling.paceMs);
+    let controllerRead: Promise<MwsController | null>;
+
+    if (shouldReadController) {
+      this.controllerReadRequested = false;
+      this.controllerDataReadStartedAt = this.now();
+      controllerRead = this.readController(session, versionReply).catch(() => null);
+    } else {
+      controllerRead = Promise.resolve(null);
+    }
+
     const [members, controller] = await Promise.all([memberRead, controllerRead]);
 
     this.assertSession(session);
@@ -337,6 +285,7 @@ export class MwsService {
     });
 
     this.currentMemberMacs = members.memberMacs;
+    this.currentMemberNodes = deepFreeze(members.memberNodes);
 
     return snapshot;
   }
@@ -407,96 +356,8 @@ export class MwsService {
   }
 
   private assertSession(session: AbortSignal): void {
-    if (!this.isCurrentSession(session)) {
+    if (!this.polling.isCurrentSession(session)) {
       throw abortError();
-    }
-  }
-
-  private isCurrentSession(session: AbortSignal): boolean {
-    return this.currentSession === session && !session.aborted;
-  }
-
-  private isVisible(): boolean {
-    return this.document?.visibilityState !== 'hidden';
-  }
-
-  private onVisibilityChange(): void {
-    if (!this.isVisible()) {
-      this.clearPollTimer();
-
-      return;
-    }
-
-    if (this.watchers.size > 0) {
-      this.refresh().catch(noop);
-      this.syncPoller();
-    }
-  }
-
-  private syncPoller(): void {
-    if (this.watchers.size === 0) {
-      this.clearPollTimer();
-
-      if (this.listeningForVisibility) {
-        this.document?.removeEventListener('visibilitychange', this.visibilityListener);
-
-        this.listeningForVisibility = false;
-      }
-
-      return;
-    }
-
-    if (!this.listeningForVisibility) {
-      this.document?.addEventListener('visibilitychange', this.visibilityListener);
-
-      this.listeningForVisibility = true;
-    }
-
-    if (!this.isVisible()) {
-      this.clearPollTimer();
-
-      return;
-    }
-
-    this.schedulePoll();
-  }
-
-  private schedulePoll(): void {
-    this.clearPollTimer();
-
-    if (this.inFlight !== null) {
-      return;
-    }
-
-    const fastest = Math.min(...this.watchers.values());
-    const now = this.now();
-    const due = this.lastReadAt === null ? now : this.lastReadAt + fastest;
-
-    if (due <= now) {
-      this.poll();
-
-      return;
-    }
-
-    this.pollTimer = setTimeout(() => this.poll(), Math.min(due - now, fastest));
-  }
-
-  private poll(): void {
-    this.pollTimer = null;
-
-    if (this.watchers.size === 0 || !this.isVisible()) {
-      return;
-    }
-
-    this.refresh().catch(noop);
-    this.syncPoller();
-  }
-
-  private clearPollTimer(): void {
-    if (this.pollTimer !== null) {
-      clearTimeout(this.pollTimer);
-
-      this.pollTimer = null;
     }
   }
 }

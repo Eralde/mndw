@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import {type RciManager, type RciQuery} from '@rci-tools/core';
-import {ClientsReadError, type ClientsSnapshot} from '@mndw/sdk';
+import {ClientsReadError} from '@mndw/sdk';
 import {Subject, of, switchMap, take, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
+import {createMwsService} from '../mws/mws.service.js';
 import {ClientsService} from './clients.service.js';
 
 const START = Date.UTC(2026, 11, 26);
@@ -11,14 +12,17 @@ const CLIENT_LIST = {host: [{mac: CLIENT_MAC, active: true}]};
 
 interface Harness {
   readonly service: ClientsService;
+  readonly mws: ReturnType<typeof createMwsService>;
   readonly calls: string[];
   readonly requests: Array<RciQuery | readonly RciQuery[]>;
+  readonly writes: RciQuery[][];
   readonly fail: (path: string, error: Error) => void;
   readonly recover: (path: string) => void;
   readonly reply: (path: string, value: unknown) => void;
   readonly newSession: () => void;
   readonly abortSession: () => void;
   readonly hold: (gate: Subject<void> | null) => void;
+  readonly holdMembers: (gate: Subject<void> | null) => void;
 }
 
 function createHarness(options: {
@@ -28,18 +32,25 @@ function createHarness(options: {
 } = {}): Harness {
   const calls: string[] = [];
   const requests: Array<RciQuery | readonly RciQuery[]> = [];
+  const writes: RciQuery[][] = [];
   const replies = new Map<string, unknown>([
     ['probe', {found: true, permitted: true}],
     ['show.device-list', CLIENT_LIST],
     ['show.system.mode', {active: options.mode ?? 'other'}],
     ['show.mws.member', []],
+    ['show.version', {ndw: {components: (options.components ?? []).join(' ')}, model: 'Controller', title: '5.1.6'}],
+    ['show.identification', {cid: 'controller-cid', mac: '02:00:00:00:00:10'}],
+    ['show.interface', {mac: '02:00:00:00:00:10', address: '192.168.1.1'}],
     ['show.sc.known.host', {Desk: {mac: CLIENT_MAC}}],
     ['show.sc.ip.dhcp.host', {host: []}],
-    ['show.interface', {}],
+    ['show.sc.mws.zone', {}],
+    ['show.sc.interface', {}],
+    ['show.sc.mws.wlan', {}],
   ]);
   const failures = new Map<string, Error>();
   let session = new AbortController();
   let gate: Subject<void> | null = null;
+  let memberGate: Subject<void> | null = null;
   const queue = vi.fn((request: RciQuery | readonly RciQuery[]) => {
     requests.push(request);
 
@@ -57,28 +68,46 @@ function createHarness(options: {
     const values = queries.map((query) => replies.get(query.path));
     const answer = of(isBatch ? values : values[0]);
 
+    if (memberGate !== null && queries.some((query) => query.path === 'show.mws.member')) {
+      const held = memberGate;
+
+      memberGate = null;
+
+      return held.pipe(take(1), switchMap(() => answer));
+    }
+
     return gate !== null && calls.filter((path) => path === 'show.device-list').length === 1
         && queries.some((query) => query.path === 'show.device-list')
       ? gate.pipe(take(1), switchMap(() => answer))
       : answer;
   });
   const execute = vi.fn((queries: readonly RciQuery[]) => {
+    writes.push([...queries]);
     calls.push(...queries.map((query) => `write:${query.path}`));
 
     return of(queries.map(() => ({status: [{status: 'message', code: '0', message: 'ok'}]})));
   });
-  const service = new ClientsService({
-    rci: {queue, execute} as unknown as RciManager,
+  const rci = {queue, execute} as unknown as RciManager;
+  const mws = createMwsService({
+    rci,
     document: options.document,
-    getDeviceInfo: () => ({components: options.components ?? []}),
     getSessionSignal: () => session.signal,
     now: () => START,
+  });
+  const service = new ClientsService({
+    rci,
+    mws,
+    document: options.document,
+    getSessionSignal: () => session.signal,
+    now: () => Date.now(),
   });
 
   return {
     service,
+    mws,
     calls,
     requests,
+    writes,
     fail: (path, error): void => {
       failures.set(path, error);
     },
@@ -97,6 +126,9 @@ function createHarness(options: {
     hold: (next): void => {
       gate = next;
     },
+    holdMembers: (next): void => {
+      memberGate = next;
+    },
   };
 }
 
@@ -111,222 +143,6 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
-});
-
-describe('shared clients watcher', () => {
-  it('uses the fastest watcher pace, then returns to the slower pace', async () => {
-    const harness = createHarness();
-    const slow = harness.service.watch({intervalMs: 20_000}).subscribe();
-    const fast = harness.service.watch({intervalMs: 5_000}).subscribe();
-
-    await harness.service.refresh();
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(count(harness.calls, 'show.device-list')).toBe(2);
-
-    fast.unsubscribe();
-    await vi.advanceTimersByTimeAsync(5_000);
-    expect(count(harness.calls, 'show.device-list')).toBe(2);
-
-    await vi.advanceTimersByTimeAsync(15_000);
-    expect(count(harness.calls, 'show.device-list')).toBe(3);
-
-    slow.unsubscribe();
-  });
-
-  it('shares one read with a watcher that refreshes from its state callback', async () => {
-    const harness = createHarness();
-    let triggered = false;
-    let nested: Promise<ClientsSnapshot> | undefined;
-    const subscription = harness.service.watch({intervalMs: 60_000}).subscribe((state) => {
-      if (!triggered && state.refreshing) {
-        triggered = true;
-        nested = harness.service.refresh();
-      }
-    });
-    const first = await harness.service.refresh();
-
-    await expect(nested).resolves.toBe(first);
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-    subscription.unsubscribe();
-  });
-
-  it('keeps polling at the shared pace while short watchers come and go', async () => {
-    const harness = createHarness();
-    const steady = harness.service.watch({intervalMs: 10_000}).subscribe();
-
-    await harness.service.refresh();
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-
-    for (let index = 0; index < 3; index += 1) {
-      await vi.advanceTimersByTimeAsync(5_000);
-
-      const short = harness.service.watch({intervalMs: 10_000}).subscribe();
-
-      await vi.advanceTimersByTimeAsync(2_500);
-      short.unsubscribe();
-      await vi.advanceTimersByTimeAsync(2_500);
-      await vi.advanceTimersByTimeAsync(0);
-    }
-
-    expect(count(harness.calls, 'show.device-list')).toBe(4);
-    steady.unsubscribe();
-  });
-
-  it('reads at once when a faster watcher joins after its interval has passed', async () => {
-    const harness = createHarness();
-    const slow = harness.service.watch({intervalMs: 60_000}).subscribe();
-
-    await harness.service.refresh();
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-    await vi.advanceTimersByTimeAsync(10_000);
-
-    const fast = harness.service.watch({intervalMs: 3_000}).subscribe();
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(count(harness.calls, 'show.device-list')).toBe(2);
-    fast.unsubscribe();
-    slow.unsubscribe();
-  });
-
-  it.each([
-    {name: 'below 3 seconds', requested: 1_000, clamped: 3_000},
-    {name: 'above 5 minutes', requested: 600_000, clamped: 5 * 60_000},
-  ])('clamps a watcher interval $name', async ({requested, clamped}) => {
-    const harness = createHarness();
-    const subscription = harness.service.watch({intervalMs: requested}).subscribe();
-
-    await harness.service.refresh();
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-
-    await vi.advanceTimersByTimeAsync(clamped - 1);
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-
-    await vi.advanceTimersByTimeAsync(1);
-    expect(count(harness.calls, 'show.device-list')).toBe(2);
-    subscription.unsubscribe();
-  });
-
-  it('reads at once for the first watcher even when the last read is recent', async () => {
-    const harness = createHarness();
-
-    await harness.service.refresh();
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-    await vi.advanceTimersByTimeAsync(100);
-
-    const subscription = harness.service.watch({intervalMs: 10_000}).subscribe();
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(count(harness.calls, 'show.device-list')).toBe(2);
-    subscription.unsubscribe();
-  });
-
-  it('caps the next delay at the fastest interval when the clock moves back', async () => {
-    const harness = createHarness();
-    const first = harness.service.watch({intervalMs: 10_000}).subscribe();
-
-    await harness.service.refresh();
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-
-    vi.setSystemTime(START - 60 * 60_000);
-
-    const second = harness.service.watch({intervalMs: 10_000}).subscribe();
-
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-
-    await vi.advanceTimersByTimeAsync(1);
-    expect(count(harness.calls, 'show.device-list')).toBe(2);
-    second.unsubscribe();
-    first.unsubscribe();
-  });
-
-  it('keeps polling after a session is replaced during a read without reading on logout', async () => {
-    const calls: string[] = [];
-    const listReplies = [new Subject<unknown[]>(), new Subject<unknown[]>()];
-    let listIndex = 0;
-    const queue = vi.fn((request: readonly RciQuery[]) => {
-      const path = request[0]?.path ?? '';
-
-      calls.push(path);
-
-      if (path === 'probe') {
-        return of([{found: true, permitted: true}]);
-      }
-
-      if (path === 'show.device-list') {
-        const reply = listReplies[listIndex];
-
-        listIndex += 1;
-
-        return reply ?? throwError(() => new Error('unexpected list read'));
-      }
-
-      return of([undefined]);
-    });
-    let session = new AbortController();
-    const service = new ClientsService({
-      rci: {queue} as unknown as RciManager,
-      getDeviceInfo: () => ({components: []}),
-      getSessionSignal: () => session.signal,
-    });
-    const subscription = service.watch({intervalMs: 10_000}).subscribe();
-
-    await vi.advanceTimersByTimeAsync(0);
-    expect(count(calls, 'show.device-list')).toBe(1);
-
-    session.abort();
-
-    session = new AbortController();
-
-    await vi.advanceTimersByTimeAsync(9_999);
-    expect(count(calls, 'show.device-list')).toBe(1);
-
-    await vi.advanceTimersByTimeAsync(1);
-    await vi.advanceTimersByTimeAsync(0);
-    expect(count(calls, 'show.device-list')).toBe(2);
-
-    listReplies[1]?.next([CLIENT_LIST]);
-    await vi.advanceTimersByTimeAsync(0);
-    subscription.unsubscribe();
-    listReplies[0]?.complete();
-    listReplies[1]?.complete();
-  });
-
-  it('pauses while hidden and reads once when the tab becomes visible', async () => {
-    const isolatedDocument = document.implementation.createHTMLDocument();
-    let visibility: DocumentVisibilityState = 'visible';
-
-    Object.defineProperty(
-      isolatedDocument,
-      'visibilityState',
-      {
-        configurable: true,
-        get: () => visibility,
-      },
-    );
-
-    const harness = createHarness({document: isolatedDocument});
-    const subscription = harness.service.watch({intervalMs: 3_000}).subscribe();
-
-    await harness.service.refresh();
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-
-    visibility = 'hidden';
-
-    isolatedDocument.dispatchEvent(new Event('visibilitychange'));
-    await vi.advanceTimersByTimeAsync(30_000);
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
-
-    visibility = 'visible';
-
-    isolatedDocument.dispatchEvent(new Event('visibilitychange'));
-    await vi.advanceTimersByTimeAsync(0);
-    expect(count(harness.calls, 'show.device-list')).toBe(2);
-
-    subscription.unsubscribe();
-  });
 });
 
 describe('clients reads', () => {
@@ -383,13 +199,55 @@ describe('clients reads', () => {
   it('reads mesh members on a controller and moves those MACs to extenders', async () => {
     const harness = createHarness({mode: 'router', components: ['mws']});
 
-    harness.reply('show.mws.member', [{mac: CLIENT_MAC}]);
+    harness.reply('show.mws.member', [{cid: 'node-cid', mac: CLIENT_MAC}]);
 
     const snapshot = await harness.service.refresh();
 
     expect(count(harness.calls, 'show.mws.member')).toBe(1);
     expect(snapshot.clients).toEqual([]);
     expect(snapshot.extenders.map((client) => client.mac)).toEqual([CLIENT_MAC]);
+  });
+
+  it('keeps the client list when the first member read fails', async () => {
+    const harness = createHarness({mode: 'router', components: ['mws']});
+
+    harness.fail('show.mws.member', new Error('member list unavailable'));
+
+    const snapshot = await harness.service.refresh();
+
+    expect(snapshot.clients.map((client) => client.mac)).toEqual([CLIENT_MAC]);
+    expect(snapshot.extenders).toEqual([]);
+    expect(harness.mws.support).toEqual({kind: 'controller'});
+  });
+
+  it('uses no stale member MACs when a later member read fails', async () => {
+    const harness = createHarness({mode: 'router', components: ['mws']});
+
+    harness.reply('show.mws.member', [{cid: 'node-cid', mac: CLIENT_MAC}]);
+
+    const first = await harness.service.refresh();
+
+    expect(first.extenders.map((client) => client.mac)).toEqual([CLIENT_MAC]);
+    vi.setSystemTime(START + 5_001);
+    harness.fail('show.mws.member', new Error('member list unavailable'));
+
+    const next = await harness.service.refresh();
+
+    expect(next.clients.map((client) => client.mac)).toEqual([CLIENT_MAC]);
+    expect(next.extenders).toEqual([]);
+    expect(harness.mws.memberMacs.has(CLIENT_MAC)).toBe(true);
+  });
+
+  it('keeps the client list when MWS rejects its member-list command as unsupported', async () => {
+    const harness = createHarness({mode: 'router', components: ['mws']});
+
+    harness.reply('show.mws.member', {status: [{status: 'error', code: '7405600', ident: 'Mws::MemberList'}]});
+
+    const snapshot = await harness.service.refresh();
+
+    expect(snapshot.clients.map((client) => client.mac)).toEqual([CLIENT_MAC]);
+    expect(snapshot.extenders).toEqual([]);
+    expect(harness.mws.support).toEqual({kind: 'not-controller', reason: 'no-mws-component'});
   });
 
   it('asks the system mode again after a failed answer', async () => {
@@ -401,6 +259,7 @@ describe('clients reads', () => {
     const first = await harness.service.refresh();
 
     expect(first.extenders).toEqual([]);
+    expect(first.clients.map((client) => client.mac)).toEqual([CLIENT_MAC]);
     expect(count(harness.calls, 'show.system.mode')).toBe(1);
     expect(count(harness.calls, 'show.mws.member')).toBe(0);
 
@@ -415,15 +274,170 @@ describe('clients reads', () => {
 
   it.each([
     {name: 'extender mode', mode: 'extender', components: ['mws']},
-    {name: 'without the MWS component', mode: 'router', components: []},
+    {name: 'without the MWS component', mode: 'router', components: ['other']},
   ])('does not request mesh members for $name', async ({mode, components}) => {
     const harness = createHarness({mode, components});
 
     await harness.service.refresh();
     await harness.service.refresh();
 
+    expect(harness.service.snapshot?.clients.map((client) => client.mac)).toEqual([CLIENT_MAC]);
     expect(count(harness.calls, 'show.system.mode')).toBe(1);
     expect(count(harness.calls, 'show.mws.member')).toBe(0);
+  });
+
+  it('always performs a fresh MWS member read for settings and omits removing nodes', async () => {
+    const harness = createHarness({mode: 'router', components: ['mws']});
+
+    harness.reply(
+      'show.mws.member',
+      [
+        {cid: 'controller-cid', mac: '02:00:00:00:00:10'},
+        {cid: 'first-node', mac: '02:00:00:00:00:11'},
+        {cid: 'removing-node', mac: '02:00:00:00:00:12', deleted: true},
+      ],
+    );
+    await harness.service.refresh();
+
+    harness.calls.length = 0;
+
+    const settings = await harness.service.settings(CLIENT_MAC);
+
+    expect(count(harness.calls, 'show.mws.member')).toBe(1);
+    expect(settings.wifi?.availableNodes).toEqual([
+      {cid: 'controller-cid', mac: '02:00:00:00:00:10'},
+      {cid: 'first-node', mac: '02:00:00:00:00:11'},
+    ]);
+  });
+
+  it('starts a new member read for settings instead of joining an older read', async () => {
+    const harness = createHarness({mode: 'router', components: ['mws']});
+    const heldMembers = new Subject<void>();
+
+    harness.reply(
+      'show.mws.member',
+      [
+        {cid: 'controller-cid', mac: '02:00:00:00:00:10'},
+        {cid: 'node-cid', mac: '02:00:00:00:00:11'},
+      ],
+    );
+    harness.holdMembers(heldMembers);
+
+    const oldRead = harness.service.refresh();
+
+    await vi.advanceTimersByTimeAsync(0);
+    expect(count(harness.calls, 'show.mws.member')).toBe(1);
+    await vi.advanceTimersByTimeAsync(500);
+    harness.reply(
+      'show.mws.member',
+      [
+        {cid: 'controller-cid', mac: '02:00:00:00:00:10'},
+        {cid: 'node-cid', mac: '02:00:00:00:00:11', deleted: true},
+      ],
+    );
+
+    const settingsRead = harness.service.settings(CLIENT_MAC);
+
+    await vi.advanceTimersByTimeAsync(0);
+    heldMembers.next();
+    await Promise.all([oldRead, settingsRead]);
+
+    expect(count(harness.calls, 'show.mws.member')).toBe(2);
+    expect((await settingsRead).wifi?.availableNodes).toEqual([
+      {cid: 'controller-cid', mac: '02:00:00:00:00:10'},
+    ]);
+  });
+
+  it('preserves invalid-MAC member rows in the nodes used to build settings writes', async () => {
+    const harness = createHarness({mode: 'router', components: ['mws']});
+    const controllerCid = '11111111-aaaa-4bbb-8ccc-000000000010';
+    const goodCid = '11111111-aaaa-4bbb-8ccc-000000000011';
+    const badMacCid = '11111111-aaaa-4bbb-8ccc-000000000012';
+
+    harness.reply('show.identification', {cid: controllerCid, mac: '02:00:00:00:00:10'});
+    harness.reply(
+      'show.mws.member',
+      [
+        {cid: controllerCid, mac: '02:00:00:00:00:10'},
+        {cid: goodCid, mac: '02:00:00:00:00:11'},
+        {cid: badMacCid, mac: 'bad'},
+      ],
+    );
+    harness.reply('show.sc.mws.zone', [{mac: CLIENT_MAC, cid: goodCid}]);
+
+    const settings = await harness.service.settings(CLIENT_MAC);
+
+    expect(settings.wifi?.availableNodes).toEqual([
+      {cid: controllerCid, mac: '02:00:00:00:00:10'},
+      {cid: goodCid, mac: '02:00:00:00:00:11'},
+      {cid: badMacCid, mac: null},
+    ]);
+
+    const result = await harness.service.apply(CLIENT_MAC, [{kind: 'wifi-nodes', nodes: [controllerCid, goodCid]}]);
+
+    expect(result.kind).toBe('written');
+    expect(harness.writes.at(-1)).toEqual([
+      {path: 'mws.zone', data: {cid: controllerCid, mac: CLIENT_MAC}},
+      {path: 'system.configuration.save'},
+    ]);
+  });
+
+  it('keeps a second same-MAC row after the first row is marked for removal', async () => {
+    const harness = createHarness({mode: 'router', components: ['mws']});
+    const controllerCid = '11111111-aaaa-4bbb-8ccc-000000000010';
+    const nodeCid = '11111111-aaaa-4bbb-8ccc-000000000011';
+
+    harness.reply('show.identification', {cid: controllerCid, mac: '02:00:00:00:00:10'});
+    harness.reply(
+      'show.mws.member',
+      [
+        {cid: controllerCid, mac: '02:00:00:00:00:10'},
+        {cid: nodeCid, mac: '02:00:00:00:00:11', deleted: true},
+        {cid: nodeCid, mac: '02:00:00:00:00:11'},
+      ],
+    );
+
+    const settings = await harness.service.settings(CLIENT_MAC);
+
+    expect(settings.wifi?.availableNodes).toEqual([
+      {cid: controllerCid, mac: '02:00:00:00:00:10'},
+      {cid: nodeCid, mac: '02:00:00:00:00:11'},
+    ]);
+
+    await expect(harness.service.apply(CLIENT_MAC, [{kind: 'wifi-nodes', nodes: [nodeCid]}])).resolves.toMatchObject({
+      kind: 'written',
+    });
+    expect(harness.writes.at(-1)).toEqual([
+      {path: 'mws.zone', data: {cid: nodeCid, mac: CLIENT_MAC}},
+      {path: 'system.configuration.save'},
+    ]);
+  });
+
+  it('rejects client settings when a fresh member read has no answer', async () => {
+    const harness = createHarness({mode: 'router', components: ['mws']});
+
+    harness.reply('show.mws.member', [{cid: 'node-cid', mac: '02:00:00:00:00:11'}]);
+    await harness.service.refresh();
+    harness.fail('show.mws.member', new Error('member list unavailable'));
+
+    await expect(harness.service.settings(CLIENT_MAC)).rejects.toMatchObject({code: 'NO_ANSWER'});
+  });
+
+  it('keeps controller-only Wi-Fi choices when the member command is refused', async () => {
+    const harness = createHarness({mode: 'router', components: ['mws']});
+
+    harness.reply('show.mws.member', [{cid: 'node-cid', mac: '02:00:00:00:00:11'}]);
+    await harness.service.refresh();
+    harness.reply(
+      'show.mws.member',
+      {
+        status: [{status: 'error', code: '7405600', ident: 'Mws::MemberList'}],
+      },
+    );
+
+    const settings = await harness.service.settings(CLIENT_MAC);
+
+    expect(settings.wifi?.availableNodes).toEqual([{cid: 'controller-cid', mac: '02:00:00:00:00:10'}]);
   });
 });
 

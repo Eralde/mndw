@@ -32,6 +32,8 @@ minutes. When several plugins watch, the host reads once at the fastest interval
 while the browser tab is hidden and reads once when it becomes visible again. Unsubscribing stops polling when no
 plugin watches.
 
+The host also reads the nodes for `ctx.device.domain.clients`, so updates can come more often than you asked.
+
 ```ts
 import type {MwsState, PluginMws} from '@mndw/sdk';
 

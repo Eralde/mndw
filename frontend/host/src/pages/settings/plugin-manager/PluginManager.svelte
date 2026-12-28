@@ -1,5 +1,5 @@
 <script lang="ts">
-import {onMount} from 'svelte';
+import {onDestroy, onMount} from 'svelte';
 import {SvelteMap} from 'svelte/reactivity';
 
 import {appState} from '../../../state/app.svelte.js';
@@ -20,6 +20,7 @@ import {
   classifyMutationFailure,
   messageForError,
 } from '../../../services/mgmt-client.js';
+import {openHostModal} from '../../../services/overlay/host-overlay.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import CatalogBlock from './CatalogBlock.svelte';
 import {decisionArgs} from './decision-args.js';
@@ -27,8 +28,18 @@ import InstalledPluginList from './InstalledPluginList.svelte';
 import PendingApprovals from './PendingApprovals.svelte';
 import PluginRiskWarning from './PluginRiskWarning.svelte';
 import PluginUpload from './PluginUpload.svelte';
+import UpdateAllDialog from './UpdateAllDialog.svelte';
 import {backendStatusStateLabel} from './runtime-state-label.js';
 import {type LifecycleOp, type PluginRowState, expectedStateReached, reconcile} from './reconcile.js';
+import {
+  type UpdateAllApproval,
+  type UpdateAllDeps,
+  type UpdateAllPlan,
+  type UpdateAllRow,
+  type UpdateAllSummary,
+  runUpdateAll,
+  summaryMessages,
+} from './update-all.js';
 
 interface Props {
   client?: MgmtClient;
@@ -47,6 +58,7 @@ const services = getHostServices();
 const client = $derived(providedClient ?? services.mgmtClient);
 const pluginRegistry = services.registry;
 const hostT = services.locale.hostT;
+const toast = services.toast;
 
 function formatError(error: unknown): string {
   return messageForError(error, hostT, () => getUploadLimitLabel(hostT));
@@ -81,10 +93,18 @@ let uploader: {
 } | undefined = $state();
 let catalog: {reload: () => Promise<void>} | undefined = $state();
 let uploadBusy = $state(false);
+// The "Update all" dialog is open, from its first look to its last: the install buttons and the catalog are off
+// meanwhile. The upload block is not: a file dropped there is its own install, and the daemon locks each plugin.
+let updateAllOpen = $state(false);
+// Set when the dialog is closed mid-run or the page is left: the run ends after the plugin it is on.
+let updateAllStop = false;
+// Closes the open dialog while it only waits for the confirm; unset once the run has started.
+let updateAllDiscard: (() => void) | undefined;
 let list: {reveal: (name: string, options?: {highlight?: boolean}) => void} | undefined = $state();
 let latestRequest = 0;
 let deletePackagesRequest = 0;
 let observedPluginListRevision = getPluginListRevision();
+const UPDATE_ALL_TOAST_KEY = 'settings.plugin-manager.update-all';
 const rowStates = new SvelteMap<string, PluginRowState>();
 const RECONCILE_OPTIONS = {polls: 3, intervalMs: 1000};
 let installed = $derived.by(() => {
@@ -439,7 +459,7 @@ function updateFailureMessage(operation: LifecycleOp, error: unknown): string | 
   return undefined;
 }
 
-async function approve(name: string, update?: string): Promise<boolean> {
+async function approve(name: string, update?: string, options: {reveal?: boolean} = {}): Promise<boolean> {
   const installedAt = update === undefined ? undefined : plugins.find((plugin) => plugin.name === name)?.installedAt;
   const approved = await mutate(
     name,
@@ -449,11 +469,125 @@ async function approve(name: string, update?: string): Promise<boolean> {
 
   // An update that landed: show which row changed. A first install is revealed by the upload flow, a rejected update
   // is never revealed, so the page stays where the operator left it.
-  if (approved && update !== undefined) {
+  if (approved && update !== undefined && options.reveal !== false) {
     list?.reveal(name, {highlight: true});
   }
 
   return approved;
+}
+
+/** The single update's approve, for a run that has no row to reveal. The row says why it failed, as for a click. */
+async function approveStaged(name: string, digest: string): Promise<UpdateAllApproval> {
+  if (await approve(name, digest, {reveal: false})) {
+    return {ok: true};
+  }
+
+  const row = rowStateFor(name);
+
+  return {
+    ok: false,
+    message: row?.message || hostT('settings.plugin-manager.maintenance-busy'),
+    // A lost answer is not a failure of this plugin alone: the next one waits until the state is known.
+    stop: row?.state !== 'error' && row?.state !== 'notice-rejected',
+  };
+}
+
+function updateAllDeps(): UpdateAllDeps {
+  return {
+    current: (name) => plugins.find((plugin) => plugin.name === name),
+    isBusy: (name) => {
+      const state = rowStates.get(name)?.state;
+
+      return state === 'working' || state === 'reconciling';
+    },
+    stage: (name, version) => client.installFromRepository(name, version),
+    approve: approveStaged,
+    discard: (name, digest) => deny(name, digest),
+    describe: formatError,
+    refusal: (reason) => {
+      switch (reason) {
+        case 'gone':
+          return hostT('errors.not-found');
+        case 'not-offered':
+          return hostT('errors.repository-version-not-found');
+        case 'busy':
+          return hostT('settings.plugin-manager.maintenance-busy');
+      }
+    },
+    refresh: () => refresh(),
+    shouldStop: () => updateAllStop,
+  };
+}
+
+/** The summary of a run whose dialog was closed: the notice is the only place the person can learn it. */
+function announceUpdateAll(summary: UpdateAllSummary): void {
+  const {headline, review, failures, notStarted} = summaryMessages(summary, hostT);
+  const message = [headline, ...review, ...failures, ...(notStarted === undefined ? [] : [notStarted])].join(' ');
+
+  if (review.length === 0 && failures.length === 0) {
+    toast.success(message, {key: UPDATE_ALL_TOAST_KEY});
+  } else {
+    toast.warning(message, {key: UPDATE_ALL_TOAST_KEY});
+  }
+}
+
+async function openUpdateAll(plan: UpdateAllPlan): Promise<void> {
+  if (updateAllOpen || plan.plain.length === 0) {
+    return;
+  }
+
+  updateAllOpen = true;
+  updateAllStop = false;
+
+  let run: Promise<UpdateAllSummary> | undefined;
+  let summaryShown = false;
+  const session = openHostModal<'close', {
+    plan: UpdateAllPlan;
+    start: (onProgress: (row: UpdateAllRow) => void) => Promise<UpdateAllSummary>;
+    onSummaryShown: () => void;
+    close: (result: 'close') => void;
+  }>(
+    services.hostOverlay,
+    UpdateAllDialog,
+    {
+      title: hostT('settings.plugin-manager.update-all-title'),
+      props: {
+        plan,
+        start: (onProgress) => {
+          run = runUpdateAll(plan.plain, updateAllDeps(), onProgress);
+
+          return run;
+        },
+        onSummaryShown: () => {
+          summaryShown = true;
+        },
+      },
+    },
+  );
+
+  updateAllDiscard = () => {
+    if (run === undefined) {
+      session.close(undefined);
+    }
+  };
+
+  try {
+    await session.closed;
+
+    // Closed while a plugin is being updated: that one is finished, then the run stops.
+    updateAllStop = true;
+
+    if (run !== undefined) {
+      const summary = await run;
+
+      if (!summaryShown) {
+        announceUpdateAll(summary);
+      }
+    }
+  } finally {
+    updateAllDiscard = undefined;
+    updateAllOpen = false;
+  }
 }
 
 function deny(name: string, update?: string): Promise<boolean> {
@@ -534,7 +668,7 @@ function onAreaDrop(event: DragEvent): void {
 
   event.preventDefault();
 
-  if (uploader?.isBusy() !== true) {
+  if (uploader?.isBusy() !== true && !updateAllOpen) {
     uploader?.submit(file);
   }
 }
@@ -670,6 +804,13 @@ async function remove(
   return succeeded;
 }
 
+onDestroy(() => {
+  updateAllStop = true;
+
+  // A dialog that has not started anything must not outlive the page: a confirm after it would do nothing.
+  updateAllDiscard?.();
+});
+
 onMount(() => {
   void load();
   void loadRuntime();
@@ -728,7 +869,7 @@ onMount(() => {
     <CatalogBlock
       bind:this={catalog}
       {client}
-      busy={uploadBusy}
+      busy={uploadBusy || updateAllOpen}
       onInstall={installFromCatalog}
       onChecked={() => void refresh({reloadCatalog: false})}
     />
@@ -925,7 +1066,8 @@ onMount(() => {
         onRefresh={() => void refresh()}
         onKeepNotice={keepNotice}
         onUpdate={installFromCatalog}
-        installBusy={uploadBusy}
+        installBusy={uploadBusy || updateAllOpen}
+        onUpdateAll={openUpdateAll}
       />
     {/if}
   </div>

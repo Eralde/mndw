@@ -30,6 +30,8 @@ import {clearPluginVersionWarnings, setPluginVersionWarnings} from '../../../run
 import {type PluginCatalogCell, createPluginCatalogService} from '../../../services/plugin-catalog.service.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import type {PluginRowState} from './reconcile.js';
+import type {UpdateAllPlan} from './update-all.js';
+import {withPendingUpdate} from '../../../testing/plugin-update.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import {hintOf, isHiddenFromAssistiveTech} from '../../../testing/tooltip-hint.js';
 
@@ -131,6 +133,7 @@ function mountInstalledPluginList(props: Partial<{
   onKeepNotice: (name: string) => void;
   onUpdate: (name: string, version: string) => Promise<{error?: string}>;
   installBusy: boolean;
+  onUpdateAll: (plan: UpdateAllPlan) => Promise<void>;
   onRequestUpload: () => void;
 }> = {}): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
@@ -3396,6 +3399,7 @@ describe('InstalledPluginList', () => {
         rowStateFor: (name: string) => PluginRowState | undefined;
         onDisable: (name: string) => void;
         onUpdate: (name: string, version: string) => Promise<{error?: string}>;
+        onUpdateAll: (plan: UpdateAllPlan) => Promise<void>;
       }> = {},
     ): {component: ReturnType<typeof mount>; target: HTMLElement} {
       const target = document.createElement('div');
@@ -3663,6 +3667,114 @@ describe('InstalledPluginList', () => {
       expect(shownLabels(target)).toEqual(['Bad']);
 
       void unmount(component);
+    });
+
+    describe('"Update all"', () => {
+      const offered = (name: string, reviewRequired = false): PluginListEntry =>
+        plugin({name, label: name, ...fromRepository, repositoryUpdate: {version: '1.3.0', reviewRequired}});
+      const button = (target: HTMLElement): (HTMLElement & {disabled: boolean}) | null =>
+        target.querySelector('.mndw-installed__update-all');
+
+      it('sits next to the count and offers one confirmation for the plain updates only', async () => {
+        const onUpdateAll = vi.fn(() => Promise.resolve());
+        const {component, target} = mountInstalledPluginList({
+          items: [
+            offered('bravo'),
+            offered('alpha'),
+            offered('charlie', true),
+            plugin({name: 'plain', label: 'Plain'}),
+          ],
+          onUpdateAll,
+        });
+        const bar = target.querySelector('.mndw-installed__updates-bar');
+
+        expect(Array.from(bar?.children ?? []).map((child) => child.classList[0])).toEqual([
+          'mndw-installed__updates',
+          'mndw-installed__update-all',
+        ]);
+        expect(textOf(target, '.mndw-installed__update-all')).toBe('Update all');
+        expect(onUpdateAll).not.toHaveBeenCalled();
+
+        clickIn(target, '.mndw-installed__update-all');
+        await tick();
+
+        expect(onUpdateAll).toHaveBeenCalledExactlyOnceWith({
+          plain: [
+            {name: 'alpha', label: 'alpha', from: '1.0.0', to: '1.3.0'},
+            {name: 'bravo', label: 'bravo', from: '1.0.0', to: '1.3.0'},
+          ],
+          review: [{name: 'charlie', label: 'charlie', from: '1.0.0', to: '1.3.0'}],
+        });
+
+        await setLocale('ru');
+        flushSync();
+        expect(textOf(target, '.mndw-installed__update-all')).toBe('Обновить все');
+
+        await setLocale('en');
+        void unmount(component);
+      });
+
+      it.each([
+        ['one plain update alone', [offered('alpha')]],
+        ['one plain update beside updates that need a review', [
+          offered('alpha'),
+          offered('bravo', true),
+          offered('charlie', true),
+        ]],
+        ['only updates that need a review', [offered('alpha', true), offered('bravo', true)]],
+        ['no update', [plugin({name: 'plain', label: 'Plain'})]],
+        [
+          'a plain update that is already staged',
+          [offered('alpha'), withPendingUpdate(offered('bravo'))],
+        ],
+      ])('shows no button for %s', (_title, items) => {
+        const {component, target} = mountInstalledPluginList({items});
+
+        expect(button(target)).toBeNull();
+
+        void unmount(component);
+      });
+
+      it('is off while an install runs, and a click then does nothing', async () => {
+        const onUpdateAll = vi.fn(() => Promise.resolve());
+        const {component, target} = mountInstalledPluginList({
+          items: [offered('alpha'), offered('bravo')],
+          installBusy: true,
+          onUpdateAll,
+        });
+
+        expect(button(target)?.disabled).toBe(true);
+
+        clickIn(target, '.mndw-installed__update-all');
+        await tick();
+
+        expect(onUpdateAll).not.toHaveBeenCalled();
+
+        void unmount(component);
+      });
+
+      it.each([
+        ['the count while updates remain', ['alpha', 'bravo', 'charlie'], '.mndw-installed__updates'],
+        ['the title when none remain', ['alpha', 'bravo'], '#mndw-installed-title'],
+      ])('hands focus to %s once the button is gone', async (_title, names, expected) => {
+        const entries = new SvelteMap<string, PluginListEntry>(names.map((name) => [name, offered(name)]));
+        const onUpdateAll = vi.fn(() => {
+          for (const name of ['alpha', 'bravo']) {
+            entries.set(name, plugin({name, label: name, ...fromRepository, version: '1.3.0'}));
+          }
+
+          return Promise.resolve();
+        });
+        const {component, target} = mountLive(entries, {onUpdateAll});
+
+        button(target)?.focus();
+        clickIn(target, '.mndw-installed__update-all');
+
+        await vi.waitFor(() => expect(document.activeElement).toBe(target.querySelector(expected)));
+        expect(button(target)).toBeNull();
+
+        void unmount(component);
+      });
     });
   });
 });

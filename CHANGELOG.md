@@ -27,6 +27,8 @@ A part with nothing in it is left out.
   permissions or changes how the backend runs; the dialog still lists the changed files. An update from another author
   or another source (repository or file) always gets the full review and says why. Install and update dialogs say when
   a plugin comes from the repository and name its author.
+- Settings → Plugins has an **Update all** button when two or more updates need no review: one confirmation installs
+  them one after another. Updates that need a review are listed, and you open them one by one.
 - The dialog that approves a plugin now says in plain words which device events the plugin's background process
   receives, and marks logins and "all events" as a warning. For an update it shows which kinds of events are new and
   which are gone.

@@ -15,6 +15,12 @@ export interface ClientSettingsField {
   readonly id: string;
   readonly stored: (settings: ClientSettings) => string | null;
   readonly change: (text: string) => ClientChange;
+  /** Whether the field takes part in changes and validation; false hides it while another draft turns it off. */
+  readonly enabled?: () => boolean;
+  /** Whether the draft differs from the stored value; default: trimmed text differs. */
+  readonly changed?: (text: string, settings: ClientSettings) => boolean;
+  /** A local rule message for the draft; non-empty blocks Save. */
+  readonly error?: (text: string, settings: ClientSettings) => string;
 }
 
 export interface ClientSettingsOptions {
@@ -61,21 +67,42 @@ export function useClientSettings(options: ClientSettingsOptions) {
   let uncertain = false;
   let active = true;
 
-  const fieldChanges = computed<readonly {field: string; change: ClientChange}[]>(() => {
+  interface ChangedField {
+    readonly field: string;
+    readonly change: ClientChange;
+    readonly error: string;
+  }
+
+  const fieldChanges = computed<readonly ChangedField[]>(() => {
     const current = settings.value;
 
     if (current === null) {
       return [];
     }
 
-    const list: {field: string; change: ClientChange}[] = [];
+    const list: ChangedField[] = [];
 
     for (const field of options.fields) {
-      const text = (drafts[field.id] ?? '').trim();
-
-      if (text !== storedText(field, current)) {
-        list.push({field: field.id, change: field.change(text)});
+      if (field.enabled !== undefined && !field.enabled()) {
+        continue;
       }
+
+      const raw = drafts[field.id] ?? '';
+      const differs = field.changed === undefined
+        ? raw.trim() !== storedText(field, current)
+        : field.changed(raw, current);
+
+      if (!differs) {
+        continue;
+      }
+
+      const text = field.changed === undefined ? raw.trim() : raw;
+
+      list.push({
+        field: field.id,
+        change: field.change(text),
+        error: field.error === undefined ? '' : field.error(text, current),
+      });
     }
 
     return list;
@@ -93,6 +120,7 @@ export function useClientSettings(options: ClientSettingsOptions) {
     && !saving.value
     && !busy.value
     && fieldChanges.value.length > 0
+    && fieldChanges.value.every(({error}) => error === '')
     && issues.value.length === 0
   );
 
@@ -143,9 +171,12 @@ export function useClientSettings(options: ClientSettingsOptions) {
     }
 
     for (const field of options.fields) {
-      const draft = (drafts[field.id] ?? '').trim();
+      const raw = drafts[field.id] ?? '';
+      const differs = field.changed === undefined
+        ? raw.trim() !== storedText(field, previous)
+        : field.changed(raw, previous);
 
-      if (draft === storedText(field, previous)) {
+      if (!differs) {
         drafts[field.id] = field.stored(next) ?? '';
       }
     }

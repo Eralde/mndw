@@ -1,10 +1,12 @@
 // @vitest-environment happy-dom
 import {
+  type ClientAccessOptionsInput,
   type ClientApplyResult,
   type ClientSettings,
   ClientWriteError,
   type PluginClients,
   type PluginContext,
+  type PolicySnapshot,
 } from '@mndw/sdk';
 import {type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {afterEach, describe, expect, it, vi} from 'vitest';
@@ -43,9 +45,15 @@ function settings(overrides: Partial<ClientSettings> = {}): ClientSettings {
     fixedIp: null,
     lanNetworks: [],
     wifi: null,
+    access: {kind: 'permit'},
+    storedSchedule: null,
+    priority: 6,
+    speedLimitKbps: 0,
+    schedules: [],
+    policyIds: ['Policy0'],
     readAt: 1,
     ...overrides,
-  } as ClientSettings;
+  };
 }
 
 function mountFixture(apply?: () => ClientApplyResult | Promise<ClientApplyResult>): {
@@ -63,9 +71,28 @@ function mountFixture(apply?: () => ClientApplyResult | Promise<ClientApplyResul
     },
   });
 
+  const source = {...(fixture.clients?.source as PluginClients)} as Record<string, unknown>;
+
+  Reflect.deleteProperty(source, 'priorities');
+
   return {
     ctx: fixture.context,
-    clients: fixture.clients?.source as PluginClients,
+    clients: source as unknown as PluginClients,
+  };
+}
+
+function policySnapshot(overrides: Partial<PolicySnapshot> = {}): PolicySnapshot {
+  return {
+    policies: [{id: 'Policy0', label: 'Work', multipath: false, auto: false, members: [], hasRateLimit: false}],
+    connections: null,
+    hosts: [],
+    segments: [],
+    defaultPolicy: null,
+    issues: [],
+    writable: true,
+    readAt: 1,
+    configChecksum: null,
+    ...overrides,
   };
 }
 
@@ -200,6 +227,46 @@ describe('openClientSettingsDialog', () => {
       expect.objectContaining({type: 'success', message: 'Settings saved.'}),
     ]);
     expect(layer?.closeEvent).toEqual({reason: 'action', result: undefined});
+  });
+
+  it('passes the host policies to the dialog', async () => {
+    const policies = policySnapshot({
+      issues: [{section: 'hosts', path: 'show sc ip hotspot host', index: 0}],
+    });
+    const seen: (ClientAccessOptionsInput | undefined)[] = [];
+
+    fixture = createTestPluginContext({
+      device: {
+        domain: {
+          policies: {snapshot: policies},
+          clients: {
+            settings: () => settings(),
+            accessOptions: (_value, input) => {
+              seen.push(input);
+
+              const blocked = input?.policies?.issues.some((issue) => issue.section === 'hosts') === true;
+
+              return [{access: {kind: 'permit'}, label: {kind: 'default'}, disabled: blocked}];
+            },
+          },
+        },
+      },
+    });
+
+    openClientSettingsDialog(
+      fixture.context,
+      options(fixture.context, fixture.clients?.source as PluginClients).options,
+    );
+    await settle();
+
+    const layer = fixture.overlay.layers.at(-1);
+    const select = layer?.contentElement.querySelector<HTMLElement & {disabled: boolean}>('mndw-select');
+
+    expect(seen.at(-1)).toEqual({policies, segmentPolicyLabel: null});
+    expect(select?.disabled).toBe(true);
+    expect(layer?.contentElement.textContent).toContain(
+      'The device stores this client\'s access in a form this page does not support.',
+    );
   });
 
   it('shows the accepted warning toast for NOT_SAVED after the dialog closed', async () => {

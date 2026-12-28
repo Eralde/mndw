@@ -94,7 +94,11 @@ function mount(options: MountOptions = {}): void {
 
   fixture = createTestPluginContext({device: {domain: {clients: clientsOptions}}});
 
-  const source = fixture.clients?.source as PluginClients;
+  const source = {...(fixture.clients?.source as PluginClients)} as Record<string, unknown>;
+
+  Reflect.deleteProperty(source, 'priorities');
+
+  const clients = source as unknown as PluginClients;
 
   confirm = vi.fn(options.confirm ?? (() => Promise.resolve(true)));
   close = vi.fn();
@@ -107,7 +111,7 @@ function mount(options: MountOptions = {}): void {
     ClientSettingsDialog,
     {
       client: client(options.client),
-      clients: options.wrap === undefined ? source : options.wrap(source),
+      clients: options.wrap === undefined ? clients : options.wrap(clients),
       translator,
       confirm,
       notify,
@@ -508,7 +512,7 @@ describe('clearing a name', () => {
     expect(confirm).toHaveBeenCalledWith({
       title: 'Remove name?',
       message:
-        'The client will become unregistered. In segments where access is blocked for unregistered devices, it will lose access.',
+        'The client will become unregistered. In segments where access is blocked for unregistered devices, it will lose access. Client settings (internet access policy, speed limit and others) will also be removed.',
       confirmLabel: 'Remove name',
       cancelLabel: 'Cancel',
       danger: true,

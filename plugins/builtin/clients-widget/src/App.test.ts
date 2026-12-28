@@ -155,6 +155,12 @@ function clientSettings(overrides: Partial<ClientSettings> = {}): ClientSettings
       {segment: 'Bridge0', description: 'Home', network: '192.168.1.0/24', address: '192.168.1.1'},
     ],
     wifi: null,
+    access: {kind: 'permit'},
+    storedSchedule: null,
+    priority: 6,
+    speedLimitKbps: 0,
+    schedules: [],
+    policyIds: [],
     readAt: 1,
     ...overrides,
   } as ClientSettings;

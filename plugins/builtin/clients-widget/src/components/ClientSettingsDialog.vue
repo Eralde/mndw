@@ -4,17 +4,32 @@ import {
   type ClientSettings,
   type OverlayConfirmOptions,
   type PluginClients,
+  type PluginPolicies,
+  type PolicySnapshot,
   type Translator,
 } from '@mndw/sdk';
 import type {MndwInput} from '@mndw/ui';
-import {computed} from 'vue';
+import {type Subscription} from 'rxjs';
+import {computed, onBeforeUnmount, onMounted, ref, watchEffect} from 'vue';
 import {type ClientSettingsField, useClientSettings} from '../composables/use-client-settings.js';
 import type {ClientRecord} from '../services/clients.js';
 import {DASH} from './cell-views.js';
+import ClientAccessSection from './ClientAccessSection.vue';
+import {
+  accessDraftOf,
+  accessDraftOffered,
+  accessFromKey,
+  priorityDraftOf,
+  speedDiffers,
+  speedDraftOf,
+  speedErrorMessage,
+  speedKbps,
+} from './client-access.js';
 
 interface Props {
   client: ClientRecord;
   clients: PluginClients;
+  policies?: PluginPolicies | null;
   translator: Translator;
   confirm: (options: OverlayConfirmOptions) => Promise<boolean>;
   notify: (tone: 'success' | 'warning' | 'error', message: string) => void;
@@ -25,6 +40,17 @@ interface Props {
 
 const props = defineProps<Props>();
 const t = (key: string, values?: Record<string, unknown>): string => props.translator.t(key, values);
+let isRegisteredDraft: () => boolean = () => true;
+let isAccessLocked: () => boolean = () => false;
+let accessPickedForNew = false;
+
+// A client without a stored name gets the default policy, priority 6 and no limit on its first name.
+function effectiveSettings(current: ClientSettings): ClientSettings {
+  return current.name === null
+    ? {...current, access: {kind: 'permit'}, priority: 6, speedLimitKbps: 0}
+    : current;
+}
+
 const fields: readonly ClientSettingsField[] = [
   {
     id: 'name',
@@ -36,18 +62,75 @@ const fields: readonly ClientSettingsField[] = [
     stored: (settings) => settings.fixedIp,
     change: (text) => ({kind: 'fixed-ip', ip: text === '' ? null : text}),
   },
+  {
+    id: 'access',
+    stored: (settings) => accessDraftOf(effectiveSettings(settings)),
+    changed: (text, settings) =>
+      (settings.name === null && accessPickedForNew) || text !== accessDraftOf(effectiveSettings(settings)),
+    change: (text) => ({kind: 'access', access: accessFromKey(text) ?? {kind: 'conform'}}),
+    enabled: () => isRegisteredDraft() && !isAccessLocked(),
+  },
+  {
+    id: 'priority',
+    stored: (settings) => priorityDraftOf(effectiveSettings(settings)),
+    change: (text) => ({kind: 'priority', priority: Number(text)}),
+    enabled: () => isRegisteredDraft(),
+  },
+  {
+    id: 'speed-limit',
+    stored: (settings) => speedDraftOf(effectiveSettings(settings), props.translator),
+    changed: (text, settings) => speedDiffers(text, effectiveSettings(settings), props.clients.speedLimitRange),
+    change: (text) => ({kind: 'speed-limit', kbps: speedKbps(text, props.clients.speedLimitRange)}),
+    error: (text) => speedErrorMessage(text, props.clients.speedLimitRange, props.translator),
+    enabled: () => isRegisteredDraft(),
+  },
 ];
 
 function fieldLabel(field: string): string | null {
-  if (field === 'name') {
-    return t('client-dialog.name');
+  switch (field) {
+    case 'name':
+      return t('client-dialog.name');
+    case 'fixed-ip':
+      return t('client-dialog.fixed-ip');
+    case 'access':
+      return t('client-dialog.access');
+    case 'schedule':
+      return t('client-dialog.schedule');
+    case 'priority':
+      return t('client-dialog.priority');
+    case 'speed-limit':
+      return t('client-dialog.limit-speed');
+    default:
+      return null;
+  }
+}
+
+function supportsAccessSection(clients: PluginClients): boolean {
+  return Array.isArray((clients as unknown as Record<string, unknown>)['priorities']);
+}
+
+function segmentPolicyLabelOf(snapshot: PolicySnapshot | null, segmentId: string | null): string | null {
+  if (snapshot === null || segmentId === null) {
+    return null;
   }
 
-  if (field === 'fixed-ip') {
-    return t('client-dialog.fixed-ip');
+  const binding = snapshot.segments?.find((entry) => entry.segment === segmentId);
+
+  if (binding === undefined) {
+    return null;
   }
 
-  return null;
+  const choice = binding.choice;
+
+  if (choice.kind === 'policy') {
+    return snapshot.policies?.find(({id}) => id === choice.id)?.label ?? choice.id;
+  }
+
+  if (choice.kind === 'permit') {
+    return t('client-dialog.access-default');
+  }
+
+  return choice.kind === 'deny' ? t('client-dialog.access-deny') : null;
 }
 
 async function confirmApply(changes: readonly ClientChange[], settings: ClientSettings): Promise<boolean> {
@@ -94,6 +177,85 @@ const {
   notify: props.notify,
 });
 
+isRegisteredDraft = () => (drafts.name ?? '').trim() !== '';
+
+const policiesSnapshot = ref<PolicySnapshot | null>(props.policies?.snapshot ?? null);
+let policiesSubscription: Subscription | null = null;
+const accessSection = computed(() => supportsAccessSection(props.clients));
+const segmentId = computed<string | null>(() => {
+  const snapshot = props.clients.snapshot;
+
+  if (snapshot === null || snapshot === undefined) {
+    return null;
+  }
+
+  const found = [...snapshot.clients, ...snapshot.extenders].find((entry) => entry.mac === props.client.mac);
+
+  return found?.segment?.id ?? null;
+});
+const segmentPolicyLabel = computed(() => segmentPolicyLabelOf(policiesSnapshot.value, segmentId.value));
+const displaySettings = computed(() => {
+  const current = settings.value;
+
+  return current === null ? null : effectiveSettings(current);
+});
+const accessLocked = computed(() => {
+  const shown = displaySettings.value;
+
+  if (shown === null || !accessSection.value) {
+    return false;
+  }
+
+  if (shown.access === null) {
+    return true;
+  }
+
+  const options = props.clients.accessOptions(shown, {
+    policies: policiesSnapshot.value,
+    segmentPolicyLabel: segmentPolicyLabel.value,
+  });
+
+  return options.length === 0 || options.every(({disabled}) => disabled);
+});
+
+isAccessLocked = () => accessLocked.value;
+watchEffect(() => {
+  const current = settings.value;
+
+  if (current === null || !accessSection.value) {
+    return;
+  }
+
+  const draft = drafts.access ?? '';
+
+  if (accessLocked.value || !accessDraftOffered(draft, current)) {
+    const stored = accessDraftOf(effectiveSettings(current));
+
+    if (draft !== stored) {
+      drafts.access = stored;
+    }
+
+    accessPickedForNew = false;
+  }
+});
+
+onMounted(() => {
+  const policies = props.policies;
+
+  if (policies === null || policies === undefined) {
+    return;
+  }
+
+  policiesSubscription = policies.snapshot$.subscribe((snapshot) => {
+    policiesSnapshot.value = snapshot;
+  });
+});
+
+onBeforeUnmount(() => {
+  policiesSubscription?.unsubscribe();
+  policiesSubscription = null;
+});
+
 const nameError = computed(() => {
   const issue = issueFor('name');
 
@@ -120,14 +282,21 @@ const useCurrentVisible = computed(() =>
 const namePlaceholder = computed(() => props.client.hostname ?? '');
 const headerIp = computed(() => props.client.ip ?? DASH);
 
-function onNameInput(event: Event): void {
-  drafts.name = (event.currentTarget as MndwInput).value;
+function setDraft(field: string, value: string): void {
+  if (field === 'access' && settings.value?.name === null) {
+    accessPickedForNew = true;
+  }
+
+  drafts[field] = value;
   result.value = {kind: 'none'};
 }
 
+function onNameInput(event: Event): void {
+  setDraft('name', (event.currentTarget as MndwInput).value);
+}
+
 function onIpInput(event: Event): void {
-  drafts['fixed-ip'] = (event.currentTarget as MndwInput).value;
-  result.value = {kind: 'none'};
+  setDraft('fixed-ip', (event.currentTarget as MndwInput).value);
 }
 
 function onUseCurrent(): void {
@@ -135,8 +304,7 @@ function onUseCurrent(): void {
     return;
   }
 
-  drafts['fixed-ip'] = props.client.ip;
-  result.value = {kind: 'none'};
+  setDraft('fixed-ip', props.client.ip);
 }
 
 function close(): void {
@@ -195,6 +363,21 @@ function close(): void {
             @click="onUseCurrent"
           >{{ t('client-dialog.use-current') }}</button>
         </div>
+        <ClientAccessSection
+          v-if="accessSection && displaySettings"
+          :clients="props.clients"
+          :settings="displaySettings"
+          :drafts="drafts"
+          :policies="policiesSnapshot"
+          :segment-policy-label="segmentPolicyLabel"
+          :translator="props.translator"
+          :busy="saving || busy"
+          :locked="accessLocked"
+          :registered="isRegisteredDraft()"
+          :issue-for="issueFor"
+          :set-draft="setDraft"
+          :on-enter="save"
+        />
       </div>
 
       <div

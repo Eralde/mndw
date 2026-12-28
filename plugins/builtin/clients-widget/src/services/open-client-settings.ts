@@ -1,4 +1,10 @@
-import type {OverlayConfirmOptions, PluginClients, PluginContext, Translator} from '@mndw/sdk';
+import {
+  type OverlayConfirmOptions,
+  type PluginClients,
+  type PluginContext,
+  type Translator,
+  domainService,
+} from '@mndw/sdk';
 import {createApp} from 'vue';
 import ClientSettingsDialog from '../components/ClientSettingsDialog.vue';
 import type {ClientRecord} from './clients.js';
@@ -12,6 +18,7 @@ export interface ClientSettingsDialogOptions {
 
 export function openClientSettingsDialog(ctx: PluginContext, options: ClientSettingsDialogOptions): void {
   const {client, clients, translator} = options;
+  const policies = domainService(ctx, 'policies') ?? null;
   const mac = client.mac;
   const toastKey = `client-settings-${mac}`;
   const notify = (tone: 'success' | 'warning' | 'error', message: string): void => {
@@ -33,6 +40,7 @@ export function openClientSettingsDialog(ctx: PluginContext, options: ClientSett
         {
           client,
           clients,
+          policies,
           translator,
           confirm: (confirmOptions: OverlayConfirmOptions) => ctx.overlay.confirm(confirmOptions),
           notify,

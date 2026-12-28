@@ -101,6 +101,10 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 		return nil, httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "manifest failed catalog validation").WithDetail(err.Error())
 	}
 
+	if err := validateIconArchive(archive.reader, archive.manifest); err != nil {
+		return nil, httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "manifest failed icon validation").WithDetail(err.Error())
+	}
+
 	digestBytes := sha256.Sum256(archive.data)
 	digest := hex.EncodeToString(digestBytes[:])
 	activeDir := filepath.Join(h.userPluginsDir, name)

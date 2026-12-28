@@ -132,6 +132,13 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 		return
 	}
 
+	if err := validateIconArchive(zr, m); err != nil {
+		httpx.WriteError(w, h.logger,
+			httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "manifest failed icon validation").WithDetail(err.Error()))
+
+		return
+	}
+
 	if apiErr := checkBackendArch(zr, m, h.platform); apiErr != nil {
 		httpx.WriteError(w, h.logger, apiErr)
 

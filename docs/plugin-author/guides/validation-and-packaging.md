@@ -145,6 +145,19 @@ Angular plugins externalize `zone.js`, `@angular/core`, `@angular/common`, `@ang
 `@angular/compiler`, because `mndw pack` compiles it. If the import is still in your code, it stays in the package and
 the browser downloads the compiler.
 
+The host import map provides only those exact entries. A static import of an unprovided entry, such as `rxjs/ajax`,
+`@angular/common/http` or `@mndw/ui/styles.css`, cannot load in the browser: `mndw pack`, `mndw zip` and
+`mndw validate` stop with an error naming the file and import. The error names the entries the host provides for that
+package. Replace the import with one of them or remove it. The host already loads `@mndw/ui/styles.css`, so a plugin
+never needs to import it. `mndw dev` does not check this: it replaces only the exact shared names, so Vite serves
+`rxjs/ajax` from `node_modules` and the plugin works until it is packed.
+
+A module worker does not receive the page's import map. `mndw pack` bundles the shared packages a worker imports into
+the worker file instead of leaving them external. `@mndw/ui` in a worker needs the page, so it does not work there.
+
+An optional `require()` inside `try`, a CSS `@import` or URL, and a dynamic import of an unprovided entry only warn:
+the plugin still loads, while that code or stylesheet fails or is skipped when it runs.
+
 The host provides the complete `d3@7.9.0` package as one shared bundle. Import its namespace and keep `d3` and
 `@types/d3` in plugin `devDependencies` for local type checking and tests:
 

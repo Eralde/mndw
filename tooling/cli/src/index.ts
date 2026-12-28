@@ -203,7 +203,7 @@ export function createProgram(): Command {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 
-      for (const warning of styles.scriptWarnings) {
+      for (const warning of [...styles.importWarnings, ...styles.scriptWarnings]) {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 

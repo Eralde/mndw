@@ -166,6 +166,20 @@ again: the plugin then no longer makes the browser download the compiler, about 
 harm if you leave it in: the plugin works, but the browser downloads the compiler. Keep the import in your Angular
 tests: they compile components while they run.
 
+## Shared package entries and workers {#shared-package-entries-and-workers}
+
+The 0.9 CLI stops with an error when a plugin statically imports an entry of a shared package that the host does not
+provide, such as `rxjs/ajax`, `@angular/common/http` or `@mndw/ui/styles.css`. The host import map has exact package
+names only, so such a plugin never loaded. The error names the entries the host provides for that package. Replace the
+import with one of them or remove it; the host already loads `@mndw/ui/styles.css`. This is not a breaking change for a
+plugin that loaded before. `mndw dev` does not check this: it replaces only the exact shared names, so Vite serves
+`rxjs/ajax` from `node_modules` and the plugin works until it is packed. The
+[validation and packaging guide](/guides/validation-and-packaging#shared-dependencies-and-d3) lists the shared entries.
+
+A worker does not receive the page's import map. Repack a plugin with a worker that imports a shared package using the
+0.9 CLI: it now bundles the shared packages into the worker file instead of leaving imports the worker cannot load.
+`@mndw/ui` in a worker needs the page, so it does not work there.
+
 ## Remove code that the policy blocks
 
 These stop working in 0.9:

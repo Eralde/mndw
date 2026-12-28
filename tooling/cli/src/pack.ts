@@ -16,12 +16,13 @@ import {type BuildFailure, type Message, type Metafile, type OutputFile, type Pl
 import esbuildSvelte from 'esbuild-svelte';
 import vuePlugin from 'unplugin-vue/esbuild';
 import type {PluginManifestOutput} from '@mndw/sdk-internal';
-import {pluginDependencies} from '@mndw/sdk-internal/shared-dependencies';
+import {pluginDependencies, sharedSpecifiers} from '@mndw/sdk-internal/shared-dependencies';
 import {mndwSvelteWarningFilter} from '@mndw/sdk/svelte';
 import {angularLinkerEsbuildPlugin} from '@mndw/angular-compiler/linker';
 import {type AngularCompileResult, compileAngular} from './angular-compiler.js';
 import {backendScriptError, runBackendScript} from './backend-build.js';
 import {findScriptBlockingWarnings} from './eval-check.js';
+import {checkExternalImports} from './external-imports.js';
 import {type ProductTarget} from './go-target.js';
 import {CliError} from './errors.js';
 import {type PluginFramework, detectFramework} from './framework.js';
@@ -199,6 +200,8 @@ interface CompiledPluginEntry {
   readonly angularCompile?: AngularCompileResult;
   /** Code the browser's content security policy blocks, found in the files the bundle keeps. */
   readonly scriptWarnings: readonly string[];
+  /** Warnings about written external imports that fail when their code runs. */
+  readonly importWarnings: readonly string[];
 }
 
 function isBuildFailure(error: unknown): error is BuildFailure {
@@ -276,11 +279,21 @@ async function compilePluginEntry(
         : [],
     });
 
+    const importWarnings = checkExternalImports(
+      result.metafile,
+      {
+        pluginDir: resolvedDir,
+        sharedSpecifiers: sharedSpecifiers(),
+        ...(angularCompile === undefined ? {} : {angularCacheDir: angularCompile.cacheDir}),
+      },
+    );
+
     return {
       framework,
       manifest,
       result,
       scriptWarnings: findScriptBlockingWarnings(result.metafile, resolvedDir, angularCompile?.cacheDir),
+      importWarnings,
       ...(angularCompile === undefined ? {} : {angularCompile}),
     };
   } catch (error) {
@@ -294,6 +307,7 @@ export interface PluginStyles {
   readonly framework: PluginFramework;
   readonly css?: string;
   readonly scriptWarnings: readonly string[];
+  readonly importWarnings: readonly string[];
 }
 
 /** The CSS a plugin's sources emit, or undefined when they emit none. Never reads a previous `dist/`. */
@@ -306,6 +320,7 @@ export async function buildPluginStyles(pluginDir: string): Promise<PluginStyles
     return {
       framework: compiled.framework,
       scriptWarnings: compiled.scriptWarnings,
+      importWarnings: compiled.importWarnings,
       ...(css.trim().length === 0 ? {} : {css}),
     };
   } finally {
@@ -418,24 +433,24 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     const {
       assets: workerAssets,
       scriptWarnings: workerScriptWarnings,
-      sharedDependencies: workerSharedDependencies,
+      importWarnings: workerImportWarnings,
     } = await buildWorkerAssets(
       workerReferences,
       outDir,
       resolvedDir,
-      compiled.framework,
       !options.development,
     );
     const scriptWarnings = [...new Set([...compiled.scriptWarnings, ...workerScriptWarnings])].sort();
+    const importWarnings = [...new Set([...compiled.importWarnings, ...workerImportWarnings])].sort();
     const mainBundle = await sanitizeBundleOutput(
       rewriteWorkerSpecifiers(jsOutput.contents, workerReferences),
       'js',
       !options.development,
     );
-    const sharedDependencies = [
-      ...findExternalSharedDependencies(result.metafile, pluginDependencies(compiled.framework)),
-      ...workerSharedDependencies,
-    ];
+    const sharedDependencies = findExternalSharedDependencies(
+      result.metafile,
+      pluginDependencies(compiled.framework),
+    );
     const lock = serializeLock(buildLock(manifest, compiled.framework, sharedDependencies, resolvedDir));
 
     const parent = dirname(outDir);
@@ -511,7 +526,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       manifest,
       manifestPath: join(outDir, 'manifest.json'),
       entryPath: join(outDir, manifest.entry),
-      warnings: [...warnings, ...scriptWarnings],
+      warnings: [...warnings, ...importWarnings, ...scriptWarnings],
     };
   } finally {
     compiled.angularCompile?.cleanup();
@@ -633,13 +648,11 @@ async function buildWorkerAssets(
   references: readonly WorkerReference[],
   outDir: string,
   pluginDir: string,
-  framework: PluginFramework,
   production: boolean,
-): Promise<{assets: StagedAsset[]; scriptWarnings: string[]; sharedDependencies: string[]}> {
+): Promise<{assets: StagedAsset[]; scriptWarnings: string[]; importWarnings: string[]}> {
   const assets: StagedAsset[] = [];
   const scriptWarnings: string[] = [];
-  const sharedDependencies: string[] = [];
-  const sharedSpecifiers = pluginDependencies(framework);
+  const importWarnings: string[] = [];
   const built = new Set<string>();
 
   for (const reference of references) {
@@ -647,6 +660,7 @@ async function buildWorkerAssets(
       continue;
     }
 
+    // A worker does not receive the page's import map, so every package it imports must be inlined.
     const result = await build({
       entryPoints: [reference.sourcePath],
       outdir: outDir,
@@ -658,7 +672,8 @@ async function buildWorkerAssets(
       logLevel: 'silent',
       metafile: true,
       nodePaths: packNodePaths(pluginDir),
-      external: sharedSpecifiers,
+    }).catch((error: unknown) => {
+      throw isBuildFailure(error) ? buildFailureError(error) : error;
     });
     const output = result.outputFiles.find((file) => file.path.endsWith('.js'));
 
@@ -667,7 +682,7 @@ async function buildWorkerAssets(
     }
 
     scriptWarnings.push(...findScriptBlockingWarnings(result.metafile, pluginDir));
-    sharedDependencies.push(...findExternalSharedDependencies(result.metafile, sharedSpecifiers));
+    importWarnings.push(...checkExternalImports(result.metafile, {pluginDir, sharedSpecifiers: []}));
     assets.push({
       rel: reference.outputRel,
       contents: await sanitizeBundleOutput(output.contents, 'js', production),
@@ -675,7 +690,7 @@ async function buildWorkerAssets(
     built.add(reference.outputRel);
   }
 
-  return {assets, scriptWarnings, sharedDependencies};
+  return {assets, scriptWarnings, importWarnings};
 }
 
 function rewriteWorkerSpecifiers(contents: Uint8Array, references: readonly WorkerReference[]): Buffer {

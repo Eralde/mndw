@@ -32,7 +32,7 @@ function packageOf(path: string): {name: string; subpath: string} | undefined {
   return {name: parts.slice(0, nameLength).join('/'), subpath: parts.slice(nameLength).join('/')};
 }
 
-function describeInput(pluginDir: string, path: string): InputOrigin {
+export function describeInput(pluginDir: string, path: string): InputOrigin {
   const owningPackage = packageOf(path);
 
   if (owningPackage !== undefined) {
@@ -50,7 +50,7 @@ function describeInput(pluginDir: string, path: string): InputOrigin {
 }
 
 /** Maps an Angular compiler output back to the plugin source file it was compiled from. */
-function fromAngularCache(pluginDir: string, cacheDir: string, path: string): string | undefined {
+export function fromAngularCache(pluginDir: string, cacheDir: string, path: string): string | undefined {
   const inside = relative(cacheDir, path);
 
   if (inside === '' || inside.startsWith('..') || isAbsolute(inside) || !inside.endsWith('.js')) {

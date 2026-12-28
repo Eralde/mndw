@@ -34,7 +34,7 @@ vi.mock('node:fs', async (importOriginal) => {
 
 import {CliError} from './errors.js';
 import {checkNimToolchain} from './nim-backend-build.js';
-import {packExamplePlugins, packPlugin} from './pack.js';
+import {buildPluginStyles, packExamplePlugins, packPlugin} from './pack.js';
 import {parsePackedPluginArtifact} from './packed-plugin-artifact.js';
 import {readPluginPackage} from './plugin-package.js';
 import {checkZigToolchain} from './zig-toolchain.js';
@@ -616,7 +616,7 @@ describe('packPlugin', () => {
     expect(css).toContain('  color: red;');
   });
 
-  it('stages a module worker emitted alongside the main bundle', async () => {
+  it('bundles shared packages into a module worker emitted alongside the main bundle', async () => {
     scaffold(
       dir,
       {
@@ -625,7 +625,9 @@ describe('packPlugin', () => {
           + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
         files: {
           'src/ticker.worker.ts': '/*! worker license */\n// /Users/build-machine/plugin/ticker.worker.ts\n'
-            + 'import {of} from "rxjs";\nself.postMessage(of("tick"));\n',
+            + 'import {of} from "rxjs";\n'
+            + 'import {ajax} from "rxjs/ajax";\n'
+            + 'self.postMessage([of("tick"), typeof ajax]);\n',
         },
       },
     );
@@ -652,7 +654,8 @@ describe('packPlugin', () => {
     expect(workerBundle).toContain('postMessage');
     expect(workerBundle).not.toContain('/Users/build-machine');
     expect(workerBundle).toContain('/*! worker license */');
-    expect(lock.sharedDependencies).toEqual({rxjs: '7.8.2'});
+    expect(workerBundle).not.toMatch(/(?:from|import)\s*["']rxjs(?:\/ajax)?["']/u);
+    expect(lock.sharedDependencies).toEqual({});
   });
 
   it('warns about blocked scripts in a worker bundle without failing the pack', async () => {
@@ -956,6 +959,86 @@ describe('packPlugin', () => {
 
     expect(bundle).toMatch(/from\s*"rxjs"/);
     expect(lock.sharedDependencies).toEqual({rxjs: '7.8.2'});
+  });
+
+  it('refuses a static import of an unprovided shared subpath before writing output', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'import {ajax} from "rxjs/ajax";\n'
+          + 'export const createInstance = () => ({unmount() {}, ajax});\n',
+      },
+    );
+
+    const error = await packPlugin(dir).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as Error).message).toBe(
+      'Plugin will not load:\n  src/index.ts imports rxjs/ajax: the host does not provide this entry, so the plugin will not load. '
+        + 'The host provides only rxjs and rxjs/operators of this package: import from there, or do without it.',
+    );
+    expect(existsSync(join(dir, 'dist'))).toBe(false);
+  });
+
+  it('rejects an unprovided shared subpath during validation', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'import {ajax} from "rxjs/ajax";\n'
+          + 'export const createInstance = () => ({unmount() {}, ajax});\n',
+      },
+    );
+
+    await expect(buildPluginStyles(dir)).rejects.toThrow(
+      'Plugin will not load:\n  src/index.ts imports rxjs/ajax: the host does not provide this entry, so the plugin will not load. '
+        + 'The host provides only rxjs and rxjs/operators of this package: import from there, or do without it.',
+    );
+  });
+
+  it('warns about an optional require() in a worker bundle without failing the pack', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'worker-require-widget'}),
+        index: 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/ticker.worker.ts': 'try { require("left-pad"); } catch {}\nself.postMessage("tick");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([
+      'src/ticker.worker.ts requires left-pad: browsers have no require(), so this code fails if it runs. '
+      + 'Use an import statement instead.',
+    ]);
+    expect(existsSync(join(dir, 'dist', 'ticker.worker.js'))).toBe(true);
+  });
+
+  it('reports a worker build failure as one build error', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'worker-error-widget'}),
+        index: 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/ticker.worker.ts': 'import "missing-worker-package";\nself.postMessage("tick");\n',
+        },
+      },
+    );
+
+    const error = await packPlugin(dir).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as Error).message).toMatch(
+      /^Build failed:\n {2}.*ticker\.worker\.ts:\d+:\d+: Could not resolve "missing-worker-package"/u,
+    );
+    expect((error as Error).message).not.toMatch(/\bat\s+.+\(.+:\d+:\d+\)/u);
   });
 
   it('warns about blocked scripts without failing the pack', async () => {

@@ -208,6 +208,11 @@ A part with nothing in it is left out.
   start, so clear the site data of the address as well.
 - `mndw pack` now records in `mndw.lock.json` only the shared packages that the plugin's bundle imports, so a version
   warning no longer names a package the plugin never imports. Pack a plugin again to get the shorter list.
+- `mndw pack`, `mndw zip` and `mndw validate` stop with an error when a plugin imports a part of a shared package that
+  mndw does not provide, such as `rxjs/ajax` or `@angular/common/http`. Such a plugin never loaded on the device. The
+  error names the file and what to import instead. An import that fails only when its code runs gives a warning.
+- `mndw pack` now puts the shared packages a worker imports into the worker's file. Such a worker did not start before:
+  pack a plugin with one again.
 - `mndw pack` now finishes the partly compiled code of Angular libraries (`@angular/forms`, `@mndw/ui-angular` and
   others) at build time. A plugin packed with an older CLI finishes it in the browser, which mndw 0.9 blocks, so pack
   such a plugin again.

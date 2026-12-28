@@ -1,6 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import {normalizeMembers} from '../api/normalize';
-import {loadFixture} from '../fixtures/load';
+import {fixtureMwsNodes} from '../test-support/mws-data-test-support';
 import {buildMap, findNodeById} from '../domain/mws/map-builder';
 import {MOCK_COMBO_PORTS_INDEX, MOCK_PLAIN_PORTS_INDEX, createLargeMockSnapshot} from './large-mock-data';
 
@@ -73,7 +72,7 @@ describe('createLargeMockSnapshot', () => {
   });
 
   it('gives two extenders the ports of the device sample, one set with combo ports and one without', () => {
-    const sample = normalizeMembers(loadFixture<{member: unknown[]}>('show-mws-member-port-appearances.json').member);
+    const sample = fixtureMwsNodes('show-mws-member-port-appearances.json');
     const snapshot = createLargeMockSnapshot(3, 0);
 
     expect(snapshot.members[MOCK_COMBO_PORTS_INDEX].ports).toEqual(sample[0].ports);

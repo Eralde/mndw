@@ -30,14 +30,11 @@ export interface MwsSystem {
 }
 
 export interface MwsBackhaul {
-  uplink: string | null;
-  bridge: string | null;
   ap: string | null;
   rssi: number | null;
   txrate: number | null;
   mode: string | null;
   security: string | null;
-  cost: number | null;
   speed: string | null;
   duplex: string | null;
   portLabel: string | null;

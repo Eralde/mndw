@@ -8,6 +8,7 @@ import type {
   OverlayService,
   PageRoute,
   PluginClients,
+  PluginMws,
   PluginRciManager,
   PluginStorage,
   PluginTimers,
@@ -21,6 +22,7 @@ export const HOST_NAVIGATION = new InjectionToken<HostNavigation>('HOST_NAVIGATI
 export const OVERLAY = new InjectionToken<OverlayService>('OVERLAY');
 export const DEVICE_INFO = new InjectionToken<DeviceInfo>('DEVICE_INFO');
 export const DEVICE_CLIENTS = new InjectionToken<PluginClients>('DEVICE_CLIENTS');
+export const DEVICE_MWS = new InjectionToken<PluginMws | undefined>('DEVICE_MWS');
 export const THEME$ = new InjectionToken<Observable<MndwThemeName>>('THEME$');
 export const PLUGIN_STORAGE = new InjectionToken<PluginStorage>('PLUGIN_STORAGE');
 export const PLUGIN_TIMERS = new InjectionToken<PluginTimers>('PLUGIN_TIMERS');

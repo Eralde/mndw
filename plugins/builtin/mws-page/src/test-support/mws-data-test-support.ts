@@ -7,20 +7,25 @@ import type {
   ClientNode,
   ClientsSnapshot,
   DeviceInfo,
+  MwsSnapshot,
   PluginClients,
+  PluginMws,
 } from '@mndw/sdk';
-import {type TestPluginContext, createTestPluginContext} from '@mndw/sdk/testing';
+import {type TestMws, type TestPluginContext, createTestPluginContext} from '@mndw/sdk/testing';
 import {defer, finalize, of} from 'rxjs';
-import {vi} from 'vitest';
+import {onTestFinished, vi} from 'vitest';
+import {parseMwsSnapshot} from '../../../../../frontend/host/src/services/domain/mws/mws-read';
 import {clientHosts} from '../api/client-hosts';
-import {MwsApiService, type MwsMemberResult} from '../api/mws-api.service';
-import {normalizeBridge, normalizeMembers, normalizeVersion} from '../api/normalize';
+import {mwsNodes} from '../api/mws-nodes';
+import {MwsApiService} from '../api/mws-api.service';
+import {normalizeBridge, normalizeVersion} from '../api/normalize';
 import type {DeviceHostRecord} from '../api/rci.types';
 import type {MwsNode} from '../domain/mws/mws.types';
 import {loadFixture} from '../fixtures/load';
 import {
   DEVICE_CLIENTS,
   DEVICE_INFO,
+  DEVICE_MWS,
   MWSD_BACKEND,
   MWS_MOCK_OPTIONS,
   type MwsMockOptions,
@@ -35,11 +40,40 @@ export {fakeBackend, readyStatus};
 
 export interface FakeApi {
   readonly showVersion: ReturnType<typeof vi.fn>;
-  readonly showMwsMember: ReturnType<typeof vi.fn>;
   readonly showDeviceList: ReturnType<typeof vi.fn>;
   readonly showBridge0: ReturnType<typeof vi.fn>;
   readonly showControllerDescription: ReturnType<typeof vi.fn>;
   readonly showControllerTelemetry: ReturnType<typeof vi.fn>;
+}
+
+export function memberReply(name: string): unknown {
+  const raw = loadFixture<unknown>(name);
+
+  if (name === 'show-mws-member-wireless.json') {
+    return (raw as [{show: {mws: {member: unknown}}}])[0].show.mws.member;
+  }
+
+  if (name === 'show-mws-member-port-appearances.json') {
+    return (raw as {member: unknown}).member;
+  }
+
+  return raw;
+}
+
+export function snapshotFromReply(reply: unknown): MwsSnapshot {
+  return parseMwsSnapshot(reply, 0).snapshot;
+}
+
+export function fixtureMwsSnapshot(name = 'show-mws-member.json'): MwsSnapshot {
+  return snapshotFromReply(memberReply(name));
+}
+
+export function fixtureMwsNodes(name = 'show-mws-member.json'): ReturnType<typeof mwsNodes> {
+  return mwsNodes(fixtureMwsSnapshot(name));
+}
+
+export function mwsNodesFromReply(reply: unknown): ReturnType<typeof mwsNodes> {
+  return mwsNodes(snapshotFromReply(reply));
 }
 
 export const HOST: DeviceInfo = {
@@ -183,7 +217,41 @@ export function recordingClients(source: PluginClients): RecordingClients {
   return {source: wrapped, watch, activeWatches: () => active};
 }
 
+export interface RecordingMws {
+  readonly source: PluginMws;
+  readonly test: TestMws | undefined;
+  readonly watch: ReturnType<typeof vi.fn>;
+  readonly activeWatches: () => number;
+}
+
+export function recordingMws(source: PluginMws, test?: TestMws): RecordingMws {
+  let active = 0;
+  const watch = vi.fn((options?: {readonly intervalMs?: number}) =>
+    defer(() => {
+      active += 1;
+
+      return source.watch(options).pipe(finalize(() => {
+        active -= 1;
+      }));
+    })
+  );
+  const wrapped: PluginMws = {
+    get support(): PluginMws['support'] {
+      return source.support;
+    },
+    get snapshot(): MwsSnapshot | null {
+      return source.snapshot;
+    },
+    snapshot$: source.snapshot$,
+    watch,
+    refresh: (options) => source.refresh(options),
+  };
+
+  return {source: wrapped, test, watch, activeWatches: () => active};
+}
+
 const serviceRecordings = new WeakMap<MwsDataService, RecordingClients>();
+const mwsServiceRecordings = new WeakMap<MwsDataService, RecordingMws>();
 
 export function clientsRecording(service: MwsDataService): RecordingClients {
   const recorded = serviceRecordings.get(service);
@@ -195,12 +263,19 @@ export function clientsRecording(service: MwsDataService): RecordingClients {
   return recorded;
 }
 
+export function mwsRecording(service: MwsDataService): RecordingMws {
+  const recorded = mwsServiceRecordings.get(service);
+
+  if (recorded === undefined) {
+    throw new Error('expected a live service made by makeLiveService');
+  }
+
+  return recorded;
+}
+
 export function goodApi(): FakeApi {
   return {
     showVersion: vi.fn(() => of(normalizeVersion(loadFixture('show-version.json')))),
-    showMwsMember: vi.fn(() =>
-      of<MwsMemberResult>({kind: 'ok', members: normalizeMembers(loadFixture('show-mws-member.json'))})
-    ),
     showDeviceList: vi.fn((): DeviceHostRecord[] => []),
     showBridge0: vi.fn(() => of(normalizeBridge(loadFixture('show-interface-bridge0.json')))),
     showControllerDescription: vi.fn(() => of(HOST.deviceName)),
@@ -214,10 +289,12 @@ export function makeLiveServiceWithBackend(
   fixture?: TestPluginContext,
 ): MwsDataService {
   const activeFixture = fixture ?? createTestPluginContext({
-    device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}}},
+    device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}, mws: {snapshot: fixtureMwsSnapshot()}}},
   });
   const clientsSource = activeFixture.clients?.source;
+  const mwsSource = activeFixture.mws?.source;
   const recorded = clientsSource === undefined ? undefined : recordingClients(clientsSource);
+  const recordedMws = mwsSource === undefined ? undefined : recordingMws(mwsSource, activeFixture.mws);
 
   api.showDeviceList.mockImplementation(() => clientHosts(activeFixture.clients?.source.snapshot ?? null));
 
@@ -228,6 +305,7 @@ export function makeLiveServiceWithBackend(
       {provide: MwsApiService, useValue: api as unknown as MwsApiService},
       {provide: DEVICE_INFO, useValue: HOST},
       {provide: DEVICE_CLIENTS, useValue: recorded?.source ?? clientsSource},
+      {provide: DEVICE_MWS, useValue: recordedMws?.source ?? mwsSource},
       {provide: MWSD_BACKEND, useValue: backend},
       {provide: PLUGIN_TIMERS, useValue: activeFixture.context.timers},
     ],
@@ -239,7 +317,12 @@ export function makeLiveServiceWithBackend(
     serviceRecordings.set(service, recorded);
   }
 
-  TestBed.inject(DestroyRef).onDestroy(() => activeFixture.unmount());
+  if (recordedMws !== undefined) {
+    mwsServiceRecordings.set(service, recordedMws);
+  }
+
+  // After the test, not with the injector: a test then sees whether the service itself let go of its watches.
+  onTestFinished(() => activeFixture.unmount());
 
   return service;
 }
@@ -262,6 +345,7 @@ export function makeMockService(
       {provide: MwsApiService, useValue: api as unknown as MwsApiService},
       {provide: DEVICE_INFO, useValue: HOST},
       {provide: DEVICE_CLIENTS, useValue: fixture.clients?.source},
+      {provide: DEVICE_MWS, useValue: fixture.mws?.source},
       {provide: MWSD_BACKEND, useValue: backend},
       {provide: MWS_MOCK_OPTIONS, useValue: mockOptions},
       {provide: PLUGIN_TIMERS, useValue: fixture.context.timers},

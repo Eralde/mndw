@@ -1,5 +1,12 @@
 import {DestroyRef, Injectable, type Signal, computed, inject, signal} from '@angular/core';
-import type {ClientsSnapshot, ClientsState, LoadState} from '@mndw/sdk';
+import {
+  type ClientsSnapshot,
+  type ClientsState,
+  type LoadState,
+  MwsReadError,
+  type MwsSnapshot,
+  type MwsSupport,
+} from '@mndw/sdk';
 import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {
   ReplaySubject,
@@ -18,12 +25,13 @@ import {
   timer,
 } from 'rxjs';
 import {MwsApiService} from '../api/mws-api.service';
+import {mwsNodes} from '../api/mws-nodes';
 import type {ControllerTelemetry} from '../api/controller-telemetry';
 import type {BridgeInterfaceRecord, DeviceHostRecord, MwsMemberRecord, ShowVersionRecord} from '../api/rci.types';
 import {DualBandMemory} from '../domain/mws/dual-band-memory';
 import {buildMap} from '../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../domain/mws/mws.types';
-import {DEVICE_CLIENTS, DEVICE_INFO, MWSD_BACKEND, PLUGIN_TIMERS} from '../tokens';
+import {DEVICE_CLIENTS, DEVICE_INFO, DEVICE_MWS, MWSD_BACKEND, PLUGIN_TIMERS} from '../tokens';
 import {
   type ExtraFeaturesAvailability,
   type ExtraFeaturesPresentation,
@@ -48,25 +56,25 @@ export interface MwsRequestError {
   message: string;
 }
 
-type PollResult =
-  | {
-    kind: 'ok';
-    members: MwsMemberRecord[];
-    hosts: DeviceHostRecord[];
-    bridge: BridgeInterfaceRecord;
-    controllerName: string | null;
-    controllerTelemetry: ControllerTelemetry | null;
-    enrich?: (roots: MwsNode[]) => MwsNode[];
-  }
-  | {kind: 'unsupported'; reason: string}
-  | {kind: 'error'; error: MwsRequestError};
+/** What the page reads itself on every tick; the nodes come from the shared service. */
+interface OkPoll {
+  kind: 'ok';
+  hosts: DeviceHostRecord[];
+  bridge: BridgeInterfaceRecord;
+  controllerName: string | null;
+  controllerTelemetry: ControllerTelemetry | null;
+  enrich?: (roots: MwsNode[]) => MwsNode[];
+}
 
-type OkPoll = Extract<PollResult, {kind: 'ok'}>;
+type LivePollResult = OkPoll | {kind: 'unsupported'; reason: string} | {kind: 'error'; error: MwsRequestError};
+
+type PollResult = (OkPoll & {members: MwsMemberRecord[]}) | Exclude<LivePollResult, OkPoll>;
 
 @Injectable()
 export class MwsDataService {
   private readonly api = inject(MwsApiService);
   private readonly clients = inject(DEVICE_CLIENTS);
+  private readonly mws = inject(DEVICE_MWS);
   private readonly deviceInfo = inject(DEVICE_INFO);
   private readonly backend = inject(MWSD_BACKEND);
   private readonly timers = inject(PLUGIN_TIMERS);
@@ -133,6 +141,7 @@ export class MwsDataService {
   private versionSub: Subscription | null = null;
   private pollSub: Subscription | null = null;
   private clientsSub: Subscription | null = null;
+  private mwsSub: Subscription | null = null;
   private readonly refreshTrigger = new Subject<void>();
   private refreshTimerSub: Subscription | null = null;
   private pollingStarted = false;
@@ -143,6 +152,8 @@ export class MwsDataService {
   private clientsError: MwsRequestError | null = null;
   private clientsSeen = false;
   private clientsSnapshot: ClientsSnapshot | null = null;
+  private mwsSnapshot: MwsSnapshot | null = null;
+  private mwsError: MwsRequestError | null = null;
 
   public constructor() {
     this.statusService.projectionChanges$
@@ -168,12 +179,21 @@ export class MwsDataService {
     this.loadState.set({status: 'loading'});
     this.statusService.resetForStart();
 
+    if (this.mws === undefined) {
+      this.loadState.set({status: 'error', error: {message: ''}});
+
+      return;
+    }
+
     this.versionSub = this.api.showVersion().subscribe({
       next: (version) => {
         this.version = version;
 
         this.startPolling();
-        this.statusService.start();
+
+        if (this.pollingStarted && this.loadState().status !== 'unsupported') {
+          this.statusService.start();
+        }
       },
       error: (error: unknown) => {
         this.loadState.set({status: 'error', error: this.toRequestError(error)});
@@ -194,6 +214,7 @@ export class MwsDataService {
       return;
     }
 
+    this.mws?.refresh().catch(() => undefined);
     this.clients.refresh().catch(() => undefined);
 
     if (this.pollInFlight) {
@@ -222,6 +243,10 @@ export class MwsDataService {
 
     this.clientsSub = null;
 
+    this.mwsSub?.unsubscribe();
+
+    this.mwsSub = null;
+
     this.statusService.stop();
     this.refreshTimerSub?.unsubscribe();
 
@@ -229,8 +254,10 @@ export class MwsDataService {
     this.liveOk = null;
     this.rciError = null;
     this.clientsError = null;
+    this.mwsError = null;
     this.clientsSeen = false;
     this.clientsSnapshot = null;
+    this.mwsSnapshot = null;
   }
 
   private toRequestError(error: unknown): MwsRequestError {
@@ -254,6 +281,9 @@ export class MwsDataService {
 
     const visible$ = fromEvent(document, 'visibilitychange').pipe(filter(() => !document.hidden));
 
+    this.mwsSub = this.mws?.watch({intervalMs: POLL_INTERVAL_MS}).subscribe((state) => {
+      this.onMwsState(state.support, state.snapshot, state.error);
+    }) ?? null;
     this.clientsSub = this.clients.watch({intervalMs: POLL_INTERVAL_MS}).subscribe((state) => {
       this.onClientsState(state);
     });
@@ -268,7 +298,6 @@ export class MwsDataService {
             this.pollInFlight = true;
 
             const obs$ = {
-              memberResult: this.api.showMwsMember(),
               bridge: this.api.showBridge0(),
               controllerName: this.api.showControllerDescription(),
               controllerTelemetry: this.api.showControllerTelemetry(),
@@ -276,20 +305,15 @@ export class MwsDataService {
 
             return forkJoin(obs$)
               .pipe(
-                map(({memberResult, bridge, controllerName, controllerTelemetry}): PollResult =>
-                  memberResult.kind === 'unsupported'
-                    ? {kind: 'unsupported', reason: 'MWS is unsupported by this device'}
-                    : {
-                      kind: 'ok',
-                      members: memberResult.members,
-                      hosts: this.api.showDeviceList(),
-                      bridge,
-                      controllerName,
-                      controllerTelemetry,
-                    }
-                ),
+                map(({bridge, controllerName, controllerTelemetry}): LivePollResult => ({
+                  kind: 'ok',
+                  hosts: this.api.showDeviceList(),
+                  bridge,
+                  controllerName,
+                  controllerTelemetry,
+                })),
                 catchError((error: unknown) =>
-                  of<PollResult>({
+                  of<LivePollResult>({
                     kind: 'error',
                     error: this.toRequestError(error),
                   })
@@ -319,7 +343,7 @@ export class MwsDataService {
       .subscribe((result) => this.applyLivePoll(result));
   }
 
-  private applyLivePoll(result: PollResult): void {
+  private applyLivePoll(result: LivePollResult): void {
     if (result.kind === 'unsupported') {
       this.applyPoll(result);
 
@@ -355,8 +379,29 @@ export class MwsDataService {
     }
   }
 
+  private onMwsState(support: MwsSupport, snapshot: MwsSnapshot | null, error: MwsReadError | null): void {
+    const snapshotChanged = snapshot !== this.mwsSnapshot;
+    const message = error?.message ?? null;
+    const errorChanged = message !== (this.mwsError?.message ?? null);
+
+    this.mwsSnapshot = snapshot;
+
+    if (support.kind === 'not-controller' || error?.code === 'UNSUPPORTED') {
+      this.applyPoll({kind: 'unsupported', reason: 'MWS is unsupported by this device'});
+
+      return;
+    }
+
+    this.mwsError = error === null ? null : {message: error.message};
+
+    // A state that only says "a read started" changes nothing the map shows.
+    if (snapshotChanged || errorChanged) {
+      this.syncLiveState();
+    }
+  }
+
   private syncLiveState(applyMwsdStatus = this.backend !== null): void {
-    const error = this.rciError ?? this.clientsError;
+    const error = this.rciError ?? this.mwsError ?? this.clientsError;
 
     if (error !== null) {
       this.setErrorState(error);
@@ -364,11 +409,22 @@ export class MwsDataService {
       return;
     }
 
-    if (this.liveOk === null || (this.clients.snapshot === null && this.clientsError === null)) {
+    if (
+      this.liveOk === null
+      || this.mwsSnapshot === null
+      || (this.clients.snapshot === null && this.clientsError === null)
+    ) {
       return;
     }
 
-    this.applyPoll({...this.liveOk, hosts: this.api.showDeviceList()}, applyMwsdStatus);
+    this.applyPoll(
+      {
+        ...this.liveOk,
+        members: mwsNodes(this.mwsSnapshot),
+        hosts: this.api.showDeviceList(),
+      },
+      applyMwsdStatus,
+    );
   }
 
   private setErrorState(error: MwsRequestError): void {

@@ -1,19 +1,22 @@
 import {TestBed} from '@angular/core/testing';
-import {BackendBadGateway, ClientsReadError} from '@mndw/sdk';
+import {BackendBadGateway, ClientsReadError, MwsReadError} from '@mndw/sdk';
 import {createTestPluginContext} from '@mndw/sdk/testing';
-import {Subject, firstValueFrom, of, throwError} from 'rxjs';
+import {Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import type {MwsMemberResult} from '../api/mws-api.service';
+import type {BridgeInterfaceRecord} from '../api/rci.types';
 import {findNodeById} from '../domain/mws/map-builder';
 import {
   clientsRecording,
   connectionFixtureClientsSnapshot,
   fakeBackend,
   fixtureClientsSnapshot,
+  fixtureMwsSnapshot,
   goodApi,
   makeLiveService,
   makeLiveServiceWithBackend,
+  mwsRecording,
   readyStatus,
+  snapshotFromReply,
 } from '../test-support/mws-data-test-support';
 import {MWSD_STATUS_POLL_INTERVAL_MS, MWSD_STATUS_REQUEST_TIMEOUT_MS, POLL_INTERVAL_MS} from './mws-data.service';
 
@@ -37,17 +40,20 @@ describe('MwsDataService', () => {
     const api = goodApi();
     const service = makeLiveService(api);
     const recorded = clientsRecording(service);
+    const recordedMws = mwsRecording(service);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(POLL_INTERVAL_MS).toBe(3_000);
     expect(recorded.watch).toHaveBeenCalledWith({intervalMs: 3_000});
+    expect(recordedMws.watch).toHaveBeenCalledWith({intervalMs: 3_000});
     expect(recorded.activeWatches()).toBe(1);
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(recordedMws.activeWatches()).toBe(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
 
-    expect(api.showMwsMember).toHaveBeenCalledTimes(2);
+    expect(api.showBridge0).toHaveBeenCalledTimes(2);
   });
 
   it('reaches ready with the built forest after version + first poll succeed', async () => {
@@ -148,7 +154,7 @@ describe('MwsDataService', () => {
     service.start();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     expect(service.phase()).toBe('error');
-    expect(api.showMwsMember).not.toHaveBeenCalled();
+    expect(mwsRecording(service).watch).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();
 
     service.retry();
@@ -160,7 +166,7 @@ describe('MwsDataService', () => {
   it('shows a full-page error when the first poll fails', async () => {
     const api = goodApi();
 
-    api.showMwsMember.mockReturnValueOnce(throwError(() => new Error('boom')));
+    api.showBridge0.mockReturnValueOnce(throwError(() => new Error('boom')));
 
     const service = makeLiveService(api);
 
@@ -180,7 +186,7 @@ describe('MwsDataService', () => {
     expect(service.pollError()).toBe(false);
     expect(service.roots()[0].name).toBe('My Router');
 
-    api.showMwsMember.mockReturnValueOnce(throwError(() => new Error('boom')));
+    api.showBridge0.mockReturnValueOnce(throwError(() => new Error('boom')));
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
     expect(service.phase()).toBe('ready');
     expect(service.pollError()).toBe(true);
@@ -194,7 +200,9 @@ describe('MwsDataService', () => {
   });
 
   it('keeps the last good map and raises pollError on a later clients failure, then clears it', async () => {
-    const fixture = createTestPluginContext({device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}}}});
+    const fixture = createTestPluginContext({
+      device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}, mws: {snapshot: fixtureMwsSnapshot()}}},
+    });
     const clients = fixture.clients;
 
     if (clients === undefined) {
@@ -220,7 +228,7 @@ describe('MwsDataService', () => {
   });
 
   it('applies client snapshots from clients.watch to the map', async () => {
-    const fixture = createTestPluginContext({device: {domain: {clients: {}}}});
+    const fixture = createTestPluginContext({device: {domain: {clients: {}, mws: {snapshot: fixtureMwsSnapshot()}}}});
     const clients = fixture.clients;
 
     if (clients === undefined) {
@@ -243,29 +251,32 @@ describe('MwsDataService', () => {
   });
 
   it('keeps an extender dual-band across a poll that lists it without capabilities', async () => {
-    const api = goodApi();
-    const members = await firstValueFrom(api.showMwsMember());
-    const rebooting = (members.kind === 'ok' ? members.members : []).map((member) => ({...member, dualBand: false,
-      capabilities: {}})
-    );
-    const service = makeLiveService(api);
+    const service = makeLiveService(goodApi());
+    const mws = mwsRecording(service).test;
     const dualBand = (): boolean | undefined => findNodeById(service.roots(), '02:7d:4a:91:c3:21')?.dualBand;
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(dualBand()).toBe(true);
 
-    api.showMwsMember.mockReturnValueOnce(of<MwsMemberResult>({kind: 'ok', members: rebooting}));
-    await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
+    const snapshot = fixtureMwsSnapshot();
+
+    mws?.setSnapshot({
+      ...snapshot,
+      extenders: snapshot.extenders.map((node) =>
+        node.mac === '02:7d:4a:91:c3:21'
+          ? {...node, capabilities: {}}
+          : node
+      ),
+    });
     expect(dualBand()).toBe(true);
   });
 
   it('maps an empty member list to ready with a controller-only forest', async () => {
-    const api = goodApi();
-
-    api.showMwsMember.mockReturnValue(of<MwsMemberResult>({kind: 'ok', members: []}));
-
-    const service = makeLiveService(api);
+    const fixture = createTestPluginContext({
+      device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}, mws: {snapshot: snapshotFromReply([])}}},
+    });
+    const service = makeLiveService(goodApi(), fixture);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -275,12 +286,12 @@ describe('MwsDataService', () => {
     expect(service.lastUpdatedAt()).not.toBeNull();
   });
 
-  it('maps the unsupported classification to the unsupported phase', async () => {
-    const api = goodApi();
-
-    api.showMwsMember.mockReturnValue(of<MwsMemberResult>({kind: 'unsupported'}));
-
-    const service = makeLiveService(api);
+  it('maps a non-controller support result to the unsupported phase', async () => {
+    const fixture = createTestPluginContext({device: {
+      domain: {clients: {snapshot: fixtureClientsSnapshot()},
+        mws: {support: {kind: 'not-controller', reason: 'no-mws-component'}}},
+    }});
+    const service = makeLiveService(goodApi(), fixture);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
@@ -290,26 +301,120 @@ describe('MwsDataService', () => {
     expect(service.extraFeaturesPresentation()).toBe('unavailable');
   });
 
-  it('treats unsupported as terminal until the service is remounted', async () => {
+  it('shows an error when the domain MWS service is missing', async () => {
     const api = goodApi();
-    const fetch = vi.fn(() => Promise.resolve(activeResponse()));
-
-    api.showMwsMember.mockReturnValue(of<MwsMemberResult>({kind: 'unsupported'}));
-
-    const service = makeLiveServiceWithBackend(api, fakeBackend(fetch));
+    const fixture = createTestPluginContext({
+      device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}}},
+    });
+    const service = makeLiveService(api, fixture);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
 
-    const callsAfterUnsupported = api.showMwsMember.mock.calls.length;
+    expect(service.phase()).toBe('error');
+    expect(api.showBridge0).not.toHaveBeenCalled();
+  });
+
+  it('waits while MWS support is unknown, then applies the first shared snapshot', async () => {
+    const fixture = createTestPluginContext({
+      device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}, mws: {support: {kind: 'unknown'}}}},
+    });
+    const service = makeLiveService(goodApi(), fixture);
+
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.phase()).toBe('loading');
+
+    fixture.mws?.setState({support: {kind: 'controller'}});
+    fixture.mws?.setSnapshot(fixtureMwsSnapshot());
+
+    expect(service.phase()).toBe('ready');
+  });
+
+  it('keeps the built map when the shared state only says a read started or ended', async () => {
+    const fixture = createTestPluginContext({
+      device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}, mws: {snapshot: fixtureMwsSnapshot()}}},
+    });
+    const service = makeLiveService(goodApi(), fixture);
+
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const roots = service.roots();
+
+    fixture.mws?.setState({refreshing: true});
+    fixture.mws?.setState({refreshing: false});
+    expect(service.roots()).toBe(roots);
+
+    fixture.mws?.setSnapshot(fixtureMwsSnapshot());
+    expect(service.roots()).not.toBe(roots);
+  });
+
+  it('shows a full-page error when the first shared MWS read fails', async () => {
+    const fixture = createTestPluginContext({
+      device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}, mws: {support: {kind: 'unknown'}}}},
+    });
+    const service = makeLiveService(goodApi(), fixture);
+
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    fixture.mws?.setState({error: new MwsReadError('NO_ANSWER', 'member read failed')});
+
+    expect(service.phase()).toBe('error');
+    expect(service.pollError()).toBe(false);
+  });
+
+  it('keeps the last good map on a later shared MWS read failure, then clears it', async () => {
+    const fixture = createTestPluginContext({
+      device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}, mws: {snapshot: fixtureMwsSnapshot()}}},
+    });
+    const service = makeLiveService(goodApi(), fixture);
+
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(service.phase()).toBe('ready');
+
+    fixture.mws?.setState({error: new MwsReadError('NO_ANSWER', 'member read failed')});
+    expect(service.phase()).toBe('ready');
+    expect(service.pollError()).toBe(true);
+    expect(service.roots()).toHaveLength(1);
+
+    fixture.mws?.setState({error: null});
+    expect(service.pollError()).toBe(false);
+  });
+
+  it('treats non-controller as terminal until the service is remounted', async () => {
+    const fetch = vi.fn(() => Promise.resolve(activeResponse()));
+    const fixture = createTestPluginContext({device: {
+      domain: {clients: {snapshot: fixtureClientsSnapshot()},
+        mws: {support: {kind: 'not-controller', reason: 'no-mws-component'}}},
+    }});
+    const service = makeLiveServiceWithBackend(goodApi(), fakeBackend(fetch), fixture);
+    const recordedMws = mwsRecording(service);
+
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+
+    const callsAfterUnsupported = recordedMws.watch.mock.calls.length;
 
     service.retry();
     service.start();
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS);
 
     expect(service.phase()).toBe('unsupported');
-    expect(api.showMwsMember).toHaveBeenCalledTimes(callsAfterUnsupported);
+    expect(recordedMws.watch).toHaveBeenCalledTimes(callsAfterUnsupported);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('maps an UNSUPPORTED member read to the unsupported phase', async () => {
+    const service = makeLiveService(goodApi());
+
+    service.start();
+    await vi.advanceTimersByTimeAsync(0);
+    mwsRecording(service).test?.setState({error: new MwsReadError('UNSUPPORTED', 'unsupported')});
+
+    expect(service.phase()).toBe('unsupported');
+    expect(service.extraFeaturesAvailability()).toBe('unavailable');
   });
 
   it('skips polls while hidden and refreshes immediately on becoming visible', async () => {
@@ -318,15 +423,15 @@ describe('MwsDataService', () => {
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
 
     Object.defineProperty(document, 'hidden', {configurable: true, value: true});
     await vi.advanceTimersByTimeAsync(POLL_INTERVAL_MS * 3);
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
 
     Object.defineProperty(document, 'hidden', {configurable: true, value: false});
     document.dispatchEvent(new Event('visibilitychange'));
-    expect(api.showMwsMember).toHaveBeenCalledTimes(2);
+    expect(api.showBridge0).toHaveBeenCalledTimes(2);
   });
 
   it('emits each good forest on snapshots$', async () => {
@@ -344,41 +449,44 @@ describe('MwsDataService', () => {
   it('refreshes immediately when polling is idle', async () => {
     const api = goodApi();
     const fixture = createTestPluginContext({
-      device: {domain: {clients: {snapshot: fixtureClientsSnapshot()}}},
+      device: {
+        domain: {clients: {snapshot: fixtureClientsSnapshot()}, mws: {snapshot: fixtureMwsSnapshot()}},
+      },
     });
     const service = makeLiveService(api, fixture);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
 
     service.refreshNow();
 
-    expect(api.showMwsMember).toHaveBeenCalledTimes(2);
+    expect(api.showBridge0).toHaveBeenCalledTimes(2);
     expect(fixture.clients?.refreshCalls).toHaveLength(1);
+    expect(fixture.mws?.refreshCalls).toHaveLength(1);
   });
 
   it('coalesces refresh requests that arrive during an active poll', async () => {
     const api = goodApi();
-    const pendingMembers = new Subject<MwsMemberResult>();
+    const pendingBridge = new Subject<BridgeInterfaceRecord>();
 
-    api.showMwsMember.mockReturnValueOnce(pendingMembers);
+    api.showBridge0.mockReturnValueOnce(pendingBridge);
 
     const service = makeLiveService(api);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
 
     service.refreshNow();
     service.refreshNow();
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
 
-    pendingMembers.next({kind: 'ok', members: []});
-    pendingMembers.complete();
+    pendingBridge.next({mac: '02:7d:4a:91:c3:10', address: '192.168.1.1', uptime: 3201, isOnline: true});
+    pendingBridge.complete();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(api.showMwsMember).toHaveBeenCalledTimes(2);
+    expect(api.showBridge0).toHaveBeenCalledTimes(2);
   });
 
   it('does not queue a refresh before polling starts', async () => {
@@ -389,7 +497,7 @@ describe('MwsDataService', () => {
     service.start();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
   });
 
   it('recovers a hidden refresh on the next visibility event', async () => {
@@ -398,39 +506,42 @@ describe('MwsDataService', () => {
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
 
     Object.defineProperty(document, 'hidden', {configurable: true, value: true});
     service.refreshNow();
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
 
     Object.defineProperty(document, 'hidden', {configurable: true, value: false});
     document.dispatchEvent(new Event('visibilitychange'));
 
-    expect(api.showMwsMember).toHaveBeenCalledTimes(2);
+    expect(api.showBridge0).toHaveBeenCalledTimes(2);
   });
 
   it('cancels a pending follow-up when the service is destroyed', async () => {
     const api = goodApi();
-    const pendingMembers = new Subject<MwsMemberResult>();
+    const pendingBridge = new Subject<BridgeInterfaceRecord>();
 
-    api.showMwsMember.mockReturnValueOnce(pendingMembers);
+    api.showBridge0.mockReturnValueOnce(pendingBridge);
 
     const service = makeLiveService(api);
     const recorded = clientsRecording(service);
+    const recordedMws = mwsRecording(service);
 
     service.start();
     await vi.advanceTimersByTimeAsync(0);
     expect(recorded.activeWatches()).toBe(1);
+    expect(recordedMws.activeWatches()).toBe(1);
     service.refreshNow();
 
     TestBed.resetTestingModule();
     expect(recorded.activeWatches()).toBe(0);
-    pendingMembers.next({kind: 'ok', members: []});
-    pendingMembers.complete();
+    expect(recordedMws.activeWatches()).toBe(0);
+    pendingBridge.next({mac: '02:7d:4a:91:c3:10', address: '192.168.1.1', uptime: 3201, isOnline: true});
+    pendingBridge.complete();
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(api.showMwsMember).toHaveBeenCalledTimes(1);
+    expect(api.showBridge0).toHaveBeenCalledTimes(1);
   });
 
   it('polls mwsd independently and annotates a ready RCI map', async () => {
@@ -553,7 +664,7 @@ describe('MwsDataService', () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(findNodeById(service.roots(), '02:7d:4a:91:c3:21')?.persistentSession).toBe(true);
 
-    api.showMwsMember.mockReturnValueOnce(of<MwsMemberResult>({kind: 'ok', members: []}));
+    mwsRecording(service).test?.setSnapshot(snapshotFromReply([]));
     service.refreshNow();
     await vi.advanceTimersByTimeAsync(0);
     expect(service.roots()[0]?.children).toHaveLength(0);

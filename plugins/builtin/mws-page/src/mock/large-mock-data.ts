@@ -143,23 +143,18 @@ function createMember(index: number): MwsMemberRecord {
     backhaul: offline || parent === null
       ? null
       : {
-        uplink: isWireless ? `WifiMaster1/WifiStation${index % 2}` : `GigabitEthernet${(index % 4) + 1}`,
-        bridge: `${isWireless ? '8000' : 'e000'}.${parent.mac}`,
         parentMac: parent.mac,
         ap: isWireless ? `WifiMaster1/Backhaul${index % 2}` : null,
         rssi: isWireless ? -35 - index : null,
         txrate: isWireless ? 800 + index * 40 : null,
         mode: isWireless ? '11ax' : null,
         security: isWireless ? 'wpa3-psk' : null,
-        cost: 50 + index,
         speed: isWireless ? null : index % 5 === 0 ? '100' : '1000',
         duplex: isWireless ? null : 'full',
         portLabel: isWireless ? null : String(index % 4),
       },
     dualBand: isWireless,
     hwId: MODELS[index % MODELS.length],
-    mode: 'extender',
-    region: 'EU',
     ports: portsFor(index),
     fwUpdateAvailable: !offline && index % 4 === 0,
     fwUpdateSandboxes: [],

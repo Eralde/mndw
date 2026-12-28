@@ -69,6 +69,9 @@ A part with nothing in it is left out.
   mndw is still running. `opkg remove mndw` alone runs no plugin script.
 - If mndw was started twice at the same moment, for example during boot, it could no longer be restarted. This is
   fixed.
+- The MWS page, its card and the Clients card now share one read of the Wi-Fi System nodes, so the device gets fewer
+  requests while they are open together. A node connected by Wi-Fi whose access point the device does not name is now
+  drawn as Wi-Fi, not as a cable.
 - MWS page, map settings: changing one signal level, the load threshold, the interval or a switch saves only that
   setting. Before, settings that had not loaded, or were out of date on an open page, could overwrite the saved ones.
 - Settings that plugins share between all your browsers (for example the MWS signal levels and load thresholds) are now

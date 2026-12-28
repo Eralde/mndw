@@ -5,8 +5,7 @@ import {beforeEach, describe, expect, it, vi} from 'vitest';
 import {loadFixture} from '../fixtures/load';
 import {fixtureClientsSnapshot} from '../test-support/mws-data-test-support';
 import {DEVICE_CLIENTS, RCI_MANAGER} from '../tokens';
-import {MwsApiParseError} from './normalize';
-import {MwsApiService, isUnsupportedMwsMemberResponse} from './mws-api.service';
+import {MwsApiService} from './mws-api.service';
 
 function serviceWith(
   queue: (query: unknown) => unknown,
@@ -28,47 +27,6 @@ function serviceWith(
 describe('MwsApiService', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
-  });
-
-  it('queries show.mws.member and normalizes members', async () => {
-    const {service, queue} = serviceWith(() => of(loadFixture('show-mws-member.json')));
-    const result = await firstValueFrom(service.showMwsMember());
-
-    expect(queue).toHaveBeenCalledWith({path: 'show.mws.member'});
-
-    if (result.kind !== 'ok') {
-      throw new Error('expected ok');
-    }
-
-    expect(result.members).toHaveLength(2);
-    expect(result.members[0].mac).toBe('02:7d:4a:91:c3:21');
-  });
-
-  it('treats an empty show.mws.member object as no members', async () => {
-    const {service} = serviceWith(() => of({}));
-
-    await expect(firstValueFrom(service.showMwsMember())).resolves.toEqual({kind: 'ok', members: []});
-  });
-
-  it('classifies the pinned unsupported response', async () => {
-    const {service} = serviceWith(() => of(loadFixture('show-mws-member-unsupported.json')));
-
-    expect(await firstValueFrom(service.showMwsMember())).toEqual({kind: 'unsupported'});
-  });
-
-  it('does not classify other status errors as unsupported', () => {
-    expect(isUnsupportedMwsMemberResponse({status: [{status: 'error', code: '1179781'}]})).toBe(false);
-    expect(isUnsupportedMwsMemberResponse({
-      status: [{status: 'error', code: '7405600', ident: 'Core::Configurator'}],
-    })).toBe(false);
-    expect(isUnsupportedMwsMemberResponse(null)).toBe(false);
-    expect(isUnsupportedMwsMemberResponse([])).toBe(false);
-  });
-
-  it('throws MwsApiParseError for a malformed member response', async () => {
-    const {service} = serviceWith(() => of({nonsense: true}));
-
-    await expect(firstValueFrom(service.showMwsMember())).rejects.toBeInstanceOf(MwsApiParseError);
   });
 
   it('maps the client list snapshot without an RCI read', () => {

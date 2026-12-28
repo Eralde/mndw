@@ -4,8 +4,7 @@ import {createTestI18n} from '@mndw/sdk/testing';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {type MwsWriteResult, MwsWriteService} from '../../services/mws-write.service';
-import {normalizeMembers} from '../../api/normalize';
-import {loadFixture} from '../../fixtures/load';
+import {fixtureMwsNodes} from '../../test-support/mws-data-test-support';
 import {type NodeEditState, type NodeSettingsNetworks, NodeSettingsStore} from '../../services/node-settings.store';
 import {TRANSLATOR} from '../../tokens';
 import enCatalog from '../../../i18n/en.json';
@@ -697,7 +696,7 @@ describe('NodeSettingsComponent', () => {
 
   describe('port pictures', () => {
     const sampleNode = (memberIndex: number): MwsNode => {
-      const sample = normalizeMembers(loadFixture<{member: unknown[]}>('show-mws-member-port-appearances.json').member);
+      const sample = fixtureMwsNodes('show-mws-member-port-appearances.json');
 
       return {...node(), ports: sample[memberIndex].ports};
     };

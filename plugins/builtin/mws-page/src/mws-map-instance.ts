@@ -1,6 +1,6 @@
 import 'zone.js';
 import {type Type, createComponent} from '@angular/core';
-import type {PluginContext, PluginInstance} from '@mndw/sdk';
+import {type PluginContext, type PluginInstance, domainService} from '@mndw/sdk';
 import {createAngularPluginInstance, provideTranslator} from '@mndw/sdk/angular';
 import {MwsApiService} from './api/mws-api.service';
 import {AppComponent} from './app/app.component';
@@ -24,6 +24,7 @@ import {WlanConfigStore} from './services/wlan-config.store';
 import {
   DEVICE_CLIENTS,
   DEVICE_INFO,
+  DEVICE_MWS,
   HOST_NAVIGATION,
   MWSD_BACKEND,
   MWS_MOCK_OPTIONS,
@@ -89,6 +90,7 @@ export function createMwsMapInstance(
         {provide: OVERLAY, useValue: ctx.overlay},
         {provide: DEVICE_INFO, useValue: ctx.device.info},
         {provide: DEVICE_CLIENTS, useValue: ctx.device.domain.clients},
+        {provide: DEVICE_MWS, useValue: domainService(ctx, 'mws')},
         {provide: MWSD_BACKEND, useValue: ctx.backend},
         {provide: MWS_PAGE_ROUTE, useValue: ctx.kind === 'page' ? ctx.pageRoute : undefined},
         {provide: PLUGIN_STORAGE, useValue: ctx.storage.instance},

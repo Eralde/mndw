@@ -5,13 +5,11 @@ import {By} from '@angular/platform-browser';
 import {type TestI18n, type TestPluginContext, createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {Subject, of, throwError} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {normalizeMembers} from '../../api/normalize';
 import type {LoadSettings, NodeLoadResult} from '../../domain/mws/airtime-load';
 import {DualBandMemory} from '../../domain/mws/dual-band-memory';
 import {buildMap, findNodeById} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
-import {loadFixture} from '../../fixtures/load';
-import {fixtureHosts} from '../../test-support/mws-data-test-support';
+import {fixtureHosts, fixtureMwsNodes, mwsNodesFromReply} from '../../test-support/mws-data-test-support';
 import {idleNodeHistoryProviders} from '../../test-support/node-history-test-support';
 import {type ExtraFeaturesAvailability, MwsDataService} from '../../services/mws-data.service';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
@@ -39,7 +37,7 @@ const CONTROLLER: ControllerInfo = {
 
 function roots(): MwsNode[] {
   return buildMap(
-    normalizeMembers(loadFixture('show-mws-member.json')),
+    fixtureMwsNodes(),
     fixtureHosts(),
     CONTROLLER,
   );
@@ -826,7 +824,7 @@ describe('NodeDrawerComponent', () => {
   });
 
   it('hides the device-panel action for offline nodes and the controller', () => {
-    const offline = buildMap(normalizeMembers([{cid: 'offline', mac: 'aa:00:00:00:00:01'}]), [], CONTROLLER);
+    const offline = buildMap(mwsNodesFromReply([{cid: 'offline', mac: 'aa:00:00:00:00:01'}]), [], CONTROLLER);
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 
     fixture.componentRef.setInput('node', findNodeById(offline, 'aa:00:00:00:00:01'));
@@ -887,7 +885,7 @@ describe('NodeDrawerComponent', () => {
   });
 
   it('renders em dashes for missing values and an offline state for null', () => {
-    const offlineOnly = buildMap(normalizeMembers([{cid: 'c1', mac: 'aa:00:00:00:00:01'}]), [], CONTROLLER);
+    const offlineOnly = buildMap(mwsNodesFromReply([{cid: 'c1', mac: 'aa:00:00:00:00:01'}]), [], CONTROLLER);
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 
     fixture.componentRef.setInput('node', findNodeById(offlineOnly, 'aa:00:00:00:00:01'));
@@ -950,7 +948,7 @@ describe('NodeDrawerComponent', () => {
   });
 
   it('renders the offline backhaul text in the identity details row', () => {
-    const offlineOnly = buildMap(normalizeMembers([{cid: 'c1', mac: 'aa:00:00:00:00:01'}]), [], CONTROLLER);
+    const offlineOnly = buildMap(mwsNodesFromReply([{cid: 'c1', mac: 'aa:00:00:00:00:01'}]), [], CONTROLLER);
     const fixture = TestBed.createComponent(NodeDrawerComponent);
 
     fixture.componentRef.setInput('node', findNodeById(offlineOnly, 'aa:00:00:00:00:01'));
@@ -1497,7 +1495,7 @@ describe('NodeDrawerComponent', () => {
   it('keeps both TX sliders, disabled, while polls of a rebooting extender carry no capabilities', () => {
     const fixture = TestBed.createComponent(NodeDrawerComponent);
     const memory = new DualBandMemory();
-    const members = normalizeMembers(loadFixture('show-mws-member.json'));
+    const members = fixtureMwsNodes();
     const hosts = fixtureHosts();
     const mac = '02:7d:4a:91:c3:21';
     const nodeFromPoll = (withCapabilities: boolean): MwsNode => {

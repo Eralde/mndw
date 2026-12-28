@@ -1,13 +1,9 @@
-import type {PluginContext, PluginInstance} from '@mndw/sdk';
+import {type PluginContext, type PluginInstance, domainService} from '@mndw/sdk';
 import {createAngularPluginInstance, provideTranslator} from '@mndw/sdk/angular';
 import {MwsApiService} from './api/mws-api.service';
 import {MwsSummaryWidgetComponent} from './components/mws-summary-widget/mws-summary-widget.component';
-import {
-  MWS_WIDGET_CONTROLLER_NAME,
-  MWS_WIDGET_HAS_COMPONENT,
-  MwsSummaryWidgetService,
-} from './services/mws-summary-widget.service';
-import {DEVICE_CLIENTS, HOST_NAVIGATION, RCI_MANAGER} from './tokens';
+import {MWS_WIDGET_CONTROLLER_NAME, MwsSummaryWidgetService} from './services/mws-summary-widget.service';
+import {DEVICE_CLIENTS, DEVICE_MWS, HOST_NAVIGATION, RCI_MANAGER} from './tokens';
 
 export function createMwsSummaryWidgetInstance(
   el: HTMLElement,
@@ -26,9 +22,9 @@ export function createMwsSummaryWidgetInstance(
       providers: [
         {provide: RCI_MANAGER, useValue: ctx.device.rci},
         {provide: HOST_NAVIGATION, useValue: ctx.navigation},
-        {provide: MWS_WIDGET_HAS_COMPONENT, useValue: ctx.device.info.hasComponent('mws')},
         {provide: MWS_WIDGET_CONTROLLER_NAME, useValue: ctx.device.info.deviceName},
         {provide: DEVICE_CLIENTS, useValue: ctx.device.domain.clients},
+        {provide: DEVICE_MWS, useValue: domainService(ctx, 'mws')},
         MwsApiService,
         MwsSummaryWidgetService,
         provideTranslator(ctx.i18n),

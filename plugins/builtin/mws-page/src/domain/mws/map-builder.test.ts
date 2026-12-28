@@ -1,8 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {normalizeMembers} from '../../api/normalize';
 import type {MwsMemberRecord} from '../../api/rci.types';
-import {loadFixture} from '../../fixtures/load';
-import {fixtureHosts, testHost} from '../../test-support/mws-data-test-support';
+import {fixtureHosts, fixtureMwsNodes, testHost} from '../../test-support/mws-data-test-support';
 import type {ControllerInfo} from './mws.types';
 import {buildMap, findNodeById, hasUpdate} from './map-builder';
 
@@ -17,7 +15,7 @@ const CONTROLLER: ControllerInfo = {
 };
 
 function fixtureMembers(): MwsMemberRecord[] {
-  return normalizeMembers(loadFixture('show-mws-member.json'));
+  return fixtureMwsNodes();
 }
 
 function member(overrides: Partial<MwsMemberRecord> & {cid: string; mac: string}): MwsMemberRecord {
@@ -45,15 +43,12 @@ function member(overrides: Partial<MwsMemberRecord> & {cid: string; mac: string}
 
 function backhaulTo(parentMac: string, ap: string | null = null): MwsMemberRecord['backhaul'] {
   return {
-    uplink: null,
-    bridge: `8000.${parentMac}`,
     parentMac,
     ap,
     rssi: null,
     txrate: null,
     mode: null,
     security: null,
-    cost: null,
     speed: null,
     duplex: null,
     portLabel: null,
@@ -86,7 +81,7 @@ describe('buildMap — topology', () => {
     ]);
     expect(buddy.fwUpdateAvailable).toBe(true);
     expect(buddy.fwUpdateSandboxes).toHaveLength(4);
-    expect(buddy.wirelessBands).toEqual(['2.4', '5']);
+    expect(buddy.wirelessBands).toEqual(['0', '1']);
     expect(buddy.children).toHaveLength(1);
     expect(buddy.children[0].type).toBe('wired');
     expect(buddy.children[0].node.dualBand).toBe(false);
@@ -95,7 +90,7 @@ describe('buildMap — topology', () => {
   });
 
   it('carries the alert fields onto member nodes and gives the controller empty ones', () => {
-    const roots = buildMap(normalizeMembers(loadFixture('show-mws-member-alerts.json')), [], CONTROLLER);
+    const roots = buildMap(fixtureMwsNodes('show-mws-member-alerts.json'), [], CONTROLLER);
     const garage = findNodeById(roots, '02:7d:4a:91:c3:32');
     const cellar = findNodeById(roots, '02:7d:4a:91:c3:34');
     const bedroom = findNodeById(roots, '02:7d:4a:91:c3:31');

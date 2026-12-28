@@ -1,12 +1,10 @@
 import {describe, expect, it} from 'vitest';
-import {normalizeMembers} from '../../api/normalize';
-import {loadFixture} from '../../fixtures/load';
-import {connectionFixtureHosts, fixtureHosts} from '../../test-support/mws-data-test-support';
+import {connectionFixtureHosts, fixtureHosts, fixtureMwsNodes} from '../../test-support/mws-data-test-support';
 import {summarizeMwsWidget} from './widget-summary';
 
 describe('summarizeMwsWidget', () => {
   it('counts the online controller with online nodes and includes it in the total', () => {
-    const members = normalizeMembers(loadFixture('show-mws-member.json'));
+    const members = fixtureMwsNodes();
     const clients = fixtureHosts();
     const offlineMember = {...members[1], backhaul: null};
     const summary = summarizeMwsWidget([members[0], offlineMember], clients);
@@ -50,7 +48,7 @@ describe('summarizeMwsWidget', () => {
   });
 
   it('assigns fixture clients by unique member cid and keeps offline nodes in the list', () => {
-    const members = normalizeMembers(loadFixture('show-mws-member.json'));
+    const members = fixtureMwsNodes();
     const clients = connectionFixtureHosts();
     const cabledClient = clients.find((client) => client.name === 'Hero 4G+');
     const cabledCid = cabledClient?.mwsCid;
@@ -96,7 +94,7 @@ describe('summarizeMwsWidget', () => {
   });
 
   it('counts a repeated member MAC once, matching the page map', () => {
-    const members = normalizeMembers(loadFixture('show-mws-member.json'));
+    const members = fixtureMwsNodes();
 
     expect(summarizeMwsWidget([...members, members[0]], []).kind).toBe('ready');
     expect(summarizeMwsWidget([...members, members[0]], [])).toMatchObject({

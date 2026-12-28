@@ -1,9 +1,10 @@
 import {describe, expect, it} from 'vitest';
-import {normalizeMembers} from '../../api/normalize';
+import type {MwsMemberRecord} from '../../api/rci.types';
+import {mwsNodesFromReply} from '../../test-support/mws-data-test-support';
 import {DualBandMemory} from './dual-band-memory';
 
-function poll(capabilities?: Record<string, unknown>): ReturnType<typeof normalizeMembers> {
-  return normalizeMembers([{cid: 'c1', mac: 'aa:00:00:00:00:01', ...(capabilities ? {capabilities} : {})}]);
+function poll(capabilities?: Record<string, unknown>): MwsMemberRecord[] {
+  return mwsNodesFromReply([{cid: 'c1', mac: 'aa:00:00:00:00:01', ...(capabilities ? {capabilities} : {})}]);
 }
 
 describe('DualBandMemory', () => {

@@ -1,7 +1,6 @@
 import {readFileSync} from 'node:fs';
 import {ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import type {PluginRciManager} from '@mndw/sdk';
-import type {RawMwsMember} from './api/rci.types';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {of} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
@@ -9,7 +8,7 @@ import widgetTemplate from './components/mws-summary-widget/mws-summary-widget.c
 import {createInstance} from './index';
 import {loadFixture} from './fixtures/load';
 import {fakeBackend} from './test-support/fake-backend';
-import {HOST, fixtureClientsSnapshot} from './test-support/mws-data-test-support';
+import {HOST, fixtureClientsSnapshot, fixtureMwsSnapshot} from './test-support/mws-data-test-support';
 import enCatalog from '../i18n/en.json';
 import ruCatalog from '../i18n/ru.json';
 
@@ -51,21 +50,12 @@ describe('mws summary widget instance', () => {
   });
 
   it('switches summary layout at 2, 3, and 4 rows without an mwsd request', async () => {
-    const memberFixture = loadFixture<RawMwsMember[]>('show-mws-member.json');
     let updateAvailable = true;
     let offlineMember = true;
     const backendCall = vi.fn(() =>
       Promise.resolve({lastRefreshAt: new Date().toISOString(), persistentAvailable: true, persistentSessions: []})
     );
     const queue = vi.fn((query: {path: string}) => {
-      if (query.path === 'show.mws.member') {
-        return of(memberFixture.map((member, index) => ({
-          ...member,
-          'backhaul': offlineMember && index === 1 ? undefined : member.backhaul,
-          'fw-update-available': updateAvailable && member['fw-update-available'] === true,
-        })));
-      }
-
       if (query.path === 'show.version') {
         return of(loadFixture('show-version.json'));
       }
@@ -78,6 +68,15 @@ describe('mws summary widget instance', () => {
     });
     const backend = fakeBackend(backendCall);
     const i18n = createTestI18n(enCatalog);
+    const savedMwsSnapshot = fixtureMwsSnapshot();
+    const initialMwsSnapshot = {
+      ...savedMwsSnapshot,
+      extenders: savedMwsSnapshot.extenders.map((node, index) =>
+        index === 1
+          ? {...node, online: false, link: null}
+          : node
+      ),
+    };
     const fixture = createTestPluginContext({
       kind: 'widget',
       tile: {size: {width: 220, height: 110, grid: {w: 3, h: 3}}},
@@ -86,9 +85,27 @@ describe('mws summary widget instance', () => {
       device: {
         info: {...HOST, deviceName: '', hasComponent: (name) => name === 'mws'},
         rci: {queue: queue as unknown as PluginRciManager['queue']},
-        domain: {clients: {snapshot: fixtureClientsSnapshot()}},
+        domain: {
+          clients: {snapshot: fixtureClientsSnapshot()},
+          mws: {snapshot: initialMwsSnapshot},
+        },
       },
     });
+    const publishMwsState = (): void => {
+      fixture.mws?.setSnapshot({
+        ...savedMwsSnapshot,
+        extenders: savedMwsSnapshot.extenders.map((node, index) => {
+          const isOfflineMember = offlineMember && index === 1;
+
+          return {
+            ...node,
+            online: isOfflineMember ? false : node.online,
+            link: isOfflineMember ? null : node.link,
+            firmware: {...node.firmware, updateAvailable: updateAvailable && node.firmware.updateAvailable},
+          };
+        }),
+      });
+    };
 
     fixtures.push(fixture);
 
@@ -98,9 +115,6 @@ describe('mws summary widget instance', () => {
 
     const instance = await createInstance(el, fixture.context);
 
-    await vi.waitFor(() => {
-      expect(queue).toHaveBeenCalledOnce();
-    });
     await vi.waitFor(() => {
       expect(el.textContent).toContain('2 / 3');
     });
@@ -202,9 +216,11 @@ describe('mws summary widget instance', () => {
 
     expect(nativeButton?.tabIndex).toBe(0);
     expect(backendCall).not.toHaveBeenCalled();
-    expect(queue.mock.calls.map(([query]) => query.path)).toEqual(['show.mws.member']);
+    expect(queue).not.toHaveBeenCalled();
 
     updateAvailable = false;
+
+    publishMwsState();
 
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(() => {
@@ -213,6 +229,8 @@ describe('mws summary widget instance', () => {
     expect(el.querySelector('.summary-value--warning')).not.toBeNull();
 
     offlineMember = false;
+
+    publishMwsState();
 
     document.dispatchEvent(new Event('visibilitychange'));
     await vi.waitFor(() => {

@@ -1,10 +1,13 @@
 <script lang="ts">
 import {onDestroy, onMount} from 'svelte';
 import type {OverlaySession} from '@mndw/sdk';
+import {getPluginListRevision, getPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
+import type {RepositoryCatalog} from '../../../services/repository-schema.js';
 import {type SelfUpdateClient, SelfUpdateError, type SelfUpdateStatus} from '../../../services/self-update-client.js';
 import {confirmHost, openHostModal} from '../../../services/overlay/host-overlay.js';
 import {getHostServices} from '../../../host-services-context.js';
 import {appState} from '../../../state/app.svelte.js';
+import {pluginsWithoutLevel, updateLevelChange} from './plugin-coverage.js';
 import SelfUpdateProgressModal from './SelfUpdateProgressModal.svelte';
 import type {Outcome, SelfUpdateAction, SelfUpdateOperation, SelfUpdateProgress} from './self-update.types.js';
 
@@ -35,6 +38,10 @@ let checked = $state<Awaited<ReturnType<SelfUpdateClient['check']>> | null>(
   null,
 );
 
+// The last stored catalog that was read, only while a newer mndw changes the level; null before the first read.
+let catalog = $state<RepositoryCatalog | null>(null);
+let catalogRequest = 0;
+
 let acceptedTarget = $state('');
 let acceptedOperation = $state<'update' | 'revert' | ''>('');
 let outcome = $state<Outcome>('idle');
@@ -58,6 +65,24 @@ onDestroy(() => {
   stopPolling();
   closeProgressModal();
 });
+
+/**
+ * Reads the copy the device already holds; it never asks the repository. A failed read leaves no error and keeps the
+ * last catalog that was read, so a line that was right does not disappear.
+ */
+async function loadCatalog(): Promise<void> {
+  const request = ++catalogRequest;
+
+  try {
+    const loaded = await services.mgmtClient.getRepositoryCatalog();
+
+    if (!destroyed && request === catalogRequest) {
+      catalog = loaded;
+    }
+  } catch {
+    // Nothing to show: the next read repairs it.
+  }
+}
 
 function stopPolling(): void {
   pollGeneration += 1;
@@ -522,6 +547,35 @@ const rollbackVersion = $derived.by(() => {
   return checked?.rollbackVersion || status?.rollbackVersion || '';
 });
 
+const coverage = $derived.by(() => {
+  if (checked === null) {
+    return null;
+  }
+
+  return pluginsWithoutLevel({
+    currentVersion: checked.currentVersion,
+    targetVersion: checked.targetVersion,
+    updateAvailable: checked.updateAvailable,
+    installed: getPluginListSnapshot(),
+    catalog,
+  });
+});
+
+// Read after each update check, and again after each new plugin list: the plugin manager reloads the list when its
+// repository check ends, and that check starts with the settings page.
+$effect(() => {
+  const result = checked;
+
+  getPluginListRevision();
+
+  if (
+    result !== null
+    && updateLevelChange(result.currentVersion, result.targetVersion, result.updateAvailable) !== null
+  ) {
+    void loadCatalog();
+  }
+});
+
 const canApply = $derived(checked?.updateAvailable === true && !loading);
 const canRevert = $derived.by(() => {
   return (checked?.rollbackAvailable === true
@@ -577,6 +631,12 @@ const canRevert = $derived.by(() => {
           },
         )
       }
+    </p>
+  {/if}
+
+  {#if coverage !== null}
+    <p>
+      {hostT('settings.self-update-plugins-without-level', {count: coverage.count, level: coverage.level})}
     </p>
   {/if}
 

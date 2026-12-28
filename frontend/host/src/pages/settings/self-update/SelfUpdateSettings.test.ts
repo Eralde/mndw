@@ -4,6 +4,10 @@ import {mount, unmount} from 'svelte';
 import {defineMndwUi} from '@mndw/ui';
 import {type SelfUpdateClient, SelfUpdateError} from '../../../services/self-update-client.js';
 import {createHostServices} from '../../../host-services.js';
+import type {PluginListEntry} from '../../../runtime/plugin-types.js';
+import {applyPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
+import type {MgmtClient} from '../../../services/mgmt-client.js';
+import type {RepositoryCatalog} from '../../../services/repository-schema.js';
 import {createHostServicesContext} from '../../../host-services-context.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {ToastStore} from '../../../services/toast/toast.svelte.js';
@@ -14,10 +18,15 @@ import selfUpdateSource from './SelfUpdateSettings.svelte?raw';
 const toast = new ToastStore();
 let activeServices!: ReturnType<typeof createHostServices>;
 
-const mountSettings = (client: SelfUpdateClient, options: {pollIntervalMs?: number; pollAttempts?: number} = {}) => {
+const mountSettings = (
+  client: SelfUpdateClient,
+  options: {pollIntervalMs?: number; pollAttempts?: number} = {},
+  mgmtClient?: Pick<MgmtClient, 'getRepositoryCatalog' | 'refreshRepository'>,
+) => {
   const target = document.createElement('div');
 
-  activeServices = {...createHostServices(), toast};
+  activeServices = {...createHostServices(), toast,
+    ...(mgmtClient === undefined ? {} : {mgmtClient: mgmtClient as MgmtClient})};
 
   document.body.appendChild(target);
 
@@ -37,12 +46,16 @@ beforeAll(() => {
   defineMndwUi();
 });
 
-afterEach(() => {
+afterEach(async () => {
   for (const layer of [...activeServices.overlayRuntime.store.layers]) {
     layer.close(undefined, 'api');
   }
 
   document.body.innerHTML = '';
+
+  applyPluginListSnapshot([]);
+
+  await activeServices.locale.setLocale('en');
 
   toast.clear();
   vi.useRealTimers();
@@ -325,5 +338,282 @@ describe('SelfUpdateSettings layout', () => {
       /\.mndw-self-update-settings\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u,
     );
     expect(selfUpdateSource).toMatch(/\.mndw-self-update-settings p\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
+  });
+});
+
+const plugin = (name: string, source: PluginListEntry['source'] = 'registry'): PluginListEntry => ({
+  name,
+  version: '1.0.0',
+  label: name,
+  entry: 'index.js',
+  source,
+  approval: 'approved',
+  enabled: true,
+  backend: {routes: {}},
+  type: 'page',
+  route: `/${name}`,
+});
+const listing = (
+  levels: Record<string, string[]>,
+  result: RepositoryCatalog['result'] = 'ok',
+): RepositoryCatalog => ({
+  checkedAt: null,
+  expiresAt: null,
+  stale: false,
+  result,
+  plugins: Object.entries(levels).map(([name, list]) => ({name, levels: list}) as RepositoryCatalog['plugins'][number]),
+});
+const names = (count: number): string[] => Array.from({length: count}, (_, index) => `plugin-${index}`);
+const newLevelCheck = {
+  currentVersion: '0.8.2',
+  targetVersion: '0.9.0',
+  updateAvailable: true,
+  rollbackAvailable: false,
+};
+const mgmt = (stored: RepositoryCatalog | Error) => ({
+  getRepositoryCatalog: vi.fn().mockImplementation(() =>
+    stored instanceof Error ? Promise.reject(stored) : Promise.resolve(stored)
+  ),
+  refreshRepository: vi.fn().mockResolvedValue({}),
+});
+const runCheck = async (target: HTMLElement): Promise<void> => {
+  target.querySelectorAll('mndw-button')[0]?.click();
+
+  await vi.waitFor(() => expect(target.textContent).toContain('Update available: 0.9.0'));
+};
+const line = (target: HTMLElement): string | undefined => {
+  return [...target.querySelectorAll('p')].find((paragraph) =>
+    /no version for mndw|нет версии для mndw/u.test(paragraph.textContent ?? '')
+  )
+    ?.textContent?.trim();
+};
+
+describe('SelfUpdateSettings plugin coverage line', () => {
+  it.each(
+    [
+      {
+        locale: 'en',
+        count: 1,
+        text:
+          '1 installed plugin has no version for mndw 0.9 in the catalog yet. It will still load, but may not work.',
+      },
+      {
+        locale: 'en',
+        count: 3,
+        text:
+          '3 installed plugins have no version for mndw 0.9 in the catalog yet. They will still load, but may not work.',
+      },
+      {
+        locale: 'ru',
+        count: 1,
+        text:
+          'У 1 установленного плагина в каталоге пока нет версии для mndw 0.9. Он загрузится, но может не работать.',
+      },
+      {
+        locale: 'ru',
+        count: 3,
+        text:
+          'У 3 установленных плагинов в каталоге пока нет версии для mndw 0.9. Они загрузятся, но могут не работать.',
+      },
+      {
+        locale: 'ru',
+        count: 5,
+        text:
+          'У 5 установленных плагинов в каталоге пока нет версии для mndw 0.9. Они загрузятся, но могут не работать.',
+      },
+      {
+        locale: 'ru',
+        count: 21,
+        text:
+          'У 21 установленного плагина в каталоге пока нет версии для mndw 0.9. Они загрузятся, но могут не работать.',
+      },
+    ],
+  )('says "$text" for $count in $locale, before the update button', async ({locale, count, text}) => {
+    const client = fakeClient({check: vi.fn().mockResolvedValue(newLevelCheck)});
+    const listed = names(count);
+    const {component, target} = mountSettings(
+      client,
+      {},
+      mgmt(listing(Object.fromEntries(listed.map((name) => [name, ['0.8']])))),
+    );
+
+    await activeServices.locale.setLocale(locale);
+
+    applyPluginListSnapshot(listed.map((name) => plugin(name)));
+
+    target.querySelectorAll('mndw-button')[0]?.click();
+
+    await vi.waitFor(() => expect(line(target)).toBe(text));
+
+    const paragraph = [...target.querySelectorAll('p')].find((candidate) => candidate.textContent?.trim() === text);
+    const apply = target.querySelectorAll('mndw-button')[1];
+
+    expect(paragraph?.compareDocumentPosition(apply as Node)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    expect(paragraph?.closest('section')).toBe(target.querySelector('section'));
+    expect(paragraph?.closest('[aria-hidden="true"]')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('reads only the stored catalog and leaves the update button usable', async () => {
+    const client = fakeClient({check: vi.fn().mockResolvedValue(newLevelCheck)});
+    const stored = mgmt(listing({one: ['0.8']}));
+    const {component, target} = mountSettings(client, {}, stored);
+
+    applyPluginListSnapshot([plugin('one')]);
+
+    await runCheck(target);
+    await vi.waitFor(() => expect(line(target)).toContain('1 installed plugin'));
+
+    expect(stored.getRepositoryCatalog).toHaveBeenCalled();
+    expect(stored.refreshRepository).not.toHaveBeenCalled();
+    expect(target.querySelectorAll('mndw-button')[1]?.hasAttribute('disabled')).toBe(false);
+
+    target.querySelectorAll('mndw-button')[1]?.click();
+
+    await vi.waitFor(() => expect(activeServices.overlayRuntime.store.layers).toHaveLength(1));
+
+    void unmount(component);
+  });
+
+  it('shows no line and no error when the catalog cannot be read', async () => {
+    const client = fakeClient({check: vi.fn().mockResolvedValue(newLevelCheck)});
+    const stored = mgmt(new Error('newer format'));
+    const {component, target} = mountSettings(client, {}, stored);
+
+    applyPluginListSnapshot([plugin('one')]);
+
+    await runCheck(target);
+    await vi.waitFor(() => expect(stored.getRepositoryCatalog).toHaveBeenCalled());
+
+    expect(line(target)).toBeUndefined();
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts).toHaveLength(0);
+
+    void unmount(component);
+  });
+
+  it('does not read the catalog when the new mndw keeps the level', async () => {
+    const client = fakeClient({check: vi.fn().mockResolvedValue({...newLevelCheck, targetVersion: '0.8.3'})});
+    const stored = mgmt(listing({one: ['0.8']}));
+    const {component, target} = mountSettings(client, {}, stored);
+
+    applyPluginListSnapshot([plugin('one')]);
+
+    target.querySelectorAll('mndw-button')[0]?.click();
+
+    await vi.waitFor(() => expect(target.textContent).toContain('Update available: 0.8.3'));
+
+    expect(stored.getRepositoryCatalog).not.toHaveBeenCalled();
+    expect(line(target)).toBeUndefined();
+
+    void unmount(component);
+  });
+
+  it('reads the stored catalog again when the plugin list is reloaded, and counts the new list', async () => {
+    const client = fakeClient({check: vi.fn().mockResolvedValue(newLevelCheck)});
+    const stored = mgmt(listing({one: ['0.8'], two: ['0.8']}));
+    const {component, target} = mountSettings(client, {}, stored);
+
+    applyPluginListSnapshot([plugin('one'), plugin('two')]);
+
+    await runCheck(target);
+    await vi.waitFor(() => expect(line(target)).toContain('2 installed plugins'));
+
+    // The plugin manager reloads the list when its repository check ends; that check has stored a new catalog.
+    stored.getRepositoryCatalog.mockResolvedValue(listing({one: ['0.8', '0.9'], two: ['0.8']}));
+
+    applyPluginListSnapshot([plugin('one'), plugin('two')]);
+
+    await vi.waitFor(() => expect(line(target)).toContain('1 installed plugin'));
+    expect(stored.getRepositoryCatalog).toHaveBeenCalledTimes(2);
+    expect(stored.refreshRepository).not.toHaveBeenCalled();
+
+    applyPluginListSnapshot([plugin('one')]);
+
+    await vi.waitFor(() => expect(line(target)).toBeUndefined());
+
+    void unmount(component);
+  });
+
+  it('ignores a read that answers after a newer one', async () => {
+    const client = fakeClient({check: vi.fn().mockResolvedValue(newLevelCheck)});
+    const answers: Array<(catalog: RepositoryCatalog) => void> = [];
+    const stored = mgmt(listing({}));
+
+    stored.getRepositoryCatalog.mockImplementation(() =>
+      new Promise<RepositoryCatalog>((resolve) => {
+        answers.push(resolve);
+      })
+    );
+
+    const {component, target} = mountSettings(client, {}, stored);
+
+    applyPluginListSnapshot([plugin('one'), plugin('two')]);
+
+    await runCheck(target);
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+
+    applyPluginListSnapshot([plugin('one'), plugin('two')]);
+
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+
+    answers[1]?.(listing({one: ['0.8'], two: ['0.8']}));
+
+    await vi.waitFor(() => expect(line(target)).toContain('2 installed plugins'));
+
+    answers[0]?.(listing({one: ['0.8'], two: ['0.8', '0.9']}));
+
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(line(target)).toContain('2 installed plugins');
+
+    void unmount(component);
+  });
+
+  it('keeps the last catalog it read when a later read fails, with no error', async () => {
+    const client = fakeClient({check: vi.fn().mockResolvedValue(newLevelCheck)});
+    const stored = mgmt(listing({one: ['0.8']}));
+    const {component, target} = mountSettings(client, {}, stored);
+
+    applyPluginListSnapshot([plugin('one')]);
+
+    await runCheck(target);
+    await vi.waitFor(() => expect(line(target)).toContain('1 installed plugin'));
+
+    stored.getRepositoryCatalog.mockRejectedValue(new Error('timeout'));
+
+    applyPluginListSnapshot([plugin('one')]);
+
+    await vi.waitFor(() => expect(stored.getRepositoryCatalog).toHaveBeenCalledTimes(2));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(line(target)).toContain('1 installed plugin');
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts).toHaveLength(0);
+
+    void unmount(component);
+  });
+
+  it('follows a new update check', async () => {
+    const client = fakeClient({
+      check: vi.fn()
+        .mockResolvedValueOnce(newLevelCheck)
+        .mockResolvedValueOnce({...newLevelCheck, targetVersion: '0.8.3'}),
+    });
+    const {component, target} = mountSettings(client, {}, mgmt(listing({one: ['0.8']})));
+
+    applyPluginListSnapshot([plugin('one')]);
+
+    target.querySelectorAll('mndw-button')[0]?.click();
+
+    await vi.waitFor(() => expect(line(target)).toContain('1 installed plugin'));
+
+    target.querySelectorAll('mndw-button')[0]?.click();
+
+    await vi.waitFor(() => expect(target.textContent).toContain('Update available: 0.8.3'));
+    expect(line(target)).toBeUndefined();
+
+    void unmount(component);
   });
 });

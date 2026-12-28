@@ -163,6 +163,7 @@
     "self-update-current": "Running version: {version}",
     "self-update-rollback": "Rollback version: {version}",
     "self-update-available": "Update available: {version}",
+    "self-update-plugins-without-level": "{count, plural, one {# installed plugin has no version for mndw {level} in the catalog yet. It will still load, but may not work.} other {# installed plugins have no version for mndw {level} in the catalog yet. They will still load, but may not work.}}",
     "self-update-check": "Check for updates",
     "self-update-apply": "Apply update",
     "self-update-revert": "Revert",

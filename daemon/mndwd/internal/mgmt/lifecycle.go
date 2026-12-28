@@ -310,6 +310,11 @@ func (h *pluginsAPI) setEnabled(name string, enabled bool, action, detail string
 
 		record.Enabled = enabled
 
+		// The plugin is used again, so a mark that a stopped cleanup left on it no longer counts.
+		if enabled && !record.RemovalPending {
+			record.RemovalCleanup = ""
+		}
+
 		return nil
 	})
 }

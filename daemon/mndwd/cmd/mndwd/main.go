@@ -86,6 +86,40 @@ func main() {
 		return
 	}
 
+	if cfg.PrintRemovalScripts {
+		if err := printRemovalScripts(cfg, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "mndwd:", err)
+			os.Exit(1)
+		}
+
+		return
+	}
+
+	if cfg.RunRemovalScripts {
+		// A closed terminal or Ctrl+C ends the script that is running, the way a canceled delete does.
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+		err := runRemovalScripts(ctx, cfg, backend.RemoveCommandConfig{}, os.Stdout, os.Stderr)
+
+		stop()
+
+		if errors.Is(err, errRemovalInterrupted) {
+			fmt.Fprintln(os.Stderr, "mndwd:", err)
+			os.Exit(130)
+		}
+
+		// mndw-cleanup tells the person what to do, so this ends without a line of its own.
+		if errors.Is(err, errDataDirBusy) {
+			os.Exit(exitDataDirBusy)
+		}
+
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "mndwd:", err)
+			os.Exit(1)
+		}
+
+		return
+	}
+
 	if err := run(cfg); err != nil {
 		fmt.Fprintln(os.Stderr, "mndwd:", err)
 		os.Exit(1)
@@ -131,6 +165,15 @@ func run(cfg Config) (err error) {
 	if cfg.CSP != "" && cfg.CSP != "enforce" {
 		logger.Warn("the content security policy does not block scripts", "mode", cfg.CSP)
 	}
+
+	// Every writer of state.json holds this for its whole life, so a second daemon, or mndw-cleanup running the
+	// removal scripts, cannot write the file at the same time.
+	unlockDataDir, err := lockForServing(cfg.DataDir, logger)
+	if err != nil {
+		return fmt.Errorf("open state: %w", err)
+	}
+
+	defer unlockDataDir()
 
 	store, err := state.Open(cfg.StateFile(), logger)
 	if err != nil {

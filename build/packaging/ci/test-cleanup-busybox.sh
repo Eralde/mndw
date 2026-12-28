@@ -82,6 +82,7 @@ printf 'pid\n' > "$remove_root/var/run/mndwd.pid"
 printf 'url\n' > "$remove_root/var/run/mndwd-device-url"
 cat > "$remove_daemon" <<'EOF'
 #!/bin/sh
+printf '%s\n' "$*" >> "$(dirname "$0")/../daemon-args.log"
 printf 'plugin-a widget-a\nplugin-b widget-b\nmissing widget-c\nchain-a widget-d\nchain-b widget-e\nchain-c widget-f\nchain-independent widget-g\n'
 EOF
 chmod 0755 "$remove_daemon"
@@ -153,6 +154,11 @@ do
   fi
 done
 
+if [ ! -s "$remove_root/daemon-args.log" ] || grep -F 'removal-scripts' "$remove_root/daemon-args.log" >/dev/null; then
+  echo 'remove BusyBox gate: prerm or postrm did not call mndwd, or passed a removal-script flag' >&2
+  exit 1
+fi
+
 printf 'temporary log\n' > "$remove_root/tmp/mndwd.log"
 printf 'opkg\000install\000--force-reinstall\000mndw\000' > "$proc_root/$$/cmdline"
 reinstall_output=$(MNDW_ROOT="$remove_root" MNDW_TEMP_LOG_DIR="$remove_root/tmp" MNDWD_BIN="$remove_daemon" \
@@ -201,3 +207,115 @@ if [ ! -e "$refused_root/var/marker" ]; then
   exit 1
 fi
 
+scripts_root="$tmp_root/scripts-root"
+scripts_daemon="$scripts_root/sbin/mndwd"
+scripts_log="$tmp_root/scripts-daemon.log"
+mkdir -p "$scripts_root/bin" "$scripts_root/sbin" "$scripts_root/var/lib/mndw/user-plugins"
+cp "$paths_script" "$scripts_root/bin/mndw-paths.sh"
+printf 'data\n' > "$scripts_root/var/lib/mndw/state.json"
+cat > "$scripts_daemon" <<'EOF'
+#!/bin/sh
+case " $* " in
+  *" --print-removal-scripts "*)
+    printf 'alpha\nbad name\n$(touch PWNED)\nbeta\n'
+    ;;
+  *" --run-removal-scripts "*)
+    if [ -d "$MNDW_ROOT/var/lib/mndw/user-plugins" ]; then echo 'ran with the data present' >> "$SCRIPTS_LOG"; fi
+    printf 'alpha failed\n$(touch PWNED) failed\nbeta timeout\n'
+    ;;
+esac
+exit 0
+EOF
+chmod 0755 "$scripts_daemon"
+
+if scripts_output=$(cd "$tmp_root" && MNDW_ROOT="$scripts_root" MNDW_TEMP_LOG_DIR="$scripts_root/tmp" MNDWD_BIN="$scripts_daemon" \
+  OPKG="$opkg" OPKG_LOG="$tmp_root/scripts-opkg.log" SCRIPTS_LOG="$scripts_log" sh "$cleanup_script" --yes 2>&1); then
+  scripts_status=0
+else
+  scripts_status=$?
+fi
+
+printf '%s\n' "$scripts_output"
+if [ "$scripts_status" -ne 2 ]; then
+  echo "cleanup BusyBox gate expected status 2 after failed cleanup scripts, got $scripts_status" >&2
+  exit 1
+fi
+if ! printf '%s\n' "$scripts_output" | grep -Fx 'These plugins will run their own cleanup scripts first: alpha, beta' >/dev/null \
+  || ! printf '%s\n' "$scripts_output" | grep -Fx '[mndw] cleanup script of plugin alpha failed' >/dev/null \
+  || ! printf '%s\n' "$scripts_output" | grep -Fx '[mndw] cleanup script of plugin beta timed out' >/dev/null; then
+  echo 'cleanup BusyBox gate did not announce the plugin scripts or report their failures' >&2
+  exit 1
+fi
+if [ "$(cat "$scripts_log")" != 'ran with the data present' ] || [ -e "$scripts_root/var/lib/mndw" ] || [ -e "$tmp_root/PWNED" ]; then
+  echo 'cleanup BusyBox gate ran the scripts at the wrong time, or ran a plugin name' >&2
+  exit 1
+fi
+
+busy_root="$tmp_root/busy-root"
+busy_daemon="$busy_root/sbin/mndwd"
+mkdir -p "$busy_root/bin" "$busy_root/sbin" "$busy_root/var/lib/mndw/user-plugins"
+cp "$paths_script" "$busy_root/bin/mndw-paths.sh"
+printf 'data\n' > "$busy_root/var/lib/mndw/state.json"
+cat > "$busy_daemon" <<'EOF2'
+#!/bin/sh
+case " $* " in
+  *" --run-removal-scripts "*) exit 3 ;;
+esac
+exit 0
+EOF2
+chmod 0755 "$busy_daemon"
+
+if busy_output=$(MNDW_ROOT="$busy_root" MNDW_TEMP_LOG_DIR="$busy_root/tmp" MNDWD_BIN="$busy_daemon" \
+  OPKG="$opkg" OPKG_LOG="$tmp_root/busy-opkg.log" sh "$cleanup_script" --yes 2>&1 >/dev/null); then
+  busy_status=0
+else
+  busy_status=$?
+fi
+
+if [ "$busy_status" -ne 1 ] || [ ! -e "$busy_root/var/lib/mndw/state.json" ] \
+  || ! printf '%s\n' "$busy_output" | grep -F '[mndw] nothing was removed: mndwd or another mndw-cleanup is still running' >/dev/null; then
+  echo "cleanup BusyBox gate expected status 1 and no removal while mndwd is running, got status $busy_status: $busy_output" >&2
+  exit 1
+fi
+
+stream_root="$tmp_root/stream-root"
+stream_daemon="$stream_root/sbin/mndwd"
+stream_hold="$tmp_root/stream-hold"
+stream_output="$tmp_root/stream-output"
+mkdir -p "$stream_root/bin" "$stream_root/sbin" "$stream_root/var/lib/mndw/user-plugins"
+cp "$paths_script" "$stream_root/bin/mndw-paths.sh"
+printf 'data\n' > "$stream_root/var/lib/mndw/state.json"
+cat > "$stream_daemon" <<'EOF2'
+#!/bin/sh
+case " $* " in
+  *" --print-removal-scripts "*) printf 'alpha\nbeta\n' ;;
+  *" --run-removal-scripts "*)
+    printf 'alpha failed\n'
+    while [ ! -e "$STREAM_HOLD" ]; do sleep 1; done
+    printf 'beta timeout\n'
+    ;;
+esac
+exit 0
+EOF2
+chmod 0755 "$stream_daemon"
+
+MNDW_ROOT="$stream_root" MNDW_TEMP_LOG_DIR="$stream_root/tmp" MNDWD_BIN="$stream_daemon" STREAM_HOLD="$stream_hold" \
+  OPKG="$opkg" OPKG_LOG="$tmp_root/stream-opkg.log" sh "$cleanup_script" --yes >/dev/null 2>"$stream_output" &
+stream_pid=$!
+stream_seen=0
+stream_wait=0
+while [ "$stream_wait" -lt 10 ]; do
+  if grep -F '[mndw] cleanup script of plugin alpha failed' "$stream_output" >/dev/null 2>&1; then
+    stream_seen=1
+    break
+  fi
+  sleep 1
+  stream_wait=$((stream_wait + 1))
+done
+: > "$stream_hold"
+if wait "$stream_pid"; then stream_status=0; else stream_status=$?; fi
+
+if [ "$stream_seen" -ne 1 ] || [ "$stream_status" -ne 2 ] || ! grep -F '[mndw] cleanup script of plugin beta timed out' "$stream_output" >/dev/null; then
+  echo "cleanup BusyBox gate did not show the first result while the second script was running (seen $stream_seen, status $stream_status)" >&2
+  exit 1
+fi

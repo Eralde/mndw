@@ -235,6 +235,18 @@ Use `mndw-cleanup --yes` to accept both prompts in an automated shell. A
 Keenetic user or token created for mndw in **Users & Access** is not removed;
 delete it there separately.
 
+If an approved plugin ships a removal script (`backend.removeCommand`), the
+helper lists it before the first question. After you confirm, it runs each
+script once, for at most 20 seconds, before it removes any data, and shows each
+result when its script ends. A script that fails or times out is reported and
+the helper ends with status 2, so the `&&` above stops: run
+`opkg remove --autoremove mndw` yourself afterwards. The helper stops mndwd
+first and removes nothing while mndwd or another `mndw-cleanup` is still
+running: it says so and ends with status 1. End that process (find it with
+`ps | grep mndwd`, then `kill <pid>`; restart the device if it will not end) and
+run the helper again. A plugin that only has a `remove` handler in its backend
+is not cleaned up, and `opkg remove mndw` alone runs no plugin script.
+
 Before starting mndwd, package init discovers the network-device HTTP port by probing
 `/auth` on local listeners and checking for `x-ndw2-interactive` or
 `x-ndw4-interactive` authentication. Set `MNDW_DEVICE_PORT=<port>` in

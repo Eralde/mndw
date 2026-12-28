@@ -119,3 +119,33 @@ func worstCleanup(hook, script backend.CleanupStatus) backend.CleanupStatus {
 		return script
 	}
 }
+
+// clearStaleRemovalCleanup drops the marks that a stopped mndw-cleanup left on plugins that are used again: enabled
+// and not being deleted. A plugin that is disabled keeps its mark until it is enabled (setEnabled), and a plugin that
+// is being deleted keeps it for good, so its script never runs twice for one deletion.
+func (h *pluginsAPI) clearStaleRemovalCleanup() {
+	stale := func(record *state.Plugin) bool {
+		return record.RemovalCleanup != "" && record.Enabled && !record.RemovalPending
+	}
+	found := false
+
+	for _, record := range h.store.Snapshot().Plugins {
+		found = found || stale(record)
+	}
+
+	if !found {
+		return
+	}
+
+	if err := h.store.Mutate(func(st *state.State) error {
+		for _, record := range st.Plugins {
+			if stale(record) {
+				record.RemovalCleanup = ""
+			}
+		}
+
+		return nil
+	}); err != nil {
+		h.logger.Warn("old plugin removal marks could not be cleared", "error", err)
+	}
+}

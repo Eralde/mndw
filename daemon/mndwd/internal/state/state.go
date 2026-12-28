@@ -65,8 +65,11 @@ const MaxAuthorNameRunes = 64
 // the denormalized display fields are conveniences for the list API.
 //
 // RemovalCleanup is the state of the plugin's removal script during a delete: "started" before it runs, then its
-// result ("done", "failed" or "timeout"). A repeated delete that finds any value does not run the script again. It
-// is set only while RemovalPending is, and goes with the record.
+// result ("done", "failed" or "timeout"). A repeated delete, or a cleanup of the whole installation, that finds any
+// value does not run the script again. A mark counts while the plugin is being deleted (RemovalPending) or stays off.
+// It goes when the plugin is used again: at the start of mndwd for an enabled plugin that is not RemovalPending,
+// before the backends start, and when the plugin is enabled. It is not cleared by an update, and it goes with the
+// record.
 type Plugin struct {
 	Name             string          `json:"name"`
 	Source           Source          `json:"source"`

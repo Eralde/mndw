@@ -1,6 +1,7 @@
 package mgmt
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -931,4 +932,117 @@ func TestUpdateChangesLuaPluginWithAScriptIsCompared(t *testing.T) {
 			t.Fatalf("changes = %+v, %v; want no approval", changes, err)
 		}
 	})
+}
+
+func setRemovalState(t *testing.T, store *state.Store, enabled, pending bool, mark string) {
+	t.Helper()
+
+	if err := store.Mutate(func(st *state.State) error {
+		record := st.Plugins["svc"]
+		record.Enabled = enabled
+		record.RemovalPending = pending
+		record.RemovalCleanup = mark
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func removalMark(store *state.Store) string {
+	record, _ := store.Get("svc")
+
+	return record.RemovalCleanup
+}
+
+// A mark that a stopped mndw-cleanup left counts while the plugin is being deleted or stays off; it goes when the
+// plugin is used again.
+func TestAMarkOfAStoppedCleanupGoesWhenThePluginIsUsedAgain(t *testing.T) {
+	t.Run("an enabled plugin loses it when mndwd starts", func(t *testing.T) {
+		h := newScriptHarness(t)
+
+		setRemovalState(t, h.store, true, false, "failed")
+		h.handler.RecoverPendingUpdates()
+
+		if mark := removalMark(h.store); mark != "" {
+			t.Fatalf("mark after the start = %q, want none", mark)
+		}
+	})
+
+	t.Run("a disabled plugin keeps it at the start and loses it when it is enabled", func(t *testing.T) {
+		h := newScriptHarness(t)
+
+		setRemovalState(t, h.store, false, false, "done")
+		h.handler.RecoverPendingUpdates()
+
+		if mark := removalMark(h.store); mark != "done" {
+			t.Fatalf("mark of a plugin that stays off = %q, want it kept", mark)
+		}
+
+		post(t, postName(t, h.srv, "/api/mgmt/enable", "svc"), http.StatusOK)
+
+		if mark := removalMark(h.store); mark != "" {
+			t.Fatalf("mark after enabling = %q, want none", mark)
+		}
+	})
+
+	t.Run("disabling a plugin keeps it", func(t *testing.T) {
+		h := newScriptHarness(t)
+
+		setRemovalState(t, h.store, true, false, "done")
+		post(t, postName(t, h.srv, "/api/mgmt/disable", "svc"), http.StatusOK)
+
+		if mark := removalMark(h.store); mark != "done" {
+			t.Fatalf("mark after disabling = %q, want it kept", mark)
+		}
+	})
+
+	t.Run("a plugin that is being deleted keeps it at the start and when it is enabled", func(t *testing.T) {
+		h := newScriptHarness(t)
+
+		setRemovalState(t, h.store, true, true, removalCleanupStarted)
+		h.handler.RecoverPendingUpdates()
+		post(t, postName(t, h.srv, "/api/mgmt/enable", "svc"), http.StatusOK)
+
+		if mark := removalMark(h.store); mark != removalCleanupStarted {
+			t.Fatalf("mark of a plugin that is being deleted = %q, want it kept", mark)
+		}
+	})
+}
+
+// The whole story: a cleanup of the installation stops after the plugin's script, mndwd starts, the plugin is used,
+// and the plugin is deleted later. The delete runs the script, once; before the plugin was used a second cleanup
+// would not have run it again.
+func TestAScriptRunsOnceForTheDeleteAfterAStoppedCleanup(t *testing.T) {
+	for _, usedAgain := range []struct {
+		name string
+		do   func(t *testing.T, h scriptHarness)
+	}{
+		{"mndwd starts", func(_ *testing.T, h scriptHarness) { h.handler.RecoverPendingUpdates() }},
+		{"the plugin is disabled and enabled", func(t *testing.T, h scriptHarness) {
+			post(t, postName(t, h.srv, "/api/mgmt/disable", "svc"), http.StatusOK)
+			post(t, postName(t, h.srv, "/api/mgmt/enable", "svc"), http.StatusOK)
+		}},
+	} {
+		t.Run(usedAgain.name, func(t *testing.T) {
+			h := newScriptHarness(t)
+			cleanups := 0
+
+			for range 2 {
+				h.handler.RunRemovalScripts(context.Background(), func(RemovalScriptResult) { cleanups++ })
+			}
+
+			if cleanups != 1 || len(h.runtime.removeCalls) != 1 {
+				t.Fatalf("results = %d, script runs = %d over two cleanups, want 1 and 1", cleanups, len(h.runtime.removeCalls))
+			}
+
+			usedAgain.do(t, h)
+
+			answer := decodeDeleteAnswer(t, postDelete(t, h.srv, "svc", false), http.StatusOK)
+
+			if len(h.runtime.removeCalls) != 2 || answer["removeScript"] != "done" {
+				t.Fatalf("script runs = %d, answer = %v, want the delete to run it once more", len(h.runtime.removeCalls), answer)
+			}
+		})
+	}
 }

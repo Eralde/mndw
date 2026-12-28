@@ -75,6 +75,8 @@ func settings(cfg *Config, showVersion *bool) []setting {
 		set(&cfg.DiagnosticsCrashLogFile, "diagnostics-crash-log-file", defaultDiagnosticsCrashLogFile, "read-only stdout/stderr crash log path for diagnostics"),
 		set(&cfg.Dev, "dev", false, "dev mode: bypass session auth; logged loudly"),
 		set(&cfg.PrintPluginPackages, "print-plugin-packages", false, "print approved user-plugin opkg dependencies and exit"),
+		set(&cfg.PrintRemovalScripts, "print-removal-scripts", false, "print the plugins whose removal script --run-removal-scripts would run, and exit"),
+		set(&cfg.RunRemovalScripts, "run-removal-scripts", false, "run the removal scripts of approved user plugins and exit; ends with status 3, printing nothing, while a daemon or another run uses the data directory"),
 		set(&cfg.Opkg, "opkg", "exec", "opkg mode: exec|stub"),
 		set(&cfg.Service, "service", "", "service mode: exec|stub; defaults to --opkg"),
 		set(&cfg.LogLevel, "log-level", "info", "log level: debug|info|warn|error"),

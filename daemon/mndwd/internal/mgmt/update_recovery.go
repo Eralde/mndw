@@ -24,6 +24,7 @@ type recoveryClear struct {
 
 // RecoverPendingUpdates repairs each plugin independently before backend reconciliation starts.
 func (h *Handler) RecoverPendingUpdates() {
+	h.plugins.clearStaleRemovalCleanup()
 	h.plugins.recoverPendingUpdates()
 }
 

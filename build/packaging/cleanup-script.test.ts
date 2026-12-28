@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawnSync} from 'node:child_process';
+import {spawn, spawnSync} from 'node:child_process';
 import {describe, expect, it} from 'vitest';
 
 interface CleanupFixture {
@@ -9,6 +9,7 @@ interface CleanupFixture {
   readonly tempDir: string;
   readonly scriptPath: string;
   readonly opkgLog: string;
+  readonly daemonLog: string;
   readonly env: NodeJS.ProcessEnv;
   dispose(): void;
 }
@@ -17,6 +18,19 @@ interface FixtureOptions {
   readonly resolvedKey?: boolean;
   readonly artifacts?: boolean;
   readonly packages?: string;
+  /** What `mndwd --print-removal-scripts` prints; nothing by default. */
+  readonly removalList?: string;
+  /** What `mndwd --run-removal-scripts` prints, and the status it ends with. */
+  readonly removalResults?: string;
+  readonly removalStatus?: number;
+  /** The run prints its first result, then waits for this file before it prints the rest. */
+  readonly holdAfterFirstResult?: boolean;
+  /** The run is cut off before it leaves a status, as when the shell around it is killed. */
+  readonly lostStatus?: boolean;
+  /** Makes `mndwd --print-plugin-packages` fail. */
+  readonly packagesFail?: boolean;
+  /** A mndwd from before the removal-script flags: it refuses them. */
+  readonly oldDaemon?: boolean;
 }
 
 const sourceScript = path.join(import.meta.dirname, 'files', 'opt', 'bin', 'mndw-cleanup');
@@ -29,6 +43,7 @@ const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
   const scriptPath = path.join(tempDir, 'deployed', 'mndw-cleanup');
   const opkgLog = path.join(tempDir, 'opkg.log');
   const initLog = path.join(tempDir, 'init.log');
+  const daemonLog = path.join(tempDir, 'daemon.log');
   const daemonPath = path.join(root, 'sbin', 'mndwd');
   const opkgPath = path.join(binDir, 'opkg');
   const daemon = [
@@ -37,6 +52,26 @@ const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
     '  *" --print-plugin-packages "*)',
     '    if [ -n "${PLUGIN_PACKAGES:-}" ]; then printf "%s\\n" "$PLUGIN_PACKAGES"; fi',
     '    exit "${MNDWD_STATUS:-0}"',
+    '    ;;',
+    '  *" --print-removal-scripts "*)',
+    '    [ -z "${OLD_MNDWD:-}" ] || exit 2',
+    '    if [ -n "${REMOVAL_LIST:-}" ]; then printf "%s\\n" "$REMOVAL_LIST"; fi',
+    '    exit 0',
+    '    ;;',
+    '  *" --run-removal-scripts "*)',
+    '    [ -z "${OLD_MNDWD:-}" ] || exit 2',
+    '    data=no; conf=no',
+    '    [ ! -e "$MNDW_ROOT/var/lib/mndw/user-plugins" ] || data=yes',
+    '    [ ! -e "$MNDW_ROOT/etc/mndw.conf" ] || conf=yes',
+    '    printf "run data=%s conf=%s args=%s\\n" "$data" "$conf" "$*" >> "$DAEMON_LOG"',
+    '    if [ -n "${HOLD_FILE:-}" ]; then',
+    '      printf "%s\\n" "$REMOVAL_RESULTS" | head -n 1',
+    '      while [ ! -e "$HOLD_FILE" ]; do sleep 0.05; done',
+    '      printf "%s\\n" "$REMOVAL_RESULTS" | tail -n +2',
+    '    elif [ -n "${REMOVAL_RESULTS:-}" ]; then printf "%s\\n" "$REMOVAL_RESULTS"; fi',
+    '    [ "${RUN_STATUS:-0}" -ne 1 ] || echo "mndwd: read plugin state: boom" >&2',
+    '    [ -z "${LOST_STATUS:-}" ] || kill -9 "$PPID"',
+    '    exit "${RUN_STATUS:-0}"',
     '    ;;',
     'esac',
     'exit 0',
@@ -130,6 +165,14 @@ const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
     OPKG: opkgPath,
     OPKG_LOG: opkgLog,
     INIT_LOG: initLog,
+    DAEMON_LOG: daemonLog,
+    REMOVAL_LIST: options.removalList ?? '',
+    REMOVAL_RESULTS: options.removalResults ?? '',
+    LOST_STATUS: options.lostStatus ? '1' : '',
+    HOLD_FILE: options.holdAfterFirstResult ? path.join(tempDir, 'hold') : '',
+    MNDWD_STATUS: options.packagesFail ? '1' : '0',
+    RUN_STATUS: String(options.removalStatus ?? 0),
+    ...(options.oldDaemon ? {OLD_MNDWD: '1'} : {}),
     PLUGIN_PACKAGES: options.packages
       ?? 'base-dep core-plugin\nnot-installed missing-plugin\nplugin-a alpha\nplugin-b beta\nshared-pkg utility-plugin',
     FAIL_PACKAGE: 'plugin-b',
@@ -140,6 +183,7 @@ const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
     tempDir,
     scriptPath,
     opkgLog,
+    daemonLog,
     env,
     dispose: () => fs.rmSync(tempDir, {recursive: true, force: true}),
   };
@@ -503,5 +547,345 @@ describe('mndw-cleanup script', () => {
     } finally {
       fixture.dispose();
     }
+  });
+
+  describe('plugin cleanup scripts', () => {
+    const lineBefore = (text: string, first: string, second: string): boolean => {
+      return text.includes(first) && text.indexOf(first) < text.indexOf(second);
+    };
+    const announcement = 'These plugins will run their own cleanup scripts first: alpha, beta';
+
+    it('lists the plugins before the confirmation and runs the scripts after it and before the first path goes', () => {
+      const fixture = createFixture({removalList: 'alpha\nbeta', removalResults: 'alpha done\nbeta done'});
+
+      try {
+        const result = runCleanup(fixture);
+
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain(`${announcement}\n`);
+        expect(lineBefore(result.stdout, `  ${path.join(fixture.root, 'var', 'lib', 'mndw')}`, announcement)).toBe(
+          true,
+        );
+        expect(lineBefore(result.stdout, announcement, 'After that you will be asked')).toBe(true);
+        expect(result.stderr).not.toContain('cleanup script');
+
+        const log = fs.readFileSync(fixture.daemonLog, 'utf8');
+
+        expect(log.trim().split('\n')).toHaveLength(1);
+        expect(log).toContain('run data=yes conf=yes ');
+        expect(log).toContain(`--data-dir ${path.join(fixture.root, 'var', 'lib', 'mndw')} `);
+        expect(log).toContain(`--plugin-runtime-root ${path.join(fixture.root, 'tmp', 'mndw', 'plugin-runtime')} `);
+        expectDefaultDataRemoved(fixture);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it('runs nothing when the person declines, and once when they confirm', () => {
+      const declined = createFixture({removalList: 'alpha\nbeta', removalResults: 'alpha done\nbeta done'});
+      const confirmed = createFixture({removalList: 'alpha\nbeta', removalResults: 'alpha done\nbeta done'});
+
+      try {
+        const declinedResult = runInteractive(declined, 'n\n');
+
+        expect(declinedResult.status).toBe(1);
+        expect(`${declinedResult.stdout}`).toContain(announcement);
+        expect(fs.existsSync(declined.daemonLog)).toBe(false);
+        expect(fs.existsSync(path.join(declined.root, 'var', 'lib', 'mndw'))).toBe(true);
+
+        runInteractive(confirmed, 'y\nn\n');
+
+        const confirmedRuns = fs.readFileSync(confirmed.daemonLog, 'utf8').trim()
+          .split('\n');
+
+        expect(confirmedRuns).toHaveLength(1);
+      } finally {
+        declined.dispose();
+        confirmed.dispose();
+      }
+    });
+
+    it('prints nothing new when no plugin has a script, and asks mndwd only when there is data to remove', () => {
+      const none = createFixture();
+      const onlyPackages = createFixture({removalList: 'alpha\nbeta', removalResults: 'alpha done'});
+
+      try {
+        fs.rmSync(path.join(onlyPackages.root, 'var'), {recursive: true, force: true});
+        fs.rmSync(path.join(onlyPackages.root, 'tmp'), {recursive: true, force: true});
+        fs.rmSync(path.join(onlyPackages.root, 'etc', 'opkg'), {recursive: true, force: true});
+        fs.rmSync(path.join(onlyPackages.root, 'etc', 'mndw.conf'), {force: true});
+
+        for (const fixture of [none, onlyPackages]) {
+          const result = runCleanup(fixture);
+
+          expect(result.status).toBe(0);
+          expect(`${result.stdout}${result.stderr}`).not.toMatch(/cleanup script|run their own/);
+        }
+
+        // With data to remove mndwd is asked even with an empty list: that is how a running mndwd is noticed.
+        expect(fs.existsSync(none.daemonLog)).toBe(true);
+        expect(fs.existsSync(onlyPackages.daemonLog)).toBe(false);
+      } finally {
+        none.dispose();
+        onlyPackages.dispose();
+      }
+    });
+
+    it('names each plugin whose script failed or timed out, goes on, removes everything and ends with status 2', () => {
+      const fixture = createFixture({
+        removalList: 'alpha\nbeta\ngamma',
+        removalResults: 'alpha failed\nbeta timeout\ngamma done',
+      });
+
+      try {
+        const result = runCleanup(fixture);
+
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain('[mndw] cleanup script of plugin alpha failed\n');
+        expect(result.stderr).toContain('[mndw] cleanup script of plugin beta timed out\n');
+        expect(result.stderr).not.toContain('gamma');
+        expectDefaultDataRemoved(fixture);
+        expect(fs.readFileSync(fixture.opkgLog, 'utf8')).toBe('remove plugin-a\nremove plugin-b\n');
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it.each([
+      ['alpha failed', 'failed'],
+      ['alpha timeout', 'timed out'],
+    ])('ends with status 2 for one script that ended as "%s" (%s)', (results) => {
+      const fixture = createFixture({removalList: 'alpha', removalResults: results});
+
+      try {
+        expect(runCleanup(fixture).status).toBe(2);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it('says so when mndwd fails to run the scripts, and still removes everything with status 2', () => {
+      const fixture = createFixture({removalList: 'alpha', removalStatus: 1});
+
+      try {
+        const result = runCleanup(fixture);
+
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain('mndwd: read plugin state: boom');
+        expect(result.stderr).toContain('[mndw] some plugin cleanup scripts were not run\n');
+        expectDefaultDataRemoved(fixture);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it('goes on without a word about scripts when mndwd fails and no plugin had one', () => {
+      const fixture = createFixture({removalStatus: 1});
+
+      try {
+        const result = runCleanup(fixture);
+
+        expect(result.status).toBe(0);
+        expect(result.stderr).not.toContain('cleanup scripts were not run');
+        expectDefaultDataRemoved(fixture);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it('counts a run that left no status as scripts that were not run, and still removes everything', () => {
+      const fixture = createFixture({removalList: 'alpha', removalResults: 'alpha done', lostStatus: true});
+
+      try {
+        const result = runCleanup(fixture);
+
+        expect(result.status).toBe(2);
+        expect(result.stderr).toContain('[mndw] some plugin cleanup scripts were not run\n');
+        expectDefaultDataRemoved(fixture);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it.each([
+      ['a plugin has a script', 'alpha'],
+      ['no plugin has one left', ''],
+    ])(
+      'stops before the first removal, with one line, when mndwd or another cleanup is running and %s',
+      (_name, list) => {
+        const fixture = createFixture({removalList: list, removalStatus: 3});
+
+        try {
+          const result = runCleanup(fixture);
+
+          expect(result.status).toBe(1);
+          expect(result.stderr).toBe(
+            '[mndw] nothing was removed: mndwd or another mndw-cleanup is still running. End it (kill the process, '
+              + 'or restart the device if it will not end), then run mndw-cleanup again\n',
+          );
+          expect(fs.existsSync(path.join(fixture.root, 'var', 'lib', 'mndw'))).toBe(true);
+          expect(fs.existsSync(path.join(fixture.root, 'etc', 'mndw.conf'))).toBe(true);
+          expect(fs.existsSync(fixture.opkgLog)).toBe(false);
+        } finally {
+          fixture.dispose();
+        }
+      },
+    );
+
+    it('shows each result as its script ends, not after the last one', async () => {
+      const fixture = createFixture({
+        removalList: 'alpha\nbeta',
+        removalResults: 'alpha failed\nbeta timeout',
+        holdAfterFirstResult: true,
+      });
+      const child = spawn('/bin/sh', [fixture.scriptPath, '--yes'], {env: fixture.env});
+      let stderr = '';
+      let released = false;
+      let sawFirstWhileRunning = false;
+
+      const release = (): void => {
+        if (!released) {
+          released = true;
+
+          fs.writeFileSync(path.join(fixture.tempDir, 'hold'), '');
+        }
+      };
+      const timer = setTimeout(release, 5000);
+
+      child.stderr.setEncoding('utf8');
+      child.stderr.on(
+        'data',
+        (chunk: string) => {
+          stderr += chunk;
+
+          if (stderr.includes('[mndw] cleanup script of plugin alpha failed\n') && !released) {
+            sawFirstWhileRunning = true;
+
+            expect(fs.existsSync(path.join(fixture.root, 'var', 'lib', 'mndw'))).toBe(true);
+            release();
+          }
+        },
+      );
+
+      try {
+        const status = await new Promise<number | null>((resolve) => {
+          child.on('close', resolve);
+        });
+
+        expect(sawFirstWhileRunning).toBe(true);
+        expect(stderr.indexOf('plugin alpha failed')).toBeLessThan(stderr.indexOf('plugin beta timed out'));
+        expect(status).toBe(2);
+        expectDefaultDataRemoved(fixture);
+      } finally {
+        clearTimeout(timer);
+        release();
+        fixture.dispose();
+      }
+    });
+
+    it('does not ask mndwd for scripts after it could not report the packages', () => {
+      const fixture = createFixture({removalList: 'alpha', packagesFail: true});
+
+      try {
+        const result = runCleanup(fixture);
+
+        expect(result.stderr).toContain('skipping package removal candidates and cleanup scripts');
+        expect(result.stdout).not.toContain('run their own');
+        expect(fs.existsSync(fixture.daemonLog)).toBe(false);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it('stops without removing anything when mndwd was interrupted, after naming the plugin that was cut short', () => {
+      const fixture = createFixture({removalList: 'alpha\nbeta', removalResults: 'alpha failed', removalStatus: 130});
+
+      try {
+        const result = runCleanup(fixture);
+
+        expect(result.status).toBe(130);
+        expect(result.stderr).toContain('[mndw] cleanup script of plugin alpha failed\n');
+        expect(fs.existsSync(path.join(fixture.root, 'var', 'lib', 'mndw'))).toBe(true);
+        expect(fs.existsSync(path.join(fixture.root, 'etc', 'mndw.conf'))).toBe(true);
+        expect(fs.existsSync(fixture.opkgLog)).toBe(false);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it('works as before with an old mndwd that does not know the flags', () => {
+      const fixture = createFixture({removalList: 'alpha', oldDaemon: true});
+
+      try {
+        const result = runCleanup(fixture);
+
+        expect(result.status).toBe(0);
+        expect(`${result.stdout}${result.stderr}`).not.toMatch(/cleanup script|run their own/);
+        expect(fs.existsSync(fixture.daemonLog)).toBe(false);
+        expectDefaultDataRemoved(fixture);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it('shows and runs only plain plugin names, whatever mndwd prints', () => {
+      const hostile = [
+        '$(touch HACKED)',
+        '`touch HACKED`',
+        'a;touch HACKED',
+        'a b',
+        '-rf',
+        'Upper',
+        'x\'y',
+        '\u001b[2Jwipe',
+        'tab\there',
+      ];
+      const fixture = createFixture({
+        removalList: ['alpha', ...hostile, 'beta'].join('\n'),
+        removalResults: [...hostile.map((name) => `${name} failed`), 'beta timeout'].join('\n'),
+      });
+
+      try {
+        const result = runCleanup(fixture);
+        const output = `${result.stdout}${result.stderr}`;
+
+        expect(result.stdout).toContain(`${announcement}\n`);
+        expect(output).not.toContain('\u001b');
+        expect(output).not.toContain('HACKED');
+        expect(output).not.toContain('wipe');
+        expect(output).toContain('[mndw] cleanup script of plugin beta timed out');
+        expect(fs.existsSync(path.join(fixture.root, 'HACKED'))).toBe(false);
+        expect(fs.existsSync(path.join(process.cwd(), 'HACKED'))).toBe(false);
+      } finally {
+        fixture.dispose();
+      }
+    });
+
+    it('is called by no package script: opkg remove mndw never runs a plugin script', () => {
+      const packagingDir = import.meta.dirname;
+      const owners: string[] = [];
+      const visit = (directory: string): void => {
+        for (const entry of fs.readdirSync(directory, {withFileTypes: true})) {
+          const fullPath = path.join(directory, entry.name);
+
+          if (entry.isDirectory()) {
+            if (entry.name !== 'ci' && entry.name !== 'node_modules') {
+              visit(fullPath);
+            }
+          } else if (
+            !entry.name.endsWith('.test.ts') && fs.readFileSync(fullPath, 'utf8').includes('--run-removal-scripts')
+          ) {
+            owners.push(path.relative(packagingDir, fullPath));
+          }
+        }
+      };
+
+      visit(packagingDir);
+      expect(owners).toEqual([path.join('files', 'opt', 'bin', 'mndw-cleanup')]);
+
+      for (const hook of ['prerm', 'postrm']) {
+        expect(fs.readFileSync(path.join(packagingDir, 'ipk', hook), 'utf8')).not.toContain('removal-scripts');
+      }
+    });
   });
 });

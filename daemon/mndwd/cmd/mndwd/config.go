@@ -73,6 +73,8 @@ type Config struct {
 	SelfUpdateHelper        string
 	Dev                     bool
 	PrintPluginPackages     bool
+	PrintRemovalScripts     bool
+	RunRemovalScripts       bool
 	Opkg                    string
 	Service                 string
 	LogLevel                string

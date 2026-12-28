@@ -2,7 +2,7 @@
 import 'zone.js';
 import '@angular/compiler';
 import {defineMndwUi} from '@mndw/ui';
-import type {BackendClient, ClientsSnapshot, MndwPlugin, PluginContext} from '@mndw/sdk';
+import type {BackendClient, ClientsSnapshot, MndwPlugin, MwsSnapshot, PluginContext} from '@mndw/sdk';
 import type {BackendRouteDescriptor, PluginManifestI18n} from '@mndw/sdk-internal';
 import type {HostInfo} from './device-info-context.js';
 import {type PluginCatalog, parseCatalog} from '@mndw/sdk-internal/catalog';
@@ -204,6 +204,9 @@ const EMPTY_CLIENTS_SNAPSHOT: ClientsSnapshot = {
   readAt: 0,
 };
 
+// The map draws the nodes of the shared MWS service; without a snapshot there is no map.
+const EMPTY_MWS_SNAPSHOT: MwsSnapshot = {controller: null, extenders: [], issues: [], readAt: 0};
+
 function smokeContextOptions(i18n: PluginContext['i18n']): SmokeContextOptions {
   const queue = vi.fn((query: {path?: string}) => {
     switch (query.path) {
@@ -260,7 +263,13 @@ function createSmokePageContext(i18n: PluginContext['i18n']): PluginContext {
 
   return createSdkTestPluginContext({
     ...options,
-    device: {...options.device, domain: {clients: {snapshot: EMPTY_CLIENTS_SNAPSHOT}}},
+    device: {
+      ...options.device,
+      domain: {
+        clients: {snapshot: EMPTY_CLIENTS_SNAPSHOT},
+        mws: {snapshot: EMPTY_MWS_SNAPSHOT},
+      },
+    },
     kind: 'page',
   }).context;
 }

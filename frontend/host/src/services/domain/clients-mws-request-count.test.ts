@@ -17,6 +17,9 @@ const DEVICE_PATHS = [
   'show.mws.member',
   'show.sc.known.host',
   'show.sc.ip.dhcp.host',
+  'show.sc.ip.hotspot.host',
+  'show.sc.schedule',
+  'show.sc.ip.policy',
   'show.sc.mws.zone',
   'show.sc.interface',
   'show.sc.mws.wlan',
@@ -118,6 +121,10 @@ function replyOf(path: string): unknown {
 
   if (path === 'show.sc.ip.dhcp.host') {
     return {host: []};
+  }
+
+  if (path === 'show.sc.ip.hotspot.host') {
+    return [];
   }
 
   return {};
@@ -320,11 +327,15 @@ describe('device request counts for client and MWS readers', () => {
   it('counts opening client settings after support is known', async () => {
     expect(await settingsCount(true)).toEqual({
       posts: 1,
-      commands: 8,
+      commands: 12,
       byPath: {
         'show.mws.member': 1,
         'show.sc.known.host': 1,
         'show.sc.ip.dhcp.host': 1,
+        'show.sc.ip.hotspot.host': 1,
+        'show.sc.schedule': 1,
+        'show.sc.ip.policy': 1,
+        'show.device-list': 1,
         'show.interface': 1,
         'show.sc.mws.zone': 1,
         'show.sc.interface': 1,
@@ -337,8 +348,13 @@ describe('device request counts for client and MWS readers', () => {
   it('counts opening client settings before support is known', async () => {
     expect(await settingsCount(false)).toEqual({
       posts: 4,
-      commands: 12,
+      commands: 17,
       byPath: {
+        probe: 1,
+        'show.device-list': 1,
+        'show.sc.ip.hotspot.host': 1,
+        'show.sc.schedule': 1,
+        'show.sc.ip.policy': 1,
         'show.system.mode': 1,
         'show.version': 1,
         'show.mws.member': 1,

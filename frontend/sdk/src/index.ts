@@ -24,6 +24,10 @@ export type {
 export {ClientActionError, ClientsReadError, ClientWriteError} from './client-source.js';
 export type {
   Client,
+  ClientAccess,
+  ClientAccessLabel,
+  ClientAccessOption,
+  ClientAccessOptionsInput,
   ClientActionErrorCode,
   ClientApplyResult,
   ClientBandChoice,
@@ -34,6 +38,7 @@ export type {
   ClientLanNetwork,
   ClientLink,
   ClientNode,
+  ClientSchedule,
   ClientSegment,
   ClientSettings,
   ClientsReadErrorCode,

@@ -1,5 +1,6 @@
 import {type RciManager, type RciQuery, RciResponseHelper} from '@rci-tools/core';
 import {
+  type ClientAccess,
   ClientActionError,
   type ClientApplyResult,
   type ClientChange,
@@ -13,6 +14,7 @@ import {
 import {Observable, Subject, firstValueFrom} from 'rxjs';
 import {getAuthRunSignal} from '../../../state/app.svelte.js';
 import {deepFreeze} from '../../../runtime/device-info-context.js';
+import {type HostAccessRow, parseHostAccessRows} from './clients-access.js';
 import {ClientsApply} from './clients-apply.js';
 import {ClientsCommand} from './clients-command.js';
 import {parseClientsSnapshot} from './clients-read.js';
@@ -64,6 +66,8 @@ export class ClientsService {
   private readonly writer: ClientsApply;
   private readonly polling: SharedPollingService<ClientsSnapshot, ClientsState>;
   private readonly snapshots = new Subject<ClientsSnapshot>();
+  /** The access fields of each client list read, kept next to its snapshot: the snapshot itself does not carry them. */
+  private readonly accessRows = new WeakMap<ClientsSnapshot, ReadonlyMap<string, HostAccessRow>>();
 
   private current: ClientsSnapshot | null = null;
   private currentError: ClientsReadError | null = null;
@@ -83,6 +87,8 @@ export class ClientsService {
       readWifiNodes: (session, signal) => this.readWifiNodes(session, signal),
       clientIp: (mac) => this.clientIp(mac),
       refreshClients: (session) => this.refreshAfterWrite(session),
+      hostListQuery: async () => (await this.commandOf().select()).query,
+      hostAccessRow: (snapshot, mac) => this.accessRows.get(snapshot)?.get(mac),
     });
     this.polling = new SharedPollingService({
       document: deps.document,
@@ -179,6 +185,14 @@ export class ClientsService {
     return this.writer.apply(mac, changes, this.polling.bindSession(), options.signal);
   }
 
+  /**
+   * `domain.policies` wrote a client's access row, which this service's reads show over a stale saved configuration
+   * from now on; `null` when that write got no answer. Not part of what plugins see.
+   */
+  public accessWrittenElsewhere(mac: string, choice: {readonly kind: ClientAccess['kind']} | null): void {
+    this.writer.accessWrittenElsewhere(mac, choice);
+  }
+
   public save(options: {readonly signal?: AbortSignal} = {}): Promise<void> {
     return this.writer.save(this.polling.bindSession(), options.signal);
   }
@@ -202,9 +216,7 @@ export class ClientsService {
     }
 
     try {
-      this.command ??= new ClientsCommand(this.rci);
-
-      const clientsRead = withSignal(this.command.request(), session);
+      const clientsRead = withSignal(this.commandOf().request(), session);
       const memberMacsRead = this.readMemberMacs(session);
       const [result, memberMacs] = await Promise.all([clientsRead, memberMacsRead]);
 
@@ -214,7 +226,13 @@ export class ClientsService {
         throw new ClientsReadError('UNAVAILABLE', 'The device did not provide a client list.');
       }
 
-      return deepFreeze(parseClientsSnapshot(result.reply, result.source, this.now(), memberMacs, 'unavailable'));
+      const snapshot = deepFreeze(
+        parseClientsSnapshot(result.reply, result.source, this.now(), memberMacs, 'unavailable'),
+      );
+
+      this.accessRows.set(snapshot, parseHostAccessRows(result.reply));
+
+      return snapshot;
     } catch (error) {
       if (isAbortError(error)) {
         throw error;
@@ -222,6 +240,12 @@ export class ClientsService {
 
       throw readError(error);
     }
+  }
+
+  private commandOf(): ClientsCommand {
+    this.command ??= new ClientsCommand(this.rci);
+
+    return this.command;
   }
 
   private clientIp(mac: string): string | null {

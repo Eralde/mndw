@@ -77,17 +77,33 @@ describe('the clients facade of a plugin context', () => {
     expect(settings).toHaveBeenCalledWith('02:00:00:00:00:01', {signal: expect.any(AbortSignal)});
     expect(apply).toHaveBeenCalledWith('02:00:00:00:00:01', changes, {signal: expect.any(AbortSignal)});
     expect(save).toHaveBeenCalledWith({signal: expect.any(AbortSignal)});
-    expect(facade.validate(
-      '02:00:00:00:00:01',
-      [{kind: 'name', name: '  '}],
-      {
-        mac: '02:00:00:00:00:01',
-        name: null,
-        fixedIp: null,
-        lanNetworks: [],
-        wifi: null,
-        readAt: 0,
-      },
-    )).toEqual([{change: 0, code: 'NAME_INVALID'}]);
+
+    const settingsValue = {
+      mac: '02:00:00:00:00:01',
+      name: null,
+      fixedIp: null,
+      lanNetworks: [],
+      wifi: null,
+      access: {kind: 'permit'},
+      storedSchedule: null,
+      schedules: [],
+      policyIds: ['Policy0'],
+      readAt: 0,
+    } as const;
+
+    expect(facade.validate('02:00:00:00:00:01', [{kind: 'name', name: '  '}], settingsValue)).toEqual([
+      {change: 0, code: 'NAME_INVALID'},
+    ]);
+    expect(facade.accessOptions(settingsValue).map(({label}) => label.kind)).toEqual([
+      'segment',
+      'default',
+      'schedule',
+      'deny',
+      'policy',
+    ]);
+    expect(facade.accessOptions(settingsValue, {segmentPolicyLabel: 'Work'})[0]?.label).toEqual({
+      kind: 'segment',
+      policy: 'Work',
+    });
   });
 });

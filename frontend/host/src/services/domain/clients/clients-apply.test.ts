@@ -1,8 +1,16 @@
 import type {RciManager, RciQuery} from '@rci-tools/core';
-import {type Client, type ClientChange, type ClientSettings, ClientWriteError, type ClientsSnapshot} from '@mndw/sdk';
-import {Subject, of, throwError} from 'rxjs';
-import {describe, expect, it, vi} from 'vitest';
+import {
+  type Client,
+  type ClientAccess,
+  type ClientChange,
+  type ClientSettings,
+  ClientWriteError,
+  type ClientsSnapshot,
+} from '@mndw/sdk';
+import {type Observable, Subject, firstValueFrom, from, of, throwError} from 'rxjs';
+import {type Mock, describe, expect, it, vi} from 'vitest';
 import {ERROR_STATUS, WRITE_OK} from '../../interfaces/interfaces-test-harness.js';
+import {parseHostAccessRows} from './clients-access.js';
 import {
   ClientsApply,
   buildBandQueries,
@@ -11,6 +19,8 @@ import {
   buildZoneQueries,
   validateClientChanges,
 } from './clients-apply.js';
+import policies from './fixtures/access/show-sc-ip-policy.json';
+import schedules from './fixtures/access/show-sc-schedule.json';
 import identification from './fixtures/settings/show-identification.json';
 import bridge0 from './fixtures/settings/show-interface-bridge0.json';
 import macBands from './fixtures/settings/show-sc-interface-mac-band.json';
@@ -167,6 +177,10 @@ function settingsOf(overrides: Partial<ClientSettings> = {}): ClientSettings {
       availableNodes: [{cid: A, mac: null}, {cid: B, mac: null}],
       bands: [{segment: 'Bridge0', choice: '2.4'}, {segment: 'Bridge1', choice: 'other'}],
     },
+    access: {kind: 'permit'},
+    storedSchedule: null,
+    schedules: [{id: 'schedule0', label: 'Night'}, {id: 'schedule1', label: null}],
+    policyIds: ['Policy0', 'Policy1'],
     readAt: 1,
     ...overrides,
   };
@@ -191,6 +205,11 @@ describe('validateClientChanges', () => {
       {code: 'BAND_LOCKED', change: {kind: 'wifi-band', segment: 'Bridge1', band: '5'}},
       {code: 'UNKNOWN_CHANGE', change: {kind: 'wifi-band', segment: 'Bridge0', band: 'other'}},
       {code: 'UNKNOWN_CHANGE', change: {kind: 'priority', priority: 3}},
+      {code: 'UNKNOWN_SCHEDULE', change: {kind: 'access', access: {kind: 'schedule', id: 'schedule9'}}},
+      {code: 'UNKNOWN_POLICY', change: {kind: 'access', access: {kind: 'policy', id: 'Policy9'}}},
+      {code: 'UNKNOWN_CHANGE', change: {kind: 'access', access: {kind: 'limited'}}},
+      {code: 'UNKNOWN_CHANGE', change: {kind: 'access', access: {kind: 'policy'}}},
+      {code: 'UNKNOWN_CHANGE', change: {kind: 'access'}},
     ] as const,
   )('reports $code', ({code, change}) => {
     expect(codes([change as unknown as ClientChange])).toEqual([`0:${code}`]);
@@ -204,6 +223,11 @@ describe('validateClientChanges', () => {
       {kind: 'wifi-nodes', nodes: [A]},
       {kind: 'wifi-nodes', nodes: 'all'},
       {kind: 'wifi-band', segment: 'Bridge0', band: 'both'},
+      {kind: 'access', access: {kind: 'permit'}},
+      {kind: 'access', access: {kind: 'deny'}},
+      {kind: 'access', access: {kind: 'conform'}},
+      {kind: 'access', access: {kind: 'policy', id: 'Policy1'}},
+      {kind: 'access', access: {kind: 'schedule', id: 'schedule1'}},
     ])).toEqual([]);
   });
 
@@ -213,13 +237,17 @@ describe('validateClientChanges', () => {
     ]);
   });
 
-  it('needs a name for Wi-Fi limits, from the client or from a name change in the same apply', () => {
+  it.each(
+    [
+      {what: 'a Wi-Fi limit', change: {kind: 'wifi-nodes', nodes: 'all'}},
+      {what: 'an access choice', change: {kind: 'access', access: {kind: 'deny'}}},
+    ] as const,
+  )('needs a name for $what, from the client or from a name change in the same apply', ({change}) => {
     const unnamed = settingsOf({name: null, wifi: null});
-    const limit = {kind: 'wifi-nodes', nodes: 'all'} as const;
 
-    expect(codes([limit], unnamed)).toEqual(['0:NOT_REGISTERED']);
-    expect(codes([{kind: 'name', name: 'Desk'}, limit], unnamed)).toEqual([]);
-    expect(codes([{kind: 'name', name: null}, limit])).toEqual(['1:NOT_REGISTERED']);
+    expect(codes([change], unnamed)).toEqual(['0:NOT_REGISTERED']);
+    expect(codes([{kind: 'name', name: 'Desk'}, change], unnamed)).toEqual([]);
+    expect(codes([{kind: 'name', name: null}, change])).toEqual(['1:NOT_REGISTERED']);
   });
 });
 
@@ -228,6 +256,18 @@ interface Device {
   dhcp: unknown;
   bands: unknown;
   zone: unknown;
+  /** `show sc ip hotspot host`. */
+  hotspotHosts: unknown;
+  /** The client list: `show device-list`, current. */
+  list: unknown;
+  schedule: unknown;
+  policy: unknown;
+}
+
+function listRow(access: Record<string, unknown>): unknown {
+  return {
+    host: [{mac: CLIENT, name: 'Laptop', registered: true, access: 'permit', policy: '', schedule: '', ...access}],
+  };
 }
 
 function clientRow(name: string | null): Client {
@@ -244,6 +284,10 @@ function harness(initial: Partial<Device> = {}) {
     dhcp: {host: []},
     bands: macBands,
     zone,
+    hotspotHosts: [],
+    list: listRow({}),
+    schedule: schedules,
+    policy: policies,
     ...initial,
   };
   let now = 1_000;
@@ -266,6 +310,11 @@ function harness(initial: Partial<Device> = {}) {
       'show.sc.interface': device.bands,
       'show.identification': identification,
       'show.sc.mws.wlan': wlan,
+      'show.sc.ip.hotspot.host': device.hotspotHosts,
+      'show.sc.schedule': device.schedule,
+      'show.sc.ip.policy': device.policy,
+      'show.device-list': device.list,
+      'show.ip.hotspot': device.list,
     };
 
     return of(queries.map((query) => byPath[query.path]));
@@ -276,17 +325,24 @@ function harness(initial: Partial<Device> = {}) {
     return of(replies(queries));
   });
   const refreshClients = vi.fn((): Promise<ClientsSnapshot> => Promise.resolve(snapshotOf('Laptop')));
-  const apply = new ClientsApply({
+  const listQuery = {path: 'show.device-list'} as RciQuery;
+  const hostListQuery = vi.fn((): Promise<RciQuery> => Promise.resolve(listQuery));
+  const deps = {
     rci: {queue, execute} as unknown as Pick<RciManager, 'queue' | 'execute'>,
     now: () => now,
     wifiSupport: () => true,
     readWifiNodes,
     clientIp: () => null,
     refreshClients,
-  });
+    hostListQuery,
+    hostAccessRow: (_snapshot: ClientsSnapshot, mac: string) => parseHostAccessRows(device.list).get(mac),
+  };
+  const apply = new ClientsApply(deps);
 
   return {
     apply,
+    deps,
+    hostListQuery,
     device,
     reads,
     writes,
@@ -452,13 +508,19 @@ describe('apply', () => {
   it('rejects a Wi-Fi limit on a device that is not an MWS controller with UNSUPPORTED', async () => {
     const test = harness();
     const noWifi = new ClientsApply({
-      rci: {queue: vi.fn(() => of([{Laptop: {mac: CLIENT}}, {host: []}, {Bridge0: bridge0}])),
-        execute: test.execute} as never,
+      rci: {
+        queue: vi.fn((queries: readonly RciQuery[]) =>
+          of(queries.map((query) => query.path === 'show.sc.known.host' ? {Laptop: {mac: CLIENT}} : {}))
+        ),
+        execute: test.execute,
+      } as never,
       now: () => 1,
       wifiSupport: () => false,
       readWifiNodes: () => Promise.resolve(null),
       clientIp: () => null,
       refreshClients: test.refreshClients,
+      hostListQuery: test.deps.hostListQuery,
+      hostAccessRow: test.deps.hostAccessRow,
     });
 
     await expect(noWifi.apply(CLIENT, [{kind: 'wifi-nodes', nodes: 'all'}], test.session)).rejects.toMatchObject({
@@ -623,6 +685,8 @@ describe('settings', () => {
       readWifiNodes: () => Promise.resolve(null),
       clientIp: () => null,
       refreshClients: test.refreshClients,
+      hostListQuery: test.deps.hostListQuery,
+      hostAccessRow: test.deps.hostAccessRow,
     });
 
     await expect(refusing.settings(CLIENT, test.session)).rejects.toMatchObject({code: 'NO_ANSWER'});
@@ -637,11 +701,538 @@ describe('settings', () => {
       'show.sc.known.host',
       'show.sc.ip.dhcp.host',
       'show.interface',
+      'show.sc.ip.hotspot.host',
+      'show.sc.schedule',
+      'show.sc.ip.policy',
+      'show.device-list',
       'show.sc.mws.zone',
       'show.sc.interface',
       'show.identification',
       'show.sc.mws.wlan',
     ]);
     expect(test.readWifiNodes).toHaveBeenCalledOnce();
+  });
+});
+
+describe('internet access', () => {
+  type Harness = ReturnType<typeof harness>;
+
+  /** What the client list shows when the apply reads it again after its write. */
+  const listAfterWrite = (test: Harness, access: Record<string, unknown>): void => {
+    test.refreshClients.mockImplementationOnce(() => {
+      test.device.list = listRow(access);
+
+      return Promise.resolve(snapshotOf('Laptop'));
+    });
+  };
+  const accessOf = (test: Harness): Promise<ClientAccess | null> => {
+    return test.apply.settings(CLIENT, test.session).then(({access}) => access);
+  };
+  const savedRow = (row: Record<string, unknown>): unknown[] => [{mac: CLIENT, ...row}];
+  const CONFORM_ROW = savedRow({access: 'permit', permit: true, schedule: 'schedule0', conform: true});
+  const DENY_ROW = savedRow({access: 'deny', permit: false, deny: true});
+  const REFUSED = {status: [{status: 'error', code: '1', message: 'no'}]};
+
+  it('writes an access as one ip hotspot host row and saves', async () => {
+    const test = harness();
+
+    await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'schedule', id: 'schedule1'}}], test.session);
+
+    expect(test.writes).toEqual([[
+      {
+        path: 'ip.hotspot.host',
+        data: {mac: CLIENT, permit: true, conform: {no: true}, policy: {no: true}, schedule: 'schedule1'},
+      },
+      SAVE,
+    ]]);
+  });
+
+  it('writes the access after the fixed address and before the Wi-Fi nodes', async () => {
+    const test = harness();
+
+    await test.apply.apply(
+      CLIENT,
+      [
+        {kind: 'wifi-nodes', nodes: [CLIENT_ZONE_A]},
+        {kind: 'access', access: {kind: 'deny'}},
+        {kind: 'fixed-ip', ip: '192.168.1.50'},
+        {kind: 'name', name: 'Desk'},
+      ],
+      test.session,
+    );
+
+    expect(test.writes[0]?.map((query) => query.path)).toEqual([
+      'known.host',
+      'ip.dhcp.host',
+      'ip.hotspot.host',
+      'mws.zone',
+      'mws.zone',
+      'mws.zone',
+      'system.configuration.save',
+    ]);
+  });
+
+  it('writes the name of a client that has none first, in the same call', async () => {
+    const test = harness({known: {}});
+    const result = await test.apply.apply(
+      CLIENT,
+      [{kind: 'access', access: {kind: 'deny'}}, {kind: 'name', name: 'Desk'}],
+      test.session,
+    );
+
+    expect(test.writes[0]?.map((query) => query.path)).toEqual(['known.host', 'ip.hotspot.host', SAVE.path]);
+    expect(result).toMatchObject({kind: 'written', settings: {name: 'Desk', access: {kind: 'deny'}}});
+  });
+
+  it('rejects an access for a client without a name before anything is written', async () => {
+    const test = harness({known: {}});
+    const error = await failure(
+      test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'deny'}}], test.session),
+    );
+
+    expect(error).toMatchObject({code: 'INVALID', issues: [{change: 0, code: 'NOT_REGISTERED'}]});
+    expect(test.execute).not.toHaveBeenCalled();
+  });
+
+  it('reads a client without a name as following its segment, which a name and an access then change', async () => {
+    const test = harness({known: {}});
+
+    await expect(accessOf(test)).resolves.toEqual({kind: 'conform'});
+  });
+
+  it('writes the choice again when the client already shows it, as the display cannot tell conform apart', async () => {
+    const test = harness();
+
+    await expect(test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'permit'}}], test.session)).resolves
+      .toMatchObject({kind: 'written'});
+    expect(test.execute).toHaveBeenCalledOnce();
+  });
+
+  it.each(
+    [
+      {why: 'no internet', list: {access: 'deny'}, access: {kind: 'deny'}},
+      {why: 'the same user policy', list: {policy: 'Policy0'}, access: {kind: 'policy', id: 'Policy0'}},
+    ] as const,
+  )('writes nothing when the list shows $why with nothing else left in the row', async ({list, access}) => {
+    const test = harness({list: listRow(list)});
+
+    await expect(test.apply.apply(CLIENT, [{kind: 'access', access}], test.session)).resolves.toEqual({
+      kind: 'unchanged',
+    });
+    expect(test.execute).not.toHaveBeenCalled();
+  });
+
+  it.each(
+    [
+      {
+        why: 'a schedule next to the same policy',
+        list: {policy: 'Policy0', schedule: 'schedule0'},
+        access: {kind: 'policy', id: 'Policy0'},
+      },
+      {
+        why: 'a policy next to no internet',
+        list: {access: 'deny', policy: 'Policy0'},
+        access: {kind: 'deny'},
+      },
+      {
+        why: 'another policy',
+        list: {policy: 'Policy1'},
+        access: {kind: 'policy', id: 'Policy0'},
+      },
+    ] as const,
+  )('still writes $access.kind when the row has $why', async ({list, access}) => {
+    const test = harness({list: listRow(list)});
+
+    await test.apply.apply(CLIENT, [{kind: 'access', access}], test.session);
+
+    expect(test.execute).toHaveBeenCalledOnce();
+  });
+
+  it('returns the settings with the access written, and the stored schedule it leaves', async () => {
+    const test = harness({list: listRow({schedule: 'schedule0'})});
+    const result = await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'conform'}}], test.session);
+
+    expect(result).toMatchObject({kind: 'written', settings: {access: {kind: 'conform'}, storedSchedule: 'schedule0'}});
+  });
+
+  it('writes two access changes of one call in order, and the last one counts', async () => {
+    const test = harness();
+
+    listAfterWrite(test, {policy: 'Policy1'});
+
+    const result = await test.apply.apply(
+      CLIENT,
+      [{kind: 'access', access: {kind: 'deny'}}, {kind: 'access', access: {kind: 'policy', id: 'Policy1'}}],
+      test.session,
+    );
+
+    expect(test.writes[0]?.map((query) => query.data)).toEqual([
+      expect.objectContaining({deny: true}),
+      expect.objectContaining({permit: true, policy: 'Policy1'}),
+      undefined,
+    ]);
+    expect(result).toMatchObject({
+      settings: {access: {kind: 'policy', id: 'Policy1'}},
+      unconfirmed: [],
+    });
+  });
+
+  it('checks the last of two access changes against the list, not the first', async () => {
+    const test = harness();
+
+    listAfterWrite(test, {access: 'deny'});
+
+    await expect(
+      test.apply.apply(
+        CLIENT,
+        [{kind: 'access', access: {kind: 'deny'}}, {kind: 'access', access: {kind: 'policy', id: 'Policy1'}}],
+        test.session,
+      ),
+    ).resolves.toMatchObject({unconfirmed: [{change: 1, fields: ['access']}]});
+  });
+
+  describe('read back', () => {
+    const changed = [{change: 0, fields: ['access']}];
+
+    it.each(
+      [
+        {why: 'no internet is shown', list: {access: 'deny'}, unconfirmed: []},
+        {why: 'no internet is not shown', list: {}, unconfirmed: changed},
+      ] as const,
+    )('says $unconfirmed when $why', async ({list, unconfirmed}) => {
+      const test = harness();
+
+      listAfterWrite(test, list);
+
+      await expect(test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'deny'}}], test.session)).resolves
+        .toMatchObject({kind: 'written', unconfirmed});
+    });
+
+    it('says unconfirmed when the client list has no row for the client after the write', async () => {
+      const test = harness();
+
+      test.refreshClients.mockImplementationOnce(() => {
+        test.device.list = {host: []};
+
+        return Promise.resolve(snapshotOf('Laptop'));
+      });
+
+      await expect(test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'deny'}}], test.session)).resolves
+        .toMatchObject({unconfirmed: changed});
+    });
+  });
+
+  describe('outside the hours of a schedule', () => {
+    it('shows the schedule that was written, though the list calls the client denied', async () => {
+      const test = harness({list: listRow({access: 'deny'}), hotspotHosts: DENY_ROW});
+
+      listAfterWrite(test, {access: 'deny', schedule: 'schedule0'});
+
+      const result = await test.apply.apply(
+        CLIENT,
+        [{kind: 'access', access: {kind: 'schedule', id: 'schedule0'}}],
+        test.session,
+      );
+
+      expect(result).toMatchObject({kind: 'written', unconfirmed: [], settings: {access: {kind: 'schedule'}}});
+
+      // The saved configuration still says deny for a while; what was written is shown over it.
+      await expect(accessOf(test)).resolves.toEqual({kind: 'schedule', id: 'schedule0'});
+
+      test.device.hotspotHosts = savedRow({access: 'permit', permit: true, schedule: 'schedule0'});
+
+      await expect(accessOf(test)).resolves.toEqual({kind: 'schedule', id: 'schedule0'});
+    });
+
+    it('shows a block set elsewhere as no internet once the saved configuration says it', async () => {
+      const test = harness({
+        list: listRow({access: 'deny', schedule: 'schedule0'}),
+        hotspotHosts: savedRow({access: 'deny', deny: true, schedule: 'schedule0'}),
+      });
+
+      await expect(accessOf(test)).resolves.toEqual({kind: 'deny'});
+    });
+  });
+
+  it('fails only a refused access, does not remember it, and does not call it unconfirmed', async () => {
+    const test = harness();
+
+    test.replies.mockImplementation((queries) =>
+      queries.map((query) => query.path === 'ip.hotspot.host' ? ERROR_STATUS : WRITE_OK)
+    );
+
+    const error = await failure(test.apply.apply(
+      CLIENT,
+      [{kind: 'fixed-ip', ip: '192.168.1.50'}, {kind: 'access', access: {kind: 'deny'}}],
+      test.session,
+    ));
+
+    expect(error).toMatchObject({code: 'REFUSED', failures: [{change: 1, message: 'rejected'}], unconfirmed: []});
+    expect(error.settings).toMatchObject({fixedIp: '192.168.1.50', access: {kind: 'permit'}});
+    await expect(accessOf(test)).resolves.toEqual({kind: 'permit'});
+  });
+
+  describe('after a refused access', () => {
+    const refuse = (test: Harness): void => {
+      test.replies.mockImplementation((queries) =>
+        queries.map((query) => query.path === 'ip.hotspot.host' ? ERROR_STATUS : WRITE_OK)
+      );
+    };
+
+    it.each(
+      [
+        {why: 'the list now shows the default policy', after: {}, access: {kind: 'permit'}},
+        {why: 'the list still shows no internet', after: {access: 'deny'}, access: {kind: 'deny'}},
+      ] as const,
+    )('says what the list shows when $why', async ({after, access}) => {
+      const test = harness({list: listRow({access: 'deny'}), hotspotHosts: DENY_ROW});
+
+      refuse(test);
+      listAfterWrite(test, after);
+
+      const error = await failure(test.apply.apply(
+        CLIENT,
+        [{kind: 'access', access: {kind: 'schedule', id: 'schedule0'}}],
+        test.session,
+      ));
+
+      expect(error.settings?.access).toEqual(access);
+      expect(error.unconfirmed).toEqual([]);
+    });
+
+    it.each(
+      [
+        {why: 'has no row for the client', reread: () => Promise.resolve(snapshotOf('Laptop')), list: {host: []}},
+        {why: 'cannot be read', reread: () => Promise.reject(new Error('no answer')), list: undefined},
+      ],
+    )('says the access is unknown when the client list $why', async ({reread, list}) => {
+      const test = harness({list: listRow({access: 'deny'}), hotspotHosts: DENY_ROW});
+
+      refuse(test);
+      test.refreshClients.mockImplementationOnce(() => {
+        if (list !== undefined) {
+          test.device.list = list;
+        }
+
+        return reread();
+      });
+
+      const error = await failure(test.apply.apply(
+        CLIENT,
+        [{kind: 'access', access: {kind: 'schedule', id: 'schedule0'}}],
+        test.session,
+      ));
+
+      expect(error.settings?.access).toBeNull();
+    });
+  });
+
+  describe('while the saved configuration lags', () => {
+    it('shows "as the segment" over a saved configuration without conform until it agrees', async () => {
+      const test = harness({list: listRow({schedule: 'schedule0'})});
+
+      await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'conform'}}], test.session);
+
+      await expect(accessOf(test)).resolves.toEqual({kind: 'conform'});
+
+      test.device.hotspotHosts = CONFORM_ROW;
+
+      await expect(accessOf(test)).resolves.toEqual({kind: 'conform'});
+
+      test.device.hotspotHosts = [];
+
+      await expect(accessOf(test)).resolves.toEqual({kind: 'schedule', id: 'schedule0'});
+    });
+
+    it('shows another choice over a saved configuration that still says conform', async () => {
+      const test = harness({list: listRow({schedule: 'schedule0'}), hotspotHosts: CONFORM_ROW});
+
+      await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'schedule', id: 'schedule1'}}], test.session);
+
+      test.device.list = listRow({schedule: 'schedule1'});
+
+      await expect(accessOf(test)).resolves.toEqual({kind: 'schedule', id: 'schedule1'});
+    });
+
+    it('lets two changes in a row each replace the other, and the last one stand', async () => {
+      const test = harness({list: listRow({schedule: 'schedule0'})});
+
+      await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'conform'}}], test.session);
+
+      const second = await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'permit'}}], test.session);
+
+      test.device.list = listRow({});
+
+      expect(second).toMatchObject({settings: {access: {kind: 'permit'}, storedSchedule: null}});
+      expect(test.writes).toHaveLength(2);
+      expect(test.writes[1]?.[0]?.data).toMatchObject({permit: true, schedule: {no: true}});
+      await expect(accessOf(test)).resolves.toEqual({kind: 'permit'});
+    });
+
+    it('forgets what it remembered of the access when a later write got no answer', async () => {
+      const test = harness();
+
+      await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'conform'}}], test.session);
+
+      test.execute.mockReturnValueOnce(throwError(() => new Error('lost')));
+
+      await expect(failure(test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'permit'}}], test.session)))
+        .resolves.toMatchObject({code: 'NO_ANSWER'});
+
+      // The default policy reached the device after all: its saved row has no conform.
+      test.device.hotspotHosts = savedRow({access: 'permit', permit: true});
+
+      await expect(accessOf(test)).resolves.toEqual({kind: 'permit'});
+    });
+
+    it('does not mix the two sides of a write into a read that was open while the write ran', async () => {
+      const test = harness({list: listRow({schedule: 'schedule0'}), hotspotHosts: CONFORM_ROW});
+      const queue = test.deps.rci.queue as unknown as Mock;
+      const original = queue.getMockImplementation() as (queries: readonly RciQuery[]) => Observable<unknown>;
+      let release: () => void = () => undefined;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+
+      // The first read gets its replies from before the write and delivers them after it.
+      queue.mockImplementationOnce((queries: readonly RciQuery[]) => {
+        const replies = firstValueFrom(original(queries));
+
+        return from(gate.then(() => replies));
+      });
+
+      const read = test.apply.settings(CLIENT, test.session);
+
+      listAfterWrite(test, {access: 'deny'});
+
+      await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'deny'}}], test.session);
+
+      release();
+
+      await expect(read).resolves.toMatchObject({access: {kind: 'deny'}});
+    });
+  });
+
+  it('shows a choice made on the policies page over a saved configuration that still says conform', async () => {
+    const test = harness();
+
+    await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'conform'}}], test.session);
+
+    test.apply.accessWrittenElsewhere(CLIENT.toUpperCase(), {kind: 'permit'});
+
+    await expect(accessOf(test)).resolves.toEqual({kind: 'permit'});
+
+    test.apply.accessWrittenElsewhere(CLIENT, {kind: 'conform'});
+
+    await expect(accessOf(test)).resolves.toEqual({kind: 'conform'});
+  });
+
+  it('forgets what it knew of a client whose policies page write got no answer', async () => {
+    const test = harness();
+
+    await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'conform'}}], test.session);
+
+    test.apply.accessWrittenElsewhere(CLIENT, null);
+
+    await expect(accessOf(test)).resolves.toEqual({kind: 'permit'});
+  });
+
+  it.each(
+    [
+      {name: 'a policy', row: {policy: 'Policy1'}, access: {kind: 'policy', id: 'Policy1'}},
+      {name: 'no internet', row: {access: 'deny'}, access: {kind: 'deny'}},
+    ] as const,
+  )('shows $name set on the policies page right after "as the segment" from here', async ({row, access}) => {
+    const test = harness({list: listRow({schedule: 'schedule0'})});
+
+    await test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'conform'}}], test.session);
+
+    test.device.list = listRow(row);
+
+    await expect(accessOf(test)).resolves.toEqual(access);
+  });
+
+  describe('when show sc ip hotspot host is refused', () => {
+    it('still reads and writes the name, and does not know what the saved row would say', async () => {
+      const test = harness({hotspotHosts: REFUSED});
+
+      await expect(accessOf(test)).resolves.toBeNull();
+      await expect(test.apply.apply(CLIENT, [{kind: 'name', name: 'Desk'}], test.session)).resolves
+        .toMatchObject({kind: 'written', settings: {name: 'Desk'}});
+    });
+
+    it('still writes an access', async () => {
+      const test = harness({hotspotHosts: REFUSED});
+
+      await expect(test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'deny'}}], test.session)).resolves
+        .toMatchObject({kind: 'written', settings: {access: {kind: 'deny'}}});
+    });
+  });
+
+  describe('on firmware without show device-list', () => {
+    const bare = (access: string = 'permit'): unknown => ({host: [{mac: CLIENT, access}]});
+    const onFallback = (initial: Partial<Device>): Harness => {
+      const test = harness(initial);
+
+      test.hostListQuery.mockResolvedValue({path: 'show.ip.hotspot'});
+
+      return test;
+    };
+
+    it('asks show ip hotspot, not show device-list', async () => {
+      const test = onFallback({list: bare()});
+
+      await test.apply.settings(CLIENT, test.session);
+
+      expect(test.reads[0]?.map((query) => query.path)).toContain('show.ip.hotspot');
+      expect(test.reads[0]?.map((query) => query.path)).not.toContain('show.device-list');
+    });
+
+    it.each(
+      [
+        {
+          why: 'the client has no saved row',
+          saved: [],
+          access: {kind: 'permit'},
+        },
+        {
+          why: 'the saved row says conform',
+          saved: CONFORM_ROW,
+          access: {kind: 'conform'},
+        },
+        {
+          why: 'the saved row has a policy',
+          saved: savedRow({access: 'permit', permit: true, policy: 'Policy1'}),
+          access: {kind: 'policy', id: 'Policy1'},
+        },
+        {
+          why: 'the saved row has a schedule',
+          saved: savedRow({access: 'permit', permit: true, schedule: 'schedule1'}),
+          access: {kind: 'schedule', id: 'schedule1'},
+        },
+        {
+          why: 'the saved row cannot be read',
+          saved: REFUSED,
+          access: null,
+        },
+      ] as const,
+    )('reads the access from the saved row when $why', async ({saved, access}) => {
+      const test = onFallback({list: bare(), hotspotHosts: saved});
+
+      await expect(accessOf(test)).resolves.toEqual(access);
+    });
+
+    it('reads no internet from the list alone', async () => {
+      const test = onFallback({list: bare('deny'), hotspotHosts: REFUSED});
+
+      await expect(accessOf(test)).resolves.toEqual({kind: 'deny'});
+    });
+
+    it('writes an access and shows it', async () => {
+      const test = onFallback({list: bare()});
+
+      await expect(test.apply.apply(CLIENT, [{kind: 'access', access: {kind: 'deny'}}], test.session)).resolves
+        .toMatchObject({kind: 'written', settings: {access: {kind: 'deny'}}});
+    });
   });
 });

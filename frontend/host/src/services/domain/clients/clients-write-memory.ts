@@ -41,6 +41,11 @@ export class ClientsWriteMemory {
     return entry.value as T;
   }
 
+  /** Drops what was remembered of a field: the last write to it may have reached the device or not. */
+  public forget(mac: string, field: string): void {
+    this.entries.delete(this.key(mac, field));
+  }
+
   public clear(): void {
     this.entries.clear();
   }

@@ -80,7 +80,8 @@
           "host": {
             "mac": "aa:bb:cc:dd:ee:01",
             "permit": true,
-            "policy": "Policy0"
+            "policy": "Policy0",
+            "schedule": {"no": true}
           }
         }
       }
@@ -93,8 +94,9 @@
           "host": {
             "mac": "aa:bb:cc:dd:ee:01",
             "permit": true,
-            "conform": false,
-            "policy": {"no": true}
+            "conform": {"no": true},
+            "policy": {"no": true},
+            "schedule": {"no": true}
           }
         }
       }
@@ -108,7 +110,8 @@
             "mac": "aa:bb:cc:dd:ee:01",
             "deny": true,
             "policy": {"no": true},
-            "conform": false
+            "conform": {"no": true},
+            "schedule": {"no": true}
           }
         }
       }

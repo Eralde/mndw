@@ -43,6 +43,9 @@ function createHarness(options: {
     ['show.interface', {mac: '02:00:00:00:00:10', address: '192.168.1.1'}],
     ['show.sc.known.host', {Desk: {mac: CLIENT_MAC}}],
     ['show.sc.ip.dhcp.host', {host: []}],
+    ['show.sc.ip.hotspot.host', []],
+    ['show.sc.schedule', {}],
+    ['show.sc.ip.policy', {}],
     ['show.sc.mws.zone', {}],
     ['show.sc.interface', {}],
     ['show.sc.mws.wlan', {}],
@@ -488,6 +491,10 @@ describe('client settings', () => {
       'show.sc.known.host',
       'show.sc.ip.dhcp.host',
       'show.interface',
+      'show.sc.ip.hotspot.host',
+      'show.sc.schedule',
+      'show.sc.ip.policy',
+      'show.device-list',
       'write:known.host',
       'write:system.configuration.save',
       'show.device-list',
@@ -506,7 +513,8 @@ describe('client settings', () => {
 
     await vi.advanceTimersByTimeAsync(0);
 
-    expect(count(harness.calls, 'show.device-list')).toBe(1);
+    // The held read and the one inside the settings read before the write.
+    expect(count(harness.calls, 'show.device-list')).toBe(2);
 
     harness.hold(null);
     held.next();
@@ -514,8 +522,59 @@ describe('client settings', () => {
     await early;
     await applied;
 
-    expect(count(harness.calls, 'show.device-list')).toBe(2);
+    expect(count(harness.calls, 'show.device-list')).toBe(3);
     expect(harness.calls.lastIndexOf('show.device-list')).toBeGreaterThan(harness.calls.indexOf('write:known.host'));
+  });
+
+  it.each([
+    {why: 'shows it', row: {access: 'permit', policy: '', schedule: ''}, unconfirmed: []},
+    {why: 'still shows the old access', row: {access: 'permit', policy: 'Policy0', schedule: ''},
+      unconfirmed: [{change: 0, fields: ['access']}]},
+  ])('checks an access write against the list the re-read got, which $why', async ({row, unconfirmed}) => {
+    const harness = createHarness();
+
+    harness.reply('show.device-list', {host: [{mac: CLIENT_MAC, active: true, name: 'Desk', ...row}]});
+
+    const result = await harness.service.apply(CLIENT_MAC, [{kind: 'access', access: {kind: 'conform'}}]);
+
+    expect(result).toMatchObject({kind: 'written', unconfirmed});
+  });
+
+  it('reads the access of the client from the list in the same batch as the settings', async () => {
+    const harness = createHarness();
+
+    harness.reply(
+      'show.device-list',
+      {
+        host: [{mac: CLIENT_MAC, active: true, access: 'permit', policy: 'Policy0', schedule: ''}],
+      },
+    );
+
+    await expect(harness.service.settings(CLIENT_MAC)).resolves.toMatchObject({
+      access: {kind: 'policy', id: 'Policy0'},
+    });
+
+    const batches = harness.requests.map((request): readonly RciQuery[] =>
+      Array.isArray(request) ? request as readonly RciQuery[] : [request as RciQuery]
+    );
+    const batch = batches.find((queries) => queries.some((query) => query.path === 'show.sc.known.host'));
+
+    expect(batch?.map((query) => query.path)).toContain('show.device-list');
+  });
+
+  it('shows an access that domain.policies wrote over a saved configuration that still says conform', async () => {
+    const harness = createHarness();
+
+    harness.reply(
+      'show.device-list',
+      {host: [{mac: CLIENT_MAC, active: true, name: 'Desk', access: 'permit', policy: '', schedule: ''}]},
+    );
+
+    await harness.service.apply(CLIENT_MAC, [{kind: 'access', access: {kind: 'conform'}}]);
+
+    harness.service.accessWrittenElsewhere(CLIENT_MAC, {kind: 'permit'});
+
+    await expect(harness.service.settings(CLIENT_MAC)).resolves.toMatchObject({access: {kind: 'permit'}});
   });
 
   it('forgets what it wrote when a new session starts', async () => {

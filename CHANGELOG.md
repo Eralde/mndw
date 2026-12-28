@@ -18,6 +18,8 @@ A part with nothing in it is left out.
   longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
   client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest
   refresh interval is now 3 seconds (a saved 1 or 2 seconds counts as 3).
+- The Clients card: click a client's row to change its name and fixed IP address. The dialog asks before it removes a
+  name, and says when the device refused the change, did not save it or did not answer.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
 - The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
@@ -30,7 +32,8 @@ A part with nothing in it is left out.
   or another source (repository or file) always gets the full review and says why. Install and update dialogs say when
   a plugin comes from the repository and name its author.
 - Settings → Plugins has an **Update all** button when two or more updates need no review: one confirmation installs
-  them one after another. Updates that need a review are listed, and you open them one by one.
+  them one after another. Updates that need a review are listed with the reason (new capabilities, changed backend
+  settings, another author, a changed repository key), and you open them one by one.
 - Settings → Update mndw now says how many of your plugins have no version for the new mndw in the plugin catalog yet,
   and that they will still load.
 - The dialog that approves a plugin now says in plain words which device events the plugin's background process
@@ -134,6 +137,11 @@ A part with nothing in it is left out.
   `apply()` writes them in one batch with the configuration save, reads them back and says which changes the device
   has not shown yet; `save()` saves the configuration. Errors come as `ClientWriteError` with a code. The fake in
   `@mndw/sdk/testing` covers them too.
+- `ctx.device.domain.clients` can also read and change how a client uses the internet: the default policy, a policy, as
+  the segment, by schedule, or no internet. See `access` in `settings()` and `apply()`, and `accessOptions()` for the
+  list of choices.
+- `ctx.device.domain.policies`: `bind-host` with a policy, the default policy or no internet now also removes the
+  client's schedule. "As the segment" keeps it.
 - `ctx.device.domain.mws` gives a plugin the extenders of a Mesh Wi-Fi system and the controller, read once for all
   plugins. See [Read mesh nodes](https://eralde.github.io/mndw/guides/mws).
 - `mndw repo publish --previous-public-key <file>` moves a plugin repository to a new signing key, and

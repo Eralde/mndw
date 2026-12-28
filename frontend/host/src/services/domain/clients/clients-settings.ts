@@ -1,14 +1,27 @@
 import {type RciQuery, RciResponseHelper} from '@rci-tools/core';
 import {
+  type ClientAccess,
   type ClientBandChoice,
   type ClientChange,
   type ClientLanNetwork,
+  type ClientSchedule,
   type ClientSettings,
   type ClientWifiNode,
   ClientsReadError,
 } from '@mndw/sdk';
 import {isRecord} from '../policies/policies-utils.js';
+import {
+  AccessParseError,
+  type HostAccessRow,
+  type SavedHost,
+  parseHostAccessRows,
+  parsePolicyIds,
+  parseSavedHost,
+  parseSchedules,
+  readAccess,
+} from './clients-access.js';
 import {ipv4NetworkLabel, isIpv4InNetwork, parseIpv4Network} from './clients-ipv4.js';
+import {canonicalMac} from './clients-mac.js';
 
 /**
  * Parsers for the reads behind a client's settings, and the state they make.
@@ -17,10 +30,17 @@ import {ipv4NetworkLabel, isIpv4InNetwork, parseIpv4Network} from './clients-ipv
  * only the fields they need and their errors never quote a reply.
  */
 
+/**
+ * The replies, in this order, then the client list reply (the access fields of the client: `show device-list` is
+ * current, `show sc` can lag).
+ */
 export const SETTINGS_CORE_QUERIES: readonly RciQuery[] = [
   {path: 'show.sc.known.host'},
   {path: 'show.sc.ip.dhcp.host'},
   {path: 'show.interface'},
+  {path: 'show.sc.ip.hotspot.host'},
+  {path: 'show.sc.schedule'},
+  {path: 'show.sc.ip.policy'},
 ];
 
 export const SETTINGS_WIFI_QUERIES: readonly RciQuery[] = [
@@ -66,34 +86,18 @@ export interface SettingsState {
   readonly fixedIp: string | null;
   readonly lanNetworks: readonly ClientLanNetwork[];
   readonly wifi: StoredWifi | null;
+  /** The client's row in the client list; undefined when the list has none or could not be read. */
+  readonly hostRow: HostAccessRow | undefined;
+  /**
+   * The client's row in `show sc ip hotspot host` (the write memory laid over it): `conform` and the saved access
+   * come only from there. Null when that section was refused or unusable.
+   */
+  readonly saved: SavedHost | null;
+  readonly access: ClientAccess | null;
+  readonly storedSchedule: string | null;
+  readonly schedules: readonly ClientSchedule[];
+  readonly policyIds: readonly string[];
   readonly readAt: number;
-}
-
-const MAC_PAIR = /^[0-9a-f]{2}$/i;
-const MAC_QUAD = /^[0-9a-f]{4}$/i;
-
-/** Colon, hyphen and dot forms, as the device writes them in different places. */
-export function canonicalMac(value: unknown): string | null {
-  if (typeof value !== 'string') {
-    return null;
-  }
-
-  for (const separator of [':', '-']) {
-    const parts = value.split(separator);
-
-    if (parts.length === 6 && parts.every((part) => MAC_PAIR.test(part))) {
-      return parts.join(':').toLowerCase();
-    }
-  }
-
-  const dots = value.split('.');
-
-  if (dots.length === 3 && dots.every((part) => MAC_QUAD.test(part))) {
-    return dots.map((part) => `${part.slice(0, 2)}:${part.slice(2)}`).join(':')
-      .toLowerCase();
-  }
-
-  return null;
 }
 
 function text(value: unknown): string | null {
@@ -372,9 +376,10 @@ function parseWifi(
 }
 
 /**
- * The state behind `settings()` from the replies of `SETTINGS_CORE_QUERIES`, then (when read) those of
- * `SETTINGS_WIFI_QUERIES` and a fresh MWS member snapshot. A refused or unusable core reply rejects; a Wi-Fi group
- * that cannot be read is `null`.
+ * The state behind `settings()` from the replies of `SETTINGS_CORE_QUERIES`, the client list reply, then (when read)
+ * those of `SETTINGS_WIFI_QUERIES` and a fresh MWS member snapshot. A refused or unusable core reply rejects; a Wi-Fi
+ * group that cannot be read is `null`; a schedule, policy or client list read that cannot be used leaves its part
+ * empty, and a client list that does not show the client leaves its access unknown.
  */
 export function parseSettingsState(
   mac: string,
@@ -383,27 +388,82 @@ export function parseSettingsState(
   readAt: number,
   clientIp: string | null,
   memberNodes: readonly ClientWifiNode[] = [],
+  hostListReply: unknown = undefined,
 ): SettingsState {
-  if (coreReplies.length !== SETTINGS_CORE_QUERIES.length || coreReplies.some(hasError)) {
+  const [known, dhcp, interfaces, hotspotHost, schedules, policies] = coreReplies;
+
+  if (coreReplies.length !== SETTINGS_CORE_QUERIES.length || [known, dhcp, interfaces].some(hasError)) {
     throw new ClientsReadError('UNAVAILABLE', 'The device did not provide the client settings.');
   }
 
   try {
+    const hostRow = hasError(hostListReply) ? undefined : parseHostAccessRows(hostListReply).get(mac);
+    const saved = savedHostOf(hotspotHost, mac);
+    const name = parseKnownHostName(known, mac);
+    const reading = readAccess(hostRow, saved, name !== null);
+
     return {
       mac,
-      name: parseKnownHostName(coreReplies[0], mac),
-      fixedIp: parseFixedIp(coreReplies[1], mac),
-      lanNetworks: parseLanNetworks(coreReplies[2], clientIp),
+      name,
+      fixedIp: parseFixedIp(dhcp, mac),
+      lanNetworks: parseLanNetworks(interfaces, clientIp),
       wifi: wifiReplies === null ? null : parseWifi(mac, wifiReplies, memberNodes),
+      hostRow,
+      saved,
+      access: reading.access,
+      storedSchedule: reading.storedSchedule,
+      schedules: withOwnSchedule(
+        hasError(schedules) ? [] : parseSchedules(schedules),
+        hostRow?.schedule ?? saved?.schedule,
+      ),
+      policyIds: withOwnPolicy(hasError(policies) ? [] : parsePolicyIds(policies), hostRow?.policy ?? saved?.policy),
       readAt,
     };
   } catch (error) {
-    if (error instanceof ClientSettingsParseError) {
+    if (error instanceof ClientSettingsParseError || error instanceof AccessParseError) {
       throw new ClientsReadError('SHAPE', error.message, {cause: error});
     }
 
     throw error;
   }
+}
+
+/** A section the device refused or answered in an unusable form leaves the saved row unknown, not the read failed. */
+function savedHostOf(reply: unknown, mac: string): SavedHost | null {
+  if (hasError(reply)) {
+    return null;
+  }
+
+  try {
+    return parseSavedHost(reply, mac);
+  } catch (error) {
+    if (error instanceof AccessParseError) {
+      return null;
+    }
+
+    throw error;
+  }
+}
+
+/**
+ * The client's own schedule or policy is added when `show sc` does not list it yet (it lags) or could not be read: the
+ * client list is the newer source. Without it the choices would offer another schedule than the client has.
+ */
+function withOwnSchedule(known: readonly ClientSchedule[], own: string | null | undefined): ClientSchedule[] {
+  return own === undefined || own === null || own === '' || known.some(({id}) => id === own)
+    ? [...known]
+    : [...known, {id: own, label: null}];
+}
+
+function withOwnPolicy(known: readonly string[], own: string | null | undefined): string[] {
+  return own === undefined || own === null || own === '' || known.includes(own) ? [...known] : [...known, own];
+}
+
+/** The state with the saved row replaced, and the access read again with it. */
+export function withSaved(state: SettingsState, saved: SavedHost | null): SettingsState {
+  const reading = readAccess(state.hostRow, saved, state.name !== null);
+
+  return {...state, saved, access: reading.access, storedSchedule: reading.storedSchedule};
 }
 
 /** The settings a caller sees: Wi-Fi limits are not offered for a client that is not registered. */
@@ -414,8 +474,29 @@ export function settingsOf(state: SettingsState): ClientSettings {
     fixedIp: state.fixedIp,
     lanNetworks: state.lanNetworks,
     wifi: state.name !== null && state.wifi !== null ? state.wifi : null,
+    access: state.access,
+    storedSchedule: state.storedSchedule,
+    schedules: state.schedules,
+    policyIds: state.policyIds,
     readAt: state.readAt,
   };
+}
+
+/**
+ * A write clears the schedule of every choice but "as the segment", which leaves the stored one (the native dialog
+ * sends it again as it is).
+ */
+function accessAfter(state: SettingsState, access: ClientAccess): SettingsState {
+  const kept = state.access?.kind === 'schedule' ? state.access.id : state.storedSchedule;
+  const conform = access.kind === 'conform';
+  const saved: SavedHost = {
+    conform,
+    access: access.kind === 'deny' ? 'deny' : 'permit',
+    policy: access.kind === 'policy' ? access.id : '',
+    schedule: access.kind === 'schedule' ? access.id : conform ? kept ?? '' : '',
+  };
+
+  return {...state, saved, access, storedSchedule: conform ? kept : null};
 }
 
 /** The state after the device accepted `changes`. Changes are valid; the caller drops the ones the device refused. */
@@ -427,6 +508,8 @@ export function stateAfter(state: SettingsState, changes: readonly ClientChange[
       next = {...next, name: change.name?.trim() ?? null};
     } else if (change.kind === 'fixed-ip') {
       next = {...next, fixedIp: change.ip?.trim() ?? null};
+    } else if (change.kind === 'access') {
+      next = accessAfter(next, change.access);
     } else if (next.wifi !== null && change.kind === 'wifi-nodes') {
       const chosen = change.nodes === 'all' ? [] : change.nodes;
       const chosenLower = new Set(chosen.map((cid) => cid.toLowerCase()));

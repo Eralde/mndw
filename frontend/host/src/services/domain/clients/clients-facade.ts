@@ -2,6 +2,7 @@ import type {ClientApplyResult, ClientSettings, ClientsSnapshot, ClientsState, P
 import {Observable, takeUntil} from 'rxjs';
 import type {PluginLifetime} from '../../../runtime/plugin-lifetime.js';
 import {abortError, withContextSignal} from '../policies/policies-utils.js';
+import {buildAccessOptions} from './clients-access.js';
 import {validateClientChanges} from './clients-apply.js';
 import type {ClientsService} from './clients.service.js';
 
@@ -30,6 +31,10 @@ function settingsProperties(
         changes: Parameters<PluginClients['validate']>[1],
         settings: ClientSettings,
       ): ReturnType<PluginClients['validate']> => validateClientChanges(changes, settings),
+    },
+    accessOptions: {
+      enumerable: true,
+      value: buildAccessOptions,
     },
     apply: {
       enumerable: true,

@@ -1,5 +1,6 @@
 import type {Observable} from 'rxjs';
 import {ERROR_BRAND, isBrandedInstance} from './error-brand.js';
+import type {PolicySnapshot} from './policy-source.js';
 
 /** Where a host is attached. The controller is the device the browser talks to. */
 export type ClientNode = {readonly kind: 'controller'} | {readonly kind: 'extender'; readonly cid: string};
@@ -158,6 +159,30 @@ export interface ClientWifiNode {
   readonly mac: string | null;
 }
 
+/**
+ * How a client may use the internet: the one choice the native client dialog offers. Later hosts may add kinds; use a
+ * default branch.
+ */
+export type ClientAccess =
+  /** The default policy. */
+  | {readonly kind: 'permit'}
+  /** A user policy (`Policy<n>`). */
+  | {readonly kind: 'policy'; readonly id: string}
+  /** As the client's segment. */
+  | {readonly kind: 'conform'}
+  /** By a schedule (`schedule<n>`), with the default policy inside it. */
+  | {readonly kind: 'schedule'; readonly id: string}
+  /** No internet. */
+  | {readonly kind: 'deny'};
+
+/** A schedule of the device, for the access choice "by schedule". */
+export interface ClientSchedule {
+  /** `schedule0`. */
+  readonly id: string;
+  /** `description` of the schedule; null when it has none (show the id then). */
+  readonly label: string | null;
+}
+
 /** What the native client dialog edits and the device stores, as far as the host reads it. */
 export interface ClientSettings {
   /** Lowercase, colon-separated. */
@@ -180,6 +205,23 @@ export interface ClientSettings {
     /** Per segment with a 2.4 GHz and a 5 GHz network. */
     readonly bands: readonly {readonly segment: string; readonly choice: ClientBandChoice}[];
   } | null;
+  /**
+   * How the client may use the internet, read from the client list (current) and the saved configuration (for "as the
+   * segment", and for a scheduled client that the list shows as denied outside its hours). A client without a
+   * registered name always reads as "as the segment": it follows its segment. Null when the device reports the access
+   * in a form this host does not know, reports no row for the client, or when the saved configuration could not be
+   * read and the client list cannot tell the choices apart; null never means the default policy.
+   */
+  readonly access: ClientAccess | null;
+  /**
+   * A schedule stored next to a choice that does not use it (as the segment, or a user policy set before the
+   * schedule was cleared). Every choice except "as the segment" removes it. Null when there is none.
+   */
+  readonly storedSchedule: string | null;
+  /** The schedules of the device, in the device's order. */
+  readonly schedules: readonly ClientSchedule[];
+  /** The ids of the user policies of the device, in the device's order. */
+  readonly policyIds: readonly string[];
   /** Epoch ms of the device read behind these values. */
   readonly readAt: number;
 }
@@ -190,18 +232,22 @@ export type ClientChange =
   /** `null` releases the fixed address. */
   | {readonly kind: 'fixed-ip'; readonly ip: string | null}
   | {readonly kind: 'wifi-nodes'; readonly nodes: readonly string[] | 'all'}
-  | {readonly kind: 'wifi-band'; readonly segment: string; readonly band: 'both' | '2.4' | '5'};
+  | {readonly kind: 'wifi-band'; readonly segment: string; readonly band: 'both' | '2.4' | '5'}
+  /** Always written whole: the choice replaces the policy, schedule and segment rule the client had. */
+  | {readonly kind: 'access'; readonly access: ClientAccess};
 
 /** Later hosts may add codes. Handle unknown values with a default branch. */
 export type ClientIssueCode =
   | 'NAME_INVALID' // Trimmed name is empty or longer than 64 characters.
   | 'IP_INVALID' // Not a dotted IPv4 address.
   | 'IP_OUTSIDE_SEGMENTS' // The address lies in none of `settings.lanNetworks`; the issue carries them.
-  | 'NOT_REGISTERED' // A Wi-Fi limit needs a registered name, or a `name` change in the same apply.
+  | 'NOT_REGISTERED' // A Wi-Fi limit or an access choice needs a registered name, or a `name` change in the same apply.
   | 'NO_NODES' // A node list with no node: the device has no "no node" state.
   | 'UNKNOWN_NODE' // A cid is not in `settings.wifi.availableNodes`.
   | 'UNKNOWN_SEGMENT' // A segment has no band choice.
   | 'BAND_LOCKED' // The client is pinned to a band this API cannot write.
+  | 'UNKNOWN_SCHEDULE' // An access schedule id is not in `settings.schedules`.
+  | 'UNKNOWN_POLICY' // An access policy id is not in `settings.policyIds`.
   | 'UNKNOWN_CHANGE'; // A change kind or value this host does not know.
 
 export interface ClientIssue {
@@ -212,7 +258,42 @@ export interface ClientIssue {
   readonly networks?: readonly string[];
 }
 
-export type ClientChangeField = 'name';
+/** Later hosts may add fields. Handle unknown values with a default branch. */
+export type ClientChangeField = 'name' | 'access';
+
+/**
+ * What an access choice is called. The host gives no texts: each UI maps `kind` to its own. Later hosts may add kinds;
+ * use a default branch.
+ */
+export type ClientAccessLabel =
+  /** As the segment; `policy` is the label of the policy the segment uses, when known. */
+  | {readonly kind: 'segment'; readonly policy: string | null}
+  | {readonly kind: 'default'}
+  | {readonly kind: 'schedule'}
+  | {readonly kind: 'deny'}
+  /** A user policy; `text` is its label, or its id when the label is not known. */
+  | {readonly kind: 'policy'; readonly text: string};
+
+/** What `accessOptions()` takes besides the settings. Both parts are optional. */
+export interface ClientAccessOptionsInput {
+  /** From `domain.policies`: names the policies, and says whether the host can write the access of a client at all. */
+  readonly policies?: PolicySnapshot | null;
+  /** The label of the policy the client's segment uses; null or absent when unknown. */
+  readonly segmentPolicyLabel?: string | null;
+}
+
+/** One entry of the access choice list. */
+export interface ClientAccessOption {
+  /**
+   * The change to write for this choice. For "by schedule" the id is the client's own schedule, else the stored one,
+   * else the first of `settings.schedules`; null when the device has no schedule. Match a choice to
+   * `settings.access` by `kind` and, for a policy, `id`.
+   */
+  readonly access: ClientAccess | null;
+  readonly label: ClientAccessLabel;
+  /** True for every entry when the access cannot be written from this host, and for "by schedule" without schedules. */
+  readonly disabled: boolean;
+}
 
 /** A change, or a field of one, that the re-read of the client list does not show. */
 export interface ClientUnconfirmed {
@@ -311,18 +392,19 @@ export interface PluginClients {
    */
   wake(mac: string, options?: {readonly signal?: AbortSignal}): Promise<void>;
   /**
-   * Reads what the client dialog edits: name, fixed address, and on an MWS controller the Wi-Fi nodes and bands. The
-   * device's `show sc` can lag behind a write by about a minute, so for 120 seconds after an `apply()` the values
-   * that apply wrote are shown over a stale read. Rejects with `ClientsReadError` (`NO_ANSWER`, `UNAVAILABLE` when
-   * the device refused a read, `SHAPE` when a reply was unusable); an abort or the end of the plugin rejects with
-   * `AbortError`.
+   * Reads what the client dialog edits: name, fixed address, internet access with the device's schedules and
+   * policies, and on an MWS controller the Wi-Fi nodes and bands. The device's `show sc` can lag behind a write by
+   * about a minute, so for 120 seconds after an `apply()` the values that apply wrote are shown over a stale read.
+   * Rejects with `ClientsReadError` (`NO_ANSWER`, `UNAVAILABLE` when the device refused a read, `SHAPE` when a reply
+   * was unusable); an abort or the end of the plugin rejects with `AbortError`.
    */
   settings(mac: string, options?: {readonly signal?: AbortSignal}): Promise<ClientSettings>;
   /** Synchronously returns the rule issues that make `apply()` reject with `INVALID`. `settings` are from `settings()`. */
   validate(mac: string, changes: readonly ClientChange[], settings: ClientSettings): readonly ClientIssue[];
   /**
    * Validates, writes and saves typed changes in one batch, one apply at a time for all plugins. The reply of each
-   * write decides whether it worked; the client list is read again to check the registered name. Rejects with
+   * write decides whether it worked; the client list is read again to check the registered name and the access
+   * (allowed or denied, policy, schedule). Rejects with
    * `ClientWriteError`; an abort or the end of the plugin rejects with `AbortError`.
    */
   apply(
@@ -332,4 +414,11 @@ export interface PluginClients {
   ): Promise<ClientApplyResult>;
   /** Saves the configuration only: the "Save again" after `NOT_SAVED`. */
   save(options?: {readonly signal?: AbortSignal}): Promise<void>;
+  /**
+   * The access choices in display order: as the segment, default policy, by schedule, no internet, then each user
+   * policy. `policies` (from `domain.policies`) names the policies and says whether the host can write the access
+   * of a client at all; without it the policies of `settings.policyIds` are listed by id. `segmentPolicyLabel` is
+   * the label of the policy the client's segment uses. Data only: no texts.
+   */
+  accessOptions(settings: ClientSettings, input?: ClientAccessOptionsInput): readonly ClientAccessOption[];
 }

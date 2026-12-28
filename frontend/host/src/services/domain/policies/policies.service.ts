@@ -4,6 +4,7 @@ import {
   type PolicyApplyOptions,
   type PolicyApplyResult,
   type PolicyChange,
+  type PolicyChoice,
   type PolicySnapshot,
 } from '@mndw/sdk';
 import {Observable, Subject, Subscription} from 'rxjs';
@@ -27,6 +28,8 @@ export interface PoliciesServiceDeps {
   readonly interfaces: InterfacesService;
   readonly getSessionSignal?: () => AbortSignal;
   readonly now?: () => number;
+  /** Told about each client access row a policy write sent; see `PoliciesApplyDeps.onHostBound`. */
+  readonly onHostBound?: (mac: string, choice: PolicyChoice | null) => void;
 }
 
 /** Shared host reads for `ctx.device.domain.policies`. */
@@ -60,6 +63,7 @@ export class PoliciesService {
       getSnapshot: () => this.current,
       refresh: (session, afterWrite) => this.refreshForWrite(session, afterWrite),
       execute: (queries, session) => this.executeWrites(session, queries),
+      ...(deps.onHostBound === undefined ? {} : {onHostBound: deps.onHostBound}),
     });
     this.snapshot$ = new Observable<PolicySnapshot>((subscriber) => {
       this.bindSession();

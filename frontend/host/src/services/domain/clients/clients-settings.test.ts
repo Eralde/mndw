@@ -1,12 +1,17 @@
-import {ClientsReadError} from '@mndw/sdk';
+import {type ClientAccess, ClientsReadError} from '@mndw/sdk';
 import {describe, expect, it} from 'vitest';
 import identification from './fixtures/settings/show-identification.json';
 import bridge0 from './fixtures/settings/show-interface-bridge0.json';
 import macBands from './fixtures/settings/show-sc-interface-mac-band.json';
 import wlan from './fixtures/settings/show-sc-mws-wlan.json';
 import zone from './fixtures/settings/show-sc-mws-zone.json';
+import deviceList from './fixtures/access/show-device-list-access.json';
+import hotspotHosts from './fixtures/access/show-sc-ip-hotspot-host.json';
+import policies from './fixtures/access/show-sc-ip-policy.json';
+import schedules from './fixtures/access/show-sc-schedule.json';
 import {
   ClientSettingsParseError,
+  type SettingsState,
   bandChoiceOf,
   parseDualBandSegments,
   parseFixedIp,
@@ -145,7 +150,14 @@ describe('the other settings parsers', () => {
 });
 
 describe('parseSettingsState', () => {
-  const core = [{Laptop: {mac: CLIENT}}, {host: [{mac: CLIENT, ip: '192.168.1.50'}]}, {Bridge0: bridge0}];
+  const core = [
+    {Laptop: {mac: CLIENT}},
+    {host: [{mac: CLIENT, ip: '192.168.1.50'}]},
+    {Bridge0: bridge0},
+    [],
+    schedules,
+    policies,
+  ];
   const wifi = [zone, macBands, identification, wlan];
   const memberNodes = [
     {cid: '1a2c405a-fabb-11ee-911a-2559b061cca4', mac: '02:7d:4a:91:c3:21'},
@@ -196,16 +208,119 @@ describe('parseSettingsState', () => {
       return null;
     };
 
-    expect(codeOf([refused, core[1], core[2]])).toBe('UNAVAILABLE');
-    expect(codeOf([core[0], core[1], 'text'])).toBe('SHAPE');
+    expect(codeOf([refused, ...core.slice(1)])).toBe('UNAVAILABLE');
+    expect(codeOf([core[0], core[1], 'text', ...core.slice(3)])).toBe('SHAPE');
     expect(() => parseSettingsState(CLIENT, [core[0]], null, 5, null)).toThrow(ClientsReadError);
+  });
+});
+
+describe('the access in the settings', () => {
+  const refused = {status: [{status: 'error', code: '1', message: 'no'}]};
+  const hosts = deviceList.host as readonly {readonly mac: string; readonly name?: string}[];
+  const known = {
+    ...Object.fromEntries(hosts.flatMap(({mac, name}) => name === undefined ? [] : [[name, {mac}]])),
+    Nobody: {mac: '02:7d:4a:91:c3:ff'},
+  };
+  const core = [known, {}, {Bridge0: bridge0}, hotspotHosts, schedules, policies];
+  const withReply = (index: number, reply: unknown): unknown[] => core.map((own, at) => at === index ? reply : own);
+  const stateOf = (suffix: string, replies: readonly unknown[] = core, list: unknown = deviceList): SettingsState =>
+    parseSettingsState(`02:7d:4a:91:c3:${suffix}`, replies, null, 5, null, [], list);
+
+  it('reads the access from the client list and conform from the saved configuration', () => {
+    expect(settingsOf(stateOf('04'))).toMatchObject({access: {kind: 'policy', id: 'Policy0'}, storedSchedule: null});
+    expect(settingsOf(stateOf('03'))).toMatchObject({access: {kind: 'conform'}, storedSchedule: 'schedule0'});
+    expect(settingsOf(stateOf('03', withReply(3, []))).access).toEqual({kind: 'schedule', id: 'schedule0'});
+  });
+
+  it('reads a client listed as denied outside its schedule hours as what the saved row says', () => {
+    expect(settingsOf(stateOf('0c'))).toMatchObject({access: {kind: 'schedule', id: 'schedule0'},
+      storedSchedule: null});
+    expect(settingsOf(stateOf('0d'))).toMatchObject({access: {kind: 'conform'}, storedSchedule: 'schedule0'});
+    expect(settingsOf(stateOf('06'))).toMatchObject({access: {kind: 'deny'}, storedSchedule: 'schedule0'});
+  });
+
+  it('reads a client without a registered name as following its segment', () => {
+    expect(settingsOf(stateOf('0b', [{}, ...core.slice(1)]))).toMatchObject({name: null, access: {kind: 'conform'}});
+    expect(settingsOf(stateOf('01', [{}, ...core.slice(1)])).access).toEqual({kind: 'conform'});
+  });
+
+  it('carries the schedules and the policy ids of the device', () => {
+    expect(settingsOf(stateOf('01'))).toMatchObject({
+      schedules: [{id: 'schedule0', label: 'Night'}, {id: 'schedule1', label: null}],
+      policyIds: ['Policy0', 'Policy1'],
+    });
+  });
+
+  it('adds the schedule and the policy of the client row when the saved configuration does not list them', () => {
+    const unlisted = [{mac: CLIENT, access: 'permit', policy: 'Policy7', schedule: ''}];
+    const scheduled = [{mac: CLIENT, access: 'permit', policy: '', schedule: 'schedule7'}];
+    const settings = (rows: unknown[], replies: readonly unknown[]): ReturnType<typeof settingsOf> =>
+      settingsOf(parseSettingsState(CLIENT, replies, null, 5, null, [], {host: rows}));
+    const named = [{Laptop: {mac: CLIENT}}, ...core.slice(1)];
+
+    expect(settings(unlisted, named).policyIds).toEqual(['Policy0', 'Policy1', 'Policy7']);
+    expect(settings(scheduled, named).schedules).toEqual([
+      {id: 'schedule0', label: 'Night'},
+      {id: 'schedule1', label: null},
+      {id: 'schedule7', label: null},
+    ]);
+    expect(settings(scheduled, [...named.slice(0, 4), refused, refused]).schedules).toEqual([
+      {id: 'schedule7', label: null},
+    ]);
+    expect(settings(scheduled, named).access).toEqual({kind: 'schedule', id: 'schedule7'});
+  });
+
+  it('reads the access as unknown when the client list was refused, unusable or has no row', () => {
+    expect(stateOf('01', core, refused).access).toBeNull();
+    expect(stateOf('01', core, {host: 'text'}).access).toBeNull();
+    expect(stateOf('ff').access).toBeNull();
+  });
+
+  it('keeps the settings when the schedules or the policies cannot be read', () => {
+    const state = stateOf('01', [...core.slice(0, 4), refused, refused]);
+
+    expect(settingsOf(state)).toMatchObject({name: 'Default', schedules: [], policyIds: [], access: {kind: 'permit'}});
+  });
+
+  it.each([{why: 'refused', reply: refused}, {why: 'unusable', reply: 'text'}])(
+    'keeps the name, the fixed address and the settings when show sc ip hotspot host is $why',
+    ({reply}) => {
+      const replies = withReply(3, reply);
+
+      expect(settingsOf(stateOf('01', replies))).toMatchObject({name: 'Default', access: null});
+      expect(settingsOf(stateOf('02', replies)).access).toEqual({kind: 'deny'});
+      expect(settingsOf(stateOf('04', replies)).access).toEqual({kind: 'policy', id: 'Policy0'});
+      expect(settingsOf(stateOf('0c', replies)).access).toBeNull();
+    },
+  );
+
+  it('keeps the stored schedule for "as the segment" and clears it for every other choice', () => {
+    const stored = stateOf('03');
+    const after = (access: ClientAccess): unknown => {
+      const state = stateAfter(stored, [{kind: 'access', access}]);
+
+      return [state.access, state.storedSchedule, state.saved?.conform];
+    };
+
+    expect(stored.access).toEqual({kind: 'conform'});
+    expect(after({kind: 'conform'})).toEqual([{kind: 'conform'}, 'schedule0', true]);
+    expect(after({kind: 'permit'})).toEqual([{kind: 'permit'}, null, false]);
+    expect(after({kind: 'deny'})).toEqual([{kind: 'deny'}, null, false]);
+    expect(after({kind: 'policy', id: 'Policy1'})).toEqual([{kind: 'policy', id: 'Policy1'}, null, false]);
+    expect(after({kind: 'schedule', id: 'schedule1'})).toEqual([{kind: 'schedule', id: 'schedule1'}, null, false]);
+  });
+
+  it('keeps the schedule of the client for "as the segment" after "by schedule"', () => {
+    const scheduled = stateAfter(stateOf('01'), [{kind: 'access', access: {kind: 'schedule', id: 'schedule1'}}]);
+
+    expect(stateAfter(scheduled, [{kind: 'access', access: {kind: 'conform'}}]).storedSchedule).toBe('schedule1');
   });
 });
 
 describe('stateAfter', () => {
   const state = parseSettingsState(
     CLIENT,
-    [{Laptop: {mac: CLIENT}}, {}, {Bridge0: bridge0}],
+    [{Laptop: {mac: CLIENT}}, {}, {Bridge0: bridge0}, [], {}, {}],
     [zone, macBands, identification, wlan],
     5,
     null,

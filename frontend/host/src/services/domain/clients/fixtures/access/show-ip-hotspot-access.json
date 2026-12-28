@@ -1,0 +1,6 @@
+{
+  "host": [
+    {"mac": "02:7d:4a:91:c3:01", "name": "Default", "registered": true, "access": "permit", "active": true},
+    {"mac": "02:7d:4a:91:c3:02", "name": "Denied", "registered": true, "access": "deny", "active": true}
+  ]
+}

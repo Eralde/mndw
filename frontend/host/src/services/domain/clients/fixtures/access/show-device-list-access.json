@@ -1,0 +1,17 @@
+{
+  "host": [
+    {"mac": "02:7d:4a:91:c3:01", "name": "Default", "registered": true, "access": "permit", "schedule": "", "policy": "", "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:02", "name": "Denied", "registered": true, "access": "deny", "schedule": "", "policy": "", "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:03", "name": "Scheduled", "registered": true, "access": "permit", "schedule": "schedule0", "policy": "", "priority": 4, "active": true},
+    {"mac": "02:7d:4a:91:c3:04", "name": "Policy", "registered": true, "access": "permit", "schedule": "", "policy": "Policy0", "priority": 4, "active": false},
+    {"mac": "02:7d:4a:91:c3:05", "name": "Policy and schedule", "registered": true, "access": "permit", "schedule": "schedule0", "policy": "Policy0", "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:06", "name": "Denied by schedule row", "registered": true, "access": "deny", "schedule": "schedule0", "policy": "", "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:07", "name": "No policy field", "registered": true, "access": "permit", "schedule": "", "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:08", "name": "No schedule field", "registered": true, "access": "permit", "policy": "", "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:09", "name": "Odd access", "registered": true, "access": "limited", "schedule": "", "policy": "", "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:0a", "name": "Odd policy", "registered": true, "access": "permit", "schedule": "", "policy": {"no": true}, "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:0b", "registered": false, "access": "permit", "schedule": "", "policy": "", "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:0c", "name": "Out of hours, saved permit", "registered": true, "access": "deny", "schedule": "schedule0", "policy": "", "priority": 6, "active": true},
+    {"mac": "02:7d:4a:91:c3:0d", "name": "Out of hours, saved conform", "registered": true, "access": "deny", "schedule": "schedule0", "policy": "", "priority": 6, "active": true}
+  ]
+}

@@ -1,5 +1,6 @@
 import {type RciManager, type RciQuery, RciResponseHelper} from '@rci-tools/core';
 import {
+  type ClientAccess,
   ClientActionError,
   type ClientApplyResult,
   type ClientBandChoice,
@@ -15,24 +16,27 @@ import {
 import {firstValueFrom} from 'rxjs';
 import {SAVE_CONFIGURATION_QUERY} from '../../interfaces/interfaces-queries.js';
 import {abortError, isRecord, withSignal} from '../policies/policies-utils.js';
+import {buildHostAccessQuery} from '../hotspot-host-queries.js';
+import {type HostAccessRow, type SavedHost, listShowsAccess, readAccess} from './clients-access.js';
 import {ipv4Number, isIpv4UsableHost, parseIpv4NetworkLabel} from './clients-ipv4.js';
+import {canonicalMac} from './clients-mac.js';
 import {
   BAND_INDEX,
   SETTINGS_CORE_QUERIES,
   SETTINGS_WIFI_QUERIES,
   type SettingsState,
   type StoredWifi,
-  canonicalMac,
   parseSettingsState,
   settingsOf,
   stateAfter,
+  withSaved,
 } from './clients-settings.js';
 import {ClientsWriteMemory} from './clients-write-memory.js';
 
 const MAX_NAME_LENGTH = 64;
 const CID_PATTERN = /^[0-9a-f-]{36}$/i;
 const SEGMENT_PATTERN = /^[A-Za-z0-9_]{1,32}$/;
-const KIND_ORDER: readonly ClientChange['kind'][] = ['wifi-band', 'name', 'fixed-ip', 'wifi-nodes'];
+const KIND_ORDER: readonly ClientChange['kind'][] = ['wifi-band', 'name', 'fixed-ip', 'access', 'wifi-nodes'];
 const noop = (): void => undefined;
 
 type WritableBand = 'both' | '2.4' | '5';
@@ -219,6 +223,26 @@ function bandIssue(segment: unknown, band: unknown, wifi: StoredWifi | null): Fo
   return current.choice === 'other' ? {code: 'BAND_LOCKED'} : null;
 }
 
+function accessIssue(access: unknown, settings: ClientSettings): Found {
+  if (!isRecord(access)) {
+    return {code: 'UNKNOWN_CHANGE'};
+  }
+
+  if (access.kind === 'permit' || access.kind === 'deny' || access.kind === 'conform') {
+    return null;
+  }
+
+  if ((access.kind !== 'policy' && access.kind !== 'schedule') || typeof access.id !== 'string') {
+    return {code: 'UNKNOWN_CHANGE'};
+  }
+
+  if (access.kind === 'policy') {
+    return settings.policyIds.includes(access.id) ? null : {code: 'UNKNOWN_POLICY'};
+  }
+
+  return settings.schedules.some(({id}) => id === access.id) ? null : {code: 'UNKNOWN_SCHEDULE'};
+}
+
 function issueOf(change: ClientChange, settings: ClientSettings, wifi: StoredWifi | null): Found {
   switch (change.kind) {
     case 'name':
@@ -229,6 +253,8 @@ function issueOf(change: ClientChange, settings: ClientSettings, wifi: StoredWif
       return nodesIssue(change.nodes, wifi);
     case 'wifi-band':
       return bandIssue(change.segment, change.band, wifi);
+    case 'access':
+      return accessIssue(change.access, settings);
     default:
       return {code: 'UNKNOWN_CHANGE'};
   }
@@ -247,8 +273,8 @@ export function validateClientChanges(
   const issues: ClientIssue[] = [];
 
   changes.forEach((change, index) => {
-    const isWifi = change.kind === 'wifi-nodes' || change.kind === 'wifi-band';
-    const found = isWifi && !registered ? {code: 'NOT_REGISTERED' as const} : issueOf(change, settings, wifi);
+    const needsName = change.kind === 'wifi-nodes' || change.kind === 'wifi-band' || change.kind === 'access';
+    const found = needsName && !registered ? {code: 'NOT_REGISTERED' as const} : issueOf(change, settings, wifi);
 
     if (found !== null) {
       issues.push({change: index, ...found});
@@ -284,32 +310,67 @@ export interface ClientsApplyDeps {
   readonly clientIp: (mac: string) => string | null;
   /** A client list read that starts after every write already sent. */
   readonly refreshClients: (session: AbortSignal) => Promise<ClientsSnapshot>;
+  /** The query that reads the client list: `show device-list`, or `show ip hotspot` on firmware without it. */
+  readonly hostListQuery: () => Promise<RciQuery>;
+  /** What the list read behind `snapshot` said about a client's access; undefined when it had no row for it. */
+  readonly hostAccessRow: (snapshot: ClientsSnapshot, mac: string) => HostAccessRow | undefined;
 }
 
-/** The registered name the client list shows after the write: only that field is in both the write and the list. */
-function unconfirmedNames(
+/**
+ * What the client list shows of a write: the registered name, and the access (allowed or denied, policy, schedule).
+ * Those are the fields both the write and the list carry; the rest is confirmed by the replies of the write.
+ */
+function unconfirmedFields(
   changes: readonly ClientChange[],
   written: ReadonlySet<number>,
   failures: ReadonlyMap<number, string>,
   after: SettingsState,
   snapshot: ClientsSnapshot,
+  row: HostAccessRow | undefined,
   mac: string,
 ): ClientUnconfirmed[] {
-  const index = changes.map((change) => change.kind).lastIndexOf('name');
-
-  if (index === -1 || !written.has(index) || failures.has(index)) {
-    return [];
-  }
-
+  const sent = (index: number): boolean => written.has(index) && !failures.has(index);
+  const unconfirmed: ClientUnconfirmed[] = [];
+  const nameIndex = changes.map((change) => change.kind).lastIndexOf('name');
+  const accessIndex = changes.map((change, index) => change.kind === 'access' && sent(index) ? index : -1)
+    .reduce((last, index) => Math.max(last, index), -1);
   const shown = [...snapshot.clients, ...snapshot.extenders].find((client) => client.mac === mac)?.name ?? null;
 
-  return shown === after.name ? [] : [{change: index, fields: ['name']}];
+  if (nameIndex !== -1 && sent(nameIndex) && shown !== after.name) {
+    unconfirmed.push({change: nameIndex, fields: ['name']});
+  }
+
+  if (accessIndex !== -1 && after.access !== null && !listShowsAccess(after.access, row)) {
+    unconfirmed.push({change: accessIndex, fields: ['access']});
+  }
+
+  return unconfirmed;
+}
+
+/**
+ * Whether the client list already shows an access that a write could not change: no internet, or the same user
+ * policy, with no schedule or policy left in the row. The other choices are written every time: the list cannot tell
+ * "as the segment" from "by schedule", and a stale `conform` can hide the difference.
+ */
+function accessShownCertainly(state: SettingsState, access: ClientAccess): boolean {
+  const own = state.access;
+  const row = state.hostRow;
+
+  if (own === null || row?.schedule !== '') {
+    return false;
+  }
+
+  return access.kind === 'deny'
+    ? own.kind === 'deny' && row.policy === ''
+    : access.kind === 'policy' && own.kind === 'policy' && own.id === access.id;
 }
 
 /** Reads and writes client settings; one write at a time for every plugin. */
 export class ClientsApply {
   private readonly memory: ClientsWriteMemory;
   private tail: Promise<void> = Promise.resolve();
+  /** Counts the starts and ends of writes, so a read that overlapped one can tell. */
+  private writes = 0;
 
   constructor(private readonly deps: ClientsApplyDeps, memory?: ClientsWriteMemory) {
     this.memory = memory ?? new ClientsWriteMemory(deps.now);
@@ -327,7 +388,32 @@ export class ClientsApply {
       throw new ClientActionError('INVALID_MAC', 'The MAC address is invalid.');
     }
 
-    return settingsOf(await this.readState(normalized, true, session, signal));
+    const writes = this.writes;
+    const state = await this.readState(normalized, true, session, signal);
+
+    // A read that began before a write and ended after it can hold the list of one side and the saved row of the
+    // other; read once more, after the write.
+    return settingsOf(this.writes === writes ? state : await this.readState(normalized, true, session, signal));
+  }
+
+  /**
+   * Another writer of the `ip hotspot host` row (`domain.policies`) set a client's access: the saved row shows it only
+   * after a while, so remember it as for this service's own write. `null`: the write got no answer, nothing is known.
+   */
+  public accessWrittenElsewhere(rawMac: string, choice: {readonly kind: ClientAccess['kind']} | null): void {
+    const mac = canonicalMac(rawMac);
+
+    if (mac === null) {
+      return;
+    }
+
+    this.writes += 1;
+
+    if (choice === null) {
+      this.forgetAccess(mac);
+    } else {
+      this.rememberAccess(mac, choice.kind === 'conform', choice.kind === 'deny' ? 'deny' : 'permit');
+    }
   }
 
   public apply(
@@ -378,24 +464,27 @@ export class ClientsApply {
     signal: AbortSignal | undefined,
   ): Promise<SettingsState> {
     const support = withWifi ? this.deps.wifiSupport() : false;
+    const coreCount = SETTINGS_CORE_QUERIES.length + 1;
+    const coreRead = (extra: readonly RciQuery[]): Promise<readonly unknown[]> =>
+      withSignal(this.deps.hostListQuery(), signal ?? session).then((listQuery) =>
+        this.requestSettings([...SETTINGS_CORE_QUERIES, listQuery, ...extra], session, signal)
+      );
     let memberNodes: readonly ClientWifiNode[] | null = null;
     let coreReplies: readonly unknown[];
     let wifiReplies: readonly unknown[] | null = null;
 
     if (support === true) {
       const memberNodesRead = withSignal(this.deps.readWifiNodes(session, signal), signal ?? session);
-      const repliesRead = this.requestSettings([...SETTINGS_CORE_QUERIES, ...SETTINGS_WIFI_QUERIES], session, signal);
-      const [nodes, replies] = await Promise.all([memberNodesRead, repliesRead]);
+      const [nodes, replies] = await Promise.all([memberNodesRead, coreRead(SETTINGS_WIFI_QUERIES)]);
 
       memberNodes = nodes;
-      coreReplies = replies.slice(0, SETTINGS_CORE_QUERIES.length);
-      wifiReplies = replies.slice(SETTINGS_CORE_QUERIES.length);
+      coreReplies = replies.slice(0, coreCount);
+      wifiReplies = replies.slice(coreCount);
     } else if (support === false) {
-      coreReplies = await this.requestSettings(SETTINGS_CORE_QUERIES, session, signal);
+      coreReplies = await coreRead([]);
     } else {
       const memberNodesRead = withSignal(this.deps.readWifiNodes(session, signal), signal ?? session);
-      const coreRepliesRead = this.requestSettings(SETTINGS_CORE_QUERIES, session, signal);
-      const [nodes, replies] = await Promise.all([memberNodesRead, coreRepliesRead]);
+      const [nodes, replies] = await Promise.all([memberNodesRead, coreRead([])]);
 
       memberNodes = nodes;
       coreReplies = replies;
@@ -407,11 +496,12 @@ export class ClientsApply {
 
     const state = parseSettingsState(
       mac,
-      coreReplies,
+      coreReplies.slice(0, SETTINGS_CORE_QUERIES.length),
       wifiReplies,
       this.deps.now(),
       this.deps.clientIp(mac),
       memberNodes ?? [],
+      coreReplies[SETTINGS_CORE_QUERIES.length],
     );
 
     return this.overlay(state);
@@ -450,7 +540,11 @@ export class ClientsApply {
     return replies as readonly unknown[];
   }
 
-  /** Lays what this page wrote over fields a stale `show sc` may still show with the old value. */
+  /**
+   * Lays what this page wrote over fields a stale `show sc` may still show with the old value. Of the access only
+   * `conform` and the saved permit or deny (which tells a scheduled client outside its hours) come from `show sc`;
+   * the rest of it is read from the current client list and is never covered.
+   */
   private overlay(state: SettingsState): SettingsState {
     const {mac} = state;
     const sameSet = (left: readonly string[], right: readonly string[]): boolean => {
@@ -459,9 +553,17 @@ export class ClientsApply {
       return left.length === right.length && left.every((cid) => lower.has(cid.toLowerCase()));
     };
 
+    const named = {...state, name: this.memory.resolve(mac, 'name', state.name)};
+
     return {
-      ...state,
-      name: this.memory.resolve(mac, 'name', state.name),
+      ...withSaved(
+        named,
+        state.saved === null ? null : {
+          ...state.saved,
+          conform: this.memory.resolve(mac, 'conform', state.saved.conform),
+          access: this.memory.resolve(mac, 'saved-access', state.saved.access),
+        },
+      ),
       fixedIp: this.memory.resolve(mac, 'fixed-ip', state.fixedIp),
       wifi: state.wifi === null
         ? null
@@ -482,6 +584,8 @@ export class ClientsApply {
         this.memory.remember(mac, 'name', after.name);
       } else if (change.kind === 'fixed-ip') {
         this.memory.remember(mac, 'fixed-ip', after.fixedIp);
+      } else if (change.kind === 'access') {
+        this.rememberAccess(mac, after.saved?.conform ?? false, after.saved?.access ?? null);
       } else if (change.kind === 'wifi-nodes' && after.wifi !== null) {
         this.memory.remember(mac, 'wifi-nodes', after.wifi.nodes);
       } else if (change.kind === 'wifi-band') {
@@ -492,6 +596,16 @@ export class ClientsApply {
         }
       }
     }
+  }
+
+  private rememberAccess(mac: string, conform: boolean, saved: SavedHost['access']): void {
+    this.memory.remember(mac, 'conform', conform);
+    this.memory.remember(mac, 'saved-access', saved);
+  }
+
+  private forgetAccess(mac: string): void {
+    this.memory.forget(mac, 'conform');
+    this.memory.forget(mac, 'saved-access');
   }
 
   private async applyAtTurn(
@@ -593,6 +707,8 @@ export class ClientsApply {
         built = (change.name?.trim() ?? null) === working.name ? [] : buildNameQueries(mac, change.name);
       } else if (change.kind === 'fixed-ip') {
         built = (change.ip?.trim() ?? null) === working.fixedIp ? [] : buildFixedIpQueries(mac, change.ip);
+      } else if (change.kind === 'access') {
+        built = accessShownCertainly(working, change.access) ? [] : [buildHostAccessQuery(mac, change.access)];
       } else if (change.kind === 'wifi-nodes' && wifi !== null) {
         const nodeCids = wifi.availableNodes.map((node) => node.cid);
 
@@ -619,6 +735,23 @@ export class ClientsApply {
     session: AbortSignal,
     signal: AbortSignal | undefined,
   ): Promise<ClientApplyResult> {
+    this.writes += 1;
+
+    try {
+      return await this.writeQueries(mac, changes, state, queries, session, signal);
+    } finally {
+      this.writes += 1;
+    }
+  }
+
+  private async writeQueries(
+    mac: string,
+    changes: readonly ClientChange[],
+    state: SettingsState,
+    queries: readonly IndexedQuery[],
+    session: AbortSignal,
+    signal: AbortSignal | undefined,
+  ): Promise<ClientApplyResult> {
     this.assertAlive(session, signal);
 
     const before = settingsOf(state);
@@ -629,6 +762,11 @@ export class ClientsApply {
     } catch (error) {
       if (session.aborted) {
         throw abortError();
+      }
+
+      // The write may or may not have reached the device: what was remembered of the access is no longer known.
+      if (changes.some((change) => change.kind === 'access')) {
+        this.forgetAccess(mac);
       }
 
       throw new ClientWriteError(
@@ -658,16 +796,46 @@ export class ClientsApply {
     this.remember(mac, accepted, after);
 
     const reread = await this.rereadList(session);
-    const unconfirmed = reread.snapshot === null
-      ? []
-      : unconfirmedNames(changes, new Set(queries.map(({change}) => change)), failures, after, reread.snapshot, mac);
-    const settings = settingsOf({...after, readAt: this.deps.now()});
+    const row = reread.snapshot === null ? undefined : this.deps.hostAccessRow(reread.snapshot, mac);
+    const unconfirmed = reread.snapshot === null ? [] : unconfirmedFields(
+      changes,
+      new Set(queries.map(({change}) => change)),
+      failures,
+      after,
+      reread.snapshot,
+      row,
+      mac,
+    );
+    const settings = settingsOf(this.shown(after, changes, failures, row));
 
     this.throwRefusal(failures, saveFailed, settings, unconfirmed);
 
     return reread.snapshot === null
       ? {kind: 'written-not-reread', settings, error: reread.error}
       : {kind: 'written', settings, unconfirmed};
+  }
+
+  /**
+   * The state to show after a write. When the device refused an access change, `after` still holds the access from
+   * before the write; a refused part may have left the row half written, so the access is read from the row just read
+   * (unknown when there is none).
+   */
+  private shown(
+    after: SettingsState,
+    changes: readonly ClientChange[],
+    failures: ReadonlyMap<number, string>,
+    row: HostAccessRow | undefined,
+  ): SettingsState {
+    const refused = changes.some((change, index) => change.kind === 'access' && failures.has(index));
+    const state = {...after, readAt: this.deps.now()};
+
+    if (!refused) {
+      return state;
+    }
+
+    const reading = readAccess(row, after.saved, after.name !== null);
+
+    return {...state, access: reading.access, storedSchedule: reading.storedSchedule};
   }
 
   private throwRefusal(

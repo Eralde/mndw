@@ -164,9 +164,14 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   const menu = createMenuStore({mgmtClient, registry, toast, storage: env.storage});
   const rci = createRciService();
   const interfaces = createInterfacesService({rci: rci.driver});
-  const policies = createPoliciesService({rci: rci.driver, interfaces});
   const mws = createMwsService({rci: rci.driver, document: env.document});
   const clients = createClientsService({rci: rci.driver, mws, document: env.document});
+  // Both services write a client's `ip hotspot host` row; the saved configuration can lag behind either.
+  const policies = createPoliciesService({
+    rci: rci.driver,
+    interfaces,
+    onHostBound: (mac, choice) => clients.accessWrittenElsewhere(mac, choice),
+  });
 
   const sharedStorage = new PluginSharedStorageService({
     mgmtClient,

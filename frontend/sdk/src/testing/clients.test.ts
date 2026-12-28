@@ -100,10 +100,23 @@ describe('test clients fake', () => {
       fixedIp: null,
       lanNetworks: [],
       wifi: null,
+      access: null,
+      storedSchedule: null,
+      schedules: [],
+      policyIds: [],
       readAt: 1,
     };
+    const option = {access: {kind: 'deny'}, label: {kind: 'deny'}, disabled: false} as const;
     const fixture = createTestPluginContext({
-      device: {domain: {clients: {settings: () => settings, apply: () => ({kind: 'unchanged'})}}},
+      device: {
+        domain: {
+          clients: {
+            settings: () => settings,
+            apply: () => ({kind: 'unchanged'}),
+            accessOptions: () => [option],
+          },
+        },
+      },
     });
     const clients = fixture.context.device.domain.clients;
     const changes = [{kind: 'name', name: 'Desk'}] as const;
@@ -113,6 +126,7 @@ describe('test clients fake', () => {
     await expect(clients.apply(settings.mac, changes)).resolves.toEqual({kind: 'unchanged'});
     await expect(clients.save()).resolves.toBeUndefined();
     expect(clients.validate(settings.mac, changes, settings)).toEqual([]);
+    expect(clients.accessOptions(settings, {segmentPolicyLabel: null})).toEqual([option]);
     expect(fixture.clients?.settingsCalls).toEqual([settings.mac]);
     expect(fixture.clients?.applyCalls).toEqual([{mac: settings.mac, changes}]);
     expect(fixture.clients?.saveCalls).toBe(1);

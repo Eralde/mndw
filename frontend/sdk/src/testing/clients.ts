@@ -1,5 +1,7 @@
 import {BehaviorSubject, type Observable, Subject, takeUntil} from 'rxjs';
 import type {
+  ClientAccessOption,
+  ClientAccessOptionsInput,
   ClientApplyResult,
   ClientChange,
   ClientIssue,
@@ -27,6 +29,11 @@ export interface TestClientsOptions {
     changes: readonly ClientChange[],
     settings: ClientSettings,
   ) => readonly ClientIssue[];
+  /** Answers `accessOptions()`. Omitted: no choices; the host's choice order is not part of the fake. */
+  readonly accessOptions?: (
+    settings: ClientSettings,
+    input?: ClientAccessOptionsInput,
+  ) => readonly ClientAccessOption[];
 }
 
 export interface TestClientsState {
@@ -187,6 +194,10 @@ export function createTestClients(
         ? Promise.reject(new Error('test device.domain.clients.apply not configured'))
         : answerPromise(() => answer(mac, changes));
     },
+    accessOptions: (
+      settings: ClientSettings,
+      input?: ClientAccessOptionsInput,
+    ): readonly ClientAccessOption[] => options?.accessOptions?.(settings, input) ?? [],
     save: (saveOptions?: {readonly signal?: AbortSignal}): Promise<void> => {
       const aborted = abortReason(signal, saveOptions?.signal);
 

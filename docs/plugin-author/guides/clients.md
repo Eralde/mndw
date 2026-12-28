@@ -121,10 +121,10 @@ when the device sent it. `NO_ANSWER` means the device reply was missing or the r
 ## Read and change client settings
 
 `settings(mac)` reads what the native client dialog edits: the registered `name`, the `fixedIp`, the `lanNetworks`
-a fixed address may use, and on an MWS controller `wifi` with the nodes and bands the client may use. `wifi` is `null`
-on a device that is not an MWS controller and for a client without a name. An empty `wifi.nodes` means every node.
-`wifi.bands` lists the segments that have a 2.4 GHz and a 5 GHz network; the choice `other` is a 6 GHz pin that
-`apply()` cannot change.
+a fixed address may use, how the client may use the internet (`access`, see the next section), and on an MWS
+controller `wifi` with the nodes and bands the client may use. `wifi` is `null` on a device that is not an MWS
+controller and for a client without a name. An empty `wifi.nodes` means every node. `wifi.bands` lists the segments
+that have a 2.4 GHz and a 5 GHz network; the choice `other` is a 6 GHz pin that `apply()` cannot change.
 
 `settings()` rejects with `ClientsReadError`: `NO_ANSWER` when the device did not answer, `UNAVAILABLE` when it refused
 a read and `SHAPE` when a reply was unusable. An invalid MAC rejects with `ClientActionError` `INVALID_MAC`.
@@ -154,6 +154,7 @@ export function renameAndFix(name: string, ip: string): readonly ClientChange[] 
 | `{kind: 'fixed-ip', ip}` | Fixes the address; `null` releases it. |
 | `{kind: 'wifi-nodes', nodes}` | Limits the client to the node cids, or `'all'` for every node. |
 | `{kind: 'wifi-band', segment, band}` | `'both'`, `'2.4'` or `'5'` for one segment. |
+| `{kind: 'access', access}` | How the client may use the internet, see below. |
 
 `validate(mac, changes, settings)` returns the issues that make `apply()` reject with `INVALID`; call it to show
 errors while the user types.
@@ -163,11 +164,13 @@ errors while the user types.
 | `NAME_INVALID` | The trimmed name is empty or longer than 64 characters. |
 | `IP_INVALID` | Not a dotted IPv4 address. |
 | `IP_OUTSIDE_SEGMENTS` | The address is in none of `settings.lanNetworks` (or is a network, broadcast or device address); the issue carries `networks`. An empty `networks` means the device's networks could not be read. |
-| `NOT_REGISTERED` | A Wi-Fi limit needs a name, or a `name` change in the same apply. |
+| `NOT_REGISTERED` | A Wi-Fi limit or an access choice needs a name, or a `name` change in the same apply. |
 | `NO_NODES` | A node list with no node. |
 | `UNKNOWN_NODE` | A cid is not in `settings.wifi.availableNodes`. |
 | `UNKNOWN_SEGMENT` | The segment has no band choice. |
 | `BAND_LOCKED` | The client is pinned to a band `apply()` cannot write. |
+| `UNKNOWN_SCHEDULE` | A schedule id is not in `settings.schedules`. |
+| `UNKNOWN_POLICY` | A policy id is not in `settings.policyIds`. |
 | `UNKNOWN_CHANGE` | A change kind or value this host does not know. |
 
 `apply(mac, changes)` validates, writes all changes and the configuration save in one batch, and reads the client list
@@ -176,7 +179,8 @@ result is one of:
 
 - `{kind: 'unchanged'}`: nothing needed writing; nothing was sent.
 - `{kind: 'written', settings, unconfirmed}`: `settings` are the settings read before the write with the changes
-  applied. `unconfirmed` lists the changes the client list does not show yet (today only a `name`); it is not an error.
+  applied. `unconfirmed` lists the changes the client list does not show yet (a `name`, or an `access` whose allowed
+  or denied state, policy or schedule the list disagrees with); it is not an error.
 - `{kind: 'written-not-reread', settings, error}`: the write and save went through, the client list read failed.
 
 `apply()` rejects with `ClientWriteError`. Its `code` is `INVALID` (with `issues`; nothing was sent), `UNSUPPORTED`
@@ -206,6 +210,75 @@ export async function saveName(clients: PluginClients, mac: string, name: string
 }
 ```
 
-In tests, `createTestPluginContext` gives `settings`, `apply` and `validate` answers through the `domain.clients`
-options (`settings`, `apply`, `validate`), and records the calls in `settingsCalls`, `applyCalls` and `saveCalls`. The
-fake does not know the host's rules: without a `validate` answer it returns no issues.
+### Internet access
+
+`settings.access` is how the client may use the internet, the one choice the native client dialog offers:
+
+| `access` | Meaning |
+| --- | --- |
+| `{kind: 'permit'}` | The default policy. |
+| `{kind: 'policy', id}` | A user policy (`Policy0`, listed in `settings.policyIds`). |
+| `{kind: 'conform'}` | As the client's segment. |
+| `{kind: 'schedule', id}` | Internet by a schedule (`schedule0`, listed in `settings.schedules`), with the default policy inside it. |
+| `{kind: 'deny'}` | No internet. |
+
+`access` is read from the device's current client list and from the saved configuration, which can lag behind a write
+by about a minute (the 120 second memory covers a write made by this page or by `domain.policies`). A client without
+a registered name always reads as "as the segment": it follows its segment. A scheduled client that the device lists
+as denied outside the hours of its schedule reads as what the saved configuration says it is, "by schedule" or "as the
+segment". `access` is `null` when the device reports the client in a form this host does not know, when it has no row
+for the client, and when the saved configuration cannot be read and the client list alone cannot tell the choices
+apart. `null` never means the default policy: show the choice as unknown and do not guess. A refused write also gives
+the access the list shows after it, or `null`. `settings.storedSchedule` is a schedule the device keeps next to a
+choice that does not use it. Every choice except "as the segment" removes it.
+
+An `access` change writes the whole choice, and it clears what the other choices use: a policy, the default policy, a
+schedule or no internet remove the schedule or policy the client had, as the native dialog does. "As the segment"
+leaves a stored schedule alone. The change is written every time it is sent, except for no internet and the same user
+policy when the client list already shows them with nothing else left in the row: the client list cannot tell "as the
+segment" from "by schedule", so those are always written. Send an `access` change only when the user picks a choice.
+A client needs a registered name first; send a `name` change in the same call for a client that has none (the name is
+written first). When one call holds two `access` changes, both are written in order and the last one counts.
+
+`accessOptions(settings, {policies, segmentPolicyLabel})` lists the choices in the order the native dialog uses: as the
+segment, default policy, by schedule, no internet, then each user policy of the device. Both parts of the second
+argument are optional. It returns data only; each entry has the `access` to send, a `label` that says which choice it
+is (`segment`, `default`, `schedule`, `deny` or `policy`, with the policy label as `text`) and `disabled`. Word the
+labels yourself, and use a default branch: later hosts may add kinds. `policies` is the snapshot of `domain.policies`,
+for the policy labels, and `segmentPolicyLabel` the label of the policy the client's segment uses. Every entry is
+disabled when the client's access is unknown or `domain.policies` cannot write the client hosts; "by schedule" is
+disabled, with a `null` access, when the device has no schedule. The schedule it offers is the client's own, else the
+stored one, else the first, so send the option's `access` as it is.
+
+```ts
+import type {
+  ClientAccessOption,
+  ClientChange,
+  ClientSettings,
+  PluginClients,
+  PolicySnapshot,
+} from '@mndw/sdk';
+
+export function accessChoices(
+  clients: PluginClients,
+  settings: ClientSettings,
+  policies: PolicySnapshot | null,
+): readonly ClientAccessOption[] {
+  return clients.accessOptions(settings, {policies}).filter((option) => !option.disabled);
+}
+
+export function bySchedule(clients: PluginClients, settings: ClientSettings): readonly ClientChange[] {
+  const option = clients.accessOptions(settings).find(({label}) => label.kind === 'schedule');
+
+  return option?.access == null ? [] : [{kind: 'access', access: option.access}];
+}
+
+export function noInternet(): readonly ClientChange[] {
+  return [{kind: 'access', access: {kind: 'deny'}}];
+}
+```
+
+In tests, `createTestPluginContext` gives `settings`, `apply`, `validate` and `accessOptions` answers through the
+`domain.clients` options of the same names, and records the calls in `settingsCalls`, `applyCalls` and `saveCalls`.
+The fake does not know the host's rules: without a `validate` answer it returns no issues, and without an
+`accessOptions` answer it lists no choice.

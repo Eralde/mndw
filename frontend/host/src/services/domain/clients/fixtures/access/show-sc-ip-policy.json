@@ -1,0 +1,4 @@
+{
+  "Policy0": {"description": "Work", "permit": [{"interface": "GigabitEthernet1", "enabled": true}]},
+  "Policy1": {"description": "Guests", "multipath": true}
+}

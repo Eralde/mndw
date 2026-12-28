@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import {spawn, spawnSync} from 'node:child_process';
+import {type SpawnSyncReturns, spawn, spawnSync} from 'node:child_process';
 import {describe, expect, it} from 'vitest';
 
 interface CleanupFixture {
@@ -192,7 +192,7 @@ const createFixture = (options: FixtureOptions = {}): CleanupFixture => {
 const runCleanup = (
   fixture: CleanupFixture,
   args: string[] = ['--yes'],
-): ReturnType<typeof spawnSync> => {
+): SpawnSyncReturns<string> => {
   return spawnSync('/bin/sh', [fixture.scriptPath, ...args], {env: fixture.env, encoding: 'utf8'});
 };
 
@@ -200,7 +200,7 @@ const shellQuote = (value: string): string => {
   return `'${value.replace(/'/g, '\'\\\'\'')}'`;
 };
 
-const runInteractive = (fixture: CleanupFixture, input: string): ReturnType<typeof spawnSync> => {
+const runInteractive = (fixture: CleanupFixture, input: string): SpawnSyncReturns<string> => {
   const command = ['/bin/sh', fixture.scriptPath].map(shellQuote).join(' ');
 
   if (process.platform === 'darwin') {

@@ -153,10 +153,6 @@ function parseStaticIp(raw: unknown, mac: string): string | null {
   return typeof ip === 'string' && ip.trim() !== '' ? ip : null;
 }
 
-export function parseClientStaticIp(raw: unknown, mac: string): string | null {
-  return parseStaticIp(raw, normalizeMac(mac));
-}
-
 function parsePortRoles(raw: unknown): NodeEditPortRole[] {
   const source = record(raw);
   const entries = Array.isArray(source.port)

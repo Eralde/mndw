@@ -1,112 +1,85 @@
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {signal} from '@angular/core';
+import {TestBed} from '@angular/core/testing';
+import type {ClientSettings} from '@mndw/sdk';
+import {beforeEach, describe, expect, it} from 'vitest';
 import type {MwsNode} from '../../domain/mws/mws.types';
-import {
-  type ClientLimitsSnapshot,
-  abortableDelay,
-  buildLimitNodes,
-  limitsMatch,
-  sameValues,
-  snapshotSelectedCids,
-} from './client-limits.store';
+import {MwsDataService} from '../../services/mws-data.service';
+import {DEVICE_INTERFACES} from '../../tokens';
+import {ClientLimitsStore} from './client-limits.store';
 
-const CONTROLLER_CID = '11111111-aaaa-4bbb-8ccc-0000000000c0';
-const EXTENDER_CID = '11111111-aaaa-4bbb-8ccc-000000000001';
-const STALE_CID = '11111111-aaaa-4bbb-8ccc-000000000099';
+const A = '11111111-aaaa-4bbb-8ccc-0000000000c0';
+const B = '11111111-aaaa-4bbb-8ccc-000000000001';
+const C = '11111111-aaaa-4bbb-8ccc-000000000002';
 
-function makeNode(overrides: Partial<MwsNode> = {}): MwsNode {
+function settingsOf(nodes: string[], available: string[], bands = [{segment: 'Bridge0', choice: 'both' as const}]) {
   return {
-    id: 'node',
-    cid: null,
-    name: 'Node',
-    model: null,
-    ip: null,
-    mac: '02:7d:4a:91:c3:01',
-    isController: false,
-    isOnline: true,
-    fw: null,
-    fwAvailable: null,
-    system: null,
-    backhaul: null,
-    parent: null,
-    children: [],
-    clients: [],
-    dualBand: false,
-    hwId: null,
-    ports: [],
-    fwUpdateAvailable: false,
-    fwUpdateSandboxes: [],
-    wirelessBands: [],
-    deviceErrors: [],
-    deleted: false,
-    capabilities: {},
-    hasModem: false,
-    ...overrides,
-  };
+    name: 'Phone',
+    lanNetworks: [],
+    wifi: {nodes, availableNodes: available.map((cid) => ({cid, mac: null})), bands},
+  } as unknown as ClientSettings;
 }
 
-function makeSnapshot(storedCids: string[]): ClientLimitsSnapshot {
-  return {
-    controllerCid: CONTROLLER_CID,
-    nodes: [
-      {cid: CONTROLLER_CID, name: 'Controller', mac: '02:7d:4a:91:c3:01', isOnline: true},
-      {cid: EXTENDER_CID, name: 'Extender', mac: '02:7d:4a:91:c3:10', isOnline: true},
-    ],
-    storedCids,
-    restrictions: [],
-  };
-}
+describe('ClientLimitsStore', () => {
+  let store: ClientLimitsStore;
 
-describe('client limits state functions', () => {
-  afterEach(() => {
-    vi.useRealTimers();
-  });
-
-  it('builds controller-first node rows and ignores deleted nodes', () => {
-    const deleted = makeNode({cid: STALE_CID, deleted: true});
-    const extender = makeNode({
-      cid: EXTENDER_CID,
-      name: 'Extender',
-      mac: '02:7d:4a:91:c3:10',
-      children: [{type: 'wired', node: deleted}],
+  beforeEach(() => {
+    TestBed.resetTestingModule();
+    TestBed.configureTestingModule({
+      providers: [
+        ClientLimitsStore,
+        {provide: MwsDataService, useValue: {roots: signal<MwsNode[]>([])}},
+        {provide: DEVICE_INTERFACES, useValue: {}},
+      ],
     });
-    const controller = makeNode({isController: true, name: 'Controller'});
 
-    expect(buildLimitNodes(CONTROLLER_CID, [extender, controller])).toEqual([
-      {cid: CONTROLLER_CID, name: 'Controller', mac: '02:7d:4a:91:c3:01', isOnline: true},
-      {cid: EXTENDER_CID, name: 'Extender', mac: '02:7d:4a:91:c3:10', isOnline: true},
-    ]);
+    store = TestBed.inject(ClientLimitsStore);
   });
 
-  it('defaults to all live nodes when zone has no entries and drops stale cids from selection', () => {
-    expect(snapshotSelectedCids(makeSnapshot([]))).toEqual([CONTROLLER_CID, EXTENDER_CID]);
-    expect(snapshotSelectedCids(makeSnapshot([EXTENDER_CID, STALE_CID]))).toEqual([EXTENDER_CID]);
+  it('picks every node for a client with no entry, and the live nodes among its entries otherwise', () => {
+    store.use(settingsOf([], [A, B, C]), false);
+
+    expect(store.selectedNodeCids()).toEqual([A, B, C]);
+
+    store.use(settingsOf([C, 'gone'], [A, B, C.toUpperCase()]), false);
+
+    expect(store.selectedNodeCids()).toEqual([C.toUpperCase()]);
   });
 
-  it('matches selected live node cids independent of order', () => {
-    const expected = {zone: [EXTENDER_CID, CONTROLLER_CID], bands: new Map()};
+  it('follows a new reading for a choice nobody touched, and keeps a touched one without the nodes that are gone', () => {
+    store.use(settingsOf([], [A, B]), false);
+    store.use(settingsOf([], [A, B, C]), true);
 
-    expect(limitsMatch(makeSnapshot([CONTROLLER_CID, EXTENDER_CID]), expected, '02:7d:4a:91:c3:43')).toBe(true);
-    expect(limitsMatch(makeSnapshot([CONTROLLER_CID]), expected, '02:7d:4a:91:c3:43')).toBe(false);
+    expect(store.selectedNodeCids()).toEqual([A, B, C]);
+
+    store.setNodeChecked(B, false);
+    store.use(settingsOf([], [A, C]), true);
+
+    expect(store.selectedNodeCids()).toEqual([A, C]);
   });
 
-  it('compares cid lists without treating duplicates as equal', () => {
-    expect(sameValues([CONTROLLER_CID, EXTENDER_CID], [EXTENDER_CID, CONTROLLER_CID])).toBe(true);
-    expect(sameValues([CONTROLLER_CID, CONTROLLER_CID], [CONTROLLER_CID, EXTENDER_CID])).toBe(false);
-    expect(sameValues([CONTROLLER_CID, CONTROLLER_CID, EXTENDER_CID], [CONTROLLER_CID, EXTENDER_CID, EXTENDER_CID]))
-      .toBe(false);
+  it('keeps "every node" as every node when one joined after the person allowed them all', () => {
+    store.use(settingsOf([A], [A, B]), false);
+    store.allowAllNodes();
+    store.use(settingsOf([A], [A, B, C]), true);
+
+    expect(store.selectedNodeCids()).toEqual([A, B, C]);
   });
 
-  it('removes the abort listener when the retry delay expires', async () => {
-    vi.useFakeTimers();
+  it('keeps a band pick the reading does not agree with, and drops one it now shows', () => {
+    store.use(settingsOf([], [A, B]), false);
+    store.setBandValue('Bridge0', '5');
+    store.use(settingsOf([], [A, B], [{segment: 'Bridge0', choice: 'both'}]), true);
 
-    const controller = new AbortController();
-    const removeListener = vi.spyOn(controller.signal, 'removeEventListener');
-    const delay = abortableDelay(2_000, controller.signal);
+    expect(store.changes()).toEqual([{kind: 'wifi-band', segment: 'Bridge0', band: '5'}]);
 
-    await vi.advanceTimersByTimeAsync(2_000);
-    await delay;
+    store.use(settingsOf([], [A, B], [{segment: 'Bridge0', choice: '5' as never}]), true);
 
-    expect(removeListener).toHaveBeenCalledOnce();
-    expect(removeListener).toHaveBeenCalledWith('abort', expect.any(Function));
+    expect(store.changes()).toEqual([]);
+
+    store.setBandValue('Bridge0', '2.4');
+    store.use(settingsOf([], [A, B], [{segment: 'Bridge0', choice: 'other' as never}]), true);
+
+    expect(store.changes()).toEqual([]);
+    expect(store.bandValue('Bridge0')).toBe('other');
   });
 });

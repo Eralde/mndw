@@ -1,49 +1,20 @@
 import {Injectable, computed, inject, signal} from '@angular/core';
-import {type PluginRciManager, RciResponseHelper} from '@mndw/sdk';
-import {
-  type ClientBandChoice,
-  type ClientZoneEntry,
-  type MacBandRestriction,
-  type WritableClientBandChoice,
-  clientBandChoice,
-  dualBandSegments,
-  parseControllerCid,
-  parseMacBandRestrictions,
-  parseZoneEntries,
-  zoneCidsForMac,
-} from '../../api/client-wifi-limits';
+import type {ClientBandChoice, ClientChange, ClientSettings, PluginInterfaceSource} from '@mndw/sdk';
 import {nodeEditInterfaceEntries} from '../../api/node-edit-state';
 import type {MwsNode} from '../../domain/mws/mws.types';
 import {MwsDataService} from '../../services/mws-data.service';
-import {type ClientSettingsChanges, type MwsWriteResult} from '../../services/mws-write.service';
-import {WlanConfigStore} from '../../services/wlan-config.store';
-import {RCI_MANAGER} from '../../tokens';
+import {DEVICE_INTERFACES} from '../../tokens';
 
 export type ClientLimitsLoadState = 'loading' | 'ready' | 'error';
+export type WritableBand = Exclude<ClientBandChoice, 'other'>;
+
+type Wifi = NonNullable<ClientSettings['wifi']>;
 
 export interface ClientLimitNode {
   cid: string;
   name: string;
-  mac: string;
+  mac: string | null;
   isOnline: boolean;
-}
-
-export interface ClientLimitsSnapshot {
-  controllerCid: string | null;
-  nodes: ClientLimitNode[];
-  storedCids: string[];
-  restrictions: MacBandRestriction[];
-}
-
-export interface ClientLimitsRead {
-  state: ClientLimitsLoadState;
-  snapshot: ClientLimitsSnapshot | null;
-  segmentLabels: Map<string, string>;
-}
-
-export interface ExpectedClientLimits {
-  zone: readonly string[] | null;
-  bands: ReadonlyMap<string, WritableClientBandChoice>;
 }
 
 export interface ClientBandSegment {
@@ -52,103 +23,32 @@ export interface ClientBandSegment {
   choice: ClientBandChoice;
 }
 
-const CLIENT_LIMITS_RECONCILE_RETRY_DELAY_MS = 2_000;
+/** How long a `show interface` read of the host stays good for the segment names. */
+const SEGMENT_LABELS_MAX_AGE_MS = 60_000;
 
-export function abortableDelay(milliseconds: number, abortSignal: AbortSignal): Promise<void> {
-  if (abortSignal.aborted) {
-    return Promise.resolve();
-  }
+const lower = (values: readonly string[]): Set<string> => new Set(values.map((value) => value.toLowerCase()));
 
-  return new Promise((resolve) => {
-    const timer: {handle: ReturnType<typeof setTimeout> | null} = {handle: null};
-    const onAbort = (): void => {
-      if (timer.handle !== null) {
-        clearTimeout(timer.handle);
-      }
+function sameSet(left: readonly string[], right: readonly string[]): boolean {
+  const first = lower(left);
+  const second = lower(right);
 
-      abortSignal.removeEventListener('abort', onAbort);
-      resolve();
-    };
-
-    timer.handle = setTimeout(
-      () => {
-        abortSignal.removeEventListener('abort', onAbort);
-        resolve();
-      },
-      milliseconds,
-    );
-
-    abortSignal.addEventListener('abort', onAbort, {once: true});
-  });
+  return first.size === second.size && [...first].every((value) => second.has(value));
 }
 
-export function sameValues(left: readonly string[], right: readonly string[]): boolean {
-  if (left.length !== right.length) {
-    return false;
-  }
-
-  const counts = new Map<string, number>();
-
-  for (const value of left) {
-    counts.set(value, (counts.get(value) ?? 0) + 1);
-  }
-
-  for (const value of right) {
-    const count = counts.get(value);
-
-    if (count === undefined) {
-      return false;
-    }
-
-    if (count === 1) {
-      counts.delete(value);
-    } else {
-      counts.set(value, count - 1);
-    }
-  }
-
-  return counts.size === 0;
-}
-
-export function snapshotSelectedCids(snapshot: ClientLimitsSnapshot | null): string[] {
-  if (snapshot?.controllerCid === null || snapshot === null) {
+/** The nodes the client may use: every node when it has no entry, else the live nodes among its entries. */
+function selectedOf(wifi: Wifi | null): string[] {
+  if (wifi === null) {
     return [];
   }
 
-  const nodeCids = snapshot.nodes.map(({cid}) => cid);
+  const stored = lower(wifi.nodes);
 
-  if (snapshot.storedCids.length === 0) {
-    return nodeCids;
-  }
-
-  const stored = new Set(snapshot.storedCids);
-
-  return nodeCids.filter((cid) => stored.has(cid));
+  return wifi.availableNodes
+    .map(({cid}) => cid)
+    .filter((cid) => stored.size === 0 || stored.has(cid.toLowerCase()));
 }
 
-export function limitsMatch(
-  limits: ClientLimitsSnapshot | null,
-  expected: ExpectedClientLimits,
-  mac: string,
-): boolean {
-  if (limits?.controllerCid === null || limits === null) {
-    return expected.zone === null && expected.bands.size === 0;
-  }
-
-  if (expected.zone !== null && !sameValues(snapshotSelectedCids(limits), expected.zone)) {
-    return false;
-  }
-
-  for (const [segment, choice] of expected.bands) {
-    if (clientBandChoice(limits.restrictions, segment, mac) !== choice) {
-      return false;
-    }
-  }
-
-  return true;
-}
-
-export function buildLimitNodes(controllerCid: string, roots: readonly MwsNode[]): ClientLimitNode[] {
+function topologyRows(roots: readonly MwsNode[]): MwsNode[] {
   const rows: MwsNode[] = [];
   const visit = (node: MwsNode): void => {
     if (node.deleted) {
@@ -157,244 +57,185 @@ export function buildLimitNodes(controllerCid: string, roots: readonly MwsNode[]
 
     rows.push(node);
 
-    for (const child of node.children) {
-      visit(child.node);
-    }
+    node.children.forEach((child) => visit(child.node));
   };
 
-  for (const root of roots) {
-    visit(root);
-  }
+  roots.forEach(visit);
 
-  rows.sort((left, right) => Number(right.isController) - Number(left.isController));
-
-  return rows.flatMap((node) => {
-    const cid = node.isController ? controllerCid : node.cid;
-
-    return cid === null || cid === ''
-      ? []
-      : [{cid, name: node.name, mac: node.mac, isOnline: node.isOnline}];
-  });
+  return rows;
 }
 
-export function expectedClientLimits(changes: ClientSettingsChanges): ExpectedClientLimits {
-  return {
-    zone: changes.zone?.chosen ?? null,
-    bands: new Map((changes.bands ?? []).map(({segment, next}) => [segment, next])),
-  };
-}
-
-function isStaleZoneDelete(step: string, currentCids: ReadonlySet<string>): boolean {
-  return step.startsWith('zone-delete-') && !currentCids.has(step.slice('zone-delete-'.length));
-}
-
-export function failedStaleDelete(result: MwsWriteResult, currentCids: ReadonlySet<string>): boolean {
-  return result.steps.some((step) => !step.ok && isStaleZoneDelete(step.step, currentCids));
-}
-
-export function staleDeleteOnlyFailure(result: MwsWriteResult, currentCids: ReadonlySet<string>): boolean {
-  const failedSteps = result.steps.filter(({ok}) => !ok);
-
-  return failedSteps.length > 0 && failedSteps.every(({step}) => isStaleZoneDelete(step, currentCids));
-}
-
-function record(value: unknown): Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : {};
-}
-
-function responseHasErrors(value: unknown): boolean {
-  return Array.isArray(value)
-    ? RciResponseHelper.hasErrors(value as Record<string, unknown>[])
-    : RciResponseHelper.hasErrors(record(value));
-}
-
+/**
+ * The state of the Wi-Fi limits part of the client drawer: which nodes and bands the person picked, and the
+ * `ClientChange`s that follow from it. What is stored comes from `clients.settings()`; the drawer hands each new
+ * reading in through `use()`.
+ */
 @Injectable()
 export class ClientLimitsStore {
-  private readonly rci = inject<PluginRciManager>(RCI_MANAGER);
   private readonly data = inject(MwsDataService);
-  private readonly wlanConfig = inject(WlanConfigStore);
-  private readonly currentMac = signal('');
-  private readonly segmentLabels = signal(new Map<string, string>());
+  private readonly interfaces = inject<PluginInterfaceSource>(DEVICE_INTERFACES);
+  private readonly settings = signal<ClientSettings | null>(null);
+  private readonly interfaceLabels = signal<ReadonlyMap<string, string>>(new Map());
+  private readonly reloading = signal(true);
+  private readonly failed = signal(false);
+  private labelsRead = false;
+  private labelsReading = false;
 
-  public readonly state = signal<ClientLimitsLoadState>('loading');
-  public readonly snapshot = signal<ClientLimitsSnapshot | null>(null);
   public readonly selectedNodeCids = signal<string[]>([]);
-  public readonly bandDrafts = signal<Record<string, WritableClientBandChoice>>({});
-  public readonly nodes = computed(() => {
-    const snapshot = this.snapshot();
+  public readonly bandDrafts = signal<Record<string, WritableBand>>({});
+  public readonly wifi = computed(() => this.settings()?.wifi ?? null);
+  public readonly nodes = computed<ClientLimitNode[]>(() => {
+    const rows = topologyRows(this.data.roots());
+    const rowOf = ({cid, mac}: {cid: string; mac: string | null}): MwsNode | undefined =>
+      rows.find((row) => mac !== null && row.mac.toLowerCase() === mac)
+        ?? rows.find((row) => !row.isController && row.cid?.toLowerCase() === cid.toLowerCase());
 
-    if (snapshot === null) {
-      return [];
+    return (this.wifi()?.availableNodes ?? [])
+      .map((node) => ({node, row: rowOf(node)}))
+      .map((entry) => ({...entry, order: entry.row === undefined ? rows.length : rows.indexOf(entry.row)}))
+      .sort((left, right) => left.order - right.order)
+      .map(({node, row}) => ({
+        cid: node.cid,
+        name: row?.name ?? node.mac ?? node.cid,
+        mac: node.mac,
+        isOnline: row?.isOnline ?? false,
+      }));
+  });
+  public readonly hasMultipleNodes = computed(() => (this.wifi()?.availableNodes.length ?? 0) > 1);
+  /** The section is hidden when the client is not registered or the device has no Wi-Fi limits to offer. */
+  public readonly state = computed<ClientLimitsLoadState>(() => {
+    if (this.reloading()) {
+      return 'loading';
     }
 
-    const liveNodes = snapshot.controllerCid === null
-      ? []
-      : buildLimitNodes(snapshot.controllerCid, this.data.roots());
-    const onlineByCid = new Map(liveNodes.map(({cid, isOnline}) => [cid, isOnline]));
+    const registered = (this.settings()?.name ?? null) !== null;
 
-    return snapshot.nodes.map((node) => ({...node, isOnline: onlineByCid.get(node.cid) ?? false}));
-  });
-  public readonly hasMultipleNodes = computed(() => {
-    const snapshot = this.snapshot();
-
-    return snapshot !== null && snapshot.controllerCid !== null && snapshot.nodes.length > 1;
+    return this.failed() || (registered && this.wifi() === null && this.topologyNodeCount() > 1) ? 'error' : 'ready';
   });
   public readonly bandSegments = computed<ClientBandSegment[]>(() => {
-    const snapshot = this.snapshot();
-    const mac = this.currentMac();
+    const labels = new Map([
+      ...(this.settings()?.lanNetworks ?? []).flatMap(({segment, description}) =>
+        description === null || description === '' ? [] : [[segment, description] as const]
+      ),
+      ...this.interfaceLabels(),
+    ]);
 
-    if (snapshot === null || mac === '') {
-      return [];
-    }
-
-    return dualBandSegments(this.wlanConfig.security()?.networks ?? []).map((id) => ({
-      id,
-      label: this.segmentLabels().get(id) ?? id,
-      choice: clientBandChoice(snapshot.restrictions, id, mac),
+    return (this.wifi()?.bands ?? []).map(({segment, choice}) => ({
+      id: segment,
+      label: labels.get(segment) ?? segment,
+      choice,
     }));
   });
   public readonly multipleSegments = computed(() => this.bandSegments().length > 1);
-  public readonly hasChanges = computed(() => {
-    const changes = this.changes();
+  public readonly hasStaleZoneEntries = computed(() => {
+    const live = lower(this.wifi()?.availableNodes.map(({cid}) => cid) ?? []);
 
-    return changes.zone !== undefined || (changes.bands?.length ?? 0) > 0;
+    return (this.wifi()?.nodes ?? []).some((cid) => !live.has(cid.toLowerCase()));
   });
 
-  public applyInitialRead(mac: string, read: ClientLimitsRead | null): void {
-    this.currentMac.set(mac);
+  public use(settings: ClientSettings | null, keepDrafts: boolean): void {
+    const previous = this.wifi();
+    const picked = this.selectedNodeCids();
+    const wasUntouched = sameSet(picked, selectedOf(previous));
+    const wasEveryNode = sameSet(picked, previous?.availableNodes.map(({cid}) => cid) ?? []);
+    const draftBands = this.bandDrafts();
 
-    if (read === null) {
-      this.applyRead({state: 'ready', snapshot: null, segmentLabels: new Map()});
+    this.settings.set(settings);
+    this.reloading.set(false);
+    this.failed.set(false);
+
+    const next = this.wifi();
+    const live = lower(next?.availableNodes.map(({cid}) => cid) ?? []);
+
+    if (!keepDrafts || previous === null) {
+      this.clearDraftsToSnapshot();
 
       return;
     }
 
-    this.applyRead(read);
+    // Every node picked stays "every node" when one joined since: nobody chose to shut the client out of it.
+    this.selectedNodeCids.set(
+      wasUntouched
+        ? selectedOf(next)
+        : wasEveryNode
+        ? (next?.availableNodes.map(({cid}) => cid) ?? [])
+        : picked.filter((cid) => live.has(cid.toLowerCase())),
+    );
+    this.bandDrafts.set(Object.fromEntries(
+      Object.entries(draftBands).filter(([segment, band]) => {
+        const was = previous.bands.find((entry) => entry.segment === segment)?.choice;
+        const now = next?.bands.find((entry) => entry.segment === segment)?.choice;
+
+        return band !== was && now !== undefined && now !== 'other';
+      }),
+    ));
   }
 
-  public setLoading(reset: boolean): void {
-    this.state.set('loading');
-
-    if (reset) {
-      this.snapshot.set(null);
-      this.selectedNodeCids.set([]);
-      this.bandDrafts.set({});
-    }
+  public setLoading(): void {
+    this.reloading.set(true);
   }
 
   public setError(): void {
-    this.state.set('error');
-    this.snapshot.set(null);
-    this.selectedNodeCids.set([]);
-    this.bandDrafts.set({});
+    this.reloading.set(false);
+    this.failed.set(true);
   }
 
-  public parseInitialRead(responses: unknown[], interfaceAnswer: unknown, mac: string): ClientLimitsRead {
-    const segmentLabels = this.segmentLabelsFrom(interfaceAnswer);
-
-    return {...this.parseLimitsRead(responses, mac), segmentLabels};
+  /** True when there are two or more segments and their names have not been read yet. */
+  public needsSegmentLabels(): boolean {
+    return this.multipleSegments() && !this.labelsRead && !this.labelsReading;
   }
 
-  public async reload(mac: string, abortSignal: AbortSignal): Promise<void> {
-    this.currentMac.set(mac);
-    this.state.set('loading');
+  /** The names of the segments in `show interface`: the client's own networks do not list the other segments. */
+  public async readSegmentLabels(abort: AbortSignal): Promise<void> {
+    this.labelsReading = true;
 
     try {
-      const read = await this.readClientLimits(mac, abortSignal);
+      const replies = await this.interfaces.refresh({maxAgeMs: SEGMENT_LABELS_MAX_AGE_MS, signal: abort});
 
-      if (!abortSignal.aborted) {
-        this.applyRead(read);
-      }
+      this.interfaceLabels.set(
+        new Map(
+          nodeEditInterfaceEntries(replies.show).flatMap(({id, source}) => {
+            const description = typeof source.description === 'string' ? source.description.trim() : '';
+
+            return source.type === 'Bridge' && description !== '' ? [[id, description] as const] : [];
+          }),
+        ),
+      );
+
+      this.labelsRead = true;
     } catch {
-      if (!abortSignal.aborted) {
-        this.setError();
-      }
+      // The segments keep the names of the client's own networks, or their ids.
+    } finally {
+      this.labelsReading = false;
     }
   }
 
-  public async reloadAfterSave(
-    mac: string,
-    abortSignal: AbortSignal,
-    expected: ExpectedClientLimits,
-    initialRead: ClientLimitsRead | null,
-  ): Promise<boolean> {
-    this.currentMac.set(mac);
+  public changes(): ClientChange[] {
+    const wifi = this.wifi();
 
-    if (initialRead === null) {
-      this.applyInitialRead(mac, null);
-
-      return true;
+    if (wifi === null || this.state() !== 'ready' || !this.hasMultipleNodes()) {
+      return [];
     }
 
-    this.applyRead(initialRead);
+    const changes: ClientChange[] = [];
+    const selected = this.selectedNodeCids();
 
-    if (abortSignal.aborted) {
-      return false;
+    if (this.hasStaleZoneEntries() || !sameSet(selected, selectedOf(wifi))) {
+      changes.push({
+        kind: 'wifi-nodes',
+        nodes: sameSet(selected, wifi.availableNodes.map(({cid}) => cid)) ? 'all' : selected,
+      });
     }
 
-    if (expected.zone === null && expected.bands.size === 0) {
-      return true;
-    }
+    for (const {id, choice} of this.bandSegments()) {
+      const next = this.bandDrafts()[id] ?? choice;
 
-    if (limitsMatch(initialRead.snapshot, expected, mac)) {
-      return true;
-    }
-
-    try {
-      await abortableDelay(CLIENT_LIMITS_RECONCILE_RETRY_DELAY_MS, abortSignal);
-
-      if (abortSignal.aborted) {
-        return false;
+      if (choice !== 'other' && next !== choice) {
+        changes.push({kind: 'wifi-band', segment: id, band: next});
       }
-
-      const retry = await this.readClientLimits(mac, abortSignal);
-
-      if (abortSignal.aborted) {
-        return false;
-      }
-
-      this.applyRead(retry);
-
-      return limitsMatch(retry.snapshot, expected, mac);
-    } catch {
-      if (!abortSignal.aborted) {
-        this.setError();
-      }
-
-      return false;
-    }
-  }
-
-  public changes(): Pick<ClientSettingsChanges, 'zone' | 'bands'> {
-    const snapshot = this.snapshot();
-
-    if (this.state() !== 'ready' || !this.hasMultipleNodes() || snapshot === null) {
-      return {};
-    }
-
-    const changes: Pick<ClientSettingsChanges, 'zone' | 'bands'> = {};
-
-    if (this.zoneDirty(snapshot)) {
-      changes.zone = {
-        stored: snapshot.storedCids,
-        chosen: this.selectedNodeCids(),
-        nodes: snapshot.nodes.map(({cid}) => cid),
-      };
-    }
-
-    const bands = this.bandChanges();
-
-    if (bands.length > 0) {
-      changes.bands = bands;
     }
 
     return changes;
-  }
-
-  public noNodesSelected(): boolean {
-    return this.state() === 'ready' && this.hasMultipleNodes() && this.selectedNodeCids().length === 0;
   }
 
   public nodeChecked(cid: string): boolean {
@@ -414,19 +255,7 @@ export class ClientLimitsStore {
   }
 
   public allowAllNodes(): void {
-    this.selectedNodeCids.set(this.snapshot()?.nodes.map(({cid}) => cid) ?? []);
-  }
-
-  public hasStaleZoneEntries(): boolean {
-    const snapshot = this.snapshot();
-
-    if (snapshot === null) {
-      return false;
-    }
-
-    const nodeCids = new Set(snapshot.nodes.map(({cid}) => cid));
-
-    return snapshot.storedCids.some((cid) => !nodeCids.has(cid));
+    this.selectedNodeCids.set(this.wifi()?.availableNodes.map(({cid}) => cid) ?? []);
   }
 
   public bandValue(segment: string): ClientBandChoice {
@@ -434,122 +263,17 @@ export class ClientLimitsStore {
   }
 
   public setBandValue(segment: string, value: string): void {
-    if (value !== 'both' && value !== '0' && value !== '1') {
-      return;
+    if (value === 'both' || value === '2.4' || value === '5') {
+      this.bandDrafts.set({...this.bandDrafts(), [segment]: value});
     }
-
-    this.bandDrafts.set({...this.bandDrafts(), [segment]: value});
   }
 
   public clearDraftsToSnapshot(): void {
-    this.selectedNodeCids.set(snapshotSelectedCids(this.snapshot()));
+    this.selectedNodeCids.set(selectedOf(this.wifi()));
     this.bandDrafts.set({});
   }
 
-  public failedStaleDelete(result: MwsWriteResult): boolean {
-    const currentCids = new Set(this.snapshot()?.nodes.map(({cid}) => cid) ?? []);
-
-    return failedStaleDelete(result, currentCids);
-  }
-
-  public staleDeleteOnlyFailure(result: MwsWriteResult): boolean {
-    const currentCids = new Set(this.snapshot()?.nodes.map(({cid}) => cid) ?? []);
-
-    return staleDeleteOnlyFailure(result, currentCids);
-  }
-
-  private applyRead(read: ClientLimitsRead): void {
-    this.segmentLabels.set(read.segmentLabels);
-    this.state.set(read.state);
-    this.snapshot.set(read.snapshot);
-    this.selectedNodeCids.set(snapshotSelectedCids(read.snapshot));
-    this.bandDrafts.set({});
-  }
-
-  private async readClientLimits(mac: string, abortSignal: AbortSignal): Promise<ClientLimitsRead> {
-    const responses = await this.rci.query(
-      [
-        {path: 'show.sc.mws.zone'},
-        {path: 'show.sc.interface'},
-        {path: 'show.identification'},
-      ],
-      {signal: abortSignal},
-    );
-
-    return Array.isArray(responses)
-      ? {...this.parseLimitsRead(responses, mac), segmentLabels: this.segmentLabels()}
-      : {state: 'error', snapshot: null, segmentLabels: this.segmentLabels()};
-  }
-
-  private parseLimitsRead(responses: unknown[], mac: string): Omit<ClientLimitsRead, 'segmentLabels'> {
-    if (responses.length < 3) {
-      return {state: 'error', snapshot: null};
-    }
-
-    const [zone, interfaces, identification] = responses;
-
-    if (identification === undefined || responseHasErrors(identification)) {
-      return {state: 'error', snapshot: null};
-    }
-
-    try {
-      const controllerCid = parseControllerCid(identification);
-
-      if (controllerCid === null) {
-        return {state: 'ready', snapshot: {controllerCid: null, nodes: [], storedCids: [], restrictions: []}};
-      }
-
-      if (
-        zone === undefined
-        || interfaces === undefined
-        || responseHasErrors(zone)
-        || responseHasErrors(interfaces)
-      ) {
-        return {state: 'error', snapshot: null};
-      }
-
-      const entries: ClientZoneEntry[] = parseZoneEntries(zone);
-
-      return {
-        state: 'ready',
-        snapshot: {
-          controllerCid,
-          nodes: buildLimitNodes(controllerCid, this.data.roots()),
-          storedCids: zoneCidsForMac(entries, mac),
-          restrictions: parseMacBandRestrictions(interfaces),
-        },
-      };
-    } catch {
-      return {state: 'error', snapshot: null};
-    }
-  }
-
-  private segmentLabelsFrom(interfaceAnswer: unknown): Map<string, string> {
-    return new Map(
-      nodeEditInterfaceEntries(interfaceAnswer)
-        .filter(({source}) => source.type === 'Bridge')
-        .map(({id, source}) => [
-          id,
-          typeof source.description === 'string' && source.description.trim() !== ''
-            ? source.description.trim()
-            : id,
-        ]),
-    );
-  }
-
-  private zoneDirty(snapshot: ClientLimitsSnapshot): boolean {
-    return this.hasStaleZoneEntries() || !sameValues(this.selectedNodeCids(), snapshotSelectedCids(snapshot));
-  }
-
-  private bandChanges(): NonNullable<ClientSettingsChanges['bands']> {
-    return this.bandSegments().flatMap(({id, choice}) => {
-      if (choice === 'other') {
-        return [];
-      }
-
-      const next = this.bandDrafts()[id] ?? choice;
-
-      return next === choice ? [] : [{segment: id, previous: choice, next}];
-    });
+  private topologyNodeCount(): number {
+    return topologyRows(this.data.roots()).length;
   }
 }

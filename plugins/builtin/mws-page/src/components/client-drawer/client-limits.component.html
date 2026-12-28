@@ -1,4 +1,4 @@
-@if (store.state() === 'error' || (store.state() === 'loading' && store.snapshot() === null)) {
+@if (store.state() === 'error' || (store.state() === 'loading' && store.wifi() === null)) {
   <section class="client-limits" [attr.aria-label]="sectionLabel()">
     @if (store.state() === 'loading') {
       <p
@@ -24,7 +24,7 @@
       class="client-limit-group"
       role="group"
       [attr.aria-labelledby]="nodeHeadingId"
-      [attr.aria-describedby]="nodeHintId"
+      [attr.aria-describedby]="noNodes() ? nodeHintId + ' ' + nodeErrorId : nodeHintId"
     >
       <h5 [id]="nodeHeadingId">{{ t('client-limits.nodes') }}</h5>
       <p class="client-limits-hint" [id]="nodeHintId">{{ t('client-limits.nodes-hint') }}</p>
@@ -53,8 +53,8 @@
         [disabled]="pending()"
         (click)="store.allowAllNodes()"
       >{{ t('client-limits.allow-all') }}</button>
-      @if (store.noNodesSelected()) {
-        <p class="settings-error" data-client-limits="none-selected" role="alert">
+      @if (noNodes()) {
+        <p class="settings-error" data-client-limits="none-selected" [id]="nodeErrorId" role="alert">
           {{ t('client-limits.none-selected') }}
         </p>
       }
@@ -81,8 +81,8 @@
                 (change)="onBandChange(segment.id, $event)"
               >
                 <mndw-option value="both">{{ t('client-limits.band-both') }}</mndw-option>
-                <mndw-option value="0">{{ t('client-limits.band-only', {band: t('edit-dialog.band-24')}) }}</mndw-option>
-                <mndw-option value="1">{{ t('client-limits.band-only', {band: t('edit-dialog.band-5')}) }}</mndw-option>
+                <mndw-option value="2.4">{{ t('client-limits.band-only', {band: t('edit-dialog.band-24')}) }}</mndw-option>
+                <mndw-option value="5">{{ t('client-limits.band-only', {band: t('edit-dialog.band-5')}) }}</mndw-option>
                 @if (segment.choice === 'other') {
                   <mndw-option value="other">{{ t('client-limits.band-other') }}</mndw-option>
                 }

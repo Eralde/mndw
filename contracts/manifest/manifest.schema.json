@@ -124,7 +124,6 @@
                   "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
                 },
                 "routes": {
-                  "default": [],
                   "description": "HTTP routes. May be empty or absent only when removeCommand is declared.",
                   "type": "array",
                   "items": {
@@ -139,15 +138,7 @@
                         "const": "http"
                       },
                       "method": {
-                        "type": "string",
-                        "enum": [
-                          "GET",
-                          "HEAD",
-                          "POST",
-                          "PUT",
-                          "PATCH",
-                          "DELETE"
-                        ]
+                        "type": "string"
                       },
                       "path": {
                         "type": "string"
@@ -180,16 +171,13 @@
                       "transport",
                       "method",
                       "path",
-                      "access",
                       "command"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 }
               },
               "required": [
-                "kind",
-                "routes"
+                "kind"
               ],
               "additionalProperties": false
             },
@@ -269,15 +257,7 @@
                             "const": "http"
                           },
                           "method": {
-                            "type": "string",
-                            "enum": [
-                              "GET",
-                              "HEAD",
-                              "POST",
-                              "PUT",
-                              "PATCH",
-                              "DELETE"
-                            ]
+                            "type": "string"
                           },
                           "path": {
                             "type": "string"
@@ -304,10 +284,8 @@
                           "id",
                           "transport",
                           "method",
-                          "path",
-                          "access"
-                        ],
-                        "additionalProperties": false
+                          "path"
+                        ]
                       },
                       {
                         "type": "object",
@@ -351,10 +329,8 @@
                         "required": [
                           "id",
                           "transport",
-                          "path",
-                          "access"
-                        ],
-                        "additionalProperties": false
+                          "path"
+                        ]
                       }
                     ]
                   }
@@ -537,7 +513,6 @@
                   "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
                 },
                 "routes": {
-                  "default": [],
                   "description": "HTTP routes. May be empty or absent only when removeCommand is declared.",
                   "type": "array",
                   "items": {
@@ -552,15 +527,7 @@
                         "const": "http"
                       },
                       "method": {
-                        "type": "string",
-                        "enum": [
-                          "GET",
-                          "HEAD",
-                          "POST",
-                          "PUT",
-                          "PATCH",
-                          "DELETE"
-                        ]
+                        "type": "string"
                       },
                       "path": {
                         "type": "string"
@@ -593,16 +560,13 @@
                       "transport",
                       "method",
                       "path",
-                      "access",
                       "command"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 }
               },
               "required": [
-                "kind",
-                "routes"
+                "kind"
               ],
               "additionalProperties": false
             },
@@ -682,15 +646,7 @@
                             "const": "http"
                           },
                           "method": {
-                            "type": "string",
-                            "enum": [
-                              "GET",
-                              "HEAD",
-                              "POST",
-                              "PUT",
-                              "PATCH",
-                              "DELETE"
-                            ]
+                            "type": "string"
                           },
                           "path": {
                             "type": "string"
@@ -717,10 +673,8 @@
                           "id",
                           "transport",
                           "method",
-                          "path",
-                          "access"
-                        ],
-                        "additionalProperties": false
+                          "path"
+                        ]
                       },
                       {
                         "type": "object",
@@ -764,10 +718,8 @@
                         "required": [
                           "id",
                           "transport",
-                          "path",
-                          "access"
-                        ],
-                        "additionalProperties": false
+                          "path"
+                        ]
                       }
                     ]
                   }

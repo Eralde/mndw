@@ -71,6 +71,33 @@ const localeTagSchema = z.string().min(1)
       ctx.addIssue({code: 'custom', message: `must use canonical BCP-47 spelling (${canonical})`});
     }
   });
+// The first broken rule wins, so the manifest validators of both languages report the same single message.
+const iconPathMessage = (value: string): string | undefined => {
+  // An empty segment (`assets//icon.svg`) is stored as `assets/icon.svg`, and the daemon answers 404 for the name
+  // with the empty segment, so such an icon could never load. The empty string is the one-segment case.
+  if (!safeRelativePath(value) || value.split('/').includes('')) {
+    return 'icon must be a safe relative path';
+  }
+
+  if (!value.endsWith('.svg')) {
+    return 'icon path must end with .svg';
+  }
+
+  // The daemon answers 404 for the backend folder, so a file there could never load.
+  if (value.startsWith('backend/')) {
+    return 'icon must not be inside backend/';
+  }
+
+  return undefined;
+};
+const iconPathSchema = z.string()
+  .superRefine((value, ctx) => {
+    const message = iconPathMessage(value);
+
+    if (message !== undefined) {
+      ctx.addIssue({code: 'custom', message});
+    }
+  });
 const catalogPathSchema = safeRelativePathSchema
   .refine((value) => value.endsWith('.json'), {message: 'catalog path must end with .json'});
 const i18nSchema = z.object({
@@ -414,6 +441,9 @@ const descriptionField = z.string()
   .meta({minLength: 1, maxLength: 160})
   .describe('Optional plain-text description in the plugin default language.');
 const entryField = pluginEntrySchema.describe('Relative path to the bundled entry module.');
+const iconField = iconPathSchema
+  .meta({minLength: 1})
+  .describe('Optional relative path to an SVG icon of at most 8192 bytes, outside backend/.');
 const capabilitySchema = pluginCapabilitySchema;
 const capabilitiesSchema = z.array(capabilitySchema).superRefine((capabilities, ctx) => {
   if (new Set(capabilities).size !== capabilities.length) {
@@ -492,6 +522,7 @@ const baseFields = {
   description: descriptionField.optional(),
   removalNote: removalNoteField.optional(),
   entry: entryField,
+  icon: iconField.optional(),
   capabilities: capabilitiesSchema.optional(),
   i18n: i18nSchema.optional(),
   backend: backendSchema.optional(),

@@ -281,8 +281,24 @@ describe('validateManifest behavior', () => {
     );
   });
 
-  it('rejects the removed icon field with the 0.3 removal message', () => {
-    expect(() => validateManifest({...base, icon: 'shield'})).toThrow('icon was removed in 0.3');
+  it.each([
+    ['icon-traversal.json', 'icon: icon must be a safe relative path'],
+    ['icon-dot-segment.json', 'icon: icon must be a safe relative path'],
+    ['icon-empty.json', 'icon: icon must be a safe relative path'],
+    ['icon-empty-segment.json', 'icon: icon must be a safe relative path'],
+    ['icon-uppercase-extension.json', 'icon: icon path must end with .svg'],
+    ['legacy-icon.json', 'icon: icon path must end with .svg'],
+    ['icon-in-backend.json', 'icon: icon must not be inside backend/'],
+    ['icon-not-a-string.json', 'icon: Invalid input: expected string, received null'],
+    ['page-widget-icon.json', 'widget contains unknown field "icon"'],
+  ])('rejects invalid/%s for its own icon reason', (name, message) => {
+    expect(() => validateManifest(loadFixture('invalid', name))).toThrow(message);
+  });
+
+  it.each(['widget-with-icon.json', 'page-with-icon.json'])('keeps the icon path of valid/%s', (name) => {
+    const manifest = validateManifest(loadFixture('valid', name));
+
+    expect(manifest.icon).toBe((loadFixture('valid', name) as {icon: string}).icon);
   });
 
   it.each([true, false, 'ignored', 0, null, [], {}])(

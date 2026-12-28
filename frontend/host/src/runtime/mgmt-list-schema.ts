@@ -131,6 +131,8 @@ const baseFields = {
   /** Plain-text note the plugin shows in the delete dialog; markup is never rendered. */
   removalNote: z.string().optional(),
   entry: z.string(),
+  /** Relative path to the plugin's SVG icon; the host builds the URL itself, as for `entry`. */
+  icon: z.string().optional(),
   /** Whether the plugin ships an index.css. Absent when the daemon predates the field: the host then asks for it. */
   stylesheet: z.boolean().optional(),
   source: sourceSchema,

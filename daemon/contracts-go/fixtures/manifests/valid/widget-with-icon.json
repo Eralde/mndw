@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "name": "widget-with-icon",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Widget with icon",
+  "entry": "index.js",
+  "icon": "assets/icon.svg",
+  "size": {
+    "w": 4,
+    "h": 3
+  }
+}

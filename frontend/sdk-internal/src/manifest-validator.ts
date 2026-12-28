@@ -3,7 +3,6 @@ import type {ZodIssue} from 'zod';
 
 const REMOVED_MANIFEST_KEYS: Readonly<Record<string, string>> = {
   permissions: 'permissions was renamed to capabilities in 0.3',
-  icon: 'icon was removed in 0.3',
   fixedHeight: 'fixedHeight was removed in 0.3',
 };
 

@@ -5,6 +5,7 @@
   "label": "Delta",
   "description": "Demonstrates approved RCI capabilities.",
   "entry": "index.js",
+  "icon": "icon.svg",
   "stylesheet": false,
   "source": "upload",
   "approval": "approved",

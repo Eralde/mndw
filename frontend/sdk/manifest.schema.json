@@ -48,6 +48,11 @@
           "minLength": 1,
           "description": "Relative path to the bundled entry module."
         },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional relative path to an SVG icon of at most 8192 bytes, outside backend/."
+        },
         "capabilities": {
           "type": "array",
           "items": {
@@ -436,6 +441,11 @@
           "type": "string",
           "minLength": 1,
           "description": "Relative path to the bundled entry module."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional relative path to an SVG icon of at most 8192 bytes, outside backend/."
         },
         "capabilities": {
           "type": "array",

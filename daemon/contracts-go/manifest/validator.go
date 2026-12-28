@@ -109,6 +109,7 @@ type Manifest struct {
 	Description     string
 	RemovalNote     string
 	Entry           string
+	Icon            string
 	Capabilities    []string
 	Frame           bool
 	Size            Size
@@ -128,7 +129,6 @@ var removedManifestFields = []struct {
 	reason string
 }{
 	{key: "permissions", reason: "permissions was renamed to capabilities in 0.3"},
-	{key: "icon", reason: "icon was removed in 0.3"},
 	{key: "fixedHeight", reason: "fixedHeight was removed in 0.3"},
 }
 
@@ -152,7 +152,7 @@ const gridColumns = 12
 var (
 	manifestFields = map[string]struct{}{
 		"$schema": {}, "manifestVersion": {}, "name": {}, "version": {}, "type": {}, "label": {},
-		"description": {}, "removalNote": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "size": {}, "route": {}, "widget": {}, "frame": {},
+		"description": {}, "removalNote": {}, "entry": {}, "icon": {}, "capabilities": {}, "i18n": {}, "backend": {}, "size": {}, "route": {}, "widget": {}, "frame": {},
 	}
 	sizeFields        = map[string]struct{}{"w": {}, "h": {}, "minW": {}, "minH": {}}
 	widgetBlockFields = map[string]struct{}{"size": {}}
@@ -228,6 +228,10 @@ func validateManifestFields(fields map[string]json.RawMessage) error {
 		}
 	}
 
+	if err := validateIconType(fields); err != nil {
+		return err
+	}
+
 	var manifestType Type
 
 	if err := json.Unmarshal(fields["type"], &manifestType); err == nil && manifestType == TypeWidget {
@@ -256,6 +260,20 @@ func validateManifestFields(fields map[string]json.RawMessage) error {
 		if err := validatePageWidgetFields(fields); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+func validateIconType(fields map[string]json.RawMessage) error {
+	iconData, exists := fields["icon"]
+
+	if !exists {
+		return nil
+	}
+
+	if received := jsonValueType(iconData); received != "string" {
+		return fmt.Errorf("Invalid input: expected string, received %s", received) //nolint:staticcheck // ST1005: the text must equal Zod's issue message (same corpus as the TS validator)
 	}
 
 	return nil
@@ -418,6 +436,10 @@ func validatedManifest(m wire.Manifest) *Manifest {
 		manifest.RemovalNote = *m.RemovalNote
 	}
 
+	if m.Icon != nil {
+		manifest.Icon = *m.Icon
+	}
+
 	if m.Size != nil {
 		manifest.Size = Size{W: *m.Size.W, H: *m.Size.H}
 
@@ -535,6 +557,12 @@ func validate(m *wire.Manifest, data []byte) error {
 
 	if m.Entry == nil || *m.Entry == "" || !safeRelativePath(*m.Entry) || !hasFileName(*m.Entry) {
 		return fail("entry must be a safe relative path with a file name")
+	}
+
+	if m.Icon != nil {
+		if reason := iconPathReason(*m.Icon); reason != "" {
+			return fail(reason)
+		}
 	}
 
 	if m.Description != nil && (utf8.RuneCountInString(*m.Description) < 1 || utf8.RuneCountInString(*m.Description) > 160) {
@@ -1090,6 +1118,29 @@ func validateHostFields(b *wire.Backend, fail func(string) error) error {
 
 func safeRelativePath(value string) bool {
 	return value != "" && !strings.HasPrefix(value, "/") && !strings.Contains(value, "..") && !strings.Contains(value, `\`)
+}
+
+// iconPathReason returns the message of the first icon path rule the value breaks, or "" for a good path. The order
+// and the texts equal the Zod schema's, so both validators give one verdict and one message.
+func iconPathReason(value string) string {
+	segments := strings.Split(value, "/")
+
+	// An empty segment ("assets//icon.svg") is stored as "assets/icon.svg", and the daemon answers 404 for the name
+	// with the empty segment, so such an icon could never load.
+	if !safeRelativePath(value) || slices.Contains(segments, ".") || slices.Contains(segments, "") {
+		return "icon must be a safe relative path"
+	}
+
+	if !strings.HasSuffix(value, ".svg") {
+		return "icon path must end with .svg"
+	}
+
+	// The daemon answers 404 for the backend folder, so a file there could never load.
+	if strings.HasPrefix(value, "backend/") {
+		return "icon must not be inside backend/"
+	}
+
+	return ""
 }
 
 func safeCommand(value string) bool {

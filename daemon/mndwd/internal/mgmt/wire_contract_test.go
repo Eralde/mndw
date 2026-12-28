@@ -45,15 +45,15 @@ func (r *goldenRuntime) Status(name string) backend.RuntimeStatus {
 	return backend.RuntimeStatus{State: backend.StateStopped}
 }
 
-const goldenAlphaPageManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.2.0","type":"page","label":"Alpha","removalNote":"Delete the saved server when it is no longer needed.","entry":"index.js","route":"/alpha","i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
+const goldenAlphaPageManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.2.0","type":"page","label":"Alpha","removalNote":"Delete the saved server when it is no longer needed.","entry":"index.js","icon":"assets/icon.svg","route":"/alpha","i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
 
-const goldenAlphaUpdateManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.3.0","type":"page","label":"Alpha","entry":"index.js","route":"/alpha","widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
+const goldenAlphaUpdateManifest = `{"manifestVersion":1,"name":"alpha-page","version":"1.3.0","type":"page","label":"Alpha","entry":"index.js","icon":"assets/icon-next.svg","route":"/alpha","widget":{"size":{"w":3,"h":2,"minW":2,"minH":2}},"i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json","ru":"i18n/ru.json"}}}`
 
 const goldenBetaServiceManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.0.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"capabilities":["events:wan"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
 
 const goldenBetaUpdateManifest = `{"manifestVersion":1,"name":"beta-service","version":"2.1.0","type":"widget","label":"Beta","entry":"index.js","size":{"w":6,"h":4,"minW":3,"minH":2},"capabilities":["persistent-rci-session:write"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/next","removeCommand":"backend/remove.sh","args":["--foreground"],"routes":[{"id":"health","transport":"http","method":"GET","path":"health","access":"public"},{"id":"status","transport":"http","method":"GET","path":"status"},{"id":"terminal","transport":"websocket","path":"terminal","protocols":["tty"]}]}}`
 
-const goldenDeltaRCIManifest = `{"manifestVersion":1,"name":"delta-rci","version":"1.0.0","type":"widget","label":"Delta","description":"Demonstrates approved RCI capabilities.","entry":"index.js","size":{"w":4,"h":3},"capabilities":["persistent-rci-session:read","persistent-rci-session:write","events:wan"]}`
+const goldenDeltaRCIManifest = `{"manifestVersion":1,"name":"delta-rci","version":"1.0.0","type":"widget","label":"Delta","description":"Demonstrates approved RCI capabilities.","entry":"index.js","icon":"icon.svg","size":{"w":4,"h":3},"capabilities":["persistent-rci-session:read","persistent-rci-session:write","events:wan"]}`
 
 const goldenGammaExecManifest = `{"manifestVersion":1,"name":"gamma-exec","version":"3.0.0","type":"widget","label":"Gamma","entry":"index.js","size":{"w":4,"h":3},"backend":{"kind":"exec","packages":["curl"],"removeCommand":"backend/remove.sh","routes":[{"id":"run","transport":"http","method":"GET","path":"run","command":"backend/run.sh"}]}}`
 

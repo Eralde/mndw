@@ -643,12 +643,72 @@ func TestLegacyPermissionsFieldRequiresCapabilities(t *testing.T) {
 	}
 }
 
-func TestLegacyIconFieldRequiresManifestUpdate(t *testing.T) {
-	data := []byte(`{"manifestVersion":1,"name":"legacy-icon","version":"1.0.0","type":"widget","label":"Legacy","entry":"index.js","size":{"w":2,"h":2},"icon":"chart"}`)
+func TestIconFixturesFailForTheirOwnReason(t *testing.T) {
+	const unsafe = "icon must be a safe relative path"
+	const notSVG = "icon path must end with .svg"
 
-	_, err := Validate(data)
-	if err == nil || !strings.Contains(err.Error(), "icon was removed in 0.3") {
-		t.Fatalf("Validate() error = %v, want removal guidance", err)
+	tests := []struct {
+		fixture string
+		reason  string
+	}{
+		{fixture: "icon-traversal.json", reason: unsafe},
+		{fixture: "icon-dot-segment.json", reason: unsafe},
+		{fixture: "icon-empty.json", reason: unsafe},
+		{fixture: "icon-empty-segment.json", reason: unsafe},
+		{fixture: "icon-uppercase-extension.json", reason: notSVG},
+		{fixture: "legacy-icon.json", reason: notSVG},
+		{fixture: "icon-in-backend.json", reason: "icon must not be inside backend/"},
+		{fixture: "icon-not-a-string.json", reason: "Invalid input: expected string, received null"},
+		{fixture: "page-widget-icon.json", reason: `widget contains unknown field "icon"`},
+	}
+
+	for _, test := range tests {
+		t.Run(test.fixture, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "invalid", test.fixture))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+
+			_, err = Validate(data)
+			var validationErr *ValidationError
+
+			if !errors.As(err, &validationErr) || validationErr.Reason != test.reason {
+				t.Fatalf("Validate() error = %v, want reason %q", err, test.reason)
+			}
+		})
+	}
+}
+
+func TestValidIconFixturesKeepTheirPath(t *testing.T) {
+	tests := []struct {
+		fixture string
+		want    string
+	}{
+		{fixture: "widget-with-icon.json", want: "assets/icon.svg"},
+		{fixture: "page-with-icon.json", want: "icon.svg"},
+		{fixture: "widget-minimal.json", want: ""},
+	}
+
+	for _, test := range tests {
+		t.Run(test.fixture, func(t *testing.T) {
+			data, err := os.ReadFile(filepath.Join("..", "fixtures", "manifests", "valid", test.fixture))
+			if err != nil {
+				t.Fatalf("read fixture: %v", err)
+			}
+
+			manifest, canonical, err := ValidateCanonical(data)
+			if err != nil {
+				t.Fatalf("ValidateCanonical() error = %v", err)
+			}
+
+			if manifest.Icon != test.want {
+				t.Fatalf("Icon = %q, want %q", manifest.Icon, test.want)
+			}
+
+			if hasIcon := strings.Contains(string(canonical), `"icon"`); hasIcon != (test.want != "") {
+				t.Fatalf("canonical manifest %s: icon present = %t, want %t", canonical, hasIcon, test.want != "")
+			}
+		})
 	}
 }
 

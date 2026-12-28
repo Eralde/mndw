@@ -424,6 +424,7 @@ type WidgetView struct {
 // fields with runtime state and the client-facing backend descriptor. Names holds the
 // manifest label, description and removal note translated into each declared locale whose catalog
 // has them, so the host shows a plugin that does not run without a catalog request.
+// Icon is the manifest's relative path to the plugin's SVG icon; the host builds the URL itself, as for the entry.
 // Stylesheet says whether the plugin ships an index.css, so the host asks for it only then; a client that finds the
 // field absent (an older mndwd) asks for the file as before.
 type ListEntry struct {
@@ -435,6 +436,7 @@ type ListEntry struct {
 	RemovalNote      string                      `json:"removalNote,omitempty"`
 	Names            map[string]PluginName       `json:"names,omitempty"`
 	Entry            string                      `json:"entry"`
+	Icon             string                      `json:"icon,omitempty"`
 	Stylesheet       *bool                       `json:"stylesheet,omitempty"`
 	Source           state.Source                `json:"source"`
 	Approval         state.Approval              `json:"approval"`
@@ -621,6 +623,7 @@ func (h *pluginsAPI) entryFromWithOptions(
 		Description: m.Description,
 		RemovalNote: m.RemovalNote,
 		Entry:       m.Entry,
+		Icon:        m.Icon,
 		Source:      source,
 		Origin:      clonePluginOrigin(origin),
 		Approval:    approval,

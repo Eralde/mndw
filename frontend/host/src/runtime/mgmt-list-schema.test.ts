@@ -39,11 +39,13 @@ describe('decodeMgmtList', () => {
     expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('renamedFrom');
   });
 
-  it('preserves optional description and ignores retired icon wire data', () => {
-    const entry = decodeMgmtListEntry({...widgetEntry, description: 'Shows device status.', icon: 'chart'});
+  it('preserves the optional description and icon path, and omits them when absent', () => {
+    const entry = decodeMgmtListEntry({...widgetEntry, description: 'Shows device status.', icon: 'assets/icon.svg'});
 
     expect(entry.description).toBe('Shows device status.');
-    expect(entry).not.toHaveProperty('icon');
+    expect(entry.icon).toBe('assets/icon.svg');
+    expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('icon');
+    expect(() => decodeMgmtListEntry({...widgetEntry, icon: 7})).toThrow();
   });
 
   it('decodes a page entry with a route', () => {

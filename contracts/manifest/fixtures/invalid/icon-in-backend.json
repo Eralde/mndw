@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "name": "icon-in-backend",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Icon in backend",
+  "entry": "index.js",
+  "icon": "backend/icon.svg",
+  "size": {
+    "w": 4,
+    "h": 3
+  }
+}

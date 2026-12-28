@@ -18,6 +18,8 @@ A part with nothing in it is left out.
   longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
   client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest
   refresh interval is now 3 seconds (a saved 1 or 2 seconds counts as 3).
+- The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
+  devices with the same name on one port are now both listed.
 - The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
   or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
 - A plugin without its own styles (the Clock and TX/RX Traffic cards) no longer leaves an error in the browser console:

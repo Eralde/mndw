@@ -304,7 +304,7 @@ $effect(() => {
           {/if}
           {#if devices.length > 0}
             <span class="tooltip-heading">{translator.t('tooltip.devices')}</span>
-            {#each devices as device (device)}<span>{device}</span>{/each}
+            {#each devices as device, index (index)}<span>{device}</span>{/each}
           {/if}
         </div>
       </div>

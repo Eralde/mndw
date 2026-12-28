@@ -15,6 +15,7 @@ import {computed, onMounted, onUnmounted, ref, watchEffect} from 'vue';
 import ClientsTable from './components/ClientsTable.vue';
 import {DEFAULT_RSSI_THRESHOLDS, isValidRssiThresholds, type RssiThresholds} from './components/rssi.js';
 import {type ClientRecord, filterVisibleClients, toClientRecord} from './services/clients.js';
+import {openClientSettingsDialog} from './services/open-client-settings.js';
 import {openSettingsDialog} from './services/open-settings-dialog.js';
 
 const props = defineProps<{ctx: PluginContext}>();
@@ -31,6 +32,8 @@ type ClientLoadError = string;
 const translator = useTranslator(props.ctx.i18n);
 const t = (key: string, values?: Record<string, unknown>): string => translator.t(key, values);
 const clients = domainService(props.ctx, 'clients');
+const clientSettingsAvailable = typeof clients?.settings === 'function';
+const widget = ref<HTMLElement | null>(null);
 const loadState = ref<LoadState<ClientRecord[], ClientLoadError>>(
   clients === undefined ? {status: 'error', error: ''} : {status: 'loading'},
 );
@@ -178,6 +181,38 @@ function openSettings(): void {
     onRefreshIntervalChange,
     onRssiThresholdsChange,
     translator,
+  });
+}
+
+function focusClientSettingsButton(mac: string): void {
+  const root = widget.value;
+
+  if (root === null || !root.isConnected) {
+    return;
+  }
+
+  const buttons = [...root.querySelectorAll<HTMLElement>('button[data-client-settings]')];
+  const target = buttons.find((button) => button.dataset.clientSettings === mac);
+
+  if (target !== undefined) {
+    target.focus();
+
+    return;
+  }
+
+  (root.querySelector<HTMLElement>('mndw-table') ?? root).focus();
+}
+
+function openClientSettings(client: ClientRecord): void {
+  if (clients === undefined || !clientSettingsAvailable) {
+    return;
+  }
+
+  openClientSettingsDialog(props.ctx, {
+    clients,
+    client,
+    translator,
+    onClosed: () => focusClientSettingsButton(client.mac),
   });
 }
 
@@ -338,7 +373,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="clients-widget" :class="{'clients-widget--stale': stale}">
+  <div ref="widget" class="clients-widget" :class="{'clients-widget--stale': stale}" tabindex="-1">
     <header class="clients-widget__header mndw-table-controls">
       <mndw-checkbox
         class="clients-widget__toggle"
@@ -366,6 +401,7 @@ onUnmounted(() => {
       :show-offline="showOffline"
       :translator="translator"
       :wake-sending="wakeSending"
+      :open-client="clientSettingsAvailable ? openClientSettings : undefined"
       @wake="wake"
     />
   </div>

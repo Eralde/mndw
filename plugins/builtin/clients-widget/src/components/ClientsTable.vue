@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import {computed} from 'vue';
 import type {Translator} from '@mndw/sdk';
+import type {MndwRowActivateDetail} from '@mndw/ui';
 import type {ClientRecord} from '../services/clients.js';
 import {buildColumns} from './columns.js';
 import type {RssiThresholds} from './rssi.js';
@@ -15,6 +16,8 @@ interface Props {
   translator: Translator;
   /** MACs with a wake-up request in flight. */
   wakeSending?: readonly string[];
+  /** Opens client settings when the host provides the settings API. */
+  openClient?: (client: ClientRecord) => void;
 }
 
 const HIDEABLE_COLUMNS = ['address', 'connection', 'uptime', 'lastSeen'] as const;
@@ -23,12 +26,32 @@ const props = defineProps<Props>();
 const emit = defineEmits<{wake: [client: ClientRecord]}>();
 
 const columns = computed(() =>
-  buildColumns(props.translator, props.rssiThresholds, {
-    // The getter reads the prop when the cell renders. Reading it here would make every press rebuild the columns.
-    isSending: (mac) => props.wakeSending?.includes(mac) ?? false,
-    onWake: (client) => emit('wake', client),
-  })
+  buildColumns(
+    props.translator,
+    props.rssiThresholds,
+    {
+      // The getter reads the prop when the cell renders. Reading it here would make every press rebuild the columns.
+      isSending: (mac) => props.wakeSending?.includes(mac) ?? false,
+      onWake: (client) => emit('wake', client),
+    },
+    props.openClient === undefined ? undefined : {onOpen: (client) => props.openClient?.(client)},
+  )
 );
+
+function onRowActivate(event: Event): void {
+  const open = props.openClient;
+
+  if (open === undefined) {
+    return;
+  }
+
+  const {key} = (event as CustomEvent<MndwRowActivateDetail>).detail;
+  const client = props.clients.find((candidate) => candidate.mac === key);
+
+  if (client !== undefined) {
+    open(client);
+  }
+}
 const hiddenColumns = computed(() =>
   HIDEABLE_COLUMNS.filter((key) => props.columnVisibility[key] === false)
 );
@@ -53,11 +76,14 @@ const emptyMessage = computed(() =>
     layout="auto"
     min-width="max(36rem, 100%)"
     sticky-header
+    tabindex="-1"
+    :activateOn.prop="props.openClient === undefined ? 'none' : 'row'"
     :columns.prop="columns"
     :rows.prop="clients"
     :rowKey.prop="'mac'"
     :hiddenColumns.prop="hiddenColumns"
     :columnMenu.prop="false"
+    @mndwrowactivate="onRowActivate"
   />
 </template>
 

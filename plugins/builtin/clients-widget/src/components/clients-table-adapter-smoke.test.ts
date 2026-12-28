@@ -11,6 +11,7 @@ function record(overrides: Partial<ClientRecord> = {}): ClientRecord {
   return {
     mac: '02:00:00:00:00:01',
     displayName: 'Alpha',
+    hostname: null,
     ip: '192.168.1.2',
     link: 'up',
     active: true,
@@ -129,6 +130,7 @@ describe('ClientNameCell through vueCell', () => {
       // A defined button takes these as properties, an undefined one as attributes.
       expect(button?.getAttribute('variant') ?? (button as unknown as {variant: string}).variant).toBe('secondary');
       expect(button?.getAttribute('size') ?? (button as unknown as {size: string}).size).toBe('sm');
+      expect(button?.hasAttribute('data-no-activate')).toBe(true);
 
       button?.click();
 
@@ -176,6 +178,56 @@ describe('ClientNameCell through vueCell', () => {
       expect(rule('.client-name')).toMatch(/align-self:\s*stretch/);
       expect(rule('.client-name')).not.toMatch(/(?<!min-)width/);
       expect(rule('.client-name-cell__body')).toMatch(/min-width:\s*0/);
+    });
+  });
+
+  describe('open action', () => {
+    function mountOpenCell(onOpen: () => void): HTMLElement {
+      const node = document.createElement('div');
+
+      document.body.appendChild(node);
+      parkedNodes.push(node);
+
+      vueCell<ClientRecord, ClientNameView>()(ClientNameCell)().mount({
+        node,
+        row: record(),
+        value: {
+          displayName: 'Alpha',
+          link: {tone: 'up', label: 'Online'},
+          open: {ariaLabel: 'Client settings: Alpha', onOpen},
+        },
+        colId: 'name',
+      });
+
+      return node;
+    }
+
+    it('renders the name as a button that opens on click and keeps the title', () => {
+      const onOpen = vi.fn();
+      const node = mountOpenCell(onOpen);
+      const button = node.querySelector<HTMLButtonElement>('button.client-name--button');
+
+      expect(button?.type).toBe('button');
+      expect(button?.textContent).toBe('Alpha');
+      expect(button?.getAttribute('title')).toBe('Alpha');
+      expect(button?.getAttribute('aria-label')).toBe('Client settings: Alpha');
+      expect(button?.getAttribute('data-client-settings')).toBe('02:00:00:00:00:01');
+
+      button?.click();
+
+      expect(onOpen).toHaveBeenCalledOnce();
+    });
+
+    it('looks like the plain name text and shows a focus ring', () => {
+      const source = readFileSync(join(import.meta.dirname, 'ClientNameCell.vue'), 'utf8');
+      const rule = (selector: string): string =>
+        new RegExp(`(?:^|\\n)${selector.replace(/[.()]/g, '\\$&')}\\s*\\{([^}]*)\\}`).exec(source)?.[1] ?? '';
+
+      expect(rule('.client-name--button')).toMatch(/padding:\s*0/);
+      expect(rule('.client-name--button')).toMatch(/border:\s*0/);
+      expect(rule('.client-name--button')).toMatch(/background:\s*none/);
+      expect(rule('.client-name--button')).toMatch(/font:\s*inherit/);
+      expect(rule('.client-name--button:focus-visible')).toMatch(/outline:\s*var\(--mndw-focus-w\)/);
     });
   });
 });

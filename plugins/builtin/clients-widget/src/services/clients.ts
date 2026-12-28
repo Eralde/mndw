@@ -17,6 +17,7 @@ export interface WirelessConnectionInfo {
 export interface ClientRecord {
   mac: string;
   displayName: string;
+  hostname: string | null;
   ip: string | null;
   link: 'up' | 'down' | null;
   active: boolean;
@@ -56,6 +57,7 @@ export function toClientRecord(client: Client): ClientRecord {
   return {
     mac: client.mac,
     displayName: client.displayName,
+    hostname: client.hostname,
     ip: client.ipv4,
     link: client.online ? 'up' : 'down',
     active: client.online,

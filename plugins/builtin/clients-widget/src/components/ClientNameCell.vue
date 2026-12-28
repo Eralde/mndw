@@ -23,6 +23,10 @@
     }
   }
 
+  function onOpen(): void {
+    props.value.open?.onOpen();
+  }
+
   const TONE_CLASS: Record<LinkStatusView['tone'], string> = {
     up: 'clients-table__dot--up',
     down: 'clients-table__dot--down',
@@ -41,7 +45,16 @@
       <span class="clients-table__sr-only">{{ props.value.link.label }}</span>
     </span>
     <span class="client-name-cell__body">
-      <span class="client-name" :title="props.value.displayName">{{ props.value.displayName }}</span>
+      <button
+        v-if="props.value.open"
+        type="button"
+        class="client-name client-name--button"
+        :title="props.value.displayName"
+        :aria-label="props.value.open.ariaLabel"
+        :data-client-settings="props.row.mac"
+        @click="onOpen"
+      >{{ props.value.displayName }}</button>
+      <span v-else class="client-name" :title="props.value.displayName">{{ props.value.displayName }}</span>
       <!-- aria-disabled, not disabled: a disabled button drops keyboard focus while the request runs. The label
            stays the same while sending, so the button keeps its size and the cell does not jump. -->
       <mndw-button
@@ -49,6 +62,7 @@
         class="client-name-cell__wake"
         variant="secondary"
         size="sm"
+        data-no-activate
         :aria-label="props.value.wake.ariaLabel"
         :aria-disabled="sending ? 'true' : undefined"
         :aria-busy="sending ? 'true' : undefined"
@@ -86,6 +100,22 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.client-name--button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: var(--mndw-weight-semibold);
+  text-align: start;
+  cursor: pointer;
+}
+
+.client-name--button:focus-visible {
+  outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
+  outline-offset: 0.125rem;
 }
 
 .client-name-cell__wake[aria-busy='true'] {

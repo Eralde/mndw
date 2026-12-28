@@ -49,6 +49,7 @@ describe('toClientRecord — wired and Wi-Fi views', () => {
     expect(toClientRecord(client())).toEqual({
       mac: '02:7d:4a:91:c3:43',
       displayName: 'Client A',
+      hostname: 'client-a',
       ip: '192.168.1.46',
       link: 'up',
       active: true,

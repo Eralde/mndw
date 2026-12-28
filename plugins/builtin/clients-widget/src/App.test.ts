@@ -2,6 +2,7 @@
 import {
   type Client,
   ClientActionError,
+  type ClientSettings,
   ClientsReadError,
   type ClientsSnapshot,
   type ClientsState,
@@ -113,10 +114,9 @@ function makeSnapshot(
   };
 }
 
-function wrapClients(fake: TestClients): PluginClients {
+function wrapClients(fake: TestClients, withoutSettings = false): PluginClients {
   const source = fake.source;
-
-  return {
+  const wrapped: PluginClients = {
     ...source,
     watch: (options) => {
       watchIntervals.push(options?.intervalMs);
@@ -134,6 +134,30 @@ function wrapClients(fake: TestClients): PluginClients {
       });
     },
   };
+
+  if (!withoutSettings) {
+    return wrapped;
+  }
+
+  const without: Partial<PluginClients> = {...wrapped};
+
+  delete without.settings;
+
+  return without as PluginClients;
+}
+
+function clientSettings(overrides: Partial<ClientSettings> = {}): ClientSettings {
+  return {
+    mac: ACTIVE_MAC,
+    name: 'Client A',
+    fixedIp: null,
+    lanNetworks: [
+      {segment: 'Bridge0', description: 'Home', network: '192.168.1.0/24', address: '192.168.1.1'},
+    ],
+    wifi: null,
+    readAt: 1,
+    ...overrides,
+  } as ClientSettings;
 }
 
 function storageInstance(): PluginStorage {
@@ -147,6 +171,7 @@ function storageInstance(): PluginStorage {
 
 interface MountOptions {
   clients?: TestClientsOptions | false;
+  withoutSettings?: boolean;
 }
 
 function mountWidget(i18n: PluginI18n = createTestI18n(enCatalog), options: MountOptions = {}): void {
@@ -172,7 +197,7 @@ function mountWidget(i18n: PluginI18n = createTestI18n(enCatalog), options: Moun
   if (currentClients !== undefined) {
     device = {
       ...device,
-      domain: {...device.domain, clients: wrapClients(currentClients)},
+      domain: {...device.domain, clients: wrapClients(currentClients, options.withoutSettings)},
     };
   }
 
@@ -225,6 +250,84 @@ function tableShadow(): ShadowRoot {
 
 function rowNames(): string[] {
   return (tableEl()?.rows ?? []).map((row) => row.displayName);
+}
+
+function openClientDialog() {
+  return pluginContextFixtures.at(-1)?.overlay.layers.at(-1);
+}
+
+function nameButton(mac: string): HTMLButtonElement | null {
+  return host.querySelector<HTMLButtonElement>(`button.client-name--button[data-client-settings="${mac}"]`);
+}
+
+function clickRow(mac: string): void {
+  const cell = tableShadow().querySelector<HTMLElement>(
+    `[part~="row"][data-row-key="${mac}"] [part~="cell"]`,
+  );
+
+  if (cell === null) {
+    throw new Error(`no row for ${mac}`);
+  }
+
+  cell.dispatchEvent(new MouseEvent('click', {bubbles: true, composed: true, button: 0}));
+}
+
+function clickSlotted(target: HTMLElement): void {
+  const table = tableEl();
+
+  if (table === null) {
+    throw new Error('no table');
+  }
+
+  const path: EventTarget[] = [];
+  let node: Node | null = target;
+
+  while (node !== null && node !== table) {
+    path.push(node);
+
+    node = node.parentNode;
+  }
+
+  const slotted = [...path].reverse().find((candidate): candidate is HTMLElement =>
+    candidate instanceof HTMLElement && candidate.hasAttribute('slot')
+  );
+  let shadowNode: Node | null = slotted === undefined
+    ? null
+    : table.shadowRoot?.querySelector(`slot[name="${slotted.getAttribute('slot') ?? ''}"]`) ?? null;
+
+  while (shadowNode !== null) {
+    path.push(shadowNode);
+
+    shadowNode = shadowNode.parentNode;
+  }
+
+  path.push(table);
+
+  const event = new MouseEvent('click', {bubbles: true, composed: true, button: 0});
+
+  Object.defineProperty(event, 'composedPath', {value: () => path});
+  target.dispatchEvent(event);
+}
+
+function focusDialog(): void {
+  const layer = openClientDialog();
+  const target = layer?.contentElement.querySelector<HTMLElement>('[data-overlay-initial-focus]')
+    ?? layer?.contentElement;
+
+  target?.focus();
+}
+
+type MndwInputHost = HTMLElement & {value: string};
+
+function dialogInput(index: number): MndwInputHost {
+  const layer = openClientDialog();
+  const input = layer?.contentElement.querySelectorAll<MndwInputHost>('mndw-input')[index];
+
+  if (input === undefined) {
+    throw new Error('no dialog input');
+  }
+
+  return input;
 }
 
 function headers(): string[] {
@@ -1038,6 +1141,237 @@ describe('settings', () => {
     expect(host.querySelector('.connection-cell__rssi--good')).toBeNull();
     expect(currentClients?.refreshCalls).toEqual([]);
     expect(storageSet).toHaveBeenCalledWith('rssi-thresholds', '{"good":-40,"fair":-45}');
+  });
+});
+
+describe('client settings dialog', () => {
+  function settingsOptions(overrides: Partial<TestClientsOptions> = {}): TestClientsOptions {
+    return {
+      snapshot: makeSnapshot(),
+      settings: () => clientSettings(),
+      ...overrides,
+    };
+  }
+
+  it('opens the dialog for a click on an online client row', async () => {
+    mountWidget(undefined, {clients: settingsOptions()});
+    await flush();
+
+    clickRow(ACTIVE_MAC);
+    await flush();
+
+    const layer = openClientDialog();
+
+    expect(layer?.options.kind).toBe('modal');
+    expect(layer?.options.title).toBe('Client settings');
+    expect(layer?.contentElement.querySelector('.client-settings__name')?.textContent).toBe('Client A');
+    expect(layer?.contentElement.querySelector('.client-settings__identity')?.textContent).toContain(ACTIVE_MAC);
+  });
+
+  it('opens the dialog for a click on an offline client row', async () => {
+    mountWidget(undefined, {clients: settingsOptions()});
+    await flush();
+    setOffline(true);
+    await flush();
+
+    clickRow(OFFLINE_MAC);
+    await flush();
+
+    const layer = openClientDialog();
+
+    expect(layer?.contentElement.querySelector('.client-settings__name')?.textContent).toBe('Former Client A');
+  });
+
+  it('opens from the name button and returns focus to it on closing', async () => {
+    mountWidget(undefined, {clients: settingsOptions()});
+    await flush();
+
+    const button = nameButton(ACTIVE_MAC);
+
+    if (button === null) {
+      throw new Error('no name button');
+    }
+
+    button.focus();
+    button.click();
+    await flush();
+    focusDialog();
+
+    const layer = openClientDialog();
+
+    expect(layer).toBeDefined();
+
+    layer?.cancel();
+
+    await layer?.closed;
+    await flush();
+
+    expect(document.activeElement).toBe(button);
+  });
+
+  it('returns focus to the name button after the table re-sorts while open', async () => {
+    mountWidget(
+      undefined,
+      {
+        clients: settingsOptions({
+          snapshot: makeSnapshot(
+            [
+              makeClient({mac: '02:00:00:00:00:01', name: 'Zulu', displayName: 'Zulu'}),
+              makeClient({mac: '02:00:00:00:00:02', name: 'Alpha', displayName: 'Alpha'}),
+            ],
+            {extenders: []},
+          ),
+        }),
+      },
+    );
+    await flush();
+
+    const zulu = nameButton('02:00:00:00:00:01');
+
+    zulu?.focus();
+    zulu?.click();
+    await flush();
+    focusDialog();
+
+    currentClients?.setSnapshot(makeSnapshot(
+      [
+        makeClient({mac: '02:00:00:00:00:01', name: 'Aardvark', displayName: 'Aardvark'}),
+        makeClient({mac: '02:00:00:00:00:02', name: 'Alpha', displayName: 'Alpha'}),
+      ],
+      {extenders: []},
+    ));
+    await flush();
+
+    const layer = openClientDialog();
+
+    layer?.cancel();
+
+    await layer?.closed;
+    await flush();
+
+    expect((document.activeElement as HTMLElement | null)?.getAttribute('data-client-settings'))
+      .toBe('02:00:00:00:00:01');
+  });
+
+  it('returns focus to the table when the row is gone on closing', async () => {
+    mountWidget(undefined, {clients: settingsOptions()});
+    await flush();
+
+    const button = nameButton(ACTIVE_MAC);
+
+    button?.focus();
+    button?.click();
+    await flush();
+    focusDialog();
+
+    currentClients?.setSnapshot(makeSnapshot(
+      [
+        makeClient({mac: '02:00:00:00:00:09', name: 'Other client', displayName: 'Other client'}),
+      ],
+      {extenders: []},
+    ));
+    await flush();
+    expect(nameButton(ACTIVE_MAC)).toBeNull();
+
+    const layer = openClientDialog();
+
+    layer?.cancel();
+
+    await layer?.closed;
+    await flush();
+
+    expect(document.activeElement).toBe(tableEl());
+  });
+
+  it('returns focus to the card when the row and the table are gone on closing', async () => {
+    mountWidget(undefined, {clients: settingsOptions()});
+    await flush();
+
+    const button = nameButton(ACTIVE_MAC);
+
+    if (button === null) {
+      throw new Error('no name button');
+    }
+
+    button.focus();
+    button.click();
+    await flush();
+    focusDialog();
+    currentClients?.setSnapshot(makeSnapshot([], {extenders: []}));
+    await flush();
+    expect(tableEl()).toBeNull();
+
+    const layer = openClientDialog();
+
+    layer?.cancel();
+
+    await layer?.closed;
+    await flush();
+
+    expect(document.activeElement).toBe(host.querySelector('.clients-widget'));
+  });
+
+  it('does not open from the Wake on LAN button', async () => {
+    mountWidget(undefined, {clients: settingsOptions()});
+    await flush();
+    setOffline(true);
+    await flush();
+
+    const wake = host.querySelector<HTMLElement>('.client-name-cell__wake');
+
+    if (wake === null) {
+      throw new Error('no wake button');
+    }
+
+    clickSlotted(wake);
+    await flush();
+
+    expect(pluginContextFixtures.at(-1)?.overlay.layers).toEqual([]);
+  });
+
+  it('does not open without settings() on the host', async () => {
+    mountWidget(undefined, {clients: {snapshot: makeSnapshot()}, withoutSettings: true});
+    await flush();
+
+    expect(nameButton(ACTIVE_MAC)).toBeNull();
+    expect(tableEl()?.activateOn).toBe('none');
+
+    clickRow(ACTIVE_MAC);
+    await flush();
+
+    expect(pluginContextFixtures.at(-1)?.overlay.layers).toEqual([]);
+  });
+
+  it('does not open without the clients service', async () => {
+    mountWidget(undefined, {clients: false});
+    await flush();
+
+    expect(host.querySelector('button.client-name--button')).toBeNull();
+    expect(pluginContextFixtures.at(-1)?.overlay.layers).toEqual([]);
+  });
+
+  it('keeps the typed value while the table refreshes behind the dialog', async () => {
+    mountWidget(undefined, {clients: settingsOptions()});
+    await flush();
+
+    nameButton(ACTIVE_MAC)?.click();
+    await flush();
+
+    const input = dialogInput(0);
+
+    input.value = 'Draft name';
+
+    input.dispatchEvent(new Event('input', {bubbles: true}));
+    await flush();
+
+    currentClients?.setSnapshot(makeSnapshot(
+      [makeClient({name: 'Renamed elsewhere', displayName: 'Renamed elsewhere'})],
+      {extenders: []},
+    ));
+    await flush();
+
+    expect(dialogInput(0).value).toBe('Draft name');
+    expect(rowNames()).toEqual(['Renamed elsewhere']);
   });
 });
 

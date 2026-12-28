@@ -5,6 +5,7 @@ import {
   type ClientApplyResult,
   type ClientChangeField,
   type ClientSettings,
+  type ClientSpeedLimit,
   ClientWriteError,
   type ClientsSnapshot,
   type OverlayConfirmOptions,
@@ -24,6 +25,15 @@ import type {ClientRecord} from '../services/clients.js';
 import ClientSettingsDialog from './ClientSettingsDialog.vue';
 
 const MAC = '02:7d:4a:91:c3:43';
+const TWO_RATES: ClientSpeedLimit = {
+  kind: 'limited',
+  downloadKbps: 10000,
+  uploadKbps: 5000,
+  schedule: 'schedule0',
+};
+const plain = (kbps: number): ClientSpeedLimit => ({kind: 'limited', downloadKbps: kbps, uploadKbps: kbps,
+  schedule: null});
+
 const SPEED_RANGE = 'Enter a speed from 0.064 to 2500 Mbit/s.';
 const SPEED_DECIMALS = 'Use at most three decimal places.';
 const ACCESS_HINT =
@@ -81,7 +91,7 @@ function settings(overrides: Partial<ClientSettings> = {}): ClientSettings {
     access: {kind: 'permit'},
     storedSchedule: null,
     priority: 6,
-    speedLimitKbps: 0,
+    speedLimit: {kind: 'none'},
     schedules: [],
     policyIds: [],
     readAt: 1,
@@ -332,7 +342,7 @@ describe('access and speed saving', () => {
   it('sends nothing without a change and all changed fields in one apply', async () => {
     const apply = vi.fn((): ClientApplyResult => ({
       kind: 'written',
-      settings: settings({access: {kind: 'deny'}, priority: 3, speedLimitKbps: 1500}),
+      settings: settings({access: {kind: 'deny'}, priority: 3, speedLimit: plain(1500)}),
       unconfirmed: [],
     }));
 
@@ -358,7 +368,7 @@ describe('access and speed saving', () => {
       [
         {kind: 'access', access: {kind: 'deny'}},
         {kind: 'priority', priority: 3},
-        {kind: 'speed-limit', kbps: 1500},
+        {kind: 'speed-limit', limit: {kind: 'limited', downloadKbps: 1500, uploadKbps: 1500}},
       ],
     );
     expect(saved).toHaveBeenCalledOnce();
@@ -375,7 +385,7 @@ describe('access and speed saving', () => {
             access: {kind: 'policy', id: 'Policy0'},
             policyIds: ['Policy0'],
             priority: 4,
-            speedLimitKbps: 1500,
+            speedLimit: plain(1500),
           }),
       },
     });
@@ -409,30 +419,30 @@ describe('access and speed saving', () => {
   it('writes no limit when the limit checkbox is unchecked', async () => {
     const apply = vi.fn((): ClientApplyResult => ({
       kind: 'written',
-      settings: settings({speedLimitKbps: 0}),
+      settings: settings({speedLimit: {kind: 'none'}}),
       unconfirmed: [],
     }));
 
-    mount({clients: {apply, settings: () => settings({speedLimitKbps: 1500})}});
+    mount({clients: {apply, settings: () => settings({speedLimit: plain(1500)})}});
     await settle();
     speedCheckbox().click();
     await settle();
     button('Save').click();
     await settle();
 
-    expect(apply).toHaveBeenCalledWith(MAC, [{kind: 'speed-limit', kbps: 0}]);
+    expect(apply).toHaveBeenCalledWith(MAC, [{kind: 'speed-limit', limit: {kind: 'none'}}]);
   });
 
-  it('keeps two different rates untouched when the person changes another field', async () => {
+  it('keeps a limit untouched when the person changes another field', async () => {
     const apply = vi.fn((): ClientApplyResult => ({
       kind: 'written',
-      settings: settings({name: 'Client B', speedLimitKbps: 500}),
+      settings: settings({name: 'Client B', speedLimit: TWO_RATES}),
       unconfirmed: [],
     }));
 
-    mount({clients: {apply, settings: () => settings({speedLimitKbps: 500})}});
+    mount({clients: {apply, settings: () => settings({speedLimit: TWO_RATES})}});
     await settle();
-    expect(speedInput().value).toBe('0.5');
+    expect(speedInput().value).toBe('10');
 
     setInput(inputByField(fieldByLabel('Name')), 'Client B');
     await settle();
@@ -440,6 +450,62 @@ describe('access and speed saving', () => {
     await settle();
 
     expect(apply).toHaveBeenCalledWith(MAC, [{kind: 'name', name: 'Client B'}]);
+  });
+
+  it.each(
+    [
+      {
+        why: 'with two rates only the download rate, so the upload rate and the schedule stay',
+        stored: TWO_RATES,
+        limit: {kind: 'limited', downloadKbps: 8000},
+      },
+      {
+        why: 'with equal rates both rates, and a schedule stays',
+        stored: {...TWO_RATES, uploadKbps: 10000},
+        limit: {kind: 'limited', downloadKbps: 8000, uploadKbps: 8000},
+      },
+      {
+        why: 'with a limit that was not read the whole limit, with no schedule',
+        stored: null,
+        limit: {kind: 'limited', downloadKbps: 8000, uploadKbps: 8000, schedule: null},
+      },
+    ] as const,
+  )('saves a new rate $why', async ({stored, limit}) => {
+    const apply = vi.fn((): ClientApplyResult => ({
+      kind: 'written',
+      settings: settings({speedLimit: stored}),
+      unconfirmed: [],
+    }));
+
+    mount({clients: {apply, settings: () => settings({speedLimit: stored})}});
+    await settle();
+
+    if (stored === null) {
+      speedCheckbox().click();
+      await settle();
+    }
+
+    setInput(speedInput(), '8');
+    await settle();
+    button('Save').click();
+    await settle();
+
+    expect(apply).toHaveBeenCalledWith(MAC, [{kind: 'speed-limit', limit}]);
+  });
+
+  it('sends nothing when the limit is unticked and ticked again without typing', async () => {
+    const apply = vi.fn();
+
+    mount({clients: {apply, settings: () => settings({speedLimit: TWO_RATES})}});
+    await settle();
+    speedCheckbox().click();
+    await settle();
+    speedCheckbox().click();
+    await settle();
+
+    expect(speedInput().value).toBe('10');
+    expect(saveAriaDisabled()).toBe('true');
+    expect(apply).not.toHaveBeenCalled();
   });
 
   it.each(
@@ -475,11 +541,11 @@ describe('access and speed saving', () => {
   it('sends nothing when an unknown limit is ticked and unticked', async () => {
     const apply = vi.fn((): ClientApplyResult => ({
       kind: 'written',
-      settings: settings({name: 'Client B', speedLimitKbps: null}),
+      settings: settings({name: 'Client B', speedLimit: null}),
       unconfirmed: [],
     }));
 
-    mount({clients: {apply, settings: () => settings({speedLimitKbps: null})}});
+    mount({clients: {apply, settings: () => settings({speedLimit: null})}});
     await settle();
     speedCheckbox().click();
     await settle();
@@ -500,7 +566,7 @@ describe('access and speed validation and results', () => {
   it('keeps Save off on T9 and T20, shows no error before typing or leaving, and saves on Enter', async () => {
     const apply = vi.fn((): ClientApplyResult => ({
       kind: 'written',
-      settings: settings({speedLimitKbps: 64}),
+      settings: settings({speedLimit: plain(64)}),
       unconfirmed: [],
     }));
 
@@ -530,7 +596,10 @@ describe('access and speed validation and results', () => {
     expect(saveAriaDisabled()).toBeNull();
     speedInput().dispatchEvent(new KeyboardEvent('keydown', {key: 'Enter', bubbles: true}));
     await settle();
-    expect(apply).toHaveBeenCalledWith(MAC, [{kind: 'speed-limit', kbps: 64}]);
+    expect(apply).toHaveBeenCalledWith(
+      MAC,
+      [{kind: 'speed-limit', limit: {kind: 'limited', downloadKbps: 64, uploadKbps: 64}}],
+    );
   });
 
   it('locks the access and speed controls while saving', async () => {
@@ -591,7 +660,7 @@ describe('access and speed validation and results', () => {
         'refused',
         {
           failures: [{change: 0, message: 'access refused'}],
-          settings: settings({access: {kind: 'permit'}, priority: 3, speedLimitKbps: 1500}),
+          settings: settings({access: {kind: 'permit'}, priority: 3, speedLimit: plain(1500)}),
         },
       );
     });
@@ -631,7 +700,7 @@ describe('unregistered and clearing names', () => {
             name: null,
             access: {kind: 'conform'},
             priority: null,
-            speedLimitKbps: null,
+            speedLimit: null,
           }),
       },
     });
@@ -708,12 +777,12 @@ describe('unregistered and clearing names', () => {
           'refused',
           {
             failures: [{change: 2, message: 'speed refused'}],
-            settings: settings({name: 'New Client', access: {kind: 'permit'}, speedLimitKbps: 0}),
+            settings: settings({name: 'New Client', access: {kind: 'permit'}, speedLimit: {kind: 'none'}}),
           },
         );
       }
 
-      return {kind: 'written', settings: settings({name: 'New Client', speedLimitKbps: 1500}), unconfirmed: []};
+      return {kind: 'written', settings: settings({name: 'New Client', speedLimit: plain(1500)}), unconfirmed: []};
     });
 
     mount({
@@ -740,7 +809,11 @@ describe('unregistered and clearing names', () => {
     button('Save').click();
     await settle();
 
-    expect(apply).toHaveBeenNthCalledWith(2, MAC, [{kind: 'speed-limit', kbps: 1500}]);
+    expect(apply).toHaveBeenNthCalledWith(
+      2,
+      MAC,
+      [{kind: 'speed-limit', limit: {kind: 'limited', downloadKbps: 1500, uploadKbps: 1500}}],
+    );
     expect(saved).toHaveBeenCalledOnce();
   });
 
@@ -755,7 +828,7 @@ describe('unregistered and clearing names', () => {
           'refused',
           {
             failures: [{change: 1, message: 'access refused'}],
-            settings: settings({name: 'New Client', access: {kind: 'conform'}, speedLimitKbps: 0}),
+            settings: settings({name: 'New Client', access: {kind: 'conform'}, speedLimit: {kind: 'none'}}),
           },
         );
       }
@@ -887,6 +960,56 @@ describe('policies', () => {
     expect(selectByLabel('Internet access').value).toBe('');
     expect(fieldByLabel('Internet access').hint).toBe(ACCESS_HINT);
     expect(saveAriaDisabled()).toBe('true');
+  });
+
+  it('drops a typed rate when a refused save leaves the limit unknown, so the next save cannot replace it whole', async () => {
+    const apply = vi.fn((): ClientApplyResult => {
+      throw new ClientWriteError(
+        'REFUSED',
+        'refused',
+        {
+          failures: [{change: 0, message: 'no such schedule'}],
+          settings: settings({speedLimit: null}),
+        },
+      );
+    });
+
+    mount({clients: {apply, settings: () => settings({speedLimit: TWO_RATES})}});
+    await settle();
+    setInput(speedInput(), '8');
+    await settle();
+    button('Save').click();
+    await settle();
+
+    expect(speedCheckbox().indeterminate).toBe(true);
+    expect(host.querySelector('.client-access__speed mndw-input')).toBeNull();
+    expect(saveAriaDisabled()).toBe('true');
+  });
+
+  it('replaces a limit that was not read, whole, for a client without a name', async () => {
+    const apply = vi.fn((): ClientApplyResult => ({
+      kind: 'written',
+      settings: settings({name: 'New Client', speedLimit: plain(8000)}),
+      unconfirmed: [],
+    }));
+
+    mount({clients: {apply, settings: () => settings({name: null, speedLimit: null})}});
+    await settle();
+    setInput(inputByField(fieldByLabel('Name')), 'New Client');
+    await settle();
+    speedCheckbox().click();
+    await settle();
+    setInput(speedInput(), '8');
+    await settle();
+    button('Save').click();
+    await settle();
+
+    expect(apply).toHaveBeenCalledWith(
+      MAC,
+      expect.arrayContaining([
+        {kind: 'speed-limit', limit: {kind: 'limited', downloadKbps: 8000, uploadKbps: 8000, schedule: null}},
+      ]),
+    );
   });
 
   it('drops a picked policy the new settings no longer offer', async () => {

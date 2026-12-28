@@ -14,7 +14,7 @@ const HOST_CHANGE_FALLBACK = 'The device refused this change.';
 export interface ClientSettingsField {
   readonly id: string;
   readonly stored: (settings: ClientSettings) => string | null;
-  readonly change: (text: string) => ClientChange;
+  readonly change: (text: string, settings: ClientSettings) => ClientChange;
   /** Whether the field takes part in changes and validation; false hides it while another draft turns it off. */
   readonly enabled?: () => boolean;
   /** Whether the draft differs from the stored value; default: trimmed text differs. */
@@ -100,7 +100,7 @@ export function useClientSettings(options: ClientSettingsOptions) {
 
       list.push({
         field: field.id,
-        change: field.change(text),
+        change: field.change(text, current),
         error: field.error === undefined ? '' : field.error(text, current),
       });
     }

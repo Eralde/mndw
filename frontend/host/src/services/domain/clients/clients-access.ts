@@ -4,9 +4,10 @@ import type {
   ClientAccessOptionsInput,
   ClientSchedule,
   ClientSettings,
+  ClientSpeedLimit,
 } from '@mndw/sdk';
 import {isRecord} from '../policies/policies-utils.js';
-import {readPriority, readTrafficShape} from './clients-limits.js';
+import {limitOfListRow, readPriority} from './clients-limits.js';
 import {canonicalMac} from './clients-mac.js';
 
 /**
@@ -21,9 +22,8 @@ export interface HostAccessRow {
   readonly schedule: string | null;
   /** 1 to 7; null when the row does not carry a whole number in that range. */
   readonly priority: number | null;
-  /** The two rates of `traffic-shape` in kbit/s (0: no limit); null when the row does not carry them as numbers, or the limit works by a schedule. */
-  readonly rx: number | null;
-  readonly tx: number | null;
+  /** The limit `traffic-shape` shows, which can still be the old one after a write; null when it is not known. */
+  readonly speedLimit: ClientSpeedLimit | null;
 }
 
 export interface AccessReading {
@@ -65,7 +65,7 @@ export function parseHostAccessRows(reply: unknown): ReadonlyMap<string, HostAcc
         policy: text(host.policy),
         schedule: text(host.schedule),
         priority: readPriority(host.priority),
-        ...readTrafficShape(host),
+        speedLimit: limitOfListRow(host),
       },
     );
   }

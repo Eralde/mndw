@@ -7,6 +7,7 @@ import {
   type ClientChange,
   type ClientIssue,
   type ClientSettings,
+  type ClientSpeedLimit,
   type ClientUnconfirmed,
   type ClientWifiNode,
   ClientWriteError,
@@ -19,7 +20,15 @@ import {abortError, isRecord, withSignal} from '../policies/policies-utils.js';
 import {buildHostAccessQuery} from '../hotspot-host-queries.js';
 import {type HostAccessRow, type SavedHost, listShowsAccess, readAccess} from './clients-access.js';
 import {ipv4Number, isIpv4UsableHost, parseIpv4NetworkLabel} from './clients-ipv4.js';
-import {buildPriorityQueries, buildSpeedLimitQueries, isSpeedLimit, readPriority} from './clients-limits.js';
+import {
+  SPEED_LIMIT_QUERY,
+  buildPriorityQueries,
+  buildSpeedLimitQueries,
+  readPriority,
+  resolveSpeedLimit,
+  sameSpeedLimit,
+  speedLimitIssue,
+} from './clients-limits.js';
 import {canonicalMac} from './clients-mac.js';
 import {
   BAND_INDEX,
@@ -28,6 +37,7 @@ import {
   type SettingsState,
   type StoredWifi,
   parseSettingsState,
+  readSpeedLimit,
   settingsOf,
   stateAfter,
   stateAfterZoneCommands,
@@ -159,7 +169,7 @@ function isRegisteredAfter(changes: readonly ClientChange[], settings: ClientSet
   return last === undefined ? settings.name !== null : last.name !== null;
 }
 
-type Found = Pick<ClientIssue, 'code' | 'networks'> | null;
+type Found = Pick<ClientIssue, 'code' | 'networks' | 'part'> | null;
 
 function nameIssue(name: unknown): Found {
   if (name === null) {
@@ -264,14 +274,6 @@ function priorityIssue(priority: unknown): Found {
   return readPriority(priority) === null ? {code: 'PRIORITY_INVALID'} : null;
 }
 
-function speedLimitIssue(kbps: unknown): Found {
-  if (typeof kbps !== 'number') {
-    return {code: 'UNKNOWN_CHANGE'};
-  }
-
-  return kbps === 0 || isSpeedLimit(kbps) ? null : {code: 'SPEED_INVALID'};
-}
-
 function issueOf(change: ClientChange, settings: ClientSettings, wifi: StoredWifi | null): Found {
   switch (change.kind) {
     case 'name':
@@ -287,7 +289,7 @@ function issueOf(change: ClientChange, settings: ClientSettings, wifi: StoredWif
     case 'priority':
       return priorityIssue(change.priority);
     case 'speed-limit':
-      return speedLimitIssue(change.kbps);
+      return speedLimitIssue(change.limit, settings.speedLimit, settings.schedules);
     default:
       return {code: 'UNKNOWN_CHANGE'};
   }
@@ -582,8 +584,8 @@ export class ClientsApply {
   }
 
   /**
-   * Lays what this page wrote over fields a stale read may still show with the old value; the rate of the client list
-   * is one of them (the priority and the rest of the access are current there). Of the access only
+   * Lays what this page wrote over fields a stale read may still show with the old value (the priority, the speed limit
+   * and the rest of the access are current). Of the access only
    * `conform` and the saved permit or deny (which tells a scheduled client outside its hours) come from `show sc`;
    * the rest of it is read from the current client list and is never covered.
    */
@@ -607,7 +609,6 @@ export class ClientsApply {
         },
       ),
       fixedIp: this.memory.resolve(mac, 'fixed-ip', state.fixedIp),
-      speedLimitKbps: this.memory.resolve(mac, 'speed-limit', state.speedLimitKbps),
       wifi: state.wifi === null
         ? null
         : {
@@ -625,16 +626,10 @@ export class ClientsApply {
     for (const change of changes) {
       if (change.kind === 'name') {
         this.memory.remember(mac, 'name', after.name);
-
-        if (after.name === null) {
-          this.memory.forget(mac, 'speed-limit');
-        }
       } else if (change.kind === 'fixed-ip') {
         this.memory.remember(mac, 'fixed-ip', after.fixedIp);
       } else if (change.kind === 'access') {
         this.rememberAccess(mac, after.saved?.conform ?? false, after.saved?.access ?? null);
-      } else if (change.kind === 'speed-limit') {
-        this.memory.remember(mac, 'speed-limit', after.speedLimitKbps);
       } else if (change.kind === 'wifi-nodes' && after.wifi !== null) {
         this.memory.remember(mac, 'wifi-nodes', after.wifi.nodes);
       } else if (change.kind === 'wifi-band') {
@@ -761,11 +756,15 @@ export class ClientsApply {
       } else if (change.kind === 'priority') {
         built = change.priority === working.priority ? [] : buildPriorityQueries(mac, change.priority);
       } else if (change.kind === 'speed-limit') {
-        // The list itself must show the rate too: the memory alone can hold a rate that is no longer the device's.
-        const shown = [working.speedLimitKbps, working.hostRow?.rx, working.hostRow?.tx];
-        const same = shown.every((rate) => rate === change.kbps);
+        const limit = resolveSpeedLimit(working.speedLimit, change.limit);
 
-        built = same ? [] : buildSpeedLimitQueries(mac, change.kbps);
+        if (limit === null) {
+          throw new Error('no download rate to write');
+        }
+
+        built = working.speedLimit !== null && sameSpeedLimit(working.speedLimit, limit)
+          ? []
+          : buildSpeedLimitQueries(mac, limit);
       } else if (change.kind === 'wifi-nodes' && wifi !== null) {
         const nodeCids = wifi.availableNodes.map((node) => node.cid);
 
@@ -826,10 +825,6 @@ export class ClientsApply {
         this.forgetAccess(mac);
       }
 
-      if (changes.some((change) => change.kind === 'speed-limit')) {
-        this.memory.forget(mac, 'speed-limit');
-      }
-
       throw new ClientWriteError(
         'NO_ANSWER',
         'The device did not answer the client write.',
@@ -864,7 +859,10 @@ export class ClientsApply {
       row,
       mac,
     );
-    const settings = settingsOf(this.shown(after, changes, failures, row));
+    const limit = changes.some((change, index) => change.kind === 'speed-limit' && failures.has(index))
+      ? await this.rereadLimit(mac, session, row)
+      : null;
+    const settings = settingsOf(this.shown(after, changes, failures, row, limit));
 
     this.throwRefusal(failures, saveFailed, settings, unconfirmed);
 
@@ -927,26 +925,51 @@ export class ClientsApply {
   }
 
   /**
-   * The state to show after a write. When the device refused an access change, `after` still holds the access from
-   * before the write; a refused part may have left the row half written, so the access is read from the row just read
-   * (unknown when there is none).
+   * The state to show after a write. When the device refused an access or a speed limit change, `after` still holds
+   * what was there before the write; a refused change may have left the row half written (a limit with a schedule that
+   * does not exist is refused, and kept), so each is read from what was read again after the write: the access from
+   * the client list row, the limit from `limit` (the running configuration). Unknown when there is no such read.
    */
   private shown(
     after: SettingsState,
     changes: readonly ClientChange[],
     failures: ReadonlyMap<number, string>,
     row: HostAccessRow | undefined,
+    limit: ClientSpeedLimit | null,
   ): SettingsState {
-    const refused = changes.some((change, index) => change.kind === 'access' && failures.has(index));
+    const refused = (kind: ClientChange['kind']): boolean =>
+      changes.some((change, index) => change.kind === kind && failures.has(index));
     const state = {...after, readAt: this.deps.now()};
+    const reading = refused('access') ? readAccess(row, after.saved, after.name !== null) : null;
+    const withAccess = reading === null
+      ? state
+      : {...state, access: reading.access, storedSchedule: reading.storedSchedule};
 
-    if (!refused) {
-      return state;
+    return refused('speed-limit') ? {...withAccess, speedLimit: limit} : withAccess;
+  }
+
+  /**
+   * The limit as the running configuration holds it now. When that read is refused, the row of the client list read
+   * after the write says, as for every other read; null when neither can be read.
+   */
+  private async rereadLimit(
+    mac: string,
+    session: AbortSignal,
+    row: HostAccessRow | undefined,
+  ): Promise<ClientSpeedLimit | null> {
+    try {
+      const [reply] = await this.requestSettings([SPEED_LIMIT_QUERY], session, undefined);
+
+      const read = readSpeedLimit(reply, mac);
+
+      return read === undefined ? row?.speedLimit ?? null : read;
+    } catch {
+      if (session.aborted) {
+        throw abortError();
+      }
+
+      return row?.speedLimit ?? null;
     }
-
-    const reading = readAccess(row, after.saved, after.name !== null);
-
-    return {...state, access: reading.access, storedSchedule: reading.storedSchedule};
   }
 
   private throwRefusal(

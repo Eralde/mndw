@@ -17,6 +17,7 @@ import {
   accessKey,
   accessOptionKey,
   formatSpeedKbps,
+  hasOwnUploadRate,
   scheduleIdOf,
   speedDraftOf,
   speedDraftOn,
@@ -25,6 +26,7 @@ import {
   speedIsUnknown,
   speedRangeMessage,
   speedTextOf,
+  storedSpeedKbps,
 } from './client-access.js';
 
 interface Props {
@@ -111,6 +113,7 @@ const speedDraft = computed(() => props.drafts['speed-limit'] ?? speedDraftOf(pr
 const speedChecked = computed(() => speedIsOn(speedDraft.value));
 const speedUnknown = computed(() => speedIsUnknown(speedDraft.value));
 const speedText = computed(() => speedTextOf(speedDraft.value));
+const speedHint = computed(() => hasOwnUploadRate(props.settings) ? '' : t('client-dialog.speed-hint'));
 const speedTouched = ref(false);
 const speedError = computed(() => {
   if (!speedTouched.value) {
@@ -166,7 +169,7 @@ function onSpeedToggle(event: Event): void {
   }
 
   const checked = (event.currentTarget as MndwCheckbox).checked;
-  const stored = props.settings.speedLimitKbps;
+  const stored = storedSpeedKbps(props.settings);
 
   speedTouched.value = false;
 
@@ -247,7 +250,7 @@ function onSpeedBlur(): void {
         >{{ t('client-dialog.limit-speed') }}</mndw-checkbox>
         <mndw-field
           v-if="speedChecked"
-          :hint="t('client-dialog.speed-hint')"
+          :hint="speedHint"
           :error="speedError"
         >
           <mndw-input

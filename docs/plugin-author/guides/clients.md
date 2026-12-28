@@ -122,7 +122,7 @@ when the device sent it. `NO_ANSWER` means the device reply was missing or the r
 
 `settings(mac)` reads what the native client dialog edits: the registered `name`, the `fixedIp`, the `lanNetworks`
 a fixed address may use, how the client may use the internet (`access`, see the next section), its traffic
-`priority` and `speedLimitKbps` (see "Priority and speed limit"), and on an MWS
+`priority` and `speedLimit` (see "Priority and speed limit"), and on an MWS
 controller `wifi` with the nodes and bands the client may use. `wifi` is `null` on a device that is not an MWS
 controller and for a client without a name. An empty `wifi.nodes` means every node. `wifi.bands` lists the segments
 that have a 2.4 GHz and a 5 GHz network; the choice `other` is a 6 GHz pin that `apply()` cannot change.
@@ -151,13 +151,13 @@ export function renameAndFix(name: string, ip: string): readonly ClientChange[] 
 
 | Change | Meaning |
 | --- | --- |
-| `{kind: 'name', name}` | Registers the client under `name`; `null` forgets the name. |
+| `{kind: 'name', name}` | Registers the client under `name`; `null` forgets the name, and the device then drops the access, the priority and the speed limit with it. The fixed address stays: release it with `fixed-ip`. |
 | `{kind: 'fixed-ip', ip}` | Fixes the address; `null` releases it. |
 | `{kind: 'wifi-nodes', nodes}` | Limits the client to the node cids, or `'all'` for every node. |
 | `{kind: 'wifi-band', segment, band}` | `'both'`, `'2.4'` or `'5'` for one segment. |
 | `{kind: 'access', access}` | How the client may use the internet, see below. |
 | `{kind: 'priority', priority}` | The traffic priority, 1 to 7, see "Priority and speed limit". |
-| `{kind: 'speed-limit', kbps}` | The speed limit in kbit/s; `0` removes it. |
+| `{kind: 'speed-limit', limit}` | The speed limit: `{kind: 'none'}` or `{kind: 'limited', downloadKbps?, uploadKbps?, schedule?}`, see "Priority and speed limit". |
 
 `validate(mac, changes, settings)` returns the issues that make `apply()` reject with `INVALID`; call it to show
 errors while the user types.
@@ -172,10 +172,11 @@ errors while the user types.
 | `UNKNOWN_NODE` | A cid is not in `settings.wifi.availableNodes`. |
 | `UNKNOWN_SEGMENT` | The segment has no band choice. |
 | `BAND_LOCKED` | The client is pinned to a band `apply()` cannot write. |
-| `UNKNOWN_SCHEDULE` | A schedule id is not in `settings.schedules`. |
+| `UNKNOWN_SCHEDULE` | A schedule id (of the access or of the speed limit) is not in `settings.schedules`. |
 | `UNKNOWN_POLICY` | A policy id is not in `settings.policyIds`. |
 | `PRIORITY_INVALID` | The priority is not a whole number from 1 to 7. |
-| `SPEED_INVALID` | The speed limit is not a whole number of kbit/s from 64 to 2500000, and not 0. |
+| `SPEED_INVALID` | A rate is not a whole number of kbit/s from 64 to 2500000 (the issue says which in `part`), or no download rate is left to write. |
+| `SPEED_UNREADABLE` | A speed limit member is left out, and `settings.speedLimit` is `null`: there is nothing to keep. |
 | `UNKNOWN_CHANGE` | A change kind or value this host does not know. |
 
 `apply(mac, changes)` validates, writes all changes and the configuration save in one batch, and reads the client list
@@ -186,7 +187,7 @@ result is one of:
 - `{kind: 'written', settings, unconfirmed}`: `settings` are the settings read before the write with the changes
   applied. `unconfirmed` lists the changes the client list does not show yet (a `name`, a `priority`, or an `access`
   whose allowed or denied state, policy or schedule the list disagrees with); it is not an error. A speed limit is
-  never listed: the list can still show the old rate, so the reply of the write confirms it.
+  never listed: the reply of the write confirms it.
 - `{kind: 'written-not-reread', settings, error}`: the write and save went through, the client list read failed.
 
 `apply()` rejects with `ClientWriteError`. Its `code` is `INVALID` (with `issues`; nothing was sent), `UNSUPPORTED`
@@ -291,26 +292,53 @@ lists the seven levels in the native order, with `isDefault` set on 6, so a dial
 list; the names are yours to write. `settings.priority` is `null` when the device does not report it (firmware that
 has no `show device-list`) or reports a number outside 1 to 7: show it as unknown, never as 6.
 
-`settings.speedLimitKbps` is one rate for download and upload in whole kbit/s, and `0` means no limit, which is what
-the device lists then. It is `null` when the device does not report the limit or reports it in a form this host does
-not know, for example a limit that works by a schedule (writing a rate to such a client was not tried): that is not
-"no limit". When the device lists two different rates (set elsewhere), the download rate is
-shown, and a write of a rate sets both; a dialog that sends only what the user changed leaves two different rates as
-they are. `clients.speedLimitRange` is the range the device takes, 64 to 2500000; `0` (no limit) is also valid. What
-`settings()` reads can be sent back as it is: `{kind: 'speed-limit', kbps: settings.speedLimitKbps}`, unless it is
-`null`. A field in Mbit/s converts by 1000. Pass the change to `validate()`; it reports `SPEED_INVALID` for a value
-outside the range.
+`settings.speedLimit` is the limit as the device holds it, read from its running configuration, which is current right
+after a write: `{kind: 'none'}`, or `{kind: 'limited', downloadKbps, uploadKbps, schedule}`. The two rates are whole
+kbit/s and equal for a plain limit; `schedule` is the id of the schedule the limit works by (the limit applies inside
+its hours only, outside them the client is not limited), or `null` when it always applies. It is `null` when the
+device's row cannot be read in a form this host knows: that is not "none". `clients.speedLimitRange` is the range of
+both rates, 64 to 2500000. A field in Mbit/s converts by 1000. A plugin handles a limit kind it does not know with a
+default branch: later hosts may add kinds.
+
+A `{kind: 'speed-limit', limit}` change is written whole, because the device drops an upload rate or a schedule that a
+write leaves out. So a member that the change leaves out stays as the device holds it right before the write; `schedule:
+null` removes the schedule. `{kind: 'limited', downloadKbps: 8000}` over a limit of 10000 down and 5000 up writes 8000
+down and 5000 up. Where the device holds no limit there is nothing to keep: the upload rate follows the download rate,
+and there is no schedule. A dialog with one rate field therefore sends both rates when the limit is plain, and only the
+download rate when the two differ. What `settings()` read can be sent back as it is:
+`{kind: 'speed-limit', limit: settings.speedLimit}`, unless it is `null`; with `null` a change must name all three
+members (or be `{kind: 'none'}`), or `validate()` reports `SPEED_UNREADABLE`.
+
+`validate()` reports `SPEED_INVALID` for a rate outside the range (with `part`, `'download'` or `'upload'`), and for a
+`limited` change that leaves the download rate out where the device holds no limit. A schedule must be in
+`settings.schedules` (`UNKNOWN_SCHEDULE`), unless the change keeps the one the limit has: a limit can name a schedule
+that is not in the list, and it is shown as it is.
 
 ```ts
 import type {ClientChange, ClientSettings} from '@mndw/sdk';
 
-// `null` removes the limit; `|| 1` keeps a value that rounds to 0 invalid instead of removing the limit.
-export function limitTo(megabits: number | null): ClientChange {
-  return {kind: 'speed-limit', kbps: megabits === null ? 0 : Math.round(megabits * 1000) || 1};
+// One field in Mbit/s: with a plain limit both directions follow it, with two rates only the download rate changes.
+export function limitTo(megabits: number | null, settings: ClientSettings): ClientChange {
+  if (megabits === null) {
+    return {kind: 'speed-limit', limit: {kind: 'none'}};
+  }
+
+  const downloadKbps = Math.round(megabits * 1000);
+  const current = settings.speedLimit;
+  const own = current?.kind === 'limited' && current.uploadKbps !== current.downloadKbps;
+
+  return {
+    kind: 'speed-limit',
+    limit: own ? {kind: 'limited', downloadKbps} : {kind: 'limited', downloadKbps, uploadKbps: downloadKbps},
+  };
+}
+
+export function removeSchedule(): ClientChange {
+  return {kind: 'speed-limit', limit: {kind: 'limited', schedule: null}};
 }
 
 export function isLimited(settings: ClientSettings): boolean | null {
-  return settings.speedLimitKbps === null ? null : settings.speedLimitKbps > 0;
+  return settings.speedLimit === null ? null : settings.speedLimit.kind === 'limited';
 }
 
 export function setPriority(settings: ClientSettings, priority: number): readonly ClientChange[] {
@@ -319,11 +347,12 @@ export function setPriority(settings: ClientSettings, priority: number): readonl
 ```
 
 A priority and a speed limit are each written as a row of their own, after the access: a change of one never touches
-the access, the access schedule or the other one. A priority is not sent when the list shows it, and a rate is not sent
-when the list shows it as well as the memory of this page. Both need a
-registered name, like the access. After the write the client list is read again and the priority is checked in it
-(`unconfirmed` lists `priority` when the list shows another one or none). The speed limit is not: the device can still
-list the old rate for a moment after a write, so for 120 seconds `settings()` shows the rate that `apply()` wrote.
+the access, the access schedule or the other one. A priority is not sent when the list shows it, and a limit is not sent
+when the device already holds it. Both need a registered name, like the access. After the write the client list is read
+again and the priority is checked in it (`unconfirmed` lists `priority` when the list shows another one or none). The
+speed limit is not: the reply of the write confirms it. The device can refuse a limit and still keep part of it (a
+schedule that the device does not have is refused, and the rate is written all the same), so after a refused limit
+`ClientWriteError.settings.speedLimit` is read from the device again (from the client list when `show rc` is refused); it is `null` when neither can be read.
 
 In tests, `createTestPluginContext` gives `settings`, `apply`, `validate` and `accessOptions` answers through the
 `domain.clients` options of the same names, and records the calls in `settingsCalls`, `applyCalls` and `saveCalls`.

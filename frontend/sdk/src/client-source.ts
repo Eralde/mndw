@@ -183,6 +183,33 @@ export interface ClientSchedule {
   readonly label: string | null;
 }
 
+/** A client's speed limit as the device holds it. Later hosts may add kinds; use a default branch. */
+export type ClientSpeedLimit =
+  | {readonly kind: 'none'}
+  | {
+    readonly kind: 'limited';
+    /** Whole kbit/s, inside `speedLimitRange`. */
+    readonly downloadKbps: number;
+    /** Whole kbit/s, inside `speedLimitRange`; equal to the download rate for a plain limit. */
+    readonly uploadKbps: number;
+    /** The `schedule<n>` the limit works by; null: the limit always applies. */
+    readonly schedule: string | null;
+  };
+
+/**
+ * The speed limit to write. A member that is left out stays as the device holds it right before the write; where the
+ * device holds no limit there is nothing to keep, so the upload rate follows the download rate and there is no
+ * schedule. `schedule: null` removes the schedule. What `settings().speedLimit` holds can be sent back as it is.
+ */
+export type ClientSpeedLimitChange =
+  | {readonly kind: 'none'}
+  | {
+    readonly kind: 'limited';
+    readonly downloadKbps?: number;
+    readonly uploadKbps?: number;
+    readonly schedule?: string | null;
+  };
+
 /** What the native client dialog edits and the device stores, as far as the host reads it. */
 export interface ClientSettings {
   /** Lowercase, colon-separated. */
@@ -225,13 +252,11 @@ export interface ClientSettings {
    */
   readonly priority: number | null;
   /**
-   * The speed limit, one rate for download and upload, in whole kbit/s; 0 is "no limit", which is what the device
-   * lists then. Read from the client list, where the rate can still show the old value for a moment after a write, so
-   * for 120 seconds after an `apply()` the rate it wrote is shown. When the list shows two different rates, the
-   * download rate is shown. Null when the list does not report the limit or reports it in a form this host does not
-   * know, for example a limit that works by a schedule: null never means "no limit".
+   * The speed limit as the device holds it: no limit, or a download rate, an upload rate and the schedule it works by.
+   * Read from the running configuration (`show rc`), which is current right after a write. Null when the row cannot be
+   * read in a form this host knows: null never means "none".
    */
-  readonly speedLimitKbps: number | null;
+  readonly speedLimit: ClientSpeedLimit | null;
   /** The schedules of the device, in the device's order. */
   readonly schedules: readonly ClientSchedule[];
   /** The ids of the user policies of the device, in the device's order. */
@@ -251,12 +276,8 @@ export type ClientChange =
   | {readonly kind: 'access'; readonly access: ClientAccess}
   /** 1 (highest) to 7; 6 is the device's default. Written as the number, never as "none". */
   | {readonly kind: 'priority'; readonly priority: number}
-  /**
-   * Whole kbit/s, one rate for download and upload (`speedLimitRange`); 0 removes the limit, as `speedLimitKbps` says.
-   * The value of `settings.speedLimitKbps` can be sent back as it is (when it is not null); when the list shows two
-   * different rates, this sets both to it.
-   */
-  | {readonly kind: 'speed-limit'; readonly kbps: number};
+  /** Written whole: the device would drop an upload rate or a schedule that the write leaves out. */
+  | {readonly kind: 'speed-limit'; readonly limit: ClientSpeedLimitChange};
 
 /** Later hosts may add codes. Handle unknown values with a default branch. */
 export type ClientIssueCode =
@@ -268,10 +289,11 @@ export type ClientIssueCode =
   | 'UNKNOWN_NODE' // A cid is not in `settings.wifi.availableNodes`.
   | 'UNKNOWN_SEGMENT' // A segment has no band choice.
   | 'BAND_LOCKED' // The client is pinned to a band this API cannot write.
-  | 'UNKNOWN_SCHEDULE' // An access schedule id is not in `settings.schedules`.
+  | 'UNKNOWN_SCHEDULE' // An access or speed limit schedule id is not in `settings.schedules`.
   | 'UNKNOWN_POLICY' // An access policy id is not in `settings.policyIds`.
   | 'PRIORITY_INVALID' // Not a whole number from 1 to 7.
-  | 'SPEED_INVALID' // Not a whole number of kbit/s inside `speedLimitRange`, and not 0.
+  | 'SPEED_INVALID' // A rate is not a whole number of kbit/s inside `speedLimitRange`, or no download rate is left to write.
+  | 'SPEED_UNREADABLE' // A speed limit member is left out and the device's limit cannot be read.
   | 'UNKNOWN_CHANGE'; // A change kind or value this host does not know.
 
 export interface ClientIssue {
@@ -280,6 +302,8 @@ export interface ClientIssue {
   readonly code: ClientIssueCode;
   /** Set with `IP_OUTSIDE_SEGMENTS`: the networks the address may be in. */
   readonly networks?: readonly string[];
+  /** Set with `SPEED_INVALID` for a rate: which one. */
+  readonly part?: 'download' | 'upload';
 }
 
 /** Later hosts may add fields. Handle unknown values with a default branch. */
@@ -369,7 +393,10 @@ export class ClientWriteError extends Error {
   public readonly issues: readonly ClientIssue[];
   /** Device failures by change index, or the save step. */
   public readonly failures: readonly {readonly change: number | 'save'; readonly message: string}[];
-  /** The settings read before the write with the changes the device accepted; null when none was read. */
+  /**
+   * The settings read before the write with the changes the device accepted; null when none was read. A refused
+   * access or speed limit is read again, because the device may have kept part of it.
+   */
   public readonly settings: ClientSettings | null;
   /** Changes the re-read of the client list did not confirm. */
   public readonly unconfirmed: readonly ClientUnconfirmed[];
@@ -443,8 +470,7 @@ export interface PluginClients {
   /**
    * Validates, writes and saves typed changes in one batch, one apply at a time for all plugins. The reply of each
    * write decides whether it worked; the client list is read again to check the registered name, the access
-   * (allowed or denied, policy, schedule) and the priority. The speed limit is confirmed by its reply alone: the list
-   * can still show the old rate. Rejects with
+   * (allowed or denied, policy, schedule) and the priority. The speed limit is confirmed by its reply alone. Rejects with
    * `ClientWriteError`; an abort or the end of the plugin rejects with `AbortError`.
    */
   apply(
@@ -463,6 +489,6 @@ export interface PluginClients {
   accessOptions(settings: ClientSettings, input?: ClientAccessOptionsInput): readonly ClientAccessOption[];
   /** The priority levels 1 to 7 in the native order (1 is the highest); level 6 is marked as the default. */
   readonly priorities: readonly ClientPriorityLevel[];
-  /** The speed limit the device takes: whole kbit/s, one rate for download and upload. 0 (no limit) is also valid. */
+  /** The rates the device takes, download and upload alike: whole kbit/s. "No limit" is `{kind: 'none'}`. */
   readonly speedLimitRange: ClientSpeedLimitRange;
 }

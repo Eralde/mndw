@@ -42,6 +42,8 @@ export type {
   ClientSchedule,
   ClientSegment,
   ClientSettings,
+  ClientSpeedLimit,
+  ClientSpeedLimitChange,
   ClientSpeedLimitRange,
   ClientsReadErrorCode,
   ClientsSnapshot,

@@ -4,6 +4,7 @@ import {
   type ClientAccessOptionsInput,
   type ClientIssue,
   type ClientSettings,
+  type ClientSpeedLimit,
   type ClientSpeedLimitRange,
   type PluginClients,
   type Translator,
@@ -22,6 +23,9 @@ import ClientAccessSection from './ClientAccessSection.vue';
 import {accessDraftOf, priorityDraftOf, speedDraftOf} from './client-access.js';
 
 const MAC = '02:7d:4a:91:c3:43';
+const plain = (kbps: number): ClientSpeedLimit => ({kind: 'limited', downloadKbps: kbps, uploadKbps: kbps,
+  schedule: null});
+
 const ACCESS_HINT =
   'The device stores this client\'s access in a form this page does not support. Change it in the device\'s web interface.';
 const NO_SCHEDULES = 'No schedules yet. Create one in the device\'s web interface.';
@@ -62,7 +66,7 @@ function settings(overrides: Partial<ClientSettings> = {}): ClientSettings {
     access: {kind: 'permit'},
     storedSchedule: null,
     priority: 6,
-    speedLimitKbps: 0,
+    speedLimit: {kind: 'none'},
     schedules: [],
     policyIds: [],
     ...overrides,
@@ -353,8 +357,16 @@ describe('priority', () => {
 });
 
 describe('speed limit', () => {
+  it('shows the download rate, and no hint that both directions are limited when the upload rate is another one', async () => {
+    mount({settings: {speedLimit: {kind: 'limited', downloadKbps: 10000, uploadKbps: 5000, schedule: null}}});
+    await settle();
+
+    expect(speedInput().value).toBe('10');
+    expect(speedField().hint).toBe('');
+  });
+
   it('shows 1111000 as 1111, 0 unchecked, unknown indeterminate, and restores the stored rate after unticking', async () => {
-    mount({settings: {speedLimitKbps: 1111000}});
+    mount({settings: {speedLimit: plain(1111000)}});
     await settle();
 
     expect(speedCheckbox().checked).toBe(true);
@@ -369,13 +381,13 @@ describe('speed limit', () => {
     await settle();
     expect(speedInput().value).toBe('1111');
 
-    mount({settings: {speedLimitKbps: 0}});
+    mount({settings: {speedLimit: {kind: 'none'}}});
     await settle();
     expect(speedCheckbox().checked).toBe(false);
     expect(speedCheckbox().indeterminate).toBe(false);
     expect(host.querySelector('.client-access__speed mndw-input')).toBeNull();
 
-    mount({settings: {speedLimitKbps: null}});
+    mount({settings: {speedLimit: null}});
     await settle();
     expect(speedCheckbox().checked).toBe(false);
     expect(speedCheckbox().indeterminate).toBe(true);
@@ -392,7 +404,7 @@ describe('speed limit', () => {
     ['1,5', ''],
     ['2500', ''],
   ])('validates a whole kbit/s speed with comma or point: %s', async (text, message) => {
-    mount({settings: {speedLimitKbps: 0}});
+    mount({settings: {speedLimit: {kind: 'none'}}});
     await settle();
     speedCheckbox().click();
     await settle();
@@ -421,11 +433,11 @@ describe('speed limit', () => {
   it('uses the locale decimal comma and T9 numbers without grouping', async () => {
     const translator = createTestI18n(ruCatalog, 'ru');
 
-    mount({settings: {speedLimitKbps: 1500}, translator});
+    mount({settings: {speedLimit: plain(1500)}, translator});
     await settle();
     expect(speedInput().value).toBe('1,5');
 
-    mount({settings: {speedLimitKbps: 0}, translator});
+    mount({settings: {speedLimit: {kind: 'none'}}, translator});
     await settle();
     speedCheckbox().click();
     await settle();
@@ -436,7 +448,7 @@ describe('speed limit', () => {
 
   it('uses the range the host gives', async () => {
     mount({
-      settings: {speedLimitKbps: 0},
+      settings: {speedLimit: {kind: 'none'}},
       drafts: {'speed-limit': 'on:0.08'},
       range: {minKbps: 100, maxKbps: 200},
     });

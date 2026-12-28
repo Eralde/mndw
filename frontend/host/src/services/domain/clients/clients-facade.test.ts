@@ -87,7 +87,7 @@ describe('the clients facade of a plugin context', () => {
       access: {kind: 'permit'},
       storedSchedule: null,
       priority: 6,
-      speedLimitKbps: 0,
+      speedLimit: {kind: 'none'},
       schedules: [],
       policyIds: ['Policy0'],
       readAt: 0,

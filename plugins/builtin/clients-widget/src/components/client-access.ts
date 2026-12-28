@@ -1,4 +1,4 @@
-import type {ClientAccess, ClientSettings, ClientSpeedLimitRange, Translator} from '@mndw/sdk';
+import type {ClientAccess, ClientSettings, ClientSpeedLimitChange, ClientSpeedLimitRange, Translator} from '@mndw/sdk';
 
 export type SpeedParseError = 'range' | 'decimals';
 
@@ -89,10 +89,28 @@ export function formatSpeedKbps(kbps: number, translator: Translator): string {
   return translator.formatNumber(kbps / 1000, {useGrouping: false});
 }
 
-export function speedDraftOf(settings: ClientSettings, translator: Translator): string {
-  const kbps = settings.speedLimitKbps;
+/** The download rate the field shows: 0 for no limit, null when the device's limit is not known. */
+export function storedSpeedKbps(settings: ClientSettings): number | null {
+  const limit = settings.speedLimit;
 
-  if (kbps === null || kbps === undefined) {
+  if (limit === null || limit === undefined) {
+    return null;
+  }
+
+  return limit.kind === 'none' ? 0 : limit.downloadKbps;
+}
+
+/** Whether the stored limit has an upload rate of its own, which the field does not show. */
+export function hasOwnUploadRate(settings: ClientSettings): boolean {
+  const limit = settings.speedLimit;
+
+  return limit?.kind === 'limited' && limit.uploadKbps !== limit.downloadKbps;
+}
+
+export function speedDraftOf(settings: ClientSettings, translator: Translator): string {
+  const kbps = storedSpeedKbps(settings);
+
+  if (kbps === null) {
     return 'unknown';
   }
 
@@ -148,18 +166,34 @@ export function speedErrorCode(draft: string, range: ClientSpeedLimitRange): Spe
   return parsed.kind === 'error' ? parsed.error : null;
 }
 
-export function speedKbps(draft: string, range: ClientSpeedLimitRange): number {
+/**
+ * The limit to save for a draft. With no limit, or equal rates, a new rate goes to both directions; with two rates only
+ * the download rate changes, and the upload rate and the schedule stay. A limit the device did not show is replaced
+ * whole, because a member left out could not be kept.
+ */
+export function speedChange(
+  draft: string,
+  settings: ClientSettings,
+  range: ClientSpeedLimitRange,
+): ClientSpeedLimitChange {
   if (!draft.startsWith('on:')) {
-    return 0;
+    return {kind: 'none'};
   }
 
   const parsed = parseSpeedText(draft.slice('on:'.length), range);
+  const downloadKbps = parsed.kind === 'value' ? parsed.kbps : 0;
 
-  return parsed.kind === 'value' ? parsed.kbps : 0;
+  if (settings.speedLimit === null || settings.speedLimit === undefined) {
+    return {kind: 'limited', downloadKbps, uploadKbps: downloadKbps, schedule: null};
+  }
+
+  return hasOwnUploadRate(settings)
+    ? {kind: 'limited', downloadKbps}
+    : {kind: 'limited', downloadKbps, uploadKbps: downloadKbps};
 }
 
 export function speedDiffers(draft: string, settings: ClientSettings, range: ClientSpeedLimitRange): boolean {
-  const original = settings.speedLimitKbps;
+  const original = storedSpeedKbps(settings);
 
   if (original === null || original === undefined || original === 0) {
     return draft.startsWith('on:');

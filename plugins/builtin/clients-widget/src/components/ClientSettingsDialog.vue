@@ -10,7 +10,7 @@ import {
 } from '@mndw/sdk';
 import type {MndwInput} from '@mndw/ui';
 import {type Subscription} from 'rxjs';
-import {computed, onBeforeUnmount, onMounted, ref, watchEffect} from 'vue';
+import {computed, onBeforeUnmount, onMounted, ref, watch, watchEffect} from 'vue';
 import {type ClientSettingsField, useClientSettings} from '../composables/use-client-settings.js';
 import type {ClientRecord} from '../services/clients.js';
 import {DASH} from './cell-views.js';
@@ -22,8 +22,8 @@ import {
   priorityDraftOf,
   speedDiffers,
   speedDraftOf,
+  speedChange,
   speedErrorMessage,
-  speedKbps,
 } from './client-access.js';
 
 interface Props {
@@ -47,7 +47,7 @@ let accessPickedForNew = false;
 // A client without a stored name gets the default policy, priority 6 and no limit on its first name.
 function effectiveSettings(current: ClientSettings): ClientSettings {
   return current.name === null
-    ? {...current, access: {kind: 'permit'}, priority: 6, speedLimitKbps: 0}
+    ? {...current, access: {kind: 'permit'}, priority: 6, speedLimit: {kind: 'none'}}
     : current;
 }
 
@@ -80,7 +80,10 @@ const fields: readonly ClientSettingsField[] = [
     id: 'speed-limit',
     stored: (settings) => speedDraftOf(effectiveSettings(settings), props.translator),
     changed: (text, settings) => speedDiffers(text, effectiveSettings(settings), props.clients.speedLimitRange),
-    change: (text) => ({kind: 'speed-limit', kbps: speedKbps(text, props.clients.speedLimitRange)}),
+    change: (text, settings) => ({
+      kind: 'speed-limit',
+      limit: speedChange(text, settings, props.clients.speedLimitRange),
+    }),
     error: (text) => speedErrorMessage(text, props.clients.speedLimitRange, props.translator),
     enabled: () => isRegisteredDraft(),
   },
@@ -236,6 +239,16 @@ watchEffect(() => {
     }
 
     accessPickedForNew = false;
+  }
+});
+
+// A limit that was known and is not any more (a refused save the device read again badly) must not keep a typed rate:
+// the next save would replace the whole limit, with the upload rate and the schedule left out.
+watch(settings, (next, previous) => {
+  const known = previous?.speedLimit !== undefined && previous.speedLimit !== null;
+
+  if (known && next?.speedLimit === null) {
+    drafts['speed-limit'] = speedDraftOf(effectiveSettings(next), props.translator);
   }
 });
 

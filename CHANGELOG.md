@@ -148,8 +148,9 @@ A part with nothing in it is left out.
   the segment, by schedule, or no internet. See `access` in `settings()` and `apply()`, and `accessOptions()` for the
   list of choices.
 - `ctx.device.domain.clients` can also read and change a client's traffic priority and speed limit: `priority` and
-  `speedLimitKbps` in `settings()`, the `priority` and `speed-limit` changes in `apply()`, and the choices in
-  `priorities` and `speedLimitRange`.
+  `speedLimit` in `settings()` (no limit, or a download rate, an upload rate and the schedule it works by), the
+  `priority` and `speed-limit` changes in `apply()` (a part left out of a speed limit change stays as the device has
+  it), and the choices in `priorities` and `speedLimitRange`.
 - `ctx.device.domain.policies`: `bind-host` with a policy, the default policy or no internet now also removes the
   client's schedule. "As the segment" keeps it.
 - `ctx.device.domain.mws` gives a plugin the extenders of a Mesh Wi-Fi system and the controller, read once for all

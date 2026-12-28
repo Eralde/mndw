@@ -45,6 +45,8 @@ const EXPECTED_TYPE_EXPORTS = [
   'ClientSchedule',
   'ClientSegment',
   'ClientSettings',
+  'ClientSpeedLimit',
+  'ClientSpeedLimitChange',
   'ClientSpeedLimitRange',
   'ClientsReadErrorCode',
   'ClientsSnapshot',

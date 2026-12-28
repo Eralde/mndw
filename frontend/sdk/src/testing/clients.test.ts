@@ -109,7 +109,7 @@ describe('test clients fake', () => {
       access: null,
       storedSchedule: null,
       priority: null,
-      speedLimitKbps: null,
+      speedLimit: null,
       schedules: [],
       policyIds: [],
       readAt: 1,

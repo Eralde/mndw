@@ -48,7 +48,7 @@ function settings(overrides: Partial<ClientSettings> = {}): ClientSettings {
     access: {kind: 'permit'},
     storedSchedule: null,
     priority: 6,
-    speedLimitKbps: 0,
+    speedLimit: {kind: 'none'},
     schedules: [],
     policyIds: ['Policy0'],
     readAt: 1,

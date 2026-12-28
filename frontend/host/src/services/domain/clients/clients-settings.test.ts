@@ -158,6 +158,7 @@ describe('parseSettingsState', () => {
     [],
     schedules,
     policies,
+    [],
   ];
   const wifi = [zone, macBands, identification, wlan];
   const memberNodes = [
@@ -222,7 +223,7 @@ describe('the access in the settings', () => {
     ...Object.fromEntries(hosts.flatMap(({mac, name}) => name === undefined ? [] : [[name, {mac}]])),
     Nobody: {mac: '02:7d:4a:91:c3:ff'},
   };
-  const core = [known, {}, {Bridge0: bridge0}, hotspotHosts, schedules, policies];
+  const core = [known, {}, {Bridge0: bridge0}, hotspotHosts, schedules, policies, []];
   const withReply = (index: number, reply: unknown): unknown[] => core.map((own, at) => at === index ? reply : own);
   const stateOf = (suffix: string, replies: readonly unknown[] = core, list: unknown = deviceList): SettingsState =>
     parseSettingsState(`02:7d:4a:91:c3:${suffix}`, replies, null, 5, null, [], list);
@@ -265,10 +266,19 @@ describe('the access in the settings', () => {
       {id: 'schedule1', label: null},
       {id: 'schedule7', label: null},
     ]);
-    expect(settings(scheduled, [...named.slice(0, 4), refused, refused]).schedules).toEqual([
+    expect(settings(scheduled, [...named.slice(0, 4), refused, refused, []]).schedules).toEqual([
       {id: 'schedule7', label: null},
     ]);
     expect(settings(scheduled, named).access).toEqual({kind: 'schedule', id: 'schedule7'});
+  });
+
+  it('shows a schedule of the limit that is not in the list as it is, and does not offer it', () => {
+    const core = [{Laptop: {mac: CLIENT}}, {}, {Bridge0: bridge0}, [], schedules, policies];
+    const shape = {host: [{mac: CLIENT, rate: 8000, schedule: 'schedule9'}]};
+    const read = settingsOf(parseSettingsState(CLIENT, [...core, shape], null, 5, null, [], {host: []}));
+
+    expect(read.speedLimit).toEqual({kind: 'limited', downloadKbps: 8000, uploadKbps: 8000, schedule: 'schedule9'});
+    expect(read.schedules.map(({id}) => id)).toEqual(['schedule0', 'schedule1']);
   });
 
   it('reads the access as unknown when the client list was refused, unusable or has no row', () => {
@@ -278,7 +288,7 @@ describe('the access in the settings', () => {
   });
 
   it('keeps the settings when the schedules or the policies cannot be read', () => {
-    const state = stateOf('01', [...core.slice(0, 4), refused, refused]);
+    const state = stateOf('01', [...core.slice(0, 4), refused, refused, []]);
 
     expect(settingsOf(state)).toMatchObject({name: 'Default', schedules: [], policyIds: [], access: {kind: 'permit'}});
   });
@@ -318,10 +328,79 @@ describe('the access in the settings', () => {
   });
 });
 
+describe('the speed limit in the settings', () => {
+  const refused = {status: [{status: 'error', code: '1', message: 'no'}]};
+  const list = {
+    host: [{
+      'mac': CLIENT,
+      'registered': true,
+      'priority': 6,
+      'traffic-shape': {rx: 5000, tx: 10000, mode: 'mac', schedule: ''},
+    }],
+  };
+  const limitOf = (shape: unknown): unknown => {
+    const core = [{Laptop: {mac: CLIENT}}, {}, {Bridge0: bridge0}, [], schedules, policies, shape];
+
+    return settingsOf(parseSettingsState(CLIENT, core, null, 5, null, [], list)).speedLimit;
+  };
+
+  it.each(
+    [
+      {
+        why: 'show rc, though the list still shows the old rates',
+        shape: {host: [{mac: CLIENT, rate: 8000, schedule: 'schedule0'}]},
+        limit: {kind: 'limited', downloadKbps: 8000, uploadKbps: 8000, schedule: 'schedule0'},
+      },
+      {
+        why: 'show rc: no row is no limit',
+        shape: {host: [{mac: '02:7d:4a:91:c3:99', rate: 64}]},
+        limit: {kind: 'none'},
+      },
+      {
+        why: 'show rc: a row it cannot read is not the list',
+        shape: {host: [{mac: CLIENT, rate: 'fast'}]},
+        limit: null,
+      },
+      {
+        why: 'show rc: a section with no host is no limit, though the list still shows the old rates',
+        shape: {},
+        limit: {kind: 'none'},
+      },
+      {
+        why: 'show rc: a host that is one row',
+        shape: {host: {mac: CLIENT, rate: 8000}},
+        limit: {kind: 'limited', downloadKbps: 8000, uploadKbps: 8000, schedule: null},
+      },
+      {
+        why: 'show rc: an empty host is no limit',
+        shape: {host: []},
+        limit: {kind: 'none'},
+      },
+      {
+        why: 'the list, when show rc has no section',
+        shape: undefined,
+        limit: {kind: 'limited', downloadKbps: 10000, uploadKbps: 5000, schedule: null},
+      },
+      {
+        why: 'the list, when show rc is refused',
+        shape: refused,
+        limit: {kind: 'limited', downloadKbps: 10000, uploadKbps: 5000, schedule: null},
+      },
+      {
+        why: 'the list, when show rc is unusable',
+        shape: 'text',
+        limit: {kind: 'limited', downloadKbps: 10000, uploadKbps: 5000, schedule: null},
+      },
+    ] as const,
+  )('reads the limit from $why', ({shape, limit}) => {
+    expect(limitOf(shape)).toEqual(limit);
+  });
+});
+
 describe('stateAfter', () => {
   const state = parseSettingsState(
     CLIENT,
-    [{Laptop: {mac: CLIENT}}, {}, {Bridge0: bridge0}, [], {}, {}],
+    [{Laptop: {mac: CLIENT}}, {host: [{mac: CLIENT, ip: '192.168.1.50'}]}, {Bridge0: bridge0}, [], {}, {}, []],
     [zone, macBands, identification, wlan],
     5,
     null,
@@ -337,6 +416,42 @@ describe('stateAfter', () => {
     expect(stateAfter(state, [{kind: 'wifi-nodes', nodes: cids}]).wifi?.nodes).toEqual([]);
     expect(stateAfter(state, [{kind: 'wifi-nodes', nodes: 'all'}]).wifi?.nodes).toEqual([]);
     expect(stateAfter(state, [{kind: 'wifi-nodes', nodes: [cids[1] ?? '']}]).wifi?.nodes).toEqual([cids[1]]);
+  });
+
+  it('takes the access, the priority and the limit away with the name, and leaves the fixed address', () => {
+    const named = {
+      ...state,
+      name: 'Laptop',
+      access: {kind: 'deny'},
+      storedSchedule: 'schedule0',
+      priority: 2,
+      speedLimit: {kind: 'limited', downloadKbps: 8000, uploadKbps: 8000, schedule: null},
+    } as const;
+    const next = stateAfter(named, [{kind: 'name', name: null}]);
+
+    expect(next).toMatchObject({
+      name: null,
+      access: {kind: 'conform'},
+      storedSchedule: null,
+      priority: 6,
+      speedLimit: {kind: 'none'},
+      fixedIp: '192.168.1.50',
+    });
+  });
+
+  it('gives a first name the default access, the default priority and no limit, and lets a later change win', () => {
+    const unnamed = {...state, name: null, priority: null, speedLimit: null} as const;
+
+    expect(stateAfter(unnamed, [{kind: 'name', name: 'Desk'}])).toMatchObject({
+      name: 'Desk',
+      access: {kind: 'permit'},
+      priority: 6,
+      speedLimit: {kind: 'none'},
+    });
+    expect(stateAfter(unnamed, [{kind: 'access', access: {kind: 'deny'}}, {kind: 'name', name: 'Desk'}]))
+      .toMatchObject({access: {kind: 'deny'}});
+    expect(stateAfter(unnamed, [{kind: 'priority', priority: 2}, {kind: 'name', name: 'Desk'}]))
+      .toMatchObject({priority: 2});
   });
 
   it('applies a name, a fixed address and a band, and forgets with null', () => {

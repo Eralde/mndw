@@ -6,6 +6,7 @@ import {
   type ClientLanNetwork,
   type ClientSchedule,
   type ClientSettings,
+  type ClientSpeedLimit,
   type ClientWifiNode,
   ClientsReadError,
 } from '@mndw/sdk';
@@ -13,6 +14,7 @@ import {isRecord} from '../policies/policies-utils.js';
 import {
   AccessParseError,
   type HostAccessRow,
+  NO_SAVED_ROW,
   type SavedHost,
   parseHostAccessRows,
   parsePolicyIds,
@@ -21,7 +23,13 @@ import {
   readAccess,
 } from './clients-access.js';
 import {ipv4NetworkLabel, isIpv4InNetwork, parseIpv4Network} from './clients-ipv4.js';
-import {speedLimitOf} from './clients-limits.js';
+import {
+  DEFAULT_PRIORITY,
+  SPEED_LIMIT_QUERY,
+  limitOfShapeRows,
+  parseShapeRows,
+  resolveSpeedLimit,
+} from './clients-limits.js';
 import {canonicalMac} from './clients-mac.js';
 
 /**
@@ -33,7 +41,7 @@ import {canonicalMac} from './clients-mac.js';
 
 /**
  * The replies, in this order, then the client list reply (the access fields of the client: `show device-list` is
- * current, `show sc` can lag).
+ * current, `show sc` can lag). The speed limit comes from the running configuration, the last core reply.
  */
 export const SETTINGS_CORE_QUERIES: readonly RciQuery[] = [
   {path: 'show.sc.known.host'},
@@ -42,6 +50,7 @@ export const SETTINGS_CORE_QUERIES: readonly RciQuery[] = [
   {path: 'show.sc.ip.hotspot.host'},
   {path: 'show.sc.schedule'},
   {path: 'show.sc.ip.policy'},
+  SPEED_LIMIT_QUERY,
 ];
 
 export const SETTINGS_WIFI_QUERIES: readonly RciQuery[] = [
@@ -96,9 +105,10 @@ export interface SettingsState {
   readonly saved: SavedHost | null;
   readonly access: ClientAccess | null;
   readonly storedSchedule: string | null;
-  /** From the client list row (null when it does not report one); the write memory is laid over the rate. */
+  /** From the client list row (null when it does not report one). */
   readonly priority: number | null;
-  readonly speedLimitKbps: number | null;
+  /** From `show rc` (the client list row when that is refused); null when it is not in a form this host knows. */
+  readonly speedLimit: ClientSpeedLimit | null;
   readonly schedules: readonly ClientSchedule[];
   readonly policyIds: readonly string[];
   readonly readAt: number;
@@ -380,6 +390,16 @@ function parseWifi(
 }
 
 /**
+ * The limit of a client in a `show rc ip traffic-shape` reply: no row is no limit, a row this host cannot read is
+ * null. Undefined when the reply was refused (at any level of the path) or unusable, so the client list has to say.
+ */
+export function readSpeedLimit(reply: unknown, mac: string): ClientSpeedLimit | null | undefined {
+  const rows = hasError(reply) ? null : parseShapeRows(reply);
+
+  return rows === null ? undefined : limitOfShapeRows(rows, mac);
+}
+
+/**
  * The state behind `settings()` from the replies of `SETTINGS_CORE_QUERIES`, the client list reply, then (when read)
  * those of `SETTINGS_WIFI_QUERIES` and a fresh MWS member snapshot. A refused or unusable core reply rejects; a Wi-Fi
  * group that cannot be read is `null`; a schedule, policy or client list read that cannot be used leaves its part
@@ -394,7 +414,7 @@ export function parseSettingsState(
   memberNodes: readonly ClientWifiNode[] = [],
   hostListReply: unknown = undefined,
 ): SettingsState {
-  const [known, dhcp, interfaces, hotspotHost, schedules, policies] = coreReplies;
+  const [known, dhcp, interfaces, hotspotHost, schedules, policies, shape] = coreReplies;
 
   if (coreReplies.length !== SETTINGS_CORE_QUERIES.length || [known, dhcp, interfaces].some(hasError)) {
     throw new ClientsReadError('UNAVAILABLE', 'The device did not provide the client settings.');
@@ -405,6 +425,7 @@ export function parseSettingsState(
     const saved = savedHostOf(hotspotHost, mac);
     const name = parseKnownHostName(known, mac);
     const reading = readAccess(hostRow, saved, name !== null);
+    const rcLimit = readSpeedLimit(shape, mac);
 
     return {
       mac,
@@ -417,7 +438,7 @@ export function parseSettingsState(
       access: reading.access,
       storedSchedule: reading.storedSchedule,
       priority: hostRow?.priority ?? null,
-      speedLimitKbps: speedLimitOf(hostRow),
+      speedLimit: rcLimit === undefined ? hostRow?.speedLimit ?? null : rcLimit,
       schedules: withOwnSchedule(
         hasError(schedules) ? [] : parseSchedules(schedules),
         hostRow?.schedule ?? saved?.schedule,
@@ -483,7 +504,7 @@ export function settingsOf(state: SettingsState): ClientSettings {
     access: state.access,
     storedSchedule: state.storedSchedule,
     priority: state.priority,
-    speedLimitKbps: state.speedLimitKbps,
+    speedLimit: state.speedLimit,
     schedules: state.schedules,
     policyIds: state.policyIds,
     readAt: state.readAt,
@@ -533,16 +554,34 @@ export function stateAfterZoneCommands(
   return {...state, wifi: {...state.wifi, nodes: [...entries.values()]}};
 }
 
+/**
+ * A client without a name: the device drops its access, priority and speed limit, and keeps the fixed address. The
+ * access reads as `settings()` reads it for such a client.
+ */
+function withoutName(state: SettingsState): SettingsState {
+  const unnamed = withSaved({...state, name: null}, state.saved === null ? null : NO_SAVED_ROW);
+
+  return {...unnamed, priority: DEFAULT_PRIORITY, speedLimit: {kind: 'none'}};
+}
+
+/** The first name makes the row the device creates by itself: the default policy, priority and no limit. */
+function withFirstName(state: SettingsState, name: string): SettingsState {
+  const named = accessAfter({...state, name}, {kind: 'permit'});
+
+  return {...named, priority: DEFAULT_PRIORITY, speedLimit: {kind: 'none'}};
+}
+
 /** The state after the device accepted `changes`. Changes are valid; the caller drops the ones the device refused. */
 export function stateAfter(state: SettingsState, changes: readonly ClientChange[]): SettingsState {
   let next = state;
+  // The name is written first, whatever the order of the changes: the other parts are written for a named client.
+  const ordered = [...changes.filter(({kind}) => kind === 'name'), ...changes.filter(({kind}) => kind !== 'name')];
 
-  for (const change of changes) {
+  for (const change of ordered) {
     if (change.kind === 'name') {
       const name = change.name?.trim() ?? null;
 
-      // The device may drop the limit with the name; what it keeps is not known.
-      next = {...next, name, speedLimitKbps: name === null ? null : next.speedLimitKbps};
+      next = name === null ? withoutName(next) : next.name === null ? withFirstName(next, name) : {...next, name};
     } else if (change.kind === 'fixed-ip') {
       next = {...next, fixedIp: change.ip?.trim() ?? null};
     } else if (change.kind === 'access') {
@@ -550,7 +589,7 @@ export function stateAfter(state: SettingsState, changes: readonly ClientChange[
     } else if (change.kind === 'priority') {
       next = {...next, priority: change.priority};
     } else if (change.kind === 'speed-limit') {
-      next = {...next, speedLimitKbps: change.kbps};
+      next = {...next, speedLimit: resolveSpeedLimit(next.speedLimit, change.limit)};
     } else if (next.wifi !== null && change.kind === 'wifi-nodes') {
       const chosen = change.nodes === 'all' ? [] : change.nodes;
       const chosenLower = new Set(chosen.map((cid) => cid.toLowerCase()));

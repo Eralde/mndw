@@ -1,0 +1,11 @@
+[
+  {"mac": "02:7d:4a:91:c3:01", "rate": 10000},
+  {"mac": "02:7d:4a:91:c3:02", "rate": 10000, "upstream-rate": 5000},
+  {"mac": "02:7d:4a:91:c3:03", "rate": 10000, "schedule": "schedule0"},
+  {"mac": "02:7d:4a:91:c3:04", "rate": 10000, "schedule": "schedule0", "upstream-rate": 5000},
+  {"mac": "02:7d:4a:91:c3:05", "rate": 7000, "upstream-rate": 9000},
+  {"mac": "02:7d:4a:91:c3:06", "rate": "10000"},
+  {"mac": "02:7d:4a:91:c3:07", "rate": 10000, "upstream-rate": 0},
+  {"mac": "02:7d:4a:91:c3:08", "rate": 10000, "schedule": 5},
+  {"mac": "02:7d:4a:91:c3:09", "rate": 64.5}
+]

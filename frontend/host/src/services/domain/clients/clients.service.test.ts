@@ -494,6 +494,7 @@ describe('client settings', () => {
       'show.sc.ip.hotspot.host',
       'show.sc.schedule',
       'show.sc.ip.policy',
+      'show.rc.ip.traffic-shape',
       'show.device-list',
       'write:known.host',
       'write:system.configuration.save',

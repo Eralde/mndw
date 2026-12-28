@@ -6,6 +6,7 @@ import {
   PortEntity,
   SegmentEntity,
   VlanEntity,
+  WireguardEntity,
   replaceEntityClass,
 } from '@rci-tools/interfaces';
 import {firstValueFrom, toArray} from 'rxjs';
@@ -237,7 +238,7 @@ describe('createInterfaces plugins option', () => {
     fixture = undefined;
   });
 
-  it('gives each plugin context its own class for the same type, and CommonEntity without extensions', () => {
+  it('gives each plugin context its own class for the same type, and the package class without extensions', () => {
     const replies = createTestInterfaceReplies(WIREGUARD_REPLIES);
     const first = contextWith(replies);
     const second = contextWith(replies);
@@ -255,7 +256,7 @@ describe('createInterfaces plugins option', () => {
       expect(firstWireguard).toBeInstanceOf(FirstWireguardEntity);
       expect(secondWireguard).toBeInstanceOf(SecondWireguardEntity);
       expect(secondWireguard).not.toBeInstanceOf(FirstWireguardEntity);
-      expect(plainWireguard).toBeInstanceOf(CommonEntity);
+      expect(plainWireguard).toBeInstanceOf(WireguardEntity);
       expect(plainWireguard).not.toBeInstanceOf(FirstWireguardEntity);
       expect(plainWireguard).not.toBeInstanceOf(SecondWireguardEntity);
     } finally {

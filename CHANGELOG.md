@@ -23,6 +23,10 @@ A part with nothing in it is left out.
   dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
+- The Ports card marks every port of the internet connection, and no longer marks a port that only carries IPTV or VoIP.
+- The Internet card calls a WireGuard connection "WireGuard", and when none of its peers is connected it says "No peer
+  is connected" in red, where it said "Status unknown".
+- The Internet card no longer shows a running time for a connection when the device reports none.
 - The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
   or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
 - A plugin without its own styles (the Clock and TX/RX Traffic cards) no longer leaves an error in the browser console:
@@ -109,6 +113,12 @@ A part with nothing in it is left out.
   refused with `INVALID`. Put a choice that belongs to one browser into `ctx.storage.instance`. See
   [Where plugin data lives](https://eralde.github.io/mndw/guides/frontend-lifecycle#where-plugin-data-lives) and
   [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#storage-shared-is-on-the-device).
+- **Breaking:** mndw provides `@rci-tools/interfaces` 0.3.0 (was 0.2.3). Many members have new names, the old ones are
+  gone, and a missing live value is `null`. A plugin that uses the package must be changed and packed again; until then
+  it gets a version warning and fails at the first old name. See
+  [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#rci-tools-interfaces-0-3).
+- **Breaking:** a WireGuard interface is a `WireguardEntity`, no longer a `CommonEntity`, and its status can be
+  `NO_HANDSHAKE`.
 - An Angular plugin no longer needs `import '@angular/compiler'`, and `mndw create --framework angular` no longer
   writes it into the starter. The plugin is compiled when it is packed, so the browser does not download the compiler
   (about 145 KB compressed, once for all plugins): the MWS page and the TX/RX Traffic card load that much less. Remove
@@ -167,7 +177,7 @@ A part with nothing in it is left out.
   notice stay in `index.json` and do not count toward `keepPerLevel`; the next `mndw repo publish` deletes its archive
   from the site folder. A yank cannot be undone; publish a newer version instead.
 - `createInterfaces(ctx, {plugins: [...]})` from `@mndw/sdk/interfaces` lets a plugin add its own classes for interface
-  types that `@rci-tools/interfaces` does not know (WireGuard, for example) and add fields to the classes it has. Other
+  types that `@rci-tools/interfaces` does not know (`MwsMobile`, for example) and add fields to the classes it has. Other
   plugins do not see these classes. A mistake in an extension throws from the call. See
   [Extending interfaces](https://eralde.github.io/mndw/guides/interfaces#extending-interfaces).
 - New optional manifest field `removalNote`: up to 400 characters of plain text for the delete dialog. Use it to say which

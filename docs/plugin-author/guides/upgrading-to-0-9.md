@@ -10,7 +10,8 @@ next: false
 Version 0.9 adds a content security policy: the browser now refuses to run script code that does not come from mndw
 itself. A plugin that uses `eval`, loads a script from another site or sets an `onclick="…"` attribute stops working.
 An Angular plugin that bundles an Angular library other than the shared ones must be packed again. `ctx.storage.shared`
-now lives on the device, so a call that always worked, `get`, can fail.
+now lives on the device, so a call that always worked, `get`, can fail. The shared package `@rci-tools/interfaces` goes
+from 0.2 to 0.3, which renames many members: a plugin that reads interfaces must be changed and built again.
 
 Upgrade one version at a time and follow these guides in order: skipping a version may not work.
 
@@ -18,6 +19,7 @@ The breaking changes are:
 
 - [Update the package ranges](#update-package-ranges).
 - [Handle a failed `get`, and expect one value for everyone](#storage-shared-is-on-the-device).
+- [Rename what you use from `@rci-tools/interfaces`](#rci-tools-interfaces-0-3).
 - [Pack an Angular plugin again](#pack-an-angular-plugin-again).
 - [Remove code that the policy blocks](#remove-code-that-the-policy-blocks).
 
@@ -49,7 +51,54 @@ Change `@mndw/sdk`, `@mndw/ui` and `@mndw/cli` to `^0.9.0`, together with the UI
 }
 ```
 
+If your plugin uses `@rci-tools/interfaces`, change its range from `^0.2.0` to `^0.3.0` as well.
+
 Then reinstall and rebuild. The package versioning guide explains how 0.x package ranges work.
+
+## `@rci-tools/interfaces` 0.3 {#rci-tools-interfaces-0-3}
+
+mndw 0.9 provides `@rci-tools/interfaces` 0.3.0 and `@mndw/sdk` asks for `^0.3.0`. For a 0.x package the second number
+is the breaking one, so this is a major change. The package keeps no old names. A plugin that was built with SDK 0.8
+still loads, because the host only warns when the versions differ (see below), and fails at the first old name it calls.
+A plugin that imports `MAC_ADDRESS_MODE` does not load: that name is gone.
+
+The package has the whole table of changed names, with what each one does now: see
+[Upgrading from 0.2.x to 0.3.0](https://github.com/Eralde/rci-tools/tree/master/packages/interfaces#upgrading-from-02x-to-030)
+in its README. The ones a plugin most likely uses:
+
+| Before | After |
+| --- | --- |
+| `entity.status.link`, `entity.status.up` | `entity.isLinkUp()`, `entity.isUp()` |
+| `entity.getUptime()`, `getGroup()`, `getIndex()` | `getCurrentUptime()`, `getCurrentGroup()`, `entity.index` |
+| `port.link`, `port.medium`, `port.sfp` | `port.getCurrentLink()`, `getCurrentMedium()`, `getCurrentSfp()` |
+| `port.getLabel()`, `port.getSwitchId()` | `port.label`, `port.switchId` |
+| `station.getBand()`, `wifi.band()` | `band` (a property) |
+| `mobile.getSimState()` | `mobile.getCurrentSimState()` |
+| `getPriority()` | `getCurrentPriority()` |
+| `field.getScalarList()`, `field.setScalarList(list)` | `field.getAll()`, `field.setAll(list)` |
+| `port.isCablePlugged()` | `port.isLinkUp()` |
+| `mac.readConfig()` | `mac.address.readConfig()` |
+| `RuntimeInput` (type) | `DeviceProfile` |
+
+What changes without a compile error in plain JavaScript, or where a type hides it:
+
+- **A missing live value is `null`.** The `getCurrent…` methods returned `''`, `0` or `-1` when the reply had no value;
+  they return `null` now. Code that calls `.toLowerCase()` or compares with `''` must handle `null`. A missing list is
+  `[]`.
+- **WireGuard has its own class.** An interface of type `Wireguard` is a `WireguardEntity` and no longer a
+  `CommonEntity`, so `entity instanceof CommonEntity` is `false` for it. Its status can be `NO_HANDSHAKE` (no peer is
+  online) where it was `UNKNOWN`: a `Record<EntityStatus, string>` of yours needs that key, and so does a
+  `Record<DeviceInterfaceType, string>` for the type `Wireguard`.
+- **`writeConfig()` takes the whole setting.** A setting made of several members has `patchConfig()` for a change of
+  some of them.
+- **Ports in IPTV and VoIP lists.** `isWanPort()` is `false` for a port that carries only IPTV or VoIP; it was `true`.
+
+Plugins that were built for 0.8 and stay unchanged get a warning, not a block. The upload dialog says "Built for
+@rci-tools/interfaces 0.2.x; this dashboard provides 0.3.0. The plugin may not work.", the plugin's row in the settings
+shows the same difference, and the browser console has a line. The warning appears for every plugin built with the 0.8
+CLI, also for one that never imports the package, because `mndw pack` writes all host-provided packages into
+`mndw.lock.json`. Pack the plugin again with the 0.9 CLI to clear the warning; if it uses `@rci-tools/interfaces`, make
+the renames first.
 
 ## `storage.shared` is on the device
 

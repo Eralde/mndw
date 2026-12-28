@@ -12,10 +12,10 @@ Use this guide when your plugin lists interfaces, shows their state, or changes 
 Add the package to your plugin, next to `@rci-tools/core` and `rxjs`:
 
 ```sh
-npm install @rci-tools/interfaces@^0.2.0
+npm install @rci-tools/interfaces@^0.3.0
 ```
 
-The host provides `@rci-tools/interfaces` 0.2 as a [shared dependency](/guides/validation-and-packaging), so `mndw pack`
+The host provides `@rci-tools/interfaces` 0.3 as a [shared dependency](/guides/validation-and-packaging), so `mndw pack`
 leaves it out of your bundle. Import the helper from its own entry; the rest of `@mndw/sdk` does not load the package:
 
 ```ts
@@ -68,11 +68,12 @@ export async function listPorts(): Promise<string[]> {
   `has(entity, Ipv4)`. The [package README](https://github.com/Eralde/rci-tools/tree/master/packages/interfaces)
   lists the entity classes, capabilities and fields.
 - `has(entity, Isp)` checks for ISP settings. An unmodelled `CommonEntity` has this capability when the device reports
-  the `Ip` trait; for example, `MwsMobile` and `Wireguard` can read and write `ip.global` and use `getPriority()` and
-  `isDefaultGateway()`. The `isp.global` and `isp.standby` fields require router mode, and `isp.global` also requires
-  the device's `global` key.
-- Live state (`status`, `link`, `getCurrentMac()`) comes from the live reply. Settings (`description.readConfig()`,
-  `ip.address.readConfig()`) come from the **saved** configuration.
+  the `Ip` trait; for example, `MwsMobile` can read and write `ip.global` and use `getCurrentPriority()` and
+  `isDefaultGateway()`. `WireguardEntity` has it by the same rule. The `isp.global` and `isp.standby` fields require
+  router mode, and `isp.global` also requires the device's `global` key.
+- Live state (`getStatus()`, `isLinkUp()`, `getCurrentMac()`) comes from the live reply. A method named `getCurrent…`
+  returns `null` when the reply has no value, not `''`, `0` or `-1` (a list is `[]`). Settings
+  (`description.readConfig()`, `ip.address.readConfig()`) come from the **saved** configuration.
 - The host freezes the replies deeply. Do not change them.
 
 To react to newer replies, subscribe to `collection$`. A `refresh()` that reads live data and a change of the saved
@@ -247,9 +248,10 @@ parameters each class takes.
 
 ## Extending interfaces
 
-`@rci-tools/interfaces` has a class for each interface type it knows (`PortEntity`, `VlanEntity`, ...). For any other
-type you get a `CommonEntity`: it has a description, the IP settings, and `isp` when the device reports the `Ip` trait,
-but nothing that is special to that type. `createInterfaces(ctx, {plugins})` lets your plugin add its own classes.
+`@rci-tools/interfaces` has a class for each interface type it knows (`PortEntity`, `VlanEntity`, `WireguardEntity`, ...).
+For any other type you get a `CommonEntity`: it has a description, the IP settings, and `isp` when the device reports
+the `Ip` trait, but nothing that is special to that type. `createInterfaces(ctx, {plugins})` lets your plugin add its
+own classes.
 
 **First check that you need it.** Look in the [package README](https://github.com/Eralde/rci-tools/tree/master/packages/interfaces)
 for a class of the type. If there is one, use it. If the type only needs a value you read once, `CommonEntity` plus the
@@ -349,25 +351,28 @@ To share an extension between your plugins, publish it as an npm package that ex
 
 ### When the package learns your type
 
-Today your class is used. A later version of the package may bring its own class for the same type. The
-[package README](https://github.com/Eralde/rci-tools/tree/master/packages/interfaces) says which class is used then.
+Your class stays in use. When a later version of the package brings its own class for a type your rule handles, your
+rule still wins, because a rule of yours has a higher priority than a class the package added later. To use the
+package's class, remove your rule. To change one of the classes the package already has, replace it as shown above.
 On the device, the package version of mndw counts, not the one you installed (see [Older hosts](#older-hosts)). To test
-with a newer version, update `@rci-tools/interfaces` in your plugin and run your tests. To use the package's class,
-remove your rule.
+with a newer version, update `@rci-tools/interfaces` in your plugin and run your tests.
 
 ### Rules for your classes
 
-- **Lists of objects.** Do not use `ObjectListField.setScalarList()` for items that have settings of their own. It
-  sends "delete the whole list" first and then adds the items you passed, so every setting you did not pass is lost.
-  Write one item at a time with your own queries.
+- **Lists of objects.** Do not use `ObjectListField.setAll()` for items that have settings of their own. Its queries
+  delete the whole list first and then add the items you passed, so every setting you did not pass is lost. Write one
+  item at a time with `addOne()` and `deleteOne()`, or with your own queries.
 - **After a write, compare.** `apply()` resolving with `written` means the device answered without an error. The
   device can still ignore a setting without an error. Read the value from the new collection and compare it with what
   you wrote.
 - **Extra data.** If your class needs something that is not in the shared replies, read it with `ctx.device.rci`; the
   package's `readBatch` builds one query per interface name for a read you describe. Do not send `show interface`
   again: the replies of the host already have it.
-- **Creating an interface of your type.** `collection.create()` does not accept a class that extends `CommonEntity`.
-  Build the creation queries yourself and send them with `apply()`.
+- **Creating an interface of your type.** `collection.create(YourClass)` accepts a class of yours that has a static
+  `DEVICE_TYPE` and a `lifecycle` with `makeCreationQueries()`, and that you added to `EntityRegistry` (see the
+  package README, "Entity drafts" and "Extending entities"). It throws for a class that has no `DEVICE_TYPE` or whose
+  `lifecycle` has no `makeCreationQueries()`. A class that extends `CommonEntity` as it is has neither: build the
+  creation queries yourself and send them with `apply()`.
 
 ### Errors
 
@@ -455,10 +460,13 @@ Install such a plugin only on a host that is at least as new as the SDK it was b
 ### New names in the package
 
 New classes from `@rci-tools/interfaces` may reach mndw in any release, patch releases included. The host's version
-check does not warn between versions of the same 0.x line (0.2.3 against 0.2.5 is not a difference to it). A plugin that
-imports a class added in a newer package does not load on an mndw that ships an older one. Say in the plugin's
-description which mndw version it needs: the manifest has no field for it. From the release that brings a new name on,
-this guide names the class and the first mndw version that has it.
+check does not warn between versions of the same 0.x line (0.3.0 against 0.3.2 is not a difference to it); it does warn
+between 0.2 and 0.3, because for a 0.x package the second number is the breaking one. A plugin that imports a class
+added in a newer package does not load on an mndw that ships an older one. Say in the plugin's description which mndw
+version it needs: the manifest has no field for it. From the release that brings a new name on, this guide names the
+class and the first mndw version that has it. mndw 0.9 (`@rci-tools/interfaces` 0.3.0) brought `WireguardEntity`,
+`Wireguard`, `WireguardPeer`, `Mac`, `CompositeField`, `NumberField`, `SecurityLevelField`, `WifiEncryptionField` and
+`SECURITY_LEVEL`.
 
 To keep supporting older mndw versions, import the package as a namespace and check for the name before you use it.
 `mndw pack` keeps this import as it is (the package comes from the host), a name that the host's package does not have

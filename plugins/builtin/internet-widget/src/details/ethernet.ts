@@ -10,18 +10,18 @@ const DUPLEX = new Set(['full', 'half']);
 export const ETHERNET_ROWS: readonly DetailRow[] = [
   {
     id: 'port',
-    value: ({conn}) => conn.port === null ? null : textOf(conn.port.getLabel()),
+    value: ({conn}) => conn.port === null ? null : textOf(conn.port.label),
   },
   {
     id: 'link',
     value: ({conn, format}) => {
-      const speed = conn.port?.link.speedMbps ?? null;
+      const speed = conn.port?.getCurrentLink().speedMbps ?? null;
 
       if (speed === null) {
         return null;
       }
 
-      const duplex = conn.port?.link.duplex?.toLowerCase() ?? '';
+      const duplex = conn.port?.getCurrentLink().duplex?.toLowerCase() ?? '';
 
       const speedText = format.t('unit.mbps', {value: speed});
 

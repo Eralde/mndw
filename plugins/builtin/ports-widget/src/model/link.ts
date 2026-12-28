@@ -31,26 +31,16 @@ const NO_PORT_FIELDS = {
   activeMedium: '',
 } as const;
 
-// The role comes from the saved configuration of other interfaces, which the device may leave incomplete. A role that
-// cannot be read costs the WAN marker, not the link state.
-function wanRoleOf(entity: PortEntity): 'inet' | null {
-  try {
-    return entity.isWanPort() ? 'inet' : null;
-  } catch {
-    return null;
-  }
-}
-
 /** View state of one switchport's interface; null when the device has no such interface. */
 export function linkFromEntity(entity: InterfaceEntityType | null): LinkInfo | null {
   if (entity === null) {
     return null;
   }
 
-  const status = entity.status.link ? 'up' : 'down';
+  const status = entity.isLinkUp() ? 'up' : 'down';
 
   if (entity instanceof PortEntity) {
-    const link = entity.link;
+    const link = entity.getCurrentLink();
 
     return {
       status,
@@ -62,13 +52,13 @@ export function linkFromEntity(entity: InterfaceEntityType | null): LinkInfo | n
       eee: link.eee,
       lastChangeSeconds: link.lastChangeSeconds,
       dslTechnology: null,
-      role: wanRoleOf(entity),
-      activeMedium: entity.medium ?? '',
+      role: entity.isWanPort() ? 'inet' : null,
+      activeMedium: entity.getCurrentMedium() ?? '',
     };
   }
 
   if (entity instanceof DslEntity && status === 'up') {
-    const opmode = entity.getCurrentOpmode().toLowerCase();
+    const opmode = entity.getCurrentOpmode()?.toLowerCase() ?? '';
 
     return {...NO_PORT_FIELDS, status, dslTechnology: opmode.includes('adsl') ? 'ADSL' : 'VDSL'};
   }

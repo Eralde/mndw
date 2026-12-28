@@ -5,7 +5,7 @@ import {TRAFFIC_ROWS} from './traffic.js';
 import {numberOf, textOf} from './text.js';
 import type {DetailRow} from './types.js';
 
-export const SIM_STATE_VALUES: readonly string[] = Object.values(SIM_CARD_STATE).filter((state) => state !== '');
+export const SIM_STATE_VALUES: readonly string[] = Object.values(SIM_CARD_STATE);
 
 const simStates = new Set(SIM_STATE_VALUES);
 
@@ -61,7 +61,7 @@ export const MOBILE_ROWS: readonly DetailRow[] = [
     id: 'sim',
     value: ({conn, format}) => {
       const mobile = conn.root.get(Mobile);
-      const state = textOf(mobile instanceof SimMobile ? mobile.getSimState() : showValue(conn.root, 'sim'));
+      const state = textOf(mobile instanceof SimMobile ? mobile.getCurrentSimState() : showValue(conn.root, 'sim'));
 
       if (state === null) {
         return null;

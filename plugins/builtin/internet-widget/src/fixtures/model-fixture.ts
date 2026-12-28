@@ -1,7 +1,7 @@
 import {
+  type DeviceProfile,
   type DeviceResponses,
   type InterfaceCollection,
-  type RuntimeInput,
   createEntityModel,
 } from '@rci-tools/interfaces';
 import dev3811Ipoe from './dev3811.ipoe.json';
@@ -18,7 +18,7 @@ export const createCollection = (
   responses: DeviceResponses = DEV3811_RESPONSES,
   mode: string = 'router',
 ): InterfaceCollection => {
-  const runtime: RuntimeInput = {mode, components: {}, features: {}};
+  const runtime: DeviceProfile = {mode, components: {}, features: {}};
 
   return createEntityModel({runtime: () => runtime}).fromResponses(responses);
 };

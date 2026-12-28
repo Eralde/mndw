@@ -1,8 +1,8 @@
 /** @module @mndw/sdk/interfaces */
 import {
+  type DeviceProfile,
   type InterfaceCollection,
   type ModelPlugin,
-  type RuntimeInput,
   createEntityModel,
   fromResults,
 } from '@rci-tools/interfaces';
@@ -28,7 +28,7 @@ const flagsOf = (names: readonly string[]): Record<string, boolean> => {
   return Object.fromEntries(names.map((name) => [name.toLowerCase(), true]));
 };
 
-const runtimeInputFor = (info: DeviceInfo, replies: InterfaceReplies): RuntimeInput => {
+const deviceProfileFor = (info: DeviceInfo, replies: InterfaceReplies): DeviceProfile => {
   return {
     mode: replies.mode,
     features: flagsOf(info.features),
@@ -72,7 +72,7 @@ export function createInterfaces(ctx: PluginContext, options: CreateInterfacesOp
       return built.collection;
     }
 
-    const runtime = runtimeInputFor(ctx.device.info, replies);
+    const runtime = deviceProfileFor(ctx.device.info, replies);
     const model = createEntityModel({plugins, runtime: () => runtime});
     const collection = model.fromResponses(fromResults({
       show: replies.show,

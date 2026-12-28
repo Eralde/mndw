@@ -1827,22 +1827,6 @@ it('shows the link of every port on a device in extender mode', async () => {
   }
 });
 
-it('keeps the link of a port when its WAN role cannot be read', async () => {
-  const state = defaultState(inventory());
-
-  // An IPoE item without `iptv-port` and `voip-port`: the role check of a port reads them.
-  state.ipoe = {GigabitEthernet1: {'inet-port': '0'}};
-
-  const harness = await createHarness({state});
-
-  try {
-    expect(linkClasses(harness, 'LAN4')).toEqual(['up']);
-    expect(linkClasses(harness, 'LAN1')).toEqual(['down']);
-  } finally {
-    await harness.close();
-  }
-});
-
 it('keeps the stale line after a poll when the interface collection cannot be built', async () => {
   const harness = await createHarness();
 

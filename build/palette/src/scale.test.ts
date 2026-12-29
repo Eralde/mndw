@@ -35,7 +35,7 @@ describe('SCALE', () => {
   it('keeps shadow aliases centralized for generated output', () => {
     expect(SCALE.aliases).toEqual({
       scrollbarTrack: 'var(--mndw-surface)',
-      scrollbarThumb: 'var(--mndw-accent)',
+      scrollbarThumb: 'var(--mndw-border)',
       scrollbarThumbHover: 'var(--mndw-accent-hover)',
       shadow1: '0 1px 2px var(--mndw-shadow-color)',
       shadow2: '0 8px 24px var(--mndw-shadow-color)',
@@ -52,7 +52,7 @@ describe('SCALE', () => {
         '--mndw-scrollbar-radius: 0.375rem;',
         '--mndw-scrollbar-thumb-min-size: 1.5rem;',
         '--mndw-scrollbar-track: var(--mndw-surface);',
-        '--mndw-scrollbar-thumb: var(--mndw-accent);',
+        '--mndw-scrollbar-thumb: var(--mndw-border);',
         '--mndw-scrollbar-thumb-hover: var(--mndw-accent-hover);',
         '--mndw-shadow-1: 0 1px 2px var(--mndw-shadow-color);',
         '--mndw-shadow-2: 0 8px 24px var(--mndw-shadow-color);',

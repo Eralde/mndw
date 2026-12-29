@@ -43,6 +43,10 @@ The element is a containing block for absolutely positioned content. While the b
 content and cannot grow a box outside the scroller. A tooltip, menu or popover that must hang outside the area has to
 be `position: fixed` or live in the overlay layer.
 
+The thumb is gray (`--mndw-scrollbar-thumb`, which is `--mndw-border`) at rest and takes the accent color
+(`--mndw-scrollbar-thumb-hover`) under the pointer and while it is dragged. A browser that draws the bar itself with
+`scrollbar-color` (Firefox, for the class `mndw-scrollbar`) keeps the gray: that property has no hover state.
+
 Style the `scrollbar`, `track`, and `thumb` parts; there is one set per axis. Scrollbar variables are
 `--mndw-scrollbar-size`, `--mndw-scrollbar-thumb`, `--mndw-scrollbar-thumb-hover`, `--mndw-scrollbar-track`,
 `--mndw-scrollbar-radius`, and `--mndw-scrollbar-thumb-min-size` (default `1.5rem`). Generator defaults inherit from

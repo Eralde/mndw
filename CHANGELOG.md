@@ -118,6 +118,8 @@ A part with nothing in it is left out.
   at its address turns into the plugin's page by itself. Before, the page appeared only after you reloaded the tab.
 - When a plugin is updated in another tab or on the device, this tab now shows "A plugin was updated. Reload the page
   to use the new version." (it did not before), and the tab that made the update shows only its own prompt, not two.
+- The menu no longer shows the warning "Page failed to load" next to a page that is still loading; only a page that did
+  fail to load has it.
 
 ### For plugin authors
 

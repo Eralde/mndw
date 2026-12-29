@@ -45,7 +45,7 @@ const COLLAPSED_STORAGE_KEY = `${STORAGE_PREFIX}:menu:collapsed`;
 /** What the sidebar needs of an item beyond the model's id and label. */
 export interface MenuNavItem extends MenuAvailableItem {
   route: string;
-  /** The page failed to load: the sidebar shows the warning icon. */
+  /** The page failed to load: the sidebar shows the warning icon. A page that still loads has none. */
   failed: boolean;
   /** The plugin behind a `plugin:` row, for its icon file. */
   iconSource?: PluginIconSource;
@@ -63,7 +63,7 @@ export const getMenuNavItems = (registry: Pick<PluginRegistry, 'getPages'>): Men
       id: `plugin:${page.name}`,
       label: page.label,
       route: page.route,
-      failed: page.status !== 'loaded',
+      failed: page.status === 'failed',
       ...(page.iconSource === undefined ? {} : {iconSource: page.iconSource}),
     })),
   ];

@@ -238,6 +238,26 @@ describe('Sidebar', () => {
       void unmount(component);
     });
 
+    it('lists a page that is still loading without the warning, and warns when it fails', () => {
+      const loadingPage = page('loading-page', 'Loading page', '/loading-page');
+
+      replacePluginLoadStates([loadingPage.entry]);
+
+      const {component, target} = mountSidebar();
+      const link = (): HTMLAnchorElement | null => target.querySelector<HTMLAnchorElement>('a[href="/loading-page"]');
+
+      expect(link()?.textContent ?? '').toContain('Loading page');
+      expect(link()?.querySelector('mndw-icon[name="circle-alert"]')).toBeNull();
+      expect(hintOf(link())).toBe('');
+
+      setPluginLoadState('loading-page', 'failed', 'timeout');
+      flushSync();
+
+      expect(link()?.querySelector('mndw-icon[name="circle-alert"]')).not.toBeNull();
+
+      void unmount(component);
+    });
+
     it('lists failed pages with an accessible warning until they load', () => {
       const failedPage = page('failed-page', 'Failed page', '/failed-page');
 

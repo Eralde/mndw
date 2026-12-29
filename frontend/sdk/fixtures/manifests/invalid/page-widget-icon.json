@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 1,
+  "name": "page-widget-icon",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "Page widget icon",
+  "entry": "index.js",
+  "route": "/page-widget-icon",
+  "widget": {
+    "size": {
+      "w": 4,
+      "h": 3
+    },
+    "icon": "icon.svg"
+  }
+}

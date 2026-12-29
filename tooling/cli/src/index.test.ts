@@ -5,6 +5,7 @@ import {resolve} from 'node:path';
 import {afterEach, describe, expect, test, vi} from 'vitest';
 
 const packPluginSpy = vi.hoisted(() => vi.fn());
+const runDevSpy = vi.hoisted(() => vi.fn());
 const buildBackendSpy = vi.hoisted(() => vi.fn());
 const zipPluginTargetsSpy = vi.hoisted(() => vi.fn());
 const runTestBackendSpy = vi.hoisted(() => vi.fn());
@@ -14,6 +15,8 @@ vi.mock('./pack.js', async (importOriginal) => {
 
   return {...actual, packPlugin: packPluginSpy};
 });
+
+vi.mock('./dev.js', () => ({runDev: runDevSpy}));
 
 vi.mock('./zip.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./zip.js')>();
@@ -249,9 +252,23 @@ describe('createProgram', () => {
     expect(packPluginSpy).toHaveBeenCalledWith(pluginDir, expect.objectContaining({skipBackendBuild: true}));
   });
 
+  test('shows and passes --fresh through to mndw dev', async () => {
+    runDevSpy.mockResolvedValue(undefined);
+
+    const help = execute(['dev', '--help']);
+
+    await expect(help.run).rejects.toMatchObject({code: 'commander.helpDisplayed', exitCode: 0});
+    expect(help.result.stdout).toContain('--fresh');
+    expect(help.result.stdout).toContain('delete the data kept from earlier runs of this');
+
+    await execute(['dev', 'plugin-dir', '--fresh']).run;
+
+    expect(runDevSpy).toHaveBeenCalledWith('plugin-dir', expect.objectContaining({fresh: true}));
+  });
+
   describe('zip --target', () => {
-    const archive = (outputPath: string): unknown => {
-      return {outputPath, pack: {manifest: {name: 'source-entry-plugin'}}};
+    const archive = (outputPath: string, warnings: readonly string[] = []): unknown => {
+      return {outputPath, pack: {manifest: {name: 'source-entry-plugin'}, warnings}};
     };
 
     test('passes parsed --target to zipPluginTargets', async () => {
@@ -269,7 +286,7 @@ describe('createProgram', () => {
       const names = ['p-aarch64.zip', 'p-mips.zip', 'p-mipsel.zip'];
       const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
 
-      zipPluginTargetsSpy.mockResolvedValue({archives: names.map(archive), targetIgnored: false});
+      zipPluginTargetsSpy.mockResolvedValue({archives: names.map((name) => archive(name)), targetIgnored: false});
 
       try {
         await execute(['zip', pluginDir, '--target', 'all']).run;
@@ -317,6 +334,30 @@ describe('createProgram', () => {
         expect(write.mock.calls.map(([chunk]) => String(chunk))[0]).toBe(
           'Note: --target ignored: source-entry-plugin has no backend build script\n',
         );
+      } finally {
+        write.mockRestore();
+      }
+    });
+
+    test('prints pack warnings once before the archive lines', async () => {
+      const pluginDir = createPluginDirectory(VALID_MANIFEST);
+      const write = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+      const warning = 'src/index.ts uses eval or new Function: mndw blocks it in the browser. '
+        + 'If the plugin runs this code, it will fail.';
+
+      zipPluginTargetsSpy.mockResolvedValue({
+        archives: [archive('p-aarch64.zip', [warning]), archive('p-mips.zip', [warning])],
+        targetIgnored: false,
+      });
+
+      try {
+        await execute(['zip', pluginDir]).run;
+
+        expect(write.mock.calls.map(([chunk]) => String(chunk))).toEqual([
+          `Warning: ${warning}\n`,
+          'Zipped source-entry-plugin → p-aarch64.zip\n',
+          'Zipped source-entry-plugin → p-mips.zip\n',
+        ]);
       } finally {
         write.mockRestore();
       }
@@ -525,6 +566,40 @@ describe('createProgram', () => {
     },
   );
 
+  test.skipIf(skipSlowTests)('warns about a risky removal script and still exits 0', async () => {
+    const pluginDir = createPluginDirectory(JSON.stringify({
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      backend: {kind: 'exec', removeCommand: 'backend/remove.sh'},
+    }));
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    mkdirSync(resolve(pluginDir, 'backend'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export {}');
+    writeFileSync(resolve(pluginDir, 'backend/remove.sh'), '#!/bin/sh\nrm -rf "$DIR/"*\n');
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain('Warning: backend/remove.sh, line 2: recursive "rm"');
+    expect(result.stdout).toContain('Warning: backend/remove.sh: "set -u" is not turned on');
+    expect(result.stdout).toContain('Validated source-entry-plugin');
+  });
+
+  test.skipIf(skipSlowTests)('warns about blocked scripts and still exits 0', async () => {
+    const pluginDir = createPluginDirectory(VALID_MANIFEST);
+
+    mkdirSync(resolve(pluginDir, 'src'));
+    writeFileSync(resolve(pluginDir, 'src/index.ts'), 'export const run = (code: string) => eval(code);');
+
+    const result = await runCli(['validate', pluginDir]);
+
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+    expect(result.stdout).toContain(
+      'Warning: src/index.ts uses eval or new Function: mndw blocks it in the browser.',
+    );
+    expect(result.stdout).toContain('Validated source-entry-plugin');
+  });
+
   test.skipIf(skipSlowTests)(
     'reports a build failure after the catalog warnings and without a stack trace',
     async () => {
@@ -560,6 +635,7 @@ describe('createProgram', () => {
 
       expect(result.status).toBe(0);
       expect(result.stdout).not.toContain('CSS selector');
+      expect(result.stdout).not.toContain('Warning:');
       expect(result.stdout).toContain('(no styles)');
     },
   );

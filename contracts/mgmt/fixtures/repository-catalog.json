@@ -33,7 +33,10 @@
       "compatibility": "ok",
       "installState": "not-installed",
       "installedVersion": null,
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": [
+        "0.7"
+      ]
     },
     {
       "name": "sample-backend",
@@ -64,7 +67,10 @@
       "compatibility": "ok",
       "installState": "not-installed",
       "installedVersion": null,
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": [
+        "0.7"
+      ]
     },
     {
       "name": "sample-page",
@@ -95,7 +101,10 @@
       "compatibility": "ok",
       "installState": "installed",
       "installedVersion": "0.1.0",
-      "updateAvailable": true
+      "updateAvailable": true,
+      "levels": [
+        "0.7"
+      ]
     },
     {
       "name": "sample-file",
@@ -126,7 +135,10 @@
       "compatibility": "ok",
       "installState": "installed-from-file",
       "installedVersion": "1.0.0",
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": [
+        "0.7"
+      ]
     },
     {
       "name": "sample-other",
@@ -157,7 +169,10 @@
       "compatibility": "ok",
       "installState": "other-repository",
       "installedVersion": "1.0.0",
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": [
+        "0.7"
+      ]
     },
     {
       "name": "sample-builtin",
@@ -188,7 +203,10 @@
       "compatibility": "ok",
       "installState": "builtin",
       "installedVersion": null,
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": [
+        "0.7"
+      ]
     },
     {
       "name": "sample-old",
@@ -219,7 +237,10 @@
       "compatibility": "built-for-older-mndw",
       "installState": "not-installed",
       "installedVersion": null,
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": [
+        "0.6"
+      ]
     },
     {
       "name": "sample-new",
@@ -250,7 +271,10 @@
       "compatibility": "needs-newer-mndw",
       "installState": "not-installed",
       "installedVersion": null,
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": [
+        "0.9"
+      ]
     },
     {
       "name": "sample-mips-only",
@@ -276,7 +300,8 @@
       "compatibility": "no-archive-for-this-device",
       "installState": "not-installed",
       "installedVersion": null,
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": []
     },
     {
       "name": "sample-lines",
@@ -307,7 +332,11 @@
       "compatibility": "ok",
       "installState": "not-installed",
       "installedVersion": null,
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": [
+        "0.7",
+        "0.8"
+      ]
     },
     {
       "name": "sample-current",
@@ -338,7 +367,10 @@
       "compatibility": "ok",
       "installState": "installed",
       "installedVersion": "1.0.0",
-      "updateAvailable": false
+      "updateAvailable": false,
+      "levels": [
+        "0.7"
+      ]
     }
   ]
 }

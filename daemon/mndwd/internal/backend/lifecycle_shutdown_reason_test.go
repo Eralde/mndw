@@ -17,6 +17,7 @@ type shutdownReasonProcess struct {
 	exit       *processExit
 	reason     string
 	readErr    error
+	exitErr    error
 }
 
 func (process *shutdownReasonProcess) Pid() int { return 1 }
@@ -24,11 +25,14 @@ func (process *shutdownReasonProcess) Pid() int { return 1 }
 func (process *shutdownReasonProcess) Wait() error {
 	<-process.exit.done
 
-	return nil
+	return process.exitErr
 }
 
 func (process *shutdownReasonProcess) Terminate() error {
 	process.readReason()
+
+	process.exit.err = process.exitErr
+
 	close(process.exit.done)
 
 	return nil
@@ -39,6 +43,9 @@ func (process *shutdownReasonProcess) Kill() error {
 	case <-process.exit.done:
 	default:
 		process.readReason()
+
+		process.exit.err = process.exitErr
+
 		close(process.exit.done)
 	}
 
@@ -180,6 +187,16 @@ func TestReconcileStopsUseTheirActualReason(t *testing.T) {
 }
 
 func TestDeleteSupersedingStartDuringReadinessSendsRemove(t *testing.T) {
+	testDeleteSupersedingStartDuringReadiness(t, false)
+}
+
+func TestDeleteKeepingDataSupersedingStartSendsDisable(t *testing.T) {
+	testDeleteSupersedingStartDuringReadiness(t, true)
+}
+
+func testDeleteSupersedingStartDuringReadiness(t *testing.T, keepData bool) {
+	t.Helper()
+
 	runtime := NewRuntime(RuntimeConfig{
 		RuntimeRoot: shortUnixSocketDir(t),
 		Limits:      Limits{MaxSupervisedServices: 1},
@@ -257,8 +274,12 @@ func TestDeleteSupersedingStartDuringReadinessSendsRemove(t *testing.T) {
 	deleteDone := make(chan error, 1)
 
 	go func() {
-		deleteDone <- runtime.ExecuteLifecycle(plugin.Name, OpDeleting, IntentRemove,
-			func(_ context.Context, control LifecycleControl) error { return control.StopService() })
+		deleteDone <- runtime.ExecuteDeleteLifecycle(plugin.Name, keepData,
+			func(_ context.Context, control LifecycleControl) error {
+				_, err := control.StopServiceForRemoval()
+
+				return err
+			})
 	}()
 
 	select {
@@ -284,8 +305,14 @@ func TestDeleteSupersedingStartDuringReadinessSendsRemove(t *testing.T) {
 		t.Fatalf("read shutdown reason before termination: %v", process.readErr)
 	}
 
-	if process.reason != "remove" {
-		t.Fatalf("shutdown reason = %q, want remove", process.reason)
+	wantReason := "remove"
+
+	if keepData {
+		wantReason = "disable"
+	}
+
+	if process.reason != wantReason {
+		t.Fatalf("shutdown reason = %q, want %s", process.reason, wantReason)
 	}
 }
 
@@ -301,7 +328,7 @@ func TestDeleteSupersedingStartBeforeRegistrationSendsRemove(t *testing.T) {
 	plugin, _ := gatedStartupPlugin(t, runtime, "superseded-registration")
 	var process *shutdownReasonProcess
 	runtime.supervisor.launchServiceFunc = func(_ context.Context, _ ServiceSpec, paths RuntimePaths, _ ValidatedCommand) (serviceProcess, *StderrRing, error) {
-		process = &shutdownReasonProcess{reasonFile: paths.ShutdownReasonFile, exit: newProcessExit()}
+		process = &shutdownReasonProcess{reasonFile: paths.ShutdownReasonFile, exit: newProcessExit(), exitErr: errors.New("guest exit status 3")}
 
 		return process, NewStderrRing(1024, 8), nil
 	}
@@ -334,9 +361,16 @@ func TestDeleteSupersedingStartBeforeRegistrationSendsRemove(t *testing.T) {
 
 	deleteDone := make(chan error, 1)
 
+	var cleanup CleanupResult
+
 	go func() {
-		deleteDone <- runtime.ExecuteLifecycle(plugin.Name, OpDeleting, IntentRemove,
-			func(_ context.Context, control LifecycleControl) error { return control.StopService() })
+		deleteDone <- runtime.ExecuteDeleteLifecycle(plugin.Name, false,
+			func(_ context.Context, control LifecycleControl) error {
+				var err error
+				cleanup, err = control.StopServiceForRemoval()
+
+				return err
+			})
 	}()
 
 	waitForOperation(t, runtime, plugin.Name, OpDeleting)
@@ -362,6 +396,10 @@ func TestDeleteSupersedingStartBeforeRegistrationSendsRemove(t *testing.T) {
 
 	if process == nil || process.readErr != nil || process.reason != "remove" {
 		t.Fatalf("unregistered process shutdown = %#v, want reason remove", process)
+	}
+
+	if cleanup.Status != CleanupFailed || cleanup.Err == nil {
+		t.Fatalf("interrupted-start cleanup = %#v, want failed with its exit error", cleanup)
 	}
 }
 

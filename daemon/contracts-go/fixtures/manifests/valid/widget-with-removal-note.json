@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "annotated-widget",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Annotated Widget",
+  "removalNote": "This plugin created the WireGuard server \"Home VPN\". Delete it in Internet → Other connections if you no longer need it.",
+  "entry": "index.js",
+  "size": {"w": 4, "h": 3}
+}

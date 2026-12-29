@@ -383,7 +383,12 @@ func (h *pluginsAPI) handleRepositoryInstall(w http.ResponseWriter, r *http.Requ
 		return
 	}
 
-	origin := &state.PluginOrigin{KeyID: status.KeyID, AuthorID: indexPlugin.Author.ID, SHA256: archive.SHA256}
+	origin := &state.PluginOrigin{
+		KeyID:      status.KeyID,
+		AuthorID:   indexPlugin.Author.ID,
+		AuthorName: capAuthorName(indexPlugin.Author.Name),
+		SHA256:     archive.SHA256,
+	}
 	var settingsCurrent bool
 
 	func() {
@@ -401,6 +406,18 @@ func (h *pluginsAPI) handleRepositoryInstall(w http.ResponseWriter, r *http.Requ
 	}
 
 	h.install(w, data, installOrigin{source: state.SourceRegistry, origin: origin})
+}
+
+// capAuthorName cuts a display name from the index to what the state accepts: the index does not bound it, and a
+// long name must not make the install fail.
+func capAuthorName(name string) string {
+	runes := []rune(name)
+
+	if len(runes) <= state.MaxAuthorNameRunes {
+		return name
+	}
+
+	return string(runes[:state.MaxAuthorNameRunes])
 }
 
 func (h *pluginsAPI) activeRepository() (pluginrepo.Repo, bool) {

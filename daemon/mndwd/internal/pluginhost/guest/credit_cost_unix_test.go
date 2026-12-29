@@ -11,7 +11,7 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
-	"mndw.local/contracts/manifest"
+	"github.com/eralde/mndw/daemon/contracts-go/manifest"
 )
 
 func countDataFrames(events []map[string]any) int {

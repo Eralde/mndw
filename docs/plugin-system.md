@@ -51,10 +51,9 @@ Widgets declare grid-unit dimensions:
 
 Pages declare a single-segment route such as `/traffic`. `/`, `/login`, and
 `/settings` are reserved; the host also reserves `/packages`. A manifest may
-include an optional 1–160 character `description` in its default language.
-Catalogs can localize the manifest label and description with the reserved
-`manifest.label` and `manifest.description` keys. The manifest no longer has an
-`icon` field.
+include an optional 1–160 character `description` in its default language. It may also include an optional 1–400
+character `removalNote`, shown in the delete dialog. Catalogs can localize these texts with the reserved
+`manifest.label`, `manifest.description` and `manifest.removalNote` keys. The manifest no longer has an `icon` field.
 
 Backend paths are relative strings. The daemon composes them into:
 
@@ -132,9 +131,9 @@ Angular. Host-provided dependencies are built into versioned shared bundles:
 ```
 
 The SDK owns the shared-dependency table. The host, CLI packer, and development
-server consume that same table and import map. `mndw.lock.json` records the
-versions used to build a plugin. Major-version mismatches warn but do not block
-loading.
+server consume that same table and import map. `mndw.lock.json` records the SDK
+version and the versions of the shared packages the bundle imports. Major-version
+mismatches warn but do not block loading.
 
 The base shared set includes `@mndw/ui@0.8.0` and the complete `d3@7.9.0`
 package under the `d3` specifier. Official d3 APIs therefore share one browser

@@ -32,10 +32,12 @@ export class ClientLimitsComponent {
   public readonly store = inject(ClientLimitsStore);
   public readonly details = input.required<ClientDetails>();
   public readonly pending = input(false);
+  public readonly noNodes = input(false);
   public readonly retryRequested = output<void>();
 
   protected readonly nodeHeadingId = `${this.idPrefix}-nodes-heading`;
   protected readonly nodeHintId = `${this.idPrefix}-nodes-hint`;
+  protected readonly nodeErrorId = `${this.idPrefix}-nodes-error`;
   protected readonly bandHeadingId = `${this.idPrefix}-bands-heading`;
   protected readonly bandHintId = `${this.idPrefix}-bands-hint`;
 
@@ -58,11 +60,11 @@ export class ClientLimitsComponent {
   protected nodeConnectedNow(node: ClientLimitNode): boolean {
     const current = this.details();
 
-    return current.connected && current.node.mac.toLowerCase() === node.mac.toLowerCase();
+    return current.connected && node.mac !== null && current.node.mac.toLowerCase() === node.mac;
   }
 
   protected showControls(): boolean {
-    return this.store.snapshot() !== null
+    return this.store.wifi() !== null
       && (this.store.state() === 'ready' || this.store.state() === 'loading');
   }
 

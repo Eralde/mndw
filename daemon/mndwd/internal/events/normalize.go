@@ -9,7 +9,7 @@ import (
 	"strings"
 	"time"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 const MaxEventPayloadBytes = 4 * 1024
@@ -118,10 +118,24 @@ func encodePayload(topic contractEvents.Topic, payload any) ([]byte, error) {
 		return encodeTypedPayload[contractEvents.WifiClientJoinPayload](topic, payload)
 	case contractEvents.TopicWifiClientLeave:
 		return encodeTypedPayload[contractEvents.WifiClientLeavePayload](topic, payload)
+	case contractEvents.TopicWifiClientMove:
+		return encodeTypedPayload[contractEvents.WifiClientMovePayload](topic, payload)
 	case contractEvents.TopicMWSExtenderConnected:
 		return encodeTypedPayload[contractEvents.MWSExtenderConnectedPayload](topic, payload)
 	case contractEvents.TopicMWSExtenderDisconnected:
 		return encodeTypedPayload[contractEvents.MWSExtenderDisconnectedPayload](topic, payload)
+	case contractEvents.TopicMWSSessionUp:
+		return encodeTypedPayload[contractEvents.MWSSessionUpPayload](topic, payload)
+	case contractEvents.TopicMWSSessionDown:
+		return encodeTypedPayload[contractEvents.MWSSessionDownPayload](topic, payload)
+	case contractEvents.TopicMWSExtenderAdded:
+		return encodeTypedPayload[contractEvents.MWSExtenderAddedPayload](topic, payload)
+	case contractEvents.TopicMWSExtenderRemoved:
+		return encodeTypedPayload[contractEvents.MWSExtenderRemovedPayload](topic, payload)
+	case contractEvents.TopicPortLinkUp:
+		return encodeTypedPayload[contractEvents.PortLinkUpPayload](topic, payload)
+	case contractEvents.TopicPortLinkDown:
+		return encodeTypedPayload[contractEvents.PortLinkDownPayload](topic, payload)
 	case contractEvents.TopicFirewallRebuilt:
 		return encodeTypedPayload[contractEvents.FirewallRebuiltPayload](topic, payload)
 	case contractEvents.TopicUSBAttached:

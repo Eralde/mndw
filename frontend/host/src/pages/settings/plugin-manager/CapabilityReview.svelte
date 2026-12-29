@@ -1,7 +1,37 @@
-<script lang="ts">
+<script
+  module
+  lang="ts"
+>
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+
+// Control and bidi characters could make the display-only author name read as a different line or direction.
+const DISPLAY_CONTROLS = /[\u0000-\u001F\u007F-\u009F\u061C\u200E\u200F\u2028\u2029\u202A-\u202E\u2066-\u2069]/g;
+
+/** Cleans an author display name for a dialog line; an empty result means no name is shown. */
+export function displayAuthorName(name: string | undefined): string | undefined {
+  const cleaned = (name ?? '').replace(DISPLAY_CONTROLS, '').trim();
+
+  return cleaned === '' ? undefined : cleaned;
+}
+
+/** The origin line for a registry entry, or nothing for an upload or an entry with no stored origin. */
+export function pluginOriginText(entry: PluginListEntry): string | undefined {
+  if (entry.source !== 'registry' || entry.origin === undefined) {
+    return undefined;
+  }
+
+  const author = displayAuthorName(entry.origin.authorName);
+
+  return author === undefined
+    ? hostT('settings.plugin-manager.plugin-origin')
+    : hostT('settings.plugin-manager.plugin-origin-author', {author});
+}
+</script>
+
+<script lang="ts">
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
+import {backendReceivesEvents, eventsLineText, isEventsCapability, summarizeEvents} from './events-summary.js';
 import {isExecCapability, summarizeExec} from './exec-summary.js';
 
 interface Props {
@@ -12,18 +42,34 @@ interface Props {
 
 let {entry, headingLevel = 3}: Props = $props();
 
+let originText = $derived(pluginOriginText(entry));
+let removeScript = $derived(displayAuthorName(entry.review?.removeCommand));
 let routes = $derived(Object.entries(entry.backend.routes ?? {}));
 let packages = $derived(entry.review?.packages ?? []);
 let args = $derived(entry.review?.args ?? []);
 let publicRoutes = $derived(entry.review?.publicRoutes ?? []);
-// The `exec:` declaration has its own section; the raw string would repeat it.
-let capabilities = $derived((entry.capabilities ?? []).filter((capability) => !isExecCapability(capability)));
+let receivesEvents = $derived(backendReceivesEvents(entry));
+// The `exec:` declaration and a standalone service's `events:` declaration have their own sections; the raw strings
+// would repeat them.
+let capabilities = $derived(
+  (entry.capabilities ?? []).filter((capability) =>
+    !isExecCapability(capability)
+    && !(receivesEvents && isEventsCapability(capability))
+  ),
+);
 let hostLines = $derived([
   ...Object.entries(entry.backend.hostServices ?? {})
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([name, version]) => hostT('settings.plugin-manager.host-service', {name, version})),
 ]);
 let exec = $derived(summarizeExec(entry.capabilities ?? []));
+let events = $derived(receivesEvents ? summarizeEvents(entry.capabilities ?? []) : []);
+let eventsLines = $derived(
+  events.map((line) => ({
+    warn: line.warn,
+    text: eventsLineText(line, hostT),
+  })),
+);
 let execLines = $derived(
   exec === undefined ? [] : [
     ...(exec.anyProgram ? [{warn: true, text: hostT('settings.plugin-manager.exec-any')}] : []),
@@ -38,12 +84,17 @@ let execLines = $derived(
 </script>
 
 <div class="mndw-cap">
+  {#if originText !== undefined}
+    <p class="mndw-cap__origin">{originText}</p>
+  {/if}
+
   <InstallVersionWarnings
     lock={entry.lock}
     {headingLevel}
   />
 
-  {#if entry.review !== undefined}
+  <!-- A backend that only runs a removal script handles no request, so "a command per request" would be false. -->
+  {#if entry.review !== undefined && !(entry.review.kind === 'exec' && routes.length === 0)}
     <p class="mndw-cap__kind">
       {
         hostT(
@@ -67,6 +118,10 @@ let execLines = $derived(
         )
       }
     </p>
+  {/if}
+
+  {#if removeScript !== undefined}
+    <p class="mndw-cap__script">{hostT('settings.plugin-manager.remove-script', {name: removeScript})}</p>
   {/if}
 
   {#if hostLines.length > 0}
@@ -95,6 +150,22 @@ let execLines = $derived(
       </svelte:element>
       <ul>
         {#each execLines as line (line.text)}
+          <li class:mndw-cap__warning={line.warn}>{line.text}</li>
+        {/each}
+      </ul>
+    </section>
+  {/if}
+
+  {#if eventsLines.length > 0}
+    <section class="mndw-cap__section mndw-cap__events">
+      <svelte:element
+        this={`h${headingLevel}`}
+        class="mndw-cap__title"
+      >
+        {hostT('settings.plugin-manager.events-title')}
+      </svelte:element>
+      <ul>
+        {#each eventsLines as line (line.text)}
           <li class:mndw-cap__warning={line.warn}>{line.text}</li>
         {/each}
       </ul>
@@ -205,9 +276,21 @@ let execLines = $derived(
   gap: var(--mndw-space-1);
 }
 
+.mndw-cap__origin,
 .mndw-cap__kind,
-.mndw-cap__runtime {
+.mndw-cap__runtime,
+.mndw-cap__script {
   margin: 0;
+}
+
+.mndw-cap__origin,
+.mndw-cap__script {
+  overflow-wrap: anywhere;
+}
+
+.mndw-cap__script {
+  color: var(--mndw-warning);
+  font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-cap__title {

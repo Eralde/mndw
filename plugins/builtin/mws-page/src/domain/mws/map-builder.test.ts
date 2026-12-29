@@ -1,7 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {normalizeDeviceHosts, normalizeMembers} from '../../api/normalize';
 import type {MwsMemberRecord} from '../../api/rci.types';
-import {loadFixture} from '../../fixtures/load';
+import {fixtureHosts, fixtureMwsNodes, testHost} from '../../test-support/mws-data-test-support';
 import type {ControllerInfo} from './mws.types';
 import {buildMap, findNodeById, hasUpdate} from './map-builder';
 
@@ -16,7 +15,7 @@ const CONTROLLER: ControllerInfo = {
 };
 
 function fixtureMembers(): MwsMemberRecord[] {
-  return normalizeMembers(loadFixture('show-mws-member.json'));
+  return fixtureMwsNodes();
 }
 
 function member(overrides: Partial<MwsMemberRecord> & {cid: string; mac: string}): MwsMemberRecord {
@@ -44,15 +43,12 @@ function member(overrides: Partial<MwsMemberRecord> & {cid: string; mac: string}
 
 function backhaulTo(parentMac: string, ap: string | null = null): MwsMemberRecord['backhaul'] {
   return {
-    uplink: null,
-    bridge: `8000.${parentMac}`,
     parentMac,
     ap,
     rssi: null,
     txrate: null,
     mode: null,
     security: null,
-    cost: null,
     speed: null,
     duplex: null,
     portLabel: null,
@@ -85,7 +81,7 @@ describe('buildMap — topology', () => {
     ]);
     expect(buddy.fwUpdateAvailable).toBe(true);
     expect(buddy.fwUpdateSandboxes).toHaveLength(4);
-    expect(buddy.wirelessBands).toEqual(['2.4', '5']);
+    expect(buddy.wirelessBands).toEqual(['0', '1']);
     expect(buddy.children).toHaveLength(1);
     expect(buddy.children[0].type).toBe('wired');
     expect(buddy.children[0].node.dualBand).toBe(false);
@@ -94,7 +90,7 @@ describe('buildMap — topology', () => {
   });
 
   it('carries the alert fields onto member nodes and gives the controller empty ones', () => {
-    const roots = buildMap(normalizeMembers(loadFixture('show-mws-member-alerts.json')), [], CONTROLLER);
+    const roots = buildMap(fixtureMwsNodes('show-mws-member-alerts.json'), [], CONTROLLER);
     const garage = findNodeById(roots, '02:7d:4a:91:c3:32');
     const cellar = findNodeById(roots, '02:7d:4a:91:c3:34');
     const bedroom = findNodeById(roots, '02:7d:4a:91:c3:31');
@@ -194,7 +190,7 @@ describe('buildMap — topology', () => {
 
 describe('buildMap — client attribution', () => {
   it('attributes fixture clients: no mws object → controller', () => {
-    const roots = buildMap(fixtureMembers(), normalizeDeviceHosts(loadFixture('show-device-list.json')), CONTROLLER);
+    const roots = buildMap(fixtureMembers(), fixtureHosts(), CONTROLLER);
 
     expect(roots[0].clients).toHaveLength(1);
     expect(roots[0].clients[0].name).toContain('Client A');
@@ -202,9 +198,13 @@ describe('buildMap — client attribution', () => {
   });
 
   it('attributes a client with a member cid to that member', () => {
-    const hosts = normalizeDeviceHosts({
-      host: [{mac: 'aa:00:00:00:00:99', active: true, name: 'cam', mws: {cid: '1a2c405a-fabb-11ee-911a-2559b061cca4'}}],
-    });
+    const hosts = [
+      testHost({
+        mac: 'aa:00:00:00:00:99',
+        name: 'cam',
+        mwsCid: '1a2c405a-fabb-11ee-911a-2559b061cca4',
+      }),
+    ];
     const roots = buildMap(fixtureMembers(), hosts, CONTROLLER);
     const buddy = findNodeById(roots, '02:7d:4a:91:c3:21');
 
@@ -215,12 +215,10 @@ describe('buildMap — client attribution', () => {
   it('attributes unmatched and ambiguous cids to the controller', () => {
     const dupA = member({cid: 'dup', mac: 'aa:00:00:00:00:01', backhaul: backhaulTo(CONTROLLER.mac)});
     const dupB = member({cid: 'dup', mac: 'aa:00:00:00:00:02', backhaul: backhaulTo(CONTROLLER.mac)});
-    const hosts = normalizeDeviceHosts({
-      host: [
-        {mac: 'aa:00:00:00:00:98', active: true, name: 'ambiguous', mws: {cid: 'dup'}},
-        {mac: 'aa:00:00:00:00:97', active: true, name: 'unknown', mws: {cid: 'no-such-cid'}},
-      ],
-    });
+    const hosts = [
+      testHost({mac: 'aa:00:00:00:00:98', name: 'ambiguous', mwsCid: 'dup'}),
+      testHost({mac: 'aa:00:00:00:00:97', name: 'unknown', mwsCid: 'no-such-cid'}),
+    ];
     const roots = buildMap([dupA, dupB], hosts, CONTROLLER);
 
     expect(roots[0].clients.map((client) => client.name).sort()).toEqual(['ambiguous', 'unknown']);

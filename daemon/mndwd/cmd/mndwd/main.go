@@ -19,7 +19,7 @@ import (
 	"time"
 	_ "time/tzdata"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	rci "mndw.local/rci"
 	"mndwd/internal/authz"
 	"mndwd/internal/backend"
@@ -40,6 +40,7 @@ import (
 	"mndwd/internal/palette"
 	"mndwd/internal/pluginhost/services"
 	"mndwd/internal/pluginrepo"
+	"mndwd/internal/pluginstorage"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
@@ -79,6 +80,40 @@ func main() {
 
 	if cfg.PrintPluginPackages {
 		if err := printPluginPackages(cfg, os.Stdout, os.Stderr); err != nil {
+			fmt.Fprintln(os.Stderr, "mndwd:", err)
+			os.Exit(1)
+		}
+
+		return
+	}
+
+	if cfg.PrintRemovalScripts {
+		if err := printRemovalScripts(cfg, os.Stdout); err != nil {
+			fmt.Fprintln(os.Stderr, "mndwd:", err)
+			os.Exit(1)
+		}
+
+		return
+	}
+
+	if cfg.RunRemovalScripts {
+		// A closed terminal or Ctrl+C ends the script that is running, the way a canceled delete does.
+		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGHUP)
+		err := runRemovalScripts(ctx, cfg, backend.RemoveCommandConfig{}, os.Stdout, os.Stderr)
+
+		stop()
+
+		if errors.Is(err, errRemovalInterrupted) {
+			fmt.Fprintln(os.Stderr, "mndwd:", err)
+			os.Exit(130)
+		}
+
+		// mndw-cleanup tells the person what to do, so this ends without a line of its own.
+		if errors.Is(err, errDataDirBusy) {
+			os.Exit(exitDataDirBusy)
+		}
+
+		if err != nil {
 			fmt.Fprintln(os.Stderr, "mndwd:", err)
 			os.Exit(1)
 		}
@@ -127,6 +162,19 @@ func run(cfg Config) (err error) {
 	if cfg.Dev {
 		logger.Warn("running in --dev mode: ALL session auth is bypassed — never use on a real device")
 	}
+
+	if cfg.CSP != "" && cfg.CSP != "enforce" {
+		logger.Warn("the content security policy does not block scripts", "mode", cfg.CSP)
+	}
+
+	// Every writer of state.json holds this for its whole life, so a second daemon, or mndw-cleanup running the
+	// removal scripts, cannot write the file at the same time.
+	unlockDataDir, err := lockForServing(cfg.DataDir, logger)
+	if err != nil {
+		return fmt.Errorf("open state: %w", err)
+	}
+
+	defer unlockDataDir()
 
 	store, err := state.Open(cfg.StateFile(), logger)
 	if err != nil {
@@ -246,6 +294,8 @@ type components struct {
 	gateway        *backend.Gateway
 	telemetry      *telemetry.Capability
 	events         *eventLifecycle
+	eventSockets   *pluginEventSockets
+	clientLinks    *clientLinksAssembly
 	recoverUpdates func()
 	cleanup        cleanupStack
 }
@@ -260,13 +310,16 @@ func (c *components) start(ctx context.Context) error {
 		c.recoverUpdates()
 	}
 
+	// The event sockets exist before the backends start, so a service that connects at once finds its socket.
+	c.eventSockets.ReconcileEventSockets()
 	reconcileBackendList(ctx, c.runtime, c.reg)
+	c.clientLinks.start(ctx)
 
 	return c.events.Start(ctx)
 }
 
-// Close stops events, telemetry, the persistent RCI session, and the backend
-// runtime, in that order, each bounded by ctx (on a signal shutdown that is
+// Close closes the event sockets (their subscribers get close code 1001), then stops events, telemetry, the
+// persistent RCI session, and the backend runtime, in that order, each bounded by ctx (on a signal shutdown that is
 // the daemon-wide deadline started at TERM). Only the runtime's shutdown error
 // is returned; the others are logged by their closers.
 func (c *components) Close(ctx context.Context) error {
@@ -340,14 +393,17 @@ type mgmtServices struct {
 	telemetrySession     mgmt.TelemetrySession
 	deviceFacts          mgmt.DeviceFactsLearner
 	events               *events.InternalPublisher
+	eventSockets         mgmt.EventSocketReconciler
 	repository           mgmt.RepositoryService
 	history              *historyapi.Service
+	pluginStorage        mgmt.PluginStorage
 }
 
 type accessAssembly struct {
-	session   rciSessionAssembly
-	telemetry telemetryAssembly
-	history   historyAssembly
+	session     rciSessionAssembly
+	telemetry   telemetryAssembly
+	history     historyAssembly
+	clientLinks *clientLinksAssembly
 }
 
 // assemble builds the fully-wired daemon. When startup fails it unwinds
@@ -475,6 +531,15 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	internalPublisher := events.NewInternalPublisher(eventBus, normalizer)
 	ingestPublisher := events.NewDeduplicatingPublisher(eventBus, events.NewDeduplicator(time.Now))
 	reg := registry.NewWithLogger(store, cfg.UserPluginsDir, cfg.BuiltinPluginsDir, logger)
+	pluginStorageStore, err := pluginstorage.Open(cfg.PluginStorageDir(), func(name string) bool {
+		plugin, ok := reg.Resolve(name)
+
+		return ok && !plugin.RemovalPending
+	}, logger)
+	if err != nil {
+		return &components{}, fmt.Errorf("open plugin shared storage: %w", err)
+	}
+
 	opkgPaths := opkg.Paths{
 		StateDir:   cfg.SelfUpdateStateDir,
 		PendingDir: filepath.Join(cfg.SelfUpdateStateDir, "pending"),
@@ -521,6 +586,8 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 		return runtime.Shutdown(shutdownCtx)
 	})
+
+	eventSockets := newPluginEventSockets(reg, cfg.PluginRuntimeRoot, eventBus, logger)
 
 	mux := http.NewServeMux()
 	intake := httpx.NewBodyIntake(httpx.DefaultBodyIntakeLimit)
@@ -570,6 +637,8 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		return nil
 	})
 
+	cleanup.push("client links", access.clientLinks.close)
+
 	mgmtMux, recoverUpdates := registerMgmt(mux, core, intake, mgmtServices{
 		opkg:                 opkgMgr,
 		selfUpdate:           selfUpdateService,
@@ -579,8 +648,10 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		telemetrySession:     adaptTelemetrySession(access.session.service),
 		deviceFacts:          sessionDeviceFacts(access.session.service),
 		events:               internalPublisher,
+		eventSockets:         eventSockets,
 		repository:           repository,
 		history:              access.history.service,
+		pluginStorage:        pluginStorageStore,
 	})
 	deviceFetcher, deviceInfoErr := deviceinfo.NewHTTPFetcher(cfg.DeviceURL, logger, deviceinfo.FetcherOptions{})
 
@@ -590,6 +661,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 	registerPalette(mux, mgmtMux, paletteStore, logger)
 	registerMenu(mgmtMux, menuStore, logger)
+	registerPluginStorage(mgmtMux, pluginStorageStore, logger)
 
 	gateway := registerPlugins(mux, core, intake)
 	frontDoorErr := registerFrontDoor(mux, cfg, logger, verifier, eventSessions, reg)
@@ -620,12 +692,18 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 		return nil
 	})
+	// Closed first: subscribers get close code 1001 while the bus and the backend runtime are still up.
+	cleanup.push("event sockets", func(context.Context) error {
+		eventSockets.Close()
+
+		return nil
+	})
 
 	startupErr := errors.Join(access.session.err, access.telemetry.err, eventClientErr, frontDoorErr, deviceInfoErr)
 
 	return &components{
 		handler: httpx.ArmBodyDeadline(
-			httpx.FrameAncestorsHandler(httpx.NoCORSHandler(httpx.LogMiddleware(logger, routed))),
+			httpx.ContentSecurityPolicyHandler(httpx.NoCORSHandler(httpx.LogMiddleware(logger, routed)), cfg.CSP),
 			httpx.JSONBodyTimeout,
 		),
 		reg:            reg,
@@ -633,6 +711,8 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		gateway:        gateway,
 		telemetry:      access.telemetry.capability,
 		events:         eventLife,
+		eventSockets:   eventSockets,
+		clientLinks:    access.clientLinks,
 		recoverUpdates: recoverUpdates,
 		cleanup:        cleanup,
 	}, startupErr
@@ -671,7 +751,7 @@ func registerFrontDoor(mux *http.ServeMux, cfg Config, logger *slog.Logger, veri
 		mux.Handle(prefix+"/", apiReserved)
 	}
 
-	handler, err := frontend.New(cfg.FrontendDir, cfg.UserPluginsDir, func(name string) bool {
+	handler, err := frontend.NewWithCSP(cfg.FrontendDir, cfg.UserPluginsDir, cfg.CSP, func(name string) bool {
 		plugin, exists := reg.Resolve(name)
 
 		return exists && plugin.BackendServable() == nil
@@ -746,7 +826,9 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		History:                           services.history,
 		DeviceFacts:                       services.deviceFacts,
 		EventPublisher:                    services.events,
+		EventSockets:                      services.eventSockets,
 		RepositoryService:                 services.repository,
+		PluginStorage:                     services.pluginStorage,
 		DefaultRepository:                 pluginrepo.Repo{URL: core.cfg.RepositoryURL, Keys: repositoryKeys},
 		DaemonVersion:                     version,
 	})
@@ -773,6 +855,7 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 	session := assembleRCISession(core, accessMux, reconcileBackends(core))
 	history := assembleHistory(core, accessMux)
 	telemetry := assembleTelemetry(core, accessMux, session, telemetry.NewCapability, history.publishView)
+	clientLinks := assembleClientLinks(core, accessMux, session)
 
 	// Keep the route mounted in dev so the host exercises the same consent contract;
 	// the verifier still bypasses only session validation when core.cfg.Dev is true.
@@ -782,7 +865,7 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 
 	mux.Handle("/api/mndw/", core.verifier.Middleware(intake.Middleware(core.logger, accessLimit, accessMux)))
 
-	return accessAssembly{session: session, telemetry: telemetry, history: history}
+	return accessAssembly{session: session, telemetry: telemetry, history: history, clientLinks: clientLinks}
 }
 
 // registerPalette mounts the public palette route and its session-gated counterpart.
@@ -796,6 +879,11 @@ func registerPalette(mux *http.ServeMux, mgmtMux *http.ServeMux, paletteStore *p
 // registerMenu mounts the session-gated menu and icon library routes.
 func registerMenu(mgmtMux *http.ServeMux, menuStore *menu.Store, logger *slog.Logger) {
 	menu.NewHandler(menuStore, logger).RegisterProtected(mgmtMux)
+}
+
+// registerPluginStorage mounts shared plugin data on the authenticated management mux.
+func registerPluginStorage(mgmtMux *http.ServeMux, store *pluginstorage.Store, logger *slog.Logger) {
+	pluginstorage.NewHandler(store, logger).RegisterProtected(mgmtMux)
 }
 
 // registerPlugins mounts the single manifest backend gateway.

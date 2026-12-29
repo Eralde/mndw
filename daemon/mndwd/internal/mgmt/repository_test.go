@@ -785,20 +785,30 @@ func TestRepositoryInstallReturnsUploadStatusesAndOrigin(t *testing.T) {
 	key, keyID := readRepositoryKey(t, "test.pub")
 
 	for _, test := range []struct {
-		name   string
-		files  map[string]string
-		status int
+		name       string
+		files      map[string]string
+		status     int
+		authorName string
+		wantName   string
 	}{
-		{name: "frontend only", files: map[string]string{"manifest.json": repositoryManifest("plug", "1.0.0", false), "index.js": "x"}, status: http.StatusCreated},
+		{name: "frontend only", files: map[string]string{"manifest.json": repositoryManifest("plug", "1.0.0", false), "index.js": "x"}, status: http.StatusCreated, wantName: "author"},
+		{name: "author name over the cap is cut", files: map[string]string{"manifest.json": repositoryManifest("plug", "1.0.0", false), "index.js": "x"}, status: http.StatusCreated,
+			authorName: strings.Repeat("ж", 70), wantName: strings.Repeat("ж", 64)},
 		{name: "backend awaits approval", files: map[string]string{
 			"manifest.json": repositoryManifest("plug", "1.0.0", true), "index.js": "x", "backend/run.sh": "#!/bin/sh\nexit 0\n",
-		}, status: http.StatusAccepted},
+		}, status: http.StatusAccepted, wantName: "author"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			archive := makeZip(t, test.files)
 			manifestText := test.files["manifest.json"]
 			version := repositoryVersion("plug", "1.0.0", "0.7", "aarch64", manifestText, archive)
-			service := &fakeRepositoryService{index: repositoryIndex("plug", "a-team", version), status: pluginrepo.Status{Result: pluginrepo.ResultOK, KeyID: keyID}, download: archive}
+			index := repositoryIndex("plug", "a-team", version)
+
+			if test.authorName != "" {
+				index.Plugins[0].Author.Name = test.authorName
+			}
+
+			service := &fakeRepositoryService{index: index, status: pluginrepo.Status{Result: pluginrepo.ResultOK, KeyID: keyID}, download: archive}
 			server, store, _, _ := newRepositoryHandler(t, service, pluginrepo.Repo{URL: "https://plugins.example.org/", Keys: []string{key}}, "0.7.0", "aarch64")
 
 			defer server.Close()
@@ -817,8 +827,9 @@ func TestRepositoryInstallReturnsUploadStatusesAndOrigin(t *testing.T) {
 				t.Fatalf("decode install response: %v", err)
 			}
 
-			if entry.Source != state.SourceRegistry || entry.Origin == nil || entry.Origin.KeyID != keyID || entry.Origin.AuthorID != "a-team" {
-				t.Fatalf("entry provenance = %+v source=%q", entry.Origin, entry.Source)
+			if entry.Source != state.SourceRegistry || entry.Origin == nil || entry.Origin.KeyID != keyID || entry.Origin.AuthorID != "a-team" ||
+				entry.Origin.AuthorName != test.wantName {
+				t.Fatalf("entry provenance = %+v source=%q, want author name %q", entry.Origin, entry.Source, test.wantName)
 			}
 
 			record, exists := store.Get("plug")

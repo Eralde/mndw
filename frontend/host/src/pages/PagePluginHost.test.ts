@@ -9,6 +9,7 @@ vi.mock('../runtime/plugin-loader.js', () => ({
 }));
 
 vi.mock('../runtime/plugin-context.js', () => ({
+  createPluginContextServices: vi.fn((services: unknown) => services),
   createPluginContext: vi.fn((options: {
     entry: {frame?: boolean};
     instanceId: string;
@@ -454,6 +455,25 @@ describe('PagePluginHost', () => {
     expect(target.textContent).not.toContain('failed to load');
 
     await unmountTracked(component);
+  });
+
+  it('shows the blocked-load reason on a page only for a blocked failure', async () => {
+    const reason = 'This plugin runs code that mndw blocks for security. Update the plugin or contact its author.';
+
+    replacePluginLoadStates([pageA.entry]);
+    setPluginLoadState('page-a', 'failed', 'blocked');
+
+    const {target} = await setup();
+
+    expect(target.textContent).toContain('Page “page-a” failed to load');
+    expect(target.textContent).toContain(reason);
+
+    for (const failureKind of ['error', 'timeout'] as const) {
+      setPluginLoadState('page-a', 'failed', failureKind);
+      flushSync();
+
+      expect(target.textContent).not.toContain(reason);
+    }
   });
 
   it('keeps one page instance while child routes change and exposes controller navigation', async () => {

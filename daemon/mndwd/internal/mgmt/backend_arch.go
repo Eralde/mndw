@@ -3,11 +3,13 @@ package mgmt
 import (
 	"archive/zip"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"path"
 
+	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
 )
@@ -21,8 +23,8 @@ type Platform struct {
 // ELF header facts the check reads. The constants are local because debug/elf would add DWARF and
 // compression code to a binary that ships on flash-constrained routers.
 const (
-	elfHeaderLen = 20 // through e_machine, the last field the check reads
-	elfMagic     = "\x7fELF"
+	elfHeaderLen = backend.ELFHeaderLength // through e_machine, the last field the check reads
+	elfMagic     = backend.ELFMagic
 	elfClassOff  = 4
 	elfDataOff   = 5
 	elfMachOff   = 18
@@ -97,10 +99,51 @@ func checkBackendArch(zr *zip.Reader, m *manifest.Manifest, platform Platform) *
 	return nil
 }
 
-// backendCommands lists each declared command once: the service command, then every route command.
+// checkCommandFiles reads the start of every declared command in the archive and refuses one that is neither a script
+// the device can read nor an ELF program (backend.CheckCommandHead), before anything is extracted. A Lua backend's
+// script is read by the host and never run, so it is left alone. A missing or unreadable entry is skipped:
+// validation and extraction own those errors.
+func checkCommandFiles(zr *zip.Reader, m *manifest.Manifest) *httpx.APIError {
+	if m == nil || m.Backend.Kind == manifest.BackendKindNone {
+		return nil
+	}
+
+	for _, command := range backendCommands(m) {
+		if isLuaScript(m, command) {
+			continue
+		}
+
+		header, ok := readEntryHeader(zr, command)
+
+		if !ok {
+			continue
+		}
+
+		if err := backend.CheckCommandHead(header, command); err != nil {
+			return commandProblemError(err, command)
+		}
+	}
+
+	return nil
+}
+
+// commandProblemError is the answer for a command file that cannot be run: the reason goes into detail, because that
+// is what the dashboard shows after its own sentence.
+func commandProblemError(err error, command string) *httpx.APIError {
+	var problem *backend.CommandProblem
+
+	if errors.As(err, &problem) {
+		return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "backend command cannot be run").WithDetail(problem.Error())
+	}
+
+	return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "backend command failed static validation").WithDetail(command)
+}
+
+// backendCommands lists each command a backend declares, once: the service command, every route command, then the
+// removal script. Every check that walks the declared commands uses it, so a new kind of command is added here only.
 func backendCommands(m *manifest.Manifest) []string {
-	commands := make([]string, 0, len(m.Backend.Routes)+1)
-	seen := make(map[string]struct{}, len(m.Backend.Routes)+1)
+	commands := make([]string, 0, len(m.Backend.Routes)+2)
+	seen := make(map[string]struct{}, len(m.Backend.Routes)+2)
 
 	add := func(command string) {
 		if _, dup := seen[command]; command == "" || dup {
@@ -116,6 +159,8 @@ func backendCommands(m *manifest.Manifest) []string {
 	for _, route := range m.Backend.Routes {
 		add(route.Command)
 	}
+
+	add(m.Backend.RemoveCommand)
 
 	return commands
 }
@@ -143,7 +188,7 @@ func inspectCommand(zr *zip.Reader, command string, want elfIdentity) (found str
 	return "", false
 }
 
-// readEntryHeader returns up to elfHeaderLen leading bytes of the named entry. Names are compared the
+// readEntryHeader returns up to backend.CommandHeadBytes leading bytes of the named entry. Names are compared the
 // way extraction resolves them (cleaned) and the last duplicate wins, because that is the file left on
 // disk. A missing entry or a read failure reports false: validation and extraction own those errors.
 func readEntryHeader(zr *zip.Reader, name string) ([]byte, bool) {
@@ -169,7 +214,7 @@ func readEntryHeader(zr *zip.Reader, name string) ([]byte, bool) {
 	}()
 
 	// Never ask for more than the entry holds, so any read error means corrupt data, not a short file.
-	header := make([]byte, min(uint64(elfHeaderLen), entry.UncompressedSize64))
+	header := make([]byte, min(uint64(backend.CommandHeadBytes), entry.UncompressedSize64))
 
 	if _, err := io.ReadFull(rc, header); err != nil {
 		return nil, false

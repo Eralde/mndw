@@ -385,6 +385,10 @@ func (binding *Binding) endTask(current *task, err error, failed bool) {
 
 	current.dead = true
 
+	if current.kind == taskShutdown && failed && binding.shutdownFailure == nil {
+		binding.shutdownFailure = err
+	}
+
 	delete(binding.tasks, current.thread)
 
 	if current.pendingHandle != 0 {

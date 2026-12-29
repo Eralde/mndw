@@ -1,0 +1,16 @@
+{
+  "manifestVersion": 1,
+  "name": "page-with-icon",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "Page with icon",
+  "entry": "index.js",
+  "icon": "icon.svg",
+  "route": "/page-with-icon",
+  "widget": {
+    "size": {
+      "w": 4,
+      "h": 3
+    }
+  }
+}

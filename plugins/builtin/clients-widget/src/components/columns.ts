@@ -22,7 +22,7 @@ function speedText(translator: Translator, mbps: number): string {
 }
 
 function wiredSpeedText(translator: Translator, speed: number | null | undefined): string {
-  return speed === undefined || !Number.isFinite(speed) ? DASH : speedText(translator, speed);
+  return speed === null || speed === undefined || !Number.isFinite(speed) ? DASH : speedText(translator, speed);
 }
 
 function wiredPortText(translator: Translator, port: string | null | undefined): string {
@@ -49,6 +49,10 @@ export interface WakeHandlers {
   onWake: (client: ClientRecord) => void;
 }
 
+export interface OpenHandlers {
+  onOpen: (client: ClientRecord) => void;
+}
+
 function wakeView(translator: Translator, row: ClientRecord, wake: WakeHandlers): WakeActionView {
   return {
     label: translator.t('wake.label'),
@@ -58,11 +62,23 @@ function wakeView(translator: Translator, row: ClientRecord, wake: WakeHandlers)
   };
 }
 
-function nameView(translator: Translator, row: ClientRecord, wake: WakeHandlers | undefined): ClientNameView {
+function nameView(
+  translator: Translator,
+  row: ClientRecord,
+  wake: WakeHandlers | undefined,
+  open: OpenHandlers | undefined,
+): ClientNameView {
   const view: ClientNameView = {displayName: row.displayName, link: linkView(translator, row)};
 
   if (wake !== undefined && !row.active) {
     view.wake = wakeView(translator, row, wake);
+  }
+
+  if (open !== undefined) {
+    view.open = {
+      ariaLabel: translator.t('client-dialog.open', {name: row.displayName}),
+      onOpen: () => open.onOpen(row),
+    };
   }
 
   return view;
@@ -132,12 +148,13 @@ export function buildColumns(
   translator: Translator,
   thresholds: RssiThresholds,
   wake?: WakeHandlers,
+  open?: OpenHandlers,
 ): Column<ClientRecord>[] {
   return [
     column<ClientRecord>()({
       id: 'name',
       label: translator.t('column.name'),
-      accessor: (row) => nameView(translator, row, wake),
+      accessor: (row) => nameView(translator, row, wake, open),
       sticky: 'start',
       width: '12rem',
       hideable: false,

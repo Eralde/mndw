@@ -23,8 +23,28 @@ function currentPluginRevision(pluginName: string): symbol {
   return revision;
 }
 
+const invalidationListeners = new Set<(pluginName: string) => void>();
+
+/** Calls `listener` whenever a plugin's browser storage is invalidated here or in another tab. */
+export function onPluginStorageInvalidated(listener: (pluginName: string) => void): () => void {
+  invalidationListeners.add(listener);
+
+  return () => {
+    invalidationListeners.delete(listener);
+  };
+}
+
+/** The current generation of a plugin's storage; a handle made earlier is stale once it differs. */
+export function getPluginStorageRevision(pluginName: string): symbol {
+  return currentPluginRevision(pluginName);
+}
+
 export function invalidatePluginStorage(pluginName: string): void {
   pluginStorageRevisions.set(pluginName, Symbol());
+
+  for (const listener of invalidationListeners) {
+    listener(pluginName);
+  }
 }
 
 function createPluginStorageChannel(): BroadcastChannel | undefined {

@@ -140,6 +140,40 @@ describe('details rows from the fixtures', () => {
     expect(JSON.stringify(rows)).not.toContain('REDACTED');
   });
 
+  // A USB modem has the `Mobile` capability, so its rows come from the package's getters (`MwsMobile` has none).
+  it.each([
+    {name: 'no value in the reply', show: {}, rows: {}},
+    {name: 'a zero signal and empty texts', show: {'signal-level': 0, 'sim': '', 'operator': ''}, rows: {}},
+    {
+      name: 'every value',
+      show: {
+        'operator': 'Operator',
+        'mobile': 'LTE',
+        'signal-level': 4,
+        'apn': 'internet',
+        'product': 'EC25',
+        'sim': 'READY',
+      },
+      rows: {
+        'operator': 'Operator',
+        'network-type': 'LTE',
+        'signal-level': '4',
+        'apn': 'internet',
+        'modem': 'EC25',
+        'sim': 'Ready',
+      },
+    },
+  ])('shows the modem rows of a USB modem with $name', ({show, rows}) => {
+    const responses: DeviceResponses = {
+      show: {UsbLte0: {id: 'UsbLte0', type: 'UsbLte', traits: ['Ip', 'Mobile'], state: 'up', ...show}},
+      sc: {UsbLte0: {up: true, ip: {global: {order: 0, priority: 100}}}},
+    };
+    const modemRows = ['operator', 'network-type', 'signal-level', 'apn', 'modem', 'sim'];
+    const shown = rowsOf(connectionOf('UsbLte0', responses));
+
+    expect(Object.fromEntries(Object.entries(shown).filter(([id]) => modemRows.includes(id)))).toEqual(rows);
+  });
+
   it('picks the gateway and the name servers of each connection by its own interface', () => {
     const connections = buildConnections(createCollection());
 

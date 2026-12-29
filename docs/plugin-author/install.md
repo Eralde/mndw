@@ -69,6 +69,14 @@ The helper prompts before deleting mndw data and settings, then asks again befor
 by approved user plugins. Use `mndw-cleanup --yes` to accept both prompts in an automated shell. A Keenetic user or
 token created for mndw in **Users & Access** is not removed automatically; delete it there separately.
 
+If an approved plugin ships a [removal script](/guides/removal-script) (`backend.removeCommand`), the helper lists it before the first question.
+After you confirm, it runs each script once, for at most 20 seconds, before it removes any data, and names a script
+that fails or times out. If one does, the helper ends with status 2, so the `&&` above stops: run
+`opkg remove --autoremove mndw` yourself afterwards. The helper stops mndwd first and removes nothing while
+mndwd or another `mndw-cleanup` is still running: it says so and ends with status 1. End that process (find it with
+`ps | grep mndwd`, then `kill <pid>`; restart the device if it will not end) and run the helper again. A plugin that only
+has a `remove` handler in its backend is not cleaned up, and `opkg remove mndw` alone runs no plugin script.
+
 ## Install your own plugin
 
 From your plugins project, run `npx mndw zip hello-widget` on the plugin folder, then upload the ZIP through plugin management in the dashboard. A plugin
@@ -177,6 +185,40 @@ for these roots. To run your own repository, see
 | `REPOSITORY_INCOMPATIBLE` | This plugin cannot be installed on this device. |
 | `REPOSITORY_DOWNLOAD_FAILED` | The plugin could not be downloaded. Check the connection and try again. |
 | `REPOSITORY_ARCHIVE_MISMATCH` | The downloaded plugin does not match the signed catalog, so it was not installed. |
+
+## Browser script blocking
+
+mndw tells the browser to run only scripts that come from mndw itself. A plugin that builds code from strings
+(`eval`), loads a script from another site or uses inline `onclick="…"` attributes stops working. If the plugin runs
+such code while it loads, its tile or page says that mndw blocked it; in other cases the plugin only misbehaves, and the
+browser console or the diagnostics file shows the reason. Ask the plugin's author for an update. Meanwhile, add this
+line to `/opt/etc/mndw.conf`:
+
+```sh
+MNDW_CSP=report
+```
+
+Then restart mndw:
+
+```sh
+/opt/etc/init.d/S70mndwd restart
+```
+
+With `report`, the browser no longer blocks scripts. It only reports them, to the browser console and to the
+diagnostics file (**Settings → Diagnostics → Download diagnostics**, section `browser content security policy
+violations`), and the plugin works. The device still refuses to be shown inside a frame of another site. Remove the
+line and restart when the plugin is fixed.
+
+The values are `enforce` (the default), `report` and `off`. Use `report` for a broken plugin, not `off`: `off` also lets
+other sites show mndw in a frame. Any other value stops mndw from starting; the restart then reports that the dashboard port was not reported, and the
+error (`--csp must be enforce, report or off, got "…"`) is in `/opt/var/log/mndwd.crash.log`. Set it
+back to `enforce` or delete the line, then restart, to return to the default.
+
+The dashboard needs Chrome or Edge 97 or newer, Firefox 108 or newer, or Safari 16.4 or newer. On an older browser,
+update the browser: older Chrome and Edge, Firefox before 108 and Safari before 16.4 cannot start the dashboard in any
+mode. `report` helps only with Chrome or Edge 89 to 96, which start the dashboard but refuse the login while scripts are
+blocked. Plugin authors: see the
+[content security policy guide](/guides/content-security-policy).
 
 ## Troubleshooting
 

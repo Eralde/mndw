@@ -21,11 +21,59 @@ export type {
   InterfaceWriteFailure,
   PluginInterfaceSource,
 } from './interface-source.js';
-export {domainService, PolicyWriteError} from './policy-source.js';
+export {ClientActionError, ClientsReadError, ClientWriteError} from './client-source.js';
+export type {
+  Client,
+  ClientAccess,
+  ClientAccessLabel,
+  ClientAccessOption,
+  ClientAccessOptionsInput,
+  ClientActionErrorCode,
+  ClientApplyResult,
+  ClientBandChoice,
+  ClientChange,
+  ClientChangeField,
+  ClientIssue,
+  ClientIssueCode,
+  ClientLanNetwork,
+  ClientLink,
+  ClientNode,
+  ClientPriorityLevel,
+  ClientSchedule,
+  ClientSegment,
+  ClientSettings,
+  ClientSpeedLimit,
+  ClientSpeedLimitChange,
+  ClientSpeedLimitRange,
+  ClientsReadErrorCode,
+  ClientsSnapshot,
+  ClientsState,
+  ClientUnconfirmed,
+  ClientWifiNode,
+  ClientWriteErrorCode,
+  PluginClients,
+  RememberedLink,
+} from './client-source.js';
+export {MwsReadError} from './mws-source.js';
+export type {
+  MwsController,
+  MwsExtender,
+  MwsNodeFirmware,
+  MwsNodeLink,
+  MwsNodeLoad,
+  MwsNodePort,
+  MwsReadErrorCode,
+  MwsSnapshot,
+  MwsState,
+  MwsSupport,
+  PluginMws,
+} from './mws-source.js';
+export {domainService} from './domain.js';
+export type {PluginDomain} from './domain.js';
+export {PolicyWriteError} from './policy-source.js';
 export type {
   ConnectionPolicy,
   HostPolicyBinding,
-  PluginDomain,
   PluginPolicies,
   PolicyApplyOptions,
   PolicyApplyResult,
@@ -70,7 +118,8 @@ export type {
 export type {PageAction, PageActionEvent, PageHeaderPlacement, PluginPage} from './page.js';
 export type {PluginI18n} from './i18n.js';
 export type {Translator} from './translator.js';
-export type {PluginStorage} from './storage.js';
+export {PluginStorageError, pluginStorageLimits} from './storage.js';
+export type {PluginStorage, PluginStorageErrorCode} from './storage.js';
 export type {Ticker, TickerTick} from './ticker.js';
 export type {PluginTimers, RefreshLoop, RefreshLoopOptions} from './timers.js';
 export type {PluginToastHandle, PluginToastOptions, PluginToasts} from './toast.js';

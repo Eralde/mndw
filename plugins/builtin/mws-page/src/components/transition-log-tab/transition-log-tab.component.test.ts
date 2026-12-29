@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {Subject} from 'rxjs';
 import {TestBed} from '@angular/core/testing';
 import {createTestI18n} from '@mndw/sdk/testing';

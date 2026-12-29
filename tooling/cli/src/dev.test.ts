@@ -1,6 +1,15 @@
-import {mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync as createSymlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
+import {basename, join, resolve} from 'node:path';
 
 import {describe, expect, it, vi} from 'vitest';
 
@@ -19,6 +28,7 @@ import {
   runDev,
   watchPluginBackend,
 } from './dev.js';
+import {acquireDevDataSession, stateBackupNames, warnAboutNewStateBackup} from './dev-data.js';
 import {type WatchBuildOptions, type WatchHandle} from './watch.js';
 
 const STARTUP_SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'] as const;
@@ -146,13 +156,176 @@ describe('resolveDaemonLaunch', () => {
   });
 
   it('uses junction symlinks on Windows and directory symlinks elsewhere', () => {
-    const symlinkSync = vi.fn();
+    const symlinkSpy = vi.fn();
 
-    defaultSymlinkDir('win32', symlinkSync)('/target', '/link');
-    defaultSymlinkDir('linux', symlinkSync)('/target-linux', '/link-linux');
+    defaultSymlinkDir('win32', symlinkSpy)('/target', '/link');
+    defaultSymlinkDir('linux', symlinkSpy)('/target-linux', '/link-linux');
 
-    expect(symlinkSync).toHaveBeenNthCalledWith(1, '/target', '/link', 'junction');
-    expect(symlinkSync).toHaveBeenNthCalledWith(2, '/target-linux', '/link-linux', 'dir');
+    expect(symlinkSpy).toHaveBeenNthCalledWith(1, '/target', '/link', 'junction');
+    expect(symlinkSpy).toHaveBeenNthCalledWith(2, '/target-linux', '/link-linux', 'dir');
+  });
+});
+
+describe('acquireDevDataSession', () => {
+  it('creates private data and records the child daemon in its lock', () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-private-'));
+    const dataDir = join(pluginDir, '.dev-data');
+
+    try {
+      const session = acquireDevDataSession(pluginDir);
+
+      expect(statSync(dataDir).mode.toString(8).slice(-3)).toBe('700');
+      expect(statSync(join(dataDir, '.lock')).mode.toString(8).slice(-3)).toBe('600');
+      session.setDaemonPid(23456);
+      session.markReady();
+      expect(readFileSync(join(dataDir, '.lock'), 'utf8')).toContain('"daemonPid":23456');
+      expect(readFileSync(join(dataDir, '.lock'), 'utf8')).toContain('"phase":"running"');
+      session.release();
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
+  });
+
+  it('keeps state between sessions and clears only this plugin data with --fresh', () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-data-'));
+    const otherPluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-other-'));
+    const dataDir = join(pluginDir, '.dev-data');
+    const otherDataDir = join(otherPluginDir, '.dev-data');
+
+    mkdirSync(dataDir);
+    mkdirSync(otherDataDir);
+    writeFileSync(join(dataDir, 'state.json'), '{"version":1}');
+    writeFileSync(join(otherDataDir, 'keep.json'), 'other plugin');
+
+    try {
+      const firstSession = acquireDevDataSession(pluginDir);
+
+      expect(firstSession.dataDir).toBe(dataDir);
+      expect(readFileSync(join(dataDir, 'state.json'), 'utf8')).toBe('{"version":1}');
+      firstSession.markReady();
+      expect(() => acquireDevDataSession(pluginDir)).toThrow('already running in another mndw dev');
+      expect(() => acquireDevDataSession(pluginDir, true)).toThrow('already running in another mndw dev');
+      expect(readFileSync(join(dataDir, 'state.json'), 'utf8')).toBe('{"version":1}');
+
+      firstSession.release();
+
+      const freshSession = acquireDevDataSession(pluginDir, true);
+
+      expect(existsSync(join(dataDir, 'state.json'))).toBe(false);
+      expect(readFileSync(join(dataDir, '.gitignore'), 'utf8')).toBe('*\n');
+      expect(existsSync(join(dataDir, '.lock'))).toBe(true);
+      expect(readFileSync(join(otherDataDir, 'keep.json'), 'utf8')).toBe('other plugin');
+      freshSession.release();
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+      rmSync(otherPluginDir, {recursive: true, force: true});
+    }
+  });
+
+  it('replaces a stale lock left by a crashed process', () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-stale-'));
+    const dataDir = join(pluginDir, '.dev-data');
+    const lockPath = join(dataDir, '.lock');
+
+    mkdirSync(dataDir);
+    writeFileSync(lockPath, JSON.stringify({cliPid: 2_147_483_647, daemonPid: 2_147_483_646, token: 'crashed'}));
+
+    try {
+      const session = acquireDevDataSession(pluginDir);
+
+      expect(readFileSync(lockPath, 'utf8')).not.toContain('crashed');
+      session.release();
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
+  });
+
+  it('names the process and the lock file when a starting lock belongs to a live process', () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-starting-'));
+    const dataDir = join(pluginDir, '.dev-data');
+    const lockPath = join(dataDir, '.lock');
+
+    mkdirSync(dataDir);
+    writeFileSync(lockPath, JSON.stringify({cliPid: 1, phase: 'starting', token: 'foreign-process'}));
+
+    try {
+      expect(() => acquireDevDataSession(pluginDir)).toThrow(
+        'mndw dev: another mndw dev is starting for this plugin (process 1). Wait a moment and try again. '
+          + `If that process is not mndw dev, delete ${lockPath} and try again.`,
+      );
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
+  });
+
+  it('refuses a lock path that holds something other than a lock', () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-notlock-'));
+    const dataDir = join(pluginDir, '.dev-data');
+    const lockPath = join(dataDir, '.lock');
+    const message = `mndw dev: ${lockPath} is not a lock file of mndw dev. Delete it and try again.`;
+
+    mkdirSync(dataDir);
+
+    try {
+      writeFileSync(lockPath, 'not a lock');
+      expect(() => acquireDevDataSession(pluginDir)).toThrow(message);
+
+      rmSync(lockPath);
+      mkdirSync(lockPath);
+      expect(() => acquireDevDataSession(pluginDir)).toThrow(message);
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
+  });
+
+  it('refuses a .dev-data that is a file, in the same words as for the folder checks', () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-file-'));
+    const dataPath = join(pluginDir, '.dev-data');
+
+    writeFileSync(dataPath, 'not a folder');
+
+    try {
+      expect(() => acquireDevDataSession(pluginDir)).toThrow(
+        `mndw dev: ${dataPath} is not a folder. Delete or rename it and try again.`,
+      );
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
+  });
+
+  it('refuses to follow or remove a .dev-data symlink during --fresh', () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-link-'));
+    const outsideDir = mkdtempSync(join(tmpdir(), 'mndw-dev-outside-'));
+    const outsideFile = join(outsideDir, 'keep.json');
+
+    writeFileSync(outsideFile, 'keep');
+    createSymlinkSync(outsideDir, join(pluginDir, '.dev-data'), 'dir');
+
+    try {
+      expect(() => acquireDevDataSession(pluginDir, true)).toThrow('is a symbolic link');
+      expect(readFileSync(outsideFile, 'utf8')).toBe('keep');
+      expect(existsSync(join(pluginDir, '.dev-data'))).toBe(true);
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+      rmSync(outsideDir, {recursive: true, force: true});
+    }
+  });
+
+  it.skipIf(process.platform === 'win32')('uses one lock through symlinked plugin paths', () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-real-'));
+    const linkPath = join(tmpdir(), `mndw-dev-link-${process.pid}-${Date.now()}`);
+
+    createSymlinkSync(pluginDir, linkPath, 'dir');
+
+    try {
+      const session = acquireDevDataSession(pluginDir);
+
+      expect(() => acquireDevDataSession(linkPath)).toThrow('another mndw dev is starting');
+      session.release();
+    } finally {
+      rmSync(pluginDir, {recursive: true, force: true});
+      rmSync(linkPath, {force: true});
+    }
   });
 });
 
@@ -229,6 +402,7 @@ function harness(overrides: Partial<DevDeps> = {}): Harness {
     spawn: spawn as unknown as DevSessionDeps['spawn'],
     fetch,
     killProcessGroup,
+    processGroupIsRunning: () => false,
     subscribeShutdown: (handler: () => void) => {
       signalHandler = handler;
 
@@ -249,6 +423,13 @@ function harness(overrides: Partial<DevDeps> = {}): Harness {
     }),
     symlinkDir,
     removeDir,
+    acquireDevData: vi.fn((pluginDir: string) => ({
+      dataDir: join(resolve(pluginDir), '.dev-data'),
+      addTemporaryDir: vi.fn(),
+      setDaemonPid: vi.fn(),
+      markReady: vi.fn(),
+      release: vi.fn(),
+    })),
     findDaemonPackageDir: () => '/repo/daemon/mndwd',
     fileExists: () => true,
     buildGoBackend: vi.fn(() => ({success: true, skipped: true})),
@@ -515,6 +696,109 @@ describe('watchPluginBackend', () => {
 });
 
 describe('runDev', () => {
+  it('passes --fresh to the data session and keeps uploaded plugins under persistent data', async () => {
+    const h = harness();
+    const {dev} = await startDev(h, 'plugins/examples/sample-page', {fresh: true});
+
+    expect(h.deps.acquireDevData).toHaveBeenCalledWith(resolve('plugins/examples/sample-page'), true);
+    expect(h.spawn.mock.calls[0]?.[1]).toEqual(expect.arrayContaining([
+      '--user-plugins-dir',
+      resolve('plugins/examples/sample-page', '.dev-data', 'user-plugins'),
+    ]));
+
+    h.getSignalHandler()?.();
+    await dev;
+  });
+
+  it('names a backup created while the daemon reads saved settings', async () => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-unknown-state-'));
+    const dataDir = join(pluginDir, '.dev-data');
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+
+    mkdirSync(dataDir);
+    writeFileSync(join(dataDir, 'state.json'), '{"version":9}');
+
+    const backupPath = join(dataDir, 'state.json.bak-20261227-101010');
+
+    try {
+      const h = harness({
+        acquireDevData: () => ({
+          dataDir,
+          addTemporaryDir: vi.fn(),
+          setDaemonPid: vi.fn(),
+          markReady: vi.fn(),
+          release: vi.fn(),
+        }),
+        session: {
+          fetch: vi.fn<typeof fetch>(() => {
+            writeFileSync(backupPath, '{"version":9}');
+
+            return Promise.resolve({ok: true, json: () => ({plugins: [{name: 'sample-page'}]})} as unknown as Response);
+          }),
+        },
+      });
+      const {dev} = await startDev(h, pluginDir);
+
+      expect(warning).toHaveBeenCalledWith(
+        `[mndw dev] The saved settings could not be read, so this run starts with default ones. The old file is kept as ${
+          basename(backupPath)
+        }. To delete all saved data, use --fresh.`,
+      );
+
+      h.getSignalHandler()?.();
+      await dev;
+    } finally {
+      warning.mockRestore();
+      rmSync(pluginDir, {recursive: true, force: true});
+    }
+  });
+
+  it.each([
+    {label: 'empty state', backup: false, warned: false},
+    {label: 'broken plugin record', backup: true, warned: true},
+  ])('warns only when mndwd creates a backup for $label', ({backup, warned}) => {
+    const pluginDir = mkdtempSync(join(tmpdir(), 'mndw-dev-state-backup-'));
+    const dataDir = join(pluginDir, '.dev-data');
+    const warning = vi.fn();
+
+    mkdirSync(dataDir);
+    writeFileSync(join(dataDir, 'state.json'), backup ? '{"version":1,"plugins":{"bad":true}}' : '');
+
+    const previousBackups = stateBackupNames(dataDir);
+
+    if (backup) {
+      writeFileSync(join(dataDir, 'state.json.bak-20261227-101011'), '{}');
+    }
+
+    warnAboutNewStateBackup(dataDir, previousBackups, warning);
+
+    expect(warning).toHaveBeenCalledTimes(warned ? 1 : 0);
+    rmSync(pluginDir, {recursive: true, force: true});
+  });
+
+  it('prints one warning when the saved plugin is disabled', async () => {
+    const warning = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const h = harness({
+      session: {
+        fetch: vi.fn<typeof fetch>(() =>
+          Promise.resolve({
+            ok: true,
+            json: () => ({plugins: [{name: 'sample-page', enabled: false}]}),
+          } as unknown as Response)
+        ),
+      },
+    });
+    const {dev} = await startDev(h);
+
+    expect(warning).toHaveBeenCalledExactlyOnceWith(
+      '[mndw dev] sample-page is switched off since an earlier run. Switch it on in Settings → Plugins, or use --fresh to delete all saved data.',
+    );
+
+    h.getSignalHandler()?.();
+    await dev;
+    warning.mockRestore();
+  });
+
   it('validates the plugin before launching any child process', async () => {
     const h = harness({
       readManifest: (() => {
@@ -617,9 +901,19 @@ describe('runDev', () => {
       expect.arrayContaining(['run', './cmd/mndwd']),
       expect.objectContaining({
         cwd: '/repo/daemon/mndwd',
-        env: expect.objectContaining({MNDW_PLUGIN_RUNTIME_ROOT: '/tmp/d-X/plugin-runtime'}),
+        env: expect.objectContaining({MNDW_PLUGIN_RUNTIME_ROOT: '/tmp/d-X'}),
       }),
     );
+    expect(h.spawn.mock.calls[0]?.[1]).toEqual(expect.arrayContaining([
+      '--data-dir',
+      resolve('plugins/examples/sample-page', '.dev-data'),
+      '--user-plugins-dir',
+      resolve('plugins/examples/sample-page', '.dev-data', 'user-plugins'),
+      '--rci-session-state-dir',
+      '/tmp/mndw-dev-rci-state-X',
+      '--rci-session-key-dir',
+      '/tmp/mndw-dev-rci-key-X',
+    ]));
     expect(h.fetch).toHaveBeenCalledWith(
       'http://127.0.0.1:9090/api/mgmt/list',
       expect.objectContaining({signal: expect.any(AbortSignal)}),
@@ -940,7 +1234,7 @@ describe('runDev', () => {
 
     await expect(runDev('plugins/examples/sample-page', {}, h.deps)).rejects.toThrow('backend builder failed');
 
-    expect(h.removeDir).toHaveBeenCalledTimes(3);
+    expect(h.removeDir).toHaveBeenCalledTimes(4);
     expect(h.spawn).not.toHaveBeenCalled();
   });
 
@@ -954,7 +1248,7 @@ describe('runDev', () => {
 
     await expect(runDev('plugins/examples/sample-page', {}, h.deps)).rejects.toThrow(/not installed/);
 
-    expect(h.removeDir).toHaveBeenCalledTimes(3);
+    expect(h.removeDir).toHaveBeenCalledTimes(4);
     expect(h.spawn).not.toHaveBeenCalled();
   });
 
@@ -969,7 +1263,7 @@ describe('runDev', () => {
 
     await expect(runDev('plugins/examples/sample-page', {}, h.deps)).rejects.toThrow('session spawn failed');
 
-    expect(h.removeDir).toHaveBeenCalledTimes(3);
+    expect(h.removeDir).toHaveBeenCalledTimes(4);
   });
 
   it('fails with an actionable error and copies nothing when the symlink cannot be created', async () => {

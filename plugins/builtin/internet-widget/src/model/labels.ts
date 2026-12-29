@@ -30,7 +30,7 @@ export const typeLabel = (parts: readonly string[], translate: (key: string) => 
 
 export const entityTypeLabel = (entity: InterfaceEntityType, translate: (key: string) => string): string => {
   if (entity instanceof WifiStationEntity) {
-    return entity.getBand() === WIFI_BAND.BAND_2_GHZ
+    return entity.band === WIFI_BAND.BAND_2_GHZ
       ? translate('type.wifi.2ghz')
       : translate('type.wifi.5ghz');
   }

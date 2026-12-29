@@ -120,6 +120,72 @@ jobs:
         run: go test -race ./...
         working-directory: daemon/mndwd
 
+  csp-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v6
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.work
+          cache-dependency-path: '**/go.sum'
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Generate icons
+        run: pnpm --filter @mndw/ui generate-icons
+
+      - name: Build host
+        run: pnpm --filter @mndw/host build
+
+      - name: Build CLI dev host
+        run: pnpm --filter @mndw/cli build:host-dev
+
+      - name: Build builtin plugins
+        run: pnpm build-builtin-plugins
+
+      - name: Install ttyd for the terminal check
+        # Without ttyd the terminal check reports itself as not run; the other checks still have to run.
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ttyd
+          sudo mkdir -p /opt/bin
+          sudo ln -sf "$(command -v ttyd)" /opt/bin/ttyd
+          sudo ln -sf /bin/sh /opt/bin/sh
+
+      - name: Install Playwright Firefox and WebKit
+        run: pnpm exec playwright install --with-deps firefox webkit
+
+      - name: Test CSP in Firefox and WebKit
+        run: pnpm exec playwright test --config build/csp-e2e/playwright.config.ts --project=firefox --project=webkit --workers=1
+
+      - name: Upload CSP browser test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: csp-e2e-weekly-results
+          path: build/csp-e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7
+
   native:
     # Not a gate for a tag push until the core's ASan suite passes on the runner; the weekly and manual runs keep it.
     if: github.event_name != 'push'

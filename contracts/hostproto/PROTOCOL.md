@@ -298,14 +298,15 @@ The host sends no call or answer payload above 1 MiB, so a guest checks only the
 | `process.capture` | 30 seconds by default |
 | Host write | 10 seconds for each frame. A guest must keep reading while it writes; the host fails a guest that has not taken a whole host frame 10 seconds after the host began to write it. |
 | Liveness | While a host call is pending, or after host writes `data` or `cancel`, send `ping` after 5 seconds without a guest frame; kill the guest after 10 more seconds without any frame. Any guest frame resets the timer; a ping answer need not be `ok`. |
-| Shutdown | `shutdown.deadlineMs` is 5,000 ms and is an upper bound; the host may kill the guest sooner. |
+| Shutdown | `shutdown.deadlineMs` is 5,000 ms by default and 20,000 ms for reason `remove`; it is an upper bound, and the host may kill the guest sooner. |
 
 After taking host-to-guest `data`, the guest must send a frame (normally `credit`) within 15 seconds to avoid the
 liveness timeout.
 
 On shutdown, the host runs one sequence: it refuses new HTTP and WebSocket work, closes every open browser WebSocket
-with 1012 (best effort), sends `cancel` for every pending `http.request` and `ws.open`, then sends `shutdown`. It waits
-for the guest to exit until the deadline, then kills it.
+with 1012 (best effort), sends `cancel` for every pending `http.request` and `ws.open`, then sends `shutdown`. The
+deadline is 20,000 ms only for reason `remove`; every other reason uses 5,000 ms. It waits for the guest to exit until
+the advertised deadline, then kills it.
 
 Shutdown ends every WebSocket stream; the guest gets no `close` for them, and the host sends none, so an SDK must not
 wait for one. A process stream is not ended by shutdown: it ends with the host's `close`, or at end of file, and `stop`
@@ -340,8 +341,9 @@ and gives unknown values a safe fallback.
 During shutdown, process starts and captures can return `closed`. The guest may still call storage and RCI and set
 timers. `timer.set` answers `closed` only in two spans: after the host starts to stop and before it has queued the
 `cancel`s of its shutdown sequence, and after the host has stopped. Between them it sets timers as usual. Save state,
-then exit. End of file means the peer has gone; there is no separate connection-close message. The exit status does not
-matter; a guest that exits before `shutdown` has failed.
+then exit. End of file means the peer has gone; there is no separate connection-close message. After a `remove`
+shutdown, exit status 0 reports that cleanup completed and a nonzero status reports cleanup failure. For other shutdown
+reasons, the exit status does not matter. A guest that exits before `shutdown` has failed.
 
 ## Fixtures
 

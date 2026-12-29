@@ -1,0 +1,56 @@
+{
+  "formatVersion": 1,
+  "repository": {
+    "name": "mndw plugins",
+    "homepage": "https://plugins.example.org/",
+    "archiveBase": "https://cdn.example.org/plugins/"
+  },
+  "serial": 42,
+  "generatedAt": "2026-12-20T10:00:00Z",
+  "expiresAt": "2027-06-18T10:00:00Z",
+  "revokedKeys": [],
+  "plugins": [
+    {
+      "name": "sample-widget",
+      "author": {
+        "id": "a-mndw-team",
+        "name": "mndw team"
+      },
+      "source": "https://github.com/Eralde/mndw-examples",
+      "license": "MIT",
+      "versions": [
+        {
+          "version": "1.2.3",
+          "mndw": "0.7",
+          "publishedAt": "2026-12-20T10:00:00Z",
+          "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+          "manifest": {
+            "manifestVersion": 1,
+            "name": "sample-widget",
+            "version": "1.2.3",
+            "type": "widget",
+            "label": "Sample",
+            "entry": "index.js"
+          },
+          "texts": {
+            "en": {
+              "label": "Sample widget",
+              "description": "A sample plugin."
+            },
+            "ru": {
+              "label": "Пример",
+              "description": "Пример плагина."
+            }
+          },
+          "archives": {
+            "riscv64": {
+              "path": "archives/sample-widget/1.2.3/sample-widget-1.2.3-riscv64.zip",
+              "size": 2700000,
+              "sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+            }
+          }
+        }
+      ]
+    }
+  ]
+}

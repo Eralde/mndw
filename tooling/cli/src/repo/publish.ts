@@ -30,7 +30,7 @@ import {
   pruneRepositoryVersions,
 } from './publish-diff.js';
 import {readSiteConfig} from './site-config.js';
-import {parseUsignPublicKey, parseUsignSecretKey, signUsignMessage, verifyUsignSignature} from './usign.js';
+import {UsignError, parseUsignPublicKey, parseUsignSecretKey, signUsignMessage, verifyUsignSignature} from './usign.js';
 import {renderRepositoryPages} from './pages.js';
 
 const MAX_INDEX_BYTES = 1024 * 1024;
@@ -42,11 +42,26 @@ const UNKNOWN_PUBLISHED_INDEX_FIELD = 'Published repository index was written by
 type IndexPlugin = RepositoryIndex['plugins'][number];
 type IndexVersion = IndexPlugin['versions'][number];
 
+interface PublishedIndex {
+  readonly index: RepositoryIndex;
+  readonly keyId: string;
+}
+
 export interface PublishOptions {
   readonly site: string;
   readonly add?: readonly string[];
   readonly sourceCommit?: string;
+  readonly previousPublicKey?: string;
+  readonly revoke?: readonly string[];
   readonly refresh?: boolean;
+  readonly yank?: YankInput;
+}
+
+export interface YankInput {
+  readonly plugin: string;
+  readonly version: string;
+  readonly reason: string;
+  readonly security: boolean;
 }
 
 export interface PublishDependencies {
@@ -249,7 +264,31 @@ function parseIndex(bytes: Uint8Array, subject: string, rejectUnknownFields = fa
   return result.index;
 }
 
-function readPublishedIndex(siteRoot: string, publicKey: string): RepositoryIndex | undefined {
+function signatureKeyId(signatureBytes: Uint8Array): string | undefined {
+  const encodedPayload = Buffer.from(signatureBytes)
+    .toString('utf8')
+    .trim()
+    .split(/\s+/)
+    .at(-1);
+
+  if (encodedPayload === undefined) {
+    return undefined;
+  }
+
+  const payload = Buffer.from(encodedPayload, 'base64');
+
+  if (payload.length < 10 || payload.subarray(0, 2).toString('ascii') !== 'Ed') {
+    return undefined;
+  }
+
+  return payload.subarray(2, 10).toString('hex');
+}
+
+function readPublishedIndex(
+  siteRoot: string,
+  publicKey: string,
+  previousPublicKeyWasProvided: boolean,
+): PublishedIndex | undefined {
   const indexPath = resolve(siteRoot, 'index.json');
   const signaturePath = resolve(siteRoot, 'index.json.sig');
   const hasIndex = existsSync(indexPath);
@@ -296,15 +335,27 @@ function readPublishedIndex(siteRoot: string, publicKey: string): RepositoryInde
     if (index.revokedKeys.includes(keyId)) {
       throw new CliError('Published repository index uses a revoked signing key');
     }
+
+    return {index, keyId};
   } catch (error) {
     if (error instanceof CliError) {
       throw error;
     }
 
+    if (error instanceof UsignError && error.reason === 'unknown-key-id') {
+      const keyId = signatureKeyId(signatureBytes);
+
+      if (keyId !== undefined) {
+        throw new CliError(
+          previousPublicKeyWasProvided
+            ? `Published index is signed by key ${keyId}, which does not match --previous-public-key`
+            : `Published index is signed by key ${keyId}; pass --previous-public-key`,
+        );
+      }
+    }
+
     throw new CliError(errorMessage(error));
   }
-
-  return index;
 }
 
 function discoverArchives(inputs: readonly string[]): string[] {
@@ -556,34 +607,113 @@ function removePrunedArchives(
   }
 }
 
+function mergedRevokedKeys(
+  previous: RepositoryIndex | undefined,
+  requested: readonly string[],
+  signingKeyId: string,
+): string[] {
+  if (previous?.revokedKeys.includes(signingKeyId) === true) {
+    throw new CliError(`The published index already revokes signing key ${signingKeyId}`);
+  }
+
+  const revokedKeys = new Set(previous?.revokedKeys ?? []);
+
+  for (const keyId of requested) {
+    if (!/^[a-f0-9]{16}$/.test(keyId)) {
+      throw new CliError(`Invalid revoked key id: ${keyId}`);
+    }
+
+    revokedKeys.add(keyId);
+  }
+
+  if (requested.includes(signingKeyId)) {
+    throw new CliError('Cannot revoke the signing key');
+  }
+
+  return [...revokedKeys].sort();
+}
+
+function applyYank(plugins: Map<string, IndexPlugin>, yank: YankInput | undefined): void {
+  if (yank === undefined) {
+    return;
+  }
+
+  const reasonLength = [...yank.reason].length;
+
+  if (reasonLength < 1 || reasonLength > 500) {
+    throw new CliError('Yank reason must contain 1 to 500 characters');
+  }
+
+  if (/[\r\n\u2028\u2029]/u.test(yank.reason)) {
+    throw new CliError('Yank reason must be one line');
+  }
+
+  const plugin = plugins.get(yank.plugin);
+  const version = plugin?.versions.find((item) => item.version === yank.version);
+
+  if (plugin === undefined || version === undefined) {
+    throw new CliError(`Cannot yank unknown version ${yank.plugin}@${yank.version}`);
+  }
+
+  if (version.yanked !== undefined) {
+    throw new CliError(`Version ${yank.plugin}@${yank.version} is already yanked`);
+  }
+
+  plugins.set(
+    yank.plugin,
+    {
+      ...plugin,
+      versions: plugin.versions.map((item) =>
+        item.version === yank.version
+          ? {...item, yanked: {reason: yank.reason, security: yank.security}}
+          : item
+      ),
+    },
+  );
+}
+
+function assertPublicationMode(previous: RepositoryIndex | undefined, options: PublishOptions): void {
+  const refresh = options.refresh === true;
+  const addInputs = options.add ?? [];
+  const hasYank = options.yank !== undefined;
+
+  if (refresh && addInputs.length > 0) {
+    throw new CliError('--refresh cannot be combined with --add');
+  }
+
+  if (hasYank && (refresh || addInputs.length > 0 || (options.revoke?.length ?? 0) > 0)) {
+    throw new CliError('A yank cannot be combined with --add, --refresh, or --revoke');
+  }
+
+  if (!refresh && addInputs.length === 0 && !hasYank) {
+    throw new CliError('Provide --add, --refresh, or a yank');
+  }
+
+  if (refresh && previous === undefined) {
+    throw new CliError('--refresh requires an existing published index');
+  }
+}
+
 function buildPublication(
   previous: RepositoryIndex | undefined,
   options: PublishOptions,
   now: Date,
   siteRoot: string,
+  signingKeyId: string,
 ): {
   readonly index: RepositoryIndex;
   readonly pruned: readonly PrunedVersion[];
   readonly files: Map<string, Uint8Array>;
 } {
   const config = readSiteConfig(siteRoot);
-  const refresh = options.refresh === true;
-  const addInputs = options.add ?? [];
-
-  if (refresh && addInputs.length > 0) {
-    throw new CliError('--refresh cannot be combined with --add');
-  }
-
-  if (!refresh && addInputs.length === 0) {
-    throw new CliError('Provide --add or --refresh');
-  }
-
-  if (refresh && previous === undefined) {
-    throw new CliError('--refresh requires an existing published index');
-  }
+  const hasYank = options.yank !== undefined;
 
   const added = requestedAdditions(previous, options, now);
   const merged = mergeAddedVersions(previous, added, config);
+
+  applyYank(merged.plugins, options.yank);
+
+  const revokedKeys = mergedRevokedKeys(previous, options.revoke ?? [], signingKeyId);
 
   const generatedAt = timestamp(now);
   const generated = validateNextIndex({
@@ -592,12 +722,14 @@ function buildPublication(
     serial: (previous?.serial ?? 0) + 1,
     generatedAt,
     expiresAt: timestamp(new Date(now.getTime() + EXPIRY_MS)),
-    revokedKeys: previous?.revokedKeys ?? [],
+    revokedKeys,
     plugins: [...merged.plugins.values()].sort((left, right) =>
       left.name === right.name ? 0 : left.name < right.name ? -1 : 1
     ),
   });
-  const prunedResult = pruneRepositoryVersions(generated, config.keepPerLevel);
+  const prunedResult = hasYank
+    ? {index: generated, pruned: []}
+    : pruneRepositoryVersions(generated, config.keepPerLevel);
 
   for (const pruned of prunedResult.pruned) {
     const addition = added.find((item) => item.plugin === pruned.plugin && item.version.version === pruned.version);
@@ -823,7 +955,7 @@ function commitPublication(
     try {
       rmSync(target, {force: true});
     } catch {
-      cleanupWarnings.push(`Could not remove pruned archive ${path}`);
+      cleanupWarnings.push(`Could not remove retired archive ${path}`);
     }
   }
 
@@ -894,16 +1026,43 @@ function verifyNewArchives(
 
 function preparePublishInputs(options: PublishOptions, dependencies: PublishDependencies): {
   readonly publicKey: string;
+  readonly publicKeyId: string;
+  readonly verificationPublicKey: string;
   readonly siteRoot: string;
 } {
+  let publicKey: ReturnType<typeof parseUsignPublicKey>;
+
   try {
-    parseUsignPublicKey(dependencies.publicKey);
+    publicKey = parseUsignPublicKey(dependencies.publicKey);
   } catch {
     throw new CliError('Invalid repository public key');
   }
 
+  let verificationPublicKey = dependencies.publicKey;
+
+  if (options.previousPublicKey !== undefined) {
+    let previousPublicKey: ReturnType<typeof parseUsignPublicKey>;
+
+    try {
+      previousPublicKey = parseUsignPublicKey(options.previousPublicKey);
+    } catch {
+      throw new CliError('Invalid previous repository public key');
+    }
+
+    if (previousPublicKey.payload.equals(publicKey.payload)) {
+      throw new CliError('--previous-public-key must differ from --public-key');
+    }
+
+    verificationPublicKey = options.previousPublicKey;
+  }
+
   try {
-    return {publicKey: dependencies.publicKey, siteRoot: realpathSync(options.site)};
+    return {
+      publicKey: dependencies.publicKey,
+      publicKeyId: publicKey.id,
+      verificationPublicKey,
+      siteRoot: realpathSync(options.site),
+    };
   } catch {
     throw new CliError('Site folder does not exist');
   }
@@ -919,6 +1078,74 @@ function archivePaths(index: RepositoryIndex | undefined): Set<string> {
   }));
 }
 
+function assertPublishedArchivesPresent(
+  siteRoot: string,
+  index: RepositoryIndex | undefined,
+  skipForYank: boolean,
+): void {
+  if (skipForYank) {
+    return;
+  }
+
+  for (const plugin of index?.plugins ?? []) {
+    for (const version of plugin.versions) {
+      if (version.yanked !== undefined) {
+        continue;
+      }
+
+      for (const [target, archive] of Object.entries(version.archives)) {
+        if (archive === undefined) {
+          continue;
+        }
+
+        let fileInfo: ReturnType<typeof statSync>;
+
+        try {
+          fileInfo = statSync(safeTarget(siteRoot, archive.path));
+        } catch (error) {
+          if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
+            throw new CliError(`Archive ${plugin.name}@${version.version} (${target}) is missing`);
+          }
+
+          throw new CliError(`Could not read archive ${plugin.name}@${version.version} (${target})`);
+        }
+
+        if (!fileInfo.isFile()) {
+          throw new CliError(`Archive ${plugin.name}@${version.version} (${target}) is not a regular file`);
+        }
+      }
+    }
+  }
+}
+
+function yankedArchivePaths(index: RepositoryIndex): Set<string> {
+  return new Set(index.plugins.flatMap((plugin) => {
+    return plugin.versions.flatMap((version) => {
+      if (version.yanked === undefined) {
+        return [];
+      }
+
+      return Object.values(version.archives)
+        .filter((archive) => archive !== undefined)
+        .map((archive) => archive.path);
+    });
+  }));
+}
+
+function removedArchivePaths(
+  previous: RepositoryIndex | undefined,
+  next: RepositoryIndex,
+  removeYanked: boolean,
+): string[] {
+  const oldArchivePaths = archivePaths(previous);
+  const nextArchivePaths = archivePaths(next);
+  const yankedPathsToRemove = removeYanked ? yankedArchivePaths(next) : new Set<string>();
+
+  return [...oldArchivePaths].filter((path) => {
+    return !nextArchivePaths.has(path) || yankedPathsToRemove.has(path);
+  });
+}
+
 function publicationFiles(index: RepositoryIndex): Map<string, Uint8Array> {
   const files = new Map<string, Uint8Array>();
 
@@ -929,23 +1156,72 @@ function publicationFiles(index: RepositoryIndex): Map<string, Uint8Array> {
   return files;
 }
 
-export async function publishRepository(
-  options: PublishOptions,
-  dependencies: PublishDependencies,
-): Promise<PublishResult> {
-  const {publicKey, siteRoot} = preparePublishInputs(options, dependencies);
+function publicationChangeText(
+  previous: PublishedIndex | undefined,
+  next: RepositoryIndex,
+  signingKeyId: string,
+): string {
+  return formatPublishChanges(
+    buildPublishChanges(
+      previous?.index,
+      next,
+      {
+        ...(previous === undefined ? {} : {previousKeyId: previous.keyId}),
+        nextKeyId: signingKeyId,
+      },
+    ),
+  );
+}
 
-  const previous = readPublishedIndex(siteRoot, publicKey);
-  const now = (dependencies.now ?? (() => new Date()))();
-  const built = buildPublication(previous, options, now, siteRoot);
-  const indexBytes = Buffer.from(`${JSON.stringify(built.index, null, 2)}\n`);
+function serializePublicationIndex(index: RepositoryIndex): Buffer {
+  const indexBytes = Buffer.from(`${JSON.stringify(index, null, 2)}\n`);
 
   if (indexBytes.length > MAX_INDEX_BYTES) {
     throw new CliError('Generated repository index is too large');
   }
 
-  const changeText = formatPublishChanges(buildPublishChanges(previous, built.index));
-  const confirmed = await dependencies.confirm(built.index.serial, changeText, previous === undefined);
+  return indexBytes;
+}
+
+function readPreviousPublication(
+  options: PublishOptions,
+  siteRoot: string,
+  verificationPublicKey: string,
+): PublishedIndex | undefined {
+  const previous = readPublishedIndex(siteRoot, verificationPublicKey, options.previousPublicKey !== undefined);
+
+  if (previous === undefined && options.previousPublicKey !== undefined) {
+    throw new CliError('--previous-public-key needs a published index in the site folder');
+  }
+
+  return previous;
+}
+
+export async function publishRepository(
+  options: PublishOptions,
+  dependencies: PublishDependencies,
+): Promise<PublishResult> {
+  const {publicKey, publicKeyId, verificationPublicKey, siteRoot} = preparePublishInputs(options, dependencies);
+
+  const previousPublication = readPreviousPublication(options, siteRoot, verificationPublicKey);
+
+  const previous = previousPublication?.index;
+
+  assertPublicationMode(previous, options);
+
+  assertPublishedArchivesPresent(siteRoot, previous, options.yank !== undefined);
+
+  const now = (dependencies.now ?? (() => new Date()))();
+  const built = buildPublication(previous, options, now, siteRoot, publicKeyId);
+  const indexBytes = serializePublicationIndex(built.index);
+
+  const changeText = publicationChangeText(previousPublication, built.index, publicKeyId);
+
+  const confirmed = await dependencies.confirm(
+    built.index.serial,
+    changeText,
+    previous === undefined,
+  );
 
   if (!confirmed) {
     return {
@@ -967,9 +1243,7 @@ export async function publishRepository(
 
   const verifiedIndex = verifyGeneratedSignature(indexBytes, signatureBytes, publicKey);
 
-  const oldArchivePaths = archivePaths(previous);
-  const nextArchivePaths = archivePaths(built.index);
-  const removedArchives = [...oldArchivePaths].filter((path) => !nextArchivePaths.has(path));
+  const removedArchives = removedArchivePaths(previous, built.index, options.yank === undefined);
 
   const rename = dependencies.rename ?? renameSync;
   const publication: PublicationFiles = {

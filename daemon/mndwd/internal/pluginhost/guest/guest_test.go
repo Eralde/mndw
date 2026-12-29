@@ -157,16 +157,18 @@ func TestGuestEnvironmentIsExplicit(t *testing.T) {
 
 func TestShutdownFrameCarriesValidReasonAndDefaultsUnknownToStop(t *testing.T) {
 	for _, test := range []struct {
-		name   string
-		reason core.ShutdownReason
-		want   string
+		name         string
+		reason       core.ShutdownReason
+		removalLimit time.Duration
+		want         string
+		wantDeadline int
 	}{
-		{name: "non-default reason", reason: core.ShutdownReasonRemove, want: "remove"},
-		{name: "unknown reason", reason: core.ShutdownReason("future-value"), want: "stop"},
+		{name: "removal has its own deadline", reason: core.ShutdownReasonRemove, removalLimit: 2 * time.Second, want: "remove", wantDeadline: 2000},
+		{name: "unknown reason uses default deadline", reason: core.ShutdownReason("future-value"), want: "stop", wantDeadline: 1000},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			hostConnection, guestConnection := net.Pipe()
-			guest := New(Config{ShutdownTimeout: time.Second})
+			guest := New(Config{ShutdownTimeout: time.Second, RemovalShutdownTimeout: test.removalLimit})
 			guest.writer = newLaneWriter(guestConnection)
 			guest.command = &exec.Cmd{Process: &os.Process{}}
 			guest.waitDone = make(chan struct{})
@@ -188,6 +190,10 @@ func TestShutdownFrameCarriesValidReasonAndDefaultsUnknownToStop(t *testing.T) {
 
 			if got := string(shutdown.Header["reason"]); got != `"`+test.want+`"` {
 				t.Fatalf("frame reason = %s, want %q", got, test.want)
+			}
+
+			if got := string(shutdown.Header["deadlineMs"]); got != fmt.Sprint(test.wantDeadline) {
+				t.Fatalf("frame deadlineMs = %s, want %d", got, test.wantDeadline)
 			}
 
 			close(guest.waitDone)

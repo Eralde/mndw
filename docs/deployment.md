@@ -235,6 +235,18 @@ Use `mndw-cleanup --yes` to accept both prompts in an automated shell. A
 Keenetic user or token created for mndw in **Users & Access** is not removed;
 delete it there separately.
 
+If an approved plugin ships a removal script (`backend.removeCommand`), the
+helper lists it before the first question. After you confirm, it runs each
+script once, for at most 20 seconds, before it removes any data, and shows each
+result when its script ends. A script that fails or times out is reported and
+the helper ends with status 2, so the `&&` above stops: run
+`opkg remove --autoremove mndw` yourself afterwards. The helper stops mndwd
+first and removes nothing while mndwd or another `mndw-cleanup` is still
+running: it says so and ends with status 1. End that process (find it with
+`ps | grep mndwd`, then `kill <pid>`; restart the device if it will not end) and
+run the helper again. A plugin that only has a `remove` handler in its backend
+is not cleaned up, and `opkg remove mndw` alone runs no plugin script.
+
 Before starting mndwd, package init discovers the network-device HTTP port by probing
 `/auth` on local listeners and checking for `x-ndw2-interactive` or
 `x-ndw4-interactive` authentication. Set `MNDW_DEVICE_PORT=<port>` in
@@ -289,6 +301,26 @@ production:
 - public route access is explicit and visible during review;
 - request size, execution time, and concurrency are bounded;
 - approved commands and service children run with the daemon's device privileges.
+
+mndwd also sends a content security policy with every response, unless the response
+carries its own. It blocks scripts that do not come from mndw (`eval`, inline
+scripts other than mndw's own, scripts from other sites) and stops other sites
+from showing mndw in a frame. `MNDW_CSP` in `/opt/etc/mndw.conf` (`--csp`)
+selects the mode:
+
+- `enforce` (default): scripts are blocked and framing by other sites is refused.
+- `report`: scripts are only reported, in the browser console and in the
+  diagnostics file, so a broken plugin keeps working. Framing by other sites
+  stays refused. Use this mode first when a plugin breaks.
+- `off`: mndwd adds no policy header at all. Other sites can then show mndw in
+  a frame, because mndwd sends no `X-Frame-Options` either. Use it only to show
+  mndw inside another dashboard on purpose.
+
+A response that has its own `Content-Security-Policy`, such as one from a plugin
+backend or the device, keeps it in every mode. A value other than these three
+stops mndwd at start; any mode but `enforce` writes a warning to the log. The
+mode is read once, so restart with `/opt/etc/init.d/S70mndwd restart` after a
+change.
 
 The service requires authentication for upload, approval, and shell execution;
 unsafe management mutations also require `X-Mndw-Csrf: 1`. `--dev`

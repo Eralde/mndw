@@ -158,6 +158,508 @@ func TestManagerCommitEstablishmentSurvivesAnotherMemberDiscard(t *testing.T) {
 	}
 }
 
+func TestManagerCommitEstablishmentEmitsOneTransition(t *testing.T) {
+	now := time.Unix(500, 0)
+	manager := New(Options{Now: func() time.Time { return now }})
+
+	manager.ApplyEnumeration([]enumeration.Member{{
+		Identity: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", IP: "192.0.2.1", FQDN: "node.keenetic.io",
+		FQDNCertificateValid: true, AuthTokenCapable: true,
+	}})
+
+	_, generation, ok := manager.BeginEstablishment("node", manager.Epoch())
+
+	if !ok {
+		t.Fatal("BeginEstablishment() did not start")
+	}
+
+	var transitions []Transition
+
+	manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+	candidate := Candidate{BaseURL: "https://node.keenetic.io", Jar: mustJar(t), Client: &http.Client{}}
+
+	if !manager.CommitEstablishment("node", generation, candidate) {
+		t.Fatal("CommitEstablishment() did not commit")
+	}
+
+	if manager.CommitEstablishment("node", generation, candidate) {
+		t.Fatal("CommitEstablishment() committed the same generation twice")
+	}
+
+	want := Transition{
+		CID: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", From: StateEstablishing, To: StateLive, At: now,
+	}
+
+	assertOneTransition(t, transitions, want)
+}
+
+func TestManagerTransitionQueuePreservesOrder(t *testing.T) {
+	for _, test := range []struct {
+		name   string
+		nested bool
+	}{
+		{name: "nested transition", nested: true},
+		{name: "concurrent transition"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			manager := New(Options{})
+
+			manager.ApplyEnumeration([]enumeration.Member{
+				{
+					Identity: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", IP: "192.0.2.1", FQDN: "node.keenetic.io",
+					FQDNCertificateValid: true, AuthTokenCapable: true,
+				},
+				{
+					Identity: "peer", MAC: "aa:bb:cc:dd:ee:02", Name: "Peer Node", IP: "192.0.2.2", FQDN: "peer.keenetic.io",
+					FQDNCertificateValid: true, AuthTokenCapable: true,
+				},
+			})
+
+			_, generation, ok := manager.BeginEstablishment("node", manager.Epoch())
+
+			if !ok {
+				t.Fatal("BeginEstablishment() did not start")
+			}
+
+			_, peerGeneration, ok := manager.BeginEstablishment("peer", manager.Epoch())
+
+			if !ok {
+				t.Fatal("BeginEstablishment(peer) did not start")
+			}
+
+			peerCandidate := Candidate{BaseURL: "https://peer.keenetic.io", Jar: mustJar(t), Client: &http.Client{}}
+
+			observerEntered := make(chan struct{})
+			releaseObserver := make(chan struct{})
+			transitions := make(chan Transition, 3)
+
+			manager.SubscribeTransitions(func(transition Transition) {
+				if transition.CID != "node" || transition.To != StateLive {
+					return
+				}
+
+				if test.nested {
+					manager.Unauthorized("node", generation)
+					manager.CommitEstablishment("peer", peerGeneration, peerCandidate)
+
+					return
+				}
+
+				close(observerEntered)
+				<-releaseObserver
+			})
+			manager.SubscribeTransitions(func(transition Transition) { transitions <- transition })
+
+			candidate := Candidate{BaseURL: "https://node.keenetic.io", Jar: mustJar(t), Client: &http.Client{}}
+			committed := make(chan bool, 1)
+
+			go func() {
+				committed <- manager.CommitEstablishment("node", generation, candidate)
+			}()
+
+			if test.nested {
+				select {
+				case ok := <-committed:
+					if !ok {
+						t.Fatal("CommitEstablishment() did not commit")
+					}
+				case <-time.After(time.Second):
+					t.Fatal("nested transition did not finish")
+				}
+			} else {
+				select {
+				case <-observerEntered:
+				case <-time.After(time.Second):
+					t.Fatal("first observer did not start")
+				}
+
+				if !manager.Unauthorized("node", generation) {
+					t.Fatal("concurrent Unauthorized() did not retire the live generation")
+				}
+
+				if !manager.CommitEstablishment("peer", peerGeneration, peerCandidate) {
+					t.Fatal("concurrent CommitEstablishment(peer) did not commit")
+				}
+
+				close(releaseObserver)
+
+				select {
+				case ok := <-committed:
+					if !ok {
+						t.Fatal("CommitEstablishment() did not commit")
+					}
+				case <-time.After(time.Second):
+					t.Fatal("concurrent transition did not finish")
+				}
+			}
+
+			got := make([]string, 0, 3)
+
+			for range 3 {
+				select {
+				case transition := <-transitions:
+					got = append(got, transition.CID+"/"+string(transition.To))
+				case <-time.After(time.Second):
+					t.Fatalf("observer transition order = %v, want [node/live node/dead peer/live]", got)
+				}
+			}
+
+			if len(got) != 3 || got[0] != "node/live" || got[1] != "node/dead" || got[2] != "peer/live" {
+				t.Fatalf("observer transition order = %v, want [node/live node/dead peer/live]", got)
+			}
+		})
+	}
+}
+
+func TestManagerHeartbeatLossEmitsOneUnreachableTransition(t *testing.T) {
+	now := time.Unix(510, 0)
+	manager, generation := liveTransitionTestMember(t, now)
+	var transitions []Transition
+
+	manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+	manager.CommitHeartbeat("node", generation, heartbeat.Result{Transient: true, Err: errors.New("unavailable")})
+
+	if len(transitions) != 0 {
+		t.Fatalf("transition after first heartbeat failure = %#v, want none", transitions)
+	}
+
+	manager.CommitHeartbeat("node", generation, heartbeat.Result{Transient: true, Err: errors.New("unavailable")})
+
+	want := Transition{
+		CID: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", From: StateLive, To: StateDead,
+		Reason: TransitionReasonUnreachable, At: now,
+	}
+
+	assertOneTransition(t, transitions, want)
+}
+
+func TestManagerHeartbeatUnauthorizedEmitsOneAuthTransition(t *testing.T) {
+	now := time.Unix(520, 0)
+	manager, generation := liveTransitionTestMember(t, now)
+	var transitions []Transition
+
+	manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+	manager.CommitHeartbeat("node", generation, heartbeat.Result{Unauthorized: true})
+	manager.CommitHeartbeat("node", generation, heartbeat.Result{Unauthorized: true})
+
+	want := Transition{
+		CID: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", From: StateLive, To: StateDead,
+		Reason: TransitionReasonAuth, At: now,
+	}
+
+	assertOneTransition(t, transitions, want)
+}
+
+func TestManagerUnauthorizedEmitsOneAuthTransition(t *testing.T) {
+	now := time.Unix(525, 0)
+	manager, generation := liveTransitionTestMember(t, now)
+	var transitions []Transition
+
+	manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+	if !manager.Unauthorized("node", generation) {
+		t.Fatal("Unauthorized() did not retire the live generation")
+	}
+
+	if manager.Unauthorized("node", generation) {
+		t.Fatal("Unauthorized() retired the same generation twice")
+	}
+
+	want := Transition{
+		CID: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", From: StateLive, To: StateDead,
+		Reason: TransitionReasonAuth, At: now,
+	}
+
+	assertOneTransition(t, transitions, want)
+}
+
+func TestManagerExpectRestartEmitsOneRestartTransition(t *testing.T) {
+	now := time.Unix(530, 0)
+	manager, generation := liveTransitionTestMember(t, now)
+	var transitions []Transition
+
+	manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+	if !manager.ExpectRestart("node", generation) {
+		t.Fatal("ExpectRestart() did not retire the live generation")
+	}
+
+	if manager.ExpectRestart("node", generation) {
+		t.Fatal("ExpectRestart() retired the same generation twice")
+	}
+
+	want := Transition{
+		CID: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", From: StateLive, To: StateDead,
+		Reason: TransitionReasonRestart, At: now,
+	}
+
+	assertOneTransition(t, transitions, want)
+}
+
+func TestManagerDiscardEmitsOneDisabledTransition(t *testing.T) {
+	now := time.Unix(540, 0)
+	manager, _ := liveTransitionTestMember(t, now)
+	var transitions []Transition
+
+	manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+	manager.Discard("node")
+	manager.Discard("node")
+
+	want := Transition{
+		CID: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", From: StateLive, To: StateDead,
+		Reason: TransitionReasonDisabled, At: now,
+	}
+
+	assertOneTransition(t, transitions, want)
+}
+
+func TestManagerDiscardAllEmitsOneDisabledTransitionPerLiveSession(t *testing.T) {
+	now := time.Unix(550, 0)
+	manager, _ := liveTransitionTestMember(t, now)
+
+	manager.ApplyEnumeration([]enumeration.Member{
+		{
+			Identity: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", IP: "192.0.2.1", FQDN: "node.keenetic.io",
+			FQDNCertificateValid: true, AuthTokenCapable: true,
+		},
+		{
+			Identity: "peer", MAC: "aa:bb:cc:dd:ee:02", Name: "Peer Node", IP: "192.0.2.2", FQDN: "peer.keenetic.io",
+			FQDNCertificateValid: true, AuthTokenCapable: true,
+		},
+	})
+
+	_, generation, ok := manager.BeginEstablishment("peer", manager.Epoch())
+
+	if !ok {
+		t.Fatal("BeginEstablishment(peer) did not start")
+	}
+
+	if !manager.CommitEstablishment("peer", generation, Candidate{BaseURL: "https://peer.keenetic.io", Jar: mustJar(t), Client: &http.Client{}}) {
+		t.Fatal("CommitEstablishment(peer) did not commit")
+	}
+
+	var transitions []Transition
+
+	manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+	manager.DiscardAll()
+	manager.DiscardAll()
+
+	wantNode := Transition{
+		CID: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", From: StateLive, To: StateDead,
+		Reason: TransitionReasonDisabled, At: now,
+	}
+	wantPeer := Transition{
+		CID: "peer", MAC: "aa:bb:cc:dd:ee:02", Name: "Peer Node", From: StateLive, To: StateDead,
+		Reason: TransitionReasonDisabled, At: now,
+	}
+
+	if len(transitions) != 2 || transitions[0] != wantNode || transitions[1] != wantPeer {
+		t.Fatalf("transitions = %#v, want %#v and %#v", transitions, wantNode, wantPeer)
+	}
+}
+
+func TestManagerStaleGenerationEmitsNoTransition(t *testing.T) {
+	manager, generation := liveTransitionTestMember(t, time.Unix(560, 0))
+	var transitions []Transition
+
+	manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+	manager.CommitHeartbeat("node", generation+1, heartbeat.Result{Unauthorized: true})
+
+	if manager.Unauthorized("node", generation+1) {
+		t.Fatal("Unauthorized() retired a stale generation")
+	}
+
+	if manager.ExpectRestart("node", generation+1) {
+		t.Fatal("ExpectRestart() retired a stale generation")
+	}
+
+	if len(transitions) != 0 {
+		t.Fatalf("stale generation transitions = %#v, want none", transitions)
+	}
+}
+
+func TestManagerApplyEnumerationReportsDroppedLiveSession(t *testing.T) {
+	now := time.Unix(570, 0)
+	tests := []struct {
+		name   string
+		member *enumeration.Member
+		reason string
+	}{
+		{name: "offline", member: &enumeration.Member{
+			Identity: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", FQDN: "node.keenetic.io",
+			FQDNCertificateValid: true, AuthTokenCapable: true,
+		}, reason: TransitionReasonUnreachable},
+		{name: "removed", reason: TransitionReasonUnreachable},
+		{name: "certificate changed", member: &enumeration.Member{
+			Identity: "node", MAC: "aa:bb:cc:dd:ee:02", Name: "Renamed Node", IP: "192.0.2.2", FQDN: "node.keenetic.io",
+			FQDNCertificateValid: false, AuthTokenCapable: true,
+		}, reason: TransitionReasonAuth},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			manager, _ := liveTransitionTestMember(t, now)
+			var transitions []Transition
+
+			manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+			var members []enumeration.Member
+
+			if test.member != nil {
+				members = []enumeration.Member{*test.member}
+			}
+
+			manager.ApplyEnumeration(members)
+
+			want := Transition{
+				CID: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", From: StateLive, To: StateDead,
+				Reason: test.reason, At: now,
+			}
+
+			assertOneTransition(t, transitions, want)
+		})
+	}
+}
+
+func TestManagerApplyEnumerationOnlyReportsLiveSessionDrops(t *testing.T) {
+	now := time.Unix(580, 0)
+	tests := []struct {
+		name           string
+		members        []enumeration.Member
+		establishing   bool
+		wantTransition bool
+	}{
+		{
+			name: "dead session goes offline",
+			members: []enumeration.Member{{
+				Identity: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", FQDN: "node.keenetic.io",
+				FQDNCertificateValid: true, AuthTokenCapable: true,
+			}},
+			wantTransition: true,
+		},
+		{name: "establishing session is removed", establishing: true},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			manager := New(Options{Now: func() time.Time { return now }})
+
+			manager.ApplyEnumeration([]enumeration.Member{{
+				Identity: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", IP: "192.0.2.1", FQDN: "node.keenetic.io",
+				FQDNCertificateValid: true, AuthTokenCapable: true,
+			}})
+
+			var generation uint64
+
+			if test.establishing {
+				_, generation, _ = manager.BeginEstablishment("node", manager.Epoch())
+
+				if generation == 0 {
+					t.Fatal("BeginEstablishment() did not start")
+				}
+			} else {
+				generation = establishTestMember(t, manager)
+			}
+
+			var transitions []Transition
+
+			manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+			if !test.establishing {
+				manager.CommitHeartbeat("node", generation, heartbeat.Result{Transient: true, Err: errors.New("unavailable")})
+				manager.CommitHeartbeat("node", generation, heartbeat.Result{Transient: true, Err: errors.New("unavailable")})
+			}
+
+			manager.ApplyEnumeration(test.members)
+
+			if !test.wantTransition {
+				if len(transitions) != 0 {
+					t.Fatalf("establishing session transitions = %#v, want none", transitions)
+				}
+
+				return
+			}
+
+			want := Transition{
+				CID: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", From: StateLive, To: StateDead,
+				Reason: TransitionReasonUnreachable, At: now,
+			}
+
+			assertOneTransition(t, transitions, want)
+		})
+	}
+}
+
+func TestManagerDoesNotTransitionUncommittedSession(t *testing.T) {
+	for _, test := range []struct {
+		name    string
+		discard string
+	}{
+		{name: "failed establishment"},
+		{name: "discard", discard: "one"},
+		{name: "discard all", discard: "all"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			manager := New(Options{})
+
+			manager.ApplyEnumeration([]enumeration.Member{{
+				Identity: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", IP: "192.0.2.1", FQDN: "node.keenetic.io",
+				FQDNCertificateValid: true, AuthTokenCapable: true,
+			}})
+
+			_, generation, ok := manager.BeginEstablishment("node", manager.Epoch())
+
+			if !ok {
+				t.Fatal("BeginEstablishment() did not start")
+			}
+
+			var transitions []Transition
+
+			manager.SubscribeTransitions(func(transition Transition) { transitions = append(transitions, transition) })
+
+			switch test.discard {
+			case "one":
+				manager.Discard("node")
+			case "all":
+				manager.DiscardAll()
+			default:
+				manager.FailEstablishment("node", generation, status.Transient, true)
+			}
+
+			if len(transitions) != 0 {
+				t.Fatalf("uncommitted session transitions = %#v, want none", transitions)
+			}
+		})
+	}
+}
+
+func liveTransitionTestMember(t *testing.T, now time.Time) (*Manager, uint64) {
+	t.Helper()
+
+	manager := New(Options{Now: func() time.Time { return now }})
+
+	manager.ApplyEnumeration([]enumeration.Member{{
+		Identity: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", IP: "192.0.2.1", FQDN: "node.keenetic.io",
+		FQDNCertificateValid: true, AuthTokenCapable: true,
+	}})
+
+	return manager, establishTestMember(t, manager)
+}
+
+func assertOneTransition(t *testing.T, transitions []Transition, want Transition) {
+	t.Helper()
+
+	if len(transitions) != 1 || transitions[0] != want {
+		t.Fatalf("transitions = %#v, want one transition %#v", transitions, want)
+	}
+}
+
 func TestManagerFailEstablishmentSurvivesAnotherMemberDiscard(t *testing.T) {
 	manager := New(Options{})
 

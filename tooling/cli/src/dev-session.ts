@@ -1,5 +1,3 @@
-import {join} from 'node:path';
-
 import crossSpawn from 'cross-spawn';
 
 import {type ReloadSentinel, createReloadSentinel} from './dev-reload.js';
@@ -16,7 +14,11 @@ export interface DevSessionConfig {
   readonly daemonUrl: string;
   readonly builtinDir: string;
   readonly dataDir: string;
+  readonly runtimeDir: string;
   readonly userDir: string;
+  readonly rciSessionStateDir: string;
+  readonly rciSessionKeyDir: string;
+  readonly onDaemonSpawn?: (pid: number) => void;
   readonly env: NodeJS.ProcessEnv;
   /** Variables for the daemon alone, on top of `env`; the UI host never gets them. */
   readonly daemonEnv?: Readonly<Record<string, string>>;
@@ -26,6 +28,7 @@ export interface DevSessionConfig {
   readonly uiPort?: number;
   readonly launchHost?: DevHostLauncher;
   readonly isReady: (payload: unknown) => boolean;
+  readonly onDaemonReady?: () => void;
   readonly createWatcher: (context: {
     readonly daemonUrl: string;
     readonly touchSentinel: () => void;
@@ -54,6 +57,7 @@ export interface DevSessionDeps {
     options: {cwd?: string; detached?: boolean; env: NodeJS.ProcessEnv},
   ) => DevSessionChild;
   readonly killProcessGroup?: (pid: number, signal: NodeJS.Signals) => void;
+  readonly processGroupIsRunning?: (pid: number) => boolean;
   readonly subscribeShutdown?: (handler: () => void) => () => void;
   readonly createReloadSentinel?: (repoRoot: string) => ReloadSentinel;
   readonly fetch?: typeof fetch;
@@ -133,6 +137,10 @@ export function buildDevDaemonArgs(config: DevSessionConfig): string[] {
     config.dataDir,
     '--user-plugins-dir',
     config.userDir,
+    '--rci-session-state-dir',
+    config.rciSessionStateDir,
+    '--rci-session-key-dir',
+    config.rciSessionKeyDir,
   ];
 
   if (config.hostDevice !== undefined) {
@@ -285,16 +293,41 @@ function defaultKillProcessGroup(processGroupId: number, signal: NodeJS.Signals)
 interface ChildRecord {
   readonly child: DevSessionChild;
   readonly role: 'daemon' | 'host';
+  markExited(): void;
 }
 
 export async function runDevSession(config: DevSessionConfig, deps: DevSessionDeps = {}): Promise<void> {
   const platform = deps.platform ?? process.platform;
   const spawn = deps.spawn ?? defaultSpawn;
   const killProcessGroup = deps.killProcessGroup ?? defaultKillProcessGroup;
+  const children: ChildRecord[] = [];
+  const exitedChildren = new Set<DevSessionChild>();
+  const processGroupIsRunning = deps.processGroupIsRunning ?? ((pid) => {
+    if (platform === 'win32') {
+      return children.some((record) => record.child.pid === pid && !exitedChildren.has(record.child));
+    }
+
+    try {
+      process.kill(pid, 0);
+
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ESRCH') {
+        return true;
+      }
+    }
+
+    try {
+      process.kill(-pid, 0);
+
+      return true;
+    } catch (error) {
+      return (error as NodeJS.ErrnoException).code !== 'ESRCH';
+    }
+  });
   const subscribeShutdown = deps.subscribeShutdown ?? defaultSubscribeShutdown;
   const makeReloadSentinel = deps.createReloadSentinel ?? createReloadSentinel;
   const fetchDaemon = deps.fetch ?? fetch;
-  const children: ChildRecord[] = [];
   const readinessAbort = new AbortController();
   let reloadSentinel: ReloadSentinel | undefined;
   let hostHandle: DevHostHandle | undefined;
@@ -303,6 +336,7 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
   let terminal = false;
   let terminalCause: Error | undefined;
   let terminalChild: DevSessionChild | undefined;
+  let forceShutdown = false;
   let resolveFinished: () => void = () => undefined;
   let rejectFinished: (error: unknown) => void = () => undefined;
   const finished = new Promise<void>((resolveFinishedPromise, rejectFinishedPromise) => {
@@ -312,16 +346,51 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
 
   // Each child leads its own process group: `go run` and pnpm start the real server as their own child, and
   // signaling only the leader would leave that server running.
-  const terminate = (record: ChildRecord): void => {
+  const terminate = (record: ChildRecord, signal: NodeJS.Signals = 'SIGTERM'): void => {
     try {
       if (platform !== 'win32' && record.child.pid !== undefined) {
-        killProcessGroup(-record.child.pid, 'SIGTERM');
+        killProcessGroup(-record.child.pid, signal);
       } else {
-        record.child.kill('SIGTERM');
+        record.child.kill(signal);
       }
     } catch {
       // A child or process group may have vanished before teardown reached it.
     }
+  };
+
+  const waitForProcessGroups = async (timeoutMs: number): Promise<boolean> => {
+    const deadline = Date.now() + timeoutMs;
+
+    while (children.some((record) => record.child.pid !== undefined && processGroupIsRunning(record.child.pid))) {
+      if (Date.now() >= deadline) {
+        return false;
+      }
+
+      await new Promise<void>((resolveDelay) => setTimeout(resolveDelay, 50));
+    }
+
+    return true;
+  };
+
+  const forceTerminate = (): void => {
+    if (forceShutdown) {
+      return;
+    }
+
+    forceShutdown = true;
+
+    for (const record of children) {
+      terminate(record, 'SIGKILL');
+    }
+  };
+
+  const drainChildren = async (): Promise<void> => {
+    if (await waitForProcessGroups(5_000)) {
+      return;
+    }
+
+    forceTerminate();
+    await waitForProcessGroups(5_000);
   };
 
   const cleanupResources = async (): Promise<void> => {
@@ -385,15 +454,21 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
 
     // Defer resource cleanup one microtask so synchronous fake callbacks that fire during
     // acquisition can finish recording the acquired resource before cleanup inspects it.
-    const cleanupPromise = Promise.resolve().then(cleanupResources);
+    const cleanupPromise = drainChildren().then(cleanupResources);
 
     cleanupPromise.then(resolveFinished, rejectFinished);
+  };
+
+  const makeChildRecord = (child: DevSessionChild, role: ChildRecord['role']): ChildRecord => {
+    return {child, role, markExited: () => exitedChildren.add(child)};
   };
 
   const attachChild = (record: ChildRecord): void => {
     record.child.on(
       'exit',
       (code) => {
+        record.markExited();
+
         const cause = code === 0
           ? undefined
           : new Error(`mndw dev: ${record.role} exited with code ${code ?? 'unknown'}`);
@@ -404,6 +479,7 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
     record.child.on(
       'error',
       (error) => {
+        record.markExited();
         beginShutdown(record.child, asError(error, `mndw dev: ${record.role} failed`));
       },
     );
@@ -411,7 +487,20 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
 
   try {
     reloadSentinel = makeReloadSentinel(config.repoRoot);
-    unsubscribeShutdown = subscribeShutdown(() => beginShutdown());
+
+    let shutdownSignals = 0;
+
+    unsubscribeShutdown = subscribeShutdown(() => {
+      shutdownSignals += 1;
+
+      if (shutdownSignals > 1) {
+        forceTerminate();
+
+        return;
+      }
+
+      beginShutdown();
+    });
 
     if (terminal) {
       await finished;
@@ -419,20 +508,25 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
       return;
     }
 
-    const daemon: ChildRecord = {
-      child: spawn(
+    const daemon = makeChildRecord(
+      spawn(
         config.daemon.command,
         [...config.daemon.args, ...buildDevDaemonArgs(config)],
         {
           cwd: config.daemon.cwd,
           detached: platform !== 'win32',
-          env: {...config.env, ...config.daemonEnv, MNDW_PLUGIN_RUNTIME_ROOT: join(config.dataDir, 'plugin-runtime')},
+          env: {...config.env, ...config.daemonEnv, MNDW_PLUGIN_RUNTIME_ROOT: config.runtimeDir},
         },
       ),
-      role: 'daemon',
-    };
+      'daemon',
+    );
 
     children.push(daemon);
+
+    if (daemon.child.pid !== undefined) {
+      config.onDaemonSpawn?.(daemon.child.pid);
+    }
+
     attachChild(daemon);
 
     if (terminal) {
@@ -453,6 +547,8 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
       },
       fetchDaemon,
     );
+
+    config.onDaemonReady?.();
 
     if (terminal) {
       await finished;
@@ -477,8 +573,8 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
         },
       );
     } else {
-      const host: ChildRecord = {
-        child: spawn(
+      const host = makeChildRecord(
+        spawn(
           'pnpm',
           buildDevHostArgs(config),
           {
@@ -487,8 +583,8 @@ export async function runDevSession(config: DevSessionConfig, deps: DevSessionDe
             env: hostEnv,
           },
         ),
-        role: 'host',
-      };
+        'host',
+      );
 
       children.push(host);
       attachChild(host);

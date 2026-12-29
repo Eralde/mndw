@@ -1,0 +1,27 @@
+[
+  {
+    "name": "multiline header keeps next line",
+    "input": "Cookie: session=made-up-cookie; theme=dark\nnext line stays",
+    "expected": "Cookie: [REDACTED]\nnext line stays"
+  },
+  {
+    "name": "longer name before sign",
+    "input": "token_count: 5",
+    "expected": "token_count: 5"
+  },
+  {
+    "name": "name without sign",
+    "input": "token expired",
+    "expected": "token expired"
+  },
+  {
+    "name": "no secret name",
+    "input": "listening on /tmp/made-up.sock",
+    "expected": "listening on /tmp/made-up.sock"
+  },
+  {
+    "name": "text line by line",
+    "input": "token:\nmade-up-token-123\nCookie: session=made-up-cookie; theme=dark\nexit status 1",
+    "expected": "token:\nmade-up-token-123\nCookie: [REDACTED]\nexit status 1"
+  }
+]

@@ -85,6 +85,7 @@ let {
           {#if update.needsApproval}
             <UpdateChanges
               changes={update.changes}
+              entry={update.entry}
               headingLevel={4}
             />
           {:else}

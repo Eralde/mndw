@@ -3,9 +3,11 @@ package mgmt
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"mndwd/internal/manifest"
+	"mndwd/internal/state"
 )
 
 func TestUpdateChangesApprovalRules(t *testing.T) {
@@ -59,6 +61,7 @@ func TestUpdateChangesApprovalRules(t *testing.T) {
 			m.Backend.Routes[1].Access = manifest.BackendAccessPublic
 		}, wantApproval: true, wantSetting: "routes"},
 		{name: "capability added", old: base, change: func(m *manifest.Manifest) { m.Capabilities = []string{"events:wan", "exec:./probe"} }, wantApproval: true},
+		{name: "event capability added", old: base, change: func(m *manifest.Manifest) { m.Capabilities = []string{"events:wan", "events:auth"} }, wantApproval: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			oldManifest := tc.old
@@ -77,7 +80,7 @@ func TestUpdateChangesApprovalRules(t *testing.T) {
 
 			tc.change(&newManifest)
 
-			changes, err := updateChangesFor(t.TempDir(), &oldManifest, t.TempDir(), &newManifest)
+			changes, err := updateChangesFor(t.TempDir(), &oldManifest, nil, t.TempDir(), &newManifest, nil)
 			if err != nil {
 				t.Fatalf("updateChangesFor() error = %v", err)
 			}
@@ -120,7 +123,7 @@ func TestUpdateChangesFileScope(t *testing.T) {
 		"mndw.lock.json":   "new lock",
 	})
 
-	changes, err := updateChangesFor(oldDir, &oldManifest, newDir, &newManifest)
+	changes, err := updateChangesFor(oldDir, &oldManifest, nil, newDir, &newManifest, nil)
 	if err != nil || changes.NeedsApproval || changes.BackendFiles || changes.OtherFiles {
 		t.Fatalf("Lua frontend and metadata change = %+v, %v; want no approval", changes, err)
 	}
@@ -129,14 +132,14 @@ func TestUpdateChangesFileScope(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	changes, err = updateChangesFor(oldDir, &oldManifest, newDir, &newManifest)
+	changes, err = updateChangesFor(oldDir, &oldManifest, nil, newDir, &newManifest, nil)
 	if err != nil || !changes.NeedsApproval || !changes.BackendFiles {
 		t.Fatalf("Lua backend change = %+v, %v; want backend approval", changes, err)
 	}
 
 	oldManifest.Backend.Runtime = manifest.BackendRuntimeNativeGuest
 	newManifest.Backend.Runtime = manifest.BackendRuntimeNativeGuest
-	changes, err = updateChangesFor(oldDir, &oldManifest, newDir, &newManifest)
+	changes, err = updateChangesFor(oldDir, &oldManifest, nil, newDir, &newManifest, nil)
 	if err != nil || !changes.OtherFiles || !changes.NeedsApproval {
 		t.Fatalf("wide-scope frontend change = %+v, %v; want other-file approval", changes, err)
 	}
@@ -157,7 +160,7 @@ func TestUpdateChangesFileScope(t *testing.T) {
 			oldLua.Capabilities = testCase.oldCapability
 			newLua.Capabilities = testCase.newCapability
 
-			changes, err := updateChangesFor(oldDir, &oldLua, newDir, &newLua)
+			changes, err := updateChangesFor(oldDir, &oldLua, nil, newDir, &newLua, nil)
 			if err != nil || !changes.OtherFiles || !changes.NeedsApproval {
 				t.Fatalf("Lua exec scope = %+v, %v; want other-file approval", changes, err)
 			}
@@ -188,7 +191,7 @@ func TestUpdateChangesDetectsWideScopeTreeEdits(t *testing.T) {
 	assertChanges := func(wantBackendFiles, wantOtherFiles bool) {
 		t.Helper()
 
-		changes, err := updateChangesFor(oldDir, &oldManifest, newDir, &newManifest)
+		changes, err := updateChangesFor(oldDir, &oldManifest, nil, newDir, &newManifest, nil)
 		if err != nil || changes.BackendFiles != wantBackendFiles || changes.OtherFiles != wantOtherFiles {
 			t.Fatalf("file changes = %+v, error %v; want backend=%v other=%v", changes, err, wantBackendFiles,
 				wantOtherFiles)
@@ -238,5 +241,104 @@ func writeUpdateTree(t *testing.T, root string, files map[string]string) {
 		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
 			t.Fatalf("write %s: %v", path, err)
 		}
+	}
+}
+
+func TestUpdateChangesOriginRules(t *testing.T) {
+	origin := func(keyID, authorID string) *state.PluginOrigin {
+		return &state.PluginOrigin{KeyID: keyID, AuthorID: authorID, SHA256: strings.Repeat("a", 64)}
+	}
+	installed := origin("0123456789abcdef", "a-team")
+	sameAuthor := origin("0123456789abcdef", "a-team")
+	otherAuthor := origin("0123456789abcdef", "a-other")
+	otherKey := origin("fedcba9876543210", "a-team")
+
+	backend := manifest.Backend{
+		Kind: manifest.BackendKindExec, Runtime: manifest.BackendRuntimeNativeStandalone, ProtocolVersion: 1,
+		Command: "backend/server",
+	}
+	oldManifest := manifest.Manifest{Name: "svc", Version: "1.0.0", Backend: backend, Capabilities: []string{"events:wan"}}
+
+	for _, tc := range []struct {
+		name         string
+		oldOrigin    *state.PluginOrigin
+		newOrigin    *state.PluginOrigin
+		change       func(*manifest.Manifest)
+		wantApproval bool
+		wantFiles    bool
+		wantAuthor   bool
+		wantSource   bool
+		wantDeclared bool
+	}{
+		{name: "same author, changed files", oldOrigin: installed, newOrigin: sameAuthor, wantFiles: true},
+		{name: "same author, added capability", oldOrigin: installed, newOrigin: sameAuthor, wantApproval: true,
+			wantFiles: true, wantDeclared: true,
+			change: func(m *manifest.Manifest) { m.Capabilities = []string{"events:wan", "exec:./probe"} }},
+		{name: "same author, changed backend setting", oldOrigin: installed, newOrigin: sameAuthor, wantApproval: true,
+			wantFiles: true, wantDeclared: true,
+			change: func(m *manifest.Manifest) { m.Backend.Command = "backend/next" }},
+		{name: "different author", oldOrigin: installed, newOrigin: otherAuthor, wantApproval: true, wantFiles: true,
+			wantAuthor: true, wantDeclared: true},
+		{name: "different key", oldOrigin: installed, newOrigin: otherKey, wantApproval: true, wantFiles: true,
+			wantSource: true, wantDeclared: true},
+		{name: "repository to file", oldOrigin: installed, wantApproval: true, wantFiles: true, wantSource: true,
+			wantDeclared: true},
+		{name: "file to repository", newOrigin: installed, wantApproval: true, wantFiles: true, wantSource: true,
+			wantDeclared: true},
+		{name: "file to file", wantApproval: true, wantFiles: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			newManifest := oldManifest
+			newManifest.Capabilities = append([]string(nil), oldManifest.Capabilities...)
+
+			if tc.change != nil {
+				tc.change(&newManifest)
+			}
+
+			declared, _ := declaredChanges(&oldManifest, tc.oldOrigin, &newManifest, tc.newOrigin)
+
+			if declared.NeedsApproval != tc.wantDeclared {
+				t.Fatalf("declared changes = %+v; want needsApproval=%v", declared, tc.wantDeclared)
+			}
+
+			oldDir := t.TempDir()
+			newDir := t.TempDir()
+
+			writeUpdateTree(t, oldDir, map[string]string{"backend/server": "one", "index.js": "one"})
+			writeUpdateTree(t, newDir, map[string]string{"backend/server": "two", "index.js": "two"})
+
+			changes, err := updateChangesFor(oldDir, &oldManifest, tc.oldOrigin, newDir, &newManifest, tc.newOrigin)
+			if err != nil {
+				t.Fatalf("updateChangesFor() error = %v", err)
+			}
+
+			// Frontend files change in every row, so a trusted update must not let them force the review either.
+			if !changes.OtherFiles {
+				t.Fatalf("changes = %+v; want otherFiles", changes)
+			}
+
+			if changes.NeedsApproval != tc.wantApproval || changes.BackendFiles != tc.wantFiles ||
+				changes.AuthorChanged != tc.wantAuthor || changes.SourceChanged != tc.wantSource {
+				t.Fatalf("changes = %+v; want approval=%v backendFiles=%v authorChanged=%v sourceChanged=%v",
+					changes, tc.wantApproval, tc.wantFiles, tc.wantAuthor, tc.wantSource)
+			}
+		})
+	}
+}
+
+func TestUpdateChangesOriginFlagsForFrontendOnlyPlugin(t *testing.T) {
+	oldManifest := manifest.Manifest{Name: "page", Version: "1.0.0"}
+	newManifest := oldManifest
+	installed := &state.PluginOrigin{KeyID: "0123456789abcdef", AuthorID: "a-team", SHA256: strings.Repeat("a", 64)}
+	other := &state.PluginOrigin{KeyID: "0123456789abcdef", AuthorID: "a-other", SHA256: strings.Repeat("a", 64)}
+
+	changes, err := updateChangesFor(t.TempDir(), &oldManifest, installed, t.TempDir(), &newManifest, installed)
+	if err != nil || changes.NeedsApproval {
+		t.Fatalf("same author = %+v, %v; want no approval", changes, err)
+	}
+
+	changes, err = updateChangesFor(t.TempDir(), &oldManifest, installed, t.TempDir(), &newManifest, other)
+	if err != nil || !changes.NeedsApproval || !changes.AuthorChanged {
+		t.Fatalf("different author = %+v, %v; want approval with authorChanged", changes, err)
 	}
 }

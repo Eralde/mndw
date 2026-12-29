@@ -11,7 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 
-	"mndw.local/contracts/protocol"
+	"github.com/eralde/mndw/daemon/contracts-go/protocol"
 )
 
 const HeaderErrorMarker = "X-Mndw-Error"

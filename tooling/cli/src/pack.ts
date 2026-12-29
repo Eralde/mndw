@@ -12,23 +12,27 @@ import {
   writeFileSync,
 } from 'node:fs';
 import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
-import {type BuildFailure, type Message, type Metafile, type OutputFile, build, transform} from 'esbuild';
+import {type BuildFailure, type Message, type Metafile, type OutputFile, type Plugin, build, transform} from 'esbuild';
 import esbuildSvelte from 'esbuild-svelte';
 import vuePlugin from 'unplugin-vue/esbuild';
 import type {PluginManifestOutput} from '@mndw/sdk-internal';
-import {pluginDependencies} from '@mndw/sdk-internal/shared-dependencies';
+import {pluginDependencies, sharedSpecifiers} from '@mndw/sdk-internal/shared-dependencies';
 import {mndwSvelteWarningFilter} from '@mndw/sdk/svelte';
+import {angularLinkerEsbuildPlugin} from '@mndw/angular-compiler/linker';
 import {type AngularCompileResult, compileAngular} from './angular-compiler.js';
 import {backendScriptError, runBackendScript} from './backend-build.js';
+import {findScriptBlockingWarnings} from './eval-check.js';
+import {checkExternalImports} from './external-imports.js';
 import {type ProductTarget} from './go-target.js';
 import {CliError} from './errors.js';
 import {type PluginFramework, detectFramework} from './framework.js';
 import {hasShebang, toLfBuffer} from './line-endings.js';
-import {buildLock, findBundledSharedDependencies, serializeLock} from './lock.js';
+import {buildLock, findBundledSharedDependencies, findExternalSharedDependencies, serializeLock} from './lock.js';
 import {packNodePaths} from './cli-node-paths.js';
 import {readManifest} from './manifest.js';
 import {validatePluginCatalogs} from './i18n-validator.js';
 import {resolvePluginDir} from './paths.js';
+import {assertRemoveCommand, removeCommandOf, removeScriptWarnings} from './remove-command.js';
 import {type PackedPluginArtifact} from './packed-plugin-artifact.js';
 import {readPluginPackage} from './plugin-package.js';
 import {promoteDirectory} from './promote-directory.js';
@@ -116,6 +120,39 @@ function normalizeBackendContents(contents: Buffer, mode: number): Buffer {
   return toLfBuffer(contents);
 }
 
+function angularAotSourcePlugin(angularCompile: AngularCompileResult | undefined): Plugin {
+  return {
+    name: 'mndw-angular-aot-source',
+    setup(buildApi) {
+      buildApi.onResolve(
+        {filter: /^@mndw\/ui-angular(?:\/forms)?$/},
+        (args) => {
+          const path = angularCompile?.resolveModule(args.path);
+
+          return path === undefined ? undefined : {path};
+        },
+      );
+      buildApi.onLoad(
+        {filter: /\.ts$/},
+        (args) => {
+          if (!angularCompile?.containsSource(args.path)) {
+            return undefined;
+          }
+
+          const outputPath = angularCompile.sourceToOutput(args.path);
+
+          // Bundling the source of a file the compiler did not emit would bring back the decorators it exists to remove.
+          if (outputPath === undefined || !existsSync(outputPath)) {
+            return {errors: [{text: `Angular compilation produced no output for ${args.path}`}]};
+          }
+
+          return {contents: readFileSync(outputPath, 'utf8'), loader: 'js', resolveDir: dirname(args.path)};
+        },
+      );
+    },
+  };
+}
+
 interface WorkerReference {
   readonly outputRel: string;
   readonly runtimeSpecifier: string;
@@ -161,6 +198,10 @@ interface CompiledPluginEntry {
     readonly metafile: Metafile;
   };
   readonly angularCompile?: AngularCompileResult;
+  /** Code the browser's content security policy blocks, found in the files the bundle keeps. */
+  readonly scriptWarnings: readonly string[];
+  /** Warnings about written external imports that fail when their code runs. */
+  readonly importWarnings: readonly string[];
 }
 
 function isBuildFailure(error: unknown): error is BuildFailure {
@@ -218,7 +259,9 @@ async function compilePluginEntry(
       nodePaths: packNodePaths(resolvedDir),
       external: pluginDependencies(framework),
       define: framework === 'angular' && !development ? ANGULAR_PRODUCTION_DEFINES : undefined,
-      plugins: framework === 'svelte'
+      plugins: framework === 'angular'
+        ? [angularAotSourcePlugin(angularCompile), angularLinkerEsbuildPlugin()]
+        : framework === 'svelte'
         ? [
           esbuildSvelte({
             compilerOptions: {
@@ -236,7 +279,23 @@ async function compilePluginEntry(
         : [],
     });
 
-    return {framework, manifest, result, ...(angularCompile === undefined ? {} : {angularCompile})};
+    const importWarnings = checkExternalImports(
+      result.metafile,
+      {
+        pluginDir: resolvedDir,
+        sharedSpecifiers: sharedSpecifiers(),
+        ...(angularCompile === undefined ? {} : {angularCacheDir: angularCompile.cacheDir}),
+      },
+    );
+
+    return {
+      framework,
+      manifest,
+      result,
+      scriptWarnings: findScriptBlockingWarnings(result.metafile, resolvedDir, angularCompile?.cacheDir),
+      importWarnings,
+      ...(angularCompile === undefined ? {} : {angularCompile}),
+    };
   } catch (error) {
     angularCompile?.cleanup();
 
@@ -247,6 +306,8 @@ async function compilePluginEntry(
 export interface PluginStyles {
   readonly framework: PluginFramework;
   readonly css?: string;
+  readonly scriptWarnings: readonly string[];
+  readonly importWarnings: readonly string[];
 }
 
 /** The CSS a plugin's sources emit, or undefined when they emit none. Never reads a previous `dist/`. */
@@ -258,6 +319,8 @@ export async function buildPluginStyles(pluginDir: string): Promise<PluginStyles
 
     return {
       framework: compiled.framework,
+      scriptWarnings: compiled.scriptWarnings,
+      importWarnings: compiled.importWarnings,
       ...(css.trim().length === 0 ? {} : {css}),
     };
   } finally {
@@ -307,8 +370,6 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       );
     }
 
-    const lock = serializeLock(buildLock(manifest, compiled.framework, resolvedDir));
-
     const pkg = readPluginPackage(resolvedDir);
     const buildScript = pkg?.mndw?.backendBuildScript;
 
@@ -339,6 +400,16 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     const backendAssets = options.backendOverride === undefined
       ? collectBackendAssets(manifest, resolvedDir, auxiliaryBackendAssets)
       : overrideAssets?.assets ?? [];
+    const removeCommand = removeCommandOf(manifest);
+    const removeAsset = backendAssets.find((asset) => asset.rel === removeCommand);
+
+    // The archive carries one target's files, so the script is checked against that target here, after the
+    // override replaced any binary.
+    if (removeCommand !== undefined && removeAsset !== undefined) {
+      assertRemoveCommand(removeCommand, removeAsset.contents, options.backendOverride?.target);
+      warnings.push(...removeScriptWarnings(removeCommand, removeAsset.contents));
+    }
+
     const luaModules = collectLuaModuleAssets(manifest, resolvedDir, backendAssets);
     const backendMetadata = options.backendOverride === undefined
       ? undefined
@@ -359,18 +430,28 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
     };
     const catalogAssets = collectCatalogAssets(manifest, resolvedDir);
     const workerReferences = collectWorkerReferences(manifest.entry, result.metafile);
-    const workerAssets = await buildWorkerAssets(
+    const {
+      assets: workerAssets,
+      scriptWarnings: workerScriptWarnings,
+      importWarnings: workerImportWarnings,
+    } = await buildWorkerAssets(
       workerReferences,
       outDir,
       resolvedDir,
-      compiled.framework,
       !options.development,
     );
+    const scriptWarnings = [...new Set([...compiled.scriptWarnings, ...workerScriptWarnings])].sort();
+    const importWarnings = [...new Set([...compiled.importWarnings, ...workerImportWarnings])].sort();
     const mainBundle = await sanitizeBundleOutput(
       rewriteWorkerSpecifiers(jsOutput.contents, workerReferences),
       'js',
       !options.development,
     );
+    const sharedDependencies = findExternalSharedDependencies(
+      result.metafile,
+      pluginDependencies(compiled.framework),
+    );
+    const lock = serializeLock(buildLock(manifest, compiled.framework, sharedDependencies, resolvedDir));
 
     const parent = dirname(outDir);
 
@@ -445,7 +526,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       manifest,
       manifestPath: join(outDir, 'manifest.json'),
       entryPath: join(outDir, manifest.entry),
-      warnings,
+      warnings: [...warnings, ...importWarnings, ...scriptWarnings],
     };
   } finally {
     compiled.angularCompile?.cleanup();
@@ -486,6 +567,10 @@ function backendAssetRelPaths(manifest: PluginManifestOutput): string[] {
     }
   } else {
     paths.push(backend.command);
+  }
+
+  if (backend.removeCommand !== undefined) {
+    paths.push(backend.removeCommand);
   }
 
   return [...new Set(paths)];
@@ -563,10 +648,11 @@ async function buildWorkerAssets(
   references: readonly WorkerReference[],
   outDir: string,
   pluginDir: string,
-  framework: PluginFramework,
   production: boolean,
-): Promise<StagedAsset[]> {
+): Promise<{assets: StagedAsset[]; scriptWarnings: string[]; importWarnings: string[]}> {
   const assets: StagedAsset[] = [];
+  const scriptWarnings: string[] = [];
+  const importWarnings: string[] = [];
   const built = new Set<string>();
 
   for (const reference of references) {
@@ -574,6 +660,7 @@ async function buildWorkerAssets(
       continue;
     }
 
+    // A worker does not receive the page's import map, so every package it imports must be inlined.
     const result = await build({
       entryPoints: [reference.sourcePath],
       outdir: outDir,
@@ -583,8 +670,10 @@ async function buildWorkerAssets(
       target: 'es2022',
       write: false,
       logLevel: 'silent',
+      metafile: true,
       nodePaths: packNodePaths(pluginDir),
-      external: pluginDependencies(framework),
+    }).catch((error: unknown) => {
+      throw isBuildFailure(error) ? buildFailureError(error) : error;
     });
     const output = result.outputFiles.find((file) => file.path.endsWith('.js'));
 
@@ -592,6 +681,8 @@ async function buildWorkerAssets(
       throw new CliError(`esbuild produced no JavaScript bundle for worker: ${reference.sourcePath}`);
     }
 
+    scriptWarnings.push(...findScriptBlockingWarnings(result.metafile, pluginDir));
+    importWarnings.push(...checkExternalImports(result.metafile, {pluginDir, sharedSpecifiers: []}));
     assets.push({
       rel: reference.outputRel,
       contents: await sanitizeBundleOutput(output.contents, 'js', production),
@@ -599,7 +690,7 @@ async function buildWorkerAssets(
     built.add(reference.outputRel);
   }
 
-  return assets;
+  return {assets, scriptWarnings, importWarnings};
 }
 
 function rewriteWorkerSpecifiers(contents: Uint8Array, references: readonly WorkerReference[]): Buffer {
@@ -617,9 +708,17 @@ function collectBackendAssets(
   pluginDir: string,
   auxiliaryAssets: readonly string[],
 ): StagedAsset[] {
-  return allBackendAssetRelPaths(manifest, auxiliaryAssets).map((rel) =>
-    collectSourceBackendAsset(rel, pluginDir, auxiliaryAssets.includes(rel) ? 'package metadata' : 'manifest')
-  );
+  const removeCommand = removeCommandOf(manifest);
+
+  return allBackendAssetRelPaths(manifest, auxiliaryAssets).map((rel) => {
+    const declaredBy = auxiliaryAssets.includes(rel)
+      ? 'package metadata'
+      : rel === removeCommand
+      ? 'backend.removeCommand'
+      : 'manifest';
+
+    return collectSourceBackendAsset(rel, pluginDir, declaredBy);
+  });
 }
 
 // The file names the host's `require` can load: `<name>.lua` with a name of letters, digits and `_`.
@@ -735,7 +834,14 @@ function collectBackendOverrideAssets(
   for (const destination of manifestAssets) {
     const overrideAsset = overrideAssets.find((asset) => asset.rel === destination);
 
-    assets.push(overrideAsset ?? collectSourceBackendAsset(destination, pluginDir, 'manifest'));
+    assets.push(
+      overrideAsset
+        ?? collectSourceBackendAsset(
+          destination,
+          pluginDir,
+          destination === removeCommandOf(manifest) ? 'backend.removeCommand' : 'manifest',
+        ),
+    );
   }
 
   for (const destination of auxiliaryAssetSet) {

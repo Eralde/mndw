@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "name": "icon-empty",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Icon empty",
+  "entry": "index.js",
+  "icon": "",
+  "size": {
+    "w": 4,
+    "h": 3
+  }
+}

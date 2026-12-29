@@ -1,0 +1,210 @@
+{
+  "formatVersion": 1,
+  "basedOnSerial": 41,
+  "index": {
+    "formatVersion": 1,
+    "repository": {
+      "name": "Example plugins",
+      "homepage": "https://plugins.example.com/",
+      "archiveBase": "https://cdn.example.com/plugins/"
+    },
+    "serial": 42,
+    "generatedAt": "2026-11-20T08:20:00Z",
+    "expiresAt": "2027-05-19T08:20:00Z",
+    "revokedKeys": [],
+    "announcement": {
+      "text": "A member this module does not know",
+      "level": 1
+    },
+    "plugins": [
+      {
+        "name": "clock-widget",
+        "author": {
+          "id": "ann-example",
+          "name": "Ann Example"
+        },
+        "source": "https://example.com/ann/clock-widget",
+        "license": "MIT",
+        "note": "A plugin member this module does not know",
+        "versions": [
+          {
+            "version": "1.0.0",
+            "mndw": "0.8",
+            "publishedAt": "2026-11-02T09:00:00Z",
+            "sourceCommit": "a1b2c3d4e5f60718293a4b5c6d7e8f9001122334",
+            "manifest": {
+              "manifestVersion": 1,
+              "name": "clock-widget",
+              "version": "1.0.0",
+              "type": "widget",
+              "label": "clock-widget",
+              "entry": "index.js"
+            },
+            "texts": {
+              "en": {
+                "label": "clock-widget 1.0.0",
+                "description": "The clock-widget plugin."
+              },
+              "ru": {
+                "label": "clock-widget 1.0.0",
+                "description": "Плагин clock-widget."
+              },
+              "de": {
+                "label": "Uhr",
+                "description": "Eine Uhr."
+              }
+            },
+            "archives": {
+              "any": {
+                "path": "archives/clock-widget/1.0.0/clock-widget-1.0.0-any.zip",
+                "size": 1005,
+                "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa00000000000000000000000000000000"
+              }
+            },
+            "futureMember": {
+              "kept": true
+            }
+          }
+        ]
+      },
+      {
+        "name": "dns-tools",
+        "author": {
+          "id": "bob-example",
+          "name": "Bob Example"
+        },
+        "source": "https://example.com/bob/dns-tools",
+        "license": "Apache-2.0",
+        "versions": [
+          {
+            "version": "2.0.0",
+            "mndw": "0.7",
+            "publishedAt": "2026-10-05T12:30:00Z",
+            "sourceCommit": "b2c3d4e5f60718293a4b5c6d7e8f900112233445",
+            "manifest": {
+              "manifestVersion": 1,
+              "name": "dns-tools",
+              "version": "2.0.0",
+              "type": "widget",
+              "label": "dns-tools",
+              "entry": "index.js"
+            },
+            "texts": {
+              "en": {
+                "label": "dns-tools 2.0.0",
+                "description": "The dns-tools plugin."
+              },
+              "ru": {
+                "label": "dns-tools 2.0.0",
+                "description": "Плагин dns-tools."
+              }
+            },
+            "archives": {
+              "aarch64": {
+                "path": "archives/dns-tools/2.0.0/dns-tools-2.0.0-aarch64.zip",
+                "size": 1005,
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb00000000000000000000000000000000"
+              },
+              "mipsel": {
+                "path": "archives/dns-tools/2.0.0/dns-tools-2.0.0-mipsel.zip",
+                "size": 1116,
+                "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb11111111111111111111111111111111"
+              }
+            }
+          },
+          {
+            "version": "2.1.0",
+            "mndw": "0.8",
+            "publishedAt": "2026-11-20T08:15:00Z",
+            "sourceCommit": "c3d4e5f60718293a4b5c6d7e8f90011223344556",
+            "manifest": {
+              "manifestVersion": 1,
+              "name": "dns-tools",
+              "version": "2.1.0",
+              "type": "widget",
+              "label": "dns-tools",
+              "entry": "index.js"
+            },
+            "texts": {
+              "en": {
+                "label": "dns-tools 2.1.0",
+                "description": "The dns-tools plugin."
+              },
+              "ru": {
+                "label": "dns-tools 2.1.0",
+                "description": "Плагин dns-tools."
+              }
+            },
+            "archives": {
+              "aarch64": {
+                "path": "archives/dns-tools/2.1.0/dns-tools-2.1.0-aarch64.zip",
+                "size": 1005,
+                "sha256": "cccccccccccccccccccccccccccccccc00000000000000000000000000000000"
+              },
+              "mipsel": {
+                "path": "archives/dns-tools/2.1.0/dns-tools-2.1.0-mipsel.zip",
+                "size": 1116,
+                "sha256": "cccccccccccccccccccccccccccccccc11111111111111111111111111111111"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "weather-card",
+        "author": {
+          "id": "cara-example",
+          "name": "Cara Example"
+        },
+        "source": "https://example.com/cara/weather-card",
+        "license": "MIT",
+        "versions": [
+          {
+            "version": "0.1.0",
+            "mndw": "0.8",
+            "publishedAt": null,
+            "sourceCommit": "0718293a4b5c6d7e8f9001122334455667788990",
+            "manifest": {
+              "manifestVersion": 1,
+              "name": "weather-card",
+              "version": "0.1.0",
+              "type": "widget",
+              "label": "weather-card",
+              "entry": "index.js"
+            },
+            "texts": {
+              "en": {
+                "label": "weather-card 0.1.0",
+                "description": "The weather-card plugin."
+              },
+              "ru": {
+                "label": "weather-card 0.1.0",
+                "description": "Плагин weather-card."
+              }
+            },
+            "archives": {
+              "any": {
+                "path": "archives/weather-card/0.1.0/weather-card-0.1.0-any.zip",
+                "size": 1005,
+                "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "changes": [
+    {
+      "kind": "add",
+      "plugin": "weather-card",
+      "version": "0.1.0",
+      "submission": 18,
+      "approvedBy": {
+        "id": "dana-admin",
+        "name": "Dana Admin"
+      },
+      "approvedAt": "2026-11-25T10:00:00Z"
+    }
+  ]
+}

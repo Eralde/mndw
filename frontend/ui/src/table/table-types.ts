@@ -93,6 +93,7 @@ export interface MndwTableProps<Row> {
   stickyHeader?: boolean;
   expandable?: boolean;
   expandOn?: 'toggle' | 'row';
+  activateOn?: 'none' | 'row';
   toggleCell?: 'leading' | 'trailing';
   toggleAfterColumn?: string;
   expanded?: string[];
@@ -140,7 +141,12 @@ export interface MndwRowExpandDetail {
   expanded: string[];
 }
 
+export interface MndwRowActivateDetail {
+  key: string;
+}
+
 export const MNDW_ROW_EXPAND_EVENT = 'mndwrowexpand';
+export const MNDW_ROW_ACTIVATE_EVENT = 'mndwrowactivate';
 export const DETAIL_COL_ID = '__mndw_detail__';
 
 export interface PinDescriptor {

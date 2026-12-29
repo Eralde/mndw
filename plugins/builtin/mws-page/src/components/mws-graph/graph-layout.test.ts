@@ -1,6 +1,6 @@
 import {describe, expect, it} from 'vitest';
-import {normalizeMembers} from '../../api/normalize';
 import {loadFixture} from '../../fixtures/load';
+import {fixtureMwsNodes, mwsNodesFromReply} from '../../test-support/mws-data-test-support';
 import {buildMap} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import {edgeLabelPosition, effectivePosition, nodeBodyHeight} from './graph-rendering';
@@ -128,7 +128,7 @@ function assertNoOverlaps(
 
 describe('layoutForest', () => {
   it('positions every node without caching edge type', () => {
-    const roots = buildMap(normalizeMembers(loadFixture('show-mws-member.json')), [], CONTROLLER);
+    const roots = buildMap(fixtureMwsNodes(), [], CONTROLLER);
     const layout = layoutForest(roots);
 
     expect(layout.nodes).toHaveLength(3);
@@ -153,7 +153,7 @@ describe('layoutForest', () => {
   it('lays out detached trees side by side without overlap', () => {
     const offline = {cid: 'c1', mac: 'aa:00:00:00:00:01'};
     const roots = buildMap(
-      normalizeMembers([...loadFixture<object[]>('show-mws-member.json'), offline]),
+      mwsNodesFromReply([...loadFixture<object[]>('show-mws-member.json'), offline]),
       [],
       CONTROLLER,
     );
@@ -260,8 +260,8 @@ describe('layoutForest', () => {
   });
 
   it('signatures only include sorted node-to-parent relationships', () => {
-    const roots = buildMap(normalizeMembers(loadFixture('show-mws-member.json')), [], CONTROLLER);
-    const copy = buildMap(normalizeMembers(loadFixture('show-mws-member.json')), [], CONTROLLER);
+    const roots = buildMap(fixtureMwsNodes(), [], CONTROLLER);
+    const copy = buildMap(fixtureMwsNodes(), [], CONTROLLER);
 
     copy[0].children[0].node.name = 'Changed metric snapshot';
 

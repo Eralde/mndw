@@ -17,6 +17,7 @@ function row(): ClientRecord {
   return {
     mac: '02:00:00:00:00:01',
     displayName: 'A',
+    hostname: null,
     ip: null,
     link: null,
     active: true,
@@ -24,6 +25,7 @@ function row(): ClientRecord {
     connection: null,
     uptime: null,
     lastSeen: null,
+    traffic: null,
   };
 }
 

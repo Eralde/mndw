@@ -1,0 +1,55 @@
+{
+  "cases": [
+    {
+      "name": "two inline scripts",
+      "html": "<!doctype html>\n<script>theme()</script>\n<script type=\"importmap\">{\"imports\":{}}</script>",
+      "hashes": [
+        "'sha256-Rfr3GgHZFiXm+TmNr+li+0sZ4J9FGllo8jsXcJF5XZ8='",
+        "'sha256-URrTy+Il/Nz0lHojVUx275hWqAWhkSF0VsHbUM4/6Hw='"
+      ]
+    },
+    {
+      "name": "external script is ignored",
+      "html": "<script src=\"/app.js\">ignored()</script>",
+      "hashes": []
+    },
+    {
+      "name": "quoted greater-than does not end the script tag",
+      "html": "<script data-title=\"a > b\" src=\"/app.js\">ignored()</script>",
+      "hashes": []
+    },
+    {
+      "name": "attributes in any order",
+      "html": "<script data-kind=\"external\" async SRC=\"/external.js\">skip()</script><script type=\"module\" data-kind=\"inline\">run()</script>",
+      "hashes": [
+        "'sha256-AvyuiL0SD1mVY3NNxR+V2uo+lhk6RMFrytWmRt6CrJQ='"
+      ]
+    },
+    {
+      "name": "src text in another attribute is not a source",
+      "html": "<script data-label=\"src=not-source here\">keep()</script>",
+      "hashes": [
+        "'sha256-Pe8GI/HBwb3yGmlWe0KyrYr+FZMafT8HNyiS1RW2ves='"
+      ]
+    },
+    {
+      "name": "CRLF is normalized",
+      "html": "<script>first\r\nsecond</script>",
+      "hashes": [
+        "'sha256-QlL41WtLsjbQsbyVoSAuOSyoTOBkS/YoOY+7lRcofag='"
+      ]
+    },
+    {
+      "name": "lone CR is normalized",
+      "html": "<script>first\rsecond</script>",
+      "hashes": [
+        "'sha256-QlL41WtLsjbQsbyVoSAuOSyoTOBkS/YoOY+7lRcofag='"
+      ]
+    },
+    {
+      "name": "no inline scripts",
+      "html": "<p>none</p>",
+      "hashes": []
+    }
+  ]
+}

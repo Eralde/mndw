@@ -21,6 +21,7 @@ import {type PluginRciManager, type PluginRciManagerMethod, createPluginRci} fro
 import type {PluginTelemetry} from '../telemetry-client.js';
 import type {PluginToastOptions, PluginToastShortcutOptions, PluginToasts} from '../toast.js';
 import type {PluginStorage} from '../storage.js';
+import {createTestPluginStorage} from './storage.js';
 import {
   type TileAction,
   type TileGridSize,
@@ -35,6 +36,8 @@ import type {Ticker, TickerTick} from '../ticker.js';
 import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
 import {type TestInterfaces, type TestInterfacesOptions, createTestInterfaces} from './interfaces.js';
+import {type TestClients, type TestClientsOptions, createTestClients} from './clients.js';
+import {type TestMws, type TestMwsOptions, createTestMws} from './mws.js';
 import {type TestPolicies, type TestPoliciesOptions, createTestPolicies} from './policies.js';
 import {type TestOverlay, type TestOverlayOptions, createTestOverlay} from './overlay.js';
 
@@ -97,6 +100,10 @@ export interface TestPluginContextOptions {
     theme?: MndwThemeName;
     palette?: PaletteTokenMap;
   };
+  /**
+   * Replaces a storage scope. By default `shared` refuses what the device refuses (see `createTestPluginStorage`)
+   * and `instance` has no limits.
+   */
   storage?: {
     instance?: PluginStorage;
     shared?: PluginStorage;
@@ -106,8 +113,8 @@ export interface TestPluginContextOptions {
     rci?: Partial<Pick<PluginRciManager, PluginRciManagerMethod>>;
     /** Replies and `apply()` answer for `device.interfaces`; see {@link TestInterfacesOptions}. */
     interfaces?: TestInterfacesOptions;
-    /** Test source for `device.domain.policies`. Use `false` to model a host without `device.domain`. */
-    domain?: false | {policies?: TestPoliciesOptions};
+    /** Test sources for `device.domain` services. Use `false` to model a host without `device.domain`. */
+    domain?: false | {policies?: TestPoliciesOptions; clients?: TestClientsOptions; mws?: TestMwsOptions};
   };
   timers?: {
     createTicker?: () => Ticker;
@@ -166,6 +173,10 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly interfaces: TestInterfaces;
   /** The fake behind `context.device.domain.policies`, when the fixture includes that service. */
   readonly policies: TestPolicies | undefined;
+  /** The fake behind `context.device.domain.clients`, when the fixture includes that service. */
+  readonly clients: TestClients | undefined;
+  /** The fake behind `context.device.domain.mws`, when the fixture includes that service. */
+  readonly mws: TestMws | undefined;
   /** The `context.overlay` service: layers are mounted into the test DOM; list, close or cancel them from here. */
   readonly overlay: TestOverlay;
   /**
@@ -233,25 +244,6 @@ function deepFreezeEvent(value: unknown): void {
   }
 
   Object.freeze(value);
-}
-
-function createStorage(): PluginStorage {
-  const values = new Map<string, string>();
-
-  return {
-    get: (key): Promise<string | null> => Promise.resolve(values.get(key) ?? null),
-    set: (key, value): Promise<void> => {
-      values.set(key, value);
-
-      return Promise.resolve();
-    },
-    delete: (key): Promise<void> => {
-      values.delete(key);
-
-      return Promise.resolve();
-    },
-    keys: (): Promise<string[]> => Promise.resolve([...values.keys()]),
-  };
 }
 
 function createToastRecorder(calls: TestPluginToastCall[]): PluginToasts {
@@ -563,8 +555,8 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   const storage = Object.freeze(Object.assign(
     Object.create(null) as PluginContext['storage'],
     {
-      instance: options.storage?.instance ?? createStorage(),
-      shared: options.storage?.shared ?? createStorage(),
+      instance: options.storage?.instance ?? createTestPluginStorage(),
+      shared: options.storage?.shared ?? createTestPluginStorage({limits: 'device'}),
     },
   ));
   const interfaces = createTestInterfaces(options.device?.interfaces, abortController.signal, ended);
@@ -572,15 +564,24 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
   const policies = domainOption === false || (domainOption !== undefined && domainOption.policies === undefined)
     ? undefined
     : createTestPolicies(domainOption?.policies, abortController.signal, ended);
+  const clients = domainOption === false || (domainOption !== undefined && domainOption.clients === undefined)
+    ? undefined
+    : createTestClients(domainOption?.clients, abortController.signal, ended);
+  const mws = domainOption === false || (domainOption !== undefined && domainOption.mws === undefined)
+    ? undefined
+    : createTestMws(domainOption?.mws, abortController.signal, ended);
+  const domain = Object.freeze({
+    ...(policies === undefined ? {} : {policies: policies.source}),
+    ...(clients === undefined ? {} : {clients: clients.source}),
+    ...(mws === undefined ? {} : {mws: mws.source}),
+  });
   const device = Object.freeze(Object.assign(
     Object.create(null) as PluginContext['device'],
     {
       info: options.device?.info ?? createDeviceInfo(),
       rci: createRciManager(options.device?.rci),
       interfaces: interfaces.source,
-      ...(domainOption === false
-        ? {}
-        : {domain: Object.freeze(policies === undefined ? {} : {policies: policies.source})}),
+      ...(domainOption === false ? {} : {domain}),
     },
   ));
   const appearance = Object.create(null) as PluginContext['appearance'];
@@ -759,6 +760,8 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     toastCalls,
     interfaces: interfaces.fake,
     policies,
+    clients,
+    mws,
     overlay,
     requestLeave: async (): Promise<boolean> => {
       pendingLeave?.abort();

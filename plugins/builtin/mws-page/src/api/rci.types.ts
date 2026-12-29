@@ -1,74 +1,3 @@
-/** Raw RCI response shapes — only the fields the map reads. Extra fields are ignored. */
-
-export interface RawMwsMemberBackhaul {
-  uplink?: string;
-  bridge?: string;
-  ap?: string;
-  rssi?: number;
-  txrate?: number;
-  mode?: string;
-  security?: string;
-  cost?: number;
-  speed?: string;
-  duplex?: boolean | string;
-  'port-label'?: string;
-}
-
-export interface RawMwsMemberPort {
-  port?: string | number;
-  label?: string;
-  appearance?: string;
-  link?: string;
-  speed?: string;
-  duplex?: boolean | string;
-  disable?: boolean;
-}
-
-export interface RawMwsMember {
-  cid?: string;
-  mac?: string;
-  model?: string;
-  'known-host'?: string;
-  ip?: string;
-  capabilities?: Record<string, unknown> | null;
-  deleted?: unknown;
-  rci?: unknown;
-  fw?: string;
-  'fw-available'?: string;
-  system?: {cpuload?: number; memory?: string; uptime?: string};
-  backhaul?: RawMwsMemberBackhaul;
-  'hw-id'?: string;
-  hw_id?: string;
-  mode?: string;
-  region?: string;
-  port?: RawMwsMemberPort[];
-  'fw-update-available'?: boolean;
-  'fw-update-sandboxes'?: Array<{version?: string; name?: string}>;
-  wireless?: {band?: Array<string | {index?: string}>};
-}
-
-export interface RawDeviceHost {
-  mac?: string;
-  ip?: string;
-  hostname?: string;
-  name?: string;
-  registered?: boolean;
-  'mws-backhaul'?: boolean;
-  'system-mode'?: string;
-  active?: boolean;
-  uptime?: number;
-  'last-seen'?: number;
-  port?: string | number;
-  speed?: string | number;
-  ap?: string;
-  mld?: unknown;
-  mws?: {cid?: string; port?: string | number; speed?: string | number; ap?: string};
-}
-
-/**
- * How a host reaches the network. `unknown` means the device reports neither a port nor an access point
- * (an extender on Wi-Fi backhaul looks like this): the page does not guess.
- */
 export type ClientConnection = 'wired' | 'wifi' | 'unknown';
 
 export interface RawBridgeInterface {
@@ -97,16 +26,13 @@ export interface MwsMemberSystem {
 }
 
 export interface MwsMemberBackhaul {
-  uplink: string | null;
-  bridge: string | null;
-  /** Lowercase MAC extracted from `bridge`, or null when no MAC suffix parses. */
+  /** Parent extender MAC from the shared MWS link, or null when the host could not resolve it. */
   parentMac: string | null;
   ap: string | null;
   rssi: number | null;
   txrate: number | null;
   mode: string | null;
   security: string | null;
-  cost: number | null;
   speed: string | null;
   duplex: string | null;
   portLabel: string | null;
@@ -138,8 +64,6 @@ export interface MwsMemberRecord {
   backhaul: MwsMemberBackhaul | null;
   dualBand: boolean;
   hwId: string | null;
-  mode: string | null;
-  region: string | null;
   ports: MwsMemberPort[];
   fwUpdateAvailable: boolean;
   fwUpdateSandboxes: FwUpdateSandbox[];

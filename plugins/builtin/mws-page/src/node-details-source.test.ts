@@ -1,10 +1,9 @@
 import {Subject} from 'rxjs';
 import {describe, expect, it} from 'vitest';
-import {normalizeMembers} from './api/normalize';
 import {buildMap} from './domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from './domain/mws/mws.types';
-import {loadFixture} from './fixtures/load';
 import {LiveMapNodeDetailsSource} from './node-details-source';
+import {fixtureMwsNodes} from './test-support/mws-data-test-support';
 
 const CONTROLLER: ControllerInfo = {
   mac: '02:7d:4a:91:c3:10',
@@ -17,7 +16,7 @@ const CONTROLLER: ControllerInfo = {
 };
 
 function fixtureRoots(): MwsNode[] {
-  return buildMap(normalizeMembers(loadFixture('show-mws-member.json')), [], CONTROLLER);
+  return buildMap(fixtureMwsNodes(), [], CONTROLLER);
 }
 
 describe('LiveMapNodeDetailsSource', () => {

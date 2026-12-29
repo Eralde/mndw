@@ -1,8 +1,8 @@
 import {describe, expect, it} from 'vitest';
 import {loadFixture} from '../../fixtures/load';
 import {parseMwsWlanNetworks, parseRadiusSegments} from '../../api/mws-wlan-config';
-import {normalizeMembers} from '../../api/normalize';
-import type {MwsWlanNetwork} from '../../api/rci.types';
+import type {MwsMemberRecord, MwsWlanNetwork} from '../../api/rci.types';
+import {fixtureMwsNodes} from '../../test-support/mws-data-test-support';
 import {buildMap} from './map-builder';
 import {type NodeAlertKind, type WlanSecurity, computeNodeAlerts, effectiveEncryption} from './node-alerts';
 import type {ControllerInfo, MwsNode} from './mws.types';
@@ -73,7 +73,7 @@ const kinds = (target: MwsNode, wlan: WlanSecurity | null): NodeAlertKind[] => {
   return computeNodeAlerts(target, wlan).map((alert) => alert.kind);
 };
 
-const extenders = (records: ReturnType<typeof normalizeMembers>): MwsNode[] => {
+const extenders = (records: readonly MwsMemberRecord[]): MwsNode[] => {
   const found: MwsNode[] = [];
   const stack = buildMap(records, [], CONTROLLER);
 
@@ -95,7 +95,7 @@ const extenders = (records: ReturnType<typeof normalizeMembers>): MwsNode[] => {
 };
 
 const fixtureNodes = (name: string): MwsNode[] => {
-  return extenders(normalizeMembers(loadFixture(name)));
+  return extenders(fixtureMwsNodes(name));
 };
 
 describe('effectiveEncryption', () => {
@@ -373,13 +373,8 @@ describe('computeNodeAlerts: fixtures', () => {
   });
 
   it('pins the 6.0 member shape against the S1 WLAN fixtures', () => {
-    interface MemberBody {
-      readonly show: {readonly mws: {readonly member: unknown}};
-    }
-
-    const body = loadFixture<readonly MemberBody[]>('show-mws-member-wireless.json');
     const controller = {...CONTROLLER, mac: '02:7d:4a:91:c3:01'};
-    const roots = buildMap(normalizeMembers(body[0]?.show.mws.member), [], controller);
+    const roots = buildMap(fixtureMwsNodes('show-mws-member-wireless.json'), [], controller);
     const members = new Map<string, MwsNode>();
     const stack = [...roots];
 
@@ -417,9 +412,7 @@ describe('computeNodeAlerts: fixtures', () => {
     'show-mws-member.json',
     'show-mws-member-port-appearances.json',
   ])('gives the 5.x fixture %s no alerts', (name) => {
-    const raw = loadFixture<unknown>(name);
-    const records = normalizeMembers(Array.isArray(raw) ? raw : (raw as {member: unknown}).member);
-    const nodes = extenders(records);
+    const nodes = extenders(fixtureMwsNodes(name));
 
     expect(nodes.length).toBeGreaterThan(0);
 

@@ -1,0 +1,1 @@
+{"id":"01J5KZ00000000000000000039","ts":1725552000123,"topic":"port.link_up","source":"log","payload":{"iface":"GigabitEthernet0/0","port":"1","speed":100,"node":"21","node_name":"Hall"}}

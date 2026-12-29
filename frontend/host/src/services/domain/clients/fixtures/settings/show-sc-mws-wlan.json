@@ -1,0 +1,47 @@
+{
+  "DEFAULT__": {
+    "ssid": {"name": "Home"},
+    "enable": true,
+    "band": ["0", "1"],
+    "bind": {"interface": "Bridge0"},
+    "encryption": "wpa2+3",
+    "wpa": {
+      "psk": "fake-psk-value-0001",
+      "sae": {"ext-key": {"enable": false}},
+      "gcmp256": false
+    },
+    "ft": {"iapp": {"key": "fake-ft-value-0002"}}
+  },
+  "Guest__": {
+    "ssid": {"name": "Guest"},
+    "enable": false,
+    "band": ["1"],
+    "bind": {"interface": "Bridge1"},
+    "encryption": "wpa3",
+    "wpa": {
+      "psk": "fake-psk-value-0003",
+      "sae": {"ext-key": {"enable": true}},
+      "gcmp256": true
+    },
+    "ft": {"iapp": {"key": "fake-ft-value-0004"}}
+  },
+  "Office__": {
+    "ssid": {"name": "Office"},
+    "enable": true,
+    "band": [{"index": "0"}, {"index": "1"}],
+    "bind": {"interface": "Bridge2"},
+    "encryption": "wpa2",
+    "wpa": {
+      "radius": {"secret": "fake-secret-value-0005"},
+      "eap": {"radius": {"secret": "fake-secret-value-0012", "server": {"address": "192.0.2.55", "port": 1812}}},
+      "gcmp256": false
+    }
+  },
+  "Open__": {
+    "ssid": {"name": "Open"},
+    "enable": true,
+    "band": ["0"],
+    "bind": {"interface": "Bridge3"},
+    "encryption": "owe"
+  }
+}

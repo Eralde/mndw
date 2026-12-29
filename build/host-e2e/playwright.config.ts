@@ -14,5 +14,7 @@ export default defineConfig({
     url: 'http://127.0.0.1:4175/leave-guard.html',
     reuseExistingServer: false,
     cwd: path.resolve(__dirname, '../..'),
+    // The Angular compiler removes its staging folders when the server closes; a SIGKILL would leave them in /tmp.
+    gracefulShutdown: {signal: 'SIGTERM', timeout: 10_000},
   },
 });

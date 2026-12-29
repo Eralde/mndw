@@ -44,6 +44,23 @@ startup on Linux kernels before 5.0 ([golang/go#77730](https://github.com/golang
 The daemon rejects an upload whose backend binary is built for another architecture (or for macOS or Windows) with
 `BACKEND_ARCH_MISMATCH`. Shell scripts are not checked.
 
+### Script blocking warnings
+
+`mndw validate`, `mndw pack` and `mndw zip` warn when the plugin, or a package it bundles, imports a script from an
+`http://` or `https://` address, or calls `eval` or `new Function`, because mndw 0.9 blocks both in the browser. The
+warning names the plugin file or the package. It never fails the command: a package may carry such a call in code your
+plugin never runs. Install the package and bundle it instead of importing it from an address; see the
+[content security policy guide](/guides/content-security-policy) for what to write instead of `eval`.
+
+`mndw pack` also finishes the compilation of Angular libraries that the plugin bundles, such as `@angular/forms`. Pack
+such a plugin again with the 0.9 CLI; see [Upgrading to 0.9](/guides/upgrading-to-0-9#pack-an-angular-plugin-again).
+
+### Removal script warnings
+
+When the manifest declares `backend.removeCommand` and the file is a shell script, the same commands warn about a
+recursive `rm` and a missing `set -u`. They never fail the command. What to do about each is in
+[Removal script](/guides/removal-script#warnings-of-the-cli).
+
 ### CSS selector warnings
 
 Validation builds the plugin's production entry in memory with the same toolchain as `pack`, so it checks the styles
@@ -92,8 +109,8 @@ them after installation.
 
 All `@mndw/*` packages share the product version; while the product is `0.x`, breaking API, manifest, or protocol
 changes bump the minor version. See [package versioning](/guides/project-setup#package-versioning) for the coordinated
-upgrade rule. `mndw pack` records the exact SDK and shared dependency versions used to build the plugin in
-`mndw.lock.json`.
+upgrade rule. In `mndw.lock.json`, `mndw pack` records the exact SDK version and the version of each shared
+dependency that the bundle imports.
 
 ## Updating a plugin
 
@@ -124,7 +141,22 @@ is still allowed. A plugin built against an older SDK minor version installs sil
 The CLI externalizes host-provided packages during packing. `@rci-tools/core`, `@rci-tools/interfaces`, `rxjs`,
 `rxjs/operators`, `hash-wasm`, `d3`, and `@mndw/ui` are shared across plugins; Vue plugins also externalize `vue`, and
 Angular plugins externalize `zone.js`, `@angular/core`, `@angular/common`, `@angular/platform-browser`, and
-`@angular/compiler`. The host supplies versioned bundles for these imports.
+`@angular/compiler`. The host supplies versioned bundles for these imports. A plugin no longer needs to import
+`@angular/compiler`, because `mndw pack` compiles it. If the import is still in your code, it stays in the package and
+the browser downloads the compiler.
+
+The host import map provides only those exact entries. A static import of an unprovided entry, such as `rxjs/ajax`,
+`@angular/common/http` or `@mndw/ui/styles.css`, cannot load in the browser: `mndw pack`, `mndw zip` and
+`mndw validate` stop with an error naming the file and import. The error names the entries the host provides for that
+package. Replace the import with one of them or remove it. The host already loads `@mndw/ui/styles.css`, so a plugin
+never needs to import it. `mndw dev` does not check this: it replaces only the exact shared names, so Vite serves
+`rxjs/ajax` from `node_modules` and the plugin works until it is packed.
+
+A module worker does not receive the page's import map. `mndw pack` bundles the shared packages a worker imports into
+the worker file instead of leaving them external. `@mndw/ui` in a worker needs the page, so it does not work there.
+
+An optional `require()` inside `try`, a CSS `@import` or URL, and a dynamic import of an unprovided entry only warn:
+the plugin still loads, while that code or stylesheet fails or is skipped when it runs.
 
 The host provides the complete `d3@7.9.0` package as one shared bundle. Import its namespace and keep `d3` and
 `@types/d3` in plugin `devDependencies` for local type checking and tests:
@@ -148,7 +180,8 @@ curl --cookie '<authenticated-session-cookie>' \
   http://<device>:<dashboard-port>/api/mgmt/upload
 ```
 
-Each archive includes `mndw.lock.json` with exact shared dependency versions.
+Each archive includes `mndw.lock.json` with the exact SDK version and the version of each shared dependency the
+bundle imports.
 
 ## Before uploading
 

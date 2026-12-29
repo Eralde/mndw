@@ -41,6 +41,7 @@ type Backend struct {
 	Runtime         *string        `json:"runtime,omitempty"`
 	HostServices    map[string]int `json:"hostServices,omitempty"`
 	Command         *string        `json:"command,omitempty"`
+	RemoveCommand   *string        `json:"removeCommand,omitempty"`
 	Args            []string       `json:"args,omitempty"`
 	Packages        []string       `json:"packages,omitempty"`
 	Routes          []BackendRoute `json:"routes,omitempty"`
@@ -79,7 +80,9 @@ type Manifest struct {
 	Type            *string      `json:"type"`
 	Label           *string      `json:"label"`
 	Description     *string      `json:"description,omitempty"`
+	RemovalNote     *string      `json:"removalNote,omitempty"`
 	Entry           *string      `json:"entry"`
+	Icon            *string      `json:"icon,omitempty"`
 	Capabilities    []string     `json:"capabilities,omitempty"`
 	Frame           *bool        `json:"frame,omitempty"`
 	Size            *Size        `json:"size,omitempty"`

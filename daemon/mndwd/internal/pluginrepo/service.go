@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/eralde/mndw/daemon/contracts-go/repository"
 )
 
 // Result describes the most recent repository check.
@@ -114,8 +116,8 @@ func New(config Config) (*Service, error) {
 		config.ArchiveTimeout = 120 * time.Second
 	}
 
-	if config.MaxArchiveBytes <= 0 || config.MaxArchiveBytes > maxContractArchiveBytes {
-		config.MaxArchiveBytes = maxContractArchiveBytes
+	if config.MaxArchiveBytes <= 0 || config.MaxArchiveBytes > repository.MaxArchiveBytes {
+		config.MaxArchiveBytes = repository.MaxArchiveBytes
 	}
 
 	service := &Service{cfg: config, store: store, transport: config.Transport}
@@ -387,7 +389,7 @@ func (s *Service) Download(ctx context.Context, repo Repo, name, versionText, ta
 		return nil, ErrDownloadFailed
 	}
 
-	if err := verifyArchiveBytes(response.data, archive); err != nil {
+	if err := repository.VerifyArchiveBytes(response.data, archive); err != nil {
 		return nil, ErrArchiveMismatch
 	}
 
@@ -469,7 +471,7 @@ func (s *Service) refresh(ctx context.Context, repo Repo, repoHash string) Statu
 
 	index, parseErr := ParseIndex(indexResponse.data)
 
-	if errors.Is(parseErr, errUnsupportedFormat) {
+	if errors.Is(parseErr, repository.ErrUnsupportedFormat) {
 		return s.finish(ResultUnsupportedFormat)
 	}
 
@@ -674,14 +676,14 @@ func fingerprintRepo(repo Repo) string {
 	keys := make([]string, 0, len(repo.Keys))
 
 	for _, encoded := range repo.Keys {
-		key, err := parsePublicKey(encoded)
+		key, err := repository.ParsePublicKey(encoded)
 		if err != nil {
 			keys = append(keys, "invalid:"+encoded)
 
 			continue
 		}
 
-		keys = append(keys, key.id+":"+hex.EncodeToString(key.key))
+		keys = append(keys, key.ID+":"+hex.EncodeToString(key.Key))
 	}
 
 	sort.Strings(keys)

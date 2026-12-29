@@ -62,6 +62,23 @@ export class ClientZonesStore {
     void this.load();
   }
 
+  /**
+   * Shows what a write just stored for one client, without waiting for the device: its saved configuration can
+   * still hold the old entries for about a minute after a write, so a read right then would undo the mark.
+   */
+  public remember(mac: string, cids: readonly string[]): void {
+    const entries = new Map(this.zonesSignal().entries);
+    const key = mac.toLowerCase();
+
+    if (cids.length === 0) {
+      entries.delete(key);
+    } else {
+      entries.set(key, [...cids]);
+    }
+
+    this.zonesSignal.set({...this.zonesSignal(), entries});
+  }
+
   /** For the mock store: sets what the read would have produced. */
   protected publish(zones: ClientZones): void {
     this.zonesSignal.set(zones);

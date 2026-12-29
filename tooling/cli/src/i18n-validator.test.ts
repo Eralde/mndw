@@ -52,6 +52,8 @@ describe('validatePluginCatalogs', () => {
     'non-string',
     'missing-file',
     'invalid-icu',
+    'removal-note-empty',
+    'removal-note-too-long',
   ])('rejects invalid/%s', (name) => {
     const {pluginDir, manifest} = loadFixture('invalid', name);
 
@@ -63,6 +65,14 @@ describe('validatePluginCatalogs', () => {
 
     expect(() => validatePluginCatalogs(pluginDir, manifest, {strict: false})).toThrow(
       /i18n-non-string.*en.*i18n\/en\.json/i,
+    );
+  });
+
+  it('limits a translated removal note like the manifest field', () => {
+    const {pluginDir, manifest} = loadFixture('invalid', 'removal-note-too-long');
+
+    expect(() => validatePluginCatalogs(pluginDir, manifest, {strict: false})).toThrow(
+      /manifest\.removalNote.*1 and 400 Unicode code points/,
     );
   });
 });

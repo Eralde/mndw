@@ -16,6 +16,7 @@ import {
   type CreatePluginContextOptions,
   type PluginContextServices,
   createPluginContext as createPluginContextImpl,
+  createPluginContextServices as createPluginContextServicesImpl,
 } from './plugin-context.js';
 import {manifestToListEntry} from './sandbox-loader.js';
 import type {PluginNavigationRouter} from './plugin-navigation.js';
@@ -36,7 +37,8 @@ vi.mock('../services/rci.service.js', () => ({
     },
   }),
 }));
-vi.mock('../services/storage.service.js', () => ({
+vi.mock('../services/storage.service.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../services/storage.service.js')>(),
   ScopedPluginStorage: class {
     constructor(_prefix: string) {}
   },
@@ -58,10 +60,7 @@ const routerNavigate = vi.fn((_pathname: string): Promise<void> => Promise.resol
 let gatheringValue: TelemetryGathering | null = null;
 const gatheringListeners = new Set<() => void>();
 const pluginContextServices: PluginContextServices = {
-  ...hostServices,
-  locale: hostServices.locale,
-  palette: hostServices.palette,
-  telemetry: hostServices.telemetry,
+  ...createPluginContextServicesImpl(hostServices),
   telemetryGathering: {
     get: () => gatheringValue,
     subscribe: (listener) => {
@@ -87,6 +86,33 @@ const pluginContextServices: PluginContextServices = {
     navigate: routerNavigate,
   }),
 };
+
+describe('createPluginContextServices', () => {
+  it('keeps router navigation bound and reads its current value when called', () => {
+    const router = {
+      currentNavigation: undefined as PluginNavigationRouter | undefined,
+      navigation(): PluginNavigationRouter | undefined {
+        return this.currentNavigation;
+      },
+    };
+    const services = {...hostServices, router: router as unknown as typeof hostServices.router};
+    const projected: PluginContextServices = createPluginContextServicesImpl(services);
+    const currentNavigation: PluginNavigationRouter = {
+      pageTable: {
+        baseRouteOf: (pluginName: string): string | undefined => pluginPageRoutes.get(pluginName),
+        pluginNameOf: (baseRoute: string): string | undefined =>
+          [...pluginPageRoutes].find(([, route]) => route === baseRoute)?.[0],
+      },
+      navigate: routerNavigate,
+    };
+
+    expect(projected.navigation()).toBeUndefined();
+
+    router.currentNavigation = currentNavigation;
+
+    expect(projected.navigation()).toBe(currentNavigation);
+  });
+});
 
 type TestPluginContextOptions = Omit<CreatePluginContextOptions, 'kind' | 'services'> & {
   kind?: CreatePluginContextOptions['kind'];
@@ -1101,6 +1127,38 @@ describe('plugin RCI facade', () => {
   });
 });
 
+describe('plugin storage', () => {
+  it('serves shared storage from the device service under the plugin name, and keeps instance storage separate', async () => {
+    const get = vi.fn(() => Promise.resolve('stored'));
+    const set = vi.fn(() => Promise.resolve());
+    const remove = vi.fn(() => Promise.resolve());
+    const sharedStorage = {
+      get,
+      set,
+      delete: remove,
+      keys: vi.fn(() => Promise.resolve(['k'])),
+      noteFailure: vi.fn(),
+    } as unknown as PluginContextServices['sharedStorage'];
+    const {context: ctx} = createPluginContext({
+      entry: widgetEntry(),
+      instanceId: 'demo:1',
+      hostInfo,
+      deviceInfo,
+      services: {sharedStorage},
+    });
+
+    await expect(ctx.storage.shared.get('k')).resolves.toBe('stored');
+    await ctx.storage.shared.set('k', 'v');
+    await ctx.storage.shared.delete('k');
+    await expect(ctx.storage.shared.keys()).resolves.toEqual(['k']);
+
+    expect(get).toHaveBeenCalledWith('demo', 'k');
+    expect(set).toHaveBeenCalledWith('demo', 'k', 'v');
+    expect(remove).toHaveBeenCalledWith('demo', 'k');
+    expect(ctx.storage.instance).not.toBe(ctx.storage.shared);
+  });
+});
+
 describe('palette access', () => {
   it('exposes the applied palette and notifies on change', () => {
     const service = hostServices.palette;
@@ -1255,6 +1313,42 @@ describe('createPluginContext device.domain.policies', () => {
     await expect(policies.refresh()).rejects.toMatchObject({name: 'AbortError'});
     await expect(policies.apply([{kind: 'delete', id: 'Policy0'}])).rejects.toMatchObject({name: 'AbortError'});
     await expect(policies.save()).rejects.toMatchObject({name: 'AbortError'});
+  });
+});
+
+describe('createPluginContext device.domain.clients', () => {
+  it('ends clients streams with the context and rejects later calls', async () => {
+    const handle = createPluginContext({entry: widgetEntry(), instanceId: 'clients:1', hostInfo, deviceInfo});
+    const {clients} = handle.context.device.domain;
+    const complete = vi.fn();
+
+    clients.snapshot$.subscribe({complete});
+    expect(complete).not.toHaveBeenCalled();
+
+    handle.dispose('plugin-unmount');
+
+    expect(complete).toHaveBeenCalledOnce();
+    await expect(clients.refresh()).rejects.toMatchObject({name: 'AbortError'});
+    await expect(clients.wake('02:00:00:00:00:01')).rejects.toMatchObject({name: 'AbortError'});
+  });
+});
+
+describe('createPluginContext device.domain.mws', () => {
+  it('exposes a lifetime-bound read facade without host-only member MACs', async () => {
+    const handle = createPluginContext({entry: widgetEntry(), instanceId: 'mws:1', hostInfo, deviceInfo});
+    const {mws} = handle.context.device.domain;
+    const complete = vi.fn();
+
+    expect(Object.isFrozen(handle.context.device.domain)).toBe(true);
+    expect(Object.isFrozen(mws)).toBe(true);
+    expect('memberMacs' in mws).toBe(false);
+    mws.snapshot$.subscribe({complete});
+    expect(complete).not.toHaveBeenCalled();
+
+    handle.dispose('plugin-unmount');
+
+    expect(complete).toHaveBeenCalledOnce();
+    await expect(mws.refresh()).rejects.toMatchObject({name: 'AbortError'});
   });
 });
 

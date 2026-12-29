@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"mndw.local/contracts/manifest"
+	"github.com/eralde/mndw/daemon/contracts-go/manifest"
 )
 
 const (

@@ -1,5 +1,4 @@
 import 'zone.js';
-import '@angular/compiler';
 import type {PluginContext, PluginInstance} from '@mndw/sdk';
 import {createAngularPluginInstance, provideTranslator} from '@mndw/sdk/angular';
 import {createInterfaces} from '@mndw/sdk/interfaces';

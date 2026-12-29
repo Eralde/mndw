@@ -24,6 +24,7 @@ type recoveryClear struct {
 
 // RecoverPendingUpdates repairs each plugin independently before backend reconciliation starts.
 func (h *Handler) RecoverPendingUpdates() {
+	h.plugins.clearStaleRemovalCleanup()
 	h.plugins.recoverPendingUpdates()
 }
 
@@ -51,7 +52,9 @@ func (h *pluginsAPI) recoverPendingUpdates() {
 		if record.RemovalPending {
 			h.removeStagedUpdatesForRecovery(name)
 
-			if record.PendingUpdate != nil {
+			// An update that stopped halfway leaves the new, never approved files in the folder. The delete repairs
+			// them before it runs the plugin's removal script, so the marker stays until then.
+			if record.PendingUpdate != nil && record.PendingUpdate.Phase != state.PendingUpdatePhaseApplying {
 				clears[name] = recoveryClear{
 					digest: record.PendingUpdate.Digest, detail: "update removed for pending plugin deletion",
 				}
@@ -224,6 +227,10 @@ func (h *pluginsAPI) recoverOneApplyingUpdate(name string) error {
 	if err != nil {
 		return fmt.Errorf("persist recovered update: %w", err)
 	}
+
+	// A failed rollback left the update in phase applying, which kept the plugin out of the registry's backend list and
+	// closed its event socket; the repair puts it back.
+	h.reconcileEventSockets()
 
 	h.removeStagedUpdatesForRecovery(name)
 	h.removePluginBackupsForRecovery(name)

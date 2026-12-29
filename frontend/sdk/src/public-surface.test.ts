@@ -1,11 +1,15 @@
 import {readFileSync} from 'node:fs';
 import {fileURLToPath} from 'node:url';
 import ts from 'typescript';
-import {describe, expect, it} from 'vitest';
+import {describe, expect, expectTypeOf, it} from 'vitest';
 import {
+  ClientWriteError,
   MNDW_SCALE,
+  MwsReadError,
   type OverlayOpenOptions,
+  type PluginClients,
   type PluginContext,
+  type PluginMws,
   type PluginPolicies,
   PolicyWriteError,
   domainService,
@@ -22,6 +26,34 @@ const EXPECTED_TYPE_EXPORTS = [
   'BackendStatus',
   'BackendStatusOptions',
   'BackendStatusState',
+  'Client',
+  'ClientAccess',
+  'ClientAccessLabel',
+  'ClientAccessOption',
+  'ClientAccessOptionsInput',
+  'ClientActionErrorCode',
+  'ClientApplyResult',
+  'ClientBandChoice',
+  'ClientChange',
+  'ClientChangeField',
+  'ClientIssue',
+  'ClientIssueCode',
+  'ClientLanNetwork',
+  'ClientLink',
+  'ClientNode',
+  'ClientPriorityLevel',
+  'ClientSchedule',
+  'ClientSegment',
+  'ClientSettings',
+  'ClientSpeedLimit',
+  'ClientSpeedLimitChange',
+  'ClientSpeedLimitRange',
+  'ClientsReadErrorCode',
+  'ClientsSnapshot',
+  'ClientsState',
+  'ClientUnconfirmed',
+  'ClientWifiNode',
+  'ClientWriteErrorCode',
   'DeviceInfo',
   'DeviceInfoData',
   'DeviceUsb',
@@ -42,6 +74,16 @@ const EXPECTED_TYPE_EXPORTS = [
   'LeaveGuard',
   'LoadState',
   'MaybeAsync',
+  'MwsController',
+  'MwsExtender',
+  'MwsNodeFirmware',
+  'MwsNodeLink',
+  'MwsNodeLoad',
+  'MwsNodePort',
+  'MwsReadErrorCode',
+  'MwsSnapshot',
+  'MwsState',
+  'MwsSupport',
   'MndwEvent',
   'MndwPlugin',
   'MndwThemeName',
@@ -83,6 +125,8 @@ const EXPECTED_TYPE_EXPORTS = [
   'PluginDomain',
   'PluginEventFacade',
   'PluginI18n',
+  'PluginClients',
+  'PluginMws',
   'PluginInstance',
   'PluginInterfaceSource',
   'PluginPage',
@@ -91,6 +135,7 @@ const EXPECTED_TYPE_EXPORTS = [
   'PluginRciManager',
   'PluginResizeSize',
   'PluginStorage',
+  'PluginStorageErrorCode',
   'PluginTimers',
   'PluginToastHandle',
   'PluginToastOptions',
@@ -108,6 +153,7 @@ const EXPECTED_TYPE_EXPORTS = [
   'RefreshLoopOptions',
   'RciBackgroundProcess',
   'RciQuery',
+  'RememberedLink',
   'SegmentPolicyBinding',
   'HostPolicyBinding',
   'Switchport',
@@ -148,16 +194,21 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'BackendTransportMismatch',
   'BackendUnavailable',
   'BackendUnknownId',
+  'ClientActionError',
+  'ClientsReadError',
+  'ClientWriteError',
   'EVENT_CAPABILITY_PATTERN',
   'EXEC_CAPABILITY_PATTERN',
   'EXEC_LAUNCHER_NAMES',
   'InterfaceWriteError',
   'MNDW_SCALE',
   'MNDW_TOKENS',
+  'MwsReadError',
   'PERSISTENT_RCI_CAPABILITIES',
   'KNOWN_TELEMETRY_UNITS',
   'RciResponseHelper',
   'PageRouteError',
+  'PluginStorageError',
   'PolicyWriteError',
   'SDK_VERSION',
   'TILE_SIZE_BREAKPOINTS_REM',
@@ -168,6 +219,7 @@ const EXPECTED_RUNTIME_EXPORTS = [
   'isBackendMaintenanceClose',
   'isKnownTelemetryUnit',
   'isPersistentRciCapability',
+  'pluginStorageLimits',
 ];
 
 const EXPECTED_SUBPATHS = [
@@ -264,10 +316,10 @@ describe('SDK public surface', () => {
     expect(reached.filter((name) => name.includes('@rci-tools/interfaces'))).toEqual([]);
   }, 15_000);
 
-  it('exports exactly createInterfaces and PluginInterfaces from the interfaces subpath', async () => {
+  it('exports exactly the interfaces subpath helper and its two types', async () => {
     const entry = fileURLToPath(new URL('./interfaces/index.ts', import.meta.url));
 
-    expect(exportsOf(programOf(entry))).toEqual(['PluginInterfaces', 'createInterfaces']);
+    expect(exportsOf(programOf(entry))).toEqual(['CreateInterfacesOptions', 'PluginInterfaces', 'createInterfaces']);
     expect(Object.keys(await import('./interfaces/index.js'))).toEqual(['createInterfaces']);
   }, 15_000);
 
@@ -324,5 +376,47 @@ describe('policy domain public surface', () => {
     expect(error).toBeInstanceOf(PolicyWriteError);
     expect(error).toMatchObject({name: 'PolicyWriteError', code: 'REFUSED', created: {1: 'Policy1'}});
     expect(Object.isFrozen(error.created)).toBe(true);
+  });
+});
+
+describe('clients domain public surface', () => {
+  it('returns a clients service only when the running host provides it', () => {
+    const service = {} as PluginClients;
+
+    expect(domainService({device: {}} as unknown as PluginContext, 'clients')).toBeUndefined();
+    expect(domainService({device: {domain: {}}} as unknown as PluginContext, 'clients')).toBeUndefined();
+    expect(domainService({device: {domain: {clients: service}}} as unknown as PluginContext, 'clients')).toBe(service);
+  });
+
+  it('freezes the details of a client write error', () => {
+    const error = new ClientWriteError('REFUSED', 'Write failed.', {failures: [{change: 0, message: 'no'}]});
+
+    expect(error).toBeInstanceOf(ClientWriteError);
+    expect(error).toMatchObject({name: 'ClientWriteError', code: 'REFUSED', settings: null});
+    expect(Object.isFrozen(error.failures)).toBe(true);
+  });
+});
+
+describe('MWS domain public surface', () => {
+  it('returns an MWS service only when the running host provides it', () => {
+    const service = {} as PluginMws;
+
+    expect(domainService({device: {}} as unknown as PluginContext, 'mws')).toBeUndefined();
+    expect(domainService({device: {domain: {}}} as unknown as PluginContext, 'mws')).toBeUndefined();
+    expect(domainService({device: {domain: {mws: service}}} as unknown as PluginContext, 'mws')).toBe(service);
+  });
+
+  it('keeps the public service read-only', () => {
+    expectTypeOf<PluginMws>().toHaveProperty('refresh');
+    expectTypeOf<PluginMws>().not.toHaveProperty('apply');
+    expectTypeOf<PluginMws>().not.toHaveProperty('settings');
+    expectTypeOf<PluginMws>().not.toHaveProperty('remove');
+  });
+
+  it('brands MWS read errors', () => {
+    const error = new MwsReadError('UNSUPPORTED', 'MWS is unavailable.');
+
+    expect(error).toBeInstanceOf(MwsReadError);
+    expect(error).toMatchObject({name: 'MwsReadError', code: 'UNSUPPORTED'});
   });
 });

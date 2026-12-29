@@ -2,19 +2,28 @@ package events
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
+	"time"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 func DefaultExtractors() []Extractor {
-	return []Extractor{
+	extractors := []Extractor{
 		extractAuthLogin,
 		extractFirmwareAvailable,
 		extractDNSChanged,
 		extractDHCPLease,
-		extractWiFiClient,
 	}
+	extractors = append(extractors, ExtenderLogExtractors()...)
+
+	return append(extractors, extractWiFiClient)
+}
+
+// ExtenderLogExtractors returns only backhaul and port extractors for a node log reader.
+func ExtenderLogExtractors() []Extractor {
+	return []Extractor{extractBackhaul, extractPortLink}
 }
 
 var dhcpAddPattern = regexp.MustCompile(
@@ -125,6 +134,95 @@ var wifiStationPattern = regexp.MustCompile(
 	`Network::Interface::\w+::WifiMonitor: "([^"]+)": STA\(([0-9A-Fa-f:]{17})\) had (associated|disassociated)\b`,
 )
 
+var portLinkPattern = regexp.MustCompile(
+	`Network::Interface::(?:Switch|Ethernet): "([^"]+)": (?:switch )?link (up|down)(?: at port \d+)?(?: \((\d+)(?:FD|HD)/AN\))?\.?`,
+)
+
+// BackhaulLine is one parsed association change from a device log.
+type BackhaulLine struct {
+	MAC       string
+	Iface     string
+	Band      *string
+	Connected bool
+	At        time.Time
+}
+
+func ParseBackhaulLine(record ParsedLogRecord) *BackhaulLine {
+	if !strings.EqualFold(record.Ident, "ndm") {
+		return nil
+	}
+
+	m := wifiStationPattern.FindStringSubmatch(record.Message)
+
+	if m == nil || !isBackhaulIface(m[1]) {
+		return nil
+	}
+
+	return &BackhaulLine{
+		MAC:       strings.ToLower(m[2]),
+		Iface:     m[1],
+		Band:      wifiBand(m[1]),
+		Connected: m[3] == "associated",
+		At:        record.Timestamp,
+	}
+}
+
+func extractBackhaul(record ParsedLogRecord) *ExtractedEvent {
+	signal := ParseBackhaulLine(record)
+
+	if signal == nil {
+		return nil
+	}
+
+	link := "wifi"
+
+	if signal.Connected {
+		return &ExtractedEvent{
+			Topic:   contractEvents.TopicMWSExtenderConnected,
+			Payload: contractEvents.MWSExtenderConnectedPayload{MAC: signal.MAC, Link: &link, Iface: &signal.Iface, Band: signal.Band},
+		}
+	}
+
+	return &ExtractedEvent{
+		Topic:   contractEvents.TopicMWSExtenderDisconnected,
+		Payload: contractEvents.MWSExtenderDisconnectedPayload{MAC: signal.MAC, Link: &link, Iface: &signal.Iface, Band: signal.Band},
+	}
+}
+
+type portLogPayload struct {
+	Iface string
+	Up    bool
+	Speed *int64
+}
+
+func extractPortLink(record ParsedLogRecord) *ExtractedEvent {
+	if !strings.EqualFold(record.Ident, "ndm") {
+		return nil
+	}
+
+	m := portLinkPattern.FindStringSubmatch(record.Message)
+
+	if m == nil {
+		return nil
+	}
+
+	payload := portLogPayload{Iface: m[1], Up: m[2] == "up"}
+
+	if m[3] != "" {
+		value, err := strconv.ParseInt(m[3], 10, 64)
+
+		if err == nil {
+			payload.Speed = &value
+		}
+	}
+
+	if payload.Up {
+		return &ExtractedEvent{Topic: contractEvents.TopicPortLinkUp, Payload: payload}
+	}
+
+	return &ExtractedEvent{Topic: contractEvents.TopicPortLinkDown, Payload: payload}
+}
+
 func extractWiFiClient(record ParsedLogRecord) *ExtractedEvent {
 	if !strings.EqualFold(record.Ident, "ndm") {
 		return nil
@@ -141,31 +239,19 @@ func extractWiFiClient(record ParsedLogRecord) *ExtractedEvent {
 	band := wifiBand(iface)
 
 	if isBackhaulIface(iface) {
-		link := "wifi"
-
-		if m[3] == "disassociated" {
-			return &ExtractedEvent{
-				Topic:   contractEvents.TopicMWSExtenderDisconnected,
-				Payload: contractEvents.MWSExtenderDisconnectedPayload{MAC: mac, Link: &link, Iface: &iface, Band: band},
-			}
-		}
-
-		return &ExtractedEvent{
-			Topic:   contractEvents.TopicMWSExtenderConnected,
-			Payload: contractEvents.MWSExtenderConnectedPayload{MAC: mac, Link: &link, Iface: &iface, Band: band},
-		}
+		return nil
 	}
 
 	if m[3] == "disassociated" {
 		return &ExtractedEvent{
 			Topic:   contractEvents.TopicWifiClientLeave,
-			Payload: contractEvents.WifiClientLeavePayload{MAC: mac, Iface: iface, Band: band},
+			Payload: contractEvents.WifiClientLeavePayload{MAC: mac, Iface: &iface, Band: band},
 		}
 	}
 
 	return &ExtractedEvent{
 		Topic:   contractEvents.TopicWifiClientJoin,
-		Payload: contractEvents.WifiClientJoinPayload{MAC: mac, Iface: iface, Band: band},
+		Payload: contractEvents.WifiClientJoinPayload{MAC: mac, Iface: &iface, Band: band},
 	}
 }
 

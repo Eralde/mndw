@@ -11,6 +11,9 @@ import (
 
 var (
 	ErrLifecycleConflict = errors.New("lifecycle conflict")
+	ErrCleanupTimeout    = fmt.Errorf("%w: backend cleanup timed out", context.DeadlineExceeded)
+	// ErrServiceDidNotExit reports that a service still owned its process after the kill and reap window.
+	ErrServiceDidNotExit = errors.New("did not exit after kill")
 	// ErrRemovalPending reports the refusal of a lifecycle operation because the plugin has the remove intent: only
 	// install and delete are admitted until a delete finishes the removal. It wraps ErrLifecycleConflict because the
 	// request answers the same 409.
@@ -23,11 +26,31 @@ var (
 type LifecycleControl interface {
 	StartPlugin(plugin *registry.Plugin) error
 	StopService() error
+	// StopServiceForRemoval returns the supervisor's observed cleanup result for a delete lifecycle run.
+	StopServiceForRemoval() (CleanupResult, error)
 	// DropService retires the prior service record on a replacement install or an update whose new manifest has no
 	// backend. Updates stop the service first; a replacement upload of a removal-pending plugin fails while it still
 	// owns a process, slot, or stop. Both call it after persisting the new manifest.
 	DropService() error
 	IsCurrent() bool
+}
+
+// CleanupStatus is what mndwd can observe about backend cleanup while deleting a plugin.
+type CleanupStatus string
+
+const (
+	CleanupDone    CleanupStatus = "done"
+	CleanupFailed  CleanupStatus = "failed"
+	CleanupTimeout CleanupStatus = "timeout"
+	CleanupKept    CleanupStatus = "kept"
+	CleanupNotRun  CleanupStatus = "not-run"
+	CleanupNone    CleanupStatus = "none"
+)
+
+// CleanupResult carries a cleanup outcome independently from lifecycle errors that must stop deletion.
+type CleanupResult struct {
+	Status CleanupStatus
+	Err    error
 }
 
 type lifecycleControl struct {
@@ -55,6 +78,14 @@ func (c *lifecycleControl) StopService() error {
 	}
 
 	return c.runtime.supervisor.stopServiceForLifecycle(c.token)
+}
+
+func (c *lifecycleControl) StopServiceForRemoval() (CleanupResult, error) {
+	if !c.IsCurrent() {
+		return CleanupResult{}, errSuperseded
+	}
+
+	return c.runtime.supervisor.stopServiceForRemoval(c.token)
 }
 
 func (c *lifecycleControl) stopServiceWithReason(reason core.ShutdownReason) error {
@@ -88,13 +119,38 @@ func (r *Runtime) ExecuteLifecycle(
 	intent Intent,
 	work func(context.Context, LifecycleControl) error,
 ) error {
+	return r.executeLifecycle(name, op, intent, core.ShutdownReason(""), work)
+}
+
+// ExecuteDeleteLifecycle keeps removal intent for supervisor state while choosing the shutdown reason for this run.
+func (r *Runtime) ExecuteDeleteLifecycle(
+	name string,
+	keepData bool,
+	work func(context.Context, LifecycleControl) error,
+) error {
+	reason := core.ShutdownReasonRemove
+
+	if keepData {
+		reason = core.ShutdownReasonDisable
+	}
+
+	return r.executeLifecycle(name, OpDeleting, IntentRemove, reason, work)
+}
+
+func (r *Runtime) executeLifecycle(
+	name string,
+	op Operation,
+	intent Intent,
+	shutdownReason core.ShutdownReason,
+	work func(context.Context, LifecycleControl) error,
+) error {
 	if _, ok := operationTraits[op]; !ok {
 		return fmt.Errorf("%w: %d", errUnknownOperation, op)
 	}
 
-	outcome := r.supervisor.beginLifecycleOperation(name, op, intent)
+	begun := r.supervisor.beginLifecycleWithShutdownReason(name, op, intent, shutdownReason)
 
-	return r.executeLifecycleOutcome(name, op, work, outcome)
+	return r.executeLifecycleOutcome(name, op, work, lifecycleOperationFromOutcome(begun))
 }
 
 func (r *Runtime) executeLifecycleOutcome(

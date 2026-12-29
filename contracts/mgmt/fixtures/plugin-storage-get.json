@@ -1,0 +1,6 @@
+{
+  "id": "0123456789abcdef",
+  "entries": {
+    "mws-rssi-thresholds": "{\"good\":-60}"
+  }
+}

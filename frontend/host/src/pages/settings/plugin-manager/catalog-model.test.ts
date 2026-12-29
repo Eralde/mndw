@@ -23,7 +23,7 @@ function model(name: string, locale = 'en'): ReturnType<typeof catalogRowModel> 
 describe('catalog row model', () => {
   it.each([
     ['sample-widget', 'install', {key: `${KEY}.install`}, undefined],
-    ['sample-page', 'install', {key: `${KEY}.install-version`, values: {version: '0.2.0'}}, undefined],
+    ['sample-page', 'install', {key: 'settings.plugin-manager.update-to', values: {version: '0.2.0'}}, undefined],
     ['sample-file', 'install', {key: `${KEY}.replace-from-file`}, {key: `${KEY}.note-from-file`}],
     ['sample-old', 'install', {key: `${KEY}.install`}, {key: `${KEY}.warning-older-build`, values: {level: '0.6'}}],
     ['sample-current', 'installed', {key: `${KEY}.installed`}, undefined],

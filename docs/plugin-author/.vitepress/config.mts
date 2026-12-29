@@ -113,6 +113,7 @@ export default defineConfig({
             {text: 'Manifest', link: '/guides/manifest'},
             {text: 'Local development', link: '/guides/local-development'},
             {text: 'Validation and packaging', link: '/guides/validation-and-packaging'},
+            {text: 'Content security policy', link: '/guides/content-security-policy'},
           ],
         },
         {
@@ -128,6 +129,8 @@ export default defineConfig({
             {text: 'RCI API', link: '/guides/rci-api'},
             {text: 'Network interfaces', link: '/guides/interfaces'},
             {text: 'Connection policies', link: '/guides/connection-policies'},
+            {text: 'Clients', link: '/guides/clients'},
+            {text: 'Mesh nodes', link: '/guides/mws'},
             {text: 'RxJS for plugin authors', link: '/guides/rxjs'},
             {text: 'Async shapes in the context', link: '/guides/ctx-async'},
           ],
@@ -156,6 +159,7 @@ export default defineConfig({
             {text: 'Nim backend', link: '/guides/nim-backend'},
             {text: 'C and C++ backend', link: '/guides/cpp-backend'},
             {text: 'Backend logs', link: '/guides/backend-logs'},
+            {text: 'Removal script', link: '/guides/removal-script'},
           ],
         },
         {
@@ -170,6 +174,7 @@ export default defineConfig({
           text: 'Upgrading',
           collapsed: true,
           items: [
+            {text: 'Upgrading 0.8 → 0.9', link: '/guides/upgrading-to-0-9'},
             {text: 'Upgrading 0.7 → 0.8', link: '/guides/upgrading-to-0-8'},
             {text: 'Upgrading 0.6 → 0.7', link: '/guides/upgrading-to-0-7'},
             {text: 'Upgrading 0.5 → 0.6', link: '/guides/upgrading-to-0-6'},

@@ -25,9 +25,19 @@ interface PublishCommandOptions {
   readonly site: string;
   readonly key: string;
   readonly publicKey: string;
+  readonly previousPublicKey?: string;
   readonly add?: string[];
   readonly sourceCommit?: string;
+  readonly revoke?: string[];
   readonly refresh?: boolean;
+}
+
+interface YankCommandOptions {
+  readonly site: string;
+  readonly key: string;
+  readonly publicKey: string;
+  readonly reason: string;
+  readonly security?: boolean;
 }
 
 export interface RepositoryCommandDependencies {
@@ -123,8 +133,15 @@ function addPublishCommand(repo: Command, dependencies: RepositoryCommandDepende
     .requiredOption('--site <folder>', 'local repository site folder')
     .requiredOption('--key <file>', 'encrypted repository secret key file')
     .requiredOption('--public-key <file>', 'matching usign public key file')
+    .option('--previous-public-key <file>', 'public key file that signed the published index')
     .option('--add <paths...>', 'zip archive files or folders containing zip archives')
     .option('--source-commit <sha>', 'source commit for archives supplied with --add')
+    .option(
+      '--revoke <keyId>',
+      'add a signing key id to the revocation list (repeatable)',
+      (keyId: string, previous: string[] = []) => [...previous, keyId],
+      [],
+    )
     .option('--refresh', 're-sign the same content with a new serial and new index dates')
     .action(async (options: PublishCommandOptions) => {
       try {
@@ -138,7 +155,11 @@ function addPublishCommand(repo: Command, dependencies: RepositoryCommandDepende
             site: options.site,
             add: options.add,
             sourceCommit: options.sourceCommit,
+            revoke: options.revoke,
             refresh: options.refresh,
+            ...(options.previousPublicKey === undefined
+              ? {}
+              : {previousPublicKey: readKeyText(options.previousPublicKey, 'previous public key')}),
           },
           {
             publicKey: signing.publicKey,
@@ -148,6 +169,69 @@ function addPublishCommand(repo: Command, dependencies: RepositoryCommandDepende
                 process.stderr.write('Warning: this is the first publication; no signed starting index exists.\n');
               }
 
+              process.stdout.write(`${changeText}\n`);
+
+              return askToPublish(serial, dependencies.input ?? process.stdin);
+            },
+          },
+        );
+
+        if (!result.published) {
+          process.stdout.write('Canceled; no repository files were written.\n');
+
+          process.exitCode = 1;
+
+          return;
+        }
+
+        const sitePath = resolve(options.site);
+
+        process.stdout.write(`Wrote repository serial ${result.serial}. Review and run:\n`);
+        process.stdout.write(`cd ${shellQuote(sitePath)}\n`);
+        process.stdout.write('git diff --stat\n');
+        process.stdout.write('git add -A\n');
+        process.stdout.write(`git commit -m ${shellQuote(`Publish plugin repository serial ${result.serial}`)}\n`);
+        process.stdout.write('git push\n');
+
+        for (const warning of result.cleanupWarnings) {
+          process.stderr.write(`Warning: ${warning}\n`);
+        }
+      } catch (error) {
+        throw new CliError(errorText(error));
+      }
+    });
+}
+
+function addYankCommand(repo: Command, dependencies: RepositoryCommandDependencies): void {
+  repo
+    .command('yank <name> <version>')
+    .description('withdraw a published plugin version with a reason')
+    .requiredOption('--site <folder>', 'local repository site folder')
+    .requiredOption('--key <file>', 'encrypted repository secret key file')
+    .requiredOption('--public-key <file>', 'matching usign public key file')
+    .requiredOption('--reason <text>', 'single-line reason for withdrawing this version')
+    .option('--security', 'show a security notice at the top of the plugin pages')
+    .action(async (name: string, version: string, options: YankCommandOptions) => {
+      try {
+        const signing = createPublishSigner(
+          readKeyText(options.key, 'secret key'),
+          readKeyText(options.publicKey, 'public key'),
+          () => getRepositoryPassphrase(false),
+        );
+        const result = await publishRepository(
+          {
+            site: options.site,
+            yank: {
+              plugin: name,
+              version,
+              reason: options.reason,
+              security: options.security === true,
+            },
+          },
+          {
+            publicKey: signing.publicKey,
+            sign: signing.sign,
+            confirm: async (serial: number, changeText: string): Promise<boolean> => {
               process.stdout.write(`${changeText}\n`);
 
               return askToPublish(serial, dependencies.input ?? process.stdin);
@@ -225,10 +309,17 @@ export function addRepositoryCommand(program: Command, dependencies: RepositoryC
     .option('--key <public-key-or-file>', 'usign public key file or base64 key (URL fragment is also accepted)')
     .action(async (source: string, options: VerifyCommandOptions) => {
       const result = await verifyRepository(source, options.key);
+      let missingArchiveSummary = '';
+
+      if (result.missingYankedArchiveCount === 1) {
+        missingArchiveSummary = ', 1 archive missing from withdrawn versions';
+      } else if (result.missingYankedArchiveCount > 1) {
+        missingArchiveSummary = `, ${result.missingYankedArchiveCount} archives missing from withdrawn versions`;
+      }
 
       process.stdout.write(
         `Verified ${result.repositoryName}: key ${result.keyId}, ${result.pluginCount} plugins, `
-          + `${result.versionCount} versions, ${result.archiveCount} archives\n`,
+          + `${result.versionCount} versions, ${result.archiveCount} archives${missingArchiveSummary}\n`,
       );
 
       if (Date.parse(result.expiresAt) <= Date.now()) {
@@ -238,4 +329,5 @@ export function addRepositoryCommand(program: Command, dependencies: RepositoryC
 
   addEntryCommand(repo);
   addPublishCommand(repo, dependencies);
+  addYankCommand(repo, dependencies);
 }

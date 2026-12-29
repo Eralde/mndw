@@ -1,10 +1,12 @@
 <script lang="ts">
-import type {PluginUpdateChanges} from '../../../runtime/plugin-types.js';
+import type {PluginStagedEntry, PluginUpdateChanges} from '../../../runtime/plugin-types.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
+import {backendReceivesEvents, compareEvents, eventsLineText, isEventsCapability} from './events-summary.js';
 import {isExecCapability, summarizeExec} from './exec-summary.js';
 
 interface Props {
   changes: PluginUpdateChanges;
+  entry: PluginStagedEntry;
   // 4 under a section heading of the page (Pending approvals), 3 under a dialog title.
   headingLevel?: 3 | 4;
 }
@@ -14,7 +16,7 @@ interface Line {
   text: string;
 }
 
-let {changes, headingLevel = 3}: Props = $props();
+let {changes, entry, headingLevel = 3}: Props = $props();
 
 // The daemon names each backend setting that differs; a name this host does not know is shown as sent.
 const SETTING_KEYS: Readonly<Record<string, string>> = {
@@ -29,7 +31,7 @@ const SETTING_KEYS: Readonly<Record<string, string>> = {
 };
 
 // `exec:` entries read like the approval dialog's own list; every other capability is shown as declared.
-function capabilityLines(capabilities: readonly string[]): Line[] {
+function capabilityLines(capabilities: readonly string[], receivesEvents: boolean): Line[] {
   const exec = summarizeExec(capabilities);
   const lines: Line[] = [];
 
@@ -46,7 +48,7 @@ function capabilityLines(capabilities: readonly string[]): Line[] {
   }
 
   for (const capability of capabilities) {
-    if (!isExecCapability(capability)) {
+    if (!isExecCapability(capability) && !(receivesEvents && isEventsCapability(capability))) {
       lines.push({warn: false, text: capability});
     }
   }
@@ -54,17 +56,38 @@ function capabilityLines(capabilities: readonly string[]): Line[] {
   return lines;
 }
 
+// The script gets a warning line of its own instead of a name in the settings list; the review under the changes gives the file.
+const REMOVE_SCRIPT_SETTING = 'removeCommand';
+
 let settings = $derived(
-  (changes.backendSettings ?? []).map((name) => {
+  (changes.backendSettings ?? []).filter((name) => name !== REMOVE_SCRIPT_SETTING).map((name) => {
     const key = SETTING_KEYS[name];
 
     return key === undefined ? name : hostT(key);
   }),
 );
-let added = $derived(capabilityLines(changes.addedCapabilities ?? []));
-let removed = $derived(capabilityLines(changes.removedCapabilities ?? []));
-let hasFileOrSettingChanges = $derived(changes.backendFiles || changes.otherFiles || settings.length > 0);
-let hasChanges = $derived(hasFileOrSettingChanges || added.length > 0 || removed.length > 0);
+let scriptChanged = $derived(changes.backendSettings?.includes(REMOVE_SCRIPT_SETTING) === true);
+let receivesEvents = $derived(backendReceivesEvents(entry));
+let events = $derived.by(() => {
+  if (!receivesEvents) {
+    return {added: [], removed: []};
+  }
+
+  const after = entry.capabilities ?? [];
+  const kept = after.filter((capability) => !changes.addedCapabilities?.includes(capability));
+
+  return compareEvents([...kept, ...(changes.removedCapabilities ?? [])], after);
+});
+let added = $derived(capabilityLines(changes.addedCapabilities ?? [], receivesEvents));
+let removed = $derived(capabilityLines(changes.removedCapabilities ?? [], receivesEvents));
+let hasFileOrSettingChanges = $derived(
+  changes.backendFiles || changes.otherFiles || changes.authorChanged === true || changes.sourceChanged === true
+    || (changes.backendSettings ?? []).length > 0,
+);
+let hasChanges = $derived(
+  hasFileOrSettingChanges || added.length > 0 || removed.length > 0 || events.added.length > 0
+    || events.removed.length > 0,
+);
 </script>
 
 {#if hasChanges}
@@ -77,6 +100,16 @@ let hasChanges = $derived(hasFileOrSettingChanges || added.length > 0 || removed
     </svelte:element>
     {#if hasFileOrSettingChanges}
       <ul class="mndw-update-changes__list">
+        {#if changes.authorChanged === true}
+          <li class="mndw-update-changes__author-changed mndw-update-changes__warning">
+            {hostT('settings.plugin-manager.update-author-changed')}
+          </li>
+        {/if}
+        {#if changes.sourceChanged === true}
+          <li class="mndw-update-changes__source-changed mndw-update-changes__warning">
+            {hostT('settings.plugin-manager.update-source-changed')}
+          </li>
+        {/if}
         {#if changes.backendFiles}
           <li class="mndw-update-changes__backend-files">{hostT('settings.plugin-manager.update-backend-files')}</li>
         {/if}
@@ -88,25 +121,58 @@ let hasChanges = $derived(hasFileOrSettingChanges || added.length > 0 || removed
             {hostT('settings.plugin-manager.update-backend-settings', {names: settings.join(', ')})}
           </li>
         {/if}
+        {#if scriptChanged}
+          <li class="mndw-update-changes__remove-script mndw-update-changes__warning">
+            {hostT('settings.plugin-manager.update-remove-script')}
+          </li>
+        {/if}
       </ul>
     {/if}
 
-    {#if added.length > 0}
-      <p class="mndw-update-changes__label">{hostT('settings.plugin-manager.update-capabilities-added')}</p>
-      <ul class="mndw-update-changes__added">
-        {#each added as line (line.text)}
-          <li class:mndw-update-changes__warning={line.warn}>{line.text}</li>
-        {/each}
-      </ul>
+    {#if added.length > 0 || events.added.length > 0}
+      <div class="mndw-update-changes__part">
+        <p class="mndw-update-changes__label">{hostT('settings.plugin-manager.update-capabilities-added')}</p>
+        {#if added.length > 0}
+          <ul class="mndw-update-changes__added">
+            {#each added as line (line.text)}
+              <li class:mndw-update-changes__warning={line.warn}>{line.text}</li>
+            {/each}
+          </ul>
+        {/if}
+        {#if events.added.length > 0}
+          <div class="mndw-update-changes__events">
+            <p class="mndw-update-changes__events-title">{hostT('settings.plugin-manager.events-title')}</p>
+            <ul class="mndw-update-changes__events-added">
+              {#each events.added as line (line.key ?? line.topic)}
+                <li class:mndw-update-changes__warning={line.warn}>{eventsLineText(line, hostT)}</li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+      </div>
     {/if}
 
-    {#if removed.length > 0}
-      <p class="mndw-update-changes__label">{hostT('settings.plugin-manager.update-capabilities-removed')}</p>
-      <ul class="mndw-update-changes__removed">
-        {#each removed as line (line.text)}
-          <li>{line.text}</li>
-        {/each}
-      </ul>
+    {#if removed.length > 0 || events.removed.length > 0}
+      <div class="mndw-update-changes__part">
+        <p class="mndw-update-changes__label">{hostT('settings.plugin-manager.update-capabilities-removed')}</p>
+        {#if removed.length > 0}
+          <ul class="mndw-update-changes__removed">
+            {#each removed as line (line.text)}
+              <li>{line.text}</li>
+            {/each}
+          </ul>
+        {/if}
+        {#if events.removed.length > 0}
+          <div class="mndw-update-changes__events">
+            <p class="mndw-update-changes__events-title">{hostT('settings.plugin-manager.events-title')}</p>
+            <ul class="mndw-update-changes__events-removed">
+              {#each events.removed as line (line.key ?? line.topic)}
+                <li>{eventsLineText(line, hostT)}</li>
+              {/each}
+            </ul>
+          </div>
+        {/if}
+      </div>
     {/if}
   </section>
 {/if}
@@ -119,12 +185,26 @@ let hasChanges = $derived(hasFileOrSettingChanges || added.length > 0 || removed
   font: var(--mndw-type-body);
 }
 
+.mndw-update-changes__part,
+.mndw-update-changes__events {
+  display: grid;
+  gap: var(--mndw-space-1);
+}
+
+.mndw-update-changes__events {
+  margin-left: var(--mndw-space-3);
+  padding-left: var(--mndw-space-2);
+  border-left: 1px solid var(--mndw-border);
+}
+
 .mndw-update-changes__title,
-.mndw-update-changes__label {
+.mndw-update-changes__label,
+.mndw-update-changes__events-title {
   margin: 0;
 }
 
-.mndw-update-changes__label {
+.mndw-update-changes__label,
+.mndw-update-changes__events-title {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
 }
@@ -139,7 +219,9 @@ let hasChanges = $derived(hasFileOrSettingChanges || added.length > 0 || removed
 }
 
 .mndw-update-changes__added,
-.mndw-update-changes__removed {
+.mndw-update-changes__removed,
+.mndw-update-changes__events-added,
+.mndw-update-changes__events-removed {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);

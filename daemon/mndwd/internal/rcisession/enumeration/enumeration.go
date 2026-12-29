@@ -32,6 +32,10 @@ type Member struct {
 	IP                   string
 	FQDN                 string
 	MAC                  string
+	Parent               string
+	LinkType             string
+	SystemUptime         float64
+	HasSystemUptime      bool
 	FQDNCertificateValid bool
 	AuthTokenCapable     bool
 }
@@ -191,6 +195,10 @@ func ParseMembers(data []byte, logger *slog.Logger) ([]Member, error) {
 			IP:                   member.IP,
 			FQDN:                 member.FQDN,
 			MAC:                  member.MAC,
+			Parent:               member.Parent,
+			LinkType:             member.LinkType,
+			SystemUptime:         member.SystemUptime,
+			HasSystemUptime:      member.HasSystemUptime,
 			FQDNCertificateValid: member.FQDNCertificateValid,
 			AuthTokenCapable:     member.AuthTokenCapable(),
 		})

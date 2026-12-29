@@ -33,6 +33,14 @@ The local daemon listens on port `9090` by default. Vite serves the local UI on 
 `--ui-port` if either port is already in use. The local host proxies device RCI and authentication requests through
 the daemon, so use an address reachable from your computer.
 
+## Content security policy
+
+The host that `mndw dev` serves sends the same content security policy as `mndwd` on a device, so code that the browser
+would block there is blocked while you work: `eval`, scripts from other sites and `onclick="…"` attributes. The page may
+be opened as `localhost` or as `127.0.0.1`. There is no switch to turn the policy off. The browser console names each
+violation; the [content security policy guide](/guides/content-security-policy) lists what is blocked and what to write
+instead.
+
 ## Run system programs on the router
 
 A hosted backend (Lua or Nim) often starts system programs such as `traceroute`. Your computer may not have them, or
@@ -113,6 +121,31 @@ A scenario holds each output line with the delay before it and its stream, then 
 Delays include the network, so a recording carries a few milliseconds of jitter. A program outside `exec:` fails
 with `not_permitted` and is never started, so you cannot record "not found" with an undeclared name. To record it,
 declare a second name that does not exist on the router, record that name, then set `"program"` in the saved file.
+
+## Data between runs
+
+`mndw dev` keeps its data in the `.dev-data` folder inside the plugin folder: what the backend saved, what the plugin
+keeps in `ctx.storage.shared`, the menu, the palette, which plugins are on, the access you granted, and plugins you
+uploaded. The next run continues with it. To delete it and start clean:
+
+```sh
+npx mndw dev hello-widget --fresh
+```
+
+Git ignores the folder, and `mndw zip` does not pack it. Do not send it to others: it holds everything your backend
+saved and can hold the hardware addresses of devices in your network. The sign-in for background router access is
+not kept.
+
+Only one `mndw dev` can run for a plugin at a time.
+
+`ctx.storage.instance` is not in this folder. The browser keeps it for each address, so `localhost:5173` and
+`127.0.0.1:5173` have separate data, and `--fresh` does not delete it. `ctx.storage.shared` is in the folder, so it is
+the same on both addresses and `--fresh` deletes it.
+
+`--fresh` does not clear the values that the browser itself still holds from before mndw 0.9, when `ctx.storage.shared`
+lived in the browser (`localStorage` keys that start with `mndw:plugin:<name>:shared:`). The first time the host finds
+the device without shared data, it copies those values to the device, so after `--fresh` they can come back. To start
+with nothing, also clear the site data of the address in the browser.
 
 ## Reload behavior
 

@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 func extractedPayload[T any](t *testing.T, event *ExtractedEvent) T {
@@ -181,22 +181,6 @@ func TestExtractWiFiClient(t *testing.T) {
 			iface: "WifiMaster2/AccessPoint0",
 		},
 		{
-			name:  "extender join over the backhaul",
-			line:  wifiMonitorLine("WifiMaster1/Backhaul0", "had associated."),
-			topic: contractEvents.TopicMWSExtenderConnected,
-			iface: "WifiMaster1/Backhaul0",
-			band:  "5GHz",
-			link:  "wifi",
-		},
-		{
-			name:  "extender leave over the backhaul on the 2.4 GHz radio",
-			line:  wifiMonitorLine("WifiMaster0/Backhaul0", "had disassociated by AP (reason: x)."),
-			topic: contractEvents.TopicMWSExtenderDisconnected,
-			iface: "WifiMaster0/Backhaul0",
-			band:  "2.4GHz",
-			link:  "wifi",
-		},
-		{
 			name:  "other driver family and upper-case MAC",
 			line:  `Network::Interface::Rtk::WifiMonitor: "WifiMaster0/AccessPoint1": STA(AA:BB:CC:DD:EE:FF) had associated.`,
 			topic: contractEvents.TopicWifiClientJoin,
@@ -230,9 +214,9 @@ func TestExtractWiFiClient(t *testing.T) {
 
 			switch payload := result.Payload.(type) {
 			case contractEvents.WifiClientJoinPayload:
-				mac, iface, band = payload.MAC, payload.Iface, payload.Band
+				mac, iface, band = payload.MAC, deref(payload.Iface), payload.Band
 			case contractEvents.WifiClientLeavePayload:
-				mac, iface, band = payload.MAC, payload.Iface, payload.Band
+				mac, iface, band = payload.MAC, deref(payload.Iface), payload.Band
 			case contractEvents.MWSExtenderConnectedPayload:
 				mac, iface, band, link = payload.MAC, deref(payload.Iface), payload.Band, deref(payload.Link)
 			case contractEvents.MWSExtenderDisconnectedPayload:
@@ -253,6 +237,142 @@ func TestExtractWiFiClient(t *testing.T) {
 				t.Fatalf("band = %v, want %q", band, tc.band)
 			}
 		})
+	}
+}
+
+func TestParseBackhaulLineCapturedFormats(t *testing.T) {
+	cases := []struct {
+		name      string
+		line      string
+		connected bool
+		iface     string
+		band      string
+	}{
+		{
+			name:      "associated on 5 GHz",
+			line:      wifiMonitorLine("WifiMaster1/Backhaul0", "had associated (has FT caps)."),
+			connected: true,
+			iface:     "WifiMaster1/Backhaul0",
+			band:      "5GHz",
+		},
+		{
+			name:  "disassociated on 2.4 GHz",
+			line:  wifiMonitorLine("WifiMaster0/Backhaul0", "had disassociated by AP (reason: x)."),
+			iface: "WifiMaster0/Backhaul0",
+			band:  "2.4GHz",
+		},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			record := testParsed("ndm", test.line)
+			signal := ParseBackhaulLine(record)
+
+			if signal == nil {
+				t.Fatal("expected backhaul signal")
+			}
+
+			if signal.MAC != "aa:bb:cc:dd:ee:ff" || signal.Iface != test.iface || signal.Connected != test.connected {
+				t.Fatalf("signal = %#v", signal)
+			}
+
+			if test.band == "" && signal.Band != nil || test.band != "" && (signal.Band == nil || *signal.Band != test.band) {
+				t.Fatalf("band = %v, want %q", signal.Band, test.band)
+			}
+
+			extracted := extractBackhaul(record)
+
+			if extracted == nil {
+				t.Fatal("expected direct event before tracker wiring")
+			}
+
+			wantTopic := contractEvents.TopicMWSExtenderDisconnected
+
+			if test.connected {
+				wantTopic = contractEvents.TopicMWSExtenderConnected
+			}
+
+			if extracted.Topic != wantTopic {
+				t.Fatalf("topic = %q, want %q", extracted.Topic, wantTopic)
+			}
+		})
+	}
+}
+
+func TestExtractPortLinkCapturedFormats(t *testing.T) {
+	cases := []struct {
+		name  string
+		line  string
+		up    bool
+		iface string
+		speed int64
+	}{
+		{
+			name:  "switch port up",
+			line:  `Network::Interface::Switch: "GigabitEthernet0/0": switch link up at port 1 (100FD/AN).`,
+			up:    true,
+			iface: "GigabitEthernet0/0",
+			speed: 100,
+		},
+		{
+			name:  "switch port down",
+			line:  `Network::Interface::Switch: "GigabitEthernet0/0": switch link down at port 1.`,
+			iface: "GigabitEthernet0/0",
+		},
+		{
+			name:  "ethernet parent up",
+			line:  `Network::Interface::Ethernet: "GigabitEthernet0": link up (1000FD/AN).`,
+			up:    true,
+			iface: "GigabitEthernet0",
+			speed: 1000,
+		},
+		{
+			name:  "ethernet parent down",
+			line:  `Network::Interface::Ethernet: "GigabitEthernet0": link down.`,
+			iface: "GigabitEthernet0",
+		},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			result := extractPortLink(testParsed("ndm", test.line))
+
+			if result == nil {
+				t.Fatal("expected match")
+			}
+
+			payload, ok := result.Payload.(portLogPayload)
+
+			if !ok || payload.Iface != test.iface || payload.Up != test.up {
+				t.Fatalf("payload = %#v", result.Payload)
+			}
+
+			if test.speed == 0 && payload.Speed != nil || test.speed != 0 && (payload.Speed == nil || *payload.Speed != test.speed) {
+				t.Fatalf("speed = %v, want %d", payload.Speed, test.speed)
+			}
+		})
+	}
+}
+
+func TestPortExtractorsIgnoreLayerKernelAndKnownHostsLines(t *testing.T) {
+	lines := []string{
+		`Network::Interface::Base: "GigabitEthernet0": changed "link" layer state to "running".`,
+		`br0: port 5(eth2.1) entered forwarding state`,
+		`Core::KnownHosts: host state updated for a masked entry`,
+	}
+
+	for _, line := range lines {
+		record := testParsed("ndm", line)
+
+		for _, extractor := range DefaultExtractors() {
+			if result := extractor(record); result != nil {
+				t.Errorf("matched non-event line %q with topic %s", line, result.Topic)
+			}
+		}
+	}
+
+	if extractPortLink(testParsed("kernel", `Network::Interface::Ethernet: "GigabitEthernet0": link up (100FD/AN).`)) != nil {
+		t.Fatal("matched port-like text from kernel ident")
 	}
 }
 

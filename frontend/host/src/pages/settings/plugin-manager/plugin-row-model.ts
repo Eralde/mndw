@@ -55,6 +55,32 @@ function unavailableStatus(
   return {kind: 'enabled', tone: 'running'};
 }
 
+/**
+ * Whether a service plugin has no running backend to hear the delete. Off, crashed/stopped, back-off, blocked,
+ * waiting for a slot and incompatible have no backend process for `remove`. `starting` is counted as running because
+ * the process may exist and a delete interrupts the start with the delete's reason, `remove`; `maintenance` may also
+ * leave the process running and is not claimed stopped. An `exec` backend runs per request and a plugin without a
+ * backend has no process, so neither gets the warning.
+ */
+export function serviceBackendNotRunning(item: PluginListEntry): boolean {
+  if (item.review?.kind !== 'service') {
+    return false;
+  }
+
+  if (!item.enabled) {
+    return true;
+  }
+
+  const state = item.runtime?.state;
+
+  return state !== undefined && state !== 'ready' && state !== 'starting' && state !== 'maintenance';
+}
+
+/** Whether the manifest declares a removal script; the daemon runs it when the plugin is deleted with its data. */
+export function declaresRemoveScript(item: PluginListEntry): boolean {
+  return (item.review?.removeCommand ?? '') !== '';
+}
+
 /** Why the controller token cannot serve a persistent-RCI plugin right now. */
 export type ControllerTokenIssue = 'rejected' | 'missing';
 
@@ -204,14 +230,50 @@ export function backendStopDetails(item: PluginListEntry, shownError?: string): 
   return Object.keys(details).length > 0 ? details : undefined;
 }
 
+/**
+ * The yank reason comes from the repository's index, so control and bidi characters could make the line read as
+ * something else; they are dropped at display time.
+ */
+const DISPLAY_CONTROLS = /[\p{Cc}\p{Cf}\u2028\u2029]/gu;
+
+/** What the row says when the repository withdrew the installed version. */
+export interface WithdrawnView {
+  version: string;
+  reason: string;
+  security: boolean;
+  /** The version the repository offers instead; absent when there is none yet. */
+  newerVersion: string | undefined;
+}
+
+/** `undefined` when the repository did not withdraw the installed version. */
+export function withdrawnView(item: PluginListEntry): WithdrawnView | undefined {
+  if (item.withdrawn === undefined) {
+    return undefined;
+  }
+
+  const reason = item.withdrawn.reason.replace(DISPLAY_CONTROLS, '').trim();
+
+  return {
+    version: item.version,
+    reason: reason === '' ? '—' : reason,
+    security: item.withdrawn.security,
+    newerVersion: item.repositoryUpdate?.version,
+  };
+}
+
 /** Everything a plugin row shows, computed once by the list so filtering and sorting use the same facts. */
 export interface PluginRowModel {
   item: PluginListEntry;
   label: string;
   description: string | undefined;
+  /** Plain text from the plugin shown in the delete dialog; never rendered as HTML. */
+  removalNote: string | undefined;
   backendSummary: string[];
   versionWarnings: PluginVersionMismatch[];
   sdkMajorWarning: string | undefined;
+  /** The version the repository offers for this plugin; the row's "Update to" button installs it. */
+  updateVersion: string | undefined;
+  withdrawn: WithdrawnView | undefined;
   row: PluginRowState | undefined;
   busy: boolean;
   showLoadFailure: boolean;

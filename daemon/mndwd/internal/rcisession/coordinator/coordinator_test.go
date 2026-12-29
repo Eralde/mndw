@@ -149,6 +149,98 @@ func TestReconcileSocketsClosesWhenTokenlessDisabled(t *testing.T) {
 	}
 }
 
+func TestReconcileSocketsRetainsOnlyAnInFlightRemoval(t *testing.T) {
+	newAssembly := func(t *testing.T) (*Coordinator, *backend.RuntimePaths) {
+		t.Helper()
+
+		assembly, _ := newSocketAssemblyWithServiceConfig(t, rcisession.ServiceConfig{
+			AuthModeSource: &coordinatorAuthModeSource{mode: rcisession.AuthModeNone},
+			EnabledStore:   &coordinatorEnabledStore{enabled: true, set: true},
+		})
+		paths, err := backend.NewRuntimePaths(assembly.runtimeRoot, "demo")
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := os.Stat(paths.RCISessionSocket); err != nil {
+			t.Fatalf("initial RCI socket is absent: %v", err)
+		}
+
+		return assembly, &paths
+	}
+
+	t.Run("ordinary disabled plugin closes immediately", func(t *testing.T) {
+		assembly, paths := newAssembly(t)
+
+		if err := assembly.store.Mutate(func(st *state.State) error {
+			st.Plugins["demo"].Enabled = false
+
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		assembly.ReconcileSockets()
+
+		if _, err := os.Stat(paths.RCISessionSocket); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("ordinary disabled plugin socket = %v, want absent", err)
+		}
+	})
+
+	t.Run("delete retains socket and original grants until completion", func(t *testing.T) {
+		assembly, paths := newAssembly(t)
+
+		assembly.registry.BeginRemoval("demo")
+
+		if err := assembly.store.Mutate(func(st *state.State) error {
+			st.Plugins["demo"].Enabled = false
+			st.Plugins["demo"].RemovalPending = true
+
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		assembly.ReconcileSockets()
+
+		if _, err := os.Stat(paths.RCISessionSocket); err != nil {
+			t.Fatalf("removal-pending plugin socket closed during cleanup: %v", err)
+		}
+
+		if !assembly.store.HasCapabilityGrant("demo", manifest.PersistentRCISessionWriteCapability) {
+			t.Fatal("write grant disappeared before delete cleanup completed")
+		}
+
+		if err := assembly.store.Mutate(func(st *state.State) error {
+			delete(st.Plugins, "demo")
+			delete(st.CapabilityGrants, "demo")
+
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+
+		assembly.ReconcileSockets()
+
+		if _, err := os.Stat(paths.RCISessionSocket); err != nil {
+			t.Fatalf("socket closed before delete completion: %v", err)
+		}
+
+		retained, ok := assembly.registry.PersistentRCIGrantsForRemoval("demo")
+
+		if !ok || !retained.CanRead || !retained.CanWrite {
+			t.Fatalf("retained grants = %#v, %t, want read/write", retained, ok)
+		}
+
+		assembly.registry.EndRemoval("demo")
+		assembly.ReconcileSockets()
+
+		if _, err := os.Stat(paths.RCISessionSocket); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("socket after delete completion = %v, want absent", err)
+		}
+	})
+}
+
 func TestTickDetectsUnknownAuthModeOutsideLock(t *testing.T) {
 	source := &coordinatorAuthModeSource{mode: rcisession.AuthModeUnknown}
 	manager := sessionmanager.New(sessionmanager.Options{})
@@ -231,6 +323,144 @@ func TestExtenderUnauthorizedPokesImmediateReestablishment(t *testing.T) {
 		t.Fatalf("establishment calls after extender 401 = %d, want at least %d", got, initialCalls+1)
 	}
 
+}
+
+func TestRequestEnumerationReadsWithoutHeartbeatOrCanceling(t *testing.T) {
+	member := reconnectTestMember("node", "192.0.2.1")
+	member.MAC = "aa:bb:cc:dd:ee:01"
+	member.Name = "Mesh Node"
+	source := newCoordinatorLoopSource(member)
+	enumerator := enumeration.NewCache(source, time.Hour, time.Now)
+	manager := sessionmanager.New(sessionmanager.Options{})
+
+	manager.ApplyEnumeration([]enumeration.Member{member})
+
+	_, generation, ok := manager.BeginEstablishment("node", manager.Epoch())
+
+	if !ok {
+		t.Fatal("BeginEstablishment() did not start")
+	}
+
+	jar, err := cookiejar.New(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var heartbeatRequests atomic.Int32
+	client := &http.Client{Transport: testCoordinatorRoundTripper(func(*http.Request) (*http.Response, error) {
+		heartbeatRequests.Add(1)
+
+		return &http.Response{StatusCode: http.StatusOK, Header: make(http.Header), Body: io.NopCloser(strings.NewReader("[]"))}, nil
+	})}
+
+	if !manager.CommitEstablishment("node", generation, sessionmanager.Candidate{BaseURL: "https://node.keenetic.io", Jar: jar, Client: client}) {
+		t.Fatal("CommitEstablishment() did not commit")
+	}
+
+	service := newCoordinatorService(t, rcisession.ServiceConfig{
+		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
+		Manager:    manager,
+		Enumerator: enumerator,
+	})
+	assembly := New(Config{Service: service, Heartbeat: heartbeat.Probe{Timeout: time.Second}, ReconnectInterval: time.Hour})
+
+	assembly.Start()
+
+	defer assembly.Close()
+
+	first := waitForCoordinatorRead(t, source)
+
+	assembly.RequestEnumeration()
+
+	if err := first.ctx.Err(); err != nil {
+		t.Fatalf("RequestEnumeration() canceled read 1: %v", err)
+	}
+
+	close(source.releaseFirst)
+
+	second := waitForCoordinatorRead(t, source)
+
+	if second.number != 2 {
+		t.Fatalf("request read number = %d, want 2", second.number)
+	}
+
+	if got := heartbeatRequests.Load(); got != 1 {
+		t.Fatalf("heartbeats before request read 2 = %d, want 1 from initial tick", got)
+	}
+
+	assembly.RequestEnumeration()
+
+	if err := second.ctx.Err(); err != nil {
+		t.Fatalf("RequestEnumeration() canceled read 2: %v", err)
+	}
+
+	close(source.releaseSecond)
+
+	third := waitForCoordinatorRead(t, source)
+
+	if third.number != 3 {
+		t.Fatalf("request read number = %d, want 3", third.number)
+	}
+
+	if got := heartbeatRequests.Load(); got != 1 {
+		t.Fatalf("heartbeats after member-only request = %d, want 1", got)
+	}
+
+	if got := source.maxActive.Load(); got != 1 {
+		t.Fatalf("overlapping member reads = %d, want 1", got)
+	}
+}
+
+func TestPokeCancelsAnInProgressEnumerationWithoutWaiting(t *testing.T) {
+	source := &cancelableEnumerationSource{
+		firstReadStarted:  make(chan context.Context, 1),
+		secondReadStarted: make(chan struct{}, 1),
+		thirdReadStarted:  make(chan struct{}, 1),
+	}
+	enumerator := enumeration.NewCache(source, time.Hour, time.Now)
+	service := newCoordinatorService(t, rcisession.ServiceConfig{
+		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
+		Enumerator: enumerator,
+	})
+	assembly := New(Config{Service: service, ReconnectInterval: time.Hour})
+
+	assembly.Start()
+
+	defer assembly.Close()
+
+	readContext := waitForContext(t, source.firstReadStarted)
+	poked := make(chan struct{})
+
+	go func() {
+		assembly.Poke()
+		close(poked)
+	}()
+
+	select {
+	case <-poked:
+	case <-time.After(time.Second):
+		t.Fatal("Poke() waited for the in-progress member read")
+	}
+
+	if err := readContext.Err(); err != context.Canceled {
+		t.Fatalf("in-progress member read error = %v, want context.Canceled", err)
+	}
+
+	select {
+	case <-source.secondReadStarted:
+	case <-time.After(time.Second):
+		t.Fatal("queued poke did not start a fresh member read")
+	}
+
+	waitForCoordinatorIdle(t, assembly)
+
+	assembly.Poke()
+
+	select {
+	case <-source.thirdReadStarted:
+	case <-time.After(time.Second):
+		t.Fatal("second poke did not start a third member read")
+	}
 }
 
 func TestReconnectPassSeesOfflineMemberReturnWithoutHeartbeats(t *testing.T) {
@@ -574,6 +804,119 @@ type reconnectTestEnumerator struct {
 	members       []enumeration.Member
 	lists         atomic.Int32
 	invalidations atomic.Int32
+}
+
+type coordinatorLoopRead struct {
+	number int32
+	ctx    context.Context
+}
+
+type coordinatorLoopSource struct {
+	members       []enumeration.Member
+	started       chan coordinatorLoopRead
+	releaseFirst  chan struct{}
+	releaseSecond chan struct{}
+	lists         atomic.Int32
+	active        atomic.Int32
+	maxActive     atomic.Int32
+}
+
+func newCoordinatorLoopSource(member enumeration.Member) *coordinatorLoopSource {
+	return &coordinatorLoopSource{
+		members:       []enumeration.Member{member},
+		started:       make(chan coordinatorLoopRead, 4),
+		releaseFirst:  make(chan struct{}),
+		releaseSecond: make(chan struct{}),
+	}
+}
+
+func (e *coordinatorLoopSource) Enumerate(ctx context.Context) ([]enumeration.Member, error) {
+	number := e.lists.Add(1)
+	active := e.active.Add(1)
+
+	defer e.active.Add(-1)
+
+	for maximum := e.maxActive.Load(); active > maximum; maximum = e.maxActive.Load() {
+		if e.maxActive.CompareAndSwap(maximum, active) {
+			break
+		}
+	}
+
+	e.started <- coordinatorLoopRead{number: number, ctx: ctx}
+
+	var release <-chan struct{}
+
+	switch number {
+	case 1:
+		release = e.releaseFirst
+	case 2:
+		release = e.releaseSecond
+	}
+
+	if release != nil {
+		select {
+		case <-release:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
+
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	return append([]enumeration.Member(nil), e.members...), nil
+}
+
+type cancelableEnumerationSource struct {
+	calls             atomic.Int32
+	firstReadStarted  chan context.Context
+	secondReadStarted chan struct{}
+	thirdReadStarted  chan struct{}
+}
+
+func (s *cancelableEnumerationSource) Enumerate(ctx context.Context) ([]enumeration.Member, error) {
+	if s.calls.Add(1) == 1 {
+		s.firstReadStarted <- ctx
+
+		<-ctx.Done()
+
+		return nil, ctx.Err()
+	}
+
+	if s.calls.Load() == 2 {
+		s.secondReadStarted <- struct{}{}
+	} else {
+		s.thirdReadStarted <- struct{}{}
+	}
+
+	return []enumeration.Member{}, nil
+}
+
+func waitForCoordinatorRead(t *testing.T, source *coordinatorLoopSource) coordinatorLoopRead {
+	t.Helper()
+
+	select {
+	case read := <-source.started:
+		return read
+	case <-time.After(time.Second):
+		t.Fatal("coordinator did not start member read")
+
+		return coordinatorLoopRead{}
+	}
+}
+
+func waitForContext(t *testing.T, contexts <-chan context.Context) context.Context {
+	t.Helper()
+
+	select {
+	case ctx := <-contexts:
+		return ctx
+	case <-time.After(time.Second):
+		t.Fatal("enumeration source did not receive a context")
+
+		return nil
+	}
 }
 
 func (e *reconnectTestEnumerator) List(ctx context.Context) ([]enumeration.Member, error) {

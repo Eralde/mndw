@@ -10,6 +10,7 @@ import {runDev} from './dev.js';
 import {CliError} from './errors.js';
 import {ZIP_TARGET_CHOICES, parseZipTargets} from './go-target.js';
 import {validatePluginCatalogs} from './i18n-validator.js';
+import {validateRemoveCommandSource} from './remove-command.js';
 import {validatePluginCss} from './css-scope-validator.js';
 import {readManifest} from './manifest.js';
 import {buildPluginStyles, packPlugin} from './pack.js';
@@ -36,6 +37,7 @@ interface DevCommandOptions {
   readonly hostDevice?: string;
   readonly uiPort?: number;
   readonly prebuiltHost?: boolean;
+  readonly fresh?: boolean;
   readonly ssh?: string;
   readonly record?: string;
 }
@@ -128,6 +130,7 @@ export function createProgram(): Command {
     .addOption(new Option('--prebuilt-host', 'use the packaged dev host').hideHelp())
     .option('--ssh <user@router[:port]>', 'run the backend\'s system programs on the router (needs key-based SSH)')
     .option('--record <program>', 'with --ssh, save each run of <program> as a scenario in test/scenarios/')
+    .option('--fresh', 'delete the data kept from earlier runs of this plugin first')
     .action(async (pluginDir: string, options: DevCommandOptions) => {
       if (options.addr !== undefined && options.hostDevice !== undefined && options.addr !== options.hostDevice) {
         throw new CliError('--addr and --host-device cannot be used with different values');
@@ -141,6 +144,7 @@ export function createProgram(): Command {
           addr: options.addr ?? options.hostDevice,
           uiPort: options.uiPort,
           prebuiltHost: options.prebuiltHost,
+          fresh: options.fresh,
           ssh: options.ssh,
           record: options.record,
         },
@@ -179,6 +183,8 @@ export function createProgram(): Command {
         rethrowManifestError(pluginDir, error);
       }
 
+      const removeWarnings = validateRemoveCommandSource(resolvePluginDir(pluginDir), result.manifest);
+
       const catalogWarnings = validatePluginCatalogs(
         resolvePluginDir(pluginDir),
         result.manifest,
@@ -187,13 +193,17 @@ export function createProgram(): Command {
         },
       );
 
-      for (const warning of [...result.warnings, ...catalogWarnings]) {
+      for (const warning of [...result.warnings, ...removeWarnings, ...catalogWarnings]) {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 
       const styles = await buildPluginStyles(pluginDir);
 
       for (const warning of validatePluginCss(resolvePluginDir(pluginDir), result.manifest.name, styles.css)) {
+        process.stdout.write(`Warning: ${warning}\n`);
+      }
+
+      for (const warning of [...styles.importWarnings, ...styles.scriptWarnings]) {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 
@@ -256,6 +266,14 @@ export function createProgram(): Command {
         const name = result.archives[0]?.pack.manifest.name ?? pluginDir;
 
         process.stdout.write(`Note: --target ignored: ${name} has no backend build script\n`);
+      }
+
+      const warnings = [
+        ...new Set(result.archives.flatMap((archive) => archive.pack.warnings ?? [])),
+      ];
+
+      for (const warning of warnings) {
+        process.stdout.write(`Warning: ${warning}\n`);
       }
 
       for (const archive of result.archives) {

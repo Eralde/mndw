@@ -29,11 +29,18 @@ export interface WakeActionView {
   onWake: () => void;
 }
 
+export interface ClientOpenView {
+  ariaLabel: string;
+  onOpen: () => void;
+}
+
 export interface ClientNameView {
   displayName: string;
   link: LinkStatusView;
   /** Present on offline rows only. */
   wake?: WakeActionView;
+  /** Present when the host can open client settings. */
+  open?: ClientOpenView;
 }
 
 export interface WirelessConnectionView {

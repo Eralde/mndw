@@ -35,6 +35,10 @@
     "./dev-proxies": {
       "types": "./src/dev-proxies.ts",
       "default": "./src/dev-proxies.ts"
+    },
+    "./content-security-policy": {
+      "types": "./src/content-security-policy.ts",
+      "default": "./src/content-security-policy.ts"
     }
   },
   "scripts": {

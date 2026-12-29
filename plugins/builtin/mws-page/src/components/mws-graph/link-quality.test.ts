@@ -2,10 +2,9 @@ import {createTestI18n} from '@mndw/sdk/testing';
 import {describe, expect, it} from 'vitest';
 import enCatalog from '../../../i18n/en.json';
 import ruCatalog from '../../../i18n/ru.json';
-import {normalizeMembers} from '../../api/normalize';
 import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
 import type {MwsNode} from '../../domain/mws/mws.types';
-import {loadFixture} from '../../fixtures/load';
+import {fixtureMwsNodes} from '../../test-support/mws-data-test-support';
 import {
   DEFAULT_RSSI_THRESHOLDS,
   backhaulRadio,
@@ -114,21 +113,15 @@ describe('link quality', () => {
   });
 
   it('derives the backhaul radio from the interface name', () => {
-    expect(backhaulRadio({ap: 'WifiMaster1/Backhaul0', uplink: 'WifiMaster1/WifiStation0'} as MwsNode['backhaul']))
-      .toBe('WifiMaster1');
-    expect(backhaulRadio({ap: null, uplink: 'WifiMaster0/WifiStation0'} as MwsNode['backhaul'])).toBe('WifiMaster0');
-    expect(backhaulRadio({ap: null, uplink: 'GigabitEthernet1', speed: '1000'} as MwsNode['backhaul'])).toBeNull();
-    expect(backhaulRadio({ap: null, uplink: null, speed: '1000'} as MwsNode['backhaul'])).toBeNull();
+    expect(backhaulRadio({ap: 'WifiMaster1/Backhaul0'} as MwsNode['backhaul'])).toBe('WifiMaster1');
+    expect(backhaulRadio({ap: 'WifiMaster0/Backhaul0'} as MwsNode['backhaul'])).toBe('WifiMaster0');
+    expect(backhaulRadio({ap: null, speed: '1000'} as MwsNode['backhaul'])).toBeNull();
+    expect(backhaulRadio({ap: ''} as MwsNode['backhaul'])).toBeNull();
     expect(backhaulRadio(null)).toBeNull();
   });
 
   it('reads the backhaul radio of a real wireless member record', () => {
-    interface MemberBody {
-      readonly show: {readonly mws: {readonly member: unknown}};
-    }
-
-    const body = loadFixture<readonly MemberBody[]>('show-mws-member-wireless.json');
-    const member = normalizeMembers(body[0]?.show.mws.member)[0];
+    const member = fixtureMwsNodes('show-mws-member-wireless.json')[0];
 
     expect(backhaulRadio(member?.backhaul ?? null)).toBe('WifiMaster1');
   });

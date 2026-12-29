@@ -2,7 +2,13 @@ import type {OverlayService} from '@mndw/sdk';
 import {type MgmtClient, createMgmtClient} from './services/mgmt-client.js';
 import {type PaletteService, createPaletteService} from './services/palette.service.js';
 import {type MenuStore, createMenuStore} from './layout/menu/menu-store.svelte.js';
-import {type PluginCatalogService, createPluginCatalogService} from './services/plugin-catalog.service.js';
+import {
+  type PluginCatalogService,
+  createPluginCatalogService,
+  getPluginListPresentation,
+  getPluginManifestPresentation,
+} from './services/plugin-catalog.service.js';
+import {PluginSharedStorageService} from './services/plugin-shared-storage.js';
 import {type LocaleService, createLocaleService} from './services/locale.service.svelte.js';
 import {type OpkgClient, createOpkgClient} from './services/opkg-client.js';
 import {type ServiceClient, createServiceClient} from './services/service-client.js';
@@ -15,6 +21,8 @@ import {
 import {type RciService, createRciService} from './services/rci.service.js';
 import {type InterfacesService, createInterfacesService} from './services/interfaces/interfaces.service.js';
 import {type PoliciesService, createPoliciesService} from './services/domain/policies/policies.service.js';
+import {type ClientsService, createClientsService} from './services/domain/clients/clients.service.js';
+import {type MwsService, createMwsService} from './services/domain/mws/mws.service.js';
 import {type TelemetryService, createTelemetryService} from './services/telemetry.service.js';
 import {
   type EventStreamService,
@@ -39,6 +47,7 @@ import {type AppRouterService, createAppRouterService} from './router/create-app
 import {type SessionExpiry, createSessionExpiry} from './services/session-expiry.js';
 import type {RestClientOptions} from './services/rest.js';
 import {syncPlugins} from './runtime/plugin-loader.js';
+import {onResetToLogin} from './state/app.svelte.js';
 import {getPluginListSnapshot} from './runtime/plugin-load-state.svelte.js';
 import {dismissPluginReloadHint, showPluginReloadHint} from './runtime/plugin-reload-hint.js';
 import {HOST_VERSION} from './services/host-version.js';
@@ -73,6 +82,8 @@ export interface HostServices {
   rci: RciService;
   interfaces: InterfacesService;
   policies: PoliciesService;
+  clients: ClientsService;
+  mws: MwsService;
   telemetry: TelemetryService;
   telemetryGathering: TelemetryGatheringService;
   eventStream: EventStreamService;
@@ -85,6 +96,8 @@ export interface HostServices {
   overlay: OverlayService;
   hostOverlay: OverlayService;
   toast: ToastStore;
+  /** The shared data of plugins (`ctx.storage.shared`), kept on the device. */
+  sharedStorage: PluginSharedStorageService;
 }
 
 function createRouterWithLeaveGuards(hostOverlay: OverlayService): {
@@ -151,7 +164,34 @@ export function createHostServices(env: HostEnv = {}): HostServices {
   const menu = createMenuStore({mgmtClient, registry, toast, storage: env.storage});
   const rci = createRciService();
   const interfaces = createInterfacesService({rci: rci.driver});
-  const policies = createPoliciesService({rci: rci.driver, interfaces});
+  const mws = createMwsService({rci: rci.driver, document: env.document});
+  const clients = createClientsService({rci: rci.driver, mws, document: env.document});
+  // Both services write a client's `ip hotspot host` row; the saved configuration can lag behind either.
+  const policies = createPoliciesService({
+    rci: rci.driver,
+    interfaces,
+    onHostBound: (mac, choice) => clients.accessWrittenElsewhere(mac, choice),
+  });
+
+  const sharedStorage = new PluginSharedStorageService({
+    mgmtClient,
+    toast,
+    labelOf: (name) => {
+      const loaded = registry.get(name);
+
+      if (loaded !== undefined) {
+        return getPluginManifestPresentation(loaded.entry, loaded.catalog, locale.getLocale()).label;
+      }
+
+      // A plugin that is off is not loaded, but the list carries its translated names.
+      const listed = getPluginListSnapshot()?.find((entry) => entry.name === name);
+
+      return listed === undefined ? name : getPluginListPresentation(listed, locale.getLocale()).label;
+    },
+  });
+
+  // The data of the next login starts from the device, whichever way the app went back to the login form.
+  onResetToLogin(() => sharedStorage.reset());
 
   const runtimeEvents = createHostRuntimeEventsService({
     eventStream,
@@ -181,6 +221,8 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     rci,
     interfaces,
     policies,
+    clients,
+    mws,
     telemetry: createTelemetryService(fetchImpl),
     telemetryGathering: createTelemetryGatheringService({
       getTelemetry: () => mgmtClient.getTelemetry(),
@@ -197,5 +239,6 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     overlay: uiOverlay,
     hostOverlay,
     toast,
+    sharedStorage,
   });
 }

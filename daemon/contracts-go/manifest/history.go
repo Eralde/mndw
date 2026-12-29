@@ -9,7 +9,7 @@ import (
 	"slices"
 	"unicode/utf8"
 
-	wire "mndw.local/contracts/manifest/internal/wire"
+	wire "github.com/eralde/mndw/daemon/contracts-go/manifest/internal/wire"
 )
 
 // HistoryKind is the kind of one declared history series.

@@ -13,6 +13,8 @@ const (
 	DeclarationsEnv = "MNDW_HOST_DECLARATIONS"
 	// ShutdownReasonFileEnv names the daemon-owned file that carries a service's stop reason.
 	ShutdownReasonFileEnv = "MNDW_BACKEND_SHUTDOWN_REASON_FILE"
+	// RemovalShutdownHookTimeoutEnv carries the daemon's remove-only host hook limit.
+	RemovalShutdownHookTimeoutEnv = "MNDW_PLUGIN_REMOVAL_SHUTDOWN_HOOK_TIMEOUT"
 	// DevExecSSHEnv names the setting of the remote runner under `mndw dev --ssh`.
 	DevExecSSHEnv = "MNDW_DEV_EXEC_SSH"
 )

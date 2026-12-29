@@ -2,20 +2,31 @@ import {flushSync, mount, unmount} from 'svelte';
 import {afterEach, expect, it, vi} from 'vitest';
 import {computeTooltipCoords} from '@mndw/ui';
 import {
+  type Client,
+  ClientsReadError,
+  type ClientsSnapshot,
+  type ClientsState,
   type DeviceInfo,
   type InterfaceApplyResult,
   type InterfaceReplies,
   InterfaceWriteError,
+  type PluginClients,
   type PluginInstance,
   type RciQuery,
   type Switchports,
 } from '@mndw/sdk';
-import {createTestI18n, createTestInterfaceReplies, createTestPluginContext} from '@mndw/sdk/testing';
+import {
+  type TestClients,
+  type TestClientsOptions,
+  createTestI18n,
+  createTestInterfaceReplies,
+  createTestPluginContext,
+} from '@mndw/sdk/testing';
 import messages from '../i18n/en.json';
 import ruMessages from '../i18n/ru.json';
 import manifest from '../manifest.json';
 import countersReply from './fixtures/counters.json';
-import deviceListCapture from './fixtures/show-device-list.sanitized.json';
+import extenderFixture from './fixtures/interfaces.extender.json';
 import interfacesFixture from './fixtures/interfaces.KN-4310.json';
 import switchportsFixture from './fixtures/switchports.json';
 import portColumnSource from './components/PortColumn.svelte?raw';
@@ -30,14 +41,11 @@ interface RciState {
   show: Record<string, RciReply>;
   /** `show sc interface`, keyed by interface id. */
   sc: Record<string, RciReply>;
+  /** `show sc interface ipoe`; the device has none outside router mode. */
+  ipoe: Record<string, RciReply>;
+  mode: string;
   counters: Record<string, RciReply>;
   capabilities: Record<string, RciReply>;
-  hotspot: RciReply;
-  /** The reply to the `show device-list` probe: the firmware has no such command unless a test says so. */
-  probe: RciReply;
-  /** Fails every request that carries the probe; the other requests keep answering. */
-  probeFails: boolean;
-  deviceList: RciReply;
   fail: boolean;
 }
 
@@ -115,12 +123,10 @@ function defaultState(switchports: Switchports): RciState {
   return {
     show: structuredClone(interfacesFixture.show) as Record<string, RciReply>,
     sc: structuredClone(interfacesFixture.sc) as Record<string, RciReply>,
+    ipoe: {},
+    mode: 'router',
     counters: counterMap,
     capabilities: capabilityMap,
-    hotspot: {host: []},
-    probe: {found: false},
-    probeFails: false,
-    deviceList: {host: []},
     fail: false,
   };
 }
@@ -164,7 +170,8 @@ function interfaceReplies(state: RciState): InterfaceReplies {
   return createTestInterfaceReplies({
     show: structuredClone(state.show),
     sc: structuredClone(state.sc),
-    ipoe: {},
+    ipoe: structuredClone(state.ipoe),
+    mode: state.mode,
   });
 }
 
@@ -180,15 +187,77 @@ function replyFor(query: RciQuery, state: RciState): unknown {
       return state.counters[name] ?? {};
     case 'show.interface.ethernet.capabilities':
       return state.capabilities[name] ?? {};
-    case 'show.ip.hotspot':
-      return state.hotspot;
-    case 'probe':
-      return state.probe;
-    case 'show.device-list':
-      return state.deviceList;
     default:
       return {};
   }
+}
+
+function makeClient(overrides: Partial<Client> = {}): Client {
+  return {
+    mac: '02:00:00:00:00:01',
+    macKind: 'random',
+    name: 'Device',
+    hostname: null,
+    displayName: 'Device',
+    registered: true,
+    ipv4: null,
+    ipv6: [],
+    segment: null,
+    online: true,
+    link: {kind: 'wired', node: {kind: 'controller'}, port: '4', speed: 1000},
+    uptime: null,
+    firstSeen: null,
+    lastSeen: null,
+    traffic: null,
+    lastLink: null,
+    ...overrides,
+  };
+}
+
+function clientsSnapshot(
+  clients: readonly Client[] = [],
+  extenders: readonly Client[] = [],
+): ClientsSnapshot {
+  return {clients, extenders, source: 'device-list', issues: [], memory: 'unavailable', readAt: 0};
+}
+
+function wrapClients(
+  fake: TestClients,
+  watchIntervals: (number | undefined)[],
+  watchers: {count: number},
+): PluginClients {
+  const source = fake.source;
+
+  return {
+    ...source,
+    watch: (options) => {
+      watchIntervals.push(options?.intervalMs);
+
+      const inner = source.watch(options);
+
+      return {
+        subscribe: (next: (state: ClientsState) => void) => {
+          watchers.count += 1;
+
+          let active = true;
+          const subscription = inner.subscribe(next);
+
+          return {
+            unsubscribe: () => {
+              if (!active) {
+                return;
+              }
+
+              active = false;
+              watchers.count -= 1;
+
+              subscription.unsubscribe();
+            },
+          };
+        },
+      } as unknown as ReturnType<PluginClients['watch']>;
+    },
+  };
 }
 
 interface SubscriberLike<T> {
@@ -237,18 +306,21 @@ interface HarnessOptions {
   readonly apply?: (queries: readonly RciQuery[], publish: () => InterfaceReplies) => Promise<InterfaceApplyResult>;
   readonly storedSettings?: unknown;
   readonly useInstance?: boolean;
+  readonly clients?: TestClientsOptions | false;
 }
 
 async function createHarness(options: HarnessOptions = {}) {
   const switchports = options.switchports ?? inventory();
   const state = options.state ?? defaultState(switchports);
   const batches: RciQuery[][] = [];
+  const watchIntervals: (number | undefined)[] = [];
+  const watchers = {count: 0};
   const queue = vi.fn((request: RciQuery | RciQuery[]) => {
     const list = Array.isArray(request) ? request : [request];
 
     batches.push(list);
 
-    if (state.fail || (state.probeFails && list.some((query) => query.path === 'probe'))) {
+    if (state.fail) {
       return failingObservable();
     }
 
@@ -282,14 +354,29 @@ async function createHarness(options: HarnessOptions = {}) {
 
     return {kind: 'written', replies: publish()};
   };
+  const clientsOption = options.clients === undefined
+    ? {snapshot: clientsSnapshot()}
+    : options.clients;
   const fixture = createTestPluginContext({
     i18n,
     device: {
       info: deviceInfo(switchports, options.components),
       rci: {queue: queue as never},
       interfaces: {replies: interfaceReplies(state), apply},
+      ...(clientsOption === false ? {domain: false} : {domain: {clients: clientsOption}}),
     },
   });
+  const currentClients = fixture.clients;
+  const context = currentClients === undefined ? fixture.context : {
+    ...fixture.context,
+    device: {
+      ...fixture.context.device,
+      domain: {
+        ...fixture.context.device.domain,
+        clients: wrapClients(currentClients, watchIntervals, watchers),
+      },
+    },
+  };
 
   setReplies = (replies) => fixture.interfaces.setReplies(replies);
 
@@ -303,9 +390,9 @@ async function createHarness(options: HarnessOptions = {}) {
 
   const app: ReturnType<typeof mount> | undefined = options.useInstance === true
     ? undefined
-    : mount(PortsWidget, {target, props: {context: fixture.context}});
+    : mount(PortsWidget, {target, props: {context}});
   const instance: PluginInstance | undefined = options.useInstance === true
-    ? createInstance(target, fixture.context)
+    ? createInstance(target, context)
     : undefined;
 
   await flush();
@@ -313,6 +400,7 @@ async function createHarness(options: HarnessOptions = {}) {
   return {
     app,
     batches,
+    clients: currentClients,
     close: async (): Promise<void> => {
       if (instance !== undefined) {
         await instance.unmount();
@@ -329,6 +417,10 @@ async function createHarness(options: HarnessOptions = {}) {
     publish,
     state,
     target,
+    get activeWatchers(): number {
+      return watchers.count;
+    },
+    watchIntervals,
   };
 }
 
@@ -388,7 +480,7 @@ it('keeps a DSL port visible and idle when firmware has no DSL component', async
     expect(icon?.hasAttribute('disabled')).toBe(true);
     expect(rename?.disabled).toBe(true);
     expect(harness.target.querySelector('[role="status"].stale')).toBeNull();
-    expect(harness.batches.flat().some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+    expect(harness.watchIntervals).toEqual([]);
 
     harness.i18n.setLocale('ru', ruMessages);
     await flush();
@@ -553,15 +645,24 @@ it('opens the linked port tooltip with statistics, description, and active devic
 
   setDescription(state, 'GigabitEthernet0/3', 'Office uplink');
 
-  state.hotspot = {
-    host: [
-      {active: true, port: '4', name: 'Work laptop'},
-      {active: true, mws: {port: '4'}, hostname: 'Mesh client'},
-      {active: false, port: '4', name: 'Offline client'},
-    ],
-  };
-
-  const harness = await createHarness({state});
+  const clients = [
+    makeClient({name: 'Work laptop', displayName: 'Work laptop'}),
+    makeClient({
+      mac: '02:00:00:00:00:02',
+      name: null,
+      hostname: 'Mesh client',
+      displayName: 'Mesh client',
+      link: {kind: 'wired', node: {kind: 'controller'}, port: '4', speed: 1000},
+    }),
+    makeClient({
+      mac: '02:00:00:00:00:03',
+      name: 'Offline client',
+      displayName: 'Offline client',
+      online: false,
+      link: {kind: 'unknown', node: null},
+    }),
+  ];
+  const harness = await createHarness({state, clients: {snapshot: clientsSnapshot(clients)}});
 
   try {
     const port = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"]');
@@ -935,82 +1036,301 @@ it('positions the fixed port tooltip on row scroll and window resize', async () 
   }
 });
 
-it('lists the devices from show device-list when the probe finds it, and probes once', async () => {
+it('does not list a client cabled to an extender under the controller port', async () => {
+  const clients = [
+    makeClient({
+      mac: '02:00:00:00:00:11',
+      name: 'Extender laptop',
+      displayName: 'Extender laptop',
+      link: {kind: 'wired', node: {kind: 'extender', cid: 'extender-1'}, port: '0', speed: 100},
+    }),
+    makeClient({
+      mac: '02:00:00:00:00:12',
+      name: 'Controller desktop',
+      displayName: 'Controller desktop',
+      link: {kind: 'wired', node: {kind: 'controller'}, port: '0', speed: 1000},
+    }),
+  ];
+  const harness = await createHarness({clients: {snapshot: clientsSnapshot(clients)}});
+
+  try {
+    const wan = harness.target.querySelector<HTMLElement>('[data-port-id="WAN"]');
+
+    wan?.querySelector<HTMLElement>('.port-trigger')?.focus();
+    await flush();
+
+    const tooltip = wan?.querySelector('.tooltip')?.textContent ?? '';
+
+    expect(tooltip).toContain('Controller desktop');
+    expect(tooltip).not.toContain('Extender laptop');
+  } finally {
+    await harness.close();
+  }
+});
+
+it('lists an extender cabled to a controller port', async () => {
+  const extenders = [
+    makeClient({
+      mac: '02:00:00:00:00:21',
+      name: 'Hall',
+      displayName: 'Hall',
+      link: {kind: 'wired', node: {kind: 'controller'}, port: '4', speed: 1000},
+    }),
+  ];
+  const harness = await createHarness({clients: {snapshot: clientsSnapshot([], extenders)}});
+
+  try {
+    const lan4 = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"]');
+
+    lan4?.querySelector<HTMLElement>('.port-trigger')?.focus();
+    await flush();
+
+    expect(lan4?.querySelector('.tooltip')?.textContent).toContain('Hall');
+  } finally {
+    await harness.close();
+  }
+});
+
+it('shows wired device display names in snapshot order', async () => {
+  const clients = [
+    makeClient({displayName: 'Work laptop', name: 'Work laptop'}),
+    makeClient({
+      mac: '02:00:00:00:00:02',
+      name: 'Phone',
+      displayName: 'Phone',
+      link: {kind: 'wifi', node: {kind: 'controller'}, accessPoint: 'WifiMaster0/AccessPoint0', band: '2.4', mlo: false,
+        rssi: -50, txRate: 100, spatialStreams: 2},
+    }),
+    makeClient({mac: '02:00:00:00:00:03', displayName: 'work-laptop', name: null, hostname: 'work-laptop'}),
+    makeClient({mac: '02:00:00:00:00:04', displayName: 'aa:bb:cc:dd:ee:ff', name: null, hostname: null}),
+  ];
+  const harness = await createHarness({clients: {snapshot: clientsSnapshot(clients)}});
+
+  try {
+    const lan4 = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"]');
+
+    lan4?.querySelector<HTMLElement>('.port-trigger')?.focus();
+    await flush();
+
+    const text = lan4?.querySelector('.tooltip')?.textContent ?? '';
+
+    expect(text.match(/Work laptop|work-laptop|aa:bb:cc:dd:ee:ff/g)).toEqual([
+      'Work laptop',
+      'work-laptop',
+      'aa:bb:cc:dd:ee:ff',
+    ]);
+    expect(text).not.toContain('Phone');
+  } finally {
+    await harness.close();
+  }
+});
+
+it('watches clients at 5 s only while a tooltip is open and closes the watch on a port change', async () => {
+  const harness = await createHarness();
+
+  try {
+    expect(harness.watchIntervals).toEqual([]);
+    expect(harness.activeWatchers).toBe(0);
+
+    const wanTrigger = harness.target.querySelector<HTMLElement>('[data-port-id="WAN"] .port-trigger');
+    const lan4Trigger = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"] .port-trigger');
+
+    wanTrigger?.focus();
+    await flush();
+
+    expect(harness.watchIntervals).toEqual([5000]);
+    expect(harness.activeWatchers).toBe(1);
+
+    lan4Trigger?.dispatchEvent(new Event('pointerenter', {bubbles: true}));
+    await flush();
+
+    expect(harness.watchIntervals).toEqual([5000, 5000]);
+    expect(harness.activeWatchers).toBe(1);
+    expect(harness.target.querySelector('[data-port-id="WAN"] .tooltip')).toBeNull();
+    expect(harness.target.querySelector('[data-port-id="LAN4"] .tooltip')).not.toBeNull();
+
+    wanTrigger?.blur();
+    await flush();
+
+    expect(harness.activeWatchers).toBe(1);
+
+    lan4Trigger?.dispatchEvent(new Event('pointerleave', {bubbles: true}));
+    await flush();
+
+    expect(harness.activeWatchers).toBe(0);
+    expect(harness.target.querySelector('.tooltip')).toBeNull();
+  } finally {
+    await harness.close();
+  }
+});
+
+it('closes the tooltip and the watch when the link goes down', async () => {
   const state = defaultState(inventory());
-
-  patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
-
-  state.probe = {found: true, permitted: true, read_only: true};
-  state.deviceList = deviceListCapture[0]?.show['device-list'] as RciReply;
-  state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
-
   const harness = await createHarness({state});
 
   try {
-    const trigger = harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .port-trigger');
+    const lan4 = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"]');
+
+    lan4?.querySelector<HTMLElement>('.port-trigger')?.focus();
+    await flush();
+
+    expect(harness.activeWatchers).toBe(1);
+    expect(lan4?.querySelector('.tooltip')).not.toBeNull();
+
+    patchShow(state, 'GigabitEthernet0/3', {link: 'down'});
+    harness.publish();
+    await flush();
+
+    expect(harness.target.querySelector('[data-port-id="LAN4"] .tooltip')).toBeNull();
+    expect(harness.activeWatchers).toBe(0);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('lists two devices with the same name on one port', async () => {
+  const clients = [
+    makeClient({mac: '02:00:00:00:00:31', displayName: 'ESP', name: 'ESP'}),
+    makeClient({mac: '02:00:00:00:00:32', displayName: 'ESP', name: 'ESP'}),
+  ];
+  const harness = await createHarness({clients: {snapshot: clientsSnapshot(clients)}});
+
+  try {
+    const lan4 = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"]');
+
+    lan4?.querySelector<HTMLElement>('.port-trigger')?.focus();
+    await flush();
+
+    const text = lan4?.querySelector('.tooltip')?.textContent ?? '';
+
+    expect(text.match(/ESP/g)).toHaveLength(2);
+  } finally {
+    await harness.close();
+  }
+});
+
+it('stops watching clients when the card unmounts', async () => {
+  const harness = await createHarness();
+  let closed = false;
+
+  try {
+    harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"] .port-trigger')?.focus();
+    await flush();
+    expect(harness.activeWatchers).toBe(1);
+
+    await harness.close();
+
+    closed = true;
+
+    expect(harness.activeWatchers).toBe(0);
+  } finally {
+    if (!closed) {
+      await harness.close();
+    }
+  }
+});
+
+it('keeps the tooltip working and shows no new text when the first read fails', async () => {
+  const harness = await createHarness({clients: {}});
+
+  try {
+    const lan4 = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"]');
+
+    lan4?.querySelector<HTMLElement>('.port-trigger')?.focus();
+    await flush();
+
+    const text = (): string => lan4?.querySelector('.tooltip')?.textContent ?? '';
+
+    expect(text()).not.toContain('Connected devices');
+
+    harness.clients?.setState({error: new ClientsReadError('NO_ANSWER', 'device offline')});
+    await flush();
+
+    expect(text()).toContain('RX 1.8 GB');
+    expect(text()).not.toContain('Connected devices');
+    expect(text()).not.toContain('device offline');
+
+    harness.clients?.setSnapshot(clientsSnapshot([
+      makeClient({name: 'Work laptop', displayName: 'Work laptop'}),
+    ]));
+    await flush();
+
+    expect(text()).toContain('Work laptop');
+  } finally {
+    await harness.close();
+  }
+});
+
+it('keeps the last device names when a later read fails and clears them when the session ends', async () => {
+  const harness = await createHarness({
+    clients: {
+      snapshot: clientsSnapshot([makeClient({name: 'Work laptop', displayName: 'Work laptop'})]),
+    },
+  });
+
+  try {
+    const lan4 = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"]');
+
+    lan4?.querySelector<HTMLElement>('.port-trigger')?.focus();
+    await flush();
+
+    const text = (): string => lan4?.querySelector('.tooltip')?.textContent ?? '';
+    const before = text();
+
+    expect(before).toContain('Work laptop');
+
+    harness.clients?.setState({error: new ClientsReadError('NO_ANSWER', 'device offline')});
+    await flush();
+
+    expect(text()).toBe(before);
+    expect(text()).toContain('Work laptop');
+
+    harness.clients?.setSnapshot(null);
+    await flush();
+
+    expect(text()).not.toContain('Work laptop');
+    expect(text()).toContain('RX 1.8 GB');
+    expect(text()).not.toContain('device offline');
+  } finally {
+    await harness.close();
+  }
+});
+
+it('keeps the card working when the clients service is missing', async () => {
+  const state = defaultState(inventory());
+
+  setDescription(state, 'GigabitEthernet0/3', 'Office uplink');
+
+  const harness = await createHarness({state, clients: false});
+
+  try {
+    expect(harness.target.querySelectorAll('[data-port-id]')).toHaveLength(6);
+    expect(harness.target.querySelector('[data-port-id="LAN4"] .speed')?.textContent).toContain('100 M');
+
+    const trigger = harness.target.querySelector<HTMLElement>('[data-port-id="LAN4"] .port-trigger');
 
     trigger?.focus();
     await flush();
 
-    const tooltip = harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .tooltip');
+    const text = harness.target.querySelector('[data-port-id="LAN4"] .tooltip')?.textContent ?? '';
 
-    expect(tooltip?.textContent).toContain('Device 2');
-    expect(tooltip?.textContent).not.toContain('From the hotspot');
-    expect(harness.batches.flat().some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+    expect(text).toContain('Office uplink');
+    expect(text).toContain('RX 1.8 GB');
+    expect(text).not.toContain('Connected devices');
+    expect(harness.watchIntervals).toEqual([]);
+    expect(harness.activeWatchers).toBe(0);
 
     harness.fixture.tick();
     await flush();
-    expect(harness.batches.at(-1)?.at(-1)?.path).toBe('show.device-list');
-    expect(harness.batches.flat().filter((query) => query.path === 'probe')).toHaveLength(1);
+
+    expect(harness.target.querySelector('[data-port-id="LAN4"] .speed')?.textContent).toContain('100 M');
+    expect(harness.target.querySelector('[role="status"].stale')).toBeNull();
   } finally {
     await harness.close();
   }
 });
 
-it('keeps the hotspot when the firmware lacks show device-list', async () => {
-  const state = defaultState(inventory());
-
-  patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
-
-  state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
-  state.deviceList = {host: [{active: true, port: '2', name: 'From the list'}]};
-
-  const harness = await createHarness({state});
-
-  try {
-    harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .port-trigger')?.focus();
-    await flush();
-
-    const tooltip = harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .tooltip');
-
-    expect(tooltip?.textContent).toContain('From the hotspot');
-    expect(harness.batches.flat().some((query) => query.path === 'show.device-list')).toBe(false);
-  } finally {
-    await harness.close();
-  }
-});
-
-it('falls back to the hotspot when the probe fails', async () => {
-  const state = defaultState(inventory());
-
-  patchShow(state, 'GigabitEthernet0/1', {link: 'up', speed: '1000', duplex: 'full'});
-
-  state.probeFails = true;
-  state.hotspot = {host: [{active: true, port: '2', name: 'From the hotspot'}]};
-
-  const harness = await createHarness({state});
-
-  try {
-    harness.target.querySelector<HTMLElement>('[data-port-id="LAN2"] .port-trigger')?.focus();
-    await flush();
-
-    expect(harness.target.querySelector('[data-port-id="LAN2"] .tooltip')?.textContent).toContain('From the hotspot');
-  } finally {
-    await harness.close();
-  }
-});
-
-it('does not open a tooltip or hotspot request for a down port', async () => {
+it('does not open a tooltip or clients watch for a down port', async () => {
   const harness = await createHarness();
 
   try {
@@ -1020,7 +1340,8 @@ it('does not open a tooltip or hotspot request for a down port', async () => {
     await flush();
 
     expect(harness.target.querySelector('[data-port-id="LAN1"] .tooltip')).toBeNull();
-    expect(harness.batches.some((batch) => batch.some((query) => query.path === 'show.ip.hotspot'))).toBe(false);
+    expect(harness.watchIntervals).toEqual([]);
+    expect(harness.activeWatchers).toBe(0);
   } finally {
     await harness.close();
   }
@@ -1473,6 +1794,80 @@ it('keeps the last data and marks it stale after a failed poll', async () => {
   }
 });
 
+function linkClasses(harness: Awaited<ReturnType<typeof createHarness>>, portId: string): string[] {
+  const trigger = harness.target.querySelector(`[data-port-id="${portId}"] .port-trigger`);
+
+  return ['up', 'down'].filter((name) => trigger?.classList.contains(name));
+}
+
+it('shows the link of every port on a device in extender mode', async () => {
+  const switchports = inventory({
+    layout: [['0', '1', '2', '3']],
+    list: (switchportsFixture as unknown as Switchports).list.slice(0, 4),
+  });
+  const state: RciState = {
+    ...defaultState(switchports),
+    show: structuredClone(extenderFixture.show) as Record<string, RciReply>,
+    sc: structuredClone(extenderFixture.sc) as Record<string, RciReply>,
+    ipoe: structuredClone(extenderFixture.ipoe) as Record<string, RciReply>,
+    mode: 'extender',
+  };
+  const harness = await createHarness({switchports, state});
+
+  try {
+    expect(['WAN', 'LAN1', 'LAN2', 'LAN3'].map((id) => linkClasses(harness, id))).toEqual([
+      ['down'],
+      ['down'],
+      ['up'],
+      ['down'],
+    ]);
+    expect(harness.target.querySelector('[role="status"].stale')).toBeNull();
+  } finally {
+    await harness.close();
+  }
+});
+
+it('keeps the stale line after a poll when the interface collection cannot be built', async () => {
+  const harness = await createHarness();
+
+  try {
+    expect(harness.target.querySelector('[role="status"].stale')).toBeNull();
+
+    // A reply set without its `show` part: building the collection throws.
+    harness.fixture.interfaces.setReplies(
+      createTestInterfaceReplies({show: undefined as never, sc: {}}),
+    );
+    await flush();
+
+    expect(harness.target.textContent).toContain('Showing the last known state; the update failed');
+
+    // A good poll must not clear it: the stream of collections is over.
+    harness.fixture.tick();
+    await flush();
+
+    expect(harness.target.textContent).toContain('Showing the last known state; the update failed');
+  } finally {
+    await harness.close();
+  }
+});
+
+it('shows the stale line when the first interface collection cannot be built', async () => {
+  const state = defaultState(inventory());
+
+  state.show = undefined as never;
+
+  const harness = await createHarness({state});
+
+  try {
+    harness.fixture.tick();
+    await flush();
+
+    expect(harness.target.textContent).toContain('Showing the last known state; the update failed');
+  } finally {
+    await harness.close();
+  }
+});
+
 it('shows the empty message without polling when the router has no port inventory', async () => {
   const harness = await createHarness({switchports: inventory({list: [], layout: []})});
 
@@ -1505,7 +1900,7 @@ it('omits tooltip totals and stat queries without port statistics', async () => 
   }
 });
 
-it('reads counters and the open tooltip hotspot in one request per tick, and capabilities once', async () => {
+it('reads counters once per tick and capabilities once, without a device query in the poll', async () => {
   const harness = await createHarness();
 
   try {
@@ -1525,20 +1920,22 @@ it('reads counters and the open tooltip hotspot in one request per tick, and cap
 
     trigger?.focus();
     await flush();
-    expect(harness.batches[3]).toEqual([{path: 'probe', data: 'show device-list'}]);
-    expect(harness.batches[4]).toEqual([{path: 'show.ip.hotspot'}]);
+    expect(harness.batches).toHaveLength(3);
+    expect(harness.watchIntervals).toEqual([5000]);
 
     harness.fixture.tick();
     await flush();
-    expect(harness.batches[5]).toHaveLength(7);
-    expect(harness.batches[5].at(-1)?.path).toBe('show.ip.hotspot');
+    expect(harness.batches).toHaveLength(4);
+    expect(harness.batches[3]).toHaveLength(6);
+    expect(harness.batches[3].every((query) => query.path === 'show.interface.stat')).toBe(true);
 
     trigger?.blur();
     await flush();
     harness.fixture.tick();
     await flush();
-    expect(harness.batches[6]).toHaveLength(6);
-    expect(harness.batches[6].some((query) => query.path === 'show.ip.hotspot')).toBe(false);
+    expect(harness.batches).toHaveLength(5);
+    expect(harness.batches[4]).toHaveLength(6);
+    expect(harness.activeWatchers).toBe(0);
   } finally {
     await harness.close();
   }

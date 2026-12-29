@@ -1,0 +1,17 @@
+{
+  "formatVersion": 1,
+  "basedOnSerial": 41,
+  "changes": [
+    {
+      "kind": "add",
+      "plugin": "clock-widget",
+      "version": "1.1.0",
+      "submission": 17,
+      "approvedBy": {
+        "id": "dana-admin",
+        "name": "Dana Admin"
+      },
+      "approvedAt": "2026-11-25T10:00:00Z"
+    }
+  ]
+}

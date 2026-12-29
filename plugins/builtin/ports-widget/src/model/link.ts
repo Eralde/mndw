@@ -37,10 +37,10 @@ export function linkFromEntity(entity: InterfaceEntityType | null): LinkInfo | n
     return null;
   }
 
-  const status = entity.status.link ? 'up' : 'down';
+  const status = entity.isLinkUp() ? 'up' : 'down';
 
   if (entity instanceof PortEntity) {
-    const link = entity.link;
+    const link = entity.getCurrentLink();
 
     return {
       status,
@@ -53,12 +53,12 @@ export function linkFromEntity(entity: InterfaceEntityType | null): LinkInfo | n
       lastChangeSeconds: link.lastChangeSeconds,
       dslTechnology: null,
       role: entity.isWanPort() ? 'inet' : null,
-      activeMedium: entity.medium ?? '',
+      activeMedium: entity.getCurrentMedium() ?? '',
     };
   }
 
   if (entity instanceof DslEntity && status === 'up') {
-    const opmode = entity.getCurrentOpmode().toLowerCase();
+    const opmode = entity.getCurrentOpmode()?.toLowerCase() ?? '';
 
     return {...NO_PORT_FIELDS, status, dslTechnology: opmode.includes('adsl') ? 'ADSL' : 'VDSL'};
   }

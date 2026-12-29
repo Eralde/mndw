@@ -1,7 +1,7 @@
 <script lang="ts">
 import type {PluginCapability} from '@mndw/sdk-internal';
 import type {MndwAccordionItem, MndwInput, MndwSegmented} from '@mndw/ui';
-import {onDestroy, onMount, untrack} from 'svelte';
+import {onDestroy, onMount, tick, untrack} from 'svelte';
 import {SvelteSet} from 'svelte/reactivity';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
 import {PLUGIN_LOAD_TIMEOUT_MS, retryPluginLoad} from '../../../runtime/plugin-loader.js';
@@ -22,8 +22,9 @@ import {
   matchesQuery,
   matchesState,
 } from './plugin-filter.js';
-import {type PluginRowModel, controllerTokenIssue, deriveRowStatus} from './plugin-row-model.js';
+import {type PluginRowModel, controllerTokenIssue, deriveRowStatus, withdrawnView} from './plugin-row-model.js';
 import type {PluginRowState} from './reconcile.js';
+import {type UpdateAllPlan, planUpdateAll} from './update-all.js';
 
 interface Props {
   items: PluginListEntry[];
@@ -48,6 +49,12 @@ interface Props {
   onCancelConfirm: () => void;
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
+  /** Installs the repository's version of an installed plugin; resolves when the update dialog is over. */
+  onUpdate?: (name: string, version: string) => Promise<{error?: string}>;
+  /** True while an upload or another install runs: only one goes at a time. */
+  installBusy?: boolean;
+  /** Opens the "Update all" dialog for the plan; resolves when the dialog and its run are over. */
+  onUpdateAll?: (plan: UpdateAllPlan) => Promise<void>;
   /** Reveals the upload block; the empty state's action asks for it instead of navigating to an anchor. */
   onRequestUpload?: () => void;
 }
@@ -88,6 +95,8 @@ function pluginLoadFailureText(
       );
     case 'error':
       return hostT('settings.plugin-manager.plugin-load-error');
+    case 'blocked':
+      return hostT('plugin-load.blocked');
   }
 }
 
@@ -132,6 +141,9 @@ let {
   onCancelConfirm,
   onRefresh = () => {},
   onKeepNotice = () => {},
+  onUpdate = () => Promise.resolve({}),
+  installBusy = false,
+  onUpdateAll = () => Promise.resolve(),
   onRequestUpload,
 }: Props = $props();
 
@@ -153,6 +165,8 @@ let highlightTimer: ReturnType<typeof setTimeout> | undefined;
 let pinnedRows = $state<Record<string, true>>({});
 let searchInput: MndwInput | undefined = $state();
 let listElement: HTMLElement | undefined = $state();
+let titleElement: HTMLElement | undefined = $state();
+let updatesElement: HTMLElement | undefined = $state();
 const expanded = new SvelteSet<string>();
 
 onMount(() => {
@@ -219,6 +233,7 @@ function buildModel(item: PluginListEntry): PluginRowModel {
   const restarting = row?.operation?.kind === 'restart'
     && (row.state === 'working' || row.state === 'reconciling' || row.state === 'outcome-unknown');
   const status = deriveRowStatus(item, blockers, {showLoadFailure, loadFailureReason, restarting, tokenIssue});
+  const withdrawn = withdrawnView(item);
   // Attention is the filter and the row marker. The order never looks at it: enabling a plugin or a problem
   // appearing must not move any row.
   const attention = showLoadFailure
@@ -226,6 +241,7 @@ function buildModel(item: PluginListEntry): PluginRowModel {
     || sdkMajorWarning !== undefined
     || status.tone === 'warning'
     || status.tone === 'failed'
+    || withdrawn !== undefined
     || item.approval !== 'approved'
     || row?.state === 'error';
 
@@ -233,9 +249,12 @@ function buildModel(item: PluginListEntry): PluginRowModel {
     item,
     label: presentation.label,
     description: presentation.description,
+    removalNote: presentation.removalNote,
     backendSummary: backendSummary(item.backend),
     versionWarnings,
     sdkMajorWarning,
+    updateVersion: item.repositoryUpdate?.version,
+    withdrawn,
     row,
     busy: row?.state === 'working' || row?.state === 'reconciling',
     showLoadFailure,
@@ -262,6 +281,15 @@ function filterRow(model: PluginRowModel): PluginFilterRow {
 
 const models = $derived.by(() => items.map(buildModel));
 const counts = $derived.by(() => countByState(models.map(filterRow), query));
+const updateCount = $derived(models.filter((model) => model.updateVersion !== undefined).length);
+// Every row in list order, whatever the search and filter show: the dialog names what one confirmation covers.
+const updatePlan = $derived.by(() => {
+  const ordered = [...models].sort((left, right) => compareRows(filterRow(left), filterRow(right), appState.locale));
+
+  return planUpdateAll(ordered);
+});
+// One confirmation saves clicks only when it covers two updates; with one, the row's own button does the same.
+const canUpdateAll = $derived(updatePlan.plain.length >= 2);
 const visible = $derived.by(() => {
   return models
     .filter((model) => {
@@ -324,6 +352,35 @@ function pinned(handler: (name: string) => void): (name: string) => void {
     pin(name);
     handler(name);
   };
+}
+
+/** A pinned row stays in the list through the update dialog, whatever the filter says about its new state. */
+function updatePlugin(name: string, version: string): Promise<{error?: string}> {
+  pin(name);
+
+  return onUpdate(name, version);
+}
+
+/** One dialog for the plain updates. The rows stay listed under the filter while it runs, like after a single update. */
+async function updateAll(): Promise<void> {
+  const plan = updatePlan;
+
+  if (installBusy || plan.plain.length < 2) {
+    return;
+  }
+
+  for (const row of plan.plain) {
+    pin(row.name);
+  }
+
+  await onUpdateAll(plan);
+  await tick();
+
+  // The dialog gives focus back to the button; when the updates are done the button is gone, and the count (or the
+  // title, with no update left) takes the focus so it does not fall to the page.
+  if (document.activeElement === null || document.activeElement === document.body) {
+    (updatesElement ?? titleElement)?.focus({preventScroll: true});
+  }
 }
 
 function changeCapability(name: string, capability: PluginCapability, enabled: boolean): void {
@@ -416,7 +473,11 @@ $effect(() => {
   class="mndw-installed"
   aria-labelledby="mndw-installed-title"
 >
-  <h3 id="mndw-installed-title">
+  <h3
+    id="mndw-installed-title"
+    tabindex="-1"
+    bind:this={titleElement}
+  >
     {hostT('settings.plugin-manager.installed-title')}
   </h3>
 
@@ -437,6 +498,29 @@ $effect(() => {
       </mndw-button>
     </mndw-empty-state>
   {:else}
+    {#if updateCount > 0}
+      <div class="mndw-installed__updates-bar">
+        <p
+          class="mndw-installed__updates"
+          role="status"
+          tabindex="-1"
+          bind:this={updatesElement}
+        >
+          {hostT('settings.plugin-manager.updates-available', {count: updateCount})}
+        </p>
+        {#if canUpdateAll}
+          <mndw-button
+            class="mndw-installed__update-all"
+            variant="secondary"
+            disabled={installBusy}
+            onclick={() => void updateAll()}
+          >
+            {hostT('settings.plugin-manager.update-all')}
+          </mndw-button>
+        {/if}
+      </div>
+    {/if}
+
     <div class="mndw-installed__toolbar">
       <mndw-input
         class="mndw-installed__search"
@@ -512,6 +596,8 @@ $effect(() => {
             onCancelConfirm={cancelConfirm}
             {onRefresh}
             onKeepNotice={pinned(onKeepNotice)}
+            onUpdate={updatePlugin}
+            {installBusy}
             onRetry={retryPlugin}
           />
         {/each}
@@ -550,6 +636,17 @@ $effect(() => {
   margin-inline-start: var(--mndw-space-1);
   opacity: 0.75;
   font-variant-numeric: tabular-nums;
+}
+
+.mndw-installed__updates-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mndw-space-2) var(--mndw-space-3);
+}
+
+.mndw-installed__updates {
+  font: var(--mndw-type-body);
 }
 
 .mndw-installed__results {

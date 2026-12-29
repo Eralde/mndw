@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {DestroyRef, inject, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {createTestI18n, createTestInterfaceReplies, createTestPluginContext} from '@mndw/sdk/testing';

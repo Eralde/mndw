@@ -8,7 +8,6 @@ import {getUploadLimitBytes, getUploadLimitLabel} from '../../../services/upload
 import {getHostServices} from '../../../host-services-context.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import InstallVersionWarnings from './InstallVersionWarnings.svelte';
-import PluginRiskWarning from './PluginRiskWarning.svelte';
 import {openApprovalModal} from './approval-modal.js';
 import {decisionArgs} from './decision-args.js';
 import {readPluginUploadOpen, writePluginUploadOpen} from './plugin-upload-state.js';
@@ -474,7 +473,6 @@ function onUploadToggle(event: Event): void {
       </span>
 
       <div class="mndw-upload__panel">
-        <PluginRiskWarning />
         <mndw-dropzone
           id="mndw-plugin-upload"
           bind:this={dropzone}
@@ -496,7 +494,7 @@ function onUploadToggle(event: Event): void {
         label={hostT('settings.plugin-manager.uploading')}
       ></mndw-spinner>
     {/if}
-  {:else if status === 'busy'}
+  {:else if status === 'busy' && !callerOwnsStatus}
     <p
       class="mndw-upload__status"
       role="status"

@@ -89,3 +89,19 @@ export function combineSignals(...signals: readonly (AbortSignal | undefined)[])
 
   return {signal: controller.signal, dispose};
 }
+
+export function withContextSignal<T>(
+  contextSignal: AbortSignal,
+  optionsSignal: AbortSignal | undefined,
+  operation: (signal: AbortSignal | undefined) => Promise<T>,
+): Promise<T> {
+  const combined = combineSignals(contextSignal, optionsSignal);
+
+  try {
+    return operation(combined.signal).finally(() => combined.dispose());
+  } catch (error) {
+    combined.dispose();
+
+    return Promise.reject(error instanceof Error ? error : new Error('Domain operation failed.', {cause: error}));
+  }
+}

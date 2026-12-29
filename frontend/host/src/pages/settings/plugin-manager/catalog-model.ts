@@ -65,7 +65,7 @@ function actionFor(plugin: RepositoryCatalogPlugin): ActionFields {
   if (plugin.installState === 'installed') {
     return {
       action: 'install',
-      actionLabel: {key: `${KEY}.install-version`, values: {version: plugin.version}},
+      actionLabel: {key: 'settings.plugin-manager.update-to', values: {version: plugin.version}},
       note: olderBuild,
       noteTone: 'warning',
     };

@@ -33,18 +33,41 @@
     "wifi": {
       "client_join": "Wi-Fi клиент подключён: {mac} ({band})",
       "client_join_no_band": "Wi-Fi клиент подключён: {mac}",
+      "client_join_node": "Wi-Fi клиент подключён к {name}: {mac} ({band})",
+      "client_join_node_no_band": "Wi-Fi клиент подключён к {name}: {mac}",
       "client_leave": "Wi-Fi клиент отключён: {mac} ({band})",
       "client_leave_no_band": "Wi-Fi клиент отключён: {mac}",
+      "client_leave_node": "Wi-Fi клиент отключён от {name}: {mac} ({band})",
+      "client_leave_node_no_band": "Wi-Fi клиент отключён от {name}: {mac}",
+      "client_move_between_nodes": "Wi-Fi клиент перешёл с {from} на {to}: {mac} ({band})",
+      "client_move_between_nodes_no_band": "Wi-Fi клиент перешёл с {from} на {to}: {mac}",
+      "client_move_from_device": "Wi-Fi клиент перешёл с этого устройства на {to}: {mac} ({band})",
+      "client_move_from_device_no_band": "Wi-Fi клиент перешёл с этого устройства на {to}: {mac}",
+      "client_move_to_device": "Wi-Fi клиент перешёл с {from} на это устройство: {mac} ({band})",
+      "client_move_to_device_no_band": "Wi-Fi клиент перешёл с {from} на это устройство: {mac}",
+      "client_switched_band": "Wi-Fi клиент перешёл на {band}: {mac}",
+      "client_switched_band_node": "Wi-Fi клиент перешёл на {band} на узле {name}: {mac}",
+      "client_switched_band_no_band": "Wi-Fi клиент сменил диапазон: {mac}",
+      "client_switched_band_node_no_band": "Wi-Fi клиент сменил диапазон на узле {name}: {mac}",
       "band_2_4": "2,4 ГГц",
       "band_5": "5 ГГц"
     },
     "mws": {
-      "extender_connected": "Ретранслятор подключён: {mac}",
-      "extender_connected_wifi": "Ретранслятор подключился по Wi-Fi: {mac} ({band})",
-      "extender_connected_wifi_no_band": "Ретранслятор подключился по Wi-Fi: {mac}",
-      "extender_disconnected": "Ретранслятор отключён: {mac}",
-      "extender_disconnected_wifi": "Ретранслятор отключился от Wi-Fi: {mac} ({band})",
-      "extender_disconnected_wifi_no_band": "Ретранслятор отключился от Wi-Fi: {mac}"
+      "extender_connected": "Ретранслятор подключён: {name}",
+      "extender_connected_wifi": "Ретранслятор подключился по Wi-Fi: {name} ({band})",
+      "extender_connected_wifi_no_band": "Ретранслятор подключился по Wi-Fi: {name}",
+      "extender_disconnected": "Ретранслятор отключён: {name}",
+      "extender_added": "Ретранслятор добавлен в систему: {name}",
+      "extender_removed": "Ретранслятор удалён из системы: {name}",
+      "session_down": "Удалённое управление потеряно: {name}",
+      "session_down_restart": "Удалённое управление приостановлено, ретранслятор перезагружается: {name}",
+      "session_up": "Удалённое управление восстановлено: {name}"
+    },
+    "port": {
+      "link_up_device": "Порт {port}: соединение установлено",
+      "link_down_device": "Порт {port}: соединение потеряно",
+      "link_up_node": "{name}, порт {port}: соединение установлено",
+      "link_down_node": "{name}, порт {port}: соединение потеряно"
     },
     "firewall": {"rebuilt": "Межсетевой экран перестроен: {table_type} {table}"},
     "usb": {

@@ -1,0 +1,122 @@
+[
+  {
+    "name": "authorization basic no space",
+    "input": "Authorization:Basic made-up-basic-cred",
+    "expected": "Authorization:[REDACTED]"
+  },
+  {
+    "name": "authorization basic",
+    "input": "Authorization: Basic made-up-basic-cred",
+    "expected": "Authorization: [REDACTED]"
+  },
+  {
+    "name": "authorization digest",
+    "input": "Authorization: Digest username=\"made-up-user\", realm=\"made-up-realm\", response=\"made-up-digest\"",
+    "expected": "Authorization: [REDACTED]"
+  },
+  {
+    "name": "authorization equals sign",
+    "input": "authorization=Bearer made-up-token-123",
+    "expected": "authorization=[REDACTED]"
+  },
+  {
+    "name": "authorization any case",
+    "input": "aUtHoRiZaTiOn: bEaReR made-up-token-123",
+    "expected": "aUtHoRiZaTiOn: [REDACTED]"
+  },
+  {
+    "name": "authorization hides rest",
+    "input": "Authorization: Bearer made-up-token-123",
+    "expected": "Authorization: [REDACTED]"
+  },
+  {
+    "name": "authorization space before colon",
+    "input": "AUTHORIZATION : BASIC made-up-basic-cred",
+    "expected": "AUTHORIZATION : [REDACTED]"
+  },
+  {
+    "name": "authorization no space",
+    "input": "Authorization:Bearer made-up-token-123",
+    "expected": "Authorization:[REDACTED]"
+  },
+  {
+    "name": "cookie hides rest",
+    "input": "Cookie: session=made-up-cookie; theme=dark",
+    "expected": "Cookie: [REDACTED]"
+  },
+  {
+    "name": "cookie upper case",
+    "input": "COOKIE: session=made-up-cookie; theme=dark",
+    "expected": "COOKIE: [REDACTED]"
+  },
+  {
+    "name": "cookie no spaces",
+    "input": "cookie:session=made-up-cookie;theme=dark",
+    "expected": "cookie:[REDACTED]"
+  },
+  {
+    "name": "header after text",
+    "input": "request failed: Authorization: Bearer made-up-token-123",
+    "expected": "request failed: Authorization: [REDACTED]"
+  },
+  {
+    "name": "authorization in JSON",
+    "input": "{\"authorization\":\"Bearer made-up-token-123\",\"user\":\"made-up-user\"}",
+    "expected": "{\"authorization\":[REDACTED]"
+  },
+  {
+    "name": "authorization in map",
+    "input": "map[Authorization:[Bearer made-up-token-123] Cookie:[session=made-up-cookie]]",
+    "expected": "map[Authorization:[REDACTED]"
+  },
+  {
+    "name": "authorization in quoted JSON",
+    "input": "body=\"{\\\"authorization\\\":\\\"Bearer made-up-token-123\\\"}\"",
+    "expected": "body=\"{\\\"authorization\\\":[REDACTED]"
+  },
+  {
+    "name": "header name as value",
+    "input": "bad token: Authorization: Bearer made-up-token-123",
+    "expected": "bad token: [REDACTED] [REDACTED]"
+  },
+  {
+    "name": "header without value",
+    "input": "Authorization:",
+    "expected": "Authorization:"
+  },
+  {
+    "name": "ideographic space after header",
+    "input": "Cookie:\u3000session=made-up-cookie",
+    "expected": "Cookie:[REDACTED]"
+  },
+  {
+    "name": "proxy-authorization hides rest",
+    "input": "Proxy-Authorization: Basic made-up-basic-cred",
+    "expected": "Proxy-Authorization: [REDACTED]"
+  },
+  {
+    "name": "router session token",
+    "input": "X-Ndma-Tkn: made-up-router-token",
+    "expected": "X-Ndma-Tkn: [REDACTED]"
+  },
+  {
+    "name": "set-cookie hides rest",
+    "input": "Set-Cookie: sid=made-up-session; Path=/; HttpOnly",
+    "expected": "Set-Cookie: [REDACTED]"
+  },
+  {
+    "name": "slog JSON cookie",
+    "input": "{\"level\":\"WARN\",\"cookie\":\"session=made-up-cookie; theme=dark\"}",
+    "expected": "{\"level\":\"WARN\",\"cookie\":[REDACTED]"
+  },
+  {
+    "name": "slog quoted authorization",
+    "input": "level=WARN msg=\"rci failed\" authorization=\"Bearer made-up-token-123\" path=/rci",
+    "expected": "level=WARN msg=\"rci failed\" authorization=[REDACTED]"
+  },
+  {
+    "name": "value then header",
+    "input": "token=made-up-token-123 Cookie: session=made-up-cookie",
+    "expected": "token=[REDACTED] Cookie: [REDACTED]"
+  }
+]

@@ -2,7 +2,10 @@
 
 `GET /ws/events` is the daemon's unified event stream for the host. The socket is session-authenticated and
 Origin-checked by the route owner; messages are JSON text frames. Application close codes are 4100
-`SUBSCRIBER_LIMIT` and 4101 `SESSION_ENDED`, documented in [`routing.md`](../routing.md).
+`SUBSCRIBER_LIMIT`, 4101 `SESSION_ENDED`, and 4102 `SUBSCRIBER_OVERFLOW`, documented in [`routing.md`](../routing.md).
+
+Backend topic grants, subscription negotiation, and subscriber budgets are documented in
+[`BACKEND_SOCKET.md`](BACKEND_SOCKET.md).
 
 ## Server messages
 
@@ -69,8 +72,8 @@ that request's `id`.
 {"type": "subscribe", "topics": ["net", "wan"]}
 ```
 
-Replaces the socket's subscription. Topics follow the same grammar as plugin event capabilities (`*`, or
-dot-separated `[a-z][a-z0-9]*` parts); an empty list unsubscribes. A `subscribe` alone delivers live events
+Replaces the socket's subscription. A topic is `*` or dot-separated `[a-z][a-z0-9_]*` parts; a prefix such as `mws`
+matches every topic under it. An empty list unsubscribes. A `subscribe` alone delivers live events
 only: the daemon never sends history unless the client asks for it.
 
 ### replay

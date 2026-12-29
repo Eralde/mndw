@@ -104,6 +104,8 @@ type Binding struct {
 	shutdownStarted   bool
 	shutdownRemaining int
 	shutdownDone      chan struct{}
+	shutdownReason    core.ShutdownReason
+	shutdownFailure   error
 	resuming          bool
 	activeTaskMu      sync.Mutex
 	activeTask        *task
@@ -745,6 +747,7 @@ func (binding *Binding) BeginShutdown(shutdownReason core.ShutdownReason) {
 	}
 
 	binding.shutdownStarted = true
+	binding.shutdownReason = shutdownReason
 
 	// The signal context has already stopped ordinary guest work. Shutdown hooks
 	// run in fresh host tasks and need a live Lua instruction context so they can
@@ -771,6 +774,15 @@ func (binding *Binding) BeginShutdown(shutdownReason core.ShutdownReason) {
 	if !binding.resuming {
 		binding.startQueued()
 	}
+}
+
+// RemovalShutdownError reports a failed Lua shutdown hook when the host was removing the plugin.
+func (binding *Binding) RemovalShutdownError() error {
+	if binding.shutdownReason != core.ShutdownReasonRemove {
+		return nil
+	}
+
+	return binding.shutdownFailure
 }
 
 // Interrupt cancels the Lua task currently executing on the host event loop.

@@ -38,6 +38,12 @@ const entry: PluginListEntry = {
   },
 };
 
+const registryOrigin = {
+  keyId: '0123456789abcdef',
+  authorId: 'a-7k2m9x',
+  sha256: 'a'.repeat(64),
+};
+
 function mountModal(
   close = vi.fn(),
   shown: PluginListEntry = entry,
@@ -94,6 +100,32 @@ describe('BackendApprovalModal', () => {
       await unmount(component);
       await setLocale('en');
     }
+  });
+
+  it('shows the repository origin and author on an install from the repository', () => {
+    const {component, target} = mountModal(
+      vi.fn(),
+      {
+        ...entry,
+        source: 'registry',
+        origin: {...registryOrigin, authorName: 'Alpha Team'},
+      },
+    );
+
+    expect(target.querySelector('.mndw-cap__origin')?.textContent?.trim())
+      .toBe('From the plugin repository. Author: Alpha Team.');
+    expect(target.querySelector('.mndw-approval__origin')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('shows no origin line on an upload', () => {
+    const {component, target} = mountModal();
+
+    expect(target.querySelector('.mndw-cap__origin')).toBeNull();
+    expect(target.textContent).not.toContain('From the plugin repository');
+
+    void unmount(component);
   });
 
   it('returns approval result from action buttons', () => {
@@ -350,6 +382,93 @@ describe('BackendApprovalModal update mode', () => {
       await setLocale('en');
     }
   });
+
+  it('shows the staged repository origin in update dialogs, review and plain confirm', () => {
+    const review = withPendingUpdate(
+      installed,
+      {
+        entry: {source: 'registry', origin: {...registryOrigin, authorName: 'Alpha Team'}},
+      },
+    );
+    const first = mountModal(vi.fn(), review);
+
+    expect(first.target.querySelector('.mndw-cap__origin')?.textContent?.trim())
+      .toBe('From the plugin repository. Author: Alpha Team.');
+    expect(first.target.querySelector('.mndw-approval__origin')).toBeNull();
+    void unmount(first.component);
+    document.body.innerHTML = '';
+
+    const confirm = withPendingUpdate(
+      installed,
+      {
+        needsApproval: false,
+        changes: {needsApproval: false, backendFiles: false, otherFiles: false},
+        entry: {source: 'registry', origin: {...registryOrigin, authorName: 'Alpha Team'}},
+      },
+    );
+    const second = mountModal(vi.fn(), confirm);
+
+    expect(second.target.querySelector('.mndw-approval__origin')?.textContent?.trim())
+      .toBe('From the plugin repository. Author: Alpha Team.');
+    expect(second.target.querySelector('.mndw-cap__origin')).toBeNull();
+
+    void unmount(second.component);
+  });
+
+  it.each(
+    [
+      [
+        'authorChanged',
+        'The author of this plugin changed. Review the update as if it were a new plugin.',
+      ],
+      [
+        'sourceChanged',
+        'This update comes from another source than the installed version. Review it fully.',
+      ],
+    ] as const,
+  )('shows the %s reason line with the full review', (flag, line) => {
+    const shown = withPendingUpdate(
+      installed,
+      {
+        needsApproval: true,
+        changes: {needsApproval: true, backendFiles: false, otherFiles: false, [flag]: true},
+      },
+    );
+    const {component, target} = mountModal(vi.fn(), shown);
+
+    expect(target.querySelector('.mndw-update-changes__warning')?.textContent).toContain(line);
+    expect(target.querySelector('.mndw-plugin-risk-warning')).not.toBeNull();
+    expect(target.querySelector('.mndw-approval__approve')?.textContent?.trim()).toBe('Approve update');
+
+    void unmount(component);
+  });
+
+  it.each(
+    [
+      ['backendFiles', true, false, 'Backend program changed', 'Other plugin files changed'],
+      ['otherFiles', false, true, 'Other plugin files changed', 'Backend program changed'],
+    ] as const,
+  )(
+    'lists %s in a plain confirmation without the review styling',
+    (_, backendFiles, otherFiles, shownLine, hiddenLine) => {
+      const shown = withPendingUpdate(
+        installed,
+        {
+          needsApproval: false,
+          changes: {needsApproval: false, backendFiles, otherFiles},
+        },
+      );
+      const {component, target} = mountModal(vi.fn(), shown);
+
+      expect(text(target)).toContain(shownLine);
+      expect(text(target)).not.toContain(hiddenLine);
+      expect(target.querySelector('.mndw-plugin-risk-warning')).toBeNull();
+      expect(target.querySelector('.mndw-cap')).toBeNull();
+      expect(target.querySelector('.mndw-approval__approve')?.textContent?.trim()).toBe('Update');
+
+      void unmount(component);
+    },
+  );
 
   it('warns that a downgrade may not read newer data', () => {
     const {component, target} = mountModal(vi.fn(), withPendingUpdate({...installed, version: '2.0.0'}));

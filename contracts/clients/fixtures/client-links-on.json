@@ -1,0 +1,48 @@
+{
+  "state": "on",
+  "updatedAt": "2026-12-26T12:00:00Z",
+  "entries": [
+    {
+      "mac": "02:00:00:00:00:04",
+      "kind": "wifi",
+      "node": {
+        "kind": "extender",
+        "cid": "00000000-0000-4000-8000-0000000000a1"
+      },
+      "firstSeen": 1798286400000,
+      "lastSeen": 1798286400000
+    },
+    {
+      "mac": "02:00:00:00:00:03",
+      "kind": "wifi",
+      "node": {
+        "kind": "controller"
+      },
+      "band": "5",
+      "firstSeen": 1798282800000,
+      "lastSeen": 1798282800000
+    },
+    {
+      "mac": "02:00:00:00:00:02",
+      "kind": "wired",
+      "node": {
+        "kind": "extender",
+        "cid": "00000000-0000-4000-8000-0000000000a1"
+      },
+      "port": "0",
+      "firstSeen": 1798113600000,
+      "lastSeen": 1798113600000
+    },
+    {
+      "mac": "02:00:00:00:00:01",
+      "kind": "wired",
+      "node": {
+        "kind": "controller"
+      },
+      "port": "2",
+      "firstSeen": 1798027200000,
+      "lastSeen": 1798027200000
+    }
+  ]
+}
+

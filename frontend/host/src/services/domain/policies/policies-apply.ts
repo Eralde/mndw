@@ -211,6 +211,18 @@ function buildRequests(changes: readonly PolicyChange[], snapshot: PolicySnapsho
   return {compacted: compactIndexedQueries(indexed), created};
 }
 
+/** The `bind-host` changes whose row was sent, in the order sent (an exact duplicate was sent once). */
+function sentHostBindings(
+  changes: readonly PolicyChange[],
+  sent: readonly IndexedQuery[],
+): {readonly index: number; readonly mac: string; readonly choice: PolicyChoice}[] {
+  return sent.flatMap(({change: index}) => {
+    const change = changes[index];
+
+    return change?.kind === 'bind-host' ? [{index, mac: change.mac, choice: change.choice}] : [];
+  });
+}
+
 interface ClassifiedReplies {
   readonly failedWrites: ReadonlyMap<number, {readonly change: number; readonly message: string}>;
   readonly createdAccepted: Readonly<Record<number, string>>;
@@ -240,6 +252,11 @@ export interface PoliciesApplyDeps {
   readonly getSnapshot: () => PolicySnapshot | null;
   readonly refresh: (session: AbortSignal, afterWrite: boolean) => Promise<PolicySnapshot>;
   readonly execute: (queries: readonly RciQuery[], session: AbortSignal) => Promise<readonly unknown[]>;
+  /**
+   * Called for each client whose access row this write sent: with the choice when the device accepted it, with `null`
+   * when the write got no answer. The clients service remembers it, as the saved configuration can lag.
+   */
+  readonly onHostBound?: (mac: string, choice: PolicyChoice | null) => void;
 }
 
 /** Serializes policy writes shared by every plugin context. */
@@ -369,6 +386,10 @@ export class PoliciesApply {
         throw abortError();
       }
 
+      for (const {mac} of sentHostBindings(changes, compacted)) {
+        this.deps.onHostBound?.(mac, null);
+      }
+
       const reread = await this.readAfterWrite(session);
 
       throw new PolicyWriteError(
@@ -383,6 +404,13 @@ export class PoliciesApply {
     }
 
     const {failedWrites, createdAccepted, saveFailed} = classifyReplies(compacted, replies);
+
+    for (const {index, mac, choice} of sentHostBindings(changes, compacted)) {
+      if (!failedWrites.has(index)) {
+        this.deps.onHostBound?.(mac, choice);
+      }
+    }
+
     const reread = await this.readAfterWrite(session);
     const finalSnapshot = reread.snapshot ?? this.deps.getSnapshot();
     const unconfirmed = reread.snapshot === null ? [] : reconcile(changes, created, reread.snapshot);

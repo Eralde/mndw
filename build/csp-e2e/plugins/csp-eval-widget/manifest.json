@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "csp-eval-widget",
+  "version": "0.1.0",
+  "label": "CSP Eval Widget",
+  "description": "Fails to load when script string evaluation is blocked.",
+  "entry": "index.js",
+  "type": "widget",
+  "size": {"w": 4, "h": 3}
+}

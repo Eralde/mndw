@@ -73,9 +73,12 @@ type Config struct {
 	SelfUpdateHelper        string
 	Dev                     bool
 	PrintPluginPackages     bool
+	PrintRemovalScripts     bool
+	RunRemovalScripts       bool
 	Opkg                    string
 	Service                 string
 	LogLevel                string
+	CSP                     string
 	RRDDir                  string
 	TelemetryMaxUnsynced    time.Duration
 
@@ -108,6 +111,12 @@ func (c Config) MenuFile() string { return filepath.Join(c.DataDir, "menu.json")
 
 // MenuIconsFile is the path to the device's optional menu icon library.
 func (c Config) MenuIconsFile() string { return filepath.Join(c.DataDir, "menu-icons.json") }
+
+// PluginStorageDir is the directory for device-wide plugin shared data.
+func (c Config) PluginStorageDir() string { return filepath.Join(c.DataDir, "plugin-storage") }
+
+// ClientLinksFile is the path to the remembered client connections.
+func (c Config) ClientLinksFile() string { return filepath.Join(c.DataDir, "client-links.json") }
 
 // StagingDir holds uploaded-but-unapproved plugins.
 func (c Config) StagingDir() string { return filepath.Join(c.DataDir, "staging") }
@@ -146,6 +155,7 @@ func (c Config) withDefaults() Config {
 	fill(&c.MaxSupervisedServices, table.MaxSupervisedServices)
 	fill(&c.PluginRuntimeRoot, table.PluginRuntimeRoot)
 	fill(&c.RRDDir, table.RRDDir)
+	fill(&c.CSP, table.CSP)
 	fill(&c.ControllerURL, table.ControllerURL)
 	fill(&c.RepositoryURL, table.RepositoryURL)
 	fill(&c.RepositoryKeys, table.RepositoryKeys)
@@ -190,6 +200,11 @@ func resolveConfig(args []string, lookup func(string) (string, bool), out io.Wri
 	if showVersion {
 		return cfg, true, nil
 	}
+
+	if cfg.CSP != "enforce" && cfg.CSP != "report" && cfg.CSP != "off" {
+		return cfg, false, fmt.Errorf("--csp must be enforce, report or off, got %q", cfg.CSP)
+	}
+
 	if _, keyErr := parseRepositoryKeyList(cfg.RepositoryKeys); keyErr != nil {
 		return cfg, false, fmt.Errorf("--repository-keys: %w", keyErr)
 	}

@@ -124,6 +124,24 @@ describe('manifest fixture corpus', () => {
     ['backend-route-limit-zero.json', 'backend.routes.0.maxBodyBytes: Too small: expected number to be >=1'],
     ['backend-route-message-zero.json', 'backend.routes.0.maxMessageBytes: Too small: expected number to be >=1'],
     ['backend-route-limit-fraction.json', 'backend.routes.0.maxMessageBytes: Invalid input: expected int'],
+    ['backend-exec-no-routes.json', 'backend.routes must contain at least one route unless backend.removeCommand'],
+    ['backend-exec-empty-routes.json', 'backend.routes must contain at least one route unless backend.removeCommand'],
+    ['backend-service-remove-command-no-routes.json', 'backend.routes'],
+    ['backend-service-remove-command-empty-routes.json', 'backend.routes must contain at least one route'],
+    ['backend-remove-command-outside-directory.json', 'backend.removeCommand: command must start with backend/'],
+    [
+      'backend-service-remove-command-outside-directory.json',
+      'backend.removeCommand: command must start with backend/',
+    ],
+    ['backend-remove-command-absolute.json', 'backend.removeCommand: must be a safe relative path'],
+    ['backend-remove-command-traversal.json', 'backend.removeCommand: must be a safe relative path'],
+    ['backend-remove-command-dot-segment.json', 'backend.removeCommand: must be a safe relative path'],
+    ['backend-remove-command-backslash.json', 'backend.removeCommand: must be a safe relative path'],
+    ['backend-remove-command-empty.json', 'backend.removeCommand: Too small'],
+    ['backend-remove-command-not-a-string.json', 'backend.removeCommand: Invalid input: expected string'],
+    ['backend-exec-remove-command-routes-null.json', 'backend.routes: Invalid input: expected array, received null'],
+    ['backend-remove-command-null.json', 'backend.removeCommand: Invalid input: expected string'],
+    ['backend-exec-remove-command-unknown-sibling.json', 'removeCommands'],
     ['capability-mws-controller-no-backend.json', 'capability "mws-controller" requires a service backend'],
     ['capability-mws-controller-exec-backend.json', 'capability "mws-controller" requires a service backend'],
     ['history-no-backend.json', 'history requires a service backend'],
@@ -194,6 +212,12 @@ describe('manifest fixture corpus', () => {
         fields: [{name: 'rx', unit: 'bytes'}, {name: 'tx', unit: 'bytes'}],
       },
     ]);
+  });
+
+  it('gives a script-only exec backend an empty route list', () => {
+    const manifest = validateManifest(loadFixture('valid', 'backend-exec-remove-command-only.json'));
+
+    expect(manifest.backend).toMatchObject({kind: 'exec', removeCommand: 'backend/remove.sh', routes: []});
   });
 
   it('reports the repeated exec name in the validation error', () => {
@@ -323,8 +347,24 @@ describe('validateManifest behavior', () => {
     );
   });
 
-  it('rejects the removed icon field with the 0.3 removal message', () => {
-    expect(() => validateManifest({...base, icon: 'shield'})).toThrow('icon was removed in 0.3');
+  it.each([
+    ['icon-traversal.json', 'icon: icon must be a safe relative path'],
+    ['icon-dot-segment.json', 'icon: icon must be a safe relative path'],
+    ['icon-empty.json', 'icon: icon must be a safe relative path'],
+    ['icon-empty-segment.json', 'icon: icon must be a safe relative path'],
+    ['icon-uppercase-extension.json', 'icon: icon path must end with .svg'],
+    ['legacy-icon.json', 'icon: icon path must end with .svg'],
+    ['icon-in-backend.json', 'icon: icon must not be inside backend/'],
+    ['icon-not-a-string.json', 'icon: Invalid input: expected string, received null'],
+    ['page-widget-icon.json', 'widget contains unknown field "icon"'],
+  ])('rejects invalid/%s for its own icon reason', (name, message) => {
+    expect(() => validateManifest(loadFixture('invalid', name))).toThrow(message);
+  });
+
+  it.each(['widget-with-icon.json', 'page-with-icon.json'])('keeps the icon path of valid/%s', (name) => {
+    const manifest = validateManifest(loadFixture('valid', name));
+
+    expect(manifest.icon).toBe((loadFixture('valid', name) as {icon: string}).icon);
   });
 
   it.each([true, false, 'ignored', 0, null, [], {}])(

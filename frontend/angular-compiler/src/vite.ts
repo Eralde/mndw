@@ -1,7 +1,10 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import {type AngularCompiler, type AngularCompilerOutput, createAngularCompiler} from './index.ts';
-import type {ModuleNode, Plugin, ViteDevServer} from 'vite';
+import {angularLinkerEsbuildPlugin, linkAngularSource, needsAngularLinking} from './linker.ts';
+import type {EnvironmentModuleNode, HotUpdateOptions, Plugin} from 'vite';
+
+type TransformResult = {code: string; map: null} | null;
 
 const GLOBAL_STYLES_PREFIX = 'virtual:mndw-angular-global-styles:';
 
@@ -34,10 +37,10 @@ export function angularSandboxPlugin(
   deps: AngularSandboxPluginDeps = {},
 ): Plugin {
   const resolvedPluginDir = path.resolve(pluginDir);
-  const sourceDir = path.join(resolvedPluginDir, 'src');
   const mergedDeps = {...defaultDeps, ...deps};
   const compiler = mergedDeps.createCompiler(resolvedPluginDir);
   let output: AngularCompilerOutput;
+  let failed = false;
 
   try {
     output = compiler.compileInitial();
@@ -51,16 +54,19 @@ export function angularSandboxPlugin(
 
   const isSourceFile = (id: string): boolean => {
     const sourcePath = path.resolve(stripQuery(id));
-    const relativePath = path.relative(sourceDir, sourcePath);
 
-    return !relativePath.startsWith('..') && path.extname(sourcePath) === '.ts' && !sourcePath.endsWith('.d.ts');
+    return output.containsSource(sourcePath) && path.extname(sourcePath) === '.ts' && !sourcePath.endsWith('.d.ts');
   };
 
-  const transform = (_code: string, id: string): {code: string; map: null} | null => {
+  const transform = (code: string, id: string): TransformResult | Promise<TransformResult> => {
     const sourcePath = path.resolve(stripQuery(id));
 
     if (!isSourceFile(sourcePath)) {
-      return null;
+      // A linked workspace library is served as it is, not pre-bundled, so its partial declarations
+      // are finished here instead of in the browser.
+      return isLibraryScript(sourcePath) && needsAngularLinking(code)
+        ? linkAngularSource(code, sourcePath).then((linked) => ({code: linked, map: null}))
+        : null;
     }
 
     const outputPath = output.sourceToOutput(sourcePath);
@@ -71,38 +77,47 @@ export function angularSandboxPlugin(
 
     let compiled = mergedDeps.readFileSync(outputPath);
 
-    if (sourcePath === path.join(sourceDir, 'index.ts') && output.globalStylesPath !== undefined) {
+    if (sourcePath === path.join(resolvedPluginDir, 'src', 'index.ts') && output.globalStylesPath !== undefined) {
       compiled = `${compiled}\nimport ${JSON.stringify(globalStylesId)};\n`;
     }
 
     return {code: compiled, map: null};
   };
 
-  const handleHotUpdate = ({file, server}: {file: string; server: ViteDevServer}): ModuleNode[] | undefined => {
+  // Vite gives `handleHotUpdate` only changed files; `hotUpdate` also gets the created and deleted ones.
+  const hotUpdate = (
+    environment: string,
+    {type, file, server}: HotUpdateOptions,
+  ): EnvironmentModuleNode[] | undefined => {
     const sourcePath = path.resolve(stripQuery(file));
 
-    if (!isAngularResource(sourcePath, sourceDir)) {
+    // A new file matters at once only when the last compile failed, perhaps because the file was missing.
+    if (environment !== 'client' || !isAngularResource(sourcePath, output) || (type === 'create' && !failed)) {
       return undefined;
     }
 
     try {
       output = compiler.update([sourcePath]);
+      failed = false;
     } catch (error) {
+      failed = true;
+
       server.config.logger.error(`[mndw-angular] ${errorMessage(error)}`);
 
       return [];
     }
 
-    const affected = [...server.moduleGraph.idToModuleMap.values()]
+    const {moduleGraph} = server.environments.client;
+    const affected = [...moduleGraph.idToModuleMap.values()]
       .filter((module) => module.id !== null && isSourceFile(module.id));
-    const globalStylesModule = server.moduleGraph.getModuleById(resolvedGlobalStylesId);
+    const globalStylesModule = moduleGraph.getModuleById(resolvedGlobalStylesId);
 
     if (globalStylesModule !== undefined) {
       affected.push(globalStylesModule);
     }
 
     for (const module of affected) {
-      server.moduleGraph.invalidateModule(module);
+      moduleGraph.invalidateModule(module);
     }
 
     return affected;
@@ -111,12 +126,21 @@ export function angularSandboxPlugin(
   return {
     name: 'mndw-angular-sandbox',
     enforce: 'pre',
+    config() {
+      // Dependencies that Vite pre-bundles (such as @angular/forms) would otherwise keep their partial
+      // declarations, which the browser can only finish with `new Function`.
+      return {
+        optimizeDeps: {
+          esbuildOptions: {plugins: [angularLinkerEsbuildPlugin()]},
+        },
+      };
+    },
     resolveId(id) {
       if (id === globalStylesId) {
         return resolvedGlobalStylesId;
       }
 
-      return undefined;
+      return output.resolveModule(id);
     },
     load(id) {
       if (id !== resolvedGlobalStylesId) {
@@ -141,8 +165,12 @@ export default css;
 `;
     },
     transform,
-    handleHotUpdate,
+    hotUpdate(options) {
+      return hotUpdate(this.environment.name, options);
+    },
     configureServer(server) {
+      server.watcher.add([...compiler.watchFolders]);
+
       server.httpServer?.once('close', () => compiler.dispose());
     },
     closeBundle() {
@@ -151,14 +179,16 @@ export default css;
   };
 }
 
+function isLibraryScript(file: string): boolean {
+  return ['.js', '.mjs', '.cjs'].includes(path.extname(file));
+}
+
 function stripQuery(id: string): string {
   return id.split('?', 1)[0];
 }
 
-function isAngularResource(file: string, sourceDir: string): boolean {
-  const relativePath = path.relative(sourceDir, file);
-
-  return !relativePath.startsWith('..') && ['.ts', '.html', '.scss', '.css'].includes(path.extname(file));
+function isAngularResource(file: string, output: AngularCompilerOutput): boolean {
+  return output.containsSource(file) && ['.ts', '.html', '.scss', '.css'].includes(path.extname(file));
 }
 
 function errorMessage(error: unknown): string {

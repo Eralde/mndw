@@ -494,7 +494,7 @@ export function formatPluginTranslation(
 /** Uses manifest text until its reserved catalog message is available. */
 export function formatPluginManifestText(
   cell: PluginCatalogCell | undefined,
-  key: 'manifest.label' | 'manifest.description',
+  key: 'manifest.label' | 'manifest.description' | 'manifest.removalNote',
   fallback: string | undefined,
   locale: string,
 ): string {
@@ -511,45 +511,50 @@ export function formatPluginManifestText(
 export interface PluginManifestPresentation {
   readonly label: string;
   readonly description?: string;
+  readonly removalNote?: string;
 }
 
-/** Resolves a manifest label and description from its catalog, falling back to manifest text. */
+/** Resolves manifest label, description and removal note from the catalog, falling back to manifest text. */
 export function getPluginManifestPresentation(
-  entry: Pick<PluginListEntry, 'label' | 'description'>,
+  entry: Pick<PluginListEntry, 'label' | 'description' | 'removalNote'>,
   cell: PluginCatalogCell | undefined,
   locale: string,
 ): PluginManifestPresentation {
   const label = formatPluginManifestText(cell, 'manifest.label', entry.label, locale);
   const description = formatPluginManifestText(cell, 'manifest.description', entry.description, locale);
+  const removalNote = formatPluginManifestText(cell, 'manifest.removalNote', entry.removalNote, locale).trim();
 
   return {
     label,
     ...(description === '' ? {} : {description}),
+    ...(removalNote === '' ? {} : {removalNote}),
   };
 }
 
 /**
- * Resolves the manifest label and description from the translated names the management list carries, with no
- * catalog request: the locale resolves as for a catalog cell (exact, language, default), and each field falls back
+ * Resolves manifest label, description and removal note from the translated names the management list carries, with
+ * no catalog request: the locale resolves as for a catalog cell (exact, language, default), and each field falls back
  * to the default locale's name and then to the manifest text, as a cell's primary and default catalogs do.
  */
 export function getPluginListPresentation(
-  entry: Pick<PluginListEntry, 'label' | 'description' | 'i18n' | 'names'>,
+  entry: Pick<PluginListEntry, 'label' | 'description' | 'removalNote' | 'i18n' | 'names'>,
   locale: string,
 ): PluginManifestPresentation {
   const {i18n, names} = entry;
   const primary = i18n === undefined ? undefined : names?.[resolveCatalogLocale(i18n, locale)];
   const fallback = i18n === undefined ? undefined : names?.[i18n.defaultLocale];
-  const text = (field: 'label' | 'description'): string => {
+  const text = (field: 'label' | 'description' | 'removalNote'): string => {
     const message = primary?.[field] ?? fallback?.[field];
 
     return message === undefined ? entry[field] ?? '' : formatMessage(message, undefined, locale);
   };
   const description = text('description');
+  const removalNote = text('removalNote').trim();
 
   return {
     label: text('label'),
     ...(description === '' ? {} : {description}),
+    ...(removalNote === '' ? {} : {removalNote}),
   };
 }
 

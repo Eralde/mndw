@@ -13,7 +13,7 @@ export interface PrunedVersion {
 }
 
 export interface PublishChange {
-  readonly kind: 'repository' | 'add' | 'prune' | 'yank' | 'author' | 'metadata';
+  readonly kind: 'repository' | 'key' | 'revoke' | 'add' | 'prune' | 'yank' | 'author' | 'metadata';
   readonly plugin: string;
   readonly version?: IndexVersion;
   readonly repositoryChanges?: readonly {
@@ -25,6 +25,14 @@ export interface PublishChange {
   readonly source?: string;
   readonly previousAuthor?: string;
   readonly nextAuthor?: string;
+  readonly previousKeyId?: string;
+  readonly nextKeyId?: string;
+  readonly keyId?: string;
+}
+
+export interface PublishChangeContext {
+  readonly previousKeyId?: string;
+  readonly nextKeyId: string;
 }
 
 function versionKey(plugin: string, version: string): string {
@@ -117,15 +125,23 @@ export function pruneRepositoryVersions(index: RepositoryIndex, keepPerLevel: nu
     const kept = new Set<string>();
 
     for (const versions of byLevel.values()) {
-      versions.sort((left, right) => {
+      const available = versions.filter((version) => version.yanked === undefined);
+
+      for (const version of versions) {
+        if (version.yanked !== undefined) {
+          kept.add(version.version);
+        }
+      }
+
+      available.sort((left, right) => {
         return compareRepositoryVersions(right.version, left.version) || compareText(right.version, left.version);
       });
 
-      for (const version of versions.slice(0, keepPerLevel)) {
+      for (const version of available.slice(0, keepPerLevel)) {
         kept.add(version.version);
       }
 
-      for (const version of versions.slice(keepPerLevel)) {
+      for (const version of available.slice(keepPerLevel)) {
         pruned.push({plugin: plugin.name, version: version.version});
       }
     }
@@ -287,56 +303,81 @@ export function assertPublicationTransition(
   }
 }
 
-export function buildPublishChanges(previous: RepositoryIndex | undefined, next: RepositoryIndex): PublishChange[] {
-  const changes: PublishChange[] = [];
-  const previousPlugins = new Map((previous?.plugins ?? []).map((plugin) => [plugin.name, plugin]));
-
-  const repositoryChange = previous === undefined ? undefined : repositoryMetadataChange(previous, next);
-
-  if (repositoryChange !== undefined) {
-    changes.push(repositoryChange);
+function appendKeyChanges(
+  changes: PublishChange[],
+  previous: RepositoryIndex | undefined,
+  next: RepositoryIndex,
+  context: PublishChangeContext | undefined,
+): void {
+  if (
+    previous !== undefined
+    && context?.previousKeyId !== undefined
+    && context.nextKeyId !== context.previousKeyId
+  ) {
+    changes.push({
+      kind: 'key',
+      plugin: 'repository',
+      previousKeyId: context.previousKeyId,
+      nextKeyId: context.nextKeyId,
+    });
   }
 
-  for (const plugin of next.plugins) {
-    const oldPlugin = previousPlugins.get(plugin.name);
+  const previousRevokedKeys = new Set(previous?.revokedKeys ?? []);
 
-    if (oldPlugin !== undefined && oldPlugin.author.name !== plugin.author.name) {
-      changes.push({
-        kind: 'author',
-        plugin: plugin.name,
-        previousAuthor: oldPlugin.author.name,
-        nextAuthor: plugin.author.name,
-      });
-    }
-
-    if (oldPlugin !== undefined && (oldPlugin.source !== plugin.source || oldPlugin.license !== plugin.license)) {
-      changes.push({
-        kind: 'metadata',
-        plugin: plugin.name,
-        previousAuthor: `${oldPlugin.source} · ${oldPlugin.license}`,
-        nextAuthor: `${plugin.source} · ${plugin.license}`,
-      });
-    }
-
-    const oldVersions = new Map((oldPlugin?.versions ?? []).map((version) => [version.version, version]));
-
-    for (const version of plugin.versions) {
-      const oldVersion = oldVersions.get(version.version);
-
-      if (oldVersion === undefined) {
-        changes.push({
-          kind: 'add',
-          plugin: plugin.name,
-          version,
-          authorName: plugin.author.name,
-          source: plugin.source,
-        });
-      } else if (oldVersion.yanked === undefined && version.yanked !== undefined) {
-        changes.push({kind: 'yank', plugin: plugin.name, version});
-      }
+  for (const keyId of next.revokedKeys) {
+    if (!previousRevokedKeys.has(keyId)) {
+      changes.push({kind: 'revoke', plugin: 'repository', keyId});
     }
   }
+}
 
+function appendPluginChanges(
+  changes: PublishChange[],
+  plugin: IndexPlugin,
+  oldPlugin: IndexPlugin | undefined,
+): void {
+  if (oldPlugin !== undefined && oldPlugin.author.name !== plugin.author.name) {
+    changes.push({
+      kind: 'author',
+      plugin: plugin.name,
+      previousAuthor: oldPlugin.author.name,
+      nextAuthor: plugin.author.name,
+    });
+  }
+
+  if (oldPlugin !== undefined && (oldPlugin.source !== plugin.source || oldPlugin.license !== plugin.license)) {
+    changes.push({
+      kind: 'metadata',
+      plugin: plugin.name,
+      previousAuthor: `${oldPlugin.source} · ${oldPlugin.license}`,
+      nextAuthor: `${plugin.source} · ${plugin.license}`,
+    });
+  }
+
+  const oldVersions = new Map((oldPlugin?.versions ?? []).map((version) => [version.version, version]));
+
+  for (const version of plugin.versions) {
+    const oldVersion = oldVersions.get(version.version);
+
+    if (oldVersion === undefined) {
+      changes.push({
+        kind: 'add',
+        plugin: plugin.name,
+        version,
+        authorName: plugin.author.name,
+        source: plugin.source,
+      });
+    } else if (oldVersion.yanked === undefined && version.yanked !== undefined) {
+      changes.push({kind: 'yank', plugin: plugin.name, version});
+    }
+  }
+}
+
+function appendPrunedChanges(
+  changes: PublishChange[],
+  previous: RepositoryIndex | undefined,
+  next: RepositoryIndex,
+): void {
   for (const plugin of previous?.plugins ?? []) {
     const nextPlugin = next.plugins.find((current) => current.name === plugin.name);
 
@@ -346,19 +387,44 @@ export function buildPublishChanges(previous: RepositoryIndex | undefined, next:
       }
     }
   }
+}
+
+export function buildPublishChanges(
+  previous: RepositoryIndex | undefined,
+  next: RepositoryIndex,
+  context?: PublishChangeContext,
+): PublishChange[] {
+  const changes: PublishChange[] = [];
+  const previousPlugins = new Map((previous?.plugins ?? []).map((plugin) => [plugin.name, plugin]));
+  const repositoryChange = previous === undefined ? undefined : repositoryMetadataChange(previous, next);
+
+  if (repositoryChange !== undefined) {
+    changes.push(repositoryChange);
+  }
+
+  appendKeyChanges(changes, previous, next, context);
+
+  for (const plugin of next.plugins) {
+    appendPluginChanges(changes, plugin, previousPlugins.get(plugin.name));
+  }
+
+  appendPrunedChanges(changes, previous, next);
 
   return changes.sort((left, right) => {
     const order: Record<PublishChange['kind'], number> = {
       repository: 0,
-      add: 1,
-      author: 2,
-      metadata: 3,
-      yank: 4,
-      prune: 5,
+      key: 1,
+      revoke: 2,
+      add: 3,
+      author: 4,
+      metadata: 5,
+      yank: 6,
+      prune: 7,
     };
 
     return order[left.kind] - order[right.kind]
       || compareText(left.plugin, right.plugin)
+      || compareText(left.keyId ?? '', right.keyId ?? '')
       || compareText(left.version?.version ?? '', right.version?.version ?? '');
   });
 }
@@ -375,6 +441,14 @@ export function formatPublishChanges(changes: readonly PublishChange[]): string 
           .map((item) => `${item.field}: ${item.previous} → ${item.next}`)
           .join('; ')
       }`;
+    }
+
+    if (change.kind === 'key') {
+      return `~ signing key: ${change.previousKeyId ?? ''} → ${change.nextKeyId ?? ''}`;
+    }
+
+    if (change.kind === 'revoke') {
+      return `! revoke key ${change.keyId ?? ''}`;
     }
 
     if (change.kind === 'author') {

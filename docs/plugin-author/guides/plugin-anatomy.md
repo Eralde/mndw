@@ -27,9 +27,12 @@ browser assets.
 
 - `device.rci` queues device operations and `device.info` provides a device snapshot; `backend` always exists and reports `BACKEND_NOT_DECLARED` when the manifest has no backend. See the
   [RCI API guide](/guides/rci-api) and [shell backend guide](/guides/shell-backend).
-- `storage.instance` and `storage.shared` store plugin data. `appearance.theme` and `appearance.palette` provide
-  current values and observable updates through `appearance.theme$` and `appearance.palette$`; `i18n.locale$` emits
-  the active locale after its catalog is applied. See the [frontend lifecycle guide](/guides/frontend-lifecycle).
+- `storage.shared` keeps the plugin's data on the device, the same for every browser; `storage.instance` keeps the
+  choices of one tile or page in this browser. Both can fail (`shared` with a `PluginStorageError`), so catch their
+  errors; see [where plugin data lives](/guides/frontend-lifecycle#where-plugin-data-lives). `appearance.theme` and
+  `appearance.palette` provide current values and observable updates through `appearance.theme$` and
+  `appearance.palette$`; `i18n.locale$` emits the active locale after its catalog is applied. See the
+  [frontend lifecycle guide](/guides/frontend-lifecycle).
 - `telemetry` fetches projected data; `events` always exists, while subscriptions require matching manifest event capabilities.
 - `overlay` presents modals and drawers, `toast` shows brief plugin-labeled notifications, and
   `timers.createTicker()` creates a host-managed ticker.

@@ -238,22 +238,29 @@ func (s *Supervisor) hostEnvironment(spec ServiceSpec, paths RuntimePaths) Envir
 	// Current declaration fields are JSON-safe strings, integers, maps and slices, so json.Marshal cannot fail.
 	declarations, _ := hostDeclarationsJSON(spec)
 
+	removalHookTimeout := ""
+
+	if s.cfg.RemovalShutdownHookTimeout > 0 {
+		removalHookTimeout = s.cfg.RemovalShutdownHookTimeout.String()
+	}
+
 	return EnvironmentSpec{
-		Path:               s.cfg.ChildPath,
-		PluginID:           spec.PluginID,
-		PluginDir:          spec.Dir,
-		PluginDataDir:      serviceDataDir(s.cfg.PluginDataRoot, spec),
-		PluginRuntimeDir:   paths.PluginDir,
-		BackendSocket:      paths.BackendSocket,
-		ShutdownReasonFile: paths.ShutdownReasonFile,
-		ProtocolVersion:    spec.ProtocolVersion,
-		RCISessionSocket:   spec.RCISessionSocket,
-		HistorySocket:      spec.HistorySocket,
-		Service:            true,
-		HostDeclarations:   declarations,
-		HostMemoryLimit:    s.cfg.HostMemoryLimit,
-		HostGOMAXPROCS:     s.cfg.HostGOMAXPROCS,
-		DevExecSSH:         s.cfg.DevExecSSH,
+		Path:                           s.cfg.ChildPath,
+		PluginID:                       spec.PluginID,
+		PluginDir:                      spec.Dir,
+		PluginDataDir:                  serviceDataDir(s.cfg.PluginDataRoot, spec),
+		PluginRuntimeDir:               paths.PluginDir,
+		BackendSocket:                  paths.BackendSocket,
+		ShutdownReasonFile:             paths.ShutdownReasonFile,
+		ProtocolVersion:                spec.ProtocolVersion,
+		RCISessionSocket:               spec.RCISessionSocket,
+		HistorySocket:                  spec.HistorySocket,
+		Service:                        true,
+		HostDeclarations:               declarations,
+		HostMemoryLimit:                s.cfg.HostMemoryLimit,
+		HostGOMAXPROCS:                 s.cfg.HostGOMAXPROCS,
+		HostRemovalShutdownHookTimeout: removalHookTimeout,
+		DevExecSSH:                     s.cfg.DevExecSSH,
 	}
 }
 
@@ -266,6 +273,7 @@ func (s *Supervisor) launchService(ctx context.Context, spec ServiceSpec, paths 
 		PluginDataDir:      serviceDataDir(s.cfg.PluginDataRoot, spec),
 		PluginRuntimeDir:   paths.PluginDir,
 		BackendSocket:      paths.BackendSocket,
+		EventsSocket:       spec.EventsSocket,
 		ShutdownReasonFile: paths.ShutdownReasonFile,
 		ProtocolVersion:    spec.ProtocolVersion,
 		RCISessionSocket:   spec.RCISessionSocket,
@@ -319,11 +327,28 @@ func (s *Supervisor) reapUnregisteredProcess(run *operationRun, process *registe
 
 	s.unlock()
 
-	ctx, cancel := context.WithTimeout(context.Background(), s.cfg.StopTimeout+s.cfg.FinalReapTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), s.stopTimeoutFor(run.name, reason)+s.cfg.FinalReapTimeout)
 
 	defer cancel()
 
-	_ = s.stopProcessWithReason(ctx, run.name, stopRelease, reason)
+	stopErr := s.stopProcessWithReason(ctx, run.name, stopRelease, reason)
+
+	if reason != core.ShutdownReasonRemove {
+		return
+	}
+
+	s.mu.Lock()
+
+	current := s.transitionRecordLocked(run.name)
+
+	if current != nil && current.transition.run != nil && current.transition.run != run &&
+		current.transition.run.shutdownReason == core.ShutdownReasonRemove {
+		cleanup := cleanupResultForStop(reason, stopErr)
+		current.transition.run.interruptedCleanup = &cleanup
+		current.transition.run.interruptedCleanupErr = stopErr
+	}
+
+	s.unlock()
 }
 
 // shutdownReasonForCleanupLocked prefers the operation that superseded a start. Its mutex must be held.
@@ -342,6 +367,10 @@ func (s *Supervisor) shutdownReasonForCleanupLocked(run *operationRun, fallback 
 				}
 
 				return core.ShutdownReasonReconcile
+			}
+
+			if transition.run != nil {
+				return transition.run.shutdownReason
 			}
 
 			return shutdownReasonForLifecycle(transition.operation, transition.intent)

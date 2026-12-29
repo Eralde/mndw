@@ -26,7 +26,7 @@ const BUILD_INFO = [
   '\t=>\t../../packages/go-rci\t(devel)\t',
   '',
   // A go.work build lists workspace modules like this, without a replacement.
-  '\tdep\tmndw.local/contracts\t(devel)\t',
+  '\tdep\tgithub.com/eralde/mndw/daemon/contracts-go\t(devel)\t',
   '\tbuild\t-buildmode=exe',
   '',
 ].join('\n');
@@ -107,7 +107,7 @@ describe('third-party licenses', () => {
     expect(text).toContain('MIT license');
     expect(text).toContain('NOTICE\n\nFork notice');
     expect(text).not.toContain('terminal-page');
-    expect(text).not.toContain('mndw.local');
+    expect(text).not.toContain('github.com/eralde/mndw');
   });
 
   it('fails when a linked module has no license file', () => {

@@ -38,7 +38,7 @@ const visible = $derived.by(() => {
 
   return rows.filter((row) => {
     if (
-      row.event !== undefined && !matchesCategory(row.event.topic, category)
+      row.event !== undefined && !matchesCategory(row.event, category)
     ) {
       return false;
     }

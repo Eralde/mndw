@@ -1,5 +1,5 @@
 import type {RciQuery} from '@rci-tools/core';
-import {type ConnectionPolicy, type PolicySnapshot} from '@mndw/sdk';
+import {type ConnectionPolicy, type PolicyChange, type PolicyChoice, type PolicySnapshot} from '@mndw/sdk';
 import {afterEach, describe, expect, it, vi} from 'vitest';
 import {ERROR_STATUS, WRITE_OK} from '../../interfaces/interfaces-test-harness.js';
 import {type PoliciesApplyDeps, createPoliciesApply} from './policies-apply.js';
@@ -40,6 +40,7 @@ function coordinator(
   initial: PolicySnapshot | null = snapshot(),
   execute: PoliciesApplyDeps['execute'] = (queries) => Promise.resolve(queries.map(() => WRITE_OK)),
   refresh: PoliciesApplyDeps['refresh'] = () => Promise.resolve(snapshot()),
+  onHostBound?: PoliciesApplyDeps['onHostBound'],
 ): {readonly apply: ReturnType<typeof createPoliciesApply>; readonly current: () => PolicySnapshot | null} {
   let current = initial;
   const service = createPoliciesApply({
@@ -52,6 +53,7 @@ function coordinator(
       return next;
     },
     execute,
+    ...(onHostBound === undefined ? {} : {onHostBound}),
   });
 
   return {apply: service, current: () => current};
@@ -367,11 +369,11 @@ describe('policy apply queue', () => {
     expect(execute.mock.calls[0]?.[0]).toEqual([
       {
         path: 'ip.hotspot.host',
-        data: {mac: 'aa:bb:cc:dd:ee:01', deny: true, policy: {no: true}, conform: false},
+        data: {mac: 'aa:bb:cc:dd:ee:01', deny: true, policy: {no: true}, conform: {no: true}, schedule: {no: true}},
       },
       {
         path: 'ip.hotspot.host',
-        data: {mac: 'aa:bb:cc:dd:ee:01', permit: true, conform: false, policy: {no: true}},
+        data: {mac: 'aa:bb:cc:dd:ee:01', permit: true, conform: {no: true}, policy: {no: true}, schedule: {no: true}},
       },
       SAVE,
     ]);
@@ -653,5 +655,57 @@ describe('policy apply outcomes', () => {
         {change: 1, fields: ['choice']},
       ],
     });
+  });
+});
+
+describe('policy writes of a client access row', () => {
+  const MAC = 'aa:bb:cc:dd:ee:01';
+  const bindHost = (choice: PolicyChoice, mac: string = MAC): PolicyChange => ({kind: 'bind-host', mac, choice});
+
+  it('tells the clients service about each accepted row, in the order it was sent', async () => {
+    const onHostBound = vi.fn();
+    const {apply} = coordinator(undefined, undefined, undefined, onHostBound);
+
+    await apply.apply(
+      [
+        bindHost({kind: 'permit'}),
+        bindHost({kind: 'deny'}),
+        bindHost({kind: 'conform'}, 'aa:bb:cc:dd:ee:02'),
+      ],
+      session(),
+    );
+
+    expect(onHostBound.mock.calls).toEqual([
+      [MAC, {kind: 'permit'}],
+      [MAC, {kind: 'deny'}],
+      ['aa:bb:cc:dd:ee:02', {kind: 'conform'}],
+    ]);
+  });
+
+  it('says nothing about a row the device refused', async () => {
+    const onHostBound = vi.fn();
+    const execute = vi.fn(() => Promise.resolve([[ERROR_STATUS], WRITE_OK]));
+    const {apply} = coordinator(undefined, execute, undefined, onHostBound);
+
+    await expect(apply.apply([bindHost({kind: 'deny'})], session())).rejects.toMatchObject({code: 'REFUSED'});
+    expect(onHostBound).not.toHaveBeenCalled();
+  });
+
+  it('says it does not know what happened to a row when the write got no answer', async () => {
+    const onHostBound = vi.fn();
+    const execute = vi.fn(() => Promise.reject(new Error('lost')));
+    const {apply} = coordinator(undefined, execute, undefined, onHostBound);
+
+    await expect(apply.apply([bindHost({kind: 'deny'})], session())).rejects.toMatchObject({code: 'NO_ANSWER'});
+    expect(onHostBound).toHaveBeenCalledExactlyOnceWith(MAC, null);
+  });
+
+  it('says nothing for a change that is not a client row', async () => {
+    const onHostBound = vi.fn();
+    const {apply} = coordinator(undefined, undefined, undefined, onHostBound);
+
+    await apply.apply([{kind: 'update', id: 'Policy0', label: 'Renamed'}], session());
+
+    expect(onHostBound).not.toHaveBeenCalled();
   });
 });

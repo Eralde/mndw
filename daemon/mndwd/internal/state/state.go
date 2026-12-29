@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"mndwd/internal/fsutil"
 	"mndwd/internal/pluginrename"
@@ -50,12 +51,25 @@ const (
 type PluginOrigin struct {
 	KeyID    string `json:"keyId"`
 	AuthorID string `json:"authorId"`
-	SHA256   string `json:"sha256"`
+	// AuthorName is the author's display name from the signed index. It is shown to the user only; the device does
+	// not verify authorship by it. Records written before the field existed have none.
+	AuthorName string `json:"authorName,omitempty"`
+	SHA256     string `json:"sha256"`
 }
+
+// MaxAuthorNameRunes caps PluginOrigin.AuthorName so one index cannot grow the state file.
+const MaxAuthorNameRunes = 64
 
 // Plugin is one plugin's durable record. Manifest holds the exact validated
 // manifest bytes so descriptors can be rebuilt without re-reading the plugin dir;
 // the denormalized display fields are conveniences for the list API.
+//
+// RemovalCleanup is the state of the plugin's removal script during a delete: "started" before it runs, then its
+// result ("done", "failed" or "timeout"). A repeated delete, or a cleanup of the whole installation, that finds any
+// value does not run the script again. A mark counts while the plugin is being deleted (RemovalPending) or stays off.
+// It goes when the plugin is used again: at the start of mndwd for an enabled plugin that is not RemovalPending,
+// before the backends start, and when the plugin is enabled. It is not cleared by an update, and it goes with the
+// record.
 type Plugin struct {
 	Name             string          `json:"name"`
 	Source           Source          `json:"source"`
@@ -65,6 +79,7 @@ type Plugin struct {
 	Approval         Approval        `json:"approval"`
 	Enabled          bool            `json:"enabled"`
 	RemovalPending   bool            `json:"removalPending,omitempty"`
+	RemovalCleanup   string          `json:"removalCleanup,omitempty"`
 	Manifest         json.RawMessage `json:"manifest"`
 	InstalledAt      time.Time       `json:"installedAt"`
 	InstalledVersion string          `json:"installedVersion,omitempty"`
@@ -406,6 +421,10 @@ func validatePluginBase(name string, p *Plugin) error {
 
 func validOrigin(origin *PluginOrigin) bool {
 	if origin == nil || !validLowerHex(origin.KeyID, 16) || !validAuthorID(origin.AuthorID) {
+		return false
+	}
+
+	if utf8.RuneCountInString(origin.AuthorName) > MaxAuthorNameRunes {
 		return false
 	}
 

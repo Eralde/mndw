@@ -9,7 +9,12 @@ import type {PluginActivationBlocker} from '../../../runtime/mgmt-list-schema.js
 import {isDeviceConditionBlocker} from '../../../runtime/device-condition.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {HOST_PATHS} from '../../../router/host-routes.js';
-import {type PluginRowModel, backendStopDetails} from './plugin-row-model.js';
+import {
+  type PluginRowModel,
+  backendStopDetails,
+  declaresRemoveScript,
+  serviceBackendNotRunning,
+} from './plugin-row-model.js';
 import {runtimeStateLabel} from './runtime-state-label.js';
 
 interface Props {
@@ -34,6 +39,10 @@ interface Props {
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
   onRetry: (name: string) => void;
+  /** Stages the repository's version and runs the update dialog; resolves when it is over. */
+  onUpdate: (name: string, version: string) => Promise<{error?: string}>;
+  /** True while an upload or another install runs. */
+  installBusy?: boolean;
 }
 
 const SOURCE_TAG_KEYS: Record<PluginListEntry['source'], string> = {
@@ -93,12 +102,16 @@ let {
   onRefresh,
   onKeepNotice,
   onRetry,
+  onUpdate,
+  installBusy = false,
 }: Props = $props();
 
 const item = $derived(model.item);
 const row = $derived(model.row);
 const rowTone = $derived(row?.state === 'error' ? 'danger' : row?.state === 'notice-rejected' ? 'warning' : 'info');
 const rowRole = $derived(row?.state === 'error' ? 'alert' : 'status');
+const serviceBackend = $derived(item.review?.kind === 'service');
+const backendNotRunning = $derived(serviceBackendNotRunning(item));
 const stopDetails = $derived(backendStopDetails(item, model.statusKind === 'error' ? model.statusReason : undefined));
 const nextAttemptTime = $derived.by(() => {
   const at = stopDetails?.nextAttemptAt;
@@ -219,6 +232,7 @@ let retryButton: Focusable | undefined = $state();
 let deleteButton: Focusable | undefined = $state();
 let cancelButton: Focusable | undefined = $state();
 let grantButton: Focusable | undefined = $state();
+let disableButton: Focusable | undefined = $state();
 // Set by a Retry the operator clicked, so an automatic retry never moves focus.
 let retryClicked = false;
 // Set by this row's Delete, Cancel or Confirm, so a confirmation opened or closed elsewhere never moves focus.
@@ -226,14 +240,67 @@ let confirmClicked = false;
 // Both deletion choices start checked on every confirmation.
 let deleteData = $state(true);
 let deletePackages = $state(true);
+const hasRemoveScript = $derived(declaresRemoveScript(item));
+const hasDeleteHint = $derived(serviceBackend || hasRemoveScript);
+// The script runs only when the data is deleted too, and it runs whether or not the backend is: so the text follows
+// the box, and "not running" never stands beside a script.
+const deleteHintKey = $derived.by(() => {
+  if (!hasDeleteHint) {
+    return undefined;
+  }
+
+  if (!deleteData) {
+    return 'settings.plugin-manager.delete-keeps-device-settings';
+  }
+
+  if (hasRemoveScript) {
+    return 'settings.plugin-manager.delete-runs-script';
+  }
+
+  return backendNotRunning ? 'settings.plugin-manager.delete-backend-not-running' : undefined;
+});
 // Set by this row's Grant, so only a Grant the operator clicked moves focus.
 let grantRequested = false;
 let grantHadFocus = false;
+// The same for the withdrawn row's Disable: only a click on this button moves focus.
+let disableRequested = false;
+let disableHadFocus = false;
 
 function retry(): void {
   retryClicked = true;
 
   onRetry(item.name);
+}
+
+// This row's own update: the button shows it is working, and a failure stays under the row while the row still
+// offers that update for the same installed version.
+let updating = $state(false);
+let updateError = $state<{message: string; version: string; installed: string} | null>(null);
+const visibleUpdateError = $derived(
+  updateError !== null && updateError.version === model.updateVersion && updateError.installed === item.version
+    ? updateError.message
+    : '',
+);
+
+async function updateToRepositoryVersion(version: string): Promise<void> {
+  if (updating || installBusy || model.busy) {
+    return;
+  }
+
+  const installed = item.version;
+
+  updating = true;
+  updateError = null;
+
+  try {
+    const outcome = await onUpdate(item.name, version);
+
+    updateError = outcome.error === undefined || outcome.error === ''
+      ? null
+      : {message: outcome.error, version, installed};
+  } finally {
+    updating = false;
+  }
 }
 
 function requestDelete(): void {
@@ -311,6 +378,13 @@ function grant(capability: PluginCapability): void {
   onCapabilityChange(item.name, capability, true);
 }
 
+function disableWithdrawn(): void {
+  disableRequested = true;
+  disableHadFocus = document.activeElement === disableButton;
+
+  onDisable(item.name);
+}
+
 // Grant disables itself while it runs and disappears once the list drops the blocker. Keep focus in the row: its
 // trigger after acceptance, Grant itself after a refusal or failure. An accepted request clears the row before the
 // refreshed list lands, so a still-present Grant waits until the list either removes it or the row reports an error.
@@ -348,6 +422,45 @@ $effect(() => {
   if (restore) {
     // The button is enabled again only after its own update.
     focusAfterUpdate(grantButton);
+  }
+});
+
+// Disable disappears from the withdrawn row once the plugin is off, so focus moves to the row trigger after success
+// and back to the button after a failure, but only when a click on that button had the focus.
+$effect(() => {
+  const offered = model.withdrawn !== undefined && item.enabled;
+  const busy = model.busy;
+  const currentRow = row;
+
+  if (!disableRequested || busy) {
+    return;
+  }
+
+  if (!offered) {
+    disableRequested = false;
+    const restore = disableHadFocus;
+
+    disableHadFocus = false;
+
+    if (restore) {
+      rowElement?.focus({preventScroll: true});
+    }
+
+    return;
+  }
+
+  if (currentRow === undefined) {
+    return;
+  }
+
+  disableRequested = false;
+  const restore = disableHadFocus;
+
+  disableHadFocus = false;
+
+  if (restore) {
+    // The button is enabled again only after its own update.
+    focusAfterUpdate(disableButton);
   }
 });
 // A grant switch that cannot be turned on says why: the daemon has no usable controller token.
@@ -514,6 +627,70 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
       </div>
     {/if}
 
+    {#if model.withdrawn !== undefined}
+      {@const withdrawn = model.withdrawn}
+      <div
+        class="mndw-alert mndw-alert--warning mndw-installed__withdrawn"
+        role="status"
+      >
+        <p class="mndw-installed__withdrawn-reason">
+          {
+            hostT(
+              withdrawn.security
+                ? 'settings.plugin-manager.withdrawn-security'
+                : 'settings.plugin-manager.withdrawn',
+              {version: withdrawn.version, reason: withdrawn.reason},
+            )
+          }
+        </p>
+        <p class="mndw-installed__withdrawn-hint">
+          {
+            withdrawn.newerVersion === undefined
+            ? hostT('settings.plugin-manager.withdrawn-hint-none')
+            : hostT('settings.plugin-manager.withdrawn-hint-newer')
+          }
+        </p>
+      </div>
+    {/if}
+
+    {#if model.updateVersion !== undefined || (model.withdrawn !== undefined && item.enabled)}
+      <div class="mndw-installed__update-actions">
+        {#if model.updateVersion !== undefined}
+          {@const version = model.updateVersion}
+          <mndw-button
+            class="mndw-installed__update"
+            variant="primary"
+            disabled={model.busy || (!updating && installBusy)}
+            aria-disabled={updating ? 'true' : undefined}
+            aria-busy={updating}
+            onclick={() => void updateToRepositoryVersion(version)}
+          >
+            {hostT('settings.plugin-manager.update-to', {version})}
+          </mndw-button>
+        {/if}
+        {#if model.withdrawn !== undefined && item.enabled}
+          <mndw-button
+            bind:this={disableButton}
+            class="mndw-installed__withdrawn-disable"
+            variant="secondary"
+            disabled={model.busy}
+            onclick={disableWithdrawn}
+          >
+            {hostT('settings.plugin-manager.withdrawn-disable')}
+          </mndw-button>
+        {/if}
+      </div>
+    {/if}
+
+    {#if visibleUpdateError !== ''}
+      <div
+        class="mndw-alert mndw-alert--danger mndw-installed__update-error"
+        role="alert"
+      >
+        {visibleUpdateError}
+      </div>
+    {/if}
+
     {#if model.versionWarnings.length > 0}
       <p class="mndw-installed__version-warning">
         {
@@ -560,8 +737,42 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 
     <!-- Always visible: a pending delete stays on screen when the operator collapses the row. -->
     {#if canManage && confirming}
-      <div class="mndw-installed__confirmation">
-        <p>{hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}</p>
+      <div
+        class="mndw-installed__confirmation"
+        role="group"
+        aria-labelledby={`mndw-installed-delete-question-${item.name}`}
+        aria-describedby={hasDeleteHint
+        ? `mndw-installed-delete-settings-${item.name} mndw-installed-delete-hint-${item.name}`
+        : `mndw-installed-delete-settings-${item.name}`}
+      >
+        <p id={`mndw-installed-delete-question-${item.name}`}>
+          {hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}
+        </p>
+        {#if model.removalNote !== undefined}
+          <div class="mndw-installed__removal-note">
+            <p
+              id={`mndw-installed-removal-note-label-${item.name}`}
+              class="mndw-installed__removal-note-label"
+            >
+              {hostT('settings.plugin-manager.delete-from-plugin')}
+            </p>
+            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+            <p
+              class="mndw-installed__removal-note-text"
+              role="group"
+              aria-labelledby={`mndw-installed-removal-note-label-${item.name}`}
+              tabindex="0"
+            >
+              {model.removalNote}
+            </p>
+          </div>
+        {/if}
+        <p
+          id={`mndw-installed-delete-settings-${item.name}`}
+          class="mndw-installed__delete-settings"
+        >
+          {hostT('settings.plugin-manager.delete-device-settings')}
+        </p>
         <mndw-checkbox
           class="mndw-installed__delete-data"
           checked={deleteData}
@@ -576,6 +787,20 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
         >
           {hostT('settings.plugin-manager.delete-data')}
         </mndw-checkbox>
+        {#if hasDeleteHint}
+          <p
+            id={`mndw-installed-delete-hint-${item.name}`}
+            class="mndw-installed__delete-hint"
+            class:mndw-installed__delete-backend-not-running={deleteHintKey
+            === 'settings.plugin-manager.delete-backend-not-running'}
+            class:mndw-visually-hidden={deleteHintKey === undefined}
+            role="status"
+          >
+            {#if deleteHintKey !== undefined}
+              {hostT(deleteHintKey)}
+            {/if}
+          </p>
+        {/if}
         {#if deletePackagesLoading}
           <mndw-spinner
             class="mndw-installed__delete-package-loading"
@@ -994,6 +1219,16 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   white-space: pre;
 }
 
+.mndw-installed__update-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-2);
+}
+
+.mndw-installed__withdrawn-reason {
+  overflow-wrap: anywhere;
+}
+
 .mndw-installed__actions {
   display: flex;
   flex-wrap: wrap;
@@ -1014,6 +1249,37 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   border: 1px solid var(--mndw-warning);
   border-radius: var(--mndw-radius-sm);
   font: var(--mndw-type-body);
+}
+
+.mndw-installed__removal-note {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mndw-space-1);
+  padding-inline-start: var(--mndw-space-2);
+  border-inline-start: 2px solid var(--mndw-border);
+}
+
+.mndw-installed__removal-note-label {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
+}
+
+/* Only the author text scrolls and takes keyboard focus; both deletion boxes and the buttons stay outside. */
+.mndw-installed__removal-note-text {
+  overflow-y: auto;
+  max-block-size: 10rem;
+  overscroll-behavior: contain;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.mndw-installed__delete-settings,
+.mndw-installed__delete-hint {
+  color: var(--mndw-text-muted);
+}
+
+.mndw-installed__delete-backend-not-running {
+  color: var(--mndw-warning);
 }
 
 .mndw-installed__delete-package-names {

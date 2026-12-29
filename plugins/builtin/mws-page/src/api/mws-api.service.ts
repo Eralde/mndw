@@ -1,20 +1,12 @@
 import {Injectable, inject} from '@angular/core';
 import {type Observable, catchError, firstValueFrom, map, of, throwError} from 'rxjs';
-import {type MwsRenameApi, RCI_MANAGER} from '../tokens';
+import {DEVICE_CLIENTS, type MwsRenameApi, RCI_MANAGER} from '../tokens';
 import {type ControllerTelemetry, parseControllerTelemetry} from './controller-telemetry';
-import type {BridgeInterfaceRecord, DeviceHostRecord, MwsMemberRecord, ShowVersionRecord} from './rci.types';
-import {
-  normalizeBridge,
-  normalizeControllerDescription,
-  normalizeDeviceHosts,
-  normalizeMac,
-  normalizeMembers,
-  normalizeVersion,
-} from './normalize';
+import type {BridgeInterfaceRecord, DeviceHostRecord, ShowVersionRecord} from './rci.types';
+import {clientHosts} from './client-hosts';
+import {normalizeBridge, normalizeControllerDescription, normalizeMac, normalizeVersion} from './normalize';
 import {validateNodeName} from './node-name';
 import {type TransitionLogStream, createTransitionLogStream} from './transition-log-api';
-
-export type MwsMemberResult = {kind: 'ok'; members: MwsMemberRecord[]} | {kind: 'unsupported'};
 
 export interface ScheduleAction {
   action: 'start' | 'stop';
@@ -34,24 +26,6 @@ export interface SystemSettings {
   autoUpdateEnabled: boolean;
   autoUpdateSchedule: string | null;
   schedules: Record<string, ScheduleDefinition>;
-}
-
-/** Pinned provisional signature; replace when a live non-controller capture is available. */
-const UNSUPPORTED_MWS_SIGNATURES = [{code: '7405600', ident: 'Mws::MemberList'}];
-
-export function isUnsupportedMwsMemberResponse(value: unknown): boolean {
-  const status = (value as {status?: unknown} | null)?.status;
-
-  if (!Array.isArray(status)) {
-    return false;
-  }
-
-  return status.some((entry: {status?: string; code?: unknown; ident?: unknown}) =>
-    entry?.status === 'error'
-    && UNSUPPORTED_MWS_SIGNATURES.some(
-      (signature) => String(entry.code) === signature.code && entry.ident === signature.ident,
-    )
-  );
 }
 
 function renameResponseError(response: unknown): Error | null {
@@ -149,25 +123,14 @@ function parseSystemSettings(responses: unknown): SystemSettings {
 @Injectable()
 export class MwsApiService implements MwsRenameApi {
   private readonly rci = inject(RCI_MANAGER);
+  private readonly clients = inject(DEVICE_CLIENTS);
 
   public startTransitionLogStream(names: Readonly<Record<string, string>> = {}): TransitionLogStream {
     return createTransitionLogStream(this.rci, names);
   }
 
-  public showMwsMember(): Observable<MwsMemberResult> {
-    return this.rci.queue({path: 'show.mws.member'}).pipe(
-      map((response: unknown): MwsMemberResult => {
-        if (isUnsupportedMwsMemberResponse(response)) {
-          return {kind: 'unsupported'};
-        }
-
-        return {kind: 'ok', members: normalizeMembers(response)};
-      }),
-    );
-  }
-
-  public showDeviceList(): Observable<DeviceHostRecord[]> {
-    return this.rci.queue({path: 'show.device-list'}).pipe(map((response) => normalizeDeviceHosts(response)));
+  public showDeviceList(): DeviceHostRecord[] {
+    return clientHosts(this.clients.snapshot);
   }
 
   public showBridge0(): Observable<BridgeInterfaceRecord> {

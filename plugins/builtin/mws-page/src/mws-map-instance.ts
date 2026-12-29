@@ -1,7 +1,6 @@
 import 'zone.js';
-import '@angular/compiler';
 import {type Type, createComponent} from '@angular/core';
-import type {PluginContext, PluginInstance} from '@mndw/sdk';
+import {type PluginContext, type PluginInstance, domainService} from '@mndw/sdk';
 import {createAngularPluginInstance, provideTranslator} from '@mndw/sdk/angular';
 import {MwsApiService} from './api/mws-api.service';
 import {AppComponent} from './app/app.component';
@@ -23,7 +22,10 @@ import {RssiThresholdsStore} from './services/rssi-thresholds.store';
 import {LoadThresholdsStore} from './services/load-thresholds.store';
 import {WlanConfigStore} from './services/wlan-config.store';
 import {
+  DEVICE_CLIENTS,
   DEVICE_INFO,
+  DEVICE_INTERFACES,
+  DEVICE_MWS,
   HOST_NAVIGATION,
   MWSD_BACKEND,
   MWS_MOCK_OPTIONS,
@@ -33,6 +35,7 @@ import {
   OVERLAY,
   PLUGIN_STORAGE,
   PLUGIN_TIMERS,
+  PLUGIN_TOASTS,
   RCI_MANAGER,
   SHARED_PLUGIN_STORAGE,
   THEME$,
@@ -88,6 +91,10 @@ export function createMwsMapInstance(
         {provide: HOST_NAVIGATION, useValue: ctx.navigation},
         {provide: OVERLAY, useValue: ctx.overlay},
         {provide: DEVICE_INFO, useValue: ctx.device.info},
+        {provide: DEVICE_CLIENTS, useValue: ctx.device.domain.clients},
+        {provide: DEVICE_INTERFACES, useValue: ctx.device.interfaces},
+        {provide: PLUGIN_TOASTS, useValue: ctx.toast},
+        {provide: DEVICE_MWS, useValue: domainService(ctx, 'mws')},
         {provide: MWSD_BACKEND, useValue: ctx.backend},
         {provide: MWS_PAGE_ROUTE, useValue: ctx.kind === 'page' ? ctx.pageRoute : undefined},
         {provide: PLUGIN_STORAGE, useValue: ctx.storage.instance},

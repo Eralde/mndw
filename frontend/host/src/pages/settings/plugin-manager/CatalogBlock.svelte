@@ -8,7 +8,6 @@ import type {RepositoryCatalog} from '../../../services/repository-schema.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
 import {type CatalogMessage, type CatalogRowModel, catalogRows} from './catalog-model.js';
 import {formatSize} from './format-size.js';
-import PluginRiskWarning from './PluginRiskWarning.svelte';
 import RepositorySetting from './RepositorySetting.svelte';
 import {repositoryStateView} from './repository-status-view.js';
 
@@ -21,9 +20,14 @@ interface Props {
   busy: boolean;
   /** Resolves when the whole install is over, including the approval dialog; `error` is why it failed. */
   onInstall: (name: string, version: string) => Promise<{error?: string}>;
+  /**
+   * Called once after the latest check the daemon answered, whatever its result: the parent reloads the installed
+   * list so its rows see the stored index again. Not called when the request itself failed.
+   */
+  onChecked?: () => void;
 }
 
-let {client, busy, onInstall}: Props = $props();
+let {client, busy, onInstall, onChecked = () => {}}: Props = $props();
 const services = getHostServices();
 const hostT = services.locale.hostT;
 
@@ -120,9 +124,13 @@ async function checkNow(force = false): Promise<void> {
   checking = true;
   checkError = '';
 
+  let finished = true;
+
   try {
     await client.refreshRepository();
   } catch (caught) {
+    finished = false;
+
     if (!destroyed && run === latestCheck) {
       checkError = formatError(caught);
     }
@@ -137,6 +145,12 @@ async function checkNow(force = false): Promise<void> {
   }
 
   await reload();
+
+  // The daemon reports a repository it could not reach as a result of a finished check, and keeps the stored copy;
+  // either way the rows read the stored index again, once, for the check that is the latest.
+  if (finished && run === latestCheck && !destroyed) {
+    onChecked();
+  }
 }
 
 /** A saved setting empties the old catalog; one check and one read bring the new repository's. */
@@ -259,8 +273,6 @@ onMount(() => {
   {:else if catalog !== null && catalog.plugins.length === 0}
     <p class="mndw-catalog__empty">{hostT('settings.plugin-manager.catalog.empty')}</p>
   {:else if catalog !== null}
-    <PluginRiskWarning />
-
     <mndw-input
       class="mndw-catalog__search"
       type="search"
@@ -338,23 +350,30 @@ onMount(() => {
                 <span class="mndw-catalog__installed">{text(row.actionLabel)}</span>
               {:else}
                 {@const running = installingName === row.plugin.name}
-                <!-- The running button is not disabled, so it keeps focus; the others are off while it works. -->
-                <mndw-button
-                  class="mndw-catalog__install"
-                  variant="primary"
-                  disabled={row.action === 'disabled' || (!running && (busy || installingName !== null))}
-                  aria-disabled={running ? 'true' : undefined}
-                  aria-busy={running}
-                  aria-describedby={row.note === undefined
-                  ? `mndw-catalog-label-${row.plugin.name}`
-                  : `mndw-catalog-label-${row.plugin.name} mndw-catalog-note-${row.plugin.name}`}
-                  onclick={() => void install(row)}
-                >
-                  {text(row.actionLabel)}
-                </mndw-button>
-                {#if running}
-                  <mndw-spinner label={hostT('settings.plugin-manager.catalog.installing')}></mndw-spinner>
-                {/if}
+                <div class="mndw-catalog__action-row">
+                  <!-- The running button is not disabled, so it keeps focus; the others are off while it works. -->
+                  <mndw-button
+                    class="mndw-catalog__install"
+                    variant="primary"
+                    disabled={row.action === 'disabled' || (!running && (busy || installingName !== null))}
+                    aria-disabled={running ? 'true' : undefined}
+                    aria-busy={running}
+                    aria-describedby={row.note === undefined
+                    ? `mndw-catalog-label-${row.plugin.name}`
+                    : `mndw-catalog-label-${row.plugin.name} mndw-catalog-note-${row.plugin.name}`}
+                    onclick={() => void install(row)}
+                  >
+                    {text(row.actionLabel)}
+                  </mndw-button>
+                  <span class="mndw-catalog__progress">
+                    {#if running}
+                      <mndw-spinner
+                        class="mndw-catalog__spinner"
+                        label={hostT('settings.plugin-manager.catalog.installing')}
+                      ></mndw-spinner>
+                    {/if}
+                  </span>
+                </div>
               {/if}
             </div>
 
@@ -470,6 +489,31 @@ onMount(() => {
   display: grid;
   gap: var(--mndw-space-2);
   justify-items: start;
+}
+
+.mndw-catalog__action-row {
+  display: flex;
+  align-items: center;
+  gap: var(--mndw-space-2);
+}
+
+/* Always reserved, so the install spinner neither moves the button nor grows the row. */
+.mndw-catalog__progress {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: var(--mndw-space-4);
+  height: var(--mndw-space-4);
+}
+
+.mndw-catalog__spinner {
+  width: var(--mndw-space-4);
+  height: var(--mndw-space-4);
+}
+
+.mndw-catalog__spinner::part(label) {
+  display: none;
 }
 
 .mndw-catalog__row-error {

@@ -1,4 +1,13 @@
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 
@@ -165,6 +174,167 @@ describe('createAngularCompiler', () => {
 
     expect(fourthComponentOutput).toBeDefined();
     expect(fourthComponentOutput === undefined ? '' : readFileSync(fourthComponentOutput, 'utf8')).toContain('green');
+    compiler.dispose();
+  });
+
+  it('finds the subpaths a package names in exports, the published @mndw/ui-angular among them', () => {
+    const pluginDir = makePlugin();
+    const library = join(pluginDir, 'node_modules/@mndw/ui-angular');
+
+    mkdirSync(join(library, 'dist/types'), {recursive: true});
+    writeFileSync(
+      join(library, 'package.json'),
+      JSON.stringify({
+        name: '@mndw/ui-angular',
+        exports: {
+          '.': {types: './dist/types/index.d.ts'},
+          './forms': {types: './dist/types/forms.d.ts'},
+        },
+      }),
+    );
+    writeFileSync(join(library, 'dist/types/index.d.ts'), 'export declare const main: number;\n');
+    writeFileSync(join(library, 'dist/types/forms.d.ts'), 'export declare const forms: number;\n');
+    writeFileSync(
+      join(pluginDir, 'src/subpaths.ts'),
+      'import {toObservable} from \'@angular/core/rxjs-interop\';\n'
+        + 'import {main} from \'@mndw/ui-angular\';\n'
+        + 'import {forms} from \'@mndw/ui-angular/forms\';\n'
+        + 'export const all: unknown[] = [main, forms, toObservable];\n',
+    );
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).not.toThrow();
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it('takes a package from the plugin before the one the compiler has', () => {
+    const pluginDir = makePlugin();
+    const rxjs = join(pluginDir, 'node_modules/rxjs');
+
+    mkdirSync(rxjs, {recursive: true});
+    writeFileSync(join(rxjs, 'package.json'), JSON.stringify({name: 'rxjs', types: 'index.d.ts'}));
+    writeFileSync(join(rxjs, 'index.d.ts'), 'export declare const owner: \'plugin\';\n');
+    writeFileSync(
+      join(pluginDir, 'src/owner.ts'),
+      'import {owner} from \'rxjs\';\nexport const value: \'plugin\' = owner;\n',
+    );
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).not.toThrow();
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it('finds a package that is installed in a folder above the plugin', () => {
+    const workspace = mkdtempSync(join(tmpdir(), 'mndw-angular-compiler-test-'));
+    const pluginDir = join(workspace, 'plugin');
+    const hoisted = join(workspace, 'node_modules/hoisted');
+
+    temporaryDirectories.push(workspace);
+    renameSync(makePlugin(), pluginDir);
+    mkdirSync(hoisted, {recursive: true});
+    writeFileSync(join(hoisted, 'package.json'), JSON.stringify({name: 'hoisted', types: 'index.d.ts'}));
+    writeFileSync(join(hoisted, 'index.d.ts'), 'export declare const hoisted: number;\n');
+    writeFileSync(
+      join(pluginDir, 'src/hoisted.ts'),
+      'import {hoisted} from \'hoisted\';\nexport const value = hoisted;\n',
+    );
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).not.toThrow();
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it('does not load the plugin\'s @types packages as global types', () => {
+    const pluginDir = makePlugin();
+    const types = join(pluginDir, 'node_modules/@types/globals');
+
+    mkdirSync(types, {recursive: true});
+    writeFileSync(join(types, 'package.json'), JSON.stringify({name: '@types/globals', types: 'index.d.ts'}));
+    writeFileSync(join(types, 'index.d.ts'), 'declare const GLOBAL_VALUE: number;\n');
+    writeFileSync(join(pluginDir, 'src/global.ts'), 'export const value: number = GLOBAL_VALUE;\n');
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).toThrow(/GLOBAL_VALUE/);
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it('compiles files created while it runs, with the template and styles next to them', () => {
+    const pluginDir = makePlugin();
+    const compiler = createAngularCompiler(pluginDir);
+    const indexSource = join(pluginDir, 'src', 'index.ts');
+    const extraSource = join(pluginDir, 'src', 'extra.component.ts');
+
+    compiler.compileInitial();
+    writeFileSync(
+      extraSource,
+      'import {Component} from \'@angular/core\';\n'
+        + '@Component({selector: \'x-extra\', standalone: true, templateUrl: \'./extra.component.html\','
+        + ' styleUrls: [\'./extra.component.scss\']})\n'
+        + 'export class ExtraComponent {}\n',
+    );
+    writeFileSync(join(pluginDir, 'src', 'extra.component.html'), '<b>extra</b>\n');
+    writeFileSync(join(pluginDir, 'src', 'extra.component.scss'), '.extra { color: teal; }\n');
+    writeFileSync(
+      indexSource,
+      `${readFileSync(indexSource, 'utf8')}export {ExtraComponent} from './extra.component';\n`,
+    );
+
+    const output = compiler.update([indexSource]);
+    const extraOutput = output.sourceToOutput(extraSource);
+
+    expect(extraOutput === undefined ? '' : readFileSync(extraOutput, 'utf8')).toMatch(/<b>extra<\/b>[\s\S]*teal/);
+    compiler.dispose();
+  });
+
+  it('compiles past a link that leads nowhere and does not write through a link in src', () => {
+    const pluginDir = makePlugin();
+    const linked = join(pluginDir, 'linked.ts');
+    const source = 'export const name = \'styles.scss\';\n';
+
+    writeFileSync(linked, source);
+    symlinkSync(linked, join(pluginDir, 'src/linked.ts'));
+    symlinkSync('user@host.1', join(pluginDir, 'src/.#index.ts'));
+
+    const compiler = createAngularCompiler(pluginDir);
+
+    try {
+      expect(() => compiler.compileInitial()).not.toThrow();
+      expect(readFileSync(linked, 'utf8')).toBe(source);
+    } finally {
+      compiler.dispose();
+    }
+  });
+
+  it('stops compiling a file once it is deleted', () => {
+    const pluginDir = makePlugin();
+    const compiler = createAngularCompiler(pluginDir);
+    const childSource = join(pluginDir, 'src', 'nested', 'child.ts');
+    const first = compiler.compileInitial();
+
+    writeFileSync(childSource, 'export const child: number = \'text\';\n');
+
+    expect(() => compiler.update([childSource])).toThrow(/child\.ts/);
+
+    rmSync(childSource);
+
+    expect(() => compiler.update([join(pluginDir, 'src', 'index.ts')])).not.toThrow();
+    expect(compiler.currentOutput()?.outputDir).not.toBe(first.outputDir);
     compiler.dispose();
   });
 

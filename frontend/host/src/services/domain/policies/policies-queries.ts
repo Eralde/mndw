@@ -1,5 +1,6 @@
 import type {RciQuery} from '@rci-tools/core';
 import type {ConnectionPolicy, PolicyChange, PolicyChoice, PolicySnapshot} from '@mndw/sdk';
+import {buildHostAccessQuery} from '../hotspot-host-queries.js';
 
 export interface BuiltPolicyChange {
   readonly queries: readonly RciQuery[];
@@ -84,21 +85,7 @@ function choiceQuery(choice: PolicyChoice): string | {readonly no: true} {
 }
 
 function bindHostQuery(change: Extract<PolicyChange, {kind: 'bind-host'}>): RciQuery {
-  const host = {mac: change.mac.toLowerCase()};
-
-  if (change.choice.kind === 'policy') {
-    return {path: 'ip.hotspot.host', data: {...host, permit: true, policy: choiceQuery(change.choice)}};
-  }
-
-  if (change.choice.kind === 'deny') {
-    return {path: 'ip.hotspot.host', data: {...host, deny: true, policy: {no: true}, conform: false}};
-  }
-
-  if (change.choice.kind === 'conform') {
-    return {path: 'ip.hotspot.host', data: {...host, conform: true, permit: true, policy: {no: true}}};
-  }
-
-  return {path: 'ip.hotspot.host', data: {...host, permit: true, conform: false, policy: {no: true}}};
+  return buildHostAccessQuery(change.mac, change.choice);
 }
 
 function bindSegmentQuery(change: Extract<PolicyChange, {kind: 'bind-segment'}>): RciQuery {

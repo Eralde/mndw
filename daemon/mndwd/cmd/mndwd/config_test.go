@@ -530,6 +530,7 @@ func TestWithDefaultsFillsUnsetFields(t *testing.T) {
 		{"SelfUpdateStateDir", cfg.SelfUpdateStateDir, "/opt/var/mndw"},
 		{"SelfUpdateHelper", cfg.SelfUpdateHelper, "/opt/share/www/mndw/bin/mndw-self-update.sh"},
 		{"DiagnosticsLogFile", cfg.DiagnosticsLogFile, "/tmp/mndwd.log"},
+		{"CSP", cfg.CSP, "enforce"},
 		{"RRDDir", cfg.RRDDir, "/opt/var/lib/mndw/rrd"},
 		{"RCISessionStateDir", cfg.RCISessionStateDir, "/data/mndw"},
 		{"RCISessionKeyDir", cfg.RCISessionKeyDir, "/opt/var/lib/mndw-secrets"},
@@ -561,7 +562,8 @@ func TestWithDefaultsFillsUnsetFields(t *testing.T) {
 }
 
 func TestDefaultHTTPDrainTimeoutCoversShutdownWindows(t *testing.T) {
-	minimumDrain := backend.DefaultExecTimeout + backend.DefaultExecKillGrace
+	// One exec call can run for its timeout, then the kill grace, then its output wait delay.
+	minimumDrain := backend.DefaultExecTimeout + backend.DefaultExecKillGrace + backend.DefaultExecOutputWaitDelay
 	headerTimeout := backend.DefaultServiceHTTPTimeout
 
 	if headerTimeout > minimumDrain {
@@ -700,6 +702,7 @@ func TestWithDefaultsKeepsExplicitValues(t *testing.T) {
 		RepositoryURL:              "https://plugins.example.org/",
 		RepositoryKeys:             "RWR68sNdr70Wum0IZKhveb+62dcLXhqS2YTb5mLIG+/R+KFH7IZaatPf",
 		RepositoryCAFile:           "/custom/roots.pem",
+		CSP:                        "report",
 		TelemetryMaxUnsynced:       4 * time.Minute,
 		RCIProxyOperationTimeout:   3 * time.Second,
 		ExecTimeout:                9 * time.Second,

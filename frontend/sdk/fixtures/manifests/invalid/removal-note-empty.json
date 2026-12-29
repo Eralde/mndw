@@ -1,0 +1,10 @@
+{
+  "manifestVersion": 1,
+  "name": "empty-removal-note",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Empty Removal Note",
+  "removalNote": "",
+  "entry": "index.js",
+  "size": {"w": 4, "h": 3}
+}

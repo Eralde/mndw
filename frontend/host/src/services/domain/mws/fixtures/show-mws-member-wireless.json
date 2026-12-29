@@ -1,0 +1,351 @@
+[
+  {
+    "show": {
+      "mws": {
+        "member": [
+          {
+            "cid": "11111111-1111-4111-8111-111111111110",
+            "model": "Buddy 6 (KN-3411)",
+            "mac": "02:aa:00:00:00:10",
+            "known-host": "Node Alpha",
+            "port": [
+              {
+                "label": "0",
+                "appearance": "gray-rj45",
+                "link": "up",
+                "speed": "1000",
+                "duplex": "full"
+              }
+            ],
+            "wireless": {
+              "band": [
+                {
+                  "index": "0"
+                },
+                {
+                  "index": "1"
+                }
+              ]
+            },
+            "capabilities": {
+              "gcmp256": false,
+              "sae-ext-key": false,
+              "mlo": false,
+              "acme": true,
+              "auth-token": true,
+              "auto-ap-shutdown": true,
+              "backhaul-bss": true,
+              "cloud": true,
+              "controller": true,
+              "comp-status": true,
+              "country-code": true,
+              "mac-band": true,
+              "mode-hw": false,
+              "mws-assoc": true,
+              "owe": true,
+              "password-ndw4": false,
+              "sta-mask": true,
+              "wind": true,
+              "wpa3": true,
+              "wpa-eap": true,
+              "vht40": true,
+              "embedded-modem": false,
+              "dual-band": true,
+              "new-commit": true,
+              "notify": true,
+              "seg-band-steering": true,
+              "stp-encapsulation": false,
+              "new-password-api": true,
+              "security-level": {
+                "cloud-control2": true,
+                "interface": true
+              }
+            },
+            "ip": "192.0.2.10",
+            "mode": "extender",
+            "hw_type": "extender",
+            "hw_id": "KN-3411",
+            "license": "REDACTED",
+            "fqdn": "REDACTED",
+            "fqdn-certificate-valid": true,
+            "cloud-agent-state": "ACTIVE",
+            "internet-available": true,
+            "fw": "5.1.6",
+            "fw-available": "5.1.10",
+            "fw-release": "5.01.C.6.0-1",
+            "fw-release-available": "5.01.C.10.0-0",
+            "fw-update-available": true,
+            "fw-update-sandbox": "stable",
+            "fw-update-sandboxes": [
+              {
+                "version": "4.03.C.11.0-0",
+                "name": "lts-4.3"
+              },
+              {
+                "version": "5.01.C.10.0-0",
+                "name": "stable"
+              },
+              {
+                "version": "5.02.C.1.0-1",
+                "name": "preview"
+              },
+              {
+                "version": "5.02.C.1.0-1",
+                "name": "draft"
+              }
+            ],
+            "region": "EU",
+            "associations": 0,
+            "system": {
+              "cpuload": 3,
+              "memory": "174132/262144",
+              "uptime": "30545"
+            },
+            "backhaul": {
+              "uplink": "WifiMaster1/WifiStation0",
+              "root": "8000.02:aa:00:00:00:11",
+              "bridge": "8000.02:aa:00:00:00:11",
+              "cost": 50,
+              "ap": "WifiMaster1/Backhaul0",
+              "psm": false,
+              "mld": false,
+              "authenticated": true,
+              "txrate": 1201,
+              "uptime": 29230,
+              "ht": 80,
+              "mode": "11ax",
+              "gi": 800,
+              "rssi": -26,
+              "mcs": 11,
+              "txss": 2,
+              "ebf": true,
+              "dl-mu": true,
+              "ul-mu": true,
+              "dl-ofdma": true,
+              "pmf": true,
+              "security": "wpa3-psk"
+            },
+            "rci": {
+              "errors": 0
+            }
+          },
+          {
+            "cid": "11111111-1111-4111-8111-111111111112",
+            "model": "Hero 4G+ (KN-2311)",
+            "mac": "02:aa:00:00:00:12",
+            "known-host": "Node Bravo",
+            "port": [
+              {
+                "label": "0",
+                "appearance": "blue-rj45",
+                "link": "down"
+              },
+              {
+                "label": "1",
+                "appearance": "gray-rj45",
+                "link": "down"
+              },
+              {
+                "label": "2",
+                "appearance": "gray-rj45",
+                "link": "up",
+                "speed": "1000",
+                "duplex": "full"
+              },
+              {
+                "label": "3",
+                "appearance": "gray-rj45",
+                "link": "down"
+              }
+            ],
+            "wireless": {
+              "band": [
+                {
+                  "index": "0"
+                },
+                {
+                  "index": "1"
+                }
+              ]
+            },
+            "capabilities": {
+              "gcmp256": true,
+              "sae-ext-key": false,
+              "mlo": false,
+              "acme": true,
+              "auth-token": true,
+              "auto-ap-shutdown": true,
+              "backhaul-bss": true,
+              "cloud": true,
+              "controller": true,
+              "comp-status": true,
+              "country-code": true,
+              "mac-band": true,
+              "mode-hw": false,
+              "mws-assoc": true,
+              "owe": true,
+              "password-ndw4": true,
+              "sta-mask": true,
+              "wind": true,
+              "wpa3": true,
+              "wpa-eap": false,
+              "vht40": true,
+              "embedded-modem": true,
+              "dual-band": true,
+              "new-commit": true,
+              "notify": true,
+              "seg-band-steering": true,
+              "stp-encapsulation": false,
+              "new-password-api": true,
+              "security-level": {
+                "cloud-control2": true,
+                "interface": true
+              }
+            },
+            "ip": "192.0.2.11",
+            "mode": "extender",
+            "hw_type": "router",
+            "hw_id": "KN-2311",
+            "license": "REDACTED",
+            "fqdn": "REDACTED",
+            "fqdn-certificate-valid": true,
+            "cloud-agent-state": "ACTIVE",
+            "internet-available": true,
+            "fw": "6.0 Alpha 0",
+            "fw-available": "5.2.1",
+            "fw-release": "6.00.A.0.0-0-107-106dbb6608",
+            "fw-release-available": "5.02.C.1.0-1",
+            "fw-update-available": true,
+            "fw-update-sandbox": "draft",
+            "fw-update-sandboxes": [
+              {
+                "version": "4.03.C.11.0-0",
+                "name": "lts-4.3"
+              },
+              {
+                "version": "5.01.C.10.0-0",
+                "name": "stable"
+              },
+              {
+                "version": "5.02.C.1.0-1",
+                "name": "preview"
+              },
+              {
+                "version": "5.02.C.1.0-1",
+                "name": "draft"
+              }
+            ],
+            "region": "EU",
+            "associations": 0,
+            "system": {
+              "cpuload": 0,
+              "memory": "102888/262144",
+              "uptime": "30542"
+            },
+            "backhaul": {
+              "uplink": "WifiMaster1/WifiStation0",
+              "root": "8000.02:aa:00:00:00:11",
+              "bridge": "8000.02:aa:00:00:00:11",
+              "cost": 50,
+              "ap": "WifiMaster1/Backhaul0",
+              "psm": false,
+              "mld": false,
+              "authenticated": true,
+              "txrate": 1201,
+              "uptime": 29232,
+              "ht": 80,
+              "mode": "11ax",
+              "gi": 800,
+              "rssi": -6,
+              "mcs": 11,
+              "txss": 2,
+              "ebf": true,
+              "dl-mu": true,
+              "ul-mu": true,
+              "dl-ofdma": true,
+              "pmf": true,
+              "security": "wpa3-psk"
+            },
+            "rci": {
+              "errors": 0
+            }
+          },
+          {
+            "cid": "11111111-1111-4111-8111-111111111113",
+            "model": "Atlas SE (KN-4310)",
+            "mac": "02:aa:00:00:00:13",
+            "known-host": "Node Charlie",
+            "port": [
+              {
+                "label": "0",
+                "appearance": "blue-rj45"
+              },
+              {
+                "label": "1",
+                "appearance": "gray-rj45"
+              },
+              {
+                "label": "2",
+                "appearance": "gray-rj45"
+              },
+              {
+                "label": "3",
+                "appearance": "gray-rj45"
+              },
+              {
+                "label": "4",
+                "appearance": "gray-rj45"
+              },
+              {
+                "label": "5",
+                "appearance": "orange-rj45"
+              }
+            ],
+            "wireless": {
+              "band": [
+                {
+                  "index": "0"
+                },
+                {
+                  "index": "1"
+                }
+              ]
+            },
+            "capabilities": {
+              "gcmp256": false,
+              "sae-ext-key": false,
+              "mlo": false
+            }
+          },
+          {
+            "cid": "11111111-1111-4111-8111-111111111114",
+            "model": "Buddy 5 (KN-3311)",
+            "mac": "02:aa:00:00:00:14",
+            "known-host": "Node Delta",
+            "port": [
+              {
+                "label": "0",
+                "appearance": "gray-rj45"
+              }
+            ],
+            "wireless": {
+              "band": [
+                {
+                  "index": "0"
+                },
+                {
+                  "index": "1"
+                }
+              ]
+            },
+            "capabilities": {
+              "gcmp256": false,
+              "sae-ext-key": false,
+              "mlo": false
+            }
+          }
+        ]
+      }
+    }
+  }
+]

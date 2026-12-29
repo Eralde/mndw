@@ -27,72 +27,44 @@ const validEvent = (topic: string, source: MndwEvent['source'], payload: Record<
   } as MndwEvent;
 };
 
+const readEventFixtures = (kind: 'valid' | 'invalid'): unknown[] => {
+  return readdirSync(new URL(`../fixtures/events/${kind}/`, import.meta.url))
+    .filter((file) => file.endsWith('.json'))
+    .sort()
+    .map((file) => {
+      return JSON.parse(
+        readFileSync(new URL(`../fixtures/events/${kind}/${file}`, import.meta.url), 'utf8'),
+      ) as unknown;
+    });
+};
+
+const eventFixtureTopics = (kind: 'valid' | 'invalid'): Set<string> => {
+  return new Set(
+    readEventFixtures(kind).map((fixture) => {
+      return (fixture as {topic?: string}).topic ?? '';
+    }),
+  );
+};
+
 describe('event contract', () => {
   it('accepts every v1 topic with its documented payload', () => {
-    const events: MndwEvent[] = [
-      validEvent(
-        'wan.connected',
-        'hook',
-        {interface: 'ppp0', address: '192.0.2.1', mask: '255.255.255.0', gateway: '192.0.2.254'},
-      ),
-      validEvent('wan.disconnected', 'hook', {interface: 'ppp0'}),
-      validEvent(
-        'net.ip_changed',
-        'hook',
-        {
-          interface: 'WifiMaster0/WifiStation0',
-          systemName: 'apcli0',
-          address: '192.0.2.1',
-          mask: '255.255.255.0',
-          link: 'up',
-          connected: true,
-        },
-      ),
-      validEvent(
-        'net.dhcp_lease',
-        'log',
-        {mac: '00:11:22:33:44:55', ip: '192.0.2.10', hostname: 'router', action: 'bound'},
-      ),
-      validEvent('net.dns_changed', 'log', {resolvers: ['192.0.2.53']}),
-      validEvent(
-        'wifi.client_join',
-        'log',
-        {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/AccessPoint0', band: '5GHz'},
-      ),
-      validEvent('wifi.client_leave', 'log', {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster2/AccessPoint0'}),
-      validEvent(
-        'mws.extender_connected',
-        'log',
-        {mac: 'aa:bb:cc:dd:ee:ff', link: 'wifi', iface: 'WifiMaster1/Backhaul0', band: '5GHz'},
-      ),
-      validEvent('mws.extender_disconnected', 'log', {mac: 'aa:bb:cc:dd:ee:ff'}),
-      validEvent('firewall.rebuilt', 'hook', {table_type: 'filter', table: 'inet'}),
-      validEvent('usb.attached', 'hook', {device: '/dev/sda1', model: 'Disk', vendor: 'ACME', port: 'usb1'}),
-      validEvent('usb.detached', 'hook', {device: '/dev/sda1', port: 'usb1'}),
-      validEvent('fs.mounted', 'hook', {fs_type: 'ext4', label: 'DATA', directory: '/opt'}),
-      validEvent('fs.unmounted', 'hook', {label: 'DATA', directory: '/opt'}),
-      validEvent('clock.synced', 'hook', {offset_ms: 12}),
-      validEvent('schedule.fired', 'hook', {name: 'nightly', action: 'start', elapsed: 42}),
-      validEvent('button.pressed', 'hook', {button: 'reset', gesture: 'short'}),
-      validEvent('auth.login', 'log', {user: 'admin', ip: '192.0.2.2', success: true}),
-      validEvent('firmware.available', 'log', {version: '4.2.0'}),
-      validEvent('plugin.installed', 'internal', {name: 'demo', version: '1.0.0'}),
-      validEvent('plugin.removed', 'internal', {name: 'demo'}),
-      validEvent('plugin.approved', 'internal', {name: 'demo', version: '1.0.0'}),
-      validEvent('plugin.started', 'internal', {name: 'demo'}),
-      validEvent('plugin.stopped', 'internal', {name: 'demo', reason: 'disabled'}),
-      validEvent('daemon.started', 'internal', {version: '2.0.0', uptime_ms: 0}),
-      validEvent('daemon.stopping', 'internal', {reason: 'signal'}),
-      validEvent('daemon.updated', 'internal', {version: '2.0.0'}),
-      validEvent('storage.low', 'internal', {path: '/opt', available_bytes: 1, threshold_bytes: 5242880}),
-      validEvent('telemetry.gathering_changed', 'internal', {enabled: false}),
-    ];
+    const fixtures = readEventFixtures('valid');
+    const topics = eventFixtureTopics('valid');
 
-    expect(events).toHaveLength(29);
+    expect(fixtures).toHaveLength(48);
+    expect(topics.size).toBe(36);
 
-    for (const event of events) {
-      expect(eventSchema.parse(event)).toEqual(event);
+    for (const fixture of fixtures) {
+      expect(eventSchema.parse(fixture)).toEqual(fixture);
     }
+  });
+
+  it('accepts Wi-Fi client events without an interface', () => {
+    const join = validEvent('wifi.client_join', 'log', {mac: 'aa:bb:cc:dd:ee:ff'});
+    const leave = validEvent('wifi.client_leave', 'log', {mac: 'aa:bb:cc:dd:ee:ff'});
+
+    expect(eventSchema.parse(join)).toEqual(join);
+    expect(eventSchema.parse(leave)).toEqual(leave);
   });
 
   it('allows clock sync without an offset', () => {
@@ -182,9 +154,11 @@ describe('event contract', () => {
 
   it('takes extender events from any link, requires the MAC and no longer knows the Wi-Fi extender topics', () => {
     const wired = validEvent('mws.extender_connected', 'log', {mac: 'aa:bb:cc:dd:ee:ff', link: 'wired', name: 'Hall'});
+    const internal = validEvent('mws.extender_disconnected', 'internal', {mac: 'aa:bb:cc:dd:ee:ff'});
     const payload = {mac: 'aa:bb:cc:dd:ee:ff', iface: 'WifiMaster1/Backhaul0'};
 
     expect(eventSchema.parse(wired)).toEqual(wired);
+    expect(eventSchema.parse(internal)).toEqual(internal);
     expect(() => eventSchema.parse(validEvent('mws.extender_disconnected', 'log', {link: 'wifi'}))).toThrow();
     expect(() => eventSchema.parse(validEvent('mws.extender_connected', 'log', {...payload, extra: true}))).toThrow();
     expect(() => eventSchema.parse(validEvent('wifi.extender_join', 'log', payload))).toThrow();
@@ -212,23 +186,8 @@ describe('event contract', () => {
     expect(() => createEventSchemaDocument(z.date())).toThrow();
   });
 
-  it('accepts shared valid fixtures and rejects shared invalid fixtures', () => {
-    const readFixtures = (kind: 'valid' | 'invalid'): unknown[] => {
-      return readdirSync(new URL(`../fixtures/events/${kind}/`, import.meta.url))
-        .filter((file) => file.endsWith('.json'))
-        .sort()
-        .map((file) => {
-          return JSON.parse(
-            readFileSync(new URL(`../fixtures/events/${kind}/${file}`, import.meta.url), 'utf8'),
-          ) as unknown;
-        });
-    };
-
-    for (const fixture of readFixtures('valid')) {
-      expect(eventSchema.safeParse(fixture).success).toBe(true);
-    }
-
-    for (const fixture of readFixtures('invalid')) {
+  it('rejects shared invalid fixtures and enforces the payload limit', () => {
+    for (const fixture of readEventFixtures('invalid')) {
       expect(eventSchema.safeParse(fixture).success).toBe(false);
     }
 
@@ -238,5 +197,24 @@ describe('event contract', () => {
     )) as {payload: unknown};
 
     expect(new TextEncoder().encode(JSON.stringify(oversized.payload)).length).toBeGreaterThan(MaxEventPayloadBytes);
+  });
+
+  it('has a valid and invalid fixture for every new event topic', () => {
+    const topics = [
+      'wifi.client_move',
+      'mws.session_up',
+      'mws.session_down',
+      'mws.extender_added',
+      'mws.extender_removed',
+      'port.link_up',
+      'port.link_down',
+    ];
+    const validTopics = eventFixtureTopics('valid');
+    const invalidTopics = eventFixtureTopics('invalid');
+
+    for (const topic of topics) {
+      expect(validTopics.has(topic), `valid fixture for ${topic}`).toBe(true);
+      expect(invalidTopics.has(topic), `invalid fixture for ${topic}`).toBe(true);
+    }
   });
 });

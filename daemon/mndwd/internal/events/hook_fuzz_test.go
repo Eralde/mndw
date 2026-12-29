@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 func FuzzHookHandler(f *testing.F) {

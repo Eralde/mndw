@@ -24,7 +24,6 @@ describe('MwsMockDataService', () => {
     expect(countNodes(service.roots())).toBe(6);
     expect(countClients(service.roots())).toBe(17);
     expect(api.showVersion).not.toHaveBeenCalled();
-    expect(api.showMwsMember).not.toHaveBeenCalled();
     expect(api.showDeviceList).not.toHaveBeenCalled();
     expect(api.showBridge0).not.toHaveBeenCalled();
     expect(fetch).not.toHaveBeenCalled();

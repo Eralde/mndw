@@ -1,15 +1,15 @@
 // Shared by the interface service tests: the real core `RciManager` on a fake transport.
 import {type BaseHttpResponse, type HttpTransport, RciManager} from '@rci-tools/core';
 import type {InterfaceReplies} from '@mndw/sdk';
-import {Observable, Subject, Subscription, from, take, throwError} from 'rxjs';
+import {Observable, Subject, Subscription, from, of, take, throwError} from 'rxjs';
 import {vi} from 'vitest';
 import {type InterfacesService, createInterfacesService} from './interfaces.service.js';
 
 export const BATCH_MS = 5;
 export const POLL_MS = 100;
 export const START = 1_000_000;
-// A read is answered when its batch window has closed.
-export const ANSWERED = START + BATCH_MS;
+// The first read of a session sends the mode alone, then its own batch: two batch windows.
+export const ANSWERED = START + 2 * BATCH_MS;
 
 export const SHOW = 'show.interface';
 export const SC = 'show.sc.interface';
@@ -49,6 +49,8 @@ function nest(path: string, reply: unknown): unknown {
 // Answers each query of a POST from a path → reply map the test changes between requests.
 export class FakeDevice implements HttpTransport {
   public readonly posts: Array<{readonly paths: string[]; readonly body: unknown; aborted: boolean}> = [];
+  /** The POSTs that carried only `show system mode`: the service reads it once per session, ahead of its batches. */
+  public readonly modePosts: Array<{readonly body: unknown}> = [];
   private readonly replies = new Map<string, unknown>();
   private readonly effects = new Map<string, () => void>();
   private gate: {readonly release: Subject<void>; readonly snapshot: boolean} | null = null;
@@ -86,6 +88,14 @@ export class FakeDevice implements HttpTransport {
   public post(_url: string, data: unknown): Observable<BaseHttpResponse> {
     const known = new Set(this.replies.keys());
     const paths = (data as Array<Record<string, unknown>>).map((item) => pathOf(item, known));
+
+    // Answered at once and kept apart, so a gate, a failure or an effect set for "the next POST" meets the read it is
+    // meant for, not the mode read before it.
+    if (paths.length === 1 && paths[0] === MODE) {
+      this.modePosts.push({body: data});
+
+      return of<BaseHttpResponse>({status: 200, data: [nest(MODE, this.replies.get(MODE))]});
+    }
 
     const posted = {paths, body: data, aborted: false};
 

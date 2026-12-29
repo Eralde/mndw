@@ -76,7 +76,7 @@ export function cleanupHarnesses(): void {
 
 export function fixtureReplies(
   readAt: number = Date.now(),
-  uptimeOverrides: Readonly<Record<string, number>> = {},
+  uptimeOverrides: Readonly<Record<string, number | null>> = {},
   savedUp: Readonly<Record<string, boolean>> = {},
 ): Replies {
   const sc = structuredClone(dev3811Sc) as Record<string, Record<string, unknown>>;
@@ -94,7 +94,13 @@ export function fixtureReplies(
   for (const [name, uptime] of Object.entries(uptimeOverrides)) {
     const entry = show[name];
 
-    if (entry !== undefined) {
+    if (entry === undefined) {
+      continue;
+    }
+
+    if (uptime === null) {
+      delete entry.uptime;
+    } else {
       entry.uptime = uptime;
     }
   }

@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -350,6 +351,261 @@ func TestMainSignalDuringStartupErrorReturnsZero(t *testing.T) {
 	if status != 0 {
 		t.Fatalf("startup error status after signal = %d, want 0", status)
 	}
+}
+
+func TestMainEntryReportsLuaRemovalCleanupOutcomes(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		hook       string
+		wantStatus int
+	}{
+		{name: "Lua hook error", hook: `error("could not undo")`, wantStatus: 1},
+		{name: "Lua hook waits past limit", hook: `mndw.sleep(60)`, wantStatus: 124},
+		{name: "Lua hook busy loop", hook: `while true do end`, wantStatus: 124},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := shortShutdownTempDir(t)
+			script := filepath.Join(dir, "main.lua")
+			source := "local mndw = require(\"mndw\")\nmndw.http(\"GET\", \"/test\", function() return {body = \"ready\"} end)\n" +
+				"mndw.on_shutdown(function(reason) if reason == \"remove\" then " + test.hook + " end end)\n"
+
+			if err := os.WriteFile(script, []byte(source), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			process := startRemovalMainEntry(t, dir, []string{"--lua", script})
+
+			waitTestHostReady(t, process)
+
+			if err := process.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatalf("send TERM to host: %v", err)
+			}
+
+			if got := waitMainEntryStatus(t, process); got != test.wantStatus {
+				t.Fatalf("host exit status = %d, want %d; stderr=%q", got, test.wantStatus, process.stderr.String())
+			}
+		})
+	}
+}
+
+func TestMainEntryReportsNativeRemovalCleanupOutcomes(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		behavior   map[string]any
+		wantStatus int
+		crash      bool
+	}{
+		{name: "guest exits 3", behavior: map[string]any{"shutdownExitCode": 3}, wantStatus: 1},
+		{name: "guest is killed by SIGSEGV", behavior: map[string]any{"ignoreShutdown": true}, wantStatus: 1, crash: true},
+		{name: "guest hangs", behavior: map[string]any{"ignoreShutdown": true}, wantStatus: 124},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := shortShutdownTempDir(t)
+			eventPath := filepath.Join(dir, "guest-events.jsonl")
+			pidPath := filepath.Join(dir, "guest.pid")
+			test.behavior["eventFile"] = eventPath
+			test.behavior["pidFile"] = pidPath
+			data, err := json.Marshal(test.behavior)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			scenario := filepath.Join(dir, "guest.json")
+
+			if err := os.WriteFile(scenario, data, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			process := startRemovalMainEntry(t, dir, []string{"--guest", testGuestPath(t), "--", scenario})
+
+			waitTestHostReady(t, process)
+
+			if err := process.cmd.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatalf("send TERM to host: %v", err)
+			}
+
+			if test.crash {
+				waitForShutdownFrame(t, eventPath)
+
+				pidText, err := os.ReadFile(pidPath)
+				if err != nil {
+					t.Fatalf("read guest pid: %v", err)
+				}
+
+				pid, err := strconv.Atoi(string(pidText))
+				if err != nil {
+					t.Fatalf("parse guest pid %q: %v", pidText, err)
+				}
+
+				guestProcess, err := os.FindProcess(pid)
+				if err != nil {
+					t.Fatalf("find guest process: %v", err)
+				}
+
+				if err := guestProcess.Signal(syscall.SIGSEGV); err != nil {
+					t.Fatalf("send SIGSEGV to guest: %v", err)
+				}
+			}
+
+			if got := waitMainEntryStatus(t, process); got != test.wantStatus {
+				t.Fatalf("host exit status = %d, want %d; stderr=%q", got, test.wantStatus, process.stderr.String())
+			}
+		})
+	}
+}
+
+// A native host sends nothing to Main's result channel, so the forced exit after core's shutdown must not wait for
+// one without a limit.
+func TestForcedExitDoesNotWaitForeverForANativeHost(t *testing.T) {
+	dir := t.TempDir()
+	reasonPath := filepath.Join(dir, "shutdown-reason")
+	lookup := func(reason string) func(string) (string, bool) {
+		return func(name string) (string, bool) {
+			if name != services.ShutdownReasonFileEnv {
+				return "", false
+			}
+
+			if err := os.WriteFile(reasonPath, []byte(reason), 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			return reasonPath, true
+		}
+	}
+
+	type outcome struct {
+		status int
+		forced bool
+	}
+
+	run := func(t *testing.T, result <-chan error, mainDone <-chan struct{}, reason string) outcome {
+		t.Helper()
+
+		got := make(chan outcome, 1)
+
+		go func() {
+			status, forced := forcedExitStatus(result, mainDone, 50*time.Millisecond, lookup(reason))
+			got <- outcome{status, forced}
+		}()
+
+		select {
+		case value := <-got:
+			return value
+		case <-time.After(5 * time.Second):
+			t.Fatal("the forced exit waited without a limit")
+
+			return outcome{}
+		}
+	}
+
+	t.Run("no result, removal", func(t *testing.T) {
+		if got := run(t, make(chan error), make(chan struct{}), "remove"); got != (outcome{124, true}) {
+			t.Errorf("got %+v, want status 124 forced", got)
+		}
+	})
+
+	t.Run("no result, another reason", func(t *testing.T) {
+		if got := run(t, make(chan error), make(chan struct{}), "disable"); got != (outcome{0, true}) {
+			t.Errorf("got %+v, want status 0 forced", got)
+		}
+	})
+
+	t.Run("host returns within the wait", func(t *testing.T) {
+		mainDone := make(chan struct{})
+
+		time.AfterFunc(10*time.Millisecond, func() { close(mainDone) })
+
+		if got := run(t, make(chan error), mainDone, "remove"); got.forced {
+			t.Errorf("got %+v, a host that returns in time must give its own status", got)
+		}
+	})
+
+	t.Run("Lua result is used at once", func(t *testing.T) {
+		result := make(chan error, 1)
+		result <- errors.New("hook failed")
+
+		if got := run(t, result, make(chan struct{}), "remove"); got != (outcome{1, true}) {
+			t.Errorf("got %+v, want status 1 forced", got)
+		}
+	})
+}
+
+func waitMainEntryStatus(t *testing.T, process *testHostProcess) int {
+	t.Helper()
+
+	err := process.waitWithin(5 * time.Second)
+	if err != nil {
+		var exitErr *exec.ExitError
+
+		if !errors.As(err, &exitErr) {
+			t.Fatalf("host process wait: %v stderr=%q", err, process.stderr.String())
+		}
+	}
+
+	return process.cmd.ProcessState.ExitCode()
+}
+
+func startRemovalMainEntry(t *testing.T, dir string, args []string) *testHostProcess {
+	t.Helper()
+
+	if err := os.WriteFile(filepath.Join(dir, "shutdown-reason"), []byte("remove"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	environment := testHostEnvironment(dir)
+	environment[services.DeclarationsEnv] = `{"routes":[{"id":"test","transport":"http","method":"GET","path":"test"}]}`
+	environment[services.ShutdownReasonFileEnv] = filepath.Join(dir, "shutdown-reason")
+	environment[services.RemovalShutdownHookTimeoutEnv] = "300ms"
+	commandArgs := append([]string{"-test.run=^TestTestHostMainHelperProcess$", "--"}, args...)
+	command := exec.Command(os.Args[0], commandArgs...)
+	command.Env = append(os.Environ(), "MNDW_TEST_HOST_MAIN_HELPER=1")
+
+	for name, value := range environment {
+		command.Env = append(command.Env, name+"="+value)
+	}
+
+	command.Stdout = io.Discard
+	process := &testHostProcess{cmd: command, wait: make(chan error, 1), socket: environment["MNDW_BACKEND_SOCKET"]}
+	command.Stderr = &process.stderr
+
+	if err := command.Start(); err != nil {
+		t.Fatalf("start host Main process: %v", err)
+	}
+
+	go func() { process.wait <- command.Wait() }()
+
+	t.Cleanup(func() {
+		if process.cmd.ProcessState != nil {
+			return
+		}
+
+		select {
+		case <-process.wait:
+		default:
+			_ = process.cmd.Process.Kill()
+
+			<-process.wait
+		}
+	})
+
+	return process
+}
+
+func waitForShutdownFrame(t *testing.T, eventPath string) {
+	t.Helper()
+
+	deadline := time.Now().Add(2 * time.Second)
+
+	for time.Now().Before(deadline) {
+		data, err := os.ReadFile(eventPath)
+		if err == nil && strings.Contains(string(data), `"type":"shutdown"`) {
+			return
+		}
+
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	t.Fatalf("guest did not record shutdown: %s", eventPath)
 }
 
 type cancelContextWriter struct {

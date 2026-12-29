@@ -1,0 +1,26 @@
+{
+  "formatVersion": 1,
+  "repository": {"name": "mndw plugins", "homepage": "https://plugins.example.org/"},
+  "serial": 1,
+  "generatedAt": "2026-12-20T10:00:00Z",
+  "expiresAt": "2027-06-18T10:00:00Z",
+  "revokedKeys": [],
+  "plugins": [{
+    "name": "sample-widget",
+    "author": {"id": "a-mndw-team", "name": "mndw team"},
+    "source": "https://github.com/Eralde/mndw-examples",
+    "license": "MIT",
+    "versions": [{
+      "version": "1.2.3",
+      "mndw": "0.7",
+      "publishedAt": "2026-12-20T10:00:00Z",
+      "sourceCommit": "0123456789abcdef0123456789abcdef01234567",
+      "manifest": {},
+      "texts": {"en": {"label": "Sample"}, "ru": {"label": "Пример"}},
+      "archives": {
+        "any": {"path": "archives/sample-any.zip", "size": 1024, "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},
+        "aarch64": {"path": "archives/sample-aarch64.zip", "size": 1024, "sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}
+      }
+    }]
+  }]
+}

@@ -1,6 +1,17 @@
-import {cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync} from 'node:fs';
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join, posix, relative, resolve} from 'node:path';
+import {dirname, isAbsolute, join, posix, relative, resolve, sep} from 'node:path';
 
 import {
   type CompilerOptions,
@@ -27,6 +38,9 @@ export interface AngularCompileResult {
   readonly entryPath: string;
   readonly cacheDir: string;
   readonly globalStylesPath?: string;
+  readonly sourceToOutput: (sourcePath: string) => string | undefined;
+  readonly containsSource: (sourcePath: string) => boolean;
+  readonly resolveModule: (specifier: string) => string | undefined;
   cleanup(): void;
 }
 
@@ -34,6 +48,8 @@ export interface AngularCompilerOutput {
   readonly outputDir: string;
   readonly globalStylesPath?: string;
   sourceToOutput(sourcePath: string): string | undefined;
+  containsSource(sourcePath: string): boolean;
+  readonly resolveModule: (specifier: string) => string | undefined;
 }
 
 export interface AngularCompiler {
@@ -41,6 +57,8 @@ export interface AngularCompiler {
   update(changedFiles: readonly string[]): AngularCompilerOutput;
   currentOutput(): AngularCompilerOutput | undefined;
   dispose(): void;
+  /** Folders outside the plugin whose sources are compiled with it. */
+  readonly watchFolders: readonly string[];
 }
 
 /**
@@ -65,6 +83,9 @@ export function compileAngular(pluginDir: string, sourceEntry = 'src/index.ts'):
       entryPath,
       cacheDir: output.outputDir,
       globalStylesPath: output.globalStylesPath,
+      sourceToOutput: (sourcePath: string): string | undefined => output.sourceToOutput(sourcePath),
+      containsSource: (sourcePath: string): boolean => output.containsSource(sourcePath),
+      resolveModule: (specifier: string): string | undefined => output.resolveModule(specifier),
       cleanup: () => compiler.dispose(),
     };
   } catch (error) {
@@ -76,7 +97,9 @@ export function compileAngular(pluginDir: string, sourceEntry = 'src/index.ts'):
 export function createAngularCompiler(pluginDir: string): AngularCompiler {
   validatePlugin(pluginDir);
 
-  const staging = mkdtempSync(join(tmpdir(), 'mndw-ng-stage-'));
+  const library = workspaceLibraryRoot(pluginDir);
+  const stageRoot = mkdtempSync(join(tmpdir(), 'mndw-ng-stage-'));
+  const staging = linkPackageFolders(stageRoot, pluginDir, library);
   let current: AngularCompilerOutput | undefined;
   let program: Program | undefined;
   let disposed = false;
@@ -88,7 +111,7 @@ export function createAngularCompiler(pluginDir: string): AngularCompiler {
 
     disposed = true;
 
-    rmSync(staging, {recursive: true, force: true});
+    rmSync(stageRoot, {recursive: true, force: true});
 
     if (current !== undefined) {
       rmSync(current.outputDir, {recursive: true, force: true});
@@ -102,7 +125,7 @@ export function createAngularCompiler(pluginDir: string): AngularCompiler {
       throw new AngularCompilerError('Angular compiler has been disposed');
     }
 
-    const stagedSources = stageSources(pluginDir, staging, changedFiles, initial);
+    const stagedSources = stageSources(pluginDir, staging, changedFiles, initial, library);
     const outputDir = mkdtempSync(join(tmpdir(), 'mndw-ng-cache-'));
 
     try {
@@ -147,7 +170,16 @@ export function createAngularCompiler(pluginDir: string): AngularCompiler {
       const next: AngularCompilerOutput = {
         outputDir,
         globalStylesPath,
-        sourceToOutput: (sourcePath: string): string | undefined => sourceToOutput(pluginDir, outputDir, sourcePath),
+        sourceToOutput: (sourcePath: string): string | undefined =>
+          libraryOutput(library, outputDir, sourcePath) ?? sourceToOutput(pluginDir, outputDir, sourcePath),
+        containsSource: (sourcePath: string): boolean =>
+          isPluginSource(pluginDir, sourcePath) || librarySourcePath(library, sourcePath) !== undefined,
+        resolveModule: (specifier: string): string | undefined => {
+          const entry = LIBRARY_ENTRIES[specifier];
+          const source = library === undefined || entry === undefined ? undefined : join(library, entry);
+
+          return source !== undefined && libraryOutput(library, outputDir, source) !== undefined ? source : undefined;
+        },
       };
       const previous = current;
 
@@ -182,6 +214,7 @@ export function createAngularCompiler(pluginDir: string): AngularCompiler {
     update,
     currentOutput: (): AngularCompilerOutput | undefined => current,
     dispose,
+    watchFolders: library === undefined ? [] : LIBRARY_FOLDERS.map((folder) => join(library, folder)),
   };
 }
 
@@ -215,37 +248,62 @@ function validatePlugin(pluginDir: string): void {
   validateCompileInputs(tsconfig, tsconfigPath);
 }
 
+const LIBRARY_STAGE = '.mndw-ui-angular';
+const LIBRARY_FOLDERS = ['src', 'forms/src'];
+const LIBRARY_ENTRIES: Readonly<Record<string, string>> = {
+  '@mndw/ui-angular': 'src/index.ts',
+  '@mndw/ui-angular/forms': 'forms/src/index.ts',
+};
+
+/**
+ * The library's folder when the plugin gets it as TypeScript sources (the workspace); the published package is
+ * already compiled and is not part of this program.
+ */
+function workspaceLibraryRoot(pluginDir: string): string | undefined {
+  const link = join(pluginDir, 'node_modules/@mndw/ui-angular');
+
+  return Object.values(LIBRARY_ENTRIES).every((entry) => existsSync(join(link, entry)))
+    ? realpathSync(link)
+    : undefined;
+}
+
+/** The path of a library source file, relative to the library, or undefined when it is not one that ships. */
+function librarySourcePath(library: string | undefined, sourcePath: string): string | undefined {
+  const path = library === undefined ? '' : relative(library, resolve(sourcePath)).replaceAll(sep, '/');
+
+  return /^(?:forms\/)?src\/(?!fixtures\/).*(?<!\.test)\.ts$/.test(path) ? path : undefined;
+}
+
+function libraryOutput(library: string | undefined, outputDir: string, sourcePath: string): string | undefined {
+  const path = librarySourcePath(library, sourcePath);
+  const output = path === undefined ? undefined : join(outputDir, LIBRARY_STAGE, path.replace(/\.ts$/, '.js'));
+
+  return output !== undefined && existsSync(output) ? output : undefined;
+}
+
 function stageSources(
   pluginDir: string,
   staging: string,
   changedFiles: readonly string[],
   initial: boolean,
+  library: string | undefined,
 ): {modifiedResourceFiles: Set<string>; styles: string[]} {
   if (initial) {
-    writeStagedTsconfig(readFileSync(join(pluginDir, 'tsconfig.json'), 'utf8'), staging, pluginDir);
-    cpSync(join(pluginDir, 'src'), join(staging, 'src'), {recursive: true});
-  } else {
-    for (const changedFile of changedFiles) {
-      const sourceFile = resolve(changedFile);
-      const sourceRoot = resolve(pluginDir, 'src');
-      const sourceRelative = relative(sourceRoot, sourceFile);
+    writeStagedTsconfig(readFileSync(join(pluginDir, 'tsconfig.json'), 'utf8'), staging, library);
+  }
 
-      if (sourceRelative.startsWith('..')) {
-        continue;
-      }
+  // Vite reports neither a file that is created nor one that is deleted, so the sources are copied again for every
+  // compile (a few milliseconds for a plugin with hundreds of files), and a deleted file leaves the program with it.
+  rmSync(join(staging, 'src'), {recursive: true, force: true});
+  // Links are copied as the files they lead to, and one that leads nowhere (an editor's lock) is left out.
+  cpSync(join(pluginDir, 'src'), join(staging, 'src'), {recursive: true, dereference: true, filter: existsSync});
 
-      const stagedFile = join(staging, 'src', sourceRelative);
-
-      if (existsSync(sourceFile)) {
-        mkdirSync(resolve(stagedFile, '..'), {recursive: true});
-        cpSync(sourceFile, stagedFile);
-      } else {
-        rmSync(stagedFile, {force: true});
-
-        if (sourceRelative.endsWith('.scss')) {
-          rmSync(stagedFile.replace(/\.scss$/, '.css'), {force: true});
-        }
-      }
+  // The library is staged inside the plugin's src folder, under a dot name that tsconfig `include` globs skip, so
+  // the one program loads and emits only what the plugin imports. It is copied for every compile as well, because
+  // Vite does not report a file the browser has not loaded yet.
+  if (library !== undefined) {
+    for (const folder of LIBRARY_FOLDERS) {
+      cpSync(join(library, folder), join(staging, 'src', LIBRARY_STAGE, folder), {recursive: true});
     }
   }
 
@@ -267,7 +325,50 @@ function stageSources(
   return compiledStyles;
 }
 
-function writeStagedTsconfig(tsconfigJson: string, staging: string, pluginDir: string): void {
+/**
+ * Makes a folder that the staged plugin is compiled in. Node looks for a package in the closest `node_modules` and then
+ * in each parent's, so one link per level, from the outermost in, finds a package in the plugin's own packages first,
+ * then in those of the folders above it, then the compiler's, then the workspace library's. The compiler then applies
+ * the rules a real install has to every package (`exports`, `typesVersions`, `types`), not a path pattern that knows
+ * none of them.
+ */
+function linkPackageFolders(stageRoot: string, pluginDir: string, library: string | undefined): string {
+  const ancestors: string[] = [];
+
+  for (let folder = resolve(pluginDir);; folder = dirname(folder)) {
+    ancestors.unshift(join(folder, 'node_modules'));
+
+    if (dirname(folder) === folder) {
+      break;
+    }
+  }
+
+  const targets = [
+    library === undefined ? undefined : join(library, 'node_modules'),
+    COMPILER_NODE_MODULES,
+    ...ancestors,
+  ];
+
+  let staging = stageRoot;
+
+  for (const target of targets) {
+    if (target !== undefined && existsSync(target)) {
+      symlinkSync(target, join(staging, 'node_modules'), 'junction');
+
+      staging = join(staging, 'in');
+
+      mkdirSync(staging);
+    }
+  }
+
+  return staging;
+}
+
+function writeStagedTsconfig(
+  tsconfigJson: string,
+  staging: string,
+  library: string | undefined,
+): void {
   const config = JSON.parse(tsconfigJson) as Record<string, unknown>;
   const sourceCompilerOptions = config.compilerOptions;
   const compilerOptions = sourceCompilerOptions !== null && typeof sourceCompilerOptions === 'object'
@@ -287,22 +388,20 @@ function writeStagedTsconfig(tsconfigJson: string, staging: string, pluginDir: s
           compilerOptions: {
             ...compilerOptions,
             baseUrl: compilerOptions.baseUrl ?? staging,
+            // The linked `node_modules` would make TypeScript load every `@types` package of the plugin as global
+            // types, which the plugin's own compile never did here.
+            ...(compilerOptions.types === undefined && compilerOptions.typeRoots === undefined ? {types: []} : {}),
+            // Packages are found the way Node finds them, so every subpath that a package names in `exports` works.
+            // Only the library's sources, which are staged next to the plugin's, need a mapping.
             paths: {
-              '@angular/core/testing': [join(COMPILER_NODE_MODULES, '@angular/core/types/testing.d.ts')],
-              '@angular/core/rxjs-interop': [join(COMPILER_NODE_MODULES, '@angular/core/types/rxjs-interop.d.ts')],
-              '@angular/platform-browser/testing': [
-                join(COMPILER_NODE_MODULES, '@angular/platform-browser/types/testing.d.ts'),
-              ],
-              'd3': [
-                join(pluginDir, 'node_modules/@types/d3/index.d.ts'),
-                join(pluginDir, 'node_modules/d3'),
-                join(COMPILER_NODE_MODULES, 'd3'),
-              ],
-              '@mndw/sdk/*': [
-                join(pluginDir, 'node_modules/@mndw/sdk/src/*'),
-                join(COMPILER_NODE_MODULES, '@mndw/sdk/src/*'),
-              ],
-              '*': [join(pluginDir, 'node_modules/*'), join(COMPILER_NODE_MODULES, '*')],
+              ...Object.fromEntries(
+                library === undefined
+                  ? []
+                  : Object.entries(LIBRARY_ENTRIES).map(([name, entry]) => [
+                    name,
+                    [join(staging, 'src', LIBRARY_STAGE, entry)],
+                  ]),
+              ),
               ...paths,
             },
           },
@@ -408,6 +507,13 @@ function writeGlobalStyles(styles: readonly string[], outputDir: string): string
   writeFileSync(globalStylesPath, `${nonEmptyStyles.join('\n')}\n`);
 
   return globalStylesPath;
+}
+
+function isPluginSource(pluginDir: string, sourcePath: string): boolean {
+  const sourceRelative = relative(resolve(pluginDir, 'src'), resolve(sourcePath));
+
+  return sourceRelative === ''
+    || (sourceRelative !== '..' && !sourceRelative.startsWith(`..${sep}`) && !isAbsolute(sourceRelative));
 }
 
 function sourceToOutput(pluginDir: string, outputDir: string, sourcePath: string): string | undefined {

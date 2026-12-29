@@ -19,9 +19,13 @@ import (
 )
 
 type updateChanges struct {
-	NeedsApproval       bool     `json:"needsApproval"`
-	BackendFiles        bool     `json:"backendFiles"`
-	OtherFiles          bool     `json:"otherFiles"`
+	NeedsApproval bool `json:"needsApproval"`
+	BackendFiles  bool `json:"backendFiles"`
+	OtherFiles    bool `json:"otherFiles"`
+	// AuthorChanged: both sides come from the same repository key but name different authors.
+	AuthorChanged bool `json:"authorChanged,omitempty"`
+	// SourceChanged: the repository key differs, or only one side comes from a repository.
+	SourceChanged       bool     `json:"sourceChanged,omitempty"`
 	BackendSettings     []string `json:"backendSettings,omitempty"`
 	AddedCapabilities   []string `json:"addedCapabilities,omitempty"`
 	RemovedCapabilities []string `json:"removedCapabilities,omitempty"`
@@ -51,23 +55,35 @@ func pendingChanges(pending *state.PendingUpdate) updateChanges {
 	return changes
 }
 
-func updateChangesFor(oldDir string, oldManifest *manifest.Manifest, newDir string, newManifest *manifest.Manifest) (updateChanges, error) {
+// updateChangesFor compares an installed plugin with a staged update. A nil origin means the plugin did not come from
+// a repository. When both sides come from the same repository key and author, changed files alone do not need a
+// review: the user already trusted that author, and the review stays for what widens the plugin's reach.
+func updateChangesFor(
+	oldDir string,
+	oldManifest *manifest.Manifest,
+	oldOrigin *state.PluginOrigin,
+	newDir string,
+	newManifest *manifest.Manifest,
+	newOrigin *state.PluginOrigin,
+) (updateChanges, error) {
 	changes := updateChanges{}
 
 	if oldManifest == nil || newManifest == nil {
 		return changes, errors.New("update manifests are required")
 	}
 
-	if newManifest.Backend.Kind == manifest.BackendKindNone {
-		changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
-		changes.NeedsApproval = len(changes.AddedCapabilities) > 0
+	changes, trusted := declaredChanges(oldManifest, oldOrigin, newManifest, newOrigin)
 
+	if newManifest.Backend.Kind == manifest.BackendKindNone {
 		return changes, nil
 	}
 
+	// A Lua plugin without exec: cannot start a program, so only its backend/ files matter. A removal script is a
+	// program that root runs at the delete, and it can read any file of the plugin, so such a plugin is not narrow.
 	narrow := oldManifest.Backend.Runtime == manifest.BackendRuntimeEmbeddedLua &&
 		newManifest.Backend.Runtime == manifest.BackendRuntimeEmbeddedLua &&
-		!hasExecCapability(oldManifest.Capabilities) && !hasExecCapability(newManifest.Capabilities)
+		!hasExecCapability(oldManifest.Capabilities) && !hasExecCapability(newManifest.Capabilities) &&
+		oldManifest.Backend.RemoveCommand == "" && newManifest.Backend.RemoveCommand == ""
 
 	oldBackend, err := hashPluginFiles(oldDir, func(path string) bool { return strings.HasPrefix(path, "backend/") })
 	if err != nil {
@@ -99,11 +115,78 @@ func updateChangesFor(oldDir string, oldManifest *manifest.Manifest, newDir stri
 		changes.OtherFiles = oldOther != newOther
 	}
 
-	changes.BackendSettings = compareBackendSettings(oldManifest.Backend, newManifest.Backend)
-	changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
-	changes.NeedsApproval = changes.BackendFiles || changes.OtherFiles || len(changes.BackendSettings) > 0 || len(changes.AddedCapabilities) > 0
+	if !trusted {
+		changes.NeedsApproval = changes.NeedsApproval || changes.BackendFiles || changes.OtherFiles
+	}
 
 	return changes, nil
+}
+
+// declaredChanges applies the manifest and origin part of the update review rule. File hashes are added by
+// updateChangesFor; repositoryUpdate uses this same result without downloading files.
+func declaredChanges(
+	oldManifest *manifest.Manifest,
+	oldOrigin *state.PluginOrigin,
+	newManifest *manifest.Manifest,
+	newOrigin *state.PluginOrigin,
+) (updateChanges, bool) {
+	changes := updateChanges{}
+	trusted := false
+
+	switch {
+	case oldOrigin == nil && newOrigin == nil:
+	case oldOrigin == nil || newOrigin == nil || oldOrigin.KeyID != newOrigin.KeyID:
+		changes.SourceChanged = true
+	case oldOrigin.AuthorID != newOrigin.AuthorID:
+		changes.AuthorChanged = true
+	default:
+		trusted = true
+	}
+
+	changes.AddedCapabilities, changes.RemovedCapabilities = compareCapabilities(oldManifest.Capabilities, newManifest.Capabilities)
+
+	if newManifest.Backend.Kind != manifest.BackendKindNone {
+		changes.BackendSettings = compareBackendSettings(oldManifest.Backend, newManifest.Backend)
+	}
+
+	changes.NeedsApproval = len(changes.reviewReasons()) > 0
+
+	return changes, trusted
+}
+
+// reviewReason is a word a list entry uses to say why an update needs a review.
+type reviewReason string
+
+const (
+	reviewReasonCapabilities reviewReason = "capabilities"
+	reviewReasonBackend      reviewReason = "backend"
+	reviewReasonAuthor       reviewReason = "author"
+	reviewReasonSource       reviewReason = "source"
+)
+
+// reviewReasons is the one rule for what the declared manifest and origin ask a review for. declaredChanges sets
+// NeedsApproval from it, so the list's reasons and its boolean cannot disagree. updateChangesFor can still ask for a
+// review because of changed files alone, which has no word here.
+func (c updateChanges) reviewReasons() []reviewReason {
+	var reasons []reviewReason
+
+	if len(c.AddedCapabilities) > 0 {
+		reasons = append(reasons, reviewReasonCapabilities)
+	}
+
+	if len(c.BackendSettings) > 0 {
+		reasons = append(reasons, reviewReasonBackend)
+	}
+
+	if c.AuthorChanged {
+		reasons = append(reasons, reviewReasonAuthor)
+	}
+
+	if c.SourceChanged {
+		reasons = append(reasons, reviewReasonSource)
+	}
+
+	return reasons
 }
 
 func hasExecCapability(capabilities []string) bool {
@@ -161,6 +244,8 @@ func compareBackendSettings(oldBackend, newBackend manifest.Backend) []string {
 	addIf("runtime", oldBackend.Runtime != newBackend.Runtime)
 	addIf("protocolVersion", oldBackend.ProtocolVersion != newBackend.ProtocolVersion)
 	addIf("command", oldBackend.Command != newBackend.Command)
+	// Dropping the script gives the plugin less to run, so only a new or different one asks for approval.
+	addIf("removeCommand", newBackend.RemoveCommand != "" && oldBackend.RemoveCommand != newBackend.RemoveCommand)
 	addIf("args", !slices.Equal(oldBackend.Args, newBackend.Args))
 	addIf("packages", !sameStringSet(oldBackend.Packages, newBackend.Packages))
 	addIf("hostServices", !maps.Equal(oldBackend.HostServices, newBackend.HostServices))
@@ -333,16 +418,11 @@ type declaredBackendFile struct {
 }
 
 func declaredBackendFiles(m *manifest.Manifest) []declaredBackendFile {
-	files := make([]declaredBackendFile, 0, len(m.Backend.Routes)+1)
+	commands := backendCommands(m)
+	files := make([]declaredBackendFile, 0, len(commands))
 
-	if m.Backend.Command != "" {
-		files = append(files, declaredBackendFile{path: m.Backend.Command, name: m.Backend.Command})
-	}
-
-	for _, route := range m.Backend.Routes {
-		if route.Command != "" {
-			files = append(files, declaredBackendFile{path: route.Command, name: route.Command})
-		}
+	for _, command := range commands {
+		files = append(files, declaredBackendFile{path: command, name: command})
 	}
 
 	for _, capability := range m.Capabilities {

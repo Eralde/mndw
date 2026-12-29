@@ -31,6 +31,16 @@ describe('resolvePluginRequest', () => {
   it('rejects path traversal out of the base dir', () => {
     expect(resolvePluginRequest('/plugins/../../etc/passwd', dirs)).toBeNull();
   });
+
+  it.each([
+    '/plugins/foo/.dev-data/state.json',
+    '/plugins/foo/%2Edev-data/state.json',
+    '/plugins/foo/%252Edev-data/state.json',
+    '/plugins/foo/.DEV-DATA/state.json?raw',
+    '/user-plugins/foo/.dev-data/state.json?url',
+  ])('refuses plugin data paths: %s', (requestUrl) => {
+    expect(resolvePluginRequest(requestUrl, dirs)).toBeNull();
+  });
 });
 
 describe('createPluginServeMiddleware', () => {
@@ -63,6 +73,20 @@ describe('createPluginServeMiddleware', () => {
     middleware({url: '/user-plugins/foo/index.css'} as never, {setHeader: vi.fn(), end: vi.fn()} as never, next);
     await vi.waitFor(() => expect(next).toHaveBeenCalledTimes(1));
     expect(readFile).toHaveBeenCalledWith('/u/foo/index.css', expect.any(Function));
+  });
+
+  it('does not pass blocked data paths to later Vite middleware', () => {
+    const readFile = vi.fn();
+    const middleware = createPluginServeMiddleware(dirs, {readFile});
+    const response = {setHeader: vi.fn(), end: vi.fn(), statusCode: 0};
+    const next = vi.fn();
+
+    middleware({url: '/plugins/foo/%252Edev-data/state.json?raw'} as never, response as never, next);
+
+    expect(response.statusCode).toBe(404);
+    expect(response.end).toHaveBeenCalledOnce();
+    expect(readFile).not.toHaveBeenCalled();
+    expect(next).not.toHaveBeenCalled();
   });
 
   it('serves user plugin assets with no-store caching', async () => {

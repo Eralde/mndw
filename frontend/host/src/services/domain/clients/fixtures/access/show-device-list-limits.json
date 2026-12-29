@@ -1,0 +1,18 @@
+{
+  "host": [
+    {"mac": "02:7d:4a:91:c3:01", "name": "Limited", "registered": true, "priority": 4, "traffic-shape": {"rx": 1111000, "tx": 1111000, "mode": "mac", "schedule": ""}},
+    {"mac": "02:7d:4a:91:c3:02", "name": "No limit", "registered": true, "priority": 6, "traffic-shape": {"rx": 0, "tx": 0, "mode": "mac", "schedule": ""}},
+    {"mac": "02:7d:4a:91:c3:03", "name": "Two rates", "registered": true, "priority": 3, "traffic-shape": {"rx": 5000, "tx": 7000, "mode": "mac", "schedule": ""}},
+    {"mac": "02:7d:4a:91:c3:04", "name": "Download only", "registered": true, "priority": 7, "traffic-shape": {"rx": 0, "tx": 7000, "mode": "mac", "schedule": ""}},
+    {"mac": "02:7d:4a:91:c3:05", "name": "No fields", "registered": true},
+    {"mac": "02:7d:4a:91:c3:06", "name": "Odd shapes", "registered": true, "priority": 0, "traffic-shape": "none"},
+    {"mac": "02:7d:4a:91:c3:07", "name": "Out of range", "registered": true, "priority": 8, "traffic-shape": {"rx": 64.5, "tx": 64.5}},
+    {"mac": "02:7d:4a:91:c3:08", "name": "As text", "registered": true, "priority": "4", "traffic-shape": {"rx": "64", "tx": "64"}},
+    {"mac": "02:7d:4a:91:c3:09", "name": "Half a shape", "registered": true, "priority": 5, "traffic-shape": {"rx": 64}},
+    {"mac": "02:7d:4a:91:c3:0a", "name": "Negative", "registered": true, "priority": 2.5, "traffic-shape": {"rx": -1, "tx": -1}},
+    {"mac": "02:7d:4a:91:c3:0b", "name": "By schedule", "registered": true, "priority": 4, "traffic-shape": {"rx": 5000, "tx": 5000, "mode": "mac", "schedule": "schedule0"}},
+    {"mac": "02:7d:4a:91:c3:0c", "name": "Bare shape", "registered": true, "priority": 6, "traffic-shape": {"rx": 64, "tx": 64}},
+    {"mac": "02:7d:4a:91:c3:0d", "name": "Odd schedule", "registered": true, "priority": 6, "traffic-shape": {"rx": 64, "tx": 64, "schedule": null}},
+    {"mac": "02:7d:4a:91:c3:0e", "name": "Scheduled, no rates shown", "registered": true, "priority": 6, "traffic-shape": {"rx": 0, "tx": 0, "mode": "mac", "schedule": "schedule0"}}
+  ]
+}

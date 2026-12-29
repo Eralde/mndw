@@ -72,6 +72,7 @@ export class LoadThresholdsStore {
 
     this.loadPromise = this.read().finally(() => {
       this.loadPromise = null;
+      this.pending = null;
     });
 
     return this.loadPromise;
@@ -98,7 +99,17 @@ export class LoadThresholdsStore {
       return;
     }
 
-    this.update({threshold: value.threshold, intervalMinutes: value.intervalMinutes});
+    const current = this.settingsSignal();
+    const patch = {
+      ...(value.threshold === current.threshold ? {} : {threshold: value.threshold}),
+      ...(value.intervalMinutes === current.intervalMinutes ? {} : {intervalMinutes: value.intervalMinutes}),
+    };
+
+    if (Object.keys(patch).length === 0) {
+      return;
+    }
+
+    this.update(patch);
   }
 
   public flush(): Promise<void> {
@@ -111,54 +122,34 @@ export class LoadThresholdsStore {
     this.settingsSignal.set(next);
 
     if (this.loadPromise !== null) {
-      this.pending = {...this.pending, ...patch};
-
-      return;
+      this.pending = this.pending === null ? patch : {...this.pending, ...patch};
     }
 
-    this.write(next);
-  }
-
-  private write(settings: MapSettings): void {
-    const envelope = JSON.stringify({version: STORAGE_VERSION, settings});
-
     this.writeChain = this.writeChain
-      .then(() => this.storage.set(LOAD_THRESHOLDS_KEY, envelope))
+      .then(() => this.writePatch(patch))
       .catch(() => undefined);
   }
 
+  private async writePatch(patch: Partial<MapSettings>): Promise<void> {
+    const saved = this.parse(await this.storage.get(LOAD_THRESHOLDS_KEY));
+    const envelope = JSON.stringify({version: STORAGE_VERSION, settings: {...saved, ...patch}});
+
+    void this.storage.set(LOAD_THRESHOLDS_KEY, envelope).catch(() => undefined);
+  }
+
   private async read(): Promise<void> {
-    let raw: string | null = null;
+    let raw: string | null;
 
     try {
       raw = await this.storage.get(LOAD_THRESHOLDS_KEY);
     } catch {
-      const pending = this.pending;
-
-      this.pending = null;
-
-      if (pending !== null) {
-        this.write(this.settingsSignal());
-      }
-
       return;
     }
 
     const parsed = this.parse(raw);
     const pending = this.pending;
 
-    this.pending = null;
-
-    if (pending === null) {
-      this.settingsSignal.set(parsed);
-
-      return;
-    }
-
-    const merged: MapSettings = {...parsed, ...pending};
-
-    this.settingsSignal.set(merged);
-    this.write(merged);
+    this.settingsSignal.set(pending === null ? parsed : {...parsed, ...pending});
   }
 
   private parse(raw: string | null): MapSettings {

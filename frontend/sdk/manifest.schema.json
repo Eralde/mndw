@@ -37,10 +37,21 @@
           "maxLength": 160,
           "description": "Optional plain-text description in the plugin default language."
         },
+        "removalNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Optional plain-text note shown in the delete dialog about device settings the plugin changed."
+        },
         "entry": {
           "type": "string",
           "minLength": 1,
           "description": "Relative path to the bundled entry module."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional relative path to an SVG icon of at most 8192 bytes, outside backend/."
         },
         "capabilities": {
           "type": "array",
@@ -111,8 +122,14 @@
                     "pattern": "^[a-z0-9][a-z0-9+_.-]*$"
                   }
                 },
+                "removeCommand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^backend\\/",
+                  "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
+                },
                 "routes": {
-                  "minItems": 1,
+                  "description": "HTTP routes. May be empty or absent only when removeCommand is declared.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -126,15 +143,7 @@
                         "const": "http"
                       },
                       "method": {
-                        "type": "string",
-                        "enum": [
-                          "GET",
-                          "HEAD",
-                          "POST",
-                          "PUT",
-                          "PATCH",
-                          "DELETE"
-                        ]
+                        "type": "string"
                       },
                       "path": {
                         "type": "string"
@@ -167,16 +176,13 @@
                       "transport",
                       "method",
                       "path",
-                      "access",
                       "command"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 }
               },
               "required": [
-                "kind",
-                "routes"
+                "kind"
               ],
               "additionalProperties": false
             },
@@ -233,6 +239,12 @@
                     "pattern": "^[a-z0-9][a-z0-9+_.-]*$"
                   }
                 },
+                "removeCommand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^backend\\/",
+                  "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
+                },
                 "routes": {
                   "minItems": 1,
                   "type": "array",
@@ -250,15 +262,7 @@
                             "const": "http"
                           },
                           "method": {
-                            "type": "string",
-                            "enum": [
-                              "GET",
-                              "HEAD",
-                              "POST",
-                              "PUT",
-                              "PATCH",
-                              "DELETE"
-                            ]
+                            "type": "string"
                           },
                           "path": {
                             "type": "string"
@@ -285,10 +289,8 @@
                           "id",
                           "transport",
                           "method",
-                          "path",
-                          "access"
-                        ],
-                        "additionalProperties": false
+                          "path"
+                        ]
                       },
                       {
                         "type": "object",
@@ -332,10 +334,8 @@
                         "required": [
                           "id",
                           "transport",
-                          "path",
-                          "access"
-                        ],
-                        "additionalProperties": false
+                          "path"
+                        ]
                       }
                     ]
                   }
@@ -611,10 +611,21 @@
           "maxLength": 160,
           "description": "Optional plain-text description in the plugin default language."
         },
+        "removalNote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 400,
+          "description": "Optional plain-text note shown in the delete dialog about device settings the plugin changed."
+        },
         "entry": {
           "type": "string",
           "minLength": 1,
           "description": "Relative path to the bundled entry module."
+        },
+        "icon": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Optional relative path to an SVG icon of at most 8192 bytes, outside backend/."
         },
         "capabilities": {
           "type": "array",
@@ -685,8 +696,14 @@
                     "pattern": "^[a-z0-9][a-z0-9+_.-]*$"
                   }
                 },
+                "removeCommand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^backend\\/",
+                  "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
+                },
                 "routes": {
-                  "minItems": 1,
+                  "description": "HTTP routes. May be empty or absent only when removeCommand is declared.",
                   "type": "array",
                   "items": {
                     "type": "object",
@@ -700,15 +717,7 @@
                         "const": "http"
                       },
                       "method": {
-                        "type": "string",
-                        "enum": [
-                          "GET",
-                          "HEAD",
-                          "POST",
-                          "PUT",
-                          "PATCH",
-                          "DELETE"
-                        ]
+                        "type": "string"
                       },
                       "path": {
                         "type": "string"
@@ -741,16 +750,13 @@
                       "transport",
                       "method",
                       "path",
-                      "access",
                       "command"
-                    ],
-                    "additionalProperties": false
+                    ]
                   }
                 }
               },
               "required": [
-                "kind",
-                "routes"
+                "kind"
               ],
               "additionalProperties": false
             },
@@ -807,6 +813,12 @@
                     "pattern": "^[a-z0-9][a-z0-9+_.-]*$"
                   }
                 },
+                "removeCommand": {
+                  "type": "string",
+                  "minLength": 1,
+                  "pattern": "^backend\\/",
+                  "description": "A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin."
+                },
                 "routes": {
                   "minItems": 1,
                   "type": "array",
@@ -824,15 +836,7 @@
                             "const": "http"
                           },
                           "method": {
-                            "type": "string",
-                            "enum": [
-                              "GET",
-                              "HEAD",
-                              "POST",
-                              "PUT",
-                              "PATCH",
-                              "DELETE"
-                            ]
+                            "type": "string"
                           },
                           "path": {
                             "type": "string"
@@ -859,10 +863,8 @@
                           "id",
                           "transport",
                           "method",
-                          "path",
-                          "access"
-                        ],
-                        "additionalProperties": false
+                          "path"
+                        ]
                       },
                       {
                         "type": "object",
@@ -906,10 +908,8 @@
                         "required": [
                           "id",
                           "transport",
-                          "path",
-                          "access"
-                        ],
-                        "additionalProperties": false
+                          "path"
+                        ]
                       }
                     ]
                   }

@@ -17,7 +17,7 @@ import (
 	"syscall"
 	"time"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
@@ -101,6 +101,10 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 		return nil, httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "manifest failed catalog validation").WithDetail(err.Error())
 	}
 
+	if err := validateIconArchive(archive.reader, archive.manifest); err != nil {
+		return nil, httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "manifest failed icon validation").WithDetail(err.Error())
+	}
+
 	digestBytes := sha256.Sum256(archive.data)
 	digest := hex.EncodeToString(digestBytes[:])
 	activeDir := filepath.Join(h.userPluginsDir, name)
@@ -110,6 +114,26 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 		previous.PendingUpdate.Phase == state.PendingUpdatePhaseStaged {
 		if _, err := os.Stat(stagedDir); err == nil {
 			if !samePluginOrigin(previous.PendingUpdate.Origin, origin.origin) {
+				// The review decision depends on where the update comes from, so it is worked out again for the new origin.
+				stagedManifest, stagedErr := manifest.Validate(previous.PendingUpdate.Manifest)
+				installedManifest, installedErr := manifest.Validate(previous.Manifest)
+
+				if stagedErr != nil || installedErr != nil {
+					return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "staged update manifest is invalid")
+				}
+
+				rechecked, recheckErr := updateChangesFor(activeDir, installedManifest, previous.Origin, stagedDir, stagedManifest, origin.origin)
+
+				if recheckErr != nil {
+					return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to compare plugin update files").WithDetail(recheckErr.Error())
+				}
+
+				recheckedJSON, recheckErr := json.Marshal(rechecked)
+
+				if recheckErr != nil {
+					return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to encode plugin update changes")
+				}
+
 				if err := h.store.Mutate(func(st *state.State) error {
 					record := st.Plugins[name]
 
@@ -119,6 +143,7 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 					}
 
 					record.PendingUpdate.Origin = clonePluginOrigin(origin.origin)
+					record.PendingUpdate.Changes = recheckedJSON
 
 					st.AppendAudit("update-origin", name, updateOriginChangeAuditDetail(digest, origin))
 
@@ -187,7 +212,7 @@ func (h *pluginsAPI) stageUpdate(archive updateArchive, origin installOrigin) (*
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "installed plugin manifest is invalid")
 	}
 
-	changes, err := updateChangesFor(activeDir, oldManifest, tempDir, archive.manifest)
+	changes, err := updateChangesFor(activeDir, oldManifest, previous.Origin, tempDir, archive.manifest, origin.origin)
 	if err != nil {
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to compare plugin update files").WithDetail(err.Error())
 	}
@@ -271,19 +296,11 @@ func samePluginOrigin(left, right *state.PluginOrigin) bool {
 }
 
 func updateOriginAuditDetail(digest string, origin installOrigin) string {
-	if origin.origin == nil {
-		return "digest=" + digest
-	}
-
-	return "digest=" + digest + " from repository " + origin.origin.KeyID
+	return origin.updateAuditDetail(digest, false)
 }
 
 func updateOriginChangeAuditDetail(digest string, origin installOrigin) string {
-	if origin.origin == nil {
-		return "digest=" + digest + " origin cleared by upload"
-	}
-
-	return "digest=" + digest + " origin set by repository " + origin.origin.KeyID
+	return origin.updateAuditDetail(digest, true)
 }
 
 var errUpdateRecordChanged = errors.New("plugin changed while update was staged")
@@ -443,11 +460,16 @@ func safeVersion(version string) string {
 }
 
 func validateCommands(dir string, m *manifest.Manifest) *httpx.APIError {
-	return validateCommandsWith(dir, m, backend.ValidateCommand)
+	return validateCommandsWith(dir, m, backend.ValidateCommandForApproval)
 }
 
 func validateCommandsAtStaging(dir string, m *manifest.Manifest) *httpx.APIError {
 	return validateCommandsWith(dir, m, backend.ValidateCommandForStaging)
+}
+
+// isLuaScript says whether command is the script of a Lua backend, which the host reads and the daemon never runs.
+func isLuaScript(m *manifest.Manifest, command string) bool {
+	return command == m.Backend.Command && m.Backend.Runtime == manifest.BackendRuntimeEmbeddedLua
 }
 
 func validateCommandsWith(
@@ -459,21 +481,16 @@ func validateCommandsWith(
 		return nil
 	}
 
-	commands := make([]string, 0, len(m.Backend.Routes)+1)
+	for _, command := range backendCommands(m) {
+		check := validate
 
-	if m.Backend.Command != "" {
-		commands = append(commands, m.Backend.Command)
-	}
-
-	for _, route := range m.Backend.Routes {
-		if route.Command != "" {
-			commands = append(commands, route.Command)
+		// A Lua script is read by the host, never run, so it has no #! line and needs no executable bit.
+		if isLuaScript(m, command) {
+			check = backend.ValidateHostScript
 		}
-	}
 
-	for _, command := range commands {
-		if _, err := validate(dir, command); err != nil {
-			return httpx.NewError(http.StatusBadRequest, httpx.CodeManifestInvalid, "backend command failed static validation").WithDetail(command)
+		if _, err := check(dir, command); err != nil {
+			return commandProblemError(err, command)
 		}
 	}
 
@@ -562,7 +579,7 @@ func (h *pluginsAPI) applyUpdate(candidate *updatePlan) *httpx.APIError {
 
 	if err != nil {
 		if attempted {
-			h.reconcileCapability(plan.name, "update rollback")
+			h.reconcileSockets(plan.name, "update rollback")
 
 			if removeErr := os.RemoveAll(plan.stagedDir); removeErr != nil {
 				h.logger.Warn("failed to remove failed staged update", "plugin", plan.name, "path", plan.stagedDir, "error", removeErr)
@@ -603,7 +620,7 @@ func (h *pluginsAPI) applyUpdate(candidate *updatePlan) *httpx.APIError {
 		})
 	}
 
-	h.reconcileCapability(plan.name, "plugin update")
+	h.reconcileSockets(plan.name, "plugin update")
 
 	return nil
 }
@@ -700,6 +717,8 @@ func (h *pluginsAPI) executeUpdate(ctx context.Context, ctrl backend.LifecycleCo
 	}); err != nil {
 		return fail(httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record update"))
 	}
+
+	h.reconcileEventSockets()
 
 	committedSource := state.SourceUpload
 
@@ -814,6 +833,8 @@ func (h *pluginsAPI) rollbackUpdate(ctrl backend.LifecycleControl, plan *updateP
 	}); err != nil {
 		return nil, fmt.Errorf("restore previous plugin state: %w", err)
 	}
+
+	h.reconcileEventSockets()
 
 	if err := h.configureHistory(context.Background(), plan.name, previousManifest, previous.Enabled); err != nil {
 		return nil, fmt.Errorf("restore previous plugin history: %w", err)

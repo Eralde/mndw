@@ -97,4 +97,39 @@ describe('RssiThresholdsStore', () => {
       thresholds: {good: -20, fair: -30},
     });
   });
+
+  it('keeps the saved fair level when changing good after a failed read', async () => {
+    const storage = new FakePluginStorage({values: {[RSSI_THRESHOLDS_KEY]: stored(-50, -80)}});
+
+    storage.get.mockRejectedValueOnce(new Error('storage unavailable'));
+
+    const store = makeStore(storage);
+
+    await store.load();
+    expect(store.thresholds()).toEqual(DEFAULT_RSSI_THRESHOLDS);
+
+    store.setThresholds({good: -60, fair: -70});
+    await store.flush();
+
+    expect(JSON.parse(storage.read(RSSI_THRESHOLDS_KEY) ?? '{}')).toEqual({
+      version: 1,
+      thresholds: {good: -60, fair: -80},
+    });
+  });
+
+  it('saves the pair on screen when the changed level makes the saved pair invalid', async () => {
+    const storage = new FakePluginStorage({values: {[RSSI_THRESHOLDS_KEY]: stored(-60, -75)}});
+    const store = makeStore(storage);
+
+    await store.load();
+    await storage.set(RSSI_THRESHOLDS_KEY, stored(-45, -50));
+
+    store.setThresholds({good: -52, fair: -75});
+    await store.flush();
+
+    expect(JSON.parse(storage.read(RSSI_THRESHOLDS_KEY) ?? '{}')).toEqual({
+      version: 1,
+      thresholds: {good: -52, fair: -75},
+    });
+  });
 });

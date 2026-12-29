@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "name": "icon-uppercase-extension",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Icon uppercase extension",
+  "entry": "index.js",
+  "icon": "assets/icon.SVG",
+  "size": {
+    "w": 4,
+    "h": 3
+  }
+}

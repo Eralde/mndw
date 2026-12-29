@@ -53,6 +53,7 @@ function harness(overrides: Partial<DevDeps> = {}): Harness {
   const session: DevSessionDeps = {
     spawn: spawn as unknown as DevSessionDeps['spawn'],
     killProcessGroup,
+    processGroupIsRunning: () => false,
     subscribeShutdown,
     createReloadSentinel: () => ({
       path: '/repo/.dev-data/mndw-dev-reload/session-one/sentinel',
@@ -107,6 +108,10 @@ describe('repository dev adapter', () => {
         '/repo/.dev-data',
         '--user-plugins-dir',
         '/repo/.dev-data/user-plugins',
+        '--rci-session-state-dir',
+        '/repo/.dev-data',
+        '--rci-session-key-dir',
+        '/repo/rci-session-secrets',
         '--controller-url',
         'http://router.test',
         '--device-url',

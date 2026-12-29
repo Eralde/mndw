@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {CUSTOM_ELEMENTS_SCHEMA, Component, signal} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
 import {describe, expect, it} from 'vitest';
@@ -21,14 +20,11 @@ function node(id: string, name: string, ip: string | null = null, clients: numbe
     fwAvailable: null,
     system: {cpuload: null, memoryUsed: null, memoryTotal: null, uptime: 120},
     backhaul: {
-      uplink: null,
-      bridge: null,
       ap: null,
       rssi: -52,
       txrate: 866,
       mode: '11ax',
       security: null,
-      cost: null,
       speed: null,
       duplex: null,
       portLabel: null,

@@ -7,9 +7,13 @@ import type {
   MndwThemeName,
   OverlayService,
   PageRoute,
+  PluginClients,
+  PluginInterfaceSource,
+  PluginMws,
   PluginRciManager,
   PluginStorage,
   PluginTimers,
+  PluginToasts,
 } from '@mndw/sdk';
 
 // Preserve plugin-local imports while sharing the SDK token identity used by the provider.
@@ -19,6 +23,10 @@ export const RCI_MANAGER = new InjectionToken<PluginRciManager>('RCI_MANAGER');
 export const HOST_NAVIGATION = new InjectionToken<HostNavigation>('HOST_NAVIGATION');
 export const OVERLAY = new InjectionToken<OverlayService>('OVERLAY');
 export const DEVICE_INFO = new InjectionToken<DeviceInfo>('DEVICE_INFO');
+export const DEVICE_CLIENTS = new InjectionToken<PluginClients>('DEVICE_CLIENTS');
+export const DEVICE_INTERFACES = new InjectionToken<PluginInterfaceSource>('DEVICE_INTERFACES');
+export const DEVICE_MWS = new InjectionToken<PluginMws | undefined>('DEVICE_MWS');
+export const PLUGIN_TOASTS = new InjectionToken<PluginToasts>('PLUGIN_TOASTS');
 export const THEME$ = new InjectionToken<Observable<MndwThemeName>>('THEME$');
 export const PLUGIN_STORAGE = new InjectionToken<PluginStorage>('PLUGIN_STORAGE');
 export const PLUGIN_TIMERS = new InjectionToken<PluginTimers>('PLUGIN_TIMERS');

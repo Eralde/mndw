@@ -1,6 +1,12 @@
 import {describe, expect, it} from 'vitest';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
-import {backendStopDetails, controllerTokenIssue, deriveRowStatus} from './plugin-row-model.js';
+import {
+  backendStopDetails,
+  controllerTokenIssue,
+  deriveRowStatus,
+  serviceBackendNotRunning,
+  withdrawnView,
+} from './plugin-row-model.js';
 
 type Runtime = NonNullable<PluginListEntry['runtime']>;
 
@@ -143,6 +149,35 @@ describe('deriveRowStatus', () => {
 
   it('ignores blockers on a disabled plugin', () => {
     expect(deriveRowStatus(entry({enabled: false}), noGrant, noFailure)).toMatchObject({kind: 'disabled'});
+  });
+});
+
+describe('serviceBackendNotRunning', () => {
+  it.each(
+    [
+      ['off', {enabled: false}],
+      ['crashed', {runtime: runtime('unavailable', {reason: 'failed'})}],
+      ['in back-off', {runtime: runtime('unavailable', {reason: 'backoff'})}],
+      ['blocked', {runtime: runtime('blocked')}],
+      ['capacity', {runtime: runtime('unavailable', {reason: 'capacity'})}],
+      ['stopped', {runtime: runtime('unavailable')}],
+      ['incompatible', {runtime: runtime('incompatible')}],
+      ['disabled', {runtime: runtime('disabled')}],
+    ] as const,
+  )('counts a service backend that is %s as not running', (_name, over) => {
+    expect(serviceBackendNotRunning(entry({...service, ...over}))).toBe(true);
+  });
+
+  it('treats ready, starting, maintenance and an unknown runtime as no warning', () => {
+    expect(serviceBackendNotRunning(entry({...service, runtime: runtime('ready')}))).toBe(false);
+    expect(serviceBackendNotRunning(entry({...service, runtime: runtime('starting')}))).toBe(false);
+    expect(serviceBackendNotRunning(entry({...service, runtime: runtime('maintenance')}))).toBe(false);
+    expect(serviceBackendNotRunning(entry({...service}))).toBe(false);
+  });
+
+  it('never warns for an exec plugin or one without a backend', () => {
+    expect(serviceBackendNotRunning(entry({...exec, runtime: runtime('unavailable', {reason: 'failed'})}))).toBe(false);
+    expect(serviceBackendNotRunning(entry({enabled: false}))).toBe(false);
   });
 });
 
@@ -293,5 +328,35 @@ describe('backendStopDetails', () => {
 
     expect(backendStopDetails(item, stopped.error)).toEqual({stderr: ['x']});
     expect(backendStopDetails(item, 'another reason')).toEqual({error: stopped.error, stderr: ['x']});
+  });
+});
+
+describe('withdrawnView', () => {
+  const registry = {source: 'registry'} as Partial<PluginListEntry>;
+
+  it('is absent unless the repository withdrew the installed version', () => {
+    expect(withdrawnView(entry({...registry, repositoryUpdate: {version: '1.1.0', reviewRequired: false}})))
+      .toBeUndefined();
+  });
+
+  it('carries the installed version, the reason, the security flag and the newer version when there is one', () => {
+    const withdrawn = {reason: 'Corrupts the saved settings', security: true};
+
+    expect(withdrawnView(entry({...registry, version: '2.0.0', withdrawn}))).toEqual({
+      version: '2.0.0',
+      reason: 'Corrupts the saved settings',
+      security: true,
+      newerVersion: undefined,
+    });
+    expect(
+      withdrawnView(entry({...registry, withdrawn, repositoryUpdate: {version: '2.0.1', reviewRequired: false}}))
+        ?.newerVersion,
+    ).toBe('2.0.1');
+  });
+
+  it('drops control and bidi characters from the reason', () => {
+    const view = withdrawnView(entry({...registry, withdrawn: {reason: 'Bad\u202E build\u0007', security: false}}));
+
+    expect(view?.reason).toBe('Bad build');
   });
 });

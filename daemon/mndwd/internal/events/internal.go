@@ -1,7 +1,7 @@
 package events
 
 import (
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 type InternalPublisher struct {
@@ -62,4 +62,20 @@ func (p *InternalPublisher) PublishStorageLow(payload contractEvents.StorageLowP
 
 func (p *InternalPublisher) PublishTelemetryGatheringChanged(payload contractEvents.TelemetryGatheringChangedPayload) error {
 	return p.publishPayload(contractEvents.TopicTelemetryGatheringChanged, payload)
+}
+
+func (p *InternalPublisher) PublishMWSSessionUp(payload contractEvents.MWSSessionUpPayload) error {
+	return p.publishPayload(contractEvents.TopicMWSSessionUp, payload)
+}
+
+func (p *InternalPublisher) PublishMWSSessionDown(payload contractEvents.MWSSessionDownPayload) error {
+	return p.publishPayload(contractEvents.TopicMWSSessionDown, payload)
+}
+
+func (p *InternalPublisher) PublishMWSExtenderAdded(payload contractEvents.MWSExtenderAddedPayload) error {
+	return p.publishPayload(contractEvents.TopicMWSExtenderAdded, payload)
+}
+
+func (p *InternalPublisher) PublishMWSExtenderRemoved(payload contractEvents.MWSExtenderRemovedPayload) error {
+	return p.publishPayload(contractEvents.TopicMWSExtenderRemoved, payload)
 }

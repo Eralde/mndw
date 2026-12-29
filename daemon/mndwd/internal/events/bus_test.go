@@ -2,11 +2,13 @@ package events
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 func testEvent(id, topic string) contractEvents.Event {
@@ -31,6 +33,41 @@ func TestTopicFilterUsesDotBoundaries(t *testing.T) {
 
 	if filter.Matches("wander.connected") || filter.Matches("wifi.client_leave") {
 		t.Fatal("matched topic outside filter")
+	}
+}
+
+func TestTopicFilterIntersectionUsesDotBoundaries(t *testing.T) {
+	cases := []struct {
+		name      string
+		requested []string
+		granted   []string
+		want      []string
+		wantDrop  []string
+	}{
+		{"keeps a requested child", []string{"mws.session_up"}, []string{"mws"}, []string{"mws.session_up"}, nil},
+		{"narrows a requested parent", []string{"mws"}, []string{"mws.session_up"}, []string{"mws.session_up"}, nil},
+		{"drops a similar but unrelated prefix", []string{"mws", "wander"}, []string{"mws", "wan"}, []string{"mws"}, []string{"wander"}},
+		{"uses the grant for a wildcard request", []string{"*"}, []string{"mws", "wan"}, []string{"mws", "wan"}, nil},
+	}
+
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			requested, err := ParseTopicFilter(testCase.requested)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			granted, err := ParseTopicFilter(testCase.granted)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			got, dropped := requested.IntersectWithDropped(granted)
+
+			if !slices.Equal(got.Topics(), testCase.want) || !slices.Equal(dropped, testCase.wantDrop) {
+				t.Fatalf("intersection = %v, dropped = %v; want %v and dropped %v", got.Topics(), dropped, testCase.want, testCase.wantDrop)
+			}
+		})
 	}
 }
 
@@ -66,12 +103,16 @@ func TestBusReplayUsesPublicationOrderAndExpiresOldCursor(t *testing.T) {
 	}
 }
 
-func TestBusClosesSlowSubscriber(t *testing.T) {
+func TestBusOverflowClosesSubscriberAndReplayRecoversEveryEvent(t *testing.T) {
 	bus := NewBus()
 	filter, err := ParseTopicFilter([]string{"*"})
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	const cursor = "already-seen"
+
+	bus.Publish(testEvent(cursor, "net.before"))
 
 	subscription, err := bus.SubscribeHandle(filter)
 	if err != nil {
@@ -80,12 +121,205 @@ func TestBusClosesSlowSubscriber(t *testing.T) {
 
 	defer subscription.Cancel()
 
-	for index := 0; index < EventSubscriberCapacity+1; index++ {
-		bus.Publish(testEvent("01J5KZ0000000000000000"+string(rune('A'+index)), "net.dns_changed"))
+	want := make([]string, 0, EventSubscriberCapacity+1)
+
+	for index := range EventSubscriberCapacity + 1 {
+		id := fmt.Sprintf("queued-%d", index)
+		want = append(want, id)
+
+		bus.Publish(testEvent(id, "net.dns_changed"))
 	}
 
+	queued := 0
+
 	for range subscription.Events() {
+		queued++
 	}
+
+	if queued != EventSubscriberCapacity {
+		t.Fatalf("queued live events = %d, want queue capacity %d", queued, EventSubscriberCapacity)
+	}
+
+	replay, err := bus.Replay(cursor, filter, 100)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got := eventIDs(replay.Events); !slices.Equal(got, want) {
+		t.Fatalf("replay event IDs = %v, want all events after overflow %v", got, want)
+	}
+}
+
+func TestBusKeepsBrowserAndBackendSubscriberPoolsSeparate(t *testing.T) {
+	bus := NewBus()
+	filter, err := ParseTopicFilter([]string{"*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	subscriptions := make([]*Subscription, 0, MaxEventSubscribers+8*MaxBackendSubscribersPerPlugin)
+	add := func(subscription *Subscription, subscribeErr error) {
+		t.Helper()
+
+		if subscribeErr != nil {
+			t.Fatal(subscribeErr)
+		}
+
+		subscriptions = append(subscriptions, subscription)
+	}
+
+	for range MaxEventSubscribers {
+		add(bus.SubscribeHandle(filter))
+	}
+
+	for plugin := range 8 {
+		for range MaxBackendSubscribersPerPlugin {
+			add(bus.SubscribeBackendHandle(fmt.Sprintf("plugin-%d", plugin), filter))
+		}
+	}
+
+	defer func() {
+		for _, subscription := range subscriptions {
+			subscription.Cancel()
+		}
+	}()
+
+	if got := len(subscriptions); got != MaxEventSubscribers+8*MaxBackendSubscribersPerPlugin {
+		t.Fatalf("subscriber count = %d, want 8 browser and 16 backend subscribers", got)
+	}
+
+	if _, err := bus.SubscribeHandle(filter); !errors.Is(err, ErrSubscriberLimit) {
+		t.Fatalf("ninth browser subscribe error = %v, want subscriber limit", err)
+	}
+
+	if _, err := bus.SubscribeBackendHandle("plugin-0", filter); !errors.Is(err, ErrSubscriberLimit) {
+		t.Fatalf("third backend subscribe error = %v, want per-plugin limit", err)
+	}
+}
+
+func TestBusReleasesOnlyTheMatchingSubscriberPoolSlot(t *testing.T) {
+	bus := NewBus()
+	filters := map[string]TopicFilter{}
+
+	for _, topic := range []string{"browser-overflow", "browser-stay", "backend-a-overflow", "backend-a-stay", "backend-a-new", "backend-b", "probe"} {
+		filter, err := ParseTopicFilter([]string{topic})
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		filters[topic] = filter
+	}
+
+	subscriptions := make([]*Subscription, 0, MaxEventSubscribers+2*MaxBackendSubscribersPerPlugin+3)
+	add := func(testingT testing.TB, subscription *Subscription, err error) *Subscription {
+		testingT.Helper()
+
+		if err != nil {
+			testingT.Fatal(err)
+		}
+
+		subscriptions = append(subscriptions, subscription)
+
+		return subscription
+	}
+
+	defer func() {
+		for _, subscription := range subscriptions {
+			subscription.Cancel()
+		}
+	}()
+
+	subscribeBrowser := func(testingT testing.TB, topic string) *Subscription {
+		subscription, err := bus.SubscribeHandle(filters[topic])
+
+		return add(testingT, subscription, err)
+	}
+	subscribeBackend := func(testingT testing.TB, pluginID, topic string) *Subscription {
+		subscription, err := bus.SubscribeBackendHandle(pluginID, filters[topic])
+
+		return add(testingT, subscription, err)
+	}
+	overflow := func(testingT testing.TB, subscription *Subscription, topic string) {
+		testingT.Helper()
+
+		for index := range EventSubscriberCapacity + 1 {
+			bus.Publish(testEvent(fmt.Sprintf("%s-%d", topic, index), topic+".event"))
+		}
+
+		queued := 0
+
+		for range subscription.Events() {
+			queued++
+		}
+
+		if queued != EventSubscriberCapacity {
+			testingT.Fatalf("%s overflow left %d queued events, want %d", topic, queued, EventSubscriberCapacity)
+		}
+	}
+
+	browsers := make([]*Subscription, MaxEventSubscribers)
+	browsers[0] = subscribeBrowser(t, "browser-overflow")
+
+	for index := 1; index < len(browsers); index++ {
+		browsers[index] = subscribeBrowser(t, "browser-stay")
+	}
+
+	backendAOverflow := subscribeBackend(t, "plugin-a", "backend-a-overflow")
+
+	subscribeBackend(t, "plugin-a", "backend-a-stay")
+	subscribeBackend(t, "plugin-b", "backend-b")
+	subscribeBackend(t, "plugin-b", "backend-b")
+
+	t.Run("backend overflow frees one slot only for its plugin", func(t *testing.T) {
+		overflow(t, backendAOverflow, "backend-a-overflow")
+		subscribeBackend(t, "plugin-a", "backend-a-new")
+
+		if _, err := bus.SubscribeBackendHandle("plugin-a", filters["probe"]); !errors.Is(err, ErrSubscriberLimit) {
+			t.Fatalf("second replacement for plugin A error = %v, want its pool full", err)
+		}
+
+		if _, err := bus.SubscribeHandle(filters["probe"]); !errors.Is(err, ErrSubscriberLimit) {
+			t.Fatalf("browser probe error = %v, want browser pool still full", err)
+		}
+
+		if _, err := bus.SubscribeBackendHandle("plugin-b", filters["probe"]); !errors.Is(err, ErrSubscriberLimit) {
+			t.Fatalf("plugin B probe error = %v, want plugin B pool still full", err)
+		}
+	})
+
+	t.Run("browser overflow frees one browser slot", func(t *testing.T) {
+		overflow(t, browsers[0], "browser-overflow")
+		subscribeBrowser(t, "probe")
+
+		if _, err := bus.SubscribeHandle(filters["probe"]); !errors.Is(err, ErrSubscriberLimit) {
+			t.Fatalf("second browser replacement error = %v, want browser pool full", err)
+		}
+
+		if _, err := bus.SubscribeBackendHandle("plugin-a", filters["probe"]); !errors.Is(err, ErrSubscriberLimit) {
+			t.Fatalf("plugin A probe error = %v, want plugin A still full", err)
+		}
+
+		if _, err := bus.SubscribeBackendHandle("plugin-b", filters["probe"]); !errors.Is(err, ErrSubscriberLimit) {
+			t.Fatalf("plugin B probe error = %v, want plugin B still full", err)
+		}
+	})
+
+	t.Run("browser cancel frees one browser slot", func(t *testing.T) {
+		browsers[1].Cancel()
+		subscribeBrowser(t, "probe")
+
+		if _, err := bus.SubscribeHandle(filters["probe"]); !errors.Is(err, ErrSubscriberLimit) {
+			t.Fatalf("second browser replacement error = %v, want browser pool full", err)
+		}
+
+		if _, err := bus.SubscribeBackendHandle("plugin-a", filters["probe"]); !errors.Is(err, ErrSubscriberLimit) {
+			t.Fatalf("plugin A probe error = %v, want plugin A still full", err)
+		}
+
+		if _, err := bus.SubscribeBackendHandle("plugin-b", filters["probe"]); !errors.Is(err, ErrSubscriberLimit) {
+			t.Fatalf("plugin B probe error = %v, want plugin B still full", err)
+		}
+	})
 }
 
 func TestBusLimitsSubscribers(t *testing.T) {

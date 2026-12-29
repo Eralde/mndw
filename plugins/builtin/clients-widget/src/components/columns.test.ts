@@ -23,6 +23,7 @@ const translator = createTestI18n({
   'rssi-level.weak': 'Signal: weak',
   'port': 'Port',
   'elapsed.ago': '{duration} ago',
+  'client-dialog.open': 'Client settings: {name}',
 });
 
 const russianTranslator = createTestI18n({'port': 'Порт', 'elapsed.ago': '{duration} назад'}, 'ru');
@@ -31,6 +32,7 @@ function client(overrides: Partial<ClientRecord> = {}): ClientRecord {
   return {
     mac: '02:00:00:00:00:01',
     displayName: 'Alpha',
+    hostname: null,
     ip: '192.168.1.2',
     link: 'up',
     active: true,
@@ -38,6 +40,7 @@ function client(overrides: Partial<ClientRecord> = {}): ClientRecord {
     connection: null,
     uptime: null,
     lastSeen: null,
+    traffic: null,
     ...overrides,
   };
 }
@@ -86,13 +89,19 @@ describe('buildColumns', () => {
       .toEqual({displayName: 'Alpha', link: {tone: 'unavailable', label: 'Unavailable'}} satisfies ClientNameView);
   });
 
+  function nameWith(
+    row: ClientRecord,
+    wake?: WakeHandlers,
+    open?: {onOpen: (client: ClientRecord) => void},
+  ): ClientNameView {
+    const col = buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, wake, open).find((candidate) =>
+      candidate.id === 'name'
+    );
+
+    return (col?.accessor as (row: ClientRecord) => ClientNameView)(row);
+  }
+
   describe('wake action', () => {
-    function nameWith(row: ClientRecord, wake?: WakeHandlers): ClientNameView {
-      const col = buildColumns(translator, DEFAULT_RSSI_THRESHOLDS, wake).find((candidate) => candidate.id === 'name');
-
-      return (col?.accessor as (row: ClientRecord) => ClientNameView)(row);
-    }
-
     it('is offered on offline rows only', () => {
       const wake: WakeHandlers = {isSending: () => false, onWake: () => {}};
 
@@ -125,6 +134,23 @@ describe('buildColumns', () => {
       nameWith(row, {isSending: () => false, onWake}).wake?.onWake();
 
       expect(onWake).toHaveBeenCalledWith(row);
+    });
+  });
+
+  describe('open action', () => {
+    it('adds the accepted accessible name and opens the row when handlers are given', () => {
+      const onOpen = vi.fn();
+      const row = client();
+
+      const view = nameWith(row, undefined, {onOpen});
+
+      expect(view.open?.ariaLabel).toBe('Client settings: Alpha');
+      view.open?.onOpen();
+      expect(onOpen).toHaveBeenCalledWith(row);
+    });
+
+    it('is absent without an open handler', () => {
+      expect(nameWith(client()).open).toBeUndefined();
     });
   });
 

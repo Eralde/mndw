@@ -1,4 +1,4 @@
-import type {EventTopic} from '@mndw/sdk';
+import type {EventTopic, MndwEvent} from '@mndw/sdk';
 
 export const EVENT_CATEGORIES = ['all', 'internet', 'wifi', 'mws', 'storage', 'router', 'mndw'] as const;
 
@@ -16,8 +16,15 @@ const CATEGORY_BY_TOPIC: Readonly<Record<EventTopic, EventCategory>> = {
   'net.dns_changed': 'internet',
   'wifi.client_join': 'wifi',
   'wifi.client_leave': 'wifi',
+  'wifi.client_move': 'wifi',
   'mws.extender_connected': 'mws',
   'mws.extender_disconnected': 'mws',
+  'mws.session_up': 'mws',
+  'mws.session_down': 'mws',
+  'mws.extender_added': 'mws',
+  'mws.extender_removed': 'mws',
+  'port.link_up': 'router',
+  'port.link_down': 'router',
   'firewall.rebuilt': 'router',
   'usb.attached': 'storage',
   'usb.detached': 'storage',
@@ -51,6 +58,15 @@ export function categoryForTopic(topic: string): EventCategory | null {
   return categories[topic] ?? null;
 }
 
-export function matchesCategory(topic: string, category: EventCategory): boolean {
-  return category === 'all' || categoryForTopic(topic) === category;
+export function categoryForEvent(event: MndwEvent): EventCategory | null {
+  if (event.topic === 'port.link_up' || event.topic === 'port.link_down') {
+    return event.payload.node === undefined ? 'router' : 'mws';
+  }
+
+  return categoryForTopic(event.topic);
+}
+
+export function matchesCategory(event: MndwEvent | string, category: EventCategory): boolean {
+  return category === 'all'
+    || (typeof event === 'string' ? categoryForTopic(event) : categoryForEvent(event)) === category;
 }

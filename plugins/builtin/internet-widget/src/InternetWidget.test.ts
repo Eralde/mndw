@@ -143,6 +143,24 @@ describe('InternetWidget', () => {
     }
   });
 
+  it('shows no uptime for a connected connection whose reply has none', async () => {
+    vi.useFakeTimers();
+
+    const harness = createHarness(fixtureReplies(0, {'WifiMaster0/WifiStation0': null}));
+
+    harness.mount();
+    await flush();
+
+    vi.advanceTimersByTime(3000);
+    harness.fixture.tick(3000);
+    await flush();
+
+    const card = harness.target.querySelector<HTMLElement>('[data-connection-id="WifiMaster0/WifiStation0"]');
+
+    expect(card === null ? '' : cardText(card, '.connection-card__status')).toContain('Connected');
+    expect(card?.querySelector('.connection-card__uptime')).toBeNull();
+  });
+
   it('re-anchors uptime when a fresh reply resets the device counter', async () => {
     vi.useFakeTimers();
 

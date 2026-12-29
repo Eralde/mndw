@@ -2,13 +2,14 @@ package mgmt
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"path/filepath"
 	"strings"
 	"time"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
@@ -225,7 +226,7 @@ func (h *pluginsAPI) handleEnable(w http.ResponseWriter, r *http.Request) {
 				return apiErr
 			}
 
-			h.reconcileCapability(name, "plugin enable")
+			h.reconcileSockets(name, "plugin enable")
 
 			return nil
 		})
@@ -274,7 +275,7 @@ func (h *pluginsAPI) handleDisable(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 
-				h.reconcileCapability(name, "plugin disable")
+				h.reconcileSockets(name, "plugin disable")
 			}
 
 			if stopErr != nil {
@@ -332,6 +333,11 @@ func (h *pluginsAPI) setEnabled(name string, enabled bool, action, detail string
 		}
 
 		record.Enabled = enabled
+
+		// The plugin is used again, so a mark that a stopped cleanup left on it no longer counts.
+		if enabled && !record.RemovalPending {
+			record.RemovalCleanup = ""
+		}
 
 		return nil
 	})
@@ -469,10 +475,26 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	defer h.nameLocks.unlock(name)
 
+	removalTracker, tracksRemoval := h.pluginSource.(interface {
+		BeginRemoval(string)
+		EndRemoval(string)
+	})
+
+	if tracksRemoval {
+		removalTracker.BeginRemoval(name)
+
+		defer func() {
+			removalTracker.EndRemoval(name)
+			h.reconcileCapability(name, "plugin delete complete")
+		}()
+	}
+
 	dataKept := false
+	cleanup := backend.CleanupNone
+	removeScript := backend.CleanupStatus("")
 	packageResults := []deletePackageResult{}
 
-	err := h.runtime.ExecuteLifecycle(name, backend.OpDeleting, backend.IntentRemove,
+	err := h.runtime.ExecuteDeleteLifecycle(name, req.KeepData,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
 			p, exists := h.store.Get(name)
 
@@ -498,7 +520,53 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 
-			if err := ctrl.StopService(); err != nil {
+			var storedManifest struct {
+				Backend manifest.Backend `json:"backend"`
+			}
+
+			backendDeclared := true
+
+			if err := json.Unmarshal(p.Manifest, &storedManifest); err != nil {
+				h.logger.Warn("stored plugin manifest could not be read during delete", "plugin", name, "error", err)
+			} else {
+				backendDeclared = storedManifest.Backend.Kind != manifest.BackendKindNone
+			}
+
+			status := h.runtime.Status(name).State
+			wasActive := status == backend.StateReady || status == backend.StateStarting
+			stopResult, stopErr := ctrl.StopServiceForRemoval()
+
+			if stopErr != nil {
+				return stopErr
+			}
+
+			cleanup = stopResult.Status
+
+			if stopResult.Err != nil {
+				h.logger.Warn("plugin cleanup did not finish cleanly", "plugin", name, "cleanup", cleanup, "error", stopResult.Err)
+			}
+
+			// "none" and "not-run" say that no backend ran, which is more than "kept" says (the data was kept and the
+			// backend, if it ran, heard disable), so they win over both.
+			if cleanup == backend.CleanupDone || cleanup == backend.CleanupKept {
+				if !backendDeclared {
+					cleanup = backend.CleanupNone
+				} else if !wasActive {
+					cleanup = backend.CleanupNotRun
+				}
+			}
+
+			// Exec calls are waited for once, before the script and before anything is removed: a running call could
+			// write beside the script or into the data folder that goes next. A delete that keeps the data touches
+			// neither, so it does not wait.
+			execIdle := req.KeepData || h.runtime.WaitExecIdle(ctx, name)
+
+			if !req.KeepData {
+				removeScript = h.runRemovalScript(ctx, name, p, execIdle)
+				cleanup = worstCleanup(cleanup, removeScript)
+			}
+
+			if err := stillCurrent(ctx, ctrl); err != nil {
 				return err
 			}
 
@@ -521,10 +589,16 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 			}
 
 			if !req.KeepData {
-				if err := h.removePluginData(ctx, name); err != nil {
+				if err := h.removePluginData(name, execIdle); err != nil {
 					dataKept = true
 
 					h.logger.Warn("failed to remove plugin data folder", "plugin", name, "error", err)
+				}
+
+				if err := h.removePluginSharedData(name); err != nil {
+					dataKept = true
+
+					h.logger.Warn("failed to remove plugin shared data", "plugin", name, "error", err)
 				}
 			}
 
@@ -547,6 +621,9 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 			return nil
 		})
 	if err != nil {
+		// A failed delete can leave the plugin marked for removal, which closes its event socket.
+		h.reconcileEventSockets()
+
 		httpx.WriteError(w, h.logger, h.lifecycleError(name, "delete", err, http.StatusInternalServerError, httpx.CodeInternal, "failed to delete plugin"))
 
 		return
@@ -556,11 +633,20 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return publisher.PublishPluginRemoved(contractEvents.PluginRemovedPayload{Name: name})
 	})
 
-	h.logger.Info("plugin deleted", "plugin", name)
-	h.reconcileCapability(name, "plugin delete")
-	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{
-		"ok": true, "dataKept": dataKept || req.KeepData, "packages": packageResults,
-	})
+	h.logger.Info("plugin deleted", "plugin", name, "cleanup", cleanup)
+	h.reconcileEventSockets()
+
+	answer := map[string]any{
+		"ok": true, "dataKept": dataKept || req.KeepData, "cleanup": cleanup, "packages": packageResults,
+	}
+
+	// Present only when the plugin declares a removal script and the delete reached it, so an answer from a plugin
+	// without one is unchanged.
+	if removeScript != "" {
+		answer["removeScript"] = removeScript
+	}
+
+	httpx.WriteJSON(w, h.logger, http.StatusOK, answer)
 }
 
 func (h *pluginsAPI) markRemovalPending(name string) *httpx.APIError {
@@ -609,16 +695,11 @@ func markCommandsExecutable(installPath string, m *manifest.Manifest) *httpx.API
 		isExec   bool
 	}
 
-	files := make([]declaredFile, 0, len(m.Backend.Routes)+1)
+	commands := backendCommands(m)
+	files := make([]declaredFile, 0, len(commands))
 
-	if m.Backend.Command != "" {
-		files = append(files, declaredFile{rel: m.Backend.Command, declared: m.Backend.Command})
-	}
-
-	for _, route := range m.Backend.Routes {
-		if route.Command != "" {
-			files = append(files, declaredFile{rel: route.Command, declared: route.Command})
-		}
+	for _, command := range commands {
+		files = append(files, declaredFile{rel: command, declared: command})
 	}
 
 	for _, capability := range m.Capabilities {

@@ -166,6 +166,18 @@ describe('loadPlugins', () => {
     expect(assetRevision(widget('revisioned', {installedAt}))).toBe(`1.0.0@${installedAt}`);
   });
 
+  it('starts the move of the old plugin data with the list and does not wait for it', async () => {
+    const entries = [widget('a'), widget('b')];
+    const fill = vi.fn(() => new Promise<void>(() => {}));
+    const h = harness(entries);
+
+    await loadPlugins({...h, sharedStorage: {fill}});
+
+    expect(fill).toHaveBeenCalledTimes(1);
+    expect(fill).toHaveBeenCalledWith(entries);
+    expect(h.importModule).toHaveBeenCalledTimes(2);
+  });
+
   it('separates asset, stylesheet, and catalog cache identities by install time', async () => {
     const firstInstalledAt = '2026-09-01T09:30:00Z';
     const secondInstalledAt = '2026-09-02T09:30:00Z';
@@ -285,19 +297,24 @@ describe('loadPlugins', () => {
     expect(localStorage.getItem(`${oldPrefix}draft`)).toBeNull();
   });
 
-  it('records loaded, failed, timed out, and non-runnable plugin states', async () => {
+  it('records loaded, failed, blocked, timed out, and non-runnable plugin states', async () => {
     vi.useFakeTimers();
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const entries = [
       widget('loaded'),
       widget('failed'),
+      widget('blocked'),
       widget('timeout'),
       widget('disabled', {enabled: false}),
     ];
     const importModule = vi.fn((url: string): Promise<unknown> => {
       if (url.includes('/failed/')) {
         return Promise.reject(new Error('broken import'));
+      }
+
+      if (url.includes('/blocked/')) {
+        return Promise.reject(new EvalError('blocked eval'));
       }
 
       if (url.includes('/timeout/')) {
@@ -325,6 +342,12 @@ describe('loadPlugins', () => {
         runnable: true,
         status: 'failed',
         failureKind: 'error',
+        type: 'widget',
+      });
+      expect(getPluginLoadState('blocked')).toMatchObject({
+        runnable: true,
+        status: 'failed',
+        failureKind: 'blocked',
         type: 'widget',
       });
       expect(getPluginLoadState('timeout')).toMatchObject({
@@ -413,6 +436,24 @@ describe('loadPlugins', () => {
     await loadPlugins(h);
 
     expect(h.acquireStylesheet).toHaveBeenCalledWith('/user-plugins/alpha/index.css?v=1.0.0', 'alpha', '1.0.0');
+  });
+
+  it('requests the stylesheet of a plugin that declares one', async () => {
+    const h = harness([widget('alpha', {stylesheet: true})]);
+
+    await loadPlugins(h);
+
+    expect(h.acquireStylesheet).toHaveBeenCalledWith('/user-plugins/alpha/index.css?v=1.0.0', 'alpha', '1.0.0');
+  });
+
+  it('does not request a stylesheet for a plugin that has none, and still loads it', async () => {
+    const h = harness([widget('plain', {stylesheet: false})]);
+
+    await loadPlugins(h);
+
+    expect(h.acquireStylesheet).not.toHaveBeenCalled();
+    expect(h.importModule).toHaveBeenCalledWith('/user-plugins/plain/index.js?v=1.0.0');
+    expect(getPluginLoadState('plain')).toMatchObject({runnable: true, status: 'loaded'});
   });
 
   it('version-qualifies plugin assets so updated bundles bypass browser cache', async () => {

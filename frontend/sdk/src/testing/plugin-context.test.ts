@@ -483,6 +483,14 @@ describe('createTestPluginContext', () => {
     expect(successCount).toBe(0);
   });
 
+  it('gives shared storage the device limits and instance storage none', async () => {
+    const {context} = createTestPluginContext();
+    const tooLarge = 'a'.repeat(65_537);
+
+    await expect(context.storage.shared.set('k', tooLarge)).rejects.toMatchObject({code: 'QUOTA'});
+    await expect(context.storage.instance.set('k', tooLarge)).resolves.toBeUndefined();
+  });
+
   it('freezes the grouped context objects and omits replaced top-level members', () => {
     const fixture = createTestPluginContext();
     const {context} = fixture;

@@ -13,6 +13,8 @@ const sourceSchema = z.enum(['builtin', 'registry', 'upload']);
 const originSchema = z.object({
   keyId: z.string().regex(/^[0-9a-f]{16}$/),
   authorId: z.string().regex(/^[a-z0-9][a-z0-9-]*$/),
+  /** Display only; the device does not verify authorship by it. Records from before the field have none. */
+  authorName: z.string().optional(),
   sha256: z.string().regex(/^[0-9a-f]{64}$/),
 });
 const approvalSchema = z.enum(['pending', 'approved']);
@@ -39,6 +41,7 @@ const approvalReviewSchema = z.object({
   packages: z.array(z.string()).optional(),
   args: z.array(z.string()).optional(),
   publicRoutes: z.array(z.string()).optional(),
+  removeCommand: z.string().optional(),
 });
 const grantCapabilitySchema = z.record(z.string(), z.boolean()).superRefine((grants, ctx) => {
   for (const capability of Object.keys(grants)) {
@@ -77,12 +80,13 @@ const i18nSchema: z.ZodType<PluginManifestI18n> = z.object({
 });
 
 /**
- * The manifest label and description translated into one declared locale, read by mndwd from the plugin's catalog.
- * Raw catalog messages; a field is absent when that catalog lacks it.
+ * The manifest label, description and removal note translated into one declared locale, read by mndwd from the
+ * plugin's catalog. Raw catalog messages; a field is absent when that catalog lacks it.
  */
 const pluginNameSchema = z.object({
   label: z.string().optional(),
   description: z.string().optional(),
+  removalNote: z.string().optional(),
 });
 
 /** What a hosted plugin needs that this mndwd's host lacks; `supported` is 0 when the host has no such service. */
@@ -124,7 +128,13 @@ const baseFields = {
   installedAt: z.string().optional(),
   label: z.string(),
   description: z.string().optional(),
+  /** Plain-text note the plugin shows in the delete dialog; markup is never rendered. */
+  removalNote: z.string().optional(),
   entry: z.string(),
+  /** Relative path to the plugin's SVG icon; the host builds the URL itself, as for `entry`. */
+  icon: z.string().optional(),
+  /** Whether the plugin ships an index.css. Absent when the daemon predates the field: the host then asks for it. */
+  stylesheet: z.boolean().optional(),
   source: sourceSchema,
   origin: originSchema.optional(),
   approval: approvalSchema,
@@ -160,6 +170,10 @@ const updateChangesSchema = z.object({
   needsApproval: z.boolean(),
   backendFiles: z.boolean(),
   otherFiles: z.boolean(),
+  /** Same repository key, a different author id: the full review is forced. */
+  authorChanged: z.boolean().optional(),
+  /** A different repository key, or only one side comes from a repository: the full review is forced. */
+  sourceChanged: z.boolean().optional(),
   backendSettings: z.array(z.string()).optional(),
   addedCapabilities: z.array(z.string()).optional(),
   removedCapabilities: z.array(z.string()).optional(),
@@ -186,15 +200,44 @@ const pendingUpdateSchema = z.object({
   entry: stagedEntrySchema,
 });
 
-/** Present only on an approved plugin that has a staged update waiting for the operator. */
-const pendingUpdateField = {pendingUpdate: pendingUpdateSchema.optional()};
+/** The words the daemon uses to say why an update needs a review; `enums.json` pins them to the daemon. */
+export const reviewReasonWords = ['capabilities', 'backend', 'author', 'source'] as const;
 
-const widgetListEntrySchema = z.object({...widgetFields, ...pendingUpdateField});
-const pageListEntrySchema = z.object({...pageFields, ...pendingUpdateField});
+/** The update the stored repository index offers an approved plugin installed from the active repository. */
+const repositoryUpdateSchema = z.object({
+  version: z.string(),
+  /** Predicted from the index manifest; the answer to staging decides. */
+  reviewRequired: z.boolean(),
+  /** Why, in `reviewReasonWords`. Any string is accepted: a word this page does not know must not fail the list. */
+  reasons: z.array(z.string()).optional(),
+});
 
-export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEntrySchema, pageListEntrySchema]).refine(
-  (entry) => entry.origin === undefined || entry.source === 'registry',
-);
+/** The repository withdrew the installed version. */
+const withdrawnSchema = z.object({
+  reason: z.string().min(1),
+  security: z.boolean(),
+});
+
+/**
+ * Present only on an approved plugin that has a staged update waiting for the operator, and on a repository plugin
+ * the stored index has something to say about.
+ */
+const listEntryFields = {
+  pendingUpdate: pendingUpdateSchema.optional(),
+  repositoryUpdate: repositoryUpdateSchema.optional(),
+  withdrawn: withdrawnSchema.optional(),
+};
+
+const widgetListEntrySchema = z.object({...widgetFields, ...listEntryFields});
+const pageListEntrySchema = z.object({...pageFields, ...listEntryFields});
+
+export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEntrySchema, pageListEntrySchema])
+  .refine(
+    (entry) => entry.origin === undefined || entry.source === 'registry',
+  )
+  .refine(
+    (entry) => (entry.repositoryUpdate === undefined && entry.withdrawn === undefined) || entry.source === 'registry',
+  );
 
 export const mgmtListSchema = z.object({plugins: z.array(pluginListEntrySchema)});
 
@@ -203,6 +246,8 @@ export type PluginBackendDescriptor = z.infer<typeof backendDescriptorSchema>;
 export type PluginActivationBlocker = z.infer<typeof activationBlockerSchema>;
 export type PluginApprovalReview = z.infer<typeof approvalReviewSchema>;
 export type PluginPendingUpdate = z.infer<typeof pendingUpdateSchema>;
+export type PluginRepositoryUpdate = z.infer<typeof repositoryUpdateSchema>;
+export type PluginWithdrawn = z.infer<typeof withdrawnSchema>;
 export type PluginUpdateChanges = z.infer<typeof updateChangesSchema>;
 export type PluginStagedEntry = z.infer<typeof stagedEntrySchema>;
 export type WidgetListEntry = z.infer<typeof widgetListEntrySchema>;

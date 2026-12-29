@@ -38,14 +38,39 @@ most 12 columns, `h` is a positive row count, and optional `minW`/`minH` cannot 
 ```
 
 `description` is optional plain text from 1 to 160 characters, written in the manifest's default language.
-When the manifest declares catalogs, `manifest.label` and `manifest.description` are reserved catalog keys for
-their localized versions. The manifest values remain fallbacks when a catalog has not loaded or omits either key.
-The manifest no longer accepts an `icon` field.
+When the manifest declares catalogs, `manifest.label`, `manifest.description` and `manifest.removalNote` are
+reserved catalog keys for their localized versions. The manifest values remain fallbacks when a catalog has not
+loaded or omits any of these keys. The manifest no longer accepts an `icon` field.
 
 The `entry` points to the packaged module. For source development, the CLI resolves the source entry
 from the plugin package (normally `src/index.ts`) and emits the manifest entry during packing. Page `route` is a
 single segment; `/`, `/login`, `/packages`, `/packages/services`, and `/settings` are reserved host routes and are
 rejected by SDK validation and host routing.
+
+## Removal note
+
+`removalNote` is optional plain text from 1 to 400 characters, written in the manifest's default language. mndw
+shows it in the delete confirmation, under "From the plugin:", so the author can tell the user what to do with
+device settings the plugin changed. It is always shown as plain text: markup and links are not rendered. The limit
+keeps this short delete hint readable and the plugin list small; put longer instructions on the plugin's own page. To
+undo the settings instead of describing them, declare a [removal script](/guides/removal-script).
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "wireguard-tools",
+  "version": "0.1.0",
+  "type": "widget",
+  "label": "WireGuard tools",
+  "removalNote": "This plugin created the WireGuard server \"Home VPN\". Delete it in Internet → Other connections.",
+  "entry": "index.js",
+  "size": { "w": 4, "h": 3 }
+}
+```
+
+When the manifest declares catalogs, `manifest.removalNote` is the reserved catalog key for its translation. A
+missing translation falls back to the default locale and then to the manifest text, as `description` does. mndw 0.8
+and older refuse a manifest with `removalNote` as an unknown field. Use it with mndw 0.9 or newer.
 
 ## A page with a dashboard tile
 
@@ -85,7 +110,8 @@ The block follows these rules:
 The plugin still exports one `createInstance`. The host calls it with `ctx.kind === 'widget'` for a tile and with
 `ctx.kind === 'page'` for the page. Branch on `ctx.kind`; see the
 [frontend lifecycle guide](/guides/frontend-lifecycle#one-plugin-two-surfaces).
-The tile and the page share the plugin's backend and `storage.shared`; they keep separate `storage.instance` data.
+The tile and the page share the plugin's backend and `storage.shared` (stored on the device); they keep separate
+`storage.instance` data (stored in the browser).
 
 A widget plugin that gets a page changes `type` to `page`, adds `route`, and moves `size` under `widget`. Tiles
 users already placed stay on their dashboards. Adding or removing the `widget` block of an installed plugin goes through

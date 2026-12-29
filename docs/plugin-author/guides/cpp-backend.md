@@ -942,13 +942,21 @@ supersede a restart before another start. Existing callbacks that accept only `d
 or unknown reason is exposed as `stop`.
 
 Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+The hook does not run when the plugin is off, crashed or blocked. A [removal script](/guides/removal-script) covers
+these cases.
+The host gives `on_shutdown` up to 20 seconds for `remove` and 5 seconds for other reasons. If the person keeps the
+plugin data during deletion, the reason is `disable`; save state and leave device settings in place.
+
+If an `on_shutdown` callback throws during `remove`, `run()` returns a nonzero status and mndwd reports `failed` after
+deleting the plugin. Exceptions on other shutdown reasons are logged and do not change the process status.
 
 Storage and RCI calls still work here, and programs that are already running still send their output and `on_exit`.
 A new `start` or `capture` may fail with `closed`. Save what you need. The plugin ends as soon as no call of its own
 waits for an answer; `run()` then returns. A timer does not keep it running: the host confirms a new timer at once,
 so a timer set in `on_shutdown` never fires. The plugin does not wait for running programs: the host stops them. The
 programs of the closed sockets are not stopped early; they run until the host stops every program at the end of
-shutdown. The host waits at most `deadline_ms` (5,000 ms) and then kills the plugin.
+shutdown. The host waits at most `deadline_ms` (5,000 ms normally and 20,000 ms for `remove`) and then kills the
+plugin.
 
 ## Errors
 

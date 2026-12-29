@@ -28,8 +28,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 
 	sort.Strings(files)
 
-	if len(files) != 34 {
-		t.Fatalf("valid event fixture count = %d, want 34", len(files))
+	if len(files) != 48 {
+		t.Fatalf("valid event fixture count = %d, want 48", len(files))
 	}
 
 	seenTopics := make(map[Topic]bool, len(files))
@@ -54,8 +54,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 		seenTopics[event.Topic] = true
 	}
 
-	if len(seenTopics) != 29 {
-		t.Fatalf("fixture topics = %d, want 29", len(seenTopics))
+	if len(seenTopics) != 36 {
+		t.Fatalf("fixture topics = %d, want 36", len(seenTopics))
 	}
 }
 
@@ -65,6 +65,22 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+
+	missingFields := map[string]struct {
+		topic string
+		field string
+	}{
+		"mws-session-up-missing-cid.json":       {topic: "mws.session_up", field: "cid"},
+		"mws-session-down-missing-reason.json":  {topic: "mws.session_down", field: "reason"},
+		"mws-extender-added-missing-mac.json":   {topic: "mws.extender_added", field: "mac"},
+		"mws-extender-removed-missing-cid.json": {topic: "mws.extender_removed", field: "cid"},
+		"port-link-up-missing-iface.json":       {topic: "port.link_up", field: "iface"},
+		"port-link-down-missing-iface.json":     {topic: "port.link_down", field: "iface"},
+		"port-link-up-missing-port.json":        {topic: "port.link_up", field: "port"},
+		"port-link-down-missing-port.json":      {topic: "port.link_down", field: "port"},
+		"wifi-client-move-missing-mac.json":     {topic: "wifi.client_move", field: "mac"},
+	}
+	seenMissingFields := make(map[string]bool, len(missingFields))
 
 	for _, entry := range entries {
 		if entry.IsDir() || filepath.Ext(entry.Name()) != ".json" {
@@ -118,6 +134,40 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 			valid = valid && !hasSSID
 		}
 
+		if missing, ok := missingFields[entry.Name()]; ok {
+			seenMissingFields[entry.Name()] = true
+
+			var payload map[string]any
+
+			if err := json.Unmarshal(envelope.Payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+
+			if envelope.Topic != missing.topic {
+				t.Fatalf("invalid fixture %s topic = %q, want %q", entry.Name(), envelope.Topic, missing.topic)
+			}
+
+			if _, present := payload[missing.field]; present {
+				t.Fatalf("invalid fixture %s has required field %q", entry.Name(), missing.field)
+			}
+
+			valid = false
+		}
+
+		if entry.Name() == "port-link-up-numeric-port.json" {
+			if envelope.Topic != string(TopicPortLinkUp) {
+				t.Fatalf("invalid fixture %s topic = %q, want %q", entry.Name(), envelope.Topic, TopicPortLinkUp)
+			}
+
+			var payload PortLinkUpPayload
+
+			if err := json.Unmarshal(envelope.Payload, &payload); err == nil {
+				t.Fatalf("invalid fixture %s decoded numeric port as a string", entry.Name())
+			}
+
+			valid = false
+		}
+
 		if entry.Name() == "bad-topic.json" {
 			valid = valid && envelope.Topic == string(TopicWanDisconnected)
 		}
@@ -125,5 +175,9 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 		if valid {
 			t.Fatalf("invalid fixture %s passed envelope checks", entry.Name())
 		}
+	}
+
+	if len(seenMissingFields) != len(missingFields) {
+		t.Fatalf("new-topic invalid fixtures = %d, want %d", len(seenMissingFields), len(missingFields))
 	}
 }

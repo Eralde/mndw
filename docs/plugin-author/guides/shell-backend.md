@@ -36,6 +36,10 @@ Write diagnostics to stderr, not stdout, and exit non-zero on command failure. T
 [backend logs guide](/guides/backend-logs#exec-routes) says what happens to that text. Keep the script
 executable in the source tree; the packer stages declared commands as executable files.
 
+An exec command must not leave a background process holding stdout or stderr open: after the command exits,
+the daemon waits up to 2 seconds for the rest of the output, sends what it has, and writes a warning to the
+daemon log. Start background work with `>/dev/null 2>&1 &` to answer at once.
+
 ```sh
 #!/bin/sh
 printf 'Content-Type: application/json\r\n\r\n'
@@ -59,6 +63,11 @@ still become unavailable after the UI loads. Use `fetch()` when the plugin needs
 status/body handling, or a streaming body; otherwise prefer `call()`. Session access is the default;
 public HTTP routes are limited to `GET` and `HEAD`, and public access does not bypass backend approval.
 GET and HEAD requests that include a body are rejected with `400 BAD_REQUEST`.
+
+## Undo changes on deletion
+
+An `exec` backend has no shutdown hook. To undo device settings that the plugin made, declare `backend.removeCommand`: a
+script that mndw runs once when the plugin is deleted. See [Removal script](/guides/removal-script).
 
 ## Troubleshooting
 

@@ -5,6 +5,7 @@ package core
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
 	"net/http"
@@ -219,6 +220,66 @@ func TestContextShutdownRefusesWebSocketOpenedWhileStopping(t *testing.T) {
 			default:
 			}
 		})
+	}
+}
+
+func TestRemovalShutdownHookUsesConfiguredShortLimit(t *testing.T) {
+	socketPath := filepath.Join(shortTempDir(t), "runtime", "backend.sock")
+	ctx, cancel := context.WithCancel(context.Background())
+	shutdownResult := make(chan error, 1)
+	runDone := make(chan error, 1)
+	guest := &testGuest{shutdownDone: make(chan struct{})}
+	runFinished := false
+
+	go func() {
+		runDone <- Run(ctx, Config{
+			SocketPath:                 socketPath,
+			ReadShutdownReason:         func() ShutdownReason { return ShutdownReasonRemove },
+			RemovalShutdownHookTimeout: 25 * time.Millisecond,
+			ShutdownResult:             shutdownResult,
+		}, guest)
+	}()
+
+	t.Cleanup(func() {
+		cancel()
+
+		if runFinished {
+			return
+		}
+
+		select {
+		case err := <-runDone:
+			runFinished = true
+
+			if err != nil {
+				t.Errorf("Run() error = %v", err)
+			}
+		case <-time.After(2 * time.Second):
+			t.Error("Run() did not stop")
+		}
+	})
+
+	waitForSocket(t, socketPath)
+	cancel()
+
+	select {
+	case err := <-runDone:
+		runFinished = true
+
+		if err != nil {
+			t.Fatalf("Run() error = %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run() did not stop after the removal hook limit")
+	}
+
+	select {
+	case err := <-shutdownResult:
+		if !errors.Is(err, ErrShutdownTimeout) {
+			t.Fatalf("shutdown result = %v, want removal timeout", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("shutdown result did not report the removal timeout")
 	}
 }
 

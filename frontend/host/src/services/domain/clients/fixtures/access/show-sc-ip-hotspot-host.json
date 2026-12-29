@@ -1,0 +1,8 @@
+[
+  {"mac": "02:7d:4a:91:c3:03", "access": "permit", "permit": true, "schedule": "schedule0", "conform": true, "priority": 4},
+  {"mac": "02:7d:4a:91:c3:04", "access": "permit", "permit": true, "policy": "Policy0", "priority": 4},
+  {"mac": "02:7d:4a:91:c3:02", "access": "deny", "permit": false, "deny": true},
+  {"mac": "02:7d:4a:91:c3:06", "access": "deny", "permit": false, "deny": true, "schedule": "schedule0"},
+  {"mac": "02:7d:4a:91:c3:0c", "access": "permit", "permit": true, "schedule": "schedule0"},
+  {"mac": "02:7d:4a:91:c3:0d", "access": "permit", "permit": true, "schedule": "schedule0", "conform": true}
+]

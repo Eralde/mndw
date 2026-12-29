@@ -349,7 +349,7 @@ describe('mgmt-client', () => {
   });
 
   it('deletePlugin POSTs {name} by default and reports the data was removed', async () => {
-    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, dataKept: false}));
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, cleanup: 'done', dataKept: false}));
 
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
 
@@ -360,12 +360,12 @@ describe('mgmt-client', () => {
     expect(url).toBe('/api/mgmt/delete');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(init?.body as string)).toEqual({name: 'x'});
-    expect(result).toEqual({dataKept: false, packages: []});
+    expect(result).toEqual({cleanup: 'done', dataKept: false, packages: []});
 
     // An older daemon answers {ok:true} and never removes the data.
     fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true}));
 
-    expect(await client.deletePlugin('x')).toEqual({dataKept: true, packages: []});
+    expect(await client.deletePlugin('x')).toEqual({cleanup: 'none', dataKept: true, packages: []});
   });
 
   it('deletePlugin sends data and package choices and decodes package results', async () => {
@@ -374,6 +374,7 @@ describe('mgmt-client', () => {
       {
         ok: true,
         dataKept: true,
+        cleanup: 'kept',
         packages: [{name: 'curl', status: 'removed'}, {name: 'jq', status: 'refused'}],
       },
     ));
@@ -399,6 +400,7 @@ describe('mgmt-client', () => {
       packages: ['curl', 'jq'],
     });
     expect(result).toEqual({
+      cleanup: 'kept',
       dataKept: true,
       packages: [{name: 'curl', status: 'removed'}, {name: 'jq', status: 'refused'}],
     });
@@ -419,6 +421,14 @@ describe('mgmt-client', () => {
 
   it('deletePlugin rejects a malformed answer', async () => {
     fetchImpl.mockResolvedValue(jsonResponse(200, {ok: false}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await expect(client.deletePlugin('x')).rejects.toThrow();
+  });
+
+  it('deletePlugin rejects an unknown cleanup status', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, cleanup: 'unknown'}));
 
     const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
 
@@ -868,7 +878,7 @@ describe('mgmt-client timeouts', () => {
         'deletePlugin',
         (client: ReturnType<typeof createMgmtClient>) => client.deletePlugin('p'),
         {ok: true},
-        'mutation',
+        'delete',
       ],
       [
         'deletePlugin with packages',
@@ -1140,5 +1150,111 @@ describe('mgmt-client repository', () => {
     await expect(newClient().installFromRepository('fresh', '1.2.3')).rejects.toSatisfy(
       (error: unknown) => friendlyMessage(error) === message,
     );
+  });
+});
+
+describe('mgmt-client plugin storage', () => {
+  const newClient = (makeSignal?: (kind: MgmtTimeoutKind) => AbortSignal) =>
+    createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch, makeSignal);
+  const lastBody = (): string => (fetchImpl.mock.calls[0]?.[1] as {body: string}).body;
+
+  it('reads the status without caching', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {filled: true}));
+
+    await expect(newClient().getPluginStorageStatus()).resolves.toEqual({filled: true});
+    expect(fetchImpl).toHaveBeenCalledWith(
+      '/api/mgmt/plugin-storage',
+      expect.objectContaining({method: 'GET', cache: 'no-store'}),
+    );
+  });
+
+  it('sends an import body that keeps a key named __proto__', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {imported: ['a'], skipped: [{name: 'b', reason: 'quota'}]}));
+
+    const result = await newClient().importPluginStorage(new Map([['a', new Map([['__proto__', 'v'], ['k', 'w']])]]));
+
+    expect(result).toEqual({imported: ['a'], skipped: [{name: 'b', reason: 'quota'}]});
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/mgmt/plugin-storage/import');
+    expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({method: 'POST'});
+    expect(Object.keys((JSON.parse(lastBody()) as {plugins: {a: object}}).plugins.a)).toEqual(['__proto__', 'k']);
+  });
+
+  it('reads one plugin by its encoded name into a map', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {id: 'f1', entries: {k: 'v'}}));
+
+    await expect(newClient().readPluginStorage('a/b')).resolves.toEqual({id: 'f1', entries: new Map([['k', 'v']])});
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/mgmt/plugin-storage/a%2Fb');
+    expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({method: 'GET', cache: 'no-store'});
+  });
+
+  it('patches with the id and the operations, and asks for keepalive only when told to', async () => {
+    fetchImpl.mockImplementation(() =>
+      Promise.resolve(jsonResponse(200, {id: 'f1', rejected: [{key: 'k', reason: 'quota'}]}))
+    );
+
+    const client = newClient();
+    const operations = [{key: 'k', value: 'v'}, {key: 'gone', delete: true as const}];
+
+    await expect(client.patchPluginStorage('a', 'f0', operations)).resolves.toEqual({
+      id: 'f1',
+      rejected: [{key: 'k', reason: 'quota'}],
+    });
+    await client.patchPluginStorage('a', 'f0', operations, {keepalive: true});
+
+    expect(fetchImpl.mock.calls[0]?.[0]).toBe('/api/mgmt/plugin-storage/a');
+    expect(fetchImpl.mock.calls[0]?.[1]).toMatchObject({method: 'PATCH'});
+    expect(JSON.parse(lastBody())).toEqual({id: 'f0', ops: operations});
+    expect(fetchImpl.mock.calls[0]?.[1]).not.toHaveProperty('keepalive');
+    expect(fetchImpl.mock.calls[1]?.[1]).toMatchObject({keepalive: true});
+  });
+
+  it('ends a request when the caller aborts, and gives a save its own time limit', async () => {
+    const kinds: MgmtTimeoutKind[] = [];
+    const abort = new AbortController();
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, {id: 'f1', rejected: []}));
+
+    await newClient((kind) => {
+      kinds.push(kind);
+
+      return new AbortController().signal;
+    }).patchPluginStorage('a', '', [], {signal: abort.signal});
+
+    abort.abort();
+
+    expect(kinds).toEqual(['storage-write']);
+    expect((fetchImpl.mock.calls[0]?.[1] as RequestInit).signal?.aborted).toBe(true);
+  });
+
+  it.each([
+    ['status', (client: ReturnType<typeof newClient>) => client.getPluginStorageStatus(), {filled: 'yes'}],
+    ['read', (client: ReturnType<typeof newClient>) => client.readPluginStorage('a'), {id: 'f', entries: {k: 1}}],
+    [
+      'patch',
+      (client: ReturnType<typeof newClient>) => client.patchPluginStorage('a', '', []),
+      {id: 'f', rejected: [{key: 'k'}]},
+    ],
+    [
+      'import',
+      (client: ReturnType<typeof newClient>) => client.importPluginStorage(new Map()),
+      {imported: [], skipped: [{name: 'a'}]},
+    ],
+  ])('treats a malformed %s answer as an error', async (_name, call, body) => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, body));
+
+    await expect(call(newClient())).rejects.toMatchObject({code: 'UNKNOWN'});
+  });
+
+  it('keeps a key named __proto__ of an answer as data', async () => {
+    fetchImpl.mockResolvedValue(
+      new Response(
+        '{"id":"f1","entries":{"__proto__":"v","k":"w"}}',
+        {status: 200, headers: {'content-type': 'application/json'}},
+      ),
+    );
+
+    const {entries} = await newClient().readPluginStorage('a');
+
+    expect([...entries]).toEqual([['__proto__', 'v'], ['k', 'w']]);
   });
 });

@@ -20,6 +20,7 @@ type ServiceSpec struct {
 	ProtocolVersion  int
 	RCISessionSocket string
 	HistorySocket    string
+	EventsSocket     string
 	Builtin          bool
 	Enabled          bool
 	RemovalPending   bool
@@ -53,6 +54,7 @@ func (s ServiceSpec) Equal(other ServiceSpec) bool {
 		s.ProtocolVersion == other.ProtocolVersion &&
 		s.RCISessionSocket == other.RCISessionSocket &&
 		s.HistorySocket == other.HistorySocket &&
+		s.EventsSocket == other.EventsSocket &&
 		s.Builtin == other.Builtin &&
 		s.Enabled == other.Enabled &&
 		s.RemovalPending == other.RemovalPending &&
@@ -75,17 +77,20 @@ func routeEqual(left, right manifest.BackendRoute) bool {
 }
 
 type SupervisorConfig struct {
-	RuntimeRoot               string
-	PluginDataRoot            string
-	AllowSymlinkedBuiltinRoot bool
-	Limits                    Limits
-	SupportedProtocols        []int
-	ReadinessTimeout          time.Duration
-	DiagnosticsTimeout        time.Duration
-	StopTimeout               time.Duration
-	FinalReapTimeout          time.Duration
-	Logger                    *slog.Logger
-	Now                       func() time.Time
+	RuntimeRoot                  string
+	PluginDataRoot               string
+	AllowSymlinkedBuiltinRoot    bool
+	Limits                       Limits
+	SupportedProtocols           []int
+	ReadinessTimeout             time.Duration
+	DiagnosticsTimeout           time.Duration
+	StopTimeout                  time.Duration
+	RemovalStopTimeout           time.Duration
+	StandaloneRemovalStopTimeout time.Duration
+	RemovalShutdownHookTimeout   time.Duration
+	FinalReapTimeout             time.Duration
+	Logger                       *slog.Logger
+	Now                          func() time.Time
 	// LifetimeCtx is the daemon lifetime: canceled only at shutdown, never a request context.
 	LifetimeCtx context.Context
 	// HostExecutable is the program that runs `backend host` for a plugin with a runtime. There is no default:
@@ -166,6 +171,14 @@ func (cfg SupervisorConfig) withDefaults() SupervisorConfig {
 
 	if cfg.StopTimeout <= 0 {
 		cfg.StopTimeout = DefaultStandaloneStopTimeout
+	}
+
+	if cfg.RemovalStopTimeout <= 0 {
+		cfg.RemovalStopTimeout = DefaultRemovalStopTimeout
+	}
+
+	if cfg.StandaloneRemovalStopTimeout <= 0 {
+		cfg.StandaloneRemovalStopTimeout = DefaultStandaloneRemovalStopTimeout
 	}
 
 	if cfg.DiagnosticsTimeout <= 0 {

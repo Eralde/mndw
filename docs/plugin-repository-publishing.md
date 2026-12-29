@@ -85,7 +85,7 @@ Store the keys like this:
   site folder, Git, chat, issue trackers or documentation.
 - **K2** is the spare key. Keep `K2.json` offline in two separate places; routine publication does not need it.
 - Both `.pub` files are public. The release carries the address `https://mndw-plugins.eralde.dev/` and both public
-  keys in `daemon/mndwd/internal/pluginrepo/defaults.go`, so devices use the repository by default.
+  keys in `daemon/contracts-go/repository/defaults.go`, so devices use the repository by default.
 - Never publish a secret key, even encrypted. The key id is 16 lowercase hex characters;
   `usign -F -p ~/mndw-keys/K1.pub` prints the same value.
 
@@ -191,7 +191,7 @@ Prerequisites:
 
 1. The release with plugin repository support is published: `@mndw/cli` has the `mndw repo` commands, the IPK
    carries the daemon routes and `ca-bundle` dependency, and the release has the compiled default address and K1/K2
-   public keys (`daemon/mndwd/internal/pluginrepo/defaults.go`). The compiled default address is
+   public keys (`daemon/contracts-go/repository/defaults.go`). The compiled default address is
    `https://mndw-plugins.eralde.dev/`, so devices use it by default.
 2. The site repository `Eralde/mndw-plugins`, `CNAME`/DNS and HTTPS setup are in place (see [Site](#site)); the
    site is a local clone of that repository.

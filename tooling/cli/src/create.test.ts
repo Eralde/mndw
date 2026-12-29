@@ -239,6 +239,15 @@ describe('planCreate', () => {
     expect(pkg.devDependencies['@mndw/sdk']).toBeDefined();
   });
 
+  it.each(['c', 'cpp', 'go', 'lua', 'nim'] as const)(
+    'ignores persistent dev data in the %s backend starter',
+    (backend) => {
+      const plan = planCreate(options({name: 'sample-widget', framework: 'vanilla', backend}));
+
+      expect(fileContents(plan, '.gitignore').split(/\r?\n/)).toContain('.dev-data/');
+    },
+  );
+
   it('renders a svelte plugin with an App.svelte component', () => {
     const plan = planCreate(options({name: 'sv', framework: 'svelte', type: 'widget'}));
 
@@ -345,6 +354,8 @@ describe('planCreate', () => {
     expect(app).toContain('padding:var(--mndw-space-4)');
     expect(app).not.toContain('padding:16px');
     expect(fileContents(plan, 'src/index.ts')).toContain('createAngularPluginInstance');
+    // The plugin is compiled when it is packed; only the scaffold's own test needs the compiler.
+    expect(fileContents(plan, 'src/index.ts')).not.toContain('@angular/compiler');
     expect(fileContents(plan, 'src/index.ts')).toContain('export async function createInstance');
     expect(fileContents(plan, 'src/index.ts')).toContain('provideTranslator');
     expect(fileContents(plan, 'src/index.ts')).not.toContain('createApplication');

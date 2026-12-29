@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {BackendError, type OverlayOpenOptions} from '@mndw/sdk';

@@ -797,6 +797,56 @@ describe('tile controller', () => {
     expect(mountedHandle.dispose).toHaveBeenCalledTimes(1);
   });
 
+  it.each(
+    [
+      ['blocked', 'This plugin runs code that mndw blocks for security. Update the plugin or contact its author.'],
+      ['error', null],
+      ['timeout', null],
+    ] as const,
+  )('shows the blocked-load reason only for %s failures', (failureKind, reason) => {
+    const entry = widgetPlugin('failed-kind', noop).entry;
+
+    replacePluginLoadStates([entry]);
+    setPluginLoadState(entry.name, 'failed', failureKind);
+    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+
+    const controller = ensureTileController(
+      pluginContextServices,
+      pluginRegistry,
+      entry.name,
+      'failed-kind:1',
+      vi.fn(),
+    );
+    const notice = controller?.body.querySelector<HTMLElement>('[role="alert"]');
+    const reasonLine = notice?.querySelector('.mndw-grid-tile__notice-reason')?.textContent ?? null;
+
+    expect(notice?.querySelector('h3')?.textContent).toBe('Plugin “failed-kind” failed to load');
+    expect(reasonLine).toBe(reason);
+  });
+
+  it('replaces the blocked-load reason when a retry fails for another reason', () => {
+    const entry = widgetPlugin('blocked-retry', noop).entry;
+
+    replacePluginLoadStates([entry]);
+    setPluginLoadState(entry.name, 'failed', 'blocked');
+    vi.mocked(pluginRegistry).get.mockReturnValue(undefined);
+
+    const controller = ensureTileController(
+      pluginContextServices,
+      pluginRegistry,
+      entry.name,
+      'blocked-retry:1',
+      vi.fn(),
+    );
+
+    expect(controller?.body.querySelector('.mndw-grid-tile__notice-reason')).not.toBeNull();
+
+    setPluginLoadState(entry.name, 'failed', 'error');
+    refreshPluginLoadPlaceholders(pluginContextServices, pluginRegistry);
+
+    expect(controller?.body.querySelector('.mndw-grid-tile__notice-reason')).toBeNull();
+  });
+
   it('ignores a second retry click while the first retry is still running', async () => {
     let finishRetry: ((loaded: boolean) => void) | undefined;
 

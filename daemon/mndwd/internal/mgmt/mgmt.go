@@ -21,7 +21,7 @@ import (
 	"sync"
 	"time"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/initd"
@@ -59,9 +59,16 @@ type ManagementEventPublisher interface {
 	PublishTelemetryGatheringChanged(contractEvents.TelemetryGatheringChangedPayload) error
 }
 
+// EventSocketReconciler brings the per-plugin event sockets in line with the plugins that may hold one. Management
+// calls it after every change that can open or close a socket or change what it grants.
+type EventSocketReconciler interface {
+	ReconcileEventSockets()
+}
+
 // PluginRuntime exposes the runtime operations used by management handlers.
 type PluginRuntime interface {
 	ExecuteLifecycle(string, backend.Operation, backend.Intent, func(context.Context, backend.LifecycleControl) error) error
+	ExecuteDeleteLifecycle(string, bool, func(context.Context, backend.LifecycleControl) error) error
 	BlocksTraffic(string) bool
 	IsMaintenance(string) bool
 	Status(string) backend.RuntimeStatus
@@ -73,6 +80,8 @@ type PluginRuntime interface {
 	PluginDataDir(string) (string, bool)
 	// WaitExecIdle waits, bounded, for the plugin's running exec calls and reports whether none remain.
 	WaitExecIdle(context.Context, string) bool
+	// RunRemoveCommand runs a plugin's removal script once and reports how it ended; it never returns an error.
+	RunRemoveCommand(context.Context, backend.RemoveCommandSpec) backend.RemoveCommandResult
 }
 
 // SelfUpdateService exposes the update operations used by management handlers.
@@ -103,6 +112,8 @@ type Config struct {
 	Runtime PluginRuntime
 	// PersistentRCICapabilityController owns grant-triggered socket reconciliation.
 	PersistentRCICapabilityController PersistentRCICapabilityController
+	// EventSockets reconciles the plugins' event sockets after a lifecycle change; nil leaves them alone.
+	EventSockets EventSocketReconciler
 	// ActivationGates evaluates the unmet activation prerequisites reported on list entries; nil reports none.
 	ActivationGates *backend.ActivationGateRegistry
 	// DeviceFacts learns, with the operator's cookie, whether the device can be an MWS controller before the list
@@ -120,6 +131,12 @@ type Config struct {
 	DaemonVersion        string
 	RepositoryTarget     string
 	History              *historyapi.Service
+	PluginStorage        PluginStorage
+}
+
+// PluginStorage removes shared data after a plugin is deleted without keepData.
+type PluginStorage interface {
+	Remove(string) error
 }
 
 // Handler serves the management API over a shared state store.
@@ -150,6 +167,7 @@ type pluginsAPI struct {
 	runtime              PluginRuntime
 	capabilityController PersistentRCICapabilityController
 	history              *historyapi.Service
+	eventSockets         EventSocketReconciler
 	activationGates      *backend.ActivationGateRegistry
 	deviceFacts          DeviceFactsLearner
 	logger               *slog.Logger
@@ -161,11 +179,28 @@ type pluginsAPI struct {
 	names                *nameCache
 	nameLocks            *pluginNameLocks
 	repository           RepositoryService
+	pluginStorage        PluginStorage
 	repositoryDefault    pluginrepo.Repo
 	daemonVersion        string
 	repositoryTarget     string
 	repositoryMu         sync.Mutex
 	repositoryGeneration uint64
+}
+
+// reconcileSockets runs after a change that can move a plugin's sockets: the persistent RCI socket and the event
+// socket. The event sockets do not depend on the RCI capability controller, which is nil when the session service
+// could not be built.
+func (h *pluginsAPI) reconcileSockets(plugin, reason string) {
+	h.reconcileCapability(plugin, reason)
+	h.reconcileEventSockets()
+}
+
+func (h *pluginsAPI) reconcileEventSockets() {
+	if h.eventSockets == nil {
+		return
+	}
+
+	h.eventSockets.ReconcileEventSockets()
 }
 
 type pluginNameLocks struct {
@@ -271,9 +306,11 @@ func New(cfg Config) *Handler {
 	if platform.GOARCH == "" {
 		platform.GOARCH = runtime.GOARCH
 	}
+
 	if cfg.DaemonVersion == "" {
 		cfg.DaemonVersion = "dev"
 	}
+
 	if cfg.RepositoryTarget == "" {
 		cfg.RepositoryTarget = repositoryTargetForGOARCH(platform.GOARCH)
 	}
@@ -281,6 +318,7 @@ func New(cfg Config) *Handler {
 	logger := cfg.Logger
 	publisher := managementPublisher{publisher: cfg.EventPublisher, logger: logger}
 	repositoryService := cfg.RepositoryService
+
 	if service, ok := repositoryService.(*pluginrepo.Service); ok && service == nil {
 		repositoryService = nil
 	}
@@ -298,6 +336,7 @@ func New(cfg Config) *Handler {
 			runtime:              cfg.Runtime,
 			capabilityController: cfg.PersistentRCICapabilityController,
 			history:              cfg.History,
+			eventSockets:         cfg.EventSockets,
 			activationGates:      cfg.ActivationGates,
 			deviceFacts:          cfg.DeviceFacts,
 			logger:               logger,
@@ -309,6 +348,7 @@ func New(cfg Config) *Handler {
 			names:                newNameCache(),
 			nameLocks:            &pluginNameLocks{held: make(map[string]struct{})},
 			repository:           repositoryService,
+			pluginStorage:        cfg.PluginStorage,
 			repositoryDefault:    cfg.DefaultRepository,
 			daemonVersion:        cfg.DaemonVersion,
 			repositoryTarget:     cfg.RepositoryTarget,
@@ -397,16 +437,22 @@ type WidgetView struct {
 
 // ListEntry is one plugin as surfaced by the list. It merges manifest display
 // fields with runtime state and the client-facing backend descriptor. Names holds the
-// manifest label and description translated into each declared locale whose catalog
+// manifest label, description and removal note translated into each declared locale whose catalog
 // has them, so the host shows a plugin that does not run without a catalog request.
+// Icon is the manifest's relative path to the plugin's SVG icon; the host builds the URL itself, as for the entry.
+// Stylesheet says whether the plugin ships an index.css, so the host asks for it only then; a client that finds the
+// field absent (an older mndwd) asks for the file as before.
 type ListEntry struct {
 	Name             string                      `json:"name"`
 	Type             string                      `json:"type"`
 	Version          string                      `json:"version"`
 	Label            string                      `json:"label"`
 	Description      string                      `json:"description,omitempty"`
+	RemovalNote      string                      `json:"removalNote,omitempty"`
 	Names            map[string]PluginName       `json:"names,omitempty"`
 	Entry            string                      `json:"entry"`
+	Icon             string                      `json:"icon,omitempty"`
+	Stylesheet       *bool                       `json:"stylesheet,omitempty"`
 	Source           state.Source                `json:"source"`
 	Approval         state.Approval              `json:"approval"`
 	Enabled          bool                        `json:"enabled"`
@@ -429,6 +475,11 @@ type ListEntry struct {
 	// while it is disabled.
 	ActivationBlockers []ActivationBlocker `json:"activationBlockers,omitempty"`
 	Lock               *PluginLock         `json:"lock,omitempty"`
+	// RepositoryUpdate is the newer version the stored repository index offers an approved plugin installed from the
+	// active repository; Withdrawn says the repository withdrew the installed version. Both come from the stored
+	// index, without a network request.
+	RepositoryUpdate *repositoryUpdateView `json:"repositoryUpdate,omitempty"`
+	Withdrawn        *withdrawnView        `json:"withdrawn,omitempty"`
 }
 
 func (h *pluginsAPI) handleList(w http.ResponseWriter, r *http.Request) {
@@ -457,12 +508,15 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 	}
 
 	builtinsByName := make(map[string]*registry.Plugin, len(builtinPlugins))
+	builtinNames := make(map[string]struct{}, len(builtinPlugins))
 
 	for _, plugin := range builtinPlugins {
 		builtinsByName[plugin.Name] = plugin
+		builtinNames[plugin.Name] = struct{}{}
 	}
 
 	entries := make([]ListEntry, 0, len(snap.Plugins))
+	repositoryData := h.repositoryListData(builtinNames)
 
 	for _, p := range snap.Plugins {
 		if p.Source == state.SourceBuiltin {
@@ -493,6 +547,8 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 		}
 
 		entry := h.entryFromWithOptions(m, p.Source, p.Origin, p.Approval, p.Enabled, dir, p.InstalledAt, p.Name, true)
+
+		repositoryData.annotate(&entry, p)
 
 		if p.Approval == state.ApprovalApproved && !p.RemovalPending && p.PendingUpdate != nil &&
 			p.PendingUpdate.Phase == state.PendingUpdatePhaseStaged {
@@ -580,7 +636,9 @@ func (h *pluginsAPI) entryFromWithOptions(
 		Version:     m.Version,
 		Label:       m.Label,
 		Description: m.Description,
+		RemovalNote: m.RemovalNote,
 		Entry:       m.Entry,
+		Icon:        m.Icon,
 		Source:      source,
 		Origin:      clonePluginOrigin(origin),
 		Approval:    approval,
@@ -590,6 +648,9 @@ func (h *pluginsAPI) entryFromWithOptions(
 		Review:      manifest.Review(m),
 		Lock:        readPluginLock(dir),
 	}
+
+	hasStylesheet := pluginHasFile(dir, "index.css")
+	e.Stylesheet = &hasStylesheet
 
 	if source == state.SourceBuiltin {
 		e.RenamedFrom = pluginrename.OldNames(m.Name)

@@ -5,6 +5,7 @@ import {svelte} from '@sveltejs/vite-plugin-svelte';
 import vue from '@vitejs/plugin-vue';
 import {sharedImportMap, sharedSpecifiers} from '@mndw/sdk-internal/shared-dependencies';
 import {devProxies} from '@mndw/sdk-internal/dev-proxies';
+import {contentSecurityPolicyHeaders} from '@mndw/sdk-internal/content-security-policy';
 import {angularSandboxPlugin, isAngularPlugin} from '@mndw/angular-compiler/vite';
 import {reloadOnSentinel} from './scripts/reload-on-sentinel.js';
 import {resolveSandboxPluginPath, sandboxPlugin} from './scripts/sandbox-plugin.js';
@@ -35,6 +36,9 @@ export default defineConfig(({mode}) => {
   const angularSandbox = sandboxPluginPath !== null && isAngularPlugin(sandboxPluginPath)
     ? angularSandboxPlugin(sandboxPluginPath)
     : null;
+  const sandboxDataWatchIgnore = sandboxPluginPath === null
+    ? []
+    : [path.resolve(sandboxPluginPath, '.dev-data', '**')];
 
   const proxy = devProxies({deviceUrl: deviceHost, daemonUrl: daemonHost});
   const sandboxMode = mode === 'dev-host' ? 'url' : sandboxPluginPath === null ? false : 'virtual';
@@ -99,6 +103,37 @@ export default defineConfig(({mode}) => {
           );
         },
       },
+      {
+        name: 'mndw-csp',
+        configureServer(server) {
+          server.middlewares.use((_request, response, next) => {
+            const end = response.end.bind(response);
+
+            response.end = ((...args: Parameters<typeof response.end>): ReturnType<typeof response.end> => {
+              const [chunk] = args;
+              const contentType = response.getHeader('content-type');
+
+              if (
+                typeof contentType === 'string'
+                && contentType.includes('text/html')
+                && (typeof chunk === 'string' || chunk instanceof Uint8Array)
+              ) {
+                const html = typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8');
+                const policy = contentSecurityPolicyHeaders({html, scriptSources: []});
+
+                if (!response.headersSent) {
+                  response.setHeader('Content-Security-Policy', policy.enforced);
+                  response.setHeader('Content-Security-Policy-Report-Only', policy.reportOnly);
+                }
+              }
+
+              return end(...args);
+            }) as typeof response.end;
+
+            next();
+          });
+        },
+      },
     ],
     server: {
       cors: false,
@@ -106,7 +141,9 @@ export default defineConfig(({mode}) => {
       // Vite merges array-valued fs.allow entries, so both workspace and plugin remain served.
       fs: {
         allow: [repoRoot],
+        deny: ['.env', '.env.*', '*.{crt,pem}', '**/.git/**', '**/.dev-data/**'],
       },
+      watch: {ignored: sandboxDataWatchIgnore},
       proxy,
     },
     // Compile-time flag selects repo virtual modules, prebuilt-host URLs, or normal loading.

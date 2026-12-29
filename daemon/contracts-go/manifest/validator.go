@@ -14,8 +14,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	wire "github.com/eralde/mndw/daemon/contracts-go/manifest/internal/wire"
 	"golang.org/x/text/language"
-	wire "mndw.local/contracts/manifest/internal/wire"
 )
 
 type Type string
@@ -89,6 +89,7 @@ type Backend struct {
 	Runtime         string         `json:"runtime,omitempty"`
 	HostServices    map[string]int `json:"hostServices,omitempty"`
 	Command         string         `json:"command,omitempty"`
+	RemoveCommand   string         `json:"removeCommand,omitempty"`
 	Args            []string       `json:"args,omitempty"`
 	Packages        []string       `json:"packages,omitempty"`
 	Routes          []BackendRoute `json:"routes,omitempty"`
@@ -106,7 +107,9 @@ type Manifest struct {
 	Type            Type
 	Label           string
 	Description     string
+	RemovalNote     string
 	Entry           string
+	Icon            string
 	Capabilities    []string
 	Frame           bool
 	Size            Size
@@ -127,7 +130,6 @@ var removedManifestFields = []struct {
 	reason string
 }{
 	{key: "permissions", reason: "permissions was renamed to capabilities in 0.3"},
-	{key: "icon", reason: "icon was removed in 0.3"},
 	{key: "fixedHeight", reason: "fixedHeight was removed in 0.3"},
 }
 
@@ -151,7 +153,7 @@ const gridColumns = 12
 var (
 	manifestFields = map[string]struct{}{
 		"$schema": {}, "manifestVersion": {}, "name": {}, "version": {}, "type": {}, "label": {},
-		"description": {}, "entry": {}, "capabilities": {}, "i18n": {}, "backend": {}, "history": {}, "size": {}, "route": {}, "widget": {}, "frame": {},
+		"description": {}, "removalNote": {}, "entry": {}, "icon": {}, "capabilities": {}, "i18n": {}, "backend": {}, "history": {}, "size": {}, "route": {}, "widget": {}, "frame": {},
 	}
 	sizeFields        = map[string]struct{}{"w": {}, "h": {}, "minW": {}, "minH": {}}
 	widgetBlockFields = map[string]struct{}{"size": {}}
@@ -227,6 +229,10 @@ func validateManifestFields(fields map[string]json.RawMessage) error {
 		}
 	}
 
+	if err := validateIconType(fields); err != nil {
+		return err
+	}
+
 	var manifestType Type
 
 	if err := json.Unmarshal(fields["type"], &manifestType); err == nil && manifestType == TypeWidget {
@@ -255,6 +261,20 @@ func validateManifestFields(fields map[string]json.RawMessage) error {
 		if err := validatePageWidgetFields(fields); err != nil {
 			return err
 		}
+	}
+
+	return nil
+}
+
+func validateIconType(fields map[string]json.RawMessage) error {
+	iconData, exists := fields["icon"]
+
+	if !exists {
+		return nil
+	}
+
+	if received := jsonValueType(iconData); received != "string" {
+		return fmt.Errorf("Invalid input: expected string, received %s", received) //nolint:staticcheck // ST1005: the text must equal Zod's issue message (same corpus as the TS validator)
 	}
 
 	return nil
@@ -413,6 +433,14 @@ func validatedManifest(m wire.Manifest) *Manifest {
 		manifest.Description = *m.Description
 	}
 
+	if m.RemovalNote != nil {
+		manifest.RemovalNote = *m.RemovalNote
+	}
+
+	if m.Icon != nil {
+		manifest.Icon = *m.Icon
+	}
+
 	if m.Size != nil {
 		manifest.Size = Size{W: *m.Size.W, H: *m.Size.H}
 
@@ -471,6 +499,10 @@ func validatedManifest(m wire.Manifest) *Manifest {
 
 		if m.Backend.Command != nil {
 			manifest.Backend.Command = *m.Backend.Command
+		}
+
+		if m.Backend.RemoveCommand != nil {
+			manifest.Backend.RemoveCommand = *m.Backend.RemoveCommand
 		}
 	}
 
@@ -532,8 +564,18 @@ func validate(m *wire.Manifest, data []byte) error {
 		return fail("entry must be a safe relative path with a file name")
 	}
 
+	if m.Icon != nil {
+		if reason := iconPathReason(*m.Icon); reason != "" {
+			return fail(reason)
+		}
+	}
+
 	if m.Description != nil && (utf8.RuneCountInString(*m.Description) < 1 || utf8.RuneCountInString(*m.Description) > 160) {
 		return fail("description must contain between 1 and 160 characters")
+	}
+
+	if m.RemovalNote != nil && (utf8.RuneCountInString(*m.RemovalNote) < 1 || utf8.RuneCountInString(*m.RemovalNote) > 400) {
+		return fail("removalNote must contain between 1 and 400 characters")
 	}
 
 	capabilities := make(map[string]struct{}, len(m.Capabilities))
@@ -869,7 +911,7 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 		return fail("backend must be an object")
 	}
 
-	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "runtime": {}, "hostServices": {}, "command": {}, "args": {}, "packages": {}, "routes": {}}
+	allowed := map[string]struct{}{"kind": {}, "protocolVersion": {}, "runtime": {}, "hostServices": {}, "command": {}, "removeCommand": {}, "args": {}, "packages": {}, "routes": {}}
 
 	for field := range fields {
 		if _, ok := allowed[field]; !ok {
@@ -877,7 +919,7 @@ func validateBackendShape(data []byte, fail func(string) error) error {
 		}
 	}
 
-	for _, field := range []string{"runtime", "hostServices"} {
+	for _, field := range []string{"runtime", "hostServices", "removeCommand", "routes"} {
 		raw, present := fields[field]
 
 		if present && string(raw) == "null" {
@@ -923,8 +965,13 @@ func validateBackend(b *wire.Backend, fail func(string) error) error {
 		return fail("backend.kind is required")
 	}
 
-	if len(b.Routes) == 0 {
-		return fail("backend.routes must contain at least one route")
+	if b.RemoveCommand != nil && !safeCommand(*b.RemoveCommand) {
+		return fail("backend.removeCommand must be a safe path under backend/")
+	}
+
+	// A plugin with no service may declare only the script that runs when it is deleted.
+	if len(b.Routes) == 0 && (*b.Kind != wire.BackendKindExec || b.RemoveCommand == nil) {
+		return fail("backend.routes must contain at least one route unless backend.removeCommand is declared")
 	}
 
 	ids := make(map[string]struct{}, len(b.Routes))
@@ -1092,6 +1139,29 @@ func validateHostFields(b *wire.Backend, fail func(string) error) error {
 
 func safeRelativePath(value string) bool {
 	return value != "" && !strings.HasPrefix(value, "/") && !strings.Contains(value, "..") && !strings.Contains(value, `\`)
+}
+
+// iconPathReason returns the message of the first icon path rule the value breaks, or "" for a good path. The order
+// and the texts equal the Zod schema's, so both validators give one verdict and one message.
+func iconPathReason(value string) string {
+	segments := strings.Split(value, "/")
+
+	// An empty segment ("assets//icon.svg") is stored as "assets/icon.svg", and the daemon answers 404 for the name
+	// with the empty segment, so such an icon could never load.
+	if !safeRelativePath(value) || slices.Contains(segments, ".") || slices.Contains(segments, "") {
+		return "icon must be a safe relative path"
+	}
+
+	if !strings.HasSuffix(value, ".svg") {
+		return "icon path must end with .svg"
+	}
+
+	// The daemon answers 404 for the backend folder, so a file there could never load.
+	if strings.HasPrefix(value, "backend/") {
+		return "icon must not be inside backend/"
+	}
+
+	return ""
 }
 
 func safeCommand(value string) bool {

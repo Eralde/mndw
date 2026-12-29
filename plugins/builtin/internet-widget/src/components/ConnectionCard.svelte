@@ -99,10 +99,10 @@ let wasConnected = false;
 
 $effect(() => {
   const isConnected = connected;
-  const deviceSeconds = connection.root.getUptime();
+  const deviceSeconds = connection.root.getCurrentUptime();
   const sampleTime = sampledAt;
 
-  if (!isConnected || !Number.isFinite(deviceSeconds) || !Number.isFinite(sampleTime)) {
+  if (!isConnected || deviceSeconds === null || !Number.isFinite(sampleTime)) {
     wasConnected = false;
     uptimeAnchor = null;
 

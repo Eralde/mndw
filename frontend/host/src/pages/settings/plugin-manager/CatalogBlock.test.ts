@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
-import {type MndwInput, defineMndwUi} from '@mndw/ui';
+import {type MndwInput, type MndwSpinner, defineMndwUi} from '@mndw/ui';
 import {type Mock, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
@@ -13,6 +13,7 @@ import {
 } from '../../../services/repository-schema.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import CatalogBlock from './CatalogBlock.svelte';
+import catalogSource from './CatalogBlock.svelte?raw';
 
 const {context} = createTestLocaleController();
 const golden = decodeRepositoryCatalog(
@@ -30,6 +31,7 @@ interface Mounted {
   refreshRepository: Mock<() => Promise<unknown>>;
   setRepositorySettings: Mock<(settings: unknown) => Promise<RepositoryStatus>>;
   onInstall: Mock<(name: string, version: string) => Promise<{error?: string}>>;
+  onChecked: Mock<() => void>;
 }
 
 async function mountBlock(
@@ -47,6 +49,7 @@ async function mountBlock(
   const refreshRepository = vi.fn(() => Promise.resolve({}));
   const setRepositorySettings = vi.fn((_settings: unknown) => Promise.resolve(status));
   const onInstall = vi.fn((_name: string, _version: string) => Promise.resolve({}));
+  const onChecked = vi.fn();
   const target = document.createElement('div');
 
   document.body.appendChild(target);
@@ -62,7 +65,7 @@ async function mountBlock(
     {
       target,
       context,
-      props: {client, busy: props.busy ?? false, onInstall},
+      props: {client, busy: props.busy ?? false, onInstall, onChecked},
     },
   ) as Mounted['component'];
 
@@ -71,7 +74,7 @@ async function mountBlock(
   );
   await vi.waitFor(() => expect(target.querySelector('.mndw-catalog__check')?.hasAttribute('disabled')).toBe(false));
 
-  return {component, target, getRepositoryCatalog, refreshRepository, setRepositorySettings, onInstall};
+  return {component, target, getRepositoryCatalog, refreshRepository, setRepositorySettings, onInstall, onChecked};
 }
 
 const settle = (): Promise<void> => new Promise((resolveSettle) => setTimeout(resolveSettle, 50));
@@ -123,18 +126,35 @@ describe('CatalogBlock', () => {
     target.remove();
   });
 
-  it('shows the full-access warning once, above the list and its install buttons', async () => {
-    const {component, target} = await mountBlock(['sample-widget', 'sample-backend']);
-    const warnings = target.querySelectorAll('.mndw-plugin-risk-warning');
+  it('tells the parent once when a check finishes, and not when the check could not run or a read repeats', async () => {
+    const {component, target, refreshRepository, onChecked} = await mountBlock(['sample-widget']);
 
-    expect(warnings).toHaveLength(1);
-    expect(warnings[0]?.textContent).toContain('Plugins run with full access.');
-    expect(target.querySelector('.mndw-catalog__row .mndw-plugin-risk-warning')).toBeNull();
-    expect(
-      warnings[0]?.compareDocumentPosition(target.querySelector('.mndw-catalog__list') as Node),
-    ).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+    await vi.waitFor(() => expect(onChecked).toHaveBeenCalledOnce());
+    await component.reload();
+
+    expect(onChecked).toHaveBeenCalledOnce();
+
+    refreshRepository.mockRejectedValueOnce(new Error('daemon down'));
+    target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+    await vi.waitFor(() => expect(refreshRepository).toHaveBeenCalledTimes(2));
+    await settle();
+
+    expect(onChecked).toHaveBeenCalledOnce();
+
+    target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+    await vi.waitFor(() => expect(onChecked).toHaveBeenCalledTimes(2));
 
     void unmount(component);
+    target.remove();
+  });
+
+  it('leaves the full-access warning to the page above the upload block', async () => {
+    const {component, target} = await mountBlock(['sample-widget', 'sample-backend']);
+
+    expect(target.querySelector('.mndw-plugin-risk-warning')).toBeNull();
+
+    void unmount(component);
+    target.remove();
   });
 
   it('turns every install button off while another upload or install runs', async () => {
@@ -164,6 +184,17 @@ describe('CatalogBlock', () => {
     void unmount(component);
   });
 
+  it('reserves a fixed action slot for the install spinner and keeps its label only as the accessible name', () => {
+    expect(catalogSource).toMatch(
+      /\.mndw-catalog__progress\s*\{[^}]*width:\s*var\(--mndw-space-4\);[^}]*height:\s*var\(--mndw-space-4\);/s,
+    );
+
+    const spinnerRule = catalogSource.match(/\.mndw-catalog__spinner\s*\{([^}]*)\}/s)?.[1] ?? '';
+
+    expect(spinnerRule).not.toMatch(/display:\s*block/);
+    expect(catalogSource).toMatch(/\.mndw-catalog__spinner::part\(label\)\s*\{\s*display:\s*none;\s*\}/);
+  });
+
   it('does not start a second install from the running button, and shows the failure under its row', async () => {
     const {component, target, onInstall} = await mountBlock(['sample-widget']);
     let finish: (outcome: {error?: string}) => void = () => undefined;
@@ -175,6 +206,12 @@ describe('CatalogBlock', () => {
 
     expect(onInstall).toHaveBeenCalledExactlyOnceWith('sample-widget', '1.2.3');
     expect(button(target, 'sample-widget').getAttribute('aria-disabled')).toBe('true');
+
+    const action = target.querySelector('[data-name="sample-widget"] .mndw-catalog__action');
+    const spinner = action?.querySelector<MndwSpinner>('.mndw-catalog__progress mndw-spinner');
+
+    expect(action?.querySelectorAll('mndw-button')).toHaveLength(1);
+    expect(spinner?.label).toBe('Downloading and checking the plugin…');
 
     finish({error: 'It did not work.'});
     await vi.waitFor(() =>
@@ -324,6 +361,34 @@ describe('CatalogBlock', () => {
 
     expect(refreshRepository).toHaveBeenCalledOnce();
     expect(listedNames(target)).toEqual(['sample-backend']);
+
+    void unmount(component);
+  });
+
+  it('tells the parent only for the latest check when a saved setting checks while another check runs', async () => {
+    const {component, target, refreshRepository, getRepositoryCatalog, setRepositorySettings, onChecked} =
+      await mountBlock(
+        ['sample-widget'],
+        {result: 'not-configured'},
+      );
+    let finishFirst: (value: unknown) => void = () => undefined;
+
+    await vi.waitFor(() => expect(onChecked).toHaveBeenCalledOnce());
+    refreshRepository.mockReturnValueOnce(new Promise((resolveCheck) => (finishFirst = resolveCheck)));
+    target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+    await vi.waitFor(() => expect(refreshRepository).toHaveBeenCalledTimes(2));
+
+    await fillKeyAndSave(target);
+    await vi.waitFor(() => expect(setRepositorySettings).toHaveBeenCalledOnce());
+    await vi.waitFor(() => expect(onChecked).toHaveBeenCalledTimes(2));
+    await settle();
+
+    getRepositoryCatalog.mockClear();
+    finishFirst({});
+    await vi.waitFor(() => expect(getRepositoryCatalog).toHaveBeenCalledOnce());
+    await settle();
+
+    expect(onChecked).toHaveBeenCalledTimes(2);
 
     void unmount(component);
   });

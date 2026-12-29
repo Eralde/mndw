@@ -33,18 +33,41 @@
     "wifi": {
       "client_join": "Wi-Fi client joined: {mac} ({band})",
       "client_join_no_band": "Wi-Fi client joined: {mac}",
+      "client_join_node": "Wi-Fi client joined {name}: {mac} ({band})",
+      "client_join_node_no_band": "Wi-Fi client joined {name}: {mac}",
       "client_leave": "Wi-Fi client left: {mac} ({band})",
       "client_leave_no_band": "Wi-Fi client left: {mac}",
+      "client_leave_node": "Wi-Fi client left {name}: {mac} ({band})",
+      "client_leave_node_no_band": "Wi-Fi client left {name}: {mac}",
+      "client_move_between_nodes": "Wi-Fi client moved from {from} to {to}: {mac} ({band})",
+      "client_move_between_nodes_no_band": "Wi-Fi client moved from {from} to {to}: {mac}",
+      "client_move_from_device": "Wi-Fi client moved from this device to {to}: {mac} ({band})",
+      "client_move_from_device_no_band": "Wi-Fi client moved from this device to {to}: {mac}",
+      "client_move_to_device": "Wi-Fi client moved from {from} to this device: {mac} ({band})",
+      "client_move_to_device_no_band": "Wi-Fi client moved from {from} to this device: {mac}",
+      "client_switched_band": "Wi-Fi client switched to {band}: {mac}",
+      "client_switched_band_node": "Wi-Fi client switched to {band} on {name}: {mac}",
+      "client_switched_band_no_band": "Wi-Fi client switched band: {mac}",
+      "client_switched_band_node_no_band": "Wi-Fi client switched band on {name}: {mac}",
       "band_2_4": "2.4 GHz",
       "band_5": "5 GHz"
     },
     "mws": {
-      "extender_connected": "Extender connected: {mac}",
-      "extender_connected_wifi": "Extender joined over Wi-Fi: {mac} ({band})",
-      "extender_connected_wifi_no_band": "Extender joined over Wi-Fi: {mac}",
-      "extender_disconnected": "Extender disconnected: {mac}",
-      "extender_disconnected_wifi": "Extender left Wi-Fi: {mac} ({band})",
-      "extender_disconnected_wifi_no_band": "Extender left Wi-Fi: {mac}"
+      "extender_connected": "Extender connected: {name}",
+      "extender_connected_wifi": "Extender joined over Wi-Fi: {name} ({band})",
+      "extender_connected_wifi_no_band": "Extender joined over Wi-Fi: {name}",
+      "extender_disconnected": "Extender disconnected: {name}",
+      "extender_added": "Extender added to the system: {name}",
+      "extender_removed": "Extender removed from the system: {name}",
+      "session_down": "Remote control lost: {name}",
+      "session_down_restart": "Remote control paused, extender is restarting: {name}",
+      "session_up": "Remote control restored: {name}"
+    },
+    "port": {
+      "link_up_device": "Port {port}: link up",
+      "link_down_device": "Port {port}: link down",
+      "link_up_node": "{name}, port {port}: link up",
+      "link_down_node": "{name}, port {port}: link down"
     },
     "firewall": {"rebuilt": "Firewall rebuilt: {table_type} {table}"},
     "usb": {

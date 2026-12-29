@@ -13,11 +13,18 @@ export const PAGE_PLUGIN_LOADING_DELAY_MS = 300;
 export const PAGE_PLUGIN_SLOW_TIMEOUT_MS = 10_000;
 
 export const MGMT_MUTATION_TIMEOUT_MS = 60000;
+/**
+ * A delete can take about 58 seconds in the worst case: the wait for exec calls (34 s) and the plugin's removal script
+ * (24 s); a hosted backend's stop (29 s) overlaps the exec wait. Process reap and file removal come on top.
+ */
+export const MGMT_DELETE_TIMEOUT_MS = 120000;
 /** Install wait before the daemon has reported its opkg timeout: that timeout (180 s) plus the margin. */
 export const MGMT_INSTALL_TIMEOUT_MS = 240000;
 /** How much longer than the daemon's opkg timeout an install request waits, so the daemon's answer arrives first. */
 export const MGMT_INSTALL_MARGIN_MS = 60000;
 export const MGMT_LIST_TIMEOUT_MS = 15_000;
+/** A save of plugin data: the device may need to write a file on slow flash. */
+export const MGMT_STORAGE_WRITE_TIMEOUT_MS = 10_000;
 
 /**
  * UI-session host info handed to a plugin context when neither an explicit
@@ -69,6 +76,7 @@ export const MGMT_RUNTIME_URL = '/api/mgmt/runtime';
 export const MGMT_PALETTE_URL = '/api/mgmt/palette';
 export const MGMT_MENU_URL = '/api/mgmt/menu';
 export const MGMT_MENU_ICONS_URL = '/api/mgmt/menu/icons';
+export const MGMT_PLUGIN_STORAGE_URL = '/api/mgmt/plugin-storage';
 export const MGMT_DEVICE_HARDWARE_URL = '/api/mgmt/device-hardware';
 export const MGMT_TELEMETRY_URL = '/api/mgmt/telemetry';
 

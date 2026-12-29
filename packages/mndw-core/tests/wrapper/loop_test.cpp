@@ -279,10 +279,10 @@ void loop_test() {
     throw std::runtime_error("shutdown callback failed");
   });
   child = launch(throwing_shutdown, sockets, [&shutdown_throw_result_seen](int result) {
-    return result == 0 && shutdown_throw_result_seen ? 0 : 1;
+    return result == 1 && shutdown_throw_result_seen ? 0 : 1;
   });
   send_hello(sockets[1]);
-  CHECK(send_frame(sockets[1], R"({"deadlineMs":5000,"t":"shutdown"})"));
+  CHECK(send_frame(sockets[1], R"({"deadlineMs":5000,"reason":"remove","t":"shutdown"})"));
   pollfd shutdown_output{sockets[1], POLLIN | POLLHUP, 0};
   CHECK(poll(&shutdown_output, 1, 1500) > 0);
   if ((shutdown_output.revents & POLLIN) != 0 && (shutdown_output.revents & POLLHUP) == 0) {
@@ -290,6 +290,15 @@ void loop_test() {
     CHECK(answer == wrapper_test::frame(R"({"id":1,"name":"state","op":"storage.put","t":"call"})", "saved"));
     CHECK(send_frame(sockets[1], R"({"id":1,"t":"ok"})"));
   }
+  CHECK(finish(child) == 0);
+  close(sockets[1]);
+
+  mndw::Plugin ordinary_throwing_shutdown;
+  ordinary_throwing_shutdown.on_shutdown(
+      [](int64_t) { throw std::runtime_error("ordinary shutdown callback failed"); });
+  child = launch(ordinary_throwing_shutdown, sockets, [](int result) { return result == 0 ? 0 : 1; });
+  send_hello(sockets[1]);
+  CHECK(send_frame(sockets[1], R"({"deadlineMs":5000,"reason":"disable","t":"shutdown"})"));
   CHECK(finish(child) == 0);
   close(sockets[1]);
 

@@ -261,6 +261,21 @@ export async function fetchUiSvelteImportGraph(
   return modules;
 }
 
+/**
+ * What is wrong with the bundle of an Angular plugin that uses `@mndw/ui-angular` and its `/forms` entry, or undefined.
+ * The partly compiled declarations of the published libraries must be finished at build time (mndw 0.9 blocks the
+ * browser from doing it), and the libraries must be in the bundle at all.
+ */
+export function angularBundleProblem(bundle: string): string | undefined {
+  if (/(?:ɵ|\\u0275){2}ngDeclare/.test(bundle)) {
+    return 'the bundle still has partly compiled Angular declarations (ngDeclare)';
+  }
+
+  return /(?:ɵ|\\u0275){2}defineDirective/.test(bundle)
+    ? undefined
+    : 'the bundle has no compiled directive from @mndw/ui-angular';
+}
+
 const runCommand = (command: string, args: readonly string[], cwd: string, env: NodeJS.ProcessEnv): void => {
   const result = spawnSync(command, [...args], {cwd, env, stdio: 'inherit'});
 
@@ -767,6 +782,41 @@ const installRootPackages = async (
   return tarballs;
 };
 
+const installDemoPackages = async (
+  demoRoot: string,
+  label: string,
+  packageManager: PackageManager,
+  tarballs: TarballMap,
+  rows: SmokeRow[],
+): Promise<void> => {
+  const yarnVersion = packageManager === 'yarn'
+    ? runCapture('yarn', ['--version'], demoRoot, process.env)
+    : undefined;
+  const pnpmVersion = packageManager === 'pnpm'
+    ? runCapture('pnpm', ['--version'], demoRoot, process.env)
+    : undefined;
+
+  if (yarnVersion !== undefined && yarnBerryNeedsLockBoundary(yarnVersion)) {
+    await writeFile(join(demoRoot, 'yarn.lock'), '');
+  }
+
+  await rewritePluginManifest(demoRoot, packageManager, tarballs, pnpmVersion);
+  await runSmokeStep(
+    rows,
+    `${packageManager} ${label} install`,
+    () => {
+      runCommand(
+        installCommand(packageManager),
+        packageManagerArgs(packageManager, yarnVersion),
+        demoRoot,
+        process.env,
+      );
+
+      return `installed ${label} dependencies from local tarballs`;
+    },
+  );
+};
+
 const installSvelteDemo = async (
   projectRoot: string,
   packageManager: PackageManager,
@@ -789,32 +839,8 @@ const installSvelteDemo = async (
   );
 
   const demoRoot = join(projectRoot, 'demo');
-  const yarnVersion = packageManager === 'yarn'
-    ? runCapture('yarn', ['--version'], demoRoot, process.env)
-    : undefined;
-  const pnpmVersion = packageManager === 'pnpm'
-    ? runCapture('pnpm', ['--version'], demoRoot, process.env)
-    : undefined;
 
-  if (yarnVersion !== undefined && yarnBerryNeedsLockBoundary(yarnVersion)) {
-    await writeFile(join(demoRoot, 'yarn.lock'), '');
-  }
-
-  await rewritePluginManifest(demoRoot, packageManager, tarballs, pnpmVersion);
-  await runSmokeStep(
-    rows,
-    `${packageManager} demo install`,
-    () => {
-      runCommand(
-        installCommand(packageManager),
-        packageManagerArgs(packageManager, yarnVersion),
-        demoRoot,
-        process.env,
-      );
-
-      return 'installed demo dependencies from local tarballs';
-    },
-  );
+  await installDemoPackages(demoRoot, 'demo', packageManager, tarballs, rows);
 
   await runSmokeStep(
     rows,
@@ -841,6 +867,73 @@ const installSvelteDemo = async (
       },
     );
   }
+};
+
+/**
+ * Creates an Angular plugin from the packed packages and packs it, as an author does. The probe imports what 0.8.0
+ * could not compile outside this repository: `@mndw/sdk/angular` (every new Angular plugin), `@mndw/ui-angular/forms`
+ * and `@angular/core/rxjs-interop`.
+ */
+const installAngularDemo = async (
+  projectRoot: string,
+  packageManager: PackageManager,
+  tarballs: TarballMap,
+  rows: SmokeRow[],
+): Promise<void> => {
+  await runSmokeStep(
+    rows,
+    'create Angular demo',
+    () => {
+      runCommand(
+        'npx',
+        ['mndw', 'create', 'demo-ng', '--framework', 'angular', '--no-install'],
+        projectRoot,
+        process.env,
+      );
+
+      return 'scaffolded demo-ng';
+    },
+  );
+
+  const demoRoot = join(projectRoot, 'demo-ng');
+  const manifest = await readJson(join(demoRoot, 'package.json'));
+  const angularRange = manifest.devDependencies?.['@angular/core'];
+
+  if (angularRange === undefined || manifest.devDependencies === undefined) {
+    throw new Error('demo-ng package.json has no @angular/core');
+  }
+
+  // The forms entry of @mndw/ui-angular needs @angular/forms, which the package lists as an optional peer.
+  manifest.devDependencies['@angular/forms'] = angularRange;
+
+  await writeFile(join(demoRoot, 'package.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+  await installDemoPackages(demoRoot, 'Angular demo', packageManager, tarballs, rows);
+  await writeFile(
+    join(demoRoot, 'src/ui-angular-probe.ts'),
+    'import {toObservable} from \'@angular/core/rxjs-interop\';\n'
+      + 'import {MndwTableDirective} from \'@mndw/ui-angular\';\n'
+      + 'import {MndwCheckedValueAccessor} from \'@mndw/ui-angular/forms\';\n\n'
+      + 'console.info(\'ui-angular probe\', toObservable, MndwTableDirective, MndwCheckedValueAccessor);\n',
+  );
+
+  const entry = join(demoRoot, 'src/index.ts');
+
+  await writeFile(entry, `${await readFile(entry, 'utf8')}\nimport './ui-angular-probe';\n`);
+  await runSmokeStep(
+    rows,
+    'mndw pack Angular demo',
+    async () => {
+      runCommand('mndw', ['pack', 'demo-ng'], projectRoot, smokeCliEnvironment(projectRoot));
+
+      const problem = angularBundleProblem(await readFile(join(demoRoot, 'dist/index.js'), 'utf8'));
+
+      if (problem !== undefined) {
+        throw new Error(problem);
+      }
+
+      return 'packed with @mndw/sdk/angular, @mndw/ui-angular and its forms entry';
+    },
+  );
 };
 
 const runGoBackendSmoke = async (projectRoot: string, rows: SmokeRow[]): Promise<void> => {
@@ -1026,6 +1119,7 @@ export async function runFreshProjectSmoke(options: {
     const tarballs = await installRootPackages(projectRoot, repositoryRoot, options.packageManager, rows);
 
     await installSvelteDemo(projectRoot, options.packageManager, tarballs, rows);
+    await installAngularDemo(projectRoot, options.packageManager, tarballs, rows);
     await runGoBackendSmoke(projectRoot, rows);
 
     const nativeSmokeEnabled = nativeBackendSmokeEnabled(process.env);

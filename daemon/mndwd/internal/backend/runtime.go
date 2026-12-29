@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
+	"strings"
 	"time"
 
 	"mndwd/internal/httpx"
@@ -51,6 +52,8 @@ type RuntimeConfig struct {
 	// services.EntwarePath, a device's. cmd/mndwd sets the developer's PATH under --dev, where children run on the
 	// developer's computer; a plugin never sets it.
 	ChildPath string
+	// RemoveCommand sets the limits of a plugin's removal script. Zero fields take the defaults.
+	RemoveCommand RemoveCommandConfig
 }
 
 type LifecycleEvent struct {
@@ -81,6 +84,9 @@ type Runtime struct {
 	activationGates   *ActivationGateRegistry
 	lifecycleObserver LifecycleObserver
 	hooks             runtimeTestHooks
+	removeCommand     RemoveCommandConfig
+	removeRuns        removeRuns
+	childPath         string
 }
 
 func (config RuntimeConfig) withDefaults() RuntimeConfig {
@@ -162,6 +168,8 @@ func NewRuntime(config RuntimeConfig) *Runtime {
 		pluginDataRoot:    config.PluginDataRoot,
 		activationGates:   config.ActivationGates,
 		lifecycleObserver: config.OnLifecycle,
+		removeCommand:     config.RemoveCommand,
+		childPath:         config.Exec.ChildPath,
 	}
 	runtime.supervisor.startDesired = runtime.executeDesiredStartup
 
@@ -177,7 +185,9 @@ func (r *Runtime) ReconcileCurrent(ctx context.Context, list func() []*registry.
 
 	for ctx.Err() == nil {
 		epoch := r.supervisor.reconcileEpochSnapshot()
-		specs := r.specsFor(list())
+		plugins := list()
+
+		specs := r.specsFor(plugins)
 
 		if r.reconcile(ctx, specs, epoch) {
 			return
@@ -314,12 +324,19 @@ func (r *Runtime) BeginPlatformMaintenance(ctx context.Context) error {
 func (r *Runtime) Shutdown(ctx context.Context) error {
 	r.supervisor.beginPlatformMaintenance()
 
+	// A removal script runs in its own session and would outlive the daemon, so it is ended here, at the same time
+	// as the services, and waited for within the same limit. With no script running this adds nothing.
+	scripts := r.removeRuns.stop()
 	pluginIDs := r.supervisor.runningPluginIDs()
 	err := r.supervisor.stopAll(ctx, core.ShutdownReasonStop)
 	if err == nil {
 		for _, pluginID := range pluginIDs {
 			r.lifecycleObserver(LifecycleEvent{Plugin: pluginID, State: LifecycleStopped, Reason: LifecycleReasonShutdown})
 		}
+	}
+
+	if scriptErr := waitRemoveRuns(ctx, scripts); scriptErr != nil {
+		err = errors.Join(err, scriptErr)
 	}
 
 	return err
@@ -334,7 +351,29 @@ func (r *Runtime) serviceSpec(plugin *registry.Plugin) (ServiceSpec, bool) {
 	spec.RCISessionSocket = persistentRCISocket(r.runtimeRoot, plugin)
 	spec.HistorySocket = historySocket(r.runtimeRoot, plugin)
 
+	if spec.Runtime == "" {
+		spec.EventsSocket = eventsSocket(r.runtimeRoot, plugin)
+	}
+
 	return spec, true
+}
+
+// eventsSocket is the private event socket path of a plugin with an events: grant, empty for any other plugin.
+func eventsSocket(runtimeRoot string, plugin *registry.Plugin) string {
+	for _, capability := range plugin.Manifest.Capabilities {
+		if !strings.HasPrefix(capability, "events:") {
+			continue
+		}
+
+		paths, err := NewRuntimePaths(runtimeRoot, plugin.Name)
+		if err != nil {
+			return ""
+		}
+
+		return paths.EventsSocket
+	}
+
+	return ""
 }
 
 func (r *Runtime) Now() time.Time { return r.now() }
@@ -365,14 +404,15 @@ func (r *Runtime) TryAcquireExec(pluginID string) (*Reservation, bool) {
 }
 
 // WaitExecIdle waits for the exec calls pluginID already runs, so a delete does not race their writes into the
-// plugin's data folder. It gives up after one exec timeout plus the kill grace, the longest a call can run, and
-// reports whether the plugin is idle. The caller holds the plugin's traffic gate, so no new call starts.
+// plugin's data folder. It gives up after one exec timeout plus the kill grace and output wait delay, the longest
+// a call can run, and reports whether the plugin is idle. The caller holds the plugin's traffic gate, so no new
+// call starts.
 func (r *Runtime) WaitExecIdle(ctx context.Context, pluginID string) bool {
 	if r.exec == nil {
 		return true
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, r.exec.cfg.Timeout+r.exec.cfg.KillGrace)
+	ctx, cancel := context.WithTimeout(ctx, r.exec.cfg.Timeout+r.exec.cfg.KillGrace+r.exec.cfg.OutputWaitDelay)
 
 	defer cancel()
 

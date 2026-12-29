@@ -18,10 +18,11 @@ function present(value: unknown): boolean {
   return value !== null && value !== undefined;
 }
 
-/** The Nodes tab rule: any wireless backhaul field marks a wireless link. */
+/** The Nodes tab rule: an access point or any wireless backhaul field marks a wireless link. */
 export function isWirelessBackhaul(backhaul: MwsBackhaul | null): boolean {
   return backhaul !== null
-    && (present(backhaul.mode) || present(backhaul.txrate) || present(backhaul.rssi) || present(backhaul.security));
+    && (present(backhaul.ap) || present(backhaul.mode) || present(backhaul.txrate) || present(backhaul.rssi)
+      || present(backhaul.security));
 }
 
 export function edgeType(node: MwsNode): 'wired' | 'wireless' {
@@ -30,7 +31,7 @@ export function edgeType(node: MwsNode): 'wired' | 'wireless' {
 
 /** The radio a wireless backhaul runs on; Keenetic names sub-interfaces after their radio. */
 export function backhaulRadio(backhaul: MwsBackhaul | null): 'WifiMaster0' | 'WifiMaster1' | null {
-  const radio = backhaul?.ap ?? backhaul?.uplink ?? null;
+  const radio = backhaul?.ap ?? null;
 
   if (radio === null) {
     return null;

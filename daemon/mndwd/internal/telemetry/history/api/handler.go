@@ -15,7 +15,7 @@ import (
 	"strings"
 	"time"
 
-	"mndw.local/contracts/manifest"
+	"github.com/eralde/mndw/daemon/contracts-go/manifest"
 	"mndwd/internal/httpx"
 	"mndwd/internal/telemetry/history/agg"
 	"mndwd/internal/telemetry/history/store"

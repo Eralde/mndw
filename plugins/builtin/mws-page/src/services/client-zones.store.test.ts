@@ -128,4 +128,16 @@ describe('ClientZonesStore', () => {
     expect(query).toHaveBeenCalledTimes(2);
     expect(store.zones().entries.size).toBe(2);
   });
+
+  it('shows what a write stored for one client at once, and drops the mark when the client may use every node', async () => {
+    const store = makeStore();
+
+    store.refresh();
+    await settle();
+    store.remember('02:7D:4A:91:C3:99', ['11111111-aaaa-4bbb-8ccc-000000000002']);
+    store.remember('02:7d:4a:91:c3:43', []);
+
+    expect([...store.zones().entries.keys()]).toEqual(['02:7d:4a:91:c3:44', '02:7d:4a:91:c3:99']);
+    expect(store.zones().controllerCid).toBe('11111111-aaaa-4bbb-8ccc-0000000000c0');
+  });
 });

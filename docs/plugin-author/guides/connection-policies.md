@@ -67,7 +67,9 @@ shared with other callers and is not canceled for them.
 - `create`: label, multipath, auto-include, and ordered members for a new policy.
 - `update`: policy id and any changed label, multipath, auto-include, or members.
 - `delete`: policy id. The device moves clients and segments that use it to the default policy.
-- `bind-host`: client MAC and choice.
+- `bind-host`: client MAC and choice. A `policy`, `permit` or `deny` choice also removes the schedule the client had
+  ("internet by schedule" in `domain.clients`), as the native client dialog does. `conform` leaves a stored schedule alone. `domain.policies` shows a scheduled client as
+  `permit`: a page that sends the choice it shows removes the schedule.
 - `bind-segment`: segment id and choice. A segment cannot use the `conform` choice.
 
 Choices are `{kind: 'policy', id}`, `{kind: 'permit'}` for the default policy, `{kind: 'deny'}` for no internet, and

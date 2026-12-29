@@ -34,7 +34,7 @@ vi.mock('node:fs', async (importOriginal) => {
 
 import {CliError} from './errors.js';
 import {checkNimToolchain} from './nim-backend-build.js';
-import {packExamplePlugins, packPlugin} from './pack.js';
+import {buildPluginStyles, packExamplePlugins, packPlugin} from './pack.js';
 import {parsePackedPluginArtifact} from './packed-plugin-artifact.js';
 import {readPluginPackage} from './plugin-package.js';
 import {checkZigToolchain} from './zig-toolchain.js';
@@ -616,7 +616,7 @@ describe('packPlugin', () => {
     expect(css).toContain('  color: red;');
   });
 
-  it('stages a module worker emitted alongside the main bundle', async () => {
+  it('bundles shared packages into a module worker emitted alongside the main bundle', async () => {
     scaffold(
       dir,
       {
@@ -625,7 +625,9 @@ describe('packPlugin', () => {
           + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
         files: {
           'src/ticker.worker.ts': '/*! worker license */\n// /Users/build-machine/plugin/ticker.worker.ts\n'
-            + 'self.postMessage("tick");\n',
+            + 'import {of} from "rxjs";\n'
+            + 'import {ajax} from "rxjs/ajax";\n'
+            + 'self.postMessage([of("tick"), typeof ajax]);\n',
         },
       },
     );
@@ -635,6 +637,9 @@ describe('packPlugin', () => {
     const jsFiles = readdirSync(join(dir, 'dist')).filter((file) => file.endsWith('.js'));
     const workerFile = jsFiles.find((file) => file !== 'index.js');
     const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+    const lock = JSON.parse(readFileSync(join(dir, 'dist', 'mndw.lock.json'), 'utf8')) as {
+      sharedDependencies: Record<string, string>;
+    };
 
     expect(jsFiles).toHaveLength(2);
     expect(jsFiles).toContain('ticker.worker.js');
@@ -649,6 +654,30 @@ describe('packPlugin', () => {
     expect(workerBundle).toContain('postMessage');
     expect(workerBundle).not.toContain('/Users/build-machine');
     expect(workerBundle).toContain('/*! worker license */');
+    expect(workerBundle).not.toMatch(/(?:from|import)\s*["']rxjs(?:\/ajax)?["']/u);
+    expect(lock.sharedDependencies).toEqual({});
+  });
+
+  it('warns about blocked scripts in a worker bundle without failing the pack', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'worker-eval-widget'}),
+        index: 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/ticker.worker.ts': 'self.postMessage(eval("1"));\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([
+      'src/ticker.worker.ts uses eval or new Function: mndw blocks it in the browser. '
+      + 'If the plugin runs this code, it will fail.',
+    ]);
+    expect(existsSync(join(dir, 'dist', 'ticker.worker.js'))).toBe(true);
   });
 
   it('keeps the host-managed ticker worker out of the plugin bundle', async () => {
@@ -724,12 +753,16 @@ describe('packPlugin', () => {
     expect(result.framework).toBe('vue');
 
     const js = readFileSync(join(result.outDir, 'index.js'), 'utf8');
+    const lock = JSON.parse(readFileSync(join(result.outDir, 'mndw.lock.json'), 'utf8')) as {
+      sharedDependencies: Record<string, string>;
+    };
 
     expect(js).toMatch(/from\s*["']vue["']/);
     expect(js).not.toContain(dir);
     expect(js).not.toMatch(/resolveComponent\(["']mndw-(?:segmented|segment)["']\)/);
     expect(existsSync(join(result.outDir, 'index.css'))).toBe(true);
     expect(readFileSync(join(result.outDir, 'index.css'), 'utf8')).toMatch(/color:\s*red/);
+    expect(Object.keys(lock.sharedDependencies)).toEqual(['vue']);
   });
 
   it.skipIf(skipSlowTests)(
@@ -748,6 +781,115 @@ describe('packPlugin', () => {
       expect(js).toMatch(/from\s*["']d3["']/);
       expect(js).toMatch(/\.b\[_ngcontent-%COMP%\]\s*\{\s*color:\s*red/);
       expect(existsSync(join(result.outDir, 'index.css'))).toBe(false);
+    },
+  );
+
+  const scaffoldWorkspaceUiAngularPlugin = (stubbedPaths: boolean): void => {
+    const uiAngularDir = resolve(import.meta.dirname, '../../../frontend/ui-angular');
+    const d3TypesDir = resolve(import.meta.dirname, '../../../plugins/builtin/mws-page/node_modules/@types/d3');
+    const angularFormsDir = resolve(import.meta.dirname, '../../../frontend/ui-angular/node_modules/@angular/forms');
+    const uiTypesDir = join(dir, 'test-types');
+    const uiImports = 'import {AppComponent} from "./app.component";\n'
+      + 'import {MndwScrollbarDirective} from "@mndw/ui-angular";\n'
+      + 'import {MndwCheckedValueAccessor} from "@mndw/ui-angular/forms";\n'
+      + 'export const createInstance = () => ({unmount() {}, AppComponent, directives: '
+      + '[MndwScrollbarDirective, MndwCheckedValueAccessor]});\n';
+    const files = angularPluginFiles({
+      'src/app.component.ts': 'import {Component} from "@angular/core";\n'
+        + '@Component({selector: "x-root", standalone: true, template: "<div></div>"})\n'
+        + 'export class AppComponent {}\n',
+      'src/index.ts': uiImports,
+      'src/index.prod.ts': uiImports,
+    });
+    const tsconfigJson = files['tsconfig.json'];
+
+    if (tsconfigJson === undefined) {
+      throw new Error('Angular test fixture has no tsconfig.json');
+    }
+
+    const tsconfig = JSON.parse(tsconfigJson) as {compilerOptions: Record<string, unknown>};
+
+    tsconfig.compilerOptions.strict = true;
+
+    if (stubbedPaths) {
+      tsconfig.compilerOptions.paths = {'@mndw/ui-angular': [join(uiTypesDir, 'index.d.ts')]};
+    }
+
+    files['tsconfig.json'] = JSON.stringify(tsconfig);
+
+    scaffold(dir, {manifest: widgetManifest({name: 'ng-ui-angular-widget'}), files});
+
+    if (stubbedPaths) {
+      mkdirSync(uiTypesDir, {recursive: true});
+      writeFileSync(join(uiTypesDir, 'index.d.ts'), 'export declare class MndwScrollbarDirective {}\n');
+    }
+
+    mkdirSync(join(dir, 'node_modules/@mndw'), {recursive: true});
+    mkdirSync(join(dir, 'node_modules/@types'), {recursive: true});
+    mkdirSync(join(dir, 'node_modules/@angular'), {recursive: true});
+    symlinkSync(uiAngularDir, join(dir, 'node_modules/@mndw/ui-angular'), 'dir');
+    symlinkSync(d3TypesDir, join(dir, 'node_modules/@types/d3'), 'dir');
+    symlinkSync(angularFormsDir, join(dir, 'node_modules/@angular/forms'), 'dir');
+  };
+
+  it('AOT-compiles workspace UI Angular directives before bundling them', async () => {
+    scaffoldWorkspaceUiAngularPlugin(false);
+
+    const result = await packPlugin(dir);
+    const js = readFileSync(join(result.outDir, 'index.js'), 'utf8');
+
+    expect(result.framework).toBe('angular');
+    expect(js).toMatch(/(?:ɵ|\\u0275){2}defineDirective/);
+    expect(js).toMatch(/\["",\s*"mndwScrollbar",\s*""\]/);
+    expect(js).toMatch(/(?:ɵ|\\u0275){2}defineComponent/);
+    expect(js).not.toMatch(/(?:ɵ|\\u0275){2}ngDeclare/);
+    expect(js).not.toMatch(/\w+\(\{\s*(?:selector|providedIn|bootstrap|declarations|pipes|imports)\s*:/);
+    expect(js).not.toMatch(/\w+\(\{\s*name\s*:[^}]*\bpure\s*:/);
+  });
+
+  it('fails instead of bundling workspace UI Angular sources the compiler did not emit', async () => {
+    scaffoldWorkspaceUiAngularPlugin(true);
+
+    await expect(packPlugin(dir)).rejects.toThrow(/Angular compilation produced no output for .*ui-angular/);
+  });
+
+  it.skipIf(skipSlowTests)(
+    'finishes the partial declarations of an Angular library the plugin bundles and keeps its browser field',
+    async () => {
+      scaffold(
+        dir,
+        {
+          manifest: widgetManifest({name: 'ng-widget'}),
+          files: angularPluginFiles({
+            'src/index.prod.ts': 'import {LibService} from "ng-lib";\n'
+              + 'import {AppComponent} from "./app.component";\n'
+              + 'export const createInstance = () => { void LibService; void AppComponent; return {unmount() {}}; };\n',
+            'node_modules/ng-lib/package.json': JSON.stringify({
+              name: 'ng-lib',
+              type: 'module',
+              module: 'index.mjs',
+              types: 'index.d.ts',
+              browser: {'./node-only.mjs': false},
+            }),
+            'node_modules/ng-lib/node-only.mjs': 'export const marker = "NODE_ONLY_MARKER";\n',
+            'node_modules/ng-lib/index.d.ts': 'export declare class LibService {}\n',
+            'node_modules/ng-lib/index.mjs': 'import * as i0 from "@angular/core";\n'
+              + 'import * as nodeOnly from "./node-only.mjs";\n'
+              + 'export class LibService {}\n'
+              + 'LibService.nodeOnly = nodeOnly.marker;\n'
+              + 'LibService.ɵfac = i0.ɵɵngDeclareFactory({minVersion: "12.0.0", version: "21.2.18", ngImport: i0, '
+              + 'type: LibService, deps: [], target: i0.ɵɵFactoryTarget.Injectable});\n',
+          }),
+        },
+      );
+
+      const result = await packPlugin(dir);
+      const js = readFileSync(join(result.outDir, 'index.js'), 'utf8');
+
+      expect(js).toMatch(/(?:ɵ|\\u0275)fac=function/);
+      expect(js).not.toContain('ngDeclare');
+      // A file the library's `browser` field turns off stays empty: the linker must not supply its contents.
+      expect(js).not.toContain('NODE_ONLY_MARKER');
     },
   );
 
@@ -771,7 +913,7 @@ describe('packPlugin', () => {
     },
   );
 
-  it('stamps a version-1 mndw.lock.json alongside the bundle', async () => {
+  it('stamps a version-1 mndw.lock.json with no shared deps when the bundle imports none', async () => {
     scaffold(
       dir,
       {
@@ -794,23 +936,134 @@ describe('packPlugin', () => {
     expect(lock.plugin).toEqual({name: 'locked-widget', version: '2.5.0'});
     expect(lock.framework).toBe('vanilla');
     expect(typeof lock.sdkVersion).toBe('string');
-    expect(lock.sharedDependencies.rxjs).toBe('7.8.2');
+    expect(lock.sharedDependencies).toEqual({});
   });
 
-  it('packs a plugin that imports a shared dependency, keeping it external', async () => {
+  it('packs a plugin that imports one shared dependency, lists only it in the lock, and keeps it external', async () => {
     scaffold(
       dir,
       {
         manifest: widgetManifest({name: 'rxjs-widget'}),
-        index: 'import {of} from "rxjs";\nexport const createInstance = () => ({unmount() {}, stream: of(1)});\n',
+        index: 'import type {GeoPermissibleObjects} from "d3";\n'
+          + 'import {of} from "rxjs";\n'
+          + 'export const createInstance = () => ({unmount() {}, stream: of(1)});\n',
       },
     );
 
     await packPlugin(dir);
 
     const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+    const lock = JSON.parse(readFileSync(join(dir, 'dist', 'mndw.lock.json'), 'utf8')) as {
+      sharedDependencies: Record<string, string>;
+    };
 
     expect(bundle).toMatch(/from\s*"rxjs"/);
+    expect(lock.sharedDependencies).toEqual({rxjs: '7.8.2'});
+  });
+
+  it('refuses a static import of an unprovided shared subpath before writing output', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'import {ajax} from "rxjs/ajax";\n'
+          + 'export const createInstance = () => ({unmount() {}, ajax});\n',
+      },
+    );
+
+    const error = await packPlugin(dir).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as Error).message).toBe(
+      'Plugin will not load:\n  src/index.ts imports rxjs/ajax: the host does not provide this entry, so the plugin will not load. '
+        + 'The host provides only rxjs and rxjs/operators of this package: import from there, or do without it.',
+    );
+    expect(existsSync(join(dir, 'dist'))).toBe(false);
+  });
+
+  it('rejects an unprovided shared subpath during validation', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'import {ajax} from "rxjs/ajax";\n'
+          + 'export const createInstance = () => ({unmount() {}, ajax});\n',
+      },
+    );
+
+    await expect(buildPluginStyles(dir)).rejects.toThrow(
+      'Plugin will not load:\n  src/index.ts imports rxjs/ajax: the host does not provide this entry, so the plugin will not load. '
+        + 'The host provides only rxjs and rxjs/operators of this package: import from there, or do without it.',
+    );
+  });
+
+  it('warns about an optional require() in a worker bundle without failing the pack', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'worker-require-widget'}),
+        index: 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/ticker.worker.ts': 'try { require("left-pad"); } catch {}\nself.postMessage("tick");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([
+      'src/ticker.worker.ts requires left-pad: browsers have no require(), so this code fails if it runs. '
+      + 'Use an import statement instead.',
+    ]);
+    expect(existsSync(join(dir, 'dist', 'ticker.worker.js'))).toBe(true);
+  });
+
+  it('reports a worker build failure as one build error', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'worker-error-widget'}),
+        index: 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/ticker.worker.ts': 'import "missing-worker-package";\nself.postMessage("tick");\n',
+        },
+      },
+    );
+
+    const error = await packPlugin(dir).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as Error).message).toMatch(
+      /^Build failed:\n {2}.*ticker\.worker\.ts:\d+:\d+: Could not resolve "missing-worker-package"/u,
+    );
+    expect((error as Error).message).not.toMatch(/\bat\s+.+\(.+:\d+:\d+\)/u);
+  });
+
+  it('warns about blocked scripts without failing the pack', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'blocked-widget'}),
+        index: 'import {run} from "evil-lib";\nimport "https://cdn.example.com/x.js";\n'
+          + 'export const createInstance = () => ({unmount() {}, result: run("1")});\n',
+        files: {
+          'node_modules/evil-lib/package.json': JSON.stringify({name: 'evil-lib', main: 'index.js'}),
+          'node_modules/evil-lib/index.js': 'export const run = (code) => eval(code);\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([
+      'evil-lib uses eval or new Function: mndw blocks it in the browser. '
+      + 'If the plugin runs this code, it will fail.',
+      'src/index.ts imports https://cdn.example.com/x.js: mndw blocks scripts from other sites. '
+      + 'Install the package and bundle it.',
+    ]);
+    expect(existsSync(join(dir, 'dist', 'index.js'))).toBe(true);
   });
 
   it('writes the bundle at a nested manifest entry path', async () => {

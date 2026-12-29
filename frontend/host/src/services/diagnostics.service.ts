@@ -1,7 +1,9 @@
+import {cspViolationLog} from './csp-violations.js';
 import {fetchWithDeadline} from './pristine-fetch.js';
 import {HostApiError, type RestClientOptions, createRestClient} from './rest.js';
 
 const MAX_FAILURE_TEXT = 4096;
+const CSP_SECTION_TITLE = 'browser content security policy violations';
 
 const ENDPOINTS = [
   {title: 'mndwd diagnostics', path: '/api/mndw/diagnostics/export', method: 'POST'},
@@ -59,6 +61,7 @@ export interface DiagnosticsDependencies {
   request: RequestFn;
   now: () => Date;
   browser: DownloadBrowser;
+  cspViolations?: () => unknown;
 }
 
 const defaultBrowser: DownloadBrowser = {
@@ -119,6 +122,12 @@ export async function downloadDiagnostics(
     return {title: endpoint.title, error: errorMessage(result.reason)};
   });
 
+  // Read from the page itself: no request, and the section is printed when empty, so "nothing was blocked" shows.
+  sections.push({
+    title: CSP_SECTION_TITLE,
+    value: (dependencies.cspViolations ?? (() => cspViolationLog.snapshot()))(),
+  });
+
   const generatedAt = dependencies.now();
   const report = formatDiagnosticsReport(sections, generatedAt);
   const blob = new Blob([report], {type: 'text/plain;charset=utf-8'});
@@ -157,7 +166,8 @@ export function formatDiagnosticsReport(
     lines.push(`## ${section.title}`);
 
     if (section.error !== undefined) {
-      lines.push(`request failed: ${redactText(limitText(section.error))}`);
+      // Hide secrets before cutting: a cut inside a credential would leave its start readable.
+      lines.push(`request failed: ${limitText(redactText(section.error))}`);
     } else {
       const formatted = JSON.stringify(section.value, redactJSONValue, 2);
 
@@ -174,10 +184,10 @@ export function formatDiagnosticsReport(
 
 function errorMessage(error: unknown): string {
   if (error instanceof Error) {
-    return limitText(error.message);
+    return error.message;
   }
 
-  return limitText(String(error));
+  return String(error);
 }
 
 function limitText(value: string): string {

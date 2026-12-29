@@ -46,6 +46,7 @@ type script struct {
 	IgnoreEOF                    bool          `json:"ignoreEOF"`
 	IgnorePing                   bool          `json:"ignorePing"`
 	IgnoreShutdown               bool          `json:"ignoreShutdown"`
+	ShutdownExitCode             int           `json:"shutdownExitCode"`
 	IgnoreDiagnostics            bool          `json:"ignoreDiagnostics"`
 	UnknownType                  bool          `json:"unknownType"`
 	UnknownOp                    bool          `json:"unknownOp"`
@@ -524,6 +525,10 @@ func run(scriptPath string) error {
 
 		if header.Type == "shutdown" {
 			state.record(map[string]any{"type": "shutdown", "deadlineMs": rawInt(value.Header, "deadlineMs")})
+
+			if behavior.ShutdownExitCode != 0 {
+				os.Exit(behavior.ShutdownExitCode)
+			}
 
 			if behavior.StopProcessOnShutdown && state.processSID != 0 {
 				state.nextCallID++

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os/exec"
 	"slices"
 	"sync"
 	"time"
@@ -185,7 +186,7 @@ func (s *Supervisor) stopService(run *operationRun) error {
 		return errSuperseded
 	}
 
-	return s.stopServiceWithReason(run, shutdownReasonForLifecycle(run.op, run.targetIntent))
+	return s.stopServiceWithReason(run, run.shutdownReason)
 }
 
 func (s *Supervisor) stopServiceWithReason(run *operationRun, reason core.ShutdownReason) error {
@@ -201,7 +202,14 @@ func (s *Supervisor) stopServiceWithReason(run *operationRun, reason core.Shutdo
 
 	s.unlock()
 
-	stopCtx, cancel := context.WithTimeout(run.ctx, s.cfg.StopTimeout)
+	stopTimeout := s.stopTimeoutFor(run.name, reason)
+	stopContextTimeout := stopTimeout
+
+	if reason == core.ShutdownReasonRemove {
+		stopContextTimeout += s.cfg.FinalReapTimeout
+	}
+
+	stopCtx, cancel := context.WithTimeout(run.ctx, stopContextTimeout)
 
 	defer cancel()
 
@@ -212,6 +220,74 @@ func (s *Supervisor) stopServiceWithReason(run *operationRun, reason core.Shutdo
 	}
 
 	return s.stopProcessWithReason(stopCtx, run.name, kind, reason)
+}
+
+func (s *Supervisor) stopServiceForRemovalRun(run *operationRun) (CleanupResult, error) {
+	if run == nil || !s.isCurrent(run) {
+		return CleanupResult{}, errSuperseded
+	}
+
+	s.mu.Lock()
+
+	savedResult := run.interruptedCleanup
+	savedErr := run.interruptedCleanupErr
+	run.interruptedCleanup = nil
+	run.interruptedCleanupErr = nil
+
+	s.unlock()
+
+	if savedResult != nil {
+		if errors.Is(savedErr, ErrServiceDidNotExit) {
+			return *savedResult, savedErr
+		}
+
+		return *savedResult, nil
+	}
+
+	reason := run.shutdownReason
+	err := s.stopServiceWithReason(run, reason)
+	result := cleanupResultForStop(reason, err)
+
+	if errors.Is(err, ErrServiceDidNotExit) {
+		return result, err
+	}
+
+	return result, nil
+}
+
+func cleanupResultForStop(reason core.ShutdownReason, err error) CleanupResult {
+	if reason == core.ShutdownReasonDisable {
+		return CleanupResult{Status: CleanupKept, Err: err}
+	}
+
+	if errors.Is(err, context.DeadlineExceeded) {
+		return CleanupResult{Status: CleanupTimeout, Err: err}
+	}
+
+	if err != nil {
+		return CleanupResult{Status: CleanupFailed, Err: err}
+	}
+
+	return CleanupResult{Status: CleanupDone}
+}
+
+func (s *Supervisor) stopTimeoutFor(pluginID string, reason core.ShutdownReason) time.Duration {
+	if reason != core.ShutdownReasonRemove {
+		return s.cfg.StopTimeout
+	}
+
+	s.mu.Lock()
+
+	record := s.serviceRecordLocked(pluginID)
+	hosted := record != nil && record.service.spec.Runtime != ""
+
+	s.unlock()
+
+	if hosted {
+		return s.cfg.RemovalStopTimeout
+	}
+
+	return s.cfg.StandaloneRemovalStopTimeout
 }
 
 func (s *Supervisor) stopProcess(ctx context.Context, pluginID string, kind stopKind) error {
@@ -238,6 +314,8 @@ func (s *Supervisor) stopProcessWithReapWait(
 	waitForReap processReapWait,
 	reason core.ShutdownReason,
 ) error {
+	stopTimeout := s.stopTimeoutFor(pluginID, reason)
+
 	for {
 		s.mu.Lock()
 
@@ -293,6 +371,7 @@ func (s *Supervisor) stopProcessWithReapWait(
 		}
 
 		process, paths := record.service.process(), record.service.paths
+		hosted := record.service.spec.Runtime != ""
 		restartCount := record.service.status.RestartCount
 		stop := &stopState{done: make(chan struct{}), kind: kind}
 		record.service.stop = stop
@@ -319,7 +398,7 @@ func (s *Supervisor) stopProcessWithReapWait(
 				_ = process.handle.Terminate()
 			}
 
-			exited, waitErr := waitForProcessExitContext(ctx, process.exit.done, s.cfg.StopTimeout)
+			exited, waitErr := waitForProcessExitContext(ctx, process.exit.done, stopTimeout)
 			reaped = exited
 
 			if waitErr != nil {
@@ -327,6 +406,10 @@ func (s *Supervisor) stopProcessWithReapWait(
 			}
 
 			if !exited {
+				if reason == core.ShutdownReasonRemove {
+					stopErr = errors.Join(stopErr, ErrCleanupTimeout)
+				}
+
 				if process.handle != nil {
 					_ = process.handle.Kill()
 				}
@@ -340,11 +423,21 @@ func (s *Supervisor) stopProcessWithReapWait(
 				}
 
 				if !reaped {
-					stopErr = errors.Join(stopErr, fmt.Errorf("service %q did not exit after kill", pluginID))
+					stopErr = errors.Join(stopErr, fmt.Errorf("service %q %w", pluginID, ErrServiceDidNotExit))
 
 					if process.handle != nil {
 						s.cfg.Logger.Warn("service did not exit after kill", "plugin", pluginID, "pid", process.handle.Pid())
 					}
+				}
+			}
+
+			if reaped && reason == core.ShutdownReasonRemove && process.exit.err != nil {
+				var exitErr *exec.ExitError
+
+				if hosted && errors.As(process.exit.err, &exitErr) && exitErr.ExitCode() == 124 {
+					stopErr = errors.Join(stopErr, ErrCleanupTimeout)
+				} else {
+					stopErr = errors.Join(stopErr, process.exit.err)
 				}
 			}
 		}

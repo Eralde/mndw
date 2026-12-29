@@ -43,3 +43,35 @@ func TestReadPluginFileBoundsPlainAndGzipReads(t *testing.T) {
 		})
 	}
 }
+
+// The host asks for index.css only when the list entry says the plugin has one, so a gzip-only stylesheet must
+// count and a directory of that name must not.
+func TestPluginHasFile(t *testing.T) {
+	plain := t.TempDir()
+	gzipOnly := t.TempDir()
+	directory := t.TempDir()
+
+	if err := os.WriteFile(filepath.Join(plain, "index.css"), []byte("body{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	writeGzipFile(t, filepath.Join(gzipOnly, "index.css.gz"), "body{}")
+
+	if err := os.Mkdir(filepath.Join(directory, "index.css"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for name, tc := range map[string]struct {
+		dir  string
+		want bool
+	}{
+		"plain":     {dir: plain, want: true},
+		"gzip only": {dir: gzipOnly, want: true},
+		"directory": {dir: directory, want: false},
+		"missing":   {dir: t.TempDir(), want: false},
+	} {
+		if got := pluginHasFile(tc.dir, "index.css"); got != tc.want {
+			t.Errorf("%s: pluginHasFile() = %v, want %v", name, got, tc.want)
+		}
+	}
+}

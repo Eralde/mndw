@@ -16,7 +16,7 @@ import (
 
 	"github.com/coder/websocket"
 
-	contractprotocol "mndw.local/contracts/protocol"
+	contractprotocol "github.com/eralde/mndw/daemon/contracts-go/protocol"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
 	"mndwd/internal/pluginhost/services"

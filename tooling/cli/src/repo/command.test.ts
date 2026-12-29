@@ -1,4 +1,5 @@
-import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {PassThrough} from 'node:stream';
@@ -47,6 +48,37 @@ async function runCommand(
   await program.parseAsync(['node', 'mndw', ...args], {from: 'node'});
 }
 
+function publishArgs(root: string, keyFile: string, extra: readonly string[]): string[] {
+  return [
+    'repo',
+    'publish',
+    '--site',
+    root,
+    '--key',
+    keyFile,
+    '--public-key',
+    TEST_PUBLIC,
+    '--refresh',
+    ...extra,
+  ];
+}
+
+async function writePublishedRepository(root: string, keyFile: string, index: Buffer): Promise<void> {
+  const encryptedKey = await encryptRepositorySecretKey(TEST_SECRET, 'unused-passphrase');
+
+  writeFileSync(
+    join(root, 'mndw-repo.json'),
+    JSON.stringify({
+      name: 'Command test repository',
+      homepage: 'https://example.org/plugins/',
+      plugins: {},
+    }),
+  );
+  writeFileSync(join(root, 'index.json'), index);
+  writeFileSync(join(root, 'index.json.sig'), signUsignMessage(index, TEST_SECRET));
+  writeFileSync(keyFile, encryptedKey);
+}
+
 function emptyIndex(expiresAt = '2027-06-18T10:00:00Z'): Buffer {
   return Buffer.from(JSON.stringify({
     formatVersion: 1,
@@ -56,6 +88,41 @@ function emptyIndex(expiresAt = '2027-06-18T10:00:00Z'): Buffer {
     expiresAt,
     revokedKeys: [],
     plugins: [],
+  }));
+}
+
+function versionIndex(archivePath: string, archiveBytes: Buffer, yanked = false): Buffer {
+  return Buffer.from(JSON.stringify({
+    formatVersion: 1,
+    repository: {name: 'Command test repository', homepage: 'https://example.org/plugins/'},
+    serial: 1,
+    generatedAt: '2026-12-20T10:00:00Z',
+    expiresAt: '2027-06-18T10:00:00Z',
+    revokedKeys: [],
+    plugins: [{
+      name: 'sample-widget',
+      author: {id: 'a-test', name: 'Test author'},
+      source: 'https://example.org/source',
+      license: 'MIT',
+      versions: [{
+        version: '1.0.0',
+        mndw: '0.7',
+        publishedAt: '2026-12-20T10:00:00Z',
+        sourceCommit: '0123456789abcdef0123456789abcdef01234567',
+        manifest: {manifestVersion: 1, name: 'sample-widget', version: '1.0.0'},
+        texts: {en: {label: 'Sample'}, ru: {label: 'Пример'}},
+        archives: {
+          any: {
+            path: archivePath,
+            size: archiveBytes.length,
+            sha256: createHash('sha256')
+              .update(archiveBytes)
+              .digest('hex'),
+          },
+        },
+        ...(yanked ? {yanked: {reason: 'Withdrawn release', security: true}} : {}),
+      }],
+    }],
   }));
 }
 
@@ -71,7 +138,7 @@ afterEach(() => {
 });
 
 describe('repository command registration', () => {
-  test('registers entry and publish with a required public key path', () => {
+  test('registers entry, publish, and yank with the required key arguments', () => {
     const program = new Command();
 
     program.name('mndw');
@@ -80,12 +147,28 @@ describe('repository command registration', () => {
     const repo = program.commands.find((command) => command.name() === 'repo');
     const entry = repo?.commands.find((command) => command.name() === 'entry');
     const publish = repo?.commands.find((command) => command.name() === 'publish');
+    const yank = repo?.commands.find((command) => command.name() === 'yank');
 
     expect(entry).toBeDefined();
     expect(publish?.options.map((option) => option.long)).toContain('--public-key');
     expect(publish?.options.find((option) => option.long === '--public-key')?.mandatory).toBe(true);
+    expect(publish?.options.map((option) => option.long)).toContain('--previous-public-key');
+    expect(publish?.options.map((option) => option.long)).toContain('--revoke');
+    expect(publish?.options.find((option) => option.long === '--revoke')?.description)
+      .toBe('add a signing key id to the revocation list (repeatable)');
     expect(publish?.options.find((option) => option.long === '--refresh')?.description)
       .toBe('re-sign the same content with a new serial and new index dates');
+    expect(yank?.usage()).toContain('<name> <version>');
+    expect(yank?.options.map((option) => option.long)).toEqual([
+      '--site',
+      '--key',
+      '--public-key',
+      '--reason',
+      '--security',
+    ]);
+    expect(yank?.options.filter((option) => option.long !== '--security').every((option) => option.mandatory)).toBe(
+      true,
+    );
   });
 });
 
@@ -122,9 +205,31 @@ describe('repository commands', () => {
     await runCommand(['repo', 'verify', root, '--key', TEST_PUBLIC]);
 
     expect(output.mock.calls.map(([chunk]) => String(chunk)).join(''))
-      .toContain('Verified Command test repository: key 7af2c35dafbd16ba, 0 plugins, 0 versions, 0 archives');
+      .toBe('Verified Command test repository: key 7af2c35dafbd16ba, 0 plugins, 0 versions, 0 archives\n');
   });
+});
 
+describe('repository verify command output', () => {
+  test('verify reports missing archives from withdrawn versions', async () => {
+    const root = tempDirectory();
+    const index = versionIndex(
+      'archives/sample-widget/1.0.0/sample-widget-1.0.0-any.zip',
+      Buffer.from('archive'),
+      true,
+    );
+    const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+
+    writeFileSync(join(root, 'index.json'), index);
+    writeFileSync(join(root, 'index.json.sig'), signUsignMessage(index, TEST_SECRET));
+
+    await runCommand(['repo', 'verify', root, '--key', TEST_PUBLIC]);
+
+    expect(output.mock.calls.map(([chunk]) => String(chunk)).join(''))
+      .toContain('1 archives, 1 archive missing from withdrawn versions');
+  });
+});
+
+describe('repository commands', () => {
   test('warns on stderr and succeeds when the repository index has expired', async () => {
     const root = tempDirectory();
     const index = emptyIndex('2000-01-01T00:00:00Z');
@@ -161,7 +266,103 @@ describe('repository commands', () => {
   });
 });
 
+describe('repository yank command', () => {
+  test('repo yank publishes the requested version with the security flag', async () => {
+    const root = tempDirectory();
+    const keyFile = join(root, 'K1.json');
+    const archivePath = 'archives/sample-widget/1.0.0/sample-widget-1.0.0-any.zip';
+    const archive = Buffer.from('published archive');
+    const archiveFile = join(root, archivePath);
+    const input = new PassThrough();
+
+    await writePublishedRepository(root, keyFile, versionIndex(archivePath, archive));
+    mkdirSync(join(root, 'archives', 'sample-widget', '1.0.0'), {recursive: true});
+    writeFileSync(archiveFile, archive);
+    vi.stubEnv('MNDW_REPO_PASSPHRASE', 'unused-passphrase');
+
+    const command = runCommand(
+      [
+        'repo',
+        'yank',
+        '--site',
+        root,
+        '--key',
+        keyFile,
+        '--public-key',
+        TEST_PUBLIC,
+        'sample-widget',
+        '1.0.0',
+        '--reason',
+        'Archive exposed a token',
+        '--security',
+      ],
+      {input},
+    );
+
+    input.write('y\n');
+
+    await command;
+
+    const index = JSON.parse(readFileSync(join(root, 'index.json'), 'utf8')) as {
+      plugins: Array<{versions: Array<{yanked?: {reason: string; security: boolean}}>}>;
+    };
+
+    expect(index.plugins[0]?.versions[0]?.yanked).toEqual({reason: 'Archive exposed a token', security: true});
+  });
+});
+
+describe('repository command options', () => {
+  test('rejects key-rotation options on repo yank', async () => {
+    const root = tempDirectory();
+
+    await expect(runCommand([
+      'repo',
+      'yank',
+      'sample-widget',
+      '1.0.0',
+      '--site',
+      root,
+      '--key',
+      join(root, 'K1.json'),
+      '--public-key',
+      TEST_PUBLIC,
+      '--reason',
+      'Unsupported release',
+      '--previous-public-key',
+      TEST_PUBLIC,
+    ])).rejects.toThrow('unknown option');
+  });
+});
+
 describe('repository publish prompt', () => {
+  test('collects each repeated --revoke option in the change list', async () => {
+    const root = tempDirectory();
+    const index = emptyIndex();
+    const keyFile = join(root, 'K1.json');
+    const stdout = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    const input = new PassThrough();
+
+    await writePublishedRepository(root, keyFile, index);
+
+    input.end();
+
+    await runCommand(
+      publishArgs(
+        root,
+        keyFile,
+        ['--revoke', 'aaaaaaaaaaaaaaaa', '--revoke', 'bbbbbbbbbbbbbbbb'],
+      ),
+      {input},
+    );
+
+    const printed = stdout.mock.calls.map(([chunk]) => String(chunk)).join('');
+
+    expect(printed).toContain('! revoke key aaaaaaaaaaaaaaaa');
+    expect(printed).toContain('! revoke key bbbbbbbbbbbbbbbb');
+    expect(readFileSync(join(root, 'index.json'))).toEqual(index);
+    expect(process.exitCode).toBe(1);
+  });
+
   test('treats EOF at publish confirmation as no, prints canceled, and writes nothing', async () => {
     const root = tempDirectory();
     const output = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);

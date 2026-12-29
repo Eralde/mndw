@@ -257,6 +257,14 @@ func TestExecRunnerStopsProcessCancelledDuringRun(t *testing.T) {
 	}
 }
 
+func TestExecRunnerDefaultsOutputWaitDelay(t *testing.T) {
+	runner := NewExecRunner(ExecRunnerConfig{})
+
+	if got, want := runner.cfg.OutputWaitDelay, 2*time.Second; got != want {
+		t.Fatalf("OutputWaitDelay = %s, want %s", got, want)
+	}
+}
+
 func TestExecRunnerReportsStartFailure(t *testing.T) {
 	dir := t.TempDir()
 	command := filepath.Join(dir, "missing")

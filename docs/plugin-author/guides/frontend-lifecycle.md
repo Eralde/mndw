@@ -133,8 +133,9 @@ What the two surfaces share and what they keep apart:
 | `ctx.kind` | `'widget'` | `'page'` |
 | `ctx.tile` (title, actions, `size`), `ctx.setTileTitle`, `onResize` (deprecated) | yes | no |
 | `ctx.pageRoute`, `ctx.navigation.guard` | no | yes |
-| `ctx.storage.instance` | its own data, keyed by the tile id `<name>:<n>` (the first tile is `<name>:1`) | its own data, keyed by `<name>:page` |
-| `ctx.storage.shared`, `ctx.backend` | the plugin's | the plugin's |
+| `ctx.storage.instance` | its own data in this browser, keyed by the tile id `<name>:<n>` (the first tile is `<name>:1`) | its own data in this browser, keyed by `<name>:page` |
+| `ctx.storage.shared` | the plugin's data on the device | the plugin's data on the device |
+| `ctx.backend` | the plugin's | the plugin's |
 
 A tile and the page never run at the same time in one browser tab, so the tile reads what it shows when it mounts and
 needs no live link to the page. To send the user to the page, call `ctx.navigation.navigate` with a `plugin-page`
@@ -146,6 +147,160 @@ page data under `<name>:1` and moves it to `<name>:page` when no tile counter or
 this check after the initial list load and whenever `syncPlugins()` processes a recovered list, before modules from
 that list load. The key checks make the move happen once. A plugin that already has tiles (it was a widget before)
 keeps its tile data where it is.
+
+## Where plugin data lives
+
+A plugin can keep data in three places. Pick by who should see it.
+
+| Place | Who sees it | Use it for |
+| --- | --- | --- |
+| `ctx.storage.shared` | everyone, in every browser: it is stored on the device | settings that belong to the device, such as a threshold the whole household agrees on |
+| `ctx.storage.instance` | this browser only: one set for each tile and one for the page | choices of one screen, such as visible columns or "do not ask again" |
+| a backend's own storage | the backend only (see the [backend guides](/guides/backends)) | data the plugin's program needs, or more than 64 KiB |
+
+`ctx.storage.shared` keeps one set of keys and values per plugin on the device. The tile and the page see the same
+set, so do all browsers and everyone who signs in. It stays when the plugin is updated or switched off. Deleting the
+plugin with its data removes it; deleting without its data keeps it, and an installed-again plugin finds it. A
+plugin's backend cannot read it, and no backup includes it. Do not store secrets: every plugin on the page, and
+everyone who can sign in to mndw, can read it.
+
+The limits are exported as `pluginStorageLimits`. Sizes count the UTF-8 bytes of every key plus every value:
+
+| Limit | Value |
+| --- | --- |
+| One plugin | 64 KiB, and 256 keys |
+| One key | 128 bytes |
+| All plugins together | 1 MiB |
+
+Text with a lone surrogate (half of a pair, such as `'\ud800'`) is refused.
+
+Every call of `ctx.storage.shared` can reject with a `PluginStorageError`. Its `code` says why. A call of
+`ctx.storage.instance` can reject with the browser's own error, when the browser's space is full or its storage is
+turned off; that error has no such code.
+
+| Code | Meaning |
+| --- | --- |
+| `QUOTA` | This plugin has used its 64 KiB or its 256 keys. |
+| `DEVICE_FULL` | All plugins together have used 1 MiB, or the disk is full. |
+| `INVALID` | The key is over 128 bytes, or a key or value is not well-formed text. |
+| `UNAVAILABLE` | The device did not answer or refused the request, the login ended, the plugin is no longer installed, or it was deleted and installed again since this page read its data. |
+
+When a call of `ctx.storage.shared` fails, mndw shows the person a warning itself, once per plugin and page visit. It
+shows none for `INVALID`, none when the login ended or the plugin was deleted, and none when the person has to sign in
+again. Do not show a second message of your own: catch the error and keep showing what was saved before.
+
+After a read fails, further calls of that plugin reject at once for 5 seconds, and then mndw asks the device again. A
+save that gets no answer, times out, or meets an error of the device (other than "full") is sent again after 1 and
+after 3 seconds before the call rejects. A save that the device refused on purpose, such as one over a limit, is not
+sent again.
+
+`get` rejects too, not only `set`: when the device does not answer, the value is not "missing", it is unknown. So
+never treat a failed read as "use the defaults and save them". Three rules keep settings safe:
+
+1. **Do not save after a failed read.** Show the defaults if you must, but write nothing until a read has worked.
+2. **Read again right before you write, and change only what the person changed.** Another browser may have saved
+   a different value since your page loaded.
+3. **Save when the person changes something, not in `unmount`.** When the person signs out, mndw ends the login's
+   storage before it unmounts the plugins, so a `set` in `unmount` is dropped without an error. Before 0.9 such a save
+   worked.
+
+```ts
+import {PluginStorageError} from '@mndw/sdk';
+
+interface Settings {
+  threshold: number;
+  interval: number;
+}
+
+const DEFAULTS: Settings = {threshold: 70, interval: 5};
+
+const readSettings = async (): Promise<Settings> => {
+  const text = await ctx.storage.shared.get('settings');
+
+  return text === null ? DEFAULTS : {...DEFAULTS, ...(JSON.parse(text) as Partial<Settings>)};
+};
+
+export const saveThreshold = async (shown: Settings, threshold: number): Promise<Settings> => {
+  try {
+    // A failed read rejects here, so nothing is written. The other settings are kept as the device has them now.
+    const current = await readSettings();
+    const next = {...current, threshold};
+
+    await ctx.storage.shared.set('settings', JSON.stringify(next));
+
+    return next;
+  } catch (error) {
+    if (error instanceof PluginStorageError) {
+      // mndw has already warned the person. Keep showing what was saved before.
+      return shown;
+    }
+
+    throw error;
+  }
+};
+```
+
+The last write of a key wins; writes to different keys never overwrite each other. An open page is not told about a
+change from another browser. `get` returns it when the page's last read is more than 2 seconds old; before that it
+answers from the copy it has. A `get` right after your own `set` answers with the value you set.
+
+mndw sends writes that come close together as one request, about 0.3 seconds after the last call and at most 1 second
+after the first. So a write is a request to the device, not to the disk each time: write when the person changes
+something, not in a loop. `set` resolves when the device has saved the value; wait for it for data you cannot lose.
+When the page closes, mndw tries to send what is still waiting, but a browser may drop that request. When the person
+signs out, mndw waits up to 2 seconds for the waiting saves.
+
+If the plugin was deleted and installed again since the page read its data, the calls of that page reject with
+`UNAVAILABLE` and the person is asked to reload the page. Nothing that page knew is written into the new data.
+
+In tests, `createTestPluginContext` gives `storage.shared` the limits of the device: a key over 128 bytes, text that is
+not well-formed, more than 64 KiB or 256 keys reject with `INVALID` or `QUOTA`, as on the device. `storage.instance` has
+no limits. The test storage does not model a full device (`DEVICE_FULL`), a missing answer (`UNAVAILABLE`) or another
+browser. Its calls reject and never throw.
+
+To start a test with values, or to share values between two contexts (two browsers), make the storage yourself with
+`createTestPluginStorage` from `@mndw/sdk/testing`, and pass it as `storage.shared`. `limits` is `'device'` (the
+device's limits) or `'none'` (no limits, the default). The values in `entries` go through the same checks, and the call
+throws when one does not pass:
+
+```ts
+import {PluginStorageError} from '@mndw/sdk';
+import {createTestPluginContext, createTestPluginStorage} from '@mndw/sdk/testing';
+
+const shared = createTestPluginStorage({
+  entries: {settings: JSON.stringify({threshold: 80, interval: 5})},
+  limits: 'device',
+});
+const laptop = createTestPluginContext({storage: {shared}});
+const phone = createTestPluginContext({storage: {shared}});
+
+await laptop.context.storage.shared.set('settings', JSON.stringify({threshold: 90, interval: 5}));
+
+// The phone sees what the laptop saved.
+console.log(await phone.context.storage.shared.get('settings'));
+
+try {
+  await laptop.context.storage.shared.set('x'.repeat(200), '1');
+} catch (error) {
+  // A key over 128 bytes: the code is 'INVALID'.
+  console.log(error instanceof PluginStorageError ? error.code : error);
+}
+```
+
+To test what the plugin does when a call fails, pass a storage whose calls reject:
+
+```ts
+import {PluginStorageError} from '@mndw/sdk';
+import {createTestPluginContext} from '@mndw/sdk/testing';
+
+const reject = (): Promise<never> => Promise.reject(new PluginStorageError('UNAVAILABLE', 'no answer'));
+
+const failing = createTestPluginContext({
+  storage: {
+    shared: {get: reject, set: reject, delete: reject, keys: reject},
+  },
+});
+```
 
 ## Cancellation and resource ownership
 
@@ -514,8 +669,9 @@ export function describeLink(t: Translator, speedMbps: number, uptimeSeconds: nu
 
 Use `wifi.encryption.disabled`, `wifi.band.2`, and `error.integer-only` as keys.
 
-Two keys belong to mndw: `manifest.label` and `manifest.description` give the plugin's name and description in
-each language, and mndw reads them for the plugin list, the approval dialog and the dashboard. Name every other key
+Three keys belong to mndw: `manifest.label`, `manifest.description` and `manifest.removalNote`. The first two give the
+plugin's name and description in each language, and mndw reads them for the plugin list, the approval dialog and the
+dashboard. The third is the [removal note](/guides/manifest#removal-note) in the delete dialog. Name every other key
 yourself and group the keys by meaning, such as `action.*`, `status.*` and `error.*`.
 
 Framework helpers keep child

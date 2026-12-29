@@ -1,0 +1,15 @@
+{
+  "schedule0": {
+    "description": "Night",
+    "action": [
+      {"action": "start", "min": "0", "hour": "22", "dow": "0,1,2,3,4,5,6"},
+      {"action": "stop", "min": "0", "hour": "6", "dow": "0,1,2,3,4,5,6"}
+    ]
+  },
+  "schedule1": {
+    "action": [
+      {"action": "start", "min": "0", "hour": "8", "dow": "1,2,3,4,5"},
+      {"action": "stop", "min": "0", "hour": "16", "dow": "1,2,3,4,5"}
+    ]
+  }
+}

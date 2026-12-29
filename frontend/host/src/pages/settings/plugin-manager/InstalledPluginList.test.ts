@@ -30,6 +30,8 @@ import {clearPluginVersionWarnings, setPluginVersionWarnings} from '../../../run
 import {type PluginCatalogCell, createPluginCatalogService} from '../../../services/plugin-catalog.service.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import type {PluginRowState} from './reconcile.js';
+import type {UpdateAllPlan} from './update-all.js';
+import {withPendingUpdate} from '../../../testing/plugin-update.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import {hintOf, isHiddenFromAssistiveTech} from '../../../testing/tooltip-hint.js';
 
@@ -115,6 +117,7 @@ function translated(over: Partial<PluginListEntry>, en: string, ru: string): Plu
 function mountInstalledPluginList(props: Partial<{
   items: PluginListEntry[];
   confirmingName: string | null;
+  deletePackagesByName: Record<string, string[]>;
   rowStateFor: (name: string) => PluginRowState | undefined;
   capabilityVisible: boolean;
   capabilityAvailable: boolean;
@@ -128,6 +131,9 @@ function mountInstalledPluginList(props: Partial<{
   onCancelConfirm: () => void;
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
+  onUpdate: (name: string, version: string) => Promise<{error?: string}>;
+  installBusy: boolean;
+  onUpdateAll: (plan: UpdateAllPlan) => Promise<void>;
   onRequestUpload: () => void;
 }> = {}): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
@@ -720,6 +726,7 @@ describe('InstalledPluginList', () => {
     [
       ['timeout', `Did not load within ${PLUGIN_LOAD_TIMEOUT_MS / 1_000} seconds`],
       ['error', 'The plugin file did not load or contains an error'],
+      ['blocked', 'This plugin runs code that mndw blocks for security. Update the plugin or contact its author.'],
     ] as const,
   )('shows failed-load marker and reason for %s failures', (failureKind, reason) => {
     const entry = plugin();
@@ -1115,6 +1122,215 @@ describe('InstalledPluginList', () => {
 
       await expandRows(target);
       expect(target.querySelector('.mndw-installed__restart')).toBeNull();
+      void unmount(component);
+    });
+
+    it('shows the delete-data hint for service backends and only when the data box decides it', () => {
+      const notRunningText =
+        'The plugin is not running, so it cannot undo its device settings. If it changed any, turn it on first, then '
+        + 'delete it.';
+      const keptDataText = 'The plugin will not undo its device settings.';
+      const serviceCases = [
+        {
+          item: plugin({
+            review: {kind: 'service'},
+            runtime: {state: 'unavailable', reason: 'failed', restartCount: 1, consecutiveFailures: 1},
+          }),
+          checkedText: notRunningText,
+          checkedWarning: true,
+        },
+        {
+          item: plugin({review: {kind: 'service'}, runtime: runtimeStatusForTest('ready')}),
+          checkedText: '',
+          checkedWarning: false,
+        },
+      ];
+
+      for (const serviceCase of serviceCases) {
+        const {component, target} = mountInstalledPluginList({
+          items: [serviceCase.item],
+          confirmingName: serviceCase.item.name,
+        });
+        const confirmation = target.querySelector('.mndw-installed__confirmation');
+        const deleteData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+        const hint = target.querySelector('.mndw-installed__delete-hint');
+
+        expect(target.querySelector('.mndw-installed__delete-settings')?.textContent?.trim())
+          .toBe('mndw does not undo device settings that the plugin changed.');
+        expect(deleteData?.nextElementSibling).toBe(hint);
+        expect(hint?.textContent?.trim()).toBe(serviceCase.checkedText);
+        expect(hint?.classList.contains('mndw-installed__delete-backend-not-running')).toBe(
+          serviceCase.checkedWarning,
+        );
+        expect(hint?.classList.contains('mndw-visually-hidden')).toBe(serviceCase.checkedText === '');
+        expect(confirmation?.getAttribute('aria-describedby')).toContain(hint?.id ?? '');
+
+        deleteData?.click();
+        flushSync();
+
+        expect(deleteData?.checked).toBe(false);
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBe(hint);
+        expect(deleteData?.nextElementSibling).toBe(hint);
+        expect(hint?.textContent?.trim()).toBe(keptDataText);
+        expect(hint?.classList.contains('mndw-installed__delete-backend-not-running')).toBe(false);
+        expect(hint?.classList.contains('mndw-visually-hidden')).toBe(false);
+
+        deleteData?.click();
+        flushSync();
+
+        expect(deleteData?.checked).toBe(true);
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBe(hint);
+        expect(deleteData?.nextElementSibling).toBe(hint);
+        expect(hint?.textContent?.trim()).toBe(serviceCase.checkedText);
+        expect(hint?.classList.contains('mndw-installed__delete-backend-not-running')).toBe(
+          serviceCase.checkedWarning,
+        );
+
+        void unmount(component);
+      }
+
+      for (
+        const item of [
+          plugin({review: {kind: 'exec'}, runtime: runtimeStatusForTest('unavailable', {reason: 'failed'})}),
+          plugin(),
+        ]
+      ) {
+        const {component, target} = mountInstalledPluginList({items: [item], confirmingName: item.name});
+        const deleteData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+        const confirmation = target.querySelector('.mndw-installed__confirmation');
+
+        expect(target.querySelector('.mndw-installed__delete-settings')).not.toBeNull();
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBeNull();
+        expect(confirmation?.getAttribute('aria-describedby')).not.toContain('mndw-installed-delete-hint-');
+
+        deleteData?.click();
+        flushSync();
+
+        expect(deleteData?.checked).toBe(false);
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBeNull();
+
+        void unmount(component);
+      }
+    });
+
+    it('tells that the removal script runs only while the data box is checked, and says it in the hint region', () => {
+      const scriptText = 'Before it is deleted, the plugin will run its own script to undo its device settings.';
+      const kept = 'The plugin will not undo its device settings.';
+      const exec = {kind: 'exec', removeCommand: 'backend/remove.sh'} as const;
+      const service = {kind: 'service', removeCommand: 'backend/remove.sh'} as const;
+      const notRunning = runtimeStatusForTest('unavailable', {reason: 'failed'});
+      const cases = [
+        {item: plugin({review: exec}), uncheckedText: kept},
+        {item: plugin({review: service, runtime: runtimeStatusForTest('ready')}), uncheckedText: kept},
+        {item: plugin({review: service, runtime: notRunning}), uncheckedText: kept},
+        {item: plugin({review: service, enabled: false}), uncheckedText: kept},
+      ];
+
+      for (const {item, uncheckedText} of cases) {
+        const {component, target} = mountInstalledPluginList({items: [item], confirmingName: item.name});
+        const deleteData = target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+        const hint = target.querySelector('.mndw-installed__delete-hint');
+
+        expect(hint?.textContent?.trim()).toBe(scriptText);
+        expect(hint?.getAttribute('role')).toBe('status');
+        expect(hint?.classList.contains('mndw-installed__delete-backend-not-running')).toBe(false);
+        expect(target.querySelector('.mndw-installed__confirmation')?.getAttribute('aria-describedby'))
+          .toContain(hint?.id ?? '');
+
+        deleteData?.click();
+        flushSync();
+
+        expect(target.querySelector('.mndw-installed__delete-hint')).toBe(hint);
+        expect(hint?.textContent?.trim()).toBe(uncheckedText);
+        expect(hint?.classList.contains('mndw-visually-hidden')).toBe(uncheckedText === '');
+
+        deleteData?.click();
+        flushSync();
+
+        expect(hint?.textContent?.trim()).toBe(scriptText);
+        expect(hint?.classList.contains('mndw-visually-hidden')).toBe(false);
+
+        void unmount(component);
+      }
+    });
+
+    it('goes by the installed version for the removal script, not by the update that waits', () => {
+      const scriptText = 'Before it is deleted, the plugin will run its own script to undo its device settings.';
+      const withScript = {kind: 'exec', removeCommand: 'backend/remove.sh'} as const;
+      const withoutScript = {kind: 'exec'} as const;
+      const waiting = (installed: PluginListEntry['review'], staged: PluginListEntry['review']): PluginListEntry => {
+        return plugin({
+          review: installed,
+          pendingUpdate: {
+            digest: 'a'.repeat(64),
+            version: '1.1.0',
+            uploadedAt: '2026-12-28T10:00:00Z',
+            size: 1024,
+            needsApproval: true,
+            changes: {needsApproval: true, backendFiles: true, otherFiles: false},
+            entry: plugin({version: '1.1.0', review: staged}),
+          },
+        } as Partial<PluginListEntry>);
+      };
+      const cases = [
+        {item: waiting(withoutScript, withScript), expected: undefined},
+        {item: waiting(withScript, withoutScript), expected: scriptText},
+      ];
+
+      for (const {item, expected} of cases) {
+        const {component, target} = mountInstalledPluginList({items: [item], confirmingName: item.name});
+
+        expect(target.querySelector('.mndw-installed__delete-hint')?.textContent?.trim()).toBe(expected);
+
+        void unmount(component);
+      }
+    });
+
+    it('shows the author removal note as plain text under the host caption', () => {
+      const note = 'Delete <b>Home VPN</b> & <img src=x onerror="boom()"> in the router interface.';
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({removalNote: note})],
+        confirmingName: 'network-tools',
+      });
+      const label = target.querySelector('.mndw-installed__removal-note-label');
+      const text = target.querySelector('.mndw-installed__removal-note-text');
+
+      expect(label?.textContent?.trim()).toBe('From the plugin:');
+      expect(text?.textContent).toBe(note);
+      expect(text?.getAttribute('tabindex')).toBe('0');
+      expect(text?.getAttribute('role')).toBe('group');
+      expect(text?.getAttribute('aria-labelledby')).toBe(label?.id);
+      expect(target.querySelector('.mndw-installed__removal-note b, .mndw-installed__removal-note img')).toBeNull();
+
+      const confirmation = target.querySelector('.mndw-installed__confirmation');
+      const questionId = confirmation?.getAttribute('aria-labelledby');
+
+      expect(confirmation?.getAttribute('role')).toBe('group');
+      expect(questionId && target.querySelector(`#${questionId}`)?.textContent).toContain('Delete Network Tools?');
+      expect(confirmation?.getAttribute('aria-describedby')).toContain(
+        target.querySelector('.mndw-installed__delete-settings')?.id ?? '',
+      );
+
+      void unmount(component);
+    });
+
+    it('keeps both deletion boxes outside the long removal note', () => {
+      const note = `Delete the saved server. ${'x'.repeat(380)}`;
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({removalNote: note})],
+        confirmingName: 'network-tools',
+        deletePackagesByName: {'network-tools': ['curl']},
+      });
+      const text = target.querySelector('.mndw-installed__removal-note-text');
+      const deleteData = target.querySelector('.mndw-installed__delete-data');
+      const deletePackages = target.querySelector('.mndw-installed__delete-packages');
+
+      expect(text?.textContent).toBe(note);
+      expect(deleteData).not.toBeNull();
+      expect(deletePackages).not.toBeNull();
+      expect(text?.contains(deleteData ?? null)).toBe(false);
+      expect(text?.contains(deletePackages ?? null)).toBe(false);
+
       void unmount(component);
     });
 
@@ -3224,6 +3440,414 @@ describe('InstalledPluginList', () => {
       expect(page?.textContent?.trim()).toBe('Page');
 
       void unmount(component);
+    });
+  });
+
+  describe('repository updates and withdrawn versions', () => {
+    const fromRepository = {source: 'registry'} as Partial<PluginListEntry>;
+    const withUpdate = (name: string, version = '1.3.0'): PluginListEntry =>
+      plugin({name, label: name, ...fromRepository, repositoryUpdate: {version, reviewRequired: false}});
+    const withdrawnVersion = (
+      over: Partial<PluginListEntry> = {},
+      security = false,
+    ): PluginListEntry =>
+      plugin({
+        name: 'bad',
+        label: 'Bad',
+        version: '2.0.0',
+        ...fromRepository,
+        withdrawn: {reason: 'Corrupts the saved settings', security},
+        ...over,
+      });
+    const clickIn = (target: HTMLElement, selector: string): void => {
+      target.querySelector<HTMLElement>(selector)?.click();
+      flushSync();
+    };
+    const textOf = (target: HTMLElement, selector: string): string =>
+      target.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+
+    function mountLive(
+      entries: SvelteMap<string, PluginListEntry>,
+      over: Partial<{
+        rowStateFor: (name: string) => PluginRowState | undefined;
+        onDisable: (name: string) => void;
+        onUpdate: (name: string, version: string) => Promise<{error?: string}>;
+        onUpdateAll: (plan: UpdateAllPlan) => Promise<void>;
+      }> = {},
+    ): {component: ReturnType<typeof mount>; target: HTMLElement} {
+      const target = document.createElement('div');
+
+      document.body.appendChild(target);
+
+      const component = mount(
+        InstalledPluginList,
+        {
+          target,
+          props: {
+            get items() {
+              return [...entries.values()];
+            },
+            confirmingName: null,
+            rowStateFor: () => undefined,
+            capabilityVisible: false,
+            capabilityAvailable: false,
+            onEnable: vi.fn(),
+            onDisable: vi.fn(),
+            onCapabilityChange: vi.fn(),
+            onRestart: vi.fn(),
+            onDelete: vi.fn(),
+            onRequestConfirm: vi.fn(),
+            onCancelConfirm: vi.fn(),
+            onRefresh: vi.fn(),
+            onKeepNotice: vi.fn(),
+            ...over,
+          },
+        },
+      );
+
+      flushSync();
+
+      return {component, target};
+    }
+
+    it('offers "Update to {version}" on a row with a repository update and sends nothing before the click', async () => {
+      const onUpdate = vi.fn(() => Promise.resolve({}));
+      const {component, target} = mountInstalledPluginList({
+        items: [withUpdate('alpha'), plugin({name: 'plain', label: 'Plain'})],
+        onUpdate,
+      });
+
+      expect(rowFor(target, 'plain')?.querySelector('.mndw-installed__update')).toBeNull();
+      expect(textOf(target, '[data-plugin="alpha"] .mndw-installed__update')).toBe('Update to 1.3.0');
+      expect(onUpdate).not.toHaveBeenCalled();
+
+      clickIn(target, '[data-plugin="alpha"] .mndw-installed__update');
+      await tick();
+
+      expect(onUpdate).toHaveBeenCalledExactlyOnceWith('alpha', '1.3.0');
+
+      void unmount(component);
+    });
+
+    it('shows why an update failed under its row', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [withUpdate('alpha')],
+        onUpdate: () => Promise.resolve({error: 'The repository is unreachable'}),
+      });
+
+      clickIn(target, '.mndw-installed__update');
+      await tick();
+      await tick();
+
+      expect(textOf(target, '.mndw-installed__update-error')).toBe('The repository is unreachable');
+
+      void unmount(component);
+    });
+
+    it('drops an update failure once the row offers another update or the new version is installed', async () => {
+      const entries = new SvelteMap<string, PluginListEntry>([['alpha', withUpdate('alpha')]]);
+      const {component, target} = mountLive(
+        entries,
+        {
+          onUpdate: () => Promise.resolve({error: 'The repository is unreachable'}),
+        },
+      );
+
+      clickIn(target, '.mndw-installed__update');
+      await tick();
+      await tick();
+      expect(textOf(target, '.mndw-installed__update-error')).toBe('The repository is unreachable');
+
+      entries.set('alpha', withUpdate('alpha', '1.4.0'));
+      flushSync();
+      expect(target.querySelector('.mndw-installed__update-error')).toBeNull();
+      expect(textOf(target, '.mndw-installed__update')).toBe('Update to 1.4.0');
+
+      clickIn(target, '.mndw-installed__update');
+      await tick();
+      await tick();
+      expect(textOf(target, '.mndw-installed__update-error')).toBe('The repository is unreachable');
+
+      entries.set('alpha', plugin({name: 'alpha', label: 'alpha', ...fromRepository, version: '1.4.0'}));
+      flushSync();
+      expect(target.querySelector('.mndw-installed__update')).toBeNull();
+      expect(target.querySelector('.mndw-installed__update-error')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('turns the update button off while another install runs', async () => {
+      const onUpdate = vi.fn(() => Promise.resolve({}));
+      const {component, target} = mountInstalledPluginList({items: [withUpdate('alpha')], onUpdate, installBusy: true});
+
+      expect(target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__update')?.disabled).toBe(true);
+
+      clickIn(target, '.mndw-installed__update');
+      await tick();
+
+      expect(onUpdate).not.toHaveBeenCalled();
+
+      void unmount(component);
+    });
+
+    it('counts the rows with an update and shows nothing at zero', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [withUpdate('alpha'), withUpdate('bravo', '2.0.0'), plugin({name: 'plain', label: 'Plain'})],
+      });
+
+      expect(textOf(target, '.mndw-installed__updates')).toBe('2 updates available');
+
+      await setLocale('ru');
+      flushSync();
+
+      expect(textOf(target, '.mndw-installed__updates')).toBe('Доступно 2 обновления');
+
+      await setLocale('en');
+      await unmount(component);
+
+      const one = mountInstalledPluginList({items: [withUpdate('alpha')]});
+
+      expect(textOf(one.target, '.mndw-installed__updates')).toBe('1 update available');
+      void unmount(one.component);
+
+      const none = mountInstalledPluginList({items: [plugin({name: 'plain', label: 'Plain'}), withdrawnVersion()]});
+
+      expect(none.target.querySelector('.mndw-installed__updates')).toBeNull();
+
+      void unmount(none.component);
+    });
+
+    it.each([
+      [false, 'Version 2.0.0 was withdrawn from the repository: Corrupts the saved settings'],
+      [true, 'Version 2.0.0 was withdrawn for a security reason: Corrupts the saved settings'],
+    ])('says why a withdrawn version was withdrawn (security: %s)', (security, expected) => {
+      const {component, target} = mountInstalledPluginList({items: [withdrawnVersion({}, security)]});
+
+      expect(textOf(target, '.mndw-installed__withdrawn-reason')).toBe(expected);
+
+      void unmount(component);
+    });
+
+    it('offers Update only with a newer version and Disable only while enabled, and acts only on a click', () => {
+      const onUpdate = vi.fn(() => Promise.resolve({}));
+      const onDisable = vi.fn();
+      const newer = {repositoryUpdate: {version: '2.0.1', reviewRequired: false}};
+      const buttons = (name: string, items: PluginListEntry[]) => {
+        const {component, target} = mountInstalledPluginList({items, onUpdate, onDisable});
+        const row = rowFor(target, name);
+        const found = {
+          hint: textOf(target, '.mndw-installed__withdrawn-hint'),
+          update: row?.querySelector('.mndw-installed__update') !== null,
+          disable: row?.querySelector('.mndw-installed__withdrawn-disable') !== null,
+        };
+
+        void unmount(component);
+
+        return found;
+      };
+
+      expect(buttons('bad', [withdrawnVersion(newer)])).toEqual({
+        hint: 'Update to a newer version or disable the plugin.',
+        update: true,
+        disable: true,
+      });
+      expect(buttons('bad', [withdrawnVersion()])).toEqual({
+        hint: 'There is no newer version yet. You can disable the plugin.',
+        update: false,
+        disable: true,
+      });
+      expect(buttons('bad', [withdrawnVersion({...newer, enabled: false})])).toMatchObject({
+        update: true,
+        disable: false,
+      });
+      expect(onUpdate).not.toHaveBeenCalled();
+      expect(onDisable).not.toHaveBeenCalled();
+
+      const {component, target} = mountInstalledPluginList({items: [withdrawnVersion()], onDisable});
+
+      clickIn(target, '.mndw-installed__withdrawn-disable');
+
+      expect(onDisable).toHaveBeenCalledExactlyOnceWith('bad');
+
+      void unmount(component);
+    });
+
+    it('moves focus from Disable to the row trigger once the withdrawn plugin is off, and back to Disable on failure', async () => {
+      const entries = new SvelteMap<string, PluginListEntry>([['bad', withdrawnVersion()]]);
+      const rows = new SvelteMap<string, PluginRowState>();
+      const onDisable = vi.fn();
+      const {component, target} = mountLive(
+        entries,
+        {
+          rowStateFor: (name) => rows.get(name),
+          onDisable,
+        },
+      );
+      const disable = (): (HTMLElement & {disabled: boolean}) | null =>
+        target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__withdrawn-disable');
+
+      disable()?.focus();
+      disable()?.click();
+      expect(onDisable).toHaveBeenCalledExactlyOnceWith('bad');
+
+      rows.set('bad', {state: 'working', message: ''});
+      flushSync();
+      expect(disable()?.disabled).toBe(true);
+
+      rows.set('bad', {state: 'error', message: 'Disable failed'});
+      flushSync();
+      await vi.waitFor(() => expect(document.activeElement).toBe(disable()));
+
+      rows.delete('bad');
+      flushSync();
+      disable()?.click();
+      rows.set('bad', {state: 'working', message: ''});
+      flushSync();
+      rows.delete('bad');
+      flushSync();
+      entries.set('bad', withdrawnVersion({enabled: false}));
+      flushSync();
+
+      expect(disable()).toBeNull();
+      await vi.waitFor(async () => {
+        expect(await triggerFocused(rowFor(target, 'bad'))).toBe(true);
+      });
+
+      void unmount(component);
+
+      const other = new SvelteMap<string, PluginListEntry>([['bad', withdrawnVersion()]]);
+      const second = mountLive(other);
+      const toggle = second.target.querySelector<HTMLElement>('.mndw-installed__toggle');
+
+      toggle?.focus();
+      clickIn(second.target, '.mndw-installed__withdrawn-disable');
+      other.set('bad', withdrawnVersion({enabled: false}));
+      flushSync();
+
+      expect(await triggerFocused(rowFor(second.target, 'bad'))).toBe(false);
+      expect(document.activeElement).toBe(toggle);
+
+      void unmount(second.component);
+    });
+
+    it('counts a withdrawn version as needing attention', () => {
+      const {component, target} = mountInstalledPluginList({items: [withdrawnVersion(), withUpdate('alpha')]});
+
+      expect(filterCounts(target).attention).toBe('1');
+
+      chooseState(target, 'attention');
+
+      expect(shownLabels(target)).toEqual(['Bad']);
+
+      void unmount(component);
+    });
+
+    describe('"Update all"', () => {
+      const offered = (name: string, reviewRequired = false): PluginListEntry =>
+        plugin({name, label: name, ...fromRepository, repositoryUpdate: {version: '1.3.0', reviewRequired}});
+      const button = (target: HTMLElement): (HTMLElement & {disabled: boolean}) | null =>
+        target.querySelector('.mndw-installed__update-all');
+
+      it('sits next to the count and offers one confirmation for the plain updates only', async () => {
+        const onUpdateAll = vi.fn(() => Promise.resolve());
+        const {component, target} = mountInstalledPluginList({
+          items: [
+            offered('bravo'),
+            offered('alpha'),
+            offered('charlie', true),
+            plugin({name: 'plain', label: 'Plain'}),
+          ],
+          onUpdateAll,
+        });
+        const bar = target.querySelector('.mndw-installed__updates-bar');
+
+        expect(Array.from(bar?.children ?? []).map((child) => child.classList[0])).toEqual([
+          'mndw-installed__updates',
+          'mndw-installed__update-all',
+        ]);
+        expect(textOf(target, '.mndw-installed__update-all')).toBe('Update all');
+        expect(onUpdateAll).not.toHaveBeenCalled();
+
+        clickIn(target, '.mndw-installed__update-all');
+        await tick();
+
+        expect(onUpdateAll).toHaveBeenCalledExactlyOnceWith({
+          plain: [
+            {name: 'alpha', label: 'alpha', from: '1.0.0', to: '1.3.0'},
+            {name: 'bravo', label: 'bravo', from: '1.0.0', to: '1.3.0'},
+          ],
+          review: [{name: 'charlie', label: 'charlie', from: '1.0.0', to: '1.3.0'}],
+        });
+
+        await setLocale('ru');
+        flushSync();
+        expect(textOf(target, '.mndw-installed__update-all')).toBe('Обновить все');
+
+        await setLocale('en');
+        void unmount(component);
+      });
+
+      it.each([
+        ['one plain update alone', [offered('alpha')]],
+        ['one plain update beside updates that need a review', [
+          offered('alpha'),
+          offered('bravo', true),
+          offered('charlie', true),
+        ]],
+        ['only updates that need a review', [offered('alpha', true), offered('bravo', true)]],
+        ['no update', [plugin({name: 'plain', label: 'Plain'})]],
+        [
+          'a plain update that is already staged',
+          [offered('alpha'), withPendingUpdate(offered('bravo'))],
+        ],
+      ])('shows no button for %s', (_title, items) => {
+        const {component, target} = mountInstalledPluginList({items});
+
+        expect(button(target)).toBeNull();
+
+        void unmount(component);
+      });
+
+      it('is off while an install runs, and a click then does nothing', async () => {
+        const onUpdateAll = vi.fn(() => Promise.resolve());
+        const {component, target} = mountInstalledPluginList({
+          items: [offered('alpha'), offered('bravo')],
+          installBusy: true,
+          onUpdateAll,
+        });
+
+        expect(button(target)?.disabled).toBe(true);
+
+        clickIn(target, '.mndw-installed__update-all');
+        await tick();
+
+        expect(onUpdateAll).not.toHaveBeenCalled();
+
+        void unmount(component);
+      });
+
+      it.each([
+        ['the count while updates remain', ['alpha', 'bravo', 'charlie'], '.mndw-installed__updates'],
+        ['the title when none remain', ['alpha', 'bravo'], '#mndw-installed-title'],
+      ])('hands focus to %s once the button is gone', async (_title, names, expected) => {
+        const entries = new SvelteMap<string, PluginListEntry>(names.map((name) => [name, offered(name)]));
+        const onUpdateAll = vi.fn(() => {
+          for (const name of ['alpha', 'bravo']) {
+            entries.set(name, plugin({name, label: name, ...fromRepository, version: '1.3.0'}));
+          }
+
+          return Promise.resolve();
+        });
+        const {component, target} = mountLive(entries, {onUpdateAll});
+
+        button(target)?.focus();
+        clickIn(target, '.mndw-installed__update-all');
+
+        await vi.waitFor(() => expect(document.activeElement).toBe(target.querySelector(expected)));
+        expect(button(target)).toBeNull();
+
+        void unmount(component);
+      });
     });
   });
 });

@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {readFileSync} from 'node:fs';
 import {signal} from '@angular/core';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';

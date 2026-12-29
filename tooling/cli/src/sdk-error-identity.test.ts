@@ -22,8 +22,13 @@ const ERROR_CLASS_NAMES = [
   'BackendTransportMismatch',
   'BackendUnavailable',
   'BackendUnknownId',
+  'ClientActionError',
+  'ClientWriteError',
+  'ClientsReadError',
   'InterfaceWriteError',
+  'MwsReadError',
   'PageRouteError',
+  'PluginStorageError',
   'PolicyWriteError',
   'TelemetryError',
 ];

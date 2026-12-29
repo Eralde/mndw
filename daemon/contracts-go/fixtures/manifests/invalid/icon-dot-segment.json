@@ -1,0 +1,13 @@
+{
+  "manifestVersion": 1,
+  "name": "icon-dot-segment",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "Icon dot segment",
+  "entry": "index.js",
+  "icon": "./icon.svg",
+  "size": {
+    "w": 4,
+    "h": 3
+  }
+}

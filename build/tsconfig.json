@@ -18,6 +18,7 @@
     "lib/**/*.ts",
     "index.ts",
     "index.test.ts",
+    "angular-plugins-compiler.test.ts",
     "builtin-plugins.ts",
     "builtin-plugins.test.ts",
     "example-plugins.ts",
@@ -41,6 +42,7 @@
     "docs/**/*.ts",
     "docs-e2e/**/*.ts",
     "host-e2e/**/*.ts",
+    "csp-e2e/**/*.ts",
     "release/**/*.ts"
   ]
 }

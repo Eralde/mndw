@@ -31,11 +31,13 @@ export function backendCommandPaths(manifest: PluginManifest): ReadonlySet<strin
     return new Set();
   }
 
-  if (backend.kind === 'exec') {
-    return new Set(backend.routes.map((route) => route.command));
+  const commands = backend.kind === 'exec' ? backend.routes.map((route) => route.command) : [backend.command];
+
+  if (backend.removeCommand !== undefined) {
+    commands.push(backend.removeCommand);
   }
 
-  return new Set([backend.command]);
+  return new Set(commands);
 }
 
 function collectFiles(dir: string): Record<string, Uint8Array> {

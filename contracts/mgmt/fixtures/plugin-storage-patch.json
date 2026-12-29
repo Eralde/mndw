@@ -1,0 +1,9 @@
+{
+  "id": "0123456789abcdef",
+  "rejected": [
+    {
+      "key": "large",
+      "reason": "quota"
+    }
+  ]
+}

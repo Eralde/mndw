@@ -140,8 +140,9 @@ the 4001-4009 range above. The reason repeats the name. Its message protocol —
 
 | Code | Reason | When |
 | --- | --- | --- |
-| 4100 | `SUBSCRIBER_LIMIT` | The daemon is already at its subscriber limit. It closes the socket on the `subscribe` message that did not fit. The host shows that live updates are unavailable and retries with a growing delay (2 s, up to 30 s). |
+| 4100 | `SUBSCRIBER_LIMIT` | The socket exceeded its subscriber pool: more than eight browser subscriptions globally, or more than two backend subscriptions for one plugin. The daemon closes it on the `subscribe` message that did not fit. The host shows that live updates are unavailable and retries with a growing delay (2 s, up to 30 s). |
 | 4101 | `SESSION_ENDED` | The device session of the socket has ended. |
+| 4102 | `SUBSCRIBER_OVERFLOW` | The subscriber's 64-event live queue filled. Backend clients and the host reconnect; replay recovers retained events after the last delivered event. |
 
 The session is checked at the upgrade and then again about every 30 seconds with the cookie the socket was
 opened with, through the same cached device check as every other request. When the device refuses it, the socket

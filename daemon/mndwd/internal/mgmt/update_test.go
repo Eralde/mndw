@@ -470,6 +470,74 @@ func TestRestagingSameDigestReplacesPendingOriginInBothDirections(t *testing.T) 
 	}
 }
 
+func TestRepositoryUpdateOfRepositoryPluginNeedsReviewOnlyForWiderReach(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, store, handler, _ := newLifecycleHarness(t, runtime, nil)
+	runtime.store = store
+
+	installApprovedService(t, srv)
+
+	installedOrigin := &state.PluginOrigin{KeyID: "0123456789abcdef", AuthorID: "a-7k2m9x", SHA256: strings.Repeat("a", 64)}
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["svc"].Source = state.SourceRegistry
+		st.Plugins["svc"].Origin = installedOrigin
+
+		return nil
+	}); err != nil {
+		t.Fatalf("mark the installed plugin as repository-installed: %v", err)
+	}
+
+	updateArchive := makeZip(t, map[string]string{
+		"manifest.json":  strings.Replace(serviceBackendManifest, `"1.0.0"`, `"2.0.0"`, 1),
+		"index.js":       "new",
+		"backend/run.sh": "#!/bin/sh\necho new\n",
+	})
+	withOrigin := func(origin state.PluginOrigin) *state.PluginOrigin {
+		origin.SHA256 = testPluginOriginForArchive(updateArchive).SHA256
+
+		return &origin
+	}
+	sameAuthor := withOrigin(*installedOrigin)
+	otherAuthor := withOrigin(state.PluginOrigin{KeyID: installedOrigin.KeyID, AuthorID: "a-other"})
+	stage := func(origin *state.PluginOrigin) updateChanges {
+		t.Helper()
+
+		response := httptest.NewRecorder()
+
+		handler.plugins.install(response, updateArchive, installOrigin{source: state.SourceRegistry, origin: origin})
+
+		if response.Code != http.StatusAccepted {
+			t.Fatalf("stage status = %d, want 202: %s", response.Code, response.Body.String())
+		}
+
+		var entry ListEntry
+
+		if err := json.NewDecoder(response.Body).Decode(&entry); err != nil || entry.PendingUpdate == nil {
+			t.Fatalf("decode staged entry: %v, %+v", err, entry)
+		}
+
+		if entry.PendingUpdate.NeedsApproval != entry.PendingUpdate.Changes.NeedsApproval {
+			t.Fatalf("pending needsApproval %v differs from its changes %+v", entry.PendingUpdate.NeedsApproval, entry.PendingUpdate.Changes)
+		}
+
+		return entry.PendingUpdate.Changes
+	}
+
+	changes := stage(sameAuthor)
+
+	if changes.NeedsApproval || !changes.BackendFiles || changes.AuthorChanged || changes.SourceChanged {
+		t.Fatalf("same repository and author, backend files changed = %+v; want a plain confirm", changes)
+	}
+
+	// The same archive arrives again under another author: the answer is worked out again, not kept from the first stage.
+	changes = stage(otherAuthor)
+
+	if !changes.NeedsApproval || !changes.AuthorChanged {
+		t.Fatalf("same archive restaged under another author = %+v; want a review with authorChanged", changes)
+	}
+}
+
 func TestUpdatePreflightRunsBeforeStopAndKeepsPendingUpdate(t *testing.T) {
 	for _, testCase := range []struct {
 		name     string

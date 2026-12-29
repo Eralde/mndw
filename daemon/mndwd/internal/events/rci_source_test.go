@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
@@ -68,6 +69,41 @@ func TestRCILogProcessNextGoneOn404(t *testing.T) {
 
 	if _, err := process.Next(context.Background()); !errors.Is(err, ErrLogProcessGone) {
 		t.Fatalf("Next error = %v, want ErrLogProcessGone", err)
+	}
+}
+
+func TestRCILogProcessUsesConfiguredTargetAndPath(t *testing.T) {
+	var requests []proxy.Request
+	process := NewRCILogProcess(func(_ context.Context, request proxy.Request) (proxy.Response, error) {
+		requests = append(requests, request)
+
+		return proxy.Response{Status: http.StatusOK, Body: []byte(`{"log":{}}`)}, nil
+	}, RCILogProcessOptions{Target: "node-17", Path: "rci/show/mws/log"})
+
+	if _, err := process.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := process.TailLimit(context.Background(), 75); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := process.Stop(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(requests) != 3 {
+		t.Fatalf("requests = %#v, want three requests", requests)
+	}
+
+	for index, request := range requests {
+		if request.Target != "node-17" || request.Path != "rci/show/mws/log" {
+			t.Errorf("request %d = %#v, want target and path from options", index, request)
+		}
+	}
+
+	if string(requests[1].Body) != `{"once":true,"max-lines":75}` {
+		t.Fatalf("limited tail body = %s", requests[1].Body)
 	}
 }
 

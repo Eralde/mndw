@@ -16,6 +16,8 @@ const LIMIT_RECONNECT_MAX_MS = 30_000;
 export const EVENT_SOCKET_CLOSE_SUBSCRIBER_LIMIT = 4100;
 
 type Timer = ReturnType<typeof globalThis.setTimeout>;
+type ScheduleTimer = (handler: () => void, delayMs: number) => Timer;
+type CancelTimer = (timer: Timer) => void;
 type EventHandler = (event: MndwEvent) => void;
 
 interface Registration {
@@ -191,8 +193,8 @@ const deepFreezeEvent = (value: unknown): void => {
 
 export class EventStreamManager implements EventStreamService, LiveUpdatesStatus {
   private readonly socketFactory: typeof WebSocket | undefined;
-  private readonly schedule: typeof globalThis.setTimeout;
-  private readonly cancelSchedule: typeof globalThis.clearTimeout;
+  private readonly schedule: ScheduleTimer;
+  private readonly cancelSchedule: CancelTimer;
   private readonly random: () => number;
   private readonly diagnostic: (message: string, error?: unknown) => void;
   private readonly registrations = new Map<string, Registration>();
@@ -210,7 +212,6 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
   private replayCursor = '';
   private catchingUp = false;
   private replaying = false;
-  private closing = false;
   private nextHistoryId = 1;
   // A socket has been open before, so a new one has to recover what was published in between.
   private hadConnection = false;
@@ -219,8 +220,9 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
 
   constructor(environment: EventStreamEnvironment = {}) {
     this.socketFactory = environment.WebSocket ?? (typeof WebSocket === 'undefined' ? undefined : WebSocket);
-    this.schedule = environment.setTimeout ?? globalThis.setTimeout;
-    this.cancelSchedule = environment.clearTimeout ?? globalThis.clearTimeout;
+    // A browser refuses its timer functions when they are called as methods of another object, and these two are.
+    this.schedule = environment.setTimeout ?? ((handler, delayMs) => globalThis.setTimeout(handler, delayMs));
+    this.cancelSchedule = environment.clearTimeout ?? ((timer) => globalThis.clearTimeout(timer));
     this.random = environment.random ?? Math.random;
     this.diagnostic = environment.diagnostic ?? ((message, error) => console.warn(`[mndw] ${message}`, error));
   }
@@ -381,8 +383,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
 
   private ensureSocket(): void {
     if (
-      this.socket !== undefined || this.reconnectTimer !== undefined || this.closing
-      || this.effectiveWireFilters().length === 0
+      this.socket !== undefined || this.reconnectTimer !== undefined || this.effectiveWireFilters().length === 0
     ) {
       return;
     }
@@ -446,7 +447,7 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
       this.setUnavailable(true);
     }
 
-    if (this.registrations.size > 0 && !this.closing) {
+    if (this.registrations.size > 0) {
       this.scheduleReconnect();
     }
   }
@@ -571,6 +572,11 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
     if (message.code === 'CURSOR_EXPIRED') {
       this.catchingUp = false;
       this.replaying = false;
+
+      // The daemon that answers the history requests no longer holds anything these subscriptions already have: it
+      // restarted, or its retained events moved past the cursor. What they hold is older than the answer, so it goes
+      // first instead of behind the answer.
+      this.releaseHeldHistory();
 
       const buffered = this.liveBuffer.splice(0);
 
@@ -723,6 +729,15 @@ export class EventStreamManager implements EventStreamService, LiveUpdatesStatus
 
     for (const event of history.buffer) {
       this.runHandler(subscription, event);
+    }
+  }
+
+  // Delivers what outstanding history requests hold; the requests stay outstanding.
+  private releaseHeldHistory(): void {
+    for (const subscription of this.subscriptions()) {
+      for (const event of subscription.history?.buffer.splice(0) ?? []) {
+        this.runHandler(subscription, event);
+      }
     }
   }
 

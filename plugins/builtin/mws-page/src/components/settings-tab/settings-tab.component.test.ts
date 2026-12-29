@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {type ComponentFixture, TestBed} from '@angular/core/testing';
 import {createTestI18n} from '@mndw/sdk/testing';
 import {of} from 'rxjs';

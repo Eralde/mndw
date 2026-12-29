@@ -22,7 +22,12 @@ const NO_PORT_FIELDS = {
 } as const;
 
 /** The link view of one interface of the KN-4310 capture, after `patch` changed its live entry (or added `extra`). */
-function linkOf(id: string, patch: Entry = {}, extra: Record<string, Entry> = {}): LinkInfo | null {
+function linkOf(
+  id: string,
+  patch: Entry = {},
+  extra: Record<string, Entry> = {},
+  ipoe: Record<string, unknown> = {},
+): LinkInfo | null {
   const show = structuredClone(fixture.show) as Record<string, Entry>;
   const key = Object.keys(show).find((candidate) => show[candidate].id === id);
 
@@ -33,7 +38,7 @@ function linkOf(id: string, patch: Entry = {}, extra: Record<string, Entry> = {}
   const test = createTestPluginContext({
     device: {
       interfaces: {
-        replies: createTestInterfaceReplies({show: {...show, ...extra}, sc: structuredClone(fixture.sc)}),
+        replies: createTestInterfaceReplies({show: {...show, ...extra}, sc: structuredClone(fixture.sc), ipoe}),
       },
     },
   });
@@ -70,6 +75,14 @@ it('drops a zero speed and a duplex other than full and half', () => {
 it('gives the inet role to the port the saved configuration makes the WAN port', () => {
   expect(linkOf(WAN)?.role).toBe('inet');
   expect(linkOf(LAN4)?.role).toBeNull();
+});
+
+it('gives no inet role to a port that only carries IPTV, and keeps it on a port that carries both', () => {
+  const iptvOnly = {GigabitEthernet1: {'inet-port': '0', 'iptv-port': '4'}};
+  const both = {GigabitEthernet1: {'inet-port': '4', 'iptv-port': '4'}};
+
+  expect(linkOf(LAN4, {}, {}, iptvOnly)?.role).toBeNull();
+  expect(linkOf(LAN4, {}, {}, both)?.role).toBe('inet');
 });
 
 it.each([

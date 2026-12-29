@@ -1,8 +1,10 @@
 import {TestBed} from '@angular/core/testing';
-import {afterEach, beforeEach, describe, expect, it} from 'vitest';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {FakePluginStorage} from '../test-support/plugin-storage.fake';
-import {SHARED_PLUGIN_STORAGE} from '../tokens';
+import {PLUGIN_STORAGE} from '../tokens';
 import {NODE_TABLE_COLUMNS_KEY, NodeTableColumnsStore, OPTIONAL_NODE_COLUMN_IDS} from './node-table-columns.store';
+
+const LEGACY_STORAGE_KEY = 'mndw:plugin:mws-page:shared:mws-node-table-columns';
 
 function stored(columns: readonly string[], version = 2): string {
   return JSON.stringify({version, columns});
@@ -11,17 +13,20 @@ function stored(columns: readonly string[], version = 2): string {
 describe('NodeTableColumnsStore', () => {
   beforeEach(() => {
     TestBed.resetTestingModule();
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
     TestBed.resetTestingModule();
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
   });
 
   function makeStore(storage: FakePluginStorage): NodeTableColumnsStore {
     TestBed.configureTestingModule({
       providers: [
         NodeTableColumnsStore,
-        {provide: SHARED_PLUGIN_STORAGE, useValue: storage},
+        {provide: PLUGIN_STORAGE, useValue: storage},
       ],
     });
 
@@ -37,6 +42,110 @@ describe('NodeTableColumnsStore', () => {
     await store.load();
 
     expect([...store.visibleColumns()]).toEqual(['clients', 'connection']);
+  });
+
+  it('prefers the page instance value over the old shared browser key', async () => {
+    localStorage.setItem(LEGACY_STORAGE_KEY, stored(['clients']));
+
+    const storage = new FakePluginStorage({
+      values: {[NODE_TABLE_COLUMNS_KEY]: stored(['connection'])},
+    });
+    const store = makeStore(storage);
+
+    await store.load();
+
+    expect([...store.visibleColumns()]).toEqual(['connection']);
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it('copies the old shared browser value into the page instance once and uses it', async () => {
+    const legacy = stored(['clients', 'connection']);
+
+    localStorage.setItem(LEGACY_STORAGE_KEY, legacy);
+
+    const storage = new FakePluginStorage();
+    const store = makeStore(storage);
+
+    await store.load();
+    await store.flush();
+
+    expect([...store.visibleColumns()]).toEqual(['clients', 'connection']);
+    expect(storage.set).toHaveBeenCalledExactlyOnceWith(NODE_TABLE_COLUMNS_KEY, legacy);
+    expect(storage.read(NODE_TABLE_COLUMNS_KEY)).toBe(legacy);
+
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
+    TestBed.resetTestingModule();
+
+    const reopened = makeStore(storage);
+
+    await reopened.load();
+
+    expect([...reopened.visibleColumns()]).toEqual(['clients', 'connection']);
+    expect(storage.set).toHaveBeenCalledTimes(1);
+  });
+
+  it('uses the default columns for a damaged old shared browser value and writes nothing', async () => {
+    localStorage.setItem(LEGACY_STORAGE_KEY, '{not-json');
+
+    const storage = new FakePluginStorage();
+    const store = makeStore(storage);
+
+    await store.load();
+    await store.flush();
+
+    expect([...store.visibleColumns()]).toEqual([...OPTIONAL_NODE_COLUMN_IDS]);
+    expect(storage.set).not.toHaveBeenCalled();
+    expect(storage.read(NODE_TABLE_COLUMNS_KEY)).toBeNull();
+  });
+
+  it('keeps a column choice made while the old shared value is being read', async () => {
+    localStorage.setItem(LEGACY_STORAGE_KEY, stored(['clients']));
+
+    const storage = new FakePluginStorage({mode: 'resolve-on-demand'});
+    const store = makeStore(storage);
+    const loading = store.load();
+
+    store.setVisible('firmware', false);
+    storage.resolveGet(null);
+    await loading;
+    await store.flush();
+
+    expect(store.visibleColumns().has('clients')).toBe(true);
+    expect(store.visibleColumns().has('firmware')).toBe(false);
+    expect(JSON.parse(storage.read(NODE_TABLE_COLUMNS_KEY) ?? '{}')).toEqual({
+      version: 2,
+      columns: OPTIONAL_NODE_COLUMN_IDS.filter((id) => id !== 'firmware'),
+    });
+  });
+
+  it('uses default columns when localStorage throws', async () => {
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new Error('storage blocked');
+    });
+
+    const storage = new FakePluginStorage();
+    const store = makeStore(storage);
+
+    await store.load();
+
+    expect([...store.visibleColumns()]).toEqual([...OPTIONAL_NODE_COLUMN_IDS]);
+    expect(storage.set).not.toHaveBeenCalled();
+  });
+
+  it('does not copy the old shared value when reading the page instance fails', async () => {
+    localStorage.setItem(LEGACY_STORAGE_KEY, stored(['clients']));
+
+    const storage = new FakePluginStorage();
+
+    storage.get.mockRejectedValueOnce(new Error('storage unavailable'));
+
+    const store = makeStore(storage);
+
+    await store.load();
+
+    expect([...store.visibleColumns()]).toEqual([...OPTIONAL_NODE_COLUMN_IDS]);
+    expect(storage.set).not.toHaveBeenCalled();
+    expect(storage.read(NODE_TABLE_COLUMNS_KEY)).toBeNull();
   });
 
   it('falls back to every optional column for malformed or unknown versions', async () => {

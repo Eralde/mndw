@@ -5,7 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
-	contractmanifest "mndw.local/contracts/manifest"
+	contractmanifest "github.com/eralde/mndw/daemon/contracts-go/manifest"
 )
 
 type Type = contractmanifest.Type

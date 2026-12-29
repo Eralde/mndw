@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {readFileSync, readdirSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {DestroyRef, inject, signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
@@ -7,11 +6,10 @@ import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {TestBed} from '@angular/core/testing';
 import {createTestI18n} from '@mndw/sdk/testing';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {normalizeMembers} from '../../api/normalize';
 import type {BandLoadResult, NodeLoadResult} from '../../domain/mws/airtime-load';
 import {buildMap} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
-import {loadFixture} from '../../fixtures/load';
+import {fixtureMwsNodes, mwsNodesFromReply} from '../../test-support/mws-data-test-support';
 import {DEFAULT_LAYOUT_CONFIG, type GraphLayout} from './graph-layout';
 import {
   EDGE_LABEL_GAP,
@@ -80,7 +78,7 @@ const CONTROLLER: ControllerInfo = {
 };
 
 function fixtureRoots(): MwsNode[] {
-  return buildMap(normalizeMembers(loadFixture('show-mws-member.json')), [], CONTROLLER);
+  return buildMap(fixtureMwsNodes(), [], CONTROLLER);
 }
 
 function mockComputedTextLength(measure: (value: string) => number): () => void {
@@ -1825,7 +1823,7 @@ describe('MwsGraphComponent', () => {
     fixture.detectChanges();
 
     const offlineRoots = buildMap(
-      normalizeMembers([{cid: 'c-off', mac: 'aa:00:00:00:00:01'}]),
+      mwsNodesFromReply([{cid: 'c-off', mac: 'aa:00:00:00:00:01'}]),
       [],
       CONTROLLER,
     );

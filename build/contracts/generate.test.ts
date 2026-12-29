@@ -1,10 +1,10 @@
-import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, statSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join, resolve} from 'node:path';
+import {join, resolve, sep} from 'node:path';
 import assert from 'node:assert/strict';
 
 import * as generator from './generate.js';
-import {generateContracts} from './generate.js';
+import {collectBuiltinPluginNames, generateContracts} from './generate.js';
 import {createProtocolDocuments} from './generate-shared-deps.js';
 
 type JsonSchema = Record<string, unknown>;
@@ -39,6 +39,11 @@ const generatedDirectories = [
   'frontend/host/src/runtime/fixtures/mgmt',
   'daemon/mndwd/internal/telemetry/history/api/fixtures',
   'frontend/sdk/fixtures/history',
+  'daemon/mndwd/internal/redact/fixtures',
+  'frontend/host/src/services/fixtures/redact',
+  'frontend/host/src/services/domain/clients/fixtures/contract',
+  'daemon/mndwd/internal/clientlinks/fixtures',
+  'daemon/mndwd/internal/frontend/testdata/csp',
 ] as const;
 
 const listFiles = (root: string, current = ''): string[] => {
@@ -61,6 +66,13 @@ const listFiles = (root: string, current = ''): string[] => {
 const repositoryFixtureDestinations = [
   'tooling/cli/fixtures/repository',
   'daemon/mndwd/internal/pluginrepo/testdata/repository',
+  'daemon/contracts-go/repository/testdata/repository',
+] as const;
+
+// The authors' service corpus goes to the CLI and to the Go module's embedded folder only.
+const repositoryDraftDestinations = [
+  'tooling/cli/fixtures/repository/draft',
+  'daemon/contracts-go/repository/drafttest/corpus',
 ] as const;
 
 const repositoryManagementFixtureNames = [
@@ -73,14 +85,17 @@ const repositoryManagementFixtureNames = [
 ] as const;
 
 const repositoryFixtureGeneratedPaths = listFiles(join(repoRoot, 'contracts/repository/fixtures'))
-  .flatMap((file) =>
-    repositoryFixtureDestinations.map((directory) => {
-      return {
-        outputPath: join(directory, file),
-        sourcePath: join('contracts/repository/fixtures', file),
-      };
-    })
-  );
+  .flatMap((file) => {
+    const [first = '', ...rest] = file.split(sep);
+
+    return first === 'draft'
+      ? repositoryDraftDestinations.map((directory) => {
+        return {outputPath: join(directory, ...rest), sourcePath: join('contracts/repository/fixtures', file)};
+      })
+      : repositoryFixtureDestinations.map((directory) => {
+        return {outputPath: join(directory, file), sourcePath: join('contracts/repository/fixtures', file)};
+      });
+  });
 
 const repositoryManagementFixtureGeneratedPaths = repositoryManagementFixtureNames.flatMap((filename) => [
   {
@@ -111,6 +126,8 @@ const generatedPaths = [
   'daemon/contracts-go/events/events.go',
   'daemon/contracts-go/manifest/capabilities_generated.go',
   'daemon/contracts-go/manifest/backend_values_generated.go',
+  'daemon/contracts-go/repository/builtin_names_generated.go',
+  'daemon/mndwd/internal/httpx/content_security_policy_generated.go',
   'frontend/sdk/src/daemon-error-code.generated.ts',
   'frontend/host/src/services/daemon-error-code.generated.ts',
   ...generatedDirectories.flatMap((directory) =>
@@ -146,8 +163,16 @@ const generatedPaths = [
     sourcePath: 'contracts/mws-member/mac-addresses.json',
   },
   {
+    outputPath: 'frontend/host/src/services/domain/mws/fixtures/contract/mac-addresses.json',
+    sourcePath: 'contracts/mws-member/mac-addresses.json',
+  },
+  {
     outputPath: 'tooling/cli/src/host-services.generated.json',
     sourcePath: 'contracts/hostproto/host-services.json',
+  },
+  {
+    outputPath: 'daemon/mndwd/internal/clientlinks/testdata/link-cases.json',
+    sourcePath: 'contracts/clients/link-cases.json',
   },
 )
   .concat(repositoryFixtureGeneratedPaths, repositoryManagementFixtureGeneratedPaths);
@@ -168,8 +193,81 @@ const testUnsupportedGoSchemas = (): void => {
   }
 };
 
+const testBuiltinPluginNameErrors = (): void => {
+  const withRepoRoot = (run: (root: string) => void): void => {
+    const root = mkdtempSync(join(tmpdir(), 'mndw-builtin-names-'));
+
+    try {
+      run(root);
+    } finally {
+      rmSync(root, {force: true, recursive: true});
+    }
+  };
+  const writeManifest = (root: string, plugin: string, contents: string): string => {
+    const pluginDir = join(root, 'plugins', 'builtin', plugin);
+    const manifestPath = join(pluginDir, 'manifest.json');
+
+    mkdirSync(pluginDir, {recursive: true});
+    writeFileSync(manifestPath, contents);
+
+    return manifestPath;
+  };
+
+  for (const contents of ['{', 'null', '[]']) {
+    withRepoRoot((root) => {
+      const manifestPath = writeManifest(root, 'broken', contents);
+
+      assert.throws(
+        () => collectBuiltinPluginNames(root),
+        (error: unknown) => error instanceof Error && error.message.includes(manifestPath),
+        `manifest error must name ${manifestPath}`,
+      );
+    });
+  }
+
+  withRepoRoot((root) => {
+    const firstPath = writeManifest(root, 'first', '{"name":"same-name"}');
+    const secondPath = writeManifest(root, 'second', '{"name":"same-name"}');
+
+    assert.throws(
+      () => collectBuiltinPluginNames(root),
+      (error: unknown) => {
+        if (!(error instanceof Error)) {
+          return false;
+        }
+
+        return error.message.includes(firstPath) && error.message.includes(secondPath);
+      },
+      'duplicate name error must name both manifests',
+    );
+  });
+};
+
+const assertBuiltinPluginNamesFresh = (): void => {
+  const root = join(repoRoot, 'plugins/builtin');
+  const manifestNames = readdirSync(root)
+    .filter((entry) => statSync(join(root, entry)).isDirectory() && existsSync(join(root, entry, 'manifest.json')))
+    .map((entry) => {
+      const manifest = JSON.parse(readFileSync(join(root, entry, 'manifest.json'), 'utf8')) as {name: string};
+
+      return manifest.name;
+    })
+    .sort();
+  const committedPath = join(repoRoot, 'daemon/contracts-go/repository/builtin_names_generated.go');
+  const committedNames = [...readFileSync(committedPath, 'utf8').matchAll(/^\t\t"([^"]+)",$/gm)].map((match) =>
+    match[1]
+  );
+
+  assert.deepEqual(
+    committedNames,
+    manifestNames,
+    'built-in plugin names are stale; run pnpm generate-contracts',
+  );
+};
+
 const run = (): void => {
   testUnsupportedGoSchemas();
+  testBuiltinPluginNameErrors();
 
   const outputRoot = mkdtempSync(join(tmpdir(), 'mndw-contracts-'));
   const legacyGeneratedPath = join(outputRoot, 'daemon/contracts-go/manifest/permissions_generated.go');
@@ -177,7 +275,33 @@ const run = (): void => {
   mkdirSync(join(outputRoot, 'daemon/contracts-go/manifest'), {recursive: true});
   writeFileSync(legacyGeneratedPath, 'stale generated file');
 
+  const staleRepositoryFiles = [
+    ...repositoryFixtureDestinations.map((directory) => join(directory, 'stale.json')),
+    ...repositoryFixtureDestinations.map((directory) => join(directory, 'draft', 'stale.json')),
+    ...repositoryDraftDestinations.map((directory) => join(directory, 'stale.json')),
+  ];
+
+  for (const stale of staleRepositoryFiles) {
+    mkdirSync(join(outputRoot, stale, '..'), {recursive: true});
+    writeFileSync(join(outputRoot, stale), 'stale');
+  }
+
   generateContracts({repoRoot, outputRoot});
+  assertBuiltinPluginNamesFresh();
+
+  for (const stale of staleRepositoryFiles) {
+    assert.equal(existsSync(join(outputRoot, stale)), false, `${stale} must be removed`);
+  }
+
+  for (
+    const directory of repositoryFixtureDestinations.filter((destination) => !destination.startsWith('tooling/cli'))
+  ) {
+    assert.equal(
+      existsSync(join(outputRoot, directory, 'draft')),
+      false,
+      `${directory} must not hold the draft corpus`,
+    );
+  }
 
   assert.equal(existsSync(legacyGeneratedPath), false, 'legacy generated capability file must be removed');
 

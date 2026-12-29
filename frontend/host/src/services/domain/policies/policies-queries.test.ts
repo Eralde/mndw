@@ -150,6 +150,24 @@ describe('policy write query builders', () => {
     expectNative({kind: 'bind-host', mac: MAC.toUpperCase(), choice}, snapshot([policy('Policy0')]), expected);
   });
 
+  it.each(
+    [
+      {name: 'a custom policy', choice: {kind: 'policy', id: 'Policy0'}},
+      {name: 'the default policy', choice: {kind: 'permit'}},
+      {name: 'no internet', choice: {kind: 'deny'}},
+    ] as const,
+  )('removes the schedule the client had when binding it to $name', ({choice}) => {
+    const queries = buildPolicyChange({kind: 'bind-host', mac: MAC, choice}, snapshot()).queries;
+
+    expect(queries[0]?.data).toMatchObject({schedule: {no: true}});
+  });
+
+  it('leaves the schedule the client had alone when binding it as its segment', () => {
+    const queries = buildPolicyChange({kind: 'bind-host', mac: MAC, choice: {kind: 'conform'}}, snapshot()).queries;
+
+    expect(queries[0]?.data).not.toHaveProperty('schedule');
+  });
+
   it.each([
     {name: 'custom policy', choice: {kind: 'policy', id: 'Policy0'} as const, expected: nativeBodies['segment-custom']},
     {name: 'default policy', choice: {kind: 'permit'} as const, expected: nativeBodies['segment-default']},

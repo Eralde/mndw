@@ -648,8 +648,9 @@ A line of output above 64 KiB is dropped and counted in the exit's `dropped`; `m
 ## Storage
 
 Storage keeps documents in the plugin's data folder across restarts and updates (uploading a new version over the
-installed plugin). Deleting the plugin removes the data folder too, unless the operator checks **Keep the plugin's
-saved data and settings** in the delete confirmation. It needs `"storage": 1` in `hostServices`.
+installed plugin). Deleting the plugin removes the data folder unless the person chooses to keep it. A shutdown hook
+gets `remove` when the data is deleted and `disable` when it is kept; only undo device settings on `remove`. Storage
+needs `"storage": 1` in `hostServices`.
 
 ```lua
 -- In a handler or another task: storage calls wait.
@@ -741,9 +742,57 @@ end)
 ```
 
 Replacing a plugin version in Settings → Plugins sends `upgrade`; `remove` is sent only when the plugin is deleted.
+The hook does not run when the plugin is off, crashed or blocked. A [removal script](/guides/removal-script) covers
+these cases.
 
 A shutdown function may run before a WebSocket handler's `ws:receive()` returns `nil`. The host waits at most 5 seconds
-for the shutdown functions, then cancels the timers and stops every program.
+for ordinary shutdown functions and 20 seconds for `remove`, then cancels the timers and stops every program. When the
+person keeps plugin data during deletion, the hook gets `disable`; save state and leave device settings in place.
+Raise an error when removal cleanup fails; the host logs it and reports `failed` after deleting the plugin. Returning
+`false` is a normal return and reports `done`.
+
+Keep a list in storage when the plugin creates device settings. Store each target and the RCI request that removes its
+setting. On `remove`, delete the settings and remove each completed entry from the stored list:
+
+```lua
+local mndw = require("mndw")
+
+local function remove_created_settings()
+  local text, code, detail = mndw.storage.read("created-settings.json")
+  if text == nil then
+    if code == "not_found" then return end
+    error("could not read created settings: " .. tostring(detail))
+  end
+
+  local settings, decode_error = mndw.json.decode(text)
+  if settings == nil then error("could not decode created settings: " .. tostring(decode_error)) end
+
+  for index = #settings, 1, -1 do
+    local setting = settings[index]
+    local response, failure, detail = mndw.rci.request({
+      target = setting.target,
+      method = setting.method,
+      path = setting.path,
+      body = setting.body,
+    })
+    if response == nil then error("could not remove device setting: " .. tostring(detail or failure)) end
+    if response.status < 200 or response.status >= 300 then
+      error("device rejected setting removal: HTTP " .. response.status)
+    end
+
+    table.remove(settings, index)
+    local saved, save_code, save_detail = mndw.storage.write("created-settings.json", mndw.json.encode(settings))
+    if not saved then error("could not update created settings: " .. tostring(save_detail or save_code)) end
+  end
+end
+
+mndw.on_shutdown(function(reason)
+  if reason == "remove" then remove_created_settings() end
+end)
+```
+
+The RCI method, path and body depend on the setting being removed. The manifest needs RCI service access and the write
+grant for requests that change the device.
 
 ## Develop with `mndw dev`
 

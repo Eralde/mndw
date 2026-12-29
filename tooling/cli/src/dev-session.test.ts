@@ -27,7 +27,10 @@ function config(overrides: Partial<DevSessionConfig> = {}): DevSessionConfig {
     daemonUrl: 'http://127.0.0.1:9090',
     builtinDir: '/builtin',
     dataDir: '/data',
+    runtimeDir: '/runtime',
     userDir: '/user',
+    rciSessionStateDir: '/rci-state',
+    rciSessionKeyDir: '/rci-key',
     env: {PATH: '/bin', MNDW_SANDBOX_PLUGIN: '/inherited'},
     hostDevice: 'http://device.test',
     isReady: () => true,
@@ -54,6 +57,10 @@ describe('development session configuration', () => {
       '/data',
       '--user-plugins-dir',
       '/user',
+      '--rci-session-state-dir',
+      '/rci-state',
+      '--rci-session-key-dir',
+      '/rci-key',
       '--controller-url',
       'http://device.test',
       '--device-url',
@@ -318,6 +325,7 @@ function sessionHarness(overrides: Partial<DevSessionDeps> = {}): SessionHarness
       createReloadSentinel: () => sentinel,
       fetch: fetchDaemon,
       killProcessGroup,
+      processGroupIsRunning: () => false,
       ...overrides,
     },
     children,
@@ -334,10 +342,14 @@ function sessionHarness(overrides: Partial<DevSessionDeps> = {}): SessionHarness
 describe('runDevSession', () => {
   it('starts daemon, waits for readiness, starts host, and waits for shutdown', async () => {
     const h = sessionHarness();
-    const session = runDevSession(config({createWatcher: h.watcherFactory}), h.deps);
+    const onDaemonSpawn = vi.fn();
+    const onDaemonReady = vi.fn();
+    const session = runDevSession(config({createWatcher: h.watcherFactory, onDaemonSpawn, onDaemonReady}), h.deps);
 
     await vi.waitFor(() => expect(h.children).toHaveLength(2));
     expect(h.spawn.mock.calls.map(([command]) => command as string)).toEqual(['go', 'pnpm']);
+    expect(onDaemonSpawn).toHaveBeenCalledExactlyOnceWith(100);
+    expect(onDaemonReady).toHaveBeenCalledExactlyOnceWith();
     expect(h.watcherFactory).toHaveBeenCalledWith({
       daemonUrl: 'http://127.0.0.1:9090',
       touchSentinel: expect.any(Function),

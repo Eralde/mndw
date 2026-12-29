@@ -2075,6 +2075,38 @@ suite "host protocol calls":
     check hookDeadlineMs == 20
     check not hookPending.finished
 
+  test "remove shutdown hook exception makes run fail, other reasons keep status":
+    let failedBackend = newBackend(
+      queuedReader(@[
+        hello(1),
+        Frame(header: %*{"deadlineMs": 5000, "reason": "remove", "t": "shutdown"}),
+      ]),
+      recordingWriter(RecordingWriter()),
+    )
+    failedBackend.onShutdown(proc(service: Backend, deadlineMs: int64, reason: string): Future[void] {.async.} =
+      discard service
+      discard deadlineMs
+      discard reason
+      raise newException(IOError, "could not undo setting")
+    )
+    expect IOError:
+      failedBackend.run()
+
+    let disabledBackend = newBackend(
+      queuedReader(@[
+        hello(1),
+        Frame(header: %*{"deadlineMs": 5000, "reason": "disable", "t": "shutdown"}),
+      ]),
+      recordingWriter(RecordingWriter()),
+    )
+    disabledBackend.onShutdown(proc(service: Backend, deadlineMs: int64, reason: string): Future[void] {.async.} =
+      discard service
+      discard deadlineMs
+      discard reason
+      raise newException(IOError, "ordinary shutdown error")
+    )
+    disabledBackend.run()
+
   test "shutdown ends an open WebSocket without a close from the host":
     let recorder = RecordingWriter()
     let accepted = newFuture[void]("ws.open answered")

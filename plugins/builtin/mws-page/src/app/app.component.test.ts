@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {
   DestroyRef,
   type Signal,
@@ -14,12 +13,10 @@ import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {createTestI18n, createTestPluginContext} from '@mndw/sdk/testing';
 import {BehaviorSubject, type Observable, Subject, of} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
-import {normalizeMembers} from '../api/normalize';
 import {MwsApiService} from '../api/mws-api.service';
 import type {ParentHistory} from '../api/parent-history-api';
 import {buildMap} from '../domain/mws/map-builder';
 import type {MwsNode} from '../domain/mws/mws.types';
-import {loadFixture} from '../fixtures/load';
 import {ExtraFeaturesBannerStore} from '../services/extra-features-banner.store';
 import {
   type ExtraFeaturesAvailability,
@@ -31,7 +28,7 @@ import {
 import {MwsdStatusService} from '../services/mwsd-status.service';
 import type {WlanSecurity} from '../domain/mws/node-alerts';
 import {FakePluginStorage} from '../test-support/plugin-storage.fake';
-import {HOST} from '../test-support/mws-data-test-support';
+import {HOST, fixtureMwsNodes} from '../test-support/mws-data-test-support';
 import {NodeTableColumnsStore} from '../services/node-table-columns.store';
 import {RssiThresholdsStore} from '../services/rssi-thresholds.store';
 import {LoadThresholdsStore} from '../services/load-thresholds.store';
@@ -41,7 +38,9 @@ import {WlanConfigStore} from '../services/wlan-config.store';
 import {ClientZonesStore} from '../services/client-zones.store';
 import {MwsWriteService} from '../services/mws-write.service';
 import {
+  DEVICE_CLIENTS,
   DEVICE_INFO,
+  DEVICE_MWS,
   HOST_NAVIGATION,
   MWSD_BACKEND,
   MWS_MOCK_OPTIONS,
@@ -175,7 +174,7 @@ function render(
 
 function fixtureRoots(): MwsNode[] {
   return buildMap(
-    normalizeMembers(loadFixture('show-mws-member.json')),
+    fixtureMwsNodes(),
     [],
     {
       mac: '02:7d:4a:91:c3:10',
@@ -268,6 +267,14 @@ describe('AppComponent', () => {
         {
           provide: DEVICE_INFO,
           useValue: HOST,
+        },
+        {
+          provide: DEVICE_CLIENTS,
+          useValue: testPluginContext.clients?.source,
+        },
+        {
+          provide: DEVICE_MWS,
+          useValue: testPluginContext.mws?.source,
         },
         {
           provide: HOST_NAVIGATION,

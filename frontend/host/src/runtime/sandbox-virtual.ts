@@ -1,4 +1,5 @@
 import {type SandboxImports, reloadSandboxPlugin} from './sandbox-loader.js';
+import {createPluginContextServices} from './plugin-context.js';
 import type {HostServices} from '../host-services.js';
 
 /**
@@ -77,22 +78,7 @@ export function scheduleSandboxReload(
             pluginStylesheets: services.pluginStylesheets,
             getLocale: () => services.locale.getLocale(),
             isCurrent,
-            pluginContextServices: {
-              locale: services.locale,
-              palette: services.palette,
-              telemetry: services.telemetry,
-              telemetryGathering: services.telemetryGathering,
-              eventStream: services.eventStream,
-              rci: services.rci,
-              interfaces: services.interfaces,
-              policies: services.policies,
-              sessionExpiry: services.sessionExpiry,
-              theme: services.theme,
-              tickerPool: services.tickerPool,
-              overlayRuntime: services.overlayRuntime,
-              toast: services.toast,
-              navigation: () => services.router.navigation(),
-            },
+            pluginContextServices: createPluginContextServices(services),
           })
         )
         .then(() => undefined)

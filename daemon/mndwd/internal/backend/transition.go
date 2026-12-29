@@ -3,6 +3,8 @@ package backend
 import (
 	"context"
 	"errors"
+
+	"mndwd/internal/pluginhost/core"
 )
 
 // Intent is the desired runtime state for one plugin.
@@ -38,6 +40,9 @@ type operationRun struct {
 	generation             uint64
 	op                     Operation
 	targetIntent           Intent
+	shutdownReason         core.ShutdownReason
+	interruptedCleanup     *CleanupResult
+	interruptedCleanupErr  error
 	discardRecordOnFailure bool
 	ctx                    context.Context
 	done                   chan struct{}

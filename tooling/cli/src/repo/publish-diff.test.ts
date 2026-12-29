@@ -116,7 +116,33 @@ describe('repository publish diff', () => {
     `);
     expect(() => assertPublicationTransition(previous, pruned.index, pruned.pruned)).not.toThrow();
   });
+});
 
+describe('repository publish diff yanked retention', () => {
+  test('keeps yanked versions outside the per-level retention limit', () => {
+    const withdrawn = {...version('1.1.0'), yanked: {reason: 'Security issue', security: true}};
+    const candidate = index([version('1.0.0'), withdrawn], 8);
+    const result = pruneRepositoryVersions(candidate, 1);
+
+    expect(result.index.plugins[0]?.versions.map((item) => item.version)).toEqual(['1.0.0', '1.1.0']);
+    expect(result.pruned).toEqual([]);
+    expect(buildPublishChanges(candidate, result.index).some((change) => change.kind === 'prune')).toBe(false);
+  });
+
+  test('keeps a plugin whose versions are all yanked', () => {
+    const versions = [
+      {...version('1.0.0'), yanked: {reason: 'Withdrawn', security: false}},
+      {...version('1.1.0'), yanked: {reason: 'Withdrawn', security: false}},
+    ];
+    const result = pruneRepositoryVersions(index(versions), 1);
+
+    expect(result.index.plugins).toHaveLength(1);
+    expect(result.index.plugins[0]?.versions.map((item) => item.version)).toEqual(['1.0.0', '1.1.0']);
+    expect(result.pruned).toEqual([]);
+  });
+});
+
+describe('repository publish diff', () => {
   test('refresh preserves version dates, archive content, and manifest content', () => {
     const previous = index();
     const refreshed = index([VERSION_090], 8);
@@ -133,6 +159,19 @@ describe('repository publish diff', () => {
 });
 
 describe('repository publish diff display', () => {
+  test('shows a signing key change and newly revoked keys', () => {
+    const previousKeyId = '492137911bef0773';
+    const nextKeyId = '81a0bc23f9541d62';
+    const previous = index();
+    const next = {...previous, serial: 8, revokedKeys: [previousKeyId]};
+    const text = formatPublishChanges(buildPublishChanges(previous, next, {previousKeyId, nextKeyId}));
+
+    expect(text).toMatchInlineSnapshot(`
+      "~ signing key: 492137911bef0773 → 81a0bc23f9541d62
+      ! revoke key 492137911bef0773"
+    `);
+  });
+
   test('shows changed repository name and homepage in the change list', () => {
     const previous = index();
     const next = {...previous, serial: 8, repository: {name: 'Renamed plugins', homepage: 'https://new.example.org/'}};

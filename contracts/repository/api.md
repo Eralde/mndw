@@ -80,6 +80,10 @@ next to `any`; the publisher (`mndw repo entry`, `mndw repo publish`) never writ
 record has `path`, `size`
 (integer from 1 to 10485760) and `sha256` (64 lowercase hex characters).
 
+A yanked version keeps its archive records in the signed index, even after the publisher removes its archive files
+from the site. Readers accept a missing archive only when its version is yanked; a present archive is still checked
+against its recorded size and SHA-256.
+
 ### Archive address
 
 `path` is one or more segments joined by `/`. Each segment uses only `A-Z a-z 0-9 . _ + -`, and no segment is `.` or

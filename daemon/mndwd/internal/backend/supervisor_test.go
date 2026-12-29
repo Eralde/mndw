@@ -354,6 +354,7 @@ func TestServiceSpecEqual(t *testing.T) {
 		{name: "nil and empty args", left: ServiceSpec{PluginID: base.PluginID, Dir: base.Dir, Command: base.Command, ProtocolVersion: base.ProtocolVersion, RCISessionSocket: base.RCISessionSocket, Builtin: base.Builtin, Enabled: base.Enabled, RemovalPending: base.RemovalPending}, other: ServiceSpec{PluginID: base.PluginID, Dir: base.Dir, Command: base.Command, ProtocolVersion: base.ProtocolVersion, RCISessionSocket: base.RCISessionSocket, Builtin: base.Builtin, Enabled: base.Enabled, RemovalPending: base.RemovalPending, Args: []string{}}, want: true},
 		{name: "different args order", left: base, other: ServiceSpec{PluginID: base.PluginID, Dir: base.Dir, Command: base.Command, Args: []string{"--other", "--serve"}, ProtocolVersion: base.ProtocolVersion, RCISessionSocket: base.RCISessionSocket, Builtin: base.Builtin, Enabled: base.Enabled, RemovalPending: base.RemovalPending}, want: false},
 		{name: "different args length", left: base, other: ServiceSpec{PluginID: base.PluginID, Dir: base.Dir, Command: base.Command, Args: []string{"--serve", "--other"}, ProtocolVersion: base.ProtocolVersion, RCISessionSocket: base.RCISessionSocket, Builtin: base.Builtin, Enabled: base.Enabled, RemovalPending: base.RemovalPending}, want: false},
+		{name: "different events socket", left: base, other: ServiceSpec{PluginID: base.PluginID, Dir: base.Dir, Command: base.Command, Args: base.Args, ProtocolVersion: base.ProtocolVersion, RCISessionSocket: base.RCISessionSocket, EventsSocket: "/run/events.sock", Builtin: base.Builtin, Enabled: base.Enabled, RemovalPending: base.RemovalPending}, want: false},
 	}
 
 	for _, testCase := range tests {
@@ -582,6 +583,8 @@ func TestSupervisorConfigAppliesDefaults(t *testing.T) {
 	}
 
 	if cfg.ReadinessTimeout != DefaultServiceHTTPTimeout || cfg.StopTimeout != DefaultStandaloneStopTimeout ||
+		cfg.RemovalStopTimeout != DefaultRemovalStopTimeout ||
+		cfg.StandaloneRemovalStopTimeout != DefaultStandaloneRemovalStopTimeout ||
 		cfg.DiagnosticsTimeout != 2*time.Second || cfg.FinalReapTimeout != DefaultFinalReapTimeout {
 		t.Fatalf("timeouts = %#v", cfg)
 	}
@@ -770,7 +773,7 @@ func startSupervisorForTest(supervisor *Supervisor, spec ServiceSpec) error {
 }
 
 func stopSupervisorForTest(supervisor *Supervisor, pluginID string) error {
-	outcome := supervisor.beginLifecycle(pluginID, OpDeleting, IntentRemove)
+	outcome := supervisor.beginLifecycle(pluginID, OpStopping, IntentStop)
 	err := supervisor.stopService(outcome.run)
 
 	close(outcome.run.workDone)
@@ -778,7 +781,7 @@ func stopSupervisorForTest(supervisor *Supervisor, pluginID string) error {
 	token := &lifecycleToken{run: outcome.run}
 
 	if err == nil {
-		supervisor.finishLifecycle(token, OpDeleting)
+		supervisor.finishLifecycle(token, OpStopping)
 	} else {
 		supervisor.failLifecycle(token, err)
 	}

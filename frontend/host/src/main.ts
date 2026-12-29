@@ -1,3 +1,4 @@
+import './csp-startup.js';
 import '@mndw/sdk/tokens.css';
 import {defineMndwUi} from '@mndw/ui';
 import iconSpriteUrl from '@mndw/ui/icons.svg?url&no-inline';

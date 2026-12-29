@@ -73,6 +73,33 @@ const localeTagSchema = z.string().min(1)
       ctx.addIssue({code: 'custom', message: `must use canonical BCP-47 spelling (${canonical})`});
     }
   });
+// The first broken rule wins, so the manifest validators of both languages report the same single message.
+const iconPathMessage = (value: string): string | undefined => {
+  // An empty segment (`assets//icon.svg`) is stored as `assets/icon.svg`, and the daemon answers 404 for the name
+  // with the empty segment, so such an icon could never load. The empty string is the one-segment case.
+  if (!safeRelativePath(value) || value.split('/').includes('')) {
+    return 'icon must be a safe relative path';
+  }
+
+  if (!value.endsWith('.svg')) {
+    return 'icon path must end with .svg';
+  }
+
+  // The daemon answers 404 for the backend folder, so a file there could never load.
+  if (value.startsWith('backend/')) {
+    return 'icon must not be inside backend/';
+  }
+
+  return undefined;
+};
+const iconPathSchema = z.string()
+  .superRefine((value, ctx) => {
+    const message = iconPathMessage(value);
+
+    if (message !== undefined) {
+      ctx.addIssue({code: 'custom', message});
+    }
+  });
 const catalogPathSchema = safeRelativePathSchema
   .refine((value) => value.endsWith('.json'), {message: 'catalog path must end with .json'});
 const i18nSchema = z.object({
@@ -273,12 +300,27 @@ const validateRoutes = <T extends {id: string; transport: string; path: string; 
   }
 };
 
+// The same path rules as a command. The file is run once when the plugin is deleted together with its data.
+const removeCommandSchema = commandSchema.describe(
+  'A script the daemon runs once, for at most 20 seconds, when the plugin is deleted together with its data, after the backend has stopped. It undoes changes the plugin made on the device. It must start with #! or be a binary for the device. Failure never stops the delete. An mndw version that does not know this field refuses the plugin.',
+);
+
 const execBackendSchema = z.object({
   kind: z.literal('exec'),
   packages: z.array(packageSchema).optional(),
-  routes: z.array(execRouteSchema).min(1, {message: 'backend.routes must contain at least one route'}),
+  removeCommand: removeCommandSchema.optional(),
+  routes: z.array(execRouteSchema).default([])
+    .describe('HTTP routes. May be empty or absent only when removeCommand is declared.'),
 }).strict()
   .superRefine((backend, ctx) => {
+    if (backend.routes.length === 0 && backend.removeCommand === undefined) {
+      ctx.addIssue({
+        code: 'custom',
+        message: 'backend.routes must contain at least one route unless backend.removeCommand is declared',
+        path: ['routes'],
+      });
+    }
+
     validateRoutes(backend.routes, ctx);
   });
 
@@ -320,6 +362,7 @@ const serviceBackendSchema = z.object({
   command: commandSchema,
   args: z.array(literalArgumentSchema).optional(),
   packages: z.array(packageSchema).optional(),
+  removeCommand: removeCommandSchema.optional(),
   routes: z.array(z.discriminatedUnion('transport', [httpRouteSchema, websocketRouteSchema])).min(
     1,
     {
@@ -527,6 +570,21 @@ const versionField = z.string()
   .describe('Semantic version of this plugin.');
 const labelField = z.string().min(1)
   .describe('Human-readable name shown in the dashboard or navigation.');
+// A delete-dialog note is a short hint, not documentation; the cap keeps the confirmation readable and the list small.
+export const REMOVAL_NOTE_MAX_LENGTH = 400;
+const removalNoteField = z.string()
+  .refine(
+    (value) => {
+      const codePointCount = Array.from(value).length;
+
+      return codePointCount >= 1 && codePointCount <= REMOVAL_NOTE_MAX_LENGTH;
+    },
+    {
+      message: `Removal note must contain between 1 and ${REMOVAL_NOTE_MAX_LENGTH} Unicode code points.`,
+    },
+  )
+  .meta({minLength: 1, maxLength: REMOVAL_NOTE_MAX_LENGTH})
+  .describe('Optional plain-text note shown in the delete dialog about device settings the plugin changed.');
 const descriptionField = z.string()
   .refine(
     (value) => {
@@ -541,6 +599,9 @@ const descriptionField = z.string()
   .meta({minLength: 1, maxLength: 160})
   .describe('Optional plain-text description in the plugin default language.');
 const entryField = pluginEntrySchema.describe('Relative path to the bundled entry module.');
+const iconField = iconPathSchema
+  .meta({minLength: 1})
+  .describe('Optional relative path to an SVG icon of at most 8192 bytes, outside backend/.');
 const capabilitySchema = pluginCapabilitySchema;
 const capabilitiesSchema = z.array(capabilitySchema).superRefine((capabilities, ctx) => {
   if (new Set(capabilities).size !== capabilities.length) {
@@ -617,7 +678,9 @@ const baseFields = {
   version: versionField,
   label: labelField,
   description: descriptionField.optional(),
+  removalNote: removalNoteField.optional(),
   entry: entryField,
+  icon: iconField.optional(),
   capabilities: capabilitiesSchema.optional(),
   i18n: i18nSchema.optional(),
   backend: backendSchema.optional(),

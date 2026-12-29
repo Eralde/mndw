@@ -1,0 +1,112 @@
+[
+  {
+    "name": "double-quoted value with space",
+    "input": "password=\"two made-up words\" user=made-up-user",
+    "expected": "password=[REDACTED] user=made-up-user"
+  },
+  {
+    "name": "earlier marker whole value",
+    "input": "{\"level\":\"info\",\"token\":[REDACTED],\"user\":\"made-up-user\",\"msg\":\"login ok\"}",
+    "expected": "{\"level\":\"info\",\"token\":[REDACTED],\"user\":\"made-up-user\",\"msg\":\"login ok\"}"
+  },
+  {
+    "name": "lowercase earlier marker",
+    "input": "{\"level\":\"info\",\"token\":[redacted],\"user\":\"made-up-user\",\"msg\":\"login ok\"}",
+    "expected": "{\"level\":\"info\",\"token\":[REDACTED],\"user\":\"made-up-user\",\"msg\":\"login ok\"}"
+  },
+  {
+    "name": "escaped quote in value",
+    "input": "\"password\": \"a\\\"b made-up c\", \"user\": \"made-up-user\"",
+    "expected": "\"password\": [REDACTED], \"user\": \"made-up-user\""
+  },
+  {
+    "name": "token in quoted JSON",
+    "input": "{\"msg\":\"req\",\"body\":\"{\\\"token\\\":\\\"made-up-token-123\\\"}\"}",
+    "expected": "{\"msg\":\"req\",\"body\":\"{\\\"token\\\":[REDACTED]"
+  },
+  {
+    "name": "JSON token value",
+    "input": "{\"token\":\"made-up-token-123\",\"user\":\"made-up-user\"}",
+    "expected": "{\"token\":[REDACTED],\"user\":\"made-up-user\"}"
+  },
+  {
+    "name": "no-break space in value",
+    "input": "token=made-up\u00a0value",
+    "expected": "token=[REDACTED]"
+  },
+  {
+    "name": "panic log token",
+    "input": "panic token=made-up-token-123 at boot",
+    "expected": "panic token=[REDACTED] at boot"
+  },
+  {
+    "name": "passwd and secret upper case",
+    "input": "PASSWD=made-up-password SECRET:made-up-secret",
+    "expected": "PASSWD=[REDACTED] SECRET:[REDACTED]"
+  },
+  {
+    "name": "password colon space",
+    "input": "password: made-up-password",
+    "expected": "password: [REDACTED]"
+  },
+  {
+    "name": "password punctuation only",
+    "input": "password: } at line 3",
+    "expected": "password: [REDACTED] at line 3"
+  },
+  {
+    "name": "query string token",
+    "input": "GET http://router.invalid/?token=made-up-token-123&user=made-up-user failed",
+    "expected": "GET http://router.invalid/?token=[REDACTED] failed"
+  },
+  {
+    "name": "quoted token punctuation only",
+    "input": "unexpected token: \"}\" at line 3",
+    "expected": "unexpected token: \"}\" at line 3"
+  },
+  {
+    "name": "scheme word before value",
+    "input": "access_token: Bearer made-up-token-123 expired",
+    "expected": "access_token: [REDACTED] expired"
+  },
+  {
+    "name": "secret in longer name",
+    "input": "X-Auth-Token: made-up-token-123 client_secret=made-up-secret",
+    "expected": "X-Auth-Token: [REDACTED] client_secret=[REDACTED]"
+  },
+  {
+    "name": "secret punctuation only",
+    "input": "secret: } at line 3",
+    "expected": "secret: [REDACTED] at line 3"
+  },
+  {
+    "name": "single-quoted value with space",
+    "input": "secret: 'two made-up words' next",
+    "expected": "secret: [REDACTED] next"
+  },
+  {
+    "name": "spaces around sign",
+    "input": "password = made-up-password",
+    "expected": "password = [REDACTED]"
+  },
+  {
+    "name": "token punctuation only",
+    "input": "bad token: } at line 3",
+    "expected": "bad token: } at line 3"
+  },
+  {
+    "name": "token one word",
+    "input": "startup token=made-up-token-123 failed",
+    "expected": "startup token=[REDACTED] failed"
+  },
+  {
+    "name": "unclosed quote takes rest",
+    "input": "password=\"two made-up words",
+    "expected": "password=[REDACTED]"
+  },
+  {
+    "name": "word after token",
+    "input": "bad token: made-up at line 3",
+    "expected": "bad token: [REDACTED] at line 3"
+  }
+]

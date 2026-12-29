@@ -45,12 +45,14 @@ import {
   DETAIL_COL_ID,
   MNDW_COLUMN_VISIBILITY_CHANGE_EVENT,
   MNDW_ERROR_EVENT,
+  MNDW_ROW_ACTIVATE_EVENT,
   MNDW_ROW_EXPAND_EVENT,
   MNDW_ROW_REORDER_EVENT,
   MNDW_SELECTION_CHANGE_EVENT,
   MNDW_SORT_CHANGE_EVENT,
   type MndwColumnVisibilityChangeDetail,
   type MndwErrorDetail,
+  type MndwRowActivateDetail,
   type MndwRowExpandDetail,
   type MndwRowReorderDetail,
   type MndwSelectionChangeDetail,
@@ -68,7 +70,40 @@ import {createTableReorderOptions} from './table-reorder.js';
 export const MNDW_TABLE_TAG = 'mndw-table';
 
 const EVENT_OPTIONS = {bubbles: true, composed: true, cancelable: false};
+const ROW_ACTIVATION_TRAVEL_PX = 4;
 const stopEvent = (event: Event): void => event.stopPropagation();
+
+function isRowControl(path: readonly EventTarget[]): boolean {
+  return path.some((node) =>
+    node instanceof HTMLElement && (
+      node.tagName === 'BUTTON'
+      || node.tagName === 'A'
+      || node.tagName === 'INPUT'
+      || node.tagName === 'SELECT'
+      || node.tagName === 'TEXTAREA'
+      || node.tagName === 'LABEL'
+      || node.tagName === 'MNDW-CHECKBOX'
+      || node.tagName === 'MNDW-SWITCH'
+      || node.getAttribute('role') === 'button'
+      || node.getAttribute('part') === 'drag-handle'
+      || node.hasAttribute('data-no-expand')
+      || node.hasAttribute('data-no-activate')
+    )
+  );
+}
+
+function pointerDistance(
+  from: {clientX: number; clientY: number},
+  to: {clientX: number; clientY: number},
+): number {
+  return Math.hypot(to.clientX - from.clientX, to.clientY - from.clientY);
+}
+
+function hasTextSelection(document: Document): boolean {
+  const selection = document.getSelection();
+
+  return selection !== null && !selection.isCollapsed;
+}
 
 function formatTemplate(template: string, values: Record<string, string | number>): string {
   return template.replace(/\{(\w+)\}/g, (_match, key: string) => String(values[key] ?? ''));
@@ -109,6 +144,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     reorderButtons: {type: Boolean, attribute: 'reorder-buttons', reflect: true},
     expandable: {type: Boolean, attribute: false},
     expandOn: {type: String, attribute: 'expand-on'},
+    activateOn: {type: String, attribute: 'activate-on', reflect: true},
     toggleCell: {type: String, attribute: 'toggle-cell'},
     toggleAfterColumn: {type: String, attribute: 'toggle-after-column'},
     expanded: {type: Array, attribute: false},
@@ -268,6 +304,10 @@ export class MndwTable<Row = unknown> extends LitElement {
       ${surfaceHover}
     }
 
+    :host([activate-on='row']) [part='row'] {
+      cursor: pointer;
+    }
+
     .nowrap {
       white-space: nowrap;
     }
@@ -410,6 +450,7 @@ export class MndwTable<Row = unknown> extends LitElement {
   declare public reorderButtons: boolean;
   declare public expandable: boolean;
   declare public expandOn: 'toggle' | 'row';
+  declare public activateOn: 'none' | 'row';
   declare public toggleCell: 'leading' | 'trailing';
   declare public toggleAfterColumn: string | undefined;
   declare public expanded: string[];
@@ -459,6 +500,8 @@ export class MndwTable<Row = unknown> extends LitElement {
   private readonly menuApiCloseHadFocus = new WeakMap<UiLayer, boolean>();
   private reorderAttachment: AttachedReorder | null = null;
   private reorderRoot: HTMLElement | null = null;
+  private pointerPress: {clientX: number; clientY: number} | null = null;
+  private pointerTravel: number | null = null;
 
   private effectiveColumns: Column<Row>[] = [];
   private displayRows: Row[] = [];
@@ -497,6 +540,7 @@ export class MndwTable<Row = unknown> extends LitElement {
     this.reorderButtons = false;
     this.expandable = false;
     this.expandOn = 'toggle';
+    this.activateOn = 'none';
     this.toggleCell = 'leading';
     this.toggleAfterColumn = undefined;
     this.expanded = [];
@@ -518,6 +562,9 @@ export class MndwTable<Row = unknown> extends LitElement {
 
     this.addEventListener('click', this.handleClick);
     this.addEventListener('keydown', this.handleKeyDown);
+    this.addEventListener('pointerdown', this.handlePointerDown);
+    this.addEventListener('pointerup', this.handlePointerUp);
+    this.addEventListener('pointercancel', this.handlePointerCancel);
   }
 
   public override connectedCallback(): void {
@@ -1991,9 +2038,53 @@ export class MndwTable<Row = unknown> extends LitElement {
     }
   };
 
+  private rowKeyFromPath(path: readonly EventTarget[]): string | null {
+    const row = path.find((node): node is HTMLElement =>
+      node instanceof HTMLElement
+      && node.getAttribute('part') === 'row'
+      && node.getRootNode() === this.shadowRoot
+    );
+    const key = row?.getAttribute('data-row-key') ?? null;
+
+    return key === null || key === '' ? null : key;
+  }
+
+  private readonly handlePointerDown = (event: PointerEvent): void => {
+    if (event.button !== 0) {
+      this.pointerPress = null;
+      this.pointerTravel = null;
+
+      return;
+    }
+
+    this.pointerPress = {clientX: event.clientX, clientY: event.clientY};
+    this.pointerTravel = null;
+  };
+
+  private readonly handlePointerUp = (event: PointerEvent): void => {
+    if (this.pointerPress === null) {
+      return;
+    }
+
+    this.pointerTravel = pointerDistance(this.pointerPress, {clientX: event.clientX, clientY: event.clientY});
+    this.pointerPress = null;
+  };
+
+  private readonly handlePointerCancel = (): void => {
+    this.pointerPress = null;
+    this.pointerTravel = null;
+  };
+
   private readonly handleClick = (event: Event): void => {
-    const target = event.composedPath().find((node): node is HTMLElement => node instanceof HTMLElement) ?? null;
+    const path = event.composedPath();
+    const target = path.find((node): node is HTMLElement => node instanceof HTMLElement) ?? null;
     const expandToggle = target?.closest?.('[part="expand-toggle"]');
+    const rowKey = this.rowKeyFromPath(path);
+    const pressPoint = this.pointerPress;
+    const pressTravel = this.pointerTravel;
+
+    this.pointerPress = null;
+    this.pointerTravel = null;
 
     if (expandToggle !== null && expandToggle !== undefined) {
       this.emitExpand(expandToggle.getAttribute('data-expand-key') ?? '');
@@ -2001,27 +2092,22 @@ export class MndwTable<Row = unknown> extends LitElement {
       return;
     }
 
-    if (this.expandable && this.expandOn === 'row') {
-      const path = event.composedPath();
-      const interactive = path.some((node) =>
-        node instanceof HTMLElement && (
-          node.tagName === 'BUTTON'
-          || node.tagName === 'A'
-          || node.tagName === 'INPUT'
-          || node.tagName === 'MNDW-CHECKBOX'
-          || node.getAttribute('part') === 'drag-handle'
-          || node.hasAttribute('data-no-expand')
-        )
-      );
+    if (this.activateOn === 'row' && rowKey !== null && !isRowControl(path)) {
+      const primaryClick = !(event instanceof MouseEvent) || event.button === 0;
+      const clickPoint = event instanceof MouseEvent
+        ? {clientX: event.clientX, clientY: event.clientY}
+        : null;
+      const travel = pressTravel ?? (pressPoint === null || clickPoint === null
+        ? 0
+        : pointerDistance(pressPoint, clickPoint));
 
-      if (!interactive) {
-        const row = path.find((node) => node instanceof HTMLElement && node.getAttribute('part') === 'row');
-        const key = row instanceof HTMLElement ? row.getAttribute('data-row-key') : null;
-
-        if (key !== null && key !== undefined && key !== '') {
-          this.emitExpand(key);
-        }
+      if (primaryClick && travel < ROW_ACTIVATION_TRAVEL_PX && !hasTextSelection(this.ownerDocument)) {
+        this.emitActivate(rowKey);
       }
+    }
+
+    if (this.expandable && this.expandOn === 'row' && rowKey !== null && !isRowControl(path)) {
+      this.emitExpand(rowKey);
     }
 
     const sortButton = target?.closest?.('[data-sort-column]');
@@ -2038,6 +2124,18 @@ export class MndwTable<Row = unknown> extends LitElement {
       this.openColumnMenu(columnMenuTrigger);
     }
   };
+
+  private emitActivate(key: string): void {
+    this.dispatchEvent(
+      new CustomEvent<MndwRowActivateDetail>(
+        MNDW_ROW_ACTIVATE_EVENT,
+        {
+          ...EVENT_OPTIONS,
+          detail: {key},
+        },
+      ),
+    );
+  }
 
   private emitExpand(key: string): void {
     const expanded = new Set(this.expanded);

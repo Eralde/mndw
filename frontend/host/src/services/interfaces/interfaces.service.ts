@@ -19,7 +19,9 @@ import {
   type SnapshotKey,
   type SnapshotQueryItem,
   configSnapshotQueries,
+  configSnapshotQueriesFor,
   isDslDevice,
+  isRouterMode,
 } from './interfaces-queries.js';
 
 export const LAST_CHANGE_POLL_MS = 5_000;
@@ -220,6 +222,8 @@ export class InterfacesService {
   private subscribers = 0;
   private configKeySubscribers = 0;
   private pollSubscription: Subscription | null = null;
+  /** The device mode of this session, read once before the first batch that depends on it. */
+  private modeRead: Promise<string> | null = null;
 
   /** Emits the current set to a new subscriber, then every newer one. The poller runs while anyone subscribes. */
   public readonly replies$: Observable<InterfaceReplies>;
@@ -378,6 +382,7 @@ export class InterfacesService {
     this.stale = false;
     this.cacheOff = false;
     this.lastChangeAt = null;
+    this.modeRead = null;
     this.inFlight.full = null;
     this.inFlight.live = null;
     this.inFlight.config = null;
@@ -457,18 +462,57 @@ export class InterfacesService {
     return {at, replies};
   }
 
+  // The mode decides which queries a configuration read sends, so it comes first. It is read once per session: a mode
+  // switch restarts the device's web session, and the next login is a new session. A failed read is not kept.
+  private modeFor(session: Session): Promise<string> {
+    if (this.modeRead !== null) {
+      return this.modeRead;
+    }
+
+    const promise: Promise<string> = this.send(session, [{name: 'mode', query: SYSTEM_MODE_QUERY}])
+      .then(({replies}) => {
+        this.assertAlive(session);
+
+        return modeOf(replies.mode);
+      })
+      .catch((error: unknown) => {
+        if (this.modeRead === promise) {
+          this.modeRead = null;
+        }
+
+        throw error;
+      });
+
+    promise.catch(noop);
+
+    this.modeRead = promise;
+
+    return promise;
+  }
+
+  // A read that fails may fail because the mode changed under the session (the device refuses what the old mode asked
+  // for): the next read asks again.
+  private forgetMode(session: Session): void {
+    if (this.session === session) {
+      this.modeRead = null;
+    }
+  }
+
   private livePart(replies: SlotReplies, at: number): LivePart {
     return {show: snapshotOf(pathOf(LIVE_SNAPSHOT_QUERIES, 'show'), replies.show), readAt: at};
   }
 
-  private configPart(replies: SlotReplies, at: number, dsl: boolean): ConfigPart {
+  // Outside router mode the device has no IPoE or IPVC interfaces and refuses to list them: no request was sent, and
+  // the empty sets stand for "none".
+  private configPart(replies: SlotReplies, at: number, dsl: boolean, mode: string): ConfigPart {
     const items = configSnapshotQueries(dsl);
+    const router = isRouterMode(mode);
 
     return {
       sc: snapshotOf(pathOf(items, 'sc'), replies.sc),
-      ipoe: snapshotOf(pathOf(items, 'ipoe'), replies.ipoe),
-      ipvc: dsl ? snapshotOf(pathOf(items, 'ipvc'), replies.ipvc) : null,
-      mode: modeOf(replies.mode),
+      ipoe: router ? snapshotOf(pathOf(items, 'ipoe'), replies.ipoe) : {},
+      ipvc: !dsl ? null : router ? snapshotOf(pathOf(items, 'ipvc'), replies.ipvc) : {},
+      mode,
       configReadAt: at,
       key: parseLastChange(replies.lastChange).key,
     };
@@ -479,11 +523,17 @@ export class InterfacesService {
   }
 
   private startFull(session: Session): Promise<InterfaceReplies> {
-    const promise: Promise<InterfaceReplies> = this.runFull(session).finally(() => {
-      if (this.inFlight.full === promise) {
-        this.inFlight.full = null;
-      }
-    });
+    const promise: Promise<InterfaceReplies> = this.runFull(session)
+      .catch((error: unknown) => {
+        this.forgetMode(session);
+
+        throw error;
+      })
+      .finally(() => {
+        if (this.inFlight.full === promise) {
+          this.inFlight.full = null;
+        }
+      });
 
     promise.catch(noop);
 
@@ -494,15 +544,15 @@ export class InterfacesService {
 
   private async runFull(session: Session): Promise<InterfaceReplies> {
     const dsl = this.isDsl();
+    const mode = await this.modeFor(session);
     const slots = [
       ...slotsOf(LIVE_SNAPSHOT_QUERIES),
-      ...slotsOf(configSnapshotQueries(dsl)),
-      {name: 'mode', query: SYSTEM_MODE_QUERY},
+      ...slotsOf(configSnapshotQueriesFor(dsl, mode)),
       {name: 'lastChange', query: LAST_CHANGE_QUERY},
     ] satisfies Slot[];
     const {at, replies} = await this.send(session, slots);
     const live = this.livePart(replies, at);
-    const config = this.configPart(replies, at, dsl);
+    const config = this.configPart(replies, at, dsl, mode);
 
     this.assertAlive(session);
 
@@ -631,6 +681,7 @@ export class InterfacesService {
     const promise: Promise<ConfigPart> = this.runConfig(session)
       .catch((error: unknown) => {
         this.markStale(session);
+        this.forgetMode(session);
 
         throw error;
       })
@@ -649,13 +700,13 @@ export class InterfacesService {
 
   private async runConfig(session: Session): Promise<ConfigPart> {
     const dsl = this.isDsl();
+    const mode = await this.modeFor(session);
     const slots = [
-      ...slotsOf(configSnapshotQueries(dsl)),
-      {name: 'mode', query: SYSTEM_MODE_QUERY},
+      ...slotsOf(configSnapshotQueriesFor(dsl, mode)),
       {name: 'lastChange', query: LAST_CHANGE_QUERY},
     ] satisfies Slot[];
     const {at, replies} = await this.send(session, slots);
-    const config = this.configPart(replies, at, dsl);
+    const config = this.configPart(replies, at, dsl, mode);
 
     this.assertAlive(session);
 

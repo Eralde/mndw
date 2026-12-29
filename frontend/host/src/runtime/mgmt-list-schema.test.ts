@@ -39,11 +39,13 @@ describe('decodeMgmtList', () => {
     expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('renamedFrom');
   });
 
-  it('preserves optional description and ignores retired icon wire data', () => {
-    const entry = decodeMgmtListEntry({...widgetEntry, description: 'Shows device status.', icon: 'chart'});
+  it('preserves the optional description and icon path, and omits them when absent', () => {
+    const entry = decodeMgmtListEntry({...widgetEntry, description: 'Shows device status.', icon: 'assets/icon.svg'});
 
     expect(entry.description).toBe('Shows device status.');
-    expect(entry).not.toHaveProperty('icon');
+    expect(entry.icon).toBe('assets/icon.svg');
+    expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('icon');
+    expect(() => decodeMgmtListEntry({...widgetEntry, icon: 7})).toThrow();
   });
 
   it('decodes a page entry with a route', () => {
@@ -54,6 +56,16 @@ describe('decodeMgmtList', () => {
     const entries = decodeMgmtList({plugins: [page]});
 
     expect(entries[0]).toMatchObject({type: 'page', route: '/demo'});
+  });
+
+  it('keeps the removal script the approval review names, and omits it when there is none', () => {
+    const review = {kind: 'exec', removeCommand: 'backend/remove.sh'};
+    const withScript = decodeMgmtListEntry({...widgetEntry, review});
+    const withoutScript = decodeMgmtListEntry({...widgetEntry, review: {kind: 'exec'}});
+
+    expect(withScript.review).toEqual(review);
+    expect(withoutScript.review).toEqual({kind: 'exec'});
+    expect(() => decodeMgmtListEntry({...widgetEntry, review: {kind: 'exec', removeCommand: 1}})).toThrow();
   });
 
   it('decodes activation blockers and rejects an unknown reason', () => {
@@ -180,6 +192,12 @@ describe('plugin origin', () => {
     const origin = {keyId: '0123456789abcdef', authorId: 'a-7k2m9x', sha256: 'a'.repeat(64)};
 
     expect(decodeMgmtListEntry({...widgetEntry, source: 'registry', origin}).origin).toEqual(origin);
+    expect(
+      decodeMgmtListEntry({...widgetEntry, source: 'registry', origin: {...origin, authorName: 'Alpha Team'}}).origin,
+    )
+      .toEqual({...origin, authorName: 'Alpha Team'});
+    expect(() => decodeMgmtListEntry({...widgetEntry, source: 'registry', origin: {...origin, authorName: 7}}))
+      .toThrow();
     expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('origin');
     expect(decodeMgmtListEntry({...widgetEntry, source: 'registry'})).not.toHaveProperty('origin');
     expect(() => decodeMgmtListEntry({...widgetEntry, origin})).toThrow();
@@ -240,6 +258,23 @@ describe('pendingUpdate', () => {
     expect(decodeMgmtListEntry(widgetEntry)).not.toHaveProperty('pendingUpdate');
   });
 
+  it('decodes the author and source flags and treats them as absent when the daemon omits them', () => {
+    const flagged = {...stagedUpdate, changes: {...stagedUpdate.changes, authorChanged: true, sourceChanged: true}};
+
+    expect(decodeMgmtListEntry({...widgetEntry, pendingUpdate: flagged}).pendingUpdate?.changes).toMatchObject({
+      authorChanged: true,
+      sourceChanged: true,
+    });
+    expect(decodeMgmtListEntry({...widgetEntry, pendingUpdate: stagedUpdate}).pendingUpdate?.changes)
+      .not.toHaveProperty('authorChanged');
+    expect(() =>
+      decodeMgmtListEntry({...widgetEntry, pendingUpdate: {
+        ...stagedUpdate,
+        changes: {...stagedUpdate.changes, authorChanged: 'yes'},
+      }})
+    ).toThrow();
+  });
+
   it('decodes staged repository origin only with registry source', () => {
     const origin = {keyId: '0123456789abcdef', authorId: 'a-7k2m9x', sha256: 'a'.repeat(64)};
     const registryEntry = {...stagedUpdate.entry, source: 'registry', origin};
@@ -261,5 +296,34 @@ describe('pendingUpdate', () => {
     ['a staged entry that is not a list entry', {...stagedUpdate, entry: {name: 'demo'}}],
   ])('rejects %s', (_label, pendingUpdate) => {
     expect(() => decodeMgmtListEntry({...widgetEntry, pendingUpdate})).toThrow();
+  });
+});
+
+describe('repository data on a list entry', () => {
+  const origin = {keyId: '0123456789abcdef', authorId: 'a-7k2m9x', sha256: 'a'.repeat(64)};
+  const registryEntry = {...widgetEntry, source: 'registry', origin};
+
+  it('decodes the offered update and the withdrawn mark, and omits them when absent', () => {
+    const repositoryUpdate = {version: '1.1.0', reviewRequired: true, reasons: ['capabilities', 'a-newer-word']};
+    const withdrawn = {reason: 'Corrupts the saved settings', security: false};
+    const decoded = decodeMgmtListEntry({...registryEntry, repositoryUpdate, withdrawn});
+
+    expect(decoded.repositoryUpdate).toEqual(repositoryUpdate);
+    expect(decoded.withdrawn).toEqual(withdrawn);
+    expect(decodeMgmtListEntry(registryEntry)).not.toHaveProperty('repositoryUpdate');
+    expect(decodeMgmtListEntry(registryEntry)).not.toHaveProperty('withdrawn');
+  });
+
+  it.each<[string, Record<string, unknown>]>([
+    ['an update without reviewRequired', {repositoryUpdate: {version: '1.1.0'}}],
+    ['an update with a non-boolean reviewRequired', {repositoryUpdate: {version: '1.1.0', reviewRequired: 'yes'}}],
+    ['a withdrawn mark without security', {withdrawn: {reason: 'Broken'}}],
+    ['a withdrawn mark with an empty reason', {withdrawn: {reason: '', security: true}}],
+    ['an update on a plugin that is not from a repository', {source: 'upload', origin: undefined, repositoryUpdate: {
+      version: '1.1.0',
+      reviewRequired: false,
+    }}],
+  ])('refuses %s', (_defect, change) => {
+    expect(() => decodeMgmtListEntry({...registryEntry, ...change})).toThrow();
   });
 });

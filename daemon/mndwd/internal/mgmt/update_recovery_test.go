@@ -218,7 +218,9 @@ func TestUpdateRecoverySkipsRemovalPendingPluginCleanup(t *testing.T) {
 	record, _ := store.Get("svc")
 	active, activeErr := os.ReadFile(filepath.Join(activeDir, "index.js"))
 
-	if record.PendingUpdate != nil || activeErr != nil || string(active) != "new" {
+	// The marker stays: the delete repairs the folder first, because the removal script runs from it.
+	if record.PendingUpdate == nil || record.PendingUpdate.Phase != state.PendingUpdatePhaseApplying ||
+		activeErr != nil || string(active) != "new" {
 		t.Fatalf("removal-pending state/active files = %+v, %q, %v", record, active, activeErr)
 	}
 

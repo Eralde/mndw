@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import {readFileSync} from 'node:fs';
 import {join} from 'node:path';
-import {afterEach, describe, expect, it} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createTestI18n} from '@mndw/sdk/testing';
 import type {Column} from '@mndw/ui';
 import {type App as VueApp, createApp, nextTick} from 'vue';
@@ -27,12 +27,16 @@ const translator = createTestI18n({
   'link.unavailable': 'Unavailable',
   'port': 'Port',
   'rssi': 'RSSI',
+  'wake.label': 'WoL',
+  'wake.aria': 'Wake {name}',
+  'client-dialog.open': 'Client settings: {name}',
 });
 
 function client(overrides: Partial<ClientRecord> = {}): ClientRecord {
   return {
     mac: '02:00:00:00:00:01',
     displayName: 'Test client',
+    hostname: 'test-client',
     ip: '192.168.1.2',
     link: 'up',
     active: true,
@@ -40,6 +44,7 @@ function client(overrides: Partial<ClientRecord> = {}): ClientRecord {
     connection: null,
     uptime: null,
     lastSeen: null,
+    traffic: null,
     ...overrides,
   };
 }
@@ -67,6 +72,7 @@ function mount(props: Record<string, unknown> = {}): void {
 }
 
 type MndwTableEl = HTMLElement & {
+  activateOn: 'none' | 'row';
   columns: Column<ClientRecord>[];
   rows: ClientRecord[];
   rowKey: string;
@@ -86,6 +92,37 @@ afterEach(() => {
 
   host.remove();
 });
+
+function clickWithTablePath(targetTable: MndwTableEl, target: HTMLElement): void {
+  const path: EventTarget[] = [];
+  let node: Node | null = target;
+
+  while (node !== null && node !== targetTable) {
+    path.push(node);
+
+    node = node.parentNode;
+  }
+
+  const slotted = [...path].reverse().find((candidate): candidate is HTMLElement =>
+    candidate instanceof HTMLElement && candidate.hasAttribute('slot')
+  );
+  let shadowNode: Node | null = slotted === undefined
+    ? null
+    : targetTable.shadowRoot?.querySelector(`slot[name="${slotted.getAttribute('slot') ?? ''}"]`) ?? null;
+
+  while (shadowNode !== null) {
+    path.push(shadowNode);
+
+    shadowNode = shadowNode.parentNode;
+  }
+
+  path.push(targetTable);
+
+  const event = new MouseEvent('click', {bubbles: true, composed: true, button: 0});
+
+  Object.defineProperty(event, 'composedPath', {value: () => path});
+  target.dispatchEvent(event);
+}
 
 describe('ClientsTable', () => {
   it('shows the loading status when loading with no clients', () => {
@@ -173,5 +210,92 @@ describe('ClientsTable', () => {
     await nextTick();
 
     expect([...(table()?.hiddenColumns ?? [])].sort()).toEqual(['address', 'uptime']);
+  });
+
+  describe('client settings', () => {
+    const offline = client({
+      mac: '02:00:00:00:00:02',
+      displayName: 'Offline client',
+      active: false,
+      link: 'down',
+    });
+
+    async function renderedTable(): Promise<MndwTableEl> {
+      await nextTick();
+
+      const el = table();
+
+      if (el === null) {
+        throw new Error('no table');
+      }
+
+      await el.updateComplete;
+
+      return el;
+    }
+
+    it('activates rows and turns the name into a button only with an open handler', async () => {
+      const openClient = vi.fn();
+
+      mount({clients: [client(), offline], openClient});
+
+      const el = await renderedTable();
+      const button = host.querySelector<HTMLButtonElement>('.client-name--button');
+
+      expect(el.activateOn).toBe('row');
+      expect(el.getAttribute('activate-on')).toBe('row');
+      expect(button?.type).toBe('button');
+      expect(button?.textContent).toBe('Test client');
+      expect(button?.getAttribute('aria-label')).toBe('Client settings: Test client');
+      expect(button?.getAttribute('data-client-settings')).toBe('02:00:00:00:00:01');
+
+      button?.click();
+      expect(openClient).toHaveBeenCalledOnce();
+      expect(openClient).toHaveBeenLastCalledWith(expect.objectContaining({mac: '02:00:00:00:00:01'}));
+    });
+
+    it('leaves the name as plain text and rows inactive without an open handler', async () => {
+      mount({clients: [client(), offline]});
+
+      const el = await renderedTable();
+
+      expect(el.activateOn).toBe('none');
+      expect(el.getAttribute('activate-on')).toBe('none');
+      expect(host.querySelector('button')).toBeNull();
+      expect(host.querySelector('.client-name')?.tagName).toBe('SPAN');
+    });
+
+    it('opens the dialog for the row from the table activation event, online or offline', async () => {
+      const openClient = vi.fn();
+
+      mount({clients: [client(), offline], openClient});
+
+      const el = await renderedTable();
+
+      el.dispatchEvent(new CustomEvent('mndwrowactivate', {detail: {key: offline.mac}, bubbles: true}));
+
+      expect(openClient).toHaveBeenCalledWith(expect.objectContaining({mac: offline.mac}));
+
+      el.dispatchEvent(new CustomEvent('mndwrowactivate', {detail: {key: client().mac}, bubbles: true}));
+
+      expect(openClient).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not open the dialog from the Wake on LAN button', async () => {
+      const openClient = vi.fn();
+
+      mount({clients: [offline], openClient, showOffline: true});
+
+      const el = await renderedTable();
+      const wake = host.querySelector<HTMLElement>('.client-name-cell__wake');
+
+      expect(wake).not.toBeNull();
+
+      if (wake !== null) {
+        clickWithTablePath(el, wake);
+      }
+
+      expect(openClient).not.toHaveBeenCalled();
+    });
   });
 });

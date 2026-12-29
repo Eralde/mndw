@@ -2,6 +2,7 @@
 package frontend
 
 import (
+	"bytes"
 	"compress/gzip"
 	"encoding/binary"
 	"errors"
@@ -14,6 +15,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"mndwd/internal/httpx"
 )
 
 var pluginNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -34,11 +37,17 @@ type Handler struct {
 	frontendDir    string
 	userPluginsDir string
 	pluginEnabled  func(string) bool
+	cspMode        string
 	etags          *etagCache
 }
 
 // New validates the document root and builds a frontend handler.
 func New(frontendDir, userPluginsDir string, pluginEnabled ...func(string) bool) (*Handler, error) {
+	return NewWithCSP(frontendDir, userPluginsDir, "enforce", pluginEnabled...)
+}
+
+// NewWithCSP validates the document root and builds a frontend handler with request-time inline script hashes.
+func NewWithCSP(frontendDir, userPluginsDir, cspMode string, pluginEnabled ...func(string) bool) (*Handler, error) {
 	if strings.TrimSpace(frontendDir) == "" {
 		return nil, fmt.Errorf("frontend dir is required in front-door mode")
 	}
@@ -55,6 +64,7 @@ func New(frontendDir, userPluginsDir string, pluginEnabled ...func(string) bool)
 	handler := &Handler{
 		frontendDir:    frontendDir,
 		userPluginsDir: userPluginsDir,
+		cspMode:        cspMode,
 		etags:          newETagCache(),
 	}
 
@@ -178,7 +188,7 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 		return
 	}
 
-	if relative == "" {
+	if relative == "" || relative == "index.html" {
 		h.serveIndex(writer, request)
 
 		return
@@ -253,6 +263,14 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 	}
 
 	if err != nil && gz == "" || err == nil && info.IsDir() {
+		// A file under a plugin's asset path is a request for that file, not an app route: answering it with
+		// the SPA page made a browser parse HTML as CSS or JavaScript and log a misleading error.
+		if pluginPath != "" {
+			http.NotFound(writer, request)
+
+			return
+		}
+
 		h.serveIndex(writer, request)
 
 		return
@@ -417,14 +435,49 @@ func (h *Handler) serveIndex(writer http.ResponseWriter, request *http.Request) 
 	}()
 
 	writer.Header().Set("Cache-Control", "no-store")
-	h.serveAsset(
-		writer,
-		request,
-		"index.html",
-		gzipSibling(root, "index.html"),
-		root,
-		filepath.Join(h.frontendDir, "index.html"),
-	)
+
+	representation, err := readIndexRepresentation(root, request)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			http.NotFound(writer, request)
+
+			return
+		}
+
+		if errors.Is(err, errCorruptPrecompressedAsset) {
+			http.Error(writer, "corrupt precompressed asset", http.StatusInternalServerError)
+
+			return
+		}
+
+		http.Error(writer, "failed to hash static asset", http.StatusInternalServerError)
+
+		return
+	}
+
+	if representation.varyEncoding {
+		writer.Header().Add("Vary", "Accept-Encoding")
+	}
+
+	if h.cspMode != "off" {
+		contentPolicy, reportOnlyPolicy, enabled := httpx.ContentSecurityPolicyHeaders(h.cspMode, inlineScriptHashes(string(representation.html)))
+
+		if enabled {
+			writer.Header().Set("Content-Security-Policy", contentPolicy)
+			writer.Header().Set("Content-Security-Policy-Report-Only", reportOnlyPolicy)
+		}
+	}
+
+	writer.Header().Set("ETag", representation.etag)
+	setStaticContentType(writer, "index.html")
+
+	out := writer
+
+	if representation.gzipEncoded {
+		out = gzipEncodingWriter{writer}
+	}
+
+	http.ServeContent(out, request, "index.html", representation.modTime, bytes.NewReader(representation.body))
 }
 
 // gzipSibling returns the validated path of <relative>.gz when it is a regular file, or "". The build ships

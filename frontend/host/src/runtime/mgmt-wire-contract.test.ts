@@ -1,8 +1,17 @@
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {pluginStorageLimits} from '@mndw/sdk';
 import {describe, expect, it} from 'vitest';
 import {MENU_LIMITS, checkGroupTitle, menuLayoutSchema} from '../layout/menu/menu-layout.js';
-import {decodeMgmtList, decodeMgmtListEntry, mgmtWireEnumSchemas} from './mgmt-list-schema.js';
+import {decodeErrorEnvelope} from '../services/error-envelope.js';
+import {
+  decodePluginStorageImportResult,
+  decodePluginStoragePatchResult,
+  decodePluginStorageSnapshot,
+  decodePluginStorageStatus,
+} from '../services/plugin-storage-schema.js';
+import {SHARED_STORAGE_PATCH_BODY_BYTES, SHARED_STORAGE_TOTAL_BYTES} from '../services/plugin-storage-limits.js';
+import {decodeMgmtList, decodeMgmtListEntry, mgmtWireEnumSchemas, reviewReasonWords} from './mgmt-list-schema.js';
 
 interface TitleCase {
   name: string;
@@ -39,8 +48,13 @@ describe('management wire contract', () => {
     const fixture = readFixture('list.json') as {plugins: unknown[]};
     const alpha = decodeMgmtList(fixture).find((entry) => entry.name === 'alpha-page');
 
+    expect(alpha?.removalNote).toBe('Delete the saved server when it is no longer needed.');
     expect(alpha?.names).toEqual({
-      en: {label: 'Alpha', description: 'The alpha page.'},
+      en: {
+        label: 'Alpha',
+        description: 'The alpha page.',
+        removalNote: 'Remove the saved server in the router interface.',
+      },
       ru: {label: 'Альфа'},
     });
   });
@@ -66,7 +80,7 @@ describe('management wire contract', () => {
   });
 
   it('pins wire enums to the shared contract', () => {
-    const enums = readFixture('enums.json') as Record<keyof typeof mgmtWireEnumSchemas, string[]>;
+    const enums = readFixture('enums.json') as Record<keyof typeof mgmtWireEnumSchemas | 'reviewReason', string[]>;
 
     expect(mgmtWireEnumSchemas.source.options).toEqual(enums.source);
     expect(mgmtWireEnumSchemas.approval.options).toEqual(enums.approval);
@@ -74,6 +88,7 @@ describe('management wire contract', () => {
     expect(mgmtWireEnumSchemas.runtimeReason.options).toEqual(enums.runtimeReason);
     expect(mgmtWireEnumSchemas.activationBlockerReason.options).toEqual(enums.activationBlockerReason);
     expect(mgmtWireEnumSchemas.activationBlockerPrerequisite.options).toEqual(enums.activationBlockerPrerequisite);
+    expect(reviewReasonWords).toEqual(enums.reviewReason);
   });
 
   it('decodes the golden activation blockers of a blocked service backend', () => {
@@ -124,4 +139,36 @@ describe('management wire contract', () => {
       expect(check.ok && check.title === testCase.raw).toBe(testCase.valid);
     },
   );
+});
+
+describe('plugin storage wire contract', () => {
+  it('decodes the golden answers without losing a field', () => {
+    const get = readFixture('plugin-storage-get.json') as {id: string; entries: Record<string, string>};
+    const patch = readFixture('plugin-storage-patch.json') as {id: string; rejected: unknown[]};
+    const imported = readFixture('plugin-storage-import.json');
+
+    expect(decodePluginStorageStatus(readFixture('plugin-storage-status.json'))).toEqual({filled: true});
+    expect(decodePluginStorageSnapshot(get)).toEqual({id: get.id, entries: new Map(Object.entries(get.entries))});
+    expect(decodePluginStoragePatchResult(patch)).toEqual(patch);
+    expect(decodePluginStorageImportResult(imported)).toEqual(imported);
+  });
+
+  it('reads the codes of the two new refusals as the daemon writes them', () => {
+    const stale = decodeErrorEnvelope(readFixture('plugin-storage-stale.json'), '');
+    const full = decodeErrorEnvelope(readFixture('plugin-storage-storage-full.json'), '');
+
+    expect([stale.code, full.code]).toEqual(['STALE', 'STORAGE_FULL']);
+  });
+
+  it('keeps the limits the host checks equal to the daemon limits', () => {
+    const limits = readFixture('plugin-storage-limits.json') as Record<string, number>;
+
+    expect(pluginStorageLimits).toEqual({
+      pluginBytes: limits.maxPluginBytes,
+      keys: limits.maxKeys,
+      keyBytes: limits.maxKeyBytes,
+    });
+    expect(SHARED_STORAGE_TOTAL_BYTES).toBe(limits.maxTotalBytes);
+    expect(SHARED_STORAGE_PATCH_BODY_BYTES).toBe(limits.maxPatchBodyBytes);
+  });
 });

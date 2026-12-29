@@ -13,7 +13,7 @@ import (
 	"sync"
 	"time"
 
-	"mndw.local/contracts/manifest"
+	"github.com/eralde/mndw/daemon/contracts-go/manifest"
 	"mndwd/internal/telemetry/history/agg"
 	"mndwd/internal/telemetry/history/segment"
 	"mndwd/internal/telemetry/ring"

@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "name": "backend-exec-no-routes",
+  "version": "1.0.0",
+  "type": "widget",
+  "label": "backend-exec-no-routes",
+  "entry": "index.js",
+  "size": {
+    "w": 4,
+    "h": 3
+  },
+  "backend": {
+    "kind": "exec"
+  }
+}

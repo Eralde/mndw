@@ -114,6 +114,41 @@ describe('CapabilityReview capability summary', () => {
     void unmount(component);
   });
 
+  it('warns that the plugin runs its own script on delete, and names the file as text', () => {
+    const name = 'backend/<b>x</b>\u202Eremove.sh';
+    const {component, target} = mountReview({
+      ...baseEntry,
+      review: {kind: 'exec', removeCommand: name},
+      backend: {routes: {}},
+    });
+    const line = target.querySelector('.mndw-cap__script');
+
+    expect(line?.textContent).toBe('Runs its own script on the device when you delete it: backend/<b>x</b>remove.sh');
+    expect(line?.querySelector('b')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('does not say "a command per request" for an exec backend with no routes, and still does for one with routes', () => {
+    const noRoutes = mountReview({...baseEntry, review: {kind: 'exec', removeCommand: 'backend/remove.sh'},
+      backend: {routes: {}}});
+
+    expect(noRoutes.target.querySelector('.mndw-cap__kind')).toBeNull();
+    expect(noRoutes.target.querySelector('.mndw-cap__script')).not.toBeNull();
+
+    void unmount(noRoutes.component);
+
+    const withRoutes = mountReview({
+      ...baseEntry,
+      review: {kind: 'exec'},
+      backend: {routes: {run: {transport: 'http', method: 'GET', path: 'run'}}},
+    });
+
+    expect(withRoutes.target.querySelector('.mndw-cap__kind')?.textContent?.trim()).toBe('Runs a command per request');
+
+    void unmount(withRoutes.component);
+  });
+
   it('omits sections the plugin does not declare', () => {
     const {component, target} = mountReview({
       ...baseEntry,
@@ -122,6 +157,7 @@ describe('CapabilityReview capability summary', () => {
     });
 
     expect(target.textContent).toContain('Runs a command per request');
+    expect(target.querySelector('.mndw-cap__script')).toBeNull();
     expect(target.textContent).not.toContain('Installs packages');
     expect(target.textContent).not.toContain('Service arguments');
     expect(target.textContent).not.toContain('Public routes');
@@ -150,12 +186,17 @@ describe('CapabilityReview capability summary', () => {
         ...baseEntry,
         lock: {sdkVersion: '2.0.0', sharedDependencies: {}},
         review: {kind: 'service', packages: ['curl'], args: []},
+        capabilities: ['events:wan'],
       },
       level,
     );
     const titles = [...target.querySelectorAll(`h${level}`)].map((heading) => heading.textContent?.trim());
 
-    expect(titles).toEqual(['Version compatibility', 'Installs packages']);
+    expect(titles).toEqual([
+      'Version compatibility',
+      'Events the background process receives',
+      'Installs packages',
+    ]);
     expect(target.querySelectorAll(`h${level === 3 ? 4 : 3}`)).toHaveLength(0);
 
     void unmount(component);
@@ -316,10 +357,10 @@ describe('CapabilityReview programs', () => {
     void unmount(component);
   });
 
-  it('shows events and RCI capabilities without the exec declaration', () => {
-    const {component, target} = review(['exec:traceroute', 'events:wan']);
+  it('shows other capabilities without the exec declaration', () => {
+    const {component, target} = review(['exec:traceroute', 'persistent-rci-session:read']);
 
-    expect(target.textContent).toContain('events:wan');
+    expect(target.textContent).toContain('persistent-rci-session:read');
     expect(target.textContent).not.toContain('exec:traceroute');
 
     void unmount(component);
@@ -337,5 +378,187 @@ describe('CapabilityReview programs', () => {
       await unmount(component);
       await setLocale('en');
     }
+  });
+});
+
+const eventLines = (target: HTMLElement) =>
+  [...target.querySelectorAll('.mndw-cap__events li')].map((item) => item.textContent?.trim());
+const warningLines = (target: HTMLElement) =>
+  [...target.querySelectorAll('.mndw-cap__events .mndw-cap__warning')].map((item) => item.textContent?.trim());
+
+describe('CapabilityReview events', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('shows the event groups for a service backend, warnings first, and hides the raw strings', () => {
+    const {component, target} = review([
+      'events:wan,wifi',
+      'events:auth',
+      'events:mws',
+      'events:port',
+      'events:usb',
+      'events:daemon',
+      'events:firewall',
+      'events:zigbee',
+    ]);
+
+    expect(target.querySelector('.mndw-cap__events .mndw-cap__title')?.textContent?.trim())
+      .toBe('Events the background process receives');
+    expect(eventLines(target)).toEqual([
+      'logins: user names and IP addresses',
+      'Internet and network',
+      'Wi-Fi clients',
+      'Wi-Fi system extenders',
+      'network ports',
+      'drives and storage',
+      'mndw and plugins',
+      'device state',
+      'zigbee',
+    ]);
+    expect(warningLines(target)).toEqual(['logins: user names and IP addresses']);
+    expect(target.textContent).not.toContain('events:');
+
+    void unmount(component);
+  });
+
+  it('warns about all events and shows no other group for *', () => {
+    const {component, target} = review(['events:wan', 'events:*']);
+
+    expect(eventLines(target)).toEqual(['all events, including logins with user names and IP addresses']);
+    expect(warningLines(target)).toEqual(['all events, including logins with user names and IP addresses']);
+    expect(target.textContent).not.toContain('events:');
+
+    void unmount(component);
+  });
+});
+
+describe('CapabilityReview events translation', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('translates the event section into Russian', async () => {
+    const {component, target} = review(['events:auth,wifi,wan,mws,port,fs,plugin,button']);
+
+    try {
+      await setLocale('ru');
+      flushSync();
+
+      expect(target.querySelector('.mndw-cap__events .mndw-cap__title')?.textContent?.trim())
+        .toBe('События, которые получает фоновый процесс');
+      expect(eventLines(target)).toEqual([
+        'входы в систему: имена пользователей и IP-адреса',
+        'интернет и сеть',
+        'клиенты Wi-Fi',
+        'ретрансляторы Wi-Fi системы',
+        'сетевые порты',
+        'накопители и память',
+        'mndw и плагины',
+        'состояние устройства',
+      ]);
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
+  });
+});
+
+describe('CapabilityReview events outside a service backend', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('keeps the raw events capability for an exec backend and shows no events section', () => {
+    const {component, target} = mountReview({
+      ...baseEntry,
+      review: {kind: 'exec'},
+      capabilities: ['events:wan'],
+      backend: {routes: {}},
+    });
+
+    expect(target.querySelector('.mndw-cap__events')).toBeNull();
+    expect(target.textContent).toContain('events:wan');
+
+    void unmount(component);
+  });
+
+  it('keeps the raw events capability when there is no backend', () => {
+    const {component, target} = mountReview({...baseEntry, capabilities: ['events:wan']});
+
+    expect(target.querySelector('.mndw-cap__events')).toBeNull();
+    expect(target.textContent).toContain('events:wan');
+
+    void unmount(component);
+  });
+
+  it.each(['embedded-lua', 'native-guest'] as const)(
+    'keeps the raw events capability for a %s service and shows no events section',
+    (runtime) => {
+      const {component, target} = review(['events:wifi,auth'], runtime);
+
+      expect(target.querySelector('.mndw-cap__events')).toBeNull();
+      expect(target.textContent).toContain('events:wifi,auth');
+
+      void unmount(component);
+    },
+  );
+});
+
+describe('CapabilityReview origin', () => {
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  const origin = {
+    keyId: '0123456789abcdef',
+    authorId: 'a-7k2m9x',
+    sha256: 'a'.repeat(64),
+  };
+  const originLine = (target: HTMLElement): string | undefined =>
+    target.querySelector('.mndw-cap__origin')?.textContent?.trim();
+
+  it('shows the repository origin and stored author for a registry entry', () => {
+    const {component, target} = mountReview({
+      ...baseEntry,
+      source: 'registry',
+      origin: {...origin, authorName: 'Alpha Team'},
+    });
+
+    expect(originLine(target)).toBe('From the plugin repository. Author: Alpha Team.');
+
+    void unmount(component);
+  });
+
+  it('shows the repository origin without an author when no author name is stored', () => {
+    const {component, target} = mountReview({...baseEntry, source: 'registry', origin});
+
+    expect(originLine(target)).toBe('From the plugin repository.');
+
+    void unmount(component);
+  });
+
+  it('shows no origin line for an upload', () => {
+    const {component, target} = mountReview(baseEntry);
+
+    expect(originLine(target)).toBeUndefined();
+    expect(target.textContent).not.toContain('From the plugin repository');
+
+    void unmount(component);
+  });
+
+  it.each([
+    ['\u202EAlpha\u202C \u0000\u0007\u2066Team\u2069\u200F', 'From the plugin repository. Author: Alpha Team.'],
+    ['\u202E\u0000\u2066', 'From the plugin repository.'],
+  ])('strips control and bidi characters from the author name %j', (authorName, expected) => {
+    const {component, target} = mountReview({
+      ...baseEntry,
+      source: 'registry',
+      origin: {...origin, authorName},
+    });
+
+    expect(originLine(target)).toBe(expected);
+
+    void unmount(component);
   });
 });

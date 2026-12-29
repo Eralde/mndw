@@ -8,6 +8,12 @@ frontend/sdk-internal/src/manifest-schema.ts
   → contracts/manifest/manifest.schema.json
   → frontend/sdk/manifest.schema.json
 
+frontend/sdk-internal/src/content-security-policy.ts
+  → daemon/mndwd/internal/httpx/content_security_policy_generated.go
+
+contracts/csp
+  → daemon/mndwd/internal/frontend/testdata/csp
+
 contracts/manifest/fixtures
   → frontend/sdk/fixtures/manifests
   → daemon/contracts-go/fixtures/manifests
@@ -18,6 +24,11 @@ frontend/sdk-internal/src/repository-index-schema.ts
 contracts/repository/fixtures
   → tooling/cli/fixtures/repository
   → daemon/mndwd/internal/pluginrepo/testdata/repository
+  → daemon/contracts-go/repository/testdata/repository
+  (its draft/ folder, the authors' service contract in repository/authors-api.md, goes only to tooling/cli/fixtures/repository/draft and daemon/contracts-go/repository/drafttest/corpus)
+
+plugins/builtin/*/manifest.json (`name`)
+  → daemon/contracts-go/repository/builtin_names_generated.go
 
 contracts/palette/fixtures
   → frontend/sdk/fixtures/palettes
@@ -53,6 +64,17 @@ contracts/mws-member/mac-addresses.json
   → daemon/mndwd/internal/mwsmembers/testdata
   → plugins/builtin/mws-page/backend/internal/persistent/testdata
 
+contracts/clients/link-cases.json
+  → frontend/host/src/services/domain/clients/fixtures/contract/link-cases.json
+  → daemon/mndwd/internal/clientlinks/testdata/link-cases.json
+
+contracts/clients/fixtures
+  → daemon/mndwd/internal/clientlinks/fixtures
+
+The `contracts/clients/fixtures` goldens (the connection-memory wire shapes) are produced by the Go handler:
+regenerate them with `go test ./internal/clientlinks -run TestHandlerWireGoldens -update` from `daemon/mndwd`, then
+run `pnpm generate-contracts`.
+
 The Zod member schema in `frontend/sdk-internal/src/mws-member-schema.ts` owns member
 input shape and eligibility precedence. The Go sessionmanager snapshot plus
 handler JSON projection owns the capability-report shape; host runtime
@@ -87,6 +109,10 @@ contracts/mgmt/fixtures
   → daemon/mndwd/internal/mgmt/fixtures/mgmt
   → frontend/host/src/runtime/fixtures/mgmt
 
+contracts/redact/fixtures
+  → daemon/mndwd/internal/redact/fixtures
+  → frontend/host/src/services/fixtures/redact
+
 contracts/routing.md records runtime route ownership; it is descriptive, not a
 second router configuration.
 ```
@@ -105,7 +131,7 @@ their tests.
 The signed repository index is owned by
 `frontend/sdk-internal/src/repository-index-schema.ts`. Its Zod authority
 generates the JSON Schema; the canonical index and real-usign signature
-fixtures are copied to the CLI and daemon test trees.
+fixtures are copied to the CLI, daemon and contracts-go test trees.
 
 Every `version` in `shared-dependencies.ts` must equal the exact version of the
 package the host bundles. `frontend/host/scripts/bundle-shared.ts` checks this
@@ -140,6 +166,14 @@ regenerate the goldens and review the diff:
 
     (cd daemon/mndwd && GOCACHE="$PWD/../../.cache/go-build" go test ./internal/mgmt -run TestWireGoldenFixtures -update)
     pnpm generate-contracts
+
+`contracts/redact/fixtures` holds the secret-redaction examples in four files, one per rule group:
+`header.json`, `named-value.json`, `bare-credential.json` and `lines.json`. Each file is a list of cases with a
+`name` that states the rule, an `input`, and the `expected` redacted text (`[REDACTED]` is the marker). The two
+readers are `daemon/mndwd/internal/redact/redact_test.go` (`TestRedactFixtures`) and
+`frontend/host/src/services/diagnostics.service.test.ts` (`diagnostics redaction fixtures`); both read every `.json`
+file in the folder and every case in it, so a new case is a new entry in the file of its rule, with no test edit.
+Refresh the two copies with `pnpm generate-contracts` after adding or editing a case.
 
 The host to guest frame grammar is in `hostproto/README.md`, and `hostproto/fixtures/*.json` holds language-neutral
 wire transcripts. Each frame stores its exact bytes as hex, so the Go, Nim and Zig codecs can replay the same contract.

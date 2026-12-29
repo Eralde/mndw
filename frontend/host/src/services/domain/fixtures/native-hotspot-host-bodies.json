@@ -1,0 +1,75 @@
+{
+  "deny": [
+    {
+      "ip": {
+        "hotspot": {
+          "host": {
+            "mac": "aa:bb:cc:dd:ee:ff",
+            "deny": true,
+            "conform": {"no": true},
+            "policy": {"no": true},
+            "schedule": {"no": true}
+          }
+        }
+      }
+    }
+  ],
+  "schedule": [
+    {
+      "ip": {
+        "hotspot": {
+          "host": {
+            "mac": "aa:bb:cc:dd:ee:ff",
+            "permit": true,
+            "conform": {"no": true},
+            "policy": {"no": true},
+            "schedule": "schedule0"
+          }
+        }
+      }
+    }
+  ],
+  "conform": [
+    {
+      "ip": {
+        "hotspot": {
+          "host": {
+            "mac": "aa:bb:cc:dd:ee:ff",
+            "conform": true,
+            "permit": true,
+            "policy": {"no": true}
+          }
+        }
+      }
+    }
+  ],
+  "policy": [
+    {
+      "ip": {
+        "hotspot": {
+          "host": {
+            "mac": "aa:bb:cc:dd:ee:ff",
+            "permit": true,
+            "policy": "Policy0",
+            "schedule": {"no": true}
+          }
+        }
+      }
+    }
+  ],
+  "default": [
+    {
+      "ip": {
+        "hotspot": {
+          "host": {
+            "mac": "aa:bb:cc:dd:ee:ff",
+            "permit": true,
+            "conform": {"no": true},
+            "policy": {"no": true},
+            "schedule": {"no": true}
+          }
+        }
+      }
+    }
+  ]
+}

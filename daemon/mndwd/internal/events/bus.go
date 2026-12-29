@@ -6,13 +6,14 @@ import (
 	"errors"
 	"sync"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 const (
-	EventRingCapacity       = 1024
-	EventSubscriberCapacity = 64
-	MaxEventSubscribers     = 8
+	EventRingCapacity              = 1024
+	EventSubscriberCapacity        = 64
+	MaxEventSubscribers            = 8
+	MaxBackendSubscribersPerPlugin = 2
 )
 
 var (
@@ -33,9 +34,10 @@ type ringEntry struct {
 }
 
 type subscription struct {
-	channel chan Event
-	filter  TopicFilter
-	closed  bool
+	channel   chan Event
+	filter    TopicFilter
+	backendID string
+	closed    bool
 }
 
 type Subscription struct {
@@ -49,6 +51,8 @@ type Bus struct {
 	ringCapacity    int
 	nextSequence    uint64
 	subscribers     map[*subscription]struct{}
+	browserCount    int
+	backendCounts   map[string]int
 	subscriberReady chan struct{}
 }
 
@@ -56,6 +60,7 @@ func NewBus() *Bus {
 	return &Bus{
 		ringCapacity:    EventRingCapacity,
 		subscribers:     make(map[*subscription]struct{}, MaxEventSubscribers),
+		backendCounts:   make(map[string]int),
 		subscriberReady: make(chan struct{}),
 	}
 }
@@ -80,28 +85,48 @@ func (b *Bus) Publish(event Event) {
 		select {
 		case subscriber.channel <- event:
 		default:
-			subscriber.closed = true
-
-			close(subscriber.channel)
-			delete(b.subscribers, subscriber)
+			b.removeSubscriberLocked(subscriber)
 		}
 	}
 }
 
 func (b *Bus) SubscribeHandle(filter TopicFilter) (*Subscription, error) {
+	return b.subscribeHandle("", filter)
+}
+
+func (b *Bus) SubscribeBackendHandle(backendID string, filter TopicFilter) (*Subscription, error) {
+	if backendID == "" {
+		return nil, errors.New("event backend id is required")
+	}
+
+	return b.subscribeHandle(backendID, filter)
+}
+
+func (b *Bus) subscribeHandle(backendID string, filter TopicFilter) (*Subscription, error) {
 	b.mu.Lock()
 
 	defer b.mu.Unlock()
 
-	if len(b.subscribers) >= MaxEventSubscribers {
+	if backendID == "" {
+		if b.browserCount >= MaxEventSubscribers {
+			return nil, ErrSubscriberLimit
+		}
+	} else if b.backendCounts[backendID] >= MaxBackendSubscribersPerPlugin {
 		return nil, ErrSubscriberLimit
 	}
 
 	busSubscription := &subscription{
-		channel: make(chan Event, EventSubscriberCapacity),
-		filter:  filter,
+		channel:   make(chan Event, EventSubscriberCapacity),
+		filter:    filter,
+		backendID: backendID,
 	}
 	b.subscribers[busSubscription] = struct{}{}
+
+	if backendID == "" {
+		b.browserCount++
+	} else {
+		b.backendCounts[backendID]++
+	}
 
 	if b.subscriberReady == nil {
 		b.subscriberReady = make(chan struct{})
@@ -151,10 +176,30 @@ func (b *Bus) cancel(subscriber *subscription) {
 		return
 	}
 
+	b.removeSubscriberLocked(subscriber)
+}
+
+func (b *Bus) removeSubscriberLocked(subscriber *subscription) {
+	if subscriber.closed {
+		return
+	}
+
 	subscriber.closed = true
 
 	delete(b.subscribers, subscriber)
 	close(subscriber.channel)
+
+	if subscriber.backendID == "" {
+		b.browserCount--
+
+		return
+	}
+
+	b.backendCounts[subscriber.backendID]--
+
+	if b.backendCounts[subscriber.backendID] == 0 {
+		delete(b.backendCounts, subscriber.backendID)
+	}
 }
 
 func (b *Bus) Replay(after string, filter TopicFilter, limit int) (ReplayResult, error) {

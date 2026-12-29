@@ -3,6 +3,7 @@ import {scrollbar} from '@mndw/ui-svelte';
 import {parseWidgetTileId} from './grid-layout-persistence.js';
 import {ensureTileController} from './tile-controller.js';
 import {getHostServices} from '../host-services-context.js';
+import {createPluginContextServices} from '../runtime/plugin-context.js';
 
 interface Props {
   order: string[];
@@ -11,23 +12,8 @@ interface Props {
 
 let {order, onRemoveRequest}: Props = $props();
 const services = getHostServices();
+const pluginContextServices = createPluginContextServices(services);
 const registry = services.registry;
-const pluginContextServices = {
-  locale: services.locale,
-  palette: services.palette,
-  telemetry: services.telemetry,
-  telemetryGathering: services.telemetryGathering,
-  eventStream: services.eventStream,
-  rci: services.rci,
-  interfaces: services.interfaces,
-  policies: services.policies,
-  sessionExpiry: services.sessionExpiry,
-  theme: services.theme,
-  tickerPool: services.tickerPool,
-  overlayRuntime: services.overlayRuntime,
-  toast: services.toast,
-  navigation: services.router.navigation,
-};
 
 /**
  * Svelte action: adopts the shared tile controller's frame into this flow shell.

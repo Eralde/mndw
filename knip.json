@@ -72,6 +72,7 @@
         "@angular/common",
         "@angular/core",
         "@angular/platform-browser",
+        "@babel/core",
         "@mndw/sdk",
         "rxjs"
       ]
@@ -83,6 +84,9 @@
       "ignore": [
         "templates/**",
         "fixtures/**"
+      ],
+      "ignoreDependencies": [
+        "@babel/core"
       ]
     },
     "tooling/*": {

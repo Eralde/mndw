@@ -81,3 +81,32 @@ describe('repository wire contract', () => {
     });
   });
 });
+
+describe('repository catalog levels', () => {
+  interface Body {
+    plugins: Array<Record<string, unknown>>;
+  }
+
+  const body = (): Body => structuredClone(readFixture('repository-catalog.json')) as Body;
+
+  it.each<[string, unknown]>([
+    ['no levels', undefined],
+    ['a level that is not a mndw level', ['next']],
+    ['a level with a patch part', ['0.7.1']],
+    ['levels that are not a list', '0.7'],
+  ])('refuses %s', (_defect, levels) => {
+    const candidate = body();
+
+    candidate.plugins[0].levels = levels;
+
+    expect(() => decodeRepositoryCatalog(candidate)).toThrow();
+  });
+
+  it('accepts a plugin with no installable level', () => {
+    const candidate = body();
+
+    candidate.plugins[0].levels = [];
+
+    expect(decodeRepositoryCatalog(candidate).plugins[0]?.levels).toEqual([]);
+  });
+});

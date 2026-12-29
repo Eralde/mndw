@@ -72,7 +72,7 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     setPluginCapability: vi.fn().mockResolvedValue(items[0]),
     denyPlugin: vi.fn().mockResolvedValue(undefined),
     getDeletePackages: vi.fn().mockResolvedValue([]),
-    deletePlugin: vi.fn().mockResolvedValue({dataKept: false, packages: []}),
+    deletePlugin: vi.fn().mockResolvedValue({cleanup: 'none', dataKept: false, packages: []}),
     restartPlugin: vi.fn().mockResolvedValue(undefined),
     getRuntime: vi.fn().mockResolvedValue({
       maxConcurrentExecTotal: 8,
@@ -99,6 +99,10 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     deleteMenuIcon: vi.fn().mockResolvedValue(undefined),
     getTelemetry: vi.fn().mockResolvedValue({enabled: false}),
     setTelemetry: vi.fn().mockResolvedValue(undefined),
+    getPluginStorageStatus: vi.fn().mockResolvedValue({filled: true}),
+    importPluginStorage: vi.fn(),
+    readPluginStorage: vi.fn(),
+    patchPluginStorage: vi.fn(),
   } as Mocked<MgmtClient>;
 }
 
@@ -112,7 +116,8 @@ async function mountManager(
 
   const component = mount(PluginManager, {target, context, props: {client, ...capabilities}});
 
-  await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
+  // The check that runs on opening reads the list once more when it ends, so the first read is not the only one.
+  await vi.waitFor(() => expect(client.listPlugins.mock.calls.length).toBeGreaterThan(0));
   flushSync();
 
   return {component, target};
@@ -230,9 +235,12 @@ describe('PluginManager', () => {
 
   beforeEach(() => {
     localStorage.clear();
+    vi.spyOn(services.sharedStorage, 'fill').mockResolvedValue(undefined);
   });
 
   afterEach(() => {
+    vi.restoreAllMocks();
+
     document.body.innerHTML = '';
 
     toast.clear();
@@ -553,6 +561,8 @@ describe('PluginManager', () => {
     const refreshed = deferred<PluginListEntry[]>();
     const client = clientWith([]);
 
+    // The check that runs when the manager opens would read the list too; this test is about two reads in flight.
+    client.refreshRepository.mockReturnValue(new Promise(() => undefined));
     client.listPlugins
       .mockReturnValueOnce(initial.promise)
       .mockReturnValueOnce(refreshed.promise);
@@ -607,6 +617,9 @@ describe('PluginManager', () => {
 
     client.disablePlugin = disablePlugin;
     client.approvePlugin = approvePlugin;
+
+    // The check that runs when the manager opens would add a list read; this test counts the mutations' reads.
+    client.refreshRepository.mockReturnValue(new Promise(() => undefined));
 
     const {component, target} = await mountManager(client);
     const toggle = target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__toggle');
@@ -785,6 +798,8 @@ describe('PluginManager', () => {
     const client = clientWith([initial]);
 
     client.setPluginCapability.mockRejectedValue(new MgmtError('socket down', 'RCI_SOCKET_START_FAILED'));
+    // The check that runs when the manager opens would take one of the two answers below.
+    client.refreshRepository.mockReturnValue(new Promise(() => undefined));
     client.listPlugins.mockResolvedValueOnce([initial]).mockResolvedValueOnce([granted]);
 
     const {component, target} = await mountManager(
@@ -998,6 +1013,10 @@ describe('PluginManager', () => {
 
       try {
         const client = clientWith([withPendingUpdate(loaded)]);
+
+        // The check that runs when the manager opens would use up the one reload answer queued above.
+        client.refreshRepository.mockReturnValue(new Promise(() => undefined));
+
         const {component, target} = await mountManager(client);
         const updated = [plugin({name, version: '1.1.0'})];
 
@@ -1049,6 +1068,55 @@ describe('PluginManager', () => {
       expect(target.querySelector('.mndw-installed mndw-empty-state')).not.toBeNull();
 
       void unmount(component);
+    });
+
+    it('shows the full-access warning once above the upload block in every catalog and upload state', async () => {
+      const scenarios = [
+        ['open', 'empty'],
+        ['closed', 'empty'],
+        ['open', 'off'],
+        ['closed', 'off'],
+      ] as const;
+
+      for (const [upload, catalogState] of scenarios) {
+        localStorage.clear();
+
+        if (upload === 'closed') {
+          localStorage.setItem(PLUGIN_UPLOAD_STORAGE_KEY, 'closed');
+        }
+
+        const client = clientWith([]);
+
+        client.getRepositoryCatalog.mockResolvedValue({
+          ...emptyCatalog,
+          result: catalogState === 'empty' ? 'ok' : 'not-configured',
+        });
+
+        const {component, target} = await mountManager(client);
+
+        await vi.waitFor(() => {
+          if (catalogState === 'empty') {
+            expect(target.querySelector('.mndw-catalog__empty')).not.toBeNull();
+          } else {
+            expect(target.querySelector('[data-state="not-configured"]')).not.toBeNull();
+          }
+        });
+
+        const warnings = target.querySelectorAll('.mndw-plugin-risk-warning');
+
+        expect(warnings).toHaveLength(1);
+        expect(warnings[0]?.textContent).toContain('Plugins run with full access.');
+        expect(warnings[0]?.closest('.mndw-upload')).toBeNull();
+        expect(warnings[0]?.closest('.mndw-catalog')).toBeNull();
+        expect(warnings[0]?.closest('.mndw-plugin-list-area')).not.toBeNull();
+        expect(warnings[0]?.compareDocumentPosition(uploadItem(target) as Node)).toBe(
+          Node.DOCUMENT_POSITION_FOLLOWING,
+        );
+        expect(uploadItem(target).open).toBe(upload === 'open');
+
+        await unmount(component);
+        target.remove();
+      }
     });
 
     it('keeps the upload item expanded by default with plugins installed and collapses on its trigger', async () => {
@@ -1383,6 +1451,29 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
+    it('waits for the move of the old plugin data before it deletes with the data', async () => {
+      const client = clientWith([plugin()]);
+      const fill = deferred<void>();
+
+      const fillSpy = vi.spyOn(services.sharedStorage, 'fill').mockReturnValue(fill.promise);
+      const {component, target} = await mountManager(client);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      await vi.waitFor(() => expect(client.getDeletePackages.mock.calls).toContainEqual(['network-tools']));
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+      await vi.waitFor(() => expect(fillSpy).toHaveBeenCalled());
+
+      expect(client.deletePlugin.mock.calls).toHaveLength(0);
+
+      fill.resolve(undefined);
+
+      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toHaveLength(1));
+
+      void unmount(component);
+    });
+
     it('keeps the plugin data only when the delete-data checkbox is unchecked', async () => {
       const client = clientWith([plugin()]);
       const {component, target} = await mountManager(client);
@@ -1430,6 +1521,7 @@ describe('PluginManager', () => {
 
       client.getDeletePackages.mockResolvedValue(['ca-bundle', 'shared-lib', 'broken-lib']);
       client.deletePlugin.mockResolvedValue({
+        cleanup: 'none',
         dataKept: false,
         packages: [
           {name: 'ca-bundle', status: 'removed'},
@@ -1483,7 +1575,11 @@ describe('PluginManager', () => {
       const client = clientWith([plugin()]);
 
       client.getDeletePackages.mockResolvedValue(['curl']);
-      client.deletePlugin.mockResolvedValue({dataKept: false, packages: [{name: 'curl', status: 'removed'}]});
+      client.deletePlugin.mockResolvedValue({
+        cleanup: 'none',
+        dataKept: false,
+        packages: [{name: 'curl', status: 'removed'}],
+      });
 
       const {component, target} = await mountManager(client);
 
@@ -1551,7 +1647,7 @@ describe('PluginManager', () => {
       const client = clientWith([plugin()]);
       const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
 
-      client.deletePlugin.mockResolvedValue({dataKept: true, packages: []});
+      client.deletePlugin.mockResolvedValue({cleanup: 'none', dataKept: true, packages: []});
 
       const {component, target} = await mountManager(client);
 
@@ -1572,6 +1668,25 @@ describe('PluginManager', () => {
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull());
       expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBeNull();
       expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBeNull();
+
+      void unmount(component);
+    });
+
+    it.each(['failed', 'timeout'] as const)('shows a device-settings warning for cleanup %s', async (cleanup) => {
+      const client = clientWith([plugin({review: {kind: 'exec', removeCommand: 'backend/remove.sh'}})]);
+
+      client.deletePlugin.mockResolvedValue({cleanup, dataKept: false, packages: []});
+
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() => expect(target.textContent).toContain('may not have undone all its device settings'));
 
       void unmount(component);
     });
@@ -2006,6 +2121,55 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
+    it('reads the installed list once after each finished check, and the read starts no new check', async () => {
+      const client = clientWith([plugin()]);
+      const {component, target} = await mountWithCatalog(client, ['sample-widget']);
+
+      await vi.waitFor(() => expect(client.refreshRepository.mock.calls).toHaveLength(1));
+      // The first check ends with one list read of its own, after the read the manager made on opening.
+      await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(2));
+
+      target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+      await vi.waitFor(() => expect(client.refreshRepository.mock.calls).toHaveLength(2));
+      await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(3));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(client.listPlugins.mock.calls).toHaveLength(3);
+      expect(client.refreshRepository.mock.calls).toHaveLength(2);
+
+      void unmount(component);
+    });
+
+    it('stages a row\'s repository update through the install path and opens the update dialog', async () => {
+      const row = plugin({
+        name: 'sample-page',
+        label: 'Sample page',
+        source: 'registry',
+        repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+      });
+      const client = clientWith([row]);
+
+      client.installFromRepository.mockResolvedValue({status: 'update', entry: withPendingUpdate(row)});
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__update')).not.toBeNull());
+      expect(client.installFromRepository.mock.calls).toHaveLength(0);
+
+      target.querySelector<HTMLElement>('.mndw-installed__update')?.click();
+
+      await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toEqual([['sample-page', '1.1.0']]));
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval__deny')).not.toBeNull());
+      // The focus trap takes the dialog a frame after it opens.
+      await nextFrame();
+      await nextFrame();
+      document.querySelector<HTMLElement>('.mndw-approval__deny')?.click();
+
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).toBeNull());
+
+      void unmount(component);
+    });
+
     it('installs the offered version and reveals the new row after a 201', async () => {
       const client = clientWith([plugin()]);
       const fresh = plugin({name: 'sample-widget', label: 'Sample widget'});
@@ -2082,11 +2246,11 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('keeps the plain install wording for a plugin from this repository', async () => {
+    it('words the button "Update to" for a plugin installed from this repository', async () => {
       const client = clientWith([plugin()]);
       const {component, target} = await mountWithCatalog(client, ['sample-page']);
 
-      expect(installButton(target, 'sample-page').textContent).toContain('Install 0.2.0');
+      expect(installButton(target, 'sample-page').textContent).toContain('Update to 0.2.0');
       expect(target.querySelector('.mndw-catalog [data-name="sample-page"]')?.textContent).not.toContain(
         'another repository',
       );
@@ -2186,6 +2350,406 @@ describe('PluginManager', () => {
       );
 
       void unmount(component);
+    });
+
+    describe('"Update all"', () => {
+      // A dialog left open by one test would be mounted again by the next test's overlay host.
+      afterEach(async () => {
+        for (const layer of [...services.overlayRuntime.store.layers]) {
+          layer.close();
+        }
+
+        await vi.waitFor(() => expect(services.overlayRuntime.store.layers).toHaveLength(0));
+      });
+
+      const offered = (name: string): PluginListEntry =>
+        plugin({
+          name,
+          label: name,
+          source: 'registry',
+          repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+        });
+      const stagedFor = (name: string, needsApproval = false): UploadResult => ({
+        status: 'update',
+        entry: withPendingUpdate(offered(name), {needsApproval, digest: `digest-of-${name}`}),
+      });
+
+      /** A device where each name has an update; approving one installs it, so the list shows it updated. */
+      function deviceWith(names: string[]): {client: Mocked<MgmtClient>; calls: string[]} {
+        const installed = new Map(names.map((name) => [name, offered(name)]));
+        const client = clientWith([...installed.values()]);
+        const calls: string[] = [];
+
+        client.listPlugins.mockImplementation(() => Promise.resolve([...installed.values()]));
+        client.installFromRepository.mockImplementation((name) => {
+          calls.push(`install ${name}`);
+
+          return Promise.resolve(stagedFor(name));
+        });
+        client.approvePlugin.mockImplementation((name, digest) => {
+          calls.push(`approve ${name} ${digest}`);
+          installed.set(name, plugin({name, label: name, source: 'registry', version: '1.1.0'}));
+
+          return Promise.resolve(installed.get(name) as PluginListEntry);
+        });
+
+        return {client, calls};
+      }
+
+      async function openDialog(target: HTMLElement): Promise<void> {
+        await vi.waitFor(() => expect(target.querySelector('.mndw-installed__update-all')).not.toBeNull());
+        target.querySelector<HTMLElement>('.mndw-installed__update-all')?.click();
+        await vi.waitFor(() => expect(document.querySelector('.mndw-update-all__confirm')).not.toBeNull());
+        // The focus trap takes the dialog a frame after it opens.
+        await nextFrame();
+        await nextFrame();
+      }
+
+      /** The dialog's sentences in the order a person reads them. */
+      const summaryLines = (): string[] =>
+        Array.from(document.querySelectorAll('.mndw-update-all p, .mndw-update-all li, .mndw-update-all mndw-button'))
+          .map((node) => (node.textContent ?? '').replace(/\s+/g, ' ').trim());
+      const finish = async (): Promise<void> => {
+        await vi.waitFor(() => expect(document.querySelector('.mndw-update-all__close')).not.toBeNull());
+      };
+
+      it('sends nothing before the confirm, then installs and approves one plugin after the other', async () => {
+        const {client, calls} = deviceWith(['alpha', 'bravo', 'charlie']);
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+
+        expect(calls).toEqual([]);
+
+        const reads = client.listPlugins.mock.calls.length;
+        const syncs = vi.mocked(syncPlugins).mock.calls.length;
+
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await finish();
+
+        expect(calls).toEqual([
+          'install alpha',
+          'approve alpha digest-of-alpha',
+          'install bravo',
+          'approve bravo digest-of-bravo',
+          'install charlie',
+          'approve charlie digest-of-charlie',
+        ]);
+        expect(client.installFromRepository.mock.calls).toEqual([
+          ['alpha', '1.1.0'],
+          ['bravo', '1.1.0'],
+          ['charlie', '1.1.0'],
+        ]);
+        // As after a single update: the list is read and the running plugins are synced once per plugin.
+        expect(client.listPlugins.mock.calls.length - reads).toBe(3);
+        expect(vi.mocked(syncPlugins).mock.calls.length - syncs).toBe(3);
+        expect(summaryLines()).toEqual(['Updated 3 plugins.', 'Close']);
+        // The dialog showed the summary, so no notice repeats it.
+        expect(toast.toasts).toEqual([]);
+        // The list shows the new versions and no count.
+        await vi.waitFor(() => expect(target.querySelector('.mndw-installed__updates')).toBeNull());
+
+        void unmount(component);
+      });
+
+      it('collects failures with the single update\'s texts and goes on with the next plugin', async () => {
+        const {client} = deviceWith(['alpha', 'bravo', 'charlie']);
+        const staging = client.installFromRepository.getMockImplementation();
+
+        client.installFromRepository.mockImplementation((name, version) =>
+          name === 'alpha'
+            ? Promise.reject(new MgmtError('daemon wording', 'REPOSITORY_VERSION_NOT_FOUND', undefined, 404))
+            : (staging as NonNullable<typeof staging>)(name, version)
+        );
+        client.approvePlugin.mockRejectedValueOnce(
+          new MgmtError('daemon wording', 'BACKEND_UNAVAILABLE', undefined, 502),
+        );
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await finish();
+
+        expect(summaryLines()).toEqual([
+          'Updated 1 plugin.',
+          'Could not update “alpha”: This plugin version is no longer offered. Check the catalog again.',
+          'Could not update “bravo”: The update could not be applied and was dropped. The previous version is back. '
+          + 'Upload the update again to retry.',
+          'Close',
+        ]);
+        expect(client.approvePlugin.mock.calls.map(([name]) => name)).toEqual(['bravo', 'charlie']);
+
+        void unmount(component);
+      });
+
+      it('declines its own stage with the single update\'s call when another browser was faster', async () => {
+        const {client} = deviceWith(['alpha', 'bravo']);
+        const staging = client.installFromRepository.getMockImplementation() as NonNullable<
+          ReturnType<typeof client.installFromRepository.getMockImplementation>
+        >;
+
+        client.installFromRepository.mockImplementation((name, version) =>
+          name === 'alpha'
+            ? Promise.resolve(
+              {
+                status: 'update',
+                entry: withPendingUpdate(
+                  plugin({name, label: name, source: 'registry', version: '1.1.0'}),
+                  {needsApproval: false, digest: 'digest-of-alpha'},
+                ),
+              } satisfies UploadResult,
+            )
+            : staging(name, version)
+        );
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await finish();
+
+        expect(client.denyPlugin.mock.calls).toEqual([['alpha', 'digest-of-alpha']]);
+        expect(client.approvePlugin.mock.calls.map(([name]) => name)).toEqual(['bravo']);
+        expect(summaryLines()).toEqual(['Updated 2 plugins.', 'Close']);
+
+        void unmount(component);
+      });
+
+      it('finishes the plugin it is on when the dialog is closed, stops, and tells by a notice', async () => {
+        const {client, calls} = deviceWith(['alpha', 'bravo', 'charlie']);
+        const staging = client.installFromRepository.getMockImplementation() as NonNullable<
+          ReturnType<typeof client.installFromRepository.getMockImplementation>
+        >;
+        const alpha = deferred<UploadResult>();
+
+        client.installFromRepository.mockImplementation((name, version) =>
+          name === 'alpha' ? alpha.promise : staging(name, version)
+        );
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toHaveLength(1));
+
+        document.querySelector<HTMLElement>('.mndw-overlay-dialog__close')?.click();
+        await vi.waitFor(() => expect(document.querySelector('.mndw-update-all')).toBeNull());
+
+        alpha.resolve(stagedFor('alpha'));
+        await vi.waitFor(() => expect(toast.toasts[0]?.message).toBe('Updated 1 plugin.'));
+
+        expect(calls).toEqual(['approve alpha digest-of-alpha']);
+        expect(client.installFromRepository.mock.calls).toHaveLength(1);
+        expect(toast.toasts[0]?.variant).toBe('success');
+
+        void unmount(component);
+      });
+
+      it('names what was left for review in the notice when the dialog was closed mid-run', async () => {
+        const {client} = deviceWith(['alpha', 'bravo']);
+        const alpha = deferred<UploadResult>();
+
+        client.installFromRepository.mockReturnValueOnce(alpha.promise);
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toHaveLength(1));
+        document.querySelector<HTMLElement>('.mndw-overlay-dialog__close')?.click();
+        await vi.waitFor(() => expect(document.querySelector('.mndw-update-all')).toBeNull());
+
+        alpha.resolve(stagedFor('alpha', true));
+        await vi.waitFor(() => expect(toast.toasts).toHaveLength(1));
+
+        expect(toast.toasts[0]?.message).toBe(
+          'Updated 0 plugins. “alpha” needs a review after all. Open it in the list.',
+        );
+        expect(toast.toasts[0]?.variant).toBe('warning');
+
+        void unmount(component);
+      });
+
+      it('tells what was not started in the notice when an error ends a run whose dialog was closed', async () => {
+        const {client} = deviceWith(['alpha', 'bravo', 'charlie']);
+        let fail: (error: Error) => void = () => undefined;
+
+        client.installFromRepository.mockReturnValueOnce(
+          new Promise<UploadResult>((_resolve, reject) => {
+            fail = reject;
+          }),
+        );
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toHaveLength(1));
+        document.querySelector<HTMLElement>('.mndw-overlay-dialog__close')?.click();
+        await vi.waitFor(() => expect(document.querySelector('.mndw-update-all')).toBeNull());
+
+        fail(new MgmtError('daemon wording', 'STORAGE_FULL', undefined, 507));
+        await vi.waitFor(() => expect(toast.toasts).toHaveLength(1));
+
+        expect(toast.toasts[0]?.message).toMatch(
+          /^Updated 0 plugins\. Could not update “alpha”: .* 2 plugins were not started\.$/,
+        );
+        expect(toast.toasts[0]?.variant).toBe('warning');
+
+        void unmount(component);
+      });
+
+      it('lets nothing else install while it runs, and opens one dialog for a second click', async () => {
+        const {client} = deviceWith(['alpha', 'bravo']);
+        const alpha = deferred<UploadResult>();
+
+        client.installFromRepository.mockReturnValueOnce(alpha.promise);
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        target.querySelector<HTMLElement>('.mndw-installed__update-all')?.click();
+
+        expect(document.querySelectorAll('.mndw-update-all')).toHaveLength(1);
+
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toHaveLength(1));
+
+        const rowButtons = Array.from(
+          target.querySelectorAll<HTMLElement & {disabled: boolean}>('.mndw-installed__update'),
+        );
+
+        expect(rowButtons).toHaveLength(2);
+        expect(rowButtons.every((button) => button.disabled)).toBe(true);
+
+        alpha.resolve(stagedFor('alpha'));
+        await finish();
+
+        void unmount(component);
+      });
+
+      it('raises the reload notice for an updated running plugin once, as a single update does', async () => {
+        const {client} = deviceWith(['alpha', 'bravo']);
+        const markReloadPrompted = vi.spyOn(services.runtimeEvents, 'markReloadPrompted');
+
+        // The check that runs when the manager opens would use up the one reload answer queued below.
+        client.refreshRepository.mockReturnValue(new Promise(() => undefined));
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        vi.mocked(syncPlugins).mockResolvedValueOnce(true);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await finish();
+
+        expect(markReloadPrompted).toHaveBeenCalledOnce();
+        expect(target.querySelectorAll('.mndw-reload')).toHaveLength(1);
+
+        void unmount(component);
+      });
+
+      it('runs again after a run was ended by closing the dialog, and the install buttons come back', async () => {
+        const {client, calls} = deviceWith(['alpha', 'bravo', 'charlie']);
+        const alpha = deferred<UploadResult>();
+
+        client.installFromRepository.mockReturnValueOnce(alpha.promise);
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toHaveLength(1));
+        document.querySelector<HTMLElement>('.mndw-overlay-dialog__close')?.click();
+        await vi.waitFor(() => expect(document.querySelector('.mndw-update-all')).toBeNull());
+        alpha.resolve(stagedFor('alpha'));
+        await vi.waitFor(() => expect(toast.toasts[0]?.message).toBe('Updated 1 plugin.'));
+
+        // The stop of the first run and its open flag must not outlive it.
+        await vi.waitFor(() => {
+          const buttons = Array.from(
+            target.querySelectorAll<HTMLElement & {disabled: boolean}>('.mndw-installed__update'),
+          );
+
+          expect(buttons).toHaveLength(2);
+          expect(buttons.some((button) => button.disabled)).toBe(false);
+        });
+
+        await openDialog(target);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await finish();
+
+        expect(calls).toEqual([
+          'approve alpha digest-of-alpha',
+          'install bravo',
+          'approve bravo digest-of-bravo',
+          'install charlie',
+          'approve charlie digest-of-charlie',
+        ]);
+        expect(summaryLines()).toEqual(['Updated 2 plugins.', 'Close']);
+
+        void unmount(component);
+      });
+
+      it('stops the run when an approve has an unknown result, and counts the plugins it did not start', async () => {
+        const {client, calls} = deviceWith(['alpha', 'bravo', 'charlie']);
+
+        client.approvePlugin.mockImplementation((name) => {
+          calls.push(`approve ${name}`);
+
+          return Promise.reject(new TypeError('Failed to fetch'));
+        });
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await vi.waitFor(
+          () => expect(document.querySelector('.mndw-update-all__close')).not.toBeNull(),
+          {
+            timeout: 8000,
+          },
+        );
+
+        // The device may still be applying alpha: bravo waits until the state is known.
+        expect(calls).toEqual(['install alpha', 'approve alpha']);
+        expect(summaryLines().slice(-2)).toEqual(['2 plugins were not started.', 'Close']);
+
+        void unmount(component);
+      }, 12000);
+
+      it('closes a dialog that only waits for the confirm when the page is left', async () => {
+        const {client, calls} = deviceWith(['alpha', 'bravo']);
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+
+        void unmount(component);
+
+        await vi.waitFor(() => expect(document.querySelector('.mndw-update-all')).toBeNull());
+        expect(calls).toEqual([]);
+      });
+
+      it('stops after the plugin it is on when the page is left', async () => {
+        const {client, calls} = deviceWith(['alpha', 'bravo']);
+        const alpha = deferred<UploadResult>();
+
+        client.installFromRepository.mockReturnValueOnce(alpha.promise);
+
+        const {component, target} = await mountManager(client);
+
+        await openDialog(target);
+        document.querySelector<HTMLElement>('.mndw-update-all__confirm')?.click();
+        await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toHaveLength(1));
+
+        void unmount(component);
+        alpha.resolve(stagedFor('alpha'));
+
+        await vi.waitFor(() => expect(calls).toEqual(['approve alpha digest-of-alpha']));
+        await new Promise((resolve) => setTimeout(resolve, 20));
+
+        expect(client.installFromRepository.mock.calls).toHaveLength(1);
+      });
     });
   });
 });

@@ -33,7 +33,7 @@ where one position accepts more than one shape.
 | `ctx.navigation.guard()` (pages only) | synchronous; returns a function that removes the guard | removed |
 | `ctx.telemetry.gathering$`; `ctx.events.select$()`, `resync$` | Observable | yes, completes |
 | `ctx.telemetry.fetchProjected()` | Promise, optional `{signal}` | no: pass a signal |
-| `ctx.storage.instance` and `shared`: `get`, `set`, `delete`, `keys` | Promise | no |
+| `ctx.storage.instance` and `shared`: `get`, `set`, `delete`, `keys` | Promise; `get` can reject too; `shared` rejects with `PluginStorageError`, `instance` can reject with the browser's error | no |
 | `ctx.device.rci.query()` | Promise, optional `{signal}` | no: pass a signal |
 | `ctx.device.rci.queue()`, `execute()` | cold Observable with one value | no: you unsubscribe |
 | `ctx.device.rci.initBackgroundProcess()`, `queueBackgroundProcess()` | handle with `data$`, `result$`, `done$`, `state$`, `start()`, `abort()`, `destroy()` | no: you own it |

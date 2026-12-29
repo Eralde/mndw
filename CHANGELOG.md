@@ -14,7 +14,248 @@ A part with nothing in it is left out.
 
 ### For users
 
+- The Clients card reads the device's client list through the same shared read as the MWS page. On an extender it no
+  longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
+  client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest
+  refresh interval is now 3 seconds (a saved 1 or 2 seconds counts as 3).
+- The Clients card: click a client's row to change its name, fixed IP address, internet access, traffic priority and
+  speed limit. Access and the speed limit can follow a schedule, and download and upload can have different limits. The
+  dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
+- The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
+  devices with the same name on one port are now both listed.
+- The Ports card marks every port of the internet connection, and no longer marks a port that only carries IPTV or VoIP.
+- The Internet card calls a WireGuard connection "WireGuard", and when none of its peers is connected it says "No peer
+  is connected" in red, where it said "Status unknown".
+- The Internet card no longer shows a running time for a connection when the device reports none.
+- The diagnostics file has a new last section, `browser content security policy violations`: what the browser blocked
+  or reported on the open page under mndw's security policy. It is printed also when nothing was reported.
+- A plugin without its own styles (the Clock and TX/RX Traffic cards) no longer leaves an error in the browser console:
+  mndw does not ask for a stylesheet the plugin does not have, and a missing plugin file gets a "not found" answer
+  instead of the dashboard page.
+- An update from the plugin repository by the same author needs only a confirmation, unless it asks for new
+  permissions or changes how the backend runs; the dialog still lists the changed files. An update from another author
+  or another source (repository or file) always gets the full review and says why. Install and update dialogs say when
+  a plugin comes from the repository and name its author.
+- Settings → Plugins has an **Update all** button when two or more updates need no review: one confirmation installs
+  them one after another. Updates that need a review are listed with the reason (new capabilities, changed backend
+  settings, another author, a changed repository key), and you open them one by one.
+- Settings → Update mndw now says how many of your plugins have no version for the new mndw in the plugin catalog yet,
+  and that they will still load.
+- The dialog that approves a plugin now says in plain words which device events the plugin's background process
+  receives, and marks logins and "all events" as a warning. For an update it shows which kinds of events are new and
+  which are gone.
+- mndw now tells the browser to block scripts that do not come from mndw itself: inline scripts other than its own, code
+  built from strings (`eval`, `new Function`) and scripts from other sites. A plugin that runs such code while it loads
+  does not open and says that mndw blocked it; a plugin that runs it later opens, but that part does not work. If a
+  plugin you need breaks, add the line `MNDW_CSP=report` to `/opt/etc/mndw.conf` and restart mndw
+  (`/opt/etc/init.d/S70mndwd restart`): scripts are then only reported, in the diagnostics file. `MNDW_CSP=off` turns
+  the protection off completely, including the one that stops other sites from showing mndw in a frame.
+- Settings → Plugins shows the full-access warning once, above the upload and catalog blocks, and the catalog's
+  Install button no longer moves while the plugin downloads.
+- An uploaded plugin archive that matches one in the active plugin repository is now recorded as coming from that
+  repository, with its author, so its later repository updates follow the same rules.
+- Settings → Plugins shows **Update to {version}** on an installed plugin that has a newer version in the plugin
+  repository, and the number of such updates above the list. If the repository withdrew the installed version, the
+  plugin's row says so and why (marked when the reason is security) and offers the update, if there is one, or to
+  disable the plugin.
+- When you delete a plugin, its backend now has up to 20 seconds to undo the device settings it changed. If that fails or
+  takes too long, the plugin is still deleted and mndw asks you to check the settings. If you keep the plugin's data, its
+  device settings stay too.
+- The dialog that deletes a plugin now says that mndw does not undo device settings the plugin changed, and shows a note
+  from the plugin's author if there is one. If the plugin is not running and its data is to be deleted too, the dialog
+  suggests turning it on first: a stopped plugin cannot undo its settings. If the data is kept, the dialog says that the
+  plugin will not undo its device settings.
+- A plugin can bring a script that undoes its device settings when you delete it, also when the plugin is off or has
+  no backend program. The dialog that approves the plugin shows the script as a warning, an update that adds the
+  script or gives it another file name says so, and the delete dialog says that the plugin will run it first (only
+  when you delete its data too). If the script fails or takes more than 20 seconds, the plugin is still deleted and
+  mndw asks you to check the settings.
+- `mndw-cleanup` runs these scripts before it removes mndw's data, and names one that fails. It removes nothing while
+  mndw is still running. `opkg remove mndw` alone runs no plugin script.
+- If mndw was started twice at the same moment, for example during boot, it could no longer be restarted. This is
+  fixed.
+- The MWS page, its card and the Clients card now share one read of the Wi-Fi System nodes, so the device gets fewer
+  requests while they are open together. A node connected by Wi-Fi whose access point the device does not name is now
+  drawn as Wi-Fi, not as a cable.
+- MWS page, client drawer: after a save it says when the device did not save the change (with **Save again**), refused a
+  part of it, does not show it yet or did not answer. The name and address are checked while you type. Removing a name
+  now says that the client's other settings go with it.
+- Removing a client's name on the MWS page or in the Clients card now also removes its fixed IP address.
+- MWS page, map settings: changing one signal level, the load threshold, the interval or a switch saves only that
+  setting. Before, settings that had not loaded, or were out of date on an open page, could overwrite the saved ones.
+- Settings that plugins share between all your browsers (for example the MWS signal levels and load thresholds) are now
+  stored on the device, so a phone and a laptop show the same values. **After the update, open mndw first in the
+  browser that holds your settings.** Only the first browser's settings are moved to the device, even if it has none.
+  Settings in other browsers are not used, and you would have to set them again. Settings of a single widget or page
+  (such as which table columns are shown) stay in the browser.
+- If a plugin cannot save or read its settings on the device (no answer, no space left), mndw says so once per plugin
+  and page visit. If the device has no free space, plugins cannot read these settings until there is some. If a
+  browser's old values do not fit the device's limits (64 KB per plugin, 1 MB in all), mndw lists the plugins it left
+  out. Deleting a plugin together with its data now also removes its settings from the device.
+- Live updates come back by themselves after the connection to mndw drops, for example when mndw restarts or the
+  device reboots. Before, an open page got no more live updates until it was reloaded.
+
 ### For plugin authors
+
+- mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
+  Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
+  See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how
+  to find a violation and what to use instead, and [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9).
+- `ctx.storage.shared` is now stored on the device: one set per plugin, the same in every browser and for everyone who
+  signs in. `ctx.storage.instance` stays in the browser. The limits are 64 KiB and 256 keys per plugin, 128 bytes per
+  key and 1 MiB for all plugins. **A call can now reject, `get` and `keys` too**, with a `PluginStorageError` whose
+  `code` is `QUOTA`, `DEVICE_FULL`, `INVALID` or `UNAVAILABLE`. Catch it, and do not save defaults after a failed read.
+  mndw shows the person one warning per plugin and page visit, so the plugin should not show a second one. Three more
+  rules: for one key the write that reaches the device last wins, so read right before you write and change only what
+  the person changed; an open page is not told about a change from another browser, and `get` returns it when the last
+  read is more than 2 seconds old; and save when the person changes something, not in `unmount`, because at sign-out
+  that is too late (before, such a save worked). Text with a lone surrogate, which `localStorage` accepted, is now
+  refused with `INVALID`. Put a choice that belongs to one browser into `ctx.storage.instance`. See
+  [Where plugin data lives](https://eralde.github.io/mndw/guides/frontend-lifecycle#where-plugin-data-lives) and
+  [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#storage-shared-is-on-the-device).
+- **Breaking:** mndw provides `@rci-tools/interfaces` 0.3.0 (was 0.2.3). Many members have new names, the old ones are
+  gone, and a missing live value is `null`. A plugin that uses the package must be changed and packed again; until then
+  it gets a version warning and fails at the first old name. See
+  [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#rci-tools-interfaces-0-3).
+- **Breaking:** a WireGuard interface is a `WireguardEntity`, no longer a `CommonEntity`, and its status can be
+  `NO_HANDSHAKE`.
+- An Angular plugin no longer needs `import '@angular/compiler'`, and `mndw create --framework angular` no longer
+  writes it into the starter. The plugin is compiled when it is packed, so the browser does not download the compiler
+  (about 145 KB compressed, once for all plugins): the MWS page and the TX/RX Traffic card load that much less. Remove
+  the import from your entry file and pack again. The import does no harm if you leave it in: the plugin works, but the
+  browser downloads the compiler. Your own Angular tests keep their import. See
+  [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#pack-an-angular-plugin-again).
+
+#### Added
+
+- `mndw dev` keeps its data between runs, in `.dev-data` inside the plugin folder: backend data, menu, palette, plugin
+  switches, granted access and uploaded plugins. `mndw dev --fresh` deletes it first. Git ignores the folder.
+- Seven event topics: `mws.session_up` / `mws.session_down`, `mws.extender_added` / `mws.extender_removed`,
+  `port.link_up` / `port.link_down` (with `port` as the device's own label, a string such as `"1"` or `"SFP"`) and
+  `wifi.client_move`. Wi-Fi join and leave events may now omit `iface` and may carry `node` / `node_name`; a missing
+  `node` means this device. `mws.extender_connected` / `mws.extender_disconnected` accept an optional `cid` and the
+  `internal` source.
+- `<mndw-table activate-on="row">`: a primary click on a body row outside its controls emits `mndwrowactivate` with
+  the row `key` (`MNDW_ROW_ACTIVATE_EVENT`, `MndwRowActivateDetail`). Buttons, links, form fields, switches and
+  elements marked `data-no-activate` do not activate the row. Rows take no focus, so also put a button for the same
+  action in a cell.
+- `mndw pack`, `mndw zip` and `mndw validate` warn when the plugin, or a package it bundles, imports a script from an
+  `http(s)://` address or calls `eval` or `new Function` (also `(0, eval)(…)` and `window.eval(…)`), because mndw 0.9
+  blocks both in the browser. The warning names the plugin file or the package and never fails the command. Worker
+  bundles are checked too.
+- `ctx.device.domain.clients` gives a plugin the clients the device knows, read once for all plugins: `watch()` reads
+  them while it is subscribed (every 10 s by default, `intervalMs` between 3 s and 5 min; the fastest watcher sets the
+  pace) and carries the loading, error and refreshing state; `refresh()` reads now; `wake(mac)` sends Wake on LAN.
+  Each client says whether it is online, how it is connected (cable or Wi-Fi, to the controller or to an extender, with
+  the port or band) and its address and traffic counters; extenders come in their own list. Use
+  `domainService(ctx, 'clients')` to find out whether the host provides it. `@mndw/sdk/testing` has a fake. See
+  [Read clients and send Wake on LAN](https://eralde.github.io/mndw/guides/clients).
+- `ctx.device.domain.clients` can also read and change a client's settings: `settings(mac)` gives the name, the fixed
+  address and, on an MWS controller, the Wi-Fi nodes and bands; `validate()` checks changes without sending them;
+  `apply()` writes them in one batch with the configuration save, reads them back and says which changes the device
+  has not shown yet; `save()` saves the configuration. Errors come as `ClientWriteError` with a code. The fake in
+  `@mndw/sdk/testing` covers them too.
+- Removing a client's name through `apply()` also releases its fixed address, unless the same call has its own
+  `fixed-ip` change. A refused release is reported on the name change.
+- `ctx.device.domain.clients` can also read and change how a client uses the internet: the default policy, a policy, as
+  the segment, by schedule, or no internet. See `access` in `settings()` and `apply()`, and `accessOptions()` for the
+  list of choices.
+- `ctx.device.domain.clients` can also read and change a client's traffic priority and speed limit: `priority` and
+  `speedLimit` in `settings()` (no limit, or a download rate, an upload rate and the schedule it works by), the
+  `priority` and `speed-limit` changes in `apply()` (a part left out of a speed limit change stays as the device has
+  it), and the choices in `priorities` and `speedLimitRange`.
+- `ctx.device.domain.policies`: `bind-host` with a policy, the default policy or no internet now also removes the
+  client's schedule. "As the segment" keeps it.
+- `ctx.device.domain.mws` gives a plugin the extenders of a Mesh Wi-Fi system and the controller, read once for all
+  plugins. See [Read mesh nodes](https://eralde.github.io/mndw/guides/mws).
+- `mndw repo publish --previous-public-key <file>` moves a plugin repository to a new signing key, and
+  `--revoke <keyId>` (repeatable) adds a key id to the index's `revokedKeys`; ids already revoked are always kept.
+  Revoking the signing key, a malformed id, or a new key without the previous one is refused.
+- `mndw repo yank <name> <version> --reason <text>` withdraws a published version of a plugin: devices that have it
+  installed show the reason and offer an update or to disable the plugin, and the version is no longer offered for
+  install. `--security` marks a security reason and puts a notice at the top of the plugin's pages. The version and its
+  notice stay in `index.json` and do not count toward `keepPerLevel`; the next `mndw repo publish` deletes its archive
+  from the site folder. A yank cannot be undone; publish a newer version instead.
+- `createInterfaces(ctx, {plugins: [...]})` from `@mndw/sdk/interfaces` lets a plugin add its own classes for interface
+  types that `@rci-tools/interfaces` does not know (`MwsMobile`, for example) and add fields to the classes it has. Other
+  plugins do not see these classes. A mistake in an extension throws from the call. See
+  [Extending interfaces](https://eralde.github.io/mndw/guides/interfaces#extending-interfaces).
+- New optional manifest field `removalNote`: up to 400 characters of plain text for the delete dialog. Use it to say which
+  device settings the plugin leaves and where to remove them. Translate it with the catalog key `manifest.removalNote`;
+  without a translation mndw shows the text in the default language, then the one from the manifest. mndw 0.8 and older
+  refuse a plugin whose manifest has this field.
+- New optional manifest field `backend.removeCommand`: a script (or a program built for the device) under `backend/` that
+  mndw runs once, for at most 20 seconds, when the plugin is deleted together with its data. It runs as root after the
+  plugin's backend has stopped, also when the plugin is off, and from `mndw-cleanup`, where mndwd is stopped, so it must
+  not count on mndwd. A plugin with only this script needs no routes and asks for approval. `mndw validate`, `mndw pack`
+  and `mndw zip` check the file, and warn when a shell script runs a recursive `rm` or does not turn on `set -u`; the
+  exit code and the archive do not change. mndw 0.8 and older refuse a plugin that declares it. See
+  [Removal script](https://eralde.github.io/mndw/guides/removal-script).
+- mndw refuses an upload whose backend command, route command or removal script cannot run, and says which file it is
+  and why: it needs a `#!` line with the full path of a program, or it must be an ELF program. Plugins that are already
+  installed keep working as before, and Lua scripts are not affected.
+
+- `PluginStorageError` and `pluginStorageLimits` are exported from `@mndw/sdk`. `createTestPluginStorage({entries,
+  limits})` in `@mndw/sdk/testing` makes a test storage with values and, with `limits: 'device'`, the limits of the
+  device; give it to `createTestPluginContext` as `storage.shared`, to two contexts if you want to test two browsers.
+
+#### Changed
+
+- `createTestPluginContext` limits `storage.shared` as the device does: a test that stores more than 64 KiB or 256 keys,
+  or a key over 128 bytes, now fails with `QUOTA` or `INVALID`. `storage.instance` has no limits.
+- `mndw dev` keeps what the plugin stores in `ctx.storage.shared` in `.dev-data`, and `--fresh` deletes it. `--fresh`
+  does not clear the old values that the browser still holds from before; the browser copies them again at the next
+  start, so clear the site data of the address as well.
+- `mndw pack` now records in `mndw.lock.json` only the shared packages that the plugin's bundle imports, so a version
+  warning no longer names a package the plugin never imports. Pack a plugin again to get the shorter list.
+- `mndw pack`, `mndw zip` and `mndw validate` stop with an error when a plugin imports a part of a shared package that
+  mndw does not provide, such as `rxjs/ajax` or `@angular/common/http`. Such a plugin never loaded on the device. The
+  error names the file and what to import instead. An import that fails only when its code runs gives a warning.
+- `mndw pack` now puts the shared packages a worker imports into the worker's file. Such a worker did not start before:
+  pack a plugin with one again.
+- `mndw pack` now finishes the partly compiled code of Angular libraries (`@angular/forms`, `@mndw/ui-angular` and
+  others) at build time. A plugin packed with an older CLI finishes it in the browser, which mndw 0.9 blocks, so pack
+  such a plugin again.
+- The shutdown hook of a backend has 20 seconds when the reason is `remove` (5 seconds for other reasons). If the person
+  keeps the plugin's data, the reason is `disable`. To report a failed cleanup, raise an error in a Lua hook, or exit with
+  a nonzero status in a native or standalone backend.
+
+#### Fixed
+
+- A shell backend command that leaves a background process running no longer blocks its request forever. mndw waits up
+  to 2 seconds after the command ends for the rest of its output, then sends what it has and writes a warning to the
+  log. Start background work with `>/dev/null 2>&1 &` to get the answer at once.
+- `mndw dev` compiles a file, template or stylesheet that you add to an Angular plugin, whether you save it before or
+  after the file that uses it. It said `Cannot find module` until you saved the new file again. A deleted file is no
+  longer compiled.
+- `mndw pack` and `mndw dev` find the packages of an Angular plugin that are installed in a folder above it, as in an npm
+  or yarn workspace. They said `Cannot find module` for every package, `@angular/core` included.
+- The C++ and Nim SDKs exit with a nonzero status when a shutdown callback throws during `remove`, so the person learns
+  that the cleanup failed.
+
+## 0.8.1 — 2026-12-27
+
+### For users
+
+#### Fixed
+
+- The Ports widget shows the port state again on a device that is not in router mode (an extender, for example): mndw
+  no longer asks such a device for IPoE and IPVC settings it does not have, which made the whole port read fail on
+  some firmware. If the widget cannot read the ports, it says so instead of showing gray ports.
+
+### For plugin authors
+
+#### Fixed
+
+- `mndw pack` and `mndw dev` now work for Angular plugins outside the mndw repository. With 0.7.0 and 0.8.0 even a new
+  plugin from `mndw create --framework angular` could stop with `Cannot find module '@mndw/sdk/angular'`, and an
+  import of `@mndw/ui-angular/forms` always did. Every subpath that a package lists in `exports` is found now, and a
+  `"*"` entry in your own `paths` no longer hides the packages in `node_modules`.
+  ([2ce7805](https://github.com/Eralde/mndw/commit/2ce78051791178c8d3347488e38d04e358591553))
+- `mndw dev` opens a plugin on `http://localhost:<port>` and `http://127.0.0.1:<port>` alike. On `localhost` it loaded
+  the shared libraries twice, once from each address, and the Angular starter failed with `NG0201`. Now the page
+  loads them from its own address.
+  ([a54c979](https://github.com/Eralde/mndw/commit/a54c9797bb59fc744f72d3267edb55ecd5f38079))
 
 ## 0.8.0 — 2026-12-26
 

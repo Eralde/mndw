@@ -1,7 +1,7 @@
 import type {EventSelectOptions, MndwEvent} from '@mndw/sdk';
 import {eventSchema} from '@mndw/sdk-internal';
 import {type Subscription, map} from 'rxjs';
-import {describe, expect, it, vi} from 'vitest';
+import {afterEach, describe, expect, it, vi} from 'vitest';
 import {createPluginLifetime} from '../runtime/plugin-lifetime.js';
 import {FakeWebSocket} from '../testing/fake-web-socket.js';
 import {EventStreamManager} from './event-stream.service.js';
@@ -25,6 +25,7 @@ const limitedManager = () => {
   const sockets: FakeWebSocket[] = [];
   const delays: number[] = [];
   const reconnects: Array<() => void> = [];
+  const cleared: unknown[] = [];
   const manager = new EventStreamManager({
     WebSocket: class extends FakeWebSocket {
       constructor() {
@@ -38,7 +39,9 @@ const limitedManager = () => {
 
       return reconnects.length as unknown as ReturnType<typeof globalThis.setTimeout>;
     }) as typeof globalThis.setTimeout,
-    clearTimeout: (() => undefined) as typeof globalThis.clearTimeout,
+    clearTimeout: ((timer: unknown) => {
+      cleared.push(timer);
+    }) as typeof globalThis.clearTimeout,
     random: () => 0.5,
   });
   const states: boolean[] = [];
@@ -49,7 +52,35 @@ const limitedManager = () => {
 
   facade.select$('net').subscribe();
 
-  return {manager, sockets, delays, reconnects, states};
+  return {manager, sockets, delays, reconnects, cleared, states};
+};
+
+// A browser throws "Illegal invocation" for a timer function called as a method of another object.
+const installBrowserTimers = (strict: {setTimeout: boolean; clearTimeout: boolean}) => {
+  const pending = new Map<number, () => void>();
+  const cleared: number[] = [];
+  let nextTimer = 1;
+  const checkReceiver = (receiver: unknown, enabled: boolean): void => {
+    if (enabled && receiver !== undefined && receiver !== globalThis) {
+      throw new TypeError('Illegal invocation');
+    }
+  };
+  const setTimer = function(this: unknown, handler: () => void): number {
+    checkReceiver(this, strict.setTimeout);
+    pending.set(nextTimer, handler);
+
+    return nextTimer++;
+  };
+  const clearTimer = function(this: unknown, timer: number): void {
+    checkReceiver(this, strict.clearTimeout);
+    cleared.push(timer);
+    pending.delete(timer);
+  };
+
+  vi.stubGlobal('setTimeout', setTimer);
+  vi.stubGlobal('clearTimeout', clearTimer);
+
+  return {pending, cleared};
 };
 
 describe('EventStreamManager', () => {
@@ -892,6 +923,160 @@ describe('EventStreamManager', () => {
       sockets[1]?.receive({type: 'hello', ringSize: 1024});
 
       expect(resync).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks again for history and moves the cursor on when the restarted daemon does not know the cursor', () => {
+      const {sockets, reconnects, sent, facade, ids} = historyManager();
+      const handler = vi.fn<(event: MndwEvent) => void>();
+      const resync = vi.fn();
+      const stream = facade('asker', ['events:net']);
+
+      stream.select$('net', {replay: 2}).subscribe(handler);
+      stream.resync$.subscribe(resync);
+      sockets[0]?.open();
+      sockets[0]?.receive({type: 'event', event: event(eventId(5), 'net.dns_changed')});
+      sockets[0]?.close();
+      reconnects[0]?.();
+      sockets[1]?.open();
+
+      expect(sent(1)).toEqual([{type: 'subscribe', topics: ['net']}, {type: 'replay', after: eventId(5)}]);
+
+      sockets[1]?.receive({type: 'error', code: 'CURSOR_EXPIRED', message: 'replay cursor is no longer retained'});
+
+      expect(resync).toHaveBeenCalledTimes(1);
+      expect(sent(1)[2]).toEqual({type: 'history', id: 1, topics: ['net'], last: 2});
+
+      sockets[1]?.receive({type: 'history', id: 1, events: [event(eventId(8), 'net.dns_changed')]});
+      sockets[1]?.receive({type: 'event', event: event(eventId(9), 'net.dns_changed')});
+
+      expect(ids(handler)).toEqual([eventId(5), eventId(8), eventId(9)]);
+
+      sockets[1]?.close();
+      reconnects[1]?.();
+      sockets[2]?.open();
+
+      expect(sent(2)[1]).toEqual({type: 'replay', after: eventId(9)});
+    });
+  });
+
+  describe('reconnect', () => {
+    it('backs off up to the maximum, and a connection the daemon answered starts the delay over', () => {
+      const {sockets, delays, reconnects} = limitedManager();
+
+      for (let index = 0; index < 7; index++) {
+        sockets[index]?.closeWith(1006);
+        reconnects[index]?.();
+      }
+
+      expect(delays).toEqual([500, 1_000, 2_000, 4_000, 5_000, 5_000, 5_000]);
+
+      sockets[7]?.open();
+      sockets[7]?.receive({type: 'hello', ringSize: 1024});
+      sockets[7]?.closeWith(1006);
+
+      expect(delays.at(-1)).toBe(500);
+    });
+
+    it('keeps one waiting reconnect when the same socket closes twice or a subscription arrives', () => {
+      const {manager, sockets, delays, reconnects} = limitedManager();
+
+      const other = manager.createFacade('instance-2', 'other', ['events:plugin'], createPluginLifetime());
+
+      sockets[0]?.closeWith(1006);
+      sockets[0]?.closeWith(1006);
+      other.select$('plugin').subscribe();
+
+      expect(delays).toEqual([500]);
+      expect(sockets).toHaveLength(1);
+
+      reconnects[0]?.();
+
+      expect(sockets).toHaveLength(2);
+    });
+
+    it('stops retrying once the last subscriber leaves, as on sign-out after the session ended', () => {
+      const {manager, sockets, delays, cleared, states} = limitedManager();
+
+      const other = manager.createFacade('instance-2', 'other', ['events:plugin'], createPluginLifetime());
+
+      other.select$('plugin').subscribe();
+      sockets[0]?.open();
+      sockets[0]?.closeWith(4101, 'SESSION_ENDED');
+
+      // A socket closed for an ended session is retried like any other drop: the host signs out on the next
+      // 401, which ends every facade.
+      expect(delays).toEqual([500]);
+
+      manager.disposeFacade('instance-1');
+
+      expect(cleared).toEqual([]);
+
+      manager.disposeFacade('instance-2');
+
+      expect(cleared).toEqual([1]);
+      expect(sockets).toHaveLength(1);
+      expect(states).toEqual([]);
+
+      // The next stream starts with a short delay again, and nothing was left waiting.
+      const again = manager.createFacade('instance-3', 'again', ['events:net'], createPluginLifetime());
+
+      again.select$('net').subscribe();
+
+      expect(sockets).toHaveLength(2);
+
+      sockets[1]?.closeWith(1006);
+
+      expect(delays).toEqual([500, 500]);
+    });
+  });
+
+  describe('browser timers', () => {
+    const manager = (sockets: FakeWebSocket[]) => {
+      const socketFactory = class extends FakeWebSocket {
+        constructor() {
+          super();
+          sockets.push(this);
+        }
+      };
+
+      return new EventStreamManager({WebSocket: socketFactory as unknown as typeof WebSocket});
+    };
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('schedules the reconnect with the global setTimeout, called without a receiver', () => {
+      const timers = installBrowserTimers({setTimeout: true, clearTimeout: false});
+      const sockets: FakeWebSocket[] = [];
+
+      const facade = manager(sockets).createFacade('instance-1', 'demo', ['events:net'], createPluginLifetime());
+
+      facade.select$('net').subscribe();
+      sockets[0]?.open();
+      sockets[0]?.closeWith(1006);
+
+      expect(timers.pending.size).toBe(1);
+
+      [...timers.pending.values()][0]?.();
+
+      expect(sockets).toHaveLength(2);
+    });
+
+    it('cancels the waiting reconnect with the global clearTimeout, called without a receiver', () => {
+      const timers = installBrowserTimers({setTimeout: false, clearTimeout: true});
+      const sockets: FakeWebSocket[] = [];
+      const events = manager(sockets);
+
+      const facade = events.createFacade('instance-1', 'demo', ['events:net'], createPluginLifetime());
+
+      facade.select$('net').subscribe();
+      sockets[0]?.open();
+      sockets[0]?.closeWith(1006);
+      events.disposeFacade('instance-1');
+
+      expect(timers.cleared).toEqual([1]);
+      expect(timers.pending.size).toBe(0);
     });
   });
 

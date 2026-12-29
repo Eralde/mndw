@@ -227,6 +227,49 @@ remove_matching_files() {
   done
 }
 
+# Each result is shown when its script ends, so a slow script does not hide the ones before it. The loop runs in a
+# pipe and cannot set variables here, so it ends with one line: whether a script failed, and the status mndwd ended
+# with (1 when mndwd left none). Status 3 means a mndwd or another mndw-cleanup is using the data, 130 an interrupt.
+run_removal_scripts() {
+  script_summary=$({
+    "$MNDWD_BIN" --run-removal-scripts --data-dir "$DATA_DIR" --user-plugins-dir "$MNDW_USER_PLUGINS_DIR" --plugin-runtime-root "$MNDW_PLUGIN_RUNTIME_DIR/plugin-runtime" --log-file "$MNDW_TEMP_LOG_FILE"
+    echo "=$?"
+  } | {
+    summary_failed=0
+    summary_status=1
+    while IFS=' ' read -r result_plugin result_outcome result_extra; do
+      case "$result_plugin" in
+        =[0-9]*) summary_status=${result_plugin#=}; continue ;;
+        ''|[!a-z0-9]*|*[!a-z0-9-]*) continue ;;
+      esac
+      case "$result_outcome" in
+        failed) echo "[mndw] cleanup script of plugin $result_plugin failed" >&2; summary_failed=1 ;;
+        timeout) echo "[mndw] cleanup script of plugin $result_plugin timed out" >&2; summary_failed=1 ;;
+      esac
+    done
+    echo "$summary_failed $summary_status"
+  })
+  script_failed=${script_summary% *}
+  script_status=${script_summary#* }
+  case "$script_failed" in
+    1) REMOVE_FAILED=1 ;;
+  esac
+  case "$script_status" in
+    ''|*[!0-9]*) script_status=1 ;;
+  esac
+  if [ "$script_status" -eq 130 ]; then
+    exit 130
+  fi
+  if [ "$script_status" -eq 3 ]; then
+    echo '[mndw] nothing was removed: mndwd or another mndw-cleanup is still running. End it (kill the process, or restart the device if it will not end), then run mndw-cleanup again' >&2
+    exit 1
+  fi
+  if [ "$script_status" -ne 0 ] && [ -n "$script_plugins" ]; then
+    echo '[mndw] some plugin cleanup scripts were not run' >&2
+    REMOVE_FAILED=1
+  fi
+}
+
 confirm() {
   prompt=$1
   printf '%s ' "$prompt"
@@ -244,10 +287,12 @@ if [ -x "$MNDW_MNDWD_INIT" ]; then
 fi
 
 plugin_output=
+mndwd_unreadable=0
 if [ -x "$MNDWD_BIN" ]; then
   if ! plugin_output=$("$MNDWD_BIN" --print-plugin-packages --data-dir "$DATA_DIR" --user-plugins-dir "$MNDW_USER_PLUGINS_DIR"); then
-    echo "[mndw] warning: mndwd could not report plugin packages; skipping package removal candidates" >&2
+    echo "[mndw] warning: mndwd could not report plugin packages; skipping package removal candidates and cleanup scripts" >&2
     plugin_output=
+    mndwd_unreadable=1
   fi
 else
   echo "[mndw] warning: mndwd is missing or not executable; skipping plugin package discovery" >&2
@@ -316,6 +361,26 @@ $plugin_output
 EOF
 set +f
 
+# An old mndwd does not know the flag and a damaged state is reported above: both leave the list empty, silently,
+# and mndwd is not asked to run anything. When it could list, it is asked to run even if the list is empty, because
+# that is how the cleanup learns that mndwd or another cleanup is still using the data.
+# A name is checked here again, because it ends up on the terminal.
+script_plugins=
+script_display=
+scripts_known=0
+if [ -x "$MNDWD_BIN" ] && [ "$mndwd_unreadable" -eq 0 ] && script_output=$("$MNDWD_BIN" --print-removal-scripts --data-dir "$DATA_DIR" --user-plugins-dir "$MNDW_USER_PLUGINS_DIR" 2>/dev/null); then
+  scripts_known=1
+  while IFS= read -r script_plugin; do
+    case "$script_plugin" in
+      ''|[!a-z0-9]*|*[!a-z0-9-]*) continue ;;
+    esac
+    script_plugins="$script_plugins $script_plugin"
+    script_display="${script_display:+$script_display, }$script_plugin"
+  done <<EOF
+$script_output
+EOF
+fi
+
 REMOVE_FAILED=0
 FILES_PRESENT=0
 REFUSED_PATHS='
@@ -369,6 +434,9 @@ fi
 
 list_target "$MNDW_CONFIG_FILE"
 
+if [ "$FILES_PRESENT" -eq 1 ] && [ -n "$script_plugins" ]; then
+  echo "These plugins will run their own cleanup scripts first: $script_display"
+fi
 if [ -n "$package_display_candidates" ]; then
   echo 'After that you will be asked whether to remove these packages installed for user plugins:'
   printf '%s\n' "$package_display_candidates"
@@ -391,6 +459,10 @@ if [ "$FILES_PRESENT" -eq 1 ]; then
   if [ "$YES" -ne 1 ] && ! confirm 'Remove all mndw data and settings? [y/N]'; then
     echo '[mndw] cleanup declined' >&2
     exit 1
+  fi
+
+  if [ "$scripts_known" -eq 1 ]; then
+    run_removal_scripts
   fi
 
   remove_target "$DATA_DIR" directory

@@ -73,7 +73,8 @@ column defines its `id`, `label`, `accessor`, and optional `sortable`, `kind`, a
 reference when data changes. Complex values (`columns`, `rows`, `rowKey`, `selected`, `sort`, `hiddenColumns`,
 `rowLabel`, and `labels`) are property-only. Boolean attributes include `reorderable` and `reorder-buttons`.
 String and enum attributes are `row-key` (string form only), `sort-mode`, `empty-label`, `caption`,
-`column-menu-panel-class`, `layout`, `min-width`, and `sticky-header`.
+`column-menu-panel-class`, `layout`, `min-width`, `sticky-header`, and `activate-on` (`none` or `row`, default
+`none`).
 
 Use `caption` for a visible table caption. When a table has no visible caption, set `label` to give its inner
 `<table>` an accessible name. If both are set, the caption names the table and `label` is omitted.
@@ -93,6 +94,14 @@ labeled Move up and Move down buttons beside each handle. On coarse pointers, so
 and the header row grows to `--mndw-target-min`. Data rows grow to 44 px only when selection, expansion, or a drag
 handle is present; plain tables keep their density. Set `data-mndw-density="touch"` to force larger table controls
 on fine pointers, or `"compact"` to opt out on coarse pointers.
+
+Set `activate-on="row"` to make body rows activatable: a primary-button click on a row outside its controls emits
+`mndwrowactivate` with `{key}`, and rows show a pointer cursor. The click is ignored when text is selected after it
+or when the pointer moved 4 px or more since the press. Buttons, links, inputs, `mndw-checkbox` elements, drag
+handles, and elements marked `data-no-activate` or `data-no-expand` do not activate the row; header and detail rows
+never emit the event. The default `none` emits nothing, and expandable rows keep their `expand-on` behavior. Rows are
+not focusable and activation comes only from pointer clicks, so also put a button for the same action in a cell so
+keyboard users can reach it.
 
 Tab walks through the controls in the cells in row order, after the column menu trigger. In Chromium the
 scrolling area of the table is not a Tab stop of its own. A table with no focusable control in its cells that

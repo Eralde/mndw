@@ -1,0 +1,101 @@
+[
+  {
+    "cid": "11111111-1111-4111-8111-111111111131",
+    "model": "Buddy 6 (KN-3411)",
+    "mac": "02:aa:00:00:00:31",
+    "known-host": "Node Charlie",
+    "ip": "192.0.2.141",
+    "capabilities": {
+      "dual-band": true,
+      "wpa3": false,
+      "owe": false,
+      "wpa-eap": false,
+      "sae-ext-key": false,
+      "gcmp256": false,
+      "embedded-modem": false,
+      "security-level": {"cloud-control2": true}
+    },
+    "fw": "6.0.0",
+    "fw-available": "6.0.0",
+    "wireless": {"band": [{"index": "0"}, {"index": "1"}]},
+    "backhaul": {
+      "uplink": "WifiMaster1/WifiStation0",
+      "root": "8000.02:aa:00:00:00:10",
+      "bridge": "8000.02:aa:00:00:00:10",
+      "cost": 50,
+      "ap": "WifiMaster1/Backhaul0",
+      "txrate": 1201,
+      "uptime": 4120,
+      "rssi": -41,
+      "security": "wpa3-psk"
+    },
+    "rci": {
+      "errors": 2,
+      "mws": {
+        "update": {"status": "error", "code": 7340052, "message": "Update check failed: server is unreachable."}
+      },
+      "wifi": {
+        "scan": {"status": "warning", "message": "Scan was postponed."},
+        "ap": {"status": "error", "code": 7340053, "message": "Не удалось запустить точку доступа."}
+      }
+    }
+  },
+  {
+    "cid": "11111111-1111-4111-8111-111111111132",
+    "model": "Hero 4G+ (KN-2311)",
+    "mac": "02:aa:00:00:00:32",
+    "known-host": "Node Delta",
+    "ip": "192.0.2.142",
+    "capabilities": {
+      "dual-band": true,
+      "wpa3": true,
+      "owe": true,
+      "wpa-eap": true,
+      "sae-ext-key": true,
+      "gcmp256": true,
+      "embedded-modem": true
+    },
+    "fw": "6.0.0",
+    "fw-available": "6.0.0",
+    "wireless": {"band": [{"index": "0"}, {"index": "1"}]},
+    "backhaul": {
+      "uplink": "GigabitEthernet1",
+      "root": "8000.02:aa:00:00:00:10",
+      "bridge": "8000.02:aa:00:00:00:10",
+      "cost": 4,
+      "speed": "1000",
+      "duplex": "full",
+      "port-label": "2"
+    },
+    "rci": {"errors": 0}
+  },
+  {
+    "cid": "11111111-1111-4111-8111-111111111133",
+    "model": "Atlas SE (KN-4310)",
+    "mac": "02:aa:00:00:00:33",
+    "known-host": "Node Echo",
+    "capabilities": {"dual-band": true, "wpa3": false, "gcmp256": false, "embedded-modem": false},
+    "wireless": {"band": [{"index": "0"}, {"index": "1"}]}
+  },
+  {
+    "cid": "11111111-1111-4111-8111-111111111134",
+    "model": "Buddy 5 (KN-3310)",
+    "mac": "02:aa:00:00:00:34",
+    "known-host": "Node Foxtrot",
+    "ip": "192.0.2.144",
+    "capabilities": {"dual-band": false},
+    "deleted": true,
+    "fw": "5.1.1",
+    "fw-available": "5.1.1",
+    "backhaul": {
+      "uplink": "GigabitEthernet1",
+      "root": "8000.02:aa:00:00:00:10",
+      "bridge": "8000.02:aa:00:00:00:10",
+      "cost": 4,
+      "speed": "100",
+      "duplex": "full",
+      "port-label": "0"
+    },
+    "rci": {"errors": 3}
+  }
+]

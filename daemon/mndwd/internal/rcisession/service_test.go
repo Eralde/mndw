@@ -1061,6 +1061,53 @@ func TestServiceDoUsesSuccessfulSystemRebootWriteToRetireExtender(t *testing.T) 
 	}
 }
 
+func TestServiceSessionTransitionObserverMayCallService(t *testing.T) {
+	manager := sessionmanager.New(sessionmanager.Options{})
+
+	manager.ApplyEnumeration([]enumeration.Member{{
+		Identity: "node", MAC: "aa:bb:cc:dd:ee:01", Name: "Mesh Node", IP: "192.0.2.1", FQDN: "node.keenetic.io",
+		FQDNCertificateValid: true, AuthTokenCapable: true,
+	}})
+
+	_, generation, ok := manager.BeginEstablishment("node", manager.Epoch())
+
+	if !ok {
+		t.Fatal("BeginEstablishment() did not start")
+	}
+
+	service := newTestService(t, ServiceConfig{Store: &testServiceStore{}, Manager: manager})
+	resolved := make(chan error, 1)
+
+	service.SubscribeSessionTransitions(func(SessionTransition) {
+		_, err := service.Resolve(context.Background(), "node")
+		resolved <- err
+	})
+
+	candidate := sessionmanager.Candidate{BaseURL: "https://node.keenetic.io", Jar: mustServiceJar(t), Client: &http.Client{}}
+
+	committed := make(chan struct{})
+
+	go func() {
+		manager.CommitEstablishment("node", generation, candidate)
+		close(committed)
+	}()
+
+	select {
+	case <-committed:
+	case <-time.After(time.Second):
+		t.Fatal("CommitEstablishment() deadlocked while observer called the service")
+	}
+
+	select {
+	case err := <-resolved:
+		if err != nil {
+			t.Fatalf("observer service Resolve() error = %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("session transition observer did not run")
+	}
+}
+
 func TestNewServiceEnumeratorBoundToService(t *testing.T) {
 	store := &testServiceStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}}
 	var request *http.Request

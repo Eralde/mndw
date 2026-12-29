@@ -32,6 +32,7 @@ import {
 import {createPluginOverlayService} from '../services/overlay/overlay-manager.svelte.js';
 import type {ToastStore} from '../services/toast/toast.svelte.js';
 import {ScopedPluginStorage} from '../services/storage.service.js';
+import {DeviceSharedStorage} from '../services/plugin-shared-storage.js';
 import type {HostServices} from '../host-services.js';
 import type {LeaveGuardService} from '../services/leave-guard/leave-guard.service.js';
 import type {PluginListEntry} from './plugin-types.js';
@@ -40,6 +41,8 @@ import {type HostInfo, createDeviceInfoContext} from './device-info-context.js';
 import {createPluginLifetime, hostValue$} from './plugin-lifetime.js';
 import {createInterfacesFacade} from '../services/interfaces/interfaces-facade.js';
 import {createPoliciesFacade} from '../services/domain/policies/policies-facade.js';
+import {createClientsFacade} from '../services/domain/clients/clients-facade.js';
+import {createMwsFacade} from '../services/domain/mws/mws-facade.js';
 import {type PluginNavigationRouter, createPluginNavigation} from './plugin-navigation.js';
 
 export type OverlayDispose = (reason?: 'plugin-unmount' | 'host-navigation') => void;
@@ -88,15 +91,40 @@ export type PluginContextServices =
     | 'rci'
     | 'interfaces'
     | 'policies'
+    | 'clients'
+    | 'mws'
     | 'sessionExpiry'
     | 'theme'
     | 'tickerPool'
     | 'overlayRuntime'
     | 'toast'
+    | 'sharedStorage'
   >
   & {
     navigation(): PluginNavigationRouter | undefined;
   };
+
+export function createPluginContextServices(services: HostServices): PluginContextServices {
+  return {
+    locale: services.locale,
+    palette: services.palette,
+    telemetry: services.telemetry,
+    telemetryGathering: services.telemetryGathering,
+    eventStream: services.eventStream,
+    rci: services.rci,
+    interfaces: services.interfaces,
+    policies: services.policies,
+    clients: services.clients,
+    mws: services.mws,
+    sessionExpiry: services.sessionExpiry,
+    theme: services.theme,
+    tickerPool: services.tickerPool,
+    overlayRuntime: services.overlayRuntime,
+    toast: services.toast,
+    sharedStorage: services.sharedStorage,
+    navigation: () => services.router.navigation(),
+  };
+}
 
 let eventFacadeSequence = 0;
 const TOAST_RATE_LIMIT = 8;
@@ -327,6 +355,24 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     {
       enumerable: true,
       value: createPoliciesFacade(services.policies, lifetime, abortController.signal),
+    },
+  );
+
+  Object.defineProperty(
+    deviceDomain,
+    'mws',
+    {
+      enumerable: true,
+      value: createMwsFacade(services.mws, lifetime, abortController.signal),
+    },
+  );
+
+  Object.defineProperty(
+    deviceDomain,
+    'clients',
+    {
+      enumerable: true,
+      value: createClientsFacade(services.clients, lifetime, abortController.signal),
     },
   );
   Object.freeze(deviceDomain);
@@ -578,7 +624,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
           `${PLUGIN_STORAGE_PREFIX}:${entry.name}:instance:${instanceId}:`,
           entry.name,
         ),
-        shared: new ScopedPluginStorage(`${PLUGIN_STORAGE_PREFIX}:${entry.name}:shared:`, entry.name),
+        shared: new DeviceSharedStorage(services.sharedStorage, entry.name),
       },
     )),
     device: Object.freeze(Object.assign(

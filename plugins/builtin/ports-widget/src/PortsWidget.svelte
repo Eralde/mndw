@@ -1,6 +1,6 @@
 <script lang="ts">
 import {onMount} from 'svelte';
-import {InterfaceWriteError, type PluginContext, type RciQuery, type Switchport} from '@mndw/sdk';
+import {type ClientsSnapshot, InterfaceWriteError, type PluginContext, type Switchport, domainService} from '@mndw/sdk';
 import {createInterfaces} from '@mndw/sdk/interfaces';
 import {createTranslator} from '@mndw/sdk/svelte';
 import {scrollbar} from '@mndw/ui-svelte';
@@ -22,13 +22,13 @@ import {type Rates, computeRates} from './model/rates.js';
 import {buildRows} from './model/rows.js';
 import {DEFAULT_SETTINGS, type WidgetSettings, parseSettings} from './model/settings.js';
 import {type LinkInfo, linkFromEntity} from './model/link.js';
-import {connectedDevicesQuery} from './rci/connected-devices.js';
-import {parseHotspotDevices} from './rci/hotspot.js';
 
 let {context}: {context: PluginContext} = $props();
 
 // svelte-ignore state_referenced_locally
 const translator = createTranslator(context.i18n);
+// svelte-ignore state_referenced_locally
+const clients = domainService(context, 'clients');
 // svelte-ignore state_referenced_locally
 const inventory = context.device.info.switchports;
 // Device inventory describes hardware; firmware component membership decides which ports can be queried.
@@ -49,7 +49,7 @@ let counters = $state<Record<string, InterfaceStat>>({});
 let rates = $state<Record<string, Rates | null>>({});
 let maxSpeeds = $state<Record<string, number>>({});
 let descriptions = $state<Record<string, string>>({});
-let hotspotDevices = $state<Record<string, string[]>>({});
+let devices = $state<Record<string, string[]>>({});
 let settings = $state<WidgetSettings>(DEFAULT_SETTINGS);
 let portFocusId = $state<string | null>(null);
 let descriptionFocusId = $state<string | null>(null);
@@ -57,6 +57,8 @@ let focusedPortId = $state<string | null>(null);
 let hoveredPortId = $state<string | null>(null);
 let tooltipPortId = $state<string | null>(null);
 let stale = $state(false);
+// A failed collection build ends the stream for good, so no poll may clear this.
+let buildFailed = $state(false);
 
 const rows = $derived.by(() => buildRows(inventory.layout, inventory.list));
 const ports = $derived.by(() => rows.flatMap((row) => row.ports));
@@ -78,7 +80,7 @@ const portTooltipCandidate = $derived(focusedPortId ?? hoveredPortId);
 let disposed = false;
 let polling = false;
 let capabilitiesRequested = false;
-let hotspotRequest = 0;
+let devicesWatch: {unsubscribe(): void} | null = null;
 
 function isUnavailablePort(port: Switchport): boolean {
   return port.type === 'dsl' && !hasDslComponent;
@@ -246,33 +248,33 @@ function openRename(port: Switchport): void {
   );
 }
 
-function closeTooltip(): void {
-  if (tooltipPortId === null) {
-    return;
+function deviceNamesByPort(
+  {clients: hosts, extenders}: ClientsSnapshot,
+): Record<string, string[]> {
+  const names: Record<string, string[]> = {};
+
+  for (const {displayName, link} of [...hosts, ...extenders]) {
+    if (
+      link.kind === 'wired' && link.node.kind === 'controller'
+      && link.port !== null
+    ) {
+      (names[link.port] ??= []).push(displayName);
+    }
   }
 
-  tooltipPortId = null;
-  hotspotDevices = {};
-  hotspotRequest += 1;
+  return names;
 }
 
-function fetchHotspot(portId: string): void {
-  const requestId = ++hotspotRequest;
+function closeTooltip(): void {
+  devicesWatch?.unsubscribe();
 
-  void connectedDevicesQuery(context.device.rci)
-    .then((query) => context.device.rci.query([query]))
-    .then((replies) => {
-      if (
-        !disposed && tooltipPortId === portId && hotspotRequest === requestId
-      ) {
-        hotspotDevices = parseHotspotDevices(replies[0]);
-      }
-    })
-    .catch(() => undefined);
+  devicesWatch = null;
+  tooltipPortId = null;
+  devices = {};
 }
 
 function showTooltip(portId: string): void {
-  if (links[portId]?.status !== 'up' || tooltipPortId === portId) {
+  if (disposed || links[portId]?.status !== 'up' || tooltipPortId === portId) {
     return;
   }
 
@@ -280,7 +282,9 @@ function showTooltip(portId: string): void {
 
   tooltipPortId = portId;
 
-  fetchHotspot(portId);
+  devicesWatch = clients?.watch({intervalMs: POLL_MS}).subscribe(({snapshot}) => {
+    devices = snapshot === null ? {} : deviceNamesByPort(snapshot);
+  }) ?? null;
 }
 
 function syncTooltip(nextLinks: Record<string, LinkInfo>): void {
@@ -306,19 +310,7 @@ async function poll(): Promise<void> {
     const statBatch = inventory.hasPortStats
       ? readBatch(interfaceStat, queryablePorts.map((port) => ({name: port.interfaceId})))
       : null;
-    // The probe answer is kept for the session, so only the first read with a tooltip open waits for it.
-    const devicesQuery = tooltipPortId === null ? null : await connectedDevicesQuery(context.device.rci);
-
-    if (disposed) {
-      return;
-    }
-
-    const requests: RciQuery[] = [...(statBatch?.queries ?? [])];
-    const hotspotIndex = devicesQuery === null ? null : requests.length;
-
-    if (devicesQuery !== null) {
-      requests.push(devicesQuery);
-    }
+    const requests = statBatch?.queries ?? [];
 
     // Both start in this step, so the host sends them in one request. The link state arrives through the
     // subscription to the collection, not through the result of the refresh.
@@ -331,28 +323,22 @@ async function poll(): Promise<void> {
       return;
     }
 
-    if (read.status === 'fulfilled') {
-      if (statBatch !== null) {
-        const results = statBatch.parse(read.value);
-        const nextCounters = {...counters};
-        const nextRates = {...rates};
+    if (read.status === 'fulfilled' && statBatch !== null) {
+      const results = statBatch.parse(read.value);
+      const nextCounters = {...counters};
+      const nextRates = {...rates};
 
-        for (const port of queryablePorts) {
-          const parsed = results.get(port.interfaceId)?.value ?? null;
+      for (const port of queryablePorts) {
+        const parsed = results.get(port.interfaceId)?.value ?? null;
 
-          if (parsed !== null) {
-            nextRates[port.id] = computeRates(nextCounters[port.id] ?? null, parsed);
-            nextCounters[port.id] = parsed;
-          }
+        if (parsed !== null) {
+          nextRates[port.id] = computeRates(nextCounters[port.id] ?? null, parsed);
+          nextCounters[port.id] = parsed;
         }
-
-        counters = nextCounters;
-        rates = nextRates;
       }
 
-      if (hotspotIndex !== null && tooltipPortId !== null) {
-        hotspotDevices = parseHotspotDevices(read.value[hotspotIndex]);
-      }
+      counters = nextCounters;
+      rates = nextRates;
     }
 
     stale = refreshed.status === 'rejected' || read.status === 'rejected';
@@ -489,7 +475,13 @@ onMount(() => {
     return;
   }
 
-  const collections = interfaces.collection$.subscribe(applyCollection);
+  // A failed build ends the stream for good: the widget says so instead of keeping gray ports.
+  const collections = interfaces.collection$.subscribe({
+    next: applyCollection,
+    error: () => {
+      buildFailed = true;
+    },
+  });
 
   void poll();
   loadSettings();
@@ -507,8 +499,7 @@ onMount(() => {
     collections.unsubscribe();
     subscription.unsubscribe();
     ticker.stop();
-
-    hotspotRequest += 1;
+    closeTooltip();
   };
 });
 </script>
@@ -560,7 +551,7 @@ onMount(() => {
                 counters={counters[port.id] ?? null}
                 rates={rates[port.id] ?? null}
                 {description}
-                devices={hotspotDevices[port.label] ?? []}
+                devices={devices[port.label] ?? []}
                 showStats={inventory.hasPortStats}
                 {warning}
                 maxSpeedMbps={maxSpeed}
@@ -595,7 +586,7 @@ onMount(() => {
         {/each}
       </div>
     </div>
-    {#if stale}
+    {#if stale || buildFailed}
       <p
         class="stale"
         role="status"

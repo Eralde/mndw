@@ -1,4 +1,3 @@
-import '@angular/compiler';
 import {readFileSync} from 'node:fs';
 import {DestroyRef, inject, signal, ɵresolveComponentResources as resolveComponentResources} from '@angular/core';
 import {TestBed} from '@angular/core/testing';
@@ -6,12 +5,11 @@ import {createTranslatorSignals} from '@mndw/sdk/angular';
 import {createTestI18n} from '@mndw/sdk/testing';
 import {defineMndwUi} from '@mndw/ui';
 import {beforeEach, describe, expect, it, vi} from 'vitest';
-import {normalizeMembers} from '../../api/normalize';
 import type {NodeLoadResult} from '../../domain/mws/airtime-load';
 import {buildMap} from '../../domain/mws/map-builder';
 import type {ControllerInfo, MwsNode} from '../../domain/mws/mws.types';
 import type {NodeAlertsById} from '../../domain/mws/node-alerts-map';
-import {loadFixture} from '../../fixtures/load';
+import {fixtureMwsNodes} from '../../test-support/mws-data-test-support';
 import {LoadThresholdsStore} from '../../services/load-thresholds.store';
 import {NodeLoadService} from '../../services/node-load.service';
 import {RssiThresholdsStore} from '../../services/rssi-thresholds.store';
@@ -39,7 +37,7 @@ const CONTROLLER: ControllerInfo = {
   isOnline: true,
 };
 
-const fixtureRoots = (): MwsNode[] => buildMap(normalizeMembers(loadFixture('show-mws-member.json')), [], CONTROLLER);
+const fixtureRoots = (): MwsNode[] => buildMap(fixtureMwsNodes(), [], CONTROLLER);
 
 describe('MwsGraphComponent alert mark', () => {
   beforeEach(async () => {

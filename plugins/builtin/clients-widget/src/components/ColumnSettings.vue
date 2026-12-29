@@ -109,7 +109,7 @@ function formatRefreshInterval(value: number): string {
     <div class="clients-settings__group">
       <mndw-field :label="props.translator.t('refresh-interval')">
         <mndw-slider
-          min="1"
+          min="3"
           max="10"
           step="1"
           :value="refreshIntervalSeconds"

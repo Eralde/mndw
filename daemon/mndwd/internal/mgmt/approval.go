@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"path/filepath"
 
-	contractEvents "mndw.local/contracts/events"
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
@@ -46,6 +46,14 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 			}
 
 			if apiErr := markCommandsExecutable(installPath, m); apiErr != nil {
+				h.rollbackInstall(name, installPath, stagingPath)
+
+				return apiErr
+			}
+
+			// Packages are installed by now, so an interpreter that a package brings is found. A command that cannot
+			// start is refused here, not found at the delete, when the script runs once and nobody can retry it.
+			if apiErr := validateCommands(installPath, m); apiErr != nil {
 				h.rollbackInstall(name, installPath, stagingPath)
 
 				return apiErr
@@ -98,6 +106,8 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record approval")
 			}
+
+			h.reconcileEventSockets()
 
 			h.events.publish("plugin.installed", func(publisher ManagementEventPublisher) error {
 				return publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: name, Version: m.Version})

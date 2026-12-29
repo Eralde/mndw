@@ -1,0 +1,56 @@
+[
+  {
+    "cid": "11111111-1111-4111-8111-111111111121",
+    "model": "Buddy 6 (KN-3411)",
+    "mac": "02:aa:00:00:00:21",
+    "known-host": "Node Alpha",
+    "ip": "192.0.2.138",
+    "capabilities": {"dual-band": true},
+    "fw": "5.1.1",
+    "fw-available": "5.1.1",
+    "system": {"cpuload": 1, "memory": "171412/262144", "uptime": "759"},
+    "hw-id": "KN-3411",
+    "mode": "extender",
+    "region": "EU",
+    "fw-update-available": true,
+    "fw-update-sandboxes": [
+      {"version": "4.3.1", "name": "lts-4.3"},
+      {"version": "5.2.0", "name": "stable"},
+      {"version": "5.3.0-beta1", "name": "preview"},
+      {"version": "5.3.0-dev42", "name": "draft"}
+    ],
+    "port": [{"label": "0", "link": "up", "speed": "1000", "duplex": true}],
+    "wireless": {"band": ["2.4", "5"]},
+    "backhaul": {
+      "uplink": "WifiMaster1/WifiStation0",
+      "root": "8000.02:aa:00:00:00:10",
+      "bridge": "8000.02:aa:00:00:00:10",
+      "cost": 50,
+      "ap": "WifiMaster1/Backhaul0",
+      "txrate": 1201,
+      "mode": "11ax",
+      "rssi": -35,
+      "security": "wpa3-psk"
+    }
+  },
+  {
+    "cid": "11111111-1111-4111-8111-111111111132",
+    "model": "Atlas SE (KN-4310)",
+    "mac": "02:aa:00:00:00:32",
+    "known-host": "Node Bravo",
+    "ip": "192.0.2.36",
+    "capabilities": {"dual-band": false},
+    "fw": "5.1.1",
+    "fw-available": "5.1.1",
+    "system": {"cpuload": 0, "memory": "315624/524288", "uptime": "210"},
+    "backhaul": {
+      "uplink": "GigabitEthernet1",
+      "root": "8000.02:aa:00:00:00:10",
+      "bridge": "e000.02:aa:00:00:00:21",
+      "cost": 54,
+      "speed": "1000",
+      "duplex": "full",
+      "port-label": "0"
+    }
+  }
+]

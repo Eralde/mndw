@@ -94,6 +94,18 @@ A part with nothing in it is left out.
   out. Deleting a plugin together with its data now also removes its settings from the device.
 - Live updates come back by themselves after the connection to mndw drops, for example when mndw restarts or the
   device reboots. Before, an open page got no more live updates until it was reloaded.
+- MWS page: the Reboot button no longer stays on "Rebooting…" until the 5-minute limit; it is free again when the
+  extender is back. A finished reboot is no longer shown again as "rebooting" when you pull the extender's power, and
+  one failed read of the extender state no longer shows "Remote controls require extra features".
+- MWS page: the CPU and RAM charts run from the past on the left to the present on the right.
+- A drawer or dialog is never wider or higher than the screen. This fixes the node drawer of the MWS page on windows
+  between 721 and 959 pixels wide.
+- MWS page, Nodes and Clients tables: a click anywhere in the Name cell opens the drawer.
+- MWS page: the connection history of the extenders records again, so "Connected via …", "Weaker link than before" and
+  "Changes its connection often" can appear. When it cannot be read, the drawer says "Could not load connection
+  history." with **Retry** and no longer asks for extra features. An extender that comes back after a power cycle is
+  recorded as back online, and "Connected via …" no longer names the start of the MWS service as the time of the
+  connection.
 
 ### For plugin authors
 
@@ -125,6 +137,10 @@ A part with nothing in it is left out.
   the import from your entry file and pack again. The import does no harm if you leave it in: the plugin works, but the
   browser downloads the compiler. Your own Angular tests keep their import. See
   [Upgrading to 0.9](https://eralde.github.io/mndw/guides/upgrading-to-0-9#pack-an-angular-plugin-again).
+- A modal or drawer opened with `ctx.overlay.open()` is never wider or higher than the window (a modal also keeps its
+  16 px margin), whatever `width`, `height`, `maxWidth` and `maxHeight` ask for; wider content scrolls inside the
+  dialog body. A percentage counts from the window, and a limit without a unit, such as `'900'`, is ignored. A long
+  title wraps instead of pushing the close button out.
 
 #### Added
 

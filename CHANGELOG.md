@@ -115,16 +115,10 @@ A part with nothing in it is left out.
   history." with **Retry** and no longer asks for extra features. An extender that comes back after a power cycle is
   recorded as back online, and "Connected via …" no longer names the start of the MWS service as the time of the
   connection.
-- A page plugin that you have just installed, approved or enabled now opens from its menu entry at once: it shows
-  the plugin's loading state and then the page, not "Page not found", and a "Page not found" page that is already open
-  at its address turns into the plugin's page by itself. Before, the page appeared only after you reloaded the tab.
 - When a plugin is updated in another tab or on the device, this tab now shows "A plugin was updated. Reload the page
   to use the new version." (it did not before), and the tab that made the update shows only its own prompt, not two.
 - The menu no longer shows the warning "Page failed to load" next to a page that is still loading; only a page that did
   fail to load has it.
-- After you signed in again in the same tab (when the device had restarted, for example), the dashboard could ask the
-  device for the plugin list and reopen its live-updates connection over and over, many times a second, until you
-  reloaded the tab. It now reads the list once after signing in, and never more than once a second.
 
 ### For plugin authors
 
@@ -311,16 +305,35 @@ A part with nothing in it is left out.
 - `.mndw-badge` without a tone no longer has a visible border: it is a gray tint with muted text, like the toned badges,
   so it no longer looks like a button. Its size does not change; the Internet card's neutral status is the one place
   the dashboard uses it.
-- `mndw pack`, `zip`, `validate` and `dev` compile a Svelte plugin with the plugin's own Svelte. Before, the CLI used
-  its own, and a plugin on a newer Svelte could stop on the device with `invalid_bundler_config`. Svelte 5.29 or newer
-  is needed; Svelte 6 is not supported yet. If `mndw dev` asks for it, add `@sveltejs/vite-plugin-svelte` to the
-  plugin. `pack`, `zip` and `validate` now print the Svelte compiler's warnings, as `dev` does. Vue plugins are always
-  compiled with the CLI's Vue compiler.
 - The class names of a Svelte plugin's scoped styles now come from the plugin's name and the path of the file in the
   plugin, and no longer from the folder `mndw pack` runs in. Before, two plugins that both had `src/App.svelte` got the
   same class name and could restyle each other on one dashboard, and the same plugin packed from another folder got
   other names. **Pack a Svelte plugin again** to get the fix. A Vue plugin's scoped-style id (`data-v-…`) no longer
   depends on the folder either.
+
+## 0.8.2 — 2026-12-29
+
+### For users
+
+#### Fixed
+
+- A page plugin that you have just installed, approved or enabled now opens from its menu entry at once: it shows
+  the plugin's loading state and then the page, not "Page not found", and a "Page not found" page that is already open
+  at its address turns into the plugin's page by itself. Before, the page appeared only after you reloaded the tab.
+- After you signed in again in the same tab (when the device had restarted, for example), the dashboard could ask the
+  device for the plugin list and reopen its live-updates connection over and over, many times a second, until you
+  reloaded the tab. It now reads the list once after signing in, and never more than once a second.
+
+### For plugin authors
+
+#### Fixed
+
+- `mndw pack`, `zip`, `validate` and `dev` compile a Svelte plugin with the plugin's own Svelte. Before, the CLI used
+  its own, and a plugin on a newer Svelte could stop on the device with `invalid_bundler_config`. Svelte 5.29 or newer
+  is needed; Svelte 6 is not supported yet. If `mndw dev` asks for it, add `@sveltejs/vite-plugin-svelte` to the
+  plugin. `pack`, `zip` and `validate` now print the Svelte compiler's warnings, as `dev` does. Vue plugins are always
+  compiled with the CLI's Vue compiler.
+  ([f15ee83](https://github.com/Eralde/mndw/commit/f15ee83a537d47ba2deeea1b7f551899883f9656))
 
 ## 0.8.1 — 2026-12-27
 

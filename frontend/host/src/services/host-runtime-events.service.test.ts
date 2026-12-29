@@ -156,6 +156,66 @@ function registerCooldownTests(): void {
   });
 }
 
+function registerPauseAcrossRestartsTests(): void {
+  describe('pause across restarts', () => {
+    it('keeps the pause between reads across stops and starts of the service', async () => {
+      vi.useFakeTimers();
+
+      const readTimes: number[] = [];
+      const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>().mockImplementation(() => {
+        readTimes.push(Date.now());
+
+        return Promise.resolve(entries);
+      });
+      const {service, resync} = createHarness(listPlugins);
+
+      for (let cycle = 0; cycle < 40; cycle += 1) {
+        service.start();
+        resync.next();
+
+        await vi.advanceTimersByTimeAsync(100);
+
+        service.stop();
+      }
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      // Every start asked for a read at once; the pause lets one through a second, and the asks keep being served.
+      expect(readTimes.length).toBeGreaterThan(3);
+      expect(readTimes.slice(1).map((time, index) => time - (readTimes[index] ?? 0))).toSatisfy((gaps: number[]) =>
+        gaps.every((gap) => gap >= 1000)
+      );
+    });
+
+    it('keeps a request made in the pause of an earlier start until the pause ends', async () => {
+      vi.useFakeTimers();
+
+      const {service, resync, listPlugins} = createHarness();
+
+      service.start();
+      resync.next();
+      service.stop();
+
+      await vi.advanceTimersByTimeAsync(300);
+
+      service.start();
+      resync.next();
+
+      try {
+        await vi.advanceTimersByTimeAsync(699);
+
+        expect(listPlugins).toHaveBeenCalledTimes(1);
+
+        await vi.advanceTimersByTimeAsync(1);
+
+        expect(listPlugins).toHaveBeenCalledTimes(2);
+      } finally {
+        service.stop();
+      }
+    });
+  });
+}
+
 function registerInFlightRequestTests(): void {
   describe('in-flight requests', () => {
     it('waits for an in-flight plugin list request before fetching again', async () => {
@@ -205,6 +265,7 @@ function registerInFlightRequestTests(): void {
         service.stop();
         service.start();
         events.next(pluginInstalled('second-widget'));
+        await vi.advanceTimersByTimeAsync(1000);
         events.next(pluginInstalled('third-widget'));
 
         expect(listPlugins).toHaveBeenCalledTimes(2);
@@ -261,6 +322,21 @@ function registerEventFacadeLifecycleTests(): void {
       }
     });
 
+    it('reads nothing once stopped, whatever was asked in the pause', async () => {
+      vi.useFakeTimers();
+
+      const {service, resync, listPlugins} = createHarness();
+
+      service.start();
+      resync.next();
+      resync.next();
+      service.stop();
+
+      await vi.advanceTimersByTimeAsync(5000);
+
+      expect(listPlugins).toHaveBeenCalledTimes(1);
+    });
+
     it('ignores a plugin list response owned by a stopped event facade', async () => {
       let resolveFirst: ((plugins: PluginListEntry[]) => void) | undefined;
       const listPlugins = vi.fn<() => Promise<PluginListEntry[]>>()
@@ -287,6 +363,28 @@ function registerEventFacadeLifecycleTests(): void {
 
 function registerRefreshRequestTests(): void {
   describe('refresh on request', () => {
+    it('reads at once after a start when no read came just before', async () => {
+      vi.useFakeTimers();
+
+      const {service, resync, listPlugins} = createHarness();
+
+      service.start();
+      resync.next();
+
+      expect(listPlugins).toHaveBeenCalledTimes(1);
+
+      service.stop();
+
+      await vi.advanceTimersByTimeAsync(1000);
+
+      service.start();
+      resync.next();
+
+      expect(listPlugins).toHaveBeenCalledTimes(2);
+
+      service.stop();
+    });
+
     it('reloads the plugin list when another host service asks, once started', async () => {
       const {service, listPlugins, syncPlugins} = createHarness();
 
@@ -534,6 +632,7 @@ function registerUpdatingTabReloadHintTests(): void {
 }
 
 registerCooldownTests();
+registerPauseAcrossRestartsTests();
 registerInFlightRequestTests();
 registerEventFacadeLifecycleTests();
 registerRefreshRequestTests();

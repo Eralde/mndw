@@ -19,6 +19,9 @@ A part with nothing in it is left out.
 - A page plugin that you have just installed, approved or enabled now opens from its menu entry at once: it shows
   the plugin's loading state and then the page, not "Page not found", and a "Page not found" page that is already open
   at its address turns into the plugin's page by itself. Before, the page appeared only after you reloaded the tab.
+- After you signed in again in the same tab (when the device had restarted, for example), the dashboard could ask the
+  device for the plugin list and reopen its live-updates connection over and over, many times a second, until you
+  reloaded the tab. It now reads the list once after signing in, and never more than once a second.
 
 ### For plugin authors
 

@@ -282,6 +282,8 @@ export class MndwSelect extends LitElement {
       trigger.disabled = this.formState.effectiveDisabled;
 
       this.aria.sync(trigger);
+
+      this.syncPanelName();
     }
 
     if (this.formState.effectiveDisabled && this.open) {
@@ -319,7 +321,20 @@ export class MndwSelect extends LitElement {
 
   private applyLocale(): void {
     this.placeholderState.setGenerated(getMndwUiText('select.placeholder'));
-    this.layer?.setTitle(this.panelName() || getMndwUiText('select.overlay.title'));
+    this.syncPanelName();
+  }
+
+  /** An open panel follows a name that changes meanwhile: the label of the field, the language, an authored name. */
+  private syncPanelName(): void {
+    if (this.layer === null) {
+      return;
+    }
+
+    this.layer.setTitle(this.panelName() || getMndwUiText('select.overlay.title'));
+
+    if (this.panel) {
+      this.panel.label = this.panelName();
+    }
   }
 
   private readonly onSlotChange = (): void => {
@@ -737,11 +752,9 @@ export class MndwSelect extends LitElement {
     return this.renderRoot.querySelector<HTMLButtonElement>('[part="trigger"]');
   }
 
-  /** The name the panel carries: the `label` property, else an authored `aria-label`. */
+  /** The name the panel carries is the one the trigger has, so a wrapping field's label reaches the sheet too. */
   private panelName(): string {
-    const label = this.label.trim();
-
-    return label === '' ? this.getAttribute('aria-label')?.trim() ?? '' : label;
+    return this.aria.accessibleName();
   }
 
   private isInvalid(selected: OptionModel | undefined): boolean {

@@ -121,6 +121,7 @@ A part with nothing in it is left out.
   or moves to another extender. Each row has the time when it happened. A lost extender can take about 2 minutes to
   appear, because mndw first checks that it is really gone; a break of a few seconds gives no row.
 - The MWS card: the headings Clients, CPU and Memory of the extender table now stand over their numbers.
+- On a phone, the list of a select has the name of its field as heading ("Theme", "Language"), not "Select option".
 
 ### For plugin authors
 

@@ -457,6 +457,17 @@ describe('PagePluginHost', () => {
     await unmountTracked(component);
   });
 
+  it('shows the opening text, not a failure, while a plugin loads for the first time', async () => {
+    replacePluginLoadStates([pageA.entry]);
+
+    const {target} = await setup();
+
+    expect(target.querySelector<MndwSpinner>('mndw-spinner.mndw-page-plugin__notice')?.label)
+      .toBe(hostT('page-plugin.opening', {title: 'page-a'}));
+    expect(target.textContent).not.toContain('failed to load');
+    expect(target.querySelector('mndw-button')).toBeNull();
+  });
+
   it('shows the blocked-load reason on a page only for a blocked failure', async () => {
     const reason = 'This plugin runs code that mndw blocks for security. Update the plugin or contact its author.';
 

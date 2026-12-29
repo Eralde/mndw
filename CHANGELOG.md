@@ -113,6 +113,9 @@ A part with nothing in it is left out.
   history." with **Retry** and no longer asks for extra features. An extender that comes back after a power cycle is
   recorded as back online, and "Connected via …" no longer names the start of the MWS service as the time of the
   connection.
+- A page plugin that you have just installed, approved or enabled now opens from its menu entry at once: it shows
+  the plugin's loading state and then the page, not "Page not found", and a "Page not found" page that is already open
+  at its address turns into the plugin's page by itself. Before, the page appeared only after you reloaded the tab.
 
 ### For plugin authors
 

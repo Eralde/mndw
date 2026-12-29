@@ -275,11 +275,7 @@ async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean
         void catalog?.reload();
       }
 
-      const sync = syncPlugins(listed);
-
-      services.router.refresh(services.registry);
-
-      reloadRequired = await sync;
+      reloadRequired = await syncPlugins(listed);
 
       if (reloadRequired) {
         services.runtimeEvents.markReloadPrompted(listed);
@@ -287,8 +283,6 @@ async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean
 
       reloadPrompt = reloadPrompt || reloadRequired
         || hasRuntimeVersionMismatch(listed);
-
-      services.router.refresh(services.registry);
     }
   } catch (caught) {
     if (request === latestRequest) {

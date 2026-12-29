@@ -56,7 +56,6 @@ function createHarness(
   const disposeFacade = vi.fn<EventStreamService['disposeFacade']>();
   const eventStream: EventStreamService = {createFacade, disposeFacade};
   const syncPlugins = vi.fn<(plugins: PluginListEntry[]) => Promise<boolean>>().mockResolvedValue(false);
-  const refreshRouter = vi.fn();
   const showReloadHint = vi.fn();
   const dismissReloadHint = vi.fn();
   const service = createHostRuntimeEventsService({
@@ -64,7 +63,6 @@ function createHarness(
     listPlugins,
     currentPlugins,
     syncPlugins,
-    refreshRouter,
     showReloadHint,
     dismissReloadHint,
     bundleVersion: '0.5.0',
@@ -78,7 +76,6 @@ function createHarness(
     listPlugins,
     currentPlugins,
     syncPlugins,
-    refreshRouter,
     showReloadHint,
     dismissReloadHint,
   };
@@ -397,10 +394,10 @@ function registerResynchronizationTests(): void {
       }
     });
 
-    it('synchronizes the listed plugins before refreshing routes', async () => {
+    it('synchronizes the plugins of the fetched list', async () => {
       const calls: string[] = [];
       let synchronizedPlugins: PluginListEntry[] | undefined;
-      const {service, events, listPlugins, syncPlugins, refreshRouter} = createHarness();
+      const {service, events, listPlugins, syncPlugins} = createHarness();
 
       listPlugins.mockImplementation(() => {
         calls.push('list');
@@ -414,17 +411,15 @@ function registerResynchronizationTests(): void {
 
         return Promise.resolve(false);
       });
-      refreshRouter.mockImplementation(() => calls.push('refresh'));
       service.start();
 
       try {
         events.next(pluginInstalled('fresh-widget'));
         await settlePromises();
 
-        expect(calls).toEqual(['list', 'sync', 'refresh']);
+        expect(calls).toEqual(['list', 'sync']);
         expect(synchronizedPlugins).toBe(entries);
         expect(syncPlugins).toHaveBeenCalledWith(entries);
-        expect(refreshRouter).toHaveBeenCalledTimes(1);
       } finally {
         service.stop();
       }

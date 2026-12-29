@@ -150,12 +150,21 @@ const pageBusy = $derived.by(() => {
   return pluginLoadRetrying || status === 'pending' || status === 'loading' || status === 'slow';
 });
 
+// Only a Retry pressed on this page shows the busy Retry; any other load (a plugin just approved) is a first open.
+let retryPressed = $state(false);
+
 async function retryFailedPlugin(): Promise<void> {
   if (
     pluginName !== null && pluginLoadState?.runnable === true
     && !pluginLoadRetrying
   ) {
-    await retryPluginLoad(pluginName);
+    retryPressed = true;
+
+    try {
+      await retryPluginLoad(pluginName);
+    } finally {
+      retryPressed = false;
+    }
   }
 }
 
@@ -231,7 +240,12 @@ onDestroy(() => coordinator.dispose());
   frame={pageFrameEnabled}
   onHeader={capturePageHeader}
 >
-  {#if pluginLoadFailed || pluginLoadRetrying}
+  {#if pluginLoadRetrying && !retryPressed}
+    <mndw-spinner
+      class="mndw-page-plugin__notice mndw-page-plugin__panel"
+      label={hostT('page-plugin.opening', {title: pluginLoadTitle})}
+    ></mndw-spinner>
+  {:else if pluginLoadFailed || pluginLoadRetrying}
     <div
       class="mndw-page-plugin__notice mndw-page-plugin__panel"
       role={pluginLoadRetrying ? 'status' : 'alert'}

@@ -198,7 +198,6 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     listPlugins: () => mgmtClient.listPlugins(),
     currentPlugins: getPluginListSnapshot,
     syncPlugins,
-    refreshRouter: () => router.refresh(registry),
     showReloadHint: () => showPluginReloadHint(toast),
     dismissReloadHint: () => dismissPluginReloadHint(toast),
     bundleVersion: HOST_VERSION,

@@ -1240,6 +1240,17 @@ describe('syncPlugins', () => {
     expect(oldPlugin).toBeDefined();
   });
 
+  it('skips a plugin that takes a page route another one has, and still builds the routes of later plugins', async () => {
+    await loadPlugins(harness([page('first', '/same')]));
+    await syncPlugins([page('first', '/same'), page('second', '/same'), page('third', '/third')]);
+
+    expect(getPluginLoadState('second')).toMatchObject({runnable: false, status: 'not-runnable'});
+    expect(pluginRegistry.get('second')).toBeUndefined();
+    expect(Object.keys(buildPluginRoutes(pluginRegistry).routes)).toEqual(
+      ['/same', '/same/*child', '/third', '/third/*child'],
+    );
+  });
+
   it('keeps a loaded module when list reports a newer version and requests reload', async () => {
     const h = harness([widget('versioned')]);
 

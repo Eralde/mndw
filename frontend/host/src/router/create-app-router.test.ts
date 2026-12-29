@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
-import {afterEach, describe, expect, it, vi} from 'vitest';
+import {flushSync} from 'svelte';
+import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 
 vi.mock('../runtime/plugin-registry.js', () => ({}));
 
@@ -7,6 +8,7 @@ import type {HooksContext} from 'sv-router';
 import type {LoadedPage, LoadedPlugin} from '../runtime/plugin-registry.js';
 import type {PageListEntry, WidgetListEntry} from '../runtime/plugin-types.js';
 import {replacePluginLoadStates, setPluginLoadState} from '../runtime/plugin-load-state.svelte.js';
+import {appState} from '../state/app.svelte.js';
 import {readNotFoundReason} from './not-found-state.js';
 import DashboardPage from '../dashboard/DashboardPage.svelte';
 import NotFoundPage from '../pages/NotFoundPage.svelte';
@@ -674,5 +676,156 @@ describe('createAppRouter', () => {
     expect(secondService.current).toBe(secondRouter);
     expect(secondRouter.pluginPages.baseRouteOf('second-next')).toBe('/second-next');
     expect(firstService.navigation()?.pageTable.baseRouteOf('first-page')).toBe('/first');
+  });
+});
+
+describe('page routes that follow the listed pages', () => {
+  const later = page('later-page', 'Later page', '/later').entry;
+
+  beforeEach(() => {
+    appState.ready = true;
+  });
+
+  afterEach(() => {
+    appState.ready = false;
+    appState.authInitInFlight = false;
+
+    replacePluginLoadStates([]);
+    window.history.replaceState(null, '', '/');
+    vi.restoreAllMocks();
+  });
+
+  it('gives a page its route as soon as it is listed, and takes it back when it goes', async () => {
+    const routerService = createAppRouterService();
+    const router = routerService.create({getPages: () => []});
+
+    await router.navigate('/later', {search: {node: '007'}, hash: '#details'});
+    expect(resolvePageRoute(router.route.pathname, router.pluginPages)).toBeNull();
+
+    replacePluginLoadStates([later]);
+    flushSync();
+
+    expect(router.pluginPages.baseRouteOf('later-page')).toBe('/later');
+    await vi.waitFor(() => expect(readNotFoundReason(router.route.state)).toBeUndefined());
+    expect(resolvePageRoute(router.route.pathname, router.pluginPages)?.name).toBe('later-page');
+    expect(`${window.location.pathname}${window.location.search}${window.location.hash}`).toBe(
+      '/later?node=007#details',
+    );
+
+    replacePluginLoadStates([]);
+    flushSync();
+
+    expect(router.pluginPages.baseRouteOf('later-page')).toBeUndefined();
+    await vi.waitFor(() => expect(readNotFoundReason(router.route.state)?.key).toBe('not-found.plugin-unavailable'));
+  });
+
+  it('tells a person on the page that its plugin moved to another route', async () => {
+    const routerService = createAppRouterService();
+    const router = routerService.create({getPages: () => []});
+
+    replacePluginLoadStates([later]);
+    flushSync();
+    await router.navigate('/later');
+
+    replacePluginLoadStates([{...later, route: '/moved'}]);
+    flushSync();
+
+    expect(router.pluginPages.baseRouteOf('later-page')).toBe('/moved');
+    await vi.waitFor(() => expect(readNotFoundReason(router.route.state)?.key).toBe('not-found.plugin-unavailable'));
+  });
+
+  it('shows another plugin\'s page at an address when that plugin takes the route over', async () => {
+    const router = createAppRouterService().create({getPages: () => []});
+
+    replacePluginLoadStates([later]);
+    flushSync();
+    await router.navigate('/later');
+
+    replacePluginLoadStates([page('other-page', 'Other page', '/later').entry]);
+    flushSync();
+
+    expect(router.pluginPages.baseRouteOf('later-page')).toBeUndefined();
+    expect(router.pluginPages.pluginNameOf('/later')).toBe('other-page');
+    await vi.waitFor(() =>
+      expect(resolvePageRoute(router.route.pathname, router.pluginPages)?.name).toBe('other-page')
+    );
+  });
+
+  it('keeps the route of a page whose bundle failed to load', () => {
+    const router = createAppRouterService().create({getPages: () => []});
+
+    replacePluginLoadStates([later]);
+    flushSync();
+    setPluginLoadState('later-page', 'failed', 'error');
+    flushSync();
+
+    expect(router.pluginPages.baseRouteOf('later-page')).toBe('/later');
+  });
+
+  it('rebuilds the table only when the pages or their routes change', () => {
+    const router = createAppRouterService().create({getPages: () => []});
+    const created = router.pluginPages;
+
+    flushSync();
+    expect(router.pluginPages).toBe(created);
+
+    replacePluginLoadStates([later]);
+    flushSync();
+
+    const table = router.pluginPages;
+
+    expect(table).not.toBe(created);
+
+    replacePluginLoadStates([{...later, label: 'Renamed page'}]);
+    flushSync();
+
+    expect(router.pluginPages).toBe(table);
+  });
+
+  it('follows the pages for the router created last only', () => {
+    const first = createAppRouterService().create({getPages: () => []});
+    const second = createAppRouterService().create({getPages: () => []});
+
+    replacePluginLoadStates([later]);
+    flushSync();
+
+    expect(second.pluginPages.baseRouteOf('later-page')).toBe('/later');
+    expect(first.pluginPages.baseRouteOf('later-page')).toBeUndefined();
+  });
+
+  it.each([
+    {title: 'the shell is not ready', ready: false, loading: false},
+    {title: 'a sign-in run is still loading', ready: true, loading: true},
+  ])('leaves the table alone while $title', ({ready, loading}) => {
+    appState.ready = ready;
+    appState.authInitInFlight = loading;
+
+    const router = createAppRouterService().create({getPages: () => []});
+
+    replacePluginLoadStates([later]);
+    flushSync();
+
+    expect(router.pluginPages.baseRouteOf('later-page')).toBeUndefined();
+
+    appState.ready = true;
+    appState.authInitInFlight = false;
+
+    flushSync();
+
+    expect(router.pluginPages.baseRouteOf('later-page')).toBe('/later');
+  });
+
+  it('keeps the previous table and reports a listing whose routes collide', () => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    const router = createAppRouterService().create({getPages: () => []});
+
+    replacePluginLoadStates([later]);
+    flushSync();
+    replacePluginLoadStates([later, page('other-page', 'Other page', '/later').entry]);
+    flushSync();
+
+    expect(logged).toHaveBeenCalledWith('[mndw] Failed to update the page routes:', expect.any(Error));
+    expect(router.pluginPages.baseRouteOf('later-page')).toBe('/later');
+    expect(router.pluginPages.baseRouteOf('other-page')).toBeUndefined();
   });
 });

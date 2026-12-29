@@ -24,10 +24,12 @@
       class="client-limit-group"
       role="group"
       [attr.aria-labelledby]="nodeHeadingId"
-      [attr.aria-describedby]="noNodes() ? nodeHintId + ' ' + nodeErrorId : nodeHintId"
+      [attr.aria-describedby]="noNodes() ? nodeErrorId : null"
     >
-      <h5 [id]="nodeHeadingId">{{ t('client-limits.nodes') }}</h5>
-      <p class="client-limits-hint" [id]="nodeHintId">{{ t('client-limits.nodes-hint') }}</p>
+      <div class="client-limit-heading">
+        <h5 [id]="nodeHeadingId">{{ t('client-limits.nodes') }}</h5>
+        <mndw-help [text]="t('client-limits.nodes-hint')" [label]="t('client-limits.nodes')"></mndw-help>
+      </div>
       <div class="client-limit-nodes">
         @for (node of store.nodes(); track node.cid) {
           <mndw-checkbox
@@ -46,13 +48,15 @@
           </mndw-checkbox>
         }
       </div>
-      <button
-        class="client-limits-link"
-        type="button"
-        data-action="allow-all-nodes"
-        [disabled]="pending()"
-        (click)="store.allowAllNodes()"
-      >{{ t('client-limits.allow-all') }}</button>
+      @if (!store.everyNodeSelected()) {
+        <button
+          class="client-limits-link"
+          type="button"
+          data-action="allow-all-nodes"
+          [disabled]="pending()"
+          (click)="allowAll()"
+        >{{ t('client-limits.allow-all') }}</button>
+      }
       @if (noNodes()) {
         <p class="settings-error" data-client-limits="none-selected" [id]="nodeErrorId" role="alert">
           {{ t('client-limits.none-selected') }}

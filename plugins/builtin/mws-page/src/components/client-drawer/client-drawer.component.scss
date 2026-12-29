@@ -1,15 +1,16 @@
 :host {
+  // The host's .mndw-overlay-dialog__body scrolls and pads 1rem; it exposes no custom property for that padding, and
+  // --mndw-space-4 is the same step. The footer reaches over the padding to the lower edge and both sides.
+  --drawer-body-padding: var(--mndw-space-4);
+
+  container-type: inline-size;
   display: block;
-  height: 100%;
-  min-height: 0;
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
 }
 
 .drawer {
-  overflow: auto;
-  height: 100%;
-  padding: 0.5rem 0;
+  padding: 0.5rem 0 0;
 }
 
 .identity-heading {
@@ -64,6 +65,37 @@ h3 {
   border-top: 1px solid var(--mndw-border);
 }
 
+// A drawer as wide as 960 px would stretch every field across it: a single column stops at a reading width, and
+// a wide drawer puts the two groups of settings side by side (the name, the address, access and speed on the left,
+// the Wi-Fi limits on the right).
+.settings > :not(h4) {
+  max-width: 34rem;
+}
+
+.settings-main {
+  display: grid;
+  gap: var(--mndw-space-3);
+}
+
+@container (min-width: 44rem) {
+  .settings {
+    grid-template-columns: repeat(2, minmax(0, 34rem));
+    column-gap: var(--mndw-space-6);
+    align-items: start;
+
+    > h4,
+    > .settings-state,
+    > .settings-error {
+      grid-column: 1 / -1;
+    }
+
+    > mws-client-limits,
+    > .client-limits-note {
+      grid-column: 2;
+    }
+  }
+}
+
 h4 {
   margin: 0;
   font: var(--mndw-type-heading-3);
@@ -76,6 +108,18 @@ h4 {
 
 mndw-button[aria-disabled='true'] {
   opacity: 0.5;
+}
+
+.settings-footer {
+  position: sticky;
+  bottom: calc(-1 * var(--drawer-body-padding));
+  z-index: 1;
+  display: grid;
+  gap: var(--mndw-space-2);
+  margin: var(--mndw-space-3) calc(-1 * var(--drawer-body-padding)) calc(-1 * var(--drawer-body-padding));
+  padding: var(--mndw-space-2) var(--drawer-body-padding) var(--drawer-body-padding);
+  border-top: 1px solid var(--mndw-border);
+  background: var(--mndw-surface);
 }
 
 .settings-actions {

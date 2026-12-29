@@ -26,6 +26,7 @@ let nextClientLimitsId = 0;
 export class ClientLimitsComponent {
   private readonly translator = inject<Translator>(TRANSLATOR);
   private readonly injector = inject(Injector);
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly idPrefix = `mws-client-limits-${++nextClientLimitsId}`;
   private readonly retryLoadingStatus = viewChild<ElementRef<HTMLElement>>('retryLoadingStatus');
 
@@ -34,9 +35,10 @@ export class ClientLimitsComponent {
   public readonly pending = input(false);
   public readonly noNodes = input(false);
   public readonly retryRequested = output<void>();
+  /** A node or a band was changed by hand. */
+  public readonly edited = output<void>();
 
   protected readonly nodeHeadingId = `${this.idPrefix}-nodes-heading`;
-  protected readonly nodeHintId = `${this.idPrefix}-nodes-hint`;
   protected readonly nodeErrorId = `${this.idPrefix}-nodes-error`;
   protected readonly bandHeadingId = `${this.idPrefix}-bands-heading`;
   protected readonly bandHintId = `${this.idPrefix}-bands-hint`;
@@ -60,7 +62,7 @@ export class ClientLimitsComponent {
   protected nodeConnectedNow(node: ClientLimitNode): boolean {
     const current = this.details();
 
-    return current.connected && node.mac !== null && current.node.mac.toLowerCase() === node.mac;
+    return current.connected && node.rowMac !== null && current.node.mac.toLowerCase() === node.rowMac;
   }
 
   protected showControls(): boolean {
@@ -72,10 +74,29 @@ export class ClientLimitsComponent {
     const checked = (event.currentTarget as HTMLInputElement & {checked: boolean}).checked;
 
     this.store.setNodeChecked(cid, checked);
+    this.edited.emit();
   }
 
   protected onBandChange(segment: string, event: Event): void {
     this.store.setBandValue(segment, (event.currentTarget as HTMLSelectElement & {value: string}).value);
+    this.edited.emit();
+  }
+
+  /** The link goes away with the click: the focus moves to the first node, where the person's eyes are. */
+  protected allowAll(): void {
+    this.store.allowAllNodes();
+    this.edited.emit();
+
+    afterNextRender(
+      () => {
+        const active = document.activeElement;
+
+        if (active === null || active === document.body) {
+          this.host.nativeElement.querySelector<HTMLElement>('.client-limit-nodes mndw-checkbox')?.focus();
+        }
+      },
+      {injector: this.injector},
+    );
   }
 
   protected retryLimits(): void {

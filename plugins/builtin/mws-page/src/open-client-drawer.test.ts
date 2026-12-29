@@ -46,7 +46,7 @@ const context = (open: ReturnType<typeof vi.fn>): PluginContext => {
 describe('openClientDrawer', () => {
   beforeEach(() => mountComponentInOverlay.mockReset());
 
-  it('opens a 480px drawer and delegates Angular mounting to the SDK helper', () => {
+  it('opens a drawer as wide as the node drawer and delegates Angular mounting to the SDK helper', () => {
     const open = vi.fn(() => ({onClose: vi.fn()}));
     const ctx = context(open);
     const appRef = {} as never;
@@ -57,7 +57,7 @@ describe('openClientDrawer', () => {
     const openOpts = mountOptions(open);
 
     expect(openOpts.kind).toBe('drawer');
-    expect(openOpts.width).toBe(480);
+    expect(openOpts.width).toBe(960);
     expect(openOpts.title).toBe('Device');
 
     const target = document.createElement('div');

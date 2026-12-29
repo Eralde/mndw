@@ -11,6 +11,7 @@ import {
   input,
   signal,
   untracked,
+  viewChild,
 } from '@angular/core';
 import {
   type ClientApplyResult,
@@ -24,6 +25,9 @@ import {
   type Translator,
 } from '@mndw/sdk';
 import type {MndwInput} from '@mndw/ui';
+import {clearFooter, clearFooterOnFocus} from './clear-footer-on-focus';
+import {ClientAccessComponent} from './client-access.component';
+import {ClientAccessStore} from './client-access.store';
 import {ClientLimitsComponent} from './client-limits.component';
 import {ClientLimitsStore} from './client-limits.store';
 import type {ClientDetails} from '../../client-details-source';
@@ -33,6 +37,7 @@ import {ClientZonesStore} from '../../services/client-zones.store';
 import {MwsDataService} from '../../services/mws-data.service';
 import {DEVICE_CLIENTS, OVERLAY, PLUGIN_TOASTS, TRANSLATOR} from '../../tokens';
 
+type ChangedField = 'name' | 'fixed-ip' | 'access' | 'priority' | 'speed-limit' | 'wifi';
 type ClientSettingsLoadState = 'loading' | 'ready' | 'error';
 type Tone = 'success' | 'warning' | 'error';
 
@@ -65,8 +70,8 @@ function isAbortError(error: unknown): boolean {
 @Component({
   selector: 'mws-map-client-drawer',
   standalone: true,
-  imports: [ClientLimitsComponent],
-  providers: [ClientLimitsStore],
+  imports: [ClientAccessComponent, ClientLimitsComponent],
+  providers: [ClientAccessStore, ClientLimitsStore],
   templateUrl: './client-drawer.component.html',
   styleUrls: ['./client-drawer.component.scss'],
   schemas: [CUSTOM_ELEMENTS_SCHEMA],
@@ -81,14 +86,17 @@ export class ClientDrawerComponent implements OnDestroy {
   private readonly data = inject(MwsDataService);
   private readonly clientZones = inject(ClientZonesStore);
   private readonly limits = inject(ClientLimitsStore);
+  private readonly access = inject(ClientAccessStore);
   private mac: string | null = null;
   private generation = 0;
   private loading: AbortController | null = null;
   private destroyed = false;
+  private focusWasInFooter = false;
   /** A write got no answer, so the device may or may not hold it. */
   protected readonly uncertain = signal(false);
 
   public readonly details = input<ClientDetails | null>(null);
+  private readonly footer = viewChild<ElementRef<HTMLElement>>('footer');
   protected readonly connectionLabelKey = connectionLabelKey;
   protected readonly loadState = signal<ClientSettingsLoadState>('loading');
   protected readonly settings = signal<ClientSettings | null>(null);
@@ -99,8 +107,11 @@ export class ClientDrawerComponent implements OnDestroy {
   /** The writes are in but the device did not save them: they are lost at the next restart. */
   protected readonly notSaved = signal(false);
   protected readonly result = signal<ClientSaveResult>({kind: 'none'});
+  protected readonly accessSupported = this.access.supported;
   protected readonly registered = computed(() => (this.settings()?.name ?? null) !== null);
-  protected readonly fieldChanges = computed<readonly {field: 'name' | 'fixed-ip' | 'wifi'; change: ClientChange}[]>(
+  /** The name being typed decides whether access and speed can be set: the section opens as the name is typed. */
+  protected readonly registeredDraft = computed(() => this.nameDraft().trim() !== '');
+  protected readonly fieldChanges = computed<readonly {field: ChangedField; change: ClientChange}[]>(
     () => {
       const settings = this.settings();
 
@@ -110,7 +121,7 @@ export class ClientDrawerComponent implements OnDestroy {
 
       const name = this.nameDraft().trim();
       const ip = this.staticIpDraft().trim();
-      const list: {field: 'name' | 'fixed-ip' | 'wifi'; change: ClientChange}[] = [];
+      const list: {field: ChangedField; change: ClientChange}[] = [];
 
       if (name !== (settings.name ?? '').trim()) {
         list.push({field: 'name', change: {kind: 'name', name: name === '' ? null : name}});
@@ -119,6 +130,8 @@ export class ClientDrawerComponent implements OnDestroy {
       if (ip !== (settings.fixedIp ?? '').trim()) {
         list.push({field: 'fixed-ip', change: {kind: 'fixed-ip', ip: ip === '' ? null : ip}});
       }
+
+      list.push(...this.access.changes(this.registeredDraft()));
 
       // A client without a name has no Wi-Fi limits, so a name being removed takes the limits with it.
       if (name !== '') {
@@ -154,12 +167,22 @@ export class ClientDrawerComponent implements OnDestroy {
       ? this.t('drawer.client-static-ip-network-unavailable')
       : this.t('drawer.client-static-ip-invalid', {network: networks.join(', ')});
   });
+  protected readonly speedIssue = computed(() => this.issueFor('speed-limit'));
+  protected readonly speedError = computed(() =>
+    this.fieldChanges().some(({field}) => field === 'speed-limit') ? this.access.speedError(this.registeredDraft()) : ''
+  );
   protected readonly noNodesSelected = computed(() => this.issues().some(({code}) => code === 'NO_NODES'));
+  /** Cancel and Save show while a field differs from the device (so also while a save runs) or a message needs them. */
+  protected readonly showActions = computed(() =>
+    this.fieldChanges().length > 0 || this.message() !== '' || this.notSaved() || this.uncertain()
+  );
+  protected readonly showFooter = computed(() => this.showActions() || this.saveSuccess());
   protected readonly canSave = computed(() =>
     this.loadState() === 'ready'
     && !this.pending()
     && this.fieldChanges().length > 0
     && this.issues().length === 0
+    && this.speedError() === ''
   );
   protected readonly message = computed(() => this.messageOf(this.result()));
   protected readonly showLimitsSection = computed(() =>
@@ -171,6 +194,21 @@ export class ClientDrawerComponent implements OnDestroy {
   public constructor() {
     effect(() => {
       this.observeDetails(this.details());
+    });
+
+    effect((onCleanup) => {
+      const footer = this.footer()?.nativeElement;
+
+      if (footer !== undefined) {
+        onCleanup(clearFooterOnFocus(this.host, footer));
+
+        // The footer appears when the first change is made: the control in use must not end up under it.
+        const active = document.activeElement;
+
+        if (active instanceof HTMLElement && this.host.contains(active)) {
+          clearFooter(active, footer);
+        }
+      }
     });
   }
 
@@ -208,6 +246,18 @@ export class ClientDrawerComponent implements OnDestroy {
     this.forgetOutcome();
   }
 
+  /** Enter in a field saves, as in the dialog of the Clients card; `saveSettings` does nothing while Save is off. */
+  protected onEnter(event: Event): void {
+    event.preventDefault();
+
+    void this.saveSettings();
+  }
+
+  /** An edit in a part of the form the drawer does not own: the message belonged to the values before it. */
+  protected onEdited(): void {
+    this.forgetOutcome();
+  }
+
   protected cancelDisabled(): boolean {
     return this.pending() || this.loadState() !== 'ready' || this.fieldChanges().length === 0;
   }
@@ -222,6 +272,7 @@ export class ClientDrawerComponent implements OnDestroy {
     this.nameDraft.set(settings.name ?? '');
     this.staticIpDraft.set(settings.fixedIp ?? '');
     this.limits.clearDraftsToSnapshot();
+    this.access.reset();
     this.forgetOutcome();
   }
 
@@ -249,6 +300,8 @@ export class ClientDrawerComponent implements OnDestroy {
     const generation = this.generation;
     const changes = this.fieldChanges().map(({change}) => change);
 
+    this.focusWasInFooter = this.footerHasFocus();
+
     this.pending.set(true);
 
     try {
@@ -265,7 +318,7 @@ export class ClientDrawerComponent implements OnDestroy {
         applied = await this.clients.apply(mac, changes);
       } catch (error: unknown) {
         this.data.refreshNow();
-        this.handleError(error, mac, generation, changes);
+        this.handleError(error, mac, generation, settings, changes);
 
         return;
       }
@@ -288,17 +341,13 @@ export class ClientDrawerComponent implements OnDestroy {
       return;
     }
 
+    this.focusWasInFooter = this.footerHasFocus();
+
     this.pending.set(true);
 
     try {
-      const hadFocus = document.activeElement === this.host.querySelector('[data-action="save-again"]');
-
       if (await this.saveOnly(mac, generation)) {
         this.savedOutcome(mac, generation);
-
-        if (hadFocus) {
-          this.focusSave(generation);
-        }
       }
     } finally {
       if (generation === this.generation) {
@@ -307,14 +356,29 @@ export class ClientDrawerComponent implements OnDestroy {
     }
   }
 
-  private issueFor(field: 'name' | 'fixed-ip'): ClientIssue | undefined {
+  private issueFor(field: ChangedField): ClientIssue | undefined {
     const index = this.fieldChanges().findIndex((entry) => entry.field === field);
 
     return index === -1 ? undefined : this.issues().find((issue) => issue.change === index);
   }
 
-  private fieldLabel(field: string): string {
-    return field === 'name' ? this.t('drawer.client-name-field') : field;
+  private fieldLabel(field: string): string | null {
+    switch (field) {
+      case 'name':
+        return this.t('drawer.client-name-field');
+      case 'fixed-ip':
+        return this.t('drawer.client-static-ip');
+      case 'access':
+        return this.t('client-access.access');
+      case 'schedule':
+        return this.t('client-access.schedule');
+      case 'priority':
+        return this.t('client-access.priority');
+      case 'speed-limit':
+        return this.t('client-access.limit-speed');
+      default:
+        return null;
+    }
   }
 
   private messageOf(result: ClientSaveResult): string {
@@ -322,7 +386,10 @@ export class ClientDrawerComponent implements OnDestroy {
       case 'unconfirmed':
         return this.t(
           'drawer.client-unconfirmed',
-          {fields: result.fields.map((field) => this.fieldLabel(field)).join(', ')},
+          {
+            fields: [...new Set(result.fields.map((field) => this.fieldLabel(field)).filter((label) => label !== null))]
+              .join(', '),
+          },
         );
       case 'refused': {
         const base = this.t(
@@ -350,7 +417,7 @@ export class ClientDrawerComponent implements OnDestroy {
   private async confirmChanges(changes: readonly ClientChange[], current: ClientDetails): Promise<boolean> {
     const nodes = changes.find((change) => change.kind === 'wifi-nodes')?.nodes;
     const here = current.connected
-      ? this.limits.nodes().find(({mac}) => mac === current.node.mac.toLowerCase())
+      ? this.limits.nodes().find(({rowMac}) => rowMac === current.node.mac.toLowerCase())
       : undefined;
 
     if (
@@ -431,12 +498,14 @@ export class ClientDrawerComponent implements OnDestroy {
 
   /** Saves the configuration alone; true when the device did. */
   private async saveOnly(mac: string, generation: number): Promise<boolean> {
+    const before = this.settings();
+
     try {
       await this.clients.save();
 
       return true;
     } catch (error: unknown) {
-      this.handleError(error, mac, generation);
+      this.handleError(error, mac, generation, before);
 
       return false;
     }
@@ -452,6 +521,7 @@ export class ClientDrawerComponent implements OnDestroy {
         this.configurationSaved();
         this.result.set({kind: 'none'});
         this.saveSuccess.set(true);
+        this.focusSavedNote(generation);
       },
     );
   }
@@ -462,8 +532,17 @@ export class ClientDrawerComponent implements OnDestroy {
     this.notSaved.set(false);
   }
 
-  /** `sent`: the changes of the failed apply; absent for a save alone. */
-  private handleError(error: unknown, mac: string, generation: number, sent?: readonly ClientChange[]): void {
+  /**
+   * `previous`: the settings of the client the write was for, as they were before it; the drawer may show another
+   * client by now. `sent`: the changes of the failed apply; absent for a save alone.
+   */
+  private handleError(
+    error: unknown,
+    mac: string,
+    generation: number,
+    previous: ClientSettings | null,
+    sent?: readonly ClientChange[],
+  ): void {
     if (!(error instanceof ClientWriteError) || error.code === 'NO_ANSWER') {
       // The session ended, or the request failed, before the write was answered: the device may hold it.
       if (error instanceof ClientWriteError && error.settings !== null) {
@@ -485,6 +564,11 @@ export class ClientDrawerComponent implements OnDestroy {
 
       return;
     }
+
+    // A name or a fixed address that is gone now was written.
+    const partSaved = previous !== null && error.settings !== null
+      && ((previous.name !== null && error.settings.name === null)
+        || (previous.fixedIp !== null && error.settings.fixedIp === null));
 
     if (error.code === 'NOT_SAVED') {
       if (error.settings !== null) {
@@ -509,7 +593,7 @@ export class ClientDrawerComponent implements OnDestroy {
       this.takeSettings(error.settings, mac, generation, error.code === 'REFUSED' ? 'refused' : 'rejected');
     }
 
-    this.refused(error, mac, generation, sent);
+    this.refused(error, mac, generation, sent, partSaved);
   }
 
   private refused(
@@ -517,12 +601,13 @@ export class ClientDrawerComponent implements OnDestroy {
     mac: string,
     generation: number,
     sent: readonly ClientChange[] | undefined,
+    partSaved: boolean,
   ): void {
     const saveFailed = error.failures.some(({change}) => change === 'save');
     const failures = error.failures.filter(({change}) => change !== 'save');
     const nodesRefused = failures.some(({change}) => sent?.[Number(change)]?.kind === 'wifi-nodes');
     const partial = error.code === 'REFUSED' && sent !== undefined
-      && (sent.length > new Set(failures.map(({change}) => change)).size || nodesRefused);
+      && (sent.length > new Set(failures.map(({change}) => change)).size || nodesRefused || partSaved);
     const deviceText = [
       ...new Set(
         failures
@@ -588,6 +673,7 @@ export class ClientDrawerComponent implements OnDestroy {
     }
 
     this.settings.set(next);
+    this.access.use(this.mac ?? next.mac, next, previous !== null && !replace);
     this.limits.use(next, previous !== null && !replace);
     this.readSegmentLabels();
   }
@@ -608,9 +694,16 @@ export class ClientDrawerComponent implements OnDestroy {
     }
   }
 
-  /** After "Save again" worked its button is gone and the focus, if it was there, would fall to the page: Save takes it. */
-  private focusSave(generation: number): void {
-    if (!this.isCurrent(generation)) {
+  private footerHasFocus(): boolean {
+    return this.footer()?.nativeElement.contains(document.activeElement) ?? false;
+  }
+
+  /**
+   * A good save takes Cancel and Save away. When the focus was on one of the buttons it would fall to the page, so it
+   * goes to the note "saved"; a focus in a field stays where it is.
+   */
+  private focusSavedNote(generation: number): void {
+    if (!this.isCurrent(generation) || !this.focusWasInFooter) {
       return;
     }
 
@@ -619,7 +712,7 @@ export class ClientDrawerComponent implements OnDestroy {
         const active = document.activeElement;
 
         if (active === null || active === document.body) {
-          this.host.querySelector<HTMLElement>('[data-action="save-settings"]')?.focus();
+          this.host.querySelector<HTMLElement>('[data-save-success]')?.focus();
         }
       },
       {injector: this.injector},

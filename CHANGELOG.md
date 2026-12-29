@@ -102,6 +102,9 @@ A part with nothing in it is left out.
 - MWS page: the CPU and RAM charts run from the past on the left to the present on the right.
 - A drawer or dialog is never wider or higher than the screen. This fixes the node drawer of the MWS page on windows
   between 721 and 959 pixels wide.
+- MWS page: the client drawer sets internet access (also by a schedule or a policy), traffic priority and a speed limit
+  with two rates and a schedule, as the Clients card does, with one Save. It is as wide as the node drawer, and Cancel
+  and Save show only when something was changed. The list of nodes shows the controller by its name.
 - MWS page, Nodes and Clients tables: a click anywhere in the Name cell opens the drawer.
 - MWS page: the connection history of the extenders records again, so "Connected via …", "Weaker link than before" and
   "Changes its connection often" can appear. When it cannot be read, the drawer says "Could not load connection

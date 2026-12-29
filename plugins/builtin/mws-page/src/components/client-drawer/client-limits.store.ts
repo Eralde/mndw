@@ -2,6 +2,7 @@ import {Injectable, computed, inject, signal} from '@angular/core';
 import type {ClientBandChoice, ClientChange, ClientSettings, PluginInterfaceSource} from '@mndw/sdk';
 import {nodeEditInterfaceEntries} from '../../api/node-edit-state';
 import type {MwsNode} from '../../domain/mws/mws.types';
+import {ClientZonesStore} from '../../services/client-zones.store';
 import {MwsDataService} from '../../services/mws-data.service';
 import {DEVICE_INTERFACES} from '../../tokens';
 
@@ -13,7 +14,10 @@ type Wifi = NonNullable<ClientSettings['wifi']>;
 export interface ClientLimitNode {
   cid: string;
   name: string;
+  /** The MAC the host lists the node under (the controller's comes from `show identification`). */
   mac: string | null;
+  /** The MAC of the node's row on the page, which is the one a client's node is compared with. */
+  rowMac: string | null;
   isOnline: boolean;
 }
 
@@ -73,6 +77,7 @@ function topologyRows(roots: readonly MwsNode[]): MwsNode[] {
 @Injectable()
 export class ClientLimitsStore {
   private readonly data = inject(MwsDataService);
+  private readonly zones = inject(ClientZonesStore);
   private readonly interfaces = inject<PluginInterfaceSource>(DEVICE_INTERFACES);
   private readonly settings = signal<ClientSettings | null>(null);
   private readonly interfaceLabels = signal<ReadonlyMap<string, string>>(new Map());
@@ -89,17 +94,37 @@ export class ClientLimitsStore {
     const rowOf = ({cid, mac}: {cid: string; mac: string | null}): MwsNode | undefined =>
       rows.find((row) => mac !== null && row.mac.toLowerCase() === mac)
         ?? rows.find((row) => !row.isController && row.cid?.toLowerCase() === cid.toLowerCase());
+    const found = (this.wifi()?.availableNodes ?? []).map((node) => ({node, row: rowOf(node)}));
+    const controller = rows.find((row) => row.isController);
+    // The host lists the controller under the MAC of `show identification`, which is not the MAC of its row, and
+    // the row carries no cid: the controller is the node with the cid `show identification` gives, or, while that
+    // is not read, the one node no other row claims.
+    const controllerCid = this.zones.zones().controllerCid?.toLowerCase() ?? null;
+    const unclaimed = found.filter((entry) => entry.row === undefined);
+    const controllerEntry = controller === undefined
+      ? undefined
+      : controllerCid !== null
+      ? found.find(({node}) => node.cid.toLowerCase() === controllerCid)
+      : unclaimed.length === 1
+      ? unclaimed[0]
+      : undefined;
 
-    return (this.wifi()?.availableNodes ?? [])
-      .map((node) => ({node, row: rowOf(node)}))
+    return found
+      .map((entry) => entry === controllerEntry ? {...entry, row: controller} : entry)
       .map((entry) => ({...entry, order: entry.row === undefined ? rows.length : rows.indexOf(entry.row)}))
       .sort((left, right) => left.order - right.order)
       .map(({node, row}) => ({
         cid: node.cid,
         name: row?.name ?? node.mac ?? node.cid,
         mac: node.mac,
+        rowMac: row?.mac.toLowerCase() ?? null,
         isOnline: row?.isOnline ?? false,
       }));
+  });
+  public readonly everyNodeSelected = computed(() => {
+    const selected = lower(this.selectedNodeCids());
+
+    return (this.wifi()?.availableNodes ?? []).every(({cid}) => selected.has(cid.toLowerCase()));
   });
   public readonly hasMultipleNodes = computed(() => (this.wifi()?.availableNodes.length ?? 0) > 1);
   /** The section is hidden when the client is not registered or the device has no Wi-Fi limits to offer. */

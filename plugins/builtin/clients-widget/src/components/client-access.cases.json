@@ -1,0 +1,200 @@
+{
+  "range": {"minKbps": 64, "maxKbps": 2500000},
+  "schedules": [{"id": "schedule0", "label": "Night"}, {"id": "schedule1", "label": null}],
+  "policyIds": ["Policy0"],
+  "limits": {
+    "none": {"kind": "none"},
+    "unknown": null,
+    "equal": {"kind": "limited", "downloadKbps": 1111000, "uploadKbps": 1111000, "schedule": null},
+    "two": {"kind": "limited", "downloadKbps": 10000, "uploadKbps": 5000, "schedule": "schedule0"}
+  },
+
+  "parse": [
+    {"text": "0.064", "kbps": 64},
+    {"text": "2500", "kbps": 2500000},
+    {"text": "0,1", "kbps": 100},
+    {"text": " 10 ", "kbps": 10000},
+    {"text": "00010", "kbps": 10000},
+    {"text": "1,5", "kbps": 1500},
+    {"text": "2,500", "kbps": 2500},
+    {"text": "2.500", "kbps": 2500},
+    {"text": "0.063", "error": "range"},
+    {"text": "2500.001", "error": "range"},
+    {"text": "0", "error": "range"},
+    {"text": "-5", "error": "range"},
+    {"text": "+5", "error": "range"},
+    {"text": "1e3", "error": "range"},
+    {"text": ".5", "error": "range"},
+    {"text": "5.", "error": "range"},
+    {"text": "1.500,5", "error": "range"},
+    {"text": "1,500.5", "error": "range"},
+    {"text": "2 500", "error": "range"},
+    {"text": "10 Mbit/s", "error": "range"},
+    {"text": "", "error": "range"},
+    {"text": "0.0005", "error": "decimals"},
+    {"text": "1.0005", "error": "decimals"},
+    {"text": "0.0640", "error": "decimals"}
+  ],
+
+  "format": [
+    {"kbps": 1111000, "locale": "en", "text": "1111"},
+    {"kbps": 64, "locale": "en", "text": "0.064"},
+    {"kbps": 64, "locale": "ru", "text": "0,064"},
+    {"kbps": 2500000, "locale": "ru", "text": "2500"}
+  ],
+
+  "accessKeys": [
+    {"access": {"kind": "permit"}, "key": "permit"},
+    {"access": {"kind": "deny"}, "key": "deny"},
+    {"access": {"kind": "conform"}, "key": "conform"},
+    {"access": {"kind": "policy", "id": "Policy0"}, "key": "policy:Policy0"},
+    {"access": {"kind": "schedule", "id": "schedule1"}, "key": "schedule:schedule1"},
+    {"access": null, "key": ""}
+  ],
+  "notAccessKeys": ["", "policy:", "schedule:", "other"],
+  "choiceKeys": [
+    {"key": "schedule:schedule1", "choice": "schedule"},
+    {"key": "policy:Policy0", "choice": "policy:Policy0"},
+    {"key": "deny", "choice": "deny"}
+  ],
+  "scheduleIds": [
+    {"key": "schedule:schedule1", "id": "schedule1"},
+    {"key": "schedule:", "id": null},
+    {"key": "deny", "id": null}
+  ],
+  "offered": [
+    {"draft": "policy:Policy0", "offered": true},
+    {"draft": "policy:Policy9", "offered": false},
+    {"draft": "schedule:schedule1", "offered": true},
+    {"draft": "schedule:schedule9", "offered": false},
+    {"draft": "deny", "offered": true}
+  ],
+  "priorities": [
+    {"priority": 4, "draft": "4"},
+    {"priority": null, "draft": ""}
+  ],
+
+  "stored": [
+    {"limit": "none", "drafts": {"limit": "off", "download": "", "upload": "", "schedule": "", "asymmetric": "0"}},
+    {"limit": "unknown", "drafts": {"limit": "unknown", "download": "", "upload": "", "schedule": "", "asymmetric": "0"}},
+    {"limit": "equal", "drafts": {"limit": "on", "download": "1111", "upload": "1111", "schedule": "", "asymmetric": "0"}},
+    {"limit": "two", "drafts": {"limit": "on", "download": "10", "upload": "5", "schedule": "schedule0", "asymmetric": "1"}}
+  ],
+
+  "change": [
+    {"name": "nothing typed, equal rates", "stored": "equal", "drafts": {}, "change": null},
+    {"name": "nothing typed, two rates", "stored": "two", "drafts": {}, "change": null},
+    {"name": "nothing typed, no limit", "stored": "none", "drafts": {}, "change": null},
+    {"name": "nothing typed, unknown limit", "stored": "unknown", "drafts": {}, "change": null},
+    {
+      "name": "one field over two rates takes the download",
+      "stored": "two",
+      "drafts": {"download": "8"},
+      "change": {"kind": "limited", "downloadKbps": 8000}
+    },
+    {
+      "name": "upload alone",
+      "stored": "two",
+      "drafts": {"upload": "2"},
+      "change": {"kind": "limited", "uploadKbps": 2000}
+    },
+    {
+      "name": "one field over equal rates writes both",
+      "stored": "equal",
+      "drafts": {"download": "8"},
+      "change": {"kind": "limited", "downloadKbps": 8000, "uploadKbps": 8000}
+    },
+    {
+      "name": "unticking Asymmetric makes the upload equal the download",
+      "stored": "two",
+      "drafts": {"asymmetric": "0"},
+      "change": {"kind": "limited", "downloadKbps": 10000, "uploadKbps": 10000}
+    },
+    {
+      "name": "the same rate typed with a decimal point",
+      "stored": "equal",
+      "drafts": {"download": "1111.0"},
+      "change": null
+    },
+    {
+      "name": "schedule alone",
+      "stored": "two",
+      "drafts": {"schedule": "schedule1"},
+      "change": {"kind": "limited", "schedule": "schedule1"}
+    },
+    {
+      "name": "schedule back to always",
+      "stored": "two",
+      "drafts": {"schedule": ""},
+      "change": {"kind": "limited", "schedule": null}
+    },
+    {
+      "name": "unticked over a limit",
+      "stored": "two",
+      "drafts": {"limit": "off"},
+      "change": {"kind": "none"}
+    },
+    {"name": "unticked over no limit", "stored": "none", "drafts": {"limit": "off"}, "change": null},
+    {"name": "looked at, over an unknown limit", "stored": "unknown", "drafts": {"limit": "unknown"}, "change": null},
+    {"name": "unticked over an unknown limit", "stored": "unknown", "drafts": {"limit": "off"}, "change": null},
+    {
+      "name": "a rate over no limit names every member",
+      "stored": "none",
+      "drafts": {"limit": "on", "download": "8"},
+      "change": {"kind": "limited", "downloadKbps": 8000, "uploadKbps": 8000, "schedule": null}
+    },
+    {
+      "name": "two rates and a schedule over no limit",
+      "stored": "none",
+      "drafts": {"limit": "on", "asymmetric": "1", "download": "8", "upload": "5", "schedule": "schedule0"},
+      "change": {"kind": "limited", "downloadKbps": 8000, "uploadKbps": 5000, "schedule": "schedule0"}
+    },
+    {
+      "name": "a rate over an unknown limit replaces it whole",
+      "stored": "unknown",
+      "drafts": {"limit": "on", "download": "8"},
+      "change": {"kind": "limited", "downloadKbps": 8000, "uploadKbps": 8000, "schedule": null}
+    },
+    {
+      "name": "ticked over an unknown limit and left empty is still a change",
+      "stored": "unknown",
+      "drafts": {"limit": "on"},
+      "change": {"kind": "limited", "downloadKbps": 0, "uploadKbps": 0, "schedule": null}
+    }
+  ],
+
+  "errors": [
+    {"name": "ok", "drafts": {"limit": "on", "download": "8"}, "message": ""},
+    {"name": "no limit", "drafts": {"limit": "off", "download": "abc"}, "message": ""},
+    {"name": "unknown limit", "drafts": {"limit": "unknown", "download": "abc"}, "message": ""},
+    {
+      "name": "range",
+      "drafts": {"limit": "on", "download": "0.063"},
+      "message": "Enter a speed from 0.064 to 2500 Mbit/s."
+    },
+    {
+      "name": "empty",
+      "drafts": {"limit": "on", "download": ""},
+      "message": "Enter a speed from 0.064 to 2500 Mbit/s."
+    },
+    {
+      "name": "decimals",
+      "drafts": {"limit": "on", "download": "1.0005"},
+      "message": "Use at most three decimal places."
+    },
+    {
+      "name": "the upload counts only while Asymmetric is ticked",
+      "drafts": {"limit": "on", "download": "8", "upload": "abc"},
+      "message": ""
+    },
+    {
+      "name": "wrong upload",
+      "drafts": {"limit": "on", "asymmetric": "1", "download": "8", "upload": "abc"},
+      "message": "Enter a speed from 0.064 to 2500 Mbit/s."
+    }
+  ],
+  "errorsRu": [
+    {"drafts": {"limit": "on", "download": "0"}, "message": "Введите скорость от 0,064 до 2500 Мбит/с."},
+    {"drafts": {"limit": "on", "download": "1,0005"}, "message": "Введите не больше трёх знаков после запятой."}
+  ]
+}

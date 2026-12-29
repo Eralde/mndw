@@ -1,0 +1,91 @@
+<section class="client-access">
+  <h5 class="client-access__heading">{{ t('client-access.access-speed') }}</h5>
+  @if (!registered()) {
+    <p class="client-access__note" data-client-access="unregistered">
+      {{ t('client-access.access-speed-unregistered') }}
+    </p>
+  } @else {
+    <mndw-field [label]="t('client-access.access')" [hint]="accessHint()">
+      <mndw-select
+        data-field="access"
+        [value]="selectedAccessKey()"
+        [disabled]="busy() || store.locked()"
+        (change)="onAccessChange($event)"
+      >
+        @for (choice of choices(); track choice.key) {
+          <mndw-option [value]="choice.key" [disabled]="choice.disabled">{{ choice.label }}</mndw-option>
+        }
+      </mndw-select>
+    </mndw-field>
+    @if (scheduleId() !== null) {
+      <div class="client-access__group" role="group" [attr.aria-label]="t('client-access.access')">
+        <mndw-field [label]="t('client-access.schedule')" [hint]="schedulePreview()">
+          <mndw-select
+            data-field="access-schedule"
+            [value]="scheduleId() ?? ''"
+            [disabled]="busy() || store.locked() || scheduleChoices().length === 0"
+            (change)="onScheduleChange($event)"
+          >
+            @for (entry of scheduleChoices(); track entry.value) {
+              <mndw-option [value]="entry.value">{{ entry.label }}</mndw-option>
+            }
+          </mndw-select>
+        </mndw-field>
+      </div>
+    }
+    <mndw-field [label]="t('client-access.priority')">
+      <mndw-select data-field="priority" [value]="priorityValue()" [disabled]="busy()" (change)="onPriorityChange($event)">
+        @for (level of priorities(); track level.value) {
+          <mndw-option [value]="level.value">{{ level.label }}</mndw-option>
+        }
+      </mndw-select>
+    </mndw-field>
+    <div class="client-access__speed">
+      <mndw-checkbox
+        data-field="speed-limit"
+        [checked]="speedChecked()"
+        [indeterminate]="speedUnknown()"
+        [disabled]="busy()"
+        (change)="onSpeedToggle($event)"
+      >{{ t('client-access.limit-speed') }}</mndw-checkbox>
+      @if (speedChecked()) {
+        <div class="client-access__group" role="group" [attr.aria-label]="t('client-access.limit-speed')">
+          @for (field of rateFields(); track field.part) {
+            <mndw-field [label]="field.label" [error]="field.error">
+              <mndw-input
+                [attr.data-field]="'speed-' + field.part"
+                [value]="field.text"
+                [attr.readonly]="busy() ? '' : null"
+                (input)="onRateInput(field.part, $event)"
+                (focusout)="onRateBlur()"
+                (keydown.enter)="onRateKey($event)"
+              >
+                <span slot="suffix">{{ t('client-access.speed-unit') }}</span>
+              </mndw-input>
+            </mndw-field>
+          }
+          <mndw-checkbox
+            data-field="speed-asymmetric"
+            [checked]="speedAsymmetric()"
+            [disabled]="busy()"
+            (change)="onAsymmetricToggle($event)"
+          >{{ t('client-access.speed-asymmetric') }}</mndw-checkbox>
+          @if (showSpeedSchedule()) {
+            <mndw-field [label]="t('client-access.schedule')" [hint]="speedScheduleHint()">
+              <mndw-select
+                data-field="speed-schedule"
+                [value]="speedScheduleId()"
+                [disabled]="busy()"
+                (change)="onSpeedScheduleChange($event)"
+              >
+                @for (entry of speedScheduleChoices(); track entry.value) {
+                  <mndw-option [value]="entry.value">{{ entry.label }}</mndw-option>
+                }
+              </mndw-select>
+            </mndw-field>
+          }
+        </div>
+      }
+    </div>
+  }
+</section>

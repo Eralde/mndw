@@ -119,7 +119,7 @@ func TestRemovePluginWithoutStoreQueuesHistoryDeletion(t *testing.T) {
 		t.Fatalf("configure plugin history: %v", err)
 	}
 
-	if err := service.RemovePlugin(ctx, "plug", true); err != nil {
+	if _, err := service.RemovePlugin(ctx, "plug", true); err != nil {
 		t.Fatalf("remove plugin without attached store: %v", err)
 	}
 
@@ -252,7 +252,7 @@ func TestRetiredSeriesRemainQueryableAfterRestart(t *testing.T) {
 		t.Fatalf("retired series directory after layout reset = %v, want removed directory", err)
 	}
 
-	if err := second.RemovePlugin(ctx, "plug", true); err != nil {
+	if _, err := second.RemovePlugin(ctx, "plug", true); err != nil {
 		t.Fatalf("delete plugin history: %v", err)
 	}
 
@@ -320,7 +320,7 @@ func TestRetiredSeriesFileFailureDoesNotFailPluginLifecycle(t *testing.T) {
 		t.Fatalf("unchanged retired declarations triggered a file write: %s", logs.String())
 	}
 
-	if err := service.RemovePlugin(ctx, "plug", true); err != nil {
+	if _, err := service.RemovePlugin(ctx, "plug", true); err != nil {
 		t.Fatalf("delete plugin history in read-only RRD directory: %v", err)
 	}
 
@@ -440,7 +440,7 @@ func TestKeepHistoryDeleteWithoutHistoryStateDoesNotCreatePlugin(t *testing.T) {
 
 	t.Cleanup(func() { _ = service.Close() })
 
-	if err := service.RemovePlugin(context.Background(), "plain", false); err != nil {
+	if _, err := service.RemovePlugin(context.Background(), "plain", false); err != nil {
 		t.Fatalf("keep-history delete for plugin without history: %v", err)
 	}
 
@@ -579,4 +579,230 @@ func (s *unavailableSetSeriesStore) SetSeries(ctx context.Context, declarations 
 
 func (s *unavailableSetSeriesStore) Close(ctx context.Context) error {
 	return dataStoreClose(ctx, s.DataStore)
+}
+
+func seedHistoryDirectory(t *testing.T, root string, series manifest.HistorySeries) string {
+	t.Helper()
+
+	ctx := context.Background()
+	dataStore, openErr := store.Open(store.Config{
+		Dir: root, BootID: [16]byte{1}, BootNowMs: func() int64 { return 600_000 },
+		Series: []store.SeriesDeclaration{{PluginID: "plug", Series: series}},
+	})
+
+	if openErr != nil {
+		t.Fatalf("open seeded history store: %v", openErr)
+	}
+
+	if err := dataStore.SetClockAnchor(ctx, true, 1_800_000_000_000); err != nil {
+		t.Fatalf("anchor seeded history store: %v", err)
+	}
+
+	if _, err := dataStore.EnqueueSamples(ctx, "plug", series.ID, []store.Sample{{Values: map[string]float64{"up": 1}}}); err != nil {
+		t.Fatalf("enqueue seeded history: %v", err)
+	}
+
+	if err := dataStore.Close(ctx); err != nil {
+		t.Fatalf("flush seeded history store: %v", err)
+	}
+
+	directory := filepath.Join(root, "history", "plug", series.ID)
+
+	if _, err := os.Stat(directory); err != nil {
+		t.Fatalf("seeded history directory: %v", err)
+	}
+
+	return directory
+}
+
+func openHistoryStore(t *testing.T, root string, declarations []store.SeriesDeclaration) *store.Store {
+	t.Helper()
+
+	dataStore, err := store.Open(store.Config{
+		Dir: root, BootID: [16]byte{1}, BootNowMs: func() int64 { return 600_000 }, Series: declarations,
+	})
+
+	if err != nil {
+		t.Fatalf("open history store: %v", err)
+	}
+
+	return dataStore
+}
+
+func TestPendingHistoryDeleteSurvivesARestart(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	pendingPath := filepath.Join(root, "rrd", "history-pending-deletes.json")
+	series := manifest.HistorySeries{
+		ID: "wan", Kind: manifest.HistoryKindGauge, Step: "1m",
+		Fields: []manifest.HistoryField{{Name: "up", Unit: "ratio"}},
+	}
+	directory := seedHistoryDirectory(t, root, series)
+	first := NewService(filepath.Join(root, "runtime-one"), true, nil)
+
+	if err := first.SetPendingDeletesFile(pendingPath); err != nil {
+		t.Fatalf("set pending deletes file: %v", err)
+	}
+
+	if err := first.ConfigurePlugin(ctx, "plug", []manifest.HistorySeries{series}, true); err != nil {
+		t.Fatalf("configure plugin history: %v", err)
+	}
+
+	if _, err := first.RemovePlugin(ctx, "plug", true); err != nil {
+		t.Fatalf("remove plugin before a store is attached: %v", err)
+	}
+
+	if err := first.Close(); err != nil {
+		t.Fatalf("close first history service: %v", err)
+	}
+
+	second := NewService(filepath.Join(root, "runtime-two"), true, nil)
+
+	t.Cleanup(func() { _ = second.Close() })
+
+	if err := second.SetPendingDeletesFile(pendingPath); err != nil {
+		t.Fatalf("load pending deletes after restart: %v", err)
+	}
+
+	if err := second.SetStore(ctx, openHistoryStore(t, root, nil)); err != nil {
+		t.Fatalf("attach store after restart: %v", err)
+	}
+
+	if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("history directory after the delete done at restart = %v, want removed directory", err)
+	}
+
+	if _, err := os.Stat(pendingPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pending deletes file after the delete is done = %v, want removed file", err)
+	}
+}
+
+func TestPendingHistoryDeleteDoesNotTouchAPluginInstalledAgain(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	pendingPath := filepath.Join(root, "history-pending-deletes.json")
+	series := manifest.HistorySeries{
+		ID: "wan", Kind: manifest.HistoryKindGauge, Step: "1m",
+		Fields: []manifest.HistoryField{{Name: "up", Unit: "ratio"}},
+	}
+	directory := seedHistoryDirectory(t, root, series)
+
+	if err := os.WriteFile(pendingPath, []byte(`["plug"]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	service := NewService(filepath.Join(root, "runtime"), true, nil)
+
+	t.Cleanup(func() { _ = service.Close() })
+
+	if err := service.SetPendingDeletesFile(pendingPath); err != nil {
+		t.Fatalf("load pending deletes: %v", err)
+	}
+
+	if err := service.ConfigurePlugin(ctx, "plug", []manifest.HistorySeries{series}, true); err != nil {
+		t.Fatalf("install the plugin again: %v", err)
+	}
+
+	if service.CanWrite("plug") {
+		t.Fatal("the plugin may write before the old history is deleted, so the delete would remove the new rows")
+	}
+
+	if err := service.SetStore(ctx, openHistoryStore(t, root, service.Declarations())); err != nil {
+		t.Fatalf("attach store: %v", err)
+	}
+
+	if _, err := os.Stat(directory); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("old history directory = %v, want removed before the new series is declared", err)
+	}
+
+	if !service.CanWrite("plug") {
+		t.Fatal("the plugin may not write after the old history is deleted")
+	}
+
+	if err := service.SetClockAnchor(ctx, true, 1_800_000_000_000); err != nil {
+		t.Fatalf("anchor store: %v", err)
+	}
+
+	if _, err := service.Store().EnqueueSamples(ctx, "plug", "wan", []store.Sample{{Values: map[string]float64{"up": 1}}}); err != nil {
+		t.Fatalf("enqueue new history: %v", err)
+	}
+
+	if err := service.Close(); err != nil {
+		t.Fatalf("close service: %v", err)
+	}
+
+	restarted := NewService(filepath.Join(root, "runtime-two"), true, nil)
+
+	t.Cleanup(func() { _ = restarted.Close() })
+
+	if err := restarted.SetPendingDeletesFile(pendingPath); err != nil {
+		t.Fatalf("load pending deletes after restart: %v", err)
+	}
+
+	if err := restarted.ConfigurePlugin(ctx, "plug", []manifest.HistorySeries{series}, true); err != nil {
+		t.Fatalf("configure plugin after restart: %v", err)
+	}
+
+	if err := restarted.SetStore(ctx, openHistoryStore(t, root, restarted.Declarations())); err != nil {
+		t.Fatalf("attach store after restart: %v", err)
+	}
+
+	if err := restarted.SetClockAnchor(ctx, true, 1_800_000_000_000); err != nil {
+		t.Fatalf("anchor store after restart: %v", err)
+	}
+
+	result, err := restarted.Store().Query(ctx, "plug", "wan", store.QueryOptions{
+		FromMs: 1_800_000_600_000, ToMs: 1_800_000_660_000, StepMs: 60_000,
+	})
+
+	if err != nil || len(result.Rows) != 1 {
+		t.Fatalf("new history after restart = %d rows, %v; want the row written after the install", len(result.Rows), err)
+	}
+}
+
+func TestFailedHistoryDeleteStaysPendingOnDisk(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	pendingPath := filepath.Join(root, "history-pending-deletes.json")
+	series := manifest.HistorySeries{
+		ID: "wan", Kind: manifest.HistoryKindGauge, Step: "1m",
+		Fields: []manifest.HistoryField{{Name: "up", Unit: "ratio"}},
+	}
+	service := NewService(filepath.Join(root, "runtime"), true, nil)
+
+	t.Cleanup(func() { _ = service.Close() })
+
+	if err := service.SetPendingDeletesFile(pendingPath); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := service.ConfigurePlugin(ctx, "plug", []manifest.HistorySeries{series}, true); err != nil {
+		t.Fatal(err)
+	}
+
+	failing := &failingDeleteStore{DataStore: openHistoryStore(t, root, service.Declarations())}
+
+	if err := service.SetStore(ctx, failing); err != nil {
+		t.Fatalf("attach store: %v", err)
+	}
+
+	kept, err := service.RemovePlugin(ctx, "plug", true)
+
+	if err != nil || !kept {
+		t.Fatalf("RemovePlugin = %v, %v; want kept and no error for a delete that stays queued", kept, err)
+	}
+
+	contents, err := os.ReadFile(pendingPath)
+
+	if err != nil || string(contents) != `["plug"]` {
+		t.Fatalf("pending deletes file = %q, %v; want the plugin listed", contents, err)
+	}
+}
+
+type failingDeleteStore struct {
+	DataStore
+}
+
+func (s *failingDeleteStore) DeletePlugin(context.Context, string) error {
+	return errors.New("injected delete failure")
 }

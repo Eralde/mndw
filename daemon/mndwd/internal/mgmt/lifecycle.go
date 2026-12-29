@@ -490,6 +490,7 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dataKept := false
+	historyKept := false
 	cleanup := backend.CleanupNone
 	removeScript := backend.CleanupStatus("")
 	packageResults := []deletePackageResult{}
@@ -535,6 +536,11 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 			status := h.runtime.Status(name).State
 			wasActive := status == backend.StateReady || status == backend.StateStarting
 			stopResult, stopErr := ctrl.StopServiceForRemoval()
+
+			// The shutdown hook has had its turn: what it wrote is in the history, to be deleted or kept below. From
+			// here the socket is closed like the RCI and event sockets of a plugin marked for removal, also when the
+			// stop failed or a later step fails and the plugin stays marked.
+			h.closeHistorySocket(name)
 
 			if stopErr != nil {
 				return stopErr
@@ -605,9 +611,17 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 			deleteHistory := req.DeleteHistory == nil || *req.DeleteHistory
 
 			if h.history != nil {
-				if err := h.history.RemovePlugin(ctx, name, deleteHistory); err != nil {
-					return httpx.NewError(http.StatusServiceUnavailable, httpx.CodeBackendUnavailable, "history is unavailable")
+				// The plugin's files and data are gone by now, so a history that cannot be removed does not stop the
+				// delete. The service keeps the removal queued, on disk too, and does it when the store allows.
+				kept, err := h.history.RemovePlugin(ctx, name, deleteHistory)
+
+				if err != nil {
+					h.logger.Warn("failed to remove plugin history", "plugin", name, "error", err)
 				}
+
+				// What is true for this plugin: it had history and its delete is still queued. A failed socket
+				// close or another plugin's open delete says nothing about it.
+				historyKept = kept
 			}
 
 			if apiErr := h.dropRecord(name, "delete", "plugin removed by operator; capability grants purged"); apiErr != nil {
@@ -644,6 +658,11 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 	// without one is unchanged.
 	if removeScript != "" {
 		answer["removeScript"] = removeScript
+	}
+
+	// Present only when the history was to be deleted and is still there: it goes later, so the person need not act.
+	if historyKept {
+		answer["historyKept"] = true
 	}
 
 	httpx.WriteJSON(w, h.logger, http.StatusOK, answer)

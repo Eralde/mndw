@@ -56,6 +56,9 @@ type Service struct {
 	retryCancel           context.CancelFunc
 	retryDone             chan struct{}
 	retiredSeriesPath     string
+	// pendingDeletesPath lists the plugins whose history delete is not done yet, so a restart does not forget it.
+	pendingDeletesPath           string
+	pendingDeletesPersistPending bool
 }
 
 func NewService(socketRoot string, background bool, logger *slog.Logger) *Service {
@@ -109,6 +112,114 @@ func (s *Service) SetStore(ctx context.Context, dataStore DataStore) error {
 	}
 
 	return nil
+}
+
+// SetPendingDeletesFile loads the plugins whose history delete was not done before the last stop and keeps the list
+// on disk from now on. Their data is deleted when a store is attached, before any series of the same name is declared
+// again.
+func (s *Service) SetPendingDeletesFile(path string) error {
+	if path == "" {
+		return errors.New("history API: pending deletes path is required")
+	}
+
+	var pluginIDs []string
+	rewrite := false
+	contents, err := os.ReadFile(path)
+
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		s.logger.Warn("pending history deletes could not be read; ignoring file", "error", err)
+
+		rewrite = true
+	} else if err == nil {
+		if err := json.Unmarshal(contents, &pluginIDs); err != nil {
+			s.logger.Warn("pending history deletes are invalid; ignoring file", "error", err)
+
+			pluginIDs = nil
+			rewrite = true
+		}
+	}
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	for _, pluginID := range pluginIDs {
+		if !validID(pluginID) {
+			s.logger.Warn("pending history deletes have an invalid plugin ID; ignoring entry", "plugin", pluginID)
+
+			rewrite = true
+
+			continue
+		}
+
+		s.pendingPluginDeletes[pluginID] = struct{}{}
+		s.storeSyncPending = true
+
+		// The retired series of a plugin whose history is going away would show it in the settings with no data.
+		if _, listed := s.plugins[pluginID]; listed {
+			delete(s.plugins, pluginID)
+
+			s.retiredPersistPending = true
+		}
+	}
+
+	s.pendingDeletesPath = path
+	s.pendingDeletesPersistPending = s.pendingDeletesPersistPending || rewrite
+
+	return nil
+}
+
+// persistPendingDeletesLocked writes the list of unfinished plugin deletes, or removes the file when none is left.
+// A write that fails is retried with the next change and by the retry loop: a file that outlives a finished delete
+// would delete the history of a plugin installed again under the same name at the next start.
+func (s *Service) persistPendingDeletesLocked() {
+	if s.pendingDeletesPath == "" {
+		return
+	}
+
+	err := s.writePendingDeletesLocked()
+
+	if err != nil {
+		s.pendingDeletesPersistPending = true
+
+		s.logger.Warn("pending history deletes will be retried", "error", err)
+
+		return
+	}
+
+	s.pendingDeletesPersistPending = false
+}
+
+func (s *Service) writePendingDeletesLocked() error {
+	if len(s.pendingPluginDeletes) == 0 {
+		if err := os.Remove(s.pendingDeletesPath); err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				return nil
+			}
+
+			return fmt.Errorf("history API: remove pending deletes file: %w", err)
+		}
+
+		// Without this a power cut can bring the file back, and the next start would delete the history that a plugin
+		// installed again wrote in between.
+		return syncDirectoryOf(s.pendingDeletesPath, "pending deletes")
+	}
+
+	pluginIDs := make([]string, 0, len(s.pendingPluginDeletes))
+
+	for pluginID := range s.pendingPluginDeletes {
+		pluginIDs = append(pluginIDs, pluginID)
+	}
+
+	slices.Sort(pluginIDs)
+
+	contents, err := json.Marshal(pluginIDs)
+
+	if err != nil {
+		return fmt.Errorf("history API: encode pending deletes: %w", err)
+	}
+
+	return writeFileAtomically(s.pendingDeletesPath, contents, "pending deletes")
 }
 
 func (s *Service) SetRetiredSeriesFile(path string) error {
@@ -214,16 +325,21 @@ func (s *Service) persistRetiredLocked() error {
 		return fmt.Errorf("history API: encode retired series: %w", marshalErr)
 	}
 
-	directory := filepath.Dir(s.retiredSeriesPath)
+	return writeFileAtomically(s.retiredSeriesPath, contents, "retired series")
+}
+
+// writeFileAtomically publishes contents under path so a crash leaves the old file or the new one, never a torn one.
+func writeFileAtomically(path string, contents []byte, label string) error {
+	directory := filepath.Dir(path)
 
 	if err := os.MkdirAll(directory, 0o700); err != nil {
-		return fmt.Errorf("history API: create retired series directory: %w", err)
+		return fmt.Errorf("history API: create %s directory: %w", label, err)
 	}
 
-	temporary, createErr := os.CreateTemp(directory, ".history-retired-*")
+	temporary, createErr := os.CreateTemp(directory, ".history-*")
 
 	if createErr != nil {
-		return fmt.Errorf("history API: create retired series file: %w", createErr)
+		return fmt.Errorf("history API: create %s file: %w", label, createErr)
 	}
 
 	temporaryPath := temporary.Name()
@@ -235,40 +351,57 @@ func (s *Service) persistRetiredLocked() error {
 	if err := temporary.Chmod(0o600); err != nil {
 		_ = temporary.Close()
 
-		return fmt.Errorf("history API: set retired series file mode: %w", err)
+		return fmt.Errorf("history API: set %s file mode: %w", label, err)
 	}
 
 	if _, err := temporary.Write(contents); err != nil {
 		_ = temporary.Close()
 
-		return fmt.Errorf("history API: write retired series file: %w", err)
+		return fmt.Errorf("history API: write %s file: %w", label, err)
 	}
 
 	if err := temporary.Sync(); err != nil {
 		_ = temporary.Close()
 
-		return fmt.Errorf("history API: sync retired series file: %w", err)
+		return fmt.Errorf("history API: sync %s file: %w", label, err)
 	}
 
 	if err := temporary.Close(); err != nil {
-		return fmt.Errorf("history API: close retired series file: %w", err)
+		return fmt.Errorf("history API: close %s file: %w", label, err)
 	}
 
-	if err := os.Rename(temporaryPath, s.retiredSeriesPath); err != nil {
-		return fmt.Errorf("history API: publish retired series file: %w", err)
+	if err := os.Rename(temporaryPath, path); err != nil {
+		return fmt.Errorf("history API: publish %s file: %w", label, err)
 	}
 
 	directoryHandle, openErr := os.Open(directory)
 
 	if openErr != nil {
-		return fmt.Errorf("history API: open retired series directory: %w", openErr)
+		return fmt.Errorf("history API: open %s directory: %w", label, openErr)
 	}
 
 	syncErr := directoryHandle.Sync()
 	_ = directoryHandle.Close()
 
 	if syncErr != nil {
-		return fmt.Errorf("history API: sync retired series directory: %w", syncErr)
+		return fmt.Errorf("history API: sync %s directory: %w", label, syncErr)
+	}
+
+	return nil
+}
+
+func syncDirectoryOf(path, label string) error {
+	directoryHandle, err := os.Open(filepath.Dir(path))
+
+	if err != nil {
+		return fmt.Errorf("history API: open %s directory: %w", label, err)
+	}
+
+	syncErr := directoryHandle.Sync()
+	_ = directoryHandle.Close()
+
+	if syncErr != nil {
+		return fmt.Errorf("history API: sync %s directory: %w", label, syncErr)
 	}
 
 	return nil
@@ -456,6 +589,51 @@ func (s *Service) syncStoreLocked(ctx context.Context) error {
 		return store.ErrUnavailable
 	}
 
+	// Each queued delete stands for itself. A folder that cannot be removed keeps its own plugin queued and its series
+	// undeclared; it must not stop the history of the other plugins, now or at the next start.
+	deleted := s.deleteQueuedPluginsLocked(ctx)
+
+	if deleted.err != nil {
+		return deleted.err
+	}
+
+	declarations := withoutPlugins(s.allDeclarations(), s.pendingPluginDeletes)
+	seriesDeletes := withoutPluginSeries(s.pendingSeriesDeletes, s.pendingPluginDeletes)
+
+	if len(seriesDeletes) > 0 {
+		withoutResetSeries := filterSeriesDeclarations(declarations, seriesDeletes)
+
+		if err := s.store.SetSeries(ctx, withoutResetSeries); err != nil {
+			return err
+		}
+
+		if err := deleteSeriesData(ctx, s.store, seriesDeletes); err != nil {
+			return err
+		}
+
+		s.logSeriesResets(seriesDeletes)
+	}
+
+	if s.storeSyncPending || deleted.any || len(seriesDeletes) > 0 {
+		if err := s.store.SetSeries(ctx, declarations); err != nil {
+			return err
+		}
+	}
+
+	s.pendingSeriesDeletes = withPluginSeries(s.pendingSeriesDeletes, s.pendingPluginDeletes)
+	s.storeSyncPending = len(s.pendingPluginDeletes) > 0
+
+	return nil
+}
+
+type queuedDeletes struct {
+	// any is true when a delete finished in this call.
+	any bool
+	// err is a store that is not there: the queue stays as it is and the next sync tries again.
+	err error
+}
+
+func (s *Service) deleteQueuedPluginsLocked(ctx context.Context) queuedDeletes {
 	pluginIDs := make([]string, 0, len(s.pendingPluginDeletes))
 
 	for pluginID := range s.pendingPluginDeletes {
@@ -464,39 +642,75 @@ func (s *Service) syncStoreLocked(ctx context.Context) error {
 
 	slices.Sort(pluginIDs)
 
+	result := queuedDeletes{}
+
 	for _, pluginID := range pluginIDs {
-		if err := s.store.DeletePlugin(ctx, pluginID); err != nil {
-			return err
+		err := s.store.DeletePlugin(ctx, pluginID)
+
+		if err == nil {
+			delete(s.pendingPluginDeletes, pluginID)
+
+			result.any = true
+
+			continue
+		}
+
+		if isTransientStoreError(err) {
+			result.err = err
+
+			break
+		}
+
+		s.logger.Warn("history of a deleted plugin could not be removed; it stays queued", "plugin", pluginID, "error", err)
+	}
+
+	// What is done is written down at once: a store that fails later in the same sync must not leave a finished delete
+	// on the list.
+	if result.any || s.pendingDeletesPersistPending {
+		s.persistPendingDeletesLocked()
+	}
+
+	return result
+}
+
+func withoutPlugins(declarations []store.SeriesDeclaration, excluded map[string]struct{}) []store.SeriesDeclaration {
+	if len(excluded) == 0 {
+		return declarations
+	}
+
+	kept := make([]store.SeriesDeclaration, 0, len(declarations))
+
+	for _, declaration := range declarations {
+		if _, exclude := excluded[declaration.PluginID]; !exclude {
+			kept = append(kept, declaration)
 		}
 	}
 
-	declarations := s.allDeclarations()
+	return kept
+}
 
-	if len(s.pendingSeriesDeletes) > 0 {
-		withoutResetSeries := filterSeriesDeclarations(declarations, s.pendingSeriesDeletes)
+func withoutPluginSeries(seriesIDs map[string]map[string]struct{}, excluded map[string]struct{}) map[string]map[string]struct{} {
+	kept := make(map[string]map[string]struct{}, len(seriesIDs))
 
-		if err := s.store.SetSeries(ctx, withoutResetSeries); err != nil {
-			return err
-		}
-
-		if err := deleteSeriesData(ctx, s.store, s.pendingSeriesDeletes); err != nil {
-			return err
-		}
-
-		s.logSeriesResets(s.pendingSeriesDeletes)
-	}
-
-	if s.storeSyncPending || len(s.pendingPluginDeletes) > 0 || len(s.pendingSeriesDeletes) > 0 {
-		if err := s.store.SetSeries(ctx, declarations); err != nil {
-			return err
+	for pluginID, ids := range seriesIDs {
+		if _, exclude := excluded[pluginID]; !exclude {
+			kept[pluginID] = ids
 		}
 	}
 
-	s.pendingPluginDeletes = make(map[string]struct{})
-	s.pendingSeriesDeletes = make(map[string]map[string]struct{})
-	s.storeSyncPending = false
+	return kept
+}
 
-	return nil
+func withPluginSeries(seriesIDs map[string]map[string]struct{}, included map[string]struct{}) map[string]map[string]struct{} {
+	kept := make(map[string]map[string]struct{}, len(included))
+
+	for pluginID, ids := range seriesIDs {
+		if _, include := included[pluginID]; include {
+			kept[pluginID] = ids
+		}
+	}
+
+	return kept
 }
 
 func (s *Service) retryStoreSyncLoop(ctx context.Context) {
@@ -521,6 +735,10 @@ func (s *Service) retryStoreSyncLoop(ctx context.Context) {
 				}
 
 				cancel()
+			}
+
+			if s.pendingDeletesPersistPending {
+				s.persistPendingDeletesLocked()
 			}
 
 			s.mu.Unlock()
@@ -619,7 +837,10 @@ func (s *Service) SetBackgroundEnabled(enabled bool) error {
 	return nil
 }
 
-func (s *Service) RemovePlugin(ctx context.Context, pluginID string, deleteHistory bool) error {
+// RemovePlugin ends a plugin's history. With deleteHistory the data goes too; when that is not done by the time this
+// returns, it stays queued (on disk too) and kept is true. kept is only about this plugin and only when it had
+// history: another plugin's open delete, or a plugin without series, never counts.
+func (s *Service) RemovePlugin(ctx context.Context, pluginID string, deleteHistory bool) (kept bool, err error) {
 	s.mu.Lock()
 
 	if deleteHistory {
@@ -654,13 +875,20 @@ func (s *Service) RemovePlugin(ctx context.Context, pluginID string, deleteHisto
 			storeErr = s.syncStoreLocked(ctx)
 		}
 
+		// Only a delete that is still open is written down: one that is done at once never costs a flash write.
+		if len(s.pendingPluginDeletes) > 0 {
+			s.persistPendingDeletesLocked()
+		}
+
+		_, open := s.pendingPluginDeletes[pluginID]
+
 		s.mu.Unlock()
 
 		if isTransientStoreError(storeErr) {
 			storeErr = nil
 		}
 
-		return errors.Join(socketErr, storeErr)
+		return exists && open, errors.Join(socketErr, storeErr)
 	}
 
 	state, exists := s.plugins[pluginID]
@@ -668,7 +896,7 @@ func (s *Service) RemovePlugin(ctx context.Context, pluginID string, deleteHisto
 	if !exists {
 		s.mu.Unlock()
 
-		return nil
+		return false, nil
 	}
 
 	previous := state
@@ -690,9 +918,7 @@ func (s *Service) RemovePlugin(ctx context.Context, pluginID string, deleteHisto
 
 	s.mu.Unlock()
 
-	socketErr := s.reconcileSocket(pluginID)
-
-	return socketErr
+	return false, s.reconcileSocket(pluginID)
 }
 
 func (s *Service) SetLimit(ctx context.Context, limitBytes int64) error {
@@ -816,8 +1042,10 @@ func (s *Service) CanWrite(pluginID string) bool {
 	defer s.mu.RUnlock()
 
 	state, exists := s.plugins[pluginID]
+	_, deletePending := s.pendingPluginDeletes[pluginID]
 
-	return exists && state.enabled && s.background && len(state.active) > 0
+	// A plugin installed again before its old history is gone writes nothing yet: the delete would remove the new rows.
+	return exists && state.enabled && s.background && len(state.active) > 0 && !deletePending
 }
 
 func (s *Service) HasPlugin(pluginID string) bool {

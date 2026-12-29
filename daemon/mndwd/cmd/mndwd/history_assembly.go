@@ -100,6 +100,10 @@ func assembleHistory(core daemonCore, accessMux *http.ServeMux) historyAssembly 
 		core.logger.Error("history retired declarations unavailable", "error", err)
 	}
 
+	if err := service.SetPendingDeletesFile(filepath.Join(core.cfg.RRDDir, "history-pending-deletes.json")); err != nil {
+		core.logger.Error("pending history deletes unavailable", "error", err)
+	}
+
 	openCtx, openCancel := context.WithCancel(core.lifetime)
 	openDone := make(chan struct{})
 	registration := historyAssembly{service: service, anchor: &historyAnchorState{}, openCancel: openCancel, openDone: openDone}

@@ -136,3 +136,39 @@ func (h *pluginsAPI) configureHistory(ctx context.Context, pluginID string, m *m
 
 	return h.history.ConfigurePlugin(ctx, pluginID, m.History.Series, enabled)
 }
+
+// closeHistorySocket stops a plugin from writing history, keeping what is stored. The service has no socket for a
+// plugin without history, so this is safe for every plugin.
+func (h *pluginsAPI) closeHistorySocket(pluginID string) {
+	if h.history == nil {
+		return
+	}
+
+	if err := h.history.SetPluginEnabled(pluginID, false); err != nil {
+		h.logger.Warn("history socket could not be closed", "plugin", pluginID, "error", err)
+	}
+}
+
+// restoreHistory declares again the series of the manifest the daemon has stored for the plugin. An update that
+// stopped halfway may have declared the series of its new manifest.
+func (h *pluginsAPI) restoreHistory(pluginID string) {
+	record, exists := h.store.Get(pluginID)
+
+	if !exists || h.history == nil {
+		return
+	}
+
+	restored, err := manifest.Validate(record.Manifest)
+
+	if err != nil {
+		h.logger.Warn("history of a recovered update could not be restored: stored manifest is invalid", "plugin", pluginID, "error", err)
+
+		return
+	}
+
+	enabled := record.Approval == state.ApprovalApproved && record.Enabled && !record.RemovalPending
+
+	if err := h.configureHistory(context.Background(), pluginID, restored, enabled); err != nil {
+		h.logger.Warn("history of a recovered update could not be restored", "plugin", pluginID, "error", err)
+	}
+}

@@ -66,7 +66,7 @@ func TestBrowserQueryWithoutStepFollowsTheRetentionOfNow(t *testing.T) {
 
 	service.now = func() time.Time { return time.UnixMilli(now) }
 
-	path := fmt.Sprintf("/api/mndw/history/plug/wan?from=%d&to=%d", now-7*dayMs, now)
+	path := fmt.Sprintf("/api/mndw/history/plug/series/wan?from=%d&to=%d", now-7*dayMs, now)
 	response := httptest.NewRecorder()
 
 	browserMux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, path, nil))
@@ -81,5 +81,29 @@ func TestBrowserQueryWithoutStepFollowsTheRetentionOfNow(t *testing.T) {
 
 	if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil || answer.Step != "5m" {
 		t.Fatalf("step of 7 days of a 1 minute series = %q, %v; want 5m", answer.Step, err)
+	}
+}
+
+func TestFormatStepAutoKeepsSlackAtTheBorderAndNeverTrustsAClockBehindTheRange(t *testing.T) {
+	now := int64(1_800_000_000_000)
+	gauge := manifest.HistorySeries{ID: "wan", Kind: manifest.HistoryKindGauge, Step: "1m", Fields: make([]manifest.HistoryField, 1)}
+	twoDays := 2 * dayMs
+
+	for _, test := range []struct {
+		name string
+		now  int64
+		from int64
+		to   int64
+		want int64
+	}{
+		{name: "a page asking for the last 2 days a moment ago", now: now, from: now - twoDays - 5*minuteMs, to: now, want: agg.Step1m},
+		{name: "past the slack the rows are gone", now: now, from: now - twoDays - 15*minuteMs, to: now, want: agg.Step5m},
+		{name: "a clock in 1970 does not keep everything", now: 0, from: now - 7*dayMs, to: now, want: agg.Step5m},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if got := formatStep("auto", gauge, test.from, test.to, 0, test.now); got != test.want {
+				t.Fatalf("auto step = %d ms, want %d ms", got, test.want)
+			}
+		})
 	}
 }

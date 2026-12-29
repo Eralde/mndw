@@ -85,6 +85,8 @@ const (
 	CodeHistoryUnavailable = "history_unavailable"
 	// CodeHistoryFull reports that the plugin history store cannot accept more data.
 	CodeHistoryFull = "history_full"
+	// CodeHistoryRangeTooLarge reports that a history query asks for more values than one answer holds.
+	CodeHistoryRangeTooLarge = "HISTORY_RANGE_TOO_LARGE"
 	// CodeBackendStarting reports that a backend has not finished starting.
 	CodeBackendStarting = "BACKEND_STARTING"
 	// CodeBackendMaintenance reports that a backend is temporarily stopped for maintenance.

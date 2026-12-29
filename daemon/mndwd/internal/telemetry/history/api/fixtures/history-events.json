@@ -6,6 +6,12 @@
     {
       "timeMs": 1800000600000,
       "type": "down"
+    },
+    {
+      "timeMs": 1800000570000,
+      "type": "up",
+      "key": "wan0",
+      "value": 12.5
     }
   ],
   "clock": {

@@ -315,6 +315,12 @@ const run = (): void => {
     assert.equal(errorCode?.userFacing, false, `socket-only ${code} errors must not be user-facing`);
   }
 
+  assert.equal(
+    errorCodeContract.errorCodes.find((entry) => entry.code === 'HISTORY_RANGE_TOO_LARGE')?.userFacing,
+    false,
+    'a history range error is mapped by the SDK, so the host has no message for it',
+  );
+
   for (const {outputPath, sourcePath} of generatedPaths) {
     const expected = readFileSync(join(repoRoot, sourcePath));
     const actual = readFileSync(join(outputRoot, outputPath));

@@ -16,29 +16,29 @@
     "router": {
       "rx": {
         "count": [
-          2,
+          3,
           null
         ],
         "reset": [
-          false,
+          true,
           null
         ],
         "sum": [
-          30,
+          40,
           null
         ]
       },
       "tx": {
         "count": [
-          2,
+          3,
           null
         ],
         "reset": [
-          false,
+          true,
           null
         ],
         "sum": [
-          60,
+          70,
           null
         ]
       }

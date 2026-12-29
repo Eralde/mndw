@@ -147,6 +147,11 @@
       "userFacing": false
     },
     {
+      "code": "HISTORY_RANGE_TOO_LARGE",
+      "description": "reports that a history query asks for more values than one answer holds.",
+      "userFacing": false
+    },
+    {
       "code": "BACKEND_STARTING",
       "description": "reports that a backend has not finished starting.",
       "userFacing": true

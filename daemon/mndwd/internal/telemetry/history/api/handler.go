@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"math/big"
 	"net/http"
 	"net/url"
@@ -30,6 +31,18 @@ const (
 	step1d               = int64(24 * 60 * 60 * 1000)
 )
 
+// queryErrorCode is the error code of a query that could not be turned into an answer.
+func queryErrorCode(err error) string {
+	if errors.Is(err, errRangeTooLarge) {
+		return httpx.CodeHistoryRangeTooLarge
+	}
+
+	return httpx.CodeBadRequest
+}
+
+// errRangeTooLarge is a query that asks for more values than one answer holds.
+var errRangeTooLarge = errors.New("query range is too large")
+
 var historyKeyPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,64}$`)
 
 type Handler struct {
@@ -52,9 +65,10 @@ func (s *Service) RegisterBrowser(mux *http.ServeMux, logger *slog.Logger) {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
+	// Series have a level of their own, so a series may be called "status".
 	mux.Handle("GET /api/mndw/history/{plugin}/status", NewBrowserHandler(s, logger, browserStatus))
-	mux.Handle("GET /api/mndw/history/{plugin}/{series}/events", NewBrowserHandler(s, logger, browserEvents))
-	mux.Handle("GET /api/mndw/history/{plugin}/{series}", NewBrowserHandler(s, logger, browserQuery))
+	mux.Handle("GET /api/mndw/history/{plugin}/series/{series}/events", NewBrowserHandler(s, logger, browserEvents))
+	mux.Handle("GET /api/mndw/history/{plugin}/series/{series}", NewBrowserHandler(s, logger, browserQuery))
 }
 
 type browserRoute int
@@ -177,8 +191,16 @@ func (h *Handler) postSamples(writer http.ResponseWriter, request *http.Request)
 		}
 
 		values := make(map[string]float64, len(sample.Values))
+		withValue := 0
 
 		for field, rawValue := range sample.Values {
+			// null is "no value" for this field (NaN in the store), e.g. a round trip time while the line is down.
+			if string(rawValue) == "null" {
+				values[field] = math.NaN()
+
+				continue
+			}
+
 			value, err := strconv.ParseFloat(string(rawValue), 64)
 			if err != nil {
 				writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "")
@@ -186,7 +208,21 @@ func (h *Handler) postSamples(writer http.ResponseWriter, request *http.Request)
 				return
 			}
 
+			// The store keeps gauge values as 32 bit floats: a larger one would turn into infinity there.
+			if math.Abs(value) > math.MaxFloat32 {
+				writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "gauge value does not fit a 32 bit float")
+
+				return
+			}
+
 			values[field] = value
+			withValue++
+		}
+
+		if withValue == 0 && len(sample.Values) > 0 {
+			writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, "a sample needs a value for at least one field")
+
+			return
 		}
 
 		samples = append(samples, store.Sample{Key: sample.Key, Values: values})
@@ -289,7 +325,7 @@ func (h *Handler) getStatus(writer http.ResponseWriter, request *http.Request) {
 	}
 
 	writer.Header().Set("Cache-Control", "no-store")
-	httpx.WriteJSON(writer, h.logger, http.StatusOK, statusResponse{
+	writeJSONChecked(writer, h.logger, statusResponse{
 		Enabled:  h.service.CanWrite(h.pluginID),
 		Anchored: status.Anchored,
 		MainArea: mainAreaStatus{UsedBytes: status.UsedBytes, LimitBytes: status.LimitBytes},
@@ -362,7 +398,7 @@ func (h *Handler) getQuery(writer http.ResponseWriter, request *http.Request, se
 	writer.Header().Set("Cache-Control", "no-store")
 
 	if events {
-		httpx.WriteJSON(writer, h.logger, http.StatusOK, eventQueryResponse{
+		writeJSONChecked(writer, h.logger, eventQueryResponse{
 			Series: seriesID, FromMs: fromMs, ToMs: toMs, Events: eventRecords(result.Events), Clock: clockResponse{Anchored: result.Anchored},
 		})
 
@@ -372,12 +408,12 @@ func (h *Handler) getQuery(writer http.ResponseWriter, request *http.Request, se
 	response, responseErr := formatQueryResponse(result, fromMs, toMs, step, options.Keys, series.Keyed)
 
 	if responseErr != nil {
-		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, responseErr.Error())
+		writeError(writer, h.logger, http.StatusBadRequest, queryErrorCode(responseErr), responseErr.Error())
 
 		return
 	}
 
-	httpx.WriteJSON(writer, h.logger, http.StatusOK, response)
+	writeJSONChecked(writer, h.logger, response)
 }
 
 func (h *Handler) validateSeries(seriesID string, event bool) bool {
@@ -640,7 +676,7 @@ func formatQueryResponse(result store.QueryResult, fromMs, toMs, stepMs int64, s
 	}
 
 	if bucketCount > maxResponseValue || bucketCount*int64(max(1, len(keyNames)))*int64(fieldCount) > maxResponseValue {
-		return queryResponse{}, errors.New("query range is too large")
+		return queryResponse{}, errRangeTooLarge
 	}
 
 	start := fromMs - fromMs%stepMs
@@ -653,7 +689,7 @@ func formatQueryResponse(result store.QueryResult, fromMs, toMs, stepMs int64, s
 	}
 
 	if len(times) > maxResponseValue {
-		return queryResponse{}, errors.New("query range is too large")
+		return queryResponse{}, errRangeTooLarge
 	}
 
 	timeIndexes := make(map[int64]int, len(times))
@@ -698,10 +734,10 @@ func formatQueryResponse(result store.QueryResult, fromMs, toMs, stepMs int64, s
 				}
 
 				value := row.Gauge[fieldIndex]
-				keys[row.Key][field]["avg"][index] = value.Average
-				keys[row.Key][field]["min"][index] = value.Minimum
-				keys[row.Key][field]["max"][index] = value.Maximum
-				keys[row.Key][field]["last"][index] = value.Last
+				keys[row.Key][field]["avg"][index] = finiteOrNil(value.Average)
+				keys[row.Key][field]["min"][index] = finiteOrNil(value.Minimum)
+				keys[row.Key][field]["max"][index] = finiteOrNil(value.Maximum)
+				keys[row.Key][field]["last"][index] = finiteOrNil(value.Last)
 				keys[row.Key][field]["count"][index] = value.Count
 
 				continue
@@ -719,6 +755,36 @@ func formatQueryResponse(result store.QueryResult, fromMs, toMs, stepMs int64, s
 		Series: result.SeriesID, Kind: result.Kind, Step: stepName(stepMs), FromMs: fromMs, ToMs: toMs,
 		Fields: result.Fields, Times: times, Keys: keys, Clock: clockResponse{Anchored: result.Anchored},
 	}, nil
+}
+
+// finiteOrNil keeps a number JSON cannot hold (NaN, infinity) out of an answer: it becomes null, an empty value.
+func finiteOrNil(value float64) any {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
+		return nil
+	}
+
+	return value
+}
+
+// writeJSONChecked encodes the answer before anything is sent, so a body that cannot be encoded is a 500 and never a
+// 200 with an empty body.
+func writeJSONChecked(writer http.ResponseWriter, logger *slog.Logger, body any) {
+	encoded, err := json.Marshal(body)
+
+	if err != nil {
+		logger.Error("history answer could not be encoded", "error", err)
+
+		writeError(writer, logger, http.StatusInternalServerError, httpx.CodeInternal, "history answer could not be encoded")
+
+		return
+	}
+
+	writer.Header().Set("Content-Type", "application/json")
+	writer.WriteHeader(http.StatusOK)
+
+	if _, err := writer.Write(append(encoded, '\n')); err != nil {
+		logger.Error("failed to write history answer", "error", err)
+	}
 }
 
 func nullValues(length int) []any {
@@ -836,7 +902,7 @@ func writeStoreError(writer http.ResponseWriter, logger *slog.Logger, err error,
 	case errors.Is(err, store.ErrUnknownSeries), errors.Is(err, store.ErrInvalidSample), errors.Is(err, store.ErrInvalidEvent), errors.Is(err, store.ErrInvalidRange):
 		writeError(writer, logger, http.StatusBadRequest, httpx.CodeBadRequest, "history request does not match the declaration")
 	case errors.Is(err, store.ErrRangeTooLarge):
-		writeError(writer, logger, http.StatusBadRequest, httpx.CodeBadRequest, "history query range is too large")
+		writeError(writer, logger, http.StatusBadRequest, httpx.CodeHistoryRangeTooLarge, "history query range is too large")
 	case errors.Is(err, store.ErrFull):
 		code := httpx.CodeHistoryFull
 
@@ -875,9 +941,15 @@ func parseStepValue(value string) int64 {
 	}
 }
 
+// retentionSlack is added to how long rows count as kept when auto picks a step: a page that asks for "the last 2
+// days" sends from = its own now - 2 days, and the request arrives later than that.
+const retentionSlack = 10 * time.Minute
+
 // formatStep resolves the step of a query. For an explicit step it only parses it. For auto it picks the finest step,
 // from the series' own, whose answer stays within the limit of values and whose rows are kept long enough to reach
-// back to fromMs from nowMs. When no step reaches that far, it picks the one kept longest that still fits.
+// back to fromMs from now (plus retentionSlack). Now is the later of nowMs and toMs, so a device clock that is not
+// set (1970) does not make every range look kept. When no step reaches that far, it picks the one kept longest that
+// still fits.
 func formatStep(value string, series manifest.HistorySeries, fromMs, toMs int64, keys int, nowMs int64) int64 {
 	if value != "" && value != "auto" {
 		return parseStepValue(value)
@@ -902,6 +974,7 @@ func formatStep(value string, series manifest.HistorySeries, fromMs, toMs int64,
 	}
 
 	fieldCount := max(1, len(series.Fields))
+	nowMs = max(nowMs, toMs)
 	fits := func(step int64) bool {
 		buckets := (toMs - fromMs + step - 1) / step
 
@@ -922,7 +995,7 @@ func formatStep(value string, series manifest.HistorySeries, fromMs, toMs int64,
 	}
 
 	for _, step := range candidates {
-		if fits(step) && nowMs-fromMs <= retention(step) {
+		if fits(step) && nowMs-fromMs <= retention(step)+retentionSlack.Milliseconds() {
 			return step
 		}
 	}

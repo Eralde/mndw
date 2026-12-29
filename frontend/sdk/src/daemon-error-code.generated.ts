@@ -30,6 +30,7 @@ export type DaemonErrorCode =
   | 'history_disabled'
   | 'history_unavailable'
   | 'history_full'
+  | 'HISTORY_RANGE_TOO_LARGE'
   | 'BACKEND_STARTING'
   | 'BACKEND_MAINTENANCE'
   | 'BACKEND_BLOCKED'

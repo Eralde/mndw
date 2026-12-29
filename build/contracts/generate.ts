@@ -175,6 +175,8 @@ const daemonErrorCodesNotUserFacing = new Set([
   'history_disabled',
   'history_unavailable',
   'history_full',
+  // The host never shows it: the SDK maps it to `TOO_LARGE` for the plugin that asked.
+  'HISTORY_RANGE_TOO_LARGE',
 ]);
 const backendWebSocketCloseCodesPath = 'contracts/protocol/backend-websocket-close-codes.json';
 const hostServicesPath = 'contracts/hostproto/host-services.json';

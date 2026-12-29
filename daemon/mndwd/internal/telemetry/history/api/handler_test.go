@@ -301,7 +301,7 @@ func TestHistoryFullUsesSocketSpecificCode(t *testing.T) {
 	browserResponse := httptest.NewRecorder()
 
 	browserMux.ServeHTTP(browserResponse, httptest.NewRequest(http.MethodGet,
-		fmt.Sprintf("/api/mndw/history/plug/wan?from=%d&to=%d&step=1m", fromMs, toMs), nil))
+		fmt.Sprintf("/api/mndw/history/plug/series/wan?from=%d&to=%d&step=1m", fromMs, toMs), nil))
 
 	if browserResponse.Code != http.StatusInsufficientStorage {
 		t.Fatalf("browser status = %d, want 507", browserResponse.Code)
@@ -337,7 +337,7 @@ func (fullHistoryDataStore) Query(context.Context, string, string, store.QueryOp
 func TestBrowserReadsDoNotConsumePluginRequestLimit(t *testing.T) {
 	_, _, browserMux, socketPath := newAPIHarness(t, true)
 	base := testOffsetMs + testBootMs
-	queryPath := fmt.Sprintf("/api/mndw/history/plug/wan?from=%d&to=%d&step=1m", base, base+60_000)
+	queryPath := fmt.Sprintf("/api/mndw/history/plug/series/wan?from=%d&to=%d&step=1m", base, base+60_000)
 
 	for index := 0; index < 15; index++ {
 		response := httptest.NewRecorder()
@@ -441,7 +441,7 @@ func TestBrowserCanReadWhenPluginWritesAreDisabled(t *testing.T) {
 	}
 
 	base := testOffsetMs + testBootMs
-	path := fmt.Sprintf("/api/mndw/history/plug/wan?from=%d&to=%d&step=1m", base, base+60_000)
+	path := fmt.Sprintf("/api/mndw/history/plug/series/wan?from=%d&to=%d&step=1m", base, base+60_000)
 	read := httptest.NewRecorder()
 
 	browserMux.ServeHTTP(read, httptest.NewRequest(http.MethodGet, path, nil))
@@ -571,11 +571,18 @@ func TestHistoryHTTPGoldens(t *testing.T) {
 	if _, err := service.Store().EnqueueSamples(context.Background(), "plug", "traffic", []store.Sample{
 		{Key: "router", Counters: map[string]uint64{"rx": 100, "tx": 200}},
 		{Key: "router", Counters: map[string]uint64{"rx": 130, "tx": 260}},
+		// rx went down: its counter was reset. The flag is one per key and bucket, so tx carries it as well.
+		{Key: "router", Counters: map[string]uint64{"rx": 10, "tx": 270}},
 	}); err != nil {
 		t.Fatal(err)
 	}
 
-	if err := service.Store().EnqueueEvents(context.Background(), "plug", "outages", []store.Event{{Type: "down", Ago: 0}}); err != nil {
+	roundTripMs := 12.5
+
+	if err := service.Store().EnqueueEvents(context.Background(), "plug", "outages", []store.Event{
+		{Type: "down", Ago: 0},
+		{Type: "up", Key: "wan0", Value: &roundTripMs, Ago: 30 * time.Second},
+	}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -583,9 +590,9 @@ func TestHistoryHTTPGoldens(t *testing.T) {
 		name string
 		path string
 	}{
-		{name: "query", path: fmt.Sprintf("/api/mndw/history/plug/wan?from=%d&to=%d&step=1m", base-base%60_000, base-base%60_000+120_000)},
-		{name: "counter-query", path: fmt.Sprintf("/api/mndw/history/plug/traffic?from=%d&to=%d&step=5m&keys=router", base, base+600_000)},
-		{name: "events", path: fmt.Sprintf("/api/mndw/history/plug/outages/events?from=%d&to=%d", base-60_000, base+60_000)},
+		{name: "query", path: fmt.Sprintf("/api/mndw/history/plug/series/wan?from=%d&to=%d&step=1m", base-base%60_000, base-base%60_000+120_000)},
+		{name: "counter-query", path: fmt.Sprintf("/api/mndw/history/plug/series/traffic?from=%d&to=%d&step=5m&keys=router", base, base+600_000)},
+		{name: "events", path: fmt.Sprintf("/api/mndw/history/plug/series/outages/events?from=%d&to=%d", base-60_000, base+60_000)},
 		{name: "status", path: "/api/mndw/history/plug/status"},
 	}
 

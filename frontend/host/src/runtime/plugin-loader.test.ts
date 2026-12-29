@@ -407,6 +407,24 @@ describe('loadPlugins', () => {
     expect(h.acquireStylesheet).toHaveBeenCalledWith('/user-plugins/alpha/index.css?v=1.0.0', 'alpha', '1.0.0');
   });
 
+  it('requests the stylesheet of a plugin that declares one', async () => {
+    const h = harness([widget('alpha', {stylesheet: true})]);
+
+    await loadPlugins(h);
+
+    expect(h.acquireStylesheet).toHaveBeenCalledWith('/user-plugins/alpha/index.css?v=1.0.0', 'alpha', '1.0.0');
+  });
+
+  it('does not request a stylesheet for a plugin that has none, and still loads it', async () => {
+    const h = harness([widget('plain', {stylesheet: false})]);
+
+    await loadPlugins(h);
+
+    expect(h.acquireStylesheet).not.toHaveBeenCalled();
+    expect(h.importModule).toHaveBeenCalledWith('/user-plugins/plain/index.js?v=1.0.0');
+    expect(getPluginLoadState('plain')).toMatchObject({runnable: true, status: 'loaded'});
+  });
+
   it('version-qualifies plugin assets so updated bundles bypass browser cache', async () => {
     const h = harness([widget('alpha', {version: '1.2.3'})]);
 

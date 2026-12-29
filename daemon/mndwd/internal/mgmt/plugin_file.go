@@ -47,3 +47,23 @@ func readPluginFile(dir, path string, maxBytes int) ([]byte, error) {
 
 	return io.ReadAll(io.LimitReader(file, int64(maxBytes)+1))
 }
+
+// pluginHasFile reports whether a regular file, or its gzip sibling, exists in the plugin root. The host serves a
+// gzip-only file as the plain one, so the sibling counts.
+func pluginHasFile(dir, path string) bool {
+	for _, name := range []string{path, path + ".gz"} {
+		file, err := os.OpenInRoot(dir, filepath.FromSlash(name))
+		if err != nil {
+			continue
+		}
+
+		info, statErr := file.Stat()
+		closeErr := file.Close()
+
+		if statErr == nil && closeErr == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+
+	return false
+}

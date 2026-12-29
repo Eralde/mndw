@@ -100,6 +100,22 @@ func TestSPAFallbackForUnknownGet(t *testing.T) {
 	}
 }
 
+func TestMissingPluginAssetReturns404(t *testing.T) {
+	h, fdir, _ := setup(t)
+
+	if err := os.MkdirAll(filepath.Join(fdir, "plugins", "demo", "i18n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, target := range []string{"/plugins/demo/index.css", "/plugins/demo/i18n", "/user-plugins/myplugin/index.css"} {
+		rec := serve(h, http.MethodGet, target)
+
+		if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "<spa/>") {
+			t.Errorf("%s got %d %q, want 404 without the SPA page", target, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestNonGetUnknownReturns404(t *testing.T) {
 	h, _, _ := setup(t)
 	rec := serve(h, http.MethodPost, "/dashboard/settings")
@@ -1234,7 +1250,7 @@ func TestPrecompressedGateAndRoutingRulesStillApply(t *testing.T) {
 	for _, target := range []string{"/plugins/on/x.js", "/plugins/on/y.js"} {
 		rec := serveWith(h, http.MethodGet, target, map[string]string{"Accept-Encoding": "gzip"})
 
-		if rec.Header().Get("Content-Encoding") != "" || rec.Body.String() != "<spa/>" {
+		if rec.Header().Get("Content-Encoding") != "" || rec.Code != http.StatusNotFound {
 			t.Fatalf("%s followed a .gz symlink out of its plugin: %d %v %q", target, rec.Code, rec.Header(), rec.Body.String())
 		}
 	}

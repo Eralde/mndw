@@ -253,6 +253,14 @@ func (h *Handler) serveStatic(writer http.ResponseWriter, request *http.Request)
 	}
 
 	if err != nil && gz == "" || err == nil && info.IsDir() {
+		// A file under a plugin's asset path is a request for that file, not an app route: answering it with
+		// the SPA page made a browser parse HTML as CSS or JavaScript and log a misleading error.
+		if pluginPath != "" {
+			http.NotFound(writer, request)
+
+			return
+		}
+
 		h.serveIndex(writer, request)
 
 		return

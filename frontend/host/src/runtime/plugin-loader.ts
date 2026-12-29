@@ -206,18 +206,25 @@ async function loadOne(
       return {loaded: false};
     }
 
-    stylesheetLease = deps.acquireStylesheet(assetUrl('index.css'), entry.name, revision);
-    abortStylesheetLoad = (): void => stylesheetLease?.release();
-    signal.addEventListener('abort', abortStylesheetLoad, {once: true});
+    // A plugin without a stylesheet must not request one: the server has no such file and the browser logs the
+    // failed request. Only an explicit `false` skips it; an entry without the field comes from a daemon that does
+    // not report it, and keeps asking.
+    if (entry.stylesheet !== false) {
+      const lease = deps.acquireStylesheet(assetUrl('index.css'), entry.name, revision);
 
-    if (signal.aborted) {
-      abortStylesheetLoad();
-    }
+      stylesheetLease = lease;
+      abortStylesheetLoad = (): void => lease.release();
+      signal.addEventListener('abort', abortStylesheetLoad, {once: true});
 
-    await stylesheetLease.loaded;
+      if (signal.aborted) {
+        abortStylesheetLoad();
+      }
 
-    if (!isCurrent() || signal.aborted) {
-      return {loaded: false};
+      await lease.loaded;
+
+      if (!isCurrent() || signal.aborted) {
+        return {loaded: false};
+      }
     }
 
     const module = await deps.importModule(assetUrl(entry.entry));

@@ -40,6 +40,43 @@ describe('catalog row model', () => {
     expect(model(name)).toMatchObject({action, actionLabel, note});
   });
 
+  it.each(['sample-current', 'sample-page', 'sample-file', 'sample-widget'])(
+    'says that %s waits for the approval and offers no install while it does',
+    (name) => {
+      const plugin = catalog.plugins.find((candidate) => candidate.name === name);
+
+      if (plugin === undefined) {
+        throw new Error(`no ${name} in the catalog fixture`);
+      }
+
+      expect(catalogRowModel(plugin, 'en', new Set([name]))).toMatchObject({
+        action: 'installed',
+        actionLabel: {key: 'settings.plugin-manager.runtime-state-not-approved'},
+        note: undefined,
+      });
+      expect(catalogRowModel(plugin, 'en', new Set(['another-plugin'])).actionLabel).toEqual(model(name).actionLabel);
+    },
+  );
+
+  it('leaves a builtin row as it is even if the name is in the waiting set', () => {
+    const plugin = catalog.plugins.find((candidate) => candidate.name === 'sample-builtin');
+
+    if (plugin === undefined) {
+      throw new Error('no sample-builtin in the catalog fixture');
+    }
+
+    expect(catalogRowModel(plugin, 'en', new Set(['sample-builtin'])).note)
+      .toEqual({key: `${KEY}.reason-builtin`});
+  });
+
+  it('passes the waiting set to every row of the list', () => {
+    const rows = catalogRows(catalog.plugins, 'en', '', new Set(['sample-current']));
+
+    expect(rows.find((row) => row.plugin.name === 'sample-current')?.actionLabel)
+      .toEqual({key: 'settings.plugin-manager.runtime-state-not-approved'});
+    expect(rows.find((row) => row.plugin.name === 'sample-widget')?.actionLabel).toEqual({key: `${KEY}.install`});
+  });
+
   it('marks the plugins that bring a backend program, and no archive is not one', () => {
     expect(model('sample-backend').hasBackend).toBe(true);
     expect(model('sample-widget').hasBackend).toBe(false);

@@ -14,12 +14,10 @@ import (
 	"syscall"
 	"time"
 
-	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
 	"mndwd/internal/pluginrename"
-	"mndwd/internal/registry"
 	"mndwd/internal/state"
 )
 
@@ -198,27 +196,20 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 
 	stagingPath := filepath.Join(h.stagingDir, name)
 	activePath := filepath.Join(h.userPluginsDir, name)
-	intent := backend.IntentRun
-	approval := state.ApprovalApproved
-	enabled := true
-	status := http.StatusCreated
-	auditDetail := "no backend — installed without approval"
-	auditAction := "install"
+	// A first install always waits for the person's confirmation, with or without a backend: the plugin's page runs
+	// in the dashboard with the same access to the device as the person. Nothing of it is moved to the plugin folder,
+	// so nothing of it is served or loaded until the approval.
+	auditDetail := "no backend — awaiting approval"
 
 	if m.Backend.Kind != manifest.BackendKindNone {
-		intent = backend.IntentStop
-		approval = state.ApprovalPending
-		enabled = false
-		status = http.StatusAccepted
 		auditDetail = "backend declared — awaiting approval"
-		auditAction = "upload"
 	}
 
 	auditDetail = origin.auditDetail(auditDetail)
 
 	var installedAt time.Time
 
-	lifecycleErr := h.runtime.ExecuteLifecycle(name, backend.OpInstalling, intent,
+	lifecycleErr := h.runtime.ExecuteLifecycle(name, backend.OpInstalling, backend.IntentStop,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
 			if err := stillCurrent(ctx, ctrl); err != nil {
 				return err
@@ -255,58 +246,20 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 				}
 			}
 
-			installed := false
-
-			if approval == state.ApprovalApproved {
-				if err := moveDir(stagingPath, activePath); err != nil {
-					h.restoreUploadFiles(activePath, backupPath, backedUp)
-
-					return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to install plugin")
-				}
-
-				installed = true
-			}
-
-			record := newRecord(m, manifestBytes, approval, enabled, origin)
+			record := newRecord(m, manifestBytes, origin)
 			installedAt = record.InstalledAt
 			record.RemovalPending = false
-
-			if installed {
-				record.ActiveVersion = m.Version
-				record.ActiveVersionDir = activePath
-			}
 
 			if err := h.store.Mutate(func(st *state.State) error {
 				st.Plugins[name] = record
 
-				st.AppendAudit(auditAction, name, auditDetail)
+				st.AppendAudit("upload", name, auditDetail)
 
 				return nil
 			}); err != nil {
 				h.restoreUploadFiles(activePath, backupPath, backedUp)
 
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record plugin state")
-			}
-
-			if installed {
-				h.events.publish("plugin.installed", func(publisher ManagementEventPublisher) error {
-					return publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: name, Version: m.Version})
-				})
-			}
-
-			if installed {
-				desired := &registry.Plugin{
-					Name: name, Dir: activePath, Manifest: m, Source: origin.source,
-					Approval: state.ApprovalApproved, Enabled: true,
-				}
-
-				if err := ctrl.StartPlugin(desired); err != nil {
-					_ = h.restoreUploadRecord(name, previous, hadPrevious)
-
-					h.restoreUploadFiles(activePath, backupPath, backedUp)
-
-					return err
-				}
 			}
 
 			// The install replaces the name's owner. A service record left by a deleted version (or by a version the
@@ -340,13 +293,7 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 
 	h.logger.Info("plugin upload completed", "plugin", name, "backend", m.Backend.Kind != manifest.BackendKindNone)
 
-	pluginDir := activePath
-
-	if approval == state.ApprovalPending {
-		pluginDir = stagingPath
-	}
-
-	httpx.WriteJSON(w, h.logger, status, h.entryFrom(m, origin.source, approval, enabled, pluginDir, installedAt))
+	httpx.WriteJSON(w, h.logger, http.StatusAccepted, h.entryFrom(m, origin.source, state.ApprovalPending, false, stagingPath, installedAt))
 }
 
 // ensureNameFree rejects reserved historical names, pending first-install records, and names that shadow a builtin.
@@ -388,16 +335,16 @@ func (h *pluginsAPI) restoreUploadRecord(name string, previous *state.Plugin, ha
 	})
 }
 
-// newRecord creates the durable state record for an installed plugin.
-func newRecord(m *manifest.Manifest, manifestBytes []byte, approval state.Approval, enabled bool, origin installOrigin) *state.Plugin {
+// newRecord creates the durable state record of a first install: waiting for the person and not enabled.
+func newRecord(m *manifest.Manifest, manifestBytes []byte, origin installOrigin) *state.Plugin {
 	return &state.Plugin{
 		Name:             m.Name,
 		Source:           origin.source,
 		Type:             string(m.Type),
 		Version:          m.Version,
 		Label:            m.Label,
-		Approval:         approval,
-		Enabled:          enabled,
+		Approval:         state.ApprovalPending,
+		Enabled:          false,
 		Manifest:         slices.Clone(manifestBytes),
 		InstalledAt:      time.Now().UTC(),
 		InstalledVersion: m.Version,

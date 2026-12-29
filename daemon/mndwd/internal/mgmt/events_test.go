@@ -69,24 +69,26 @@ func TestManagementLogsAndIgnoresTypedPublishFailure(t *testing.T) {
 
 	t.Cleanup(srv.Close)
 
-	response := upload(t, srv, makeZip(t, map[string]string{
+	uploadPending(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
 		"index.js":      "export {}",
-	}))
-
-	defer response.Body.Close()
-
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("install status = %d, want %d", response.StatusCode, http.StatusCreated)
-	}
-
-	if _, ok := store.Get("hello"); !ok {
-		t.Fatal("plugin install was rolled back after event publish failure")
-	}
+	}), "hello")
 
 	publisher := cfg.EventPublisher.(*failingManagementEventPublisher)
 
-	if len(publisher.calls) != 1 || publisher.calls[0] != "plugin.installed" {
+	if len(publisher.calls) != 0 {
+		t.Fatalf("an upload that waits for the confirmation published %#v", publisher.calls)
+	}
+
+	approveName(t, srv, "hello")
+
+	record, ok := store.Get("hello")
+
+	if !ok || record.Approval != state.ApprovalApproved {
+		t.Fatalf("approval was rolled back after event publish failure: %+v", record)
+	}
+
+	if len(publisher.calls) != 2 || publisher.calls[0] != "plugin.installed" || publisher.calls[1] != "plugin.approved" {
 		t.Fatalf("published calls = %#v", publisher.calls)
 	}
 }

@@ -124,6 +124,10 @@ let installed = $derived.by(() => {
 let pending = $derived.by(() => {
   return plugins.filter((plugin) => plugin.approval === 'pending' || plugin.pendingUpdate !== undefined);
 });
+// The catalog row of a plugin in this set does not say "Installed": the plugin has not been approved, so it does not run.
+let waitingForApproval = $derived.by(() => {
+  return new Set(plugins.filter((plugin) => plugin.approval === 'pending').map((plugin) => plugin.name));
+});
 
 interface BackendRow {
   name: string;
@@ -986,6 +990,7 @@ onMount(() => {
       busy={uploadBusy || updateAllOpen}
       onInstall={installFromCatalog}
       onChecked={() => void refresh({reloadCatalog: false})}
+      waiting={waitingForApproval}
     />
 
     {#if loading}

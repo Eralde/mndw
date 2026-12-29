@@ -62,8 +62,8 @@ func TestUploadMatchingRepositoryArchiveIsRecognized(t *testing.T) {
 
 	defer closeResponseBody(t, response.Body)
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", response.StatusCode)
 	}
 
 	var entry ListEntry
@@ -93,8 +93,8 @@ func TestUploadWithDifferentBytesRemainsUpload(t *testing.T) {
 
 	defer closeResponseBody(t, response.Body)
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", response.StatusCode)
 	}
 
 	record, exists := store.Get("hello")
@@ -113,8 +113,8 @@ func TestUploadMatchingYankedRepositoryArchiveRemainsUpload(t *testing.T) {
 
 	defer closeResponseBody(t, response.Body)
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", response.StatusCode)
 	}
 
 	record, exists := store.Get("hello")
@@ -134,8 +134,8 @@ func TestUploadMatchingAnyTargetRepositoryArchiveIsRecognized(t *testing.T) {
 
 	defer closeResponseBody(t, response.Body)
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", response.StatusCode)
 	}
 
 	record, exists := store.Get("hello")
@@ -155,8 +155,8 @@ func TestUploadMatchingOtherTargetRepositoryArchiveRemainsUpload(t *testing.T) {
 
 	defer closeResponseBody(t, response.Body)
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", response.StatusCode)
 	}
 
 	record, exists := store.Get("hello")
@@ -186,8 +186,8 @@ func TestUploadWithIndexedManifestMismatchRemainsUpload(t *testing.T) {
 
 	defer closeResponseBody(t, response.Body)
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", response.StatusCode)
 	}
 
 	record, exists := store.Get("hello")
@@ -206,8 +206,8 @@ func TestUploadWithInactiveRepositoryKeyRemainsUpload(t *testing.T) {
 
 	defer closeResponseBody(t, response.Body)
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", response.StatusCode)
 	}
 
 	record, exists := store.Get("hello")
@@ -225,8 +225,8 @@ func TestUploadWithoutRepositoryIndexRemainsUpload(t *testing.T) {
 
 	defer closeResponseBody(t, response.Body)
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", response.StatusCode)
 	}
 
 	record, exists := store.Get("hello")
@@ -358,8 +358,8 @@ func TestRecognizedUploadAuditNamesRepositoryArchive(t *testing.T) {
 
 	defer closeResponseBody(t, response.Body)
 
-	if response.StatusCode != http.StatusCreated {
-		t.Fatalf("upload status = %d, want 201", response.StatusCode)
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("upload status = %d, want 202", response.StatusCode)
 	}
 
 	audit := store.Snapshot().Audit

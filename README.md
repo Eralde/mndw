@@ -47,8 +47,8 @@ Start with the [plugin author site](https://eralde.github.io/mndw/), including t
 [CLI reference](https://eralde.github.io/mndw/reference/cli), and
 [SDK API reference](https://eralde.github.io/mndw/api/sdk).
 
-Plugins can declare `exec` backends for request-scoped commands or `service` backends for long-running processes;
-backends need approval before they run. See the
+Plugins can declare `exec` backends for request-scoped commands or `service` backends for long-running processes.
+A new plugin, with or without a backend, needs your approval before it runs. See the
 [shell backend guide](https://eralde.github.io/mndw/guides/shell-backend) and the
 [service backend guide](https://eralde.github.io/mndw/guides/service-backend).
 

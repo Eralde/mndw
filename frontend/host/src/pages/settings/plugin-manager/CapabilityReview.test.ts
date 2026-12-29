@@ -166,6 +166,29 @@ describe('CapabilityReview capability summary', () => {
     void unmount(component);
   });
 
+  it('shows only the origin and the capabilities for a plugin without a backend', () => {
+    const {component, target} = mountReview({
+      ...baseEntry,
+      source: 'registry',
+      origin: {keyId: '0123456789abcdef', authorId: 'a-7k2m9x', authorName: 'Ada', sha256: 'a'.repeat(64)},
+      capabilities: ['events:wan', 'persistent-rci-session:write'],
+    });
+
+    expect(target.textContent).toContain('events:wan');
+    expect(target.textContent).toContain('persistent-rci-session:write');
+    expect(target.querySelector('.mndw-cap__origin')).not.toBeNull();
+
+    for (const section of ['kind', 'runtime', 'script', 'host', 'exec', 'events']) {
+      expect(target.querySelector(`.mndw-cap__${section}`), section).toBeNull();
+    }
+
+    for (const heading of ['Installs packages', 'Service arguments', 'Routes', 'Public routes', 'Host services']) {
+      expect(target.textContent).not.toContain(heading);
+    }
+
+    void unmount(component);
+  });
+
   it('renders an SDK compatibility warning from the plugin lock', () => {
     const {component, target} = mountReview({
       ...baseEntry,

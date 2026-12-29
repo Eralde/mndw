@@ -826,6 +826,27 @@ describe('loadPlugins', () => {
       .toMatchObject({'manifest.label': 'Translated'});
   });
 
+  it('loads a plugin without a backend only when its approval arrives in a later list, not when it is only pending', async () => {
+    // The list marks it enabled as well, so only the approval keeps it from loading.
+    const pending = widget('waiting', {approval: 'pending', enabled: true});
+    const h = harness([pending]);
+
+    await loadPlugins(h);
+    await syncPlugins([pending]);
+
+    expect(h.importModule).not.toHaveBeenCalled();
+    expect(pluginRegistry.get('waiting')).toBeUndefined();
+    expect(getPluginLoadState('waiting')?.runnable).not.toBe(true);
+
+    await syncPlugins([widget('waiting')]);
+
+    await vi.waitFor(() => {
+      expect(getPluginLoadState('waiting')).toMatchObject({runnable: true, status: 'loaded'});
+    });
+
+    expect(pluginRegistry.get('waiting')).toBeDefined();
+  });
+
   it('asks for the catalog again when a plugin becomes runnable after its catalog failed', async () => {
     const entry = widget('flaky', {i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json'}}});
     let online = false;

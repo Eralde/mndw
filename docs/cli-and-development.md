@@ -127,8 +127,8 @@ examples live in the [mndw-examples repository](https://github.com/Eralde/mndw-e
 [release page](https://github.com/Eralde/mndw-examples/releases). Examples with
 `mndw.backendBuildScript` and `mndw.backend` produce one target-labelled archive for each of
 `aarch64`, `mips`, and `mipsel`; examples without a backend produce one archive.
-Backend archives contain target-specific binaries and follow upload → approval
-→ activation.
+Backend archives contain target-specific binaries. Every archive follows upload → approval;
+a backend is activated after it.
 
 ## Author loop
 
@@ -143,4 +143,4 @@ pnpm --filter @mndw/cli exec mndw zip hello
 ```
 
 The resulting zip can be uploaded through the host's management UI or the
-daemon management API. A backend zip remains staged until approval.
+daemon management API. Every new zip, with or without a backend, remains staged until approval.

@@ -478,6 +478,34 @@
       }
     },
     {
+      "name": "kappa-static",
+      "type": "widget",
+      "version": "1.0.0",
+      "label": "Kappa",
+      "entry": "index.js",
+      "stylesheet": false,
+      "source": "upload",
+      "approval": "pending",
+      "enabled": false,
+      "installedAt": "2026-09-01T09:30:00Z",
+      "capabilities": [
+        "events:wan"
+      ],
+      "size": {
+        "w": 4,
+        "h": 3
+      },
+      "backend": {
+        "routes": {}
+      },
+      "lock": {
+        "sdkVersion": "1.4.0",
+        "sharedDependencies": {
+          "rxjs": "7.8.2"
+        }
+      }
+    },
+    {
       "name": "temperature-widget",
       "type": "widget",
       "version": "0.1.0",

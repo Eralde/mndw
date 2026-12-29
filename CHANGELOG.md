@@ -126,6 +126,8 @@ A part with nothing in it is left out.
   listed with the reason and can be deleted. It also no longer blocks removing the packages of other plugins.
 - The empty dashboard now says what widgets are and has a large Add widget button. It no longer appears for a moment
   while the plugin list loads again.
+- A new plugin without a backend now waits for your confirmation before it runs, like a plugin with a backend. This also
+  holds for plugins from the catalog. Plugins that are already installed keep working.
 
 ### For plugin authors
 

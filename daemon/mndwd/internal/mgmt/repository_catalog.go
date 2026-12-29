@@ -114,7 +114,11 @@ func (h *pluginsAPI) buildRepositoryCatalog(index *pluginrepo.Index, status plug
 		chosen := candidates[0]
 		updateAvailable := false
 
-		if installState == "installed" && installedSemver(installedVersion) {
+		// A first install that still waits for the confirmation cannot be updated: the name is taken until the person
+		// approves or denies it, and an install of the same name would be refused as a duplicate.
+		waiting := snapshot.Plugins[catalogPlugin.Name] != nil && snapshot.Plugins[catalogPlugin.Name].Approval != state.ApprovalApproved
+
+		if installState == "installed" && !waiting && installedSemver(installedVersion) {
 			updateAvailable = compareSemver(chosen.version.Version, *installedVersion) > 0
 		}
 

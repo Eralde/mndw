@@ -46,6 +46,17 @@ describe('management wire contract', () => {
     expect(decodeMgmtRefused(fixture)).toEqual(fixture.refused);
   });
 
+  it('decodes a first install without a backend as pending, not enabled, and without any backend field', () => {
+    const fixture = readFixture('list.json') as {plugins: unknown[]};
+    const waiting = decodeMgmtList(fixture).find((entry) => entry.name === 'kappa-static');
+
+    expect(waiting).toMatchObject({approval: 'pending', enabled: false, capabilities: ['events:wan']});
+    expect(waiting?.review).toBeUndefined();
+    expect(waiting?.runtime).toBeUndefined();
+    expect(waiting?.backend).toEqual({routes: {}});
+    expect(waiting?.pendingUpdate).toBeUndefined();
+  });
+
   it('names what an incompatible hosted plugin lacks', () => {
     const fixture = readFixture('list.json') as {plugins: unknown[]};
     const hosted = decodeMgmtList(fixture).find((entry) => entry.backend.runtime === 'embedded-lua');

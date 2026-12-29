@@ -182,7 +182,7 @@ describe('BackendApprovalModal', () => {
       expect(text()).toContain('Network Tools declares a backend. Review its capabilities before approving.');
       expect(warningParagraphs()).toEqual([
         'Plugins run with full access.',
-        'A plugin page runs in this dashboard and can call the router API; if it has a backend, that backend runs on the router as root.',
+        'A plugin page runs in this dashboard and can call the device API; if it has a backend, that backend runs on the device as root.',
         'Manifest capabilities describe what the plugin asks for; they are not a sandbox. Install plugins only from authors you trust.',
       ]);
       expect(text()).toContain('Deny');
@@ -196,7 +196,7 @@ describe('BackendApprovalModal', () => {
       );
       expect(warningParagraphs()).toEqual([
         'Плагины работают с полным доступом.',
-        'Страница плагина работает внутри mndw и может вызывать API роутера; если у плагина есть серверная часть, она запускается на роутере с правами root.',
+        'Страница плагина работает внутри mndw и может вызывать API устройства; если у плагина есть серверная часть, она запускается на устройстве с правами root.',
         'Доступы в манифесте описывают запросы плагина, но не изолируют его. Устанавливайте плагины только от авторов, которым доверяете.',
       ]);
       expect(text()).toContain('Отклонить');
@@ -251,6 +251,84 @@ describe('BackendApprovalModal', () => {
     controller.abort();
 
     expect(close).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('BackendApprovalModal for a plugin without a backend', () => {
+  const withoutBackend: PluginListEntry = {
+    ...entry,
+    name: 'clock-face',
+    label: 'Clock face',
+    names: {en: {label: 'Clock face'}, ru: {label: 'Циферблат'}},
+    capabilities: ['events:wan'],
+    backend: {routes: {}},
+  };
+
+  beforeAll(() => {
+    defineMndwUi();
+  });
+
+  afterEach(() => {
+    document.body.innerHTML = '';
+  });
+
+  it('shows the warning and the capabilities, and does not say the plugin declares a backend', () => {
+    const {component, target} = mountModal(vi.fn(), withoutBackend);
+    const text = target.textContent?.replace(/\s+/g, ' ') ?? '';
+
+    expect(text).toContain('Clock face wants to run in mndw. Review what it asks for before approving.');
+    expect(text).toContain('Plugins run with full access.');
+    expect(text).toContain('events:wan');
+    expect(target.querySelector('.mndw-approval__declaration')?.textContent).not.toMatch(/backend/i);
+    expect(target.querySelector('.mndw-cap__kind')).toBeNull();
+    expect(target.querySelector('.mndw-cap__runtime')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('keeps the backend wording for a plugin that declares one', () => {
+    const {component, target} = mountModal(vi.fn(), {...withoutBackend, review: {kind: 'exec'}});
+
+    expect(target.textContent).toContain('Clock face declares a backend');
+
+    void unmount(component);
+  });
+
+  it('names the plugin in the title in both languages, without "backend"', async () => {
+    openHostModal.mockReturnValue({closed: Promise.resolve({result: undefined}), close: vi.fn()});
+
+    try {
+      await openApprovalModal(services, withoutBackend);
+      expect(openHostModal).toHaveBeenLastCalledWith(
+        expect.anything(),
+        BackendApprovalModal,
+        expect.objectContaining({title: 'Approve “Clock face”'}),
+      );
+
+      await services.locale.setLocale('ru');
+      await openApprovalModal(services, withoutBackend);
+      expect(openHostModal).toHaveBeenLastCalledWith(
+        expect.anything(),
+        BackendApprovalModal,
+        expect.objectContaining({title: 'Подтвердить «Циферблат»'}),
+      );
+    } finally {
+      await services.locale.setLocale('en');
+      openHostModal.mockReset();
+    }
+  });
+
+  it('returns the decision of the buttons', () => {
+    const close = vi.fn();
+    const {component, target} = mountModal(close, withoutBackend);
+
+    target.querySelector<HTMLButtonElement>('.mndw-approval__approve')?.click();
+    expect(close).toHaveBeenLastCalledWith('approve');
+
+    target.querySelector<HTMLButtonElement>('.mndw-approval__deny')?.click();
+    expect(close).toHaveBeenLastCalledWith('deny');
+
+    void unmount(component);
   });
 });
 

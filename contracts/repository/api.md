@@ -207,9 +207,10 @@ copy exists. It downloads the archive (at most the declared size and 10 MiB; the
 the host sets no deadline), checks size and SHA-256, checks that the archive's `manifest.json` has the requested name
 and version and equals the index's manifest, then passes the archive through the existing install pipeline with origin
 `registry`. A plugin installed from a file (`installed-from-file`), another repository (`other-repository`), or at a
-lower installed version goes through the update staging path as with upload. HTTP 201 means installed without
-approval pending; HTTP 202 means a new backend or an update awaits approval. Both bodies are the management list
-entry.
+lower installed version goes through the update staging path as with upload. The daemon answers HTTP 202: a new plugin,
+with or without a backend, and an update await approval, and nothing of the plugin runs or is served until then. The
+body is the management list entry. (A daemon older than this rule answered 201 for a plugin without a backend that
+it installed at once; the host still reads 201 as installed.)
 
 | Code | HTTP | Meaning |
 | --- | --- | --- |

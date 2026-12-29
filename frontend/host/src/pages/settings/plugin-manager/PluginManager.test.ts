@@ -846,6 +846,79 @@ describe('PluginManager', () => {
     void unmount(component);
   });
 
+  describe('a plugin without a backend that waits for its first approval', () => {
+    const waiting = plugin({
+      name: 'clock-face',
+      label: 'Clock face',
+      approval: 'pending',
+      enabled: false,
+      capabilities: ['events:wan'],
+    });
+
+    it('is listed as pending with its capabilities, not as installed, and nothing of it is loaded', async () => {
+      const client = clientWith([plugin(), waiting]);
+      const {component, target} = await mountManager(client);
+
+      expect(target.querySelector('.mndw-pending')?.textContent).toContain('Clock face');
+      expect(target.querySelector('.mndw-pending')?.textContent).toContain('events:wan');
+      expect(target.querySelector('.mndw-pending .mndw-cap__kind')).toBeNull();
+      expect(target.querySelector('.mndw-installed')?.textContent).not.toContain('Clock face');
+
+      const listed = vi.mocked(syncPlugins).mock.calls.at(-1)?.[0] ?? [];
+
+      expect(listed.find((entry) => entry.name === 'clock-face')).toMatchObject({approval: 'pending', enabled: false});
+      expect(pluginRegistry.getAll().map((loaded) => loaded.entry.name)).not.toContain('clock-face');
+
+      void unmount(component);
+    });
+
+    it('appears among the installed plugins without a reload once it is approved', async () => {
+      const client = clientWith([plugin(), waiting]);
+      const approved = {...waiting, approval: 'approved', enabled: true} as PluginListEntry;
+
+      client.approvePlugin.mockImplementation(() => {
+        client.listPlugins.mockResolvedValue([plugin(), approved]);
+
+        return Promise.resolve(approved);
+      });
+
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toContainEqual(['clock-face']));
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed')?.textContent).toContain('Clock face'));
+
+      expect(target.querySelector('.mndw-pending')).toBeNull();
+      expect(target.querySelector('.mndw-reload')).toBeNull();
+      expect(vi.mocked(syncPlugins).mock.calls.at(-1)?.[0].find((entry) => entry.name === 'clock-face'))
+        .toMatchObject({approval: 'approved', enabled: true});
+
+      void unmount(component);
+    });
+
+    it('leaves nothing behind when it is denied', async () => {
+      const client = clientWith([plugin(), waiting]);
+
+      client.denyPlugin.mockImplementation(() => {
+        client.listPlugins.mockResolvedValue([plugin()]);
+
+        return Promise.resolve();
+      });
+
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLButtonElement>('.mndw-pending__deny')?.click();
+      flushSync();
+      target.querySelector<HTMLButtonElement>('.mndw-pending__confirm')?.click();
+      await vi.waitFor(() => expect(client.denyPlugin.mock.calls).toContainEqual(['clock-face']));
+      await vi.waitFor(() => expect(target.querySelector('.mndw-pending')).toBeNull());
+
+      expect(target.textContent).not.toContain('Clock face');
+
+      void unmount(component);
+    });
+  });
+
   it('approves a plugin and refreshes without offering reload', async () => {
     const client = clientWith([plugin({approval: 'pending', enabled: false})]);
     const {component, target} = await mountManager(client);
@@ -1051,6 +1124,40 @@ describe('PluginManager', () => {
       finish({plugins: [], refused: [refusedPlugin()]});
 
       await vi.waitFor(() => expect(target.querySelector('.mndw-refused')?.textContent).toContain('Old widget'));
+
+      void unmount(component);
+    });
+
+    it('does not let an older read that ends later replace the refused part of a newer read', async () => {
+      const client = clientWith([plugin()], [refusedPlugin()]);
+      const {component, target} = await mountManager(client);
+      let finishOlder: (value: Awaited<ReturnType<MgmtClient['listPluginsWithRefused']>>) => void = () => {};
+
+      // Let the reads the page makes when it opens end, so the two below are the only ones left.
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      client.listPluginsWithRefused.mockClear();
+
+      // The first shared list starts a read that stays open; the second one starts a read that ends at once.
+      client.listPluginsWithRefused.mockReturnValueOnce(new Promise((resolve) => (finishOlder = resolve)));
+      client.listPluginsWithRefused.mockResolvedValueOnce({
+        plugins: [plugin()],
+        refused: [refusedPlugin({name: 'newer-widget', label: 'Newer widget'})],
+      });
+
+      applyPluginListSnapshot([plugin()]);
+      flushSync();
+      await vi.waitFor(() => expect(client.listPluginsWithRefused.mock.calls).toHaveLength(1));
+      applyPluginListSnapshot([plugin({version: '1.0.1'})]);
+      flushSync();
+      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')?.textContent).toContain('Newer widget'));
+
+      finishOlder({plugins: [plugin()], refused: [refusedPlugin({name: 'stale-widget', label: 'Stale widget'})]});
+      await Promise.resolve();
+      await Promise.resolve();
+      flushSync();
+
+      expect(target.querySelector('.mndw-refused')?.textContent).toContain('Newer widget');
+      expect(target.querySelector('.mndw-refused')?.textContent).not.toContain('Stale widget');
 
       void unmount(component);
     });
@@ -2445,6 +2552,56 @@ describe('PluginManager', () => {
       await vi.waitFor(() => expect(client.getRepositoryCatalog.mock.calls.length).toBeGreaterThan(0));
 
       expect(client.refreshRepository.mock.calls).toHaveLength(1);
+
+      void unmount(component);
+    });
+
+    it('asks for the approval after an install of a plugin without a backend, and says nothing of it running before', async () => {
+      const client = clientWith([plugin()]);
+      const fresh = plugin({name: 'sample-widget', label: 'Sample widget', approval: 'pending', enabled: false});
+      const approved = {...fresh, approval: 'approved', enabled: true} as PluginListEntry;
+
+      client.installFromRepository.mockResolvedValue({status: 'pending', entry: fresh});
+      client.approvePlugin.mockImplementation(() => {
+        client.listPlugins.mockResolvedValue([plugin(), approved]);
+
+        return Promise.resolve(approved);
+      });
+
+      const {component, target} = await mountWithCatalog(client, ['sample-widget']);
+
+      client.listPlugins.mockResolvedValue([plugin(), fresh]);
+      installButton(target, 'sample-widget').click();
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval__approve')).not.toBeNull());
+
+      expect(client.approvePlugin.mock.calls).toHaveLength(0);
+      expect(toast.toasts.map((item) => item.message).join(' ')).not.toContain('Installed');
+      expect(target.querySelector('.mndw-installed')?.textContent).not.toContain('Sample widget');
+
+      // The focus trap takes the dialog a frame after it opens.
+      await nextFrame();
+      await nextFrame();
+      document.querySelector<HTMLElement>('.mndw-approval__approve')?.click();
+
+      await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toContainEqual(['sample-widget']));
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed')?.textContent).toContain('Sample widget'));
+
+      expect(target.querySelector('.mndw-reload')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('shows a plugin that was installed and not yet approved as waiting, with no install button', async () => {
+      const client = clientWith([
+        plugin(),
+        plugin({name: 'sample-widget', label: 'Sample widget', approval: 'pending', enabled: false}),
+      ]);
+      const {component, target} = await mountWithCatalog(client, ['sample-widget']);
+      const row = target.querySelector('.mndw-catalog [data-name="sample-widget"]');
+
+      expect(row?.textContent).toContain('Awaiting approval');
+      expect(row?.querySelector('.mndw-catalog__install')).toBeNull();
+      expect(row?.textContent).not.toContain('Installed');
 
       void unmount(component);
     });

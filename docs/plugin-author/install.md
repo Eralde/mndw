@@ -79,8 +79,10 @@ has a `remove` handler in its backend is not cleaned up, and `opkg remove mndw` 
 
 ## Install your own plugin
 
-From your plugins project, run `npx mndw zip hello-widget` on the plugin folder, then upload the ZIP through plugin management in the dashboard. A plugin
-with a backend must be approved before it can run; a plugin without a backend installs directly. See
+From your plugins project, run `npx mndw zip hello-widget` on the plugin folder, then upload the ZIP through plugin management in the dashboard. A new plugin waits for
+your confirmation before it runs, with or without a backend: the dialog shows what it asks for, and nothing of it is served
+or loaded until you press **Approve**. **Deny** removes it. A plugin with a backend also shows its backend settings in that
+dialog. A plugin that was already installed without a backend before this rule stays approved and enabled. See
 [Validation and packaging](/guides/validation-and-packaging) for how to prepare the ZIP.
 
 ## Install plugins from the catalog
@@ -121,9 +123,11 @@ whose action is not **Installed** also shows **Installed version: {version}**.
 Clicking an install button shows a spinner labeled **Downloading and checking the plugin…** while the daemon
 downloads the archive, checks its size and SHA-256 against the signed catalog, checks the manifest name and version
 inside it and that its manifest matches the index, and then handles the archive like an uploaded ZIP. A plugin
-without a backend installs directly and appears in **Installed plugins** with the **From repository** tag. A plugin
-with a backend, and every update or replacement, opens the approval dialog: for a new backend, review
-**Capabilities** and press **Approve** or **Deny**; for an update, review **What changed** and press
+is handled like an uploaded file: it waits for your confirmation, and clicking **Install** does not count as one. The row
+shows **Awaiting approval** until you decide. Every new plugin, with or without a backend, and every update or
+replacement, opens the approval dialog: for a new plugin, review **Capabilities** (and the backend settings of a plugin
+with a backend) and press **Approve** or **Deny**; after **Approve** the plugin appears in **Installed plugins** with the
+**From repository** tag; for an update, review **What changed** and press
 **Approve update** (or **Update** when no approval is needed) or **Decline**. An update keeps the installed version
 running until you approve it. If an install fails, the reason appears under the row and the catalog stays.
 

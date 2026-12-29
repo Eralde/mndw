@@ -35,6 +35,16 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 		Name: name, Dir: installPath, Manifest: m, Source: p.Source,
 		Approval: state.ApprovalApproved, Enabled: true,
 	}
+	// A plugin without a backend has nothing to install or start: the approval only moves its files into the plugin
+	// folder and records the decision, and the audit and an error say so.
+	approvedDetail := "plugin approved"
+	failureText := "plugin activation failed"
+
+	if m.Backend.Kind != manifest.BackendKindNone {
+		approvedDetail = "backend approved and activated"
+		failureText = "backend activation failed"
+	}
+
 	err = h.runtime.ExecuteLifecycle(name, backend.OpInstalling, backend.IntentRun,
 		func(ctx context.Context, ctrl backend.LifecycleControl) error {
 			if apiErr := h.installDeps(ctx, m); apiErr != nil {
@@ -59,10 +69,12 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				return apiErr
 			}
 
-			if startErr := ctrl.StartPlugin(desired); startErr != nil {
-				h.rollbackInstall(name, installPath, stagingPath)
+			if m.Backend.Kind != manifest.BackendKindNone {
+				if startErr := ctrl.StartPlugin(desired); startErr != nil {
+					h.rollbackInstall(name, installPath, stagingPath)
 
-				return startErr
+					return startErr
+				}
 			}
 
 			if currentErr := stillCurrent(ctx, ctrl); currentErr != nil {
@@ -86,7 +98,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				rec.ActiveVersion = m.Version
 				rec.ActiveVersionDir = installPath
 
-				st.AppendAudit("approve", name, "backend approved and activated")
+				st.AppendAudit("approve", name, approvedDetail)
 
 				return nil
 			}); mutateErr != nil {
@@ -109,7 +121,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 			return nil
 		})
 	if err != nil {
-		return nil, h.lifecycleError(name, "approve", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, "backend activation failed")
+		return nil, h.lifecycleError(name, "approve", err, http.StatusBadGateway, httpx.CodeBackendUnavailable, failureText)
 	}
 
 	return m, nil

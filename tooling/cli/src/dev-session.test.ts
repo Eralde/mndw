@@ -84,6 +84,28 @@ describe('development session configuration', () => {
     expect(sessionConfig.env).toEqual(originalEnv);
   });
 
+  // A plugin under development reaches the daemon as one of its builtins, which are approved and enabled with no
+  // confirmation. The first install of an uploaded plugin waits for the person; a development session never uploads.
+  it('hands the plugin to the daemon as a builtin and never as an upload that waits for a confirmation', () => {
+    const args = buildDevDaemonArgs(config());
+
+    expect(args.slice(args.indexOf('--builtin-plugins-dir'), args.indexOf('--builtin-plugins-dir') + 2))
+      .toEqual(['--builtin-plugins-dir', '/builtin']);
+    expect(args.join(' ')).not.toMatch(/upload|approv/i);
+    expect(buildDevHostEnv(config(), '/sentinel').MNDW_BUILTIN_PLUGINS_DIR).toBe('/builtin');
+  });
+
+  it('asks the daemon only for the list while it waits for the plugin, with no upload or approval', async () => {
+    const fetchDaemon = vi.fn<typeof fetch>(() => Promise.resolve(response(() => ({plugins: [{name: 'sample'}]}))));
+
+    await waitForDevDaemon(
+      {baseUrl: 'http://daemon.test', signal: new AbortController().signal, isReady: () => true},
+      fetchDaemon,
+    );
+
+    expect(fetchDaemon.mock.calls.map(([url]) => String(url))).toEqual(['http://daemon.test/api/mgmt/list']);
+  });
+
   it('sets sandbox source path when adapter supplies one', () => {
     expect(buildDevHostEnv(config({sandboxPlugin: '/plugin'}), '/sentinel').MNDW_SANDBOX_PLUGIN).toBe('/plugin');
   });

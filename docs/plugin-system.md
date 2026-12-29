@@ -154,7 +154,8 @@ The host creates and removes UI instances. The daemon owns approval, route
 availability, backend process lifecycle, and access control. An approved shell
 backend runs with the daemon's privileges, so approval is the trust boundary.
 
-Uploaded backend plugins remain staged and non-executable until approval.
+Uploaded plugins, with or without a backend, remain staged until approval: nothing of them is served or loaded, and a
+backend stays non-executable.
 After approval, the daemon installs declared packages, validates and stages
 commands, starts compatible foreground services, and records the change in
 state. Command execution and service processes run with daemon/device

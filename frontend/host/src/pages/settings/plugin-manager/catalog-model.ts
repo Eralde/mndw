@@ -33,7 +33,13 @@ function textsFor(plugin: RepositoryCatalogPlugin, locale: string): {label: stri
 
 type ActionFields = Pick<CatalogRowModel, 'action' | 'actionLabel' | 'note' | 'noteTone'>;
 
-function actionFor(plugin: RepositoryCatalogPlugin): ActionFields {
+/**
+ * What a row says for a plugin that is installed but waits for the person's first approval: it is not running, so
+ * the row does not say "Installed", and an install of the same name would be refused as a duplicate.
+ */
+const WAITING_FOR_APPROVAL: CatalogMessage = {key: 'settings.plugin-manager.runtime-state-not-approved'};
+
+function actionFor(plugin: RepositoryCatalogPlugin, waiting: ReadonlySet<string>): ActionFields {
   const install: CatalogMessage = {key: `${KEY}.install`};
   const disabled = (reason: CatalogMessage): ActionFields => ({
     action: 'disabled',
@@ -44,6 +50,10 @@ function actionFor(plugin: RepositoryCatalogPlugin): ActionFields {
 
   if (plugin.installState === 'builtin') {
     return disabled({key: `${KEY}.reason-builtin`});
+  }
+
+  if (waiting.has(plugin.name)) {
+    return {action: 'installed', actionLabel: WAITING_FOR_APPROVAL, note: undefined, noteTone: 'muted'};
   }
 
   if (plugin.installState === 'installed' && !plugin.updateAvailable) {
@@ -103,27 +113,32 @@ function httpsHref(value: string): string | undefined {
 }
 
 /** One catalog row as the view draws it, for the interface language `locale`. */
-export function catalogRowModel(plugin: RepositoryCatalogPlugin, locale: string): CatalogRowModel {
+export function catalogRowModel(
+  plugin: RepositoryCatalogPlugin,
+  locale: string,
+  waiting: ReadonlySet<string> = new Set(),
+): CatalogRowModel {
   const {label, description} = textsFor(plugin, locale);
 
   return {
     plugin,
     label,
     description,
-    ...actionFor(plugin),
+    ...actionFor(plugin, waiting),
     hasBackend: plugin.archive !== null && plugin.archive.target !== 'any',
     sourceHref: httpsHref(plugin.source),
   };
 }
 
-/** The rows that match the search, by label, description, name and author. */
+/** The rows that match the search, by label, description, name and author. `waiting` names the plugins that wait for their first approval. */
 export function catalogRows(
   plugins: readonly RepositoryCatalogPlugin[],
   locale: string,
   query: string,
+  waiting: ReadonlySet<string> = new Set(),
 ): CatalogRowModel[] {
   return plugins
-    .map((plugin) => catalogRowModel(plugin, locale))
+    .map((plugin) => catalogRowModel(plugin, locale, waiting))
     .filter((row) =>
       matchesQuery(
         {

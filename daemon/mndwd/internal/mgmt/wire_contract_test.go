@@ -77,6 +77,10 @@ const goldenThetaUpdateManifest = `{"manifestVersion":1,"name":"theta-yanked","v
 // it from its record, with the reason, and offers no entry for it.
 const goldenIotaRefusedManifest = `{"manifestVersion":1,"name":"iota-refused","version":"1.0.0","type":"widget","label":"Iota manifest","entry":"index.js","size":{"w":4,"h":3},"futureField":true}`
 
+// kappa-static is a first install without a backend that waits for the person's confirmation: pending and not enabled,
+// with what it asks for in the capabilities and no review, runtime or backend routes.
+const goldenKappaStaticManifest = `{"manifestVersion":1,"name":"kappa-static","version":"1.0.0","type":"widget","label":"Kappa","entry":"index.js","size":{"w":4,"h":3},"capabilities":["events:wan"]}`
+
 // goldenRepositoryIndex is what the stored repository index offers the plugins seeded below: a newer version by
 // another author for alpha-page, and a fixed version for theta-yanked whose installed version is withdrawn.
 func goldenRepositoryIndex() *pluginrepo.Index {
@@ -247,6 +251,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 	seedGoldenPlugin(t, store, "eta-blocked", state.ApprovalApproved, true, goldenEtaBlockedManifest, installedAt)
 	seedGoldenPlugin(t, store, "theta-yanked", state.ApprovalApproved, true, goldenThetaYankedManifest, installedAt)
 	seedGoldenPlugin(t, store, "iota-refused", state.ApprovalApproved, true, goldenIotaRefusedManifest, installedAt)
+	seedGoldenPlugin(t, store, "kappa-static", state.ApprovalPending, false, goldenKappaStaticManifest, installedAt)
 
 	if err := store.Mutate(func(st *state.State) error {
 		plugin := st.Plugins["alpha-page"]
@@ -311,6 +316,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 	for _, pluginDir := range []string{
 		filepath.Join(cfg.UserPluginsDir, "alpha-page"),
 		filepath.Join(cfg.StagingDir, "gamma-exec"),
+		filepath.Join(cfg.StagingDir, "kappa-static"),
 	} {
 		if err := os.MkdirAll(pluginDir, 0o755); err != nil {
 			t.Fatalf("create golden plugin directory: %v", err)

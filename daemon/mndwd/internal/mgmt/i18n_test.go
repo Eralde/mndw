@@ -93,8 +93,8 @@ func TestUploadValidatesCatalogArchives(t *testing.T) {
 		{name: "non-object", wantStatus: http.StatusBadRequest},
 		{name: "non-string", wantStatus: http.StatusBadRequest},
 		{name: "missing-file", wantStatus: http.StatusBadRequest},
-		{name: "invalid-icu", wantStatus: http.StatusCreated},
-		{name: "key-parity-gap", wantStatus: http.StatusCreated},
+		{name: "invalid-icu", wantStatus: http.StatusAccepted},
+		{name: "key-parity-gap", wantStatus: http.StatusAccepted},
 	}
 
 	for _, test := range tests {
@@ -143,12 +143,11 @@ func TestCatalogArchiveErrorNamesDeclaredPath(t *testing.T) {
 
 func TestUploadRejectsInvalidUpdateCatalogBeforeFilesystemMutation(t *testing.T) {
 	srv, cfg := newTestServer(t)
-	initial := upload(t, srv, makeZip(t, map[string]string{
+
+	uploadAndApprove(t, srv, makeZip(t, map[string]string{
 		"manifest.json": noBackendManifest,
 		"index.js":      "old",
-	}))
-
-	initial.Body.Close()
+	}), "hello")
 
 	updateManifest := `{"manifestVersion":1,"name":"hello","version":"2.0.0","type":"widget","label":"Hello","entry":"index.js","size":{"w":4,"h":3},"i18n":{"defaultLocale":"en","locales":{"en":"i18n/en.json"}}}`
 	archive := makeZip(t, map[string]string{

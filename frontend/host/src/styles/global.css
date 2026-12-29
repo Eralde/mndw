@@ -112,8 +112,7 @@ h4 {
 }
 
 .mndw-header__brand {
-  color: var(--mndw-accent);
-  font-weight: var(--mndw-weight-semibold);
+  display: inline-flex;
 }
 
 .mndw-header__device {
@@ -305,6 +304,13 @@ h4 {
   }
 }
 
+/* On a narrow phone the mark alone keeps the room for the device name. The logo stays one named image. */
+@media (max-width: 480px) {
+  .mndw-header__brand > .mndw-logo > .mndw-logo__word {
+    display: none;
+  }
+}
+
 /* === Login === */
 
 .mndw-login {
@@ -344,8 +350,10 @@ h4 {
 }
 
 .mndw-login__title {
-  color: var(--mndw-accent);
-  text-align: center;
+  --mndw-logo-height: 2.5rem;
+
+  display: flex;
+  justify-content: center;
 }
 
 .mndw-login__hint {

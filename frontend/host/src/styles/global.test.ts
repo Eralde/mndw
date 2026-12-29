@@ -314,3 +314,11 @@ it('makes the header bar fit a 44px button on a touch screen', async () => {
   expect(Number(coarse?.[1]?.match(/--mndw-header-height:\s*([\d.]+)rem/u)?.[1])).toBeGreaterThanOrEqual(3.25);
   expect(coarse?.[2]).toContain('min-height: var(--mndw-header-height);');
 });
+
+it('hides only the word of the logo on a narrow phone', async () => {
+  const source = await readFile(globalCss, 'utf8');
+  const block = source.match(/@media \(max-width: 480px\) \{([\s\S]*?)\n\}/u)?.[1] ?? '';
+
+  expect(block).toMatch(/\.mndw-header__brand > \.mndw-logo > \.mndw-logo__word\s*\{\s*display: none;/u);
+  expect(block).not.toContain('__mark');
+});

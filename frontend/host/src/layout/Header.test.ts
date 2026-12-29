@@ -545,6 +545,33 @@ describe('Header locale controls', () => {
   });
 });
 
+describe('Header brand', () => {
+  it('shows the logo as one image named mndw, with no text of its own', async () => {
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(Header, {target, context: createHostServicesContext(createHostServices())});
+
+    try {
+      await Promise.resolve();
+
+      const brand = target.querySelector('.mndw-header__brand');
+      const images = brand?.querySelectorAll('[role="img"]') ?? [];
+
+      expect(images).toHaveLength(1);
+      expect(images[0]?.getAttribute('aria-label')).toBe('mndw');
+      expect(brand?.textContent?.trim()).toBe('');
+      expect([...images[0]?.querySelectorAll('svg') ?? []].map((svg) => svg.getAttribute('aria-hidden'))).toEqual([
+        'true',
+        'true',
+      ]);
+    } finally {
+      await unmount(component);
+    }
+  });
+});
+
 describe('Header logout', () => {
   it('names the button by its label on every width and shows the tooltip only where the label is hidden', () => {
     const viewport = stubMobileViewport(false);

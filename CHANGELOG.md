@@ -14,6 +14,8 @@ A part with nothing in it is left out.
 
 ### For users
 
+- The dashboard has a logo and a tab icon. The header and the sign-in page show the logo, and only its mark on a narrow
+  phone. The documentation site and the README show the logo too.
 - The Clients card reads the device's client list through the same shared read as the MWS page. On an extender it no
   longer sends a command the device does not support; one broken row no longer empties the table; an online Wi-Fi
   client shows as online instead of unavailable; a link the device does not describe shows as unknown. The smallest

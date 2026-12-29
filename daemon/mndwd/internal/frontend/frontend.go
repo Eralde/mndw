@@ -21,9 +21,12 @@ import (
 
 var pluginNamePattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
+// staticContentTypes names the types the front door must not take from the system table: a device has none, and a
+// server with one answers "image/vnd.microsoft.icon" for .ico. Go knows .png itself.
 var staticContentTypes = map[string]string{
 	".css":   "text/css; charset=utf-8",
 	".html":  "text/html; charset=utf-8",
+	".ico":   "image/x-icon",
 	".js":    "text/javascript; charset=utf-8",
 	".json":  "application/json",
 	".mjs":   "text/javascript; charset=utf-8",

@@ -6,6 +6,7 @@ import {hostT} from '../services/host-i18n.svelte.js';
 import {getHostServices} from '../host-services-context.js';
 import {mobileMediaQuery} from './breakpoint.js';
 import {SIDEBAR_ID, SIDEBAR_TOGGLE_ID} from './ids.js';
+import Logo from '../components/logo/Logo.svelte';
 
 const services = getHostServices();
 const mobileQuery = mobileMediaQuery();
@@ -113,7 +114,7 @@ async function handleLogout(): Promise<void> {
     >
       <mndw-icon name="menu"></mndw-icon>
     </mndw-button>
-    <span class="mndw-header__brand">mndw</span>
+    <span class="mndw-header__brand"><Logo /></span>
     {#if appState.deviceInfo}
       <span class="mndw-header__device">{appState.deviceInfo.deviceName}</span>
     {/if}

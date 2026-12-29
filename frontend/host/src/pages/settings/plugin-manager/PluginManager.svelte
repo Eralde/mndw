@@ -1,5 +1,5 @@
 <script lang="ts">
-import {onDestroy, onMount} from 'svelte';
+import {onDestroy, onMount, untrack} from 'svelte';
 import {SvelteMap} from 'svelte/reactivity';
 
 import {appState} from '../../../state/app.svelte.js';
@@ -228,7 +228,12 @@ $effect(() => {
 
   clearSatisfiedNotices(plugins);
 
-  reloadPrompt = reloadPrompt || hasRuntimeVersionMismatch(plugins);
+  if (hasRuntimeVersionMismatch(plugins)) {
+    // This page shows its own prompt; the host-wide hint would be a second one for the same build.
+    untrack(() => services.runtimeEvents.markReloadPrompted(plugins));
+
+    reloadPrompt = true;
+  }
 });
 
 async function load(): Promise<void> {

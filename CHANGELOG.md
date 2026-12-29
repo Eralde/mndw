@@ -116,6 +116,8 @@ A part with nothing in it is left out.
 - A page plugin that you have just installed, approved or enabled now opens from its menu entry at once: it shows
   the plugin's loading state and then the page, not "Page not found", and a "Page not found" page that is already open
   at its address turns into the plugin's page by itself. Before, the page appeared only after you reloaded the tab.
+- When a plugin is updated in another tab or on the device, this tab now shows "A plugin was updated. Reload the page
+  to use the new version." (it did not before), and the tab that made the update shows only its own prompt, not two.
 
 ### For plugin authors
 

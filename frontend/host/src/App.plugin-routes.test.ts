@@ -245,3 +245,43 @@ describe('a page plugin that goes away while its page is open', () => {
     await vi.waitFor(() => expect(shownText()).toContain('Notifier page'));
   });
 });
+
+describe('the hint to reload for a newer plugin build', () => {
+  const reloadToasts = (): number => services.toast.toasts.filter((toast) => toast.key === 'plugin-reload').length;
+
+  it('appears in a tab that did not make the update, when an event brings the newer build', async () => {
+    await openShell([notifier()], '/notifier');
+
+    await vi.waitFor(() => expect(shownText()).toContain('Notifier page'));
+
+    listed = [notifier({version: '2.0.0'})];
+
+    services.runtimeEvents.refreshPlugins();
+
+    await vi.waitFor(() => expect(reloadToasts()).toBe(1));
+  });
+
+  it('is one prompt, not two, in the tab that made the update', async () => {
+    await openShell([notifier()], HOST_PATHS.settingsTab.plugins);
+
+    vi.spyOn(services.mgmtClient, 'disablePlugin').mockImplementation(() => {
+      listed = [notifier({version: '2.0.0'})];
+
+      // The event reaches the host, and its list read is answered, before the settings page has its own answer.
+      listDelays = [5, 40];
+
+      services.runtimeEvents.refreshPlugins();
+
+      return Promise.resolve(notifier());
+    });
+
+    await vi.waitFor(() => expect(target.querySelector('.mndw-installed__toggle')).not.toBeNull());
+    target.querySelector<HTMLElement>('.mndw-installed__toggle')?.click();
+
+    await vi.waitFor(() => expect(target.querySelector('.mndw-reload')).not.toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 80));
+
+    expect(reloadToasts()).toBe(0);
+    expect(target.querySelector('.mndw-reload')).not.toBeNull();
+  });
+});

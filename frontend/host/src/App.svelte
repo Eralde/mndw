@@ -42,7 +42,9 @@ $effect(() => {
     return;
   }
 
-  hostServices.runtimeEvents.start();
+  // Untracked: start() reads the plugin list, and a restart on every list change would end the refresh that
+  // is reading it and drop the reload hint that refresh was about to show.
+  untrack(() => hostServices.runtimeEvents.start());
 
   return () => hostServices.runtimeEvents.stop();
 });

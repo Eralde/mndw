@@ -35,6 +35,7 @@ vi.mock('node:fs', async (importOriginal) => {
 });
 
 import {CliError} from './errors.js';
+import {createProgram} from './index.js';
 import {checkNimToolchain} from './nim-backend-build.js';
 import {buildPluginStyles, packExamplePlugins, packPlugin} from './pack.js';
 import {parsePackedPluginArtifact} from './packed-plugin-artifact.js';
@@ -720,6 +721,107 @@ describe('packPlugin', () => {
       + 'If the plugin runs this code, it will fail.',
     ]);
     expect(existsSync(join(dir, 'dist', 'ticker.worker.js'))).toBe(true);
+    expect((await buildPluginStyles(dir)).scriptWarnings).toEqual(result.warnings);
+  });
+
+  it.each([
+    {name: '.ts', specifier: './ticker.ts', source: 'src/ticker.ts', output: 'ticker.js', ctor: 'Worker',
+      options: '{type: "module"}'},
+    {name: '.js', specifier: './ticker.js', source: 'src/ticker.js', output: 'ticker.js', ctor: 'Worker',
+      options: '{type: "module"}'},
+    {
+      name: '.mjs',
+      specifier: './ticker.mjs',
+      source: 'src/ticker.mjs',
+      output: 'ticker.js',
+      ctor: 'Worker',
+      options: '{type: "module"}',
+    },
+    {
+      name: 'a subfolder',
+      specifier: './workers/ticker.worker.ts',
+      source: 'src/workers/ticker.worker.ts',
+      output: 'ticker.worker.js',
+      ctor: 'Worker',
+      options: '{type: "module"}',
+    },
+    {
+      name: 'a classic worker',
+      specifier: './ticker.js',
+      source: 'src/ticker.js',
+      output: 'ticker.js',
+      ctor: 'Worker',
+      options: '',
+    },
+    {
+      name: 'a shared worker on window',
+      specifier: './ticker.ts',
+      source: 'src/ticker.ts',
+      output: 'ticker.js',
+      ctor: 'window.SharedWorker',
+      options: '{type: "module"}',
+    },
+    {
+      name: 'a global worker',
+      specifier: './ticker.ts',
+      source: 'src/ticker.ts',
+      output: 'ticker.js',
+      ctor: 'globalThis.Worker',
+      options: '{type: "module"}',
+    },
+  ])(
+    'packs a worker written with $name',
+    async ({specifier, source, output, ctor, options}) => {
+      const args = options === '' ? '' : `, ${options}`;
+
+      scaffold(
+        dir,
+        {
+          manifest: widgetManifest({name: 'worker-forms-widget'}),
+          index: `const worker = new ${ctor}(new URL("${specifier}", import.meta.url)${args});\n`
+            + 'export const createInstance = () => ({unmount() { void worker; }});\n',
+          files: {[source]: 'self.postMessage("tick");\n'},
+        },
+      );
+
+      const result = await packPlugin(dir);
+      const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+      const workerBundle = readFileSync(join(dir, 'dist', output), 'utf8');
+
+      expect(result.warnings).toEqual([]);
+      expect(bundle).toContain(`./${output}`);
+
+      if (specifier !== `./${output}`) {
+        expect(bundle).not.toContain(specifier);
+      }
+
+      expect(workerBundle).toContain('tick');
+    },
+  );
+
+  it('packs a worker from a bundled library', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'library-worker-widget'}),
+        index: 'import {worker} from "worker-lib";\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'node_modules/worker-lib/package.json': JSON.stringify({name: 'worker-lib', type: 'module',
+            main: 'index.js'}),
+          'node_modules/worker-lib/index.js':
+            'export const worker = new Worker(new URL("./lib.worker.js", import.meta.url), {type: "module"});\n',
+          'node_modules/worker-lib/lib.worker.js': 'self.postMessage("lib");\n',
+        },
+      },
+    );
+
+    await packPlugin(dir);
+
+    expect(readdirSync(join(dir, 'dist')).filter((file) => file.endsWith('.js')).sort()).toEqual([
+      'index.js',
+      'lib.worker.js',
+    ]);
   });
 
   it('packs an Angular worker from its source and the packed worker runs', async () => {
@@ -760,6 +862,956 @@ describe('packPlugin', () => {
     expect(bundle).toContain('./ticker.worker.js');
     expect(bundle).not.toContain('./ticker.worker.ts');
     expect(output.trim()).toBe('"angular-tick"');
+  });
+
+  it('reports an Angular worker error at its source file and line', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'angular-worker-error-widget'}),
+        index: 'import "./panel.component";\nexport const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'tsconfig.json': JSON.stringify({
+            compilerOptions: {target: 'ES2022', module: 'ESNext', moduleResolution: 'bundler', outDir: '.ngc-cache',
+              rootDir: 'src'},
+            angularCompilerOptions: {},
+            include: ['src/**/*.ts'],
+          }),
+          'src/panel.component.ts': '\n\n'
+            + 'const worker = new Worker(new URL("./missing.worker.js", import.meta.url), {type: "module"});\n'
+            + 'export const value = worker;\n',
+        },
+      },
+    );
+
+    await expect(packPlugin(dir)).rejects.toThrow(
+      'src/panel.component.ts:3: the worker file ./missing.worker.js does not exist.',
+    );
+  });
+
+  it.each<{name: string; index: string; files: Record<string, string>; message: string}>([
+    {
+      name: 'a missing worker file',
+      index: 'const worker = new Worker(new URL("./missing.js", import.meta.url), {type: "module"});\n',
+      files: {},
+      message: 'src/index.ts:1: the worker file ./missing.js does not exist. '
+        + 'Write the worker file at src/missing.js, or change the path to the file you wrote.',
+    },
+    {
+      name: 'an unsupported worker extension',
+      index: 'const worker = new Worker(new URL("./worker.css", import.meta.url), {type: "module"});\n',
+      files: {},
+      message: 'src/index.ts:1: the worker file ./worker.css is not a .ts, .js or .mjs file. '
+        + 'Write the worker in a .ts, .js or .mjs file, such as \'./worker.ts\'.',
+    },
+    {
+      name: 'a remote worker URL',
+      index:
+        'const worker = new Worker(new URL("https://cdn.example.com/work.js", import.meta.url), {type: "module"});\n',
+      files: {},
+      message: 'src/index.ts:1: the worker https://cdn.example.com/work.js is a URL, not a file in the plugin. '
+        + 'mndw blocks workers from another site. Write a relative path to a worker file in the plugin, such as '
+        + '\'./worker.ts\'.',
+    },
+    {
+      name: 'a protocol-relative worker URL',
+      index: 'const worker = new Worker(new URL("//cdn.example.com/work.js", import.meta.url), {type: "module"});\n',
+      files: {},
+      message: 'src/index.ts:1: the worker //cdn.example.com/work.js is a URL, not a file in the plugin. '
+        + 'mndw blocks workers from another site. Write a relative path to a worker file in the plugin, such as '
+        + '\'./worker.ts\'.',
+    },
+    {
+      name: 'a data: worker URL',
+      index: 'const worker = new Worker(new URL("data:text/javascript,self", import.meta.url), {type: "module"});\n',
+      files: {},
+      message: 'src/index.ts:1: the worker data:text/javascript,self is a URL, not a file in the plugin. '
+        + 'mndw blocks a data: worker. Write a relative path to a worker file in the plugin, such as \'./worker.ts\'.',
+    },
+    {
+      name: 'a missing worker inside try',
+      index: 'try {\n'
+        + '  new Worker(new URL("./missing.js", import.meta.url), {type: "module"});\n'
+        + '} catch {}\n'
+        + 'export const createInstance = () => ({unmount() {}});\n',
+      files: {},
+      message: 'src/index.ts:2: the worker file ./missing.js does not exist. '
+        + 'Write the worker file at src/missing.js, or change the path to the file you wrote.',
+    },
+    {
+      name: 'a .js worker when only a .ts file exists',
+      index: 'const worker = new Worker(new URL("./work.js", import.meta.url), {type: "module"});\n',
+      files: {'src/work.ts': 'self.postMessage("work");\n'},
+      message: 'src/index.ts:1: the worker file ./work.js does not exist. '
+        + 'Write the worker file at src/work.js, or change the path to the file you wrote.',
+    },
+    {
+      name: 'a worker named like the plugin entry',
+      index: 'const worker = new Worker(new URL("./index.ts", import.meta.url), {type: "module"});\n',
+      files: {},
+      message: 'src/index.ts:1: the worker output index.js is the plugin entry. '
+        + 'Rename the worker file so its output has another name.',
+    },
+    {
+      name: 'two workers with the same output name',
+      index: 'const first = new Worker(new URL("./a/ticker.js", import.meta.url), {type: "module"});\n'
+        + 'const second = new Worker(new URL("./b/ticker.js", import.meta.url), {type: "module"});\n',
+      files: {'src/a/ticker.js': 'self.postMessage(1);\n', 'src/b/ticker.js': 'self.postMessage(2);\n'},
+      message: 'src/index.ts:2: the worker output ticker.js is also used by src/index.ts:1. '
+        + 'Rename one of the worker files so the packed names differ.',
+    },
+  ])('refuses $name with the file, line and what to write instead', async ({index, files, message}) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'broken-worker-widget'}),
+        index,
+        files,
+      },
+    );
+
+    await expect(packPlugin(dir)).rejects.toThrow(message);
+    expect(existsSync(join(dir, 'dist'))).toBe(false);
+  });
+
+  it.each<{name: string; index: string; message?: string; callee?: 'Worker' | 'SharedWorker'}>([
+    {
+      name: 'a URL held in a constant',
+      index: 'const url = new URL("./work.js", import.meta.url);\n'
+        + 'const worker = new Worker(url, {type: "module"});\n',
+    },
+    {
+      name: 'a computed URL',
+      index: 'const name = "./work.js";\n'
+        + 'const worker = new Worker(new URL(name, import.meta.url), {type: "module"});\n',
+    },
+    {
+      name: 'a template URL',
+      index: 'const name = "work";\n'
+        + 'const worker = new Worker(new URL(`./${name}.worker.js`, import.meta.url), {type: "module"});\n',
+    },
+    {
+      name: 'a computed shared worker URL',
+      index: 'const name = "./work.js";\n'
+        + 'const worker = new SharedWorker(new URL(name, import.meta.url));\n',
+      callee: 'SharedWorker',
+    },
+    {
+      name: 'a root-relative worker path',
+      index: 'const worker = new Worker(new URL("/work.js", import.meta.url), {type: "module"});\n',
+      message: 'src/index.ts:1: the worker path /work.js starts at the site root, so mndw does not pack it. '
+        + 'Leave it if the plugin backend serves that address; otherwise write a path relative to the file that '
+        + 'starts it, such as \'./worker.ts\'.',
+    },
+  ])('warns without failing for $name', async ({index, message, callee = 'Worker'}) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'computed-worker-widget'}),
+        index,
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const expected = message ?? 'src/index.ts:2: mndw cannot tell which file this worker loads, so it does not '
+        + `pack a worker file. Write new ${callee}(new URL('./worker.ts', import.meta.url), {type: 'module'}) with a `
+        + 'relative file path.';
+
+    expect(result.warnings).toEqual([expected]);
+    expect(readFileSync(join(dir, 'dist', 'index.js'), 'utf8')).toMatch(/new (?:window\.)?(?:Worker|SharedWorker)/u);
+    expect((await buildPluginStyles(dir)).workerWarnings).toEqual(result.warnings);
+  });
+
+  it.each<{name: string; index: string; files?: Record<string, string>}>([
+    {
+      name: 'a line comment',
+      index: '// new Worker(new URL("./old.js", import.meta.url))\n'
+        + 'export const createInstance = () => ({unmount() {}});\n',
+    },
+    {
+      name: 'a string literal',
+      index: 'export const help = `Write new Worker(new URL("./my-worker.ts", import.meta.url)) in your plugin`;\n'
+        + 'export const createInstance = () => ({unmount() {}});\n',
+    },
+    {
+      name: 'an error message in a library',
+      index: 'import {fail} from "string-lib";\nexport const createInstance = () => ({unmount() { fail; }});\n',
+      files: {
+        'node_modules/string-lib/package.json': JSON.stringify({name: 'string-lib', type: 'module', main: 'index.js'}),
+        'node_modules/string-lib/index.js':
+          'export const fail = () => { throw new Error(`Write new Worker(new URL("./old.ts", import.meta.url))`); };\n',
+      },
+    },
+    {
+      name: 'an HTML comment in Svelte',
+      index: 'import App from "./App.svelte";\nexport const createInstance = () => ({unmount() {}, App});\n',
+      files: {
+        'src/App.svelte': '<!-- old: new Worker(new URL("./old.ts", import.meta.url)) -->\n<h1>hi</h1>\n',
+      },
+    },
+    {
+      name: 'a JSON value',
+      index: 'import data from "./data.json";\nexport const createInstance = () => ({unmount() {}, data});\n',
+      files: {
+        'src/data.json': JSON.stringify({help: 'new Worker(new URL("./old.ts", import.meta.url))'}),
+      },
+    },
+  ])('ignores worker-like text in $name', async ({index, files}) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'text-worker-widget'}),
+        index,
+        files: files ?? {},
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([]);
+    expect(readdirSync(join(dir, 'dist')).filter((file) => file.endsWith('.js'))).toEqual(['index.js']);
+  });
+
+  it.each([
+    ['a regular expression above', 'const re = /[/*]/;\n'],
+    ['a template string above', 'const d = "x";\nconst s = `${d}/*.ts`;\n'],
+    ['a regular expression on the same line', 'const re = /^https?:\\/\\//; '],
+    ['a template string on the same line', 'const a = "x", b = "y"; const s = `${a}://${b}`; '],
+  ])('packs a worker after %s', async (_name, prefix) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'parser-worker-widget'}),
+        index: `${prefix}const worker = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n`
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {'src/x.worker.ts': 'self.postMessage("x");\n'},
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'x.worker.js'))).toBe(true);
+    expect(bundle).toContain('./x.worker.js');
+    expect(bundle).not.toContain('./x.worker.ts');
+  });
+
+  it('rewrites only each worker address literal, leaving matching text and escaped names intact', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'literal-worker-widget'}),
+        index: 'const names = [\'homework.ts\', \'./work.ts\', \'network.ts\'];\n'
+          + 'const message = \'Edit ./work.ts to change it\';\n'
+          + 'const first = new Worker(new URL(\'./work.ts\', import.meta.url), {type: \'module\'});\n'
+          + 'const second = new Worker(new URL(\'./работа.ts\', import.meta.url), {type: \'module\'});\n'
+          + 'export const createInstance = () => ({unmount() { first.terminate(); second.terminate(); }, '
+          + 'names, message});\n',
+        files: {
+          'src/work.ts': 'self.postMessage("work");\n',
+          'src/работа.ts': 'self.postMessage("rabota");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(bundle).toContain('Edit ./work.ts to change it');
+    expect(bundle).toContain('homework.ts');
+    expect(bundle).toContain('./work.js');
+    expect(bundle).not.toContain('\'./work.ts\'');
+    expect(existsSync(join(dir, 'dist', 'work.js'))).toBe(true);
+    expect(existsSync(join(dir, 'dist', 'работа.js'))).toBe(true);
+    expect(bundle).not.toMatch(/\\?\.\.?\/\\u0440[^"']*\.ts/u);
+    expect(bundle).toMatch(/\\u0440[^"']*\.js|работа\.js/u);
+  });
+
+  it('rewrites one worker referenced with ./ and ../', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'two-spellings-widget'}),
+        index: 'import {first} from "./r";\nimport {second} from "./sub/s";\n'
+          + 'export const createInstance = () => ({unmount() { first.terminate(); second.terminate(); }});\n',
+        files: {
+          'src/r.ts': 'export const first = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n',
+          'src/sub/s.ts':
+            'export const second = new Worker(new URL("../x.worker.ts", import.meta.url), {type: "module"});\n',
+          'src/x.worker.ts': 'self.postMessage("x");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(bundle.match(/\.\/x\.worker\.js/g)).toHaveLength(2);
+    expect(bundle).not.toContain('../x.worker.js');
+    expect(bundle).not.toContain('.ts');
+  });
+
+  it('packs two calls to the same worker without a collision', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'two-calls-widget'}),
+        index: 'const first = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'const second = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { first.terminate(); second.terminate(); }});\n',
+        files: {'src/x.worker.ts': 'self.postMessage("x");\n'},
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'x.worker.js'))).toBe(true);
+    expect(bundle.match(/\.\/x\.worker\.js/g)).toHaveLength(2);
+  });
+
+  it('packs workers with backtick, query, comment and trailing comma forms', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'parser-extras-widget'}),
+        index: 'const a = new Worker(new URL(`./ticker.ts`, import.meta.url), {type: "module"});\n'
+          + 'const b = new Worker(new URL("./ticker.ts?v=1", import.meta /* comment */ .url,), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { a.terminate(); b.terminate(); }});\n',
+        files: {'src/ticker.ts': 'self.postMessage("t");\n'},
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'ticker.js'))).toBe(true);
+    expect(bundle.match(/\.\/ticker\.js/g)).toHaveLength(2);
+    expect(bundle).not.toContain('?v=1');
+    expect(bundle).not.toContain('ticker.ts');
+  });
+
+  it('only warns for workers in libraries that cannot be packed', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'library-problems-widget'}),
+        index: 'import {missing, root, remote, entry, bare, cjs, other, threads, blob, computed} from "bad-lib";\n'
+          + 'export const createInstance = () => ({unmount() {}, funcs: [missing, root, remote, entry, bare, cjs, '
+          + 'other, threads, blob, computed]});\n',
+        files: {
+          'node_modules/bad-lib/package.json': JSON.stringify({name: 'bad-lib', type: 'module', main: 'index.js'}),
+          'node_modules/bad-lib/index.js': 'import {dropped} from "./dropped.js";\n'
+            + 'if (false) dropped();\n'
+            + 'export const missing = () => new Worker(new URL("./gone.js", import.meta.url), {type: "module"});\n'
+            + 'export const root = () => new Worker(new URL("/w.js", import.meta.url), {type: "module"});\n'
+            + 'export const remote = () => new Worker(new URL("https://cdn.example.com/w.js", import.meta.url), '
+            + '{type: "module"});\n'
+            + 'export const entry = () => new Worker(new URL("./index.js", import.meta.url), {type: "module"});\n'
+            + 'export const bare = () => new Worker(new URL("./worker", import.meta.url), {type: "module"});\n'
+            + 'export const cjs = () => new Worker(new URL("./worker.cjs", import.meta.url), {type: "module"});\n'
+            + 'export const other = () => new Worker(new URL("other-pkg/worker.js", import.meta.url), {type: "module"});\n'
+            + 'export const threads = () => new Worker(new URL("./threads.worker.js", import.meta.url), {type: "module"});\n'
+            + 'export const blob = () => new Worker(URL.createObjectURL(new Blob()));\n'
+            + 'export const computed = () => new Worker(globalThis.workerUrl);\n',
+          'node_modules/bad-lib/dropped.js':
+            'export const dropped = () => new Worker(new URL("./dropped-gone.js", import.meta.url));\n',
+          'node_modules/bad-lib/threads.worker.js': 'import "node:worker_threads";\nself.postMessage("threads");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const text = result.warnings.join('\n');
+
+    expect(result.warnings).toHaveLength(8);
+    expect(result.warnings.every((warning) => warning.includes('bad-lib/index.js:'))).toBe(true);
+    expect(result.warnings.every((warning) => warning.includes('a worker from a package is not packed'))).toBe(true);
+    expect(text).toContain('the worker file ./gone.js does not exist');
+    expect(text).toContain('the worker path /w.js starts at the site root');
+    expect(text).toContain('the worker https://cdn.example.com/w.js is a URL, not a local file');
+    expect(text).toContain('would replace the plugin entry index.js');
+    expect(text).toContain('the worker file ./worker is not a .ts, .js or .mjs file');
+    expect(text).toContain('the worker file ./worker.cjs is not a .ts, .js or .mjs file');
+    expect(text).toContain('the worker file other-pkg/worker.js does not exist');
+    expect(text).toContain('its build failed: Could not resolve "node:worker_threads"');
+    expect(text).not.toContain('dropped');
+    expect(text).not.toContain('node_modules');
+    expect(text).not.toContain('Rename');
+    expect(readdirSync(join(dir, 'dist')).filter((file) => file.endsWith('.js'))).toEqual(['index.js']);
+  });
+
+  it('packs neither of two libraries with the same worker output name and warns', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'library-collision-widget'}),
+        index: 'import {a} from "lib-a";\nimport {b} from "lib-b";\n'
+          + 'export const createInstance = () => ({unmount() {}, workers: [a(), b()]});\n',
+        files: {
+          'node_modules/lib-a/package.json': JSON.stringify({name: 'lib-a', type: 'module', main: 'index.js'}),
+          'node_modules/lib-a/index.js':
+            'export const a = () => new Worker(new URL("./worker.ts", import.meta.url), {type: "module"});\n',
+          'node_modules/lib-a/worker.ts': 'self.postMessage("a");\n',
+          'node_modules/lib-b/package.json': JSON.stringify({name: 'lib-b', type: 'module', main: 'index.js'}),
+          'node_modules/lib-b/index.js':
+            'export const b = () => new Worker(new URL("./worker.ts", import.meta.url), {type: "module"});\n',
+          'node_modules/lib-b/worker.ts': 'self.postMessage("b");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toHaveLength(2);
+    expect(result.warnings.every((warning) => warning.includes('a worker from a package is not packed'))).toBe(true);
+    expect(result.warnings.join('\n')).not.toContain('Rename');
+    expect(readdirSync(join(dir, 'dist')).filter((file) => file.endsWith('.js'))).toEqual(['index.js']);
+    expect(bundle).toContain('./worker.ts');
+  });
+
+  it.each([
+    [
+      'a local class named Worker',
+      'class Worker {}\nconst worker = new Worker(new URL("./missing.js", import.meta.url));\n'
+      + 'export const createInstance = () => ({unmount() { void worker; }});\n',
+      {},
+    ],
+    [
+      'an imported Worker name',
+      'import {Worker} from "./fake";\nconst worker = new Worker(new URL("./missing.js", import.meta.url));\n'
+      + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+      {'src/fake.ts': 'export class Worker {}\n'},
+    ],
+    [
+      'a URL.createObjectURL worker',
+      'const worker = new Worker(URL.createObjectURL(new Blob()));\n'
+      + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+      {},
+    ],
+  ])('does not warn for %s', async (_name, index, files) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'quiet-worker-widget'}),
+        index,
+        files,
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([]);
+  });
+
+  it.each([
+    ['a function parameter', 'function spy(Worker) {}\n'],
+    ['a default parameter', 'function go(Worker = globalThis.Worker) {}\n'],
+    ['a declared const', 'declare const Worker: any;\n'],
+    ['a type import', 'import type {Worker} from "./types";\n'],
+    ['a type alias parameter', 'type F = (Worker: string) => void;\n'],
+  ])('packs a real worker beside %s for Worker', async (_name, prefix) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'local-worker-widget'}),
+        index: `${prefix}const worker = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n`
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/x.worker.ts': 'self.postMessage("x");\n',
+          'src/types.ts': 'export type Worker = never;\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'x.worker.js'))).toBe(true);
+    expect(bundle).toContain('./x.worker.js');
+  });
+
+  it.each<{name: string; index: string; files: Record<string, string>}>([
+    {
+      name: 'a default import from an ES module package',
+      index: 'import Worker from "worker-shim";\n'
+        + 'import {browserWorkerKind} from "./global";\n'
+        + 'const worker = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + 'export const kind = browserWorkerKind;\n'
+        + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+      files: {
+        'node_modules/worker-shim/package.json': JSON.stringify({name: 'worker-shim', type: 'module',
+          main: 'index.js'}),
+        'node_modules/worker-shim/index.js': 'export default class Worker {}\n',
+        'src/global.ts': 'export const browserWorkerKind = typeof Worker;\n',
+      },
+    },
+    {
+      name: 'a default import from a CommonJS package',
+      index: 'import Worker from "worker-cjs";\n'
+        + 'const worker = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+      files: {
+        'node_modules/worker-cjs/package.json': JSON.stringify({name: 'worker-cjs', main: 'index.js'}),
+        'node_modules/worker-cjs/index.js': 'module.exports = class Worker {};\n',
+      },
+    },
+    {
+      name: 'a named import from a CommonJS package',
+      index: 'import {Worker} from "worker-cjs-named";\n'
+        + 'const worker = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+      files: {
+        'node_modules/worker-cjs-named/package.json': JSON.stringify({name: 'worker-cjs-named', main: 'index.js'}),
+        'node_modules/worker-cjs-named/index.js': 'exports.Worker = class Worker {};\n',
+      },
+    },
+  ])('packs a worker beside %s', async ({index, files}) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'imported-worker-widget'}),
+        index,
+        files: {'src/x.worker.ts': 'self.postMessage("x");\n', ...files},
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'x.worker.js'))).toBe(true);
+    expect(bundle).toContain('./x.worker.js');
+  });
+
+  it.each<{name: string; index: string; files?: Record<string, string>}>([
+    {
+      name: 'a default import from a local module',
+      index: 'import Worker from "./shim";\n'
+        + 'import {browserWorkerKind} from "./global";\n'
+        + 'const worker = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + 'export const kind = browserWorkerKind;\n'
+        + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+      files: {
+        'src/shim.ts': 'export default class Worker {}\n',
+        'src/global.ts': 'export const browserWorkerKind = typeof Worker;\n',
+      },
+    },
+    {
+      name: 'a class exported under the name Worker',
+      index: 'import {Worker} from "./shim";\n'
+        + 'const worker = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+      files: {'src/shim.ts': 'class Engine {}\nexport {Engine as Worker};\n'},
+    },
+    {
+      name: 'a local const Worker beside typeof Worker',
+      index: 'export const browserWorkerKind = typeof Worker;\n'
+        + 'function go() {\n'
+        + '  const Worker = globalThis.Worker;\n'
+        + '  const worker = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + '  return worker;\n'
+        + '}\n'
+        + 'export const createInstance = () => ({unmount() { go().terminate(); }});\n',
+    },
+    {
+      name: 'a Worker parameter beside typeof Worker',
+      index: 'export const browserWorkerKind = typeof Worker;\n'
+        + 'function go(Worker) {\n'
+        + '  return new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + '}\n'
+        + 'export const createInstance = () => ({unmount() { go(globalThis.Worker).terminate(); }});\n',
+    },
+    {
+      name: 'a default Worker parameter beside typeof Worker',
+      index: 'export const browserWorkerKind = typeof Worker;\n'
+        + 'function go(Worker = globalThis.Worker) {\n'
+        + '  return new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + '}\n'
+        + 'export const createInstance = () => ({unmount() { go().terminate(); }});\n',
+    },
+    {
+      name: 'a local const URL beside typeof URL',
+      index: 'export const browserUrlKind = typeof URL;\n'
+        + 'function go() {\n'
+        + '  const URL = globalThis.URL;\n'
+        + '  return new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + '}\n'
+        + 'export const createInstance = () => ({unmount() { go().terminate(); }});\n',
+    },
+    {
+      name: 'a URL parameter beside typeof URL',
+      index: 'export const browserUrlKind = typeof URL;\n'
+        + 'function go(URL) {\n'
+        + '  return new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + '}\n'
+        + 'export const createInstance = () => ({unmount() { go(globalThis.URL).terminate(); }});\n',
+    },
+    {
+      name: 'a default URL parameter beside typeof URL',
+      index: 'export const browserUrlKind = typeof URL;\n'
+        + 'function go(URL = globalThis.URL) {\n'
+        + '  return new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + '}\n'
+        + 'export const createInstance = () => ({unmount() { go().terminate(); }});\n',
+    },
+  ])('packs a worker when %s', async ({index, files}) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'renamed-worker-widget'}),
+        index,
+        files: {'src/x.worker.ts': 'self.postMessage("x");\n', ...files},
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'x.worker.js'))).toBe(true);
+    expect(bundle).toContain('./x.worker.js');
+    expect(bundle).not.toContain('./x.worker.ts');
+  });
+
+  it.each<{name: string; app: string; outputs: string[]}>([
+    {
+      name: 'markup onclick',
+      app: '<button onclick={() => { new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"}); }}>'
+        + 'go</button>\n',
+      outputs: ['x.worker.js'],
+    },
+    {
+      name: 'markup const',
+      app: '{#if true}\n'
+        + '  {@const w = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"})}\n'
+        + '  <p>{String(w)}</p>\n{/if}\n',
+      outputs: ['x.worker.js'],
+    },
+    {
+      name: 'generics script on one line',
+      app: '<script lang="ts" generics="T extends Array<string>">'
+        + 'const w = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});'
+        + '</script>\n<p>{String(w)}</p>\n',
+      outputs: ['x.worker.js'],
+    },
+    {
+      name: 'markup backtick window worker with comma',
+      app: '<button onclick={() => new window.Worker(new URL(`./x.worker.ts`, import.meta.url,), '
+        + '{type: "module"})}>go</button>\n',
+      outputs: ['x.worker.js'],
+    },
+    {
+      name: 'two scripts with a comment marker in a string',
+      app: '<script context="module">\n'
+        + 'const marker = "<!--";\n'
+        + 'const first = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+        + '</script>\n<!-- comment -->\n<script>\n'
+        + 'const second = new Worker(new URL("./y.worker.ts", import.meta.url), {type: "module"});\n'
+        + '</script>\n<p>{marker}{String(first)}{String(second)}</p>\n',
+      outputs: ['x.worker.js', 'y.worker.js'],
+    },
+  ])('packs a worker in Svelte $name', async ({app, outputs}) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'svelte-workers-widget'}),
+        index: 'import App from "./App.svelte";\nexport const createInstance = () => ({unmount() {}, App});\n',
+        files: {
+          'src/App.svelte': app,
+          'src/x.worker.ts': 'self.postMessage("x");\n',
+          'src/y.worker.ts': 'self.postMessage("y");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([]);
+    expect(readdirSync(join(dir, 'dist')).filter((file) => file.endsWith('.js')).sort()).toEqual(
+      ['index.js', ...outputs].sort(),
+    );
+  });
+
+  it('packs a Svelte worker beside an imported Worker name', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'svelte-imported-worker-widget'}),
+        index: 'import App from "./App.svelte";\nexport const createInstance = () => ({unmount() {}, App});\n',
+        files: {
+          'src/App.svelte': '<script lang="ts">\n'
+            + 'import Worker from "./shim";\n'
+            + 'import {browserWorkerKind} from "./global";\n'
+            + 'const worker = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+            + 'const kind = browserWorkerKind;\n'
+            + '</script>\n<button onclick={() => worker.terminate()}>{kind}</button>\n',
+          'src/shim.ts': 'export default class Worker {}\n',
+          'src/global.ts': 'export const browserWorkerKind = typeof Worker;\n',
+          'src/x.worker.ts': 'self.postMessage("x");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'x.worker.js'))).toBe(true);
+    expect(bundle).toContain('./x.worker.js');
+    expect(bundle).not.toContain('./x.worker.ts');
+  });
+
+  it('reports a missing worker file in Svelte markup at its line', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'svelte-worker-error-widget'}),
+        index: 'import App from "./App.svelte";\nexport const createInstance = () => ({unmount() {}, App});\n',
+        files: {
+          'src/App.svelte': '<button\n'
+            + '  onclick={() => new Worker(new URL("./missing.js?v=1", import.meta.url), {type: "module"})}\n'
+            + '>go</button>\n',
+        },
+      },
+    );
+
+    await expect(packPlugin(dir)).rejects.toThrow(
+      'src/App.svelte:2: the worker file ./missing.js?v=1 does not exist. '
+        + 'Write the worker file at src/missing.js, or change the path to the file you wrote.',
+    );
+  });
+
+  it.each([
+    ['href', 'new URL("./x.worker.ts", import.meta.url).href'],
+    ['toString()', 'new URL("./x.worker.ts", import.meta.url).toString()'],
+    ['as any', 'new URL("./x.worker.ts", import.meta.url) as any'],
+    ['as unknown as string', 'new URL("./x.worker.ts", import.meta.url) as unknown as string'],
+    ['satisfies URL', 'new URL("./x.worker.ts", import.meta.url) satisfies URL'],
+    ['non-null', 'new URL("./x.worker.ts", import.meta.url)!'],
+  ])('packs a worker address with %s', async (_name, target) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'url-form-worker-widget'}),
+        index: `const worker = new Worker(${target}, {type: "module"});\n`
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {'src/x.worker.ts': 'self.postMessage("x");\n'},
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'x.worker.js'))).toBe(true);
+    expect(bundle).toContain('./x.worker.js');
+    expect(bundle).not.toContain('./x.worker.ts');
+  });
+
+  it.each([
+    ['a valid library worker', 'self.postMessage("library");\n'],
+    ['a library worker that cannot build', 'import "node:worker_threads";\nself.postMessage("library");\n'],
+  ])('packs the author worker beside %s with the same output name', async (_name, librarySource) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'same-name-worker-widget'}),
+        index: 'import {other} from "lib";\n'
+          + 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }, other});\n',
+        files: {
+          'src/ticker.worker.ts': 'self.postMessage("author");\n',
+          'node_modules/lib/package.json': JSON.stringify({name: 'lib', type: 'module', main: 'index.js'}),
+          'node_modules/lib/index.js':
+            'export const other = () => new Worker(new URL("./ticker.worker.js", import.meta.url), {type: "module"});\n',
+          'node_modules/lib/ticker.worker.js': librarySource,
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+    const worker = readFileSync(join(dir, 'dist', 'ticker.worker.js'), 'utf8');
+
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('your worker ticker.worker.js has the same name');
+    expect(worker).toContain('author');
+    expect(worker).not.toContain('library');
+    expect(bundle).toContain('./ticker.worker.js');
+    expect(bundle).not.toContain('./ticker.worker.ts');
+  });
+
+  it('ignores a worker call esbuild removed from a used file', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'removed-worker-widget'}),
+        index: 'function never() {\n'
+          + '  return new Worker(new URL("./gone.ts", import.meta.url), {type: "module"});\n'
+          + '}\nexport const createInstance = () => ({unmount() {}});\n',
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'gone.js'))).toBe(false);
+  });
+
+  it('ignores a worker call esbuild removed from a worker bundle', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'removed-nested-worker-widget'}),
+        index: 'const worker = new Worker(new URL("./outer.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/outer.worker.ts': 'import {TICK} from "./ticker";\nself.postMessage(TICK);\n',
+          'src/ticker.ts': 'export const TICK = "tick";\n'
+            + 'export const start = () => new Worker(new URL("./inner.worker.ts", import.meta.url), {type: "module"});\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'outer.worker.js'))).toBe(true);
+  });
+
+  it('rewrites a variable worker address beside a direct call', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'variable-worker-widget'}),
+        index: 'const url = new URL("./x.worker.ts", import.meta.url);\n'
+          + 'const direct = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'const indirect = new Worker(url, {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { direct.terminate(); indirect.terminate(); }});\n',
+        files: {'src/x.worker.ts': 'self.postMessage("x");\n'},
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toHaveLength(1);
+    expect(result.warnings[0]).toContain('mndw cannot tell which file this worker loads');
+    expect(bundle.match(/\.\/x\.worker\.js/g)).toHaveLength(2);
+    expect(bundle).not.toContain('./x.worker.ts');
+  });
+
+  it('names another source file when a Svelte call is found twice', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'svelte-duplicate-worker-widget'}),
+        index: 'import "./lib/go";\nimport App from "./App.svelte";\n'
+          + 'export const createInstance = () => ({unmount() {}, App});\n',
+        files: {
+          'src/App.svelte': '<script>\n'
+            + 'const label = "a";\n'
+            + 'const w = new Worker(new URL("./x.worker.ts", import.meta.url), {type: "module"});\n'
+            + '</script>\n<p>{label}{String(w)}</p>\n',
+          'src/lib/go.ts': 'export const other = new Worker(new URL("./x.worker.ts", import.meta.url), '
+            + '{type: "module"});\n',
+          'src/x.worker.ts': 'self.postMessage("x");\n',
+          'src/lib/x.worker.ts': 'self.postMessage("other");\n',
+        },
+      },
+    );
+
+    await expect(packPlugin(dir)).rejects.toThrow(
+      'src/lib/go.ts:1: the worker output x.worker.js is also used by src/App.svelte:3. '
+        + 'Rename one of the worker files so the packed names differ.',
+    );
+  });
+
+  it('rewrites several workers from last to first when address lengths differ', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'length-change-worker-widget'}),
+        index: 'const first = new Worker(new URL("./a.mjs", import.meta.url), {type: "module"});\n'
+          + 'const second = new Worker(new URL("./b.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { first.terminate(); second.terminate(); }});\n',
+        files: {
+          'src/a.mjs': 'self.postMessage("a");\n',
+          'src/b.ts': 'self.postMessage("b");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+
+    expect(result.warnings).toEqual([]);
+    expect(existsSync(join(dir, 'dist', 'a.js'))).toBe(true);
+    expect(existsSync(join(dir, 'dist', 'b.js'))).toBe(true);
+    expect(bundle).toContain('./a.js');
+    expect(bundle).toContain('./b.js');
+    expect(bundle).not.toContain('.mjs');
+    expect(bundle).not.toContain('.ts');
+  });
+
+  it('warns when a packed worker starts another worker', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'nested-worker-widget'}),
+        index: 'const worker = new Worker(new URL("./outer.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'src/outer.worker.ts': 'new Worker(new URL("./inner.worker.ts", import.meta.url), {type: "module"});\n'
+            + 'self.postMessage("outer");\n',
+          'src/inner.worker.ts': 'self.postMessage("inner");\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(result.warnings).toEqual([
+      'src/outer.worker.ts:1: a worker started inside another worker is not packed. '
+      + 'The plugin still loads; start it from the plugin entry instead.',
+    ]);
+    expect(existsSync(join(dir, 'dist', 'outer.worker.js'))).toBe(true);
+    expect(existsSync(join(dir, 'dist', 'inner.worker.js'))).toBe(false);
+  });
+
+  it('prints worker warnings during validation', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'validated-worker-widget'}),
+        index: 'const name = "./work.js";\n'
+          + 'const worker = new Worker(new URL(name, import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+      },
+    );
+
+    const writes: string[] = [];
+    const write = vi.spyOn(process.stdout, 'write').mockImplementation((chunk: string | Uint8Array): boolean => {
+      writes.push(typeof chunk === 'string' ? chunk : Buffer.from(chunk).toString('utf8'));
+
+      return true;
+    });
+
+    try {
+      await createProgram().parseAsync(['node', 'mndw', 'validate', dir]);
+    } finally {
+      write.mockRestore();
+    }
+
+    expect(writes.join('')).toContain('Warning: src/index.ts:2: mndw cannot tell which file this worker loads');
   });
 
   it('keeps the host-managed ticker worker out of the plugin bundle', async () => {
@@ -1077,6 +2129,36 @@ describe('packPlugin', () => {
       'Plugin will not load:\n  src/index.ts imports rxjs/ajax: the host does not provide this entry, so the plugin will not load. '
         + 'The host provides only rxjs and rxjs/operators of this package: import from there, or do without it.',
     );
+  });
+
+  it('rejects a missing worker during validation', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'const worker = new Worker(new URL("./missing.js", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+      },
+    );
+
+    await expect(buildPluginStyles(dir)).rejects.toThrow(
+      'src/index.ts:1: the worker file ./missing.js does not exist. '
+        + 'Write the worker file at src/missing.js, or change the path to the file you wrote.',
+    );
+  });
+
+  it('rejects a worker build failure during validation', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'const worker = new Worker(new URL("./ticker.worker.js", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {'src/ticker.worker.js': 'import "missing-worker-package";\n'},
+      },
+    );
+
+    await expect(buildPluginStyles(dir)).rejects.toThrow(/^Build failed:\n {2}.*ticker\.worker\.js:\d+:\d+/u);
   });
 
   it('warns about an optional require() in a worker bundle without failing the pack', async () => {

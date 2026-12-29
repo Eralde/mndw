@@ -259,6 +259,12 @@ A part with nothing in it is left out.
 
 #### Fixed
 
+- Workers are packed from the plugin's own source: `.ts`, `.js` and `.mjs` worker files, `SharedWorker`, classic
+  workers (packed as an ES module bundle), workers inside a bundled package and the worker of an Angular plugin. In
+  your own code a missing, unsupported or remote worker, or a worker name used by two of your files, stops `mndw pack`,
+  `mndw zip` and `mndw validate` with the file and line. A computed or site-root address warns and is left out; problems
+  in a package only warn, and your worker wins when a package uses the same name. A worker started by another worker is
+  not packed and warns.
 - A shell backend command that leaves a background process running no longer blocks its request forever. mndw waits up
   to 2 seconds after the command ends for the rest of its output, then sends what it has and writes a warning to the
   log. Start background work with `>/dev/null 2>&1 &` to get the answer at once.

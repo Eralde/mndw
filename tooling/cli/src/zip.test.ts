@@ -331,6 +331,21 @@ describe('zipPlugin', () => {
     expect(names.some((name) => name.startsWith('dist/'))).toBe(false);
   });
 
+  it('includes a packed worker in the archive', async () => {
+    scaffold(dir, widgetManifest({name: 'worker-zip-widget'}));
+    writeFileSync(
+      join(dir, 'src', 'index.ts'),
+      'const worker = new Worker(new URL("./work.js", import.meta.url), {type: "module"});\n'
+        + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+    );
+    writeFileSync(join(dir, 'src', 'work.js'), 'self.postMessage("work");\n');
+
+    const result = await zipPlugin(dir);
+    const entries = unzipSync(readFileSync(result.outputPath));
+
+    expect(Object.keys(entries)).toContain('work.js');
+  });
+
   it('honors an explicit output path', async () => {
     scaffold(dir, widgetManifest({name: 'named-widget'}));
 

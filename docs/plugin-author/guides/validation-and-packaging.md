@@ -152,9 +152,6 @@ package. Replace the import with one of them or remove it. The host already load
 never needs to import it. `mndw dev` does not check this: it replaces only the exact shared names, so Vite serves
 `rxjs/ajax` from `node_modules` and the plugin works until it is packed.
 
-A module worker does not receive the page's import map. `mndw pack` bundles the shared packages a worker imports into
-the worker file instead of leaving them external. `@mndw/ui` in a worker needs the page, so it does not work there.
-
 An optional `require()` inside `try`, a CSS `@import` or URL, and a dynamic import of an unprovided entry only warn:
 the plugin still loads, while that code or stylesheet fails or is skipped when it runs.
 
@@ -167,6 +164,40 @@ import * as d3 from 'd3';
 
 Official D3 APIs, including `zoom`, come from that namespace. Third-party extensions such as `d3-dag` are not host
 provided and remain bundled with the plugin. Packages outside the shared-dependency list follow that same rule.
+
+### Workers
+
+`mndw pack` bundles a worker whose address is written out in the call:
+
+```ts
+const worker = new Worker(new URL('./ticker.worker.ts', import.meta.url), {type: 'module'});
+```
+
+`SharedWorker` and `globalThis.Worker` work too. The worker file may be a `.ts`, `.js` or `.mjs` file, in the
+plugin's source or in a bundled library, in the same folder or a subfolder; the path is relative to the file that
+starts it. `mndw pack` writes the worker beside the plugin entry as an ES module bundle and rewrites the address in
+the plugin bundle. `mndw validate` checks workers too, and `mndw zip` includes them.
+
+A module worker (`{type: 'module'}`) starts that bundle. A classic worker without `type: 'module'` starts it only when
+the code is valid classic script: `export const …`, `import.meta` and top-level `await` are syntax errors there.
+Imports are inlined into the bundle, but `importScripts('./other.js')` asks for a file that is not in the archive
+unless the plugin backend serves it. A worker started by another worker is not packed: `mndw pack` warns and only the
+outer worker is in the archive.
+
+A worker does not receive the page's import map. `mndw pack` bundles the shared packages a worker imports into the
+worker file instead of leaving them external. `@mndw/ui` in a worker needs the page, so it does not work there.
+
+A computed address, a `new URL` stored in a constant or variable, or a template string with `${}` in the plugin's own
+source is not packed. `mndw pack` warns and leaves the worker file out: the plugin loads, but the worker address
+answers 404 on the device. Write the literal address inside `new Worker(new URL(…, import.meta.url), …)`. A computed
+address in a package is not packed and says nothing. A site-root address such as `/api/plugins/<name>/worker.js` only
+warns too: it is not packed, and it can work when the plugin's own backend serves it.
+
+`mndw pack`, `mndw zip` and `mndw validate` stop with the file and line when a worker in the plugin's own source is
+missing, is not a `.ts`, `.js` or `.mjs` file, points to another site, or would collide with the plugin entry or another
+worker. The message says what to write instead. A problem in a bundled package only warns and the pack goes on; when
+two packages would write the same worker output name, neither is packed and both warn. `mndw dev` serves source
+through Vite, so a worker with a computed address may work while you develop and still not be in the packed plugin.
 
 ## Manual upload
 

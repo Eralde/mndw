@@ -1,6 +1,6 @@
 {
   "name": "history-calls",
-  "note": "The Go host and Lua adapter replay history calls; C and Nim adapters have not implemented history yet.",
+  "note": "The Go host, Lua adapter and C core replay history calls; Nim adapter coverage follows in its SDK slice.",
   "frames": [
     {
       "from": "guest",

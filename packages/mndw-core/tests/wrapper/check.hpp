@@ -13,6 +13,8 @@
 namespace mndw::detail {
 
 struct TestAccess {
+  static const char *result_payload_data(const Result &result) { return result.event_->payload.ptr; }
+
   static size_t scoped_timer_count(const Socket &socket) {
     return socket.record_ == nullptr ? 0 : socket.record_->timers.size();
   }

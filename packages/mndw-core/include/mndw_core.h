@@ -282,6 +282,22 @@ mndw_status mndw_core_storage_remove(mndw_core *core, const char *name, size_t n
                                      uint64_t *call_id);
 mndw_status mndw_core_storage_list(mndw_core *core, uint64_t tag, uint64_t *call_id);
 
+/* History uses the plugin's host-service declaration. The daemon owns all schema, rate, range and storage checks.
+ * `samples_json` is a JSON sample array; `event_json` is one JSON event object; `query` and `events_query` are
+ * UTF-8 URL-encoded query strings. The answer is the unmodified JSON payload in CALL_RESULT; it is borrowed for the
+ * same lifetime as other event payloads. A gauge with no value is JSON `null`. The host caps history answers at
+ * 262,144 bytes; the core's general 1 MiB call-payload ceiling still applies to requests. */
+mndw_status mndw_core_history_write_samples(mndw_core *core, const char *series, size_t series_len,
+                                            const char *samples_json, size_t samples_len, uint64_t tag,
+                                            uint64_t *call_id);
+mndw_status mndw_core_history_write_event(mndw_core *core, const char *series, size_t series_len,
+                                          const char *event_json, size_t event_len, uint64_t tag, uint64_t *call_id);
+mndw_status mndw_core_history_query(mndw_core *core, const char *series, size_t series_len, const char *query,
+                                    size_t query_len, uint64_t tag, uint64_t *call_id);
+mndw_status mndw_core_history_events(mndw_core *core, const char *series, size_t series_len, const char *events_query,
+                                     size_t query_len, uint64_t tag, uint64_t *call_id);
+mndw_status mndw_core_history_status(mndw_core *core, uint64_t tag, uint64_t *call_id);
+
 mndw_status mndw_core_rci_targets(mndw_core *core, uint64_t tag, uint64_t *call_id);
 mndw_status mndw_core_rci_request(mndw_core *core, const char *target, size_t target_len, const char *method,
                                   size_t method_len, const char *path, size_t path_len, uint32_t timeout_ms,

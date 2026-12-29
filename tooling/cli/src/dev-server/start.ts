@@ -1,13 +1,14 @@
 import {resolve} from 'node:path';
 
 import {angularSandboxPlugin} from '@mndw/angular-compiler/vite';
-import {svelte} from '@sveltejs/vite-plugin-svelte';
 import {mndwSvelteWarningFilter} from '@mndw/sdk/svelte';
 import vue from '@vitejs/plugin-vue';
 import {createServer} from 'vite';
 
 import {devProxies} from '@mndw/sdk-internal/dev-proxies';
 import {pluginDependencies} from '@mndw/sdk-internal/shared-dependencies';
+import {loadViteSveltePlugin} from '../svelte-dev.js';
+import {cliVueCompiler} from '../vue-compiler.js';
 import type {PluginFramework} from '../framework.js';
 import {pluginModules} from './plugin-modules.js';
 import {prebuiltHost} from './prebuilt-host.js';
@@ -35,9 +36,9 @@ export function pluginDevDataWatchIgnore(pluginDir: string): string[] {
 /** Starts Vite as a same-origin source server beside the prebuilt URL sandbox host. */
 export async function startPluginDevServer(options: PluginDevServerOptions): Promise<PluginDevServerHandle> {
   const frameworkPlugins = options.framework === 'svelte'
-    ? [svelte({compilerOptions: {warningFilter: mndwSvelteWarningFilter}})]
+    ? (await loadViteSveltePlugin(options.pluginDir))({compilerOptions: {warningFilter: mndwSvelteWarningFilter}})
     : options.framework === 'vue'
-    ? [vue({isProduction: true})]
+    ? [vue({isProduction: true, compiler: cliVueCompiler()})]
     : options.framework === 'angular'
     ? [angularSandboxPlugin(options.pluginDir)]
     : [];

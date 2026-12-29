@@ -301,6 +301,11 @@ A part with nothing in it is left out.
 - `.mndw-badge` without a tone no longer has a visible border: it is a gray tint with muted text, like the toned badges,
   so it no longer looks like a button. Its size does not change; the Internet card's neutral status is the one place
   the dashboard uses it.
+- `mndw pack`, `zip`, `validate` and `dev` compile a Svelte plugin with the plugin's own Svelte. Before, the CLI used
+  its own, and a plugin on a newer Svelte could stop on the device with `invalid_bundler_config`. Svelte 5.29 or newer
+  is needed; Svelte 6 is not supported yet. If `mndw dev` asks for it, add `@sveltejs/vite-plugin-svelte` to the
+  plugin. `pack`, `zip` and `validate` now print the Svelte compiler's warnings, as `dev` does. Vue plugins are always
+  compiled with the CLI's Vue compiler.
 
 ## 0.8.1 — 2026-12-27
 

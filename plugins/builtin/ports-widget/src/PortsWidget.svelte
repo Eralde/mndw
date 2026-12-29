@@ -460,6 +460,10 @@ function moveFocus(
 
 // The inventory does not change while the widget lives, so an empty one means a tile with no header buttons.
 $effect(() => {
+  if (context.kind !== 'widget') {
+    return;
+  }
+
   context.tile.setActions(
     isEmpty ? [] : [{
       id: 'settings',

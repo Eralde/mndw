@@ -3,6 +3,12 @@
   "compilerOptions": {
     "noEmit": true
   },
+  "vueCompilerOptions": {
+    "checkUnknownProps": true,
+    "checkUnknownEvents": true,
+    "checkUnknownComponents": true,
+    "dataAttributes": ["data-*"]
+  },
   "include": ["src/**/*.ts", "src/**/*.vue"],
   "exclude": ["node_modules"]
 }

@@ -35,7 +35,7 @@ type PageState =
   | 'disconnected';
 const TERMINAL_CONNECT_TIMEOUT_MS = 3000;
 
-let state = $state<PageState>('idle');
+let pageState = $state<PageState>('idle');
 let errorMessage = $state('');
 let errorDetail = $state('');
 let errorCode = $state<string | null>(null);
@@ -103,6 +103,12 @@ function linkAbort(
   };
 }
 
+// A connected or disconnected page keeps its run. A function reads the state afresh: inside `startTerminal` TypeScript
+// narrows it to what that function assigned and does not see the disconnect handler set 'disconnected'.
+function keepsActiveRun(): boolean {
+  return pageState === 'connected' || pageState === 'disconnected';
+}
+
 function disposeTerminal(): void {
   terminalInstance?.dispose();
 
@@ -124,7 +130,7 @@ async function startTerminal(): Promise<void> {
   const unlink = linkAbort(externalSignal, run);
 
   activeRun = run;
-  state = 'starting';
+  pageState = 'starting';
   errorMessage = '';
   errorDetail = '';
   errorCode = null;
@@ -155,12 +161,12 @@ async function startTerminal(): Promise<void> {
       errorCode = spawnResult.errorCode ?? null;
       errorMessage = spawnResult.error || t('error.start-failed');
       errorDetail = spawnResult.detail ?? '';
-      state = 'error';
+      pageState = 'error';
 
       return;
     }
 
-    state = 'connecting';
+    pageState = 'connecting';
     connectionTimeoutId = setTimeout(
       () => {
         connectionTimeoutId = undefined;
@@ -168,7 +174,7 @@ async function startTerminal(): Promise<void> {
         errorCode = 'TERMINAL_CONNECT_TIMEOUT';
         errorMessage = '';
         errorDetail = '';
-        state = 'error';
+        pageState = 'error';
 
         run.abort();
         disposeTerminal();
@@ -199,7 +205,7 @@ async function startTerminal(): Promise<void> {
             return;
           }
 
-          const wasConnecting = state === 'connecting';
+          const wasConnecting = pageState === 'connecting';
 
           clearConnectionTimeout();
 
@@ -210,7 +216,7 @@ async function startTerminal(): Promise<void> {
             ? t('status.update-ended')
             : t('status.connection-lost');
           errorDetail = '';
-          state = 'disconnected';
+          pageState = 'disconnected';
 
           if (wasConnecting) {
             run.abort();
@@ -226,7 +232,7 @@ async function startTerminal(): Promise<void> {
       return;
     }
 
-    state = 'connected';
+    pageState = 'connected';
 
     await tick();
 
@@ -247,7 +253,7 @@ async function startTerminal(): Promise<void> {
       return;
     }
 
-    state = 'error';
+    pageState = 'error';
     errorCode = null;
     errorMessage = error instanceof Error ? error.message : t('error.unknown');
     errorDetail = '';
@@ -256,9 +262,7 @@ async function startTerminal(): Promise<void> {
   } finally {
     unlink();
 
-    if (
-      activeRun === run && state !== 'connected' && state !== 'disconnected'
-    ) {
+    if (activeRun === run && !keepsActiveRun()) {
       activeRun = null;
     }
   }
@@ -274,7 +278,7 @@ function stopTerminal(): void {
   clearConnectionTimeout();
   disposeTerminal();
 
-  state = 'idle';
+  pageState = 'idle';
   disconnectExpected = false;
 }
 
@@ -318,11 +322,11 @@ onMount(() => {
       {t('action.entware-shell')}
     </mndw-button>
   </div>
-  {#if state === 'idle'}
+  {#if pageState === 'idle'}
     <div class="screen">
       <p class="console-hint">{t('hint.console-choice')}</p>
     </div>
-  {:else if state === 'starting'}
+  {:else if pageState === 'starting'}
     <div class="screen">
       <div
         class="spinner"
@@ -331,11 +335,11 @@ onMount(() => {
       </div>
       <span>{t('status.starting')}</span>
     </div>
-  {:else if state === 'connecting' || state === 'connected'}
+  {:else if pageState === 'connecting' || pageState === 'connected'}
     <div class="terminal-wrap">
       <div class="terminal-header">
-        <span class="status">{#if state === 'connected'}{t('status.connected')}{/if}</span>
-        {#if state === 'connected'}
+        <span class="status">{#if pageState === 'connected'}{t('status.connected')}{/if}</span>
+        {#if pageState === 'connected'}
           <mndw-button
             variant="secondary"
             onclick={stopTerminal}
@@ -346,15 +350,15 @@ onMount(() => {
       </div>
       <div
         class="terminal-content"
-        class:connecting={state === 'connecting'}
+        class:connecting={pageState === 'connecting'}
       >
         <div
           class="terminal-output"
           bind:this={terminalElement}
-          inert={state === 'connecting'}
+          inert={pageState === 'connecting'}
         >
         </div>
-        {#if state === 'connecting'}
+        {#if pageState === 'connecting'}
           <div
             class="connection-pending"
             role="status"
@@ -369,7 +373,7 @@ onMount(() => {
         {/if}
       </div>
     </div>
-  {:else if state === 'error'}
+  {:else if pageState === 'error'}
     <div class="screen">
       <div
         class="mndw-alert mndw-alert--danger"

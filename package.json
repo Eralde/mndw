@@ -16,6 +16,7 @@
     "test": "pnpm --filter @mndw/ui generate-icons && pnpm -r --no-bail --if-present test && pnpm test:build && pnpm test:px-audit && pnpm test:type-audit && pnpm test:npm && pnpm test:docs",
     "test:build": "node --import tsx build/scripts/run-build-tests.ts",
     "check:build": "tsc --noEmit -p build/tsconfig.json",
+    "check:templates": "node --import tsx build/scripts/check-templates.ts",
     "test:px-audit": "pnpm --filter @mndw/palette-tools exec vitest run --root ../.. build/scripts/audit-px.test.ts",
     "test:type-audit": "pnpm --filter @mndw/palette-tools exec vitest run --root ../.. build/scripts/audit-type.test.ts",
     "test:npm": "pnpm --filter @mndw/palette-tools exec vitest run --root ../.. build/npm",

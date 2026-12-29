@@ -73,6 +73,24 @@ jobs:
       - name: Check element template types
         run: pnpm --filter @mndw/ui check:elements
 
+      - name: Check plugin templates
+        if: matrix.node-version == 24
+        env:
+          SCOPE: ${{ steps.scope.outputs.scope }}
+        # The packages that the built-in plugins and the checked element types come from. A plugin that
+        # changes is in the affected list itself; build/scripts/check-templates.ts is outside every package, so
+        # a change to it gives the full scope.
+        run: |
+          if [ "$SCOPE" != full ]; then
+            affected="$(pnpm --filter '...[HEAD~1]' list --depth -1 --json)"
+            run="$(node -e 'const packages = JSON.parse(process.argv[1]); const sources = ["@mndw/sdk", "@mndw/ui", "@mndw/ui-svelte", "@mndw/ui-vue"]; process.stdout.write(String(packages.some((pkg) => sources.includes(pkg.name) || pkg.path.includes("/plugins/builtin/"))));' "$affected")"
+            if [ "$run" != true ]; then
+              echo "No plugin or element type package changed: skipping."
+              exit 0
+            fi
+          fi
+          pnpm check:templates
+
       - name: Run eslint
         if: matrix.node-version == 24
         env:

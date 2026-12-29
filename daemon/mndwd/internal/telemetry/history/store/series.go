@@ -13,6 +13,8 @@ import (
 type bucketPair struct {
 	gaugePending agg.GaugeBucket
 	counterDelta agg.CounterBucket
+	// gaugeLastTimes stores each field's last source bucket start beside the in-memory bucket.
+	gaugeLastTimes map[string][]int64
 }
 
 type seriesState struct {
@@ -180,6 +182,7 @@ func (s *seriesState) addAnchored(nowMs int64, key string, gauges []float64, cou
 
 	if s.kind == agg.KindGauge {
 		pair.gaugePending.AddSample(key, gauges)
+		pair.noteGaugeSampleLast(key, gauges, baseStart)
 
 		return
 	}
@@ -190,6 +193,45 @@ func (s *seriesState) addAnchored(nowMs int64, key string, gauges []float64, cou
 	s.lastCounterSeen[key] = nowMs
 
 	pair.counterDelta.AddDelta(key, delta)
+}
+
+func (pair *bucketPair) noteGaugeSampleLast(key string, values []float64, timeMs int64) {
+	for index, value := range values {
+		if !math.IsNaN(value) {
+			pair.setGaugeLastTime(key, index, timeMs)
+		}
+	}
+}
+
+func (pair *bucketPair) noteGaugeRowLast(key string, values []agg.GaugeValue, timeMs int64) {
+	for index, value := range values {
+		if value.Count > 0 {
+			pair.setGaugeLastTime(key, index, timeMs)
+		}
+	}
+}
+
+func (pair *bucketPair) setGaugeLastTime(key string, index int, timeMs int64) {
+	if pair.gaugeLastTimes == nil {
+		pair.gaugeLastTimes = make(map[string][]int64)
+	}
+
+	times := pair.gaugeLastTimes[key]
+
+	if len(times) <= index {
+		times = append(times, make([]int64, index-len(times)+1)...)
+	}
+
+	times[index] = timeMs
+	pair.gaugeLastTimes[key] = times
+}
+
+func (pair *bucketPair) gaugeLastTime(key string, index int) int64 {
+	if times := pair.gaugeLastTimes[key]; index < len(times) {
+		return times[index]
+	}
+
+	return pair.gaugePending.StartMs
 }
 
 func (s *seriesState) tiers() []agg.Tier {
@@ -231,6 +273,10 @@ func (s *seriesState) anchor(offsetMs int64) {
 			copyBucket.StartMs = start
 
 			target.gaugePending.Merge(copyBucket)
+
+			for key, values := range bucket.Keys {
+				target.noteGaugeRowLast(key, values, start)
+			}
 		}
 
 		return

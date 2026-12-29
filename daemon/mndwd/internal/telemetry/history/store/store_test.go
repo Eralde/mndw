@@ -517,6 +517,164 @@ func TestQueryRejectsOverCapBeforeReadingSegments(t *testing.T) {
 	}
 }
 
+func TestLastUsesNewestBucketBeforeAndAfterFlush(t *testing.T) {
+	clock := &fakeBootClock{}
+	baseMs := agg.BucketStart(1_800_000_000_000, agg.Step5m)
+	clock.Set(baseMs)
+	offset := int64(0)
+	store := openTestStore(t, testConfig(t, clock, &offset, gaugeDeclaration("probe")))
+
+	for minute := int64(0); minute < 5; minute++ {
+		clock.Set(baseMs + minute*agg.Step1m)
+		if err := enqueueSamples(store, "probe", "health", []Sample{{Values: map[string]float64{"up": float64(minute + 1), "rtt": 0}}}); err != nil {
+			t.Fatalf("EnqueueSamples(minute %d) error = %v", minute, err)
+		}
+	}
+	clock.Set(baseMs + agg.Step5m)
+
+	query := func(stage string) {
+		t.Helper()
+		for attempt := 0; attempt < 80; attempt++ {
+			result, err := store.Query(context.Background(), "probe", "health", QueryOptions{
+				FromMs: baseMs, ToMs: baseMs + agg.Step5m, StepMs: agg.Step5m, Fields: []string{"up"},
+			})
+			if err != nil || len(result.Rows) != 1 || result.Rows[0].Gauge[0].Last != 5 {
+				t.Fatalf("%s query %d = %+v, %v; want latest value 5", stage, attempt+1, result.Rows, err)
+			}
+		}
+	}
+
+	query("before flush")
+	if _, err := store.call(context.Background(), func(state *storeState) (any, error) {
+		return nil, state.flushSamples()
+	}); err != nil {
+		t.Fatalf("flushSamples() error = %v", err)
+	}
+	query("after flush")
+}
+
+func TestLastUsesNewestSegmentTimeWithOutOfOrderRowsAndNull(t *testing.T) {
+	baseMs := agg.BucketStart(1_800_000_000_000, agg.Step5m)
+	clock := &fakeBootClock{}
+	clock.Set(baseMs + agg.Step5m)
+	offset := int64(0)
+	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
+	segmentStartMs := segmentStart(agg.Tier0, baseMs)
+	rows := []segment.Row{
+		{
+			Seconds: uint32((baseMs + 2*agg.Step1m - segmentStartMs) / 1000),
+			Gauge:   []segment.GaugeValue{{Average: 3, Minimum: 3, Maximum: 3, Last: 3, Count: 1}, {Average: 2, Minimum: 2, Maximum: 2, Last: 2, Count: 1}},
+		},
+		{
+			Seconds: uint32((baseMs - segmentStartMs) / 1000),
+			Gauge:   []segment.GaugeValue{{Average: 1, Minimum: 1, Maximum: 1, Last: 1, Count: 1}, {Average: 1, Minimum: 1, Maximum: 1, Last: 1, Count: 1}},
+		},
+		{
+			Seconds: uint32((baseMs + 3*agg.Step1m - segmentStartMs) / 1000),
+			Gauge:   []segment.GaugeValue{{}, {Average: 3, Minimum: 3, Maximum: 3, Last: 3, Count: 1}},
+		},
+	}
+	writeGaugeTestSegment(t, config.Dir, "probe", "health", agg.Tier0, segmentStartMs,
+		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
+		segment.Block{Rows: rows},
+	)
+	store := openTestStore(t, config)
+
+	result, err := store.Query(context.Background(), "probe", "health", QueryOptions{
+		FromMs: baseMs, ToMs: baseMs + agg.Step5m, StepMs: agg.Step5m, Fields: []string{"up", "rtt"},
+	})
+	if err != nil {
+		t.Fatalf("Query() error = %v", err)
+	}
+
+	if len(result.Rows) != 1 || result.Rows[0].Gauge[0].Last != 3 || result.Rows[0].Gauge[0].Count != 2 ||
+		result.Rows[0].Gauge[1].Last != 3 || result.Rows[0].Gauge[1].Count != 3 {
+		t.Fatalf("Query() rows = %+v, want up last 3/count 2 and rtt last 3/count 3", result.Rows)
+	}
+}
+
+func TestLastSameBucketLaterSegmentAndPendingPartsWin(t *testing.T) {
+	baseMs := agg.BucketStart(1_800_000_000_000, agg.Step1m)
+	clock := &fakeBootClock{}
+	clock.Set(baseMs + 30_000)
+	offset := int64(0)
+	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
+	segmentStartMs := segmentStart(agg.Tier0, baseMs)
+	writeGaugeTestSegment(t, config.Dir, "probe", "health", agg.Tier0, segmentStartMs,
+		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
+		segment.Block{Rows: []segment.Row{{
+			Seconds: uint32((baseMs - segmentStartMs) / 1000),
+			Gauge:   []segment.GaugeValue{{Average: 1, Minimum: 1, Maximum: 1, Last: 1, Count: 1}, {Average: 0, Minimum: 0, Maximum: 0, Last: 0, Count: 1}},
+		}}},
+		segment.Block{Rows: []segment.Row{{
+			Seconds: uint32((baseMs - segmentStartMs) / 1000),
+			Gauge:   []segment.GaugeValue{{Average: 2, Minimum: 2, Maximum: 2, Last: 2, Count: 1}, {Average: 0, Minimum: 0, Maximum: 0, Last: 0, Count: 1}},
+		}}},
+	)
+	store := openTestStore(t, config)
+	if err := enqueueSamples(store, "probe", "health", []Sample{{Values: map[string]float64{"up": 3, "rtt": 0}}}); err != nil {
+		t.Fatalf("EnqueueSamples() error = %v", err)
+	}
+
+	result, err := store.Query(context.Background(), "probe", "health", QueryOptions{
+		FromMs: baseMs, ToMs: baseMs + agg.Step1m, StepMs: agg.Step1m, Fields: []string{"up"},
+	})
+	if err != nil {
+		t.Fatalf("Query() error = %v", err)
+	}
+
+	if len(result.Rows) != 1 || result.Rows[0].Gauge[0].Last != 3 || result.Rows[0].Gauge[0].Count != 3 {
+		t.Fatalf("Query() rows = %+v, want later pending part last 3 and count 3", result.Rows)
+	}
+}
+
+func TestQueryStreamsOnlySelectedKeyRows(t *testing.T) {
+	const rowCount = 50_000
+	series := &seriesState{kind: agg.KindGauge}
+	selected := 0
+	merged := make(map[readRowKey]*ReadRow)
+	sharedGauge := []segment.GaugeValue{{Average: 1, Minimum: 1, Maximum: 1, Last: 1, Count: 1}}
+	walk := func(visit func(diskRow) error) error {
+		for index := 0; index < rowCount; index++ {
+			key := fmt.Sprintf("other-%d", index%64)
+			if index == rowCount/2 {
+				key = "wanted"
+				sharedGauge[0] = segment.GaugeValue{Average: 73, Minimum: 73, Maximum: 73, Last: 73, Count: 1}
+			}
+
+			if err := visit(diskRow{
+				timeMs: int64(index) * agg.Step1m,
+				key:    key,
+				row:    segment.Row{Gauge: sharedGauge},
+			}); err != nil {
+				return err
+			}
+
+			sharedGauge[0] = segment.GaugeValue{}
+		}
+
+		return nil
+	}
+	err := mergeSelectedRows(series, agg.Step1m, []string{"wanted"}, []int{0}, walk, func(row ReadRow) error {
+		selected++
+		mergeReadRow(merged, row, agg.KindGauge)
+
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("mergeSelectedRows() error = %v", err)
+	}
+
+	if selected != 1 || len(merged) != 1 {
+		t.Fatalf("merged %d selected rows into %d buckets, want one", selected, len(merged))
+	}
+	for _, row := range merged {
+		if row.Gauge[0].Last != 73 {
+			t.Fatalf("selected key row = %+v, want the streamed value 73", row.Gauge[0])
+		}
+	}
+}
+
 func TestTierAlignmentGuardRejectsMisalignedRows(t *testing.T) {
 	start := segmentStart(agg.Tier0, 1_800_000_000_000)
 
@@ -3101,6 +3259,63 @@ func seedGaugeSegment(t testing.TB, root, pluginID, seriesID string, tier agg.Ti
 
 	if err := file.Close(); err != nil {
 		t.Fatal(err)
+	}
+
+	return path
+}
+
+func writeGaugeTestSegment(
+	t testing.TB,
+	root, pluginID, seriesID string,
+	tier agg.Tier,
+	segmentStartMs int64,
+	fields []segment.Field,
+	blocks ...segment.Block,
+) string {
+	t.Helper()
+	stamp := time.UnixMilli(segmentStartMs).UTC()
+	var name string
+
+	switch tier {
+	case agg.Tier0:
+		name = stamp.Format("20060102T15") + ".seg"
+	case agg.Tier1:
+		name = stamp.Format("20060102") + ".seg"
+	case agg.Tier2:
+		year, week := stamp.ISOWeek()
+		name = fmt.Sprintf("%04d%02d.seg", year, week)
+	}
+
+	path := filepath.Join(root, "history", pluginID, seriesID, tierName(tier), name)
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	file, err := segment.Create(path, segment.Header{
+		Kind:           segment.KindGauge,
+		StepSeconds:    uint32(tier.StepMs() / 1000),
+		SegmentStartMS: segmentStartMs,
+		PluginID:       pluginID,
+		SeriesID:       seriesID,
+		Fields:         fields,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for _, block := range blocks {
+		if err := file.Append(block); err != nil {
+			_ = file.Close()
+			t.Fatalf("append gauge test block: %v", err)
+		}
+	}
+
+	if err := file.Sync(); err != nil {
+		_ = file.Close()
+		t.Fatalf("sync gauge test segment: %v", err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatalf("close gauge test segment: %v", err)
 	}
 
 	return path

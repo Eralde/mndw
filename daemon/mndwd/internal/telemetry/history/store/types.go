@@ -114,6 +114,8 @@ type GaugeField struct {
 	Maximum float64
 	Last    float64
 	Count   uint64
+	// lastTimeMs is the source bucket start of Last; it is not part of the stored/API row.
+	lastTimeMs int64
 }
 
 // ReadRow is one series bucket for a key. Gauge and counter members depend on Kind.

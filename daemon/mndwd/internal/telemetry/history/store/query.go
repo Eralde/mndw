@@ -160,15 +160,9 @@ func (s *storeState) query(pluginID, seriesID string, options QueryOptions) (Que
 		return nil
 	}
 
-	err = s.walkTierRange(series, tier, options.FromMs, options.ToMs, func(stored diskRow) error {
-		if !keySelected(options.Keys, stored.key) {
-			return nil
-		}
-
-		bucketTime := agg.BucketStart(stored.timeMs, stepMs)
-
-		return merge(rowFromSegment(series, stored.row, bucketTime, stored.key, fieldIndexes))
-	})
+	err = mergeSelectedRows(series, stepMs, options.Keys, fieldIndexes, func(visit func(diskRow) error) error {
+		return s.walkTierRange(series, tier, options.FromMs, options.ToMs, visit)
+	}, merge)
 	if errors.Is(err, ErrRangeTooLarge) {
 		return QueryResult{}, ErrRangeTooLarge
 	}
@@ -191,7 +185,7 @@ func (s *storeState) query(pluginID, seriesID string, options QueryOptions) (Que
 
 			bucketTime := agg.BucketStart(stored.timeMs, stepMs)
 
-			if err := merge(rowFromSegment(series, stored.row, bucketTime, stored.key, fieldIndexes)); err != nil {
+			if err := merge(rowFromSegment(series, stored.row, bucketTime, stored.timeMs, stored.key, fieldIndexes)); err != nil {
 				return QueryResult{}, err
 			}
 		}
@@ -202,6 +196,24 @@ func (s *storeState) query(pluginID, seriesID string, options QueryOptions) (Que
 	return result, nil
 }
 
+func mergeSelectedRows(
+	series *seriesState,
+	stepMs int64,
+	keys []string,
+	fieldIndexes []int,
+	walk func(func(diskRow) error) error,
+	merge func(ReadRow) error,
+) error {
+	return walk(func(stored diskRow) error {
+		if !keySelected(keys, stored.key) {
+			return nil
+		}
+
+		bucketTime := agg.BucketStart(stored.timeMs, stepMs)
+		return merge(rowFromSegment(series, stored.row, bucketTime, stored.timeMs, stored.key, fieldIndexes))
+	})
+}
+
 func (s *storeState) mergePendingTier(series *seriesState, tier agg.Tier, fromMs, toMs, outputStepMs int64, fieldIndexes []int, merge func(ReadRow) error) error {
 	for start, pair := range series.buckets[tier] {
 		if start < fromMs || start >= toMs {
@@ -210,7 +222,10 @@ func (s *storeState) mergePendingTier(series *seriesState, tier agg.Tier, fromMs
 
 		if series.kind == agg.KindGauge {
 			for key, values := range pair.gaugePending.Keys {
-				row := ReadRow{TimeMs: agg.BucketStart(start, outputStepMs), Key: key, Gauge: selectGaugeFields(values, fieldIndexes)}
+				row := ReadRow{
+					TimeMs: agg.BucketStart(start, outputStepMs), Key: key,
+					Gauge: selectGaugeFields(values, pair.gaugeLastTimes[key], start, fieldIndexes),
+				}
 
 				if err := merge(row); err != nil {
 					return err
@@ -277,7 +292,7 @@ func keySelected(keys []string, key string) bool {
 	return false
 }
 
-func rowFromSegment(series *seriesState, stored segment.Row, timeMs int64, key string, fieldIndexes []int) ReadRow {
+func rowFromSegment(series *seriesState, stored segment.Row, timeMs, sourceTimeMs int64, key string, fieldIndexes []int) ReadRow {
 	row := ReadRow{TimeMs: timeMs, Key: key}
 
 	if series.kind == agg.KindGauge {
@@ -286,11 +301,12 @@ func rowFromSegment(series *seriesState, stored segment.Row, timeMs int64, key s
 		for index, fieldIndex := range fieldIndexes {
 			value := stored.Gauge[fieldIndex]
 			row.Gauge[index] = GaugeField{
-				Average: float64(value.Average),
-				Minimum: float64(value.Minimum),
-				Maximum: float64(value.Maximum),
-				Last:    float64(value.Last),
-				Count:   uint64(value.Count),
+				Average:    float64(value.Average),
+				Minimum:    float64(value.Minimum),
+				Maximum:    float64(value.Maximum),
+				Last:       float64(value.Last),
+				Count:      uint64(value.Count),
+				lastTimeMs: sourceTimeMs,
 			}
 		}
 
@@ -309,17 +325,22 @@ func rowFromSegment(series *seriesState, stored segment.Row, timeMs int64, key s
 	return row
 }
 
-func selectGaugeFields(values []agg.GaugeValue, fieldIndexes []int) []GaugeField {
+func selectGaugeFields(values []agg.GaugeValue, lastTimes []int64, fallbackTimeMs int64, fieldIndexes []int) []GaugeField {
 	fields := make([]GaugeField, len(fieldIndexes))
 
 	for index, fieldIndex := range fieldIndexes {
 		value := values[fieldIndex]
 		fields[index] = GaugeField{
-			Average: value.Avg(),
-			Minimum: value.Min,
-			Maximum: value.Max,
-			Last:    value.Last,
-			Count:   value.Count,
+			Average:    value.Avg(),
+			Minimum:    value.Min,
+			Maximum:    value.Max,
+			Last:       value.Last,
+			Count:      value.Count,
+			lastTimeMs: fallbackTimeMs,
+		}
+
+		if fieldIndex < len(lastTimes) {
+			fields[index].lastTimeMs = lastTimes[fieldIndex]
 		}
 	}
 
@@ -367,7 +388,12 @@ func mergeReadRow(rows map[readRowKey]*ReadRow, incoming ReadRow, kind agg.Kind)
 			current.Gauge[index].Average = (previous.Average*float64(previous.Count) + next.Average*float64(next.Count)) / float64(total)
 			current.Gauge[index].Minimum = math.Min(previous.Minimum, next.Minimum)
 			current.Gauge[index].Maximum = math.Max(previous.Maximum, next.Maximum)
-			current.Gauge[index].Last = next.Last
+
+			if next.lastTimeMs >= previous.lastTimeMs {
+				current.Gauge[index].Last = next.Last
+				current.Gauge[index].lastTimeMs = next.lastTimeMs
+			}
+
 			current.Gauge[index].Count = total
 		}
 

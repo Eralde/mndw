@@ -512,7 +512,34 @@ func mergeStoredRow(series *seriesState, pair *bucketPair, stored diskRow) {
 			values[index] = agg.GaugeFromAvg(float64(value.Average), float64(value.Minimum), float64(value.Maximum), float64(value.Last), uint64(value.Count))
 		}
 
-		pair.gaugePending.Merge(agg.GaugeBucket{StartMs: pair.gaugePending.StartMs, Keys: map[string][]agg.GaugeValue{stored.key: values}})
+		if pair.gaugePending.Keys == nil {
+			pair.gaugePending.Keys = make(map[string][]agg.GaugeValue)
+		}
+
+		fields := pair.gaugePending.Keys[stored.key]
+
+		if len(fields) < len(values) {
+			fields = append(fields, make([]agg.GaugeValue, len(values)-len(fields))...)
+		}
+
+		for index, value := range values {
+			if value.Count == 0 {
+				continue
+			}
+
+			previous := fields[index]
+			previousLastTimeMs := pair.gaugeLastTime(stored.key, index)
+			fields[index].Merge(value)
+
+			if previous.Count > 0 && stored.timeMs < previousLastTimeMs {
+				fields[index].Last = previous.Last
+			} else {
+				fields[index].Last = value.Last
+				pair.setGaugeLastTime(stored.key, index, stored.timeMs)
+			}
+		}
+
+		pair.gaugePending.Keys[stored.key] = fields
 
 		return
 	}

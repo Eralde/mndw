@@ -38,7 +38,9 @@ Moving between the modes updates the same internals.
 
 The bar is sized from `value / max`, with a short width transition that is disabled under `prefers-reduced-motion`; the
 indeterminate slide slows down there instead of stopping. Parts are `track` and `bar`. Styling uses `--mndw-accent`
-for the bar, `--mndw-border` for the track, `--mndw-radius-sm`, and `--mndw-space-1` for the height.
+for the bar and `--mndw-border` for the track. The bar is `--mndw-space-2` (8 px) thick with round ends, thicker than
+the scrollbar thumb, so the two do not look alike. In forced-colors mode the track gets a `CanvasText` border and the
+bar is drawn in `Highlight`.
 
 ## ARIA
 

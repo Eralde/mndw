@@ -24,6 +24,24 @@ describe('<mndw-progress> track fill', () => {
   });
 });
 
+describe('<mndw-progress> thickness', () => {
+  const css = MndwProgress.styles.cssText;
+
+  it('is 8px thick with round ends, so it differs from the 4px scrollbar thumb', () => {
+    const track = /\[part='track'\] \{[^}]*\}/.exec(css)?.[0] ?? '';
+
+    expect(track).toContain('height: var(--mndw-space-2);');
+    expect(track).toContain('border-radius: calc(var(--mndw-space-2) / 2);');
+  });
+
+  it('stays visible in forced colors', () => {
+    const forced = /@media \(forced-colors: active\) \{.*?\n {4}\}/s.exec(css)?.[0] ?? '';
+
+    expect(forced).toContain('border: 1px solid CanvasText;');
+    expect(forced).toContain('background: Highlight;');
+  });
+});
+
 describe('<mndw-progress> bar geometry', () => {
   it('clamps the value into the range', async () => {
     const element = await mount('<mndw-progress value="150" max="100"></mndw-progress>', MNDW_PROGRESS_TAG);

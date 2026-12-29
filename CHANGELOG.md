@@ -170,6 +170,9 @@ A part with nothing in it is left out.
   16 px margin), whatever `width`, `height`, `maxWidth` and `maxHeight` ask for; wider content scrolls inside the
   dialog body. A percentage counts from the window, and a limit without a unit, such as `'900'`, is ignored. A long
   title wraps instead of pushing the close button out.
+- `mndw pack` also refuses a dynamic `import()` of a part of a shared package that mndw does not provide, such as
+  `@angular/common/http` (before, it only warned), and `mndw dev` refuses the same imports as `pack`. The message says
+  what to use instead.
 
 #### Added
 

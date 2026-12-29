@@ -2115,6 +2115,48 @@ describe('packPlugin', () => {
     expect(existsSync(join(dir, 'dist'))).toBe(false);
   });
 
+  it('refuses a dynamic import of an unprovided shared subpath before writing output', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest(),
+        index: 'export const loadAjax = () => import("rxjs/ajax");\n',
+      },
+    );
+
+    const error = await packPlugin(dir).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as Error).message).toBe(
+      'Plugin will not load:\n  src/index.ts dynamically imports rxjs/ajax: the host does not provide this entry, '
+        + 'so the import fails when it runs. '
+        + 'The host provides only rxjs and rxjs/operators of this package: import from there, or do without it.',
+    );
+    expect(existsSync(join(dir, 'dist'))).toBe(false);
+  });
+
+  it.skipIf(skipSlowTests)('refuses an Angular plugin that imports HttpClient and gives an alternative', async () => {
+    const source = 'import {HttpClient} from "@angular/common/http";\n'
+      + 'export const createInstance = () => ({unmount() {}, HttpClient});\n';
+
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'http-client-widget'}),
+        files: angularPluginFiles({'src/index.ts': source, 'src/index.prod.ts': source}),
+      },
+    );
+
+    const error = await packPlugin(dir).catch((caught: unknown) => caught);
+
+    expect(error).toBeInstanceOf(CliError);
+    expect((error as Error).message).toBe(
+      'Plugin will not load:\n  src/index.prod.ts imports @angular/common/http: the host does not provide this entry, '
+        + 'so the plugin will not load. Use ctx.device.rci to talk to the device, or ctx.backend for everything else.',
+    );
+    expect(existsSync(join(dir, 'dist'))).toBe(false);
+  });
+
   it('rejects an unprovided shared subpath during validation', async () => {
     scaffold(
       dir,

@@ -49,7 +49,7 @@ export async function startPluginDevServer(options: PluginDevServerOptions): Pro
     appType: 'custom',
     plugins: [
       ...frameworkPlugins,
-      sharedExternals(options.framework),
+      sharedExternals(options.framework, options.pluginDir),
       pluginModules(options.pluginDir),
       prebuiltHost(options.hostBundleDir),
     ],

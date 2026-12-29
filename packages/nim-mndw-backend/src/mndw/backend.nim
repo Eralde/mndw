@@ -2,6 +2,7 @@ import std/[asyncdispatch, asyncnet, json, nativesockets, options, tables]
 from std/posix import SIGINT, SIGTERM, SIG_IGN, signal
 import mndw/private/[core, errors, scopes, streams, timers]
 import mndw/process
+import mndw/history
 import mndw/rci
 import mndw/storage
 
@@ -9,6 +10,7 @@ export HostError, HostErrorCode, hostErrorCodeName, ProtocolError
 export process except StreamRegistrar, ProcessStartResponseHandler, ProcessStartCall,
   ProcessStreamConsumedAction, newProcessService
 export rci except newRciService
+export history except newHistoryService
 export storage except newStorageService
 export streams except Stream, StreamSendAction, StreamCloseAction, StreamConsumedAction, newStream,
   closeHeaderValue, closePayloadValue, onClose, receiveData, receiveClosed, receive
@@ -18,7 +20,7 @@ type
   TransportReader = proc(): Future[string] {.closure.}
   TransportWriter = proc(bytes: string): Future[int] {.closure.}
   CoreCallOwner = enum
-    coreStorageCall, coreRciCall, coreTimerSetCall, coreTimerCancelCall,
+    coreStorageCall, coreRciCall, coreHistoryCall, coreTimerSetCall, coreTimerCancelCall,
     coreProcessStartCall, coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall
   CoreCallEntry = ref object
     callId: uint64
@@ -411,6 +413,8 @@ proc coreCallOwner(operation: string): CoreCallOwner =
     return coreStorageCall
   of "rci.targets", "rci.request":
     return coreRciCall
+  of "history.samples", "history.event", "history.query", "history.events", "history.status":
+    return coreHistoryCall
   of "timer.set":
     return coreTimerSetCall
   of "timer.cancel":
@@ -448,6 +452,16 @@ proc issueCoreCall(backend: Backend, operation: string, fields: JsonNode, payloa
       timeoutMs = uint32(timeoutValue)
     return backend.core.rciRequest(requiredString(fields, "target"), requiredString(fields, "method"),
       requiredString(fields, "path"), timeoutMs, payload, tag)
+  of "history.samples":
+    return backend.core.historyWriteSamples(requiredString(fields, "series"), payload, tag)
+  of "history.event":
+    return backend.core.historyWriteEvent(requiredString(fields, "series"), payload, tag)
+  of "history.query":
+    return backend.core.historyQuery(requiredString(fields, "series"), payload, tag)
+  of "history.events":
+    return backend.core.historyEvents(requiredString(fields, "series"), payload, tag)
+  of "history.status":
+    return backend.core.historyStatus(tag)
   of "timer.set":
     let timerId = requiredCoreInteger(fields, "timerId")
     let afterMs = requiredCoreInteger(fields, "afterMs")
@@ -614,7 +628,7 @@ proc handleCoreEvent(backend: Backend, event: sink CoreEvent) =
           entry.future.fail(error)
           raise
       entry.future.complete(move(event))
-    of coreStorageCall, coreRciCall, coreTimerSetCall, coreTimerCancelCall,
+    of coreStorageCall, coreRciCall, coreHistoryCall, coreTimerSetCall, coreTimerCancelCall,
         coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall:
       if event.code == CoreStatusOk:
         entry.future.complete(move(event))
@@ -1036,6 +1050,15 @@ proc rci*(request: Request): RciService =
 
 proc rci*(connection: Connection): RciService =
   newRciService(connection.backend.scopedCoreCall(connection.scope))
+
+proc history*(backend: Backend): HistoryService =
+  newHistoryService(backend.scopedCoreCall(backend.scope))
+
+proc history*(request: Request): HistoryService =
+  newHistoryService(request.backend.scopedCoreCall(request.scope))
+
+proc history*(connection: Connection): HistoryService =
+  newHistoryService(connection.backend.scopedCoreCall(connection.scope))
 
 proc configureTimerManager(backend: Backend) =
   backend.timers = newTimerManager(backend.unscopedCoreCall(), backend.timerRegistry)

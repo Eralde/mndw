@@ -1,6 +1,6 @@
 {
   "name": "history-calls",
-  "note": "The Go host, Lua adapter and C core replay history calls; Nim adapter coverage follows in its SDK slice.",
+  "note": "The Go host, Lua adapter, C core and Nim SDK replay history calls.",
   "frames": [
     {
       "from": "guest",

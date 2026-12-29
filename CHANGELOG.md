@@ -109,6 +109,8 @@ A part with nothing in it is left out.
 - C and C++ backends can call `mndw_core_history_write_samples`, `mndw_core_history_write_event`,
   `mndw_core_history_query`, `mndw_core_history_events` and `mndw_core_history_status`, or the matching `Plugin`
   methods, for declared history series.
+- Nim backends can call `history().writeSamples`, `writeEvent`, `query`, `events` and `status` for declared history
+  series, with `JsonNode` samples and decoded JSON read answers.
 - mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
   Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
   See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how

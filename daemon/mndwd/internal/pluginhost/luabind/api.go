@@ -685,6 +685,7 @@ func (binding *Binding) eventWait(state *lua.LState) int {
 	current.pending = pendingEventWait
 	current.pendingHandle = timer
 	current.suspended = true
+	current.resumeResultCount = resumeResultCount(pendingEventWait)
 
 	if timer != 0 {
 		binding.eventWaiters[timer] = waiter
@@ -1362,7 +1363,35 @@ func (binding *Binding) suspend(current *task, handle core.Handle, kind pendingK
 	current.pending = kind
 	current.pendingHandle = handle
 	current.suspended = true
+	current.resumeResultCount = resumeResultCount(kind)
 	binding.pending[handle] = current
+}
+
+func resumeResultCount(kind pendingKind) int {
+	switch kind {
+	case pendingAsyncCall, pendingEventWait, pendingProcessWait, pendingSleep, pendingSocketReceive:
+		return 3
+	default:
+		return 1
+	}
+}
+
+func realResumeValues(values []lua.LValue, count int) []lua.LValue {
+	if count < len(values) {
+		count = len(values)
+	}
+
+	result := make([]lua.LValue, count)
+
+	for index := range result {
+		if index < len(values) && values[index] != nil {
+			result[index] = values[index]
+		} else {
+			result[index] = lua.LNil
+		}
+	}
+
+	return result
 }
 
 func (binding *Binding) httpResponse(values []lua.LValue) (core.Response, error) {

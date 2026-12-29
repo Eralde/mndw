@@ -123,6 +123,8 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- A successful blocking Lua host call now returns real `nil` values for its unused `code` and `message` results, so
+  checking or encoding them does not crash the backend.
 - `svelte-check`, `vue-tsc` and the editor now know the `mndw-*` elements in Svelte and Vue templates and report a value
   of the wrong type. Svelte also reports a wrong property or event name; Vue does so with `checkUnknownProps` and
   `checkUnknownEvents` in `vueCompilerOptions`. It works as soon as the project imports `@mndw/ui-svelte` or

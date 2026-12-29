@@ -2712,6 +2712,39 @@ end)
 
 }
 
+func TestSuccessfulAsyncServiceCallReturnsRealNilValues(t *testing.T) {
+	harness := startRuntimeWith(t, `
+local mndw = require("mndw")
+mndw.http("GET", "/nil-results", function()
+  local ok, code, message = mndw.storage.write("nil-results.json", [[{"saved":true}]])
+  assert(ok == true)
+  assert(code == nil and type(code) == "nil")
+  assert(message == nil and type(message) == "nil")
+  assert(tostring(code) == "nil" and tostring(message) == "nil")
+  assert(mndw.json.encode({code = code, message = message}) == "{}")
+  return {body = "ok"}
+end)
+`, nil, nil, func(binding *Binding) {
+		storage, err := services.NewStorage(filepath.Join(binding.config.DataDir, "store"))
+		if err != nil {
+			t.Fatalf("create test storage: %v", err)
+		}
+
+		binding.config.Storage = storage
+	})
+
+	response, err := harness.client.Get("http://unix/nil-results")
+	if err != nil {
+		t.Fatalf("GET nil-results: %v", err)
+	}
+
+	body, readErr := io.ReadAll(response.Body)
+	_ = response.Body.Close()
+	if readErr != nil || response.StatusCode != http.StatusOK || string(body) != "ok" {
+		t.Fatalf("GET nil-results = %d %q, %v; logs: %s", response.StatusCode, body, readErr, harness.logText())
+	}
+}
+
 func TestDiagnosticsRouteIncludesLuaHook(t *testing.T) {
 	harness := startRuntimeWith(t, `
 local mndw = require("mndw")

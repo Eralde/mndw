@@ -1,6 +1,7 @@
 <script lang="ts">
 import {onDestroy, onMount} from 'svelte';
 import type {MndwInput, MndwSelect, MndwSwitch} from '@mndw/ui';
+import HistoryStorage from './HistoryStorage.svelte';
 import PaletteManager from './palette-manager/PaletteManager.svelte';
 import {confirmHost} from '../../services/overlay/host-overlay.js';
 import {appState} from '../../state/app.svelte.js';
@@ -75,6 +76,7 @@ let capabilityPollController: AbortController | null = null;
 let destroyed = false;
 let telemetryEnabled = $state(false);
 let telemetryLoading = $state(true);
+let telemetryKnown = $state(false);
 let telemetryError = $state('');
 let unsubscribeTelemetryGathering: (() => void) | undefined;
 // Mirrors daemon `SessionPresent()` for telemetry availability.
@@ -197,6 +199,7 @@ async function refreshTelemetry(): Promise<void> {
     }
 
     telemetryEnabled = result.enabled;
+    telemetryKnown = true;
   } catch {
     if (destroyed) {
       return;
@@ -233,6 +236,9 @@ function setTelemetryEnabled(event: Event): void {
     if (destroyed) {
       return;
     }
+
+    // A saved choice is known, also when the first read failed.
+    telemetryKnown = true;
 
     services.telemetryGathering.report(next);
     toast.dismissKey(TELEMETRY_SAVE_TOAST_KEY);
@@ -891,6 +897,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
         </mndw-button>
       </div>
     {/if}
+    <HistoryStorage telemetryEnabled={telemetryKnown ? telemetryEnabled : undefined} />
   </section>
 </div>
 

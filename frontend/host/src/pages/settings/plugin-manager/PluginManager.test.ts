@@ -99,6 +99,9 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     deleteMenuIcon: vi.fn().mockResolvedValue(undefined),
     getTelemetry: vi.fn().mockResolvedValue({enabled: false}),
     setTelemetry: vi.fn().mockResolvedValue(undefined),
+    getHistoryStorage: vi.fn(),
+    setHistoryLimit: vi.fn().mockResolvedValue(undefined),
+    deletePluginHistory: vi.fn().mockResolvedValue({historyKept: false}),
     getPluginStorageStatus: vi.fn().mockResolvedValue({filled: true}),
     importPluginStorage: vi.fn(),
     readPluginStorage: vi.fn(),
@@ -1523,6 +1526,7 @@ describe('PluginManager', () => {
       client.deletePlugin.mockResolvedValue({
         cleanup: 'none',
         dataKept: false,
+        historyKept: false,
         packages: [
           {name: 'ca-bundle', status: 'removed'},
           {name: 'shared-lib', status: 'refused'},
@@ -1578,6 +1582,7 @@ describe('PluginManager', () => {
       client.deletePlugin.mockResolvedValue({
         cleanup: 'none',
         dataKept: false,
+        historyKept: false,
         packages: [{name: 'curl', status: 'removed'}],
       });
 
@@ -1643,11 +1648,84 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
+    it('sends the history choice for a plugin that declares history', async () => {
+      const client = clientWith([plugin({review: {kind: 'service', historySeries: 1}})]);
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__delete-history')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(client.deletePlugin.mock.calls).toContainEqual([
+          'network-tools',
+          {deleteData: true, deletePackages: false, packages: [], deleteHistory: false},
+        ])
+      );
+
+      void unmount(component);
+    });
+
+    it('checks the history box again at each confirmation', async () => {
+      const client = clientWith([plugin({review: {kind: 'service', historySeries: 1}})]);
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__delete-history')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__cancel')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(client.deletePlugin.mock.calls).toContainEqual([
+          'network-tools',
+          {deleteData: true, deletePackages: false, packages: [], deleteHistory: true},
+        ])
+      );
+
+      void unmount(component);
+    });
+
+    it('says in one line that the history of a deleted plugin is still there and goes later', async () => {
+      const client = clientWith([plugin({review: {kind: 'service', historySeries: 1}})]);
+
+      client.deletePlugin.mockResolvedValue({cleanup: 'none', dataKept: false, packages: [], historyKept: true});
+
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-plugin-manager__notice')?.textContent).toContain(
+          'Its history is still on the device and will be deleted soon.',
+        )
+      );
+
+      void unmount(component);
+    });
+
     it('shows a warning when the daemon deletes the plugin but cannot remove its data', async () => {
       const client = clientWith([plugin()]);
       const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
 
-      client.deletePlugin.mockResolvedValue({cleanup: 'none', dataKept: true, packages: []});
+      client.deletePlugin.mockResolvedValue({cleanup: 'none', dataKept: true, packages: [], historyKept: false});
 
       const {component, target} = await mountManager(client);
 
@@ -1675,7 +1753,7 @@ describe('PluginManager', () => {
     it.each(['failed', 'timeout'] as const)('shows a device-settings warning for cleanup %s', async (cleanup) => {
       const client = clientWith([plugin({review: {kind: 'exec', removeCommand: 'backend/remove.sh'}})]);
 
-      client.deletePlugin.mockResolvedValue({cleanup, dataKept: false, packages: []});
+      client.deletePlugin.mockResolvedValue({cleanup, dataKept: false, packages: [], historyKept: false});
 
       const {component, target} = await mountManager(client);
 

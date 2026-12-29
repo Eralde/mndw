@@ -81,6 +81,11 @@ export function declaresRemoveScript(item: PluginListEntry): boolean {
   return (item.review?.removeCommand ?? '') !== '';
 }
 
+/** Whether the manifest declares history series: the delete dialog then offers to delete what the plugin recorded. */
+export function declaresHistory(item: PluginListEntry): boolean {
+  return (item.review?.historySeries ?? 0) > 0;
+}
+
 /** Why the controller token cannot serve a persistent-RCI plugin right now. */
 export type ControllerTokenIssue = 'rejected' | 'missing';
 

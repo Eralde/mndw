@@ -42,6 +42,8 @@ const approvalReviewSchema = z.object({
   args: z.array(z.string()).optional(),
   publicRoutes: z.array(z.string()).optional(),
   removeCommand: z.string().optional(),
+  /** How many history series the plugin declares; absent when it keeps no history on the device. */
+  historySeries: z.number().int().positive().optional(),
 });
 const grantCapabilitySchema = z.record(z.string(), z.boolean()).superRefine((grants, ctx) => {
   for (const capability of Object.keys(grants)) {
@@ -177,6 +179,10 @@ const updateChangesSchema = z.object({
   backendSettings: z.array(z.string()).optional(),
   addedCapabilities: z.array(z.string()).optional(),
   removedCapabilities: z.array(z.string()).optional(),
+  /** The update declares other history series than the installed version. */
+  historyChanged: z.boolean().optional(),
+  /** The update makes part of the recorded history unreadable or deletes it. */
+  historyReset: z.boolean().optional(),
 });
 
 /**

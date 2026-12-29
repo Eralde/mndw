@@ -94,6 +94,13 @@ A part with nothing in it is left out.
   out. Deleting a plugin together with its data now also removes its settings from the device.
 - Live updates come back by themselves after the connection to mndw drops, for example when mndw restarts or the
   device reboots. Before, an open page got no more live updates until it was reloaded.
+- Settings → General → Background telemetry shows how much space the history of plugins uses, in all and per plugin, and
+  lets you choose its size limit: 4, 8, 16 (the default), 32, 64, 128 or 256 MB. A choice is saved at once; a limit
+  below the used space asks first, because part of the history is then deleted. The history of a plugin you removed
+  and kept can be deleted from the same list.
+- Deleting a plugin that records history asks whether to delete that history too (it does by default). The approval and
+  update screens say how many series of history a plugin keeps, and an update that makes part of the recorded history
+  unreadable says so.
 
 ### For plugin authors
 

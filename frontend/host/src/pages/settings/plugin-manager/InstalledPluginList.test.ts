@@ -126,7 +126,13 @@ function mountInstalledPluginList(props: Partial<{
   onDisable: (name: string) => void;
   onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
   onRestart: (name: string) => void;
-  onDelete: (name: string, deleteData: boolean, deletePackages: boolean, packages: string[]) => void;
+  onDelete: (
+    name: string,
+    deleteData: boolean,
+    deletePackages: boolean,
+    packages: string[],
+    deleteHistory: boolean,
+  ) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -364,10 +370,46 @@ describe('InstalledPluginList', () => {
     expect(cancel?.variant).toBe('secondary');
 
     target.querySelector<HTMLButtonElement>('.mndw-installed__confirm')?.click();
-    expect(onDelete).toHaveBeenCalledWith('network-tools', true, true, []);
+    expect(onDelete).toHaveBeenCalledWith('network-tools', true, true, [], true);
 
     target.querySelector<HTMLButtonElement>('.mndw-installed__cancel')?.click();
     expect(onCancelConfirm).toHaveBeenCalledOnce();
+
+    void unmount(component);
+  });
+
+  it('offers to delete the recorded history only for a plugin that declares history, checked at first', () => {
+    const withHistory = mountInstalledPluginList({
+      items: [plugin({review: {kind: 'service', historySeries: 2}})],
+      confirmingName: 'network-tools',
+    });
+    const box = withHistory.target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-history');
+
+    expect(box?.textContent?.trim()).toBe('Delete the history this plugin recorded');
+    expect(box?.checked).toBe(true);
+
+    void unmount(withHistory.component);
+
+    const without = mountInstalledPluginList({confirmingName: 'network-tools'});
+
+    expect(without.target.querySelector('.mndw-installed__delete-history')).toBeNull();
+
+    void unmount(without.component);
+  });
+
+  it('sends the history choice with the delete', () => {
+    const onDelete = vi.fn();
+    const {component, target} = mountInstalledPluginList({
+      items: [plugin({review: {kind: 'service', historySeries: 1}})],
+      confirmingName: 'network-tools',
+      onDelete,
+    });
+
+    target.querySelector<HTMLElement>('.mndw-installed__delete-history')?.click();
+    flushSync();
+    target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+    expect(onDelete).toHaveBeenCalledWith('network-tools', true, true, [], false);
 
     void unmount(component);
   });

@@ -29,6 +29,7 @@ import PendingApprovals from './PendingApprovals.svelte';
 import PluginRiskWarning from './PluginRiskWarning.svelte';
 import PluginUpload from './PluginUpload.svelte';
 import UpdateAllDialog from './UpdateAllDialog.svelte';
+import {declaresHistory} from './plugin-row-model.js';
 import {backendStatusStateLabel} from './runtime-state-label.js';
 import {type LifecycleOp, type PluginRowState, expectedStateReached, reconcile} from './reconcile.js';
 import {
@@ -76,6 +77,7 @@ let loadError = $state('');
 let refreshError = $state('');
 let confirmingName = $state<string | null>(null);
 let deleteDataNotice = $state('');
+let deleteHistoryNotice = $state('');
 let deleteCleanupNotice = $state('');
 let deletePackagesNotice = $state('');
 let deletePackagesNoticeTone = $state<'success' | 'warning'>('success');
@@ -718,16 +720,20 @@ async function remove(
   deleteData: boolean,
   deletePackages: boolean,
   packages: string[],
+  deleteHistory: boolean,
 ): Promise<boolean> {
   let dataKept = false;
+  let historyKept = false;
   let cleanup: DeleteCleanupStatus = 'none';
   let packageResults: PackageDeleteResult[] = [];
   let browserStorageCleared = false;
   deleteDataNotice = '';
+  deleteHistoryNotice = '';
   deleteCleanupNotice = '';
   deletePackagesNotice = '';
   deletePackagesNoticeTone = 'success';
-  const label = plugins.find((plugin) => plugin.name === name)?.label ?? name;
+  const removed = plugins.find((plugin) => plugin.name === name);
+  const label = removed?.label ?? name;
   const clearStorageIfRemoved = (): void => {
     if (deleteData && !browserStorageCleared) {
       clearPluginStorage(name);
@@ -750,9 +756,12 @@ async function remove(
           deleteData,
           deletePackages: deletePackages && packages.length > 0,
           packages,
+          // The choice exists only for a plugin that declares history; for any other the device's default applies.
+          deleteHistory: removed !== undefined && declaresHistory(removed) ? deleteHistory : undefined,
         },
       );
       dataKept = result.dataKept;
+      historyKept = result.historyKept;
       cleanup = result.cleanup;
       packageResults = result.packages;
 
@@ -767,6 +776,10 @@ async function remove(
 
   if (succeeded && dataKept && deleteData) {
     deleteDataNotice = hostT('settings.plugin-manager.delete-data-kept', {label});
+  }
+
+  if (succeeded && historyKept) {
+    deleteHistoryNotice = hostT('settings.plugin-manager.delete-history-kept', {label});
   }
 
   if (succeeded && cleanupNeedsWarning(cleanup)) {
@@ -923,6 +936,21 @@ onMount(() => {
           <mndw-button
             variant="ghost"
             onclick={() => (deleteDataNotice = '')}
+          >
+            {hostT('settings.plugin-manager.dismiss')}
+          </mndw-button>
+        </div>
+      {/if}
+
+      {#if deleteHistoryNotice !== ''}
+        <div
+          class="mndw-alert mndw-alert--info mndw-plugin-manager__notice"
+          role="status"
+        >
+          <span>{deleteHistoryNotice}</span>
+          <mndw-button
+            variant="ghost"
+            onclick={() => (deleteHistoryNotice = '')}
           >
             {hostT('settings.plugin-manager.dismiss')}
           </mndw-button>

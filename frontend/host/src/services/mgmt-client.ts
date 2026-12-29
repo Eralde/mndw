@@ -11,6 +11,7 @@ import {
   MGMT_DEVICE_HARDWARE_URL,
   MGMT_DISABLE_URL,
   MGMT_ENABLE_URL,
+  MGMT_HISTORY_URL,
   MGMT_INSTALL_MARGIN_MS,
   MGMT_INSTALL_TIMEOUT_MS,
   MGMT_LIST_URL,
@@ -30,6 +31,7 @@ import {type UploadedMenuIcon, menuIconCreatedSchema, menuIconListSchema} from '
 import {decodeMgmtList, decodeMgmtListEntry} from '../runtime/mgmt-list-schema.js';
 import {decodeDeviceHardware, emptySwitchports} from '../runtime/device-info-schema.js';
 import type {PluginListEntry} from '../runtime/plugin-types.js';
+import {type HistoryStorageStatus, decodeHistoryStorageStatus} from './history-storage-schema.js';
 import {getDaemonLimits, rememberDaemonLimits} from './daemon-limits.js';
 import type {UserFacingDaemonErrorCode} from './daemon-error-code.generated.js';
 import {isNonEmptyString, isRecord} from './json.js';
@@ -90,6 +92,16 @@ export interface DeletePluginOptions {
   /** Removes the package names listed in `packages` when true. */
   deletePackages?: boolean;
   packages?: string[];
+  /** Deletes what the plugin recorded as history unless false; the device does so when this is not sent. */
+  deleteHistory?: boolean;
+}
+
+export interface DeletePluginResult {
+  cleanup: DeleteCleanupStatus;
+  dataKept: boolean;
+  packages: PackageDeleteResult[];
+  /** True: the plugin is gone, its history is still on the device and mndwd deletes it by itself later. */
+  historyKept: boolean;
 }
 
 export interface RuntimeLimits {
@@ -165,7 +177,7 @@ export interface MgmtClient {
   deletePlugin(
     name: string,
     options?: DeletePluginOptions,
-  ): Promise<{cleanup: DeleteCleanupStatus; dataKept: boolean; packages: PackageDeleteResult[]}>;
+  ): Promise<DeletePluginResult>;
   restartPlugin(name: string): Promise<void>;
   getRuntime(): Promise<RuntimeLimits>;
   getDeviceHardware(): Promise<{switchports: Switchports; usbPortCount: number}>;
@@ -184,6 +196,15 @@ export interface MgmtClient {
   deleteMenuIcon(id: string): Promise<void>;
   getTelemetry(): Promise<{enabled: boolean}>;
   setTelemetry(enabled: boolean): Promise<void>;
+  /** The history size limit, what is used in all and by each plugin. 503 while the history store is not open. */
+  getHistoryStorage(): Promise<HistoryStorageStatus>;
+  /** Sets the size limit; the device accepts 4 to 256 MB and answers `BAD_REQUEST` outside it. */
+  setHistoryLimit(limitBytes: number): Promise<void>;
+  /**
+   * Deletes the history a removed plugin left. `historyKept` true: it is not gone yet and the device finishes it by
+   * itself. An installed plugin answers `CONFLICT`, an id with no history `NOT_FOUND`.
+   */
+  deletePluginHistory(pluginId: string): Promise<{historyKept: boolean}>;
   /** Whether the device holds the plugins' shared data already (it is filled once, from the first browser). */
   getPluginStorageStatus(): Promise<{filled: boolean}>;
   /** Fills the device from this browser's values; a device that is filled already answers `CONFLICT`. */
@@ -521,11 +542,15 @@ export function createMgmtClient(
     async deletePlugin(
       name: string,
       options?: DeletePluginOptions,
-    ): Promise<{cleanup: DeleteCleanupStatus; dataKept: boolean; packages: PackageDeleteResult[]}> {
+    ): Promise<DeletePluginResult> {
       const json: Record<string, unknown> = {name};
 
       if (options?.deleteData === false) {
         json.keepData = true;
+      }
+
+      if (options?.deleteHistory !== undefined) {
+        json.deleteHistory = options.deleteHistory;
       }
 
       if (options !== undefined) {
@@ -550,6 +575,7 @@ export function createMgmtClient(
         cleanup: decodeDeleteCleanupStatus(body.cleanup),
         dataKept: body.dataKept !== false,
         packages: decodePackageDeleteResults(body.packages),
+        historyKept: body.historyKept === true,
       };
     },
 
@@ -761,6 +787,29 @@ export function createMgmtClient(
       );
 
       await expectNoContent(response);
+    },
+
+    async getHistoryStorage(): Promise<HistoryStorageStatus> {
+      const body = await rest.request(MGMT_HISTORY_URL, {method: 'GET', cache: 'no-store', signal: timeout('read')});
+
+      return decodeWire((value) => requireDecoded(decodeHistoryStorageStatus(value)), body);
+    },
+
+    async setHistoryLimit(limitBytes: number): Promise<void> {
+      await rest.request(MGMT_HISTORY_URL, {method: 'PUT', json: {limitBytes}, signal: timeout('mutation')});
+    },
+
+    async deletePluginHistory(pluginId: string): Promise<{historyKept: boolean}> {
+      const body = await rest.request(
+        `${MGMT_HISTORY_URL}/${encodeURIComponent(pluginId)}`,
+        {method: 'DELETE', signal: timeout('mutation')},
+      );
+
+      if (!isRecord(body) || body.ok !== true) {
+        throw malformedApiResponse(makeMgmtError);
+      }
+
+      return {historyKept: body.historyKept === true};
     },
 
     async getPluginStorageStatus(): Promise<{filled: boolean}> {

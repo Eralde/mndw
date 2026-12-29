@@ -12,6 +12,7 @@ import {HOST_PATHS} from '../../../router/host-routes.js';
 import {
   type PluginRowModel,
   backendStopDetails,
+  declaresHistory,
   declaresRemoveScript,
   serviceBackendNotRunning,
 } from './plugin-row-model.js';
@@ -33,7 +34,13 @@ interface Props {
   onDisable: (name: string) => void;
   onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
   onRestart: (name: string) => void;
-  onDelete: (name: string, deleteData: boolean, deletePackages: boolean, packages: string[]) => void;
+  onDelete: (
+    name: string,
+    deleteData: boolean,
+    deletePackages: boolean,
+    packages: string[],
+    deleteHistory: boolean,
+  ) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -240,6 +247,7 @@ let confirmClicked = false;
 // Both deletion choices start checked on every confirmation.
 let deleteData = $state(true);
 let deletePackages = $state(true);
+let deleteHistory = $state(true);
 const hasRemoveScript = $derived(declaresRemoveScript(item));
 const hasDeleteHint = $derived(serviceBackend || hasRemoveScript);
 // The script runs only when the data is deleted too, and it runs whether or not the backend is: so the text follows
@@ -307,6 +315,7 @@ function requestDelete(): void {
   confirmClicked = true;
   deleteData = true;
   deletePackages = true;
+  deleteHistory = true;
 
   onRequestConfirm(item.name);
 }
@@ -321,7 +330,7 @@ function cancelDelete(): void {
 function confirmDelete(): void {
   confirmClicked = true;
 
-  onDelete(item.name, deleteData, deletePackages, deletePackageNames);
+  onDelete(item.name, deleteData, deletePackages, deletePackageNames, deleteHistory);
 }
 
 /** A freshly rendered custom element becomes focusable (tabindex) only after its first update. */
@@ -800,6 +809,22 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
               {hostT(deleteHintKey)}
             {/if}
           </p>
+        {/if}
+        {#if declaresHistory(item)}
+          <mndw-checkbox
+            class="mndw-installed__delete-history"
+            checked={deleteHistory}
+            disabled={model.busy}
+            onchange={(event: Event) => {
+              const checkbox = event.currentTarget as MndwCheckbox | null;
+
+              if (checkbox !== null) {
+                deleteHistory = checkbox.checked;
+              }
+            }}
+          >
+            {hostT('settings.plugin-manager.delete-history')}
+          </mndw-checkbox>
         {/if}
         {#if deletePackagesLoading}
           <mndw-spinner

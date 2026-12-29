@@ -180,6 +180,35 @@ describe('UpdateChanges', () => {
     void unmount(component);
   });
 
+  it('lists a changed history declaration, even when it is the only change', () => {
+    const {component, target} = mountChanges({
+      needsApproval: false,
+      backendFiles: false,
+      otherFiles: false,
+      historyChanged: true,
+    });
+
+    expect(linesIn(target, '.mndw-update-changes__list')).toEqual(['Changes the history it keeps on the device']);
+
+    void unmount(component);
+  });
+
+  it('warns that the update deletes part of the recorded history, and only then', () => {
+    const reset = mountChanges({needsApproval: false, backendFiles: false, otherFiles: false, historyReset: true});
+    const line = reset.target.querySelector('.mndw-update-changes__history-reset');
+
+    expect(line?.textContent?.trim()).toBe('The update deletes part of the history this plugin recorded.');
+    expect(line?.classList.contains('mndw-update-changes__warning')).toBe(true);
+
+    void unmount(reset.component);
+
+    const kept = mountChanges({needsApproval: false, backendFiles: false, otherFiles: false, historyChanged: true});
+
+    expect(kept.target.querySelector('.mndw-update-changes__history-reset')).toBeNull();
+
+    void unmount(kept.component);
+  });
+
   it('shows the removal script line even when it is the only change', () => {
     const {component, target} = mountChanges({
       needsApproval: true,

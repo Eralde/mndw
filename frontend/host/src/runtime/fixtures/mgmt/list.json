@@ -153,7 +153,8 @@
         ],
         "publicRoutes": [
           "health"
-        ]
+        ],
+        "historySeries": 1
       },
       "runtime": {
         "state": "ready",
@@ -186,7 +187,9 @@
           ],
           "removedCapabilities": [
             "events:wan"
-          ]
+          ],
+          "historyChanged": true,
+          "historyReset": true
         },
         "entry": {
           "name": "beta-service",
@@ -243,7 +246,8 @@
             "publicRoutes": [
               "health"
             ],
-            "removeCommand": "backend/remove.sh"
+            "removeCommand": "backend/remove.sh",
+            "historySeries": 2
           }
         }
       }

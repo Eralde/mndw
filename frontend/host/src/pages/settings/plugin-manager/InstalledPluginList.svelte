@@ -44,7 +44,13 @@ interface Props {
     enabled: boolean,
   ) => void;
   onRestart?: (name: string) => void;
-  onDelete: (name: string, deleteData: boolean, deletePackages: boolean, packages: string[]) => void;
+  onDelete: (
+    name: string,
+    deleteData: boolean,
+    deletePackages: boolean,
+    packages: string[],
+    deleteHistory: boolean,
+  ) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -389,9 +395,15 @@ function changeCapability(name: string, capability: PluginCapability, enabled: b
 }
 
 /** Wrap the delete handler so the row stays under the active state filter once the operator has used it. */
-function deletePlugin(name: string, deleteData: boolean, deletePackages: boolean, packages: string[]): void {
+function deletePlugin(
+  name: string,
+  deleteData: boolean,
+  deletePackages: boolean,
+  packages: string[],
+  deleteHistory: boolean,
+): void {
   pin(name);
-  onDelete(name, deleteData, deletePackages, packages);
+  onDelete(name, deleteData, deletePackages, packages, deleteHistory);
 }
 
 function cancelConfirm(): void {

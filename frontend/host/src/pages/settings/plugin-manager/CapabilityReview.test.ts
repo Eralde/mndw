@@ -129,6 +129,22 @@ describe('CapabilityReview capability summary', () => {
     void unmount(component);
   });
 
+  it('says how many history series the plugin keeps on the device, and nothing for a plugin without any', () => {
+    const withHistory = mountReview({...baseEntry, review: {kind: 'service', historySeries: 3}});
+
+    expect(withHistory.target.querySelector('.mndw-cap__history')?.textContent).toBe(
+      'Keeps history on the device: 3 series',
+    );
+
+    void unmount(withHistory.component);
+
+    const without = mountReview({...baseEntry, review: {kind: 'service'}});
+
+    expect(without.target.querySelector('.mndw-cap__history')).toBeNull();
+
+    void unmount(without.component);
+  });
+
   it('does not say "a command per request" for an exec backend with no routes, and still does for one with routes', () => {
     const noRoutes = mountReview({...baseEntry, review: {kind: 'exec', removeCommand: 'backend/remove.sh'},
       backend: {routes: {}}});

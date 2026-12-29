@@ -2224,6 +2224,92 @@ describe('ClientDrawerComponent', () => {
       expect(scrollBy).not.toHaveBeenCalled();
     });
 
+    describe('a footer that grows with a message', () => {
+      let rects: Map<Element, DOMRect>;
+      let grown: (() => void)[];
+      let scrollBy: ReturnType<typeof vi.fn>;
+
+      const rect = (top: number, bottom: number): DOMRect => ({top, bottom, left: 0, right: 100} as DOMRect);
+      const focusOn = (target: Element): void => {
+        Object.defineProperty(document, 'activeElement', {get: () => target, configurable: true});
+      };
+      const refuseAfterEdit = async (): Promise<Fixture> => {
+        applyAnswer = () => {
+          throw failure('REFUSED', {settings: withAccess(), failures: [{change: 0, message: 'no'}]});
+        };
+
+        const fixture = await render();
+
+        fixture.nativeElement.style.overflowY = 'auto';
+        fixture.nativeElement.scrollBy = scrollBy;
+
+        setInput(fixture, 'name', 'Phone Home');
+        await clickSave(fixture);
+
+        expect(element(fixture, '[data-save-error]')).not.toBeNull();
+
+        return fixture;
+      };
+
+      beforeEach(() => {
+        rects = new Map();
+        grown = [];
+        scrollBy = vi.fn();
+
+        vi.stubGlobal(
+          'ResizeObserver',
+          class {
+            private readonly callback: () => void;
+
+            public constructor(callback: () => void) {
+              this.callback = callback;
+            }
+
+            public observe(target: Element): void {
+              if (target.classList.contains('settings-footer')) {
+                grown.push(this.callback);
+              }
+            }
+
+            public disconnect(): void {}
+          },
+        );
+        vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+          return rects.get(this) ?? (this.classList.contains('settings-footer') ? rect(700, 780) : rect(0, 0));
+        });
+      });
+
+      afterEach(() => {
+        vi.unstubAllGlobals();
+      });
+
+      it('moves the control in use clear of it', async () => {
+        const fixture = await refuseAfterEdit();
+        const field = element(fixture, '[data-field="static-ip"]') as HTMLElement;
+
+        scrollBy.mockClear();
+        rects.set(field, rect(660, 740));
+        focusOn(field);
+        grown.forEach((listener) => listener());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        expect(scrollBy).toHaveBeenCalledExactlyOnceWith({top: 48});
+      });
+
+      it('moves nothing while a button of the footer has the focus', async () => {
+        const fixture = await refuseAfterEdit();
+        const saveButton = element(fixture, '[data-action="save-settings"]') as HTMLElement;
+
+        scrollBy.mockClear();
+        rects.set(saveButton, rect(730, 770));
+        focusOn(saveButton);
+        grown.forEach((listener) => listener());
+        await new Promise((resolve) => setTimeout(resolve, 50));
+
+        expect(scrollBy).not.toHaveBeenCalled();
+      });
+    });
+
     it('has no footer while the settings are read or could not be read', async () => {
       settingsAnswer = () => Promise.reject(new Error('offline'));
 

@@ -199,15 +199,27 @@ export class ClientDrawerComponent implements OnDestroy {
     effect((onCleanup) => {
       const footer = this.footer()?.nativeElement;
 
-      if (footer !== undefined) {
-        onCleanup(clearFooterOnFocus(this.host, footer));
+      if (footer === undefined) {
+        return;
+      }
 
-        // The footer appears when the first change is made: the control in use must not end up under it.
+      // The footer appears with the first change and grows with a message: the control in use must not end up under it.
+      const clearActive = (): void => {
         const active = document.activeElement;
 
-        if (active instanceof HTMLElement && this.host.contains(active)) {
+        if (active instanceof HTMLElement && this.host.contains(active) && !footer.contains(active)) {
           clearFooter(active, footer);
         }
+      };
+
+      onCleanup(clearFooterOnFocus(this.host, footer));
+      clearActive();
+
+      if (typeof ResizeObserver !== 'undefined') {
+        const observer = new ResizeObserver(clearActive);
+
+        observer.observe(footer);
+        onCleanup(() => observer.disconnect());
       }
     });
   }

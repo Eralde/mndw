@@ -10,6 +10,16 @@ Each version has up to two parts:
 
 A part with nothing in it is left out.
 
+## 0.8.3 — 2026-12-29
+
+### For users
+
+#### Fixed
+
+- A plugin without its own styles (the Clock and TX/RX Traffic cards, for example) no longer leaves an error about
+  `index.css` in the browser console: mndw does not ask for a stylesheet the plugin does not have, and a missing plugin
+  file gets a "not found" answer instead of the dashboard page.
+
 ## 0.8.2 — 2026-12-29
 
 ### For users

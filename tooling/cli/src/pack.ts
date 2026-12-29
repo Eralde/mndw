@@ -13,11 +13,9 @@ import {
 } from 'node:fs';
 import {basename, dirname, extname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {type BuildFailure, type Message, type Metafile, type OutputFile, build, transform} from 'esbuild';
-import esbuildSvelte from 'esbuild-svelte';
 import vuePlugin from 'unplugin-vue/esbuild';
 import type {PluginManifestOutput} from '@mndw/sdk-internal';
 import {pluginDependencies} from '@mndw/sdk-internal/shared-dependencies';
-import {mndwSvelteWarningFilter} from '@mndw/sdk/svelte';
 import {type AngularCompileResult, compileAngular} from './angular-compiler.js';
 import {backendScriptError, runBackendScript} from './backend-build.js';
 import {type ProductTarget} from './go-target.js';
@@ -33,7 +31,9 @@ import {type PackedPluginArtifact} from './packed-plugin-artifact.js';
 import {readPluginPackage} from './plugin-package.js';
 import {promoteDirectory} from './promote-directory.js';
 import {resolveDevelopmentSourceEntry, resolveProductionSourceEntry} from './source-entry.js';
+import {checkPluginSvelte, svelteEsbuildPlugin} from './svelte-compiler.js';
 import {THIRD_PARTY_LICENSES_FILE} from './third-party-licenses.js';
+import {cliVueCompiler} from './vue-compiler.js';
 
 /**
  * The global defs Angular's production AOT builds use (`GLOBAL_DEFS_FOR_TERSER_WITH_AOT` in
@@ -158,18 +158,20 @@ interface CompiledPluginEntry {
     readonly metafile: Metafile;
   };
   readonly angularCompile?: AngularCompileResult;
+  /** What the Svelte compiler warns about in the plugin's components, as `mndw dev` shows it. */
+  readonly compilerWarnings: readonly string[];
 }
 
 function isBuildFailure(error: unknown): error is BuildFailure {
   return error instanceof Error && Array.isArray((error as {errors?: unknown}).errors);
 }
 
-function describeBuildMessage(message: Message): string {
+function describeBuildMessage(message: Message, relativeTo?: string): string {
   const location = message.location;
 
   return location === null
     ? message.text
-    : `${location.file}:${location.line}:${location.column}: ${message.text}`;
+    : `${relativeTo === undefined ? location.file : relative(relativeTo, location.file)}:${location.line}:${location.column}: ${message.text}`;
 }
 
 /** Turns esbuild's aggregate failure into the one message line per problem an author can act on. */
@@ -190,6 +192,11 @@ async function compilePluginEntry(
     ? resolveDevelopmentSourceEntry(resolvedDir)
     : resolveProductionSourceEntry(resolvedDir);
   const framework = detectFramework(resolvedDir);
+
+  if (framework === 'svelte') {
+    checkPluginSvelte(resolvedDir);
+  }
+
   let angularCompile: AngularCompileResult | undefined;
   const entryPoint = framework === 'angular'
     ? (angularCompile = compileAngular(resolvedDir, sourceEntry)).entryPath
@@ -216,24 +223,26 @@ async function compilePluginEntry(
       external: pluginDependencies(framework),
       define: framework === 'angular' && !development ? ANGULAR_PRODUCTION_DEFINES : undefined,
       plugins: framework === 'svelte'
-        ? [
-          esbuildSvelte({
-            compilerOptions: {
-              css: 'external',
-              warningFilter: mndwSvelteWarningFilter,
-            },
-          }),
-        ]
+        ? [svelteEsbuildPlugin(resolvedDir)]
         : framework === 'vue'
         ? [vuePlugin({
           isProduction: !development,
           sourceMap: false,
+          compiler: cliVueCompiler(),
           template: {compilerOptions: {isCustomElement: (tag) => tag.startsWith('mndw-')}},
         })]
         : [],
     });
 
-    return {framework, manifest, result, ...(angularCompile === undefined ? {} : {angularCompile})};
+    return {
+      framework,
+      manifest,
+      result,
+      compilerWarnings: result.warnings
+        .filter((warning) => warning.pluginName === 'mndw-svelte')
+        .map((warning) => describeBuildMessage(warning, resolvedDir)),
+      ...(angularCompile === undefined ? {} : {angularCompile}),
+    };
   } catch (error) {
     angularCompile?.cleanup();
 
@@ -244,6 +253,7 @@ async function compilePluginEntry(
 export interface PluginStyles {
   readonly framework: PluginFramework;
   readonly css?: string;
+  readonly compilerWarnings: readonly string[];
 }
 
 /** The CSS a plugin's sources emit, or undefined when they emit none. Never reads a previous `dist/`. */
@@ -255,6 +265,7 @@ export async function buildPluginStyles(pluginDir: string): Promise<PluginStyles
 
     return {
       framework: compiled.framework,
+      compilerWarnings: compiled.compilerWarnings,
       ...(css.trim().length === 0 ? {} : {css}),
     };
   } finally {
@@ -442,7 +453,7 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       manifest,
       manifestPath: join(outDir, 'manifest.json'),
       entryPath: join(outDir, manifest.entry),
-      warnings,
+      warnings: [...warnings, ...compiled.compilerWarnings],
     };
   } finally {
     compiled.angularCompile?.cleanup();

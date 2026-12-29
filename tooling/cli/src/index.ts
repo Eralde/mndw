@@ -187,6 +187,10 @@ export function createProgram(): Command {
         process.stdout.write(`Warning: ${warning}\n`);
       }
 
+      for (const warning of styles.compilerWarnings) {
+        process.stdout.write(`Warning: ${warning}\n`);
+      }
+
       const styleStatus = styles.framework === 'angular'
         ? 'component styles not checked'
         : styles.css === undefined

@@ -124,6 +124,11 @@ describe('manifestToListEntry', () => {
     expect('capabilities' in manifestToListEntry({...widgetManifest, capabilities: []} as never)).toBe(false);
   });
 
+  it('copies the icon path of the manifest, and has none for a manifest without one', () => {
+    expect(manifestToListEntry({...widgetManifest, icon: 'assets/icon.svg'} as never).icon).toBe('assets/icon.svg');
+    expect('icon' in manifestToListEntry(widgetManifest as never)).toBe(false);
+  });
+
   it('derives a page entry with its route', () => {
     const entry = manifestToListEntry(pageManifest as never);
 

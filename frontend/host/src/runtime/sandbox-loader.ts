@@ -114,6 +114,7 @@ export function manifestToListEntry(manifest: PluginManifest, catalogBaseUrl?: s
     label: manifest.label,
     ...(manifest.description === undefined ? {} : {description: manifest.description}),
     entry: manifest.entry,
+    ...(manifest.icon === undefined ? {} : {icon: manifest.icon}),
     ...(manifest.i18n === undefined ? {} : {i18n: manifest.i18n}),
     ...(manifest.capabilities === undefined || manifest.capabilities.length === 0
       ? {}

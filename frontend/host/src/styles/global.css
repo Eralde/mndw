@@ -185,12 +185,14 @@ h4 {
 
 .mndw-sidebar__link {
   display: flex;
+  gap: 0.5rem;
   align-items: center;
   min-height: var(--mndw-target-min);
   padding: 0.5rem 1rem;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
   text-decoration: none;
+  overflow-wrap: anywhere;
 }
 
 .mndw-sidebar__link:hover {
@@ -901,6 +903,17 @@ h4 {
 .mndw-floating-panel__label,
 .mndw-floating-panel__description {
   overflow-wrap: anywhere;
+}
+
+.mndw-floating-panel__label {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+/* The first line of the label is taller than the 1rem icon: this puts the icon on the middle of that line. */
+.mndw-floating-panel__label > .item-icon {
+  margin-block-start: 0.125rem;
 }
 
 .mndw-floating-panel__description {

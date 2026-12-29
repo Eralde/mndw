@@ -2,6 +2,7 @@ import {SvelteMap, SvelteSet} from 'svelte/reactivity';
 import {STORAGE_PREFIX} from '../../constants.js';
 import {HOST_PATHS} from '../../router/host-routes.js';
 import {getPagePluginCandidates} from '../../runtime/page-plugin-candidates.js';
+import type {PluginIconSource} from '../../runtime/plugin-icons.js';
 import type {PluginRegistry} from '../../runtime/plugin-registry.js';
 import {getPluginListSnapshot} from '../../runtime/plugin-load-state.svelte.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
@@ -46,6 +47,8 @@ export interface MenuNavItem extends MenuAvailableItem {
   route: string;
   /** The page failed to load: the sidebar shows the warning icon. */
   failed: boolean;
+  /** The plugin behind a `plugin:` row, for its icon file. */
+  iconSource?: PluginIconSource;
 }
 
 /**
@@ -61,6 +64,7 @@ export const getMenuNavItems = (registry: Pick<PluginRegistry, 'getPages'>): Men
       label: page.label,
       route: page.route,
       failed: page.status !== 'loaded',
+      ...(page.iconSource === undefined ? {} : {iconSource: page.iconSource}),
     })),
   ];
 };

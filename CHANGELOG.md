@@ -74,6 +74,8 @@ A part with nothing in it is left out.
   mndw is still running. `opkg remove mndw` alone runs no plugin script.
 - If mndw was started twice at the same moment, for example during boot, it could no longer be restarted. This is
   fixed.
+- The sidebar, the dialog that adds a widget and the menu editor show an icon before each plugin and page. A plugin
+  without an icon of its own shows a puzzle piece.
 - The MWS page, its card and the Clients card now share one read of the Wi-Fi System nodes, so the device gets fewer
   requests while they are open together. A node connected by Wi-Fi whose access point the device does not name is now
   drawn as Wi-Fi, not as a cable.

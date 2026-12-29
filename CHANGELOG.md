@@ -104,6 +104,8 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- Lua backends can call `mndw.history.write_samples`, `mndw.history.write_event`, `mndw.history.query`,
+  `mndw.history.events` and `mndw.history.status` for their declared history series.
 - mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
   Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
   See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how

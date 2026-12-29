@@ -90,7 +90,26 @@ func NewService(socketRoot string, background bool, logger *slog.Logger) *Servic
 }
 
 func (s *Service) nowMs() int64 {
-	return s.now().UnixMilli()
+	s.mu.RLock()
+
+	now := s.now
+
+	s.mu.RUnlock()
+
+	return now().UnixMilli()
+}
+
+// SetNow replaces the service clock used for query retention and write rate limits.
+func (s *Service) SetNow(now func() time.Time) {
+	if now == nil {
+		now = time.Now
+	}
+
+	s.mu.Lock()
+
+	s.now = now
+
+	s.mu.Unlock()
 }
 
 func (s *Service) SetStore(ctx context.Context, dataStore DataStore) error {
@@ -1102,7 +1121,7 @@ func (s *Service) AllowRequest(pluginID string) bool {
 
 	defer s.mu.Unlock()
 
-	now := time.Now()
+	now := s.now()
 	oneSecondAgo := now.Add(-time.Second)
 	recent := s.requestTimes[pluginID][:0]
 
@@ -1128,7 +1147,7 @@ func (s *Service) AllowEvent(pluginID, eventSeries string) bool {
 
 	defer s.mu.Unlock()
 
-	now := time.Now()
+	now := s.now()
 	key := pluginID + "/" + eventSeries
 	oneMinuteAgo := now.Add(-time.Minute)
 	recentEvents := s.eventTimes[key][:0]

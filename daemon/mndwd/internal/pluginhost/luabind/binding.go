@@ -54,18 +54,20 @@ func blockingCallError(name string) string {
 
 // Config contains the script-specific values exposed to Lua.
 type Config struct {
-	ScriptPath  string
-	Args        []string
-	PluginID    string
-	PluginDir   string
-	DataDir     string
-	RuntimeDir  string
-	Context     context.Context
-	Storage     *services.Storage
-	RCI         *services.RCI
-	GateService func(string) error
-	PluginScope *core.Scope
-	Routes      []manifest.BackendRoute
+	ScriptPath      string
+	Args            []string
+	PluginID        string
+	PluginDir       string
+	DataDir         string
+	RuntimeDir      string
+	Context         context.Context
+	Storage         *services.Storage
+	RCI             *services.RCI
+	History         services.HistoryService
+	HistoryDeclared bool
+	GateService     func(string) error
+	PluginScope     *core.Scope
+	Routes          []manifest.BackendRoute
 }
 
 // Binding implements the Lua guest callbacks consumed by core.Run.

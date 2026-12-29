@@ -11,7 +11,9 @@ import (
 
 	"github.com/coder/websocket"
 	"github.com/eralde/mndw/daemon/contracts-go/manifest"
+	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/runner"
+	"mndwd/internal/pluginhost/testhost"
 )
 
 func stateRoute(method string) []manifest.BackendRoute {
@@ -156,7 +158,21 @@ var replayScenarios = map[string]replayScenario{
 	"large-call":    {storage: true},
 	"storage-calls": {storage: true},
 	"rci-calls":     {rci: true},
-	"large-answer":  {rci: true},
+	"history-calls": {
+		prepare: func(guest *Guest, _ *core.Config) {
+			history, err := testhost.NewHistory("traceroute-nim", []manifest.HistorySeries{
+				{ID: "wan", Kind: manifest.HistoryKindGauge, Step: "5m", Fields: []manifest.HistoryField{{Name: "up", Unit: "ratio"}}},
+				{ID: "outages", Kind: manifest.HistoryKindEvent, Types: []string{"down"}},
+			}, func() time.Time { return time.UnixMilli(1_800_000_000_000) })
+			if err != nil {
+				panic(err)
+			}
+
+			guest.config.History = history
+			guest.config.HistoryDeclared = true
+		},
+	},
+	"large-answer": {rci: true},
 	"capture-outputs": {
 		program: &runner.Scenario{
 			Program: "traceroute",

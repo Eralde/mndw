@@ -595,6 +595,12 @@ func (r *replay) finish() {
 
 	r.tasks.Wait()
 
+	if r.guest.config.History != nil {
+		if err := r.guest.config.History.Close(); err != nil {
+			t.Errorf("close replay history: %v", err)
+		}
+	}
+
 	failure := r.guest.Err()
 
 	switch {

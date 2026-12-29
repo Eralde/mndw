@@ -54,6 +54,8 @@ type Config struct {
 	RuntimeDir              string
 	Storage                 *services.Storage
 	RCI                     *services.RCI
+	History                 services.HistoryService
+	HistoryDeclared         bool
 	GateService             func(string) error
 	Capabilities            []string
 	Routes                  []manifest.BackendRoute

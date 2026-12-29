@@ -91,6 +91,47 @@ func TestTestHostUsesRealStorage(t *testing.T) {
 	}
 }
 
+func TestTestHostHistoryReadsItsOwnWritesAndPreservesNull(t *testing.T) {
+	dir := t.TempDir()
+	manifestPath := writeTestHostHistoryManifest(t, dir, []map[string]any{
+		{
+			"id": "wan", "kind": "gauge", "step": "1m",
+			"fields": []map[string]any{{"name": "up", "unit": "ratio"}, {"name": "rtt", "unit": "ms"}},
+		},
+	})
+	scriptPath := filepath.Join(dir, "main.lua")
+	source := "local mndw = require(\"mndw\")\n" +
+		"mndw.http(\"GET\", \"/history\", function()\n" +
+		"  assert(mndw.history.write_samples(\"wan\", {{values = {up = 1, rtt = mndw.json.null}}}))\n" +
+		"  local result = mndw.history.query(\"wan\", {fromMs = 0, toMs = 60000, step = \"1m\"})\n" +
+		"  local status = mndw.history.status()\n" +
+		"  return {json = {up = result.keys[\"\"].up.last[1], rtt = result.keys[\"\"].rtt.avg[1], enabled = status.enabled}}\n" +
+		"end)\n"
+
+	if err := os.WriteFile(scriptPath, []byte(source), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	scenarioPath := writeTestScenario(t, dir, "{\"program\":\"unused\"}")
+	harness := startMainForTest(t, []string{"--test", scenarioPath, "--manifest", manifestPath, "--lua", scriptPath}, testHostEnvironment(dir))
+	response, err := harness.client.Get("http://unix/history")
+	if err != nil {
+		t.Fatalf("GET /history: %v", err)
+	}
+
+	var got struct {
+		Up      float64 `json:"up"`
+		RTT     any     `json:"rtt"`
+		Enabled bool    `json:"enabled"`
+	}
+	decodeErr := json.NewDecoder(response.Body).Decode(&got)
+	_ = response.Body.Close()
+
+	if decodeErr != nil || response.StatusCode != http.StatusOK || got.Up != 1 || got.RTT != nil || !got.Enabled {
+		t.Fatalf("test host history status=%d value=%+v err=%v", response.StatusCode, got, decodeErr)
+	}
+}
+
 func TestRciUnderTestHostIsUnsupported(t *testing.T) {
 	dir := t.TempDir()
 	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, map[string]int{"rci": 1}, []map[string]any{
@@ -627,6 +668,36 @@ func writeTestHostManifest(t *testing.T, dir, runtime string, capabilities []str
 	}
 
 	path := filepath.Join(dir, "manifest.json")
+
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	return path
+}
+
+func writeTestHostHistoryManifest(t *testing.T, dir string, series []map[string]any) string {
+	t.Helper()
+
+	path := writeTestHostManifest(t, dir, "embedded-lua", nil, map[string]int{"history": 1}, []map[string]any{
+		{"id": "history", "transport": "http", "method": "GET", "path": "history"},
+	})
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var value map[string]any
+
+	if err := json.Unmarshal(data, &value); err != nil {
+		t.Fatal(err)
+	}
+
+	value["history"] = map[string]any{"series": series}
+	data, err = json.Marshal(value)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)

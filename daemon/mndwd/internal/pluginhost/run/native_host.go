@@ -51,6 +51,7 @@ type builtHost struct {
 	declarations       services.Declarations
 	storage            *services.Storage
 	rci                *services.RCI
+	history            services.HistoryService
 	config             core.Config
 	processes          *trackedRunner
 	releaseDescriptors func()
@@ -140,9 +141,11 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 	runtimeDir, _ := lookup("MNDW_PLUGIN_RUNTIME_DIR")
 	childBaseEnv := childBaseEnvironment(lookup)
 	rciSocketPath := ""
+	historySocketPath := ""
 
 	if !options.testMode {
 		rciSocketPath, _ = lookup("MNDW_RCI_SESSION_SOCKET")
+		historySocketPath, _ = lookup(services.HistorySocketEnv)
 	}
 
 	declarationsValue, declarationsSet := lookup(services.DeclarationsEnv)
@@ -183,12 +186,13 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 		return resolved, nil
 	}
 	var hostClock runner.Clock
+	var fakeClock *testhost.Clock
 	var processRunner runner.Runner
 	testControlPath := ""
 	var testControlHandler http.Handler
 
 	if options.testMode {
-		fakeClock := testhost.NewClock()
+		fakeClock = testhost.NewClock()
 		hostClock = fakeClock
 		scripted, scriptErr := runner.NewScriptedFile(options.testScenario, fakeClock)
 
@@ -217,9 +221,23 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 	}
 
 	rciConfig := services.RCIConfig{SocketPath: rciSocketPath, PluginID: pluginID}
+	var history services.HistoryService
 
 	if options.testMode {
 		rciConfig.UnsupportedMessage = "RCI is not available under the test host"
+	}
+
+	if gateErr := declarations.Gate(services.ServiceHistory); gateErr == nil {
+		if options.testMode {
+			if len(declarations.History) > 0 {
+				history, err = testhost.NewHistory(pluginID, declarations.History, fakeClock.Now)
+				if err != nil {
+					return nil, fmt.Errorf("start test history: %w", err)
+				}
+			}
+		} else if historySocketPath != "" {
+			history = services.NewHistory(services.HistoryConfig{SocketPath: historySocketPath})
+		}
 	}
 
 	built := &builtHost{
@@ -230,6 +248,7 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 		declarations: declarations,
 		storage:      storage,
 		rci:          services.NewRCI(rciConfig),
+		history:      history,
 	}
 	processLimit := settings.processLimit
 
@@ -311,6 +330,10 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 func (built *builtHost) release() {
 	_ = built.rci.Close()
 
+	if built.history != nil {
+		_ = built.history.Close()
+	}
+
 	if built.releaseDescriptors != nil {
 		built.releaseDescriptors()
 	}
@@ -348,6 +371,8 @@ func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool),
 		SearchPath:             searchPath,
 		Storage:                built.storage,
 		RCI:                    built.rci,
+		History:                built.history,
+		HistoryDeclared:        len(built.declarations.History) > 0,
 		GateService:            built.declarations.Gate,
 		Capabilities:           built.declarations.Capabilities,
 		Routes:                 built.declarations.Routes,

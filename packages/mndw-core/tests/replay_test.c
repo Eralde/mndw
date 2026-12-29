@@ -472,6 +472,7 @@ static const struct {
   const char *name;
   const char *reason;
 } HOST_ONLY[] = {
+    {"history-calls", "the C core has no history call adapter yet"},
     {"unknown-guest-operation", "the core has no call for an operation it does not know"},
     {"unknown-type", "guest sends a message type that the host never emits"},
 };

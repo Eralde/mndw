@@ -101,6 +101,7 @@ type script struct {
 	EventFile                    string        `json:"eventFile"`
 	CwdFile                      string        `json:"cwdFile"`
 	StorageCalls                 []storageCall `json:"storageCalls"`
+	HistoryStatusCall            bool          `json:"historyStatusCall"`
 	RCIRequest                   *rciRequest   `json:"rciRequest"`
 	Traceroute                   bool          `json:"traceroute"`
 	DelayWSOpenMS                int           `json:"delayWsOpenMs"`
@@ -401,6 +402,15 @@ func run(scriptPath string) error {
 		}
 	}
 
+	if behavior.HistoryStatusCall {
+		state.nextCallID++
+		state.historyCallID = state.nextCallID
+
+		if err := state.sendFrame("call", map[string]any{"id": state.historyCallID, "op": "history.status"}); err != nil {
+			return err
+		}
+	}
+
 	if behavior.ProcessCapture {
 		if behavior.CaptureReleaseFile != "" {
 			if err := waitForRelease(behavior.CaptureReleaseFile, 3*time.Second); err != nil {
@@ -645,6 +655,16 @@ func run(scriptPath string) error {
 				if err := state.sendNextStorageCall(); err != nil {
 					return err
 				}
+
+				continue
+			}
+
+			if header.ID == state.historyCallID {
+				state.record(map[string]any{
+					"type": "history.result", "id": header.ID, "frameType": header.Type,
+					"code": rawString(value.Header, "code"), "message": rawString(value.Header, "message"),
+					"payload": string(value.Payload),
+				})
 
 				continue
 			}
@@ -978,6 +998,7 @@ type protocolState struct {
 	timerEvents            map[uint64]int
 	rciTargetsCallID       uint64
 	rciRequestCallID       uint64
+	historyCallID          uint64
 	storageCallIndex       int
 	storageCallIDs         map[uint64]storageCall
 	processSID             uint64

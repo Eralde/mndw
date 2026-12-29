@@ -73,6 +73,46 @@ func TestConfigurePluginRetriesStoreSyncWhenUnavailable(t *testing.T) {
 	}
 }
 
+func TestRateLimitsUseTheSettableServiceClock(t *testing.T) {
+	current := time.UnixMilli(1_800_000_000_000)
+	service := NewService(t.TempDir(), true, nil)
+
+	service.SetNow(func() time.Time { return current })
+	t.Cleanup(func() { _ = service.Close() })
+
+	for range 10 {
+		if !service.AllowRequest("plugin") {
+			t.Fatal("request was refused before the per-second limit")
+		}
+	}
+
+	if service.AllowRequest("plugin") {
+		t.Fatal("11th request was allowed inside one second")
+	}
+
+	current = current.Add(time.Second)
+
+	if !service.AllowRequest("plugin") {
+		t.Fatal("request was refused after the service clock advanced one second")
+	}
+
+	for range 60 {
+		if !service.AllowEvent("plugin", "outages") {
+			t.Fatal("event was refused before the per-minute limit")
+		}
+	}
+
+	if service.AllowEvent("plugin", "outages") {
+		t.Fatal("61st event was allowed inside one minute")
+	}
+
+	current = current.Add(time.Minute)
+
+	if !service.AllowEvent("plugin", "outages") {
+		t.Fatal("event was refused after the service clock advanced one minute")
+	}
+}
+
 func TestRemovePluginWithoutStoreQueuesHistoryDeletion(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()

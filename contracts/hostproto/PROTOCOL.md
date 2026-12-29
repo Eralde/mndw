@@ -15,7 +15,7 @@ Unknown header fields are ignored. An unknown message type ends the connection; 
 
 | `t` | Sender | Header and payload | When |
 | --- | --- | --- | --- |
-| `hello` | host | `proto` (number), `plugin` (`id`, `dir`, `dataDir`; strings), `args` (array of strings), `limits` (`frame`, `calls`; numbers), `services` (`core`, `process`, `rci`, `storage`; version numbers), `capabilities` (array of strings); no payload | First frame. `proto` is 1. `plugin.dataDir` is always present and is `""` when the plugin has no data dir; the runtime dir is only in `MNDW_PLUGIN_RUNTIME_DIR`. `args` are the guest's command-line arguments without the program name (`argv[1]` on). |
+| `hello` | host | `proto` (number), `plugin` (`id`, `dir`, `dataDir`; strings), `args` (array of strings), `limits` (`frame`, `calls`; numbers), `services` (`core`, `history`, `process`, `rci`, `storage`; version numbers), `capabilities` (array of strings); no payload | First frame. `proto` is 1. `plugin.dataDir` is always present and is `""` when the plugin has no data dir; the runtime dir is only in `MNDW_PLUGIN_RUNTIME_DIR`. `args` are the guest's command-line arguments without the program name (`argv[1]` on). |
 | `ready` | guest | `proto`; no payload | Reports readiness. |
 | `call` | both | `id`, `op`, operation fields, optional raw payload | Request; receiver answers with `ok` or `err`. |
 | `ok` | both | `id`, operation result fields, optional raw payload | Successful call answer. |
@@ -117,6 +117,11 @@ The host's `err` header is `{id, code, message}`. Error codes are `bad_request`,
 | `storage.list` | No fields or payload | Sorted JSON array of names in payload | `not_permitted`, `unsupported`, `permission`, `limit`, `busy`, `internal` |
 | `rci.targets` | No fields or payload | JSON array of `{identity, name, mac}` objects in payload | `not_permitted`, `not_found`, `closed`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
 | `rci.request` | `target`, `method`, `path`, optional `timeoutMs`; optional JSON body in payload | `status`; response body in payload | `bad_request`, `target_unreachable`, `not_found`, `not_permitted`, `closed`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
+| `history.samples` | `series`; JSON sample array in payload (`[{key?,values}]`) | Empty | `bad_request`, `not_permitted`, `not_found`, `limit`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
+| `history.event` | `series`; JSON event object in payload (`{type,agoMs?,key?,value?}`) | Empty | `bad_request`, `not_permitted`, `not_found`, `limit`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
+| `history.query` | `series`; UTF-8 URL-encoded query string in payload, using the history socket's `from`, `to`, `step`, `keys` and `fields` parameters | The socket's JSON query result in payload | `bad_request`, `not_permitted`, `not_found`, `limit`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
+| `history.events` | `series`; UTF-8 URL-encoded query string in payload, using the history socket's `from`, `to`, `types`, `keys` and `limit` parameters | The socket's JSON event result in payload | `bad_request`, `not_permitted`, `not_found`, `limit`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
+| `history.status` | No fields or payload | The socket's JSON status in payload | `not_permitted`, `not_found`, `limit`, `timeout`, `canceled`, `unsupported`, `busy`, `internal` |
 | `process.start` | `path`, `args`, `stdout`, `scope`; optional `env` string array, `timeoutMs`, `maxLineBytes`, `window`; no payload | `sid`, `pid`; output follows on a stream | `bad_request`, `closed`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `internal` |
 | `process.stop` | `sid`, optional `graceMs`; no payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `not_found` |
 | `process.signal` | `sid`, `name` (`TERM` or `KILL`, optional `SIG` prefix); no payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `not_found` |
@@ -160,6 +165,22 @@ chunks and `"discard"` sends no output data. `process.stop` defaults to a 2-seco
 For a checked service, a missing `hostServices` declaration returns `not_permitted`; a service the host does not serve,
 or a declared version above the served version, returns `unsupported`.
 
+History calls use the plugin id bound to the host and go through the same per-plugin history socket API as the Lua
+host. That API owns request validation, rate limits, store limits, and error mapping. `history.query` and
+`history.events` pass the socket's URL-encoded query parameters in the call payload; `from` and `to` are Unix
+milliseconds. `history.events` accepts optional `keys` and a `limit` from 1 to 1,000; its answer is an object containing
+an `events` array with `timeMs`, `type`, `key`, and `value` for each record. The plugin host maps `TOO_MANY_REQUESTS`
+to `busy`, so `limit` means reduce the request or answer and `busy`
+means retry later. It accepts at most 10 history calls per second and 60 events per minute per event series; each
+sample batch holds at most 1,024 samples. Socket calls time out after 30 seconds. Every JSON history answer is limited
+to 262,144 bytes; a larger answer returns `limit` with guidance to use a coarser step, fewer keys or fields, or a
+shorter range. The socket's 200,000-value query ceiling still applies, but one guest answer must also fit this smaller
+byte bound below the 1 MiB frame payload ceiling. This leaves room for Go and Lua JSON decoding on small devices;
+history answers are not streamed.
+
+The JSON shapes and fixtures for history answers are in `contracts/history/fixtures/*.json`. Gauge values and summary
+fields may be JSON `null` when a sample has no value; clients must preserve that distinction from numeric zero.
+
 The `message` of an `err` a guest sends is part of the contract, as the `code` is. Apart from the two texts below,
 the `code` and `message` of a guest `err` are free; the host reads only the `busy` code. A guest that answers a canceled
 call with an error uses `canceled` and `request canceled`; a host operation it does not know with `unsupported` and
@@ -198,12 +219,12 @@ its `timerId` comes before that `ok`.
 
 ## Services
 
-The host advertises `core: 1`, `process: 1`, `rci: 1`, and `storage: 1` in `hello.services`
+The host advertises `core: 1`, `history: 1`, `process: 1`, `rci: 1`, and `storage: 1` in `hello.services`
 ([host-services.json](host-services.json)). A guest manifest's `hostServices` lists the service versions the plugin
 needs. `core: 1` is implied if omitted. The `core` service includes routes, timers, diagnostics, and base calls
 `http.request`, `ws.open`, and `ping`.
 
-Every `process.*`, `storage.*`, and `rci.*` call is checked against the guest manifest's `hostServices`. A missing
+Every `process.*`, `storage.*`, `rci.*`, and `history.*` call is checked against the guest manifest's `hostServices`. A missing
 declaration returns `not_permitted`; an unknown service or a declared version above the host's served version returns
 `unsupported`. Process paths for start and capture are separately restricted by `exec:`.
 

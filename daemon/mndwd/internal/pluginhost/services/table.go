@@ -24,6 +24,8 @@ const (
 	ServiceProcess = "process"
 	ServiceRCI     = "rci"
 	ServiceStorage = "storage"
+	// ServiceHistory is the daemon-owned history API available to hosted backends.
+	ServiceHistory = "history"
 )
 
 // Versions returns the service table: each service this host serves and its version. Go is the authority;
@@ -37,6 +39,7 @@ var versions = map[string]int{
 	ServiceProcess: 1,
 	ServiceRCI:     1,
 	ServiceStorage: 1,
+	ServiceHistory: 1,
 }
 
 // WithCore returns a copy of the declared services with core v1 implied when absent.

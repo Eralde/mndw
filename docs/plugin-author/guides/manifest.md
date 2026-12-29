@@ -261,11 +261,15 @@ the manifest. An absent `runtime` means `native-standalone`, so a manifest that 
 | `process` | 1 | start, capture, signal and stop programs, and read their output |
 | `rci` | 1 | send RCI requests and list targets |
 | `storage` | 1 | read, write, list and remove files in the plugin's storage |
+| `history` | 1 | write samples and events, query declared series, and read status |
 
 `core` version 1 is implied when you leave it out, so `hostServices: {}` or an absent `hostServices` means only
 `core`. A service you do not list is not available: a call to it fails with `not_permitted`. Starting a program also
 needs an `exec:` capability, as [Capabilities and trust](#capabilities-and-trust) says; `process: 1` alone does not
 grant it.
+
+History also needs a top-level `history.series` declaration. See the [history walkthrough](../reference/host-api.md#history)
+for a manifest example and a `mndw test-backend` check.
 
 The number is the lowest version of the service the backend needs. This `mndwd` serves version 1 of each service above.
 A manifest may name a service or a version that this `mndw` does not know: the manifest validates, and `mndw validate`

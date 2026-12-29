@@ -59,6 +59,8 @@ type Service struct {
 	// pendingDeletesPath lists the plugins whose history delete is not done yet, so a restart does not forget it.
 	pendingDeletesPath           string
 	pendingDeletesPersistPending bool
+	// now is the wall clock that `step=auto` measures retention against; tests replace it.
+	now func() time.Time
 }
 
 func NewService(socketRoot string, background bool, logger *slog.Logger) *Service {
@@ -79,11 +81,16 @@ func NewService(socketRoot string, background bool, logger *slog.Logger) *Servic
 		eventTimes:           make(map[string][]time.Time),
 		retryCancel:          retryCancel,
 		retryDone:            make(chan struct{}),
+		now:                  time.Now,
 	}
 
 	go service.retryStoreSyncLoop(retryContext)
 
 	return service
+}
+
+func (s *Service) nowMs() int64 {
+	return s.now().UnixMilli()
 }
 
 func (s *Service) SetStore(ctx context.Context, dataStore DataStore) error {

@@ -329,7 +329,7 @@ func (h *Handler) getQuery(writer http.ResponseWriter, request *http.Request, se
 		return
 	}
 
-	options, fromMs, toMs, step, parseErr := parseQuery(values, series, events)
+	options, fromMs, toMs, step, parseErr := parseQuery(values, series, events, h.service.nowMs())
 
 	if parseErr != nil {
 		writeError(writer, h.logger, http.StatusBadRequest, httpx.CodeBadRequest, parseErr.Error())
@@ -499,7 +499,7 @@ func decodeBody(writer http.ResponseWriter, request *http.Request, target any, l
 	return true
 }
 
-func parseQuery(values url.Values, series manifest.HistorySeries, events bool) (store.QueryOptions, int64, int64, int64, error) {
+func parseQuery(values url.Values, series manifest.HistorySeries, events bool, nowMs int64) (store.QueryOptions, int64, int64, int64, error) {
 	allowed := []string{"from", "to", "keys", "types", "limit"}
 
 	if !events {
@@ -585,7 +585,7 @@ func parseQuery(values url.Values, series manifest.HistorySeries, events bool) (
 			return store.QueryOptions{}, 0, 0, 0, errors.New("step must appear once")
 		}
 
-		stepMs = formatStep(requested, series, fromMs, toMs, len(keys))
+		stepMs = formatStep(requested, series, fromMs, toMs, len(keys), nowMs)
 
 		if stepMs == 0 {
 			return store.QueryOptions{}, 0, 0, 0, errors.New("step must be 1m, 5m, 1h, 1d or auto")
@@ -875,7 +875,10 @@ func parseStepValue(value string) int64 {
 	}
 }
 
-func formatStep(value string, series manifest.HistorySeries, fromMs, toMs int64, keys int) int64 {
+// formatStep resolves the step of a query. For an explicit step it only parses it. For auto it picks the finest step,
+// from the series' own, whose answer stays within the limit of values and whose rows are kept long enough to reach
+// back to fromMs from nowMs. When no step reaches that far, it picks the one kept longest that still fits.
+func formatStep(value string, series manifest.HistorySeries, fromMs, toMs int64, keys int, nowMs int64) int64 {
 	if value != "" && value != "auto" {
 		return parseStepValue(value)
 	}
@@ -899,17 +902,41 @@ func formatStep(value string, series manifest.HistorySeries, fromMs, toMs int64,
 	}
 
 	fieldCount := max(1, len(series.Fields))
-
-	for _, step := range []int64{base, agg.Step5m, agg.Step1h, step1d} {
-		if step < base {
-			continue
-		}
-
+	fits := func(step int64) bool {
 		buckets := (toMs - fromMs + step - 1) / step
 
-		if buckets*int64(keys*fieldCount) <= maxResponseValue {
+		return buckets*int64(keys*fieldCount) <= maxResponseValue
+	}
+	retention := func(step int64) int64 {
+		tier, _ := agg.TierForStep(step)
+		info, _ := agg.TierInfo(tier)
+
+		return info.RetentionMs
+	}
+	candidates := make([]int64, 0, 4)
+
+	for _, step := range []int64{base, agg.Step5m, agg.Step1h, step1d} {
+		if step >= base && !slices.Contains(candidates, step) {
+			candidates = append(candidates, step)
+		}
+	}
+
+	for _, step := range candidates {
+		if fits(step) && nowMs-fromMs <= retention(step) {
 			return step
 		}
+	}
+
+	longest := int64(0)
+
+	for _, step := range candidates {
+		if fits(step) && (longest == 0 || retention(step) > retention(longest)) {
+			longest = step
+		}
+	}
+
+	if longest != 0 {
+		return longest
 	}
 
 	return step1d

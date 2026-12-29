@@ -116,6 +116,21 @@ func TierInfo(t Tier) (TierDefinition, bool) {
 	return tierDefinitions[t], true
 }
 
+// TierForStep returns the tier whose rows answer a query of the given bucket width: the hourly tier for 1h and for
+// 1d, which is built from it on the fly.
+func TierForStep(stepMs int64) (Tier, bool) {
+	switch stepMs {
+	case Step1m:
+		return Tier0, true
+	case Step5m:
+		return Tier1, true
+	case Step1h, 24 * 60 * 60 * 1000:
+		return Tier2, true
+	default:
+		return 0, false
+	}
+}
+
 // StepMs returns the tier's bucket width in milliseconds.
 func (t Tier) StepMs() int64 {
 	info, ok := TierInfo(t)

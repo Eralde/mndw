@@ -1,4 +1,10 @@
-# mndw
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/plugin-author/public/logo-dark.svg">
+    <source media="(prefers-color-scheme: light)" srcset="docs/plugin-author/public/logo.svg">
+    <img src="docs/plugin-author/public/logo.svg" alt="mndw" height="48">
+  </picture>
+</h1>
 
 A modular, plugin-based web dashboard for Keenetic/Netcraze network devices.
 

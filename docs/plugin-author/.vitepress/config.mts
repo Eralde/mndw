@@ -31,12 +31,18 @@ function repositoryDocLinks(markdown: MarkdownIt): void {
   };
 }
 
+const BASE = '/mndw/';
+
 export default defineConfig({
   title: 'mndw',
   description: 'Modular web UI for Keenetic/Netcraze routers.',
   lang: 'en-US',
-  base: '/mndw/',
+  base: BASE,
   head: [
+    // VitePress prefixes the base for its own links, not for the ones in `head`.
+    ['link', {rel: 'icon', href: `${BASE}favicon.ico`, sizes: '32x32'}],
+    ['link', {rel: 'icon', href: `${BASE}favicon.svg`, type: 'image/svg+xml'}],
+    ['link', {rel: 'apple-touch-icon', href: `${BASE}apple-touch-icon.png`}],
     [
       'script',
       {},
@@ -86,6 +92,9 @@ export default defineConfig({
     },
   },
   themeConfig: {
+    // The logo carries the word, so the site title next to it would say `mndw` twice.
+    logo: {light: '/logo.svg', dark: '/logo-dark.svg', alt: 'mndw'},
+    siteTitle: false,
     nav: [],
     sidebar: {
       '/api/': [{text: '← Documentation', link: '/'}, ...apiSidebar],

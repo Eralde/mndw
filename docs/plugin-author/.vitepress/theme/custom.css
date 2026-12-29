@@ -1,3 +1,7 @@
+:root {
+  --vp-nav-logo-height: 1.75rem;
+}
+
 .VPDoc.has-aside .container > .content > .content-container {
   max-width: 880px;
 }
@@ -13,14 +17,17 @@
 }
 
 .vp-doc .home-hero .home-hero__name {
-  margin: 0;
+  margin: 0 0 0.5rem;
   padding: 0;
   border: 0;
-  color: var(--vp-c-brand-1);
-  font-size: clamp(3rem, 9vw, 4.5rem);
-  font-weight: 800;
-  letter-spacing: -0.03em;
-  line-height: 1.05;
+  line-height: 0;
+}
+
+.home-hero__logo {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: 4rem;
 }
 
 .vp-doc .home-hero .home-hero__headline {
@@ -153,8 +160,8 @@
     padding-top: 0.5rem;
   }
 
-  .vp-doc .home-hero .home-hero__name {
-    font-size: 2.75rem;
+  .home-hero__logo {
+    height: 2.75rem;
   }
 }
 

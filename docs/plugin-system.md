@@ -53,7 +53,10 @@ Pages declare a single-segment route such as `/traffic`. `/`, `/login`, and
 `/settings` are reserved; the host also reserves `/packages`. A manifest may
 include an optional 1–160 character `description` in its default language. It may also include an optional 1–400
 character `removalNote`, shown in the delete dialog. Catalogs can localize these texts with the reserved
-`manifest.label`, `manifest.description` and `manifest.removalNote` keys. The manifest no longer has an `icon` field.
+`manifest.label`, `manifest.description` and `manifest.removalNote` keys. An optional `icon` is a relative path to an
+SVG file (at most 8192 bytes, outside `backend/`) that the host draws in the color of the text before the plugin's name;
+mndwd refuses to install an archive whose icon is missing or not a safe SVG. mndw 0.8 and older refuse a manifest with
+`icon`.
 
 Backend paths are relative strings. The daemon composes them into:
 

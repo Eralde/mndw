@@ -26,6 +26,7 @@ function createFixture(): {pluginDir: string; hostDir: string} {
   mkdirSync(join(hostDir, 'assets'), {recursive: true});
   mkdirSync(join(hostDir, 'shared'), {recursive: true});
   writeFileSync(join(pluginDir, 'assets/plugin-only.png'), 'plugin asset');
+  writeFileSync(join(pluginDir, 'assets/icon.svg'), '<svg xmlns="http://www.w3.org/2000/svg"/>');
   writeFileSync(join(hostDir, 'assets/a.js'), 'host asset');
   writeFileSync(join(hostDir, 'shared/mndw-ui@0.1.1.js'), 'shared asset');
   writeFileSync(join(hostDir, 'index.html'), '<html><body>prebuilt host</body></html>');
@@ -172,6 +173,11 @@ describe('prebuiltHost', () => {
 
       expect(hostAsset).toMatchObject({status: 200, body: 'host asset'});
       expect(pluginAsset).toMatchObject({status: 200, body: 'plugin asset'});
+      // The host asks for the icon with the revision in the query, at the plugin's own path.
+      expect(await requestRaw(url, '/assets/icon.svg?v=0.1.0')).toMatchObject({
+        status: 200,
+        body: '<svg xmlns="http://www.w3.org/2000/svg"/>',
+      });
     } finally {
       await server.close();
     }

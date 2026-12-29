@@ -149,6 +149,16 @@ A part with nothing in it is left out.
 
 #### Added
 
+- A widget or page manifest can name an icon: `"icon": "assets/icon.svg"`, a relative path to an SVG file of at most
+  8192 bytes outside `backend/`, with no name that starts with a dot. The host draws it before the plugin's name in the
+  sidebar, the dialog that adds a widget and the menu editor, in the color of the text (only the shape counts). The file
+  may hold paths and shapes only: no scripts, styles, `use`, `image` or text, and only a short list of attributes (no
+  `style` or `class`). mndw 0.9 and newer accept the field; **mndw 0.8 and older refuse the manifest**, so raise
+  `@mndw/sdk` to 0.9 first. mndwd refuses to install or update an archive whose icon is missing or not a safe SVG. See
+  [Plugin manifest](https://eralde.github.io/mndw/guides/manifest#icon).
+- `mndw validate`, `mndw pack` and `mndw zip` check the icon file and say in a sentence what is wrong with it; `pack`
+  and `zip` put the file at its path in the package. `mndw dev` warns and keeps running. `mndw repo entry` refuses an
+  archive with an icon that was built for mndw 0.8 or older.
 - `mndw dev` keeps its data between runs, in `.dev-data` inside the plugin folder: backend data, menu, palette, plugin
   switches, granted access and uploaded plugins. `mndw dev --fresh` deletes it first. Git ignores the folder.
 - Seven event topics: `mws.session_up` / `mws.session_down`, `mws.extender_added` / `mws.extender_removed`,

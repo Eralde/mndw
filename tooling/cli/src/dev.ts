@@ -15,6 +15,7 @@ import {normalizeDeviceAddress} from './device-address.js';
 import {detectFramework} from './framework.js';
 import {type LoadedManifest, readManifest} from './manifest.js';
 import {type BackendLanguage, readPluginPackage} from './plugin-package.js';
+import {iconDevWarnings} from './plugin-icon.js';
 import {resolvePluginDir} from './paths.js';
 import {startPluginDevServer} from './dev-server/start.js';
 import {
@@ -450,6 +451,10 @@ export async function runDev(pluginDir: string, options: DevOptions = {}, deps: 
 
   if (options.record !== undefined && !execDeclares(manifest, options.record)) {
     console.warn(`[mndw dev] --record ${options.record}: the manifest's exec: does not declare it, so it never starts`);
+  }
+
+  for (const warning of iconDevWarnings(pluginSourceDir, manifest)) {
+    console.warn(`[mndw dev] ${warning}`);
   }
 
   const skipNativeBuild = nativeBackend && platform !== 'linux';

@@ -64,6 +64,8 @@ function scaffold(dir: string, options: ScaffoldOptions): void {
   }
 }
 
+const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24z"/></svg>';
+
 function widgetManifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     manifestVersion: 1,
@@ -207,6 +209,44 @@ describe('packPlugin', () => {
         entry: 'index.js',
         staticBackends: [],
       });
+  });
+
+  it('stages the icon at the path the manifest names, with the bytes it checked', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({icon: 'assets/icon.svg'}),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: {
+          'assets/icon.svg': ICON_SVG,
+          'node_modules/@mndw/sdk/package.json': JSON.stringify({name: '@mndw/sdk', version: '0.8.3'}),
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+
+    expect(readFileSync(join(dir, 'dist', 'assets', 'icon.svg'), 'utf8')).toBe(ICON_SVG);
+    expect(result.warnings).toEqual([expect.stringContaining('this project builds with @mndw/sdk 0.8.3')]);
+  });
+
+  it.each([
+    ['is missing', undefined, 'is missing'],
+    ['holds a script', '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script/></svg>', 'cannot use'],
+  ])('fails before it touches dist when the icon %s', async (_name, contents, sentence) => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({icon: 'assets/icon.svg'}),
+        index: 'export const createInstance = () => ({unmount() {}});\n',
+        files: contents === undefined ? {} : {'assets/icon.svg': contents},
+      },
+    );
+    mkdirSync(join(dir, 'dist'));
+    writeFileSync(join(dir, 'dist', 'previous.txt'), 'earlier build');
+
+    await expect(packPlugin(dir)).rejects.toThrow(sentence);
+    expect(readFileSync(join(dir, 'dist', 'previous.txt'), 'utf8')).toBe('earlier build');
   });
 
   it('emits target-independent artifact metadata and omits compiled backend assets', async () => {

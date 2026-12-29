@@ -17,6 +17,8 @@ vi.mock('./remove-command.js', async (importOriginal) => {
   return {...actual, removeScriptWarnings: vi.fn(actual.removeScriptWarnings)};
 });
 
+const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24z"/></svg>';
+
 function widgetManifest(overrides: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     manifestVersion: 1,
@@ -299,6 +301,17 @@ describe('zipPlugin', () => {
 
   afterEach(() => {
     rmSync(dir, {recursive: true, force: true});
+  });
+
+  it('puts the icon file into the archive at its path', async () => {
+    scaffold(dir, widgetManifest({icon: 'assets/icon.svg'}));
+    mkdirSync(join(dir, 'assets'));
+    writeFileSync(join(dir, 'assets', 'icon.svg'), ICON_SVG);
+
+    const result = await zipPlugin(dir);
+    const entries = unzipSync(readFileSync(result.outputPath));
+
+    expect(Buffer.from(entries['assets/icon.svg'] ?? new Uint8Array()).toString('utf8')).toBe(ICON_SVG);
   });
 
   it('packs first, then writes a root-manifest archive readable by a zip reader', async () => {

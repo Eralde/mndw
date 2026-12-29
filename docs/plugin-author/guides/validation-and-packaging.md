@@ -4,7 +4,7 @@ Use three CLI commands for the source-to-upload flow:
 
 | Command | What it does | Default output |
 | --- | --- | --- |
-| `mndw validate <plugin-dir>` | Checks the manifest, source entry, locale catalogs, and the styles built from source. CSS scope violations are warnings. | No generated output. |
+| `mndw validate <plugin-dir>` | Checks the manifest, source entry, locale catalogs, the `icon` file, and the styles built from source. CSS scope violations are warnings. | No generated output. |
 | `mndw pack <plugin-dir>` | Builds the frontend and stages declared runtime files. | `<plugin-dir>/dist/` |
 | `mndw zip <plugin-dir>` | Packs, then creates an upload archive. A compiled backend needs `--target`. | `<plugin-dir>/<plugin-name>.zip`, or `<plugin-name>-<target>.zip` with `--target` on a plugin with a compiled backend |
 
@@ -17,7 +17,7 @@ npx mndw zip hello-widget
 ```
 
 `pack` emits the manifest, bundled entry, optional `index.css`, `mndw.lock.json`, artifact metadata,
-and declared runtime assets in `dist/`. It does not create an upload ZIP. `zip` creates an archive
+declared runtime assets, and the manifest's `icon` file in `dist/`. It does not create an upload ZIP. `zip` creates an archive
 whose root contains `manifest.json`; it does not wrap the files in a `dist/` directory. Hidden files
 are excluded. Both `dist/` and `*.zip` are ignored generated output in this repository; edit source
 and manifest, then regenerate instead of editing generated files.

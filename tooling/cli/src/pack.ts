@@ -35,6 +35,7 @@ import {resolvePluginDir} from './paths.js';
 import {assertRemoveCommand, removeCommandOf, removeScriptWarnings} from './remove-command.js';
 import {type PackedPluginArtifact} from './packed-plugin-artifact.js';
 import {readPluginPackage} from './plugin-package.js';
+import {iconSdkWarnings, readPluginIcon} from './plugin-icon.js';
 import {promoteDirectory} from './promote-directory.js';
 import {resolveDevelopmentSourceEntry, resolveProductionSourceEntry} from './source-entry.js';
 import {THIRD_PARTY_LICENSES_FILE} from './third-party-licenses.js';
@@ -340,6 +341,11 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
   const resolvedDir = resolvePluginDir(pluginDir);
   const {manifest} = readManifest(pluginDir);
   const warnings = validatePluginCatalogs(resolvedDir, manifest, {strict: false});
+  // Read and checked before any build or output, so a bad icon fails the pack as a missing catalog does.
+  const iconAsset = readPluginIcon(resolvedDir, manifest);
+
+  warnings.push(...iconSdkWarnings(resolvedDir, manifest));
+
   const outDir = options.outDir === undefined ? join(resolvedDir, 'dist') : resolve(process.cwd(), options.outDir);
   const defaultOutDir = join(resolvedDir, 'dist');
 
@@ -511,6 +517,10 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
 
       for (const asset of catalogAssets) {
         writeStaged(staging, asset.rel, asset.contents);
+      }
+
+      if (iconAsset !== undefined) {
+        writeStaged(staging, iconAsset.rel, iconAsset.contents);
       }
 
       promoteDirectory(staging, outDir);

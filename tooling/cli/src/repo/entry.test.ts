@@ -275,6 +275,42 @@ describe('buildVersionEntry catalog texts', () => {
   });
 });
 
+describe('buildVersionEntry with an icon', () => {
+  const ICON_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path d="M0 0h24v24z"/></svg>';
+  const iconManifest = {...DEFAULT_MANIFEST, icon: 'assets/icon.svg'};
+  const iconArchive = (options: ArchiveOptions): Parameters<typeof buildVersionEntry>[0][number] => {
+    return archive('icon.zip', zipFiles(frontendFiles({manifest: iconManifest, ...options})));
+  };
+
+  it('is refused when the archive was built for mndw 0.8, and says to raise @mndw/sdk', () => {
+    const built = iconArchive({sdkVersion: '0.8.1', extra: {'assets/icon.svg': ICON_SVG}});
+
+    expect(() => buildVersionEntry([built])).toThrow(
+      /Archive icon\.zip: manifest\.json names an icon \("assets\/icon\.svg"\).*mndw 0\.8.*Raise @mndw\/sdk to 0\.9/u,
+    );
+  });
+
+  it.each(['0.9.0', '1.0.0'])('is accepted when the archive was built with @mndw/sdk %s', (sdkVersion) => {
+    const built = iconArchive({sdkVersion, extra: {'assets/icon.svg': ICON_SVG}});
+
+    expect(buildVersionEntry([built]).mndw).toBe(sdkVersion === '0.9.0' ? '0.9' : '1');
+  });
+
+  it('is refused when the archive lacks the icon file', () => {
+    expect(() => buildVersionEntry([iconArchive({sdkVersion: '0.9.0'})])).toThrow(
+      /missing the icon file "assets\/icon\.svg".*Build the archive again/u,
+    );
+  });
+
+  it('is refused when the icon file fails the check the device runs', () => {
+    const script = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><script/></svg>';
+
+    expect(() => buildVersionEntry([iconArchive({sdkVersion: '0.9.0', extra: {'assets/icon.svg': script}})])).toThrow(
+      /Icon "assets\/icon\.svg" \(the "icon" of manifest\.json\) has an element an icon cannot use/u,
+    );
+  });
+});
+
 describe('buildVersionEntry validation', () => {
   it('refuses archives with different plugin names or versions', () => {
     const first = archive('first.zip', zipFiles(frontendFiles()));

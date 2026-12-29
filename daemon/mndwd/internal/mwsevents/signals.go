@@ -39,6 +39,7 @@ type Member struct {
 	Name         string
 	IP           string
 	Link         string
+	HasBackhaul  bool
 	SystemUptime float64
 	HasUptime    bool
 }

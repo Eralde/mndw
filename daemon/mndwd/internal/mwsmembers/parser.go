@@ -25,6 +25,7 @@ type Member struct {
 	Firmware             string                     `json:"fw"`
 	Parent               string                     `json:"-"`
 	LinkType             string                     `json:"-"`
+	HasBackhaul          bool                       `json:"-"`
 	SystemUptime         float64                    `json:"-"`
 	HasSystemUptime      bool                       `json:"-"`
 	Online               bool                       `json:"-"`
@@ -75,7 +76,7 @@ func ParseMembers(data []byte) ([]Member, []SkippedMember, error) {
 			membersErr = err
 		} else {
 			for index := range members {
-				members[index].Parent, members[index].LinkType = parseBackhaul(fields[index]["backhaul"])
+				members[index].Parent, members[index].LinkType, members[index].HasBackhaul = parseBackhaul(fields[index]["backhaul"])
 				members[index].SystemUptime, members[index].HasSystemUptime = parseSystemUptime(fields[index]["system"])
 			}
 		}
@@ -137,11 +138,15 @@ func ParseMembers(data []byte) ([]Member, []SkippedMember, error) {
 	return nil, nil, fmt.Errorf("invalid controller member response: %w", membersErr)
 }
 
-func parseBackhaul(raw json.RawMessage) (string, string) {
+func parseBackhaul(raw json.RawMessage) (string, string, bool) {
 	var fields map[string]json.RawMessage
 
 	if json.Unmarshal(raw, &fields) != nil {
-		return "", ""
+		return "", "", false
+	}
+
+	if fields == nil {
+		return "", "", false
 	}
 
 	parent := ""
@@ -156,18 +161,18 @@ func parseBackhaul(raw json.RawMessage) (string, string) {
 	}
 
 	if _, ok := fields["ap"]; ok {
-		return parent, "wifi"
+		return parent, "wifi", true
 	}
 
 	if _, ok := fields["port-label"]; ok {
-		return parent, "wired"
+		return parent, "wired", true
 	}
 
 	if _, ok := fields["speed"]; ok {
-		return parent, "wired"
+		return parent, "wired", true
 	}
 
-	return parent, ""
+	return parent, "", true
 }
 
 func parseSystemUptime(raw json.RawMessage) (float64, bool) {

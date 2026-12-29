@@ -64,14 +64,25 @@ func TestParseMembersMapsParentLinkAndSystemUptime(t *testing.T) {
 
 	wifi := members[0]
 
-	if wifi.Parent != "02:7d:4a:91:c3:10" || wifi.LinkType != "wifi" || !wifi.HasSystemUptime || wifi.SystemUptime != 30530 {
+	if wifi.Parent != "02:7d:4a:91:c3:10" || wifi.LinkType != "wifi" || !wifi.HasBackhaul || !wifi.HasSystemUptime || wifi.SystemUptime != 30530 {
 		t.Fatalf("Wi-Fi member = %#v", wifi)
 	}
 
 	wired := members[1]
 
-	if wired.Parent != "02:7d:4a:91:c3:21" || wired.LinkType != "wired" || !wired.HasSystemUptime || wired.SystemUptime != 1000 {
+	if wired.Parent != "02:7d:4a:91:c3:21" || wired.LinkType != "wired" || !wired.HasBackhaul || !wired.HasSystemUptime || wired.SystemUptime != 1000 {
 		t.Fatalf("wired member = %#v", wired)
+	}
+}
+
+func TestParseMembersKeepsUnknownBackhaulPresence(t *testing.T) {
+	members, err := ParseMembers([]byte(`[{"cid":"node-1","mac":"02:00:00:00:00:01","ip":"192.0.2.1","backhaul":{"uplink":"","cost":0},"system":{"uptime":""}}]`), enumerationTestLogger())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(members) != 1 || !members[0].HasBackhaul || members[0].LinkType != "" || members[0].HasSystemUptime {
+		t.Fatalf("members = %#v; want listed with unknown backhaul and uptime", members)
 	}
 }
 

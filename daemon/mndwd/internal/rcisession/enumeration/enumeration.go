@@ -34,6 +34,7 @@ type Member struct {
 	MAC                  string
 	Parent               string
 	LinkType             string
+	HasBackhaul          bool
 	SystemUptime         float64
 	HasSystemUptime      bool
 	FQDNCertificateValid bool
@@ -197,6 +198,7 @@ func ParseMembers(data []byte, logger *slog.Logger) ([]Member, error) {
 			MAC:                  member.MAC,
 			Parent:               member.Parent,
 			LinkType:             member.LinkType,
+			HasBackhaul:          member.HasBackhaul,
 			SystemUptime:         member.SystemUptime,
 			HasSystemUptime:      member.HasSystemUptime,
 			FQDNCertificateValid: member.FQDNCertificateValid,

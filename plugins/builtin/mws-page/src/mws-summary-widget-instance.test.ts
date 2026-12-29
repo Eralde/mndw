@@ -194,6 +194,16 @@ describe('mws summary widget instance', () => {
       expect(el.querySelectorAll('.node-summary-table tbody tr')).toHaveLength(3);
     });
     expect(el.querySelector('.node-summary-table tbody tr td')?.textContent?.trim()).toBe('Controller');
+
+    const headings = Array.from(el.querySelectorAll('.node-summary-table thead th'));
+
+    expect(headings.map((heading) => heading.classList.contains('node-summary-number'))).toEqual([
+      false,
+      false,
+      true,
+      true,
+      true,
+    ]);
     expect(el.querySelector('.problem-line')?.textContent?.trim()).toBe('Firmware update available: 1');
 
     expect(el.querySelector('mws-map-app')).toBeNull();

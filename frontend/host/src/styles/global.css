@@ -881,6 +881,33 @@ h4 {
   background: var(--mndw-bg);
 }
 
+/* The first screen of a new browser: larger than the stock empty state so the one thing to do is hard to miss. */
+.mndw-dashboard-empty-state--start::part(container) {
+  gap: var(--mndw-space-4);
+  max-width: 36rem;
+  padding: var(--mndw-space-6) var(--mndw-space-4);
+}
+
+.mndw-dashboard-empty-state--start::part(title) {
+  font-size: 1.5rem;
+  line-height: 2rem;
+}
+
+.mndw-dashboard-empty-state--start::part(text) {
+  font-size: 1rem;
+  line-height: 1.5rem;
+}
+
+.mndw-dashboard-empty-state--start mndw-button {
+  display: inline-block;
+  font-size: 1rem;
+}
+
+.mndw-dashboard-empty-state--start mndw-button::part(button) {
+  min-height: 3rem;
+  padding: 0 var(--mndw-space-6);
+}
+
 .mndw-floating-panel {
   overflow-y: auto;
   width: min(520px, calc(100vw - 32px));

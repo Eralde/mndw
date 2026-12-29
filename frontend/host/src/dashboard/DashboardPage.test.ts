@@ -402,7 +402,7 @@ describe('DashboardPage', () => {
     const emptyState = target.querySelector('mndw-empty-state');
 
     await emptyState?.updateComplete;
-    expect(emptyState?.shadowRoot?.textContent).toContain('Dashboard is empty');
+    expect(emptyState?.shadowRoot?.textContent).toContain('Your dashboard is empty');
     expect(emptyState?.shadowRoot?.textContent).not.toContain('No widgets available');
     expect([...target.querySelectorAll('mndw-button')].some((button) => button.textContent?.includes('Add widget')))
       .toBe(true);
@@ -1468,8 +1468,10 @@ describe('DashboardPage', () => {
     const empty = target.querySelector('mndw-empty-state');
 
     expect(empty?.getAttribute('role')).toBeNull();
-    expect(empty?.shadowRoot?.textContent).toContain('Dashboard is empty');
-    expect(empty?.shadowRoot?.textContent).toContain('Add a widget to get started.');
+    expect(empty?.shadowRoot?.textContent).toContain('Your dashboard is empty');
+    expect(empty?.shadowRoot?.textContent).toContain('Add widgets: tiles with live data about your device.');
+    expect(empty?.shadowRoot?.querySelector('h2')?.textContent).toBe('Your dashboard is empty');
+    expect(empty?.classList.contains('mndw-dashboard-empty-state--start')).toBe(true);
 
     const button = empty?.querySelector('mndw-button');
 
@@ -1482,6 +1484,86 @@ describe('DashboardPage', () => {
     flushSync();
 
     expect(document.querySelector('.mndw-floating-panel')).not.toBeNull();
+    // A dashboard that was never set up stays empty until a person adds something.
+    expect(addWidgetTile).not.toHaveBeenCalled();
+    expect(saveDashboardLayout).not.toHaveBeenCalled();
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('shows no empty state while the plugin list is still loading', () => {
+    setPluginLoadListOutcome('pending');
+    vi.mocked(pluginRegistry).getWidgets.mockReturnValue([{
+      entry: widgetEntry('clock'),
+      module: {createInstance: vi.fn()},
+    }]);
+
+    const {component, target} = mountPage();
+
+    expect(target.querySelector('mndw-empty-state')).toBeNull();
+
+    setPluginLoadListOutcome('ok');
+    flushSync();
+
+    expect(target.querySelector('mndw-empty-state')).not.toBeNull();
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('shows the same start screen once the last widget is removed, and hides it on Undo', async () => {
+    mobileState.matches = true;
+
+    replacePluginLoadStates([widgetEntry('clock')]);
+    setPluginLoadState('clock', 'loaded');
+    vi.mocked(pluginRegistry).getWidgets.mockReturnValue([{
+      entry: widgetEntry('clock'),
+      module: {createInstance: vi.fn()},
+    }]);
+    vi.mocked(loadDashboardLayout).mockReturnValue({
+      tiles: [{id: 'widget-clock:1', x: 0, y: 0, w: 2, h: 1}],
+      mobileOrder: ['widget-clock:1'],
+    });
+
+    const {component, target} = mountPage();
+
+    expect(target.querySelector('mndw-empty-state')).toBeNull();
+
+    removeCallbacks.get('widget-clock:1')?.('widget-clock:1');
+    flushSync();
+
+    expect(target.querySelector('mndw-empty-state.mndw-dashboard-empty-state--start mndw-button')?.textContent)
+      .toContain('Add widget');
+    expect(addWidgetTile).not.toHaveBeenCalled();
+
+    await toast.toasts[0]?.action?.onAction();
+    flushSync();
+
+    expect(target.querySelector('mndw-empty-state')).toBeNull();
+
+    void unmount(component);
+    target.remove();
+  });
+
+  it('renders the start screen in Russian', async () => {
+    appState.locale = 'ru';
+
+    vi.mocked(pluginRegistry).getWidgets.mockReturnValue([{
+      entry: widgetEntry('clock'),
+      module: {createInstance: vi.fn()},
+    }]);
+
+    const {component, target} = mountPage();
+
+    await Promise.resolve();
+
+    const empty = target.querySelector('mndw-empty-state');
+
+    await empty?.updateComplete;
+    expect(empty?.shadowRoot?.textContent).toContain('Дашборд пока пуст');
+    expect(empty?.shadowRoot?.textContent).toContain('Добавьте виджеты — плитки с данными об устройстве.');
+    expect(empty?.querySelector('mndw-button')?.textContent).toContain('Добавить виджет');
 
     void unmount(component);
     target.remove();

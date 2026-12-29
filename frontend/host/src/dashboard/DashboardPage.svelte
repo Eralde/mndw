@@ -390,6 +390,8 @@ onDestroy(() => {
       heading={hostT('dashboard.empty-error-title')}
       text={hostT('dashboard.empty-error-text')}
     ></mndw-empty-state>
+  {:else if getPluginLoadListOutcome() !== 'ok'}
+    <!-- The list is still loading: the saved tiles are not known yet, so no empty state yet. -->
   {:else if registry.getWidgets().length === 0 && layout.visibleTiles.length === 0}
     <mndw-empty-state
       class="mndw-dashboard-empty-state"
@@ -407,16 +409,20 @@ onDestroy(() => {
     </mndw-empty-state>
   {:else if layout.visibleTiles.length === 0}
     <mndw-empty-state
-      class="mndw-dashboard-empty-state"
-      icon="plus"
+      class="mndw-dashboard-empty-state mndw-dashboard-empty-state--start"
+      icon="layout-dashboard"
       heading={hostT('dashboard.empty-title')}
-      text={hostT('dashboard.empty-add-widget')}
+      text={hostT('dashboard.empty-text')}
     >
       <mndw-button
         slot="action"
         variant="primary"
         onclick={openAddWidgetModal}
       >
+        <mndw-icon
+          name="plus"
+          aria-hidden="true"
+        ></mndw-icon>
         {hostT('dashboard.add-widget')}
       </mndw-button>
     </mndw-empty-state>

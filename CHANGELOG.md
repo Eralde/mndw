@@ -124,6 +124,8 @@ A part with nothing in it is left out.
 - On a phone, the list of a select has the name of its field as heading ("Theme", "Language"), not "Select option".
 - An installed plugin whose manifest this mndw does not accept no longer disappears from Settings → Plugins: it is
   listed with the reason and can be deleted. It also no longer blocks removing the packages of other plugins.
+- The empty dashboard now says what widgets are and has a large Add widget button. It no longer appears for a moment
+  while the plugin list loads again.
 
 ### For plugin authors
 

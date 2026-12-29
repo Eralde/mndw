@@ -1,7 +1,9 @@
 import {mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {join, resolve} from 'node:path';
+import {validateManifest} from '@mndw/sdk-internal';
 import {describe, expect, it, vi} from 'vitest';
+import {readPluginIcon} from '../tooling/cli/src/plugin-icon.js';
 import {
   type BuiltinBuilderOptions,
   type CommandStep,
@@ -63,6 +65,24 @@ describe('built-in plugin discovery', () => {
     expect(names).not.toContain('hello-widget');
     expect(names).not.toContain('demo-page');
     expect(names.length).toBeGreaterThan(0);
+  });
+});
+
+describe('built-in plugin icons', () => {
+  it('gives every built-in plugin an icon file that passes the shared check', () => {
+    const sourceRoot = resolve(import.meta.dirname, '../plugins/builtin');
+    const missing: string[] = [];
+
+    for (const name of discoverBuiltinPlugins(sourceRoot)) {
+      const pluginDir = join(sourceRoot, name);
+      const manifest = validateManifest(JSON.parse(readFileSync(join(pluginDir, 'manifest.json'), 'utf8')));
+
+      if (readPluginIcon(pluginDir, manifest) === undefined) {
+        missing.push(name);
+      }
+    }
+
+    expect(missing).toEqual([]);
   });
 });
 

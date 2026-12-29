@@ -8,6 +8,7 @@
   "label": "Terminal",
   "description": "Open a router shell or Entware terminal session.",
   "entry": "index.js",
+  "icon": "assets/icon.svg",
   "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}},
   "backend": {
     "kind": "service",

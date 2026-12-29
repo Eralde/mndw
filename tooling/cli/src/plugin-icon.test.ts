@@ -234,6 +234,14 @@ describe('plugin icon', () => {
       expect(warnings[0]).toContain('Raise @mndw/sdk to 0.9 or newer');
     });
 
+    it('is quiet for an SDK linked from the workspace of the plugin, whatever its version', () => {
+      write('sdk-source/package.json', JSON.stringify({name: '@mndw/sdk', version: '0.8.3'}));
+      mkdirSync(join(dir, 'node_modules/@mndw'), {recursive: true});
+      symlinkSync(join(dir, 'sdk-source'), join(dir, 'node_modules/@mndw/sdk'), 'dir');
+
+      expect(iconSdkWarnings(dir, manifestWith('assets/icon.svg'))).toEqual([]);
+    });
+
     it('is quiet for SDK 0.9 and for a manifest without an icon', () => {
       useSdk('0.9.0');
 

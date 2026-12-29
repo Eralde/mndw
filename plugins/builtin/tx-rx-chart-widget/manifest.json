@@ -6,6 +6,7 @@
   "label": "TX/RX Traffic",
   "description": "Monitor transmit and receive traffic across network interfaces.",
   "entry": "index.js",
+  "icon": "assets/icon.svg",
   "i18n": {
     "defaultLocale": "en",
     "locales": {

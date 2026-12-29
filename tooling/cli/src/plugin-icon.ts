@@ -1,5 +1,5 @@
-import {lstatSync, readFileSync, realpathSync} from 'node:fs';
-import {isAbsolute, relative, resolve, sep} from 'node:path';
+import {existsSync, lstatSync, readFileSync, realpathSync} from 'node:fs';
+import {dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 
 import {type PluginManifestOutput, compatibilityLevelOf} from '@mndw/sdk-internal';
 import {type SvgIconRefusal, checkSvgIcon} from '@mndw/sdk-internal/svg-icon-check';
@@ -129,12 +129,37 @@ export const levelHasIcon = (level: string): boolean => {
   return Number(match[1]) > 0 || Number(match[2] ?? 0) >= 9;
 };
 
+// A plugin linked to the SDK of its own workspace is built together with the host that ships it, so the version of that
+// SDK is the host's own and says nothing about older devices. This holds for the built-in plugins. A workspace link
+// resolves to a folder outside any `node_modules`; an installed package always sits inside one.
+const takesSdkFromWorkspace = (pluginDir: string): boolean => {
+  let directory = resolve(pluginDir);
+
+  for (;;) {
+    const installed = join(directory, 'node_modules', '@mndw', 'sdk');
+
+    if (existsSync(join(installed, 'package.json'))) {
+      const segments = realpathSync(installed).split(sep);
+
+      return !segments.includes('node_modules');
+    }
+
+    const parent = dirname(directory);
+
+    if (parent === directory) {
+      return false;
+    }
+
+    directory = parent;
+  }
+};
+
 /**
  * Warnings about the icon that do not stop `validate` or `pack`: the SDK of the project is older than 0.9, so a device
  * with mndw 0.8 or older would refuse the manifest (and a repository entry for it is refused).
  */
 export const iconSdkWarnings = (pluginDir: string, manifest: PluginManifestOutput): string[] => {
-  if (manifest.icon === undefined) {
+  if (manifest.icon === undefined || takesSdkFromWorkspace(pluginDir)) {
     return [];
   }
 

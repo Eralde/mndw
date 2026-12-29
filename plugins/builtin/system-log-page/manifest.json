@@ -7,5 +7,6 @@
   "description": "Browse, filter, and download the router's system log.",
   "route": "/system-log",
   "entry": "index.js",
+  "icon": "assets/icon.svg",
   "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}}
 }

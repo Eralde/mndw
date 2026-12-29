@@ -1,0 +1,15 @@
+<!-- Lucide icon "terminal", release 1.43.0. ISC License, Copyright (c) 2026 Lucide Icons and Contributors. Some Lucide icons derive from Feather: MIT License, Copyright (c) 2013-present Cole Bemis. The full text is in frontend/ui/icons/lucide/LICENSE of the mndw sources and in the icon sprite of the host. -->
+<svg
+  xmlns="http://www.w3.org/2000/svg"
+  width="24"
+  height="24"
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  <path d="M12 19h8" />
+  <path d="m4 17 6-6-6-6" />
+</svg>

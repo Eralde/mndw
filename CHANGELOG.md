@@ -76,6 +76,8 @@ A part with nothing in it is left out.
   fixed.
 - The sidebar, the dialog that adds a widget and the menu editor show an icon before each plugin and page. A plugin
   without an icon of its own shows a puzzle piece.
+- Every built-in plugin has an icon of its own in the sidebar, the dialog that adds a widget and the menu editor, so
+  none of them shows the puzzle piece.
 - The MWS page, its card and the Clients card now share one read of the Wi-Fi System nodes, so the device gets fewer
   requests while they are open together. A node connected by Wi-Fi whose access point the device does not name is now
   drawn as Wi-Fi, not as a cable.

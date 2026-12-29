@@ -120,6 +120,9 @@ A part with nothing in it is left out.
   to use the new version." (it did not before), and the tab that made the update shows only its own prompt, not two.
 - The menu no longer shows the warning "Page failed to load" next to a page that is still loading; only a page that did
   fail to load has it.
+- After you signed in again in the same tab (when the device had restarted, for example), the dashboard could ask the
+  device for the plugin list and reopen its live-updates connection over and over, many times a second, until you
+  reloaded the tab. It now reads the list once after signing in, and never more than once a second.
 
 ### For plugin authors
 

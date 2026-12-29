@@ -2377,3 +2377,108 @@ func TestRunExpiresStaleSessionsWhileDisconnectedWithNoReader(t *testing.T) {
 		t.Fatalf("diagnostics after run = %#v, want the stale node expired by the run loop", diagnostics.Targets)
 	}
 }
+
+func TestClientSendsToTheControllerWhichIsNotInTheTargetList(t *testing.T) {
+	client := New(Config{PluginID: "mws-page", PollInterval: time.Hour})
+
+	if err := client.updateTargets([]Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	var targets []string
+	var running, peak int
+
+	ready := make(chan struct{}, 1)
+
+	client.config.Dial = func(context.Context) (net.Conn, error) {
+		clientConn, serverConn := net.Pipe()
+
+		go serveTestConnection(t, serverConn, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+			if frame.Op == "targets" {
+				select {
+				case ready <- struct{}{}:
+				default:
+				}
+
+				return rcisock.ResponseFrame{ID: responseID(frame), Targets: []rcisock.Target{{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:ff"}}}
+			}
+
+			mu.Lock()
+
+			targets = append(targets, frame.Target)
+			running++
+			peak = max(peak, running)
+
+			mu.Unlock()
+
+			time.Sleep(5 * time.Millisecond)
+
+			mu.Lock()
+
+			running--
+
+			mu.Unlock()
+
+			return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+		})
+
+		return clientConn, nil
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	defer cancel()
+
+	go client.Run(ctx)
+
+	select {
+	case <-ready:
+	case <-time.After(time.Second):
+		t.Fatal("target enumeration did not complete")
+	}
+
+	waitFor(t, func() bool { return client.HasTarget("cid-1") })
+
+	var calls sync.WaitGroup
+
+	for range 3 {
+		calls.Add(1)
+
+		go func() {
+			defer calls.Done()
+
+			response, err := client.Send(ctx, ControllerTarget, Request{Method: "GET", Path: "rci/show/mws/member"})
+
+			if err != nil || response.Status != 200 {
+				t.Errorf("controller send = %#v, %v", response, err)
+			}
+		}()
+	}
+
+	calls.Wait()
+
+	mu.Lock()
+
+	defer mu.Unlock()
+
+	controllerCalls := 0
+
+	for _, target := range targets {
+		if target == ControllerTarget {
+			controllerCalls++
+		}
+	}
+
+	if controllerCalls != 3 {
+		t.Fatalf("requests to the controller = %d, want 3 (targets %v)", controllerCalls, targets)
+	}
+
+	if peak != 1 {
+		t.Fatalf("requests in flight at once = %d, want 1 per target", peak)
+	}
+
+	if _, err := client.Send(ctx, "cid-gone", Request{Method: "GET", Path: "rci/show/version"}); !errors.Is(err, ErrNoSession) {
+		t.Fatalf("send to an extender that is not listed = %v, want ErrNoSession", err)
+	}
+}

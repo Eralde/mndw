@@ -97,6 +97,110 @@ func TestSequenceTurnsDisappearingMemberOffline(t *testing.T) {
 	}
 }
 
+// After a power cycle the controller lists the extender online for a while with an empty bridge, so without a parent.
+const memberWithoutParent = `[
+  {"mac": "02:7d:4a:91:c3:21", "backhaul": {"bridge": "", "root": "", "ap": "WifiMaster1/Backhaul0"}},
+  {"mac": "02:7d:4a:91:c3:32", "backhaul": {"bridge": "e000.02:7d:4a:91:c3:21", "root": "8000.02:7d:4a:91:c3:10", "port-label": "0", "speed": "1000", "uptime": "1000"}}
+]`
+
+func eventKinds(history *History) string {
+	kinds := []string{}
+
+	for _, event := range history.Snapshot().Events {
+		if event.MAC == nodeA {
+			kinds = append(kinds, event.Kind)
+		}
+	}
+
+	return strings.Join(kinds, ",")
+}
+
+func TestMemberListedWithoutParentKeepsItsLastStateUntilItHasOne(t *testing.T) {
+	start := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+
+	t.Run("a return is recorded as online", func(t *testing.T) {
+		history := New()
+
+		observe(t, history, "show-mws-member-base.json", start)
+		observe(t, history, "show-mws-member-offline.json", start.Add(time.Minute))
+
+		if err := history.Observe([]byte(memberWithoutParent), start.Add(2*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		observe(t, history, "show-mws-member-base.json", start.Add(3*time.Minute))
+
+		if got := eventKinds(history); got != "offline,online" {
+			t.Fatalf("event kinds = %q, want offline,online", got)
+		}
+	})
+
+	t.Run("a change of parent is recorded", func(t *testing.T) {
+		history := New()
+
+		observe(t, history, "show-mws-member-base.json", start)
+
+		if err := history.Observe([]byte(memberWithoutParent), start.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		observe(t, history, "show-mws-member-parent-b.json", start.Add(2*time.Minute))
+
+		if got := eventKinds(history); got != "parent" {
+			t.Fatalf("event kinds = %q, want parent", got)
+		}
+	})
+}
+
+func TestConnectedSinceComesFromTheLinkUptimeOrFromAChangeThisHistorySaw(t *testing.T) {
+	start := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
+	withoutUptime := func(bridge string) []byte {
+		return []byte(`[{"mac": "` + nodeA + `", "backhaul": {"bridge": "` + bridge + `", "root": "8000.` + root + `", "ap": "WifiMaster1/Backhaul0"}}]`)
+	}
+
+	t.Run("the uptime of the link gives the start", func(t *testing.T) {
+		history := New()
+
+		observe(t, history, "show-mws-member-base.json", start)
+
+		if got, want := history.Snapshot().Nodes[nodeA].Since, start.Unix()-300; got != want {
+			t.Fatalf("since = %d, want %d", got, want)
+		}
+	})
+
+	t.Run("a member first seen without an uptime has no start", func(t *testing.T) {
+		history := New()
+
+		if err := history.Observe(withoutUptime("8000."+root), start); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := history.Observe(withoutUptime("8000."+root), start.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		if got := history.Snapshot().Nodes[nodeA].Since; got != 0 {
+			t.Fatalf("since = %d, want 0 (not known)", got)
+		}
+	})
+
+	t.Run("a change seen without an uptime starts now", func(t *testing.T) {
+		history := New()
+
+		if err := history.Observe(withoutUptime("8000."+root), start); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := history.Observe(withoutUptime("e000."+nodeB), start.Add(time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+
+		if got, want := history.Snapshot().Nodes[nodeA].Since, start.Add(time.Minute).Unix(); got != want {
+			t.Fatalf("since = %d, want %d", got, want)
+		}
+	})
+}
+
 func TestInvalidClockHoldsEventsAndMarksThemLateAfterClockRecovers(t *testing.T) {
 	history, err := Open(t.TempDir())
 	if err != nil {

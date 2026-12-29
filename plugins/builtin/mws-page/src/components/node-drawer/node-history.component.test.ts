@@ -238,12 +238,15 @@ describe('NodeHistoryComponent', () => {
       expect(root(fixture).querySelector('a')).toBeNull();
     });
 
-    it('says the same when mwsd has no session on the controller', async () => {
+    it('offers Retry, and no settings link, when extra features are on but mwsd has no history', async () => {
       reply = () => history({state: 'unavailable'});
 
       const fixture = await render();
 
-      expect(root(fixture).querySelector('[data-state="needs-extra"]')).not.toBeNull();
+      expect(root(fixture).querySelector('[data-state="needs-extra"]')).toBeNull();
+      expect(text(fixture, '[data-state="failed"] .history-error')).toBe('Could not load connection history.');
+      expect(find(fixture, '[data-action="retry-history"]')).not.toBeNull();
+      expect(root(fixture).querySelector('a')).toBeNull();
     });
 
     it('says it is collecting while the first read is in flight and while mwsd has not polled yet', async () => {
@@ -327,7 +330,7 @@ describe('NodeHistoryComponent', () => {
       elsewhere.remove();
     });
 
-    it('does not add "could not load" to "needs extra features" when a later read fails', async () => {
+    it('does not add a second "could not load" when mwsd has no history and a later read fails', async () => {
       reply = () => history({state: 'unavailable'});
 
       const fixture = await render();
@@ -337,7 +340,7 @@ describe('NodeHistoryComponent', () => {
       pluginContext.tick();
       await settle(fixture);
 
-      expect(find(fixture, '[data-state="needs-extra"]')).not.toBeNull();
+      expect(find(fixture, '[data-state="failed"]')).not.toBeNull();
       expect(find(fixture, '[data-state="stale"]')).toBeNull();
     });
 

@@ -32,7 +32,13 @@ type targetStore struct {
 	retention time.Duration
 	records   map[string]targetRecord
 	locks     map[string]chan struct{}
+	// controllerLock serializes the requests to the controller itself. The controller is never in the list of
+	// extenders, so it has no record and no entry in locks.
+	controllerLock chan struct{}
 }
+
+// ControllerTarget is the target of a request to the controller, not to an extender.
+const ControllerTarget = "controller"
 
 func newTargetStore(now Clock, retention time.Duration, base Diagnostics) *targetStore {
 	return &targetStore{
@@ -41,7 +47,17 @@ func newTargetStore(now Clock, retention time.Duration, base Diagnostics) *targe
 		retention: retention,
 		records:   make(map[string]targetRecord),
 		locks:     make(map[string]chan struct{}),
+
+		controllerLock: newTokenLock(),
 	}
+}
+
+func newTokenLock() chan struct{} {
+	lock := make(chan struct{}, 1)
+
+	lock <- struct{}{}
+
+	return lock
 }
 
 // record runs fn on the event recorder under the store mutex.
@@ -258,8 +274,12 @@ func (s *targetStore) has(identity string) bool {
 	return ok
 }
 
-// lockFor returns the node's lock, or nil when the node is not in the store.
+// lockFor returns the node's lock, or nil when the node is not in the store. The controller always has one.
 func (s *targetStore) lockFor(identity string) chan struct{} {
+	if identity == ControllerTarget {
+		return s.controllerLock
+	}
+
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
@@ -295,6 +315,10 @@ func (s *targetStore) acquireLock(ctx context.Context, identity string) (chan st
 }
 
 func (s *targetStore) isCurrentLock(identity string, lock chan struct{}) bool {
+	if identity == ControllerTarget {
+		return lock == s.controllerLock
+	}
+
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
@@ -305,6 +329,12 @@ func (s *targetStore) isCurrentLock(identity string, lock chan struct{}) bool {
 // releaseLock hands the lock token back. A lock whose node left the store
 // while it was held is dropped here, so the lock map never outlives its nodes.
 func (s *targetStore) releaseLock(identity string, lock chan struct{}) {
+	if identity == ControllerTarget {
+		lock <- struct{}{}
+
+		return
+	}
+
 	s.mu.Lock()
 
 	defer s.mu.Unlock()

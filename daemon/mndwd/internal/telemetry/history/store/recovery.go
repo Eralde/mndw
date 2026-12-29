@@ -235,6 +235,12 @@ func (s *storeState) catchUpSeries(series *seriesState, nowMs int64, includeOpen
 
 						setVirtual(targetTier, start, buckets[start], false)
 					}
+				} else if errors.Is(err, segment.ErrInvalidHeader) {
+					s.dropUnwritableSampleBatch(batch)
+
+					for _, start := range startsToWrite {
+						delete(pending, start)
+					}
 				} else if err != nil {
 					return nil, fmt.Errorf("history store: append caught-up tier %s: %w", tierName(targetTier), err)
 				} else {

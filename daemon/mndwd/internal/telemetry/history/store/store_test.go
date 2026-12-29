@@ -56,6 +56,16 @@ func gaugeDeclaration(pluginID string) SeriesDeclaration {
 	}
 }
 
+func noUnitGaugeDeclaration(pluginID string) SeriesDeclaration {
+	return SeriesDeclaration{
+		PluginID: pluginID,
+		Series: manifest.HistorySeries{
+			ID: "health", Kind: manifest.HistoryKindGauge, Step: "1m",
+			Fields: []manifest.HistoryField{{Name: "up"}},
+		},
+	}
+}
+
 func counterDeclaration(keyed bool) SeriesDeclaration {
 	maxKeys := 0
 
@@ -190,6 +200,54 @@ func TestFlushBatchingAndEventDeadline(t *testing.T) {
 
 	if len(events.Events) != 1 || events.Events[0].Type != "down" {
 		t.Fatalf("events = %+v, want the queued down event", events.Events)
+	}
+}
+
+func TestEmptyUnitRoundTripsAndUnwritableSeriesDoesNotTakeStoreDown(t *testing.T) {
+	const baseMs int64 = 1_800_000_000_000
+	clock := &fakeBootClock{}
+	clock.Set(baseMs)
+
+	offset := int64(0)
+	config := testConfig(t, clock, &offset, noUnitGaugeDeclaration("bad"), noUnitGaugeDeclaration("good"))
+	config.segments = rejectSeriesFactory{inner: osSegmentFactory{}, pluginID: "bad"}
+	store := openTestStore(t, config)
+
+	for _, pluginID := range []string{"bad", "good"} {
+		if err := enqueueSamples(store, pluginID, "health", []Sample{{Values: map[string]float64{"up": 1}}}); err != nil {
+			t.Fatalf("EnqueueSamples(%s) error = %v", pluginID, err)
+		}
+	}
+
+	if _, err := store.call(context.Background(), func(state *storeState) (any, error) {
+		return nil, state.flushSamples()
+	}); err != nil {
+		t.Fatalf("flushSamples() error = %v", err)
+	}
+
+	status, err := store.Status(context.Background())
+	if err != nil {
+		t.Fatalf("Status() error = %v", err)
+	}
+
+	if status.Down || status.Dropped.Samples != 1 {
+		t.Fatalf("status after unwritable series = %+v, want available with one dropped sample", status)
+	}
+
+	if err := store.Close(context.Background()); err != nil {
+		t.Fatalf("Close() error = %v", err)
+	}
+
+	store = openTestStore(t, config)
+	result, err := store.Query(context.Background(), "good", "health", QueryOptions{
+		FromMs: baseMs, ToMs: baseMs + agg.Step1m, StepMs: agg.Step1m,
+	})
+	if err != nil {
+		t.Fatalf("Query(good) after reopen error = %v", err)
+	}
+
+	if len(result.Rows) != 1 || result.Rows[0].Gauge[0].Average != 1 {
+		t.Fatalf("rows after reopen = %+v, want the good plugin's sample", result.Rows)
 	}
 }
 
@@ -1211,6 +1269,27 @@ func TestFreeSpaceGuard(t *testing.T) {
 type failAppendFactory struct {
 	inner segmentFactory
 	fail  atomic.Bool
+}
+
+type rejectSeriesFactory struct {
+	inner    segmentFactory
+	pluginID string
+}
+
+func (f rejectSeriesFactory) Create(path string, header segment.Header) (segmentHandle, error) {
+	if header.PluginID == f.pluginID {
+		return nil, segment.ErrInvalidHeader
+	}
+
+	return f.inner.Create(path, header)
+}
+
+func (f rejectSeriesFactory) Open(path string) (segmentHandle, error) {
+	return f.inner.Open(path)
+}
+
+func (f rejectSeriesFactory) OpenReadOnly(path string) (segmentHandle, error) {
+	return f.inner.OpenReadOnly(path)
 }
 
 type countingTierFactory struct {

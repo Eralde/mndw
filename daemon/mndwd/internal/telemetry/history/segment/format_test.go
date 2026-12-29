@@ -78,6 +78,27 @@ func TestHeaderRoundTripPerKind(t *testing.T) {
 	}
 }
 
+func TestHeaderRoundTripWithOptionalEmptyUnit(t *testing.T) {
+	want := Header{
+		Kind: KindGauge, StepSeconds: 60, PluginID: "probe", SeriesID: "health",
+		Fields: []Field{{Name: "up"}},
+	}
+
+	encoded, err := EncodeHeader(want)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := DecodeHeader(encoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("decoded header = %#v, want %#v", got, want)
+	}
+}
+
 func TestHeaderRoundTripAtManifestMaximumForEachKind(t *testing.T) {
 	fields := make([]Field, 8)
 

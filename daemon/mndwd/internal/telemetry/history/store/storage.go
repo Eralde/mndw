@@ -490,8 +490,8 @@ func (s *storeState) appendSamples() error {
 		batch := batchByPath[path]
 
 		if err := s.appendSampleBatch(path, batch); err != nil {
-			if errors.Is(err, segment.ErrNewerVersion) {
-				s.dropNewerVersionSampleBatch(batch)
+			if errors.Is(err, segment.ErrNewerVersion) || errors.Is(err, segment.ErrInvalidHeader) {
+				s.dropUnwritableSampleBatch(batch)
 
 				continue
 			}
@@ -503,7 +503,7 @@ func (s *storeState) appendSamples() error {
 	return s.catchUpUpperBuckets(s.cfg.BootNowMs() + s.offsetMs)
 }
 
-func (s *storeState) dropNewerVersionSampleBatch(batch *segmentBatch) {
+func (s *storeState) dropUnwritableSampleBatch(batch *segmentBatch) {
 	for _, row := range batch.buckets {
 		var count uint64
 
@@ -875,7 +875,7 @@ func (s *storeState) flushEvents() error {
 
 		handle, err := s.writer(path, header)
 		if err != nil {
-			if errors.Is(err, segment.ErrNewerVersion) {
+			if errors.Is(err, segment.ErrNewerVersion) || errors.Is(err, segment.ErrInvalidHeader) {
 				for _, event := range batch.events {
 					refusedEvents[event.id] = struct{}{}
 

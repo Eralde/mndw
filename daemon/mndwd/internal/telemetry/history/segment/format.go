@@ -162,7 +162,7 @@ func validateHeader(header Header) error {
 		seenFields := make(map[string]struct{}, len(header.Fields))
 
 		for _, field := range header.Fields {
-			if !validText(field.Name) || !validText(field.Unit) ||
+			if !validText(field.Name) || !validOptionalText(field.Unit) ||
 				runeCount(field.Name) > 32 || runeCount(field.Unit) > 16 {
 				return invalid("field name or unit is outside its manifest limits")
 			}
@@ -188,6 +188,10 @@ func validateHeader(header Header) error {
 
 func validText(value string) bool {
 	return value != "" && utf8.ValidString(value) && !bytes.ContainsRune([]byte(value), 0)
+}
+
+func validOptionalText(value string) bool {
+	return utf8.ValidString(value) && !bytes.ContainsRune([]byte(value), 0)
 }
 
 func runeCount(value string) int {

@@ -23,6 +23,7 @@ import {type InterfacesService, createInterfacesService} from './services/interf
 import {type PoliciesService, createPoliciesService} from './services/domain/policies/policies.service.js';
 import {type ClientsService, createClientsService} from './services/domain/clients/clients.service.js';
 import {type MwsService, createMwsService} from './services/domain/mws/mws.service.js';
+import {type HistoryService, createHistoryService} from './services/history.service.js';
 import {type TelemetryService, createTelemetryService} from './services/telemetry.service.js';
 import {
   type EventStreamService,
@@ -85,6 +86,8 @@ export interface HostServices {
   clients: ClientsService;
   mws: MwsService;
   telemetry: TelemetryService;
+  /** The reads of the plugin history (`ctx.history`); the plugin's own id is bound per context. */
+  history: HistoryService;
   telemetryGathering: TelemetryGatheringService;
   eventStream: EventStreamService;
   liveUpdates: LiveUpdatesStatus;
@@ -224,6 +227,7 @@ export function createHostServices(env: HostEnv = {}): HostServices {
     clients,
     mws,
     telemetry: createTelemetryService(fetchImpl),
+    history: createHistoryService(fetchImpl, sessionExpiry.guard),
     telemetryGathering: createTelemetryGatheringService({
       getTelemetry: () => mgmtClient.getTelemetry(),
       eventStream,

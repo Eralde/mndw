@@ -174,6 +174,23 @@ export type {
  */
 export {MNDW_SCALE, MNDW_TOKENS} from './tokens.js';
 export type {MndwThemeName} from './tokens.js';
+export {HistoryError} from './history-client.js';
+export type {
+  HistoryClock,
+  HistoryCounterBuckets,
+  HistoryCounterResult,
+  HistoryErrorCode,
+  HistoryEventRecord,
+  HistoryEventsOptions,
+  HistoryEventsResult,
+  HistoryGaugeBuckets,
+  HistoryGaugeResult,
+  HistoryQueryOptions,
+  HistoryQueryResult,
+  HistoryStep,
+  HistoryStoreStatus,
+  PluginHistory,
+} from './history-client.js';
 export {historyStatus, isKnownTelemetryUnit, KNOWN_TELEMETRY_UNITS, TelemetryError} from './telemetry-client.js';
 export type {
   HistoryStatus,

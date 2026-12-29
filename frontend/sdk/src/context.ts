@@ -7,6 +7,7 @@ import type {PaletteTokenMap} from './palette.js';
 import type {MndwThemeName} from './tokens.js';
 import type {Observable} from 'rxjs';
 import type {PluginI18n} from './i18n.js';
+import type {PluginHistory} from './history-client.js';
 import type {PluginTelemetry} from './telemetry-client.js';
 import type {PluginEventFacade} from './event-schema.js';
 import type {PluginTimers} from './timers.js';
@@ -177,6 +178,12 @@ interface PluginContextBase {
   readonly navigation: HostNavigation;
   /** Host telemetry client scoped to this plugin context. */
   readonly telemetry: PluginTelemetry;
+  /**
+   * The history that this plugin's backend recorded in the series its manifest declares (`history` in the manifest).
+   * It reads only this plugin's own history. Always present; a plugin without `history` in its manifest gets
+   * `HistoryError` with the code `NOT_FOUND` from every call.
+   */
+  readonly history: PluginHistory;
   /** Typed event facade; select$ reports missing manifest capabilities and takes an optional {replay: n} for history. */
   readonly events: PluginEventFacade;
   /** Storage scopes for this plugin. Any call can reject; see `PluginStorage`. */

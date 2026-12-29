@@ -25,3 +25,5 @@ export type {
 export {createBackendClient} from '../../sdk/src/backend-client.js';
 export type {BackendClientDeps, BackendDescriptor, BackendRouteDescriptor} from '../../sdk/src/backend-client.js';
 export {createTelemetryClient} from '../../sdk/src/telemetry-client.js';
+export {createHistoryClient} from '../../sdk/src/history-client.js';
+export type {HistoryClient} from '../../sdk/src/history-client.js';

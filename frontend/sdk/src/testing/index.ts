@@ -31,6 +31,16 @@ export type {
 export {createTestInterfaceReplies} from './interfaces.js';
 export type {TestInterfaceRepliesInput, TestInterfaces, TestInterfacesOptions} from './interfaces.js';
 export type {TestClients, TestClientsOptions, TestClientsState} from './clients.js';
+export type {
+  TestCounterBucket,
+  TestGaugeBucket,
+  TestHistory,
+  TestHistoryCounterSeries,
+  TestHistoryEventSeries,
+  TestHistoryGaugeSeries,
+  TestHistoryOptions,
+  TestHistorySeries,
+} from './history.js';
 export type {TestMws, TestMwsOptions, TestMwsState} from './mws.js';
 export type {TestPolicies, TestPoliciesOptions} from './policies.js';
 export {createTestPluginStorage} from './storage.js';

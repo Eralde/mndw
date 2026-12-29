@@ -43,6 +43,7 @@ import {createInterfacesFacade} from '../services/interfaces/interfaces-facade.j
 import {createPoliciesFacade} from '../services/domain/policies/policies-facade.js';
 import {createClientsFacade} from '../services/domain/clients/clients-facade.js';
 import {createMwsFacade} from '../services/domain/mws/mws-facade.js';
+import {createHistoryFacade} from '../services/history-facade.js';
 import {type PluginNavigationRouter, createPluginNavigation} from './plugin-navigation.js';
 
 export type OverlayDispose = (reason?: 'plugin-unmount' | 'host-navigation') => void;
@@ -87,6 +88,7 @@ export type PluginContextServices =
     | 'palette'
     | 'telemetry'
     | 'telemetryGathering'
+    | 'history'
     | 'eventStream'
     | 'rci'
     | 'interfaces'
@@ -110,6 +112,7 @@ export function createPluginContextServices(services: HostServices): PluginConte
     palette: services.palette,
     telemetry: services.telemetry,
     telemetryGathering: services.telemetryGathering,
+    history: services.history,
     eventStream: services.eventStream,
     rci: services.rci,
     interfaces: services.interfaces,
@@ -613,6 +616,7 @@ export function createPluginContext(options: CreatePluginContextOptions): Plugin
     signal: abortController.signal,
     navigation,
     telemetry,
+    history: createHistoryFacade(services.history, entry.name, lifetime, abortController.signal),
     events,
     storage: Object.freeze(Object.assign(
       Object.create(null) as {

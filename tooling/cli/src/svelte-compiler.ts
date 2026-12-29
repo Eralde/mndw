@@ -1,6 +1,7 @@
+import {createHash} from 'node:crypto';
 import {existsSync, readFileSync, realpathSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {dirname, join, relative} from 'node:path';
+import {dirname, join, posix} from 'node:path';
 import type * as SvelteCompiler from 'svelte/compiler';
 import {
   type OnLoadArgs,
@@ -132,6 +133,63 @@ export function checkPluginSvelte(pluginDir: string): SvelteToolchain {
   return loadSvelteToolchain(findSvelteDir(pluginDir, pluginDir));
 }
 
+function readPackageName(manifestPath: string): string | undefined {
+  if (!existsSync(manifestPath)) {
+    return undefined;
+  }
+
+  const manifest: unknown = JSON.parse(readFileSync(manifestPath, 'utf8'));
+
+  return typeof manifest === 'object' && manifest !== null && 'name' in manifest && typeof manifest.name === 'string'
+    ? manifest.name
+    : undefined;
+}
+
+/**
+ * Where a file sits for the class name of its scoped styles: the path inside the plugin, or from the last
+ * `node_modules/` on for a library (a pnpm and an npm install then agree), or, for a package linked from outside the
+ * plugin, the package's name with the path inside it. Forward slashes on every system. Never the folder of the
+ * plugin, of the command or of the machine.
+ */
+export function svelteScopePath(file: string, pluginDir: string): string {
+  const slashed = file.replaceAll('\\', '/');
+  const inside = posix.relative(pluginDir.replaceAll('\\', '/'), slashed);
+  const outside = inside.startsWith('../') || posix.isAbsolute(inside);
+  const segments = (outside ? slashed : inside).split('/');
+  const modules = segments.lastIndexOf('node_modules');
+
+  if (modules >= 0 && modules < segments.length - 1) {
+    return segments.slice(modules + 1).join('/');
+  }
+
+  if (!outside) {
+    return inside;
+  }
+
+  for (let dir = dirname(file); dirname(dir) !== dir; dir = dirname(dir)) {
+    const name = readPackageName(join(dir, 'package.json'));
+
+    if (name !== undefined) {
+      return `${name}/${posix.relative(dir.replaceAll('\\', '/'), slashed)}`;
+    }
+  }
+
+  return inside;
+}
+
+/**
+ * The class Svelte puts on the elements of a component and in its selectors. All plugins share one page, so it depends
+ * on the plugin and on the file inside it. The names Svelte makes by itself, the dashboard's among them, have at most
+ * seven characters after `svelte-`; this one has ten, so it can never be equal to one of them.
+ */
+export function svelteScopeClass(pluginName: string, scopePath: string): string {
+  const digest = createHash('sha256')
+    .update(`${pluginName}\0${scopePath}`)
+    .digest('hex');
+
+  return `svelte-${digest.slice(0, 10)}`;
+}
+
 const COMPONENT_FILTER = /\.svelte$/;
 const MODULE_FILTER = /\.svelte\.[jt]s$/;
 const SOURCE_FILTER = /\.svelte(?:\.[jt]s)?$/;
@@ -183,16 +241,18 @@ function convertMessage(message: SvelteMessage, file: string, source: string): P
  * compiled with the compiler of that same package. `esbuild-svelte` cannot do this: it imports one compiler, the CLI's,
  * whatever runtime the bundle ends up with.
  */
-export function svelteEsbuildPlugin(pluginDir: string): Plugin {
+export function svelteEsbuildPlugin(pluginDir: string, pluginName: string): Plugin {
   return {
     name: PLUGIN_NAME,
     setup(build) {
       const toolchain = checkPluginSvelte(pluginDir);
       const cssByPath = new Map<string, string>();
+      // esbuild hands out real paths of files.
+      const realPluginDir = realpathSync(pluginDir);
       const compileSource = async (args: OnLoadArgs): Promise<OnLoadResult> => {
         const original = readFileSync(args.path, 'utf8');
-        // The class name Svelte gives scoped styles is a hash of this name, so it stays the one `esbuild-svelte` used.
-        const filename = relative(process.cwd(), args.path);
+        const filename = svelteScopePath(args.path, realPluginDir);
+        const cssHash = (): string => svelteScopeClass(pluginName, filename);
 
         try {
           if (MODULE_FILTER.test(args.path)) {
@@ -205,7 +265,7 @@ export function svelteEsbuildPlugin(pluginDir: string): Plugin {
 
           const {js, css, warnings} = toolchain.compiler.compile(
             original,
-            {filename, css: 'external', warningFilter: mndwSvelteWarningFilter},
+            {filename, cssHash, css: 'external', warningFilter: mndwSvelteWarningFilter},
           );
           let contents = js.code;
 

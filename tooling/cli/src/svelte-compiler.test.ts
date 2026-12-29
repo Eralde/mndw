@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 
-import {mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
@@ -8,7 +8,7 @@ import type {PluginContext, PluginInstance} from '@mndw/sdk';
 
 import {cliPackageRoot} from './cli-package-root.js';
 import {buildPluginStyles, packPlugin} from './pack.js';
-import {OLDEST_SUPPORTED_SVELTE, loadSvelteToolchain} from './svelte-compiler.js';
+import {OLDEST_SUPPORTED_SVELTE, loadSvelteToolchain, svelteScopePath} from './svelte-compiler.js';
 import {createSvelteStore} from './svelte-toolchain-fixture.js';
 
 interface Bundle {
@@ -162,6 +162,69 @@ describe('compiling a plugin with the Svelte it runs on', () => {
     expect(result.warnings.length).toBeGreaterThan(0);
     expect(result.warnings.every((warning) => warning.startsWith('src/App.svelte:1:'))).toBe(true);
     expect((await buildPluginStyles(dir)).compilerWarnings).toEqual(result.warnings);
+  });
+});
+
+/** The packed script and styles of a plugin; `name` is its manifest name. */
+async function packFiles(dir: string, name = 'probe'): Promise<{js: string; css: string}> {
+  const manifestPath = join(dir, 'manifest.json');
+  const manifest = JSON.parse(readFileSync(manifestPath, 'utf8')) as Record<string, unknown>;
+
+  writeFileSync(manifestPath, JSON.stringify({...manifest, name}));
+
+  const result = await packPlugin(dir, {outDir: join(dir, 'dist')});
+
+  return {js: readFileSync(result.entryPath, 'utf8'), css: readFileSync(join(dir, 'dist/index.css'), 'utf8')};
+}
+
+const classesOf = (css: string): string[] => [...new Set(css.match(/svelte-[a-z0-9]+/g))].sort();
+
+describe('class names of scoped styles', () => {
+  const kit = {
+    'src/App.svelte':
+      '<script>\nimport Kit from \'lib-kit/Kit.svelte\';\n</script>\n<Kit /><b>app</b>\n<style>b{color:red}</style>\n',
+    'node_modules/lib-kit/package.json': JSON.stringify({name: 'lib-kit', version: '1.0.0'}),
+    'node_modules/lib-kit/Kit.svelte': '<i>kit</i>\n<style>i{color:blue}</style>\n',
+  };
+
+  it('gives two plugins with the same component path different classes', async () => {
+    const first = await packFiles(createPlugin(undefined), 'first');
+    const second = await packFiles(createPlugin(undefined), 'second');
+
+    expect(classesOf(first.css)).toHaveLength(1);
+    expect(classesOf(first.css)).not.toEqual(classesOf(second.css));
+  });
+
+  it('packs one plugin to the same bytes from another folder', async () => {
+    const dir = createPlugin(undefined, kit);
+    const moved = join(root, 'deeper/still', `copy-${++counter}`);
+
+    cpSync(dir, moved, {recursive: true});
+
+    expect(await packFiles(moved)).toEqual(await packFiles(dir));
+  });
+
+  it('names a library component by the plugin and its package, in a pnpm and in an npm install alike', async () => {
+    const npm = await packFiles(createPlugin(undefined, kit));
+    const store = 'node_modules/.pnpm/lib-kit@1.0.0/node_modules/lib-kit';
+    const {'node_modules/lib-kit/package.json': manifest, 'node_modules/lib-kit/Kit.svelte': component, ...app} = kit;
+    const stored = {[`${store}/package.json`]: manifest, [`${store}/Kit.svelte`]: component};
+    const pnpm = createPlugin(undefined, {...app, ...stored});
+
+    symlinkSync(join(pnpm, store), join(pnpm, 'node_modules/lib-kit'));
+
+    expect(await packFiles(pnpm)).toEqual(npm);
+    expect(classesOf((await packFiles(createPlugin(undefined, kit), 'other')).css)).not.toEqual(classesOf(npm.css));
+  });
+
+  it('reads a path the same with Windows and with Unix separators', () => {
+    expect(svelteScopePath('C:\\work\\p\\src\\App.svelte', 'C:\\work\\p')).toBe('src/App.svelte');
+    expect(svelteScopePath('/work/p/node_modules/.pnpm/x@1/node_modules/@a/kit/lib/B.svelte', '/work/p')).toBe(
+      '@a/kit/lib/B.svelte',
+    );
+    expect(svelteScopePath('C:\\work\\p\\node_modules\\@a\\kit\\lib\\B.svelte', 'C:\\work\\p')).toBe(
+      '@a/kit/lib/B.svelte',
+    );
   });
 });
 

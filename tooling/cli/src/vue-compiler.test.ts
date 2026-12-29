@@ -1,4 +1,4 @@
-import {cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {afterAll, afterEach, describe, expect, it, vi} from 'vitest';
@@ -46,6 +46,21 @@ describe('compiling a Vue plugin', () => {
     const result = await packPlugin(dir, {outDir: join(dir, 'dist')});
 
     expect(result.entryPath).toContain('dist');
+  });
+
+  it('gives a scoped style the same id whatever the folder of the plugin is', async () => {
+    const [first, second] = ['scope-a', 'elsewhere/deeper/scope-b'].map(createPlugin);
+    const packed = [];
+
+    for (const dir of [first, second]) {
+      writeFileSync(join(dir, 'src/App.vue'), '<template><b>hi</b></template>\n<style scoped>b{color:red}</style>\n');
+      await packPlugin(dir, {outDir: join(dir, 'dist')});
+
+      packed.push(['index.js', 'index.css'].map((file) => readFileSync(join(dir, 'dist', file), 'utf8')));
+    }
+
+    expect(packed[0]?.[1]).toContain('data-v-');
+    expect(packed[0]).toEqual(packed[1]);
   });
 
   it(

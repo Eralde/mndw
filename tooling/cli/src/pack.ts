@@ -276,11 +276,13 @@ async function compilePluginEntry(
       plugins: framework === 'angular'
         ? [angularAotSourcePlugin(angularCompile), angularLinkerEsbuildPlugin()]
         : framework === 'svelte'
-        ? [svelteEsbuildPlugin(resolvedDir)]
+        ? [svelteEsbuildPlugin(resolvedDir, manifest.name)]
         : framework === 'vue'
         ? [vuePlugin({
           isProduction: !development,
           sourceMap: false,
+          // The scope id of the styles comes from the path under this folder, not from where the command runs.
+          root: realpathSync(resolvedDir),
           compiler: cliVueCompiler(),
           template: {compilerOptions: {isCustomElement: (tag) => tag.startsWith('mndw-')}},
         })]

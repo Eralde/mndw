@@ -316,6 +316,11 @@ A part with nothing in it is left out.
   is needed; Svelte 6 is not supported yet. If `mndw dev` asks for it, add `@sveltejs/vite-plugin-svelte` to the
   plugin. `pack`, `zip` and `validate` now print the Svelte compiler's warnings, as `dev` does. Vue plugins are always
   compiled with the CLI's Vue compiler.
+- The class names of a Svelte plugin's scoped styles now come from the plugin's name and the path of the file in the
+  plugin, and no longer from the folder `mndw pack` runs in. Before, two plugins that both had `src/App.svelte` got the
+  same class name and could restyle each other on one dashboard, and the same plugin packed from another folder got
+  other names. **Pack a Svelte plugin again** to get the fix. A Vue plugin's scoped-style id (`data-v-…`) no longer
+  depends on the folder either.
 
 ## 0.8.1 — 2026-12-27
 

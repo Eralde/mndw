@@ -43,6 +43,16 @@ function renderLayer(node: HTMLElement, layer: OverlayLayerView) {
     layer.hostElement.style.minHeight = '0';
   }
 
+  // The wrapper fills the positioner, so a size in percent, which counts from the wrapper, counts from the window
+  // and the wrapper cannot grow to the width or height of its content.
+  if (isBlocking(layer) && !layer.mobileSheet && layer.placement !== 'bottom') {
+    layer.hostElement.style.display = 'flex';
+    layer.hostElement.style.width = '100%';
+    layer.hostElement.style.height = '100%';
+    layer.hostElement.style.justifyContent = layer.kind === 'modal' ? 'center' : 'flex-end';
+    layer.hostElement.style.alignItems = layer.kind === 'modal' ? 'center' : 'stretch';
+  }
+
   let shellApp: Record<string, unknown> | undefined;
 
   if (layer.shell) {

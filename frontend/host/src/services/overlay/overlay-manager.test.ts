@@ -126,6 +126,21 @@ describe('overlay manager', () => {
     expect(view.sizing.maxHeight).toBe('50vh');
   });
 
+  it('keeps a drawer inside the viewport when its size is set at open and again by update', () => {
+    const {service} = createService('demo', 'demo:1');
+    const layer = service.open({kind: 'drawer', width: 960, mount() {}});
+    const [view] = runtime.store.layers;
+
+    expect(view.sizing.width).toBe('960px');
+    expect(view.sizing.maxWidth).toBe('100vw');
+
+    layer.update({width: '2000px', maxWidth: 1800, height: 5000});
+
+    expect(view.sizing.width).toBe('2000px');
+    expect(view.sizing.maxWidth).toBe('min(1800px, 100vw)');
+    expect(view.sizing.maxHeight).toBe('100dvh');
+  });
+
   it('preserves bottom placement for drawer sessions', () => {
     const {service} = createService('demo', 'demo:1');
 

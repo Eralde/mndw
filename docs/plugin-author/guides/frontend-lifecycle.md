@@ -489,6 +489,10 @@ including plugin dialogs: the host drops the requested width, height and limits,
 up to the viewport height. Keep dialog content usable at that width and let it scroll inside the dialog body rather
 than relying on a fixed dialog size.
 
+Above 720 px the host keeps your sizes, but a modal or drawer is never wider or higher than the window (a modal also
+keeps a 16 px margin); wider content scrolls inside the dialog body. A percentage counts from the window. A limit
+(`maxWidth`, `maxHeight`) needs a unit or a percentage; one without a unit, such as `'900'`, is ignored.
+
 Svelte:
 
 ```ts

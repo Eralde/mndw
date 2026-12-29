@@ -272,6 +272,22 @@ function toCssSize(value: number | string | undefined): string | undefined {
   return typeof value === 'number' ? `${value}px` : value;
 }
 
+/** Whether `value` may stand inside `min()`: a length or percentage, or a function that gives one. */
+const LENGTH_LIKE = /^(?:[-+]?(?:\d+\.?\d*|\.\d+)(?:[a-z]+|%)$|(?:calc|min|max|clamp|var|env)\()/i;
+
+/** The viewport minus the margin of a modal: the positioner pads a modal by 1rem on each side. */
+const MODAL_VIEWPORT_WIDTH = 'calc(100vw - 32px)';
+const MODAL_VIEWPORT_HEIGHT = 'calc(100dvh - 32px)';
+
+/**
+ * A dialog never grows past the viewport, whatever the plugin asks for: the limit is the plugin's own limit, or the
+ * viewport when that is smaller or no limit was given. It sits on `max-*`, which also covers `auto`, `fit-content`
+ * and content that is wider than the screen.
+ */
+function capSize(requested: string | undefined, viewport: string): string {
+  return requested !== undefined && LENGTH_LIKE.test(requested) ? `min(${requested}, ${viewport})` : viewport;
+}
+
 /** @internal */
 export interface ResolvedSizing {
   width?: string;
@@ -303,8 +319,8 @@ export function resolveSizing(
     return {
       width: width ?? 'min(560px, calc(100vw - 32px))',
       height,
-      maxWidth,
-      maxHeight: maxHeight ?? 'calc(100vh - 32px)',
+      maxWidth: capSize(maxWidth, MODAL_VIEWPORT_WIDTH),
+      maxHeight: capSize(maxHeight, MODAL_VIEWPORT_HEIGHT),
     };
   }
 
@@ -312,8 +328,8 @@ export function resolveSizing(
     return {
       width: width ?? 'min(420px, 100vw)',
       height: height ?? '100%',
-      maxWidth,
-      maxHeight,
+      maxWidth: capSize(maxWidth, '100vw'),
+      maxHeight: capSize(maxHeight, '100dvh'),
     };
   }
 

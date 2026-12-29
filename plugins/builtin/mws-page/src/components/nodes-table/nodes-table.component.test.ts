@@ -197,7 +197,7 @@ describe('MwsNodesTableComponent', () => {
     expect(tableScss).toMatch(/\.node-meta-text\s*\{[^}]*text-overflow: ellipsis;[^}]*white-space: nowrap;/s);
   });
 
-  it('extends the name button tap area across its cell only in compact mode', async () => {
+  it('extends the name button tap area across its cell at every width', async () => {
     const fixture = render(roots());
 
     fixture.componentInstance.compact.set(true);
@@ -214,8 +214,9 @@ describe('MwsNodesTableComponent', () => {
     expect(button?.getAttribute('aria-label')).toBe('Open Node A');
     expect(button?.contains(details ?? null)).toBe(false);
     expect(tableScss).toMatch(/mndw-table\.compact::part\(cell\)\s*\{[^}]*position: relative;/s);
-    expect(tableScss).toMatch(
-      /mndw-table\.compact\s*\{(?:[^{}]|\{[^{}]*\})*\.node-name::after\s*\{[^{}]*content: '';[^{}]*position: absolute;[^{}]*inset: 0;[^{}]*\}/s,
+    // The click area is for every width: the rule stands before the compact block, not inside it.
+    expect(tableScss.split(/^mndw-table\.compact\s*\{/m)[0]).toMatch(
+      /\.node-name::after\s*\{[^{}]*content: '';[^{}]*position: absolute;[^{}]*inset: 0;[^{}]*\}/s,
     );
 
     fixture.componentInstance.compact.set(false);
@@ -320,6 +321,24 @@ describe('MwsNodesTableComponent', () => {
 
     fixture.componentInstance.nodeActivated.subscribe((id) => activated.push(id));
     table.querySelector<HTMLButtonElement>('.node-name')?.click();
+
+    expect(activated).toEqual(['node-a']);
+  });
+
+  it('opens the node from the Internet badge in the second line of the compact table', async () => {
+    const fixture = render(roots().map((root) => ({...root, hasModem: true})));
+
+    fixture.componentInstance.compact.set(true);
+    fixture.detectChanges();
+
+    const table = tableOf(fixture);
+
+    await settle(table);
+
+    const activated: string[] = [];
+
+    fixture.componentInstance.nodeActivated.subscribe((id) => activated.push(id));
+    table.querySelector<HTMLElement>('.node-meta .internet-badge')?.click();
 
     expect(activated).toEqual(['node-a']);
   });

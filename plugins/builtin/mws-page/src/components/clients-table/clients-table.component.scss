@@ -29,6 +29,14 @@
   cursor: pointer;
 }
 
+// The whole Name cell opens the drawer: the cell is the containing block (the pinned cell is sticky, a compact cell is
+// made relative below), so the button's click area reaches every edge of it.
+.client-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
 .client-name:focus-visible {
   outline: var(--mndw-focus-w) solid var(--mndw-focus-ring);
   outline-offset: 0.125rem;
@@ -90,12 +98,6 @@ mndw-table.compact {
     display: flex;
     width: 100%;
     max-width: none;
-  }
-
-  .client-name::after {
-    content: '';
-    position: absolute;
-    inset: 0;
   }
 
   .name-text {

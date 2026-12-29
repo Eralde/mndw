@@ -52,7 +52,11 @@
             <span class="alert-mark" role="img" [attr.aria-label]="t('nodes.alerts-mark')">⚠</span>
           }
           @if (row.node.hasModem) {
-            <span class="role-badge internet-badge" [attr.title]="t('nodes.internet-hint')">{{ t('nodes.internet') }}</span>
+            <span
+              class="role-badge internet-badge"
+              [attr.title]="t('nodes.internet-hint')"
+              (click)="activateNode(row.id)"
+            >{{ t('nodes.internet') }}</span>
           }
         </span>
       }

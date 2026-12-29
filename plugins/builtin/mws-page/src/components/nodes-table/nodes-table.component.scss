@@ -37,6 +37,21 @@
   cursor: pointer;
 }
 
+// The whole Name cell opens the drawer: the cell is the containing block (the pinned cell is sticky, a compact cell is
+// made relative below), so the button's click area reaches every edge of it.
+.node-name::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+}
+
+// The Internet badge has a title, so it stays above that click area for the title to show on hover. The marks have no
+// title and stay under it, where a click on them opens the drawer.
+.role-badge {
+  position: relative;
+  z-index: 1;
+}
+
 .name-text {
   overflow: hidden;
   text-overflow: ellipsis;
@@ -128,12 +143,6 @@ mndw-table.compact {
   .node-name {
     width: 100%;
     max-width: none;
-  }
-
-  .node-name::after {
-    content: '';
-    position: absolute;
-    inset: 0;
   }
 
   .name-text {

@@ -102,8 +102,9 @@ describe('mwsd status', () => {
           telemetry: {
             sampledAt: new Date(now - 1_000).toISOString(),
             system: {memtotal: 1000, uptime: '5021'},
-            cpuRrd: {data: [{t: 100, v: 27}, {t: 103, v: 31}]},
-            memoryRrd: {data: [{t: 100, v: 500}, {t: 103, v: 750}]},
+            // `show.system.rrd.*` lists the newest tick first and writes `t` as a string.
+            cpuRrd: {data: [{t: '103', v: 31}, {t: '100', v: 27}]},
+            memoryRrd: {data: [{t: '103', v: 750}, {t: '100', v: 500}]},
             wifiUtil: [
               {interface: 'WifiMaster0', t: [200, 203], load: [28, 31]},
               {interface: 'WifiMaster1', t: [200], load: [10]},

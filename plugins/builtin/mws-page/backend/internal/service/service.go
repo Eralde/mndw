@@ -5,8 +5,12 @@ package service
 import (
 	"context"
 	"fmt"
+	"math"
 	"net/http"
 	"os"
+	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -409,16 +413,45 @@ func (s *Service) diagnosticsSessionsSnapshot() []Session {
 	return sessions
 }
 
+// newestRRDTicks keeps the diagnosticsMaxRRDTicks ticks with the latest time, in the order they came. The device lists
+// the newest tick first, so a tail cut would keep the oldest.
 func newestRRDTicks(ticks []telemetry.RrdTick) []telemetry.RrdTick {
 	if len(ticks) <= diagnosticsMaxRRDTicks {
 		return ticks
 	}
 
-	result := make([]telemetry.RrdTick, diagnosticsMaxRRDTicks)
+	times := make([]float64, len(ticks))
 
-	copy(result, ticks[len(ticks)-diagnosticsMaxRRDTicks:])
+	for index, tick := range ticks {
+		times[index] = tickTime(tick)
+	}
+
+	sorted := append([]float64(nil), times...)
+
+	sort.Float64s(sorted)
+
+	oldestKept := sorted[len(sorted)-diagnosticsMaxRRDTicks]
+	result := make([]telemetry.RrdTick, 0, diagnosticsMaxRRDTicks)
+
+	for index, tick := range ticks {
+		if times[index] >= oldestKept && len(result) < diagnosticsMaxRRDTicks {
+			result = append(result, tick)
+		}
+	}
 
 	return result
+}
+
+// tickTime reads the tick's time, a JSON number or a numeric string. A tick without a readable time counts as the
+// oldest.
+func tickTime(tick telemetry.RrdTick) float64 {
+	value, err := strconv.ParseFloat(strings.Trim(string(tick.T), `"`), 64)
+
+	if err != nil || math.IsNaN(value) {
+		return math.Inf(-1)
+	}
+
+	return value
 }
 
 func validNodeID(value string) bool {

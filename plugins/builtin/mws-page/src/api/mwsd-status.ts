@@ -1,3 +1,4 @@
+import {type NumericRrdTick, sortRrdTicks} from '@mndw/sdk/rrd';
 import {normalizeMac} from './normalize';
 import {type ConnectionStateInput, deriveConnectionState} from '../domain/mws/connection-state';
 import type {AirtimeLoadHistory, BandLoadHistory, LoadPoint} from '../domain/mws/airtime-load';
@@ -437,6 +438,11 @@ function toEpochTimes(relativeSeconds: readonly number[], sampledAt: number | nu
   return relativeSeconds.map((seconds) => sampledAt + (seconds - last) * 1000);
 }
 
+/**
+ * `show.system.rrd.*` answers newest first; the series is oldest first, so the past is on the left of the chart and
+ * `toEpochTimes` anchors the newest point at the sample time. The ticks are sorted by their own time and not by the
+ * order the device chose.
+ */
 function parseRrdSeries(value: unknown, sampledAt: number | null): MwsUtilSeries {
   const data = asRecord(value)?.data;
 
@@ -444,8 +450,7 @@ function parseRrdSeries(value: unknown, sampledAt: number | null): MwsUtilSeries
     return EMPTY_UTIL_SERIES;
   }
 
-  const relativeTimes: number[] = [];
-  const values: number[] = [];
+  const ticks: NumericRrdTick[] = [];
 
   for (const tick of data) {
     const record = asRecord(tick);
@@ -453,12 +458,13 @@ function parseRrdSeries(value: unknown, sampledAt: number | null): MwsUtilSeries
     const parsedTime = toFiniteNumber(record?.t);
 
     if (parsedValue !== null && parsedTime !== null) {
-      relativeTimes.push(parsedTime);
-      values.push(parsedValue);
+      ticks.push({t: parsedTime, v: parsedValue});
     }
   }
 
-  return {times: toEpochTimes(relativeTimes, sampledAt), values};
+  const sorted = sortRrdTicks(ticks);
+
+  return {times: toEpochTimes(sorted.map((tick) => tick.t), sampledAt), values: sorted.map((tick) => tick.v)};
 }
 
 function parseWifiUtil(

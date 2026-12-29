@@ -101,6 +101,10 @@ const contracts = [
     markup: 'internal: label <mndw-field> creates',
   },
   {
+    selector: '.mndw-field__required',
+    markup: 'internal: asterisk <mndw-field required> adds to its label, in the danger color',
+  },
+  {
     selector: '.mndw-field__hint',
     markup: 'internal: hint <mndw-field> creates',
   },
@@ -270,5 +274,13 @@ describe('mndw-link contract', () => {
     expect(css).toMatch(
       /\.mndw-link:focus-visible \{[^}]*outline:\s*var\(--mndw-focus-w\) solid var\(--mndw-focus-ring\)/u,
     );
+  });
+});
+
+describe('required marker contract', () => {
+  it('draws the asterisk of <mndw-field required> in the danger color', async () => {
+    const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
+
+    expect(css.match(/\.mndw-field__required \{[^}]*\}/u)?.[0]).toMatch(/color:\s*var\(--mndw-danger\)/u);
   });
 });

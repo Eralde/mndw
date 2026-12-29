@@ -43,7 +43,7 @@ unchecked; form reset restores the authored `checked` attribute.
 Before 0.5 these were `mndwinput`/`mndwchange`; see the
 [upgrade guide](/guides/upgrading-to-0-5#native-input-and-change-events).
 
-`required` is accepted but inert because a switch always holds a value. `invalid` is reflected for styling; it sets
+`required` is accepted but inert because a switch always holds a value; it draws no asterisk. `invalid` is reflected for styling; it sets
 no validity flag or `aria-required`, and `<mndw-field>` owns the `aria-invalid` announcement. The accessible name
 comes from an external label or field. Slotted content is rendered in the `label` part, but a wrapping field still
 renders its own label.

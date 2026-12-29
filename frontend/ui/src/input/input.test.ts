@@ -445,7 +445,7 @@ function createFakeInternals(): ElementInternals & {record: FakeInternals} {
       record.validity.valid = !Object.values(flags).includes(true);
     },
     get validity(): {valid: boolean} {
-      return record.validity;
+      return {...record.flags, valid: record.validity.valid};
     },
   } as unknown as ElementInternals & {record: FakeInternals};
 }
@@ -536,18 +536,18 @@ describe('<mndw-input> against ElementInternals', () => {
   });
 
   it('announces computed invalidity on the inner element', async () => {
-    const element = await mountProbe('required');
+    const element = await mountProbe('type="number" min="10" value="5"');
 
     expect(inner(element).getAttribute('aria-invalid')).toBe('true');
 
-    element.value = 'set';
+    element.value = '20';
     await element.updateComplete;
 
     expect(inner(element).hasAttribute('aria-invalid')).toBe(false);
   });
 
   it('lets a host aria-invalid attribute override computed validity', async () => {
-    const element = await mountProbe('required');
+    const element = await mountProbe('type="number" min="10" value="5"');
 
     element.setAttribute('aria-invalid', 'false');
     await settle(element);

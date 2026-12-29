@@ -1,7 +1,8 @@
-import {LitElement, type PropertyDeclarations, css, html} from 'lit';
+import {LitElement, type PropertyDeclarations, css, html, nothing} from 'lit';
 import {type MndwLabelSource, dispatchLabelChange} from '../field/field.js';
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
 import {dispatchBeforeChange} from '../forms/before-change.js';
+import {InvalidAnnouncement} from '../forms/invalid-announcement.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
@@ -55,6 +56,10 @@ export class MndwCheckbox extends LitElement {
 
       [part='label'] {
         cursor: pointer;
+      }
+
+      [part='required'] {
+        color: var(--mndw-danger);
       }
 
       :host([disabled]) [part='label'] {
@@ -147,6 +152,14 @@ export class MndwCheckbox extends LitElement {
       },
     },
   );
+  private readonly touched = new InvalidAnnouncement(
+    this,
+    {
+      requestUpdate: () => {
+        this.requestUpdate();
+      },
+    },
+  );
   private readonly labelController = new FormLabelController(this);
   private readonly labelObserver: MutationObserver;
   private labelSlot: HTMLSlotElement | null = null;
@@ -200,6 +213,10 @@ export class MndwCheckbox extends LitElement {
   }
 
   protected override render(): unknown {
+    const mark = this.required && this.hasLabelText
+      ? html`<span part="required" aria-hidden="true"> *</span>`
+      : nothing;
+
     return html`
       <div
         part="box"
@@ -207,8 +224,16 @@ export class MndwCheckbox extends LitElement {
       >
         <span part="mark"><mndw-icon name="check"></mndw-icon></span>
       </div>
-      <slot part="label"></slot>
+      <span part="text"><slot part="label"></slot>${mark}</span>
     `;
+  }
+
+  /**
+   * The mark follows the visible text. A checkbox named only by a `<mndw-field>` label has none, and the field draws
+   * that mark itself, so nothing is doubled; with text of its own, the field hides its label and the checkbox marks.
+   */
+  private get hasLabelText(): boolean {
+    return (this.textContent ?? '').trim() !== '';
   }
 
   protected override updated(): void {
@@ -259,11 +284,10 @@ export class MndwCheckbox extends LitElement {
       this.formState.clearValidity();
     }
 
-    const invalid = this.invalid
-      || (this.required && !this.checked)
-      || (this.formState.internals?.validity?.valid === false);
-
-    this.setAttribute('aria-invalid', String(invalid));
+    // The only validity flag is the empty one set above, so `required` and `checked` say all there is. A host
+    // `aria-invalid` is the page's word and overrides `ElementInternals`, so the answer is not written there.
+    const invalid = this.touched.authored
+      ?? (this.invalid || (this.required && !this.checked && this.touched.isTouched));
 
     if (this.formState.internals) {
       this.formState.internals.ariaInvalid = String(invalid);
@@ -271,6 +295,8 @@ export class MndwCheckbox extends LitElement {
   }
 
   private readonly onLabelSlotChange = (): void => {
+    this.requestUpdate();
+
     dispatchLabelChange(this);
   };
 
@@ -312,6 +338,8 @@ export class MndwCheckbox extends LitElement {
   private readonly resetForm = (): void => {
     this.checked = this.hasAttribute('checked');
     this.indeterminate = false;
+
+    this.touched.reset();
   };
 
   private readonly restoreFormState = (state: string | File | FormData | null): void => {

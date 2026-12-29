@@ -1,12 +1,12 @@
 // @vitest-environment happy-dom
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
-import {MNDW_LABEL_CHANGE_EVENT} from '../field/field.js';
+import {MNDW_FIELD_TAG, MNDW_LABEL_CHANGE_EVENT, MndwField} from '../field/field.js';
 import {MndwBeforeChangeEvent} from '../forms/before-change.js';
 import {defineComponents, mount, reparentElement, settle} from '../testing/index.js';
 import {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox.js';
 import {MNDW_ICON_TAG, MndwIcon} from '../icon/icon.js';
 
-defineComponents([MNDW_CHECKBOX_TAG, MndwCheckbox], [MNDW_ICON_TAG, MndwIcon]);
+defineComponents([MNDW_CHECKBOX_TAG, MndwCheckbox], [MNDW_ICON_TAG, MndwIcon], [MNDW_FIELD_TAG, MndwField]);
 
 function box(element: MndwCheckbox): HTMLElement {
   const found = element.shadowRoot?.querySelector<HTMLElement>('[part="box"]');
@@ -645,5 +645,67 @@ describe('<mndw-checkbox> mndwbeforechange', () => {
     await element.updateComplete;
 
     expect(element.checked).toBe(true);
+  });
+});
+
+describe('<mndw-checkbox> required mark', () => {
+  const marks = (root: ParentNode): HTMLElement[] =>
+    [...root.querySelectorAll<HTMLElement>('.mndw-field__required, mndw-checkbox')].flatMap((node) =>
+      node.localName === 'mndw-checkbox'
+        ? [...(node.shadowRoot?.querySelectorAll<HTMLElement>('[part="required"]') ?? [])]
+        : [node]
+    ).filter((node) => !node.hidden && node.closest('[hidden]') === null);
+
+  it.each([
+    ['required with text', '<mndw-checkbox required>Agree</mndw-checkbox>', 1],
+    ['not required', '<mndw-checkbox>Agree</mndw-checkbox>', 0],
+    ['required without text', '<mndw-checkbox required aria-label="Agree"></mndw-checkbox>', 0],
+    ['required with only white space', '<mndw-checkbox required aria-label="Agree">  \n </mndw-checkbox>', 0],
+    [
+      'in a required field, named by the field',
+      '<mndw-field label="Agree" required><mndw-checkbox></mndw-checkbox></mndw-field>',
+      1,
+    ],
+    [
+      'in a required field, with text of its own',
+      '<mndw-field label="Terms" required><mndw-checkbox>Agree</mndw-checkbox></mndw-field>',
+      1,
+    ],
+  ])('draws %s once at most, never twice', async (_name, markup, expected) => {
+    document.body.innerHTML = markup;
+
+    const element = document.body.querySelector<MndwCheckbox>('mndw-checkbox');
+
+    await element?.updateComplete;
+    await settle(element as MndwCheckbox, 2);
+
+    expect(marks(document.body)).toHaveLength(expected);
+  });
+
+  it('hides the mark from assistive technology and keeps it out of the label slot', async () => {
+    const element = await mount('<mndw-checkbox required>Agree</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const mark = element.shadowRoot?.querySelector('[part="required"]');
+
+    expect(mark?.getAttribute('aria-hidden')).toBe('true');
+    expect(mark?.closest('slot')).toBeNull();
+    expect(element.getAttribute('aria-required')).toBe('true');
+  });
+
+  it('follows required and the text', async () => {
+    const element = await mount('<mndw-checkbox>Agree</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+
+    element.required = true;
+    await settle(element);
+
+    expect(element.shadowRoot?.querySelector('[part="required"]')).not.toBeNull();
+
+    element.textContent = '';
+    await settle(element, 2);
+
+    expect(element.shadowRoot?.querySelector('[part="required"]')).toBeNull();
+  });
+
+  it('draws the mark in the danger color', () => {
+    expect(MndwCheckbox.styles.cssText).toMatch(/\[part='required'\]\s*\{[^}]*color: var\(--mndw-danger\);/u);
   });
 });

@@ -464,7 +464,7 @@ function createFakeInternals(): ElementInternals & {record: FakeInternals} {
       record.validity.valid = !Object.values(flags).includes(true);
     },
     get validity(): {valid: boolean} {
-      return record.validity;
+      return {...record.flags, valid: record.validity.valid};
     },
   } as unknown as ElementInternals & {record: FakeInternals};
 }
@@ -534,12 +534,10 @@ describe('<mndw-textarea> against ElementInternals', () => {
     await element.updateComplete;
 
     expect(latestInternals?.flags.valueMissing).toBe(true);
-    expect(inner(element).getAttribute('aria-invalid')).toBe('true');
 
     element.value = 'set';
     await element.updateComplete;
 
     expect(latestInternals?.flags.valueMissing).toBe(false);
-    expect(inner(element).hasAttribute('aria-invalid')).toBe(false);
   });
 });

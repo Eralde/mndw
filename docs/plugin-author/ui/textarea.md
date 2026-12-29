@@ -66,6 +66,6 @@ ARIA is forwarded to the inner native control. See [ARIA on UI elements](/guides
 | --- | --- |
 | `aria-labelledby`, `aria-label` | Name the control, in that order, before an associated `<label>`. |
 | `aria-describedby`, `aria-description` | Describe the control; the referenced text is resolved and followed. |
-| `aria-invalid` | Wins over the `invalid` property and the validity state. |
+| `aria-invalid` | Wins over the `invalid` property and the validity state. An empty `required` textarea is announced as invalid only after the person changed or left it, or the form was checked; see [required fields](/ui/field#required). |
 | `aria-required="true"` | Makes the inner control `required`, like the `required` property. |
 | `aria-keyshortcuts`, `aria-roledescription`, `aria-busy` | Copied. |

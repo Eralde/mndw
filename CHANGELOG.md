@@ -275,6 +275,22 @@ A part with nothing in it is left out.
   or yarn workspace. They said `Cannot find module` for every package, `@angular/core` included.
 - The C++ and Nim SDKs exit with a nonzero status when a shutdown callback throws during `remove`, so the person learns
   that the cleanup failed.
+- `<mndw-progress>` is 8 px thick (was 4 px) with round ends, so it no longer looks like the scrollbar thumb. A layout
+  that counted on 4 px moves by 4 px. In forced-colors mode the bar and its track are now drawn; they were invisible.
+- The thumb of `<mndw-scroll-area>`, `attachScrollbar` and the `mndw-scrollbar` class is gray at rest and takes
+  the accent color under the pointer and while it is dragged. `--mndw-scrollbar-thumb` is now `--mndw-border` (it was
+  `--mndw-accent`); a theme that sets the token itself keeps its own color. Where the browser draws the bar through
+  `scrollbar-color` (Firefox, for the `mndw-scrollbar` class) the thumb stays gray: that property has no hover state.
+- A required field shows its asterisk in the danger color, and `<mndw-checkbox required>` shows the same asterisk after
+  its text (hidden from assistive technology, not part of the name). A checkbox label with elements in it now flows as
+  one line, and a plugin that wrote its own `*` into the label now shows two. `<mndw-input>`, `<mndw-textarea>`,
+  `<mndw-select>`, `<mndw-segmented>`, `<mndw-radio-group>` and `<mndw-checkbox>` no longer announce an empty required
+  control as invalid from the start: only after the person changed it or left it, or the form was checked (a submit or
+  `reportValidity()`; `checkValidity()` counts too, so ask quietly with `form.matches(':invalid')`). A form reset starts
+  over. The checkbox, radio group and segmented control no longer write `aria-invalid` on their host: your own
+  `aria-invalid` (also `false`) now wins and is never overwritten. A test that expected `aria-invalid="true"` right
+  after mounting an empty required control must touch it first. See
+  [required fields](https://eralde.github.io/mndw/ui/field#required).
 
 ## 0.8.1 — 2026-12-27
 

@@ -299,6 +299,37 @@ describe('<mndw-select> trigger', () => {
 
     expect(trigger(element).getAttribute('aria-invalid')).toBe('true');
   });
+
+  const REQUIRED = `
+    <mndw-select required value="" label="Interface">
+      <mndw-option value="isp">Wired</mndw-option>
+    </mndw-select>
+  `;
+
+  it('stays quiet while its panel is open, and when the panel closes with focus back on the trigger', async () => {
+    const element = await mount(REQUIRED);
+    const opened = await openPanel(element);
+
+    element.dispatchEvent(new FocusEvent('focusout', {relatedTarget: opened}));
+    await element.updateComplete;
+
+    expect(trigger(element).getAttribute('aria-invalid')).toBe('false');
+
+    keydown(opened, 'Escape');
+    await element.updateComplete;
+
+    expect(trigger(element).getAttribute('aria-invalid')).toBe('false');
+  });
+
+  it('announces an empty required select when the panel is dismissed and focus does not come back', async () => {
+    const element = await mount(REQUIRED);
+    const opened = await openPanel(element);
+
+    opened.dispatchEvent(new CustomEvent('mndwpaneldismiss', {detail: {restoreFocus: false}}));
+    await element.updateComplete;
+
+    expect(trigger(element).getAttribute('aria-invalid')).toBe('true');
+  });
 });
 
 describe('<mndw-select> forwards author ARIA to the trigger', () => {

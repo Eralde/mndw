@@ -69,9 +69,10 @@ never takes focus.
 
 `FormData` submits the selected radio's `value` under `name`, and omits the group while no radio matches. Reset
 restores the authored `value` attribute or clears the selection. `required` reports a missing value only while no
-radio matches. The group's `label` is its accessible name, and changes emit `mndwlabelchange` for a wrapping
-`<mndw-field>`. On coarse pointers, each radio row grows to the 44 px target height, including in a vertical group,
-so stacked rows do not rely on overlapping hit areas.
+radio matches; the group is announced as invalid only after the person changed or left it, or the form was checked
+(see [required fields](/ui/field#required)). The group's `label` is its accessible name, and changes emit
+`mndwlabelchange` for a wrapping `<mndw-field>`. On coarse pointers, each radio row grows to the 44 px target height,
+including in a vertical group, so stacked rows do not rely on overlapping hit areas.
 
 Each `<mndw-radio>` carries required `value` and reflected `disabled`; its slotted text is its label. Parts are
 `circle`, `dot`, and `label`. A radio without a value is ignored.
@@ -83,5 +84,6 @@ ARIA lives on the host. See [ARIA on UI elements](/guides/ui-components#aria-on-
 | Attribute | Behavior |
 | --- | --- |
 | `aria-label`, `aria-labelledby`, `aria-describedby`, `aria-keyshortcuts`, `aria-roledescription` and other `aria-*` you set | Work on the host. |
-| `role`, `aria-orientation`, `aria-disabled`, `aria-required`, `aria-invalid`; on each radio `role`, `aria-checked`, `aria-disabled`, `tabindex` | Owned: the element writes them on every render. |
+| `role`, `aria-orientation`, `aria-disabled`, `aria-required`; on each radio `role`, `aria-checked`, `aria-disabled`, `tabindex` | Owned: the element writes them on every render. |
+| `aria-invalid` | Yours wins (`<mndw-field error>` sets it). The element never writes it on its host; it reports its own answer through `ElementInternals`, which your attribute overrides. |
 | `aria-label` | The `label` property writes it unless you set your own. |

@@ -154,6 +154,10 @@ mndw-field:has(> mndw-switch) > .mndw-field__error,
   font-weight: var(--mndw-weight-semibold);
 }
 
+.mndw-field__required {
+  color: var(--mndw-danger);
+}
+
 .mndw-field__hint,
 .mndw-field__error {
   font: var(--mndw-type-caption);

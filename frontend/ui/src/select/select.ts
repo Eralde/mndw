@@ -5,6 +5,7 @@ import {AriaForwardingController} from '../aria/aria-forwarding.js';
 import {AriaKeyManager, type KeyManagerList} from '../aria/key-manager.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
+import {InvalidAnnouncement} from '../forms/invalid-announcement.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
 import {type LocalizedPropertyState, createLocalizedProperty} from '../localized-property.js';
@@ -175,6 +176,16 @@ export class MndwSelect extends LitElement {
       ownName: () => this.label,
       labels: () => this.formState.labels,
       watch: ['aria-invalid'],
+    },
+  );
+  /** Opening the panel moves focus into it, which is not the person leaving; closing it without a focus return is. */
+  private readonly touched = new InvalidAnnouncement(
+    this,
+    {
+      requestUpdate: () => {
+        this.requestUpdate();
+      },
+      isFocusOutIgnored: () => this.layer !== null,
     },
   );
   private readonly popoverTracker = new SelectPopoverTracker({
@@ -735,13 +746,13 @@ export class MndwSelect extends LitElement {
 
   private isInvalid(selected: OptionModel | undefined): boolean {
     // A host `aria-invalid` (`<mndw-field error>` sets it) wins, as on the text controls.
-    const announced = this.getAttribute('aria-invalid');
+    const authored = this.touched.authored;
 
-    if (announced !== null) {
-      return announced !== 'false';
+    if (authored !== null) {
+      return authored;
     }
 
-    return this.invalid || (this.required && !selected);
+    return this.invalid || (this.required && !selected && this.touched.isTouched);
   }
 
   private closePanel(wantsFocus: boolean, notify = true): void {
@@ -756,6 +767,8 @@ export class MndwSelect extends LitElement {
 
     if (wantsFocus) {
       this.focus();
+    } else {
+      this.touched.touch();
     }
 
     if (notify && this.closePending) {
@@ -805,6 +818,8 @@ export class MndwSelect extends LitElement {
 
   private resetForm(): void {
     this.value = this.getAttribute('value') ?? this.options()[0]?.value ?? '';
+
+    this.touched.reset();
   }
 
   private restoreFormState(state: string | File | FormData | null): void {

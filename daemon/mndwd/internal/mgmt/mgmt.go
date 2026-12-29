@@ -373,7 +373,12 @@ func New(cfg Config) *Handler {
 	}
 
 	if cfg.History != nil {
-		handler.history = &historyAPI{store: cfg.Store, history: cfg.History, logger: logger}
+		handler.history = &historyAPI{
+			store:     cfg.Store,
+			history:   cfg.History,
+			logger:    logger,
+			nameLocks: handler.plugins.nameLocks,
+		}
 	}
 
 	handler.telemetry.watchSessionLoss(cfg.ServiceActionRoot)

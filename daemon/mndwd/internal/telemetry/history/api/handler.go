@@ -329,7 +329,6 @@ func (h *Handler) getStatus(writer http.ResponseWriter, request *http.Request) {
 		Enabled:  h.service.CanWrite(h.pluginID),
 		Anchored: status.Anchored,
 		MainArea: mainAreaStatus{UsedBytes: status.UsedBytes, LimitBytes: status.LimitBytes},
-		USB:      usbStatus{State: "not-configured"},
 		Dropped: DroppedCounts{
 			Samples:  status.Dropped.Samples,
 			Keys:     status.Dropped.Keys,
@@ -467,15 +466,10 @@ type mainAreaStatus struct {
 	LimitBytes int64 `json:"limitBytes"`
 }
 
-type usbStatus struct {
-	State string `json:"state"`
-}
-
 type statusResponse struct {
 	Enabled  bool           `json:"enabled"`
 	Anchored bool           `json:"anchored"`
 	MainArea mainAreaStatus `json:"mainArea"`
-	USB      usbStatus      `json:"usb"`
 	Dropped  DroppedCounts  `json:"dropped"`
 }
 

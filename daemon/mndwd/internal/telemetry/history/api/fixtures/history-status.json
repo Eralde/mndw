@@ -5,9 +5,6 @@
     "usedBytes": 0,
     "limitBytes": 16777216
   },
-  "usb": {
-    "state": "not-configured"
-  },
   "dropped": {
     "samples": 0,
     "keys": 0,

@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -29,6 +30,11 @@ type updateChanges struct {
 	BackendSettings     []string `json:"backendSettings,omitempty"`
 	AddedCapabilities   []string `json:"addedCapabilities,omitempty"`
 	RemovedCapabilities []string `json:"removedCapabilities,omitempty"`
+	// HistoryChanged: the update declares other history series than the installed version. It asks for no review of
+	// its own: a plugin's history only fills the space the person gave to history.
+	HistoryChanged bool `json:"historyChanged,omitempty"`
+	// HistoryReset: the update makes part of the recorded history unreadable or deletes it.
+	HistoryReset bool `json:"historyReset,omitempty"`
 }
 
 type pendingUpdateView struct {
@@ -149,6 +155,8 @@ func declaredChanges(
 		changes.BackendSettings = compareBackendSettings(oldManifest.Backend, newManifest.Backend)
 	}
 
+	changes.HistoryChanged, changes.HistoryReset = compareHistory(oldManifest, newManifest)
+
 	changes.NeedsApproval = len(changes.reviewReasons()) > 0
 
 	return changes, trusted
@@ -230,6 +238,46 @@ func compareCapabilities(oldCapabilities, newCapabilities []string) ([]string, [
 	slices.Sort(removed)
 
 	return added, removed
+}
+
+// compareHistory compares the validated declarations by series id, so a different order is no change. changed: the
+// update declares other series. reset: recorded data becomes unreadable or goes, because a series the installed
+// version declares is gone (a renamed one counts) or differs in anything but maxKeys, which loses nothing. An added
+// series loses nothing.
+func compareHistory(oldManifest, newManifest *manifest.Manifest) (changed, reset bool) {
+	oldSeries := oldManifest.History.Series
+	newSeries := newManifest.History.Series
+	newByID := make(map[string]int, len(newSeries))
+
+	for index, series := range newSeries {
+		newByID[series.ID] = index
+	}
+
+	changed = len(oldSeries) != len(newSeries)
+
+	for _, before := range oldSeries {
+		index, kept := newByID[before.ID]
+
+		if !kept {
+			return true, true
+		}
+
+		after := newSeries[index]
+
+		if reflect.DeepEqual(before, after) {
+			continue
+		}
+
+		changed = true
+		before.MaxKeys = 0
+		after.MaxKeys = 0
+
+		if !reflect.DeepEqual(before, after) {
+			reset = true
+		}
+	}
+
+	return changed, reset
 }
 
 func compareBackendSettings(oldBackend, newBackend manifest.Backend) []string {

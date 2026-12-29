@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"mndwd/internal/httpx"
 	"mndwd/internal/manifest"
@@ -19,11 +20,63 @@ type historyAPI struct {
 	store   StateStore
 	history *historyapi.Service
 	logger  *slog.Logger
+	// nameLocks is the plugin lifecycle's own: an install of the same name cannot run while its history is deleted.
+	nameLocks *pluginNameLocks
 }
 
 func (h *historyAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/mgmt/history", h.handleGet)
 	mux.HandleFunc("PUT /api/mgmt/history", h.handlePut)
+	mux.HandleFunc("DELETE /api/mgmt/history/{name}", h.handleDeletePlugin)
+}
+
+// handleDeletePlugin deletes the history a removed plugin left behind. An installed plugin is refused, also one that is
+// off or waits for approval: its history goes with the plugin's own delete.
+func (h *historyAPI) handleDeletePlugin(writer http.ResponseWriter, request *http.Request) {
+	if !httpx.RequireCSRF(writer, h.logger, request) {
+		return
+	}
+
+	name := request.PathValue("name")
+
+	if !h.nameLocks.tryLock(name) {
+		httpx.WriteError(writer, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeBackendMaintenance,
+			"plugin lifecycle operation already in progress"))
+
+		return
+	}
+
+	defer h.nameLocks.unlock(name)
+
+	if _, installed := h.store.Get(name); installed {
+		httpx.WriteError(writer, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the plugin is installed"))
+
+		return
+	}
+
+	status, err := h.history.ManagementStatus(request.Context())
+	if err != nil {
+		writeHistoryManagementError(writer, h.logger, err)
+
+		return
+	}
+
+	if !slices.ContainsFunc(status.Plugins, func(usage historyapi.PluginUsage) bool { return usage.PluginID == name }) {
+		httpx.WriteError(writer, h.logger, httpx.NewError(http.StatusNotFound, httpx.CodeNotFound, "no history for plugin: "+name))
+
+		return
+	}
+
+	kept, err := h.history.RemovePlugin(request.Context(), name, true)
+	if err != nil {
+		h.logger.Warn("failed to remove plugin history", "plugin", name, "error", err)
+		writeHistoryManagementError(writer, h.logger, err)
+
+		return
+	}
+
+	// kept: the delete is queued, on disk too, and mndwd finishes it when the store allows.
+	httpx.WriteJSON(writer, h.logger, http.StatusOK, map[string]any{"ok": true, "historyKept": kept})
 }
 
 func (h *historyAPI) handleGet(writer http.ResponseWriter, request *http.Request) {
@@ -48,7 +101,6 @@ func (h *historyAPI) handleGet(writer http.ResponseWriter, request *http.Request
 		"full":       status.Status.Full,
 		"dropped":    status.Status.Dropped,
 		"plugins":    status.Plugins,
-		"usb":        map[string]string{"state": "not-configured"},
 	})
 }
 

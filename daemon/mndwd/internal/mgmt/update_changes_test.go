@@ -6,6 +6,8 @@ import (
 	"strings"
 	"testing"
 
+	contractmanifest "github.com/eralde/mndw/daemon/contracts-go/manifest"
+
 	"mndwd/internal/manifest"
 	"mndwd/internal/state"
 )
@@ -340,5 +342,74 @@ func TestUpdateChangesOriginFlagsForFrontendOnlyPlugin(t *testing.T) {
 	changes, err = updateChangesFor(t.TempDir(), &oldManifest, installed, t.TempDir(), &newManifest, other)
 	if err != nil || !changes.NeedsApproval || !changes.AuthorChanged {
 		t.Fatalf("different author = %+v, %v; want approval with authorChanged", changes, err)
+	}
+}
+
+func TestUpdateChangesHistoryAsksForNoReview(t *testing.T) {
+	gauge := contractmanifest.HistorySeries{
+		ID: "clients", Kind: contractmanifest.HistoryKindGauge, Step: "1m",
+		Fields: []contractmanifest.HistoryField{{Name: "count", Unit: "n"}},
+	}
+	events := contractmanifest.HistorySeries{ID: "joins", Kind: contractmanifest.HistoryKindEvent, Types: []string{"join", "leave"}}
+	keyed := contractmanifest.HistorySeries{
+		ID: "traffic", Kind: contractmanifest.HistoryKindCounter, Step: "5m", Keyed: true, MaxKeys: 64,
+		Fields: []contractmanifest.HistoryField{{Name: "rx"}},
+	}
+	variant := func(series contractmanifest.HistorySeries, change func(*contractmanifest.HistorySeries)) contractmanifest.HistorySeries {
+		copy := series
+
+		copy.Fields = append([]contractmanifest.HistoryField(nil), series.Fields...)
+		copy.Types = append([]string(nil), series.Types...)
+
+		change(&copy)
+
+		return copy
+	}
+	series := func(list ...contractmanifest.HistorySeries) []contractmanifest.HistorySeries { return list }
+
+	for _, tc := range []struct {
+		name    string
+		old     []contractmanifest.HistorySeries
+		next    []contractmanifest.HistorySeries
+		changed bool
+		reset   bool
+	}{
+		{name: "none before and after", old: nil, next: series()},
+		{name: "same series", old: series(gauge, events), next: series(gauge, events)},
+		{name: "another order", old: series(gauge, events), next: series(events, gauge)},
+		{name: "series added loses nothing", old: series(gauge), next: series(gauge, events), changed: true},
+		{name: "history added loses nothing", old: nil, next: series(gauge), changed: true},
+		{name: "maxKeys loses nothing", old: series(keyed), next: series(variant(keyed, func(s *contractmanifest.HistorySeries) { s.MaxKeys = 128 })), changed: true},
+		{name: "step changed", old: series(gauge), next: series(variant(gauge, func(s *contractmanifest.HistorySeries) { s.Step = "5m" })), changed: true, reset: true},
+		{name: "keyed changed", old: series(keyed), next: series(variant(keyed, func(s *contractmanifest.HistorySeries) { s.Keyed = false })), changed: true, reset: true},
+		{name: "field added", old: series(gauge), next: series(variant(gauge, func(s *contractmanifest.HistorySeries) {
+			s.Fields = append(s.Fields, contractmanifest.HistoryField{Name: "extra"})
+		})), changed: true, reset: true},
+		{name: "unit changed", old: series(gauge), next: series(variant(gauge, func(s *contractmanifest.HistorySeries) { s.Fields[0].Unit = "ratio" })), changed: true, reset: true},
+		{name: "event type added", old: series(events), next: series(variant(events, func(s *contractmanifest.HistorySeries) { s.Types = append(s.Types, "kick") })), changed: true, reset: true},
+		{name: "series renamed", old: series(gauge), next: series(variant(gauge, func(s *contractmanifest.HistorySeries) { s.ID = "people" })), changed: true, reset: true},
+		{name: "series dropped", old: series(gauge, events), next: series(gauge), changed: true, reset: true},
+		{name: "history dropped", old: series(gauge), next: nil, changed: true, reset: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			oldManifest := manifest.Manifest{Name: "svc", Version: "1.0.0"}
+			newManifest := oldManifest
+
+			oldManifest.History.Series = tc.old
+			newManifest.History.Series = tc.next
+
+			changes, err := updateChangesFor(t.TempDir(), &oldManifest, nil, t.TempDir(), &newManifest, nil)
+			if err != nil {
+				t.Fatalf("updateChangesFor() error = %v", err)
+			}
+
+			if changes.HistoryChanged != tc.changed || changes.HistoryReset != tc.reset {
+				t.Fatalf("historyChanged, historyReset = %v, %v; want %v, %v", changes.HistoryChanged, changes.HistoryReset, tc.changed, tc.reset)
+			}
+
+			if changes.NeedsApproval {
+				t.Fatalf("needsApproval = true, want false: a history change asks for no review")
+			}
+		})
 	}
 }

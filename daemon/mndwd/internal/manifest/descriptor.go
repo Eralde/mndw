@@ -36,6 +36,8 @@ type ApprovalReview struct {
 	PublicRoutes []string `json:"publicRoutes,omitempty"`
 	// RemoveCommand is the script the plugin runs when it is deleted with its data; empty when it declares none.
 	RemoveCommand string `json:"removeCommand,omitempty"`
+	// HistorySeries is how many history series the plugin declares; zero when it keeps no history on the device.
+	HistorySeries int `json:"historySeries,omitempty"`
 }
 
 // Descriptor derives the client-facing backend capability snapshot from the
@@ -93,6 +95,7 @@ func Review(m *Manifest) *ApprovalReview {
 		Args:     append([]string(nil), b.Args...),
 
 		RemoveCommand: b.RemoveCommand,
+		HistorySeries: len(m.History.Series),
 	}
 
 	for _, route := range b.Routes {

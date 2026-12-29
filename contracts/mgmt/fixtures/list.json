@@ -585,6 +585,20 @@
         "routes": {}
       }
     }
+  ],
+  "refused": [
+    {
+      "name": "iota-refused",
+      "version": "1.0.0",
+      "label": "Iota",
+      "source": "upload",
+      "approval": "approved",
+      "installedAt": "2026-09-01T09:30:00Z",
+      "reason": {
+        "code": "invalid",
+        "detail": "manifest contains unknown field \"futureField\""
+      }
+    }
   ]
 }
 

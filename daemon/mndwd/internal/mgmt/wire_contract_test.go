@@ -73,6 +73,10 @@ const goldenThetaYankedManifest = `{"manifestVersion":1,"name":"theta-yanked","v
 
 const goldenThetaUpdateManifest = `{"manifestVersion":1,"name":"theta-yanked","version":"2.0.1","type":"widget","label":"Theta","entry":"index.js","size":{"w":4,"h":3}}`
 
+// iota-refused is an installed plugin whose stored manifest this mndwd refuses (a key it does not know). The list shows
+// it from its record, with the reason, and offers no entry for it.
+const goldenIotaRefusedManifest = `{"manifestVersion":1,"name":"iota-refused","version":"1.0.0","type":"widget","label":"Iota manifest","entry":"index.js","size":{"w":4,"h":3},"futureField":true}`
+
 // goldenRepositoryIndex is what the stored repository index offers the plugins seeded below: a newer version by
 // another author for alpha-page, and a fixed version for theta-yanked whose installed version is withdrawn.
 func goldenRepositoryIndex() *pluginrepo.Index {
@@ -242,6 +246,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 	seedGoldenPlugin(t, store, "eta-hosted", state.ApprovalApproved, true, goldenEtaHostedManifest, installedAt)
 	seedGoldenPlugin(t, store, "eta-blocked", state.ApprovalApproved, true, goldenEtaBlockedManifest, installedAt)
 	seedGoldenPlugin(t, store, "theta-yanked", state.ApprovalApproved, true, goldenThetaYankedManifest, installedAt)
+	seedGoldenPlugin(t, store, "iota-refused", state.ApprovalApproved, true, goldenIotaRefusedManifest, installedAt)
 
 	if err := store.Mutate(func(st *state.State) error {
 		plugin := st.Plugins["alpha-page"]
@@ -249,6 +254,10 @@ func TestWireGoldenFixtures(t *testing.T) {
 		plugin.Origin = &state.PluginOrigin{
 			KeyID: repositoryKeyID, AuthorID: "a-7k2m9x", AuthorName: "Alpha Team", SHA256: strings.Repeat("c", 64),
 		}
+
+		refusedRecord := st.Plugins["iota-refused"]
+		refusedRecord.Version = "1.0.0"
+		refusedRecord.Label = "Iota"
 
 		theta := st.Plugins["theta-yanked"]
 		theta.Source = state.SourceRegistry
@@ -528,6 +537,30 @@ func TestWireGoldensCoverEveryListEntryField(t *testing.T) {
 		}
 	}
 
+	refusedType := reflect.TypeFor[RefusedEntry]()
+	declaredRefused := make(map[string]bool)
+	coveredRefused := make(map[string]bool)
+
+	declareWirePaths(refusedType, "", declaredRefused)
+
+	var listBody struct {
+		Refused []any `json:"refused"`
+	}
+
+	if err := json.Unmarshal(readWireFixture(t, "list.json"), &listBody); err != nil {
+		t.Fatalf("decode list.json: %v", err)
+	}
+
+	for _, entry := range listBody.Refused {
+		coverWirePaths(refusedType, entry, "", coveredRefused)
+	}
+
+	for path := range declaredRefused {
+		if !coveredRefused[path] {
+			t.Errorf("RefusedEntry wire field %q never exercised by the list.json golden", path)
+		}
+	}
+
 	var capabilityEntry any
 
 	if err := json.Unmarshal(readWireFixture(t, "capability-entry.json"), &capabilityEntry); err != nil {
@@ -642,6 +675,7 @@ func TestWireEnumsMatchContract(t *testing.T) {
 		ActivationBlockerReason       []string `json:"activationBlockerReason"`
 		ActivationBlockerPrerequisite []string `json:"activationBlockerPrerequisite"`
 		ReviewReason                  []string `json:"reviewReason"`
+		RefusedReason                 []string `json:"refusedReason"`
 		ErrorCodes                    []string `json:"errorCodes"`
 	}
 
@@ -660,6 +694,7 @@ func TestWireEnumsMatchContract(t *testing.T) {
 		{filepath.Join("..", "backend"), "BlockerReason", enums.ActivationBlockerReason},
 		{filepath.Join("..", "backend"), "BlockerPrerequisite", enums.ActivationBlockerPrerequisite},
 		{".", "reviewReason", enums.ReviewReason},
+		{".", "refusedReason", enums.RefusedReason},
 	} {
 		declared := declaredStringConsts(t, tc.dir, tc.typeName)
 

@@ -74,7 +74,7 @@ async function openShell(initial: PluginListEntry[], path = '/'): Promise<void> 
   listDelays = [];
   services = createHostServices({fetch: vi.fn<typeof globalThis.fetch>()});
 
-  vi.spyOn(services.mgmtClient, 'listPlugins').mockImplementation(() => {
+  const readList = (): Promise<PluginListEntry[]> => {
     const answer = listed;
 
     const delay = listDelays.shift();
@@ -82,6 +82,12 @@ async function openShell(initial: PluginListEntry[], path = '/'): Promise<void> 
     return delay === undefined
       ? Promise.resolve(answer)
       : new Promise((resolve) => setTimeout(() => resolve(answer), delay));
+  };
+
+  vi.spyOn(services.mgmtClient, 'listPlugins').mockImplementation(readList);
+  // The plugin manager reads the list with the refused plugins; those come from the same answer.
+  vi.spyOn(services.mgmtClient, 'listPluginsWithRefused').mockImplementation(async () => {
+    return {plugins: await readList(), refused: []};
   });
   vi.spyOn(services.mgmtClient, 'getMenu').mockResolvedValue(null);
 

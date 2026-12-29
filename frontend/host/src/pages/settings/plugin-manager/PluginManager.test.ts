@@ -5,7 +5,7 @@ import {type MndwAccordionItem, type MndwSpinner, defineMndwUi} from '@mndw/ui';
 import {type Mocked, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
-import {decodeMgmtList} from '../../../runtime/mgmt-list-schema.js';
+import {type RefusedPlugin, decodeMgmtList} from '../../../runtime/mgmt-list-schema.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {applyPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
 import {FALLBACK_DEVICE_INFO, PLUGIN_STORAGE_PREFIX} from '../../../constants.js';
@@ -57,9 +57,10 @@ const emptyCatalog = decodeRepositoryCatalog(readFixture('repository-catalog-emp
 const repositoryStatus = decodeRepositoryStatus(readFixture('repository-status.json'));
 const catalogFixture = decodeRepositoryCatalog(readFixture('repository-catalog.json'));
 
-function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
-  return {
+function clientWith(items: PluginListEntry[], refused: RefusedPlugin[] = []): Mocked<MgmtClient> {
+  const client = {
     listPlugins: vi.fn().mockResolvedValue(items),
+    listPluginsWithRefused: vi.fn(),
     uploadPlugin: vi.fn(),
     refreshRepository: vi.fn().mockResolvedValue(repositoryStatus),
     getRepository: vi.fn().mockResolvedValue(repositoryStatus),
@@ -104,6 +105,14 @@ function clientWith(items: PluginListEntry[]): Mocked<MgmtClient> {
     readPluginStorage: vi.fn(),
     patchPluginStorage: vi.fn(),
   } as Mocked<MgmtClient>;
+
+  // The manager reads the list through this method; the plugins come from `listPlugins`, so a test that changes them
+  // there still sees the change here.
+  client.listPluginsWithRefused.mockImplementation(async () => {
+    return {plugins: await client.listPlugins(), refused};
+  });
+
+  return client;
 }
 
 async function mountManager(
@@ -887,6 +896,252 @@ describe('PluginManager', () => {
 
     void unmount(component);
   });
+  describe('an installed plugin the daemon refuses', () => {
+    const refusedPlugin = (overrides: Partial<RefusedPlugin> = {}): RefusedPlugin => ({
+      name: 'old-widget',
+      version: '1.2.0',
+      label: 'Old widget',
+      source: 'upload',
+      approval: 'approved',
+      reason: {code: 'invalid', detail: 'manifest contains unknown field "Method"'},
+      ...overrides,
+    });
+
+    // What the daemon answers to the next read of the list.
+    const answerWith = (client: Mocked<MgmtClient>, plugins: PluginListEntry[], refused: RefusedPlugin[]): void => {
+      client.listPlugins.mockResolvedValue(plugins);
+      client.listPluginsWithRefused.mockResolvedValue({plugins, refused});
+    };
+
+    it('lists it with the reason, beside the plugins that run, and offers only Delete', async () => {
+      const client = clientWith([plugin()], [refusedPlugin()]);
+      const {component, target} = await mountManager(client);
+
+      const section = target.querySelector('.mndw-refused');
+
+      expect(section?.textContent).toContain('Old widget');
+      expect(section?.textContent).toContain('old-widget · 1.2.0');
+      expect(section?.textContent).toContain(hostT('settings.plugin-manager.refused-reason-invalid'));
+      expect(section?.textContent).toContain('manifest contains unknown field "Method"');
+      expect(section?.querySelectorAll('mndw-button')).toHaveLength(1);
+      expect(target.querySelector('.mndw-installed')?.textContent).toContain('Network Tools');
+
+      void unmount(component);
+    });
+
+    it('says when the manifest is written for another version of mndw', async () => {
+      const client = clientWith([], [refusedPlugin({reason: {code: 'unsupported-version'}})]);
+      const {component, target} = await mountManager(client);
+
+      expect(target.querySelector('.mndw-refused')?.textContent)
+        .toContain(hostT('settings.plugin-manager.refused-reason-unsupported-version'));
+      expect(target.querySelector('.mndw-refused__detail')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('shows no section while nothing is refused', async () => {
+      const {component, target} = await mountManager(clientWith([plugin()]));
+
+      expect(target.querySelector('.mndw-refused')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('deletes it after a confirmation, with no package choice', async () => {
+      const client = clientWith([], [refusedPlugin()]);
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLElement>('.mndw-refused__delete')?.click();
+      flushSync();
+      expect(client.deletePlugin.mock.calls).toHaveLength(0);
+      expect(client.getDeletePackages.mock.calls).toHaveLength(0);
+
+      // After the delete the daemon no longer names the plugin.
+      client.deletePlugin.mockImplementation(() => {
+        answerWith(client, [], []);
+
+        return Promise.resolve({cleanup: 'none', dataKept: false, packages: []});
+      });
+
+      target.querySelector<HTMLElement>('.mndw-refused__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(client.deletePlugin.mock.calls).toEqual([
+          ['old-widget', {deleteData: true, deletePackages: false, packages: []}],
+        ])
+      );
+      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')).toBeNull());
+
+      void unmount(component);
+    });
+
+    it('does not delete a name that came back healthy since the row was drawn, and closes the confirmation', async () => {
+      const client = clientWith([], [refusedPlugin()]);
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLElement>('.mndw-refused__delete')?.click();
+      flushSync();
+
+      // Another tab deleted it and installed a good version of the same name; this tab has not heard yet.
+      answerWith(client, [plugin({name: 'old-widget', label: 'New widget'})], []);
+
+      target.querySelector<HTMLElement>('.mndw-refused__confirm')?.click();
+
+      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')).toBeNull());
+      expect(client.deletePlugin.mock.calls).toHaveLength(0);
+      expect(target.querySelector('.mndw-installed')?.textContent).toContain('New widget');
+
+      void unmount(component);
+    });
+
+    it('takes a name that comes back healthy out of the section at once and closes its confirmation', async () => {
+      const client = clientWith([], [refusedPlugin()]);
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLElement>('.mndw-refused__delete')?.click();
+      flushSync();
+      expect(target.querySelector('.mndw-refused__confirmation')).not.toBeNull();
+
+      // Held back: the point is what the page shows before any new read of the refused part arrives.
+      client.listPluginsWithRefused.mockReturnValue(new Promise(() => {}));
+      applyPluginListSnapshot([plugin({name: 'old-widget', label: 'New widget'})]);
+      flushSync();
+
+      expect(target.querySelector('.mndw-refused')).toBeNull();
+      expect(target.querySelector('.mndw-refused__confirmation')).toBeNull();
+      expect(target.querySelector('.mndw-installed')?.textContent).toContain('New widget');
+      // The open question must not move to the healthy plugin that has the same name.
+      expect(target.querySelector('.mndw-installed__confirmation')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('drops a plugin that another tab deleted when the shared list changes', async () => {
+      const client = clientWith([plugin()], [refusedPlugin()]);
+      const {component, target} = await mountManager(client);
+
+      answerWith(client, [plugin()], []);
+      applyPluginListSnapshot([plugin()]);
+      flushSync();
+
+      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')).toBeNull());
+
+      void unmount(component);
+    });
+
+    it('keeps the section when the shared list arrives while its first read is running', async () => {
+      const client = clientWith([], [refusedPlugin()]);
+      let finish: (value: Awaited<ReturnType<MgmtClient['listPluginsWithRefused']>>) => void = () => {};
+
+      // Only the first read is held; any later one fails, so nothing but that read can bring the section back.
+      client.listPluginsWithRefused.mockRejectedValue(new Error('down'));
+      client.listPluginsWithRefused.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+      const target = document.createElement('div');
+
+      document.body.appendChild(target);
+
+      const component = mount(PluginManager, {target, context, props: {client}});
+
+      flushSync();
+      await vi.waitFor(() => expect(client.listPluginsWithRefused.mock.calls).toHaveLength(1));
+      applyPluginListSnapshot([]);
+      flushSync();
+      finish({plugins: [], refused: [refusedPlugin()]});
+
+      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')?.textContent).toContain('Old widget'));
+
+      void unmount(component);
+    });
+
+    it('does not bring a healthy name back from a refused part that was read before the shared list', async () => {
+      const client = clientWith([], [refusedPlugin()]);
+      let finish: (value: Awaited<ReturnType<MgmtClient['listPluginsWithRefused']>>) => void = () => {};
+
+      // Only the first read is held; any later one fails, so nothing but that read can bring the section back.
+      client.listPluginsWithRefused.mockRejectedValue(new Error('down'));
+      client.listPluginsWithRefused.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+      const target = document.createElement('div');
+
+      document.body.appendChild(target);
+
+      const component = mount(PluginManager, {target, context, props: {client}});
+
+      flushSync();
+      // The page's own first read is running now.
+      await vi.waitFor(() => expect(client.listPluginsWithRefused.mock.calls).toHaveLength(1));
+      applyPluginListSnapshot([plugin({name: 'old-widget', label: 'New widget'})]);
+      flushSync();
+      finish({plugins: [], refused: [refusedPlugin()]});
+
+      await vi.waitFor(() => expect(target.textContent ?? '').toContain('New widget'));
+      await Promise.resolve();
+      flushSync();
+
+      expect(target.querySelector('.mndw-refused')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('shows the device-settings line only for a plugin that was approved', async () => {
+      const client = clientWith([], [refusedPlugin(), refusedPlugin({name: 'never-approved', approval: 'pending'})]);
+      const {component, target} = await mountManager(client);
+      const line = hostT('settings.plugin-manager.delete-keeps-device-settings');
+      const confirmationOf = (name: string): string => {
+        target.querySelectorAll<HTMLElement>('.mndw-refused__delete').forEach((button) => {
+          if (button.closest('li')?.textContent?.includes(name) === true) {
+            button.click();
+          }
+        });
+        flushSync();
+
+        return target.querySelector('.mndw-refused__confirmation')?.textContent ?? '';
+      };
+
+      expect(confirmationOf('never-approved')).not.toContain(line);
+
+      target.querySelector<HTMLElement>('.mndw-refused__cancel')?.click();
+      flushSync();
+
+      expect(confirmationOf('old-widget · 1.2.0')).toContain(line);
+
+      void unmount(component);
+    });
+
+    it('does not call an unconfirmed delete of it done when the answer is lost', async () => {
+      const client = clientWith([], [refusedPlugin()]);
+
+      client.deletePlugin.mockRejectedValue(new TypeError('Failed to fetch'));
+
+      const {component, target} = await mountManager(client);
+
+      target.querySelector<HTMLElement>('.mndw-refused__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-refused__confirm')?.click();
+
+      // The plugin is still refused after every poll, so the row stays with a note instead of vanishing as deleted.
+      await vi.waitFor(
+        () =>
+          expect(target.querySelector('.mndw-refused')?.textContent)
+            .toContain(hostT('settings.plugin-manager.operation-finishing')),
+        {timeout: 6000},
+      );
+      expect(target.querySelector('.mndw-refused')?.textContent).toContain('Old widget');
+
+      // A refresh or another tab's event does not call the delete done while the daemon still names the plugin.
+      applyPluginListSnapshot([]);
+      flushSync();
+      await vi.waitFor(() => expect(client.listPluginsWithRefused.mock.calls.length).toBeGreaterThan(1));
+
+      expect(target.querySelector('.mndw-refused')?.textContent)
+        .toContain(hostT('settings.plugin-manager.operation-finishing'));
+
+      void unmount(component);
+    });
+  });
+
   describe('update of an installed plugin', () => {
     const staged = (): PluginListEntry => withPendingUpdate(plugin());
 

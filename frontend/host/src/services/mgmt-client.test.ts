@@ -115,6 +115,42 @@ describe('mgmt-client', () => {
     expect(result.map((p) => p.name)).toEqual(['a', 'b']);
   });
 
+  it('listPluginsWithRefused reads the list once and returns the plugins with the refused ones', async () => {
+    const refused = {
+      name: 'old',
+      source: 'upload',
+      approval: 'approved',
+      reason: {code: 'invalid', detail: 'manifest contains unknown field "Method"'},
+    };
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, {plugins: [entry('a')], refused: [refused]}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+    const result = await client.listPluginsWithRefused();
+
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+    expect(result.plugins.map((p) => p.name)).toEqual(['a']);
+    expect(result.refused).toEqual([refused]);
+  });
+
+  it('listPluginsWithRefused still returns the plugins when the refused part does not decode', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {plugins: [entry('a')], refused: {not: 'a list'}}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+    const result = await client.listPluginsWithRefused();
+
+    expect(result.plugins.map((p) => p.name)).toEqual(['a']);
+    expect(result.refused).toEqual([]);
+  });
+
+  it('listPluginsWithRefused finds no refused plugin in a list without the key', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {plugins: [entry('a')]}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await expect(client.listPluginsWithRefused()).resolves.toMatchObject({refused: []});
+  });
+
   it('validates getRuntime responses', async () => {
     const runtime = {
       maxConcurrentExecTotal: 8,

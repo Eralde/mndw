@@ -122,6 +122,8 @@ A part with nothing in it is left out.
   appear, because mndw first checks that it is really gone; a break of a few seconds gives no row.
 - The MWS card: the headings Clients, CPU and Memory of the extender table now stand over their numbers.
 - On a phone, the list of a select has the name of its field as heading ("Theme", "Language"), not "Select option".
+- An installed plugin whose manifest this mndw does not accept no longer disappears from Settings → Plugins: it is
+  listed with the reason and can be deleted. It also no longer blocks removing the packages of other plugins.
 
 ### For plugin authors
 

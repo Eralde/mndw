@@ -472,24 +472,40 @@ func (h *pluginsAPI) handleList(w http.ResponseWriter, r *http.Request) {
 		h.deviceFacts.LearnDeviceFactsWithCookie(r.Context(), r.Header.Get("Cookie"))
 	}
 
-	entries, err := h.buildList()
+	entries, refused, err := h.buildListWithRefused()
 	if err != nil {
 		httpx.WriteError(w, h.logger, err)
 
 		return
 	}
 
-	httpx.WriteJSON(w, h.logger, http.StatusOK, map[string]any{"plugins": entries})
+	body := map[string]any{"plugins": entries}
+
+	// The key is absent when nothing is refused, so a list from a healthy device reads as before.
+	if len(refused) > 0 {
+		body["refused"] = refused
+	}
+
+	httpx.WriteJSON(w, h.logger, http.StatusOK, body)
 }
 
 // buildList merges uploaded plugins (from state) with builtin plugins (scanned from
 // disk) into a single, name-sorted view. Builtin manifests always come from disk;
 // state supplies their persisted enabled flag.
 func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
+	entries, _, err := h.buildListWithRefused()
+
+	return entries, err
+}
+
+// buildListWithRefused is buildList plus the installed plugins whose stored manifest this mndwd refuses. Those have
+// no list entry (nothing about them can run or be shown from a manifest that is not trusted), so they come back as
+// their own small records, built from the state record only.
+func (h *pluginsAPI) buildListWithRefused() ([]ListEntry, []RefusedEntry, *httpx.APIError) {
 	snap := h.store.Snapshot()
 	builtinPlugins, err := h.pluginSource.ListBuiltins()
 	if err != nil {
-		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "cannot read builtin plugins dir")
+		return nil, nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "cannot read builtin plugins dir")
 	}
 
 	builtinsByName := make(map[string]*registry.Plugin, len(builtinPlugins))
@@ -501,6 +517,7 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 	}
 
 	entries := make([]ListEntry, 0, len(snap.Plugins))
+	refused := []RefusedEntry{}
 	repositoryData := h.repositoryListData(builtinNames)
 
 	for _, p := range snap.Plugins {
@@ -518,9 +535,12 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 
 		m, err := manifest.Validate(p.Manifest)
 		if err != nil {
-			// Stored manifests were validated at upload; a failure here means the
-			// state file was tampered with. Skip rather than fail the whole list.
+			// The manifest was accepted when the plugin was installed, so this mndwd now holds it to stricter rules
+			// (or the state file was edited). The plugin does not start; the list still names it, with the reason,
+			// so the person can delete it. One such record never fails the rest of the list.
 			h.logger.Error("stored manifest failed re-validation", "plugin", p.Name, "error", err)
+
+			refused = append(refused, refusedEntryFrom(p, err))
 
 			continue
 		}
@@ -584,7 +604,9 @@ func (h *pluginsAPI) buildList() ([]ListEntry, *httpx.APIError) {
 
 	h.names.retain(listed)
 
-	return entries, nil
+	slices.SortFunc(refused, func(left, right RefusedEntry) int { return cmp.Compare(left.Name, right.Name) })
+
+	return entries, refused, nil
 }
 
 // entryFrom projects a validated manifest plus runtime state into a ListEntry.

@@ -277,6 +277,18 @@ describe('mndw-link contract', () => {
   });
 });
 
+describe('mndw-badge contract', () => {
+  it('draws no visible border and keeps one box for every tone', async () => {
+    const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');
+
+    expect(ruleBody(css, '.mndw-badge')).toMatch(/border:\s*var\(--mndw-border-w\) solid transparent;/u);
+
+    for (const tone of ['danger', 'success', 'warning', 'info']) {
+      expect(ruleBody(css, `.mndw-badge--${tone}`)).not.toMatch(/border|padding|font/u);
+    }
+  });
+});
+
 describe('required marker contract', () => {
   it('draws the asterisk of <mndw-field required> in the danger color', async () => {
     const css = await readFile(resolve(process.cwd(), 'src/styles/kit.css'), 'utf8');

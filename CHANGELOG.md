@@ -291,6 +291,9 @@ A part with nothing in it is left out.
   `aria-invalid` (also `false`) now wins and is never overwritten. A test that expected `aria-invalid="true"` right
   after mounting an empty required control must touch it first. See
   [required fields](https://eralde.github.io/mndw/ui/field#required).
+- `.mndw-badge` without a tone no longer has a visible border: it is a gray tint with muted text, like the toned badges,
+  so it no longer looks like a button. Its size does not change; the Internet card's neutral status is the one place
+  the dashboard uses it.
 
 ## 0.8.1 — 2026-12-27
 

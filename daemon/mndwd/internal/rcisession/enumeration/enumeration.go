@@ -68,14 +68,27 @@ type CacheStatus struct {
 	LastGoodMembers []Member
 }
 
+type ListResult struct {
+	Members []Member
+	Skipped int
+	Fresh   bool
+}
+
+type DetailedSource interface {
+	EnumerateWithSkipped(context.Context) ([]Member, int, error)
+}
+
 type Cache struct {
 	mu          sync.Mutex
+	refresh     chan struct{}
 	source      Source
 	ttl         time.Duration
 	now         func() time.Time
 	members     []Member
+	skipped     int
 	fetched     time.Time
 	valid       bool
+	generation  uint64
 	stale       bool
 	lastError   status.Category
 	lastErrorAt *time.Time
@@ -90,62 +103,142 @@ func NewCache(source Source, ttl time.Duration, now func() time.Time) *Cache {
 		now = time.Now
 	}
 
-	return &Cache{source: source, ttl: ttl, now: now}
+	return &Cache{source: source, ttl: ttl, now: now, refresh: make(chan struct{}, 1)}
 }
 
 func (c *Cache) List(ctx context.Context) ([]Member, error) {
+	result, err := c.ListWithDetails(ctx)
+
+	return result.Members, err
+}
+
+func (c *Cache) ListWithDetails(ctx context.Context) (ListResult, error) {
 	c.mu.Lock()
 
-	defer c.mu.Unlock()
+	result, fresh := c.freshResult()
 
-	if c.valid && c.ttl > 0 && c.now().Sub(c.fetched) < c.ttl {
-		return cloneMembers(c.members), nil
+	c.mu.Unlock()
+
+	if fresh {
+		return result, nil
 	}
 
-	if c.source == nil {
-		now := c.now()
-		c.stale = true
-		c.lastError = status.ControllerUnavailable
-		c.lastErrorAt = &now
-
-		return nil, fmt.Errorf("%w: enumeration source unavailable", ErrTargetUnreachable)
+	if err := ctx.Err(); err != nil {
+		return ListResult{}, err
 	}
 
-	members, err := c.source.Enumerate(ctx)
-	if err != nil {
-		if !errors.Is(err, ErrStaleResult) {
+	select {
+	case c.refresh <- struct{}{}:
+	case <-ctx.Done():
+		return ListResult{}, ctx.Err()
+	}
+
+	defer func() { <-c.refresh }()
+
+	if err := ctx.Err(); err != nil {
+		return ListResult{}, err
+	}
+
+	c.mu.Lock()
+
+	result, fresh = c.freshResult()
+	generation := c.generation
+	source := c.source
+
+	c.mu.Unlock()
+
+	if fresh {
+		return result, nil
+	}
+
+	if source == nil {
+		c.mu.Lock()
+
+		if c.generation == generation {
 			now := c.now()
 			c.stale = true
-			c.lastError = categorize(err)
+			c.lastError = status.ControllerUnavailable
 			c.lastErrorAt = &now
+		}
+
+		c.mu.Unlock()
+
+		return ListResult{Fresh: true}, fmt.Errorf("%w: enumeration source unavailable", ErrTargetUnreachable)
+	}
+
+	var members []Member
+	var skipped int
+	var err error
+
+	if detailed, ok := source.(DetailedSource); ok {
+		members, skipped, err = detailed.EnumerateWithSkipped(ctx)
+	} else {
+		members, err = source.Enumerate(ctx)
+	}
+
+	if err != nil {
+		if !errors.Is(err, ErrStaleResult) {
+			c.mu.Lock()
+
+			if c.generation == generation {
+				now := c.now()
+				c.stale = true
+				c.lastError = categorize(err)
+				c.lastErrorAt = &now
+			}
+
+			c.mu.Unlock()
 		}
 
 		var controllerError ControllerHTTPError
 
 		if errors.As(err, &controllerError) {
-			return nil, fmt.Errorf("%w: %w", ErrTargetUnreachable, controllerError)
+			return ListResult{Fresh: true}, fmt.Errorf("%w: %w", ErrTargetUnreachable, controllerError)
 		}
 
-		return nil, fmt.Errorf("%w: enumeration failed", ErrTargetUnreachable)
+		return ListResult{Fresh: true}, fmt.Errorf("%w: enumeration failed", ErrTargetUnreachable)
 	}
 
 	if err := validateMembers(members); err != nil {
-		now := c.now()
-		c.stale = true
-		c.lastError = status.MalformedResponse
-		c.lastErrorAt = &now
+		c.mu.Lock()
 
-		return nil, fmt.Errorf("%w: enumeration response invalid", ErrTargetUnreachable)
+		if c.generation == generation {
+			now := c.now()
+			c.stale = true
+			c.lastError = status.MalformedResponse
+			c.lastErrorAt = &now
+		}
+
+		c.mu.Unlock()
+
+		return ListResult{Fresh: true}, fmt.Errorf("%w: enumeration response invalid", ErrTargetUnreachable)
 	}
 
-	c.members = cloneMembers(members)
-	c.fetched = c.now()
-	c.valid = true
-	c.stale = false
-	c.lastError = ""
-	c.lastErrorAt = nil
+	c.mu.Lock()
 
-	return cloneMembers(c.members), nil
+	if c.generation == generation {
+		c.members = cloneMembers(members)
+		c.skipped = skipped
+		c.fetched = c.now()
+		c.valid = true
+		c.stale = false
+		c.lastError = ""
+		c.lastErrorAt = nil
+	}
+
+	result = ListResult{Members: cloneMembers(members), Skipped: skipped, Fresh: true}
+
+	c.mu.Unlock()
+
+	return result, nil
+}
+
+func (c *Cache) freshResult() (ListResult, bool) {
+	if !c.valid || c.ttl <= 0 || c.now().Sub(c.fetched) >= c.ttl {
+		return ListResult{}, false
+	}
+
+	return ListResult{Members: cloneMembers(c.members), Skipped: c.skipped}, true
 }
 
 func (c *Cache) Invalidate() {
@@ -154,6 +247,7 @@ func (c *Cache) Invalidate() {
 	defer c.mu.Unlock()
 
 	c.valid = false
+	c.generation++
 }
 
 func (c *Cache) Status() CacheStatus {
@@ -173,13 +267,19 @@ func (c *Cache) Status() CacheStatus {
 // A member with an invalid MAC or no identity is skipped and logged once
 // instead of failing the whole listing; the remaining members are served.
 func ParseMembers(data []byte, logger *slog.Logger) ([]Member, error) {
+	members, _, err := ParseMembersWithSkipped(data, logger)
+
+	return members, err
+}
+
+func ParseMembersWithSkipped(data []byte, logger *slog.Logger) ([]Member, int, error) {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
 	members, skipped, err := mwsmembers.ParseMembers(data)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	for _, skip := range skipped {
@@ -207,10 +307,10 @@ func ParseMembers(data []byte, logger *slog.Logger) ([]Member, error) {
 	}
 
 	if err := validateMembers(result); err != nil {
-		return nil, fmt.Errorf("%w: member validation failed", rci.ErrInvalidResponse)
+		return nil, 0, fmt.Errorf("%w: member validation failed", rci.ErrInvalidResponse)
 	}
 
-	return result, nil
+	return result, len(skipped), nil
 }
 
 func validateMembers(members []Member) error {
@@ -246,14 +346,20 @@ type HTTPSource struct {
 }
 
 func (s HTTPSource) Enumerate(ctx context.Context) ([]Member, error) {
+	members, _, err := s.EnumerateWithSkipped(ctx)
+
+	return members, err
+}
+
+func (s HTTPSource) EnumerateWithSkipped(ctx context.Context) ([]Member, int, error) {
 	if s.CaptureController == nil {
-		return nil, fmt.Errorf("controller session unavailable")
+		return nil, 0, fmt.Errorf("controller session unavailable")
 	}
 
 	snapshot := s.CaptureController()
 
 	if !snapshot.Active {
-		return nil, fmt.Errorf("controller session unavailable")
+		return nil, 0, fmt.Errorf("controller session unavailable")
 	}
 
 	controllerURL := strings.TrimRight(snapshot.BaseURL, "/")
@@ -280,12 +386,12 @@ func (s HTTPSource) Enumerate(ctx context.Context) ([]Member, error) {
 
 	transport, err := rci.NewHTTPTransport(controllerURL, options...)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	client, err := rci.New(transport)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
 
 	values, body, err := client.ExecuteRaw(ctx, rci.Q("show.mws.member"))
@@ -293,16 +399,16 @@ func (s HTTPSource) Enumerate(ctx context.Context) ([]Member, error) {
 		var httpErr *rci.HTTPError
 
 		if errors.As(err, &httpErr) && (httpErr.StatusCode == http.StatusUnauthorized || httpErr.StatusCode == http.StatusForbidden) {
-			return nil, ControllerHTTPError{Status: httpErr.StatusCode, Epoch: snapshot.Epoch}
+			return nil, 0, ControllerHTTPError{Status: httpErr.StatusCode, Epoch: snapshot.Epoch}
 		}
 
 		if !errors.Is(err, rci.ErrInvalidResponse) {
-			return nil, err
+			return nil, 0, err
 		}
 	}
 
 	if s.CurrentEpoch != nil && s.CurrentEpoch() != snapshot.Epoch {
-		return nil, ErrStaleResult
+		return nil, 0, ErrStaleResult
 	}
 
 	data := body
@@ -311,7 +417,7 @@ func (s HTTPSource) Enumerate(ctx context.Context) ([]Member, error) {
 		data = values[0]
 	}
 
-	return ParseMembers(data, s.Logger)
+	return ParseMembersWithSkipped(data, s.Logger)
 }
 
 func categorize(err error) status.Category {

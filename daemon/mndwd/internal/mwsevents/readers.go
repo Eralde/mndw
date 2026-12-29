@@ -245,6 +245,7 @@ func (r *Readers) run(reader *readerSession, previous []*readerSession) {
 		}
 
 		signal := LogReadSignal{
+			Epoch:     reader.member.Epoch,
 			CID:       reader.member.CID,
 			At:        result.At,
 			HighestID: result.HighestID,
@@ -417,6 +418,7 @@ func (p readerEventPublisher) publishBackhaul(event events.Event, connected bool
 	}
 
 	p.onBackhaul(BackhaulSignal{
+		Epoch:     p.member.Epoch,
 		MAC:       payload.MAC,
 		Iface:     stringValue(payload.Iface),
 		Band:      payload.Band,

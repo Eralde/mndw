@@ -1000,6 +1000,21 @@ func TestTrackerSessionAndMembershipPayloads(t *testing.T) {
 	}
 }
 
+func TestTrackerCarriesEarlySessionIntoFirstMemberList(t *testing.T) {
+	h := newTrackerHarness()
+	member := knownTrackerMember("node-1", 100)
+
+	h.session(h.at(0), "node-1", "offline", "live", "")
+	h.members(h.at(time.Second), member)
+	h.clock.Set(h.at(2 * time.Second))
+	h.add(h.tracker.DisableAt(h.at(2*time.Second), nil))
+
+	assertTrackerEvents(t, h.events, []expectedTrackerEvent{{
+		topic: contractEvents.TopicMWSSessionDown,
+		at:    h.at(2 * time.Second),
+	}})
+}
+
 func TestTrackerFailedEnumerationCountsTowardReadCadence(t *testing.T) {
 	h := newTrackerHarness()
 

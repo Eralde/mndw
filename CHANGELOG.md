@@ -116,6 +116,10 @@ A part with nothing in it is left out.
   to use the new version." (it did not before), and the tab that made the update shows only its own prompt, not two.
 - The menu no longer shows the warning "Page failed to load" next to a page that is still loading; only a page that did
   fail to load has it.
+- With extra features on, the Event logger shows what happens on your Wi-Fi extenders: an extender leaves the mesh,
+  comes back, is added or removed; a cable is plugged into one of its ports or pulled out; a Wi-Fi client joins, leaves
+  or moves to another extender. Each row has the time when it happened. A lost extender can take about 2 minutes to
+  appear, because mndw first checks that it is really gone; a break of a few seconds gives no row.
 
 ### For plugin authors
 
@@ -307,6 +311,11 @@ A part with nothing in it is left out.
   same class name and could restyle each other on one dashboard, and the same plugin packed from another folder got
   other names. **Pack a Svelte plugin again** to get the fix. A Vue plugin's scoped-style id (`data-v-…`) no longer
   depends on the folder either.
+- mndw now sends the events `mws.extender_added`, `mws.extender_removed`, `mws.session_up`, `mws.session_down`,
+  `port.link_up`, `port.link_down` and `wifi.client_move`, while extra features are on. `mws.extender_connected` and
+  `mws.extender_disconnected` now mean a confirmed change: their `source` is `internal` instead of `log`, a short break
+  sends nothing, and they can arrive up to about 2 minutes late. `ts` is the time of the change, so an event can be
+  older than the one before it. Port and Wi-Fi client events keep `source: log`.
 
 ## 0.8.3 — 2026-12-29
 

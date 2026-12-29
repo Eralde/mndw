@@ -170,7 +170,7 @@ func TestAssembleTokenlessSurvivesStoreOpenFailure(t *testing.T) {
 		lifetime:        context.Background(),
 	}
 	mux := http.NewServeMux()
-	registration := assembleRCISession(core, mux, nil)
+	registration := assembleRCISession(core, mux, nil, false)
 
 	if registration.close != nil {
 		t.Cleanup(registration.close)

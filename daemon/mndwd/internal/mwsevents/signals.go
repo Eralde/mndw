@@ -5,6 +5,7 @@ import "time"
 
 // BackhaulSignal records an association change observed in a device log.
 type BackhaulSignal struct {
+	Epoch     uint64
 	MAC       string
 	Iface     string
 	Band      *string
@@ -14,6 +15,7 @@ type BackhaulSignal struct {
 
 // LogReadSignal records one extender log read and its cursor outcome.
 type LogReadSignal struct {
+	Epoch     uint64
 	CID       string
 	At        time.Time
 	HighestID int
@@ -23,6 +25,7 @@ type LogReadSignal struct {
 
 // SessionSignal records a session transition for one mesh member.
 type SessionSignal struct {
+	Epoch  uint64
 	CID    string
 	MAC    string
 	Name   string
@@ -46,7 +49,9 @@ type Member struct {
 
 // MembersSignal carries a fresh member list or the error that prevented one.
 type MembersSignal struct {
+	Epoch   uint64
 	At      time.Time
 	Members []Member
+	Skipped int
 	Err     error
 }

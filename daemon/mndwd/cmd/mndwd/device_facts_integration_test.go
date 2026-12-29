@@ -224,7 +224,7 @@ func newDeviceFactsFixtureWith(t *testing.T, device *fakeDevice, options deviceF
 
 	reconcileOnDeviceFacts(core)
 
-	registration := assembleRCISession(core, http.NewServeMux(), reconcileBackends(core))
+	registration := assembleRCISession(core, http.NewServeMux(), reconcileBackends(core), false)
 	assembled, ok := registration.capabilityController.(*coordinator.Coordinator)
 
 	if !ok {

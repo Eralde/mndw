@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"strconv"
+	"sync/atomic"
 	"time"
 
 	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
@@ -70,6 +71,7 @@ type LogPollerConfig struct {
 	SessionPresent     func() bool
 	OnSessionAvailable func(context.Context)
 	OnRead             func(LogReadResult)
+	OnBackhaul         func(BackhaulLine)
 	ReaderOptions      LogReaderOptions
 	Logger             *slog.Logger
 }
@@ -127,6 +129,8 @@ func NewLogPoller(cfg LogPollerConfig) *LogPoller {
 	}
 
 	if cfg.Parser != nil {
+		cfg.Parser.SetBackhaulHandler(cfg.OnBackhaul)
+
 		if cfg.ReaderOptions.Extractors != nil {
 			cfg.Parser.SetExtractors(cfg.ReaderOptions.Extractors)
 		}
@@ -562,9 +566,28 @@ func (p *LogPoller) Run(ctx context.Context) {
 				return
 			}
 
+			if p.sessionPresent != nil && active {
+				p.stopForSessionChange(ctx)
+
+				active = false
+			}
+
 			poll(time.Now())
 		}
 	}
+}
+
+func (p *LogPoller) stopForSessionChange(ctx context.Context) {
+	if !p.processLive || p.source == nil {
+		return
+	}
+
+	stopCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), LogStopTimeout)
+
+	defer cancel()
+
+	_ = p.source.Stop(stopCtx)
+	p.processLive = false
 }
 
 type LogParser struct {
@@ -575,7 +598,8 @@ type LogParser struct {
 	portLabels            *PortLabelReader
 	pendingPorts          []pendingPortEvent
 	warnedPortLabels      bool
-	wifiClientExtractorOn bool
+	wifiClientExtractorOn atomic.Bool
+	backhaulHandler       func(BackhaulLine)
 	silentReset           bool
 	timeWindowBefore      time.Duration
 	timeWindowAfter       time.Duration
@@ -609,13 +633,20 @@ func NewLogParser(normalizer *Normalizer, location *time.Location, extractors []
 		extractors = DefaultExtractors()
 	}
 
-	return &LogParser{
-		normalizer:            normalizer,
-		location:              location,
-		extractors:            extractors,
-		logger:                logger,
-		wifiClientExtractorOn: true,
+	parser := &LogParser{
+		normalizer: normalizer,
+		location:   location,
+		extractors: extractors,
+		logger:     logger,
 	}
+
+	parser.wifiClientExtractorOn.Store(true)
+
+	return parser
+}
+
+func (p *LogParser) SetBackhaulHandler(handler func(BackhaulLine)) {
+	p.backhaulHandler = handler
 }
 
 func (p *LogParser) SetExtractors(extractors []Extractor) {
@@ -629,7 +660,7 @@ func (p *LogParser) SetExtractors(extractors []Extractor) {
 }
 
 func (p *LogParser) SetWiFiClientExtractorEnabled(enabled bool) {
-	p.wifiClientExtractorOn = enabled
+	p.wifiClientExtractorOn.Store(enabled)
 }
 
 func (p *LogParser) SetSilentReset(enabled bool) {
@@ -760,10 +791,18 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 			}
 		}
 
+		if p.backhaulHandler != nil {
+			if signal := ParseBackhaulLine(parsed); signal != nil {
+				p.backhaulHandler(*signal)
+
+				continue
+			}
+		}
+
 		var extracted *ExtractedEvent
 
 		for _, extractor := range p.extractors {
-			if !p.wifiClientExtractorOn && isWiFiClientExtractor(extractor) {
+			if !p.wifiClientExtractorOn.Load() && isWiFiClientExtractor(extractor) {
 				continue
 			}
 

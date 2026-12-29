@@ -34,6 +34,7 @@ const DefaultReconnectWindow = 5 * time.Minute
 
 const (
 	listDeadline     = 20 * time.Second
+	memberListBudget = 10 * time.Second
 	establishTimeout = 15 * time.Second
 	establishWorkers = 4
 	heartbeatWorkers = 16
@@ -55,6 +56,19 @@ type Config struct {
 	Logger            *slog.Logger
 	Parent            context.Context
 	ActivationPoke    func()
+	Now               func() time.Time
+}
+
+type EnumerationResult struct {
+	Members []enumeration.Member
+	Skipped int
+	At      time.Time
+	Epoch   uint64
+	Err     error
+}
+
+type detailedEnumerator interface {
+	ListWithDetails(context.Context) (enumeration.ListResult, error)
 }
 
 type sessionEstablisher interface {
@@ -64,6 +78,7 @@ type sessionEstablisher interface {
 // Coordinator owns the persistent-RCI socket bindings and their reconciliation
 // with the encrypted credential state.
 type Coordinator struct {
+	memberMu            sync.Mutex
 	registry            *registry.Registry
 	store               *state.Store
 	runtimeRoot         string
@@ -79,7 +94,6 @@ type Coordinator struct {
 	tickDone            chan struct{}
 	poke                chan struct{}
 	enumerationRequest  chan struct{}
-	activeCancel        context.CancelFunc
 	establishSem        chan struct{}
 	heartbeatEvery      time.Duration
 	reconnectEvery      time.Duration
@@ -87,7 +101,16 @@ type Coordinator struct {
 	reconciler          *rcisessionsocket.Reconciler
 	logger              *slog.Logger
 	activation          atomic.Pointer[activationSnapshot]
+	loopTurns           atomic.Uint64
 	activationPoke      func()
+	onEnumeration       func(EnumerationResult)
+	now                 func() time.Time
+	lastMemberRead      time.Time
+	lastMembers         []enumeration.Member
+	lastMembersEpoch    uint64
+	hasLastMembers      bool
+	pendingMemberRead   bool
+	pendingMemberEpoch  uint64
 	mu                  sync.Mutex
 	establishmentWG     sync.WaitGroup
 }
@@ -122,6 +145,10 @@ func New(cfg Config) *Coordinator {
 		cfg.Logger = slog.New(slog.DiscardHandler)
 	}
 
+	if cfg.Now == nil {
+		cfg.Now = time.Now
+	}
+
 	lifetime, cancel := context.WithCancel(parent)
 
 	var enumerator rcisession.Enumerator
@@ -152,6 +179,7 @@ func New(cfg Config) *Coordinator {
 		reconciler:         cfg.Reconciler,
 		logger:             cfg.Logger,
 		activationPoke:     cfg.ActivationPoke,
+		now:                cfg.Now,
 	}
 
 	if cfg.Service != nil {
@@ -167,17 +195,51 @@ func (c *Coordinator) Service() *rcisession.Service {
 	return c.service
 }
 
+func (c *Coordinator) nowTime() time.Time {
+	if c.now == nil {
+		return time.Now()
+	}
+
+	return c.now()
+}
+
+func (c *Coordinator) SetEnumerationObserver(observer func(EnumerationResult)) {
+	c.onEnumeration = observer
+}
+
+// SnapshotMembers returns the last good list only when it belongs to epoch.
+func (c *Coordinator) SnapshotMembers(epoch uint64) []enumeration.Member {
+	c.memberMu.Lock()
+
+	defer c.memberMu.Unlock()
+
+	if c.lastMembersEpoch != epoch || !c.hasLastMembers {
+		return nil
+	}
+
+	members := make([]enumeration.Member, len(c.lastMembers))
+
+	copy(members, c.lastMembers)
+
+	return members
+}
+
 // Start launches the reconcile loop and requests an immediate tick. Call it once.
 func (c *Coordinator) Start() {
 	c.tickDone = make(chan struct{})
 
-	if c.service != nil && c.reconciler != nil {
-		c.reconcileSockets(false)
-	}
+	c.Prepare()
 
 	go c.loop()
 
 	c.Poke()
+}
+
+// Prepare reconciles socket bindings and the activation snapshot without starting session work.
+func (c *Coordinator) Prepare() {
+	if c.service != nil && c.reconciler != nil {
+		c.reconcileSockets(false)
+	}
 }
 
 func (c *Coordinator) onServiceMutation() {
@@ -197,22 +259,21 @@ func (c *Coordinator) loop() {
 	defer reconnectTimer.Stop()
 
 	for {
+		c.loopTurns.Add(1)
+
 		select {
 		case <-c.lifetime.Done():
 			return
 		case <-ticker.C:
 			c.tick()
 		case <-c.poke:
-			if c.enumerator != nil {
-				c.enumerator.Invalidate()
-			}
-
 			c.tick()
 		case <-c.enumerationRequest:
 			c.enumerationTick()
+			resetTimer(reconnectTimer, c.nextReconnectDelay())
 		case <-reconnectTimer.C:
 			c.reconnectTick()
-			reconnectTimer.Reset(c.reconnectEvery)
+			resetTimer(reconnectTimer, c.nextReconnectDelay())
 		}
 	}
 }
@@ -222,18 +283,10 @@ func (c *Coordinator) Poke() {
 		return
 	}
 
-	c.mu.Lock()
-
-	if c.activeCancel != nil {
-		c.activeCancel()
-	}
-
 	select {
 	case c.poke <- struct{}{}:
 	default:
 	}
-
-	c.mu.Unlock()
 }
 
 // RequestEnumeration schedules one serialized member-list read without starting a heartbeat pass.
@@ -255,18 +308,8 @@ func (c *Coordinator) tick() {
 		c.service.DetectAuthMode(tickContext)
 	}
 
-	c.mu.Lock()
-
-	c.activeCancel = cancel
-
-	c.mu.Unlock()
 	c.reconcileSessions(tickContext)
 	cancel()
-	c.mu.Lock()
-
-	c.activeCancel = nil
-
-	c.mu.Unlock()
 }
 
 func (c *Coordinator) reconcileSessions(ctx context.Context) {
@@ -275,7 +318,22 @@ func (c *Coordinator) reconcileSessions(ctx context.Context) {
 }
 
 func (c *Coordinator) reconnectTick() {
-	if c.manager == nil || c.enumerator == nil || !c.manager.ReconnectDue(c.reconnectWindow) {
+	if c.manager == nil || c.enumerator == nil {
+		return
+	}
+
+	c.memberMu.Lock()
+
+	pending := c.pendingMemberRead && c.pendingMemberEpoch == c.service.ControllerEpoch() &&
+		(c.lastMemberRead.IsZero() || c.nowTime().Sub(c.lastMemberRead) >= memberListBudget)
+
+	if pending {
+		c.pendingMemberRead = false
+	}
+
+	c.memberMu.Unlock()
+
+	if !pending && !c.manager.ReconnectDue(c.reconnectWindow) {
 		return
 	}
 
@@ -283,8 +341,7 @@ func (c *Coordinator) reconnectTick() {
 
 	defer cancel()
 
-	c.enumerator.Invalidate()
-	c.reconcileMembers(ctx)
+	c.reconcileFreshMembers(ctx)
 }
 
 func (c *Coordinator) enumerationTick() {
@@ -296,37 +353,179 @@ func (c *Coordinator) enumerationTick() {
 
 	defer cancel()
 
-	c.enumerator.Invalidate()
-	c.reconcileMembers(ctx)
+	c.reconcileFreshMembers(ctx)
 }
 
 func (c *Coordinator) reconcileMembers(ctx context.Context) {
+	c.reconcileMembersWithRefresh(ctx, false)
+}
+
+func (c *Coordinator) reconcileFreshMembers(ctx context.Context) {
+	c.reconcileMembersWithRefresh(ctx, true)
+}
+
+func (c *Coordinator) reconcileMembersWithRefresh(ctx context.Context, refresh bool) {
 	controller := c.service.CaptureController()
 
-	if controller.Active {
-		// show mws member is a controller-only command: learn the device facts first, and enumerate only on a router
-		// whose firmware has the mws component.
-		c.service.LearnDeviceFacts(ctx)
+	if !controller.Active {
+		c.memberMu.Lock()
+
+		c.pendingMemberRead = false
+		c.pendingMemberEpoch = 0
+
+		c.memberMu.Unlock()
+
+		return
 	}
 
-	if controller.Active && c.service.ControllerOnlyAllowed() {
+	// show mws member is a controller-only command: learn the device facts first, and enumerate only on a router
+	// whose firmware has the mws component.
+	c.service.LearnDeviceFacts(ctx)
+
+	if c.service.ControllerOnlyAllowed() {
+		c.memberMu.Lock()
+
+		epochChanged := c.lastMembersEpoch != controller.Epoch
+
+		if epochChanged {
+			c.lastMemberRead = time.Time{}
+			c.lastMembers = nil
+			c.lastMembersEpoch = controller.Epoch
+			c.hasLastMembers = false
+			c.pendingMemberRead = false
+		}
+
+		limited := !c.lastMemberRead.IsZero() && c.nowTime().Sub(c.lastMemberRead) < memberListBudget
+		cached := append([]enumeration.Member(nil), c.lastMembers...)
+
+		if limited && refresh {
+			c.pendingMemberRead = true
+			c.pendingMemberEpoch = controller.Epoch
+		}
+
+		c.memberMu.Unlock()
+
+		if limited {
+			c.startEstablishments(ctx, cached)
+
+			return
+		}
+
+		if refresh || epochChanged {
+			c.enumerator.Invalidate()
+		}
+
 		listContext, cancel := context.WithTimeout(ctx, listDeadline)
-		members, err := c.enumerator.List(listContext)
+		members, skipped, fresh, err := c.listMembers(listContext)
 
 		cancel()
 
+		if fresh {
+			c.memberMu.Lock()
+
+			c.lastMemberRead = c.nowTime()
+
+			if c.pendingMemberEpoch == controller.Epoch {
+				c.pendingMemberRead = false
+			}
+
+			c.memberMu.Unlock()
+		}
+
 		if err == nil && ctx.Err() == nil && c.service.ControllerEpoch() == controller.Epoch {
+			c.memberMu.Lock()
+
+			c.lastMembers = append([]enumeration.Member(nil), members...)
+			c.lastMembersEpoch = controller.Epoch
+			c.hasLastMembers = true
+
+			c.memberMu.Unlock()
+
 			c.manager.ApplyEnumeration(members)
+
+			if fresh && c.onEnumeration != nil {
+				c.onEnumeration(EnumerationResult{Members: members, Skipped: skipped, At: c.nowTime(), Epoch: controller.Epoch})
+			}
+
 			c.startEstablishments(ctx, members)
 		} else if err != nil {
+			if fresh && ctx.Err() == nil && c.service.ControllerEpoch() == controller.Epoch && c.onEnumeration != nil {
+				c.onEnumeration(EnumerationResult{At: c.nowTime(), Epoch: controller.Epoch, Err: err})
+			}
+
 			var controllerError enumeration.ControllerHTTPError
 
 			if errors.As(err, &controllerError) {
 				c.service.InvalidateController(controllerError.Epoch)
 			}
+
+			c.startEstablishments(ctx, cached)
 		}
 	}
 
+}
+
+func (c *Coordinator) nextReconnectDelay() time.Duration {
+	c.memberMu.Lock()
+
+	defer c.memberMu.Unlock()
+
+	if !c.pendingMemberRead {
+		return max(c.reconnectEvery, minimumReconnectDelay)
+	}
+
+	if c.service == nil {
+		c.pendingMemberRead = false
+		c.pendingMemberEpoch = 0
+
+		return max(c.reconnectEvery, minimumReconnectDelay)
+	}
+
+	controller := c.service.CaptureController()
+
+	if !controller.Active || controller.Epoch != c.pendingMemberEpoch {
+		c.pendingMemberRead = false
+		c.pendingMemberEpoch = 0
+
+		return max(c.reconnectEvery, minimumReconnectDelay)
+	}
+
+	if c.lastMemberRead.IsZero() {
+		return minimumReconnectDelay
+	}
+
+	remaining := memberListBudget - c.nowTime().Sub(c.lastMemberRead)
+
+	if remaining < minimumReconnectDelay {
+		return minimumReconnectDelay
+	}
+
+	return remaining
+}
+
+const minimumReconnectDelay = 100 * time.Millisecond
+
+func resetTimer(timer *time.Timer, duration time.Duration) {
+	if !timer.Stop() {
+		select {
+		case <-timer.C:
+		default:
+		}
+	}
+
+	timer.Reset(duration)
+}
+
+func (c *Coordinator) listMembers(ctx context.Context) ([]enumeration.Member, int, bool, error) {
+	if detailed, ok := c.enumerator.(detailedEnumerator); ok {
+		result, err := detailed.ListWithDetails(ctx)
+
+		return result.Members, result.Skipped, result.Fresh, err
+	}
+
+	members, err := c.enumerator.List(ctx)
+
+	return members, 0, true, err
 }
 
 func (c *Coordinator) heartbeatSessions(ctx context.Context) {

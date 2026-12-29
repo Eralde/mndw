@@ -678,6 +678,9 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		store:              store,
 		logger:             logger,
 		startedAt:          time.Now(),
+		startSession:       access.session.start,
+		requestEnumeration: access.session.requestEnumeration,
+		snapshotMembers:    access.session.snapshotMembers,
 	}
 
 	cleanup.push("events", func(context.Context) error {
@@ -844,7 +847,7 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 		Plugins:      func() []diagnostics.Plugin { return diagnosticsPlugins(core.reg, core.runtime) },
 	}).Register(accessMux)
 
-	session := assembleRCISession(core, accessMux, reconcileBackends(core))
+	session := assembleRCISession(core, accessMux, reconcileBackends(core), true)
 	telemetry := assembleTelemetry(core, accessMux, session)
 	clientLinks := assembleClientLinks(core, accessMux, session)
 

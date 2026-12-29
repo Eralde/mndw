@@ -36,12 +36,13 @@ type TrackerOutput struct {
 }
 
 type Tracker struct {
-	mu          sync.Mutex
-	now         func() time.Time
-	nodes       map[string]*trackedNode
-	initialized bool
-	resetAt     time.Time
-	lastRead    time.Time
+	mu              sync.Mutex
+	now             func() time.Time
+	nodes           map[string]*trackedNode
+	pendingSessions map[string]SessionSignal
+	initialized     bool
+	resetAt         time.Time
+	lastRead        time.Time
 }
 
 type trackedNode struct {
@@ -91,18 +92,68 @@ func NewTracker(config TrackerConfig) *Tracker {
 		now = time.Now
 	}
 
-	return &Tracker{now: now, nodes: make(map[string]*trackedNode)}
+	return &Tracker{now: now, nodes: make(map[string]*trackedNode), pendingSessions: make(map[string]SessionSignal)}
 }
 
 func (t *Tracker) Reset() {
+	t.ResetAt(t.now())
+}
+
+func (t *Tracker) ResetAt(at time.Time) {
 	t.mu.Lock()
 
 	defer t.mu.Unlock()
 
 	t.nodes = make(map[string]*trackedNode)
+	t.pendingSessions = make(map[string]SessionSignal)
 	t.initialized = false
-	t.resetAt = t.now()
+
+	if at.IsZero() {
+		at = t.now()
+	}
+
+	t.resetAt = at
 	t.lastRead = time.Time{}
+}
+
+// DisableAt publishes every active session-down as disabled, ready for a caller to reset the tracker next.
+func (t *Tracker) DisableAt(at time.Time, sessions []SessionSignal) TrackerOutput {
+	t.mu.Lock()
+
+	defer t.mu.Unlock()
+
+	now := t.now()
+
+	if at.IsZero() {
+		at = now
+	}
+
+	var output TrackerOutput
+
+	for _, session := range sessions {
+		if session.To != "live" {
+			continue
+		}
+
+		node := t.nodes[session.CID]
+
+		if node == nil {
+			node = &trackedNode{member: Member{CID: session.CID, MAC: session.MAC, Name: session.Name}, confirmed: true}
+			t.nodes[session.CID] = node
+		}
+
+		node.hadSession = true
+	}
+
+	for _, node := range t.nodes {
+		if node.hadSession && !node.sessionDown {
+			node.sessionLoss = &trackerSessionLoss{at: at, deadline: now, reason: "disabled"}
+
+			node.expire(now, &output)
+		}
+	}
+
+	return output
 }
 
 func (t *Tracker) ApplyBackhaul(signal BackhaulSignal) TrackerOutput {
@@ -168,49 +219,57 @@ func (t *Tracker) ApplySession(signal SessionSignal) TrackerOutput {
 		node := t.nodes[signal.CID]
 
 		if node == nil {
-			return
-		}
-
-		if signal.To == "live" {
-			node.returned(at, now, nil, output)
-
-			switch {
-			case node.sessionDown, node.added && !node.hadSession:
-				node.identity(contractEvents.TopicMWSSessionUp, at, "", output)
-			case !node.confirmed:
-				node.sessionUpAt = at
+			if signal.To == "live" || signal.From == "live" {
+				t.pendingSessions[signal.CID] = signal
 			}
 
-			node.sessionLoss, node.sessionDown, node.hadSession = nil, false, true
-
 			return
 		}
 
-		if signal.From != "live" {
-			return
-		}
-
-		node.hadSession = true
-		node.sessionLoss = &trackerSessionLoss{at: at, deadline: now, reason: signal.Reason}
-
-		switch signal.Reason {
-		case "disabled":
-			// Controller loss is followed by Reset; retain disabled briefly so an already queued Tick cannot publish it.
-			// A feature toggle leaves the session down for the same short delay.
-			node.sessionLoss.deadline = now.Add(trackerSessionDelay)
-		case "auth":
-			node.sessionLoss.deadline = now.Add(trackerAuthDelay)
-		case "unreachable":
-			// The member list that ended this session may also be the first one without the node.
-			node.sessionLoss.deadline = now.Add(trackerSessionDelay)
-
-			node.unreachable(at, now)
-		case "restart":
-			node.expire(now, output)
-			node.suspect(at, now, nil)
-			node.disconnect(at, output)
-		}
+		t.applySession(node, signal, at, now, output)
 	})
+}
+
+func (t *Tracker) applySession(node *trackedNode, signal SessionSignal, at, now time.Time, output *TrackerOutput) {
+	if signal.To == "live" {
+		node.returned(at, now, nil, output)
+
+		switch {
+		case node.sessionDown, node.added && !node.hadSession:
+			node.identity(contractEvents.TopicMWSSessionUp, at, "", output)
+		case !node.confirmed:
+			node.sessionUpAt = at
+		}
+
+		node.sessionLoss, node.sessionDown, node.hadSession = nil, false, true
+
+		return
+	}
+
+	if signal.From != "live" {
+		return
+	}
+
+	node.hadSession = true
+	node.sessionLoss = &trackerSessionLoss{at: at, deadline: now, reason: signal.Reason}
+
+	switch signal.Reason {
+	case "disabled":
+		// Controller loss is followed by Reset; retain disabled briefly so an already queued Tick cannot publish it.
+		// A feature toggle leaves the session down for the same short delay.
+		node.sessionLoss.deadline = now.Add(trackerSessionDelay)
+	case "auth":
+		node.sessionLoss.deadline = now.Add(trackerAuthDelay)
+	case "unreachable":
+		// The member list that ended this session may also be the first one without the node.
+		node.sessionLoss.deadline = now.Add(trackerSessionDelay)
+
+		node.unreachable(at, now)
+	case "restart":
+		node.expire(now, output)
+		node.suspect(at, now, nil)
+		node.disconnect(at, output)
+	}
 }
 
 func (t *Tracker) ApplyMembers(signal MembersSignal) TrackerOutput {
@@ -241,6 +300,10 @@ func (t *Tracker) ApplyMembers(signal MembersSignal) TrackerOutput {
 
 			node.update(member)
 
+			if initial && !node.confirmed {
+				node.confirmed = true
+			}
+
 			if !node.confirmed && now.Sub(node.listedAt) >= trackerListInterval {
 				node.confirmed, node.added = true, true
 
@@ -253,6 +316,11 @@ func (t *Tracker) ApplyMembers(signal MembersSignal) TrackerOutput {
 
 			node.absentAt = time.Time{}
 
+			if pending, ok := t.pendingSessions[member.CID]; ok {
+				t.applySession(node, pending, pending.At, now, output)
+				delete(t.pendingSessions, member.CID)
+			}
+
 			switch {
 			case !node.confirmed:
 			case memberGone(member):
@@ -263,6 +331,14 @@ func (t *Tracker) ApplyMembers(signal MembersSignal) TrackerOutput {
 				node.observeUptime(member.SystemUptime, at, now, output)
 			case node.down && member.Link != "":
 				node.connect(at, nil, output)
+			}
+		}
+
+		if signal.Skipped == 0 {
+			for cid := range t.pendingSessions {
+				if !seen[cid] {
+					delete(t.pendingSessions, cid)
+				}
 			}
 		}
 

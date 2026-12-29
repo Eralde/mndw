@@ -16,6 +16,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"mndwd/internal/backend"
@@ -347,6 +348,7 @@ func TestRequestEnumerationReadsWithoutHeartbeatOrCanceling(t *testing.T) {
 	}
 
 	var heartbeatRequests atomic.Int32
+	readObserved := make(chan struct{}, 8)
 	client := &http.Client{Transport: testCoordinatorRoundTripper(func(*http.Request) (*http.Response, error) {
 		heartbeatRequests.Add(1)
 
@@ -362,7 +364,17 @@ func TestRequestEnumerationReadsWithoutHeartbeatOrCanceling(t *testing.T) {
 		Manager:    manager,
 		Enumerator: enumerator,
 	})
-	assembly := New(Config{Service: service, Heartbeat: heartbeat.Probe{Timeout: time.Second}, ReconnectInterval: time.Hour})
+	base := time.Unix(100, 0)
+	var clock atomic.Int64
+
+	clock.Store(base.UnixNano())
+
+	assembly := New(Config{
+		Service: service, Heartbeat: heartbeat.Probe{Timeout: time.Second}, ReconnectInterval: time.Hour,
+		Now: func() time.Time { return time.Unix(0, clock.Load()) },
+	})
+
+	assembly.SetEnumerationObserver(func(EnumerationResult) { readObserved <- struct{}{} })
 
 	assembly.Start()
 
@@ -378,6 +390,15 @@ func TestRequestEnumerationReadsWithoutHeartbeatOrCanceling(t *testing.T) {
 
 	close(source.releaseFirst)
 
+	select {
+	case <-readObserved:
+	case <-time.After(time.Second):
+		t.Fatal("first member list did not finish")
+	}
+
+	clock.Store(base.Add(10 * time.Second).UnixNano())
+	assembly.RequestEnumeration()
+
 	second := waitForCoordinatorRead(t, source)
 
 	if second.number != 2 {
@@ -388,6 +409,8 @@ func TestRequestEnumerationReadsWithoutHeartbeatOrCanceling(t *testing.T) {
 		t.Fatalf("heartbeats before request read 2 = %d, want 1 from initial tick", got)
 	}
 
+	clock.Store(base.Add(20 * time.Second).UnixNano())
+
 	assembly.RequestEnumeration()
 
 	if err := second.ctx.Err(); err != nil {
@@ -395,6 +418,15 @@ func TestRequestEnumerationReadsWithoutHeartbeatOrCanceling(t *testing.T) {
 	}
 
 	close(source.releaseSecond)
+
+	select {
+	case <-readObserved:
+	case <-time.After(time.Second):
+		t.Fatal("second member list did not finish")
+	}
+
+	clock.Store(base.Add(30 * time.Second).UnixNano())
+	assembly.RequestEnumeration()
 
 	third := waitForCoordinatorRead(t, source)
 
@@ -411,18 +443,81 @@ func TestRequestEnumerationReadsWithoutHeartbeatOrCanceling(t *testing.T) {
 	}
 }
 
-func TestPokeCancelsAnInProgressEnumerationWithoutWaiting(t *testing.T) {
+func TestReconcileMembersReportsFreshListAfterApplyBeforeEstablishments(t *testing.T) {
+	member := reconnectTestMember("node", "192.0.2.1")
+	enumerator := &detailedHookEnumerator{result: enumeration.ListResult{Members: []enumeration.Member{member}, Skipped: 1, Fresh: true}}
+	service := newCoordinatorService(t, rcisession.ServiceConfig{
+		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
+		Enumerator: enumerator,
+	})
+	establisher := &reconnectTestEstablisher{baseURL: "https://node.keenetic.io", client: &http.Client{}}
+	observed := make(chan EnumerationResult, 1)
+	assembly := New(Config{Service: service})
+
+	assembly.SetEnumerationObserver(func(result EnumerationResult) {
+		if got := service.SessionManager().Snapshot().Member("node").Identity; got != "node" {
+			t.Errorf("member was not applied before callback: identity=%q", got)
+		}
+
+		if got := establisher.calls.Load(); got != 0 {
+			t.Errorf("establishments started before list callback: calls=%d", got)
+		}
+
+		observed <- result
+	})
+
+	assembly.establisher = establisher
+
+	assembly.reconcileMembers(context.Background())
+
+	select {
+	case result := <-observed:
+		if result.Skipped != 1 || len(result.Members) != 1 || result.Members[0].Identity != "node" || result.Err != nil {
+			t.Fatalf("enumeration callback = %#v, want fresh partial list with skipped count", result)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("fresh member list did not reach its callback")
+	}
+
+	assembly.Close()
+}
+
+func TestReconcileMembersDoesNotReportCachedListAsFresh(t *testing.T) {
+	enumerator := &detailedHookEnumerator{result: enumeration.ListResult{Fresh: false}}
+	service := newCoordinatorService(t, rcisession.ServiceConfig{
+		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
+		Enumerator: enumerator,
+	})
+	assembly := New(Config{Service: service})
+
+	defer assembly.Close()
+
+	reported := false
+
+	assembly.SetEnumerationObserver(func(EnumerationResult) { reported = true })
+	assembly.reconcileMembers(context.Background())
+
+	if reported {
+		t.Fatal("cached member list was reported as fresh")
+	}
+}
+
+func TestPokeDoesNotCancelAnInProgressEnumeration(t *testing.T) {
 	source := &cancelableEnumerationSource{
 		firstReadStarted:  make(chan context.Context, 1),
 		secondReadStarted: make(chan struct{}, 1),
 		thirdReadStarted:  make(chan struct{}, 1),
+		firstReadRelease:  make(chan struct{}),
 	}
 	enumerator := enumeration.NewCache(source, time.Hour, time.Now)
 	service := newCoordinatorService(t, rcisession.ServiceConfig{
 		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
 		Enumerator: enumerator,
 	})
+	readFinished := make(chan struct{}, 1)
 	assembly := New(Config{Service: service, ReconnectInterval: time.Hour})
+
+	assembly.SetEnumerationObserver(func(EnumerationResult) { readFinished <- struct{}{} })
 
 	assembly.Start()
 
@@ -442,24 +537,210 @@ func TestPokeCancelsAnInProgressEnumerationWithoutWaiting(t *testing.T) {
 		t.Fatal("Poke() waited for the in-progress member read")
 	}
 
-	if err := readContext.Err(); err != context.Canceled {
-		t.Fatalf("in-progress member read error = %v, want context.Canceled", err)
+	if err := readContext.Err(); err != nil {
+		t.Fatalf("in-progress member read error = %v, want it to remain active", err)
 	}
 
+	close(source.firstReadRelease)
+
 	select {
-	case <-source.secondReadStarted:
+	case <-readFinished:
 	case <-time.After(time.Second):
-		t.Fatal("queued poke did not start a fresh member read")
+		t.Fatal("initial member read did not finish")
+	}
+}
+
+func TestRateLimitedMemberRequestRunsWhenBudgetExpiresAndEpochClearsCache(t *testing.T) {
+	base := time.Unix(100, 0)
+	var now atomic.Int64
+
+	now.Store(base.UnixNano())
+
+	enumerator := &reconnectTestEnumerator{members: []enumeration.Member{reconnectTestMember("node", "192.0.2.1")}}
+	service := newCoordinatorService(t, rcisession.ServiceConfig{
+		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
+		Enumerator: enumerator,
+	})
+	assembly := New(Config{Service: service, ReconnectInterval: time.Hour, Now: func() time.Time { return time.Unix(0, now.Load()) }})
+
+	defer assembly.Close()
+
+	assembly.reconcileMembers(context.Background())
+
+	epoch := service.ControllerEpoch()
+
+	if got := len(assembly.SnapshotMembers(epoch)); got != 1 {
+		t.Fatalf("cached members = %d, want 1", got)
 	}
 
-	waitForCoordinatorIdle(t, assembly)
+	now.Store(base.Add(5 * time.Second).UnixNano())
+	assembly.reconcileFreshMembers(context.Background())
 
-	assembly.Poke()
+	if got := enumerator.lists.Load(); got != 1 {
+		t.Fatalf("member lists before 10 s budget = %d, want 1", got)
+	}
+
+	now.Store(base.Add(10 * time.Second).UnixNano())
+	assembly.reconnectTick()
+
+	if got := enumerator.lists.Load(); got != 2 {
+		t.Fatalf("deferred member lists at 10 s = %d, want 2", got)
+	}
+
+	if got := len(assembly.SnapshotMembers(epoch)); got != 1 {
+		t.Fatalf("same-epoch cached members = %d, want 1", got)
+	}
+
+	service.InvalidateController(epoch)
+
+	if got := assembly.SnapshotMembers(service.ControllerEpoch()); len(got) != 0 {
+		t.Fatalf("new-epoch cached members = %#v, want none", got)
+	}
+
+	if _, err := service.SaveController(context.Background(), coordinatorValidControllerTester{}, "replacement"); err != nil {
+		t.Fatal(err)
+	}
+
+	assembly.reconcileMembers(context.Background())
+
+	if got := enumerator.lists.Load(); got != 3 {
+		t.Fatalf("new-epoch member lists = %d, want a fresh read after invalidation", got)
+	}
+}
+
+func TestPendingMemberRequestDoesNotSpinWhenFeaturesAreOff(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		service := newCoordinatorService(t, rcisession.ServiceConfig{
+			Store:          &assemblySessionStore{},
+			Enumerator:     &reconnectTestEnumerator{members: []enumeration.Member{reconnectTestMember("node", "192.0.2.1")}},
+			Manager:        sessionmanager.New(sessionmanager.Options{}),
+			EnabledStore:   &coordinatorEnabledStore{enabled: true, set: true},
+			AuthModeSource: &coordinatorAuthModeSource{mode: rcisession.AuthModeNone},
+		})
+		assembly := New(Config{Service: service, HeartbeatInterval: time.Hour, ReconnectInterval: time.Second})
+
+		defer assembly.Close()
+
+		epoch := service.ControllerEpoch()
+
+		assembly.memberMu.Lock()
+
+		assembly.pendingMemberRead = true
+		assembly.pendingMemberEpoch = epoch
+		assembly.lastMemberRead = time.Now().Add(-memberListBudget)
+
+		assembly.memberMu.Unlock()
+
+		if _, err := service.SetTokenlessEnabled(context.Background(), nil, false); err != nil {
+			t.Fatalf("SetTokenlessEnabled(false): %v", err)
+		}
+
+		assembly.Start()
+		time.Sleep(2 * time.Second)
+		synctest.Wait()
+
+		assembly.memberMu.Lock()
+
+		pending := assembly.pendingMemberRead
+
+		assembly.memberMu.Unlock()
+
+		if pending {
+			t.Fatal("inactive controller kept its old pending member request")
+		}
+
+		if turns := assembly.loopTurns.Load(); turns > 5 {
+			t.Fatalf("coordinator loop turns in 2 virtual seconds = %d; want at most 5", turns)
+		} else {
+			t.Logf("coordinator loop turns in 2 virtual seconds = %d", turns)
+		}
+	})
+}
+
+type coordinatorValidControllerTester struct{}
+
+func (coordinatorValidControllerTester) Test(context.Context, string) (rcisession.ControllerVerdict, error) {
+	return rcisession.ControllerValid, nil
+}
+
+func TestEnumerationObserverIgnoresOldEpochAndReceivesFreshFailure(t *testing.T) {
+	member := reconnectTestMember("node", "192.0.2.1")
+	var service *rcisession.Service
+	oldEpochCalls := 0
+	oldEpochEnumerator := &detailedHookEnumerator{
+		result: enumeration.ListResult{Members: []enumeration.Member{member}, Fresh: true},
+		onList: func() { service.InvalidateController(service.ControllerEpoch()) },
+	}
+	service = newCoordinatorService(t, rcisession.ServiceConfig{
+		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
+		Enumerator: oldEpochEnumerator,
+	})
+
+	assembly := New(Config{Service: service})
+
+	assembly.SetEnumerationObserver(func(EnumerationResult) { oldEpochCalls++ })
+	assembly.reconcileMembers(context.Background())
+	assembly.Close()
+
+	if oldEpochCalls != 0 || len(service.SessionManager().Snapshot().Members) != 0 {
+		t.Fatalf("old-epoch list callbacks=%d manager=%#v, want no apply or callback", oldEpochCalls, service.SessionManager().Snapshot())
+	}
+
+	failure := errors.New("member list unavailable")
+	failedService := newCoordinatorService(t, rcisession.ServiceConfig{
+		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
+		Enumerator: &detailedHookEnumerator{result: enumeration.ListResult{Fresh: true}, err: failure},
+	})
+	observed := make(chan EnumerationResult, 1)
+	failedAssembly := New(Config{Service: failedService})
+
+	failedAssembly.SetEnumerationObserver(func(result EnumerationResult) { observed <- result })
+	failedAssembly.reconcileMembers(context.Background())
+	failedAssembly.Close()
 
 	select {
-	case <-source.thirdReadStarted:
+	case result := <-observed:
+		if !errors.Is(result.Err, failure) {
+			t.Fatalf("fresh failure result error = %v, want %v", result.Err, failure)
+		}
 	case <-time.After(time.Second):
-		t.Fatal("second poke did not start a third member read")
+		t.Fatal("fresh failed member list did not reach observer")
+	}
+}
+
+func TestFreshEnumerationBudgetLimitsPokeAndReconnectTriggersTogether(t *testing.T) {
+	base := time.Unix(100, 0)
+	var clock atomic.Int64
+
+	clock.Store(base.UnixNano())
+
+	enumerator := &reconnectTestEnumerator{}
+	service := newCoordinatorService(t, rcisession.ServiceConfig{
+		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
+		Enumerator: enumerator,
+	})
+	assembly := New(Config{Service: service, Now: func() time.Time { return time.Unix(0, clock.Load()) }})
+
+	defer assembly.Close()
+
+	assembly.reconcileFreshMembers(context.Background())
+
+	if got := enumerator.lists.Load(); got != 1 {
+		t.Fatalf("initial member-list requests = %d, want 1", got)
+	}
+
+	clock.Store(base.Add(9 * time.Second).UnixNano())
+	assembly.reconcileFreshMembers(context.Background())
+
+	if got := enumerator.lists.Load(); got != 1 {
+		t.Fatalf("member-list requests before 10 s = %d, want 1", got)
+	}
+
+	clock.Store(base.Add(10 * time.Second).UnixNano())
+	assembly.reconcileFreshMembers(context.Background())
+
+	if got := enumerator.lists.Load(); got != 2 {
+		t.Fatalf("member-list requests at 10 s = %d, want 2", got)
 	}
 }
 
@@ -475,11 +756,17 @@ func TestReconnectPassSeesOfflineMemberReturnWithoutHeartbeats(t *testing.T) {
 		reconnectTestMember("peer", "192.0.2.2"),
 	}}
 	establisher := &reconnectTestEstablisher{baseURL: "https://node.keenetic.io", client: client}
-	assembly, service := newReconnectCoordinator(t, 20*time.Millisecond, enumerator, establisher)
+	base := time.Unix(100, 0)
+	var clock atomic.Int64
+
+	clock.Store(base.UnixNano())
+
+	assembly, service := newReconnectCoordinator(t, time.Hour, enumerator, establisher, func() time.Time {
+		return time.Unix(0, clock.Load())
+	})
 
 	waitForMemberState(t, service, "node", sessionmanager.StateLive, "initial node session did not become live")
 	waitForMemberState(t, service, "peer", sessionmanager.StateLive, "peer session did not become live")
-	waitForCoordinatorIdle(t, assembly)
 
 	heartbeatBaseline := heartbeatRequests.Load()
 
@@ -487,16 +774,21 @@ func TestReconnectPassSeesOfflineMemberReturnWithoutHeartbeats(t *testing.T) {
 		reconnectTestMember("node", ""),
 		reconnectTestMember("peer", "192.0.2.2"),
 	})
+	clock.Store(base.Add(10 * time.Second).UnixNano())
 	assembly.Poke()
 	waitForMemberState(t, service, "node", sessionmanager.StateOffline, "offline enumeration did not retire the live session")
 	waitForHeartbeatCount(t, &heartbeatRequests, heartbeatBaseline+1)
-	waitForCoordinatorIdle(t, assembly)
 
 	heartbeatBaseline = heartbeatRequests.Load()
 	listCount := enumerator.lists.Load()
 	establishmentBaseline := establisher.calls.Load()
 
-	waitForListCount(t, enumerator, listCount+3)
+	for index := 1; index <= 3; index++ {
+		clock.Store(base.Add(time.Duration(10*(index+1)) * time.Second).UnixNano())
+		assembly.RequestEnumeration()
+		waitForListCount(t, enumerator, listCount+int32(index))
+	}
+
 	waitForMemberState(t, service, "peer", sessionmanager.StateLive, "peer session did not stay live through reconnect passes")
 
 	if got := heartbeatRequests.Load(); got != heartbeatBaseline {
@@ -511,6 +803,8 @@ func TestReconnectPassSeesOfflineMemberReturnWithoutHeartbeats(t *testing.T) {
 		reconnectTestMember("node", "192.0.2.3"),
 		reconnectTestMember("peer", "192.0.2.2"),
 	})
+	clock.Store(base.Add(50 * time.Second).UnixNano())
+	assembly.RequestEnumeration()
 	waitForMemberState(t, service, "node", sessionmanager.StateLive, "reconnect pass did not establish the returned member")
 	waitForMemberState(t, service, "peer", sessionmanager.StateLive, "peer session was not retained")
 
@@ -683,20 +977,26 @@ func TestCanceledTickReleasesUnclaimedHeartbeatReservations(t *testing.T) {
 	}
 }
 
-func newReconnectCoordinator(t *testing.T, reconnectInterval time.Duration, enumerator *reconnectTestEnumerator, fakeEstablisher *reconnectTestEstablisher) (*Coordinator, *rcisession.Service) {
+func newReconnectCoordinator(t *testing.T, reconnectInterval time.Duration, enumerator *reconnectTestEnumerator, fakeEstablisher *reconnectTestEstablisher, now ...func() time.Time) (*Coordinator, *rcisession.Service) {
 	t.Helper()
 
 	service := newCoordinatorService(t, rcisession.ServiceConfig{
 		Store:      &assemblySessionStore{document: model.Document{Controller: &model.TokenRecord{Token: "controller", Support: model.SupportSupported}}},
 		Enumerator: enumerator,
 	})
-	assembly := New(Config{
+	config := Config{
 		Service:           service,
 		HeartbeatInterval: time.Hour,
 		ReconnectInterval: reconnectInterval,
 		ReconnectWindow:   time.Second,
 		Logger:            coordinatorTestLogger(),
-	})
+	}
+
+	if len(now) > 0 {
+		config.Now = now[0]
+	}
+
+	assembly := New(config)
 	assembly.establisher = fakeEstablisher
 
 	assembly.Start()
@@ -727,35 +1027,6 @@ func waitForMemberState(t *testing.T, service *rcisession.Service, identity stri
 		select {
 		case <-deadline.C:
 			t.Fatal(failure)
-		case <-ticker.C:
-		}
-	}
-}
-
-func waitForCoordinatorIdle(t *testing.T, assembly *Coordinator) {
-	t.Helper()
-
-	deadline := time.NewTimer(time.Second)
-	ticker := time.NewTicker(time.Millisecond)
-
-	defer deadline.Stop()
-
-	defer ticker.Stop()
-
-	for {
-		assembly.mu.Lock()
-
-		idle := assembly.activeCancel == nil
-
-		assembly.mu.Unlock()
-
-		if idle {
-			return
-		}
-
-		select {
-		case <-deadline.C:
-			t.Fatal("coordinator tick did not finish")
 		case <-ticker.C:
 		}
 	}
@@ -871,6 +1142,7 @@ func (e *coordinatorLoopSource) Enumerate(ctx context.Context) ([]enumeration.Me
 type cancelableEnumerationSource struct {
 	calls             atomic.Int32
 	firstReadStarted  chan context.Context
+	firstReadRelease  chan struct{}
 	secondReadStarted chan struct{}
 	thirdReadStarted  chan struct{}
 }
@@ -879,9 +1151,12 @@ func (s *cancelableEnumerationSource) Enumerate(ctx context.Context) ([]enumerat
 	if s.calls.Add(1) == 1 {
 		s.firstReadStarted <- ctx
 
-		<-ctx.Done()
-
-		return nil, ctx.Err()
+		select {
+		case <-s.firstReadRelease:
+			return []enumeration.Member{}, nil
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
 	}
 
 	if s.calls.Load() == 2 {
@@ -918,6 +1193,28 @@ func waitForContext(t *testing.T, contexts <-chan context.Context) context.Conte
 		return nil
 	}
 }
+
+type detailedHookEnumerator struct {
+	result enumeration.ListResult
+	err    error
+	onList func()
+}
+
+func (e *detailedHookEnumerator) List(context.Context) ([]enumeration.Member, error) {
+	return append([]enumeration.Member(nil), e.result.Members...), e.err
+}
+
+func (e *detailedHookEnumerator) ListWithDetails(context.Context) (enumeration.ListResult, error) {
+	if e.onList != nil {
+		e.onList()
+	}
+
+	return e.result, e.err
+}
+
+func (*detailedHookEnumerator) Invalidate() {}
+
+func (*detailedHookEnumerator) Status() enumeration.CacheStatus { return enumeration.CacheStatus{} }
 
 func (e *reconnectTestEnumerator) List(ctx context.Context) ([]enumeration.Member, error) {
 	if err := ctx.Err(); err != nil {

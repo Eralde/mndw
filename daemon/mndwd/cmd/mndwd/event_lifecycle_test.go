@@ -17,6 +17,7 @@ import (
 	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 	"mndwd/internal/authz"
 	"mndwd/internal/events"
+	"mndwd/internal/mwsevents"
 	"mndwd/internal/palette"
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
@@ -117,6 +118,75 @@ func TestEventLifecycleCloseIsSafeWithoutStartAndTwice(t *testing.T) {
 
 	lifecycle.Close()
 	lifecycle.Close()
+}
+
+func TestEventLifecycleIgnoresLateMWSObserverCalls(t *testing.T) {
+	lifecycle, _ := newTestEventLifecycle(t)
+	lifecycle.mws = mwsevents.NewRuntime(mwsevents.RuntimeConfig{})
+
+	lifecycle.mws.Start(context.Background())
+
+	lifecycle.Close()
+
+	if lifecycle.submitSession(mwsevents.SessionSignal{CID: "node", To: "dead", At: time.Now()}) {
+		t.Fatal("late session observer call was accepted after event teardown")
+	}
+
+	if lifecycle.submitMembers(mwsevents.MembersSignal{At: time.Now()}) {
+		t.Fatal("late member observer call was accepted after event teardown")
+	}
+}
+
+func TestEventLifecycleUnsubscribesSessionTransitionsOnClose(t *testing.T) {
+	lifecycle, _ := newTestEventLifecycle(t)
+	unsubscribed := false
+	lifecycle.unsubscribeSession = func() { unsubscribed = true }
+
+	lifecycle.Close()
+
+	if !unsubscribed {
+		t.Fatal("session transition observer stayed subscribed after event teardown")
+	}
+}
+
+type lifecycleEventPublisher struct {
+	events chan events.Event
+}
+
+func (p lifecycleEventPublisher) Publish(event events.Event) { p.events <- event }
+
+func TestEventLifecycleSubmitBackhaulReachesTracker(t *testing.T) {
+	published := make(chan events.Event, 2)
+	runtime := mwsevents.NewRuntime(mwsevents.RuntimeConfig{
+		Publisher:  lifecycleEventPublisher{events: published},
+		Normalizer: events.NewNormalizer(nil, nil),
+	})
+
+	runtime.Start(context.Background())
+	runtime.UpdateController(mwsevents.ControllerState{Active: true, FeaturesOn: true, MWSAllowed: true, Epoch: 1, Mutation: true})
+	runtime.ControllerLogReady(time.UTC, nil)
+	t.Cleanup(runtime.Close)
+
+	lifecycle := &eventLifecycle{mws: runtime}
+	member := mwsevents.Member{CID: "node", MAC: "50:ff:20:00:00:01"}
+	at := time.Now()
+
+	if !lifecycle.submitMembers(mwsevents.MembersSignal{Epoch: 1, At: at, Members: []mwsevents.Member{member}}) {
+		t.Fatal("member signal was refused")
+	}
+
+	if !lifecycle.submitBackhaul(mwsevents.BackhaulSignal{Epoch: 1, MAC: member.MAC, Connected: true, At: at}) {
+		t.Fatal("backhaul signal was refused")
+	}
+
+	select {
+	case event := <-published:
+		if event.Topic != contractEvents.TopicMWSExtenderConnected {
+			t.Fatalf("tracker event = %s, want extender connected", event.Topic)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("backhaul signal did not reach the tracker")
+	}
 }
 
 func TestEventLifecycleCloseWaitsForLogPoller(t *testing.T) {

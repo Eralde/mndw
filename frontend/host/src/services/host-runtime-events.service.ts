@@ -15,7 +15,6 @@ export interface HostRuntimeEventsDependencies {
   listPlugins(): Promise<PluginListEntry[]>;
   currentPlugins(): readonly PluginListEntry[] | null;
   syncPlugins(entries: PluginListEntry[]): Promise<boolean>;
-  refreshRouter(): void;
   /** Tells the operator that a newer plugin build is installed and the page has to be reloaded to use it. */
   showReloadHint(): void;
   dismissReloadHint(): void;
@@ -80,8 +79,6 @@ async function refreshPlugins(
     if (getLifetime() !== owner) {
       return;
     }
-
-    dependencies.refreshRouter();
 
     // The loaded bundle keeps its old build until a reload, so every later event reports the same need again.
     const builds = installedBuilds(entries);

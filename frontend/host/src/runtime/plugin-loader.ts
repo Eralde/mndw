@@ -376,13 +376,15 @@ export async function syncPlugins(entries: PluginListEntry[]): Promise<boolean> 
   migratePageInstanceStorage(entries);
 
   const previousStates = {...getPluginLoadStates()};
+
+  // Before `dedupe`, which marks a duplicate as not runnable: a snapshot applied after it would give the mark back.
+  applyPluginListSnapshot(entries, true);
+  setPluginLoadListOutcome('ok');
+
   const runnable = dedupe(entries.filter(isRunnableEntry));
   const nextEntries = new Map(runnable.map((entry) => [entry.name, entry]));
   const listedNames = new Set(entries.map((entry) => entry.name));
   let reloadRequired = false;
-
-  applyPluginListSnapshot(entries, true);
-  setPluginLoadListOutcome('ok');
 
   for (const name of run.entries.keys()) {
     dropPluginFromRun(name, run, nextEntries, listedNames);

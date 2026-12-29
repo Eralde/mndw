@@ -239,9 +239,7 @@ async function refresh(): Promise<boolean> {
       clearSatisfiedNotices(listed);
       // Installing, updating or deleting changes what the catalog row offers; this reads the stored copy only.
       void catalog?.reload();
-      const sync = syncPlugins(listed);
-      services.router.refresh(services.registry);
-      reloadRequired = await sync;
+      reloadRequired = await syncPlugins(listed);
 
       if (reloadRequired) {
         services.runtimeEvents.markReloadPrompted(listed);
@@ -249,7 +247,6 @@ async function refresh(): Promise<boolean> {
 
       reloadPrompt = reloadPrompt || reloadRequired
         || hasRuntimeVersionMismatch(listed);
-      services.router.refresh(services.registry);
     }
   } catch (caught) {
     if (request === latestRequest) {

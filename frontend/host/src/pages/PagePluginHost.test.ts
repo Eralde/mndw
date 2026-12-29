@@ -441,6 +441,17 @@ describe('PagePluginHost', () => {
     await unmountTracked(component);
   });
 
+  it('shows the opening text, not a failure, while a plugin loads for the first time', async () => {
+    replacePluginLoadStates([pageA.entry]);
+
+    const {target} = await setup();
+
+    expect(target.querySelector<MndwSpinner>('mndw-spinner.mndw-page-plugin__notice')?.label)
+      .toBe(hostT('page-plugin.opening', {title: 'page-a'}));
+    expect(target.textContent).not.toContain('failed to load');
+    expect(target.querySelector('mndw-button')).toBeNull();
+  });
+
   it('keeps one page instance while child routes change and exposes controller navigation', async () => {
     const {component} = await setup();
     const context = contextFor(pageA);

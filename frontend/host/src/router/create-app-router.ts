@@ -13,6 +13,7 @@ import type {PluginNavigationRouter} from '../runtime/plugin-navigation.js';
 import {getPagePluginCandidates} from '../runtime/page-plugin-candidates.js';
 import {notFoundState, readNotFoundReason} from './not-found-state.js';
 import {HOST_PATHS, type PluginPageTable} from './host-routes.js';
+import {watchPageRoutes} from './page-routes-watch.svelte.js';
 
 const PLUGIN_UNAVAILABLE_REASON_KEY = 'not-found.plugin-unavailable';
 
@@ -104,6 +105,11 @@ export function buildPluginRoutes(
   };
 
   return {routes: nextRoutes, pageTable};
+}
+
+/** What the route table is built from: two registries with the same signature give the same table. */
+function pageRouteSignature(registry: Pick<PluginRegistry, 'getPages'>): string {
+  return JSON.stringify(getPagePluginCandidates(registry).map(({name, route}) => [name, route]));
 }
 
 export function getPageRouteDefinitions(
@@ -202,6 +208,8 @@ export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRout
   const pageTableCell = new SvelteMap<'current', PluginPageTable>();
   const inAppNavigationCell = new SvelteMap<'hasNavigated', boolean>();
   let authenticatedRouteBranch: Record<string, RouteComponent> | undefined;
+  // The pages the current table was built from; the menu lists the same pages, so a difference means a missing route.
+  let appliedSignature = '';
 
   const create = (registry: Pick<PluginRegistry, 'getPages'>): AppRouter => {
     const {routes: pluginRoutes, pageTable} = buildPluginRoutes(registry);
@@ -214,6 +222,8 @@ export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRout
     const router = createRouter(routeTree);
 
     pageTableCell.set('current', pageTable);
+
+    appliedSignature = untrack(() => pageRouteSignature(registry));
     authenticatedRouteBranch = branch;
 
     const createdRouter = Object.defineProperty(router, 'pluginPages', {
@@ -263,9 +273,15 @@ export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRout
     Object.assign(authenticatedRouteBranch, nextHostRoutes);
     pageTableCell.set('current', pageTable);
 
+    appliedSignature = untrack(() => pageRouteSignature(registry));
+
     const nextPage = resolvePageRoute(currentPath, pageTable);
 
-    if (currentPage !== null && pageTable.baseRouteOf(currentPage.name) === undefined) {
+    // The plugin at this address is gone, or now lives at another address: either way the address no longer shows it.
+    const addressLost = currentPage !== null
+      && pageTable.baseRouteOf(currentPage.name) !== previousPageTable.baseRouteOf(currentPage.name);
+
+    if (addressLost) {
       void currentRouter.navigate(
         currentPath,
         nextPage === null
@@ -280,6 +296,24 @@ export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRout
     }
   };
 
+  // The menu lists the pages from the same source, so a page it offers always has a route.
+  const followPages = (registry: Pick<PluginRegistry, 'getPages'>): void => {
+    watchPageRoutes(
+      () => pageRouteSignature(registry),
+      (signature) => {
+        if (signature === appliedSignature) {
+          return;
+        }
+
+        try {
+          refresh(registry);
+        } catch (error) {
+          console.error('[mndw] Failed to update the page routes:', error);
+        }
+      },
+    );
+  };
+
   return {
     get current(): AppRouter | undefined {
       return currentRouter;
@@ -287,7 +321,13 @@ export function createAppRouterService(deps: {leaveHooks?: Hooks} = {}): AppRout
     get hasNavigatedInApp(): boolean {
       return inAppNavigationCell.get('hasNavigated') ?? false;
     },
-    create,
+    create: (registry): AppRouter => {
+      const router = create(registry);
+
+      followPages(registry);
+
+      return router;
+    },
     refresh,
     markInAppNavigation: (): void => {
       inAppNavigationCell.set('hasNavigated', true);

@@ -387,6 +387,50 @@ describe('buildVersionEntry validation', () => {
   });
 });
 
+describe('buildVersionEntry repeated JSON members', () => {
+  it('refuses a repeated key in an archive manifest before building its entry', () => {
+    const files = frontendFiles();
+
+    files['manifest.json'] = JSON.stringify(DEFAULT_MANIFEST).replace(
+      '"name":"sample-widget"',
+      '"name":"sample-widget","name":"sample-widget"',
+    );
+
+    expect(() => buildVersionEntry([archive('duplicate-manifest.zip', zipFiles(files))]))
+      .toThrow('Archive duplicate-manifest.zip: manifest.json: "name" is written twice');
+  });
+
+  it('refuses repeated members in mndw-artifact.json', () => {
+    const files = frontendFiles();
+
+    files['mndw-artifact.json'] =
+      '{"schemaVersion":1,"schemaVersion":1,"plugin":"sample-widget","entry":"index.js","staticBackends":[]}';
+
+    expect(() => buildVersionEntry([archive('duplicate-artifact.zip', zipFiles(files))]))
+      .toThrow('Archive duplicate-artifact.zip: mndw-artifact.json: "schemaVersion" is written twice');
+  });
+
+  it('refuses a route field with the wrong case', () => {
+    const manifest = {
+      ...BACKEND_MANIFEST,
+      backend: {
+        ...(BACKEND_MANIFEST.backend as Record<string, unknown>),
+        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state', Access: 'public'}],
+      },
+    };
+
+    expect(() =>
+      buildVersionEntry([archive(
+        'wrong-case-manifest.zip',
+        zipFiles(frontendFiles({manifest, extra: {'backend/sample-widget': '#!/bin/sh\nexit 0\n'}})),
+      )])
+    )
+      .toThrow(
+        'Archive wrong-case-manifest.zip: Invalid manifest for "sample-widget": backend.routes.0.Access: uses the wrong case; use "access"',
+      );
+  });
+});
+
 describe('buildVersionEntry artifact validation', () => {
   it('refuses an artifact backend when the manifest has no backend', () => {
     const files = frontendFiles();

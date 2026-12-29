@@ -2,10 +2,12 @@ import {createHash} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 
 import {
+  DuplicateJsonKeyError,
   ManifestValidationError,
   type PluginManifestOutput,
   type RepositoryIndex,
   compatibilityLevelOf,
+  parseJsonDocument,
   validateManifest,
 } from '@mndw/sdk-internal';
 import {checkSvgIcon} from '@mndw/sdk-internal/svg-icon-check';
@@ -60,8 +62,12 @@ function sha256(data: Uint8Array): string {
 
 function parseJsonBytes(bytes: Uint8Array, source: string, subject: string): unknown {
   try {
-    return JSON.parse(Buffer.from(bytes).toString('utf8')) as unknown;
+    return parseJsonDocument(Buffer.from(bytes).toString('utf8'), `${source}: ${subject}`);
   } catch (error) {
+    if (error instanceof DuplicateJsonKeyError) {
+      throw new CliError(error.message);
+    }
+
     throw new CliError(`${source}: ${subject} is not valid JSON: ${errorMessage(error)}`);
   }
 }

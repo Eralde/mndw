@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
+
+	"github.com/eralde/mndw/daemon/contracts-go/jsondoc"
 )
 
 const (
@@ -181,6 +183,10 @@ func ParseDraft(data []byte) (*Draft, error) {
 
 	if format != DraftFormatVersion {
 		return nil, ErrUnsupportedDraftFormat
+	}
+
+	if err := jsondoc.Check(data); err != nil {
+		return nil, invalidDraft("")
 	}
 
 	basedOn, ok := readObjectInteger(root, "basedOnSerial")

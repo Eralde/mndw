@@ -134,6 +134,9 @@ A part with nothing in it is left out.
   of the wrong type. Svelte also reports a wrong property or event name; Vue does so with `checkUnknownProps` and
   `checkUnknownEvents` in `vueCompilerOptions`. It works as soon as the project imports `@mndw/ui-svelte` or
   `@mndw/ui-vue`. A plugin that passed before can show new errors; they do not stop `mndw pack`.
+- The CLI and the device refuse a plugin whose `manifest.json` has the same key twice in one object, or a key in the
+  wrong case, such as `Method`. The message names the key and its place. The CLI also checks `mndw.lock.json` and
+  `mndw-artifact.json`.
 - mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
   Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
   See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how

@@ -13,6 +13,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/eralde/mndw/daemon/contracts-go/jsondoc"
 )
 
 var (
@@ -150,6 +152,14 @@ func parseIndex(data []byte, pending map[versionRef]string) (*Index, error) {
 
 	if format != 1 {
 		return nil, ErrUnsupportedFormat
+	}
+
+	if err := jsondoc.Check(data); err != nil {
+		if path := jsondoc.Path(err); path != "" {
+			return nil, invalid(path)
+		}
+
+		return nil, errInvalidIndex
 	}
 
 	serial, ok := readObjectInteger(root, "serial")

@@ -1,7 +1,7 @@
 import {readFileSync, statSync} from 'node:fs';
 import {resolve} from 'node:path';
 
-import {EXEC_LAUNCHER_NAMES, type PluginManifestOutput, validateManifest} from '@mndw/sdk-internal';
+import {EXEC_LAUNCHER_NAMES, type PluginManifestOutput, parseJsonDocument, validateManifest} from '@mndw/sdk-internal';
 import {pluginManifestSchema} from '@mndw/sdk-internal/manifest-schema';
 
 import {CliError} from './errors.js';
@@ -115,7 +115,7 @@ export function readManifest(pluginDir: string): LoadedManifest {
   let warnings: string[];
 
   try {
-    const raw: unknown = JSON.parse(contents);
+    const raw: unknown = parseJsonDocument(contents, 'manifest.json');
 
     manifest = validateManifest(raw);
     warnings = [...unknownManifestKeys(raw as Record<string, unknown>), ...hostWarnings(manifest)];

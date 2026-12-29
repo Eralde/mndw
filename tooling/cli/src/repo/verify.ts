@@ -3,7 +3,12 @@ import {existsSync, readFileSync} from 'node:fs';
 import {readFile, realpath, stat} from 'node:fs/promises';
 import {isAbsolute, relative, resolve, sep} from 'node:path';
 
-import {type RepositoryIndex, validateRepositoryIndex} from '@mndw/sdk-internal';
+import {
+  DuplicateJsonKeyError,
+  type RepositoryIndex,
+  parseJsonDocument,
+  validateRepositoryIndex,
+} from '@mndw/sdk-internal';
 
 import {CliError} from '../errors.js';
 import {UsignError, parseUsignPublicKey, verifyUsignSignature} from './usign.js';
@@ -319,8 +324,12 @@ function parseIndex(bytes: Buffer): RepositoryIndex {
   let value: unknown;
 
   try {
-    value = JSON.parse(bytes.toString('utf8')) as unknown;
-  } catch {
+    value = parseJsonDocument(bytes.toString('utf8'), 'Repository index');
+  } catch (error) {
+    if (error instanceof DuplicateJsonKeyError) {
+      throw new CliError(error.message);
+    }
+
     throw new CliError('Repository index is not valid JSON');
   }
 

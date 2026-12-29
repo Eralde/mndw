@@ -2,7 +2,7 @@ import {existsSync, readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {dirname, join, resolve} from 'node:path';
 
-import type {PluginManifestOutput} from '@mndw/sdk-internal';
+import {type PluginManifestOutput, parseJsonDocument} from '@mndw/sdk-internal';
 import {sharedDependencyVersions} from '@mndw/sdk-internal/shared-dependencies';
 
 import {CliError} from './errors.js';
@@ -173,7 +173,7 @@ export function parseLock(contents: string): LockFile {
   let data: unknown;
 
   try {
-    data = JSON.parse(contents);
+    data = parseJsonDocument(contents, 'mndw.lock.json');
   } catch (error) {
     throw new CliError(`Malformed mndw.lock.json: ${(error as Error).message}`);
   }

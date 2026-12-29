@@ -102,6 +102,14 @@ describe('parseBackendBuildArgs', () => {
 });
 
 describe('readBackendBuildConfig', () => {
+  it('refuses repeated members in manifest.json', () => {
+    const dir = pluginDirectory();
+
+    writeFileSync(join(dir, 'manifest.json'), '{"name":"first","name":"second"}');
+
+    expect(() => readBackendBuildConfig(dir)).toThrow('manifest.json: "name" is written twice');
+  });
+
   it('reads plugin name from manifest.json and binaryName/entryPackage from mndw.backend', () => {
     const dir = pluginDirectory({name: 'demo', backend: {binaryName: 'demod', entryPackage: './cmd/demod'}});
 

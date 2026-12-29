@@ -6,6 +6,22 @@ const REMOVED_MANIFEST_KEYS: Readonly<Record<string, string>> = {
   fixedHeight: 'fixedHeight was removed in 0.3',
 };
 
+const ROUTE_FIELDS = [
+  'id',
+  'transport',
+  'method',
+  'path',
+  'access',
+  'command',
+  'protocols',
+  'maxBodyBytes',
+  'maxMessageBytes',
+] as const;
+
+function foldAsciiFieldName(value: string): string {
+  return value.toLowerCase().replaceAll('ſ', 's');
+}
+
 export class ManifestValidationError extends Error {
   public readonly issues: readonly {path: string; message: string}[];
 
@@ -23,6 +39,39 @@ export class ManifestValidationError extends Error {
     super(`Invalid manifest for "${pluginName}": ${reason}`);
 
     this.issues = formattedIssues;
+  }
+}
+
+function rejectWrongRouteFieldCase(record: Record<string, unknown>, pluginName: string): void {
+  const backend = record.backend as {routes?: unknown} | null | undefined;
+  const routes = backend?.routes;
+
+  if (!Array.isArray(routes)) {
+    return;
+  }
+
+  for (let index = 0; index < routes.length; index += 1) {
+    const route: unknown = routes[index];
+
+    if (typeof route !== 'object' || route === null || Array.isArray(route)) {
+      continue;
+    }
+
+    for (const key of Object.keys(route)) {
+      const folded = foldAsciiFieldName(key);
+      const field = ROUTE_FIELDS.find((known) => known === folded);
+
+      if (field !== undefined && key !== field) {
+        throw new ManifestValidationError(
+          pluginName,
+          [{
+            code: 'custom',
+            path: ['backend', 'routes', index, key],
+            message: `uses the wrong case; use "${field}"`,
+          }],
+        );
+      }
+    }
   }
 }
 
@@ -67,6 +116,8 @@ export function validateManifest(data: unknown): PluginManifestOutput {
         }],
       );
     }
+
+    rejectWrongRouteFieldCase(record, pluginName);
 
     const normalized = {...record};
 

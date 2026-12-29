@@ -1,12 +1,75 @@
 package repository
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 )
+
+func TestParseIndexRejectsRepeatedMembersAtEveryDepth(t *testing.T) {
+	base := readRepositoryFixture(t, "index/valid/complete.json")
+	data := bytes.Replace(
+		base,
+		[]byte(`"name": "sample-widget",
+            "version": "1.2.3",`),
+		[]byte(`"name": "sample-widget",
+            "name": "other-widget",
+            "version": "1.2.3",`),
+		1,
+	)
+
+	if bytes.Equal(data, base) {
+		t.Fatal("complete index fixture did not contain the expected manifest")
+	}
+
+	if _, err := ParseIndex(data); !errors.Is(err, errInvalidIndex) || InvalidIndexPath(err) != "plugins.0.versions.0.manifest.name" {
+		t.Fatalf("ParseIndex() error = %v, path = %q; want repeated manifest member path", err, InvalidIndexPath(err))
+	}
+}
+
+func TestParseIndexKeepsOtherPluginsWhenManifestRouteHasWrongCase(t *testing.T) {
+	index, err := ParseIndex(readRepositoryFixture(t, "index/valid/complete.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	index.Plugins[0].Versions[0].Manifest = json.RawMessage(`{"manifestVersion":1,"name":"sample-widget","version":"1.2.3","type":"page","label":"Sample","entry":"index.js","route":"/sample","backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"state","transport":"http","Method":"GET","path":"state"}]}}`)
+	secondPlugin := index.Plugins[0]
+	secondPlugin.Name = "second-plugin"
+	secondPlugin.Versions = append([]Version(nil), secondPlugin.Versions...)
+	index.Plugins = append(index.Plugins, secondPlugin)
+
+	data, err := json.Marshal(index)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	parsed, err := ParseIndex(data)
+	if err != nil {
+		t.Fatalf("ParseIndex() error = %v; wrong-case route key in one version should not invalidate the index", err)
+	}
+
+	if len(parsed.Plugins) != 2 || parsed.Plugins[1].Name != "second-plugin" {
+		t.Fatalf("ParseIndex() plugins = %#v; want both plugins", parsed.Plugins)
+	}
+}
+
+func TestParseIndexChecksFormatBeforeRepeatedMembers(t *testing.T) {
+	data := []byte(`{"formatVersion":2,"serial":1,"serial":2}`)
+
+	if _, err := ParseIndex(data); !errors.Is(err, ErrUnsupportedFormat) {
+		t.Fatalf("ParseIndex() error = %v; want unsupported format before repeated member", err)
+	}
+}
+
+func TestParseIndexLeavesMalformedDocumentPathEmpty(t *testing.T) {
+	if _, err := ParseIndex([]byte(`{"formatVersion":1,`)); err == nil || InvalidIndexPath(err) != "" {
+		t.Fatalf("ParseIndex() error = %v, path = %q; want malformed document with no field path", err, InvalidIndexPath(err))
+	}
+}
 
 func TestParseIndexMatchesContractCorpus(t *testing.T) {
 	var expected struct {

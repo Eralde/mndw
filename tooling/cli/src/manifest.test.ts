@@ -118,6 +118,29 @@ describe('readManifest', () => {
   });
 });
 
+describe('manifest JSON member names', () => {
+  test('names a repeated key and its object path', () => {
+    const pluginDir = createPluginDirectory('{"backend":{"kind":"service","kind":"exec"}}');
+
+    expect(() => readManifest(pluginDir)).toThrow(/manifest\.json: "kind" is written twice at backend/);
+  });
+
+  test.each(['Access', 'acceſs'])('rejects route field %s when its case differs from the device contract', (field) => {
+    const manifest = {
+      ...JSON.parse(VALID_MANIFEST) as Record<string, unknown>,
+      backend: {
+        kind: 'service',
+        protocolVersion: 1,
+        command: 'backend/server',
+        routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state', [field]: 'public'}],
+      },
+    };
+    const pluginDir = createPluginDirectory(JSON.stringify(manifest));
+
+    expect(() => readManifest(pluginDir)).toThrow(`backend.routes.0.${field}: uses the wrong case`);
+  });
+});
+
 function hostManifest(
   hostServices: Record<string, number>,
   capabilities: string[] = [],

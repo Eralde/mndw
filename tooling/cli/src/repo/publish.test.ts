@@ -45,8 +45,8 @@ function writeSiteConfig(
   );
 }
 
-function archiveBytes(version: string, label = 'Sample'): Buffer {
-  const manifest = {
+function archiveBytes(version: string, label = 'Sample', nestedRouteDepth = 0): Buffer {
+  const manifest: Record<string, unknown> = {
     manifestVersion: 1,
     name: 'sample-widget',
     version,
@@ -57,6 +57,22 @@ function archiveBytes(version: string, label = 'Sample'): Buffer {
     i18n: {defaultLocale: 'en', locales: {en: 'i18n/en.json', ru: 'i18n/ru.json'}},
     size: {w: 4, h: 4},
   };
+
+  if (nestedRouteDepth > 0) {
+    let extension: unknown = 'value';
+
+    for (let index = 0; index < nestedRouteDepth; index += 1) {
+      extension = [extension];
+    }
+
+    manifest.backend = {
+      kind: 'service',
+      protocolVersion: 1,
+      command: 'backend/server',
+      routes: [{id: 'state', transport: 'http', method: 'GET', path: 'state', extension}],
+    };
+  }
+
   const catalog = (localeLabel: string): string => JSON.stringify({manifest: {label: localeLabel}});
 
   return Buffer.from(zipFiles({
@@ -75,15 +91,16 @@ function archiveBytes(version: string, label = 'Sample'): Buffer {
       staticBackends: [],
     }),
     'index.js': 'export {};',
+    ...(nestedRouteDepth > 0 ? {'backend/server': '#!/bin/sh\nexit 0\n'} : {}),
     'i18n/en.json': catalog(label),
     'i18n/ru.json': catalog('Пример'),
   }));
 }
 
-function writeArchive(root: string, version: string, label = 'Sample'): string {
+function writeArchive(root: string, version: string, label = 'Sample', nestedRouteDepth = 0): string {
   const archivePath = join(root, `sample-widget-${version}-any.zip`);
 
-  writeFileSync(archivePath, archiveBytes(version, label));
+  writeFileSync(archivePath, archiveBytes(version, label, nestedRouteDepth));
 
   return archivePath;
 }
@@ -185,6 +202,30 @@ describe('repository publish', () => {
 });
 
 describe('repository publish validation', () => {
+  test('checks the finished index depth before asking for confirmation or signing', async () => {
+    const root = tempDirectory();
+    const confirm = vi.fn(() => Promise.resolve(true));
+    const sign = vi.fn(() => Promise.resolve('must not sign'));
+
+    writeSiteConfig(root);
+
+    await expect(publishRepository(
+      {
+        site: root,
+        add: [writeArchive(root, '1.0.0', 'Sample', 252)],
+        sourceCommit: SOURCE_COMMIT,
+      },
+      {
+        ...dependencies(),
+        confirm,
+        sign,
+      },
+    )).rejects.toThrow('Generated repository index is not valid JSON');
+
+    expect(confirm).not.toHaveBeenCalled();
+    expect(sign).not.toHaveBeenCalled();
+  });
+
   test('refuses a version that would be pruned in the same first publication before confirmation', async () => {
     const root = tempDirectory();
     const archives = [writeArchive(root, '1.0.0'), writeArchive(root, '1.1.0')];

@@ -24,6 +24,25 @@ func TestCheckArchiveMatchesManifestByParsedJSON(t *testing.T) {
 	}
 }
 
+func TestCheckArchiveRejectsDuplicateManifestBackendInRealArchive(t *testing.T) {
+	manifest := `{"manifestVersion":1,"name":"sample-widget","version":"1.2.3","type":"page","label":"Sample","entry":"index.js","route":"/sample","backend":{"kind":"service","packages":["openssh-server"],"removeCommand":"backend/remove.sh","routes":[{"id":"session","transport":"http","method":"GET","path":"session","access":"public"}]},"backend":{"kind":"service"}}`
+	want := `{"manifestVersion":1,"name":"sample-widget","version":"1.2.3","type":"page","label":"Sample","entry":"index.js","route":"/sample","backend":{"kind":"service"}}`
+	version := Version{Name: "sample-widget", Version: "1.2.3", Manifest: []byte(want)}
+
+	if err := CheckArchive(makeZipArchive(t, manifest), version, "sample-widget", "1.2.3"); !errors.Is(err, ErrArchiveMismatch) {
+		t.Fatalf("CheckArchive() error = %v, want mismatch for an archive containing a repeated backend key", err)
+	}
+}
+
+func TestCheckArchiveRejectsWrongCaseRouteFieldInRealArchive(t *testing.T) {
+	manifest := `{"manifestVersion":1,"name":"sample-widget","version":"1.2.3","type":"page","label":"Sample","entry":"index.js","route":"/sample","backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"state","transport":"http","Method":"GET","path":"state"}]}}`
+	version := Version{Name: "sample-widget", Version: "1.2.3", Manifest: []byte(manifest)}
+
+	if err := CheckArchive(makeZipArchive(t, manifest), version, "sample-widget", "1.2.3"); !errors.Is(err, ErrArchiveMismatch) {
+		t.Fatalf("CheckArchive() error = %v, want mismatch for wrong-case route field", err)
+	}
+}
+
 func TestCheckArchiveRejectsIdentityAndManifestMismatches(t *testing.T) {
 	validManifest := `{"manifestVersion":1,"name":"sample-widget","version":"1.2.3","type":"widget","label":"Sample","entry":"index.js"}`
 	tests := []struct {

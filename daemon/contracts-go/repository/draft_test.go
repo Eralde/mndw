@@ -40,6 +40,33 @@ func draftFixtureNames(t testing.TB, directory string) []string {
 	return names
 }
 
+func duplicateTopLevelDraftMember(t *testing.T, data []byte, key string) []byte {
+	t.Helper()
+
+	needle := []byte(`"` + key + `":`)
+	keyStart := bytes.Index(data, needle)
+
+	if keyStart < 0 {
+		t.Fatalf("draft fixture did not contain %q", key)
+	}
+
+	valueStart := keyStart + len(needle)
+	decoder := json.NewDecoder(bytes.NewReader(data[valueStart:]))
+	var value json.RawMessage
+
+	if err := decoder.Decode(&value); err != nil {
+		t.Fatalf("decode original %q value: %v", key, err)
+	}
+
+	valueEnd := valueStart + int(decoder.InputOffset())
+	duplicate := append([]byte(nil), data[:valueEnd]...)
+	duplicate = append(duplicate, []byte(",\n  \""+key+"\": ")...)
+	duplicate = append(duplicate, value...)
+	duplicate = append(duplicate, data[valueEnd:]...)
+
+	return duplicate
+}
+
 func TestParseDraftMatchesContractCorpus(t *testing.T) {
 	var expected struct {
 		Invalid     map[string]string `json:"invalid"`
@@ -101,6 +128,29 @@ func TestParseDraftRefusesADocumentOverTheCap(t *testing.T) {
 
 	if _, err := ParseDraft(padded); !errors.Is(err, ErrInvalidDraft) || InvalidDraftPath(err) != "" {
 		t.Fatalf("ParseDraft() error = %v, want an invalid draft without a path", err)
+	}
+}
+
+func TestParseDraftRejectsRepeatedOuterMembersBeforeDecoding(t *testing.T) {
+	base := readDraftFixture(t, "valid/add-version.json")
+
+	for _, key := range []string{"index", "changes"} {
+		t.Run(key, func(t *testing.T) {
+			duplicate := duplicateTopLevelDraftMember(t, base, key)
+
+			if _, err := ParseDraft(duplicate); !errors.Is(err, ErrInvalidDraft) || InvalidDraftPath(err) != "" {
+				t.Fatalf("ParseDraft() error = %v, path = %q; want invalid document without a field path", err, InvalidDraftPath(err))
+			}
+		})
+	}
+}
+
+func TestParseDraftChecksFormatBeforeRepeatedMembers(t *testing.T) {
+	base := bytes.Replace(readDraftFixture(t, "valid/add-version.json"), []byte(`"formatVersion": 1`), []byte(`"formatVersion": 2`), 1)
+	data := duplicateTopLevelDraftMember(t, base, "index")
+
+	if _, err := ParseDraft(data); !errors.Is(err, ErrUnsupportedDraftFormat) {
+		t.Fatalf("ParseDraft() error = %v; want unsupported format before repeated member", err)
 	}
 }
 

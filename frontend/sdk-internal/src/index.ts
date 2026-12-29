@@ -2,6 +2,7 @@ export * from './device-info.js';
 export * from './manifest.js';
 export * from './manifest-schema.js';
 export * from './manifest-validator.js';
+export * from './json-document.js';
 export * from './mws-member-schema.js';
 export * from './page-routes.js';
 export * from './repository-index-schema.js';

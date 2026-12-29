@@ -46,6 +46,7 @@ type TargetDiagnostics struct {
 	LastSeenAt          time.Time            `json:"lastSeenAt,omitzero"`
 	RemovedAt           time.Time            `json:"removedAt,omitzero"`
 	LastProbeAt         time.Time            `json:"lastProbeAt,omitzero"`
+	LastProbeOKAt       time.Time            `json:"lastProbeOkAt,omitzero"`
 	LastProbeStatus     *int                 `json:"lastProbeStatus"`
 	LastProbeError      *DiagnosticError     `json:"lastProbeError"`
 	LastTelemetryAt     time.Time            `json:"lastTelemetryAt,omitzero"`

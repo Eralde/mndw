@@ -292,6 +292,40 @@ describe('NodeActionsComponent', () => {
       expect(button(fixture, 'reboot').disabled).toBe(false);
     });
 
+    it('stops waiting when the node leaves the rebooting state, though it was never listed offline', async () => {
+      const {fixture} = render();
+
+      await click(fixture, 'reboot');
+
+      fixture.componentRef.setInput('node', makeNode({connectionState: 'rebooting'}));
+      fixture.detectChanges();
+
+      expect(button(fixture, 'reboot').textContent?.trim()).toBe('Rebooting…');
+
+      fixture.componentRef.setInput('node', makeNode());
+      fixture.detectChanges();
+
+      expect(button(fixture, 'reboot').textContent?.trim()).toBe('Reboot');
+      expect(button(fixture, 'reboot').disabled).toBe(false);
+      expect(text(fixture, '[data-notice="reboot"]')).toBeNull();
+    });
+
+    it('keeps waiting while a failed poll has cleared the state of the node', async () => {
+      const {fixture} = render();
+
+      await click(fixture, 'reboot');
+
+      fixture.componentRef.setInput('node', makeNode({connectionState: 'rebooting'}));
+      fixture.detectChanges();
+
+      availability.set('limited');
+      fixture.componentRef.setInput('node', makeNode());
+      fixture.detectChanges();
+
+      expect(button(fixture, 'reboot').textContent?.trim()).toBe('Rebooting…');
+      expect(text(fixture, '[data-notice="reboot"]')).not.toBeNull();
+    });
+
     it('stops waiting after five minutes when the poll never saw the node go offline', async () => {
       vi.useFakeTimers();
 

@@ -142,6 +142,10 @@ func (s *Service) acceptReboot(nodeID string) {
 // recentReboots lists the accepted reboots younger than rebootStateWindow for the nodes that are still targets. The
 // target record keeps its MAC when the node's session is gone. The 60 second guard in beginReboot reads the same
 // record.
+//
+// A reboot is over when the node answered a probe later than the guard window after the accept: an extender that
+// answers is up, whatever its session did meanwhile. The record is forgotten then, even if the session is lost again
+// before anybody asks, so a pulled plug or a dropped link is not taken for the same reboot.
 func (s *Service) recentReboots(targets []persistent.TargetDiagnostics, now time.Time) []Reboot {
 	s.rebootMu.Lock()
 
@@ -157,6 +161,12 @@ func (s *Service) recentReboots(targets []persistent.TargetDiagnostics, now time
 		acceptedAt, ok := s.rebootAt[target.Identity]
 
 		if !ok || now.Sub(acceptedAt) >= rebootStateWindow {
+			continue
+		}
+
+		if target.LastProbeOKAt.After(acceptedAt.Add(rebootGuardWindow)) {
+			delete(s.rebootAt, target.Identity)
+
 			continue
 		}
 

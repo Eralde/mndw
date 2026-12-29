@@ -102,7 +102,7 @@ describe('MwsDataService', () => {
     expect(fetch).toHaveBeenCalledTimes(3);
   });
 
-  it('debounces limited header presentation while invalidating persistent projection immediately', async () => {
+  it('keeps the last answer for one failed mwsd read and invalidates the projection at the second', async () => {
     const api = goodApi();
     const fetch = vi.fn()
       .mockResolvedValueOnce(activeResponse())
@@ -116,16 +116,21 @@ describe('MwsDataService', () => {
     expect(service.extraFeaturesAvailability()).toBe('active');
     expect(service.extraFeaturesPresentation()).toBe('active');
 
+    // One failed read is no news: the last answer stays, as the header badge already waits for a second one.
     await vi.advanceTimersByTimeAsync(MWSD_STATUS_POLL_INTERVAL_MS);
-    expect(service.extraFeaturesAvailability()).toBe('limited');
+    expect(service.extraFeaturesAvailability()).toBe('active');
     expect(service.extraFeaturesPresentation()).toBe('active');
     expect(service.phase()).toBe('ready');
     expect(service.pollError()).toBe(false);
+    expect(findNodeById(service.roots(), '02:7d:4a:91:c3:21')?.mwsdStatus?.state).not.toBe('unavailable');
+    expect(findNodeById(service.roots(), '02:7d:4a:91:c3:21')?.wifiPower).toBeDefined();
+
+    // The second one in a row shows the state as it is: the projection is invalidated at once.
+    await vi.advanceTimersByTimeAsync(MWSD_STATUS_POLL_INTERVAL_MS);
+    expect(service.extraFeaturesAvailability()).toBe('limited');
+    expect(service.extraFeaturesPresentation()).toBe('limited');
     expect(findNodeById(service.roots(), '02:7d:4a:91:c3:21')?.mwsdStatus?.state).toBe('unavailable');
     expect(findNodeById(service.roots(), '02:7d:4a:91:c3:21')?.wifiPower).toBeUndefined();
-
-    await vi.advanceTimersByTimeAsync(MWSD_STATUS_POLL_INTERVAL_MS);
-    expect(service.extraFeaturesPresentation()).toBe('limited');
   });
 
   it('uses the refreshed typed controller description as the graph name', async () => {

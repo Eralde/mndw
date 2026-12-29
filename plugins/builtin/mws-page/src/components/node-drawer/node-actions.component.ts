@@ -92,6 +92,7 @@ export class NodeActionsComponent implements OnDestroy {
 
   private observedMac: string | null = null;
   private sawOffline = false;
+  private sawRebootingState = false;
   private waitTimer: ReturnType<typeof setTimeout> | null = null;
   private focusTimer: ReturnType<typeof setTimeout> | null = null;
   private destroyed = false;
@@ -341,6 +342,7 @@ export class NodeActionsComponent implements OnDestroy {
     switch (outcome.kind) {
       case 'started':
         this.sawOffline = false;
+        this.sawRebootingState = false;
 
         this.rebootPhase.set('waiting');
         this.notice.set({tone: 'info', key: 'node-actions.reboot-started'});
@@ -393,8 +395,10 @@ export class NodeActionsComponent implements OnDestroy {
   }
 
   /**
-   * The reboot button stays disabled until the poll has seen the extender go offline and come back, or for
-   * `REBOOT_WAIT_LIMIT_MS`. What the map and the labels say about the reboot comes from `mwsd` instead.
+   * The reboot button stays disabled for as long as the node's connection state says "rebooting", the same state the
+   * map, the labels and the power sliders read. The state ends when the page has proved the reboot over (the uptime
+   * fell, or `mwsd` saw the session come back) or after `REBOOT_WAIT_LIMIT_MS`. Until the first poll shows the
+   * state, the local waiting phase bridges the gap. A node that went offline and came back also ends it.
    */
   private observeNode(node: MwsNode): void {
     if (this.observedMac !== node.mac) {
@@ -410,6 +414,15 @@ export class NodeActionsComponent implements OnDestroy {
     }
 
     if (this.rebootPhase() !== 'waiting') {
+      return;
+    }
+
+    if (node.connectionState === 'rebooting') {
+      this.sawRebootingState = true;
+    } else if (this.sawRebootingState && this.data.extraFeaturesAvailability() === 'active') {
+      // A failed poll clears the state too, which says nothing about the reboot.
+      this.endReboot();
+
       return;
     }
 

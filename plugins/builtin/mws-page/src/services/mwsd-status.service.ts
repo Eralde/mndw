@@ -18,6 +18,7 @@ import {
 } from 'rxjs';
 import {
   type PersistentSessionSnapshot,
+  type RebootWatch,
   mergePersistentSessions,
   newPersistentSessionSnapshot,
   parsePersistentSessionsResponse,
@@ -71,8 +72,10 @@ export class MwsdStatusService {
   private statusSub: Subscription | null = null;
   private startingSince: number | null = null;
   private consecutiveLimitedPolls = 0;
+  private heldFailedRead = false;
   private lastPersistentSessions: PersistentSessionSnapshot = newPersistentSessionSnapshot(false, new Map());
   private readonly sessionlessSince = new Map<string, number>();
+  private readonly rebootWatch = new Map<string, RebootWatch>();
 
   public constructor() {
     this.destroyRef.onDestroy(() => this.stop());
@@ -108,9 +111,11 @@ export class MwsdStatusService {
     this.lastPersistentSessions = newPersistentSessionSnapshot(false, new Map());
 
     this.sessionlessSince.clear();
+    this.rebootWatch.clear();
 
     this.startingSince = null;
     this.consecutiveLimitedPolls = 0;
+    this.heldFailedRead = false;
   }
 
   public setExtraFeaturesAvailability(next: ExtraFeaturesAvailability): void {
@@ -153,7 +158,7 @@ export class MwsdStatusService {
   }
 
   public mergeInto(roots: MwsNode[], now: number): MwsNode[] {
-    return mergePersistentSessions(roots, this.lastPersistentSessions, now, this.sessionlessSince);
+    return mergePersistentSessions(roots, this.lastPersistentSessions, now, this.sessionlessSince, this.rebootWatch);
   }
 
   private fetchMwsdStatus(backend: BackendClient): Observable<MwsdPollOutcome> {
@@ -258,6 +263,12 @@ export class MwsdStatusService {
   }
 
   private applyMwsdOutcome(outcome: MwsdPollOutcome): void {
+    if (this.holdsFailedRead(outcome)) {
+      return;
+    }
+
+    this.heldFailedRead = false;
+
     if (outcome.kind === 'snapshot') {
       this.lastPersistentSessions = outcome.snapshot;
 
@@ -270,6 +281,23 @@ export class MwsdStatusService {
     }
 
     this.projectionChangesSubject.next();
+  }
+
+  /**
+   * One failed read while the extra features are on is not news: the last answer stays for it, as the header badge
+   * already waits for a second failure in a row. The second one shows the state as it is.
+   */
+  private holdsFailedRead(outcome: MwsdPollOutcome): boolean {
+    const failed = outcome.kind === 'availability' && outcome.availability === 'limited';
+
+    if (!failed || this.heldFailedRead || this.extraFeaturesAvailabilityWritable() !== 'active') {
+      return false;
+    }
+
+    this.heldFailedRead = true;
+    this.consecutiveLimitedPolls += 1;
+
+    return true;
   }
 
   private makePersistentProjectionUnavailable(): void {

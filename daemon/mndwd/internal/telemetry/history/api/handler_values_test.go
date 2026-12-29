@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -8,6 +9,7 @@ import (
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -57,7 +59,7 @@ func TestGaugeSampleNullIsNoValueAndAMissingFieldIsRefused(t *testing.T) {
 }
 
 func TestANullFieldReadsBackAsAnEmptyBucketWhileTheOtherFieldKeepsItsValue(t *testing.T) {
-	_, socketMux, browserMux, _ := newAPIHarness(t, true)
+	service, socketMux, browserMux, socketPath := newAPIHarness(t, true)
 	base := testOffsetMs + testBootMs
 
 	if response := postGaugeSample(t, socketMux, `{"up":0,"rtt":null}`); response.Code != http.StatusNoContent {
@@ -67,29 +69,68 @@ func TestANullFieldReadsBackAsAnEmptyBucketWhileTheOtherFieldKeepsItsValue(t *te
 	var answer struct {
 		Keys map[string]map[string]struct {
 			Avg   []*float64 `json:"avg"`
+			Min   []*float64 `json:"min"`
+			Max   []*float64 `json:"max"`
+			Last  []*float64 `json:"last"`
 			Count []*uint64  `json:"count"`
 		} `json:"keys"`
 	}
 
-	response := httptest.NewRecorder()
-
-	browserMux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, fmt.Sprintf(
+	query := fmt.Sprintf(
 		"/api/mndw/history/plug/series/wan?from=%d&to=%d&step=1m", base-base%60_000, base-base%60_000+60_000,
-	), nil))
+	)
+	assertNullOnlyBucket := func(stage string) {
+		t.Helper()
+		response := httptest.NewRecorder()
 
-	if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil {
-		t.Fatalf("answer %s: %v", response.Body.String(), err)
+		browserMux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, query, nil))
+
+		if response.Code != http.StatusOK {
+			t.Fatalf("%s query status = %d: %s", stage, response.Code, response.Body.String())
+		}
+
+		if err := json.Unmarshal(response.Body.Bytes(), &answer); err != nil {
+			t.Fatalf("%s answer %s: %v", stage, response.Body.String(), err)
+		}
+
+		up, rtt := answer.Keys[""]["up"], answer.Keys[""]["rtt"]
+
+		if len(up.Avg) != 1 || up.Avg[0] == nil || *up.Avg[0] != 0 || up.Count[0] == nil || *up.Count[0] != 1 {
+			t.Fatalf("%s up = %+v; want one sample of 0", stage, up)
+		}
+
+		if len(rtt.Avg) != 1 || rtt.Avg[0] != nil || rtt.Min[0] != nil || rtt.Max[0] != nil || rtt.Last[0] != nil ||
+			rtt.Count[0] == nil || *rtt.Count[0] != 0 {
+			t.Fatalf("%s rtt = %+v; want null stats and zero count", stage, rtt)
+		}
 	}
 
-	up, rtt := answer.Keys[""]["up"], answer.Keys[""]["rtt"]
+	assertNullOnlyBucket("before flush")
 
-	if len(up.Avg) != 1 || up.Avg[0] == nil || *up.Avg[0] != 0 || *up.Count[0] != 1 {
-		t.Fatalf("up = %+v; want one sample of 0", up)
+	dataStore, ok := service.Store().(*store.Store)
+	if !ok {
+		t.Fatal("history service store has unexpected type")
+	}
+	if err := dataStore.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	root := filepath.Dir(filepath.Dir(filepath.Dir(socketPath)))
+	reopened, err := store.Open(store.Config{
+		Dir: filepath.Join(root, "data"), BootID: [16]byte{1}, BootNowMs: func() int64 { return testBootMs },
+		Series: service.Declarations(),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := service.SetStore(context.Background(), reopened); err != nil {
+		_ = reopened.Close(context.Background())
+		t.Fatal(err)
+	}
+	if err := service.SetClockAnchor(context.Background(), true, testOffsetMs); err != nil {
+		t.Fatal(err)
 	}
 
-	if len(rtt.Avg) != 1 || rtt.Avg[0] != nil || (rtt.Count[0] != nil && *rtt.Count[0] != 0) {
-		t.Fatalf("rtt = %+v; want an empty bucket", rtt)
-	}
+	assertNullOnlyBucket("after flush")
 }
 
 func TestAnAnswerThatCannotBeEncodedIsA500NotAnEmptyOK(t *testing.T) {

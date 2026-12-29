@@ -21,7 +21,7 @@ import {mndwSvelteWarningFilter} from '@mndw/sdk/svelte';
 import {angularLinkerEsbuildPlugin} from '@mndw/angular-compiler/linker';
 import {type AngularCompileResult, compileAngular} from './angular-compiler.js';
 import {backendScriptError, runBackendScript} from './backend-build.js';
-import {findScriptBlockingWarnings} from './eval-check.js';
+import {findScriptBlockingWarnings, fromAngularCache} from './eval-check.js';
 import {checkExternalImports} from './external-imports.js';
 import {type ProductTarget} from './go-target.js';
 import {CliError} from './errors.js';
@@ -435,7 +435,12 @@ export async function packPlugin(pluginDir: string, options: PackOptions = {}): 
       ...(backendMetadata === undefined ? {} : {backend: backendMetadata}),
     };
     const catalogAssets = collectCatalogAssets(manifest, resolvedDir);
-    const workerReferences = collectWorkerReferences(manifest.entry, result.metafile);
+    const workerReferences = collectWorkerReferences(
+      manifest.entry,
+      result.metafile,
+      resolvedDir,
+      compiled.angularCompile?.cacheDir,
+    );
     const {
       assets: workerAssets,
       scriptWarnings: workerScriptWarnings,
@@ -599,7 +604,11 @@ const WORKER_URL_PATTERN = /new\s+Worker\s*\(\s*new\s+URL\s*\(\s*(['"])([^'"]+)\
 function collectWorkerReferences(
   manifestEntry: string,
   metafile: {readonly inputs: Readonly<Record<string, unknown>>},
+  pluginDir: string,
+  angularCacheDir?: string,
 ): WorkerReference[] {
+  const resolvedPluginDir = realpathSync(resolve(pluginDir));
+  const cacheDir = angularCacheDir === undefined ? undefined : realpathSync(resolve(angularCacheDir));
   const references: WorkerReference[] = [];
   const outputOwners = new Map<string, string>();
 
@@ -611,7 +620,10 @@ function collectWorkerReferences(
     }
 
     const realInputPath = realpathSync(inputPath);
-    const source = readFileSync(realInputPath, 'utf8');
+    const sourceFile = cacheDir === undefined
+      ? realInputPath
+      : fromAngularCache(resolvedPluginDir, cacheDir, realInputPath) ?? realInputPath;
+    const source = readFileSync(sourceFile, 'utf8');
 
     for (const match of source.matchAll(WORKER_URL_PATTERN)) {
       const sourceSpecifier = match[2];
@@ -620,7 +632,7 @@ function collectWorkerReferences(
         continue;
       }
 
-      const sourcePath = resolve(dirname(realInputPath), sourceSpecifier);
+      const sourcePath = resolve(dirname(sourceFile), sourceSpecifier);
 
       if (!existsSync(sourcePath)) {
         throw new CliError(`Missing worker source: ${sourcePath}`);

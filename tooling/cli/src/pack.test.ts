@@ -1,3 +1,4 @@
+import {execFileSync} from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -11,6 +12,7 @@ import {
 } from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join, resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
 import {validateManifest} from '@mndw/sdk-internal';
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 
@@ -718,6 +720,46 @@ describe('packPlugin', () => {
       + 'If the plugin runs this code, it will fail.',
     ]);
     expect(existsSync(join(dir, 'dist', 'ticker.worker.js'))).toBe(true);
+  });
+
+  it('packs an Angular worker from its source and the packed worker runs', async () => {
+    scaffold(
+      dir,
+      {
+        manifest: widgetManifest({name: 'angular-worker-widget'}),
+        index: 'const worker = new Worker(new URL("./ticker.worker.ts", import.meta.url), {type: "module"});\n'
+          + 'export const createInstance = () => ({unmount() { worker.terminate(); }});\n',
+        files: {
+          'tsconfig.json': JSON.stringify({
+            compilerOptions: {
+              target: 'ES2022',
+              module: 'ESNext',
+              moduleResolution: 'bundler',
+              experimentalDecorators: true,
+              useDefineForClassFields: false,
+              outDir: '.ngc-cache',
+              rootDir: 'src',
+            },
+            angularCompilerOptions: {strictInjectionParameters: true},
+            include: ['src/**/*.ts'],
+          }),
+          'src/ticker.worker.ts': 'const scope = self as unknown as {postMessage: (value: string) => void};\n'
+            + 'scope.postMessage(\'angular-tick\');\n',
+        },
+      },
+    );
+
+    const result = await packPlugin(dir);
+    const workerPath = join(dir, 'dist', 'ticker.worker.js');
+    const bundle = readFileSync(join(dir, 'dist', 'index.js'), 'utf8');
+    const script = 'globalThis.self = {postMessage: (value) => console.log(JSON.stringify(value))};\n'
+      + `await import(${JSON.stringify(pathToFileURL(workerPath).href)});\n`;
+    const output = execFileSync(process.execPath, ['--input-type=module', '-e', script], {encoding: 'utf8'});
+
+    expect(result.framework).toBe('angular');
+    expect(bundle).toContain('./ticker.worker.js');
+    expect(bundle).not.toContain('./ticker.worker.ts');
+    expect(output.trim()).toBe('"angular-tick"');
   });
 
   it('keeps the host-managed ticker worker out of the plugin bundle', async () => {

@@ -2,6 +2,7 @@ import {LitElement, type PropertyDeclarations, type PropertyValues, type Templat
 import {accentHover, focusRing, hostTypography, surfaceHover} from '../styles/base.js';
 
 export const MNDW_RADIO_TAG = 'mndw-radio';
+/** @internal */
 export const MNDW_RADIO_CHANGE_EVENT = 'mndwradiochange';
 
 /**

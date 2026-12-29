@@ -16,6 +16,7 @@ export interface PanelDismissDetail {
   defer?: boolean;
 }
 
+/** @internal */
 export class MndwSelectPanel extends LitElement {
   public static readonly properties: PropertyDeclarations = {
     options: {type: Array},
@@ -212,6 +213,7 @@ export class MndwSelectPanel extends LitElement {
   }
 }
 
+/** @internal */
 declare global {
   // eslint-disable-next-line @typescript-eslint/naming-convention -- augmenting a DOM lib interface
   interface HTMLElementTagNameMap {

@@ -74,6 +74,9 @@ let portTrigger: HTMLElement | null = $state(null);
 let tooltip: HTMLElement | null = $state(null);
 let tooltipPositioned = $state(false);
 const MISSING_VALUE = '—';
+const portColor = $derived(
+  port.color === 'blue' || port.color === 'gray' || port.color === 'orange' ? port.color : 'gray',
+);
 
 const portType = $derived(
   port.type === 'ethernet' || port.type === 'sfp' || port.type === 'dsl'
@@ -260,7 +263,7 @@ $effect(() => {
     >
       <mndw-switchport
         type={portType}
-        color={port.color}
+        color={portColor}
         label={port.label}
         reversed={port.isReversed}
         disabled={unavailable}

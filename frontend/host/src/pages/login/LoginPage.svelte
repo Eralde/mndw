@@ -200,7 +200,7 @@ function handleSubmit(e: Event): void {
       class="mndw-login__locale-select"
       label={hostT('nav.language')}
       value={appState.locale}
-      aria-busy={String(appState.localeSwitchPending)}
+      aria-busy={appState.localeSwitchPending}
       onchange={handleLocaleChange}
     >
       <mndw-option value="en">{hostT('settings.language.english')}</mndw-option>

@@ -123,7 +123,7 @@ async function handleLogout(): Promise<void> {
       class="mndw-header__locale-select"
       label={hostT('nav.language')}
       value={appState.locale}
-      aria-busy={String(appState.localeSwitchPending)}
+      aria-busy={appState.localeSwitchPending}
       onchange={handleLocaleChange}
     >
       <!-- The same names Settings uses, each in its own language; codes only where the header has no room. -->

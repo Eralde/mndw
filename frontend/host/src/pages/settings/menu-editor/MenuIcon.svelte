@@ -1,4 +1,5 @@
 <script lang="ts">
+import {MNDW_ICON_NAMES} from '@mndw/ui';
 import {getHostServices} from '../../../host-services-context.js';
 import type {ResolvedIcon} from '../../../layout/menu/menu-layout.js';
 
@@ -18,7 +19,7 @@ const mask = $derived(icon.kind === 'upload' ? menu.iconMask(icon.id) : undefine
 
 {#if icon.kind === 'curated'}
   <mndw-icon
-    name={icon.name}
+    name={MNDW_ICON_NAMES.find((name) => name === icon.name)}
     size="sm"
     aria-hidden="true"
   >

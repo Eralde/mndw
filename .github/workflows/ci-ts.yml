@@ -70,6 +70,9 @@ jobs:
       - name: Generate icons
         run: pnpm --filter @mndw/ui generate-icons
 
+      - name: Check element template types
+        run: pnpm --filter @mndw/ui check:elements
+
       - name: Run eslint
         if: matrix.node-version == 24
         env:

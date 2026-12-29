@@ -613,7 +613,7 @@ async function pollCapability(signal: AbortSignal): Promise<void> {
     <mndw-field label={hostT('settings.language.label')}>
       <mndw-select
         value={appState.locale}
-        aria-busy={String(appState.localeSwitchPending)}
+        aria-busy={appState.localeSwitchPending}
         onchange={handleLocaleChange}
       >
         <mndw-option value="en">

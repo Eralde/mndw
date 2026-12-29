@@ -31,6 +31,8 @@
     "**/*-lock.json",
     "frontend/host/scripts/templates",
     "frontend/sdk/src/tokens.ts",
+    "frontend/ui-svelte/src/elements.ts",
+    "frontend/ui-vue/src/elements.ts",
     "plugins/builtin/dist",
     "plugins/builtin/*/dist",
     "**/*.go"

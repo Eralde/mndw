@@ -10,7 +10,7 @@ Each version has up to two parts:
 
 A part with nothing in it is left out.
 
-## Unreleased
+## 0.8.2 — 2026-12-29
 
 ### For users
 
@@ -32,6 +32,7 @@ A part with nothing in it is left out.
   is needed; Svelte 6 is not supported yet. If `mndw dev` asks for it, add `@sveltejs/vite-plugin-svelte` to the
   plugin. `pack`, `zip` and `validate` now print the Svelte compiler's warnings, as `dev` does. Vue plugins are always
   compiled with the CLI's Vue compiler.
+  ([f15ee83](https://github.com/Eralde/mndw/commit/f15ee83a537d47ba2deeea1b7f551899883f9656))
 
 ## 0.8.1 — 2026-12-27
 

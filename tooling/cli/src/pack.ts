@@ -171,7 +171,9 @@ function describeBuildMessage(message: Message, relativeTo?: string): string {
 
   return location === null
     ? message.text
-    : `${relativeTo === undefined ? location.file : relative(relativeTo, location.file)}:${location.line}:${location.column}: ${message.text}`;
+    : `${
+      relativeTo === undefined ? location.file : relative(relativeTo, location.file)
+    }:${location.line}:${location.column}: ${message.text}`;
 }
 
 /** Turns esbuild's aggregate failure into the one message line per problem an author can act on. */

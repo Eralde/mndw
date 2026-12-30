@@ -140,6 +140,10 @@ const baseFields = {
   source: sourceSchema,
   origin: originSchema.optional(),
   approval: approvalSchema,
+  /** Digest of a first-install archive waiting for approval; absent on legacy pending records. */
+  installDigest: z.string()
+    .regex(/^[0-9a-f]{64}$/)
+    .optional(),
   enabled: z.boolean(),
   capabilities: z.array(pluginCapabilitySchema).optional(),
   capabilityGrants: grantCapabilitySchema.optional(),
@@ -190,7 +194,7 @@ const updateChangesSchema = z.object({
  * It never carries a `pendingUpdate` of its own.
  */
 const stagedEntrySchema = z.discriminatedUnion('type', [z.object(widgetFields), z.object(pageFields)]).refine(
-  (entry) => entry.origin === undefined || entry.source === 'registry',
+  (entry) => entry.installDigest === undefined && (entry.origin === undefined || entry.source === 'registry'),
 );
 
 const pendingUpdateSchema = z.object({
@@ -240,6 +244,9 @@ const pageListEntrySchema = z.object({...pageFields, ...listEntryFields});
 export const pluginListEntrySchema = z.discriminatedUnion('type', [widgetListEntrySchema, pageListEntrySchema])
   .refine(
     (entry) => entry.origin === undefined || entry.source === 'registry',
+  )
+  .refine(
+    (entry) => entry.installDigest === undefined || (entry.approval === 'pending' && entry.pendingUpdate === undefined),
   )
   .refine(
     (entry) => (entry.repositoryUpdate === undefined && entry.withdrawn === undefined) || entry.source === 'registry',

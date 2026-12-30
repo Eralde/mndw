@@ -178,12 +178,12 @@ export interface MgmtClient {
   getRepositoryCatalog(): Promise<RepositoryCatalog>;
   /** Installs the offered version of a catalog plugin; the answer is the same as an upload's. */
   installFromRepository(name: string, version: string): Promise<UploadResult>;
-  /** `update` is the digest of the staged update being decided; it is required for an installed plugin's update. */
-  approvePlugin(name: string, update?: string): Promise<PluginListEntry>;
+  /** `update` identifies an installed plugin's staged update; `install` identifies a pending first-install archive. */
+  approvePlugin(name: string, update?: string, install?: string): Promise<PluginListEntry>;
   enablePlugin(name: string): Promise<PluginListEntry>;
   disablePlugin(name: string): Promise<PluginListEntry>;
   setPluginCapability(name: string, capability: PluginCapability, enabled: boolean): Promise<PluginListEntry>;
-  denyPlugin(name: string, update?: string): Promise<void>;
+  denyPlugin(name: string, update?: string, install?: string): Promise<void>;
   /** Offers safe package names for the delete confirmation dialog. */
   getDeletePackages(name: string): Promise<string[]>;
   /** Removes the plugin and optionally its data and safe package dependencies. */
@@ -419,20 +419,36 @@ export function createMgmtClient(
     }
   }
 
-  async function postName(url: string, name: string, kind: MgmtTimeoutKind, update?: string): Promise<Response> {
+  async function postName(
+    url: string,
+    name: string,
+    kind: MgmtTimeoutKind,
+    update?: string,
+    install?: string,
+  ): Promise<Response> {
+    const body: {name: string; update?: string; install?: string} = {name};
+
+    if (update !== undefined) {
+      body.update = update;
+    }
+
+    if (install !== undefined) {
+      body.install = install;
+    }
+
     return await rest.request(
       url,
       {
         method: 'POST',
-        json: update === undefined ? {name} : {name, update},
+        json: body,
         signal: timeout(kind),
         response: 'raw',
       },
     );
   }
 
-  async function mutateEntry(url: string, name: string, update?: string): Promise<PluginListEntry> {
-    const response = await postName(url, name, url === MGMT_APPROVE_URL ? 'install' : 'mutation', update);
+  async function mutateEntry(url: string, name: string, update?: string, install?: string): Promise<PluginListEntry> {
+    const response = await postName(url, name, url === MGMT_APPROVE_URL ? 'install' : 'mutation', update, install);
 
     return decodeMgmtListEntry(await rest.parseJson(response));
   }
@@ -521,7 +537,7 @@ export function createMgmtClient(
       return await decodeInstallResponse(response);
     },
 
-    approvePlugin: (name, update) => mutateEntry(MGMT_APPROVE_URL, name, update),
+    approvePlugin: (name, update, install) => mutateEntry(MGMT_APPROVE_URL, name, update, install),
     enablePlugin: (name) => mutateEntry(MGMT_ENABLE_URL, name),
     disablePlugin: (name) => mutateEntry(MGMT_DISABLE_URL, name),
 
@@ -538,8 +554,8 @@ export function createMgmtClient(
       return decodeMgmtListEntry(body);
     },
 
-    async denyPlugin(name: string, update?: string): Promise<void> {
-      await postName(MGMT_DENY_URL, name, 'mutation', update);
+    async denyPlugin(name: string, update?: string, install?: string): Promise<void> {
+      await postName(MGMT_DENY_URL, name, 'mutation', update, install);
     },
 
     async getDeletePackages(name: string): Promise<string[]> {

@@ -254,6 +254,14 @@ func TestWireGoldenFixtures(t *testing.T) {
 	seedGoldenPlugin(t, store, "kappa-static", state.ApprovalPending, false, goldenKappaStaticManifest, installedAt)
 
 	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins["kappa-static"].InstallDigest = strings.Repeat("d", 64)
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed first-install digest: %v", err)
+	}
+
+	if err := store.Mutate(func(st *state.State) error {
 		plugin := st.Plugins["alpha-page"]
 		plugin.Source = state.SourceRegistry
 		plugin.Origin = &state.PluginOrigin{
@@ -316,7 +324,7 @@ func TestWireGoldenFixtures(t *testing.T) {
 	for _, pluginDir := range []string{
 		filepath.Join(cfg.UserPluginsDir, "alpha-page"),
 		filepath.Join(cfg.StagingDir, "gamma-exec"),
-		filepath.Join(cfg.StagingDir, "kappa-static"),
+		filepath.Join(cfg.StagingDir, installStageName("kappa-static", strings.Repeat("d", 64))),
 	} {
 		if err := os.MkdirAll(pluginDir, 0o755); err != nil {
 			t.Fatalf("create golden plugin directory: %v", err)

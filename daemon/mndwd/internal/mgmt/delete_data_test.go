@@ -200,9 +200,10 @@ func TestDeletePluginDataFolder(t *testing.T) {
 // The data is removed after the plugin files: a delete whose file removal fails leaves the data in place.
 func TestDeleteWithFailedFileRemovalKeepsPluginData(t *testing.T) {
 	srv, store, handler, cfg, dataRoot := dataHarness(t)
+	failRemoval := false
 
 	handler.plugins.removeAll = func(path string) error {
-		if path == filepath.Join(cfg.UserPluginsDir, "svc") {
+		if failRemoval && path == filepath.Join(cfg.UserPluginsDir, "svc") {
 			return errors.New("removal failed")
 		}
 
@@ -210,6 +211,9 @@ func TestDeleteWithFailedFileRemovalKeepsPluginData(t *testing.T) {
 	}
 
 	installApprovedService(t, srv)
+
+	failRemoval = true
+
 	writeDataFile(t, filepath.Join(dataRoot, "svc", "secret.json"), `{"key":"value"}`)
 
 	failed := postDelete(t, srv, "svc", false)

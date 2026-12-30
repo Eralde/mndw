@@ -337,6 +337,76 @@ func TestUpdateRecoveryClearsMissingStageAndRemovesOrphansAndStaleGrants(t *test
 	}
 }
 
+func TestFirstInstallRecoveryKeepsItsDigestStageAndReturnsInterruptedFiles(t *testing.T) {
+	handler, store, cfg := newUpdateRecoveryHandler(t)
+	keptDigest := strings.Repeat("a", 64)
+	movedDigest := strings.Repeat("b", 64)
+	removingDigest := strings.Repeat("d", 64)
+	foreignDigest := strings.Repeat("e", 64)
+	orphanDigest := strings.Repeat("c", 64)
+
+	if err := store.Mutate(func(st *state.State) error {
+		for name, digest := range map[string]string{
+			"kept": keptDigest, "moved": movedDigest, "removing": removingDigest, "foreign": foreignDigest,
+		} {
+			st.Plugins[name] = &state.Plugin{
+				Name: name, Source: state.SourceUpload, Type: "widget", Version: "1.0.0", Label: name,
+				Approval: state.ApprovalPending, InstallDigest: digest,
+				Manifest: json.RawMessage(recoveryManifest(name, "1.0.0")),
+			}
+		}
+
+		st.Plugins["removing"].RemovalPending = true
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed first-install records: %v", err)
+	}
+
+	keptStage := filepath.Join(cfg.StagingDir, installStageName("kept", keptDigest))
+	removingStage := filepath.Join(cfg.StagingDir, installStageName("removing", removingDigest))
+	foreignStage := filepath.Join(cfg.StagingDir, installStageName("foreign", foreignDigest))
+
+	writeRecoveryFile(t, keptStage, "kept")
+	writeRecoveryFile(t, removingStage, "removing")
+	writeRecoveryFile(t, foreignStage, "staged")
+	writeRecoveryFile(t, filepath.Join(cfg.UserPluginsDir, "moved"), "moved")
+	writeRecoveryFile(t, filepath.Join(cfg.UserPluginsDir, "foreign"), "foreign active")
+	writeRecoveryFile(t, filepath.Join(cfg.StagingDir, installStageName("orphan", orphanDigest)), "orphan")
+
+	handler.RecoverPendingUpdates()
+
+	if got, err := os.ReadFile(filepath.Join(keptStage, "index.js")); err != nil || string(got) != "kept" {
+		t.Fatalf("matching stage after recovery = %q, %v; want kept", got, err)
+	}
+
+	if got, err := os.ReadFile(filepath.Join(removingStage, "index.js")); err != nil || string(got) != "removing" {
+		t.Fatalf("removal-pending stage after recovery = %q, %v; want removing", got, err)
+	}
+
+	if got, err := os.ReadFile(filepath.Join(foreignStage, "index.js")); err != nil || string(got) != "staged" {
+		t.Fatalf("matching stage with a foreign active folder = %q, %v; want staged", got, err)
+	}
+
+	if got, err := os.ReadFile(filepath.Join(cfg.UserPluginsDir, "foreign", "index.js")); err != nil || string(got) != "foreign active" {
+		t.Fatalf("active folder beside matching stage = %q, %v; want foreign active", got, err)
+	}
+
+	movedStage := filepath.Join(cfg.StagingDir, installStageName("moved", movedDigest))
+
+	if got, err := os.ReadFile(filepath.Join(movedStage, "index.js")); err != nil || string(got) != "moved" {
+		t.Fatalf("recovered stage = %q, %v; want moved", got, err)
+	}
+
+	if _, err := os.Stat(filepath.Join(cfg.UserPluginsDir, "moved")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("interrupted active directory after recovery = %v, want absent", err)
+	}
+
+	if _, err := os.Stat(filepath.Join(cfg.StagingDir, installStageName("orphan", orphanDigest))); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("orphan stage after recovery = %v, want absent", err)
+	}
+}
+
 func TestUpdateRecoveryKeepsAValidStagedUpdate(t *testing.T) {
 	handler, store, cfg := newUpdateRecoveryHandler(t)
 	pending := &state.PendingUpdate{

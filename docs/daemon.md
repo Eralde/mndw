@@ -34,8 +34,12 @@ POST /api/mgmt/upload
   → size and zip checks
   → manifest validation and static command checks
   → backend architecture check (BACKEND_ARCH_MISMATCH)
-  → staging/<name>/ (non-executable)
+  → staging/<name>.install-<sha256>/ (non-executable)
   → staged, awaiting approval
+
+POST /api/mgmt/approve or /api/mgmt/deny
+  → send {name, install: "<sha256>"} for the first-install archive shown
+  → refuse a missing or different digest
 
 POST /api/mgmt/approve
   → explicit package installation
@@ -43,6 +47,9 @@ POST /api/mgmt/approve
   → make declared commands executable
   → mark approved and enabled
 ```
+
+An upload answer and the pending list entry carry the archive digest. Older pending records without a digest still
+accept an approval or denial without `install` and use `staging/<name>/`.
 
 The architecture check reads the first bytes of every declared backend command inside the ZIP, before anything is
 staged. On a Linux daemon an ELF file for another architecture or byte order, a macOS or Windows binary, or an ELF file

@@ -1102,6 +1102,22 @@ describe('mgmt-client plugin update', () => {
     ]);
   });
 
+  it('sends the digest of a pending first install with approve and deny', async () => {
+    const installDigest = 'a'.repeat(64);
+
+    fetchImpl.mockImplementation(() => Promise.resolve(jsonResponse(200, entry('fresh'))));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await client.approvePlugin('fresh', undefined, installDigest);
+    await client.denyPlugin('fresh', undefined, installDigest);
+
+    expect(fetchImpl.mock.calls.map(([url, init]) => [url, JSON.parse(init?.body as string) as unknown])).toEqual([
+      ['/api/mgmt/approve', {name: 'fresh', install: installDigest}],
+      ['/api/mgmt/deny', {name: 'fresh', install: installDigest}],
+    ]);
+  });
+
   it('tells a full device from a failed upload', () => {
     const error = new MgmtError('no space', 'STORAGE_FULL', undefined, 507);
 

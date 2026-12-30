@@ -66,6 +66,8 @@ A part with nothing in it is left out.
   instead of separate blocks. **Review** opens the same dialog as an installation. The dialog closes and says why when
   the plugin was replaced or decided in the meantime, for example in another tab, so you never approve a file you did
   not see.
+- When you approve or refuse a new plugin, mndw checks that the file is the one the dialog showed. If another file
+  took its place, nothing is installed and the page says so.
 - A plugin that has a newer version in the plugin repository shows that version and an **Update** button in its row. If
   the repository withdrew the installed version, the row says so and why (marked when the reason is security) and offers
   the update, if there is one, or to disable the plugin.
@@ -159,6 +161,9 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- **Breaking:** a script that approves or denies a new plugin through mndwd must send the digest of its file: `POST
+  /api/mgmt/approve` and `/api/mgmt/deny` take `{"name", "install"}`, where `install` is the `installDigest` from the
+  answer of the upload or from the plugin list. Without it the answer is 409.
 - Plugins can record history: declare `history.series` in the manifest (a gauge, a counter or an event series), write
   from a backend and read it in the page with `ctx.history.query`, `ctx.history.events` and `ctx.history.status`.
   `@mndw/sdk/testing` has a fake of `ctx.history`, and `mndw test-backend` serves history to hosted backends. A person

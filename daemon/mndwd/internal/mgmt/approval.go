@@ -29,7 +29,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 		return nil, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "stored manifest is invalid")
 	}
 
-	stagingPath := filepath.Join(h.stagingDir, name)
+	stagingPath := installStagePath(h.stagingDir, p)
 	installPath := filepath.Join(h.userPluginsDir, name)
 	desired := &registry.Plugin{
 		Name: name, Dir: installPath, Manifest: m, Source: p.Source,
@@ -51,7 +51,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				return apiErr
 			}
 
-			if moveErr := moveDir(stagingPath, installPath); moveErr != nil {
+			if moveErr := moveDirAndSync(stagingPath, installPath); moveErr != nil {
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to install plugin")
 			}
 
@@ -102,6 +102,7 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 				}
 
 				rec.Approval = state.ApprovalApproved
+				rec.InstallDigest = ""
 				rec.Enabled = true
 				rec.RemovalPending = false
 				rec.ActiveVersion = m.Version

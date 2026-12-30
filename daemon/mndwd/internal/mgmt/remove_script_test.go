@@ -719,7 +719,9 @@ func TestAScriptThatIsNeitherScriptNorProgramIsRefusedAtTheUpload(t *testing.T) 
 					t.Fatalf("answer = %s, %q, %q, want MANIFEST_INVALID and a detail with %q", code, message, detail, test.detail)
 				}
 
-				if _, exists := store.Get("svc"); exists || fileExists(filepath.Join(cfg.StagingDir, "svc")) {
+				entries, readErr := os.ReadDir(cfg.StagingDir)
+
+				if _, exists := store.Get("svc"); exists || readErr != nil && !errors.Is(readErr, os.ErrNotExist) || len(entries) != 0 {
 					t.Fatal("a refused upload left a record or files")
 				}
 			})
@@ -749,8 +751,8 @@ func TestARefusedUploadKeepsTheFilesOfAnOlderPendingUpload(t *testing.T) {
 
 	refusedUpload(t, upload(t, srv, removeScriptArchive(t, "2.0.0", "echo text\n")))
 
-	script, err := os.ReadFile(filepath.Join(cfg.StagingDir, "svc", "backend", "remove.sh"))
 	record, _ := store.Get("svc")
+	script, err := os.ReadFile(filepath.Join(installStagePath(cfg.StagingDir, record), "backend", "remove.sh"))
 
 	if err != nil || string(script) != "#!/bin/sh\n" || record.Version != "1.0.0" {
 		t.Fatalf("pending upload after a refused one: script %q (%v), version %q, want the first upload untouched", script, err, record.Version)
@@ -777,7 +779,9 @@ func TestApprovalRefusesAScriptThatCannotRun(t *testing.T) {
 
 			_ = upload(t, srv, removeScriptArchive(t, "1.0.0", "#!/bin/sh\n")).Body.Close()
 
-			if err := os.WriteFile(filepath.Join(cfg.StagingDir, "svc", "backend", "remove.sh"), []byte(test.script), 0o644); err != nil {
+			record, _ := store.Get("svc")
+
+			if err := os.WriteFile(filepath.Join(installStagePath(cfg.StagingDir, record), "backend", "remove.sh"), []byte(test.script), 0o644); err != nil {
 				t.Fatal(err)
 			}
 
@@ -1122,7 +1126,7 @@ func TestFirstApprovalRefusesAScriptThatCannotStartAndLeavesThePluginPending(t *
 
 	// The files go back to the upload folder; the executable bit set for the check stays, as after any other
 	// refused approval.
-	assertExecBits(t, filepath.Join(cfg.StagingDir, "svc", "backend", "remove.sh"), true)
+	assertExecBits(t, filepath.Join(installStagePath(cfg.StagingDir, record), "backend", "remove.sh"), true)
 
 	if len(runtime.calls) == 0 {
 		t.Fatal("the approval did not run as a lifecycle operation")

@@ -42,3 +42,15 @@ func uploadAndApprove(t *testing.T, srv *httptest.Server, archive []byte, name s
 	uploadPending(t, srv, archive, name)
 	approveName(t, srv, name)
 }
+
+func confirmStagePath(t *testing.T, h *confirmHarness, name string) string {
+	t.Helper()
+
+	record, exists := h.store.Get(name)
+
+	if !exists {
+		t.Fatalf("plugin %s has no stored record", name)
+	}
+
+	return installStagePath(h.cfg.StagingDir, record)
+}

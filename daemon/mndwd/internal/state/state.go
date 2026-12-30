@@ -77,6 +77,7 @@ type Plugin struct {
 	Version          string          `json:"version"`
 	Label            string          `json:"label"`
 	Approval         Approval        `json:"approval"`
+	InstallDigest    string          `json:"installDigest,omitempty"`
 	Enabled          bool            `json:"enabled"`
 	RemovalPending   bool            `json:"removalPending,omitempty"`
 	RemovalCleanup   string          `json:"removalCleanup,omitempty"`
@@ -262,6 +263,7 @@ func ReadOnly(path string) (*State, error) {
 	}
 
 	dropInvalidPluginOrigins(&st, slog.Default())
+	dropInvalidInstallDigests(&st, slog.Default())
 
 	if !validState(&st) {
 		return nil, fmt.Errorf("decode state: unsupported or invalid state")
@@ -299,6 +301,7 @@ func load(path string, logger *slog.Logger) (*State, error) {
 	}
 
 	dropInvalidPluginOrigins(&st, logger)
+	dropInvalidInstallDigests(&st, logger)
 
 	if !validState(&st) {
 		// A structurally valid but unsupported state is just as unsafe to
@@ -365,6 +368,27 @@ func dropInvalidPluginOrigins(st *State, logger *slog.Logger) {
 	}
 }
 
+func dropInvalidInstallDigests(st *State, logger *slog.Logger) {
+	for name, plugin := range st.Plugins {
+		if plugin == nil || plugin.InstallDigest == "" {
+			continue
+		}
+
+		if plugin.Source == SourceBuiltin || plugin.Approval != ApprovalPending {
+			plugin.InstallDigest = ""
+
+			logger.Warn("invalid install digest dropped from state", "plugin", name)
+
+			continue
+		}
+
+		if !validLowerHex(plugin.InstallDigest, 64) {
+			// Keep the marker so this record cannot fall back to name-only approval; deny can still remove it.
+			logger.Warn("invalid pending install digest retained for denial", "plugin", name)
+		}
+	}
+}
+
 func validApproval(a Approval) bool {
 	return a == ApprovalPending || a == ApprovalApproved
 }
@@ -382,6 +406,10 @@ func validatePlugin(name string, p *Plugin) error {
 
 	if p.Origin != nil && (p.Source != SourceRegistry || !validOrigin(p.Origin)) {
 		return fmt.Errorf("plugin %q: origin requires a registry source and valid origin", name)
+	}
+
+	if p.InstallDigest != "" && (p.Source == SourceBuiltin || p.Approval != ApprovalPending) {
+		return fmt.Errorf("plugin %q: install digest requires a pending user plugin", name)
 	}
 
 	if p.PendingUpdate != nil && (p.Source == SourceBuiltin || p.Approval != ApprovalApproved) {

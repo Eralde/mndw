@@ -464,11 +464,13 @@ type lifecycleTestRuntime struct {
 	startVersions  []string
 	startDirs      []string
 	stopErr        error
+	dropErr        error
 	cleanupStatus  backend.CleanupStatus
 	cleanupErr     error
 	deleteKeepData bool
 	stopHook       func()
 	startHook      func(*registry.Plugin)
+	dropHook       func()
 	drops          int
 	blocked        bool
 	dataRoot       string
@@ -568,7 +570,11 @@ func (*lifecycleTestControl) IsCurrent() bool { return true }
 func (c *lifecycleTestControl) DropService() error {
 	c.runtime.drops++
 
-	return nil
+	if c.runtime.dropHook != nil {
+		c.runtime.dropHook()
+	}
+
+	return c.runtime.dropErr
 }
 
 func (r *lifecycleTestRuntime) ExecuteLifecycle(
@@ -942,7 +948,25 @@ func upload(t *testing.T, srv *httptest.Server, zipBytes []byte) *http.Response 
 func postName(t *testing.T, srv *httptest.Server, path, name string) *http.Response {
 	t.Helper()
 
-	body, _ := json.Marshal(map[string]string{"name": name})
+	request := map[string]string{"name": name}
+
+	if path == "/api/mgmt/approve" || path == "/api/mgmt/deny" {
+		if entry, found := findEntry(listPlugins(t, srv, "/api/mgmt/list"), name); found && entry.InstallDigest != "" {
+			request["install"] = entry.InstallDigest
+		}
+	}
+
+	return postRequestBody(t, srv, path, request)
+}
+
+func postRequestBody(t *testing.T, srv *httptest.Server, path string, request any) *http.Response {
+	t.Helper()
+
+	body, err := json.Marshal(request)
+	if err != nil {
+		t.Fatalf("encode POST %s: %v", path, err)
+	}
+
 	resp, err := http.Post(srv.URL+path, "application/json", bytes.NewReader(body))
 	if err != nil {
 		t.Fatalf("POST %s: %v", path, err)
@@ -1106,8 +1130,8 @@ func TestDenyRemovesStaging(t *testing.T) {
 		t.Fatalf("deny status = %d, want 200", dn.StatusCode)
 	}
 
-	if _, err := os.Stat(filepath.Join(cfg.StagingDir, "svc")); !errors.Is(err, fs.ErrNotExist) {
-		t.Errorf("staging should be gone after deny")
+	if entries, err := os.ReadDir(cfg.StagingDir); err != nil || len(entries) != 0 {
+		t.Errorf("staging after deny = %v, %v; want empty", entries, err)
 	}
 
 	if entries := listPlugins(t, srv, "/api/mgmt/list"); len(entries) != 0 {

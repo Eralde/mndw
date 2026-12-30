@@ -1372,6 +1372,7 @@ describe('PluginManager', () => {
           )
         );
         expect(target.querySelector('[data-plugin="network-tools"]')?.textContent).toContain('Update to 1.2.0 waiting');
+        expect(toast.toasts.map((item) => item.message)).not.toContain('The update changed. Review it again.');
 
         void unmount(component);
       },
@@ -1423,6 +1424,33 @@ describe('PluginManager', () => {
       await vi.waitFor(() =>
         expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('This update was already decided.')
       );
+      expect(toast.toasts.map((item) => item.message)).not.toContain('This update was already decided.');
+
+      void unmount(component);
+    });
+
+    it('uses a toast and clears row state when a refused update is no longer in the list', async () => {
+      const client = clientWith([staged()]);
+
+      client.approvePlugin.mockRejectedValue(new MgmtError('plugin is gone', 'NOT_FOUND', undefined, 404));
+
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockClear();
+      client.listPlugins.mockResolvedValue([]);
+      await review(target);
+      decideInDialog('approve');
+
+      await vi.waitFor(() =>
+        expect(toast.toasts.map((item) => item.message)).toContain('This update was already decided.')
+      );
+      expect(target.querySelector('[data-plugin="network-tools"]')).toBeNull();
+
+      applyPluginListSnapshot([staged()]);
+      flushSync();
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).not.toBeNull());
+      expect(target.querySelector('[data-plugin="network-tools"]')?.textContent)
+        .not.toContain('This update was already decided.');
 
       void unmount(component);
     });
@@ -2535,12 +2563,13 @@ describe('PluginManager', () => {
   });
 
   describe('the full-access warning of a first install', () => {
-    const fresh = (backend: boolean): PluginListEntry =>
+    const fresh = (backend: boolean, digest?: string): PluginListEntry =>
       plugin({
         name: 'fresh',
         label: 'Fresh',
         approval: 'pending',
         enabled: false,
+        ...(digest === undefined ? {} : {installDigest: digest}),
         ...(backend ? {backend: {routes: {status: {transport: 'http', method: 'GET', path: 'status'}}}} : {}),
       } as Partial<PluginListEntry>);
 
@@ -2685,6 +2714,172 @@ describe('PluginManager', () => {
 
       void unmount(component);
     });
+
+    it('sends the first-install digest the person saw without another list read', async () => {
+      const installDigest = 'a'.repeat(64);
+      const client = clientWith([fresh({installDigest}), plugin()]);
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockClear();
+      await review(target, 'fresh');
+      decideInDialog('approve');
+      applyPluginListSnapshot([fresh({installDigest: 'b'.repeat(64)}), plugin()]);
+      flushSync();
+
+      await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toHaveLength(1));
+      expect(client.approvePlugin.mock.calls).toContainEqual(['fresh', undefined, installDigest]);
+      expect(client.listPlugins.mock.calls).toHaveLength(1);
+
+      void unmount(component);
+    });
+
+    it.each(['a file', 'the catalog'] as const)(
+      'sends the upload answer digest for a first install from %s',
+      async (source) => {
+        const installDigest = 'a'.repeat(64);
+        const client = clientWith([plugin()]);
+
+        client.uploadPlugin.mockResolvedValue({status: 'pending', entry: fresh({installDigest})});
+        client.installFromRepository.mockResolvedValue({status: 'pending', entry: fresh({installDigest})});
+        client.getRepositoryCatalog.mockResolvedValue({
+          ...catalogFixture,
+          plugins: catalogFixture.plugins.filter((row) => row.name === 'sample-widget'),
+        });
+
+        const {component, target} = await mountManager(client);
+
+        if (source === 'a file') {
+          listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
+          flushSync();
+        } else {
+          await vi.waitFor(() => expect(target.querySelector('.mndw-catalog__row')).not.toBeNull());
+          target.querySelector<HTMLElement>('.mndw-catalog [data-name="sample-widget"] .mndw-catalog__install')
+            ?.click();
+        }
+
+        await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).not.toBeNull());
+        decideInDialog('approve');
+
+        await vi.waitFor(() =>
+          expect(client.approvePlugin.mock.calls).toContainEqual(['fresh', undefined, installDigest])
+        );
+
+        void unmount(component);
+      },
+    );
+
+    it.each(
+      [
+        [
+          'a file',
+          409,
+          'CONFLICT',
+          [plugin(), fresh({installDigest: 'b'.repeat(64)})],
+          'The plugin changed. Review it again.',
+        ],
+        ['the catalog', 404, 'NOT_FOUND', [plugin()], 'This plugin was already decided.'],
+      ] as const,
+    )(
+      'shows a fresh list result after a refused upload decision from %s',
+      async (source, status, code, latest, text) => {
+        const installDigest = 'a'.repeat(64);
+        const client = clientWith([plugin()]);
+
+        client.uploadPlugin.mockResolvedValue({status: 'pending', entry: fresh({installDigest})});
+        client.installFromRepository.mockResolvedValue({status: 'pending', entry: fresh({installDigest})});
+        client.approvePlugin.mockRejectedValue(new MgmtError('daemon refused the decision', code, undefined, status));
+        client.getRepositoryCatalog.mockResolvedValue({
+          ...catalogFixture,
+          plugins: catalogFixture.plugins.filter((row) => row.name === 'sample-widget'),
+        });
+
+        const {component, target} = await mountManager(client);
+
+        if (source === 'a file') {
+          listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
+          flushSync();
+        } else {
+          await vi.waitFor(() => expect(target.querySelector('.mndw-catalog__row')).not.toBeNull());
+          target.querySelector<HTMLElement>('.mndw-catalog [data-name="sample-widget"] .mndw-catalog__install')
+            ?.click();
+        }
+
+        await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).not.toBeNull());
+        client.listPlugins.mockClear();
+        client.listPlugins.mockResolvedValue([...latest]);
+        decideInDialog('approve');
+
+        await vi.waitFor(() =>
+          expect(client.approvePlugin.mock.calls).toContainEqual(['fresh', undefined, installDigest])
+        );
+        expect(client.listPlugins.mock.calls).toHaveLength(1);
+
+        if (latest.some((item) => item.name === 'fresh')) {
+          await vi.waitFor(() =>
+            expect(target.querySelector('[data-plugin="fresh"] [role="alert"]')?.textContent).toContain(text)
+          );
+          expect(toast.toasts.map((item) => item.message)).not.toContain(text);
+        } else {
+          await vi.waitFor(() => expect(toast.toasts.map((item) => item.message)).toContain(text));
+          expect(target.querySelector('[data-plugin="fresh"]')).toBeNull();
+
+          applyPluginListSnapshot([fresh({installDigest: 'c'.repeat(64)}), plugin()]);
+          flushSync();
+          await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
+          expect(target.querySelector('[data-plugin="fresh"]')?.textContent).not.toContain(text);
+        }
+
+        void unmount(component);
+      },
+    );
+
+    it.each(
+      [
+        [
+          'approvePlugin',
+          409,
+          'CONFLICT',
+          [fresh({installDigest: 'b'.repeat(64)}), plugin()],
+          'The plugin changed. Review it again.',
+        ],
+        ['denyPlugin', 404, 'NOT_FOUND', [plugin()], 'This plugin was already decided.'],
+      ] as const,
+    )(
+      're-reads after %s refuses a first-install decision and says what changed',
+      async (method, status, code, latest, text) => {
+        const installDigest = 'a'.repeat(64);
+        const client = clientWith([fresh({installDigest}), plugin()]);
+
+        client[method].mockRejectedValue(new MgmtError('daemon refused the decision', code, undefined, status));
+
+        const {component, target} = await mountManager(client);
+
+        client.listPlugins.mockClear();
+        client.listPlugins.mockResolvedValue([...latest]);
+        await review(target, 'fresh');
+        decideInDialog(method === 'approvePlugin' ? 'approve' : 'deny');
+
+        await vi.waitFor(() => expect(client[method].mock.calls).toContainEqual(['fresh', undefined, installDigest]));
+        expect(client.listPlugins.mock.calls).toHaveLength(1);
+
+        if (latest.some((item) => item.name === 'fresh')) {
+          await vi.waitFor(() =>
+            expect(target.querySelector('[data-plugin="fresh"] [role="alert"]')?.textContent).toContain(text)
+          );
+          expect(toast.toasts.map((item) => item.message)).not.toContain(text);
+        } else {
+          await vi.waitFor(() => expect(toast.toasts.map((item) => item.message)).toContain(text));
+          expect(target.querySelector('[data-plugin="fresh"]')).toBeNull();
+
+          applyPluginListSnapshot([fresh({installDigest: 'c'.repeat(64)}), plugin()]);
+          flushSync();
+          await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
+          expect(target.querySelector('[data-plugin="fresh"]')?.textContent).not.toContain(text);
+        }
+
+        void unmount(component);
+      },
+    );
 
     it('does not approve a first install when the daemon now holds another file under the name', async () => {
       const client = clientWith([fresh(), plugin()]);

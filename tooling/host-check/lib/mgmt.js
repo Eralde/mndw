@@ -71,6 +71,12 @@ export const createMgmtClient = ({url, cookie, fetchImpl = globalThis.fetch}) =>
   };
 
   const byName = (path) => async (name) => JSON.parse(await call('POST', path, {body: JSON.stringify({name})}));
+  const approve = async (name, install) =>
+    JSON.parse(
+      await call('POST', '/api/mgmt/approve', {
+        body: JSON.stringify({name, ...(install === undefined ? {} : {install})}),
+      }),
+    );
 
   return {
     listRaw: () => call('GET', '/api/mgmt/list'),
@@ -78,7 +84,7 @@ export const createMgmtClient = ({url, cookie, fetchImpl = globalThis.fetch}) =>
     runtimeRaw: () => call('GET', '/api/mgmt/runtime'),
     upload: async (archive) =>
       JSON.parse(await call('POST', '/api/mgmt/upload', {body: archive, contentType: 'application/zip'})),
-    approve: byName('/api/mgmt/approve'),
+    approve,
     enable: byName('/api/mgmt/enable'),
     disable: byName('/api/mgmt/disable'),
     delete: byName('/api/mgmt/delete'),
@@ -127,7 +133,7 @@ export const install = async (client, {archive, replace = false}) => {
   }
 
   if (entry.approval === 'pending') {
-    entry = await client.approve(name);
+    entry = await client.approve(name, entry.installDigest);
     steps.push('approved');
   }
 

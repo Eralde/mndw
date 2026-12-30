@@ -4,12 +4,12 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 
 export type LifecycleOp =
   | {kind: 'delete'}
-  | {kind: 'deny'; update?: string}
+  | {kind: 'deny'; update?: string; install?: string}
   | {kind: 'enable'}
   | {kind: 'disable'}
   // `installedAt` is the installed record's stamp when the update was decided: apply always writes a new one, while a
   // rollback or startup recovery drops the update and restores the old record unchanged.
-  | {kind: 'approve'; update?: string; installedAt?: string}
+  | {kind: 'approve'; update?: string; install?: string; installedAt?: string}
   | {kind: 'restart'}
   | {kind: 'capability'; capability: PluginCapability; enabled: boolean};
 

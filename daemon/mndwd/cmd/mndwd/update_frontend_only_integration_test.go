@@ -136,10 +136,22 @@ func TestStaticUploadOverServiceTombstoneKeepsLifecycleUsable(t *testing.T) {
 	// re-issued remove run, not a stuck plugin.
 	deadline := time.Now().Add(5 * time.Second)
 
+	var installDigest string
+
 	for {
 		status, body := fixture.upload(t, frontendOnlyManifest(reused, "1.0.0"))
 
 		if status == http.StatusAccepted {
+			var entry struct {
+				InstallDigest string `json:"installDigest"`
+			}
+
+			if err := json.Unmarshal([]byte(body), &entry); err != nil || entry.InstallDigest == "" {
+				t.Fatalf("first-install response = %s, want digest: %v", body, err)
+			}
+
+			installDigest = entry.InstallDigest
+
 			break
 		}
 
@@ -151,7 +163,12 @@ func TestStaticUploadOverServiceTombstoneKeepsLifecycleUsable(t *testing.T) {
 	}
 
 	// A new plugin waits for the person; the toggles below need it approved.
-	fixture.mustPost(t, "approve", reused)
+	requestBody, err := json.Marshal(map[string]string{"name": reused, "install": installDigest})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	fixture.mustPostBody(t, "approve", string(requestBody))
 
 	before := fixture.pokes.Load()
 

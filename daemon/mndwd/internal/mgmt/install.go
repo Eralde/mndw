@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"syscall"
 	"time"
 
@@ -61,6 +62,8 @@ func (o installOrigin) updateAuditDetail(digest string, originChanged bool) stri
 
 // install validates and installs an archive for both file uploads and repository downloads.
 func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installOrigin) {
+	digest := archiveDigest(data)
+
 	if (origin.source == state.SourceRegistry) != (origin.origin != nil) ||
 		(origin.source != state.SourceUpload && origin.source != state.SourceRegistry) {
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal,
@@ -70,9 +73,7 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 	}
 
 	if origin.origin != nil {
-		digest := sha256.Sum256(data)
-
-		if origin.origin.SHA256 != hex.EncodeToString(digest[:]) {
+		if origin.origin.SHA256 != digest {
 			httpx.WriteError(w, h.logger, httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal,
 				"repository origin digest does not match plugin archive"))
 
@@ -194,7 +195,7 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 		return
 	}
 
-	stagingPath := filepath.Join(h.stagingDir, name)
+	stagingPath := filepath.Join(h.stagingDir, installStageName(name, digest))
 	activePath := filepath.Join(h.userPluginsDir, name)
 	// A first install always waits for the person's confirmation, with or without a backend: the plugin's page runs
 	// in the dashboard with the same access to the device as the person. Nothing of it is moved to the plugin folder,
@@ -219,7 +220,15 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to clear upload staging directory")
 			}
 
+			if !hadPrevious {
+				if err := h.removeAll(activePath); err != nil {
+					return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to clear leftover plugin directory")
+				}
+			}
+
 			if err := h.extractZip(zr, stagingPath); err != nil {
+				_ = h.removeAll(stagingPath)
+
 				if errors.Is(err, syscall.ENOSPC) {
 					return httpx.NewError(http.StatusInsufficientStorage, httpx.CodeStorageFull, "not enough storage to unpack plugin archive")
 				}
@@ -246,7 +255,7 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 				}
 			}
 
-			record := newRecord(m, manifestBytes, origin)
+			record := newRecord(m, manifestBytes, digest, origin)
 			installedAt = record.InstalledAt
 			record.RemovalPending = false
 
@@ -259,6 +268,8 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 			}); err != nil {
 				h.restoreUploadFiles(activePath, backupPath, backedUp)
 
+				_ = h.removeAll(stagingPath)
+
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to record plugin state")
 			}
 
@@ -267,11 +278,21 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 			// reconcile list, and a service record would then be read as removed. A backend version starts a fresh
 			// record when it is approved.
 			if err := ctrl.DropService(); err != nil {
-				_ = h.restoreUploadRecord(name, previous, hadPrevious)
+				if restoreErr := h.restoreUploadRecord(name, previous, hadPrevious); restoreErr != nil {
+					h.logger.Error("failed to restore plugin record after upload", "plugin", name, "error", restoreErr)
+
+					return errors.Join(err, restoreErr)
+				}
 
 				h.restoreUploadFiles(activePath, backupPath, backedUp)
 
+				_ = h.removeAll(stagingPath)
+
 				return err
+			}
+
+			if err := h.removeStagedInstalls(name, stagingPath); err != nil {
+				h.logger.Warn("failed to remove orphaned staged plugin directories after upload", "plugin", name, "error", err)
 			}
 
 			if hadPrevious && previous.RemovalPending {
@@ -293,14 +314,16 @@ func (h *pluginsAPI) install(w http.ResponseWriter, data []byte, origin installO
 
 	h.logger.Info("plugin upload completed", "plugin", name, "backend", m.Backend.Kind != manifest.BackendKindNone)
 
-	httpx.WriteJSON(w, h.logger, http.StatusAccepted, h.entryFrom(m, origin.source, state.ApprovalPending, false, stagingPath, installedAt))
+	entry := h.entryFrom(m, origin.source, state.ApprovalPending, false, stagingPath, installedAt)
+	entry.InstallDigest = digest
+
+	httpx.WriteJSON(w, h.logger, http.StatusAccepted, entry)
 }
 
-// ensureNameFree rejects reserved historical names, pending first-install records, and names that shadow a builtin.
-// Approved user plugins can pass this check and continue through the update staging path.
+// ensureNameFree rejects pending first-install records, names reserved for renamed builtins, and names that shadow a
+// builtin. Approved user plugins can pass this check and continue through the update staging path.
 func (h *pluginsAPI) ensureNameFree(name string) *httpx.APIError {
-	if record, exists := h.store.Get(name); exists && !record.RemovalPending &&
-		(record.Source == state.SourceBuiltin || record.Approval != state.ApprovalApproved) {
+	if record, exists := h.store.Get(name); exists && (record.Source == state.SourceBuiltin || record.Approval != state.ApprovalApproved) {
 		return httpx.NewError(http.StatusConflict, httpx.CodeConflict, "a plugin named "+name+" already exists; deny or delete it first")
 	}
 
@@ -336,7 +359,7 @@ func (h *pluginsAPI) restoreUploadRecord(name string, previous *state.Plugin, ha
 }
 
 // newRecord creates the durable state record of a first install: waiting for the person and not enabled.
-func newRecord(m *manifest.Manifest, manifestBytes []byte, origin installOrigin) *state.Plugin {
+func newRecord(m *manifest.Manifest, manifestBytes []byte, digest string, origin installOrigin) *state.Plugin {
 	return &state.Plugin{
 		Name:             m.Name,
 		Source:           origin.source,
@@ -344,12 +367,76 @@ func newRecord(m *manifest.Manifest, manifestBytes []byte, origin installOrigin)
 		Version:          m.Version,
 		Label:            m.Label,
 		Approval:         state.ApprovalPending,
+		InstallDigest:    digest,
 		Enabled:          false,
 		Manifest:         slices.Clone(manifestBytes),
 		InstalledAt:      time.Now().UTC(),
 		InstalledVersion: m.Version,
 		Origin:           clonePluginOrigin(origin.origin),
 	}
+}
+
+func installStageName(name, digest string) string {
+	return name + ".install-" + digest
+}
+
+func archiveDigest(data []byte) string {
+	digest := sha256.Sum256(data)
+
+	return hex.EncodeToString(digest[:])
+}
+
+func installStagePath(stagingDir string, plugin *state.Plugin) string {
+	if !validInstallDigest(plugin.InstallDigest) {
+		return filepath.Join(stagingDir, plugin.Name)
+	}
+
+	return filepath.Join(stagingDir, installStageName(plugin.Name, plugin.InstallDigest))
+}
+
+func validInstallDigest(digest string) bool {
+	if len(digest) != 64 {
+		return false
+	}
+
+	for _, char := range digest {
+		if (char < '0' || char > '9') && (char < 'a' || char > 'f') {
+			return false
+		}
+	}
+
+	return true
+}
+
+func (h *pluginsAPI) removeStagedInstalls(name, keep string) error {
+	entries, err := os.ReadDir(h.stagingDir)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	prefix := name + ".install-"
+
+	for _, entry := range entries {
+		if entry.Name() != name && !strings.HasPrefix(entry.Name(), prefix) {
+			continue
+		}
+
+		path := filepath.Join(h.stagingDir, entry.Name())
+
+		if path == keep {
+			continue
+		}
+
+		if err := h.removeAll(path); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func clonePluginOrigin(origin *state.PluginOrigin) *state.PluginOrigin {

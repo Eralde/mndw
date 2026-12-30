@@ -38,8 +38,16 @@ func (h *pluginsAPI) handleApprove(w http.ResponseWriter, r *http.Request) {
 
 	defer h.nameLocks.unlock(name)
 
-	if plugin, exists := h.store.Get(name); exists && plugin.PendingUpdate != nil {
-		if req.Update == "" || req.Update != plugin.PendingUpdate.Digest ||
+	plugin, exists := h.store.Get(name)
+
+	if exists && plugin.RemovalPending {
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "plugin is pending removal"))
+
+		return
+	}
+
+	if exists && plugin.PendingUpdate != nil {
+		if req.Install != "" || req.Update == "" || req.Update != plugin.PendingUpdate.Digest ||
 			plugin.PendingUpdate.Phase != state.PendingUpdatePhaseStaged {
 			httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending update changed"))
 
@@ -78,6 +86,19 @@ func (h *pluginsAPI) handleApprove(w http.ResponseWriter, r *http.Request) {
 		h.logger.Info("plugin update approved", "plugin", name)
 		httpx.WriteJSON(w, h.logger, http.StatusOK, h.entryFrom(updatedManifest, updated.Source, updated.Approval,
 			updated.Enabled, filepath.Join(h.userPluginsDir, name), updated.InstalledAt))
+
+		return
+	}
+
+	if req.Update != "" {
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict,
+			"plugin has no pending update"))
+
+		return
+	}
+
+	if !installDigestMatches(plugin, req.Install, false) {
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending install changed"))
 
 		return
 	}
@@ -368,7 +389,8 @@ func (h *pluginsAPI) handleDeny(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if p.PendingUpdate != nil {
-		if req.Update == "" || req.Update != p.PendingUpdate.Digest || p.PendingUpdate.Phase != state.PendingUpdatePhaseStaged {
+		if req.Install != "" || req.Update == "" || req.Update != p.PendingUpdate.Digest ||
+			p.PendingUpdate.Phase != state.PendingUpdatePhaseStaged {
 			httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending update changed"))
 
 			return
@@ -415,6 +437,19 @@ func (h *pluginsAPI) handleDeny(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if req.Update != "" {
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict,
+			"plugin has no pending update"))
+
+		return
+	}
+
+	if !installDigestMatches(p, req.Install, true) {
+		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "the pending install changed"))
+
+		return
+	}
+
 	if p.Approval != state.ApprovalPending {
 		httpx.WriteError(w, h.logger, httpx.NewError(http.StatusConflict, httpx.CodeConflict, "plugin "+name+" is not pending approval"))
 
@@ -431,7 +466,7 @@ func (h *pluginsAPI) handleDeny(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 
-			if err := h.removePluginFiles(name, filepath.Join(h.stagingDir, name)); err != nil {
+			if err := h.removePluginFiles(name, installStagePath(h.stagingDir, p)); err != nil {
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to remove staged plugin")
 			}
 
@@ -578,13 +613,13 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 				return err
 			}
 
-			dir := h.userPluginsDir
+			dir := filepath.Join(h.userPluginsDir, name)
 
 			if p.Approval == state.ApprovalPending {
-				dir = h.stagingDir
+				dir = installStagePath(h.stagingDir, p)
 			}
 
-			if err := h.removePluginFiles(name, filepath.Join(dir, name)); err != nil {
+			if err := h.removePluginFiles(name, dir); err != nil {
 				return httpx.NewError(http.StatusInternalServerError, httpx.CodeInternal, "failed to remove plugin files")
 			}
 
@@ -671,6 +706,22 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 	}
 
 	httpx.WriteJSON(w, h.logger, http.StatusOK, answer)
+}
+
+func installDigestMatches(plugin *state.Plugin, supplied string, allowInvalidRecordForDeny bool) bool {
+	if plugin == nil {
+		return supplied == ""
+	}
+
+	if plugin.InstallDigest == "" {
+		return supplied == ""
+	}
+
+	if !validInstallDigest(plugin.InstallDigest) {
+		return allowInvalidRecordForDeny && supplied == ""
+	}
+
+	return plugin.Approval == state.ApprovalPending && supplied == plugin.InstallDigest
 }
 
 func (h *pluginsAPI) markRemovalPending(name string) *httpx.APIError {

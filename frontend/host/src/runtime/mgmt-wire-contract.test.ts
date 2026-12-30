@@ -50,7 +50,12 @@ describe('management wire contract', () => {
     const fixture = readFixture('list.json') as {plugins: unknown[]};
     const waiting = decodeMgmtList(fixture).find((entry) => entry.name === 'kappa-static');
 
-    expect(waiting).toMatchObject({approval: 'pending', enabled: false, capabilities: ['events:wan']});
+    expect(waiting).toMatchObject({
+      approval: 'pending',
+      enabled: false,
+      capabilities: ['events:wan'],
+      installDigest: 'dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd',
+    });
     expect(waiting?.review).toBeUndefined();
     expect(waiting?.runtime).toBeUndefined();
     expect(waiting?.backend).toEqual({routes: {}});
@@ -95,6 +100,36 @@ describe('management wire contract', () => {
     const fixture = readFixture('capability-entry.json');
 
     expect(decodeMgmtListEntry(fixture)).toEqual(fixture);
+  });
+
+  it('accepts install digests only on pending first installs', () => {
+    const fixture = readFixture('list.json') as {plugins: unknown[]};
+    const waiting = decodeMgmtList(fixture).find((entry) => entry.name === 'kappa-static');
+    const update = decodeMgmtList(fixture).find((entry) => entry.pendingUpdate !== undefined);
+
+    if (waiting === undefined) {
+      throw new Error('the first-install golden is missing');
+    }
+
+    if (update?.pendingUpdate === undefined) {
+      throw new Error('the staged-update golden is missing');
+    }
+
+    const pendingUpdate = update.pendingUpdate;
+
+    expect(waiting?.installDigest).toMatch(/^[0-9a-f]{64}$/);
+    expect(() => decodeMgmtListEntry({...waiting, installDigest: 'bad'})).toThrow();
+    expect(() => decodeMgmtListEntry({...waiting, approval: 'approved'})).toThrow();
+    expect(() => decodeMgmtListEntry({...update, installDigest: 'd'.repeat(64)})).toThrow();
+    expect(() =>
+      decodeMgmtListEntry({
+        ...update,
+        pendingUpdate: {
+          ...pendingUpdate,
+          entry: {...pendingUpdate.entry, installDigest: 'd'.repeat(64)},
+        },
+      })
+    ).toThrow();
   });
 
   it('keeps event declarations out of capability grants in the golden corpus', () => {

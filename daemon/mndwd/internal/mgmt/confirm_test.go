@@ -1,7 +1,10 @@
 package mgmt
 
 import (
+	"archive/zip"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -217,7 +220,8 @@ func TestUploadAnswerIsReadFromTheFolderOfTheStagedFiles(t *testing.T) {
 
 func TestUploadWithoutBackendWaitsForConfirmation(t *testing.T) {
 	h := newConfirmHarness(t, t.TempDir())
-	response := upload(t, h.srv, noBackendArchive(t, "1.0.0", "first"))
+	archive := noBackendArchive(t, "1.0.0", "first")
+	response := upload(t, h.srv, archive)
 
 	defer response.Body.Close()
 
@@ -241,7 +245,14 @@ func TestUploadWithoutBackendWaitsForConfirmation(t *testing.T) {
 		t.Fatalf("stored record = %+v, exists=%t; want pending, not enabled, no active version", record, exists)
 	}
 
-	if got := readTestFile(t, filepath.Join(h.cfg.StagingDir, "hello", "index.js")); got != "first" {
+	digest := sha256.Sum256(archive)
+	wantDigest := hex.EncodeToString(digest[:])
+
+	if entry.InstallDigest != wantDigest || record.InstallDigest != wantDigest {
+		t.Fatalf("install digests = response %q, record %q; want %q", entry.InstallDigest, record.InstallDigest, wantDigest)
+	}
+
+	if got := readTestFile(t, filepath.Join(installStagePath(h.cfg.StagingDir, record), "index.js")); got != "first" {
 		t.Fatalf("staged file = %q, want first", got)
 	}
 
@@ -269,10 +280,611 @@ func TestUploadWithoutBackendWaitsForConfirmation(t *testing.T) {
 	}
 }
 
+func TestFirstInstallApprovalAndDenialRequireTheExactDigest(t *testing.T) {
+	for _, path := range []string{"/api/mgmt/approve", "/api/mgmt/deny"} {
+		for _, decision := range []string{"missing", "different"} {
+			t.Run(strings.TrimPrefix(path, "/api/mgmt/")+"/"+decision, func(t *testing.T) {
+				h := newConfirmHarness(t, t.TempDir())
+
+				uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+				before, _ := h.store.Get("hello")
+				stagedPath := confirmStagePath(t, h, "hello")
+				auditCount := len(h.store.Snapshot().Audit)
+				h.runtime.calls = nil
+
+				request := map[string]string{"name": "hello"}
+
+				if decision == "different" {
+					request["install"] = strings.Repeat("f", 64)
+				}
+
+				response := postRequestBody(t, h.srv, path, request)
+
+				defer response.Body.Close()
+
+				if response.StatusCode != http.StatusConflict {
+					t.Fatalf("%s status = %d, want 409", decision, response.StatusCode)
+				}
+
+				assertCode(t, response, httpx.CodeConflict)
+
+				after, _ := h.store.Get("hello")
+
+				if !reflect.DeepEqual(before, after) || len(h.store.Snapshot().Audit) != auditCount {
+					t.Fatalf("plugin changed after stale %s: before=%+v after=%+v", decision, before, after)
+				}
+
+				if got := readTestFile(t, filepath.Join(stagedPath, "index.js")); got != "first" || len(h.runtime.calls) != 0 {
+					t.Fatalf("staging/runtime after stale %s = %q / %+v", decision, got, h.runtime.calls)
+				}
+			})
+		}
+	}
+}
+
+func TestFirstInstallDecisionRejectsMixedAndUnrelatedDigests(t *testing.T) {
+	for _, path := range []string{"/api/mgmt/approve", "/api/mgmt/deny"} {
+		t.Run(strings.TrimPrefix(path, "/api/mgmt/")+"/mixed", func(t *testing.T) {
+			h := newConfirmHarness(t, t.TempDir())
+
+			uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+			record, _ := h.store.Get("hello")
+
+			response := postRequestBody(t, h.srv, path, map[string]string{
+				"name": "hello", "install": record.InstallDigest, "update": strings.Repeat("e", 64),
+			})
+
+			defer response.Body.Close()
+
+			if response.StatusCode != http.StatusConflict {
+				t.Fatalf("combined install/update status = %d, want 409", response.StatusCode)
+			}
+
+			assertCode(t, response, httpx.CodeConflict)
+
+			if current, _ := h.store.Get("hello"); !reflect.DeepEqual(record, current) {
+				t.Fatalf("record changed after combined decision: before=%+v after=%+v", record, current)
+			}
+		})
+
+		t.Run(strings.TrimPrefix(path, "/api/mgmt/")+"/approved", func(t *testing.T) {
+			h := newConfirmHarness(t, t.TempDir())
+			archive := noBackendArchive(t, "1.0.0", "first")
+
+			uploadPending(t, h.srv, archive, "hello")
+
+			pending, _ := h.store.Get("hello")
+
+			approveName(t, h.srv, "hello")
+
+			approved, _ := h.store.Get("hello")
+
+			response := postRequestBody(t, h.srv, path, map[string]string{
+				"name": "hello", "install": archiveDigest(archive),
+			})
+
+			defer response.Body.Close()
+
+			if response.StatusCode != http.StatusConflict {
+				t.Fatalf("decision with an approved plugin status = %d, want 409", response.StatusCode)
+			}
+
+			assertCode(t, response, httpx.CodeConflict)
+
+			if current, _ := h.store.Get("hello"); !reflect.DeepEqual(approved, current) || pending.InstallDigest == "" {
+				t.Fatalf("approved record changed or had no original digest: pending=%+v approved=%+v current=%+v", pending, approved, current)
+			}
+		})
+	}
+}
+
+func TestFirstInstallDenyCanRetryAfterFileRemovalFails(t *testing.T) {
+	h := newConfirmHarness(t, t.TempDir())
+
+	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+	stagedPath := confirmStagePath(t, h, "hello")
+	removeAll := h.handler.plugins.removeAll
+	removeAttempts := 0
+	h.handler.plugins.removeAll = func(path string) error {
+		if path == stagedPath {
+			removeAttempts++
+
+			if removeAttempts == 1 {
+				return errors.New("staged files are busy")
+			}
+		}
+
+		return removeAll(path)
+	}
+
+	first := postName(t, h.srv, "/api/mgmt/deny", "hello")
+
+	first.Body.Close()
+
+	if first.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("first deny status = %d, want 500", first.StatusCode)
+	}
+
+	listed, found := findEntry(pendingEntries(t, h.srv), "hello")
+
+	if !found || listed.InstallDigest == "" {
+		t.Fatalf("removal-pending list entry = %+v, found=%t; want its install digest", listed, found)
+	}
+
+	second := postName(t, h.srv, "/api/mgmt/deny", "hello")
+
+	second.Body.Close()
+
+	if second.StatusCode != http.StatusOK {
+		t.Fatalf("retry deny status = %d, want 200", second.StatusCode)
+	}
+
+	assertMissing(t, stagedPath)
+
+	if _, exists := h.store.Get("hello"); exists {
+		t.Fatal("successful retry left the pending plugin record")
+	}
+}
+
+func TestFirstInstallFailureClearsPartialStage(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		status     int
+		failBefore func(*testing.T, *confirmHarness)
+	}{
+		{
+			name:   "extraction",
+			status: http.StatusBadRequest,
+			failBefore: func(_ *testing.T, h *confirmHarness) {
+				h.handler.plugins.extractZip = func(_ *zip.Reader, destination string) error {
+					if err := os.MkdirAll(destination, 0o755); err != nil {
+						return err
+					}
+
+					if err := os.WriteFile(filepath.Join(destination, "partial"), []byte("partial"), 0o644); err != nil {
+						return err
+					}
+
+					return errors.New("injected extraction failure")
+				}
+			},
+		},
+		{
+			name:   "state record",
+			status: http.StatusInternalServerError,
+			failBefore: func(t *testing.T, h *confirmHarness) {
+				stateDir := filepath.Join(h.root, "data")
+
+				if err := os.RemoveAll(stateDir); err != nil {
+					t.Fatalf("remove state directory: %v", err)
+				}
+
+				if err := os.WriteFile(stateDir, []byte("block state persistence"), 0o600); err != nil {
+					t.Fatalf("block state persistence: %v", err)
+				}
+			},
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			h := newConfirmHarness(t, t.TempDir())
+
+			test.failBefore(t, h)
+
+			archive := noBackendArchive(t, "1.0.0", "first")
+			stagedPath := filepath.Join(h.cfg.StagingDir, installStageName("hello", archiveDigest(archive)))
+
+			response := upload(t, h.srv, archive)
+
+			response.Body.Close()
+
+			if response.StatusCode != test.status {
+				t.Fatalf("upload status = %d, want %d", response.StatusCode, test.status)
+			}
+
+			assertMissing(t, stagedPath)
+
+			if _, exists := h.store.Get("hello"); exists {
+				t.Fatal("failed first upload left a plugin record")
+			}
+		})
+	}
+}
+
+func TestFirstUploadClearsOnlyUnownedPluginFilesAndStages(t *testing.T) {
+	h := newConfirmHarness(t, t.TempDir())
+	activePath := filepath.Join(h.cfg.UserPluginsDir, "hello")
+	legacyStage := filepath.Join(h.cfg.StagingDir, "hello")
+	orphanStage := filepath.Join(h.cfg.StagingDir, "hello.install-orphan")
+
+	for path, contents := range map[string]string{
+		filepath.Join(activePath, "index.js"):  "unowned active file",
+		filepath.Join(legacyStage, "index.js"): "legacy orphan",
+		filepath.Join(orphanStage, "index.js"): "digest orphan",
+	} {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatalf("create orphan parent: %v", err)
+		}
+
+		if err := os.WriteFile(path, []byte(contents), 0o644); err != nil {
+			t.Fatalf("write orphan: %v", err)
+		}
+	}
+
+	archive := noBackendArchive(t, "1.0.0", "first")
+
+	uploadPending(t, h.srv, archive, "hello")
+
+	currentStage := filepath.Join(h.cfg.StagingDir, installStageName("hello", archiveDigest(archive)))
+
+	assertMissing(t, activePath)
+	assertMissing(t, legacyStage)
+	assertMissing(t, orphanStage)
+
+	if got := readTestFile(t, filepath.Join(currentStage, "index.js")); got != "first" {
+		t.Fatalf("current staged file = %q, want first", got)
+	}
+}
+
+func TestMalformedPendingInstallDigestCannotApproveButCanDeny(t *testing.T) {
+	h := newConfirmHarness(t, t.TempDir())
+
+	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+	currentStage := confirmStagePath(t, h, "hello")
+	legacyStage := filepath.Join(h.cfg.StagingDir, "hello")
+
+	if err := h.store.Mutate(func(st *state.State) error {
+		st.Plugins["hello"].InstallDigest = "bad"
+
+		return nil
+	}); err != nil {
+		t.Fatalf("seed malformed pending digest: %v", err)
+	}
+
+	if err := os.Rename(currentStage, legacyStage); err != nil {
+		t.Fatalf("move stage to legacy path: %v", err)
+	}
+
+	listed, found := findEntry(pendingEntries(t, h.srv), "hello")
+
+	if !found || listed.InstallDigest != "" {
+		t.Fatalf("malformed digest list entry = %+v, found=%t; want omitted digest", listed, found)
+	}
+
+	approve := postName(t, h.srv, "/api/mgmt/approve", "hello")
+
+	approve.Body.Close()
+
+	if approve.StatusCode != http.StatusConflict {
+		t.Fatalf("approve malformed digest status = %d, want 409", approve.StatusCode)
+	}
+
+	deny := postName(t, h.srv, "/api/mgmt/deny", "hello")
+
+	deny.Body.Close()
+
+	if deny.StatusCode != http.StatusOK {
+		t.Fatalf("deny malformed digest status = %d, want 200", deny.StatusCode)
+	}
+
+	assertMissing(t, legacyStage)
+
+	if _, exists := h.store.Get("hello"); exists {
+		t.Fatal("denial left the malformed pending plugin record")
+	}
+}
+
+func TestUpdateDigestIsRejectedWithoutPendingUpdate(t *testing.T) {
+	for _, path := range []string{"/api/mgmt/approve", "/api/mgmt/deny"} {
+		t.Run(strings.TrimPrefix(path, "/api/mgmt/"), func(t *testing.T) {
+			h := newConfirmHarness(t, t.TempDir())
+
+			uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+			before, _ := h.store.Get("hello")
+
+			response := postRequestBody(t, h.srv, path, map[string]string{
+				"name": "hello", "update": strings.Repeat("a", 64),
+			})
+
+			if response.StatusCode != http.StatusConflict {
+				t.Fatalf("update decision status = %d, want 409", response.StatusCode)
+			}
+
+			assertCode(t, response, httpx.CodeConflict)
+			response.Body.Close()
+
+			if after, _ := h.store.Get("hello"); !reflect.DeepEqual(before, after) {
+				t.Fatalf("record changed after an update without a pending update: before=%+v after=%+v", before, after)
+			}
+		})
+	}
+}
+
+func TestFirstInstallDigestLockRejectsASecondUploadDuringApproval(t *testing.T) {
+	h := newConfirmHarness(t, t.TempDir())
+
+	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+	record, _ := h.store.Get("hello")
+	stagedPath := installStagePath(h.cfg.StagingDir, record)
+
+	if !h.handler.plugins.nameLocks.tryLock("hello") {
+		t.Fatal("failed to hold the first-install name lock")
+	}
+
+	defer h.handler.plugins.nameLocks.unlock("hello")
+
+	response := upload(t, h.srv, noBackendArchive(t, "2.0.0", "second"))
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusConflict {
+		t.Fatalf("same-name upload status = %d, want 409", response.StatusCode)
+	}
+
+	assertCode(t, response, httpx.CodeBackendMaintenance)
+
+	if current, _ := h.store.Get("hello"); !reflect.DeepEqual(record, current) {
+		t.Fatalf("record changed during approval lock: before=%+v after=%+v", record, current)
+	}
+
+	if got := readTestFile(t, filepath.Join(stagedPath, "index.js")); got != "first" {
+		t.Fatalf("staged file after refused upload = %q, want first", got)
+	}
+}
+
+func TestUploadCannotReplaceAFirstInstallMarkedForRemoval(t *testing.T) {
+	h := newConfirmHarness(t, t.TempDir())
+
+	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+	if err := h.store.Mutate(func(st *state.State) error {
+		st.Plugins["hello"].RemovalPending = true
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	before, _ := h.store.Get("hello")
+	stagedPath := installStagePath(h.cfg.StagingDir, before)
+	response := upload(t, h.srv, noBackendArchive(t, "2.0.0", "second"))
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusConflict {
+		t.Fatalf("replacement upload status = %d, want 409", response.StatusCode)
+	}
+
+	assertCode(t, response, httpx.CodeConflict)
+
+	if current, _ := h.store.Get("hello"); !reflect.DeepEqual(before, current) {
+		t.Fatalf("record changed after refused replacement: before=%+v after=%+v", before, current)
+	}
+
+	if got := readTestFile(t, filepath.Join(stagedPath, "index.js")); got != "first" {
+		t.Fatalf("staged file after refused replacement = %q, want first", got)
+	}
+}
+
+func TestApproveRefusesFirstInstallMarkedForRemoval(t *testing.T) {
+	h := newConfirmHarness(t, t.TempDir())
+
+	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+	if err := h.store.Mutate(func(st *state.State) error {
+		st.Plugins["hello"].RemovalPending = true
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	before, _ := h.store.Get("hello")
+	response := postName(t, h.srv, "/api/mgmt/approve", "hello")
+
+	if response.StatusCode != http.StatusConflict {
+		t.Fatalf("approve removal-pending first install status = %d, want 409", response.StatusCode)
+	}
+
+	assertCode(t, response, httpx.CodeConflict)
+	response.Body.Close()
+
+	if after, _ := h.store.Get("hello"); !reflect.DeepEqual(before, after) {
+		t.Fatalf("record changed after refused approval: before=%+v after=%+v", before, after)
+	}
+}
+
+func TestFailedReplacementRestoresTheRecordAndItsStagingFiles(t *testing.T) {
+	h := newConfirmHarness(t, t.TempDir())
+
+	uploadAndApprove(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+	if err := h.store.Mutate(func(st *state.State) error {
+		st.Plugins["hello"].RemovalPending = true
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	before, _ := h.store.Get("hello")
+	h.runtime.dropErr = errors.New("service record could not be dropped")
+	response := upload(t, h.srv, noBackendArchive(t, "2.0.0", "second"))
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("replacement upload status = %d, want 500", response.StatusCode)
+	}
+
+	after, _ := h.store.Get("hello")
+
+	if !reflect.DeepEqual(before, after) {
+		t.Fatalf("record after failed replacement: before=%+v after=%+v", before, after)
+	}
+
+	if got := readTestFile(t, filepath.Join(h.cfg.UserPluginsDir, "hello", "index.js")); got != "first" {
+		t.Fatalf("active file after failed replacement = %q, want first", got)
+	}
+
+	if entries, err := os.ReadDir(h.cfg.StagingDir); err != nil || len(entries) != 0 {
+		t.Fatalf("staging after failed replacement = %v, %v; want empty", entries, err)
+	}
+}
+
+func TestFailedRecordRestoreKeepsTheNewDigestStageAcrossRestart(t *testing.T) {
+	h := newConfirmHarness(t, t.TempDir())
+
+	uploadAndApprove(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+	if err := h.store.Mutate(func(st *state.State) error {
+		st.Plugins["hello"].RemovalPending = true
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	statePath := filepath.Join(h.root, "data", "state.json")
+	stateDir := filepath.Dir(statePath)
+	var stateAfterNewRecord []byte
+	var hookErr error
+	h.runtime.dropErr = errors.New("service record could not be dropped")
+	h.runtime.dropHook = func() {
+		stateAfterNewRecord, hookErr = os.ReadFile(statePath)
+
+		if hookErr != nil {
+			return
+		}
+
+		hookErr = os.RemoveAll(stateDir)
+
+		if hookErr != nil {
+			return
+		}
+
+		hookErr = os.WriteFile(stateDir, []byte("block state persistence"), 0o600)
+	}
+
+	archive := noBackendArchive(t, "2.0.0", "second")
+	newStage := filepath.Join(h.cfg.StagingDir, installStageName("hello", archiveDigest(archive)))
+	response := upload(t, h.srv, archive)
+
+	response.Body.Close()
+
+	if hookErr != nil {
+		t.Fatalf("inject failed state rollback: %v", hookErr)
+	}
+
+	if response.StatusCode != http.StatusInternalServerError {
+		t.Fatalf("replacement upload status = %d, want 500", response.StatusCode)
+	}
+
+	current, exists := h.store.Get("hello")
+
+	if !exists || current.Version != "2.0.0" || current.InstallDigest != archiveDigest(archive) {
+		t.Fatalf("record after failed rollback = %+v, exists=%t; want new pending record", current, exists)
+	}
+
+	assertMissing(t, filepath.Join(h.cfg.UserPluginsDir, "hello"))
+
+	if got := readTestFile(t, filepath.Join(newStage, "index.js")); got != "second" {
+		t.Fatalf("stage after failed rollback = %q, want second", got)
+	}
+
+	if err := os.Remove(stateDir); err != nil {
+		t.Fatalf("remove state blocker: %v", err)
+	}
+
+	if err := os.MkdirAll(stateDir, 0o755); err != nil {
+		t.Fatalf("restore state directory: %v", err)
+	}
+
+	if err := os.WriteFile(statePath, stateAfterNewRecord, 0o600); err != nil {
+		t.Fatalf("restore state file: %v", err)
+	}
+
+	restarted := newConfirmHarness(t, h.root)
+
+	if got := readTestFile(t, filepath.Join(confirmStagePath(t, restarted, "hello"), "index.js")); got != "second" {
+		t.Fatalf("stage after restart = %q, want second", got)
+	}
+
+	approveName(t, restarted.srv, "hello")
+
+	if got := readTestFile(t, filepath.Join(h.cfg.UserPluginsDir, "hello", "index.js")); got != "second" {
+		t.Fatalf("approved file after restart = %q, want second", got)
+	}
+}
+
+func TestLegacyPendingFirstInstallStillUsesItsNameStagingDirectory(t *testing.T) {
+	for _, path := range []string{"/api/mgmt/approve", "/api/mgmt/deny"} {
+		t.Run(strings.TrimPrefix(path, "/api/mgmt/"), func(t *testing.T) {
+			h := newConfirmHarness(t, t.TempDir())
+
+			if err := h.store.Mutate(func(st *state.State) error {
+				st.Plugins["hello"] = &state.Plugin{
+					Name: "hello", Source: state.SourceUpload, Type: "widget", Version: "1.0.0", Label: "Hello",
+					Approval: state.ApprovalPending, Manifest: json.RawMessage(noBackendManifest),
+				}
+
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.MkdirAll(filepath.Join(h.cfg.StagingDir, "hello"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+
+			if err := os.WriteFile(filepath.Join(h.cfg.StagingDir, "hello", "index.js"), []byte("legacy"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+
+			response := postRequestBody(t, h.srv, path, map[string]string{"name": "hello"})
+
+			defer response.Body.Close()
+
+			if response.StatusCode != http.StatusOK {
+				t.Fatalf("legacy decision status = %d, want 200", response.StatusCode)
+			}
+		})
+	}
+}
+
+func TestDeleteRemovesDigestStagedFirstInstall(t *testing.T) {
+	h := newConfirmHarness(t, t.TempDir())
+
+	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+	stagedPath := confirmStagePath(t, h, "hello")
+
+	response := postName(t, h.srv, "/api/mgmt/delete", "hello")
+
+	defer response.Body.Close()
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("delete pending first install status = %d, want 200", response.StatusCode)
+	}
+
+	assertMissing(t, stagedPath)
+
+	if _, exists := h.store.Get("hello"); exists {
+		t.Fatal("delete left the first-install record")
+	}
+}
+
 func TestApprovingAPluginWithoutBackendOnlyMovesItsFiles(t *testing.T) {
 	h := newConfirmHarness(t, t.TempDir())
 
 	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
+
+	stagedPath := confirmStagePath(t, h, "hello")
 
 	h.runtime.calls = nil
 	h.runtime.events = nil
@@ -302,7 +914,7 @@ func TestApprovingAPluginWithoutBackendOnlyMovesItsFiles(t *testing.T) {
 		t.Fatalf("installed file = %q, want first", got)
 	}
 
-	assertMissing(t, filepath.Join(h.cfg.StagingDir, "hello"))
+	assertMissing(t, stagedPath)
 	h.assertServed(t, "hello")
 
 	if len(h.packages.installs) != 0 || len(h.runtime.startVersions) != 0 {
@@ -416,7 +1028,7 @@ func TestApprovalThatCannotMoveTheFilesLeavesThePluginPending(t *testing.T) {
 
 	uploadPending(t, h.srv, noBackendArchive(t, "1.0.0", "first"), "hello")
 
-	if err := os.RemoveAll(filepath.Join(h.cfg.StagingDir, "hello")); err != nil {
+	if err := os.RemoveAll(confirmStagePath(t, h, "hello")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -478,7 +1090,6 @@ func TestDenyingAPluginWithoutBackendLeavesNothingBehind(t *testing.T) {
 		t.Fatalf("state after a deny: plugins=%v grants=%v", snapshot.Plugins, snapshot.CapabilityGrants)
 	}
 
-	assertMissing(t, filepath.Join(h.cfg.StagingDir, "hello"))
 	assertMissing(t, filepath.Join(h.cfg.UserPluginsDir, "hello"))
 	assertMissing(t, filepath.Join(root, "plugin-data", "hello"))
 
@@ -513,7 +1124,7 @@ func TestPendingPluginWithoutBackendSurvivesARestart(t *testing.T) {
 		t.Fatalf("record after a restart = %+v, exists=%t; want still pending", record, exists)
 	}
 
-	if got := readTestFile(t, filepath.Join(second.cfg.StagingDir, "hello", "index.js")); got != "first" {
+	if got := readTestFile(t, filepath.Join(confirmStagePath(t, second, "hello"), "index.js")); got != "first" {
 		t.Fatalf("staged file after a restart = %q, want first", got)
 	}
 
@@ -554,7 +1165,9 @@ func TestPendingPluginWithoutBackendCanBeDeniedAfterARestart(t *testing.T) {
 		t.Fatalf("deny after a restart status = %d, want 200", resp.StatusCode)
 	}
 
-	assertMissing(t, filepath.Join(second.cfg.StagingDir, "hello"))
+	if entries, err := os.ReadDir(second.cfg.StagingDir); err != nil || len(entries) != 0 {
+		t.Fatalf("staging after a deny = %v, %v; want empty", entries, err)
+	}
 
 	if _, exists := second.store.Get("hello"); exists {
 		t.Fatal("the record stays after a deny")
@@ -669,7 +1282,7 @@ func TestSecondUploadOfAPendingNameIsRefusedAndKeepsTheFirst(t *testing.T) {
 		t.Fatalf("record after the second upload = %+v, want the first, still pending", record)
 	}
 
-	if got := readTestFile(t, filepath.Join(h.cfg.StagingDir, "hello", "index.js")); got != "first" {
+	if got := readTestFile(t, filepath.Join(confirmStagePath(t, h, "hello"), "index.js")); got != "first" {
 		t.Fatalf("staged file = %q, want the first upload", got)
 	}
 
@@ -907,15 +1520,22 @@ func TestCatalogInstallOfAPluginWithoutBackendWaitsForTheConfirmation(t *testing
 		t.Fatalf("catalog install status = %d, want 202: the click is not the confirmation", response.StatusCode)
 	}
 
+	var entry ListEntry
+
+	if err := json.NewDecoder(response.Body).Decode(&entry); err != nil {
+		t.Fatalf("decode catalog install entry: %v", err)
+	}
+
 	record, exists := store.Get("plug")
 
-	if !exists || record.Approval != state.ApprovalPending || record.Enabled || record.Source != state.SourceRegistry {
+	if !exists || record.Approval != state.ApprovalPending || record.Enabled || record.Source != state.SourceRegistry ||
+		record.InstallDigest != archiveDigest(archive) || entry.InstallDigest != archiveDigest(archive) {
 		t.Fatalf("record after a catalog install = %+v, exists=%t; want pending, not enabled, from the repository", record, exists)
 	}
 
 	assertMissing(t, filepath.Join(cfg.UserPluginsDir, "plug"))
 
-	if got := readTestFile(t, filepath.Join(cfg.StagingDir, "plug", "index.js")); got != "x" {
+	if got := readTestFile(t, filepath.Join(installStagePath(cfg.StagingDir, record), "index.js")); got != "x" {
 		t.Fatalf("staged file = %q, want x", got)
 	}
 }

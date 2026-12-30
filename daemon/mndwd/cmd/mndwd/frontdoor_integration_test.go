@@ -4,6 +4,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"context"
+	"encoding/json"
 	"io"
 	"log/slog"
 	"net"
@@ -551,13 +552,28 @@ func TestFrontDoorServesNoFileOfAPluginBeforeItsApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if code, body := send(http.MethodPost, "/api/mgmt/upload", archive.Bytes(), "application/zip"); code != http.StatusAccepted {
+	code, body := send(http.MethodPost, "/api/mgmt/upload", archive.Bytes(), "application/zip")
+
+	if code != http.StatusAccepted {
 		t.Fatalf("upload = %d %s, want 202", code, body)
+	}
+
+	var uploaded struct {
+		InstallDigest string `json:"installDigest"`
+	}
+
+	if err := json.Unmarshal([]byte(body), &uploaded); err != nil || uploaded.InstallDigest == "" {
+		t.Fatalf("upload entry = %s, want install digest: %v", body, err)
 	}
 
 	assertNothingServed(t, send, "before the approval")
 
-	if code, body := send(http.MethodPost, "/api/mgmt/approve", []byte(`{"name":"demo"}`), "application/json"); code != http.StatusOK {
+	approval, err := json.Marshal(map[string]string{"name": "demo", "install": uploaded.InstallDigest})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if code, body := send(http.MethodPost, "/api/mgmt/approve", approval, "application/json"); code != http.StatusOK {
 		t.Fatalf("approve = %d %s, want 200", code, body)
 	}
 

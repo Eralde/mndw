@@ -941,6 +941,71 @@ func TestMutateRejectsUnknownApproval(t *testing.T) {
 	assertRejectedNotPersisted(t, store, path, "svc")
 }
 
+func TestInstallDigestIsValidOnlyForPendingUserPlugins(t *testing.T) {
+	for _, test := range []struct {
+		name         string
+		source       Source
+		approval     Approval
+		digest       string
+		wantRejected bool
+	}{
+		{name: "legacy pending", source: SourceUpload, approval: ApprovalPending},
+		{name: "pending archive", source: SourceUpload, approval: ApprovalPending, digest: strings.Repeat("a", 64)},
+		{name: "malformed pending digest is retained for denial", source: SourceUpload, approval: ApprovalPending, digest: "bad"},
+		{name: "approved plugin", source: SourceUpload, approval: ApprovalApproved, digest: strings.Repeat("a", 64), wantRejected: true},
+		{name: "builtin", source: SourceBuiltin, approval: ApprovalPending, digest: strings.Repeat("a", 64), wantRejected: true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			store, _ := newStore(t)
+			err := store.Mutate(func(st *State) error {
+				st.Plugins["svc"] = &Plugin{
+					Name: "svc", Source: test.source, Approval: test.approval, InstallDigest: test.digest,
+					Manifest: json.RawMessage(`{"name":"svc"}`),
+				}
+
+				return nil
+			})
+
+			if (err != nil) != test.wantRejected {
+				t.Fatalf("Mutate error = %v, wantRejected=%t", err, test.wantRejected)
+			}
+		})
+	}
+}
+
+func TestLoadKeepsMalformedPendingInstallDigestForDeny(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "state.json")
+	contents := `{"version":1,"plugins":{"svc":{"name":"svc","source":"upload","approval":"pending","installDigest":"bad","enabled":false,"manifest":{"name":"svc"}}},"audit":[]}`
+
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatalf("seed state: %v", err)
+	}
+
+	var logs bytes.Buffer
+	store, err := Open(path, slog.New(slog.NewTextHandler(&logs, nil)))
+	if err != nil {
+		t.Fatalf("open state: %v", err)
+	}
+
+	plugin, exists := store.Get("svc")
+
+	if !exists || plugin.Approval != ApprovalPending || plugin.InstallDigest != "bad" {
+		t.Fatalf("loaded plugin = %+v, exists=%t; want pending with invalid digest retained", plugin, exists)
+	}
+
+	if !strings.Contains(logs.String(), "invalid pending install digest retained for denial") {
+		t.Fatalf("malformed digest was not logged: %s", logs.String())
+	}
+
+	if err := store.Mutate(func(st *State) error {
+		st.AppendAudit("test", "svc", "another state write")
+
+		return nil
+	}); err != nil {
+		t.Fatalf("write state while invalid pending digest waits for denial: %v", err)
+	}
+}
+
 func TestMutateRejectsUnknownSource(t *testing.T) {
 	store, path := newStore(t)
 

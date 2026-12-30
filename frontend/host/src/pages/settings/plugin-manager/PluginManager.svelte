@@ -509,34 +509,55 @@ async function mutate(
       }
     } else {
       // The staged archive is no longer the one the operator was shown: the reloaded list shows the current one.
-      const updateChanged = (operation.kind === 'approve' || operation.kind === 'deny')
-        && operation.update !== undefined
+      const decisionRefused = (operation.kind === 'approve' || operation.kind === 'deny')
         && caught instanceof MgmtError
-        && caught.code === 'CONFLICT';
+        && (caught.status === 409 && caught.code === 'CONFLICT'
+          || caught.status === 404 && caught.code === 'NOT_FOUND');
 
       rowStates.set(
         name,
         {
           state: 'error',
-          message: updateChanged
-            ? hostT('settings.plugin-manager.update-changed')
-            : updateFailureMessage(operation, caught)
-              ?? formatError(caught),
+          message: updateFailureMessage(operation, caught) ?? formatError(caught),
           operation,
         },
       );
       await refresh();
 
-      // Nothing waits any more: another tab decided it first, so there is nothing to review again.
-      if (updateChanged && plugins.find((plugin) => plugin.name === name)?.pendingUpdate === undefined) {
-        rowStates.set(
-          name,
-          {
-            state: 'error',
-            message: hostT('settings.plugin-manager.update-already-decided'),
-            operation,
-          },
-        );
+      const current = plugins.find((plugin) => plugin.name === name);
+      const decisionOperation = operation.kind === 'approve' || operation.kind === 'deny' ? operation : undefined;
+      let staleMessage: string | undefined;
+
+      if (decisionRefused && decisionOperation?.update !== undefined) {
+        staleMessage = current?.pendingUpdate === undefined
+          ? 'settings.plugin-manager.update-already-decided'
+          : current.pendingUpdate.digest !== decisionOperation.update
+          ? 'settings.plugin-manager.update-changed'
+          : undefined;
+      } else if (decisionRefused && decisionOperation !== undefined) {
+        staleMessage = current?.approval !== 'pending'
+          ? 'settings.plugin-manager.install-already-decided'
+          : current.installDigest !== decisionOperation.install
+          ? 'settings.plugin-manager.install-changed'
+          : undefined;
+      }
+
+      if (staleMessage !== undefined) {
+        const message = hostT(staleMessage);
+
+        if (current === undefined) {
+          rowStates.delete(name);
+          toast.warning(message, {key: REVIEW_TOAST_KEY});
+        } else {
+          rowStates.set(
+            name,
+            {
+              state: 'error',
+              message,
+              operation,
+            },
+          );
+        }
       }
     }
   } finally {
@@ -563,12 +584,17 @@ function updateFailureMessage(operation: LifecycleOp, error: unknown): string | 
   return undefined;
 }
 
-async function approve(name: string, update?: string, options: {reveal?: boolean} = {}): Promise<boolean> {
+async function approve(
+  name: string,
+  update?: string,
+  install?: string,
+  options: {reveal?: boolean} = {},
+): Promise<boolean> {
   const installedAt = update === undefined ? undefined : plugins.find((plugin) => plugin.name === name)?.installedAt;
   const approved = await mutate(
     name,
-    {kind: 'approve', update, installedAt},
-    () => client.approvePlugin(...decisionArgs(name, update)),
+    {kind: 'approve', update, install, installedAt},
+    () => client.approvePlugin(...decisionArgs(name, update, install)),
   );
 
   // An update that landed: show which row changed. A first install is revealed by the upload flow, a rejected update
@@ -582,7 +608,7 @@ async function approve(name: string, update?: string, options: {reveal?: boolean
 
 /** The single update's approve, for a run that has no row to reveal. The row says why it failed, as for a click. */
 async function approveStaged(name: string, digest: string): Promise<UpdateAllApproval> {
-  if (await approve(name, digest, {reveal: false})) {
+  if (await approve(name, digest, undefined, {reveal: false})) {
     return {ok: true};
   }
 
@@ -694,8 +720,8 @@ async function openUpdateAll(plan: UpdateAllPlan): Promise<void> {
   }
 }
 
-function deny(name: string, update?: string): Promise<boolean> {
-  return mutate(name, {kind: 'deny', update}, () => client.denyPlugin(...decisionArgs(name, update)));
+function deny(name: string, update?: string, install?: string): Promise<boolean> {
+  return mutate(name, {kind: 'deny', update, install}, () => client.denyPlugin(...decisionArgs(name, update, install)));
 }
 
 function waitsForDecision(entry: PluginListEntry): boolean {
@@ -711,7 +737,9 @@ function reviewStaleness(shown: PluginListEntry, now: PluginListEntry | undefine
     return 'decided';
   }
 
-  const same = assetRevision(now) === assetRevision(shown) && now.pendingUpdate?.digest === shown.pendingUpdate?.digest;
+  const same = assetRevision(now) === assetRevision(shown)
+    && now.pendingUpdate?.digest === shown.pendingUpdate?.digest
+    && now.installDigest === shown.installDigest;
 
   return same ? undefined : 'changed';
 }
@@ -753,10 +781,7 @@ $effect(() => {
   });
 });
 
-/**
- * A first install is approved by name alone, so the daemon cannot tell the file the person saw from a newer one under
- * the same name; the list is read again and the decision goes out only when the same file still waits.
- */
+/** Old pending records have no digest, so re-read the list before sending their name-only approval. */
 async function firstInstallStillWaits(shown: PluginListEntry): Promise<boolean> {
   let fresh: Awaited<ReturnType<MgmtClient['listPluginsWithRefused']>>;
 
@@ -815,12 +840,18 @@ async function review(name: string): Promise<void> {
     }
 
     const digest = entry.pendingUpdate?.digest;
+    const installDigest = entry.pendingUpdate === undefined ? entry.installDigest : undefined;
 
-    if (decision === 'approve' && digest === undefined && !(await firstInstallStillWaits(entry))) {
+    if (
+      decision === 'approve' && digest === undefined && installDigest === undefined
+      && !(await firstInstallStillWaits(entry))
+    ) {
       return;
     }
 
-    await (decision === 'approve' ? approve(name, digest) : deny(name, digest));
+    await (decision === 'approve'
+      ? approve(name, digest, installDigest)
+      : deny(name, digest, installDigest));
 
     void list?.keepFocus(name);
   } finally {

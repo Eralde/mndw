@@ -39,6 +39,7 @@ func (h *pluginsAPI) recoverPendingUpdates() {
 	slices.Sort(names)
 
 	keepStaged := make(map[string]struct{})
+	keepInstallStages := make(map[string]struct{})
 	clears := make(map[string]recoveryClear)
 	grantManifests := make(map[string]map[string]struct{})
 
@@ -52,6 +53,10 @@ func (h *pluginsAPI) recoverPendingUpdates() {
 		if record.RemovalPending {
 			h.removeStagedUpdatesForRecovery(name)
 
+			if record.InstallDigest != "" {
+				keepInstallStages[installStagePath(h.stagingDir, record)] = struct{}{}
+			}
+
 			// An update that stopped halfway leaves the new, never approved files in the folder. The delete repairs
 			// them before it runs the plugin's removal script, so the marker stays until then.
 			if record.PendingUpdate != nil && record.PendingUpdate.Phase != state.PendingUpdatePhaseApplying {
@@ -61,6 +66,30 @@ func (h *pluginsAPI) recoverPendingUpdates() {
 			}
 
 			continue
+		}
+
+		if record.Approval == state.ApprovalPending && record.InstallDigest != "" {
+			stagedDir := installStagePath(h.stagingDir, record)
+			info, err := os.Stat(stagedDir)
+
+			if errors.Is(err, fs.ErrNotExist) {
+				activeDir := filepath.Join(h.userPluginsDir, name)
+
+				if activeInfo, activeErr := os.Stat(activeDir); activeErr == nil && activeInfo.IsDir() {
+					if moveErr := moveDirAndSync(activeDir, stagedDir); moveErr != nil {
+						h.logger.Error("failed to return interrupted first install to staging", "plugin", name,
+							"path", activeDir, "error", moveErr)
+					} else {
+						info, err = os.Stat(stagedDir)
+					}
+				}
+			}
+
+			if err == nil && info.IsDir() {
+				keepInstallStages[stagedDir] = struct{}{}
+			} else if err != nil && !errors.Is(err, fs.ErrNotExist) {
+				h.logger.Warn("failed to inspect staged first install during recovery", "plugin", name, "path", stagedDir, "error", err)
+			}
 		}
 
 		if record.PendingUpdate != nil && record.PendingUpdate.Phase == state.PendingUpdatePhaseApplying {
@@ -100,6 +129,7 @@ func (h *pluginsAPI) recoverPendingUpdates() {
 	}
 
 	h.removeOrphanedStagedUpdatesForRecovery(keepStaged)
+	h.removeOrphanedStagedInstallsForRecovery(keepInstallStages)
 
 	grantsChanged := false
 
@@ -350,6 +380,33 @@ func (h *pluginsAPI) removeOrphanedStagedUpdatesForRecovery(keep map[string]stru
 
 		if err := removeDirAndSync(path); err != nil {
 			h.logger.Warn("failed to remove orphaned staged update during recovery", "path", path, "error", err)
+		}
+	}
+}
+
+func (h *pluginsAPI) removeOrphanedStagedInstallsForRecovery(keep map[string]struct{}) {
+	entries, err := os.ReadDir(h.stagingDir)
+	if err != nil {
+		if !errors.Is(err, fs.ErrNotExist) {
+			h.logger.Warn("failed to inspect staged first installs during recovery", "path", h.stagingDir, "error", err)
+		}
+
+		return
+	}
+
+	for _, entry := range entries {
+		if !entry.IsDir() || !strings.Contains(entry.Name(), ".install-") {
+			continue
+		}
+
+		path := filepath.Join(h.stagingDir, entry.Name())
+
+		if _, ok := keep[path]; ok {
+			continue
+		}
+
+		if err := removeDirAndSync(path); err != nil {
+			h.logger.Warn("failed to remove orphaned staged first install during recovery", "path", path, "error", err)
 		}
 	}
 }

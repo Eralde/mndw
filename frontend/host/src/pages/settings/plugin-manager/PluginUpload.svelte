@@ -27,9 +27,9 @@ interface ApprovalOutcome {
 interface Props {
   uploadFile: (file: File) => Promise<UploadResult>;
   onInstalled: () => void;
-  /** `update` is the digest of the staged update being decided, absent for a first install. */
-  onApprove: (name: string, update?: string) => Promise<boolean>;
-  onDeny: (name: string, update?: string) => Promise<boolean>;
+  /** `update` is the staged update digest; `install` is the uploaded first-install digest. */
+  onApprove: (name: string, update?: string, install?: string) => Promise<boolean>;
+  onDeny: (name: string, update?: string, install?: string) => Promise<boolean>;
   onDismiss: () => void;
   /** Called with the plugin's name once an upload (or its approval) succeeded. */
   onUploaded?: (name: string) => void;
@@ -222,13 +222,14 @@ function restoreFocusAfterApproval(opener: Element | null): void {
 async function resolvePending(
   entry: PluginListEntry,
   decision: ApprovalDecision,
+  installDigest?: string,
 ): Promise<void> {
   if (destroyed) {
     return;
   }
 
   if (decision === 'approve') {
-    const approved = await onApprove(...decisionArgs(entry.name, entry.pendingUpdate?.digest));
+    const approved = await onApprove(...decisionArgs(entry.name, entry.pendingUpdate?.digest, installDigest));
 
     if (destroyed) {
       return;
@@ -260,7 +261,7 @@ async function resolvePending(
     restoreUploadOpen();
     onUploaded(entry.name);
   } else if (decision === 'deny') {
-    await onDeny(...decisionArgs(entry.name, entry.pendingUpdate?.digest));
+    await onDeny(...decisionArgs(entry.name, entry.pendingUpdate?.digest, installDigest));
 
     if (destroyed) {
       return;
@@ -327,6 +328,7 @@ async function runInstall(start: () => Promise<UploadResult>, fromCaller: boolea
     return {};
   }
 
+  const installDigest = result.entry.installDigest;
   status = 'busy';
 
   let approval: ApprovalOutcome;
@@ -341,7 +343,7 @@ async function runInstall(start: () => Promise<UploadResult>, fromCaller: boolea
     return {};
   }
 
-  await resolvePending(result.entry, approval.decision);
+  await resolvePending(result.entry, approval.decision, installDigest);
 
   return {};
 }

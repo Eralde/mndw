@@ -482,6 +482,7 @@ type ListEntry struct {
 	Stylesheet       *bool                       `json:"stylesheet,omitempty"`
 	Source           state.Source                `json:"source"`
 	Approval         state.Approval              `json:"approval"`
+	InstallDigest    string                      `json:"installDigest,omitempty"`
 	Enabled          bool                        `json:"enabled"`
 	InstalledAt      string                      `json:"installedAt,omitempty"`
 	Origin           *state.PluginOrigin         `json:"origin,omitempty"`
@@ -590,10 +591,14 @@ func (h *pluginsAPI) buildListWithRefused() ([]ListEntry, []RefusedEntry, *httpx
 		dir := filepath.Join(h.userPluginsDir, p.Name)
 
 		if p.Approval == state.ApprovalPending {
-			dir = filepath.Join(h.stagingDir, p.Name)
+			dir = installStagePath(h.stagingDir, p)
 		}
 
 		entry := h.entryFromWithOptions(m, p.Source, p.Origin, p.Approval, p.Enabled, dir, p.InstalledAt, p.Name, true)
+
+		if p.Approval == state.ApprovalPending && validInstallDigest(p.InstallDigest) {
+			entry.InstallDigest = p.InstallDigest
+		}
 
 		repositoryData.annotate(&entry, p)
 
@@ -817,6 +822,7 @@ func (h *pluginsAPI) projectRuntimeStatus(
 type nameRequest struct {
 	Name           string   `json:"name"`
 	Update         string   `json:"update,omitempty"`
+	Install        string   `json:"install,omitempty"`
 	KeepData       bool     `json:"keepData,omitempty"`
 	DeleteHistory  *bool    `json:"deleteHistory,omitempty"`
 	DeletePackages bool     `json:"deletePackages,omitempty"`

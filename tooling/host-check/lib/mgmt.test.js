@@ -15,6 +15,7 @@ import {
 } from './mgmt.js';
 
 const archiveOf = (name) => zipSync({'manifest.json': strToU8(JSON.stringify({name}))});
+const INSTALL_DIGEST = 'a'.repeat(64);
 
 const entry = (name, fields = {}) => ({name, approval: 'approved', enabled: true, review: {kind: 'service'},
   ...fields});
@@ -53,8 +54,13 @@ const fakeDaemon = ({plugins = [], refuse = {}, uploaded = {}} = {}) => {
       return json(202, added);
     }
 
-    const name = JSON.parse(init.body).name;
+    const body = JSON.parse(init.body);
+    const name = body.name;
     const action = path.split('/').at(-1);
+
+    if (action === 'approve' && find(name)?.installDigest !== undefined && body.install !== find(name).installDigest) {
+      return json(409, {error: {code: 'CONFLICT', message: 'install digest required', detail: null}});
+    }
 
     calls.push(`${action} ${name}`);
 
@@ -103,12 +109,23 @@ describe('createMgmtClient', () => {
     );
     expect(isMaintenance(error)).toBe(true);
   });
+
+  it('refuses first-install approval without the list digest', async () => {
+    const {client} = fakeDaemon({
+      plugins: [entry('p', {approval: 'pending', enabled: false, installDigest: INSTALL_DIGEST})],
+    });
+
+    await expect(client.approve('p')).rejects.toMatchObject({status: 409, code: 'CONFLICT'});
+    await expect(client.approve('p', INSTALL_DIGEST)).resolves.toMatchObject({approval: 'approved', enabled: true});
+  });
 });
 
 describe('install', () => {
   it.each([
     ['absent', [], false, ['upload p', 'approve p'], ['uploaded', 'approved']],
-    ['pending', [entry('p', {approval: 'pending', enabled: false})], false, ['approve p'], ['approved']],
+    ['pending', [entry('p', {approval: 'pending', enabled: false, installDigest: INSTALL_DIGEST})], false, [
+      'approve p',
+    ], ['approved']],
     ['disabled', [entry('p', {enabled: false})], false, ['enable p'], ['enabled']],
     ['enabled', [entry('p')], false, [], []],
     ['enabled, replaced', [entry('p')], true, ['delete p', 'upload p', 'approve p'], [
@@ -117,7 +134,7 @@ describe('install', () => {
       'approved',
     ]],
   ])('%s: does only what is missing', async (_state, plugins, replace, expectedCalls, expectedSteps) => {
-    const {client, calls} = fakeDaemon({plugins, uploaded: entry('p')});
+    const {client, calls} = fakeDaemon({plugins, uploaded: entry('p', {installDigest: INSTALL_DIGEST})});
 
     expect(await install(client, {archive: archiveOf('p'), replace})).toEqual({name: 'p', steps: expectedSteps});
     expect(calls).toEqual(expectedCalls);

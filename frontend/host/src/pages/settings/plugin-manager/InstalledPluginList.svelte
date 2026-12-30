@@ -1,9 +1,10 @@
 <script lang="ts">
 import type {PluginCapability} from '@mndw/sdk-internal';
-import type {MndwAccordionItem, MndwInput, MndwSegmented} from '@mndw/ui';
+import type {MndwAccordionItem, MndwInput} from '@mndw/ui';
 import {onDestroy, onMount, tick, untrack} from 'svelte';
-import {SvelteSet} from 'svelte/reactivity';
+import {SvelteMap, SvelteSet} from 'svelte/reactivity';
 import {getInstallVersionWarnings} from '../../../runtime/plugin-lock.js';
+import type {RefusedPlugin} from '../../../runtime/mgmt-list-schema.js';
 import {PLUGIN_LOAD_TIMEOUT_MS, retryPluginLoad} from '../../../runtime/plugin-loader.js';
 import {type PluginLoadFailureKind, getPluginLoadState} from '../../../runtime/plugin-load-state.svelte.js';
 import type {PluginBackendDescriptor, PluginListEntry} from '../../../runtime/plugin-types.js';
@@ -14,20 +15,25 @@ import {mobileMediaQuery} from '../../../layout/breakpoint.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import PluginRow from './PluginRow.svelte';
+import RefusedRow from './RefusedRow.svelte';
+import {type PluginFilterRow, compareRows, matchesQuery} from './plugin-filter.js';
 import {
-  type PluginFilterRow,
-  type PluginStateFilter,
-  compareRows,
-  countByState,
-  matchesQuery,
-  matchesState,
-} from './plugin-filter.js';
-import {type PluginRowModel, controllerTokenIssue, deriveRowStatus, withdrawnView} from './plugin-row-model.js';
+  type PluginRowModel,
+  type PluginStatus,
+  controllerTokenIssue,
+  deriveRowStatus,
+  isFailedRow,
+  withdrawnView,
+} from './plugin-row-model.js';
 import type {PluginRowState} from './reconcile.js';
+import {runtimeStateLabel} from './runtime-state-label.js';
 import {type UpdateAllPlan, planUpdateAll} from './update-all.js';
 
 interface Props {
+  /** The installed plugins and the ones that wait for their first approval. */
   items: PluginListEntry[];
+  /** Installed plugins the daemon refuses: they have no list entry and can only be deleted. */
+  refused?: RefusedPlugin[];
   confirmingName: string | null;
   deletePackagesByName?: Record<string, string[]>;
   deletePackagesLoadingName?: string | null;
@@ -44,11 +50,20 @@ interface Props {
     enabled: boolean,
   ) => void;
   onRestart?: (name: string) => void;
-  onDelete: (name: string, deleteData: boolean, deletePackages: boolean, packages: string[]) => void;
+  onDelete: (
+    name: string,
+    deleteData: boolean,
+    deletePackages: boolean,
+    packages: string[],
+    deleteHistory: boolean,
+  ) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
   onKeepNotice: (name: string) => void;
+  /** Opens the approval dialog of a plugin that waits for its first approval or has a staged update. */
+  onReview?: (name: string) => void;
+  onDeleteRefused?: (name: string, deleteData: boolean) => void;
   /** Installs the repository's version of an installed plugin; resolves when the update dialog is over. */
   onUpdate?: (name: string, version: string) => Promise<{error?: string}>;
   /** True while an upload or another install runs: only one goes at a time. */
@@ -59,7 +74,10 @@ interface Props {
   onRequestUpload?: () => void;
 }
 
-const STATE_FILTERS: PluginStateFilter[] = ['all', 'enabled', 'disabled', 'attention'];
+const TOUCH_EVENTS = ['focusin', 'pointerdown', 'keydown'];
+
+/** Search is for a long list: with up to this many plugins every row is in view, and a search box would only be noise. */
+const SEARCH_FROM_COUNT = 20;
 
 function backendSummary(backend: PluginBackendDescriptor): string[] {
   const parts: string[] = [];
@@ -124,6 +142,7 @@ function sdkMajorWarningText(
 
 let {
   items,
+  refused = [],
   confirmingName,
   deletePackagesByName = {},
   deletePackagesLoadingName = null,
@@ -141,6 +160,8 @@ let {
   onCancelConfirm,
   onRefresh = () => {},
   onKeepNotice = () => {},
+  onReview = () => {},
+  onDeleteRefused = () => {},
   onUpdate = () => Promise.resolve({}),
   installBusy = false,
   onUpdateAll = () => Promise.resolve(),
@@ -148,24 +169,18 @@ let {
 }: Props = $props();
 
 let retryingPlugins = $state<Record<string, PluginLoadFailureKind>>({});
-// The filter lives in component state: the settings router only carries the tab path, not a query.
+// The search lives in component state: the settings router only carries the tab path, not a query.
 let query = $state('');
-let stateFilter = $state<PluginStateFilter>('all');
 let isMobile = $state(false);
 let revealName = $state<string | null>(null);
 // The row that shows the update ring, and the row that gets it once it is in view.
 let highlightName = $state<string | null>(null);
 let pendingHighlight: string | null = null;
 let highlightTimer: ReturnType<typeof setTimeout> | undefined;
-// The rows the operator acted on. A pin keeps a row a member of the state filter it was visible under, so the
-// action's own effect (restarted, disabled, retried) does not drop the row and its focused control from the list.
-// Like a mail client keeping a read message in "Unread". Order does not need a pin: every row sorts by its displayed
-// name, and attention is only a filter and a row marker.
-// Cleared on a search or filter change and on `reveal`; a remount starts empty.
-let pinnedRows = $state<Record<string, true>>({});
 let searchInput: MndwInput | undefined = $state();
 let listElement: HTMLElement | undefined = $state();
 let titleElement: HTMLElement | undefined = $state();
+let sectionElement: HTMLElement | undefined = $state();
 let updatesElement: HTMLElement | undefined = $state();
 const expanded = new SvelteSet<string>();
 
@@ -175,18 +190,28 @@ onMount(() => {
     isMobile = event.matches;
   };
 
+  const markTouched = (): void => {
+    touched = true;
+  };
+
   isMobile = mobileQuery.matches;
 
   mobileQuery.addEventListener('change', handleBreakpointChange);
 
+  for (const type of TOUCH_EVENTS) {
+    sectionElement?.addEventListener(type, markTouched, true);
+  }
+
   return () => {
     mobileQuery.removeEventListener('change', handleBreakpointChange);
+
+    for (const type of TOUCH_EVENTS) {
+      sectionElement?.removeEventListener(type, markTouched, true);
+    }
   };
 });
 
 function retryPlugin(name: string): void {
-  pin(name);
-
   const failureKind = getPluginLoadState(name)?.failureKind;
 
   if (failureKind === undefined || retryingPlugins[name] !== undefined) {
@@ -202,15 +227,6 @@ function retryPlugin(name: string): void {
     .finally(() => {
       delete retryingPlugins[name];
     });
-}
-
-/** Keep the row under the active state filter once the operator has acted on it. */
-function pin(name: string | null): void {
-  const model = models.find((candidate) => candidate.item.name === name);
-
-  if (model !== undefined) {
-    pinnedRows[model.item.name] = true;
-  }
 }
 
 function buildModel(item: PluginListEntry): PluginRowModel {
@@ -232,19 +248,11 @@ function buildModel(item: PluginListEntry): PluginRowModel {
   const tokenIssue = controllerTokenIssue(item, controllerSupport);
   const restarting = row?.operation?.kind === 'restart'
     && (row.state === 'working' || row.state === 'reconciling' || row.state === 'outcome-unknown');
-  const status = deriveRowStatus(item, blockers, {showLoadFailure, loadFailureReason, restarting, tokenIssue});
+  // A plugin that waits for its first approval does not run: whatever its runtime says, it is waiting for the person.
+  const status: PluginStatus = item.approval === 'pending'
+    ? {kind: 'not-approved', tone: 'warning'}
+    : deriveRowStatus(item, blockers, {showLoadFailure, loadFailureReason, restarting, tokenIssue});
   const withdrawn = withdrawnView(item);
-  // Attention is the filter and the row marker. The order never looks at it: enabling a plugin or a problem
-  // appearing must not move any row.
-  const attention = showLoadFailure
-    || versionWarnings.length > 0
-    || sdkMajorWarning !== undefined
-    || status.tone === 'warning'
-    || status.tone === 'failed'
-    || withdrawn !== undefined
-    || item.approval !== 'approved'
-    || row?.state === 'error';
-
   return {
     item,
     label: presentation.label,
@@ -262,7 +270,6 @@ function buildModel(item: PluginListEntry): PluginRowModel {
     loadFailureReason,
     blockers,
     tokenIssue,
-    attention,
     status: status.tone,
     statusKind: status.kind,
     statusReason: status.reason,
@@ -274,94 +281,242 @@ function filterRow(model: PluginRowModel): PluginFilterRow {
     id: model.item.name,
     label: model.label,
     description: model.description,
-    enabled: model.item.enabled,
-    attention: model.attention,
   };
 }
 
 const models = $derived.by(() => items.map(buildModel));
-const counts = $derived.by(() => countByState(models.map(filterRow), query));
-const updateCount = $derived(models.filter((model) => model.updateVersion !== undefined).length);
-// Every row in list order, whatever the search and filter show: the dialog names what one confirmation covers.
-const updatePlan = $derived.by(() => {
-  const ordered = [...models].sort((left, right) => compareRows(filterRow(left), filterRow(right), appState.locale));
 
-  return planUpdateAll(ordered);
-});
-// One confirmation saves clicks only when it covers two updates; with one, the row's own button does the same.
-const canUpdateAll = $derived(updatePlan.plain.length >= 2);
-const visible = $derived.by(() => {
-  return models
-    .filter((model) => {
-      const row = filterRow(model);
+/** One row of the list: an installed or waiting plugin, or one the daemon refuses. */
+type ListEntry =
+  | {kind: 'plugin'; name: string; filter: PluginFilterRow; model: PluginRowModel}
+  | {kind: 'refused'; name: string; filter: PluginFilterRow; refused: RefusedPlugin};
 
-      // The filter counts follow the real state, so a pinned row can be listed under a filter whose count does not
-      // include it (or reads 0). The "shown of total" line counts the listed rows, so no extra hint is needed.
-      return matchesQuery(row, query)
-        && (pinnedRows[model.item.name] === true || matchesState(row, stateFilter));
-    })
-    .sort((left, right) => compareRows(filterRow(left), filterRow(right), appState.locale));
+const entries = $derived.by((): ListEntry[] => {
+  return [
+    ...models.map((model): ListEntry => ({kind: 'plugin', name: model.item.name, filter: filterRow(model), model})),
+    ...refused.map((item): ListEntry => ({
+      kind: 'refused',
+      name: item.name,
+      filter: {id: item.name, label: item.label ?? item.name, description: undefined},
+      refused: item,
+    })),
+  ];
 });
 
-// A pin must not outlive its row: the same name coming back later (an approval, another tab's install) starts clean.
-$effect(() => {
-  const names = new Set(items.map((item) => item.name));
-  const stale = Object.keys(untrack(() => pinnedRows)).filter((name) => !names.has(name));
-
-  if (stale.length > 0) {
-    for (const name of stale) {
-      delete pinnedRows[name];
-    }
+/**
+ * What waits for the person comes first: a decision to make, a plugin the daemon refuses, a plugin that does not work.
+ * Then the updates on offer, then the rest.
+ */
+function openRank(entry: ListEntry): number {
+  if (entry.kind === 'refused') {
+    return 0;
   }
-});
 
-const filtered = $derived(query.trim() !== '' || stateFilter !== 'all');
+  const model = entry.model;
 
-function stateLabel(state: PluginStateFilter): string {
-  return hostT(`settings.plugin-manager.filter-${state}`);
+  if (model.item.approval === 'pending' || model.item.pendingUpdate !== undefined || isFailedRow(model)) {
+    return 0;
+  }
+
+  return model.updateVersion !== undefined ? 1 : 2;
 }
 
+// What needs a look comes first, judged when the page is opened. A row that is fixed, updated or that fails while the
+// page is open keeps its place, so a row never moves under a finger that is about to press it. A plugin that arrives
+// while the page is open takes its place at once only while nobody has touched the list (see `placeArrivals`);
+// otherwise it sorts with the rest by name and the announcement and the notice tell the person it is there.
+const openRanks = new SvelteMap<string, number>(
+  untrack(() => entries.map((entry) => [entry.name, openRank(entry)])),
+);
+// Set by the first focus, press or key inside the list; from then on the order is the person's to read.
+let touched = false;
+
+/** True while no one has pressed, focused or opened anything, so a row may move without anyone noticing. */
+function listIsUntouched(): boolean {
+  return !touched && expanded.size === 0 && confirmingName === null;
+}
+
+/**
+ * Takes the order once more, for the check that opening the page starts: it finds a new release only after the list is
+ * drawn, and an update the person has to scroll to find is no use. Does nothing once the list was touched or a row is
+ * open or being deleted, so nothing moves under a finger or a reading eye.
+ */
+export async function retakeOrder(): Promise<void> {
+  await tick();
+
+  if (!listIsUntouched()) {
+    return;
+  }
+
+  openRanks.clear();
+
+  for (const entry of entries) {
+    openRanks.set(entry.name, openRank(entry));
+  }
+}
+
+interface Arrival {
+  key: string;
+  name: string;
+  text: string;
+  /** An update on offer: the only kind that is spoken as a count when there are several. */
+  offered?: boolean;
+}
+
+/**
+ * What a person must hear about when it appears while the page is open: a plugin that waits for its first approval, a
+ * staged update that waits for a decision, an update on offer. The key says which one, so the same thing is told once.
+ */
+const arrivals = $derived.by((): Arrival[] => {
+  return models.flatMap((model): Arrival[] => {
+    const {item, label} = model;
+
+    if (item.approval === 'pending') {
+      return [{
+        key: `${item.name}:waiting`,
+        name: item.name,
+        text: `${label}: ${runtimeStateLabel('not-approved')}`,
+      }];
+    }
+
+    const found: Arrival[] = [];
+
+    if (item.pendingUpdate !== undefined) {
+      found.push({
+        key: `${item.name}:staged:${item.pendingUpdate.digest}`,
+        name: item.name,
+        text: `${label}: ${hostT('settings.plugin-manager.update-waiting', {to: item.pendingUpdate.version})}`,
+      });
+    }
+
+    if (model.updateVersion !== undefined && model.updateVersion !== item.pendingUpdate?.version) {
+      found.push({
+        key: `${item.name}:offered:${model.updateVersion}`,
+        name: item.name,
+        offered: true,
+        text: `${label}: ${hostT('settings.plugin-manager.update-available', {version: model.updateVersion})}`,
+      });
+    }
+
+    return found;
+  });
+});
+// The words of the live region. The region itself is always in the page, so a text put into it is spoken.
+let announcement = $state('');
+const knownArrivals = new SvelteSet<string>(untrack(() => arrivals.map((arrival) => arrival.key)));
+
+// A row the page has not seen yet gets its place at once, but only while the list is untouched; a touched list keeps
+// its order and the new row sorts with the rest by name. What arrives and waits for a decision is spoken by the live
+// region, by name; offers are spoken by name for one and as the count the strip shows for more. A name that left is
+// forgotten, and a thing that comes back is told again.
+$effect(() => {
+  const present = entries;
+  const current = arrivals;
+
+  untrack(() => {
+    const untouched = listIsUntouched();
+
+    for (const name of [...openRanks.keys()]) {
+      if (!present.some((entry) => entry.name === name)) {
+        openRanks.delete(name);
+      }
+    }
+
+    for (const entry of present) {
+      if (untouched && !openRanks.has(entry.name)) {
+        openRanks.set(entry.name, openRank(entry));
+      }
+    }
+
+    const fresh = current.filter((arrival) => !knownArrivals.has(arrival.key));
+
+    knownArrivals.clear();
+
+    for (const arrival of current) {
+      knownArrivals.add(arrival.key);
+    }
+
+    if (fresh.length === 0) {
+      return;
+    }
+
+    // Emptied first, so the same words said twice in a row are spoken twice.
+    announcement = '';
+
+    const offers = fresh.filter((arrival) => arrival.offered);
+    const named = offers.length >= 2 ? fresh.filter((arrival) => !arrival.offered) : fresh;
+    // Twelve offers read out by name would be a wall of words; the row of each says its own.
+    const spoken = [
+      ...named.map((arrival) => arrival.text),
+      ...(offers.length >= 2 ? [hostT('settings.plugin-manager.updates-count', {count: updateCount})] : []),
+    ].join('. ');
+
+    void tick().then(() => {
+      announcement = spoken;
+    });
+  });
+});
+
+/** Focus that fell to the page (its element is gone) goes to `target`; focus that is anywhere else stays. */
+function refocusIfLost(target: HTMLElement | undefined): void {
+  if (document.activeElement === null || document.activeElement === document.body) {
+    target?.focus({preventScroll: true});
+  }
+}
+
+/**
+ * Focus that fell to the page goes back into the list: to the Review button of the named row, else to the row, else to
+ * the list's heading, so a keyboard user continues from the list and not from the top of the page.
+ */
+export async function keepFocus(name?: string): Promise<void> {
+  await tick();
+
+  const row = name === undefined
+    ? null
+    : listElement?.querySelector<MndwAccordionItem>(`[data-plugin="${CSS.escape(name)}"]`);
+
+  refocusIfLost(
+    row?.querySelector<HTMLElement>('.mndw-installed__review')
+      ?? row?.shadowRoot?.querySelector<HTMLElement>('[part="trigger"]')
+      ?? titleElement,
+  );
+}
+
+const sorted = $derived.by(() => {
+  return [...entries].sort((left, right) => {
+    const byRank = (openRanks.get(left.name) ?? 2) - (openRanks.get(right.name) ?? 2);
+
+    return byRank || compareRows(left.filter, right.filter, appState.locale);
+  });
+});
+const updateCount = $derived(models.filter((model) => model.updateVersion !== undefined).length);
+// Every plugin row in list order, whatever the search shows: the dialog names what one confirmation covers.
+const updatePlan = $derived(
+  planUpdateAll(sorted.flatMap((entry) => entry.kind === 'plugin' ? [entry.model] : [])),
+);
+// One confirmation saves clicks only when it covers two updates; with one, the row's own button does the same.
+const canUpdateAll = $derived(updatePlan.plain.length >= 2);
+const rowCount = $derived(items.length + refused.length);
+const searchShown = $derived(rowCount > SEARCH_FROM_COUNT);
+const visible = $derived.by(() => {
+  const needle = searchShown ? query : '';
+
+  return sorted.filter((entry) => matchesQuery(entry.filter, needle));
+});
+
 function onSearch(event: Event): void {
-  pinnedRows = {};
   query = (event.currentTarget as MndwInput).value;
 }
 
-function onStateChange(event: Event): void {
-  const value = (event.currentTarget as MndwSegmented).value;
-  const next = STATE_FILTERS.find((state) => state === value);
-
-  if (next !== undefined) {
-    pinnedRows = {};
-    stateFilter = next;
-  }
-}
-
-function clearFilters(): void {
-  pinnedRows = {};
+function clearSearch(): void {
   query = '';
-  stateFilter = 'all';
 
   if (searchInput !== undefined) {
     searchInput.value = '';
   }
 }
 
-/** Wrap a row handler so the row stays under the active state filter once the operator has used it. */
-function pinned(handler: (name: string) => void): (name: string) => void {
-  return (name) => {
-    pin(name);
-    handler(name);
-  };
-}
-
-/** A pinned row stays in the list through the update dialog, whatever the filter says about its new state. */
-function updatePlugin(name: string, version: string): Promise<{error?: string}> {
-  pin(name);
-
-  return onUpdate(name, version);
-}
-
-/** One dialog for the plain updates. The rows stay listed under the filter while it runs, like after a single update. */
+/** One dialog for the plain updates. */
 async function updateAll(): Promise<void> {
   const plan = updatePlan;
 
@@ -369,34 +524,12 @@ async function updateAll(): Promise<void> {
     return;
   }
 
-  for (const row of plan.plain) {
-    pin(row.name);
-  }
-
   await onUpdateAll(plan);
   await tick();
 
   // The dialog gives focus back to the button; when the updates are done the button is gone, and the count (or the
   // title, with no update left) takes the focus so it does not fall to the page.
-  if (document.activeElement === null || document.activeElement === document.body) {
-    (updatesElement ?? titleElement)?.focus({preventScroll: true});
-  }
-}
-
-function changeCapability(name: string, capability: PluginCapability, enabled: boolean): void {
-  pin(name);
-  onCapabilityChange(name, capability, enabled);
-}
-
-/** Wrap the delete handler so the row stays under the active state filter once the operator has used it. */
-function deletePlugin(name: string, deleteData: boolean, deletePackages: boolean, packages: string[]): void {
-  pin(name);
-  onDelete(name, deleteData, deletePackages, packages);
-}
-
-function cancelConfirm(): void {
-  pin(confirmingName);
-  onCancelConfirm();
+  refocusIfLost(updatesElement ?? titleElement);
 }
 
 function setExpanded(name: string, open: boolean): void {
@@ -427,11 +560,11 @@ function startHighlight(name: string): void {
 }
 
 /**
- * Clear the filters, open the plugin's row and scroll it into view once it is in the list. `highlight` also rings the
+ * Clear the search, open the plugin's row and scroll it into view once it is in the list. `highlight` also rings the
  * row for a moment, for a plugin whose update just landed.
  */
 export function reveal(name: string, options: {highlight?: boolean} = {}): void {
-  clearFilters();
+  clearSearch();
   expanded.add(name);
 
   revealName = name;
@@ -472,16 +605,27 @@ $effect(() => {
 <section
   class="mndw-installed"
   aria-labelledby="mndw-installed-title"
+  bind:this={sectionElement}
 >
+  <!-- The heading is for assistive technology: the tab already says "Plugins", and the rows are level 4 under it. -->
   <h3
     id="mndw-installed-title"
+    class="mndw-visually-hidden"
     tabindex="-1"
     bind:this={titleElement}
   >
     {hostT('settings.plugin-manager.installed-title')}
   </h3>
 
-  {#if items.length === 0}
+  <!-- Always in the page, so a text put into it is spoken: a region that appears together with its text is not. -->
+  <div
+    class="mndw-visually-hidden mndw-installed__announcer"
+    role="status"
+  >
+    {announcement}
+  </div>
+
+  {#if rowCount === 0}
     <mndw-empty-state
       compact
       heading-level={4}
@@ -498,30 +642,27 @@ $effect(() => {
       </mndw-button>
     </mndw-empty-state>
   {:else}
-    {#if updateCount > 0}
+    {#if canUpdateAll}
       <div class="mndw-installed__updates-bar">
         <p
           class="mndw-installed__updates"
-          role="status"
           tabindex="-1"
           bind:this={updatesElement}
         >
-          {hostT('settings.plugin-manager.updates-available', {count: updateCount})}
+          {hostT('settings.plugin-manager.updates-count', {count: updateCount})}
         </p>
-        {#if canUpdateAll}
-          <mndw-button
-            class="mndw-installed__update-all"
-            variant="secondary"
-            disabled={installBusy}
-            onclick={() => void updateAll()}
-          >
-            {hostT('settings.plugin-manager.update-all')}
-          </mndw-button>
-        {/if}
+        <mndw-button
+          class="mndw-installed__update-all"
+          variant="primary"
+          disabled={installBusy}
+          onclick={() => void updateAll()}
+        >
+          {hostT('settings.plugin-manager.update-all')}
+        </mndw-button>
       </div>
     {/if}
 
-    <div class="mndw-installed__toolbar">
+    {#if searchShown}
       <mndw-input
         class="mndw-installed__search"
         bind:this={searchInput}
@@ -531,42 +672,15 @@ $effect(() => {
         placeholder={hostT('settings.plugin-manager.search-placeholder')}
         oninput={onSearch}
       ></mndw-input>
-      <mndw-segmented
-        class="mndw-installed__filter"
-        layout={isMobile ? 'grid' : 'row'}
-        label={hostT('settings.plugin-manager.filter-label')}
-        value={stateFilter}
-        onchange={onStateChange}
-      >
-        {#each STATE_FILTERS as state (state)}
-          <mndw-segment value={state}>
-            {stateLabel(state)}
-            <span class="mndw-installed__filter-count">{counts[state]}</span>
-          </mndw-segment>
-        {/each}
-      </mndw-segmented>
-    </div>
-
-    <p
-      class="mndw-installed__results"
-      role="status"
-    >
-      {hostT('settings.plugin-manager.results-count', {shown: visible.length, total: items.length})}
-    </p>
+    {/if}
 
     {#if visible.length === 0}
-      <div class="mndw-installed__no-matches">
-        <p>{hostT('settings.plugin-manager.no-matches')}</p>
-        {#if filtered}
-          <mndw-button
-            class="mndw-installed__clear-filters"
-            variant="secondary"
-            onclick={clearFilters}
-          >
-            {hostT('settings.plugin-manager.clear-filters')}
-          </mndw-button>
-        {/if}
-      </div>
+      <p
+        class="mndw-installed__no-matches"
+        role="status"
+      >
+        {hostT('settings.plugin-manager.no-matches')}
+      </p>
     {:else}
       <mndw-accordion
         bind:this={listElement}
@@ -575,31 +689,51 @@ $effect(() => {
         chevron={isMobile ? 'start' : 'end'}
         multiple
       >
-        {#each visible as model (model.item.name)}
-          <PluginRow
-            {model}
-            expanded={expanded.has(model.item.name)}
-            confirming={confirmingName === model.item.name}
-            highlighted={highlightName === model.item.name}
-            deletePackageNames={deletePackagesByName[model.item.name] ?? []}
-            deletePackagesLoading={deletePackagesLoadingName === model.item.name}
-            deletePackagesLoadFailed={deletePackagesErrorName === model.item.name}
-            {capabilityVisible}
-            {capabilityAvailable}
-            onExpandedChange={(open) => setExpanded(model.item.name, open)}
-            onEnable={pinned(onEnable)}
-            onDisable={pinned(onDisable)}
-            onCapabilityChange={changeCapability}
-            onRestart={pinned(onRestart)}
-            onDelete={deletePlugin}
-            onRequestConfirm={pinned(onRequestConfirm)}
-            onCancelConfirm={cancelConfirm}
-            {onRefresh}
-            onKeepNotice={pinned(onKeepNotice)}
-            onUpdate={updatePlugin}
-            {installBusy}
-            onRetry={retryPlugin}
-          />
+        {#each visible as entry (entry.name)}
+          {#if entry.kind === 'refused'}
+            <RefusedRow
+              item={entry.refused}
+              label={entry.filter.label}
+              expanded={expanded.has(entry.name)}
+              confirming={confirmingName === entry.name}
+              row={rowStateFor(entry.name)}
+              onExpandedChange={(open) => setExpanded(entry.name, open)}
+              onDelete={onDeleteRefused}
+              {onRequestConfirm}
+              {onCancelConfirm}
+              {onRefresh}
+              {onKeepNotice}
+            />
+          {:else}
+            {@const model = entry.model}
+            <PluginRow
+              {model}
+              expanded={expanded.has(model.item.name)}
+              confirming={confirmingName === model.item.name}
+              highlighted={highlightName === model.item.name}
+              compact={isMobile}
+              updateIsPrimary={!canUpdateAll}
+              deletePackageNames={deletePackagesByName[model.item.name] ?? []}
+              deletePackagesLoading={deletePackagesLoadingName === model.item.name}
+              deletePackagesLoadFailed={deletePackagesErrorName === model.item.name}
+              {capabilityVisible}
+              {capabilityAvailable}
+              onExpandedChange={(open) => setExpanded(model.item.name, open)}
+              {onEnable}
+              {onDisable}
+              {onCapabilityChange}
+              {onRestart}
+              {onDelete}
+              {onRequestConfirm}
+              {onCancelConfirm}
+              {onRefresh}
+              {onKeepNotice}
+              {onUpdate}
+              {onReview}
+              {installBusy}
+              onRetry={retryPlugin}
+            />
+          {/if}
         {/each}
       </mndw-accordion>
     {/if}
@@ -620,45 +754,29 @@ $effect(() => {
   margin: 0;
 }
 
-.mndw-installed__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--mndw-space-2) var(--mndw-space-3);
-}
-
-.mndw-installed__search {
-  flex: 1 1 14rem;
-  min-width: 0;
-}
-
-.mndw-installed__filter-count {
-  margin-inline-start: var(--mndw-space-1);
-  opacity: 0.75;
-  font-variant-numeric: tabular-nums;
-}
-
+/* The strip is only there when one confirmation updates two plugins or more. One line at every width: the count and
+   the button do not wrap. */
 .mndw-installed__updates-bar {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  gap: var(--mndw-space-2) var(--mndw-space-3);
+  justify-content: space-between;
+  gap: var(--mndw-space-3);
+  padding: var(--mndw-space-2) var(--mndw-space-3);
+  border: var(--mndw-border-w) solid var(--mndw-border);
+  border-radius: var(--mndw-radius-md);
+  background: var(--mndw-surface-raised);
 }
 
 .mndw-installed__updates {
   font: var(--mndw-type-body);
 }
 
-.mndw-installed__results {
-  color: var(--mndw-text-muted);
-  font: var(--mndw-type-caption);
+.mndw-installed__update-all {
+  flex: none;
+  white-space: nowrap;
 }
 
 .mndw-installed__no-matches {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--mndw-space-3);
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
 }

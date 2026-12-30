@@ -21,6 +21,7 @@ import {
 import {manifestToListEntry} from './sandbox-loader.js';
 import type {PluginNavigationRouter} from './plugin-navigation.js';
 import {EventStreamManager} from '../services/event-stream.service.js';
+import type {HistoryService} from '../services/history.service.js';
 import {createPluginCatalogService} from '../services/plugin-catalog.service.js';
 import {createHostServices} from '../host-services.js';
 import {createLeaveGuardService} from '../services/leave-guard/leave-guard.service.js';
@@ -1042,6 +1043,23 @@ describe('createPluginContext service boundaries', () => {
 
     await expect(context.telemetry.fetchProjected('1h')).resolves.toBe(snapshot);
     expect(fetchProjected).toHaveBeenCalledWith('1h');
+  });
+
+  it('reads the history of the plugin of the context and no other', async () => {
+    const status = vi.fn<HistoryService['status']>().mockResolvedValue(
+      {} as Awaited<ReturnType<HistoryService['status']>>,
+    );
+    const {context} = createPluginContext({
+      entry: widgetEntry(),
+      instanceId: 'demo:1',
+      hostInfo,
+      deviceInfo,
+      services: {history: {query: vi.fn(), events: vi.fn(), status}},
+    });
+
+    await context.history.status();
+
+    expect(status).toHaveBeenCalledWith('demo', expect.objectContaining({}));
   });
 
   it('hands out Observables, never Subjects', () => {

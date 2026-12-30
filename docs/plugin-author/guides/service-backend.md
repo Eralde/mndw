@@ -154,6 +154,7 @@ The environment is assembled in
 | `MNDW_BACKEND_SOCKET`     | Daemon-selected Unix-socket path; required for services.                             |
 | `MNDW_BACKEND_PROTOCOL`   | Manifest `protocolVersion`; readiness must echo it.                                  |
 | `MNDW_RCI_SESSION_SOCKET` | Optional daemon-owned persistent-RCI socket when the plugin declares the capability. |
+| `MNDW_HISTORY_SOCKET`     | Optional daemon-owned history socket when the manifest declares `history` series.    |
 
 `PATH` is also supplied: Entware's directories only, `/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin`,
 so a bare program name finds an Entware program and never a firmware one (firmware 6.0 ships its own
@@ -411,6 +412,235 @@ For JSON error responses from your service, use a body shape such as
 Go is used by current built-in and integration services, but the contract is language-neutral. Any
 runtime that can execute the declared command, listen on the supplied Unix socket, serve HTTP/1.1,
 implement readiness, and honor `SIGTERM` can implement a service.
+
+## History
+
+A service can record numbers and events over time, and its plugin's page reads them back. The
+[History guide](/guides/history) explains what it is for, how to declare the series in the manifest and what the limits
+are. A service needs nothing else in the manifest: no `hostServices` entry and no capability. When the manifest
+declares `history.series`, `mndwd` serves the history over a Unix socket and gives its path in `MNDW_HISTORY_SOCKET`.
+The variable is not set for a plugin that declares no series.
+
+The socket speaks HTTP/1.1 and is for this plugin only. The calls:
+
+| Call | Does |
+| --- | --- |
+| `POST /v1/samples` | Body `{"series": "wan", "samples": [{"key": "…", "values": {"up": 1}}]}`. At most 1,024 samples and 256 KiB. |
+| `POST /v1/events` | Body `{"series": "outages", "type": "down", "agoMs": 0, "key": "…", "value": 1}`. `agoMs`, `key` and `value` are optional. |
+| `GET /v1/series/{series}` | Query `from`, `to` (UTC milliseconds), `step`, `keys` and `fields` (comma lists). |
+| `GET /v1/series/{series}/events` | Query `from`, `to`, `keys`, `types` and `limit`. |
+| `GET /v1/status` | Whether the plugin may write now, the space it uses and what the store dropped. |
+
+A failed call answers with a status of 300 or more and the body `{"error": {"code": "…", "message": "…"}}`. A hosted
+backend gets the same failures under the codes of the [History guide](/guides/history#errors); a service gets the
+daemon's own codes:
+
+| Code of the daemon | Same as | What to do |
+| --- | --- | --- |
+| `BAD_REQUEST` | `bad_request` | Fix the code. Do not retry. |
+| `history_disabled` | `not_permitted` | Background telemetry is off, or an older history of this plugin is being deleted. Write nothing, try again later, log it once. |
+| `history_unavailable`, `TOO_MANY_REQUESTS` | `busy` | Try again later. |
+| `BODY_TOO_LARGE`, `history_full`, `HISTORY_RANGE_TOO_LARGE` | `limit` | Send or ask for less. |
+| `INTERNAL` | `internal` | Try again later. |
+
+This program is the connection monitor of the guide as a service. It makes one pass: it writes a sample, a lost probe
+and an event, then reads the last hour. A real service does the same from a ticker, once a minute. Build the client
+once at the start and send each write as soon as it has the value.
+
+<!-- docs-check: file daemon/mndwd/internal/telemetry/history/api/testdata/history-client/main.go -->
+```go
+// Command history-client writes to and reads from the history of a plugin over the socket that mndwd gives to a
+// service backend. It is the connection monitor of the History guide, written as a standalone program.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"net/url"
+	"os"
+	"time"
+)
+
+// historyError is a failure that the daemon reported. Code is the code of the daemon, so a caller can branch on it:
+// history_disabled, BAD_REQUEST, TOO_MANY_REQUESTS, BODY_TOO_LARGE, history_full, HISTORY_RANGE_TOO_LARGE,
+// history_unavailable or INTERNAL.
+type historyError struct {
+	Code    string
+	Message string
+}
+
+func (e *historyError) Error() string {
+	return "history: " + e.Code + ": " + e.Message
+}
+
+// historyClient talks to the history socket of one plugin.
+type historyClient struct {
+	http *http.Client
+}
+
+func newHistoryClient(socketPath string) *historyClient {
+	return &historyClient{http: &http.Client{
+		Timeout: 30 * time.Second,
+		Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+			},
+		},
+	}}
+}
+
+// call sends one request and returns the body of the answer. A failure of the daemon is a *historyError.
+func (c *historyClient) call(method, path string, body any) ([]byte, error) {
+	var payload io.Reader
+
+	if body != nil {
+		data, err := json.Marshal(body)
+		if err != nil {
+			return nil, err
+		}
+
+		payload = bytes.NewReader(data)
+	}
+
+	// The host name is not used: every connection goes to the socket.
+	request, err := http.NewRequest(method, "http://history"+path, payload)
+	if err != nil {
+		return nil, err
+	}
+
+	if body != nil {
+		request.Header.Set("Content-Type", "application/json")
+	}
+
+	response, err := c.http.Do(request)
+	if err != nil {
+		return nil, err
+	}
+
+	defer response.Body.Close()
+
+	data, err := io.ReadAll(response.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	if response.StatusCode >= 300 {
+		var failure struct {
+			Error struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+
+		_ = json.Unmarshal(data, &failure)
+
+		return nil, &historyError{Code: failure.Error.Code, Message: failure.Error.Message}
+	}
+
+	return data, nil
+}
+
+// writeSample writes one sample of "wan". A nil round trip time is JSON null: no value, which is not 0.
+func (c *historyClient) writeSample(rttMs *float64) error {
+	up := 0
+	if rttMs != nil {
+		up = 1
+	}
+
+	_, err := c.call(http.MethodPost, "/v1/samples", map[string]any{
+		"series":  "wan",
+		"samples": []any{map[string]any{"values": map[string]any{"up": up, "rtt": rttMs}}},
+	})
+
+	return err
+}
+
+// writeEvent writes "down" or "up" to "outages".
+func (c *historyClient) writeEvent(up bool) error {
+	eventType := "down"
+	if up {
+		eventType = "up"
+	}
+
+	_, err := c.call(http.MethodPost, "/v1/events", map[string]any{"series": "outages", "type": eventType})
+
+	return err
+}
+
+// minutesDown counts the minutes of the last hour in which at least one probe failed.
+func (c *historyClient) minutesDown(now time.Time) (int, error) {
+	query := url.Values{}
+
+	query.Set("from", fmt.Sprint(now.Add(-time.Hour).UnixMilli()))
+	query.Set("to", fmt.Sprint(now.UnixMilli()))
+	query.Set("step", "1m")
+	query.Set("fields", "up")
+
+	data, err := c.call(http.MethodGet, "/v1/series/wan?"+query.Encode(), nil)
+	if err != nil {
+		return 0, err
+	}
+
+	var answer struct {
+		Keys map[string]map[string]struct {
+			Avg []*float64 `json:"avg"`
+		} `json:"keys"`
+	}
+
+	if err := json.Unmarshal(data, &answer); err != nil {
+		return 0, err
+	}
+
+	down := 0
+
+	// A minute with no samples has null here, which decodes to nil. It is not counted.
+	for _, avg := range answer.Keys[""]["up"].Avg {
+		if avg != nil && *avg < 1 {
+			down++
+		}
+	}
+
+	return down, nil
+}
+
+func main() {
+	socketPath := os.Getenv("MNDW_HISTORY_SOCKET")
+	if socketPath == "" {
+		log.Fatal("MNDW_HISTORY_SOCKET is not set: the manifest declares no history series")
+	}
+
+	client := newHistoryClient(socketPath)
+	rtt := 12.5
+
+	// A real service does this from a ticker, once a minute. Here it is one pass: an answer, a lost probe, an event.
+	for _, step := range []func() error{
+		func() error { return client.writeSample(&rtt) },
+		func() error { return client.writeSample(nil) },
+		func() error { return client.writeEvent(false) },
+	} {
+		if err := step(); err != nil {
+			// Do not stop for a failed write: the next tick tries again.
+			log.Print(err)
+		}
+	}
+
+	down, err := client.minutesDown(time.Now())
+	if err != nil {
+		// With Background telemetry off every call fails with history_disabled. That is not a reason to stop.
+		log.Print(err)
+
+		return
+	}
+
+	fmt.Printf("minutes down in the last hour: %d\n", down)
+}
+```
 
 ## Call the service from a plugin
 

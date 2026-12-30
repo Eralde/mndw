@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -16,6 +17,8 @@ import (
 	rcisessionstore "mndwd/internal/rcisession/store"
 	"mndwd/internal/state"
 	"mndwd/internal/telemetry"
+	historyapi "mndwd/internal/telemetry/history/api"
+	historystore "mndwd/internal/telemetry/history/store"
 	"mndwd/internal/telemetry/ring/ringtest"
 	"mndwd/internal/telemetry/system"
 	"mndwd/internal/telemetry/timekeeper"
@@ -40,9 +43,9 @@ func TestAssembleTelemetryWithoutCapabilityReturnsNilController(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	session := rciSessionAssembly{service: service, lifetime: context.Background()}
-	result := assembleTelemetryWith(core, mux, session, func(telemetry.CapabilityConfig) (*telemetry.Capability, error) {
+	result := assembleTelemetry(core, mux, session, func(telemetry.CapabilityConfig) (*telemetry.Capability, error) {
 		return nil, errors.New("capability unavailable")
-	})
+	}, nil)
 
 	if result.controller != nil {
 		t.Fatalf("controller = %#v, want nil interface", result.controller)
@@ -89,7 +92,7 @@ func TestAssembleTelemetryUsesCapability(t *testing.T) {
 	mux := http.NewServeMux()
 	session := rciSessionAssembly{service: service, lifetime: context.Background()}
 	var factoryCalled bool
-	result := assembleTelemetryWith(core, mux, session, func(config telemetry.CapabilityConfig) (*telemetry.Capability, error) {
+	result := assembleTelemetry(core, mux, session, func(config telemetry.CapabilityConfig) (*telemetry.Capability, error) {
 		factoryCalled = true
 
 		if config.RRDDir != core.cfg.RRDDir {
@@ -115,14 +118,14 @@ func TestAssembleTelemetryUsesCapability(t *testing.T) {
 		config.Lock = func(string) (func() error, error) { return func() error { return nil }, nil }
 
 		return telemetry.NewCapability(config)
-	})
+	}, nil)
 
 	if !factoryCalled {
 		t.Fatal("ring capability factory was not called")
 	}
 
 	if result.err != nil {
-		t.Fatalf("assembleTelemetryWith() error = %v", result.err)
+		t.Fatalf("assembleTelemetry() error = %v", result.err)
 	}
 
 	if result.capability == nil {
@@ -158,7 +161,7 @@ var _ system.Clock = assemblyTestClock{}
 
 func TestAssembleTelemetryWithoutSessionIsEmpty(t *testing.T) {
 	mux := http.NewServeMux()
-	result := assembleTelemetry(daemonCore{}, mux, rciSessionAssembly{})
+	result := assembleTelemetry(daemonCore{}, mux, rciSessionAssembly{}, telemetry.NewCapability, nil)
 
 	if result != (telemetryAssembly{}) {
 		t.Fatalf("assembleTelemetry result = %+v, want zero value", result)
@@ -173,4 +176,73 @@ func TestAssembleTelemetryWithoutSessionIsEmpty(t *testing.T) {
 			t.Errorf("GET %s status = %d, want 404", path, response.Code)
 		}
 	}
+}
+
+func TestHistoryAnchorPublishDoesNotBlockTelemetryCallback(t *testing.T) {
+	service := historyapi.NewService("", false, nil)
+
+	t.Cleanup(func() { _ = service.Close() })
+
+	anchorStore := &blockingHistoryAnchorStore{started: make(chan struct{}), release: make(chan struct{})}
+	var releaseOnce sync.Once
+	releaseStore := func() { releaseOnce.Do(func() { close(anchorStore.release) }) }
+
+	defer releaseStore()
+
+	if err := service.SetStore(context.Background(), anchorStore); err != nil {
+		t.Fatalf("set blocking history store: %v", err)
+	}
+
+	registration := historyAssembly{service: service, anchor: &historyAnchorState{}}
+	callbackDone := make(chan struct{})
+
+	go func() {
+		registration.publishView(system.View{Anchored: true, ClockOffsetMs: 42})
+		close(callbackDone)
+	}()
+
+	select {
+	case <-anchorStore.started:
+	case <-time.After(250 * time.Millisecond):
+		releaseStore()
+		t.Fatal("history anchor call did not start")
+	}
+
+	select {
+	case <-callbackDone:
+	case <-time.After(250 * time.Millisecond):
+		releaseStore()
+		t.Fatal("telemetry publish callback waited for the history store")
+	}
+
+	releaseStore()
+
+	if err := registration.Close(); err != nil {
+		t.Fatalf("close history assembly: %v", err)
+	}
+
+	if !registration.anchor.done {
+		t.Fatal("history anchor did not finish after store returned")
+	}
+}
+
+type blockingHistoryAnchorStore struct {
+	historyapi.DataStore
+	started chan struct{}
+	release chan struct{}
+}
+
+func (s *blockingHistoryAnchorStore) SetSeries(context.Context, []historystore.SeriesDeclaration) error {
+	return nil
+}
+
+func (s *blockingHistoryAnchorStore) SetClockAnchor(context.Context, bool, int64) error {
+	close(s.started)
+	<-s.release
+
+	return nil
+}
+
+func (s *blockingHistoryAnchorStore) Close(context.Context) error {
+	return nil
 }

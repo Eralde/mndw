@@ -71,6 +71,10 @@ func TestRuntimePathsAreDeterministicAndPrivate(t *testing.T) {
 		t.Fatalf("RCISessionSocket = %q", paths.RCISessionSocket)
 	}
 
+	if paths.HistorySocket != filepath.Join(paths.PluginDir, "history.sock") {
+		t.Fatalf("HistorySocket = %q", paths.HistorySocket)
+	}
+
 	if paths.EventsSocket != filepath.Join(paths.PluginDir, "events.sock") {
 		t.Fatalf("EventsSocket = %q", paths.EventsSocket)
 	}
@@ -187,6 +191,7 @@ func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 		ShutdownReasonFile: "/runtime/demo/.mndw-shutdown-reason",
 		ProtocolVersion:    1,
 		RCISessionSocket:   "/runtime/demo/rci-session.sock",
+		HistorySocket:      "/runtime/demo/history.sock",
 		EventsSocket:       "/runtime/demo/events.sock",
 		Service:            true,
 	})
@@ -202,6 +207,7 @@ func TestChildEnvironmentIsFreshAndAllowlisted(t *testing.T) {
 		services.ShutdownReasonFileEnv + "=/runtime/demo/.mndw-shutdown-reason",
 		"MNDW_BACKEND_PROTOCOL=1",
 		"MNDW_RCI_SESSION_SOCKET=/runtime/demo/rci-session.sock",
+		"MNDW_HISTORY_SOCKET=/runtime/demo/history.sock",
 		"MNDW_EVENTS_SOCKET=/runtime/demo/events.sock",
 	} {
 		if !strings.Contains(joined, expected) {

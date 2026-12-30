@@ -22,9 +22,10 @@ interface Props {
   onInstall: (name: string, version: string) => Promise<{error?: string}>;
   /**
    * Called once after the latest check the daemon answered, whatever its result: the parent reloads the installed
-   * list so its rows see the stored index again. Not called when the request itself failed.
+   * list so its rows see the stored index again. Not called when the request itself failed. `opening` is true for the
+   * check that opening the page starts, false for every later one.
    */
-  onChecked?: () => void;
+  onChecked?: (opening: boolean) => void;
   /** Names of the installed plugins that wait for their first approval: such a row does not say "Installed". */
   waiting?: ReadonlySet<string>;
 }
@@ -116,7 +117,7 @@ export async function reload(): Promise<void> {
 }
 
 /** `force` starts a check even while another runs: a saved setting must be checked, not skipped. */
-async function checkNow(force = false): Promise<void> {
+async function checkNow(force = false, opening = false): Promise<void> {
   if (checking && !force) {
     return;
   }
@@ -151,7 +152,7 @@ async function checkNow(force = false): Promise<void> {
   // The daemon reports a repository it could not reach as a result of a finished check, and keeps the stored copy;
   // either way the rows read the stored index again, once, for the check that is the latest.
   if (finished && run === latestCheck && !destroyed) {
-    onChecked();
+    onChecked(opening);
   }
 }
 
@@ -189,7 +190,7 @@ function onSearch(event: Event): void {
 onMount(() => {
   // The stored copy shows at once, so an offline device still has a catalog while the check runs.
   void reload();
-  void checkNow();
+  void checkNow(false, true);
 });
 </script>
 

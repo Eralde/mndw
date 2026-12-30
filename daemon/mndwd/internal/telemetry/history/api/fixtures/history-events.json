@@ -1,0 +1,21 @@
+{
+  "series": "outages",
+  "fromMs": 1800000540000,
+  "toMs": 1800000660000,
+  "events": [
+    {
+      "timeMs": 1800000600000,
+      "type": "down"
+    },
+    {
+      "timeMs": 1800000570000,
+      "type": "up",
+      "key": "wan0",
+      "value": 12.5
+    }
+  ],
+  "clock": {
+    "anchored": true
+  }
+}
+

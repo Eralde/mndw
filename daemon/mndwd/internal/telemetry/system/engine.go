@@ -38,6 +38,7 @@ type Collector func(ctx context.Context) []float32
 type View struct {
 	NowMs         int64
 	Anchored      bool
+	ClockOffsetMs int64
 	ReplayPending bool
 	Window        func(startSlot int64, count int) [][]float32
 }
@@ -739,14 +740,19 @@ func (e *Engine) publish() {
 	}
 
 	anchored := false
+	clockOffsetMs := int64(0)
 
 	if e.keeper != nil {
-		_, anchored = e.keeper.Anchored()
+		if state, ok := e.keeper.Anchored(); ok {
+			anchored = true
+			clockOffsetMs = state.OffsetMs
+		}
 	}
 
 	view := View{
 		NowMs:         nowMs,
 		Anchored:      anchored,
+		ClockOffsetMs: clockOffsetMs,
 		ReplayPending: e.replayPending,
 	}
 	history := e.history

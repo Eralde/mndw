@@ -300,8 +300,8 @@ A `service` backend's `runtime` says who runs its `command`:
 
 When `runtime` is absent, it is `native-standalone`. An `exec` backend has no `runtime` field.
 
-A hosted backend (`native-guest` or `embedded-lua`) can get its HTTP and WebSocket routes, timers, processes, storage
-and RCI from the plugin host. Use `embedded-lua` for a [Lua backend](/guides/lua-backend); its command must be a `.lua`
+A hosted backend (`native-guest` or `embedded-lua`) can get its HTTP and WebSocket routes, timers, processes, storage,
+RCI and history from the plugin host. Use `embedded-lua` for a [Lua backend](/guides/lua-backend); its command must be a `.lua`
 file, and there is no build step. Use `native-guest` for a [Nim backend](/guides/nim-backend) or a
 [C and C++ backend](/guides/cpp-backend); the command is a native program built for the router.
 
@@ -340,17 +340,36 @@ the manifest. An absent `runtime` means `native-standalone`, so a manifest that 
 | `process` | 1 | start, capture, signal and stop programs, and read their output |
 | `rci` | 1 | send RCI requests and list targets |
 | `storage` | 1 | read, write, list and remove files in the plugin's storage |
+| `history` | 1 | write samples and events, query declared series, and read status |
 
 `core` version 1 is implied when you leave it out, so `hostServices: {}` or an absent `hostServices` means only
 `core`. A service you do not list is not available: a call to it fails with `not_permitted`. Starting a program also
 needs an `exec:` capability, as [Capabilities and trust](#capabilities-and-trust) says; `process: 1` alone does not
 grant it.
 
+History also needs a top-level `history.series` declaration; the [History guide](/guides/history) shows one with all
+its keys and what each limit is. A service backend that is its own program (`native-standalone`) declares the same
+`history.series` and has no `hostServices` entry for it: the daemon gives it a socket instead, see
+[Service backend](/guides/service-backend#history). The [host API reference](../reference/host-api.md#history) has a
+`mndw test-backend` check for Lua.
+
 The number is the lowest version of the service the backend needs. This `mndwd` serves version 1 of each service above.
 A manifest may name a service or a version that this `mndw` does not know: the manifest validates, and `mndw validate`
 prints a warning, so a plugin written for a later release can be published. On a router whose `mndwd` does not serve
 the service or serves an older version, the backend does not start. An HTTP route answers 503 with
 `BACKEND_INCOMPATIBLE`, and the plugin's status lists what is missing.
+
+## History
+
+A plugin whose backend records numbers or events over time declares them in a top-level `history.series`: up to 16
+series, each with an `id`, a `kind` (`gauge`, `counter` or `event`) and, for the numeric kinds, a `step` of `1m` or
+`5m` and 1 to 8 `fields`. Only a service backend may declare history. The manifest is validated for the ids, field names,
+units, event types and limits, and a manifest that breaks one is refused. [History](/guides/history#declare-the-series)
+describes every key and has a complete example.
+
+Changing a series layout in an update hides its earlier records. They stay until they are old or the limit needs the
+space; if the old layout returns, they become readable again: [History](/guides/history#what-happens-at-an-update)
+lists which change does which.
 
 ## Validate changes
 

@@ -479,7 +479,7 @@ func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 		return
 	}
 
-	if host.config.TestControlPath != "" && request.URL.Path == host.config.TestControlPath && host.config.TestControlHandler != nil {
+	if host.isTestControlPath(request.URL.Path) && host.config.TestControlHandler != nil {
 		host.config.TestControlHandler.ServeHTTP(writer, request)
 
 		return
@@ -595,6 +595,16 @@ func (host *Host) serveHTTP(writer http.ResponseWriter, request *http.Request) {
 	case <-host.ctx.Done():
 		host.writeStoppingError(writer, request)
 	}
+}
+
+func (host *Host) isTestControlPath(path string) bool {
+	for _, reserved := range host.config.TestControlPaths {
+		if path == reserved {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (host *Host) writeStoppingError(writer http.ResponseWriter, request *http.Request) bool {
@@ -922,7 +932,7 @@ func (host *Host) Route(method, path string, route int, options RouteOptions) er
 		bodyLimit = maxRequestBodyBytes
 	}
 
-	if method == "" || strings.ContainsAny(method, " \t\r\n") || !strings.HasPrefix(path, "/") || path == readyPath || path == diagnosticsPath || path == host.config.TestControlPath || route <= 0 || bodyLimit <= 0 || bodyLimit > maxRequestBodyBytes {
+	if method == "" || strings.ContainsAny(method, " \t\r\n") || !strings.HasPrefix(path, "/") || path == readyPath || path == diagnosticsPath || host.isTestControlPath(path) || route <= 0 || bodyLimit <= 0 || bodyLimit > maxRequestBodyBytes {
 		return errors.New("core: invalid route")
 	}
 
@@ -969,7 +979,7 @@ func (host *Host) SocketRoute(path string, route int, options SocketRouteOptions
 		return errors.New("core: routes can only be registered during load")
 	}
 
-	if !strings.HasPrefix(path, "/") || path == readyPath || path == diagnosticsPath || path == host.config.TestControlPath || route <= 0 || options.MaxMessageBytes <= 0 {
+	if !strings.HasPrefix(path, "/") || path == readyPath || path == diagnosticsPath || host.isTestControlPath(path) || route <= 0 || options.MaxMessageBytes <= 0 {
 		return errors.New("core: invalid WebSocket route")
 	}
 

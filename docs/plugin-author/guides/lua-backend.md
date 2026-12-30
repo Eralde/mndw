@@ -104,9 +104,9 @@ The template's manifest declares a `service` backend with the `embedded-lua` run
 - `command` is the script. It must end in `.lua`.
 - `routes` lists every route. The script registers a handler for each one; a route without a handler stops the
   plugin at start.
-- `hostServices` names the services the script calls, each with version 1: `"storage"`, `"rci"` and `"process"`.
-  Timers, logs, JSON and WebSockets need no entry. A call to a service that is not listed fails with
-  `not_permitted`.
+- `hostServices` names the services the script calls, each with version 1: `"storage"`, `"rci"`, `"process"`,
+  `"history"` and `"events"`. Timers, logs, JSON and WebSockets need no entry. A call to a service that is not listed
+  fails with `not_permitted`; for `"events"`, `mndw.events` is `nil` instead.
 - `args` (optional) is a list of strings that the script reads as `mndw.args`.
 
 The Lua smoke backend starts a plugin-local program, so it lists `process` and grants it with an `exec:` capability:
@@ -666,6 +666,138 @@ mndw.storage.write("settings.json", text)
 `read`, `write`, `remove` and `list` all wait. A name is a plain file name: letters, digits, `.`, `_`, `+` and `-`,
 starting with a letter or a digit, up to 128 characters. A write replaces the whole document at once.
 
+## History
+
+History records numbers and events over time, and the plugin's page reads them back. The
+[History guide](/guides/history) explains what it is for, how to declare the series and what the limits are. The
+manifest needs `"history": 1` in `hostServices` and a top-level `history.series`.
+
+`mndw.history` has five calls: `write_samples`, `write_event`, `query`, `events` and `status`. They all wait. Each one
+returns a value or `true`, and on failure `nil, code, message`. The [reference](/reference/host-api#history) lists
+the arguments and the codes. This function reads the last hour of the `wan` series of the guide and counts the minutes
+in which a probe failed:
+
+```lua
+-- In a handler or another task: history calls wait.
+local function minutes_down()
+  local now_ms = math.floor(mndw.time() * 1000)
+  local answer, code, message = mndw.history.query("wan", {
+    fromMs = now_ms - 3600000, toMs = now_ms, step = "1m", fields = {"up"},
+  })
+
+  if answer == nil then
+    return nil, code, message
+  end
+
+  local down = 0
+
+  for _, avg in ipairs(answer.keys[""].up.avg) do
+    -- A minute with no sample has mndw.json.null here, which is not a number.
+    if type(avg) == "number" and avg < 1 then
+      down = down + 1
+    end
+  end
+
+  return down
+end
+```
+
+A gauge field with no value is `mndw.json.null` when you write it and when you read it. It is not `nil`, and it is not
+`0`.
+
+## Events
+
+A backend can read the events of mndw: the connection went down, an extender came back, storage is low. The manifest
+needs `"events": 1` in `hostServices` and an `events:` capability with the topics, for example `events:wan,storage`.
+The two go together: the first turns `mndw.events` on, the second is the right to read, and the person approves it. A
+plugin that lists `"events": 1` needs mndw 0.9; an older mndw does not start it. A plugin that must also run on 0.8 has
+to be a different build, without `"events": 1` and without events. The [reference](/reference/host-api#events) lists
+the calls and the codes.
+
+Read events in a task of their own. `sub:next()` waits until something comes. It returns an event, or `nil, "resync"`,
+or `nil, "closed"`, or `nil, "canceled"`:
+
+- An **event** is a table with `id`, `ts`, `topic`, `source` and `payload`.
+- **`resync`** means that you may have missed something: read the state again. The stream goes on after it.
+- **`closed`** means that the subscription has ended. Wait a little and subscribe again.
+- **`canceled`** means that the scope of your task has ended, usually because the plugin is stopping. Stop the loop. If
+  you ignore it, a loop that subscribes and sleeps again never waits, and it blocks the whole plugin. That is why
+  the example checks what `mndw.sleep` returns.
+
+To miss nothing while your plugin is stopped, keep the `id` of the last event and give it to `subscribe` as `after`.
+Save it once a minute, and when the plugin stops, and only when it has changed, so that the router's flash is not
+written for nothing. At the start read it back. This needs `"storage": 1` in `hostServices` too. This plugin counts the
+`wan.disconnected` events:
+
+<!-- lua-guide-example: events -->
+```lua
+local mndw = require("mndw")
+
+local cursor        -- the id of the last event that is dealt with
+local saved         -- the id that is in storage
+local lost = 0
+
+local function remember()
+  if cursor ~= nil and cursor ~= saved and mndw.storage.write("cursor", cursor) then
+    saved = cursor
+  end
+end
+
+local function read_state()
+  -- Here you would ask the device again for what the events tell. This one only counts.
+  mndw.log("events may be missing; reading the state again")
+end
+
+mndw.spawn(function()
+  cursor = mndw.storage.read("cursor") -- nil the first time
+  saved = cursor
+
+  while true do
+    local sub, code = mndw.events.subscribe({"wan"}, {after = cursor})
+
+    if sub == nil then
+      mndw.log("cannot subscribe: " .. code)
+      if not mndw.sleep(60) then return end
+    else
+      while true do
+        local event, status = sub:next()
+
+        if event ~= nil then
+          if event.topic == "wan.disconnected" then
+            lost = lost + 1
+          end
+
+          cursor = event.id
+        elseif status == "resync" then
+          read_state()
+        elseif status == "closed" then
+          if not mndw.sleep(60) then return end
+          break
+        else
+          return -- canceled: the plugin is stopping
+        end
+      end
+    end
+  end
+end)
+
+mndw.every(60, remember)
+mndw.on_shutdown(remember)
+
+mndw.http("GET", "/lost", function()
+  return {json = {lost = lost}}
+end)
+```
+
+A subscription belongs to the task that made it and ends with the task's scope. Here the task is started at the top
+level, so it lasts as long as the plugin. If you subscribe in an HTTP handler, the subscription ends when the request
+is over, and another request that reads it gets `closed`. One task waits on a subscription at a time; a second `next`
+returns `nil, "busy"`.
+
+After a restart of mndw itself the saved `id` is gone. Then `subscribe` gives `resync` first, and after it everything
+that mndw still has. After a crash or a power cut of the device, up to a minute of events comes again. In both cases
+an event may arrive that you have seen: skip an `id` that you already dealt with.
+
 ## RCI
 
 RCI calls reach the router through the plugin's persistent RCI session. The manifest needs `"rci": 1` in
@@ -850,6 +982,14 @@ npx mndw test-backend . --scenario test/scenarios/normal.json -- node --test tes
 The test talks to the host through the Unix socket in `MNDW_TEST_BACKEND_SOCKET`, and moves the fake clock with
 `POST /_mndw/test/clock`. RCI calls fail with `unsupported` under the test host. See
 [`mndw test-backend`](/reference/cli#mndw-test-backend) for the scenario file and the clock.
+
+To test the reading of events, put them in the same file. `ring` holds the events that mndw keeps, oldest first. A
+plugin that subscribes with an `after` from the ring gets what follows it. `events` plays more at the times you give,
+on the fake clock: `{"afterMs": 1000, "event": {...}}` adds an event, `{"afterMs": 2000, "resync": true}` stands for a
+restart of mndw (the ring is emptied, and the plugin gets `resync` with `cursor_expired`), and `{"afterMs": 3000,
+"closed": true}` ends the stream, after which the plugin may subscribe again. Every event needs `id`, `ts`, `topic`,
+`source` and `payload`, as a real one has. `GET /_mndw/test/events` answers `{"subscriptions": [{"topics": [...],
+"after": "..."}]}`: what the plugin asked for.
 
 ## Errors
 

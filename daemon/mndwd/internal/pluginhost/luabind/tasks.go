@@ -69,6 +69,7 @@ type task struct {
 	originTimer       core.Handle
 	timers            map[core.Handle]struct{}
 	processes         map[core.Handle]struct{}
+	subscriptions     map[*luaSubscription]struct{}
 	timerCanceled     bool
 	scope             *core.Scope
 	endScope          bool
@@ -150,6 +151,14 @@ func (binding *Binding) enqueue(next *task) {
 }
 
 func (binding *Binding) startAsyncCall(state *lua.LState, current *task, run func(context.Context) (any, error), finish func(any, error) []lua.LValue) bool {
+	_, started := binding.startAsyncCallHandle(state, current, run, finish)
+
+	return started
+}
+
+// startAsyncCallHandle is startAsyncCall that also says which call it started, so that the caller can ask later
+// whether it is still pending.
+func (binding *Binding) startAsyncCallHandle(state *lua.LState, current *task, run func(context.Context) (any, error), finish func(any, error) []lua.LValue) (core.Handle, bool) {
 	scope := current.scope
 
 	if scope == nil {
@@ -175,7 +184,7 @@ func (binding *Binding) startAsyncCall(state *lua.LState, current *task, run fun
 			state.Push(lua.LString("canceled"))
 			state.Push(lua.LString("resource scope is closing"))
 
-			return false
+			return 0, false
 		}
 
 		call.release = release
@@ -192,7 +201,7 @@ func (binding *Binding) startAsyncCall(state *lua.LState, current *task, run fun
 		binding.host.Complete(handle, asyncResult{value: value, err: err})
 	}()
 
-	return true
+	return handle, true
 }
 
 func (binding *Binding) asyncCallFired(event core.Event) bool {
@@ -423,6 +432,11 @@ func (binding *Binding) endTask(current *task, err error, failed bool) {
 		for handle := range current.processes {
 			binding.host.Kill(handle)
 			binding.host.Wait(handle)
+		}
+
+		// A task that failed leaves nobody to close its subscription, and the one slot would stay taken.
+		for subscription := range current.subscriptions {
+			subscription.shutdown()
 		}
 
 		if current.originTimer != 0 {

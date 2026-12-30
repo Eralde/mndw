@@ -1,0 +1,37 @@
+{
+  "manifestVersion": 1,
+  "name": "history-field-unknown-field",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-field-unknown-field",
+  "entry": "index.js",
+  "route": "/history-field-unknown-field",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "scale": 2
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -355,6 +355,7 @@ func (r *Runtime) serviceSpec(plugin *registry.Plugin) (ServiceSpec, bool) {
 	}
 
 	spec.RCISessionSocket = persistentRCISocket(r.runtimeRoot, plugin)
+	spec.HistorySocket = historySocket(r.runtimeRoot, plugin)
 
 	spec.EventsSocket = eventsSocket(r.runtimeRoot, plugin)
 
@@ -502,4 +503,17 @@ func persistentRCISocket(runtimeRoot string, plugin *registry.Plugin) string {
 	}
 
 	return ""
+}
+
+func historySocket(runtimeRoot string, plugin *registry.Plugin) string {
+	if plugin == nil || plugin.Manifest == nil || len(plugin.Manifest.History.Series) == 0 {
+		return ""
+	}
+
+	paths, err := NewRuntimePaths(runtimeRoot, plugin.Name)
+	if err != nil {
+		return ""
+	}
+
+	return paths.HistorySocket
 }

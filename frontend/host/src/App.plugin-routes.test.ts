@@ -217,8 +217,11 @@ describe('a page plugin that appears while the shell is open', () => {
       return Promise.resolve(notifier());
     });
 
-    await vi.waitFor(() => expect(target.querySelector('.mndw-pending__approve')).not.toBeNull());
-    target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+    await vi.waitFor(() => expect(target.querySelector('.mndw-installed__review')).not.toBeNull());
+    // The decision is made in the approval dialog that the row's own button opens.
+    target.querySelector<HTMLElement>('.mndw-installed__review')?.click();
+    await vi.waitFor(() => expect(document.querySelector('.mndw-approval__approve')).not.toBeNull());
+    document.querySelector<HTMLElement>('.mndw-approval__approve')?.click();
 
     await vi.waitFor(() => expect(menuLink()).not.toBeNull());
 

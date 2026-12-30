@@ -1,9 +1,8 @@
 import {describe, expect, it} from 'vitest';
-import {type PluginFilterRow, compareRows, countByState, matchesQuery, matchesState} from './plugin-filter.js';
+import {type PluginFilterRow, compareRows, matchesQuery} from './plugin-filter.js';
 
 function row(over: Partial<PluginFilterRow> = {}): PluginFilterRow {
-  return {id: 'net-tools', label: 'Network Tools', description: 'Ping and trace', enabled: true, attention: false,
-    ...over};
+  return {id: 'net-tools', label: 'Network Tools', description: 'Ping and trace', ...over};
 }
 
 describe('plugin-filter', () => {
@@ -24,57 +23,17 @@ describe('plugin-filter', () => {
     expect(matchesQuery(row({description: undefined}), 'tools')).toBe(true);
   });
 
-  it.each(
-    [
-      ['all', row(), true],
-      ['all', row({enabled: false}), true],
-      ['enabled', row(), true],
-      ['enabled', row({enabled: false}), false],
-      ['disabled', row({enabled: false}), true],
-      ['disabled', row(), false],
-      ['attention', row({attention: true}), true],
-      ['attention', row(), false],
-    ] as const,
-  )('state %s on %j', (state, subject, expected) => {
-    expect(matchesState(subject, state)).toBe(expected);
-  });
-
-  it('counts every state for the rows the search keeps', () => {
-    const rows = [
-      row({id: 'a', label: 'Alpha'}),
-      row({id: 'b', label: 'Bravo', enabled: false}),
-      row({id: 'c', label: 'Charlie', attention: true}),
-      row({id: 'd', label: 'Delta', enabled: false, attention: true}),
-    ];
-
-    expect(countByState(rows, '')).toEqual({all: 4, enabled: 2, disabled: 2, attention: 2});
-    expect(countByState(rows, 'a')).toEqual({all: 4, enabled: 2, disabled: 2, attention: 2});
-    expect(countByState(rows, 'bravo')).toEqual({all: 1, enabled: 0, disabled: 1, attention: 0});
-    expect(countByState(rows, 'nothing')).toEqual({all: 0, enabled: 0, disabled: 0, attention: 0});
-  });
-
-  it('sorts by label, then by id, whatever the attention marker says', () => {
+  it('sorts by label, then by id', () => {
     const rows = [
       row({id: 'z', label: 'Zulu'}),
-      row({id: 'b', label: 'Bravo', attention: true}),
+      row({id: 'b', label: 'Bravo'}),
       row({id: 'y', label: 'Yankee'}),
       row({id: 'a2', label: 'Alpha'}),
-      row({id: 'a1', label: 'Alpha', attention: true}),
+      row({id: 'a1', label: 'Alpha'}),
     ];
 
     expect(rows.sort((left, right) => compareRows(left, right, 'en')).map((entry) => entry.id))
       .toEqual(['a1', 'a2', 'b', 'y', 'z']);
-  });
-
-  it('keeps an attention-only row in its label position', () => {
-    const rows = [
-      row({id: 'z', label: 'Zulu', attention: true}),
-      row({id: 'b', label: 'Bravo', attention: true}),
-      row({id: 'a', label: 'Alpha'}),
-    ];
-
-    expect(rows.sort((left, right) => compareRows(left, right, 'en')).map((entry) => entry.id))
-      .toEqual(['a', 'b', 'z']);
   });
 
   it('orders labels with the given locale', () => {

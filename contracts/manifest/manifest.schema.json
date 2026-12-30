@@ -351,6 +351,186 @@
             }
           ]
         },
+        "history": {
+          "description": "Series of long history the plugin backend records on the device. Needs a service backend.",
+          "type": "object",
+          "properties": {
+            "series": {
+              "minItems": 1,
+              "maxItems": 16,
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "gauge",
+                        "description": "The plugin writes the current value; buckets keep avg, min, max, last and count."
+                      },
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                        "description": "Series id, unique within the plugin."
+                      },
+                      "step": {
+                        "type": "string",
+                        "enum": [
+                          "1m",
+                          "5m"
+                        ],
+                        "description": "Base bucket of the series: samples inside one step become one bucket."
+                      },
+                      "fields": {
+                        "minItems": 1,
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                              "description": "Field name, for example \"rx\". Unique within the series."
+                            },
+                            "unit": {
+                              "description": "Free-text unit label, for example \"ms\" or \"bytes\".",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 16
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "keyed": {
+                        "description": "Whether the series keeps one row per key, for example per client MAC.",
+                        "type": "boolean"
+                      },
+                      "maxKeys": {
+                        "description": "Most keys the series keeps at once. Absent means 64. At most 1024. Needs \"keyed\".",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1024
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "step",
+                      "fields"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "counter",
+                        "description": "The plugin writes a cumulative value; buckets keep the sum of deltas."
+                      },
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                        "description": "Series id, unique within the plugin."
+                      },
+                      "step": {
+                        "type": "string",
+                        "enum": [
+                          "1m",
+                          "5m"
+                        ],
+                        "description": "Base bucket of the series: samples inside one step become one bucket."
+                      },
+                      "fields": {
+                        "minItems": 1,
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                              "description": "Field name, for example \"rx\". Unique within the series."
+                            },
+                            "unit": {
+                              "description": "Free-text unit label, for example \"ms\" or \"bytes\".",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 16
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "keyed": {
+                        "description": "Whether the series keeps one row per key, for example per client MAC.",
+                        "type": "boolean"
+                      },
+                      "maxKeys": {
+                        "description": "Most keys the series keeps at once. Absent means 64. At most 1024. Needs \"keyed\".",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1024
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "step",
+                      "fields"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "event",
+                        "description": "The plugin writes single records; they are kept as they are."
+                      },
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                        "description": "Series id, unique within the plugin."
+                      },
+                      "types": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                        },
+                        "description": "Event types the plugin may write."
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "types"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "series"
+          ],
+          "additionalProperties": false
+        },
         "type": {
           "type": "string",
           "const": "widget"
@@ -744,6 +924,186 @@
               "additionalProperties": false
             }
           ]
+        },
+        "history": {
+          "description": "Series of long history the plugin backend records on the device. Needs a service backend.",
+          "type": "object",
+          "properties": {
+            "series": {
+              "minItems": 1,
+              "maxItems": 16,
+              "type": "array",
+              "items": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "gauge",
+                        "description": "The plugin writes the current value; buckets keep avg, min, max, last and count."
+                      },
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                        "description": "Series id, unique within the plugin."
+                      },
+                      "step": {
+                        "type": "string",
+                        "enum": [
+                          "1m",
+                          "5m"
+                        ],
+                        "description": "Base bucket of the series: samples inside one step become one bucket."
+                      },
+                      "fields": {
+                        "minItems": 1,
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                              "description": "Field name, for example \"rx\". Unique within the series."
+                            },
+                            "unit": {
+                              "description": "Free-text unit label, for example \"ms\" or \"bytes\".",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 16
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "keyed": {
+                        "description": "Whether the series keeps one row per key, for example per client MAC.",
+                        "type": "boolean"
+                      },
+                      "maxKeys": {
+                        "description": "Most keys the series keeps at once. Absent means 64. At most 1024. Needs \"keyed\".",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1024
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "step",
+                      "fields"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "counter",
+                        "description": "The plugin writes a cumulative value; buckets keep the sum of deltas."
+                      },
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                        "description": "Series id, unique within the plugin."
+                      },
+                      "step": {
+                        "type": "string",
+                        "enum": [
+                          "1m",
+                          "5m"
+                        ],
+                        "description": "Base bucket of the series: samples inside one step become one bucket."
+                      },
+                      "fields": {
+                        "minItems": 1,
+                        "maxItems": 8,
+                        "type": "array",
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "name": {
+                              "type": "string",
+                              "pattern": "^[a-z][a-z0-9_]{0,31}$",
+                              "description": "Field name, for example \"rx\". Unique within the series."
+                            },
+                            "unit": {
+                              "description": "Free-text unit label, for example \"ms\" or \"bytes\".",
+                              "type": "string",
+                              "minLength": 1,
+                              "maxLength": 16
+                            }
+                          },
+                          "required": [
+                            "name"
+                          ],
+                          "additionalProperties": false
+                        }
+                      },
+                      "keyed": {
+                        "description": "Whether the series keeps one row per key, for example per client MAC.",
+                        "type": "boolean"
+                      },
+                      "maxKeys": {
+                        "description": "Most keys the series keeps at once. Absent means 64. At most 1024. Needs \"keyed\".",
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 1024
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "step",
+                      "fields"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "kind": {
+                        "type": "string",
+                        "const": "event",
+                        "description": "The plugin writes single records; they are kept as they are."
+                      },
+                      "id": {
+                        "type": "string",
+                        "pattern": "^[a-z][a-z0-9-]{0,31}$",
+                        "description": "Series id, unique within the plugin."
+                      },
+                      "types": {
+                        "minItems": 1,
+                        "maxItems": 32,
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "pattern": "^[a-z][a-z0-9-]{0,31}$"
+                        },
+                        "description": "Event types the plugin may write."
+                      }
+                    },
+                    "required": [
+                      "kind",
+                      "id",
+                      "types"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              }
+            }
+          },
+          "required": [
+            "series"
+          ],
+          "additionalProperties": false
         },
         "type": {
           "type": "string",

@@ -11,6 +11,7 @@ void loop_test();
 void process_test();
 void json_test();
 void fixtures_test();
+void docs_history_test();
 
 int main() {
   std::puts("suite: handshake");
@@ -31,6 +32,8 @@ int main() {
   fixtures_test();
   std::puts("suite: loop");
   loop_test();
+  std::puts("suite: docs history");
+  docs_history_test();
   std::printf("%d checks\n", wrapper_test::checks);
   return 0;
 }

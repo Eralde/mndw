@@ -79,6 +79,7 @@ export const MGMT_MENU_ICONS_URL = '/api/mgmt/menu/icons';
 export const MGMT_PLUGIN_STORAGE_URL = '/api/mgmt/plugin-storage';
 export const MGMT_DEVICE_HARDWARE_URL = '/api/mgmt/device-hardware';
 export const MGMT_TELEMETRY_URL = '/api/mgmt/telemetry';
+export const MGMT_HISTORY_URL = '/api/mgmt/history';
 
 export const OPKG_LIST_URL = '/api/mgmt/opkg/list';
 export const OPKG_INSTALL_URL = '/api/mgmt/opkg/install';

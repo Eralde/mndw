@@ -18,11 +18,12 @@ const testManifest = `{
   "entry": "index.js",
   "route": "/host-lua",
   "capabilities": ["exec:traceroute", "persistent-rci-session:read"],
+  "history": {"series": [{"id": "wan", "kind": "gauge", "step": "1m", "fields": [{"name": "up"}]}]},
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "embedded-lua",
-    "hostServices": {"process": 1, "storage": 1},
+    "hostServices": {"process": 1, "storage": 1, "history": 1},
     "command": "backend/traceroute.lua",
     "routes": [{"id": "state", "transport": "http", "method": "GET", "path": "state", "maxBodyBytes": 1024}]
   }
@@ -47,7 +48,7 @@ func TestUndeclaredServiceIsNotPermitted(t *testing.T) {
 		t.Errorf("declared service: %v", err)
 	}
 
-	if err := declarations.Gate(ServiceStorage); CodeOf(err) != CodeNotPermitted {
+	if err := declarations.Gate(ServiceHistory); CodeOf(err) != CodeNotPermitted {
 		t.Errorf("a service the manifest does not name = %v, want not_permitted", err)
 	}
 
@@ -59,6 +60,12 @@ func TestUndeclaredServiceIsNotPermitted(t *testing.T) {
 
 	if err := newer.Gate(ServiceProcess); CodeOf(err) != CodeUnsupported {
 		t.Errorf("a version above this host's = %v, want unsupported", err)
+	}
+
+	newer = Declarations{HostServices: map[string]int{ServiceHistory: Versions()[ServiceHistory] + 1}}
+
+	if err := newer.Gate(ServiceHistory); CodeOf(err) != CodeUnsupported {
+		t.Errorf("history above the served version = %v, want unsupported", err)
 	}
 }
 
@@ -76,7 +83,8 @@ func TestLoadReadsDaemonVariableOrManifest(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if fromManifest.HostServices["core"] != 1 || fromManifest.HostServices[ServiceStorage] != 1 || len(fromManifest.Routes) != 1 {
+	if fromManifest.HostServices["core"] != 1 || fromManifest.HostServices[ServiceStorage] != 1 || len(fromManifest.Routes) != 1 ||
+		len(fromManifest.History) != 1 || fromManifest.History[0].ID != "wan" {
 		t.Fatalf("declarations from the manifest = %+v", fromManifest)
 	}
 

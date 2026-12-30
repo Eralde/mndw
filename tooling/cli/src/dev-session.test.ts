@@ -61,11 +61,35 @@ describe('development session configuration', () => {
       '/rci-state',
       '--rci-session-key-dir',
       '/rci-key',
+      '--rrd-dir',
+      join('/data', 'rrd'),
       '--controller-url',
       'http://device.test',
       '--device-url',
       'http://device.test',
     ]);
+  });
+
+  // A flag beats the variable in mndwd, so the CLI leaves the flag out when the author chose a folder.
+  it.each([
+    ['the environment', {env: {PATH: '/bin', MNDW_RRD_DIR: '/mine'}}],
+    ['the daemon environment', {daemonEnv: {MNDW_RRD_DIR: '/mine'}}],
+  ])('leaves the history folder to MNDW_RRD_DIR from %s', (_name, overrides) => {
+    expect(buildDevDaemonArgs(config(overrides))).not.toContain('--rrd-dir');
+  });
+
+  // The daemon gets {...env, ...daemonEnv}: an empty value in daemonEnv replaces the one in env, so the daemon sees none.
+  it('puts the history folder in the data folder when an empty daemonEnv value replaces a set env value', () => {
+    const args = buildDevDaemonArgs(config({env: {PATH: '/bin', MNDW_RRD_DIR: '/a'}, daemonEnv: {MNDW_RRD_DIR: ''}}));
+
+    expect(args[args.indexOf('--rrd-dir') + 1]).toBe(join('/data', 'rrd'));
+  });
+
+  it('keeps the history folder in the data folder when MNDW_RRD_DIR is empty', () => {
+    const args = buildDevDaemonArgs(config({daemonEnv: {MNDW_RRD_DIR: ''}}));
+
+    expect(args).toContain('--rrd-dir');
+    expect(args[args.indexOf('--rrd-dir') + 1]).toBe(join('/data', 'rrd'));
   });
 
   it('builds host environment without mutating or leaking sandbox state', () => {

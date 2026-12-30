@@ -1,0 +1,51 @@
+{
+  "series": "traffic",
+  "kind": "counter",
+  "step": "5m",
+  "fromMs": 1800000600000,
+  "toMs": 1800001200000,
+  "fields": [
+    "rx",
+    "tx"
+  ],
+  "times": [
+    1800000600000,
+    1800000900000
+  ],
+  "keys": {
+    "router": {
+      "rx": {
+        "count": [
+          3,
+          null
+        ],
+        "reset": [
+          true,
+          null
+        ],
+        "sum": [
+          40,
+          null
+        ]
+      },
+      "tx": {
+        "count": [
+          3,
+          null
+        ],
+        "reset": [
+          true,
+          null
+        ],
+        "sum": [
+          70,
+          null
+        ]
+      }
+    }
+  },
+  "clock": {
+    "anchored": true
+  }
+}
+

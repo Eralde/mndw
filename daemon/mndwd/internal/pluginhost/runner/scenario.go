@@ -20,6 +20,8 @@ type Scenario struct {
 	Output       []ScenarioOutput `json:"output,omitempty"`
 	Exit         *ScenarioExit    `json:"exit,omitempty"`
 	NotFound     bool             `json:"notFound,omitempty"`
+	Events       json.RawMessage  `json:"events,omitempty"`
+	EventRing    json.RawMessage  `json:"ring,omitempty"`
 }
 
 // ScenarioOutput is one delayed stdout or stderr write.

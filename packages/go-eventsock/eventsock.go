@@ -35,19 +35,37 @@ const (
 	helloTimeout = 10 * time.Second
 	writeTimeout = 5 * time.Second
 	// The ring size: past it a reconnect and a new replay are cleaner than holding more.
-	holdLimit   = 1024
-	replayLimit = 500
-	readLimit   = 4 << 20
+	holdLimit      = 1024
+	holdBytesLimit = 64 << 10
+	replayLimit    = 500
+	readLimit      = 4 << 20
 )
 
 // Event is one daemon event, exactly as the browser receives it.
 type Event struct {
-	ID string `json:"id"`
+	// Raw is the original event JSON. It preserves fields newer than this client knows.
+	Raw json.RawMessage `json:"-"`
+	ID  string          `json:"id"`
 	// TS is the time of the event in milliseconds since the Unix epoch.
 	TS      int64           `json:"ts"`
 	Topic   string          `json:"topic"`
 	Source  string          `json:"source"`
 	Payload json.RawMessage `json:"payload"`
+}
+
+func (event *Event) UnmarshalJSON(data []byte) error {
+	type eventFields Event
+
+	var decoded eventFields
+
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+
+	*event = Event(decoded)
+	event.Raw = append(event.Raw[:0], data...)
+
+	return nil
 }
 
 // ResyncReason says why events may be missing.
@@ -70,11 +88,13 @@ type Config struct {
 	// Topics are the topic filters to subscribe to. Required: Run returns an error without any. The daemon
 	// narrows them by the plugin's grant.
 	Topics []string
+	// After resumes after this event ID. An expired ID resyncs and replays the retained ring.
+	After string
 	// OnEvent receives every event once, in order. Required: Run returns an error without it.
 	OnEvent func(context.Context, Event)
 	// OnResync is called when events may be missing. The caller reads the state again. Events that arrive
-	// after the call follow it; after an expired cursor, the live events held while the replay was pending
-	// are delivered before the call. May be nil.
+	// after the call follow it; after an expired cursor, the retained ring is replayed after the call, then
+	// live events held while that replay was pending. May be nil.
 	OnResync func(context.Context, ResyncReason)
 	// OnState is called with true once the daemon holds the subscription, and with false when the connection
 	// ends. May be nil.
@@ -85,28 +105,30 @@ type Config struct {
 
 // timing holds the values tests replace, so no test waits for a production delay.
 type timing struct {
-	minBackoff   time.Duration
-	maxBackoff   time.Duration
-	stableAfter  time.Duration
-	dialTimeout  time.Duration
-	helloTimeout time.Duration
-	holdLimit    int
-	now          func() time.Time
-	random       func() float64
-	wait         func(context.Context, time.Duration) error
+	minBackoff     time.Duration
+	maxBackoff     time.Duration
+	stableAfter    time.Duration
+	dialTimeout    time.Duration
+	helloTimeout   time.Duration
+	holdLimit      int
+	holdBytesLimit int
+	now            func() time.Time
+	random         func() float64
+	wait           func(context.Context, time.Duration) error
 }
 
 func defaultTiming() timing {
 	return timing{
-		minBackoff:   minBackoff,
-		maxBackoff:   maxBackoff,
-		stableAfter:  stableAfter,
-		dialTimeout:  dialTimeout,
-		helloTimeout: helloTimeout,
-		holdLimit:    holdLimit,
-		now:          time.Now,
-		random:       rand.Float64,
-		wait:         sleep,
+		minBackoff:     minBackoff,
+		maxBackoff:     maxBackoff,
+		stableAfter:    stableAfter,
+		dialTimeout:    dialTimeout,
+		helloTimeout:   helloTimeout,
+		holdLimit:      holdLimit,
+		holdBytesLimit: holdBytesLimit,
+		now:            time.Now,
+		random:         rand.Float64,
+		wait:           sleep,
 	}
 }
 
@@ -151,7 +173,7 @@ func run(ctx context.Context, cfg Config, tm timing) error {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
-	runner := &runner{cfg: cfg, tm: tm, log: logger}
+	runner := &runner{cfg: cfg, tm: tm, log: logger, cursor: cfg.After}
 	attempt := 0
 
 	for {

@@ -16,6 +16,20 @@ Bump it when adding a field to `mndw_event` or `mndw_process`.
 A new function or an event kind emitted by a new function does not require a bump.
 `MNDW_CORE_PROTO` versions wire frames independently.
 
+## History service calls
+
+Plugins that declare history can call `mndw_core_history_write_samples`, `mndw_core_history_write_event`,
+`mndw_core_history_query`, `mndw_core_history_events`, and `mndw_core_history_status`; the C++ wrapper has matching
+`Plugin::history_write_samples`, `history_write_event`, `history_query`, `history_events`, and `history_status` methods.
+They use the normal `CALL_RESULT` path. The core adds the protocol operation and series
+to the header, then passes request bytes through. Samples and events are caller-built JSON; query arguments are
+URL-encoded strings. The daemon owns declarations, validation, rates, retention, and range limits.
+
+Read answers remain raw JSON in `mndw_event.payload` or `Result::payload()`, borrowed until the next event. A history
+answer can be at most 262,144 bytes; the core does not make a decoded copy. JSON `null` remains distinct from zero for
+empty gauge values. See the [host protocol](../../contracts/hostproto/PROTOCOL.md#guest-calls) and its
+[`history-calls` fixture](../../contracts/hostproto/fixtures/history-calls.json).
+
 ## Build and test
 
 The test runner needs Zig 0.17.1, QEMU user-mode runners for MIPS and MIPSel, `readelf` or `llvm-readelf`, and

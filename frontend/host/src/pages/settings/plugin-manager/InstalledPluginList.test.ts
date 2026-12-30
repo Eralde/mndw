@@ -1,11 +1,5 @@
 // @vitest-environment happy-dom
-import {
-  type MndwAccordion,
-  type MndwAccordionItem,
-  type MndwSegmented,
-  type MndwStatusDot,
-  defineMndwUi,
-} from '@mndw/ui';
+import {type MndwAccordion, type MndwAccordionItem, type MndwStatusDot, defineMndwUi} from '@mndw/ui';
 import type {PluginCapability} from '@mndw/sdk-internal';
 import {afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, tick, unmount} from 'svelte';
@@ -17,6 +11,7 @@ vi.mock('@mndw/sdk', async (importOriginal) => {
   return {...actual, SDK_VERSION: '0.2.0'};
 });
 
+import type {RefusedPlugin} from '../../../runtime/mgmt-list-schema.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import * as pluginLoader from '../../../runtime/plugin-loader.js';
@@ -116,7 +111,10 @@ function translated(over: Partial<PluginListEntry>, en: string, ru: string): Plu
 
 function mountInstalledPluginList(props: Partial<{
   items: PluginListEntry[];
+  refused: RefusedPlugin[];
   confirmingName: string | null;
+  onReview: (name: string) => void;
+  onDeleteRefused: (name: string, deleteData: boolean) => void;
   deletePackagesByName: Record<string, string[]>;
   rowStateFor: (name: string) => PluginRowState | undefined;
   capabilityVisible: boolean;
@@ -126,7 +124,13 @@ function mountInstalledPluginList(props: Partial<{
   onDisable: (name: string) => void;
   onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
   onRestart: (name: string) => void;
-  onDelete: (name: string, deleteData: boolean, deletePackages: boolean, packages: string[]) => void;
+  onDelete: (
+    name: string,
+    deleteData: boolean,
+    deletePackages: boolean,
+    packages: string[],
+    deleteHistory: boolean,
+  ) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -144,29 +148,91 @@ function mountInstalledPluginList(props: Partial<{
     InstalledPluginList,
     {
       target,
-      props: {
-        items: [plugin()],
-        confirmingName: null,
-        rowStateFor: () => undefined,
-        capabilityVisible: false,
-        capabilityAvailable: false,
-        onEnable: vi.fn(),
-        onDisable: vi.fn(),
-        onCapabilityChange: vi.fn(),
-        onRestart: vi.fn(),
-        onDelete: vi.fn(),
-        onRequestConfirm: vi.fn(),
-        onCancelConfirm: vi.fn(),
-        onRefresh: vi.fn(),
-        onKeepNotice: vi.fn(),
-        ...props,
-      },
+      // The descriptors are copied, so a getter in `props` stays live.
+      props: Object.defineProperties(
+        {
+          items: [plugin()],
+          confirmingName: null,
+          rowStateFor: () => undefined,
+          capabilityVisible: false,
+          capabilityAvailable: false,
+          onEnable: vi.fn(),
+          onDisable: vi.fn(),
+          onCapabilityChange: vi.fn(),
+          onRestart: vi.fn(),
+          onDelete: vi.fn(),
+          onRequestConfirm: vi.fn(),
+          onCancelConfirm: vi.fn(),
+          onRefresh: vi.fn(),
+          onKeepNotice: vi.fn(),
+        },
+        Object.getOwnPropertyDescriptors(props),
+      ),
     },
   );
 
   flushSync();
 
   return {component, target};
+}
+
+/**
+ * A list whose entries and row states can change under it, as when the manager reads the list again: `entries` is the
+ * list the page holds, `rows` the state of each row's own operation.
+ */
+function mountLiveList(initial: PluginListEntry[], props: Parameters<typeof mountInstalledPluginList>[0] = {}): {
+  component: ReturnType<typeof mount>;
+  target: HTMLElement;
+  entries: SvelteMap<string, PluginListEntry>;
+  rows: SvelteMap<string, PluginRowState>;
+  refused: SvelteMap<string, RefusedPlugin>;
+} {
+  const entries = new SvelteMap<string, PluginListEntry>(initial.map((entry) => [entry.name, entry]));
+  const rows = new SvelteMap<string, PluginRowState>();
+  const refused = new SvelteMap<string, RefusedPlugin>();
+  const {component, target} = mountInstalledPluginList({
+    ...props,
+    get items(): PluginListEntry[] {
+      return [...entries.values()];
+    },
+    get refused(): RefusedPlugin[] {
+      return [...refused.values()];
+    },
+    rowStateFor: (name: string) => rows.get(name),
+  });
+
+  return {component, target, entries, rows, refused};
+}
+
+/** Makes `matchMedia` answer the mobile breakpoint; `set` flips the answer and tells the listeners. */
+function mockMobileQuery(initial: boolean): {set: (matches: boolean) => void} {
+  let matches = initial;
+  const listeners = new Set<(event: MediaQueryListEvent) => void>();
+  const query = {
+    get matches(): boolean {
+      return matches;
+    },
+    addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+      listeners.add(listener);
+    },
+    removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
+      listeners.delete(listener);
+    },
+  } as unknown as MediaQueryList;
+
+  vi.spyOn(window, 'matchMedia').mockReturnValue(query);
+
+  return {
+    set: (next) => {
+      matches = next;
+
+      for (const listener of listeners) {
+        listener({matches} as MediaQueryListEvent);
+      }
+
+      flushSync();
+    },
+  };
 }
 
 /** A row's accordion trigger, once the item has rendered. */
@@ -209,28 +275,8 @@ function search(target: HTMLElement, text: string): void {
   flushSync();
 }
 
-function segmentFor(target: HTMLElement, state: string): HTMLElement | undefined {
-  return Array.from(target.querySelectorAll<HTMLElement & {value: string}>('mndw-segment'))
-    .find((segment) => segment.value === state);
-}
-
-function chooseState(target: HTMLElement, state: string): void {
-  segmentFor(target, state)?.click();
-  flushSync();
-}
-
 function shownLabels(target: HTMLElement): string[] {
   return Array.from(target.querySelectorAll('.mndw-installed__identity')).map((node) => node.textContent?.trim() ?? '');
-}
-
-function filterCounts(target: HTMLElement): Record<string, string> {
-  const counts: Record<string, string> = {};
-
-  for (const segment of target.querySelectorAll<HTMLElement & {value: string}>('mndw-segment')) {
-    counts[segment.value] = segment.querySelector('.mndw-installed__filter-count')?.textContent?.trim() ?? '';
-  }
-
-  return counts;
 }
 
 function rowFor(target: HTMLElement, name: string): HTMLElement | null {
@@ -241,10 +287,16 @@ function statusDotOf(target: HTMLElement, name: string): MndwStatusDot | null {
   return rowFor(target, name)?.querySelector<MndwStatusDot>('.mndw-installed__dot') ?? null;
 }
 
-function hasStatusDotState(target: HTMLElement, state: string): boolean {
-  return Array.from(target.querySelectorAll<MndwStatusDot>('.mndw-installed__dot'))
-    .some((dot) => dot.state === state);
-}
+/** `count` plugins named "Plugin 00", "Plugin 01", …; they sort after nothing in `fleet`, by their labels. */
+const crowd = (count: number): PluginListEntry[] =>
+  Array.from(
+    {length: count},
+    (_, index) => {
+      const number = String(index).padStart(2, '0');
+
+      return plugin({name: `plugin-${number}`, label: `Plugin ${number}`});
+    },
+  );
 
 const fleet = (): PluginListEntry[] => [
   plugin({name: 'zulu', label: 'Zulu', description: 'Last by label'}),
@@ -330,9 +382,6 @@ describe('InstalledPluginList', () => {
     const {component, target} = mountInstalledPluginList({onDisable});
 
     expect(target.textContent).toContain('Network Tools');
-    expect(target.textContent).toContain('1.0.0');
-    expect(target.textContent).toContain('Widget');
-    expect(target.textContent).not.toContain('Source:');
 
     target.querySelector<HTMLElement>('.mndw-installed__toggle')?.click();
 
@@ -364,10 +413,46 @@ describe('InstalledPluginList', () => {
     expect(cancel?.variant).toBe('secondary');
 
     target.querySelector<HTMLButtonElement>('.mndw-installed__confirm')?.click();
-    expect(onDelete).toHaveBeenCalledWith('network-tools', true, true, []);
+    expect(onDelete).toHaveBeenCalledWith('network-tools', true, true, [], true);
 
     target.querySelector<HTMLButtonElement>('.mndw-installed__cancel')?.click();
     expect(onCancelConfirm).toHaveBeenCalledOnce();
+
+    void unmount(component);
+  });
+
+  it('offers to delete the recorded history only for a plugin that declares history, checked at first', () => {
+    const withHistory = mountInstalledPluginList({
+      items: [plugin({review: {kind: 'service', historySeries: 2}})],
+      confirmingName: 'network-tools',
+    });
+    const box = withHistory.target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-history');
+
+    expect(box?.textContent?.trim()).toBe('Delete the history this plugin recorded');
+    expect(box?.checked).toBe(true);
+
+    void unmount(withHistory.component);
+
+    const without = mountInstalledPluginList({confirmingName: 'network-tools'});
+
+    expect(without.target.querySelector('.mndw-installed__delete-history')).toBeNull();
+
+    void unmount(without.component);
+  });
+
+  it('sends the history choice with the delete', () => {
+    const onDelete = vi.fn();
+    const {component, target} = mountInstalledPluginList({
+      items: [plugin({review: {kind: 'service', historySeries: 1}})],
+      confirmingName: 'network-tools',
+      onDelete,
+    });
+
+    target.querySelector<HTMLElement>('.mndw-installed__delete-history')?.click();
+    flushSync();
+    target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+    expect(onDelete).toHaveBeenCalledWith('network-tools', true, true, [], false);
 
     void unmount(component);
   });
@@ -596,6 +681,8 @@ describe('InstalledPluginList', () => {
     });
 
     try {
+      await expandRows(target);
+
       expect(target.textContent).toContain(expected);
       expect(target.textContent).not.toContain('Type:');
       expect(target.textContent).not.toContain('Source:');
@@ -612,6 +699,8 @@ describe('InstalledPluginList', () => {
       items: [plugin({source: 'builtin'})],
     });
 
+    await expandRows(builtin.target);
+
     expect(builtin.target.querySelectorAll('.mndw-installed__source')).toHaveLength(1);
     expect(builtin.target.textContent).not.toContain('Source:');
     void unmount(builtin.component);
@@ -619,6 +708,8 @@ describe('InstalledPluginList', () => {
     const uploaded = mountInstalledPluginList({
       items: [plugin({source: 'upload'})],
     });
+
+    await expandRows(uploaded.target);
 
     expect(uploaded.target.querySelector('.mndw-installed__source')?.textContent).toContain('Uploaded');
     expect(uploaded.target.textContent).not.toContain('Source:');
@@ -628,18 +719,24 @@ describe('InstalledPluginList', () => {
       items: [plugin({source: 'registry'})],
     });
 
+    await expandRows(fromRepository.target);
+
     expect(fromRepository.target.querySelector('.mndw-installed__source')?.textContent).toContain('From repository');
     await unmount(fromRepository.component);
     await setLocale('en');
   });
 
-  it('renders a persistent version mismatch badge on the matching plugin row', () => {
+  it('says a version mismatch in the closed row and tags it in the open one', async () => {
     setPluginVersionWarnings('network-tools', [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
 
     const {component, target} = mountInstalledPluginList();
 
-    expect(target.querySelector('.mndw-installed__version-badge')?.textContent).toContain('Version mismatch');
     expect(target.querySelector('.mndw-installed__version-warning')?.textContent).toContain('rxjs @6');
+    expect(target.querySelector('.mndw-installed__version-badge')).toBeNull();
+
+    await expandRows(target);
+
+    expect(target.querySelector('.mndw-installed__version-badge')?.textContent).toContain('Version mismatch');
 
     void unmount(component);
   });
@@ -680,6 +777,9 @@ describe('InstalledPluginList', () => {
     const {component, target} = mountInstalledPluginList({
       items: [plugin({lock: {sdkVersion: '0.1.6', sharedDependencies: {}}})],
     });
+
+    await expandRows(target);
+
     const badge = target.querySelector<HTMLElement>('.mndw-installed__version-badge');
     const warning = target.querySelector<HTMLElement>('.mndw-installed__version-warning');
 
@@ -706,16 +806,20 @@ describe('InstalledPluginList', () => {
     }
   });
 
-  it('does not show an SDK-major badge for a matching SDK version or a missing lock', () => {
+  it('does not show an SDK-major badge for a matching SDK version or a missing lock', async () => {
     const matching = mountInstalledPluginList({
       items: [plugin({lock: {sdkVersion: '0.2.0', sharedDependencies: {}}})],
     });
+
+    await expandRows(matching.target);
 
     expect(matching.target.querySelector('.mndw-installed__version-badge')).toBeNull();
     expect(matching.target.querySelector('.mndw-installed__version-warning')).toBeNull();
     void unmount(matching.component);
 
     const missing = mountInstalledPluginList();
+
+    await expandRows(missing.target);
 
     expect(missing.target.querySelector('.mndw-installed__version-badge')).toBeNull();
     expect(missing.target.querySelector('.mndw-installed__version-warning')).toBeNull();
@@ -728,7 +832,7 @@ describe('InstalledPluginList', () => {
       ['error', 'The plugin file did not load or contains an error'],
       ['blocked', 'This plugin runs code that mndw blocks for security. Update the plugin or contact its author.'],
     ] as const,
-  )('shows failed-load marker and reason for %s failures', (failureKind, reason) => {
+  )('shows the reason and Retry for %s failures', (failureKind, reason) => {
     const entry = plugin();
 
     replacePluginLoadStates([entry]);
@@ -736,17 +840,17 @@ describe('InstalledPluginList', () => {
 
     const {component, target} = mountInstalledPluginList({items: [entry]});
 
-    expect(target.querySelector('.mndw-installed__load-failed-badge')?.textContent ?? '')
-      .toContain('Failed to load');
-    expect(target.querySelector('.mndw-installed__load-failed-reason')?.textContent ?? '')
-      .toContain(reason);
+    const notes = target.querySelector('[slot="status"]')?.textContent ?? '';
+
+    // Once: the red line says it, and the block under it holds only Retry.
+    expect(notes.split(reason)).toHaveLength(2);
     expect(target.querySelector('.mndw-installed__load-retry')?.textContent ?? '')
       .toContain('Retry');
 
     void unmount(component);
   });
 
-  it('does not show failed-load marker for loaded, disabled, or pending plugins', () => {
+  it('shows no load failure for loaded, disabled, or pending plugins', () => {
     const loadedEntry = plugin();
 
     replacePluginLoadStates([loadedEntry]);
@@ -754,7 +858,7 @@ describe('InstalledPluginList', () => {
 
     const loaded = mountInstalledPluginList({items: [loadedEntry]});
 
-    expect(loaded.target.querySelector('.mndw-installed__load-failed-badge')).toBeNull();
+    expect(loaded.target.querySelector('.mndw-installed__problem')).toBeNull();
     void unmount(loaded.component);
 
     const disabledEntry = plugin({enabled: false});
@@ -764,7 +868,7 @@ describe('InstalledPluginList', () => {
 
     const disabled = mountInstalledPluginList({items: [disabledEntry]});
 
-    expect(disabled.target.querySelector('.mndw-installed__load-failed-badge')).toBeNull();
+    expect(disabled.target.querySelector('.mndw-installed__problem')).toBeNull();
     void unmount(disabled.component);
 
     const pendingEntry = plugin({approval: 'pending'});
@@ -774,11 +878,11 @@ describe('InstalledPluginList', () => {
 
     const pending = mountInstalledPluginList({items: [pendingEntry]});
 
-    expect(pending.target.querySelector('.mndw-installed__load-failed-badge')).toBeNull();
+    expect(pending.target.querySelector('.mndw-installed__problem')).toBeNull();
     void unmount(pending.component);
   });
 
-  it('keeps retry busy while in flight and removes marker after a successful retry', async () => {
+  it('keeps retry busy while in flight and removes the failure after a successful retry', async () => {
     const entry = plugin();
     let resolveRetry: ((loaded: boolean) => void) | undefined;
     const retryPromise = new Promise<boolean>((resolve) => {
@@ -804,15 +908,14 @@ describe('InstalledPluginList', () => {
     resolveRetry?.(true);
 
     await vi.waitFor(() => {
-      expect(target.querySelector('.mndw-installed__load-failed-badge')).toBeNull();
-      expect(target.querySelector('.mndw-installed__load-failed-reason')).toBeNull();
+      expect(target.querySelector('.mndw-installed__status')).toBeNull();
       expect(target.querySelector('.mndw-installed__load-retry')).toBeNull();
     });
 
     await unmount(component);
   });
 
-  it('keeps failed-load marker after retry fails', async () => {
+  it('keeps the load failure after retry fails', async () => {
     const entry = plugin();
     const retry = vi.spyOn(pluginLoader, 'retryPluginLoad').mockResolvedValue(false);
 
@@ -827,8 +930,7 @@ describe('InstalledPluginList', () => {
 
     expect(retry).toHaveBeenCalledWith(entry.name);
     await vi.waitFor(() => expect(button?.disabled).toBe(false));
-    expect(target.querySelector('.mndw-installed__load-failed-badge')).not.toBeNull();
-    expect(target.querySelector('.mndw-installed__load-failed-reason')).not.toBeNull();
+    expect(target.querySelector('.mndw-installed__status')).not.toBeNull();
 
     await unmount(component);
   });
@@ -879,7 +981,7 @@ describe('InstalledPluginList', () => {
     void unmount(component);
   });
   describe('compact rows', () => {
-    it('renders a healthy plugin as one closed accordion item with state, label, version, tags and switch', async () => {
+    it('closes a healthy row to the name and the switch, with no line under the name', async () => {
       const {component, target} = mountInstalledPluginList({
         items: [
           plugin({description: 'Hidden until expanded',
@@ -888,24 +990,43 @@ describe('InstalledPluginList', () => {
       });
       const row = rowFor(target, 'network-tools');
       const title = row?.querySelector('[slot="title"]');
-      const dot = statusDotOf(target, 'network-tools');
 
-      await dot?.updateComplete;
+      await triggerOf(row);
 
       expect(row?.localName).toBe('mndw-accordion-item');
-      expect(dot?.state).toBe('success');
-      expect(dot?.getAttribute('aria-hidden')).toBe('true');
-      expect(title?.querySelector('.mndw-installed__identity')?.textContent?.trim()).toBe('Network Tools');
-      expect(title?.querySelector('.mndw-installed__version')?.textContent?.trim()).toBe('v1.0.0');
-      expect(title?.querySelector('.mndw-installed__version')?.hasAttribute('title')).toBe(false);
-      expect(title?.querySelector('.mndw-installed__type')?.textContent).toContain('Widget');
-      expect(title?.querySelector('.mndw-installed__source')?.textContent).toContain('Uploaded');
-      expect(title?.textContent).not.toContain('Running');
-      expect(row?.querySelector('[slot="status"] .mndw-installed__status')?.textContent).toContain('Running');
+      expect(title?.textContent?.trim()).toBe('Network Tools');
+      expect(row?.querySelector('.mndw-installed__dot')).toBeNull();
+      expect(row?.querySelector('.mndw-installed__version')).toBeNull();
+      expect(row?.querySelector('.mndw-installed__tags')).toBeNull();
+      expect(row?.querySelector('.mndw-installed__status')).toBeNull();
+      expect(row?.querySelector('[slot="status"]')).toBeNull();
+      expect(row?.textContent).not.toContain('Running');
       expect(row?.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle')?.checked).toBe(true);
       expect((await triggerOf(row))?.getAttribute('aria-expanded')).toBe('false');
       expect(row?.querySelector('.mndw-installed__details')).toBeNull();
       expect(row?.textContent).not.toContain('Hidden until expanded');
+
+      void unmount(component);
+    });
+
+    it('opens a row to what the closed row left out: state, version, kind and source', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin({runtime: {state: 'ready', restartCount: 0, consecutiveFailures: 0}})],
+      });
+
+      await expandRows(target);
+
+      const row = rowFor(target, 'network-tools');
+      const dot = statusDotOf(target, 'network-tools');
+
+      await dot?.updateComplete;
+
+      expect(dot?.state).toBe('success');
+      expect(dot?.getAttribute('aria-hidden')).toBe('true');
+      expect(row?.querySelector('.mndw-installed__details .mndw-installed__status')?.textContent).toContain('Running');
+      expect(row?.querySelector('.mndw-installed__version')?.textContent?.trim()).toBe('v1.0.0');
+      expect(row?.querySelector('.mndw-installed__type')?.textContent).toContain('Widget');
+      expect(row?.querySelector('.mndw-installed__source')?.textContent).toContain('Uploaded');
 
       void unmount(component);
     });
@@ -921,15 +1042,15 @@ describe('InstalledPluginList', () => {
         const actions = Array.from(rowFor(target, name)?.querySelectorAll(':scope > [slot="actions"]') ?? []);
 
         expect(actions).toHaveLength(1);
-        expect(actions[0]?.localName).toBe('mndw-tooltip');
-        expect(actions[0]?.querySelector(':scope > .mndw-installed__toggle')).not.toBeNull();
+        expect(Array.from(actions[0]?.children ?? []).map((child) => child.localName)).toEqual(['mndw-tooltip']);
+        expect(actions[0]?.querySelector('.mndw-installed__toggle')).not.toBeNull();
         expect(isHiddenFromAssistiveTech(actions[0]?.querySelector('.mndw-installed__toggle'))).toBe(false);
       }
 
       void unmount(component);
     });
 
-    it('shows the failed and disabled state dots', () => {
+    it('says a failure under the name and shows the dot of a quiet state in the open row', async () => {
       const failing = plugin({name: 'broken', label: 'Broken'});
 
       replacePluginLoadStates([failing]);
@@ -937,12 +1058,20 @@ describe('InstalledPluginList', () => {
 
       const {component, target} = mountInstalledPluginList({items: [failing, plugin({name: 'off', enabled: false})]});
 
-      expect(statusDotOf(target, 'broken')?.state).toBe('danger');
-      expect(rowFor(target, 'broken')?.querySelector('.mndw-installed__status')?.textContent)
+      expect(rowFor(target, 'broken')?.querySelector('[slot="status"] .mndw-installed__status')?.textContent)
         .toContain('Error: The plugin file did not load or contains an error');
-      expect(rowFor(target, 'off')?.querySelector('.mndw-installed__status')?.textContent).toContain('Disabled');
+      expect(rowFor(target, 'off')?.querySelector('.mndw-installed__status')).toBeNull();
       expect(rowFor(target, 'off')?.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__toggle')?.checked)
         .toBe(false);
+
+      await expandRows(target);
+
+      expect(rowFor(target, 'off')?.querySelector('.mndw-installed__details .mndw-installed__status')?.textContent)
+        .toContain('Disabled');
+      expect(statusDotOf(target, 'off')?.state).toBe('neutral');
+      // The failure is told once: the open row does not repeat it.
+      expect(rowFor(target, 'broken')?.querySelectorAll('.mndw-installed__status')).toHaveLength(1);
+      expect(statusDotOf(target, 'broken')).toBeNull();
 
       void unmount(component);
     });
@@ -1358,7 +1487,7 @@ describe('InstalledPluginList', () => {
 
       expect(rowFor(target, entry.name)?.hasAttribute('open')).toBe(false);
       expect(target.querySelector('.mndw-installed__details')).toBeNull();
-      expect(target.querySelector('[slot="status"] .mndw-installed__load-failed-reason')?.textContent)
+      expect(target.querySelector('[slot="status"] .mndw-installed__status')?.textContent)
         .toContain(`${PLUGIN_LOAD_TIMEOUT_MS / 1_000} seconds`);
       expect(target.querySelector('[slot="status"] .mndw-installed__load-retry')).not.toBeNull();
 
@@ -1404,72 +1533,71 @@ describe('InstalledPluginList', () => {
     });
   });
 
-  describe('search and state filter', () => {
-    it('lists plugins by label, with a result count that is announced', () => {
+  describe('a quiet list and its search', () => {
+    it('lists plugins by label with no search, filter or counts for up to 20 plugins', () => {
       const {component, target} = mountInstalledPluginList({items: fleet()});
 
       expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Zulu']);
-      expect(target.querySelector('.mndw-installed__results')?.getAttribute('role')).toBe('status');
-      expect(target.querySelector('.mndw-installed__results')?.textContent?.trim()).toBe('Showing 4 of 4');
-      expect(target.querySelector('.mndw-installed__search')?.getAttribute('aria-label')).toBe('Search plugins');
-      expect(target.querySelector<HTMLElement & {label: string}>('.mndw-installed__filter')?.label)
-        .toBe('Filter by state');
+      expect(target.querySelector('.mndw-installed__search')).toBeNull();
+      expect(target.querySelector('mndw-segmented')).toBeNull();
+      expect(target.querySelector('.mndw-installed__updates')).toBeNull();
+      expect(target.querySelector('[role="status"]')?.textContent).toBe('');
+      expect(target.textContent).not.toMatch(/Showing|Needs attention/);
 
       void unmount(component);
     });
 
-    it('uses the grid layout and the start chevron only at the mobile breakpoint', async () => {
-      let matches = true;
-      const listeners = new Set<(event: MediaQueryListEvent) => void>();
-      const mobileQuery = {
-        get matches(): boolean {
-          return matches;
-        },
-        addEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
-          listeners.add(listener);
-        },
-        removeEventListener: (_type: string, listener: (event: MediaQueryListEvent) => void): void => {
-          listeners.delete(listener);
-        },
-      } as unknown as MediaQueryList;
+    it('keeps the heading for assistive technology out of sight', () => {
+      const {component, target} = mountInstalledPluginList({items: fleet()});
+      const heading = target.querySelector('h3');
 
-      vi.spyOn(window, 'matchMedia').mockReturnValue(mobileQuery);
+      expect(heading?.textContent?.trim()).toBe('Installed plugins');
+      expect(heading?.classList.contains('mndw-visually-hidden')).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('uses the start chevron only at the mobile breakpoint', async () => {
+      const mobile = mockMobileQuery(true);
 
       const {component, target} = mountInstalledPluginList();
-      const filter = target.querySelector<MndwSegmented>('.mndw-installed__filter');
       const list = target.querySelector<MndwAccordion>('.mndw-installed__list');
 
-      if (filter === null || list === null) {
-        throw new Error('plugin state filter or list is missing');
+      if (list === null) {
+        throw new Error('plugin list is missing');
       }
 
       try {
-        await filter.updateComplete;
-        expect(filter.layout).toBe('grid');
+        await list.updateComplete;
         expect(list.chevron).toBe('start');
 
-        matches = false;
+        mobile.set(false);
+        await list.updateComplete;
 
-        for (const listener of listeners) {
-          listener({matches} as MediaQueryListEvent);
-        }
-
-        flushSync();
-        await filter.updateComplete;
-
-        expect(filter.layout).toBe('row');
         expect(list.chevron).toBe('end');
       } finally {
         await unmount(component);
       }
     });
 
+    it('shows the search from the 21st plugin on, and not before', () => {
+      const twenty = mountInstalledPluginList({items: crowd(20)});
+
+      expect(twenty.target.querySelector('.mndw-installed__search')).toBeNull();
+      void unmount(twenty.component);
+
+      const twentyOne = mountInstalledPluginList({items: crowd(21)});
+
+      expect(twentyOne.target.querySelector('.mndw-installed__search')?.getAttribute('aria-label'))
+        .toBe('Search plugins');
+      void unmount(twentyOne.component);
+    });
+
     it('searches by label, description and id', () => {
-      const {component, target} = mountInstalledPluginList({items: fleet()});
+      const {component, target} = mountInstalledPluginList({items: [...crowd(18), ...fleet()]});
 
       search(target, 'zul');
       expect(shownLabels(target)).toEqual(['Zulu']);
-      expect(target.querySelector('.mndw-installed__results')?.textContent?.trim()).toBe('Showing 1 of 4');
 
       search(target, 'PINGS');
       expect(shownLabels(target)).toEqual(['Alpha']);
@@ -1482,7 +1610,10 @@ describe('InstalledPluginList', () => {
 
     it('searches the localized label and description, not only the raw id', () => {
       const {component, target} = mountInstalledPluginList({
-        items: [plugin({name: 'net-tools', label: 'Сетевые инструменты', description: 'Проверка узлов'})],
+        items: [
+          ...crowd(20),
+          plugin({name: 'net-tools', label: 'Сетевые инструменты', description: 'Проверка узлов'}),
+        ],
       });
 
       search(target, 'сетевые');
@@ -1497,106 +1628,41 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('filters by state and shows a count on every state', () => {
-      const failing = plugin({name: 'delta', label: 'Delta'});
+    it('says nothing matches, and the list is back when the search is emptied', () => {
+      const {component, target} = mountInstalledPluginList({items: crowd(21)});
 
-      replacePluginLoadStates([failing]);
-      setPluginLoadState('delta', 'failed', 'error');
-
-      const {component, target} = mountInstalledPluginList({items: [...fleet(), failing]});
-
-      expect(filterCounts(target)).toEqual({all: '5', enabled: '4', disabled: '1', attention: '1'});
-
-      chooseState(target, 'enabled');
-      expect(shownLabels(target)).toEqual(['Alpha', 'Charlie', 'Delta', 'Zulu']);
-
-      chooseState(target, 'disabled');
-      expect(shownLabels(target)).toEqual(['Bravo']);
-
-      chooseState(target, 'attention');
-      expect(shownLabels(target)).toEqual(['Delta']);
-      expect(target.querySelector('.mndw-installed__results')?.textContent?.trim()).toBe('Showing 1 of 5');
-
-      chooseState(target, 'all');
-      expect(shownLabels(target)).toHaveLength(5);
-
-      void unmount(component);
-    });
-
-    it('lets the counts follow the search', () => {
-      const {component, target} = mountInstalledPluginList({items: fleet()});
-
-      search(target, 'bravo');
-
-      expect(filterCounts(target)).toEqual({all: '1', enabled: '0', disabled: '1', attention: '0'});
-
-      void unmount(component);
-    });
-
-    it('counts a version warning, an SDK mismatch, a row error and a load failure as needing attention', () => {
-      const failing = plugin({name: 'delta', label: 'Delta'});
-
-      replacePluginLoadStates([failing]);
-      setPluginLoadState('delta', 'failed', 'error');
-      setPluginVersionWarnings('alpha', [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
-
-      const {component, target} = mountInstalledPluginList({
-        items: [
-          plugin({name: 'alpha', label: 'Alpha'}),
-          plugin({name: 'bravo', label: 'Bravo', lock: {sdkVersion: '0.1.6', sharedDependencies: {}}}),
-          plugin({name: 'charlie', label: 'Charlie'}),
-          failing,
-          plugin({name: 'echo', label: 'Echo'}),
-        ],
-        rowStateFor: (name) => (name === 'charlie' ? {state: 'error', message: 'Delete failed'} : undefined),
-      });
-
-      expect(filterCounts(target).attention).toBe('4');
-      chooseState(target, 'attention');
-      // Attention is a filter and a row marker; the rows keep the full list's name order.
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Delta']);
-
-      void unmount(component);
-    });
-
-    it('keeps a load failure in its name position', () => {
-      const failing = plugin({name: 'zeta', label: 'Zeta'});
-
-      replacePluginLoadStates([failing]);
-      setPluginLoadState('zeta', 'failed', 'timeout');
-
-      const {component, target} = mountInstalledPluginList({
-        items: [plugin({name: 'alpha', label: 'Alpha'}), failing, plugin({name: 'bravo', label: 'Bravo'})],
-      });
-
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
-      expect(filterCounts(target).attention).toBe('1');
-
-      void unmount(component);
-    });
-
-    it('says nothing matches and clears the search and the state filter', () => {
-      const {component, target} = mountInstalledPluginList({items: fleet()});
-
-      chooseState(target, 'disabled');
-      search(target, 'zulu');
+      search(target, 'zzz');
 
       expect(shownLabels(target)).toEqual([]);
-      expect(target.querySelector('.mndw-installed__no-matches')?.textContent).toContain('No plugins match');
+      expect(target.querySelector('.mndw-installed__no-matches')?.textContent?.trim())
+        .toBe('No plugins match the search.');
+      expect(target.querySelector('.mndw-installed__no-matches')?.getAttribute('role')).toBe('status');
 
-      target.querySelector<HTMLElement>('.mndw-installed__clear-filters')?.click();
-      flushSync();
+      search(target, '');
 
-      expect(shownLabels(target)).toHaveLength(4);
-      expect(target.querySelector<HTMLElement & {value: string}>('.mndw-installed__search')?.value).toBe('');
-      expect(target.querySelector<HTMLElement & {value: string}>('.mndw-installed__filter')?.value).toBe('all');
+      expect(shownLabels(target)).toHaveLength(21);
       expect(target.querySelector('.mndw-installed__no-matches')).toBeNull();
 
       void unmount(component);
     });
 
-    it('keeps an opened row open while the list is filtered around it', async () => {
-      const {component, target} = mountInstalledPluginList({items: fleet()});
+    it('stops searching once the list is down to 20, so no hidden query hides a row', () => {
+      const {component, target, entries} = mountLiveList(crowd(21));
+
+      search(target, 'plugin 05');
+      expect(shownLabels(target)).toEqual(['Plugin 05']);
+
+      entries.delete('plugin-20');
+      flushSync();
+
+      expect(target.querySelector('.mndw-installed__search')).toBeNull();
+      expect(shownLabels(target)).toHaveLength(20);
+
+      void unmount(component);
+    });
+
+    it('keeps an opened row open while the list is searched around it', async () => {
+      const {component, target} = mountInstalledPluginList({items: [...crowd(18), ...fleet()]});
 
       (await triggerOf(rowFor(target, 'alpha')))?.click();
       flushSync();
@@ -1609,32 +1675,35 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('shows no toolbar and the empty state when nothing is installed', () => {
+    it('shows no search and the empty state when nothing is installed', () => {
       const {component, target} = mountInstalledPluginList({items: []});
 
-      expect(target.querySelector('.mndw-installed__toolbar')).toBeNull();
-      expect(target.querySelector('.mndw-installed__results')).toBeNull();
+      expect(target.querySelector('.mndw-installed__search')).toBeNull();
       expect(target.querySelector('mndw-empty-state')).not.toBeNull();
 
       void unmount(component);
     });
 
-    it('translates the toolbar texts', async () => {
-      const {component, target} = mountInstalledPluginList({items: fleet()});
+    it('translates the search texts', async () => {
+      const {component, target} = mountInstalledPluginList({items: crowd(21)});
 
       try {
         await setLocale('ru');
         flushSync();
 
         expect(target.querySelector('.mndw-installed__search')?.getAttribute('aria-label')).toBe('Поиск плагинов');
-        expect(target.querySelector('.mndw-installed__results')?.textContent?.trim()).toBe('Показано 4 из 4');
-        expect(segmentFor(target, 'attention')?.textContent).toContain('Требуют внимания');
+
+        search(target, 'zzz');
+
+        expect(target.querySelector('.mndw-installed__no-matches')?.textContent?.trim())
+          .toBe('Нет плагинов, подходящих под поиск.');
       } finally {
         await unmount(component);
         await setLocale('en');
       }
     });
   });
+
   describe('switch while the list refreshes', () => {
     it('keeps the clicked value after a successful change until the refreshed item arrives', () => {
       const entries = new SvelteMap<string, PluginListEntry>([['network-tools', plugin()]]);
@@ -1886,40 +1955,9 @@ describe('InstalledPluginList', () => {
     /** A list whose `items` follow a reactive map, like the page does after a refresh. */
     function mountRefreshing(
       initial: PluginListEntry[],
-      extra: Record<string, unknown> = {},
+      extra: Parameters<typeof mountLiveList>[1] = {},
     ): {component: ReturnType<typeof mount>; target: HTMLElement; entries: SvelteMap<string, PluginListEntry>} {
-      const entries = new SvelteMap<string, PluginListEntry>(initial.map((entry) => [entry.name, entry]));
-      const target = document.createElement('div');
-
-      document.body.appendChild(target);
-
-      const component = mount(
-        InstalledPluginList,
-        {
-          target,
-          props: {
-            get items() {
-              return [...entries.values()];
-            },
-            confirmingName: null,
-            rowStateFor: () => undefined,
-            capabilityVisible: false,
-            capabilityAvailable: false,
-            onEnable: vi.fn(),
-            onDisable: vi.fn(),
-            onCapabilityChange: vi.fn(),
-            onRestart: vi.fn(),
-            onDelete: vi.fn(),
-            onRequestConfirm: vi.fn(),
-            onCancelConfirm: vi.fn(),
-            onRefresh: vi.fn(),
-            onKeepNotice: vi.fn(),
-            ...extra,
-          },
-        },
-      );
-
-      flushSync();
+      const {component, target, entries} = mountLiveList(initial, extra);
 
       return {component, target, entries};
     }
@@ -1932,7 +1970,7 @@ describe('InstalledPluginList', () => {
 
       const {component, target, entries} = mountRefreshing([...calm(), failing]);
 
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
 
       const toggle = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__toggle');
 
@@ -1942,15 +1980,10 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', {...failing, enabled: false});
       flushSync();
 
-      // The disabled plugin no longer fails, yet its row stays where its name puts it and still holds the focus.
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      // The disabled plugin no longer fails, yet its row stays where it was and still holds the focus.
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
       expect(rowFor(target, 'zeta')?.querySelector('.mndw-installed__toggle')).toBe(toggle);
       expect(document.activeElement).toBe(toggle);
-
-      search(target, 'a');
-      search(target, '');
-
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       void unmount(component);
     });
@@ -1959,7 +1992,7 @@ describe('InstalledPluginList', () => {
       const {component, target, entries} = mountRefreshing([...calm(), broken()]);
 
       await expandRows(target);
-      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Zeta', 'Alpha', 'Bravo']);
 
       const restart = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart');
 
@@ -1969,13 +2002,8 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', broken({runtime: runtimeOf('ready')}));
       flushSync();
 
-      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Zeta', 'Alpha', 'Bravo']);
       expect(document.activeElement).toBe(restart);
-
-      chooseState(target, 'enabled');
-      chooseState(target, 'all');
-
-      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       void unmount(component);
     });
@@ -1997,15 +2025,11 @@ describe('InstalledPluginList', () => {
         expect(target.querySelector('.mndw-installed__load-retry')).toBeNull();
       });
 
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
       // The Retry button is gone: focus continues from the same row's trigger.
       await vi.waitFor(async () => {
         expect(await triggerFocused(rowFor(target, 'zeta'))).toBe(true);
       });
-
-      chooseState(target, 'enabled');
-
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       void unmount(component);
     });
@@ -2028,7 +2052,7 @@ describe('InstalledPluginList', () => {
         expect(document.activeElement).toBe(rowFor(target, 'zeta')?.querySelector('.mndw-installed__load-retry'));
       });
 
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
 
       void unmount(component);
     });
@@ -2074,42 +2098,19 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', {...failing, enabled: false});
       flushSync();
 
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
 
       toggle()?.click();
       flushSync();
 
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
 
       entries.set('zeta', {...failing, enabled: true});
       flushSync();
 
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(shownLabels(target)).toEqual(['Zeta', 'Alpha', 'Bravo']);
       expect(rowFor(target, 'zeta')?.querySelector('.mndw-installed__toggle')).toBe(control);
       expect(document.activeElement).toBe(control);
-
-      void unmount(component);
-    });
-
-    it('forgets the pin of a deleted plugin, so the same name coming back starts clean', async () => {
-      const {component, target, entries} = mountRefreshing([...calm(), broken()]);
-
-      await expandRows(target);
-      rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart')
-        ?.click();
-      flushSync();
-      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
-      flushSync();
-
-      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
-
-      entries.delete('zeta');
-      flushSync();
-      // Back without a `reveal`, calm: it takes its name position like any other row.
-      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
-      flushSync();
-
-      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
 
       void unmount(component);
     });
@@ -2121,7 +2122,7 @@ describe('InstalledPluginList', () => {
       entries.set('zeta', broken({runtime: runtimeOf('ready')}));
       flushSync();
 
-      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Zeta', 'Alpha', 'Bravo']);
 
       void unmount(component);
     });
@@ -2187,253 +2188,7 @@ describe('InstalledPluginList', () => {
       entries.set('bravo', plugin({name: 'bravo', label: 'Bravo', approval: 'pending'} as Partial<PluginListEntry>));
       flushSync();
 
-      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Alpha', 'Bravo', 'Zeta']);
-
-      void unmount(component);
-    });
-  });
-
-  describe('a row the operator acted on stays under the state filter', () => {
-    const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
-    const runtimeOf = (state: RuntimeView['state'], extra: Partial<RuntimeView> = {}): RuntimeView =>
-      runtimeStatusForTest(state, extra);
-    const broken = (over: Partial<PluginListEntry> = {}): PluginListEntry =>
-      plugin(
-        {name: 'zeta', label: 'Zeta', ...service, runtime: runtimeOf('unavailable', {reason: 'failed'}),
-          ...over} as Partial<
-            PluginListEntry
-          >,
-      );
-    const calm = (): PluginListEntry[] => [
-      plugin({name: 'alpha', label: 'Alpha'}),
-      plugin({name: 'bravo', label: 'Bravo', enabled: false}),
-    ];
-    const names = (target: HTMLElement): string[] => shownLabels(target).map((label) => label.split(/\s/)[0] ?? '');
-
-    function mountRefreshing(
-      initial: PluginListEntry[],
-    ): {component: ReturnType<typeof mount>; target: HTMLElement; entries: SvelteMap<string, PluginListEntry>} {
-      const entries = new SvelteMap<string, PluginListEntry>(initial.map((entry) => [entry.name, entry]));
-      const target = document.createElement('div');
-
-      document.body.appendChild(target);
-
-      const component = mount(
-        InstalledPluginList,
-        {
-          target,
-          props: {
-            get items() {
-              return [...entries.values()];
-            },
-            confirmingName: null,
-            rowStateFor: () => undefined,
-            capabilityVisible: false,
-            capabilityAvailable: false,
-            onEnable: vi.fn(),
-            onDisable: vi.fn(),
-            onCapabilityChange: vi.fn(),
-            onRestart: vi.fn(),
-            onDelete: vi.fn(),
-            onRequestConfirm: vi.fn(),
-            onCancelConfirm: vi.fn(),
-            onRefresh: vi.fn(),
-            onKeepNotice: vi.fn(),
-          },
-        },
-      );
-
-      flushSync();
-
-      return {component, target, entries};
-    }
-
-    it('keeps a row under Needs attention after a restart fixes its backend, with focus on Restart', async () => {
-      const {component, target, entries} = mountRefreshing([...calm(), broken()]);
-
-      chooseState(target, 'attention');
-      await expandRows(target);
-      expect(names(target)).toEqual(['Zeta']);
-
-      const restart = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart');
-
-      restart?.focus();
-      restart?.click();
-      flushSync();
-      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
-      flushSync();
-
-      expect(names(target)).toEqual(['Zeta']);
-      expect(rowFor(target, 'zeta')?.querySelector('.mndw-installed__restart')).toBe(restart);
-      expect(document.activeElement).toBe(restart);
-
-      void unmount(component);
-    });
-
-    it('keeps a failed plugin under Needs attention after the operator disables it, with focus on the switch', () => {
-      const failing = broken();
-      const {component, target, entries} = mountRefreshing([...calm(), failing]);
-
-      chooseState(target, 'attention');
-
-      const toggle = rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__toggle');
-
-      toggle?.focus();
-      toggle?.click();
-      flushSync();
-      entries.set('zeta', {...failing, enabled: false});
-      flushSync();
-
-      expect(names(target)).toEqual(['Zeta']);
-      expect(rowFor(target, 'zeta')?.querySelector('.mndw-installed__toggle')).toBe(toggle);
-      expect(document.activeElement).toBe(toggle);
-
-      void unmount(component);
-    });
-
-    it('keeps a row under Needs attention after a successful retry, with focus on its trigger', async () => {
-      const failing = plugin({name: 'zeta', label: 'Zeta'});
-
-      vi.spyOn(pluginLoader, 'retryPluginLoad').mockResolvedValue(true);
-      replacePluginLoadStates([failing]);
-      setPluginLoadState('zeta', 'failed', 'error');
-
-      const {component, target} = mountRefreshing([...calm(), failing]);
-
-      chooseState(target, 'attention');
-      expect(names(target)).toEqual(['Zeta']);
-
-      rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__load-retry')
-        ?.click();
-      setPluginLoadState('zeta', 'loaded');
-
-      await vi.waitFor(() => {
-        expect(target.querySelector('.mndw-installed__load-retry')).toBeNull();
-      });
-
-      expect(names(target)).toEqual(['Zeta']);
-      await vi.waitFor(async () => {
-        expect(await triggerFocused(rowFor(target, 'zeta'))).toBe(true);
-      });
-
-      void unmount(component);
-    });
-
-    it('keeps a plugin under Disabled after the operator enables it, with focus on the switch', () => {
-      const {component, target, entries} = mountRefreshing(calm());
-
-      chooseState(target, 'disabled');
-      expect(names(target)).toEqual(['Bravo']);
-
-      const toggle = rowFor(target, 'bravo')?.querySelector<HTMLElement>('.mndw-installed__toggle');
-
-      toggle?.focus();
-      toggle?.click();
-      flushSync();
-      entries.set('bravo', plugin({name: 'bravo', label: 'Bravo', enabled: true}));
-      flushSync();
-
-      expect(names(target)).toEqual(['Bravo']);
-      expect(document.activeElement).toBe(toggle);
-
-      void unmount(component);
-    });
-
-    it('keeps a plugin under Enabled after the operator disables it', () => {
-      const {component, target, entries} = mountRefreshing(calm());
-
-      chooseState(target, 'enabled');
-      expect(names(target)).toEqual(['Alpha']);
-
-      rowFor(target, 'alpha')?.querySelector<HTMLElement>('.mndw-installed__toggle')
-        ?.click();
-      flushSync();
-      entries.set('alpha', plugin({name: 'alpha', label: 'Alpha', enabled: false}));
-      flushSync();
-
-      expect(names(target)).toEqual(['Alpha']);
-
-      void unmount(component);
-    });
-
-    it.each([
-      ['a search', (target: HTMLElement) => search(target, 'zeta')],
-      ['a state filter change', (target: HTMLElement) => {
-        chooseState(target, 'all');
-        chooseState(target, 'attention');
-      }],
-    ])('lets the row go on %s', async (_name, change) => {
-      const {component, target, entries} = mountRefreshing([...calm(), broken()]);
-
-      chooseState(target, 'attention');
-      await expandRows(target);
-      rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart')
-        ?.click();
-      flushSync();
-      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
-      flushSync();
-      expect(names(target)).toEqual(['Zeta']);
-
-      change(target);
-
-      expect(target.querySelector('.mndw-installed__no-matches')).not.toBeNull();
-
-      void unmount(component);
-    });
-
-    it('still drops a row that stops needing attention on its own', () => {
-      const {component, target, entries} = mountRefreshing([...calm(), broken()]);
-
-      chooseState(target, 'attention');
-      expect(names(target)).toEqual(['Zeta']);
-
-      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
-      flushSync();
-
-      expect(target.querySelector('.mndw-installed__no-matches')).not.toBeNull();
-
-      void unmount(component);
-    });
-
-    it('does not keep a neighbour that changes on its own next to the row the operator acted on', async () => {
-      const {component, target, entries} = mountRefreshing([
-        ...calm(),
-        broken(),
-        broken({name: 'yankee', label: 'Yankee'}),
-      ]);
-
-      chooseState(target, 'attention');
-      await expandRows(target);
-      rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart')
-        ?.click();
-      flushSync();
-      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
-      entries.set('yankee', broken({name: 'yankee', label: 'Yankee', runtime: runtimeOf('ready')}));
-      flushSync();
-
-      expect(names(target)).toEqual(['Zeta']);
-
-      void unmount(component);
-    });
-
-    it('lets the counts follow the real state, so a kept row can exceed its count', async () => {
-      const {component, target, entries} = mountRefreshing([...calm(), broken()]);
-
-      chooseState(target, 'attention');
-      expect(filterCounts(target).attention).toBe('1');
-
-      await expandRows(target);
-      rowFor(target, 'zeta')?.querySelector<HTMLElement>('.mndw-installed__restart')
-        ?.click();
-      flushSync();
-      entries.set('zeta', broken({runtime: runtimeOf('ready')}));
-      flushSync();
-
-      // One row listed under a filter that counts none: the "shown of total" line tells how many are listed.
-      expect(filterCounts(target).attention).toBe('0');
-      expect(filterCounts(target).enabled).toBe('2');
-      expect(names(target)).toEqual(['Zeta']);
-      expect(target.querySelector('.mndw-installed__results')?.textContent).toContain('1');
+      expect(shownLabels(target).map((label) => label.split(/\s/)[0])).toEqual(['Zeta', 'Alpha', 'Bravo']);
 
       void unmount(component);
     });
@@ -2447,63 +2202,61 @@ describe('InstalledPluginList', () => {
     const statusOf = (target: HTMLElement, name: string): string =>
       rowFor(target, name)?.querySelector('.mndw-installed__status')?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
     const dotOf = statusDotOf;
+    // The states the closed row stays silent about: the switch says "on" or "off", and the open row says the rest.
+    const QUIET = ['Disabled', 'Running', 'Enabled'];
+    // Told in the warning tone, yet they do not mend by themselves: they go with the failures.
+    const FAILS_WITHOUT_RED = ['Incompatible', 'Restarting after a failure', 'Backend stopped'];
 
     it.each(
       [
-        ['disabled', {enabled: false}, 'Disabled', 'disabled', 0],
-        ['disabled runtime state', {...service, runtime: runtimeOf('disabled')}, 'Disabled', 'disabled', 0],
-        ['under maintenance', {...service, runtime: runtimeOf('maintenance')}, 'Under maintenance', 'warning', 1],
-        ['not approved', {...service, runtime: runtimeOf('not-approved')}, 'Awaiting approval', 'warning', 1],
-        ['blocked', {...service, runtime: runtimeOf('blocked')}, 'Blocked', 'warning', 1],
-        ['incompatible state', {...service, runtime: runtimeOf('incompatible')}, 'Incompatible', 'warning', 1],
-        ['no backend', {}, 'Running', 'running', 0],
-        ['ready', {...service, runtime: runtimeOf('ready')}, 'Running', 'running', 0],
-        ['idle exec', {...exec, runtime: runtimeOf('ready')}, 'Enabled', 'running', 0],
-        ['starting', {...service, runtime: runtimeOf('starting')}, 'Starting…', 'warning', 1],
+        ['disabled', {enabled: false}, 'Disabled', 'disabled'],
+        ['disabled runtime state', {...service, runtime: runtimeOf('disabled')}, 'Disabled', 'disabled'],
+        ['under maintenance', {...service, runtime: runtimeOf('maintenance')}, 'Under maintenance', 'warning'],
+        ['not approved', {...service, runtime: runtimeOf('not-approved')}, 'Awaiting approval', 'warning'],
+        ['blocked', {...service, runtime: runtimeOf('blocked')}, 'Blocked', 'warning'],
+        ['incompatible state', {...service, runtime: runtimeOf('incompatible')}, 'Incompatible', 'warning'],
+        ['no backend', {}, 'Running', 'running'],
+        ['ready', {...service, runtime: runtimeOf('ready')}, 'Running', 'running'],
+        ['idle exec', {...exec, runtime: runtimeOf('ready')}, 'Enabled', 'running'],
+        ['starting', {...service, runtime: runtimeOf('starting')}, 'Starting…', 'warning'],
         [
           'capacity_blocked',
           {...service, runtime: runtimeOf('unavailable', {reason: 'capacity'})},
           'Waiting for a free slot',
           'warning',
-          1,
         ],
         [
           'backoff',
           {...service, runtime: runtimeOf('unavailable', {reason: 'backoff'})},
           'Restarting after a failure',
           'warning',
-          1,
         ],
         [
           'incompatible',
           {...service, runtime: runtimeOf('incompatible', {compatible: false})},
           'Incompatible',
           'warning',
-          1,
         ],
-        ['failed', {...service, runtime: runtimeOf('unavailable', {reason: 'failed'})}, 'Failed', 'failed', 1],
+        ['failed', {...service, runtime: runtimeOf('unavailable', {reason: 'failed'})}, 'Failed', 'failed'],
         [
           'failed with a reason',
           {...service, runtime: runtimeOf('unavailable', {reason: 'failed', lastError: 'exit status 1'})},
           'Error: exit status 1',
           'failed',
-          1,
         ],
         [
           'failed with a last exit',
           {...service, runtime: runtimeOf('unavailable', {reason: 'failed', lastExit: 'exit status 1'})},
           'Failed',
           'failed',
-          1,
         ],
-        ['stopped service', {...service, runtime: runtimeOf('unavailable')}, 'Backend stopped', 'warning', 1],
+        ['stopped service', {...service, runtime: runtimeOf('unavailable')}, 'Backend stopped', 'warning'],
       ] as const,
-    )('%s: one label beside the dot, the dot tone and the attention flag agree', (
+    )('%s: told once, under the name or beside the dot, in the tone of the state', async (
       _name,
       over,
       label,
       tone,
-      attention,
     ) => {
       const {component, target} = mountInstalledPluginList({
         items: [
@@ -2511,51 +2264,58 @@ describe('InstalledPluginList', () => {
           plugin({name: 'calm', label: 'Aaa'}),
         ],
       });
-      const dot = dotOf(target, 'svc');
+      const row = rowFor(target, 'svc');
 
-      expect(statusOf(target, 'svc')).toBe(label);
+      expect(row?.querySelector('.mndw-installed__runtime')).toBeNull();
+      expect(row?.querySelector('.mndw-installed__details')).toBeNull();
 
-      const state = tone === 'running'
-        ? 'success'
-        : tone === 'failed'
-        ? 'danger'
-        : tone === 'disabled'
-        ? 'neutral'
-        : tone;
+      if (QUIET.includes(label)) {
+        expect(statusOf(target, 'svc')).toBe('');
 
-      expect(dot?.state).toBe(state);
-      expect(dot?.label).toBe(label);
-      expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__runtime')).toBeNull();
-      expect(rowFor(target, 'svc')?.querySelector('.mndw-installed__details')).toBeNull();
-      expect(filterCounts(target).attention).toBe(String(attention));
-      // Attention only adds the filter membership and the marker: every row stays in name order.
-      expect(shownLabels(target)).toEqual(['Aaa', 'Svc']);
+        await expandRows(target);
+
+        const dot = dotOf(target, 'svc');
+
+        expect(statusOf(target, 'svc')).toBe(label);
+        expect(dot?.state).toBe(tone === 'running' ? 'success' : 'neutral');
+        expect(dot?.label).toBe(label);
+      } else {
+        expect(statusOf(target, 'svc')).toBe(label);
+        expect(dotOf(target, 'svc')).toBeNull();
+        expect(row?.querySelector(`.mndw-installed__status--${tone}`)).not.toBeNull();
+      }
+
+      // A failure is first, and so are a stopped backend, one restarting after a failure and an incompatible one;
+      // every other state keeps the name order.
+      expect(shownLabels(target)).toEqual(
+        tone === 'failed' || FAILS_WITHOUT_RED.includes(label) ? ['Svc', 'Aaa'] : ['Aaa', 'Svc'],
+      );
 
       void unmount(component);
     });
 
-    it('shows a load failure as an error with its reason', () => {
+    it('shows a load failure as an error with its reason, first in the list', () => {
       const failing = plugin({name: 'broken', label: 'Broken'});
 
       replacePluginLoadStates([failing]);
       setPluginLoadState('broken', 'failed', 'error');
 
-      const {component, target} = mountInstalledPluginList({items: [failing]});
+      const {component, target} = mountInstalledPluginList({items: [plugin({name: 'aaa', label: 'Aaa'}), failing]});
 
       expect(statusOf(target, 'broken')).toBe('Error: The plugin file did not load or contains an error');
-      expect(dotOf(target, 'broken')?.state).toBe('danger');
-      expect(filterCounts(target).attention).toBe('1');
+      expect(shownLabels(target)).toEqual(['Broken', 'Aaa']);
 
       void unmount(component);
     });
 
-    it('does not flag the backend of a disabled plugin and shows the backend line once when expanded', async () => {
+    it('shows a disabled plugin\'s backend as no problem, and the backend line once when expanded', async () => {
       const off = mountInstalledPluginList({
         items: [plugin({...service, enabled: false, runtime: runtimeOf('disabled')} as Partial<PluginListEntry>)],
       });
 
+      expect(statusOf(off.target, 'network-tools')).toBe('');
+      await expandRows(off.target);
       expect(statusOf(off.target, 'network-tools')).toBe('Disabled');
-      expect(filterCounts(off.target).attention).toBe('0');
       void unmount(off.component);
 
       const on = mountInstalledPluginList({
@@ -2593,7 +2353,7 @@ describe('InstalledPluginList', () => {
       void unmount(other.component);
     });
 
-    it('keeps a starting row in name order while it counts as needing attention', () => {
+    it('keeps a starting row in name order: only a failure goes first', () => {
       const {component, target} = mountInstalledPluginList({
         items: [
           plugin({name: 'zulu', label: 'Zulu', ...service, runtime: runtimeOf('starting')} as Partial<PluginListEntry>),
@@ -2605,8 +2365,7 @@ describe('InstalledPluginList', () => {
         ],
       });
 
-      expect(shownLabels(target)).toEqual(['Alpha', 'Mid', 'Zulu']);
-      expect(filterCounts(target).attention).toBe('2');
+      expect(shownLabels(target)).toEqual(['Mid', 'Alpha', 'Zulu']);
 
       void unmount(component);
     });
@@ -2629,6 +2388,8 @@ describe('InstalledPluginList', () => {
       });
 
       try {
+        await expandRows(target);
+
         expect(statusOf(target, 'a')).toBe('Выключен');
         expect(statusOf(target, 'b')).toBe('Запускается…');
         expect(statusOf(target, 'c')).toBe('Бэкенд остановлен');
@@ -2652,7 +2413,7 @@ describe('InstalledPluginList', () => {
     } as const;
     const declares = {capabilities: ['persistent-rci-session:write']} as Partial<PluginListEntry>;
 
-    it('shows the reasons in the label, with a warning dot and a place in Needs attention', () => {
+    it('shows the reasons in the line under the name, in the warning tone, in name order', () => {
       const {component, target} = mountInstalledPluginList({
         items: [
           plugin({name: 'mws', label: 'MWS', ...service, runtime: runtimeOf('blocked'),
@@ -2668,16 +2429,14 @@ describe('InstalledPluginList', () => {
         'Waiting: Persistent RCI write permission; controller token unavailable',
       );
       expect(status?.querySelector('a')?.getAttribute('href')).toBe('/settings/general');
-      expect(statusDotOf(target, 'mws')?.state).toBe('warning');
-      expect(statusDotOf(target, 'mws')?.state).not.toBe('success');
+      expect(status?.classList.contains('mndw-installed__status--warning')).toBe(true);
       expect(row?.querySelector('.mndw-installed__runtime')).toBeNull();
-      expect(filterCounts(target).attention).toBe('1');
       expect(shownLabels(target)).toEqual(['Aaa', 'MWS']);
 
       void unmount(component);
     });
 
-    it('says a plugin the device cannot run is not available, with no attention and a locked switch while off', () => {
+    it('says a plugin the device cannot run is not available, in the quiet tone, with a locked switch while off', () => {
       const routerMode = {
         capability: 'mws-controller',
         reason: 'prerequisite-unavailable',
@@ -2705,8 +2464,7 @@ describe('InstalledPluginList', () => {
       expect(statusOf('mws-off')).toBe('Not available: this device is not in router mode');
       expect(statusOf('unknown')).toBe('Not available: device mode not known yet');
       expect(rowFor(target, 'mws')?.querySelector('.mndw-installed__status a')).toBeNull();
-      expect(statusDotOf(target, 'mws')?.state).not.toBe('warning');
-      expect(filterCounts(target).attention).toBe('0');
+      expect(rowFor(target, 'mws')?.querySelector('.mndw-installed__status--warning')).toBeNull();
       // Turning it off stays possible; turning it on is refused by the daemon, so the switch is locked.
       expect(switchOf('mws')?.disabled).toBe(false);
       expect(switchOf('mws-off')?.disabled).toBe(true);
@@ -2728,8 +2486,7 @@ describe('InstalledPluginList', () => {
         'Waiting: Persistent RCI write permission',
       );
       expect(target.querySelector('.mndw-installed__status a')).toBeNull();
-      expect(hasStatusDotState(target, 'warning')).toBe(true);
-      expect(filterCounts(target).attention).toBe('1');
+      expect(target.querySelector('.mndw-installed__status--warning')).not.toBeNull();
 
       void unmount(component);
     });
@@ -2814,8 +2571,7 @@ describe('InstalledPluginList', () => {
         expect(status?.textContent).not.toContain('unavailable');
         expect(target.querySelector('.mndw-installed__grant')).toBeNull();
         expect(status?.querySelector('a')?.getAttribute('href')).toBe('/settings/general');
-        expect(hasStatusDotState(target, 'warning')).toBe(true);
-        expect(filterCounts(target).attention).toBe('1');
+        expect(status?.classList.contains('mndw-installed__status--warning')).toBe(true);
 
         void unmount(component);
       });
@@ -2830,8 +2586,7 @@ describe('InstalledPluginList', () => {
         expect(target.querySelector('.mndw-installed__status')?.textContent?.replace(/\s+/g, ' ').trim()).toContain(
           'Waiting: controller token rejected',
         );
-        expect(hasStatusDotState(target, 'warning')).toBe(true);
-        expect(filterCounts(target).attention).toBe('1');
+        expect(target.querySelector('.mndw-installed__status--warning')).not.toBeNull();
 
         void unmount(component);
       });
@@ -2859,8 +2614,7 @@ describe('InstalledPluginList', () => {
           items: [item({runtime: runtimeOf('ready'), activationBlockers: undefined})],
         });
 
-        expect(target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Running');
-        expect(filterCounts(target).attention).toBe('0');
+        expect(target.querySelector('.mndw-installed__status')).toBeNull();
 
         void unmount(component);
       });
@@ -2872,7 +2626,7 @@ describe('InstalledPluginList', () => {
           items: [plugin({...service, runtime: runtimeOf('ready')})],
         });
 
-        expect(target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Running');
+        expect(target.querySelector('.mndw-installed__status')).toBeNull();
 
         void unmount(component);
       });
@@ -2898,29 +2652,28 @@ describe('InstalledPluginList', () => {
       });
     });
 
-    it('keeps a failed backend red and shows nothing for a disabled plugin or an empty list', () => {
+    it('keeps a failed backend red and says nothing for a disabled plugin or an empty list', () => {
       const failed = mountInstalledPluginList({
         items: [plugin({...service, runtime: runtimeOf('unavailable', {reason: 'failed'}), activationBlockers: []})],
       });
+      const failure = failed.target.querySelector('.mndw-installed__status');
 
-      expect(statusDotOf(failed.target, 'network-tools')?.state).toBe('danger');
-      expect(failed.target.querySelector('.mndw-installed__status')?.textContent).toContain('Failed');
+      expect(failure?.classList.contains('mndw-installed__status--failed')).toBe(true);
+      expect(failure?.textContent).toContain('Failed');
       void unmount(failed.component);
 
       const off = mountInstalledPluginList({
         items: [plugin({...service, enabled: false, runtime: runtimeOf('disabled'), activationBlockers: [notGranted]})],
       });
 
-      expect(off.target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Disabled');
-      expect(filterCounts(off.target).attention).toBe('0');
+      expect(off.target.querySelector('.mndw-installed__status')).toBeNull();
       void unmount(off.component);
 
       const none = mountInstalledPluginList({
         items: [plugin({...service, runtime: runtimeOf('ready'), activationBlockers: []})],
       });
 
-      expect(none.target.querySelector('.mndw-installed__status')?.textContent?.trim()).toBe('Running');
-      expect(filterCounts(none.target).attention).toBe('0');
+      expect(none.target.querySelector('.mndw-installed__status')).toBeNull();
       void unmount(none.component);
     });
 
@@ -2990,47 +2743,137 @@ describe('InstalledPluginList', () => {
     const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
     const runtimeOf = (state: RuntimeView['state'], extra: Partial<RuntimeView> = {}): RuntimeView =>
       runtimeStatusForTest(state, extra);
-    const names = (target: HTMLElement): string[] => shownLabels(target).map((label) => label.split(/\s/)[0] ?? '');
 
     function mountEntries(
       initial: PluginListEntry[],
     ): {component: ReturnType<typeof mount>; target: HTMLElement; entries: SvelteMap<string, PluginListEntry>} {
-      const entries = new SvelteMap<string, PluginListEntry>(initial.map((entry) => [entry.name, entry]));
-      const target = document.createElement('div');
-
-      document.body.appendChild(target);
-
-      const component = mount(
-        InstalledPluginList,
-        {
-          target,
-          props: {
-            get items() {
-              return [...entries.values()];
-            },
-            confirmingName: null,
-            rowStateFor: () => undefined,
-            capabilityVisible: false,
-            capabilityAvailable: false,
-            onEnable: vi.fn(),
-            onDisable: vi.fn(),
-            onCapabilityChange: vi.fn(),
-            onRestart: vi.fn(),
-            onDelete: vi.fn(),
-            onRequestConfirm: vi.fn(),
-            onCancelConfirm: vi.fn(),
-            onRefresh: vi.fn(),
-            onKeepNotice: vi.fn(),
-          },
-        },
-      );
-
-      flushSync();
+      const {component, target, entries} = mountLiveList(initial);
 
       return {component, target, entries};
     }
 
-    it('keeps the name order when a plugin is disabled and enabled again', () => {
+    it('puts what waits or fails first, then the updates, then the rest by name, when the page is opened', () => {
+      const failing = plugin({name: 'yankee', label: 'Yankee'});
+
+      replacePluginLoadStates([failing]);
+      setPluginLoadState('yankee', 'failed', 'error');
+
+      const {component, target} = mountEntries([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'xray', label: 'X-ray', repositoryUpdate: {version: '1.1.0', reviewRequired: false}}),
+        failing,
+        plugin({name: 'bravo', label: 'Bravo'}),
+        plugin({name: 'whiskey', label: 'Whiskey', repositoryUpdate: {version: '2.0.0', reviewRequired: true}}),
+        // A staged update waits for a decision, and what waits for a decision goes with the failures.
+        withPendingUpdate(plugin({name: 'delta', label: 'Delta'})),
+      ]);
+
+      expect(shownLabels(target)).toEqual(['Delta', 'Yankee', 'Whiskey', 'X-ray', 'Alpha', 'Bravo']);
+
+      void unmount(component);
+    });
+
+    describe('taking the order once more', () => {
+      const found = (): PluginListEntry =>
+        plugin({name: 'zulu', label: 'Zulu', repositoryUpdate: {version: '1.1.0', reviewRequired: false}});
+      const opened = (): PluginListEntry[] => [
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+        plugin({name: 'zulu', label: 'Zulu'}),
+      ];
+      const retake = async (component: ReturnType<typeof mount>): Promise<void> => {
+        await (component as unknown as {retakeOrder: () => Promise<void>}).retakeOrder();
+        flushSync();
+      };
+
+      it('puts an update found after the first drawing before the rest, while nothing was touched', async () => {
+        const {component, target, entries} = mountEntries(opened());
+
+        entries.set('zulu', found());
+        flushSync();
+        expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
+
+        await retake(component);
+
+        expect(shownLabels(target)).toEqual(['Zulu', 'Alpha', 'Bravo']);
+
+        void unmount(component);
+      });
+
+      it.each([
+        [
+          'a focus in the list',
+          (target: HTMLElement) => target.dispatchEvent(new FocusEvent('focusin', {bubbles: true})),
+        ],
+        ['a press', (target: HTMLElement) => target.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}))],
+        ['a key', (target: HTMLElement) => target.dispatchEvent(new KeyboardEvent('keydown', {bubbles: true}))],
+      ])('leaves the order alone after %s', async (_title, touch) => {
+        const {component, target, entries} = mountEntries(opened());
+
+        touch(target.querySelector('[data-plugin="alpha"]') ?? target);
+        entries.set('zulu', found());
+        await retake(component);
+
+        expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
+
+        void unmount(component);
+      });
+
+      it('leaves the order alone while a row is open', async () => {
+        const {component, target, entries} = mountEntries(opened());
+
+        await expandRows(target);
+        entries.set('zulu', found());
+        await retake(component);
+
+        expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
+
+        void unmount(component);
+      });
+
+      it('leaves the order alone while a delete waits for its confirmation', async () => {
+        const {component, target, entries} = mountLiveList(opened(), {confirmingName: 'alpha'});
+
+        entries.set('zulu', found());
+        await retake(component);
+
+        expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
+
+        void unmount(component);
+      });
+    });
+
+    it('moves no row when a failure, an update or a fix arrives while the page is open', () => {
+      const failing = plugin({name: 'yankee', label: 'Yankee'});
+
+      replacePluginLoadStates([failing, plugin({name: 'alpha', label: 'Alpha'})]);
+      setPluginLoadState('yankee', 'failed', 'error');
+
+      const {component, target, entries} = mountEntries([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+        plugin({name: 'xray', label: 'X-ray', repositoryUpdate: {version: '1.1.0', reviewRequired: false}}),
+        failing,
+      ]);
+
+      expect(shownLabels(target)).toEqual(['Yankee', 'X-ray', 'Alpha', 'Bravo']);
+
+      // The failure is fixed, the update lands, and another plugin starts failing and gets an update.
+      setPluginLoadState('yankee', 'loaded');
+      setPluginLoadState('alpha', 'failed', 'error');
+      entries.set('xray', plugin({name: 'xray', label: 'X-ray', version: '1.1.0'}));
+      entries.set(
+        'bravo',
+        plugin({name: 'bravo', label: 'Bravo', repositoryUpdate: {version: '1.1.0', reviewRequired: false}}),
+      );
+      flushSync();
+
+      expect(shownLabels(target)).toEqual(['Yankee', 'X-ray', 'Alpha', 'Bravo']);
+
+      void unmount(component);
+    });
+
+    it('keeps a failed plugin in its place when it is disabled and enabled again', () => {
       const failed = plugin({
         name: 'bravo',
         label: 'Bravo',
@@ -3043,15 +2886,15 @@ describe('InstalledPluginList', () => {
         plugin({name: 'charlie', label: 'Charlie'}),
       ]);
 
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+      expect(shownLabels(target)).toEqual(['Bravo', 'Alpha', 'Charlie']);
 
       entries.set('bravo', {...failed, enabled: false});
       flushSync();
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+      expect(shownLabels(target)).toEqual(['Bravo', 'Alpha', 'Charlie']);
 
       entries.set('bravo', failed);
       flushSync();
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie']);
+      expect(shownLabels(target)).toEqual(['Bravo', 'Alpha', 'Charlie']);
 
       void unmount(component);
     });
@@ -3077,7 +2920,6 @@ describe('InstalledPluginList', () => {
       flushSync();
 
       expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
-      expect(filterCounts(target).attention).toBe('1');
 
       void unmount(component);
     });
@@ -3093,20 +2935,6 @@ describe('InstalledPluginList', () => {
       flushSync();
 
       expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
-      expect(filterCounts(target).attention).toBe('1');
-
-      void unmount(component);
-    });
-
-    it('sorts an unapproved row by its name, not by its approval', () => {
-      const {component, target} = mountEntries([
-        plugin({name: 'alpha', label: 'Alpha'}),
-        plugin({name: 'bravo', label: 'Bravo', approval: 'pending'} as Partial<PluginListEntry>),
-        plugin({name: 'charlie', label: 'Charlie'}),
-      ]);
-
-      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Charlie']);
-      expect(filterCounts(target).attention).toBe('1');
 
       void unmount(component);
     });
@@ -3123,10 +2951,7 @@ describe('InstalledPluginList', () => {
           translated({name: 'charlie', label: 'Charlie', approval: 'pending', enabled: false}, 'Charlie', 'Гамма'),
         ]);
 
-        expect(shownLabels(target)).toEqual(['Альфа', 'Бета', 'Гамма']);
-
-        search(target, 'гамм');
-        expect(shownLabels(target)).toEqual(['Гамма']);
+        expect(shownLabels(target)).toEqual(['Гамма', 'Альфа', 'Бета']);
 
         const pluginRequests = fetchSpy.mock.calls.map(([input]) =>
           input instanceof Request ? input.url : input.toString()
@@ -3209,51 +3034,21 @@ describe('InstalledPluginList', () => {
         translated({name: 'november', label: 'November'}, 'November', 'Ноябрь'),
       ]);
 
-      expect(shownLabels(target)).toEqual(['Lima', 'Mike', 'November']);
-      expect(filterCounts(target).attention).toBe('1');
+      expect(shownLabels(target)).toEqual(['Mike', 'Lima', 'November']);
 
       entries.set('mike', {...pending, approval: 'approved', enabled: true});
       replacePluginLoadStates([...entries.values()]);
       setPluginLoadCatalog('mike', emptyCatalogCell('mike'));
       flushSync();
 
-      expect(shownLabels(target)).toEqual(['Lima', 'Mike', 'November']);
-      expect(filterCounts(target).attention).toBe('0');
-
-      void unmount(component);
-    });
-
-    it('keeps the full list order in every state filter', () => {
-      const {component, target} = mountEntries([
-        plugin({name: 'alpha', label: 'Alpha'}),
-        plugin({name: 'bravo', label: 'Bravo', enabled: false}),
-        plugin({name: 'charlie', label: 'Charlie'}),
-        plugin({name: 'zulu', label: 'Zulu'}),
-      ]);
-
-      setPluginVersionWarnings('zulu', [{name: 'rxjs', pluginLevel: '6', hostLevel: '7'}]);
-      flushSync();
-
-      expect(names(target)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Zulu']);
-
-      chooseState(target, 'enabled');
-      expect(names(target)).toEqual(['Alpha', 'Charlie', 'Zulu']);
-
-      chooseState(target, 'disabled');
-      expect(names(target)).toEqual(['Bravo']);
-
-      chooseState(target, 'attention');
-      expect(names(target)).toEqual(['Zulu']);
-
-      chooseState(target, 'all');
-      expect(names(target)).toEqual(['Alpha', 'Bravo', 'Charlie', 'Zulu']);
+      expect(shownLabels(target)).toEqual(['Mike', 'Lima', 'November']);
 
       void unmount(component);
     });
   });
 
   describe('stable order', () => {
-    it('counts a row with an action error as needing attention without moving it', () => {
+    it('does not move a row whose action failed', () => {
       const rows = new SvelteMap<string, PluginRowState>();
       const {component, target} = mountInstalledPluginList({
         items: [plugin({name: 'alpha', label: 'Alpha'}), plugin({name: 'zulu', label: 'Zulu'})],
@@ -3264,7 +3059,6 @@ describe('InstalledPluginList', () => {
       flushSync();
 
       expect(shownLabels(target)).toEqual(['Alpha', 'Zulu']);
-      expect(filterCounts(target).attention).toBe('1');
 
       void unmount(component);
     });
@@ -3416,6 +3210,9 @@ describe('InstalledPluginList', () => {
           } as Partial<PluginListEntry>),
         ],
       });
+
+      await expandRows(target);
+
       const tag = rowFor(target, 'page-with-tile')?.querySelector('.mndw-installed__type');
 
       try {
@@ -3427,10 +3224,13 @@ describe('InstalledPluginList', () => {
       }
     });
 
-    it('tell a widget from a page by the icon in front of the text, not by the tag style', () => {
+    it('tell a widget from a page by the icon in front of the text, not by the tag style', async () => {
       const {component, target} = mountInstalledPluginList({
         items: [plugin({name: 'w', type: 'widget'}), plugin({name: 'p', type: 'page'} as Partial<PluginListEntry>)],
       });
+
+      await expandRows(target);
+
       const widget = rowFor(target, 'w')?.querySelector('.mndw-installed__type');
       const page = rowFor(target, 'p')?.querySelector('.mndw-installed__type');
 
@@ -3465,6 +3265,7 @@ describe('InstalledPluginList', () => {
     };
     const textOf = (target: HTMLElement, selector: string): string =>
       target.querySelector(selector)?.textContent?.replace(/\s+/g, ' ').trim() ?? '';
+    const plain = (): PluginListEntry => plugin({name: 'plain', label: 'Plain'});
 
     function mountLive(
       entries: SvelteMap<string, PluginListEntry>,
@@ -3510,7 +3311,7 @@ describe('InstalledPluginList', () => {
       return {component, target};
     }
 
-    it('offers "Update to {version}" on a row with a repository update and sends nothing before the click', async () => {
+    it('offers "Update" on a row with a repository update, says the version under the name, and sends nothing before the click', async () => {
       const onUpdate = vi.fn(() => Promise.resolve({}));
       const {component, target} = mountInstalledPluginList({
         items: [withUpdate('alpha'), plugin({name: 'plain', label: 'Plain'})],
@@ -3518,13 +3319,181 @@ describe('InstalledPluginList', () => {
       });
 
       expect(rowFor(target, 'plain')?.querySelector('.mndw-installed__update')).toBeNull();
-      expect(textOf(target, '[data-plugin="alpha"] .mndw-installed__update')).toBe('Update to 1.3.0');
+      expect(rowFor(target, 'plain')?.querySelector('.mndw-installed__update-line')).toBeNull();
+      expect(textOf(target, '[data-plugin="alpha"] .mndw-installed__update')).toBe('Update');
+      expect(textOf(target, '[data-plugin="alpha"] .mndw-installed__update-texts')).toBe('Version 1.3.0 is available');
       expect(onUpdate).not.toHaveBeenCalled();
 
       clickIn(target, '[data-plugin="alpha"] .mndw-installed__update');
       await tick();
 
       expect(onUpdate).toHaveBeenCalledExactlyOnceWith('alpha', '1.3.0');
+
+      void unmount(component);
+    });
+
+    // The name a screen reader gets: the texts that `aria-labelledby` points at, joined.
+    const nameOf = (button: Element | null): string =>
+      (button?.getAttribute('aria-labelledby') ?? '')
+        .split(' ')
+        .map((id) => document.getElementById(id)?.textContent?.replace(/\s+/g, ' ').trim() ?? '')
+        .join(' ');
+
+    it('names the plugin in the update button for a screen reader, with no text of its own for it', async () => {
+      const {component, target} = mountInstalledPluginList({items: [withUpdate('alpha'), withUpdate('bravo')]});
+
+      expect(nameOf(target.querySelector('[data-plugin="alpha"] .mndw-installed__update'))).toBe('Update alpha');
+      expect(nameOf(target.querySelector('[data-plugin="bravo"] .mndw-installed__update'))).toBe('Update bravo');
+
+      try {
+        await setLocale('ru');
+        flushSync();
+
+        expect(nameOf(target.querySelector('[data-plugin="alpha"] .mndw-installed__update'))).toBe('Обновить alpha');
+        expect(textOf(target, '[data-plugin="alpha"] .mndw-installed__update-texts')).toBe('Доступна версия 1.3.0');
+      } finally {
+        await setLocale('en');
+        void unmount(component);
+      }
+    });
+
+    it('puts the update button in the header on a computer and in the line under the name on a phone', () => {
+      const computer = mountInstalledPluginList({items: [withUpdate('alpha')]});
+
+      expect(computer.target.querySelector('[slot="actions"] .mndw-installed__update')).not.toBeNull();
+      expect(computer.target.querySelectorAll('.mndw-installed__update')).toHaveLength(1);
+      expect(computer.target.querySelector('.mndw-installed__update-line .mndw-installed__update')).toBeNull();
+      void unmount(computer.component);
+
+      mockMobileQuery(true);
+
+      const phone = mountInstalledPluginList({items: [withUpdate('alpha')]});
+
+      expect(phone.target.querySelectorAll('.mndw-installed__update')).toHaveLength(1);
+      expect(phone.target.querySelector('.mndw-installed__update-line .mndw-installed__update')).not.toBeNull();
+      expect(phone.target.querySelector('[slot="actions"] .mndw-installed__update')).toBeNull();
+      void unmount(phone.component);
+    });
+
+    it('shows "Updating…" in place of the button, locks the switch and keeps focus until the update is over', async () => {
+      let finish: ((outcome: {error?: string}) => void) | undefined;
+      const onUpdate = vi.fn(() =>
+        new Promise<{error?: string}>((resolve) => {
+          finish = resolve;
+        })
+      );
+      const {component, target, rows} = mountLiveList([withUpdate('alpha')], {onUpdate});
+      const button = target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__update');
+      const toggle = (): (HTMLElement & {disabled: boolean}) | null => target.querySelector('.mndw-installed__toggle');
+
+      expect(toggle()?.disabled).toBe(false);
+
+      button?.focus();
+      button?.click();
+      flushSync();
+
+      // The approval of the update makes the row busy for most of the update: the button must stay enabled then too.
+      rows.set('alpha', {state: 'working', message: ''});
+      flushSync();
+
+      expect(target.querySelector<HTMLElement & {label: string}>('.mndw-installed__update mndw-spinner')?.label)
+        .toBe('Updating…');
+      expect(target.querySelector('.mndw-installed__update')).toBe(button);
+      expect(button?.getAttribute('aria-busy')).toBe('true');
+      expect(button?.getAttribute('aria-disabled')).toBe('true');
+      // Not disabled: a disabled button drops focus, and the update dialog gives focus back to this button.
+      expect(button?.disabled).toBe(false);
+      expect(toggle()?.disabled).toBe(true);
+      expect(document.activeElement).toBe(button);
+
+      // A second click while it runs starts nothing.
+      button?.click();
+      await tick();
+      expect(onUpdate).toHaveBeenCalledOnce();
+
+      rows.delete('alpha');
+      finish?.({error: 'The repository is unreachable'});
+      await tick();
+      await tick();
+
+      expect(textOf(target, '.mndw-installed__update')).toBe('Update');
+      expect(button?.getAttribute('aria-busy')).toBe('false');
+      expect(toggle()?.disabled).toBe(false);
+
+      void unmount(component);
+    });
+
+    it('makes the only update the blue button, and every button plain while "Update all" is there', () => {
+      const one = mountInstalledPluginList({items: [withUpdate('alpha'), plain()]});
+
+      expect(one.target.querySelector<HTMLElement & {variant: string}>('.mndw-installed__update')?.variant)
+        .toBe('primary');
+      void unmount(one.component);
+
+      const two = mountInstalledPluginList({items: [withUpdate('alpha'), withUpdate('bravo')]});
+
+      for (const update of two.target.querySelectorAll<HTMLElement & {variant: string}>('.mndw-installed__update')) {
+        expect(update.variant).toBe('secondary');
+      }
+
+      expect(two.target.querySelector<HTMLElement & {variant: string}>('.mndw-installed__update-all')?.variant)
+        .toBe('primary');
+      void unmount(two.component);
+    });
+
+    it('names the reasons when the update asks for more, and says nothing it cannot word', async () => {
+      const asks = (reasons: string[]): PluginListEntry =>
+        plugin({
+          name: 'alpha',
+          label: 'alpha',
+          ...fromRepository,
+          repositoryUpdate: {version: '2.0.0', reviewRequired: true, reasons},
+        });
+      const {component, target, entries} = mountLiveList([asks(['capabilities'])]);
+
+      expect(textOf(target, '.mndw-installed__update-texts')).toBe('Version 2.0.0 is available — adds capabilities');
+
+      entries.set('alpha', asks(['capabilities', 'author']));
+      flushSync();
+      expect(textOf(target, '.mndw-installed__update-texts'))
+        .toBe('Version 2.0.0 is available — adds capabilities, the author changed');
+
+      // A word this host does not know would make the list read as all of the reasons.
+      entries.set('alpha', asks(['capabilities', 'something-new']));
+      flushSync();
+      expect(textOf(target, '.mndw-installed__update-texts')).toBe('Version 2.0.0 is available');
+
+      try {
+        await setLocale('ru');
+        entries.set('alpha', asks(['backend']));
+        flushSync();
+        expect(textOf(target, '.mndw-installed__update-texts'))
+          .toBe('Доступна версия 2.0.0 — меняет настройки бэкенда');
+      } finally {
+        await setLocale('en');
+        void unmount(component);
+      }
+    });
+
+    it('says a staged update waits, in the line under the name', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [withPendingUpdate(withUpdate('alpha'), {version: '1.3.0'})],
+      });
+
+      expect(textOf(target, '.mndw-installed__update-texts')).toBe('Update to 1.3.0 waiting');
+
+      void unmount(component);
+    });
+
+    it('says both lines when the staged version is not the one the button installs', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [withPendingUpdate(withUpdate('alpha', '1.4.0'), {version: '1.3.0'})],
+      });
+      const lines = Array.from(target.querySelectorAll('.mndw-installed__update-texts p')).map((line) =>
+        line.textContent
+      );
+
+      expect(lines).toEqual(['Update to 1.3.0 waiting', 'Version 1.4.0 is available']);
 
       void unmount(component);
     });
@@ -3561,7 +3530,7 @@ describe('InstalledPluginList', () => {
       entries.set('alpha', withUpdate('alpha', '1.4.0'));
       flushSync();
       expect(target.querySelector('.mndw-installed__update-error')).toBeNull();
-      expect(textOf(target, '.mndw-installed__update')).toBe('Update to 1.4.0');
+      expect(textOf(target, '.mndw-installed__update-texts')).toBe('Version 1.4.0 is available');
 
       clickIn(target, '.mndw-installed__update');
       await tick();
@@ -3572,6 +3541,26 @@ describe('InstalledPluginList', () => {
       flushSync();
       expect(target.querySelector('.mndw-installed__update')).toBeNull();
       expect(target.querySelector('.mndw-installed__update-error')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('turns the update button off while its row is busy with something else', async () => {
+      const onUpdate = vi.fn(() => Promise.resolve({}));
+      const {component, target, rows} = mountLiveList([withUpdate('alpha')], {onUpdate});
+      const button = target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__update');
+
+      expect(button?.disabled).toBe(false);
+
+      rows.set('alpha', {state: 'working', message: '', operation: {kind: 'restart'}});
+      flushSync();
+
+      expect(button?.disabled).toBe(true);
+
+      clickIn(target, '.mndw-installed__update');
+      await tick();
+
+      expect(onUpdate).not.toHaveBeenCalled();
 
       void unmount(component);
     });
@@ -3590,31 +3579,36 @@ describe('InstalledPluginList', () => {
       void unmount(component);
     });
 
-    it('counts the rows with an update and shows nothing at zero', async () => {
+    it('tells the count of updates in a strip beside "Update all", in both languages', async () => {
       const {component, target} = mountInstalledPluginList({
-        items: [withUpdate('alpha'), withUpdate('bravo', '2.0.0'), plugin({name: 'plain', label: 'Plain'})],
+        items: [withUpdate('alpha'), withUpdate('bravo', '2.0.0'), plain()],
       });
 
-      expect(textOf(target, '.mndw-installed__updates')).toBe('2 updates available');
+      expect(textOf(target, '.mndw-installed__updates')).toBe('Updates: 2');
 
-      await setLocale('ru');
-      flushSync();
+      try {
+        await setLocale('ru');
+        flushSync();
 
-      expect(textOf(target, '.mndw-installed__updates')).toBe('Доступно 2 обновления');
+        expect(textOf(target, '.mndw-installed__updates')).toBe('Обновления: 2');
+      } finally {
+        await setLocale('en');
+        await unmount(component);
+      }
+    });
 
-      await setLocale('en');
-      await unmount(component);
+    it('counts an update that asks for a review too, as the strip says what is on the page', () => {
+      const asking = plugin({
+        name: 'charlie',
+        label: 'charlie',
+        ...fromRepository,
+        repositoryUpdate: {version: '2.0.0', reviewRequired: true},
+      });
+      const {component, target} = mountInstalledPluginList({items: [withUpdate('alpha'), withUpdate('bravo'), asking]});
 
-      const one = mountInstalledPluginList({items: [withUpdate('alpha')]});
+      expect(textOf(target, '.mndw-installed__updates')).toBe('Updates: 3');
 
-      expect(textOf(one.target, '.mndw-installed__updates')).toBe('1 update available');
-      void unmount(one.component);
-
-      const none = mountInstalledPluginList({items: [plugin({name: 'plain', label: 'Plain'}), withdrawnVersion()]});
-
-      expect(none.target.querySelector('.mndw-installed__updates')).toBeNull();
-
-      void unmount(none.component);
+      void unmount(component);
     });
 
     it.each([
@@ -3730,18 +3724,6 @@ describe('InstalledPluginList', () => {
       void unmount(second.component);
     });
 
-    it('counts a withdrawn version as needing attention', () => {
-      const {component, target} = mountInstalledPluginList({items: [withdrawnVersion(), withUpdate('alpha')]});
-
-      expect(filterCounts(target).attention).toBe('1');
-
-      chooseState(target, 'attention');
-
-      expect(shownLabels(target)).toEqual(['Bad']);
-
-      void unmount(component);
-    });
-
     describe('"Update all"', () => {
       const offered = (name: string, reviewRequired = false): PluginListEntry =>
         plugin({name, label: name, ...fromRepository, repositoryUpdate: {version: '1.3.0', reviewRequired}});
@@ -3765,6 +3747,8 @@ describe('InstalledPluginList', () => {
           'mndw-installed__updates',
           'mndw-installed__update-all',
         ]);
+        // The count is no live region of its own: the list's one region says what arrived.
+        expect(bar?.querySelector('.mndw-installed__updates')?.getAttribute('role')).toBeNull();
         expect(textOf(target, '.mndw-installed__update-all')).toBe('Update all');
         expect(onUpdateAll).not.toHaveBeenCalled();
 
@@ -3800,10 +3784,12 @@ describe('InstalledPluginList', () => {
           'a plain update that is already staged',
           [offered('alpha'), withPendingUpdate(offered('bravo'))],
         ],
-      ])('shows no button for %s', (_title, items) => {
+      ])('shows no strip and no button for %s', (_title, items) => {
         const {component, target} = mountInstalledPluginList({items});
 
         expect(button(target)).toBeNull();
+        expect(target.querySelector('.mndw-installed__updates-bar')).toBeNull();
+        expect(target.querySelector('.mndw-installed__updates')).toBeNull();
 
         void unmount(component);
       });
@@ -3826,10 +3812,31 @@ describe('InstalledPluginList', () => {
         void unmount(component);
       });
 
-      it.each([
-        ['the count while updates remain', ['alpha', 'bravo', 'charlie'], '.mndw-installed__updates'],
-        ['the title when none remain', ['alpha', 'bravo'], '#mndw-installed-title'],
-      ])('hands focus to %s once the button is gone', async (_title, names, expected) => {
+      it('hands focus to the count while two updates are left', async () => {
+        const entries = new SvelteMap<string, PluginListEntry>(
+          ['alpha', 'bravo', 'charlie'].map((name) => [name, offered(name)]),
+        );
+        const onUpdateAll = vi.fn(() => {
+          entries.set('alpha', plugin({name: 'alpha', label: 'alpha', ...fromRepository, version: '1.3.0'}));
+          // The dialog closing drops the focus to the page.
+          (document.activeElement as HTMLElement | null)?.blur();
+
+          return Promise.resolve();
+        });
+        const {component, target} = mountLive(entries, {onUpdateAll});
+
+        button(target)?.focus();
+        clickIn(target, '.mndw-installed__update-all');
+
+        await vi.waitFor(() => expect(document.activeElement).toBe(target.querySelector('.mndw-installed__updates')));
+
+        void unmount(component);
+      });
+
+      // The strip is only there for two updates or more, so the button never outlives the count it stands beside.
+      it('hands focus to the title once the strip is gone', async () => {
+        const names = ['alpha', 'bravo', 'charlie'];
+        const expected = '#mndw-installed-title';
         const entries = new SvelteMap<string, PluginListEntry>(names.map((name) => [name, offered(name)]));
         const onUpdateAll = vi.fn(() => {
           for (const name of ['alpha', 'bravo']) {
@@ -3848,6 +3855,832 @@ describe('InstalledPluginList', () => {
 
         void unmount(component);
       });
+    });
+  });
+});
+
+describe('InstalledPluginList waiting and refused rows', () => {
+  const waiting = (over: Partial<PluginListEntry> = {}): PluginListEntry =>
+    plugin(
+      {name: 'wol', label: 'Wake-on-LAN', approval: 'pending', enabled: false, ...over} as Partial<PluginListEntry>,
+    );
+  const refusedOne = (over: Partial<RefusedPlugin> = {}): RefusedPlugin => ({
+    name: 'broken',
+    label: 'Broken',
+    version: '0.3.0',
+    source: 'upload',
+    approval: 'approved',
+    reason: {code: 'unsupported-version', detail: 'schema 9 is not known'},
+    ...over,
+  });
+  const service = {review: {kind: 'service'}} as Partial<PluginListEntry>;
+  const touch = (target: HTMLElement): void => {
+    target.querySelector('[data-plugin]')?.dispatchEvent(new FocusEvent('focusin', {bubbles: true}));
+  };
+  const settle = async (): Promise<void> => {
+    await tick();
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    flushSync();
+  };
+  const announcer = (target: HTMLElement): string =>
+    target.querySelector('.mndw-installed__announcer')?.textContent?.trim() ?? '';
+
+  beforeAll(() => {
+    defineMndwUi();
+  });
+
+  afterEach(() => {
+    replacePluginLoadStates([]);
+    vi.restoreAllMocks();
+
+    document.body.innerHTML = '';
+  });
+
+  describe('the rows', () => {
+    it('shows a plugin that waits for its first approval without a switch, and says so under its name', () => {
+      const {component, target} = mountInstalledPluginList({items: [waiting()]});
+      const row = rowFor(target, 'wol');
+
+      expect(row?.querySelector('.mndw-installed__toggle')).toBeNull();
+      expect(row?.querySelector('.mndw-installed__status')?.textContent?.trim().startsWith('Awaiting approval')).toBe(
+        true,
+      );
+      expect(row?.querySelector('.mndw-installed__status--warning')).not.toBeNull();
+      expect(row?.querySelector('.mndw-installed__review')?.textContent?.trim()).toBe('Review');
+
+      void unmount(component);
+    });
+
+    it('asks for the approval dialog of a waiting plugin with Review, and does not open the row', async () => {
+      const onReview = vi.fn();
+      const {component, target} = mountInstalledPluginList({items: [waiting()], onReview});
+
+      target.querySelector<HTMLElement>('.mndw-installed__review')?.click();
+      await tick();
+
+      expect(onReview).toHaveBeenCalledExactlyOnceWith('wol');
+      expect((rowFor(target, 'wol') as MndwAccordionItem | null)?.open).toBe(false);
+
+      void unmount(component);
+    });
+
+    it('draws no status wrapper under the name of a row that has nothing to say, and one for a row that has', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'alpha', label: 'Alpha'}),
+          plugin({name: 'bravo', label: 'Bravo', repositoryUpdate: {version: '1.1.0', reviewRequired: false}}),
+        ],
+      });
+
+      // The accordion keeps the room of its status part for any wrapper, so a bare row must have none.
+      expect(rowFor(target, 'alpha')?.querySelector('[slot="status"]')).toBeNull();
+      expect(rowFor(target, 'bravo')?.querySelector('[slot="status"]')?.textContent).toContain(
+        'Version 1.1.0 is available',
+      );
+
+      void unmount(component);
+    });
+
+    it('names the Review button after its plugin, so a list of them is not a list of the same word', () => {
+      const {component, target} = mountInstalledPluginList({items: [waiting()]});
+      const button = target.querySelector<HTMLElement>('.mndw-installed__review');
+      const name = target.querySelector('.mndw-installed__identity');
+
+      expect(button?.getAttribute('aria-labelledby')).toBe(`${button?.id} ${name?.id}`);
+
+      void unmount(component);
+    });
+
+    it('keeps one row for a plugin whose update waits, and its Review button asks for the dialog', async () => {
+      const onReview = vi.fn();
+      const {component, target} = mountInstalledPluginList({
+        // The repository offers the very version that is staged: the decision is the row's one action.
+        items: [
+          withPendingUpdate(plugin({
+            name: 'alpha',
+            label: 'Alpha',
+            source: 'registry',
+            repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+          } as Partial<PluginListEntry>)),
+        ],
+        onReview,
+      });
+      const row = rowFor(target, 'alpha');
+
+      expect(target.querySelectorAll('[data-plugin="alpha"]')).toHaveLength(1);
+      expect(row?.textContent).toContain('Update to 1.1.0 waiting');
+      // The staged version is the one waiting, so the row offers no second button for it.
+      expect(row?.querySelector('.mndw-installed__update')).toBeNull();
+      expect(row?.querySelector('.mndw-installed__toggle')).not.toBeNull();
+
+      row?.querySelector<HTMLElement>('.mndw-installed__review')?.click();
+      await tick();
+
+      expect(onReview).toHaveBeenCalledExactlyOnceWith('alpha');
+
+      void unmount(component);
+    });
+
+    it('tells both when another version is on offer beside the staged one', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          withPendingUpdate(plugin({
+            name: 'alpha',
+            label: 'Alpha',
+            source: 'registry',
+            repositoryUpdate: {version: '1.2.0', reviewRequired: false},
+          } as Partial<PluginListEntry>)),
+        ],
+      });
+      const row = rowFor(target, 'alpha');
+
+      expect(row?.textContent).toContain('Update to 1.1.0 waiting');
+      expect(row?.textContent).toContain('Version 1.2.0 is available');
+      expect(row?.querySelector('.mndw-installed__update')).not.toBeNull();
+
+      void unmount(component);
+    });
+
+    it('shows a refused plugin with its reason in the failure tone, and the details when it is open', async () => {
+      const {component, target} = mountInstalledPluginList({items: [], refused: [refusedOne()]});
+      const row = rowFor(target, 'broken');
+
+      expect(row?.querySelector('.mndw-installed__status--failed')?.textContent?.trim()).toBe(
+        'The manifest is written for another version of mndw.',
+      );
+      expect(row?.querySelector('.mndw-installed__toggle')).toBeNull();
+
+      await expandRows(target);
+
+      expect(row?.querySelector('.mndw-installed__id')?.textContent?.trim()).toBe('broken · 0.3.0');
+      expect(row?.querySelector('.mndw-installed__detail')?.textContent?.trim()).toBe('schema 9 is not known');
+      expect(row?.textContent).toContain('Delete such a plugin and install a version that suits.');
+
+      void unmount(component);
+    });
+
+    it('says "invalid" for a manifest error and names a refused plugin by its id when it has no label', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [],
+        refused: [refusedOne({label: undefined, version: undefined, reason: {code: 'invalid'}})],
+      });
+      const row = rowFor(target, 'broken');
+
+      expect(row?.querySelector('.mndw-installed__identity')?.textContent?.trim()).toBe('broken');
+      expect(row?.querySelector('.mndw-installed__status--failed')?.textContent?.trim()).toBe(
+        'The manifest has an error or something this mndw does not accept.',
+      );
+
+      void unmount(component);
+    });
+
+    it('deletes a refused plugin after a confirmation that starts with the data box ticked', async () => {
+      const onRequestConfirm = vi.fn();
+      const onDeleteRefused = vi.fn();
+      const {component, target} = mountInstalledPluginList({
+        items: [],
+        refused: [refusedOne()],
+        confirmingName: 'broken',
+        onRequestConfirm,
+        onDeleteRefused,
+      });
+
+      await expandRows(target);
+
+      const confirmation = target.querySelector('.mndw-installed__confirmation');
+      const data = confirmation?.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+
+      expect(confirmation?.textContent).toContain('Broken');
+      // An approved plugin ran once, so the device keeps what it set up.
+      expect(confirmation?.textContent).toContain('The plugin will not undo its device settings.');
+      expect(data?.checked).toBe(true);
+
+      confirmation?.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      expect(onDeleteRefused).toHaveBeenCalledExactlyOnceWith('broken', true);
+
+      void unmount(component);
+    });
+
+    it('does not mention device settings for a refused plugin that was never approved', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [],
+        refused: [refusedOne({approval: 'pending'})],
+        confirmingName: 'broken',
+      });
+
+      await expandRows(target);
+
+      expect(target.querySelector('.mndw-installed__confirmation')?.textContent).not.toContain('device settings');
+
+      void unmount(component);
+    });
+
+    it('asks for the confirmation from the open row and closes it on Cancel', async () => {
+      const onRequestConfirm = vi.fn();
+      const {component, target} = mountInstalledPluginList({items: [], refused: [refusedOne()], onRequestConfirm});
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+
+      expect(onRequestConfirm).toHaveBeenCalledExactlyOnceWith('broken');
+
+      void unmount(component);
+
+      const onCancelConfirm = vi.fn();
+      const open = mountInstalledPluginList({
+        items: [],
+        refused: [refusedOne()],
+        confirmingName: 'broken',
+        onCancelConfirm,
+      });
+
+      await expandRows(open.target);
+      open.target.querySelector<HTMLElement>('.mndw-installed__cancel')?.click();
+
+      expect(onCancelConfirm).toHaveBeenCalledOnce();
+
+      void unmount(open.component);
+    });
+
+    it('puts Review where Update stands: in the header on a computer, at the end of the line under the name on a phone', () => {
+      const staged = (): PluginListEntry => withPendingUpdate(plugin({name: 'alpha', label: 'Alpha'}));
+      const computer = mountInstalledPluginList({items: [waiting(), staged()]});
+
+      for (const name of ['wol', 'alpha']) {
+        const row = rowFor(computer.target, name);
+
+        expect(row?.querySelectorAll('.mndw-installed__review')).toHaveLength(1);
+        expect(row?.querySelector('[slot="actions"] .mndw-installed__review')).not.toBeNull();
+      }
+
+      void unmount(computer.component);
+
+      mockMobileQuery(true);
+
+      const phone = mountInstalledPluginList({items: [waiting(), staged()]});
+
+      for (const name of ['wol', 'alpha']) {
+        const row = rowFor(phone.target, name);
+
+        expect(row?.querySelectorAll('.mndw-installed__review')).toHaveLength(1);
+        expect(row?.querySelector('[slot="actions"] .mndw-installed__review')).toBeNull();
+        expect(
+          row?.querySelector(
+            '.mndw-installed__update-line .mndw-installed__update-actions-line .mndw-installed__review',
+          ),
+        )
+          .not.toBeNull();
+      }
+
+      void unmount(phone.component);
+    });
+
+    it('puts Review and Update side by side when a row has both, Review first', () => {
+      const both = (): PluginListEntry =>
+        withPendingUpdate(plugin({
+          name: 'alpha',
+          label: 'Alpha',
+          source: 'registry',
+          repositoryUpdate: {version: '1.2.0', reviewRequired: false},
+        } as Partial<PluginListEntry>));
+      const classesOf = (target: HTMLElement, selector: string): string[] =>
+        Array.from(rowFor(target, 'alpha')?.querySelectorAll(selector) ?? [], (element) => element.className);
+      const computer = mountInstalledPluginList({items: [both()]});
+      const header = classesOf(
+        computer.target,
+        '[slot="actions"] > .mndw-installed__review, [slot="actions"] > .mndw-installed__update',
+      );
+
+      expect(header).toHaveLength(2);
+      expect(header[0]).toContain('mndw-installed__review');
+      expect(header[1]).toContain('mndw-installed__update');
+
+      void unmount(computer.component);
+
+      mockMobileQuery(true);
+
+      const phone = mountInstalledPluginList({items: [both()]});
+      const line = classesOf(phone.target, '.mndw-installed__update-actions-line > *');
+
+      expect(line).toHaveLength(2);
+      expect(line[0]).toContain('mndw-installed__review');
+      expect(line[1]).toContain('mndw-installed__update');
+
+      void unmount(phone.component);
+    });
+
+    it('does not let Review be pressed while the row is busy with its decision', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [waiting()],
+        rowStateFor: () => ({state: 'working', message: '', operation: {kind: 'approve'}}),
+      });
+
+      expect(target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__review')?.disabled).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('offers nothing but the decision in the open row of a plugin that waits for its first approval', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [waiting({capabilities: ['persistent-rci-session:write']} as Partial<PluginListEntry>)],
+        capabilityVisible: true,
+        capabilityAvailable: true,
+      });
+
+      await expandRows(target);
+
+      const row = rowFor(target, 'wol');
+
+      expect(row?.querySelector('.mndw-installed__details')).not.toBeNull();
+      expect(row?.querySelector('.mndw-installed__delete')).toBeNull();
+      expect(row?.querySelector('.mndw-installed__capability-switch')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('shows the size of a staged update beside its versions in the open row', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [withPendingUpdate(plugin({name: 'alpha', label: 'Alpha'}))],
+      });
+
+      await expandRows(target);
+
+      expect(
+        rowFor(target, 'alpha')?.querySelector('.mndw-installed__staged')?.textContent?.replace(/\s+/gu, ' ').trim(),
+      ).toMatch(/^1\.0\.0 → 1\.1\.0 · \d+(\.\d)? (KB|MB)$/u);
+
+      void unmount(component);
+    });
+
+    it('says a failed decision with an alert in the row, whichever kind of row it is', () => {
+      const failed = {state: 'error', message: 'Approval failed', operation: {kind: 'approve'}} as const;
+      const {component, target} = mountInstalledPluginList({
+        items: [waiting()],
+        refused: [refusedOne()],
+        rowStateFor: () => failed,
+      });
+
+      for (const name of ['wol', 'broken']) {
+        expect(rowFor(target, name)?.querySelector('[role="alert"]')?.textContent).toContain('Approval failed');
+      }
+
+      void unmount(component);
+    });
+
+    it('locks the delete of a refused plugin while its row is busy', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [],
+        refused: [refusedOne()],
+        confirmingName: 'broken',
+        rowStateFor: () => ({state: 'working', message: '', operation: {kind: 'delete'}}),
+      });
+
+      await expandRows(target);
+
+      expect(target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__confirm')?.disabled).toBe(true);
+      expect(target.querySelector<HTMLElement & {disabled: boolean}>('.mndw-installed__cancel')?.disabled).toBe(true);
+
+      void unmount(component);
+    });
+
+    it('starts every confirmation of a refused delete with the data box ticked again', async () => {
+      const asked = new SvelteMap<string, string | null>();
+      const {component, target} = mountInstalledPluginList({
+        items: [],
+        refused: [refusedOne()],
+        get confirmingName(): string | null {
+          return asked.get('name') ?? null;
+        },
+        onRequestConfirm: (name: string) => asked.set('name', name),
+        onCancelConfirm: () => asked.set('name', null),
+      });
+      const box = (): (HTMLElement & {checked: boolean}) | null =>
+        target.querySelector<HTMLElement & {checked: boolean}>('.mndw-installed__delete-data');
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      await settle();
+      box()?.click();
+      flushSync();
+
+      expect(box()?.checked).toBe(false);
+
+      target.querySelector<HTMLElement>('.mndw-installed__cancel')?.click();
+      await settle();
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      await settle();
+
+      expect(box()?.checked).toBe(true);
+
+      void unmount(component);
+    });
+  });
+
+  describe('the order', () => {
+    it('puts what waits for a decision, what is refused and what fails first, then updates, then the rest', () => {
+      const failing = plugin({
+        name: 'yankee',
+        label: 'Yankee',
+        ...service,
+        runtime: runtimeStatusForTest('unavailable', {reason: 'failed'}),
+      } as Partial<PluginListEntry>);
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'alpha', label: 'Alpha'}),
+          plugin({name: 'xray', label: 'X-ray', repositoryUpdate: {version: '1.1.0', reviewRequired: false}}),
+          failing,
+          waiting({name: 'whiskey', label: 'Whiskey'}),
+          withPendingUpdate(plugin({name: 'delta', label: 'Delta'})),
+        ],
+        refused: [refusedOne({name: 'zulu', label: 'Zulu'})],
+      });
+
+      expect(shownLabels(target)).toEqual(['Delta', 'Whiskey', 'Yankee', 'Zulu', 'X-ray', 'Alpha']);
+
+      void unmount(component);
+    });
+
+    it.each(
+      [
+        ['a backend that stopped', {...service, runtime: runtimeStatusForTest('unavailable')}],
+        ['a backend restarting after a failure', {...service,
+          runtime: runtimeStatusForTest('unavailable', {reason: 'backoff'})}],
+        ['an incompatible backend', {...service, runtime: runtimeStatusForTest('incompatible', {compatible: false})}],
+        ['a version withdrawn for security', {source: 'registry', withdrawn: {reason: 'Leaks tokens', security: true}}],
+      ] as const,
+    )('counts %s as a failure', (_title, over) => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'alpha', label: 'Alpha'}),
+          plugin({name: 'zulu', label: 'Zulu', ...over} as Partial<PluginListEntry>),
+        ],
+      });
+
+      expect(shownLabels(target)).toEqual(['Zulu', 'Alpha']);
+
+      void unmount(component);
+    });
+
+    it.each(
+      [
+        ['a backend that is starting', {...service, runtime: runtimeStatusForTest('starting')}],
+        ['a backend in maintenance', {...service, runtime: runtimeStatusForTest('maintenance')}],
+        ['a version withdrawn for another reason', {source: 'registry',
+          withdrawn: {reason: 'Too slow', security: false}}],
+      ] as const,
+    )('does not count %s as a failure', (_title, over) => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          plugin({name: 'alpha', label: 'Alpha'}),
+          plugin({name: 'zulu', label: 'Zulu', ...over} as Partial<PluginListEntry>),
+        ],
+      });
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Zulu']);
+
+      void unmount(component);
+    });
+
+    it('puts a waiting plugin that arrives first while nobody has touched the list', async () => {
+      const {component, target, entries} = mountLiveList([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      entries.set('wol', waiting({label: 'Zulu waiting'}));
+      await settle();
+
+      expect(shownLabels(target)).toEqual(['Zulu waiting', 'Alpha', 'Bravo']);
+
+      void unmount(component);
+    });
+
+    it.each<[string, (target: HTMLElement) => void | Promise<void>]>([
+      ['a focus in the list', (target) => touch(target)],
+      ['an open row', (target) => expandRows(target)],
+    ])('leaves a waiting plugin that arrives in its place after %s, and the live region says it', async (
+      _title,
+      act,
+    ) => {
+      const {component, target, entries} = mountLiveList([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      await act(target);
+      entries.set('wol', waiting({label: 'Zulu waiting'}));
+      await settle();
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo', 'Zulu waiting']);
+      expect(announcer(target)).toBe('Zulu waiting: Awaiting approval');
+
+      void unmount(component);
+    });
+
+    it('keeps the place of an existing row that gains an update, and the live region says it', async () => {
+      const {component, target, entries} = mountLiveList([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      // Nobody touched the list, yet an existing row keeps its place: the region is what tells.
+      entries.set(
+        'bravo',
+        plugin({name: 'bravo', label: 'Bravo', repositoryUpdate: {version: '1.1.0', reviewRequired: false}}),
+      );
+      await settle();
+
+      expect(shownLabels(target)).toEqual(['Alpha', 'Bravo']);
+      expect(announcer(target)).toBe('Bravo: Version 1.1.0 is available');
+
+      void unmount(component);
+    });
+
+    it('places a refused plugin that arrives first only while nobody has touched the list', async () => {
+      const {component, target, refused} = mountLiveList([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      refused.set('zulu', refusedOne({name: 'zulu', label: 'Zulu'}));
+      await settle();
+
+      expect(shownLabels(target)).toEqual(['Zulu', 'Alpha', 'Bravo']);
+
+      void unmount(component);
+
+      const touched = mountLiveList([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      touch(touched.target);
+      touched.refused.set('zulu', refusedOne({name: 'zulu', label: 'Zulu'}));
+      await settle();
+
+      expect(shownLabels(touched.target)).toEqual(['Alpha', 'Bravo', 'Zulu']);
+
+      void unmount(touched.component);
+    });
+  });
+
+  describe('the live region', () => {
+    it('is in the page before it has anything to say, also for an empty list', () => {
+      const {component, target} = mountInstalledPluginList({items: []});
+      const region = target.querySelector('.mndw-installed__announcer');
+
+      expect(region?.getAttribute('role')).toBe('status');
+      expect(region?.textContent).toBe('');
+
+      void unmount(component);
+    });
+
+    it('says nothing about what the page opened with', async () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [
+          waiting(),
+          withPendingUpdate(plugin({name: 'alpha', label: 'Alpha'})),
+          plugin({name: 'bravo', label: 'Bravo', repositoryUpdate: {version: '1.1.0', reviewRequired: false}}),
+        ],
+      });
+
+      await settle();
+
+      expect(announcer(target)).toBe('');
+
+      void unmount(component);
+    });
+
+    it('says which plugin is waiting for approval when one arrives', async () => {
+      const {component, target, entries} = mountLiveList([plugin({name: 'alpha', label: 'Alpha'})]);
+
+      entries.set('wol', waiting());
+      await settle();
+
+      expect(announcer(target)).toBe('Wake-on-LAN: Awaiting approval');
+
+      void unmount(component);
+    });
+
+    it('says which update is on offer, and which waits for a decision, when one arrives', async () => {
+      const {component, target, entries} = mountLiveList([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      entries.set(
+        'alpha',
+        plugin({name: 'alpha', label: 'Alpha', repositoryUpdate: {version: '1.1.0', reviewRequired: false}}),
+      );
+      await settle();
+
+      expect(announcer(target)).toBe('Alpha: Version 1.1.0 is available');
+
+      entries.set('bravo', withPendingUpdate(plugin({name: 'bravo', label: 'Bravo'})));
+      await settle();
+
+      expect(announcer(target)).toBe('Bravo: Update to 1.1.0 waiting');
+
+      void unmount(component);
+    });
+
+    it('says the same arrival once, however often the list is read again', async () => {
+      const {component, target, entries} = mountLiveList([plugin({name: 'alpha', label: 'Alpha'})]);
+      const withUpdate = plugin({
+        name: 'alpha',
+        label: 'Alpha',
+        repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+      });
+
+      entries.set('alpha', withUpdate);
+      await settle();
+      expect(announcer(target)).toBe('Alpha: Version 1.1.0 is available');
+
+      // The same list read again: a fresh object, the same update. The region is emptied by hand to see a new text.
+      const region = target.querySelector('.mndw-installed__announcer');
+
+      if (region !== null) {
+        region.textContent = '';
+      }
+
+      entries.set('alpha', {...withUpdate});
+      await settle();
+
+      expect(announcer(target)).toBe('');
+
+      void unmount(component);
+    });
+
+    it('speaks again when the same thing comes back after it was gone', async () => {
+      const {component, target, entries} = mountLiveList([plugin({name: 'alpha', label: 'Alpha'})]);
+      const withUpdate = plugin({
+        name: 'alpha',
+        label: 'Alpha',
+        repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+      });
+
+      entries.set('alpha', withUpdate);
+      await settle();
+      entries.set('alpha', plugin({name: 'alpha', label: 'Alpha'}));
+      await settle();
+      entries.set('alpha', withUpdate);
+      await settle();
+
+      expect(announcer(target)).toBe('Alpha: Version 1.1.0 is available');
+
+      void unmount(component);
+    });
+
+    it('says the count of the updates on offer, as the strip does, when two or more arrive together', async () => {
+      const offer = (name: string, label: string): PluginListEntry =>
+        plugin({name, label, repositoryUpdate: {version: '1.1.0', reviewRequired: false}});
+      const {component, target, entries} = mountLiveList([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+        plugin({name: 'charlie', label: 'Charlie'}),
+      ]);
+
+      entries.set('alpha', offer('alpha', 'Alpha'));
+      entries.set('bravo', offer('bravo', 'Bravo'));
+      entries.set('charlie', offer('charlie', 'Charlie'));
+      await settle();
+
+      expect(announcer(target)).toBe('Updates: 3');
+
+      void unmount(component);
+    });
+
+    it('names what waits for a decision even when it comes with many offers', async () => {
+      const offer = (name: string, label: string): PluginListEntry =>
+        plugin({name, label, repositoryUpdate: {version: '1.1.0', reviewRequired: false}});
+      const {component, target, entries} = mountLiveList([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      entries.set('alpha', offer('alpha', 'Alpha'));
+      entries.set('bravo', offer('bravo', 'Bravo'));
+      entries.set('wol', waiting());
+      await settle();
+
+      expect(announcer(target)).toBe('Wake-on-LAN: Awaiting approval. Updates: 2');
+
+      void unmount(component);
+    });
+
+    it('says a staged update once when the repository offers the very same version', async () => {
+      const {component, target, entries} = mountLiveList([plugin({name: 'alpha', label: 'Alpha'})]);
+
+      entries.set(
+        'alpha',
+        withPendingUpdate(plugin({
+          name: 'alpha',
+          label: 'Alpha',
+          source: 'registry',
+          repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+        } as Partial<PluginListEntry>)),
+      );
+      await settle();
+
+      expect(announcer(target)).toBe('Alpha: Update to 1.1.0 waiting');
+
+      void unmount(component);
+    });
+
+    it('puts the words in again after a thing came back, with the region emptied in between', async () => {
+      const {component, target, entries} = mountLiveList([plugin({name: 'alpha', label: 'Alpha'})]);
+      const region = target.querySelector('.mndw-installed__announcer');
+      const seen: string[] = [region?.textContent ?? ''];
+      const observer = new MutationObserver((records) => {
+        for (const record of records) {
+          seen.push(record.target.textContent ?? '');
+        }
+      });
+      const withUpdate = plugin({
+        name: 'alpha',
+        label: 'Alpha',
+        repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+      });
+
+      if (region !== null) {
+        observer.observe(region, {subtree: true, characterData: true, childList: true});
+      }
+
+      entries.set('alpha', withUpdate);
+      await settle();
+      entries.set('alpha', plugin({name: 'alpha', label: 'Alpha'}));
+      await settle();
+      entries.set('alpha', {...withUpdate});
+      await settle();
+      observer.disconnect();
+
+      // The same words twice, with nothing between them, would be spoken once.
+      expect(seen.filter((text, index) => index === 0 || text !== seen[index - 1])).toEqual([
+        '',
+        'Alpha: Version 1.1.0 is available',
+        '',
+        'Alpha: Version 1.1.0 is available',
+      ]);
+
+      void unmount(component);
+    });
+
+    it('gives a name that left and came back a new place by its new state', async () => {
+      const {component, target, entries} = mountLiveList([
+        plugin({name: 'alpha', label: 'Alpha'}),
+        plugin({name: 'bravo', label: 'Bravo'}),
+      ]);
+
+      entries.delete('bravo');
+      await settle();
+      entries.set(
+        'bravo',
+        plugin({
+          name: 'bravo',
+          label: 'Bravo',
+          repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+        }),
+      );
+      await settle();
+
+      expect(shownLabels(target)).toEqual(['Bravo', 'Alpha']);
+
+      void unmount(component);
+    });
+
+    it('speaks in the current language', async () => {
+      await setLocale('ru');
+
+      try {
+        const {component, target, entries} = mountLiveList([plugin({name: 'alpha', label: 'Alpha'})]);
+
+        entries.set('wol', waiting());
+        await settle();
+
+        expect(announcer(target)).toBe('Wake-on-LAN: Ожидает подтверждения');
+
+        void unmount(component);
+      } finally {
+        await setLocale('en');
+      }
+    });
+  });
+
+  describe('the search', () => {
+    it('counts the refused and waiting rows too, and finds a refused plugin by its label', () => {
+      const {component, target} = mountInstalledPluginList({
+        items: [...crowd(18), waiting()],
+        refused: [refusedOne(), refusedOne({name: 'second', label: 'Second'})],
+      });
+
+      expect(target.querySelector('.mndw-installed__search')).not.toBeNull();
+
+      search(target, 'broken');
+
+      expect(shownLabels(target)).toEqual(['Broken']);
+
+      void unmount(component);
     });
   });
 });

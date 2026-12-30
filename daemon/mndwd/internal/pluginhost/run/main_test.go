@@ -171,6 +171,48 @@ func TestMainWithAcceptsGuestMode(t *testing.T) {
 	}
 }
 
+func TestNativeGuestUsesHistorySocketFromEnvironment(t *testing.T) {
+	dir := shortRunDir(t)
+	historySocket := filepath.Join(dir, "history.sock")
+	listener, err := net.Listen("unix", historySocket)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	server := &http.Server{Handler: http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path != "/v1/status" {
+			http.NotFound(writer, request)
+
+			return
+		}
+
+		writer.Header().Set("Content-Type", "application/json")
+
+		_, _ = io.WriteString(writer, `{"enabled":true}`)
+	})}
+
+	t.Cleanup(func() { _ = server.Close() })
+
+	go func() { _ = server.Serve(listener) }()
+
+	eventPath := filepath.Join(dir, "events.jsonl")
+	script, err := json.Marshal(map[string]any{"historyStatusCall": true, "eventFile": eventPath})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	declarations := `{"hostServices":{"history":1},"history":[{"id":"wan","kind":"gauge","step":"1m","fields":[{"name":"up","unit":"ratio"}]}]}`
+	args, environment := guestTestArgs(t, dir, string(script), declarations)
+	environment[services.HistorySocketEnv] = historySocket
+	_ = startMainForTest(t, args, environment)
+
+	result := waitForTestGuestHistoryResult(t, eventPath)
+
+	if !strings.Contains(result, `"frameType":"ok"`) || !strings.Contains(result, `"payload":"{\"enabled\":true}"`) {
+		t.Fatalf("native guest history result = %s; MNDW_HISTORY_SOCKET was %q", result, historySocket)
+	}
+}
+
 func TestGuestEnvironmentIsExplicit(t *testing.T) {
 	t.Setenv("GOMEMLIMIT", "128MiB")
 
@@ -1696,6 +1738,37 @@ func waitForTestProcessStartResult(t *testing.T, path string) string {
 		select {
 		case <-deadline.C:
 			t.Fatalf("process start result not found in %q; events=%s", path, events)
+		case <-ticker.C:
+		}
+	}
+}
+
+func waitForTestGuestHistoryResult(t *testing.T, path string) string {
+	t.Helper()
+
+	deadline := time.NewTimer(2 * time.Second)
+	ticker := time.NewTicker(5 * time.Millisecond)
+
+	defer deadline.Stop()
+
+	defer ticker.Stop()
+
+	var events string
+
+	for {
+		if data, err := os.ReadFile(path); err == nil {
+			events = string(data)
+
+			for _, line := range strings.Split(strings.TrimSpace(events), "\n") {
+				if strings.Contains(line, `"type":"history.result"`) {
+					return line
+				}
+			}
+		}
+
+		select {
+		case <-deadline.C:
+			t.Fatalf("native guest history result not found in %q; events=%s", path, events)
 		case <-ticker.C:
 		}
 	}

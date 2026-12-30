@@ -5,6 +5,7 @@ import {flushSync, mount, unmount} from 'svelte';
 import {type HostServices, createHostServices} from '../../host-services.js';
 import {createHostServicesContext} from '../../host-services-context.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
+import type {MgmtClient} from '../../services/mgmt-client.js';
 import {ToastStore} from '../../services/toast/toast.svelte.js';
 import {createTestLocaleController} from '../../testing/test-locale.js';
 import {
@@ -21,6 +22,7 @@ const testController = vi.fn<(token: string) => Promise<ControllerTestResult>>()
 const recheckController = vi.fn<() => Promise<ControllerTestResult>>();
 const getTelemetry = vi.fn<() => Promise<{enabled: boolean}>>();
 const setTelemetry = vi.fn<(enabled: boolean) => Promise<void>>();
+const getHistoryStorage = vi.fn<MgmtClient['getHistoryStorage']>();
 const reportTelemetryGathering = vi.fn<(enabled: boolean) => void>();
 const telemetryGatheringListeners = new Set<() => void>();
 let telemetryGatheringEnabled: boolean | null = null;
@@ -68,7 +70,7 @@ function createServices(): HostServices {
   return {
     ...services,
     locale: localeServices.locale,
-    mgmtClient: {...services.mgmtClient, getTelemetry, setTelemetry},
+    mgmtClient: {...services.mgmtClient, getTelemetry, setTelemetry, getHistoryStorage},
     telemetryGathering: {
       ...services.telemetryGathering,
       get: getTelemetryGathering,
@@ -141,6 +143,8 @@ beforeEach(() => {
   onCapabilityStateChange.mockReset();
   getTelemetry.mockReset().mockResolvedValue({enabled: false});
   setTelemetry.mockReset().mockResolvedValue(undefined);
+  getHistoryStorage.mockReset().mockResolvedValue({limitBytes: 16 * 1024 * 1024, usedBytes: 0, down: false, full: false,
+    plugins: []});
   reportTelemetryGathering.mockReset();
   telemetryGatheringListeners.clear();
 
@@ -206,6 +210,31 @@ describe('GeneralSettings telemetry section', () => {
     expect(target.querySelector<HTMLAnchorElement>('#mndw-telemetry a')?.classList.contains('mndw-link')).toBe(true);
     expect(scrollIntoView).toHaveBeenCalledOnce();
     expect(document.activeElement).toBe(routerAccessSection);
+  });
+
+  it('shows the history storage under telemetry, and says history needs telemetry once telemetry is known to be off', async () => {
+    getTelemetry.mockResolvedValue({enabled: false});
+
+    render();
+
+    const telemetrySection = target.querySelector<HTMLElement>('#mndw-telemetry');
+
+    await vi.waitFor(() => expect(telemetrySection?.textContent).toContain('History needs background telemetry.'));
+    await vi.waitFor(() => expect(telemetrySection?.querySelector('mndw-select')).not.toBeNull());
+  });
+
+  it('knows the telemetry choice once it is saved, also when the first read failed', async () => {
+    getCapability.mockResolvedValueOnce(enabledCapability);
+    getTelemetry.mockRejectedValueOnce(new Error('unreachable'));
+
+    render();
+
+    await vi.waitFor(() => expect(target.textContent).toContain(hostT('settings.telemetry-error')));
+    changeTelemetry(true);
+    await vi.waitFor(() => expect(setTelemetry).toHaveBeenCalledWith(true));
+    changeTelemetry(false);
+    await vi.waitFor(() => expect(setTelemetry).toHaveBeenCalledWith(false));
+    await vi.waitFor(() => expect(target.textContent).toContain('History needs background telemetry.'));
   });
 
   it('puts language in Interface and keeps Device to device facts', () => {

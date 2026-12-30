@@ -1,19 +1,7 @@
-export type PluginStateFilter = 'all' | 'enabled' | 'disabled' | 'attention';
-
 export interface PluginFilterRow {
   id: string;
   label: string;
   description: string | undefined;
-  enabled: boolean;
-  /** The row marker and the Needs attention filter; never an order key. */
-  attention: boolean;
-}
-
-export interface PluginFilterCounts {
-  all: number;
-  enabled: number;
-  disabled: number;
-  attention: number;
 }
 
 export function matchesQuery(row: PluginFilterRow, query: string): boolean {
@@ -24,31 +12,6 @@ export function matchesQuery(row: PluginFilterRow, query: string): boolean {
   }
 
   return [row.label, row.description ?? '', row.id].some((field) => field.toLowerCase().includes(needle));
-}
-
-export function matchesState(row: PluginFilterRow, state: PluginStateFilter): boolean {
-  switch (state) {
-    case 'all':
-      return true;
-    case 'enabled':
-      return row.enabled;
-    case 'disabled':
-      return !row.enabled;
-    case 'attention':
-      return row.attention;
-  }
-}
-
-/** Counts follow the search: each state shows how many rows it would list for the current query. */
-export function countByState(rows: readonly PluginFilterRow[], query: string): PluginFilterCounts {
-  const searched = rows.filter((row) => matchesQuery(row, query));
-
-  return {
-    all: searched.length,
-    enabled: searched.filter((row) => row.enabled).length,
-    disabled: searched.filter((row) => !row.enabled).length,
-    attention: searched.filter((row) => row.attention).length,
-  };
 }
 
 /** The displayed (localized) label, then the id so the order is stable. */

@@ -22,8 +22,10 @@ const removedNames = [
 ];
 // Names that need more than a substring match. The frontend SDK's `hostInfo` context property is gone, but the Nim
 // backend SDK's `backend.hostInfo()` call is current: any `hostInfo` other than that exact call is the removed name.
+// The same goes for `events.subscribe`: the frontend call is gone, the Lua backend's `mndw.events.subscribe` is current.
 const removedNamePatterns: Partial<Record<string, RegExp>> = {
-  hostInfo: /(?<!backend\.)hostInfo|hostInfo(?!\(\))/,
+  'hostInfo': /(?<!backend\.)hostInfo|hostInfo(?!\(\))/,
+  'events.subscribe': /(?<!mndw\.)events\.subscribe/,
 };
 
 function contributorSection(markdown: string): string {

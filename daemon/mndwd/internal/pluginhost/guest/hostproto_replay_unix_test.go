@@ -84,8 +84,10 @@ func TestHostProtocolFixtures(t *testing.T) {
 // replayScenario is what the browser, the services and the clock do around one transcript. The transcript
 // itself says what the guest sends and what the host must answer.
 type replayScenario struct {
-	routes    []manifest.BackendRoute
-	fakeClock bool
+	routes            []manifest.BackendRoute
+	fakeClock         bool
+	events            bool
+	eventCapabilities []string
 	// pingAfter shortens the liveness quiet time of the transcript that needs the host's ping.
 	pingAfter time.Duration
 	storage   bool
@@ -183,6 +185,28 @@ func startReplay(t *testing.T, fixture *protoFixture, scenario replayScenario) *
 	if scenario.fakeClock {
 		r.clock = testhost.NewClock()
 		hostConfig.Clock = r.clock
+	}
+
+	if scenario.events {
+		if r.clock == nil {
+			t.Fatal("events replay needs a fake clock")
+		}
+
+		eventScenarioPath := filepath.Join(directory, "events.json")
+		eventScenario := `{"ring":[{"id":"01J5KZ00000000000000000000","ts":1725552000123,"topic":"wan.connected","source":"hook","payload":{"interface":"ppp0","address":"192.0.2.1","mask":"255.255.255.0","gateway":"192.0.2.254"}},{"id":"01J5KZ00000000000000000001","ts":1725552001123,"topic":"wan.connected","source":"hook","payload":{"interface":"ppp0","address":"192.0.2.1","mask":"255.255.255.0","gateway":"192.0.2.254","future":true}}]}`
+
+		if err := os.WriteFile(eventScenarioPath, []byte(eventScenario), 0o644); err != nil {
+			t.Fatal(err)
+		}
+
+		events, err := testhost.NewEvents("traceroute-nim", scenario.eventCapabilities, eventScenarioPath, r.clock)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		config.Events = events
+
+		r.keepOpen(func() { _ = events.Close() })
 	}
 
 	if scenario.program != nil {
@@ -594,6 +618,12 @@ func (r *replay) finish() {
 	}
 
 	r.tasks.Wait()
+
+	if r.guest.config.History != nil {
+		if err := r.guest.config.History.Close(); err != nil {
+			t.Errorf("close replay history: %v", err)
+		}
+	}
 
 	failure := r.guest.Err()
 

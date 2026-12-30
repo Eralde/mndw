@@ -1,0 +1,38 @@
+{
+  "manifestVersion": 1,
+  "name": "history-keyed-gauge",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-keyed-gauge",
+  "entry": "index.js",
+  "route": "/history-keyed-gauge",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ],
+        "keyed": true
+      }
+    ]
+  }
+}

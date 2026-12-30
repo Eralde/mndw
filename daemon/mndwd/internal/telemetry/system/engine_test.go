@@ -49,8 +49,8 @@ func TestUnanchoredTicksWriteBootSlotsToPending(t *testing.T) {
 
 	view := views.last(t)
 
-	if view.Anchored || view.ReplayPending {
-		t.Fatalf("view = {Anchored:%t ReplayPending:%t}, want both false", view.Anchored, view.ReplayPending)
+	if view.Anchored || view.ClockOffsetMs != 0 || view.ReplayPending {
+		t.Fatalf("view = {Anchored:%t ClockOffsetMs:%d ReplayPending:%t}, want unanchored zero offset", view.Anchored, view.ClockOffsetMs, view.ReplayPending)
 	}
 
 	if source.calls() != 4 {
@@ -104,8 +104,14 @@ func TestPendingCreatedLazily(t *testing.T) {
 
 	t.Cleanup(func() { _ = engine.Stop(context.Background()) })
 
-	if !views.last(t).Anchored {
+	view := views.last(t)
+
+	if !view.Anchored {
 		t.Fatal("valid startup evidence did not anchor the engine")
+	}
+
+	if view.ClockOffsetMs != timekeeper.DefaultConfig().MinValidUTC.UnixMilli() {
+		t.Fatalf("ClockOffsetMs = %d, want accepted offset %d", view.ClockOffsetMs, timekeeper.DefaultConfig().MinValidUTC.UnixMilli())
 	}
 
 	ensureAbsent(t, fsys, pendingPath(testBootA))

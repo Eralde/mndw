@@ -54,14 +54,21 @@ A part with nothing in it is left out.
   plugin you need breaks, add the line `MNDW_CSP=report` to `/opt/etc/mndw.conf` and restart mndw
   (`/opt/etc/init.d/S70mndwd restart`): scripts are then only reported, in the diagnostics file. `MNDW_CSP=off` turns
   the protection off completely, including the one that stops other sites from showing mndw in a frame.
-- Settings → Plugins shows the full-access warning once, above the upload and catalog blocks, and the catalog's
-  Install button no longer moves while the plugin downloads.
+- The full-access warning stands only in the dialog that approves a plugin, no longer on the page Settings → Plugins.
+  The catalog's Install button no longer moves while the plugin downloads.
 - An uploaded plugin archive that matches one in the active plugin repository is now recorded as coming from that
   repository, with its author, so its later repository updates follow the same rules.
-- Settings → Plugins shows **Update to {version}** on an installed plugin that has a newer version in the plugin
-  repository, and the number of such updates above the list. If the repository withdrew the installed version, the
-  plugin's row says so and why (marked when the reason is security) and offers the update, if there is one, or to
-  disable the plugin.
+- The plugin list in Settings → Plugins is shorter: a row shows the name, the switch and what needs your attention. The
+  version, the state and the other details are in the opened row. When you open the page, plugins that failed to load
+  come first, then those with an update. The filter by state is gone; the search appears when you have more than 20
+  plugins.
+- Plugins that wait for your approval, and plugins this mndw cannot run, are now rows at the top of the plugin list
+  instead of separate blocks. **Review** opens the same dialog as an installation. The dialog closes and says why when
+  the plugin was replaced or decided in the meantime, for example in another tab, so you never approve a file you did
+  not see.
+- A plugin that has a newer version in the plugin repository shows that version and an **Update** button in its row. If
+  the repository withdrew the installed version, the row says so and why (marked when the reason is security) and offers
+  the update, if there is one, or to disable the plugin.
 - When you delete a plugin, its backend now has up to 20 seconds to undo the device settings it changed. If that fails or
   takes too long, the plugin is still deleted and mndw asks you to check the settings. If you keep the plugin's data, its
   device settings stay too.
@@ -102,6 +109,15 @@ A part with nothing in it is left out.
   out. Deleting a plugin together with its data now also removes its settings from the device.
 - Live updates come back by themselves after the connection to mndw drops, for example when mndw restarts or the
   device reboots. Before, an open page got no more live updates until it was reloaded.
+- Plugins can keep a history on the device: numbers and events recorded over time, which their pages draw as charts.
+  It is recorded only while Settings → General → Background telemetry is on, and that is off until you turn it on.
+  The same place shows how much space the history of plugins uses, in all and per plugin, and lets you choose its
+  size limit: 4, 8, 16 (the default), 32, 64, 128 or 256 MB. A choice is saved at once; a limit below the used space
+  asks first, because part of the history is then deleted. If you delete a plugin but keep its history, you can delete
+  that history later from the same list.
+- Deleting a plugin that records history asks whether to delete that history too (it does by default). The approval
+  and update screens say how many series of history a plugin keeps, and an update that makes part of the recorded
+  history unreadable says so.
 - MWS page: the Reboot button no longer stays on "Rebooting…" until the 5-minute limit; it is free again when the
   extender is back. A finished reboot is no longer shown again as "rebooting" when you pull the extender's power, and
   one failed read of the extender state no longer shows "Remote controls require extra features".
@@ -143,6 +159,22 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- Plugins can record history: declare `history.series` in the manifest (a gauge, a counter or an event series), write
+  from a backend and read it in the page with `ctx.history.query`, `ctx.history.events` and `ctx.history.status`.
+  `@mndw/sdk/testing` has a fake of `ctx.history`, and `mndw test-backend` serves history to hosted backends. A person
+  can turn history off, so a plugin must work with no data. An update that changes the kind, step, `keyed`, fields,
+  units or event types of a series hides what was recorded before. It comes back when the old layout does. See the
+  [History guide](https://eralde.github.io/mndw/guides/history).
+- Lua backends can read the events of mndw with `mndw.events`: the connection went down, an extender came back, storage
+  is low. The plugin asks for topics with `subscribe`, can continue after a saved event `id`, and gets `resync` when it
+  may have missed something. It needs an `events:` capability and `"events": 1` in `hostServices`; an older mndw does
+  not start such a plugin. `mndw test-backend` plays events from the scenario file.
+- Lua backends call `mndw.history.write_samples`, `mndw.history.write_event`, `mndw.history.query`,
+  `mndw.history.events` and `mndw.history.status`. C and C++ backends call `mndw_core_history_write_samples`,
+  `mndw_core_history_write_event`, `mndw_core_history_query`, `mndw_core_history_events` and
+  `mndw_core_history_status`, or the matching `Plugin` methods. Nim backends call `history().writeSamples`,
+  `writeEvent`, `query`, `events` and `status`, with `JsonNode` samples and decoded JSON read answers. Go and other
+  service backends use the socket in `MNDW_HISTORY_SOCKET`.
 - A successful blocking Lua host call now returns real `nil` values for its unused `code` and `message` results, so
   checking or encoding them does not crash the backend.
 - `svelte-check`, `vue-tsc` and the editor now know the `mndw-*` elements in Svelte and Vue templates and report a value
@@ -324,6 +356,9 @@ A part with nothing in it is left out.
   or yarn workspace. They said `Cannot find module` for every package, `@angular/core` included.
 - The C++ and Nim SDKs exit with a nonzero status when a shutdown callback throws during `remove`, so the person learns
   that the cleanup failed.
+- `mndw dev`: Background telemetry can now be turned on when `/opt` is not writable. Its samples are now in
+  `.dev-data/rrd`, and `--fresh` deletes them. Samples that an earlier version saved in `/opt/var/lib/mndw/rrd` are not
+  moved; you can delete that folder if mndw itself does not run on this computer.
 - `<mndw-progress>` is 8 px thick (was 4 px) with round ends, so it no longer looks like the scrollbar thumb. A layout
   that counted on 4 px moves by 4 px. In forced-colors mode the bar and its track are now drawn; they were invisible.
 - The thumb of `<mndw-scroll-area>`, `attachScrollbar` and the `mndw-scrollbar` class is gray at rest and takes

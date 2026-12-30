@@ -165,20 +165,23 @@ func TestLuaGuideBlocksParse(t *testing.T) {
 
 func TestHostAPIPageExamplesRun(t *testing.T) {
 	cases := map[string]func(*testing.T, docExample){
-		"fragment":   checkFragmentExample,
-		"hello":      checkHelloExample,
-		"settings":   checkSettingsExample,
-		"echo":       checkEchoExample,
-		"accept":     checkAcceptExample,
-		"ping":       checkPingExample,
-		"capture":    checkCaptureExample,
-		"background": checkBackgroundExample,
-		"timers":     checkTimersExample,
-		"rci":        checkRCIExample,
-		"json":       checkJSONExample,
-		"info":       checkInfoExample,
-		"counters":   checkCountersExample,
-		"net":        checkNetExample,
+		"fragment":        checkFragmentExample,
+		"hello":           checkHelloExample,
+		"settings":        checkSettingsExample,
+		"echo":            checkEchoExample,
+		"accept":          checkAcceptExample,
+		"ping":            checkPingExample,
+		"capture":         checkCaptureExample,
+		"background":      checkBackgroundExample,
+		"timers":          checkTimersExample,
+		"rci":             checkRCIExample,
+		"history-monitor": checkHistoryMonitorExample,
+		"history-query":   checkHistoryQueryExample,
+		"events":          checkEventsExample,
+		"json":            checkJSONExample,
+		"info":            checkInfoExample,
+		"counters":        checkCountersExample,
+		"net":             checkNetExample,
 	}
 	seen := make(map[string]bool)
 
@@ -670,6 +673,70 @@ func checkJSONExample(t *testing.T, example docExample) {
 	expectAnswer(t, harness, http.MethodGet, "/json", "", http.StatusOK, `{"checked":true,"hops":[],"host":null}`)
 }
 
+func checkHistoryMonitorExample(t *testing.T, example docExample) {
+	history, err := testhost.NewHistory("test.plugin", []manifest.HistorySeries{
+		{ID: "wan", Kind: manifest.HistoryKindGauge, Step: "1m", Fields: []manifest.HistoryField{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}},
+		{ID: "outages", Kind: manifest.HistoryKindEvent, Types: []string{"down"}},
+	}, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = history.Close() })
+
+	harness := startExample(t, example, []manifest.BackendRoute{httpRoute("GET", "history")}, nil, func(binding *Binding) {
+		binding.config.History = history
+	})
+	status, _, body := send(t, harness, http.MethodGet, "/history", "")
+	var got struct {
+		Query struct {
+			Keys map[string]map[string]struct {
+				Last []json.RawMessage `json:"last"`
+			} `json:"keys"`
+		} `json:"query"`
+		Events []struct {
+			Type string `json:"type"`
+		} `json:"events"`
+		Status struct {
+			Enabled bool `json:"enabled"`
+		} `json:"status"`
+	}
+
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || len(got.Query.Keys[""]["up"].Last) != 1 ||
+		string(got.Query.Keys[""]["up"].Last[0]) != "1" || len(got.Events) != 1 || got.Events[0].Type != "down" || !got.Status.Enabled {
+		t.Fatalf("GET /history = %d %q; logs: %s", status, body, harness.logText())
+	}
+}
+
+func checkHistoryQueryExample(t *testing.T, example docExample) {
+	const key = "00:11:22:33:44:55"
+	history, err := testhost.NewHistory("test.plugin", []manifest.HistorySeries{
+		{
+			ID: "traffic", Kind: manifest.HistoryKindCounter, Step: "5m", Keyed: true, MaxKeys: 64,
+			Fields: []manifest.HistoryField{{Name: "rx", Unit: "bytes"}, {Name: "tx", Unit: "bytes"}},
+		},
+	}, time.Now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = history.Close() })
+
+	harness := startExample(t, example, []manifest.BackendRoute{httpRoute("GET", "traffic")}, nil, func(binding *Binding) {
+		binding.config.History = history
+	})
+	status, _, body := send(t, harness, http.MethodGet, "/traffic", "")
+	var got struct {
+		Series string                                 `json:"series"`
+		Keys   map[string]map[string]map[string][]any `json:"keys"`
+	}
+
+	if status != http.StatusOK || json.Unmarshal([]byte(body), &got) != nil || got.Series != "traffic" || got.Keys[key] == nil ||
+		got.Keys[key]["rx"] == nil || got.Keys[key]["tx"] == nil {
+		t.Fatalf("GET /traffic = %d %q; logs: %s", status, body, harness.logText())
+	}
+}
+
 func checkInfoExample(t *testing.T, example docExample) {
 	harness := startExample(t, example, []manifest.BackendRoute{httpRoute("GET", "info")}, []string{"--verbose"}, nil)
 
@@ -704,6 +771,7 @@ func checkCountersExample(t *testing.T, example docExample) {
 
 	harness := startExample(t, example, []manifest.BackendRoute{httpRoute("GET", "count")}, nil, func(binding *Binding) {
 		withStorage(t, map[string]string{"counters.json": `{"requests":5}`})(binding)
+
 		storage = binding.config.Storage
 	})
 

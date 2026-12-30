@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 1,
+  "name": "history-null",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-null",
+  "entry": "index.js",
+  "route": "/history-null",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": null
+}

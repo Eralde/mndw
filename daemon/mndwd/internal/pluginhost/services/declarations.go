@@ -22,9 +22,10 @@ const (
 // Declarations are what a plugin's manifest says about its host: the capabilities, the services it uses, and its
 // routes. The daemon sends them as JSON in DeclarationsEnv.
 type Declarations struct {
-	Capabilities []string                `json:"capabilities,omitempty"`
-	HostServices map[string]int          `json:"hostServices,omitempty"`
-	Routes       []manifest.BackendRoute `json:"routes,omitempty"`
+	Capabilities []string                 `json:"capabilities,omitempty"`
+	HostServices map[string]int           `json:"hostServices,omitempty"`
+	History      []manifest.HistorySeries `json:"history,omitempty"`
+	Routes       []manifest.BackendRoute  `json:"routes,omitempty"`
 }
 
 // Source is everything Load needs. The caller reads the environment and the flags; Load reads only the
@@ -118,6 +119,7 @@ func readManifest(path string) (Declarations, error) {
 	declarations := Declarations{
 		Capabilities: parsed.Capabilities,
 		HostServices: WithCore(parsed.Backend.HostServices),
+		History:      parsed.History.Series,
 		Routes:       parsed.Backend.Routes,
 	}
 

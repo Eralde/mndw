@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 1,
+  "name": "history-exec-backend",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-exec-backend",
+  "entry": "index.js",
+  "route": "/history-exec-backend",
+  "backend": {
+    "kind": "exec",
+    "routes": [
+      {
+        "id": "run",
+        "transport": "http",
+        "method": "GET",
+        "path": "run",
+        "command": "backend/run.sh"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "rtt",
+            "unit": "ms"
+          }
+        ]
+      }
+    ]
+  }
+}

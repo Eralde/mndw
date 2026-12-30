@@ -112,8 +112,9 @@ func (s *fakeServer) serve(writer http.ResponseWriter, request *http.Request) {
 }
 
 type fakeConn struct {
-	t    *testing.T
-	conn *websocket.Conn
+	t       *testing.T
+	conn    *websocket.Conn
+	pending map[string]any
 }
 
 func (f *fakeConn) read() (map[string]any, bool) {
@@ -123,6 +124,13 @@ func (f *fakeConn) read() (map[string]any, bool) {
 }
 
 func (f *fakeConn) readMessage() (map[string]any, error) {
+	if f.pending != nil {
+		message := f.pending
+		f.pending = nil
+
+		return message, nil
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), guard)
 
 	defer cancel()
@@ -167,7 +175,11 @@ func (f *fakeConn) hello() {
 }
 
 func (f *fakeConn) event(id string) {
-	f.send(map[string]any{"type": "event", "event": wireEvent(id)})
+	f.eventValue(wireEvent(id))
+}
+
+func (f *fakeConn) eventValue(event map[string]any) {
+	f.send(map[string]any{"type": "event", "event": event})
 }
 
 func (f *fakeConn) replay(hasMore bool, ids ...string) {
@@ -201,6 +213,33 @@ func wireEvent(id string) map[string]any {
 func subscribeAndGreet(f *fakeConn) {
 	f.expect("subscribe")
 	f.hello()
+
+	message := f.expectAny()
+
+	if message["type"] == "history" {
+		f.send(map[string]any{"type": "history", "id": message["id"], "events": []map[string]any{}})
+	} else {
+		f.pending = message
+	}
+}
+
+func (f *fakeConn) expectAny() map[string]any {
+	message, ok := f.read()
+
+	if !ok {
+		f.t.Fatal("client closed before its next request")
+	}
+
+	return message
+}
+
+func subscribeAndGreetWithHistory(f *fakeConn, events ...map[string]any) {
+	f.expect("subscribe")
+	f.hello()
+
+	history := f.expect("history")
+
+	f.send(map[string]any{"type": "history", "id": history["id"], "events": events})
 }
 
 type harness struct {
@@ -217,6 +256,14 @@ func start(t *testing.T, server *fakeServer, tm timing) *harness {
 }
 
 func startWithLogger(t *testing.T, server *fakeServer, tm timing, logger *slog.Logger) *harness {
+	return startWithConfig(t, server, tm, logger, "")
+}
+
+func startWithAfter(t *testing.T, server *fakeServer, tm timing, after string) *harness {
+	return startWithConfig(t, server, tm, nil, after)
+}
+
+func startWithConfig(t *testing.T, server *fakeServer, tm timing, logger *slog.Logger, after string) *harness {
 	t.Helper()
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -225,6 +272,7 @@ func startWithLogger(t *testing.T, server *fakeServer, tm timing, logger *slog.L
 	cfg := Config{
 		Socket:   server.socket,
 		Topics:   []string{"mws"},
+		After:    after,
 		OnEvent:  func(_ context.Context, event Event) { h.trace <- "event:" + event.ID },
 		OnResync: func(_ context.Context, reason ResyncReason) { h.trace <- "resync:" + string(reason) },
 		OnState:  func(connected bool) { h.trace <- fmt.Sprintf("state:%t", connected) },
@@ -254,16 +302,28 @@ func TestHelloDroppedTopicsAreLoggedOnce(t *testing.T) {
 		f.send(map[string]any{"type": "hello", "ringSize": 1024, "dropped": []string{"auth", "private"}})
 	}
 	server := newFakeServer(t,
-		helloWithDropped,
 		func(f *fakeConn) {
 			helloWithDropped(f)
+
+			history := f.expect("history")
+
+			f.send(map[string]any{"type": "history", "id": history["id"], "events": []map[string]any{}})
+		},
+		func(f *fakeConn) {
+			helloWithDropped(f)
+
+			if after := f.expect("replay")["after"]; after != "" {
+				f.t.Errorf("replay after = %v, want empty cursor", after)
+			}
+
+			f.replay(false)
 			f.hold()
 		},
 	)
 
 	h := startWithLogger(t, server, testTiming(), logger)
 
-	h.want(t, "state:true", "resync:first_connect", "state:false", "state:true", "resync:no_cursor")
+	h.want(t, "state:true", "resync:first_connect", "state:false", "state:true")
 	h.cancel()
 
 	if err := h.result(t); !errors.Is(err, context.Canceled) {
@@ -330,6 +390,10 @@ func TestDeliversEventsInOrder(t *testing.T) {
 		}
 
 		f.hello()
+
+		history := f.expect("history")
+
+		f.send(map[string]any{"type": "history", "id": history["id"], "events": []map[string]any{}})
 		f.event("e1")
 		f.event("e2")
 		f.event("e3")
@@ -464,7 +528,7 @@ func TestSkippedLiveCopyDoesNotMoveTheCursor(t *testing.T) {
 	}
 }
 
-func TestExpiredCursorGoesLiveAndResyncs(t *testing.T) {
+func TestExpiredCursorResyncsThenReplaysTheRetainedRing(t *testing.T) {
 	server := newFakeServer(t,
 		func(f *fakeConn) {
 			subscribeAndGreet(f)
@@ -473,9 +537,15 @@ func TestExpiredCursorGoesLiveAndResyncs(t *testing.T) {
 		func(f *fakeConn) {
 			subscribeAndGreet(f)
 			f.expect("replay")
-			f.event("e9")
 			f.fail("CURSOR_EXPIRED")
-			f.event("e10")
+
+			if after := f.expect("replay")["after"]; after != "" {
+				t.Errorf("expired cursor replay after = %v, want empty cursor", after)
+			}
+
+			f.replay(false, "e2", "e3")
+			f.event("e3")
+			f.event("e4")
 			f.hold()
 		},
 	)
@@ -483,22 +553,150 @@ func TestExpiredCursorGoesLiveAndResyncs(t *testing.T) {
 	h := start(t, server, testTiming())
 
 	h.want(t, "state:true", "resync:first_connect", "event:e1", "state:false", "state:true")
-	h.want(t, "event:e9", "resync:cursor_expired", "event:e10")
+	h.want(t, "resync:cursor_expired", "event:e2", "event:e3", "event:e4")
 }
 
-func TestReconnectBeforeAnyEventResyncs(t *testing.T) {
+func TestConfiguredCursorStartsWithRetainedEvents(t *testing.T) {
+	server := newFakeServer(t, func(f *fakeConn) {
+		subscribeAndGreet(f)
+
+		if after := f.expect("replay")["after"]; after != "e1" {
+			t.Errorf("first replay after = %v, want e1", after)
+		}
+
+		f.replay(false, "e2", "e3")
+		f.event("e4")
+		f.hold()
+	})
+
+	h := startWithAfter(t, server, testTiming(), "e1")
+
+	h.want(t, "state:true", "event:e2", "event:e3", "event:e4")
+}
+
+func TestEventKeepsUnknownJSONFields(t *testing.T) {
+	raw := `{"id":"e1","ts":1,"topic":"mws.session_up","source":"internal","payload":{"new":true},"future":{"v":2}}`
+	var event Event
+
+	if err := json.Unmarshal([]byte(raw), &event); err != nil {
+		t.Fatal(err)
+	}
+
+	if string(event.Raw) != raw {
+		t.Fatalf("raw event = %s, want unchanged JSON %s", event.Raw, raw)
+	}
+}
+
+func TestReconnectBeforeAnyEventCatchesUpAndDoesNotRepeatStarted(t *testing.T) {
 	server := newFakeServer(t,
 		subscribeAndGreet,
 		func(f *fakeConn) {
 			subscribeAndGreet(f)
+
+			if after := f.expect("replay")["after"]; after != "" {
+				t.Errorf("replay after = %v, want empty cursor", after)
+			}
+
+			f.replay(false, "e1")
 			f.event("e1")
+			f.event("e2")
 			f.hold()
 		},
 	)
 
 	h := start(t, server, testTiming())
 
-	h.want(t, "state:true", "resync:first_connect", "state:false", "state:true", "resync:no_cursor", "event:e1")
+	h.want(t, "state:true", "resync:first_connect", "state:false", "state:true", "event:e1", "event:e2")
+}
+
+func TestReconnectBeforeFirstEventUsesStartCursorWhenAvailable(t *testing.T) {
+	server := newFakeServer(t,
+		func(f *fakeConn) {
+			subscribeAndGreetWithHistory(f, wireEvent("baseline"))
+		},
+		func(f *fakeConn) {
+			subscribeAndGreet(f)
+
+			if after := f.expect("replay")["after"]; after != "baseline" {
+				f.t.Errorf("replay after = %v, want baseline", after)
+			}
+
+			f.replay(false, "e1")
+			f.hold()
+		},
+	)
+
+	h := start(t, server, testTiming())
+
+	h.want(t, "state:true", "resync:first_connect", "state:false", "state:true", "event:e1")
+}
+
+func TestExpiredEmptyRingKeepsReplayFromStartAcrossReconnect(t *testing.T) {
+	server := newFakeServer(t,
+		func(f *fakeConn) {
+			f.expect("subscribe")
+			f.hello()
+
+			if after := f.expect("replay")["after"]; after != "gone" {
+				f.t.Errorf("first replay after = %v, want gone", after)
+			}
+
+			f.fail("CURSOR_EXPIRED")
+
+			if after := f.expect("replay")["after"]; after != "" {
+				f.t.Errorf("expired replay after = %v, want empty cursor", after)
+			}
+
+			f.replay(false)
+		},
+		func(f *fakeConn) {
+			subscribeAndGreet(f)
+
+			if after := f.expect("replay")["after"]; after != "" {
+				f.t.Errorf("reconnect replay after = %v, want empty cursor", after)
+			}
+
+			f.replay(false, "e1")
+			f.hold()
+		},
+	)
+
+	h := startWithAfter(t, server, testTiming(), "gone")
+
+	h.want(t, "state:true", "resync:cursor_expired", "state:false", "state:true", "event:e1")
+}
+
+func TestCursorExpiredClearsHeldReplayBytes(t *testing.T) {
+	oldEvent := wireEvent("e1")
+	newEvent := wireEvent("e2")
+	oldBytes, _ := json.Marshal(oldEvent)
+	newBytes, _ := json.Marshal(newEvent)
+	server := newFakeServer(t, func(f *fakeConn) {
+		f.expect("subscribe")
+		f.hello()
+		f.expect("replay")
+		f.eventValue(oldEvent)
+		f.fail("CURSOR_EXPIRED")
+
+		if after := f.expect("replay")["after"]; after != "" {
+			f.t.Errorf("expired replay after = %v, want empty cursor", after)
+		}
+
+		f.eventValue(newEvent)
+		f.replay(false)
+		f.hold()
+	})
+
+	tm := testTiming()
+	tm.holdBytesLimit = max(len(oldBytes), len(newBytes)) + 1
+
+	h := startWithAfter(t, server, tm, "gone")
+
+	h.want(t, "state:true", "resync:cursor_expired", "event:e2")
+
+	if got := server.connects.Load(); got != 1 {
+		t.Fatalf("connections = %d, want no unnecessary reconnect", got)
+	}
 }
 
 func TestLiveEventsOutrunningReplayCloseTheConnectionAndReplay(t *testing.T) {
@@ -542,6 +740,45 @@ func TestLiveEventsOutrunningReplayCloseTheConnectionAndReplay(t *testing.T) {
 	}
 }
 
+func TestLiveEventBytesExceedingReplayBoundReconnectAndReplay(t *testing.T) {
+	dropped := make(chan bool, 1)
+	server := newFakeServer(t,
+		func(f *fakeConn) {
+			subscribeAndGreet(f)
+			f.event("e1")
+		},
+		func(f *fakeConn) {
+			subscribeAndGreet(f)
+			f.expect("replay")
+			f.event("e2")
+
+			dropped <- f.hold()
+		},
+		func(f *fakeConn) {
+			subscribeAndGreet(f)
+
+			if after := f.expect("replay")["after"]; after != "e1" {
+				t.Errorf("replay after = %v, want e1", after)
+			}
+
+			f.replay(false, "e2")
+			f.hold()
+		},
+	)
+
+	tm := testTiming()
+	tm.holdBytesLimit = 1
+
+	h := start(t, server, tm)
+
+	h.want(t, "state:true", "resync:first_connect", "event:e1", "state:false", "state:true")
+	h.want(t, "state:false", "state:true", "event:e2")
+
+	if !<-dropped {
+		t.Error("the client left the connection open after the replay byte bound")
+	}
+}
+
 func TestReconnectDelayDoublesAndStartsOverAfterStableConnection(t *testing.T) {
 	var clock atomic.Int64
 
@@ -564,7 +801,12 @@ func TestReconnectDelayDoublesAndStartsOverAfterStableConnection(t *testing.T) {
 		subscribeAndGreet,
 		func(f *fakeConn) {
 			subscribeAndGreet(f)
-			f.event("e1")
+
+			if after := f.expect("replay")["after"]; after != "" {
+				f.t.Errorf("replay after = %v, want empty cursor", after)
+			}
+
+			f.replay(false, "e1")
 
 			<-release
 		},
@@ -603,7 +845,7 @@ func TestReconnectDelayDoublesAndStartsOverAfterStableConnection(t *testing.T) {
 	wantDelays(500*time.Millisecond, time.Second, 2*time.Second, 4*time.Second)
 
 	// The client has seen the fifth connection's event, so its hello time is taken before the clock moves.
-	h.want(t, "state:true", "resync:first_connect", "state:false", "state:true", "resync:no_cursor", "event:e1")
+	h.want(t, "state:true", "resync:first_connect", "state:false", "state:true", "event:e1")
 	clock.Add(int64(61 * time.Second))
 	close(release)
 

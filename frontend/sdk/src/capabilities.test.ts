@@ -23,6 +23,8 @@ describe('capability authority', () => {
   it('accepts persistent RCI and event capabilities and nothing else', () => {
     expect(pluginCapabilitySchema.parse('persistent-rci-session:read')).toBe('persistent-rci-session:read');
     expect(pluginCapabilitySchema.parse('events:wan,wifi')).toBe('events:wan,wifi');
+    expect(pluginCapabilitySchema.parse('events:wan,mws,storage,plugin,daemon,net'))
+      .toBe('events:wan,mws,storage,plugin,daemon,net');
     expect(pluginCapabilitySchema.safeParse('events:WAN').success).toBe(false);
     // Parity case with the Go validator: without the `m` flag JS `$` matches only at end of input
     // (unlike PCRE/Python), so a trailing line terminator is rejected here and by Go RE2 alike.

@@ -233,6 +233,19 @@ A plugin that runs such code while it loads shows "This plugin runs code that mn
 plugin or contact its author." in its tile or page. In other cases, such as an inline handler or a later `eval`, the
 plugin only misbehaves: look in the browser console or in the diagnostics file.
 
+## History for plugins {#history-for-plugins}
+
+Version 0.9 also lets a plugin keep a history of numbers and events on the device. Nothing changes for a plugin that
+does not use it. A plugin that already keeps its own records in `storage` can move to history if the records are
+numbers over time; see [History](/guides/history#when-to-use-it) for when that is better.
+
+## Events for Lua backends {#events-for-lua-backends}
+
+Version 0.9 also lets a Lua backend read the events of mndw with `mndw.events`. Nothing changes for a backend that does
+not use it. It needs `"events": 1` in `hostServices` and an `events:` capability; see
+[Events](/guides/lua-backend#events). A plugin that lists `"events": 1` needs mndw 0.9: an older mndw does not start
+it. `mndw.events == nil` does not tell old from new. It only means that the manifest does not list the service.
+
 ## When a plugin breaks
 
 If a plugin you need breaks after the upgrade and its author has no new version yet, add this line to

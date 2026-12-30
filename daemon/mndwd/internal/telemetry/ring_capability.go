@@ -40,6 +40,7 @@ type CapabilityConfig struct {
 	CheckFS            func(dir string) error
 	Lock               func(dir string) (func() error, error)
 	WaitUntil          func(ctx context.Context, bootMs int64) error
+	OnView             system.Publisher
 }
 
 // Capability owns telemetry lifecycle, storage locking, and published snapshots.
@@ -214,12 +215,18 @@ func (c *Capability) startLocked(ctx context.Context) error {
 	}
 
 	engine := system.NewEngine(system.Config{
-		Dir:       c.dir,
-		FS:        c.config.FS,
-		Clock:     c.config.Clock,
-		NTP:       c.config.NTP,
-		Collect:   NewCollector(c.config.LoadSampler, c.config.TemperatureSampler, c.config.RadioSampler),
-		Publish:   c.cache.PublishView,
+		Dir:     c.dir,
+		FS:      c.config.FS,
+		Clock:   c.config.Clock,
+		NTP:     c.config.NTP,
+		Collect: NewCollector(c.config.LoadSampler, c.config.TemperatureSampler, c.config.RadioSampler),
+		Publish: func(view system.View) {
+			c.cache.PublishView(view)
+
+			if c.config.OnView != nil {
+				c.config.OnView(view)
+			}
+		},
 		Keeper:    timekeeper.DefaultConfig(),
 		SyncEvery: c.config.MaxUnsynced,
 		Logger:    c.config.Logger,

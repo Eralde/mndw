@@ -195,7 +195,7 @@ func (guest *Guest) finishMessage(typeName string, id uint64, fields map[string]
 			return guest.writeError(call.ID, "bad_request", "call operation is required")
 		}
 
-		if isStorageOrRCICall(call.Op) {
+		if isServiceCall(call.Op) {
 			return guest.handleServiceCall(call.ID, call.Op, fields, payload, release)
 		}
 
@@ -209,9 +209,11 @@ func (guest *Guest) finishMessage(typeName string, id uint64, fields map[string]
 	return guest.finishAnswer(id, fields, payload, release)
 }
 
-func isStorageOrRCICall(operation string) bool {
+func isServiceCall(operation string) bool {
 	switch operation {
-	case "storage.get", "storage.put", "storage.remove", "storage.list", "rci.targets", "rci.request":
+	case "storage.get", "storage.put", "storage.remove", "storage.list", "rci.targets", "rci.request",
+		"history.samples", "history.event", "history.query", "history.events", "history.status",
+		"events.subscribe", "events.unsubscribe":
 		return true
 	default:
 		return false
@@ -478,6 +480,10 @@ func (guest *Guest) gateService(service string) error {
 }
 
 func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[string]json.RawMessage, payload []byte, release func()) error {
+	if operation == "events.subscribe" || operation == "events.unsubscribe" {
+		return guest.handleEventsCall(id, operation, fields, payload, release)
+	}
+
 	transferred := false
 
 	if release != nil {
@@ -492,6 +498,8 @@ func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[st
 
 	if operation == "rci.targets" || operation == "rci.request" {
 		service = services.ServiceRCI
+	} else if strings.HasPrefix(operation, "history.") {
+		service = services.ServiceHistory
 	}
 
 	if err := guest.gateService(service); err != nil {
@@ -506,7 +514,20 @@ func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[st
 		return guest.writeError(id, string(services.CodeNotPermitted), "RCI service is not configured")
 	}
 
+	if service == services.ServiceHistory && guest.config.History == nil {
+		if !guest.config.HistoryDeclared {
+			return guest.writeError(id, string(services.CodeNotPermitted), "manifest declares no history series")
+		}
+
+		return guest.writeError(id, string(services.CodeBusy), "history socket is unavailable")
+	}
+
+	if operation == "history.status" && len(payload) != 0 {
+		return guest.writeError(id, "bad_request", "history.status does not accept a payload")
+	}
+
 	var name string
+	var series string
 	var request services.RCIRequest
 	var rciTimeout time.Duration
 
@@ -521,6 +542,16 @@ func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[st
 		}
 
 		name = values.Name
+	case "history.samples", "history.event", "history.query", "history.events":
+		var values struct {
+			Series string `json:"series"`
+		}
+
+		if err := decodeHeader(fields, &values); err != nil {
+			return guest.writeError(id, "bad_request", "invalid history call")
+		}
+
+		series = values.Series
 	case "rci.request":
 		var values struct {
 			Target    string `json:"target"`
@@ -596,6 +627,16 @@ func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[st
 				responseFields = map[string]any{"status": response.Status}
 				responsePayload = response.Body
 			}
+		case "history.samples":
+			callErr = guest.config.History.WriteSamples(callContext, series, payload)
+		case "history.event":
+			callErr = guest.config.History.WriteEvent(callContext, series, payload)
+		case "history.query":
+			responsePayload, callErr = guest.config.History.Query(callContext, series, payload)
+		case "history.events":
+			responsePayload, callErr = guest.config.History.Events(callContext, series, payload)
+		case "history.status":
+			responsePayload, callErr = guest.config.History.Status(callContext)
 		}
 
 		if callErr == nil && len(responsePayload) > 0 {

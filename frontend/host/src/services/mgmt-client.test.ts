@@ -396,12 +396,12 @@ describe('mgmt-client', () => {
     expect(url).toBe('/api/mgmt/delete');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(init?.body as string)).toEqual({name: 'x'});
-    expect(result).toEqual({cleanup: 'done', dataKept: false, packages: []});
+    expect(result).toEqual({cleanup: 'done', dataKept: false, packages: [], historyKept: false});
 
     // An older daemon answers {ok:true} and never removes the data.
     fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true}));
 
-    expect(await client.deletePlugin('x')).toEqual({cleanup: 'none', dataKept: true, packages: []});
+    expect(await client.deletePlugin('x')).toEqual({cleanup: 'none', dataKept: true, packages: [], historyKept: false});
   });
 
   it('deletePlugin sends data and package choices and decodes package results', async () => {
@@ -439,7 +439,79 @@ describe('mgmt-client', () => {
       cleanup: 'kept',
       dataKept: true,
       packages: [{name: 'curl', status: 'removed'}, {name: 'jq', status: 'refused'}],
+      historyKept: false,
     });
+  });
+
+  it('deletePlugin sends the history choice and reports history the device still holds', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, cleanup: 'none', dataKept: false, historyKept: true}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    const result = await client.deletePlugin('x', {deleteHistory: false});
+
+    expect(JSON.parse(fetchImpl.mock.calls[0][1]?.body as string)).toMatchObject({name: 'x', deleteHistory: false});
+    expect(result.historyKept).toBe(true);
+  });
+
+  it('getHistoryStorage decodes the limit and the usage rows and refuses a malformed answer', async () => {
+    const answer = {
+      limitBytes: 16777216,
+      usedBytes: 2097152,
+      anchored: true,
+      down: false,
+      full: false,
+      dropped: {samples: 0, keys: 0, events: 0, unplaced: 0},
+      plugins: [{pluginId: 'ping', usedBytes: 1024, hasHistory: true, dropped: {samples: 0}}, {pluginId: 'pong',
+        usedBytes: 0}],
+    };
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, answer));
+
+    await expect(client.getHistoryStorage()).resolves.toEqual({
+      limitBytes: 16777216,
+      usedBytes: 2097152,
+      down: false,
+      full: false,
+      plugins: [{pluginId: 'ping', usedBytes: 1024}, {pluginId: 'pong', usedBytes: 0}],
+    });
+    expect(fetchImpl.mock.calls[0][0]).toBe('/api/mgmt/history');
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, {...answer, plugins: [{pluginId: 'ping'}]}));
+
+    await expect(client.getHistoryStorage()).rejects.toThrow();
+  });
+
+  it('setHistoryLimit PUTs the limit in bytes', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {limitBytes: 33554432}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await client.setHistoryLimit(33554432);
+
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/history');
+    expect(init?.method).toBe('PUT');
+    expect(JSON.parse(init?.body as string)).toEqual({limitBytes: 33554432});
+  });
+
+  it('deletePluginHistory DELETEs the plugin id and says whether the history is still queued', async () => {
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, historyKept: true}));
+
+    const client = createMgmtClient(fetchImpl as unknown as typeof globalThis.fetch);
+
+    await expect(client.deletePluginHistory('a/b')).resolves.toEqual({historyKept: true});
+
+    const [url, init] = fetchImpl.mock.calls[0];
+
+    expect(url).toBe('/api/mgmt/history/a%2Fb');
+    expect(init?.method).toBe('DELETE');
+
+    fetchImpl.mockResolvedValue(jsonResponse(200, {ok: true, historyKept: false}));
+
+    await expect(client.deletePluginHistory('a')).resolves.toEqual({historyKept: false});
   });
 
   it('getDeletePackages reads the daemon candidate list', async () => {

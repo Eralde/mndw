@@ -27,10 +27,30 @@ export type PluginStatusKind =
 
 export interface PluginStatus {
   kind: PluginStatusKind;
-  /** The dot colour. Every `warning` and `failed` row also counts as needing attention. */
+  /** The dot colour, and the colour of the status line under the name. */
   tone: PluginRowStatus;
   /** The cause shown after "Error:"; absent when the daemon gave none. */
   reason?: string;
+}
+
+/**
+ * The states that need no words under the name: the switch already says "on" or "off", and a plugin that is on works
+ * until a line says otherwise. Every other state is told in the closed row.
+ */
+export function isQuietStatus(kind: PluginStatusKind): boolean {
+  return kind === 'running' || kind === 'enabled' || kind === 'disabled';
+}
+
+/**
+ * A plugin that does not work and will not mend itself, or that a security withdrawal condemns: it goes with the rows
+ * that wait for a decision. A plugin that is only starting, in maintenance or waiting for the device does not count.
+ */
+export function isFailedRow(model: Pick<PluginRowModel, 'status' | 'statusKind' | 'withdrawn'>): boolean {
+  return model.status === 'failed'
+    || model.statusKind === 'stopped'
+    || model.statusKind === 'restarting'
+    || model.statusKind === 'incompatible'
+    || model.withdrawn?.security === true;
 }
 
 type BackendRuntime = NonNullable<PluginListEntry['runtime']>;
@@ -81,6 +101,11 @@ export function declaresRemoveScript(item: PluginListEntry): boolean {
   return (item.review?.removeCommand ?? '') !== '';
 }
 
+/** Whether the manifest declares history series: the delete dialog then offers to delete what the plugin recorded. */
+export function declaresHistory(item: PluginListEntry): boolean {
+  return (item.review?.historySeries ?? 0) > 0;
+}
+
 /** Why the controller token cannot serve a persistent-RCI plugin right now. */
 export type ControllerTokenIssue = 'rejected' | 'missing';
 
@@ -108,7 +133,7 @@ export function controllerTokenIssue(
   return support === 'needs-token' || support === 'unknown' ? 'missing' : undefined;
 }
 
-/** The one place that decides what a row is doing: the dot, the label and the attention flag all follow it. */
+/** The one place that decides what a row is doing: the dot, the label and the line under the name all follow it. */
 export function deriveRowStatus(
   item: PluginListEntry,
   blockers: readonly PluginActivationBlocker[],
@@ -123,7 +148,7 @@ export function deriveRowStatus(
   const runtime = item.runtime;
 
   // The device cannot run it (mode, firmware, or not read yet): nothing the operator does in mndw changes that, so it
-  // is neither a warning nor "needs attention", whatever the switch or the runtime says.
+  // is not a warning, whatever the switch or the runtime says.
   if (blockers.some(isDeviceConditionBlocker)) {
     return {kind: 'unavailable', tone: 'disabled'};
   }
@@ -271,7 +296,7 @@ export interface PluginRowModel {
   backendSummary: string[];
   versionWarnings: PluginVersionMismatch[];
   sdkMajorWarning: string | undefined;
-  /** The version the repository offers for this plugin; the row's "Update to" button installs it. */
+  /** The version the repository offers for this plugin; the row's "Update" button installs it. */
   updateVersion: string | undefined;
   withdrawn: WithdrawnView | undefined;
   row: PluginRowState | undefined;
@@ -282,13 +307,11 @@ export interface PluginRowModel {
   /**
    * Unmet activation prerequisites of an approved backend, whatever its runtime state; empty when none. A disabled
    * row carries only the device conditions. A device condition makes the row `unavailable`; any other blocker gets
-   * the warning tone and counts as needing attention.
+   * the warning tone.
    */
   blockers: readonly PluginActivationBlocker[];
   /** The controller token cannot serve this persistent-RCI plugin (rejected or missing); undefined when fine. */
   tokenIssue: ControllerTokenIssue | undefined;
-  /** Counts as "Needs attention" in the filter and carries the row marker; never changes the row's place. */
-  attention: boolean;
   /** The dot colour, from `statusKind`. */
   status: PluginRowStatus;
   statusKind: PluginStatusKind;

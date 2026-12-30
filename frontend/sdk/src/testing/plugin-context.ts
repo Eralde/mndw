@@ -37,6 +37,7 @@ import {createPluginTimers} from '../timers.js';
 import {createTestI18n} from './i18n.js';
 import {type TestInterfaces, type TestInterfacesOptions, createTestInterfaces} from './interfaces.js';
 import {type TestClients, type TestClientsOptions, createTestClients} from './clients.js';
+import {type TestHistory, type TestHistoryOptions, createTestHistory} from './history.js';
 import {type TestMws, type TestMwsOptions, createTestMws} from './mws.js';
 import {type TestPolicies, type TestPoliciesOptions, createTestPolicies} from './policies.js';
 import {type TestOverlay, type TestOverlayOptions, createTestOverlay} from './overlay.js';
@@ -122,6 +123,8 @@ export interface TestPluginContextOptions {
   i18n?: PluginI18n;
   backend?: BackendClient;
   telemetry?: Partial<PluginTelemetry>;
+  /** The history the plugin's backend recorded; see {@link TestHistoryOptions}. Omitted: the plugin has no `history`. */
+  history?: TestHistoryOptions;
   /** Presets the answer returned by `context.overlay.confirm()`; see {@link TestOverlayOptions}. */
   overlay?: TestOverlayOptions;
   pageRoute?: PageRoute;
@@ -177,6 +180,8 @@ export interface TestPluginContext<C extends PluginContext = PluginContext> {
   readonly clients: TestClients | undefined;
   /** The fake behind `context.device.domain.mws`, when the fixture includes that service. */
   readonly mws: TestMws | undefined;
+  /** The fake behind `context.history`: its seeded series, the calls the plugin made, and an open/closed switch. */
+  readonly history: TestHistory;
   /** The `context.overlay` service: layers are mounted into the test DOM; list, close or cancel them from here. */
   readonly overlay: TestOverlay;
   /**
@@ -559,6 +564,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       shared: options.storage?.shared ?? createTestPluginStorage({limits: 'device'}),
     },
   ));
+  const history = createTestHistory(options.history, abortController.signal);
   const interfaces = createTestInterfaces(options.device?.interfaces, abortController.signal, ended);
   const domainOption = options.device?.domain;
   const policies = domainOption === false || (domainOption !== undefined && domainOption.policies === undefined)
@@ -669,6 +675,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
       signal: abortController.signal,
       navigation,
       telemetry: createTelemetry(ended, options.telemetry),
+      history: history.source,
       storage,
       device,
       appearance,
@@ -762,6 +769,7 @@ export function createTestPluginContext(options: TestPluginContextOptions = {}):
     policies,
     clients,
     mws,
+    history,
     overlay,
     requestLeave: async (): Promise<boolean> => {
       pendingLeave?.abort();

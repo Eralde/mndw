@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 1,
+  "name": "history-event-with-step",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-event-with-step",
+  "entry": "index.js",
+  "route": "/history-event-with-step",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "outages",
+        "kind": "event",
+        "types": [
+          "down",
+          "up"
+        ],
+        "step": "1m"
+      }
+    ]
+  }
+}

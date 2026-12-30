@@ -10,6 +10,7 @@ import (
 	"github.com/coder/websocket"
 	"mndwd/internal/pluginhost/core"
 	"mndwd/internal/pluginhost/frame"
+	"mndwd/internal/pluginhost/services"
 )
 
 type streamKind uint8
@@ -17,6 +18,7 @@ type streamKind uint8
 const (
 	streamWebSocket streamKind = iota + 1
 	streamProcess
+	streamEvents
 )
 
 type streamMessage struct {
@@ -34,13 +36,15 @@ const (
 )
 
 type guestStream struct {
-	id      uint64
-	kind    streamKind
-	handle  core.Handle
-	scope   *core.Scope
-	stdout  string
-	credits creditWindow
-	budget  *core.Budget
+	id          uint64
+	kind        streamKind
+	handle      core.Handle
+	scope       *core.Scope
+	stdout      string
+	credits     creditWindow
+	budget      *core.Budget
+	events      services.EventsSubscription
+	closeSource func()
 
 	mu           sync.Mutex
 	held         int64
@@ -82,10 +86,29 @@ func (guest *Guest) addStream(stream *guestStream) {
 	guest.streamMu.Lock()
 
 	guest.streams[stream.id] = stream
-	guest.streamsByHandle[stream.handle] = stream
+
+	if stream.kind != streamEvents {
+		guest.streamsByHandle[stream.handle] = stream
+	}
+
 	stream.budget = guest.budget
 
 	guest.streamMu.Unlock()
+}
+
+func (guest *Guest) addEventsStream(stream *guestStream) bool {
+	guest.streamMu.Lock()
+
+	defer guest.streamMu.Unlock()
+
+	if guest.closing.Load() {
+		return false
+	}
+
+	guest.streams[stream.id] = stream
+	stream.budget = guest.budget
+
+	return true
 }
 
 func (guest *Guest) stream(id uint64) (*guestStream, bool) {
@@ -111,13 +134,18 @@ func (guest *Guest) streamForHandle(handle core.Handle) (*guestStream, bool) {
 func (guest *Guest) removeStream(stream *guestStream) {
 	guest.streamMu.Lock()
 	delete(guest.streams, stream.id)
-	delete(guest.streamsByHandle, stream.handle)
+
+	if stream.kind != streamEvents {
+		delete(guest.streamsByHandle, stream.handle)
+	}
+
 	guest.streamMu.Unlock()
 	stream.finish()
 }
 
 func (stream *guestStream) finish() bool {
 	finished := false
+	var closeSource func()
 
 	stream.finishOnce.Do(func() {
 		stream.mu.Lock()
@@ -125,9 +153,14 @@ func (stream *guestStream) finish() bool {
 		stream.closing = true
 		held := stream.held
 		stream.held = 0
+		closeSource = stream.closeSource
 
 		close(stream.done)
 		stream.mu.Unlock()
+
+		if closeSource != nil {
+			closeSource()
+		}
 
 		stream.releaseToBudget(held)
 
@@ -706,6 +739,27 @@ func (guest *Guest) readStreamSource(stream *guestStream) {
 				stream.readComplete()
 			}
 		}
+	case streamEvents:
+		payload, err := stream.events.Next(context.Background())
+		if err != nil {
+			stream.readComplete()
+
+			if !stream.isEnded() {
+				guest.endStream(stream, makeFrame("close", map[string]any{"sid": stream.id, "reason": "closed"}, nil), false)
+			}
+
+			return
+		}
+
+		switch stream.holdAndEnqueue(0, streamMessage{data: payload}) {
+		case streamQueueQueued:
+		case streamQueueClosing:
+			return
+		case streamQueueFull:
+			guest.fail(fmt.Errorf("guest protocol: event stream %d has an unconsumed event", stream.id))
+
+			return
+		}
 	}
 }
 
@@ -774,6 +828,11 @@ func (guest *Guest) endStream(stream *guestStream, value frame.Frame, endScope b
 	if !stream.finish() {
 		return
 	}
+
+	guest.sendFinishedStreamClose(stream, value, endScope)
+}
+
+func (guest *Guest) sendFinishedStreamClose(stream *guestStream, value frame.Frame, endScope bool) {
 
 	go func() {
 		stream.sendMu.Lock()

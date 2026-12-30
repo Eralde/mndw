@@ -114,6 +114,15 @@ describe('summarizeEvents rules', () => {
     ]);
   });
 
+  it('shows the six hosted event roots as four approval lines with no warning', () => {
+    expect(shown(['events:wan,mws,storage,plugin,daemon,net'])).toEqual([
+      {id: 'network', warn: false},
+      {id: 'mws', warn: false},
+      {id: 'storage', warn: false},
+      {id: 'plugin', warn: false},
+    ]);
+  });
+
   it('shows only the all-events line when * is declared with other topics', () => {
     expect(shown(['events:wan', 'events:*', 'events:auth'])).toEqual([{id: 'all', warn: true}]);
   });

@@ -359,14 +359,24 @@ describe('SettingsPage', () => {
     expect(pluginRowSource).not.toMatch(/@media \(max-width: 720px\)/u);
     expect(pluginRowSource).toMatch(/\.mndw-installed__notes\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u);
     expect(pluginRowSource).toMatch(/\.mndw-installed__status\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
-    expect(pluginRowSource).toMatch(
-      /mndw-accordion\[chevron='start'\]\)\s*\.mndw-installed__status\s*\{[^}]*padding-inline-start:/u,
-    );
+    // The lines under the name start at the row's edge on a phone too: the update text takes what is left beside its
+    // button and wraps.
+    expect(pluginRowSource).toMatch(/\.mndw-installed__update-texts\s*\{[^}]*min-width:\s*0;[^}]*overflow-wrap:/u);
 
     for (const source of [generalSettingsSource, paletteManagerSource]) {
       expect(source).toMatch(/__notice\s*\{\s*display:\s*flex;\s*flex-wrap:\s*wrap;/u);
       expect(source).toContain('mndw-alert mndw-alert--danger');
     }
+  });
+
+  it('shows a running update as a plain "Updating…": no fill and no border, also under the pointer', () => {
+    expect(pluginRowSource).toMatch(
+      /\.mndw-installed__update--running::part\(button\),\s*\.mndw-installed__update--running::part\(button\):hover\s*\{[^}]*border-color:\s*transparent;[^}]*background:\s*transparent;/u,
+    );
+  });
+
+  it('centers a plugin name by its letters, so it stands level with the switch and the button', () => {
+    expect(pluginRowSource).toMatch(/\.mndw-installed__identity\s*\{[^}]*text-box:\s*trim-both ex alphabetic;/u);
   });
 
   it('stores the chosen theme from the select change event', () => {

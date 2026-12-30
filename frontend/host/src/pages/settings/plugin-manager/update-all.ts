@@ -22,6 +22,16 @@ type KnownReason = keyof typeof REASON_TEXT_KEYS;
 
 const isKnownReason = (word: string): word is KnownReason => Object.hasOwn(REASON_TEXT_KEYS, word);
 
+/**
+ * Why an offered update needs a review, in the order the daemon sent. Empty when it needs none, or when a word has no
+ * text here: a part of the reasons would read as all of them.
+ */
+export function reviewReasons(item: PluginListEntry): KnownReason[] {
+  const sent = item.repositoryUpdate?.reasons ?? [];
+
+  return sent.every(isKnownReason) ? sent : [];
+}
+
 /** One plugin the dialog names: its list label and the versions the person saw. */
 export interface UpdateAllRow {
   name: string;
@@ -54,8 +64,7 @@ export function planUpdateAll(entries: readonly {item: PluginListEntry; label: s
     const row: UpdateAllRow = {name: item.name, label, from: item.version, to: item.repositoryUpdate.version};
 
     if (item.repositoryUpdate.reviewRequired || item.pendingUpdate !== undefined) {
-      const sent = item.repositoryUpdate.reasons ?? [];
-      const reasons = sent.every(isKnownReason) ? sent : [];
+      const reasons = reviewReasons(item);
 
       plan.review.push(reasons.length > 0 ? {...row, reasons} : row);
     } else {
@@ -260,6 +269,12 @@ export async function runUpdateAll(
 
 type Translate = (key: string, values?: Record<string, unknown>) => string;
 
+/** The reasons as one phrase, a list in the language's own way ("a, b and c"), not the texts glued together. */
+export function reasonsText(reasons: readonly KnownReason[], t: Translate, locale: string): string {
+  return new Intl.ListFormat(normalizeFormatterLocale(locale), {style: 'narrow', type: 'conjunction'})
+    .format(reasons.map((reason) => t(REASON_TEXT_KEYS[reason])));
+}
+
 /** A row of the dialog: the name and versions, and the reasons after them when the row has any. */
 export function rowText(row: UpdateAllRow, t: Translate, locale: string): string {
   const values = {label: row.label, from: row.from, to: row.to};
@@ -268,11 +283,7 @@ export function rowText(row: UpdateAllRow, t: Translate, locale: string): string
     return t(`${KEY}-row`, values);
   }
 
-  // A list in the language's own way ("a, b and c"), not the texts glued together.
-  const reasons = new Intl.ListFormat(normalizeFormatterLocale(locale), {style: 'narrow', type: 'conjunction'})
-    .format(row.reasons.map((reason) => t(REASON_TEXT_KEYS[reason])));
-
-  return t(`${KEY}-row-reasons`, {...values, reasons});
+  return t(`${KEY}-row-reasons`, {...values, reasons: reasonsText(row.reasons, t, locale)});
 }
 
 /** The summary as the sentences the dialog and the closing notice show, in the order a person reads them. */

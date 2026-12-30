@@ -1,0 +1,46 @@
+{
+  "manifestVersion": 1,
+  "name": "history-native-guest",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-native-guest",
+  "entry": "index.js",
+  "route": "/history-native-guest",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "native-guest",
+    "hostServices": {
+      "process": 1
+    },
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "traffic",
+        "kind": "counter",
+        "step": "5m",
+        "fields": [
+          {
+            "name": "rx",
+            "unit": "bytes"
+          },
+          {
+            "name": "tx",
+            "unit": "bytes"
+          }
+        ],
+        "keyed": true
+      }
+    ]
+  }
+}

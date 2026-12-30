@@ -230,7 +230,7 @@ nothing. `reply.canceled()` tells you the same.
 ## Calls to the host
 
 A call asks the host for something: `storage_get`, `storage_put`, `storage_remove`, `storage_list`, `rci_targets`,
-`rci_request`, and the process calls below. Each one takes a callback that runs exactly once, later, with the
+`rci_request`, the `history_*` calls, and the process calls below. Each one takes a callback that runs exactly once, later, with the
 `mndw::Result`. If the connection to the host ends first, the callback still runs, with `closed`.
 
 Each call also returns a `Status` at once. When that `Status` is not `ok`, the call was not sent: its callback never
@@ -241,11 +241,11 @@ runs and is destroyed at once. A `Reply` moved into it then answers 500.
 `internal`. Branch on the code. `result.message()` is text for people and may change. `result.payload()` is the
 answer: the stored document, or the RCI answer's body, whose HTTP status is `result.status()`.
 
-Storage, RCI and process calls need the service in the manifest's `hostServices`. Without it the call fails with
+Storage, RCI, history and process calls need the service in the manifest's `hostServices`. Without it the call fails with
 `not_permitted`:
 
 ```json
-{"backend": {"hostServices": {"storage": 1, "rci": 1, "process": 1}}}
+{"backend": {"hostServices": {"storage": 1, "rci": 1, "history": 1, "process": 1}}}
 ```
 
 At most 16 storage, RCI and capture calls can wait for their answer at once. The next one gets `busy`.
@@ -879,6 +879,113 @@ is not granted fails with `not_permitted`. Process calls also need `"process": 1
 A bare name is an Entware program, from `/opt/sbin`, `/opt/bin`, `/opt/usr/sbin` or `/opt/usr/bin`; install a missing
 one with opkg. Firmware programs are not used, even where the firmware has one of the same name; for a firmware-only
 tool such as `ndmc`, see [Programs](/reference/host-api#programs).
+
+## History
+
+History records numbers and events over time, and the plugin's page reads them back. The
+[History guide](/guides/history) explains what it is for, how to declare the series and what the limits are. The
+manifest needs `"history": 1` in `hostServices` and a top-level `history.series`.
+
+`Plugin` has five calls. They take the series and the payload as `std::string_view`, and a callback that runs once
+with the `mndw::Result`:
+
+| Call | Payload |
+| --- | --- |
+| `history_write_samples(series, samples_json, fn)` | A JSON array of samples: `[{"key": "…", "values": {"up": 1}}]`. `key` is for a keyed series. |
+| `history_write_event(series, event_json, fn)` | One JSON event: `{"type": "down", "agoMs": 0}`. `key` and `value` are optional. |
+| `history_query(series, query, fn)` | A URL-encoded query: `from=…&to=…&step=1m&keys=…&fields=…`. The times are UTC milliseconds. |
+| `history_events(series, query, fn)` | A URL-encoded query: `from=…&to=…&types=…&limit=…`. |
+| `history_status(fn)` | None. |
+
+The core passes the bytes on as they are. It has no table or null type, so you write JSON text yourself, and a gauge
+field with no value is the JSON `null`, not `0`. The daemon checks series, ranges and rates. The answer of a read is
+JSON text in `result.payload()`; like every view, it is valid only until the callback returns (see
+[Three rules](#three-rules)). A failed call has `result.code()` and `result.message()`, as with the other calls. The example logs every failure; a
+service should log a code once, as the [History guide](/guides/history#errors) says.
+
+<!-- docs-check: file packages/mndw-core/tests/wrapper/docs_history_example.cpp -->
+```cpp
+#include "mndw.hpp"
+#include "mndw_json.hpp"
+
+#include <cstdint>
+#include <cstdio>
+#include <optional>
+#include <string_view>
+#include <utility>
+
+namespace monitor {
+
+void log_failure(const mndw::Result &result) {
+  if (!result.ok()) {
+    const std::string_view message = result.message();
+
+    std::fprintf(stderr, "history: %.*s\n", static_cast<int>(message.size()), message.data());
+  }
+}
+
+// Writes one sample of "wan". With no answer from the host, up is 0 and rtt is null: no value, not zero.
+mndw::Status write_sample(mndw::Plugin &plugin, std::optional<double> rtt_ms) {
+  mndw::json::Object values;
+  mndw::json::Object sample;
+  mndw::json::Array samples;
+
+  values.set("up", rtt_ms.has_value() ? 1 : 0);
+
+  if (rtt_ms.has_value()) {
+    values.set("rtt", *rtt_ms, 1);
+  } else {
+    values.set("rtt", nullptr);
+  }
+
+  sample.set("values", std::move(values));
+  samples.add(std::move(sample));
+
+  return plugin.history_write_samples("wan", samples.text(), log_failure);
+}
+
+// Writes "down" or "up" to "outages" when the state changes.
+mndw::Status write_event(mndw::Plugin &plugin, bool up) {
+  mndw::json::Object event;
+
+  event.set("type", up ? "up" : "down");
+
+  return plugin.history_write_event("outages", event.text(), log_failure);
+}
+
+// Counts the minutes of the last hour in which at least one probe failed. `down` must stay alive until the callback
+// has run: the call answers later.
+mndw::Status count_minutes_down(mndw::Plugin &plugin, int64_t now_ms, int &down) {
+  char query[128];
+
+  std::snprintf(query, sizeof query, "from=%lld&to=%lld&step=1m&fields=up", static_cast<long long>(now_ms - 3600000),
+                static_cast<long long>(now_ms));
+
+  return plugin.history_query("wan", query, [&down](const mndw::Result &result) {
+    if (!result.ok()) {
+      log_failure(result);
+      return;
+    }
+
+    const mndw::json::Doc answer = mndw::json::Doc::parse(result.payload());
+
+    down = 0;
+
+    // A bucket with no samples has null here; it is not a number, so it is not counted.
+    answer.root()["keys"][""]["up"]["avg"].each([&down](mndw::json::Value avg) {
+      if (avg.is_number() && *avg.number() < 1.0) { down += 1; }
+    });
+  });
+}
+
+}  // namespace monitor
+```
+
+A C plugin calls `mndw_core_history_write_samples`, `mndw_core_history_write_event`, `mndw_core_history_query`,
+`mndw_core_history_events` and `mndw_core_history_status`. They take the same series and payload as the C++ calls, then
+a `tag` and a `call_id`. The result arrives as a `CALL_RESULT` event: the answer is in `event.payload` and an error in
+`event.code`. A request payload over 1 MiB fails before it is sent. A read answer is at most 256 KiB, and a larger
+one fails with `limit`.
 
 ## Timers
 

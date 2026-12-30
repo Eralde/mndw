@@ -27,6 +27,7 @@ var errHoldOverflow = errors.New("eventsock: live events outran the replay")
 // frame is a daemon message; fields a frame type does not use stay zero.
 type frame struct {
 	Type    string   `json:"type"`
+	ID      *int64   `json:"id"`
 	Event   *Event   `json:"event"`
 	Events  []Event  `json:"events"`
 	HasMore bool     `json:"hasMore"`
@@ -37,12 +38,13 @@ type frame struct {
 
 // runner is the state that outlives one connection: the cursor, and whether the process was connected before.
 type runner struct {
-	cfg           Config
-	tm            timing
-	log           *slog.Logger
-	cursor        string
-	connectedOnce bool
-	connected     bool
+	cfg             Config
+	tm              timing
+	log             *slog.Logger
+	cursor          string
+	replayFromStart bool
+	connectedOnce   bool
+	connected       bool
 
 	// warnedDropped is the last set of dropped topics reported, so a reconnect with the same grant stays quiet.
 	warnedDropped string
@@ -105,6 +107,12 @@ func (r *runner) connect(ctx context.Context) (time.Time, error) {
 		return time.Time{}, err
 	}
 
+	if !r.connectedOnce && r.cfg.After == "" {
+		if err := r.initializeStartCursor(ctx, conn); err != nil {
+			return time.Time{}, err
+		}
+	}
+
 	helloAt := r.tm.now()
 
 	r.setConnected(true)
@@ -154,10 +162,15 @@ func refusal(incoming frame) error {
 // stream delivers events until the connection fails. After the hello, a cursor means catch up first: the live
 // events that arrive meanwhile are held, so replay reaches the caller before them and nothing repeats.
 func (r *runner) stream(ctx context.Context, conn *websocket.Conn) error {
-	catching := r.cursor != ""
+	catching := r.cursor != "" || r.replayFromStart
+
+	if !r.connectedOnce && r.cfg.After == "" {
+		catching = false
+	}
 
 	var (
-		held []Event
+		held      []Event
+		heldBytes int
 		// Ids the replay delivered, kept until the connection ends: the daemon may send the live copy of such an
 		// event after the last replay page. A catch-up is bounded by the ring, so the set is too.
 		replayed = map[string]struct{}{}
@@ -168,6 +181,7 @@ func (r *runner) stream(ctx context.Context, conn *websocket.Conn) error {
 
 		pending := held
 		held = nil
+		heldBytes = 0
 
 		for _, event := range pending {
 			if _, seen := replayed[event.ID]; seen {
@@ -219,10 +233,11 @@ func (r *runner) stream(ctx context.Context, conn *websocket.Conn) error {
 			switch {
 			case !catching:
 				err = r.deliver(ctx, *incoming.Event)
-			case len(held) >= r.tm.holdLimit:
+			case len(held) >= r.tm.holdLimit || heldBytes+eventSize(*incoming.Event) > r.tm.holdBytesLimit:
 				err = errHoldOverflow
 			default:
 				held = append(held, *incoming.Event)
+				heldBytes += eventSize(*incoming.Event)
 			}
 		case "replay":
 			if !catching {
@@ -249,12 +264,16 @@ func (r *runner) stream(ctx context.Context, conn *websocket.Conn) error {
 			case incoming.Code == codeTopicNotGranted:
 				return refusal(incoming)
 			case incoming.Code == codeCursorExpired && catching:
-				// Nothing to catch up from: go live with what was held, then tell the caller to read the state.
+				// An expired cursor means the caller must reread state, then receive every event still retained.
 				r.cursor = ""
+				r.replayFromStart = true
+				held = nil
+				heldBytes = 0
+				replayed = map[string]struct{}{}
 
-				if err = finish(); err == nil {
-					r.resync(ctx, ResyncCursorExpired)
-				}
+				r.resync(ctx, ResyncCursorExpired)
+
+				err = r.requestReplay(ctx, conn)
 			default:
 				r.log.Warn("event socket reported an error", "code", incoming.Code, "message", incoming.Message)
 			}
@@ -264,6 +283,65 @@ func (r *runner) stream(ctx context.Context, conn *websocket.Conn) error {
 			return err
 		}
 	}
+}
+
+func (r *runner) initializeStartCursor(ctx context.Context, conn *websocket.Conn) error {
+	const requestID int64 = 1
+
+	if err := send(ctx, conn, map[string]any{"type": "history", "id": requestID, "topics": r.cfg.Topics, "last": 1}); err != nil {
+		return err
+	}
+
+	latestLiveID := ""
+
+	for {
+		incoming, err := r.read(ctx, conn)
+		if err != nil {
+			return err
+		}
+
+		switch incoming.Type {
+		case "event":
+			if incoming.Event != nil && incoming.Event.ID != "" {
+				latestLiveID = incoming.Event.ID
+			}
+		case "history":
+			if incoming.ID == nil || *incoming.ID != requestID {
+				continue
+			}
+
+			switch {
+			case latestLiveID != "":
+				r.cursor = latestLiveID
+			case len(incoming.Events) > 0 && incoming.Events[len(incoming.Events)-1].ID != "":
+				r.cursor = incoming.Events[len(incoming.Events)-1].ID
+			default:
+				r.replayFromStart = true
+			}
+
+			return nil
+		case "error":
+			if incoming.ID != nil && *incoming.ID == requestID {
+				r.log.Warn("event socket could not establish the start cursor", "code", incoming.Code, "message", incoming.Message)
+
+				r.replayFromStart = true
+
+				return nil
+			}
+
+			if incoming.Code == codeTopicNotGranted {
+				return refusal(incoming)
+			}
+		}
+	}
+}
+
+func eventSize(event Event) int {
+	if len(event.Raw) > 0 {
+		return len(event.Raw)
+	}
+
+	return len(event.ID) + len(event.Topic) + len(event.Source) + len(event.Payload)
 }
 
 func (r *runner) requestReplay(ctx context.Context, conn *websocket.Conn) error {
@@ -278,6 +356,7 @@ func (r *runner) deliver(ctx context.Context, event Event) error {
 	r.cfg.OnEvent(ctx, event)
 
 	r.cursor = event.ID
+	r.replayFromStart = false
 
 	return nil
 }

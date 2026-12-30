@@ -109,6 +109,10 @@ contracts/mgmt/fixtures
   → daemon/mndwd/internal/mgmt/fixtures/mgmt
   → frontend/host/src/runtime/fixtures/mgmt
 
+contracts/history/fixtures
+  → daemon/mndwd/internal/telemetry/history/api/fixtures
+  → frontend/sdk/fixtures/history
+
 contracts/redact/fixtures
   → daemon/mndwd/internal/redact/fixtures
   → frontend/host/src/services/fixtures/redact

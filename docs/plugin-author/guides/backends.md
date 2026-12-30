@@ -37,7 +37,7 @@ A `service` backend declares its runtime. An `exec` backend has no `runtime` fie
 </div>
 
 When `runtime` is left out, it is `native-standalone`. A hosted backend (`native-guest` or `embedded-lua`) can get
-its HTTP and WebSocket routes, timers, processes, storage and RCI from the plugin host. The
+its HTTP and WebSocket routes, timers, processes, storage, RCI and history from the plugin host. The
 [manifest guide](/guides/manifest#runtime-and-host-services) lists these host services and how to declare them.
 
 ## Languages

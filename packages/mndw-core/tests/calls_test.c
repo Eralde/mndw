@@ -263,6 +263,23 @@ static void typed_arguments(void) {
   finish();
 }
 
+static void history_raw_payloads(void) {
+  static const char samples[] = "[{\"values\":{\"up\":null}}]";
+  static const char query[] = "from=1800000000000&to=1800003600000&step=1h";
+  static const char answer[] = "{\"keys\":{\"\":{\"up\":{\"avg\":[null],\"count\":[0]}}}}";
+  begin("history: raw JSON preserves null");
+  sent(mndw_core_history_write_samples(test_core, MNDW_LIT("wan"), samples, sizeof samples - 1, 0, &call_id), 1,
+       "{\"id\":1,\"op\":\"history.samples\",\"series\":\"wan\",\"t\":\"call\"}", samples);
+  feed_frame("{\"id\":1,\"t\":\"ok\"}", "");
+  CHECK(expect_result(1, MNDW_OK).payload.len == 0);
+
+  sent(mndw_core_history_query(test_core, MNDW_LIT("wan"), query, sizeof query - 1, 0, &call_id), 2,
+       "{\"id\":2,\"op\":\"history.query\",\"series\":\"wan\",\"t\":\"call\"}", query);
+  feed_frame("{\"id\":2,\"t\":\"ok\"}", answer);
+  CHECK(str_is(expect_result(2, MNDW_OK).payload, answer));
+  finish();
+}
+
 static void cancel_row(void) {
   begin("cancel: one frame, none for a second cancel or once the result is in");
   sent(mndw_core_storage_list(test_core, 0, &call_id), 1, "{\"id\":1,\"op\":\"storage.list\",\"t\":\"call\"}", "");
@@ -603,6 +620,7 @@ void calls_test(void) {
   long_header();
   optional_fields();
   typed_arguments();
+  history_raw_payloads();
   cancel_row();
   answers();
   result_fields();

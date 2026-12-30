@@ -5,6 +5,7 @@ import {SvelteMap} from 'svelte/reactivity';
 import {appState} from '../../../state/app.svelte.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import type {RefusedPlugin} from '../../../runtime/mgmt-list-schema.js';
+import {assetRevision} from '../../../runtime/plugin-stylesheets.js';
 import {syncPlugins} from '../../../runtime/plugin-loader.js';
 import {getPluginListRevision, getPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
 import {getHostServices} from '../../../host-services-context.js';
@@ -24,13 +25,12 @@ import {
 import {openHostModal} from '../../../services/overlay/host-overlay.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import CatalogBlock from './CatalogBlock.svelte';
+import {openApprovalModal} from './approval-modal.js';
 import {decisionArgs} from './decision-args.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
-import PendingApprovals from './PendingApprovals.svelte';
-import PluginRiskWarning from './PluginRiskWarning.svelte';
 import PluginUpload from './PluginUpload.svelte';
-import RefusedPlugins from './RefusedPlugins.svelte';
 import UpdateAllDialog from './UpdateAllDialog.svelte';
+import {declaresHistory} from './plugin-row-model.js';
 import {backendStatusStateLabel} from './runtime-state-label.js';
 import {
   type LifecycleOp,
@@ -86,6 +86,7 @@ let loadError = $state('');
 let refreshError = $state('');
 let confirmingName = $state<string | null>(null);
 let deleteDataNotice = $state('');
+let deleteHistoryNotice = $state('');
 let deleteCleanupNotice = $state('');
 let deletePackagesNotice = $state('');
 let deletePackagesNoticeTone = $state<'success' | 'warning'>('success');
@@ -110,19 +111,24 @@ let updateAllOpen = $state(false);
 let updateAllStop = false;
 // Closes the open dialog while it only waits for the confirm; unset once the run has started.
 let updateAllDiscard: (() => void) | undefined;
-let list: {reveal: (name: string, options?: {highlight?: boolean}) => void} | undefined = $state();
+let list: {
+  reveal: (name: string, options?: {highlight?: boolean}) => void;
+  retakeOrder: () => Promise<void>;
+  keepFocus: (name?: string) => Promise<void>;
+} | undefined = $state();
 let latestRequest = 0;
+// The approval dialog of the list, from its first look to the end of the request its decision starts. One at a time.
+let reviewing: {entry: PluginListEntry; controller: AbortController} | null = $state.raw(null);
+// True only while the dialog itself is open: the list changing under a decision that is already sent is not its business.
+let reviewDialogOpen = false;
 let deletePackagesRequest = 0;
 let observedPluginListRevision = getPluginListRevision();
 const UPDATE_ALL_TOAST_KEY = 'settings.plugin-manager.update-all';
+const REVIEW_TOAST_KEY = 'settings.plugin-manager.review';
 const rowStates = new SvelteMap<string, PluginRowState>();
 const RECONCILE_OPTIONS = {polls: 3, intervalMs: 1000};
 let installed = $derived.by(() => {
   return plugins.filter((plugin) => plugin.approval === 'approved');
-});
-// A first install waiting for approval, or an installed plugin whose staged update waits for the operator.
-let pending = $derived.by(() => {
-  return plugins.filter((plugin) => plugin.approval === 'pending' || plugin.pendingUpdate !== undefined);
 });
 // The catalog row of a plugin in this set does not say "Installed": the plugin has not been approved, so it does not run.
 let waitingForApproval = $derived.by(() => {
@@ -332,6 +338,18 @@ async function load(): Promise<void> {
     if (request === latestRequest) {
       loading = false;
     }
+  }
+}
+
+/**
+ * A finished check reads the list again. When it is the one that opening the page starts, the list also takes its order
+ * once more: that check is where a new release is found, after the list was first drawn.
+ */
+async function readAfterCheck(opening: boolean): Promise<void> {
+  await refresh({reloadCatalog: false});
+
+  if (opening) {
+    await list?.retakeOrder();
   }
 }
 
@@ -680,6 +698,137 @@ function deny(name: string, update?: string): Promise<boolean> {
   return mutate(name, {kind: 'deny', update}, () => client.denyPlugin(...decisionArgs(name, update)));
 }
 
+function waitsForDecision(entry: PluginListEntry): boolean {
+  return entry.approval === 'pending' || entry.pendingUpdate !== undefined;
+}
+
+/**
+ * What became of the archive a dialog shows, as the list says it now: still the same one (undefined), another one
+ * under the name (changed), or nothing waits under the name any more (decided).
+ */
+function reviewStaleness(shown: PluginListEntry, now: PluginListEntry | undefined): 'changed' | 'decided' | undefined {
+  if (now === undefined || !waitsForDecision(now)) {
+    return 'decided';
+  }
+
+  const same = assetRevision(now) === assetRevision(shown) && now.pendingUpdate?.digest === shown.pendingUpdate?.digest;
+
+  return same ? undefined : 'changed';
+}
+
+function tellReviewStale(shown: PluginListEntry, staleness: 'changed' | 'decided'): void {
+  const update = shown.pendingUpdate !== undefined;
+
+  toast.warning(
+    hostT(
+      staleness === 'changed'
+        ? update ? 'settings.plugin-manager.update-changed' : 'settings.plugin-manager.install-changed'
+        : update
+        ? 'settings.plugin-manager.update-already-decided'
+        : 'settings.plugin-manager.install-already-decided',
+    ),
+    {key: REVIEW_TOAST_KEY},
+  );
+}
+
+// The dialog shows one archive. Once the list says that archive is gone, decided or replaced, the dialog closes and a
+// toast says why: a decision made on what the person saw must never reach another one.
+$effect(() => {
+  const current = reviewing;
+  const now = current === null ? undefined : plugins.find((plugin) => plugin.name === current.entry.name);
+
+  if (current === null) {
+    return;
+  }
+
+  untrack(() => {
+    const staleness = reviewDialogOpen && !current.controller.signal.aborted
+      ? reviewStaleness(current.entry, now)
+      : undefined;
+
+    if (staleness !== undefined) {
+      tellReviewStale(current.entry, staleness);
+      current.controller.abort();
+    }
+  });
+});
+
+/**
+ * A first install is approved by name alone, so the daemon cannot tell the file the person saw from a newer one under
+ * the same name; the list is read again and the decision goes out only when the same file still waits.
+ */
+async function firstInstallStillWaits(shown: PluginListEntry): Promise<boolean> {
+  let fresh: Awaited<ReturnType<MgmtClient['listPluginsWithRefused']>>;
+
+  try {
+    fresh = await client.listPluginsWithRefused();
+  } catch (caught) {
+    rowStates.set(shown.name, {state: 'error', message: formatError(caught), operation: {kind: 'approve'}});
+
+    return false;
+  }
+
+  latestRequest += 1;
+  plugins = fresh.plugins;
+
+  acceptRefused(++refusedRequest, fresh.refused);
+
+  const staleness = reviewStaleness(shown, plugins.find((plugin) => plugin.name === shown.name));
+
+  if (staleness === undefined) {
+    return true;
+  }
+
+  tellReviewStale(shown, staleness);
+
+  return false;
+}
+
+/**
+ * The approval dialog of a plugin that waits in the list: the same one an upload or the catalog opens, so a first
+ * install is never approved without its full review and the warning in it.
+ */
+async function review(name: string): Promise<void> {
+  const entry = plugins.find((plugin) => plugin.name === name);
+
+  // A row busy with its own decision cannot be pressed (its button is disabled), and `reviewing` holds until the
+  // request ends, so a second dialog never opens meanwhile.
+  if (reviewing !== null || entry === undefined || !waitsForDecision(entry)) {
+    return;
+  }
+
+  const controller = new AbortController();
+
+  reviewing = {entry, controller};
+  reviewDialogOpen = true;
+
+  try {
+    const decision = await openApprovalModal(services, entry, controller.signal);
+
+    reviewDialogOpen = false;
+
+    // Back on the row at once: the dialog gives focus to the page, and a request may take a while.
+    await list?.keepFocus(name);
+
+    if (decision === undefined) {
+      return;
+    }
+
+    const digest = entry.pendingUpdate?.digest;
+
+    if (decision === 'approve' && digest === undefined && !(await firstInstallStillWaits(entry))) {
+      return;
+    }
+
+    await (decision === 'approve' ? approve(name, digest) : deny(name, digest));
+
+    void list?.keepFocus(name);
+  } finally {
+    reviewDialogOpen = false;
+    reviewing = null;
+  }
+}
+
 async function installFromCatalog(name: string, version: string): Promise<{error?: string}> {
   return await uploader?.install(() => client.installFromRepository(name, version)) ?? {};
 }
@@ -769,6 +918,12 @@ function keepNotice(name: string): void {
 
 async function requestDeleteConfirm(name: string): Promise<void> {
   confirmingName = name;
+
+  // A refused plugin is not loaded, so there are no packages of its own to offer for removal.
+  if (refused.some((item) => item.name === name)) {
+    return;
+  }
+
   deletePackagesByName = {...deletePackagesByName, [name]: []};
   deletePackagesErrorName = null;
   deletePackagesLoadingName = name;
@@ -824,7 +979,7 @@ async function removeRefused(name: string, deleteData: boolean): Promise<void> {
     return;
   }
 
-  await remove(name, deleteData, false, []);
+  await remove(name, deleteData, false, [], true);
 }
 
 // The daemon deletes the plugin even when its data folder cannot be removed; the 200 answer then
@@ -834,18 +989,20 @@ async function remove(
   deleteData: boolean,
   deletePackages: boolean,
   packages: string[],
+  deleteHistory: boolean,
 ): Promise<boolean> {
   let dataKept = false;
+  let historyKept = false;
   let cleanup: DeleteCleanupStatus = 'none';
   let packageResults: PackageDeleteResult[] = [];
   let browserStorageCleared = false;
   deleteDataNotice = '';
+  deleteHistoryNotice = '';
   deleteCleanupNotice = '';
   deletePackagesNotice = '';
   deletePackagesNoticeTone = 'success';
-  const label = plugins.find((plugin) => plugin.name === name)?.label
-    ?? refused.find((plugin) => plugin.name === name)?.label
-    ?? name;
+  const removed = plugins.find((plugin) => plugin.name === name);
+  const label = removed?.label ?? refused.find((plugin) => plugin.name === name)?.label ?? name;
   const clearStorageIfRemoved = (): void => {
     if (deleteData && !browserStorageCleared) {
       clearPluginStorage(name);
@@ -868,9 +1025,12 @@ async function remove(
           deleteData,
           deletePackages: deletePackages && packages.length > 0,
           packages,
+          // The choice exists only for a plugin that declares history; for any other the device's default applies.
+          deleteHistory: removed !== undefined && declaresHistory(removed) ? deleteHistory : undefined,
         },
       );
       dataKept = result.dataKept;
+      historyKept = result.historyKept;
       cleanup = result.cleanup;
       packageResults = result.packages;
 
@@ -885,6 +1045,10 @@ async function remove(
 
   if (succeeded && dataKept && deleteData) {
     deleteDataNotice = hostT('settings.plugin-manager.delete-data-kept', {label});
+  }
+
+  if (succeeded && historyKept) {
+    deleteHistoryNotice = hostT('settings.plugin-manager.delete-history-kept', {label});
   }
 
   if (succeeded && cleanupNeedsWarning(cleanup)) {
@@ -919,6 +1083,10 @@ async function remove(
     deletePackagesNotice = notices.join(' ');
   }
 
+  if (succeeded) {
+    void list?.keepFocus();
+  }
+
   return succeeded;
 }
 
@@ -927,6 +1095,7 @@ onDestroy(() => {
 
   // A dialog that has not started anything must not outlive the page: a confirm after it would do nothing.
   updateAllDiscard?.();
+  reviewing?.controller.abort();
 });
 
 onMount(() => {
@@ -936,7 +1105,8 @@ onMount(() => {
 </script>
 
 <section class="mndw-plugin-manager">
-  <h2>{hostT('settings.plugin-manager.title')}</h2>
+  <!-- For assistive technology only: the tab already says "Plugins". -->
+  <h2 class="mndw-visually-hidden">{hostT('settings.plugin-manager.title')}</h2>
 
   {#if reloadPrompt}
     <div
@@ -970,8 +1140,6 @@ onMount(() => {
     ondragleave={onAreaDragLeave}
     ondrop={onAreaDrop}
   >
-    <PluginRiskWarning />
-
     <PluginUpload
       bind:this={uploader}
       {onUploaded}
@@ -989,7 +1157,7 @@ onMount(() => {
       {client}
       busy={uploadBusy || updateAllOpen}
       onInstall={installFromCatalog}
-      onChecked={() => void refresh({reloadCatalog: false})}
+      onChecked={(opening) => void readAfterCheck(opening)}
       waiting={waitingForApproval}
     />
 
@@ -1042,6 +1210,21 @@ onMount(() => {
           <mndw-button
             variant="ghost"
             onclick={() => (deleteDataNotice = '')}
+          >
+            {hostT('settings.plugin-manager.dismiss')}
+          </mndw-button>
+        </div>
+      {/if}
+
+      {#if deleteHistoryNotice !== ''}
+        <div
+          class="mndw-alert mndw-alert--info mndw-plugin-manager__notice"
+          role="status"
+        >
+          <span>{deleteHistoryNotice}</span>
+          <mndw-button
+            variant="ghost"
+            onclick={() => (deleteHistoryNotice = '')}
           >
             {hostT('settings.plugin-manager.dismiss')}
           </mndw-button>
@@ -1139,36 +1322,10 @@ onMount(() => {
         </mndw-accordion-item>
       </mndw-accordion>
 
-      {#if pending.length > 0}
-        <PendingApprovals
-          items={pending}
-          {confirmingName}
-          {rowStateFor}
-          onApprove={approve}
-          onDeny={deny}
-          onRequestConfirm={(name) => (confirmingName = name)}
-          onCancelConfirm={() => (confirmingName = null)}
-          onRefresh={() => void refresh()}
-          onKeepNotice={keepNotice}
-        />
-      {/if}
-
-      {#if refused.length > 0}
-        <RefusedPlugins
-          items={refused}
-          {confirmingName}
-          {rowStateFor}
-          onDelete={(name, deleteData) => void removeRefused(name, deleteData)}
-          onRequestConfirm={(name) => (confirmingName = name)}
-          onCancelConfirm={() => (confirmingName = null)}
-          onRefresh={() => void refresh()}
-          onKeepNotice={keepNotice}
-        />
-      {/if}
-
       <InstalledPluginList
         bind:this={list}
-        items={installed}
+        items={plugins}
+        {refused}
         {confirmingName}
         {deletePackagesByName}
         {deletePackagesLoadingName}
@@ -1197,6 +1354,8 @@ onMount(() => {
         onRequestUpload={() => void uploader?.reveal()}
         onRefresh={() => void refresh()}
         onKeepNotice={keepNotice}
+        onReview={(name) => void review(name)}
+        onDeleteRefused={(name, deleteData) => void removeRefused(name, deleteData)}
         onUpdate={installFromCatalog}
         installBusy={uploadBusy || updateAllOpen}
         onUpdateAll={openUpdateAll}

@@ -62,7 +62,9 @@ func TestPersistentRCICapabilitiesReturnsFreshSlice(t *testing.T) {
 }
 
 func TestEventCapabilityPatternFollowsGeneratedAuthority(t *testing.T) {
-	for _, valid := range []string{"events:*", "events:wan", "events:wan,wifi,net"} {
+	for _, valid := range []string{
+		"events:*", "events:wan", "events:wan,wifi,net", "events:wan,mws,storage,plugin,daemon,net",
+	} {
 		if !IsEventCapability(valid) {
 			t.Fatalf("%q must be an event capability", valid)
 		}

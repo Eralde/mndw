@@ -247,17 +247,20 @@ func removalShutdownRequested(lookup func(string) (string, bool)) bool {
 // the binding starts in it.
 func luaConfig(ctx context.Context, options hostOptions, built *builtHost) luabind.Config {
 	return luabind.Config{
-		ScriptPath:  options.luaScript,
-		Args:        append([]string(nil), options.scriptArgs...),
-		PluginID:    built.pluginID,
-		PluginDir:   built.pluginDir,
-		DataDir:     built.dataDir,
-		RuntimeDir:  built.runtimeDir,
-		Context:     ctx,
-		Storage:     built.storage,
-		RCI:         built.rci,
-		GateService: built.declarations.Gate,
-		Routes:      built.declarations.Routes,
-		PluginScope: built.config.PluginScope,
+		ScriptPath:      options.luaScript,
+		Args:            append([]string(nil), options.scriptArgs...),
+		PluginID:        built.pluginID,
+		PluginDir:       built.pluginDir,
+		DataDir:         built.dataDir,
+		RuntimeDir:      built.runtimeDir,
+		Context:         ctx,
+		Storage:         built.storage,
+		RCI:             built.rci,
+		History:         built.history,
+		HistoryDeclared: len(built.declarations.History) > 0,
+		Events:          built.events,
+		GateService:     built.declarations.Gate,
+		Routes:          built.declarations.Routes,
+		PluginScope:     built.config.PluginScope,
 	}
 }

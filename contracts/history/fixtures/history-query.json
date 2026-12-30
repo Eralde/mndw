@@ -1,0 +1,67 @@
+{
+  "series": "wan",
+  "kind": "gauge",
+  "step": "1m",
+  "fromMs": 1800000600000,
+  "toMs": 1800000720000,
+  "fields": [
+    "up",
+    "rtt"
+  ],
+  "times": [
+    1800000600000,
+    1800000660000
+  ],
+  "keys": {
+    "": {
+      "rtt": {
+        "avg": [
+          12.5,
+          null
+        ],
+        "count": [
+          1,
+          null
+        ],
+        "last": [
+          12.5,
+          null
+        ],
+        "max": [
+          12.5,
+          null
+        ],
+        "min": [
+          12.5,
+          null
+        ]
+      },
+      "up": {
+        "avg": [
+          1,
+          null
+        ],
+        "count": [
+          1,
+          null
+        ],
+        "last": [
+          1,
+          null
+        ],
+        "max": [
+          1,
+          null
+        ],
+        "min": [
+          1,
+          null
+        ]
+      }
+    }
+  },
+  "clock": {
+    "anchored": true
+  }
+}
+

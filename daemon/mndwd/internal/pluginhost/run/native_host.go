@@ -51,6 +51,8 @@ type builtHost struct {
 	declarations       services.Declarations
 	storage            *services.Storage
 	rci                *services.RCI
+	history            services.HistoryService
+	events             services.EventsService
 	config             core.Config
 	processes          *trackedRunner
 	releaseDescriptors func()
@@ -140,9 +142,13 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 	runtimeDir, _ := lookup("MNDW_PLUGIN_RUNTIME_DIR")
 	childBaseEnv := childBaseEnvironment(lookup)
 	rciSocketPath := ""
+	historySocketPath := ""
+	eventsSocketPath := ""
 
 	if !options.testMode {
 		rciSocketPath, _ = lookup("MNDW_RCI_SESSION_SOCKET")
+		historySocketPath, _ = lookup(services.HistorySocketEnv)
+		eventsSocketPath, _ = lookup("MNDW_EVENTS_SOCKET")
 	}
 
 	declarationsValue, declarationsSet := lookup(services.DeclarationsEnv)
@@ -183,12 +189,13 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 		return resolved, nil
 	}
 	var hostClock runner.Clock
+	var fakeClock *testhost.Clock
 	var processRunner runner.Runner
-	testControlPath := ""
+	var testControlPaths []string
 	var testControlHandler http.Handler
 
 	if options.testMode {
-		fakeClock := testhost.NewClock()
+		fakeClock = testhost.NewClock()
 		hostClock = fakeClock
 		scripted, scriptErr := runner.NewScriptedFile(options.testScenario, fakeClock)
 
@@ -201,13 +208,15 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 			other:  scripted,
 			policy: execPolicy,
 		}
-		testControlPath = testhost.ControlPath
+		testControlPaths = []string{testhost.ControlPath, testhost.EventsControlPath}
 		testControlHandler = testhost.ControlHandler(fakeClock)
 	} else {
 		processRunner = runner.NewLocalIn(pluginDir, childBaseEnv)
 	}
 
 	var storage *services.Storage
+	var eventService services.EventsService
+	var testEvents *testhost.Events
 
 	if gateErr := declarations.Gate(services.ServiceStorage); gateErr == nil {
 		storage, err = services.NewStorage(dataDir)
@@ -217,9 +226,40 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 	}
 
 	rciConfig := services.RCIConfig{SocketPath: rciSocketPath, PluginID: pluginID}
+	var history services.HistoryService
 
 	if options.testMode {
 		rciConfig.UnsupportedMessage = "RCI is not available under the test host"
+	}
+
+	if gateErr := declarations.Gate(services.ServiceHistory); gateErr == nil {
+		if options.testMode {
+			if len(declarations.History) > 0 {
+				history, err = testhost.NewHistory(pluginID, declarations.History, fakeClock.Now)
+				if err != nil {
+					return nil, fmt.Errorf("start test history: %w", err)
+				}
+			}
+		} else if historySocketPath != "" {
+			history = services.NewHistory(services.HistoryConfig{SocketPath: historySocketPath})
+		}
+	}
+
+	if gateErr := declarations.Gate(services.ServiceEvents); gateErr == nil {
+		if options.testMode {
+			testEvents, err = testhost.NewEvents(pluginID, declarations.Capabilities, options.testScenario, fakeClock)
+			if err != nil {
+				return nil, fmt.Errorf("start test events: %w", err)
+			}
+
+			eventService = testEvents
+			testControlHandler = testhost.ControlHandler(fakeClock, testEvents.ControlHandler())
+		} else {
+			eventService = services.NewEvents(services.EventsConfig{
+				SocketPath:   eventsSocketPath,
+				Capabilities: declarations.Capabilities,
+			})
+		}
 	}
 
 	built := &builtHost{
@@ -230,6 +270,8 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 		declarations: declarations,
 		storage:      storage,
 		rci:          services.NewRCI(rciConfig),
+		history:      history,
+		events:       eventService,
 	}
 	processLimit := settings.processLimit
 
@@ -246,7 +288,7 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 	limiter := core.NewLimiter(processLimit, descriptorLimit)
 	built.config = core.Config{
 		SocketPath:         socketPath,
-		TestControlPath:    testControlPath,
+		TestControlPaths:   testControlPaths,
 		TestControlHandler: testControlHandler,
 		PluginID:           pluginID,
 		ProtocolVersion:    protocol,
@@ -311,6 +353,14 @@ func buildHost(options hostOptions, lookup func(string) (string, bool), logWrite
 func (built *builtHost) release() {
 	_ = built.rci.Close()
 
+	if built.history != nil {
+		_ = built.history.Close()
+	}
+
+	if closer, ok := built.events.(interface{ Close() error }); ok {
+		_ = closer.Close()
+	}
+
 	if built.releaseDescriptors != nil {
 		built.releaseDescriptors()
 	}
@@ -348,6 +398,9 @@ func newNativeGuestHost(options hostOptions, lookup func(string) (string, bool),
 		SearchPath:             searchPath,
 		Storage:                built.storage,
 		RCI:                    built.rci,
+		History:                built.history,
+		HistoryDeclared:        len(built.declarations.History) > 0,
+		Events:                 built.events,
 		GateService:            built.declarations.Gate,
 		Capabilities:           built.declarations.Capabilities,
 		Routes:                 built.declarations.Routes,

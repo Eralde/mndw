@@ -229,6 +229,52 @@ static void rci_calls(void) {
   quiet();
 }
 
+static void history_calls(void) {
+  uint64_t id = 0;
+  greet();
+  frames = fixture_frames("history-calls");
+  CHECK(mndw_core_history_write_samples(test_core, MNDW_LIT("wan"), MNDW_LIT("[{\"values\":{\"up\":1}}]"), 0, &id) ==
+            MNDW_OK &&
+        id == 1);
+  guest(0);
+  host(1);
+  CHECK(expect_result(1, MNDW_OK).payload.len == 0);
+
+  CHECK(mndw_core_history_query(test_core, MNDW_LIT("wan"), MNDW_LIT("from=1800000000000&to=1800003600000&step=1h"), 0,
+                                &id) == MNDW_OK &&
+        id == 2);
+  guest(2);
+  host(3);
+  CHECK(str_is(expect_result(2, MNDW_OK).payload,
+               "{\"series\":\"wan\",\"kind\":\"gauge\",\"step\":\"1h\",\"fromMs\":1800000000000,\"toMs\":1800003600000,"
+               "\"fields\":[\"up\"],\"times\":[1800000000000],\"keys\":{\"\":{\"up\":{\"avg\":[1],\"count\":[1],"
+               "\"last\":[1],\"max\":[1],\"min\":[1]}}},\"clock\":{\"anchored\":true}}"));
+
+  CHECK(mndw_core_history_write_event(test_core, MNDW_LIT("outages"), MNDW_LIT("{\"type\":\"down\",\"agoMs\":0}"), 0,
+                                      &id) == MNDW_OK &&
+        id == 3);
+  guest(4);
+  host(5);
+  CHECK(expect_result(3, MNDW_OK).payload.len == 0);
+
+  CHECK(mndw_core_history_events(test_core, MNDW_LIT("outages"),
+                                 MNDW_LIT("from=1799996400000&to=1800003600000&types=down"), 0, &id) == MNDW_OK &&
+        id == 4);
+  guest(6);
+  host(7);
+  CHECK(str_is(expect_result(4, MNDW_OK).payload,
+               "{\"series\":\"outages\",\"fromMs\":1799996400000,\"toMs\":1800003600000,\"events\":[{\"timeMs\":"
+               "1800000000000,\"type\":\"down\"}],\"clock\":{\"anchored\":true}}"));
+
+  CHECK(mndw_core_history_status(test_core, 0, &id) == MNDW_OK && id == 5);
+  guest(8);
+  host(9);
+  CHECK(str_is(expect_result(5, MNDW_OK).payload,
+               "{\"enabled\":true,\"anchored\":true,\"mainArea\":{\"usedBytes\":0,\"limitBytes\":16777216},\"dropped\":"
+               "{\"samples\":0,\"keys\":0,\"events\":0,\"unplaced\":0}}"));
+  quiet();
+}
+
 static void capture_outputs(void) {
   static const mndw_str args[] = {MNDW_STR_INIT("--version")};
   uint64_t id = 0;
@@ -453,6 +499,7 @@ static const struct {
     {"credit-per-message", credit_per_message},
     {"diagnostics-unsupported", diagnostics_unsupported},
     {"handshake", handshake},
+    {"history-calls", history_calls},
     {"host-timers", host_timers},
     {"http-call", http_call},
     {"large-answer", large_answer},
@@ -472,6 +519,7 @@ static const struct {
   const char *name;
   const char *reason;
 } HOST_ONLY[] = {
+    {"events-stream", "the core does not yet expose service calls or event streams"},
     {"unknown-guest-operation", "the core has no call for an operation it does not know"},
     {"unknown-type", "guest sends a message type that the host never emits"},
 };

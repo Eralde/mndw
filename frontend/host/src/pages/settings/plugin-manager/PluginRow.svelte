@@ -12,10 +12,15 @@ import {HOST_PATHS} from '../../../router/host-routes.js';
 import {
   type PluginRowModel,
   backendStopDetails,
+  declaresHistory,
   declaresRemoveScript,
+  isQuietStatus,
   serviceBackendNotRunning,
 } from './plugin-row-model.js';
+import RowNotice from './RowNotice.svelte';
+import {formatSize} from './format-size.js';
 import {runtimeStateLabel} from './runtime-state-label.js';
+import {reasonsText, reviewReasons} from './update-all.js';
 
 interface Props {
   model: PluginRowModel;
@@ -26,6 +31,10 @@ interface Props {
   deletePackagesLoadFailed?: boolean;
   /** True for a moment after the plugin's update landed, so the operator sees which row changed. */
   highlighted?: boolean;
+  /** The phone layout: the update button stands in the line that names the version, not in the header. */
+  compact?: boolean;
+  /** The blue button: nothing else on the page updates plugins, so this one is the page's main action. */
+  updateIsPrimary?: boolean;
   capabilityVisible: boolean;
   capabilityAvailable: boolean;
   onExpandedChange: (open: boolean) => void;
@@ -33,7 +42,13 @@ interface Props {
   onDisable: (name: string) => void;
   onCapabilityChange: (name: string, capability: PluginCapability, enabled: boolean) => void;
   onRestart: (name: string) => void;
-  onDelete: (name: string, deleteData: boolean, deletePackages: boolean, packages: string[]) => void;
+  onDelete: (
+    name: string,
+    deleteData: boolean,
+    deletePackages: boolean,
+    packages: string[],
+    deleteHistory: boolean,
+  ) => void;
   onRequestConfirm: (name: string) => void;
   onCancelConfirm: () => void;
   onRefresh: () => void;
@@ -43,6 +58,8 @@ interface Props {
   onUpdate: (name: string, version: string) => Promise<{error?: string}>;
   /** True while an upload or another install runs. */
   installBusy?: boolean;
+  /** Opens the approval dialog for the plugin's first install or its staged update. */
+  onReview?: (name: string) => void;
 }
 
 const SOURCE_TAG_KEYS: Record<PluginListEntry['source'], string> = {
@@ -86,6 +103,8 @@ let {
   expanded,
   confirming,
   highlighted = false,
+  compact = false,
+  updateIsPrimary = false,
   deletePackageNames = [],
   deletePackagesLoading = false,
   deletePackagesLoadFailed = false,
@@ -104,12 +123,13 @@ let {
   onRetry,
   onUpdate,
   installBusy = false,
+  onReview = () => {},
 }: Props = $props();
 
 const item = $derived(model.item);
 const row = $derived(model.row);
-const rowTone = $derived(row?.state === 'error' ? 'danger' : row?.state === 'notice-rejected' ? 'warning' : 'info');
-const rowRole = $derived(row?.state === 'error' ? 'alert' : 'status');
+// A plugin that waits for its first approval has no switch, no update and no delete: its decision is the whole row.
+const waitingFirst = $derived(item.approval === 'pending');
 const serviceBackend = $derived(item.review?.kind === 'service');
 const backendNotRunning = $derived(serviceBackendNotRunning(item));
 const stopDetails = $derived(backendStopDetails(item, model.statusKind === 'error' ? model.statusReason : undefined));
@@ -129,7 +149,7 @@ const nextAttemptTime = $derived.by(() => {
     },
   ).format(at);
 });
-const canManage = $derived(item.source !== 'builtin');
+const canManage = $derived(item.source !== 'builtin' && !waitingFirst);
 const canRestart = $derived(
   canManage && item.review?.kind === 'service'
     && (item.runtime?.state === 'ready' || item.runtime?.state === 'starting' || item.runtime?.state === 'unavailable'),
@@ -189,6 +209,40 @@ const statusLabel = $derived.by(() => {
       return hostT('settings.plugin-manager.status-stopped');
   }
 });
+// The closed row tells its state only when something is wrong or unusual; an ordinary "on" or "off" is the switch.
+const showStatusLine = $derived(!isQuietStatus(model.statusKind));
+// The offered version is the button's; the staged one is the decision's. The same version needs only the decision.
+const showUpdateButton = $derived(
+  model.updateVersion !== undefined && model.updateVersion !== item.pendingUpdate?.version,
+);
+// A staged update waits for the operator's decision, and the repository may offer another version, which is the one
+// the row's button installs. When the two differ the row says both.
+const updateLines = $derived.by((): string[] => {
+  const lines: string[] = [];
+  const staged = item.pendingUpdate?.version;
+  const offered = item.repositoryUpdate?.version;
+
+  if (staged !== undefined) {
+    lines.push(hostT('settings.plugin-manager.update-waiting', {to: staged}));
+  }
+
+  if (offered === undefined || offered === staged) {
+    return lines;
+  }
+
+  const reasons = reviewReasons(item);
+
+  lines.push(
+    reasons.length === 0
+      ? hostT('settings.plugin-manager.update-available', {version: offered})
+      : hostT(
+        'settings.plugin-manager.update-available-reasons',
+        {version: offered, reasons: reasonsText(reasons, hostT, appState.locale)},
+      ),
+  );
+
+  return lines;
+});
 const statusDotState = $derived(
   model.status === 'running'
     ? 'success'
@@ -240,6 +294,7 @@ let confirmClicked = false;
 // Both deletion choices start checked on every confirmation.
 let deleteData = $state(true);
 let deletePackages = $state(true);
+let deleteHistory = $state(true);
 const hasRemoveScript = $derived(declaresRemoveScript(item));
 const hasDeleteHint = $derived(serviceBackend || hasRemoveScript);
 // The script runs only when the data is deleted too, and it runs whether or not the backend is: so the text follows
@@ -275,11 +330,25 @@ function retry(): void {
 // This row's own update: the button shows it is working, and a failure stays under the row while the row still
 // offers that update for the same installed version.
 let updating = $state(false);
+const identityId = $derived(`mndw-plugin-name-${item.name}`);
+const updateButtonId = $derived(`mndw-plugin-update-${item.name}`);
+const reviewButtonId = $derived(`mndw-plugin-review-${item.name}`);
 let updateError = $state<{message: string; version: string; installed: string} | null>(null);
 const visibleUpdateError = $derived(
   updateError !== null && updateError.version === model.updateVersion && updateError.installed === item.version
     ? updateError.message
     : '',
+);
+// Every block of the status slot below that no other reason here implies: a load failure is a status, an update error
+// belongs to an update line.
+const hasNotes = $derived(
+  showStatusLine
+    || updateLines.length > 0
+    || model.withdrawn !== undefined
+    || model.versionWarnings.length > 0
+    || model.sdkMajorWarning !== undefined
+    || (canManage && confirming)
+    || (model.row !== undefined && model.row.message !== ''),
 );
 
 async function updateToRepositoryVersion(version: string): Promise<void> {
@@ -307,6 +376,7 @@ function requestDelete(): void {
   confirmClicked = true;
   deleteData = true;
   deletePackages = true;
+  deleteHistory = true;
 
   onRequestConfirm(item.name);
 }
@@ -321,7 +391,7 @@ function cancelDelete(): void {
 function confirmDelete(): void {
   confirmClicked = true;
 
-  onDelete(item.name, deleteData, deletePackages, deletePackageNames);
+  onDelete(item.name, deleteData, deletePackages, deletePackageNames, deleteHistory);
 }
 
 /** A freshly rendered custom element becomes focusable (tabindex) only after its first update. */
@@ -491,8 +561,73 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 }
 </script>
 
-<!-- The trigger is a button, so the title slot holds the plugin identity only; the status line with its Grant and
-     settings link sits in the always-visible slot. The status line carries the status text for all users. -->
+{#snippet updateButton()}
+  {#if showUpdateButton && model.updateVersion !== undefined}
+    {@const version = model.updateVersion}
+    <!-- The same button stays through the update, so focus stays on it: it is only marked busy, never disabled, even
+         while the row itself is busy with the update's approval. Its name is its own text and the plugin's. -->
+    <mndw-button
+      id={updateButtonId}
+      class="mndw-installed__update"
+      class:mndw-installed__update--running={updating}
+      variant={updating ? 'ghost' : updateIsPrimary ? 'primary' : 'secondary'}
+      disabled={!updating && (model.busy || installBusy)}
+      aria-disabled={updating ? 'true' : undefined}
+      aria-busy={updating}
+      aria-labelledby="{updateButtonId} {identityId}"
+      onclick={() => void updateToRepositoryVersion(version)}
+    >
+      {#if updating}
+        <mndw-spinner label={hostT('settings.plugin-manager.update-running')}></mndw-spinner>
+      {:else}
+        {hostT('settings.plugin-manager.update')}
+      {/if}
+    </mndw-button>
+  {/if}
+{/snippet}
+
+{#snippet statusText()}
+  <span class="mndw-installed__status mndw-installed__status--{model.status}">
+    {statusLabel}
+    {#if grantTarget !== undefined}
+      <mndw-button
+        bind:this={grantButton}
+        class="mndw-installed__grant"
+        variant="secondary"
+        disabled={model.busy}
+        aria-busy={model.busy}
+        onclick={() => grant(grantTarget)}
+      >
+        {hostT('settings.plugin-manager.grant')}
+      </mndw-button>
+    {/if}
+    {#if model.statusKind === 'waiting' && showSettingsLink}
+      <a
+        class="mndw-link"
+        href={HOST_PATHS.settingsTab.general}
+      >{hostT('settings.plugin-manager.open-general-settings')}</a>
+    {/if}
+  </span>
+{/snippet}
+
+{#snippet reviewButton()}
+  <!-- Opens the approval dialog: what the plugin asks for or what changed, and approve or deny. Named like the update
+       button, so a list of them is not a list of the same word. -->
+  <mndw-button
+    id={reviewButtonId}
+    class="mndw-installed__review"
+    variant="secondary"
+    aria-labelledby="{reviewButtonId} {identityId}"
+    disabled={model.busy}
+    onclick={() => onReview(item.name)}
+  >
+    {hostT('settings.plugin-manager.review')}
+  </mndw-button>
+{/snippet}
+
+<!-- The trigger is a button, so the title slot holds the plugin name only; the lines under it (a failure, an update,
+     a warning) sit in the always-visible status slot. What is not worth a line (version, kind, source, an ordinary
+     "works") is in the details. -->
 <mndw-accordion-item
   bind:this={rowElement}
   class="mndw-installed__item"
@@ -507,168 +642,135 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
     slot="title"
     class="mndw-installed__lead"
   >
-    <mndw-status-dot
-      class="mndw-installed__dot"
-      aria-hidden="true"
-      state={statusDotState}
-      label={statusLabel}
-    ></mndw-status-dot>
-
-    <span class="mndw-installed__main">
-      <span class="mndw-installed__title">
-        <strong class="mndw-installed__identity">{model.label}</strong>
-        <span class="mndw-installed__version">v{item.version}</span>
-      </span>
-
-      <span class="mndw-installed__tags">
-        <span class="mndw-installed__tag mndw-installed__type">
-          <mndw-icon name={item.type === 'widget' ? 'layout-dashboard' : 'app-window'}></mndw-icon>
-          {
-            hostT(
-              item.type === 'widget'
-                ? 'settings.plugin-manager.type-widget'
-                : item.widget !== undefined
-                ? 'settings.plugin-manager.type-page-widget'
-                : 'settings.plugin-manager.type-page',
-            )
-          }
-        </span>
-        <span class="mndw-installed__tag mndw-installed__source">
-          {hostT(SOURCE_TAG_KEYS[item.source])}
-        </span>
-        {#if model.showLoadFailure}
-          <span
-            class="mndw-installed__tag mndw-installed__deps-badge mndw-installed__deps-badge--failed mndw-installed__load-failed-badge"
-          >
-            {hostT('settings.plugin-manager.plugin-load-failed')}
-          </span>
-        {/if}
-        {#if model.versionWarnings.length > 0}
-          <span class="mndw-installed__tag mndw-installed__version-badge">
-            {hostT('settings.plugin-manager.version-mismatch')}
-          </span>
-        {/if}
-        {#if model.sdkMajorWarning !== undefined}
-          <span class="mndw-installed__tag mndw-installed__version-badge">
-            {hostT('settings.plugin-manager.sdk-major-badge')}
-          </span>
-        {/if}
-        {#if item.pendingUpdate !== undefined}
-          <span class="mndw-installed__tag mndw-installed__update-badge">
-            {hostT('settings.plugin-manager.update-waiting', {to: item.pendingUpdate.version})}
-          </span>
-        {/if}
-      </span>
-    </span>
+    <strong
+      id={identityId}
+      class="mndw-installed__identity"
+    >{model.label}</strong>
   </span>
 
   <!-- A locked switch gets no hint: the status line below already says why, and a disabled switch takes no focus. -->
-  <mndw-tooltip
-    slot="actions"
-    text={enableLocked
-    ? ''
-    : item.enabled
-    ? hostT('settings.plugin-manager.disable')
-    : hostT('settings.plugin-manager.enable')}
-  >
-    <mndw-switch
-      class="mndw-installed__toggle"
-      checked={item.enabled}
-      disabled={model.busy || enableLocked}
-      aria-label={model.label}
-      onmndwbeforechange={onToggle}
-    >
-    </mndw-switch>
-  </mndw-tooltip>
-
   <div
-    slot="status"
-    class="mndw-installed__notes"
+    slot="actions"
+    class="mndw-installed__header-actions"
   >
-    <span class="mndw-installed__status mndw-installed__status--{model.status}">
-      {statusLabel}
-      {#if grantTarget !== undefined}
-        <mndw-button
-          bind:this={grantButton}
-          class="mndw-installed__grant"
-          variant="secondary"
-          disabled={model.busy}
-          aria-busy={model.busy}
-          onclick={() => grant(grantTarget)}
-        >
-          {hostT('settings.plugin-manager.grant')}
-        </mndw-button>
+    <!-- Both buttons stand in the same place, before the switch; on a phone they are at the end of the line under the
+         name. When a row has both, they stand side by side. -->
+    {#if !compact}
+      {#if waitingFirst || item.pendingUpdate !== undefined}
+        {@render reviewButton()}
       {/if}
-      {#if model.statusKind === 'waiting' && showSettingsLink}
-        <a
-          class="mndw-link"
-          href={HOST_PATHS.settingsTab.general}
-        >{hostT('settings.plugin-manager.open-general-settings')}</a>
-      {/if}
-    </span>
-
-    {#if model.showLoadFailure}
-      <div class="mndw-installed__problem">
-        {#if model.loadFailureReason !== undefined}
-          <p class="mndw-installed__load-failed-reason">
-            {model.loadFailureReason}
-          </p>
-        {/if}
-        <mndw-button
-          bind:this={retryButton}
-          class="mndw-installed__load-retry"
-          variant="secondary"
-          disabled={model.loadRetrying}
-          aria-busy={model.loadRetrying}
-          onclick={retry}
-        >
-          {hostT('settings.plugin-manager.retry')}
-        </mndw-button>
-      </div>
+      {@render updateButton()}
     {/if}
-
-    {#if model.withdrawn !== undefined}
-      {@const withdrawn = model.withdrawn}
-      <div
-        class="mndw-alert mndw-alert--warning mndw-installed__withdrawn"
-        role="status"
+    {#if !waitingFirst}
+      <mndw-tooltip
+        text={enableLocked
+        ? ''
+        : item.enabled
+        ? hostT('settings.plugin-manager.disable')
+        : hostT('settings.plugin-manager.enable')}
       >
-        <p class="mndw-installed__withdrawn-reason">
-          {
-            hostT(
-              withdrawn.security
-                ? 'settings.plugin-manager.withdrawn-security'
-                : 'settings.plugin-manager.withdrawn',
-              {version: withdrawn.version, reason: withdrawn.reason},
-            )
-          }
-        </p>
-        <p class="mndw-installed__withdrawn-hint">
-          {
-            withdrawn.newerVersion === undefined
-            ? hostT('settings.plugin-manager.withdrawn-hint-none')
-            : hostT('settings.plugin-manager.withdrawn-hint-newer')
-          }
-        </p>
-      </div>
+        <mndw-switch
+          class="mndw-installed__toggle"
+          checked={item.enabled}
+          disabled={model.busy || enableLocked || updating}
+          aria-label={model.label}
+          onmndwbeforechange={onToggle}
+        >
+        </mndw-switch>
+      </mndw-tooltip>
     {/if}
+  </div>
 
-    {#if model.updateVersion !== undefined || (model.withdrawn !== undefined && item.enabled)}
-      <div class="mndw-installed__update-actions">
-        {#if model.updateVersion !== undefined}
-          {@const version = model.updateVersion}
-          <mndw-button
-            class="mndw-installed__update"
-            variant="primary"
-            disabled={model.busy || (!updating && installBusy)}
-            aria-disabled={updating ? 'true' : undefined}
-            aria-busy={updating}
-            onclick={() => void updateToRepositoryVersion(version)}
-          >
-            {hostT('settings.plugin-manager.update-to', {version})}
-          </mndw-button>
+  <!-- No wrapper while there is nothing to say: the accordion keeps the room of its status part for any wrapper, which
+       left more space under a bare name than above it. -->
+  {#if hasNotes}
+    <div
+      slot="status"
+      class="mndw-installed__notes"
+    >
+      {#if showStatusLine}
+        {#if waitingFirst && compact}
+          <div class="mndw-installed__update-line">
+            {@render statusText()}
+            <div class="mndw-installed__update-actions-line">
+              {@render reviewButton()}
+            </div>
+          </div>
+        {:else}
+          {@render statusText()}
         {/if}
-        {#if model.withdrawn !== undefined && item.enabled}
+      {/if}
+
+      {#if model.showLoadFailure}
+        <div class="mndw-installed__problem">
+          <mndw-button
+            bind:this={retryButton}
+            class="mndw-installed__load-retry"
+            variant="secondary"
+            disabled={model.loadRetrying}
+            aria-busy={model.loadRetrying}
+            onclick={retry}
+          >
+            {hostT('settings.plugin-manager.retry')}
+          </mndw-button>
+        </div>
+      {/if}
+
+      {#if updateLines.length > 0}
+        <div class="mndw-installed__update-line">
+          <div class="mndw-installed__update-texts">
+            {#each updateLines as line (line)}
+              <p>{line}</p>
+            {/each}
+          </div>
+          {#if compact && (item.pendingUpdate !== undefined || showUpdateButton)}
+            <div class="mndw-installed__update-actions-line">
+              {#if item.pendingUpdate !== undefined}
+                {@render reviewButton()}
+              {/if}
+              {@render updateButton()}
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      {#if visibleUpdateError !== ''}
+        <div
+          class="mndw-alert mndw-alert--danger mndw-installed__update-error"
+          role="alert"
+        >
+          {visibleUpdateError}
+        </div>
+      {/if}
+
+      {#if model.withdrawn !== undefined}
+        {@const withdrawn = model.withdrawn}
+        <div
+          class="mndw-alert mndw-alert--warning mndw-installed__withdrawn"
+          role="status"
+        >
+          <p class="mndw-installed__withdrawn-reason">
+            {
+              hostT(
+                withdrawn.security
+                  ? 'settings.plugin-manager.withdrawn-security'
+                  : 'settings.plugin-manager.withdrawn',
+                {version: withdrawn.version, reason: withdrawn.reason},
+              )
+            }
+          </p>
+          <p class="mndw-installed__withdrawn-hint">
+            {
+              withdrawn.newerVersion === undefined
+              ? hostT('settings.plugin-manager.withdrawn-hint-none')
+              : hostT('settings.plugin-manager.withdrawn-hint-newer')
+            }
+          </p>
+        </div>
+      {/if}
+
+      {#if model.withdrawn !== undefined && item.enabled}
+        <div class="mndw-installed__update-actions">
           <mndw-button
             bind:this={disableButton}
             class="mndw-installed__withdrawn-disable"
@@ -678,183 +780,215 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
           >
             {hostT('settings.plugin-manager.withdrawn-disable')}
           </mndw-button>
-        {/if}
-      </div>
-    {/if}
+        </div>
+      {/if}
 
-    {#if visibleUpdateError !== ''}
-      <div
-        class="mndw-alert mndw-alert--danger mndw-installed__update-error"
-        role="alert"
-      >
-        {visibleUpdateError}
-      </div>
-    {/if}
-
-    {#if model.versionWarnings.length > 0}
-      <p class="mndw-installed__version-warning">
-        {
-          hostT(
-            'settings.plugin-manager.load-version-warning',
-            {
-              versions: model.versionWarnings
-                .map((mismatch) => hostT('settings.plugin-manager.load-version-mismatch', {...mismatch}))
-                .join('; '),
-            },
-          )
-        }
-      </p>
-    {/if}
-
-    {#if model.sdkMajorWarning !== undefined}
-      <p class="mndw-installed__version-warning">{model.sdkMajorWarning}</p>
-    {/if}
-
-    {#if row !== undefined && row.message !== ''}
-      <div
-        class="mndw-alert mndw-alert--{rowTone}"
-        role={rowRole}
-      >
-        <span>{row.message}</span>
-        {#if row.state === 'notice-finishing' || row.state === 'outcome-unknown'}
-          <mndw-button
-            class="mndw-installed__refresh"
-            variant="ghost"
-            onclick={onRefresh}
-          >
-            {hostT('settings.plugin-manager.refresh')}
-          </mndw-button>
-          <mndw-button
-            class="mndw-installed__keep"
-            variant="ghost"
-            onclick={() => onKeepNotice(item.name)}
-          >
-            {hostT('settings.plugin-manager.keep-notice')}
-          </mndw-button>
-        {/if}
-      </div>
-    {/if}
-
-    <!-- Always visible: a pending delete stays on screen when the operator collapses the row. -->
-    {#if canManage && confirming}
-      <div
-        class="mndw-installed__confirmation"
-        role="group"
-        aria-labelledby={`mndw-installed-delete-question-${item.name}`}
-        aria-describedby={hasDeleteHint
-        ? `mndw-installed-delete-settings-${item.name} mndw-installed-delete-hint-${item.name}`
-        : `mndw-installed-delete-settings-${item.name}`}
-      >
-        <p id={`mndw-installed-delete-question-${item.name}`}>
-          {hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}
+      {#if model.versionWarnings.length > 0}
+        <p class="mndw-installed__version-warning">
+          {
+            hostT(
+              'settings.plugin-manager.load-version-warning',
+              {
+                versions: model.versionWarnings
+                  .map((mismatch) => hostT('settings.plugin-manager.load-version-mismatch', {...mismatch}))
+                  .join('; '),
+              },
+            )
+          }
         </p>
-        {#if model.removalNote !== undefined}
-          <div class="mndw-installed__removal-note">
-            <p
-              id={`mndw-installed-removal-note-label-${item.name}`}
-              class="mndw-installed__removal-note-label"
-            >
-              {hostT('settings.plugin-manager.delete-from-plugin')}
-            </p>
-            <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-            <p
-              class="mndw-installed__removal-note-text"
-              role="group"
-              aria-labelledby={`mndw-installed-removal-note-label-${item.name}`}
-              tabindex="0"
-            >
-              {model.removalNote}
-            </p>
-          </div>
-        {/if}
-        <p
-          id={`mndw-installed-delete-settings-${item.name}`}
-          class="mndw-installed__delete-settings"
-        >
-          {hostT('settings.plugin-manager.delete-device-settings')}
-        </p>
-        <mndw-checkbox
-          class="mndw-installed__delete-data"
-          checked={deleteData}
-          disabled={model.busy}
-          onchange={(event: Event) => {
-            const checkbox = event.currentTarget as MndwCheckbox | null;
+      {/if}
 
-            if (checkbox !== null) {
-              deleteData = checkbox.checked;
-            }
-          }}
+      {#if model.sdkMajorWarning !== undefined}
+        <p class="mndw-installed__version-warning">{model.sdkMajorWarning}</p>
+      {/if}
+
+      <RowNotice
+        {row}
+        name={item.name}
+        {onRefresh}
+        {onKeepNotice}
+      />
+
+      <!-- Always visible: a pending delete stays on screen when the operator collapses the row. -->
+      {#if canManage && confirming}
+        <div
+          class="mndw-installed__confirmation"
+          role="group"
+          aria-labelledby={`mndw-installed-delete-question-${item.name}`}
+          aria-describedby={hasDeleteHint
+          ? `mndw-installed-delete-settings-${item.name} mndw-installed-delete-hint-${item.name}`
+          : `mndw-installed-delete-settings-${item.name}`}
         >
-          {hostT('settings.plugin-manager.delete-data')}
-        </mndw-checkbox>
-        {#if hasDeleteHint}
-          <p
-            id={`mndw-installed-delete-hint-${item.name}`}
-            class="mndw-installed__delete-hint"
-            class:mndw-installed__delete-backend-not-running={deleteHintKey
-            === 'settings.plugin-manager.delete-backend-not-running'}
-            class:mndw-visually-hidden={deleteHintKey === undefined}
-            role="status"
-          >
-            {#if deleteHintKey !== undefined}
-              {hostT(deleteHintKey)}
-            {/if}
+          <p id={`mndw-installed-delete-question-${item.name}`}>
+            {hostT('settings.plugin-manager.delete-confirmation', {label: model.label})}
           </p>
-        {/if}
-        {#if deletePackagesLoading}
-          <mndw-spinner
-            class="mndw-installed__delete-package-loading"
-            label={hostT('app.loading')}
-          ></mndw-spinner>
-        {/if}
-        {#if deletePackageNames.length > 0}
+          {#if model.removalNote !== undefined}
+            <div class="mndw-installed__removal-note">
+              <p
+                id={`mndw-installed-removal-note-label-${item.name}`}
+                class="mndw-installed__removal-note-label"
+              >
+                {hostT('settings.plugin-manager.delete-from-plugin')}
+              </p>
+              <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+              <p
+                class="mndw-installed__removal-note-text"
+                role="group"
+                aria-labelledby={`mndw-installed-removal-note-label-${item.name}`}
+                tabindex="0"
+              >
+                {model.removalNote}
+              </p>
+            </div>
+          {/if}
+          <p
+            id={`mndw-installed-delete-settings-${item.name}`}
+            class="mndw-installed__delete-settings"
+          >
+            {hostT('settings.plugin-manager.delete-device-settings')}
+          </p>
           <mndw-checkbox
-            class="mndw-installed__delete-packages"
-            checked={deletePackages}
-            disabled={model.busy || deletePackagesLoading}
+            class="mndw-installed__delete-data"
+            checked={deleteData}
+            disabled={model.busy}
             onchange={(event: Event) => {
               const checkbox = event.currentTarget as MndwCheckbox | null;
 
               if (checkbox !== null) {
-                deletePackages = checkbox.checked;
+                deleteData = checkbox.checked;
               }
             }}
           >
-            {hostT('settings.plugin-manager.delete-packages')}
-            <span class="mndw-installed__delete-package-names">{deletePackageNames.join(', ')}</span>
+            {hostT('settings.plugin-manager.delete-data')}
           </mndw-checkbox>
-        {/if}
-        {#if deletePackagesLoadFailed}
-          <p class="mndw-installed__delete-package-error">
-            {hostT('settings.plugin-manager.delete-packages-check-failed')}
-          </p>
-        {/if}
-        <div class="mndw-installed__confirmation-actions">
-          <mndw-button
-            bind:this={cancelButton}
-            class="mndw-installed__cancel"
-            variant="secondary"
-            disabled={model.busy}
-            onclick={cancelDelete}
-          >
-            {hostT('settings.plugin-manager.cancel')}
-          </mndw-button>
-          <mndw-button
-            class="mndw-installed__confirm"
-            variant="danger"
-            disabled={model.busy || deletePackagesLoading}
-            onclick={confirmDelete}
-          >
-            {hostT('settings.plugin-manager.delete-plugin')}
-          </mndw-button>
+          {#if hasDeleteHint}
+            <p
+              id={`mndw-installed-delete-hint-${item.name}`}
+              class="mndw-installed__delete-hint"
+              class:mndw-installed__delete-backend-not-running={deleteHintKey
+              === 'settings.plugin-manager.delete-backend-not-running'}
+              class:mndw-visually-hidden={deleteHintKey === undefined}
+              role="status"
+            >
+              {#if deleteHintKey !== undefined}
+                {hostT(deleteHintKey)}
+              {/if}
+            </p>
+          {/if}
+          {#if declaresHistory(item)}
+            <mndw-checkbox
+              class="mndw-installed__delete-history"
+              checked={deleteHistory}
+              disabled={model.busy}
+              onchange={(event: Event) => {
+                const checkbox = event.currentTarget as MndwCheckbox | null;
+
+                if (checkbox !== null) {
+                  deleteHistory = checkbox.checked;
+                }
+              }}
+            >
+              {hostT('settings.plugin-manager.delete-history')}
+            </mndw-checkbox>
+          {/if}
+          {#if deletePackagesLoading}
+            <mndw-spinner
+              class="mndw-installed__delete-package-loading"
+              label={hostT('app.loading')}
+            ></mndw-spinner>
+          {/if}
+          {#if deletePackageNames.length > 0}
+            <mndw-checkbox
+              class="mndw-installed__delete-packages"
+              checked={deletePackages}
+              disabled={model.busy || deletePackagesLoading}
+              onchange={(event: Event) => {
+                const checkbox = event.currentTarget as MndwCheckbox | null;
+
+                if (checkbox !== null) {
+                  deletePackages = checkbox.checked;
+                }
+              }}
+            >
+              {hostT('settings.plugin-manager.delete-packages')}
+              <span class="mndw-installed__delete-package-names">{deletePackageNames.join(', ')}</span>
+            </mndw-checkbox>
+          {/if}
+          {#if deletePackagesLoadFailed}
+            <p class="mndw-installed__delete-package-error">
+              {hostT('settings.plugin-manager.delete-packages-check-failed')}
+            </p>
+          {/if}
+          <div class="mndw-installed__confirmation-actions">
+            <mndw-button
+              bind:this={cancelButton}
+              class="mndw-installed__cancel"
+              variant="secondary"
+              disabled={model.busy}
+              onclick={cancelDelete}
+            >
+              {hostT('settings.plugin-manager.cancel')}
+            </mndw-button>
+            <mndw-button
+              class="mndw-installed__confirm"
+              variant="danger"
+              disabled={model.busy || deletePackagesLoading}
+              onclick={confirmDelete}
+            >
+              {hostT('settings.plugin-manager.delete-plugin')}
+            </mndw-button>
+          </div>
         </div>
-      </div>
-    {/if}
-  </div>
+      {/if}
+    </div>
+  {/if}
 
   <!-- Rendered only while open, as before: a closed row builds none of its details. -->
   {#if expanded}
     <div class="mndw-installed__details">
+      <div class="mndw-installed__facts">
+        <!-- An ordinary state is told here; any other is already a line under the name. -->
+        {#if !showStatusLine}
+          <span class="mndw-installed__state">
+            <mndw-status-dot
+              class="mndw-installed__dot"
+              aria-hidden="true"
+              state={statusDotState}
+              label={statusLabel}
+            ></mndw-status-dot>
+            <span class="mndw-installed__status">{statusLabel}</span>
+          </span>
+        {/if}
+        <span class="mndw-installed__version">v{item.version}</span>
+        <span class="mndw-installed__tags">
+          <span class="mndw-installed__tag mndw-installed__type">
+            <mndw-icon name={item.type === 'widget' ? 'layout-dashboard' : 'app-window'}></mndw-icon>
+            {
+              hostT(
+                item.type === 'widget'
+                  ? 'settings.plugin-manager.type-widget'
+                  : item.widget !== undefined
+                  ? 'settings.plugin-manager.type-page-widget'
+                  : 'settings.plugin-manager.type-page',
+              )
+            }
+          </span>
+          <span class="mndw-installed__tag mndw-installed__source">
+            {hostT(SOURCE_TAG_KEYS[item.source])}
+          </span>
+          {#if model.versionWarnings.length > 0}
+            <span class="mndw-installed__tag mndw-installed__version-badge">
+              {hostT('settings.plugin-manager.version-mismatch')}
+            </span>
+          {/if}
+          {#if model.sdkMajorWarning !== undefined}
+            <span class="mndw-installed__tag mndw-installed__version-badge">
+              {hostT('settings.plugin-manager.sdk-major-badge')}
+            </span>
+          {/if}
+        </span>
+      </div>
+
       {#if model.description !== undefined}
         <p class="mndw-installed__description">{model.description}</p>
       {/if}
@@ -862,6 +996,13 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
       <p class="mndw-installed__id">
         {hostT('settings.plugin-manager.plugin-id')}: {item.name}
       </p>
+
+      {#if item.pendingUpdate !== undefined}
+        <p class="mndw-installed__staged">
+          {hostT('settings.plugin-manager.update-versions', {from: item.version, to: item.pendingUpdate.version})}
+          · {formatSize(item.pendingUpdate.size, appState.locale)}
+        </p>
+      {/if}
 
       {#if model.backendSummary.length > 0}
         <p class="mndw-installed__backend">{model.backendSummary.join(', ')}</p>
@@ -904,7 +1045,7 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
         </div>
       {/if}
 
-      {#if capabilityVisible}
+      {#if capabilityVisible && !waitingFirst}
         {#each PERSISTENT_RCI_CAPABILITIES as capability (capability)}
           {#if item.capabilities?.includes(capability)}
             <mndw-field
@@ -962,13 +1103,6 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
 </mndw-accordion-item>
 
 <style>
-.mndw-installed__item {
-  /* Read by the dot and by the status line, which starts under the name, past the dot and its gap. Custom
-     properties inherit into the slotted content. */
-  --_dot-size: 0.625rem;
-  --_dot-gap: var(--mndw-space-3);
-}
-
 .mndw-installed__item p {
   margin: 0;
 }
@@ -999,54 +1133,58 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   }
 }
 
-/* The dot and the text block share a top edge, so the dot sits on the name line: the block's first line is one
-   body line high (the tags beside the name are smaller), and the dot is centered in it. The block padding keeps a
-   title that wraps on a narrow screen off the row's borders. */
+/* The block padding keeps a name that wraps on a narrow screen off the row's borders. */
 .mndw-installed__lead {
-  display: flex;
-  gap: var(--_dot-gap);
-  align-items: flex-start;
+  display: block;
   min-width: 0;
   padding-block: var(--mndw-space-1);
 }
 
+/* The button (on a computer) and the switch, side by side at the end of the header. */
+.mndw-installed__header-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--mndw-space-3);
+}
+
+.mndw-installed__identity {
+  display: block;
+  overflow-wrap: anywhere;
+  font: var(--mndw-type-body);
+  font-weight: var(--mndw-weight-semibold);
+
+  /* A name is mostly lowercase: the line box leaves more room under the letters than above, so a name centered by its
+     box sits low next to the switch and the button. Trimmed to the x-height, its letters are what is centered. A
+     browser without `text-box` keeps the line box. */
+  text-box: trim-both ex alphabetic;
+}
+
+.mndw-installed__facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--mndw-space-1) var(--mndw-space-3);
+}
+
+.mndw-installed__state {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--mndw-space-2);
+}
+
 .mndw-installed__dot {
   flex: none;
-  width: var(--_dot-size);
-  height: var(--_dot-size);
-  margin-block-start: calc((var(--mndw-type-body-line-height) - var(--_dot-size)) / 2);
+  width: 0.625rem;
+  height: 0.625rem;
 }
 
 .mndw-installed__dot::part(dot) {
-  width: var(--_dot-size);
-  height: var(--_dot-size);
+  width: 0.625rem;
+  height: 0.625rem;
 }
 
 .mndw-installed__dot::part(label) {
   display: none;
-}
-
-.mndw-installed__main {
-  display: flex;
-  flex: 1 1 auto;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--mndw-space-1) var(--mndw-space-3);
-  min-width: 0;
-}
-
-.mndw-installed__title {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 var(--mndw-space-2);
-  min-width: 0;
-}
-
-.mndw-installed__identity {
-  overflow-wrap: anywhere;
-  font: var(--mndw-type-body);
-  font-weight: var(--mndw-weight-semibold);
 }
 
 .mndw-installed__version {
@@ -1095,18 +1233,6 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font-weight: var(--mndw-weight-semibold);
 }
 
-.mndw-installed__update-badge {
-  border-color: var(--mndw-accent);
-  color: var(--mndw-accent);
-  font-weight: var(--mndw-weight-semibold);
-}
-
-.mndw-installed__deps-badge--failed {
-  border-color: var(--mndw-danger);
-  color: var(--mndw-danger);
-  font-weight: var(--mndw-weight-semibold);
-}
-
 /* The slot's own wrapper in the accordion sets muted caption text; the notes read as body text, like the rest of the
    row. Blocks that set their own color and font keep them. */
 .mndw-installed__notes {
@@ -1122,12 +1248,6 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   flex-wrap: wrap;
   align-items: center;
   gap: var(--mndw-space-2);
-}
-
-.mndw-installed__load-failed-reason {
-  overflow-wrap: anywhere;
-  color: var(--mndw-text-muted);
-  font: var(--mndw-type-body);
 }
 
 .mndw-installed__version-warning {
@@ -1151,19 +1271,56 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font: var(--mndw-type-body);
 }
 
-/* The status line continues the title, so it starts under the name, past the dot and its gap. */
 .mndw-installed__status {
-  padding-inline-start: calc(var(--_dot-size) + var(--_dot-gap));
   overflow-wrap: anywhere;
   color: var(--mndw-text-muted);
   font: var(--mndw-type-body);
 }
 
-/* With the chevron at the start (phones) the name moves right by the chevron chip and the header gap; the status moves
-   with it, so it still starts under the name. The chip is the 1.125rem icon plus the space-1 padding on both sides
-   (accordion-item.ts), 1.625rem in all. */
-:global(mndw-accordion[chevron='start']) .mndw-installed__status {
-  padding-inline-start: calc(1.625rem + var(--mndw-space-2) + var(--_dot-size) + var(--_dot-gap));
+/* The line about the offered update. On a phone the button stands at its end, so the text takes what is left and
+   wraps, and the button keeps its size. */
+.mndw-installed__update-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mndw-space-3);
+}
+
+.mndw-installed__update-line > .mndw-installed__status {
+  min-width: 0;
+}
+
+.mndw-installed__update-texts {
+  display: grid;
+  gap: var(--mndw-space-1);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.mndw-installed__update-actions-line {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--mndw-space-2);
+}
+
+.mndw-installed__update,
+.mndw-installed__review {
+  flex: none;
+  white-space: nowrap;
+}
+
+/* While the update runs the button is a plain "Updating…" (a ring and a word): no fill, no border, no hover, no pointer.
+   It keeps focus. The parts reach inside the button, whose own hover rule would otherwise fill it. */
+.mndw-installed__update--running {
+  pointer-events: none;
+}
+
+.mndw-installed__update--running::part(button),
+.mndw-installed__update--running::part(button):hover {
+  border-color: transparent;
+  background: transparent;
+  color: var(--mndw-text);
 }
 
 .mndw-installed__status--warning {
@@ -1179,7 +1336,8 @@ function onCapabilityToggle(capability: PluginCapability, event: Event): void {
   font: var(--mndw-type-caption);
 }
 
-.mndw-installed__id {
+.mndw-installed__id,
+.mndw-installed__staged {
   color: var(--mndw-text-muted);
   font: var(--mndw-type-caption);
   font-family: var(--mndw-font-mono);

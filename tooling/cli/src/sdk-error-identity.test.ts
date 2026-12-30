@@ -25,6 +25,7 @@ const ERROR_CLASS_NAMES = [
   'ClientActionError',
   'ClientWriteError',
   'ClientsReadError',
+  'HistoryError',
   'InterfaceWriteError',
   'MwsReadError',
   'PageRouteError',

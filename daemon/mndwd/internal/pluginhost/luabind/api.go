@@ -3,10 +3,13 @@ package luabind
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"math"
 	"net/http"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -225,6 +228,32 @@ func (binding *Binding) installAPI() error {
 	rciModule.RawSetString("targets", targets)
 	rciModule.RawSetString("request", request)
 	mndw.RawSetString("rci", rciModule)
+
+	historyModule := state.NewTable()
+
+	for _, wrapper := range []struct {
+		name     string
+		function *lua.LFunction
+	}{
+		{name: "write_samples", function: state.NewFunction(binding.historyWriteSamples)},
+		{name: "write_event", function: state.NewFunction(binding.historyWriteEvent)},
+		{name: "query", function: state.NewFunction(binding.historyQuery)},
+		{name: "events", function: state.NewFunction(binding.historyEvents)},
+		{name: "status", function: state.NewFunction(binding.historyStatus)},
+	} {
+		wrapped, err := binding.wrapBlocking(wrapper.function)
+		if err != nil {
+			return err
+		}
+
+		historyModule.RawSetString(wrapper.name, wrapped)
+	}
+
+	mndw.RawSetString("history", historyModule)
+
+	if err := binding.installEvents(mndw); err != nil {
+		return err
+	}
 
 	binding.moduleCache["mndw"] = mndw
 
@@ -940,6 +969,14 @@ func (binding *Binding) serviceError(name string) error {
 		if binding.config.RCI == nil {
 			return &services.Error{Code: services.CodeNotPermitted, Message: "persistent RCI session is unavailable"}
 		}
+	case services.ServiceHistory:
+		if binding.config.History == nil {
+			if !binding.config.HistoryDeclared {
+				return &services.Error{Code: services.CodeNotPermitted, Message: "manifest declares no history series"}
+			}
+
+			return &services.Error{Code: services.CodeBusy, Message: "history socket is unavailable"}
+		}
 	}
 
 	return nil
@@ -1135,6 +1172,288 @@ func (binding *Binding) rciRequest(state *lua.LState) int {
 	}
 
 	return state.Yield()
+}
+
+func (binding *Binding) historyWriteSamples(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.history.write_samples")
+
+	if err := binding.serviceError(services.ServiceHistory); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	series := state.CheckString(1)
+	samples := state.CheckTable(2)
+	array := binding.state.NewTable()
+	samples.ForEach(func(key, value lua.LValue) {
+		array.RawSet(key, value)
+	})
+
+	binding.codec.markArray(array)
+
+	payload, err := binding.codec.encode(array)
+	if err != nil {
+		return binding.pushHostError(state, &services.Error{Code: services.CodeBadRequest, Message: err.Error()})
+	}
+
+	if !binding.startAsyncCall(state, current, func(ctx context.Context) (any, error) {
+		return nil, binding.config.History.WriteSamples(ctx, series, payload)
+	}, func(_ any, callErr error) []lua.LValue {
+		if callErr != nil {
+			return binding.hostErrorValues(callErr)
+		}
+
+		return []lua.LValue{lua.LTrue}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) historyWriteEvent(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.history.write_event")
+
+	if err := binding.serviceError(services.ServiceHistory); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	series := state.CheckString(1)
+	eventTable := state.CheckTable(2)
+	if agoMs, ok := eventTable.RawGetString("agoMs").(lua.LNumber); ok && math.Trunc(float64(agoMs)) != float64(agoMs) {
+		copy := binding.state.NewTable()
+		eventTable.ForEach(func(key, value lua.LValue) {
+			copy.RawSet(key, value)
+		})
+		copy.RawSetString("agoMs", lua.LNumber(math.Floor(float64(agoMs))))
+		eventTable = copy
+	}
+
+	event, err := binding.codec.encode(eventTable)
+	if err != nil {
+		return binding.pushHostError(state, &services.Error{Code: services.CodeBadRequest, Message: err.Error()})
+	}
+
+	if !binding.startAsyncCall(state, current, func(ctx context.Context) (any, error) {
+		return nil, binding.config.History.WriteEvent(ctx, series, event)
+	}, func(_ any, callErr error) []lua.LValue {
+		if callErr != nil {
+			return binding.hostErrorValues(callErr)
+		}
+
+		return []lua.LValue{lua.LTrue}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) historyQuery(state *lua.LState) int {
+	return binding.historyRead(state, false)
+}
+
+func (binding *Binding) historyEvents(state *lua.LState) int {
+	return binding.historyRead(state, true)
+}
+
+func (binding *Binding) historyRead(state *lua.LState, events bool) int {
+	name := "mndw.history.query"
+
+	if events {
+		name = "mndw.history.events"
+	}
+
+	current := binding.checkBlocking(state, name)
+
+	if err := binding.serviceError(services.ServiceHistory); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	series := state.CheckString(1)
+	query, err := historyQueryString(state.CheckTable(2))
+	if err != nil {
+		return binding.pushHostError(state, &services.Error{Code: services.CodeBadRequest, Message: err.Error()})
+	}
+
+	if !binding.startAsyncCall(state, current, func(ctx context.Context) (any, error) {
+		if events {
+			return binding.config.History.Events(ctx, series, query)
+		}
+
+		return binding.config.History.Query(ctx, series, query)
+	}, func(value any, callErr error) []lua.LValue {
+		return binding.historyAnswer(value, callErr)
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) historyStatus(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.history.status")
+
+	if err := binding.serviceError(services.ServiceHistory); err != nil {
+		return binding.pushHostError(state, err)
+	}
+
+	if !binding.startAsyncCall(state, current, func(ctx context.Context) (any, error) {
+		return binding.config.History.Status(ctx)
+	}, func(value any, err error) []lua.LValue {
+		return binding.historyAnswer(value, err)
+	}) {
+		return 3
+	}
+
+	return state.Yield()
+}
+
+func (binding *Binding) historyAnswer(value any, callErr error) []lua.LValue {
+	if callErr != nil {
+		return binding.hostErrorValues(callErr)
+	}
+
+	answer, ok := value.([]byte)
+
+	if !ok {
+		return binding.hostErrorValues(&services.Error{Code: services.CodeInternal, Message: "history answer is invalid"})
+	}
+
+	decoded, decodeErr := binding.codec.decode(string(answer))
+
+	if decodeErr != nil {
+		return binding.hostErrorValues(&services.Error{Code: services.CodeInternal, Message: "history answer is invalid JSON"})
+	}
+
+	return []lua.LValue{decoded}
+}
+
+func historyQueryString(options *lua.LTable) ([]byte, error) {
+	query := make(url.Values)
+	var queryErr error
+
+	options.ForEach(func(key lua.LValue, value lua.LValue) {
+		if queryErr != nil {
+			return
+		}
+
+		name, ok := key.(lua.LString)
+
+		if !ok {
+			queryErr = errors.New("history options must use string keys")
+
+			return
+		}
+
+		field := string(name)
+
+		switch field {
+		case "from", "to":
+			queryErr = fmt.Errorf("%s is not supported; use %sMs", field, field)
+
+			return
+		case "fromMs", "toMs", "limit":
+			number, ok := value.(lua.LNumber)
+
+			if !ok || math.IsNaN(float64(number)) || math.IsInf(float64(number), 0) ||
+				float64(number) < math.MinInt64 || float64(number) >= math.MaxInt64 {
+				queryErr = fmt.Errorf("%s must be a finite millisecond value", field)
+
+				return
+			}
+
+			wireName := field
+			wireValue := float64(number)
+
+			if field == "fromMs" || field == "toMs" {
+				wireName = strings.TrimSuffix(field, "Ms")
+				wireValue = math.Floor(wireValue)
+			} else if math.Trunc(wireValue) != wireValue {
+				queryErr = errors.New("limit must be an integer")
+
+				return
+			}
+
+			query.Set(wireName, strconv.FormatInt(int64(wireValue), 10))
+		case "step":
+			text, ok := value.(lua.LString)
+
+			if !ok {
+				queryErr = errors.New("step must be a string")
+
+				return
+			}
+
+			query.Set(field, string(text))
+		case "keys", "fields", "types":
+			items, err := historyStringList(value)
+			if err != nil {
+				queryErr = fmt.Errorf("%s %w", field, err)
+
+				return
+			}
+
+			query.Set(field, strings.Join(items, ","))
+		default:
+			queryErr = fmt.Errorf("unknown history option %q", field)
+		}
+	})
+
+	if queryErr != nil {
+		return nil, queryErr
+	}
+
+	return []byte(query.Encode()), nil
+}
+
+func historyStringList(value lua.LValue) ([]string, error) {
+	list, ok := value.(*lua.LTable)
+
+	if !ok {
+		return nil, errors.New("must be a list of strings")
+	}
+
+	length := list.Len()
+	items := make([]string, length)
+	count := 0
+	var listErr error
+
+	list.ForEach(func(key lua.LValue, value lua.LValue) {
+		index, ok := key.(lua.LNumber)
+
+		if !ok || math.Trunc(float64(index)) != float64(index) || index < 1 || index > lua.LNumber(length) {
+			listErr = errors.New("must be a contiguous list of strings")
+
+			return
+		}
+
+		item, ok := value.(lua.LString)
+
+		if !ok {
+			listErr = errors.New("must be a list of strings")
+
+			return
+		}
+
+		if strings.Contains(string(item), ",") {
+			listErr = errors.New("items cannot contain commas")
+
+			return
+		}
+
+		items[int(index)-1] = string(item)
+		count++
+	})
+
+	if listErr != nil {
+		return nil, listErr
+	}
+
+	if count != length {
+		return nil, errors.New("must be a contiguous list of strings")
+	}
+
+	return items, nil
 }
 
 func stateTableString(state *lua.LState, table *lua.LTable, name string) string {

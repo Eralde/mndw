@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 1,
+  "name": "history-event-keyed",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-event-keyed",
+  "entry": "index.js",
+  "route": "/history-event-keyed",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "outages",
+        "kind": "event",
+        "types": [
+          "down",
+          "up"
+        ],
+        "keyed": true
+      }
+    ]
+  }
+}

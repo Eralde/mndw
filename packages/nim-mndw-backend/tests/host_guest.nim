@@ -71,6 +71,28 @@ proc main() {.async.} =
     except HostError as error:
       return response(200, hostErrorCodeName(error.code))
   )
+  appBackend.http("history-round-trip", proc(request: Request): Future[Response] {.async.} =
+    let history = request.history()
+    try:
+      await history.writeSamples("wan", %*[{"values": {"up": 1, "rtt": 12.5}}])
+      await history.writeSamples("wan", %*[{"values": {"up": 0, "rtt": newJNull()}}])
+      await history.writeEvent("outages", %*{"type": "down"})
+      let answer = await history.query("wan", HistoryQuery(
+        fromMs: some(0'i64), toMs: some(3_600_000'i64), step: some("1h"),
+      ))
+      let events = await history.events("outages", HistoryEventsQuery(
+        fromMs: some(0'i64), toMs: some(3_600_000'i64),
+      ))
+      let status = await history.status()
+      let upCount = answer{"keys", "", "up", "count"}[0].getInt()
+      let rttCount = answer{"keys", "", "rtt", "count"}[0].getInt()
+      let upAverage = answer{"keys", "", "up", "avg"}[0].getFloat()
+      let eventType = events{"events"}[0]{"type"}.getStr()
+      return response(200, $upCount & "|" & $rttCount & "|" & $upAverage & "|" & eventType & "|" &
+        $status{"enabled"}.getBool())
+    except HostError as error:
+      return response(500, hostErrorCodeName(error.code) & "|" & error.msg)
+  )
   appBackend.http("rci-targets", proc(request: Request): Future[Response] {.async.} =
     try:
       let targets = await request.rci().targets()

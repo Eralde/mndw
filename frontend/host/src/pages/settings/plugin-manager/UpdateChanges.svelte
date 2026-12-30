@@ -82,7 +82,7 @@ let added = $derived(capabilityLines(changes.addedCapabilities ?? [], receivesEv
 let removed = $derived(capabilityLines(changes.removedCapabilities ?? [], receivesEvents));
 let hasFileOrSettingChanges = $derived(
   changes.backendFiles || changes.otherFiles || changes.authorChanged === true || changes.sourceChanged === true
-    || (changes.backendSettings ?? []).length > 0,
+    || changes.historyChanged === true || changes.historyReset === true || (changes.backendSettings ?? []).length > 0,
 );
 let hasChanges = $derived(
   hasFileOrSettingChanges || added.length > 0 || removed.length > 0 || events.added.length > 0
@@ -119,6 +119,14 @@ let hasChanges = $derived(
         {#if settings.length > 0}
           <li class="mndw-update-changes__settings">
             {hostT('settings.plugin-manager.update-backend-settings', {names: settings.join(', ')})}
+          </li>
+        {/if}
+        {#if changes.historyChanged === true}
+          <li class="mndw-update-changes__history">{hostT('settings.plugin-manager.update-history-changed')}</li>
+        {/if}
+        {#if changes.historyReset === true}
+          <li class="mndw-update-changes__history-reset mndw-update-changes__warning">
+            {hostT('settings.plugin-manager.update-history-reset')}
           </li>
         {/if}
         {#if scriptChanged}

@@ -1,0 +1,206 @@
+package testhost
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestEventsUsesRingClockResyncAndRequestControl(t *testing.T) {
+	scenario := `{
+		"program":"unused",
+		"ring":[
+			{"id":"e1","ts":1,"topic":"wan.connected","source":"internal","payload":{"up":true}},
+			{"id":"e2","ts":2,"topic":"wan.disconnected","source":"internal","payload":{"up":false}}
+		],
+		"events":[
+			{"afterMs":10,"event":{"id":"e3","ts":3,"topic":"wan.connected","source":"internal","payload":{"up":true},"newField":{"v":1}}},
+			{"afterMs":20,"resync":true},
+			{"afterMs":30,"event":{"id":"e4","ts":4,"topic":"wan.disconnected","source":"internal","payload":{"up":false}}},
+			{"afterMs":40,"closed":true}
+		]
+	}`
+	service := newTestEvents(t, scenario, []string{"events:wan"})
+	subscription, topics, dropped, err := service.Subscribe(context.Background(), []string{"wan", "wifi"}, "e1")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = subscription.Close() }()
+
+	if !reflect.DeepEqual(topics, []string{"wan"}) || !reflect.DeepEqual(dropped, []string{"wifi"}) {
+		t.Fatalf("topics, dropped = %v, %v; want [wan], [wifi]", topics, dropped)
+	}
+
+	assertTestEvent(t, subscription, `{"type":"event","event":{"id":"e2","ts":2,"topic":"wan.disconnected","source":"internal","payload":{"up":false}}}`)
+
+	if err := service.clock.Step(10 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+
+	assertTestEvent(t, subscription, `{"type":"event","event":{"id":"e3","ts":3,"topic":"wan.connected","source":"internal","payload":{"up":true},"newField":{"v":1}}}`)
+
+	if err := service.clock.Step(10 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+
+	assertTestEvent(t, subscription, `{"reason":"cursor_expired","type":"resync"}`)
+
+	if err := service.clock.Step(10 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+
+	assertTestEvent(t, subscription, `{"type":"event","event":{"id":"e4","ts":4,"topic":"wan.disconnected","source":"internal","payload":{"up":false}}}`)
+
+	if err := service.clock.Step(10 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := subscription.Next(context.Background()); err != io.EOF {
+		t.Fatalf("closed event stream = %v, want EOF", err)
+	}
+
+	handler := ControlHandler(service.clock, service.ControlHandler())
+	request := httptest.NewRequest(http.MethodGet, EventsControlPath, nil)
+	response := httptest.NewRecorder()
+
+	handler.ServeHTTP(response, request)
+
+	var got struct {
+		Subscriptions []struct {
+			Topics []string `json:"topics"`
+			After  string   `json:"after"`
+		} `json:"subscriptions"`
+	}
+
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || response.Code != http.StatusOK {
+		t.Fatalf("GET events = status %d, body %s, error %v", response.Code, response.Body.String(), err)
+	}
+
+	if len(got.Subscriptions) != 1 || !reflect.DeepEqual(got.Subscriptions[0].Topics, []string{"wan", "wifi"}) || got.Subscriptions[0].After != "e1" {
+		t.Fatalf("subscription requests = %+v, want original topics and cursor", got.Subscriptions)
+	}
+}
+
+func TestEventsWithoutCursorSendsOnlyLiveItems(t *testing.T) {
+	service := newTestEvents(t, `{"program":"unused","ring":[{"id":"old","ts":1,"topic":"wan.connected","source":"internal","payload":{}}],"events":[{"afterMs":10,"event":{"id":"live","ts":2,"topic":"wan.connected","source":"internal","payload":{}}}]}`, []string{"events:wan"})
+	subscription, _, _, err := service.Subscribe(context.Background(), []string{"wan"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer func() { _ = subscription.Close() }()
+
+	assertTestEvent(t, subscription, `{"reason":"started","type":"resync"}`)
+
+	if err := service.clock.Step(10 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+
+	assertTestEvent(t, subscription, `{"type":"event","event":{"id":"live","ts":2,"topic":"wan.connected","source":"internal","payload":{}}}`)
+}
+
+func TestClosedScenarioSubscriptionCanSubscribeAgainAndReceiveLaterEvents(t *testing.T) {
+	service := newTestEvents(t, `{"program":"unused","events":[{"afterMs":10,"closed":true},{"afterMs":20,"event":{"id":"e1","ts":1,"topic":"wan.connected","source":"test","payload":{}}}]}`, []string{"events:wan"})
+	first, _, _, err := service.Subscribe(context.Background(), []string{"wan"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	assertTestEvent(t, first, `{"reason":"started","type":"resync"}`)
+
+	if err := service.clock.Step(10 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := first.Next(context.Background()); err != io.EOF {
+		t.Fatalf("closed scenario stream = %v, want EOF", err)
+	}
+
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	second, _, _, err := service.Subscribe(context.Background(), []string{"wan"}, "missing")
+	if err != nil {
+		t.Fatalf("subscribe after scenario close: %v", err)
+	}
+
+	defer func() { _ = second.Close() }()
+
+	assertTestEvent(t, second, `{"reason":"cursor_expired","type":"resync"}`)
+
+	if err := service.clock.Step(10 * time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+
+	assertTestEvent(t, second, `{"type":"event","event":{"id":"e1","ts":1,"topic":"wan.connected","source":"test","payload":{}}}`)
+}
+
+func TestEventScenarioRequiresEveryEventField(t *testing.T) {
+	for _, field := range []string{"id", "ts", "topic", "source", "payload"} {
+		t.Run(field, func(t *testing.T) {
+			event := map[string]any{
+				"id": "e1", "ts": 1, "topic": "wan.connected", "source": "test", "payload": map[string]any{},
+			}
+
+			delete(event, field)
+
+			encoded, err := json.Marshal(map[string]any{"program": "unused", "events": []any{map[string]any{"afterMs": 0, "event": event}}})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			path := filepath.Join(t.TempDir(), "scenario.json")
+
+			if err := os.WriteFile(path, encoded, 0o600); err != nil {
+				t.Fatal(err)
+			}
+
+			_, err = NewEvents("sample", []string{"events:wan"}, path, NewClock())
+			if err == nil || !strings.Contains(err.Error(), field) {
+				t.Fatalf("missing %s error = %v, want field name", field, err)
+			}
+		})
+	}
+}
+
+func newTestEvents(t *testing.T, scenario string, capabilities []string) *Events {
+	t.Helper()
+
+	directory := t.TempDir()
+	path := filepath.Join(directory, "scenario.json")
+
+	if err := os.WriteFile(path, []byte(scenario), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	clock := NewClock()
+	service, err := NewEvents("sample", capabilities, path, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	t.Cleanup(func() { _ = service.Close() })
+
+	return service
+}
+
+func assertTestEvent(t *testing.T, subscription interface {
+	Next(context.Context) ([]byte, error)
+}, want string) {
+	t.Helper()
+
+	got, err := subscription.Next(context.Background())
+	if err != nil || string(got) != want {
+		t.Fatalf("event stream item = %s, %v; want %s", got, err, want)
+	}
+}

@@ -76,13 +76,15 @@ Every task has a scope. When the scope ends, the host stops what belongs to it:
 | a timer callback or a `mndw.spawn` function | the scope of the task that started it ends |
 | an `on_shutdown` hook | the plugin stops |
 
-Programs, timers and spawned tasks take the scope of the task that starts them. `mndw.spawn` and `mndw.process.start`
-take `scope = "plugin"` to belong to the plugin instead.
+Programs, timers, spawned tasks and event subscriptions take the scope of the task that starts them. `mndw.spawn` and
+`mndw.process.start` take `scope = "plugin"` to belong to the plugin instead; a subscription has no such option, so
+make it at the top level or in a task that `mndw.spawn(fn, {scope = "plugin"})` started.
 
 When a scope ends:
 
 - each program in it gets TERM, then KILL 2 seconds later, and its output is dropped;
 - each of its timers is canceled;
+- each of its event subscriptions is closed;
 - each waiting call of its tasks returns `nil, "canceled"`;
 - the tasks themselves go on until they return; a call that would start something new in the ended scope fails with
   `canceled` or `closed`.
@@ -585,6 +587,289 @@ A document holds at most 1 MiB. See the [settings example](#http-routes) above.
 | `mndw.storage.remove(name)` **waits** | `true`, also for a document that does not exist | `bad_request`, `permission`, `internal`, `canceled` |
 | `mndw.storage.list()` **waits** | the names of all documents, sorted | `permission`, `internal`, `canceled` |
 
+## History
+
+History records the series declared by the plugin's manifest. This section lists the Lua calls. The
+[History guide](/guides/history) says what history is for, how the page reads it, what the limits and errors mean and
+what the person can change. Add `"history": 1` to `backend.hostServices` and declare at least one series in top-level
+`history.series`. This manifest declares a gauge, an event stream, and a keyed counter:
+
+```json
+{
+  "manifestVersion": 1,
+  "name": "history-demo",
+  "version": "0.1.0",
+  "type": "page",
+  "label": "History demo",
+  "route": "/history-demo",
+  "entry": "index.js",
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [{"name": "up", "unit": "bool"}, {"name": "rtt", "unit": "ms"}]
+      },
+      {"id": "outages", "kind": "event", "types": ["down", "up"]},
+      {
+        "id": "traffic",
+        "kind": "counter",
+        "step": "5m",
+        "keyed": true,
+        "fields": [{"name": "rx", "unit": "bytes"}, {"name": "tx", "unit": "bytes"}]
+      }
+    ]
+  },
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "embedded-lua",
+    "hostServices": {"history": 1},
+    "command": "backend/main.lua",
+    "routes": [{"id": "history", "transport": "http", "method": "GET", "path": "history"}]
+  }
+}
+```
+
+A series' `step` in the manifest is `1m` or `5m`. A query may ask for `1m`, `5m`, `1h`, `1d` or `auto`, and not for a
+step finer than the series. A sample must name every declared field. Use
+`mndw.json.null` for a gauge field with no value; Lua `nil` omits the field and the daemon refuses that sample.
+
+`mndw test-backend` runs this backend with a temporary file-backed history store. Its fake clock starts at the Unix epoch
+and advances only when a test steps it. Rate limits use that clock too, so step it between repeated history calls.
+
+Each call waits. On success, write calls return `true`; reads return a table. On failure, calls return `nil, code,
+message`. A gauge value of `mndw.json.null` means that field has no value for that sample.
+
+| Call | Arguments and result | Errors |
+| --- | --- | --- |
+| `mndw.history.write_samples(series, samples)` | `samples` is a nonempty array of `{key?, values}`. Every sample must include every declared field. Use numbers, or `mndw.json.null` for a gauge field with no value; `nil` omits a field and is refused. Up to 1,024 samples per call. | `bad_request`, `not_permitted`, `not_found`, `limit`, `unsupported`, `busy`, `internal`, `timeout`, `canceled` |
+| `mndw.history.write_event(series, event)` | event has `type` and optional `agoMs`, `key`, and numeric `value`. `agoMs` is 0 through 600,000; fractional milliseconds round down. | `bad_request`, `not_permitted`, `not_found`, `limit`, `unsupported`, `busy`, `internal`, `timeout`, `canceled` |
+| `mndw.history.query(series, options)` | options has required `fromMs` and `toMs` Unix milliseconds; fractions round down. Optional `step`, `keys`, and `fields`. `step` is `1m`, `5m`, `1h`, `1d`, or `auto`. Returns the columnar query result. | `bad_request`, `not_permitted`, `not_found`, `limit`, `unsupported`, `busy`, `internal`, `timeout`, `canceled` |
+| `mndw.history.events(series, options)` | options has required `fromMs` and `toMs` Unix milliseconds; fractions round down. Optional `types`, `keys`, and `limit`. `limit` must be 1 through 1,000. Returns `{events: [...]}`, newest first. | `bad_request`, `not_permitted`, `not_found`, `limit`, `unsupported`, `busy`, `internal`, `timeout`, `canceled` |
+| `mndw.history.status()` | Returns `enabled`, `anchored`, `mainArea`, and `dropped` store status, including when telemetry is off. | `not_permitted`, `not_found`, `limit`, `unsupported`, `busy`, `internal`, `timeout`, `canceled` |
+
+The host uses the same history socket API as the device daemon, so series declarations, event types, field names, key
+rules, request rates, and store limits are checked there. A host that does not serve the declared service returns
+`unsupported`; a manifest with no history series returns `not_permitted` with a message naming that omission. When
+Background telemetry is off, or the plugin is off, history writes and reads return `not_permitted`; `status()` still
+works and reports `enabled = false`.
+
+The host accepts at most 10 history calls per second and 60 events per minute per event series. A rate refusal returns
+`busy`; retry later. The daemon API permits queries of up to 200,000 bucket-key-field values. Lua answers also have a
+262,144-byte JSON limit to bound decoding memory; a larger answer returns `limit`. Use a coarser step, fewer keys or
+fields, or a shorter range.
+
+A query result has `times` and `keys`. For a keyed series, each key is under `keys[key]`; an unkeyed series uses the
+empty string key `keys[""]`. Each field contains arrays such as `keys[key][field].avg[i]`, `min`, `max`, `last`, and
+`count` for gauges, or `sum`, `count`, and `reset` for counters. Array index `i` describes `times[i]`. An empty bucket
+has `null` in every array, including `count`. For a gauge sample whose field is `mndw.json.null`, its statistics are
+`null` and its `count` is zero.
+
+The `events` call returns an object with an `events` array. Read an event as `result.events[i]`; each item has `timeMs`,
+`type`, `key`, and `value`. `key` and `value` may be `null` when the event did not include them. `keys` and `types`
+filter the returned events, and `limit` selects at most 1,000 newest matching records.
+
+Keep the plugin's source entry at `src/index.ts`; `mndw test-backend` checks it even though this test only exercises the
+Lua backend. Create `backend/main.lua` to write the gauge and event, then read both back:
+
+<!-- lua-example: history-monitor -->
+```lua
+local mndw = require("mndw")
+
+mndw.http("GET", "/history", function()
+  local ok, code, message = mndw.history.write_samples("wan", {
+    {values = {up = 1, rtt = 12.4}},
+  })
+  if not ok then error(code .. ": " .. message) end
+
+  local event_ok, event_code, event_message = mndw.history.write_event("outages", {
+    type = "down", agoMs = 0,
+  })
+  if not event_ok then error(event_code .. ": " .. event_message) end
+
+  local nowMs = mndw.time() * 1000
+  local fromMs = math.floor(nowMs / 60000) * 60000
+  local query = mndw.history.query("wan", {fromMs = fromMs, toMs = fromMs + 60000, step = "1m"})
+  local events = mndw.history.events("outages", {fromMs = fromMs, toMs = fromMs + 60000, limit = 10})
+  local status = mndw.history.status()
+  return {json = {query = query, events = events.events, status = status}}
+end)
+```
+
+Put this in `check/scenario.json`. The test host requires one scripted program even when this backend does not start it:
+
+```json
+{"program": "unused", "exit": {"afterMs": 0, "code": 0}}
+```
+
+Then create `check/history.test.js`:
+
+```js
+import assert from 'node:assert/strict';
+import {request} from 'node:http';
+import test from 'node:test';
+
+test('writes and reads plugin history', async () => {
+  const response = await new Promise((resolve, reject) => {
+    const call = request(
+      {socketPath: process.env.MNDW_TEST_BACKEND_SOCKET, path: '/history', method: 'GET', agent: false},
+      (answer) => {
+        const chunks = [];
+        answer.on('data', (chunk) => chunks.push(chunk));
+        answer.on('end', () => resolve({status: answer.statusCode, body: Buffer.concat(chunks).toString('utf8')}));
+      },
+    );
+    call.on('error', reject);
+    call.end();
+  });
+
+  assert.equal(response.status, 200);
+  const result = JSON.parse(response.body);
+  assert.equal(result.query.keys[''].up.last[0], 1);
+  assert.equal(result.events[0].type, 'down');
+});
+```
+
+Run the check from the plugin directory:
+
+```sh
+mndw test-backend . --scenario check/scenario.json -- node --test check/history.test.js
+```
+
+For a keyed counter, write cumulative values and query the key. The store records the difference between each total and
+the one before; the [History guide](/guides/history#write-from-a-backend) has the rules for restarts and resets.
+
+<!-- lua-example: history-query -->
+```lua
+local mndw = require("mndw")
+
+local function traffic()
+  local key = "00:11:22:33:44:55"
+  assert(mndw.history.write_samples("traffic", {
+    {key = key, values = {rx = 123456, tx = 7890}},
+  }))
+
+  return mndw.history.query("traffic", {
+    fromMs = (mndw.time() - 3600) * 1000,
+    toMs = mndw.time() * 1000,
+    step = "1h",
+    keys = {key},
+  })
+end
+
+mndw.http("GET", "/traffic", function()
+  return {json = traffic()}
+end)
+```
+
+## Events
+
+Events are the notes that mndw makes about the device and about itself: the connection went down, an extender came
+back, storage is low, a plugin stopped. `mndw.events` reads them.
+
+It needs two lines in the manifest, and both are required: `"events": 1` in `hostServices` and an `events:` capability
+that names the topics, for example `events:wan,mws`. Without `"events": 1` in `hostServices`, `mndw.events` is `nil`:
+the manifest does not list the service. It does not mean an old mndw. A plugin that lists `"events": 1` needs mndw 0.9,
+and an older mndw does not start it. The capability is the right to read. The person approves it, and it names
+top-level topics only; a new topic below an approved one needs no new approval.
+
+Do not mix up `mndw.event()`, which wakes another task of your plugin, with `mndw.events`, which reads the events of
+mndw.
+
+```json
+{
+  "capabilities": ["events:wan,mws"],
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "embedded-lua",
+    "hostServices": {"events": 1},
+    "command": "backend/main.lua",
+    "routes": []
+  }
+}
+```
+
+| Call | Returns | Fails with |
+| --- | --- | --- |
+| `mndw.events.subscribe(topics, options)` | `sub`, or `nil, code, message`. `topics` is a list of strings: a topic such as `wan.connected`, a part of one up to a dot such as `wan`, or `*` for everything you may read. `options.after` is the `id` of the last event you dealt with. `sub.topics` lists the topics you really get; `sub.dropped` lists those you asked for and may not read, and is `nil` when there are none. | `bad_request` (no topics, a bad topic, an unknown option, `after` that is not a string), `not_permitted` (none of the topics is granted), `limit` (you already have a subscription), `closed` (the plugin is stopping, or mndwd has no event socket for it) |
+| `sub:next()` **waits** | `event`; or `nil, "resync", reason`; or `nil, "closed"`. | `busy` (another task already waits on this subscription), `canceled` (the scope of the waiting task ends: the plugin stops, or the request is over) |
+| `sub:close()` | nothing. It ends the subscription and frees the one slot. A `next` that waits in another task returns `nil, "closed"`. Closing twice is no error. | |
+
+An event is a table with `id` (a string), `ts` (the time of the event in milliseconds, an integer), `topic`, `source`
+and `payload` (a table). A field that is not there is `nil`; a `null` in the payload is `mndw.json.null`. A field that
+mndw adds later is in the table too, so do not rely on a closed list of fields.
+
+Take what you need and ignore the rest. A topic that you do not know is not an error.
+
+`sub:next()` waits as long as it must, so call it in a task of its own (`mndw.spawn`), like `proc:read_line()`. It is an
+error to call it outside a task, or inside `pcall`, with the same text as the other calls that wait. One task waits on
+a subscription at a time: a second `next` returns `nil, "busy", message` at once, as `ws:receive` and `proc:wait` do.
+When the scope of the waiting task ends, `next` returns `nil, "canceled"`: stop reading, do not subscribe again, and do
+not call `mndw.sleep` in a loop that ignores its result (see the [guide](/guides/lua-backend#events)).
+
+**`resync` means that you may have missed something: read the state again.** It is not a failure and the stream goes on
+after it. The third value says why:
+
+- `started`: you subscribed without `after`. Nothing from before is sent. This is the first item.
+- `cursor_expired`: you gave an `after` that mndw no longer has (mndw was restarted, or too many events came since), or
+  the plugin was so slow that mndw could not keep the events for it. Some events may be lost. Everything that mndw
+  still has follows, oldest first.
+
+`closed` means that the subscription has ended for good: mndw refused it, or you or another task called `sub:close()`,
+or the task that made it has ended (see below). It stays closed: every further `next` returns `closed` too. The slot is
+free by then, so call `subscribe` again after a pause.
+
+A subscription belongs to the scope of the task that made it, as a timer or a program does (see [Scopes](#scopes)).
+Make it at the top level, or in a task that `mndw.spawn(fn, {scope = "plugin"})` started, and it lasts as long as the
+plugin. Make it in an HTTP handler and it ends when the request is over; another request that reads it gets `closed`.
+It also ends when the task that made it fails with an error. A subscription that has ended frees the one slot at once.
+
+Events come in the order they happened. A subscription never reads ahead of you: mndw sends the next event when you
+ask for it with `next`. A plugin that is slow holds the stream back, and does not fill its memory. If it falls so far
+behind that mndw cannot keep the events, it gets `resync` with `cursor_expired`.
+
+To lose nothing across a restart of the plugin, keep the `id` of the last event in [storage](#storage) and give it as
+`after` the next time. The [Lua guide](/guides/lua-backend#events) shows how. After a restart of mndw itself the old
+`id` is gone and you get `cursor_expired`.
+
+Under `mndw test-backend` the events come from the scenario file. See
+[Test with recorded scenarios](/guides/lua-backend#test-with-recorded-scenarios).
+
+This script reads the `wan` events, and tells which of them it has seen:
+
+<!-- lua-example: events -->
+```lua
+local mndw = require("mndw")
+
+local seen = {}
+
+mndw.spawn(function()
+  local sub, code, message = mndw.events.subscribe({"wan"})
+  if sub == nil then
+    mndw.log("no events: " .. code .. ": " .. message)
+    return
+  end
+
+  while true do
+    local event, code, reason = sub:next()
+    if event then
+      seen[#seen + 1] = event.id .. " " .. event.topic
+    elseif code == "resync" then
+      seen[#seen + 1] = "resync " .. reason
+    else
+      return -- closed, or canceled: the plugin is stopping
+    end
+  end
+end)
+
+mndw.http("GET", "/seen", function()
+  return {json = seen}
+end)
+```
+
 ## RCI
 
 RCI calls reach the routers of the plugin's persistent RCI session. They need `"rci": 1` in `hostServices` and the
@@ -823,17 +1108,17 @@ These are all the codes a call can return. They are the same for Lua and native 
 
 | Code | Meaning | Returned by |
 | --- | --- | --- |
-| `bad_request` | A value in the call is not valid. | storage calls (a bad name), `rci.request`, `process.start` and `process.capture` (a relative path that does not start with `./`), `process.capture` with `stdout` or `max_line_bytes` |
+| `bad_request` | A value in the call is not valid. | storage calls (a bad name), `mndw.events.subscribe` (no topics, a bad topic, an unknown option), `rci.request`, `process.start` and `process.capture` (a relative path that does not start with `./`), `process.capture` with `stdout` or `max_line_bytes` |
 | `unsupported` | The host or the router cannot do this. | storage, RCI and process calls when `hostServices` asks for a newer version than the host serves (only under the test host: on a router such a plugin does not start); RCI calls under the test host or on firmware without the session; `proc:signal` with a name other than `term` or `kill` |
-| `not_permitted` | The manifest does not allow it. | storage, RCI and process calls when their service is not in `hostServices`; `process.start` and `process.capture` for a program that `exec:` does not grant; RCI calls without the grant |
+| `not_permitted` | The manifest does not allow it, or telemetry is switched off. | storage, RCI and process calls when their service is not in `hostServices`; history writes and reads when telemetry is off or the manifest declares no history series; `mndw.events.subscribe` when no topic is granted; `process.start` and `process.capture` for a program that `exec:` does not grant; RCI calls without the grant |
 | `not_found` | It does not exist. | `storage.read`; `process.start` and `process.capture` for a missing program; `rci.request` when the router is not in the plugin's RCI session any more; `proc:wait` for a process the host no longer knows |
 | `permission` | The system refused access. | storage calls; `process.start` and `process.capture` for a program that is not executable |
-| `limit` | A cap is reached. | `storage.read` and `storage.write` (1 MiB, or the disk is full); `process.start` and `process.capture` (16 programs, 128 descriptors); `mndw.after` and `mndw.every` (64 active timers); `ws:send` (Lua: a message above 4,194,240 bytes; C++: above 4 MiB) |
+| `limit` | A request or stored result exceeds a fixed cap. | `storage.read` and `storage.write` (1 MiB, or the disk is full); history writes (more than 1,024 samples), reads (answer above 262,144 bytes) and a full store; `mndw.events.subscribe` (a second subscription); `process.start` and `process.capture` (16 programs, 128 descriptors); `mndw.after` and `mndw.every` (64 active timers); `ws:send` (Lua: a message above 4,194,240 bytes; C++: above 4 MiB) |
 | `output_limit` | A program wrote more than its limit. | `process.capture` |
 | `timeout` | It took too long. | `process.capture`; RCI calls |
 | `canceled` | The task's scope ended. | every call that waits; `mndw.after`, `mndw.every` and `mndw.sleep` in a scope that is ending |
-| `closed` | The connection or the plugin is ending. | `process.start` and `process.capture` while the scope or the plugin ends; RCI calls when the connection to the session service ended; `mndw.sleep` and `event:wait` while the plugin stops |
-| `busy` | Another task is already doing this. | `ws:receive` and `proc:wait` when another task waits on the same socket or process |
+| `closed` | The connection or the plugin is ending. | `mndw.events.subscribe` when the plugin stops or mndwd has no event socket for it, and `sub:next()` when the stream has ended; `process.start` and `process.capture` while the scope or the plugin ends; RCI calls when the connection to the session service ended; `mndw.sleep` and `event:wait` while the plugin stops |
+| `busy` | Try again later; a shared resource is unavailable or a rate limit was reached. | history calls above 10 requests per second, event writes above 60 per minute per series, or an unavailable history socket; `ws:receive`, `proc:wait` and `sub:next` when another task waits on the same socket, process or subscription |
 | `target_unreachable` | The router did not answer. Try again later. | `rci.request` |
 | `internal` | Something failed in the host. The message says what. | any call that reaches the host; `rci.request` when the session service answered with an error word that has no code of its own |
 

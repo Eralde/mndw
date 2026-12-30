@@ -111,9 +111,9 @@ type SocketMessageHandler interface {
 
 // Config contains process-wide runner settings consumed by the host.
 type Config struct {
-	SocketPath      string
-	TestControlPath string
-	// TestControlHandler is served only at TestControlPath while the test host is running.
+	SocketPath       string
+	TestControlPaths []string
+	// TestControlHandler is served only at TestControlPaths while the test host is running.
 	TestControlHandler http.Handler
 	PluginID           string
 	ProtocolVersion    int

@@ -77,7 +77,7 @@ proc fixtureWires(name, direction: string): seq[string] =
 proc checkGuestFixtures(recorder: RecordingWriter, name: string) =
   check recorder.frames.mapIt(encodeFrame(it)) == fixtureWires(name, "guest")
 
-suite "host storage and RCI services":
+suite "host storage, RCI, and history services":
   test "storage calls match the shared fixture and preserve not_found":
     let recorder = RecordingWriter()
     let backend = readyBackend(fixtureFrames("storage-calls", "host"), recorder)
@@ -274,6 +274,90 @@ suite "host storage and RCI services":
         check recorder.frames[1].header["target"].getStr == "node-1"
       if recorder.frames[2].header.hasKey("target"):
         check recorder.frames[2].header["target"].getStr == "offline"
+
+  test "history calls match the shared fixture and decode query answers":
+    let recorder = RecordingWriter()
+    let backend = readyBackend(fixtureFrames("history-calls", "host"), recorder)
+    let history = backend.history()
+    let samples = history.writeSamples("wan", %*[{"values": {"up": 1}}])
+    let query = history.query("wan", HistoryQuery(
+      fromMs: some(1_800_000_000_000'i64),
+      toMs: some(1_800_003_600_000'i64),
+      step: some("1h"),
+    ))
+    let event = history.writeEvent("outages", %*{"type": "down", "agoMs": 0})
+    let events = history.events("outages", HistoryEventsQuery(
+      fromMs: some(1_799_996_400_000'i64),
+      toMs: some(1_800_003_600_000'i64),
+      types: @["down"],
+    ))
+    let status = history.status()
+
+    check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
+    waitFor samples
+    waitFor event
+    let queryAnswer = waitFor query
+    check queryAnswer["series"].getStr == "wan"
+    check queryAnswer["keys"][""]["up"]["last"][0].getInt == 1
+    let eventsAnswer = waitFor events
+    check eventsAnswer["events"][0]["type"].getStr == "down"
+    let statusAnswer = waitFor status
+    check statusAnswer["mainArea"]["usedBytes"].getInt == 0
+    checkGuestFixtures(recorder, "history-calls")
+
+  test "history preserves JSON null separately from zero and maps host errors":
+    let recorder = RecordingWriter()
+    let backend = readyBackend(@[
+      Frame(header: %*{"id": 1, "t": "ok"}),
+      Frame(header: %*{"id": 2, "t": "ok"}, payload: "{\"missing\":null,\"zero\":0}"),
+      Frame(header: %*{"code": "busy", "id": 3, "message": "try later", "t": "err"}),
+    ], recorder)
+    let history = backend.history()
+    let write = history.writeSamples("wan", %*[{"values": {"missing": newJNull(), "zero": 0}}])
+    let read = history.query("wan", HistoryQuery())
+    let failed = history.status()
+
+    check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
+    waitFor write
+    let answer = waitFor read
+    check answer["missing"].kind == JNull
+    check answer["zero"].getInt == 0
+    var busy = false
+    try:
+      discard waitFor failed
+    except HostError as error:
+      busy = error.code == hcBusy
+    check busy
+    check recorder.frames.len == 3
+    if recorder.frames.len == 3:
+      let sample = parseJson(recorder.frames[0].payload)[0]["values"]
+      check sample["missing"].kind == JNull
+      check sample["zero"].getInt == 0
+
+  test "history forwards zero and invalid query bounds for daemon validation":
+    let recorder = RecordingWriter()
+    let backend = readyBackend(@[Frame(header: %*{
+      "code": "bad_request",
+      "id": 1,
+      "message": "invalid range",
+      "t": "err",
+    })], recorder)
+    let pending = backend.history().query("wan", HistoryQuery(
+      fromMs: some(0'i64),
+      toMs: some(-1'i64),
+      keys: @["00:11:22:33:44:55"],
+    ))
+
+    check waitFor withTimeout(backend.readLoop(), TestTimeoutMs)
+    var badRequest = false
+    try:
+      discard waitFor pending
+    except HostError as error:
+      badRequest = error.code == hcBadRequest
+    check badRequest
+    check recorder.frames.len == 1
+    if recorder.frames.len == 1:
+      check recorder.frames[0].payload == "from=0&to=-1&keys=00%3A11%3A22%3A33%3A44%3A55"
 
   test "large-answer fixture completes a one MiB RCI response through the core":
     let recorder = RecordingWriter()

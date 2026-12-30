@@ -37,6 +37,8 @@ const generatedDirectories = [
   'daemon/mndwd/internal/events/fixtures',
   'daemon/mndwd/internal/mgmt/fixtures/mgmt',
   'frontend/host/src/runtime/fixtures/mgmt',
+  'daemon/mndwd/internal/telemetry/history/api/fixtures',
+  'frontend/sdk/fixtures/history',
   'daemon/mndwd/internal/redact/fixtures',
   'frontend/host/src/services/fixtures/redact',
   'frontend/host/src/services/domain/clients/fixtures/contract',
@@ -106,6 +108,13 @@ const repositoryManagementFixtureGeneratedPaths = repositoryManagementFixtureNam
   },
 ]);
 
+const historyFixtureGeneratedPaths = [
+  'daemon/mndwd/internal/telemetry/history/api/fixtures/auto-step-cases.json',
+  'frontend/sdk/fixtures/history/auto-step-cases.json',
+].map((outputPath) => {
+  return {outputPath, sourcePath: 'contracts/history/fixtures/auto-step-cases.json'};
+});
+
 const generatedPaths = [
   'contracts/manifest/manifest.schema.json',
   'contracts/repository/index.schema.json',
@@ -173,7 +182,7 @@ const generatedPaths = [
     sourcePath: 'contracts/clients/link-cases.json',
   },
 )
-  .concat(repositoryFixtureGeneratedPaths, repositoryManagementFixtureGeneratedPaths);
+  .concat(repositoryFixtureGeneratedPaths, repositoryManagementFixtureGeneratedPaths, historyFixtureGeneratedPaths);
 
 const testUnsupportedGoSchemas = (): void => {
   const goType = getGoType();
@@ -308,6 +317,22 @@ const run = (): void => {
   }
 
   assert.equal(existsSync(legacyGeneratedPath), false, 'legacy generated capability file must be removed');
+
+  const errorCodeContract = JSON.parse(
+    readFileSync(join(outputRoot, 'contracts/protocol/error-codes.json'), 'utf8'),
+  ) as {errorCodes: Array<{code: string; userFacing: boolean}>};
+
+  for (const code of ['TOO_MANY_REQUESTS', 'history_disabled', 'history_unavailable', 'history_full']) {
+    const errorCode = errorCodeContract.errorCodes.find((entry) => entry.code === code);
+
+    assert.equal(errorCode?.userFacing, false, `socket-only ${code} errors must not be user-facing`);
+  }
+
+  assert.equal(
+    errorCodeContract.errorCodes.find((entry) => entry.code === 'HISTORY_RANGE_TOO_LARGE')?.userFacing,
+    false,
+    'a history range error is mapped by the SDK, so the host has no message for it',
+  );
 
   for (const {outputPath, sourcePath} of generatedPaths) {
     const expected = readFileSync(join(repoRoot, sourcePath));

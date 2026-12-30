@@ -1,0 +1,67 @@
+{
+  "manifestVersion": 1,
+  "name": "history-max-fields",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-max-fields",
+  "entry": "index.js",
+  "route": "/history-max-fields",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "kind": "gauge",
+        "step": "1m",
+        "keyed": true,
+        "maxKeys": 1024,
+        "fields": [
+          {
+            "name": "f0_xxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+            "unit": "uuuuuuuuuuuuuuuu"
+          },
+          {
+            "name": "f1",
+            "unit": "uuuuuuuuuuuuuuuu"
+          },
+          {
+            "name": "f2",
+            "unit": "uuuuuuuuuuuuuuuu"
+          },
+          {
+            "name": "f3",
+            "unit": "uuuuuuuuuuuuuuuu"
+          },
+          {
+            "name": "f4",
+            "unit": "uuuuuuuuuuuuuuuu"
+          },
+          {
+            "name": "f5",
+            "unit": "uuuuuuuuuuuuuuuu"
+          },
+          {
+            "name": "f6",
+            "unit": "uuuuuuuuuuuuuuuu"
+          },
+          {
+            "name": "f7",
+            "unit": "uuuuuuuuuuuuuuuu"
+          }
+        ]
+      }
+    ]
+  }
+}

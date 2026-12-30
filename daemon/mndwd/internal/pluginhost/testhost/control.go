@@ -10,6 +10,8 @@ import (
 
 const ControlPath = "/_mndw/test/clock"
 
+const EventsControlPath = "/_mndw/test/events"
+
 const maxControlBodyBytes = 1024
 
 type stepClock interface {
@@ -18,8 +20,26 @@ type stepClock interface {
 }
 
 // ControlHandler returns the HTTP route that advances the test host's virtual clock.
-func ControlHandler(clock stepClock) http.Handler {
+func ControlHandler(clock stepClock, events ...http.Handler) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.URL.Path == EventsControlPath {
+			if len(events) == 0 || events[0] == nil {
+				http.NotFound(writer, request)
+
+				return
+			}
+
+			events[0].ServeHTTP(writer, request)
+
+			return
+		}
+
+		if request.URL.Path != ControlPath {
+			http.NotFound(writer, request)
+
+			return
+		}
+
 		if request.Method != http.MethodPost {
 			writer.Header().Set("Allow", http.MethodPost)
 			http.Error(writer, "method not allowed", http.StatusMethodNotAllowed)

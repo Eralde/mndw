@@ -6,7 +6,7 @@ Install `@mndw/cli` in your plugins project as described in [project setup](/gui
 | Command | Purpose | Guide |
 | --- | --- | --- |
 | `create` | `npx mndw create <name>` scaffolds a widget or page; `--backend` accepts `sh`, `go`, `cpp`, `c`, `lua` or `nim`. | [Project setup](/guides/project-setup) |
-| `dev` | `npx mndw dev <plugin-dir>` runs a plugin with the development host. | [Local development](/guides/local-development) |
+| `dev` | `npx mndw dev <plugin-dir>` runs a plugin with the development host. Restart it after you change `history` in the manifest. | [Local development](/guides/local-development) |
 | `test-backend` | `npx mndw test-backend <plugin-dir> --scenario <file> [-- <command>...]` runs a hosted backend under the test host. | [`mndw test-backend`](#mndw-test-backend) |
 | `validate` | `npx mndw validate <plugin-dir>` checks its manifest, entry, locale catalogs, and styles built from source (Angular component styles are not checked). | [Validation and packaging](/guides/validation-and-packaging) |
 | `pack` | `npx mndw pack <plugin-dir>` builds the frontend and stages runtime files in `dist/`. | [Validation and packaging](/guides/validation-and-packaging) |
@@ -176,6 +176,12 @@ curl --unix-socket "$MNDW_TEST_BACKEND_SOCKET" -H 'content-type: application/jso
 
 The host fires timers due at the new time before it answers. The plugin's timer handlers run just after the
 response, so poll the route or state your test is checking until it reflects the step.
+
+A backend that declares `history.series` gets history from the test host too: a store in a temporary folder, with
+Background telemetry on and the series of the manifest declared. The store uses the same fake clock as the host: it
+starts at the Unix epoch and moves only when you step it. The rate limit of 10 history calls a second and 60 events a
+minute follows that clock, so step it between repeated calls. The history is lost when the command ends. See
+[History](/guides/history#mndw-dev-and-mndw-test-backend).
 
 Each scenario file describes one program by name. Output delays are relative to the preceding output line; the
 optional exit delay is relative to the last output. For example:

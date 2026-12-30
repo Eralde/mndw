@@ -194,7 +194,9 @@ describe('acquireDevDataSession', () => {
 
     mkdirSync(dataDir);
     mkdirSync(otherDataDir);
+    mkdirSync(join(dataDir, 'rrd', 'ring'), {recursive: true});
     writeFileSync(join(dataDir, 'state.json'), '{"version":1}');
+    writeFileSync(join(dataDir, 'rrd', 'history-retired.json'), '{}');
     writeFileSync(join(otherDataDir, 'keep.json'), 'other plugin');
 
     try {
@@ -206,12 +208,14 @@ describe('acquireDevDataSession', () => {
       expect(() => acquireDevDataSession(pluginDir)).toThrow('already running in another mndw dev');
       expect(() => acquireDevDataSession(pluginDir, true)).toThrow('already running in another mndw dev');
       expect(readFileSync(join(dataDir, 'state.json'), 'utf8')).toBe('{"version":1}');
+      expect(existsSync(join(dataDir, 'rrd', 'history-retired.json'))).toBe(true);
 
       firstSession.release();
 
       const freshSession = acquireDevDataSession(pluginDir, true);
 
       expect(existsSync(join(dataDir, 'state.json'))).toBe(false);
+      expect(existsSync(join(dataDir, 'rrd'))).toBe(false);
       expect(readFileSync(join(dataDir, '.gitignore'), 'utf8')).toBe('*\n');
       expect(existsSync(join(dataDir, '.lock'))).toBe(true);
       expect(readFileSync(join(otherDataDir, 'keep.json'), 'utf8')).toBe('other plugin');
@@ -937,6 +941,8 @@ describe('runDev', () => {
       '/tmp/mndw-dev-rci-state-X',
       '--rci-session-key-dir',
       '/tmp/mndw-dev-rci-key-X',
+      '--rrd-dir',
+      resolve('plugins/examples/sample-page', '.dev-data', 'rrd'),
     ]));
     expect(h.fetch).toHaveBeenCalledWith(
       'http://127.0.0.1:9090/api/mgmt/list',

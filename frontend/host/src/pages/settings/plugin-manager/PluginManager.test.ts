@@ -3,7 +3,7 @@ import {readFileSync} from 'node:fs';
 import {resolve as resolvePath} from 'node:path';
 import {type MndwAccordionItem, type MndwSpinner, defineMndwUi} from '@mndw/ui';
 import {type Mocked, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
-import {flushSync, mount, unmount} from 'svelte';
+import {flushSync, mount, tick, unmount} from 'svelte';
 
 import {type RefusedPlugin, decodeMgmtList} from '../../../runtime/mgmt-list-schema.js';
 import type {PluginListEntry} from '../../../runtime/plugin-types.js';
@@ -100,6 +100,9 @@ function clientWith(items: PluginListEntry[], refused: RefusedPlugin[] = []): Mo
     deleteMenuIcon: vi.fn().mockResolvedValue(undefined),
     getTelemetry: vi.fn().mockResolvedValue({enabled: false}),
     setTelemetry: vi.fn().mockResolvedValue(undefined),
+    getHistoryStorage: vi.fn(),
+    setHistoryLimit: vi.fn().mockResolvedValue(undefined),
+    deletePluginHistory: vi.fn().mockResolvedValue({historyKept: false}),
     getPluginStorageStatus: vi.fn().mockResolvedValue({filled: true}),
     importPluginStorage: vi.fn(),
     readPluginStorage: vi.fn(),
@@ -223,6 +226,37 @@ async function expandRows(target: HTMLElement): Promise<void> {
   flushSync();
 }
 
+const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
+
+/** Presses the Review button: the first one in the list, or the named plugin's. */
+async function review(target: HTMLElement, name?: string): Promise<void> {
+  const scope = name === undefined ? target : target.querySelector(`[data-plugin="${name}"]`);
+
+  scope?.querySelector<HTMLElement>('.mndw-installed__review')?.click();
+
+  await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).not.toBeNull());
+  // The focus trap takes the dialog a frame after it opens.
+  await nextFrame();
+  await nextFrame();
+}
+
+/** Presses a button of the approval dialog that Review opened. */
+function decideInDialog(decision: 'approve' | 'deny'): void {
+  document.querySelector<HTMLElement>(`.mndw-approval__${decision}`)?.click();
+}
+
+/** Opens a row by its accordion trigger, as a press on the row does. */
+async function expandRow(target: HTMLElement, name: string): Promise<void> {
+  const row = target.querySelector<MndwAccordionItem>(`[data-plugin="${name}"]`);
+
+  await row?.updateComplete;
+
+  row?.shadowRoot?.querySelector<HTMLButtonElement>('[part="trigger"]')?.click();
+
+  await tick();
+  flushSync();
+}
+
 function deferred<T>(): {promise: Promise<T>; resolve: (value: T) => void} {
   let resolve: ((value: T) => void) | undefined;
   const promise = new Promise<T>((resolvePromise) => {
@@ -242,14 +276,31 @@ describe('PluginManager', () => {
     defineMndwUi();
   });
 
+  // The approval dialog of every first install and every staged update opens in this host.
+  let overlayHost: ReturnType<typeof mount> | undefined;
+
   beforeEach(() => {
     localStorage.clear();
     vi.spyOn(services.sharedStorage, 'fill').mockResolvedValue(undefined);
+
+    const root = document.createElement('div');
+
+    document.body.appendChild(root);
+
+    overlayHost = mount(OverlayHost, {target: root, props: {runtime: services.overlayRuntime}});
   });
 
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
 
+    // A dialog left open by a test would hold every later one back.
+    services.hostOverlay.closeAll();
+
+    if (overlayHost !== undefined) {
+      await unmount(overlayHost);
+    }
+
+    overlayHost = undefined;
     document.body.innerHTML = '';
 
     toast.clear();
@@ -281,16 +332,17 @@ describe('PluginManager', () => {
     }
   });
 
-  it('loads plugins and partitions pending approvals from installed plugins', async () => {
+  it('lists a plugin that waits for approval in the same list as the installed ones, and first', async () => {
     const client = clientWith([
       plugin(),
       plugin({name: 'needs-review', label: 'Needs Review', approval: 'pending', enabled: false}),
     ]);
     const {component, target} = await mountManager(client);
+    const labels = Array.from(target.querySelectorAll('.mndw-installed__identity')).map((node) =>
+      node.textContent?.trim()
+    );
 
-    expect(target.querySelector('.mndw-pending')?.textContent).toContain('Needs Review');
-    expect(target.querySelector('.mndw-installed')?.textContent).toContain('Network Tools');
-    expect(target.querySelector('.mndw-installed')?.textContent).not.toContain('Needs Review');
+    expect(labels).toEqual(['Needs Review', 'Network Tools']);
 
     void unmount(component);
   });
@@ -510,15 +562,6 @@ describe('PluginManager', () => {
     void unmount(component);
   });
 
-  it('does not render pending approvals when none are pending', async () => {
-    const {component, target} = await mountManager(clientWith([plugin()]));
-
-    expect(target.querySelector('.mndw-pending')).toBeNull();
-    expect(target.querySelector('.mndw-installed')).not.toBeNull();
-
-    void unmount(component);
-  });
-
   it('shows reload after remount when runtime still has an older approved plugin version', async () => {
     const name = 'plugin-manager-remount';
     const runtimeEntry = plugin({name, version: '1.0.0'});
@@ -637,16 +680,16 @@ describe('PluginManager', () => {
     await vi.waitFor(() => expect(disablePlugin).toHaveBeenCalledWith('network-tools'));
     expect(toggle?.disabled).toBe(true);
 
-    const approve = target.querySelector<HTMLButtonElement>('.mndw-pending__approve');
+    await review(target, 'needs-review');
 
-    approve?.click();
+    decideInDialog('approve');
     await vi.waitFor(() => expect(approvePlugin).toHaveBeenCalledWith('needs-review'));
 
     expect(toggle?.disabled).toBe(true);
 
     disabled.resolve(plugin({enabled: false}));
     approved.resolve(plugin({name: 'needs-review', approval: 'approved', enabled: true}));
-    await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(3));
+    await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(4));
     await vi.waitFor(() => expect(toggle?.disabled).toBe(false));
 
     void unmount(component);
@@ -855,14 +898,19 @@ describe('PluginManager', () => {
       capabilities: ['events:wan'],
     });
 
-    it('is listed as pending with its capabilities, not as installed, and nothing of it is loaded', async () => {
+    it('is listed as waiting with its capabilities, not as running, and nothing of it is loaded', async () => {
       const client = clientWith([plugin(), waiting]);
       const {component, target} = await mountManager(client);
+      const row = (): Element | null => target.querySelector('[data-plugin="clock-face"]');
 
-      expect(target.querySelector('.mndw-pending')?.textContent).toContain('Clock face');
-      expect(target.querySelector('.mndw-pending')?.textContent).toContain('events:wan');
-      expect(target.querySelector('.mndw-pending .mndw-cap__kind')).toBeNull();
-      expect(target.querySelector('.mndw-installed')?.textContent).not.toContain('Clock face');
+      expect(row()?.textContent).toContain('Clock face');
+      expect(row()?.querySelector('.mndw-installed__status')?.textContent).toContain('Awaiting approval');
+      expect(row()?.querySelector('.mndw-installed__toggle')).toBeNull();
+
+      await review(target, 'clock-face');
+
+      expect(document.querySelector('.mndw-approval')?.textContent).toContain('events:wan');
+      expect(document.querySelector('.mndw-approval .mndw-cap__kind')).toBeNull();
 
       const listed = vi.mocked(syncPlugins).mock.calls.at(-1)?.[0] ?? [];
 
@@ -884,11 +932,16 @@ describe('PluginManager', () => {
 
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await review(target, 'clock-face');
+      decideInDialog('approve');
       await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toContainEqual(['clock-face']));
-      await vi.waitFor(() => expect(target.querySelector('.mndw-installed')?.textContent).toContain('Clock face'));
+      await vi.waitFor(() =>
+        expect(target.querySelector('[data-plugin="clock-face"] .mndw-installed__toggle')).not.toBeNull()
+      );
 
-      expect(target.querySelector('.mndw-pending')).toBeNull();
+      // The approved plugin is the same row, not a second one beside it.
+      expect(target.querySelectorAll('[data-plugin="clock-face"]')).toHaveLength(1);
+      expect(target.querySelector('.mndw-installed__review')).toBeNull();
       expect(target.querySelector('.mndw-reload')).toBeNull();
       expect(vi.mocked(syncPlugins).mock.calls.at(-1)?.[0].find((entry) => entry.name === 'clock-face'))
         .toMatchObject({approval: 'approved', enabled: true});
@@ -907,11 +960,10 @@ describe('PluginManager', () => {
 
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLButtonElement>('.mndw-pending__deny')?.click();
-      flushSync();
-      target.querySelector<HTMLButtonElement>('.mndw-pending__confirm')?.click();
+      await review(target, 'clock-face');
+      decideInDialog('deny');
       await vi.waitFor(() => expect(client.denyPlugin.mock.calls).toContainEqual(['clock-face']));
-      await vi.waitFor(() => expect(target.querySelector('.mndw-pending')).toBeNull());
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="clock-face"]')).toBeNull());
 
       expect(target.textContent).not.toContain('Clock face');
 
@@ -925,9 +977,11 @@ describe('PluginManager', () => {
 
     client.listPlugins.mockClear();
 
-    target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+    await review(target);
+    decideInDialog('approve');
     await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toContainEqual(['network-tools']));
-    await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
+    // One read before the request (the file is still the one shown) and one after it.
+    await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(2));
 
     expect(target.querySelector('.mndw-reload')).toBeNull();
 
@@ -943,8 +997,9 @@ describe('PluginManager', () => {
 
     client.listPlugins.mockClear();
 
-    target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
-    await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
+    await review(target);
+    decideInDialog('approve');
+    await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(2));
 
     expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('Approval failed');
     expect(target.querySelector('.mndw-reload')).toBeNull();
@@ -958,10 +1013,8 @@ describe('PluginManager', () => {
 
     client.listPlugins.mockClear();
 
-    target.querySelector<HTMLButtonElement>('.mndw-pending__deny')?.click();
-    flushSync();
-    expect(target.querySelector('.mndw-pending__confirm')).not.toBeNull();
-    target.querySelector<HTMLButtonElement>('.mndw-pending__confirm')?.click();
+    await review(target);
+    decideInDialog('deny');
     await vi.waitFor(() => expect(client.denyPlugin.mock.calls).toContainEqual(['network-tools']));
     await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
 
@@ -986,18 +1039,21 @@ describe('PluginManager', () => {
       client.listPluginsWithRefused.mockResolvedValue({plugins, refused});
     };
 
-    it('lists it with the reason, beside the plugins that run, and offers only Delete', async () => {
+    it('lists it with the reason, first among the plugins that run, and offers only Delete', async () => {
       const client = clientWith([plugin()], [refusedPlugin()]);
       const {component, target} = await mountManager(client);
+      const row = target.querySelector('[data-plugin="old-widget"]');
 
-      const section = target.querySelector('.mndw-refused');
-
-      expect(section?.textContent).toContain('Old widget');
-      expect(section?.textContent).toContain('old-widget · 1.2.0');
-      expect(section?.textContent).toContain(hostT('settings.plugin-manager.refused-reason-invalid'));
-      expect(section?.textContent).toContain('manifest contains unknown field "Method"');
-      expect(section?.querySelectorAll('mndw-button')).toHaveLength(1);
+      expect(row?.textContent).toContain('Old widget');
+      expect(row?.textContent).toContain(hostT('settings.plugin-manager.refused-reason-invalid'));
       expect(target.querySelector('.mndw-installed')?.textContent).toContain('Network Tools');
+      expect(target.querySelector('.mndw-installed__identity')?.textContent).toBe('Old widget');
+
+      await expandRow(target, 'old-widget');
+
+      expect(row?.textContent).toContain('old-widget · 1.2.0');
+      expect(row?.textContent).toContain('manifest contains unknown field "Method"');
+      expect(row?.querySelectorAll('mndw-button')).toHaveLength(1);
 
       void unmount(component);
     });
@@ -1006,17 +1062,12 @@ describe('PluginManager', () => {
       const client = clientWith([], [refusedPlugin({reason: {code: 'unsupported-version'}})]);
       const {component, target} = await mountManager(client);
 
-      expect(target.querySelector('.mndw-refused')?.textContent)
+      expect(target.querySelector('[data-plugin="old-widget"]')?.textContent)
         .toContain(hostT('settings.plugin-manager.refused-reason-unsupported-version'));
-      expect(target.querySelector('.mndw-refused__detail')).toBeNull();
 
-      void unmount(component);
-    });
+      await expandRow(target, 'old-widget');
 
-    it('shows no section while nothing is refused', async () => {
-      const {component, target} = await mountManager(clientWith([plugin()]));
-
-      expect(target.querySelector('.mndw-refused')).toBeNull();
+      expect(target.querySelector('.mndw-installed__detail')).toBeNull();
 
       void unmount(component);
     });
@@ -1025,7 +1076,8 @@ describe('PluginManager', () => {
       const client = clientWith([], [refusedPlugin()]);
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLElement>('.mndw-refused__delete')?.click();
+      await expandRow(target, 'old-widget');
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
       flushSync();
       expect(client.deletePlugin.mock.calls).toHaveLength(0);
       expect(client.getDeletePackages.mock.calls).toHaveLength(0);
@@ -1034,17 +1086,17 @@ describe('PluginManager', () => {
       client.deletePlugin.mockImplementation(() => {
         answerWith(client, [], []);
 
-        return Promise.resolve({cleanup: 'none', dataKept: false, packages: []});
+        return Promise.resolve({cleanup: 'none', dataKept: false, packages: [], historyKept: false});
       });
 
-      target.querySelector<HTMLElement>('.mndw-refused__confirm')?.click();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
       await vi.waitFor(() =>
         expect(client.deletePlugin.mock.calls).toEqual([
           ['old-widget', {deleteData: true, deletePackages: false, packages: []}],
         ])
       );
-      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')).toBeNull());
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="old-widget"]')).toBeNull());
 
       void unmount(component);
     });
@@ -1053,15 +1105,16 @@ describe('PluginManager', () => {
       const client = clientWith([], [refusedPlugin()]);
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLElement>('.mndw-refused__delete')?.click();
+      await expandRow(target, 'old-widget');
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
       flushSync();
 
       // Another tab deleted it and installed a good version of the same name; this tab has not heard yet.
       answerWith(client, [plugin({name: 'old-widget', label: 'New widget'})], []);
 
-      target.querySelector<HTMLElement>('.mndw-refused__confirm')?.click();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
-      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')).toBeNull());
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__status--failed')).toBeNull());
       expect(client.deletePlugin.mock.calls).toHaveLength(0);
       expect(target.querySelector('.mndw-installed')?.textContent).toContain('New widget');
 
@@ -1072,17 +1125,18 @@ describe('PluginManager', () => {
       const client = clientWith([], [refusedPlugin()]);
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLElement>('.mndw-refused__delete')?.click();
+      await expandRow(target, 'old-widget');
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
       flushSync();
-      expect(target.querySelector('.mndw-refused__confirmation')).not.toBeNull();
+      expect(target.querySelector('.mndw-installed__confirmation')).not.toBeNull();
 
       // Held back: the point is what the page shows before any new read of the refused part arrives.
       client.listPluginsWithRefused.mockReturnValue(new Promise(() => {}));
       applyPluginListSnapshot([plugin({name: 'old-widget', label: 'New widget'})]);
       flushSync();
 
-      expect(target.querySelector('.mndw-refused')).toBeNull();
-      expect(target.querySelector('.mndw-refused__confirmation')).toBeNull();
+      expect(target.querySelector('.mndw-installed__status--failed')).toBeNull();
+      expect(target.querySelector('.mndw-installed__confirmation')).toBeNull();
       expect(target.querySelector('.mndw-installed')?.textContent).toContain('New widget');
       // The open question must not move to the healthy plugin that has the same name.
       expect(target.querySelector('.mndw-installed__confirmation')).toBeNull();
@@ -1098,12 +1152,12 @@ describe('PluginManager', () => {
       applyPluginListSnapshot([plugin()]);
       flushSync();
 
-      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')).toBeNull());
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="old-widget"]')).toBeNull());
 
       void unmount(component);
     });
 
-    it('keeps the section when the shared list arrives while its first read is running', async () => {
+    it('keeps the row when the shared list arrives while its first read is running', async () => {
       const client = clientWith([], [refusedPlugin()]);
       let finish: (value: Awaited<ReturnType<MgmtClient['listPluginsWithRefused']>>) => void = () => {};
 
@@ -1123,7 +1177,9 @@ describe('PluginManager', () => {
       flushSync();
       finish({plugins: [], refused: [refusedPlugin()]});
 
-      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')?.textContent).toContain('Old widget'));
+      await vi.waitFor(() =>
+        expect(target.querySelector('[data-plugin="old-widget"] .mndw-installed__status--failed')).not.toBeNull()
+      );
 
       void unmount(component);
     });
@@ -1149,15 +1205,15 @@ describe('PluginManager', () => {
       await vi.waitFor(() => expect(client.listPluginsWithRefused.mock.calls).toHaveLength(1));
       applyPluginListSnapshot([plugin({version: '1.0.1'})]);
       flushSync();
-      await vi.waitFor(() => expect(target.querySelector('.mndw-refused')?.textContent).toContain('Newer widget'));
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="newer-widget"]')).not.toBeNull());
 
       finishOlder({plugins: [plugin()], refused: [refusedPlugin({name: 'stale-widget', label: 'Stale widget'})]});
       await Promise.resolve();
       await Promise.resolve();
       flushSync();
 
-      expect(target.querySelector('.mndw-refused')?.textContent).toContain('Newer widget');
-      expect(target.querySelector('.mndw-refused')?.textContent).not.toContain('Stale widget');
+      expect(target.querySelector('[data-plugin="newer-widget"]')).not.toBeNull();
+      expect(target.querySelector('[data-plugin="stale-widget"]')).toBeNull();
 
       void unmount(component);
     });
@@ -1187,7 +1243,7 @@ describe('PluginManager', () => {
       await Promise.resolve();
       flushSync();
 
-      expect(target.querySelector('.mndw-refused')).toBeNull();
+      expect(target.querySelector('.mndw-installed__status--failed')).toBeNull();
 
       void unmount(component);
     });
@@ -1196,23 +1252,21 @@ describe('PluginManager', () => {
       const client = clientWith([], [refusedPlugin(), refusedPlugin({name: 'never-approved', approval: 'pending'})]);
       const {component, target} = await mountManager(client);
       const line = hostT('settings.plugin-manager.delete-keeps-device-settings');
-      const confirmationOf = (name: string): string => {
-        target.querySelectorAll<HTMLElement>('.mndw-refused__delete').forEach((button) => {
-          if (button.closest('li')?.textContent?.includes(name) === true) {
-            button.click();
-          }
-        });
+      const confirmationOf = async (name: string): Promise<string> => {
+        await expandRow(target, name);
+
+        target.querySelector<HTMLElement>(`[data-plugin="${name}"] .mndw-installed__delete`)?.click();
         flushSync();
 
-        return target.querySelector('.mndw-refused__confirmation')?.textContent ?? '';
+        return target.querySelector('.mndw-installed__confirmation')?.textContent ?? '';
       };
 
-      expect(confirmationOf('never-approved')).not.toContain(line);
+      expect(await confirmationOf('never-approved')).not.toContain(line);
 
-      target.querySelector<HTMLElement>('.mndw-refused__cancel')?.click();
+      target.querySelector<HTMLElement>('.mndw-installed__cancel')?.click();
       flushSync();
 
-      expect(confirmationOf('old-widget · 1.2.0')).toContain(line);
+      expect(await confirmationOf('old-widget')).toContain(line);
 
       void unmount(component);
     });
@@ -1224,25 +1278,26 @@ describe('PluginManager', () => {
 
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLElement>('.mndw-refused__delete')?.click();
+      await expandRow(target, 'old-widget');
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
       flushSync();
-      target.querySelector<HTMLElement>('.mndw-refused__confirm')?.click();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
 
       // The plugin is still refused after every poll, so the row stays with a note instead of vanishing as deleted.
       await vi.waitFor(
         () =>
-          expect(target.querySelector('.mndw-refused')?.textContent)
+          expect(target.querySelector('[data-plugin="old-widget"]')?.textContent)
             .toContain(hostT('settings.plugin-manager.operation-finishing')),
         {timeout: 6000},
       );
-      expect(target.querySelector('.mndw-refused')?.textContent).toContain('Old widget');
+      expect(target.querySelector('[data-plugin="old-widget"]')?.textContent).toContain('Old widget');
 
       // A refresh or another tab's event does not call the delete done while the daemon still names the plugin.
       applyPluginListSnapshot([]);
       flushSync();
       await vi.waitFor(() => expect(client.listPluginsWithRefused.mock.calls.length).toBeGreaterThan(1));
 
-      expect(target.querySelector('.mndw-refused')?.textContent)
+      expect(target.querySelector('[data-plugin="old-widget"]')?.textContent)
         .toContain(hostT('settings.plugin-manager.operation-finishing'));
 
       void unmount(component);
@@ -1262,13 +1317,17 @@ describe('PluginManager', () => {
       localStorage.setItem(`${storagePrefix}instance:network-tools:1:settings`, 'keep');
       client.listPlugins.mockResolvedValue([plugin({version: '1.1.0'})]);
 
-      expect(target.querySelector('.mndw-pending')?.textContent).toContain('1.0.0 → 1.1.0');
-      expect(target.querySelector('.mndw-installed__update-badge')?.textContent).toContain('Update to 1.1.0 waiting');
+      expect(target.querySelector('.mndw-installed__update-texts')?.textContent).toContain('Update to 1.1.0 waiting');
 
-      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await review(target);
+
+      expect(document.querySelector('.mndw-approval')?.textContent).toContain('Network Tools has an update');
+
+      decideInDialog('approve');
       await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toContainEqual(['network-tools', UPDATE_DIGEST]));
       await vi.waitFor(() => expect(client.listPlugins.mock.calls.length).toBeGreaterThan(initialListCalls));
-      await vi.waitFor(() => expect(target.querySelector('.mndw-pending')).toBeNull());
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).toBeNull());
+      expect(target.querySelector('.mndw-installed__update-texts')).toBeNull();
       expect(localStorage.getItem(`${storagePrefix}shared:settings`)).toBe('keep');
       expect(localStorage.getItem(`${storagePrefix}instance:network-tools:1:settings`)).toBe('keep');
 
@@ -1279,9 +1338,8 @@ describe('PluginManager', () => {
       const client = clientWith([staged()]);
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLButtonElement>('.mndw-pending__deny')?.click();
-      flushSync();
-      target.querySelector<HTMLButtonElement>('.mndw-pending__confirm')?.click();
+      await review(target);
+      decideInDialog('deny');
       await vi.waitFor(() => expect(client.denyPlugin.mock.calls).toContainEqual(['network-tools', UPDATE_DIGEST]));
 
       void unmount(component);
@@ -1300,11 +1358,11 @@ describe('PluginManager', () => {
         client.listPlugins.mockResolvedValue([withPendingUpdate(plugin(), {digest: 'd'.repeat(64), version: '1.2.0'})]);
 
         if (method === 'approvePlugin') {
-          target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+          await review(target);
+          decideInDialog('approve');
         } else {
-          target.querySelector<HTMLButtonElement>('.mndw-pending__deny')?.click();
-          flushSync();
-          target.querySelector<HTMLButtonElement>('.mndw-pending__confirm')?.click();
+          await review(target);
+          decideInDialog('deny');
         }
 
         await vi.waitFor(() => expect(client.listPlugins.mock.calls).toHaveLength(1));
@@ -1313,7 +1371,7 @@ describe('PluginManager', () => {
             'The update changed. Review it again.',
           )
         );
-        expect(target.querySelector('.mndw-pending')?.textContent).toContain('1.0.0 → 1.2.0');
+        expect(target.querySelector('[data-plugin="network-tools"]')?.textContent).toContain('Update to 1.2.0 waiting');
 
         void unmount(component);
       },
@@ -1329,7 +1387,8 @@ describe('PluginManager', () => {
 
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await review(target);
+      decideInDialog('approve');
       await vi.waitFor(() => expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain(message));
 
       void unmount(component);
@@ -1342,7 +1401,8 @@ describe('PluginManager', () => {
 
       const {component, target} = await mountManager(client);
 
-      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await review(target);
+      decideInDialog('approve');
       await vi.waitFor(() =>
         expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('The backend is unavailable.')
       );
@@ -1358,7 +1418,8 @@ describe('PluginManager', () => {
       const {component, target} = await mountManager(client);
 
       client.listPlugins.mockResolvedValue([plugin({version: '1.1.0'})]);
-      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await review(target);
+      decideInDialog('approve');
       await vi.waitFor(() =>
         expect(target.querySelector('.mndw-alert--danger')?.textContent).toContain('This update was already decided.')
       );
@@ -1384,7 +1445,8 @@ describe('PluginManager', () => {
 
         client.listPlugins.mockResolvedValue(updated);
 
-        target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+        await review(target);
+        decideInDialog('approve');
         await vi.waitFor(() => expect(markReloadPrompted).toHaveBeenCalledWith(updated));
         expect(target.querySelector('.mndw-reload')).not.toBeNull();
 
@@ -1407,7 +1469,8 @@ describe('PluginManager', () => {
         expect(target.querySelector('.mndw-reload')).toBeNull();
         client.listPlugins.mockResolvedValue([plugin({name, version: '1.1.0'})]);
 
-        target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+        await review(target);
+        decideInDialog('approve');
         await vi.waitFor(() => expect(target.querySelector('.mndw-reload')).not.toBeNull());
 
         void unmount(component);
@@ -1432,7 +1495,7 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
-    it('shows the full-access warning once above the upload block in every catalog and upload state', async () => {
+    it('shows no full-access warning on the page, in every catalog and upload state', async () => {
       const scenarios = [
         ['open', 'empty'],
         ['closed', 'empty'],
@@ -1464,16 +1527,8 @@ describe('PluginManager', () => {
           }
         });
 
-        const warnings = target.querySelectorAll('.mndw-plugin-risk-warning');
-
-        expect(warnings).toHaveLength(1);
-        expect(warnings[0]?.textContent).toContain('Plugins run with full access.');
-        expect(warnings[0]?.closest('.mndw-upload')).toBeNull();
-        expect(warnings[0]?.closest('.mndw-catalog')).toBeNull();
-        expect(warnings[0]?.closest('.mndw-plugin-list-area')).not.toBeNull();
-        expect(warnings[0]?.compareDocumentPosition(uploadItem(target) as Node)).toBe(
-          Node.DOCUMENT_POSITION_FOLLOWING,
-        );
+        expect(target.querySelector('.mndw-plugin-risk-warning')).toBeNull();
+        expect(target.textContent).not.toContain('Plugins run with full access.');
         expect(uploadItem(target).open).toBe(upload === 'open');
 
         await unmount(component);
@@ -1676,8 +1731,13 @@ describe('PluginManager', () => {
       }
     });
 
-    it('keeps the zone open after an upload and shows the new plugin even through a filter', async () => {
-      const client = clientWith([plugin()]);
+    it('keeps the zone open after an upload and shows the new plugin even through a search', async () => {
+      // The search is there from the 21st plugin on.
+      const others = Array.from(
+        {length: 20},
+        (_, index) => plugin({name: `other-${index}`, label: `Other ${index}`}),
+      );
+      const client = clientWith([plugin(), ...others]);
       const fresh = plugin({name: 'fresh', label: 'Fresh Plugin'});
 
       client.uploadPlugin.mockResolvedValue({status: 'installed', entry: fresh});
@@ -1694,7 +1754,7 @@ describe('PluginManager', () => {
       input.dispatchEvent(new Event('input', {bubbles: true}));
       flushSync();
 
-      client.listPlugins.mockResolvedValue([plugin(), fresh]);
+      client.listPlugins.mockResolvedValue([plugin(), ...others, fresh]);
       target.querySelector('mndw-dropzone')?.dispatchEvent(dragEvent('drop', [zipFile()]));
 
       await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull());
@@ -1885,6 +1945,7 @@ describe('PluginManager', () => {
       client.deletePlugin.mockResolvedValue({
         cleanup: 'none',
         dataKept: false,
+        historyKept: false,
         packages: [
           {name: 'ca-bundle', status: 'removed'},
           {name: 'shared-lib', status: 'refused'},
@@ -1940,6 +2001,7 @@ describe('PluginManager', () => {
       client.deletePlugin.mockResolvedValue({
         cleanup: 'none',
         dataKept: false,
+        historyKept: false,
         packages: [{name: 'curl', status: 'removed'}],
       });
 
@@ -2005,11 +2067,84 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
+    it('sends the history choice for a plugin that declares history', async () => {
+      const client = clientWith([plugin({review: {kind: 'service', historySeries: 1}})]);
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__delete-history')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(client.deletePlugin.mock.calls).toContainEqual([
+          'network-tools',
+          {deleteData: true, deletePackages: false, packages: [], deleteHistory: false},
+        ])
+      );
+
+      void unmount(component);
+    });
+
+    it('checks the history box again at each confirmation', async () => {
+      const client = clientWith([plugin({review: {kind: 'service', historySeries: 1}})]);
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__delete-history')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__cancel')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(client.deletePlugin.mock.calls).toContainEqual([
+          'network-tools',
+          {deleteData: true, deletePackages: false, packages: [], deleteHistory: true},
+        ])
+      );
+
+      void unmount(component);
+    });
+
+    it('says in one line that the history of a deleted plugin is still there and goes later', async () => {
+      const client = clientWith([plugin({review: {kind: 'service', historySeries: 1}})]);
+
+      client.deletePlugin.mockResolvedValue({cleanup: 'none', dataKept: false, packages: [], historyKept: true});
+
+      const {component, target} = await mountManager(client);
+
+      client.listPlugins.mockResolvedValue([]);
+
+      await expandRows(target);
+      target.querySelector<HTMLElement>('.mndw-installed__delete')?.click();
+      flushSync();
+      target.querySelector<HTMLElement>('.mndw-installed__confirm')?.click();
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('.mndw-plugin-manager__notice')?.textContent).toContain(
+          'Its history is still on the device and will be deleted soon.',
+        )
+      );
+
+      void unmount(component);
+    });
+
     it('shows a warning when the daemon deletes the plugin but cannot remove its data', async () => {
       const client = clientWith([plugin()]);
       const storagePrefix = `${PLUGIN_STORAGE_PREFIX}:network-tools:`;
 
-      client.deletePlugin.mockResolvedValue({cleanup: 'none', dataKept: true, packages: []});
+      client.deletePlugin.mockResolvedValue({cleanup: 'none', dataKept: true, packages: [], historyKept: false});
 
       const {component, target} = await mountManager(client);
 
@@ -2037,7 +2172,7 @@ describe('PluginManager', () => {
     it.each(['failed', 'timeout'] as const)('shows a device-settings warning for cleanup %s', async (cleanup) => {
       const client = clientWith([plugin({review: {kind: 'exec', removeCommand: 'backend/remove.sh'}})]);
 
-      client.deletePlugin.mockResolvedValue({cleanup, dataKept: false, packages: []});
+      client.deletePlugin.mockResolvedValue({cleanup, dataKept: false, packages: [], historyKept: false});
 
       const {component, target} = await mountManager(client);
 
@@ -2139,29 +2274,6 @@ describe('PluginManager', () => {
     });
   });
   describe('deciding an uploaded update in the dialog', () => {
-    const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
-    let overlayHost: ReturnType<typeof mount> | undefined;
-    let overlayRoot: HTMLElement | undefined;
-
-    beforeEach(() => {
-      overlayRoot = document.createElement('div');
-
-      document.body.appendChild(overlayRoot);
-
-      overlayHost = mount(OverlayHost, {target: overlayRoot, props: {runtime: services.overlayRuntime}});
-    });
-
-    afterEach(async () => {
-      if (overlayHost !== undefined) {
-        await unmount(overlayHost);
-      }
-
-      overlayRoot?.remove();
-
-      overlayHost = undefined;
-      overlayRoot = undefined;
-    });
-
     async function dialogButton(selector: '.mndw-approval__deny' | '.mndw-approval__approve'): Promise<HTMLElement> {
       await vi.waitFor(() => expect(document.querySelector(selector)).not.toBeNull());
       // The focus trap takes the dialog a frame after it opens.
@@ -2268,7 +2380,8 @@ describe('PluginManager', () => {
       const {component, target} = await mountManager(client);
 
       client.listPlugins.mockResolvedValue([plugin({version: '1.1.0'})]);
-      target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+      await review(target);
+      decideInDialog('approve');
       await vi.waitFor(() =>
         expect(target.querySelector('[data-plugin="network-tools"].mndw-installed__item--updated')).not.toBeNull()
       );
@@ -2282,8 +2395,14 @@ describe('PluginManager', () => {
       const scrolled = vi.spyOn(HTMLElement.prototype, 'scrollIntoView');
 
       try {
-        client.listPlugins.mockResolvedValue([plugin()]);
-        target.querySelector<HTMLButtonElement>('.mndw-pending__approve')?.click();
+        // The list changes with the approval: the read before the request still sees the plugin waiting.
+        client.approvePlugin.mockImplementation(() => {
+          client.listPlugins.mockResolvedValue([plugin()]);
+
+          return Promise.resolve(plugin());
+        });
+        await review(target);
+        decideInDialog('approve');
         await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toHaveLength(1));
         await vi.waitFor(() => expect(target.querySelector('[data-plugin="network-tools"]')).not.toBeNull());
 
@@ -2415,31 +2534,333 @@ describe('PluginManager', () => {
     });
   });
 
-  describe('plugin catalog', () => {
-    const nextFrame = (): Promise<void> => new Promise((resolve) => requestAnimationFrame(() => resolve()));
-    let overlayHost: ReturnType<typeof mount> | undefined;
-    let overlayRoot: HTMLElement | undefined;
+  describe('the full-access warning of a first install', () => {
+    const fresh = (backend: boolean): PluginListEntry =>
+      plugin({
+        name: 'fresh',
+        label: 'Fresh',
+        approval: 'pending',
+        enabled: false,
+        ...(backend ? {backend: {routes: {status: {transport: 'http', method: 'GET', path: 'status'}}}} : {}),
+      } as Partial<PluginListEntry>);
 
-    beforeEach(() => {
-      const root = document.createElement('div');
+    it.each(
+      [
+        ['a file', true],
+        ['a file', false],
+        ['the catalog', true],
+        ['the catalog', false],
+      ] as const,
+    )('stands in the approval dialog of a first install from %s, backend: %s', async (source, backend) => {
+      const client = clientWith([plugin()]);
 
-      document.body.appendChild(root);
+      client.uploadPlugin.mockResolvedValue({status: 'pending', entry: fresh(backend)});
+      client.installFromRepository.mockResolvedValue({status: 'pending', entry: fresh(backend)});
+      client.getRepositoryCatalog.mockResolvedValue({
+        ...catalogFixture,
+        plugins: catalogFixture.plugins.filter((row) => row.name === 'sample-widget'),
+      });
 
-      overlayRoot = root;
-      overlayHost = mount(OverlayHost, {target: root, props: {runtime: services.overlayRuntime}});
-    });
+      const {component, target} = await mountManager(client);
 
-    afterEach(async () => {
-      if (overlayHost !== undefined) {
-        await unmount(overlayHost);
+      if (source === 'a file') {
+        listArea(target).dispatchEvent(dragEvent('drop', [zipFile()]));
+        flushSync();
+      } else {
+        await vi.waitFor(() => expect(target.querySelector('.mndw-catalog__row')).not.toBeNull());
+        target.querySelector<HTMLElement>('.mndw-catalog [data-name="sample-widget"] .mndw-catalog__install')?.click();
       }
 
-      overlayRoot?.remove();
+      await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).not.toBeNull());
 
-      overlayHost = undefined;
-      overlayRoot = undefined;
+      expect(document.querySelector('.mndw-approval .mndw-plugin-risk-warning')?.textContent).toContain(
+        'Plugins run with full access.',
+      );
+      // Nothing was approved by opening it.
+      expect(client.approvePlugin.mock.calls).toHaveLength(0);
+
+      void unmount(component);
     });
 
+    it('stands in the dialog that Review opens for a first install that waits in the list', async () => {
+      const client = clientWith([plugin(), fresh(false)]);
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'fresh');
+
+      expect(document.querySelector('.mndw-approval .mndw-plugin-risk-warning')).not.toBeNull();
+      expect(target.querySelector('.mndw-plugin-risk-warning')).toBeNull();
+
+      void unmount(component);
+    });
+  });
+
+  describe('the approval dialog follows its plugin', () => {
+    const fresh = (over: Partial<PluginListEntry> = {}): PluginListEntry =>
+      plugin({name: 'fresh', label: 'Fresh', approval: 'pending', enabled: false, ...over});
+    const toastTexts = (): string[] => toast.toasts.map((item) => item.message);
+    const dialogOpen = (): boolean => document.querySelector('.mndw-approval') !== null;
+    const swap = async (list: PluginListEntry[]): Promise<void> => {
+      applyPluginListSnapshot(list);
+      flushSync();
+      await tick();
+    };
+    const activeIn = (target: HTMLElement): boolean => target.contains(document.activeElement);
+
+    it('closes with a notice when another file was uploaded under the name, and approves nothing', async () => {
+      const client = clientWith([fresh(), plugin()]);
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'fresh');
+      await swap([fresh({version: '6.6.6', installedAt: '2026-12-30T10:00:00Z'}), plugin()]);
+
+      await vi.waitFor(() => expect(dialogOpen()).toBe(false));
+      expect(toastTexts()).toContain('The plugin changed. Review it again.');
+      expect(client.approvePlugin.mock.calls).toHaveLength(0);
+
+      void unmount(component);
+    });
+
+    it('closes with a notice when the plugin is gone or decided elsewhere', async () => {
+      const gone = clientWith([fresh(), plugin()]);
+      const first = await mountManager(gone);
+
+      await review(first.target, 'fresh');
+      await swap([plugin()]);
+
+      await vi.waitFor(() => expect(dialogOpen()).toBe(false));
+      expect(toastTexts()).toContain('This plugin was already decided.');
+
+      void unmount(first.component);
+      toast.clear();
+
+      const decided = clientWith([fresh(), plugin()]);
+      const second = await mountManager(decided);
+
+      await review(second.target, 'fresh');
+      await swap([fresh({approval: 'approved', enabled: true}), plugin()]);
+
+      await vi.waitFor(() => expect(dialogOpen()).toBe(false));
+      expect(toastTexts()).toContain('This plugin was already decided.');
+      expect(decided.approvePlugin.mock.calls).toHaveLength(0);
+
+      void unmount(second.component);
+    });
+
+    it('closes with the update notices when the staged update is replaced or decided elsewhere', async () => {
+      const client = clientWith([withPendingUpdate(plugin()), plugin({name: 'other', label: 'Other'})]);
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'network-tools');
+      await swap([withPendingUpdate(plugin(), {digest: 'b'.repeat(64)}), plugin({name: 'other', label: 'Other'})]);
+
+      await vi.waitFor(() => expect(dialogOpen()).toBe(false));
+      expect(toastTexts()).toContain('The update changed. Review it again.');
+
+      toast.clear();
+      await nextFrame();
+      await review(target, 'network-tools');
+      await swap([plugin(), plugin({name: 'other', label: 'Other'})]);
+
+      await vi.waitFor(() => expect(dialogOpen()).toBe(false));
+      expect(toastTexts()).toContain('This update was already decided.');
+      expect(client.approvePlugin.mock.calls).toHaveLength(0);
+      expect(client.denyPlugin.mock.calls).toHaveLength(0);
+
+      void unmount(component);
+    });
+
+    it('sends the digest of the update the person saw, even when a newer one lands as they press Approve', async () => {
+      const client = clientWith([withPendingUpdate(plugin())]);
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'network-tools');
+      // The press and the new list arrive in the same moment: the dialog has already answered.
+      decideInDialog('approve');
+      applyPluginListSnapshot([withPendingUpdate(plugin(), {digest: 'b'.repeat(64)})]);
+      flushSync();
+
+      await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toHaveLength(1));
+      expect(client.approvePlugin.mock.calls).toContainEqual(['network-tools', UPDATE_DIGEST]);
+
+      void unmount(component);
+    });
+
+    it('does not approve a first install when the daemon now holds another file under the name', async () => {
+      const client = clientWith([fresh(), plugin()]);
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'fresh');
+      // Nothing told the page: a deny and a new upload send no event. Only the next read shows it.
+      client.listPlugins.mockResolvedValue([fresh({version: '6.6.6', installedAt: '2026-12-30T10:00:00Z'}), plugin()]);
+      decideInDialog('approve');
+
+      await vi.waitFor(() => expect(toastTexts()).toContain('The plugin changed. Review it again.'));
+      expect(client.approvePlugin.mock.calls).toHaveLength(0);
+      expect(target.querySelector('[data-plugin="fresh"]')).not.toBeNull();
+
+      void unmount(component);
+    });
+
+    it('shows a failed read before the approval in the row and approves nothing', async () => {
+      const client = clientWith([fresh(), plugin()]);
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'fresh');
+      client.listPlugins.mockRejectedValue(new Error('Device is not answering'));
+      decideInDialog('approve');
+
+      await vi.waitFor(() =>
+        expect(target.querySelector('[data-plugin="fresh"] [role="alert"]')?.textContent).toContain(
+          'Device is not answering',
+        )
+      );
+      expect(client.approvePlugin.mock.calls).toHaveLength(0);
+
+      void unmount(component);
+    });
+
+    it('closes the dialog when the page is left, and sends nothing', async () => {
+      const client = clientWith([fresh(), plugin()]);
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'fresh');
+      await unmount(component);
+
+      await vi.waitFor(() => expect(dialogOpen()).toBe(false));
+      expect(client.approvePlugin.mock.calls).toHaveLength(0);
+    });
+
+    it('opens one dialog for two quick presses, and none for a row that is busy with its decision', async () => {
+      const client = clientWith([fresh(), plugin()]);
+      const approved = deferred<PluginListEntry>();
+
+      client.approvePlugin.mockReturnValue(approved.promise);
+
+      const {component, target} = await mountManager(client);
+      const button = target.querySelector<HTMLElement>('.mndw-installed__review');
+
+      button?.click();
+      button?.click();
+      await vi.waitFor(() => expect(dialogOpen()).toBe(true));
+      await nextFrame();
+      await nextFrame();
+
+      expect(document.querySelectorAll('.mndw-approval')).toHaveLength(1);
+
+      decideInDialog('approve');
+      await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toHaveLength(1));
+
+      // The row is working now: a press on Review must not open the dialog, nor drop a second decision.
+      target.querySelector<HTMLElement>('.mndw-installed__review')?.click();
+      await nextFrame();
+      await nextFrame();
+
+      expect(dialogOpen()).toBe(false);
+
+      approved.resolve(plugin({name: 'fresh', label: 'Fresh'}));
+      void unmount(component);
+    });
+
+    it('keeps focus in the list when the approved plugin is drawn again without its Review button', async () => {
+      const client = clientWith([fresh(), plugin()]);
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'fresh');
+      client.approvePlugin.mockImplementation(() => {
+        client.listPlugins.mockResolvedValue([plugin({name: 'fresh', label: 'Fresh'}), plugin()]);
+
+        return Promise.resolve(plugin({name: 'fresh', label: 'Fresh'}));
+      });
+      decideInDialog('approve');
+
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="fresh"] .mndw-installed__review')).toBeNull());
+      await vi.waitFor(() => expect(activeIn(target)).toBe(true));
+
+      void unmount(component);
+    });
+
+    it('puts focus back on Review of the row when the dialog is closed with Escape', async () => {
+      const client = clientWith([fresh(), plugin()]);
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'fresh');
+      document.activeElement?.dispatchEvent(
+        new KeyboardEvent('keydown', {key: 'Escape', bubbles: true, composed: true}),
+      );
+
+      await vi.waitFor(() => expect(dialogOpen()).toBe(false));
+      await vi.waitFor(() =>
+        expect(document.activeElement).toBe(target.querySelector('[data-plugin="fresh"] .mndw-installed__review'))
+      );
+
+      void unmount(component);
+    });
+
+    it('keeps focus in the list while the decision runs', async () => {
+      const client = clientWith([fresh(), plugin()]);
+      const approved = deferred<PluginListEntry>();
+
+      client.approvePlugin.mockReturnValue(approved.promise);
+
+      const {component, target} = await mountManager(client);
+
+      await review(target, 'fresh');
+      decideInDialog('approve');
+      await vi.waitFor(() => expect(client.approvePlugin.mock.calls).toHaveLength(1));
+
+      expect(activeIn(target)).toBe(true);
+
+      approved.resolve(plugin({name: 'fresh', label: 'Fresh'}));
+      void unmount(component);
+    });
+  });
+
+  describe('focus in the row of a refused plugin', () => {
+    const bad = (): RefusedPlugin => ({
+      name: 'bad',
+      label: 'Bad',
+      approval: 'approved',
+      reason: {code: 'invalid'},
+    } as RefusedPlugin);
+    const focusedIs = (selector: string): boolean => document.activeElement?.matches(selector) === true;
+
+    it('moves to Cancel when the confirmation opens and back to Delete when it is cancelled', async () => {
+      const {component, target} = await mountManager(clientWith([plugin()], [bad()]));
+
+      await expandRow(target, 'bad');
+      target.querySelector<HTMLElement>('[data-plugin="bad"] .mndw-installed__delete')?.click();
+      await vi.waitFor(() => expect(focusedIs('.mndw-installed__cancel')).toBe(true));
+
+      target.querySelector<HTMLElement>('[data-plugin="bad"] .mndw-installed__cancel')?.click();
+      await vi.waitFor(() => expect(focusedIs('.mndw-installed__delete')).toBe(true));
+
+      void unmount(component);
+    });
+
+    it('does not drop focus to the page when a delete fails', async () => {
+      const client = clientWith([plugin()], [bad()]);
+
+      client.deletePlugin.mockRejectedValue(new MgmtError('Could not delete', 'INTERNAL', undefined, 500));
+
+      const {component, target} = await mountManager(client);
+
+      await expandRow(target, 'bad');
+      target.querySelector<HTMLElement>('[data-plugin="bad"] .mndw-installed__delete')?.click();
+      await vi.waitFor(() => expect(focusedIs('.mndw-installed__cancel')).toBe(true));
+
+      target.querySelector<HTMLElement>('[data-plugin="bad"] .mndw-installed__confirm')?.click();
+      await vi.waitFor(() => expect(client.deletePlugin.mock.calls).toHaveLength(1));
+      await vi.waitFor(() => expect(target.querySelector('[data-plugin="bad"] [role="alert"]')).not.toBeNull());
+
+      expect(document.activeElement).not.toBe(document.body);
+      expect(target.contains(document.activeElement)).toBe(true);
+
+      void unmount(component);
+    });
+  });
+
+  describe('plugin catalog', () => {
     function catalogOf(...names: string[]): typeof catalogFixture {
       return {...catalogFixture, plugins: catalogFixture.plugins.filter((row) => names.includes(row.name))};
     }
@@ -3162,6 +3583,106 @@ describe('PluginManager', () => {
 
         expect(client.installFromRepository.mock.calls).toHaveLength(1);
       });
+    });
+  });
+
+  describe('order and focus of the installed list', () => {
+    const registry = (name: string, over: Partial<PluginListEntry> = {}): PluginListEntry =>
+      plugin({name, label: name, source: 'registry', ...over});
+    const offered = {repositoryUpdate: {version: '1.1.0', reviewRequired: false}};
+    const order = (target: HTMLElement): string[] =>
+      Array.from(target.querySelectorAll<HTMLElement>('[data-plugin]')).map((row) => row.dataset.plugin ?? '');
+
+    /** The manager drawn with three plain plugins while its opening check still runs. */
+    async function openWhileChecking(): Promise<{
+      client: Mocked<MgmtClient>;
+      component: ReturnType<typeof mount>;
+      target: HTMLElement;
+      check: ReturnType<typeof deferred<typeof repositoryStatus>>;
+      endCheck: () => Promise<void>;
+    }> {
+      const client = clientWith([registry('alpha'), registry('bravo'), registry('zulu')]);
+      const check = deferred<typeof repositoryStatus>();
+
+      client.refreshRepository.mockReturnValueOnce(check.promise);
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(order(target)).toEqual(['alpha', 'bravo', 'zulu']));
+
+      return {
+        client,
+        component,
+        target,
+        check,
+        // The check finds a release for `zulu` that the first drawing did not know.
+        endCheck: async () => {
+          client.listPlugins.mockResolvedValue([registry('alpha'), registry('bravo'), registry('zulu', offered)]);
+          check.resolve(repositoryStatus);
+          await vi.waitFor(() => expect(target.querySelector('.mndw-installed__update')).not.toBeNull());
+        },
+      };
+    }
+
+    it('puts an update that the opening check finds first, while nothing in the list was touched', async () => {
+      const {component, target, endCheck} = await openWhileChecking();
+
+      await endCheck();
+
+      expect(order(target)).toEqual(['zulu', 'alpha', 'bravo']);
+
+      void unmount(component);
+    });
+
+    it('leaves the order alone when the list was touched before the opening check ended', async () => {
+      const {component, target, endCheck} = await openWhileChecking();
+
+      target.querySelector('[data-plugin="alpha"]')?.dispatchEvent(new PointerEvent('pointerdown', {bubbles: true}));
+      await endCheck();
+
+      expect(order(target)).toEqual(['alpha', 'bravo', 'zulu']);
+
+      void unmount(component);
+    });
+
+    it('does not take the order again for a later "Check now"', async () => {
+      const {client, component, target, check} = await openWhileChecking();
+
+      // The opening check finds nothing; the second check, asked for by the person, finds the release.
+      check.resolve(repositoryStatus);
+      await vi.waitFor(() => expect(client.listPlugins.mock.calls.length).toBeGreaterThan(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      client.listPlugins.mockResolvedValue([registry('alpha'), registry('bravo'), registry('zulu', offered)]);
+      target.querySelector<HTMLElement>('.mndw-catalog__check')?.click();
+      await vi.waitFor(() => expect(target.querySelector('.mndw-installed__update')).not.toBeNull());
+
+      expect(order(target)).toEqual(['alpha', 'bravo', 'zulu']);
+
+      void unmount(component);
+    });
+
+    it('gives focus to the list heading when the row that held it is deleted', async () => {
+      const client = clientWith([registry('alpha'), registry('bravo')]);
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(order(target)).toHaveLength(2));
+      await expandRows(target);
+
+      const row = (): Element | null => target.querySelector('[data-plugin="alpha"]');
+
+      row()?.querySelector<HTMLElement>('.mndw-installed__delete')
+        ?.click();
+      await vi.waitFor(() => expect(row()?.querySelector('.mndw-installed__confirm')).not.toBeNull());
+      client.listPlugins.mockResolvedValue([registry('bravo')]);
+
+      const confirm = row()?.querySelector<HTMLElement>('.mndw-installed__confirm');
+
+      confirm?.focus();
+      confirm?.click();
+      await vi.waitFor(() => expect(row()).toBeNull());
+      await vi.waitFor(() => expect(document.activeElement).toBe(target.querySelector('#mndw-installed-title')));
+
+      void unmount(component);
     });
   });
 });

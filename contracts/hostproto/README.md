@@ -112,7 +112,8 @@ remainder is above zero, so it sends a second message before any credit, and the
 taken), the `storage-calls` and `rci-calls` service transcripts, process output, large single-frame calls and answers,
 process capture, cancellation, `busy`, `ping`, timers, an unknown `t`, and the texts a guest answers with
 for an unknown operation and for `diagnostics` it does not have. The host's answer to an unknown guest operation is
-there too.
+there too. The `history-calls` transcript covers sample and event writes, query, event query, and status; the C core
+replay and Nim SDK services test both drive it.
 
 **The cost of a message on a stream.** Every `data` message the host sends a guest costs `len(payload) + 64` bytes
 in the stream's window, and its `credit` is the same amount. The 64 is a protocol constant

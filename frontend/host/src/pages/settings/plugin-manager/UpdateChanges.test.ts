@@ -2,6 +2,7 @@
 import {afterEach, describe, expect, it} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
+import {translateHostMessage} from '../../../services/locale.service.svelte.js';
 import type {PluginStagedEntry, PluginUpdateChanges} from '../../../runtime/plugin-types.js';
 import UpdateChanges from './UpdateChanges.svelte';
 
@@ -178,6 +179,44 @@ describe('UpdateChanges', () => {
       .toBe('Backend settings changed: command');
 
     void unmount(component);
+  });
+
+  it('lists a changed history declaration, even when it is the only change', () => {
+    const {component, target} = mountChanges({
+      needsApproval: false,
+      backendFiles: false,
+      otherFiles: false,
+      historyChanged: true,
+    });
+
+    expect(linesIn(target, '.mndw-update-changes__list')).toEqual(['Changes the history it keeps on the device']);
+
+    void unmount(component);
+  });
+
+  it('warns that part of the recorded history will not be shown, and only then', () => {
+    const reset = mountChanges({needsApproval: false, backendFiles: false, otherFiles: false, historyReset: true});
+    const line = reset.target.querySelector('.mndw-update-changes__history-reset');
+
+    expect(line?.textContent?.trim()).toBe(
+      'After the update, part of the history this plugin recorded will not be shown.',
+    );
+    expect(line?.classList.contains('mndw-update-changes__warning')).toBe(true);
+
+    void unmount(reset.component);
+
+    const kept = mountChanges({needsApproval: false, backendFiles: false, otherFiles: false, historyChanged: true});
+
+    expect(kept.target.querySelector('.mndw-update-changes__history-reset')).toBeNull();
+
+    void unmount(kept.component);
+  });
+
+  it('uses the Russian update-history text', () => {
+    const key = 'settings.plugin-manager.update-history-reset';
+
+    expect(translateHostMessage(key, undefined, 'ru'))
+      .toBe('После обновления часть истории, которую записал плагин, не будет видна.');
   });
 
   it('shows the removal script line even when it is the only change', () => {

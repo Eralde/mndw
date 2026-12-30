@@ -48,6 +48,7 @@ let routes = $derived(Object.entries(entry.backend.routes ?? {}));
 let packages = $derived(entry.review?.packages ?? []);
 let args = $derived(entry.review?.args ?? []);
 let publicRoutes = $derived(entry.review?.publicRoutes ?? []);
+let historySeries = $derived(entry.review?.historySeries ?? 0);
 let receivesEvents = $derived(backendReceivesEvents(entry));
 // The `exec:` declaration and a standalone service's `events:` declaration have their own sections; the raw strings
 // would repeat them.
@@ -122,6 +123,10 @@ let execLines = $derived(
 
   {#if removeScript !== undefined}
     <p class="mndw-cap__script">{hostT('settings.plugin-manager.remove-script', {name: removeScript})}</p>
+  {/if}
+
+  {#if historySeries > 0}
+    <p class="mndw-cap__history">{hostT('settings.plugin-manager.history-series', {count: historySeries})}</p>
   {/if}
 
   {#if hostLines.length > 0}
@@ -279,6 +284,7 @@ let execLines = $derived(
 .mndw-cap__origin,
 .mndw-cap__kind,
 .mndw-cap__runtime,
+.mndw-cap__history,
 .mndw-cap__script {
   margin: 0;
 }

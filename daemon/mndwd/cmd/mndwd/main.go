@@ -44,6 +44,7 @@ import (
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
 	"mndwd/internal/telemetry"
+	historyapi "mndwd/internal/telemetry/history/api"
 )
 
 // version is stamped at build time via -ldflags "-X main.version=<v>" and
@@ -323,12 +324,26 @@ func (c *components) start(ctx context.Context) error {
 	return nil
 }
 
-// Close closes the event sockets (their subscribers get close code 1001), then stops events, telemetry, the
-// persistent RCI session, and the backend runtime, in that order, each bounded by ctx (on a signal shutdown that is
-// the daemon-wide deadline started at TERM). Only the runtime's shutdown error
+// Close closes the event sockets (their subscribers get close code 1001), then stops events, client links, telemetry,
+// the persistent RCI session, the backend runtime and, last, the history, in that order, each bounded by ctx (on a
+// signal shutdown that is the daemon-wide deadline started at TERM). Only the runtime's shutdown error
 // is returned; the others are logged by their closers.
 func (c *components) Close(ctx context.Context) error {
 	return c.cleanup.closeAll(ctx)
+}
+
+// historyShutdownReserve is what the history keeps of the shared shutdown deadline: it closes after the backends, so
+// that what they write in their shutdown hook is stored, and waits up to 5 s for the clock anchor.
+const historyShutdownReserve = 5 * time.Second
+
+// backendShutdownContext bounds the backend stage by its own timeout, or by the shared shutdown deadline minus the
+// history's reserve, whichever comes first, so the history keeps time to store what the backends write at their stop.
+func backendShutdownContext(shutdownCtx context.Context, own time.Duration) (context.Context, context.CancelFunc) {
+	if deadline, ok := shutdownCtx.Deadline(); ok {
+		return context.WithDeadline(shutdownCtx, telemetryCloseDeadline(time.Now(), deadline, own, historyShutdownReserve))
+	}
+
+	return context.WithTimeout(shutdownCtx, own)
 }
 
 // telemetryCloseDeadline returns the deadline of the telemetry close: its own cap, or the shared shutdown
@@ -400,12 +415,14 @@ type mgmtServices struct {
 	events               *events.InternalPublisher
 	eventSockets         mgmt.EventSocketReconciler
 	repository           mgmt.RepositoryService
+	history              *historyapi.Service
 	pluginStorage        mgmt.PluginStorage
 }
 
 type accessAssembly struct {
 	session     rciSessionAssembly
 	telemetry   telemetryAssembly
+	history     historyAssembly
 	clientLinks *clientLinksAssembly
 }
 
@@ -574,14 +591,6 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 	var cleanup cleanupStack
 
-	cleanup.push("backend runtime", func(ctx context.Context) error {
-		shutdownCtx, cancel := context.WithTimeout(ctx, daemonBackendShutdownTimeout(cfg))
-
-		defer cancel()
-
-		return runtime.Shutdown(shutdownCtx)
-	})
-
 	eventSockets := newPluginEventSockets(reg, cfg.PluginRuntimeRoot, eventBus, logger)
 
 	mux := http.NewServeMux()
@@ -618,6 +627,18 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		eventRCIClient, eventClientErr = newControllerRCIClient(access.session.service.Do)
 	}
 
+	// History is registered first, so it closes last: a backend writes its last samples in its shutdown hook, and the
+	// history socket must still answer while the runtime stops the backends. Telemetry feeds history and closes before it.
+	cleanup.push("history", func(context.Context) error {
+		return access.history.Close()
+	})
+	cleanup.push("backend runtime", func(ctx context.Context) error {
+		shutdownCtx, cancel := backendShutdownContext(ctx, daemonBackendShutdownTimeout(cfg))
+
+		defer cancel()
+
+		return runtime.Shutdown(shutdownCtx)
+	})
 	cleanup.push("persistent RCI session", func(context.Context) error {
 		access.session.close()
 
@@ -642,6 +663,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 		events:               internalPublisher,
 		eventSockets:         eventSockets,
 		repository:           repository,
+		history:              access.history.service,
 		pluginStorage:        pluginStorageStore,
 	})
 	deviceFetcher, deviceInfoErr := deviceinfo.NewHTTPFetcher(cfg.DeviceURL, logger, deviceinfo.FetcherOptions{})
@@ -818,6 +840,7 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 		SelfUpdate:                        services.selfUpdate,
 		TelemetryController:               services.telemetryController,
 		TelemetrySession:                  services.telemetrySession,
+		History:                           services.history,
 		DeviceFacts:                       services.deviceFacts,
 		EventPublisher:                    services.events,
 		EventSockets:                      services.eventSockets,
@@ -847,7 +870,8 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 	}).Register(accessMux)
 
 	session := assembleRCISession(core, accessMux, reconcileBackends(core), true)
-	telemetry := assembleTelemetry(core, accessMux, session)
+	history := assembleHistory(core, accessMux)
+	telemetry := assembleTelemetry(core, accessMux, session, telemetry.NewCapability, history.publishView)
 	clientLinks := assembleClientLinks(core, accessMux, session)
 
 	// Keep the route mounted in dev so the host exercises the same consent contract;
@@ -858,7 +882,7 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 
 	mux.Handle("/api/mndw/", core.verifier.Middleware(intake.Middleware(core.logger, accessLimit, accessMux)))
 
-	return accessAssembly{session: session, telemetry: telemetry, clientLinks: clientLinks}
+	return accessAssembly{session: session, telemetry: telemetry, history: history, clientLinks: clientLinks}
 }
 
 // registerPalette mounts the public palette route and its session-gated counterpart.

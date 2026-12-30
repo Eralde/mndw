@@ -241,7 +241,7 @@ func TestBuildComponentsRegistersClosersInConstructionOrder(t *testing.T) {
 		names = append(names, closer.name)
 	}
 
-	if want := []string{"backend runtime", "persistent RCI session", "telemetry", "client links", "events", "event sockets"}; !reflect.DeepEqual(names, want) {
+	if want := []string{"history", "backend runtime", "persistent RCI session", "telemetry", "client links", "events", "event sockets"}; !reflect.DeepEqual(names, want) {
 		t.Fatalf("closer registration order = %v, want %v", names, want)
 	}
 }

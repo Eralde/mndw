@@ -1,0 +1,39 @@
+{
+  "manifestVersion": 1,
+  "name": "history-field-duplicate-name",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-field-duplicate-name",
+  "entry": "index.js",
+  "route": "/history-field-duplicate-name",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "traffic",
+        "kind": "counter",
+        "step": "5m",
+        "fields": [
+          {
+            "name": "rx"
+          },
+          {
+            "name": "rx"
+          }
+        ]
+      }
+    ]
+  }
+}

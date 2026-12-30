@@ -1398,6 +1398,63 @@ mndw_status mndw_core_storage_list(mndw_core *core, uint64_t tag, uint64_t *call
   });
 }
 
+mndw_status mndw_core_history_write_samples(mndw_core *core, const char *series, size_t series_len,
+                                            const char *samples_json, size_t samples_len, uint64_t tag,
+                                            uint64_t *call_id) {
+  return guarded_call(core, call_id, [&](mndw_core &self) {
+    Header header;
+    header.uint("id", self.next_call_id)
+        .str("op", "history.samples")
+        .str("series", view(series, series_len))
+        .str("t", "call");
+    return self.call(header, tag, call_payload(samples_json, samples_len));
+  });
+}
+
+mndw_status mndw_core_history_write_event(mndw_core *core, const char *series, size_t series_len,
+                                          const char *event_json, size_t event_len, uint64_t tag, uint64_t *call_id) {
+  return guarded_call(core, call_id, [&](mndw_core &self) {
+    Header header;
+    header.uint("id", self.next_call_id)
+        .str("op", "history.event")
+        .str("series", view(series, series_len))
+        .str("t", "call");
+    return self.call(header, tag, call_payload(event_json, event_len));
+  });
+}
+
+mndw_status mndw_core_history_query(mndw_core *core, const char *series, size_t series_len, const char *query,
+                                    size_t query_len, uint64_t tag, uint64_t *call_id) {
+  return guarded_call(core, call_id, [&](mndw_core &self) {
+    Header header;
+    header.uint("id", self.next_call_id)
+        .str("op", "history.query")
+        .str("series", view(series, series_len))
+        .str("t", "call");
+    return self.call(header, tag, call_payload(query, query_len));
+  });
+}
+
+mndw_status mndw_core_history_events(mndw_core *core, const char *series, size_t series_len, const char *events_query,
+                                     size_t query_len, uint64_t tag, uint64_t *call_id) {
+  return guarded_call(core, call_id, [&](mndw_core &self) {
+    Header header;
+    header.uint("id", self.next_call_id)
+        .str("op", "history.events")
+        .str("series", view(series, series_len))
+        .str("t", "call");
+    return self.call(header, tag, call_payload(events_query, query_len));
+  });
+}
+
+mndw_status mndw_core_history_status(mndw_core *core, uint64_t tag, uint64_t *call_id) {
+  return guarded_call(core, call_id, [&](mndw_core &self) {
+    Header header;
+    header.uint("id", self.next_call_id).str("op", "history.status").str("t", "call");
+    return self.call(header, tag);
+  });
+}
+
 mndw_status mndw_core_rci_targets(mndw_core *core, uint64_t tag, uint64_t *call_id) {
   return guarded_call(core, call_id, [&](mndw_core &self) {
     Header header;

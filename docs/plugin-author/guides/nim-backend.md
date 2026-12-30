@@ -56,8 +56,8 @@ one program serves all of them:
 }
 ```
 
-`hostServices` lists the host services the backend uses: `storage`, `rci` and `process`, each with version 1. The
-template uses none of them, so its list is empty. See [Calls to the host](#calls-to-the-host).
+`hostServices` lists the host services the backend uses: `storage`, `rci`, `process` and `history`, each with version
+1. The template uses none of them, so its list is empty. See [Calls to the host](#calls-to-the-host).
 
 ## Create, build, test
 
@@ -208,7 +208,7 @@ proc settings(request: Request): Future[Response] {.async.} =
 
 ## Calls to the host
 
-The backend reaches the host through four services. Each one is a proc on `backend`, on a `request` or on a
+The backend reaches the host through five services. Each one is a proc on `backend`, on a `request` or on a
 `connection`:
 
 | Service | Procs | Manifest |
@@ -216,6 +216,7 @@ The backend reaches the host through four services. Each one is a proc on `backe
 | `storage()` | `get`, `put`, `remove`, `list` | `"storage": 1` in `hostServices` |
 | `rci()` | `targets`, `request` | `"rci": 1` in `hostServices` and a `persistent-rci-session` capability |
 | `process()` | `start`, `capture` | `"process": 1` in `hostServices` and an `exec:` capability |
+| `history()` | `writeSamples`, `writeEvent`, `query`, `events`, `status` | `"history": 1` in `hostServices` and the series in `history` |
 | `after`, `every` | timers | nothing |
 
 ```json
@@ -844,6 +845,62 @@ if targets.len > 0:
 - The host never repeats a request. After an error, the request may or may not have run on the router; read the
   state again before you change it.
 - Under `mndw test-backend`, every RCI call fails with `unsupported`.
+
+## History
+
+History records numbers and events over time, and the plugin's page reads them back. The
+[History guide](/guides/history) explains what it is for, how to declare the series and what the limits are. The
+manifest needs `"history": 1` in `hostServices` and a top-level `history.series`. `history()` is a proc of `backend`,
+`request` and `connection`, like `storage()`.
+
+| Proc | Does |
+| --- | --- |
+| `writeSamples(series, samples)` | Writes the samples in the `JsonNode` array `samples`. |
+| `writeEvent(series, event)` | Writes one event, a `JsonNode` object. |
+| `query(series, options)` | Reads the buckets of a gauge or counter series. `options` is a `HistoryQuery`. |
+| `events(series, options)` | Reads the records of an event series, newest first. `options` is a `HistoryEventsQuery`. |
+| `status()` | Reads whether the plugin may write, the space it uses and what the store dropped. |
+
+The writes return `Future[void]`. The reads return the answer as a decoded `JsonNode`. Build samples and events with
+`%*`. A gauge field with no value is `newJNull()`, which is not `0`. `HistoryQuery` has the optional `fromMs`, `toMs`
+and `step`, and `keys` and `fields`. `HistoryEventsQuery` has the optional `fromMs`, `toMs` and `limit`, and `keys`
+and `types`. The times are whole UTC milliseconds in an `Option[int64]`: `none(int64)` leaves the bound out, and
+`some(0)` sends 0. The daemon checks series, ranges and rates; the proc does not.
+
+<!-- docs-check: file packages/nim-mndw-backend/tests/docs_history_test.nim -->
+```nim
+import std/[asyncdispatch, json, options, times]
+import mndw/backend
+
+proc writeSample*(backend: Backend, rttMs: Option[float]) {.async.} =
+  ## Writes one sample of "wan". With no answer from the host, up is 0 and rtt is JSON null: no value, not zero.
+  let up = if rttMs.isSome: 1 else: 0
+  let rtt = if rttMs.isSome: %rttMs.get else: newJNull()
+
+  await backend.history().writeSamples("wan", %*[{"values": {"up": up, "rtt": rtt}}])
+
+proc writeEvent*(backend: Backend, up: bool) {.async.} =
+  ## Writes "down" or "up" to "outages" when the state changes.
+  await backend.history().writeEvent("outages", %*{"type": (if up: "up" else: "down")})
+
+proc minutesDown*(backend: Backend): Future[int] {.async.} =
+  ## Counts the minutes of the last hour in which at least one probe failed.
+  let nowMs = getTime().toUnix * 1000
+  let answer = await backend.history().query("wan", HistoryQuery(
+    fromMs: some(nowMs - 3_600_000), toMs: some(nowMs), step: some("1m"), fields: @["up"],
+  ))
+
+  # A bucket with no samples has null here; it is not a number, so it is not counted.
+  for avg in answer{"keys", "", "up", "avg"}.getElems():
+    if avg.kind in {JInt, JFloat} and avg.getFloat() < 1.0:
+      inc result
+```
+
+A failed call raises `HostError`, as the other services do, and the examples above let it go to the caller: catch it
+there. [Calls to the host](#calls-to-the-host) lists the codes. The [History guide](/guides/history#errors) says what
+each one means for a history call and what to do. A read answer can be 256 KiB of JSON.
+Nim holds the text and the tree that `parseJson` builds from it at the same time, so ask only for the keys, fields and
+range that you need.
 
 ## Timers
 

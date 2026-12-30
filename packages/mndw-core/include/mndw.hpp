@@ -416,6 +416,7 @@ class Result {
   int64_t status() const { return event_->status; }
 
  protected:
+  friend struct detail::TestAccess;
   friend class Plugin;
   explicit Result(const mndw_event *event) : event_(event) {}
   const mndw_event *event_;
@@ -844,6 +845,69 @@ class Plugin {
           callback(result);
         },
         [this](uint64_t tag, uint64_t *call_id) { return mndw_core_storage_list(core_, tag, call_id); });
+  }
+
+  // These pass JSON or URL-encoded bytes through unchanged. The daemon owns history validation and limits; read answers
+  // stay as the borrowed Result payload so callers can consume them without a decoded copy.
+  template <class F>
+  Status history_write_samples(std::string_view series, std::string_view samples_json, F &&fn) {
+    return start_result_call(
+        [callback = typename std::decay<F>::type(std::forward<F>(fn))](const mndw_event &event) mutable {
+          const Result result(&event);
+          callback(result);
+        },
+        [this, series, samples_json](uint64_t tag, uint64_t *call_id) {
+          return mndw_core_history_write_samples(core_, series.data(), series.size(), samples_json.data(),
+                                                 samples_json.size(), tag, call_id);
+        });
+  }
+
+  template <class F>
+  Status history_write_event(std::string_view series, std::string_view event_json, F &&fn) {
+    return start_result_call(
+        [callback = typename std::decay<F>::type(std::forward<F>(fn))](const mndw_event &event) mutable {
+          const Result result(&event);
+          callback(result);
+        },
+        [this, series, event_json](uint64_t tag, uint64_t *call_id) {
+          return mndw_core_history_write_event(core_, series.data(), series.size(), event_json.data(),
+                                               event_json.size(), tag, call_id);
+        });
+  }
+
+  template <class F>
+  Status history_query(std::string_view series, std::string_view query, F &&fn) {
+    return start_result_call(
+        [callback = typename std::decay<F>::type(std::forward<F>(fn))](const mndw_event &event) mutable {
+          const Result result(&event);
+          callback(result);
+        },
+        [this, series, query](uint64_t tag, uint64_t *call_id) {
+          return mndw_core_history_query(core_, series.data(), series.size(), query.data(), query.size(), tag, call_id);
+        });
+  }
+
+  template <class F>
+  Status history_events(std::string_view series, std::string_view query, F &&fn) {
+    return start_result_call(
+        [callback = typename std::decay<F>::type(std::forward<F>(fn))](const mndw_event &event) mutable {
+          const Result result(&event);
+          callback(result);
+        },
+        [this, series, query](uint64_t tag, uint64_t *call_id) {
+          return mndw_core_history_events(core_, series.data(), series.size(), query.data(), query.size(), tag,
+                                          call_id);
+        });
+  }
+
+  template <class F>
+  Status history_status(F &&fn) {
+    return start_result_call(
+        [callback = typename std::decay<F>::type(std::forward<F>(fn))](const mndw_event &event) mutable {
+          const Result result(&event);
+          callback(result);
+        },
+        [this](uint64_t tag, uint64_t *call_id) { return mndw_core_history_status(core_, tag, call_id); });
   }
 
   template <class F>

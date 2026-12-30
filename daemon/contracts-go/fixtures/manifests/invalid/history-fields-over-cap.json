@@ -1,0 +1,60 @@
+{
+  "manifestVersion": 1,
+  "name": "history-fields-over-cap",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-fields-over-cap",
+  "entry": "index.js",
+  "route": "/history-fields-over-cap",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [
+          {
+            "name": "f0"
+          },
+          {
+            "name": "f1"
+          },
+          {
+            "name": "f2"
+          },
+          {
+            "name": "f3"
+          },
+          {
+            "name": "f4"
+          },
+          {
+            "name": "f5"
+          },
+          {
+            "name": "f6"
+          },
+          {
+            "name": "f7"
+          },
+          {
+            "name": "f8"
+          }
+        ]
+      }
+    ]
+  }
+}

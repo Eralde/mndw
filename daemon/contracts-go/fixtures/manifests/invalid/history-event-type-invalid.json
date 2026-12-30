@@ -1,0 +1,33 @@
+{
+  "manifestVersion": 1,
+  "name": "history-event-type-invalid",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "history-event-type-invalid",
+  "entry": "index.js",
+  "route": "/history-event-type-invalid",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "command": "backend/history",
+    "routes": [
+      {
+        "id": "state",
+        "transport": "http",
+        "method": "GET",
+        "path": "state"
+      }
+    ]
+  },
+  "history": {
+    "series": [
+      {
+        "id": "outages",
+        "kind": "event",
+        "types": [
+          "Down"
+        ]
+      }
+    ]
+  }
+}

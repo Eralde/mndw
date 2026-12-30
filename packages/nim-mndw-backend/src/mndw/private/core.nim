@@ -178,6 +178,20 @@ proc cCoreRciTargets(core: ptr MndwCoreHandle, tag: uint64, callId: ptr uint64):
 proc cCoreRciRequest(core: ptr MndwCoreHandle, target: cstring, targetLen: csize_t, httpMethod: cstring,
     methodLen: csize_t, path: cstring, pathLen: csize_t, timeoutMs: uint32, bodyJson: cstring,
     bodyLen: csize_t, tag: uint64, callId: ptr uint64): int32 {.importc: "mndw_core_rci_request", header: "mndw_core.h".}
+proc cCoreHistoryWriteSamples(core: ptr MndwCoreHandle, series: cstring, seriesLen: csize_t,
+    samplesJson: cstring, samplesLen: csize_t, tag: uint64, callId: ptr uint64): int32
+    {.importc: "mndw_core_history_write_samples", header: "mndw_core.h".}
+proc cCoreHistoryWriteEvent(core: ptr MndwCoreHandle, series: cstring, seriesLen: csize_t,
+    eventJson: cstring, eventLen: csize_t, tag: uint64, callId: ptr uint64): int32
+    {.importc: "mndw_core_history_write_event", header: "mndw_core.h".}
+proc cCoreHistoryQuery(core: ptr MndwCoreHandle, series: cstring, seriesLen: csize_t,
+    query: cstring, queryLen: csize_t, tag: uint64, callId: ptr uint64): int32
+    {.importc: "mndw_core_history_query", header: "mndw_core.h".}
+proc cCoreHistoryEvents(core: ptr MndwCoreHandle, series: cstring, seriesLen: csize_t,
+    query: cstring, queryLen: csize_t, tag: uint64, callId: ptr uint64): int32
+    {.importc: "mndw_core_history_events", header: "mndw_core.h".}
+proc cCoreHistoryStatus(core: ptr MndwCoreHandle, tag: uint64, callId: ptr uint64): int32
+    {.importc: "mndw_core_history_status", header: "mndw_core.h".}
 proc cCoreTimerSet(core: ptr MndwCoreHandle, timerId: uint64, afterMs: uint64, everyMs: uint64, tag: uint64,
     callId: ptr uint64): int32 {.importc: "mndw_core_timer_set", header: "mndw_core.h".}
 proc cCoreTimerCancel(core: ptr MndwCoreHandle, timerId: uint64, tag: uint64,
@@ -392,6 +406,45 @@ proc rciRequest*(core: Core, target, httpMethod, path: string, timeoutMs: uint32
   core.checkStatus("mndw_core_rci_request", cCoreRciRequest(core.handle, callPointer(target), csize_t(target.len),
     callPointer(httpMethod), csize_t(httpMethod.len), callPointer(path), csize_t(path.len), timeoutMs,
     callPointer(bodyJson), csize_t(bodyJson.len), tag, addr callId))
+  return callId
+
+proc historyWriteSamples*(core: Core, series, samplesJson: string, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_history_write_samples", cCoreHistoryWriteSamples(core.handle,
+    callPointer(series), csize_t(series.len), callPointer(samplesJson), csize_t(samplesJson.len), tag, addr callId))
+  return callId
+
+proc historyWriteEvent*(core: Core, series, eventJson: string, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_history_write_event", cCoreHistoryWriteEvent(core.handle,
+    callPointer(series), csize_t(series.len), callPointer(eventJson), csize_t(eventJson.len), tag, addr callId))
+  return callId
+
+proc historyQuery*(core: Core, series, query: string, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_history_query", cCoreHistoryQuery(core.handle, callPointer(series), csize_t(series.len),
+    callPointer(query), csize_t(query.len), tag, addr callId))
+  return callId
+
+proc historyEvents*(core: Core, series, query: string, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_history_events", cCoreHistoryEvents(core.handle, callPointer(series), csize_t(series.len),
+    callPointer(query), csize_t(query.len), tag, addr callId))
+  return callId
+
+proc historyStatus*(core: Core, tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  core.checkStatus("mndw_core_history_status", cCoreHistoryStatus(core.handle, tag, addr callId))
   return callId
 
 proc timerSet*(core: Core, timerId, afterMs, everyMs, tag: uint64): uint64 =

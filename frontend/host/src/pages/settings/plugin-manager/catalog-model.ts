@@ -145,8 +145,6 @@ export function catalogRows(
           id: row.plugin.name,
           label: `${row.label} ${row.plugin.author.name}`,
           description: row.description,
-          enabled: true,
-          attention: false,
         },
         query,
       )

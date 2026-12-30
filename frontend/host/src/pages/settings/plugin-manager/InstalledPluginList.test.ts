@@ -139,6 +139,8 @@ function mountInstalledPluginList(props: Partial<{
   installBusy: boolean;
   onUpdateAll: (plan: UpdateAllPlan) => Promise<void>;
   onAddPlugin: () => void;
+  checkFailed: boolean;
+  onShowCheckDetails: () => void;
 }> = {}): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
 
@@ -365,6 +367,126 @@ describe('InstalledPluginList', () => {
       await unmount(component);
       await setLocale('en');
     }
+  });
+
+  describe('the line about a failed check for updates', () => {
+    const offered = (name: string): PluginListEntry =>
+      plugin({name, label: name, source: 'registry', repositoryUpdate: {version: '1.3.0', reviewRequired: false}});
+    const line = (target: HTMLElement): HTMLElement | null => target.querySelector('.mndw-installed__check-failed');
+    // The region of this line is the one that follows the list's own announcer.
+    const spoken = (target: HTMLElement): string =>
+      target.querySelector('.mndw-installed__announcer + [role="status"]')?.textContent?.trim() ?? '';
+
+    it('says it quietly, in a sentence and a link, when the last check failed', () => {
+      const {component, target} = mountInstalledPluginList({items: [plugin()], checkFailed: true});
+
+      expect(line(target)?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Could not check for updates. Details');
+      expect(line(target)?.querySelector('button')?.textContent?.trim()).toBe('Details');
+      expect(line(target)?.closest('.mndw-alert')).toBeNull();
+      expect(line(target)?.getAttribute('role')).toBeNull();
+      expect(line(target)?.querySelector('[role="alert"]')).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('writes it in Russian', async () => {
+      await setLocale('ru');
+
+      const {component, target} = mountInstalledPluginList({items: [plugin()], checkFailed: true});
+
+      try {
+        expect(line(target)?.textContent?.replace(/\s+/g, ' ').trim()).toBe(
+          'Не удалось проверить обновления. Подробнее',
+        );
+      } finally {
+        await unmount(component);
+        await setLocale('en');
+      }
+    });
+
+    it('is neither there nor spoken when the last check did not fail', async () => {
+      const {component, target} = mountInstalledPluginList({items: [plugin()]});
+
+      await new Promise((resolve) => setTimeout(resolve, 30));
+
+      expect(line(target)).toBeNull();
+      expect(spoken(target)).toBe('');
+
+      void unmount(component);
+    });
+
+    it('is neither there nor spoken with no plugin installed', async () => {
+      const {component, target} = mountInstalledPluginList({items: [], checkFailed: true});
+
+      await new Promise((resolve) => setTimeout(resolve, 30));
+
+      expect(line(target)).toBeNull();
+      expect(spoken(target)).toBe('');
+
+      void unmount(component);
+    });
+
+    it('stands under the strip of updates when updates are known, and alone when they are not', () => {
+      const withStrip = mountInstalledPluginList({items: [offered('alpha'), offered('bravo')], checkFailed: true});
+      const bar = withStrip.target.querySelector('.mndw-installed__updates-bar');
+
+      expect(bar?.nextElementSibling).toBe(line(withStrip.target));
+
+      void unmount(withStrip.component);
+
+      const alone = mountInstalledPluginList({items: [plugin()], checkFailed: true});
+
+      expect(alone.target.querySelector('.mndw-installed__updates-bar')).toBeNull();
+      expect(line(alone.target)).not.toBeNull();
+
+      void unmount(alone.component);
+    });
+
+    it('opens the details from its link, and names what the link is about', () => {
+      const onShowCheckDetails = vi.fn();
+      const {component, target} = mountInstalledPluginList({items: [plugin()], checkFailed: true, onShowCheckDetails});
+      const link = line(target)?.querySelector('button') as HTMLElement;
+      const described = target.querySelector(`#${link.getAttribute('aria-describedby')}`);
+
+      link.click();
+
+      expect(onShowCheckDetails).toHaveBeenCalledOnce();
+      expect(described?.textContent).toBe('Could not check for updates.');
+
+      void unmount(component);
+    });
+
+    it('is spoken once when it appears, again only after it went away and came back', async () => {
+      const failed = new SvelteMap<string, boolean>([['value', false]]);
+      const {component, target} = mountInstalledPluginList({
+        items: [plugin()],
+        get checkFailed(): boolean {
+          return failed.get('value') === true;
+        },
+      });
+
+      expect(spoken(target)).toBe('');
+
+      failed.set('value', true);
+      flushSync();
+      await vi.waitFor(() => expect(spoken(target)).toBe('Could not check for updates.'));
+
+      // The sentence itself is no live region: only the always-present one speaks.
+      expect(line(target)?.closest('[role="status"]')).toBeNull();
+
+      failed.set('value', true);
+      flushSync();
+      expect(spoken(target)).toBe('Could not check for updates.');
+
+      failed.set('value', false);
+      flushSync();
+      await new Promise((resolve) => setTimeout(resolve, 30));
+
+      expect(spoken(target)).toBe('');
+      expect(line(target)).toBeNull();
+
+      void unmount(component);
+    });
   });
 
   it('updates installed-plugin labels after a locale commit', async () => {

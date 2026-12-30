@@ -1,6 +1,7 @@
 import type {MgmtClient} from '../../../services/mgmt-client.js';
 import type {RepositoryCatalog} from '../../../services/repository-schema.js';
 import {checkRepository} from '../repository-check.js';
+import {isCheckFailure} from './repository-status-view.js';
 
 type CatalogClient = Pick<MgmtClient, 'getRepositoryCatalog' | 'refreshRepository'>;
 
@@ -39,6 +40,7 @@ export class CatalogState {
   private readonly options: CatalogStateOptions;
   private latestLoad = 0;
   private latestCheck = 0;
+  private settling = $state(false);
   private disposed = false;
 
   public constructor(options: CatalogStateOptions) {
@@ -51,6 +53,19 @@ export class CatalogState {
 
   public get waiting(): ReadonlySet<string> {
     return this.options.waiting();
+  }
+
+  /**
+   * True when the last check failed: the request itself, or its result names a problem. Not while a check runs, not with
+   * no repository set, and not before the first check has an answer. A check that has ended counts only once the
+   * stored result it left has been read: until then the old result would say what the check just overturned.
+   */
+  public get checkFailed(): boolean {
+    if (this.checking || this.settling || this.catalog?.result === 'not-configured') {
+      return false;
+    }
+
+    return this.checkError !== '' || (this.catalog !== null && isCheckFailure(this.catalog.result));
   }
 
   /** Reads the stored catalog; it never asks the repository, so it is safe after every plugin list change. */
@@ -107,9 +122,14 @@ export class CatalogState {
 
     if (run === this.latestCheck) {
       this.checking = false;
+      this.settling = true;
     }
 
     await this.reload();
+
+    if (run === this.latestCheck) {
+      this.settling = false;
+    }
 
     // The daemon reports a repository it could not reach as a result of a finished check, and keeps the stored copy;
     // either way the rows read the stored index again, once, for the check that is the latest.

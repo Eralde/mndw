@@ -32,6 +32,14 @@ const NOTICE_KEYS: Record<Exclude<RepositoryResult, 'ok'>, string> = {
   'older-than-seen': `${KEY}.older-than-seen`,
 };
 
+/** Results that are neither a good check nor the plain absence of one: the repository was reached and not trusted, or not reached. */
+const NOT_A_FAILURE: ReadonlySet<RepositoryResult> = new Set(['ok', 'never', 'not-configured']);
+
+/** True when the last check ended with a result that names a problem, the same results the catalog notice explains. */
+export function isCheckFailure(result: RepositoryResult): boolean {
+  return !NOT_A_FAILURE.has(result);
+}
+
 /**
  * What the catalog block says about the repository. A verified copy is stored exactly when `expiresAt` is set, so a
  * check that failed still leaves the list, and the copy line gives its date: `expiresAt` is the one date of the copy

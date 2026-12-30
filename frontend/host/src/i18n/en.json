@@ -577,6 +577,8 @@
       "update-available": "Version {version} is available",
       "update-available-reasons": "Version {version} is available — {reasons}",
       "updates-count": "Updates: {count}",
+      "updates-check-failed": "Could not check for updates.",
+      "updates-check-details": "Details",
       "update-all": "Update all",
       "update-all-title": "Update plugins",
       "update-all-first-group": "These plugins update after this one confirmation:",

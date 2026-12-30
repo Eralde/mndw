@@ -1641,6 +1641,142 @@ describe('PluginManager', () => {
     });
   });
 
+  describe('the line about a failed check for updates', () => {
+    const line = (target: HTMLElement): HTMLElement | null => target.querySelector('.mndw-installed__check-failed');
+    const failedCatalog = (result: 'unreachable' | 'ok' | 'not-configured' | 'never'): typeof emptyCatalog => ({
+      ...emptyCatalog,
+      result,
+    });
+
+    it('shows when the result of the last check names a problem, and its link opens "Add plugin" with the reason', async () => {
+      const client = clientWith([plugin()]);
+
+      client.getRepositoryCatalog.mockResolvedValue(failedCatalog('unreachable'));
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(line(target)).not.toBeNull());
+
+      expect(line(target)?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Could not check for updates. Details');
+
+      line(target)?.querySelector<HTMLElement>('button')?.click();
+
+      await vi.waitFor(() => expect(addDialog()).not.toBeNull());
+      await vi.waitFor(() => expect(addDialog()?.querySelector('[data-state="unreachable"]')).not.toBeNull());
+
+      services.hostOverlay.closeAll();
+      void unmount(component);
+    });
+
+    it('shows when the request of the check itself failed', async () => {
+      const client = clientWith([plugin()]);
+
+      client.refreshRepository.mockRejectedValue(new Error('daemon down'));
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(line(target)).not.toBeNull());
+
+      void unmount(component);
+    });
+
+    it.each(['ok', 'not-configured', 'never'] as const)('stays away when the result is %s', async (result) => {
+      const client = clientWith([plugin()]);
+
+      client.getRepositoryCatalog.mockResolvedValue(failedCatalog(result));
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(client.refreshRepository.mock.calls.length).toBeGreaterThan(0));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(line(target)).toBeNull();
+
+      void unmount(component);
+    });
+
+    it('stays away while a check runs, and goes away after a check that worked', async () => {
+      const client = clientWith([plugin()]);
+      const results: ReturnType<typeof failedCatalog>[] = [failedCatalog('unreachable')];
+
+      client.getRepositoryCatalog.mockImplementation(() => Promise.resolve(results[0] ?? failedCatalog('ok')));
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(line(target)).not.toBeNull());
+
+      const running = deferred<unknown>();
+
+      client.refreshRepository.mockReturnValue(running.promise as never);
+
+      results.length = 0;
+
+      const dialog = await openAddDialog(target);
+
+      dialog.querySelector<HTMLElement>('.mndw-add__check-now')?.click();
+      await vi.waitFor(() => expect(line(target)).toBeNull());
+
+      running.resolve({});
+      await vi.waitFor(() => expect(line(target)).toBeNull());
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(line(target)).toBeNull();
+
+      services.hostOverlay.closeAll();
+      void unmount(component);
+    });
+
+    it('does not show, or speak, the old failure while the stored result of a check that worked is on its way', async () => {
+      const client = clientWith([plugin()]);
+      const arrival = deferred<ReturnType<typeof failedCatalog>>();
+      let reads = 0;
+
+      client.getRepositoryCatalog.mockImplementation(() => {
+        reads += 1;
+
+        return reads === 1 ? Promise.resolve(failedCatalog('unreachable')) : arrival.promise;
+      });
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(reads).toBeGreaterThan(1));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(line(target)).toBeNull();
+      expect(target.querySelector('.mndw-installed__announcer + [role="status"]')?.textContent?.trim()).toBe('');
+
+      arrival.resolve(failedCatalog('ok'));
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(line(target)).toBeNull();
+      expect(target.querySelector('.mndw-installed__announcer + [role="status"]')?.textContent?.trim()).toBe('');
+
+      void unmount(component);
+    });
+
+    it('stands under the strip of updates when updates are known from before', async () => {
+      const offered = (name: string) =>
+        plugin({
+          name,
+          label: name,
+          source: 'registry',
+          version: '1.0.0',
+          repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+        });
+      const client = clientWith([offered('alpha'), offered('bravo')]);
+
+      client.getRepositoryCatalog.mockResolvedValue(failedCatalog('unreachable'));
+
+      const {component, target} = await mountManager(client);
+
+      await vi.waitFor(() => expect(line(target)).not.toBeNull());
+
+      expect(target.querySelector('.mndw-installed__updates-bar')?.nextElementSibling).toBe(line(target));
+
+      void unmount(component);
+    });
+  });
+
   describe('a file dropped on the page', () => {
     const fileDrop = (type: string, files: boolean): DragEvent => {
       const event = new DragEvent(type, {bubbles: true, cancelable: true});

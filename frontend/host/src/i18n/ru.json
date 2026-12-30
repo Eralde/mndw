@@ -577,6 +577,8 @@
       "update-available": "Доступна версия {version}",
       "update-available-reasons": "Доступна версия {version} — {reasons}",
       "updates-count": "Обновления: {count}",
+      "updates-check-failed": "Не удалось проверить обновления.",
+      "updates-check-details": "Подробнее",
       "update-all": "Обновить все",
       "update-all-title": "Обновление плагинов",
       "update-all-first-group": "Эти плагины обновятся после одного подтверждения:",

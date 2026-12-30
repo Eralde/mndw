@@ -68,6 +68,8 @@ A part with nothing in it is left out.
   page is gone, and a file dropped on the settings does nothing. If a file is refused, a line on the page names the
   file, says why and lets you choose another one.
 - The status of the plugins' background processes is now on the tab Settings → Diagnostics.
+- When mndw cannot check the plugin repository for updates, Settings → Plugins says so instead of showing nothing.
+  **Details** shows the reason.
 - The dialog that approves a plugin from the catalog shows its version, size, license and a link to the source. The
   full-access warning stands only there, no longer on the page Settings → Plugins.
 - An uploaded plugin archive that matches one in the active plugin repository is now recorded as coming from that

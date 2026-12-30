@@ -133,4 +133,127 @@ describe('CatalogState', () => {
 
     expect(onChecked).toHaveBeenCalledOnce();
   });
+
+  describe('checkFailed', () => {
+    const answer = (result: RepositoryCatalog['result']): () => Promise<RepositoryCatalog> => () =>
+      Promise.resolve({...catalog, result});
+
+    it.each(
+      [
+        'unreachable',
+        'tls-roots-missing',
+        'clock-not-set',
+        'bad-signature',
+        'invalid',
+        'unsupported-format',
+        'older-than-seen',
+      ] as const,
+    )('is true after a check whose result is %s', async (result) => {
+      const {state} = stateWith({catalog: answer(result)});
+
+      await state.check();
+
+      expect(state.checkFailed).toBe(true);
+    });
+
+    it('is true after a check whose request failed, and goes away after one that worked', async () => {
+      const {state, refreshRepository} = stateWith();
+
+      refreshRepository.mockRejectedValueOnce(new Error('daemon down'));
+      await state.check();
+
+      expect(state.checkFailed).toBe(true);
+
+      await state.check();
+
+      expect(state.checkFailed).toBe(false);
+    });
+
+    it('goes away after a check that worked, when the failure was a result', async () => {
+      const results: RepositoryCatalog['result'][] = ['unreachable', 'ok'];
+      const {state} = stateWith({catalog: () => Promise.resolve({...catalog, result: results.shift() ?? 'ok'})});
+
+      await state.check();
+      expect(state.checkFailed).toBe(true);
+
+      await state.check();
+      expect(state.checkFailed).toBe(false);
+    });
+
+    it('stays false until the stored result the check left has been read, when the old one was a failure', async () => {
+      const results: RepositoryCatalog['result'][] = ['unreachable', 'ok'];
+      let release: () => void = () => undefined;
+      let hold = false;
+      const {state} = stateWith({
+        catalog: async () => {
+          if (hold) {
+            await new Promise<void>((resolve) => (release = resolve));
+          }
+
+          return {...catalog, result: results.shift() ?? 'ok'};
+        },
+      });
+
+      await state.check();
+      expect(state.checkFailed).toBe(true);
+
+      hold = true;
+
+      const second = state.check();
+
+      await vi.waitFor(() => expect(state.checking).toBe(false));
+
+      // The check worked; its stored result is still on the way.
+      expect(state.checkFailed).toBe(false);
+
+      release();
+      await second;
+
+      expect(state.checkFailed).toBe(false);
+    });
+
+    it.each(['ok', 'never', 'not-configured'] as const)('is false for the result %s', async (result) => {
+      const {state} = stateWith({catalog: answer(result)});
+
+      await state.check();
+
+      expect(state.checkFailed).toBe(false);
+    });
+
+    it('is false before the first check has an answer', () => {
+      const {state} = stateWith();
+
+      expect(state.checkFailed).toBe(false);
+    });
+
+    it('is false while a check runs, even when the last one failed', async () => {
+      let finish: (value: unknown) => void = () => undefined;
+      const {state, refreshRepository} = stateWith({catalog: answer('unreachable')});
+
+      await state.check();
+      expect(state.checkFailed).toBe(true);
+
+      refreshRepository.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)));
+
+      const running = state.check();
+
+      expect(state.checking).toBe(true);
+      expect(state.checkFailed).toBe(false);
+
+      finish({});
+      await running;
+
+      expect(state.checkFailed).toBe(true);
+    });
+
+    it('is false when no repository is set, even if the request failed', async () => {
+      const {state, refreshRepository} = stateWith({catalog: answer('not-configured')});
+
+      refreshRepository.mockRejectedValueOnce(new Error('daemon down'));
+      await state.check();
+
+      expect(state.checkError).toBe('daemon down');
+      expect(state.checkFailed).toBe(false);
+    });
+  });
 });

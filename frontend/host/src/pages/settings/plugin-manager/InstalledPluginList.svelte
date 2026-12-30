@@ -70,8 +70,12 @@ interface Props {
   installBusy?: boolean;
   /** Opens the "Update all" dialog for the plan; resolves when the dialog and its run are over. */
   onUpdateAll?: (plan: UpdateAllPlan) => Promise<void>;
-  /** Reveals the upload block; the empty state's action asks for it instead of navigating to an anchor. */
+  /** Opens "Add plugin"; the empty state's action asks for it. */
   onAddPlugin?: () => void;
+  /** True when the last check for new versions failed: a quiet line says so, in the place of the strip of updates. */
+  checkFailed?: boolean;
+  /** Opens "Add plugin", where the reason of the failed check stands. */
+  onShowCheckDetails?: () => void;
 }
 
 const TOUCH_EVENTS = ['focusin', 'pointerdown', 'keydown'];
@@ -166,6 +170,8 @@ let {
   installBusy = false,
   onUpdateAll = () => Promise.resolve(),
   onAddPlugin,
+  checkFailed = false,
+  onShowCheckDetails = () => {},
 }: Props = $props();
 
 let retryingPlugins = $state<Record<string, PluginLoadFailureKind>>({});
@@ -403,6 +409,8 @@ const arrivals = $derived.by((): Arrival[] => {
 });
 // The words of the live region. The region itself is always in the page, so a text put into it is spoken.
 let announcement = $state('');
+// The line about a failed check has its own always-present region: it is spoken once, when the line appears.
+let checkAnnouncement = $state('');
 const knownArrivals = new SvelteSet<string>(untrack(() => arrivals.map((arrival) => arrival.key)));
 
 // A row the page has not seen yet gets its place at once, but only while the list is untouched; a touched list keeps
@@ -497,6 +505,25 @@ const updatePlan = $derived(
 // One confirmation saves clicks only when it covers two updates; with one, the row's own button does the same.
 const canUpdateAll = $derived(updatePlan.plain.length >= 2);
 const rowCount = $derived(items.length + refused.length);
+
+// With no plugin installed there is nothing to update, so the line stays out of the empty list.
+const checkLineShown = $derived(checkFailed && rowCount > 0);
+
+// Runs when the line appears or goes away, not on every render: the text is put into the region once per appearance.
+$effect(() => {
+  const shown = checkLineShown;
+
+  untrack(() => {
+    checkAnnouncement = '';
+
+    if (shown) {
+      void tick().then(() => {
+        checkAnnouncement = hostT('settings.plugin-manager.updates-check-failed');
+      });
+    }
+  });
+});
+
 const searchShown = $derived(rowCount > SEARCH_FROM_COUNT);
 const visible = $derived.by(() => {
   const needle = searchShown ? query : '';
@@ -624,6 +651,12 @@ $effect(() => {
   >
     {announcement}
   </div>
+  <div
+    class="mndw-visually-hidden"
+    role="status"
+  >
+    {checkAnnouncement}
+  </div>
 
   {#if rowCount === 0}
     <mndw-empty-state
@@ -660,6 +693,21 @@ $effect(() => {
           {hostT('settings.plugin-manager.update-all')}
         </mndw-button>
       </div>
+    {/if}
+
+    {#if checkLineShown}
+      <!-- Quiet on purpose: the reason is in "Add plugin". The sentence is not a live region; its twin above is. -->
+      <p class="mndw-installed__check-failed">
+        <span id="mndw-installed-check-failed">{hostT('settings.plugin-manager.updates-check-failed')}</span>
+        <button
+          type="button"
+          class="mndw-link mndw-installed__check-details"
+          aria-describedby="mndw-installed-check-failed"
+          onclick={() => onShowCheckDetails()}
+        >
+          {hostT('settings.plugin-manager.updates-check-details')}
+        </button>
+      </p>
     {/if}
 
     {#if searchShown}
@@ -774,6 +822,20 @@ $effect(() => {
 .mndw-installed__update-all {
   flex: none;
   white-space: nowrap;
+}
+
+.mndw-installed__check-failed {
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-body);
+}
+
+/* The action reads as a link, in the size and weight of the sentence around it, and keeps a touch-sized target. */
+.mndw-installed__check-details {
+  min-height: var(--mndw-target-min);
+  padding: 0;
+  border: 0;
+  background: none;
+  font: inherit;
 }
 
 .mndw-installed__no-matches {

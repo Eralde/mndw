@@ -1378,6 +1378,8 @@ onMount(() => {
       onRequestConfirm={requestDeleteConfirm}
       onCancelConfirm={cancelDeleteConfirm}
       onAddPlugin={openAddPlugin}
+      checkFailed={catalogState.checkFailed}
+      onShowCheckDetails={openAddPlugin}
       onRefresh={() => void refresh()}
       onKeepNotice={keepNotice}
       onReview={(name) => void review(name)}

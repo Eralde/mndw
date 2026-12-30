@@ -323,6 +323,8 @@ func TestHostSettingsReachOnlyHostProcesses(t *testing.T) {
 		hostSpec(t, "embedded-lua", "backend/main.lua", 0o644),
 		hostSpec(t, "native-guest", "backend/guest", 0o755),
 	} {
+		host.EventsSocket = "/runtime/svc/events.sock"
+		host.Capabilities = append(host.Capabilities, "events:wan")
 		dump := launchAndDump(t, configured, host)
 
 		if got := dump.env["GOMEMLIMIT"]; got != "64MiB" {
@@ -331,6 +333,10 @@ func TestHostSettingsReachOnlyHostProcesses(t *testing.T) {
 
 		if got := dump.env["GOMAXPROCS"]; got != "5" {
 			t.Errorf("%s host: GOMAXPROCS = %q, want 5", host.Runtime, got)
+		}
+
+		if got := dump.env["MNDW_EVENTS_SOCKET"]; got != host.EventsSocket {
+			t.Errorf("%s host: MNDW_EVENTS_SOCKET = %q, want %q", host.Runtime, got, host.EventsSocket)
 		}
 	}
 

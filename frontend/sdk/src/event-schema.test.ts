@@ -73,6 +73,20 @@ describe('event contract', () => {
     );
   });
 
+  it('accepts optional non-negative device uptime for daemon start events', () => {
+    const daemonUptime = {version: '2.0.0', uptime_ms: 12};
+    const withDeviceUptime = {...daemonUptime, device_uptime_ms: 3_600_000};
+
+    expect(eventSchema.parse(validEvent('daemon.started', 'internal', daemonUptime))).toEqual(
+      validEvent('daemon.started', 'internal', daemonUptime),
+    );
+    expect(eventSchema.parse(validEvent('daemon.started', 'internal', withDeviceUptime))).toEqual(
+      validEvent('daemon.started', 'internal', withDeviceUptime),
+    );
+    expect(() => eventSchema.parse(validEvent('daemon.started', 'internal', {...daemonUptime, device_uptime_ms: -1})))
+      .toThrow();
+  });
+
   it('requires interface identifiers for IP change events', () => {
     const payload = {
       interface: 'WifiMaster0/WifiStation0',

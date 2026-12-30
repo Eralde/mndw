@@ -254,8 +254,9 @@ type PluginStoppedPayload struct {
 }
 
 type DaemonStartedPayload struct {
-	Version  string `json:"version"`
-	UptimeMs int64  `json:"uptime_ms"`
+	Version        string `json:"version"`
+	UptimeMs       int64  `json:"uptime_ms"`
+	DeviceUptimeMs *int64 `json:"device_uptime_ms,omitempty"`
 }
 
 type DaemonStoppingPayload struct {

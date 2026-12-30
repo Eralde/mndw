@@ -61,8 +61,7 @@ func (r *Reconciler) Reconcile(plugins []*registry.Plugin) {
 
 		backend := plugin.Manifest.Backend
 
-		if backend.Kind != manifest.BackendKindService ||
-			(backend.Runtime != "" && backend.Runtime != manifest.BackendRuntimeNativeStandalone) {
+		if backend.Kind != manifest.BackendKindService {
 			continue
 		}
 

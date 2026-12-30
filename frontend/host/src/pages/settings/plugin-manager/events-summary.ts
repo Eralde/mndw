@@ -58,9 +58,9 @@ const GROUPS: readonly (EventsLine & {topics: readonly string[]})[] = [
 
 export const isEventsCapability = (capability: string): boolean => EVENT_CAPABILITY_PATTERN.test(capability);
 
-/** mndwd opens the event socket only for a service that runs as its own program, not inside the plugin host. */
+/** mndwd gives every service with event capabilities a socket; hosted services receive its path in the host process. */
 export const backendReceivesEvents = (entry: Pick<PluginStagedEntry, 'backend' | 'review'>): boolean =>
-  entry.review?.kind === 'service' && (entry.backend.runtime ?? 'native-standalone') === 'native-standalone';
+  entry.review?.kind === 'service';
 
 const declaredTopics = (capabilities: readonly string[]): Set<string> =>
   new Set(capabilities.filter(isEventsCapability).flatMap((entry) => entry.slice(EVENTS_PREFIX.length).split(',')));

@@ -327,6 +327,8 @@ A part with nothing in it is left out.
   `mws.extender_disconnected` now mean a confirmed change: their `source` is `internal` instead of `log`, a short break
   sends nothing, and they can arrive up to about 2 minutes late. `ts` is the time of the change, so an event can be
   older than the one before it. Port and Wi-Fi client events keep `source: log`.
+- The event `daemon.started` has a new optional field `device_uptime_ms`: how long the device itself has been running, in
+  milliseconds. It is absent when mndw cannot read it.
 
 ## 0.8.3 — 2026-12-29
 

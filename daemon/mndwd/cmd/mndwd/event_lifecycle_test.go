@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -84,6 +85,46 @@ func TestEventLifecycleStartIsIdempotent(t *testing.T) {
 
 	if got := len(daemonEvents(t, bus, contractEvents.TopicDaemonStarted)); got != 1 {
 		t.Fatalf("daemon.started published %d times, want 1", got)
+	}
+}
+
+func TestEventLifecyclePublishesDeviceUptimeWhenAvailable(t *testing.T) {
+	lifecycle, bus := newTestEventLifecycle(t)
+
+	if err := lifecycle.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	started := daemonEvents(t, bus, contractEvents.TopicDaemonStarted)
+
+	if len(started) != 1 {
+		t.Fatalf("daemon.started events = %d, want 1", len(started))
+	}
+
+	var payload contractEvents.DaemonStartedPayload
+
+	if err := json.Unmarshal(started[0].Payload, &payload); err != nil {
+		t.Fatalf("decode daemon.started payload: %v", err)
+	}
+
+	if runtime.GOOS != "linux" {
+		if payload.DeviceUptimeMs != nil {
+			t.Fatalf("device_uptime_ms = %d on unsupported %s", *payload.DeviceUptimeMs, runtime.GOOS)
+		}
+
+		return
+	}
+
+	if payload.DeviceUptimeMs == nil || *payload.DeviceUptimeMs <= 0 {
+		t.Fatalf("device_uptime_ms = %v, want a positive value on Linux", payload.DeviceUptimeMs)
+	}
+}
+
+func TestDeviceUptimeIsOmittedWhenClockCannotBeRead(t *testing.T) {
+	if got := optionalDeviceUptimeMs(func() (int64, error) {
+		return 0, context.Canceled
+	}); got != nil {
+		t.Fatalf("device uptime after clock read error = %d, want omitted", *got)
 	}
 }
 

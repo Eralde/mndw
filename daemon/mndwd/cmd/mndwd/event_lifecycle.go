@@ -20,6 +20,7 @@ import (
 	"mndwd/internal/registry"
 	"mndwd/internal/selfupdate"
 	"mndwd/internal/state"
+	telemetrysystem "mndwd/internal/telemetry/system"
 )
 
 type selfUpdateStatusReader interface {
@@ -293,12 +294,35 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 	publishActivePluginEvents(l.reg, l.store, l.internal, l.logger)
 
 	_ = l.internal.PublishDaemonStarted(contractEvents.DaemonStartedPayload{
-		Version:  version,
-		UptimeMs: time.Since(l.startedAt).Milliseconds(),
+		Version:        version,
+		UptimeMs:       time.Since(l.startedAt).Milliseconds(),
+		DeviceUptimeMs: readDeviceUptimeMs(),
 	})
 	l.started = true
 
 	return nil
+}
+
+func readDeviceUptimeMs() *int64 {
+	clock, err := telemetrysystem.NewOSClock()
+	if err != nil {
+		return nil
+	}
+
+	return optionalDeviceUptimeMs(func() (int64, error) {
+		reading, readErr := clock.Read()
+
+		return reading.BootMs, readErr
+	})
+}
+
+func optionalDeviceUptimeMs(read func() (int64, error)) *int64 {
+	uptimeMs, err := read()
+	if err != nil || uptimeMs < 0 {
+		return nil
+	}
+
+	return &uptimeMs
 }
 
 func (l *eventLifecycle) submitSession(signal mwsevents.SessionSignal) bool {

@@ -283,6 +283,7 @@ export const eventSchema = z.union([
     z.object({
       version: nonEmptyString,
       uptime_ms: nonNegativeInteger,
+      device_uptime_ms: nonNegativeInteger.optional(),
     }).strict(),
   ),
   eventBranch('daemon.stopping', 'internal', stringPayload({reason: nonEmptyString})),

@@ -516,12 +516,16 @@ describe('CapabilityReview events outside a service backend', () => {
   });
 
   it.each(['embedded-lua', 'native-guest'] as const)(
-    'keeps the raw events capability for a %s service and shows no events section',
+    'shows event groups for a %s service and hides the raw capability',
     (runtime) => {
       const {component, target} = review(['events:wifi,auth'], runtime);
 
-      expect(target.querySelector('.mndw-cap__events')).toBeNull();
-      expect(target.textContent).toContain('events:wifi,auth');
+      expect(target.querySelector('.mndw-cap__events')).not.toBeNull();
+      expect(eventLines(target)).toEqual([
+        'logins: user names and IP addresses',
+        'Wi-Fi clients',
+      ]);
+      expect(target.textContent).not.toContain('events:wifi,auth');
 
       void unmount(component);
     },

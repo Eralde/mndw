@@ -350,9 +350,7 @@ func (r *Runtime) serviceSpec(plugin *registry.Plugin) (ServiceSpec, bool) {
 
 	spec.RCISessionSocket = persistentRCISocket(r.runtimeRoot, plugin)
 
-	if spec.Runtime == "" {
-		spec.EventsSocket = eventsSocket(r.runtimeRoot, plugin)
-	}
+	spec.EventsSocket = eventsSocket(r.runtimeRoot, plugin)
 
 	return spec, true
 }

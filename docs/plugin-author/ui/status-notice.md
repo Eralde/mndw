@@ -10,7 +10,7 @@ shows no text of its own, makes no network calls, and has no events.
 
 ```html demo
 <mndw-status-notice tone="info">Firmware 5.0.2 is available.</mndw-status-notice>
-<mndw-status-notice tone="warning">Showing data from 10:04. The router did not answer.</mndw-status-notice>
+<mndw-status-notice tone="warning">Showing data from 10:04. The device did not answer.</mndw-status-notice>
 <mndw-status-notice tone="error">Could not read the system log.</mndw-status-notice>
 ```
 

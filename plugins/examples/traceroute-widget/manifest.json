@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "widget",
   "label": "Traceroute",
-  "description": "Trace the route from the router to a host.",
+  "description": "Trace the route from the device to a host.",
   "entry": "index.js",
   "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}},
   "size": {"w": 4, "h": 8, "minW": 3, "minH": 4},

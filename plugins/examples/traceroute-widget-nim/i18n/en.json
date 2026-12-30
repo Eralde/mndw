@@ -1,7 +1,7 @@
 {
   "manifest": {
     "label": "Traceroute",
-    "description": "Trace the route from the router to a host."
+    "description": "Trace the route from the device to a host."
   },
   "title": "Traceroute",
   "host": {
@@ -26,6 +26,6 @@
   "error": {
     "invalidInput": "Enter a host name or an IPv4 address.",
     "busy": "Two traces are already running. Try again later.",
-    "missingTool": "The traceroute program was not found on the router."
+    "missingTool": "The traceroute program was not found on the device."
   }
 }

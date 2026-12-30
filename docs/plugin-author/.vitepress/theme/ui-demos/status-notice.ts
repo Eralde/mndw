@@ -11,8 +11,8 @@ const CATALOG = {
   en: {
     stale: (time: string, attempt: number): string =>
       attempt === 0
-        ? `Showing data from ${time}. The router did not answer.`
-        : `Showing data from ${time}. The router still did not answer (attempt ${attempt}).`,
+        ? `Showing data from ${time}. The device did not answer.`
+        : `Showing data from ${time}. The device still did not answer (attempt ${attempt}).`,
     updated: (time: string): string => `Updated at ${time}.`,
     next: (seconds: string): string[] => ['Next attempt in ', seconds, ' s'],
     retry: 'Retry now',
@@ -21,8 +21,8 @@ const CATALOG = {
   ru: {
     stale: (time: string, attempt: number): string =>
       attempt === 0
-        ? `Показаны данные на ${time}. Роутер не ответил.`
-        : `Показаны данные на ${time}. Роутер снова не ответил (попытка ${attempt}).`,
+        ? `Показаны данные на ${time}. Устройство не ответило.`
+        : `Показаны данные на ${time}. Устройство снова не ответило (попытка ${attempt}).`,
     updated: (time: string): string => `Обновлено в ${time}.`,
     next: (seconds: string): string[] => ['Следующая попытка через ', seconds, ' с'],
     retry: 'Повторить',

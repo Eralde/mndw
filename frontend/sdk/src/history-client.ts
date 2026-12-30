@@ -133,8 +133,10 @@ export interface HistoryStoreStatus {
   readonly enabled: boolean;
   readonly clock: HistoryClock;
   readonly mainArea: {
-    /** Bytes this plugin's history uses on the device. The limit is shared by all plugins and is not part of this. */
+    /** Bytes this plugin's history uses on the device. */
     readonly usedBytes: number;
+    /** The shared byte limit for the history store. */
+    readonly limitBytes: number;
   };
   /** What the store had to throw away since it started, for this plugin. */
   readonly dropped: {
@@ -406,7 +408,10 @@ export const decodeHistoryStatus = (value: unknown): HistoryStoreStatus => {
   return {
     enabled: body.enabled,
     clock: {anchored: body.anchored},
-    mainArea: {usedBytes: whole(mainArea.usedBytes, 'usedBytes')},
+    mainArea: {
+      usedBytes: whole(mainArea.usedBytes, 'usedBytes'),
+      limitBytes: whole(mainArea.limitBytes, 'limitBytes'),
+    },
     dropped: {
       samples: whole(dropped.samples, 'dropped samples'),
       keys: whole(dropped.keys, 'dropped keys'),

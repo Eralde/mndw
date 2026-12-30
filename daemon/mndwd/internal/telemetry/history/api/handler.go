@@ -729,11 +729,13 @@ func formatQueryResponse(result store.QueryResult, fromMs, toMs, stepMs int64, s
 
 				value := row.Gauge[fieldIndex]
 				keys[row.Key][field]["avg"][index] = finiteOrNil(value.Average)
+
 				if value.Count > 0 {
 					keys[row.Key][field]["min"][index] = finiteOrNil(value.Minimum)
 					keys[row.Key][field]["max"][index] = finiteOrNil(value.Maximum)
 					keys[row.Key][field]["last"][index] = finiteOrNil(value.Last)
 				}
+
 				keys[row.Key][field]["count"][index] = value.Count
 
 				continue

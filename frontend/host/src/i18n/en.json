@@ -561,7 +561,7 @@
       "update-backend-files": "Backend program changed",
       "update-other-files": "Other plugin files changed; this backend can read them",
       "update-history-changed": "Changes the history it keeps on the device",
-      "update-history-reset": "The update deletes part of the history this plugin recorded.",
+      "update-history-reset": "After the update, part of the history this plugin recorded will not be shown.",
       "update-backend-settings": "Backend settings changed: {names}",
       "update-setting-kind": "kind",
       "update-setting-runtime": "runtime",

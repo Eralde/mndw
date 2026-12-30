@@ -9,6 +9,25 @@ const golden = (name: string): unknown => {
   return JSON.parse(readFileSync(new URL(`../../fixtures/history/history-${name}.json`, import.meta.url), 'utf8'));
 };
 
+interface AutoStepCase {
+  readonly name: string;
+  readonly seriesStep: '1m' | '5m';
+  readonly keyed: boolean;
+  readonly maxKeys: number;
+  readonly fieldCount: number;
+  readonly selectedFieldCount: number;
+  readonly selectedKeyCount: number;
+  readonly nowMs: number;
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly expectedStep: '1m' | '5m' | '1h' | '1d';
+  readonly tooLarge?: boolean;
+}
+
+const autoStepCases = (JSON.parse(
+  readFileSync(new URL('../../fixtures/history/auto-step-cases.json', import.meta.url), 'utf8'),
+) as {cases: AutoStepCase[]}).cases;
+
 // The data the daemon's golden test records (`TestHistoryHTTPGoldens`), as the fake is seeded.
 const SEED: TestHistoryOptions = {
   series: {
@@ -86,20 +105,263 @@ describe('the history fake answers as the daemon does', () => {
     await expect(context.history.query('wan', request)).rejects.toMatchObject({code: 'TOO_LARGE', status: 400});
   });
 
-  it('answers step auto with the series own step, or with the step the fixture names', async () => {
+  it.each([
+    {name: 'traffic 1h for 100 days', step: '1h', days: 100, seriesStep: '5m', maxKeys: 256, fields: ['rx', 'tx']},
+    {name: 'traffic 5m for 7 days', step: '5m', days: 7, seriesStep: '5m', maxKeys: 256, fields: ['rx', 'tx']},
+    {name: 'wide 1m for 12 hours', step: '1m', days: 0.5, seriesStep: '1m', maxKeys: 64,
+      fields: ['f0', 'f1', 'f2', 'f3', 'f4', 'f5', 'f6', 'f7']},
+  ])('uses the store size check for empty keyed series: $name', async (test) => {
+    const to = 1_800_000_600_000;
     const {context} = historyOf({
+      nowMs: to,
       series: {
-        plain: {kind: 'gauge', fields: ['up']},
-        named: {kind: 'gauge', fields: ['up'], autoStep: '1h'},
-        slow: {kind: 'gauge', fields: ['up'], step: '5m'},
+        series: {
+          kind: 'counter',
+          step: test.seriesStep as '1m' | '5m',
+          keyed: true,
+          maxKeys: test.maxKeys,
+          fields: test.fields,
+          buckets: [],
+        },
       },
     });
-    const range = {from: 1_800_000_000_000, to: 1_800_000_600_000};
-    const steps = await Promise.all(
-      ['plain', 'named', 'slow'].map(async (id) => (await context.history.query(id, range)).step),
+
+    await expect(context.history.query(
+      'series',
+      {
+        from: to - test.days * 24 * 60 * 60 * 1000,
+        to,
+        step: test.step as '1m' | '5m' | '1h',
+      },
+    )).rejects.toMatchObject({code: 'TOO_LARGE', status: 400});
+  });
+
+  it.each(autoStepCases)('selects $expectedStep for shared auto-step case: $name', async (test) => {
+    const fields = Array.from({length: test.fieldCount}, (_value, index) => `field-${index}`);
+    const selectedFields = fields.slice(0, test.selectedFieldCount);
+    const keys = Array.from({length: test.selectedKeyCount}, (_value, index) => `key-${index}`);
+    const {context} = historyOf({
+      nowMs: test.nowMs,
+      series: {
+        series: {
+          kind: 'gauge',
+          step: test.seriesStep,
+          keyed: test.keyed,
+          maxKeys: test.maxKeys,
+          fields,
+          buckets: [],
+        },
+      },
+    });
+    const request = {
+      from: test.fromMs,
+      to: test.toMs,
+      step: 'auto',
+      ...(keys.length > 0 ? {keys} : {}),
+      ...(selectedFields.length > 0 ? {fields: selectedFields} : {}),
+    } as const;
+
+    if (test.tooLarge === true) {
+      await expect(context.history.query('series', request)).rejects.toMatchObject({code: 'TOO_LARGE', status: 400});
+
+      return;
+    }
+
+    await expect(context.history.query('series', request)).resolves.toMatchObject({step: test.expectedStep});
+  });
+
+  it('refuses to answer a coarser query from fine seeded rows without rolling them up', async () => {
+    const {context} = historyOf({
+      series: {
+        wan: {
+          kind: 'gauge',
+          fields: ['up'],
+          buckets: [{timeMs: 1_799_395_200_000, values: {up: 1}}],
+        },
+      },
+    });
+    const range = {from: 1_799_395_200_000, to: 1_800_000_000_000};
+
+    await expect(context.history.query('wan', {...range, step: '5m'})).rejects.toMatchObject({
+      code: 'REFUSED',
+      status: 400,
+      message: expect.stringContaining('cannot roll up 1m buckets to 5m'),
+    });
+    await expect(context.history.query('wan', {...range, step: 'auto'})).rejects.toMatchObject({
+      code: 'REFUSED',
+      status: 400,
+      message: expect.stringContaining('auto chose 5m using nowMs='),
+    });
+  });
+
+  it('uses the end of the newest seeded bucket as its default clock', async () => {
+    const to = 1_800_000_000_000;
+    const {context} = historyOf({
+      series: {
+        wan: {
+          kind: 'gauge',
+          fields: ['up'],
+          buckets: [{timeMs: to + 36 * 24 * 60 * 60 * 1000, values: {up: 1}}],
+        },
+      },
+    });
+
+    await expect(context.history.query(
+      'wan',
+      {
+        from: to - 24 * 60 * 60 * 1000,
+        to,
+        step: 'auto',
+      },
+    )).resolves.toMatchObject({step: '1h'});
+  });
+
+  it('excludes buckets at and after `to` from keys and the response size cap', async () => {
+    const to = 1_800_000_000_000;
+    const from = to - 100_001 * 60_000;
+    const {context} = historyOf({
+      nowMs: to,
+      series: {
+        traffic: {
+          kind: 'counter',
+          step: '1m',
+          keyed: true,
+          maxKeys: 2,
+          fields: ['rx'],
+          buckets: [
+            {timeMs: to - 60_000, key: 'active', values: {rx: 1}},
+            {timeMs: to + 60_000, key: 'future', values: {rx: 2}},
+          ],
+        },
+      },
+    });
+
+    const answer = await context.history.query('traffic', {from, to, step: '1m'});
+
+    expect(Object.keys(answer.keys)).toEqual(['active']);
+    expect(answer.times).toHaveLength(100_001);
+  });
+
+  it('uses active keys for the store size check and returned keys for the response check', async () => {
+    const from = 1_800_000_000_000;
+    const range = {from, to: from + 100 * 24 * 60 * 60 * 1000, step: '1h'} as const;
+    const oldOnly = historyOf({
+      series: {
+        traffic: {
+          kind: 'counter',
+          step: '5m',
+          keyed: true,
+          maxKeys: 256,
+          fields: ['rx', 'tx'],
+          buckets: [{timeMs: from, step: '1h', key: 'router', values: {rx: 1, tx: 2}}],
+        },
+      },
+    });
+    const active = historyOf({
+      series: {
+        traffic: {
+          kind: 'counter',
+          step: '5m',
+          keyed: true,
+          maxKeys: 256,
+          fields: ['rx', 'tx'],
+          buckets: [
+            {timeMs: from, step: '1h', key: 'router', values: {rx: 1, tx: 2}},
+            {timeMs: range.to - 60 * 60 * 1000, step: '1h', key: 'router', values: {rx: 3, tx: 4}},
+          ],
+        },
+      },
+    });
+
+    await expect(oldOnly.context.history.query('traffic', range)).rejects.toMatchObject({
+      code: 'TOO_LARGE',
+      status: 400,
+    });
+    await expect(active.context.history.query('traffic', range)).resolves.toMatchObject({step: '1h'});
+  });
+
+  it('returns empty buckets for an unknown selected key', async () => {
+    const from = 1_800_000_000_000;
+    const {context} = historyOf({
+      series: {
+        traffic: {kind: 'counter', step: '5m', keyed: true, maxKeys: 256, fields: ['rx', 'tx'], buckets: []},
+      },
+    });
+    const answer = await context.history.query(
+      'traffic',
+      {
+        from,
+        to: from + 60 * 60 * 1000,
+        step: '1h',
+        keys: ['unknown'],
+      },
     );
 
-    expect(steps).toEqual(['1m', '1h', '5m']);
+    expect(Object.keys(answer.keys)).toEqual(['unknown']);
+
+    if (answer.kind !== 'counter') {
+      throw new Error('traffic query was not a counter response');
+    }
+
+    expect(answer.keys.unknown?.rx?.sum.every((value) => value === null)).toBe(true);
+  });
+
+  it('refuses named rows beyond retention and file-removal slack', async () => {
+    const nowMs = 1_800_000_000_000;
+    const {context} = historyOf({
+      nowMs,
+      series: {
+        wan: {
+          kind: 'gauge',
+          fields: ['up'],
+          buckets: [{timeMs: nowMs - 5 * 24 * 60 * 60 * 1000, values: {up: 1}}],
+        },
+      },
+    });
+
+    await expect(context.history.query(
+      'wan',
+      {
+        from: nowMs - 7 * 24 * 60 * 60 * 1000,
+        to: nowMs,
+        step: '1m',
+      },
+    )).rejects.toMatchObject({
+      code: 'REFUSED',
+      status: 400,
+      message: expect.stringContaining('2-day'),
+    });
+  });
+
+  it('names auto and nowMs when auto selects a step with stale seeded rows', async () => {
+    const nowMs = 1_800_000_000_000;
+    const rowTimeMs = Math.floor((nowMs - 108 * 24 * 60 * 60 * 1000) / (24 * 60 * 60 * 1000))
+      * 24 * 60 * 60 * 1000;
+    const {context} = historyOf({
+      nowMs,
+      series: {
+        wan: {
+          kind: 'gauge',
+          keyed: true,
+          maxKeys: 64,
+          fields: ['up', 'rtt'],
+          buckets: [{timeMs: rowTimeMs, step: '1d', key: 'router', values: {up: 1, rtt: 12.5}}],
+        },
+      },
+    });
+
+    await expect(context.history.query(
+      'wan',
+      {
+        from: rowTimeMs,
+        to: nowMs,
+        step: 'auto',
+      },
+    )).rejects.toMatchObject({
+      code: 'REFUSED',
+      status: 400,
+      message: expect.stringContaining('auto chose 1d using nowMs='),
+    });
   });
 
   it('returns the newest events first and honors limit and types', async () => {
@@ -256,6 +518,14 @@ describe('the history fake keeps the host rules', () => {
       .toMatchObject({
         events: [{type: 'down'}, {type: 'up'}],
       });
+  });
+
+  it('reports the main-area limit in status', async () => {
+    const fixture = historyOf();
+
+    await expect(fixture.context.history.status()).resolves.toMatchObject({
+      mainArea: {usedBytes: 0, limitBytes: 16 * 1024 * 1024},
+    });
   });
 
   it('rejects with AbortError after the context ends and for an aborted call signal, whatever the reason', async () => {

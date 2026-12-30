@@ -62,7 +62,7 @@ describe('history decoder', () => {
     expect(decodeHistoryStatus(golden('status'))).toEqual({
       enabled: true,
       clock: {anchored: true},
-      mainArea: {usedBytes: 0},
+      mainArea: {usedBytes: 0, limitBytes: 16_777_216},
       dropped: {samples: 0, keys: 0, events: 0, unplaced: 0},
     });
   });
@@ -70,6 +70,14 @@ describe('history decoder', () => {
   it('reports the clock of the status as `clock`, and refuses a status with no clock flag', () => {
     expect(decodeHistoryStatus({...golden('status'), anchored: false})).toMatchObject({clock: {anchored: false}});
     expect(() => decodeHistoryStatus({...golden('status'), anchored: undefined})).toThrow(HistoryError);
+  });
+
+  it('refuses a status that omits the main-area limit', () => {
+    const body = golden('status') as {mainArea: Record<string, unknown>};
+
+    delete body.mainArea.limitBytes;
+
+    expect(() => decodeHistoryStatus(body)).toThrow(expect.objectContaining({code: 'SHAPE'}) as Error);
   });
 
   it.each([

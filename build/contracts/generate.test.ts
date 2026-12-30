@@ -108,6 +108,13 @@ const repositoryManagementFixtureGeneratedPaths = repositoryManagementFixtureNam
   },
 ]);
 
+const historyFixtureGeneratedPaths = [
+  'daemon/mndwd/internal/telemetry/history/api/fixtures/auto-step-cases.json',
+  'frontend/sdk/fixtures/history/auto-step-cases.json',
+].map((outputPath) => {
+  return {outputPath, sourcePath: 'contracts/history/fixtures/auto-step-cases.json'};
+});
+
 const generatedPaths = [
   'contracts/manifest/manifest.schema.json',
   'contracts/repository/index.schema.json',
@@ -175,7 +182,7 @@ const generatedPaths = [
     sourcePath: 'contracts/clients/link-cases.json',
   },
 )
-  .concat(repositoryFixtureGeneratedPaths, repositoryManagementFixtureGeneratedPaths);
+  .concat(repositoryFixtureGeneratedPaths, repositoryManagementFixtureGeneratedPaths, historyFixtureGeneratedPaths);
 
 const testUnsupportedGoSchemas = (): void => {
   const goType = getGoType();

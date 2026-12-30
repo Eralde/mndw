@@ -2,6 +2,7 @@
 import {afterEach, describe, expect, it} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
+import {translateHostMessage} from '../../../services/locale.service.svelte.js';
 import type {PluginStagedEntry, PluginUpdateChanges} from '../../../runtime/plugin-types.js';
 import UpdateChanges from './UpdateChanges.svelte';
 
@@ -193,11 +194,13 @@ describe('UpdateChanges', () => {
     void unmount(component);
   });
 
-  it('warns that the update deletes part of the recorded history, and only then', () => {
+  it('warns that part of the recorded history will not be shown, and only then', () => {
     const reset = mountChanges({needsApproval: false, backendFiles: false, otherFiles: false, historyReset: true});
     const line = reset.target.querySelector('.mndw-update-changes__history-reset');
 
-    expect(line?.textContent?.trim()).toBe('The update deletes part of the history this plugin recorded.');
+    expect(line?.textContent?.trim()).toBe(
+      'After the update, part of the history this plugin recorded will not be shown.',
+    );
     expect(line?.classList.contains('mndw-update-changes__warning')).toBe(true);
 
     void unmount(reset.component);
@@ -207,6 +210,13 @@ describe('UpdateChanges', () => {
     expect(kept.target.querySelector('.mndw-update-changes__history-reset')).toBeNull();
 
     void unmount(kept.component);
+  });
+
+  it('uses the Russian update-history text', () => {
+    const key = 'settings.plugin-manager.update-history-reset';
+
+    expect(translateHostMessage(key, undefined, 'ru'))
+      .toBe('После обновления часть истории, которую записал плагин, не будет видна.');
   });
 
   it('shows the removal script line even when it is the only change', () => {

@@ -421,9 +421,12 @@ if (traffic.kind === 'counter') {
 
 ### Test the page
 
-`@mndw/sdk/testing` has a fake of `ctx.history`. Seed the series that the page reads. The fake does not add
-buckets up: seed the step that the page asks for. It checks the call by the daemon's rules, so a wrong time or a series
-that is not declared fails the test, as it fails in the browser.
+`@mndw/sdk/testing` has a fake of `ctx.history`. Seed the series that the page reads. The fake does not roll up finer
+buckets: seed the step the page asks for. With `step: 'auto'`, it chooses by the daemon's rules, including declared
+fields, selected keys or `maxKeys`, retention and the 200,000-value limit. A keyed query with no active keys in the last
+24 hours uses `maxKeys` for its size check. Set `nowMs` when a test queries a past range and has no newer seeded bucket;
+otherwise the fake uses the range end and newest seeded bucket to keep the clock deterministic. A wrong time, undeclared
+series or unsupported rollup fails the test as it does in the browser.
 
 ```ts
 import {createTestPluginContext} from '@mndw/sdk/testing';
@@ -537,8 +540,9 @@ A keyed series that has had no sample for a key during 24 hours stops counting t
 a key beyond `maxKeys` is dropped, although the write succeeds, and counted in `status().dropped.keys`.
 
 How many values an answer holds: for one series, the number of buckets × the number of keys × the number of fields.
-Without `keys`, a named step counts the keys of the last 24 hours, and `auto` counts `maxKeys`. Plan for `maxKeys`: a
-query that works with 10 clients can be refused with 200. A traffic series with 256 keys and 2 fields in 5-minute
+Without `keys`, a named step counts the keys of the last 24 hours, or `maxKeys` when no key had a sample; `auto` counts
+`maxKeys`. Plan for `maxKeys`: a query that works with 10 clients can be refused with 200. A traffic series with 256
+keys and 2 fields in 5-minute
 buckets fits 390 buckets, which is 32 hours. For a longer range ask for named `keys` or a coarser step, or read it in
 parts and add the answers up.
 

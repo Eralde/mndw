@@ -20,10 +20,10 @@ interface TestHistorySeriesBase {
   /** Declared fields, in manifest order. */
   readonly fields: readonly string[];
   readonly keyed?: boolean;
+  /** Key ceiling of a keyed series. The daemon defaults this to 64. */
+  readonly maxKeys?: number;
   /** The series' own step, the finest a query may ask for. Default `'1m'`. */
   readonly step?: '1m' | '5m';
-  /** What `step: 'auto'` answers with. The daemon picks by range; a test names it. Default: the series' own step. */
-  readonly autoStep?: HistoryStep;
 }
 
 /** One gauge bucket: a number stands for one sample (`avg`, `min`, `max` and `last` equal it, `count` is 1). */
@@ -85,6 +85,8 @@ export interface TestHistoryOptions {
   readonly series?: Readonly<Record<string, TestHistorySeries>>;
   /** What the answers report as `clock.anchored`. Default `true`. */
   readonly anchored?: boolean;
+  /** Device time used by the daemon's `step: 'auto'` retention rule. Past queries with no newer seeded bucket need this. */
+  readonly nowMs?: number;
   /** Parts of the answer of `status()`. */
   readonly status?: Partial<Pick<HistoryStoreStatus, 'enabled' | 'mainArea' | 'dropped'>>;
 }
@@ -105,9 +107,233 @@ export interface TestHistory {
 const MAX_RESPONSE_VALUES = 200_000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const STEP_MS: Readonly<Record<HistoryStep, number>> = {'1m': 60_000, '5m': 300_000, '1h': 3_600_000, '1d': DAY_MS};
+const RETENTION_MS: Readonly<Record<HistoryStep, number>> = {
+  '1m': 2 * DAY_MS,
+  '5m': 35 * DAY_MS,
+  '1h': 100 * DAY_MS,
+  '1d': 100 * DAY_MS,
+};
+const RETENTION_FILE_SLACK_MS: Readonly<Record<HistoryStep, number>> = {
+  '1m': 6 * 60 * 60_000,
+  '5m': DAY_MS,
+  '1h': 7 * DAY_MS,
+  '1d': 7 * DAY_MS,
+};
+const RETENTION_LABEL: Readonly<Record<HistoryStep, string>> = {
+  '1m': '2-day',
+  '5m': '35-day',
+  '1h': '100-day',
+  '1d': '100-day',
+};
+const AUTO_STEP_SLACK_MS = 10 * 60_000;
+const DEFAULT_MAX_KEYS = 64;
+const DEFAULT_HISTORY_LIMIT_BYTES = 16 * 1024 * 1024;
 const KEY_PATTERN = /^[A-Za-z0-9._:-]{1,64}$/;
 
 const refused = (message: string): HistoryError => new HistoryError('REFUSED', message, {status: 400});
+
+const effectiveNowMs = (
+  series: TestHistoryGaugeSeries | TestHistoryCounterSeries,
+  rows: readonly Row[],
+  request: HistoryQueryOptions,
+  nowMs: number | undefined,
+): number => {
+  if (nowMs !== undefined) {
+    return Math.max(nowMs, request.to);
+  }
+
+  const own = series.step ?? '1m';
+  const newestBucketEnd = rows.reduce(
+    (newest, row) => {
+      return Math.max(newest, row.timeMs + STEP_MS[row.step ?? own]);
+    },
+    request.to,
+  );
+
+  return Math.max(newestBucketEnd, request.to);
+};
+
+const chooseAutoStep = (
+  series: TestHistoryGaugeSeries | TestHistoryCounterSeries,
+  request: HistoryQueryOptions,
+  fieldCount: number,
+  nowMs: number,
+): HistoryStep => {
+  const own = series.step ?? '1m';
+  const ownIndex = (['1m', '5m', '1h', '1d'] as const).indexOf(own);
+  const candidates = (['1m', '5m', '1h', '1d'] as const).slice(ownIndex);
+  const keyCount = request.keys?.length ?? (series.keyed === true ? series.maxKeys || DEFAULT_MAX_KEYS : 1);
+  const availableAt = nowMs - request.from;
+  const bucketCount = (step: HistoryStep): number => Math.ceil((request.to - request.from) / STEP_MS[step]);
+  const fits = (step: HistoryStep): boolean => {
+    return bucketCount(step) * keyCount * Math.max(1, fieldCount) <= MAX_RESPONSE_VALUES;
+  };
+
+  for (const step of candidates) {
+    if (fits(step) && availableAt <= RETENTION_MS[step] + AUTO_STEP_SLACK_MS) {
+      return step;
+    }
+  }
+
+  let longest: HistoryStep | undefined;
+
+  for (const step of candidates) {
+    if (fits(step) && (longest === undefined || RETENTION_MS[step] > RETENTION_MS[longest])) {
+      longest = step;
+    }
+  }
+
+  return longest ?? '1d';
+};
+
+const ensureRowsMatchStep = (
+  series: TestHistoryGaugeSeries | TestHistoryCounterSeries,
+  rows: readonly Row[],
+  step: HistoryStep,
+  request: HistoryQueryOptions,
+  fields: readonly string[],
+  selectedKeys: readonly string[],
+  nowMs: number,
+  asked: HistoryStep | 'auto',
+): void => {
+  const own = series.step ?? '1m';
+  const stepMs = STEP_MS[step];
+  const relevantRows = rows.filter((row) => {
+    const sourceStep = row.step ?? own;
+    const rowKey = row.key ?? '';
+    const inRange = step === '1d' ? row.timeMs + stepMs > request.from : row.timeMs >= request.from;
+
+    return STEP_MS[sourceStep] < stepMs && row.timeMs < request.to && inRange
+      && (selectedKeys.length === 0 || selectedKeys.includes(rowKey))
+      && fields.some((field) => Object.hasOwn(row.values, field));
+  });
+
+  const targetFields = new Set<string>();
+
+  for (const row of rows) {
+    if ((row.step ?? own) !== step) {
+      continue;
+    }
+
+    for (const field of fields) {
+      if (Object.hasOwn(row.values, field)) {
+        targetFields.add(`${row.key ?? ''}\0${row.timeMs}\0${field}`);
+      }
+    }
+  }
+
+  for (const row of relevantRows) {
+    const sourceStep = row.step ?? own;
+    const rowKey = row.key ?? '';
+    const bucketStart = row.timeMs - row.timeMs % stepMs;
+    const missingTargetField = fields.some((field) => {
+      return Object.hasOwn(row.values, field) && !targetFields.has(`${rowKey}\0${bucketStart}\0${field}`);
+    });
+
+    if (!missingTargetField) {
+      continue;
+    }
+
+    const choice = asked === 'auto' ? `auto chose ${step} using nowMs=${nowMs}; ` : '';
+
+    throw refused(
+      `${choice}the history fake cannot roll up ${sourceStep} buckets to ${step}; seed ${step} buckets for this query`,
+    );
+  }
+
+  const tooOldRow = rows.find((row) => {
+    const sourceStep = row.step ?? own;
+    const inRange = row.timeMs < request.to
+      && (step === '1d' ? row.timeMs + stepMs > request.from : row.timeMs >= request.from);
+
+    return sourceStep === step && inRange && nowMs - row.timeMs > RETENTION_MS[step] + RETENTION_FILE_SLACK_MS[step]
+      && (selectedKeys.length === 0 || selectedKeys.includes(row.key ?? ''))
+      && fields.some((field) => Object.hasOwn(row.values, field));
+  });
+
+  if (tooOldRow !== undefined) {
+    const choice = asked === 'auto' ? `auto chose ${step} using nowMs=${nowMs}; ` : '';
+
+    throw refused(
+      `${choice}seeded ${step} bucket is older than its ${RETENTION_LABEL[step]} retention at nowMs=${nowMs}; `
+        + 'seed retained rows',
+    );
+  }
+};
+
+const rowsAtStep = (
+  series: TestHistoryGaugeSeries | TestHistoryCounterSeries,
+  rows: readonly Row[],
+  step: HistoryStep,
+  request: HistoryQueryOptions,
+  selectedKeys: readonly string[],
+): readonly Row[] => {
+  const own = series.step ?? '1m';
+  const stepMs = STEP_MS[step];
+
+  return rows.filter((row) => {
+    const inRange = step === '1d' ? row.timeMs + stepMs > request.from : row.timeMs >= request.from;
+
+    return (row.step ?? own) === step && row.timeMs < request.to && inRange
+      && (selectedKeys.length === 0 || selectedKeys.includes(row.key ?? ''));
+  });
+};
+
+const assertStoreQueryFits = (
+  series: TestHistoryGaugeSeries | TestHistoryCounterSeries,
+  rows: readonly Row[],
+  request: HistoryQueryOptions,
+  step: HistoryStep,
+  fields: readonly string[],
+  selectedKeys: readonly string[],
+  nowMs: number,
+): void => {
+  let keyCount = selectedKeys.length;
+
+  if (keyCount === 0) {
+    if (series.keyed !== true) {
+      keyCount = 1;
+    } else {
+      const activeKeys = new Set(
+        rows
+          .filter((row) => row.timeMs >= nowMs - DAY_MS && row.timeMs <= nowMs)
+          .map((row) => row.key ?? ''),
+      );
+
+      keyCount = activeKeys.size > 0 ? activeKeys.size : series.maxKeys || DEFAULT_MAX_KEYS;
+    }
+  }
+
+  const bucketCount = Math.ceil((request.to - request.from) / STEP_MS[step]);
+  const fieldCount = Math.max(1, fields.length);
+
+  if (bucketCount > MAX_RESPONSE_VALUES || bucketCount * Math.max(1, keyCount) * fieldCount > MAX_RESPONSE_VALUES) {
+    throw new HistoryError('TOO_LARGE', 'query range is too large', {status: 400});
+  }
+};
+
+const queryTimes = (from: number, to: number, step: HistoryStep): number[] => {
+  const stepMs = STEP_MS[step];
+  const times: number[] = [];
+
+  for (let at = from - from % stepMs; at < to; at += stepMs) {
+    times.push(at);
+  }
+
+  if (times.length > MAX_RESPONSE_VALUES) {
+    throw new HistoryError('TOO_LARGE', 'query range is too large', {status: 400});
+  }
+
+  return times;
+};
+
+const assertQueryFits = (rangeMs: number, step: HistoryStep, keyCount: number, fieldCount: number): void => {
+  const bucketCount = Math.ceil(rangeMs / STEP_MS[step]);
+
+  if (bucketCount > MAX_RESPONSE_VALUES || bucketCount * keyCount * Math.max(1, fieldCount) > MAX_RESPONSE_VALUES) {
+    throw new HistoryError('TOO_LARGE', 'query range is too large', {status: 400});
+  }
+};
 
 const filterList = (items: readonly string[] | undefined): readonly string[] => {
   if (new Set(items).size !== (items?.length ?? 0)) {
@@ -217,39 +443,31 @@ export function createTestHistory(options: TestHistoryOptions | undefined, signa
 
     const own = found.step ?? '1m';
     const asked = request.step ?? 'auto';
-    const step = asked === 'auto' ? found.autoStep ?? own : asked;
+    const fields = selectedFields.length === 0 ? found.fields : selectedFields;
+    const sourceRows = found.buckets ?? [] as readonly Row[];
+    const nowMs = effectiveNowMs(found, sourceRows, request, options?.nowMs);
+    const step = asked === 'auto' ? chooseAutoStep(found, request, found.fields.length, nowMs) : asked;
 
     if (STEP_MS[step] < STEP_MS[own]) {
       throw refused('step is finer than the series step');
     }
 
-    const stepMs = STEP_MS[step];
-    const fields = selectedFields.length === 0 ? found.fields : selectedFields;
-    // The daemon does not read a row that starts before `from`, except for `1d`, which it builds from hours.
-    const rows = (found.buckets ?? [] as readonly Row[]).filter((row) => {
-      const inRange = step === '1d' ? row.timeMs + stepMs > request.from : row.timeMs >= request.from;
+    assertStoreQueryFits(found, sourceRows, request, step, fields, selectedKeys, nowMs);
+    ensureRowsMatchStep(found, sourceRows, step, request, fields, selectedKeys, nowMs, asked);
 
-      return (row.step ?? own) === step && inRange
-        && (selectedKeys.length === 0 || selectedKeys.includes(row.key ?? ''));
-    });
+    // The daemon does not read a row that starts before `from`, except for `1d`, which it builds from hours.
+    const rows = rowsAtStep(found, sourceRows, step, request, selectedKeys);
     const keyNames = [...new Set([...selectedKeys, ...rows.map((row) => row.key ?? '')])];
 
     if (found.keyed !== true && keyNames.length === 0) {
       keyNames.push('');
     }
 
-    if (
-      Math.ceil((request.to - request.from) / stepMs) * Math.max(1, keyNames.length) * fields.length
-        > MAX_RESPONSE_VALUES
-    ) {
-      throw new HistoryError('TOO_LARGE', 'query range is too large', {status: 400});
-    }
+    const keyCount = Math.max(1, keyNames.length);
 
-    const times: number[] = [];
+    assertQueryFits(request.to - request.from, step, keyCount, fields.length);
 
-    for (let at = request.from - request.from % stepMs; at < request.to; at += stepMs) {
-      times.push(at);
-    }
+    const times = queryTimes(request.from, request.to, step);
 
     const keys: Record<string, Record<string, Record<string, Cell[]>>> = {};
 
@@ -330,7 +548,7 @@ export function createTestHistory(options: TestHistoryOptions | undefined, signa
       const current: HistoryStoreStatus = {
         enabled: true,
         clock,
-        mainArea: {usedBytes: 0},
+        mainArea: {usedBytes: 0, limitBytes: DEFAULT_HISTORY_LIMIT_BYTES},
         dropped: {samples: 0, keys: 0, events: 0, unplaced: 0},
         ...options?.status,
       };

@@ -18,6 +18,7 @@ import (
 	"mndwd/internal/events"
 	"mndwd/internal/eventsocket"
 	"mndwd/internal/mwsevents"
+	"mndwd/internal/pluginnotice"
 	"mndwd/internal/rcisession"
 	"mndwd/internal/rcisession/coordinator"
 	"mndwd/internal/rcisession/enumeration"
@@ -31,13 +32,52 @@ type selfUpdateStatusReader interface {
 	Status() (selfupdate.Status, error)
 }
 
-func publishBackendLifecycleEvent(publisher *events.InternalPublisher, event backend.LifecycleEvent) {
-	if publisher == nil {
+type pluginLifecycleResolver interface {
+	Resolve(string) (*registry.Plugin, bool)
+}
+
+type backendLifecyclePublisher struct {
+	publisher *events.InternalPublisher
+	registry  pluginLifecycleResolver
+	mu        sync.Mutex
+	labels    map[string]string
+}
+
+func newBackendLifecyclePublisher(publisher *events.InternalPublisher, reg pluginLifecycleResolver) *backendLifecyclePublisher {
+	return &backendLifecyclePublisher{publisher: publisher, registry: reg, labels: make(map[string]string)}
+}
+
+func (p *backendLifecyclePublisher) Publish(event backend.LifecycleEvent) {
+	if p == nil || p.publisher == nil {
 		return
 	}
 
+	label := pluginnotice.LabelForManifest(event.Plugin, "", nil)
+	resolved := false
+
+	if p.registry != nil {
+		if plugin, exists := p.registry.Resolve(event.Plugin); exists && plugin != nil {
+			label = pluginnotice.LabelForManifest(event.Plugin, plugin.Dir, plugin.Manifest)
+			resolved = true
+		}
+	}
+
+	p.mu.Lock()
+
+	if resolved {
+		p.labels[event.Plugin] = label
+	} else if cached, exists := p.labels[event.Plugin]; exists {
+		label = cached
+	}
+
+	if event.State == backend.LifecycleStopped && event.Reason == backend.LifecycleReasonRemoved {
+		delete(p.labels, event.Plugin)
+	}
+
+	p.mu.Unlock()
+
 	if event.State == backend.LifecycleStarted {
-		_ = publisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin})
+		_ = p.publisher.PublishPluginStarted(contractEvents.PluginStartedPayload{Name: event.Plugin, Label: &label})
 
 		return
 	}
@@ -48,8 +88,8 @@ func publishBackendLifecycleEvent(publisher *events.InternalPublisher, event bac
 		lastExit = &event.Error
 	}
 
-	_ = publisher.PublishPluginStopped(contractEvents.PluginStoppedPayload{
-		Name: event.Plugin, Reason: string(event.Reason), Error: lastExit,
+	_ = p.publisher.PublishPluginStopped(contractEvents.PluginStoppedPayload{
+		Name: event.Plugin, Label: &label, Reason: string(event.Reason), Error: lastExit,
 	})
 }
 
@@ -151,11 +191,21 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 		l.logger.Warn("self-update completion record unavailable", "error", completionErr)
 	}
 
+	_ = l.internal.PublishDaemonStarted(contractEvents.DaemonStartedPayload{
+		Version:        version,
+		DeviceUptimeMs: readDeviceUptimeMs(),
+		DeviceRebooted: l.readDeviceRebooted(),
+	})
+	l.started = true
+
 	if l.session == nil {
 		l.logger.Warn("event log poller disabled: no background RCI session available")
 	} else {
 		parser := events.NewLogParser(l.normalizer, time.UTC, nil, l.logger)
 		portLabels := events.NewPortLabelReader(l.session.Do, "controller")
+
+		l.normalizer.SetPortLabelReader(portLabels)
+		l.normalizer.SetPortLabelRefreshContext(eventCtx)
 
 		parser.SetPortLabelReader(portLabels)
 
@@ -238,7 +288,9 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 				parser.SetLocation(location)
 				portLabels.Reset()
 				l.controllerLogReady(location, portLabels)
+				portLabels.RefreshIfDueAsync(ctx, time.Now())
 			},
+			OnSessionUnavailable: portLabels.Reset,
 			OnBackhaul: func(line events.BackhaulLine) {
 				l.submitBackhaul(mwsevents.BackhaulSignal{
 					Epoch: l.session.ControllerEpoch(), MAC: line.MAC, Connected: line.Connected,
@@ -256,26 +308,20 @@ func (l *eventLifecycle) Start(ctx context.Context) error {
 			poller.Run(eventCtx)
 		}()
 
-		if l.startSession != nil {
-			l.startSession(func(result coordinator.EnumerationResult) {
-				members := trackerMembers(result.Members)
-				signal := mwsevents.MembersSignal{Epoch: result.Epoch, At: result.At, Members: members, Skipped: result.Skipped, Err: result.Err}
-
-				l.submitMembers(signal)
-			})
-		}
 	}
 
 	storage := events.NewStorageMonitor("/opt", nil, l.internal, l.logger)
 
 	go storage.Run(eventCtx)
 
-	_ = l.internal.PublishDaemonStarted(contractEvents.DaemonStartedPayload{
-		Version:        version,
-		DeviceUptimeMs: readDeviceUptimeMs(),
-		DeviceRebooted: l.readDeviceRebooted(),
-	})
-	l.started = true
+	if l.startSession != nil {
+		l.startSession(func(result coordinator.EnumerationResult) {
+			members := trackerMembers(result.Members)
+			signal := mwsevents.MembersSignal{Epoch: result.Epoch, At: result.At, Members: members, Skipped: result.Skipped, Err: result.Err}
+
+			l.submitMembers(signal)
+		})
+	}
 
 	return nil
 }

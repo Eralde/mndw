@@ -27,6 +27,7 @@ import (
 	"mndwd/internal/initd"
 	"mndwd/internal/manifest"
 	"mndwd/internal/opkg"
+	"mndwd/internal/pluginnotice"
 	"mndwd/internal/pluginrename"
 	"mndwd/internal/pluginrepo"
 	"mndwd/internal/registry"
@@ -181,6 +182,27 @@ type pluginsAPI struct {
 	repositoryTarget     string
 	repositoryMu         sync.Mutex
 	repositoryGeneration uint64
+}
+
+func (h *pluginsAPI) eventLabel(name string) string {
+	if plugin, exists := h.pluginSource.Resolve(name); exists && plugin != nil {
+		return pluginnotice.LabelForManifest(name, plugin.Dir, plugin.Manifest)
+	}
+
+	if plugin, exists := h.store.Get(name); exists {
+		pluginManifest, err := manifest.Validate(plugin.Manifest)
+		if err == nil {
+			dir := h.userPluginsDir
+
+			if plugin.Approval == state.ApprovalPending {
+				dir = h.stagingDir
+			}
+
+			return pluginnotice.LabelForManifest(name, filepath.Join(dir, name), pluginManifest)
+		}
+	}
+
+	return pluginnotice.LabelForManifest(name, "", nil)
 }
 
 // reconcileSockets runs after a change that can move a plugin's sockets: the persistent RCI socket and the event

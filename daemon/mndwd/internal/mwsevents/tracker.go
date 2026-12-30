@@ -58,10 +58,12 @@ type trackedNode struct {
 	// down and changedAt describe the last link event; a boot before changedAt is already told.
 	down         bool
 	changedAt    time.Time
+	downSince    time.Time
 	lastLeave    time.Time
 	loss         *trackerLoss
 	failures     int
 	firstFailure time.Time
+	failureSeen  time.Time
 	sessionLoss  *trackerSessionLoss
 	sessionDown  bool
 	hadSession   bool
@@ -71,6 +73,7 @@ type trackedNode struct {
 // trackerLoss is a suspicion that is neither confirmed nor explained yet.
 type trackerLoss struct {
 	since       time.Time
+	observedAt  time.Time
 	lastLeave   time.Time
 	deadline    time.Time
 	leave       *BackhaulSignal
@@ -193,7 +196,7 @@ func (t *Tracker) ApplyLogRead(signal LogReadSignal) TrackerOutput {
 		}
 
 		if !isNetworkFailure(signal.Err) {
-			node.failures = 0
+			node.failures, node.firstFailure, node.failureSeen = 0, time.Time{}, time.Time{}
 
 			if signal.Err == nil {
 				node.returned(at, now, nil, output)
@@ -204,12 +207,13 @@ func (t *Tracker) ApplyLogRead(signal LogReadSignal) TrackerOutput {
 
 		if node.failures == 0 {
 			node.firstFailure = at
+			node.failureSeen = now
 		}
 
 		node.failures++
 
 		if node.failures >= 2 {
-			node.unreachable(node.firstFailure, now)
+			node.unreachable(node.firstFailure, node.failureSeen, now)
 		}
 	})
 }
@@ -264,11 +268,11 @@ func (t *Tracker) applySession(node *trackedNode, signal SessionSignal, at, now 
 		// The member list that ended this session may also be the first one without the node.
 		node.sessionLoss.deadline = now.Add(trackerSessionDelay)
 
-		node.unreachable(at, now)
+		node.unreachable(at, now, now)
 	case "restart":
 		node.expire(now, output)
 		node.suspect(at, now, nil)
-		node.disconnect(at, output)
+		node.disconnect(at, now, "restart", output)
 	}
 }
 
@@ -325,12 +329,12 @@ func (t *Tracker) ApplyMembers(signal MembersSignal) TrackerOutput {
 			case !node.confirmed:
 			case memberGone(member):
 				if !node.justReturned(at) {
-					node.disconnect(at, output)
+					node.disconnect(at, now, "", output)
 				}
 			case member.HasUptime:
 				node.observeUptime(member.SystemUptime, at, now, output)
 			case node.down && member.Link != "":
-				node.connect(at, nil, output)
+				node.connect(at, nil, now, false, output)
 			}
 		}
 
@@ -404,7 +408,7 @@ func (n *trackedNode) expire(now time.Time, output *TrackerOutput) {
 	}
 
 	if n.loss.backAt.IsZero() {
-		n.disconnect(now, output)
+		n.disconnect(now, now, "", output)
 	} else {
 		n.loss = nil
 	}
@@ -416,18 +420,19 @@ func (n *trackedNode) suspect(at, now time.Time, leave *BackhaulSignal) {
 	}
 
 	if n.loss == nil {
-		n.loss = &trackerLoss{since: at, leave: leave, deadline: now.Add(trackerLossLimit)}
+		n.loss = &trackerLoss{since: at, observedAt: now, leave: leave, deadline: now.Add(trackerLossLimit)}
 	} else if !n.loss.backAt.IsZero() && at.After(n.loss.backAt) {
 		n.loss.backAt, n.loss.back = time.Time{}, nil
+		n.loss.since, n.loss.observedAt, n.loss.leave = at, now, leave
 		n.loss.deadline = now.Add(trackerLossLimit)
 	}
 
 	n.loss.lastLeave = at
 }
 
-func (n *trackedNode) unreachable(since, now time.Time) {
+func (n *trackedNode) unreachable(since, firstSeen, now time.Time) {
 	if n.loss == nil {
-		n.suspect(since, now, nil)
+		n.suspect(since, firstSeen, nil)
 	}
 
 	if n.loss != nil {
@@ -438,7 +443,7 @@ func (n *trackedNode) unreachable(since, now time.Time) {
 func (n *trackedNode) returned(at, now time.Time, signal *BackhaulSignal, output *TrackerOutput) {
 	switch {
 	case n.down && at.After(n.changedAt):
-		n.connect(at, signal, output)
+		n.connect(at, signal, now, false, output)
 	case n.loss != nil && n.loss.backAt.IsZero() && at.After(n.loss.lastLeave):
 		n.loss.backAt, n.loss.back = at, signal
 		n.loss.deadline = now.Add(trackerLossLimit)
@@ -469,15 +474,20 @@ func (n *trackedNode) observeUptime(uptime float64, at, now time.Time, output *T
 			backAt, back = n.loss.backAt, n.loss.back
 		}
 
-		n.disconnect(since, output)
-		n.connect(backAt, back, output)
+		n.disconnect(since, now, "", output)
+
+		// This transition is inferred from uptime regression at one observation, so the actual outage duration is
+		// unknown even though disconnect and connect are both emitted together.
+		n.downSince = time.Time{}
+
+		n.connect(backAt, back, now, true, output)
 	case n.down && (rebooted || n.heard.After(n.lastLeave.Add(trackerContactMargin))):
-		n.connect(at, nil, output)
+		n.connect(at, nil, now, rebooted, output)
 	case n.loss == nil:
 	case n.heard.After(n.loss.lastLeave.Add(trackerContactMargin)):
 		n.loss, n.failures = nil, 0
 	case n.loss.unreachable && n.loss.backAt.IsZero() && now.Sub(n.heard) >= trackerContactTimeout:
-		n.disconnect(at, output)
+		n.disconnect(at, now, "", output)
 	}
 }
 
@@ -495,22 +505,36 @@ func seconds(value float64) time.Duration {
 	return time.Duration(value * float64(time.Second))
 }
 
-func (n *trackedNode) connect(at time.Time, signal *BackhaulSignal, output *TrackerOutput) {
+func (n *trackedNode) connect(at time.Time, signal *BackhaulSignal, observedAt time.Time, rebooted bool, output *TrackerOutput) {
 	n.down, n.changedAt, n.loss, n.failures = false, at, nil, 0
 	link, iface, band := trackerLink(n.member.Link, signal)
+	var downMs *int64
+	var rebootedValue *bool
+
+	if !n.downSince.IsZero() && !observedAt.Before(n.downSince) {
+		value := observedAt.Sub(n.downSince).Milliseconds()
+		downMs = &value
+	}
+
+	if rebooted {
+		value := true
+		rebootedValue = &value
+	}
+
+	n.downSince = time.Time{}
 
 	output.Events = append(output.Events, TrackerEvent{
 		Topic: contractEvents.TopicMWSExtenderConnected,
 		Payload: contractEvents.MWSExtenderConnectedPayload{
 			MAC: n.member.MAC, Cid: optionalTrackerString(n.member.CID), Name: optionalTrackerString(n.member.Name),
-			Link: link, Iface: iface, Band: band,
+			Link: link, Iface: iface, Band: band, DownMs: downMs, Rebooted: rebootedValue,
 		},
 		At: at,
 	})
 }
 
 // disconnect reports the loss with the time of its first sign; at serves a loss without one.
-func (n *trackedNode) disconnect(at time.Time, output *TrackerOutput) {
+func (n *trackedNode) disconnect(at, observedAt time.Time, reason string, output *TrackerOutput) {
 	if n.down {
 		return
 	}
@@ -519,17 +543,22 @@ func (n *trackedNode) disconnect(at time.Time, output *TrackerOutput) {
 	n.lastLeave = at
 
 	if n.loss != nil {
-		at, leave, n.lastLeave = n.loss.since, n.loss.leave, n.loss.lastLeave
+		at, leave, n.lastLeave, observedAt = n.loss.since, n.loss.leave, n.loss.lastLeave, n.loss.observedAt
 	}
 
-	n.down, n.changedAt, n.loss = true, at, nil
+	n.down, n.changedAt, n.loss, n.downSince = true, at, nil, observedAt
 	link, iface, band := trackerLink(n.member.Link, leave)
+	var reasonValue *string
+
+	if reason != "" {
+		reasonValue = &reason
+	}
 
 	output.Events = append(output.Events, TrackerEvent{
 		Topic: contractEvents.TopicMWSExtenderDisconnected,
 		Payload: contractEvents.MWSExtenderDisconnectedPayload{
 			MAC: n.member.MAC, Cid: optionalTrackerString(n.member.CID), Name: optionalTrackerString(n.member.Name),
-			Link: link, Iface: iface, Band: band,
+			Link: link, Iface: iface, Band: band, Reason: reasonValue,
 		},
 		At: at,
 	})

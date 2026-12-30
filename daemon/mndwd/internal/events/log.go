@@ -60,20 +60,21 @@ const (
 )
 
 type LogPollerConfig struct {
-	Source             LogProcess
-	Parser             *LogParser
-	Publisher          Publisher
-	Ticker             <-chan time.Time
-	StopTicker         func()
-	FallbackTicker     <-chan time.Time
-	StopFallbackTicker func()
-	Wake               <-chan struct{}
-	SessionPresent     func() bool
-	OnSessionAvailable func(context.Context)
-	OnRead             func(LogReadResult)
-	OnBackhaul         func(BackhaulLine)
-	ReaderOptions      LogReaderOptions
-	Logger             *slog.Logger
+	Source               LogProcess
+	Parser               *LogParser
+	Publisher            Publisher
+	Ticker               <-chan time.Time
+	StopTicker           func()
+	FallbackTicker       <-chan time.Time
+	StopFallbackTicker   func()
+	Wake                 <-chan struct{}
+	SessionPresent       func() bool
+	OnSessionAvailable   func(context.Context)
+	OnSessionUnavailable func()
+	OnRead               func(LogReadResult)
+	OnBackhaul           func(BackhaulLine)
+	ReaderOptions        LogReaderOptions
+	Logger               *slog.Logger
 }
 
 // LogReaderOptions configures reset, backfill, timeout, timestamp, and extractor behavior.
@@ -95,24 +96,24 @@ type LogReadResult struct {
 }
 
 type LogPoller struct {
-	source             LogProcess
-	parser             *LogParser
-	publisher          Publisher
-	ticker             <-chan time.Time
-	stopTicker         func()
-	fallbackTicker     <-chan time.Time
-	stopFallbackTicker func()
-	wake               <-chan struct{}
-	sessionPresent     func() bool
-	onSessionAvailable func(context.Context)
-	onRead             func(LogReadResult)
-	portLabels         *PortLabelReader
-	backfillLimit      int
-	requestTimeout     time.Duration
-	gapLogLevel        slog.Level
-	logger             *slog.Logger
-	processLive        bool
-	lastReset          bool
+	source               LogProcess
+	parser               *LogParser
+	publisher            Publisher
+	ticker               <-chan time.Time
+	stopTicker           func()
+	fallbackTicker       <-chan time.Time
+	stopFallbackTicker   func()
+	wake                 <-chan struct{}
+	sessionPresent       func() bool
+	onSessionAvailable   func(context.Context)
+	onSessionUnavailable func()
+	onRead               func(LogReadResult)
+	backfillLimit        int
+	requestTimeout       time.Duration
+	gapLogLevel          slog.Level
+	logger               *slog.Logger
+	processLive          bool
+	lastReset            bool
 }
 
 func NewLogPoller(cfg LogPollerConfig) *LogPoller {
@@ -139,29 +140,23 @@ func NewLogPoller(cfg LogPollerConfig) *LogPoller {
 		cfg.Parser.SetTimeWindow(cfg.ReaderOptions.TimeWindowBefore, cfg.ReaderOptions.TimeWindowAfter)
 	}
 
-	var portLabels *PortLabelReader
-
-	if cfg.Parser != nil {
-		portLabels = cfg.Parser.portLabels
-	}
-
 	return &LogPoller{
-		source:             cfg.Source,
-		parser:             cfg.Parser,
-		publisher:          cfg.Publisher,
-		ticker:             cfg.Ticker,
-		stopTicker:         cfg.StopTicker,
-		fallbackTicker:     cfg.FallbackTicker,
-		stopFallbackTicker: cfg.StopFallbackTicker,
-		wake:               cfg.Wake,
-		sessionPresent:     cfg.SessionPresent,
-		onSessionAvailable: cfg.OnSessionAvailable,
-		onRead:             cfg.OnRead,
-		portLabels:         portLabels,
-		backfillLimit:      cfg.ReaderOptions.BackfillLimit,
-		requestTimeout:     cfg.ReaderOptions.RequestTimeout,
-		gapLogLevel:        cfg.ReaderOptions.GapLogLevel,
-		logger:             cfg.Logger,
+		source:               cfg.Source,
+		parser:               cfg.Parser,
+		publisher:            cfg.Publisher,
+		ticker:               cfg.Ticker,
+		stopTicker:           cfg.StopTicker,
+		fallbackTicker:       cfg.FallbackTicker,
+		stopFallbackTicker:   cfg.StopFallbackTicker,
+		wake:                 cfg.Wake,
+		sessionPresent:       cfg.SessionPresent,
+		onSessionAvailable:   cfg.OnSessionAvailable,
+		onSessionUnavailable: cfg.OnSessionUnavailable,
+		onRead:               cfg.OnRead,
+		backfillLimit:        cfg.ReaderOptions.BackfillLimit,
+		requestTimeout:       cfg.ReaderOptions.RequestTimeout,
+		gapLogLevel:          cfg.ReaderOptions.GapLogLevel,
+		logger:               cfg.Logger,
 	}
 }
 
@@ -402,10 +397,6 @@ func (p *LogPoller) backfillGap(ctx context.Context, records map[string]RawLogRe
 }
 
 func (p *LogPoller) Run(ctx context.Context) {
-	if p.portLabels != nil {
-		defer p.portLabels.waitForAsyncReads()
-	}
-
 	defer func() {
 		if !p.processLive || p.source == nil {
 			return
@@ -449,14 +440,20 @@ func (p *LogPoller) Run(ctx context.Context) {
 	waiting := false
 	warned := false
 	setWaiting := func() {
-		if active && p.parser != nil {
-			p.parser.ResetPendingPorts()
+		if active {
+			if p.parser != nil {
+				p.parser.ResetPendingPorts()
+			}
 		}
 
 		active = false
 		p.processLive = false
 
 		if !waiting {
+			if p.onSessionUnavailable != nil {
+				p.onSessionUnavailable()
+			}
+
 			p.logger.Info("event log poller waiting for background router access")
 
 			waiting = true
@@ -483,10 +480,6 @@ func (p *LogPoller) Run(ctx context.Context) {
 
 				starting = true
 			}
-		}
-
-		if p.portLabels != nil {
-			p.portLabels.RefreshIfDueAsync(ctx, observedAt)
 		}
 
 		err := p.Poll(ctx, observedAt)

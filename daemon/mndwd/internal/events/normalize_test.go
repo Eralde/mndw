@@ -1,13 +1,17 @@
 package events
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
+
+	"mndwd/internal/rcisession/proxy"
 
 	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
@@ -53,6 +57,156 @@ func TestNormalizerMapsWanStartAndStop(t *testing.T) {
 
 	if disconnected.Topic != contractEvents.TopicWanDisconnected {
 		t.Fatalf("disconnected event = %#v", disconnected)
+	}
+}
+
+func TestNormalizerAddsCachedWANLabelWithoutWaitingForRefresh(t *testing.T) {
+	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+	calls := 0
+	refreshStarted := make(chan struct{})
+	releaseRefresh := make(chan struct{})
+	var releaseOnce sync.Once
+	release := func() {
+		releaseOnce.Do(func() { close(releaseRefresh) })
+	}
+
+	defer release()
+
+	reader := NewPortLabelReader(func(context.Context, proxy.Request) (proxy.Response, error) {
+		calls++
+
+		if calls == 1 {
+			return proxy.Response{Status: 200, Body: []byte(portLabelResponse)}, nil
+		}
+
+		close(refreshStarted)
+		<-releaseRefresh
+
+		return proxy.Response{Status: 200, Body: []byte(portLabelResponse)}, nil
+	}, "controller")
+
+	if err := reader.Refresh(context.Background(), base); err != nil {
+		t.Fatal(err)
+	}
+
+	normalizer := NewNormalizer(func() time.Time { return base.Add(PortLabelReadInterval) }, nil)
+
+	normalizer.SetPortLabelReader(reader)
+
+	refreshDone := make(chan error, 1)
+
+	go func() {
+		refreshDone <- reader.Refresh(context.Background(), base.Add(PortLabelReadInterval))
+	}()
+
+	select {
+	case <-refreshStarted:
+	case <-time.After(time.Second):
+		t.Fatal("interface refresh did not start")
+	}
+
+	start := time.Now()
+	event, err := normalizer.NormalizeHook(HookRequest{
+		Hook: "wan.d", Action: "stop", Payload: map[string]any{"interface": "GigabitEthernet0/0"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
+		t.Fatalf("WAN normalization waited for interface refresh: %s", elapsed)
+	}
+
+	var payload contractEvents.WanDisconnectedPayload
+
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+
+	if payload.Label == nil || *payload.Label != "WAN connection" {
+		t.Fatalf("cached WAN label = %v; want old cached description", payload.Label)
+	}
+
+	release()
+
+	if err := <-refreshDone; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNormalizerMapsWANByLatestNetIPChangedPair(t *testing.T) {
+	reader := NewPortLabelReader(func(context.Context, proxy.Request) (proxy.Response, error) {
+		return proxy.Response{Status: 200, Body: []byte(portLabelResponse)}, nil
+	}, "controller")
+
+	if err := reader.Refresh(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	normalizer := fixedNormalizer()
+
+	normalizer.SetPortLabelReader(reader)
+
+	for _, interfaceID := range []string{"GigabitEthernet1", "GigabitEthernet0/0"} {
+		_, err := normalizer.NormalizeHook(HookRequest{
+			Hook: "ifipchanged.d",
+			Payload: map[string]any{
+				"interface": interfaceID, "systemName": "ppp0", "address": "192.0.2.1",
+				"mask": "255.255.255.0", "link": "up", "connected": true,
+			},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	event, err := normalizer.NormalizeHook(HookRequest{Hook: "wan.d", Action: "stop", Payload: map[string]any{"interface": "ppp0"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var payload contractEvents.WanDisconnectedPayload
+
+	if err := json.Unmarshal(event.Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+
+	if payload.Label == nil || *payload.Label != "WAN connection" {
+		t.Fatalf("WAN label = %v; want description for newest system-name mapping", payload.Label)
+	}
+
+	connected, err := normalizer.NormalizeHook(HookRequest{
+		Hook: "wan.d", Action: "start", Payload: map[string]any{
+			"interface": "GigabitEthernet1", "address": "192.0.2.1", "mask": "255.255.255.0", "gateway": "192.0.2.254",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var connectedPayload contractEvents.WanConnectedPayload
+
+	if err := json.Unmarshal(connected.Payload, &connectedPayload); err != nil {
+		t.Fatal(err)
+	}
+
+	if connectedPayload.Label == nil || *connectedPayload.Label != "Broadband connection" {
+		t.Fatalf("connected WAN label = %v; want interface description", connectedPayload.Label)
+	}
+
+	unknown, err := normalizer.NormalizeHook(HookRequest{Hook: "wan.d", Action: "stop", Payload: map[string]any{"interface": "eth3"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var unknownPayload contractEvents.WanDisconnectedPayload
+
+	if err := json.Unmarshal(unknown.Payload, &unknownPayload); err != nil {
+		t.Fatal(err)
+	}
+
+	if unknownPayload.Label != nil {
+		t.Fatalf("unknown WAN label = %q; want omitted", *unknownPayload.Label)
 	}
 }
 

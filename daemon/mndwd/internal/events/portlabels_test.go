@@ -3,8 +3,11 @@ package events
 import (
 	"context"
 	_ "embed"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,7 +17,7 @@ import (
 //go:embed testdata/show-interface.KN-4310.sanitized.json
 var kn4310ShowInterface []byte
 
-const portLabelResponse = `{"show":{"GigabitEthernet0":{"id":"GigabitEthernet0","type":"Ethernet","port":[{"id":"GigabitEthernet0/0","type":"Port","label":"0"}]},"GigabitEthernet0/0":{"id":"GigabitEthernet0/0","type":"Port","label":"0"},"GigabitEthernet1":{"id":"GigabitEthernet1","type":"Ethernet","port":[{"id":"GigabitEthernet1/0","type":"Port","label":"SFP"}]},"GigabitEthernet1/0":{"id":"GigabitEthernet1/0","type":"Port","label":"SFP"},"GigabitEthernet2":{"id":"GigabitEthernet2","type":"Switch","port":[{"id":"GigabitEthernet2/0","type":"Port","label":"1"},{"id":"GigabitEthernet2/1","type":"Port","label":"2"}]},"GigabitEthernet2/0":{"id":"GigabitEthernet2/0","type":"Port","label":"1"},"GigabitEthernet2/1":{"id":"GigabitEthernet2/1","type":"Port","label":"2"},"WifiMaster0":{"id":"WifiMaster0","type":"WifiMaster"}}}`
+const portLabelResponse = `{"show":{"GigabitEthernet0":{"id":"GigabitEthernet0","type":"Ethernet","port":[{"id":"GigabitEthernet0/0","type":"Port","label":"0"}]},"GigabitEthernet0/0":{"id":"GigabitEthernet0/0","type":"Port","label":"0","description":"WAN connection"},"GigabitEthernet1":{"id":"GigabitEthernet1","type":"Ethernet","description":"Broadband connection","port":[{"id":"GigabitEthernet1/0","type":"Port","label":"SFP"}]},"GigabitEthernet1/0":{"id":"GigabitEthernet1/0","type":"Port","label":"SFP"},"GigabitEthernet2":{"id":"GigabitEthernet2","type":"Switch","port":[{"id":"GigabitEthernet2/0","type":"Port","label":"1"},{"id":"GigabitEthernet2/1","type":"Port","label":"2"}]},"GigabitEthernet2/0":{"id":"GigabitEthernet2/0","type":"Port","label":"1"},"GigabitEthernet2/1":{"id":"GigabitEthernet2/1","type":"Port","label":"2"},"WifiMaster0":{"id":"WifiMaster0","type":"WifiMaster"}}}`
 
 func TestPortLabelTableUsesPortLabelsAndOnlyUniqueParents(t *testing.T) {
 	// This capture projection preserves the direct interface map and nested port shape, omitting identifying fields.
@@ -146,6 +149,111 @@ func TestPortLabelReaderReadsAgainAfterSessionReset(t *testing.T) {
 
 	if requestCount != 2 {
 		t.Fatalf("requests after session reset = %d, want 2", requestCount)
+	}
+}
+
+func TestPortLabelReaderKeepsLastGoodCacheUntilBackgroundRefreshFinishes(t *testing.T) {
+	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
+	requestCount := 0
+	reader := NewPortLabelReader(func(context.Context, proxy.Request) (proxy.Response, error) {
+		requestCount++
+		label := "0"
+
+		if requestCount > 1 {
+			label = "WAN"
+		}
+
+		body := []byte(`{"show":{"port":{"id":"GigabitEthernet0/0","type":"Port","label":"` + label + `"}}}`)
+
+		return proxy.Response{Status: http.StatusOK, Body: body}, nil
+	}, "controller")
+
+	if err := reader.RefreshIfDue(context.Background(), base); err != nil {
+		t.Fatal(err)
+	}
+
+	if label, ok := reader.LabelFor("GigabitEthernet0/0"); !ok || label != "0" {
+		t.Fatalf("initial LabelFor = %q, %v; want old label", label, ok)
+	}
+
+	if err := reader.RefreshIfDue(context.Background(), base.Add(PortLabelReadInterval)); err != nil {
+		t.Fatal(err)
+	}
+
+	if label, ok := reader.LabelFor("GigabitEthernet0/0"); !ok || label != "WAN" {
+		t.Fatalf("refreshed LabelFor = %q, %v; want new label", label, ok)
+	}
+
+	if requestCount != 2 {
+		t.Fatalf("refresh requests = %d, want 2", requestCount)
+	}
+}
+
+func TestPortLabelReaderMapsLinuxNamesToDescriptionsAndCleansThem(t *testing.T) {
+	description := strings.Repeat("界", 159) + "x\u202e\ny"
+	body, err := json.Marshal(map[string]any{"interfaces": []any{
+		map[string]any{"id": "GigabitEthernet1", "type": "Interface", "description": description},
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	reader := NewPortLabelReader(func(context.Context, proxy.Request) (proxy.Response, error) {
+		return proxy.Response{Status: http.StatusOK, Body: body}, nil
+	}, "controller")
+
+	if err := reader.Refresh(context.Background(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	reader.RememberSystemName("ppp0", "GigabitEthernet1")
+
+	for _, interfaceName := range []string{"GigabitEthernet1", "ppp0"} {
+		label, found := reader.WANLabelFor(interfaceName)
+
+		if !found || label != strings.Repeat("界", 159)+"x" {
+			t.Errorf("WANLabelFor(%q) = %q, %v; want cleaned description", interfaceName, label, found)
+		}
+	}
+
+	if _, found := reader.WANLabelFor("eth3"); found {
+		t.Fatal("unknown Linux name resolved to a WAN description")
+	}
+}
+
+func TestPortLabelReaderKeepsNewestBoundedSystemNamePairs(t *testing.T) {
+	reader := NewPortLabelReader(nil, "controller")
+	reader.loaded = true
+	reader.table = PortLabelTable{descriptions: map[string]string{"id-1": "one", "id-2": "two"}}
+
+	reader.RememberSystemName("ppp0", "id-1")
+	reader.RememberSystemName("ppp0", "id-2")
+
+	if label, found := reader.WANLabelFor("ppp0"); !found || label != "two" {
+		t.Fatalf("newest pair label = %q, %v; want two", label, found)
+	}
+
+	reader.Reset()
+
+	if _, found := reader.WANLabelFor("ppp0"); found {
+		t.Fatal("WAN label survived the background-session reset")
+	}
+
+	reader.loaded = true
+	reader.table = PortLabelTable{descriptions: map[string]string{"id-1": "one", "id-2": "two"}}
+
+	if label, found := reader.WANLabelFor("ppp0"); !found || label != "two" {
+		t.Fatalf("WAN label after device-table reload = %q, %v; want retained hook mapping to two", label, found)
+	}
+
+	for index := 0; index < maxInterfacePairs; index++ {
+		reader.RememberSystemName(fmt.Sprintf("if-%d", index), "id-1")
+	}
+
+	reader.RememberSystemName("last", "id-2")
+
+	if _, found := reader.WANLabelFor("ppp0"); found {
+		t.Fatal("oldest system-name pair stayed after the table bound")
 	}
 }
 

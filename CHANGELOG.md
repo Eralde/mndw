@@ -158,6 +158,11 @@ A part with nothing in it is left out.
   message has a level (`info`, `warning`, `error`), a text of up to 240 characters and optional translations; mndw adds
   the plugin's name and accepts 10 messages a minute from one plugin. The format is in
   `contracts/events/BACKEND_SOCKET.md`.
+- Events say more, so a plugin does not have to ask the device. Every new field is optional. `wan.*` and `plugin.*`
+  have a `label`, the name a person knows. `mws.extender_connected` has `down_ms`, how long the extender was away, and
+  `rebooted`; `mws.extender_disconnected` has `reason: "restart"` when the extender was told to restart. `storage.low`
+  has `total_bytes`, and the new `storage.ok` comes when there is enough space again. `daemon.started` now comes
+  before the plugins' background processes start, so a plugin finds it in the history.
 - mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
   Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
   See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how

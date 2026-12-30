@@ -45,6 +45,7 @@ const CATEGORY_BY_TOPIC: Readonly<Record<EventTopic, EventCategory>> = {
   'daemon.stopping': 'mndw',
   'daemon.updated': 'mndw',
   'storage.low': 'storage',
+  'storage.ok': 'storage',
   'telemetry.gathering_changed': 'mndw',
 };
 

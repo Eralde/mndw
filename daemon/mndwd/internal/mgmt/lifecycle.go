@@ -451,6 +451,8 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 
 	defer h.nameLocks.unlock(name)
 
+	label := h.eventLabel(name)
+
 	removalTracker, tracksRemoval := h.pluginSource.(interface {
 		BeginRemoval(string)
 		EndRemoval(string)
@@ -597,12 +599,15 @@ func (h *pluginsAPI) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Close the removed plugin's event socket before publishing its removal. A process left behind after deletion
+	// must not be able to append a notice after plugin.removed.
+	h.reconcileEventSockets()
+
 	h.events.publish("plugin.removed", func(publisher ManagementEventPublisher) error {
-		return publisher.PublishPluginRemoved(contractEvents.PluginRemovedPayload{Name: name})
+		return publisher.PublishPluginRemoved(contractEvents.PluginRemovedPayload{Name: name, Label: &label})
 	})
 
 	h.logger.Info("plugin deleted", "plugin", name, "cleanup", cleanup)
-	h.reconcileEventSockets()
 
 	answer := map[string]any{
 		"ok": true, "dataKept": dataKept || req.KeepData, "cleanup": cleanup, "packages": packageResults,

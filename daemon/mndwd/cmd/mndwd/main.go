@@ -286,16 +286,17 @@ func run(cfg Config) (err error) {
 // components is the fully-wired daemon. Close releases everything assemble
 // started, newest first.
 type components struct {
-	handler        http.Handler
-	reg            *registry.Registry
-	runtime        *backend.Runtime
-	gateway        *backend.Gateway
-	telemetry      *telemetry.Capability
-	events         *eventLifecycle
-	eventSockets   *pluginEventSockets
-	clientLinks    *clientLinksAssembly
-	recoverUpdates func()
-	cleanup        cleanupStack
+	handler           http.Handler
+	reg               *registry.Registry
+	runtime           *backend.Runtime
+	gateway           *backend.Gateway
+	telemetry         *telemetry.Capability
+	events            *eventLifecycle
+	eventSockets      *pluginEventSockets
+	clientLinks       *clientLinksAssembly
+	reconcileBackends func(context.Context)
+	recoverUpdates    func()
+	cleanup           cleanupStack
 }
 
 // start reconciles the backends and starts the event stream, once, after the
@@ -308,12 +309,18 @@ func (c *components) start(ctx context.Context) error {
 		c.recoverUpdates()
 	}
 
-	// The event sockets exist before the backends start, so a service that connects at once finds its socket.
+	// Sockets must exist before a session producer can wake backend reconciliation.
 	c.eventSockets.ReconcileEventSockets()
-	reconcileBackendList(ctx, c.runtime, c.reg)
+
+	// Startup facts precede session and storage producers, which in turn precede the explicit backend reconciliation.
+	if err := c.events.Start(ctx); err != nil {
+		return err
+	}
+
+	c.reconcileBackends(ctx)
 	c.clientLinks.start(ctx)
 
-	return c.events.Start(ctx)
+	return nil
 }
 
 // Close closes the event sockets (their subscribers get close code 1001), then stops events, telemetry, the
@@ -559,8 +566,9 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 	activationGates := backend.NewActivationGateRegistry()
 	deviceFacts := newDeviceFacts(cfg, logger, activationGates, lifetime)
 	runtimeConfig := daemonBackendRuntimeConfig(cfg, os.Getenv, hostExecutablePath, activationGates, logger, lifetime)
+	backendEvents := newBackendLifecyclePublisher(internalPublisher, reg)
 	runtimeConfig.OnLifecycle = func(event backend.LifecycleEvent) {
-		publishBackendLifecycleEvent(internalPublisher, event)
+		backendEvents.Publish(event)
 	}
 	runtime := backend.NewRuntime(runtimeConfig)
 
@@ -690,13 +698,16 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 			httpx.ContentSecurityPolicyHandler(httpx.NoCORSHandler(httpx.LogMiddleware(logger, routed)), cfg.CSP),
 			httpx.JSONBodyTimeout,
 		),
-		reg:            reg,
-		runtime:        runtime,
-		gateway:        gateway,
-		telemetry:      access.telemetry.capability,
-		events:         eventLife,
-		eventSockets:   eventSockets,
-		clientLinks:    access.clientLinks,
+		reg:          reg,
+		runtime:      runtime,
+		gateway:      gateway,
+		telemetry:    access.telemetry.capability,
+		events:       eventLife,
+		eventSockets: eventSockets,
+		clientLinks:  access.clientLinks,
+		reconcileBackends: func(ctx context.Context) {
+			reconcileBackendList(ctx, runtime, reg)
+		},
 		recoverUpdates: recoverUpdates,
 		cleanup:        cleanup,
 	}, startupErr

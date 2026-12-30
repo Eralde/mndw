@@ -300,6 +300,7 @@ func TestEncodePayloadMatchesDaemonInternalFixtures(t *testing.T) {
 		contractEvents.TopicDaemonStopping:            reflect.TypeOf(contractEvents.DaemonStoppingPayload{}),
 		contractEvents.TopicDaemonUpdated:             reflect.TypeOf(contractEvents.DaemonUpdatedPayload{}),
 		contractEvents.TopicStorageLow:                reflect.TypeOf(contractEvents.StorageLowPayload{}),
+		contractEvents.TopicStorageOk:                 reflect.TypeOf(contractEvents.StorageOkPayload{}),
 		contractEvents.TopicTelemetryGatheringChanged: reflect.TypeOf(contractEvents.TelemetryGatheringChangedPayload{}),
 	}
 

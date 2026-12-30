@@ -30,8 +30,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 
 	sort.Strings(files)
 
-	if len(files) != 53 {
-		t.Fatalf("valid event fixture count = %d, want 53", len(files))
+	if len(files) != 58 {
+		t.Fatalf("valid event fixture count = %d, want 58", len(files))
 	}
 
 	seenTopics := make(map[Topic]bool, len(files))
@@ -56,8 +56,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 		seenTopics[event.Topic] = true
 	}
 
-	if len(seenTopics) != 37 {
-		t.Fatalf("fixture topics = %d, want 37", len(seenTopics))
+	if len(seenTopics) != 38 {
+		t.Fatalf("fixture topics = %d, want 38", len(seenTopics))
 	}
 }
 
@@ -168,11 +168,12 @@ func TestPluginNoticeWorstCaseWithAllMndwTranslationsFitsPayloadLimit(t *testing
 
 func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 	type eventRuleFixture struct {
-		topic        string
-		source       Source
-		payloadField string
-		payloadValue string
-		missingField string
+		topic         string
+		source        Source
+		payloadField  string
+		payloadValue  string
+		missingField  string
+		negativeField string
 	}
 
 	fixtureRoot := filepath.Join("..", "..", "..", "contracts", "events", "fixtures", "invalid")
@@ -217,6 +218,15 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 		},
 		"plugin-stopped-failed-missing-error.json": {
 			topic: "plugin.stopped", source: SourceInternal, payloadField: "reason", payloadValue: "failed", missingField: "error",
+		},
+		"mws-extender-connected-negative-down-ms.json": {
+			topic: "mws.extender_connected", source: SourceInternal, negativeField: "down_ms",
+		},
+		"mws-extender-disconnected-unknown-reason.json": {
+			topic: "mws.extender_disconnected", source: SourceInternal, payloadField: "reason", payloadValue: "lost",
+		},
+		"storage-ok-negative-total.json": {
+			topic: "storage.ok", source: SourceInternal, negativeField: "total_bytes",
 		},
 	}
 	seenEventRuleFixtures := make(map[string]bool, len(eventRuleFixtures))
@@ -314,6 +324,14 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 				if rule.missingField != "" {
 					if _, present := payload[rule.missingField]; present {
 						t.Fatalf("has field %q", rule.missingField)
+					}
+				}
+
+				if rule.negativeField != "" {
+					value, ok := payload[rule.negativeField].(float64)
+
+					if !ok || value >= 0 {
+						t.Fatalf("payload %s = %v; want a negative invalid-fixture value", rule.negativeField, payload[rule.negativeField])
 					}
 				}
 			})

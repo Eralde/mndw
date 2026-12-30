@@ -19,9 +19,14 @@ type eventSocketSpy struct {
 	store  *state.Store
 	seen   []string
 	grants [][]string
+	order  *[]string
 }
 
 func (s *eventSocketSpy) ReconcileEventSockets() {
+	if s.order != nil {
+		*s.order = append(*s.order, "socket reconcile")
+	}
+
 	record, exists := s.store.Get("svc")
 
 	if exists {
@@ -45,6 +50,24 @@ func (s *eventSocketSpy) ReconcileEventSockets() {
 		s.seen = append(s.seen, "disabled "+record.Version)
 	default:
 		s.seen = append(s.seen, "enabled "+record.Version)
+	}
+}
+
+func TestPluginRemovedPublishesAfterEventSocketReconcile(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	handler, spy, post := newEventSocketHarness(t, runtime)
+	order := []string{}
+	spy.order = &order
+	handler.plugins.events.publisher = &failingManagementEventPublisher{
+		onRemoved: func() { order = append(order, "plugin.removed") },
+	}
+
+	if status := post("/api/mgmt/delete"); status != http.StatusOK {
+		t.Fatalf("delete status = %d, want %d", status, http.StatusOK)
+	}
+
+	if want := []string{"socket reconcile", "plugin.removed"}; !reflect.DeepEqual(order, want) {
+		t.Fatalf("delete order = %v, want %v", order, want)
 	}
 }
 

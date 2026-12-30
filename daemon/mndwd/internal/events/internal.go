@@ -60,6 +60,10 @@ func (p *InternalPublisher) PublishStorageLow(payload contractEvents.StorageLowP
 	return p.publishPayload(contractEvents.TopicStorageLow, payload)
 }
 
+func (p *InternalPublisher) PublishStorageOK(payload contractEvents.StorageOkPayload) error {
+	return p.publishPayload(contractEvents.TopicStorageOk, payload)
+}
+
 func (p *InternalPublisher) PublishTelemetryGatheringChanged(payload contractEvents.TelemetryGatheringChangedPayload) error {
 	return p.publishPayload(contractEvents.TopicTelemetryGatheringChanged, payload)
 }

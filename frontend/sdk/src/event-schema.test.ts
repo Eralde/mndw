@@ -51,8 +51,8 @@ describe('event contract', () => {
     const fixtures = readEventFixtures('valid');
     const topics = eventFixtureTopics('valid');
 
-    expect(fixtures).toHaveLength(53);
-    expect(topics.size).toBe(37);
+    expect(fixtures).toHaveLength(58);
+    expect(topics.size).toBe(38);
 
     for (const fixture of fixtures) {
       expect(eventSchema.parse(fixture)).toEqual(fixture);

@@ -612,15 +612,20 @@ func (h *pluginsAPI) applyUpdate(candidate *updatePlan) *httpx.APIError {
 
 	h.events.publish("plugin.installed", func(publisher ManagementEventPublisher) error {
 		previousVersion := plan.previous.ActiveVersion
+		label := h.eventLabel(plan.name)
 
 		return publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{
-			Name: plan.name, Version: m.Version, PreviousVersion: &previousVersion,
+			Name: plan.name, Label: &label, Version: m.Version, PreviousVersion: &previousVersion,
 		})
 	})
 
 	if changes.NeedsApproval {
 		h.events.publish("plugin.approved", func(publisher ManagementEventPublisher) error {
-			return publisher.PublishPluginApproved(contractEvents.PluginApprovedPayload{Name: plan.name, Version: m.Version})
+			label := h.eventLabel(plan.name)
+
+			return publisher.PublishPluginApproved(contractEvents.PluginApprovedPayload{
+				Name: plan.name, Label: &label, Version: m.Version,
+			})
 		})
 	}
 

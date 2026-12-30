@@ -788,8 +788,10 @@ func TestApproveAppliesStagedUpdateAndPublishesApprovalConditionally(t *testing.
 			t.Fatalf("applied entry/events = %+v, %v", applied, publisher.calls)
 		}
 
-		if len(publisher.installed) != 1 || publisher.installed[0].PreviousVersion == nil || *publisher.installed[0].PreviousVersion != "1.0.0" || publisher.installed[0].Version != "2.0.0" {
-			t.Fatalf("installed update payloads = %#v, want 1.0.0 to 2.0.0", publisher.installed)
+		if len(publisher.installed) != 1 || publisher.installed[0].PreviousVersion == nil ||
+			*publisher.installed[0].PreviousVersion != "1.0.0" || publisher.installed[0].Version != "2.0.0" ||
+			publisher.installed[0].Label == nil || *publisher.installed[0].Label != "Service" {
+			t.Fatalf("installed update payloads = %#v, want Service from 1.0.0 to 2.0.0", publisher.installed)
 		}
 
 		record, _ := store.Get("svc")

@@ -2,6 +2,7 @@ package events
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,9 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
+
+	"mndwd/internal/rcisession/proxy"
 )
 
 type hookEventPublisher struct{ events []Event }
@@ -52,6 +56,60 @@ func TestHookHandlerPublishesLoopbackRequestAndRejectsTrailingJSON(t *testing.T)
 	if trailingRecorder.Code != 400 || len(publisher.events) != 1 {
 		t.Fatalf("trailing JSON response = %d, events = %d", trailingRecorder.Code, len(publisher.events))
 	}
+}
+
+func TestHookHandlerRefreshesWANDescriptionsWithoutWaitingForRCI(t *testing.T) {
+	refreshStarted := make(chan struct{})
+	releaseRefresh := make(chan struct{})
+	reader := NewPortLabelReader(func(context.Context, proxy.Request) (proxy.Response, error) {
+		select {
+		case <-refreshStarted:
+		default:
+			close(refreshStarted)
+			<-releaseRefresh
+		}
+
+		return proxy.Response{Status: http.StatusOK, Body: []byte(portLabelResponse)}, nil
+	}, "controller")
+
+	base := time.Now().Add(-PortLabelReadInterval)
+	reader.attempted = true
+	reader.lastAttempt = base
+	reader.table, _ = ParsePortLabels([]byte(portLabelResponse))
+	reader.loaded = true
+
+	normalizer := fixedNormalizer()
+
+	normalizer.SetPortLabelReader(reader)
+	normalizer.SetPortLabelRefreshContext(context.Background())
+
+	publisher := &hookEventPublisher{}
+	handler := NewHookHandler(publisher, normalizer)
+	request := httptest.NewRequest(http.MethodPost, "/_internal/hook", strings.NewReader(
+		`{"hook":"wan.d","action":"stop","payload":{"interface":"GigabitEthernet0/0"}}`,
+	))
+	request.RemoteAddr = "127.0.0.1:1234"
+	recorder := httptest.NewRecorder()
+
+	startedAt := time.Now()
+
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusNoContent || time.Since(startedAt) > 200*time.Millisecond {
+		t.Fatalf("WAN hook response = %d after %s; refresh must not delay it", recorder.Code, time.Since(startedAt))
+	}
+
+	select {
+	case <-refreshStarted:
+	case <-time.After(time.Second):
+		t.Fatal("WAN event did not schedule an interface refresh")
+	}
+
+	if len(publisher.events) != 1 || !strings.Contains(string(publisher.events[0].Payload), `"label":"WAN connection"`) {
+		t.Fatalf("published WAN event = %#v; want cached description", publisher.events)
+	}
+
+	close(releaseRefresh)
 }
 
 func TestHookHandlerMatchesContractGoldens(t *testing.T) {

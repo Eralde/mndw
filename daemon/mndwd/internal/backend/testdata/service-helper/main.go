@@ -10,15 +10,23 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
 	"strconv"
 	"syscall"
 	"time"
+
+	"github.com/coder/websocket"
 )
 
 func main() {
 	socketPath := os.Getenv("MNDW_BACKEND_SOCKET")
 	pluginID := os.Getenv("MNDW_PLUGIN_ID")
 	protocol, _ := strconv.Atoi(os.Getenv("MNDW_BACKEND_PROTOCOL"))
+
+	if pluginID == "event-history-check" {
+		captureStartupHistory(os.Getenv("MNDW_PLUGIN_DIR"), os.Getenv("MNDW_EVENTS_SOCKET"))
+	}
+
 	listener, err := net.Listen("unix", socketPath)
 	if err != nil {
 		panic(err)
@@ -78,6 +86,67 @@ func main() {
 
 	_ = child.Process.Signal(syscall.SIGTERM)
 	_, _ = child.Process.Wait()
+}
+
+func captureStartupHistory(pluginDir, eventsSocket string) {
+	if eventsSocket == "" {
+		panic("event history check has no event socket")
+	}
+
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", eventsSocket)
+		},
+	}
+
+	defer transport.CloseIdleConnections()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+
+	defer cancel()
+
+	connection, _, err := websocket.Dial(ctx, "http://events/ws/events", &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: transport},
+	})
+	if err != nil {
+		panic(fmt.Sprintf("dial startup event history: %v", err))
+	}
+
+	defer connection.Close(websocket.StatusNormalClosure, "")
+
+	write := func(value any) {
+		encoded, marshalErr := json.Marshal(value)
+
+		if marshalErr != nil {
+			panic(marshalErr)
+		}
+
+		if writeErr := connection.Write(ctx, websocket.MessageText, encoded); writeErr != nil {
+			panic(writeErr)
+		}
+	}
+	read := func() []byte {
+		_, message, readErr := connection.Read(ctx)
+
+		if readErr != nil {
+			panic(readErr)
+		}
+
+		return message
+	}
+
+	write(map[string]any{"type": "subscribe", "topics": []string{"daemon"}})
+
+	_ = read()
+
+	write(map[string]any{"type": "history", "id": 1, "last": 100, "topics": []string{"daemon"}})
+
+	history := read()
+
+	if err := os.WriteFile(filepath.Join(pluginDir, "startup-history.json"), history, 0o600); err != nil {
+		panic(err)
+	}
+
 }
 
 func writeJSON(writer http.ResponseWriter, status int, value any) {

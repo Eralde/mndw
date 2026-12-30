@@ -112,10 +112,18 @@ func (h *pluginsAPI) executeApprove(name string) (*manifest.Manifest, *httpx.API
 			h.reconcileEventSockets()
 
 			h.events.publish("plugin.installed", func(publisher ManagementEventPublisher) error {
-				return publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{Name: name, Version: m.Version})
+				label := h.eventLabel(name)
+
+				return publisher.PublishPluginInstalled(contractEvents.PluginInstalledPayload{
+					Name: name, Label: &label, Version: m.Version,
+				})
 			})
 			h.events.publish("plugin.approved", func(publisher ManagementEventPublisher) error {
-				return publisher.PublishPluginApproved(contractEvents.PluginApprovedPayload{Name: name, Version: m.Version})
+				label := h.eventLabel(name)
+
+				return publisher.PublishPluginApproved(contractEvents.PluginApprovedPayload{
+					Name: name, Label: &label, Version: m.Version,
+				})
 			})
 
 			return nil

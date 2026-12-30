@@ -91,18 +91,13 @@ const stringPayload = <T extends z.ZodRawShape>(shape: T) => {
   return z.object(shape).strict();
 };
 
-// Shared by every source of extender events. `link` is "wifi" or "wired" (kept a free string so a new link kind
-// does not break consumers); `name` is the member name when the source knows it; `iface` and `band` only describe a
-// Wi-Fi backhaul link.
-const mwsExtenderPayload = () => {
-  return stringPayload({
-    mac: nonEmptyString,
-    cid: nonEmptyString.optional(),
-    link: nonEmptyString.optional(),
-    name: nonEmptyString.optional(),
-    iface: nonEmptyString.optional(),
-    band: nonEmptyString.optional(),
-  });
+const extenderLinkFields = {
+  mac: nonEmptyString,
+  cid: nonEmptyString.optional(),
+  link: nonEmptyString.optional(),
+  name: nonEmptyString.optional(),
+  iface: nonEmptyString.optional(),
+  band: nonEmptyString.optional(),
 };
 
 export const eventSchema = z.union([
@@ -111,6 +106,7 @@ export const eventSchema = z.union([
     'hook',
     stringPayload({
       interface: nonEmptyString,
+      label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS).optional(),
       address: nonEmptyString,
       mask: nonEmptyString,
       gateway: nonEmptyString,
@@ -119,7 +115,8 @@ export const eventSchema = z.union([
   eventBranch(
     'wan.disconnected',
     'hook',
-    stringPayload({interface: nonEmptyString}),
+    stringPayload({interface: nonEmptyString,
+      label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS).optional()}),
   ),
   eventBranch(
     'net.ip_changed',
@@ -181,8 +178,23 @@ export const eventSchema = z.union([
       from_node_name: nonEmptyString.optional(),
     }),
   ),
-  eventBranch('mws.extender_connected', 'internal', mwsExtenderPayload()),
-  eventBranch('mws.extender_disconnected', 'internal', mwsExtenderPayload()),
+  eventBranch(
+    'mws.extender_connected',
+    'internal',
+    stringPayload({
+      ...extenderLinkFields,
+      down_ms: nonNegativeInteger.optional(),
+      rebooted: z.boolean().optional(),
+    }),
+  ),
+  eventBranch(
+    'mws.extender_disconnected',
+    'internal',
+    stringPayload({
+      ...extenderLinkFields,
+      reason: z.literal('restart').optional(),
+    }),
+  ),
   eventBranch(
     'mws.session_up',
     'internal',
@@ -317,16 +329,25 @@ export const eventSchema = z.union([
     'internal',
     stringPayload({
       name: nonEmptyString,
+      label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS).optional(),
       version: nonEmptyString,
       previous_version: nonEmptyString.optional(),
     }),
   ),
-  eventBranch('plugin.removed', 'internal', stringPayload({name: nonEmptyString})),
+  eventBranch(
+    'plugin.removed',
+    'internal',
+    stringPayload({
+      name: nonEmptyString,
+      label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS).optional(),
+    }),
+  ),
   eventBranch(
     'plugin.approved',
     'internal',
     stringPayload({
       name: nonEmptyString,
+      label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS).optional(),
       version: nonEmptyString,
     }),
   ),
@@ -343,12 +364,20 @@ export const eventSchema = z.union([
       texts: pluginNoticeTextsSchema.optional(),
     }),
   ),
-  eventBranch('plugin.started', 'internal', stringPayload({name: nonEmptyString})),
+  eventBranch(
+    'plugin.started',
+    'internal',
+    stringPayload({
+      name: nonEmptyString,
+      label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS).optional(),
+    }),
+  ),
   eventBranch(
     'plugin.stopped',
     'internal',
     z.object({
       name: nonEmptyString,
+      label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS).optional(),
       reason: z.enum(['reconciled', 'removed', 'disabled', 'restarted', 'updated', 'shutdown', 'failed']),
       error: nonEmptyString.describe('what ended the last try').optional(),
     }).strict()
@@ -376,6 +405,16 @@ export const eventSchema = z.union([
       path: z.literal('/opt'),
       available_bytes: nonNegativeInteger,
       threshold_bytes: nonNegativeInteger,
+      total_bytes: nonNegativeInteger.optional(),
+    }).strict(),
+  ),
+  eventBranch(
+    'storage.ok',
+    'internal',
+    z.object({
+      path: z.literal('/opt'),
+      available_bytes: nonNegativeInteger,
+      total_bytes: nonNegativeInteger.optional(),
     }).strict(),
   ),
   eventBranch('telemetry.gathering_changed', 'internal', z.object({enabled: z.boolean()}).strict()),

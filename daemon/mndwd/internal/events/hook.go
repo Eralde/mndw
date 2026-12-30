@@ -7,6 +7,9 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"time"
+
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 type Publisher interface {
@@ -73,6 +76,12 @@ func NewHookHandler(publisher Publisher, normalizer *Normalizer) http.Handler {
 		}
 
 		publisher.Publish(event)
+
+		if event.Topic == contractEvents.TopicNetIPChanged || event.Topic == contractEvents.TopicWanConnected ||
+			event.Topic == contractEvents.TopicWanDisconnected {
+			normalizer.RefreshPortLabelsIfDue(time.Now())
+		}
+
 		writer.WriteHeader(http.StatusNoContent)
 	})
 }

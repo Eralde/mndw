@@ -681,7 +681,7 @@ func TestTrackerQuickLeaveFlapsDoNotReconnectDeadNode(t *testing.T) {
 	}
 
 	assertTrackerEvents(t, h.events, []expectedTrackerEvent{
-		{contractEvents.TopicMWSExtenderDisconnected, trackerTestStart.Add(103 * time.Second)},
+		{contractEvents.TopicMWSExtenderDisconnected, trackerTestStart.Add(298 * time.Second)},
 	})
 }
 
@@ -822,6 +822,163 @@ func TestTrackerPayloadFields(t *testing.T) {
 	}
 }
 
+func TestTrackerExtenderFactsUseObservedClockAndExplicitRestartSignals(t *testing.T) {
+	h := newTrackerHarness()
+
+	h.members(h.at(0), knownTrackerMember("node-1", 100))
+
+	// Device log times are shifted from mndwd's observation times. The outage duration follows the tracker clock.
+	h.clock.Set(h.at(3 * time.Second))
+	h.add(h.tracker.ApplyBackhaul(BackhaulSignal{
+		MAC: trackerMAC("node-1"), Connected: false, At: h.at(time.Second),
+	}))
+	h.tick(h.at(93 * time.Second))
+	h.clock.Set(h.at(100 * time.Second))
+	h.add(h.tracker.ApplyBackhaul(BackhaulSignal{
+		MAC: trackerMAC("node-1"), Connected: true, At: h.at(98 * time.Second),
+	}))
+
+	connected := h.events[len(h.events)-1].Payload.(contractEvents.MWSExtenderConnectedPayload)
+
+	if connected.DownMs == nil || *connected.DownMs != int64(97*time.Second/time.Millisecond) {
+		t.Fatalf("down_ms = %v; want 97000 from first tracker observation", connected.DownMs)
+	}
+
+	if connected.Rebooted != nil {
+		t.Fatalf("rebooted = %v; no reboot was observed", connected.Rebooted)
+	}
+
+	h.session(h.at(101*time.Second), "node-1", "live", "dead", "restart")
+
+	disconnected := h.events[len(h.events)-1].Payload.(contractEvents.MWSExtenderDisconnectedPayload)
+
+	if disconnected.Reason == nil || *disconnected.Reason != "restart" {
+		t.Fatalf("restart disconnect reason = %v; want restart", disconnected.Reason)
+	}
+
+	member := knownTrackerMember("node-1", 1)
+
+	h.members(h.at(103*time.Second), member)
+
+	rebooted := h.events[len(h.events)-1].Payload.(contractEvents.MWSExtenderConnectedPayload)
+
+	if rebooted.Rebooted == nil || !*rebooted.Rebooted {
+		t.Fatalf("rebooted = %v; want proven uptime regression", rebooted.Rebooted)
+	}
+}
+
+func TestTrackerStartsDownDurationAgainAfterShortReturn(t *testing.T) {
+	h := newTrackerHarness()
+
+	h.members(h.at(0), knownTrackerMember("node-1", 100))
+	h.backhaul(h.at(10*time.Second), trackerMAC("node-1"), false)
+	h.backhaul(h.at(20*time.Second), trackerMAC("node-1"), true)
+	h.backhaul(h.at(30*time.Second), trackerMAC("node-1"), false)
+	h.tick(h.at(120 * time.Second))
+	h.backhaul(h.at(130*time.Second), trackerMAC("node-1"), true)
+
+	connected := h.events[len(h.events)-1].Payload.(contractEvents.MWSExtenderConnectedPayload)
+
+	if connected.DownMs == nil || *connected.DownMs != int64(100*time.Second/time.Millisecond) {
+		t.Fatalf("down_ms after second loss = %v; want 100000 from second leave", connected.DownMs)
+	}
+}
+
+func TestTrackerKeepsRestartReasonWhenMemberIsGoneFromList(t *testing.T) {
+	h := newTrackerHarness()
+
+	h.members(h.at(0), knownTrackerMember("node-1", 100))
+	h.session(h.at(10*time.Second), "node-1", "live", "dead", "restart")
+	h.members(h.at(11*time.Second), goneTrackerMember("node-1"))
+
+	var disconnected *contractEvents.MWSExtenderDisconnectedPayload
+
+	for _, event := range h.events {
+		if event.Topic == contractEvents.TopicMWSExtenderDisconnected {
+			payload := event.Payload.(contractEvents.MWSExtenderDisconnectedPayload)
+			disconnected = &payload
+		}
+	}
+
+	if disconnected == nil || disconnected.Reason == nil || *disconnected.Reason != "restart" {
+		t.Fatalf("disconnected payload = %#v; want restart reason after member disappears", disconnected)
+	}
+}
+
+func TestTrackerDoesNotInventReasonWhenGoneMemberAppearsInList(t *testing.T) {
+	h := newTrackerHarness()
+
+	h.members(h.at(0), knownTrackerMember("node-1", 100))
+	h.members(h.at(time.Second), goneTrackerMember("node-1"))
+
+	if len(h.events) != 1 || h.events[0].Topic != contractEvents.TopicMWSExtenderDisconnected {
+		t.Fatalf("events = %#v; want one extender disconnect", h.events)
+	}
+
+	disconnected := h.events[0].Payload.(contractEvents.MWSExtenderDisconnectedPayload)
+
+	if disconnected.Reason != nil {
+		t.Fatalf("disconnect reason = %q; absent member list gives no reason", *disconnected.Reason)
+	}
+}
+
+func TestTrackerOmitsNegativeDownDurationWhenObservationClockMovesBack(t *testing.T) {
+	h := newTrackerHarness()
+
+	h.members(h.at(0), knownTrackerMember("node-1", 100))
+	h.backhaul(h.at(10*time.Second), trackerMAC("node-1"), false)
+	h.tick(h.at(101 * time.Second))
+	h.clock.Set(h.at(5 * time.Second))
+	h.add(h.tracker.ApplyBackhaul(BackhaulSignal{
+		MAC: trackerMAC("node-1"), Connected: true, At: h.at(11 * time.Second),
+	}))
+
+	connected := h.events[len(h.events)-1].Payload.(contractEvents.MWSExtenderConnectedPayload)
+
+	if connected.DownMs != nil {
+		t.Fatalf("down_ms after backwards local observation = %d; want absent", *connected.DownMs)
+	}
+}
+
+func TestTrackerOmitsDownDurationForARebootSeenInOneObservation(t *testing.T) {
+	h := newTrackerHarness()
+
+	h.members(h.at(0), knownTrackerMember("node-1", 100))
+	h.members(h.at(2*time.Second), knownTrackerMember("node-1", 1))
+
+	if len(h.events) != 2 || h.events[0].Topic != contractEvents.TopicMWSExtenderDisconnected ||
+		h.events[1].Topic != contractEvents.TopicMWSExtenderConnected {
+		t.Fatalf("events = %#v; want inferred down/up", h.events)
+	}
+
+	connected := h.events[1].Payload.(contractEvents.MWSExtenderConnectedPayload)
+
+	if connected.Rebooted == nil || !*connected.Rebooted {
+		t.Fatalf("rebooted = %v; want proven uptime regression", connected.Rebooted)
+	}
+
+	if connected.DownMs != nil {
+		t.Fatalf("down_ms = %v; one-observation reboot has no known outage duration", connected.DownMs)
+	}
+}
+
+func TestTrackerOmitsDownDurationWhenItStartsDuringAnOutage(t *testing.T) {
+	h := newTrackerHarness()
+
+	h.members(h.at(0), goneTrackerMember("node-1"))
+	h.members(h.at(time.Second), knownTrackerMember("node-1", 1))
+
+	if len(h.events) != 1 || h.events[0].Topic != contractEvents.TopicMWSExtenderConnected {
+		t.Fatalf("events = %#v; want reconnect only", h.events)
+	}
+
+	connected := h.events[0].Payload.(contractEvents.MWSExtenderConnectedPayload)
+
+	if connected.DownMs != nil || connected.Rebooted != nil {
+		t.Fatalf("unknown outage facts = down_ms:%v rebooted:%v; want absent", connected.DownMs, connected.Rebooted)
+	}
+}
+
 func TestTrackerFailureAndReturnRules(t *testing.T) {
 	tests := []struct {
 		name string
@@ -839,7 +996,7 @@ func TestTrackerFailureAndReturnRules(t *testing.T) {
 				h.members(h.at(10*time.Second), knownTrackerMember("node-1", 5))
 			},
 			want: []expectedTrackerEvent{
-				{contractEvents.TopicMWSExtenderDisconnected, trackerTestStart.Add(time.Second)},
+				{contractEvents.TopicMWSExtenderDisconnected, trackerTestStart.Add(5 * time.Second)},
 				{contractEvents.TopicMWSExtenderConnected, trackerTestStart.Add(6 * time.Second)},
 			},
 		},

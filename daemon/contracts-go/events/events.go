@@ -50,6 +50,7 @@ const (
 	TopicDaemonStopping            Topic = "daemon.stopping"
 	TopicDaemonUpdated             Topic = "daemon.updated"
 	TopicStorageLow                Topic = "storage.low"
+	TopicStorageOk                 Topic = "storage.ok"
 	TopicTelemetryGatheringChanged Topic = "telemetry.gathering_changed"
 )
 
@@ -62,14 +63,16 @@ type Event struct {
 }
 
 type WanConnectedPayload struct {
-	Interface string `json:"interface"`
-	Address   string `json:"address"`
-	Mask      string `json:"mask"`
-	Gateway   string `json:"gateway"`
+	Interface string  `json:"interface"`
+	Label     *string `json:"label,omitempty"`
+	Address   string  `json:"address"`
+	Mask      string  `json:"mask"`
+	Gateway   string  `json:"gateway"`
 }
 
 type WanDisconnectedPayload struct {
-	Interface string `json:"interface"`
+	Interface string  `json:"interface"`
+	Label     *string `json:"label,omitempty"`
 }
 
 type NetIPChangedPayload struct {
@@ -121,21 +124,24 @@ type WifiClientMovePayload struct {
 }
 
 type MWSExtenderConnectedPayload struct {
-	MAC   string  `json:"mac"`
-	Cid   *string `json:"cid,omitempty"`
-	Link  *string `json:"link,omitempty"`
-	Name  *string `json:"name,omitempty"`
-	Iface *string `json:"iface,omitempty"`
-	Band  *string `json:"band,omitempty"`
+	MAC      string  `json:"mac"`
+	Cid      *string `json:"cid,omitempty"`
+	Link     *string `json:"link,omitempty"`
+	Name     *string `json:"name,omitempty"`
+	Iface    *string `json:"iface,omitempty"`
+	Band     *string `json:"band,omitempty"`
+	DownMs   *int64  `json:"down_ms,omitempty"`
+	Rebooted *bool   `json:"rebooted,omitempty"`
 }
 
 type MWSExtenderDisconnectedPayload struct {
-	MAC   string  `json:"mac"`
-	Cid   *string `json:"cid,omitempty"`
-	Link  *string `json:"link,omitempty"`
-	Name  *string `json:"name,omitempty"`
-	Iface *string `json:"iface,omitempty"`
-	Band  *string `json:"band,omitempty"`
+	MAC    string  `json:"mac"`
+	Cid    *string `json:"cid,omitempty"`
+	Link   *string `json:"link,omitempty"`
+	Name   *string `json:"name,omitempty"`
+	Iface  *string `json:"iface,omitempty"`
+	Band   *string `json:"band,omitempty"`
+	Reason *string `json:"reason,omitempty"`
 }
 
 type MWSSessionUpPayload struct {
@@ -233,17 +239,20 @@ type FirmwareAvailablePayload struct {
 
 type PluginInstalledPayload struct {
 	Name            string  `json:"name"`
+	Label           *string `json:"label,omitempty"`
 	Version         string  `json:"version"`
 	PreviousVersion *string `json:"previous_version,omitempty"`
 }
 
 type PluginRemovedPayload struct {
-	Name string `json:"name"`
+	Name  string  `json:"name"`
+	Label *string `json:"label,omitempty"`
 }
 
 type PluginApprovedPayload struct {
-	Name    string `json:"name"`
-	Version string `json:"version"`
+	Name    string  `json:"name"`
+	Label   *string `json:"label,omitempty"`
+	Version string  `json:"version"`
 }
 
 type PluginNoticePayload struct {
@@ -256,11 +265,13 @@ type PluginNoticePayload struct {
 }
 
 type PluginStartedPayload struct {
-	Name string `json:"name"`
+	Name  string  `json:"name"`
+	Label *string `json:"label,omitempty"`
 }
 
 type PluginStoppedPayload struct {
 	Name   string  `json:"name"`
+	Label  *string `json:"label,omitempty"`
 	Reason string  `json:"reason"`
 	Error  *string `json:"error,omitempty"`
 }
@@ -283,6 +294,13 @@ type StorageLowPayload struct {
 	Path           string `json:"path"`
 	AvailableBytes int64  `json:"available_bytes"`
 	ThresholdBytes int64  `json:"threshold_bytes"`
+	TotalBytes     *int64 `json:"total_bytes,omitempty"`
+}
+
+type StorageOkPayload struct {
+	Path           string `json:"path"`
+	AvailableBytes int64  `json:"available_bytes"`
+	TotalBytes     *int64 `json:"total_bytes,omitempty"`
 }
 
 type TelemetryGatheringChangedPayload struct {

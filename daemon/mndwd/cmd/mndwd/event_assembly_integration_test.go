@@ -14,8 +14,11 @@ import (
 
 	"github.com/coder/websocket"
 	"mndwd/internal/authz"
+	"mndwd/internal/backend"
+	"mndwd/internal/events"
 	"mndwd/internal/httpx"
 	"mndwd/internal/palette"
+	"mndwd/internal/rcisession/coordinator"
 	"mndwd/internal/state"
 )
 
@@ -157,5 +160,136 @@ func TestEventAssemblyPublishesHookAndInternalEvents(t *testing.T) {
 
 	if hook.Type != "event" || hook.Event.Topic != "wan.connected" {
 		t.Fatalf("hook event = %#v", hook)
+	}
+}
+
+func TestBackendStartingWithDaemonReadsStartupFactsFromHistory(t *testing.T) {
+	cfg := frontDoorTestConfig(t, "", "http://127.0.0.1:80")
+	cfg.PluginRuntimeRoot = shortTempDir(t)
+	pluginName := "event-history-check"
+	pluginDir := filepath.Join(cfg.UserPluginsDir, pluginName)
+	backendDir := filepath.Join(pluginDir, "backend")
+
+	if err := os.MkdirAll(backendDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	buildActivationServiceHelper(t, filepath.Join(backendDir, "server"))
+
+	store, err := state.Open(cfg.StateFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	manifest := `{"manifestVersion":1,"name":"event-history-check","version":"1.0.0","type":"page","label":"History check","entry":"index.js","route":"/history-check","capabilities":["events:*"],"backend":{"kind":"service","protocolVersion":1,"command":"backend/server","routes":[{"id":"status","transport":"http","method":"GET","path":"status"}]}}`
+
+	if err := store.Mutate(func(st *state.State) error {
+		st.Plugins[pluginName] = &state.Plugin{
+			Name: pluginName, Source: state.SourceUpload, Approval: state.ApprovalApproved, Enabled: true,
+			Manifest: []byte(manifest),
+		}
+
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.MkdirAll(cfg.SelfUpdateStateDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(filepath.Join(cfg.SelfUpdateStateDir, "self-update.completed"),
+		[]byte(`{"operation":"update","previousVersion":"1.0.0","targetVersion":"1.0.1"}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	paletteStore, err := palette.Open(cfg.PaletteFile())
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	verifier := authz.New(cfg.DeviceURL, cfg.Dev, logger, authz.Options{})
+	components, err := assemble(cfg, store, paletteStore, verifier, logger, context.Background())
+	if err != nil {
+		t.Fatalf("assemble: %v", err)
+	}
+
+	t.Cleanup(func() { _ = components.Close(context.Background()) })
+
+	startSession := components.events.startSession
+
+	if startSession == nil {
+		t.Fatal("event lifecycle has no session producer")
+	}
+
+	startupReady := false
+	checkStartupFacts := func(stage string) {
+		filter, filterErr := events.ParseTopicFilter([]string{"daemon"})
+
+		if filterErr != nil {
+			t.Fatal(filterErr)
+		}
+
+		facts, snapshotErr := components.events.bus.Snapshot("", filter)
+
+		if snapshotErr != nil {
+			t.Fatal(snapshotErr)
+		}
+
+		if len(facts) != 2 || string(facts[0].Topic) != "daemon.updated" || string(facts[1].Topic) != "daemon.started" {
+			t.Fatalf("daemon facts at %s = %#v; want updated then started", stage, facts)
+		}
+	}
+
+	components.events.startSession = func(onEnumeration func(coordinator.EnumerationResult)) {
+		socketPath := filepath.Join(cfg.PluginRuntimeRoot, pluginName, "events.sock")
+
+		if info, statErr := os.Lstat(socketPath); statErr != nil || info.Mode()&os.ModeSocket == 0 {
+			t.Fatalf("event socket before session producer = %v, %v; want socket", info, statErr)
+		}
+
+		checkStartupFacts("session producer start")
+
+		startupReady = true
+
+		startSession(onEnumeration)
+	}
+
+	reconcileBackends := components.reconcileBackends
+	components.reconcileBackends = func(ctx context.Context) {
+		checkStartupFacts("backend reconciliation")
+		reconcileBackends(ctx)
+	}
+
+	if err := components.start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+
+	if !startupReady {
+		t.Fatal("session producer did not observe startup facts and event socket")
+	}
+
+	waitForRuntimeState(t, components.runtime, pluginName, backend.StateReady)
+
+	historyBytes, err := os.ReadFile(filepath.Join(pluginDir, "startup-history.json"))
+	if err != nil {
+		t.Fatalf("backend history response: %v", err)
+	}
+
+	var history struct {
+		Type   string `json:"type"`
+		Events []struct {
+			Topic string `json:"topic"`
+		} `json:"events"`
+	}
+
+	if err := json.Unmarshal(historyBytes, &history); err != nil {
+		t.Fatalf("decode backend history: %v", err)
+	}
+
+	if history.Type != "history" || len(history.Events) < 2 || history.Events[0].Topic != "daemon.updated" ||
+		history.Events[1].Topic != "daemon.started" {
+		t.Fatalf("startup facts in backend history = %#v", history)
 	}
 }

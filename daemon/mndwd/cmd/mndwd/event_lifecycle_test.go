@@ -21,6 +21,7 @@ import (
 	"mndwd/internal/authz"
 	"mndwd/internal/backend"
 	"mndwd/internal/events"
+	"mndwd/internal/manifest"
 	"mndwd/internal/mwsevents"
 	"mndwd/internal/palette"
 	"mndwd/internal/registry"
@@ -277,7 +278,7 @@ func TestPublishBackendFailureEventCarriesLastExit(t *testing.T) {
 	normalizer := events.NewNormalizer(time.Now, nil)
 	publisher := events.NewInternalPublisher(bus, normalizer)
 
-	publishBackendLifecycleEvent(publisher, backend.LifecycleEvent{
+	newBackendLifecyclePublisher(publisher, nil).Publish(backend.LifecycleEvent{
 		Plugin: "demo", State: backend.LifecycleStopped, Reason: backend.LifecycleReasonFailed, Error: "exit status 1",
 	})
 
@@ -301,8 +302,65 @@ func TestPublishBackendFailureEventCarriesLastExit(t *testing.T) {
 		t.Fatalf("decode plugin.stopped payload: %v", err)
 	}
 
-	if payload.Reason != "failed" || payload.Error == nil || *payload.Error != "exit status 1" {
+	if payload.Reason != "failed" || payload.Error == nil || *payload.Error != "exit status 1" ||
+		payload.Label == nil || *payload.Label != "demo" {
 		t.Fatalf("plugin.stopped payload = %+v, want failed and last exit", payload)
+	}
+}
+
+type lifecycleTestResolver struct {
+	plugin  *registry.Plugin
+	present bool
+}
+
+func (r *lifecycleTestResolver) Resolve(string) (*registry.Plugin, bool) {
+	return r.plugin, r.present
+}
+
+func TestBackendLifecycleEventsKeepTheManifestLabelAfterRemoval(t *testing.T) {
+	bus := events.NewBus()
+	normalizer := events.NewNormalizer(time.Now, nil)
+	publisher := events.NewInternalPublisher(bus, normalizer)
+	resolver := &lifecycleTestResolver{
+		plugin: &registry.Plugin{Dir: t.TempDir(), Manifest: &manifest.Manifest{Label: "History check"}}, present: true,
+	}
+	backendEvents := newBackendLifecyclePublisher(publisher, resolver)
+
+	backendEvents.Publish(backend.LifecycleEvent{Plugin: "event-history-check", State: backend.LifecycleStarted})
+
+	resolver.present = false
+
+	backendEvents.Publish(backend.LifecycleEvent{
+		Plugin: "event-history-check", State: backend.LifecycleStopped, Reason: backend.LifecycleReasonRemoved,
+	})
+
+	filter, err := events.ParseTopicFilter([]string{"plugin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	snapshot, err := bus.Snapshot("", filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(snapshot) != 2 || snapshot[0].Topic != contractEvents.TopicPluginStarted ||
+		snapshot[1].Topic != contractEvents.TopicPluginStopped {
+		t.Fatalf("plugin lifecycle events = %#v; want started then stopped", snapshot)
+	}
+
+	for _, event := range snapshot {
+		var payload struct {
+			Label string `json:"label"`
+		}
+
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+
+		if payload.Label != "History check" {
+			t.Errorf("%s label = %q; want manifest label", event.Topic, payload.Label)
+		}
 	}
 }
 

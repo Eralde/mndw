@@ -44,24 +44,26 @@ type mwsTestExtender struct {
 	next           int
 }
 type mwsTestDevice struct {
-	mu        sync.Mutex
-	start     time.Time
-	reqs      []mwsTestRequest
-	exts      []*mwsTestExtender
-	log       map[int]string
-	next      int
-	mwsLog    map[int]string
-	mwsNext   int
-	mwsCursor int
-	failMWS   bool
-	cursor    map[string]int
-	latency   time.Duration
-	extLat    time.Duration
-	factLat   time.Duration
-	hook      func(host, method, path string) (int, time.Duration)
-	listFail  bool
-	zone      string
-	plain     bool
+	mu            sync.Mutex
+	start         time.Time
+	reqs          []mwsTestRequest
+	exts          []*mwsTestExtender
+	log           map[int]string
+	next          int
+	mwsLog        map[int]string
+	mwsNext       int
+	mwsCursor     int
+	failMWS       bool
+	cursor        map[string]int
+	latency       time.Duration
+	extLat        time.Duration
+	factLat       time.Duration
+	hook          func(host, method, path string) (int, time.Duration)
+	listFail      bool
+	zone          string
+	plain         bool
+	interfaceRead chan struct{}
+	interfaceOnce sync.Once
 }
 
 func (d *mwsTestDevice) down(index int) {
@@ -267,6 +269,12 @@ func (d *mwsTestDevice) RoundTrip(r *http.Request) (*http.Response, error) {
 			}
 		case strings.HasSuffix(path, "show/interface"):
 			out = d.interfaceJSON(host)
+
+			d.interfaceOnce.Do(func() {
+				if d.interfaceRead != nil {
+					close(d.interfaceRead)
+				}
+			})
 		case strings.HasSuffix(path, "show/mws/log"):
 			if r.Method != "DELETE" && d.failMWS {
 				code = http.StatusInternalServerError
@@ -333,7 +341,7 @@ func (d *mwsTestDevice) mwsJSON(method string) string {
 }
 func (d *mwsTestDevice) interfaceJSON(host string) string {
 	if host == "ctrl.test" {
-		return `{"interfaces":[{"id":"GigabitEthernet0/0","type":"Port","label":"1"},{"id":"WifiMaster1/AccessPoint0","type":"AccessPoint","mac":"02:10:00:00:00:ff"}]}`
+		return `{"interfaces":[{"id":"GigabitEthernet0/0","type":"Port","label":"1","description":"Broadband connection"},{"id":"WifiMaster1/AccessPoint0","type":"AccessPoint","mac":"02:10:00:00:00:ff"}]}`
 	}
 
 	for index, member := range d.exts {
@@ -506,6 +514,64 @@ func newMWSTestRig(t *testing.T, dev *mwsTestDevice, mode rcisession.AuthMode, k
 	r.life.snapshotMembers = r.co.SnapshotMembers
 
 	return r
+}
+
+func TestEventLifecycleLoadsWANDescriptionsAtSessionStart(t *testing.T) {
+	device := newMWSTestDevice(0)
+	rig := newMWSTestRig(t, device, rcisession.AuthModeToken, true, true)
+
+	defer rig.close()
+
+	rig.start(t)
+
+	_, err := rig.life.normalizer.NormalizeHook(events.HookRequest{
+		Hook: "ifipchanged.d",
+		Payload: map[string]any{
+			"interface": "GigabitEthernet0/0", "systemName": "ppp0", "address": "192.0.2.1",
+			"mask": "255.255.255.0", "link": "up", "connected": true,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	deadline := time.NewTimer(2 * time.Second)
+
+	defer deadline.Stop()
+
+	ticker := time.NewTicker(time.Millisecond)
+
+	defer ticker.Stop()
+
+	for {
+		event, normalizeErr := rig.life.normalizer.NormalizeHook(events.HookRequest{
+			Hook: "wan.d", Action: "stop", Payload: map[string]any{"interface": "ppp0"},
+		})
+
+		if normalizeErr != nil {
+			t.Fatal(normalizeErr)
+		}
+
+		var payload contractEvents.WanDisconnectedPayload
+
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+
+		if payload.Label != nil {
+			if *payload.Label != "Broadband connection" {
+				t.Fatalf("WAN label = %q; want connection description loaded by lifecycle", *payload.Label)
+			}
+
+			return
+		}
+
+		select {
+		case <-ticker.C:
+		case <-deadline.C:
+			t.Fatal("WAN connection label did not become available after the interface request")
+		}
+	}
 }
 func (r *mwsTestRig) start(t *testing.T) {
 	if err := r.life.Start(context.Background()); err != nil {

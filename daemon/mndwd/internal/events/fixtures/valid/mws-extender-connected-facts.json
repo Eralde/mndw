@@ -1,0 +1,1 @@
+{"id":"01J5KZ0000000000000000005D","ts":1725552000123,"topic":"mws.extender_connected","source":"internal","payload":{"mac":"aa:bb:cc:dd:ee:ff","down_ms":7000,"rebooted":true}}

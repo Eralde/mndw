@@ -24,14 +24,27 @@ func TestStorageMonitorThresholdTransitions(t *testing.T) {
 	defer subscription.Cancel()
 
 	available := StorageLowThreshold - 1
+	total := uint64(64 * 1024 * 1024)
 	normalizer := NewNormalizer(func() time.Time { return time.UnixMilli(1) }, func(time.Time) string { return "01J5KZ00000000000000000000" })
-	monitor := NewStorageMonitor("/opt", func(string) (uint64, error) { return available, nil }, NewInternalPublisher(bus, normalizer), eventsTestLogger())
+	monitor := NewStorageMonitor("/opt", func(string) (uint64, uint64, error) { return available, total, nil }, NewInternalPublisher(bus, normalizer), eventsTestLogger())
 
 	monitor.Check()
 	monitor.Check()
 
-	if event := receiveStorageEvent(t, subscription.Events()); event.Topic != contractEvents.TopicStorageLow {
-		t.Fatalf("topic = %q", event.Topic)
+	low := receiveStorageEvent(t, subscription.Events())
+
+	if low.Topic != contractEvents.TopicStorageLow {
+		t.Fatalf("topic = %q", low.Topic)
+	}
+
+	var lowPayload contractEvents.StorageLowPayload
+
+	if err := json.Unmarshal(low.Payload, &lowPayload); err != nil {
+		t.Fatal(err)
+	}
+
+	if lowPayload.TotalBytes == nil || *lowPayload.TotalBytes != int64(total) {
+		t.Fatalf("storage.low total_bytes = %v; want %d", lowPayload.TotalBytes, total)
 	}
 
 	select {
@@ -41,6 +54,10 @@ func TestStorageMonitorThresholdTransitions(t *testing.T) {
 	}
 
 	available = StorageLowThreshold
+
+	monitor.Check()
+
+	available = StorageOKThreshold
 
 	monitor.Check()
 
@@ -54,9 +71,25 @@ func TestStorageMonitorThresholdTransitions(t *testing.T) {
 	default:
 	}
 
-	available = StorageLowThreshold + 1
+	available = StorageOKThreshold + 1
 
 	monitor.Check()
+
+	ok := receiveStorageEvent(t, subscription.Events())
+
+	if ok.Topic != contractEvents.TopicStorageOk {
+		t.Fatalf("recovery topic = %q, want %q", ok.Topic, contractEvents.TopicStorageOk)
+	}
+
+	var okPayload contractEvents.StorageOkPayload
+
+	if err := json.Unmarshal(ok.Payload, &okPayload); err != nil {
+		t.Fatal(err)
+	}
+
+	if okPayload.TotalBytes == nil || *okPayload.TotalBytes != int64(total) {
+		t.Fatalf("storage.ok total_bytes = %v; want %d", okPayload.TotalBytes, total)
+	}
 
 	available = StorageLowThreshold - 1
 
@@ -77,7 +110,7 @@ func TestStorageMonitorIgnoresFailedChecks(t *testing.T) {
 
 	defer subscription.Cancel()
 
-	monitor := NewStorageMonitor("/opt", func(string) (uint64, error) { return 0, errors.New("stat failed") }, nil, eventsTestLogger())
+	monitor := NewStorageMonitor("/opt", func(string) (uint64, uint64, error) { return 0, 0, errors.New("stat failed") }, nil, eventsTestLogger())
 
 	monitor.Check()
 
@@ -85,6 +118,52 @@ func TestStorageMonitorIgnoresFailedChecks(t *testing.T) {
 	case event := <-subscription.Events():
 		t.Fatalf("failed check published event = %#v", event)
 	default:
+	}
+}
+
+func TestStorageMonitorRestartUsesCurrentSpaceWithoutRememberingPriorLowState(t *testing.T) {
+	bus := NewBus()
+	filter, err := ParseTopicFilter([]string{"storage"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	subscription, err := bus.SubscribeHandle(filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer subscription.Cancel()
+
+	available := StorageLowThreshold - 1
+	normalizer := NewNormalizer(func() time.Time { return time.UnixMilli(1) }, func(time.Time) string {
+		return "01J5KZ00000000000000000000"
+	})
+	publisher := NewInternalPublisher(bus, normalizer)
+	firstProcess := NewStorageMonitor("/opt", func(string) (uint64, uint64, error) {
+		return available, 64 * 1024 * 1024, nil
+	}, publisher, eventsTestLogger())
+
+	firstProcess.Check()
+
+	if event := receiveStorageEvent(t, subscription.Events()); event.Topic != contractEvents.TopicStorageLow {
+		t.Fatalf("low startup topic = %q", event.Topic)
+	}
+
+	// A new monitor has no persisted low latch. Fine space and the hysteresis band emit no recovery event.
+	for _, value := range []uint64{StorageLowThreshold + 1, StorageOKThreshold + 1} {
+		available = value
+		afterRestart := NewStorageMonitor("/opt", func(string) (uint64, uint64, error) {
+			return available, 64 * 1024 * 1024, nil
+		}, publisher, eventsTestLogger())
+
+		afterRestart.Check()
+
+		select {
+		case event := <-subscription.Events():
+			t.Fatalf("startup with %d available bytes published %#v", value, event)
+		default:
+		}
 	}
 }
 

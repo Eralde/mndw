@@ -35,6 +35,68 @@ func TestLogPollerConfigConstructor(t *testing.T) {
 	}
 }
 
+func TestLogPollerNotifiesWhenBackgroundSessionDisappears(t *testing.T) {
+	process := newFakeLogProcess()
+
+	process.queue("start", processResult(map[string]RawLogRecord{}))
+
+	present := atomic.Bool{}
+
+	present.Store(true)
+
+	available := make(chan struct{}, 1)
+	unavailable := make(chan struct{}, 1)
+	wake := make(chan struct{}, 1)
+	poller := NewLogPoller(LogPollerConfig{
+		Source:         process,
+		Parser:         readerParser(),
+		Publisher:      &hookEventPublisher{},
+		SessionPresent: present.Load,
+		OnSessionAvailable: func(context.Context) {
+			available <- struct{}{}
+		},
+		OnSessionUnavailable: func() {
+			unavailable <- struct{}{}
+		},
+		Wake:   wake,
+		Logger: eventsTestLogger(),
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	go func() {
+		poller.Run(ctx)
+		close(done)
+	}()
+
+	select {
+	case <-available:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("log poller did not announce an available session")
+	}
+
+	present.Store(false)
+
+	wake <- struct{}{}
+
+	select {
+	case <-unavailable:
+	case <-time.After(time.Second):
+		cancel()
+		t.Fatal("log poller did not announce a missing session")
+	}
+
+	cancel()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("log poller did not stop")
+	}
+
+}
+
 type fakeLogProcessResult struct {
 	records            map[string]RawLogRecord
 	err                error
@@ -1027,7 +1089,7 @@ func TestLogPollerAppliesRequestTimeout(t *testing.T) {
 	}
 }
 
-func TestControllerLogPollerAddsOneShowInterfaceReadPerSession(t *testing.T) {
+func TestControllerLogPollerRefreshesLabelsWhenSessionBecomesAvailable(t *testing.T) {
 	requests := make(chan proxy.Request, 16)
 	checks := make(chan bool, 16)
 	present := atomic.Bool{}
@@ -1054,6 +1116,7 @@ func TestControllerLogPollerAddsOneShowInterfaceReadPerSession(t *testing.T) {
 
 	ticks := make(chan time.Time, 2)
 	wake := make(chan struct{}, 2)
+	accessStopped := make(chan struct{}, 1)
 	poller := NewLogPoller(LogPollerConfig{
 		Source: source,
 		Parser: parser,
@@ -1065,8 +1128,14 @@ func TestControllerLogPollerAddsOneShowInterfaceReadPerSession(t *testing.T) {
 
 			return value
 		},
-		OnSessionAvailable: func(context.Context) {
+		OnSessionAvailable: func(ctx context.Context) {
 			labels.Reset()
+			labels.RefreshIfDueAsync(ctx, time.Now())
+		},
+		OnSessionUnavailable: func() {
+			labels.Reset()
+
+			accessStopped <- struct{}{}
 		},
 		Logger: eventsTestLogger(),
 	})
@@ -1095,6 +1164,16 @@ func TestControllerLogPollerAddsOneShowInterfaceReadPerSession(t *testing.T) {
 	wake <- struct{}{}
 
 	waitForSessionValue(t, checks, false)
+
+	select {
+	case <-accessStopped:
+	case <-time.After(time.Second):
+		t.Fatal("interface table was not cleared after background access disappeared")
+	}
+
+	if labels.Loaded() {
+		t.Fatal("interface table stayed cached after background access disappeared")
+	}
 
 	if request := <-requests; request.Method != "DELETE" || request.Path != "rci/show/log" {
 		t.Fatalf("session-change cleanup request = %#v, want controller log DELETE", request)
@@ -1177,9 +1256,13 @@ func TestLogPollerContinuesWhilePortLabelReadIsInFlight(t *testing.T) {
 
 	ticks := make(chan time.Time, 1)
 	poller := NewLogPoller(LogPollerConfig{
-		Source: process,
-		Parser: parser,
-		Ticker: ticks,
+		Source:         process,
+		Parser:         parser,
+		Ticker:         ticks,
+		SessionPresent: func() bool { return true },
+		OnSessionAvailable: func(ctx context.Context) {
+			labels.RefreshIfDueAsync(ctx, time.Now())
+		},
 		Logger: eventsTestLogger(),
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1216,7 +1299,7 @@ func TestLogPollerContinuesWhilePortLabelReadIsInFlight(t *testing.T) {
 	}
 }
 
-func TestLogPollerWaitsForInFlightPortLabelReadOnStop(t *testing.T) {
+func TestLogPollerDoesNotWaitForInFlightSessionLabelReadOnStop(t *testing.T) {
 	process := newFakeLogProcess()
 	process.called = make(chan string, 2)
 
@@ -1250,8 +1333,12 @@ func TestLogPollerWaitsForInFlightPortLabelReadOnStop(t *testing.T) {
 	parser.SetPortLabelReader(labels)
 
 	poller := NewLogPoller(LogPollerConfig{
-		Source: process,
-		Parser: parser,
+		Source:         process,
+		Parser:         parser,
+		SessionPresent: func() bool { return true },
+		OnSessionAvailable: func(ctx context.Context) {
+			labels.RefreshIfDueAsync(ctx, time.Now())
+		},
 		Logger: eventsTestLogger(),
 	})
 	ctx, cancel := context.WithCancel(context.Background())
@@ -1283,30 +1370,20 @@ func TestLogPollerWaitsForInFlightPortLabelReadOnStop(t *testing.T) {
 
 	select {
 	case <-done:
-		t.Fatal("log poller returned while port label read was running")
-	case <-time.After(25 * time.Millisecond):
+	case <-time.After(time.Second):
+		t.Fatal("log poller waited for the independent port label read")
 	}
 
 	release()
-
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("log poller did not stop after port label read finished")
-	}
 
 	if labels.Loaded() {
 		t.Fatal("canceled port label read loaded a table")
 	}
 
-	if err := labels.lastReadError(); !errors.Is(err, context.Canceled) {
-		t.Fatalf("last read error = %v, want %v", err, context.Canceled)
-	}
-
 	select {
 	case <-readFinished:
-	default:
-		t.Fatal("port label read did not finish")
+	case <-time.After(time.Second):
+		t.Fatal("port label read did not finish after release")
 	}
 }
 

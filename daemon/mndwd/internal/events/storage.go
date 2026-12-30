@@ -10,10 +10,11 @@ import (
 
 const (
 	StorageLowThreshold  uint64 = 5 * 1024 * 1024
+	StorageOKThreshold   uint64 = 10 * 1024 * 1024
 	StorageCheckInterval        = 30 * time.Second
 )
 
-type StorageStatFunc func(path string) (availableBytes uint64, err error)
+type StorageStatFunc func(path string) (availableBytes uint64, totalBytes uint64, err error)
 type storageTicker interface {
 	C() <-chan time.Time
 	Stop()
@@ -60,7 +61,7 @@ type realStorageTicker struct{ *time.Ticker }
 func (t realStorageTicker) C() <-chan time.Time { return t.Ticker.C }
 
 func (m *StorageMonitor) Check() {
-	available, err := m.stat(m.path)
+	available, total, err := m.stat(m.path)
 	if err != nil {
 		m.logger.Warn("storage monitor statfs failed", "path", m.path, "error", err)
 
@@ -83,6 +84,7 @@ func (m *StorageMonitor) Check() {
 				Path:           "/opt",
 				AvailableBytes: int64(available),
 				ThresholdBytes: int64(StorageLowThreshold),
+				TotalBytes:     storageBytesPointer(total),
 			}); err != nil {
 				m.logger.Warn("storage.low publish failed", "error", err)
 			}
@@ -91,9 +93,25 @@ func (m *StorageMonitor) Check() {
 		return
 	}
 
-	if available > StorageLowThreshold {
+	if m.low && available > StorageOKThreshold {
 		m.low = false
+
+		if m.publisher != nil {
+			if err := m.publisher.PublishStorageOK(contractEvents.StorageOkPayload{
+				Path:           "/opt",
+				AvailableBytes: int64(available),
+				TotalBytes:     storageBytesPointer(total),
+			}); err != nil {
+				m.logger.Warn("storage.ok publish failed", "error", err)
+			}
+		}
 	}
+}
+
+func storageBytesPointer(value uint64) *int64 {
+	converted := int64(value)
+
+	return &converted
 }
 
 func (m *StorageMonitor) Run(ctx context.Context) {

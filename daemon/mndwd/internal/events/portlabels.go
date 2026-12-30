@@ -17,6 +17,7 @@ const (
 	PortLabelReadInterval = 10 * time.Second
 	PortLabelReadTimeout  = 5 * time.Second
 	PortEventWaitTimeout  = 30 * time.Second
+	maxInterfacePairs     = 128
 )
 
 type portLabelEntry struct {
@@ -24,15 +25,17 @@ type portLabelEntry struct {
 	label string
 }
 
-// PortLabelTable maps a logged interface id to its case label.
+// PortLabelTable stores port labels, interface descriptions, and access-point ids from one device response.
 type PortLabelTable struct {
 	byID         map[string]string
+	descriptions map[string]string
+	interfaceIDs map[string]struct{}
 	portIDs      map[string]struct{}
 	byParent     map[string][]portLabelEntry
 	accessPoints map[string]string
 }
 
-// ParsePortLabels parses the show interface response and requires at least one labeled port.
+// ParsePortLabels parses the show interface response and requires at least one label or description.
 func ParsePortLabels(body []byte) (PortLabelTable, error) {
 	var root any
 
@@ -41,14 +44,17 @@ func ParsePortLabels(body []byte) (PortLabelTable, error) {
 	}
 
 	byID := make(map[string]string)
+	descriptions := make(map[string]string)
+	interfaceIDs := make(map[string]struct{})
 	portIDs := make(map[string]struct{})
 	conflicts := make(map[string]bool)
+	descriptionConflicts := make(map[string]bool)
 	accessPoints := make(map[string]string)
 
-	collectPortLabels(root, byID, portIDs, conflicts, accessPoints)
+	collectPortLabels(root, byID, descriptions, interfaceIDs, portIDs, conflicts, descriptionConflicts, accessPoints)
 
-	if len(byID) == 0 {
-		return PortLabelTable{}, errors.New("show interface response has no labeled ports")
+	if len(byID) == 0 && len(descriptions) == 0 {
+		return PortLabelTable{}, errors.New("show interface response has no interface labels")
 	}
 
 	byParent := make(map[string][]portLabelEntry)
@@ -66,6 +72,8 @@ func ParsePortLabels(body []byte) (PortLabelTable, error) {
 
 	return PortLabelTable{
 		byID:         byID,
+		descriptions: descriptions,
+		interfaceIDs: interfaceIDs,
 		portIDs:      portIDs,
 		byParent:     byParent,
 		accessPoints: accessPoints,
@@ -75,22 +83,31 @@ func ParsePortLabels(body []byte) (PortLabelTable, error) {
 func collectPortLabels(
 	value any,
 	byID map[string]string,
+	descriptions map[string]string,
+	interfaceIDs map[string]struct{},
 	portIDs map[string]struct{},
 	conflicts map[string]bool,
+	descriptionConflicts map[string]bool,
 	accessPoints map[string]string,
 ) {
 	switch value := value.(type) {
 	case []any:
 		for _, child := range value {
-			collectPortLabels(child, byID, portIDs, conflicts, accessPoints)
+			collectPortLabels(child, byID, descriptions, interfaceIDs, portIDs, conflicts, descriptionConflicts, accessPoints)
 		}
 	case map[string]any:
 		id, hasID := value["id"].(string)
 		kind, hasKind := value["type"].(string)
 		label, hasLabel := value["label"].(string)
 		label = strings.TrimSpace(label)
+		description, hasDescription := value["description"].(string)
+		description = strings.TrimSpace(description)
 		mac, hasMAC := value["mac"].(string)
 		mac = strings.ToLower(strings.TrimSpace(mac))
+
+		if hasID && strings.TrimSpace(id) != "" {
+			interfaceIDs[id] = struct{}{}
+		}
 
 		if hasID && strings.TrimSpace(id) != "" && hasKind && kind == "AccessPoint" && hasMAC && mac != "" {
 			conflictKey := "ap:" + mac
@@ -120,8 +137,18 @@ func collectPortLabels(
 			}
 		}
 
+		if hasID && strings.TrimSpace(id) != "" && hasDescription && description != "" && !descriptionConflicts[id] {
+			if previous, exists := descriptions[id]; !exists || previous == description {
+				descriptions[id] = description
+			} else {
+				delete(descriptions, id)
+
+				descriptionConflicts[id] = true
+			}
+		}
+
 		for _, child := range value {
-			collectPortLabels(child, byID, portIDs, conflicts, accessPoints)
+			collectPortLabels(child, byID, descriptions, interfaceIDs, portIDs, conflicts, descriptionConflicts, accessPoints)
 		}
 	}
 }
@@ -150,19 +177,31 @@ func (t PortLabelTable) LabelFor(iface string) (string, bool) {
 	return ports[0].label, true
 }
 
+func (t PortLabelTable) DescriptionFor(iface string) (string, bool) {
+	description, found := t.descriptions[iface]
+
+	return description, found && description != ""
+}
+
 // PortLabelReader reads and caches labels for one device session.
 type PortLabelReader struct {
-	mu          sync.RWMutex
-	do          DoFunc
-	target      string
-	table       PortLabelTable
-	loaded      bool
-	attempted   bool
-	reading     bool
-	generation  uint64
-	lastAttempt time.Time
-	lastErr     error
-	asyncReads  sync.WaitGroup
+	mu             sync.RWMutex
+	do             DoFunc
+	target         string
+	table          PortLabelTable
+	loaded         bool
+	attempted      bool
+	reading        bool
+	generation     uint64
+	lastAttempt    time.Time
+	lastErr        error
+	interfacePairs map[string]interfacePair
+	pairOrder      uint64
+}
+
+type interfacePair struct {
+	id    string
+	order uint64
 }
 
 func NewPortLabelReader(do DoFunc, target string) *PortLabelReader {
@@ -170,7 +209,9 @@ func NewPortLabelReader(do DoFunc, target string) *PortLabelReader {
 		target = "controller"
 	}
 
-	return &PortLabelReader{do: do, target: target}
+	return &PortLabelReader{
+		do: do, target: target, interfacePairs: make(map[string]interfacePair),
+	}
 }
 
 // Refresh reads labels now, using a short timeout so a failed lookup cannot stall log polling.
@@ -185,8 +226,6 @@ func (r *PortLabelReader) Refresh(ctx context.Context, observedAt time.Time) err
 
 	r.attempted = true
 	r.lastAttempt = observedAt
-	r.loaded = false
-	r.table = PortLabelTable{}
 	r.reading = true
 	generation := r.generation
 
@@ -255,40 +294,32 @@ func (r *PortLabelReader) recordReadError(generation uint64, err error) error {
 	return err
 }
 
-// RefreshIfDue retries a failed read no more than once every ten seconds.
+// RefreshIfDue reads at most once every ten seconds, whether the cached table is loaded or not.
 func (r *PortLabelReader) RefreshIfDue(ctx context.Context, observedAt time.Time) error {
-	r.mu.RLock()
-
-	due := !r.loaded && !r.reading && (!r.attempted || observedAt.Sub(r.lastAttempt) >= PortLabelReadInterval)
-
-	r.mu.RUnlock()
-
-	if !due {
+	if !r.refreshDue(observedAt) {
 		return nil
 	}
 
 	return r.Refresh(ctx, observedAt)
 }
 
-// RefreshIfDueAsync schedules a retry without delaying log reads.
+// RefreshIfDueAsync schedules a rate-limited read without delaying the event that requested it.
 func (r *PortLabelReader) RefreshIfDueAsync(ctx context.Context, observedAt time.Time) {
-	r.mu.RLock()
-
-	due := !r.loaded && !r.reading && (!r.attempted || observedAt.Sub(r.lastAttempt) >= PortLabelReadInterval)
-
-	r.mu.RUnlock()
-
-	if !due {
+	if !r.refreshDue(observedAt) {
 		return
 	}
 
-	r.asyncReads.Add(1)
-
 	go func() {
-		defer r.asyncReads.Done()
-
 		_ = r.RefreshIfDue(ctx, observedAt)
 	}()
+}
+
+func (r *PortLabelReader) refreshDue(observedAt time.Time) bool {
+	r.mu.RLock()
+
+	defer r.mu.RUnlock()
+
+	return !r.reading && (!r.attempted || observedAt.Sub(r.lastAttempt) >= PortLabelReadInterval)
 }
 
 func (r *PortLabelReader) lastReadError() error {
@@ -297,10 +328,6 @@ func (r *PortLabelReader) lastReadError() error {
 	defer r.mu.RUnlock()
 
 	return r.lastErr
-}
-
-func (r *PortLabelReader) waitForAsyncReads() {
-	r.asyncReads.Wait()
 }
 
 // Reset drops the cached table so a new session reads the device again.
@@ -336,6 +363,78 @@ func (r *PortLabelReader) LabelFor(iface string) (string, bool) {
 	}
 
 	return r.table.LabelFor(iface)
+}
+
+func (r *PortLabelReader) RememberSystemName(systemName, id string) {
+	systemName, id = strings.TrimSpace(systemName), strings.TrimSpace(id)
+
+	if systemName == "" || id == "" {
+		return
+	}
+
+	r.mu.Lock()
+
+	defer r.mu.Unlock()
+
+	r.pairOrder++
+	r.interfacePairs[systemName] = interfacePair{id: id, order: r.pairOrder}
+
+	if len(r.interfacePairs) <= maxInterfacePairs {
+		return
+	}
+
+	oldestName := ""
+	oldestOrder := ^uint64(0)
+
+	for name, pair := range r.interfacePairs {
+		if pair.order < oldestOrder {
+			oldestName, oldestOrder = name, pair.order
+		}
+	}
+
+	delete(r.interfacePairs, oldestName)
+}
+
+func (r *PortLabelReader) WANLabelFor(interfaceName string) (string, bool) {
+	interfaceName = strings.TrimSpace(interfaceName)
+
+	if interfaceName == "" {
+		return "", false
+	}
+
+	r.mu.RLock()
+
+	defer r.mu.RUnlock()
+
+	if !r.loaded {
+		return "", false
+	}
+
+	id := interfaceName
+
+	if _, found := r.table.interfaceIDs[interfaceName]; !found {
+		pair, ok := r.interfacePairs[interfaceName]
+
+		if !ok {
+			return "", false
+		}
+
+		id = pair.id
+	}
+
+	description, found := r.table.DescriptionFor(id)
+
+	if !found {
+		return "", false
+	}
+
+	label := CleanText(description, 160)
+
+	if label == "" {
+		return "", false
+	}
+
+	return label, true
 }
 
 func (r *PortLabelReader) AccessPointForMAC(mac string) (string, bool) {

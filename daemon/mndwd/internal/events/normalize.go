@@ -1,6 +1,7 @@
 package events
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/binary"
 	"encoding/json"
@@ -26,8 +27,10 @@ type HookRequest struct {
 }
 
 type Normalizer struct {
-	now func() time.Time
-	id  func(time.Time) string
+	now              func() time.Time
+	id               func(time.Time) string
+	portLabels       *PortLabelReader
+	portLabelContext context.Context
 }
 
 func NewNormalizer(now func() time.Time, id func(time.Time) string) *Normalizer {
@@ -42,11 +45,35 @@ func NewNormalizer(now func() time.Time, id func(time.Time) string) *Normalizer 
 	return &Normalizer{now: now, id: id}
 }
 
+func (n *Normalizer) SetPortLabelReader(reader *PortLabelReader) {
+	n.portLabels = reader
+}
+
+func (n *Normalizer) SetPortLabelRefreshContext(ctx context.Context) {
+	n.portLabelContext = ctx
+}
+
+func (n *Normalizer) RefreshPortLabelsIfDue(observedAt time.Time) {
+	if n.portLabels != nil && n.portLabelContext != nil {
+		n.portLabels.RefreshIfDueAsync(n.portLabelContext, observedAt)
+	}
+}
+
 func (n *Normalizer) NormalizeHook(request HookRequest) (Event, error) {
 	payload, topic, err := normalizeHookPayload(request)
 	if err != nil {
 		return Event{}, err
 	}
+
+	now := n.now()
+
+	if n.portLabels != nil {
+		if changed, ok := payload.(contractEvents.NetIPChangedPayload); ok {
+			n.portLabels.RememberSystemName(changed.SystemName, changed.Interface)
+		}
+	}
+
+	payload = n.withWANLabel(payload)
 
 	encoded, err := encodePayload(topic, payload)
 	if err != nil {
@@ -57,8 +84,6 @@ func (n *Normalizer) NormalizeHook(request HookRequest) (Event, error) {
 		return Event{}, ErrPayloadTooLarge
 	}
 
-	now := n.now()
-
 	return Event{
 		ID:      n.id(now),
 		Ts:      now.UnixMilli(),
@@ -66,6 +91,42 @@ func (n *Normalizer) NormalizeHook(request HookRequest) (Event, error) {
 		Source:  contractEvents.SourceHook,
 		Payload: encoded,
 	}, nil
+}
+
+func (n *Normalizer) withWANLabel(payload any) any {
+	var interfaceName string
+
+	switch payload := payload.(type) {
+	case contractEvents.WanConnectedPayload:
+		interfaceName = payload.Interface
+	case contractEvents.WanDisconnectedPayload:
+		interfaceName = payload.Interface
+	default:
+		return payload
+	}
+
+	if n.portLabels == nil {
+		return payload
+	}
+
+	label, ok := n.portLabels.WANLabelFor(interfaceName)
+
+	if !ok {
+		return payload
+	}
+
+	switch payload := payload.(type) {
+	case contractEvents.WanConnectedPayload:
+		payload.Label = &label
+
+		return payload
+	case contractEvents.WanDisconnectedPayload:
+		payload.Label = &label
+
+		return payload
+	default:
+		return payload
+	}
 }
 
 func (n *Normalizer) NormalizeLog(topic contractEvents.Topic, payload any, timestamp time.Time) (Event, error) {
@@ -178,6 +239,8 @@ func encodePayload(topic contractEvents.Topic, payload any) ([]byte, error) {
 		return encodeTypedPayload[contractEvents.DaemonUpdatedPayload](topic, payload)
 	case contractEvents.TopicStorageLow:
 		return encodeTypedPayload[contractEvents.StorageLowPayload](topic, payload)
+	case contractEvents.TopicStorageOk:
+		return encodeTypedPayload[contractEvents.StorageOkPayload](topic, payload)
 	case contractEvents.TopicTelemetryGatheringChanged:
 		return encodeTypedPayload[contractEvents.TelemetryGatheringChangedPayload](topic, payload)
 	default:

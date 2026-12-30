@@ -74,6 +74,11 @@ Both device fields on `daemon.started` are optional. `device_rebooted` is omitte
 stored boot ID cannot be read or written, or the system has no boot ID. Check it before treating a start as a device
 restart. `device_uptime_ms` is also omitted when the device uptime clock is unavailable.
 
+`wan.connected` and `wan.disconnected` may include an optional `label`: the device description for the connection. It is
+absent when background RCI access is unavailable, the interface name has no known mapping, or the description is empty.
+After a connection is renamed, one event may still carry its previous label while mndw refreshes the interface table.
+`mws.extender_connected.rebooted` is present only when mndw can confirm that the extender rebooted.
+
 `plugin.installed` reports a change. Subscribe for live install and update changes; do not use it to reconstruct the
 installed-plugin list on startup. A daemon start does not replay those changes. For event subscription replay and
 resynchronization behavior, see [frontend lifecycle](/guides/frontend-lifecycle#context-streams).

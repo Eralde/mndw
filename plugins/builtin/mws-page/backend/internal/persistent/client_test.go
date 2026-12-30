@@ -835,6 +835,7 @@ type loopTestEvents struct {
 	mu      sync.Mutex
 	targets []time.Duration
 	probes  []loopTestEvent
+	powers  []time.Duration
 }
 
 func startLoopTest(
@@ -843,39 +844,94 @@ func startLoopTest(
 	targets []rcisock.Target,
 	telemetryPoll TelemetryPoll,
 ) (*testPace, *loopTestEvents, context.CancelFunc, <-chan struct{}) {
+	_, pace, events, cancel, done := startLoopTestWithEvents(t, interval, targets, telemetryPoll, nil, nil)
+
+	return pace, events, cancel, done
+}
+
+func startLoopTestWithEvents(
+	t *testing.T,
+	interval time.Duration,
+	targets []rcisock.Target,
+	telemetryPoll TelemetryPoll,
+	eventRunner eventStreamRunner,
+	respond func(rcisock.RequestFrame) (rcisock.ResponseFrame, bool),
+) (*Client, *testPace, *loopTestEvents, context.CancelFunc, <-chan struct{}) {
+	return startLoopTestWithTargetProvider(t, interval, func() []rcisock.Target { return targets }, telemetryPoll, eventRunner, respond)
+}
+
+func startLoopTestWithTargetProvider(
+	t *testing.T,
+	interval time.Duration,
+	targetProvider func() []rcisock.Target,
+	telemetryPoll TelemetryPoll,
+	eventRunner eventStreamRunner,
+	respond func(rcisock.RequestFrame) (rcisock.ResponseFrame, bool),
+) (*Client, *testPace, *loopTestEvents, context.CancelFunc, <-chan struct{}) {
 	t.Helper()
 
 	start := time.Now()
 	pace := newTestPace(interval)
 	events := &loopTestEvents{}
-	client := New(Config{
+	config := Config{
 		PluginID:      "mws-page",
 		Pace:          pace,
 		TelemetryPoll: telemetryPoll,
-		Dial: func(context.Context) (net.Conn, error) {
-			clientConnection, serverConnection := net.Pipe()
+	}
 
-			go serveTestConnection(t, serverConnection, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+	if eventRunner != nil {
+		config.EventSocket = "test-events.sock"
+		config.eventRunner = eventRunner
+	}
+
+	config.Dial = func(context.Context) (net.Conn, error) {
+		clientConnection, serverConnection := net.Pipe()
+
+		go serveTestConnection(t, serverConnection, func(frame rcisock.RequestFrame) rcisock.ResponseFrame {
+			if frame.Op == "targets" {
 				events.mu.Lock()
 
-				defer events.mu.Unlock()
+				events.targets = append(events.targets, time.Since(start))
 
-				if frame.Op == "targets" {
-					events.targets = append(events.targets, time.Since(start))
+				events.mu.Unlock()
 
-					return rcisock.ResponseFrame{ID: responseID(frame), Targets: targets}
+				return rcisock.ResponseFrame{ID: responseID(frame), Targets: targetProvider()}
+			}
+
+			if frame.Method == "GET" && frame.Path == "rci/show/version" {
+				events.mu.Lock()
+
+				events.probes = append(events.probes, loopTestEvent{target: frame.Target, at: time.Since(start)})
+
+				events.mu.Unlock()
+			}
+
+			if respond != nil {
+				if response, handled := respond(frame); handled {
+					if response.ID == nil {
+						response.ID = responseID(frame)
+					}
+
+					return response
 				}
+			}
 
-				if frame.Method == "GET" && frame.Path == "rci/show/version" {
-					events.probes = append(events.probes, loopTestEvent{target: frame.Target, at: time.Since(start)})
-				}
+			if eventRunner != nil && frame.Method == "POST" {
+				events.mu.Lock()
 
-				return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
-			})
+				events.powers = append(events.powers, time.Since(start))
 
-			return clientConnection, nil
-		},
-	})
+				events.mu.Unlock()
+
+				return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: interfacePowerResponse()}
+			}
+
+			return rcisock.ResponseFrame{ID: responseID(frame), Status: 200, Body: json.RawMessage(`{}`)}
+		})
+
+		return clientConnection, nil
+	}
+	client := New(config)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 
@@ -884,7 +940,7 @@ func startLoopTest(
 		close(done)
 	}()
 
-	return pace, events, cancel, done
+	return client, pace, events, cancel, done
 }
 
 type powerReadLoopEvents struct {

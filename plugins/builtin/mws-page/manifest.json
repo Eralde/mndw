@@ -10,7 +10,7 @@
   "entry": "index.js",
   "icon": "assets/icon.svg",
   "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}},
-  "capabilities": ["mws-controller", "persistent-rci-session:write"],
+  "capabilities": ["mws-controller", "persistent-rci-session:write", "events:mws"],
   "backend": {
     "kind": "service",
     "protocolVersion": 1,

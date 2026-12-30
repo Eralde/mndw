@@ -120,6 +120,8 @@ A part with nothing in it is left out.
   comes back, is added or removed; a cable is plugged into one of its ports or pulled out; a Wi-Fi client joins, leaves
   or moves to another extender. Each row has the time when it happened. A lost extender can take about 2 minutes to
   appear, because mndw first checks that it is really gone; a break of a few seconds gives no row.
+- MWS page: when an extender goes away, mndw stops asking it at once, and asks it again the moment it is back, so the
+  page shows it again sooner.
 - The MWS card: the headings Clients, CPU and Memory of the extender table now stand over their numbers.
 - On a phone, the list of a select has the name of its field as heading ("Theme", "Language"), not "Select option".
 - An installed plugin whose manifest this mndw does not accept no longer disappears from Settings → Plugins: it is

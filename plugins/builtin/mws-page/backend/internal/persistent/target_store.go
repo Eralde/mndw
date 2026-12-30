@@ -14,13 +14,19 @@ const (
 	blockedTargetRetryDelay   = 10 * time.Minute
 	initialMissingTargetRetry = 5 * time.Second
 	maxMissingTargetRetry     = time.Minute
+	targetPauseDuration       = 5 * time.Minute
 )
 
 type targetRecord struct {
 	target                Target
 	session               *sessionState
+	pauseUntil            time.Time
 	retryAt               time.Time
 	noSessionRetryBackoff time.Duration
+}
+
+func (record targetRecord) isPaused(now time.Time) bool {
+	return now.Before(record.pauseUntil)
 }
 
 // targetStore owns the node records, the per-node locks and the diagnostics
@@ -124,7 +130,12 @@ func (s *targetStore) updateTargets(targets []Target) error {
 		if !ok {
 			record.session = &sessionState{}
 		} else if record.session == nil && (changed || !now.Before(record.retryAt)) {
-			record.session = &sessionState{}
+			record.session = &sessionState{lastSeenAt: now}
+
+			if record.isPaused(now) {
+				record.session.misses = 2
+			}
+
 			record.retryAt = time.Time{}
 
 			if changed {
@@ -155,18 +166,19 @@ func (s *targetStore) updateTargets(targets []Target) error {
 }
 
 func (s *targetStore) applyResult(target Target, response rcisock.ResponseFrame, err error) {
+	now := s.now()
+
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
 
 	record, ok := s.records[target.Identity]
 
-	if !ok || record.session == nil {
+	if !ok || record.session == nil || record.isPaused(now) {
 		return
 	}
 
 	state := record.session
-	now := s.now()
 
 	if err == nil && response.Status == 200 {
 		state.misses = 0
@@ -244,19 +256,25 @@ func (s *targetStore) snapshot() []Session {
 	defer s.mu.Unlock()
 
 	result := make([]Session, 0, len(s.records))
+	now := s.now()
 
 	for _, record := range s.records {
-		if record.session == nil || !record.session.visible() {
+		if !record.isPaused(now) && (record.session == nil || !record.session.visible()) {
 			continue
 		}
 
-		result = append(result, Session{
+		session := Session{
 			Identity: record.target.Identity,
 			Mac:      record.target.MAC,
-			Live:     record.session.live,
-			Power2G:  record.session.power2G,
-			Power5G:  record.session.power5G,
-		})
+		}
+
+		if record.session != nil {
+			session.Live = record.session.live
+			session.Power2G = record.session.power2G
+			session.Power5G = record.session.power5G
+		}
+
+		result = append(result, session)
 	}
 
 	sort.Slice(result, func(i, j int) bool { return result[i].Mac < result[j].Mac })
@@ -272,6 +290,158 @@ func (s *targetStore) has(identity string) bool {
 	_, ok := s.records[identity]
 
 	return ok
+}
+
+func (s *targetStore) paused(identity string) bool {
+	now := s.now()
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	record, ok := s.records[identity]
+
+	if !ok {
+		return false
+	}
+
+	return record.isPaused(now)
+}
+
+func (s *targetStore) identityByCIDOrMAC(cid, mac string) string {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	if _, ok := s.records[cid]; ok && cid != "" {
+		return cid
+	}
+
+	normalized, ok := normalizeMAC(mac)
+
+	if !ok {
+		return ""
+	}
+
+	for identity, record := range s.records {
+		if record.target.MAC == normalized {
+			return identity
+		}
+	}
+
+	return ""
+}
+
+func (s *targetStore) pause(identity, reason string) bool {
+	now := s.now()
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	record, ok := s.records[identity]
+
+	if !ok {
+		return false
+	}
+
+	if !record.isPaused(now) {
+		record.pauseUntil = now.Add(targetPauseDuration)
+	}
+
+	if record.session != nil {
+		record.session.live = false
+		record.session.misses = max(record.session.misses, 2)
+		record.session.lastSeenAt = now
+	}
+
+	s.records[identity] = record
+
+	s.events.sessionChanged(identity, reason, now)
+
+	return true
+}
+
+func (s *targetStore) resume(identity string, resetRetry bool) bool {
+	now := s.now()
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	record, ok := s.records[identity]
+
+	if !ok {
+		return false
+	}
+
+	record.pauseUntil = time.Time{}
+
+	if record.session == nil {
+		record.session = &sessionState{lastSeenAt: now}
+	}
+
+	if resetRetry {
+		record.retryAt = time.Time{}
+		record.noSessionRetryBackoff = 0
+	}
+
+	s.records[identity] = record
+
+	return true
+}
+
+func (s *targetStore) resumeAll() []string {
+	now := s.now()
+	var resumed []string
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	for identity, record := range s.records {
+		if !record.pauseUntil.IsZero() {
+			if record.isPaused(now) {
+				resumed = append(resumed, identity)
+			}
+
+			record.pauseUntil = time.Time{}
+
+			if record.session == nil {
+				record.session = &sessionState{lastSeenAt: now}
+			}
+
+			s.records[identity] = record
+		}
+	}
+
+	return resumed
+}
+
+func (s *targetStore) eventTarget(identity string) (Target, bool) {
+	now := s.now()
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	record, ok := s.records[identity]
+
+	return record.target, ok && record.session != nil && !record.isPaused(now)
+}
+
+func (s *targetStore) targetIdentities() map[string]struct{} {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	identities := make(map[string]struct{}, len(s.records))
+
+	for identity := range s.records {
+		identities[identity] = struct{}{}
+	}
+
+	return identities
 }
 
 // lockFor returns the node's lock, or nil when the node is not in the store. The controller always has one.
@@ -355,6 +525,23 @@ func (s *targetStore) dropLockIfFree(identity string) {
 }
 
 func (s *targetStore) identities() []Target {
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	targets := make([]Target, 0, len(s.records))
+	now := s.now()
+
+	for _, record := range s.records {
+		if record.session != nil && !record.isPaused(now) {
+			targets = append(targets, record.target)
+		}
+	}
+
+	return targets
+}
+
+func (s *targetStore) roundTargets() []Target {
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
@@ -488,13 +675,15 @@ func (s *targetStore) diagnostics() Diagnostics {
 }
 
 func (s *targetStore) powerDue(identity string, at time.Time, every time.Duration) bool {
+	now := s.now()
+
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
 
 	record, ok := s.records[identity]
 
-	if !ok || record.session == nil {
+	if !ok || record.session == nil || record.isPaused(now) {
 		return false
 	}
 
@@ -502,13 +691,15 @@ func (s *targetStore) powerDue(identity string, at time.Time, every time.Duratio
 }
 
 func (s *targetStore) applyPowerRead(identity string, at time.Time, radios [2]*PowerState, success bool) bool {
+	now := s.now()
+
 	s.mu.Lock()
 
 	defer s.mu.Unlock()
 
 	record, ok := s.records[identity]
 
-	if !ok || record.session == nil || at.Before(record.session.powerReadAt) {
+	if !ok || record.session == nil || record.isPaused(now) || at.Before(record.session.powerReadAt) {
 		return false
 	}
 

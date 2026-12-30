@@ -743,7 +743,7 @@ An `error` frame has a `code` and a `message`; the connection stays open. A clos
 
 The program below does all of this with one library, [`github.com/coder/websocket`](https://github.com/coder/websocket).
 Run `go get github.com/coder/websocket` in your module. It reads `wan` and keeps its cursor in memory. It sends a
-notice in one place only: when it deals with an event `wan.internet_lost`, which needs **Background router access**
+notice in one place only: when it deals with an event `wan.internet_lost`, which needs **Background device access**
 (see [the event](/reference/events#wan-internet-lost)). It does not send one at the start, and not for an event that
 came before the start. The library's default limit for a message is 32 KiB, which a page of replayed
 events can pass, so the program raises it. It writes one line for each thing to standard error, as the

@@ -38,7 +38,7 @@ const repoRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const page = 'docs/plugin-author/reference/events.md';
 const markdown = readFileSync(resolve(repoRoot, page), 'utf8');
 const lines = markdown.split('\n');
-const NEEDS = ['Hook', 'Router access', 'Wi-Fi system', 'Nothing'];
+const NEEDS = ['Hook', 'Device access', 'Wi-Fi system', 'Nothing'];
 
 const schemaTopics = (): Map<string, Map<string, PayloadField>> => {
   const document = createEventSchemaDocument() as {anyOf: JsonSchemaBranch[]};

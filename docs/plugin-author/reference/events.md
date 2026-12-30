@@ -18,7 +18,7 @@ An event is a JSON object with five fields:
 
 - `hook`: a script of the device calls mndw at once. The scripts are in the mndw package. A hook event is the fastest.
   mndw must be running and listening at that moment: nobody keeps a hook event for later.
-- `log`: mndw reads the log of the device every few seconds and finds a line that matches. It needs **Background router
+- `log`: mndw reads the log of the device every few seconds and finds a line that matches. It needs **Background device
   access**. A log event comes a few seconds late, and its `ts` is the time written in the log.
 - `internal`: mndw makes the event itself: a plugin was installed, storage is low, an extender went away.
 
@@ -74,8 +74,8 @@ Every kind of plugin gets the same events. A plugin sends its own message to the
 The column **Needs** says what has to be there, or the event never comes:
 
 - **Hook**: the hook script of mndw, which the mndw package puts on the device. It needs nothing else.
-- **Router access**: **Background router access** is on.
-- **Wi-Fi system**: **Background router access** is on, and the device is the controller of a Wi-Fi system (router mode,
+- **Device access**: **Background device access** is on.
+- **Wi-Fi system**: **Background device access** is on, and the device is the controller of a Wi-Fi system (router mode,
   with the MWS component). Some events also need the controller to be signed in to the extender.
 - **Nothing**: mndw makes the event, and it needs no setting.
 
@@ -83,13 +83,13 @@ The column **Needs** says what has to be there, or the event never comes:
 | --- | --- | --- |
 | [`wan.connected`](#wan-connected) | A connection gets its address | Hook |
 | [`wan.disconnected`](#wan-disconnected) | A connection stops | Hook |
-| [`wan.internet_lost`](#wan-internet-lost) | The device finds that it has no internet | Router access |
-| [`wan.internet_restored`](#wan-internet-restored) | The device finds internet again | Router access |
+| [`wan.internet_lost`](#wan-internet-lost) | The device finds that it has no internet | Device access |
+| [`wan.internet_restored`](#wan-internet-restored) | The device finds internet again | Device access |
 | [`net.ip_changed`](#net-ip-changed) | An interface gets another address or link state | Hook |
-| [`net.dhcp_lease`](#net-dhcp-lease) | A client gets or gives back an address | Router access |
-| [`net.client_new`](#net-client-new) | A client that mndw has not seen in 90 days comes | Router access |
-| [`wifi.client_join`](#wifi-client-join) | A Wi-Fi client connects | Router access |
-| [`wifi.client_leave`](#wifi-client-leave) | A Wi-Fi client disconnects | Router access |
+| [`net.dhcp_lease`](#net-dhcp-lease) | A client gets or gives back an address | Device access |
+| [`net.client_new`](#net-client-new) | A client that mndw has not seen in 90 days comes | Device access |
+| [`wifi.client_join`](#wifi-client-join) | A Wi-Fi client connects | Device access |
+| [`wifi.client_leave`](#wifi-client-leave) | A Wi-Fi client disconnects | Device access |
 | [`wifi.client_move`](#wifi-client-move) | A Wi-Fi client moves to another access point | Wi-Fi system |
 | [`mws.extender_connected`](#mws-extender-connected) | An extender is back in the system | Wi-Fi system |
 | [`mws.extender_disconnected`](#mws-extender-disconnected) | An extender left the system | Wi-Fi system |
@@ -97,8 +97,8 @@ The column **Needs** says what has to be there, or the event never comes:
 | [`mws.session_down`](#mws-session-down) | mndw lost its sign-in to an extender | Wi-Fi system |
 | [`mws.extender_added`](#mws-extender-added) | A new extender joined the system | Wi-Fi system |
 | [`mws.extender_removed`](#mws-extender-removed) | An extender was removed from the system | Wi-Fi system |
-| [`port.link_up`](#port-link-up) | A network port gets a link | Router access |
-| [`port.link_down`](#port-link-down) | A network port loses its link | Router access |
+| [`port.link_up`](#port-link-up) | A network port gets a link | Device access |
+| [`port.link_down`](#port-link-down) | A network port loses its link | Device access |
 | [`firewall.rebuilt`](#firewall-rebuilt) | The device rebuilt a firewall table | Hook |
 | [`usb.attached`](#usb-attached) | A drive is plugged in | Hook |
 | [`usb.detached`](#usb-detached) | A drive is taken out | Hook |
@@ -107,7 +107,7 @@ The column **Needs** says what has to be there, or the event never comes:
 | [`clock.synced`](#clock-synced) | The device set its clock | Hook |
 | [`schedule.fired`](#schedule-fired) | A schedule of the device starts or stops | Hook |
 | [`button.pressed`](#button-pressed) | A button of the device is pressed | Hook |
-| [`auth.login`](#auth-login) | Someone signs in to the device | Router access |
+| [`auth.login`](#auth-login) | Someone signs in to the device | Device access |
 | [`plugin.installed`](#plugin-installed) | A plugin was installed or updated | Nothing |
 | [`plugin.approved`](#plugin-approved) | The person approved a plugin | Nothing |
 | [`plugin.removed`](#plugin-removed) | A plugin was deleted | Nothing |
@@ -148,7 +148,7 @@ order](#time-and-order).
 | Field | Type | Present | Meaning |
 | --- | --- | --- | --- |
 | `interface` | string | always | The name of the connection that the hook gives, such as `ppp0`. |
-| `label` | string | optional | The description that the person gave the connection. It needs **Background router access**, and it is missing while mndw does not know the connection yet. At most 160 characters. |
+| `label` | string | optional | The description that the person gave the connection. It needs **Background device access**, and it is missing while mndw does not know the connection yet. At most 160 characters. |
 | `address` | string | always | The address of the connection. |
 | `mask` | string | optional | The network mask. |
 | `gateway` | string | optional | The gateway. |
@@ -197,7 +197,7 @@ The `wan.d` hook runs with the action `stop`. It comes at once, and it has the s
 ### `wan.internet_lost` {#wan-internet-lost}
 
 mndw finds the line "Internet access lost" in the log of the device. It comes up to a few seconds after the line, with
-the time of the line. It needs **Background router access**. When a loss and its recovery happen in one read of the log,
+the time of the line. It needs **Background device access**. When a loss and its recovery happen in one read of the log,
 which is about 3 seconds, neither event is sent. If the internet is already down when mndw starts, nothing is sent until
 it comes back.
 
@@ -281,7 +281,7 @@ Note that `systemName` is written in camel case, unlike the other fields.
 
 ### `net.dhcp_lease` {#net-dhcp-lease}
 
-mndw reads the DHCP lines of the device log. It needs **Background router access**, and it comes a few seconds late. A
+mndw reads the DHCP lines of the device log. It needs **Background device access**, and it comes a few seconds late. A
 new lease gives `add`. A client that gives its address back gives `remove`. A renewal gives nothing, and a lease that
 runs out gives nothing. mndw ignores a repeat of the same acknowledgement or release within 5 seconds.
 
@@ -316,7 +316,7 @@ Use `net.client_new` to learn that a client is new. A lease is not a new client.
 ### `net.client_new` {#net-client-new}
 
 It comes once for a client that mndw has not seen in the last 90 days. mndw reads the client list of the device every 5
-minutes, so the event can be up to 5 minutes late. It needs **Background router access**.
+minutes, so the event can be up to 5 minutes late. It needs **Background device access**.
 
 mndw stays silent, and only learns the clients, in these cases:
 
@@ -370,7 +370,7 @@ On a device that is the controller of a Wi-Fi system, mndw reads the client log 
 which extender the client uses (`node` and `node_name`), and `wifi.client_move` exists. On other devices mndw reads the
 log of the device. It sees the interface and the band, but no extender, and it cannot tell a move from a leave and a
 join. If the log of the Wi-Fi system fails three times in a row, mndw goes back to the log of the device until it works
-again. All of them need **Background router access** and come a few seconds late.
+again. All of them need **Background device access** and come a few seconds late.
 
 The band comes from the radio of the interface. It is `2.4GHz` or `5GHz`, and it is missing for another radio.
 
@@ -464,7 +464,7 @@ get a `wifi.client_leave` and a `wifi.client_join`.
 ## `mws`: the Wi-Fi system {#mws}
 
 These events are for the extenders of a Wi-Fi system. They come only on the controller, and they need **Background
-router access**. When the access is turned off, mndw stops watching and starts again from nothing when it is turned on.
+device access**. When the access is turned off, mndw stops watching and starts again from nothing when it is turned on.
 
 mndw watches an extender through the member list of the controller, the log of the controller, the log of the extender,
 and its own sign-in to the extender. It decides after it has seen enough, so these events are late on purpose, and their
@@ -648,7 +648,7 @@ member that is only offline stays in the list, so this is not the same as `mws.e
 
 ## `port`: network ports {#port}
 
-`port` events come from the log of the device. They need **Background router access**. On the controller of a Wi-Fi
+`port` events come from the log of the device. They need **Background device access**. On the controller of a Wi-Fi
 system, mndw also reads the log of each extender it is signed in to, every 10 seconds, so the events of an extender are
 later than the events of the main device. The events of an extender have `node`.
 
@@ -910,7 +910,7 @@ The user names and addresses in these events are personal data. The approval win
 
 ### `auth.login` {#auth-login}
 
-mndw finds a line about a session in the log of the device. It needs **Background router access**, and it comes a few
+mndw finds a line about a session in the log of the device. It needs **Background device access**, and it comes a few
 seconds late. A session with the method `none` gives no event.
 
 mndw also reports a refused sign-in, with `success` set to `false`, when the device writes the line "authentication
@@ -1245,7 +1245,7 @@ started. Between 5 and 10 MiB nothing is sent.
 ### `telemetry.gathering_changed` {#telemetry-gathering-changed}
 
 The person turned background telemetry on or off in the settings. It comes at that moment. It does not come when mndw
-starts, and it does not come when gathering stops because **Background router access** went away.
+starts, and it does not come when gathering stops because **Background device access** went away.
 
 | Field | Type | Present | Meaning |
 | --- | --- | --- | --- |

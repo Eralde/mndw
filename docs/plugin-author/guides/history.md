@@ -25,7 +25,7 @@ Three things to know before you start:
 - **The backend writes, the page only reads.** History needs a [service backend](/guides/backends) that runs all the
   time. A plugin with no backend cannot declare history.
 - **The person decides.** History is written only while **Background telemetry** is on in Settings → General. It is
-  off until the person turns it on, and it needs a Background router access session first. See [What the person can change](#what-the-person-can-change).
+  off until the person turns it on, and it needs a Background device access session first. See [What the person can change](#what-the-person-can-change).
 - **The device decides how much is kept.** The space is shared by all plugins and the person sets its size. Old
   detailed records are deleted first. See [Steps and retention](#steps-and-retention).
 
@@ -462,7 +462,7 @@ npx mndw zip .
 ```
 
 Install `connection-monitor.zip` with **Settings → Plugins → Add plugin → Install from file** and approve it. Then turn
-on **Background telemetry** in Settings → General. It asks for a Background router access session first; the same place
+on **Background telemetry** in Settings → General. It asks for a Background device access session first; the same place
 links to where you set it up. Wait a few minutes, and open the plugin's page. The summary line says "Up … % of the last
 24 hours", the chart draws the round trip time, and the list holds the outages. Until the first sample the line says
 "No data yet.". A host that was never down has an empty list.
@@ -639,8 +639,8 @@ the test host; send `GET /state` to it, and step the clock as [the CLI reference
   that folder.
 - The daemon declares the series of the manifest when it starts. After you change `history` in the manifest, stop
   `mndw dev` and start it again.
-- History is written only while Background telemetry is on (Settings → General). That needs a Background router access
-  session, which needs a device: start `mndw dev` with `--addr` or `MNDW_HOST_DEVICE`, and turn on Background router
+- History is written only while Background telemetry is on (Settings → General). That needs a Background device access
+  session, which needs a device: start `mndw dev` with `--addr` or `MNDW_HOST_DEVICE`, and turn on Background device
   access as well. Without them, writes fail with `not_permitted` and the page shows no data. To try a backend without a
   device, use `mndw test-backend`.
 - A new series is empty. Write some samples first, or seed the data with the fake of `@mndw/sdk/testing`.

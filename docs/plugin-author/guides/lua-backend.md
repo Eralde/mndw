@@ -717,7 +717,7 @@ the calls and the codes.
 
 - `wan.connected` and `wan.disconnected` report connection-hook changes.
 - `wan.internet_lost` and `wan.internet_restored` report what the device itself finds when it checks internet access.
-  Both require **Background router access**; `events:wan` already grants them.
+  Both require **Background device access**; `events:wan` already grants them.
 
 Read events in a task of their own. `sub:next()` waits until something comes. It returns an event, or `nil, "resync"`,
 or `nil, "closed"`, or `nil, "canceled"`:
@@ -920,7 +920,7 @@ stops the backends, so the call returns `closed` and nothing is sent. Do not cou
 
 RCI calls reach the router through the plugin's persistent RCI session. The manifest needs `"rci": 1` in
 `hostServices` and the capability `persistent-rci-session:read`; a call that changes the router also needs
-`persistent-rci-session:write`. The user must also turn on **Background router access** for the plugin. Without the
+`persistent-rci-session:write`. The user must also turn on **Background device access** for the plugin. Without the
 grant, the calls fail with `not_permitted`.
 
 ```lua

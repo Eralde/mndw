@@ -959,7 +959,7 @@ end)
 
 RCI calls reach the routers of the plugin's persistent RCI session. They need `"rci": 1` in `hostServices` and the
 capability `persistent-rci-session:read` in the manifest; a call that changes something on the router also needs
-`persistent-rci-session:write`. The user must also turn on **Background router access** for the plugin. Without the
+`persistent-rci-session:write`. The user must also turn on **Background device access** for the plugin. Without the
 service, the capability or the user's grant, the calls fail with `not_permitted`. Under `mndw test-backend` they fail
 with `unsupported`. Under `mndw dev` they go to the router named by `--addr`.
 

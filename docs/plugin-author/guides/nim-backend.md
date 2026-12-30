@@ -910,7 +910,7 @@ await store.remove("old.json")
 
 `rci()` sends requests to the router's RCI through the persistent RCI session. The manifest needs `"rci": 1` in
 `hostServices` and the capability `persistent-rci-session:read`, or `persistent-rci-session:write` to change
-settings. The user must also turn on **Background router access** for the plugin. Without the grant, calls fail with
+settings. The user must also turn on **Background device access** for the plugin. Without the grant, calls fail with
 `not_permitted`.
 
 ```nim

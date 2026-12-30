@@ -133,7 +133,7 @@ npx mndw dev hello-widget --fresh
 ```
 
 Git ignores the folder, and `mndw zip` does not pack it. Do not send it to others: it holds everything your backend
-saved and can hold the hardware addresses of devices in your network. The sign-in for background router access is
+saved and can hold the hardware addresses of devices in your network. The sign-in for background device access is
 not kept.
 
 The history and the samples of Background telemetry are in `.dev-data/rrd`, and `--fresh` deletes them too. If you set

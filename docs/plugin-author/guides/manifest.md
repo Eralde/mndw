@@ -229,7 +229,7 @@ The `frame` field follows these rules:
 ## Capabilities and trust
 
 `capabilities` describes the capabilities a plugin requests. Event capabilities control which topics are available
-through `ctx.events`; persistent RCI capabilities can be granted for the **Background router access** setting.
+through `ctx.events`; persistent RCI capabilities can be granted for the **Background device access** setting.
 
 `mws-controller` is a device condition, never granted, and only a plugin with a `service` backend may declare it
 (validation rejects it otherwise). That backend starts, and the dashboard loads the plugin, only on a device whose

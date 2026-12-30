@@ -112,6 +112,8 @@ describe('repository dev adapter', () => {
         '/repo/.dev-data',
         '--rci-session-key-dir',
         '/repo/rci-session-secrets',
+        '--rrd-dir',
+        '/repo/.dev-data/rrd',
         '--controller-url',
         'http://router.test',
         '--device-url',

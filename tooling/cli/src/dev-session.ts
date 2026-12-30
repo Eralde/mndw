@@ -1,3 +1,5 @@
+import {join} from 'node:path';
+
 import crossSpawn from 'cross-spawn';
 
 import {type ReloadSentinel, createReloadSentinel} from './dev-reload.js';
@@ -142,6 +144,15 @@ export function buildDevDaemonArgs(config: DevSessionConfig): string[] {
     '--rci-session-key-dir',
     config.rciSessionKeyDir,
   ];
+
+  // A flag beats MNDW_RRD_DIR in mndwd, so the flag is left out when the author set the variable for the daemon. An
+  // empty variable counts as unset there, and so here.
+  const daemonVariables = {...config.env, ...config.daemonEnv};
+
+  if ((daemonVariables.MNDW_RRD_DIR ?? '') === '') {
+    // The default folder cannot be made on a normal computer, and every project would share it.
+    args.push('--rrd-dir', join(config.dataDir, 'rrd'));
+  }
 
   if (config.hostDevice !== undefined) {
     args.push('--controller-url', config.hostDevice);

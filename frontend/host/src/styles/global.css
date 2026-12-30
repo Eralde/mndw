@@ -966,18 +966,17 @@ h4 {
 }
 
 .mndw-dashboard-empty-state--start::part(title) {
-  font-size: 1.5rem;
-  line-height: 2rem;
+  font: var(--mndw-type-heading-1);
 }
 
 .mndw-dashboard-empty-state--start::part(text) {
-  font-size: 1rem;
-  line-height: 1.5rem;
+  font: var(--mndw-type-heading-2);
+  font-weight: var(--mndw-weight-normal);
 }
 
 .mndw-dashboard-empty-state--start mndw-button {
   display: inline-block;
-  font-size: 1rem;
+  font: var(--mndw-type-heading-2);
 }
 
 .mndw-dashboard-empty-state--start mndw-button::part(button) {

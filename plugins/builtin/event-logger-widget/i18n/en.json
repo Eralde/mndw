@@ -1,5 +1,5 @@
 {
-  "manifest": {"label": "Event Logger", "description": "Inspect live router events and download the event log."},
+  "manifest": {"label": "Event Logger", "description": "Inspect live device events and download the event log."},
   "title": "Event logger",
   "pause": "Pause",
   "resume": "Resume",
@@ -16,13 +16,13 @@
   "category.wifi": "Wi-Fi",
   "category.mws": "MWS",
   "category.storage": "USB & storage",
-  "category.router": "Router",
+  "category.router": "Device",
   "category.mndw": "mndw",
   "repeated": "Repeated {count, plural, one {# time} other {# times}}",
   "summary": {
     "wan": {
-      "connected": "WAN connected: {interface}, {address}",
-      "disconnected": "WAN disconnected: {interface}"
+      "connected": "Internet connection is up: {interface}, address {address}",
+      "disconnected": "Internet connection is down: {interface}"
     },
     "net": {
       "ip_changed": "IP address changed: {address}/{mask} on {interface}",
@@ -54,9 +54,12 @@
     },
     "mws": {
       "extender_connected": "Extender connected: {name}",
+      "extender_connected_away": "Extender connected: {name}, it was away for {length}",
       "extender_connected_wifi": "Extender joined over Wi-Fi: {name} ({band})",
       "extender_connected_wifi_no_band": "Extender joined over Wi-Fi: {name}",
       "extender_disconnected": "Extender disconnected: {name}",
+      "extender_disconnected_restart": "Extender disconnected, it is restarting: {name}",
+      "extender_restarted": "Extender restarted: {name}",
       "extender_added": "Extender added to the system: {name}",
       "extender_removed": "Extender removed from the system: {name}",
       "session_down": "Remote control lost: {name}",
@@ -96,15 +99,26 @@
       "approved": "Plugin approved: {name} {version}",
       "started": "Plugin started: {name}",
       "stopped": "Plugin stopped: {name} ({reason})",
+      "stopped_without_reason": "Plugin stopped: {name}",
+      "stop_reason": {
+        "disabled": "turned off",
+        "restarted": "restart",
+        "updated": "update",
+        "removed": "removal",
+        "shutdown": "mndw is stopping"
+      },
       "failed": "Plugin stopped after repeated failures: {name} ({error})"
     },
     "daemon": {
-      "started": "Daemon started: {version}",
-      "device_rebooted": "Device restarted: {version}",
-      "stopping": "Daemon stopping: {reason}",
-      "updated": "Daemon updated: {version}"
+      "started": "mndw started: {version}",
+      "device_rebooted": "Device restarted, mndw started: {version}",
+      "stopping": "mndw is stopping",
+      "updated": "mndw was updated to {version}"
     },
-    "storage": {"low": "Low storage on {path}: {available} available (threshold {threshold})"},
+    "storage": {
+      "low": "Low storage on {path}: {available} available (threshold {threshold})",
+      "ok": "There is enough space on {path} again: {available} free"
+    },
     "telemetry": {
       "enabled": "Telemetry gathering enabled",
       "disabled": "Telemetry gathering disabled"

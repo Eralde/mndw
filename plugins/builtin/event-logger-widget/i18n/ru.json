@@ -1,5 +1,5 @@
 {
-  "manifest": {"label": "Журнал событий", "description": "Просматривайте события роутера в реальном времени и скачивайте журнал."},
+  "manifest": {"label": "Журнал событий", "description": "Просматривайте события устройства в реальном времени и скачивайте журнал."},
   "title": "Журнал событий",
   "pause": "Пауза",
   "resume": "Продолжить",
@@ -16,13 +16,13 @@
   "category.wifi": "Wi-Fi",
   "category.mws": "MWS",
   "category.storage": "USB и накопители",
-  "category.router": "Роутер",
+  "category.router": "Устройство",
   "category.mndw": "mndw",
   "repeated": "Повторено {count, plural, one {# раз} few {# раза} many {# раз} other {# раза}}",
   "summary": {
     "wan": {
-      "connected": "WAN подключён: {interface}, {address}",
-      "disconnected": "WAN отключён: {interface}"
+      "connected": "Подключение к интернету появилось: {interface}, адрес {address}",
+      "disconnected": "Подключение к интернету пропало: {interface}"
     },
     "net": {
       "ip_changed": "IP-адрес изменён: {address}/{mask} на {interface}",
@@ -54,9 +54,12 @@
     },
     "mws": {
       "extender_connected": "Ретранслятор подключён: {name}",
+      "extender_connected_away": "Ретранслятор подключён: {name}, его не было {length}",
       "extender_connected_wifi": "Ретранслятор подключился по Wi-Fi: {name} ({band})",
       "extender_connected_wifi_no_band": "Ретранслятор подключился по Wi-Fi: {name}",
       "extender_disconnected": "Ретранслятор отключён: {name}",
+      "extender_disconnected_restart": "Ретранслятор отключён, он перезагружается: {name}",
+      "extender_restarted": "Ретранслятор перезагрузился: {name}",
       "extender_added": "Ретранслятор добавлен в систему: {name}",
       "extender_removed": "Ретранслятор удалён из системы: {name}",
       "session_down": "Удалённое управление потеряно: {name}",
@@ -96,15 +99,26 @@
       "approved": "Плагин одобрен: {name} {version}",
       "started": "Плагин запущен: {name}",
       "stopped": "Плагин остановлен: {name} ({reason})",
+      "stopped_without_reason": "Плагин остановлен: {name}",
+      "stop_reason": {
+        "disabled": "выключен",
+        "restarted": "перезапуск",
+        "updated": "обновление",
+        "removed": "удаление",
+        "shutdown": "mndw останавливается"
+      },
       "failed": "Плагин остановлен после повторных сбоев: {name} ({error})"
     },
     "daemon": {
-      "started": "Демон запущен: {version}",
-      "device_rebooted": "Устройство перезагрузилось: {version}",
-      "stopping": "Демон останавливается: {reason}",
-      "updated": "Демон обновлён: {version}"
+      "started": "mndw запущена: {version}",
+      "device_rebooted": "Устройство перезагрузилось, mndw запущена: {version}",
+      "stopping": "mndw останавливается",
+      "updated": "mndw обновлена до версии {version}"
     },
-    "storage": {"low": "Мало места на {path}: доступно {available} (порог {threshold})"},
+    "storage": {
+      "low": "Мало места на {path}: доступно {available} (порог {threshold})",
+      "ok": "На {path} снова достаточно места: свободно {available}"
+    },
     "telemetry": {
       "enabled": "Сбор телеметрии включён",
       "disabled": "Сбор телеметрии выключен"

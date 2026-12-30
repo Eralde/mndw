@@ -5,6 +5,30 @@ const WIFI_BAND_KEYS: Readonly<Record<string, string>> = {
   '5GHz': 'summary.wifi.band_5',
 };
 
+type PluginStopReason = Extract<MndwEvent, {topic: 'plugin.stopped'}>['payload']['reason'];
+
+const PLUGIN_STOP_REASON_KEYS: Partial<Record<PluginStopReason, string>> = {
+  disabled: 'summary.plugin.stop_reason.disabled',
+  restarted: 'summary.plugin.stop_reason.restarted',
+  updated: 'summary.plugin.stop_reason.updated',
+  removed: 'summary.plugin.stop_reason.removed',
+  shutdown: 'summary.plugin.stop_reason.shutdown',
+};
+
+function formatShortDuration(seconds: number, translator: Translator): string {
+  const visibleSeconds = seconds < 60 ? Math.floor(seconds) : Math.floor(seconds / 60) * 60;
+  const duration = translator.formatDuration(visibleSeconds, {style: 'short'});
+
+  if (!translator.locale.startsWith('en')) {
+    return duration;
+  }
+
+  return duration
+    .replace(/(\d+)h/g, '$1 h')
+    .replace(/(\d+)m/g, '$1 min')
+    .replace(/(\d+)s/g, '$1 s');
+}
+
 function summarizeWifiClient(
   key: string,
   payload: {mac: string; band?: string | undefined; node?: string | undefined; node_name?: string | undefined},
@@ -36,10 +60,33 @@ function summarizeWifiClient(
  */
 function summarizeMwsExtender(
   state: 'connected' | 'disconnected',
-  payload: {mac: string; name?: string | undefined; link?: string | undefined; band?: string | undefined},
+  payload: {
+    mac: string;
+    name?: string | undefined;
+    link?: string | undefined;
+    band?: string | undefined;
+    down_ms?: number | undefined;
+    rebooted?: boolean | undefined;
+    reason?: string | undefined;
+  },
   translator: Translator,
 ): string {
   const name = payload.name ?? payload.mac;
+
+  if (state === 'connected' && payload.rebooted === true) {
+    return translator.t('summary.mws.extender_restarted', {name});
+  }
+
+  if (state === 'connected' && payload.down_ms !== undefined) {
+    return translator.t(
+      'summary.mws.extender_connected_away',
+      {length: formatShortDuration(payload.down_ms / 1000, translator), name},
+    );
+  }
+
+  if (state === 'disconnected' && payload.reason === 'restart') {
+    return translator.t('summary.mws.extender_disconnected_restart', {name});
+  }
 
   if (state === 'disconnected' || payload.link !== 'wifi') {
     return translator.t(`summary.mws.extender_${state}`, {name});
@@ -131,11 +178,11 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
         'summary.wan.connected',
         {
           address: event.payload.address,
-          interface: event.payload.interface,
+          interface: event.payload.label ?? event.payload.interface,
         },
       );
     case 'wan.disconnected':
-      return translator.t('summary.wan.disconnected', {interface: event.payload.interface});
+      return translator.t('summary.wan.disconnected', {interface: event.payload.label ?? event.payload.interface});
     case 'net.ip_changed':
       return translator.t(
         'summary.net.ip_changed',
@@ -264,7 +311,7 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
         return translator.t(
           'summary.plugin.updated',
           {
-            name: event.payload.name,
+            name: event.payload.label ?? event.payload.name,
             previous_version: event.payload.previous_version,
             version: event.payload.version,
           },
@@ -274,37 +321,46 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
       return translator.t(
         'summary.plugin.installed',
         {
-          name: event.payload.name,
+          name: event.payload.label ?? event.payload.name,
           version: event.payload.version,
         },
       );
     case 'plugin.removed':
-      return translator.t('summary.plugin.removed', {name: event.payload.name});
+      return translator.t('summary.plugin.removed', {name: event.payload.label ?? event.payload.name});
     case 'plugin.approved':
       return translator.t(
         'summary.plugin.approved',
         {
-          name: event.payload.name,
+          name: event.payload.label ?? event.payload.name,
           version: event.payload.version,
         },
       );
     case 'plugin.started':
-      return translator.t('summary.plugin.started', {name: event.payload.name});
-    case 'plugin.stopped':
+      return translator.t('summary.plugin.started', {name: event.payload.label ?? event.payload.name});
+    case 'plugin.stopped': {
       if (event.payload.reason === 'failed') {
         return translator.t(
           'summary.plugin.failed',
-          {error: event.payload.error, name: event.payload.name},
+          {error: event.payload.error, name: event.payload.label ?? event.payload.name},
         );
+      }
+
+      const reasonKey = PLUGIN_STOP_REASON_KEYS[event.payload.reason];
+
+      if (reasonKey === undefined) {
+        return translator.t('summary.plugin.stopped_without_reason', {name: event.payload.label ?? event.payload.name});
       }
 
       return translator.t(
         'summary.plugin.stopped',
         {
-          name: event.payload.name,
-          reason: event.payload.reason,
+          name: event.payload.label ?? event.payload.name,
+          reason: translator.t(reasonKey),
         },
       );
+    }
+    case 'plugin.notice':
+      return `${event.payload.label}: ${event.payload.texts?.[translator.locale] ?? event.payload.text}`;
     case 'daemon.started':
       if (event.payload.device_rebooted === true) {
         return translator.t('summary.daemon.device_rebooted', {version: event.payload.version});
@@ -322,6 +378,14 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
           available: translator.formatBytes(event.payload.available_bytes),
           path: event.payload.path,
           threshold: translator.formatBytes(event.payload.threshold_bytes),
+        },
+      );
+    case 'storage.ok':
+      return translator.t(
+        'summary.storage.ok',
+        {
+          available: translator.formatBytes(event.payload.available_bytes),
+          path: event.payload.path,
         },
       );
     case 'telemetry.gathering_changed':

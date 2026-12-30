@@ -27,6 +27,9 @@ A part with nothing in it is left out.
   dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
+- The event log uses plain words: "Internet connection is up" instead of "WAN connected", the names of plugins instead
+  of their ids, and the reason a plugin stopped. It says how long an extender was away or that it restarted, when
+  there is enough space on the storage again, and shows messages that plugins send.
 - The Ports card marks every port of the internet connection, and no longer marks a port that only carries IPTV or VoIP.
 - The Internet card calls a WireGuard connection "WireGuard", and when none of its peers is connected it says "No peer
   is connected" in red, where it said "Status unknown".

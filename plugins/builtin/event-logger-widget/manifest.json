@@ -4,7 +4,7 @@
   "version": "0.1.2",
   "type": "widget",
   "label": "Event Logger",
-  "description": "Inspect live router events and download the event log.",
+  "description": "Inspect live device events and download the event log.",
   "entry": "index.js",
   "icon": "assets/icon.svg",
   "size": {"w": 4, "h": 6, "minW": 3, "minH": 4},

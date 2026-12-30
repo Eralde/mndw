@@ -15,11 +15,21 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
       source: 'hook',
       payload: {interface: 'ppp0', address: '203.0.113.7', mask: '255.255.255.255', gateway: '203.0.113.1'},
     },
-    en: 'WAN connected: ppp0, 203.0.113.7',
+    en: 'Internet connection is up: ppp0, address 203.0.113.7',
   },
   {
     event: {...BASE, topic: 'wan.disconnected', source: 'hook', payload: {interface: 'ppp0'}},
-    en: 'WAN disconnected: ppp0',
+    en: 'Internet connection is down: ppp0',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'wan.connected',
+      source: 'hook',
+      payload: {interface: 'ppp0', label: 'Fiber', address: '203.0.113.7', mask: '255.255.255.255',
+        gateway: '203.0.113.1'},
+    },
+    en: 'Internet connection is up: Fiber, address 203.0.113.7',
   },
   {
     event: {
@@ -427,43 +437,64 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     ru: 'Плагин обновлён: sample-widget, с 1.0.0 до 2.0.0',
   },
   {
-    event: {...BASE, topic: 'plugin.removed', source: 'internal', payload: {name: 'sample-widget'}},
-    en: 'Plugin removed: sample-widget',
+    event: {
+      ...BASE,
+      topic: 'plugin.installed',
+      source: 'internal',
+      payload: {name: 'sample-widget', label: 'Sample widget', version: '2.0.0'},
+    },
+    en: 'Plugin installed: Sample widget 2.0.0',
   },
   {
-    event: {...BASE, topic: 'plugin.approved', source: 'internal', payload: {name: 'sample-widget', version: '1.0.0'}},
-    en: 'Plugin approved: sample-widget 1.0.0',
+    event: {...BASE, topic: 'plugin.removed', source: 'internal',
+      payload: {name: 'sample-widget', label: 'Sample widget'}},
+    en: 'Plugin removed: Sample widget',
   },
   {
-    event: {...BASE, topic: 'plugin.started', source: 'internal', payload: {name: 'sample-widget'}},
-    en: 'Plugin started: sample-widget',
+    event: {...BASE, topic: 'plugin.approved', source: 'internal',
+      payload: {name: 'sample-widget', label: 'Sample widget', version: '1.0.0'}},
+    en: 'Plugin approved: Sample widget 1.0.0',
+  },
+  {
+    event: {...BASE, topic: 'plugin.started', source: 'internal',
+      payload: {name: 'sample-widget', label: 'Sample widget'}},
+    en: 'Plugin started: Sample widget',
+  },
+  {
+    event: {
+      ...BASE,
+      topic: 'plugin.notice',
+      source: 'internal',
+      payload: {plugin: 'backup', label: 'Backup', key: 'state', level: 'info', text: 'Ready'},
+    },
+    en: 'Backup: Ready',
   },
   {
     event: {
       ...BASE,
       topic: 'plugin.stopped',
       source: 'internal',
-      payload: {name: 'sample-widget', reason: 'failed', error: 'exit status 1'},
+      payload: {name: 'sample-widget', label: 'Sample widget', reason: 'failed', error: 'exit status 1'},
     },
-    en: 'Plugin stopped after repeated failures: sample-widget (exit status 1)',
-    ru: 'Плагин остановлен после повторных сбоев: sample-widget (exit status 1)',
+    en: 'Plugin stopped after repeated failures: Sample widget (exit status 1)',
+    ru: 'Плагин остановлен после повторных сбоев: Sample widget (exit status 1)',
   },
   {
     event: {...BASE, topic: 'daemon.started', source: 'internal', payload: {version: '1.2.3'}},
-    en: 'Daemon started: 1.2.3',
+    en: 'mndw started: 1.2.3',
   },
   {
     event: {...BASE, topic: 'daemon.started', source: 'internal', payload: {version: '1.2.3', device_rebooted: true}},
-    en: 'Device restarted: 1.2.3',
-    ru: 'Устройство перезагрузилось: 1.2.3',
+    en: 'Device restarted, mndw started: 1.2.3',
+    ru: 'Устройство перезагрузилось, mndw запущена: 1.2.3',
   },
   {
     event: {...BASE, topic: 'daemon.stopping', source: 'internal', payload: {reason: 'shutdown'}},
-    en: 'Daemon stopping: shutdown',
+    en: 'mndw is stopping',
   },
   {
     event: {...BASE, topic: 'daemon.updated', source: 'internal', payload: {version: '1.2.4'}},
-    en: 'Daemon updated: 1.2.4',
+    en: 'mndw was updated to 1.2.4',
   },
   {
     event: {
@@ -475,8 +506,120 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     en: 'Low storage on /opt: 123 MB available (threshold 268 MB)',
   },
   {
+    event: {...BASE, topic: 'storage.ok', source: 'internal', payload: {path: '/opt', available_bytes: 123456789}},
+    en: 'There is enough space on /opt again: 123 MB free',
+    ru: 'На /opt снова достаточно места: свободно 123 МБ',
+  },
+  {
     event: {...BASE, topic: 'telemetry.gathering_changed', source: 'internal', payload: {enabled: true}},
     en: 'Telemetry gathering enabled',
+  },
+];
+
+const PLUGIN_STOP_CASES = [
+  {
+    reason: 'disabled',
+    en: 'Plugin stopped: Backup (turned off)',
+    ru: 'Плагин остановлен: Backup (выключен)',
+  },
+  {
+    reason: 'restarted',
+    en: 'Plugin stopped: Backup (restart)',
+    ru: 'Плагин остановлен: Backup (перезапуск)',
+  },
+  {
+    reason: 'updated',
+    en: 'Plugin stopped: Backup (update)',
+    ru: 'Плагин остановлен: Backup (обновление)',
+  },
+  {
+    reason: 'removed',
+    en: 'Plugin stopped: Backup (removal)',
+    ru: 'Плагин остановлен: Backup (удаление)',
+  },
+  {
+    reason: 'shutdown',
+    en: 'Plugin stopped: Backup (mndw is stopping)',
+    ru: 'Плагин остановлен: Backup (mndw останавливается)',
+  },
+  {
+    reason: 'reconciled',
+    en: 'Plugin stopped: Backup',
+    ru: 'Плагин остановлен: Backup',
+  },
+  {
+    reason: 'future-reason',
+    en: 'Plugin stopped: Backup',
+    ru: 'Плагин остановлен: Backup',
+  },
+] as const;
+
+const FACT_SUMMARY_CASES: ReadonlyArray<{name: string; event: MndwEvent; en: string; ru: string}> = [
+  {
+    name: 'seconds below a minute',
+    event: {
+      ...BASE,
+      topic: 'mws.extender_connected',
+      source: 'internal',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', down_ms: 40_000},
+    },
+    en: 'Extender connected: Hall, it was away for 40 s',
+    ru: 'Ретранслятор подключён: Hall, его не было 40 с',
+  },
+  {
+    name: 'seconds are dropped at one minute',
+    event: {
+      ...BASE,
+      topic: 'mws.extender_connected',
+      source: 'internal',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', down_ms: 100_000},
+    },
+    en: 'Extender connected: Hall, it was away for 1 min',
+    ru: 'Ретранслятор подключён: Hall, его не было 1 мин',
+  },
+  {
+    name: 'whole hours and minutes drop seconds',
+    event: {
+      ...BASE,
+      topic: 'mws.extender_connected',
+      source: 'internal',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', down_ms: 3_900_000},
+    },
+    en: 'Extender connected: Hall, it was away for 1 h 5 min',
+    ru: 'Ретранслятор подключён: Hall, его не было 1 ч 5 мин',
+  },
+  {
+    name: 'away duration',
+    event: {
+      ...BASE,
+      topic: 'mws.extender_connected',
+      source: 'internal',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', band: '5GHz', down_ms: 180_000},
+    },
+    en: 'Extender connected: Hall, it was away for 3 min',
+    ru: 'Ретранслятор подключён: Hall, его не было 3 мин',
+  },
+  {
+    name: 'rebooted takes precedence over duration',
+    event: {
+      ...BASE,
+      topic: 'mws.extender_connected',
+      source: 'internal',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', band: '2.4GHz', down_ms: 180_000, rebooted: true},
+    },
+    en: 'Extender restarted: Hall',
+    ru: 'Ретранслятор перезагрузился: Hall',
+  },
+  {
+    name: 'restart disconnect',
+    event: {
+      ...BASE,
+      topic: 'mws.extender_disconnected',
+      source: 'internal',
+      payload: {mac: 'aa:bb:cc:dd:ee:ff', name: 'Hall', link: 'wifi', band: '5GHz', reason: 'restart'},
+    },
+    en: 'Extender disconnected, it is restarting: Hall',
+    ru: 'Ретранслятор отключён, он перезагружается: Hall',
   },
 ];
 
@@ -510,6 +653,59 @@ describe('summarizeEvent', () => {
         expect(summarizeEvent(event, ruI18n), `${event.topic} Russian`).toBe(ru);
       }
     }
+  });
+
+  it.each(PLUGIN_STOP_CASES)('uses accepted plugin stop wording for $reason', ({reason, en, ru}) => {
+    const event = {
+      ...BASE,
+      topic: 'plugin.stopped',
+      source: 'internal',
+      payload: {name: 'Backup', reason},
+    } as unknown as MndwEvent;
+    const ruI18n = createTestI18n(ruMessages, 'ru');
+
+    expect(summarizeEvent(event, enI18n)).toBe(en);
+    expect(summarizeEvent(event, ruI18n)).toBe(ru);
+  });
+
+  it('uses plugin notice text for page locale, falls back to text, and keeps it as one literal line', () => {
+    const event: MndwEvent = {
+      ...BASE,
+      topic: 'plugin.notice',
+      source: 'internal',
+      payload: {
+        plugin: 'backup',
+        label: 'Backup',
+        key: 'state',
+        level: 'info',
+        text: '<i>fallback</i>',
+        texts: {en: '<b>English</b>', ru: 'Текст по-русски'},
+      },
+    };
+    const ruI18n = createTestI18n(ruMessages, 'ru');
+    const frI18n = createTestI18n(enMessages, 'fr');
+    const summaries = [
+      summarizeEvent(event, enI18n),
+      summarizeEvent(event, ruI18n),
+      summarizeEvent(event, frI18n),
+    ];
+
+    expect(summaries).toEqual([
+      'Backup: <b>English</b>',
+      'Backup: Текст по-русски',
+      'Backup: <i>fallback</i>',
+    ]);
+
+    for (const summary of summaries) {
+      expect(summary).not.toMatch(/[\r\n]/);
+    }
+  });
+
+  it.each(FACT_SUMMARY_CASES)('shows the accepted $name summary in English and Russian', ({event, en, ru}) => {
+    const ruI18n = createTestI18n(ruMessages, 'ru');
+
+    expect(summarizeEvent(event, enI18n)).toBe(en);
+    expect(summarizeEvent(event, ruI18n)).toBe(ru);
   });
 
   it('uses the login result and the optional clock offset', () => {
@@ -564,6 +760,8 @@ describe('summarizeEvent', () => {
 
     expect(summarizeEvent(join, ruI18n)).toBe('Ретранслятор подключился по Wi-Fi: aa:bb:cc:dd:ee:ff (2,4 ГГц)');
     expect(summarizeEvent(leave, ruI18n)).toBe('Ретранслятор отключён: aa:bb:cc:dd:ee:ff');
+    expect(summarizeEvent(join, enI18n)).toBe('Extender joined over Wi-Fi: aa:bb:cc:dd:ee:ff (2.4 GHz)');
+    expect(summarizeEvent(leave, enI18n)).toBe('Extender disconnected: aa:bb:cc:dd:ee:ff');
     expect(summarizeEvent(joinNoBand, ruI18n)).toBe('Ретранслятор подключился по Wi-Fi: aa:bb:cc:dd:ee:ff');
     expect(summarizeEvent(leaveNoBand, ruI18n)).toBe('Ретранслятор отключён: aa:bb:cc:dd:ee:ff');
     expect(summarizeEvent(joinNoLink, ruI18n)).toBe('Ретранслятор подключён: aa:bb:cc:dd:ee:ff');

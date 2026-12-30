@@ -190,6 +190,10 @@ A part with nothing in it is left out.
   is low. The plugin asks for topics with `subscribe`, can continue after a saved event `id`, and gets `resync` when it
   may have missed something. It needs an `events:` capability and `"events": 1` in `hostServices`; an older mndw does
   not start such a plugin. `mndw test-backend` plays events from the scenario file.
+- C and C++ backends can read the events of mndw too: `mndw_core_events_subscribe` in C, `Plugin::events_subscribe` in
+  C++. They work like `mndw.events` in Lua: topics, a saved event id to continue from, `resync`, and one event at a
+  time, so a slow plugin is not flooded. The [C and C++
+  guide](https://eralde.github.io/mndw/guides/cpp-backend#events-in-c) has whole programs.
 - Lua backends can send a message for people with `mndw.events.publish({key = …, level = …, text = …})`: it goes to
   the event log and to Notifier. It needs only `"events": 1` in `hostServices`. `bad_request` and `limit` mean mndw
   refused it (the message names the field and the rule), `closed` and `busy` that it was not sent, `timeout` that it

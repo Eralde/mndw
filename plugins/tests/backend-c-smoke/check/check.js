@@ -122,6 +122,22 @@ const expectWebSocketRefusal = async (path) => {
 };
 
 const main = async () => {
+  const subscriptions = await request({method: 'GET', path: '/_mndw/test/events'});
+
+  assert.equal(subscriptions.status, 200);
+  assert.deepEqual(JSON.parse(subscriptions.body.toString('utf8')), {
+    notices: [],
+    subscriptions: [{topics: ['wan'], after: 'smoke-before'}],
+  });
+
+  const state = await request({method: 'GET', path: '/state'});
+  const events = JSON.parse(state.body.toString('utf8'));
+
+  assert.equal(state.status, 200);
+  assert.equal(events.eventCount, 1);
+  assert.equal(events.eventResyncs, 1);
+  assert.equal(events.eventClosed, false);
+
   const query = 'message=hello%20host&count=2';
   const hello = await request({method: 'GET', path: `/hello?${query}`});
 

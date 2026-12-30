@@ -282,7 +282,7 @@ struct HostCall {
 
 // A call of ours waiting for the host's answer.
 struct GuestCall {
-  enum Kind { plain, timer_set, timer_cancel, process_start } kind = plain;
+  enum Kind { plain, timer_set, timer_cancel, process_start, events_subscribe } kind = plain;
   uint64_t timer_id = 0;  // timer_set, timer_cancel
   bool cancel_sent = false;
   bool repeating = false;  // timer_set
@@ -298,6 +298,7 @@ struct Timer {
 struct Stream {
   uint32_t kind = 0;
   uint64_t tag = 0;
+  bool unsubscribing = false;
 };
 
 struct DeferredStreamData {
@@ -509,7 +510,7 @@ struct mndw_core {
 
     Event &next = events.front();
     if (next.pub.kind == MNDW_EV_STREAM_DATA) {
-      if (deferred_credit) {
+      if (deferred_credit || next.pub.stream_kind == MNDW_STREAM_EVENTS) {
         const uint64_t sid = next.pub.sid;
         const bool ended = ended_by_host.find(sid) != nullptr || closed_by_plugin.find(sid) != nullptr ||
                            closed_processes.find(sid) != nullptr;
@@ -709,7 +710,8 @@ struct mndw_core {
     const Stream stream = found->second;
     std::string header_text(wire);
     if (data) {
-      uint32_t data_kind = MNDW_DATA_OUTPUT;
+      uint32_t data_kind = stream.kind == MNDW_STREAM_EVENTS ? MNDW_DATA_EVENT : MNDW_DATA_OUTPUT;
+      uint32_t item_reason = 0;
       if (stream.kind == MNDW_STREAM_WEBSOCKET) {
         const std::string_view kind = text(header, "kind", "a WebSocket data frame without a kind");
         if (kind == "text") {
@@ -719,12 +721,42 @@ struct mndw_core {
         } else {
           throw Drop{"a WebSocket data frame with an invalid kind"};
         }
+      } else if (stream.kind == MNDW_STREAM_EVENTS) {
+        try {
+          const Doc item = parse_object(payload);
+          if (!item) { throw Drop{"an events data frame without an object item"}; }
+          const std::string_view item_type = text(item, "type", "an events data item without a type");
+          if (item_type == "event") {
+            yyjson_val *event = field(item, "event");
+            if (!yyjson_is_obj(event)) { throw Drop{"an events item without an event object"}; }
+            if (!yyjson_is_obj(yyjson_obj_get(event, "payload"))) {
+              throw Drop{"an events event with a non-object payload"};
+            }
+          } else if (item_type == "resync") {
+            const std::string_view reason = text(item, "reason", "an events resync item without a reason");
+            if (reason == "started") {
+              data_kind = MNDW_DATA_RESYNC;
+              item_reason = MNDW_RESYNC_STARTED;
+            } else if (reason == "cursor_expired") {
+              data_kind = MNDW_DATA_RESYNC;
+              item_reason = MNDW_RESYNC_CURSOR_EXPIRED;
+            } else {
+              throw Drop{"an events resync item with an invalid reason"};
+            }
+          } else {
+            throw Drop{"an events data frame with an invalid item type"};
+          }
+        } catch (const Drop &) {
+          send_control(Header().uint("bytes", payload.size() + 64).uint("sid", sid).str("t", "credit"));
+          throw;
+        }
       }
       Event &event = push(MNDW_EV_STREAM_DATA);
       event.pub.sid = sid;
       event.pub.tag = stream.tag;
       event.pub.stream_kind = stream.kind;
       event.pub.data_kind = data_kind;
+      event.pub.reason = item_reason;
       event.header = std::move(header);
       event.header_text = std::move(header_text);
       event.payload = std::move(payload);
@@ -750,6 +782,15 @@ struct mndw_core {
       exit_code = optional_int(header, "exitCode", -1);
       signal = optional_int(header, "signal", 0);
       dropped_lines = optional_int(header, "dropped", 0);
+    } else if (stream.kind == MNDW_STREAM_EVENTS) {
+      const std::string_view reason = text(header, "reason", "an events close without a reason");
+      if (reason == "unsubscribed") {
+        reason_kind = MNDW_CLOSE_EVENTS_UNSUBSCRIBED;
+      } else if (reason == "closed") {
+        reason_kind = MNDW_CLOSE_EVENTS_CLOSED;
+      } else {
+        throw Drop{"an events close with an invalid reason"};
+      }
     } else {
       close_code = host_close_code(header);
     }
@@ -765,11 +806,11 @@ struct mndw_core {
     event.header = std::move(header);
     event.header_text = std::move(header_text);
     event.payload = std::move(payload);
-    remember_host_close(sid, close_code);
+    remember_host_close(sid, stream.kind == MNDW_STREAM_EVENTS ? reason_kind : close_code);
     deferred_stream_data[sid].ended = true;
     if (stream.kind == MNDW_STREAM_WEBSOCKET) {
       discard_stream_output(sid);
-    } else {
+    } else if (stream.kind == MNDW_STREAM_PROCESS) {
       closed_processes.add(sid, 0);
     }
     streams.erase(found);
@@ -845,6 +886,28 @@ struct mndw_core {
           static const char *const reason = "process.start ok without a positive sid";
           event.pub.code = MNDW_E_INTERNAL;
           event.message = "process.start ok had no positive sid";
+          dropped++;
+          last_drop = reason;
+        }
+      } else if (call.kind == GuestCall::events_subscribe) {
+        yyjson_val *sid = field(header, "sid");
+        if (yyjson_is_uint(sid) && yyjson_get_uint(sid) > 0) {
+          const uint64_t event_sid = yyjson_get_uint(sid);
+          if (streams.emplace(event_sid, Stream{MNDW_STREAM_EVENTS, call.tag}).second) {
+            event.pub.sid = event_sid;
+          } else {
+            static const char *const reason = "events.subscribe ok reused a held sid";
+            event.pub.sid = 0;
+            event.pub.code = MNDW_E_INTERNAL;
+            event.message = reason;
+            dropped++;
+            last_drop = reason;
+          }
+        } else {
+          static const char *const reason = "events.subscribe ok had no positive sid";
+          event.pub.sid = 0;
+          event.pub.code = MNDW_E_INTERNAL;
+          event.message = reason;
           dropped++;
           last_drop = reason;
         }
@@ -1452,6 +1515,36 @@ mndw_status mndw_core_history_status(mndw_core *core, uint64_t tag, uint64_t *ca
     Header header;
     header.uint("id", self.next_call_id).str("op", "history.status").str("t", "call");
     return self.call(header, tag);
+  });
+}
+
+mndw_status mndw_core_events_subscribe(mndw_core *core, const mndw_str *topics, size_t topic_count, const char *after,
+                                       size_t after_len, uint32_t window, uint64_t tag, uint64_t *call_id) {
+  return guarded_call(core, call_id, [&](mndw_core &self) {
+    require(window <= max_payload, "events window above 4 MiB");
+    Header header;
+    if (after != nullptr || after_len > 0) { header.str("after", view(after, after_len)); }
+    header.uint("id", self.next_call_id)
+        .str("op", "events.subscribe")
+        .str("t", "call")
+        .strs("topics", topics, topic_count);
+    if (window > 0) { header.uint("window", window); }
+    return self.call(header, tag, {}, GuestCall{GuestCall::events_subscribe});
+  });
+}
+
+mndw_status mndw_core_events_unsubscribe(mndw_core *core, uint64_t sid, uint64_t tag, uint64_t *call_id) {
+  return guarded_call(core, call_id, [&](mndw_core &self) {
+    if (sid == 0) { throw Fail{MNDW_E_ARGUMENT, "events stream id must be positive"}; }
+    self.serving_state();
+    const auto found = self.streams.find(sid);
+    if (found == self.streams.end()) { throw Fail{MNDW_E_STATE, "events stream is not open"}; }
+    if (found->second.kind != MNDW_STREAM_EVENTS) { throw Fail{MNDW_E_ARGUMENT, "stream is not an events stream"}; }
+    if (found->second.unsubscribing) { throw Fail{MNDW_E_STATE, "events unsubscribe is already pending"}; }
+    const uint64_t id = self.call(
+        Header().uint("id", self.next_call_id).str("op", "events.unsubscribe").uint("sid", sid).str("t", "call"), tag);
+    found->second.unsubscribing = true;
+    return id;
   });
 }
 

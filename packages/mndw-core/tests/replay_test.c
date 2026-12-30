@@ -489,6 +489,56 @@ static void host_timers(void) {
   quiet();
 }
 
+static void events_stream(void) {
+  static const mndw_str wan[] = {MNDW_STR_INIT("wan")};
+  static const mndw_str wifi[] = {MNDW_STR_INIT("wifi")};
+  uint64_t id = 0;
+  greet();
+  frames = fixture_frames("events-stream");
+  CHECK(mndw_core_events_subscribe(test_core, wan, 1, "missing", 7, 1, 0, &id) == MNDW_OK && id == 1);
+  guest(0);
+  host(1);
+  const mndw_event started = expect_result(1, MNDW_OK);
+  CHECK(started.sid == 1 && wire_header(started, 1));
+
+  host(2);
+  const mndw_event resync = expect_event(MNDW_EV_STREAM_DATA);
+  CHECK(resync.sid == 1 && resync.stream_kind == MNDW_STREAM_EVENTS);
+  CHECK(resync.data_kind == MNDW_DATA_RESYNC && resync.reason == MNDW_RESYNC_CURSOR_EXPIRED);
+  CHECK(str_is(resync.payload, "{\"reason\":\"cursor_expired\",\"type\":\"resync\"}"));
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
+  guest(3);
+
+  host(4);
+  const mndw_event first = expect_event(MNDW_EV_STREAM_DATA);
+  CHECK(first.sid == 1 && first.stream_kind == MNDW_STREAM_EVENTS && first.data_kind == MNDW_DATA_EVENT);
+  CHECK(strstr(first.payload.ptr, "wan.connected") != NULL);
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
+  guest(5);
+  host(6);
+  const mndw_event second = expect_event(MNDW_EV_STREAM_DATA);
+  CHECK(second.sid == 1 && second.data_kind == MNDW_DATA_EVENT);
+  CHECK(strstr(second.payload.ptr, "\"future\":true") != NULL);
+  CHECK(mndw_core_stream_consumed(test_core, 1) == MNDW_OK);
+  guest(7);
+
+  CHECK(mndw_core_events_subscribe(test_core, wifi, 1, NULL, 0, 1, 0, &id) == MNDW_OK && id == 2);
+  guest(8);
+  host(9);
+  CHECK(expect_result(2, MNDW_E_NOT_PERMITTED).sid == 0);
+
+  CHECK(mndw_core_events_unsubscribe(test_core, 1, 0, &id) == MNDW_OK && id == 3);
+  guest(10);
+  host(11);
+  CHECK(expect_result(3, MNDW_OK).sid == 0);
+  host(12);
+  const mndw_event closed = expect_event(MNDW_EV_STREAM_CLOSED);
+  CHECK(closed.sid == 1 && closed.stream_kind == MNDW_STREAM_EVENTS);
+  CHECK(closed.reason == MNDW_CLOSE_EVENTS_UNSUBSCRIBED);
+  CHECK(expect_event(MNDW_EV_NONE).kind == MNDW_EV_NONE);
+  quiet();
+}
+
 static const struct {
   const char *name;
   void (*run)(void);
@@ -498,6 +548,7 @@ static const struct {
     {"capture-outputs", capture_outputs},
     {"credit-per-message", credit_per_message},
     {"diagnostics-unsupported", diagnostics_unsupported},
+    {"events-stream", events_stream},
     {"handshake", handshake},
     {"history-calls", history_calls},
     {"host-timers", host_timers},
@@ -520,7 +571,6 @@ static const struct {
   const char *reason;
 } HOST_ONLY[] = {
     {"events-publish", "the core has no call to send a notice yet; the Go host is the only side that replays it"},
-    {"events-stream", "the core does not yet expose service calls or event streams"},
     {"unknown-guest-operation", "the core has no call for an operation it does not know"},
     {"unknown-type", "guest sends a message type that the host never emits"},
 };

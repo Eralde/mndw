@@ -2,7 +2,9 @@
 
 #include <cstdlib>
 #include <fstream>
+#include <functional>
 #include <iterator>
+#include <memory>
 
 #include <yyjson.h>
 
@@ -98,6 +100,55 @@ void fixtures_test() {
     CHECK(plugin.storage_remove("state", [](const mndw::Result &result) { CHECK(result.ok()); }).ok());
     CHECK(plugin.storage_get("state", [](const mndw::Result &result) { CHECK(!result.ok()); }).ok());
   });
+
+  size_t event_count = 0;
+  replay("events-stream", [&event_count](mndw::Plugin &plugin) {
+    wrapper_test::ready();
+    mndw::EventsSpec spec;
+    spec.topics = {"wan"};
+    spec.after = "missing";
+    const auto subscription = std::make_shared<mndw::EventsSubscription>();
+    const auto on_item = std::make_shared<std::function<void(const mndw::EventsItem &)>>();
+    const std::weak_ptr<std::function<void(const mndw::EventsItem &)>> next_item = on_item;
+    *on_item = [&plugin, subscription, next_item, &event_count](const mndw::EventsItem &item) {
+      const auto again = next_item.lock();
+      CHECK(again != nullptr);
+      if (item.kind() == mndw::EventsItem::Kind::resync) {
+        CHECK(item.reason() == "cursor_expired");
+        CHECK(item.json().empty());
+        CHECK(subscription->next([again](const mndw::EventsItem &next) { (*again)(next); }).ok());
+      } else {
+        CHECK(item.kind() == mndw::EventsItem::Kind::event);
+        CHECK(item.json().find("wan.connected") != std::string_view::npos);
+        ++event_count;
+        if (event_count == 1) {
+          CHECK(subscription->next([again](const mndw::EventsItem &next) { (*again)(next); }).ok());
+        } else {
+          const mndw::EventsSpec denied{{"wifi"}, std::nullopt};
+          CHECK(plugin
+                    .events_subscribe(
+                        denied,
+                        [subscription](const mndw::Result &result, const mndw::EventsSubscription &) {
+                          CHECK(!result.ok() && result.code() == mndw::Code::not_permitted);
+                          CHECK(subscription->close([](const mndw::Result &closed) { CHECK(closed.ok()); }).ok());
+                        })
+                    .ok());
+        }
+      }
+    };
+    CHECK(plugin
+              .events_subscribe(
+                  spec,
+                  [subscription, on_item](const mndw::Result &result, const mndw::EventsSubscription &started) {
+                    CHECK(result.ok() && started.sid() == 1);
+                    CHECK(started.topics() == std::vector<std::string>{"wan"});
+                    CHECK(!started.dropped().has_value());
+                    *subscription = started;
+                    CHECK(subscription->next([on_item](const mndw::EventsItem &item) { (*on_item)(item); }).ok());
+                  })
+              .ok());
+  });
+  CHECK(event_count == 2);
 
   replay("host-timers", [](mndw::Plugin &plugin) {
     auto timer = std::make_shared<mndw::Timer>();

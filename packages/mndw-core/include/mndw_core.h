@@ -113,10 +113,18 @@ enum {
                             CALL_RESULT `closed` for each call of ours, STREAM_CLOSED for each held stream. */
 };
 
-enum { MNDW_STREAM_WEBSOCKET = 1, MNDW_STREAM_PROCESS };
-enum { MNDW_DATA_TEXT = 1, MNDW_DATA_BINARY, MNDW_DATA_OUTPUT };       /* OUTPUT: a process line or chunk */
+enum { MNDW_STREAM_WEBSOCKET = 1, MNDW_STREAM_PROCESS, MNDW_STREAM_EVENTS };
+enum {
+  MNDW_DATA_TEXT = 1,
+  MNDW_DATA_BINARY,
+  MNDW_DATA_OUTPUT, /* a process line or chunk */
+  MNDW_DATA_EVENT,  /* an event item */
+  MNDW_DATA_RESYNC  /* a resync item; reason is MNDW_RESYNC_* */
+};
 enum { MNDW_CLOSE_EXIT = 1, MNDW_CLOSE_TIMEOUT, MNDW_CLOSE_CANCELED }; /* a process `close.reason` */
-enum { MNDW_SCOPE_PLUGIN = 0, MNDW_SCOPE_CALL, MNDW_SCOPE_STREAM };    /* PROTOCOL.md "Scopes" */
+enum { MNDW_CLOSE_EVENTS_UNSUBSCRIBED = 4, MNDW_CLOSE_EVENTS_CLOSED };
+enum { MNDW_RESYNC_STARTED = 1, MNDW_RESYNC_CURSOR_EXPIRED };
+enum { MNDW_SCOPE_PLUGIN = 0, MNDW_SCOPE_CALL, MNDW_SCOPE_STREAM }; /* PROTOCOL.md "Scopes" */
 enum { MNDW_STDOUT_LINES = 0, MNDW_STDOUT_BYTES, MNDW_STDOUT_DISCARD };
 enum { MNDW_SIGNAL_TERM = 1, MNDW_SIGNAL_KILL };
 
@@ -143,8 +151,9 @@ typedef struct mndw_event {
   mndw_str protocol;        /* WS_OPEN: the raw Sec-WebSocket-Protocol offer */
   mndw_str message;         /* CALL_RESULT with an error: the host's text */
   uint32_t stream_kind;     /* STREAM_DATA, STREAM_CLOSED: MNDW_STREAM_* */
-  uint32_t data_kind;       /* STREAM_DATA: MNDW_DATA_* */
-  uint32_t reason;          /* STREAM_CLOSED of a process: MNDW_CLOSE_*; 0 when the core ended the stream */
+  uint32_t data_kind;       /* STREAM_DATA: MNDW_DATA_*; events streams distinguish event items from resync items */
+  uint32_t reason;          /* process close: MNDW_CLOSE_*; events resync: MNDW_RESYNC_*; events close:
+                               MNDW_CLOSE_EVENTS_*; 0 when the core ended the stream */
   uint32_t close_code;      /* STREAM_CLOSED of a WebSocket: the host's close code; 1012 at shutdown; 1006 at END and
                                for a canceled ws.open whose `close` has not come yet */
   int64_t status;           /* CALL_RESULT of rci.request */
@@ -177,8 +186,9 @@ mndw_status mndw_core_end(mndw_core *core);
 mndw_status mndw_core_pending_output(mndw_core *core, const void **bytes, size_t *len);
 mndw_status mndw_core_written(mndw_core *core, size_t len);
 mndw_status mndw_core_output_queued(mndw_core *core, size_t *bytes); /* everything not yet written */
-/* MNDW_OK with kind MNDW_EV_NONE when the queue is empty. Handing out a STREAM_DATA event queues its credit
- * (PROTOCOL.md "Streams": the payload length plus 64); the caller never computes or sends one. */
+/* MNDW_OK with kind MNDW_EV_NONE when the queue is empty. Handing out a WebSocket or process STREAM_DATA event queues
+ * its credit (PROTOCOL.md "Streams": the payload length plus 64); the caller never computes or sends one. Events
+ * stream data waits for mndw_core_stream_consumed so a slow reader does not return credit before taking the item. */
 mndw_status mndw_core_next_event(mndw_core *core, mndw_event *event);
 /* The same event queue without automatic credit. A STREAM_DATA delivered by this function can be acknowledged with
  * mndw_core_stream_consumed for its sid; acknowledgements return the oldest delivered message's payload length plus
@@ -186,6 +196,8 @@ mndw_status mndw_core_next_event(mndw_core *core, mndw_event *event);
  * and queues no credit. MNDW_E_STATE when that sid has no unacknowledged delivered message and has not ended
  * recently. */
 mndw_status mndw_core_next_event_deferred(mndw_core *core, mndw_event *event);
+/* After mndw_core_end, consuming a queued stream item returns MNDW_E_CLOSED. mndw_run dispatches queued data before
+ * MNDW_EV_END, so this only affects loops that manage their own dispatch order. */
 mndw_status mndw_core_stream_consumed(mndw_core *core, uint64_t sid);
 /* Host frames the core dropped and why it dropped the last one, "" before any; the text lives until
  * mndw_core_destroy. Either pointer may be null. Late data/close frames for one of the last 256 host-ended or
@@ -297,6 +309,17 @@ mndw_status mndw_core_history_query(mndw_core *core, const char *series, size_t 
 mndw_status mndw_core_history_events(mndw_core *core, const char *series, size_t series_len, const char *events_query,
                                      size_t query_len, uint64_t tag, uint64_t *call_id);
 mndw_status mndw_core_history_status(mndw_core *core, uint64_t tag, uint64_t *call_id);
+
+/* `topics` are topic filters; the host narrows them to the grants. `after` starts after its retained cursor; null
+ * starts live-only. Pass a window of 1 for one event at a time. `window` is at most 4 MiB; 0 leaves it out and the
+ * host uses its default. On success, CALL_RESULT has the subscription `sid` and the host's granted `topics` and
+ * optional `dropped` list in its header. Event stream data is raw JSON in `mndw_event.payload`; call
+ * mndw_core_stream_consumed after the application takes each item. */
+mndw_status mndw_core_events_subscribe(mndw_core *core, const mndw_str *topics, size_t topic_count, const char *after,
+                                       size_t after_len, uint32_t window, uint64_t tag, uint64_t *call_id);
+/* One active unsubscribe call per events stream. The stream ends with host `close`, after the unsubscribe CALL_RESULT.
+ */
+mndw_status mndw_core_events_unsubscribe(mndw_core *core, uint64_t sid, uint64_t tag, uint64_t *call_id);
 
 mndw_status mndw_core_rci_targets(mndw_core *core, uint64_t tag, uint64_t *call_id);
 mndw_status mndw_core_rci_request(mndw_core *core, const char *target, size_t target_len, const char *method,

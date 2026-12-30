@@ -12,6 +12,13 @@ void process_test();
 void json_test();
 void fixtures_test();
 void docs_history_test();
+void docs_events_test();
+void events_test();
+void events_queued_items_stay_ordered_before_closed();
+void events_close_and_refusal_release_the_subscription();
+void events_late_subscribe_is_canceled_on_shutdown();
+void events_exception_closes_subscription_and_connection_end_cancels();
+void events_plugin_destruction_releases_waiter_callback();
 
 int main() {
   std::puts("suite: handshake");
@@ -34,6 +41,20 @@ int main() {
   loop_test();
   std::puts("suite: docs history");
   docs_history_test();
+  std::puts("suite: docs events");
+  docs_events_test();
+  std::puts("suite: events");
+  events_test();
+  std::puts("suite: events queued items");
+  events_queued_items_stay_ordered_before_closed();
+  std::puts("suite: events close and refusal");
+  events_close_and_refusal_release_the_subscription();
+  std::puts("suite: events late subscribe");
+  events_late_subscribe_is_canceled_on_shutdown();
+  std::puts("suite: events exceptions and connection end");
+  events_exception_closes_subscription_and_connection_end_cancels();
+  std::puts("suite: events plugin destruction");
+  events_plugin_destruction_releases_waiter_callback();
   std::printf("%d checks\n", wrapper_test::checks);
   return 0;
 }

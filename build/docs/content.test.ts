@@ -22,10 +22,10 @@ const removedNames = [
 ];
 // Names that need more than a substring match. The frontend SDK's `hostInfo` context property is gone, but the Nim
 // backend SDK's `backend.hostInfo()` call is current: any `hostInfo` other than that exact call is the removed name.
-// The same goes for `events.subscribe`: the frontend call is gone, the Lua backend's `mndw.events.subscribe` is current.
+// The frontend's context call is gone; Lua, Nim and C++ backend event names are current.
 const removedNamePatterns: Partial<Record<string, RegExp>> = {
   'hostInfo': /(?<!backend\.)hostInfo|hostInfo(?!\(\))/,
-  'events.subscribe': /(?<!mndw\.)events\.subscribe/,
+  'events.subscribe': /(?:context|ctx)\.events\.subscribe/,
 };
 
 function contributorSection(markdown: string): string {
@@ -163,6 +163,15 @@ describe('author documentation content constraints', () => {
       [],
     );
     expect(contentErrors(page, '`backend.hostInfo()` and `ctx.hostInfo`')).toContain('removed name: hostInfo');
+  });
+
+  it('rejects the removed context event call but allows backend event APIs and the C++ wire name', () => {
+    const page = 'docs/plugin-author/guides/nim-backend.md';
+
+    expect(contentErrors(page, 'Call `context.events.subscribe` from the plugin.')).toContain(
+      'removed name: events.subscribe',
+    );
+    expect(contentErrors(page, '`mndw.events.subscribe` and `events.subscribe`')).toEqual([]);
   });
 
   it('requires a Windows link before backend instructions', () => {

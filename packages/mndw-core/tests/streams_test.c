@@ -348,6 +348,161 @@ static void deferred_credit_records_are_discarded_on_shutdown(void) {
   finish();
 }
 
+static uint64_t start_events_stream(uint64_t sid);
+
+static void events_stream_credit_and_unsubscribe_are_explicit(void) {
+  static const mndw_str topics[] = {MNDW_STR_INIT("wan")};
+  static const char started_payload[] = "{\"type\":\"resync\",\"reason\":\"started\"}";
+  uint64_t call_id = 0;
+  begin("events stream credit and unsubscribe are explicit");
+  CHECK(mndw_core_events_unsubscribe(test_core, 0, 0, &call_id) == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_events_unsubscribe(test_core, 1, 0, &call_id) == MNDW_E_STATE);
+  (void)accept_websocket(1, 1, 100, 11);
+  CHECK(mndw_core_events_unsubscribe(test_core, 1, 0, &call_id) == MNDW_E_ARGUMENT);
+  CHECK(mndw_core_events_subscribe(test_core, topics, 1, NULL, 0, 100, 0, &call_id) == MNDW_OK && call_id == 1);
+  expect_header("{\"id\":1,\"op\":\"events.subscribe\",\"t\":\"call\",\"topics\":[\"wan\"],\"window\":100}");
+  feed_header("{\"id\":1,\"sid\":2,\"t\":\"ok\",\"topics\":[\"wan\"]}");
+  const mndw_event subscribed = expect_result(1, MNDW_OK);
+  CHECK(subscribed.sid == 2);
+
+  feed_payload("{\"sid\":2,\"t\":\"data\"}", started_payload, sizeof started_payload - 1);
+  const mndw_event started = expect_event(MNDW_EV_STREAM_DATA);
+  CHECK(started.sid == 2 && started.stream_kind == MNDW_STREAM_EVENTS);
+  CHECK(started.data_kind == MNDW_DATA_RESYNC && started.reason == MNDW_RESYNC_STARTED);
+  quiet();
+  CHECK(mndw_core_stream_consumed(test_core, 2) == MNDW_OK);
+  expect_header("{\"bytes\":100,\"sid\":2,\"t\":\"credit\"}");
+
+  CHECK(mndw_core_events_unsubscribe(test_core, 2, 0, &call_id) == MNDW_OK && call_id == 2);
+  CHECK(mndw_core_events_unsubscribe(test_core, 2, 0, &call_id) == MNDW_E_STATE);
+  expect_header("{\"id\":2,\"op\":\"events.unsubscribe\",\"sid\":2,\"t\":\"call\"}");
+  feed_header("{\"id\":2,\"t\":\"ok\"}");
+  CHECK(expect_result(2, MNDW_OK).sid == 0);
+  feed_header("{\"reason\":\"unsubscribed\",\"sid\":2,\"t\":\"close\"}");
+  const mndw_event closed = expect_event(MNDW_EV_STREAM_CLOSED);
+  CHECK(closed.sid == 2 && closed.reason == MNDW_CLOSE_EVENTS_UNSUBSCRIBED);
+  CHECK(mndw_core_stream_consumed(test_core, 2) == MNDW_OK);
+  expect_no_drops();
+  quiet();
+
+  CHECK(start_events_stream(3) == 3);
+  CHECK(mndw_core_events_unsubscribe(test_core, 3, 0, &call_id) == MNDW_OK && call_id == 4);
+  expect_header("{\"id\":4,\"op\":\"events.unsubscribe\",\"sid\":3,\"t\":\"call\"}");
+  feed_header("{\"id\":4,\"t\":\"ok\"}");
+  CHECK(expect_result(4, MNDW_OK).sid == 0);
+  feed_header("{\"reason\":\"unsubscribed\",\"sid\":3,\"t\":\"close\"}");
+  CHECK(expect_event(MNDW_EV_STREAM_CLOSED).sid == 3);
+  finish();
+}
+
+static uint64_t start_events_stream(uint64_t sid) {
+  static const mndw_str topics[] = {MNDW_STR_INIT("wan")};
+  uint64_t call_id = 0;
+  CHECK(mndw_core_events_subscribe(test_core, topics, 1, NULL, 0, 1, 0, &call_id) == MNDW_OK);
+  char call_header[128];
+  snprintf(call_header, sizeof call_header,
+           "{\"id\":%llu,\"op\":\"events.subscribe\",\"t\":\"call\",\"topics\":[\"wan\"],\"window\":1}",
+           (unsigned long long)call_id);
+  expect_header(call_header);
+  char answer[128];
+  snprintf(answer, sizeof answer, "{\"id\":%llu,\"sid\":%llu,\"t\":\"ok\",\"topics\":[\"wan\"]}",
+           (unsigned long long)call_id, (unsigned long long)sid);
+  feed_header(answer);
+  CHECK(expect_result(call_id, MNDW_OK).sid == sid);
+  return sid;
+}
+
+static void events_drop_invalid_items_and_return_credit(void) {
+  static const struct {
+    const char *payload;
+    const char *reason;
+  } invalid[] = {
+      {"{\"type\":\"future\"}", "an events data frame with an invalid item type"},
+      {"{\"type\":\"event\",\"event\":null}", "an events item without an event object"},
+      {"{\"type\":\"event\",\"event\":{\"payload\":[]}}", "an events event with a non-object payload"},
+      {"{\"type\":\"resync\",\"reason\":\"future\"}", "an events resync item with an invalid reason"},
+      {"[]", "an events data frame without an object item"},
+  };
+  begin("invalid events items are dropped and credited");
+  const uint64_t sid = start_events_stream(2);
+  for (size_t index = 0; index < sizeof invalid / sizeof invalid[0]; index++) {
+    feed_payload("{\"sid\":2,\"t\":\"data\"}", invalid[index].payload, strlen(invalid[index].payload));
+    expect_dropped(index + 1, invalid[index].reason);
+    char credit[128];
+    snprintf(credit, sizeof credit, "{\"bytes\":%zu,\"sid\":2,\"t\":\"credit\"}", strlen(invalid[index].payload) + 64);
+    expect_header(credit);
+    CHECK(expect_event(MNDW_EV_NONE).kind == MNDW_EV_NONE);
+  }
+  static const char valid[] = "{\"event\":{\"id\":\"e1\",\"payload\":{}},\"type\":\"event\"}";
+  feed_payload("{\"sid\":2,\"t\":\"data\"}", valid, sizeof valid - 1);
+  const mndw_event event = expect_event(MNDW_EV_STREAM_DATA);
+  CHECK(event.sid == sid && str_is(event.payload, valid));
+  CHECK(mndw_core_stream_consumed(test_core, sid) == MNDW_OK);
+  char credit[128];
+  snprintf(credit, sizeof credit, "{\"bytes\":%zu,\"sid\":2,\"t\":\"credit\"}", sizeof valid - 1 + 64);
+  expect_header(credit);
+  quiet();
+  finish();
+}
+
+static void events_close_rejects_an_unknown_reason(void) {
+  begin("events close rejects an unknown reason");
+  (void)start_events_stream(2);
+  feed_header("{\"reason\":\"future\",\"sid\":2,\"t\":\"close\"}");
+  expect_dropped(1, "an events close with an invalid reason");
+  CHECK(expect_event(MNDW_EV_NONE).kind == MNDW_EV_NONE);
+  static const char valid[] = "{\"event\":{\"id\":\"e1\",\"payload\":{}},\"type\":\"event\"}";
+  feed_payload("{\"sid\":2,\"t\":\"data\"}", valid, sizeof valid - 1);
+  CHECK(expect_event(MNDW_EV_STREAM_DATA).sid == 2);
+  quiet();
+  finish();
+}
+
+static void events_host_close_keeps_closed_reason(void) {
+  begin("events host close keeps closed reason");
+  (void)start_events_stream(2);
+  feed_header("{\"reason\":\"closed\",\"sid\":2,\"t\":\"close\"}");
+  const mndw_event closed = expect_event(MNDW_EV_STREAM_CLOSED);
+  CHECK(closed.sid == 2 && closed.reason == MNDW_CLOSE_EVENTS_CLOSED);
+  expect_no_drops();
+  quiet();
+  finish();
+}
+
+static void events_subscribe_rejects_window_above_limit(void) {
+  static const mndw_str topics[] = {MNDW_STR_INIT("wan")};
+  uint64_t call_id = 0;
+  begin("events.subscribe rejects a window above 4 MiB");
+  CHECK(mndw_core_events_subscribe(test_core, topics, 1, NULL, 0, 4 * 1024 * 1024 + 1, 0, &call_id) == MNDW_E_ARGUMENT);
+  CHECK(call_id == 0);
+  expect_no_drops();
+  quiet();
+  finish();
+}
+
+static void events_subscribe_rejects_bad_success_answers(void) {
+  static const mndw_str topics[] = {MNDW_STR_INIT("wan")};
+  uint64_t call_id = 0;
+  begin("events.subscribe rejects ok without sid");
+  CHECK(mndw_core_events_subscribe(test_core, topics, 1, NULL, 0, 1, 0, &call_id) == MNDW_OK);
+  feed_header("{\"id\":1,\"t\":\"ok\",\"topics\":[\"wan\"]}");
+  const mndw_event missing_sid = expect_result(1, MNDW_E_INTERNAL);
+  CHECK(missing_sid.sid == 0 && strstr(missing_sid.message.ptr, "no positive sid") != NULL);
+  expect_dropped(1, "events.subscribe ok had no positive sid");
+  finish();
+
+  begin("events.subscribe rejects a reused sid");
+  CHECK(mndw_core_events_subscribe(test_core, topics, 1, NULL, 0, 1, 0, &call_id) == MNDW_OK && call_id == 1);
+  feed_header("{\"id\":1,\"sid\":2,\"t\":\"ok\",\"topics\":[\"wan\"]}");
+  CHECK(expect_result(1, MNDW_OK).sid == 2);
+  CHECK(mndw_core_events_subscribe(test_core, topics, 1, NULL, 0, 1, 0, &call_id) == MNDW_OK && call_id == 2);
+  feed_header("{\"id\":2,\"sid\":2,\"t\":\"ok\",\"topics\":[\"wan\"]}");
+  const mndw_event reused_sid = expect_result(2, MNDW_E_INTERNAL);
+  CHECK(reused_sid.sid == 0 && strstr(reused_sid.message.ptr, "reused a held sid") != NULL);
+  expect_dropped(1, "events.subscribe ok reused a held sid");
+  finish();
+}
+
 static void deferred_shutdown_does_not_recreate_records_for_queued_data(void) {
   begin("shutdown does not recreate deferred records for queued data");
   (void)accept_websocket(1, 1, 100, 11);
@@ -398,6 +553,12 @@ void streams_test(void) {
   deferred_stream_credit_tracks_delivered_messages();
   deferred_credit_records_are_discarded_on_plugin_close();
   deferred_credit_records_are_discarded_on_shutdown();
+  events_stream_credit_and_unsubscribe_are_explicit();
+  events_drop_invalid_items_and_return_credit();
+  events_close_rejects_an_unknown_reason();
+  events_host_close_keeps_closed_reason();
+  events_subscribe_rejects_window_above_limit();
+  events_subscribe_rejects_bad_success_answers();
   deferred_shutdown_does_not_recreate_records_for_queued_data();
   stream_consumed_preserves_final_core_errors();
 }

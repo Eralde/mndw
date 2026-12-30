@@ -48,7 +48,8 @@ with `ok` and the same ID. No log message; guest stdout and stderr go to the plu
 | Invalid `data.kind`, guest close code or reason, zero credit, or credit above the outstanding bytes | Connection ends. |
 
 Frames for a stream that has already ended are dropped without error. A guest does the same: its own `close` and the
-host's `data` or `close` for that `sid` can cross. A guest owes no `credit` for any frame it drops.
+host's `data` or `close` for that `sid` can cross. A guest owes no `credit` for a frame it drops after the stream has
+ended. If it drops an unusable item from a live events stream, it returns credit for that item at once.
 
 ### Host frames that end the connection
 

@@ -1,5 +1,8 @@
 {
   "program": "mndw-c-smoke",
+  "ring": [
+    {"id": "smoke-event-1", "ts": 1, "topic": "wan.connected", "source": "test", "payload": {"interface": "smoke0"}}
+  ],
   "output": [
     {"afterMs": 0, "stdout": "alpha\nquote: \" and backslash: \\\nbeta\n"}
   ],

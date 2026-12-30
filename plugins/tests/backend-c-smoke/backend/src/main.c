@@ -21,6 +21,7 @@
 #define TAG_STREAM_PROCESS_BASE (UINT64_C(1) << 60)
 #define TAG_RUN_PROCESS_BASE (UINT64_C(1) << 61)
 #define TAG_STREAM_ACCEPT_BASE (UINT64_C(1) << 62)
+#define TAG_EVENTS_SUBSCRIBE (UINT64_C(1) << 59)
 
 enum { TAG_ECHO = 1 };
 
@@ -81,6 +82,10 @@ typedef struct app_state {
   uint64_t next_run_process_tag;
   uint64_t next_timer_id;
   uint64_t next_accept_tag;
+  uint64_t events_sid;
+  unsigned int event_count;
+  unsigned int event_resyncs;
+  int events_closed;
   int active_runs;
   int total_runs;
   int failed;
@@ -668,7 +673,16 @@ static mndw_status respond_state(mndw_core *core, app_state *state, uint64_t req
   const int rss_len =
       rss < 0 ? snprintf(number, sizeof(number), "null") : snprintf(number, sizeof(number), "%lld", (long long)rss);
   if (rss_len < 0 || (size_t)rss_len >= sizeof(number) ||
-      !append_bytes(body, sizeof(body), &body_len, number, (size_t)rss_len) ||
+      !append_bytes(body, sizeof(body), &body_len, number, (size_t)rss_len)) {
+    return MNDW_E_LIMIT;
+  }
+
+  char events[128];
+  const int events_len = snprintf(events, sizeof(events), ",\"eventCount\":%u,\"eventResyncs\":%u,\"eventClosed\":%s",
+                                  state->event_count, state->event_resyncs,
+                                  state->events_closed ? "true" : "false");
+  if (events_len < 0 || (size_t)events_len >= sizeof(events) ||
+      !append_bytes(body, sizeof(body), &body_len, events, (size_t)events_len) ||
       !append_bytes(body, sizeof(body), &body_len, ",\"last\":", sizeof(",\"last\":") - 1)) {
     return MNDW_E_LIMIT;
   }
@@ -1015,6 +1029,13 @@ static int on_event(mndw_core *core, const mndw_event *event, void *user) {
       const mndw_status status = mndw_core_ready(core);
 
       if (status != MNDW_OK) { return fail(core, state, status, "mndw_core_ready"); }
+
+      static const mndw_str topics[] = {MNDW_STR_INIT("wan")};
+      uint64_t call_id = 0;
+      const mndw_status subscribe_status =
+          mndw_core_events_subscribe(core, topics, 1, "smoke-before", sizeof("smoke-before") - 1, 0,
+                                     TAG_EVENTS_SUBSCRIBE, &call_id);
+      if (subscribe_status != MNDW_OK) { return fail(core, state, subscribe_status, "subscribe to events"); }
     }
 
       return 0;
@@ -1059,6 +1080,14 @@ static int on_event(mndw_core *core, const mndw_event *event, void *user) {
       return 0;
     case MNDW_EV_CANCELED: forget_run(state, event->id); return 0;
     case MNDW_EV_CALL_RESULT: {
+      if (event->tag == TAG_EVENTS_SUBSCRIBE) {
+        if (event->code != MNDW_OK || event->sid == 0) {
+          return fail(core, state, event->code == MNDW_OK ? MNDW_E_FAILED : event->code, "events subscribe result");
+        }
+        state->events_sid = event->sid;
+        return 0;
+      }
+
       const int stream_result = handle_stream_call_result(core, state, event);
       if (stream_result < 0) { return 1; }
       if (stream_result > 0) { return 0; }
@@ -1137,6 +1166,17 @@ static int on_event(mndw_core *core, const mndw_event *event, void *user) {
             }
           }
         }
+      } else if (event->stream_kind == MNDW_STREAM_EVENTS && event->sid == state->events_sid) {
+        if (event->data_kind == MNDW_DATA_EVENT) {
+          state->event_count += 1;
+        } else if (event->data_kind == MNDW_DATA_RESYNC) {
+          state->event_resyncs += 1;
+        } else {
+          return fail(core, state, MNDW_E_PROTOCOL, "unknown events stream item");
+        }
+
+        const mndw_status status = mndw_core_stream_consumed(core, event->sid);
+        if (status != MNDW_OK) { return fail(core, state, status, "return events stream credit"); }
       }
 
       return 0;
@@ -1182,6 +1222,8 @@ static int on_event(mndw_core *core, const mndw_event *event, void *user) {
             if (status != MNDW_OK) { return fail(core, state, status, "respond to completed /run"); }
           }
         }
+      } else if (event->stream_kind == MNDW_STREAM_EVENTS && event->sid == state->events_sid) {
+        state->events_closed = 1;
       }
 
       return 0;

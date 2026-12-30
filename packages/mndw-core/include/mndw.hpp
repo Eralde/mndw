@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <deque>
 #include <exception>
 #include <initializer_list>
 #include <memory>
@@ -30,6 +31,8 @@ class Message;
 class Closed;
 class Process;
 class Exit;
+class EventsItem;
+class EventsSubscription;
 struct ProcessSpec;
 
 struct Header {
@@ -187,7 +190,85 @@ inline std::optional<std::string_view> event_optional_string(mndw_core *core, co
   return std::string_view(value.ptr, value.len);
 }
 
-enum class RecordKind { call, timer, socket, process };
+inline size_t json_space(std::string_view json, size_t at) {
+  while (at < json.size() && (json[at] == ' ' || json[at] == '\n' || json[at] == '\r' || json[at] == '\t')) {
+    ++at;
+  }
+  return at;
+}
+
+inline size_t json_string_end(std::string_view json, size_t at) {
+  if (at >= json.size() || json[at] != '"') { return std::string_view::npos; }
+  for (++at; at < json.size(); ++at) {
+    if (json[at] == '\\') {
+      ++at;
+    } else if (json[at] == '"') {
+      return at + 1;
+    }
+  }
+  return std::string_view::npos;
+}
+
+inline size_t json_value_end(std::string_view json, size_t at) {
+  at = json_space(json, at);
+  if (at >= json.size()) { return std::string_view::npos; }
+  if (json[at] == '"') { return json_string_end(json, at); }
+  if (json[at] == '{' || json[at] == '[') {
+    size_t depth = 0;
+    bool quoted = false;
+    bool escaped = false;
+    for (size_t index = at; index < json.size(); ++index) {
+      const char ch = json[index];
+      if (quoted) {
+        if (escaped) {
+          escaped = false;
+        } else if (ch == '\\') {
+          escaped = true;
+        } else if (ch == '"') {
+          quoted = false;
+        }
+      } else if (ch == '"') {
+        quoted = true;
+      } else if (ch == '{' || ch == '[') {
+        ++depth;
+      } else if (ch == '}' || ch == ']') {
+        if (--depth == 0) { return index + 1; }
+      }
+    }
+    return std::string_view::npos;
+  }
+  while (at < json.size() && json[at] != ',' && json[at] != '}' && json[at] != ']' && json[at] != ' ' &&
+         json[at] != '\n' && json[at] != '\r' && json[at] != '\t') {
+    ++at;
+  }
+  return at;
+}
+
+inline std::optional<std::string_view> json_member(std::string_view json, std::string_view name) {
+  size_t at = json_space(json, 0);
+  if (at >= json.size() || json[at] != '{') { return std::nullopt; }
+  ++at;
+  while (at < json.size()) {
+    at = json_space(json, at);
+    if (at >= json.size() || json[at] == '}') { return std::nullopt; }
+    const size_t key_start = at;
+    const size_t key_end = json_string_end(json, key_start);
+    if (key_end == std::string_view::npos) { return std::nullopt; }
+    at = json_space(json, key_end);
+    if (at >= json.size() || json[at] != ':') { return std::nullopt; }
+    const size_t value_start = json_space(json, at + 1);
+    const size_t value_end = json_value_end(json, value_start);
+    if (value_end == std::string_view::npos || value_end <= value_start) { return std::nullopt; }
+    const std::string_view key = json.substr(key_start + 1, key_end - key_start - 2);
+    if (key == name) { return json.substr(value_start, value_end - value_start); }
+    at = json_space(json, value_end);
+    if (at >= json.size() || json[at] != ',') { return std::nullopt; }
+    ++at;
+  }
+  return std::nullopt;
+}
+
+enum class RecordKind { call, timer, socket, process, events };
 
 struct Record {
   explicit Record(RecordKind value) : kind(value) {}
@@ -319,6 +400,24 @@ class Closed {
   Closed(By by, uint32_t code) : by_(by), code_(code) {}
   By by_;
   uint32_t code_;
+};
+
+class EventsItem {
+ public:
+  enum class Kind { event, resync, closed, canceled };
+  Kind kind() const { return kind_; }
+  std::string_view json() const { return json_; }
+  std::string_view id() const { return id_; }
+  std::string_view reason() const { return reason_; }
+
+ private:
+  friend class Plugin;
+  EventsItem(Kind kind, std::string json = {}, std::string reason = {}, std::string id = {})
+      : kind_(kind), json_(std::move(json)), reason_(std::move(reason)), id_(std::move(id)) {}
+  Kind kind_;
+  std::string json_;
+  std::string reason_;
+  std::string id_;
 };
 
 class Request {
@@ -499,6 +598,21 @@ struct ProcessRecord : Record {
   bool open = false;
 };
 
+struct EventsRecord : Record {
+  EventsRecord() : Record(RecordKind::events) {}
+  Callback<void(const mndw_event &, const EventsSubscription &)> start_callback;
+  Callback<void(const EventsItem &)> next_callback;
+  std::deque<EventsItem> items;
+  std::vector<std::string> topics;
+  std::optional<std::vector<std::string>> dropped;
+  uint64_t sid = 0;
+  std::string terminal_reason;
+  bool open = false;
+  bool unsubscribe_pending = false;
+  bool terminal_canceled = false;
+  bool read_queued = false;
+};
+
 }  // namespace detail
 
 enum class Signal { term, kill };
@@ -560,6 +674,30 @@ class Process {
   friend class Plugin;
   explicit Process(std::shared_ptr<detail::ProcessRecord> record) : record_(std::move(record)) {}
   std::shared_ptr<detail::ProcessRecord> record_;
+};
+
+struct EventsSpec {
+  std::vector<std::string> topics;
+  std::optional<std::string> after;
+};
+
+class EventsSubscription {
+ public:
+  EventsSubscription() = default;
+  uint64_t sid() const { return record_ == nullptr ? 0 : record_->sid; }
+  bool open() const { return record_ != nullptr && record_->open; }
+  const std::vector<std::string> &topics() const;
+  const std::optional<std::vector<std::string>> &dropped() const;
+  template <class F>
+  Status next(F &&fn);
+  template <class F>
+  Status close(F &&fn);
+  Status close();
+
+ private:
+  friend class Plugin;
+  explicit EventsSubscription(std::shared_ptr<detail::EventsRecord> record) : record_(std::move(record)) {}
+  std::shared_ptr<detail::EventsRecord> record_;
 };
 
 class Timer {
@@ -688,6 +826,8 @@ class Plugin {
         std::static_pointer_cast<detail::SocketRecord>(record)->open = false;
       } else if (record->kind == detail::RecordKind::process) {
         std::static_pointer_cast<detail::ProcessRecord>(record)->open = false;
+      } else if (record->kind == detail::RecordKind::events) {
+        std::static_pointer_cast<detail::EventsRecord>(record)->open = false;
       }
     }
     for (const auto &reply : replies_) {
@@ -709,8 +849,17 @@ class Plugin {
         process->start_callback.reset();
         process->on_output.reset();
         process->on_exit.reset();
+      } else if (record->kind == detail::RecordKind::events) {
+        auto events = std::static_pointer_cast<detail::EventsRecord>(record);
+        events->start_callback.reset();
+        events->next_callback.reset();
+        events->items.clear();
       }
     }
+    for (const auto &record : pending_event_reads_) {
+      if (record != nullptr) { record->next_callback.reset(); }
+    }
+    pending_event_reads_.clear();
     records_.clear();
     mndw_core_destroy(core_);
   }
@@ -911,6 +1060,11 @@ class Plugin {
   }
 
   template <class F>
+  Status events_subscribe(const EventsSpec &spec, F &&fn) {
+    return start_events_subscribe(spec, std::forward<F>(fn));
+  }
+
+  template <class F>
   Status rci_targets(F &&fn) {
     return start_result_call(
         [callback = typename std::decay<F>::type(std::forward<F>(fn))](const mndw_event &event) mutable {
@@ -965,7 +1119,10 @@ class Plugin {
   bool stopped() const { return stopped_; }
 
   void dispatch(const mndw_event &event) {
-    if (dispatch_depth_ == 0) { flush_self_closes(); }
+    if (dispatch_depth_ == 0) {
+      flush_self_closes();
+      flush_event_reads();
+    }
     ++dispatch_depth_;
     try {
       switch (event.kind) {
@@ -1016,9 +1173,10 @@ class Plugin {
               std::fprintf(stderr, "mndw: exception in shutdown callback\n");
             }
           }
+          cancel_event_subscriptions();
           break;
         }
-        case MNDW_EV_END: break;
+        case MNDW_EV_END: cancel_event_subscriptions(); break;
         default: break;
       }
     } catch (const std::exception &error) {
@@ -1032,7 +1190,10 @@ class Plugin {
     }
     --dispatch_depth_;
     if (shutdown_seen_ && pending_calls_ == 0) { stopped_ = true; }
-    if (dispatch_depth_ == 0) { flush_self_closes(); }
+    if (dispatch_depth_ == 0) {
+      flush_self_closes();
+      flush_event_reads();
+    }
   }
 
   mndw_core *core() { return core_; }
@@ -1060,6 +1221,7 @@ class Plugin {
   friend class Timer;
   friend class Socket;
   friend class Process;
+  friend class EventsSubscription;
   friend class Offer;
 
   void mark_failed() { failed_ = true; }
@@ -1166,6 +1328,143 @@ class Plugin {
     record->call_id = call_id;
     ++pending_calls_;
     return Status(status);
+  }
+
+  template <class F>
+  Status start_events_subscribe(const EventsSpec &spec, F &&fn) {
+    std::shared_ptr<detail::EventsRecord> record;
+    try {
+      record = std::make_shared<detail::EventsRecord>();
+      record->owner = this;
+      if (!record->start_callback.set([callback = typename std::decay<F>::type(std::forward<F>(fn))](
+                                          const mndw_event &event, const EventsSubscription &subscription) mutable {
+            const Result result(&event);
+            callback(result, subscription);
+          })) {
+        return Status(MNDW_E_MEMORY);
+      }
+      records_.push_back(record);
+      std::vector<mndw_str> topics;
+      topics.reserve(spec.topics.size());
+      for (const std::string &topic : spec.topics) {
+        topics.push_back({topic.data(), topic.size()});
+      }
+      const uint64_t tag = static_cast<uint64_t>(reinterpret_cast<uintptr_t>(record.get()));
+      uint64_t call_id = 0;
+      const char *after = spec.after.has_value() ? spec.after->data() : nullptr;
+      const size_t after_len = spec.after.has_value() ? spec.after->size() : 0;
+      const mndw_status status =
+          mndw_core_events_subscribe(core_, topics.data(), topics.size(), after, after_len, 1, tag, &call_id);
+      log_status(status);
+      if (status != MNDW_OK) {
+        record->start_callback.reset();
+        remove_record(record.get());
+        return Status(status);
+      }
+      ++pending_calls_;
+      return Status(status);
+    } catch (...) {
+      if (record != nullptr) {
+        record->start_callback.reset();
+        remove_record(record.get());
+      }
+      return Status(MNDW_E_MEMORY);
+    }
+  }
+
+  template <class F>
+  Status close_events(const std::shared_ptr<detail::EventsRecord> &record, F &&fn) {
+    if (record == nullptr || record->owner != this || !record->open) { return Status(MNDW_E_CLOSED); }
+    if (record->unsubscribe_pending) { return Status(MNDW_E_STATE); }
+    const Status status = start_result_call(
+        [record, callback = typename std::decay<F>::type(std::forward<F>(fn))](const mndw_event &event) mutable {
+          record->unsubscribe_pending = false;
+          const Result result(&event);
+          callback(result);
+        },
+        [this, record](uint64_t tag, uint64_t *call_id) {
+          return mndw_core_events_unsubscribe(core_, record->sid, tag, call_id);
+        });
+    if (status.ok()) { record->unsubscribe_pending = true; }
+    return status;
+  }
+
+  Status release_events_subscription(uint64_t sid) {
+    return start_result_call([](const mndw_event &) {},
+                             [this, sid](uint64_t tag, uint64_t *call_id) {
+                               return mndw_core_events_unsubscribe(core_, sid, tag, call_id);
+                             });
+  }
+
+  template <class F>
+  Status next_events(const std::shared_ptr<detail::EventsRecord> &record, F &&fn) {
+    if (record == nullptr || record->owner != this) { return Status(MNDW_E_CLOSED); }
+    if (record->next_callback) { return Status(MNDW_E_BUSY); }
+    detail::Callback<void(const EventsItem &)> callback;
+    if (!callback.set(std::forward<F>(fn))) { return Status(MNDW_E_MEMORY); }
+    record->next_callback = std::move(callback);
+    if (!record->items.empty() || !record->open) { queue_event_read(record); }
+    return Status(MNDW_OK);
+  }
+
+  void queue_event_read(const std::shared_ptr<detail::EventsRecord> &record) {
+    if (record == nullptr || record->read_queued || !record->next_callback) { return; }
+    pending_event_reads_.push_back(record);
+    record->read_queued = true;
+  }
+
+  void deliver_events_item(const std::shared_ptr<detail::EventsRecord> &record, const EventsItem &item,
+                           detail::Callback<void(const EventsItem &)> callback, bool consumed) {
+    if (consumed) {
+      const mndw_status status = mndw_core_stream_consumed(core_, record->sid);
+      if (status != MNDW_OK) {
+        log_status(status);
+        if (status == MNDW_E_PROTOCOL || status == MNDW_E_MEMORY || status == MNDW_E_FAILED) {
+          failed_ = true;
+          stopped_ = true;
+        }
+      }
+    }
+    try {
+      if (callback) { callback(item); }
+    } catch (const std::bad_alloc &error) {
+      failed_ = true;
+      stopped_ = true;
+      std::fprintf(stderr, "mndw: exception in events next callback: %s\n", error.what());
+    } catch (const std::exception &error) {
+      std::fprintf(stderr, "mndw: exception in events next callback: %s\n", error.what());
+      if (record->open && !record->unsubscribe_pending) {
+        (void)close_events(record, [](const Result &) {});
+      }
+    } catch (...) {
+      std::fprintf(stderr, "mndw: exception in events next callback\n");
+      if (record->open && !record->unsubscribe_pending) {
+        (void)close_events(record, [](const Result &) {});
+      }
+    }
+  }
+
+  void flush_event_reads() {
+    if (dispatch_depth_ != 0 || flushing_event_reads_) { return; }
+    flushing_event_reads_ = true;
+    while (!pending_event_reads_.empty()) {
+      auto record = std::move(pending_event_reads_.front());
+      pending_event_reads_.pop_front();
+      record->read_queued = false;
+      if (!record->next_callback) { continue; }
+      if (!record->items.empty()) {
+        EventsItem item = std::move(record->items.front());
+        record->items.pop_front();
+        auto callback = std::move(record->next_callback);
+        deliver_events_item(record, item, std::move(callback), true);
+      } else if (!record->open) {
+        const EventsItem::Kind kind = record->terminal_canceled ? EventsItem::Kind::canceled : EventsItem::Kind::closed;
+        const EventsItem terminal(kind, {}, record->terminal_reason);
+        auto callback = std::move(record->next_callback);
+        deliver_events_item(record, terminal, std::move(callback), false);
+      }
+    }
+    flushing_event_reads_ = false;
   }
 
   template <class F>
@@ -1329,6 +1628,27 @@ class Plugin {
     flushing_self_closes_ = false;
   }
 
+  void cancel_event_subscriptions() {
+    size_t index = 0;
+    while (index < records_.size()) {
+      const auto base = records_[index];
+      if (base == nullptr || base->kind != detail::RecordKind::events) {
+        ++index;
+        continue;
+      }
+      const auto events = std::static_pointer_cast<detail::EventsRecord>(base);
+      if (!events->open) {
+        ++index;
+        continue;
+      }
+      events->open = false;
+      events->terminal_canceled = true;
+      events->terminal_reason = "canceled";
+      remove_record(events.get());
+      queue_event_read(events);
+    }
+  }
+
   void handle_stream_data(const mndw_event &event) {
     if (event.stream_kind == MNDW_STREAM_PROCESS) {
       const auto base = find_record(event.tag);
@@ -1355,6 +1675,46 @@ class Plugin {
         return;
       }
       if (process->open && !process->on_output) { process->on_output = std::move(callback); }
+      return;
+    }
+    if (event.stream_kind == MNDW_STREAM_EVENTS) {
+      const auto base = find_record(event.tag);
+      if (base == nullptr || base->kind != detail::RecordKind::events) {
+        (void)mndw_core_stream_consumed(core_, event.sid);
+        return;
+      }
+      const auto events = std::static_pointer_cast<detail::EventsRecord>(base);
+      if (events->sid != event.sid || !events->open) {
+        (void)mndw_core_stream_consumed(core_, event.sid);
+        return;
+      }
+      EventsItem::Kind kind = EventsItem::Kind::event;
+      std::string reason;
+      std::string json;
+      std::string id;
+      if (event.data_kind == MNDW_DATA_RESYNC) {
+        kind = EventsItem::Kind::resync;
+        reason = event.reason == MNDW_RESYNC_STARTED ? "started" : "cursor_expired";
+      } else if (event.data_kind != MNDW_DATA_EVENT) {
+        failed_ = true;
+        stopped_ = true;
+        return;
+      } else {
+        const std::string_view payload(event.payload.ptr == nullptr ? "" : event.payload.ptr, event.payload.len);
+        const auto event_json = detail::json_member(payload, "event");
+        if (!event_json.has_value() || event_json->empty() || event_json->front() != '{') {
+          failed_ = true;
+          stopped_ = true;
+          return;
+        }
+        json.assign(*event_json);
+        const auto event_id = detail::json_member(*event_json, "id");
+        if (event_id.has_value() && event_id->size() >= 2 && event_id->front() == '"' && event_id->back() == '"') {
+          id.assign(event_id->substr(1, event_id->size() - 2));
+        }
+      }
+      events->items.push_back(EventsItem(kind, std::move(json), std::move(reason), std::move(id)));
+      queue_event_read(events);
       return;
     }
     if (event.stream_kind != MNDW_STREAM_WEBSOCKET) { return; }
@@ -1419,6 +1779,10 @@ class Plugin {
       handle_process_start_result(std::static_pointer_cast<detail::ProcessRecord>(base), event);
       return;
     }
+    if (base->kind == detail::RecordKind::events) {
+      handle_events_subscribe_result(std::static_pointer_cast<detail::EventsRecord>(base), event);
+      return;
+    }
     if (base->kind != detail::RecordKind::call) { return; }
     const auto record = std::static_pointer_cast<detail::CallRecord>(base);
     try {
@@ -1461,6 +1825,67 @@ class Plugin {
     if (!started) {
       record->open = false;
       remove_record(record.get());
+    }
+  }
+
+  void handle_events_subscribe_result(const std::shared_ptr<detail::EventsRecord> &record, const mndw_event &event) {
+    const bool started = event.code == MNDW_OK && event.sid > 0;
+    if (started) {
+      record->sid = event.sid;
+      record->open = !shutdown_seen_ && !stopped_;
+      if (!record->open) {
+        record->terminal_canceled = true;
+        record->terminal_reason = "canceled";
+      }
+      size_t count = 0;
+      if (mndw_core_event_count(core_, "/topics", &count) == MNDW_OK) {
+        record->topics.reserve(count);
+        for (size_t index = 0; index < count; ++index) {
+          const std::string path = detail::pointer_index("/topics", index);
+          record->topics.emplace_back(detail::event_string(core_, path));
+        }
+      }
+      if (mndw_core_event_count(core_, "/dropped", &count) == MNDW_OK) {
+        record->dropped.emplace();
+        record->dropped->reserve(count);
+        for (size_t index = 0; index < count; ++index) {
+          const std::string path = detail::pointer_index("/dropped", index);
+          record->dropped->emplace_back(detail::event_string(core_, path));
+        }
+      }
+    }
+    auto callback = std::move(record->start_callback);
+    bool callback_failed = false;
+    try {
+      if (callback) {
+        const EventsSubscription subscription(record);
+        callback(event, subscription);
+      }
+    } catch (const std::bad_alloc &error) {
+      callback_failed = true;
+      failed_ = true;
+      stopped_ = true;
+      std::fprintf(stderr, "mndw: exception in events subscribe callback: %s\n", error.what());
+    } catch (const std::exception &error) {
+      callback_failed = true;
+      std::fprintf(stderr, "mndw: exception in events subscribe callback: %s\n", error.what());
+    } catch (...) {
+      callback_failed = true;
+      std::fprintf(stderr, "mndw: exception in events subscribe callback\n");
+    }
+    if (!started) {
+      record->open = false;
+      remove_record(record.get());
+    } else if (shutdown_seen_ || stopped_) {
+      const Status status = release_events_subscription(record->sid);
+      if (!status.ok() && status.code() != MNDW_E_CLOSED && status.code() != MNDW_E_STATE) {
+        failed_ = true;
+        stopped_ = true;
+      }
+      remove_record(record.get());
+      queue_event_read(record);
+    } else if (callback_failed) {
+      (void)close_events(record, [](const Result &) {});
     }
   }
 
@@ -1521,6 +1946,23 @@ class Plugin {
       } catch (const std::exception &error) {
         std::fprintf(stderr, "mndw: exception in process exit callback: %s\n", error.what());
       } catch (...) { std::fprintf(stderr, "mndw: exception in process exit callback\n"); }
+      return;
+    }
+    if (event.stream_kind == MNDW_STREAM_EVENTS) {
+      const auto base = find_record(event.tag);
+      if (base == nullptr || base->kind != detail::RecordKind::events) { return; }
+      const auto events = std::static_pointer_cast<detail::EventsRecord>(base);
+      if (events->sid != event.sid || !events->open) { return; }
+      events->open = false;
+      // A host close carries MNDW_OK; MNDW_E_CLOSED marks connection end.
+      events->terminal_canceled = event.code == MNDW_E_CANCELED || event.code == MNDW_E_CLOSED;
+      if (events->terminal_canceled) {
+        events->terminal_reason = "canceled";
+      } else {
+        events->terminal_reason = "closed";
+      }
+      remove_record(events.get());
+      queue_event_read(events);
       return;
     }
     if (event.stream_kind != MNDW_STREAM_WEBSOCKET) { return; }
@@ -1794,6 +2236,7 @@ class Plugin {
   std::vector<WsRoute> ws_routes_;
   std::vector<std::shared_ptr<detail::ReplyState>> replies_;
   std::vector<std::shared_ptr<detail::Record>> records_;
+  std::deque<std::shared_ptr<detail::EventsRecord>> pending_event_reads_;
   uint64_t next_timer_id_ = 1;
   size_t pending_calls_ = 0;
   unsigned mistake_log_count_ = 0;
@@ -1801,9 +2244,37 @@ class Plugin {
   bool shutdown_seen_ = false;
   unsigned dispatch_depth_ = 0;
   bool flushing_self_closes_ = false;
+  bool flushing_event_reads_ = false;
   bool stopped_ = false;
   bool failed_ = false;
 };
+
+inline const std::vector<std::string> &EventsSubscription::topics() const {
+  static const std::vector<std::string> empty;
+  return record_ == nullptr ? empty : record_->topics;
+}
+
+inline const std::optional<std::vector<std::string>> &EventsSubscription::dropped() const {
+  static const std::optional<std::vector<std::string>> empty;
+  return record_ == nullptr ? empty : record_->dropped;
+}
+
+template <class F>
+inline Status EventsSubscription::next(F &&fn) {
+  if (record_ == nullptr || record_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  return record_->owner->next_events(record_, std::forward<F>(fn));
+}
+
+template <class F>
+inline Status EventsSubscription::close(F &&fn) {
+  if (record_ == nullptr || record_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  return record_->owner->close_events(record_, std::forward<F>(fn));
+}
+
+inline Status EventsSubscription::close() {
+  if (record_ == nullptr || record_->owner == nullptr) { return Status(MNDW_E_CLOSED); }
+  return record_->owner->close_events(record_, [](const Result &) {});
+}
 
 inline std::optional<std::string_view> Request::header(std::string_view lowercase_name, size_t index) const {
   try {

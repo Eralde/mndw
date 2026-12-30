@@ -7,12 +7,12 @@
   "description": "Exercises the C++ native guest through the real mndwd host.",
   "route": "/backend-cpp-smoke",
   "entry": "index.js",
-  "capabilities": ["exec:./lines.sh"],
+  "capabilities": ["exec:./lines.sh", "events:wan"],
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "native-guest",
-    "hostServices": {"process": 1},
+    "hostServices": {"process": 1, "events": 1},
     "command": "backend/backend-cpp-smoke",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"},

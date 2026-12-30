@@ -26,6 +26,10 @@ struct Service {
   uint64_t run_timeout_ms = default_run_timeout_ms;
   int active_runs = 0;
   int total_runs = 0;
+  size_t event_count = 0;
+  size_t event_resyncs = 0;
+  bool events_closed = false;
+  std::string events_error;
   std::string last = "null";
   Clock::time_point started = Clock::now();
 };
@@ -263,6 +267,45 @@ mndw::json::Doc read_message(const mndw::Message &message) {
   return message.is_text() ? mndw::json::Doc::parse(message.data()) : mndw::json::Doc{};
 }
 
+void read_events(Service &service, mndw::EventsSubscription subscription) {
+  const mndw::Status status = subscription.next([&service, subscription](const mndw::EventsItem &item) mutable {
+    switch (item.kind()) {
+      case mndw::EventsItem::Kind::event: ++service.event_count; break;
+      case mndw::EventsItem::Kind::resync: ++service.event_resyncs; break;
+      case mndw::EventsItem::Kind::closed:
+      case mndw::EventsItem::Kind::canceled:
+        service.events_closed = true;
+        return;
+    }
+
+    read_events(service, subscription);
+  });
+  if (!status.ok()) {
+    service.events_error = status.name();
+    std::fprintf(stderr, "events next failed: %s\n", status.name());
+  }
+}
+
+void subscribe_events(mndw::Plugin &plugin, Service &service) {
+  mndw::EventsSpec spec;
+  spec.topics = {"wan"};
+  spec.after = std::string("smoke-before");
+  const mndw::Status status = plugin.events_subscribe(
+      spec, [&service](const mndw::Result &result, const mndw::EventsSubscription &subscription) {
+        if (!result.ok()) {
+          service.events_error = result.message();
+          std::fprintf(stderr, "events subscribe failed: %.*s\n", static_cast<int>(result.message().size()),
+                       result.message().data());
+          return;
+        }
+        read_events(service, subscription);
+      });
+  if (!status.ok()) {
+    service.events_error = status.name();
+    std::fprintf(stderr, "events subscribe failed: %s\n", status.name());
+  }
+}
+
 void serve_stream(Service &service, mndw::Socket socket) {
   auto session = std::make_shared<Session>();
   session->socket = std::move(socket);
@@ -362,6 +405,7 @@ void serve_stream(Service &service, mndw::Socket socket) {
 int main() {
   Service service;
   mndw::Plugin plugin;
+  plugin.on_ready([&plugin, &service]() { subscribe_events(plugin, service); });
   plugin.on_hello([&service](const mndw::Hello &hello) {
     std::string error;
     if (!parse_arguments(hello.args(), hello.plugin_dir(), service, error)) {
@@ -374,7 +418,11 @@ int main() {
     mndw::json::Object body;
     body.set("uptimeSeconds", std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - service.started).count())
         .set("activeRuns", service.active_runs)
-        .set("totalRuns", service.total_runs);
+        .set("totalRuns", service.total_runs)
+        .set("eventCount", service.event_count)
+        .set("eventResyncs", service.event_resyncs)
+        .set("eventClosed", service.events_closed)
+        .set("eventsError", service.events_error);
     const auto rss = rss_kb();
     if (rss.has_value()) {
       body.set("rssKb", *rss);

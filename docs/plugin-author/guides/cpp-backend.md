@@ -323,6 +323,10 @@ struct Service {
   uint64_t run_timeout_ms = default_run_timeout_ms;
   int active_runs = 0;
   int total_runs = 0;
+  size_t event_count = 0;
+  size_t event_resyncs = 0;
+  bool events_closed = false;
+  std::string events_error;
   std::string last = "null";
   Clock::time_point started = Clock::now();
 };
@@ -594,6 +598,45 @@ mndw::json::Doc read_message(const mndw::Message &message) {
   return message.is_text() ? mndw::json::Doc::parse(message.data()) : mndw::json::Doc{};
 }
 
+void read_events(Service &service, mndw::EventsSubscription subscription) {
+  const mndw::Status status = subscription.next([&service, subscription](const mndw::EventsItem &item) mutable {
+    switch (item.kind()) {
+      case mndw::EventsItem::Kind::event: ++service.event_count; break;
+      case mndw::EventsItem::Kind::resync: ++service.event_resyncs; break;
+      case mndw::EventsItem::Kind::closed:
+      case mndw::EventsItem::Kind::canceled:
+        service.events_closed = true;
+        return;
+    }
+
+    read_events(service, subscription);
+  });
+  if (!status.ok()) {
+    service.events_error = status.name();
+    std::fprintf(stderr, "events next failed: %s\n", status.name());
+  }
+}
+
+void subscribe_events(mndw::Plugin &plugin, Service &service) {
+  mndw::EventsSpec spec;
+  spec.topics = {"wan"};
+  spec.after = std::string("smoke-before");
+  const mndw::Status status = plugin.events_subscribe(
+      spec, [&service](const mndw::Result &result, const mndw::EventsSubscription &subscription) {
+        if (!result.ok()) {
+          service.events_error = result.message();
+          std::fprintf(stderr, "events subscribe failed: %.*s\n", static_cast<int>(result.message().size()),
+                       result.message().data());
+          return;
+        }
+        read_events(service, subscription);
+      });
+  if (!status.ok()) {
+    service.events_error = status.name();
+    std::fprintf(stderr, "events subscribe failed: %s\n", status.name());
+  }
+}
+
 void serve_stream(Service &service, mndw::Socket socket) {
   auto session = std::make_shared<Session>();
   session->socket = std::move(socket);
@@ -710,6 +753,7 @@ last `if (session->stopping)` handles a stop message that arrived while the proc
 int main() {
   Service service;
   mndw::Plugin plugin;
+  plugin.on_ready([&plugin, &service]() { subscribe_events(plugin, service); });
   plugin.on_hello([&service](const mndw::Hello &hello) {
     std::string error;
     if (!parse_arguments(hello.args(), hello.plugin_dir(), service, error)) {
@@ -722,7 +766,11 @@ int main() {
     mndw::json::Object body;
     body.set("uptimeSeconds", std::chrono::duration_cast<std::chrono::seconds>(Clock::now() - service.started).count())
         .set("activeRuns", service.active_runs)
-        .set("totalRuns", service.total_runs);
+        .set("totalRuns", service.total_runs)
+        .set("eventCount", service.event_count)
+        .set("eventResyncs", service.event_resyncs)
+        .set("eventClosed", service.events_closed)
+        .set("eventsError", service.events_error);
     const auto rss = rss_kb();
     if (rss.has_value()) {
       body.set("rssKb", *rss);
@@ -1153,8 +1201,498 @@ block for long. If you also call `mndw_core_*` functions yourself, use tag 0 for
 up, so they do not mix with the plugin's. A socket that you close outside `dispatch` gets its `on_close` at the start
 of the next `dispatch`.
 
+## Events in C++
+
+Declare `"events": 1` in `hostServices` and an `events:` capability such as `events:wan`. Add `"storage": 1` to
+`hostServices` too, because this example saves its cursor. This needs mndw 0.9; an older mndw does not start the plugin.
+The person approves the topics. The SDK asks for one event at a time. `EventsSpec::topics` asks for topics, and
+`EventsSpec::after` is the id of the last event handled. An empty `after` acts like no cursor. Save that id in storage
+and pass it after a plugin restart. `EventsSubscription::topics()` and `dropped()` tell which topics the host granted.
+
+`Plugin::events_subscribe` reports a call result and gives an `EventsSubscription`. Call `next` once to wait for an
+item. After an event or `resync`, call `next` again. `EventsItem::Kind` is `event`, `resync`, `closed` or `canceled`;
+`reason()` is `started` or `cursor_expired` for a resync. On `cursor_expired`, read the device state again before
+continuing. For an event, `json()` is the event object, with unknown fields kept, and `id()` gives its cursor. For
+`resync`, `json()` is empty and `reason()` gives the reason. Only one `next` may wait at a time; another call returns
+`busy`.
+
+A failed call or a `closed` item can mean that the host ended the subscription and freed its slot. Pause 60 seconds
+before trying again. An event already queued before `close()` can arrive before the final `closed` item. Call `close()`
+to end a subscription yourself; the overload can take a callback for the unsubscribe answer. `canceled` means the plugin
+stopped or the connection ended; stop the reader.
+
+The program reads the saved cursor at startup, saves changed ids at most once a minute and on shutdown, and waits 60
+seconds after a closed stream or a refused call:
+
+<!-- docs-check: file packages/mndw-core/tests/wrapper/docs_events_example.cpp -->
+```cpp
+#include "mndw.hpp"
+#include "mndw_json.hpp"
+
+#include <chrono>
+#include <cstdio>
+#include <string>
+#include <string_view>
+
+namespace events_guide {
+
+class Reader {
+ public:
+  void install(mndw::Plugin &plugin) {
+    plugin_ = &plugin;
+    plugin.on_ready([this]() { load_cursor(); });
+    plugin.on_shutdown([this](int64_t, std::string_view) {
+      stopping_ = true;
+      save_cursor(true);
+    });
+  }
+
+ private:
+  void report(std::string_view action, const mndw::Status &status) const {
+    std::fprintf(stderr, "events %.*s: %s\n", static_cast<int>(action.size()), action.data(), status.name());
+  }
+
+  void start_save_timer() {
+    save_timer_ = plugin_->every(60'000, [this]() { save_cursor(false); });
+    if (!save_timer_.active()) { std::fprintf(stderr, "events save timer: could not be set\n"); }
+  }
+
+  void load_cursor() {
+    const mndw::Status status = plugin_->storage_get("last-event-id.json", [this](const mndw::Result &result) {
+      if (result.ok()) {
+        const mndw::json::Doc document = mndw::json::Doc::parse(result.payload());
+        const auto id = document.root()["id"].string();
+        if (id.has_value()) {
+          last_event_id_.assign(*id);
+          saved_event_id_ = last_event_id_;
+        }
+        last_saved_at_ = std::chrono::steady_clock::now();
+        subscribe();
+        start_save_timer();
+      } else if (result.code() == mndw::Code::not_found) {
+        last_saved_at_ = std::chrono::steady_clock::now();
+        subscribe();
+        start_save_timer();
+      } else {
+        std::fprintf(stderr, "events storage_get: %.*s\n", static_cast<int>(result.message().size()),
+                     result.message().data());
+        retry(true);
+      }
+    });
+    if (!status.ok()) {
+      report("storage_get", status);
+      retry(true);
+    }
+  }
+
+  void subscribe() {
+    if (stopping_) { return; }
+    mndw::EventsSpec spec;
+    spec.topics = {"wan"};
+    if (!last_event_id_.empty()) { spec.after = last_event_id_; }
+    const mndw::Status status = plugin_->events_subscribe(
+        spec, [this](const mndw::Result &result, const mndw::EventsSubscription &subscription) {
+          if (!result.ok()) {
+            std::fprintf(stderr, "events subscribe: %.*s\n", static_cast<int>(result.message().size()),
+                         result.message().data());
+            retry(false);
+            return;
+          }
+          read_next(subscription);
+        });
+    if (!status.ok()) {
+      report("subscribe", status);
+      retry(false);
+    }
+  }
+
+  void read_next(mndw::EventsSubscription subscription) {
+    const mndw::Status status = subscription.next([this, subscription](const mndw::EventsItem &item) mutable {
+      if (item.kind() == mndw::EventsItem::Kind::event) {
+        std::fprintf(stderr, "event: %.*s\n", static_cast<int>(item.json().size()), item.json().data());
+        if (!item.id().empty()) {
+          last_event_id_.assign(item.id());
+          save_cursor(false);
+        }
+        read_next(subscription);
+      } else if (item.kind() == mndw::EventsItem::Kind::resync) {
+        if (item.reason() == "cursor_expired") {
+          std::fprintf(stderr, "events cursor expired; read current WAN state\n");
+        }
+        read_next(subscription);
+      } else if (item.kind() == mndw::EventsItem::Kind::closed) {
+        retry(false);
+      } else {
+        stopping_ = true;
+      }
+    });
+    if (!status.ok()) {
+      report("next", status);
+      retry(false);
+    }
+  }
+
+  void retry(bool load_first) {
+    if (stopping_) { return; }
+    retry_timer_ = plugin_->after(60'000, [this, load_first]() {
+      if (load_first) {
+        load_cursor();
+      } else {
+        subscribe();
+      }
+    });
+  }
+
+  void save_cursor(bool force) {
+    if (last_event_id_.empty() || last_event_id_ == saved_event_id_) { return; }
+    const auto now = std::chrono::steady_clock::now();
+    if (!force && now - last_saved_at_ < std::chrono::minutes(1)) { return; }
+    if (save_in_flight_) {
+      save_again_ = true;
+      return;
+    }
+
+    const std::string snapshot = last_event_id_;
+    mndw::json::Object document;
+    document.set("id", snapshot);
+    const std::string text = document.text();
+    save_in_flight_ = true;
+    save_again_ = false;
+    const mndw::Status status =
+        plugin_->storage_put("last-event-id.json", text, [this, snapshot](const mndw::Result &result) {
+          save_in_flight_ = false;
+          if (result.ok()) {
+            saved_event_id_ = snapshot;
+            last_saved_at_ = std::chrono::steady_clock::now();
+          } else {
+            std::fprintf(stderr, "events storage_put: %.*s\n", static_cast<int>(result.message().size()),
+                         result.message().data());
+          }
+          if (result.ok() && (save_again_ || (stopping_ && last_event_id_ != saved_event_id_))) { save_cursor(true); }
+        });
+    if (!status.ok()) {
+      save_in_flight_ = false;
+      report("storage_put", status);
+    }
+  }
+
+  mndw::Plugin *plugin_ = nullptr;
+  mndw::Timer retry_timer_;
+  mndw::Timer save_timer_;
+  std::string last_event_id_;
+  std::string saved_event_id_;
+  std::chrono::steady_clock::time_point last_saved_at_{};
+  bool save_in_flight_ = false;
+  bool save_again_ = false;
+  bool stopping_ = false;
+};
+
+}  // namespace events_guide
+
+#ifndef MNDW_DOCS_EVENTS_TEST
+int main() {
+  events_guide::Reader reader;
+  mndw::Plugin plugin;
+  reader.install(plugin);
+  return plugin.run();
+}
+#endif
+```
+
 ## C
 
 `mndw_core.h` is the C interface to the core, and `mndw_run` is its loop; `mndw.hpp` is built on them. A C plugin uses
 `"language": "c"`, and `npx mndw create demo --type page --framework vanilla --backend c` creates one with a
 `backend/src/main.c`. A longer sample is the [C smoke plugin](https://github.com/Eralde/mndw/tree/master/plugins/tests/backend-c-smoke).
+
+Declare `"events": 1` in `hostServices` and an `events:` capability such as `events:wan`. Add `"storage": 1` to
+`hostServices` too, because this example saves its cursor. This needs mndw 0.9; an older mndw does not start the plugin.
+Call `mndw_core_events_subscribe` with topics, the saved cursor, and `window = 1`; the low-level C call keeps its window
+argument. The call result has the subscription id and the granted and dropped topics. Save the last handled event id in
+storage and pass it as `after` at the next start.
+
+For `MNDW_EV_STREAM_DATA` with `MNDW_STREAM_EVENTS`, `MNDW_DATA_EVENT` carries the raw envelope
+`{"type":"event","event":{...}}`; the event id is at `/event/id`. `MNDW_DATA_RESYNC` carries a resync envelope and
+`event.reason` is `MNDW_RESYNC_STARTED` or `MNDW_RESYNC_CURSOR_EXPIRED`. Keep unknown event fields. Call
+`mndw_core_stream_consumed` after your code has taken each item. With window 1, the host sends no next event until this
+credit returns.
+
+Call `mndw_core_events_unsubscribe` to end a stream yourself, then read the close event. A host or plugin close uses
+`MNDW_EV_STREAM_CLOSED` with `MNDW_OK`; a plugin stop first gives `MNDW_EV_SHUTDOWN`, and a later connection end gives
+`MNDW_EV_STREAM_CLOSED` with `MNDW_E_CLOSED`. Check immediate statuses and pause 60 seconds after a refused subscribe or
+host close. Do not retry in a tight loop.
+
+This whole program reads its cursor at startup, saves a changed cursor once a minute and on shutdown, and waits 60
+seconds before subscribing after close or refusal:
+
+<!-- docs-check: file packages/mndw-core/tests/docs_events_example.c -->
+```c
+#include <yyjson.h>
+#include "mndw_core.h"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+enum {
+  TAG_LOAD = 1,
+  TAG_SAVE,
+  TAG_SUBSCRIBE,
+  TAG_UNSUBSCRIBE,
+  TAG_SAVE_TIMER,
+  TAG_RETRY_TIMER,
+  TIMER_SAVE = 1,
+  TIMER_RETRY,
+};
+
+typedef struct events_app {
+  char last_event_id[128];
+  char saved_event_id[128];
+  char save_snapshot[128];
+  uint64_t sid;
+  uint64_t pending_calls;
+  int save_pending;
+  int save_again;
+  int retry_armed;
+  int retry_load;
+  int stopping;
+  int failed;
+} events_app;
+
+static void report_status(mndw_core *core, const char *action, mndw_status status) {
+  fprintf(stderr, "events %s: %s: %s\n", action, mndw_status_name(status), mndw_core_error_text(core));
+}
+
+static int copy_id(char *destination, size_t capacity, const char *source, size_t length) {
+  if (length >= capacity) { return 0; }
+  memcpy(destination, source, length);
+  destination[length] = '\0';
+  return 1;
+}
+
+static mndw_status subscribe_events(mndw_core *core, events_app *app) {
+  static const mndw_str topics[] = {MNDW_STR_INIT("wan")};
+  uint64_t call_id = 0;
+  const char *after = app->last_event_id[0] == '\0' ? NULL : app->last_event_id;
+  const size_t after_len = after == NULL ? 0 : strlen(after);
+  const mndw_status status = mndw_core_events_subscribe(core, topics, 1, after, after_len, 1, TAG_SUBSCRIBE, &call_id);
+  if (status == MNDW_OK) { app->pending_calls += 1; }
+  return status;
+}
+
+static mndw_status schedule_retry(mndw_core *core, events_app *app, int load_first) {
+  if (app->stopping || app->retry_armed) {
+    app->retry_load = load_first;
+    return MNDW_OK;
+  }
+  uint64_t call_id = 0;
+  const mndw_status status = mndw_core_timer_set(core, TIMER_RETRY, 60000, 0, TAG_RETRY_TIMER, &call_id);
+  if (status == MNDW_OK) {
+    app->pending_calls += 1;
+    app->retry_armed = 1;
+    app->retry_load = load_first;
+  }
+  return status;
+}
+
+static mndw_status save_cursor(mndw_core *core, events_app *app, int force) {
+  if (app->last_event_id[0] == '\0' || strcmp(app->last_event_id, app->saved_event_id) == 0) { return MNDW_OK; }
+  if (app->save_pending) {
+    app->save_again = 1;
+    return MNDW_OK;
+  }
+  if (!force) { return MNDW_OK; }
+
+  yyjson_mut_doc *document = yyjson_mut_doc_new(NULL);
+  if (document == NULL) { return MNDW_E_MEMORY; }
+  yyjson_mut_val *root = yyjson_mut_obj(document);
+  yyjson_mut_doc_set_root(document, root);
+  if (root == NULL || !yyjson_mut_obj_add_str(document, root, "id", app->last_event_id)) {
+    yyjson_mut_doc_free(document);
+    return MNDW_E_MEMORY;
+  }
+  size_t payload_len = 0;
+  char *payload = yyjson_mut_write(document, YYJSON_WRITE_NOFLAG, &payload_len);
+  yyjson_mut_doc_free(document);
+  if (payload == NULL) { return MNDW_E_MEMORY; }
+
+  memcpy(app->save_snapshot, app->last_event_id, strlen(app->last_event_id) + 1);
+  uint64_t call_id = 0;
+  const mndw_status status = mndw_core_storage_put(core, "last-event-id.json", sizeof("last-event-id.json") - 1,
+                                                   payload, payload_len, TAG_SAVE, &call_id);
+  free(payload);
+  if (status == MNDW_OK) {
+    app->pending_calls += 1;
+    app->save_pending = 1;
+    app->save_again = 0;
+  }
+  return status;
+}
+
+static mndw_status load_cursor(mndw_core *core, events_app *app) {
+  uint64_t call_id = 0;
+  const mndw_status status =
+      mndw_core_storage_get(core, "last-event-id.json", sizeof("last-event-id.json") - 1, TAG_LOAD, &call_id);
+  if (status == MNDW_OK) { app->pending_calls += 1; }
+  return status;
+}
+
+static void schedule_or_fail(mndw_core *core, events_app *app, const char *action, mndw_status status, int load_first) {
+  if (status == MNDW_OK) { return; }
+  report_status(core, action, status);
+  if (status == MNDW_E_CLOSED) {
+    app->stopping = 1;
+    return;
+  }
+  const mndw_status retry_status = schedule_retry(core, app, load_first);
+  if (retry_status != MNDW_OK) {
+    report_status(core, "retry timer", retry_status);
+    app->failed = 1;
+  }
+}
+
+static int on_event(mndw_core *core, const mndw_event *event, void *user) {
+  events_app *app = user;
+  if (event->kind == MNDW_EV_HELLO) {
+    mndw_status status = mndw_core_ready(core);
+    if (status != MNDW_OK) {
+      report_status(core, "ready", status);
+      app->failed = 1;
+      return 1;
+    }
+    status = load_cursor(core, app);
+    schedule_or_fail(core, app, "storage_get", status, 1);
+    uint64_t timer_call = 0;
+    status = mndw_core_timer_set(core, TIMER_SAVE, 60000, 60000, TAG_SAVE_TIMER, &timer_call);
+    if (status == MNDW_OK) {
+      app->pending_calls += 1;
+    } else {
+      report_status(core, "save timer", status);
+    }
+  } else if (event->kind == MNDW_EV_CALL_RESULT) {
+    if (app->pending_calls > 0) { app->pending_calls -= 1; }
+    if (event->tag == TAG_LOAD) {
+      if (event->code == MNDW_OK) {
+        yyjson_doc *document = yyjson_read(event->payload.ptr, event->payload.len, YYJSON_READ_NOFLAG);
+        yyjson_val *id = document == NULL ? NULL : yyjson_obj_get(yyjson_doc_get_root(document), "id");
+        if (yyjson_is_str(id) &&
+            !copy_id(app->last_event_id, sizeof(app->last_event_id), yyjson_get_str(id), yyjson_get_len(id))) {
+          fprintf(stderr, "events cursor is too long\n");
+          app->failed = 1;
+        }
+        if (yyjson_is_str(id)) { memcpy(app->saved_event_id, app->last_event_id, strlen(app->last_event_id) + 1); }
+        yyjson_doc_free(document);
+        if (!app->stopping) { schedule_or_fail(core, app, "subscribe", subscribe_events(core, app), 0); }
+      } else if (event->code == MNDW_E_NOT_FOUND) {
+        if (!app->stopping) { schedule_or_fail(core, app, "subscribe", subscribe_events(core, app), 0); }
+      } else {
+        report_status(core, "storage_get result", event->code);
+        if (!app->stopping) { schedule_or_fail(core, app, "retry timer", schedule_retry(core, app, 1), 1); }
+      }
+    } else if (event->tag == TAG_SUBSCRIBE) {
+      if (event->code == MNDW_OK && event->sid > 0) {
+        app->sid = event->sid;
+        if (app->stopping) {
+          uint64_t call_id = 0;
+          const mndw_status status = mndw_core_events_unsubscribe(core, app->sid, TAG_UNSUBSCRIBE, &call_id);
+          if (status == MNDW_OK) {
+            app->pending_calls += 1;
+          } else if (status != MNDW_E_STATE && status != MNDW_E_CLOSED) {
+            report_status(core, "late unsubscribe", status);
+            app->failed = 1;
+          }
+        }
+      } else if (!app->stopping) {
+        report_status(core, "events.subscribe result", event->code);
+        schedule_or_fail(core, app, "retry timer", schedule_retry(core, app, 0), 0);
+      }
+    } else if (event->tag == TAG_SAVE) {
+      app->save_pending = 0;
+      if (event->code == MNDW_OK) {
+        memcpy(app->saved_event_id, app->save_snapshot, strlen(app->save_snapshot) + 1);
+      } else {
+        report_status(core, "storage_put result", event->code);
+      }
+      if (event->code == MNDW_OK &&
+          (app->save_again || (app->stopping && strcmp(app->last_event_id, app->saved_event_id) != 0))) {
+        const mndw_status status = save_cursor(core, app, 1);
+        if (status != MNDW_OK) { report_status(core, "storage_put", status); }
+      }
+    } else if (event->tag == TAG_SAVE_TIMER) {
+      if (event->code != MNDW_OK) { report_status(core, "save timer", event->code); }
+    } else if (event->tag == TAG_RETRY_TIMER) {
+      if (event->code != MNDW_OK) {
+        app->retry_armed = 0;
+        report_status(core, "retry timer", event->code);
+      }
+    } else if (event->code != MNDW_OK && event->tag != TAG_UNSUBSCRIBE) {
+      report_status(core, "host call", event->code);
+    }
+    if (app->stopping && app->pending_calls == 0) { return 1; }
+  } else if (event->kind == MNDW_EV_TIMER) {
+    if (event->id == TIMER_SAVE && !app->stopping) {
+      const mndw_status status = save_cursor(core, app, 1);
+      if (status != MNDW_OK) { report_status(core, "storage_put", status); }
+    } else if (event->id == TIMER_RETRY) {
+      app->retry_armed = 0;
+      if (!app->stopping) {
+        const mndw_status status = app->retry_load ? load_cursor(core, app) : subscribe_events(core, app);
+        schedule_or_fail(core, app, app->retry_load ? "storage_get" : "subscribe", status, app->retry_load);
+      }
+    }
+  } else if (event->kind == MNDW_EV_STREAM_DATA && event->stream_kind == MNDW_STREAM_EVENTS && event->sid == app->sid) {
+    if (event->data_kind == MNDW_DATA_RESYNC) {
+      if (event->reason == MNDW_RESYNC_CURSOR_EXPIRED) {
+        fprintf(stderr, "events cursor expired; read current WAN state\n");
+      }
+    } else if (event->data_kind == MNDW_DATA_EVENT) {
+      yyjson_doc *document = yyjson_read(event->payload.ptr, event->payload.len, YYJSON_READ_NOFLAG);
+      yyjson_val *item = document == NULL ? NULL : yyjson_obj_get(yyjson_doc_get_root(document), "event");
+      yyjson_val *id = yyjson_is_obj(item) ? yyjson_obj_get(item, "id") : NULL;
+      if (yyjson_is_str(id) &&
+          !copy_id(app->last_event_id, sizeof(app->last_event_id), yyjson_get_str(id), yyjson_get_len(id))) {
+        fprintf(stderr, "events cursor is too long\n");
+        app->failed = 1;
+      }
+      yyjson_doc_free(document);
+    }
+    const mndw_status status = mndw_core_stream_consumed(core, event->sid);
+    if (status != MNDW_OK) {
+      report_status(core, "stream credit", status);
+      app->failed = 1;
+      return 1;
+    }
+  } else if (event->kind == MNDW_EV_STREAM_CLOSED && event->stream_kind == MNDW_STREAM_EVENTS &&
+             event->sid == app->sid) {
+    app->sid = 0;
+    if (event->code == MNDW_E_CLOSED) {
+      app->stopping = 1;
+    } else if (!app->stopping) {
+      schedule_or_fail(core, app, "retry timer", schedule_retry(core, app, 0), 0);
+    }
+  } else if (event->kind == MNDW_EV_SHUTDOWN) {
+    app->stopping = 1;
+    const mndw_status status = save_cursor(core, app, 1);
+    if (status != MNDW_OK) { report_status(core, "storage_put", status); }
+    if (app->pending_calls == 0) { return 1; }
+  } else if (event->kind == MNDW_EV_END) {
+    return 1;
+  }
+  return app->failed;
+}
+
+#ifndef MNDW_DOCS_EVENTS_TEST
+int main(void) {
+  mndw_core *core = NULL;
+  events_app app = {0};
+  const mndw_status created = mndw_core_create(MNDW_CORE_ABI, &core);
+  if (created != MNDW_OK) {
+    fprintf(stderr, "mndw core: %s\n", mndw_status_name(created));
+    return 1;
+  }
+  const mndw_status status = mndw_run(core, 3, on_event, &app);
+  mndw_core_destroy(core);
+  return status == MNDW_OK && !app.failed ? 0 : 1;
+}
+#endif
+```

@@ -7,12 +7,12 @@
   "description": "Exercises the C backend through the real mndwd test host.",
   "route": "/backend-c-smoke",
   "entry": "index.js",
-  "capabilities": ["exec:mndw-c-smoke,./lines.sh"],
+  "capabilities": ["exec:mndw-c-smoke,./lines.sh", "events:wan"],
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "native-guest",
-    "hostServices": {"process": 1},
+    "hostServices": {"process": 1, "events": 1},
     "command": "backend/backend-c-smoke",
     "routes": [
       {"id": "state", "transport": "http", "method": "GET", "path": "state"},

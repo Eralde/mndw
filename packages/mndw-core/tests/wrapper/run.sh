@@ -158,8 +158,15 @@ build_size_binary() {
 
 binary_size() { "$size_tool" "$1" | awk 'NR == 2 { print $4 }'; }
 
-suite_count=0
-for source in "$tests"/*_test.cpp; do [ -f "$source" ] && suite_count=$((suite_count + 1)); done
+suite_count=$(grep -c '^  std::puts("suite:' "$tests/main.cpp" || true)
+
+for test_source in "$tests"/*_test.cpp; do
+  test_name=${test_source##*/}
+  suite_prefix=${test_name%_test.cpp}
+  suite_prefix=$(printf '%s' "$suite_prefix" | tr '_' ' ')
+  grep -Fq "std::puts(\"suite: $suite_prefix" "$tests/main.cpp" ||
+    suite_error "$test_name has no suite in main.cpp beginning with '$suite_prefix'"
+done
 
 for target in aarch64 mips; do
   printf '%s\n' "--- $target"

@@ -519,6 +519,7 @@ static const struct {
   const char *name;
   const char *reason;
 } HOST_ONLY[] = {
+    {"events-publish", "the core has no call to send a notice yet; the Go host is the only side that replays it"},
     {"events-stream", "the core does not yet expose service calls or event streams"},
     {"unknown-guest-operation", "the core has no call for an operation it does not know"},
     {"unknown-type", "guest sends a message type that the host never emits"},

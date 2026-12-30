@@ -213,7 +213,7 @@ func isServiceCall(operation string) bool {
 	switch operation {
 	case "storage.get", "storage.put", "storage.remove", "storage.list", "rci.targets", "rci.request",
 		"history.samples", "history.event", "history.query", "history.events", "history.status",
-		"events.subscribe", "events.unsubscribe":
+		"events.subscribe", "events.unsubscribe", "events.publish":
 		return true
 	default:
 		return false
@@ -482,6 +482,10 @@ func (guest *Guest) gateService(service string) error {
 func (guest *Guest) handleServiceCall(id uint64, operation string, fields map[string]json.RawMessage, payload []byte, release func()) error {
 	if operation == "events.subscribe" || operation == "events.unsubscribe" {
 		return guest.handleEventsCall(id, operation, fields, payload, release)
+	}
+
+	if operation == "events.publish" {
+		return guest.handleEventsPublish(id, fields, payload, release)
 	}
 
 	transferred := false

@@ -707,9 +707,10 @@ A gauge field with no value is `mndw.json.null` when you write it and when you r
 
 ## Events
 
-A backend can read the events of mndw: the connection went down, an extender came back, storage is low. The manifest
-needs `"events": 1` in `hostServices` and an `events:` capability with the topics, for example `events:wan,storage`.
-The two go together: the first turns `mndw.events` on, the second is the right to read, and the person approves it. A
+A backend can read the events of mndw: the connection went down, an extender came back, storage is low. To read them the
+manifest needs `"events": 1` in `hostServices` and an `events:` capability with the topics, for example
+`events:wan,storage`. The two go together: the first turns `mndw.events` on, the second is the right to read, and the
+person approves it. To [send a notice](#send-a-notice) only the first is needed. A
 plugin that lists `"events": 1` needs mndw 0.9; an older mndw does not start it. A plugin that must also run on 0.8 has
 to be a different build, without `"events": 1` and without events. The [reference](/reference/host-api#events) lists
 the calls and the codes.
@@ -801,6 +802,120 @@ returns `nil, "busy"`.
 After a restart of mndw itself the saved `id` is gone. Then `subscribe` gives `resync` first, and after it everything
 that mndw still has. After a crash or a power cut of the device, up to a minute of events comes again. In both cases
 an event may arrive that you have seen: skip an `id` that you already dealt with.
+
+### Send a notice
+
+A notice is a short message from your plugin to the person who runs the device: "Backup failed: disk not found". mndw
+puts it in the event log, and the Notifier plugin can forward it to Telegram, ntfy or a web address. Use it for what
+that person must know and cannot see from a page: a job that failed, a disk that is full, a service that came back.
+
+Sending needs `"events": 1` in `hostServices` and nothing else: no `events:` capability, and no line in the approval
+window. The plugin needs a backend that runs, so a page-only plugin and a shell backend cannot send. You do not have to
+read events to send, and a subscription that nobody reads does not hold a notice back.
+
+`mndw.events.publish(notice)` **waits** until mndw has answered. It returns `true`, or `nil, code, message`. Other tasks
+go on meanwhile, and you may call it from every kind of task: a route, a WebSocket handler, a timer, a spawned task and
+an `on_shutdown` function (see [the stop of mndw](#a-notice-when-the-plugin-starts-or-stops) below). The table has
+these fields:
+
+- `key`: what happened, for a program to read: `backup.failed`. 1 to 64 lowercase letters and digits, starting with a
+  letter, with single `.`, `_` or `-` between the parts.
+- `level`: `"info"`, `"warning"` or `"error"`.
+- `text`: the message, 1 to 240 characters, on one line. A line break, a line or paragraph separator (U+2028, U+2029),
+  another control character and a character that changes the direction of text (U+202A to U+202E, U+2066 to U+2069)
+  are refused. Bytes that are not valid UTF-8 are not refused: mndw replaces each with U+FFFD.
+- `texts` (optional): the same message in other languages, such as `{ru = "..."}`, each up to 240 characters. A reader
+  that has no text for its language shows `text`. The keys are lowercase language tags such as `en`, `ru` or `pt-br`.
+
+The whole notice may be up to 4 KiB, and it may have no other field. mndw adds the name and the label of your plugin
+itself, so a notice cannot be sent in another plugin's name. mndw takes 10 notices a minute from one plugin and answers
+the 11th with `limit`. Send one notice for one thing, not one for every failed try.
+
+mndw checks every rule. A notice that breaks one gets `bad_request` and mndw's short message, which does not name the
+rule: compare the notice with the list above.
+
+The failure tells you whether the notice may be out:
+
+| Code | The notice was | What to do |
+| --- | --- | --- |
+| `bad_request`, `limit` | not published; mndw answered | Fix the notice, or wait a minute |
+| `closed`, `busy` | not sent: mndw has no event socket for the plugin, or the plugin is stopping, or the notice before it was still on its way, or the plugin has all its event connections open | Try later, or give up |
+| `timeout` | sent, but no answer came: it may or may not be published | Decide for yourself |
+| `canceled` | the call was canceled, for example at the stop of the plugin: before the notice was written it was not sent, after that it may be published | Decide for yourself |
+
+mndw never sends a notice twice by itself. After `timeout` or `canceled` the person may have the notice already. Send it
+again and they may get it twice; do not, and they may never get it. Choose the lesser harm for that message.
+
+This plugin runs a backup program every night and sends a notice when the backup fails:
+
+<!-- lua-guide-example: notice -->
+```lua
+local mndw = require("mndw")
+
+-- manifest: "hostServices": {"process": 1, "events": 1}, "capabilities": ["exec:backup-copy"]
+local function backup()
+  local result, code, message = mndw.process.capture({path = "backup-copy", timeout = 600})
+
+  if result == nil then
+    return false, code .. ": " .. message
+  end
+
+  if result.code ~= 0 then
+    -- A notice is one line. Take the first line of stderr, without control characters and spaces around it.
+    local line = result.stderr:match("[^\r\n]+") or ""
+
+    line = line:gsub("%c", " "):match("^%s*(.-)%s*$")
+
+    -- Not all of it, and never half of a letter: a byte of 128 to 191 after the cut is inside a letter.
+    if #line > 150 then
+      local cut = line:sub(1, 150)
+
+      if line:sub(151, 151):match("[\128-\191]") then
+        cut = cut:gsub("[\128-\191]*$", ""):gsub("[\192-\255]$", "")
+      end
+
+      line = cut
+    end
+
+    if line == "" then
+      line = "exit code " .. result.code
+    end
+
+    return false, line
+  end
+
+  return true
+end
+
+mndw.every(24 * 60 * 60, function()
+  local ok, reason = backup()
+
+  if ok then
+    return
+  end
+
+  local sent, code, message = mndw.events.publish({
+    key = "backup.failed",
+    level = "error",
+    text = "Backup failed: " .. reason,
+  })
+
+  if not sent then
+    mndw.log("could not send the notice: " .. code .. ": " .. message)
+  end
+end)
+```
+
+The notice is in the event log of the device a moment later, and Notifier sends it on if the person chose that.
+
+#### A notice when the plugin starts or stops
+
+After an install or an enable, mndw starts the backend before its event socket exists. A notice sent in the first
+moments of the script may get `closed`; send it from a timer a few seconds later, or send it again when it fails.
+
+In an `on_shutdown` function a notice goes out for the reasons `remove`, `disable`, `restart`, `upgrade` and
+`reconcile`. With the reason `stop` (mndw restarts, or the device restarts) mndw has closed its event sockets before it
+stops the backends, so the call returns `closed` and nothing is sent. Do not count on a notice at a stop of the device.
 
 ## RCI
 
@@ -994,6 +1109,12 @@ restart of mndw (the ring is emptied, and the plugin gets `resync` with `cursor_
 "closed": true}` ends the stream, after which the plugin may subscribe again. Every event needs `id`, `ts`, `topic`,
 `source` and `payload`, as a real one has. `GET /_mndw/test/events` answers `{"subscriptions": [{"topics": [...],
 "after": "..."}]}`: what the plugin asked for.
+
+To test sending, call `mndw.events.publish` as usual: the test host checks the notice with the rules of mndw, and `GET /_mndw/test/events` also answers `"notices"`, the notices as the event log would show them, with your
+plugin's name in `plugin` and `label`. `{"afterMs": 4000, "publishFails": "limit"}` makes the next notice after that
+time fail with `limit`, and `"closed"` makes it fail with `closed`; later notices go through. The test host does not
+count 10 notices a minute: ask for `limit` where you want to see it. Its answer to a notice that breaks a rule is
+`bad_request`, as mndw's is.
 
 ## Errors
 

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"mndwd/internal/pluginhost/services"
 )
 
 func TestEventsUsesRingClockResyncAndRequestControl(t *testing.T) {
@@ -143,6 +145,79 @@ func TestClosedScenarioSubscriptionCanSubscribeAgainAndReceiveLaterEvents(t *tes
 	}
 
 	assertTestEvent(t, second, `{"type":"event","event":{"id":"e1","ts":1,"topic":"wan.connected","source":"test","payload":{}}}`)
+}
+
+func TestEventsPublishUsesMndwdsRulesAndFailsOnRequest(t *testing.T) {
+	// No grant at all: a notice does not need one.
+	service := newTestEvents(t, `{"events":[{"afterMs":10,"publishFails":"limit"},{"afterMs":20,"publishFails":"closed"}]}`, nil)
+	good := `{"key":"backup.failed","level":"error","text":"Backup failed","texts":{"ru":"Копия не сохранена"}}`
+
+	if err := service.Publish(context.Background(), []byte(good)); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, refused := range []string{
+		`{"key":"Bad","level":"error","text":"x"}`,
+		`{"key":"k","level":"loud","text":"x"}`,
+		`{"key":"k","level":"info","text":"x","plugin":"other"}`,
+	} {
+		if err := service.Publish(context.Background(), []byte(refused)); services.CodeOf(err) != services.CodeBadRequest ||
+			!strings.Contains(err.Error(), "invalid publish message") {
+			t.Fatalf("publish %s = %v, want bad_request from the daemon's rules", refused, err)
+		}
+	}
+
+	for _, want := range []struct {
+		code    services.Code
+		message string
+	}{{services.CodeLimit, "rate limit exceeded"}, {services.CodeClosed, "not sent"}} {
+		if err := service.clock.Step(10 * time.Millisecond); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := service.Publish(context.Background(), []byte(good)); services.CodeOf(err) != want.code ||
+			!strings.Contains(err.Error(), want.message) {
+			t.Fatalf("failing publish = %v, want %s", err, want.code)
+		}
+
+		// A failure is meant for one notice only.
+		if err := service.Publish(context.Background(), []byte(good)); err != nil {
+			t.Fatalf("publish after the failure: %v", err)
+		}
+	}
+
+	response := httptest.NewRecorder()
+
+	service.ControlHandler().ServeHTTP(response, httptest.NewRequest(http.MethodGet, EventsControlPath, nil))
+
+	var got struct {
+		Notices []struct {
+			Plugin string            `json:"plugin"`
+			Label  string            `json:"label"`
+			Key    string            `json:"key"`
+			Texts  map[string]string `json:"texts"`
+		} `json:"notices"`
+	}
+
+	if err := json.Unmarshal(response.Body.Bytes(), &got); err != nil || len(got.Notices) != 3 {
+		t.Fatalf("GET events = %s, %v; want three notices", response.Body.String(), err)
+	}
+
+	if first := got.Notices[0]; first.Plugin != "sample" || first.Label != "sample" || first.Key != "backup.failed" || first.Texts["ru"] == "" {
+		t.Fatalf("recorded notice = %+v, want the daemon's enrichment", first)
+	}
+}
+
+func TestEventScenarioPublishFailsMustNameACode(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "scenario.json")
+
+	if err := os.WriteFile(path, []byte(`{"events":[{"afterMs":0,"publishFails":"loud"}]}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := NewEvents("sample", nil, path, NewClock()); err == nil || !strings.Contains(err.Error(), "publishFails") {
+		t.Fatalf("scenario error = %v, want publishFails named", err)
+	}
 }
 
 func TestEventScenarioRequiresEveryEventField(t *testing.T) {

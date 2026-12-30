@@ -1,0 +1,19 @@
+{
+  "manifestVersion": 1,
+  "name": "host-events-without-grant",
+  "version": "1.0.0",
+  "type": "page",
+  "label": "host-events-without-grant",
+  "entry": "index.js",
+  "route": "/host-events-without-grant",
+  "backend": {
+    "kind": "service",
+    "protocolVersion": 1,
+    "runtime": "embedded-lua",
+    "hostServices": {"events": 1},
+    "command": "backend/main.lua",
+    "routes": [
+      {"id": "state", "transport": "http", "method": "GET", "path": "state"}
+    ]
+  }
+}

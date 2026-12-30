@@ -178,6 +178,7 @@ func TestHostAPIPageExamplesRun(t *testing.T) {
 		"history-monitor": checkHistoryMonitorExample,
 		"history-query":   checkHistoryQueryExample,
 		"events":          checkEventsExample,
+		"notice":          checkNoticeExample,
 		"json":            checkJSONExample,
 		"info":            checkInfoExample,
 		"counters":        checkCountersExample,

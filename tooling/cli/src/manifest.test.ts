@@ -174,6 +174,10 @@ describe('host warnings', () => {
     expect(warningsFor(hostManifest({process: 1, rci: 1, storage: 1}))).toEqual([]);
   });
 
+  test('accepts events for sending notices, with no events: grant, without a warning', () => {
+    expect(warningsFor(hostManifest({events: 1}))).toEqual([]);
+  });
+
   test('warns about a service the table lacks, without failing', () => {
     expect(warningsFor(hostManifest({dns: 1}))).toEqual([
       'backend.hostServices names "dns", a service this mndw version does not know',

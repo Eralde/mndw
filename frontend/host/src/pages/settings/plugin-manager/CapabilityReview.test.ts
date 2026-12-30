@@ -347,6 +347,22 @@ describe('CapabilityReview host services', () => {
     void unmount(component);
   });
 
+  it('leaves the events service out of the host lines', () => {
+    const {component, target} = mountHosted({hostServices: {core: 1, events: 1, process: 1}});
+
+    expect(hostLines(target)).toEqual(['core, version 1', 'process, version 1']);
+
+    void unmount(component);
+  });
+
+  it('shows no host heading when events is the only service', () => {
+    const {component, target} = mountHosted({hostServices: {events: 1}});
+
+    expect(target.querySelector('.mndw-cap__host')).toBeNull();
+
+    void unmount(component);
+  });
+
   it('shows no host section for a plugin that declares none', () => {
     const {component, target} = mountHosted({});
 

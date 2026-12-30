@@ -14,6 +14,7 @@ import (
 
 	eventbus "mndwd/internal/events"
 	"mndwd/internal/pluginhost/services"
+	"mndwd/internal/pluginnotice"
 )
 
 const testEventRingCapacity = 1024
@@ -23,6 +24,8 @@ type eventScenarioItem struct {
 	Event   json.RawMessage `json:"event"`
 	Resync  *bool           `json:"resync"`
 	Closed  *bool           `json:"closed"`
+	// PublishFails makes the next notice the plugin sends fail with this code: "limit" or "closed".
+	PublishFails string `json:"publishFails"`
 }
 
 type testEventsScenario struct {
@@ -55,10 +58,15 @@ type Events struct {
 	cancelTimers []func() bool
 
 	capabilities []string
+	pluginID     string
+	// notices are the notices mndwd would have published, as it would have enriched them.
+	notices []json.RawMessage
+	// failures are the codes the next sent notices fail with, oldest first.
+	failures []string
 }
 
 // NewEvents starts the scenario's event ring and schedules its later changes on the test clock.
-func NewEvents(_ string, capabilities []string, scenarioPath string, clock *Clock) (*Events, error) {
+func NewEvents(pluginID string, capabilities []string, scenarioPath string, clock *Clock) (*Events, error) {
 	if clock == nil {
 		return nil, errors.New("testhost: event clock is required")
 	}
@@ -78,6 +86,7 @@ func NewEvents(_ string, capabilities []string, scenarioPath string, clock *Cloc
 		clock:        clock,
 		changed:      make(chan struct{}),
 		capabilities: append([]string(nil), capabilities...),
+		pluginID:     pluginID,
 	}
 
 	for index, raw := range scenario.Ring {
@@ -105,8 +114,16 @@ func NewEvents(_ string, capabilities []string, scenarioPath string, clock *Cloc
 			kindCount++
 		}
 
+		if item.PublishFails != "" {
+			kindCount++
+
+			if item.PublishFails != string(services.CodeLimit) && item.PublishFails != string(services.CodeClosed) {
+				return nil, fmt.Errorf("testhost: events[%d].publishFails must be \"limit\" or \"closed\"", index)
+			}
+		}
+
 		if kindCount != 1 || item.Resync != nil && !*item.Resync || item.Closed != nil && !*item.Closed {
-			return nil, fmt.Errorf("testhost: events[%d] must have exactly one event, resync, or closed value", index)
+			return nil, fmt.Errorf("testhost: events[%d] must have exactly one event, resync, closed, or publishFails value", index)
 		}
 
 		if len(item.Event) > 0 {
@@ -124,6 +141,8 @@ func NewEvents(_ string, capabilities []string, scenarioPath string, clock *Cloc
 				testEvents.resync()
 			case item.Closed != nil:
 				testEvents.closeSubscriptions()
+			case item.PublishFails != "":
+				testEvents.failNextNotice(item.PublishFails)
 			}
 		})
 		testEvents.cancelTimers = append(testEvents.cancelTimers, cancel)
@@ -203,7 +222,61 @@ func (service *Events) Subscribe(ctx context.Context, requested []string, after 
 	return subscription, topics, dropped, nil
 }
 
-// ControlHandler returns subscription requests recorded by this test host.
+// Publish checks the notice with the daemon's own rules and records it as the daemon would have enriched it. A
+// scenario's publishFails makes the next call fail instead. The daemon's rate limit is not repeated here: a scenario
+// asks for it where the plugin should see it.
+func (service *Events) Publish(ctx context.Context, notice []byte) error {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
+
+	frame, err := services.NoticeFrame(notice)
+	if err != nil {
+		return err
+	}
+
+	service.mu.Lock()
+
+	defer service.mu.Unlock()
+
+	if service.closed {
+		return &services.Error{Code: services.CodeClosed, Message: "test event service is closed"}
+	}
+
+	if len(service.failures) > 0 {
+		code := service.failures[0]
+		service.failures = service.failures[1:]
+
+		if code == string(services.CodeLimit) {
+			return &services.Error{Code: services.CodeLimit, Message: "plugin notice rate limit exceeded"}
+		}
+
+		return &services.Error{Code: services.CodeClosed, Message: "event socket is unavailable; the notice was not sent"}
+	}
+
+	// The test host has no manifest to take a label from, so the plugin ID stands for it, as it does for the daemon
+	// when a plugin has no label.
+	encoded, err := pluginnotice.ParsePublish(frame, service.pluginID, service.pluginID)
+	if err != nil {
+		return &services.Error{Code: services.CodeBadRequest, Message: "invalid publish message"}
+	}
+
+	service.notices = append(service.notices, json.RawMessage(encoded))
+
+	return nil
+}
+
+func (service *Events) failNextNotice(code string) {
+	service.mu.Lock()
+
+	service.failures = append(service.failures, code)
+
+	service.mu.Unlock()
+}
+
+// ControlHandler returns the subscription requests and the notices recorded by this test host.
 func (service *Events) ControlHandler() http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method != http.MethodGet {
@@ -223,12 +296,14 @@ func (service *Events) ControlHandler() http.Handler {
 			requests[index].Topics = append([]string(nil), requests[index].Topics...)
 		}
 
+		notices := append([]json.RawMessage{}, service.notices...)
+
 		service.mu.Unlock()
 
 		writer.Header().Set("Cache-Control", "no-store")
 		writer.Header().Set("Content-Type", "application/json")
 
-		_ = json.NewEncoder(writer).Encode(map[string]any{"subscriptions": requests})
+		_ = json.NewEncoder(writer).Encode(map[string]any{"subscriptions": requests, "notices": notices})
 	})
 }
 

@@ -58,8 +58,11 @@ let capabilities = $derived(
     && !(receivesEvents && isEventsCapability(capability))
   ),
 );
+// `events` is left out: "events, version 1" tells a person nothing. What a plugin may read is shown by its `events:`
+// lines, and a notice it sends needs no approval.
 let hostLines = $derived([
   ...Object.entries(entry.backend.hostServices ?? {})
+    .filter(([name]) => name !== 'events')
     .sort(([a], [b]) => (a < b ? -1 : 1))
     .map(([name, version]) => hostT('settings.plugin-manager.host-service', {name, version})),
 ]);

@@ -3,6 +3,7 @@ package guest
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"mndwd/internal/pluginhost/services"
 )
@@ -113,6 +114,61 @@ func (guest *Guest) unsubscribeEvents(id uint64, fields map[string]json.RawMessa
 	guest.queueServiceAnswer(id, nil, nil, nil, nil)
 
 	guest.sendFinishedStreamClose(stream, makeFrame("close", map[string]any{"sid": request.SID, "reason": "unsubscribed"}, nil), false)
+
+	return nil
+}
+
+// handleEventsPublish passes the four fields of a notice to the events service and answers when it has. Only those
+// fields go on, so a guest cannot name a plugin or a label: mndwd sets them and judges every value itself.
+func (guest *Guest) handleEventsPublish(id uint64, fields map[string]json.RawMessage, payload []byte, release func()) error {
+	if release != nil {
+		defer release()
+	}
+
+	if err := guest.gateService(services.ServiceEvents); err != nil {
+		return guest.writeError(id, string(services.CodeOf(err)), err.Error())
+	}
+
+	if guest.config.Events == nil {
+		return guest.writeError(id, string(services.CodeNotPermitted), "events service is not configured")
+	}
+
+	if len(payload) != 0 {
+		return guest.writeError(id, string(services.CodeBadRequest), "events.publish does not accept a payload")
+	}
+
+	notice := make(map[string]json.RawMessage, 4)
+
+	for _, name := range []string{"key", "level", "text", "texts"} {
+		if value, exists := fields[name]; exists {
+			notice[name] = value
+		}
+	}
+
+	encoded, err := json.Marshal(notice)
+	if err != nil {
+		return guest.writeError(id, string(services.CodeBadRequest), "invalid events.publish call")
+	}
+
+	callContext, cancel := context.WithCancel(context.Background())
+
+	switch registration := guest.registerHostCall(id, cancel); registration {
+	case hostCallBusy:
+		cancel()
+
+		return guest.writeError(id, "busy", "maximum number of guest calls in flight reached")
+	case hostCallDuplicate:
+		cancel()
+
+		return fmt.Errorf("guest protocol: duplicate host call id %d", id)
+	}
+
+	go func() {
+		publishErr := guest.config.Events.Publish(callContext, encoded)
+
+		guest.finishHostCall(id)
+		guest.queueServiceAnswer(id, nil, nil, publishErr, nil)
+	}()
 
 	return nil
 }

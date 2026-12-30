@@ -88,6 +88,8 @@ type replayScenario struct {
 	fakeClock         bool
 	events            bool
 	eventCapabilities []string
+	// eventScenario replaces the default event scenario: the two retained events of events-stream.
+	eventScenario string
 	// pingAfter shortens the liveness quiet time of the transcript that needs the host's ping.
 	pingAfter time.Duration
 	storage   bool
@@ -194,6 +196,10 @@ func startReplay(t *testing.T, fixture *protoFixture, scenario replayScenario) *
 
 		eventScenarioPath := filepath.Join(directory, "events.json")
 		eventScenario := `{"ring":[{"id":"01J5KZ00000000000000000000","ts":1725552000123,"topic":"wan.connected","source":"hook","payload":{"interface":"ppp0","address":"192.0.2.1"}},{"id":"01J5KZ00000000000000000001","ts":1725552001123,"topic":"wan.internet_lost","source":"log","payload":{}}]}`
+
+		if scenario.eventScenario != "" {
+			eventScenario = scenario.eventScenario
+		}
 
 		if err := os.WriteFile(eventScenarioPath, []byte(eventScenario), 0o644); err != nil {
 			t.Fatal(err)

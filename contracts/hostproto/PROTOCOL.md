@@ -113,6 +113,7 @@ The host's `err` header is `{id, code, message}`. Error codes are `bad_request`,
 | --- | --- | --- | --- |
 | `events.subscribe` | `topics` (nonempty string array), optional `after` (event ID) and `window`; no payload | `sid`, effective `topics`, and optional `dropped`; events and resync notices follow on that stream | `bad_request`, `not_permitted`, `unsupported`, `limit`, `closed`, `internal` |
 | `events.unsubscribe` | `sid`; no payload | Empty; the host sends `close` with reason `unsubscribed` after the `ok` | `bad_request`, `not_permitted`, `unsupported`, `not_found` |
+| `events.publish` | `key`, `level`, `text`, optional `texts` (an object of strings); no payload | Empty | `bad_request`, `limit`, `closed`, `busy`, `timeout`, `canceled`, `not_permitted` |
 | `storage.get` | `name`; no payload | Document bytes in payload | `bad_request`, `not_permitted`, `unsupported`, `not_found`, `permission`, `limit`, `busy`, `internal` |
 | `storage.put` | `name`; document bytes in payload | Empty | `bad_request`, `not_permitted`, `unsupported`, `permission`, `limit`, `busy`, `internal` |
 | `storage.remove` | `name`; no payload | Empty; missing document succeeds | `bad_request`, `not_permitted`, `unsupported`, `permission`, `limit`, `busy`, `internal` |
@@ -230,9 +231,43 @@ Every `events.*`, `process.*`, `storage.*`, `rci.*`, and `history.*` call is che
 `hostServices`. A missing declaration returns `not_permitted`; an unknown service or a declared version above the
 host's served version returns `unsupported`. Process paths for start and capture are separately restricted by `exec:`.
 
-`events: 1` is available in mndw 0.9. A plugin needs an `events:` capability grant and `hostServices.events: 1`.
-Only `events.subscribe` and `events.unsubscribe` are guest operations in this protocol version. A plugin may have one
-active events subscription; a second subscribe returns `limit`.
+`events: 1` is available in mndw 0.9. A plugin needs `hostServices.events: 1` for every `events.*` call. To subscribe it
+also needs an `events:` capability grant; without one, `events.subscribe` returns `not_permitted`. `events.publish`
+needs no grant. `events.subscribe`, `events.unsubscribe` and `events.publish` are the guest operations of this protocol
+version. A plugin may have one active events subscription; a second subscribe returns `limit`.
+
+### Notices
+
+`events.publish` sends one human-readable notice, which mndwd adds to its events as `plugin.notice` with the plugin's
+ID and label. The call carries the four fields of a notice and nothing else: the host copies `key`, `level`, `text` and
+`texts` into the daemon's `publish` message and drops every other header field, so a guest cannot name the plugin or
+the label. The host does not check the values. The rules (the key, the three levels, the 240-character texts, the 4 KiB
+limit, ten notices a minute per plugin) are the daemon's, written in the
+[event socket](../events/BACKEND_SOCKET.md#publish-a-notice-mndw-09), and the host passes the daemon's refusal on:
+`bad_request` for `INVALID_MESSAGE`, with the daemon's message, which does not name the rule; `limit` for `LIMIT`. A
+notice that is not one JSON object, or is over the host's own bound of 32 KiB, is `bad_request` without a message to
+the daemon; only a Lua notice can be that large. A guest sends the notice in the header of its `call` frame, and a
+header over 16 KiB ends the connection instead of getting an answer, so the whole call must fit in the header and the
+guest has to check that before it sends (a program's long error output as `text` is the usual way to break it). The
+`ok` is empty and means that the daemon answered `published`.
+
+A notice uses a short connection of its own to the event socket, one at a time. It does not depend on a subscription:
+it goes out when the guest has no subscription, when it holds one that nothing reads, and when the stream waits for
+credit. The call ends within ten seconds and when the guest cancels it or stops, with a `canceled` answer. The code
+tells what may have happened to the notice:
+
+- `closed` (no event socket path, no connection, or the daemon closing) and `busy` (the turn did not come in time, or
+  the daemon refused the connection because the plugin has all its connections open): nothing was sent.
+- `bad_request`, `limit`: the daemon answered and did not publish it.
+- `timeout`: the notice was written and no answer came, or the connection ended first. The daemon may have published
+  it.
+- `canceled`: the guest canceled the call or stopped. If it came after the write, the daemon may have published it.
+
+The event socket may not exist yet when the backend starts after an install or an enable, and mndwd closes the event
+sockets before it stops the backends when it stops itself, so a notice sent in the first moments, or while mndwd
+itself stops, gets `closed`. The host never sends a notice again by itself, so a guest that sends again after `timeout` or `canceled` may publish it
+twice, and one that does not may lose it. The guest chooses. Version 1 of the service stays: nothing was released
+before `events.publish`.
 
 `topics` is a nonempty array of topic filters. A filter matches its exact topic and descendants at dot boundaries:
 `wan` matches `wan` and `wan.connected`, but not `wanna.connected`. `*` matches every topic. The host intersects the
@@ -433,6 +468,7 @@ reasons, the exit status does not matter. A guest that exits before `shutdown` h
 | Storage and RCI calls | [storage-calls.json](fixtures/storage-calls.json), [rci-calls.json](fixtures/rci-calls.json) |
 | History service calls | [history-calls.json](fixtures/history-calls.json) |
 | Events stream, cursor replay, credit, unsubscribe, and refused subscription | [events-stream.json](fixtures/events-stream.json) |
+| Notices: sent, with translations, refused, and over the limit (Go host only) | [events-publish.json](fixtures/events-publish.json) |
 | Cancellation, budget refusal, and liveness | [cancel-call.json](fixtures/cancel-call.json), [busy-payload.json](fixtures/busy-payload.json), [ping.json](fixtures/ping.json) |
 | Guest `err` texts for an unknown operation, and the host's answer to an unknown guest operation | [diagnostics-unsupported.json](fixtures/diagnostics-unsupported.json), [unsupported-operation.json](fixtures/unsupported-operation.json), [unknown-guest-operation.json](fixtures/unknown-guest-operation.json) |
 | Timers | [host-timers.json](fixtures/host-timers.json) |

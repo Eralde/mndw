@@ -177,6 +177,17 @@ var replayScenarios = map[string]replayScenario{
 		events:            true,
 		eventCapabilities: []string{"events:wan"},
 	},
+	"events-publish": {
+		fakeClock: true,
+		events:    true,
+		// The limit comes from the scenario: the test host does not count notices as mndwd does.
+		eventScenario: `{"events":[{"afterMs":1000,"publishFails":"limit"}]}`,
+		after: map[int]func(*replay){5: func(r *replay) {
+			if err := r.clock.Step(time.Second); err != nil {
+				r.t.Fatal(err)
+			}
+		}},
+	},
 	"large-answer": {rci: true},
 	"capture-outputs": {
 		program: &runner.Scenario{

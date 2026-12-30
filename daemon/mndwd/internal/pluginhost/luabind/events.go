@@ -79,6 +79,13 @@ func (binding *Binding) installEvents(mndw *lua.LTable) error {
 	module := binding.state.NewTable()
 
 	module.RawSetString("subscribe", binding.state.NewFunction(binding.eventsSubscribe))
+
+	publish, err := binding.wrapBlocking(binding.state.NewFunction(binding.eventsPublish))
+	if err != nil {
+		return err
+	}
+
+	module.RawSetString("publish", publish)
 	mndw.RawSetString("events", module)
 
 	return nil
@@ -186,6 +193,36 @@ func (binding *Binding) eventsSubscribe(state *lua.LState) int {
 	state.Push(value)
 
 	return 1
+}
+
+// eventsPublish sends one notice. It waits like any host call, in its own call, so the other tasks go on. The table
+// goes to mndwd as it is: the rules for key, level, text and texts are mndwd's, and its answer comes back as the
+// error. A result of true means mndwd accepted the notice.
+func (binding *Binding) eventsPublish(state *lua.LState) int {
+	current := binding.checkBlocking(state, "mndw.events.publish")
+
+	if binding.config.Events == nil {
+		return binding.pushHostError(state, &services.Error{Code: services.CodeNotPermitted, Message: "events service is unavailable"})
+	}
+
+	notice, err := binding.codec.encode(state.CheckTable(1))
+	if err != nil {
+		return binding.pushHostError(state, &services.Error{Code: services.CodeBadRequest, Message: err.Error()})
+	}
+
+	if !binding.startAsyncCall(state, current, func(ctx context.Context) (any, error) {
+		return nil, binding.config.Events.Publish(ctx, notice)
+	}, func(_ any, callErr error) []lua.LValue {
+		if callErr != nil {
+			return binding.hostErrorValues(callErr)
+		}
+
+		return []lua.LValue{lua.LTrue}
+	}) {
+		return 3
+	}
+
+	return state.Yield()
 }
 
 // eventsOptions reads opts.after. An empty id counts as no id, as on the wire.

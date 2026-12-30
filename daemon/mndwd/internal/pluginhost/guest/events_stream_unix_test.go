@@ -101,6 +101,10 @@ func (service channelEventsService) Subscribe(_ context.Context, requested []str
 	return service.subscription, requested, nil, nil
 }
 
+func (service channelEventsService) Publish(context.Context, []byte) error {
+	return &services.Error{Code: services.CodeUnsupported, Message: "this test service sends no notices"}
+}
+
 type channelEventsSubscription struct {
 	messages  chan []byte
 	done      chan struct{}

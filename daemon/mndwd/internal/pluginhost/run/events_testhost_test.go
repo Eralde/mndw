@@ -126,3 +126,70 @@ func waitForLuaLines(t *testing.T, harness *mainTestHarness, want []string) {
 
 	t.Fatalf("lines = %q, want %q; log: %s", got, want, harness.stderr.String())
 }
+
+// A plugin with the events service and no events: grant sends notices under the test host. mndw's rules judge them,
+// the sent ones are listed at the events control path, and the scenario fails the one it names.
+func TestTestHostLuaSendsNoticesWithoutAGrant(t *testing.T) {
+	dir := t.TempDir()
+	manifestPath := writeTestHostManifest(t, dir, "embedded-lua", nil, map[string]int{"events": 1}, []map[string]any{
+		{"id": "send", "transport": "http", "method": "POST", "path": "send"},
+	})
+	scriptPath := filepath.Join(dir, "main.lua")
+	script := `
+local mndw = require("mndw")
+mndw.http("POST", "/send", function(request)
+  local out = {}
+  for _, notice in ipairs({
+    {key = "backup.failed", level = "error", text = "Backup failed"},
+    {key = "Backup Failed", level = "error", text = "Backup failed"},
+    {key = "backup.failed", level = "error", text = "Backup failed again"},
+    {key = "backup.failed", level = "error", text = "Backup failed once more"},
+  }) do
+    local ok, code = mndw.events.publish(notice)
+    out[#out + 1] = tostring(ok) .. ":" .. tostring(code)
+  end
+  return {json = out}
+end)
+`
+
+	if err := os.WriteFile(scriptPath, []byte(script), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	scenarioPath := writeTestScenario(t, dir, `{"program":"unused","events":[{"afterMs":1000,"publishFails":"limit"}]}`)
+	harness := startMainForTest(t, []string{"--test", scenarioPath, "--manifest", manifestPath, "--lua", scriptPath}, testHostEnvironment(dir))
+
+	stepTestHostClock(t, harness.client, 1000)
+
+	response, err := harness.client.Post("http://unix/send", "application/json", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var answers []string
+	decodeErr := json.NewDecoder(response.Body).Decode(&answers)
+	_ = response.Body.Close()
+
+	if decodeErr != nil || !reflect.DeepEqual(answers, []string{"nil:limit", "nil:bad_request", "true:nil", "true:nil"}) {
+		t.Fatalf("answers = %v, %v; the scenario fails the first notice, the rules refuse the second", answers, decodeErr)
+	}
+
+	control, err := harness.client.Get("http://unix/_mndw/test/events")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var recorded struct {
+		Notices []struct {
+			Plugin string `json:"plugin"`
+			Text   string `json:"text"`
+		} `json:"notices"`
+	}
+	decodeErr = json.NewDecoder(control.Body).Decode(&recorded)
+	_ = control.Body.Close()
+
+	if decodeErr != nil || len(recorded.Notices) != 2 || recorded.Notices[0].Text != "Backup failed again" ||
+		recorded.Notices[1].Text != "Backup failed once more" || recorded.Notices[0].Plugin == "" {
+		t.Fatalf("recorded notices = %+v, %v; want the two that went through, in order", recorded, decodeErr)
+	}
+}

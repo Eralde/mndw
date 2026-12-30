@@ -874,6 +874,71 @@ mndw.http("GET", "/seen", function()
 end)
 ```
 
+## Notices
+
+A notice is a short message for the person who runs the device, such as "Backup failed: disk not found". mndw adds it to
+the event log, and the Notifier plugin can send it on. `mndw.events.publish` sends one. The
+[Lua guide](/guides/lua-backend#send-a-notice) has a whole plugin that does it.
+
+Sending needs `"events": 1` in `hostServices`. It needs no `events:` capability and shows no line in the approval
+window, and it works while you read no events. The plugin needs a backend that runs.
+
+| Call | Returns | Fails with |
+| --- | --- | --- |
+| `mndw.events.publish(notice)` **waits** | `true`, or `nil, code, message`. `notice` is a table: `key`, `level`, `text` and optional `texts`. | `bad_request`, `limit`, `closed`, `busy`, `timeout`, `canceled` |
+
+- `key` is 1 to 64 lowercase letters and digits, starts with a letter, and has single `.`, `_` or `-` between its parts:
+  `backup.failed`.
+- `level` is `"info"`, `"warning"` or `"error"`.
+- `text` is 1 to 240 characters. It has no line break, no line or paragraph separator (U+2028, U+2029), no other control
+  character and no character that changes the direction of text (U+202A to U+202E, U+2066 to U+2069). Bytes that are not
+  valid UTF-8 are not refused: mndw replaces each with U+FFFD.
+- `texts` maps language tags (`en`, `ru`, `pt-br`) to the same message, each up to 240 characters.
+- The whole notice is at most 4 KiB. Another field is refused: mndw sets `plugin` and `label` itself.
+- mndw takes 10 notices a minute from one plugin. The 11th gets `limit`.
+
+mndw checks these rules, not the host. Its answer to a broken rule is `bad_request` with a short message that does not
+name the rule.
+
+**The code says whether the notice may be out.** `bad_request` and `limit` are mndw's answer: not published. `closed` and
+`busy` mean that nothing was sent: there is no event socket for the plugin or it cannot be reached, the plugin is
+stopping, the plugin has all its event connections open, or another notice was still on its way when this one ran out of
+time (a call lasts at most 10 seconds). `timeout` means that the notice was written and the answer was lost: mndw may
+have published it. `canceled` before the notice was written means it was not sent; after it, mndw may have published
+it. The host never sends a notice twice by itself, so do not read `timeout` as "not sent".
+
+One notice at a time uses the connection to mndw; the others wait their turn and go on afterwards. Call it from any
+task.
+
+After an install or an enable, mndw starts the backend before its event socket exists, so a notice sent in the first
+moments of the script may get `closed`; send it later. In an `on_shutdown` function a notice goes out for the reasons
+`remove`, `disable`, `restart`, `upgrade` and `reconcile`. With the reason `stop` (mndw restarts, or the device
+restarts) mndw has closed its event sockets before it stops the backends, so the call returns `closed` and nothing is
+sent. Do not count on a notice at a stop of the device.
+
+Under `mndw test-backend` the notices are kept: see
+[Test with recorded scenarios](/guides/lua-backend#test-with-recorded-scenarios).
+
+<!-- lua-example: notice -->
+```lua
+local mndw = require("mndw")
+
+mndw.http("POST", "/test-notice", function()
+  local sent, code, message = mndw.events.publish({
+    key = "test",
+    level = "info",
+    text = "Test notice from the plugin",
+    texts = {ru = "Проверочное сообщение от плагина"},
+  })
+
+  if not sent then
+    return {status = 502, json = {error = code, message = message}}
+  end
+
+  return {json = {sent = true}}
+end)
+```
+
 ## RCI
 
 RCI calls reach the routers of the plugin's persistent RCI session. They need `"rci": 1` in `hostServices` and the
@@ -1112,17 +1177,17 @@ These are all the codes a call can return. They are the same for Lua and native 
 
 | Code | Meaning | Returned by |
 | --- | --- | --- |
-| `bad_request` | A value in the call is not valid. | storage calls (a bad name), `mndw.events.subscribe` (no topics, a bad topic, an unknown option), `rci.request`, `process.start` and `process.capture` (a relative path that does not start with `./`), `process.capture` with `stdout` or `max_line_bytes` |
+| `bad_request` | A value in the call is not valid. | storage calls (a bad name), `mndw.events.subscribe` (no topics, a bad topic, an unknown option), `rci.request`, `process.start` and `process.capture` (a relative path that does not start with `./`), `process.capture` with `stdout` or `max_line_bytes`; `mndw.events.publish` (a notice that breaks a rule) |
 | `unsupported` | The host or the router cannot do this. | storage, RCI and process calls when `hostServices` asks for a newer version than the host serves (only under the test host: on a router such a plugin does not start); RCI calls under the test host or on firmware without the session; `proc:signal` with a name other than `term` or `kill` |
 | `not_permitted` | The manifest does not allow it, or telemetry is switched off. | storage, RCI and process calls when their service is not in `hostServices`; history writes and reads when telemetry is off or the manifest declares no history series; `mndw.events.subscribe` when no topic is granted; `process.start` and `process.capture` for a program that `exec:` does not grant; RCI calls without the grant |
 | `not_found` | It does not exist. | `storage.read`; `process.start` and `process.capture` for a missing program; `rci.request` when the router is not in the plugin's RCI session any more; `proc:wait` for a process the host no longer knows |
 | `permission` | The system refused access. | storage calls; `process.start` and `process.capture` for a program that is not executable |
-| `limit` | A request or stored result exceeds a fixed cap. | `storage.read` and `storage.write` (1 MiB, or the disk is full); history writes (more than 1,024 samples), reads (answer above 262,144 bytes) and a full store; `mndw.events.subscribe` (a second subscription); `process.start` and `process.capture` (16 programs, 128 descriptors); `mndw.after` and `mndw.every` (64 active timers); `ws:send` (Lua: a message above 4,194,240 bytes; C++: above 4 MiB) |
+| `limit` | A request or stored result exceeds a fixed cap. | `storage.read` and `storage.write` (1 MiB, or the disk is full); history writes (more than 1,024 samples), reads (answer above 262,144 bytes) and a full store; `mndw.events.subscribe` (a second subscription); `process.start` and `process.capture` (16 programs, 128 descriptors); `mndw.after` and `mndw.every` (64 active timers); `ws:send` (Lua: a message above 4,194,240 bytes; C++: above 4 MiB); `mndw.events.publish` (the 11th notice in a minute) |
 | `output_limit` | A program wrote more than its limit. | `process.capture` |
-| `timeout` | It took too long. | `process.capture`; RCI calls |
+| `timeout` | It took too long. | `process.capture`; RCI calls; `mndw.events.publish` (the notice was written and no answer came: it may be published) |
 | `canceled` | The task's scope ended. | every call that waits; `mndw.after`, `mndw.every` and `mndw.sleep` in a scope that is ending |
-| `closed` | The connection or the plugin is ending. | `mndw.events.subscribe` when the plugin stops or mndwd has no event socket for it, and `sub:next()` when the stream has ended; `process.start` and `process.capture` while the scope or the plugin ends; RCI calls when the connection to the session service ended; `mndw.sleep` and `event:wait` while the plugin stops |
-| `busy` | Try again later; a shared resource is unavailable or a rate limit was reached. | history calls above 10 requests per second, event writes above 60 per minute per series, or an unavailable history socket; `ws:receive`, `proc:wait` and `sub:next` when another task waits on the same socket, process or subscription |
+| `closed` | The connection or the plugin is ending. | `mndw.events.subscribe` when the plugin stops or mndwd has no event socket for it, and `sub:next()` when the stream has ended; `process.start` and `process.capture` while the scope or the plugin ends; RCI calls when the connection to the session service ended; `mndw.sleep` and `event:wait` while the plugin stops; `mndw.events.publish` (nothing was sent: no event socket, or mndw is stopping) |
+| `busy` | Try again later; a shared resource is unavailable or a rate limit was reached. | history calls above 10 requests per second, event writes above 60 per minute per series, or an unavailable history socket; `ws:receive`, `proc:wait` and `sub:next` when another task waits on the same socket, process or subscription; `mndw.events.publish` when another notice is still on its way or the plugin has all its event connections open (nothing was sent; the notice rate limit is `limit`) |
 | `target_unreachable` | The router did not answer. Try again later. | `rci.request` |
 | `internal` | Something failed in the host. The message says what. | any call that reaches the host; `rci.request` when the session service answered with an error word that has no code of its own |
 

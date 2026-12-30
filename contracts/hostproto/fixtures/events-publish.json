@@ -1,0 +1,54 @@
+{
+  "name": "events-publish",
+  "note": "The Go host sends a notice and one with translations, then answers a notice with a broken key and one over the rate limit. The core and the Nim SDK cannot send notices yet; the text of the daemon's answer is for people, a reader checks the code.",
+  "frames": [
+    {
+      "from": "guest",
+      "header": "{\"id\":1,\"key\":\"backup.failed\",\"level\":\"error\",\"op\":\"events.publish\",\"t\":\"call\",\"text\":\"Backup failed: disk not found\"}",
+      "payload": "",
+      "hex": "000000777b226964223a312c226b6579223a226261636b75702e6661696c6564222c226c6576656c223a226572726f72222c226f70223a226576656e74732e7075626c697368222c2274223a2263616c6c222c2274657874223a224261636b7570206661696c65643a206469736b206e6f7420666f756e64227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"id\":1,\"t\":\"ok\"}",
+      "payload": "",
+      "hex": "000000127b226964223a312c2274223a226f6b227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":2,\"key\":\"backup.failed\",\"level\":\"error\",\"op\":\"events.publish\",\"t\":\"call\",\"text\":\"Backup failed: disk not found\",\"texts\":{\"en\":\"Backup failed: disk not found\",\"pt-br\":\"Falha no backup: disco nao encontrado\"}}",
+      "payload": "",
+      "hex": "000000d67b226964223a322c226b6579223a226261636b75702e6661696c6564222c226c6576656c223a226572726f72222c226f70223a226576656e74732e7075626c697368222c2274223a2263616c6c222c2274657874223a224261636b7570206661696c65643a206469736b206e6f7420666f756e64222c227465787473223a7b22656e223a224261636b7570206661696c65643a206469736b206e6f7420666f756e64222c2270742d6272223a2246616c6861206e6f206261636b75703a20646973636f206e616f20656e636f6e747261646f227d7d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"id\":2,\"t\":\"ok\"}",
+      "payload": "",
+      "hex": "000000127b226964223a322c2274223a226f6b227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":3,\"key\":\"Backup Failed\",\"level\":\"error\",\"op\":\"events.publish\",\"t\":\"call\",\"text\":\"Backup failed: disk not found\"}",
+      "payload": "",
+      "hex": "000000777b226964223a332c226b6579223a224261636b7570204661696c6564222c226c6576656c223a226572726f72222c226f70223a226576656e74732e7075626c697368222c2274223a2263616c6c222c2274657874223a224261636b7570206661696c65643a206469736b206e6f7420666f756e64227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"code\":\"bad_request\",\"id\":3,\"message\":\"bad_request: invalid publish message\",\"t\":\"err\"}",
+      "payload": "",
+      "hex": "000000597b22636f6465223a226261645f72657175657374222c226964223a332c226d657373616765223a226261645f726571756573743a20696e76616c6964207075626c697368206d657373616765222c2274223a22657272227d0a"
+    },
+    {
+      "from": "guest",
+      "header": "{\"id\":4,\"key\":\"backup.failed\",\"level\":\"error\",\"op\":\"events.publish\",\"t\":\"call\",\"text\":\"Backup failed: disk not found\"}",
+      "payload": "",
+      "hex": "000000777b226964223a342c226b6579223a226261636b75702e6661696c6564222c226c6576656c223a226572726f72222c226f70223a226576656e74732e7075626c697368222c2274223a2263616c6c222c2274657874223a224261636b7570206661696c65643a206469736b206e6f7420666f756e64227d0a"
+    },
+    {
+      "from": "host",
+      "header": "{\"code\":\"limit\",\"id\":4,\"message\":\"limit: plugin notice rate limit exceeded\",\"t\":\"err\"}",
+      "payload": "",
+      "hex": "000000577b22636f6465223a226c696d6974222c226964223a342c226d657373616765223a226c696d69743a20706c7567696e206e6f746963652072617465206c696d6974206578636565646564222c2274223a22657272227d0a"
+    }
+  ]
+}

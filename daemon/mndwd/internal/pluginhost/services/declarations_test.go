@@ -69,6 +69,27 @@ func TestUndeclaredServiceIsNotPermitted(t *testing.T) {
 	}
 }
 
+// A plugin that only sends notices declares the events service and no events: grant. The validators accept it and
+// the host serves it; reading stays behind the grant.
+func TestEventsServiceNeedsNoGrantToBeServed(t *testing.T) {
+	declarations, err := Load(Source{ManifestPath: filepath.Join("..", "..", "..", "..", "..", "contracts", "manifest", "fixtures", "valid", "backend-host-events-without-grant.json")})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(declarations.Capabilities) != 0 || declarations.HostServices[ServiceEvents] != 1 {
+		t.Fatalf("declarations = %+v, want events 1 and no capability", declarations)
+	}
+
+	if err := declarations.Gate(ServiceEvents); err != nil {
+		t.Fatalf("events without a grant = %v, want served", err)
+	}
+
+	if _, _, err := NarrowEventTopics(declarations.Capabilities, []string{"wan"}); CodeOf(err) != CodeNotPermitted {
+		t.Fatalf("subscribe without a grant = %v, want not_permitted", err)
+	}
+}
+
 func TestCoreIsAlwaysGranted(t *testing.T) {
 	if err := (Declarations{}).Gate("core"); err != nil {
 		t.Fatalf("core without an explicit declaration = %v, want allowed", err)

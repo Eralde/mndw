@@ -7,6 +7,7 @@ import (
 	"io"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/eralde/mndw/daemon/contracts-go/manifest"
 	"mndw.local/eventsock"
@@ -19,21 +20,31 @@ type EventsSubscription interface {
 	Close() error
 }
 
-// EventsService starts the one event subscription a hosted backend may hold.
+// EventsService starts the one event subscription a hosted backend may hold and sends the plugin's notices.
 type EventsService interface {
 	Subscribe(context.Context, []string, string) (EventsSubscription, []string, []string, error)
+	// Publish sends one notice, the JSON object of its key, level, text and optional texts. It returns nil only when
+	// mndwd accepted it. See Events.Publish for what each failure says about whether the notice went out.
+	Publish(context.Context, []byte) error
 }
 
 // EventsConfig is the daemon-owned event socket and event capabilities of one plugin.
 type EventsConfig struct {
 	SocketPath   string
 	Capabilities []string
+	// PublishTimeout bounds one Publish call, the wait for its turn included. Zero uses ten seconds.
+	PublishTimeout time.Duration
 }
 
 // Events connects a hosted backend to its daemon-owned event socket.
 type Events struct {
 	socketPath string
 	capability []string
+
+	// publishSlot lets one notice at a time use a connection of its own: the daemon allows a plugin eight
+	// connections and the subscription keeps one or two of them.
+	publishSlot    chan struct{}
+	publishTimeout time.Duration
 
 	mu     sync.Mutex
 	active bool
@@ -49,7 +60,18 @@ func NewEvents(config EventsConfig) *Events {
 		}
 	}
 
-	return &Events{socketPath: config.SocketPath, capability: capabilities}
+	timeout := config.PublishTimeout
+
+	if timeout <= 0 {
+		timeout = defaultPublishTimeout
+	}
+
+	return &Events{
+		socketPath:     config.SocketPath,
+		capability:     capabilities,
+		publishSlot:    make(chan struct{}, 1),
+		publishTimeout: timeout,
+	}
 }
 
 // NarrowEventTopics intersects requested filters with the plugin's event grants.

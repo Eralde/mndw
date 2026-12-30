@@ -53,6 +53,7 @@ func TestCodecReplaysEveryFixture(t *testing.T) {
 		"capture-outputs",
 		"credit-per-message",
 		"diagnostics-unsupported",
+		"events-publish",
 		"events-stream",
 		"handshake",
 		"history-calls",

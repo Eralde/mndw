@@ -35,6 +35,30 @@ type fakeEvents struct {
 	dropped  []string
 	refuse   error
 	ignore   bool
+	// publish stands for the daemon's answer to a notice; nil accepts it. notices keeps what the plugin sent.
+	publish func(context.Context, []byte) error
+	notices []string
+}
+
+func (service *fakeEvents) Publish(ctx context.Context, notice []byte) error {
+	// The real service refuses what is not one JSON object before it sends anything.
+	if _, err := services.NoticeFrame(notice); err != nil {
+		return err
+	}
+
+	service.mu.Lock()
+
+	service.notices = append(service.notices, string(notice))
+
+	publish := service.publish
+
+	service.mu.Unlock()
+
+	if publish == nil {
+		return nil
+	}
+
+	return publish(ctx, notice)
 }
 
 func (service *fakeEvents) Subscribe(_ context.Context, requested []string, after string) (services.EventsSubscription, []string, []string, error) {

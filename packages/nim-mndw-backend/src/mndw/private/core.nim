@@ -9,6 +9,9 @@ type
   CoreRawHeader {.importc: "mndw_header", header: "mndw_core.h", bycopy.} = object
     name: CoreString
     value: CoreString
+  CoreRawTranslation {.importc: "mndw_translation", header: "mndw_core.h", bycopy.} = object
+    language: CoreString
+    text: CoreString
   CoreRawEvent {.importc: "mndw_event", header: "mndw_core.h", bycopy.} = object
     kind: uint32
     code: int32
@@ -178,6 +181,9 @@ proc cCoreEventsSubscribe(core: ptr MndwCoreHandle, topics: ptr CoreString, topi
     {.importc: "mndw_core_events_subscribe", header: "mndw_core.h".}
 proc cCoreEventsUnsubscribe(core: ptr MndwCoreHandle, sid: uint64, tag: uint64, callId: ptr uint64): int32
     {.importc: "mndw_core_events_unsubscribe", header: "mndw_core.h".}
+proc cCoreEventsPublish(core: ptr MndwCoreHandle, key: cstring, keyLen: csize_t, level: cstring,
+    levelLen: csize_t, text: cstring, textLen: csize_t, texts: ptr CoreRawTranslation, textCount: csize_t,
+    tag: uint64, callId: ptr uint64): int32 {.importc: "mndw_core_events_publish", header: "mndw_core.h".}
 proc cCoreCancel(core: ptr MndwCoreHandle, callId: uint64): int32 {.importc: "mndw_core_cancel", header: "mndw_core.h".}
 proc cCoreStorageGet(core: ptr MndwCoreHandle, name: cstring, nameLen: csize_t, tag: uint64,
     callId: ptr uint64): int32 {.importc: "mndw_core_storage_get", header: "mndw_core.h".}
@@ -526,6 +532,19 @@ proc eventsUnsubscribe*(core: Core, sid: uint64, tag: uint64): uint64 =
     raise newException(IOError, "mndw core is closed")
   var callId: uint64
   core.checkStatus("mndw_core_events_unsubscribe", cCoreEventsUnsubscribe(core.handle, sid, tag, addr callId))
+  return callId
+
+proc eventsPublish*(core: Core, key, level, text: string, texts: seq[(string, string)], tag: uint64): uint64 =
+  if core.isNil or core.handle.isNil:
+    raise newException(IOError, "mndw core is closed")
+  var callId: uint64
+  var rawTexts: seq[CoreRawTranslation]
+  for (language, translatedText) in texts:
+    rawTexts.add(CoreRawTranslation(language: stringValue(language), text: stringValue(translatedText)))
+  let textsPointer = if rawTexts.len == 0: nil else: addr rawTexts[0]
+  core.checkStatus("mndw_core_events_publish", cCoreEventsPublish(core.handle, callPointer(key), csize_t(key.len),
+    callPointer(level), csize_t(level.len), callPointer(text), csize_t(text.len), textsPointer,
+    csize_t(rawTexts.len), tag, addr callId))
   return callId
 
 proc ready*(core: Core) =

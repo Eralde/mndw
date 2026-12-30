@@ -36,23 +36,34 @@ const until = async (path, accept) => {
 };
 
 const main = async () => {
-  const subscriptions = await request('/_mndw/test/events');
+  const {response: recorded, body: events} = await until(
+    '/_mndw/test/events',
+    (response, value) => response.status === 200 && value.notices.length === 1,
+  );
 
-  assert.equal(subscriptions.status, 200);
-  assert.deepEqual(JSON.parse(subscriptions.body.toString('utf8')), {
-    notices: [],
+  assert.equal(recorded.status, 200);
+  assert.deepEqual(events, {
+    notices: [{
+      key: 'smoke.nim',
+      label: 'backend-nim-smoke',
+      level: 'error',
+      plugin: 'backend-nim-smoke',
+      text: 'Test notice from the plugin',
+      texts: {ru: 'Проверочное сообщение от плагина'},
+    }],
     subscriptions: [{topics: ['wan'], after: 'smoke-before'}],
   });
 
   const {response: state, body} = await until(
     '/state',
-    (response, value) => response.status === 200 && value.eventCount === 1 && value.eventClosed,
+    (response, value) => response.status === 200 && value.noticeSent,
   );
 
   assert.equal(state.status, 200);
   assert.equal(body.eventCount, 1);
   assert.equal(body.eventResyncs, 1);
   assert.equal(body.eventClosed, true);
+  assert.equal(body.noticeSent, true);
   assert.equal(body.eventsError, '');
 
   const late = await request('/late');
@@ -64,9 +75,9 @@ const main = async () => {
   assert.equal(probe.response.status, 200);
   assert.deepEqual(probe.body, {ok: true});
 
-  const recorded = await request('/_mndw/test/events');
-  assert.equal(recorded.status, 200);
-  const requests = JSON.parse(recorded.body.toString('utf8')).subscriptions;
+  const finalEvents = await request('/_mndw/test/events');
+  assert.equal(finalEvents.status, 200);
+  const requests = JSON.parse(finalEvents.body.toString('utf8')).subscriptions;
   assert.equal(requests[0].after, 'smoke-before');
   assert.ok(requests.length >= 3);
   assert.ok(requests.every((item) => item.topics.includes('wan')));

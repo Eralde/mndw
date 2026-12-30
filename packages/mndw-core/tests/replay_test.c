@@ -275,6 +275,45 @@ static void history_calls(void) {
   quiet();
 }
 
+static void events_publish(void) {
+  static const mndw_translation texts[] = {
+      {MNDW_STR_INIT("en"), MNDW_STR_INIT("Backup failed: disk not found")},
+      {MNDW_STR_INIT("pt-br"), MNDW_STR_INIT("Falha no backup: disco nao encontrado")},
+  };
+  uint64_t id = 0;
+  greet();
+  frames = fixture_frames("events-publish");
+
+  CHECK(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"),
+                                 MNDW_LIT("Backup failed: disk not found"), NULL, 0, 0, &id) == MNDW_OK &&
+        id == 1);
+  guest(0);
+  host(1);
+  CHECK(expect_result(1, MNDW_OK).message.len == 0);
+
+  CHECK(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"),
+                                 MNDW_LIT("Backup failed: disk not found"), texts, 2, 0, &id) == MNDW_OK &&
+        id == 2);
+  guest(2);
+  host(3);
+  CHECK(expect_result(2, MNDW_OK).message.len == 0);
+
+  CHECK(mndw_core_events_publish(test_core, MNDW_LIT("Backup Failed"), MNDW_LIT("error"),
+                                 MNDW_LIT("Backup failed: disk not found"), NULL, 0, 0, &id) == MNDW_OK &&
+        id == 3);
+  guest(4);
+  host(5);
+  CHECK(str_is(expect_result(3, MNDW_E_BAD_REQUEST).message, "bad_request: invalid publish message"));
+
+  CHECK(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"),
+                                 MNDW_LIT("Backup failed: disk not found"), NULL, 0, 0, &id) == MNDW_OK &&
+        id == 4);
+  guest(6);
+  host(7);
+  CHECK(str_is(expect_result(4, MNDW_E_LIMIT).message, "limit: plugin notice rate limit exceeded"));
+  quiet();
+}
+
 static void capture_outputs(void) {
   static const mndw_str args[] = {MNDW_STR_INIT("--version")};
   uint64_t id = 0;
@@ -548,6 +587,7 @@ static const struct {
     {"capture-outputs", capture_outputs},
     {"credit-per-message", credit_per_message},
     {"diagnostics-unsupported", diagnostics_unsupported},
+    {"events-publish", events_publish},
     {"events-stream", events_stream},
     {"handshake", handshake},
     {"history-calls", history_calls},
@@ -570,7 +610,6 @@ static const struct {
   const char *name;
   const char *reason;
 } HOST_ONLY[] = {
-    {"events-publish", "the core has no call to send a notice yet; the Go host is the only side that replays it"},
     {"unknown-guest-operation", "the core has no call for an operation it does not know"},
     {"unknown-type", "guest sends a message type that the host never emits"},
 };

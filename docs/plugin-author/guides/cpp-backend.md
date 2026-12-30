@@ -326,6 +326,8 @@ struct Service {
   size_t event_count = 0;
   size_t event_resyncs = 0;
   bool events_closed = false;
+  bool notice_started = false;
+  bool notice_sent = false;
   std::string events_error;
   std::string last = "null";
   Clock::time_point started = Clock::now();
@@ -622,12 +624,29 @@ void subscribe_events(mndw::Plugin &plugin, Service &service) {
   spec.topics = {"wan"};
   spec.after = std::string("smoke-before");
   const mndw::Status status = plugin.events_subscribe(
-      spec, [&service](const mndw::Result &result, const mndw::EventsSubscription &subscription) {
+      spec, [&plugin, &service](const mndw::Result &result, const mndw::EventsSubscription &subscription) {
         if (!result.ok()) {
           service.events_error = result.message();
           std::fprintf(stderr, "events subscribe failed: %.*s\n", static_cast<int>(result.message().size()),
                        result.message().data());
           return;
+        }
+        if (!service.notice_started) {
+          service.notice_started = true;
+          const mndw::NoticeSpec notice{
+              .key = "smoke.cpp",
+              .level = mndw::NoticeLevel::warning,
+              .text = "Test notice from the plugin",
+              .texts = {{"ru", "Проверочное сообщение от плагина"}},
+          };
+          const mndw::Status publish_status = plugin.events_publish(notice, [&service](const mndw::Result &published) {
+            if (published.ok()) {
+              service.notice_sent = true;
+            } else {
+              service.events_error = std::string(published.message());
+            }
+          });
+          if (!publish_status.ok()) { service.events_error = publish_status.name(); }
         }
         read_events(service, subscription);
       });
@@ -770,6 +789,7 @@ int main() {
         .set("eventCount", service.event_count)
         .set("eventResyncs", service.event_resyncs)
         .set("eventClosed", service.events_closed)
+        .set("noticeSent", service.notice_sent)
         .set("eventsError", service.events_error);
     const auto rss = rss_kb();
     if (rss.has_value()) {
@@ -1399,6 +1419,35 @@ int main() {
 #endif
 ```
 
+### Send a notice
+
+Declare `"events": 1` in `hostServices`. Sending needs no `events:` capability or subscription. `events_publish` returns
+an immediate `Status`; its callback receives the host result. Do not send at plugin startup; mndw's event socket might
+not be ready yet. The [Notices reference](/reference/host-api#notices) explains what each code means.
+
+<!-- docs-check: file packages/mndw-core/tests/wrapper/docs_notice_example.cpp -->
+```cpp
+#include "mndw.hpp"
+
+#include <cstdio>
+
+void send_test_notice(mndw::Plugin &plugin) {
+  const mndw::NoticeSpec notice{
+      .key = "test",
+      .level = mndw::NoticeLevel::info,
+      .text = "Test notice from the plugin",
+      .texts = {{"ru", "Проверочное сообщение от плагина"}},
+  };
+  const mndw::Status status = plugin.events_publish(notice, [](const mndw::Result &result) {
+    if (!result.ok()) {
+      std::fprintf(stderr, "notice failed (%s): %.*s\n", mndw_status_name(static_cast<mndw_status>(result.code())),
+                   static_cast<int>(result.message().size()), result.message().data());
+    }
+  });
+  if (!status.ok()) { std::fprintf(stderr, "notice failed (%s): notice was not queued\n", status.name()); }
+}
+```
+
 ## C
 
 `mndw_core.h` is the C interface to the core, and `mndw_run` is its loop; `mndw.hpp` is built on them. A C plugin uses
@@ -1695,4 +1744,38 @@ int main(void) {
   return status == MNDW_OK && !app.failed ? 0 : 1;
 }
 #endif
+```
+
+### Send a notice {#send-a-notice-in-c}
+
+Declare `"events": 1` in `hostServices`. Sending needs no `events:` capability or subscription. The call returns
+immediately; read `MNDW_EV_CALL_RESULT` for the host's code and message. Do not send at plugin startup; mndw's event
+socket might not be ready yet. The [Notices reference](/reference/host-api#notices) explains what each code means.
+
+<!-- docs-check: file packages/mndw-core/tests/docs_notice_example.c -->
+```c
+#include "mndw_core.h"
+
+#include <stdio.h>
+
+enum { TAG_NOTICE = 1 };
+
+void send_test_notice(mndw_core *core) {
+  static const mndw_translation texts[] = {
+      {MNDW_STR_INIT("ru"), MNDW_STR_INIT("Проверочное сообщение от плагина")},
+  };
+  uint64_t call_id = 0;
+  const mndw_status status =
+      mndw_core_events_publish(core, MNDW_LIT("test"), MNDW_LIT("info"), MNDW_LIT("Test notice from the plugin"), texts,
+                               1, TAG_NOTICE, &call_id);
+  if (status != MNDW_OK) {
+    fprintf(stderr, "notice failed (%s): %s\n", mndw_status_name(status), mndw_core_error_text(core));
+  }
+}
+
+void report_notice_result(FILE *output, const mndw_event *event) {
+  if (event->kind != MNDW_EV_CALL_RESULT || event->tag != TAG_NOTICE || event->code == MNDW_OK) { return; }
+  const char *message = event->message.ptr == NULL ? "" : event->message.ptr;
+  fprintf(output, "notice failed (%s): %.*s\n", mndw_status_name(event->code), (int)event->message.len, message);
+}
 ```

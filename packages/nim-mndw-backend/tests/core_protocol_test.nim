@@ -121,3 +121,49 @@ suite "Nim SDK shared-core protocol probe":
     check closed.isSome and closed.get.kind == CoreEventStreamClosed
     if closed.isSome:
       check closed.get.reason == CoreCloseEventsUnsubscribed
+
+  test "events publish replays the shared transcript and preserves host errors":
+    let core = newCore()
+    defer: core.destroy()
+
+    let handshake = fixtureFrames("handshake", "host")
+    core.receive(handshake[0])
+    discard core.nextEvent()
+    core.ready()
+    discard core.takeOutput()
+
+    let guestFrames = fixtureFrames("events-publish", "guest")
+    let hostFrames = fixtureFrames("events-publish", "host")
+    check guestFrames.len == 4
+    check hostFrames.len == 4
+
+    discard core.eventsPublish("backup.failed", "error", "Backup failed: disk not found", @[], 1)
+    check core.takeOutput() == @[guestFrames[0]]
+    core.receive(hostFrames[0])
+    let sent = core.nextEvent()
+    check sent.isSome and sent.get.kind == CoreEventCallResult and sent.get.code == CoreStatusOk
+
+    discard core.eventsPublish("backup.failed", "error", "Backup failed: disk not found",
+      @[("en", "Backup failed: disk not found"), ("pt-br", "Falha no backup: disco nao encontrado")], 2)
+    check core.takeOutput() == @[guestFrames[1]]
+    core.receive(hostFrames[1])
+    let translated = core.nextEvent()
+    check translated.isSome and translated.get.kind == CoreEventCallResult and translated.get.code == CoreStatusOk
+
+    discard core.eventsPublish("Backup Failed", "error", "Backup failed: disk not found", @[], 3)
+    check core.takeOutput() == @[guestFrames[2]]
+    core.receive(hostFrames[2])
+    let invalid = core.nextEvent()
+    check invalid.isSome and invalid.get.kind == CoreEventCallResult
+    if invalid.isSome:
+      check invalid.get.code == CoreStatusBadRequest
+      check invalid.get.message == "bad_request: invalid publish message"
+
+    discard core.eventsPublish("backup.failed", "error", "Backup failed: disk not found", @[], 4)
+    check core.takeOutput() == @[guestFrames[3]]
+    core.receive(hostFrames[3])
+    let limited = core.nextEvent()
+    check limited.isSome and limited.get.kind == CoreEventCallResult
+    if limited.isSome:
+      check limited.get.code == CoreStatusLimit
+      check limited.get.message == "limit: plugin notice rate limit exceeded"

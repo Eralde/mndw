@@ -681,6 +681,33 @@ struct EventsSpec {
   std::optional<std::string> after;
 };
 
+enum class NoticeLevel { info, warning, error };
+
+struct NoticeTranslation {
+  std::string language;
+  std::string text;
+};
+
+struct NoticeSpec {
+  std::string key;
+  NoticeLevel level = NoticeLevel::info;
+  std::string text;
+  std::vector<NoticeTranslation> texts;
+};
+
+namespace detail {
+
+inline std::string_view notice_level_name(NoticeLevel level) {
+  switch (level) {
+    case NoticeLevel::info: return "info";
+    case NoticeLevel::warning: return "warning";
+    case NoticeLevel::error: return "error";
+  }
+  return "unknown";
+}
+
+}  // namespace detail
+
 class EventsSubscription {
  public:
   EventsSubscription() = default;
@@ -1062,6 +1089,29 @@ class Plugin {
   template <class F>
   Status events_subscribe(const EventsSpec &spec, F &&fn) {
     return start_events_subscribe(spec, std::forward<F>(fn));
+  }
+
+  template <class F>
+  Status events_publish(const NoticeSpec &spec, F &&fn) {
+    return start_result_call(
+        [callback = typename std::decay<F>::type(std::forward<F>(fn))](const mndw_event &event) mutable {
+          const Result result(&event);
+          callback(result);
+        },
+        [this, &spec](uint64_t tag, uint64_t *call_id) -> mndw_status {
+          try {
+            std::vector<mndw_translation> texts;
+            texts.reserve(spec.texts.size());
+            for (const NoticeTranslation &translation : spec.texts) {
+              texts.push_back({{translation.language.data(), translation.language.size()},
+                               {translation.text.data(), translation.text.size()}});
+            }
+            const std::string_view level = detail::notice_level_name(spec.level);
+            const mndw_translation *items = texts.empty() ? nullptr : texts.data();
+            return mndw_core_events_publish(core_, spec.key.data(), spec.key.size(), level.data(), level.size(),
+                                            spec.text.data(), spec.text.size(), items, texts.size(), tag, call_id);
+          } catch (...) { return MNDW_E_MEMORY; }
+        });
   }
 
   template <class F>

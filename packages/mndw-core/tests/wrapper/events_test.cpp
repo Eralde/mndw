@@ -3,7 +3,95 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
+
+void events_publish() {
+  mndw::Plugin plugin;
+  wrapper_test::begin("events publish", plugin);
+  wrapper_test::ready();
+
+  const mndw::NoticeSpec notice{
+      .key = "backup.failed",
+      .level = mndw::NoticeLevel::error,
+      .text = "Backup failed: disk not found",
+      .texts = {{"pt-br", "Falha no backup: disco nao encontrado"}, {"en", "Backup failed: disk not found"}},
+  };
+  size_t succeeded = 0;
+  CHECK(plugin
+            .events_publish(notice,
+                            [&succeeded](const mndw::Result &result) {
+                              CHECK(result.ok());
+                              ++succeeded;
+                            })
+            .ok());
+  wrapper_test::expect_frame(
+      R"({"id":1,"key":"backup.failed","level":"error","op":"events.publish","t":"call","text":"Backup failed: disk not found","texts":{"en":"Backup failed: disk not found","pt-br":"Falha no backup: disco nao encontrado"}})");
+  wrapper_test::feed(R"({"id":1,"t":"ok"})");
+  wrapper_test::pump();
+  CHECK(succeeded == 1);
+
+  mndw::NoticeSpec invalid = notice;
+  invalid.key = "Backup Failed";
+  size_t refused = 0;
+  CHECK(plugin
+            .events_publish(invalid,
+                            [&refused](const mndw::Result &result) {
+                              CHECK(result.code() == mndw::Code::bad_request);
+                              CHECK(result.message() == "bad_request: key: must be lowercase");
+                              ++refused;
+                            })
+            .ok());
+  wrapper_test::expect_frame(
+      R"({"id":2,"key":"Backup Failed","level":"error","op":"events.publish","t":"call","text":"Backup failed: disk not found","texts":{"en":"Backup failed: disk not found","pt-br":"Falha no backup: disco nao encontrado"}})");
+  wrapper_test::feed(R"({"code":"bad_request","id":2,"message":"bad_request: key: must be lowercase","t":"err"})");
+  wrapper_test::pump();
+  CHECK(refused == 1);
+  wrapper_test::end();
+}
+
+void notice_spec_owns_temporary_strings() {
+  mndw::Plugin plugin;
+  wrapper_test::begin("notice spec owns temporary strings", plugin);
+  wrapper_test::ready();
+
+  mndw::NoticeSpec notice;
+  notice.key = std::string("backup.") + "failed";
+  notice.level = mndw::NoticeLevel::info;
+  notice.text = std::string("Backup failed: ") + "disk not found";
+  notice.texts.push_back({std::string("ru"), std::string("Резервное копирование не удалось: ") + "диск не найден"});
+  CHECK(plugin.events_publish(notice, [](const mndw::Result &result) { CHECK(result.ok()); }).ok());
+  wrapper_test::expect_frame(
+      R"({"id":1,"key":"backup.failed","level":"info","op":"events.publish","t":"call","text":"Backup failed: disk not found","texts":{"ru":"Резервное копирование не удалось: диск не найден"}})");
+  wrapper_test::feed(R"({"id":1,"t":"ok"})");
+  wrapper_test::pump();
+  wrapper_test::end();
+}
+
+void notice_level_names() {
+  mndw::Plugin plugin;
+  wrapper_test::begin("notice levels serialize their names", plugin);
+  wrapper_test::ready();
+
+  mndw::NoticeSpec notice{
+      .key = "backup.failed",
+      .level = mndw::NoticeLevel::info,
+      .text = "Backup failed",
+      .texts = {},
+  };
+  const mndw::NoticeLevel levels[] = {mndw::NoticeLevel::info, mndw::NoticeLevel::warning, mndw::NoticeLevel::error};
+  const char *const names[] = {"info", "warning", "error"};
+  for (size_t index = 0; index < 3; index++) {
+    notice.level = levels[index];
+    CHECK(plugin.events_publish(notice, [](const mndw::Result &result) { CHECK(result.ok()); }).ok());
+    const std::string header = "{\"id\":" + std::to_string(index + 1) + ",\"key\":\"backup.failed\",\"level\":\"" +
+                               names[index] + "\",\"op\":\"events.publish\",\"t\":\"call\",\"text\":\"Backup failed\"}";
+    wrapper_test::expect_frame(header);
+    wrapper_test::feed("{\"id\":" + std::to_string(index + 1) + ",\"t\":\"ok\"}");
+    wrapper_test::pump();
+  }
+  wrapper_test::end();
+}
 
 void events_test() {
   mndw::Plugin plugin;

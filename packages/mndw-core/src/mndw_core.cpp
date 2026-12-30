@@ -117,6 +117,39 @@ class Header {
     return added(yyjson_mut_obj_add_val(doc_.get(), root_, key, list));
   }
 
+  Header &translations(const char *key, const mndw_translation *items, size_t count) {
+    if (items == nullptr && count > 0) { throw Fail{MNDW_E_ARGUMENT, "null translations with a count"}; }
+    std::vector<size_t> order(count);
+    for (size_t at = 0; at < count; at++) {
+      order[at] = at;
+    }
+    std::sort(order.begin(), order.end(), [&](size_t left, size_t right) {
+      const mndw_str left_language = items[left].language;
+      const mndw_str right_language = items[right].language;
+      const int compared =
+          view(left_language.ptr, left_language.len).compare(view(right_language.ptr, right_language.len));
+      return compared != 0 ? compared < 0 : left < right;
+    });
+
+    yyjson_mut_val *object = yyjson_mut_obj(doc_.get());
+    if (object == nullptr) { throw std::bad_alloc(); }
+    std::string_view previous_language;
+    bool has_previous_language = false;
+    for (size_t index : order) {
+      const std::string_view language = view(items[index].language.ptr, items[index].language.len);
+      const std::string_view text = view(items[index].text.ptr, items[index].text.len);
+      if (has_previous_language && previous_language == language) {
+        throw Fail{MNDW_E_ARGUMENT, "events.publish texts has a duplicate language"};
+      }
+      yyjson_mut_val *name = yyjson_mut_strn(doc_.get(), language.empty() ? "" : language.data(), language.size());
+      yyjson_mut_val *value = yyjson_mut_strn(doc_.get(), text.empty() ? "" : text.data(), text.size());
+      if (name == nullptr || value == nullptr || !yyjson_mut_obj_add(object, name, value)) { throw std::bad_alloc(); }
+      previous_language = language;
+      has_previous_language = true;
+    }
+    return added(yyjson_mut_obj_add_val(doc_.get(), root_, key, object));
+  }
+
   // PROTOCOL.md "Scopes": "plugin", {"call": id} or {"sid": sid}.
   Header &scope(uint32_t scope, uint64_t id) {
     if (scope == MNDW_SCOPE_PLUGIN) { return str("scope", "plugin"); }
@@ -282,11 +315,17 @@ struct HostCall {
 
 // A call of ours waiting for the host's answer.
 struct GuestCall {
-  enum Kind { plain, timer_set, timer_cancel, process_start, events_subscribe } kind = plain;
+  enum Kind { plain, timer_set, timer_cancel, process_start, events_subscribe, events_publish } kind = plain;
   uint64_t timer_id = 0;  // timer_set, timer_cancel
   bool cancel_sent = false;
   bool repeating = false;  // timer_set
+  bool written = false;    // events_publish
   uint64_t tag = 0;        // the caller's
+};
+
+struct ControlFrame {
+  std::string wire;
+  uint64_t call_id = 0;
 };
 
 // An active host timer.
@@ -400,10 +439,11 @@ struct mndw_core {
   std::deque<Event> events;
   Event current;
 
-  std::deque<std::string> control;
+  std::deque<ControlFrame> control;
   std::map<uint64_t, std::deque<std::string>> stream_output;
   std::deque<uint64_t> stream_turns;
   std::string writing;
+  uint64_t writing_call_id = 0;
   size_t sent = 0;
   size_t queued = 0;
 
@@ -437,8 +477,8 @@ struct mndw_core {
   }
 
   void send_control(const Header &header, std::string_view payload = {}) {
-    control.push_back(encode(header, payload));
-    queued += control.back().size();
+    control.push_back({encode(header, payload), 0});
+    queued += control.back().wire.size();
   }
 
   void send_stream(uint64_t sid, const Header &header, std::string_view payload = {}) {
@@ -987,8 +1027,13 @@ struct mndw_core {
     kind.tag = tag;
     std::string wire = encode(header, payload);
     pending.emplace(id, kind);
-    control.push_back(std::move(wire));
-    queued += control.back().size();
+    try {
+      control.push_back({std::move(wire), id});
+    } catch (...) {
+      pending.erase(id);
+      throw;
+    }
+    queued += control.back().wire.size();
     next_call_id++;
     return id;
   }
@@ -1004,7 +1049,12 @@ struct mndw_core {
       Event &event = push(MNDW_EV_CALL_RESULT);
       event.pub.id = waiting.first;
       event.pub.tag = waiting.second.tag;
-      event.pub.code = MNDW_E_CLOSED;
+      if (waiting.second.kind == GuestCall::events_publish && waiting.second.written) {
+        event.pub.code = MNDW_E_TIMEOUT;
+        event.message = "connection ended before the notice answer";
+      } else {
+        event.pub.code = MNDW_E_CLOSED;
+      }
     }
     pending.clear();
     for (const auto &held : streams) {
@@ -1154,9 +1204,11 @@ mndw_status mndw_core_pending_output(mndw_core *core, const void **bytes, size_t
     require(bytes != nullptr && len != nullptr, "null output pointer");
     if (self.sent == self.writing.size()) {
       self.writing.clear();
+      self.writing_call_id = 0;
       self.sent = 0;
       if (!self.control.empty()) {
-        self.writing = std::move(self.control.front());
+        self.writing = std::move(self.control.front().wire);
+        self.writing_call_id = self.control.front().call_id;
         self.control.pop_front();
       } else {
         while (!self.stream_turns.empty()) {
@@ -1185,6 +1237,10 @@ mndw_status mndw_core_written(mndw_core *core, size_t len) {
     require(len <= self.writing.size() - self.sent, "more written than was pending");
     self.sent += len;
     self.queued -= len;
+    if (self.sent == self.writing.size() && self.writing_call_id != 0) {
+      const auto call = self.pending.find(self.writing_call_id);
+      if (call != self.pending.end() && call->second.kind == GuestCall::events_publish) { call->second.written = true; }
+    }
   });
 }
 
@@ -1545,6 +1601,25 @@ mndw_status mndw_core_events_unsubscribe(mndw_core *core, uint64_t sid, uint64_t
         Header().uint("id", self.next_call_id).str("op", "events.unsubscribe").uint("sid", sid).str("t", "call"), tag);
     found->second.unsubscribing = true;
     return id;
+  });
+}
+
+mndw_status mndw_core_events_publish(mndw_core *core, const char *key, size_t key_len, const char *level,
+                                     size_t level_len, const char *text, size_t text_len, const mndw_translation *texts,
+                                     size_t text_count, uint64_t tag, uint64_t *call_id) {
+  return guarded_call(core, call_id, [&](mndw_core &self) {
+    const std::string_view key_text = view(key, key_len);
+    const std::string_view level_text = view(level, level_len);
+    const std::string_view notice_text = view(text, text_len);
+    Header header;
+    header.uint("id", self.next_call_id)
+        .str("key", key_text)
+        .str("level", level_text)
+        .str("op", "events.publish")
+        .str("t", "call")
+        .str("text", notice_text);
+    if (text_count > 0) { header.translations("texts", texts, text_count); }
+    return self.call(header, tag, {}, GuestCall{GuestCall::events_publish});
   });
 }
 

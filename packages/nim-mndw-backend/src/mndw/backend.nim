@@ -13,7 +13,7 @@ export process except StreamRegistrar, ProcessStartResponseHandler, ProcessStart
 export rci except newRciService
 export history except newHistoryService
 export events except newEventsService, EventsResponseHandler, EventsSubscribeCall, EventsUnsubscribeCall,
-  EventsRegistrar, EventsConsumeAction, receiveData, receiveClosed
+  EventsPublishCall, EventsRegistrar, EventsConsumeAction, receiveData, receiveClosed
 export storage except newStorageService
 export streams except Stream, StreamSendAction, StreamCloseAction, StreamConsumedAction, newStream,
   closeHeaderValue, closePayloadValue, onClose, receiveData, receiveClosed, receive
@@ -25,7 +25,7 @@ type
   CoreCallOwner = enum
     coreStorageCall, coreRciCall, coreHistoryCall, coreTimerSetCall, coreTimerCancelCall,
     coreProcessStartCall, coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall,
-    coreEventsSubscribeCall, coreEventsUnsubscribeCall
+    coreEventsSubscribeCall, coreEventsPublishCall, coreEventsUnsubscribeCall
   CoreCallEntry = ref object
     callId: uint64
     owner: CoreCallOwner
@@ -438,6 +438,8 @@ proc coreCallOwner(operation: string): CoreCallOwner =
     return coreProcessSignalCall
   of "events.subscribe":
     return coreEventsSubscribeCall
+  of "events.publish":
+    return coreEventsPublishCall
   of "events.unsubscribe":
     return coreEventsUnsubscribeCall
   else:
@@ -522,6 +524,18 @@ proc issueCoreCall(backend: Backend, operation: string, fields: JsonNode, payloa
     if sid <= 0:
       raise backendError("bad_request", "events.unsubscribe sid is out of range")
     return backend.core.eventsUnsubscribe(uint64(sid), tag)
+  of "events.publish":
+    var texts: seq[(string, string)]
+    if fields.hasKey("texts"):
+      let translations = fields["texts"]
+      if translations.kind != JObject:
+        raise backendError("bad_request", "events.publish texts must be an object")
+      for language, translatedText in translations:
+        if translatedText.kind != JString:
+          raise backendError("bad_request", "events.publish texts must contain strings")
+        texts.add((language, translatedText.getStr))
+    return backend.core.eventsPublish(requiredString(fields, "key"), requiredString(fields, "level"),
+      requiredString(fields, "text"), texts, tag)
   else:
     raise newException(ProtocolError, "unsupported core call operation: " & operation)
 
@@ -677,7 +691,8 @@ proc handleCoreEvent(backend: Backend, event: sink CoreEvent) =
           raise
       entry.future.complete(move(event))
     of coreStorageCall, coreRciCall, coreHistoryCall, coreTimerSetCall, coreTimerCancelCall,
-        coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall, coreEventsUnsubscribeCall:
+        coreProcessCaptureCall, coreProcessStopCall, coreProcessSignalCall, coreEventsPublishCall,
+        coreEventsUnsubscribeCall:
       if event.code == CoreStatusOk:
         entry.future.complete(move(event))
       else:
@@ -1084,6 +1099,8 @@ proc eventsService(backend: Backend, scope: Scope): EventsService =
       onResponse: EventsResponseHandler): Future[CoreEvent] {.closure.} =
     backend.startCoreCall("events.subscribe", fields, "", scope,
       eventsSubscribeResponseHandler = onResponse)
+  let publishCall: EventsPublishCall = proc(fields: JsonNode): Future[CoreEvent] {.closure.} =
+    backend.startCoreCall("events.publish", fields, "", scope)
   let unsubscribeCall: EventsUnsubscribeCall = proc(sid: uint64): Future[CoreEvent] {.closure.} =
     backend.startCoreCall("events.unsubscribe", %*{"sid": sid}, "", nil)
   let register: EventsRegistrar = proc(subscription: EventsSubscription, tag: uint64) =
@@ -1094,7 +1111,7 @@ proc eventsService(backend: Backend, scope: Scope): EventsService =
     backend.eventTags[streamId] = tag
   let consumedAction: EventsConsumeAction = proc(streamId: uint64): Future[void] {.closure.} =
     backend.consumeStreamCore(streamId)
-  newEventsService(startCall, unsubscribeCall, register, consumedAction, scope)
+  newEventsService(startCall, publishCall, unsubscribeCall, register, consumedAction, scope)
 
 when defined(mndwBackendTests):
   proc eventSubscriptionCountForTest*(backend: Backend): int =
@@ -1219,14 +1236,15 @@ proc logShutdownDeadline(backend: Backend) =
   elif (not backend.readyWork.isNil and not backend.readyWork.finished) or backend.coreCalls.len > 0:
     stderr.writeLine("mndw: shutdown deadline passed with backend work still pending")
 
-proc endInput(backend: Backend): Future[void] {.async.} =
+proc endInput(backend: Backend, flushOutput = true): Future[void] {.async.} =
   try:
     backend.core.endInput()
   except CoreError as error:
     backend.failCore(error)
     raise
   await backend.drainCoreEvents()
-  await backend.flushCoreOutput()
+  if flushOutput:
+    await backend.flushCoreOutput()
 
 proc readLoop(backend: Backend): Future[void] {.async.} =
   var input: Future[string]
@@ -1252,6 +1270,7 @@ proc readLoop(backend: Backend): Future[void] {.async.} =
           break
         if backend.shutdownDeadline.isNil or backend.shutdownDeadline.finished:
           backend.logShutdownDeadline()
+          await backend.endInput(false)
           break
       if backend.inputEnded:
         break
@@ -1277,6 +1296,11 @@ proc readLoop(backend: Backend): Future[void] {.async.} =
       await backend.drainCoreEvents()
       await backend.flushCoreOutput()
   finally:
+    if not backend.inputEnded and backend.coreFailure.isNil:
+      try:
+        await backend.endInput(false)
+      except CatchableError:
+        discard
     backend.closed = true
     backend.closeCoreCalls(backendError("closed", "host connection closed"))
     backend.scope.close()

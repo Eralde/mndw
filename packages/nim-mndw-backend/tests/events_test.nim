@@ -1,6 +1,8 @@
-import std/[asyncdispatch, json, options, os, unittest]
+import std/[json, options, os, strutils, unittest]
 import mndw/events
 import mndw/private/[core, errors, scopes]
+
+include ./docs_notice_example
 
 type EventHarness = ref object
   nextSid: uint64
@@ -9,16 +11,19 @@ type EventHarness = ref object
   unsubscribed: int
   failUnsubscribe: bool
   failSubscribe: bool
+  failPublish: bool
   lastFields: JsonNode
   responseTopics: seq[string]
   droppedTopics: seq[string]
 
 proc newHarness(scope: Scope, failUnsubscribe = false, responseTopics: seq[string] = @[],
-    droppedTopics: seq[string] = @[], failSubscribe = false): tuple[service: EventsService, state: EventHarness] =
+    droppedTopics: seq[string] = @[], failSubscribe = false,
+    failPublish = false): tuple[service: EventsService, state: EventHarness] =
   let state = EventHarness(
     nextSid: 1,
     failUnsubscribe: failUnsubscribe,
     failSubscribe: failSubscribe,
+    failPublish: failPublish,
     responseTopics: responseTopics,
     droppedTopics: droppedTopics,
   )
@@ -46,13 +51,20 @@ proc newHarness(scope: Scope, failUnsubscribe = false, responseTopics: seq[strin
     if state.failUnsubscribe:
       raise newException(HostError, "host connection closed")
     return CoreEvent(code: CoreStatusOk, sid: sid)
+  let publishCall: EventsPublishCall = proc(fields: JsonNode): Future[CoreEvent] {.async.} =
+    state.lastFields = fields.copy()
+    if state.failPublish:
+      var error = newException(HostError, "bad_request: key: must be lowercase")
+      error.code = hcBadRequest
+      raise error
+    return CoreEvent(code: CoreStatusOk)
   let register: EventsRegistrar = proc(subscription: EventsSubscription, tag: uint64) =
     discard tag
     state.registered = subscription
   let consume: EventsConsumeAction = proc(sid: uint64): Future[void] {.async.} =
     discard sid
     inc state.consumed
-  (newEventsService(startCall, unsubscribeCall, register, consume, scope), state)
+  (newEventsService(startCall, publishCall, unsubscribeCall, register, consume, scope), state)
 
 proc eventFrame(sid: uint64, id: string): CoreEvent =
   CoreEvent(
@@ -73,6 +85,49 @@ proc eventFrame(sid: uint64, id: string): CoreEvent =
   )
 
 suite "backend events service":
+  test "notice guide example handles a daemon refusal":
+    let (service, state) = newHarness(newScope(), failPublish = true)
+    check not waitFor sendTestNotice(service)
+    check state.lastFields == %*{
+      "key": "test",
+      "level": "info",
+      "text": "Test notice from the plugin",
+      "texts": {"ru": "Проверочное сообщение от плагина"},
+    }
+
+  test "duplicate notice translation language is refused before publish":
+    let (service, state) = newHarness(newScope())
+    var code = hcInternal
+    var message = ""
+    try:
+      waitFor service.publish(NoticeSpec(
+        key: "backup.failed",
+        level: "error",
+        text: "Backup failed: disk not found",
+        texts: @[("en", "first"), ("en", "second")],
+      ))
+    except HostError as error:
+      code = error.code
+      message = error.msg
+    check code == hcBadRequest
+    check message.splitLines()[0] == "events.publish texts has a duplicate language: en"
+    check state.lastFields.isNil
+
+  test "publish waits for the event service and serializes notice fields":
+    let (service, state) = newHarness(newScope())
+    waitFor service.publish(NoticeSpec(
+      key: "backup.failed",
+      level: "error",
+      text: "Backup failed: disk not found",
+      texts: @[("en", "Backup failed: disk not found"), ("pt-br", "Falha no backup: disco nao encontrado")],
+    ))
+    check state.lastFields == %*{
+      "key": "backup.failed",
+      "level": "error",
+      "text": "Backup failed: disk not found",
+      "texts": {"en": "Backup failed: disk not found", "pt-br": "Falha no backup: disco nao encontrado"},
+    }
+
   test "subscription passes cursor and topics and only credits items when taken":
     let (service, state) = newHarness(newScope())
     let subscription = waitFor service.subscribe(@["wan"], some("event-4"))

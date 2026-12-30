@@ -364,6 +364,8 @@ var
   eventResyncs = 0
   eventClosed = false
   eventsError = ""
+  noticeStarted = false
+  noticeSent = false
   lateSubscribeDone = false
   lateSubscribeCanceled = false
   rootBackend: Backend
@@ -670,6 +672,7 @@ proc state(request: Request): Future[Response] {.async.} =
     "eventResyncs": eventResyncs,
     "eventClosed": eventClosed,
     "eventsError": eventsError,
+    "noticeSent": noticeSent,
     "lateSubscribeDone": lateSubscribeDone,
     "lateSubscribeCanceled": lateSubscribeCanceled,
     "rssKb": rssKb(),
@@ -739,6 +742,15 @@ proc stream(connection: Connection) {.async.} =
 proc readEvents(backend: Backend): Future[void] {.async.} =
   try:
     let subscription = await backend.events().subscribe(@["wan"], after = some("smoke-before"))
+    if not noticeStarted:
+      noticeStarted = true
+      await backend.events().publish(NoticeSpec(
+        key: "smoke.nim",
+        level: "error",
+        text: "Test notice from the plugin",
+        texts: @[ ("ru", "Проверочное сообщение от плагина") ],
+      ))
+      noticeSent = true
     while true:
       let next = await subscription.next()
       if next.isNone:
@@ -1117,6 +1129,32 @@ when isMainModule and not defined(mndwBackendTests):
 
 `subscribe` without `after` starts with `resync: started`, then reads new events. With a saved id, it continues after
 that event. If the id expired, `resync: cursor_expired` arrives before the retained events.
+
+### Send a notice
+
+Declare `"events": 1` in `hostServices`. Sending needs no `events:` capability or subscription. The publish call
+returns after the host answers or raises `HostError`; request and connection scoped services cancel the call when their
+scope ends. Do not send at plugin startup; mndw's event socket might not be ready yet. The
+[Notices reference](/reference/host-api#notices) explains what each code means.
+
+<!-- docs-check: file packages/nim-mndw-backend/tests/docs_notice_example.nim -->
+```nim
+import std/asyncdispatch
+import mndw/backend
+
+proc sendTestNotice(events: EventsService): Future[bool] {.async.} =
+  try:
+    await events.publish(NoticeSpec(
+      key: "test",
+      level: "info",
+      text: "Test notice from the plugin",
+      texts: @[("ru", "Проверочное сообщение от плагина")],
+    ))
+    return true
+  except HostError as error:
+    stderr.writeLine("notice failed (" & hostErrorCodeName(error.code) & "): " & error.msg)
+    return false
+```
 
 ## Timers
 

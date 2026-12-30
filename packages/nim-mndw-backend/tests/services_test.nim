@@ -166,6 +166,106 @@ suite "host storage, RCI, and history services":
 
     check waitFor withTimeout(read, TestTimeoutMs)
 
+  test "request and connection notice calls follow their scopes":
+    let notice = NoticeSpec(key: "smoke.notice", level: "info", text: "Notice")
+    let requestRecorder = RecordingWriter()
+    let requestBackend = readyBackend(@[], requestRecorder)
+    let request = Request(backend: requestBackend, scope: newScope(%*{"call": 81}))
+    let requestPublish = request.events().publish(notice)
+    waitFor waitForFrames(requestRecorder, 1)
+    request.scope.close()
+    var requestCanceled = false
+    try:
+      if waitFor withTimeout(requestPublish, TestTimeoutMs):
+        waitFor requestPublish
+    except HostError as error:
+      requestCanceled = error.code == hcCanceled
+    waitFor waitForFrames(requestRecorder, 2)
+    check requestCanceled
+    check requestRecorder.frames.len == 2
+    if requestRecorder.frames.len == 2:
+      check requestRecorder.frames[0].header["op"].getStr == "events.publish"
+      check requestRecorder.frames[1].header["t"].getStr == "cancel"
+      check requestRecorder.frames[1].header["id"] == requestRecorder.frames[0].header["id"]
+
+    let connectionRecorder = RecordingWriter()
+    let connectionBackend = readyBackend(@[], connectionRecorder)
+    let connection = Connection(backend: connectionBackend, scope: newScope(%*{"sid": 82}))
+    let connectionPublish = connection.events().publish(notice)
+    waitFor waitForFrames(connectionRecorder, 1)
+    connection.scope.close()
+    var connectionCanceled = false
+    try:
+      if waitFor withTimeout(connectionPublish, TestTimeoutMs):
+        waitFor connectionPublish
+    except HostError as error:
+      connectionCanceled = error.code == hcCanceled
+    waitFor waitForFrames(connectionRecorder, 2)
+    check connectionCanceled
+    check connectionRecorder.frames.len == 2
+    if connectionRecorder.frames.len == 2:
+      check connectionRecorder.frames[0].header["op"].getStr == "events.publish"
+      check connectionRecorder.frames[1].header["t"].getStr == "cancel"
+      check connectionRecorder.frames[1].header["id"] == connectionRecorder.frames[0].header["id"]
+
+  test "notice daemon refusal preserves code and message through the backend":
+    let recorder = RecordingWriter()
+    let gate = FrameGate(frames: @[Frame(header: %*{"proto": 1, "t": "hello"})])
+    let backend = newBackend(gatedReader(gate), recordingWriter(recorder))
+    waitFor backend.handshake()
+    recorder.frames.setLen(0)
+    let read = backend.readLoop()
+    let pending = backend.events().publish(NoticeSpec(key: "backup.failed", level: "error", text: "Backup failed"))
+    waitFor waitForFrames(recorder, 1)
+    check recorder.frames[0].header["op"].getStr == "events.publish"
+    gate.pushFrame(Frame(header: %*{
+      "code": "bad_request", "id": 1, "message": "bad_request: key: must be lowercase", "t": "err",
+    }))
+
+    var preserved = false
+    try:
+      waitFor pending
+    except HostError as error:
+      preserved = error.code == hcBadRequest and error.msg.splitLines()[0] == "bad_request: key: must be lowercase"
+    check preserved
+    gate.endFrames()
+    check waitFor withTimeout(read, TestTimeoutMs)
+
+  test "written notice at shutdown deadline returns timeout":
+    let recorder = RecordingWriter()
+    let gate = FrameGate(frames: @[Frame(header: %*{"proto": 1, "t": "hello"})])
+    let backend = newBackend(gatedReader(gate), recordingWriter(recorder))
+    waitFor backend.handshake()
+    recorder.frames.setLen(0)
+    let read = backend.readLoop()
+    let pending = backend.events().publish(NoticeSpec(key: "backup.failed", level: "error", text: "Backup failed"))
+    waitFor waitForFrames(recorder, 1)
+    check recorder.frames[0].header["op"].getStr == "events.publish"
+    gate.pushFrame(Frame(header: %*{"deadlineMs": 0, "reason": "remove", "t": "shutdown"}))
+
+    var timedOut = false
+    try:
+      waitFor pending
+    except HostError as error:
+      timedOut = error.code == hcTimeout and error.msg.splitLines()[0] == "connection ended before the notice answer"
+    check timedOut
+    check waitFor withTimeout(read, TestTimeoutMs)
+
+  test "native notice rejects invalid UTF-8 before writing":
+    let recorder = RecordingWriter()
+    let backend = readyBackend(@[], recorder)
+    var refused = false
+    try:
+      waitFor backend.events().publish(NoticeSpec(
+        key: "backup.failed",
+        level: "error",
+        text: "bad \xC0\xAF text",
+      ))
+    except HostError as error:
+      refused = error.code == hcBadRequest
+    check refused
+    check recorder.frames.len == 0
+
   test "storage calls match the shared fixture and preserve not_found":
     let recorder = RecordingWriter()
     let backend = readyBackend(fixtureFrames("storage-calls", "host"), recorder)

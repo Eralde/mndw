@@ -18,6 +18,7 @@
       {"id": "state", "transport": "http", "method": "GET", "path": "state"},
       {"id": "stream", "transport": "websocket", "path": "stream", "maxMessageBytes": 4096},
       {"id": "hello", "transport": "http", "method": "GET", "path": "hello"},
+      {"id": "notice", "transport": "http", "method": "GET", "path": "notice"},
       {"id": "echo", "transport": "websocket", "path": "echo", "maxMessageBytes": 131072},
       {"id": "run", "transport": "http", "method": "POST", "path": "run"}
     ]

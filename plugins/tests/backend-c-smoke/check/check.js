@@ -145,6 +145,26 @@ const main = async () => {
   assert.equal(hello.headers['content-type'], 'text/plain');
   assert.equal(hello.body.toString('utf8'), query);
 
+  const notice = await request({method: 'GET', path: '/notice'});
+
+  assert.equal(notice.status, 200);
+  assert.equal(notice.body.toString('utf8'), 'notice sent');
+
+  const recorded = await request({method: 'GET', path: '/_mndw/test/events'});
+
+  assert.equal(recorded.status, 200);
+  assert.deepEqual(JSON.parse(recorded.body.toString('utf8')), {
+    notices: [{
+      key: 'smoke.c',
+      label: 'backend-c-smoke',
+      level: 'info',
+      plugin: 'backend-c-smoke',
+      text: 'Test notice from the plugin',
+      texts: {ru: 'Проверочное сообщение от плагина'},
+    }],
+    subscriptions: [{topics: ['wan'], after: 'smoke-before'}],
+  });
+
   const missing = await request({method: 'GET', path: '/not-declared'});
 
   assert.equal(missing.status, 404, 'the host returns 404 for an undeclared route');

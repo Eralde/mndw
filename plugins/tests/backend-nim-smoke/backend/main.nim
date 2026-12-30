@@ -29,6 +29,8 @@ var
   eventResyncs = 0
   eventClosed = false
   eventsError = ""
+  noticeStarted = false
+  noticeSent = false
   lateSubscribeDone = false
   lateSubscribeCanceled = false
   rootBackend: Backend
@@ -252,6 +254,7 @@ proc state(request: Request): Future[Response] {.async.} =
     "eventResyncs": eventResyncs,
     "eventClosed": eventClosed,
     "eventsError": eventsError,
+    "noticeSent": noticeSent,
     "lateSubscribeDone": lateSubscribeDone,
     "lateSubscribeCanceled": lateSubscribeCanceled,
     "rssKb": rssKb(),
@@ -321,6 +324,15 @@ proc stream(connection: Connection) {.async.} =
 proc readEvents(backend: Backend): Future[void] {.async.} =
   try:
     let subscription = await backend.events().subscribe(@["wan"], after = some("smoke-before"))
+    if not noticeStarted:
+      noticeStarted = true
+      await backend.events().publish(NoticeSpec(
+        key: "smoke.nim",
+        level: "error",
+        text: "Test notice from the plugin",
+        texts: @[ ("ru", "Проверочное сообщение от плагина") ],
+      ))
+      noticeSent = true
     while true:
       let next = await subscription.next()
       if next.isNone:

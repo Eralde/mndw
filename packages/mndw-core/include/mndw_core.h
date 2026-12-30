@@ -250,6 +250,10 @@ typedef struct mndw_header {
   mndw_str name;
   mndw_str value;
 } mndw_header;
+typedef struct mndw_translation {
+  mndw_str language;
+  mndw_str text;
+} mndw_translation;
 /* `status` is 100 to 999, and a body above 1 MiB is MNDW_E_LIMIT. Without headers the answer has no `headers` field;
  * the names are written sorted by their bytes, and the values of a repeated name go into one array, in the order
  * given. */
@@ -280,11 +284,13 @@ mndw_status mndw_core_ws_close(mndw_core *core, uint64_t sid, uint32_t close_cod
  * table of call ids;
  * the core never reads it and hands it back in the CALL_RESULT (and in a timer's TIMER events, a process's stream
  * events).
- * Each call stays pending until the host's answer, also after mndw_core_cancel, and at END a pending call gets a
- * CALL_RESULT with code MNDW_E_CLOSED. A call's payload above 1 MiB is MNDW_E_LIMIT. */
-/* A request; the CALL_RESULT still comes. Only storage, RCI and capture calls stop early: the host ignores a
- * cancel of process.start, stop, signal and of timer calls. MNDW_OK and nothing sent when the call already has
- * its result or was canceled before; MNDW_E_STATE for an id the core never gave. */
+ * Each call stays pending until the host's answer, also after mndw_core_cancel. At END a pending call gets a
+ * CALL_RESULT with code MNDW_E_CLOSED, except a written events.publish call gets MNDW_E_TIMEOUT with a message because
+ * mndw may have published the notice before its answer was lost. An events.publish call not written yet gets
+ * MNDW_E_CLOSED. A call's payload above 1 MiB is MNDW_E_LIMIT. */
+/* A request; the CALL_RESULT still comes. Only storage, RCI, capture and events.publish calls stop early: the host
+ * ignores a cancel of process.start, stop, signal and of timer calls. MNDW_OK and nothing sent when the call already
+ * has its result or was canceled before; MNDW_E_STATE for an id the core never gave. */
 mndw_status mndw_core_cancel(mndw_core *core, uint64_t call_id);
 
 mndw_status mndw_core_storage_get(mndw_core *core, const char *name, size_t name_len, uint64_t tag, uint64_t *call_id);
@@ -320,6 +326,13 @@ mndw_status mndw_core_events_subscribe(mndw_core *core, const mndw_str *topics, 
 /* One active unsubscribe call per events stream. The stream ends with host `close`, after the unsubscribe CALL_RESULT.
  */
 mndw_status mndw_core_events_unsubscribe(mndw_core *core, uint64_t sid, uint64_t tag, uint64_t *call_id);
+/* Sends one notice through the host's events service. The daemon owns notice rules and rate limits. `texts` is an
+ * optional array of unique language/text pairs. Invalid UTF-8 or duplicate languages return MNDW_E_ARGUMENT before the
+ * write; a header above 16 KiB returns MNDW_E_LIMIT. The ordinary call result is MNDW_OK or the daemon's code/message.
+ */
+mndw_status mndw_core_events_publish(mndw_core *core, const char *key, size_t key_len, const char *level,
+                                     size_t level_len, const char *text, size_t text_len, const mndw_translation *texts,
+                                     size_t text_count, uint64_t tag, uint64_t *call_id);
 
 mndw_status mndw_core_rci_targets(mndw_core *core, uint64_t tag, uint64_t *call_id);
 mndw_status mndw_core_rci_request(mndw_core *core, const char *target, size_t target_len, const char *method,

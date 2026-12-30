@@ -288,4 +288,5 @@ Chrome or Edge 89 to 96, which start it but refuse the login while scripts are b
 
 Version 0.9 lets a C, C++ or Nim backend read mndw events. Nothing changes for a backend that does not use this
 service. It needs `"events": 1` in `hostServices` and an `events:` capability. An older mndw does not start a plugin
-that lists the service. See the [C, C++ and Nim reference](/reference/host-api#events-in-c-c-and-nim).
+that lists the service. The same service lets these backends send notices without an `events:` capability or
+subscription. See the [C, C++ and Nim reference](/reference/host-api#notices).

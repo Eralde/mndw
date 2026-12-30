@@ -22,6 +22,7 @@
 #define TAG_RUN_PROCESS_BASE (UINT64_C(1) << 61)
 #define TAG_STREAM_ACCEPT_BASE (UINT64_C(1) << 62)
 #define TAG_EVENTS_SUBSCRIBE (UINT64_C(1) << 59)
+#define TAG_NOTICE (UINT64_C(1) << 58)
 
 enum { TAG_ECHO = 1 };
 
@@ -83,6 +84,7 @@ typedef struct app_state {
   uint64_t next_timer_id;
   uint64_t next_accept_tag;
   uint64_t events_sid;
+  uint64_t notice_request_id;
   unsigned int event_count;
   unsigned int event_resyncs;
   int events_closed;
@@ -679,8 +681,7 @@ static mndw_status respond_state(mndw_core *core, app_state *state, uint64_t req
 
   char events[128];
   const int events_len = snprintf(events, sizeof(events), ",\"eventCount\":%u,\"eventResyncs\":%u,\"eventClosed\":%s",
-                                  state->event_count, state->event_resyncs,
-                                  state->events_closed ? "true" : "false");
+                                  state->event_count, state->event_resyncs, state->events_closed ? "true" : "false");
   if (events_len < 0 || (size_t)events_len >= sizeof(events) ||
       !append_bytes(body, sizeof(body), &body_len, events, (size_t)events_len) ||
       !append_bytes(body, sizeof(body), &body_len, ",\"last\":", sizeof(",\"last\":") - 1)) {
@@ -1032,9 +1033,8 @@ static int on_event(mndw_core *core, const mndw_event *event, void *user) {
 
       static const mndw_str topics[] = {MNDW_STR_INIT("wan")};
       uint64_t call_id = 0;
-      const mndw_status subscribe_status =
-          mndw_core_events_subscribe(core, topics, 1, "smoke-before", sizeof("smoke-before") - 1, 0,
-                                     TAG_EVENTS_SUBSCRIBE, &call_id);
+      const mndw_status subscribe_status = mndw_core_events_subscribe(
+          core, topics, 1, "smoke-before", sizeof("smoke-before") - 1, 0, TAG_EVENTS_SUBSCRIBE, &call_id);
       if (subscribe_status != MNDW_OK) { return fail(core, state, subscribe_status, "subscribe to events"); }
     }
 
@@ -1045,6 +1045,16 @@ static int on_event(mndw_core *core, const mndw_event *event, void *user) {
             mndw_core_http_respond(core, event->id, 200, &PLAIN_HEADER, 1, event->query.ptr, event->query.len);
 
         if (status != MNDW_OK) { return fail(core, state, status, "respond to GET /hello"); }
+      } else if (same_text(event->route, "notice")) {
+        static const mndw_translation texts[] = {
+            {MNDW_STR_INIT("ru"), MNDW_STR_INIT("Проверочное сообщение от плагина")},
+        };
+        uint64_t call_id = 0;
+        state->notice_request_id = event->id;
+        const mndw_status status =
+            mndw_core_events_publish(core, MNDW_LIT("smoke.c"), MNDW_LIT("info"),
+                                     MNDW_LIT("Test notice from the plugin"), texts, 1, TAG_NOTICE, &call_id);
+        if (status != MNDW_OK) { return fail(core, state, status, "publish notice"); }
       } else if (same_text(event->route, "state")) {
         const mndw_status status = respond_state(core, state, event->id);
         if (status != MNDW_OK) { return fail(core, state, status, "respond to GET /state"); }
@@ -1082,9 +1092,23 @@ static int on_event(mndw_core *core, const mndw_event *event, void *user) {
     case MNDW_EV_CALL_RESULT: {
       if (event->tag == TAG_EVENTS_SUBSCRIBE) {
         if (event->code != MNDW_OK || event->sid == 0) {
+          if (event->code == MNDW_E_CLOSED) {
+            state->events_closed = 1;
+            return 0;
+          }
           return fail(core, state, event->code == MNDW_OK ? MNDW_E_FAILED : event->code, "events subscribe result");
         }
         state->events_sid = event->sid;
+        return 0;
+      }
+      if (event->tag == TAG_NOTICE) {
+        const uint32_t status_code = event->code == MNDW_OK ? 200 : 502;
+        const void *body = event->code == MNDW_OK ? "notice sent" : event->message.ptr;
+        const size_t body_len = event->code == MNDW_OK ? sizeof("notice sent") - 1 : event->message.len;
+        const mndw_status status =
+            mndw_core_http_respond(core, state->notice_request_id, status_code, &PLAIN_HEADER, 1, body, body_len);
+        state->notice_request_id = 0;
+        if (status != MNDW_OK) { return fail(core, state, status, "respond after notice publish"); }
         return 0;
       }
 

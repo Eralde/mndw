@@ -65,7 +65,7 @@ static mndw_process process(const char *path) {
 }
 
 /* Every call function once, with valid arguments. */
-enum { CALLS = 12 };
+enum { CALLS = 13 };
 static mndw_status any_call(int which, uint64_t *id) {
   const mndw_process spec = process("p");
   switch (which) {
@@ -81,7 +81,10 @@ static mndw_status any_call(int which, uint64_t *id) {
     case 8: return mndw_core_process_stop(test_core, 3, -1, 0, id);
     case 9: return mndw_core_process_signal(test_core, 3, MNDW_SIGNAL_TERM, 0, id);
     case 10: return mndw_core_timer_set(test_core, 5, 0, 0, 0, id);
-    default: return mndw_core_timer_cancel(test_core, 5, 0, id);
+    case 11: return mndw_core_timer_cancel(test_core, 5, 0, id);
+    default:
+      return mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"),
+                                      MNDW_LIT("Backup failed"), NULL, 0, 0, id);
   }
 }
 
@@ -118,6 +121,58 @@ static void long_header(void) {
   begin("typed call: header above 16 KiB");
   failed(mndw_core_storage_get(test_core, name, sizeof name, 0, &call_id), MNDW_E_LIMIT);
   sent(mndw_core_storage_list(test_core, 0, &call_id), 1, "{\"id\":1,\"op\":\"storage.list\",\"t\":\"call\"}", "");
+  failed(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"), name, sizeof name, NULL, 0,
+                                  0, &call_id),
+         MNDW_E_LIMIT);
+  sent(mndw_core_storage_list(test_core, 0, &call_id), 2, "{\"id\":2,\"op\":\"storage.list\",\"t\":\"call\"}", "");
+  finish();
+}
+
+static void notice_fields(void) {
+  static const mndw_translation duplicate[] = {
+      {MNDW_STR_INIT("en"), MNDW_STR_INIT("first")},
+      {MNDW_STR_INIT("en"), MNDW_STR_INIT("second")},
+  };
+  static const char invalid_utf8[] = {(char)0xc0, (char)0xaf};
+  begin("events publish optional texts, duplicate languages and invalid UTF-8");
+  sent(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"), MNDW_LIT("Backup failed"),
+                                NULL, 0, 0, &call_id),
+       1,
+       "{\"id\":1,\"key\":\"backup.failed\",\"level\":\"error\",\"op\":\"events.publish\",\"t\":\"call\","
+       "\"text\":\"Backup failed\"}",
+       "");
+  failed(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"), MNDW_LIT("Backup failed"),
+                                  duplicate, 2, 0, &call_id),
+         MNDW_E_ARGUMENT);
+  failed(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"), invalid_utf8,
+                                  sizeof invalid_utf8, NULL, 0, 0, &call_id),
+         MNDW_E_ARGUMENT);
+  sent(mndw_core_storage_list(test_core, 0, &call_id), 2, "{\"id\":2,\"op\":\"storage.list\",\"t\":\"call\"}", "");
+  finish();
+}
+
+static void notice_end_result(void) {
+  begin("an unwritten notice ends closed");
+  CHECK(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"),
+                                 MNDW_LIT("Backup failed: disk not found"), NULL, 0, 0, &call_id) == MNDW_OK);
+  CHECK(call_id == 1);
+  CHECK(mndw_core_end(test_core) == MNDW_OK);
+  const mndw_event unwritten = expect_result(1, MNDW_E_CLOSED);
+  CHECK(unwritten.message.len == 0);
+  (void)expect_event(MNDW_EV_END);
+  finish();
+
+  begin("a written notice ends timeout with a message");
+  sent(mndw_core_events_publish(test_core, MNDW_LIT("backup.failed"), MNDW_LIT("error"),
+                                MNDW_LIT("Backup failed: disk not found"), NULL, 0, 0, &call_id),
+       1,
+       "{\"id\":1,\"key\":\"backup.failed\",\"level\":\"error\",\"op\":\"events.publish\",\"t\":\"call\","
+       "\"text\":\"Backup failed: disk not found\"}",
+       "");
+  CHECK(mndw_core_end(test_core) == MNDW_OK);
+  const mndw_event written = expect_result(1, MNDW_E_TIMEOUT);
+  CHECK(str_is(written.message, "connection ended before the notice answer"));
+  (void)expect_event(MNDW_EV_END);
   finish();
 }
 
@@ -618,6 +673,7 @@ void calls_test(void) {
   chunk = 0;
   every_call();
   long_header();
+  notice_fields();
   optional_fields();
   typed_arguments();
   history_raw_payloads();
@@ -626,5 +682,6 @@ void calls_test(void) {
   result_fields();
   timers();
   tags();
+  notice_end_result();
   end_with_calls();
 }

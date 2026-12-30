@@ -114,8 +114,8 @@ process capture, cancellation, `busy`, `ping`, timers, an unknown `t`, and the t
 for an unknown operation and for `diagnostics` it does not have. The host's answer to an unknown guest operation is
 there too. The `history-calls` transcript covers sample and event writes, query, event query, and status; the C core
 replay and Nim SDK services test both drive it. The `events-publish` transcript covers sending a notice, one with
-translations, a refused notice and the rate limit; only the Go host replays it, because the C core and the Nim SDK
-have no call to send one yet.
+translations, a refused notice and the rate limit; the C core replay and Nim SDK protocol replay and services test
+drive it too.
 
 **The cost of a message on a stream.** Every `data` message the host sends a guest costs `len(payload) + 64` bytes
 in the stream's window, and its `credit` is the same amount. The 64 is a protocol constant

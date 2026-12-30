@@ -469,7 +469,7 @@ reasons, the exit status does not matter. A guest that exits before `shutdown` h
 | Storage and RCI calls | [storage-calls.json](fixtures/storage-calls.json), [rci-calls.json](fixtures/rci-calls.json) |
 | History service calls | [history-calls.json](fixtures/history-calls.json) |
 | Events stream, cursor replay, credit, unsubscribe, and refused subscription | [events-stream.json](fixtures/events-stream.json) |
-| Notices: sent, with translations, refused, and over the limit (Go host only) | [events-publish.json](fixtures/events-publish.json) |
+| Notices: sent, with translations, refused, and over the limit | [events-publish.json](fixtures/events-publish.json) |
 | Cancellation, budget refusal, and liveness | [cancel-call.json](fixtures/cancel-call.json), [busy-payload.json](fixtures/busy-payload.json), [ping.json](fixtures/ping.json) |
 | Guest `err` texts for an unknown operation, and the host's answer to an unknown guest operation | [diagnostics-unsupported.json](fixtures/diagnostics-unsupported.json), [unsupported-operation.json](fixtures/unsupported-operation.json), [unknown-guest-operation.json](fixtures/unknown-guest-operation.json) |
 | Timers | [host-timers.json](fixtures/host-timers.json) |

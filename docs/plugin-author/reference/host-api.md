@@ -877,35 +877,51 @@ end)
 ## Notices
 
 A notice is a short message for the person who runs the device, such as "Backup failed: disk not found". mndw adds it to
-the event log, and the Notifier plugin can send it on. `mndw.events.publish` sends one. The
-[Lua guide](/guides/lua-backend#send-a-notice) has a whole plugin that does it.
+the event log, and the Notifier plugin can send it on. Lua uses `mndw.events.publish`; C and C++ use
+`mndw_core_events_publish` and `Plugin::events_publish`, and Nim uses `backend.events().publish`. See the
+[Lua guide](/guides/lua-backend#send-a-notice), [C++ guide](/guides/cpp-backend#send-a-notice),
+[C guide](/guides/cpp-backend#send-a-notice-in-c), and [Nim guide](/guides/nim-backend#send-a-notice).
 
 Sending needs `"events": 1` in `hostServices`. It needs no `events:` capability and shows no line in the approval
 window, and it works while you read no events. The plugin needs a backend that runs.
 
 | Call | Returns | Fails with |
 | --- | --- | --- |
-| `mndw.events.publish(notice)` **waits** | `true`, or `nil, code, message`. `notice` is a table: `key`, `level`, `text` and optional `texts`. | `bad_request`, `limit`, `closed`, `busy`, `timeout`, `canceled` |
+| `mndw.events.publish(notice)` **waits** | The call returns `true` or `nil, code, message`. `notice` is a table with `key`, `level`, `text` and optional `texts`. | A host refusal returns one of the notice codes below. |
+| C `mndw_core_events_publish(...)` | The call returns `MNDW_OK` when queued; then one `MNDW_EV_CALL_RESULT` carries the host code and message. | A host refusal is delivered through that result. |
+| C++ `Plugin::events_publish(NoticeSpec, fn)` | The call returns an immediate `Status`; when queued, it calls `fn` once with the host `Result`. | A host refusal arrives in the callback's `Result`. |
+| Nim `backend.events().publish(NoticeSpec)` | The call returns after the host answers. A local core or host refusal raises `HostError` with its code and message. | It raises a `HostError` with one of the notice codes below. |
+
+Host refusal codes are `not_permitted`, `bad_request`, `limit`, `closed`, `busy`, `timeout` and `canceled`. C and C++
+use the matching `MNDW_E_NOT_PERMITTED`, `MNDW_E_BAD_REQUEST`, `MNDW_E_LIMIT`, `MNDW_E_CLOSED`, `MNDW_E_BUSY`,
+`MNDW_E_TIMEOUT` and `MNDW_E_CANCELED` statuses. Before writing, C and C++ can return `MNDW_E_ARGUMENT` for invalid
+input or duplicate languages, `MNDW_E_LIMIT` for a header over 16 KiB, `MNDW_E_STATE` before the core is ready,
+`MNDW_E_CLOSED` after the core ends, or `MNDW_E_MEMORY` when allocation fails. Those statuses mean no call was queued.
+In Nim, `limit` from a header over 16 KiB means the notice is too long; shorten its text or translations. Waiting only
+helps when `limit` means the per-minute rate limit.
 
 - `key` is 1 to 64 lowercase letters and digits, starts with a letter, and has single `.`, `_` or `-` between its parts:
   `backup.failed`.
 - `level` is `"info"`, `"warning"` or `"error"`.
 - `text` is 1 to 240 characters. It has no line break, no line or paragraph separator (U+2028, U+2029), no other control
-  character and no character that changes the direction of text (U+202A to U+202E, U+2066 to U+2069). Bytes that are not
-  valid UTF-8 are not refused: mndw replaces each with U+FFFD.
-- `texts` maps language tags (`en`, `ru`, `pt-br`) to the same message, each up to 240 characters.
+  character and no character that changes the direction of text (U+202A to U+202E, U+2066 to U+2069). Lua input with
+  invalid UTF-8 is replaced with U+FFFD. C and C++ return `MNDW_E_ARGUMENT` before writing; Nim raises `HostError` with
+  code `bad_request`.
+- `texts` maps unique language tags (`en`, `ru`, `pt-br`) to the same message, each up to 240 characters. C and C++ return
+  `MNDW_E_ARGUMENT` for a duplicate language before writing; Nim raises `HostError` with code `bad_request`.
 - The whole notice is at most 4 KiB. Another field is refused: mndw sets `plugin` and `label` itself.
 - mndw takes 10 notices a minute from one plugin. The 11th gets `limit`.
 
-mndw checks these rules, not the host. Its answer to a broken rule is `bad_request` with a short message naming the
-field and rule.
+mndw checks notice fields and limits. Its answer to a broken rule is `bad_request` with a short message naming the field
+and rule.
 
 **The code says whether the notice may be out.** `bad_request` and `limit` are mndw's answer: not published. `closed` and
 `busy` mean that nothing was sent: there is no event socket for the plugin or it cannot be reached, the plugin is
 stopping, the plugin has all its event connections open, or another notice was still on its way when this one ran out of
-time (a call lasts at most 10 seconds). `timeout` means that the notice was written and the answer was lost: mndw may
-have published it. `canceled` before the notice was written means it was not sent; after it, mndw may have published
-it. The host never sends a notice twice by itself, so do not read `timeout` as "not sent".
+time (a call lasts at most 10 seconds). `timeout` means the notice was written but its answer was lost, either at the
+10-second call limit or when the connection ended; mndw may have published it. `canceled` before the notice was written
+means it was not sent; after it, mndw may have published it. The host never sends a notice twice by itself, so do not
+read `timeout` as "not sent".
 
 One notice at a time uses the connection to mndw; the others wait their turn and go on afterwards. Call it from any
 task.

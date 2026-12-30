@@ -8,14 +8,22 @@ type
     kind*: EventsItemKind
     event*: JsonNode
     reason*: string
+  NoticeTranslation* = tuple[language, text: string]
+  NoticeSpec* = object
+    key*: string
+    level*: string
+    text*: string
+    texts*: seq[NoticeTranslation]
   EventsResponseHandler* = proc(event: CoreEvent) {.closure.}
   EventsSubscribeCall* = proc(fields: JsonNode,
       onResponse: EventsResponseHandler): Future[CoreEvent] {.closure.}
+  EventsPublishCall* = proc(fields: JsonNode): Future[CoreEvent] {.closure.}
   EventsUnsubscribeCall* = proc(sid: uint64): Future[CoreEvent] {.closure.}
   EventsRegistrar* = proc(subscription: EventsSubscription, tag: uint64) {.closure.}
   EventsConsumeAction* = proc(sid: uint64): Future[void] {.closure.}
   EventsService* = ref object
     startCall: EventsSubscribeCall
+    publishCall: EventsPublishCall
     unsubscribeCall: EventsUnsubscribeCall
     registerSubscription: EventsRegistrar
     consumeAction: EventsConsumeAction
@@ -33,17 +41,36 @@ type
     scopeReleased: bool
     terminal: EventsItem
 
-proc newEventsService*(startCall: EventsSubscribeCall, unsubscribeCall: EventsUnsubscribeCall,
+proc newEventsService*(startCall: EventsSubscribeCall, publishCall: EventsPublishCall,
+    unsubscribeCall: EventsUnsubscribeCall,
     registerSubscription: EventsRegistrar, consumeAction: EventsConsumeAction, scope: Scope): EventsService =
-  if startCall.isNil or unsubscribeCall.isNil or registerSubscription.isNil or consumeAction.isNil or scope.isNil:
+  if startCall.isNil or publishCall.isNil or unsubscribeCall.isNil or registerSubscription.isNil or
+      consumeAction.isNil or scope.isNil:
     raise newException(ValueError, "events service requires calls, streams and a scope")
   EventsService(
     startCall: startCall,
+    publishCall: publishCall,
     unsubscribeCall: unsubscribeCall,
     registerSubscription: registerSubscription,
     consumeAction: consumeAction,
     scope: scope,
   )
+
+proc publish*(service: EventsService, notice: NoticeSpec): Future[void] {.async.} =
+  for index, translation in notice.texts:
+    for previous in 0 ..< index:
+      if notice.texts[previous].language == translation.language:
+        var error = newException(HostError, "events.publish texts has a duplicate language: " & translation.language)
+        error.code = hcBadRequest
+        raise error
+
+  var fields = %*{"key": notice.key, "level": notice.level, "text": notice.text}
+  if notice.texts.len > 0:
+    var translations = newJObject()
+    for translation in notice.texts:
+      translations[translation.language] = %translation.text
+    fields["texts"] = translations
+  discard await service.publishCall(fields)
 
 proc requiredPositiveInt(header: JsonNode, key: string): uint64 =
   if not header.hasKey(key) or header[key].kind != JInt:

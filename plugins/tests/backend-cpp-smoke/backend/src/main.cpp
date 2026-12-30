@@ -29,6 +29,8 @@ struct Service {
   size_t event_count = 0;
   size_t event_resyncs = 0;
   bool events_closed = false;
+  bool notice_started = false;
+  bool notice_sent = false;
   std::string events_error;
   std::string last = "null";
   Clock::time_point started = Clock::now();
@@ -291,12 +293,29 @@ void subscribe_events(mndw::Plugin &plugin, Service &service) {
   spec.topics = {"wan"};
   spec.after = std::string("smoke-before");
   const mndw::Status status = plugin.events_subscribe(
-      spec, [&service](const mndw::Result &result, const mndw::EventsSubscription &subscription) {
+      spec, [&plugin, &service](const mndw::Result &result, const mndw::EventsSubscription &subscription) {
         if (!result.ok()) {
           service.events_error = result.message();
           std::fprintf(stderr, "events subscribe failed: %.*s\n", static_cast<int>(result.message().size()),
                        result.message().data());
           return;
+        }
+        if (!service.notice_started) {
+          service.notice_started = true;
+          const mndw::NoticeSpec notice{
+              .key = "smoke.cpp",
+              .level = mndw::NoticeLevel::warning,
+              .text = "Test notice from the plugin",
+              .texts = {{"ru", "Проверочное сообщение от плагина"}},
+          };
+          const mndw::Status publish_status = plugin.events_publish(notice, [&service](const mndw::Result &published) {
+            if (published.ok()) {
+              service.notice_sent = true;
+            } else {
+              service.events_error = std::string(published.message());
+            }
+          });
+          if (!publish_status.ok()) { service.events_error = publish_status.name(); }
         }
         read_events(service, subscription);
       });
@@ -422,6 +441,7 @@ int main() {
         .set("eventCount", service.event_count)
         .set("eventResyncs", service.event_resyncs)
         .set("eventClosed", service.events_closed)
+        .set("noticeSent", service.notice_sent)
         .set("eventsError", service.events_error);
     const auto rss = rss_kb();
     if (rss.has_value()) {

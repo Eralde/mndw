@@ -4,7 +4,7 @@
     "error": "Something went wrong.",
     "plugin-load-error": "Couldn't load plugins.",
     "daemon-updated": "mndw was updated. Reload the page to use the new version.",
-    "live-updates-unavailable": "Live updates are unavailable: too many tabs and browsers are connected to this router. Close one and they will resume on their own."
+    "live-updates-unavailable": "Live updates are unavailable: too many tabs and browsers are connected to this device. Close one and they will resume on their own."
   },
   "nav": {
     "toggle-menu": "Toggle menu",
@@ -346,7 +346,7 @@
       "outcome-unknown": "Could not confirm restart outcome. Refresh to check plugin status.",
       "installed-title": "Installed plugins",
       "no-installed": "No plugins installed.",
-      "no-installed-next": "Upload a plugin to add it to this router.",
+      "no-installed-next": "Upload a plugin to add it to this device.",
       "version": "Version",
       "plugin-id": "Plugin ID",
       "type-widget": "Widget",

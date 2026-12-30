@@ -4,6 +4,14 @@ import {getHostServices} from '../../host-services-context.js';
 import {downloadDiagnostics} from '../../services/diagnostics.service.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
 import {appState} from '../../state/app.svelte.js';
+import BackendStatus from './plugin-manager/BackendStatus.svelte';
+
+interface Props {
+  /** True while the tab "Diagnostics" is the one shown: the status of the plugin backends is read only then. */
+  active: boolean;
+}
+
+let {active}: Props = $props();
 
 const DIAGNOSTICS_DOWNLOAD_TOAST_KEY = 'settings.diagnostics.download';
 const services = getHostServices();
@@ -61,6 +69,11 @@ async function downloadHostDiagnostics(): Promise<void> {
       : hostT('settings.download-diagnostics')
     }
   </mndw-button>
+
+  <!-- Mounted only while the tab is shown: it asks the daemon for the limits and the plugins when it appears. -->
+  {#if active}
+    <BackendStatus client={services.mgmtClient} />
+  {/if}
 </section>
 
 <style>

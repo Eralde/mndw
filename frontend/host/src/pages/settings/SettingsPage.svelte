@@ -85,7 +85,7 @@ function handleCapabilityStateChange(state: CapabilityState): void {
         <GeneralSettings onCapabilityStateChange={handleCapabilityStateChange} />
       </mndw-tab-panel>
       <mndw-tab-panel for="diagnostics">
-        <DiagnosticsSettings />
+        <DiagnosticsSettings active={activeTab === 'diagnostics'} />
       </mndw-tab-panel>
       <mndw-tab-panel for="plugins">
         <PluginSettings

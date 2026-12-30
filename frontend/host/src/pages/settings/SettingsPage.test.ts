@@ -42,6 +42,16 @@ vi.mock('../../services/mgmt-client.js', async (importOriginal) => ({
   createMgmtClient: () => ({
     listPlugins: vi.fn().mockResolvedValue([]),
     listPluginsWithRefused: vi.fn().mockResolvedValue({plugins: [], refused: []}),
+    getRuntime: vi.fn().mockResolvedValue({
+      maxConcurrentExecTotal: 8,
+      maxConcurrentExecPerPlugin: 4,
+      maxSupervisedServices: 8,
+      currentExec: 0,
+      reservedServices: 0,
+      supportedServiceProtocols: [1],
+      maxUploadBytes: 10 * 1024 * 1024,
+      opkgTimeoutMs: 180_000,
+    }),
     uploadPlugin: vi.fn(),
     approvePlugin: vi.fn(),
     enablePlugin: vi.fn(),
@@ -308,6 +318,33 @@ describe('SettingsPage', () => {
     await activeServices.router.current?.navigate('/settings/general');
 
     await vi.waitFor(() => expect(target.querySelector('.menu-settings')).toBeNull());
+
+    void unmount(component);
+  });
+
+  it('mounts the backend status only while the Diagnostics tab is open, never on the Plugins tab', async () => {
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(SettingsPage, {target});
+
+    await vi.waitFor(() => expect(target.querySelector('.mndw-plugin-manager')).not.toBeNull());
+
+    expect(target.querySelector('.mndw-plugin-diagnostics')).toBeNull();
+
+    await activeServices.router.current?.navigate('/settings/plugins');
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(target.querySelector('.mndw-plugin-diagnostics')).toBeNull();
+
+    await activeServices.router.current?.navigate('/settings/diagnostics');
+
+    await vi.waitFor(() => expect(target.querySelector('.mndw-plugin-diagnostics')).not.toBeNull());
+
+    await activeServices.router.current?.navigate('/settings/general');
+
+    await vi.waitFor(() => expect(target.querySelector('.mndw-plugin-diagnostics')).toBeNull());
 
     void unmount(component);
   });

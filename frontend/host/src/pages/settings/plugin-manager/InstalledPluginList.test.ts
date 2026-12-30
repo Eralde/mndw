@@ -329,7 +329,7 @@ describe('InstalledPluginList', () => {
     expect(emptyState).not.toBeNull();
     await emptyState?.updateComplete;
     expect(emptyState?.shadowRoot?.querySelector('[part="text"]')?.textContent)
-      .toContain('Upload a plugin to add it to this router.');
+      .toContain('Upload a plugin to add it to this device.');
     expect(emptyState?.shadowRoot?.querySelector('h4[part="title"]')).not.toBeNull();
 
     const action = emptyState?.querySelector<HTMLElement>('mndw-button');
@@ -341,6 +341,30 @@ describe('InstalledPluginList', () => {
     expect(onAddPlugin).toHaveBeenCalledOnce();
 
     void unmount(component);
+  });
+
+  it('says "device", never "router", in the empty list, in both languages', async () => {
+    const {component, target} = mountInstalledPluginList({items: []});
+
+    try {
+      for (
+        const [locale, text] of [
+          ['en', 'Upload a plugin to add it to this device.'],
+          ['ru', 'Загрузите плагин, чтобы добавить его на это устройство.'],
+        ] as const
+      ) {
+        await setLocale(locale);
+        flushSync();
+
+        const emptyState = target.querySelector('mndw-empty-state');
+
+        await emptyState?.updateComplete;
+        expect(emptyState?.shadowRoot?.querySelector('[part="text"]')?.textContent).toContain(text);
+      }
+    } finally {
+      await unmount(component);
+      await setLocale('en');
+    }
   });
 
   it('updates installed-plugin labels after a locale commit', async () => {

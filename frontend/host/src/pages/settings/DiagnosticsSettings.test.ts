@@ -105,6 +105,7 @@ describe('DiagnosticsSettings download feedback', () => {
       {
         target,
         context: createHostServicesContext({...createHostServices(), toast}),
+        props: {active: false},
       },
     );
 
@@ -140,6 +141,7 @@ describe('DiagnosticsSettings download feedback', () => {
       {
         target,
         context: createHostServicesContext({...createHostServices(), toast}),
+        props: {active: false},
       },
     );
 
@@ -203,6 +205,7 @@ describe('DiagnosticsSettings lifetime', () => {
       {
         target,
         context: createHostServicesContext({...services, toast}),
+        props: {active: false},
       },
     );
 
@@ -251,6 +254,7 @@ describe('DiagnosticsSettings lifetime', () => {
       {
         target,
         context: createHostServicesContext({...createHostServices(), toast}),
+        props: {active: false},
       },
     );
 
@@ -275,5 +279,50 @@ describe('DiagnosticsSettings layout', () => {
     expect(diagnosticsSource).toMatch(
       /\.mndw-diagnostics-settings\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u,
     );
+  });
+
+  it('reads and shows the plugin backend status only while its tab is shown', async () => {
+    const getRuntime = vi.fn().mockResolvedValue({
+      maxConcurrentExecTotal: 8,
+      maxConcurrentExecPerPlugin: 4,
+      maxSupervisedServices: 8,
+      currentExec: 0,
+      reservedServices: 0,
+      supportedServiceProtocols: [1],
+      maxUploadBytes: 1,
+      opkgTimeoutMs: 1,
+    });
+    const listPlugins = vi.fn().mockResolvedValue([]);
+    const services = {...createHostServices(), toast, mgmtClient: {getRuntime, listPlugins} as never};
+
+    target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    component = mount(
+      DiagnosticsSettings,
+      {target, context: createHostServicesContext(services), props: {active: false}},
+    );
+
+    flushSync();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(target.querySelector('.mndw-plugin-diagnostics')).toBeNull();
+    expect(getRuntime).not.toHaveBeenCalled();
+    expect(listPlugins).not.toHaveBeenCalled();
+
+    await unmount(component);
+
+    component = mount(
+      DiagnosticsSettings,
+      {target, context: createHostServicesContext(services), props: {active: true}},
+    );
+
+    flushSync();
+
+    await vi.waitFor(() => expect(target.querySelector('.mndw-backend-status')).not.toBeNull());
+    expect(target.querySelector('.mndw-plugin-diagnostics [slot="title"]')?.textContent).toBe('Plugin backend status');
+    expect(getRuntime).toHaveBeenCalledOnce();
+    expect(listPlugins).toHaveBeenCalledOnce();
   });
 });

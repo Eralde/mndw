@@ -49,6 +49,18 @@ describe('<mndw-radio>', () => {
     expect(cssText).toContain('width: var(--_mndw-radio-indicator-size, 1.125rem)');
   });
 
+  it('leaves the label text selectable, also while disabled, but not the circle', () => {
+    const cssText = MndwRadio.styles.cssText;
+    const hostRule = /:host\s*\{([^}]*)\}/u.exec(cssText)?.[1] ?? '';
+    const circleRule = /\[part='circle'\]\s*\{([^}]*)\}/u.exec(cssText)?.[1] ?? '';
+
+    expect(hostRule).not.toContain('user-select');
+    expect(hostRule).toContain('cursor: pointer;');
+    expect(circleRule).toContain('user-select: none;');
+    // The host takes no pointer while disabled and the label inherits that through the slot: it asks for it back.
+    expect(cssText).toMatch(/:host\(\[aria-disabled='true'\]\) \[part='label'\]\s*\{[^}]*pointer-events: auto;/u);
+  });
+
   it('uses the checkbox disabled look for its own and group-written disabled state', () => {
     const cssText = MndwRadio.styles.cssText;
 

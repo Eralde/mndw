@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
+import {clearSelection, pointerClick, pointerDown, selectText} from '../forms/selection-click.test-support.js';
 import {defineComponents, mount as mountComponent, press, reparentElement, settle} from '../testing/index.js';
 import {MNDW_RADIO_GROUP_TAG, MndwRadioGroup} from './radio-group.js';
 import {MNDW_RADIO_TAG, MndwRadio} from './radio.js';
@@ -152,6 +153,30 @@ describe('<mndw-radio-group> activation', () => {
     expect(checkedStates(element)).toEqual(['false', 'true', 'false']);
     expect(changes).toHaveBeenCalledTimes(1);
     expect(seen).toEqual(['input', 'change']);
+  });
+
+  it('does not select on the click that ends a drag over a label, and selects on the next plain click', async () => {
+    const element = await mount(THREE_RADIOS);
+    const changes = vi.fn();
+    const week = radios(element)[1];
+
+    element.addEventListener('change', changes);
+
+    pointerDown(week, 10, 10);
+    selectText(week.firstChild as Text, 0, 2);
+    pointerClick(week, 60, 10);
+    await element.updateComplete;
+
+    expect(element.value).toBe('');
+    expect(changes).not.toHaveBeenCalled();
+
+    clearSelection();
+    pointerDown(week, 10, 10);
+    pointerClick(week, 10, 10);
+    await element.updateComplete;
+
+    expect(element.value).toBe('week');
+    expect(changes).toHaveBeenCalledTimes(1);
   });
 
   it('does not dispatch prefixed value events', async () => {

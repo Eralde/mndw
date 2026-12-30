@@ -2,6 +2,7 @@ import {LitElement, type PropertyDeclarations, type PropertyValues, type Templat
 import {type MndwLabelSource, dispatchLabelChange} from '../field/field.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
 import {FormAssociatedController} from '../forms/form-associated.js';
+import {SelectionClickGuard} from '../forms/selection-click.js';
 import {InvalidAnnouncement} from '../forms/invalid-announcement.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
@@ -92,6 +93,7 @@ export class MndwRadioGroup extends LitElement {
       },
     },
   );
+  private readonly selectionGuard = new SelectionClickGuard(this);
   private owned: MndwRadio[] = [];
   private ownsAriaLabel = false;
   private ownedAriaLabel: string | null = null;
@@ -271,10 +273,10 @@ export class MndwRadioGroup extends LitElement {
     this.requestUpdate();
   };
 
-  private readonly onClick = (event: Event): void => {
+  private readonly onClick = (event: MouseEvent): void => {
     const radio = this.radioFrom(event.target);
 
-    if (!radio || this.isRadioDisabled(radio)) {
+    if (!radio || this.isRadioDisabled(radio) || this.selectionGuard.endsSelection(event, radio)) {
       return;
     }
 

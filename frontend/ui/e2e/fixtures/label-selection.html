@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Label selection fixture</title>
+    <style>
+      body {
+        display: grid;
+        gap: 16px;
+        justify-items: start;
+        padding: 24px;
+        font-family: system-ui, sans-serif;
+        color: var(--mndw-text);
+        background: var(--mndw-bg);
+      }
+    </style>
+  </head>
+  <body>
+    <p id="other">Text of the page that has nothing to do with the controls.</p>
+    <mndw-switch id="switch">Guest network for visitors</mndw-switch>
+    <mndw-switch id="switch-disabled" disabled>Guest network for visitors</mndw-switch>
+    <mndw-checkbox id="checkbox">Send anonymous usage reports</mndw-checkbox>
+    <mndw-checkbox id="checkbox-disabled" disabled>Send anonymous usage reports</mndw-checkbox>
+    <mndw-radio-group id="radios" label="Interval" value="a">
+      <mndw-radio id="radio-a" value="a">Every five minutes</mndw-radio>
+      <mndw-radio id="radio-b" value="b">Every fifteen minutes</mndw-radio>
+    </mndw-radio-group>
+    <mndw-radio-group id="radios-disabled" label="Interval" value="a" disabled>
+      <mndw-radio id="radio-disabled-a" value="a">Every five minutes</mndw-radio>
+      <mndw-radio id="radio-disabled-b" value="b">Every fifteen minutes</mndw-radio>
+    </mndw-radio-group>
+    <script type="module" src="./label-selection.ts"></script>
+  </body>
+</html>

@@ -25,6 +25,8 @@ A part with nothing in it is left out.
 - The Clients card: click a client's row to change its name, fixed IP address, internet access, traffic priority and
   speed limit. Access and the speed limit can follow a schedule, and download and upload can have different limits. The
   dialog asks before it removes a name, and says when the device refused the change, did not save it or did not answer.
+- You can select and copy the text next to a switch, a checkbox and a radio button. Selecting it does not change the
+  setting.
 - The Ports card no longer lists a device cabled to an extender under the device's own port with the same number. Two
   devices with the same name on one port are now both listed.
 - The event log uses plain words: "Internet connection is up" instead of "WAN connected", the names of plugins instead
@@ -184,6 +186,8 @@ A part with nothing in it is left out.
 
 ### For plugin authors
 
+- A drag over the label of `mndw-switch`, `mndw-checkbox` or `mndw-radio` selects its text and changes nothing. A click
+  and a double click work as before.
 - **Breaking:** a script that approves or denies a new plugin through mndwd must send the digest of its file: `POST
   /api/mgmt/approve` and `/api/mgmt/deny` take `{"name", "install"}`, where `install` is the `installDigest` from the
   answer of the upload or from the plugin list. Without it the answer is 409.

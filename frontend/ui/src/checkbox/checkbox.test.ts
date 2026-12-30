@@ -2,6 +2,7 @@
 import {afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_FIELD_TAG, MNDW_LABEL_CHANGE_EVENT, MndwField} from '../field/field.js';
 import {MndwBeforeChangeEvent} from '../forms/before-change.js';
+import {clearSelection, pointerClick, pointerDown, selectText} from '../forms/selection-click.test-support.js';
 import {defineComponents, mount, reparentElement, settle} from '../testing/index.js';
 import {MNDW_CHECKBOX_TAG, MndwCheckbox} from './checkbox.js';
 import {MNDW_ICON_TAG, MndwIcon} from '../icon/icon.js';
@@ -189,6 +190,44 @@ describe('<mndw-checkbox>', () => {
     expect(cssText).toContain('cursor: pointer');
     expect(cssText).toContain(':host([disabled]) [part=\'label\']');
     expect(cssText).toContain('cursor: not-allowed');
+  });
+
+  it('leaves the label text selectable, but not the box or the asterisk', () => {
+    const cssText = MndwCheckbox.styles.cssText;
+    const hostRule = /:host\s*\{([^}]*)\}/u.exec(cssText)?.[1] ?? '';
+    const boxRule = /\[part='box'\]\s*\{([^}]*)\}/u.exec(cssText)?.[1] ?? '';
+    const requiredRule = /\[part='required'\]\s*\{([^}]*)\}/u.exec(cssText)?.[1] ?? '';
+
+    expect(hostRule).not.toContain('user-select');
+    expect(hostRule).toContain('cursor: pointer;');
+    expect(boxRule).toContain('user-select: none;');
+    expect(requiredRule).toContain('user-select: none;');
+  });
+
+  it('does not toggle on the click that ends a drag over its label, and toggles on the next plain click', async () => {
+    const element = await mount('<mndw-checkbox>Guest network</mndw-checkbox>', MNDW_CHECKBOX_TAG);
+    const beforeChange = vi.fn();
+    const changes = vi.fn();
+
+    element.addEventListener('mndwbeforechange', beforeChange);
+    element.addEventListener('change', changes);
+
+    pointerDown(element, 10, 10);
+    selectText(element.firstChild as Text, 0, 5);
+    pointerClick(element, 60, 10);
+    await element.updateComplete;
+
+    expect(element.checked).toBe(false);
+    expect(beforeChange).not.toHaveBeenCalled();
+    expect(changes).not.toHaveBeenCalled();
+
+    clearSelection();
+    pointerDown(element, 10, 10);
+    pointerClick(element, 10, 10);
+    await element.updateComplete;
+
+    expect(element.checked).toBe(true);
+    expect(changes).toHaveBeenCalledTimes(1);
   });
 
   it('toggles on click and emits native change', async () => {

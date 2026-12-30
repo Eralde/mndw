@@ -4,6 +4,7 @@ import {FormAssociatedController, FormLabelController} from '../forms/form-assoc
 import {dispatchBeforeChange} from '../forms/before-change.js';
 import {InvalidAnnouncement} from '../forms/invalid-announcement.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
+import {SelectionClickGuard} from '../forms/selection-click.js';
 import {getMndwUiText} from '../i18n.js';
 import {LocaleController} from '../locale-controller.js';
 import {type MndwControlSize, accentHover, focusRing, hostTypography, surfaceHover} from '../styles/base.js';
@@ -39,7 +40,6 @@ export class MndwCheckbox extends LitElement {
         gap: var(--mndw-space-2);
         color: var(--mndw-text);
         cursor: pointer;
-        user-select: none;
       }
 
       :host([size='sm']) {
@@ -60,6 +60,7 @@ export class MndwCheckbox extends LitElement {
 
       [part='required'] {
         color: var(--mndw-danger);
+        user-select: none;
       }
 
       :host([disabled]) [part='label'] {
@@ -77,6 +78,7 @@ export class MndwCheckbox extends LitElement {
         background: var(--mndw-surface);
         color: var(--mndw-accent-contrast);
         flex: 0 0 auto;
+        user-select: none;
       }
 
       :host([checked]) [part='box'],
@@ -161,6 +163,7 @@ export class MndwCheckbox extends LitElement {
     },
   );
   private readonly labelController = new FormLabelController(this);
+  private readonly selectionGuard = new SelectionClickGuard(this);
   private readonly labelObserver: MutationObserver;
   private labelSlot: HTMLSlotElement | null = null;
   private readonly localeController = new LocaleController(this);
@@ -300,10 +303,14 @@ export class MndwCheckbox extends LitElement {
     dispatchLabelChange(this);
   };
 
-  private readonly handleClick = (event: Event): void => {
+  private readonly handleClick = (event: MouseEvent): void => {
     if (this.formState.effectiveDisabled) {
       event.preventDefault();
 
+      return;
+    }
+
+    if (this.selectionGuard.endsSelection(event, this)) {
       return;
     }
 

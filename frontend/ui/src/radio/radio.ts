@@ -25,7 +25,6 @@ export class MndwRadio extends LitElement {
       gap: var(--_mndw-radio-label-gap, var(--mndw-space-2));
       color: var(--mndw-text);
       cursor: pointer;
-      user-select: none;
     }
 
     :host([disabled]),
@@ -43,9 +42,12 @@ export class MndwRadio extends LitElement {
       cursor: pointer;
     }
 
+    /* The host takes no pointer while disabled and the slot passes that on to the label text; asking for it back
+       keeps the text selectable. */
     :host([disabled]) [part='label'],
     :host([aria-disabled='true']) [part='label'] {
       cursor: not-allowed;
+      pointer-events: auto;
     }
 
     [part='circle'] {
@@ -58,6 +60,7 @@ export class MndwRadio extends LitElement {
       border-radius: 50%;
       background: var(--mndw-surface);
       flex: 0 0 auto;
+      user-select: none;
     }
 
     :host([aria-checked='true']) [part='circle'] {

@@ -2,6 +2,7 @@ import {LitElement, type PropertyDeclarations, type TemplateResult, css, html} f
 import {FormAssociatedController, FormLabelController} from '../forms/form-associated.js';
 import {dispatchBeforeChange} from '../forms/before-change.js';
 import {dispatchNativeCommit} from '../forms/native-events.js';
+import {SelectionClickGuard} from '../forms/selection-click.js';
 import {
   type MndwControlSize,
   accentHover,
@@ -47,7 +48,6 @@ export class MndwSwitch extends LitElement {
       align-items: center;
       color: var(--mndw-text);
       cursor: pointer;
-      user-select: none;
     }
 
     :host([size='sm']) {
@@ -58,6 +58,11 @@ export class MndwSwitch extends LitElement {
     }
 
     ${touchTarget(':host', 'after')}
+
+    /* Behind the label: an overlay above the text would take the pointer of a drag over it, and the text could not be selected. */
+    :host::after {
+      z-index: -1;
+    }
 
     :host([disabled]) {
       color: var(--mndw-text-muted);
@@ -81,6 +86,7 @@ export class MndwSwitch extends LitElement {
       border-radius: var(--_mndw-switch-h);
       background: var(--mndw-surface);
       box-sizing: border-box;
+      user-select: none;
       transition: background var(--mndw-duration-fast) var(--mndw-easing);
     }
 
@@ -135,6 +141,7 @@ export class MndwSwitch extends LitElement {
     },
   );
   private readonly labelController = new FormLabelController(this);
+  private readonly selectionGuard = new SelectionClickGuard(this);
 
   constructor() {
     super();
@@ -215,10 +222,14 @@ export class MndwSwitch extends LitElement {
     }
   }
 
-  private readonly onClick = (event: Event): void => {
+  private readonly onClick = (event: MouseEvent): void => {
     if (this.formState.effectiveDisabled) {
       event.preventDefault();
 
+      return;
+    }
+
+    if (this.selectionGuard.endsSelection(event, this)) {
       return;
     }
 

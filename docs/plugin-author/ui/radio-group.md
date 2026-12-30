@@ -64,7 +64,8 @@ The group writes `role="radiogroup"`; each radio receives `role="radio"`, `aria-
 roving `tabindex`. These attributes are removed from a radio when it leaves the group. The checked radio is the tab
 stop, or the first enabled radio if none is checked; the host itself stays outside the Tab order. Arrow keys move
 focus and select with wraparound, and skip disabled radios: Down or Right moves forward and Up or Left moves
-backward in both orientations. Space and a click select the focused radio. A disabled group or radio never selects and
+backward in both orientations. Space and a click select the focused radio. A drag over a radio's text selects the text
+and chooses nothing; the text of a disabled radio can be selected too. A disabled group or radio never selects and
 never takes focus.
 
 `FormData` submits the selected radio's `value` under `name`, and omits the group while no radio matches. Reset

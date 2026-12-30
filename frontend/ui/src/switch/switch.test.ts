@@ -2,6 +2,7 @@
 import {afterEach, beforeAll, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MNDW_FIELD_TAG, MndwField} from '../field/field.js';
 import {MndwBeforeChangeEvent} from '../forms/before-change.js';
+import {clearSelection, pointerClick, pointerDown, selectText} from '../forms/selection-click.test-support.js';
 import {defineComponents, mount, press, settle} from '../testing/index.js';
 import {MNDW_SWITCH_TAG, MndwSwitch} from './switch.js';
 
@@ -226,6 +227,45 @@ describe('<mndw-switch> interaction', () => {
     expect(changes).not.toHaveBeenCalled();
     expect(element.getAttribute('aria-disabled')).toBe('true');
     expect(element.tabIndex).toBe(-1);
+  });
+
+  it('does not toggle on the click that ends a drag over its label, and toggles on the next plain click', async () => {
+    const element = await mount('<mndw-switch>Guest network</mndw-switch>', MNDW_SWITCH_TAG);
+    const beforeChange = vi.fn();
+    const changes = vi.fn();
+
+    element.addEventListener('mndwbeforechange', beforeChange);
+    element.addEventListener('change', changes);
+
+    pointerDown(element, 10, 10);
+    selectText(element.firstChild as Text, 0, 5);
+    pointerClick(element, 60, 10);
+    await element.updateComplete;
+
+    expect(element.checked).toBe(false);
+    expect(beforeChange).not.toHaveBeenCalled();
+    expect(changes).not.toHaveBeenCalled();
+
+    clearSelection();
+    pointerDown(element, 10, 10);
+    pointerClick(element, 10, 10);
+    await element.updateComplete;
+
+    expect(element.checked).toBe(true);
+    expect(changes).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the label text selectable and keeps the pointer cursor', () => {
+    const cssText = MndwSwitch.styles.cssText;
+    const hostRule = /:host\s*\{([^}]*)\}/u.exec(cssText)?.[1] ?? '';
+    const trackRule = /\[part='track'\]\s*\{([^}]*)\}/u.exec(cssText)?.[1] ?? '';
+    const overlayRule = [...cssText.matchAll(/:host::after\s*\{([^}]*)\}/gu)].at(-1)?.[1] ?? '';
+
+    expect(hostRule).not.toContain('user-select');
+    expect(hostRule).toContain('cursor: pointer;');
+    expect(trackRule).toContain('user-select: none;');
+    // The tap area is painted above the label unless it is sent behind it, and the pointer then never reaches the text.
+    expect(overlayRule.trim()).toBe('z-index: -1;');
   });
 
   it('does not toggle while an ancestor fieldset is disabled', async () => {

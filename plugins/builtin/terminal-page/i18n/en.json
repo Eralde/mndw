@@ -1,15 +1,15 @@
 {
-  "manifest": {"label": "Terminal", "description": "Open a router shell or Entware terminal session."},
+  "manifest": {"label": "Terminal", "description": "Open a device shell or Entware terminal session."},
   "title": "Terminal",
   "action": {
-    "router-cli": "Router CLI",
+    "router-cli": "Device CLI",
     "entware-shell": "Entware shell",
     "retry": "Retry",
     "reconnect": "Reconnect",
     "disconnect": "Disconnect"
   },
   "hint": {
-    "console-choice": "Choose where to work: Router CLI runs commands for the router itself, Entware shell opens a Linux shell for the packages you installed."
+    "console-choice": "Choose where to work: Device CLI runs commands for the device itself, Entware shell opens a Linux shell for the packages you installed."
   },
   "status": {
     "starting": "Starting terminal…",
@@ -20,7 +20,7 @@
   },
   "error": {
     "start-failed": "Failed to start terminal service",
-    "ttyd-not-installed": "The terminal needs the ttyd package, which is not installed. Install it on the router:",
+    "ttyd-not-installed": "The terminal needs the ttyd package, which is not installed. Install it on the device:",
     "ttyd-start-failed": "The terminal service could not be started.",
     "ttyd-unavailable": "The terminal service is unavailable on this device.",
     "connect-timeout": "Terminal did not connect within {seconds} seconds",

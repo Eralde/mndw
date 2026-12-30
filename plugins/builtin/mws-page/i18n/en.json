@@ -104,10 +104,10 @@
           "body": "Grant the plugin the required capability in settings."
         },
         "controller-token": {
-          "body": "Turn on background router access in settings."
+          "body": "Turn on background device access in settings."
         },
         "combined": {
-          "body": "Grant the plugin the required capability and turn on background router access in settings."
+          "body": "Grant the plugin the required capability and turn on background device access in settings."
         },
         "generic": {
           "body": "Complete extra-feature setup in settings."

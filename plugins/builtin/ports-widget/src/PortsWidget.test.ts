@@ -1872,7 +1872,7 @@ it('shows the empty message without polling when the router has no port inventor
   const harness = await createHarness({switchports: inventory({list: [], layout: []})});
 
   try {
-    expect(harness.target.textContent).toContain('Port layout is not available for this router');
+    expect(harness.target.textContent).toContain('Port layout is not available for this device');
     expect(harness.target.querySelectorAll('[data-port-id]')).toHaveLength(0);
     expect(harness.batches).toHaveLength(0);
     expect(harness.fixture.interfaces.refreshCalls).toEqual([]);

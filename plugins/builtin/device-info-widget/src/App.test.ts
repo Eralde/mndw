@@ -235,12 +235,12 @@ afterEach(() => {
 });
 
 describe('App', () => {
-  it('uses background router access wording for extended-history setup in both locales', () => {
+  it('uses background device access wording for extended-history setup in both locales', () => {
     expect(enCatalog['session-required']).toBe(
-      'Turn on background router access in settings to view extended history.',
+      'Turn on background device access in settings to view extended history.',
     );
     expect(ruCatalog['session-required']).toBe(
-      'Чтобы просматривать расширенную историю, включите фоновый доступ к роутеру в настройках.',
+      'Чтобы просматривать расширенную историю, включите фоновый доступ к устройству в настройках.',
     );
   });
 
@@ -591,7 +591,7 @@ describe('App', () => {
     expect(notice?.textContent).toContain('Retry');
     expect(document.body.textContent).toContain('Keenetic Giga');
     expect(uptimeValue?.textContent).toContain('≈');
-    expect(uptimeValue?.getAttribute('title')).toBe('Estimated, not confirmed by the router');
+    expect(uptimeValue?.getAttribute('title')).toBe('Estimated, not confirmed by the device');
 
     expect(notice?.localName).toBe('mndw-status-notice');
 
@@ -1050,7 +1050,7 @@ describe('App', () => {
     await flushPromises();
 
     expect(host.querySelector('.telemetry-note')?.textContent)
-      .toContain('Turn on background router access in settings to collect telemetry.');
+      .toContain('Turn on background device access in settings to collect telemetry.');
     expect(host.querySelector('.telemetry-note a')?.getAttribute('href')).toBe('/settings/general');
 
     app.unmount();

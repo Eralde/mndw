@@ -106,8 +106,8 @@ afterEach(() => {
 
 describe('LoginPage', () => {
   it.each([
-    {locale: 'en', hint: 'Use the router\'s administrator username and password.'},
-    {locale: 'ru', hint: 'Используйте логин и пароль администратора роутера.'},
+    {locale: 'en', hint: 'Use the device\'s administrator username and password.'},
+    {locale: 'ru', hint: 'Используйте логин и пароль администратора устройства.'},
   ])('shows the router credential hint in $locale', ({locale, hint}) => {
     appState.locale = locale;
 

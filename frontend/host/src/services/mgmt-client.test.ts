@@ -644,14 +644,14 @@ describe('mgmt-client', () => {
         'The plugin exceeds the 10 MiB upload limit.',
       );
       expect(friendlyMessage(new MgmtError('x', 'RCI_SOCKET_START_FAILED'))).toBe(
-        'Background router access could not start. Try again.',
+        'Background device access could not start. Try again.',
       );
 
       locale = 'ru';
 
       expect(friendlyMessage(new MgmtError('x', 'UPLOAD_TOO_LARGE'))).toBe('Плагин превышает лимит загрузки 10 МБ.');
       expect(friendlyMessage(new MgmtError('x', 'RCI_SOCKET_START_FAILED'))).toBe(
-        'Не удалось запустить фоновый доступ к роутеру. Повторите попытку.',
+        'Не удалось запустить фоновый доступ к устройству. Повторите попытку.',
       );
 
       locale = 'en';

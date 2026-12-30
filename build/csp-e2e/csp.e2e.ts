@@ -415,7 +415,7 @@ test('4. chart, settings, MWS, terminal, DNS and log actions load without CSP vi
     .click();
   await expect(traffic.getByRole('img').first()).toBeVisible();
 
-  // The device has no telemetry in this setup (background router access needs a real controller token), so the
+  // The device has no telemetry in this setup (background device access needs a real controller token), so the
   // temperature widget can only show its frame: the chart itself is never reached here.
   const temperature = await openWidget(page, 'Temperature');
 
@@ -431,7 +431,7 @@ test('4. chart, settings, MWS, terminal, DNS and log actions load without CSP vi
   await openTileSettings(page, traffic);
 
   // The terminal backend starts `/opt/bin/ttyd` (the path is fixed, a plugin child gets no override) and the Entware
-  // console runs `/opt/bin/sh`; the Router CLI needs the router's `ndmc`. CI links both. On a machine without ttyd
+  // console runs `/opt/bin/sh`; the Device CLI needs the device's `ndmc`. CI links both. On a machine without ttyd
   // the step cannot run, and the test says so instead of passing silently.
   if (existsSync(TTYD_BIN)) {
     await page.goto(new URL('/terminal', NDW2_BASE_URL).href);
@@ -470,7 +470,7 @@ test('4. chart, settings, MWS, terminal, DNS and log actions load without CSP vi
 
   expect(eventLog.suggestedFilename()).toMatch(/^mndw-events-.*\.json$/);
 
-  // The MWS backend runs only with background router access on and the write grant given to the plugin.
+  // The MWS backend runs only with background device access on and the write grant given to the plugin.
   const csrf = {'X-Mndw-Csrf': '1'};
   const enabled = await page.request.put(
     new URL('/api/mndw/rci-session/enabled', NDW2_BASE_URL).href,

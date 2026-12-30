@@ -515,7 +515,7 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     await vi.waitFor(() =>
-      expect(target.querySelector('section[aria-label="Background router access"]')).not.toBeNull()
+      expect(target.querySelector('section[aria-label="Background device access"]')).not.toBeNull()
     );
 
     const headings = [...target.querySelectorAll('h2')].map((heading) => heading.textContent?.trim());
@@ -544,7 +544,7 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     await vi.waitFor(() =>
-      expect(target.querySelector('section[aria-label="Background router access"]')).not.toBeNull()
+      expect(target.querySelector('section[aria-label="Background device access"]')).not.toBeNull()
     );
     await vi.waitFor(() => expect(target.textContent).toContain('Controller and extender access'));
 
@@ -669,7 +669,7 @@ describe('SettingsPage', () => {
     control.dispatchEvent(new Event('change', {bubbles: true}));
 
     await vi.waitFor(() => {
-      expect(target.textContent).toContain('Background router access state unavailable');
+      expect(target.textContent).toContain('Background device access state unavailable');
       expect(toast.toasts[0]?.message).toBe('Device unreachable');
     });
 
@@ -691,7 +691,7 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     await vi.waitFor(() =>
-      expect(target.textContent).toContain('Firmware now requires a controller token for background router access.')
+      expect(target.textContent).toContain('Firmware now requires a controller token for background device access.')
     );
     expect(target.querySelector('#mndw-controller-token')).not.toBeNull();
 
@@ -705,7 +705,7 @@ describe('SettingsPage', () => {
 
     const component = mount(SettingsPage, {target});
 
-    await vi.waitFor(() => expect(target.textContent).toContain('Background router access state unavailable'));
+    await vi.waitFor(() => expect(target.textContent).toContain('Background device access state unavailable'));
     expect(target.querySelector('#mndw-persistent-rci-enabled')).toBeNull();
 
     void unmount(component);
@@ -720,13 +720,13 @@ describe('SettingsPage', () => {
 
     const component = mount(SettingsPage, {target});
 
-    await vi.waitFor(() => expect(target.textContent).toContain('Background router access state unavailable'));
+    await vi.waitFor(() => expect(target.textContent).toContain('Background device access state unavailable'));
     expect(target.querySelector('#mndw-persistent-rci-enabled')).toBeNull();
 
     void unmount(component);
   });
 
-  it('shows telemetry section when background router access is enabled', async () => {
+  it('shows telemetry section when background device access is enabled', async () => {
     getCapability.mockResolvedValueOnce({
       store: {state: 'empty'},
       controller: {support: 'supported', auth: 'none', enabled: true},

@@ -458,7 +458,7 @@ func (p *LogPoller) Run(ctx context.Context) {
 				p.onSessionUnavailable()
 			}
 
-			p.logger.Info("event log poller waiting for background router access")
+			p.logger.Info("event log poller waiting for background device access")
 
 			waiting = true
 		}

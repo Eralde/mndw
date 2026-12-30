@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "widget",
   "label": "Ports",
-  "description": "See the router's ports, their link state and live traffic.",
+  "description": "See the device's ports, their link state and live traffic.",
   "entry": "index.js",
   "icon": "assets/icon.svg",
   "size": {"w": 4, "h": 4, "minW": 3, "minH": 2},

@@ -27,7 +27,7 @@ type telemetrySettingsDTO struct {
 	Enabled bool `json:"enabled"`
 }
 
-const telemetrySessionLossDetail = "disabled: background router access removed"
+const telemetrySessionLossDetail = "disabled: background device access removed"
 
 func (h *telemetryAPI) register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/mgmt/telemetry", h.handleTelemetryGet)
@@ -94,7 +94,7 @@ func (h *telemetryAPI) transition(enabled bool, detail string) *httpx.APIError {
 	defer h.mu.Unlock()
 
 	if enabled && (h.session == nil || !h.session.SessionPresent()) {
-		return httpx.NewError(http.StatusConflict, httpx.CodeConflict, "background router access is required for telemetry")
+		return httpx.NewError(http.StatusConflict, httpx.CodeConflict, "background device access is required for telemetry")
 	}
 
 	oldEnabled := h.store.Snapshot().Settings.BackgroundTelemetry
@@ -180,7 +180,7 @@ func (h *telemetryAPI) watchSessionLoss(ctx context.Context) {
 				}
 
 				if err := h.transition(false, telemetrySessionLossDetail); err != nil {
-					h.logger.Error("could not disable telemetry after background router access was removed", "error", err)
+					h.logger.Error("could not disable telemetry after background device access was removed", "error", err)
 				}
 			}
 		}

@@ -171,7 +171,7 @@ afterEach(async () => {
 });
 
 describe('GeneralSettings telemetry section', () => {
-  it('keeps telemetry visible and disabled until background router access is enabled', async () => {
+  it('keeps telemetry visible and disabled until background device access is enabled', async () => {
     let resolveCapability: (capability: PersistentRciCapability) => void = () => {};
 
     getCapability.mockReturnValueOnce(
@@ -190,13 +190,13 @@ describe('GeneralSettings telemetry section', () => {
 
     expect(routerAccessSection).not.toBeNull();
     await loading?.updateComplete;
-    expect(loading?.label).toContain('Loading background router access…');
+    expect(loading?.label).toContain('Loading background device access…');
     expect(telemetrySection).not.toBeNull();
 
     resolveCapability(disabledCapability);
     await vi.waitFor(() => expect(telemetrySwitch().disabled).toBe(true));
     expect(telemetrySection?.textContent).toContain(
-      'A background router access session is needed for telemetry.',
+      'A background device access session is needed for telemetry.',
     );
 
     const scrollIntoView = vi.fn();
@@ -472,7 +472,7 @@ describe('GeneralSettings telemetry section', () => {
     expect(target.querySelector('.mndw-alert[role="alert"]')).toBeNull();
   });
 
-  it('offers Retry when background router access cannot be loaded', async () => {
+  it('offers Retry when background device access cannot be loaded', async () => {
     getCapability.mockRejectedValueOnce(new Error('private failure detail'))
       .mockResolvedValueOnce(disabledCapability);
 
@@ -555,14 +555,14 @@ describe('GeneralSettings controller-token placeholder', () => {
     expect(tokenInput?.getAttribute('autocomplete')).toBe('one-time-code');
     expect(hintId).toBe('mndw-controller-token-hint');
     expect(target.querySelector(`#${hintId}`)?.textContent?.trim()).toBe(
-      'Create a token in the router\'s web interface on the Users & Access page, or in the router\'s command line.',
+      'Create a token in the device\'s web interface on the Users & Access page, or in the device\'s command line.',
     );
 
     await setLocale('ru');
     flushSync();
 
     expect(target.querySelector(`#${hintId}`)?.textContent?.trim()).toBe(
-      'Токен создаётся в веб-интерфейсе роутера на странице «Пользователи и доступ» или в командной строке роутера.',
+      'Токен создаётся в веб-интерфейсе устройства на странице «Пользователи и доступ» или в командной строке устройства.',
     );
   });
 
@@ -663,7 +663,7 @@ describe('GeneralSettings rejected controller token', () => {
 
     const alert = target.querySelector('.persistent-rci-invalid[role="alert"]');
 
-    expect(alert?.textContent).toContain('The router rejected the saved controller token');
+    expect(alert?.textContent).toContain('The device rejected the saved controller token');
     expect(target.querySelector('#mndw-controller-token')?.getAttribute('placeholder')).toBe(
       'Saved token was rejected',
     );
@@ -680,7 +680,7 @@ describe('GeneralSettings rejected controller token', () => {
         expect(target.querySelector('.persistent-rci-invalid')).not.toBeNull();
       });
 
-      expect(target.querySelector('.persistent-rci-invalid')?.textContent).toContain('Роутер отклонил');
+      expect(target.querySelector('.persistent-rci-invalid')?.textContent).toContain('Устройство отклонило');
       expect(target.querySelector('#mndw-controller-token')?.getAttribute('placeholder')).toBe(
         'Сохранённый токен отклонён',
       );
@@ -792,7 +792,7 @@ describe('GeneralSettings controller-test results', () => {
       {
         locale: 'en',
         result: 'unsupported-firmware',
-        expected: 'Update device firmware to enable background router access.',
+        expected: 'Update device firmware to enable background device access.',
         feedback: 'status',
       },
       {

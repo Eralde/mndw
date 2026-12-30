@@ -1,5 +1,5 @@
 {
-  "manifest": {"label": "System Log", "description": "Browse, filter, and download the router's system log."},
+  "manifest": {"label": "System Log", "description": "Browse, filter, and download the device's system log."},
   "title": "System log",
   "action": {
     "download": "Download log",
@@ -9,7 +9,7 @@
   "confirm": {
     "clear-log": {
       "title": "Clear system log",
-      "question": "Clear all records from the router system log?"
+      "question": "Clear all records from the device system log?"
     }
   },
   "status": {

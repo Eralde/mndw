@@ -2049,7 +2049,7 @@ func TestLogPollerWaitsForSessionMutationAndFallback(t *testing.T) {
 
 	go func() { poller.Run(ctx); close(done) }()
 
-	waitLogContaining(t, output.writes, "event log poller waiting for background router access")
+	waitLogContaining(t, output.writes, "event log poller waiting for background device access")
 	waitProcessCall(t, process.called, "start")
 
 	if got := len(process.callList()); got != 1 {
@@ -2081,7 +2081,7 @@ func TestLogPollerWaitsForSessionMutationAndFallback(t *testing.T) {
 
 	ticks <- time.Now()
 
-	waitLogContaining(t, output.writes, "event log poller waiting for background router access")
+	waitLogContaining(t, output.writes, "event log poller waiting for background device access")
 
 	present.Store(true)
 
@@ -2101,7 +2101,7 @@ func TestLogPollerWaitsForSessionMutationAndFallback(t *testing.T) {
 		t.Fatal("poller did not stop")
 	}
 
-	if got := strings.Count(output.String(), "event log poller waiting for background router access"); got != 2 {
+	if got := strings.Count(output.String(), "event log poller waiting for background device access"); got != 2 {
 		t.Fatalf("waiting info count = %d, want two idle periods: %s", got, output.String())
 	}
 

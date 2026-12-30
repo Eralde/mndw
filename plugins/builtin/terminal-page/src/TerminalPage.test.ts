@@ -61,8 +61,8 @@ function buttonVariant(button: HTMLElement & {variant?: string}): string | undef
 
 function changingI18n(): {i18n: PluginI18n; setLocale(locale: 'en' | 'ru'): void} {
   const messages = {
-    en: {'action.router-cli': 'Router CLI', 'action.entware-shell': 'Entware shell'},
-    ru: {'action.router-cli': 'CLI роутера', 'action.entware-shell': 'Оболочка Entware'},
+    en: {'action.router-cli': 'Device CLI', 'action.entware-shell': 'Entware shell'},
+    ru: {'action.router-cli': 'CLI устройства', 'action.entware-shell': 'Оболочка Entware'},
   };
   const i18n = createTestI18n(messages.en);
 
@@ -87,7 +87,7 @@ describe('TerminalPage (dev path)', () => {
 
     const labels = [...host.querySelectorAll('mndw-button')].map((b) => b.textContent ?? '');
 
-    expect(labels.some((t) => /router cli/i.test(t))).toBe(true);
+    expect(labels.some((t) => /device cli/i.test(t))).toBe(true);
     expect(labels.some((t) => /entware shell/i.test(t))).toBe(true);
 
     void unmount(app);
@@ -113,7 +113,7 @@ describe('TerminalPage (dev path)', () => {
     flushSync();
     expect(variants()).toEqual(['secondary', 'primary']);
 
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
     flushSync();
     expect(variants()).toEqual(['primary', 'secondary']);
 
@@ -131,7 +131,7 @@ describe('TerminalPage (dev path)', () => {
     const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
 
     await vi.waitFor(() => expect(host.querySelector('[role="alert"]')).not.toBeNull());
 
@@ -166,7 +166,7 @@ describe('TerminalPage (dev path)', () => {
     expect(hints[0]?.textContent?.trim()).toBe(enCatalog.hint['console-choice']);
     expect(enCatalog.hint['console-choice']).not.toBe('');
 
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
     flushSync();
     expect(host.querySelector('.console-hint')).toBeNull();
 
@@ -197,19 +197,19 @@ describe('TerminalPage (dev path)', () => {
     const app = mount(TerminalPage, {target: host, props: {backend, i18n: changing.i18n}});
 
     flushSync();
-    expect(host.textContent).toContain('Router CLI');
-    expect(host.querySelectorAll('mndw-button')[0]?.textContent).toContain('Router CLI');
+    expect(host.textContent).toContain('Device CLI');
+    expect(host.querySelectorAll('mndw-button')[0]?.textContent).toContain('Device CLI');
 
     changing.setLocale('ru');
     flushSync();
 
-    expect(host.querySelectorAll('mndw-button')[0]?.textContent).toContain('CLI роутера');
+    expect(host.querySelectorAll('mndw-button')[0]?.textContent).toContain('CLI устройства');
 
     void unmount(app);
     host.remove();
   });
 
-  it('sends the router console when Router CLI is clicked', async () => {
+  it('sends the router console when Device CLI is clicked', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
 
     const {backend, fetch} = notInstalledBackend();
@@ -220,7 +220,7 @@ describe('TerminalPage (dev path)', () => {
     const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
 
     await vi.waitFor(() =>
       expect(fetch).toHaveBeenCalledWith('spawn', expect.objectContaining({body: {console: 'router'}}))
@@ -240,11 +240,11 @@ describe('TerminalPage (dev path)', () => {
     const app = mount(TerminalPage, {target: host, props: {backend, i18n}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
 
     await vi.waitFor(() =>
       expect(host.textContent ?? '').toContain(
-        'The terminal needs the ttyd package, which is not installed. Install it on the router:',
+        'The terminal needs the ttyd package, which is not installed. Install it on the device:',
       )
     );
     expect(host.querySelector('code')?.textContent).toBe('opkg install ttyd');
@@ -252,7 +252,7 @@ describe('TerminalPage (dev path)', () => {
     i18n.setLocale('ru', ruCatalog);
     await vi.waitFor(() =>
       expect(host.textContent ?? '').toContain(
-        'Для терминала нужен пакет ttyd, а он не установлен. Установите его на роутере:',
+        'Для терминала нужен пакет ttyd, а он не установлен. Установите его на устройстве:',
       )
     );
     expect(host.querySelector('code')?.textContent).toBe('opkg install ttyd');
@@ -270,7 +270,7 @@ describe('TerminalPage (dev path)', () => {
     const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
 
     await vi.waitFor(() =>
       expect(host.querySelector('.terminal-error-log')?.textContent).toBe('lws: ERROR on binding')
@@ -292,7 +292,7 @@ describe('TerminalPage (dev path)', () => {
     const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
 
     await vi.waitFor(() => expect(host.textContent).toContain('The terminal service could not be started.'));
     expect(host.querySelector('.terminal-error-log')).toBeNull();
@@ -358,7 +358,7 @@ describe('TerminalPage (dev path)', () => {
       const app = mount(TerminalPage, {target: host, props: {backend, i18n: createTestI18n(enCatalog)}});
 
       flushSync();
-      clickButton(host, /router cli/i);
+      clickButton(host, /device cli/i);
 
       await vi.advanceTimersByTimeAsync(0);
 

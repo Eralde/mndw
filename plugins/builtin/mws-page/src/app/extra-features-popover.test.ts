@@ -220,19 +220,19 @@ describe('openExtraFeaturesPopover', () => {
     expect(layer.contentElement.textContent).toContain('extra-features.popover.blocked.combined.body');
   });
 
-  it('points controller-session blockers to background router access in both locales', () => {
+  it('points controller-session blockers to background device access in both locales', () => {
     const cases = [
       {
         catalog: enCatalog,
         capability: 'Grant the plugin the required capability in settings.',
-        controller: 'Turn on background router access in settings.',
-        combined: 'Grant the plugin the required capability and turn on background router access in settings.',
+        controller: 'Turn on background device access in settings.',
+        combined: 'Grant the plugin the required capability and turn on background device access in settings.',
       },
       {
         catalog: ruCatalog,
         capability: 'Выдайте плагину нужный доступ в настройках.',
-        controller: 'Включите фоновый доступ к роутеру в настройках.',
-        combined: 'Выдайте плагину нужный доступ и включите фоновый доступ к роутеру в настройках.',
+        controller: 'Включите фоновый доступ к устройству в настройках.',
+        combined: 'Выдайте плагину нужный доступ и включите фоновый доступ к устройству в настройках.',
       },
     ];
 

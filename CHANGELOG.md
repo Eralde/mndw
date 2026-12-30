@@ -30,11 +30,11 @@ A part with nothing in it is left out.
 - The event log uses plain words: "Internet connection is up" instead of "WAN connected", the names of plugins instead
   of their ids, and the reason a plugin stopped. It says how long an extender was away or that it restarted, when
   there is enough space on the storage again, and shows messages that plugins send.
-- The event log also shows when the device lost access to the internet and when it came back (needs Background router
+- The event log also shows when the device lost access to the internet and when it came back (needs Background device
   access), and when a client got or released its address. Drives and internet connections that the device describes
   only in part are no longer missing.
 - The event log shows a client that mndw has not seen on your network in the last 90 days ("New client", needs
-  Background router access; up to 5 minutes late). Clients that are registered on the device are never reported as
+  Background device access; up to 5 minutes late). Clients that are registered on the device are never reported as
   new.
 - The dialog that approves a plugin says that a plugin which receives events of the network also gets the names and
   addresses of clients.
@@ -158,6 +158,8 @@ A part with nothing in it is left out.
   to use the new version. Before, such a tab said nothing. Several updated plugins are listed in one notice, and the
   tab that made the update shows only its own prompt. The page of such a plugin, opened before the reload, shows the
   same request instead of running the old code with the new backend.
+- The dashboard and the built-in plugins say "device" instead of "router", because mndw also runs on devices that do not
+  work as a router. The setting "Background router access" is now "Background device access".
 - The menu no longer shows the warning "Page failed to load" next to a page that is still loading; only a page that did
   fail to load has it.
 - The Event logger says when the device itself restarted, when a plugin was updated and from which version, and when a
@@ -241,7 +243,7 @@ A part with nothing in it is left out.
   `net.dhcp_lease` now arrives, with the action `add` or `remove`; a renewal gives no event.
 - New topic `net.client_new`: a client mndw has not seen in the last 90 days, with `mac`, `random_mac` and, when the
   device tells them, `name`, `ip`, `link`, `band` and `node`. Never for a client that is registered on the device. It
-  needs Background router access and `events:net`. See the [lifecycle
+  needs Background device access and `events:net`. See the [lifecycle
   guide](https://eralde.github.io/mndw/guides/frontend-lifecycle) for when mndw only learns clients and sends nothing.
 - The background process of any plugin with a service backend can send a short message for people, for example "Backup
   failed: disk not found". It writes the message to its private event socket, and needs no permission for that. The

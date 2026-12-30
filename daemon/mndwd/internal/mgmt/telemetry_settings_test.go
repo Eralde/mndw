@@ -320,7 +320,7 @@ func verifyTelemetrySessionLoss(t *testing.T, initiallyPresent bool, mutate func
 		t.Fatalf("telemetry transition state=%t controller=%t calls=%v events=%#v audit=%#v", store.state.Settings.BackgroundTelemetry, controller.enabled, controller.calls, events.events, audit)
 	}
 
-	if audit[0].Action != "telemetry" || audit[0].Detail != "disabled: background router access removed" {
+	if audit[0].Action != "telemetry" || audit[0].Detail != "disabled: background device access removed" {
 		t.Fatalf("telemetry audit = %#v", audit[0])
 	}
 }

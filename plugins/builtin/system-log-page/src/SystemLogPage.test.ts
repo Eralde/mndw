@@ -363,7 +363,7 @@ describe('SystemLogPage lifecycle', () => {
     await vi.waitFor(() => expect(clearLog).toHaveBeenCalledTimes(1));
     expect(confirm).toHaveBeenCalledWith({
       title: 'Clear system log',
-      message: 'Clear all records from the router system log?',
+      message: 'Clear all records from the device system log?',
       confirmLabel: 'Clear log',
       danger: true,
     });

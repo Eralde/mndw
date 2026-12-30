@@ -26,7 +26,7 @@ describe('createInstance', () => {
 
     const labels = [...host.querySelectorAll('mndw-button')].map((b) => b.textContent ?? '');
 
-    expect(labels.some((t) => /router cli|entware shell/i.test(t))).toBe(true);
+    expect(labels.some((t) => /device cli|entware shell/i.test(t))).toBe(true);
     instance.unmount();
     host.remove();
   });

@@ -123,7 +123,7 @@ describe('TerminalPage disconnect reason', () => {
     const app = mount(TerminalPage, {target: host, props: {backend: client, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
 
     await vi.advanceTimersByTimeAsync(1000);
     flushSync();
@@ -215,7 +215,7 @@ describe('TerminalPage disconnect reason', () => {
     const app = mount(TerminalPage, {target: host, props: {backend: client, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
     await vi.advanceTimersByTimeAsync(0);
     await flushPromises();
 
@@ -261,7 +261,7 @@ describe('TerminalPage disconnect reason', () => {
     const app = mount(TerminalPage, {target: host, props: {backend: client, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
     await vi.advanceTimersByTimeAsync(0);
     await flushPromises();
     expect(host.textContent).toContain('Connecting…');
@@ -306,7 +306,7 @@ describe('TerminalPage disconnect reason', () => {
     const app = mount(TerminalPage, {target: host, props: {backend: client, i18n}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
     await vi.advanceTimersByTimeAsync(0);
     await flushPromises();
     expect(host.textContent).toContain('Connecting…');
@@ -341,7 +341,7 @@ describe('TerminalPage disconnect reason', () => {
     const app = mount(TerminalPage, {target: host, props: {backend: client, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
     await vi.advanceTimersByTimeAsync(0);
     await flushPromises();
     expect(host.textContent).toContain('Failed to start terminal service');
@@ -370,7 +370,7 @@ describe('TerminalPage disconnect reason', () => {
     const app = mount(TerminalPage, {target: host, props: {backend: client, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
     await vi.advanceTimersByTimeAsync(1000);
     await flushPromises();
     onDisconnect?.({code: 1006, reason: ''} as CloseEvent);
@@ -412,7 +412,7 @@ describe('TerminalPage disconnect reason', () => {
     const app = mount(TerminalPage, {target: host, props: {backend: client, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
     await vi.advanceTimersByTimeAsync(0);
     await flushPromises();
     expect(host.textContent).toContain('Connecting…');
@@ -450,7 +450,7 @@ describe('TerminalPage disconnect reason', () => {
     const app = mount(TerminalPage, {target: host, props: {backend: client, i18n: createTestI18n(enCatalog)}});
 
     flushSync();
-    clickButton(host, /router cli/i);
+    clickButton(host, /device cli/i);
     await flushPromises();
 
     expect(host.textContent).toContain('Starting terminal…');

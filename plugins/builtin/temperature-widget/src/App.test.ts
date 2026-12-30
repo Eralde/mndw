@@ -202,7 +202,7 @@ function mountApp(
       'telemetry-note.off-with-data': 'Telemetry collection is off. The chart shows data up to {time}.',
       'telemetry-note.off': 'Telemetry collection is off.',
       'telemetry-note.link': 'Turn it on in settings',
-      'telemetry-note.no-session': 'Turn on background router access in settings to collect telemetry.',
+      'telemetry-note.no-session': 'Turn on background device access in settings to collect telemetry.',
       'telemetry-note.session-link': 'Open settings',
     }),
     telemetry: {
@@ -787,7 +787,7 @@ describe('App', () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
 
     expect(host.querySelector('.telemetry-note')?.textContent).toContain(
-      'Turn on background router access in settings to collect telemetry.',
+      'Turn on background device access in settings to collect telemetry.',
     );
     expect(host.querySelector<HTMLAnchorElement>('.telemetry-note a')?.getAttribute('href')).toBe('/settings/general');
   });

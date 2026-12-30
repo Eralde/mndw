@@ -4,7 +4,7 @@
   "version": "0.1.1",
   "type": "page",
   "label": "System Log",
-  "description": "Browse, filter, and download the router's system log.",
+  "description": "Browse, filter, and download the device's system log.",
   "route": "/system-log",
   "entry": "index.js",
   "icon": "assets/icon.svg",

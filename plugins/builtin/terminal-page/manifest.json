@@ -6,7 +6,7 @@
   "frame": false,
   "route": "/terminal",
   "label": "Terminal",
-  "description": "Open a router shell or Entware terminal session.",
+  "description": "Open a device shell or Entware terminal session.",
   "entry": "index.js",
   "icon": "assets/icon.svg",
   "i18n": {"defaultLocale": "en", "locales": {"en": "i18n/en.json", "ru": "i18n/ru.json"}},

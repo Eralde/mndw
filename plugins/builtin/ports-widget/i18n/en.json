@@ -1,8 +1,8 @@
 {
-  "manifest": {"label": "Ports", "description": "See the router's ports, their link state and live traffic."},
+  "manifest": {"label": "Ports", "description": "See the device's ports, their link state and live traffic."},
   "title": "Ports",
-  "ports": "Router ports",
-  "empty": "Port layout is not available for this router",
+  "ports": "Device ports",
+  "empty": "Port layout is not available for this device",
   "stale": "Showing the last known state; the update failed",
   "link.up": "link up",
   "link.down": "link down",

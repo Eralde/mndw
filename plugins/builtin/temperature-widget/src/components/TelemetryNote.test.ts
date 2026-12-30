@@ -16,7 +16,7 @@ const mountNote = (
     'telemetry-note.off-with-data': 'Telemetry collection is off. The chart shows data up to {time}.',
     'telemetry-note.off': 'Telemetry collection is off.',
     'telemetry-note.link': 'Turn it on in settings',
-    'telemetry-note.no-session': 'Turn on background router access in settings to collect telemetry.',
+    'telemetry-note.no-session': 'Turn on background device access in settings to collect telemetry.',
     'telemetry-note.session-link': 'Open settings',
   },
 ): void => {
@@ -69,15 +69,15 @@ describe('TelemetryNote', () => {
     mountNote({sessionConfigured: false, lastPointTime: '08.11 09:42', href: '/settings/general'});
 
     expect(host.querySelector('p[role="status"]')?.textContent).toContain(
-      'Turn on background router access in settings to collect telemetry.',
+      'Turn on background device access in settings to collect telemetry.',
     );
     expect(host.querySelector('a')?.textContent).toBe('Open settings');
   });
 
   it.each([
-    ['English', enCatalog, 'Turn on background router access in settings to collect telemetry.'],
-    ['Russian', ruCatalog, 'Чтобы собирать телеметрию, включите фоновый доступ к роутеру в настройках.'],
-  ])('shows background router access guidance with the %s catalog', (_locale, catalog, expected) => {
+    ['English', enCatalog, 'Turn on background device access in settings to collect telemetry.'],
+    ['Russian', ruCatalog, 'Чтобы собирать телеметрию, включите фоновый доступ к устройству в настройках.'],
+  ])('shows background device access guidance with the %s catalog', (_locale, catalog, expected) => {
     mountNote({sessionConfigured: false}, catalog);
 
     expect(host.querySelector('p[role="status"]')?.textContent).toContain(expected);

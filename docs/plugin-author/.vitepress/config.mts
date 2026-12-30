@@ -127,6 +127,7 @@ export default defineConfig({
             {text: 'Asking before leaving a page', link: '/guides/leaving-a-page'},
             {text: 'Styling and UI', link: '/guides/styling-and-ui'},
             {text: 'RCI API', link: '/guides/rci-api'},
+            {text: 'History', link: '/guides/history'},
             {text: 'Network interfaces', link: '/guides/interfaces'},
             {text: 'Connection policies', link: '/guides/connection-policies'},
             {text: 'Clients', link: '/guides/clients'},

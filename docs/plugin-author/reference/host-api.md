@@ -587,8 +587,10 @@ A document holds at most 1 MiB. See the [settings example](#http-routes) above.
 
 ## History
 
-History records the series declared by the plugin's manifest. Add `"history": 1` to `backend.hostServices` and declare
-at least one series in top-level `history.series`. This manifest declares a gauge, an event stream, and a keyed counter:
+History records the series declared by the plugin's manifest. This section lists the Lua calls. The
+[History guide](/guides/history) says what history is for, how the page reads it, what the limits and errors mean and
+what the person can change. Add `"history": 1` to `backend.hostServices` and declare at least one series in top-level
+`history.series`. This manifest declares a gauge, an event stream, and a keyed counter:
 
 ```json
 {
@@ -628,7 +630,8 @@ at least one series in top-level `history.series`. This manifest declares a gaug
 }
 ```
 
-The supported sample steps are `1m`, `5m`, `1h`, `1d`, and `auto`. A sample must name every declared field. Use
+A series' `step` in the manifest is `1m` or `5m`. A query may ask for `1m`, `5m`, `1h`, `1d` or `auto`, and not for a
+step finer than the series. A sample must name every declared field. Use
 `mndw.json.null` for a gauge field with no value; Lua `nil` omits the field and the daemon refuses that sample.
 
 `mndw test-backend` runs this backend with a temporary file-backed history store. Its fake clock starts at the Unix epoch
@@ -648,7 +651,8 @@ message`. A gauge value of `mndw.json.null` means that field has no value for th
 The host uses the same history socket API as the device daemon, so series declarations, event types, field names, key
 rules, request rates, and store limits are checked there. A host that does not serve the declared service returns
 `unsupported`; a manifest with no history series returns `not_permitted` with a message naming that omission. When
-telemetry is off, history writes and reads return `not_permitted`; `status()` still works and reports `enabled = false`.
+Background telemetry is off, or the plugin is off, history writes and reads return `not_permitted`; `status()` still
+works and reports `enabled = false`.
 
 The host accepts at most 10 history calls per second and 60 events per minute per event series. A rate refusal returns
 `busy`; retry later. The daemon API permits queries of up to 200,000 bucket-key-field values. Lua answers also have a

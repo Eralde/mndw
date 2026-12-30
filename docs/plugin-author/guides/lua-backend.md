@@ -104,8 +104,8 @@ The template's manifest declares a `service` backend with the `embedded-lua` run
 - `command` is the script. It must end in `.lua`.
 - `routes` lists every route. The script registers a handler for each one; a route without a handler stops the
   plugin at start.
-- `hostServices` names the services the script calls, each with version 1: `"storage"`, `"rci"` and `"process"`.
-  Timers, logs, JSON and WebSockets need no entry. A call to a service that is not listed fails with
+- `hostServices` names the services the script calls, each with version 1: `"storage"`, `"rci"`, `"process"` and
+  `"history"`. Timers, logs, JSON and WebSockets need no entry. A call to a service that is not listed fails with
   `not_permitted`.
 - `args` (optional) is a list of strings that the script reads as `mndw.args`.
 
@@ -665,6 +665,45 @@ mndw.storage.write("settings.json", text)
 
 `read`, `write`, `remove` and `list` all wait. A name is a plain file name: letters, digits, `.`, `_`, `+` and `-`,
 starting with a letter or a digit, up to 128 characters. A write replaces the whole document at once.
+
+## History
+
+History records numbers and events over time, and the plugin's page reads them back. The
+[History guide](/guides/history) explains what it is for, how to declare the series and what the limits are. The
+manifest needs `"history": 1` in `hostServices` and a top-level `history.series`.
+
+`mndw.history` has five calls: `write_samples`, `write_event`, `query`, `events` and `status`. They all wait. Each one
+returns a value or `true`, and on failure `nil, code, message`. The [reference](/reference/host-api#history) lists
+the arguments and the codes. This function reads the last hour of the `wan` series of the guide and counts the minutes
+in which a probe failed:
+
+```lua
+-- In a handler or another task: history calls wait.
+local function minutes_down()
+  local now_ms = math.floor(mndw.time() * 1000)
+  local answer, code, message = mndw.history.query("wan", {
+    fromMs = now_ms - 3600000, toMs = now_ms, step = "1m", fields = {"up"},
+  })
+
+  if answer == nil then
+    return nil, code, message
+  end
+
+  local down = 0
+
+  for _, avg in ipairs(answer.keys[""].up.avg) do
+    -- A minute with no sample has mndw.json.null here, which is not a number.
+    if type(avg) == "number" and avg < 1 then
+      down = down + 1
+    end
+  end
+
+  return down
+end
+```
+
+A gauge field with no value is `mndw.json.null` when you write it and when you read it. It is not `nil`, and it is not
+`0`.
 
 ## RCI
 

@@ -37,7 +37,7 @@ run_tests() {
   fi
   common="$common $core_args"
 
-  for suite in core_protocol calls scopes streams timers process services; do
+  for suite in core_protocol calls scopes streams timers process services docs_history; do
     # Keep separate caches because Nim emits target-specific C and object files.
     # shellcheck disable=SC2086
     "$nim" c $common -d:mndwBackendTests --nimcache:"$tmp/cache-$target-$suite" \

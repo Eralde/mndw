@@ -154,6 +154,7 @@ proc runRows() {.async.} =
 
   await expectHttp("POST", "/storage-round-trip", "", 200,
     "1048576|true|true|not_found")
+  await expectHttp("POST", "/history-round-trip", "", 200, "2|1|0.5|down|true")
   let rciTestHostError = "unsupported|RCI is not available under the test host"
   await expectHttp("GET", "/rci-targets", "", 200, rciTestHostError)
   await expectHttp("POST", "/rci-request", "", 200, rciTestHostError)

@@ -94,23 +94,30 @@ A part with nothing in it is left out.
   out. Deleting a plugin together with its data now also removes its settings from the device.
 - Live updates come back by themselves after the connection to mndw drops, for example when mndw restarts or the
   device reboots. Before, an open page got no more live updates until it was reloaded.
-- Settings → General → Background telemetry shows how much space the history of plugins uses, in all and per plugin, and
-  lets you choose its size limit: 4, 8, 16 (the default), 32, 64, 128 or 256 MB. A choice is saved at once; a limit
-  below the used space asks first, because part of the history is then deleted. The history of a plugin you removed
-  and kept can be deleted from the same list.
-- Deleting a plugin that records history asks whether to delete that history too (it does by default). The approval and
-  update screens say how many series of history a plugin keeps, and an update that makes part of the recorded history
-  unreadable says so.
+- Plugins can keep a history on the device: numbers and events recorded over time, which their pages draw as charts.
+  It is recorded only while Settings → General → Background telemetry is on, and that is off until you turn it on.
+  The same place shows how much space the history of plugins uses, in all and per plugin, and lets you choose its
+  size limit: 4, 8, 16 (the default), 32, 64, 128 or 256 MB. A choice is saved at once; a limit below the used space
+  asks first, because part of the history is then deleted. If you delete a plugin but keep its history, you can delete
+  that history later from the same list.
+- Deleting a plugin that records history asks whether to delete that history too (it does by default). The approval
+  and update screens say how many series of history a plugin keeps, and an update that makes part of the recorded
+  history unreadable says so.
 
 ### For plugin authors
 
-- Lua backends can call `mndw.history.write_samples`, `mndw.history.write_event`, `mndw.history.query`,
-  `mndw.history.events` and `mndw.history.status` for their declared history series.
-- C and C++ backends can call `mndw_core_history_write_samples`, `mndw_core_history_write_event`,
-  `mndw_core_history_query`, `mndw_core_history_events` and `mndw_core_history_status`, or the matching `Plugin`
-  methods, for declared history series.
-- Nim backends can call `history().writeSamples`, `writeEvent`, `query`, `events` and `status` for declared history
-  series, with `JsonNode` samples and decoded JSON read answers.
+- Plugins can record history: declare `history.series` in the manifest (a gauge, a counter or an event series), write
+  from a backend and read it in the page with `ctx.history.query`, `ctx.history.events` and `ctx.history.status`.
+  `@mndw/sdk/testing` has a fake of `ctx.history`, and `mndw test-backend` serves history to hosted backends. A person
+  can turn history off, so a plugin must work with no data. An update that changes a series' fields, units or event
+  types hides what was recorded before, and a changed kind, step or `keyed` deletes it. See the
+  [History guide](https://eralde.github.io/mndw/guides/history).
+- Lua backends call `mndw.history.write_samples`, `mndw.history.write_event`, `mndw.history.query`,
+  `mndw.history.events` and `mndw.history.status`. C and C++ backends call `mndw_core_history_write_samples`,
+  `mndw_core_history_write_event`, `mndw_core_history_query`, `mndw_core_history_events` and
+  `mndw_core_history_status`, or the matching `Plugin` methods. Nim backends call `history().writeSamples`,
+  `writeEvent`, `query`, `events` and `status`, with `JsonNode` samples and decoded JSON read answers. Go and other
+  service backends use the socket in `MNDW_HISTORY_SOCKET`.
 - mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
   Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
   See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how

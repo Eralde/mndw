@@ -52,11 +52,22 @@ cat >"$tmp/manifest.json" <<'JSON'
   "entry": "index.js",
   "route": "/nim-host-rows",
   "capabilities": ["exec:hold"],
+  "history": {
+    "series": [
+      {
+        "id": "wan",
+        "kind": "gauge",
+        "step": "1m",
+        "fields": [{"name": "up"}, {"name": "rtt", "unit": "ms"}]
+      },
+      {"id": "outages", "kind": "event", "types": ["down", "up"]}
+    ]
+  },
   "backend": {
     "kind": "service",
     "protocolVersion": 1,
     "runtime": "native-guest",
-    "hostServices": {"process": 1, "rci": 1, "storage": 1},
+    "hostServices": {"history": 1, "process": 1, "rci": 1, "storage": 1},
     "command": "backend/guest",
     "routes": [
       {"id": "arm", "transport": "http", "method": "POST", "path": "arm"},
@@ -67,6 +78,7 @@ cat >"$tmp/manifest.json" <<'JSON'
       {"id": "process-state", "transport": "http", "method": "GET", "path": "process-state"},
       {"id": "storage-round-trip", "transport": "http", "method": "POST", "path": "storage-round-trip"},
       {"id": "storage-denied", "transport": "http", "method": "GET", "path": "storage-denied"},
+      {"id": "history-round-trip", "transport": "http", "method": "POST", "path": "history-round-trip"},
       {"id": "rci-targets", "transport": "http", "method": "GET", "path": "rci-targets"},
       {"id": "rci-request", "transport": "http", "method": "POST", "path": "rci-request"},
       {"id": "big", "transport": "websocket", "path": "big", "maxMessageBytes": 2097152},
@@ -129,7 +141,7 @@ else
   echo "host rows failed: test host exit status $host_status" >&2
   exit 1
 fi
-sed 's/"hostServices": {"process": 1, "rci": 1, "storage": 1}/"hostServices": {"process": 1, "rci": 1}/' \
+sed 's/"hostServices": {"history": 1, "process": 1, "rci": 1, "storage": 1}/"hostServices": {"history": 1, "process": 1, "rci": 1}/' \
   "$tmp/manifest.json" >"$tmp/no-storage-manifest.json"
 exec 3<>"$fifo"
 fifo_open=1
@@ -172,4 +184,4 @@ else
   echo "host rows failed: undeclared-service test host exit status $host_status" >&2
   exit 1
 fi
-echo "host rows passed: timers, storage limits and errors, RCI test-host errors, undeclared services, route limits, large messages, outbound ceiling, and connection process cancellation"
+echo "host rows passed: timers, storage limits and errors, history write, query and status, RCI test-host errors, undeclared services, route limits, large messages, outbound ceiling, and connection process cancellation"

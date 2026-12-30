@@ -89,12 +89,12 @@ func TestDeviceLogoutClosesTheEventSocketsOfThatSession(t *testing.T) {
 	bus.Publish(contractEvents.Event{
 		ID:      "01J5KZ00000000000000000001",
 		Ts:      time.Now().UnixMilli(),
-		Topic:   "net.dns_changed",
+		Topic:   "net.ip_changed",
 		Source:  contractEvents.SourceInternal,
 		Payload: []byte(`{}`),
 	})
 
-	if _, message, err := connection.Read(ctx); err != nil || !strings.Contains(string(message), "net.dns_changed") {
+	if _, message, err := connection.Read(ctx); err != nil || !strings.Contains(string(message), "net.ip_changed") {
 		t.Fatalf("socket before its own logout: message %s, error %v; want the event", message, err)
 	}
 

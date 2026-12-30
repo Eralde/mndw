@@ -42,7 +42,7 @@ func TestExtractDHCPLeaseAdd(t *testing.T) {
 
 	payload := extractedPayload[contractEvents.NetDhcpLeasePayload](t, result)
 
-	if payload.MAC != "AA:BB:CC:DD:EE:FF" || payload.IP != "192.168.1.42" || payload.Hostname != "iPhone" || payload.Action != "add" {
+	if payload.MAC != "AA:BB:CC:DD:EE:FF" || payload.IP != "192.168.1.42" || payload.Hostname == nil || *payload.Hostname != "iPhone" || payload.Action != "add" {
 		t.Fatalf("payload = %#v", payload)
 	}
 }
@@ -63,28 +63,8 @@ func TestExtractDHCPLeaseRejectsEmptyHostname(t *testing.T) {
 	}
 }
 
-func TestExtractDNSChanged(t *testing.T) {
-	// unverified: regex based on format extrapolation, not a captured sample; replace with capture when available.
-	record := testParsed("ndm", "Dns::Manager: static resolver list changed: 8.8.8.8, 1.1.1.1")
-	result := extractDNSChanged(record)
-
-	if result == nil {
-		t.Fatal("expected match")
-	}
-
-	if result.Topic != contractEvents.TopicNetDnsChanged {
-		t.Fatalf("topic = %s", result.Topic)
-	}
-
-	payload := extractedPayload[contractEvents.NetDnsChangedPayload](t, result)
-
-	if len(payload.Resolvers) != 2 || payload.Resolvers[0] != "8.8.8.8" || payload.Resolvers[1] != "1.1.1.1" {
-		t.Fatalf("resolvers = %#v", payload.Resolvers)
-	}
-}
-
 func TestExtractAuthLoginSuccess(t *testing.T) {
-	record := testParsed("ndm", `Core::Security::Authority: started a user session [admin#20(none) from http://{http/rci}@192.168.1.97:Home/ agent Chrome`)
+	record := testParsed("ndm", `Core::Security::Authority: started a user session [admin#20(password) from http://{http/rci}@192.168.1.97:Home/ agent Chrome`)
 	result := extractAuthLogin(record)
 
 	if result == nil {
@@ -102,6 +82,16 @@ func TestExtractAuthLoginSuccess(t *testing.T) {
 	}
 }
 
+func TestExtractAuthLoginSuppressesProgramSessions(t *testing.T) {
+	for _, method := range []string{"none", "NONE"} {
+		record := testParsed("ndm", `Core::Security::Authority: started a user session [admin#20(`+method+`) from http://{http/rci}@192.0.2.2:Home/ agent Chrome`)
+
+		if result := extractAuthLogin(record); result != nil {
+			t.Fatalf("method %q produced event %#v", method, result)
+		}
+	}
+}
+
 func TestExtractAuthLoginFailure(t *testing.T) {
 	record := testParsed("ndm", `Core::Security::Authority: authentication failed for user "admin" from 192.168.1.97`)
 	result := extractAuthLogin(record)
@@ -114,22 +104,6 @@ func TestExtractAuthLoginFailure(t *testing.T) {
 
 	if payload.User != "admin" || payload.IP != "192.168.1.97" || payload.Success != false {
 		t.Fatalf("payload = %#v", payload)
-	}
-}
-
-func TestExtractFirmwareAvailable(t *testing.T) {
-	// unverified: regex based on format extrapolation, not a captured sample; replace with capture when available.
-	record := testParsed("ndm", "Firmware::Manager: new firmware version 4.3.1 is available")
-	result := extractFirmwareAvailable(record)
-
-	if result == nil {
-		t.Fatal("expected match")
-	}
-
-	payload := extractedPayload[contractEvents.FirmwareAvailablePayload](t, result)
-
-	if result.Topic != contractEvents.TopicFirmwareAvailable || payload.Version != "4.3.1" {
-		t.Fatalf("result = %#v", result)
 	}
 }
 
@@ -393,7 +367,7 @@ func TestExtractWiFiClientIgnoresOtherMonitorLines(t *testing.T) {
 
 func TestDefaultExtractorsOrderFirstMatchWins(t *testing.T) {
 	extractors := DefaultExtractors()
-	record := testParsed("ndm", `Core::Security::Authority: started a user session [admin#20(none) from http://{http/rci}@192.168.1.97:Home/ agent Chrome`)
+	record := testParsed("ndm", `Core::Security::Authority: started a user session [admin#20(password) from http://{http/rci}@192.168.1.97:Home/ agent Chrome`)
 
 	var matched *ExtractedEvent
 
@@ -420,24 +394,10 @@ func TestDefaultExtractorsNormalizePayloads(t *testing.T) {
 	}{
 		{
 			name:     "auth",
-			record:   testParsed("ndm", `Core::Security::Authority: started a user session [admin#20(none) from http://{http/rci}@192.0.2.2:Home/ agent Chrome`),
+			record:   testParsed("ndm", `Core::Security::Authority: started a user session [admin#20(password) from http://{http/rci}@192.0.2.2:Home/ agent Chrome`),
 			topic:    contractEvents.TopicAuthLogin,
 			fixture:  "auth-login.json",
 			required: []string{"user", "ip", "success"},
-		},
-		{
-			name:     "firmware", // unverified: regex based on format extrapolation, not a captured sample
-			record:   testParsed("ndm", "Firmware::Manager: new firmware version 4.2.0 is available"),
-			topic:    contractEvents.TopicFirmwareAvailable,
-			fixture:  "firmware-available.json",
-			required: []string{"version"},
-		},
-		{
-			name:     "dns", // unverified: regex based on format extrapolation, not a captured sample
-			record:   testParsed("ndm", "Dns::Manager: static resolver list changed: 192.0.2.53"),
-			topic:    contractEvents.TopicNetDnsChanged,
-			fixture:  "net-dns-changed.json",
-			required: []string{"resolvers"},
 		},
 		{
 			name:     "dhcp",

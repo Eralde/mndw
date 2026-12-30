@@ -52,9 +52,7 @@
           },
           "required": [
             "interface",
-            "address",
-            "mask",
-            "gateway"
+            "address"
           ],
           "additionalProperties": false
         }
@@ -102,10 +100,83 @@
               "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+$"
             }
           },
-          "required": [
-            "interface"
-          ],
           "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "wan.internet_lost"
+        },
+        "source": {
+          "type": "string",
+          "const": "log"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": {}
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
+          "const": "wan.internet_restored"
+        },
+        "source": {
+          "type": "string",
+          "const": "log"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "down_ms": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            }
+          },
+          "additionalProperties": {}
         }
       },
       "required": [
@@ -227,54 +298,7 @@
           "required": [
             "mac",
             "ip",
-            "hostname",
             "action"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "id",
-        "ts",
-        "topic",
-        "source",
-        "payload"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
-        },
-        "ts": {
-          "type": "integer",
-          "minimum": -9007199254740991,
-          "maximum": 9007199254740991
-        },
-        "topic": {
-          "type": "string",
-          "const": "net.dns_changed"
-        },
-        "source": {
-          "type": "string",
-          "const": "log"
-        },
-        "payload": {
-          "type": "object",
-          "properties": {
-            "resolvers": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "minLength": 1
-              }
-            }
-          },
-          "required": [
-            "resolvers"
           ],
           "additionalProperties": false
         }
@@ -1039,8 +1063,6 @@
           },
           "required": [
             "device",
-            "model",
-            "vendor",
             "port"
           ],
           "additionalProperties": false
@@ -1140,8 +1162,6 @@
             }
           },
           "required": [
-            "fs_type",
-            "label",
             "directory"
           ],
           "additionalProperties": false
@@ -1189,7 +1209,6 @@
             }
           },
           "required": [
-            "label",
             "directory"
           ],
           "additionalProperties": false
@@ -1386,49 +1405,6 @@
             "user",
             "ip",
             "success"
-          ],
-          "additionalProperties": false
-        }
-      },
-      "required": [
-        "id",
-        "ts",
-        "topic",
-        "source",
-        "payload"
-      ],
-      "additionalProperties": false
-    },
-    {
-      "type": "object",
-      "properties": {
-        "id": {
-          "type": "string",
-          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
-        },
-        "ts": {
-          "type": "integer",
-          "minimum": -9007199254740991,
-          "maximum": 9007199254740991
-        },
-        "topic": {
-          "type": "string",
-          "const": "firmware.available"
-        },
-        "source": {
-          "type": "string",
-          "const": "log"
-        },
-        "payload": {
-          "type": "object",
-          "properties": {
-            "version": {
-              "type": "string",
-              "minLength": 1
-            }
-          },
-          "required": [
-            "version"
           ],
           "additionalProperties": false
         }

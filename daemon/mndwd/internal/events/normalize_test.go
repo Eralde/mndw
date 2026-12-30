@@ -60,6 +60,75 @@ func TestNormalizerMapsWanStartAndStop(t *testing.T) {
 	}
 }
 
+func TestNormalizerKeepsOptionalDeviceFieldsAbsent(t *testing.T) {
+	cases := []struct {
+		name        string
+		request     HookRequest
+		topic       contractEvents.Topic
+		absentField []string
+	}{
+		{
+			name: "WAN connection mask and gateway",
+			request: HookRequest{Hook: "wan.d", Action: "start", Payload: map[string]any{
+				"interface": "ppp0", "address": "192.0.2.1",
+			}},
+			topic:       contractEvents.TopicWanConnected,
+			absentField: []string{"mask", "gateway"},
+		},
+		{
+			name:        "WAN disconnect interface",
+			request:     HookRequest{Hook: "wan.d", Action: "stop", Payload: map[string]any{}},
+			topic:       contractEvents.TopicWanDisconnected,
+			absentField: []string{"interface", "label"},
+		},
+		{
+			name: "USB details",
+			request: HookRequest{Hook: "usb.d", Action: "start", Payload: map[string]any{
+				"usb_subsystem": "block", "usb_devname": "sda", "port": "usb1",
+			}},
+			topic:       contractEvents.TopicUSBAttached,
+			absentField: []string{"model", "vendor"},
+		},
+		{
+			name:        "filesystem type and label",
+			request:     HookRequest{Hook: "fs.d", Action: "start", Payload: map[string]any{"directory": "/opt"}},
+			topic:       contractEvents.TopicFsMounted,
+			absentField: []string{"fs_type", "label"},
+		},
+		{
+			name:        "filesystem unmount label",
+			request:     HookRequest{Hook: "fs.d", Action: "stop", Payload: map[string]any{"directory": "/opt"}},
+			topic:       contractEvents.TopicFsUnmounted,
+			absentField: []string{"label"},
+		},
+	}
+
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			event, err := fixedNormalizer().NormalizeHook(test.request)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if event.Topic != test.topic {
+				t.Fatalf("topic = %s; want %s", event.Topic, test.topic)
+			}
+
+			var payload map[string]any
+
+			if err := json.Unmarshal(event.Payload, &payload); err != nil {
+				t.Fatal(err)
+			}
+
+			for _, field := range test.absentField {
+				if _, present := payload[field]; present {
+					t.Errorf("payload field %q = %#v; want omitted", field, payload[field])
+				}
+			}
+		})
+	}
+}
+
 func TestNormalizerAddsCachedWANLabelWithoutWaitingForRefresh(t *testing.T) {
 	base := time.Date(2026, time.December, 26, 12, 0, 0, 0, time.UTC)
 	calls := 0
@@ -267,25 +336,23 @@ func TestNormalizerHookPayloadsMatchContractFixtures(t *testing.T) {
 		request HookRequest
 	}{
 		{fixture: "wan-connected.json", request: HookRequest{Hook: "wan.d", Action: "start", Payload: map[string]any{
-			"interface": "ppp0", "address": "192.0.2.1", "mask": "255.255.255.0", "gateway": "192.0.2.254",
+			"interface": "ppp0", "address": "192.0.2.1",
 		}}},
-		{fixture: "wan-disconnected.json", request: HookRequest{Hook: "wan.d", Action: "stop", Payload: map[string]any{"interface": "ppp0"}}},
+		{fixture: "wan-disconnected.json", request: HookRequest{Hook: "wan.d", Action: "stop", Payload: map[string]any{}}},
 		{fixture: "net-ip-changed.json", request: HookRequest{Hook: "ifipchanged.d", Payload: map[string]any{
 			"interface": "WifiMaster0/WifiStation0", "systemName": "apcli0", "address": "192.0.2.1",
 			"mask": "255.255.255.0", "link": "up", "connected": true,
 		}}},
 		{fixture: "firewall-rebuilt.json", request: HookRequest{Hook: "netfilter.d", Payload: map[string]any{"type": "filter", "table": "inet"}}},
 		{fixture: "usb-attached.json", request: HookRequest{Hook: "usb.d", Action: "start", Payload: map[string]any{
-			"device": "/dev/sda1", "model": "Disk", "vendor": "ACME", "port": "usb1",
+			"usb_subsystem": "block", "device": "/dev/sda1", "port": "usb1",
 		}}},
-		{fixture: "usb-detached.json", request: HookRequest{Hook: "usb.d", Action: "stop", Payload: map[string]any{"device": "/dev/sda1", "port": "usb1"}}},
-		{fixture: "fs-mounted.json", request: HookRequest{Hook: "fs.d", Action: "start", Payload: map[string]any{
-			"type": "ext4", "label": "DATA", "directory": "/opt",
-		}}},
-		{fixture: "fs-unmounted.json", request: HookRequest{Hook: "fs.d", Action: "stop", Payload: map[string]any{"label": "DATA", "directory": "/opt"}}},
+		{fixture: "usb-detached.json", request: HookRequest{Hook: "usb.d", Action: "stop", Payload: map[string]any{"usb_subsystem": "block", "device": "/dev/sda1", "port": "usb1"}}},
+		{fixture: "fs-mounted.json", request: HookRequest{Hook: "fs.d", Action: "start", Payload: map[string]any{"directory": "/opt"}}},
+		{fixture: "fs-unmounted.json", request: HookRequest{Hook: "fs.d", Action: "stop", Payload: map[string]any{"directory": "/opt"}}},
 		{fixture: "clock-synced.json", request: HookRequest{Hook: "time.d", Payload: map[string]any{}}},
 		{fixture: "schedule-fired.json", request: HookRequest{Hook: "schedule.d", Action: "start", Payload: map[string]any{"schedule": "nightly", "elapsed": float64(0)}}},
-		{fixture: "button-pressed.json", request: HookRequest{Hook: "button.d", Payload: map[string]any{"button": "reset", "action": "short"}}},
+		{fixture: "button-pressed.json", request: HookRequest{Hook: "button.d", Payload: map[string]any{"button": "reset", "action": "click"}}},
 	}
 
 	for _, test := range tests {
@@ -343,7 +410,7 @@ func TestNormalizerLogPayloadMatchesContractFixtureAndSizeBound(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	extracted := extractAuthLogin(testParsed("ndm", `Core::Security::Authority: started a user session [admin#20(none) from http://{http/rci}@192.0.2.2:Home/ agent Chrome`))
+	extracted := extractAuthLogin(testParsed("ndm", `Core::Security::Authority: started a user session [admin#20(password) from http://{http/rci}@192.0.2.2:Home/ agent Chrome`))
 
 	if extracted == nil {
 		t.Fatal("auth fixture log did not extract")
@@ -378,7 +445,7 @@ func TestDeduplicatorPrefersRecentHookEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	logEvent, err := normalizer.NormalizeLog(contractEvents.TopicWanDisconnected, contractEvents.WanDisconnectedPayload{Interface: "ppp0"}, now)
+	logEvent, err := normalizer.NormalizeLog(contractEvents.TopicWanDisconnected, contractEvents.WanDisconnectedPayload{Interface: stringPointer("ppp0")}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

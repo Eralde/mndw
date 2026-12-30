@@ -182,7 +182,18 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
         },
       );
     case 'wan.disconnected':
-      return translator.t('summary.wan.disconnected', {interface: event.payload.label ?? event.payload.interface});
+      return event.payload.label !== undefined || event.payload.interface !== undefined
+        ? translator.t('summary.wan.disconnected', {interface: event.payload.label ?? event.payload.interface})
+        : translator.t('summary.wan.disconnected_no_interface');
+    case 'wan.internet_lost':
+      return translator.t('summary.wan.internet_lost');
+    case 'wan.internet_restored':
+      return event.payload.down_ms === undefined
+        ? translator.t('summary.wan.internet_restored')
+        : translator.t(
+          'summary.wan.internet_restored_after',
+          {length: formatShortDuration(event.payload.down_ms / 1000, translator)},
+        );
     case 'net.ip_changed':
       return translator.t(
         'summary.net.ip_changed',
@@ -194,20 +205,9 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
       );
     case 'net.dhcp_lease':
       return translator.t(
-        'summary.net.dhcp_lease',
-        {
-          action: event.payload.action,
-          hostname: event.payload.hostname,
-          ip: event.payload.ip,
-        },
+        event.payload.action === 'remove' ? 'summary.net.dhcp_lease_remove' : 'summary.net.dhcp_lease_add',
+        {name: event.payload.hostname || event.payload.mac, ip: event.payload.ip},
       );
-    case 'net.dns_changed': {
-      const resolvers = event.payload.resolvers.join(', ');
-
-      return resolvers === ''
-        ? translator.t('summary.net.dns_changed_empty')
-        : translator.t('summary.net.dns_changed', {resolvers});
-    }
     case 'wifi.client_join':
       return summarizeWifiClient('summary.wifi.client_join', event.payload, translator);
     case 'wifi.client_leave':
@@ -242,13 +242,11 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
         },
       );
     case 'usb.attached':
-      return translator.t(
-        'summary.usb.attached',
-        {
-          model: event.payload.model,
-          vendor: event.payload.vendor,
-        },
-      );
+      if (event.payload.model !== undefined && event.payload.vendor !== undefined) {
+        return translator.t('summary.usb.attached', {model: event.payload.model, vendor: event.payload.vendor});
+      }
+
+      return translator.t('summary.usb.attached_device', {device: event.payload.device});
     case 'usb.detached':
       return translator.t(
         'summary.usb.detached',
@@ -258,21 +256,13 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
         },
       );
     case 'fs.mounted':
-      return translator.t(
-        'summary.fs.mounted',
-        {
-          directory: event.payload.directory,
-          label: event.payload.label,
-        },
-      );
+      return event.payload.label === undefined
+        ? translator.t('summary.fs.mounted_no_label', {directory: event.payload.directory})
+        : translator.t('summary.fs.mounted', {directory: event.payload.directory, label: event.payload.label});
     case 'fs.unmounted':
-      return translator.t(
-        'summary.fs.unmounted',
-        {
-          directory: event.payload.directory,
-          label: event.payload.label,
-        },
-      );
+      return event.payload.label === undefined
+        ? translator.t('summary.fs.unmounted_no_label', {directory: event.payload.directory})
+        : translator.t('summary.fs.unmounted', {directory: event.payload.directory, label: event.payload.label});
     case 'clock.synced': {
       const offset = event.payload.offset_ms;
 
@@ -304,8 +294,6 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
           user: event.payload.user,
         },
       );
-    case 'firmware.available':
-      return translator.t('summary.firmware.available', {version: event.payload.version});
     case 'plugin.installed':
       if (event.payload.previous_version !== undefined) {
         return translator.t(

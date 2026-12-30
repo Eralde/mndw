@@ -193,7 +193,7 @@ func startReplay(t *testing.T, fixture *protoFixture, scenario replayScenario) *
 		}
 
 		eventScenarioPath := filepath.Join(directory, "events.json")
-		eventScenario := `{"ring":[{"id":"01J5KZ00000000000000000000","ts":1725552000123,"topic":"wan.connected","source":"hook","payload":{"interface":"ppp0","address":"192.0.2.1","mask":"255.255.255.0","gateway":"192.0.2.254"}},{"id":"01J5KZ00000000000000000001","ts":1725552001123,"topic":"wan.connected","source":"hook","payload":{"interface":"ppp0","address":"192.0.2.1","mask":"255.255.255.0","gateway":"192.0.2.254","future":true}}]}`
+		eventScenario := `{"ring":[{"id":"01J5KZ00000000000000000000","ts":1725552000123,"topic":"wan.connected","source":"hook","payload":{"interface":"ppp0","address":"192.0.2.1"}},{"id":"01J5KZ00000000000000000001","ts":1725552001123,"topic":"wan.internet_lost","source":"log","payload":{}}]}`
 
 		if err := os.WriteFile(eventScenarioPath, []byte(eventScenario), 0o644); err != nil {
 			t.Fatal(err)

@@ -52,7 +52,7 @@ const GROUPS: readonly (EventsLine & {topics: readonly string[]})[] = [
   {
     key: 'settings.plugin-manager.events-device',
     warn: false,
-    topics: ['firewall', 'clock', 'schedule', 'button', 'firmware'],
+    topics: ['firewall', 'clock', 'schedule', 'button'],
   },
 ];
 

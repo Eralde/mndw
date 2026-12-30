@@ -10,15 +10,15 @@ function eventRow(key: number, event: MndwEvent): EventRow {
   return {key, ts: event.ts, event};
 }
 
-function dnsRow(key: number, resolvers: string[]): EventRow {
+function internetRow(key: number, probe: string): EventRow {
   return eventRow(
     key,
     {
-      id: `dns-${key}`,
+      id: `internet-${key}`,
       ts: key,
-      topic: 'net.dns_changed',
+      topic: 'wan.internet_lost',
       source: 'log',
-      payload: {resolvers},
+      payload: {probe},
     },
   );
 }
@@ -56,8 +56,8 @@ describe('groupRows', () => {
   });
 
   it('compares payloads deeply and splits non-consecutive or different rows', () => {
-    expect(groupRows([dnsRow(1, ['a', 'b']), dnsRow(2, ['a', 'b'])])).toHaveLength(1);
-    expect(groupRows([dnsRow(1, ['a', 'b']), dnsRow(2, ['b', 'a'])])).toHaveLength(2);
+    expect(groupRows([internetRow(1, 'a'), internetRow(2, 'a')])).toHaveLength(1);
+    expect(groupRows([internetRow(1, 'a'), internetRow(2, 'b')])).toHaveLength(2);
     expect(groupRows([
       eventRow(1, daemonUpdated(10, '2.0.0')),
       eventRow(2, daemonUpdated(20, '1.0.0')),

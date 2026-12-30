@@ -30,8 +30,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 
 	sort.Strings(files)
 
-	if len(files) != 58 {
-		t.Fatalf("valid event fixture count = %d, want 58", len(files))
+	if len(files) != 59 {
+		t.Fatalf("valid event fixture count = %d, want 59", len(files))
 	}
 
 	seenTopics := make(map[Topic]bool, len(files))

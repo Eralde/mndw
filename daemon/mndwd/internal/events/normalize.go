@@ -17,6 +17,7 @@ const MaxEventPayloadBytes = 4 * 1024
 
 var (
 	ErrUnsupportedHook = errors.New("unsupported event hook or action")
+	ErrIgnoredHook     = errors.New("ignored event hook")
 	ErrPayloadTooLarge = errors.New("event payload is too large")
 )
 
@@ -100,7 +101,11 @@ func (n *Normalizer) withWANLabel(payload any) any {
 	case contractEvents.WanConnectedPayload:
 		interfaceName = payload.Interface
 	case contractEvents.WanDisconnectedPayload:
-		interfaceName = payload.Interface
+		if payload.Interface == nil {
+			return payload
+		}
+
+		interfaceName = *payload.Interface
 	default:
 		return payload
 	}
@@ -175,8 +180,10 @@ func encodePayload(topic contractEvents.Topic, payload any) ([]byte, error) {
 		return encodeTypedPayload[contractEvents.NetIPChangedPayload](topic, payload)
 	case contractEvents.TopicNetDhcpLease:
 		return encodeTypedPayload[contractEvents.NetDhcpLeasePayload](topic, payload)
-	case contractEvents.TopicNetDnsChanged:
-		return encodeTypedPayload[contractEvents.NetDnsChangedPayload](topic, payload)
+	case contractEvents.TopicWanInternetLost:
+		return encodeTypedPayload[contractEvents.WanInternetLostPayload](topic, payload)
+	case contractEvents.TopicWanInternetRestored:
+		return encodeTypedPayload[contractEvents.WanInternetRestoredPayload](topic, payload)
 	case contractEvents.TopicWifiClientJoin:
 		return encodeTypedPayload[contractEvents.WifiClientJoinPayload](topic, payload)
 	case contractEvents.TopicWifiClientLeave:
@@ -217,8 +224,6 @@ func encodePayload(topic contractEvents.Topic, payload any) ([]byte, error) {
 		return encodeTypedPayload[contractEvents.ButtonPressedPayload](topic, payload)
 	case contractEvents.TopicAuthLogin:
 		return encodeTypedPayload[contractEvents.AuthLoginPayload](topic, payload)
-	case contractEvents.TopicFirmwareAvailable:
-		return encodeTypedPayload[contractEvents.FirmwareAvailablePayload](topic, payload)
 	case contractEvents.TopicPluginInstalled:
 		return encodeTypedPayload[contractEvents.PluginInstalledPayload](topic, payload)
 	case contractEvents.TopicPluginApproved:
@@ -295,6 +300,17 @@ func normalizeHookPayload(request HookRequest) (any, contractEvents.Topic, error
 
 		return "", fmt.Errorf("hook %s payload missing %s", request.Hook, strings.Join(keys, " or "))
 	}
+	getOptionalAnyString := func(keys ...string) *string {
+		for _, key := range keys {
+			if value, ok := request.Payload[key]; ok {
+				if text, ok := value.(string); ok && text != "" {
+					return &text
+				}
+			}
+		}
+
+		return nil
+	}
 
 	switch request.Hook {
 	case "wan.d":
@@ -302,13 +318,13 @@ func normalizeHookPayload(request HookRequest) (any, contractEvents.Topic, error
 			return nil, "", ErrUnsupportedHook
 		}
 
+		if request.Action == "stop" {
+			return contractEvents.WanDisconnectedPayload{Interface: getOptionalAnyString("interface")}, contractEvents.TopicWanDisconnected, nil
+		}
+
 		interfaceName, err := get("interface")
 		if err != nil {
 			return nil, "", err
-		}
-
-		if request.Action == "stop" {
-			return contractEvents.WanDisconnectedPayload{Interface: interfaceName}, contractEvents.TopicWanDisconnected, nil
 		}
 
 		address, err := get("address")
@@ -316,25 +332,15 @@ func normalizeHookPayload(request HookRequest) (any, contractEvents.Topic, error
 			return nil, "", err
 		}
 
-		mask, err := get("mask")
-		if err != nil {
-			return nil, "", err
-		}
-
-		gateway, err := get("gateway")
-		if err != nil {
-			return nil, "", err
-		}
-
-		return contractEvents.WanConnectedPayload{Interface: interfaceName, Address: address, Mask: mask, Gateway: gateway}, contractEvents.TopicWanConnected, nil
+		return contractEvents.WanConnectedPayload{
+			Interface: interfaceName,
+			Address:   address,
+			Mask:      getOptionalAnyString("mask"),
+			Gateway:   getOptionalAnyString("gateway"),
+		}, contractEvents.TopicWanConnected, nil
 	case "fs.d":
 		if request.Action != "start" && request.Action != "stop" {
 			return nil, "", ErrUnsupportedHook
-		}
-
-		label, err := get("label")
-		if err != nil {
-			return nil, "", err
 		}
 
 		directory, err := get("directory")
@@ -343,21 +349,29 @@ func normalizeHookPayload(request HookRequest) (any, contractEvents.Topic, error
 		}
 
 		if request.Action == "stop" {
-			return contractEvents.FsUnmountedPayload{Label: label, Directory: directory}, contractEvents.TopicFsUnmounted, nil
+			return contractEvents.FsUnmountedPayload{Label: getOptionalAnyString("label"), Directory: directory}, contractEvents.TopicFsUnmounted, nil
 		}
 
-		fsType, err := getAnyString("type", "fs_type")
-		if err != nil {
-			return nil, "", err
-		}
-
-		return contractEvents.FsMountedPayload{FsType: fsType, Label: label, Directory: directory}, contractEvents.TopicFsMounted, nil
+		return contractEvents.FsMountedPayload{
+			FsType:    getOptionalAnyString("type", "fs_type"),
+			Label:     getOptionalAnyString("label"),
+			Directory: directory,
+		}, contractEvents.TopicFsMounted, nil
 	case "usb.d":
 		if request.Action != "start" && request.Action != "stop" {
 			return nil, "", ErrUnsupportedHook
 		}
 
-		device, err := getAnyString("usb_device", "device")
+		subsystem, err := get("usb_subsystem")
+		if err != nil {
+			return nil, "", err
+		}
+
+		if subsystem != "block" {
+			return nil, "", ErrIgnoredHook
+		}
+
+		device, err := getAnyString("usb_device", "usb_devname", "device")
 		if err != nil {
 			return nil, "", err
 		}
@@ -371,17 +385,12 @@ func normalizeHookPayload(request HookRequest) (any, contractEvents.Topic, error
 			return contractEvents.USBDetachedPayload{Device: device, Port: port}, contractEvents.TopicUSBDetached, nil
 		}
 
-		model, err := get("model")
-		if err != nil {
-			return nil, "", err
-		}
-
-		vendor, err := get("vendor")
-		if err != nil {
-			return nil, "", err
-		}
-
-		return contractEvents.USBAttachedPayload{Device: device, Model: model, Vendor: vendor, Port: port}, contractEvents.TopicUSBAttached, nil
+		return contractEvents.USBAttachedPayload{
+			Device: device,
+			Model:  getOptionalAnyString("model"),
+			Vendor: getOptionalAnyString("vendor"),
+			Port:   port,
+		}, contractEvents.TopicUSBAttached, nil
 	case "netfilter.d":
 		if request.Action != "" {
 			return nil, "", ErrUnsupportedHook

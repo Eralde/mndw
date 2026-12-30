@@ -37,7 +37,7 @@ func TestWebSocketSubscribeReceivesMatchingEvent(t *testing.T) {
 
 	readHello(t, connection)
 	waitForSubscriber(t, bus)
-	bus.Publish(testEvent("01J5KZ00000000000000000001", "net.dns_changed"))
+	bus.Publish(testEvent("01J5KZ00000000000000000001", "net.ip_changed"))
 
 	_, message, err := connection.Read(context.Background())
 	if err != nil {
@@ -53,7 +53,7 @@ func TestWebSocketSubscribeReceivesMatchingEvent(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if response.Type != "event" || response.Event.Topic != "net.dns_changed" {
+	if response.Type != "event" || response.Event.Topic != "net.ip_changed" {
 		t.Fatalf("response = %#v", response)
 	}
 }
@@ -83,7 +83,7 @@ func TestBrowserWebSocketRejectsPublishMessage(t *testing.T) {
 func TestWebSocketReplayPaginatesRetainedSnapshot(t *testing.T) {
 	bus := NewBus()
 
-	for index, topic := range []string{"net.dns_changed", "net.dhcp_lease", "net.dns_changed"} {
+	for index, topic := range []string{"net.ip_changed", "net.dhcp_lease", "net.ip_changed"} {
 		bus.Publish(testEvent("01J5KZ0000000000000000000"+string(rune('1'+index)), topic))
 	}
 
@@ -167,7 +167,7 @@ func TestWebSocketReplayPaginatesRetainedSnapshot(t *testing.T) {
 
 func TestWebSocketSubscribeDuringReplayResetsSnapshotAndUpdatesLiveFilter(t *testing.T) {
 	bus := NewBus()
-	netEvent := testEvent("01J5KZ00000000000000000000", "net.dns_changed")
+	netEvent := testEvent("01J5KZ00000000000000000000", "net.ip_changed")
 	pluginReplayEvent := testEvent("01J5KZ00000000000000000001", "plugin.started")
 	nextNetEvent := testEvent("01J5KZ00000000000000000002", "net.dhcp_lease")
 
@@ -315,7 +315,7 @@ func TestWebSocketInvalidSubscriptionPreservesPreviousFilter(t *testing.T) {
 		t.Fatal("empty error message")
 	}
 
-	bus.Publish(testEvent("01J5KZ00000000000000000002", "net.dns_changed"))
+	bus.Publish(testEvent("01J5KZ00000000000000000002", "net.ip_changed"))
 
 	readContext, cancel := context.WithTimeout(context.Background(), time.Second)
 
@@ -1033,7 +1033,7 @@ func TestWebSocketThirdBackendSubscriptionClosesAt4100(t *testing.T) {
 func TestWebSocketCursorFromPreviousBusExpires(t *testing.T) {
 	oldBus := NewBus()
 
-	oldBus.Publish(testEvent("event-from-before-restart", "net.dns_changed"))
+	oldBus.Publish(testEvent("event-from-before-restart", "net.ip_changed"))
 
 	bus := NewBus()
 	server := newWebSocketTestServer(t, NewWebSocketHandler(bus, func(*http.Request) bool { return true }))
@@ -1072,14 +1072,14 @@ func TestWebSocketClosesOnlyTheEndedSession(t *testing.T) {
 
 	assertClose(t, err, 4101, "SESSION_ENDED")
 
-	bus.Publish(testEvent("01J5KZ00000000000000000001", "net.dns_changed"))
+	bus.Publish(testEvent("01J5KZ00000000000000000001", "net.ip_changed"))
 
 	_, message, err := readWithin(kept)
 	if err != nil {
 		t.Fatalf("other session's socket: %v", err)
 	}
 
-	if !strings.Contains(string(message), "net.dns_changed") {
+	if !strings.Contains(string(message), "net.ip_changed") {
 		t.Fatalf("other session's socket got %s, want the event", message)
 	}
 }
@@ -1138,9 +1138,9 @@ func TestWebSocketSessionCheckClosesOnlyAfterTheDeviceRefuses(t *testing.T) {
 		}
 	}
 
-	bus.Publish(testEvent("01J5KZ00000000000000000001", "net.dns_changed"))
+	bus.Publish(testEvent("01J5KZ00000000000000000001", "net.ip_changed"))
 
-	if _, message, err := readWithin(connection); err != nil || !strings.Contains(string(message), "net.dns_changed") {
+	if _, message, err := readWithin(connection); err != nil || !strings.Contains(string(message), "net.ip_changed") {
 		t.Fatalf("socket after unrefused checks: message %s, error %v; want the event", message, err)
 	}
 

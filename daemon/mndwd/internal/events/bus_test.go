@@ -79,7 +79,7 @@ func TestBusReplayUsesPublicationOrderAndExpiresOldCursor(t *testing.T) {
 	}
 
 	for _, event := range []contractEvents.Event{
-		testEvent("01J5KZ00000000000000000001", "net.dns_changed"),
+		testEvent("01J5KZ00000000000000000001", "net.ip_changed"),
 		testEvent("01J5KZ00000000000000000000", "net.dhcp_lease"),
 		testEvent("01J5KZ00000000000000000002", "wan.connected"),
 	} {
@@ -96,7 +96,7 @@ func TestBusReplayUsesPublicationOrderAndExpiresOldCursor(t *testing.T) {
 	}
 
 	bus.setRingCapacityForTest(1)
-	bus.Publish(testEvent("01J5KZ00000000000000000003", "net.dns_changed"))
+	bus.Publish(testEvent("01J5KZ00000000000000000003", "net.ip_changed"))
 
 	if _, err := bus.Replay("01J5KZ00000000000000000001", filter, 100); !errors.Is(err, ErrCursorExpired) {
 		t.Fatalf("replay error = %v, want cursor expired", err)
@@ -127,7 +127,7 @@ func TestBusOverflowClosesSubscriberAndReplayRecoversEveryEvent(t *testing.T) {
 		id := fmt.Sprintf("queued-%d", index)
 		want = append(want, id)
 
-		bus.Publish(testEvent(id, "net.dns_changed"))
+		bus.Publish(testEvent(id, "net.ip_changed"))
 	}
 
 	queued := 0

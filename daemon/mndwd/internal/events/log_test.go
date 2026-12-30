@@ -559,7 +559,7 @@ func TestLogParserSeedsFirstPollWithoutEmittingEvents(t *testing.T) {
 	observed := time.Date(2026, time.September, 5, 10, 0, 0, 0, time.UTC)
 	initial := map[string]RawLogRecord{
 		"10": {Timestamp: "Sep  5 10:00:00", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.10`}},
-		"11": {Timestamp: "Sep  5 10:00:01", Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.1 is available"}},
+		"11": {Timestamp: "Sep  5 10:00:01", Ident: "ndm", Message: RawLogMessage{Message: "router startup complete"}},
 	}
 
 	events, err := parser.Parse(initial, observed)
@@ -586,6 +586,202 @@ func TestLogParserSeedsFirstPollWithoutEmittingEvents(t *testing.T) {
 	}
 }
 
+func TestLogParserTracksDHCPLeaseAddRenewalAndRelease(t *testing.T) {
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+	base := time.Date(2026, time.September, 5, 10, 0, 0, 0, time.UTC)
+	seed := map[string]RawLogRecord{"1": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}
+
+	if _, err := parser.Parse(seed, base); err != nil {
+		t.Fatal(err)
+	}
+
+	line := func(message string) RawLogRecord {
+		return RawLogRecord{Ident: "ndhcps", Message: RawLogMessage{Message: message}}
+	}
+	mac := "02:00:00:00:00:42"
+	events, err := parser.Parse(map[string]RawLogRecord{
+		"2": line(`DHCPREQUEST received (STATE_SELECTING) for 192.0.2.42 from ` + mac + ` hostname "phone".`),
+		"3": line(`sending ACK of 192.0.2.42 to ` + mac + `.`),
+		"4": line(`DHCPREQUEST received (STATE_SELECTING) for 192.0.2.42 from ` + mac + ` hostname "phone".`),
+		"5": line(`sending ACK of 192.0.2.42 to ` + mac + `.`),
+		"6": line(`DHCPREQUEST received (STATE_RENEWING) for 192.0.2.42 from ` + mac + ` hostname "phone".`),
+		"7": line(`sending ACK of 192.0.2.42 to ` + mac + `.`),
+		"8": line(`DHCPRELEASE received for 192.0.2.42 from ` + mac + `.`),
+		"9": line(`DHCPRELEASE received for 192.0.2.42 from ` + mac + `.`),
+	}, base.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(events) != 2 || events[0].Topic != contractEvents.TopicNetDhcpLease || events[1].Topic != contractEvents.TopicNetDhcpLease {
+		t.Fatalf("lease events = %#v; want one add and one remove", events)
+	}
+
+	var added, removed contractEvents.NetDhcpLeasePayload
+
+	if err := json.Unmarshal(events[0].Payload, &added); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := json.Unmarshal(events[1].Payload, &removed); err != nil {
+		t.Fatal(err)
+	}
+
+	if added.Action != "add" || added.IP != "192.0.2.42" || added.MAC != mac || added.Hostname == nil || *added.Hostname != "phone" {
+		t.Fatalf("lease add payload = %#v", added)
+	}
+
+	if removed.Action != "remove" || removed.IP != added.IP || removed.MAC != added.MAC || removed.Hostname == nil || *removed.Hostname != "phone" {
+		t.Fatalf("lease remove payload = %#v", removed)
+	}
+}
+
+func TestLogParserDHCPLeaseAllowsMissingHostname(t *testing.T) {
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+	base := time.Date(2026, time.September, 5, 10, 0, 0, 0, time.UTC)
+
+	if _, err := parser.Parse(map[string]RawLogRecord{"1": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}, base); err != nil {
+		t.Fatal(err)
+	}
+
+	mac := "02:00:00:00:00:43"
+	events, err := parser.Parse(map[string]RawLogRecord{
+		"2": {Ident: "ndhcps", Message: RawLogMessage{Message: `DHCPREQUEST received (STATE_INIT) for 192.0.2.43 from ` + mac + `.`}},
+		"3": {Ident: "ndhcps", Message: RawLogMessage{Message: `sending ACK of 192.0.2.43 to ` + mac + `.`}},
+	}, base.Add(time.Second))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(events) != 1 {
+		t.Fatalf("lease events = %#v; want one add", events)
+	}
+
+	var payload contractEvents.NetDhcpLeasePayload
+
+	if err := json.Unmarshal(events[0].Payload, &payload); err != nil {
+		t.Fatal(err)
+	}
+
+	if payload.Action != "add" || payload.Hostname != nil || strings.Contains(string(events[0].Payload), "hostname") {
+		t.Fatalf("lease add payload = %#v, JSON %s", payload, events[0].Payload)
+	}
+}
+
+func TestLogParserTracksInternetCheckerStateAcrossReads(t *testing.T) {
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+	base := time.Date(2026, time.September, 5, 10, 0, 0, 0, time.UTC)
+	logLine := func(message string) RawLogRecord {
+		return RawLogRecord{Timestamp: "Jan  1 00:00:00", Ident: "ndm", Message: RawLogMessage{Message: message}}
+	}
+	observe := func(id string, message string, at time.Time) []Event {
+		events, err := parser.Parse(map[string]RawLogRecord{id: logLine(message)}, at)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		return events
+	}
+	seed := map[string]RawLogRecord{"1": logLine("Network::InternetChecker: Internet access lost (status: 0x0000).")}
+
+	if events, err := parser.Parse(seed, base); err != nil || len(events) != 0 {
+		t.Fatalf("startup seed = %#v, %v; want no old event", events, err)
+	}
+
+	restored := observe("2", "Network::InternetChecker: Internet access detected.", base.Add(10*time.Second))
+
+	if len(restored) != 1 || restored[0].Topic != contractEvents.TopicWanInternetRestored {
+		t.Fatalf("first new state = %#v; want one restore", restored)
+	}
+
+	var restoredPayload contractEvents.WanInternetRestoredPayload
+
+	if err := json.Unmarshal(restored[0].Payload, &restoredPayload); err != nil || restoredPayload.DownMs != nil {
+		t.Fatalf("first restore payload = %#v, error %v; want no down_ms", restoredPayload, err)
+	}
+
+	lost := observe("3", "Network::InternetChecker: Internet access lost (status: 0x0000).", base.Add(20*time.Second))
+
+	if len(lost) != 1 || lost[0].Topic != contractEvents.TopicWanInternetLost {
+		t.Fatalf("loss = %#v; want one loss", lost)
+	}
+
+	if duplicate := observe("4", "Network::InternetChecker: Internet access lost (status: 0x0000).", base.Add(30*time.Second)); len(duplicate) != 0 {
+		t.Fatalf("duplicate loss = %#v; want none", duplicate)
+	}
+
+	restored = observe("5", "Network::InternetChecker: Internet access detected.", base.Add(40*time.Second))
+
+	if len(restored) != 1 || restored[0].Topic != contractEvents.TopicWanInternetRestored {
+		t.Fatalf("restore = %#v; want one restore", restored)
+	}
+
+	if err := json.Unmarshal(restored[0].Payload, &restoredPayload); err != nil || restoredPayload.DownMs == nil || *restoredPayload.DownMs != 20000 {
+		t.Fatalf("restore payload = %#v, error %v; want local 20000 ms", restoredPayload, err)
+	}
+
+	paired, err := parser.Parse(map[string]RawLogRecord{
+		"6": logLine("Network::InternetChecker: Internet access lost (status: 0x0000)."),
+		"7": logLine("Network::InternetChecker: Internet access detected."),
+		"8": logLine("Network::InternetChecker: Default gateway is reachable."),
+	}, base.Add(50*time.Second))
+	if err != nil || len(paired) != 0 {
+		t.Fatalf("same-read DNS pair and gateway line = %#v, %v; want no event", paired, err)
+	}
+}
+
+func TestLogParserSuppressesInternetPairWhileStateIsUnknown(t *testing.T) {
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+	base := time.Date(2026, time.September, 5, 10, 0, 0, 0, time.UTC)
+
+	if _, err := parser.Parse(map[string]RawLogRecord{"1": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}, base); err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := parser.Parse(map[string]RawLogRecord{
+		"2": {Ident: "ndm", Message: RawLogMessage{Message: "Network::InternetChecker: Internet access lost (status: 0x0000)."}},
+		"3": {Ident: "ndm", Message: RawLogMessage{Message: "Network::InternetChecker: Internet access detected."}},
+	}, base.Add(time.Second))
+	if err != nil || len(events) != 0 {
+		t.Fatalf("unknown-state same-read pair = %#v, %v; want no events", events, err)
+	}
+}
+
+func TestLogPollerGapResetsInternetDurationState(t *testing.T) {
+	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
+	base := time.Date(2026, time.September, 5, 10, 0, 0, 0, time.UTC)
+	seed := map[string]RawLogRecord{"1": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}
+
+	if _, err := parser.Parse(seed, base); err != nil {
+		t.Fatal(err)
+	}
+
+	if events, err := parser.Parse(map[string]RawLogRecord{
+		"2": {Ident: "ndm", Message: RawLogMessage{Message: "Network::InternetChecker: Internet access lost (status: 0x0000)."}},
+	}, base.Add(time.Second)); err != nil || len(events) != 1 {
+		t.Fatalf("loss parse = %#v, %v", events, err)
+	}
+
+	publisher := &hookEventPublisher{}
+	poller := NewLogPoller(LogPollerConfig{Parser: parser, Publisher: publisher, Logger: eventsTestLogger()})
+
+	if err := poller.parseAndPublish(map[string]RawLogRecord{
+		"3": {Ident: "ndm", Message: RawLogMessage{Message: "Network::InternetChecker: Internet access detected."}},
+	}, base.Add(11*time.Second), &logGap{from: 2, to: 3}); err != nil {
+		t.Fatal(err)
+	}
+
+	if len(publisher.events) != 1 || publisher.events[0].Topic != contractEvents.TopicWanInternetRestored {
+		t.Fatalf("gap restore events = %#v; want one restore", publisher.events)
+	}
+
+	var payload contractEvents.WanInternetRestoredPayload
+
+	if err := json.Unmarshal(publisher.events[0].Payload, &payload); err != nil || payload.DownMs != nil {
+		t.Fatalf("gap restore payload = %#v, error %v; want no down_ms", payload, err)
+	}
+}
+
 func TestLogParserResetsOnNumericIDRegression(t *testing.T) {
 	parser := NewLogParser(fixedNormalizer(), time.UTC, nil, eventsTestLogger())
 	seed := map[string]RawLogRecord{
@@ -598,7 +794,7 @@ func TestLogParserResetsOnNumericIDRegression(t *testing.T) {
 
 	first := map[string]RawLogRecord{
 		"20": seed["20"],
-		"21": {Timestamp: "Sep  5 10:00:01", Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.1 is available"}},
+		"21": {Timestamp: "Sep  5 10:00:01", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.11`}},
 	}
 
 	if _, err := parser.Parse(first, time.Date(2026, time.September, 5, 10, 0, 1, 0, time.UTC)); err != nil {
@@ -606,7 +802,7 @@ func TestLogParserResetsOnNumericIDRegression(t *testing.T) {
 	}
 
 	second := map[string]RawLogRecord{
-		"1": {Timestamp: "Sep  5 10:00:02", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: started a user session [admin#20(none) from http://{http/rci}@192.0.2.10:Home/ agent Chrome`}},
+		"1": {Timestamp: "Sep  5 10:00:02", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: started a user session [admin#20(password) from http://{http/rci}@192.0.2.10:Home/ agent Chrome`}},
 		"2": {Timestamp: "Sep  5 10:00:03", Ident: "ndm", Message: RawLogMessage{Message: `Dhcp::Pool: added host 192.0.2.42 (AA:BB:CC:DD:EE:FF) "phone" to pool "Home"`}},
 	}
 	events, err := parser.Parse(second, time.Date(2026, time.September, 5, 10, 0, 3, 0, time.UTC))
@@ -625,7 +821,7 @@ func TestLogParserResetsOnOverlappingSentinel(t *testing.T) {
 
 	seed := map[string]RawLogRecord{
 		"10": {Timestamp: "Sep  5 10:00:00", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.10`}},
-		"11": {Timestamp: "Sep  5 10:00:01", Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.1 is available"}},
+		"11": {Timestamp: "Sep  5 10:00:01", Ident: "ndm", Message: RawLogMessage{Message: "router startup complete"}},
 	}
 
 	if _, err := parser.Parse(seed, observed); err != nil {
@@ -643,9 +839,9 @@ func TestLogParserResetsOnOverlappingSentinel(t *testing.T) {
 	}
 
 	rotated := map[string]RawLogRecord{
-		"9":  {Timestamp: "Sep  5 10:00:03", Ident: "ndm", Message: RawLogMessage{Message: "Dns::Manager: static resolver list changed: 192.0.2.53"}},
-		"10": {Timestamp: "Sep  5 10:00:04", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: started a user session [admin#20(none) from http://{http/rci}@192.0.2.10:Home/ agent Chrome`}},
-		"11": {Timestamp: "Sep  5 10:00:05", Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.1 is available"}},
+		"9":  {Timestamp: "Sep  5 10:00:03", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.12`}},
+		"10": {Timestamp: "Sep  5 10:00:04", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: started a user session [admin#20(password) from http://{http/rci}@192.0.2.10:Home/ agent Chrome`}},
+		"11": {Timestamp: "Sep  5 10:00:05", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.13`}},
 		"12": {Timestamp: "Sep  5 10:00:06", Ident: "ndm", Message: RawLogMessage{Message: `Dhcp::Pool: added host 192.0.2.42 (AA:BB:CC:DD:EE:FF) "phone" to pool "Home"`}},
 	}
 	events, err := parser.Parse(rotated, observed.Add(10*time.Second))
@@ -675,7 +871,7 @@ func TestLogParserSkipsEmptyResponseAndRetainsCursor(t *testing.T) {
 	}
 
 	next := map[string]RawLogRecord{
-		"11": {Timestamp: "Sep  5 10:00:11", Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.1 is available"}},
+		"11": {Timestamp: "Sep  5 10:00:11", Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.11`}},
 	}
 	events, err := parser.Parse(next, observed.Add(11*time.Second))
 	if err != nil || len(events) != 1 {
@@ -738,12 +934,12 @@ func TestLogPollerFlushesWaitingPortsOnEmptyLogAnswer(t *testing.T) {
 	seed := map[string]RawLogRecord{"1": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}
 	portUp := `Network::Interface::Switch: "GigabitEthernet0/0": switch link up at port 1 (100FD/AN).`
 	portDown := `Network::Interface::Switch: "GigabitEthernet0/0": switch link down at port 1.`
-	firmware := "Firmware::Manager: new firmware version 4.3.1 is available"
+	authFailure := `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.14`
 	lineTime := base.Add(time.Second)
 	records := map[string]RawLogRecord{
 		"2": {Timestamp: lineTime.Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: portUp}},
 		"3": {Timestamp: lineTime.Add(time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: portDown}},
-		"4": {Timestamp: lineTime.Add(2 * time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: firmware}},
+		"4": {Timestamp: lineTime.Add(2 * time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: authFailure}},
 	}
 	process := newFakeLogProcess()
 
@@ -770,8 +966,8 @@ func TestLogPollerFlushesWaitingPortsOnEmptyLogAnswer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if len(publisher.events) != 1 || publisher.events[0].Topic != contractEvents.TopicFirmwareAvailable {
-		t.Fatalf("events while labels unavailable = %#v; want firmware only", publisher.events)
+	if len(publisher.events) != 1 || publisher.events[0].Topic != contractEvents.TopicAuthLogin {
+		t.Fatalf("events while labels unavailable = %#v; want auth event only", publisher.events)
 	}
 
 	if err := labels.RefreshIfDue(context.Background(), base.Add(10*time.Second)); err != nil {
@@ -819,7 +1015,7 @@ func TestLogPollerDropsWaitingPortsAfterThirtySecondsOnEmptyLogAnswers(t *testin
 	process.queue("start", processResult(map[string]RawLogRecord{"1": {Ident: "ndm", Message: RawLogMessage{Message: "quiet baseline"}}}))
 	process.queue("next", processResult(map[string]RawLogRecord{
 		"2": {Timestamp: base.Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: `Network::Interface::Ethernet: "GigabitEthernet0": link up (100FD/AN).`}},
-		"3": {Timestamp: base.Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.1 is available"}},
+		"3": {Timestamp: base.Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.14`}},
 	}), processResult(map[string]RawLogRecord{}), processResult(map[string]RawLogRecord{}), processResult(map[string]RawLogRecord{}))
 
 	publisher := &hookEventPublisher{}
@@ -837,7 +1033,7 @@ func TestLogPollerDropsWaitingPortsAfterThirtySecondsOnEmptyLogAnswers(t *testin
 		t.Fatal(err)
 	}
 
-	if len(publisher.events) != 1 || publisher.events[0].Topic != contractEvents.TopicFirmwareAvailable {
+	if len(publisher.events) != 1 || publisher.events[0].Topic != contractEvents.TopicAuthLogin {
 		t.Fatalf("events while port waits = %#v; want unrelated event", publisher.events)
 	}
 
@@ -1025,8 +1221,8 @@ func TestLogParserClampsTimestampsToReaderWindow(t *testing.T) {
 
 	observedAt := base.Add(time.Second)
 	events, err := parser.Parse(map[string]RawLogRecord{
-		"2": {Timestamp: base.Add(-30 * time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.1 is available"}},
-		"3": {Timestamp: base.Add(10 * time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: "Firmware::Manager: new firmware version 4.3.2 is available"}},
+		"2": {Timestamp: base.Add(-30 * time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.14`}},
+		"3": {Timestamp: base.Add(10 * time.Second).Format("Jan _2 15:04:05"), Ident: "ndm", Message: RawLogMessage{Message: `Core::Security::Authority: authentication failed for user "admin" from 192.0.2.15`}},
 	}, observedAt)
 	if err != nil {
 		t.Fatal(err)
@@ -1438,7 +1634,7 @@ func TestExtractorRecognizesAuthLogin(t *testing.T) {
 		ID:        1,
 		Timestamp: time.Date(2026, time.September, 5, 10, 0, 0, 0, time.UTC),
 		Ident:     "ndm",
-		Message:   `Core::Security::Authority: started a user session [admin#20(none) from http://{http/rci}@192.168.1.97:Home/ agent Chrome`,
+		Message:   `Core::Security::Authority: started a user session [admin#20(password) from http://{http/rci}@192.168.1.97:Home/ agent Chrome`,
 	}
 
 	var matched *ExtractedEvent

@@ -22,13 +22,16 @@
   "summary": {
     "wan": {
       "connected": "Подключение к интернету появилось: {interface}, адрес {address}",
-      "disconnected": "Подключение к интернету пропало: {interface}"
+      "disconnected": "Подключение к интернету пропало: {interface}",
+      "disconnected_no_interface": "Подключение к интернету пропало",
+      "internet_lost": "Доступ к интернету пропал",
+      "internet_restored": "Доступ к интернету снова есть",
+      "internet_restored_after": "Доступ к интернету снова есть, его не было {length}"
     },
     "net": {
       "ip_changed": "IP-адрес изменён: {address}/{mask} на {interface}",
-      "dhcp_lease": "Аренда DHCP {action}: {hostname} ({ip})",
-      "dns_changed": "DNS-серверы изменены: {resolvers}",
-      "dns_changed_empty": "DNS-серверы изменены"
+      "dhcp_lease_add": "Клиент получил адрес: {name}, {ip}",
+      "dhcp_lease_remove": "Клиент вернул адрес: {name}, {ip}"
     },
     "wifi": {
       "client_join": "Wi-Fi клиент подключён: {mac} ({band})",
@@ -75,11 +78,14 @@
     "firewall": {"rebuilt": "Межсетевой экран перестроен: {table_type} {table}"},
     "usb": {
       "attached": "USB-устройство подключено: {vendor} {model}",
+      "attached_device": "USB-устройство подключено: {device}",
       "detached": "USB-устройство отключено: {device} (порт {port})"
     },
     "fs": {
       "mounted": "Файловая система смонтирована: {label} в {directory}",
-      "unmounted": "Файловая система отмонтирована: {label} из {directory}"
+      "mounted_no_label": "Файловая система смонтирована в {directory}",
+      "unmounted": "Файловая система отмонтирована: {label} из {directory}",
+      "unmounted_no_label": "Файловая система отмонтирована из {directory}"
     },
     "clock": {
       "synced": "Часы синхронизированы",
@@ -91,7 +97,6 @@
       "login": "Вход выполнен: {user} с {ip}",
       "login_failed": "Ошибка входа: {user} с {ip}"
     },
-    "firmware": {"available": "Доступно обновление прошивки: {version}"},
     "plugin": {
       "installed": "Плагин установлен: {name} {version}",
       "updated": "Плагин обновлён: {name}, с {previous_version} до {version}",

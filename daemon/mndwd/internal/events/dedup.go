@@ -6,13 +6,16 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	contractEvents "github.com/eralde/mndw/daemon/contracts-go/events"
 )
 
 const DedupWindow = 5 * time.Second
+const scheduleDedupWindow = 15 * time.Second
+const maxRecentDedupEntries = 4096
 
 type dedupEntry struct {
-	category    string
-	key         string
+	topic       string
 	source      string
 	payloadHash uint64
 	ts          time.Time
@@ -21,7 +24,7 @@ type dedupEntry struct {
 type Deduplicator struct {
 	mu     sync.Mutex
 	now    func() time.Time
-	recent []dedupEntry
+	recent map[string]dedupEntry
 }
 
 // DeduplicatingPublisher applies hook preference at the shared ingestion
@@ -52,47 +55,89 @@ func NewDeduplicator(now func() time.Time) *Deduplicator {
 		now = time.Now
 	}
 
-	return &Deduplicator{now: now}
+	return &Deduplicator{now: now, recent: make(map[string]dedupEntry)}
 }
 
 func (d *Deduplicator) Accept(event Event) bool {
 	now := d.now()
 	category, key := dedupIdentity(event)
 	hash := hashPayload(event)
+	identity := category + "\x00" + key
+	window := DedupWindow
+
+	if event.Topic == contractEvents.TopicScheduleFired {
+		window = scheduleDedupWindow
+	}
 
 	d.mu.Lock()
 
 	defer d.mu.Unlock()
 
-	cutoff := now.Add(-DedupWindow)
-	kept := d.recent[:0]
+	cutoff := now.Add(-window)
 
-	for _, entry := range d.recent {
-		if entry.ts.After(cutoff) {
-			kept = append(kept, entry)
+	for identity, entry := range d.recent {
+		if !entry.ts.Before(cutoff) {
+			continue
+		}
+
+		delete(d.recent, identity)
+	}
+
+	if entry, ok := d.recent[identity]; ok && entry.topic == string(event.Topic) {
+		if event.Source == "log" && entry.source == "hook" {
+			return false
+		}
+
+		if event.Source == "hook" && entry.source == "hook" && entry.payloadHash == hash {
+			return false
 		}
 	}
 
-	d.recent = kept
-
-	for _, entry := range d.recent {
-		if entry.category == category && entry.key == key {
-			if event.Source == "log" && entry.source == "hook" {
-				return false
-			}
-
-			if event.Source == "hook" && entry.source == "hook" && entry.payloadHash == hash {
-				return false
-			}
-		}
+	d.recent[identity] = dedupEntry{
+		topic:       string(event.Topic),
+		source:      string(event.Source),
+		payloadHash: hash,
+		ts:          now,
 	}
 
-	d.recent = append(d.recent, dedupEntry{category: category, key: key, source: string(event.Source), payloadHash: hash, ts: now})
+	if len(d.recent) > maxRecentDedupEntries {
+		d.evictOldest()
+	}
 
 	return true
 }
 
+func (d *Deduplicator) evictOldest() {
+	var oldestIdentity string
+	var oldestAt time.Time
+	first := true
+
+	for identity, entry := range d.recent {
+		if first || entry.ts.Before(oldestAt) {
+			oldestIdentity = identity
+			oldestAt = entry.ts
+			first = false
+		}
+	}
+
+	if !first {
+		delete(d.recent, oldestIdentity)
+	}
+}
+
 func hashPayload(event Event) uint64 {
+	if event.Topic == contractEvents.TopicScheduleFired {
+		var payload map[string]json.RawMessage
+
+		if json.Unmarshal(event.Payload, &payload) == nil {
+			delete(payload, "elapsed")
+
+			if normalized, err := json.Marshal(payload); err == nil {
+				event.Payload = normalized
+			}
+		}
+	}
+
 	h := fnv.New64a()
 	_, _ = h.Write(event.Payload)
 
@@ -105,6 +150,15 @@ func dedupIdentity(event Event) (string, string) {
 
 	if json.Unmarshal(event.Payload, &payload) != nil {
 		return category, event.ID
+	}
+
+	if event.Topic == contractEvents.TopicScheduleFired {
+		name, _ := payload["name"].(string)
+		action, _ := payload["action"].(string)
+
+		if name != "" && action != "" {
+			return category, name + "\x00" + action
+		}
 	}
 
 	for _, key := range []string{"interface", "link", "mac", "device", "directory"} {

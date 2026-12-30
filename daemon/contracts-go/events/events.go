@@ -16,9 +16,10 @@ type Topic string
 const (
 	TopicWanConnected              Topic = "wan.connected"
 	TopicWanDisconnected           Topic = "wan.disconnected"
+	TopicWanInternetLost           Topic = "wan.internet_lost"
+	TopicWanInternetRestored       Topic = "wan.internet_restored"
 	TopicNetIPChanged              Topic = "net.ip_changed"
 	TopicNetDhcpLease              Topic = "net.dhcp_lease"
-	TopicNetDnsChanged             Topic = "net.dns_changed"
 	TopicWifiClientJoin            Topic = "wifi.client_join"
 	TopicWifiClientLeave           Topic = "wifi.client_leave"
 	TopicWifiClientMove            Topic = "wifi.client_move"
@@ -39,7 +40,6 @@ const (
 	TopicScheduleFired             Topic = "schedule.fired"
 	TopicButtonPressed             Topic = "button.pressed"
 	TopicAuthLogin                 Topic = "auth.login"
-	TopicFirmwareAvailable         Topic = "firmware.available"
 	TopicPluginInstalled           Topic = "plugin.installed"
 	TopicPluginRemoved             Topic = "plugin.removed"
 	TopicPluginApproved            Topic = "plugin.approved"
@@ -66,13 +66,20 @@ type WanConnectedPayload struct {
 	Interface string  `json:"interface"`
 	Label     *string `json:"label,omitempty"`
 	Address   string  `json:"address"`
-	Mask      string  `json:"mask"`
-	Gateway   string  `json:"gateway"`
+	Mask      *string `json:"mask,omitempty"`
+	Gateway   *string `json:"gateway,omitempty"`
 }
 
 type WanDisconnectedPayload struct {
-	Interface string  `json:"interface"`
+	Interface *string `json:"interface,omitempty"`
 	Label     *string `json:"label,omitempty"`
+}
+
+type WanInternetLostPayload struct {
+}
+
+type WanInternetRestoredPayload struct {
+	DownMs *int64 `json:"down_ms,omitempty"`
 }
 
 type NetIPChangedPayload struct {
@@ -85,14 +92,10 @@ type NetIPChangedPayload struct {
 }
 
 type NetDhcpLeasePayload struct {
-	MAC      string `json:"mac"`
-	IP       string `json:"ip"`
-	Hostname string `json:"hostname"`
-	Action   string `json:"action"`
-}
-
-type NetDnsChangedPayload struct {
-	Resolvers []string `json:"resolvers"`
+	MAC      string  `json:"mac"`
+	IP       string  `json:"ip"`
+	Hostname *string `json:"hostname,omitempty"`
+	Action   string  `json:"action"`
 }
 
 type WifiClientJoinPayload struct {
@@ -190,10 +193,10 @@ type FirewallRebuiltPayload struct {
 }
 
 type USBAttachedPayload struct {
-	Device string `json:"device"`
-	Model  string `json:"model"`
-	Vendor string `json:"vendor"`
-	Port   string `json:"port"`
+	Device string  `json:"device"`
+	Model  *string `json:"model,omitempty"`
+	Vendor *string `json:"vendor,omitempty"`
+	Port   string  `json:"port"`
 }
 
 type USBDetachedPayload struct {
@@ -202,14 +205,14 @@ type USBDetachedPayload struct {
 }
 
 type FsMountedPayload struct {
-	FsType    string `json:"fs_type"`
-	Label     string `json:"label"`
-	Directory string `json:"directory"`
+	FsType    *string `json:"fs_type,omitempty"`
+	Label     *string `json:"label,omitempty"`
+	Directory string  `json:"directory"`
 }
 
 type FsUnmountedPayload struct {
-	Label     string `json:"label"`
-	Directory string `json:"directory"`
+	Label     *string `json:"label,omitempty"`
+	Directory string  `json:"directory"`
 }
 
 type ClockSyncedPayload struct {
@@ -231,10 +234,6 @@ type AuthLoginPayload struct {
 	User    string `json:"user"`
 	IP      string `json:"ip"`
 	Success bool   `json:"success"`
-}
-
-type FirmwareAvailablePayload struct {
-	Version string `json:"version"`
 }
 
 type PluginInstalledPayload struct {

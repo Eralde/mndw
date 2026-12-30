@@ -208,16 +208,16 @@ describe('createTestPluginContext', () => {
     const event: MndwEvent = {
       id: '01J5KZ00000000000000000000',
       ts: 1725552000123,
-      topic: 'net.dns_changed',
+      topic: 'wan.internet_lost',
       source: 'log',
-      payload: {resolvers: ['1.1.1.1']},
+      payload: {probe: ['router']},
     };
 
-    fixture.context.events.select$('net').subscribe((received) => {
-      const mutable = received as unknown as {topic: string; payload: {resolvers: string[]}};
+    fixture.context.events.select$('wan').subscribe((received) => {
+      const mutable = received as unknown as {topic: string; payload: {probe: string[]}};
 
       try {
-        mutable.payload.resolvers[0] = '9.9.9.9';
+        mutable.payload.probe[0] = 'external';
       } catch (error) {
         mutationErrors.push(error);
       }
@@ -236,9 +236,9 @@ describe('createTestPluginContext', () => {
     expect(Object.isFrozen(event)).toBe(true);
     expect(Object.isFrozen(event.payload)).toBe(true);
 
-    if (event.topic === 'net.dns_changed') {
-      expect(event.payload.resolvers).toEqual(['1.1.1.1']);
-      expect(Object.isFrozen(event.payload.resolvers)).toBe(true);
+    if (event.topic === 'wan.internet_lost') {
+      expect(event.payload.probe).toEqual(['router']);
+      expect(Object.isFrozen(event.payload.probe)).toBe(true);
     }
   });
 

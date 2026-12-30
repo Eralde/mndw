@@ -30,6 +30,9 @@ A part with nothing in it is left out.
 - The event log uses plain words: "Internet connection is up" instead of "WAN connected", the names of plugins instead
   of their ids, and the reason a plugin stopped. It says how long an extender was away or that it restarted, when
   there is enough space on the storage again, and shows messages that plugins send.
+- The event log also shows when the device lost access to the internet and when it came back (needs Background router
+  access), and when a client got or released its address. Drives and internet connections that the device describes
+  only in part are no longer missing.
 - The Ports card marks every port of the internet connection, and no longer marks a port that only carries IPTV or VoIP.
 - The Internet card calls a WireGuard connection "WireGuard", and when none of its peers is connected it says "No peer
   is connected" in red, where it said "Status unknown".
@@ -195,6 +198,15 @@ A part with nothing in it is left out.
   are there when mndw knows them. `plugin.installed` comes only for an install or an update, which carries
   `previous_version`, and no longer for every plugin when mndw starts. The `reason` of `plugin.stopped` is a closed list
   with the new `failed`, which also has `error`. The upgrade guide lists every change.
+- Events now follow what the device really reports. These fields may be missing: `mask` and `gateway` of
+  `wan.connected`, `interface` of `wan.disconnected`, `hostname` of `net.dhcp_lease`, `model` and `vendor` of
+  `usb.attached`, `fs_type` of `fs.mounted`, `label` of `fs.mounted` and `fs.unmounted`. The topics `net.dns_changed`
+  and `firmware.available` are gone: no device was seen reporting them. `button.pressed` says `click` instead of
+  `press` when the device names no gesture, `usb.*` comes only for drives, and `auth.login` no longer comes for a
+  session without a login.
+- New topics `wan.internet_lost` and `wan.internet_restored` (with `down_ms`, how long it was away, when mndw saw the
+  loss): the connection can be up while the internet behind it does not answer. `events:wan` covers them.
+  `net.dhcp_lease` now arrives, with the action `add` or `remove`; a renewal gives no event.
 - The background process of any plugin with a service backend can send a short message for people, for example "Backup
   failed: disk not found". It writes the message to its private event socket, and needs no permission for that. The
   message has a level (`info`, `warning`, `error`), a text of up to 240 characters and optional translations; mndw adds

@@ -714,6 +714,10 @@ plugin that lists `"events": 1` needs mndw 0.9; an older mndw does not start it.
 to be a different build, without `"events": 1` and without events. The [reference](/reference/host-api#events) lists
 the calls and the codes.
 
+- `wan.connected` and `wan.disconnected` report connection-hook changes.
+- `wan.internet_lost` and `wan.internet_restored` report what the device itself finds when it checks internet access.
+  Both require **Background router access**; `events:wan` already grants them.
+
 Read events in a task of their own. `sub:next()` waits until something comes. It returns an event, or `nil, "resync"`,
 or `nil, "closed"`, or `nil, "canceled"`:
 

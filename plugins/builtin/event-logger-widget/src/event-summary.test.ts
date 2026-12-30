@@ -22,6 +22,26 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     en: 'Internet connection is down: ppp0',
   },
   {
+    event: {...BASE, topic: 'wan.disconnected', source: 'hook', payload: {}},
+    en: 'Internet connection is down',
+    ru: 'Подключение к интернету пропало',
+  },
+  {
+    event: {...BASE, topic: 'wan.internet_lost', source: 'log', payload: {status: '0x0000'}},
+    en: 'Internet access lost',
+    ru: 'Доступ к интернету пропал',
+  },
+  {
+    event: {...BASE, topic: 'wan.internet_restored', source: 'log', payload: {}},
+    en: 'Internet access is back',
+    ru: 'Доступ к интернету снова есть',
+  },
+  {
+    event: {...BASE, topic: 'wan.internet_restored', source: 'log', payload: {down_ms: 120_000}},
+    en: 'Internet access is back after 2 min',
+    ru: 'Доступ к интернету снова есть, его не было 2 мин',
+  },
+  {
     event: {
       ...BASE,
       topic: 'wan.connected',
@@ -52,13 +72,27 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
       ...BASE,
       topic: 'net.dhcp_lease',
       source: 'log',
-      payload: {mac: 'AA:BB', ip: '192.168.1.50', hostname: 'laptop', action: 'added'},
+      payload: {mac: 'AA:BB', ip: '192.168.1.50', hostname: 'laptop', action: 'add'},
     },
-    en: 'DHCP lease added: laptop (192.168.1.50)',
+    en: 'Client got an address: laptop, 192.168.1.50',
+    ru: 'Клиент получил адрес: laptop, 192.168.1.50',
   },
   {
-    event: {...BASE, topic: 'net.dns_changed', source: 'log', payload: {resolvers: ['1.1.1.1', '8.8.8.8']}},
-    en: 'DNS resolvers changed: 1.1.1.1, 8.8.8.8',
+    event: {...BASE, topic: 'net.dhcp_lease', source: 'log',
+      payload: {mac: 'AA:BC', ip: '192.168.1.51', action: 'add'}},
+    en: 'Client got an address: AA:BC, 192.168.1.51',
+    ru: 'Клиент получил адрес: AA:BC, 192.168.1.51',
+  },
+  {
+    event: {...BASE, topic: 'net.dhcp_lease', source: 'log',
+      payload: {mac: 'AA:BD', ip: '192.168.1.52', hostname: '', action: 'add'}},
+    en: 'Client got an address: AA:BD, 192.168.1.52',
+  },
+  {
+    event: {...BASE, topic: 'net.dhcp_lease', source: 'log',
+      payload: {mac: 'AA:BE', ip: '192.168.1.53', hostname: 'tablet', action: 'remove'}},
+    en: 'Client released its address: tablet, 192.168.1.53',
+    ru: 'Клиент вернул адрес: tablet, 192.168.1.53',
   },
   {
     event: {
@@ -376,6 +410,10 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     en: 'USB device attached: Acme USB Drive',
   },
   {
+    event: {...BASE, topic: 'usb.attached', source: 'hook', payload: {device: 'sda', port: '1-1'}},
+    en: 'USB device attached: sda',
+  },
+  {
     event: {...BASE, topic: 'usb.detached', source: 'hook', payload: {device: 'sda', port: '1-1'}},
     en: 'USB device detached: sda (port 1-1)',
   },
@@ -398,6 +436,14 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     en: 'Filesystem unmounted: data at /tmp/mnt/data',
   },
   {
+    event: {...BASE, topic: 'fs.mounted', source: 'hook', payload: {directory: '/opt'}},
+    en: 'Filesystem mounted at /opt',
+  },
+  {
+    event: {...BASE, topic: 'fs.unmounted', source: 'hook', payload: {directory: '/opt'}},
+    en: 'Filesystem unmounted at /opt',
+  },
+  {
     event: {...BASE, topic: 'clock.synced', source: 'hook', payload: {}},
     en: 'Clock synchronized',
   },
@@ -406,8 +452,8 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     en: 'Schedule fired: backup (start)',
   },
   {
-    event: {...BASE, topic: 'button.pressed', source: 'hook', payload: {button: 'wifi', gesture: 'short'}},
-    en: 'Button pressed: wifi (short)',
+    event: {...BASE, topic: 'button.pressed', source: 'hook', payload: {button: 'wifi', gesture: 'click'}},
+    en: 'Button pressed: wifi (click)',
   },
   {
     event: {
@@ -417,10 +463,6 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
       payload: {user: 'admin', ip: '192.168.1.20', success: true},
     },
     en: 'Login succeeded: admin from 192.168.1.20',
-  },
-  {
-    event: {...BASE, topic: 'firmware.available', source: 'log', payload: {version: '4.2.1'}},
-    en: 'Firmware update available: 4.2.1',
   },
   {
     event: {...BASE, topic: 'plugin.installed', source: 'internal', payload: {name: 'sample-widget', version: '1.0.0'}},

@@ -69,6 +69,11 @@ as a list of installed plugins:
 | `plugin.stopped.payload.reason` accepts any string | Closed values: `reconciled`, `removed`, `disabled`, `restarted`, `updated`, `shutdown`, `failed`. A `failed` event also has `error`, what ended the last try. |
 | `wan.*` or `net.ip_changed` with `source: "log"` | These topics use `source: "hook"`. |
 | `mws.extender_*` with `source: "log"` | Extender events use `source: "internal"`. |
+| `wan.connected.mask` / `gateway`, `wan.disconnected.interface`, `net.dhcp_lease.hostname`, `usb.attached.model` / `vendor`, `fs.mounted.fs_type`, and `fs.*.label` required | These fields are optional because firmware can omit them. Guard each field before reading it; TypeScript consumers must update code that assumed a string was always present. |
+| `net.dns_changed` and `firmware.available` | Removed topics. Stop selecting or handling them; `events:net` remains a valid root capability. |
+| `button.pressed.gesture` fallback was `press` | The hook now falls back to `click`; handle `click`, `double-click`, and `hold`. |
+| `usb.attached` / `usb.detached` included every USB device | These topics now report block devices only. |
+| `auth.login` included method `none` | Sessions with method `none` are omitted. |
 
 Both device fields on `daemon.started` are optional. `device_rebooted` is omitted if this is the first recorded start, the
 stored boot ID cannot be read or written, or the system has no boot ID. Check it before treating a start as a device

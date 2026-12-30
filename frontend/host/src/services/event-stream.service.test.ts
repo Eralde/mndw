@@ -10,12 +10,21 @@ const event = (id: string, topic: string) => ({
   id,
   ts: 1725552000123,
   topic,
-  source: topic === 'net.dns_changed' || topic === 'wifi.client_join' ? 'log' : 'internal',
+  source: topic === 'wifi.client_join' ? 'log' : topic === 'net.ip_changed' ? 'hook' : 'internal',
   payload: topic === 'plugin.started'
     ? {name: 'demo'}
     : topic === 'wifi.client_join'
     ? {mac: '00:11:22:33:44:55', iface: 'WifiMaster1/AccessPoint0', band: '5GHz'}
-    : {resolvers: ['1.1.1.1']},
+    : topic === 'net.ip_changed'
+    ? {
+      interface: 'ppp0',
+      systemName: 'ppp0',
+      address: '192.0.2.1',
+      mask: '255.255.255.0',
+      link: 'up',
+      connected: true,
+    }
+    : {},
 });
 
 // A ULID-shaped id for tests that deliver many events.
@@ -101,7 +110,7 @@ describe('EventStreamManager', () => {
 
     const subscription = facade.select$('net').subscribe(handler);
 
-    expect(eventSchema.safeParse(event('01J5KZ00000000000000000000', 'net.dns_changed')).success).toBe(true);
+    expect(eventSchema.safeParse(event('01J5KZ00000000000000000000', 'net.ip_changed')).success).toBe(true);
     sockets[0]?.open();
 
     // A fresh connection asks for no history: the only wire message is the subscription.
@@ -111,18 +120,18 @@ describe('EventStreamManager', () => {
     }]);
 
     sockets[0]?.receive({type: 'replay', events: [], hasMore: false});
-    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.dns_changed')});
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.ip_changed')});
     sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000001', 'wifi.client_join')});
 
     expect(handler).toHaveBeenCalledTimes(1);
 
     const firstCall = handler.mock.calls[0]?.[0] as {topic?: string} | undefined;
 
-    expect(firstCall?.topic).toBe('net.dns_changed');
+    expect(firstCall?.topic).toBe('net.ip_changed');
 
     subscription?.unsubscribe();
     expect(sockets[0]?.readyState).toBe(3);
-    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000002', 'net.dns_changed')});
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000002', 'net.ip_changed')});
     expect(handler).toHaveBeenCalledTimes(1);
   });
 
@@ -139,16 +148,16 @@ describe('EventStreamManager', () => {
     const handler = vi.fn<(event: MndwEvent) => void>();
     const facade = manager.createFacade('instance-1', 'demo', ['events:net'], createPluginLifetime());
 
-    facade.select$('net.dns_changed').subscribe(handler);
+    facade.select$('net.ip_changed').subscribe(handler);
     sockets[0]?.open();
 
-    expect(JSON.parse(sockets[0]?.sent[0] ?? '{}')).toEqual({type: 'subscribe', topics: ['net.dns_changed']});
+    expect(JSON.parse(sockets[0]?.sent[0] ?? '{}')).toEqual({type: 'subscribe', topics: ['net.ip_changed']});
     sockets[0]?.receive({type: 'replay', events: [], hasMore: false});
-    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.dns_changed')});
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.ip_changed')});
     sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000001', 'wifi.client_join')});
 
     expect(handler).toHaveBeenCalledTimes(1);
-    expect(handler.mock.calls[0]?.[0]?.topic).toBe('net.dns_changed');
+    expect(handler.mock.calls[0]?.[0]?.topic).toBe('net.ip_changed');
   });
 
   it.each([
@@ -173,14 +182,14 @@ describe('EventStreamManager', () => {
     {
       name: 'parent grant narrows to child request',
       capabilities: ['events:net'],
-      request: 'net.dns_changed',
-      topics: ['net.dns_changed'],
+      request: 'net.ip_changed',
+      topics: ['net.ip_changed'],
     },
     {
       name: 'comma lists and multiple grants and requests narrow together',
       capabilities: ['events:wan,plugin', 'events:net'],
-      request: 'plugin,net.dns_changed,wan.connected',
-      topics: ['net.dns_changed', 'plugin', 'wan.connected'],
+      request: 'plugin,net.ip_changed,wan.connected',
+      topics: ['net.ip_changed', 'plugin', 'wan.connected'],
     },
     {
       name: 'multiple grants intersect a wildcard request',
@@ -379,7 +388,7 @@ describe('EventStreamManager', () => {
 
     netFacade.select$('net').subscribe(netHandler);
     sockets[0]?.open();
-    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.dns_changed')});
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.ip_changed')});
     sockets[0]?.close();
     reconnects[0]?.();
     sockets[1]?.open();
@@ -388,7 +397,7 @@ describe('EventStreamManager', () => {
 
     expect(JSON.parse(sockets[1]?.sent[2] ?? '{}')).toEqual({type: 'subscribe', topics: ['net', 'plugin']});
 
-    const netEvent = event('01J5KZ00000000000000000001', 'net.dns_changed');
+    const netEvent = event('01J5KZ00000000000000000001', 'net.ip_changed');
     const pluginEvent = event('01J5KZ00000000000000000002', 'plugin.started');
 
     sockets[1]?.receive({type: 'replay', events: [netEvent], hasMore: true});
@@ -456,8 +465,8 @@ describe('EventStreamManager', () => {
 
     sockets[0]?.open();
 
-    const deliveredEvent = event('01J5KZ00000000000000000000', 'net.dns_changed');
-    const bufferedEvent = event('01J5KZ00000000000000000001', 'net.dns_changed');
+    const deliveredEvent = event('01J5KZ00000000000000000000', 'net.ip_changed');
+    const bufferedEvent = event('01J5KZ00000000000000000001', 'net.ip_changed');
 
     sockets[0]?.receive({type: 'event', event: deliveredEvent});
 
@@ -512,7 +521,7 @@ describe('EventStreamManager', () => {
 
     netFacade.select$('net').subscribe();
     sockets[0]?.open();
-    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.dns_changed')});
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.ip_changed')});
     pluginFacade.select$('plugin').subscribe(handler);
 
     expect(JSON.parse(sockets[0]?.sent[1] ?? '{}')).toEqual({type: 'subscribe', topics: ['net', 'plugin']});
@@ -572,8 +581,8 @@ describe('EventStreamManager', () => {
     sockets[0]?.open();
     sockets[0]?.receive({type: 'replay', events: [], hasMore: false});
 
-    const firstEvent = event('01J5KZ00000000000000000000', 'net.dns_changed');
-    const secondEvent = event('01J5KZ00000000000000000001', 'net.dns_changed');
+    const firstEvent = event('01J5KZ00000000000000000000', 'net.ip_changed');
+    const secondEvent = event('01J5KZ00000000000000000001', 'net.ip_changed');
 
     sockets[0]?.receive({type: 'event', event: firstEvent});
     sockets[0]?.receive({type: 'event', event: secondEvent});
@@ -583,10 +592,24 @@ describe('EventStreamManager', () => {
     expect(netEvents).toHaveLength(2);
     expect(netEvents[0]).toBe(allEvents[0]);
     expect(netEvents[1]).toBe(allEvents[1]);
-    expect(netEvents.map(({topic}) => topic)).toEqual(['net.dns_changed', 'net.dns_changed']);
+    expect(netEvents.map(({topic}) => topic)).toEqual(['net.ip_changed', 'net.ip_changed']);
     expect(netEvents.map(({payload}) => payload)).toEqual([
-      {resolvers: ['1.1.1.1']},
-      {resolvers: ['1.1.1.1']},
+      {
+        interface: 'ppp0',
+        systemName: 'ppp0',
+        address: '192.0.2.1',
+        mask: '255.255.255.0',
+        link: 'up',
+        connected: true,
+      },
+      {
+        interface: 'ppp0',
+        systemName: 'ppp0',
+        address: '192.0.2.1',
+        mask: '255.255.255.0',
+        link: 'up',
+        connected: true,
+      },
     ]);
   });
 
@@ -647,7 +670,7 @@ describe('EventStreamManager', () => {
     facade.select$('plugin').subscribe(healthy);
     facade.resync$.subscribe(resync);
     sockets[0]?.open();
-    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.dns_changed')});
+    sockets[0]?.receive({type: 'event', event: event('01J5KZ00000000000000000000', 'net.ip_changed')});
     sockets[0]?.close();
     reconnects[0]?.();
     sockets[1]?.open();
@@ -715,11 +738,11 @@ describe('EventStreamManager', () => {
 
       // The live event is newer than the history it overtakes; it must stay the catch-up cursor.
       sockets[0]?.receive({type: 'hello', ringSize: 1024});
-      sockets[0]?.receive({type: 'event', event: event(eventId(2), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(2), 'net.ip_changed')});
       sockets[0]?.receive({
         type: 'history',
         id: 1,
-        events: [event(eventId(0), 'net.dns_changed'), event(eventId(1), 'net.dns_changed')],
+        events: [event(eventId(0), 'net.ip_changed'), event(eventId(1), 'net.ip_changed')],
       });
 
       expect(ids(asker)).toEqual([eventId(0), eventId(1), eventId(2)]);
@@ -744,17 +767,17 @@ describe('EventStreamManager', () => {
 
       listen('asker', ['events:net'], 'net', handler, {replay: 3});
       sockets[0]?.open();
-      sockets[0]?.receive({type: 'event', event: event(eventId(3), 'net.dns_changed')});
-      sockets[0]?.receive({type: 'event', event: event(eventId(4), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(3), 'net.ip_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(4), 'net.ip_changed')});
 
       expect(handler).not.toHaveBeenCalled();
 
       sockets[0]?.receive({
         type: 'history',
         id: 1,
-        events: [eventId(1), eventId(2), eventId(3)].map((id) => event(id, 'net.dns_changed')),
+        events: [eventId(1), eventId(2), eventId(3)].map((id) => event(id, 'net.ip_changed')),
       });
-      sockets[0]?.receive({type: 'event', event: event(eventId(5), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(5), 'net.ip_changed')});
 
       expect(ids(handler)).toEqual([eventId(1), eventId(2), eventId(3), eventId(4), eventId(5)]);
     });
@@ -777,13 +800,13 @@ describe('EventStreamManager', () => {
       sockets[0]?.receive({
         type: 'history',
         id: 2,
-        events: [eventId(0), eventId(1)].map((id) => event(id, 'net.dns_changed')),
+        events: [eventId(0), eventId(1)].map((id) => event(id, 'net.ip_changed')),
       });
 
       expect(ids(first)).toEqual([]);
       expect(ids(second)).toEqual([eventId(0), eventId(1)]);
 
-      sockets[0]?.receive({type: 'history', id: 1, events: [event(eventId(1), 'net.dns_changed')]});
+      sockets[0]?.receive({type: 'history', id: 1, events: [event(eventId(1), 'net.ip_changed')]});
 
       expect(ids(first)).toEqual([eventId(1)]);
     });
@@ -797,8 +820,8 @@ describe('EventStreamManager', () => {
       listen('stays', ['events:net'], 'net', stays, {replay: 1});
       sockets[0]?.open();
       asking.unsubscribe();
-      sockets[0]?.receive({type: 'history', id: 1, events: [event(eventId(0), 'net.dns_changed')]});
-      sockets[0]?.receive({type: 'history', id: 2, events: [event(eventId(1), 'net.dns_changed')]});
+      sockets[0]?.receive({type: 'history', id: 1, events: [event(eventId(0), 'net.ip_changed')]});
+      sockets[0]?.receive({type: 'history', id: 2, events: [event(eventId(1), 'net.ip_changed')]});
 
       expect(left).not.toHaveBeenCalled();
       expect(ids(stays)).toEqual([eventId(1)]);
@@ -819,7 +842,7 @@ describe('EventStreamManager', () => {
       ]);
 
       // The daemon serves the socket's union filter; a stray topic still never reaches the narrow plugin.
-      const answer = [event(eventId(0), 'net.dns_changed'), event(eventId(1), 'plugin.started')];
+      const answer = [event(eventId(0), 'net.ip_changed'), event(eventId(1), 'plugin.started')];
 
       sockets[0]?.receive({type: 'history', id: 1, events: answer});
       sockets[0]?.receive({type: 'history', id: 2, events: answer});
@@ -834,7 +857,7 @@ describe('EventStreamManager', () => {
 
       listen('asker', ['events:net'], 'net', handler, {replay: 2});
       sockets[0]?.open();
-      sockets[0]?.receive({type: 'event', event: event(eventId(1), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(1), 'net.ip_changed')});
       sockets[0]?.close();
       reconnects[0]?.();
       sockets[1]?.open();
@@ -846,12 +869,12 @@ describe('EventStreamManager', () => {
 
       expect(sent(1)).toHaveLength(2);
 
-      sockets[1]?.receive({type: 'replay', events: [event(eventId(2), 'net.dns_changed')], hasMore: false});
+      sockets[1]?.receive({type: 'replay', events: [event(eventId(2), 'net.ip_changed')], hasMore: false});
 
       expect(sent(1)[2]).toEqual({type: 'history', id: 1, topics: ['net'], last: 2});
 
       // The answer is shorter than what the subscription already holds: the held older event still comes first.
-      sockets[1]?.receive({type: 'history', id: 1, events: [event(eventId(2), 'net.dns_changed')]});
+      sockets[1]?.receive({type: 'history', id: 1, events: [event(eventId(2), 'net.ip_changed')]});
 
       expect(ids(handler)).toEqual([eventId(1), eventId(2)]);
       expect(sent(1)[3]).toEqual({type: 'history', id: 2, topics: ['net'], last: 1});
@@ -866,7 +889,7 @@ describe('EventStreamManager', () => {
 
       listen('old', ['events:net'], 'net', old, {replay: 1});
       sockets[0]?.open();
-      sockets[0]?.receive({type: 'event', event: event(eventId(0), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(0), 'net.ip_changed')});
 
       expect(ids(old)).toEqual([]);
 
@@ -874,12 +897,12 @@ describe('EventStreamManager', () => {
 
       expect(ids(old)).toEqual([eventId(0)]);
 
-      sockets[0]?.receive({type: 'event', event: event(eventId(1), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(1), 'net.ip_changed')});
 
       expect(ids(old)).toEqual([eventId(0), eventId(1)]);
 
       listen('rejected', ['events:net'], 'net', rejected, {replay: 1});
-      sockets[0]?.receive({type: 'event', event: event(eventId(2), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(2), 'net.ip_changed')});
       sockets[0]?.receive({type: 'error', id: 2, code: 'INVALID_MESSAGE', message: 'history failed'});
 
       expect(ids(rejected)).toEqual([eventId(2)]);
@@ -893,7 +916,7 @@ describe('EventStreamManager', () => {
       sockets[0]?.open();
 
       for (let index = 0; index <= 1_024; index++) {
-        sockets[0]?.receive({type: 'event', event: event(eventId(index), 'net.dns_changed')});
+        sockets[0]?.receive({type: 'event', event: event(eventId(index), 'net.ip_changed')});
       }
 
       expect(ids(handler)).toHaveLength(1_025);
@@ -934,7 +957,7 @@ describe('EventStreamManager', () => {
       stream.select$('net', {replay: 2}).subscribe(handler);
       stream.resync$.subscribe(resync);
       sockets[0]?.open();
-      sockets[0]?.receive({type: 'event', event: event(eventId(5), 'net.dns_changed')});
+      sockets[0]?.receive({type: 'event', event: event(eventId(5), 'net.ip_changed')});
       sockets[0]?.close();
       reconnects[0]?.();
       sockets[1]?.open();
@@ -946,8 +969,8 @@ describe('EventStreamManager', () => {
       expect(resync).toHaveBeenCalledTimes(1);
       expect(sent(1)[2]).toEqual({type: 'history', id: 1, topics: ['net'], last: 2});
 
-      sockets[1]?.receive({type: 'history', id: 1, events: [event(eventId(8), 'net.dns_changed')]});
-      sockets[1]?.receive({type: 'event', event: event(eventId(9), 'net.dns_changed')});
+      sockets[1]?.receive({type: 'history', id: 1, events: [event(eventId(8), 'net.ip_changed')]});
+      sockets[1]?.receive({type: 'event', event: event(eventId(9), 'net.ip_changed')});
 
       expect(ids(handler)).toEqual([eventId(5), eventId(8), eventId(9)]);
 

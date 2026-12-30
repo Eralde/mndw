@@ -22,7 +22,7 @@ func (p *hookEventPublisher) Publish(event Event) { p.events = append(p.events, 
 
 func TestHookHandlerRejectsNonLoopback(t *testing.T) {
 	handler := NewHookHandler(NewBus(), fixedNormalizer())
-	request := httptest.NewRequest("POST", "/_internal/hook", strings.NewReader(`{"hook":"button.d","payload":{"button":"reset","action":"short"}}`))
+	request := httptest.NewRequest("POST", "/_internal/hook", strings.NewReader(`{"hook":"button.d","payload":{"button":"reset","action":"click"}}`))
 	request.RemoteAddr = "192.0.2.10:1234"
 	recorder := httptest.NewRecorder()
 
@@ -37,7 +37,7 @@ func TestHookHandlerPublishesLoopbackRequestAndRejectsTrailingJSON(t *testing.T)
 	publisher := &hookEventPublisher{}
 	handler := NewHookHandler(publisher, fixedNormalizer())
 
-	request := httptest.NewRequest("POST", "/_internal/hook", strings.NewReader(`{"hook":"button.d","payload":{"button":"reset","action":"short"}}`))
+	request := httptest.NewRequest("POST", "/_internal/hook", strings.NewReader(`{"hook":"button.d","payload":{"button":"reset","action":"click"}}`))
 	request.RemoteAddr = "127.0.0.1:1234"
 	recorder := httptest.NewRecorder()
 
@@ -47,7 +47,7 @@ func TestHookHandlerPublishesLoopbackRequestAndRejectsTrailingJSON(t *testing.T)
 		t.Fatalf("valid hook response = %d, events = %d", recorder.Code, len(publisher.events))
 	}
 
-	trailing := httptest.NewRequest("POST", "/_internal/hook", strings.NewReader(`{"hook":"button.d","payload":{"button":"reset","action":"short"}} {}`))
+	trailing := httptest.NewRequest("POST", "/_internal/hook", strings.NewReader(`{"hook":"button.d","payload":{"button":"reset","action":"click"}} {}`))
 	trailing.RemoteAddr = "127.0.0.1:1234"
 	trailingRecorder := httptest.NewRecorder()
 
@@ -55,6 +55,48 @@ func TestHookHandlerPublishesLoopbackRequestAndRejectsTrailingJSON(t *testing.T)
 
 	if trailingRecorder.Code != 400 || len(publisher.events) != 1 {
 		t.Fatalf("trailing JSON response = %d, events = %d", trailingRecorder.Code, len(publisher.events))
+	}
+}
+
+func TestHookHandlerIgnoresNonBlockUSBCalls(t *testing.T) {
+	publisher := &hookEventPublisher{}
+	handler := NewHookHandler(publisher, fixedNormalizer())
+	request := httptest.NewRequest(http.MethodPost, "/_internal/hook", strings.NewReader(
+		`{"hook":"usb.d","action":"start","payload":{"usb_subsystem":"usb"}}`,
+	))
+	request.RemoteAddr = "127.0.0.1:1234"
+	recorder := httptest.NewRecorder()
+
+	handler.ServeHTTP(recorder, request)
+
+	if recorder.Code != http.StatusNoContent || len(publisher.events) != 0 {
+		t.Fatalf("ignored USB hook response = %d, events = %d; want 204 and none", recorder.Code, len(publisher.events))
+	}
+}
+
+func TestHookHandlerDeduplicatesRepeatedTimeHooks(t *testing.T) {
+	seen := &hookEventPublisher{}
+	publisher := NewDeduplicatingPublisher(seen, NewDeduplicator(func() time.Time {
+		return time.Date(2026, time.September, 5, 10, 0, 0, 0, time.UTC)
+	}))
+	handler := NewHookHandler(publisher, fixedNormalizer())
+
+	for range 2 {
+		request := httptest.NewRequest(http.MethodPost, "/_internal/hook", strings.NewReader(
+			`{"hook":"time.d","payload":{"offset_ms":500}}`,
+		))
+		request.RemoteAddr = "127.0.0.1:1234"
+		recorder := httptest.NewRecorder()
+
+		handler.ServeHTTP(recorder, request)
+
+		if recorder.Code != http.StatusNoContent {
+			t.Fatalf("time hook response = %d; want 204", recorder.Code)
+		}
+	}
+
+	if len(seen.events) != 1 || seen.events[0].Topic != "clock.synced" {
+		t.Fatalf("time hook events = %#v; want one clock event", seen.events)
 	}
 }
 

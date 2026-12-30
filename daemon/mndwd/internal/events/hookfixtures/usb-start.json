@@ -3,11 +3,11 @@
   "envSource": "assumed",
   "hook": "usb.d",
   "args": ["start"],
-  "env": {"usb_device": "/dev/sda1", "usb_port": "usb1", "usb_model": "Disk", "usb_vendor": "ACME"},
+  "env": {"usb_subsystem": "block", "usb_device": "/dev/sda1", "usb_devname": "sda", "usb_port": "usb1", "usb_model": "Disk", "usb_vendor": "ACME"},
   "body": {
     "hook": "usb.d",
     "action": "start",
-    "payload": {"usb_device": "/dev/sda1", "port": "usb1", "model": "Disk", "vendor": "ACME"}
+    "payload": {"usb_subsystem": "block", "usb_device": "/dev/sda1", "usb_devname": "sda", "port": "usb1", "model": "Disk", "vendor": "ACME"}
   },
   "event": {
     "topic": "usb.attached",

@@ -1,0 +1,9 @@
+{
+  "name": "wan-stop-without-saved-interface",
+  "envSource": "assumed",
+  "hook": "wan.d",
+  "args": ["stop"],
+  "env": {},
+  "body": {"hook": "wan.d", "action": "stop", "payload": {}},
+  "event": {"topic": "wan.disconnected", "payload": {}}
+}

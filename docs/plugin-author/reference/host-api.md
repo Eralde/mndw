@@ -775,6 +775,10 @@ the manifest does not list the service. It does not mean an old mndw. A plugin t
 and an older mndw does not start it. The capability is the right to read. The person approves it, and it names
 top-level topics only; a new topic below an approved one needs no new approval.
 
+- `wan.connected` and `wan.disconnected` report connection-hook changes.
+- `wan.internet_lost` and `wan.internet_restored` report what the device itself finds when it checks internet access.
+  Both require **Background router access**; `events:wan` already grants them.
+
 Do not mix up `mndw.event()`, which wakes another task of your plugin, with `mndw.events`, which reads the events of
 mndw.
 

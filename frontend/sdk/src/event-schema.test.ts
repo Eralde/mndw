@@ -9,9 +9,9 @@ const checkReadonlyEventType = (topicEvent: MndwEvent, payloadEvent: MndwEvent):
   // @ts-expect-error SDK events must not allow topic mutation.
   topicEvent.topic = 'plugin.started';
 
-  if (payloadEvent.topic === 'net.dns_changed') {
+  if (payloadEvent.topic === 'net.ip_changed') {
     // @ts-expect-error SDK events must not allow nested payload mutation.
-    payloadEvent.payload.resolvers[0] = '9.9.9.9';
+    payloadEvent.payload.address = '192.0.2.1';
   }
 };
 
@@ -51,7 +51,7 @@ describe('event contract', () => {
     const fixtures = readEventFixtures('valid');
     const topics = eventFixtureTopics('valid');
 
-    expect(fixtures).toHaveLength(58);
+    expect(fixtures).toHaveLength(59);
     expect(topics.size).toBe(38);
 
     for (const fixture of fixtures) {
@@ -71,6 +71,30 @@ describe('event contract', () => {
     expect(eventSchema.parse(validEvent('clock.synced', 'hook', {}))).toEqual(
       validEvent('clock.synced', 'hook', {}),
     );
+  });
+
+  it('accepts device events when optional captured details are absent', () => {
+    const cases = [
+      validEvent('wan.connected', 'hook', {interface: 'ppp0', address: '192.0.2.1'}),
+      validEvent('wan.disconnected', 'hook', {}),
+      validEvent('net.dhcp_lease', 'log', {mac: '02:00:00:00:00:42', ip: '192.0.2.42', action: 'add'}),
+      validEvent('usb.attached', 'hook', {device: 'sda', port: 'usb1'}),
+      validEvent('fs.mounted', 'hook', {directory: '/opt'}),
+      validEvent('fs.unmounted', 'hook', {directory: '/opt'}),
+    ];
+
+    for (const event of cases) {
+      expect(eventSchema.parse(event)).toEqual(event);
+    }
+  });
+
+  it('keeps internet-checker payloads open and bounds a known restoration duration', () => {
+    const lost = validEvent('wan.internet_lost', 'log', {status: '0x0000'});
+    const restored = validEvent('wan.internet_restored', 'log', {down_ms: 120_000, probe: 'device'});
+
+    expect(eventSchema.parse(lost)).toEqual(lost);
+    expect(eventSchema.parse(restored)).toEqual(restored);
+    expect(() => eventSchema.parse(validEvent('wan.internet_restored', 'log', {down_ms: -1}))).toThrow();
   });
 
   it('accepts only optional device facts for daemon start events', () => {
@@ -201,6 +225,8 @@ describe('event contract', () => {
     expect(eventCapabilitySchema.parse('events:mws')).toBe('events:mws');
     expect(eventCapabilitySchema.parse('events:*')).toBe('events:*');
     expect(eventCapabilitySchema.parse('events:wan,wifi,net')).toBe('events:wan,wifi,net');
+    expect(eventCapabilitySchema.parse('events:firmware')).toBe('events:firmware');
+    expect(() => eventCapabilitySchema.parse('events:net.dns_changed')).toThrow();
     expect(() => eventCapabilitySchema.parse('events:WAN')).toThrow();
     expect(() => eventCapabilitySchema.parse('events:')).toThrow();
     expect(() => eventCapabilitySchema.parse('events:wan,')).toThrow();

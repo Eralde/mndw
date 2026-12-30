@@ -108,16 +108,18 @@ export const eventSchema = z.union([
       interface: nonEmptyString,
       label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS).optional(),
       address: nonEmptyString,
-      mask: nonEmptyString,
-      gateway: nonEmptyString,
+      mask: nonEmptyString.optional(),
+      gateway: nonEmptyString.optional(),
     }),
   ),
   eventBranch(
     'wan.disconnected',
     'hook',
-    stringPayload({interface: nonEmptyString,
+    stringPayload({interface: nonEmptyString.optional(),
       label: pluginNoticeTextSchema(PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS).optional()}),
   ),
+  eventBranch('wan.internet_lost', 'log', z.object({}).passthrough()),
+  eventBranch('wan.internet_restored', 'log', z.object({down_ms: nonNegativeInteger.optional()}).passthrough()),
   eventBranch(
     'net.ip_changed',
     'hook',
@@ -136,11 +138,10 @@ export const eventSchema = z.union([
     stringPayload({
       mac: nonEmptyString,
       ip: nonEmptyString,
-      hostname: nonEmptyString,
+      hostname: nonEmptyString.optional(),
       action: nonEmptyString,
     }),
   ),
-  eventBranch('net.dns_changed', 'log', z.object({resolvers: z.array(nonEmptyString)}).strict()),
   eventBranch(
     'wifi.client_join',
     'log',
@@ -266,8 +267,8 @@ export const eventSchema = z.union([
     'hook',
     stringPayload({
       device: nonEmptyString,
-      model: nonEmptyString,
-      vendor: nonEmptyString,
+      model: nonEmptyString.optional(),
+      vendor: nonEmptyString.optional(),
       port: nonEmptyString,
     }),
   ),
@@ -283,8 +284,8 @@ export const eventSchema = z.union([
     'fs.mounted',
     'hook',
     stringPayload({
-      fs_type: nonEmptyString,
-      label: nonEmptyString,
+      fs_type: nonEmptyString.optional(),
+      label: nonEmptyString.optional(),
       directory: nonEmptyString,
     }),
   ),
@@ -292,7 +293,7 @@ export const eventSchema = z.union([
     'fs.unmounted',
     'hook',
     stringPayload({
-      label: nonEmptyString,
+      label: nonEmptyString.optional(),
       directory: nonEmptyString,
     }),
   ),
@@ -323,7 +324,6 @@ export const eventSchema = z.union([
       success: z.boolean(),
     }).strict(),
   ),
-  eventBranch('firmware.available', 'log', stringPayload({version: nonEmptyString})),
   eventBranch(
     'plugin.installed',
     'internal',

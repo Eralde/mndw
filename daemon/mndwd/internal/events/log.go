@@ -282,6 +282,10 @@ func (p *LogPoller) startAndParse(ctx context.Context, observedAt time.Time) err
 }
 
 func (p *LogPoller) parseAndPublish(records map[string]RawLogRecord, observedAt time.Time, pendingGap *logGap) error {
+	if pendingGap != nil {
+		p.parser.ResetInternetState()
+	}
+
 	events, reset, err := p.parser.parseWithReset(records, observedAt)
 	p.lastReset = reset
 
@@ -587,6 +591,7 @@ type LogParser struct {
 	normalizer            *Normalizer
 	location              *time.Location
 	extractors            []Extractor
+	parseDeviceLogEvents  bool
 	logger                *slog.Logger
 	portLabels            *PortLabelReader
 	pendingPorts          []pendingPortEvent
@@ -598,6 +603,8 @@ type LogParser struct {
 	timeWindowAfter       time.Duration
 	seeded                bool
 	cursor                logCursor
+	dhcp                  dhcpLogState
+	internet              internetLogState
 }
 
 type pendingPortEvent struct {
@@ -622,15 +629,19 @@ func NewLogParser(normalizer *Normalizer, location *time.Location, extractors []
 		location = time.Local
 	}
 
+	parseDeviceLogEvents := extractors == nil
+
 	if extractors == nil {
 		extractors = DefaultExtractors()
 	}
 
 	parser := &LogParser{
-		normalizer: normalizer,
-		location:   location,
-		extractors: extractors,
-		logger:     logger,
+		normalizer:           normalizer,
+		location:             location,
+		extractors:           extractors,
+		parseDeviceLogEvents: parseDeviceLogEvents,
+		logger:               logger,
+		dhcp:                 newDHCPLogState(),
 	}
 
 	parser.wifiClientExtractorOn.Store(true)
@@ -643,6 +654,8 @@ func (p *LogParser) SetBackhaulHandler(handler func(BackhaulLine)) {
 }
 
 func (p *LogParser) SetExtractors(extractors []Extractor) {
+	p.parseDeviceLogEvents = extractors == nil
+
 	if extractors == nil {
 		p.extractors = DefaultExtractors()
 
@@ -669,11 +682,8 @@ func (p *LogParser) SetPortLabelReader(reader *PortLabelReader) {
 	p.portLabels = reader
 }
 
-func (p *LogParser) ResetSession() {
-	p.seeded = false
-	p.cursor = logCursor{}
-
-	p.ResetPendingPorts()
+func (p *LogParser) ResetInternetState() {
+	p.internet.reset()
 }
 
 func (p *LogParser) ResetPendingPorts() {
@@ -743,6 +753,12 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 		}
 	}
 
+	if reset {
+		p.internet.reset()
+
+		p.dhcp.requests = make(map[dhcpLeaseKey]dhcpRequest)
+	}
+
 	seedOnly := !p.seeded
 	processEntireWindow := reset
 
@@ -764,7 +780,13 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 	}
 
 	previousHighID := p.cursor.highID
+	initialInternetState := p.internet.state
+	initialDownObservedAt := p.internet.downObservedAt
 	events := make([]Event, 0)
+	internetSawLost := false
+	internetSawRestored := false
+	internetEventIndex := -1
+	internetEventTimestamp := time.Time{}
 
 	for _, entry := range sorted {
 		if !processEntireWindow && entry.id <= previousHighID {
@@ -787,6 +809,41 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 		if p.backhaulHandler != nil {
 			if signal := ParseBackhaulLine(parsed); signal != nil {
 				p.backhaulHandler(*signal)
+
+				continue
+			}
+		}
+
+		if p.parseDeviceLogEvents {
+			if matched, up := parseInternetCheckerLine(parsed); matched {
+				previous := p.internet.state
+				next := p.internet.transition(up, observedAt)
+
+				if next != previous {
+					internetEventIndex = len(events)
+					internetEventTimestamp = parsed.Timestamp
+
+					if next == internetDown {
+						internetSawLost = true
+					} else {
+						internetSawRestored = true
+					}
+				}
+
+				continue
+			}
+
+			if extracted, matched := p.dhcp.process(parsed, observedAt); matched {
+				if extracted == nil {
+					continue
+				}
+
+				event, err := p.normalizer.NormalizeLog(extracted.Topic, extracted.Payload, parsed.Timestamp)
+				if err != nil {
+					return nil, false, err
+				}
+
+				events = append(events, event)
 
 				continue
 			}
@@ -838,6 +895,29 @@ func (p *LogParser) parseWithReset(records map[string]RawLogRecord, observedAt t
 	}
 
 	events = append(events, portEvents...)
+
+	if extracted := p.internet.eventForRead(
+		initialInternetState,
+		initialDownObservedAt,
+		internetSawLost,
+		internetSawRestored,
+		observedAt,
+	); extracted != nil {
+		event, err := p.normalizer.NormalizeLog(extracted.Topic, extracted.Payload, internetEventTimestamp)
+		if err != nil {
+			return nil, false, err
+		}
+
+		if internetEventIndex < 0 || internetEventIndex > len(events) {
+			internetEventIndex = len(events)
+		}
+
+		events = append(events, Event{})
+
+		copy(events[internetEventIndex+1:], events[internetEventIndex:])
+
+		events[internetEventIndex] = event
+	}
 
 	p.seeded = true
 	p.cursor = logCursor{highID: maxID, sentinelID: sentinelID, sentinelSum: sentinelSum}

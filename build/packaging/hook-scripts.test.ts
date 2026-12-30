@@ -263,6 +263,17 @@ describe('NDMS hook scripts', () => {
     assertExpectedFiles(root, stop.expectedFiles);
   });
 
+  it('sends USB attach only for the block subsystem', () => {
+    const {root, bin} = createHookRoot();
+    const testCase = hookCase('usb-start');
+
+    invokeHook(root, bin, testCase, {usb_subsystem: 'scsi'});
+    expect(fs.existsSync(path.join(root, 'curl-body'))).toBe(false);
+
+    invokeHook(root, bin, testCase, {usb_subsystem: 'block'});
+    assertPostRequest(root, 'curl', testCase);
+  });
+
   it('restarts mndwd in the background when br0 receives a new address', async () => {
     const {root, bin} = createHookRoot();
     const testCase = ifIpChangedCase({

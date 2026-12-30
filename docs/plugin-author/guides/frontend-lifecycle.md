@@ -93,6 +93,26 @@ it was disconnected to every subscription, regardless of `replay`, so an asking 
 than n older events, all in order. `ctx.events.resync$` emits after that catch-up finishes, or when the host could
 not recover the gap; refresh plugin state when it emits. Events are deeply frozen; do not mutate them.
 
+Event capabilities name root prefixes: `events:wan` grants `wan.*`, and `events:net` grants `net.*`. In 0.9:
+
+- `wan.connected` and `wan.disconnected` report connection-hook changes.
+- `wan.internet_lost` and `wan.internet_restored` report what the device itself finds when it checks internet access.
+  Both require **Background router access**; `events:wan` already grants them.
+- A loss and recovery in one log read cancel each other. When the pair spans reads, subscribers see a loss then
+  recovery with `down_ms` based on mndw's observation times, usually about one poll interval.
+- `events:net` remains valid, but `net.dns_changed` and `firmware.available` are no longer event topics. A dotted
+  capability such as `events:net.dns_changed` fails manifest validation. `events:firmware` remains a valid root prefix
+  and appears as a raw `firmware` entry in approval.
+- At startup, a WAN hook can arrive before the device's clock is set, so its event timestamp can be inaccurate and
+  then jump when the clock is synchronized. Event IDs use the same clock; use delivery order across boot instead of
+  sorting by timestamp or ID.
+- `net.dhcp_lease` reports a new lease as `add`, a client release as `remove`, and omits renewals. Its `hostname` may
+  be absent.
+- `auth.login` omits sessions whose method is `none`. Keenetic devices do not write a log line for a wrong password,
+  so no failed-login event can be emitted for it.
+- `button.pressed.gesture` uses Keenetic's documented `click`, `double-click`, and `hold` names. The hook values are
+  assumed from those documented names.
+
 ## One plugin, two surfaces
 
 A page plugin whose manifest has a [`widget` block](/guides/manifest#a-page-with-a-dashboard-tile) is mounted in two

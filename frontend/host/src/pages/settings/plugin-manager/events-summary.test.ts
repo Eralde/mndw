@@ -82,7 +82,7 @@ describe('summarizeEvents table rows', () => {
       [['events:clock'], [{id: 'device', warn: false}]],
       [['events:schedule'], [{id: 'device', warn: false}]],
       [['events:button'], [{id: 'device', warn: false}]],
-      [['events:firmware'], [{id: 'device', warn: false}]],
+      [['events:firmware'], [{id: 'firmware', warn: false}]],
     ] as const,
   )('summarizes %j as %j', (capabilities, lines) => {
     expect(shown(capabilities)).toEqual(lines);
@@ -110,7 +110,7 @@ describe('summarizeEvents rules', () => {
       {id: 'port', warn: false},
       {id: 'storage', warn: false},
       {id: 'plugin', warn: false},
-      {id: 'device', warn: false},
+      {id: 'firmware', warn: false},
     ]);
   });
 

@@ -64,6 +64,12 @@ func NewHookHandler(publisher Publisher, normalizer *Normalizer) http.Handler {
 
 		event, err := normalizer.NormalizeHook(hook)
 		if err != nil {
+			if errors.Is(err, ErrIgnoredHook) {
+				writer.WriteHeader(http.StatusNoContent)
+
+				return
+			}
+
 			status := http.StatusBadRequest
 
 			if errors.Is(err, ErrPayloadTooLarge) {

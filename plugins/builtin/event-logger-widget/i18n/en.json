@@ -22,13 +22,16 @@
   "summary": {
     "wan": {
       "connected": "Internet connection is up: {interface}, address {address}",
-      "disconnected": "Internet connection is down: {interface}"
+      "disconnected": "Internet connection is down: {interface}",
+      "disconnected_no_interface": "Internet connection is down",
+      "internet_lost": "Internet access lost",
+      "internet_restored": "Internet access is back",
+      "internet_restored_after": "Internet access is back after {length}"
     },
     "net": {
       "ip_changed": "IP address changed: {address}/{mask} on {interface}",
-      "dhcp_lease": "DHCP lease {action}: {hostname} ({ip})",
-      "dns_changed": "DNS resolvers changed: {resolvers}",
-      "dns_changed_empty": "DNS resolvers changed"
+      "dhcp_lease_add": "Client got an address: {name}, {ip}",
+      "dhcp_lease_remove": "Client released its address: {name}, {ip}"
     },
     "wifi": {
       "client_join": "Wi-Fi client joined: {mac} ({band})",
@@ -75,11 +78,14 @@
     "firewall": {"rebuilt": "Firewall rebuilt: {table_type} {table}"},
     "usb": {
       "attached": "USB device attached: {vendor} {model}",
+      "attached_device": "USB device attached: {device}",
       "detached": "USB device detached: {device} (port {port})"
     },
     "fs": {
       "mounted": "Filesystem mounted: {label} at {directory}",
-      "unmounted": "Filesystem unmounted: {label} at {directory}"
+      "mounted_no_label": "Filesystem mounted at {directory}",
+      "unmounted": "Filesystem unmounted: {label} at {directory}",
+      "unmounted_no_label": "Filesystem unmounted at {directory}"
     },
     "clock": {
       "synced": "Clock synchronized",
@@ -91,7 +97,6 @@
       "login": "Login succeeded: {user} from {ip}",
       "login_failed": "Login failed: {user} from {ip}"
     },
-    "firmware": {"available": "Firmware update available: {version}"},
     "plugin": {
       "installed": "Plugin installed: {name} {version}",
       "updated": "Plugin updated: {name} from {previous_version} to {version}",

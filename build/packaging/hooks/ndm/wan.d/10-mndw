@@ -8,8 +8,11 @@ if [ "$action" = stop ]; then
 	if [ -z "$interface" ] && [ -r "$MNDW_WAN_INTERFACE_FILE" ]; then
 		interface=$(cat "$MNDW_WAN_INTERFACE_FILE" 2>/dev/null || true)
 	fi
-	[ -n "$interface" ] || exit 0
-	post "{\"hook\":\"wan.d\",\"action\":\"stop\",\"payload\":{\"interface\":\"$interface\"}}"
+	if [ -n "$interface" ]; then
+		post "{\"hook\":\"wan.d\",\"action\":\"stop\",\"payload\":{\"interface\":\"$interface\"}}"
+	else
+		post '{"hook":"wan.d","action":"stop","payload":{}}'
+	fi
 	rm -f "$MNDW_WAN_INTERFACE_FILE"
 else
 	if [ -n "$interface" ]; then

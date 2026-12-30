@@ -5,7 +5,11 @@ import {MwsApiParseError, normalizeMac} from './normalize';
 export const PARENT_HISTORY_REQUEST_TIMEOUT_MS = 10_000;
 
 export type ParentHistoryState = 'ok' | 'starting' | 'unavailable';
-export type ParentEventKind = 'parent' | 'offline' | 'online' | 'reconnect';
+/**
+ * `reboot` is a reboot that mndw sent to the extender. It is not one of the controller's own observations: `mwsd` keeps
+ * it in a list of its own (`reboots`), and the decoder merges it into `events` by time.
+ */
+export type ParentEventKind = 'parent' | 'offline' | 'online' | 'reconnect' | 'reboot';
 export type ParentLinkType = 'wired' | 'wireless';
 
 /** The link right after an event; every number is `null` when the controller did not report it. */
@@ -82,6 +86,7 @@ const EXTRA_FEATURES_OFF_CODES: ReadonlySet<string> = new Set([
 ]);
 const STARTING_CODES: ReadonlySet<string> = new Set(['BACKEND_STARTING', 'BACKEND_MAINTENANCE']);
 const STATES: ReadonlySet<string> = new Set<ParentHistoryState>(['ok', 'starting', 'unavailable']);
+/** The kinds `events` may carry. A `reboot` there would be a contract break, so it stays an error. */
 const EVENT_KINDS: ReadonlySet<string> = new Set<ParentEventKind>(['parent', 'offline', 'online', 'reconnect']);
 const LINK_TYPES: ReadonlySet<string> = new Set<ParentLinkType>(['wired', 'wireless']);
 
@@ -175,6 +180,33 @@ const decodeEvent = (value: unknown, index: number): ParentEvent => {
   };
 };
 
+const decodeReboot = (value: unknown, index: number): ParentEvent => {
+  const what = `reboots[${index}]`;
+  const reboot = asRecord(value, what);
+
+  if (reboot.late !== undefined && typeof reboot.late !== 'boolean') {
+    return fail(`${what}.late`);
+  }
+
+  return {
+    t: asSeconds(reboot.t, `${what}.t`),
+    mac: asMac(reboot.mac, `${what}.mac`),
+    kind: 'reboot',
+    from: null,
+    to: null,
+    link: decodeLink(undefined, `${what}.link`),
+    late: reboot.late === true,
+  };
+};
+
+/**
+ * The events in time order, the reboots among them. A reboot comes before an event of the same second: the
+ * `offline` that follows it is its consequence.
+ */
+const mergeByTime = (events: readonly ParentEvent[], reboots: readonly ParentEvent[]): ParentEvent[] => {
+  return [...reboots, ...events].sort((left, right) => left.t - right.t);
+};
+
 const decodeUsage = (value: unknown, what: string): ParentUsage => {
   const usage = asRecord(value, what);
   const minutes = asNumber(usage.minutes, `${what}.minutes`);
@@ -231,10 +263,15 @@ export function decodeParentHistory(value: unknown): ParentHistory {
     nodes.set(asMac(key, 'nodes key'), decodeNode(node, `nodes[${key}]`));
   }
 
+  // An older `mwsd` sends no `reboots`.
+  const reboots = body.reboots === undefined || body.reboots === null
+    ? []
+    : asArray(body.reboots, 'reboots').map(decodeReboot);
+
   return {
     state: state as ParentHistoryState,
     since: body.since === null || body.since === undefined ? null : asSeconds(body.since, 'since'),
-    events: asArray(body.events, 'events').map(decodeEvent),
+    events: mergeByTime(asArray(body.events, 'events').map(decodeEvent), reboots),
     nodes,
   };
 }

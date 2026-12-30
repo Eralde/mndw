@@ -70,8 +70,11 @@ type Config struct {
 	Pace             Pace
 	Dial             func(context.Context) (net.Conn, error)
 	TelemetryPoll    TelemetryPoll
-	Now              Clock
-	eventRunner      eventStreamRunner
+	// OnMeshEvent is called for each event that changes who is in the mesh or how it is connected. It runs on the poll
+	// loop and must return at once.
+	OnMeshEvent func()
+	Now         Clock
+	eventRunner eventStreamRunner
 }
 
 type Client struct {
@@ -599,6 +602,10 @@ func (c *Client) pollLoop(ctx context.Context, rpc *rcisock.Client) error {
 			}
 		case eventSignalEvent:
 			effect := applyMwsEvent(c.store, signal.event)
+
+			if effect.meshChanged && c.config.OnMeshEvent != nil {
+				c.config.OnMeshEvent()
+			}
 
 			if effect.refresh {
 				refreshTargetsPending = true

@@ -507,6 +507,8 @@
     "event-offline": "Отключился",
     "event-online": "Снова в сети через {node}",
     "event-reconnect": "Переподключился к {node}",
+    "event-reboot": "Перезагрузка запрошена из mndw",
+    "changes": "Изменения ({count})",
     "cable": "кабель",
     "show-all": "Показать все",
     "since": "Записывается с {date}",

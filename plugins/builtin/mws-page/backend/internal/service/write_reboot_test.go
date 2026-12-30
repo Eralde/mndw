@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -11,6 +12,7 @@ import (
 
 	"mndw.local/rcisock"
 	"mws-page/internal/config"
+	"mws-page/internal/parenthistory"
 	"mws-page/internal/persistent"
 )
 
@@ -488,4 +490,41 @@ func TestNodesForgetsRebootThatTheNodeEndedBeforeAnyoneAsked(t *testing.T) {
 	}
 
 	assertReboots(t, service, nil)
+}
+
+func TestWriteRebootRecordsEveryRebootThatWasSentInTheHistory(t *testing.T) {
+	sentAt := time.Date(2026, time.December, 30, 12, 0, 0, 0, time.UTC)
+
+	for _, test := range []struct {
+		name     string
+		source   *writeSource
+		recorded bool
+	}{
+		{name: "confirmed", source: successfulRebootSource(), recorded: true},
+		{name: "unconfirmed", source: &writeSource{target: true, err: io.EOF}, recorded: true},
+		{name: "unreadable answer", source: &writeSource{target: true, response: persistent.Response{Status: 200, Body: []byte(`{}`)}}, recorded: true},
+		{name: "not sent", source: &writeSource{target: true, err: persistent.ErrNoSession}},
+		{name: "device refused", source: &writeSource{target: true, response: persistent.Response{Status: 503}}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			test.source.diagnostics.Targets = []persistent.TargetDiagnostics{
+				{Identity: "cid-1", MAC: "aa:bb:cc:dd:ee:01", Present: true},
+			}
+			history := parenthistory.New()
+			service := New(config.Config{}, WithSource(test.source), WithHistory(history), WithClock(testClock{now: sentAt}.Now))
+
+			_, _ = service.Write(context.Background(), rebootWriteRequest(nil))
+
+			snapshot := history.Snapshot()
+			want := []parenthistory.Reboot{}
+
+			if test.recorded {
+				want = []parenthistory.Reboot{{T: sentAt.Unix(), MAC: "aa:bb:cc:dd:ee:01"}}
+			}
+
+			if !slices.Equal(snapshot.Reboots, want) || len(snapshot.Events) != 0 {
+				t.Fatalf("history reboots = %#v, events = %#v; want reboots %#v and no events", snapshot.Reboots, snapshot.Events, want)
+			}
+		})
+	}
 }

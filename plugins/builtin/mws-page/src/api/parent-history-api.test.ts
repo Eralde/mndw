@@ -79,6 +79,31 @@ describe('decodeParentHistory', () => {
     });
   });
 
+  it('puts the reboots among the events by time, before an event of the same second, and needs none', () => {
+    const body = answer();
+
+    body.reboots = [{t: 1_790_001_200, mac: EXTENDER}, {t: 1_790_000_100, mac: EXTENDER.toUpperCase(), late: true}];
+
+    const events = decodeParentHistory(body).events;
+
+    expect(events.map((event) => `${event.t}:${event.kind}`)).toEqual([
+      '1790000100:reboot',
+      '1790000600:parent',
+      '1790001200:reboot',
+      '1790001200:offline',
+    ]);
+    expect(events[0]).toEqual({
+      t: 1_790_000_100,
+      mac: EXTENDER,
+      kind: 'reboot',
+      from: null,
+      to: null,
+      link: {type: null, rssi: null, txrate: null, speed: null, cost: null},
+      late: true,
+    });
+    expect(decodeParentHistory(answer()).events.map((event) => event.kind)).toEqual(['parent', 'offline']);
+  });
+
   it('decodes the states without a recording as an empty history', () => {
     const history = decodeParentHistory({state: 'starting', since: null, events: [], nodes: {}});
 
@@ -100,6 +125,10 @@ describe('decodeParentHistory', () => {
     ['a missing state', ({state: _state, ...rest}) => rest],
     ['events that are not a list', (body) => ({...body, events: {}})],
     ['an unknown event kind', (body) => ({...body, events: [{t: 1, mac: EXTENDER, kind: 'moved'}]})],
+    ['a reboot kind among the events', (body) => ({...body, events: [{t: 1, mac: EXTENDER, kind: 'reboot'}]})],
+    ['reboots that are not a list', (body) => ({...body, reboots: {}})],
+    ['a reboot with a bad MAC', (body) => ({...body, reboots: [{t: 1, mac: 'nope'}]})],
+    ['a reboot without a time', (body) => ({...body, reboots: [{mac: EXTENDER}]})],
     ['an event without a time', (body) => ({...body, events: [{mac: EXTENDER, kind: 'parent'}]})],
     ['a negative event time', (body) => ({...body, events: [{t: -1, mac: EXTENDER, kind: 'parent'}]})],
     ['an event with a bad MAC', (body) => ({...body, events: [{t: 1, mac: 'nope', kind: 'parent'}]})],

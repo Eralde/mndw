@@ -507,6 +507,8 @@
     "event-offline": "Went offline",
     "event-online": "Back online via {node}",
     "event-reconnect": "Reconnected to {node}",
+    "event-reboot": "Reboot requested from mndw",
+    "changes": "Changes ({count})",
     "cable": "cable",
     "show-all": "Show all",
     "since": "Recorded since {date}",

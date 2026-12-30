@@ -47,7 +47,7 @@ func (s *Service) writeReboot(ctx context.Context, writer Writer, request WriteR
 		operationErr := classifyRebootTransportError(err)
 
 		if operationErr.Code() == "DEVICE_UNCONFIRMED" {
-			s.acceptReboot(request.NodeID)
+			s.acceptReboot(writer, request.NodeID)
 		}
 
 		return WriteResult{}, operationErr
@@ -59,7 +59,7 @@ func (s *Service) writeReboot(ctx context.Context, writer Writer, request WriteR
 
 	steps, err := persistent.UnwrapStatus(response.Body, 1)
 	if err != nil {
-		s.acceptReboot(request.NodeID)
+		s.acceptReboot(writer, request.NodeID)
 
 		return WriteResult{}, &OperationError{status: 502, code: "DEVICE_RESPONSE_INVALID", message: "device returned an invalid write response", err: err}
 	}
@@ -70,7 +70,7 @@ func (s *Service) writeReboot(ctx context.Context, writer Writer, request WriteR
 	}
 
 	if result.OK {
-		s.acceptReboot(request.NodeID)
+		s.acceptReboot(writer, request.NodeID)
 	}
 
 	return result, nil
@@ -127,16 +127,30 @@ func (s *Service) beginReboot(nodeID string) error {
 	return nil
 }
 
-func (s *Service) acceptReboot(nodeID string) {
+// acceptReboot remembers the reboot for the page's rebooting state and writes it into the history. It is reached for
+// the reboots the device did not confirm as well: an extender usually drops the link before it answers. In the rare
+// case that the write's 5 seconds ran out while it waited for the shared request slot, nothing was sent and the line
+// is still written. The history line says "requested", so it is true for all of them.
+func (s *Service) acceptReboot(writer Writer, nodeID string) {
 	s.rebootMu.Lock()
-
-	defer s.rebootMu.Unlock()
 
 	if s.rebootAt == nil {
 		s.rebootAt = make(map[string]time.Time)
 	}
 
-	s.rebootAt[nodeID] = s.clock()
+	acceptedAt := s.clock()
+
+	s.rebootAt[nodeID] = acceptedAt
+
+	s.rebootMu.Unlock()
+
+	for _, target := range writer.Diagnostics().Targets {
+		if target.Identity == nodeID {
+			s.history.RecordReboot(target.MAC, acceptedAt.UTC())
+
+			return
+		}
+	}
 }
 
 // recentReboots lists the accepted reboots younger than rebootStateWindow for the nodes that are still targets. The

@@ -292,6 +292,38 @@ describe('NodeActionsComponent', () => {
       expect(button(fixture, 'reboot').disabled).toBe(false);
     });
 
+    it('keeps the reboot-started text for a reboot only mwsd knows about, until mwsd stops reporting it', () => {
+      const started = 'Reboot started. The extender will be back in a few minutes; remote control returns by itself.';
+      const {fixture} = render(makeNode({isOnline: false, connectionState: 'rebooting'}));
+
+      expect(text(fixture, '[data-notice="reboot"]')).toBe(started);
+
+      fixture.componentRef.setInput('node', makeNode({isOnline: false, connectionState: 'rebooting'}));
+      fixture.detectChanges();
+
+      expect(text(fixture, '[data-notice="reboot"]')).toBe(started);
+
+      fixture.componentRef.setInput('node', makeNode());
+      fixture.detectChanges();
+
+      expect(text(fixture, '[data-notice="reboot"]')).toBeNull();
+    });
+
+    it('lets a stronger notice of its own win over the reboot-started text that mwsd keeps', async () => {
+      rebootNode.mockResolvedValue({kind: 'unconfirmed'});
+
+      const {fixture} = render();
+
+      await click(fixture, 'reboot');
+
+      fixture.componentRef.setInput('node', makeNode({isOnline: false, connectionState: 'rebooting'}));
+      fixture.detectChanges();
+
+      expect(text(fixture, '[data-notice="reboot"]')).toBe(
+        'The extender did not confirm the reboot. It may be restarting; check its status in a minute.',
+      );
+    });
+
     it('stops waiting when the node leaves the rebooting state, though it was never listed offline', async () => {
       const {fixture} = render();
 

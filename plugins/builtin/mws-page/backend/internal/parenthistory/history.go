@@ -22,7 +22,10 @@ const (
 	MaxParentsPerNode = 8
 	MaxSamples        = 60
 	pollInterval      = time.Minute
-	ValidClockAfter   = 1767225600 // 2026-01-01T00:00:00Z
+	// sampleSpacing is the least time between two link samples of one parent. The controller may be read more often
+	// than once a minute (after a change of the mesh); the medians still describe the last 60 and 10 minutes.
+	sampleSpacing   = pollInterval
+	ValidClockAfter = 1767225600 // 2026-01-01T00:00:00Z
 )
 
 type Event struct {
@@ -41,6 +44,15 @@ type Link struct {
 	TXRate *float64 `json:"txrate,omitempty"`
 	Cost   *float64 `json:"cost,omitempty"`
 	Speed  *float64 `json:"speed,omitempty"`
+}
+
+// Reboot is a reboot that mndw itself sent to an extender. It is a list of its own and not an Event kind: an older
+// page rejects the whole history when it meets an event kind it does not know, and an older backend passes unknown
+// kinds on to it.
+type Reboot struct {
+	T    int64  `json:"t"`
+	MAC  string `json:"mac"`
+	Late bool   `json:"late,omitempty"`
 }
 
 type Parent struct {
@@ -66,10 +78,11 @@ type Node struct {
 }
 
 type Response struct {
-	State  string          `json:"state"`
-	Since  *int64          `json:"since"`
-	Events []Event         `json:"events"`
-	Nodes  map[string]Node `json:"nodes"`
+	State   string          `json:"state"`
+	Since   *int64          `json:"since"`
+	Events  []Event         `json:"events"`
+	Reboots []Reboot        `json:"reboots"`
+	Nodes   map[string]Node `json:"nodes"`
 }
 
 // Document is the complete on-disk contract. It contains only MACs and
@@ -78,6 +91,7 @@ type Document struct {
 	Version int                 `json:"version"`
 	Since   int64               `json:"since"`
 	Events  []Event             `json:"events"`
+	Reboots []Reboot            `json:"reboots,omitempty"`
 	Links   map[string][]Parent `json:"links"`
 }
 
@@ -99,6 +113,7 @@ type nodeState struct {
 }
 
 type sample struct {
+	at     time.Time
 	rssi   *float64
 	txrate *float64
 }
@@ -251,7 +266,7 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 
 		// A node that has just come back is listed online for a while without a parent. That says nothing yet: its
 		// last state stays, so the "offline" and the "online" events (or the change of parent) are not lost.
-		if known && previous.present && currentMember.Online && currentMember.Parent == "" {
+		if known && currentMember.Online && currentMember.Parent == "" {
 			continue
 		}
 
@@ -296,7 +311,7 @@ func (h *History) Observe(raw []byte, now time.Time) error {
 		}
 
 		if currentMember.Online && currentMember.Parent != "" {
-			value := sample{rssi: currentMember.Link.RSSI, txrate: currentMember.Link.TXRate}
+			value := sample{at: now, rssi: currentMember.Link.RSSI, txrate: currentMember.Link.TXRate}
 			windows[currentMember.Parent] = appendSample(windows[currentMember.Parent], value)
 			lastUsedAt := int64(0)
 
@@ -391,7 +406,15 @@ func (h *History) Snapshot() Response {
 		}
 	}
 
-	response := Response{State: h.state, Events: events, Nodes: make(map[string]Node)}
+	reboots := make([]Reboot, 0, len(h.doc.Reboots))
+
+	for _, reboot := range h.doc.Reboots {
+		if reboot.T != 0 {
+			reboots = append(reboots, reboot)
+		}
+	}
+
+	response := Response{State: h.state, Events: events, Reboots: reboots, Nodes: make(map[string]Node)}
 
 	if h.doc.Since != 0 {
 		since := h.doc.Since
@@ -494,6 +517,14 @@ func (h *History) stampLateEvents(now int64) {
 		}
 	}
 
+	for index := range h.doc.Reboots {
+		if h.doc.Reboots[index].T == 0 {
+			h.doc.Reboots[index].T = now
+			h.doc.Reboots[index].Late = true
+			changed = true
+		}
+	}
+
 	if changed {
 		h.markDirty(time.Unix(now, 0))
 	}
@@ -508,6 +539,28 @@ func (h *History) addEvent(now time.Time, event Event) {
 
 	event.Link = cleanLink(event.Link)
 	h.doc.Events = append(h.doc.Events, event)
+
+	h.markDirty(now)
+}
+
+// RecordReboot notes a reboot that mndw sent to the extender with this MAC. It is recorded whether or not the
+// extender was seen offline: the history is the only place that tells who started it.
+func (h *History) RecordReboot(mac string, now time.Time) {
+	if !validMAC(mac) {
+		return
+	}
+
+	h.mu.Lock()
+
+	defer h.mu.Unlock()
+
+	reboot := Reboot{T: now.Unix(), MAC: strings.ToLower(mac)}
+
+	if !clockValid(now) {
+		reboot.T = 0
+	}
+
+	h.doc.Reboots = append(h.doc.Reboots, reboot)
 
 	h.markDirty(now)
 }
@@ -727,6 +780,52 @@ func (h *History) prune(now time.Time) bool {
 		changed = true
 	}
 
+	if h.pruneReboots(cutoff) {
+		changed = true
+	}
+
+	return changed
+}
+
+// pruneReboots applies to the reboot list the same three limits as to the events: the retention, the count per node
+// and the count in all.
+func (h *History) pruneReboots(cutoff int64) bool {
+	if len(h.doc.Reboots) == 0 {
+		return false
+	}
+
+	sort.SliceStable(h.doc.Reboots, func(left, right int) bool { return h.doc.Reboots[left].T < h.doc.Reboots[right].T })
+
+	counts := make(map[string]int)
+	kept := make([]Reboot, 0, len(h.doc.Reboots))
+
+	for index := len(h.doc.Reboots) - 1; index >= 0; index-- {
+		reboot := h.doc.Reboots[index]
+
+		if reboot.T != 0 && reboot.T < cutoff {
+			continue
+		}
+
+		if counts[reboot.MAC] >= MaxEventsPerNode || len(kept) >= MaxEventsTotal {
+			continue
+		}
+
+		kept = append(kept, reboot)
+		counts[reboot.MAC]++
+	}
+
+	changed := len(kept) != len(h.doc.Reboots)
+
+	for left, right := 0, len(kept)-1; left < right; left, right = left+1, right-1 {
+		kept[left], kept[right] = kept[right], kept[left]
+	}
+
+	if len(kept) == 0 {
+		kept = nil
+	}
+
+	h.doc.Reboots = kept
+
 	return changed
 }
 
@@ -938,6 +1037,13 @@ func validMAC(value string) bool {
 func appendSample(values []sample, value sample) []sample {
 	if value.rssi == nil && value.txrate == nil {
 		return values
+	}
+
+	if last := len(values) - 1; last >= 0 {
+		// A read that comes soon after the previous sample adds nothing; a clock that went back adds a sample.
+		if gap := value.at.Sub(values[last].at); gap >= 0 && gap < sampleSpacing {
+			return values
+		}
 	}
 
 	values = append(values, value)

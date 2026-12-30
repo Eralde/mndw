@@ -25,7 +25,8 @@
   }
 
   .hint-box,
-  .event-list {
+  .event-list,
+  .history-changes {
     align-self: stretch;
   }
 
@@ -36,6 +37,12 @@
   .history-message,
   .history-since {
     color: var(--mndw-text-subtle);
+  }
+
+  // The panel holds the list, then "Show all" or the recording date.
+  .history-changes mndw-button,
+  .history-since {
+    margin-block-start: 0.5rem;
   }
 
   .history-failure {

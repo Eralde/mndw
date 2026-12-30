@@ -31,25 +31,51 @@ func (s *Service) pollHistoryLoop(ctx context.Context) {
 	requester := controllerRequester{writer: writer}
 	startedAt := time.Now()
 	hasSuccessfulPoll := false
+	planner := newHistoryPlanner(s.historyTimings)
+
 	for {
 		if ctx.Err() != nil {
 			return
 		}
+
+		due, kind := planner.next()
+		timer := time.NewTimer(time.Until(due))
+
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+
+			return
+		case <-s.historyNudge:
+			timer.Stop()
+			planner.event(time.Now())
+
+			continue
+		case <-timer.C:
+		}
+
 		err := s.pollParentHistory(ctx, requester)
 		if err == nil {
 			hasSuccessfulPoll = true
 		}
-		delay, unavailable := historyPollDelay(startedAt, time.Now(), hasSuccessfulPoll, err)
+
+		now := time.Now()
+		delay, unavailable := historyPollDelay(startedAt, now, hasSuccessfulPoll, err)
+
 		if unavailable {
 			s.history.SetUnavailable()
 		}
-		timer := time.NewTimer(delay)
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
-		case <-timer.C:
-		}
+
+		planner.finished(now, kind, delay)
+	}
+}
+
+// nudgeHistory asks the history loop for a read after an event of the mesh. It never blocks: a request that is
+// already waiting covers this one.
+func (s *Service) nudgeHistory() {
+	select {
+	case s.historyNudge <- struct{}{}:
+	default:
 	}
 }
 

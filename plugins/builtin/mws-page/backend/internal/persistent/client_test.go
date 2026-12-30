@@ -867,6 +867,7 @@ func startLoopTestWithTargetProvider(
 	telemetryPoll TelemetryPoll,
 	eventRunner eventStreamRunner,
 	respond func(rcisock.RequestFrame) (rcisock.ResponseFrame, bool),
+	adjust ...func(*Config),
 ) (*Client, *testPace, *loopTestEvents, context.CancelFunc, <-chan struct{}) {
 	t.Helper()
 
@@ -877,6 +878,10 @@ func startLoopTestWithTargetProvider(
 		PluginID:      "mws-page",
 		Pace:          pace,
 		TelemetryPoll: telemetryPoll,
+	}
+
+	for _, change := range adjust {
+		change(&config)
 	}
 
 	if eventRunner != nil {

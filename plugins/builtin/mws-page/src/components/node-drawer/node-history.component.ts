@@ -11,7 +11,9 @@ import {
   inject,
   input,
   signal,
+  untracked,
 } from '@angular/core';
+import type {MndwAccordionToggleDetail} from '@mndw/ui';
 import type {ParentEvent} from '../../api/parent-history-api';
 import {computeParentHints} from '../../domain/mws/parent-hints';
 import {nodeNameOrMac, nodeNamesByMac, parentHintText} from '../../domain/mws/parent-hint-text';
@@ -53,6 +55,8 @@ interface ReadyView {
   readonly current: CurrentParent | null;
   readonly hints: readonly string[];
   readonly rows: readonly EventRow[];
+  /** How many changes are recorded for the extender, whatever "Show all" has revealed. */
+  readonly total: number;
   readonly hasMore: boolean;
   readonly sinceDate: string;
 }
@@ -65,8 +69,9 @@ type HistoryView =
 
 /**
  * The drawer's "Connection history" section for an extender: where it connects now and since when, a hint when it may
- * have picked a weaker connection, and the recorded changes. The history is read from `mwsd` while the section is on
- * screen, so it exists only with extra features on. The controller never gets this section.
+ * have picked a weaker connection, and the recorded changes, which are folded until the user opens them. The history
+ * is read from `mwsd` while the section is on screen, so it exists only with extra features on. The controller never
+ * gets this section.
  */
 @Component({
   selector: 'mws-node-history',
@@ -88,6 +93,11 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
 
   protected readonly headingId = `node-history-title-${nextHeadingId++}`;
   protected readonly expanded = signal(false);
+  /**
+   * Whether the list of changes is unfolded. It lives here and not in the element, so a refresh of the data, which may
+   * re-create the list, neither closes nor opens it.
+   */
+  protected readonly listOpen = signal(false);
   protected readonly view = computed<HistoryView>(() => {
     const status = this.history.status();
     const history = this.history.history();
@@ -117,9 +127,31 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
     return this.history.status() === 'error' && this.history.history() !== null
       && this.view().kind !== 'needs-extra' && this.view().kind !== 'failed';
   });
+  /**
+   * What the history records about the node, as the page sees it now: the connection state, online or not, and the
+   * parent. A change of it means a new line may have been recorded.
+   */
+  private readonly nodeState = computed(() => {
+    const node = this.node();
+
+    return [node.connectionState ?? '', node.isOnline ? 'online' : 'offline', node.parent?.node.mac ?? ''].join('|');
+  });
   protected readonly settingsHref = computed(() => this.navigation.href(SETTINGS_TARGET));
 
   public constructor() {
+    let seenState = false;
+
+    // `nodeState` only changes when the recorded state does, so every later run of the effect is a change.
+    effect(() => {
+      this.nodeState();
+
+      if (seenState) {
+        untracked(() => this.history.nodeChanged());
+      }
+
+      seenState = true;
+    });
+
     let failedBefore = false;
 
     effect(() => {
@@ -157,6 +189,10 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
     this.history.refresh();
   }
 
+  protected onListToggle(event: Event): void {
+    this.listOpen.set((event as CustomEvent<MndwAccordionToggleDetail>).detail.open);
+  }
+
   protected showAll(): void {
     this.expanded.set(true);
 
@@ -179,6 +215,13 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
 
   protected t(key: string, values?: Record<string, unknown>): string {
     return this.translator.t(key, values);
+  }
+
+  /** The sentence ends with the date, and a date may end with a dot of its own ("10 дек. 2026 г."): one dot is enough. */
+  protected noChangesText(date: string): string {
+    const text = this.t('history.no-changes', {date});
+
+    return text.endsWith('..') ? text.slice(0, -1) : text;
   }
 
   private readyView(since: number): ReadyView {
@@ -212,6 +255,7 @@ export class NodeHistoryComponent implements OnInit, OnDestroy {
         },
       hints: hints.map((hint) => parentHintText(hint, names, this.translator)),
       rows: this.eventRows(shown, names),
+      total: events.length,
       hasMore: events.length > shown.length,
       sinceDate: this.translator.formatDate(new Date(since * 1000), SINCE_DATE),
     };

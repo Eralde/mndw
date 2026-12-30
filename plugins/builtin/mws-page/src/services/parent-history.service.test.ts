@@ -5,6 +5,7 @@ import {Subject} from 'rxjs';
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {MWSD_BACKEND, PLUGIN_TIMERS} from '../tokens';
 import {
+  PARENT_HISTORY_FOLLOW_UPS_MS,
   PARENT_HISTORY_POLL_INTERVAL_MS,
   PARENT_HISTORY_STALE_LIMIT_MS,
   ParentHistoryService,
@@ -206,6 +207,93 @@ describe('ParentHistoryService', () => {
 
     expect(reads).toBe(2);
     expect(ticker.start).toHaveBeenCalledTimes(2);
+  });
+
+  describe('when the drawer\'s node changes', () => {
+    it('reads at once, after 5 s and after 25 s, starts the waits anew on a new change, and does not poll faster', async () => {
+      const service = makeService();
+      const [first, second] = PARENT_HISTORY_FOLLOW_UPS_MS;
+
+      expect(PARENT_HISTORY_FOLLOW_UPS_MS).toEqual([5_000, 25_000]);
+
+      service.watch('drawer');
+      await settle();
+      service.nodeChanged();
+      await settle();
+
+      expect(reads).toBe(2);
+
+      await vi.advanceTimersByTimeAsync(first - 1);
+
+      expect(reads).toBe(2);
+
+      await vi.advanceTimersByTimeAsync(1);
+
+      expect(reads).toBe(3);
+
+      // A new change after the first repeat: its own two repeats follow, and the old second one does not.
+      service.nodeChanged();
+      await settle();
+
+      expect(reads).toBe(4);
+
+      await vi.advanceTimersByTimeAsync(first);
+
+      expect(reads).toBe(5);
+
+      // The old second repeat would come here, 25 s after the first change; the new one is 25 s after the second.
+      await vi.advanceTimersByTimeAsync(second - 2 * first);
+
+      expect(reads).toBe(5);
+
+      await vi.advanceTimersByTimeAsync(first);
+
+      expect(reads).toBe(6);
+
+      await vi.advanceTimersByTimeAsync(PARENT_HISTORY_POLL_INTERVAL_MS);
+
+      expect(reads).toBe(6);
+    });
+
+    it('does nothing without a lease, while the page is hidden, or after the last lease ended', async () => {
+      const service = makeService();
+
+      service.nodeChanged();
+      await vi.advanceTimersByTimeAsync(PARENT_HISTORY_FOLLOW_UPS_MS[1]);
+
+      expect(reads).toBe(0);
+
+      const end = service.watch('drawer');
+
+      await settle();
+      setHidden(true);
+      service.nodeChanged();
+      await vi.advanceTimersByTimeAsync(PARENT_HISTORY_FOLLOW_UPS_MS[1]);
+
+      expect(reads).toBe(1);
+
+      setHidden(false);
+      await settle();
+      service.nodeChanged();
+      await settle();
+      end();
+      await vi.advanceTimersByTimeAsync(PARENT_HISTORY_FOLLOW_UPS_MS[1]);
+
+      expect(reads).toBe(3);
+    });
+
+    it('skips the follow-up when the page became hidden meanwhile', async () => {
+      const service = makeService();
+
+      service.watch('drawer');
+      await settle();
+      service.nodeChanged();
+      await settle();
+      setHidden(true);
+      await vi.advanceTimersByTimeAsync(PARENT_HISTORY_FOLLOW_UPS_MS[1]);
+
+      expect(reads).toBe(2);
+    });
   });
 
   it('does not start polling for a lease taken while the page is hidden until it is visible', async () => {

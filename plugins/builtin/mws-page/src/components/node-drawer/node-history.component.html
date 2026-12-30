@@ -36,24 +36,29 @@
           </div>
         }
         @if (current.rows.length === 0) {
-          <p class="history-message" data-testid="history-empty">{{ t('history.no-changes', {date: current.sinceDate}) }}</p>
+          <p class="history-message" data-testid="history-empty">{{ noChangesText(current.sinceDate) }}</p>
         } @else {
-          <ol class="event-list" data-testid="history-events">
-            @for (row of current.rows; track row.key; let index = $index) {
-              <li class="event-item" tabindex="-1" [attr.data-event-index]="index">
-                <time class="event-time" [attr.datetime]="row.iso">{{ row.time }}</time>
-                <span class="event-text">{{ row.text }}</span>
-                @if (row.detail; as detail) {
-                  <span class="event-detail">{{ detail }}</span>
+          <mndw-accordion class="history-changes" size="sm" data-testid="history-changes">
+            <mndw-accordion-item heading-level="5" [open]="listOpen()" (mndwaccordiontoggle)="onListToggle($event)">
+              <span slot="title">{{ t('history.changes', {count: current.total}) }}</span>
+              <ol class="event-list" data-testid="history-events">
+                @for (row of current.rows; track row.key; let index = $index) {
+                  <li class="event-item" tabindex="-1" [attr.data-event-index]="index">
+                    <time class="event-time" [attr.datetime]="row.iso">{{ row.time }}</time>
+                    <span class="event-text">{{ row.text }}</span>
+                    @if (row.detail; as detail) {
+                      <span class="event-detail">{{ detail }}</span>
+                    }
+                  </li>
                 }
-              </li>
-            }
-          </ol>
-          @if (current.hasMore) {
-            <mndw-button variant="ghost" type="button" data-action="show-all-history" (click)="showAll()">{{ t('history.show-all') }}</mndw-button>
-          } @else {
-            <p class="history-since" data-testid="history-since">{{ t('history.since', {date: current.sinceDate}) }}</p>
-          }
+              </ol>
+              @if (current.hasMore) {
+                <mndw-button variant="ghost" type="button" data-action="show-all-history" (click)="showAll()">{{ t('history.show-all') }}</mndw-button>
+              } @else {
+                <p class="history-since" data-testid="history-since">{{ t('history.since', {date: current.sinceDate}) }}</p>
+              }
+            </mndw-accordion-item>
+          </mndw-accordion>
         }
       </div>
     }

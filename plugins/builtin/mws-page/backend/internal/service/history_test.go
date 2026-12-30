@@ -8,8 +8,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"mndw.local/rcisock"
@@ -22,6 +25,9 @@ type historyWriter struct {
 	target   string
 	request  persistent.Request
 	response persistent.Response
+	// answer, when set, gives the body of the call with this number, counted from 1.
+	answer func(call int) []byte
+	calls  int
 }
 
 func (writer *historyWriter) Run(context.Context)            {}
@@ -32,6 +38,13 @@ func (writer *historyWriter) Diagnostics() persistent.Diagnostics {
 func (writer *historyWriter) Send(_ context.Context, target string, request persistent.Request) (persistent.Response, error) {
 	writer.target = target
 	writer.request = request
+
+	writer.calls++
+
+	if writer.answer != nil {
+		return persistent.Response{Status: http.StatusOK, Body: writer.answer(writer.calls)}, nil
+	}
+
 	return writer.response, nil
 }
 func (writer *historyWriter) HasTarget(string) bool                { return true }
@@ -275,5 +288,112 @@ func serveHistorySocket(connection net.Conn) {
 		if rcisock.WriteFrame(connection, response) != nil {
 			return
 		}
+	}
+}
+
+// An event that comes while follow-ups are due is read first, after its own wait, even when a follow-up would be due
+// sooner: a follow-up that came before the event was read would see the list before the controller updated it.
+func TestHistoryPlannerReadsAnEventBeforeTheFollowUpsThatAreDue(t *testing.T) {
+	timings := historyTimings{settle: 2 * time.Second, minGap: time.Second, followUps: []time.Duration{5 * time.Second}}
+	start := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	planner := newHistoryPlanner(timings)
+
+	planner.finished(start, historyReadPoll, time.Minute)
+	planner.event(start.Add(10 * time.Second))
+	planner.finished(start.Add(12*time.Second), historyReadEvent, time.Minute)
+	planner.event(start.Add(16 * time.Second))
+
+	if due, kind := planner.next(); !due.Equal(start.Add(18*time.Second)) || kind != historyReadEvent {
+		t.Fatalf("an event 4 s after the event read: due %v, kind %v; want the event read at 18 s, not the follow-up at 17 s", due, kind)
+	}
+}
+
+// The whole loop with the timings of the device: the nudge, the planner and the reads together. A node that leaves the
+// list just after an event and comes back first without a parent must still end up in the history as offline and then
+// online.
+func TestHistoryLoopReadsTheMeshSoonAfterABurstOfEventsAndFollowsItUp(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			present  = `{"mac":"02:7d:4a:91:c3:21","backhaul":{"bridge":"8000.02:7d:4a:91:c3:10","root":"8000.02:7d:4a:91:c3:10","rssi":-35}}`
+			noParent = `{"mac":"02:7d:4a:91:c3:21","backhaul":{"bridge":"","root":""}}`
+			other    = `{"mac":"02:7d:4a:91:c3:32","backhaul":{"bridge":"8000.02:7d:4a:91:c3:10","root":"8000.02:7d:4a:91:c3:10","rssi":-50}}`
+		)
+
+		begin := time.Now()
+		base := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+		answers := []string{present, "", noParent, present}
+		var offsets []time.Duration
+		writer := &historyWriter{}
+		writer.answer = func(call int) []byte {
+			offsets = append(offsets, time.Since(begin))
+
+			members := []string{other}
+
+			if node := answers[min(call, len(answers))-1]; node != "" {
+				members = append(members, node)
+			}
+
+			return []byte("[" + strings.Join(members, ",") + "]")
+		}
+		history := parenthistory.New()
+		service := New(
+			config.Config{},
+			WithSource(writer),
+			WithHistory(history),
+			WithClock(func() time.Time { return base.Add(time.Since(begin)) }),
+		)
+		ctx, cancel := context.WithCancel(context.Background())
+
+		go service.pollHistoryLoop(ctx)
+
+		time.Sleep(30 * time.Second)
+		service.nudgeHistory()
+		time.Sleep(500 * time.Millisecond)
+		service.nudgeHistory()
+		time.Sleep(500 * time.Millisecond)
+		service.nudgeHistory()
+		time.Sleep(2 * time.Second)
+		service.nudgeHistory()
+		time.Sleep(2 * time.Minute)
+		cancel()
+		synctest.Wait()
+
+		seconds := func(values ...int) []time.Duration {
+			result := make([]time.Duration, 0, len(values))
+
+			for _, value := range values {
+				result = append(result, time.Duration(value)*time.Second)
+			}
+
+			return result
+		}
+
+		// The first read; one read 2 s after the first event of the burst (30 s); an event at 33 s, one second after that
+		// read, waits for the gap of 5 s (37 s); then three follow-ups 5, 10 and 20 s after the read before each, and the
+		// minute poll.
+		if want := seconds(0, 32, 37, 42, 52, 72, 132); !slices.Equal(offsets[:min(len(offsets), len(want))], want) {
+			t.Fatalf("reads at %v, want %v", offsets, want)
+		}
+
+		events := history.Snapshot().Events
+
+		if len(events) != 2 || events[0].Kind != "offline" || events[1].Kind != "online" ||
+			events[0].T != base.Add(32*time.Second).Unix() || events[1].T != base.Add(42*time.Second).Unix() {
+			t.Fatalf("events = %#v, want offline at 32 s and online at 42 s", events)
+		}
+	})
+}
+
+func TestTheSessionClientAsksForAHistoryReadAfterAnEventOfTheMesh(t *testing.T) {
+	service := New(config.Config{}, WithHistory(parenthistory.New()))
+	persistentConfig := service.persistentConfig("session.sock", config.Config{})
+
+	persistentConfig.OnMeshEvent()
+	persistentConfig.OnMeshEvent()
+
+	select {
+	case <-service.historyNudge:
+	default:
+		t.Fatal("the event did not ask for a history read")
 	}
 }

@@ -31,6 +31,9 @@ type Service struct {
 	rebootMu  sync.Mutex
 	rebooting map[string]struct{}
 	rebootAt  map[string]time.Time
+
+	historyNudge   chan struct{}
+	historyTimings historyTimings
 }
 
 // Option adjusts a Service at construction.
@@ -82,8 +85,10 @@ func (e *OperationError) Code() string  { return e.code }
 
 func New(cfg config.Config, options ...Option) *Service {
 	service := &Service{
-		telemetry: telemetry.NewCollector(),
-		clock:     persistent.WallClock,
+		telemetry:      telemetry.NewCollector(),
+		clock:          persistent.WallClock,
+		historyNudge:   make(chan struct{}, 1),
+		historyTimings: defaultHistoryTimings,
 	}
 
 	for _, option := range options {
@@ -107,17 +112,24 @@ func New(cfg config.Config, options ...Option) *Service {
 
 	if service.source == nil {
 		if socketPath := os.Getenv("MNDW_RCI_SESSION_SOCKET"); socketPath != "" {
-			service.source = persistent.New(persistent.Config{
-				Path:          socketPath,
-				PluginID:      os.Getenv("MNDW_PLUGIN_ID"),
-				Pace:          service.activity,
-				IOTimeout:     cfg.IOTimeout,
-				TelemetryPoll: service.pollTelemetry,
-			})
+			service.source = persistent.New(service.persistentConfig(socketPath, cfg))
 		}
 	}
 
 	return service
+}
+
+// persistentConfig is the config of the session client: the pace, the telemetry poll and the hook that makes the
+// history read soon after an event of the mesh.
+func (s *Service) persistentConfig(socketPath string, cfg config.Config) persistent.Config {
+	return persistent.Config{
+		Path:          socketPath,
+		PluginID:      os.Getenv("MNDW_PLUGIN_ID"),
+		Pace:          s.activity,
+		IOTimeout:     cfg.IOTimeout,
+		TelemetryPoll: s.pollTelemetry,
+		OnMeshEvent:   s.nudgeHistory,
+	}
 }
 
 func (s *Service) Run(ctx context.Context) {

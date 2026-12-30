@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -126,6 +128,25 @@ func TestMemberListedWithoutParentKeepsItsLastStateUntilItHasOne(t *testing.T) {
 
 		if err := history.Observe([]byte(memberWithoutParent), start.Add(2*time.Minute)); err != nil {
 			t.Fatal(err)
+		}
+
+		observe(t, history, "show-mws-member-base.json", start.Add(3*time.Minute))
+
+		if got := eventKinds(history); got != "offline,online" {
+			t.Fatalf("event kinds = %q, want offline,online", got)
+		}
+	})
+
+	t.Run("a return after the member left the list is recorded as online", func(t *testing.T) {
+		history := New()
+		withoutA := `[{"mac":"` + nodeB + `","backhaul":{"bridge":"8000.` + root + `","root":"8000.` + root + `"}}]`
+
+		observe(t, history, "show-mws-member-base.json", start)
+
+		for step, read := range []string{withoutA, memberWithoutParent} {
+			if err := history.Observe([]byte(read), start.Add(time.Duration(step+1)*time.Minute)); err != nil {
+				t.Fatal(err)
+			}
 		}
 
 		observe(t, history, "show-mws-member-base.json", start.Add(3*time.Minute))
@@ -1115,5 +1136,253 @@ func TestReconnectBoundaryUsesTenSecondStrictGap(t *testing.T) {
 
 	if events := history.Snapshot().Events; len(events) != 1 || events[0].Kind != "reconnect" {
 		t.Fatalf("eleven-second drop events = %#v, want reconnect", events)
+	}
+}
+
+func memberWithRSSI(rssi int) []byte {
+	return []byte(fmt.Sprintf(
+		`[{"mac":%q,"backhaul":{"bridge":"8000.%s","root":"8000.%s","ap":"WifiMaster1/Backhaul0","rssi":%d,"txrate":1201}}]`,
+		nodeA,
+		root,
+		root,
+		rssi,
+	))
+}
+
+func TestRebootIsAListOfItsOwnAndNeedsNoOfflineEvent(t *testing.T) {
+	history := New()
+	start := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	observe(t, history, "show-mws-member-base.json", start)
+	history.RecordReboot(strings.ToUpper(nodeA), start.Add(10*time.Second))
+	history.RecordReboot("not a mac", start.Add(11*time.Second))
+
+	snapshot := history.Snapshot()
+
+	if want := []Reboot{{T: start.Add(10 * time.Second).Unix(), MAC: nodeA}}; !slices.Equal(snapshot.Reboots, want) {
+		t.Fatalf("reboots = %#v, want %#v", snapshot.Reboots, want)
+	}
+
+	if len(snapshot.Events) != 0 {
+		t.Fatalf("a reboot added the event kinds an older page rejects: %#v", snapshot.Events)
+	}
+
+	observe(t, history, "show-mws-member-offline.json", start.Add(time.Minute))
+
+	if got := eventKinds(history); got != "offline" || len(history.Snapshot().Reboots) != 1 {
+		t.Fatalf("after the node went offline: events %q, reboots %#v; want the offline line and the same reboot", got, history.Snapshot().Reboots)
+	}
+
+	encoded, err := json.Marshal(history.Snapshot())
+
+	if err != nil || !strings.Contains(string(encoded), `"reboots":[{"t":`) {
+		t.Fatalf("history answer = %s, %v; want a reboots list", encoded, err)
+	}
+}
+
+func TestARebootAloneIsWrittenAndLoadedAgainInTheFileOfTheSameVersion(t *testing.T) {
+	dir := t.TempDir()
+	history, err := Open(dir)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	observe(t, history, "show-mws-member-base.json", start)
+
+	if err := history.Flush(start); err != nil {
+		t.Fatal(err)
+	}
+
+	history.RecordReboot(nodeA, start.Add(10*time.Second))
+
+	if wrote, err := history.FlushIfDue(start.Add(5 * time.Minute)); err != nil || !wrote {
+		t.Fatalf("flush after a reboot alone = %v, %v; want a write", wrote, err)
+	}
+
+	data, err := os.ReadFile(filepath.Join(dir, "parent-history.json"))
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var file map[string]json.RawMessage
+
+	if err := json.Unmarshal(data, &file); err != nil || string(file["version"]) != "1" || file["events"] == nil || file["links"] == nil {
+		t.Fatalf("file = %s (%v); want version 1 with the same events and links keys", data, err)
+	}
+
+	reloaded, err := Open(dir)
+
+	if want := []Reboot{{T: start.Add(10 * time.Second).Unix(), MAC: nodeA}}; err != nil || !slices.Equal(reloaded.Snapshot().Reboots, want) {
+		t.Fatalf("reloaded reboots = %#v, %v; want %#v", reloaded.Snapshot().Reboots, err, want)
+	}
+}
+
+func TestRebootsFollowTheRetentionAndTheCountLimits(t *testing.T) {
+	now := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	t.Run("older than 30 days", func(t *testing.T) {
+		history := New()
+
+		history.doc.Reboots = []Reboot{{T: now.Add(-Retention - time.Hour).Unix(), MAC: nodeA}, {T: now.Add(-time.Hour).Unix(), MAC: nodeA}}
+
+		history.prune(now)
+
+		if got := history.doc.Reboots; len(got) != 1 || got[0].T != now.Add(-time.Hour).Unix() {
+			t.Fatalf("reboots = %#v, want only the recent one", got)
+		}
+	})
+
+	t.Run("per node", func(t *testing.T) {
+		history := New()
+
+		for index := 0; index < MaxEventsPerNode+20; index++ {
+			history.doc.Reboots = append(history.doc.Reboots, Reboot{T: now.Add(-time.Duration(index) * time.Minute).Unix(), MAC: nodeA})
+		}
+
+		history.prune(now)
+
+		oldest := now.Add(-time.Duration(MaxEventsPerNode-1) * time.Minute).Unix()
+
+		if got := history.doc.Reboots; len(got) != MaxEventsPerNode || got[0].T != oldest {
+			t.Fatalf("reboots = %d, oldest %d; want the newest %d, oldest %d", len(got), got[0].T, MaxEventsPerNode, oldest)
+		}
+	})
+
+	t.Run("in all", func(t *testing.T) {
+		history := New()
+
+		for node := 0; node < 12; node++ {
+			for index := 0; index < MaxEventsPerNode; index++ {
+				mac := fmt.Sprintf("02:7d:4a:91:c4:%02x", node)
+
+				history.doc.Reboots = append(history.doc.Reboots, Reboot{T: now.Add(-time.Duration(index) * time.Second).Unix(), MAC: mac})
+			}
+		}
+
+		history.prune(now)
+
+		if len(history.doc.Reboots) != MaxEventsTotal {
+			t.Fatalf("reboots = %d, want %d", len(history.doc.Reboots), MaxEventsTotal)
+		}
+	})
+}
+
+func TestLoadDropsRebootsWithoutAUsableMAC(t *testing.T) {
+	dir := t.TempDir()
+	recent := time.Now().Add(-time.Hour).Unix()
+	file := fmt.Sprintf(
+		`{"version":1,"since":1780000000,"events":[],"links":{},"reboots":[{"t":%d,"mac":"nope"},{"t":%d,"mac":"02:7D:4A:91:C3:21"}]}`,
+		recent,
+		recent,
+	)
+
+	if err := os.WriteFile(filepath.Join(dir, "parent-history.json"), []byte(file), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	history, err := Open(dir)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if want := []Reboot{{T: recent, MAC: nodeA}}; !slices.Equal(history.Snapshot().Reboots, want) {
+		t.Fatalf("reboots = %#v, want %#v", history.Snapshot().Reboots, want)
+	}
+}
+
+func TestRebootWhileTheClockIsWrongGetsItsTimeFromTheFirstValidRead(t *testing.T) {
+	history := New()
+	wrong := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	valid := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	history.RecordReboot(nodeA, wrong)
+
+	if got := history.Snapshot().Reboots; len(got) != 0 {
+		t.Fatalf("a reboot without a time is shown: %#v", got)
+	}
+
+	observe(t, history, "show-mws-member-base.json", valid)
+
+	if want := []Reboot{{T: valid.Unix(), MAC: nodeA, Late: true}}; !slices.Equal(history.Snapshot().Reboots, want) {
+		t.Fatalf("reboots = %#v, want %#v", history.Snapshot().Reboots, want)
+	}
+}
+
+func TestExtraReadsChangeNeitherTheMinutesNorTheMedians(t *testing.T) {
+	start := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+	regular := New()
+	frequent := New()
+
+	for minute := 0; minute <= 10; minute++ {
+		at := start.Add(time.Duration(minute) * time.Minute)
+
+		if err := regular.Observe(memberWithRSSI(-40-minute), at); err != nil {
+			t.Fatal(err)
+		}
+
+		if err := frequent.Observe(memberWithRSSI(-40-minute), at); err != nil {
+			t.Fatal(err)
+		}
+
+		// Reads in between show a very different link; none of them may count as a sample.
+		for extra := 1; extra <= 5 && minute < 10; extra++ {
+			if err := frequent.Observe(memberWithRSSI(-90), at.Add(time.Duration(extra)*10*time.Second)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+
+	want, got := regular.Snapshot().Nodes[nodeA], frequent.Snapshot().Nodes[nodeA]
+
+	if got.Recent.Samples != want.Recent.Samples || *got.Recent.RSSIMedian != *want.Recent.RSSIMedian {
+		t.Fatalf("recent = %#v, want %#v", got.Recent, want.Recent)
+	}
+
+	if len(got.Parents) != 1 || len(want.Parents) != 1 || *got.Parents[0].RSSIMedian != *want.Parents[0].RSSIMedian {
+		t.Fatalf("parents = %#v, want %#v", got.Parents, want.Parents)
+	}
+
+	if math.Abs(got.Parents[0].Minutes-want.Parents[0].Minutes) > 1e-9 {
+		t.Fatalf("minutes = %v, want %v", got.Parents[0].Minutes, want.Parents[0].Minutes)
+	}
+}
+
+func TestARebootCostsOneWriteWithItsOfflineAndOnlineLines(t *testing.T) {
+	dir := t.TempDir()
+	history, err := Open(dir)
+
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	start := time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC)
+
+	observe(t, history, "show-mws-member-base.json", start)
+
+	if err := history.Flush(start); err != nil {
+		t.Fatal(err)
+	}
+
+	history.RecordReboot(nodeA, start.Add(10*time.Second))
+	observe(t, history, "show-mws-member-offline.json", start.Add(30*time.Second))
+	observe(t, history, "show-mws-member-base.json", start.Add(90*time.Second))
+
+	if wrote, err := history.FlushIfDue(start.Add(2 * time.Minute)); err != nil || wrote {
+		t.Fatalf("flush two minutes after the last write = %v, %v; want none", wrote, err)
+	}
+
+	if wrote, err := history.FlushIfDue(start.Add(5 * time.Minute)); err != nil || !wrote {
+		t.Fatalf("flush five minutes after the last write = %v, %v; want one", wrote, err)
+	}
+
+	reloaded, err := Open(dir)
+
+	if err != nil || len(reloaded.Snapshot().Reboots) != 1 || eventKinds(reloaded) != "offline,online" {
+		t.Fatalf("file holds reboots %#v and events %q (%v); want the reboot, offline and online", reloaded.Snapshot().Reboots, eventKinds(reloaded), err)
 	}
 }

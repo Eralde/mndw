@@ -20,6 +20,7 @@ export function idleNodeHistoryProviders(): Provider[] {
         history: signal(null),
         watch: () => () => undefined,
         refresh: vi.fn(),
+        nodeChanged: vi.fn(),
       },
     },
   ];

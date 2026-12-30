@@ -114,6 +114,9 @@ A part with nothing in it is left out.
   history." with **Retry** and no longer asks for extra features. An extender that comes back after a power cycle is
   recorded as back online, and "Connected via …" no longer names the start of the MWS service as the time of the
   connection.
+- MWS page, extender drawer: the text about a started reboot stays when you close and reopen the drawer, also in another
+  browser, until the extender is back. The connection history is read again as soon as mndw notices a change, not once a
+  minute; a reboot started from mndw has its own line, and the list of changes is folded.
 - When a plugin is updated in another tab or on the device, this tab now shows "A plugin was updated. Reload the page
   to use the new version." (it did not before), and the tab that made the update shows only its own prompt, not two.
 - The menu no longer shows the warning "Page failed to load" next to a page that is still loading; only a page that did

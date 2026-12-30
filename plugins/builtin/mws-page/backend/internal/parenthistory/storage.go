@@ -76,6 +76,18 @@ func (store *Store) Load() (Document, error) {
 
 	sort.SliceStable(document.Events, func(left, right int) bool { return document.Events[left].T < document.Events[right].T })
 
+	// The file may be edited by hand; a reboot with no usable MAC would make the page reject the whole history.
+	reboots := document.Reboots[:0]
+
+	for _, reboot := range document.Reboots {
+		if validMAC(reboot.MAC) && reboot.T >= 0 {
+			reboot.MAC = strings.ToLower(reboot.MAC)
+			reboots = append(reboots, reboot)
+		}
+	}
+
+	document.Reboots = reboots
+
 	return document, nil
 }
 
@@ -89,6 +101,12 @@ func (store *Store) Save(document Document) (Document, error) {
 
 	if document.Events == nil {
 		document.Events = []Event{}
+	}
+
+	if len(document.Reboots) == 0 {
+		document.Reboots = nil
+	} else {
+		document.Reboots = append([]Reboot{}, document.Reboots...)
 	}
 
 	links := make(map[string][]Parent, len(document.Links))

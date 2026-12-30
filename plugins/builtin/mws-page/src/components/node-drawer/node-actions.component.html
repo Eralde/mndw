@@ -17,13 +17,13 @@
     </div>
     <!-- The region stays in the page while empty, so a screen reader announces the text that is put into it. -->
     <div class="action-status" role="status">
-      @if (notice(); as current) {
+      @if (visibleNotice(); as current) {
         @if (current.tone !== 'error') {
           <p class="action-notice" [class.warning]="current.tone === 'warning'" data-notice="reboot">{{ noticeText(current) }}</p>
         }
       }
     </div>
-    @if (notice(); as current) {
+    @if (visibleNotice(); as current) {
       @if (current.tone === 'error') {
         <p class="action-notice error" role="alert" data-notice="reboot">{{ noticeText(current) }}</p>
       }

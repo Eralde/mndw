@@ -5,6 +5,12 @@ import {MWSD_BACKEND, PLUGIN_TIMERS} from '../tokens';
 
 /** How often the history is read while somebody needs it: the drawer, or the table's hints. */
 export const PARENT_HISTORY_POLL_INTERVAL_MS = 60_000;
+/**
+ * How long after the drawer's node changed the history is read again. `mwsd` reads the controller a couple of seconds
+ * after an event of the mesh and up to about 20 seconds later again, while a node that has just come back has no parent
+ * yet, so a read right after the change may be older than the change.
+ */
+export const PARENT_HISTORY_FOLLOW_UPS_MS: readonly number[] = [5_000, 25_000];
 /** How long the last good history stays in use while the reads fail (three poll intervals). */
 export const PARENT_HISTORY_STALE_LIMIT_MS = 3 * PARENT_HISTORY_POLL_INTERVAL_MS;
 
@@ -36,6 +42,7 @@ export class ParentHistoryService {
   private ticking = false;
   private abortController: AbortController | null = null;
   private lastSuccessAt: number | null = null;
+  private followUps: ReturnType<typeof setTimeout>[] = [];
 
   public readonly history: Signal<ParentHistory | null> = this.historySignal.asReadonly();
   public readonly status: Signal<ParentHistoryStatus> = this.statusSignal.asReadonly();
@@ -91,6 +98,35 @@ export class ParentHistoryService {
     }
 
     void this.load();
+  }
+
+  /**
+   * The state of the drawer's node changed on the page (it went offline or came back, its parent or its connection
+   * state changed): reads now and again after each of `PARENT_HISTORY_FOLLOW_UPS_MS`. A new change starts the waits
+   * anew. It is not a faster poll, and it does nothing while nobody needs the history or the page is hidden.
+   */
+  public nodeChanged(): void {
+    if (this.destroyed || this.backend === null || this.leases.size === 0 || document.hidden) {
+      return;
+    }
+
+    this.refresh();
+
+    for (const timer of this.followUps) {
+      clearTimeout(timer);
+    }
+
+    // `refresh` looks again at the lease and the backend, so a follow-up after the drawer closed reads nothing.
+    this.followUps = PARENT_HISTORY_FOLLOW_UPS_MS.map((delay) => {
+      return setTimeout(
+        () => {
+          if (!document.hidden) {
+            this.refresh();
+          }
+        },
+        delay,
+      );
+    });
   }
 
   private syncTicker(readNow: boolean): void {

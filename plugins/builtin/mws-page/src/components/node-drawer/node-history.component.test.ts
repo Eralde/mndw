@@ -274,6 +274,16 @@ describe('NodeHistoryComponent', () => {
       expect(root(fixture).querySelector('[data-testid="history-events"]')).toBeNull();
     });
 
+    it('ends the sentence with one dot when the date has its own', async () => {
+      testI18n = createTestI18n(ruCatalog, 'ru');
+
+      const fixture = await render();
+      const sentence = text(fixture, '[data-testid="history-empty"]');
+
+      expect(sentence).toMatch(/^Без изменений с .*г\.$/);
+      expect(sentence).not.toContain('..');
+    });
+
     it('says it could not load, and Retry reads again and shows the answer', async () => {
       reply = () => testBackendErrors.badGateway('history');
 
@@ -483,6 +493,155 @@ describe('NodeHistoryComponent', () => {
     });
   });
 
+  describe('folded list of changes', () => {
+    type Item = HTMLElement & {open: boolean; updateComplete: Promise<boolean>};
+
+    const item = (fixture: ComponentFixture<unknown>): Item => find(fixture, 'mndw-accordion-item') as Item;
+    const trigger = (fixture: ComponentFixture<unknown>): HTMLButtonElement => {
+      return item(fixture).shadowRoot?.querySelector('[part="trigger"]') as HTMLButtonElement;
+    };
+    const toggle = async (fixture: ComponentFixture<unknown>): Promise<void> => {
+      await item(fixture).updateComplete;
+      trigger(fixture).click();
+      await settle(fixture);
+    };
+    const thirteen = Array.from({length: 13}, (_, index) => event(index + 1, 'reconnect', CONTROLLER, -60));
+    const weakerHall = {
+      recent: {rssiMedian: -78, txrateMedian: 300, samples: 10},
+      parents: [
+        {mac: CONTROLLER, minutes: 180, rssiMedian: -78, txrateMedian: 300, lastUsedAt: NOW},
+        {mac: KITCHEN, minutes: 120, rssiMedian: -55, txrateMedian: 300, lastUsedAt: NOW - 3 * 3600},
+      ],
+    };
+
+    it('starts closed, counts the changes in the title, and keeps the current connection and the hint outside', async () => {
+      reply = () => history({events: thirteen, hall: weakerHall});
+
+      const fixture = await render();
+      const accordion = find(fixture, 'mndw-accordion');
+      const heading = item(fixture).shadowRoot?.querySelector('[role="heading"]');
+
+      expect(item(fixture).open).toBe(false);
+      expect(trigger(fixture).getAttribute('aria-expanded')).toBe('false');
+      expect(text(fixture, 'mndw-accordion-item [slot="title"]')).toBe('Changes (13)');
+      expect(heading?.getAttribute('aria-level')).toBe('5');
+      expect(heading?.contains(trigger(fixture))).toBe(true);
+      expect(accordion?.contains(find(fixture, '[data-testid="history-current"]'))).toBe(false);
+      expect(accordion?.contains(find(fixture, '[data-testid="history-hint"]'))).toBe(false);
+      expect(accordion?.contains(find(fixture, '[data-testid="history-events"]'))).toBe(true);
+      expect(accordion?.contains(find(fixture, '[data-action="show-all-history"]'))).toBe(true);
+    });
+
+    it('opens and closes with the title button', async () => {
+      reply = () => history({events: thirteen});
+
+      const fixture = await render();
+
+      await toggle(fixture);
+
+      expect(item(fixture).open).toBe(true);
+      expect(trigger(fixture).getAttribute('aria-expanded')).toBe('true');
+
+      await toggle(fixture);
+
+      expect(item(fixture).open).toBe(false);
+    });
+
+    it('ends the folded part with the date the recording started when the whole list fits', async () => {
+      reply = () => history({events: [event(5, 'parent', CONTROLLER, -60)]});
+
+      const fixture = await render();
+
+      expect(find(fixture, 'mndw-accordion')?.contains(find(fixture, '[data-testid="history-since"]'))).toBe(true);
+    });
+
+    it.each<[string, () => unknown, boolean]>([
+      ['nothing is recorded yet', () => history(), false],
+      ['mwsd has no history', () => history({state: 'unavailable'}), false],
+      ['the history is still starting', () => history({state: 'starting'}), false],
+      ['the read failed', () => testBackendErrors.badGateway('history'), false],
+    ])('has nothing to open when %s', async (_name, answer) => {
+      reply = answer as typeof reply;
+
+      const fixture = await render();
+
+      expect(find(fixture, 'mndw-accordion')).toBeNull();
+    });
+
+    it('has nothing to open without extra features', async () => {
+      const fixture = await render(false);
+
+      expect(find(fixture, 'mndw-accordion')).toBeNull();
+      expect(find(fixture, '[data-state="needs-extra"]')).not.toBeNull();
+    });
+
+    it('stays as the user left it when the data is refreshed, Show all included', async () => {
+      reply = () => history({events: thirteen});
+
+      const fixture = await render();
+
+      pluginContext.tick();
+      await settle(fixture);
+
+      expect(item(fixture).open).toBe(false);
+
+      await toggle(fixture);
+      find(fixture, '[data-action="show-all-history"]')?.click();
+      await settle(fixture);
+
+      reply = () => history({events: [...thirteen, event(0, 'parent', KITCHEN, -60)]});
+
+      pluginContext.tick();
+      await settle(fixture);
+
+      expect(item(fixture).open).toBe(true);
+      expect(eventTexts(fixture)).toHaveLength(14);
+      expect(find(fixture, '[data-action="show-all-history"]')).toBeNull();
+      expect(text(fixture, 'mndw-accordion-item [slot="title"]')).toBe('Changes (14)');
+    });
+
+    it('is as the user left it when it comes back after a read that gave no list', async () => {
+      reply = () => history({events: thirteen});
+
+      const fixture = await render();
+
+      await toggle(fixture);
+      find(fixture, '[data-action="show-all-history"]')?.click();
+      await settle(fixture);
+
+      reply = () => history({state: 'unavailable'});
+
+      pluginContext.tick();
+      await settle(fixture);
+
+      expect(find(fixture, 'mndw-accordion')).toBeNull();
+
+      reply = () => history({events: thirteen});
+
+      pluginContext.tick();
+      await settle(fixture);
+      await item(fixture).updateComplete;
+
+      expect(item(fixture).open).toBe(true);
+      expect(eventTexts(fixture)).toHaveLength(13);
+    });
+
+    it('shows a reboot sent from mndw as a line of its own before the offline that follows', async () => {
+      reply = () => ({
+        ...history({events: [event(10, 'offline', null), event(20, 'parent', CONTROLLER, -60)]}),
+        reboots: [{t: NOW - 10 * MINUTE, mac: HALL}],
+      });
+
+      const fixture = await render();
+
+      expect(eventTexts(fixture)).toEqual([
+        'Went offline',
+        'Reboot requested from mndw',
+        'Connected via Router | −60 dBm',
+      ]);
+    });
+  });
+
   describe('hint box', () => {
     const weaker = {
       recent: {rssiMedian: -78, txrateMedian: 300, samples: 10},
@@ -563,12 +722,56 @@ describe('NodeHistoryComponent', () => {
 
     it('speaks Russian when the host does', async () => {
       testI18n = createTestI18n(ruCatalog, 'ru');
+
       reply = () => history({hall: weaker});
 
       const fixture = await render();
 
       expect(text(fixture, '.hint-label')).toBe('Подсказка');
       expect(text(fixture, '[data-testid="history-hint"] li')).toContain('Возможно, выбрано более слабое подключение');
+    });
+  });
+
+  describe('when the node changes on the page', () => {
+    const rerender = async (fixture: ComponentFixture<unknown>, changed: Partial<MwsNode>): Promise<void> => {
+      const {hall} = tree();
+
+      fixture.componentRef.setInput('node', {...hall, ...changed});
+      fixture.detectChanges();
+      await settle(fixture);
+    };
+
+    it.each<[string, Partial<MwsNode>]>([
+      ['it goes offline', {isOnline: false}],
+      ['its connection state changes', {connectionState: 'rebooting'}],
+      ['its parent changes', {parent: {type: 'wireless', node: node(KITCHEN, 'Kitchen extender')}}],
+    ])('reads the history again when %s', async (_name, change) => {
+      const fixture = await render();
+
+      expect(reads).toBe(1);
+
+      await rerender(fixture, change);
+
+      expect(reads).toBe(2);
+    });
+
+    it('asks for no read of its own on the first render', async () => {
+      const asked = vi.spyOn(ParentHistoryService.prototype, 'nodeChanged');
+
+      await render();
+
+      expect(asked).not.toHaveBeenCalled();
+
+      asked.mockRestore();
+    });
+
+    it('does not read again for a new poll that shows the same state', async () => {
+      const fixture = await render();
+
+      await rerender(fixture, {name: 'Renamed', clients: []});
+      await rerender(fixture, {});
+
+      expect(reads).toBe(1);
     });
   });
 

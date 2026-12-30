@@ -857,3 +857,55 @@ func trackerEvent(topic, cid string) eventsock.Event {
 func mwsTestEvent(topic string) eventsock.Event {
 	return eventsock.Event{Topic: topic, Payload: json.RawMessage(`{}`)}
 }
+
+func TestRunReportsOnlyTheEventsOfTheMeshToTheHook(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		var mu sync.Mutex
+		var calls int
+
+		mesh := []string{
+			"mws.session_down", "mws.extender_disconnected", "mws.session_up", "mws.extender_connected",
+			"mws.extender_added", "mws.extender_removed",
+		}
+		runner := func(ctx context.Context, _ string, callbacks eventStreamCallbacks) {
+			callbacks.onState(true)
+			callbacks.onResync()
+
+			for _, topic := range append([]string{"mws.unknown", "port.link_up"}, mesh...) {
+				callbacks.onEvent(mwsTestEvent(topic))
+			}
+
+			<-ctx.Done()
+		}
+		record := func(config *Config) {
+			config.OnMeshEvent = func() {
+				mu.Lock()
+
+				defer mu.Unlock()
+
+				calls++
+			}
+		}
+		targets := []rcisock.Target{{Identity: "cid-1", MAC: eventTestMAC}}
+		_, _, _, cancel, done := startLoopTestWithTargetProvider(
+			t,
+			time.Minute,
+			func() []rcisock.Target { return targets },
+			nil,
+			runner,
+			nil,
+			record,
+		)
+
+		defer stopLoopTest(t, cancel, done)
+
+		synctest.Wait()
+		mu.Lock()
+
+		defer mu.Unlock()
+
+		if calls != len(mesh) {
+			t.Fatalf("hook calls = %d, want %d: one for each event of the mesh and none for the others", calls, len(mesh))
+		}
+	})
+}

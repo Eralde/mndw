@@ -35,6 +35,8 @@ interface Notice {
   readonly deviceMessage?: string;
 }
 
+const REBOOT_STARTED_NOTICE: Notice = {tone: 'info', key: 'node-actions.reboot-started'};
+
 /** The first message a failed step carries. `mwsd`'s own error text is never passed through here. */
 function failedStepMessage(result: MwsWriteResult): string | null {
   const steps = Array.isArray(result.steps) ? result.steps : [];
@@ -115,6 +117,14 @@ export class NodeActionsComponent implements OnDestroy {
    * The button then behaves as during the local phase.
    */
   private readonly rebootingByMwsd = computed(() => this.node().connectionState === 'rebooting');
+  /**
+   * What the drawer says under the button. A notice of this component wins: it may be a stronger one (the reboot
+   * failed, or is not confirmed). Without one, the text of a started reboot stays for as long as `mwsd` reports the
+   * reboot, so it is there after the drawer was closed and opened again, after a page reload, and in another browser.
+   */
+  protected readonly visibleNotice = computed<Notice | null>(() => {
+    return this.notice() ?? (this.rebootingByMwsd() ? REBOOT_STARTED_NOTICE : null);
+  });
   protected readonly rebootHint = computed<string | null>(() => {
     if (this.rebootPhase() !== 'idle' || this.rebootingByMwsd()) {
       return null;
@@ -345,7 +355,7 @@ export class NodeActionsComponent implements OnDestroy {
         this.sawRebootingState = false;
 
         this.rebootPhase.set('waiting');
-        this.notice.set({tone: 'info', key: 'node-actions.reboot-started'});
+        this.notice.set(REBOOT_STARTED_NOTICE);
         this.armWaitTimer();
         this.data.refreshNow();
 

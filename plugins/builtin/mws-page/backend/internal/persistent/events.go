@@ -30,17 +30,20 @@ type eventStreamCallbacks struct {
 type eventStreamRunner func(context.Context, string, eventStreamCallbacks)
 
 type mwsEventAction struct {
-	refresh    bool
-	pause      bool
-	resume     bool
-	resetRetry bool
-	cid        string
-	mac        string
+	// meshChanged is set for the events after which the controller's member list may have changed.
+	meshChanged bool
+	refresh     bool
+	pause       bool
+	resume      bool
+	resetRetry  bool
+	cid         string
+	mac         string
 }
 
 type eventEffect struct {
-	identities []string
-	refresh    bool
+	identities  []string
+	refresh     bool
+	meshChanged bool
 }
 
 type mwsEventPayload struct {
@@ -74,15 +77,15 @@ func runEventStream(ctx context.Context, socket string, callbacks eventStreamCal
 func actionForMwsEvent(event eventsock.Event) mwsEventAction {
 	switch event.Topic {
 	case "mws.extender_added", "mws.extender_removed":
-		return mwsEventAction{refresh: true}
+		return mwsEventAction{refresh: true, meshChanged: true}
 	case "mws.extender_connected", "mws.session_up", "mws.session_down", "mws.extender_disconnected":
 		var payload mwsEventPayload
 
 		if err := json.Unmarshal(event.Payload, &payload); err != nil {
-			return mwsEventAction{}
+			return mwsEventAction{meshChanged: true}
 		}
 
-		action := mwsEventAction{cid: payload.CID, mac: payload.MAC}
+		action := mwsEventAction{cid: payload.CID, mac: payload.MAC, meshChanged: true}
 
 		switch event.Topic {
 		case "mws.extender_connected":
@@ -103,7 +106,7 @@ func actionForMwsEvent(event eventsock.Event) mwsEventAction {
 func applyMwsEvent(store *targetStore, event eventsock.Event) eventEffect {
 	action := actionForMwsEvent(event)
 	identity := store.identityByCIDOrMAC(action.cid, action.mac)
-	effect := eventEffect{refresh: action.refresh}
+	effect := eventEffect{refresh: action.refresh, meshChanged: action.meshChanged}
 
 	if action.pause && identity != "" {
 		store.pause(identity, event.Topic)

@@ -20,6 +20,7 @@ const (
 	TopicWanInternetRestored       Topic = "wan.internet_restored"
 	TopicNetIPChanged              Topic = "net.ip_changed"
 	TopicNetDhcpLease              Topic = "net.dhcp_lease"
+	TopicNetClientNew              Topic = "net.client_new"
 	TopicWifiClientJoin            Topic = "wifi.client_join"
 	TopicWifiClientLeave           Topic = "wifi.client_leave"
 	TopicWifiClientMove            Topic = "wifi.client_move"
@@ -96,6 +97,16 @@ type NetDhcpLeasePayload struct {
 	IP       string  `json:"ip"`
 	Hostname *string `json:"hostname,omitempty"`
 	Action   string  `json:"action"`
+}
+
+type NetClientNewPayload struct {
+	MAC       string  `json:"mac"`
+	RandomMAC bool    `json:"random_mac"`
+	Name      *string `json:"name,omitempty"`
+	IP        *string `json:"ip,omitempty"`
+	Link      *string `json:"link,omitempty"`
+	Band      *string `json:"band,omitempty"`
+	Node      *string `json:"node,omitempty"`
 }
 
 type WifiClientJoinPayload struct {

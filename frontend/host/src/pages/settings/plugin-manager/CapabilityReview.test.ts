@@ -462,7 +462,7 @@ describe('CapabilityReview events', () => {
       .toBe('Events the background process receives');
     expect(eventLines(target)).toEqual([
       'logins: user names and IP addresses',
-      'Internet and network',
+      'Internet, network, names and addresses of clients',
       'Wi-Fi clients',
       'Wi-Fi system extenders',
       'network ports',
@@ -504,7 +504,7 @@ describe('CapabilityReview events translation', () => {
         .toBe('События, которые получает фоновый процесс');
       expect(eventLines(target)).toEqual([
         'входы в систему: имена пользователей и IP-адреса',
-        'интернет и сеть',
+        'интернет, сеть, имена и адреса клиентов',
         'клиенты Wi-Fi',
         'ретрансляторы Wi-Fi системы',
         'сетевые порты',

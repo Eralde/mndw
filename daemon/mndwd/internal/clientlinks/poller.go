@@ -148,9 +148,7 @@ func (p *Poller) read(ctx context.Context, now time.Time) error {
 		return err
 	}
 
-	for _, observation := range observations {
-		p.cfg.Store.Observe(observation.MAC, observation.Link, now)
-	}
+	p.cfg.Store.ObserveBatch(observations, now)
 
 	return nil
 }

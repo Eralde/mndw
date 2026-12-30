@@ -35,10 +35,15 @@ type Link struct {
 	Band string
 }
 
-// Observation is one online client seen in a device-list read.
+// Observation is one online client seen in a device-list read. Name and IP are what the row has; a part the row does
+// not have is an empty string, never a placeholder. Registered is the row's own mark: the device has the client in
+// its list of known hosts. A missing mark counts as not registered.
 type Observation struct {
-	MAC  string
-	Link Link
+	MAC        string
+	Name       string
+	IP         string
+	Link       Link
+	Registered bool
 }
 
 var (
@@ -83,7 +88,13 @@ func ParseDeviceList(body []byte) ([]Observation, error) {
 		}
 
 		if link, linked := linkOf(host); linked {
-			observations = append(observations, Observation{MAC: mac, Link: link})
+			observations = append(observations, Observation{
+				MAC:        mac,
+				Name:       nameOf(host),
+				IP:         addressOf(host),
+				Link:       link,
+				Registered: host["registered"] == true,
+			})
 		}
 	}
 
@@ -131,6 +142,34 @@ func BandOf(accessPoint string) string {
 	}
 
 	return radioBands[match[1]]
+}
+
+// nameOf is the name a person gave the client, else the host name it announced, as the host shows it.
+func nameOf(host map[string]any) string {
+	if name := text(host["name"]); name != "" {
+		return name
+	}
+
+	return text(host["hostname"])
+}
+
+// addressOf is the IPv4 address of the row; the device prints 0.0.0.0 for a client that has none.
+func addressOf(host map[string]any) string {
+	address := text(host["ip"])
+
+	if address == "0.0.0.0" {
+		return ""
+	}
+
+	return address
+}
+
+// isRandomMAC reports the locally administered bit of the first byte: phones and laptops set it on the address they
+// make up per network. mac is a normalized one.
+func isRandomMAC(mac string) bool {
+	first, err := strconv.ParseUint(mac[:2], 16, 8)
+
+	return err == nil && first&0x02 != 0
 }
 
 func isExtender(host map[string]any) bool {

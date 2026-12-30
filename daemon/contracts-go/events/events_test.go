@@ -30,8 +30,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 
 	sort.Strings(files)
 
-	if len(files) != 59 {
-		t.Fatalf("valid event fixture count = %d, want 59", len(files))
+	if len(files) != 62 {
+		t.Fatalf("valid event fixture count = %d, want 62", len(files))
 	}
 
 	seenTopics := make(map[Topic]bool, len(files))
@@ -56,8 +56,8 @@ func TestValidFixturesDecodeAsEvents(t *testing.T) {
 		seenTopics[event.Topic] = true
 	}
 
-	if len(seenTopics) != 38 {
-		t.Fatalf("fixture topics = %d, want 38", len(seenTopics))
+	if len(seenTopics) != 39 {
+		t.Fatalf("fixture topics = %d, want 39", len(seenTopics))
 	}
 }
 
@@ -186,15 +186,16 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 		topic string
 		field string
 	}{
-		"mws-session-up-missing-cid.json":       {topic: "mws.session_up", field: "cid"},
-		"mws-session-down-missing-reason.json":  {topic: "mws.session_down", field: "reason"},
-		"mws-extender-added-missing-mac.json":   {topic: "mws.extender_added", field: "mac"},
-		"mws-extender-removed-missing-cid.json": {topic: "mws.extender_removed", field: "cid"},
-		"port-link-up-missing-iface.json":       {topic: "port.link_up", field: "iface"},
-		"port-link-down-missing-iface.json":     {topic: "port.link_down", field: "iface"},
-		"port-link-up-missing-port.json":        {topic: "port.link_up", field: "port"},
-		"port-link-down-missing-port.json":      {topic: "port.link_down", field: "port"},
-		"wifi-client-move-missing-mac.json":     {topic: "wifi.client_move", field: "mac"},
+		"mws-session-up-missing-cid.json":        {topic: "mws.session_up", field: "cid"},
+		"mws-session-down-missing-reason.json":   {topic: "mws.session_down", field: "reason"},
+		"mws-extender-added-missing-mac.json":    {topic: "mws.extender_added", field: "mac"},
+		"mws-extender-removed-missing-cid.json":  {topic: "mws.extender_removed", field: "cid"},
+		"port-link-up-missing-iface.json":        {topic: "port.link_up", field: "iface"},
+		"port-link-down-missing-iface.json":      {topic: "port.link_down", field: "iface"},
+		"port-link-up-missing-port.json":         {topic: "port.link_up", field: "port"},
+		"port-link-down-missing-port.json":       {topic: "port.link_down", field: "port"},
+		"wifi-client-move-missing-mac.json":      {topic: "wifi.client_move", field: "mac"},
+		"net-client-new-missing-random-mac.json": {topic: "net.client_new", field: "random_mac"},
 	}
 	seenMissingFields := make(map[string]bool, len(missingFields))
 	eventRuleFixtures := map[string]eventRuleFixture{
@@ -206,6 +207,9 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 		},
 		"net-ip-changed-log-source.json": {
 			topic: "net.ip_changed", source: SourceLog,
+		},
+		"net-client-new-log-source.json": {
+			topic: "net.client_new", source: SourceLog,
 		},
 		"mws-extender-connected-log-source.json": {
 			topic: "mws.extender_connected", source: SourceLog,
@@ -412,6 +416,29 @@ func TestInvalidFixturesFailEnvelopeAndBoundChecks(t *testing.T) {
 
 			if err := json.Unmarshal(envelope.Payload, &payload); err == nil {
 				t.Fatalf("invalid fixture %s decoded numeric port as a string", entry.Name())
+			}
+
+			valid = false
+		}
+
+		if strings.HasPrefix(entry.Name(), "net-client-new-name-") {
+			var payload NetClientNewPayload
+
+			if err := json.Unmarshal(envelope.Payload, &payload); err != nil || payload.Name == nil {
+				t.Fatalf("decode invalid fixture %s name: %v", entry.Name(), err)
+			}
+
+			switch entry.Name() {
+			case "net-client-new-name-too-long.json":
+				if count := utf8.RuneCountInString(*payload.Name); count != 129 {
+					t.Fatalf("invalid fixture name has %d Unicode code points, want 129", count)
+				}
+			case "net-client-new-name-control.json":
+				if !strings.ContainsRune(*payload.Name, 0x202e) {
+					t.Fatalf("invalid fixture %s has no direction-control character", entry.Name())
+				}
+			default:
+				t.Fatalf("client name invalid fixture %s is not classified", entry.Name())
 			}
 
 			valid = false

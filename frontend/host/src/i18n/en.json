@@ -467,7 +467,7 @@
       "events-title": "Events the background process receives",
       "events-all": "all events, including logins with user names and IP addresses",
       "events-auth": "logins: user names and IP addresses",
-      "events-network": "Internet and network",
+      "events-network": "Internet, network, names and addresses of clients",
       "events-wifi": "Wi-Fi clients",
       "events-mws": "Wi-Fi system extenders",
       "events-port": "network ports",

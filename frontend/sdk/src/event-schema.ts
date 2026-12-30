@@ -7,6 +7,7 @@ const integer = z.number().int();
 const nonNegativeInteger = integer.nonnegative();
 const PLUGIN_NOTICE_TEXT_MAX_CODE_POINTS = 240;
 const PLUGIN_NOTICE_LABEL_MAX_CODE_POINTS = 160;
+const CLIENT_NAME_MAX_CODE_POINTS = 128;
 const pluginNoticeTextPattern = String.raw`^[^\u0000-\u001f\u007f-\u009f\u2028\u2029\u202a-\u202e\u2066-\u2069]+$`;
 
 const hasPluginNoticeControl = (text: string): boolean => {
@@ -140,6 +141,19 @@ export const eventSchema = z.union([
       ip: nonEmptyString,
       hostname: nonEmptyString.optional(),
       action: nonEmptyString,
+    }),
+  ),
+  eventBranch(
+    'net.client_new',
+    'internal',
+    stringPayload({
+      mac: nonEmptyString,
+      random_mac: z.boolean(),
+      name: pluginNoticeTextSchema(CLIENT_NAME_MAX_CODE_POINTS).optional(),
+      ip: nonEmptyString.optional(),
+      link: z.enum(['wifi', 'wired']).optional(),
+      band: nonEmptyString.optional(),
+      node: nonEmptyString.optional(),
     }),
   ),
   eventBranch(

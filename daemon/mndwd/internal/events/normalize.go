@@ -180,6 +180,8 @@ func encodePayload(topic contractEvents.Topic, payload any) ([]byte, error) {
 		return encodeTypedPayload[contractEvents.NetIPChangedPayload](topic, payload)
 	case contractEvents.TopicNetDhcpLease:
 		return encodeTypedPayload[contractEvents.NetDhcpLeasePayload](topic, payload)
+	case contractEvents.TopicNetClientNew:
+		return encodeTypedPayload[contractEvents.NetClientNewPayload](topic, payload)
 	case contractEvents.TopicWanInternetLost:
 		return encodeTypedPayload[contractEvents.WanInternetLostPayload](topic, payload)
 	case contractEvents.TopicWanInternetRestored:

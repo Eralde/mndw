@@ -208,6 +208,10 @@ export function summarizeEvent(event: MndwEvent, translator: Translator): string
         event.payload.action === 'remove' ? 'summary.net.dhcp_lease_remove' : 'summary.net.dhcp_lease_add',
         {name: event.payload.hostname || event.payload.mac, ip: event.payload.ip},
       );
+    case 'net.client_new':
+      return event.payload.ip === undefined
+        ? translator.t('summary.net.client_new_no_ip', {name: event.payload.name ?? event.payload.mac})
+        : translator.t('summary.net.client_new', {name: event.payload.name ?? event.payload.mac, ip: event.payload.ip});
     case 'wifi.client_join':
       return summarizeWifiClient('summary.wifi.client_join', event.payload, translator);
     case 'wifi.client_leave':

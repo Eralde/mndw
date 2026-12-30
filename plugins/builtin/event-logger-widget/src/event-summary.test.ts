@@ -89,6 +89,18 @@ const CASES: ReadonlyArray<{event: MndwEvent; en: string; ru?: string}> = [
     en: 'Client got an address: AA:BD, 192.168.1.52',
   },
   {
+    event: {...BASE, topic: 'net.client_new', source: 'internal',
+      payload: {mac: 'a8:bb:cc:dd:ee:ff', random_mac: false, name: 'phone', ip: '192.168.1.60'}},
+    en: 'New client: phone, 192.168.1.60',
+    ru: 'Новый клиент: phone, 192.168.1.60',
+  },
+  {
+    event: {...BASE, topic: 'net.client_new', source: 'internal',
+      payload: {mac: 'a8:bb:cc:dd:ee:01', random_mac: false}},
+    en: 'New client: a8:bb:cc:dd:ee:01',
+    ru: 'Новый клиент: a8:bb:cc:dd:ee:01',
+  },
+  {
     event: {...BASE, topic: 'net.dhcp_lease', source: 'log',
       payload: {mac: 'AA:BE', ip: '192.168.1.53', hostname: 'tablet', action: 'remove'}},
     en: 'Client released its address: tablet, 192.168.1.53',

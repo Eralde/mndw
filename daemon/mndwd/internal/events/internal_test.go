@@ -269,6 +269,7 @@ func TestEncodePayloadMatchesDaemonInternalFixtures(t *testing.T) {
 		contractEvents.TopicWanDisconnected:           reflect.TypeOf(contractEvents.WanDisconnectedPayload{}),
 		contractEvents.TopicNetIPChanged:              reflect.TypeOf(contractEvents.NetIPChangedPayload{}),
 		contractEvents.TopicNetDhcpLease:              reflect.TypeOf(contractEvents.NetDhcpLeasePayload{}),
+		contractEvents.TopicNetClientNew:              reflect.TypeOf(contractEvents.NetClientNewPayload{}),
 		contractEvents.TopicWanInternetLost:           reflect.TypeOf(contractEvents.WanInternetLostPayload{}),
 		contractEvents.TopicWanInternetRestored:       reflect.TypeOf(contractEvents.WanInternetRestoredPayload{}),
 		contractEvents.TopicWifiClientJoin:            reflect.TypeOf(contractEvents.WifiClientJoinPayload{}),

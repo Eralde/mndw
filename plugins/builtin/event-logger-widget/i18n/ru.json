@@ -31,7 +31,9 @@
     "net": {
       "ip_changed": "IP-адрес изменён: {address}/{mask} на {interface}",
       "dhcp_lease_add": "Клиент получил адрес: {name}, {ip}",
-      "dhcp_lease_remove": "Клиент вернул адрес: {name}, {ip}"
+      "dhcp_lease_remove": "Клиент вернул адрес: {name}, {ip}",
+      "client_new": "Новый клиент: {name}, {ip}",
+      "client_new_no_ip": "Новый клиент: {name}"
     },
     "wifi": {
       "client_join": "Wi-Fi клиент подключён: {mac} ({band})",

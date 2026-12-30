@@ -644,27 +644,33 @@ func TestLogParserDHCPLeaseAllowsMissingHostname(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// The second client names itself with characters nobody can see.
 	mac := "02:00:00:00:00:43"
+	blank := "02:00:00:00:00:44"
 	events, err := parser.Parse(map[string]RawLogRecord{
 		"2": {Ident: "ndhcps", Message: RawLogMessage{Message: `DHCPREQUEST received (STATE_INIT) for 192.0.2.43 from ` + mac + `.`}},
 		"3": {Ident: "ndhcps", Message: RawLogMessage{Message: `sending ACK of 192.0.2.43 to ` + mac + `.`}},
+		"4": {Ident: "ndhcps", Message: RawLogMessage{Message: `DHCPREQUEST received (STATE_INIT) for 192.0.2.44 from ` + blank + ` hostname "` + "\u200b \u3164" + `".`}},
+		"5": {Ident: "ndhcps", Message: RawLogMessage{Message: `sending ACK of 192.0.2.44 to ` + blank + `.`}},
 	}, base.Add(time.Second))
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(events) != 1 {
-		t.Fatalf("lease events = %#v; want one add", events)
+	if len(events) != 2 {
+		t.Fatalf("lease events = %#v; want two adds", events)
 	}
 
-	var payload contractEvents.NetDhcpLeasePayload
+	for _, event := range events {
+		var payload contractEvents.NetDhcpLeasePayload
 
-	if err := json.Unmarshal(events[0].Payload, &payload); err != nil {
-		t.Fatal(err)
-	}
+		if err := json.Unmarshal(event.Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
 
-	if payload.Action != "add" || payload.Hostname != nil || strings.Contains(string(events[0].Payload), "hostname") {
-		t.Fatalf("lease add payload = %#v, JSON %s", payload, events[0].Payload)
+		if payload.Action != "add" || payload.Hostname != nil || strings.Contains(string(event.Payload), "hostname") {
+			t.Fatalf("lease add payload = %#v, JSON %s", payload, event.Payload)
+		}
 	}
 }
 

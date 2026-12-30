@@ -619,7 +619,7 @@ func buildComponents(cfg Config, store *state.Store, paletteStore *palette.Store
 
 	mux.Handle("GET /ws/events", verifier.Middleware(rejectWebSocketBody(logger, events.NewWebSocketHandler(eventBus, backend.ValidWebSocketOrigin, events.WithSessions(eventSessions, authz.SessionKey), events.WithSessionCheck(events.SessionCheckInterval, func(request *http.Request) bool { return verifier.Verdict(request) == authz.VerdictRefused })))))
 
-	access := registerAccess(mux, core, intake)
+	access := registerAccess(mux, core, intake, internalPublisher)
 	var eventRCIClient *rci.Client
 	var eventClientErr error
 
@@ -860,7 +860,12 @@ func registerMgmt(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake,
 
 // registerAccess mounts the consent/diagnostics surface and assembles the
 // persistent RCI session and telemetry subsystems.
-func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntake) accessAssembly {
+func registerAccess(
+	mux *http.ServeMux,
+	core daemonCore,
+	intake *httpx.BodyIntake,
+	publisher *events.InternalPublisher,
+) accessAssembly {
 	accessMux := http.NewServeMux()
 
 	diagnostics.New(diagnostics.Config{
@@ -872,7 +877,7 @@ func registerAccess(mux *http.ServeMux, core daemonCore, intake *httpx.BodyIntak
 	session := assembleRCISession(core, accessMux, reconcileBackends(core), true)
 	history := assembleHistory(core, accessMux)
 	telemetry := assembleTelemetry(core, accessMux, session, telemetry.NewCapability, history.publishView)
-	clientLinks := assembleClientLinks(core, accessMux, session)
+	clientLinks := assembleClientLinks(core, accessMux, session, publisher)
 
 	// Keep the route mounted in dev so the host exercises the same consent contract;
 	// the verifier still bypasses only session validation when core.cfg.Dev is true.

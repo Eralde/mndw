@@ -24,6 +24,10 @@ func (p *InternalPublisher) publishPayload(topic contractEvents.Topic, payload a
 	return nil
 }
 
+func (p *InternalPublisher) PublishNetClientNew(payload contractEvents.NetClientNewPayload) error {
+	return p.publishPayload(contractEvents.TopicNetClientNew, payload)
+}
+
 func (p *InternalPublisher) PublishPluginInstalled(payload contractEvents.PluginInstalledPayload) error {
 	return p.publishPayload(contractEvents.TopicPluginInstalled, payload)
 }

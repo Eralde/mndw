@@ -335,8 +335,10 @@ describe('UpdateChanges event declaration changes', () => {
 
   it.each(
     [
-      ['wan to wan,net', ['events:wan'], ['events:wan', 'events:net'], ['Internet and network'], []],
-      ['wan to net', ['events:wan'], ['events:net'], ['Internet and network'], []],
+      ['wan to wan,net', ['events:wan'], ['events:wan', 'events:net'], [
+        'Internet, network, names and addresses of clients',
+      ], []],
+      ['wan to net', ['events:wan'], ['events:net'], ['Internet, network, names and addresses of clients'], []],
       ['wan and net to wan', ['events:wan', 'events:net'], ['events:wan'], [], []],
       [
         'wan to *',

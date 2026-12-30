@@ -15,6 +15,7 @@ const CATEGORY_BY_TOPIC: Readonly<Record<EventTopic, EventCategory>> = {
   'wan.internet_restored': 'internet',
   'net.ip_changed': 'internet',
   'net.dhcp_lease': 'internet',
+  'net.client_new': 'internet',
   'wifi.client_join': 'wifi',
   'wifi.client_leave': 'wifi',
   'wifi.client_move': 'wifi',

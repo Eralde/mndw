@@ -33,6 +33,11 @@ A part with nothing in it is left out.
 - The event log also shows when the device lost access to the internet and when it came back (needs Background router
   access), and when a client got or released its address. Drives and internet connections that the device describes
   only in part are no longer missing.
+- The event log shows a client that mndw has not seen on your network in the last 90 days ("New client", needs
+  Background router access; up to 5 minutes late). Clients that are registered on the device are never reported as
+  new.
+- The dialog that approves a plugin says that a plugin which receives events of the network also gets the names and
+  addresses of clients.
 - The Ports card marks every port of the internet connection, and no longer marks a port that only carries IPTV or VoIP.
 - The Internet card calls a WireGuard connection "WireGuard", and when none of its peers is connected it says "No peer
   is connected" in red, where it said "Status unknown".
@@ -213,6 +218,10 @@ A part with nothing in it is left out.
 - New topics `wan.internet_lost` and `wan.internet_restored` (with `down_ms`, how long it was away, when mndw saw the
   loss): the connection can be up while the internet behind it does not answer. `events:wan` covers them.
   `net.dhcp_lease` now arrives, with the action `add` or `remove`; a renewal gives no event.
+- New topic `net.client_new`: a client mndw has not seen in the last 90 days, with `mac`, `random_mac` and, when the
+  device tells them, `name`, `ip`, `link`, `band` and `node`. Never for a client that is registered on the device. It
+  needs Background router access and `events:net`. See the [lifecycle
+  guide](https://eralde.github.io/mndw/guides/frontend-lifecycle) for when mndw only learns clients and sends nothing.
 - The background process of any plugin with a service backend can send a short message for people, for example "Backup
   failed: disk not found". It writes the message to its private event socket, and needs no permission for that. The
   message has a level (`info`, `warning`, `error`), a text of up to 240 characters and optional translations; mndw adds

@@ -79,7 +79,7 @@ func (s *dhcpLogState) process(record ParsedLogRecord, observedAt time.Time) (*E
 		var hostname *string
 
 		if match[4] != "" {
-			cleaned := CleanText(match[4], 128)
+			cleaned := CleanName(match[4], 128)
 
 			if cleaned != "" {
 				hostname = &cleaned

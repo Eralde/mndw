@@ -326,6 +326,78 @@
         },
         "topic": {
           "type": "string",
+          "const": "net.client_new"
+        },
+        "source": {
+          "type": "string",
+          "const": "internal"
+        },
+        "payload": {
+          "type": "object",
+          "properties": {
+            "mac": {
+              "type": "string",
+              "minLength": 1
+            },
+            "random_mac": {
+              "type": "boolean"
+            },
+            "name": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 128,
+              "pattern": "^[^\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u202a-\\u202e\\u2066-\\u2069]+$"
+            },
+            "ip": {
+              "type": "string",
+              "minLength": 1
+            },
+            "link": {
+              "type": "string",
+              "enum": [
+                "wifi",
+                "wired"
+              ]
+            },
+            "band": {
+              "type": "string",
+              "minLength": 1
+            },
+            "node": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "required": [
+            "mac",
+            "random_mac"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "id",
+        "ts",
+        "topic",
+        "source",
+        "payload"
+      ],
+      "additionalProperties": false
+    },
+    {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9A-HJKMNP-TV-Z]{26}$"
+        },
+        "ts": {
+          "type": "integer",
+          "minimum": -9007199254740991,
+          "maximum": 9007199254740991
+        },
+        "topic": {
+          "type": "string",
           "const": "wifi.client_join"
         },
         "source": {

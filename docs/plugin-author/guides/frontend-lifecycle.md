@@ -108,6 +108,17 @@ Event capabilities name root prefixes: `events:wan` grants `wan.*`, and `events:
   sorting by timestamp or ID.
 - `net.dhcp_lease` reports a new lease as `add`, a client release as `remove`, and omits renewals. Its `hostname` may
   be absent.
+- `net.client_new` comes once for a client mndw has not seen in the last 90 days, while `net.dhcp_lease` comes for
+  each new lease of the same client. It needs **Background router access** and can be up to 5 minutes late, because
+  mndw reads the device's client list every 5 minutes; `events:net` already grants it. A client that is registered on
+  the device is never reported as new. mndw also stays silent, and only learns the clients, on the first read that
+  finds any client after its memory was empty (a first start, or after it was cleared) and on the first read after
+  more than 24 hours without a read; when more than 10 new clients come in one read; and while its memory is full.
+  The memory holds 500 clients: when more come, the oldest are forgotten, and until the last forgotten client would
+  have expired anyway (up to 90 days) mndw cannot tell a returning client from a new one, so it reports none. A
+  network that has more than 500 clients within 90 days gets no `net.client_new` at all. `name`, `ip`, `link`, `band`
+  and `node` (an extender's cid) are absent when the device list has no such part; `random_mac` is true for a locally
+  administered address, which a phone may change, so the same phone can then come again as a new client.
 - `auth.login` omits sessions whose method is `none`. Keenetic devices do not write a log line for a wrong password,
   so no failed-login event can be emitted for it.
 - `button.pressed.gesture` uses Keenetic's documented `click`, `double-click`, and `hold` names. The hook values are

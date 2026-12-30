@@ -1,7 +1,7 @@
 import {existsSync, readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {defineConfig} from 'vitepress';
+import {type DefaultTheme, type UserConfig, defineConfig} from 'vitepress';
 import type MarkdownIt from 'markdown-it';
 import {svelte} from '@sveltejs/vite-plugin-svelte';
 
@@ -12,11 +12,15 @@ import {UI_CATALOG_GROUPS} from './ui-catalog.js';
 const typedocSidebarPath = resolve(import.meta.dirname, '../api/typedoc-sidebar.json');
 const hostRoot = resolve(import.meta.dirname, '../../../frontend/host');
 const apiSidebar = existsSync(typedocSidebarPath)
-  ? (JSON.parse(readFileSync(typedocSidebarPath, 'utf8')) as unknown[])
+  ? (JSON.parse(readFileSync(typedocSidebarPath, 'utf8')) as DefaultTheme.SidebarItem[])
   : [];
 
+// VitePress is typed against its own copy of Vite 5 while the workspace and the Svelte plugin are on Vite 6, so the
+// plugin type is taken from VitePress.
+type VitePlugin = NonNullable<NonNullable<UserConfig['vite']>['plugins']>[number];
+
 // CHANGELOG links to author pages by repository path so they work on GitHub; point them at site routes here.
-function repositoryDocLinks(markdown: MarkdownIt): void {
+function repositoryDocLinks(markdown: Pick<MarkdownIt, 'renderer'>): void {
   const originalLinkOpen = markdown.renderer.rules.link_open;
 
   markdown.renderer.rules.link_open = (tokens, index, options, env, renderer) => {
@@ -68,6 +72,8 @@ export default defineConfig({
     },
   },
   markdown: {
+    // The default GitHub themes put orange and gray text on the code background below 4.5:1.
+    theme: {light: 'github-light-high-contrast', dark: 'github-dark-high-contrast'},
     config: (markdown) => {
       uiDemoFence(markdown);
       mermaidFence(markdown);
@@ -80,7 +86,7 @@ export default defineConfig({
         configFile: resolve(hostRoot, 'svelte.config.js'),
         include: [resolve(hostRoot, 'src/**/*.svelte'), resolve(hostRoot, 'src/**/*.svelte.ts')],
         preprocess: [],
-      }),
+      }) as VitePlugin,
     ],
     resolve: {
       alias: [

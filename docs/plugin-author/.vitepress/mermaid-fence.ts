@@ -4,7 +4,7 @@ import type MarkdownIt from 'markdown-it';
  * Turns a ```` ```mermaid ```` block into a `<MermaidDiagram>` component. The diagram source travels URI-encoded, so
  * Vue does not interpolate `{{ }}` or parse tags inside it. The component draws the diagram in the browser.
  */
-export function mermaidFence(markdown: MarkdownIt): void {
+export function mermaidFence(markdown: Pick<MarkdownIt, 'renderer'>): void {
   const originalFence = markdown.renderer.rules.fence;
 
   markdown.renderer.rules.fence = (tokens, index, options, env, renderer) => {

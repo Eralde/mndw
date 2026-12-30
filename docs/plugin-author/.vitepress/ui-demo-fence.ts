@@ -1,6 +1,6 @@
 import type MarkdownIt from 'markdown-it';
 
-export function uiDemoFence(markdown: MarkdownIt): void {
+export function uiDemoFence(markdown: Pick<MarkdownIt, 'renderer'>): void {
   const originalFence = markdown.renderer.rules.fence;
 
   markdown.renderer.rules.fence = (tokens, index, options, env, renderer) => {

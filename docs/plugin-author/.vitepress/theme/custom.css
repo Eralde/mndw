@@ -2,6 +2,118 @@
   --vp-nav-logo-height: 1.75rem;
 }
 
+/* The blue of mndw instead of the indigo of VitePress. The tokens come from `@mndw/sdk/tokens.css` and switch with
+   `data-theme`, which the inline script of the page and `ui-theme-sync.ts` keep in step with the `dark` class.
+   VitePress wants three shades of the brand: 1 for text, links and the pressed state, 2 for hover, 3 for the fill
+   of a button. Text on the blue is `--mndw-accent-contrast`. */
+:root {
+  --vp-c-brand-1: var(--mndw-accent);
+  --vp-c-brand-2: var(--mndw-accent-hover);
+  --vp-c-brand-3: var(--mndw-accent);
+  --vp-c-brand-soft: var(--mndw-info-bg);
+  --vp-code-color: var(--mndw-accent-hover);
+  --vp-code-link-color: var(--mndw-accent-hover);
+  --vp-code-link-hover-color: var(--mndw-focus-ring);
+  --vp-button-brand-text: var(--mndw-accent-contrast);
+  --vp-button-brand-bg: var(--mndw-accent);
+  --vp-button-brand-hover-text: var(--mndw-accent-contrast);
+  --vp-button-brand-hover-bg: var(--mndw-accent-hover);
+  --vp-button-brand-active-text: var(--mndw-accent-contrast);
+  --vp-button-brand-active-bg: var(--mndw-focus-ring);
+}
+
+/* `--mndw-accent` is too dark for text on a dark ground, and `--mndw-accent-hover` is too light for white text.
+   The text shades are `--mndw-info` lifted toward `--mndw-text`; the hover fill sits between the two accents. */
+:root.dark {
+  --vp-c-brand-1: color-mix(in srgb, var(--mndw-info) 68%, var(--mndw-text));
+  --vp-c-brand-2: color-mix(in srgb, var(--mndw-info) 48%, var(--mndw-text));
+  --vp-code-color: var(--vp-c-brand-1);
+  --vp-code-link-color: var(--vp-c-brand-1);
+  --vp-code-link-hover-color: var(--vp-c-brand-2);
+  --vp-button-brand-hover-bg: color-mix(in srgb, var(--mndw-accent) 65%, var(--mndw-accent-hover));
+  --vp-button-brand-active-bg: var(--mndw-accent);
+}
+
+/* Contrast that the VitePress defaults miss. Inline code in a notice would stack its own tint on the tint of the
+   notice. The hover shade of a link in a danger notice is derived toward the text color, because the one of
+   VitePress is too faint on the fill of the notice. The language label of a code block takes the second text shade
+   instead of the third. */
+:root {
+  --vp-custom-block-info-code-bg: color-mix(in srgb, var(--vp-c-bg) 55%, transparent);
+  --vp-custom-block-note-code-bg: var(--vp-custom-block-info-code-bg);
+  --vp-custom-block-tip-code-bg: var(--vp-custom-block-info-code-bg);
+  --vp-custom-block-important-code-bg: var(--vp-custom-block-info-code-bg);
+  --vp-custom-block-warning-code-bg: var(--vp-custom-block-info-code-bg);
+  --vp-custom-block-danger-code-bg: var(--vp-custom-block-info-code-bg);
+  --vp-custom-block-caution-code-bg: var(--vp-custom-block-info-code-bg);
+  --vp-custom-block-details-code-bg: var(--vp-custom-block-info-code-bg);
+  --vp-c-danger-2: color-mix(in srgb, var(--vp-c-danger-1) 80%, var(--vp-c-text-1));
+  --vp-code-lang-color: var(--vp-c-text-2);
+}
+
+/* The borders of controls reach 3:1 against the page, as `--vp-c-border` does; the divider lines of VitePress are
+   for decoration and stay fainter. */
+:root {
+  --vp-button-alt-border: var(--vp-c-border);
+  --vp-button-alt-hover-border: var(--vp-c-border);
+  --vp-code-copy-code-border-color: var(--vp-c-border);
+  --vp-code-copy-code-hover-border-color: var(--vp-c-border);
+}
+
+/* Only the wide search button has a border. */
+.DocSearch-Button {
+  border-color: var(--vp-c-border);
+}
+
+/* The reset of VitePress sets its own ring on `button`, so this selector must not be weaker. A custom element of
+   mndw takes focus on its host and draws the ring on its own part, so only elements of VitePress are listed. */
+:is(a, button, input, select, summary, textarea, table[tabindex], .VPSidebarItem :is(.item, .caret)[tabindex]):focus-visible {
+  outline: 2px solid var(--mndw-focus-ring);
+  outline-offset: 2px;
+}
+
+/* The default theme of mndw for the grounds, lines and text, so that the live demos (`ui-demo`) sit on the same
+   ground as the page. The fills of the notices are the `-bg` tokens. VitePress needs a line fainter than a control
+   border for the divisions of the page, so `--vp-c-divider` is derived. The palette has no purple: the `important`
+   notice takes the blue. */
+:root {
+  --vp-c-bg: var(--mndw-bg);
+  --vp-c-bg-alt: var(--mndw-surface);
+  --vp-c-bg-soft: var(--mndw-surface);
+  --vp-c-bg-elv: var(--mndw-surface-raised);
+  --vp-c-border: var(--mndw-border);
+  --vp-c-divider: color-mix(in srgb, var(--mndw-border) 40%, var(--mndw-bg));
+  --vp-c-gutter: var(--vp-c-divider);
+  --vp-c-text-1: var(--mndw-text);
+  --vp-c-text-2: var(--mndw-text-muted);
+  --vp-c-text-3: var(--mndw-text-subtle);
+  --vp-c-gray-1: var(--mndw-control-hover);
+  --vp-c-gray-2: var(--mndw-surface-hover);
+  --vp-c-gray-3: var(--mndw-surface-raised);
+  --vp-c-gray-soft: color-mix(in srgb, var(--mndw-border) 12%, transparent);
+  --vp-c-red-1: var(--mndw-danger);
+  --vp-c-red-2: var(--mndw-danger);
+  --vp-c-red-3: var(--mndw-danger);
+  --vp-c-red-soft: var(--mndw-danger-bg);
+  --vp-c-yellow-1: var(--mndw-warning);
+  --vp-c-yellow-2: var(--mndw-warning);
+  --vp-c-yellow-3: var(--mndw-warning);
+  --vp-c-yellow-soft: var(--mndw-warning-bg);
+  --vp-c-green-1: var(--mndw-success);
+  --vp-c-green-2: var(--mndw-success);
+  --vp-c-green-3: var(--mndw-success);
+  --vp-c-green-soft: var(--mndw-success-bg);
+  --vp-c-purple-1: var(--vp-c-brand-1);
+  --vp-c-purple-2: var(--vp-c-brand-2);
+  --vp-c-purple-3: var(--vp-c-brand-3);
+  --vp-c-purple-soft: var(--vp-c-brand-soft);
+  --vp-code-block-bg: var(--mndw-surface-raised);
+  --vp-button-alt-bg: var(--mndw-raised-button-fill);
+  --vp-button-alt-hover-bg: var(--mndw-raised-button-hover-fill);
+  --vp-button-alt-active-bg: var(--mndw-raised-button-pressed-fill);
+  --vp-button-alt-active-border: var(--mndw-raised-button-pressed-border);
+}
+
 .VPDoc.has-aside .container > .content > .content-container {
   max-width: 880px;
 }

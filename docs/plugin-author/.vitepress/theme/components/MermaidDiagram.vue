@@ -2,6 +2,8 @@
 import {computed, onMounted, ref, watch} from 'vue';
 import {useData} from 'vitepress';
 
+import {mermaidTheme} from '../mermaid-theme';
+
 const props = defineProps<{encodedSource: string}>();
 
 const source = computed(() => decodeURIComponent(props.encodedSource));
@@ -19,7 +21,7 @@ const render = async (): Promise<void> => {
   try {
     const {default: mermaid} = await import('mermaid');
 
-    mermaid.initialize({startOnLoad: false, securityLevel: 'strict', theme: isDark.value ? 'dark' : 'default'});
+    mermaid.initialize({startOnLoad: false, securityLevel: 'strict', ...mermaidTheme(document)});
 
     const result = await mermaid.render(id, source.value);
 

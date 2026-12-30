@@ -3,7 +3,9 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {hostT} from '../../../services/host-i18n.svelte.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import {appState} from '../../../state/app.svelte.js';
+import type {CatalogDetails} from './catalog-model.js';
 import CapabilityReview, {pluginOriginText} from './CapabilityReview.svelte';
+import {formatSize} from './format-size.js';
 import PluginRiskWarning from './PluginRiskWarning.svelte';
 import {pluginHasBackend} from './plugin-backend.js';
 import UpdateChanges from './UpdateChanges.svelte';
@@ -11,10 +13,12 @@ import {compareVersions} from './version-compare.js';
 
 interface Props {
   entry: PluginListEntry;
+  /** What the catalog says about the version being installed from it; an upload has none. */
+  details?: CatalogDetails | undefined;
   close: (result: 'approve' | 'deny') => void;
 }
 
-let {entry, close}: Props = $props();
+let {entry, details = undefined, close}: Props = $props();
 let label = $derived(getPluginListPresentation(entry, appState.locale).label);
 // An installed plugin's staged update; the installed version keeps running until the operator decides.
 let update = $derived(entry.pendingUpdate);
@@ -72,6 +76,24 @@ let originText = $derived(pluginOriginText(update?.entry ?? entry));
   <p class="mndw-approval__id">
     {hostT('settings.plugin-manager.plugin-id')}: <code>{entry.name}</code>
   </p>
+
+  {#if details !== undefined}
+    <p class="mndw-approval__details">
+      <span>{hostT('settings.plugin-manager.catalog.version', {version: details.version})}</span>
+      {#if details.size !== undefined}
+        <span>{formatSize(details.size, appState.locale)}</span>
+      {/if}
+      <span>{hostT('settings.plugin-manager.catalog.license', {license: details.license})}</span>
+      {#if details.sourceHref !== undefined}
+        <a
+          class="mndw-link"
+          href={details.sourceHref}
+          target="_blank"
+          rel="noopener noreferrer"
+        >{hostT('settings.plugin-manager.catalog.source')}</a>
+      {/if}
+    </p>
+  {/if}
 
   {#if direction === 'older'}
     <p
@@ -146,6 +168,17 @@ let originText = $derived(pluginOriginText(update?.entry ?? entry));
 
 .mndw-approval__id code {
   font-family: var(--mndw-font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* The facts about the plugin read as one group with its ID. */
+.mndw-approval__details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--mndw-space-1) var(--mndw-space-3);
+  margin: calc(var(--mndw-space-1) - var(--mndw-space-4)) 0 0;
+  color: var(--mndw-text-muted);
+  font: var(--mndw-type-caption);
   overflow-wrap: anywhere;
 }
 

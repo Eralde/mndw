@@ -6,9 +6,11 @@ interface Props {
   capabilityVisible: boolean;
   capabilityAvailable: boolean;
   controllerSupport: PersistentSupport | undefined;
+  /** True while the "Plugins" tab is the one shown. */
+  active: boolean;
 }
 
-let {capabilityVisible, capabilityAvailable, controllerSupport}: Props = $props();
+let {capabilityVisible, capabilityAvailable, controllerSupport, active}: Props = $props();
 </script>
 
 <section class="mndw-plugin-settings">
@@ -16,5 +18,6 @@ let {capabilityVisible, capabilityAvailable, controllerSupport}: Props = $props(
     {capabilityVisible}
     {capabilityAvailable}
     {controllerSupport}
+    {active}
   />
 </section>

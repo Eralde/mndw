@@ -3,6 +3,7 @@ import {openHostModal} from '../../../services/overlay/host-overlay.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
 import type {HostServices} from '../../../host-services.js';
 import BackendApprovalModal from './BackendApprovalModal.svelte';
+import type {CatalogDetails} from './catalog-model.js';
 import {pluginHasBackend} from './plugin-backend.js';
 import {compareVersions} from './version-compare.js';
 
@@ -34,6 +35,7 @@ export async function openApprovalModal(
   services: Pick<HostServices, 'locale' | 'hostOverlay'>,
   entry: PluginListEntry,
   signal?: AbortSignal,
+  details?: CatalogDetails,
 ): Promise<'approve' | 'deny' | undefined> {
   if (signal?.aborted) {
     return undefined;
@@ -41,6 +43,7 @@ export async function openApprovalModal(
 
   const session = openHostModal<'approve' | 'deny', {
     entry: PluginListEntry;
+    details?: CatalogDetails | undefined;
     close: (result: 'approve' | 'deny') => void;
   }>(
     services.hostOverlay,
@@ -49,7 +52,7 @@ export async function openApprovalModal(
       title: modalTitle(services, entry),
       // The upload flow puts focus back without scrolling; the layer's own restore would scroll to the opener.
       restoreFocus: false,
-      props: {entry},
+      props: {entry, details},
     },
   );
   const abort = (): void => session.close(undefined);

@@ -7,6 +7,7 @@ import {type SelfUpdateClient, SelfUpdateError, type SelfUpdateStatus} from '../
 import {confirmHost, openHostModal} from '../../../services/overlay/host-overlay.js';
 import {getHostServices} from '../../../host-services-context.js';
 import {appState} from '../../../state/app.svelte.js';
+import {checkRepositoryOncePerVisit} from '../repository-check.js';
 import {pluginsWithoutLevel, updateLevelChange} from './plugin-coverage.js';
 import SelfUpdateProgressModal from './SelfUpdateProgressModal.svelte';
 import type {Outcome, SelfUpdateAction, SelfUpdateOperation, SelfUpdateProgress} from './self-update.types.js';
@@ -67,8 +68,8 @@ onDestroy(() => {
 });
 
 /**
- * Reads the copy the device already holds; it never asks the repository. A failed read leaves no error and keeps the
- * last catalog that was read, so a line that was right does not disappear.
+ * Reads the copy the device already holds; it does not ask the repository (the effect below does, once per visit). A
+ * failed read leaves no error and keeps the last catalog that was read, so a line that was right does not disappear.
  */
 async function loadCatalog(): Promise<void> {
   const request = ++catalogRequest;
@@ -562,7 +563,8 @@ const coverage = $derived.by(() => {
 });
 
 // Read after each update check, and again after each new plugin list: the plugin manager reloads the list when its
-// repository check ends, and that check starts with the settings page.
+// repository check ends. The first time the level changes in a visit to the settings this tab asks the repository
+// itself, for the tab "Plugins" may never be opened. A failed request is silent: the stored copy stays.
 $effect(() => {
   const result = checked;
 
@@ -573,6 +575,12 @@ $effect(() => {
     && updateLevelChange(result.currentVersion, result.targetVersion, result.updateAvailable) !== null
   ) {
     void loadCatalog();
+
+    const check = checkRepositoryOncePerVisit(services.mgmtClient);
+
+    if (check !== null) {
+      void check.then(() => loadCatalog(), () => undefined);
+    }
   }
 });
 

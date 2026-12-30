@@ -19,8 +19,17 @@ export interface CatalogRowModel {
   /** Why the button is off, or what to know before using it. */
   note: CatalogMessage | undefined;
   noteTone: 'muted' | 'warning';
-  /** An archive for one target means a backend program comes with the plugin. */
-  hasBackend: boolean;
+}
+
+/**
+ * What the catalog says about a plugin and the approval dialog does not know: the dialog shows it when the install
+ * came from the catalog, so a person reads it at the moment of deciding, not while choosing.
+ */
+export interface CatalogDetails {
+  version: string;
+  /** Bytes of the archive for this device; absent when the catalog has none. */
+  size: number | undefined;
+  license: string;
   /** The plugin's source address, kept only when it is a plain `https` link. */
   sourceHref: string | undefined;
 }
@@ -29,6 +38,11 @@ function textsFor(plugin: RepositoryCatalogPlugin, locale: string): {label: stri
   const text = plugin.texts[locale] ?? plugin.texts.en ?? Object.values(plugin.texts)[0];
 
   return {label: text?.label ?? plugin.name, description: text?.description};
+}
+
+/** The plugin's name in the language the interface speaks now, for a message that is not a row of the dialog. */
+export function catalogLabel(plugin: RepositoryCatalogPlugin, locale: string): string {
+  return textsFor(plugin, locale).label;
 }
 
 type ActionFields = Pick<CatalogRowModel, 'action' | 'actionLabel' | 'note' | 'noteTone'>;
@@ -112,6 +126,15 @@ function httpsHref(value: string): string | undefined {
   }
 }
 
+export function catalogDetails(plugin: RepositoryCatalogPlugin): CatalogDetails {
+  return {
+    version: plugin.version,
+    size: plugin.archive?.size,
+    license: plugin.license,
+    sourceHref: httpsHref(plugin.source),
+  };
+}
+
 /** One catalog row as the view draws it, for the interface language `locale`. */
 export function catalogRowModel(
   plugin: RepositoryCatalogPlugin,
@@ -125,12 +148,19 @@ export function catalogRowModel(
     label,
     description,
     ...actionFor(plugin, waiting),
-    hasBackend: plugin.archive !== null && plugin.archive.target !== 'any',
-    sourceHref: httpsHref(plugin.source),
   };
 }
 
-/** The rows that match the search, by label, description, name and author. `waiting` names the plugins that wait for their first approval. */
+/** What a person can do with a row: what can be installed first, then what is there already, then what cannot. */
+function groupOf(row: CatalogRowModel): number {
+  return row.action === 'install' ? 0 : row.action === 'installed' ? 1 : 2;
+}
+
+/**
+ * The rows that match the search, by label, description, name and author, in the order the dialog draws them: the
+ * plugins that can be installed, then those that are installed, then those that do not fit this device, each group in
+ * the catalog's own order. `waiting` names the plugins that wait for their first approval.
+ */
 export function catalogRows(
   plugins: readonly RepositoryCatalogPlugin[],
   locale: string,
@@ -148,5 +178,7 @@ export function catalogRows(
         },
         query,
       )
-    );
+    )
+    // `sort` is stable, so the catalog's order holds inside a group.
+    .sort((left, right) => groupOf(left) - groupOf(right));
 }

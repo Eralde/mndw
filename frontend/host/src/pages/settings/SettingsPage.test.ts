@@ -12,6 +12,8 @@ const {
   selfUpdateStatus,
   setThemePreference,
   getMenu,
+  refreshRepository,
+  beginSettingsVisit,
 } = vi.hoisted(() => ({
   downloadDiagnostics: vi.fn(),
   clearController: vi.fn().mockResolvedValue(undefined),
@@ -26,6 +28,13 @@ const {
   selfUpdateStatus: vi.fn().mockResolvedValue({state: 'idle', version: 'dev'}),
   setThemePreference: vi.fn(),
   getMenu: vi.fn().mockResolvedValue(null),
+  refreshRepository: vi.fn().mockResolvedValue({}),
+  beginSettingsVisit: vi.fn(),
+}));
+
+vi.mock('./repository-check.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('./repository-check.js')>(),
+  beginSettingsVisit,
 }));
 
 vi.mock('../../services/mgmt-client.js', async (importOriginal) => ({
@@ -43,6 +52,8 @@ vi.mock('../../services/mgmt-client.js', async (importOriginal) => ({
     deletePlugin: vi.fn(),
     getTelemetry: vi.fn().mockResolvedValue({enabled: false}),
     getMenu,
+    refreshRepository,
+    getRepositoryCatalog: vi.fn().mockRejectedValue(new Error('no catalog in this test')),
   }),
 }));
 vi.mock('../../services/theme.service.js', async (importOriginal) => {
@@ -175,6 +186,7 @@ describe('SettingsPage', () => {
     setEnabled.mockReset().mockResolvedValue(undefined);
     downloadDiagnostics.mockReset();
     getMenu.mockClear();
+    refreshRepository.mockClear();
     selfUpdateStatus.mockReset().mockResolvedValue({state: 'idle', version: 'dev'});
     globalThis.history.replaceState({}, '', '/settings/general');
   });
@@ -308,6 +320,38 @@ describe('SettingsPage', () => {
     const component = mount(SettingsPage, {target});
 
     await vi.waitFor(() => expect(target.querySelector('.mndw-plugin-manager')).not.toBeNull());
+
+    void unmount(component);
+  });
+
+  it('starts a new visit for the check of the mndw update tab each time the settings open', async () => {
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    beginSettingsVisit.mockClear();
+
+    const component = mount(SettingsPage, {target});
+
+    await vi.waitFor(() => expect(beginSettingsVisit).toHaveBeenCalledOnce());
+
+    void unmount(component);
+  });
+
+  it('checks the plugin catalog when the Plugins tab is opened, not while another tab is shown', async () => {
+    const target = document.createElement('div');
+
+    document.body.appendChild(target);
+
+    const component = mount(SettingsPage, {target});
+
+    await new Promise((resolve) => setTimeout(resolve, 50));
+
+    expect(refreshRepository).not.toHaveBeenCalled();
+
+    await activeServices.router.current?.navigate('/settings/plugins');
+
+    await vi.waitFor(() => expect(refreshRepository).toHaveBeenCalledOnce());
 
     void unmount(component);
   });

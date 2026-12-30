@@ -1,5 +1,6 @@
 <script lang="ts">
 import {onDestroy, onMount, untrack} from 'svelte';
+import type {OverlaySession} from '@mndw/sdk';
 import {SvelteMap} from 'svelte/reactivity';
 
 import {appState} from '../../../state/app.svelte.js';
@@ -8,7 +9,7 @@ import type {RefusedPlugin} from '../../../runtime/mgmt-list-schema.js';
 import {assetRevision} from '../../../runtime/plugin-stylesheets.js';
 import {syncPlugins} from '../../../runtime/plugin-loader.js';
 import {getPluginListRevision, getPluginListSnapshot} from '../../../runtime/plugin-load-state.svelte.js';
-import {getHostServices} from '../../../host-services-context.js';
+import {createHostServicesContext, getHostServices} from '../../../host-services-context.js';
 import type {PersistentSupport} from '../../../services/persistent-rci-session.service.js';
 import {clearPluginStorage} from '../../../services/storage.service.js';
 import {getUploadLimitLabel} from '../../../services/upload-limit.js';
@@ -24,8 +25,11 @@ import {
 } from '../../../services/mgmt-client.js';
 import {openHostModal} from '../../../services/overlay/host-overlay.js';
 import {getPluginListPresentation} from '../../../services/plugin-catalog.service.js';
-import CatalogBlock from './CatalogBlock.svelte';
+import type {RepositoryCatalogPlugin} from '../../../services/repository-schema.js';
+import AddPluginDialog from './AddPluginDialog.svelte';
 import {openApprovalModal} from './approval-modal.js';
+import {type CatalogDetails, catalogDetails, catalogLabel} from './catalog-model.js';
+import {CatalogState} from './catalog-state.svelte.js';
 import {decisionArgs} from './decision-args.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import PluginUpload from './PluginUpload.svelte';
@@ -54,6 +58,8 @@ interface Props {
   capabilityVisible?: boolean;
   capabilityAvailable?: boolean;
   controllerSupport?: PersistentSupport | undefined;
+  /** False while another tab of the settings is shown: the catalog is checked when this tab is opened, not before. */
+  active?: boolean;
 }
 
 let {
@@ -61,6 +67,7 @@ let {
   capabilityVisible = false,
   capabilityAvailable = false,
   controllerSupport = undefined,
+  active = true,
 }: Props = $props();
 const services = getHostServices();
 const client = $derived(providedClient ?? services.mgmtClient);
@@ -102,7 +109,6 @@ let uploader: {
   reveal: () => Promise<void>;
   install: (start: () => Promise<UploadResult>) => Promise<{error?: string}>;
 } | undefined = $state();
-let catalog: {reload: () => Promise<void>} | undefined = $state();
 let uploadBusy = $state(false);
 // The "Update all" dialog is open, from its first look to its last: the install buttons and the catalog are off
 // meanwhile. The upload block is not: a file dropped there is its own install, and the daemon locks each plugin.
@@ -121,18 +127,45 @@ let latestRequest = 0;
 let reviewing: {entry: PluginListEntry; controller: AbortController} | null = $state.raw(null);
 // True only while the dialog itself is open: the list changing under a decision that is already sent is not its business.
 let reviewDialogOpen = false;
+// The dialog "Add plugin", while it is open. One at a time.
+let addSession: OverlaySession<undefined> | null = null;
+let addButton: HTMLElement | undefined = $state();
+// The catalog plugin whose install runs now: its facts go to the approval dialog that install opens.
+let installingFrom: RepositoryCatalogPlugin | null = null;
 let deletePackagesRequest = 0;
 let observedPluginListRevision = getPluginListRevision();
 const UPDATE_ALL_TOAST_KEY = 'settings.plugin-manager.update-all';
 const REVIEW_TOAST_KEY = 'settings.plugin-manager.review';
 const rowStates = new SvelteMap<string, PluginRowState>();
 const RECONCILE_OPTIONS = {polls: 3, intervalMs: 1000};
+const catalogState = new CatalogState({
+  client: () => client,
+  describe: formatError,
+  onChecked: (opening) => void readAfterCheck(opening),
+  busy: () => uploadBusy || updateAllOpen,
+  waiting: () => waitingForApproval,
+});
 let installed = $derived.by(() => {
   return plugins.filter((plugin) => plugin.approval === 'approved');
 });
 // The catalog row of a plugin in this set does not say "Installed": the plugin has not been approved, so it does not run.
 let waitingForApproval = $derived.by(() => {
   return new Set(plugins.filter((plugin) => plugin.approval === 'pending').map((plugin) => plugin.name));
+});
+
+// The tab opens the catalog: the stored copy and the check that finds new releases start with the first look at it.
+let catalogOpened = false;
+
+$effect(() => {
+  if (active && !catalogOpened) {
+    catalogOpened = true;
+
+    untrack(() => catalogState.open());
+  }
+
+  if (!active) {
+    addSession?.close(undefined);
+  }
 });
 
 interface BackendRow {
@@ -376,7 +409,7 @@ async function refresh(options: {reloadCatalog?: boolean} = {}): Promise<boolean
       clearSatisfiedNotices(listed);
       // Installing, updating or deleting changes what the catalog row offers; this reads the stored copy only.
       if (options.reloadCatalog !== false) {
-        void catalog?.reload();
+        void catalogState.reload();
       }
 
       reloadRequired = await syncPlugins(listed);
@@ -860,8 +893,127 @@ async function review(name: string): Promise<void> {
   }
 }
 
-async function installFromCatalog(name: string, version: string): Promise<{error?: string}> {
-  return await uploader?.install(() => client.installFromRepository(name, version)) ?? {};
+async function openApprovalWithDetails(
+  entry: PluginListEntry,
+  signal?: AbortSignal,
+): Promise<'approve' | 'deny' | undefined> {
+  // One approval on the screen: an upload that ends while "Add plugin" is open closes it, as a catalog install does.
+  await closeAddDialog();
+
+  const details: CatalogDetails | undefined = installingFrom?.name === entry.name
+    ? catalogDetails(installingFrom)
+    : undefined;
+
+  return openApprovalModal(services, entry, signal, details);
+}
+
+/**
+ * `onStaged` runs once the download and the check have succeeded, right before the approval dialog opens or the plugin
+ * is installed without one: the last moment the person's attention can leave the place the install started from.
+ */
+async function installFromCatalog(
+  name: string,
+  version: string,
+  onStaged?: () => Promise<void>,
+): Promise<{error?: string}> {
+  // The facts are those of the version that is installed: a list newer than the catalog page holds shows none.
+  const source = catalogState.catalog?.plugins.find((plugin) => plugin.name === name && plugin.version === version)
+    ?? null;
+
+  installingFrom = source;
+
+  try {
+    return await uploader?.install(async () => {
+      const staged = await client.installFromRepository(name, version);
+
+      await onStaged?.();
+
+      return staged;
+    }) ?? {};
+  } finally {
+    if (installingFrom === source) {
+      installingFrom = null;
+    }
+  }
+}
+
+async function closeAddDialog(): Promise<void> {
+  const session = addSession;
+
+  if (session === null) {
+    return;
+  }
+
+  session.close(undefined);
+
+  await session.closed;
+
+  // The approval dialog remembers where focus is when it opens and gives it back there: that is this button, not
+  // whatever the layer left behind when it went away.
+  addButton?.focus({preventScroll: true});
+}
+
+/**
+ * The install a row of the dialog "Add plugin" starts. The dialog closes when the download and the check succeed: the
+ * approval dialog is then the only thing on the screen, and an installed plugin shows in the list. When they fail the
+ * dialog stays open and the reason stands under the plugin's row; if the person closed the dialog meanwhile, a toast
+ * carries it.
+ */
+async function installFromDialog(plugin: RepositoryCatalogPlugin): Promise<void> {
+  catalogState.rowErrors = {...catalogState.rowErrors, [plugin.name]: ''};
+  catalogState.installing = plugin.name;
+
+  try {
+    const outcome = await installFromCatalog(plugin.name, plugin.version, closeAddDialog);
+
+    if (outcome.error !== undefined) {
+      tellInstallError(plugin, outcome.error);
+    }
+  } finally {
+    catalogState.installing = null;
+  }
+}
+
+/**
+ * The one place that tells the person why an install from the dialog did not happen: under the plugin's row while the
+ * dialog is open, as a toast when it was closed meanwhile. A refusal of the install must come here as an error text
+ * and nowhere else.
+ */
+function tellInstallError(plugin: RepositoryCatalogPlugin, message: string): void {
+  if (addSession === null) {
+    toast.error(`${catalogLabel(plugin, services.locale.getLocale())}: ${message}`);
+  } else {
+    catalogState.rowErrors = {...catalogState.rowErrors, [plugin.name]: message};
+  }
+}
+
+function openAddPlugin(): void {
+  if (addSession !== null) {
+    return;
+  }
+
+  const session = openHostModal<undefined, {
+    model: CatalogState;
+    client: MgmtClient;
+    onInstall: (plugin: RepositoryCatalogPlugin) => void;
+    close: (result: undefined) => void;
+  }>(
+    services.hostOverlay,
+    AddPluginDialog,
+    {
+      title: hostT('settings.plugin-manager.add-plugin'),
+      props: {model: catalogState, client, onInstall: (plugin) => void installFromDialog(plugin)},
+      context: createHostServicesContext(services),
+    },
+  );
+
+  addSession = session;
+
+  void session.closed.then(() => {
+    if (addSession === session) {
+      addSession = null;
+    }
+  });
 }
 
 function onInstalled(): void {
@@ -1127,6 +1279,8 @@ onDestroy(() => {
   // A dialog that has not started anything must not outlive the page: a confirm after it would do nothing.
   updateAllDiscard?.();
   reviewing?.controller.abort();
+  addSession?.close(undefined);
+  catalogState.dispose();
 });
 
 onMount(() => {
@@ -1138,6 +1292,19 @@ onMount(() => {
 <section class="mndw-plugin-manager">
   <!-- For assistive technology only: the tab already says "Plugins". -->
   <h2 class="mndw-visually-hidden">{hostT('settings.plugin-manager.title')}</h2>
+
+  <mndw-button
+    bind:this={addButton}
+    class="mndw-plugin-manager__add"
+    variant="secondary"
+    onclick={openAddPlugin}
+  >
+    <mndw-icon
+      name="plus"
+      aria-hidden="true"
+    ></mndw-icon>
+    {hostT('settings.plugin-manager.add-plugin')}
+  </mndw-button>
 
   {#if reloadPrompt}
     <div
@@ -1181,15 +1348,7 @@ onMount(() => {
       onDeny={deny}
       onDismiss={dismissed}
       onBusyChange={(busy) => (uploadBusy = busy)}
-    />
-
-    <CatalogBlock
-      bind:this={catalog}
-      {client}
-      busy={uploadBusy || updateAllOpen}
-      onInstall={installFromCatalog}
-      onChecked={(opening) => void readAfterCheck(opening)}
-      waiting={waitingForApproval}
+      openApproval={openApprovalWithDetails}
     />
 
     {#if loading}
@@ -1387,7 +1546,7 @@ onMount(() => {
         onKeepNotice={keepNotice}
         onReview={(name) => void review(name)}
         onDeleteRefused={(name, deleteData) => void removeRefused(name, deleteData)}
-        onUpdate={installFromCatalog}
+        onUpdate={(name, version) => installFromCatalog(name, version)}
         installBusy={uploadBusy || updateAllOpen}
         onUpdateAll={openUpdateAll}
       />
@@ -1407,6 +1566,10 @@ onMount(() => {
 .mndw-plugin-manager h2,
 .mndw-plugin-manager p {
   margin: 0;
+}
+
+.mndw-plugin-manager__add {
+  justify-self: start;
 }
 
 .mndw-plugin-list-area {

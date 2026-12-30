@@ -455,7 +455,7 @@ describe('SelfUpdateSettings plugin coverage line', () => {
     void unmount(component);
   });
 
-  it('reads only the stored catalog and leaves the update button usable', async () => {
+  it('asks the repository once, reads the stored catalog after it, and leaves the update button usable', async () => {
     const client = fakeClient({check: vi.fn().mockResolvedValue(newLevelCheck)});
     const stored = mgmt(listing({one: ['0.8']}));
     const {component, target} = mountSettings(client, {}, stored);
@@ -465,13 +465,35 @@ describe('SelfUpdateSettings plugin coverage line', () => {
     await runCheck(target);
     await vi.waitFor(() => expect(line(target)).toContain('1 installed plugin'));
 
-    expect(stored.getRepositoryCatalog).toHaveBeenCalled();
-    expect(stored.refreshRepository).not.toHaveBeenCalled();
+    await vi.waitFor(() => expect(stored.getRepositoryCatalog).toHaveBeenCalledTimes(2));
+
+    expect(stored.refreshRepository).toHaveBeenCalledOnce();
     expect(target.querySelectorAll('mndw-button')[1]?.hasAttribute('disabled')).toBe(false);
 
     target.querySelectorAll('mndw-button')[1]?.click();
 
     await vi.waitFor(() => expect(activeServices.overlayRuntime.store.layers).toHaveLength(1));
+
+    void unmount(component);
+  });
+
+  it('says nothing and keeps the stored line when the request to the repository fails', async () => {
+    const client = fakeClient({check: vi.fn().mockResolvedValue(newLevelCheck)});
+    const stored = mgmt(listing({one: ['0.8']}));
+
+    stored.refreshRepository.mockRejectedValue(new Error('timeout'));
+
+    const {component, target} = mountSettings(client, {}, stored);
+
+    applyPluginListSnapshot([plugin('one')]);
+
+    await runCheck(target);
+    await vi.waitFor(() => expect(stored.refreshRepository).toHaveBeenCalledOnce());
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    expect(line(target)).toContain('1 installed plugin');
+    expect(target.querySelector('[role="alert"]')).toBeNull();
+    expect(toast.toasts).toHaveLength(0);
 
     void unmount(component);
   });
@@ -519,6 +541,7 @@ describe('SelfUpdateSettings plugin coverage line', () => {
 
     await runCheck(target);
     await vi.waitFor(() => expect(line(target)).toContain('2 installed plugins'));
+    await vi.waitFor(() => expect(stored.getRepositoryCatalog).toHaveBeenCalledTimes(2));
 
     // The plugin manager reloads the list when its repository check ends; that check has stored a new catalog.
     stored.getRepositoryCatalog.mockResolvedValue(listing({one: ['0.8', '0.9'], two: ['0.8']}));
@@ -526,8 +549,8 @@ describe('SelfUpdateSettings plugin coverage line', () => {
     applyPluginListSnapshot([plugin('one'), plugin('two')]);
 
     await vi.waitFor(() => expect(line(target)).toContain('1 installed plugin'));
-    expect(stored.getRepositoryCatalog).toHaveBeenCalledTimes(2);
-    expect(stored.refreshRepository).not.toHaveBeenCalled();
+    // Once per visit: a new plugin list reads the stored copy again and asks nobody.
+    expect(stored.refreshRepository).toHaveBeenCalledOnce();
 
     applyPluginListSnapshot([plugin('one')]);
 
@@ -552,17 +575,18 @@ describe('SelfUpdateSettings plugin coverage line', () => {
     applyPluginListSnapshot([plugin('one'), plugin('two')]);
 
     await runCheck(target);
-    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    // The read at once, and the read after the repository answered.
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
 
     applyPluginListSnapshot([plugin('one'), plugin('two')]);
 
-    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    await vi.waitFor(() => expect(answers).toHaveLength(3));
 
-    answers[1]?.(listing({one: ['0.8'], two: ['0.8']}));
+    answers[2]?.(listing({one: ['0.8'], two: ['0.8']}));
 
     await vi.waitFor(() => expect(line(target)).toContain('2 installed plugins'));
 
-    answers[0]?.(listing({one: ['0.8'], two: ['0.8', '0.9']}));
+    answers[1]?.(listing({one: ['0.8'], two: ['0.8', '0.9']}));
 
     await new Promise((resolve) => setTimeout(resolve, 20));
 
@@ -580,12 +604,13 @@ describe('SelfUpdateSettings plugin coverage line', () => {
 
     await runCheck(target);
     await vi.waitFor(() => expect(line(target)).toContain('1 installed plugin'));
+    await vi.waitFor(() => expect(stored.getRepositoryCatalog).toHaveBeenCalledTimes(2));
 
     stored.getRepositoryCatalog.mockRejectedValue(new Error('timeout'));
 
     applyPluginListSnapshot([plugin('one')]);
 
-    await vi.waitFor(() => expect(stored.getRepositoryCatalog).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(stored.getRepositoryCatalog).toHaveBeenCalledTimes(3));
     await new Promise((resolve) => setTimeout(resolve, 20));
 
     expect(line(target)).toContain('1 installed plugin');

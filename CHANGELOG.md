@@ -44,7 +44,7 @@ A part with nothing in it is left out.
   them one after another. Updates that need a review are listed with the reason (new capabilities, changed backend
   settings, another author, a changed repository key), and you open them one by one.
 - Settings → Update mndw now says how many of your plugins have no version for the new mndw in the plugin catalog yet,
-  and that they will still load.
+  and that they will still load. It checks the catalog when you open that tab.
 - The dialog that approves a plugin now says in plain words which device events the plugin's background process
   receives, and marks logins and "all events" as a warning. For an update it shows which kinds of events are new and
   which are gone.
@@ -54,8 +54,10 @@ A part with nothing in it is left out.
   plugin you need breaks, add the line `MNDW_CSP=report` to `/opt/etc/mndw.conf` and restart mndw
   (`/opt/etc/init.d/S70mndwd restart`): scripts are then only reported, in the diagnostics file. `MNDW_CSP=off` turns
   the protection off completely, including the one that stops other sites from showing mndw in a frame.
-- The full-access warning stands only in the dialog that approves a plugin, no longer on the page Settings → Plugins.
-  The catalog's Install button no longer moves while the plugin downloads.
+- Settings → Plugins has a button **Add plugin** at the top. It opens the plugin catalog in a dialog, with a search
+  when there are many plugins. A failed download is explained under the plugin.
+- The dialog that approves a plugin from the catalog shows its version, size, license and a link to the source. The
+  full-access warning stands only there, no longer on the page Settings → Plugins.
 - An uploaded plugin archive that matches one in the active plugin repository is now recorded as coming from that
   repository, with its author, so its later repository updates follow the same rules.
 - The plugin list in Settings → Plugins is shorter: a row shows the name, the switch and what needs your attention. The

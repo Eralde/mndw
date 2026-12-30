@@ -10,6 +10,7 @@ import type {PluginListEntry} from '../../../runtime/plugin-types.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import {withPendingUpdate} from '../../../testing/plugin-update.js';
 import {openApprovalModal} from './approval-modal.js';
+import type {CatalogDetails} from './catalog-model.js';
 import BackendApprovalModal from './BackendApprovalModal.svelte';
 
 const services = createHostServices({setUiLocale: (locale) => {
@@ -47,6 +48,7 @@ const registryOrigin = {
 function mountModal(
   close = vi.fn(),
   shown: PluginListEntry = entry,
+  details?: CatalogDetails,
 ): {component: ReturnType<typeof mount>; target: HTMLElement} {
   const target = document.createElement('div');
 
@@ -56,7 +58,7 @@ function mountModal(
     BackendApprovalModal,
     {
       target,
-      props: {entry: shown, close},
+      props: {entry: shown, close, details},
       context: createHostServicesContext(services),
     },
   );
@@ -126,6 +128,41 @@ describe('BackendApprovalModal', () => {
     expect(target.textContent).not.toContain('From the plugin repository');
 
     void unmount(component);
+  });
+
+  it('shows the version, size, license and source of a plugin from the catalog, the link opened safely', () => {
+    const details: CatalogDetails = {
+      version: '2.0.0',
+      size: 2_777_744,
+      license: 'MIT',
+      sourceHref: 'https://example.org/plugin',
+    };
+    const {component, target} = mountModal(vi.fn(), entry, details);
+    const line = target.querySelector('.mndw-approval__details');
+    const link = line?.querySelector('a');
+
+    expect(line?.textContent?.replace(/\s+/g, ' ').trim()).toBe('Version 2.0.0 2.6 MB License: MIT Source');
+    expect(link?.getAttribute('href')).toBe('https://example.org/plugin');
+    expect(link?.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link?.classList.contains('mndw-link')).toBe(true);
+
+    void unmount(component);
+  });
+
+  it('leaves out the size and the link the catalog does not have, and the whole line for a plugin from a file', () => {
+    const bare = mountModal(vi.fn(), entry, {version: '2.0.0', size: undefined, license: 'MIT', sourceHref: undefined});
+
+    expect(bare.target.querySelector('.mndw-approval__details')?.textContent?.replace(/\s+/g, ' ').trim())
+      .toBe('Version 2.0.0 License: MIT');
+    expect(bare.target.querySelector('.mndw-approval__details a')).toBeNull();
+
+    void unmount(bare.component);
+
+    const file = mountModal();
+
+    expect(file.target.querySelector('.mndw-approval__details')).toBeNull();
+
+    void unmount(file.component);
   });
 
   it('returns approval result from action buttons', () => {

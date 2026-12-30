@@ -7,6 +7,7 @@ import GeneralSettings from './GeneralSettings.svelte';
 import PluginSettings from './PluginSettings.svelte';
 import MenuSettings from './menu-editor/MenuSettings.svelte';
 import SelfUpdateSettings from './self-update/SelfUpdateSettings.svelte';
+import {beginSettingsVisit} from './repository-check.js';
 import {getHostServices} from '../../host-services-context.js';
 import {HOST_PATHS} from '../../router/host-routes.js';
 import {hostT} from '../../services/host-i18n.svelte.js';
@@ -33,6 +34,8 @@ const activeTab = $derived.by(() => {
 });
 
 onMount(() => {
+  beginSettingsVisit();
+
   const router = routerService.current;
 
   if (router?.route.pathname === HOST_PATHS.settings) {
@@ -89,6 +92,7 @@ function handleCapabilityStateChange(state: CapabilityState): void {
           {capabilityVisible}
           {capabilityAvailable}
           {controllerSupport}
+          active={activeTab === 'plugins'}
         />
       </mndw-tab-panel>
       <mndw-tab-panel for="menu">

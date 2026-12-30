@@ -153,6 +153,11 @@ A part with nothing in it is left out.
   are there when mndw knows them. `plugin.installed` comes only for an install or an update, which carries
   `previous_version`, and no longer for every plugin when mndw starts. The `reason` of `plugin.stopped` is a closed list
   with the new `failed`, which also has `error`. The upgrade guide lists every change.
+- The background process of any plugin with a service backend can send a short message for people, for example "Backup
+  failed: disk not found". It writes the message to its private event socket, and needs no permission for that. The
+  message has a level (`info`, `warning`, `error`), a text of up to 240 characters and optional translations; mndw adds
+  the plugin's name and accepts 10 messages a minute from one plugin. The format is in
+  `contracts/events/BACKEND_SOCKET.md`.
 - mndw 0.9 blocks inline scripts, `eval`, `new Function` and scripts from other sites in the browser (Content Security
   Policy). **Pack an Angular plugin again with the 0.9 CLI** if it bundles `@angular/forms` or another Angular library.
   See [Content Security Policy](https://eralde.github.io/mndw/guides/content-security-policy) for what is blocked, how

@@ -193,31 +193,340 @@ func TestReconcilerReopensSocketWhenGrantChanges(t *testing.T) {
 	}
 }
 
-func TestReconcilerOpensEveryEnabledServiceKindWithEventGrants(t *testing.T) {
+func TestReconcilerKeepsNoticeLimitAcrossReconnectAndSocketRestart(t *testing.T) {
 	runtimeRoot := eventSocketTestDir(t)
-	reconciler := NewReconciler(runtimeRoot, events.NewBus(), nil)
+	bus := events.NewBus()
+	reconciler := NewReconciler(runtimeRoot, bus, nil)
+
+	t.Cleanup(reconciler.Close)
+
+	currentTime := time.Unix(100, 0)
+	reconciler.notices.now = func() time.Time { return currentTime }
+	plugin := eventServicePlugin(t, "demo", []string{"events:wan"}, "", true)
+
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	for batch := 0; batch < 2; batch++ {
+		connection, transport := dialEventSocket(t, eventSocketPath(runtimeRoot, plugin.Name))
+
+		for index := 0; index < noticeLimitPerMinute/2; index++ {
+			writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Accepted"}}`))
+			assertPublished(t, connection)
+		}
+
+		_ = connection.CloseNow()
+
+		transport.CloseIdleConnections()
+	}
+
+	changed := eventServicePlugin(t, "demo", []string{"events:mws"}, "", true)
+
+	reconciler.Reconcile([]*registry.Plugin{changed})
+
+	connection, transport := dialEventSocket(t, eventSocketPath(runtimeRoot, changed.Name))
+
+	defer transport.CloseIdleConnections()
+
+	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Limited"}}`))
+	assertPublishError(t, connection, "error-publish-limit.golden.json")
+
+	currentTime = currentTime.Add(noticeLimitWindow)
+
+	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Accepted again"}}`))
+	assertPublished(t, connection)
+
+	filter, err := events.ParseTopicFilter([]string{"plugin.notice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	retained, err := bus.Snapshot("", filter)
+	if err != nil || len(retained) != noticeLimitPerMinute+1 {
+		t.Fatalf("ring contains %d notices, error %v; want %d", len(retained), err, noticeLimitPerMinute+1)
+	}
+}
+
+func TestReconcilerOpensEveryEnabledServiceAndOnlyServices(t *testing.T) {
+	runtimeRoot := eventSocketTestDir(t)
+	bus := events.NewBus()
+	reconciler := NewReconciler(runtimeRoot, bus, nil)
 
 	t.Cleanup(reconciler.Close)
 
 	plugin := eventServicePlugin(t, "demo", []string{"events:wan"}, "", true)
 	disabled := eventServicePlugin(t, "disabled", []string{"events:wan"}, "", false)
+	removalPending := eventServicePlugin(t, "removal-pending", []string{"events:wan"}, "", true)
+	removalPending.RemovalPending = true
 	hostedLua := eventServicePlugin(t, "hosted-lua", []string{"events:wan"}, manifest.BackendRuntimeEmbeddedLua, true)
 	hostedGuest := eventServicePlugin(t, "hosted-guest", []string{"events:wan"}, manifest.BackendRuntimeNativeGuest, true)
 	withoutEvents := eventServicePlugin(t, "plain", []string{"exec:./probe"}, "", true)
+	exec := eventServicePlugin(t, "exec", []string{"events:wan"}, "", true)
+	exec.Manifest.Backend.Kind = manifest.BackendKindExec
+	pageOnly := eventServicePlugin(t, "page-only", []string{"events:wan"}, "", true)
+	pageOnly.Manifest.Backend.Kind = manifest.BackendKindNone
 
-	reconciler.Reconcile([]*registry.Plugin{disabled, hostedLua, hostedGuest, withoutEvents, plugin})
+	reconciler.Reconcile([]*registry.Plugin{disabled, removalPending, hostedLua, hostedGuest, withoutEvents, exec, pageOnly, plugin})
 
-	for _, skipped := range []*registry.Plugin{disabled, withoutEvents} {
+	for _, skipped := range []*registry.Plugin{disabled, removalPending, exec, pageOnly} {
 		if _, err := os.Stat(eventSocketPath(runtimeRoot, skipped.Name)); !os.IsNotExist(err) {
 			t.Fatalf("socket opened for %q: %v", skipped.Name, err)
 		}
 	}
 
-	for _, opened := range []*registry.Plugin{plugin, hostedLua, hostedGuest} {
+	for _, opened := range []*registry.Plugin{plugin, hostedLua, hostedGuest, withoutEvents} {
 		if _, err := os.Stat(eventSocketPath(runtimeRoot, opened.Name)); err != nil {
-			t.Fatalf("socket missing for enabled %q service with events grant: %v", opened.Name, err)
+			t.Fatalf("socket missing for enabled %q service: %v", opened.Name, err)
 		}
 	}
+
+	connection, transport := dialEventSocket(t, eventSocketPath(runtimeRoot, withoutEvents.Name))
+
+	defer transport.CloseIdleConnections()
+
+	writeEventSocketFrame(t, connection, []byte(`{"type":"subscribe","topics":["wan"]}`))
+
+	var denied struct {
+		Type    string `json:"type"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+	}
+
+	if err := json.Unmarshal(readEventSocketFrame(t, connection), &denied); err != nil {
+		t.Fatal(err)
+	}
+
+	if denied.Type != "error" || denied.Code != "TOPIC_NOT_GRANTED" {
+		t.Fatalf("ungranted subscription response = %#v, want TOPIC_NOT_GRANTED", denied)
+	}
+
+	writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Still open"}}`))
+
+	var published struct {
+		Type string `json:"type"`
+	}
+
+	if err := json.Unmarshal(readEventSocketFrame(t, connection), &published); err != nil {
+		t.Fatal(err)
+	}
+
+	if published.Type != "published" {
+		t.Fatalf("publish response after denied subscription = %#v, want published", published)
+	}
+
+	writeEventSocketFrame(t, connection, []byte(`{"type":"replay","after":"","limit":100}`))
+
+	var replay struct {
+		Type   string         `json:"type"`
+		Events []events.Event `json:"events"`
+	}
+
+	if err := json.Unmarshal(readEventSocketFrame(t, connection), &replay); err != nil {
+		t.Fatal(err)
+	}
+
+	if replay.Type != "replay" || len(replay.Events) != 0 {
+		t.Fatalf("ungranted replay after own publish = %#v, want empty replay", replay)
+	}
+
+	writeEventSocketFrame(t, connection, []byte(`{"type":"history","id":1,"topics":["plugin.notice"],"last":10}`))
+
+	var history struct {
+		Type   string         `json:"type"`
+		Events []events.Event `json:"events"`
+	}
+
+	if err := json.Unmarshal(readEventSocketFrame(t, connection), &history); err != nil {
+		t.Fatal(err)
+	}
+
+	if history.Type != "history" || len(history.Events) != 0 {
+		t.Fatalf("ungranted history after own publish = %#v, want empty history", history)
+	}
+
+	filter, err := events.ParseTopicFilter([]string{"plugin.notice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ring, err := bus.Snapshot("", filter)
+	if err != nil || len(ring) != 1 || ring[0].Topic != "plugin.notice" {
+		t.Fatalf("published ring events = %#v, error %v; want one plugin.notice", ring, err)
+	}
+}
+
+func TestReconcilerUsesLocalizedLabelAndReopensSocketForNewVersionLabel(t *testing.T) {
+	runtimeRoot := eventSocketTestDir(t)
+	bus := events.NewBus()
+	reconciler := NewReconciler(runtimeRoot, bus, nil)
+
+	t.Cleanup(reconciler.Close)
+
+	plugin := eventServicePlugin(t, "localized", []string{"exec:./probe"}, "", true)
+	plugin.Dir = eventSocketTestDir(t)
+	plugin.Manifest.I18n = manifest.I18n{DefaultLocale: "en", Locales: map[string]string{"en": "i18n/en.json"}}
+
+	writePluginCatalog(t, plugin.Dir, `{"manifest.label":"Localized one"}`)
+
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	firstServer := reconciler.servers[plugin.Name]
+	firstConnection, firstTransport := dialEventSocket(t, eventSocketPath(runtimeRoot, plugin.Name))
+
+	defer firstTransport.CloseIdleConnections()
+
+	writeEventSocketFrame(t, firstConnection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"First"}}`))
+	assertPublished(t, firstConnection)
+
+	firstPayload := pluginNoticePayload(t, bus, "First")
+
+	if firstPayload.Label != "Localized one" {
+		t.Fatalf("localized notice label = %q, want Localized one", firstPayload.Label)
+	}
+
+	if err := os.Remove(filepath.Join(plugin.Dir, "i18n", "en.json")); err != nil {
+		t.Fatal(err)
+	}
+
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	if reconciler.servers[plugin.Name] != firstServer {
+		t.Fatal("temporary catalog read failure replaced the live socket")
+	}
+
+	plugin.Manifest.Version = "1.0.1"
+
+	writePluginCatalog(t, plugin.Dir, `{"manifest.label":"Localized two"}`)
+	reconciler.Reconcile([]*registry.Plugin{plugin})
+
+	if reconciler.servers[plugin.Name] == firstServer {
+		t.Fatal("new plugin version kept the previous label socket")
+	}
+
+	secondConnection, secondTransport := dialEventSocket(t, eventSocketPath(runtimeRoot, plugin.Name))
+
+	defer secondTransport.CloseIdleConnections()
+
+	writeEventSocketFrame(t, secondConnection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Second"}}`))
+	assertPublished(t, secondConnection)
+
+	secondPayload := pluginNoticePayload(t, bus, "Second")
+
+	if secondPayload.Label != "Localized two" {
+		t.Fatalf("updated localized notice label = %q, want Localized two", secondPayload.Label)
+	}
+}
+
+func TestReconcilerKeepsNoticeLimitAcrossSocketLifecycles(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		edit func(*Reconciler, *registry.Plugin)
+	}{
+		{name: "reconnect"},
+		{name: "socket replacement", edit: func(reconciler *Reconciler, plugin *registry.Plugin) {
+			changed := eventServicePlugin(t, plugin.Name, []string{"events:mws"}, "", true)
+			changed.Dir = plugin.Dir
+
+			reconciler.Reconcile([]*registry.Plugin{changed})
+		}},
+		{name: "disable and enable", edit: func(reconciler *Reconciler, plugin *registry.Plugin) {
+			plugin.Enabled = false
+
+			reconciler.Reconcile([]*registry.Plugin{plugin})
+
+			plugin.Enabled = true
+
+			reconciler.Reconcile([]*registry.Plugin{plugin})
+		}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			runtimeRoot := eventSocketTestDir(t)
+			reconciler := NewReconciler(runtimeRoot, events.NewBus(), nil)
+
+			t.Cleanup(reconciler.Close)
+
+			currentTime := time.Unix(100, 0)
+			reconciler.notices.now = func() time.Time { return currentTime }
+			plugin := eventServicePlugin(t, "limited", []string{"events:wan"}, "", true)
+
+			reconciler.Reconcile([]*registry.Plugin{plugin})
+
+			connection, transport := dialEventSocket(t, eventSocketPath(runtimeRoot, plugin.Name))
+
+			for range noticeLimitPerMinute {
+				writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Accepted"}}`))
+				assertPublished(t, connection)
+			}
+
+			transport.CloseIdleConnections()
+
+			if test.edit != nil {
+				test.edit(reconciler, plugin)
+			}
+
+			connection, transport = dialEventSocket(t, eventSocketPath(runtimeRoot, plugin.Name))
+
+			defer transport.CloseIdleConnections()
+
+			writeEventSocketFrame(t, connection, []byte(`{"type":"publish","notice":{"key":"test","level":"info","text":"Limited"}}`))
+			assertPublishError(t, connection, "error-publish-limit.golden.json")
+		})
+	}
+}
+
+func writePluginCatalog(t *testing.T, dir, contents string) {
+	t.Helper()
+
+	path := filepath.Join(dir, "i18n", "en.json")
+
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func pluginNoticePayload(t *testing.T, bus *events.Bus, text string) struct {
+	Plugin string `json:"plugin"`
+	Label  string `json:"label"`
+	Text   string `json:"text"`
+} {
+	t.Helper()
+
+	filter, err := events.ParseTopicFilter([]string{"plugin.notice"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	events, err := bus.Snapshot("", filter)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	for index := len(events) - 1; index >= 0; index-- {
+		var payload struct {
+			Plugin string `json:"plugin"`
+			Label  string `json:"label"`
+			Text   string `json:"text"`
+		}
+
+		if err := json.Unmarshal(events[index].Payload, &payload); err != nil {
+			t.Fatal(err)
+		}
+
+		if payload.Text == text {
+			return payload
+		}
+	}
+
+	t.Fatalf("notice text %q is missing from ring", text)
+
+	return struct {
+		Plugin string `json:"plugin"`
+		Label  string `json:"label"`
+		Text   string `json:"text"`
+	}{}
 }
 
 func TestReconcilerRestartsSocketWhenItsFileWasDeleted(t *testing.T) {
@@ -386,7 +695,7 @@ func TestReconcilerClosesBusyServersInParallel(t *testing.T) {
 	reconciler.Reconcile(plugins)
 
 	for _, server := range reconciler.servers {
-		server.drainTimeout = time.Second
+		server.drainTimeout = 20 * time.Millisecond
 	}
 
 	transports := make([]*http.Transport, 0, len(plugins))
@@ -451,24 +760,11 @@ type helloFrame struct {
 func subscribeToEventSocket(t *testing.T, path string, topics []string) (*websocket.Conn, *http.Transport, helloFrame) {
 	t.Helper()
 
-	transport := &http.Transport{
-		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", path)
-		},
-	}
+	connection, transport := dialEventSocket(t, path)
 
 	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 
 	defer cancel()
-
-	connection, _, err := websocket.Dial(ctx, "http://events/ws/events", &websocket.DialOptions{
-		HTTPClient: &http.Client{Transport: transport},
-	})
-	if err != nil {
-		t.Fatalf("dial event socket: %v", err)
-	}
-
-	t.Cleanup(func() { _ = connection.CloseNow() })
 
 	message, err := json.Marshal(map[string]any{"type": "subscribe", "topics": topics})
 	if err != nil {
@@ -496,6 +792,58 @@ func subscribeToEventSocket(t *testing.T, path string, topics []string) (*websoc
 	}
 
 	return connection, transport, hello
+}
+
+func dialEventSocket(t *testing.T, path string) (*websocket.Conn, *http.Transport) {
+	t.Helper()
+
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", path)
+		},
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	connection, _, err := websocket.Dial(ctx, "http://events/ws/events", &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: transport},
+	})
+	if err != nil {
+		t.Fatalf("dial event socket: %v", err)
+	}
+
+	t.Cleanup(func() { _ = connection.CloseNow() })
+
+	return connection, transport
+}
+
+func writeEventSocketFrame(t *testing.T, connection *websocket.Conn, frame []byte) {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	if err := connection.Write(ctx, websocket.MessageText, frame); err != nil {
+		t.Fatalf("write event socket frame: %v", err)
+	}
+}
+
+func readEventSocketFrame(t *testing.T, connection *websocket.Conn) []byte {
+	t.Helper()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+
+	defer cancel()
+
+	_, frame, err := connection.Read(ctx)
+	if err != nil {
+		t.Fatalf("read event socket frame: %v", err)
+	}
+
+	return frame
 }
 
 func eventServicePlugin(t *testing.T, name string, capabilities []string, runtime string, enabled bool) *registry.Plugin {

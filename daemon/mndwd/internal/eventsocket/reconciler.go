@@ -11,11 +11,13 @@ import (
 
 	"mndwd/internal/events"
 	"mndwd/internal/manifest"
+	"mndwd/internal/pluginnotice"
 	"mndwd/internal/registry"
 )
 
 type binding struct {
 	path   string
+	label  string
 	topics []string
 }
 
@@ -23,6 +25,7 @@ type Reconciler struct {
 	runtimeRoot string
 	bus         *events.Bus
 	logger      *slog.Logger
+	notices     *noticeRateLimiter
 	mu          sync.Mutex
 	servers     map[string]*Server
 	closed      bool
@@ -37,6 +40,7 @@ func NewReconciler(runtimeRoot string, bus *events.Bus, logger *slog.Logger) *Re
 		runtimeRoot: runtimeRoot,
 		bus:         bus,
 		logger:      logger,
+		notices:     newNoticeRateLimiter(),
 		servers:     make(map[string]*Server),
 	}
 }
@@ -67,18 +71,19 @@ func (r *Reconciler) Reconcile(plugins []*registry.Plugin) {
 
 		topics := eventTopics(plugin.Manifest.Capabilities)
 
-		if len(topics) == 0 {
-			continue
+		if len(topics) > 0 {
+			if _, err := events.ParseTopicFilter(topics); err != nil {
+				r.logger.Warn("event socket grant is invalid", "plugin", plugin.Name, "error", err)
+
+				continue
+			}
 		}
 
-		if _, err := events.ParseTopicFilter(topics); err != nil {
-			r.logger.Warn("event socket grant is invalid", "plugin", plugin.Name, "error", err)
-
-			continue
-		}
+		label := pluginnotice.LabelForManifest(plugin.Name, plugin.Dir, plugin.Manifest)
 
 		desired[plugin.Name] = binding{
 			path:   filepath.Join(r.runtimeRoot, plugin.Name, "events.sock"),
+			label:  label,
 			topics: topics,
 		}
 	}
@@ -91,10 +96,18 @@ func (r *Reconciler) Reconcile(plugins []*registry.Plugin) {
 		return
 	}
 
+	active := make(map[string]struct{}, len(desired))
+
+	for pluginID := range desired {
+		active[pluginID] = struct{}{}
+	}
+
+	r.notices.ForgetExpired(r.notices.now(), active)
+
 	for pluginID, server := range r.servers {
 		want, exists := desired[pluginID]
 
-		if exists && slices.Equal(server.topics, want.topics) && server.path == want.path {
+		if exists && slices.Equal(server.topics, want.topics) && server.path == want.path && server.label == want.label {
 			_, err := os.Lstat(server.path)
 
 			if err == nil {
@@ -129,7 +142,7 @@ func (r *Reconciler) Reconcile(plugins []*registry.Plugin) {
 		}
 
 		want := desired[pluginID]
-		server := NewServer(want.path, pluginID, want.topics, r.bus, r.logger)
+		server := newServer(want.path, pluginID, want.label, want.topics, r.bus, r.logger, r.notices)
 
 		if err := server.Start(); err != nil {
 			r.logger.Warn("event socket start failed", "plugin", pluginID, "error", err)

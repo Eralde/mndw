@@ -164,6 +164,8 @@ func encodePayload(topic contractEvents.Topic, payload any) ([]byte, error) {
 		return encodeTypedPayload[contractEvents.PluginApprovedPayload](topic, payload)
 	case contractEvents.TopicPluginRemoved:
 		return encodeTypedPayload[contractEvents.PluginRemovedPayload](topic, payload)
+	case contractEvents.TopicPluginNotice:
+		return encodeTypedPayload[contractEvents.PluginNoticePayload](topic, payload)
 	case contractEvents.TopicPluginStarted:
 		return encodeTypedPayload[contractEvents.PluginStartedPayload](topic, payload)
 	case contractEvents.TopicPluginStopped:

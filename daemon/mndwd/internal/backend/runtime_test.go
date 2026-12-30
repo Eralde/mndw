@@ -62,7 +62,7 @@ func TestRuntimeIgnoresPluginsWithoutServiceBackend(t *testing.T) {
 	}
 }
 
-func TestRuntimeServiceSpecCarriesEventsSocketForEveryServiceKindWithEvents(t *testing.T) {
+func TestRuntimeServiceSpecCarriesEventsSocketForEveryServiceKind(t *testing.T) {
 	runtime := NewRuntime(RuntimeConfig{RuntimeRoot: t.TempDir()})
 
 	for _, test := range []struct {
@@ -100,8 +100,13 @@ func TestRuntimeServiceSpecCarriesEventsSocketForEveryServiceKindWithEvents(t *t
 		t.Fatal("plain serviceSpec returned no service")
 	}
 
-	if plainSpec.EventsSocket != "" {
-		t.Fatalf("plain service event socket path = %q, want empty", plainSpec.EventsSocket)
+	paths, err := NewRuntimePaths(runtime.runtimeRoot, withoutEvents.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if plainSpec.EventsSocket != paths.EventsSocket {
+		t.Fatalf("plain service event socket path = %q, want %q", plainSpec.EventsSocket, paths.EventsSocket)
 	}
 }
 

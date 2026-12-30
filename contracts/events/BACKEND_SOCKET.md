@@ -42,6 +42,8 @@ An accepted notice is answered with:
 {"type":"published"}
 ```
 
+At first start, the backend may start before its event socket is ready; retry the connection.
+
 mndwd accepts at most 10 notices per plugin per minute. A request over that limit gets `LIMIT`; a malformed message,
 invalid notice, or client-supplied `plugin` or `label` gets `INVALID_MESSAGE`. Both use the existing error frame shape.
 The fixtures are [error-publish-limit.golden.json](fixtures/error-publish-limit.golden.json) and
@@ -91,6 +93,7 @@ reading known frames.
 The daemon keeps the newest 1024 events. Each subscriber has a 64-event live queue. When it fills, the daemon closes that
 subscription with code `4102` (`SUBSCRIBER_OVERFLOW`); reconnect and replay after the last delivered event to recover
 retained events. Replay uses pages of up to 500 events and returns `hasMore` while another page is available.
+A replay with an empty `after` returns the complete retained ring, oldest first; the event service of the plugin host relies on it.
 
 If the cursor is no longer in the ring, or the daemon restarted, replay answers `CURSOR_EXPIRED`. The backend should clear
 its cursor, resume live delivery, and read current state again because events may be missing.
@@ -98,8 +101,9 @@ its cursor, resume live delivery, and read current state again because events ma
 ## Subscriber budget
 
 Browser subscriptions retain their existing global limit of eight. Backend subscriptions use a separate pool, with at
-most two connections per plugin. These pools do not consume slots from each other; eight supervised plugins can use all
-16 backend slots at once. A browser over its limit or a plugin's third backend connection is closed with code `4100` and
-reason `SUBSCRIBER_LIMIT`.
+most two subscribed connections per plugin. Each plugin may hold at most eight open event socket connections, including
+connections without a subscription. These pools do not consume slots from each other; eight supervised plugins can use
+all 16 backend subscription slots at once. A browser over its limit, a plugin's third subscribed connection, or its ninth
+open event socket connection is closed with code `4100` and reason `SUBSCRIBER_LIMIT`.
 
 The event socket close codes are listed in [`routing.md`](../routing.md).

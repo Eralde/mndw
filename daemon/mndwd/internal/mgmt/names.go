@@ -1,9 +1,7 @@
 package mgmt
 
 import (
-	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"log/slog"
 	"slices"
@@ -12,6 +10,7 @@ import (
 	"unicode/utf8"
 
 	"mndwd/internal/manifest"
+	"mndwd/internal/plugincatalog"
 )
 
 // PluginName is a plugin's manifest text translated into one declared locale: the catalog's raw
@@ -24,7 +23,7 @@ type PluginName struct {
 }
 
 // maxNameCatalogBytes bounds one catalog read for the list; a bigger catalog keeps the manifest strings.
-const maxNameCatalogBytes = 1 << 20
+const maxNameCatalogBytes = plugincatalog.MaxCatalogBytes
 
 // maxRemovalNoteRunes matches the manifest removal-note cap; a longer catalog note counts as missing.
 const maxRemovalNoteRunes = 400
@@ -177,28 +176,8 @@ func readPluginNames(logger *slog.Logger, name, dir string, m *manifest.Manifest
 // like the SDK's parseCatalog does it: an object whose values are strings or nested objects, with no key spelled
 // twice once flattened, so a catalog the host would reject gives no names either.
 func readCatalogName(dir, path string) (PluginName, error) {
-	contents, err := readPluginFile(dir, path, maxNameCatalogBytes)
+	messages, err := plugincatalog.ReadMessages(dir, path)
 	if err != nil {
-		return PluginName{}, err
-	}
-
-	if len(contents) > maxNameCatalogBytes {
-		return PluginName{}, fmt.Errorf("catalog exceeds %d bytes", maxNameCatalogBytes)
-	}
-
-	var catalog map[string]any
-
-	if err := json.Unmarshal(contents, &catalog); err != nil {
-		return PluginName{}, fmt.Errorf("catalog must be a JSON object: %w", err)
-	}
-
-	if catalog == nil {
-		return PluginName{}, errors.New("catalog must be a non-null JSON object")
-	}
-
-	messages := make(map[string]string)
-
-	if err := flattenCatalogMessages(catalog, "", messages); err != nil {
 		return PluginName{}, err
 	}
 
@@ -213,31 +192,4 @@ func readCatalogName(dir, path string) (PluginName, error) {
 		Description: messages[catalogDescriptionKey],
 		RemovalNote: removalNote,
 	}, nil
-}
-
-func flattenCatalogMessages(value map[string]any, prefix string, out map[string]string) error {
-	for key, message := range value {
-		fullKey := key
-
-		if prefix != "" {
-			fullKey = prefix + "." + key
-		}
-
-		switch typed := message.(type) {
-		case string:
-			if _, exists := out[fullKey]; exists {
-				return fmt.Errorf("catalog contains duplicate key %q", fullKey)
-			}
-
-			out[fullKey] = typed
-		case map[string]any:
-			if err := flattenCatalogMessages(typed, fullKey, out); err != nil {
-				return err
-			}
-		default:
-			return fmt.Errorf("catalog key %q must be a string or object", fullKey)
-		}
-	}
-
-	return nil
 }

@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"mndwd/internal/httpx"
@@ -362,22 +361,18 @@ func (r *Runtime) serviceSpec(plugin *registry.Plugin) (ServiceSpec, bool) {
 	return spec, true
 }
 
-// eventsSocket is the private event socket path of a plugin with an events: grant, empty for any other plugin.
+// eventsSocket is the private event socket path every service backend gets, including those without a read grant.
 func eventsSocket(runtimeRoot string, plugin *registry.Plugin) string {
-	for _, capability := range plugin.Manifest.Capabilities {
-		if !strings.HasPrefix(capability, "events:") {
-			continue
-		}
-
-		paths, err := NewRuntimePaths(runtimeRoot, plugin.Name)
-		if err != nil {
-			return ""
-		}
-
-		return paths.EventsSocket
+	if plugin == nil || plugin.Manifest == nil || plugin.Manifest.Backend.Kind != manifest.BackendKindService {
+		return ""
 	}
 
-	return ""
+	paths, err := NewRuntimePaths(runtimeRoot, plugin.Name)
+	if err != nil {
+		return ""
+	}
+
+	return paths.EventsSocket
 }
 
 func (r *Runtime) Now() time.Time { return r.now() }

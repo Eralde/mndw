@@ -16,10 +16,12 @@ import (
 
 	"github.com/coder/websocket"
 	"mndwd/internal/events"
+	"mndwd/internal/pluginnotice"
 )
 
 const (
-	socketProbeTimeout = 100 * time.Millisecond
+	socketProbeTimeout      = 100 * time.Millisecond
+	maxConnectionsPerPlugin = 8
 
 	// defaultDrainTimeout is how long Close lets the WebSocket handlers send their close frame before it drops the
 	// connections. A client that does not read would otherwise hold the handler for the full close handshake.
@@ -27,41 +29,66 @@ const (
 )
 
 type Server struct {
-	path       string
-	pluginID   string
-	topics     []string
-	bus        *events.Bus
-	logger     *slog.Logger
-	sessions   *events.Sessions
-	listener   net.Listener
-	socketInfo os.FileInfo
-	http       *http.Server
-	serveDone  chan struct{}
-	mu         sync.Mutex
-	closeOnce  sync.Once
-	closeErr   error
+	path              string
+	pluginID          string
+	label             string
+	topics            []string
+	bus               *events.Bus
+	publisher         *events.InternalPublisher
+	limiter           *noticeRateLimiter
+	logger            *slog.Logger
+	sessions          *events.Sessions
+	listener          net.Listener
+	socketInfo        os.FileInfo
+	http              *http.Server
+	serveDone         chan struct{}
+	connectionChanged chan struct{}
+	mu                sync.Mutex
+	closeOnce         sync.Once
+	closeErr          error
 
 	// handlers counts the WebSocket handlers in flight. closing is guarded by mu so a handler never joins the
 	// WaitGroup after Close started waiting on it.
 	handlers     sync.WaitGroup
 	closing      bool
+	connections  int
 	drainTimeout time.Duration
 	cancelBase   context.CancelFunc
 }
 
 func NewServer(path, pluginID string, topics []string, bus *events.Bus, logger *slog.Logger) *Server {
+	return newServer(path, pluginID, pluginID, topics, bus, logger, newNoticeRateLimiter())
+}
+
+func newServer(
+	path string,
+	pluginID string,
+	label string,
+	topics []string,
+	bus *events.Bus,
+	logger *slog.Logger,
+	limiter *noticeRateLimiter,
+) *Server {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}
 
+	if limiter == nil {
+		limiter = newNoticeRateLimiter()
+	}
+
 	return &Server{
-		path:      path,
-		pluginID:  pluginID,
-		topics:    slices.Clone(topics),
-		bus:       bus,
-		logger:    logger,
-		sessions:  events.NewSessions(),
-		serveDone: make(chan struct{}),
+		path:              path,
+		pluginID:          pluginID,
+		label:             label,
+		topics:            slices.Clone(topics),
+		bus:               bus,
+		publisher:         events.NewInternalPublisher(bus, events.NewNormalizer(nil, nil)),
+		limiter:           limiter,
+		logger:            logger,
+		sessions:          events.NewSessions(),
+		serveDone:         make(chan struct{}),
+		connectionChanged: make(chan struct{}, 1),
 
 		drainTimeout: defaultDrainTimeout,
 	}
@@ -131,6 +158,8 @@ func (s *Server) Start() error {
 		events.WithBackendEventGrant(s.pluginID, s.topics),
 		events.WithSessions(s.sessions, func(*http.Request) string { return s.pluginID }),
 		events.WithSessionEndCloseCode(websocket.StatusGoingAway, "SERVER_SHUTDOWN"),
+		events.WithPublishHandler(s.publishNotice),
+		events.WithConnectionAdmission(s.admitConnection),
 	)))
 
 	// Every request context derives from baseContext, so canceling it ends the reads of handlers that Close could
@@ -157,6 +186,41 @@ func (s *Server) Start() error {
 	s.logger.Info("event socket started", "plugin", s.pluginID)
 
 	return nil
+}
+
+func (s *Server) admitConnection() (func(), bool) {
+	s.mu.Lock()
+
+	if s.closing || s.connections >= maxConnectionsPerPlugin {
+		s.mu.Unlock()
+
+		return nil, false
+	}
+
+	s.connections++
+
+	s.signalConnectionChange()
+	s.mu.Unlock()
+
+	var releaseOnce sync.Once
+
+	return func() {
+		releaseOnce.Do(func() {
+			s.mu.Lock()
+
+			s.connections--
+
+			s.signalConnectionChange()
+			s.mu.Unlock()
+		})
+	}, true
+}
+
+func (s *Server) signalConnectionChange() {
+	select {
+	case s.connectionChanged <- struct{}{}:
+	default:
+	}
 }
 
 // trackHandlers lets Close wait for the handlers it started and refuse the ones that arrive after it began.
@@ -217,6 +281,31 @@ func (s *Server) Close() error {
 	})
 
 	return s.closeErr
+}
+
+func (s *Server) publishNotice(frame []byte) (string, string) {
+	encoded, err := pluginnotice.ParsePublish(frame, s.pluginID, s.label)
+	if err != nil {
+		return "INVALID_MESSAGE", "invalid publish message"
+	}
+
+	s.mu.Lock()
+
+	defer s.mu.Unlock()
+
+	if s.closing {
+		return "INVALID_MESSAGE", "plugin event socket is closed"
+	}
+
+	if !s.limiter.Allow(s.pluginID) {
+		return "LIMIT", "plugin notice rate limit exceeded"
+	}
+
+	if err := s.publisher.PublishPluginNotice(encoded); err != nil {
+		return "INVALID_MESSAGE", "invalid publish message"
+	}
+
+	return "", ""
 }
 
 func removeOwnedSocketPath(path string, expected os.FileInfo) error {

@@ -91,18 +91,40 @@ func (s *Sessions) End(key string) {
 const SessionCheckInterval = 30 * time.Second
 
 type webSocketOptions struct {
-	sessions       *Sessions
-	sessionKey     func(*http.Request) string
-	sessionEndCode websocket.StatusCode
-	sessionEndText string
-	sessionRevoked func(*http.Request) bool
-	checkInterval  time.Duration
-	backendID      string
-	grant          *TopicFilter
+	sessions            *Sessions
+	sessionKey          func(*http.Request) string
+	sessionEndCode      websocket.StatusCode
+	sessionEndText      string
+	sessionRevoked      func(*http.Request) bool
+	checkInterval       time.Duration
+	backendID           string
+	grant               *TopicFilter
+	publishHandler      WebSocketPublishHandler
+	connectionAdmission WebSocketConnectionAdmission
 }
 
 // WebSocketOption tunes NewWebSocketHandler.
 type WebSocketOption func(*webSocketOptions)
+
+// WebSocketPublishHandler handles one raw publish frame and returns an error code and message on refusal.
+type WebSocketPublishHandler func([]byte) (string, string)
+
+// WebSocketConnectionAdmission admits one connection and returns its release callback.
+type WebSocketConnectionAdmission func() (func(), bool)
+
+// WithPublishHandler enables the publish request on a backend event socket. An empty error code accepts the notice.
+func WithPublishHandler(handler WebSocketPublishHandler) WebSocketOption {
+	return func(options *webSocketOptions) {
+		options.publishHandler = handler
+	}
+}
+
+// WithConnectionAdmission caps open connections independently of topic subscriptions.
+func WithConnectionAdmission(admission WebSocketConnectionAdmission) WebSocketOption {
+	return func(options *webSocketOptions) {
+		options.connectionAdmission = admission
+	}
+}
 
 // WithSessionCheck makes every socket ask sessionRevoked about its upgrade request each interval and close with
 // CloseSessionEnded once it answers true. It covers a session that ends without passing through the daemon: it
@@ -210,6 +232,10 @@ type errorMessage struct {
 	Message string `json:"message"`
 }
 
+type publishedMessage struct {
+	Type string `json:"type"`
+}
+
 type replaySnapshot struct {
 	events       []Event
 	lastReturned string
@@ -258,6 +284,18 @@ func NewWebSocketHandler(bus *Bus, originCheck func(*http.Request) bool, opts ..
 		connection, err := websocket.Accept(writer, request, &websocket.AcceptOptions{})
 		if err != nil {
 			return
+		}
+
+		if options.connectionAdmission != nil {
+			release, admitted := options.connectionAdmission()
+
+			if !admitted {
+				_ = connection.Close(CloseSubscriberLimit, CloseReasonSubscriberLimit)
+
+				return
+			}
+
+			defer release()
 		}
 
 		defer func() {
@@ -350,6 +388,7 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 		bus:        bus,
 		backendID:  options.backendID,
 		grant:      options.grant,
+		publish:    options.publishHandler,
 	}
 	connectionOK := true
 
@@ -396,7 +435,7 @@ func serveWebSocket(parent context.Context, connection *websocket.Conn, bus *Bus
 				continue
 			}
 
-			connectionOK = state.handle(incoming) && state.greet()
+			connectionOK = state.handleRaw(incoming, message) && state.greet()
 		}
 	}
 }
@@ -414,9 +453,14 @@ type socketState struct {
 	snapshot     *replaySnapshot
 	helloSent    bool
 	dropped      []string
+	publish      WebSocketPublishHandler
 }
 
 func (s *socketState) handle(incoming clientMessage) bool {
+	return s.handleRaw(incoming, nil)
+}
+
+func (s *socketState) handleRaw(incoming clientMessage, raw []byte) bool {
 	connection := s.connection
 
 	switch incoming.Type {
@@ -505,6 +549,18 @@ func (s *socketState) handle(incoming clientMessage) bool {
 		return handleReplay(s.ctx, connection, s.bus, incoming, s.filter, &s.snapshot)
 	case "history":
 		return s.handleHistory(incoming)
+	case "publish":
+		if s.publish == nil {
+			return writeWebSocketError(s.ctx, connection, webSocketErrorCode, `unsupported message type "publish"`)
+		}
+
+		code, message := s.publish(raw)
+
+		if code != "" {
+			return writeWebSocketError(s.ctx, connection, code, message)
+		}
+
+		return writeWebSocketMessage(s.ctx, connection, publishedMessage{Type: "published"})
 	default:
 		return writeWebSocketError(s.ctx, connection, webSocketErrorCode, fmt.Sprintf("unsupported message type %q", incoming.Type))
 	}

@@ -13,8 +13,8 @@ import (
 )
 
 var (
-	// ErrNoSocket means Config.Socket is empty: the daemon opens no event socket for a plugin without an
-	// events capability, so there is nothing to connect to and retrying cannot help.
+	// ErrNoSocket means Config.Socket is empty: no event socket path was configured, so there is nothing to connect to
+	// and retrying cannot help.
 	ErrNoSocket = errors.New("eventsock: no event socket path")
 
 	// ErrTopicNotGranted means the daemon refused the subscription because the plugin's manifest grants none of

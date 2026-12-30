@@ -58,6 +58,28 @@ func TestWebSocketSubscribeReceivesMatchingEvent(t *testing.T) {
 	}
 }
 
+func TestBrowserWebSocketRejectsPublishMessage(t *testing.T) {
+	bus := NewBus()
+	server := newWebSocketTestServer(t, NewWebSocketHandler(bus, func(*http.Request) bool { return true }))
+
+	defer server.Close()
+
+	connection, _, err := websocket.Dial(context.Background(), "ws"+server.URL[4:], nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	defer connection.CloseNow()
+
+	writeFrame(t, connection, `{"type":"publish","notice":{"key":"test","level":"info","text":"No browser publish"}}`)
+
+	response := readFrame(t, connection)
+
+	if response.Type != "error" || response.Code != "INVALID_MESSAGE" || response.Message != `unsupported message type "publish"` {
+		t.Fatalf("browser publish response = %#v, want unsupported publish error", response)
+	}
+}
+
 func TestWebSocketReplayPaginatesRetainedSnapshot(t *testing.T) {
 	bus := NewBus()
 

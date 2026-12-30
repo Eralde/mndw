@@ -17,6 +17,14 @@ import (
 
 const historyOpenRetry = time.Minute
 
+// noClockReason is what a call of the history API is told when the computer has no boot clock to read. An author
+// does not know the word "boot clock"; the log has the exact error.
+const noClockReason = "history is not available on this computer: it needs Linux (the log of mndwd has the reason)"
+
+// newHistoryClock is the boot clock of this computer. A test replaces it to reach the branch of a computer that has
+// none.
+var newHistoryClock = system.NewOSClock
+
 type historyAssembly struct {
 	service    *api.Service
 	anchor     *historyAnchorState
@@ -87,14 +95,20 @@ func (h historyAssembly) Close() error {
 }
 
 func assembleHistory(core daemonCore, accessMux *http.ServeMux) historyAssembly {
-	clock, err := system.NewOSClock()
-	if err != nil {
-		core.logger.Error("history clock unavailable", "error", err)
+	clock, err := newHistoryClock()
+	// Without a clock the store never opens, but the routes and sockets stay: a plugin's page and backend then get
+	// "unavailable" with the reason, not "not found", which tells the author to fix a manifest that is fine.
+	noClock := err != nil
 
-		return historyAssembly{}
+	if noClock {
+		core.logger.Error("history clock unavailable", "error", err)
 	}
 
 	service := api.NewService(core.cfg.PluginRuntimeRoot, core.store.Snapshot().Settings.BackgroundTelemetry, core.logger)
+
+	if noClock {
+		service.SetUnavailableReason(noClockReason)
+	}
 
 	if err := service.SetRetiredSeriesFile(filepath.Join(core.cfg.RRDDir, "history-retired.json")); err != nil {
 		core.logger.Error("history retired declarations unavailable", "error", err)
@@ -120,6 +134,14 @@ func assembleHistory(core daemonCore, accessMux *http.ServeMux) historyAssembly 
 	}
 
 	service.RegisterBrowser(accessMux, core.logger)
+
+	if noClock {
+		// No goroutine will report the open as done, and Close waits for it.
+		openCancel()
+		close(openDone)
+
+		return registration
+	}
 
 	go func() {
 		defer close(openDone)

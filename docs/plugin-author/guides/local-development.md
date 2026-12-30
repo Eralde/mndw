@@ -125,8 +125,8 @@ declare a second name that does not exist on the router, record that name, then 
 ## Data between runs
 
 `mndw dev` keeps its data in the `.dev-data` folder inside the plugin folder: what the backend saved, what the plugin
-keeps in `ctx.storage.shared`, the menu, the palette, which plugins are on, the access you granted, and plugins you
-uploaded. The next run continues with it. To delete it and start clean:
+keeps in `ctx.storage.shared`, the history and the samples of Background telemetry, the menu, the palette, which plugins
+are on, the access you granted, and plugins you uploaded. The next run continues with it. To delete it and start clean:
 
 ```sh
 npx mndw dev hello-widget --fresh
@@ -135,6 +135,9 @@ npx mndw dev hello-widget --fresh
 Git ignores the folder, and `mndw zip` does not pack it. Do not send it to others: it holds everything your backend
 saved and can hold the hardware addresses of devices in your network. The sign-in for background router access is
 not kept.
+
+The history and the samples of Background telemetry are in `.dev-data/rrd`, and `--fresh` deletes them too. If you set
+`MNDW_RRD_DIR`, they are in that folder instead, and `--fresh` leaves it.
 
 Only one `mndw dev` can run for a plugin at a time.
 

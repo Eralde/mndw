@@ -231,7 +231,7 @@ func (h *Handler) postSamples(writer http.ResponseWriter, request *http.Request)
 	dataStore := h.service.Store()
 
 	if dataStore == nil {
-		writeUnavailable(writer, h.logger, h.browserRead)
+		h.writeNoStore(writer)
 
 		return
 	}
@@ -287,7 +287,7 @@ func (h *Handler) postEvent(writer http.ResponseWriter, request *http.Request) {
 	dataStore := h.service.Store()
 
 	if dataStore == nil {
-		writeUnavailable(writer, h.logger, h.browserRead)
+		h.writeNoStore(writer)
 
 		return
 	}
@@ -312,7 +312,7 @@ func (h *Handler) getStatus(writer http.ResponseWriter, request *http.Request) {
 	dataStore := h.service.Store()
 
 	if dataStore == nil {
-		writeUnavailable(writer, h.logger, h.browserRead)
+		h.writeNoStore(writer)
 
 		return
 	}
@@ -381,7 +381,7 @@ func (h *Handler) getQuery(writer http.ResponseWriter, request *http.Request, se
 	dataStore := h.service.Store()
 
 	if dataStore == nil {
-		writeUnavailable(writer, h.logger, h.browserRead)
+		h.writeNoStore(writer)
 
 		return
 	}
@@ -875,13 +875,28 @@ func seriesHasField(series manifest.HistorySeries, name string) bool {
 }
 
 func writeUnavailable(writer http.ResponseWriter, logger *slog.Logger, browserRead bool) {
+	writeUnavailableMessage(writer, logger, browserRead, "history is unavailable")
+}
+
+// writeNoStore answers a call that finds no store: the reason when the service knows that none will open.
+func (h *Handler) writeNoStore(writer http.ResponseWriter) {
+	message := h.service.noStoreMessage()
+
+	if message == "" {
+		message = "history is unavailable"
+	}
+
+	writeUnavailableMessage(writer, h.logger, h.browserRead, message)
+}
+
+func writeUnavailableMessage(writer http.ResponseWriter, logger *slog.Logger, browserRead bool, message string) {
 	code := httpx.CodeHistoryUnavailable
 
 	if browserRead {
 		code = httpx.CodeBackendUnavailable
 	}
 
-	writeError(writer, logger, http.StatusServiceUnavailable, code, "history is unavailable")
+	writeError(writer, logger, http.StatusServiceUnavailable, code, message)
 }
 
 func writeHistoryDisabled(writer http.ResponseWriter, logger *slog.Logger) {

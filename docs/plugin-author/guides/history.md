@@ -544,7 +544,7 @@ parts and add the answers up.
 | `REFUSED` | The daemon refused it: a series, field or event type that the manifest does not declare, a malformed key, `keys` on a series that is not keyed, `query` on an event series or `events` on a gauge, or a step finer than the series. (An unknown key is not refused: it gives empty buckets.) | Fix the code or the manifest. |
 | `TOO_LARGE` | The range holds more than 200,000 values. | Ask for a coarser step, fewer keys or fields, or a shorter range. |
 | `NOT_FOUND` | The plugin declares no history, or is not installed. | Fix the manifest. In `mndw dev`, restart it after you edit the manifest. |
-| `UNAVAILABLE` | The store is not open yet (just after the device started), is down, or did not answer. | Say that history is not available now. Try again later; the refresh loop does. |
+| `UNAVAILABLE` | The store is not open yet (just after the device started), is down, did not answer, or this computer cannot record history (`mndw dev` on macOS). | Say that history is not available now. Try again later; the refresh loop does. |
 | `SESSION_ENDED` | The login ended. | Stop. The host shows the login. |
 | `SHAPE` | The answer is not one that this SDK knows. | Update `@mndw/sdk`. |
 
@@ -619,12 +619,12 @@ the test host; send `GET /state` to it, and step the clock as [the CLI reference
 
 **`mndw dev`** starts its own `mndwd`. A few things to know:
 
-- History needs Linux. On another system `mndwd` has no clock for the store and the history routes do not exist, so every
-  call of the page rejects with `NOT_FOUND`.
-- The store is in the folder that `mndwd` uses by default, `/opt/var/lib/mndw/rrd`. `mndw dev` does not move it into its
-  data folder, so `--fresh` does not clear it. Where that folder cannot be written, the log of `mndwd` says `history
-  store open failed`, and every call of the page rejects with `UNAVAILABLE`. Set `MNDW_RRD_DIR` to a folder you can write
-  before you start `mndw dev`.
+- History needs Linux. On another system, such as macOS, every call of the page rejects with `UNAVAILABLE`, and the
+  message says why. Background telemetry cannot be turned on there, so a backend's reads and writes fail with
+  `not_permitted`. To try the page, use the fake of `@mndw/sdk/testing`.
+- The store is in `.dev-data/rrd` in the plugin folder, together with the samples of Background telemetry. `--fresh`
+  deletes both. To keep them somewhere else, set `MNDW_RRD_DIR` before you start `mndw dev`; `--fresh` does not touch
+  that folder.
 - The daemon declares the series of the manifest when it starts. After you change `history` in the manifest, stop
   `mndw dev` and start it again.
 - History is written only while Background telemetry is on (Settings → General). That needs a Background router access

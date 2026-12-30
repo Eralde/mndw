@@ -262,6 +262,106 @@ func TestHistoryUnavailableUsesSocketSpecificCode(t *testing.T) {
 	}
 }
 
+func TestHistoryUnavailableMessageNamesTheReasonWhenSet(t *testing.T) {
+	for _, tc := range []struct{ name, reason, want string }{
+		{"no reason keeps the generic message", "", "history is unavailable"},
+		{"a reason replaces it", "no boot clock here", "no boot clock here"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, rootErr := os.MkdirTemp("", "hreason-")
+
+			if rootErr != nil {
+				t.Fatal(rootErr)
+			}
+
+			t.Cleanup(func() { _ = os.RemoveAll(root) })
+
+			service := NewService(filepath.Join(root, "runtime"), true, nil)
+
+			t.Cleanup(func() { _ = service.Close() })
+			service.SetUnavailableReason(tc.reason)
+
+			if err := service.ConfigurePlugin(context.Background(), "plug", testSeries(), true); err != nil {
+				t.Fatalf("configure plugin history: %v", err)
+			}
+
+			mux := http.NewServeMux()
+
+			service.RegisterBrowser(mux, nil)
+
+			response := httptest.NewRecorder()
+
+			mux.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/api/mndw/history/plug/status", nil))
+
+			var body struct {
+				Error struct {
+					Message string `json:"message"`
+				} `json:"error"`
+			}
+
+			if err := json.NewDecoder(response.Body).Decode(&body); err != nil {
+				t.Fatalf("decode unavailable response: %v", err)
+			}
+
+			if response.Code != http.StatusServiceUnavailable || body.Error.Message != tc.want {
+				t.Fatalf("answer = %d %q, want 503 %q", response.Code, body.Error.Message, tc.want)
+			}
+		})
+	}
+}
+
+// With no store ever (no clock on this computer) nothing was recorded, so deleting a plugin must not claim that its
+// history "is still on the device". The delete stays queued: a restart on a computer with a clock still does it.
+func TestRemovePluginWithoutAStoreEverKeepsNoHistoryButQueuesTheDelete(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		reason string
+		want   bool
+	}{
+		{"a store may still open", "", true},
+		{"no store will ever open", "no clock", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root, rootErr := os.MkdirTemp("", "hrm-")
+
+			if rootErr != nil {
+				t.Fatal(rootErr)
+			}
+
+			t.Cleanup(func() { _ = os.RemoveAll(root) })
+
+			service := NewService(filepath.Join(root, "runtime"), true, nil)
+			pendingPath := filepath.Join(root, "pending.json")
+
+			t.Cleanup(func() { _ = service.Close() })
+			service.SetUnavailableReason(tc.reason)
+
+			if err := service.SetPendingDeletesFile(pendingPath); err != nil {
+				t.Fatalf("set pending deletes file: %v", err)
+			}
+
+			if err := service.ConfigurePlugin(context.Background(), "plug", testSeries(), true); err != nil {
+				t.Fatalf("configure plugin history: %v", err)
+			}
+
+			kept, err := service.RemovePlugin(context.Background(), "plug", true)
+			if err != nil {
+				t.Fatalf("RemovePlugin: %v", err)
+			}
+
+			if kept != tc.want {
+				t.Errorf("kept = %v, want %v", kept, tc.want)
+			}
+
+			queued, readErr := os.ReadFile(pendingPath)
+
+			if readErr != nil || !strings.Contains(string(queued), "plug") {
+				t.Errorf("pending deletes = %q (%v), want the plugin queued", queued, readErr)
+			}
+		})
+	}
+}
+
 func TestHistoryFullUsesSocketSpecificCode(t *testing.T) {
 	service := NewService(filepath.Join(t.TempDir(), "runtime"), true, nil)
 

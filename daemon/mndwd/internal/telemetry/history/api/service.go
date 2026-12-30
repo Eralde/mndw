@@ -61,6 +61,8 @@ type Service struct {
 	pendingDeletesPersistPending bool
 	// now is the wall clock that `step=auto` measures retention against; tests replace it.
 	now func() time.Time
+	// unavailableReason is told to a caller while there is no store and none will open, so it can say why.
+	unavailableReason string
 }
 
 func NewService(socketRoot string, background bool, logger *slog.Logger) *Service {
@@ -87,6 +89,24 @@ func NewService(socketRoot string, background bool, logger *slog.Logger) *Servic
 	go service.retryStoreSyncLoop(retryContext)
 
 	return service
+}
+
+// SetUnavailableReason names why no store will open on this computer. A call that finds no store gets it as the
+// message of its "unavailable" answer; empty keeps the generic message.
+func (s *Service) SetUnavailableReason(reason string) {
+	s.mu.Lock()
+
+	s.unavailableReason = reason
+
+	s.mu.Unlock()
+}
+
+func (s *Service) noStoreMessage() string {
+	s.mu.RLock()
+
+	defer s.mu.RUnlock()
+
+	return s.unavailableReason
 }
 
 func (s *Service) nowMs() int64 {
@@ -907,6 +927,9 @@ func (s *Service) RemovePlugin(ctx context.Context, pluginID string, deleteHisto
 		}
 
 		_, open := s.pendingPluginDeletes[pluginID]
+		// With no store ever, the delete stays queued (a restart on a computer with a clock still does it), but
+		// nothing was recorded, so a notice that history is "still on the device" would be false.
+		neverOpens := s.unavailableReason != ""
 
 		s.mu.Unlock()
 
@@ -914,7 +937,7 @@ func (s *Service) RemovePlugin(ctx context.Context, pluginID string, deleteHisto
 			storeErr = nil
 		}
 
-		return exists && open, errors.Join(socketErr, storeErr)
+		return exists && open && !neverOpens, errors.Join(socketErr, storeErr)
 	}
 
 	state, exists := s.plugins[pluginID]

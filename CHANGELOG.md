@@ -253,6 +253,9 @@ A part with nothing in it is left out.
   or yarn workspace. They said `Cannot find module` for every package, `@angular/core` included.
 - The C++ and Nim SDKs exit with a nonzero status when a shutdown callback throws during `remove`, so the person learns
   that the cleanup failed.
+- `mndw dev`: Background telemetry can now be turned on when `/opt` is not writable. Its samples are now in
+  `.dev-data/rrd`, and `--fresh` deletes them. Samples that an earlier version saved in `/opt/var/lib/mndw/rrd` are not
+  moved; you can delete that folder if mndw itself does not run on this computer.
 
 ## 0.8.1 — 2026-12-27
 

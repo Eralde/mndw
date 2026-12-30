@@ -291,14 +291,18 @@ of signature and 10 MiB of each archive.
 ### `mndw repo publish`
 
 ```text
-npx mndw repo publish --site <folder> --key <file> --public-key <file> [--add <paths...> --source-commit <sha> | --refresh]
+npx mndw repo publish --site <folder> --key <file> --public-key <file>
+  [--previous-public-key <file>] [--revoke <keyId>...]
+  [--add <paths...> --source-commit <sha> | --refresh]
 ```
 
 | Option | Required | Meaning |
 | --- | --- | --- |
 | `--site <folder>` | yes | Local site clone; must exist and contain `mndw-repo.json`. |
 | `--key <file>` | yes | Encrypted repository secret key file from `mndw repo keygen`. |
-| `--public-key <file>` | yes | Matching usign public key file; its key id must match the key file and it verifies the published and new index. |
+| `--public-key <file>` | yes | Matching usign public key file; its key id must match the key file. It verifies the published index, unless `--previous-public-key` is given, and the new index. |
+| `--previous-public-key <file>` | no | Public key file of the key that signed the published index. Use it to change the signing key. It must differ from `--public-key` and needs a published index in the site folder. |
+| `--revoke <keyId>` | no | Adds a key id (16 lowercase hex characters) to `revokedKeys`. Repeat it for more ids. The signing key cannot be revoked. A revocation is never removed: every later publication keeps it. |
 | `--add <paths...>` | one of `--add` / `--refresh` | `.zip` archive files or folders scanned recursively for `.zip` files; symlinks are refused. Cannot be combined with `--refresh`. |
 | `--source-commit <sha>` | with `--add` | Lowercase 40- or 64-digit hex commit SHA stored on each added version. |
 | `--refresh` | one of `--add` / `--refresh` | Re-sign the published content with a new serial and renewed dates; needs a published index and no `--add`. |
@@ -310,22 +314,26 @@ use a retention slot; a plugin whose versions are all yanked stays in the index.
 (`{id, name}`; id matches `^[a-z0-9][a-z0-9-]*$`), `source` (a clean `https` URL) and `license`. Every added
 plugin needs an entry.
 
-With a published `index.json`/`index.json.sig`, the command verifies the signature with `--public-key` and reads
-the index; a first publication with neither file prints `Warning: this is the first publication; no signed starting
-index exists.` It refuses a folder with only one of the two files, an index written by a newer mndw (unknown
-fields), a bad signature or a revoked signing key. It refuses a missing archive for any version that is not yanked;
-a missing archive for a yanked version is allowed. With `--add` it builds entries from the archives using the same
-checks as `mndw repo entry`, refuses duplicate versions, a version not higher than the latest published version of
-its `mndw` level, a changed published version or manifest, and a changed `author.id`, and prunes non-yanked versions
-beyond `keepPerLevel` together with their archives. Yanked entries and their archive records stay in the index. The
-publication that adds a yank mark keeps its archive; `mndw repo yank` can publish the mark when that archive or
-another archive is already gone. The next `--add` or `--refresh` removes archives for yanked versions from the site
-folder. Archive records remain unchanged, and an archive that is already absent is accepted.
+With a published `index.json`/`index.json.sig`, the command verifies the signature with `--previous-public-key`
+(`--public-key` when it is not given) and reads the index; a first publication with neither file prints `Warning: this
+is the first publication; no signed starting index exists.` It refuses a folder with only one of the two files, an
+index written by a newer mndw (unknown fields), a bad signature or a revoked signing key. It refuses a missing archive
+for any version that is not yanked; a missing archive for a yanked version is allowed. With `--add` it builds entries
+from the archives using the same checks as `mndw repo entry`, refuses duplicate versions, a version not higher than the
+latest published version of its `mndw` level, a changed published version or manifest, and a changed `author.id`, and
+prunes non-yanked versions beyond `keepPerLevel` together with their archives. Yanked entries and their archive records
+stay in the index. The publication that adds a yank mark keeps its archive; `mndw repo yank` can publish the mark when
+that archive or another archive is already gone. The next `--add` or `--refresh` removes archives for yanked versions
+from the site folder. Archive records remain unchanged, and an archive that is already absent is accepted.
 
 It prints the change list, then asks `Publish serial <N>? [y/N]`; only `y` (case-insensitive) continues. Any other
 answer prints `Canceled; no repository files were written.` and exits 1. It then asks for the key passphrase
 unless `MNDW_REPO_PASSPHRASE` is set, signs `index.json` with `serial` = published serial + 1, `generatedAt` = now,
-`expiresAt` = now + 180 days, and the published `revokedKeys` unchanged, and verifies the new signature. It writes
+`expiresAt` = now + 180 days, and `revokedKeys` = the published list plus the `--revoke` ids, and verifies the new
+signature. The change list shows a changed signing key as `~ signing key: <old id> → <new id>` and each new revocation
+as `! revoke key <id>`. `--previous-public-key` and `--revoke` go with `--add` or `--refresh`. The
+[maintainer runbook](https://github.com/Eralde/mndw/blob/master/docs/plugin-repository-publishing.md) says how to use
+them when a key is lost or leaked. It writes
 the archives, public pages (`index.html`, `plugins/<name>/index.html`, `authors/<id>/index.html`, and Russian
 copies under `ru/`), `index.json.sig` and `index.json`, each through a temporary file and a rename with the index
 last, removes pruned archives and archives of previously yanked versions, and restores the previous files if a write

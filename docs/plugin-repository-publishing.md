@@ -83,7 +83,9 @@ Store the keys like this:
 - **K1** is the working signing key. Keep `~/mndw-keys/K1.json` on the owner's machine, protected by its
   passphrase, plus one offline copy. Use it for `mndw repo publish`. Never put `K1.json` or its passphrase in the
   site folder, Git, chat, issue trackers or documentation.
-- **K2** is the spare key. Keep `K2.json` offline in two separate places; routine publication does not need it.
+- **K2** is the spare key. Keep `K2.json` offline in two separate places; routine publication does not need it. If K1
+  is lost or may be in other hands, K2 takes over: see [Lost or leaked key, and key
+  rotation](#lost-or-leaked-key-and-key-rotation).
 - Both `.pub` files are public. The release carries the address `https://mndw-plugins.eralde.dev/` and both public
   keys in `daemon/contracts-go/repository/defaults.go`, so devices use the repository by default.
 - Never publish a secret key, even encrypted. The key id is 16 lowercase hex characters;
@@ -101,7 +103,8 @@ address in a device line wins over the **Repository address** field in the dashb
 The daemon fetches `index.json` (at most 1 MiB) and `index.json.sig` (at most 4 KiB), with `If-None-Match` after a
 successful fetch so an unchanged index costs a `304` and no flash write. It verifies the usign Ed25519 signature over
 the exact index bytes with a configured public key that is not revoked, parses the format-1 index, and rejects a lower
-`serial` than it has seen for the key (`older-than-seen`) or the same serial with different bytes (`invalid`). The
+`serial` than the highest it has seen for any of its keys (`older-than-seen`) or the same serial with different bytes
+(`invalid`). It remembers every key id that a verified index revokes, and refuses that key from then on. The
 verified copy stays under `/opt/var/lib/mndw/repository/` (`index.json`, `index.json.sig`, `meta.json`); the files are
 written only when the index or the serial/revocation memory changes. No background timer contacts the repository: a
 check runs when **Settings → Plugins** is first opened after the page loads, when the user presses **Check now** in the
@@ -293,22 +296,289 @@ passphrase as usual. With no content changes the change list says `No plugin con
 folder and live site as for the first publication, then check `git status`, commit and push the updated files. A
 device accepts the higher serial and renews its stored copy.
 
-## Key rotation
+## Lost or leaked key, and key rotation
 
-The device side and the index format already support several trusted keys and revocation: `DefaultKeys` (and the
-comma-separated `--repository-keys` / `MNDW_REPOSITORY_KEYS`) can hold several public keys, the index has a required
-`revokedKeys` list, and the daemon refuses a revoked key id while remembering revocations from validly signed
-indexes. However this release has no supported rotation procedure through the CLI:
+mndw trusts two public keys, K1 and K2. They are compiled into every release in
+`daemon/contracts-go/repository/defaults.go`. The site is signed by one of them. `mndw repo publish` can change the
+signing key (`--previous-public-key`) and can revoke a key (`--revoke`), so a key problem never needs a hand edit of
+`index.json`. The official keys have these ids. `usign -F -p ~/mndw-keys/K1.pub` and `mndw repo keygen` print the same
+kind of value for any key:
 
-- `mndw repo publish` verifies the existing `index.json.sig` with the single public key given as `--public-key` and
-  signs with the matching `--key`; a K2 key pair cannot verify a published index signed by K1 (the signature key id
-  is not the K2 key id), so it is refused.
-- It carries `revokedKeys` forward unchanged and has no option to add a key id to it; `mndw-repo.json` has no
-  revocation field.
+| Key | Key id |
+| --- | --- |
+| K1 | `492137911bef0773` |
+| K2 | `75f32a78a955dc6a` |
 
-Use K1 for every publication and keep K2 sealed as the spare public key compiled into devices. Do not replace the
-site's signing key or hand-edit `index.json`/`index.json.sig` with this release. If K1 is lost or compromised, stop
-publishing and wait for a rotation-capable CLI change.
+A key is **lost** when nobody else can have it: the disk died, or you forgot the passphrase. A key is **leaked** when
+someone else may have the key file and the passphrase: a stolen laptop, a copy of the folder in Git or in chat, or a
+taken GitHub account. If you are not sure, treat the key as leaked.
+
+| What happened | Where to read |
+| --- | --- |
+| Nothing is wrong. You want K2 to sign from now on. | [Change the key as planned](#change-the-key-as-planned) |
+| K1 is lost. | [K1 is lost](#k1-is-lost) |
+| K1 may be leaked, or you are not sure. | [K1 is leaked](#k1-is-leaked) |
+| K2, the spare key, is lost or leaked, and K1 is fine. | [K2 is lost or leaked](#k2-is-lost-or-leaked) |
+| K1 and K2 are both lost or leaked. | [Both keys are gone](#both-keys-are-gone) |
+| The repository is not the official one. | [Your own repository](#your-own-repository) |
+
+### What a device does with keys
+
+- A device accepts an index only when one of the keys of its mndw release signed it, that key is not revoked, and the
+  `serial` is not lower than the highest `serial` that the device has seen for any of its keys (`older-than-seen`). The
+  same `serial` with other bytes is `invalid`.
+- `--revoke <keyId>` writes the id into `revokedKeys` of the new index. A device that accepts that index refuses the
+  key from then on, also after a restart and for a higher `serial`. The CLI keeps every id of the published list, so a
+  revocation cannot be undone: never use a revoked key again, and check the id that you type. An id of the right form
+  that is wrong is accepted, revokes nothing useful, and stays in the list.
+- A device remembers a revocation together with the key that signed it. The revocation counts only while that key is
+  one of the keys of the device.
+- A device that has not fetched the new index does not know the revocation. It trusts both keys until it does. There is
+  no background check: a device fetches the index when **Settings → Plugins** is opened, when **Check now** is pressed,
+  or when the repository setting is saved.
+- Revoking a key does not remove a plugin that is installed.
+- `mndw repo verify` takes one key and has no memory. `verify --key K1.pub` passes on any index that K1 signed, also one
+  that a thief signed, and it says `Repository signature uses an unknown key` for an index that K2 signed. After the
+  change, always verify with `K2.pub`.
+
+### Change the key as planned
+
+Use this when nothing is wrong. Without `--revoke`, K1 stays trusted on the devices until a release drops it.
+
+1. In the site clone, take the live site, which is yours:
+
+   ```sh
+   git pull
+   ```
+
+2. Make the new spare key K3, and keep it offline in two places, as K2 is kept. The next release needs it.
+
+   ```sh
+   npx mndw repo keygen --key-file ~/mndw-keys/K3.json --public-key-file ~/mndw-keys/K3.pub
+   ```
+
+3. Sign the next index with K2. `--previous-public-key` is the key that signed the published index:
+
+   ```sh
+   npx mndw repo publish --site <site-clone> \
+     --key ~/mndw-keys/K2.json --public-key ~/mndw-keys/K2.pub \
+     --previous-public-key ~/mndw-keys/K1.pub --refresh
+   ```
+
+   Use `--add <folder> --source-commit <commit-id>` instead of `--refresh` to add plugins in the same run. Add
+   `--revoke 492137911bef0773` when K1 must never sign again; it cannot be undone.
+4. Read the change list before you answer `y`. It must have the line
+   `~ signing key: 492137911bef0773 → 75f32a78a955dc6a`, and with `--revoke` also `! revoke key 492137911bef0773`.
+   Enter the K2 passphrase.
+5. Verify the folder with K2, not with K1:
+
+   ```sh
+   npx mndw repo verify <site-clone> --key ~/mndw-keys/K2.pub
+   ```
+
+6. Run the `git` commands that the publish command printed. Wait for GitHub Pages, then verify the live site:
+
+   ```sh
+   npx mndw repo verify https://mndw-plugins.eralde.dev/ --key ~/mndw-keys/K2.pub
+   ```
+
+7. From now on every publication and every `verify` uses K2 alone, with no `--previous-public-key`. K2 is the working
+   key, and K3 is the offline spare.
+8. In a later mndw release, drop K1: set `DefaultKeys` in `daemon/contracts-go/repository/defaults.go` to K2 and K3,
+   and change the keys and ids in `defaults_test.go` next to it. Publish the K2 index **before** that release: a device
+   that has no K1 cannot read an index that K1 signed. See [Plugins installed under K1](#plugins-installed-under-k1).
+
+### K1 is lost
+
+Nobody else can use K1, so the live site is yours and `git pull` is right. `--revoke` is safe here and recommended,
+because K1 will not be used again.
+
+1. Take the live site:
+
+   ```sh
+   git pull
+   ```
+
+2. Make the new spare key K3, and keep it offline in two places:
+
+   ```sh
+   npx mndw repo keygen --key-file ~/mndw-keys/K3.json --public-key-file ~/mndw-keys/K3.pub
+   ```
+
+3. Sign the next index with K2 and revoke K1. The command needs `K1.pub`, the public file. It does not need the secret
+   key. If `K1.pub` is lost too, write the first key of `DefaultKeys` (the line that starts with `RWR`) into a file and
+   use that file.
+
+   ```sh
+   npx mndw repo publish --site <site-clone> \
+     --key ~/mndw-keys/K2.json --public-key ~/mndw-keys/K2.pub \
+     --previous-public-key ~/mndw-keys/K1.pub --revoke 492137911bef0773 --refresh
+   ```
+
+4. The change list must have both lines, with the same old id:
+   `~ signing key: 492137911bef0773 → 75f32a78a955dc6a` and `! revoke key 492137911bef0773`. Answer `y`.
+5. Verify with K2 (`npx mndw repo verify <site-clone> --key ~/mndw-keys/K2.pub`), run the `git` commands, and verify the
+   live site with `--key ~/mndw-keys/K2.pub`, as in step 6 of the planned change.
+6. Ship the release with K2 and K3 soon (step 8 of the planned change). Until then there is no spare key.
+
+Devices that have K1 and K2 go on without any other action.
+
+### K1 is leaked
+
+Someone else can sign an index that every device accepts, and can change the site. The order below matters: take back
+the site first, and start from your own last commit.
+
+1. Take back the site. Change the GitHub password, revoke the tokens, and check the deploy keys, the collaborators and
+   the DNS records. Work on a clean machine: the old one may be read by the thief. Bring K2 from its offline copy.
+2. **Do not start from the live site, and do not run `git pull`.** `mndw repo publish` believes everything in the index
+   that the previous key signed, and lists only the changes against it. A version that the thief altered would be
+   carried over, signed with K2, and not shown in the list. Find the last commit that you made yourself, and start a
+   branch there:
+
+   ```sh
+   git fetch origin
+   git log --oneline origin/master
+   git switch -c recovery <your-last-commit>
+   ```
+
+3. Verify that commit with K1. This also checks every archive against the index:
+
+   ```sh
+   npx mndw repo verify <site-clone> --key ~/mndw-keys/K1.pub
+   ```
+
+4. Read the `serial` of the live index and call it N. Treat the file as untrusted: take this one number and nothing
+   else. If N is higher than the `serial` of your commit, the thief has published, and devices may have seen N.
+
+   ```sh
+   curl -s https://mndw-plugins.eralde.dev/index.json | grep '"serial"'
+   ```
+
+   Look also for version numbers that are in the live index and not in your commit. Do not use these numbers for your
+   own releases: a device may hold the thief's archive under one of them.
+5. Make the new spare key K3 (the command is in step 2 of the planned change).
+6. Sign the next index with K2 and revoke K1:
+
+   ```sh
+   npx mndw repo publish --site <site-clone> \
+     --key ~/mndw-keys/K2.json --public-key ~/mndw-keys/K2.pub \
+     --previous-public-key ~/mndw-keys/K1.pub --revoke 492137911bef0773 --refresh
+   ```
+
+7. Before you answer `y`, check two things. The list must have both lines with the **same** old id:
+   `~ signing key: 492137911bef0773 → 75f32a78a955dc6a` and `! revoke key 492137911bef0773`. A mistyped id cannot be
+   taken out of the list later. The `serial` in `Publish serial <n>?` should be higher than N: a device that has seen N
+   refuses a lower `serial`, and N itself with other bytes.
+8. If the `serial` is not higher than N, answer `y` anyway and run this again, with K2 alone, until it is. Each run
+   raises the `serial` by one and asks for the passphrase:
+
+   ```sh
+   npx mndw repo publish --site <site-clone> \
+     --key ~/mndw-keys/K2.json --public-key ~/mndw-keys/K2.pub --refresh
+   ```
+
+   If N is too high for this to be sensible, go on: step 11 is then the only repair for the devices that saw N.
+9. Verify with K2 only. Never verify with K1 again: it passes on the thief's index.
+
+   ```sh
+   npx mndw repo verify <site-clone> --key ~/mndw-keys/K2.pub
+   ```
+
+10. Run the `git` commands that the publish command printed, but push the branch over `master`. The push removes the
+    thief's commits, so it needs `--force`. Wait for GitHub Pages, then verify the live site:
+
+    ```sh
+    git add -A
+    git commit -m "Publish plugin repository serial <n>"
+    git push --force origin recovery:master
+    npx mndw repo verify https://mndw-plugins.eralde.dev/ --key ~/mndw-keys/K2.pub
+    ```
+
+11. **At once, ship a mndw release with K2 and K3** (step 8 of the planned change). Publish the K2 index first: a device
+    without K1 cannot read an index that K1 signed. The release is part of the repair, not a later step:
+    - It protects new installs, and devices that have not fetched the revocation. Until a device runs it, the device
+      trusts K1.
+    - It is the only repair for a device that the thief locked out. There are two ways to do it, and both need the
+      device to fetch the thief's index before yours. The thief can publish a K1 index with a very high `serial`: the
+      device then answers `older-than-seen` to your index. Or the thief can publish a K1 index that revokes K2: the
+      device then answers `bad-signature` to your index, because the first revocation that a device sees wins. A
+      release without K1 ignores the `serial` memory of K1 and every revocation that K1 made, so the device accepts
+      your K2 index at its normal `serial`.
+12. Tell the users what to do: see [What users do after a leak](#what-users-do-after-a-leak).
+
+### K2 is lost or leaked
+
+K2 is not used for routine work, so nothing breaks today.
+
+- **K2 is lost.** Nobody else has it, so no revoke is needed. Make a new spare key K3 (the command is in step 2 of the
+  planned change) and ship a release with K1 and K3 in `DefaultKeys`, as in step 8 of the planned change.
+- **K2 is leaked.** A thief who has K2 can sign what K1 can. The thief can also publish an index that revokes K1, or one
+  with a very high `serial`: the same lock-out cases as for a leaked K1, with the same repair. Revoke K2 with K1, from
+  the live site, which is yours:
+
+  ```sh
+  npx mndw repo publish --site <site-clone> \
+    --key ~/mndw-keys/K1.json --public-key ~/mndw-keys/K1.pub \
+    --revoke 75f32a78a955dc6a --refresh
+  ```
+
+  The list must have the line `! revoke key 75f32a78a955dc6a`. Verify with `--key ~/mndw-keys/K1.pub`, push, and verify
+  the live site. Then make K3 and ship a release with K1 and K3 at once.
+
+### Both keys are gone
+
+No command can help the devices that run an old release: they accept only K1 and K2. The way out is a new pair of keys
+and a new release.
+
+1. Make two new keys, K3 and K4, and keep them as in [Keys](#keys):
+
+   ```sh
+   npx mndw repo keygen --key-file ~/mndw-keys/K3.json --public-key-file ~/mndw-keys/K3.pub
+   npx mndw repo keygen --key-file ~/mndw-keys/K4.json --public-key-file ~/mndw-keys/K4.pub
+   ```
+
+2. If the keys are **leaked**, take back the site as in step 1 of [K1 is leaked](#k1-is-leaked), and start from your
+   own last commit as in step 2 there. If the site was changed, take it down until step 3 is pushed. A site that is down
+   gives `unreachable`, and a device keeps its stored catalog.
+3. Sign an index with K3. The old index is checked with the public file of the key that signed it, `K1.pub` here, which
+   you still have (use `K2.pub` when K2 signed the last index):
+
+   ```sh
+   npx mndw repo publish --site <site-clone> \
+     --key ~/mndw-keys/K3.json --public-key ~/mndw-keys/K3.pub \
+     --previous-public-key ~/mndw-keys/K1.pub --refresh
+   ```
+
+   Verify with `--key ~/mndw-keys/K3.pub`, run the `git` commands, and verify the live site.
+4. Ship a mndw release with K3 and K4 in `DefaultKeys`. Until a device runs this release, it answers `bad-signature` to
+   the new index and keeps its stored catalog. If the keys are leaked, the thief can give a device anything that K1 or
+   K2 signed, as long as the thief controls what the device downloads. Ask the users to update at once.
+
+### What users do after a leak
+
+1. Open **Settings → Plugins**, press **Add plugin**, and press **Check now** once. There is no background check. This
+   fetches the new index and the revocation.
+2. Update mndw to the release that carries the new keys. A device that answers `older-than-seen` or `bad-signature` to
+   the check needs this release.
+3. A plugin that was installed or updated from the repository after the day the key may have leaked should be deleted
+   and installed again from the repaired repository. The device does not compare an installed archive with the new
+   index when the version number is the same, so a plugin with an archive from the thief stays.
+
+### Plugins installed under K1
+
+The device remembers the key of the index that a plugin came from. After a change of the signing key, the first update
+of such a plugin needs a full review, because the source of the plugin changed. When a release no longer has K1, the
+catalog shows **Installed from another repository** for the plugin. It gets no update offer and no notice that the
+version was withdrawn. The user replaces it from the catalog, and the replacement needs a review too. This holds after a
+planned change as well, once a release drops K1.
+
+### Your own repository
+
+A device that uses an own repository has the key that the user typed in the **Public key** field of the dashboard: one
+key for each address. A device that has only K1 answers `bad-signature` to an index that K2 signed, and `--revoke`
+cannot reach it. Every user must enter the new key by hand, so publish it somewhere other than the repository itself.
+When the address and the keys come from the daemon settings and not from the dashboard, `MNDW_REPOSITORY_KEYS` can hold
+the old and the new key at once, separated by a comma.
 
 ## Device check
 
@@ -331,6 +601,13 @@ and set it through **Settings → Plugins → Add plugin → Repository** with t
 7. Serving an index signed with a different key reports `bad-signature`.
 8. Disconnecting WAN reports `unreachable`; the stored copy and its date stay visible.
 9. Deleting `device-backup` leaves `ca-bundle` installed.
+10. Key change. Start `mndwd` with `MNDW_REPOSITORY_URL` set to the staging address and `MNDW_REPOSITORY_KEYS` set
+    to the public keys of two test keys A and B. Serve an index that A signed, and then one that B signed with
+    `--previous-public-key <A.pub> --revoke <A id>`: both report `ok`. Serve an index that A signed with a higher
+    serial: it reports `bad-signature`, also after `mndwd` restarts.
+11. Lock-out. On a device that has no stored copy of this repository, serve an index that A signed with a high serial,
+    and then one that B signed with a lower serial: it reports `older-than-seen`. Restart `mndwd` with the keys of B and
+    a third test key C: the index of B now reports `ok`.
 
 After the site is live with the compiled HTTPS address, verify the default address on a device too; a successful
 check proves the roots loaded from `/opt/etc/ssl/certs/ca-certificates.crt`. Record the refresh duration on a mips

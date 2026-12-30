@@ -198,8 +198,8 @@ dialog also says **Showing the last verified catalog, valid until {date}.**
 
 When the stored catalog is past `expiresAt` on a device whose clock is set, the dialog shows
 **The stored catalog is out of date. It was valid until {date}.** The catalog is still shown. The device records
-the highest `serial` it has seen for each signing key and refuses an older one; a lower serial reports
-`older-than-seen`, and the same serial with different bytes reports `invalid`.
+the highest `serial` it has seen for each of its keys and refuses an index below the highest of them; a lower serial
+reports `older-than-seen`, and the same serial with different bytes reports `invalid`.
 
 ### Repository setting
 

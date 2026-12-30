@@ -31,7 +31,7 @@ most 12 columns, `h` is a positive row count, and optional `minW`/`minH` cannot 
   "version": "0.1.0",
   "type": "widget",
   "label": "Hello Widget",
-  "description": "A sample widget that calls the router backend.",
+  "description": "A sample widget that calls the device backend.",
   "entry": "index.js",
   "size": { "w": 4, "h": 3, "minW": 2, "minH": 2 }
 }
@@ -232,11 +232,11 @@ The `frame` field follows these rules:
 through `ctx.events`; persistent RCI capabilities can be granted for the **Background router access** setting.
 
 `mws-controller` is a device condition, never granted, and only a plugin with a `service` backend may declare it
-(validation rejects it otherwise). That backend starts, and the dashboard loads the plugin, only on a router whose
+(validation rejects it otherwise). That backend starts, and the dashboard loads the plugin, only on a device whose
 firmware has the MWS component. An older mndw rejects the manifest with "unknown capability".
 
-These declarations do not sandbox plugin code. A plugin page runs inside the dashboard and can call the router API; when
-present, a plugin backend runs on the router as root. Install plugins only from authors you trust.
+These declarations do not sandbox plugin code. A plugin page runs inside the dashboard and can call the device API; when
+present, a plugin backend runs on the device as root. Install plugins only from authors you trust.
 
 ## Backend routes
 
@@ -303,7 +303,7 @@ When `runtime` is absent, it is `native-standalone`. An `exec` backend has no `r
 A hosted backend (`native-guest` or `embedded-lua`) can get its HTTP and WebSocket routes, timers, processes, storage,
 RCI and history from the plugin host. Use `embedded-lua` for a [Lua backend](/guides/lua-backend); its command must be a `.lua`
 file, and there is no build step. Use `native-guest` for a [Nim backend](/guides/nim-backend) or a
-[C and C++ backend](/guides/cpp-backend); the command is a native program built for the router.
+[C and C++ backend](/guides/cpp-backend); the command is a native program built for the device.
 
 ```json
 {
@@ -355,7 +355,7 @@ its keys and what each limit is. A service backend that is its own program (`nat
 
 The number is the lowest version of the service the backend needs. This `mndwd` serves version 1 of each service above.
 A manifest may name a service or a version that this `mndw` does not know: the manifest validates, and `mndw validate`
-prints a warning, so a plugin written for a later release can be published. On a router whose `mndwd` does not serve
+prints a warning, so a plugin written for a later release can be published. On a device whose `mndwd` does not serve
 the service or serves an older version, the backend does not start. An HTTP route answers 503 with
 `BACKEND_INCOMPATIBLE`, and the plugin's status lists what is missing.
 

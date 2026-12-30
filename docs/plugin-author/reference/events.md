@@ -57,8 +57,11 @@ Where to read events:
 - A C backend, a C++ backend and a Nim backend: see [Events in C, C++ and
   Nim](/reference/host-api#events-in-c-c-and-nim), the [C++ guide](/guides/cpp-backend#events-in-c) and the [Nim
   guide](/guides/nim-backend#events).
-- A Go backend connects to the Unix socket in `MNDW_EVENTS_SOCKET` and speaks the protocol that is described in the
-  [event socket contract](https://github.com/Eralde/mndw/blob/master/contracts/events/BACKEND_SOCKET.md).
+- A Go backend connects to the Unix socket in `MNDW_EVENTS_SOCKET`. The
+  [Go service guide](/guides/service-backend#events) has the protocol, the limits, the error codes and a program that
+  reads one root and sends a notice. The
+  [event socket contract](https://github.com/Eralde/mndw/blob/master/contracts/events/BACKEND_SOCKET.md) is the full
+  reference.
 
 Every kind of plugin gets the same events. A plugin sends its own message to the event log with a
 [notice](/reference/host-api#notices).

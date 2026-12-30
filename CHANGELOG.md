@@ -205,6 +205,8 @@ A part with nothing in it is left out.
 - The new page [Events](https://eralde.github.io/mndw/reference/events) lists every event of mndw: when it comes, how
   late it can be, what it needs, its fields and an example. It also says what to rely on: the order, `replay`,
   `resync` and how many events mndw keeps.
+- The Go service guide has an [Events](https://eralde.github.io/mndw/guides/service-backend#events) section: how to read
+  events, catch up after a reconnect and send a notice, the limits, every error code and a tested program.
 - Lua backends can send a message for people with `mndw.events.publish({key = …, level = …, text = …})`: it goes to
   the event log and to Notifier. It needs only `"events": 1` in `hostServices`. `bad_request` and `limit` mean mndw
   refused it (the message names the field and the rule), `closed` and `busy` that it was not sent, `timeout` that it

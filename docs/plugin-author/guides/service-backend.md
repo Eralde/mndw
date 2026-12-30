@@ -155,6 +155,7 @@ The environment is assembled in
 | `MNDW_BACKEND_PROTOCOL`   | Manifest `protocolVersion`; readiness must echo it.                                  |
 | `MNDW_RCI_SESSION_SOCKET` | Optional daemon-owned persistent-RCI socket when the plugin declares the capability. |
 | `MNDW_HISTORY_SOCKET`     | Optional daemon-owned history socket when the manifest declares `history` series.    |
+| `MNDW_EVENTS_SOCKET`      | Daemon-owned event socket. Every service backend gets it. See [Events](#events).     |
 
 `PATH` is also supplied: Entware's directories only, `/opt/sbin:/opt/bin:/opt/usr/sbin:/opt/usr/bin`,
 so a bare program name finds an Entware program and never a firmware one (firmware 6.0 ships its own
@@ -639,6 +640,308 @@ func main() {
 	}
 
 	fmt.Printf("minutes down in the last hour: %d\n", down)
+}
+```
+
+## Events
+
+A service can read the events of mndw (the connection went down, an extender came back, storage is low) and it can send
+a notice to the person who runs the device. The [Events reference](/reference/events) lists every event: when it comes,
+what it needs and what is in it. This section is the contract of the socket, and one program that uses it.
+
+To read events the manifest needs one capability: `events:` and the roots, such as `events:wan,mws`, or `events:*` for
+all. The person approves it with the plugin. A root grants every topic below it. To send a notice the manifest needs
+nothing: no capability and no line in the approval window. The program below reads `wan` and sends a notice when the
+device finds that it has no internet:
+
+```json
+{
+  "capabilities": ["events:wan"]
+}
+```
+
+`mndwd` gives the path of a Unix socket in `MNDW_EVENTS_SOCKET`. Every service backend gets it, also one without an
+`events:` capability, because every service can send a notice. A plugin without a service backend, such as a page-only
+plugin or one with an `exec` backend, has no socket. The socket is for this plugin only and needs no login. When the
+service starts first, the socket can be missing for a moment: dial again.
+
+The socket speaks WebSocket on the path `/ws/events`, as the dashboard does. Every message is a JSON text frame. The
+`type` field says what it is:
+
+| You send | The daemon answers |
+| --- | --- |
+| `{"type": "subscribe", "topics": ["wan"]}` | `hello` once, and then an `event` frame for each event of the roots. A later `subscribe` is answered with `subscribed`. |
+| `{"type": "replay", "after": "<id>", "limit": 100}` | `replay`: the retained events after `after`, oldest first, and `hasMore`. |
+| `{"type": "publish", "notice": {…}}` | `published`, or `error` with a code. |
+
+The contract has a few more messages, such as `history`; see the
+[event socket contract](https://github.com/Eralde/mndw/blob/master/contracts/events/BACKEND_SOCKET.md). A client skips
+a frame type or a field that it does not know.
+
+### Read events
+
+1. Send `subscribe` with the roots you want. `mndwd` keeps the roots that the manifest grants. Wait for `hello`: it
+   says that `mndwd` holds the subscription. Its `topics` list is what you get, and `dropped` lists the requested
+   roots that have no grant. Events come only after the `hello`.
+2. Keep the `id` of the last event that you dealt with: it is the cursor. Do not sort ids.
+3. After a reconnect send `subscribe` again and wait for the `hello`. Then send `replay` with `after` set to the cursor
+   and ask again, from the last event of the page, while `hasMore` is true. `mndwd` keeps the newest 1,024 events, and
+   a page has at most 500; without `limit` it has 100.
+4. Live events come while you replay. Hold them until the replay is over, so that the order stays. An event can come
+   live and in the replay: deal with an `id` only once.
+
+**Resync** is when you may have missed events, so you must read the state again, for example ask the device what
+connections it has. It is needed in three cases, and after it the stream goes on:
+
+- At the start of the service. The service has no cursor, and it does not replay what came before it started.
+- After a reconnect when no event has come yet. There is no cursor to catch up from.
+- When `replay` fails with `CURSOR_EXPIRED`. The event of the cursor is no longer in the memory of `mndwd`, or `mndwd`
+  has restarted and forgotten all events. Clear the cursor, read the state, and go on with the live events.
+
+The cursor of the program below is in memory only. A restart of the service is a resync, and the events of the gap are
+lost. To catch up after a restart, write the cursor to a file in `MNDW_PLUGIN_DATA_DIR` and start with it; then an event
+that you have dealt with before may come again.
+
+### Send a notice
+
+A notice is a short message from your plugin to the person who runs the device: "Backup failed: disk not found". `mndwd`
+puts it in the event log, where the Notifier plugin can forward it. The rules of its fields are the same as for
+[Lua](/guides/lua-backend#send-a-notice): a `key` for programs, a `level` (`info`, `warning` or `error`), a one-line
+`text` of 1 to 240 characters, and optional `texts` in other languages. The whole notice is at most 4 KiB.
+
+```json
+{"type": "publish", "notice": {"key": "wan.lost", "level": "warning", "text": "The internet is lost"}}
+```
+
+`mndwd` adds the name and the label of your plugin. A notice that has a `plugin` or `label` field is refused. The
+answer is `{"type": "published"}`, or an `error` frame. It comes in the same stream as the events, one answer for each
+notice and in the order of the notices, so read frames of every type in one loop. If the connection fails after you
+wrote the notice and before the answer, the notice may or may not be published. Send one notice for one event, never one
+for each start or for each failed try.
+
+### Limits and errors
+
+| Limit | Value | When it is over |
+| --- | --- | --- |
+| Notices | 10 in a minute for one plugin. A reconnect or a restart of the service does not reset the count. | `LIMIT` |
+| One message from you | 64 KiB | `mndwd` closes the connection |
+| Open connections | 8 for one plugin | The connection is closed with code 4100 `SUBSCRIBER_LIMIT` |
+| Subscribed connections | 2 for one plugin | The connection that sends the `subscribe` is closed with code 4100 |
+| Queue of a subscription | 64 events | The connection is closed with code 4102 `SUBSCRIBER_OVERFLOW` |
+
+An `error` frame has a `code` and a `message`; the connection stays open. A close code ends the connection.
+
+| Code | Means | What to do |
+| --- | --- | --- |
+| `TOPIC_NOT_GRANTED` | The manifest grants none of the requested roots. | Add `events:<root>` to the manifest. A retry cannot help: stop the service, as the program does. |
+| `CURSOR_EXPIRED` | The answer to `replay`: the cursor is no longer kept. | Resync, as above. |
+| `INVALID_MESSAGE` | `mndwd` cannot use the message: it is not JSON, its `type` is unknown, a topic is not valid, or a notice breaks a rule. The `message` names the rule. | Fix the code. Do not send the same message again. |
+| `LIMIT` | The notice was not published: 10 notices in a minute. | Wait a minute. Send fewer notices. |
+| 4100 `SUBSCRIBER_LIMIT` | The plugin has too many connections. | Keep one connection. Wait before you dial again. |
+| 4102 `SUBSCRIBER_OVERFLOW` | You read too slowly, and the queue of 64 events was full. | Reconnect and replay, as the program does. Do slow work outside the read loop. |
+| 1001 `SERVER_SHUTDOWN` | `mndwd` closed the socket, for example because the plugin was turned off or updated. | Dial again. |
+
+The program below does all of this with one library, [`github.com/coder/websocket`](https://github.com/coder/websocket).
+Run `go get github.com/coder/websocket` in your module. It reads `wan` and keeps its cursor in memory. It sends a
+notice in one place only: when it deals with an event `wan.internet_lost`, which needs **Background router access**
+(see [the event](/reference/events#wan-internet-lost)). It does not send one at the start, and not for an event that
+came before the start. The library's default limit for a message is 32 KiB, which a page of replayed
+events can pass, so the program raises it. It writes one line for each thing to standard error, as the
+[Backend logs](/guides/backend-logs) rules ask.
+
+<!-- docs-check: file daemon/mndwd/internal/eventsocket/testdata/events-client/main.go -->
+```go
+// Command events-client is a service backend that reads the wan events of the device and sends one notice when the
+// internet is lost. After a reconnect it catches up on what it missed, and it says when it must read the state again.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"time"
+
+	"github.com/coder/websocket"
+)
+
+// frame is a message of the daemon. A field that a message does not carry stays empty.
+type frame struct {
+	Type    string  `json:"type"`
+	Event   event   `json:"event"`
+	Events  []event `json:"events"`
+	HasMore bool    `json:"hasMore"`
+	Code    string  `json:"code"`
+	Message string  `json:"message"`
+}
+
+type event struct {
+	ID    string `json:"id"`
+	Topic string `json:"topic"`
+}
+
+var errNotGranted = errors.New(`TOPIC_NOT_GRANTED: add "events:wan" to the capabilities of the manifest`)
+
+func main() {
+	log.SetFlags(0) // the log of a service is small: mndwd keeps its last lines, and a date costs bytes in each one
+
+	socketPath := os.Getenv("MNDW_EVENTS_SOCKET")
+
+	if socketPath == "" {
+		log.Fatal("MNDW_EVENTS_SOCKET is not set: this is not a service backend")
+	}
+
+	cursor := "" // the id of the last event that was dealt with; it must outlive a connection
+
+	for {
+		err := session(socketPath, &cursor)
+
+		// A retry cannot fix a manifest. The service exits, and mndwd shows why.
+		if errors.Is(err, errNotGranted) {
+			log.Fatal(err)
+		}
+
+		// The socket is not ready for a short time when the service starts first, so keep trying.
+		log.Printf("event socket lost: %v", err)
+
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// session runs one connection until it fails.
+func session(socketPath string, cursor *string) error {
+	ctx := context.Background()
+	conn, _, err := websocket.Dial(ctx, "http://events/ws/events", &websocket.DialOptions{
+		HTTPClient: &http.Client{Transport: &http.Transport{
+			// The host name is not used: every connection goes to the socket.
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				return (&net.Dialer{}).DialContext(ctx, "unix", socketPath)
+			},
+		}},
+	})
+	if err != nil {
+		return err
+	}
+
+	defer conn.CloseNow()
+
+	conn.SetReadLimit(1 << 20) // the default is 32 KiB, which a page of replayed events can pass
+
+	send := func(message any) error {
+		data, err := json.Marshal(message)
+		if err != nil {
+			return err
+		}
+
+		return conn.Write(ctx, websocket.MessageText, data)
+	}
+	replay := func() error {
+		return send(map[string]any{"type": "replay", "after": *cursor, "limit": 100})
+	}
+
+	var (
+		catchingUp bool
+		held       []event
+		replayed   = map[string]bool{}
+	)
+
+	// deliver handles one event and then moves the cursor, so a failed send is tried again after a reconnect.
+	// The daemon can send an event live and in a replay: it is dealt with once.
+	deliver := func(e event) error {
+		if replayed[e.ID] {
+			return nil
+		}
+
+		log.Printf("event %s %s", e.Topic, e.ID)
+
+		if e.Topic == "wan.internet_lost" {
+			// The only place that sends a notice: one notice for one event, never one for each start.
+			notice := map[string]any{"key": "wan.lost", "level": "warning", "text": "The internet is lost"}
+
+			if err := send(map[string]any{"type": "publish", "notice": notice}); err != nil {
+				return err
+			}
+		}
+
+		*cursor = e.ID
+
+		return nil
+	}
+	// release ends a catch-up and deals with the live events that came meanwhile.
+	release := func() error {
+		catchingUp = false
+
+		for _, e := range held {
+			if err := deliver(e); err != nil {
+				return err
+			}
+		}
+
+		held = nil
+
+		return nil
+	}
+
+	if err = send(map[string]any{"type": "subscribe", "topics": []string{"wan"}}); err != nil {
+		return err
+	}
+
+	for {
+		var in frame
+
+		_, data, err := conn.Read(ctx)
+		if err == nil {
+			err = json.Unmarshal(data, &in)
+		}
+
+		switch {
+		case err != nil:
+			return err
+		case in.Type == "hello" && *cursor == "":
+			log.Print("resync: no cursor") // a new process, or no event yet: events may be missing
+		case in.Type == "hello":
+			catchingUp = true
+			err = replay()
+		case in.Type == "event" && catchingUp:
+			held = append(held, in.Event) // keep the order: the replay comes first
+		case in.Type == "event":
+			err = deliver(in.Event)
+		case in.Type == "replay":
+			for _, e := range in.Events {
+				if err = deliver(e); err != nil {
+					return err
+				}
+
+				replayed[e.ID] = true
+			}
+
+			if in.HasMore {
+				err = replay()
+			} else {
+				err = release()
+			}
+		case in.Type == "published":
+			log.Print("notice published")
+		case in.Code == "TOPIC_NOT_GRANTED":
+			return errNotGranted
+		case in.Code == "CURSOR_EXPIRED":
+			// The daemon restarted, or the cursor fell out of its ring. Go on with live events, read the state again.
+			*cursor = ""
+
+			log.Print("resync: cursor expired")
+
+			err = release()
+		case in.Type == "error":
+			log.Printf("daemon refused a request: %s: %s", in.Code, in.Message)
+		}
+
+		if err != nil {
+			return err
+		}
+	}
 }
 ```
 

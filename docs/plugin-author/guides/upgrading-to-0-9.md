@@ -290,3 +290,9 @@ Version 0.9 lets a C, C++ or Nim backend read mndw events. Nothing changes for a
 service. It needs `"events": 1` in `hostServices` and an `events:` capability. An older mndw does not start a plugin
 that lists the service. The same service lets these backends send notices without an `events:` capability or
 subscription. See the [C, C++ and Nim reference](/reference/host-api#notices).
+
+## Events for Go services
+
+Every backend that is a service gets an event socket in `MNDW_EVENTS_SOCKET`. A Go service reads events there with an
+`events:` capability, and sends notices without one. Nothing changes for a service that does not use the socket. See
+[Events](/guides/service-backend#events) in the Go service guide.

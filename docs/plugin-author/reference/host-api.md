@@ -775,9 +775,7 @@ the manifest does not list the service. It does not mean an old mndw. A plugin t
 and an older mndw does not start it. The capability is the right to read. The person approves it, and it names
 top-level topics only; a new topic below an approved one needs no new approval.
 
-- `wan.connected` and `wan.disconnected` report connection-hook changes.
-- `wan.internet_lost` and `wan.internet_restored` report what the device itself finds when it checks internet access.
-  Both require **Background router access**; `events:wan` already grants them.
+Every topic, what is in it, when it comes and what it needs is on the [Events reference](/reference/events).
 
 Do not mix up `mndw.event()`, which wakes another task of your plugin, with `mndw.events`, which reads the events of
 mndw.
@@ -831,9 +829,11 @@ Make it at the top level, or in a task that `mndw.spawn(fn, {scope = "plugin"})`
 plugin. Make it in an HTTP handler and it ends when the request is over; another request that reads it gets `closed`.
 It also ends when the task that made it fails with an error. A subscription that has ended frees the one slot at once.
 
-Events come in the order they happened. A subscription never reads ahead of you: mndw sends the next event when you
-ask for it with `next`. A plugin that is slow holds the stream back, and does not fill its memory. If it falls so far
-behind that mndw cannot keep the events, it gets `resync` with `cursor_expired`.
+Events come in the order in which mndw published them. The `ts` of a `log` event or of an `mws` event can be earlier
+than the `ts` of the event before it: see [Time and order](/reference/events#time-and-order). A subscription never reads
+ahead of you: mndw sends the next event when you ask for it with `next`. A plugin that is slow holds the stream back,
+and does not fill its memory. If it falls so far behind that mndw cannot keep the events, it gets `resync` with
+`cursor_expired`.
 
 To lose nothing across a restart of the plugin, keep the `id` of the last event in [storage](#storage) and give it as
 `after` the next time. The [Lua guide](/guides/lua-backend#events) shows how. After a restart of mndw itself the old

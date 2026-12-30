@@ -171,6 +171,7 @@ export default defineConfig({
             {text: 'Shell backend', link: '/guides/shell-backend'},
             {text: 'Lua backend', link: '/guides/lua-backend'},
             {text: 'Lua host API', link: '/reference/host-api'},
+            {text: 'Events', link: '/reference/events'},
             {text: 'Go service backend', link: '/guides/service-backend'},
             {text: 'Nim backend', link: '/guides/nim-backend'},
             {text: 'C and C++ backend', link: '/guides/cpp-backend'},

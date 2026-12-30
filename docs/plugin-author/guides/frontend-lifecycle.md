@@ -93,36 +93,8 @@ it was disconnected to every subscription, regardless of `replay`, so an asking 
 than n older events, all in order. `ctx.events.resync$` emits after that catch-up finishes, or when the host could
 not recover the gap; refresh plugin state when it emits. Events are deeply frozen; do not mutate them.
 
-Event capabilities name root prefixes: `events:wan` grants `wan.*`, and `events:net` grants `net.*`. In 0.9:
-
-- `wan.connected` and `wan.disconnected` report connection-hook changes.
-- `wan.internet_lost` and `wan.internet_restored` report what the device itself finds when it checks internet access.
-  Both require **Background router access**; `events:wan` already grants them.
-- A loss and recovery in one log read cancel each other. When the pair spans reads, subscribers see a loss then
-  recovery with `down_ms` based on mndw's observation times, usually about one poll interval.
-- `events:net` remains valid, but `net.dns_changed` and `firmware.available` are no longer event topics. A dotted
-  capability such as `events:net.dns_changed` fails manifest validation. `events:firmware` remains a valid root prefix
-  and appears as a raw `firmware` entry in approval.
-- At startup, a WAN hook can arrive before the device's clock is set, so its event timestamp can be inaccurate and
-  then jump when the clock is synchronized. Event IDs use the same clock; use delivery order across boot instead of
-  sorting by timestamp or ID.
-- `net.dhcp_lease` reports a new lease as `add`, a client release as `remove`, and omits renewals. Its `hostname` may
-  be absent.
-- `net.client_new` comes once for a client mndw has not seen in the last 90 days, while `net.dhcp_lease` comes for
-  each new lease of the same client. It needs **Background router access** and can be up to 5 minutes late, because
-  mndw reads the device's client list every 5 minutes; `events:net` already grants it. A client that is registered on
-  the device is never reported as new. mndw also stays silent, and only learns the clients, on the first read that
-  finds any client after its memory was empty (a first start, or after it was cleared) and on the first read after
-  more than 24 hours without a read; when more than 10 new clients come in one read; and while its memory is full.
-  The memory holds 500 clients: when more come, the oldest are forgotten, and until the last forgotten client would
-  have expired anyway (up to 90 days) mndw cannot tell a returning client from a new one, so it reports none. A
-  network that has more than 500 clients within 90 days gets no `net.client_new` at all. `name`, `ip`, `link`, `band`
-  and `node` (an extender's cid) are absent when the device list has no such part; `random_mac` is true for a locally
-  administered address, which a phone may change, so the same phone can then come again as a new client.
-- `auth.login` omits sessions whose method is `none`. Keenetic devices do not write a log line for a wrong password,
-  so no failed-login event can be emitted for it.
-- `button.pressed.gesture` uses Keenetic's documented `click`, `double-click`, and `hold` names. The hook values are
-  assumed from those documented names.
+Event capabilities name root prefixes: `events:wan` grants `wan.*`, and `events:net` grants `net.*`. The
+[Events reference](/reference/events) lists every topic, what is in it, when it comes and what it needs.
 
 ## One plugin, two surfaces
 

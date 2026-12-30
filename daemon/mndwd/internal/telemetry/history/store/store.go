@@ -7,7 +7,6 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
 	"strings"
 	"sync"
@@ -75,28 +74,29 @@ type Store struct {
 }
 
 type storeState struct {
-	cfg              Config
-	dir              string
-	unlock           func() error
-	series           map[string]*seriesState
-	writers          map[string]segmentHandle
-	anchored         bool
-	offsetMs         int64
-	down             bool
-	full             bool
-	usedBytes        int64
-	limitBytes       int64
-	dropped          DroppedCounts
-	pluginDropped    map[string]DroppedCounts
-	eventCounts      map[string]uint64
-	lastSampleFlush  int64
-	openedBootMs     int64
-	retryAtBootMs    int64
-	pendingEvents    []queuedEvent
-	nextEventID      uint64
-	eventFlushDueMs  int64
-	lastEventFlushMs int64
-	stopping         bool
+	cfg               Config
+	dir               string
+	unlock            func() error
+	series            map[string]*seriesState
+	undeclaredLayouts map[string]int64
+	writers           map[string]segmentHandle
+	anchored          bool
+	offsetMs          int64
+	down              bool
+	full              bool
+	usedBytes         int64
+	limitBytes        int64
+	dropped           DroppedCounts
+	pluginDropped     map[string]DroppedCounts
+	eventCounts       map[string]uint64
+	lastSampleFlush   int64
+	openedBootMs      int64
+	retryAtBootMs     int64
+	pendingEvents     []queuedEvent
+	nextEventID       uint64
+	eventFlushDueMs   int64
+	lastEventFlushMs  int64
+	stopping          bool
 }
 
 type queuedEvent struct {
@@ -437,15 +437,6 @@ func (s *Store) DeletePlugin(ctx context.Context, pluginID string) error {
 	return err
 }
 
-// DeleteSeries closes its writers, drops buffered events, and removes all data for one series.
-func (s *Store) DeleteSeries(ctx context.Context, pluginID, seriesID string) error {
-	_, err := s.call(ctx, func(state *storeState) (any, error) {
-		return nil, state.deleteSeries(pluginID, seriesID)
-	})
-
-	return err
-}
-
 // SetLimit changes the main-area byte limit and immediately evicts eligible segments.
 func (s *Store) SetLimit(ctx context.Context, limitBytes int64) error {
 	_, err := s.call(ctx, func(state *storeState) (any, error) {
@@ -469,16 +460,17 @@ func newStoreState(cfg Config, prepared map[string]*seriesState) (*storeState, e
 
 	openedBootMs := cfg.BootNowMs()
 	state := &storeState{
-		cfg:             cfg,
-		dir:             dir,
-		unlock:          unlock,
-		series:          prepared,
-		writers:         make(map[string]segmentHandle),
-		pluginDropped:   make(map[string]DroppedCounts),
-		eventCounts:     make(map[string]uint64),
-		lastSampleFlush: openedBootMs,
-		openedBootMs:    openedBootMs,
-		limitBytes:      cfg.LimitBytes,
+		cfg:               cfg,
+		dir:               dir,
+		unlock:            unlock,
+		series:            prepared,
+		undeclaredLayouts: make(map[string]int64),
+		writers:           make(map[string]segmentHandle),
+		pluginDropped:     make(map[string]DroppedCounts),
+		eventCounts:       make(map[string]uint64),
+		lastSampleFlush:   openedBootMs,
+		openedBootMs:      openedBootMs,
+		limitBytes:        cfg.LimitBytes,
 	}
 
 	if cfg.ClockOffsetMs != nil {
@@ -677,6 +669,8 @@ func (s *storeState) enqueueSamples(pluginID, seriesID string, samples []Sample)
 
 		if !s.anchored {
 			series.addUnanchored(nowBoot, item.sample.Key, item.gauges, item.counters)
+
+			series.unanchoredSamples++
 
 			continue
 		}
@@ -1027,7 +1021,6 @@ func (s *storeState) setSeries(declarations []SeriesDeclaration) error {
 		}
 
 		if sameSeriesLayout(current, next) {
-			current.keyed = next.keyed
 			current.maxKeys = next.maxKeys
 			prepared[key] = current
 
@@ -1071,6 +1064,30 @@ func (s *storeState) setSeries(declarations []SeriesDeclaration) error {
 		s.addDropped(event.series.pluginID, func(dropped *DroppedCounts) { dropped.Events++ })
 	}
 
+	nowBootMs := s.cfg.BootNowMs()
+
+	for key, current := range s.series {
+		next := prepared[key]
+
+		if next == nil || current.layoutID != next.layoutID {
+			layoutKey := layoutVersionKey(current)
+
+			if _, tracked := s.undeclaredLayouts[layoutKey]; !tracked {
+				s.undeclaredLayouts[layoutKey] = nowBootMs
+			}
+
+			if !s.anchored && current.unanchoredSamples > 0 {
+				count := current.unanchoredSamples
+
+				s.addDropped(current.pluginID, func(dropped *DroppedCounts) { dropped.Samples += count })
+			}
+		}
+	}
+
+	for _, next := range prepared {
+		delete(s.undeclaredLayouts, layoutVersionKey(next))
+	}
+
 	s.pendingEvents = queued
 	s.series = prepared
 
@@ -1092,8 +1109,7 @@ func (s *storeState) setSeries(declarations []SeriesDeclaration) error {
 }
 
 func sameSeriesLayout(left, right *seriesState) bool {
-	return left.kind == right.kind && left.stepMs == right.stepMs && reflect.DeepEqual(left.fields, right.fields) &&
-		reflect.DeepEqual(left.eventTypes, right.eventTypes)
+	return left.layoutID == right.layoutID
 }
 
 func (s *storeState) closeWritersForSeries(pluginID, seriesID string) error {
@@ -1141,6 +1157,12 @@ func (s *storeState) deletePlugin(pluginID string) error {
 		}
 	}
 
+	for key := range s.undeclaredLayouts {
+		if strings.HasPrefix(key, pluginID+"/") {
+			delete(s.undeclaredLayouts, key)
+		}
+	}
+
 	queued := s.pendingEvents[:0]
 
 	for _, event := range s.pendingEvents {
@@ -1162,68 +1184,6 @@ func (s *storeState) deletePlugin(pluginID string) error {
 	}
 
 	delete(s.pluginDropped, pluginID)
-
-	return nil
-}
-
-func (s *storeState) deleteSeries(pluginID, seriesID string) error {
-	if !pathSafe(pluginID) || !pathSafe(seriesID) {
-		return ErrUnknownSeries
-	}
-
-	if err := s.closeWritersForSeries(pluginID, seriesID); err != nil {
-		s.markDown(s.cfg.BootNowMs())
-
-		return ErrUnavailable
-	}
-
-	key := seriesKey(pluginID, seriesID)
-
-	if series := s.series[key]; series != nil {
-		delete(s.series, key)
-	}
-
-	queued := s.pendingEvents[:0]
-
-	for _, event := range s.pendingEvents {
-		if event.series.pluginID == pluginID && event.series.id == seriesID {
-			s.addDropped(pluginID, func(dropped *DroppedCounts) { dropped.Events++ })
-
-			continue
-		}
-
-		queued = append(queued, event)
-	}
-
-	s.pendingEvents = queued
-
-	directory := filepath.Join(s.dir, pluginID, seriesID)
-
-	if err := os.RemoveAll(directory); err != nil {
-		s.markDown(s.cfg.BootNowMs())
-
-		return ErrUnavailable
-	}
-
-	if _, statErr := os.Stat(filepath.Dir(directory)); statErr == nil {
-		if err := syncDirectory(filepath.Dir(directory)); err != nil {
-			s.markDown(s.cfg.BootNowMs())
-
-			return ErrUnavailable
-		}
-	} else if !errors.Is(statErr, os.ErrNotExist) {
-		s.markDown(s.cfg.BootNowMs())
-
-		return ErrUnavailable
-	}
-
-	prefix := directory + string(os.PathSeparator)
-
-	for path := range s.eventCounts {
-		if strings.HasPrefix(path, prefix) {
-			delete(s.eventCounts, path)
-		}
-	}
 
 	return nil
 }

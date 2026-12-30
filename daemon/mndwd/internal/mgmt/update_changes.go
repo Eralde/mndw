@@ -33,7 +33,7 @@ type updateChanges struct {
 	// HistoryChanged: the update declares other history series than the installed version. It asks for no review of
 	// its own: a plugin's history only fills the space the person gave to history.
 	HistoryChanged bool `json:"historyChanged,omitempty"`
-	// HistoryReset: the update makes part of the recorded history unreadable or deletes it.
+	// HistoryReset: the new layout cannot read part of recorded history; those records may reappear if the old layout returns.
 	HistoryReset bool `json:"historyReset,omitempty"`
 }
 

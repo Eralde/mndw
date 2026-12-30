@@ -784,6 +784,15 @@ func (h *pluginsAPI) rollbackUpdate(ctrl backend.LifecycleControl, plan *updateP
 		return nil, fmt.Errorf("record rollback journal: %w", err)
 	}
 
+	previousManifest, err := manifest.Validate(previous.Manifest)
+	if err != nil {
+		return nil, fmt.Errorf("validate previous manifest: %w", err)
+	}
+
+	if err := h.configureHistory(context.Background(), plan.name, previousManifest, false); err != nil {
+		h.logger.Warn("history of the previous version could not be declared before the rollback", "plugin", plan.name, "error", err)
+	}
+
 	if err := ctrl.StopService(); err != nil {
 		return nil, fmt.Errorf("stop service before update rollback: %w", err)
 	}
@@ -804,11 +813,6 @@ func (h *pluginsAPI) rollbackUpdate(ctrl backend.LifecycleControl, plan *updateP
 		return nil, fmt.Errorf("inspect previous plugin directory: %w", err)
 	} else if _, err := os.Stat(plan.activeDir); err != nil {
 		return nil, fmt.Errorf("previous and active plugin directories are missing: %w", err)
-	}
-
-	previousManifest, err := manifest.Validate(previous.Manifest)
-	if err != nil {
-		return nil, fmt.Errorf("validate previous manifest: %w", err)
 	}
 
 	if previousManifest.Backend.Kind == manifest.BackendKindNone {

@@ -214,11 +214,11 @@ func (s *storeState) discardLegacyPendingEvents() error {
 }
 
 func (s *storeState) segmentDirectory(series *seriesState, tier agg.Tier) string {
-	return filepath.Join(s.dir, series.pluginID, series.id, tierName(tier))
+	return filepath.Join(s.dir, series.pluginID, series.id, series.layoutID, tierName(tier))
 }
 
 func (s *storeState) eventDirectory(series *seriesState) string {
-	return filepath.Join(s.dir, series.pluginID, series.id, "ev")
+	return filepath.Join(s.dir, series.pluginID, series.id, series.layoutID, "ev")
 }
 
 func (s *storeState) segmentPath(series *seriesState, tier agg.Tier, timeMs int64) (string, int64) {
@@ -325,41 +325,7 @@ func (s *storeState) writer(path string, header segment.Header) (segmentHandle, 
 				return nil, err
 			}
 
-			aside := path + ".layout-old"
-
-			for suffix := 1; ; suffix++ {
-				if _, asideStatErr := os.Stat(aside); errors.Is(asideStatErr, os.ErrNotExist) {
-					break
-				} else if asideStatErr != nil {
-					return nil, asideStatErr
-				}
-
-				aside = fmt.Sprintf("%s.layout-old.%d", path, suffix)
-			}
-
-			if err := os.Rename(path, aside); err != nil {
-				return nil, err
-			}
-
-			if count, exists := s.eventCounts[path]; exists {
-				delete(s.eventCounts, path)
-
-				s.eventCounts[aside] = count
-			}
-
-			if err := syncDirectory(filepath.Dir(path)); err != nil {
-				return nil, err
-			}
-
-			newHandle, createErr := s.cfg.segments.Create(path, header)
-
-			if createErr != nil {
-				return nil, createErr
-			}
-
-			s.writers[path] = newHandle
-
-			return newHandle, nil
+			return nil, segment.ErrInvalidHeader
 		}
 	} else if errors.Is(statErr, os.ErrNotExist) {
 		var createErr error
@@ -775,15 +741,15 @@ func (s *storeState) closeEndedWriters(nowMs int64) error {
 
 		parts := strings.Split(relative, string(os.PathSeparator))
 
-		if len(parts) < 4 {
+		if len(parts) != 5 {
 			continue
 		}
 
 		endMs := int64(0)
 
-		if tier, ok := tierFromDirectory(parts[2]); ok {
+		if tier, ok := tierFromDirectory(parts[3]); ok {
 			endMs = handle.Header().SegmentStartMS + segmentSpanMs(tier)
-		} else if parts[2] == "ev" {
+		} else if parts[3] == "ev" {
 			stamp := time.UnixMilli(handle.Header().SegmentStartMS).UTC()
 			endMs = time.Date(stamp.Year(), stamp.Month()+1, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
 		} else {

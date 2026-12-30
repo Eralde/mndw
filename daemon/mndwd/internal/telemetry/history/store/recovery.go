@@ -675,7 +675,7 @@ func (s *storeState) restoreCounterBaselinesFor(only map[*seriesState]struct{}) 
 			if header.SegmentStartMS != segmentStart(baseTier, header.SegmentStartMS) ||
 				header.StepSeconds != uint32(baseTier.StepMs()/1000) ||
 				!headersMatch(header, series.header(baseTier, header.SegmentStartMS)) {
-				// Archived layouts remain retained for queries and accounting, but cannot restore the active counter baseline.
+				// Hidden layout folders remain retained and count toward usage, but cannot restore the active counter baseline.
 				_ = handle.Close()
 
 				continue
@@ -1087,7 +1087,7 @@ func (s *storeState) rebuildEventCounts() error {
 
 		parts := strings.Split(relative, string(os.PathSeparator))
 
-		if len(parts) < 4 || parts[2] != "ev" {
+		if len(parts) != 5 || parts[3] != "ev" {
 			continue
 		}
 

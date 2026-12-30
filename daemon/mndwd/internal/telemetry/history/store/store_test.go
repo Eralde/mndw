@@ -118,6 +118,81 @@ func testConfig(t *testing.T, clock *fakeBootClock, offset *int64, declarations 
 	}
 }
 
+func declarationLayoutID(t testing.TB, declaration SeriesDeclaration) string {
+	t.Helper()
+
+	series, err := newSeriesState(declaration, UnanchoredCellBudget)
+	if err != nil {
+		t.Fatalf("create test series state: %v", err)
+	}
+
+	return series.layoutID
+}
+
+func testGaugeLayoutID(t testing.TB, pluginID, seriesID string, keyed bool) string {
+	t.Helper()
+
+	declaration := gaugeDeclaration(pluginID)
+	declaration.Series.ID = seriesID
+	declaration.Series.Keyed = keyed
+	declaration.Series.MaxKeys = 3
+
+	return declarationLayoutID(t, declaration)
+}
+
+func TestHistoryLayoutIDUsesOrderedLayoutAndIgnoresMaxKeys(t *testing.T) {
+	base := gaugeDeclaration("probe")
+	baseID := declarationLayoutID(t, base)
+	changedMaxKeys := base
+	changedMaxKeys.Series.MaxKeys = 128
+
+	if declarationLayoutID(t, changedMaxKeys) != baseID {
+		t.Fatal("maxKeys changed the layout ID")
+	}
+
+	variants := []SeriesDeclaration{
+		func() SeriesDeclaration {
+			value := base
+			value.Series.Keyed = true
+
+			return value
+		}(),
+		func() SeriesDeclaration {
+			value := base
+			value.Series.Step = "5m"
+
+			return value
+		}(),
+		func() SeriesDeclaration {
+			value := base
+			value.Series.Fields = []manifest.HistoryField{base.Series.Fields[1], base.Series.Fields[0]}
+
+			return value
+		}(),
+		func() SeriesDeclaration {
+			value := base
+			value.Series.Fields = append([]manifest.HistoryField(nil), base.Series.Fields...)
+			value.Series.Fields[0].Unit = "bytes"
+
+			return value
+		}(),
+	}
+
+	for index, variant := range variants {
+		if variantID := declarationLayoutID(t, variant); variantID == baseID {
+			t.Errorf("layout variant %d kept ID %q", index, variantID)
+		}
+	}
+
+	events := eventDeclaration("probe")
+	reversedEvents := events
+	reversedEvents.Series.Types = []string{"up", "down"}
+
+	if declarationLayoutID(t, reversedEvents) == declarationLayoutID(t, events) {
+		t.Fatal("event type order did not change the layout ID")
+	}
+}
+
 func openTestStore(t *testing.T, config Config) *Store {
 	t.Helper()
 
@@ -168,13 +243,13 @@ func TestFlushBatchingAndEventDeadline(t *testing.T) {
 		t.Fatalf("Status() before sample flush error = %v", err)
 	}
 
-	eventPath := filepath.Join(config.Dir, "history", "probe", "outages", "ev", "202701.seg")
+	eventPath := filepath.Join(config.Dir, "history", "probe", "outages", declarationLayoutID(t, eventDeclaration("probe")), "ev", "202701.seg")
 
 	if _, err := os.Stat(eventPath); err != nil {
 		t.Fatalf("event segment missing at 9 seconds: %v", err)
 	}
 
-	if _, err := os.Stat(filepath.Join(config.Dir, "history", "probe", "health", "t0")); !errors.Is(err, os.ErrNotExist) {
+	if _, err := os.Stat(filepath.Join(config.Dir, "history", "probe", "health", testGaugeLayoutID(t, "probe", "health", false), "t0")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("sample tier directory exists before 15-minute flush: %v", err)
 	}
 
@@ -585,7 +660,7 @@ func TestLastUsesNewestSegmentTimeWithOutOfOrderRowsAndNull(t *testing.T) {
 		},
 	}
 
-	writeGaugeTestSegment(t, config.Dir, "probe", "health", agg.Tier0, segmentStartMs,
+	writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, gaugeDeclaration("probe")), agg.Tier0, segmentStartMs,
 		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
 		segment.Block{Rows: rows},
 	)
@@ -615,7 +690,7 @@ func TestLastSameBucketLaterSegmentAndPendingPartsWin(t *testing.T) {
 	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
 	segmentStartMs := segmentStart(agg.Tier0, baseMs)
 
-	writeGaugeTestSegment(t, config.Dir, "probe", "health", agg.Tier0, segmentStartMs,
+	writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, gaugeDeclaration("probe")), agg.Tier0, segmentStartMs,
 		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}},
 		segment.Block{Rows: []segment.Row{{
 			Seconds: uint32((baseMs - segmentStartMs) / 1000),
@@ -807,7 +882,7 @@ func TestTemporarySegmentFilesAreRemovedAtOpen(t *testing.T) {
 
 	offset := int64(0)
 	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
-	tmp := filepath.Join(config.Dir, "history", "probe", "health", "t0", "20270101T00.seg.tmp")
+	tmp := filepath.Join(config.Dir, "history", "probe", "health", testGaugeLayoutID(t, "probe", "health", false), "t0", "20270101T00.seg.tmp")
 
 	if err := os.MkdirAll(filepath.Dir(tmp), 0o755); err != nil {
 		t.Fatal(err)
@@ -834,7 +909,7 @@ func TestDamagedHeaderMovesAsideAndStaysCounted(t *testing.T) {
 	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
 	start := segmentStart(agg.Tier0, nowMs)
 	name := time.UnixMilli(start).UTC().Format("20060102T15") + ".seg"
-	path := filepath.Join(config.Dir, "history", "probe", "health", "t0", name)
+	path := filepath.Join(config.Dir, "history", "probe", "health", testGaugeLayoutID(t, "probe", "health", false), "t0", name)
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -864,7 +939,7 @@ func TestUpperWatermarkResetsAfterRetention(t *testing.T) {
 	config := testConfig(t, clock, &offset, gaugeDeclaration("probe"))
 	store := openTestStore(t, config)
 
-	retainedPath := filepath.Join(config.Dir, "history", "probe", "health", "t1", "20270104.seg")
+	retainedPath := filepath.Join(config.Dir, "history", "probe", "health", declarationLayoutID(t, gaugeDeclaration("probe")), "t1", "20270104.seg")
 
 	writeSizedFile(t, retainedPath, 1)
 
@@ -1098,7 +1173,7 @@ func TestRetentionByTier(t *testing.T) {
 	kept = append(kept, seedEventSegment(t, config.Dir, newMonth))
 
 	_ = openTestStore(t, config)
-	paths, err := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "*", "*", "*.seg"))
+	paths, err := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "*", "*", "*", "*.seg"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1152,7 +1227,7 @@ func TestUnanchoredOpenDoesNotExpireInsideRetention(t *testing.T) {
 				seedEventSegment(t, config.Dir, nowMs-75*day)
 			}
 
-			before, err := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "*", "*", "*.seg"))
+			before, err := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "*", "*", "*", "*.seg"))
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -1219,6 +1294,71 @@ func TestEventRetentionCapsKeptRowsPerSeries(t *testing.T) {
 	if result.Events[len(result.Events)-1].TimeMs != newStart+9_001 {
 		t.Fatalf("oldest returned current-month event = %d, want newest-1000 boundary %d", result.Events[len(result.Events)-1].TimeMs, newStart+9_001)
 	}
+}
+
+func TestEventLimitIsScopedToLayout(t *testing.T) {
+	base := time.Date(2027, time.January, 20, 12, 0, 0, 0, time.UTC)
+
+	t.Run("failed update preserves both prior months", func(t *testing.T) {
+		clock := &fakeBootClock{}
+
+		clock.Set(base.UnixMilli())
+
+		offset := int64(0)
+		old := eventDeclaration("probe")
+		next := old
+		next.Series.Types = []string{"down", "up", "kick"}
+		config := testConfig(t, clock, &offset, old)
+		november := seedEventLayoutSegmentRows(t, config.Dir, old, base.AddDate(0, -2, 0).UnixMilli(), 5_000)
+		december := seedEventLayoutSegmentRows(t, config.Dir, old, base.AddDate(0, -1, 0).UnixMilli(), 5_000)
+		dataStore := openTestStore(t, config)
+		ctx := context.Background()
+
+		if err := dataStore.SetSeries(ctx, []SeriesDeclaration{next}); err != nil {
+			t.Fatalf("declare new event layout: %v", err)
+		}
+
+		if err := dataStore.EnqueueEvents(ctx, "probe", "outages", []Event{{Type: "kick"}}); err != nil {
+			t.Fatalf("enqueue new-layout event: %v", err)
+		}
+
+		clock.Set(clock.Now() + 10_000)
+
+		if _, err := dataStore.Status(ctx); err != nil {
+			t.Fatalf("flush new-layout event: %v", err)
+		}
+
+		if err := dataStore.SetSeries(ctx, []SeriesDeclaration{old}); err != nil {
+			t.Fatalf("restore prior event layout: %v", err)
+		}
+
+		for _, path := range []string{november, december} {
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("prior event segment %s after rollback: %v", path, err)
+			}
+		}
+	})
+
+	t.Run("hidden layout does not evict the declared layout", func(t *testing.T) {
+		clock := &fakeBootClock{}
+
+		clock.Set(base.UnixMilli())
+
+		offset := int64(0)
+		declared := eventDeclaration("probe")
+		hidden := declared
+		hidden.Series.Types = []string{"down", "up", "kick"}
+		config := testConfig(t, clock, &offset, declared)
+		declaredPath := seedEventLayoutSegmentRows(t, config.Dir, declared, base.AddDate(0, -2, 0).UnixMilli(), 6_000)
+		hiddenPath := seedEventLayoutSegmentRows(t, config.Dir, hidden, base.AddDate(0, -1, 0).UnixMilli(), 6_000)
+		_ = openTestStore(t, config)
+
+		for _, path := range []string{declaredPath, hiddenPath} {
+			if _, err := os.Stat(path); err != nil {
+				t.Errorf("layout event segment %s after open: %v", path, err)
+			}
+		}
+	})
 }
 
 func TestCurrentEventMonthCapProtectsQuietPluginHistory(t *testing.T) {
@@ -1339,6 +1479,34 @@ func TestEvictionPriorityAndFairShare(t *testing.T) {
 		}
 	})
 
+	t.Run("undeclared layout waits an hour before priority eviction", func(t *testing.T) {
+		nowMs := time.Date(2027, time.January, 15, 12, 0, 0, 0, time.UTC).UnixMilli()
+		bootNowMs := int64(10 * time.Hour / time.Millisecond)
+		state := &storeState{limitBytes: DefaultLimitBytes, cfg: Config{BootNowMs: func() int64 { return bootNowMs }}}
+		oldEventStart := time.Date(2027, time.January, 1, 0, 0, 0, 0, time.UTC).UnixMilli()
+		oldLayout := fileCandidate{
+			path: "old-layout-events", pluginID: "probe", seriesID: "outages", layoutID: "old", events: true,
+			oldLayout: true, replaced: true, undeclaredAtBootMs: bootNowMs, startMs: oldEventStart, sizeBytes: 1,
+		}
+		ordinary := fileCandidate{
+			path: "ordinary-tier-zero", pluginID: "probe", seriesID: "health", tier: agg.Tier0,
+			startMs: nowMs - int64(8*time.Hour/time.Millisecond) - segmentSpanMs(agg.Tier0), sizeBytes: 1,
+		}
+
+		selected, ok := state.nextEviction([]fileCandidate{oldLayout, ordinary}, nowMs)
+
+		if !ok || selected.path != ordinary.path {
+			t.Fatalf("eviction before grace = %+v, %v; want ordinary file", selected, ok)
+		}
+
+		bootNowMs += int64(time.Hour / time.Millisecond)
+		selected, ok = state.nextEviction([]fileCandidate{ordinary, oldLayout}, nowMs)
+
+		if !ok || selected.path != oldLayout.path {
+			t.Fatalf("eviction after grace = %+v, %v; want old layout", selected, ok)
+		}
+	})
+
 	t.Run("damaged files are dropped before detailed rows", func(t *testing.T) {
 		clock := &fakeBootClock{}
 
@@ -1348,10 +1516,10 @@ func TestEvictionPriorityAndFairShare(t *testing.T) {
 		config := testConfig(t, clock, &offset)
 		store := openTestStore(t, config)
 
-		damaged := filepath.Join(config.Dir, "history", "probe", "large", "t1", "20260101.seg.damaged")
+		damaged := filepath.Join(config.Dir, "history", "probe", "large", "k0-0123456789abcdef0123456789abcdef", "t1", "20260101.seg.damaged")
 		fineStart := segmentStart(agg.Tier0, clock.Now())
 		fineName := time.UnixMilli(fineStart).UTC().Format("20060102T15") + ".seg"
-		fine := filepath.Join(config.Dir, "history", "probe", "small", "t0", fineName)
+		fine := filepath.Join(config.Dir, "history", "probe", "small", "k0-0123456789abcdef0123456789abcdef", "t0", fineName)
 
 		writeSizedFile(t, damaged, 1536<<10)
 		writeSizedFile(t, fine, 3<<20)
@@ -1379,8 +1547,8 @@ func TestEvictionPriorityAndFairShare(t *testing.T) {
 		config := testConfig(t, clock, &offset)
 		store := openTestStore(t, config)
 
-		large := filepath.Join(config.Dir, "history", "plugin-z", "series", "t1", "20260201.seg.damaged")
-		small := filepath.Join(config.Dir, "history", "plugin-a", "series", "t1", "20260101.seg.damaged")
+		large := filepath.Join(config.Dir, "history", "plugin-z", "series", "k0-0123456789abcdef0123456789abcdef", "t1", "20260201.seg.damaged")
+		small := filepath.Join(config.Dir, "history", "plugin-a", "series", "k0-0123456789abcdef0123456789abcdef", "t1", "20260101.seg.damaged")
 
 		writeSizedFile(t, large, 3<<20)
 		writeSizedFile(t, small, 1536<<10)
@@ -1399,6 +1567,24 @@ func TestEvictionPriorityAndFairShare(t *testing.T) {
 			t.Fatalf("under-share plugin file was removed first: %v", err)
 		}
 	})
+}
+
+func TestParseCandidateRequiresPluginSeriesLayoutTierAndFile(t *testing.T) {
+	root := t.TempDir()
+	valid := filepath.Join(root, "probe", "health", "k0-0123456789abcdef0123456789abcdef", "t0", "20270104T12.seg")
+
+	if candidate, ok := parseCandidate(root, valid, 123); !ok || candidate.layoutID != "k0-0123456789abcdef0123456789abcdef" {
+		t.Fatalf("parse valid layout path = %+v, %v; want candidate", candidate, ok)
+	}
+
+	for _, invalid := range []string{
+		filepath.Join(root, "probe", "health", "t0", "20270104T12.seg"),
+		filepath.Join(root, "probe", "health", "k0-0123456789abcdef0123456789abcdef", "t0", "nested", "20270104T12.seg"),
+	} {
+		if candidate, ok := parseCandidate(root, invalid, 123); ok {
+			t.Errorf("parse invalid layout path %s = %+v, true; want ignored", invalid, candidate)
+		}
+	}
 }
 
 func TestFreeSpaceGuard(t *testing.T) {
@@ -2412,7 +2598,7 @@ func TestProbeRevBlockedWeekThenNextWeek(t *testing.T) {
 	config := testConfig(t, clock, &offset, counterDeclaration(false))
 	weekStart := segmentStart(agg.Tier2, baseMs)
 	path, _ := (&storeState{dir: filepath.Join(config.Dir, "history")}).segmentPath(
-		&seriesState{pluginID: "probe", id: "traffic"}, agg.Tier2, weekStart,
+		&seriesState{pluginID: "probe", id: "traffic", layoutID: declarationLayoutID(t, counterDeclaration(false))}, agg.Tier2, weekStart,
 	)
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -2571,7 +2757,7 @@ func TestOpenRepairReadsOnlyLowerTierAfterNewestUpperRow(t *testing.T) {
 
 	for age := 34; age >= 0; age-- {
 		dayStart := time.Date(2027, time.January, 15, 0, 0, 0, 0, time.UTC).AddDate(0, 0, -age).UnixMilli()
-		path := filepath.Join(config.Dir, "history", "probe", "health", "t1", time.UnixMilli(dayStart).UTC().Format("20060102")+".seg")
+		path := filepath.Join(config.Dir, "history", "probe", "health", declarationLayoutID(t, declaration), "t1", time.UnixMilli(dayStart).UTC().Format("20060102")+".seg")
 
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
@@ -2612,7 +2798,13 @@ func TestOpenRepairReadsOnlyLowerTierAfterNewestUpperRow(t *testing.T) {
 		}
 	}
 
-	seedGaugeSegment(t, config.Dir, "probe", "health", agg.Tier2, now-2*time.Hour.Milliseconds())
+	upperStart := segmentStart(agg.Tier2, now-2*time.Hour.Milliseconds())
+
+	writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, declaration), agg.Tier2, upperStart,
+		[]segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}, segment.Block{Rows: []segment.Row{{
+			Seconds: uint32((agg.BucketStart(now-2*time.Hour.Milliseconds(), agg.Tier2.StepMs()) - upperStart) / 1000),
+			Gauge:   []segment.GaugeValue{{Average: 1, Minimum: 1, Maximum: 1, Last: 1, Count: 1}, {Average: 2, Minimum: 2, Maximum: 2, Last: 2, Count: 1}},
+		}}})
 
 	store := openTestStore(t, config)
 
@@ -2752,7 +2944,7 @@ func TestUpperTierWritesOneRowPerKeyPerHour(t *testing.T) {
 		}
 	}
 
-	paths, globErr := filepath.Glob(filepath.Join(config.Dir, "history", "traffic", "clients", "t2", "*.seg"))
+	paths, globErr := filepath.Glob(filepath.Join(config.Dir, "history", "traffic", "clients", declarationLayoutID(t, declaration), "t2", "*.seg"))
 
 	if globErr != nil || len(paths) != 1 {
 		t.Fatalf("T2 segment paths = %v, %v, want one", paths, globErr)
@@ -2929,7 +3121,7 @@ func TestSetSeriesMaxKeysUpdatePreservesUnanchoredRows(t *testing.T) {
 	}
 }
 
-func TestLayoutChangeKeepsOldFileAndOtherSeriesRunning(t *testing.T) {
+func TestLayoutChangeUsesSeparateFoldersAndOtherSeriesKeepsRunning(t *testing.T) {
 	baseMs := time.Date(2027, time.January, 4, 12, 0, 0, 0, time.UTC).UnixMilli()
 	clock := &fakeBootClock{}
 
@@ -2955,7 +3147,7 @@ func TestLayoutChangeKeepsOldFileAndOtherSeriesRunning(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	oldPaths, globErr := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "health", "t0", "*.seg"))
+	oldPaths, globErr := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "health", declarationLayoutID(t, oldProbe), "t0", "*.seg"))
 
 	if globErr != nil || len(oldPaths) != 1 {
 		t.Fatalf("old layout files = %v, %v, want one", oldPaths, globErr)
@@ -2963,6 +3155,7 @@ func TestLayoutChangeKeepsOldFileAndOtherSeriesRunning(t *testing.T) {
 
 	newProbe := oldProbe
 	newProbe.Series.Fields = append(newProbe.Series.Fields, manifest.HistoryField{Name: "loss", Unit: "ratio"})
+	newLayoutID := declarationLayoutID(t, newProbe)
 
 	if err := store.SetSeries(context.Background(), []SeriesDeclaration{newProbe, other}); err != nil {
 		t.Fatalf("SetSeries() layout update error = %v", err)
@@ -2982,9 +3175,13 @@ func TestLayoutChangeKeepsOldFileAndOtherSeriesRunning(t *testing.T) {
 		t.Fatalf("flush after layout update error = %v", err)
 	}
 
-	archived, err := filepath.Glob(oldPaths[0] + ".layout-old*")
-	if err != nil || len(archived) != 1 {
-		t.Fatalf("archived old layout files = %v, %v, want one preserved file", archived, err)
+	newPaths, err := filepath.Glob(filepath.Join(config.Dir, "history", "probe", "health", newLayoutID, "t0", "*.seg"))
+	if err != nil || len(newPaths) != 1 {
+		t.Fatalf("new layout files = %v, %v, want one separate file", newPaths, err)
+	}
+
+	if _, statErr := os.Stat(oldPaths[0]); statErr != nil {
+		t.Fatalf("old layout file moved during update: %v", statErr)
 	}
 
 	probeRows, err := store.Query(context.Background(), "probe", "health", QueryOptions{FromMs: baseMs, ToMs: baseMs + agg.Step1h, StepMs: agg.Step1m})
@@ -2997,9 +3194,521 @@ func TestLayoutChangeKeepsOldFileAndOtherSeriesRunning(t *testing.T) {
 		t.Fatalf("other rows = %+v, %v, want both rows", otherRows.Rows, err)
 	}
 
+	if setErr := store.SetSeries(context.Background(), []SeriesDeclaration{oldProbe, other}); setErr != nil {
+		t.Fatalf("SetSeries() rollback layout error = %v", setErr)
+	}
+
+	rolledBackRows, err := store.Query(context.Background(), "probe", "health", QueryOptions{FromMs: baseMs, ToMs: baseMs + agg.Step1h, StepMs: agg.Step1m})
+	if err != nil || len(rolledBackRows.Rows) != 1 || rolledBackRows.Rows[0].Gauge[0].Last != 1 {
+		t.Fatalf("rolled-back probe rows = %+v, %v, want old layout row", rolledBackRows.Rows, err)
+	}
+
 	status, err := store.PluginStatus(context.Background(), "probe")
-	if err != nil || status.UsedBytes == 0 {
-		t.Fatalf("PluginStatus(probe) = %+v, %v, want counted retained files", status, err)
+	var expectedUsed int64
+	pluginRoot := filepath.Join(config.Dir, "history", "probe")
+
+	if walkErr := filepath.Walk(pluginRoot, func(path string, info os.FileInfo, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+
+		if !info.IsDir() {
+			expectedUsed += info.Size()
+		}
+
+		return nil
+	}); walkErr != nil {
+		t.Fatalf("walk retained probe history: %v", walkErr)
+	}
+
+	if err != nil || status.UsedBytes != expectedUsed || expectedUsed == 0 {
+		t.Fatalf("PluginStatus(probe) = %+v, %v, want all retained layout bytes %d", status, err, expectedUsed)
+	}
+}
+
+func TestRollbackRetainsOldLayoutUnderSpacePressureBeforeGrace(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 4, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs)
+
+	offset := int64(0)
+	oldProbe := gaugeDeclaration("probe")
+	other := gaugeDeclaration("other")
+	config := testConfig(t, clock, &offset, oldProbe, other)
+	freeChecks := 0
+	forcePressure := false
+	config.StatFreeBytes = func(string) (uint64, error) {
+		if !forcePressure {
+			return 1 << 30, nil
+		}
+
+		freeChecks++
+
+		if freeChecks == 1 {
+			return 0, nil
+		}
+
+		return 1 << 30, nil
+	}
+
+	oldTime := baseMs - 8*time.Hour.Milliseconds()
+	oldStart := segmentStart(agg.Tier0, oldTime)
+	oldRowTime := agg.BucketStart(oldTime, agg.Step1m)
+	fields := []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}
+	oldPath := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, oldProbe), agg.Tier0, oldStart,
+		fields, segment.Block{Rows: []segment.Row{{
+			Seconds: uint32((oldRowTime - oldStart) / 1000),
+			Gauge:   []segment.GaugeValue{{Average: 1, Minimum: 1, Maximum: 1, Last: 1, Count: 1}, {Average: 10, Minimum: 10, Maximum: 10, Last: 10, Count: 1}},
+		}}})
+	ordinaryTime := baseMs - 16*time.Hour.Milliseconds()
+	ordinaryStart := segmentStart(agg.Tier0, ordinaryTime)
+	ordinaryRowTime := agg.BucketStart(ordinaryTime, agg.Step1m)
+	ordinaryPath := writeGaugeTestSegment(t, config.Dir, "other", "health", declarationLayoutID(t, other), agg.Tier0, ordinaryStart,
+		fields, segment.Block{Rows: []segment.Row{{
+			Seconds: uint32((ordinaryRowTime - ordinaryStart) / 1000),
+			Gauge:   []segment.GaugeValue{{Average: 2, Minimum: 2, Maximum: 2, Last: 2, Count: 1}, {Average: 20, Minimum: 20, Maximum: 20, Last: 20, Count: 1}},
+		}}})
+
+	dataStore := openTestStore(t, config)
+	newProbe := oldProbe
+	newProbe.Series.Step = "5m"
+
+	if err := dataStore.SetSeries(context.Background(), []SeriesDeclaration{newProbe, other}); err != nil {
+		t.Fatalf("declare candidate layout: %v", err)
+	}
+
+	clock.Set(baseMs + 5*time.Minute.Milliseconds())
+
+	forcePressure = true
+	freeChecks = 0
+
+	if err := dataStore.SetLimit(context.Background(), DefaultLimitBytes); err != nil {
+		t.Fatalf("apply full-history free-space pressure: %v", err)
+	}
+
+	if _, err := os.Stat(ordinaryPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ordinary older segment after pressure = %v, want evicted first", err)
+	}
+
+	if _, err := os.Stat(oldPath); err != nil {
+		t.Fatalf("undeclared layout after five minutes of pressure = %v, want retained", err)
+	}
+
+	if err := dataStore.SetSeries(context.Background(), []SeriesDeclaration{oldProbe, other}); err != nil {
+		t.Fatalf("restore old layout after failed update: %v", err)
+	}
+
+	result, err := dataStore.Query(context.Background(), "probe", "health", QueryOptions{
+		FromMs: oldTime - agg.Step1m, ToMs: oldTime + agg.Step1h, StepMs: agg.Step1m,
+	})
+	if err != nil || len(result.Rows) != 1 || result.Rows[0].Gauge[0].Last != 1 {
+		t.Fatalf("old layout rows after short failed update = %+v, %v; want original record", result.Rows, err)
+	}
+}
+
+func TestLayoutChangeWriteFailureDoesNotAgeOldLayout(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 20, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs - 10*24*time.Hour.Milliseconds())
+
+	offset := int64(0)
+	old := gaugeDeclaration("probe")
+	other := gaugeDeclaration("other")
+	config := testConfig(t, clock, &offset, old, other)
+	factory := &failAppendFactory{inner: osSegmentFactory{}}
+	config.segments = factory
+	pressure := 0
+	config.StatFreeBytes = func(string) (uint64, error) {
+		if pressure > 0 {
+			pressure--
+
+			return 0, nil
+		}
+
+		return 1 << 30, nil
+	}
+	dataStore := openTestStore(t, config)
+	fields := []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}
+	oldPath := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, old), agg.Tier0,
+		segmentStart(agg.Tier0, baseMs-8*time.Hour.Milliseconds()), fields)
+	otherPath := writeGaugeTestSegment(t, config.Dir, "other", "health", declarationLayoutID(t, other), agg.Tier0,
+		segmentStart(agg.Tier0, baseMs-16*time.Hour.Milliseconds()), fields)
+	next := old
+	next.Series.Step = "5m"
+	ctx := context.Background()
+
+	clock.Set(baseMs)
+
+	if err := dataStore.SetSeries(ctx, []SeriesDeclaration{next, other}); err != nil {
+		t.Fatalf("declare candidate layout: %v", err)
+	}
+
+	if err := enqueueSamples(dataStore, "probe", "health", []Sample{{Values: map[string]float64{"up": 1, "rtt": 1}}}); err != nil {
+		t.Fatalf("enqueue candidate sample: %v", err)
+	}
+
+	clock.Set(baseMs + time.Minute.Milliseconds())
+	factory.fail.Store(true)
+
+	if err := dataStore.SetSeries(ctx, []SeriesDeclaration{old, other}); !errors.Is(err, ErrUnavailable) {
+		t.Fatalf("rollback with failed flush = %v, want unavailable", err)
+	}
+
+	factory.fail.Store(false)
+
+	pressure = 1
+
+	clock.Set(baseMs + 3*time.Minute.Milliseconds())
+
+	if _, err := dataStore.Status(ctx); err != nil {
+		t.Fatalf("status after store retry: %v", err)
+	}
+
+	if _, err := os.Stat(otherPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ordinary older segment after pressure = %v, want evicted first", err)
+	}
+
+	if _, err := os.Stat(oldPath); err != nil {
+		t.Fatalf("old layout after failed flush and rollback window = %v, want retained", err)
+	}
+}
+
+func TestUndeclaredSeriesUsesOrdinaryEvictionRank(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 20, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs)
+
+	offset := int64(0)
+	other := gaugeDeclaration("other")
+	config := testConfig(t, clock, &offset, other)
+	pressure := 0
+	config.StatFreeBytes = func(string) (uint64, error) {
+		if pressure > 0 {
+			pressure--
+
+			return 0, nil
+		}
+
+		return 1 << 30, nil
+	}
+	fields := []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}
+	undeclared := gaugeDeclaration("probe")
+	undeclaredPath := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, undeclared), agg.Tier2,
+		segmentStart(agg.Tier2, baseMs), fields)
+	ordinaryPath := writeGaugeTestSegment(t, config.Dir, "other", "health", declarationLayoutID(t, other), agg.Tier0,
+		segmentStart(agg.Tier0, baseMs-20*time.Hour.Milliseconds()), fields)
+	dataStore := openTestStore(t, config)
+
+	clock.Set(baseMs + 61*time.Minute.Milliseconds())
+
+	pressure = 1
+
+	if err := dataStore.SetLimit(context.Background(), DefaultLimitBytes); err != nil {
+		t.Fatalf("apply free-space pressure: %v", err)
+	}
+
+	if _, err := os.Stat(ordinaryPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("ordinary older segment after pressure = %v, want evicted first", err)
+	}
+
+	if _, err := os.Stat(undeclaredPath); err != nil {
+		t.Fatalf("undeclared plugin segment after pressure = %v, want ordinary rank", err)
+	}
+}
+
+func TestHiddenLayoutOnOpenEvictsBeforeDeclaredLayout(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 20, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs)
+
+	offset := int64(0)
+	declared := gaugeDeclaration("probe")
+	hidden := declared
+	hidden.Series.Fields = []manifest.HistoryField{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "s"}}
+	config := testConfig(t, clock, &offset, declared)
+	pressure := 0
+	config.StatFreeBytes = func(string) (uint64, error) {
+		if pressure > 0 {
+			pressure--
+
+			return 0, nil
+		}
+
+		return 1 << 30, nil
+	}
+
+	type layoutFile struct {
+		path   string
+		hidden bool
+	}
+
+	files := make([]layoutFile, 0, 10)
+
+	for _, declaration := range []struct {
+		value  SeriesDeclaration
+		hidden bool
+	}{{declared, false}, {hidden, true}} {
+		fields := []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: declaration.value.Series.Fields[1].Unit}}
+
+		for _, segmentCase := range []struct {
+			tier agg.Tier
+			back time.Duration
+		}{{agg.Tier0, 0}, {agg.Tier0, 8 * time.Hour}, {agg.Tier1, 48 * time.Hour}, {agg.Tier2, 21 * 24 * time.Hour}, {agg.Tier2, 0}} {
+			path := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, declaration.value),
+				segmentCase.tier, segmentStart(segmentCase.tier, baseMs-segmentCase.back.Milliseconds()), fields)
+			files = append(files, layoutFile{path: path, hidden: declaration.hidden})
+		}
+	}
+
+	dataStore := openTestStore(t, config)
+	ctx := context.Background()
+
+	for range len(files) / 2 {
+		pressure = 1
+
+		if err := dataStore.SetLimit(ctx, DefaultLimitBytes); err != nil {
+			t.Fatalf("apply full-history pressure: %v", err)
+		}
+	}
+
+	var hiddenGone int
+	var declaredGone int
+
+	for _, file := range files {
+		if _, err := os.Stat(file.path); errors.Is(err, os.ErrNotExist) {
+			if file.hidden {
+				hiddenGone++
+			} else {
+				declaredGone++
+			}
+		}
+	}
+
+	if hiddenGone != 5 || declaredGone != 0 {
+		t.Fatalf("evicted after restart: hidden=%d declared=%d; want all 5 hidden files before any declared file", hiddenGone, declaredGone)
+	}
+}
+
+func TestExpiredHiddenLayoutFoldersAreRemoved(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 20, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs)
+
+	offset := int64(0)
+	old := gaugeDeclaration("probe")
+	config := testConfig(t, clock, &offset, old)
+	oldID := declarationLayoutID(t, old)
+	fields := []segment.Field{{Name: "up", Unit: "ratio"}, {Name: "rtt", Unit: "ms"}}
+
+	writeGaugeTestSegment(t, config.Dir, "probe", "health", oldID, agg.Tier0,
+		segmentStart(agg.Tier0, baseMs-47*time.Hour.Milliseconds()), fields)
+	writeGaugeTestSegment(t, config.Dir, "probe", "health", oldID, agg.Tier1,
+		segmentStart(agg.Tier1, baseMs-24*time.Hour.Milliseconds()), fields)
+
+	dataStore := openTestStore(t, config)
+	next := old
+	next.Series.Fields = []manifest.HistoryField{{Name: "up", Unit: "ratio"}}
+
+	if err := dataStore.SetSeries(context.Background(), []SeriesDeclaration{next}); err != nil {
+		t.Fatalf("change layout: %v", err)
+	}
+
+	clock.Set(baseMs + 200*24*time.Hour.Milliseconds())
+
+	if err := dataStore.SetLimit(context.Background(), DefaultLimitBytes); err != nil {
+		t.Fatalf("apply expired-history retention: %v", err)
+	}
+
+	oldDirectory := filepath.Join(config.Dir, "history", "probe", "health", oldID)
+
+	if _, err := os.Stat(oldDirectory); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired empty layout directory = %v, want removed", err)
+	}
+}
+
+func TestHistoryLayoutIDValuesAreStable(t *testing.T) {
+	if got := declarationLayoutID(t, gaugeDeclaration("probe")); got != "k0-3279afecaf8e08830ac05f9fb68de5f6" {
+		t.Fatalf("gauge layout ID = %q, want stable folder name", got)
+	}
+
+	if got := declarationLayoutID(t, eventDeclaration("probe")); got != "k0-5d9649540e9ff8e8b84d47aea58226f3" {
+		t.Fatalf("event layout ID = %q, want stable folder name", got)
+	}
+}
+
+func TestReturningCounterLayoutRestoresItsOwnBaseline(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 4, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs + 5*time.Minute.Milliseconds())
+
+	offset := int64(0)
+	oldLayout := counterDeclaration(false)
+	config := testConfig(t, clock, &offset, oldLayout)
+	dataStore := openTestStore(t, config)
+
+	for _, totals := range []struct{ rx, tx uint64 }{{100, 200}, {120, 240}} {
+		if err := enqueueSamples(dataStore, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": totals.rx, "tx": totals.tx}}}); err != nil {
+			t.Fatalf("enqueue old-layout counters %+v: %v", totals, err)
+		}
+
+		clock.Set(clock.Now() + 5*time.Minute.Milliseconds())
+	}
+
+	newLayout := oldLayout
+	newLayout.Series.Fields = append([]manifest.HistoryField(nil), oldLayout.Series.Fields...)
+	newLayout.Series.Fields[0].Unit = "packets"
+
+	if err := dataStore.SetSeries(context.Background(), []SeriesDeclaration{newLayout}); err != nil {
+		t.Fatalf("change counter layout: %v", err)
+	}
+
+	clock.Set(baseMs + 30*time.Minute.Milliseconds())
+
+	if err := enqueueSamples(dataStore, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 500, "tx": 900}}}); err != nil {
+		t.Fatalf("enqueue new-layout counter: %v", err)
+	}
+
+	clock.Set(baseMs + 3*time.Hour.Milliseconds())
+
+	if err := dataStore.SetSeries(context.Background(), []SeriesDeclaration{oldLayout}); err != nil {
+		t.Fatalf("return to old counter layout: %v", err)
+	}
+
+	if err := enqueueSamples(dataStore, "probe", "traffic", []Sample{{Counters: map[string]uint64{"rx": 170, "tx": 340}}}); err != nil {
+		t.Fatalf("enqueue returned-layout counter: %v", err)
+	}
+
+	clock.Set(baseMs + 3*time.Hour.Milliseconds() + 15*time.Minute.Milliseconds())
+
+	if _, err := dataStore.Status(context.Background()); err != nil {
+		t.Fatalf("flush returned-layout counter: %v", err)
+	}
+
+	base, upper := counterTierTotals(t, dataStore, baseMs, baseMs+4*time.Hour.Milliseconds(), agg.Step5m, agg.Step1h)
+
+	if base != 70 || upper != 70 {
+		t.Fatalf("returned counter layout totals = T1 %d, T2 %d; want old-layout delta 70", base, upper)
+	}
+}
+
+func TestWriterRefusesHeaderMismatchInsideLayoutFolder(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 4, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(baseMs)
+
+	offset := int64(0)
+	declaration := gaugeDeclaration("probe")
+	config := testConfig(t, clock, &offset, declaration)
+	dataStore := openTestStore(t, config)
+	path := writeGaugeTestSegment(t, config.Dir, "probe", "health", declarationLayoutID(t, declaration), agg.Tier0,
+		segmentStart(agg.Tier0, baseMs), []segment.Field{{Name: "up", Unit: "ratio"}})
+
+	_, err := dataStore.call(context.Background(), func(state *storeState) (any, error) {
+		return nil, func() error {
+			_, writerErr := state.writer(path, segment.Header{
+				Kind: segment.KindGauge, StepSeconds: uint32(agg.Step1m / 1000), SegmentStartMS: segmentStart(agg.Tier0, baseMs),
+				PluginID: "probe", SeriesID: "health", Fields: []segment.Field{{Name: "up", Unit: "bytes"}},
+			})
+
+			return writerErr
+		}()
+	})
+	if !errors.Is(err, segment.ErrInvalidHeader) {
+		t.Fatalf("writer with colliding layout ID error = %v, want invalid header", err)
+	}
+
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("original segment after header mismatch = %v", err)
+	}
+
+	if archived, globErr := filepath.Glob(path + ".layout-old*"); globErr != nil || len(archived) != 0 {
+		t.Fatalf("same-folder archived files = %v, %v; want none", archived, globErr)
+	}
+}
+
+func TestUnanchoredLayoutChangeCountsDroppedSamples(t *testing.T) {
+	clock := &fakeBootClock{}
+
+	clock.Set(600_000)
+
+	oldProbe := gaugeDeclaration("probe")
+	config := testConfig(t, clock, nil, oldProbe)
+	dataStore := openTestStore(t, config)
+
+	if err := enqueueSamples(dataStore, "probe", "health", []Sample{{Values: map[string]float64{"up": 1, "rtt": 10}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	newProbe := oldProbe
+	newProbe.Series.Fields = append(newProbe.Series.Fields, manifest.HistoryField{Name: "loss", Unit: "ratio"})
+
+	if err := dataStore.SetSeries(context.Background(), []SeriesDeclaration{newProbe}); err != nil {
+		t.Fatalf("SetSeries() unanchored layout update error = %v", err)
+	}
+
+	if err := enqueueSamples(dataStore, "probe", "health", []Sample{{Values: map[string]float64{"up": 0.5, "rtt": 30, "loss": 0.25}}}); err != nil {
+		t.Fatalf("updated unanchored sample error = %v", err)
+	}
+
+	if err := dataStore.SetClockAnchor(context.Background(), true, 1_800_000_000_000-600_000); err != nil {
+		t.Fatalf("SetClockAnchor() error = %v", err)
+	}
+
+	result, err := dataStore.Query(context.Background(), "probe", "health", QueryOptions{
+		FromMs: 1_800_000_000_000, ToMs: 1_800_000_060_000, StepMs: agg.Step1m,
+	})
+	if err != nil || len(result.Rows) != 1 || len(result.Rows[0].Gauge) != 3 || result.Rows[0].Gauge[2].Last != 0.25 {
+		t.Fatalf("anchored rows after layout change = %+v, %v; want only new layout row", result.Rows, err)
+	}
+
+	status, err := dataStore.Status(context.Background())
+	if err != nil || status.Dropped.Samples != 1 {
+		t.Fatalf("unanchored samples dropped = %+v, %v; want one old-layout sample", status.Dropped, err)
+	}
+}
+
+func TestQueuedEventsFlushIntoTheirDeclaredLayout(t *testing.T) {
+	baseMs := time.Date(2027, time.January, 4, 12, 0, 0, 0, time.UTC).UnixMilli()
+	clock := &fakeBootClock{}
+
+	clock.Set(600_000)
+
+	offset := baseMs - 600_000
+	oldEvents := eventDeclaration("probe")
+	config := testConfig(t, clock, &offset, oldEvents)
+	dataStore := openTestStore(t, config)
+
+	if err := dataStore.EnqueueEvents(context.Background(), "probe", "outages", []Event{{Type: "down"}}); err != nil {
+		t.Fatalf("enqueue old-layout event: %v", err)
+	}
+
+	newEvents := oldEvents
+	newEvents.Series.Types = append(newEvents.Series.Types, "kick")
+
+	if err := dataStore.SetSeries(context.Background(), []SeriesDeclaration{newEvents}); err != nil {
+		t.Fatalf("SetSeries() event layout update error = %v", err)
+	}
+
+	if err := dataStore.EnqueueEvents(context.Background(), "probe", "outages", []Event{{Type: "kick"}}); err != nil {
+		t.Fatalf("enqueue new-layout event: %v", err)
+	}
+
+	if err := dataStore.SetSeries(context.Background(), []SeriesDeclaration{oldEvents}); err != nil {
+		t.Fatalf("SetSeries() event layout rollback error = %v", err)
+	}
+
+	oldResult, err := dataStore.Query(context.Background(), "probe", "outages", QueryOptions{
+		FromMs: baseMs, ToMs: baseMs + time.Hour.Milliseconds(), EventLimit: 10,
+	})
+	if err != nil || len(oldResult.Events) != 1 || oldResult.Events[0].Type != "down" {
+		t.Fatalf("old-layout events after return = %+v, %v; want only down", oldResult.Events, err)
 	}
 }
 
@@ -3014,6 +3723,49 @@ func TestDeletePluginRemovesFilesAndQueuedEvents(t *testing.T) {
 
 	if err := store.EnqueueEvents(context.Background(), "probe", "outages", []Event{{Type: "down"}}); err != nil {
 		t.Fatal(err)
+	}
+
+	if err := enqueueSamples(store, "probe", "health", []Sample{{Values: map[string]float64{"up": 1, "rtt": 10}}}); err != nil {
+		t.Fatal(err)
+	}
+
+	clock.Set(100_000 + 15*time.Minute.Milliseconds())
+
+	if _, err := store.Status(context.Background()); err != nil {
+		t.Fatalf("flush first layout before plugin delete: %v", err)
+	}
+
+	oldLayout := gaugeDeclaration("probe")
+	newLayout := oldLayout
+	newLayout.Series.Fields = append(newLayout.Series.Fields, manifest.HistoryField{Name: "loss", Unit: "ratio"})
+
+	if err := store.SetSeries(context.Background(), []SeriesDeclaration{newLayout, eventDeclaration("probe"), gaugeDeclaration("other")}); err != nil {
+		t.Fatalf("declare second layout before plugin delete: %v", err)
+	}
+
+	if _, err := store.EnqueueSamples(context.Background(), "probe", "health", []Sample{{
+		Values: map[string]float64{"up": 0.5, "rtt": 20, "loss": 0.25},
+	}}); err != nil {
+		t.Fatalf("enqueue second-layout sample: %v", err)
+	}
+
+	clock.Set(100_000 + 30*time.Minute.Milliseconds())
+
+	if _, err := store.Status(context.Background()); err != nil {
+		t.Fatalf("flush second layout before plugin delete: %v", err)
+	}
+
+	if err := store.EnqueueEvents(context.Background(), "probe", "outages", []Event{{Type: "up"}}); err != nil {
+		t.Fatalf("enqueue event before plugin delete: %v", err)
+	}
+
+	for _, declaration := range []SeriesDeclaration{oldLayout, newLayout} {
+		path := filepath.Join(config.Dir, "history", "probe", "health", declarationLayoutID(t, declaration), "t0")
+		entries, readErr := os.ReadDir(path)
+
+		if readErr != nil || len(entries) == 0 {
+			t.Fatalf("layout folder %s before delete = %v, %v; want retained file", path, entries, readErr)
+		}
 	}
 
 	if err := store.DeletePlugin(context.Background(), "probe"); err != nil {
@@ -3042,52 +3794,6 @@ func TestDeletePluginRemovesFilesAndQueuedEvents(t *testing.T) {
 	}
 }
 
-func TestDeleteSeriesRemovesOnlySelectedSeriesData(t *testing.T) {
-	clock := &fakeBootClock{}
-
-	clock.Set(100_000)
-
-	offset := int64(0)
-	probe := gaugeDeclaration("probe")
-	other := gaugeDeclaration("other")
-	config := testConfig(t, clock, &offset, probe, other)
-	store := openTestStore(t, config)
-
-	t.Cleanup(func() {
-		_ = store.Close(context.Background())
-	})
-
-	if err := enqueueSamples(store, "probe", "health", []Sample{{Values: map[string]float64{"up": 1, "rtt": 10}}}); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := enqueueSamples(store, "other", "health", []Sample{{Values: map[string]float64{"up": 1, "rtt": 20}}}); err != nil {
-		t.Fatal(err)
-	}
-
-	clock.Set(100_000 + 15*time.Minute.Milliseconds())
-
-	if _, err := store.Status(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-
-	if err := store.DeleteSeries(context.Background(), "probe", "health"); err != nil {
-		t.Fatalf("DeleteSeries() error = %v", err)
-	}
-
-	if _, err := store.Query(context.Background(), "probe", "health", QueryOptions{FromMs: 100_000, ToMs: 100_000 + 60_000}); !errors.Is(err, ErrUnknownSeries) {
-		t.Fatalf("query deleted series error = %v, want ErrUnknownSeries", err)
-	}
-
-	if _, err := os.Stat(filepath.Join(config.Dir, "history", "probe", "health")); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("deleted series directory stat error = %v, want not-exist", err)
-	}
-
-	if _, err := store.Query(context.Background(), "other", "health", QueryOptions{FromMs: 100_000, ToMs: 100_000 + 60_000}); err != nil {
-		t.Fatalf("query unrelated series error = %v", err)
-	}
-}
-
 func TestPluginStatusReportsRetainedUndeclaredDirectory(t *testing.T) {
 	clock := &fakeBootClock{}
 
@@ -3096,7 +3802,7 @@ func TestPluginStatusReportsRetainedUndeclaredDirectory(t *testing.T) {
 	offset := int64(0)
 	config := testConfig(t, clock, &offset)
 	store := openTestStore(t, config)
-	retainedFile := filepath.Join(config.Dir, "history", "retired", "health", "t0", "record.seg.layout-old")
+	retainedFile := filepath.Join(config.Dir, "history", "retired", "health", "k0-0123456789abcdef0123456789abcdef", "t0", "record.seg")
 
 	writeSizedFile(t, retainedFile, 1234)
 
@@ -3242,7 +3948,7 @@ func seedGaugeSegment(t testing.TB, root, pluginID, seriesID string, tier agg.Ti
 		name = fmt.Sprintf("%04d%02d.seg", year, week)
 	}
 
-	path := filepath.Join(root, "history", pluginID, seriesID, tierName(tier), name)
+	path := filepath.Join(root, "history", pluginID, seriesID, testGaugeLayoutID(t, pluginID, seriesID, false), tierName(tier), name)
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -3287,6 +3993,7 @@ func seedGaugeSegment(t testing.TB, root, pluginID, seriesID string, tier agg.Ti
 func writeGaugeTestSegment(
 	t testing.TB,
 	root, pluginID, seriesID string,
+	layoutID string,
 	tier agg.Tier,
 	segmentStartMs int64,
 	fields []segment.Field,
@@ -3307,7 +4014,7 @@ func writeGaugeTestSegment(
 		name = fmt.Sprintf("%04d%02d.seg", year, week)
 	}
 
-	path := filepath.Join(root, "history", pluginID, seriesID, tierName(tier), name)
+	path := filepath.Join(root, "history", pluginID, seriesID, layoutID, tierName(tier), name)
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -3352,7 +4059,7 @@ func seedKeyedGaugeSegment(t testing.TB, root, pluginID, seriesID string, timeMs
 	tier := agg.Tier0
 	start := segmentStart(tier, timeMs)
 	stamp := time.UnixMilli(start).UTC()
-	path := filepath.Join(root, "history", pluginID, seriesID, tierName(tier), stamp.Format("20060102T15")+".seg")
+	path := filepath.Join(root, "history", pluginID, seriesID, testGaugeLayoutID(t, pluginID, seriesID, true), tierName(tier), stamp.Format("20060102T15")+".seg")
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -3408,7 +4115,7 @@ func BenchmarkQuery35DayRange100ClientsOneKey(b *testing.B) {
 	dayStart := time.Date(firstDay.Year(), firstDay.Month(), firstDay.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
 
 	for dayStart < nowMs {
-		path := filepath.Join(root, "history", "probe", "health", "t1", time.UnixMilli(dayStart).UTC().Format("20060102")+".seg")
+		path := filepath.Join(root, "history", "probe", "health", declarationLayoutID(b, declaration), "t1", time.UnixMilli(dayStart).UTC().Format("20060102")+".seg")
 
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			b.Fatal(err)
@@ -3613,7 +4320,7 @@ func seedOpenReviewFixture(b *testing.B, root string, nowMs int64) int64 {
 	dayStart := time.Date(firstDay.Year(), firstDay.Month(), firstDay.Day(), 0, 0, 0, 0, time.UTC).UnixMilli()
 
 	for dayStart < nowMs {
-		path := filepath.Join(root, "history", "probe", "health", "t1", time.UnixMilli(dayStart).UTC().Format("20060102")+".seg")
+		path := filepath.Join(root, "history", "probe", "health", testGaugeLayoutID(b, "probe", "health", false), "t1", time.UnixMilli(dayStart).UTC().Format("20060102")+".seg")
 
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			b.Fatal(err)
@@ -3822,9 +4529,16 @@ func seedEventSegment(t *testing.T, root string, timeMs int64) string {
 func seedEventSegmentRows(t testing.TB, root, pluginID string, timeMs int64, count int) string {
 	t.Helper()
 
+	return seedEventLayoutSegmentRows(t, root, eventDeclaration(pluginID), timeMs, count)
+}
+
+func seedEventLayoutSegmentRows(t testing.TB, root string, declaration SeriesDeclaration, timeMs int64, count int) string {
+	t.Helper()
+
 	stamp := time.UnixMilli(timeMs).UTC()
 	start := time.Date(stamp.Year(), stamp.Month(), 1, 0, 0, 0, 0, time.UTC).UnixMilli()
-	path := filepath.Join(root, "history", pluginID, "outages", "ev", time.UnixMilli(start).UTC().Format("200601")+".seg")
+	layoutID := declarationLayoutID(t, declaration)
+	path := filepath.Join(root, "history", declaration.PluginID, declaration.Series.ID, layoutID, "ev", time.UnixMilli(start).UTC().Format("200601")+".seg")
 
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
@@ -3833,9 +4547,9 @@ func seedEventSegmentRows(t testing.TB, root, pluginID string, timeMs int64, cou
 	file, err := segment.Create(path, segment.Header{
 		Kind:           segment.KindEvent,
 		SegmentStartMS: start,
-		PluginID:       pluginID,
-		SeriesID:       "outages",
-		EventTypes:     []string{"down", "up"},
+		PluginID:       declaration.PluginID,
+		SeriesID:       declaration.Series.ID,
+		EventTypes:     append([]string(nil), declaration.Series.Types...),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -3847,8 +4561,14 @@ func seedEventSegmentRows(t testing.TB, root, pluginID string, timeMs int64, cou
 		rows[index] = segment.Row{Event: &segment.Event{TimeMS: timeMs + int64(index), Type: 0}}
 	}
 
-	if err := file.Append(segment.Block{Rows: rows}); err != nil {
-		t.Fatal(err)
+	for len(rows) > 0 {
+		batch := min(1_000, len(rows))
+
+		if err := file.Append(segment.Block{Rows: rows[:batch]}); err != nil {
+			t.Fatal(err)
+		}
+
+		rows = rows[batch:]
 	}
 
 	if err := file.Sync(); err != nil {

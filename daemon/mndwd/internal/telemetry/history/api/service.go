@@ -27,7 +27,6 @@ type DataStore interface {
 	Status(context.Context) (store.Status, error)
 	PluginStatus(context.Context, string) (store.PluginStatus, error)
 	SetSeries(context.Context, []store.SeriesDeclaration) error
-	DeleteSeries(context.Context, string, string) error
 	DeletePlugin(context.Context, string) error
 	SetLimit(context.Context, int64) error
 }
@@ -47,7 +46,6 @@ type Service struct {
 	background            bool
 	plugins               map[string]pluginState
 	sockets               map[string]*socketServer
-	pendingSeriesDeletes  map[string]map[string]struct{}
 	pendingPluginDeletes  map[string]struct{}
 	storeSyncPending      bool
 	retiredPersistPending bool
@@ -77,7 +75,6 @@ func NewService(socketRoot string, background bool, logger *slog.Logger) *Servic
 		background:           background,
 		plugins:              make(map[string]pluginState),
 		sockets:              make(map[string]*socketServer),
-		pendingSeriesDeletes: make(map[string]map[string]struct{}),
 		pendingPluginDeletes: make(map[string]struct{}),
 		requestTimes:         make(map[string][]time.Time),
 		eventTimes:           make(map[string][]time.Time),
@@ -478,19 +475,12 @@ func (s *Service) ConfigurePlugin(ctx context.Context, pluginID string, series [
 
 	previous, previousExists := s.plugins[pluginID]
 	retiredChanged := false
-	previousPendingResets := cloneSeriesIDs(s.pendingSeriesDeletes[pluginID])
 	previousSyncPending := s.storeSyncPending
 	restorePrevious := func() {
 		if previousExists {
 			s.plugins[pluginID] = previous
 		} else {
 			delete(s.plugins, pluginID)
-		}
-
-		if len(previousPendingResets) == 0 {
-			delete(s.pendingSeriesDeletes, pluginID)
-		} else {
-			s.pendingSeriesDeletes[pluginID] = previousPendingResets
 		}
 
 		s.storeSyncPending = previousSyncPending
@@ -500,7 +490,6 @@ func (s *Service) ConfigurePlugin(ctx context.Context, pluginID string, series [
 		active:  cloneSeries(series),
 		enabled: enabled,
 	}
-	resetIDs := layoutResetIDs(append(cloneSeries(previous.active), previous.retired...), next.active)
 
 	for _, retired := range previous.retired {
 		if !hasSeries(next.active, retired.ID) {
@@ -525,19 +514,6 @@ func (s *Service) ConfigurePlugin(ctx context.Context, pluginID string, series [
 		s.mu.Unlock()
 
 		return s.reconcileSocket(pluginID)
-	}
-
-	if len(resetIDs) > 0 {
-		pending := s.pendingSeriesDeletes[pluginID]
-
-		if pending == nil {
-			pending = make(map[string]struct{})
-			s.pendingSeriesDeletes[pluginID] = pending
-		}
-
-		for seriesID := range resetIDs {
-			pending[seriesID] = struct{}{}
-		}
 	}
 
 	s.plugins[pluginID] = next
@@ -586,46 +562,6 @@ func (s *Service) ConfigurePlugin(ctx context.Context, pluginID string, series [
 	return nil
 }
 
-func layoutResetIDs(previous, next []manifest.HistorySeries) map[string]struct{} {
-	resetIDs := make(map[string]struct{})
-
-	for _, oldSeries := range previous {
-		for _, newSeries := range next {
-			if oldSeries.ID == newSeries.ID && (oldSeries.Kind != newSeries.Kind || oldSeries.Step != newSeries.Step || oldSeries.Keyed != newSeries.Keyed) {
-				resetIDs[oldSeries.ID] = struct{}{}
-
-				break
-			}
-		}
-	}
-
-	return resetIDs
-}
-
-func filterSeriesDeclarations(declarations []store.SeriesDeclaration, excluded map[string]map[string]struct{}) []store.SeriesDeclaration {
-	filtered := make([]store.SeriesDeclaration, 0, len(declarations))
-
-	for _, declaration := range declarations {
-		if _, exclude := excluded[declaration.PluginID][declaration.Series.ID]; exclude {
-			continue
-		}
-
-		filtered = append(filtered, declaration)
-	}
-
-	return filtered
-}
-
-func cloneSeriesIDs(seriesIDs map[string]struct{}) map[string]struct{} {
-	cloned := make(map[string]struct{}, len(seriesIDs))
-
-	for seriesID := range seriesIDs {
-		cloned[seriesID] = struct{}{}
-	}
-
-	return cloned
-}
-
 func isTransientStoreError(err error) bool {
 	return errors.Is(err, store.ErrUnavailable) || errors.Is(err, store.ErrClosed)
 }
@@ -644,29 +580,13 @@ func (s *Service) syncStoreLocked(ctx context.Context) error {
 	}
 
 	declarations := withoutPlugins(s.allDeclarations(), s.pendingPluginDeletes)
-	seriesDeletes := withoutPluginSeries(s.pendingSeriesDeletes, s.pendingPluginDeletes)
 
-	if len(seriesDeletes) > 0 {
-		withoutResetSeries := filterSeriesDeclarations(declarations, seriesDeletes)
-
-		if err := s.store.SetSeries(ctx, withoutResetSeries); err != nil {
-			return err
-		}
-
-		if err := deleteSeriesData(ctx, s.store, seriesDeletes); err != nil {
-			return err
-		}
-
-		s.logSeriesResets(seriesDeletes)
-	}
-
-	if s.storeSyncPending || deleted.any || len(seriesDeletes) > 0 {
+	if s.storeSyncPending || deleted.any {
 		if err := s.store.SetSeries(ctx, declarations); err != nil {
 			return err
 		}
 	}
 
-	s.pendingSeriesDeletes = withPluginSeries(s.pendingSeriesDeletes, s.pendingPluginDeletes)
 	s.storeSyncPending = len(s.pendingPluginDeletes) > 0
 
 	return nil
@@ -735,30 +655,6 @@ func withoutPlugins(declarations []store.SeriesDeclaration, excluded map[string]
 	return kept
 }
 
-func withoutPluginSeries(seriesIDs map[string]map[string]struct{}, excluded map[string]struct{}) map[string]map[string]struct{} {
-	kept := make(map[string]map[string]struct{}, len(seriesIDs))
-
-	for pluginID, ids := range seriesIDs {
-		if _, exclude := excluded[pluginID]; !exclude {
-			kept[pluginID] = ids
-		}
-	}
-
-	return kept
-}
-
-func withPluginSeries(seriesIDs map[string]map[string]struct{}, included map[string]struct{}) map[string]map[string]struct{} {
-	kept := make(map[string]map[string]struct{}, len(included))
-
-	for pluginID, ids := range seriesIDs {
-		if _, include := included[pluginID]; include {
-			kept[pluginID] = ids
-		}
-	}
-
-	return kept
-}
-
 func (s *Service) retryStoreSyncLoop(ctx context.Context) {
 	defer close(s.retryDone)
 
@@ -789,55 +685,6 @@ func (s *Service) retryStoreSyncLoop(ctx context.Context) {
 
 			s.mu.Unlock()
 		}
-	}
-}
-
-type seriesIdentity struct {
-	pluginID string
-	seriesID string
-}
-
-func sortedSeriesIDs(seriesIDs map[string]map[string]struct{}) []seriesIdentity {
-	pluginIDs := make([]string, 0, len(seriesIDs))
-
-	for pluginID := range seriesIDs {
-		pluginIDs = append(pluginIDs, pluginID)
-	}
-
-	slices.Sort(pluginIDs)
-
-	ordered := make([]seriesIdentity, 0)
-
-	for _, pluginID := range pluginIDs {
-		seriesNames := make([]string, 0, len(seriesIDs[pluginID]))
-
-		for seriesID := range seriesIDs[pluginID] {
-			seriesNames = append(seriesNames, seriesID)
-		}
-
-		slices.Sort(seriesNames)
-
-		for _, seriesID := range seriesNames {
-			ordered = append(ordered, seriesIdentity{pluginID: pluginID, seriesID: seriesID})
-		}
-	}
-
-	return ordered
-}
-
-func deleteSeriesData(ctx context.Context, dataStore DataStore, seriesIDs map[string]map[string]struct{}) error {
-	for _, identity := range sortedSeriesIDs(seriesIDs) {
-		if err := dataStore.DeleteSeries(ctx, identity.pluginID, identity.seriesID); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (s *Service) logSeriesResets(seriesIDs map[string]map[string]struct{}) {
-	for _, identity := range sortedSeriesIDs(seriesIDs) {
-		s.logger.Info("history series data removed after layout change", "plugin", identity.pluginID, "series", identity.seriesID)
 	}
 }
 
@@ -894,7 +741,6 @@ func (s *Service) RemovePlugin(ctx context.Context, pluginID string, deleteHisto
 		retiredChanged := exists && len(previous.retired) > 0
 
 		delete(s.plugins, pluginID)
-		delete(s.pendingSeriesDeletes, pluginID)
 
 		s.pendingPluginDeletes[pluginID] = struct{}{}
 		s.storeSyncPending = true

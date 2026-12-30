@@ -236,7 +236,7 @@ func TestCounterRestartSkipsOldBaselineReadError(t *testing.T) {
 
 	config.ClockOffsetMs = nil
 	oldDate := time.UnixMilli(counterRestartBaseMs + int64(24*time.Hour/time.Millisecond)).UTC().Format("20060102")
-	oldPath := filepath.Join(config.Dir, "history", "probe", "traffic", "t1", oldDate+".seg")
+	oldPath := filepath.Join(config.Dir, "history", "probe", "traffic", declarationLayoutID(t, counterDeclaration(false)), "t1", oldDate+".seg")
 
 	if _, err := os.Stat(oldPath); err != nil {
 		t.Fatalf("old baseline file %q: %v", oldPath, err)

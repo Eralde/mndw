@@ -288,7 +288,8 @@ series, each with an `id`, a `kind` (`gauge`, `counter` or `event`) and, for the
 units, event types and limits, and a manifest that breaks one is refused. [History](/guides/history#declare-the-series)
 describes every key and has a complete example.
 
-Changing a series in an update can hide or delete what it recorded: [History](/guides/history#what-happens-at-an-update)
+Changing a series layout in an update hides its earlier records. They stay until they are old or the limit needs the
+space; if the old layout returns, they become readable again: [History](/guides/history#what-happens-at-an-update)
 lists which change does which.
 
 ## Validate changes

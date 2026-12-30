@@ -15,11 +15,13 @@ import (
 	"testing"
 	"time"
 
+	contractmanifest "github.com/eralde/mndw/daemon/contracts-go/manifest"
 	"mndwd/internal/backend"
 	"mndwd/internal/httpx"
 	"mndwd/internal/opkg"
 	"mndwd/internal/registry"
 	"mndwd/internal/state"
+	historyagg "mndwd/internal/telemetry/history/agg"
 	historyapi "mndwd/internal/telemetry/history/api"
 	historystore "mndwd/internal/telemetry/history/store"
 )
@@ -925,6 +927,475 @@ func TestUpdateLayoutChangeAppliesNewHistoryDeclarations(t *testing.T) {
 	if declarations["wan"] != "5m" || declarations["lan"] != "1m" {
 		t.Fatalf("history declarations after layout update = wan:%q lan:%q; want wan:5m lan:1m", declarations["wan"], declarations["lan"])
 	}
+}
+
+func TestRollbackDeclaresPreviousHistoryBeforeStoppingFailedVersion(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, stateStore, _, fixture := newUpdateHistoryFixture(t, runtime)
+	previousSeries := updateHistorySeries("1m", "up")
+
+	installHistoryPlugin(t, srv, previousSeries)
+	fixture.enqueue(t)
+
+	staged := updateHistoryStage(t, srv, updateHistoryManifest(t, "2.0.0", updateHistorySeries("5m", "up")))
+	runtime.startHook = func(plugin *registry.Plugin) {
+		if plugin.Manifest != nil && plugin.Manifest.Version == "2.0.0" {
+			runtime.stopErr = errors.New("failed version did not stop")
+		}
+	}
+	runtime.startErrors = []error{errors.New("new version failed to start")}
+
+	if status := updateHistoryResponse(t, srv, staged); status == http.StatusOK {
+		t.Fatal("update with failed rollback stop returned success")
+	}
+
+	record, _ := stateStore.Get("svc")
+	declared, _ := fixture.history.FindSeries("svc", "wan")
+
+	if record.Version != "1.0.0" || declared.Step != "1m" {
+		t.Fatalf("record version = %s, history step = %s; want previous version and layout after rollback stop failure", record.Version, declared.Step)
+	}
+}
+
+const updateHistoryBaseMs int64 = 1_800_000_000_000
+
+type updateHistoryFixture struct {
+	history   *historyapi.Service
+	dataStore *historystore.Store
+	root      string
+	bootNowMs int64
+	offsetMs  int64
+}
+
+type updateFailSeriesStore struct {
+	historyapi.DataStore
+	failNext bool
+}
+
+func (s *updateFailSeriesStore) SetSeries(ctx context.Context, declarations []historystore.SeriesDeclaration) error {
+	if s.failNext {
+		s.failNext = false
+
+		return errors.New("injected history declaration failure")
+	}
+
+	return s.DataStore.SetSeries(ctx, declarations)
+}
+
+func newUpdateHistoryFixture(t *testing.T, runtime *lifecycleTestRuntime) (*httptest.Server, *state.Store, *Handler, *updateHistoryFixture) {
+	t.Helper()
+
+	root := t.TempDir()
+	fixture := &updateHistoryFixture{root: filepath.Join(root, "history"), bootNowMs: 600_000, offsetMs: updateHistoryBaseMs - 600_000}
+	fixture.history = historyapi.NewService(filepath.Join(root, "runtime"), true, discardLogger())
+	fixture.dataStore = fixture.openStore(t, nil)
+
+	if err := fixture.history.SetStore(context.Background(), fixture.dataStore); err != nil {
+		t.Fatalf("set history store: %v", err)
+	}
+
+	if err := fixture.history.SetClockAnchor(context.Background(), true, fixture.offsetMs); err != nil {
+		t.Fatalf("set history clock: %v", err)
+	}
+
+	srv, stateStore, handler, _ := newLifecycleHarnessWith(t, runtime, nil, func(config *Config) {
+		config.History = fixture.history
+	})
+	runtime.store = stateStore
+
+	t.Cleanup(func() {
+		if fixture.history != nil {
+			_ = fixture.history.Close()
+		}
+
+		if fixture.dataStore != nil {
+			_ = fixture.dataStore.Close(context.Background())
+		}
+	})
+
+	return srv, stateStore, handler, fixture
+}
+
+func (f *updateHistoryFixture) openStore(t *testing.T, declarations []historystore.SeriesDeclaration) *historystore.Store {
+	t.Helper()
+
+	store, err := historystore.Open(historystore.Config{
+		Dir: f.root, BootID: [16]byte{1}, BootNowMs: func() int64 { return f.bootNowMs },
+		ClockOffsetMs: &f.offsetMs, Series: declarations, LimitBytes: historystore.DefaultLimitBytes,
+	})
+	if err != nil {
+		t.Fatalf("open history store: %v", err)
+	}
+
+	return store
+}
+
+func updateHistorySeries(step, field string) contractmanifest.HistorySeries {
+	return contractmanifest.HistorySeries{
+		ID: "wan", Kind: contractmanifest.HistoryKindGauge, Step: step,
+		Fields: []contractmanifest.HistoryField{{Name: field, Unit: "ratio"}},
+	}
+}
+
+func updateHistoryManifest(t *testing.T, version string, series contractmanifest.HistorySeries) string {
+	t.Helper()
+
+	var document map[string]any
+
+	if err := json.Unmarshal([]byte(serviceBackendManifest), &document); err != nil {
+		t.Fatalf("decode update history manifest: %v", err)
+	}
+
+	document["version"] = version
+	fields := make([]map[string]string, 0, len(series.Fields))
+
+	for _, field := range series.Fields {
+		fields = append(fields, map[string]string{"name": field.Name, "unit": field.Unit})
+	}
+
+	document["history"] = map[string]any{"series": []map[string]any{{
+		"id": series.ID, "kind": string(series.Kind), "step": series.Step, "fields": fields,
+	}}}
+
+	contents, err := json.Marshal(document)
+	if err != nil {
+		t.Fatalf("encode update history manifest: %v", err)
+	}
+
+	return string(contents)
+}
+
+func installHistoryPlugin(t *testing.T, srv *httptest.Server, series contractmanifest.HistorySeries) {
+	t.Helper()
+
+	manifestJSON := updateHistoryManifest(t, "1.0.0", series)
+	response := upload(t, srv, makeZip(t, map[string]string{
+		"manifest.json": manifestJSON, "index.js": "old", "backend/run.sh": "#!/bin/sh\n",
+	}))
+
+	closeTestBody(t, response.Body)
+
+	if response.StatusCode != http.StatusAccepted {
+		t.Fatalf("initial history upload status = %d, want 202", response.StatusCode)
+	}
+
+	response = postName(t, srv, "/api/mgmt/approve", "svc")
+
+	closeTestBody(t, response.Body)
+
+	if response.StatusCode != http.StatusOK {
+		t.Fatalf("initial history approval status = %d, want 200", response.StatusCode)
+	}
+}
+
+func (f *updateHistoryFixture) enqueue(t *testing.T) {
+	t.Helper()
+
+	if _, err := f.dataStore.EnqueueSamples(context.Background(), "svc", "wan", []historystore.Sample{{
+		Values: map[string]float64{"up": 1},
+	}}); err != nil {
+		t.Fatalf("enqueue history sample: %v", err)
+	}
+}
+
+func (f *updateHistoryFixture) failNextSetSeries(t *testing.T) {
+	t.Helper()
+
+	wrapped := &updateFailSeriesStore{DataStore: f.dataStore}
+
+	if err := f.history.SetStore(context.Background(), wrapped); err != nil {
+		t.Fatalf("wrap history store: %v", err)
+	}
+
+	wrapped.failNext = true
+}
+
+func updateHistoryStep(step string) int64 {
+	switch step {
+	case "1m":
+		return historyagg.Step1m
+	case "5m":
+		return historyagg.Step5m
+	case "1h":
+		return historyagg.Step1h
+	default:
+		panic("unsupported update history test step: " + step)
+	}
+}
+
+func assertUpdateHistory(t *testing.T, dataStore *historystore.Store, series contractmanifest.HistorySeries, wantCount uint64, wantLast float64) {
+	t.Helper()
+
+	result, err := dataStore.Query(context.Background(), "svc", "wan", historystore.QueryOptions{
+		FromMs: updateHistoryBaseMs, ToMs: updateHistoryBaseMs + time.Hour.Milliseconds(), StepMs: updateHistoryStep(series.Step),
+	})
+	if err != nil {
+		t.Fatalf("query %s history: %v", series.Step, err)
+	}
+
+	if wantCount == 0 {
+		if len(result.Rows) != 0 {
+			t.Fatalf("%s history rows = %+v, want none", series.Step, result.Rows)
+		}
+
+		return
+	}
+
+	if len(result.Rows) != 1 || len(result.Rows[0].Gauge) != 1 || result.Rows[0].Gauge[0].Count != wantCount ||
+		result.Rows[0].Gauge[0].Last != wantLast {
+		t.Fatalf("%s history rows = %+v, want count %d last %.1f", series.Step, result.Rows, wantCount, wantLast)
+	}
+}
+
+func updateHistoryStage(t *testing.T, srv *httptest.Server, manifestJSON string) ListEntry {
+	t.Helper()
+
+	return uploadStagedUpdate(t, srv, manifestJSON, "new")
+}
+
+func updateHistoryResponse(t *testing.T, srv *httptest.Server, staged ListEntry) int {
+	t.Helper()
+
+	response := postNameWithUpdate(t, srv, "/api/mgmt/approve", "svc", staged.PendingUpdate.Digest)
+
+	closeTestBody(t, response.Body)
+
+	return response.StatusCode
+}
+
+func setUpdateHistoryStartHook(f *updateHistoryFixture, runtime *lifecycleTestRuntime, version string, candidate contractmanifest.HistorySeries, value float64, panicAfterWrite bool) *int {
+	startedRows := new(int)
+	runtime.startHook = func(plugin *registry.Plugin) {
+		if plugin.Manifest == nil || plugin.Manifest.Version != version {
+			return
+		}
+
+		result, err := f.dataStore.Query(context.Background(), "svc", "wan", historystore.QueryOptions{
+			FromMs: updateHistoryBaseMs, ToMs: updateHistoryBaseMs + time.Hour.Milliseconds(), StepMs: updateHistoryStep(candidate.Step),
+		})
+		if err != nil {
+			*startedRows = -1
+		} else {
+			*startedRows = len(result.Rows)
+		}
+
+		_, enqueueErr := f.dataStore.EnqueueSamples(context.Background(), "svc", "wan", []historystore.Sample{{
+			Values: map[string]float64{candidate.Fields[0].Name: value},
+		}})
+
+		if enqueueErr != nil {
+			*startedRows = -1
+		}
+
+		if panicAfterWrite {
+			panic("simulated daemon stop after layout declaration")
+		}
+	}
+
+	return startedRows
+}
+
+func TestUpdateLayoutRollbackKeepsBothVersionsInSeparateHistory(t *testing.T) {
+	for _, testCase := range []struct {
+		name          string
+		sameLayout    bool
+		failAfterMove bool
+	}{
+		{name: "new start fails"},
+		{name: "same-layout start fails", sameLayout: true},
+		{name: "later step fails", failAfterMove: true},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			runtime := &lifecycleTestRuntime{}
+			srv, stateStore, _, fixture := newUpdateHistoryFixture(t, runtime)
+			oldSeries := updateHistorySeries("1m", "up")
+			newSeries := updateHistorySeries("5m", "up")
+
+			if testCase.sameLayout {
+				newSeries = oldSeries
+			}
+
+			installHistoryPlugin(t, srv, oldSeries)
+			fixture.enqueue(t)
+
+			staged := updateHistoryStage(t, srv, updateHistoryManifest(t, "2.0.0", newSeries))
+			startedRows := setUpdateHistoryStartHook(fixture, runtime, "2.0.0", newSeries, 2, false)
+
+			if testCase.failAfterMove {
+				fixture.failNextSetSeries(t)
+			} else {
+				runtime.startErrors = []error{errors.New("injected new start failure")}
+			}
+
+			if status := updateHistoryResponse(t, srv, staged); status != http.StatusBadGateway {
+				t.Fatalf("failed update status = %d, want 502", status)
+			}
+
+			wantStartedRows := 0
+
+			if testCase.sameLayout {
+				wantStartedRows = 1
+			}
+
+			if *startedRows != wantStartedRows {
+				t.Fatalf("candidate layout saw %d old rows before its first sample, want %d", *startedRows, wantStartedRows)
+			}
+
+			record, ok := stateStore.Get("svc")
+
+			if !ok || record.Version != "1.0.0" || record.PendingUpdate != nil {
+				t.Fatalf("record after failed update = %+v, want restored version 1", record)
+			}
+
+			wantOldCount := uint64(1)
+			wantOldLast := float64(1)
+
+			if testCase.sameLayout {
+				wantOldCount = 2
+				wantOldLast = 2
+			}
+
+			assertUpdateHistory(t, fixture.dataStore, oldSeries, wantOldCount, wantOldLast)
+
+			if err := fixture.history.ConfigurePlugin(context.Background(), "svc", []contractmanifest.HistorySeries{newSeries}, true); err != nil {
+				t.Fatalf("redeclare failed layout: %v", err)
+			}
+
+			if testCase.failAfterMove {
+				assertUpdateHistory(t, fixture.dataStore, newSeries, 0, 0)
+			} else if testCase.sameLayout {
+				assertUpdateHistory(t, fixture.dataStore, newSeries, 2, 2)
+			} else {
+				assertUpdateHistory(t, fixture.dataStore, newSeries, 1, 2)
+			}
+
+			if err := fixture.history.ConfigurePlugin(context.Background(), "svc", []contractmanifest.HistorySeries{oldSeries}, true); err != nil {
+				t.Fatalf("restore old layout after hidden-row check: %v", err)
+			}
+
+			assertUpdateHistory(t, fixture.dataStore, oldSeries, wantOldCount, wantOldLast)
+		})
+	}
+}
+
+func TestUpdateStoppedAfterNewLayoutCommitKeepsNewVersionHistory(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, stateStore, handler, fixture := newUpdateHistoryFixture(t, runtime)
+	oldSeries := updateHistorySeries("1m", "up")
+	newSeries := updateHistorySeries("5m", "up")
+
+	installHistoryPlugin(t, srv, oldSeries)
+	fixture.enqueue(t)
+
+	staged := updateHistoryStage(t, srv, updateHistoryManifest(t, "2.0.0", newSeries))
+	startedRows := setUpdateHistoryStartHook(fixture, runtime, "2.0.0", newSeries, 2, true)
+
+	func() {
+		defer func() {
+			if recovered := recover(); recovered == nil {
+				t.Fatal("update did not reach simulated stop")
+			}
+		}()
+
+		if apiErr := handler.plugins.applyUpdate(&updatePlan{name: "svc", digest: staged.PendingUpdate.Digest}); apiErr != nil {
+			t.Errorf("apply update before simulated stop: %v", apiErr)
+		}
+	}()
+
+	if *startedRows != 0 {
+		t.Fatalf("new layout saw %d old rows before its first sample, want none", *startedRows)
+	}
+
+	record, ok := stateStore.Get("svc")
+
+	if !ok || record.Version != "2.0.0" || record.PendingUpdate != nil {
+		t.Fatalf("record after simulated stop = %+v, want committed version 2", record)
+	}
+
+	if err := fixture.history.Close(); err != nil {
+		t.Fatalf("close history before restart: %v", err)
+	}
+
+	fixture.history = nil
+	fixture.dataStore = nil
+
+	restarted := fixture.openStore(t, []historystore.SeriesDeclaration{{PluginID: "svc", Series: newSeries}})
+	fixture.dataStore = restarted
+
+	assertUpdateHistory(t, restarted, newSeries, 1, 2)
+}
+
+func TestUpdateTwoLayoutsInARowRollbackKeepsPreviousLayoutHistory(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, stateStore, _, fixture := newUpdateHistoryFixture(t, runtime)
+	oldSeries := updateHistorySeries("1m", "up")
+	middleSeries := updateHistorySeries("5m", "up")
+	newSeries := updateHistorySeries("5m", "quality")
+
+	installHistoryPlugin(t, srv, oldSeries)
+	fixture.enqueue(t)
+
+	middle := updateHistoryStage(t, srv, updateHistoryManifest(t, "2.0.0", middleSeries))
+	middleRows := setUpdateHistoryStartHook(fixture, runtime, "2.0.0", middleSeries, 2, false)
+
+	if status := updateHistoryResponse(t, srv, middle); status != http.StatusOK {
+		t.Fatalf("first update status = %d, want 200", status)
+	}
+
+	if *middleRows != 0 {
+		t.Fatalf("middle layout saw %d old rows before its first sample, want none", *middleRows)
+	}
+
+	assertUpdateHistory(t, fixture.dataStore, middleSeries, 1, 2)
+
+	latest := updateHistoryStage(t, srv, updateHistoryManifest(t, "3.0.0", newSeries))
+	latestRows := setUpdateHistoryStartHook(fixture, runtime, "3.0.0", newSeries, 3, false)
+	runtime.startErrors = []error{errors.New("injected third version start failure")}
+
+	if status := updateHistoryResponse(t, srv, latest); status != http.StatusBadGateway {
+		t.Fatalf("second update status = %d, want 502", status)
+	}
+
+	if *latestRows != 0 {
+		t.Fatalf("latest layout saw %d prior rows before its first sample, want none", *latestRows)
+	}
+
+	record, ok := stateStore.Get("svc")
+
+	if !ok || record.Version != "2.0.0" || record.PendingUpdate != nil {
+		t.Fatalf("record after second update rollback = %+v, want version 2", record)
+	}
+
+	assertUpdateHistory(t, fixture.dataStore, middleSeries, 1, 2)
+}
+
+func TestSuccessfulUpdateUsesOnlyNewHistoryLayout(t *testing.T) {
+	runtime := &lifecycleTestRuntime{}
+	srv, stateStore, _, fixture := newUpdateHistoryFixture(t, runtime)
+	oldSeries := updateHistorySeries("1m", "up")
+	newSeries := updateHistorySeries("5m", "up")
+
+	installHistoryPlugin(t, srv, oldSeries)
+	fixture.enqueue(t)
+
+	staged := updateHistoryStage(t, srv, updateHistoryManifest(t, "2.0.0", newSeries))
+	startedRows := setUpdateHistoryStartHook(fixture, runtime, "2.0.0", newSeries, 2, false)
+
+	if status := updateHistoryResponse(t, srv, staged); status != http.StatusOK {
+		t.Fatalf("successful update status = %d, want 200", status)
+	}
+
+	if *startedRows != 0 {
+		t.Fatalf("new layout saw %d old rows before its first sample, want none", *startedRows)
+	}
+
+	record, ok := stateStore.Get("svc")
+
+	if !ok || record.Version != "2.0.0" || record.PendingUpdate != nil {
+		t.Fatalf("record after successful update = %+v, want version 2", record)
+	}
+
+	assertUpdateHistory(t, fixture.dataStore, newSeries, 1, 2)
 }
 
 func TestApproveAndDenyRequireMatchingUpdateDigest(t *testing.T) {

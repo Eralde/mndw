@@ -1,6 +1,9 @@
 package store
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -22,6 +25,7 @@ type seriesState struct {
 	id         string
 	kind       agg.Kind
 	stepMs     int64
+	layoutID   string
 	fields     []manifest.HistoryField
 	eventTypes []string
 	keyed      bool
@@ -34,6 +38,7 @@ type seriesState struct {
 	lastCounterSeen      map[string]int64
 	restoredBaselines    map[string]counterBaseline
 	firstUnanchored      map[string]counterObservation
+	unanchoredSamples    uint64
 	gaugeBoot            *agg.GaugeBuffer
 	counterBoot          *agg.CounterBuffer
 	buckets              map[agg.Tier]map[int64]*bucketPair
@@ -130,7 +135,31 @@ func newSeriesState(declaration SeriesDeclaration, cellBudget int) (*seriesState
 		}
 	}
 
+	state.layoutID = historyLayoutID(state)
+
 	return state, nil
+}
+
+func historyLayoutID(series *seriesState) string {
+	layout, _ := json.Marshal(struct {
+		Kind       agg.Kind                `json:"kind"`
+		StepMs     int64                   `json:"stepMs"`
+		Fields     []manifest.HistoryField `json:"fields"`
+		EventTypes []string                `json:"eventTypes"`
+	}{series.kind, series.stepMs, series.fields, series.eventTypes})
+
+	digest := sha256.Sum256(layout)
+	keyed := "k0"
+
+	if series.keyed {
+		keyed = "k1"
+	}
+
+	return keyed + "-" + hex.EncodeToString(digest[:16])
+}
+
+func layoutVersionKey(series *seriesState) string {
+	return seriesKey(series.pluginID, series.id) + "\x00" + series.layoutID
 }
 
 func (s *seriesState) resetUpperWatermarks() {
@@ -304,6 +333,8 @@ func (s *seriesState) anchor(offsetMs, openedMs int64) {
 			}
 		}
 
+		s.unanchoredSamples = 0
+
 		return
 	}
 
@@ -335,6 +366,8 @@ func (s *seriesState) anchor(offsetMs, openedMs int64) {
 		s.changedBaselines[key] = values
 		s.changedBaselineTimes[key] = start
 	}
+
+	s.unanchoredSamples = 0
 }
 
 func (s *seriesState) header(tier agg.Tier, segmentStart int64) segment.Header {

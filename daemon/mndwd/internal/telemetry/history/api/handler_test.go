@@ -578,7 +578,7 @@ func TestPluginHistorySocketIsPrivateAndServesHTTP(t *testing.T) {
 	}
 }
 
-func TestHistoryLayoutChangeDeletesOnlyChangedSeriesOnConfigure(t *testing.T) {
+func TestHistoryLayoutChangeHidesOldSeriesUntilLayoutReturns(t *testing.T) {
 	service, _, _, socketPath := newAPIHarness(t, true)
 	dataStore := service.Store()
 	ctx := context.Background()
@@ -619,12 +619,23 @@ func TestHistoryLayoutChangeDeletesOnlyChangedSeriesOnConfigure(t *testing.T) {
 	root := filepath.Dir(filepath.Dir(filepath.Dir(socketPath)))
 	dataRoot := filepath.Join(root, "data", "history", "plug")
 
-	if _, err := os.Stat(filepath.Join(dataRoot, "wan")); !os.IsNotExist(err) {
-		t.Fatalf("wan series directory after layout update error = %v, want removed directory", err)
+	wanDirectory := filepath.Join(dataRoot, "wan")
+
+	if _, statErr := os.Stat(wanDirectory); statErr != nil {
+		t.Fatalf("wan series directory after layout update: %v, want retained layouts", statErr)
 	}
 
 	if _, err := os.Stat(filepath.Join(dataRoot, "traffic")); err != nil {
 		t.Fatalf("traffic series directory after wan layout update: %v", err)
+	}
+
+	if configureErr := service.ConfigurePlugin(ctx, "plug", testSeries(), true); configureErr != nil {
+		t.Fatalf("restore old wan layout: %v", configureErr)
+	}
+
+	returned, err := dataStore.Query(ctx, "plug", "wan", store.QueryOptions{FromMs: fromMs, ToMs: toMs, StepMs: 60 * 1000})
+	if err != nil || len(returned.Rows) != 1 || returned.Rows[0].Gauge[0].Last != 1 {
+		t.Fatalf("wan rows after old layout returns = %+v, %v; want old value", returned.Rows, err)
 	}
 }
 

@@ -596,15 +596,15 @@ about the data you have; say that the data since the start is missing.
 ## What happens at an update
 
 The layout of a series is its `kind`, `step`, `keyed`, its fields (names, order and units) and its event types (names
-and order). An update that changes it changes what can be read. The update screen tells the person when the update
-deletes part of the history, so change a series rarely, and use a new `id` for a new meaning.
+and order). An update that changes its layout hides records written under the old layout; nothing is deleted by
+the update. They stay until they are old or the limit needs the space; if the old layout returns, they become readable
+again. The update screen says this, so change a series rarely, and use a new `id` for a new meaning.
 
 | The update | The records that are kept |
 | --- | --- |
 | Adds a series | Nothing changes. |
 | Changes `maxKeys` | Nothing changes. |
-| Changes `kind`, `step` or `keyed` of a series | The data of that series is deleted at the update. |
-| Adds, removes, renames or reorders a field, changes a `unit`, adds, removes or reorders an event type | The records written before are hidden: the store reads only records with the layout of the manifest. They stay on the device until they are old or the limit needs the space. |
+| Changes `kind`, `step`, `keyed`, fields or event types | The records written before are hidden. They stay on the device until they are old or the limit needs the space; if the old layout returns, the records are readable again. |
 | Removes a series, or renames it | The series stops taking writes. What it recorded can still be read until it is old. A new name starts empty. |
 
 ## `mndw dev` and `mndw test-backend`

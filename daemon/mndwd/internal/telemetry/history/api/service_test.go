@@ -182,7 +182,7 @@ func TestRemovePluginWithoutStoreQueuesHistoryDeletion(t *testing.T) {
 	}
 }
 
-func TestRetiredSeriesRemainQueryableAfterRestart(t *testing.T) {
+func TestRetiredSeriesRemainQueryableAfterRestartAndLayoutReturns(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")
@@ -288,8 +288,26 @@ func TestRetiredSeriesRemainQueryableAfterRestart(t *testing.T) {
 
 	wanDirectory := filepath.Join(dataDir, "history", "plug", "wan")
 
-	if _, err := os.Stat(wanDirectory); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("retired series directory after layout reset = %v, want removed directory", err)
+	if _, statErr := os.Stat(wanDirectory); statErr != nil {
+		t.Fatalf("retired series directory after layout change = %v, want retained files", statErr)
+	}
+
+	hidden, err := second.Store().Query(ctx, "plug", "wan", store.QueryOptions{
+		FromMs: 1_800_000_600_000, ToMs: 1_800_000_660_000, StepMs: 300_000,
+	})
+	if err != nil || len(hidden.Rows) != 0 {
+		t.Fatalf("new layout reads old rows = %+v, %v; want none", hidden.Rows, err)
+	}
+
+	if configureErr := second.ConfigurePlugin(ctx, "plug", []manifest.HistorySeries{series[1], series[0]}, false); configureErr != nil {
+		t.Fatalf("restore retired layout declaration: %v", configureErr)
+	}
+
+	reappeared, err := second.Store().Query(ctx, "plug", "wan", store.QueryOptions{
+		FromMs: 1_800_000_600_000, ToMs: 1_800_000_660_000, StepMs: 60_000,
+	})
+	if err != nil || len(reappeared.Rows) != 1 || reappeared.Rows[0].Gauge[0].Last != 1 {
+		t.Fatalf("returned layout rows = %+v, %v; want old persisted row", reappeared.Rows, err)
 	}
 
 	if _, err := second.RemovePlugin(ctx, "plug", true); err != nil {

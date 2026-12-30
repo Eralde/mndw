@@ -3257,6 +3257,144 @@ describe('PluginManager', () => {
       void unmount(component);
     });
 
+    describe('the repository window', () => {
+      const repositoryWindow = (): HTMLElement | null => document.querySelector<HTMLElement>('.mndw-repository-dialog');
+      const headingButton = (target: HTMLElement): HTMLElement => {
+        return target.querySelector<HTMLElement>('.mndw-plugin-manager__heading mndw-button') as HTMLElement;
+      };
+
+      async function openRepositoryWindow(target: HTMLElement): Promise<HTMLElement> {
+        headingButton(target).click();
+
+        await vi.waitFor(() => expect(repositoryWindow()).not.toBeNull());
+        // The focus trap takes the window a frame after it opens.
+        await nextFrame();
+        await nextFrame();
+
+        return repositoryWindow() as HTMLElement;
+      }
+
+      it('opens from the button on the heading line, titled "Plugin repository", and gives focus back to it', async () => {
+        const {component, target} = await mountManager(clientWith([plugin()]));
+
+        expect(headingButton(target).textContent?.trim()).toBe('Repository');
+
+        await openRepositoryWindow(target);
+
+        expect(
+          document.querySelector('[role="dialog"]')?.getAttribute('aria-label')
+            ?? document.querySelector('[role="dialog"] h2')?.textContent,
+        ).toContain('Plugin repository');
+        await vi.waitFor(() =>
+          expect(repositoryWindow()?.querySelector('.mndw-repository-setting__form')).not.toBeNull()
+        );
+
+        services.hostOverlay.closeAll();
+
+        await vi.waitFor(() => expect(repositoryWindow()).toBeNull());
+        expect(document.activeElement).toBe(headingButton(target));
+
+        void unmount(component);
+      });
+
+      it('replaces "Add plugin" when its notice button is pressed: one window, and focus ends on the heading button', async () => {
+        const client = clientWith([plugin()]);
+
+        client.getRepositoryCatalog.mockResolvedValue({...emptyCatalog, result: 'unreachable'});
+
+        const {component, target} = await mountManager(client);
+        const dialog = await openAddDialog(target);
+
+        await vi.waitFor(() => expect(dialog.querySelector('[data-state="unreachable"] mndw-button')).not.toBeNull());
+        dialog.querySelector<HTMLElement>('[data-state="unreachable"] mndw-button')?.click();
+
+        await vi.waitFor(() => expect(repositoryWindow()).not.toBeNull());
+
+        expect(addDialog()).toBeNull();
+        expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+
+        // The form takes focus when it has loaded: focus did not stay on the page or on the closed dialog.
+        await vi.waitFor(() => expect(repositoryWindow()?.contains(document.activeElement)).toBe(true));
+
+        services.hostOverlay.closeAll();
+
+        await vi.waitFor(() => expect(repositoryWindow()).toBeNull());
+        expect(document.activeElement).toBe(headingButton(target));
+
+        void unmount(component);
+      });
+
+      it('opens one window when the notice button is pressed twice before "Add plugin" is gone', async () => {
+        const client = clientWith([plugin()]);
+
+        client.getRepositoryCatalog.mockResolvedValue({...emptyCatalog, result: 'unreachable'});
+
+        const {component, target} = await mountManager(client);
+        const dialog = await openAddDialog(target);
+
+        await vi.waitFor(() => expect(dialog.querySelector('[data-state="unreachable"] mndw-button')).not.toBeNull());
+
+        const offer = dialog.querySelector<HTMLElement>('[data-state="unreachable"] mndw-button');
+
+        offer?.click();
+        offer?.click();
+
+        await vi.waitFor(() => expect(repositoryWindow()).not.toBeNull());
+        await nextFrame();
+
+        expect(document.querySelectorAll('.mndw-repository-dialog')).toHaveLength(1);
+        expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+
+        services.hostOverlay.closeAll();
+        void unmount(component);
+      });
+
+      it('closes when the tab is left', async () => {
+        const {component, target, show} = mountOnTab(clientWith([plugin()]), true);
+
+        await openRepositoryWindow(target);
+        show(false);
+
+        await vi.waitFor(() => expect(repositoryWindow()).toBeNull());
+
+        void unmount(component);
+      });
+
+      it('gives way to the approval of an install that was started before it opened', async () => {
+        const row = plugin({
+          name: 'sample-page',
+          label: 'Sample page',
+          source: 'registry',
+          repositoryUpdate: {version: '1.1.0', reviewRequired: false},
+        });
+        const client = clientWith([row]);
+        const staged = deferred<UploadResult>();
+
+        client.installFromRepository.mockReturnValue(staged.promise);
+
+        const {component, target} = await mountManager(client);
+
+        await vi.waitFor(() => expect(target.querySelector('.mndw-installed__update')).not.toBeNull());
+        target.querySelector<HTMLElement>('.mndw-installed__update')?.click();
+        await vi.waitFor(() => expect(client.installFromRepository.mock.calls).toHaveLength(1));
+        await openRepositoryWindow(target);
+
+        staged.resolve({status: 'update', entry: withPendingUpdate(row)});
+
+        await vi.waitFor(() => expect(document.querySelector('.mndw-approval__deny')).not.toBeNull());
+
+        expect(repositoryWindow()).toBeNull();
+        expect(document.querySelectorAll('[role="dialog"]')).toHaveLength(1);
+
+        await nextFrame();
+        await nextFrame();
+        document.querySelector<HTMLElement>('.mndw-approval__deny')?.click();
+        await vi.waitFor(() => expect(document.querySelector('.mndw-approval')).toBeNull());
+
+        void unmount(component);
+      });
+    });
+
     it('stages a row\'s repository update through the install path and opens the update dialog', async () => {
       const row = plugin({
         name: 'sample-page',

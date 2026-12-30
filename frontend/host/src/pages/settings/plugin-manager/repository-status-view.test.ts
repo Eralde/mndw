@@ -29,11 +29,26 @@ describe('repositoryStateView', () => {
     expect(repositoryStateView(input(result)).notice).toEqual({key, tone});
   });
 
+  it.each(['not-configured', 'unreachable', 'bad-signature', 'invalid', 'older-than-seen'] as const)(
+    'points to the repository setting for the result %s',
+    (result) => {
+      expect(repositoryStateView(input(result)).pointsToSetting).toBe(true);
+    },
+  );
+
+  it.each(['ok', 'never', 'tls-roots-missing', 'clock-not-set', 'unsupported-format'] as const)(
+    'does not point to the repository setting for the result %s',
+    (result) => {
+      expect(repositoryStateView(input(result)).pointsToSetting).toBe(false);
+    },
+  );
+
   it('says nothing about a check that went well', () => {
     expect(repositoryStateView(input('ok', {expiresAt: EXPIRES}))).toEqual({
       notice: undefined,
       copy: undefined,
       showCatalog: true,
+      pointsToSetting: false,
     });
   });
 

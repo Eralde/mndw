@@ -585,7 +585,7 @@ the old and the new key at once, separated by a comma.
 Before relying on the first publication, check one device of each architecture (`aarch64`, `mips`, `mipsel`) with the
 release IPK; confirm `ca-bundle` is installed with the package. Serve a staging repository from a development machine
 on the LAN over `http://`, signed with a test key from `npx mndw repo keygen --url http://<dev-host>:<port>/`,
-and set it through **Settings → Plugins → Add plugin → Repository** with the printed device line. Then check:
+and set it through **Settings → Plugins → Repository** with the printed device line. Then check:
 
 1. The catalog loads; **Check now** checks again and can be served a `304`.
 2. Installing `device-traffic-widget` (frontend-only, `any`) answers 202 and shows the review dialog; the plugin is

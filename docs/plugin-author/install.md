@@ -113,8 +113,9 @@ closes and the approval dialog opens. When it fails, the reason is under the row
 [Catalog install errors](#catalog-install-errors)); if you closed the dialog meanwhile, a notice shows it.
 
 The line at the bottom of the dialog says **Last checked {date}**, **Not checked yet** or **Checking the catalog…**,
-and has the links **Check now** and **Repository**. A check that failed leaves the last verified catalog on the
-device, and the dialog says why (see [Catalog states](#catalog-states)).
+and has the link **Check now**. A check that failed leaves the last verified catalog on the device, and the dialog
+says why (see [Catalog states](#catalog-states)). When the repository address or key may be the cause, the message has
+a **Repository** button that opens the [repository setting](#repository-setting).
 
 ### Install from a file
 
@@ -181,20 +182,21 @@ exit and the last error. **Download diagnostics** on the same tab saves the daem
 
 The top of the **Add plugin** dialog reports what the last check found. A stored verified catalog stays usable after
 a failed check; the dialog then shows the failure message above it. When the copy is still within its expiry date the
-dialog also says **Showing the last verified catalog, valid until {date}.**
+dialog also says **Showing the last verified catalog, valid until {date}.** The third column names the messages that
+carry a **Repository** button, which closes the dialog and opens the [repository setting](#repository-setting).
 
 | Result | Host message | What it means |
 | --- | --- | --- |
 | `never` | The catalog has not been checked yet. | No check has run yet. |
 | `ok` | — | The stored catalog was checked successfully. |
-| `not-configured` | No plugin repository is set up on this device. Set one below. | Set the repository below. |
-| `unreachable` | The device cannot reach the repository. Check the device's internet connection and the repository address. | Network, DNS or server failure, or the daemon could not save the catalog to disk. |
+| `not-configured` | No plugin repository is set up on this device. | Press **Repository**. |
+| `unreachable` | The device cannot reach the repository. Check the device's internet connection and the repository address. | Network, DNS or server failure, or the daemon could not save the catalog to disk. Has **Repository**. |
 | `tls-roots-missing` | The device has no trusted certificates for a secure connection. Install the ca-bundle package. | The roots file is missing or unreadable for an HTTPS address. |
 | `clock-not-set` | The device clock is not set yet, so the catalog cannot be checked. | The device clock is earlier than 1 January 2026, so it has not been set, or a certificate time check failed; set the clock and check again. |
-| `bad-signature` | The catalog signature does not match the repository key. The catalog was not used. | The signature is invalid, the key id is unknown, or the key is revoked. |
-| `invalid` | The repository's catalog is damaged or not in the expected form. It was not used. | The index failed validation, was too large, or repeated a serial with different bytes. |
+| `bad-signature` | The catalog signature does not match the repository key. The catalog was not used. | The signature is invalid, the key id is unknown, or the key is revoked. Has **Repository**. |
+| `invalid` | The repository's catalog is damaged or not in the expected form. It was not used. | The index failed validation, was too large, or repeated a serial with different bytes. Has **Repository**. |
 | `unsupported-format` | The catalog is in a newer format. Update mndw. | Update mndw to read this index format. |
-| `older-than-seen` | The repository offered an older catalog than this device has seen before. It was not used. | The device keeps its stored catalog and serial. |
+| `older-than-seen` | The repository offered an older catalog than this device has seen before. It was not used. | The device keeps its stored catalog and serial. Has **Repository**. |
 
 When the stored catalog is past `expiresAt` on a device whose clock is set, the dialog shows
 **The stored catalog is out of date. It was valid until {date}.** The catalog is still shown. The device records
@@ -203,9 +205,10 @@ reports `older-than-seen`, and the same serial with different bytes reports `inv
 
 ### Repository setting
 
-Press **Repository** in the bottom line of the **Add plugin** dialog to change the source. It shows **No repository is
-set.**, **Default repository:** or **Your repository:**, the address, and **Key id: {keyId}** for the stored index. The
-setting opens by itself when the catalog reports `not-configured`.
+Press **Repository** on the heading line of **Settings → Plugins** to change the source. The **Plugin repository**
+window shows **No repository is set.**, **Default repository:** or **Your repository:**, the address, and
+**Key id: {keyId}** for the stored index. The same button is in the messages of the **Add plugin** dialog listed
+[above](#catalog-states); pressing it there closes that dialog first, so only one window is open.
 
 The form has **Repository address** (hint: **An http or https address that ends with /.**) and **Public key**
 (hint: **Optional. Leave it empty for a mirror of the main repository: its key is used. Otherwise paste the key
@@ -217,7 +220,11 @@ invalid address shows **This address is not valid.**, an invalid key shows
 **This is not a valid public key.**, and another failure shows **Could not save the repository: {error}**. Press
 **Save** to apply and check the new repository, or **Back to default** to clear the custom setting;
 **Back to default** is off while the default is active. Changing the repository clears the stored catalog but
-keeps the per-key serial memory.
+keeps the per-key serial memory. When the check that follows **Save** fails, the window shows the reason above the
+form, so the address can be corrected at once.
+
+Plugins that are already installed stay on the device. They get updates only from a repository with the same key; a
+plugin from a repository with another key is offered **Replace with this repository's version**, not an update.
 
 The daemon settings are `--repository-url` / `MNDW_REPOSITORY_URL` (default compiled address),
 `--repository-keys` / `MNDW_REPOSITORY_KEYS` (comma-separated usign public keys), and `--repository-ca-file` /

@@ -70,6 +70,9 @@ A part with nothing in it is left out.
 - The status of the plugins' background processes is now on the tab Settings → Diagnostics.
 - When mndw cannot check the plugin repository for updates, Settings → Plugins says so instead of showing nothing.
   **Details** shows the reason.
+- Settings → Plugins has a heading, and the button **Repository** beside it opens the address and the key of the plugin
+  repository. They were behind a small link in **Add plugin**. That dialog now shows the button only when the
+  repository is not set, or when its address or key may be the reason that a check failed.
 - The dialog that approves a plugin from the catalog shows its version, size, license and a link to the source. The
   full-access warning stands only there, no longer on the page Settings → Plugins.
 - An uploaded plugin archive that matches one in the active plugin repository is now recorded as coming from that

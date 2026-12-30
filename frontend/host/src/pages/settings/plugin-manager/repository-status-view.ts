@@ -18,6 +18,8 @@ export interface RepositoryStateView {
   copy: (RepositoryStateLine & {date: string}) | undefined;
   /** False when there is nothing to list: no repository, or no verified copy and no good check. */
   showCatalog: boolean;
+  /** True when the notice names a problem the repository address or key may have caused: the notice then offers the setting. */
+  pointsToSetting: boolean;
 }
 
 const NOTICE_KEYS: Record<Exclude<RepositoryResult, 'ok'>, string> = {
@@ -31,6 +33,15 @@ const NOTICE_KEYS: Record<Exclude<RepositoryResult, 'ok'>, string> = {
   'unsupported-format': `${KEY}.unsupported-format`,
   'older-than-seen': `${KEY}.older-than-seen`,
 };
+
+/** Results the address or the key can cause. The rest are a missing package, a wrong clock, an old host, or no check at all. */
+const POINTS_TO_SETTING: ReadonlySet<RepositoryResult> = new Set([
+  'not-configured',
+  'unreachable',
+  'bad-signature',
+  'invalid',
+  'older-than-seen',
+]);
 
 /** Results that are neither a good check nor the plain absence of one: the repository was reached and not trusted, or not reached. */
 const NOT_A_FAILURE: ReadonlySet<RepositoryResult> = new Set(['ok', 'never', 'not-configured']);
@@ -65,7 +76,7 @@ export function repositoryStateView(state: RepositoryStateInput): RepositoryStat
   })();
 
   if (state.result === 'ok') {
-    return {notice: undefined, copy, showCatalog};
+    return {notice: undefined, copy, showCatalog, pointsToSetting: false};
   }
 
   const tone = state.result === 'never' || state.result === 'not-configured'
@@ -74,5 +85,10 @@ export function repositoryStateView(state: RepositoryStateInput): RepositoryStat
     ? 'warning'
     : 'danger';
 
-  return {notice: {key: NOTICE_KEYS[state.result], tone}, copy, showCatalog};
+  return {
+    notice: {key: NOTICE_KEYS[state.result], tone},
+    copy,
+    showCatalog,
+    pointsToSetting: POINTS_TO_SETTING.has(state.result),
+  };
 }

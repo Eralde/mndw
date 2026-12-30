@@ -509,7 +509,7 @@
         "reason-builtin": "Built into mndw.",
         "state": {
           "never": "The catalog has not been checked yet.",
-          "not-configured": "No plugin repository is set up on this device. Set one below.",
+          "not-configured": "No plugin repository is set up on this device.",
           "unreachable": "The device cannot reach the repository. Check the device's internet connection and the repository address.",
           "tls-roots-missing": "The device has no trusted certificates for a secure connection. Install the ca-bundle package.",
           "clock-not-set": "The device clock is not set yet, so the catalog cannot be checked.",
@@ -522,6 +522,7 @@
         },
         "setting": {
           "title": "Repository",
+          "dialog-title": "Plugin repository",
           "loading": "Loading the repository setting…",
           "load-failed": "Could not read the repository setting: {error}",
           "current-none": "No repository is set.",
@@ -538,7 +539,8 @@
           "saving": "Saving…",
           "use-default": "Back to default",
           "saved": "Repository saved.",
-          "save-failed": "Could not save the repository: {error}"
+          "save-failed": "Could not save the repository: {error}",
+          "keeps-installed": "Installed plugins stay on the device. They get updates only from a repository with the same key."
         }
       },
       "plugin-origin": "From the plugin repository.",

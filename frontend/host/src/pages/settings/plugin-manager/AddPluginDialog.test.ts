@@ -5,12 +5,7 @@ import {type MndwInput, type MndwSpinner, defineMndwUi} from '@mndw/ui';
 import {type Mock, afterEach, beforeAll, describe, expect, it, vi} from 'vitest';
 import {flushSync, mount, unmount} from 'svelte';
 
-import {
-  type RepositoryCatalog,
-  type RepositoryStatus,
-  decodeRepositoryCatalog,
-  decodeRepositoryStatus,
-} from '../../../services/repository-schema.js';
+import {type RepositoryCatalog, decodeRepositoryCatalog} from '../../../services/repository-schema.js';
 import {createTestLocaleController} from '../../../testing/test-locale.js';
 import AddPluginDialog from './AddPluginDialog.svelte';
 import dialogSource from './AddPluginDialog.svelte?raw';
@@ -21,19 +16,15 @@ const golden = decodeRepositoryCatalog(
   JSON.parse(readFileSync(resolve(process.cwd(), 'src/runtime/fixtures/mgmt/repository-catalog.json'), 'utf8')),
 );
 
-const status = decodeRepositoryStatus(
-  JSON.parse(readFileSync(resolve(process.cwd(), 'src/runtime/fixtures/mgmt/repository-status.json'), 'utf8')),
-);
-
 interface Mounted {
   component: ReturnType<typeof mount>;
   target: HTMLElement;
   state: CatalogState;
   getRepositoryCatalog: Mock<() => Promise<RepositoryCatalog>>;
   refreshRepository: Mock<() => Promise<unknown>>;
-  setRepositorySettings: Mock<(settings: unknown) => Promise<RepositoryStatus>>;
   onInstall: Mock<(plugin: {name: string; version: string}) => void>;
   onChooseFile: Mock<() => void>;
+  onOpenRepository: Mock<() => void>;
   onChecked: Mock<() => void>;
 }
 
@@ -50,20 +41,15 @@ async function mountDialog(
   };
   const getRepositoryCatalog = vi.fn(() => Promise.resolve(catalog));
   const refreshRepository = vi.fn(() => Promise.resolve({}));
-  const setRepositorySettings = vi.fn((_settings: unknown) => Promise.resolve(status));
   const onInstall = vi.fn((_plugin: {name: string; version: string}) => undefined);
   const onChooseFile = vi.fn();
+  const onOpenRepository = vi.fn();
   const onChecked = vi.fn();
   const target = document.createElement('div');
 
   document.body.appendChild(target);
 
-  const client = {
-    getRepositoryCatalog,
-    refreshRepository,
-    getRepository: vi.fn(() => Promise.resolve(status)),
-    setRepositorySettings,
-  } as never;
+  const client = {getRepositoryCatalog, refreshRepository} as never;
   const state = new CatalogState({
     client: () => client,
     describe: (error) => (error instanceof Error ? error.message : String(error)),
@@ -79,41 +65,22 @@ async function mountDialog(
     {
       target,
       context,
-      props: {model: state, client, onInstall, onChooseFile, close: () => undefined},
+      props: {model: state, onInstall, onChooseFile, onOpenRepository, close: () => undefined},
     },
   );
 
   await vi.waitFor(() => expect(target.querySelector('.mndw-add__row, .mndw-add__empty, [data-state]')).not.toBeNull());
   await vi.waitFor(() => expect(target.querySelector('.mndw-add__check-now')?.hasAttribute('disabled')).toBe(false));
 
-  return {component, target, state, getRepositoryCatalog, refreshRepository, setRepositorySettings, onInstall,
-    onChooseFile, onChecked};
+  return {component, target, state, getRepositoryCatalog, refreshRepository, onInstall, onChooseFile, onOpenRepository,
+    onChecked};
 }
-
-const toggle = (target: HTMLElement): HTMLElement => {
-  return target.querySelector<HTMLElement>('.mndw-add__setting-toggle') as HTMLElement;
-};
 
 const settle = (): Promise<void> => new Promise((resolveSettle) => setTimeout(resolveSettle, 50));
 
 const listedNames = (target: HTMLElement): string[] => {
   return [...target.querySelectorAll<HTMLElement>('.mndw-add__row')].map((row) => row.dataset.name ?? '');
 };
-
-async function fillKeyAndSave(target: HTMLElement): Promise<void> {
-  await vi.waitFor(() => expect(target.querySelector('.mndw-repository-setting__key-input')).not.toBeNull());
-
-  const key = target.querySelector<HTMLElement & {value: string}>('.mndw-repository-setting__key-input');
-
-  if (key !== null) {
-    key.value = 'RWR68sNdr70Wum0IZKhveb+62dcLXhqS2YTb5mLIG+/R+KFH7IZaatPf';
-
-    key.dispatchEvent(new Event('input', {bubbles: true}));
-  }
-
-  flushSync();
-  target.querySelector<HTMLElement>('.mndw-repository-setting__save')?.click();
-}
 
 const button = (target: HTMLElement, name: string): HTMLElement & {disabled: boolean} => {
   return target.querySelector(`[data-name="${name}"] .mndw-add__install`) as HTMLElement & {disabled: boolean};
@@ -364,7 +331,7 @@ describe('AddPluginDialog', () => {
   it.each(
     [
       ['never', 'The catalog has not been checked yet.'],
-      ['not-configured', 'No plugin repository is set up on this device. Set one below.'],
+      ['not-configured', 'No plugin repository is set up on this device.'],
       [
         'unreachable',
         'The device cannot reach the repository. Check the device\'s internet connection and the repository address.',
@@ -493,116 +460,35 @@ describe('AddPluginDialog', () => {
     void unmount(component);
   });
 
-  it('keeps the setting closed, and asks the daemon for nothing about it, until it is opened', async () => {
+  it('offers the repository setting in the notice when the address or the key may be the cause, and a press asks the page to open it', async () => {
+    const {component, target, onOpenRepository} = await mountDialog(['sample-widget'], {result: 'unreachable'});
+    const offer = target.querySelector<HTMLElement>('.mndw-add [data-state="unreachable"] mndw-button');
+
+    expect(offer?.textContent?.trim()).toBe('Repository');
+
+    offer?.click();
+
+    expect(onOpenRepository).toHaveBeenCalledOnce();
+
+    void unmount(component);
+  });
+
+  it('does not offer the repository setting when the address cannot be the cause', async () => {
+    const {component, target} = await mountDialog(['sample-widget'], {result: 'clock-not-set', expiresAt: null});
+
+    expect(target.querySelector('.mndw-add [data-state="clock-not-set"]')).not.toBeNull();
+    expect(target.querySelector('.mndw-add [data-state] mndw-button')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('keeps the bottom line to when it was checked and "Check now": no link to the repository', async () => {
     const {component, target} = await mountDialog(['sample-widget']);
+    const bar = target.querySelector('.mndw-add__bar');
 
-    expect(toggle(target).getAttribute('aria-expanded')).toBe('false');
-    expect(target.querySelector('.mndw-repository-setting')).toBeNull();
-
-    toggle(target).click();
-    flushSync();
-
-    expect(toggle(target).getAttribute('aria-expanded')).toBe('true');
-    await vi.waitFor(() => expect(target.querySelector('.mndw-repository-setting')).not.toBeNull());
-
-    void unmount(component);
-  });
-
-  it('checks once and reads the catalog once after the setting is saved, even while a check runs', async () => {
-    // With no repository set the setting is open, so the form is there to use.
-    const {component, target, refreshRepository, getRepositoryCatalog, setRepositorySettings} = await mountDialog(
-      ['sample-widget'],
-      {result: 'not-configured'},
-    );
-    let finishFirst: (value: unknown) => void = () => undefined;
-
-    // The new repository's catalog: a different plugin than the old one's.
-    getRepositoryCatalog.mockResolvedValue({
-      ...golden,
-      result: 'ok',
-      plugins: golden.plugins.filter((row) => row.name === 'sample-backend'),
-    });
-    // A check that is still running when the save finishes must not make the new check a no-op.
-    refreshRepository.mockReturnValueOnce(new Promise((resolveCheck) => (finishFirst = resolveCheck)));
-    target.querySelector<HTMLElement>('.mndw-add__check-now')?.click();
-    flushSync();
-    await vi.waitFor(() => expect(refreshRepository).toHaveBeenCalledTimes(2));
-
-    refreshRepository.mockClear();
-    getRepositoryCatalog.mockClear();
-
-    await fillKeyAndSave(target);
-    await vi.waitFor(() => expect(setRepositorySettings).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(getRepositoryCatalog).toHaveBeenCalledOnce());
-    await settle();
-
-    // Once means once: not skipped because a check ran, and not repeated.
-    expect(refreshRepository).toHaveBeenCalledOnce();
-    expect(getRepositoryCatalog).toHaveBeenCalledOnce();
-    expect(listedNames(target)).toEqual(['sample-backend']);
-
-    // The old check ends later; it reads the stored catalog once more and the list stays the new one's.
-    finishFirst({});
-    await vi.waitFor(() => expect(getRepositoryCatalog).toHaveBeenCalledTimes(2));
-    await settle();
-
-    expect(refreshRepository).toHaveBeenCalledOnce();
-    expect(listedNames(target)).toEqual(['sample-backend']);
-
-    void unmount(component);
-  });
-
-  it('still checks and reads the catalog once when the setting is closed while it saves', async () => {
-    const {component, target, refreshRepository, getRepositoryCatalog, setRepositorySettings} = await mountDialog(
-      ['sample-widget'],
-      {result: 'not-configured'},
-    );
-    let finishSave: (value: RepositoryStatus) => void = () => undefined;
-
-    setRepositorySettings.mockReturnValue(new Promise((resolveSave) => (finishSave = resolveSave)));
-    refreshRepository.mockClear();
-    getRepositoryCatalog.mockClear();
-
-    await fillKeyAndSave(target);
-    await vi.waitFor(() => expect(setRepositorySettings).toHaveBeenCalledOnce());
-
-    toggle(target).click();
-    flushSync();
-    await vi.waitFor(() => expect(target.querySelector('.mndw-repository-setting')).toBeNull());
-
-    finishSave(status);
-    await vi.waitFor(() => expect(refreshRepository).toHaveBeenCalledOnce());
-    await vi.waitFor(() => expect(getRepositoryCatalog).toHaveBeenCalledOnce());
-    await settle();
-
-    expect(refreshRepository).toHaveBeenCalledOnce();
-    expect(getRepositoryCatalog).toHaveBeenCalledOnce();
-
-    void unmount(component);
-  });
-
-  it('opens the setting by itself once when no repository is set, and keeps it closed after the user closes it', async () => {
-    const {component, target, state, getRepositoryCatalog} = await mountDialog(
-      ['sample-widget'],
-      {result: 'not-configured'},
-    );
-
-    expect(toggle(target).getAttribute('aria-expanded')).toBe('true');
-    // An open setting is tall: the whole dialog scrolls then, and the list is not squeezed to a line.
-    expect(target.querySelector('.mndw-add')?.classList.contains('mndw-add--setting-open')).toBe(true);
-
-    toggle(target).click();
-    flushSync();
-    await vi.waitFor(() => expect(target.querySelector('.mndw-repository-setting')).toBeNull());
-
-    // The next read of the same result does not open it again.
-    await state.reload();
-    await settle();
-
-    expect(getRepositoryCatalog).toHaveBeenCalled();
-    expect(toggle(target).getAttribute('aria-expanded')).toBe('false');
-    expect(target.querySelector('.mndw-repository-setting')).toBeNull();
-    expect(target.querySelector('.mndw-add')?.classList.contains('mndw-add--setting-open')).toBe(false);
+    expect(bar?.querySelectorAll('button, a')).toHaveLength(1);
+    expect(bar?.querySelector('.mndw-add__check-now')?.textContent?.trim()).toBe('Check now');
+    expect(bar?.textContent).not.toContain('Repository');
 
     void unmount(component);
   });

@@ -3,20 +3,19 @@ import type {MndwInput} from '@mndw/ui';
 import {scrollbar} from '@mndw/ui-svelte';
 
 import {getHostServices} from '../../../host-services-context.js';
-import type {MgmtClient} from '../../../services/mgmt-client.js';
 import type {RepositoryCatalogPlugin} from '../../../services/repository-schema.js';
 import {type CatalogMessage, catalogRows} from './catalog-model.js';
 import type {CatalogState} from './catalog-state.svelte.js';
-import RepositorySetting from './RepositorySetting.svelte';
 import {repositoryStateView} from './repository-status-view.js';
 
 interface Props {
   model: CatalogState;
-  client: Pick<MgmtClient, 'getRepository' | 'setRepositorySettings'>;
   /** Starts the install of one catalog plugin; the page runs it, so it goes on when this dialog is closed. */
   onInstall: (plugin: RepositoryCatalogPlugin) => void;
   /** Opens the browser's file dialog; the page takes the file, so the choice goes on when this dialog is closed. */
   onChooseFile: () => void;
+  /** Opens the repository window; the page closes this dialog first, so only one of them is on the screen. */
+  onOpenRepository: () => void;
   close: (result: undefined) => void;
 }
 
@@ -25,7 +24,7 @@ const SEARCH_FROM_COUNT = 8;
 
 // The host modal hands every dialog its `close`; this one is closed by the page and by the layer's own button.
 // eslint-disable-next-line svelte/no-unused-props
-let {model, client, onInstall, onChooseFile}: Props = $props();
+let {model, onInstall, onChooseFile, onOpenRepository}: Props = $props();
 const services = getHostServices();
 const hostT = services.locale.hostT;
 const KEY = 'settings.plugin-manager.catalog';
@@ -35,9 +34,6 @@ const KEY = 'settings.plugin-manager.catalog';
 const touchOnly = globalThis.matchMedia?.('(hover: none)').matches === true;
 
 let query = $state('');
-let settingOpen = $state(false);
-// With no repository set the setting opens by itself, once: it is the one thing to do. Closing it keeps it closed.
-let settingAutoOpened = false;
 
 const catalog = $derived(model.catalog);
 const rows = $derived.by(() => {
@@ -69,13 +65,6 @@ const announcement = $derived.by(() => {
   return rows.length === 0 ? hostT(`${KEY}.no-matches`) : hostT(`${KEY}.found`, {count: rows.length});
 });
 
-$effect(() => {
-  if (catalog?.result === 'not-configured' && !settingAutoOpened) {
-    settingAutoOpened = true;
-    settingOpen = true;
-  }
-});
-
 function formatCopyDate(date: string): string {
   return services.locale.hostFormatDate(new Date(date), {dateStyle: 'medium'});
 }
@@ -100,7 +89,6 @@ function onSearch(event: Event): void {
 
 <div
   class="mndw-add"
-  class:mndw-add--setting-open={settingOpen}
   tabindex="-1"
   data-overlay-initial-focus={touchOnly ? '' : undefined}
 >
@@ -143,7 +131,16 @@ function onSearch(event: Event): void {
         role="status"
         data-state={catalog?.result}
       >
-        {hostT(stateView.notice.key)}
+        <span>{hostT(stateView.notice.key)}</span>
+        {#if stateView.pointsToSetting}
+          <mndw-button
+            class="mndw-add__repository"
+            variant="secondary"
+            onclick={onOpenRepository}
+          >
+            {hostT(`${KEY}.setting.title`)}
+          </mndw-button>
+        {/if}
       </div>
     {/if}
     {#if stateView?.copy !== undefined}
@@ -277,8 +274,8 @@ function onSearch(event: Event): void {
       {hostT('settings.plugin-manager.install-from-file')}
     </mndw-button>
 
-    <!-- One small line: when it was checked, and the two things to do about it. It wraps between the parts; the dot
-         that separates two parts stays at the end of the first and is not read aloud. -->
+    <!-- One small line: when it was checked, and the one thing to do about it. It wraps between the parts; the dot
+         that separates the two stays at the end of the first and is not read aloud. -->
     <div class="mndw-add__bar">
       <span class="mndw-add__part">
         <span
@@ -302,36 +299,8 @@ function onSearch(event: Event): void {
         >
           {hostT(`${KEY}.check-now`)}
         </button>
-        <span
-          class="mndw-add__dot"
-          aria-hidden="true"
-        >·</span>
-      </span>
-      <span class="mndw-add__part">
-        <button
-          type="button"
-          class="mndw-link mndw-add__link mndw-add__setting-toggle"
-          aria-expanded={settingOpen}
-          aria-controls="mndw-add-setting"
-          onclick={() => (settingOpen = !settingOpen)}
-        >
-          {hostT(`${KEY}.setting.title`)}
-        </button>
       </span>
     </div>
-
-    <!-- Mounted only while open: a closed setting asks the daemon for nothing. -->
-    {#if settingOpen}
-      <div
-        class="mndw-add__setting"
-        id="mndw-add-setting"
-      >
-        <RepositorySetting
-          {client}
-          onSaved={() => void model.check(true)}
-        />
-      </div>
-    {/if}
   </div>
 </div>
 
@@ -345,20 +314,6 @@ function onSearch(event: Event): void {
   min-width: min(32rem, calc(100vw - var(--mndw-space-6)));
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
-}
-
-/* The open repository setting is tall: then the whole dialog scrolls and nothing is pinned, or the list would shrink to a
-   line. */
-.mndw-add--setting-open {
-  /* A scrolling box clips what lies outside it, the focus ring of the search with it: room is made inside. */
-  margin: calc(var(--mndw-space-1) * -1);
-  padding: var(--mndw-space-1);
-  overflow: auto;
-}
-
-.mndw-add--setting-open .mndw-add__scroll {
-  flex: none;
-  overflow: visible;
 }
 
 /* It takes focus only on a phone, as a place to start from; no ring is wanted on a box. */
@@ -530,10 +485,6 @@ function onSearch(event: Event): void {
 .mndw-add__link:disabled {
   opacity: 0.5;
   cursor: default;
-}
-
-.mndw-add__setting {
-  padding-block: var(--mndw-space-2);
 }
 
 /* A low screen: nothing is pinned, the whole dialog scrolls, or the list would shrink to a line or to nothing. */

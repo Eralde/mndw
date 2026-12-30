@@ -31,6 +31,7 @@ import {CatalogState} from './catalog-state.svelte.js';
 import {decisionArgs} from './decision-args.js';
 import InstalledPluginList from './InstalledPluginList.svelte';
 import PluginUpload from './PluginUpload.svelte';
+import RepositoryDialog from './RepositoryDialog.svelte';
 import UpdateAllDialog from './UpdateAllDialog.svelte';
 import {declaresHistory} from './plugin-row-model.js';
 import {
@@ -125,6 +126,13 @@ let reviewDialogOpen = false;
 // The dialog "Add plugin", while it is open. One at a time.
 let addSession: OverlaySession<undefined> | null = null;
 let addButton: HTMLElement | undefined = $state();
+// The window with the repository setting, while it is open. One at a time, and never together with "Add plugin".
+let repositorySession: OverlaySession<undefined> | null = null;
+// True from the press of the button until the window is open: "Add plugin" has to close first, and a second press
+// meanwhile must not open a second window.
+let repositoryOpening = false;
+let repositoryButton: HTMLElement | undefined = $state();
+let destroyed = false;
 // The catalog plugin whose install runs now: its facts go to the approval dialog that install opens.
 let installingFrom: RepositoryCatalogPlugin | null = null;
 let deletePackagesRequest = 0;
@@ -157,6 +165,7 @@ $effect(() => {
 
   if (!active) {
     addSession?.close(undefined);
+    repositorySession?.close(undefined);
   }
 });
 
@@ -827,7 +836,9 @@ async function openApprovalWithDetails(
   signal?: AbortSignal,
 ): Promise<'approve' | 'deny' | undefined> {
   // One approval on the screen: an upload that ends while "Add plugin" is open closes it, as a catalog install does.
+  // The repository window goes the same way: an install that was started before it opened can end while it is open.
   await closeAddDialog();
+  await closeRepositoryDialog();
 
   // The same when the approval of another plugin is open: this one is left waiting, as a closed approval leaves it.
   if (reviewDialogOpen) {
@@ -869,6 +880,18 @@ async function installFromCatalog(
       installingFrom = null;
     }
   }
+}
+
+async function closeRepositoryDialog(): Promise<void> {
+  const session = repositorySession;
+
+  if (session === null) {
+    return;
+  }
+
+  session.close(undefined);
+
+  await session.closed;
 }
 
 async function closeAddDialog(): Promise<void> {
@@ -929,9 +952,9 @@ function openAddPlugin(): void {
 
   const session = openHostModal<undefined, {
     model: CatalogState;
-    client: MgmtClient;
     onInstall: (plugin: RepositoryCatalogPlugin) => void;
     onChooseFile: () => void;
+    onOpenRepository: () => void;
     close: (result: undefined) => void;
   }>(
     services.hostOverlay,
@@ -940,9 +963,9 @@ function openAddPlugin(): void {
       title: hostT('settings.plugin-manager.add-plugin'),
       props: {
         model: catalogState,
-        client,
         onInstall: (plugin) => void installFromDialog(plugin),
         onChooseFile: () => uploader?.chooseFile(),
+        onOpenRepository: () => void openRepository(),
       },
       context: createHostServicesContext(services),
     },
@@ -955,6 +978,61 @@ function openAddPlugin(): void {
       addSession = null;
     }
   });
+}
+
+/**
+ * Opens the repository window. Pressed in the notice of "Add plugin", it makes that dialog close first: one window at
+ * a time. Focus goes back to the button on the heading line whichever way the window was opened, since the dialog it
+ * may have been opened from is gone by then.
+ */
+async function openRepository(): Promise<void> {
+  if (repositorySession !== null || repositoryOpening) {
+    return;
+  }
+
+  repositoryOpening = true;
+
+  try {
+    const adding = addSession;
+
+    if (adding !== null) {
+      adding.close(undefined);
+
+      await adding.closed;
+    }
+
+    // The tab can be left, or the page destroyed, while the dialog closes.
+    if (destroyed || !active) {
+      return;
+    }
+
+    const session = openHostModal<undefined, {
+      model: CatalogState;
+      client: MgmtClient;
+      close: (result: undefined) => void;
+    }>(
+      services.hostOverlay,
+      RepositoryDialog,
+      {
+        title: hostT('settings.plugin-manager.catalog.setting.dialog-title'),
+        props: {model: catalogState, client},
+        context: createHostServicesContext(services),
+        restoreFocus: false,
+      },
+    );
+
+    repositorySession = session;
+
+    void session.closed.then(() => {
+      if (repositorySession === session) {
+        repositorySession = null;
+      }
+
+      repositoryButton?.focus({preventScroll: true});
+    });
+  } finally {
+    repositoryOpening = false;
+  }
 }
 
 function onInstalled(): void {
@@ -1168,12 +1246,14 @@ async function remove(
 }
 
 onDestroy(() => {
+  destroyed = true;
   updateAllStop = true;
 
   // A dialog that has not started anything must not outlive the page: a confirm after it would do nothing.
   updateAllDiscard?.();
   reviewing?.controller.abort();
   addSession?.close(undefined);
+  repositorySession?.close(undefined);
   catalogState.dispose();
 });
 
@@ -1194,6 +1274,18 @@ onMount(() => {
 <section class="mndw-plugin-manager">
   <div class="mndw-plugin-manager__heading">
     <h2>{hostT('settings.plugins-tab')}</h2>
+
+    <mndw-button
+      bind:this={repositoryButton}
+      variant="ghost"
+      onclick={() => void openRepository()}
+    >
+      <mndw-icon
+        name="settings"
+        aria-hidden="true"
+      ></mndw-icon>
+      {hostT('settings.plugin-manager.catalog.setting.title')}
+    </mndw-button>
   </div>
 
   <!-- One grid item: the upload line is empty most of the time, and as an item of its own it would add a gap. -->

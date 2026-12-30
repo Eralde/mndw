@@ -12,9 +12,11 @@ interface Props {
   client: Pick<MgmtClient, 'getRepository' | 'setRepositorySettings'>;
   /** Runs once after each saved change, so the caller can check the repository and read the catalog again. */
   onSaved: () => void;
+  /** Puts focus in the address field when the form appears: for a window whose first job is this form. */
+  focusAddress?: boolean;
 }
 
-let {client, onSaved}: Props = $props();
+let {client, onSaved, focusAddress = false}: Props = $props();
 const services = getHostServices();
 const hostT = services.locale.hostT;
 const KEY = 'settings.plugin-manager.catalog.setting';
@@ -209,6 +211,12 @@ onMount(() => {
           disabled={saving}
           oninput={(event: Event) => {
             address = (event.currentTarget as MndwInput).value;
+          }}
+          {@attach (input: MndwInput) => {
+            // The field inside the element exists only after its first render.
+            if (focusAddress) {
+              void input.updateComplete.then(() => input.focus({preventScroll: true}));
+            }
           }}
         ></mndw-input>
       </mndw-field>

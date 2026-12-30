@@ -317,7 +317,6 @@
     "downloading": "Downloading…",
     "diagnostics-failed": "Diagnostics download failed",
     "plugin-manager": {
-      "title": "Plugin manager",
       "add-plugin": "Add plugin",
       "install-from-file": "Install from file",
       "upload-progress": "Uploading {filename}…",

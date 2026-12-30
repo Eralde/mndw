@@ -317,7 +317,6 @@
     "downloading": "Скачивание…",
     "diagnostics-failed": "Не удалось скачать диагностику",
     "plugin-manager": {
-      "title": "Менеджер плагинов",
       "add-plugin": "Добавить плагин",
       "install-from-file": "Установить из файла",
       "upload-progress": "Загрузка {filename}…",

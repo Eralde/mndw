@@ -634,7 +634,7 @@ $effect(() => {
   aria-labelledby="mndw-installed-title"
   bind:this={sectionElement}
 >
-  <!-- The heading is for assistive technology: the tab already says "Plugins", and the rows are level 4 under it. -->
+  <!-- The heading is for assistive technology: the tab's own h2 "Plugins" is above, and the rows are level 4 under it. -->
   <h3
     id="mndw-installed-title"
     class="mndw-visually-hidden"

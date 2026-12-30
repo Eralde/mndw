@@ -1192,40 +1192,44 @@ onMount(() => {
 </script>
 
 <section class="mndw-plugin-manager">
-  <!-- For assistive technology only: the tab already says "Plugins". -->
-  <h2 class="mndw-visually-hidden">{hostT('settings.plugin-manager.title')}</h2>
+  <div class="mndw-plugin-manager__heading">
+    <h2>{hostT('settings.plugins-tab')}</h2>
+  </div>
 
-  <mndw-button
-    bind:this={addButton}
-    class="mndw-plugin-manager__add"
-    variant="secondary"
-    aria-disabled={fileBusy ? 'true' : undefined}
-    onclick={openAddPlugin}
-  >
-    <mndw-icon
-      name="plus"
-      aria-hidden="true"
-    ></mndw-icon>
-    {hostT('settings.plugin-manager.add-plugin')}
-  </mndw-button>
+  <!-- One grid item: the upload line is empty most of the time, and as an item of its own it would add a gap. -->
+  <div class="mndw-plugin-manager__add-line">
+    <mndw-button
+      bind:this={addButton}
+      class="mndw-plugin-manager__add"
+      variant="secondary"
+      aria-disabled={fileBusy ? 'true' : undefined}
+      onclick={openAddPlugin}
+    >
+      <mndw-icon
+        name="plus"
+        aria-hidden="true"
+      ></mndw-icon>
+      {hostT('settings.plugin-manager.add-plugin')}
+    </mndw-button>
 
-  <PluginUpload
-    bind:this={uploader}
-    {onUploaded}
-    backendTarget={runtimeLimits?.backendTarget}
-    uploadFile={(file) => client.uploadPlugin(file)}
-    {onInstalled}
-    onApprove={approve}
-    onDeny={deny}
-    onDismiss={dismissed}
-    onBusyChange={(busy) => (uploadBusy = busy)}
-    onFileBusyChange={(busy) => (fileBusy = busy)}
-    onFileChosen={closeAddDialog}
-    onConnectionLost={() => void refreshAfterMutation({quiet: true})}
-    chooseDisabled={uploadBusy || updateAllOpen}
-    focusAnchor={() => addButton}
-    openApproval={openApprovalWithDetails}
-  />
+    <PluginUpload
+      bind:this={uploader}
+      {onUploaded}
+      backendTarget={runtimeLimits?.backendTarget}
+      uploadFile={(file) => client.uploadPlugin(file)}
+      {onInstalled}
+      onApprove={approve}
+      onDeny={deny}
+      onDismiss={dismissed}
+      onBusyChange={(busy) => (uploadBusy = busy)}
+      onFileBusyChange={(busy) => (fileBusy = busy)}
+      onFileChosen={closeAddDialog}
+      onConnectionLost={() => void refreshAfterMutation({quiet: true})}
+      chooseDisabled={uploadBusy || updateAllOpen}
+      focusAnchor={() => addButton}
+      openApproval={openApprovalWithDetails}
+    />
+  </div>
 
   {#if reloadPrompt}
     <div
@@ -1403,6 +1407,21 @@ onMount(() => {
 .mndw-plugin-manager h2,
 .mndw-plugin-manager p {
   margin: 0;
+}
+
+/* The heading line is where the tab's own buttons stand, at its right end. */
+.mndw-plugin-manager__heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--mndw-space-2);
+  min-height: var(--mndw-target-min);
+}
+
+.mndw-plugin-manager__add-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--mndw-space-4);
 }
 
 .mndw-plugin-manager__add {

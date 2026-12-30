@@ -555,10 +555,9 @@ $effect(() => {
 </div>
 
 <style>
+/* Its lines are items of the page's own grid, so a line that is not shown leaves no gap behind. */
 .mndw-upload {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--mndw-space-2);
+  display: contents;
   color: var(--mndw-text);
   font-family: var(--mndw-font-sans);
 }

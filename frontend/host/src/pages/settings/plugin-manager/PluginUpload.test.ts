@@ -1105,10 +1105,9 @@ describe('PluginUpload install from outside', () => {
 
 describe('PluginUpload layout', () => {
   // jsdom computes no layout, so the rules are checked in the stylesheet text.
-  it('keeps the grid to one shrinkable column and wraps a long file name in the line and the error', () => {
-    expect(uploadSource).toMatch(
-      /\.mndw-upload\s*\{[^}]*display:\s*grid;[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u,
-    );
+  it('leaves its lines to the page grid, so an empty one adds no gap, and wraps a long file name in the line and the error', () => {
+    expect(uploadSource).toMatch(/\.mndw-upload\s*\{[^}]*display:\s*contents;/u);
+    expect(uploadSource).not.toMatch(/\.mndw-upload\s*\{[^}]*(?:display:\s*grid|\bgap:)/u);
     expect(uploadSource).toMatch(/\.mndw-upload__status\s*\{[^}]*overflow-wrap:\s*anywhere;/u);
     expect(uploadSource).toMatch(/\.mndw-upload__spinner::part\(label\)\s*\{\s*display:\s*none;\s*\}/u);
     expect(uploadSource).toMatch(/\.mndw-upload__error > span\s*\{[^}]*overflow-wrap:\s*anywhere;/u);

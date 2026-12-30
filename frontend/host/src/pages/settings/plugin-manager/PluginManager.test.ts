@@ -271,8 +271,24 @@ describe('PluginManager', () => {
   it('uses a Settings subsection heading hierarchy', async () => {
     const {component, target} = await mountManager(clientWith([plugin()]));
 
-    expect(target.querySelector('.mndw-plugin-manager h2')?.textContent).toBe('Plugin manager');
+    const headings = target.querySelectorAll('.mndw-plugin-manager h2');
+
+    // The tab's own heading, shown like the ones of its neighbors: the only h2, and not hidden from sight.
+    expect(headings).toHaveLength(1);
+    expect(headings[0]?.textContent).toBe('Plugins');
+    expect(headings[0]?.classList.contains('mndw-visually-hidden')).toBe(false);
     expect(target.querySelector('.mndw-plugin-manager h1')).toBeNull();
+
+    void unmount(component);
+  });
+
+  it('keeps the Add plugin button and the upload line in one item of the tab grid, so an empty line adds no gap', async () => {
+    const {component, target} = await mountManager(clientWith([plugin()]));
+    const section = target.querySelector('.mndw-plugin-manager');
+    const addLine = target.querySelector('.mndw-plugin-manager__add')?.parentElement;
+
+    expect(addLine?.parentElement).toBe(section);
+    expect(target.querySelector('.mndw-upload')?.parentElement).toBe(addLine);
 
     void unmount(component);
   });
@@ -281,12 +297,12 @@ describe('PluginManager', () => {
     const {component, target} = await mountManager(clientWith([plugin()]));
 
     try {
-      expect(target.querySelector('.mndw-plugin-manager h2')?.textContent).toBe('Plugin manager');
+      expect(target.querySelector('.mndw-plugin-manager h2')?.textContent).toBe('Plugins');
 
       await setLocale('ru');
       flushSync();
 
-      expect(target.querySelector('.mndw-plugin-manager h2')?.textContent).toBe('Менеджер плагинов');
+      expect(target.querySelector('.mndw-plugin-manager h2')?.textContent).toBe('Плагины');
     } finally {
       await unmount(component);
       await setLocale('en');
@@ -3155,8 +3171,8 @@ describe('PluginManager', () => {
       const add = target.querySelector<HTMLElement>('.mndw-plugin-manager__add');
 
       expect(add?.textContent?.trim()).toBe('Add plugin');
-      expect(target.querySelector('.mndw-plugin-manager')?.firstElementChild?.tagName).toBe('H2');
-      expect(target.querySelector('.mndw-plugin-manager h2 + *')).toBe(add);
+      expect(target.querySelector('.mndw-plugin-manager')?.firstElementChild?.firstElementChild?.tagName).toBe('H2');
+      expect(target.querySelector('.mndw-plugin-manager__heading + *')?.firstElementChild).toBe(add);
       expect(target.querySelector('.mndw-catalog, .mndw-add, .mndw-add__row')).toBeNull();
       expect(target.textContent).not.toContain('Plugin catalog');
 
